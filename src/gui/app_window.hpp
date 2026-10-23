@@ -1051,6 +1051,12 @@ private:
     // the address typed in plutoUri_, carrying the air frequency read BEFORE
     // the close. Its own member so the converter test can press it.
     void openPlutoFromBox();
+    // THE SDRPLAY USB TRANSFER MODE (GitHub issue 6) has no live path - the
+    // field reaches the service only through sdrplay_api_Init - so the
+    // Source section's tick closes the open RSP and opens it again, through
+    // the same worker open every device switch uses, carrying the air
+    // frequency and the rate across. Nothing happens unless an RSP is open.
+    void reopenSdrPlayForUsbTransfer();
     // The rtl_tcp row's Open key: the same shape as the Pluto's, for the
     // address typed in rtlTcpAddr_.
     void openRtlTcpFromBox();
@@ -3334,6 +3340,19 @@ private:
     bool deviceDabNotch_ = false;
     bool deviceHdrPresent_ = false;
     bool deviceHdr_ = false;
+    // THE SDRPLAY USB TRANSFER MODE (GitHub issue 6). `present` while the open
+    // radio is an RSP of any model (withSdrPlayUsbTransfer); deviceUsbBulk_
+    // is what THAT radio was opened with (SdrPlaySource::usbBulk - the
+    // request its Init was given; the API offers no readback of the mode it
+    // runs). sdrPlayUsbBulk_ is the SETTING (AppConfig::sdrplayUsbBulk),
+    // given to every SdrPlaySource makeDeviceSource constructs; STATIC like
+    // testHooks_ because makeDeviceSource is (the open worker calls it with
+    // no window), and atomic because that worker reads it while the GUI
+    // thread owns the tick. One window per process, so one setting. The two
+    // differ between a tick and the reopen it starts.
+    bool deviceUsbTransferPresent_ = false;
+    bool deviceUsbBulk_ = false;
+    inline static std::atomic<bool> sdrPlayUsbBulk_{false};
     bool deviceAdcSwitchesPresent_ = false;  // the RX888's pair, together
     bool deviceDither_ = false;
     bool deviceRandomiser_ = false;

@@ -251,6 +251,15 @@ struct AppConfig {
     // missing entry means) and the map is capped (core::sanitisePpmValues).
     bool ppmCorrection = false;
     std::map<std::string, double> ppm;
+    // THE SDRPLAY USB TRANSFER MODE (GitHub issue 6): ONE switch for the
+    // application ("sdrplayUsbBulk", default false - isochronous is the
+    // API's own default and the only mode FoxSDR ran until then). On, every
+    // RSP is opened with sdrplay_api_DevParamsT::mode = bulk, the mode
+    // SDRuno's "USB Bulk" setting selects, which resends what the bus lost
+    // where isochronous cannot. Set by the Source section's checkbox, which
+    // reopens the radio; a config written before it has no key and loads as
+    // off. Strict bool like every other.
+    bool sdrplayUsbBulk = false;
     // EACH AIRSPY R2 / MINI's GAIN MODE, GAINS AND DECIMATION (0.99.41),
     // remembered per radio under the bias tee's key ("airspy|serial=<serial>")
     // - see core/airspy_settings.hpp. Stored as the object "airspy", each

@@ -126,6 +126,8 @@ AppConfig junkConfig() {
     // A crystal correction the file never mentioned must not survive a load.
     c.ppmCorrection = true;
     c.ppm["garbage|serial=1"] = 5.0;
+    // An SDRplay USB bulk switch the file never mentioned must not survive a load.
+    c.sdrplayUsbBulk = true;
     // Junk that is NOT empty, because empty is what the loader substitutes
     // its default for - a load that forgot this field entirely would leave
     // the caller's value here and pass a test that used "".
@@ -352,6 +354,7 @@ void checkEqual(const AppConfig& a, const AppConfig& b) {
     CHECK(a.converters == b.converters);
     CHECK(a.ppmCorrection == b.ppmCorrection);
     CHECK(a.ppm == b.ppm);
+    CHECK(a.sdrplayUsbBulk == b.sdrplayUsbBulk);
     CHECK(a.airspy == b.airspy);
     CHECK(a.plutoUri == b.plutoUri);
     CHECK(a.rtlTcpAddr == b.rtlTcpAddr);
@@ -822,6 +825,8 @@ int main() {
         in.ppmCorrection = true;
         in.ppm["rtlsdr|serial=00000001"] = 2.5;
         in.ppm["hackrf|serial=abc"] = -12.3;
+        // THE SDRPLAY USB TRANSFER MODE (GitHub issue 6): bulk, off its default.
+        in.sdrplayUsbBulk = true;
         // THE AIRSPYS (0.99.41): one in each gain mode, every field off its
         // default, and a decimation on each.
         {
@@ -1777,6 +1782,19 @@ int main() {
         CHECK(ConfigStore::load(path, out, err));
         CHECK(!out.ppmCorrection);
         CHECK(out.ppm.empty());
+        // THE SDRPLAY USB TRANSFER MODE (GitHub issue 6): the same rule. A
+        // config written before it has no key and loads OFF (isochronous, the
+        // API's default); a key that is not a bool is ignored; true is true.
+        CHECK(!out.sdrplayUsbBulk);
+        out = junkConfig();
+        CHECK(writeText(path, "{\"schemaVersion\":1,\"sdrplayUsbBulk\":\"yes\"}\n"));
+        CHECK(ConfigStore::load(path, out, err));
+        CHECK(!out.sdrplayUsbBulk);
+        out = junkConfig();
+        out.sdrplayUsbBulk = false;
+        CHECK(writeText(path, "{\"schemaVersion\":1,\"sdrplayUsbBulk\":true}\n"));
+        CHECK(ConfigStore::load(path, out, err));
+        CHECK(out.sdrplayUsbBulk);
         // Strict bool; per-radio values element-wise tolerant: a string is
         // skipped, the range is clamped, the step rounded, a 0 and an empty
         // key dropped.
@@ -2388,6 +2406,9 @@ int main() {
                 // both set in the Source section, which saves nothing itself.
                 {"ppmCorrection", [](AppConfig& c) { c.ppmCorrection = true; }},
                 {"ppm", [](AppConfig& c) { c.ppm["rtlsdr|serial=1"] = 2.5; }},
+                // The SDRplay USB transfer mode (GitHub issue 6): a tick in the
+                // Source section that reopens the radio and saves nothing itself.
+                {"sdrplayUsbBulk", [](AppConfig& c) { c.sdrplayUsbBulk = true; }},
                 {"converters (new)",
                  [](AppConfig& c) {
                      c.converters["rtlsdr|serial=1"] = {cascade::core::ConverterMode::Up, 125.0e6,

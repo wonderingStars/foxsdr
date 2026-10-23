@@ -222,6 +222,15 @@ bool withHdrMode(cascade::source::DeviceSource* dev, Fn&& fn) {
     return fn(*sp);
 }
 
+// THE SDRPLAY USB TRANSFER MODE (GitHub issue 6): a device-level field every
+// RSP model has, so the only question is whether the open radio is an RSP.
+template <typename Fn>
+bool withSdrPlayUsbTransfer(cascade::source::DeviceSource* dev, Fn&& fn) {
+    auto* sp = dynamic_cast<cascade::source::SdrPlaySource*>(dev);
+    if (sp == nullptr) { return false; }
+    return fn(*sp);
+}
+
 // THE RX888's ADC PAIR, and they travel together because they are one GPIO
 // word and one decision: dither trades a little noise floor for spurs that
 // stop sitting on exact frequencies, and the output randomiser undoes the
@@ -711,6 +720,9 @@ bool configsEqual(const cascade::core::AppConfig& a, const cascade::core::AppCon
            // The crystal correction's switch and per-radio values: set in the
            // Source section, which calls no save of its own.
            a.ppmCorrection == b.ppmCorrection && a.ppm == b.ppm &&
+           // The SDRplay USB transfer mode (GitHub issue 6): a tick in the
+           // Source section that reopens the radio and saves nothing itself.
+           a.sdrplayUsbBulk == b.sdrplayUsbBulk &&
            // Each Airspy's gain mode, gains and decimation: set in the Source
            // section, which calls no save of its own.
            a.airspy == b.airspy &&
@@ -10487,6 +10499,27 @@ void AppWindow::drawSourceSection() {
                     "below where the strong stations are the problem."));
             }
         }
+        // THE SDRPLAY USB TRANSFER MODE (GitHub issue 6), for every open RSP.
+        // Not a live switch: sdrplay_api_DevParamsT::mode has no Update
+        // reason and reaches the service only through sdrplay_api_Init, so a
+        // tick records the setting and REOPENS the radio with it - the same
+        // close-then-open every device switch does, carrying the frequency
+        // and the rate - and the box then shows what the reopened radio was
+        // started with (adoptDeviceMirrors). Off is the API's own
+        // isochronous default, and what every release before this one ran.
+        if (deviceUsbTransferPresent_) {
+            bool box = deviceUsbBulk_;
+            if (ImGui::Checkbox(trId("USB bulk transfer"), &box)) {
+                sdrPlayUsbBulk_.store(box, std::memory_order_relaxed);
+                reopenSdrPlayForUsbTransfer();
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip(
+                    tr("Stream from the RSP with USB bulk transfers, which resend what the "
+                       "cable lost, instead of the isochronous default. Changing it reopens "
+                       "the radio. Worth trying when the sound crackles on a long cable."));
+            }
+        }
 
         // THE RX888's ADC PAIR. Both change what the converter itself does
         // rather than what reaches it, and both are visible in the spectrum
@@ -11469,6 +11502,47 @@ void AppWindow::openPlutoFromBox() {
     launchDeviceOpen(std::move(req), "ADALM-Pluto at " + std::string(plutoUri_));
 }
 
+void AppWindow::reopenSdrPlayForUsbTransfer() {
+    // THE ONE RSP SETTING WITH NO LIVE PATH (GitHub issue 6): the mode reaches
+    // the service only through sdrplay_api_Init, so the radio is closed and
+    // opened again through the same worker open every device switch uses
+    // (selectSource says why the close comes first, and openPlutoFromBox is
+    // the recipe). What the open carries is what a device switch carries -
+    // the air frequency, and the rate the radio was running at so the chain
+    // comes back where it was; the gains are primed afresh, as on every open,
+    // and the receiver keeps running on the generator in between, as it does
+    // across a switch. makeDeviceSource gives the new SdrPlaySource the mode.
+    if (device_ == nullptr || sourceKind_ != "sdrplay") { return; }
+    sourceError_.clear();
+    const std::string args = deviceArgs_;
+    const std::string label = deviceModel_;
+    const int row = sourceSel_;
+    const double rate = pipeline_.activeSource().sampleRateHz();
+    const std::optional<double> keepCenterHz = carriedAirCentre();
+    const bool bulk = sdrPlayUsbBulk_.load(std::memory_order_relaxed);
+    DeviceOpenResult req;
+    req.closedRadio = cascade::gui::rememberedSourceAfterFailedOpen(
+        sourceKind_, cfgSoapyArgs_, cfgNativeArgs_, "", rate);
+    req.closedLabel = deviceModel_;
+    cascade::core::diagLogf("source: closing %s to reopen it with %s USB transfer",
+                            deviceModel_.c_str(), bulk ? "bulk" : "isochronous");
+    device_ = nullptr;
+    soapyView_ = nullptr;
+    deviceArgs_.clear();
+    deviceModel_.clear();
+    ++sourceGen_;
+    installSource(nullptr);
+    sourceKind_ = "siggen";
+    applyConverterForSource();
+    followInputRate();
+    req.kind = "sdrplay";
+    req.args = args;
+    req.row = row;
+    req.requestRateHz = rate > 0.0 ? rate : kSoapyRateHz[kSoapyRateDefaultIndex];
+    req.keepCenterHz = keepCenterHz;
+    launchDeviceOpen(std::move(req), label);
+}
+
 void AppWindow::openRtlTcpFromBox() {
     sourceError_.clear();
     // The Pluto's recipe, step for step (see openPlutoFromBox): the args are
@@ -11710,7 +11784,13 @@ std::unique_ptr<cascade::source::DeviceSource> AppWindow::makeDeviceSource(
     if (kind == "airspy") { return std::make_unique<cascade::source::AirspySource>(); }
     if (kind == "hydrasdr") { return std::make_unique<cascade::source::HydraSdrSource>(); }
     if (kind == "airspyhf") { return std::make_unique<cascade::source::AirspyHfSource>(); }
-    if (kind == "sdrplay") { return std::make_unique<cascade::source::SdrPlaySource>(); }
+    if (kind == "sdrplay") {
+        // Told the USB transfer mode BEFORE open(), the only time it can take
+        // effect (GitHub issue 6, SdrPlaySource::setUsbBulk).
+        auto sp = std::make_unique<cascade::source::SdrPlaySource>();
+        sp->setUsbBulk(sdrPlayUsbBulk_.load(std::memory_order_relaxed));
+        return sp;
+    }
     if (kind == "mirisdr") { return std::make_unique<cascade::source::MiriSdrSource>(); }
     if (kind == "rx888") { return std::make_unique<cascade::source::Rx888Source>(); }
     if (kind == "aor") { return std::make_unique<cascade::source::AorSource>(); }
@@ -12232,6 +12312,13 @@ void AppWindow::adoptDeviceMirrors(cascade::source::DeviceSource& dev, const std
     });
     deviceHdrPresent_ = withHdrMode(&dev, [this](auto& d) {
         deviceHdr_ = d.hdrMode();
+        return true;
+    });
+    // The USB transfer mode THIS radio was opened with (GitHub issue 6) -
+    // the request, since the API offers no readback - so the box shows what
+    // the radio is running, not what the next open will ask for.
+    deviceUsbTransferPresent_ = withSdrPlayUsbTransfer(&dev, [this](auto& d) {
+        deviceUsbBulk_ = d.usbBulk();
         return true;
     });
     deviceAdcSwitchesPresent_ = withAdcSwitches(&dev, [this](auto& d) {
@@ -31954,6 +32041,10 @@ void AppWindow::applyConfig(const cascade::core::AppConfig& saved) {
     startupSoapyArgs_ = cfg.soapyArgs;
     // The RADIO SETUP page's remembered choice (never the page's open flag).
     radioSetupDontShow_ = cfg.radioSetupDontShow;
+    // The SDRplay USB transfer mode (GitHub issue 6), read by every
+    // SdrPlaySource makeDeviceSource constructs from here on - including the
+    // saved radio's own restore below.
+    sdrPlayUsbBulk_.store(cfg.sdrplayUsbBulk, std::memory_order_relaxed);
     // Panel mirrors + always-safe DSP settings first (none of these can
     // fail; load() already range-sanitized volume/split/db*).
     volume_ = cfg.volume;
@@ -33442,6 +33533,7 @@ cascade::core::AppConfig AppWindow::currentConfig() {
     cfg.nativeArgs = src.nativeArgs;
     cfg.lookForNetworkUsrps = lookForNetworkUsrps_;
     cfg.radioSetupDontShow = radioSetupDontShow_;
+    cfg.sdrplayUsbBulk = sdrPlayUsbBulk_.load(std::memory_order_relaxed);
     cfg.biasTee = biasTeePanel_.remembered;
     // Every radio's converter, including those not open now: a converter is
     // part of how that radio is cabled, and must survive a session without it.

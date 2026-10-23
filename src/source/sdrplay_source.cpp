@@ -683,10 +683,18 @@ std::vector<double> sdrPlaySupportedRatesHz() {
 }
 
 abi::BwMHzT sdrPlayBwForRate(double r) {
+    // The widest IF filter that still fits inside the output rate - except
+    // from 4 MS/s up to 5 MS/s, which until GitHub issue 6 took the 1.536 MHz
+    // filter and so left only 1.5 MHz of a 4 MHz span usable. SDR++'s
+    // sdrplay source pairs its 4 MHz entry with sdrplay_api_BW_5_000, and the
+    // tester's RSPduo loses samples at 4 MS/s in FoxSDR and not in SDR++; the
+    // 5 MHz filter is one of the two differences made selectable to find out
+    // which one matters (the other is the USB transfer mode, setUsbBulk).
+    // Every other rate keeps the filter it had.
     if (r < 300000.0) { return abi::BW_0_200; }
     if (r < 600000.0) { return abi::BW_0_300; }
     if (r < 1536000.0) { return abi::BW_0_600; }
-    if (r < 5000000.0) { return abi::BW_1_536; }
+    if (r < 4000000.0) { return abi::BW_1_536; }
     if (r < 6000000.0) { return abi::BW_5_000; }
     if (r < 7000000.0) { return abi::BW_6_000; }
     if (r < 8000000.0) { return abi::BW_7_000; }
@@ -1875,6 +1883,13 @@ void SdrPlaySource::applyKnownStateLocked() {
     if (deviceParams_->devParams != nullptr) {
         deviceParams_->devParams->fsFreq.fsHz = plan.fsHz;
         deviceParams_->devParams->ppm = 0.0;
+        // THE USB TRANSFER MODE (GitHub issue 6). Written here, before Init,
+        // because the API has no Update reason for it: this is the one place
+        // it can take effect. Explicit either way - until this field was
+        // written FoxSDR ran whatever the service's block held, the API's
+        // isochronous default, and a test now proves which mode Init sees.
+        deviceParams_->devParams->mode =
+            usbBulk_.load(std::memory_order_relaxed) ? abi::TRANSFER_BULK : abi::TRANSFER_ISOCH;
     }
     ch->tunerParams.ifType = plan.ifType;
     ch->tunerParams.bwType = plan.bwType;
@@ -2002,6 +2017,21 @@ bool SdrPlaySource::open(const std::string& args) {
                    sdrPlayModelName(device_.hwVer).c_str(),
                    static_cast<double>(apiVersion_.load(std::memory_order_relaxed)),
                    static_cast<int>(device_.tuner));
+    // WHICH USB TRANSFER MODE WAS ASKED FOR (GitHub issue 6), on a line of its
+    // own so a report says it without the "opened" line above changing shape.
+    // "asked for": the API offers no readback of the mode it is running, so
+    // this is the request, not the service's answer. A block with no device
+    // parameters (the API's own layout for a tuner that does not own them)
+    // had nowhere to write it, and says so instead of claiming a mode.
+    if (deviceParams_ != nullptr && deviceParams_->devParams != nullptr) {
+        core::diagLogf("source: SDRplay USB transfer asked for: %s",
+                       usbBulk_.load(std::memory_order_relaxed) ? "bulk"
+                                                                : "isochronous (the API default)");
+    } else {
+        core::diagLogf("source: SDRplay USB transfer not set - the API offered no device "
+                       "parameters for this tuner (%s was asked for)",
+                       usbBulk_.load(std::memory_order_relaxed) ? "bulk" : "isochronous");
+    }
     return true;
 }
 

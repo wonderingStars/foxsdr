@@ -373,6 +373,9 @@ bool ConfigStore::load(const std::string& path, AppConfig& out, std::string& err
     // sanitisePpmValues', below. A config written before it has neither and
     // loads as OFF with no values: exactly the behaviour before it existed.
     getBool(j, "ppmCorrection", out.ppmCorrection);
+    // The SDRplay USB transfer mode (GitHub issue 6): strict bool, off when
+    // the key is missing or not a bool - the API's isochronous default.
+    getBool(j, "sdrplayUsbBulk", out.sdrplayUsbBulk);
     {
         const auto it = j.find("ppm");
         if (it != j.end() && it->is_object()) {
@@ -1257,6 +1260,7 @@ std::string ConfigStore::serialize(const AppConfig& cfg) {
         j["converters"] = std::move(conv);
     }
     j["ppmCorrection"] = cfg.ppmCorrection;
+    j["sdrplayUsbBulk"] = cfg.sdrplayUsbBulk;
     {
         json ppm = json::object();
         for (const auto& [radio, v] : cfg.ppm) { ppm[radio] = v; }

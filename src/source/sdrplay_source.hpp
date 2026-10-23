@@ -807,6 +807,19 @@ public:
     bool setHdrMode(bool on);
     bool hdrMode() const { return hdrMode_.load(std::memory_order_relaxed); }
 
+    // THE USB TRANSFER MODE the stream is started in (GitHub issue 6):
+    // sdrplay_api_DevParamsT::mode, isochronous (the API's own default, and
+    // the only mode FoxSDR ever ran) or bulk. SDRplay's own material says
+    // isochronous reserves bus bandwidth but carries no error correction,
+    // while bulk resends what the bus lost; SDRuno offers the same switch
+    // ("USB Bulk", off by default). The field has no Update reason, so it is
+    // written by open() (applyKnownStateLocked) and reaches the service
+    // through sdrplay_api_Init: setUsbBulk() is read at the NEXT open, and a
+    // change to an open radio needs a close and a reopen, which the panel
+    // does. Never set from the radio: a readback the API does not offer.
+    void setUsbBulk(bool on) { usbBulk_.store(on, std::memory_order_relaxed); }
+    bool usbBulk() const { return usbBulk_.load(std::memory_order_relaxed); }
+
     // --- what open() learned ---------------------------------------------
     unsigned char hardwareVersion() const { return hwVer_.load(std::memory_order_relaxed); }
     std::string serialNo() const;
@@ -1312,6 +1325,9 @@ private:
     std::atomic<bool> rfNotch_{false};
     std::atomic<bool> dabNotch_{false};
     std::atomic<bool> hdrMode_{false};
+    // What the next open() asks for in DevParamsT::mode (setUsbBulk); false
+    // is the API's own isochronous default.
+    std::atomic<bool> usbBulk_{false};
     std::atomic<unsigned char> hwVer_{0};
     std::atomic<float> apiVersion_{0.0f};
 

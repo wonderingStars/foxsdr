@@ -70,6 +70,10 @@ struct InitSnapshot {
     int decFactor = 0;
     int dcEnable = 0;
     int iqEnable = 0;
+    // DevParamsT::mode as Init saw it (GitHub issue 6): TRANSFER_ISOCH (0) or
+    // TRANSFER_BULK (1). -1 until an Init has been seen, so a test that reads
+    // it before one is never answered with the isochronous value by accident.
+    int mode = -1;
 };
 
 class FakeSdrPlayApi {
@@ -816,6 +820,7 @@ private:
         s.decFactor = f->chA.ctrlParams.decimation.decimationFactor;
         s.dcEnable = f->chA.ctrlParams.dcOffset.DCenable;
         s.iqEnable = f->chA.ctrlParams.dcOffset.IQenable;
+        s.mode = static_cast<int>(f->devParams.mode);
         f->atInit = s;
         return abi::Success;
     }

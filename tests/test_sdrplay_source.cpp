@@ -240,6 +240,9 @@ void testOpenSelectInitOrderAndParameters() {
     // middle of the display and an image beside every signal.
     CHECK(fake.atInit.dcEnable == 1);
     CHECK(fake.atInit.iqEnable == 1);
+    // The USB transfer mode is the API's isochronous default unless asked
+    // otherwise (GitHub issue 6, testUsbTransferModeReachesInit).
+    CHECK(fake.atInit.mode == abi::TRANSFER_ISOCH);
 
     CHECK_NEAR(src.sampleRateHz(), 2000000.0, 1.0);
     CHECK_NEAR(src.centerFrequencyHz(), 100000000.0, 1.0);
@@ -1384,6 +1387,71 @@ void testADeliveredRateFarFromTheSetOneIsSaid() {
     }
 }
 
+// --- the USB transfer mode reaches Init (GitHub issue 6) -------------------
+
+void testUsbTransferModeReachesInit() {
+    // DevParamsT::mode has no Update reason, so the only way it reaches the
+    // service is through the parameter block sdrplay_api_Init reads. The fake
+    // snapshots the field at Init; the driver must write it EXPLICITLY either
+    // way, so the block is pre-set to the opposite of what is expected and a
+    // driver that never touched the field would fail here, not pass by the
+    // zero the fake's block starts with.
+    {
+        FakeSdrPlayApi fake;
+        fake.addDevice("1811003EFB", abi::kRsp1A);
+        fake.devParams.mode = abi::TRANSFER_BULK;  // the opposite of the default
+        SdrPlaySource src;
+        CHECK(!src.usbBulk());
+        cascade::core::DiagLog::instance().resetForTest();
+        CHECK(openOn(src, fake, "serial=1811003EFB"));
+        CHECK(src.start());
+        CHECK(fake.atInit.taken);
+        CHECK(fake.atInit.mode == abi::TRANSFER_ISOCH);
+        bool said = false;
+        for (const std::string& l : cascade::core::DiagLog::instance().ringSnapshot()) {
+            if (l.find("SDRplay USB transfer asked for: isochronous") != std::string::npos) {
+                said = true;
+            }
+        }
+        CHECK(said);
+        src.stop();
+    }
+    {
+        FakeSdrPlayApi fake;
+        fake.addDevice("1811003EFB", abi::kRsp1A);
+        fake.devParams.mode = abi::TRANSFER_ISOCH;
+        SdrPlaySource src;
+        src.setUsbBulk(true);
+        CHECK(src.usbBulk());
+        cascade::core::DiagLog::instance().resetForTest();
+        CHECK(openOn(src, fake, "serial=1811003EFB"));
+        // Not written at open: nothing reaches the service before Init.
+        CHECK(!fake.atInit.taken);
+        CHECK(fake.atInit.mode == -1);
+        CHECK(src.start());
+        CHECK(fake.atInit.taken);
+        CHECK(fake.atInit.mode == abi::TRANSFER_BULK);
+        bool said = false;
+        for (const std::string& l : cascade::core::DiagLog::instance().ringSnapshot()) {
+            if (l.find("SDRplay USB transfer asked for: bulk") != std::string::npos) {
+                said = true;
+            }
+        }
+        CHECK(said);
+        // A change while open is only a request for the NEXT open: the block
+        // the running stream was started from is not rewritten behind the
+        // service's back (there is no Update reason to tell it), so a
+        // restart of the same open session still streams in the mode Init
+        // was given, and the panel reopens the radio to change it.
+        src.setUsbBulk(false);
+        CHECK(!src.usbBulk());
+        src.stop();
+        CHECK(src.start());
+        CHECK(fake.atInit.mode == abi::TRANSFER_BULK);
+        src.stop();
+    }
+}
+
 void testRatePlans() {
     // THE TABLE, all of it zero-IF since 0.99.44: the binary fractions of
     // 2 MS/s are the 2 MS/s ADC decimated by powers of two, and the audio
@@ -1437,6 +1505,17 @@ void testRatePlans() {
     CHECK_NEAR(p.fsHz, 3000000.0, 1.0);
     CHECK(p.bwType == abi::BW_1_536);
 
+    // 4 MS/s TAKES THE 5 MHz FILTER (GitHub issue 6), as SDR++'s sdrplay
+    // source pairs its 4 MHz entry with sdrplay_api_BW_5_000; the 1.536 MHz
+    // filter it had until then left 1.5 MHz of a 4 MHz span usable. The
+    // front end is otherwise the same 4 MHz zero-IF ADC, nothing decimated.
+    CHECK(cascade::source::sdrPlayRatePlan(4000000.0, p));
+    CHECK(p.ifType == abi::IF_Zero);
+    CHECK(p.decEnable == 0);
+    CHECK(p.decM == 1);
+    CHECK_NEAR(p.fsHz, 4000000.0, 1.0);
+    CHECK(p.bwType == abi::BW_5_000);
+
     CHECK(cascade::source::sdrPlayRatePlan(1234567.0, p) == false);
 
     // The filter ladder's boundaries.
@@ -1444,7 +1523,15 @@ void testRatePlans() {
     CHECK(cascade::source::sdrPlayBwForRate(300000.0) == abi::BW_0_300);
     CHECK(cascade::source::sdrPlayBwForRate(600000.0) == abi::BW_0_600);
     CHECK(cascade::source::sdrPlayBwForRate(1536000.0) == abi::BW_1_536);
+    // The 4 MS/s step (GitHub issue 6): everything below 4 MS/s keeps the
+    // 1.536 MHz filter, 4 MS/s up to (not including) 6 MS/s takes 5 MHz.
+    CHECK(cascade::source::sdrPlayBwForRate(3000000.0) == abi::BW_1_536);
+    CHECK(cascade::source::sdrPlayBwForRate(3999999.0) == abi::BW_1_536);
+    CHECK(cascade::source::sdrPlayBwForRate(4000000.0) == abi::BW_5_000);
+    CHECK(cascade::source::sdrPlayBwForRate(4500000.0) == abi::BW_5_000);
     CHECK(cascade::source::sdrPlayBwForRate(5000000.0) == abi::BW_5_000);
+    CHECK(cascade::source::sdrPlayBwForRate(5999999.0) == abi::BW_5_000);
+    CHECK(cascade::source::sdrPlayBwForRate(6000000.0) == abi::BW_6_000);
     CHECK(cascade::source::sdrPlayBwForRate(7000000.0) == abi::BW_7_000);
     CHECK(cascade::source::sdrPlayBwForRate(8000000.0) == abi::BW_8_000);
 
@@ -4135,6 +4222,7 @@ int main() {
     testStaleOverloadAckDoesNotSurviveRestart();
     testOverloadNamingNeitherTunerAcksOnLinkTuner();
     testBiasTeeAndNotchesPerModel();
+    testUsbTransferModeReachesInit();
     testTheRspDxR2IsDrivenWithTheRspDxReasonsAndBlock();
     testTheRspDxR2UpdatesNameTunerAWithTheExactReasons();
     testASingleTunerRspIsTunerAEvenWhenTheServiceListsNone();
