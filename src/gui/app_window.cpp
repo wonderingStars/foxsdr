@@ -3372,6 +3372,10 @@ cascade::core::DiagContext AppWindow::currentDiagContext(std::size_t* loadedOut)
     // seen at start and since. In the one builder, so a bundle and a fault report say the
     // same thing about it.
     ctx.foreignModules = foreignModules_.contextValue();
+    // The Updates setting (field-early-warning), so a report from a beta copy is read against
+    // the beta copies' own rate. One of two words; the context block says anything else is
+    // not recorded.
+    ctx.updateChannel = updateChannel_;
     // The sound path: the same facts the Sinks panel's chip and the rail's
     // volume, mute and squelch controls show, none of them a frequency.
     ctx.audio = soundPathFacts(pipeline_.audio(), audioOpen_.inFlight(), audioRecoveries_, volume_,
@@ -33541,6 +33545,7 @@ void AppWindow::telemetryJournal(cascade::core::AppConfig& cfg) {
     r.os = cascade::core::osDescription();
     r.arch = cascade::core::archDescription();
     r.channel = cascade::core::installChannel();
+    r.updateChannel = updateChannel_;   // "stable" or "beta"; toJson sends anything else empty
     r.firstRun = telemetryFirstRun_;
     r.firstVersion = telemetryFirstVersion_;
     r.launches = telemetryLaunches_;
