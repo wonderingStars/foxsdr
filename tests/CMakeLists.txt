@@ -459,6 +459,8 @@ set_tests_properties(test_theme_census PROPERTIES TIMEOUT 600)
 # bound at 120.11 s without stdout (Store test: 35.27 s x64, 69.55 s arm64).
 # Give only this test 300 s; unbuffered launch tags identify a child if it hangs.
 set_tests_properties(test_team_message_app PROPERTIES TIMEOUT 300)
+# The kill-switch test starts the real application six times, 60 frames each.
+set_tests_properties(test_withdrawn_app PROPERTIES TIMEOUT 300)
 # The deck-knobs test starts the real application dozens of times (as a child of
 # itself, so that a fake radio can sit behind the window; the noise-floor and Airband
 # runs hold a few seconds of real time each): 46 s on this desktop before the Airband
@@ -798,6 +800,7 @@ set(CASCADE_GUI_TESTS
     test_tester_link
     test_tester_usage
     test_theme_census
+    test_withdrawn_app
     test_tx_audio_page_app
     test_tx_audio_plate_app
     test_unplaced_list_app
