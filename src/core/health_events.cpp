@@ -48,6 +48,8 @@ constexpr RecoveredInfo kRecovered[kRecoveredCount] = {
     {"sdrenum", true},      // the service stays wedged
     {"sdrlost", true},      // the session stays lost
     {"audiolead", true},    // the lead steps up at most three times, and "this session had it" is the fact
+    {"devlatch", true},     // the service can raise it again on every start; "this session had it" is the fact
+    {"softgl", true},       // a state of the whole run, counted once
 };
 
 // The frame timer's own names for the scopes, but for `user-wait`.

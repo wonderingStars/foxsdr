@@ -98,8 +98,10 @@ enum class Recovered : std::uint8_t {
     SdrEnum,     // the SDRplay service's enumeration was abandoned
     SdrLost,     // the SDRplay API session was lost and shut for the session
     AudioLead,   // the audio buffer was deepened because this computer fell behind (0.99.73)
+    DevLatch,    // an SDRplay stream failure (the service's DeviceFailure) latched the source as faulted
+    SoftGl,      // the window is drawn by the software OpenGL renderer, not the graphics driver's
 };
-inline constexpr std::size_t kRecoveredCount = 14;
+inline constexpr std::size_t kRecoveredCount = 16;
 
 // One event of the vocabulary, as documentation and the Worker see it: its
 // name, the word lists of its qualifiers in order (empty for a bare event), and

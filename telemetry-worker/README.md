@@ -36,6 +36,12 @@ asks for `-WorkerDeployed`), or the count that says whether the deeper buffer ev
 fires is dropped. The Worker as 0.99.67 shipped it, kept in
 `test-fixtures/worker-0.99.67.js`, is the one `worker.test.mjs` shows dropping it.
 
+**The early-warning words are the same case again** (field-early-warning): `recovered.devlatch` (an SDRplay
+stream failure latched the source) and `recovered.softgl` (the window is drawn by the software OpenGL
+renderer) are new words of the `recovered` family, so **this Worker is deployed before the application that
+sends them ships**. The Worker as 0.99.95 shipped it, kept byte for byte in `test-fixtures/worker-0.99.95.js`,
+is the one `worker.test.mjs` shows dropping them. The site's `health_vocabulary.json` carries the same two words.
+
 ## The columns of `foxsdr_usage`
 
 Written in `worker.js`; never renumbered, because a column that changes meaning

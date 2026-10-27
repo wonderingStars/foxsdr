@@ -827,6 +827,8 @@ The sites that are counted:
 | `sdrenum` | `AppWindow::pollSdrPlayService`, the SDRplay scan worker let go | the window's thread |
 | `sdrlost` | `AppWindow::pollSdrPlayService`, the SDRplay API session lost | the window's thread |
 | `audiolead` | `AppWindow::closeAudioMinute`, the once-a-minute close that deepened the audio buffer (0.99.73; see *The DSP thread asks for priority, and the audio buffer deepens itself*) | the window's thread |
+| `devlatch` | `SdrPlaySource`'s event callback, `DeviceFailure`: the stream-failure latch the next successful Init supersedes (field-early-warning; read from the service's thread, so only raised) | a flag, then the poll |
+| `softgl` | `AppWindow::run`, right after the window's OpenGL driver is accepted and `softgl::loaded()` is true: this run is drawn by Mesa's llvmpipe (field-early-warning) | the window's thread |
 
 **Surveyed and deliberately not counted**, so the next reader does not re-do the
 survey: the person's own actions that look like recoveries (re-picking a stopped

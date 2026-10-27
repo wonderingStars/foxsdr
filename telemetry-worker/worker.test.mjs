@@ -553,6 +553,26 @@ test('0.99.73 CLIENT (a recovered.audiolead token) -> OLD WORKER (0.99.67): a 20
   assert.equal(bad.usage[0].blobs[12], '');
 });
 
+test('early-warning words (recovered.devlatch, recovered.softgl) -> OLD WORKER (0.99.95): a 204, those tokens dropped and the rest read; the NEW Worker keeps them', async () => {
+  // THE SAME ORDER OF DEPLOYMENT as audiolead: deploy this Worker BEFORE the application that sends
+  // `recovered.devlatch` (an SDRplay stream failure latched) or `recovered.softgl` (the window is drawn
+  // by the software OpenGL renderer), or the count is dropped with the record taken. The Worker as
+  // 0.99.95 shipped it, kept byte for byte, is the fixture.
+  const was = (await import('./test-fixtures/worker-0.99.95.js')).default;
+  const sent = 'radio_open.sdrplay=1,recovered.audiolead=1,recovered.devlatch=1,recovered.softgl=1';
+  const old = await postTo(was, { ...newRecord(), v: '0.99.96', stalls: 0, health: sent });
+  assert.equal(old.status, 204);
+  assert.equal(old.usage[0].blobs[12], 'radio_open.sdrplay=1,recovered.audiolead=1');
+  const now = await post({ ...newRecord(), v: '0.99.96', stalls: 0, health: sent });
+  assert.equal(now.usage[0].blobs[12], sent);
+  // Both are words of the `recovered` family and count in double12 (the recoveries) ...
+  assert.equal(now.usage[0].doubles[11], 3);
+  // ... and are not a way to write anything else (letters only; no other spelling is a word).
+  const bad = await post({ ...newRecord(), v: '0.99.96', stalls: 0,
+    health: 'recovered.dev_latch=1,recovered.device_latch=1,recovered.gl_software=1,recovered.SoftGl=1,recovered.softgl.x=1,softgl=1' });
+  assert.equal(bad.usage[0].blobs[12], '');
+});
+
 test('0.99.64 CLIENT (failure counts only) -> NEW WORKER: the row the 0.99.64 Worker wrote, and zeros in the new columns', async () => {
   for (const body of [oldRecord(), { ...record064(), stalls: 2 }, { ...record064(), stalls: 2, health: HEALTH },
     { ...record064(), health: '' }]) {
