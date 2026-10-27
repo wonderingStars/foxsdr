@@ -4675,7 +4675,7 @@ with it); a shutdown that wedges for the full 27 s; the Store package; Linux.
 
 ## Field-issue early warning: learning of a bug before a user writes (field-early-warning)
 
-Seven pieces, each shippable alone, that turn what the application already knows into
+Eight pieces, each shippable alone, that turn what the application already knows into
 something the owner is told about:
 
 1. **New-signature alerting** (the site, `foxsdr-site`): the site's owner-alert engine
@@ -4748,6 +4748,12 @@ something the owner is told about:
    goes through the real endpoint and the alert engine and arrives as a SYNTHETIC TEST message; the
    site diverts it before its store, so it is in no rate, group or digest; nine days without one is
    itself an alert. Nothing in the application changes for this.
+8. **Reserved words for the plugin-fault work** (wave 2, schema only): `recovered.pluginfault`,
+   `.pluginquarantine`, `.pluginwedge` and `.pluginoveruse` are held by the Worker and the website
+   but NOT part of `health::vocabulary()` and sent by nothing; see the comment above
+   `kReservedRecoveredWords` in `src/core/health_events.hpp` and the Worker README. Nothing in the
+   application counts them yet, and PRIVACY.md describes only what is sent.
+
 **Deployment order.** The Worker first (`telemetry-worker`: `npx wrangler deploy`), because it
 drops a word or a field it does not know and the old Worker answers 204, which tells the
 application to forget the count. Then the site (it reads the new columns behind a guard, so

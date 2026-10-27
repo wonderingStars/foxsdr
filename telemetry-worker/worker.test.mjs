@@ -608,6 +608,32 @@ test('milestone words (reached.*): the NEW Worker keeps them first in the canoni
   assert.equal(big.usage[0].blobs[12], 'reached.launched=999,reached.window=999');
 });
 
+test('reserved plugin-fault words (recovered.pluginfault ...): the NEW Worker keeps them as recoveries; the OLD Worker (0.99.95) drops them and reads the rest', async () => {
+  // SCHEMA ONLY: the application sends none of these yet. They are reserved so that this Worker is
+  // deployed before the release that sends them, since a Worker drops a word it does not know.
+  const was = (await import('./test-fixtures/worker-0.99.95.js')).default;
+  const reserved = ['pluginfault', 'pluginquarantine', 'pluginwedge', 'pluginoveruse'];
+  const sent = `recovered.audio=1,${reserved.map((w, i) => `recovered.${w}=${i + 1}`).join(',')}`;
+  const now = await post({ ...newRecord(), v: '0.99.97', stalls: 0, health: sent });
+  assert.equal(now.status, 204);
+  assert.equal(now.usage[0].blobs[12], sent);
+  // They are recoveries: 1 + (1 + 2 + 3 + 4) in double12.
+  assert.equal(now.usage[0].doubles[11], 11);
+  const old = await postTo(was, { ...newRecord(), v: '0.99.97', stalls: 0, health: sent });
+  assert.equal(old.status, 204);
+  assert.equal(old.usage[0].blobs[12], 'recovered.audio=1');
+  // They are the END of the recovered list, in this order, and letters only.
+  const recovered = vocabularyFromWorker().find((e) => e.name === 'recovered').qualifiers[0];
+  assert.deepEqual(recovered.slice(-4), reserved);
+  for (const w of reserved) { assert.match(w, /^[a-z]+$/); }
+  // Close is not a word: other spellings, a depth, a count over the cap.
+  const bad = await post({ ...newRecord(), v: '0.99.97', stalls: 0,
+    health: 'recovered.plugin_fault=1,recovered.PluginFault=1,recovered.pluginfault.x=1,recovered.plugin-fault=1,recovered.pluginquarantined=1,pluginfault=1' });
+  assert.equal(bad.usage[0].blobs[12], '');
+  const big = await post({ ...newRecord(), v: '0.99.97', stalls: 0, health: 'recovered.pluginwedge=5000' });
+  assert.equal(big.usage[0].blobs[12], 'recovered.pluginwedge=999');   // clamped like every count
+});
+
 test('the update channel (uch) is stored in blob15 as stable or beta and as nothing else; an OLD Worker drops it, the row otherwise unchanged', async () => {
   // THE SAME ORDER OF DEPLOYMENT: this Worker is deployed BEFORE the application that sends `uch`
   // ships, or the channel is dropped with the record taken (a 204 tells the client to forget it).

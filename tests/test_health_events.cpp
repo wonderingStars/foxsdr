@@ -1482,8 +1482,15 @@ void testTheWorkerCarriesTheSameVocabulary() {
         CHECK(w[i]["name"] == v[i].name);
         CHECK(w[i]["qualifiers"].size() == v[i].qualifiers.size());
         for (std::size_t q = 0; q < v[i].qualifiers.size() && q < w[i]["qualifiers"].size(); ++q) {
-            // The same words IN THE SAME ORDER: the order is the written order of a record.
-            CHECK(w[i]["qualifiers"][q].get<std::vector<std::string>>() == v[i].qualifiers[q]);
+            // The same words IN THE SAME ORDER: the order is the written order of a record. The
+            // `recovered` list is the one exception, and only by the words RESERVED for the plugin-fault
+            // work (health::kReservedRecoveredWords): the Worker accepts them, after the application's
+            // own, before the application can send any - a Worker drops a word it does not know.
+            std::vector<std::string> want = v[i].qualifiers[q];
+            if (v[i].name == "recovered") {
+                for (const char* reserved : health::kReservedRecoveredWords) { want.push_back(reserved); }
+            }
+            CHECK(w[i]["qualifiers"][q].get<std::vector<std::string>>() == want);
         }
     }
     // The bounds the Worker enforces are the application's.
@@ -1643,6 +1650,38 @@ void testASessionIsWorkingAfterSixtySecondsOfSamplesWithOutput() {
     }
 }
 
+
+// ---------------------------------------------------------------------------
+// RESERVED WORDS (wave 2, schema only): four `recovered` words held for the plugin-fault work.
+// ---------------------------------------------------------------------------
+void testTheReservedWordsAreReservedAndNotImplemented() {
+    const std::vector<std::string> reserved(health::kReservedRecoveredWords.begin(), health::kReservedRecoveredWords.end());
+    CHECK(reserved == (std::vector<std::string>{"pluginfault", "pluginquarantine", "pluginwedge", "pluginoveruse"}));
+    std::set<std::string> implemented(health::recoveredWords().begin(), health::recoveredWords().end());
+    for (const std::string& w : reserved) {
+        // letters only, like every word of the family
+        CHECK(std::all_of(w.begin(), w.end(), [](char c) { return c >= 'a' && c <= 'z'; }));
+        // NOT part of this build's vocabulary: no token can be made from it, it is not a Recovered value,
+        // and the ledger refuses it.
+        CHECK(implemented.count(w) == 0);
+        CHECK(!health::validToken("recovered." + w));
+        const std::vector<std::string> everyToken = health::allTokens();
+        CHECK(std::find(everyToken.begin(), everyToken.end(), "recovered." + w) == everyToken.end());
+        HealthLedger l;
+        l.arm("", cascade::core::newInstallId(), false);
+        l.note("recovered." + w);
+        CHECK(l.counts().empty());
+        CHECK(health::sanitise("recovered." + w + "=3").empty());
+    }
+    // No overlap between themselves, and the family stays under its record cap with them.
+    CHECK(std::set<std::string>(reserved.begin(), reserved.end()).size() == reserved.size());
+    CHECK(health::kRecoveredCount == health::recoveredWords().size());
+    // PRIVACY.md describes what is SENT: the reserved words are not in its table (the test above that
+    // holds the table to the vocabulary would fail if they were), and are not described as sent.
+    const std::string privacy = sourceFile("PRIVACY.md");
+    for (const std::string& w : reserved) { CHECK(privacy.find("`" + w + "`") == std::string::npos); }
+}
+
 }  // namespace
 
 int main() {
@@ -1678,5 +1717,6 @@ int main() {
     testStagesReachedBeforeReportingWasSwitchedOnAreReplayed();
     testAStageIsNotCountedWithReportingOrDiagnosticsOff();
     testASessionIsWorkingAfterSixtySecondsOfSamplesWithOutput();
+    testTheReservedWordsAreReservedAndNotImplemented();
     return testSummary("test_health_events");
 }

@@ -133,6 +133,15 @@ function exitSplit(body) {
 // STRICT JSON between the two markers so that test can read it. A word added to
 // the application is added here FIRST - a word this file does not know is
 // dropped, so deploy this Worker before shipping a client that sends one.
+// RESERVED WORDS (wave 2, schema only): the `recovered` list below ends with four words that the
+// application does NOT send yet - pluginfault, pluginquarantine, pluginwedge, pluginoveruse - reserved
+// for the per-plugin containment work that follows the engine split (a plugin's fault absorbed, a
+// plugin quarantined, a call let go, a call budget overrun). They are here so that this Worker is
+// already deployed when an application starts to send them: a Worker drops a word it does not know and
+// answers 204, so the order that loses nothing is Worker first. They count as recoveries (double12)
+// like every `recovered` word. The application's own list (src/core/health_events.hpp,
+// kReservedRecoveredWords) names them, and tests/test_health_events.cpp holds this list to its
+// recoveredWords() followed by exactly those four.
 // BEGIN HEALTH VOCABULARY
 const HEALTH_EVENTS = [
   { "name": "reached", "qualifiers": [["launched", "window", "enumerated", "streaming", "audio", "webspectrum", "working"]] },
@@ -151,7 +160,7 @@ const HEALTH_EVENTS = [
   { "name": "plug_load", "qualifiers": [["abi", "retired", "load"]] },
   { "name": "rec_fail", "qualifiers": [] },
   { "name": "slow", "qualifiers": [["events", "frame-start", "pre-draw", "plugin-panels", "toolbar", "rail", "spectrum", "patch", "status", "dialogs", "polls", "saves", "render", "present", "recorder", "plugins-reload", "startup", "other"], ["250ms", "1s", "5s"]] },
-  { "name": "recovered", "qualifiers": [["audio", "reopen", "srcthread", "vendorcall", "ringdrop", "dspexc", "cfgsave", "enumchild", "pluginapi", "webroute", "patchload", "sdrenum", "sdrlost", "audiolead", "devlatch", "softgl"]] }
+  { "name": "recovered", "qualifiers": [["audio", "reopen", "srcthread", "vendorcall", "ringdrop", "dspexc", "cfgsave", "enumchild", "pluginapi", "webroute", "patchload", "sdrenum", "sdrlost", "audiolead", "devlatch", "softgl", "pluginfault", "pluginquarantine", "pluginwedge", "pluginoveruse"]] }
 ];
 // END HEALTH VOCABULARY
 
