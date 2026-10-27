@@ -4709,6 +4709,34 @@ void AppWindow::healthPoll() {
     now.ringDroppedSamples = pipeline_.ringDroppedSamples();
     now.dspThreadExceptions = static_cast<unsigned long long>(pipeline_.dspThreadExceptions());
     recoveryWatch_.poll(now);
+
+    // HOW FAR THIS SESSION GOT (field-early-warning, core/health_events.hpp Milestone): the
+    // window drew, a radio was listed, and - once a second, with one spectrum-frame copy a
+    // second at most - whether the open radio's samples are flowing, which is the 60 seconds a
+    // session must have before it counts as working. `streaming` and `audio` are counted where
+    // the radio opens and the speakers play (noteRadioOpen, noteSoundOk); `webspectrum` by the
+    // web server. Each check below is one relaxed atomic load until it has fired.
+    namespace health = cascade::core::health;
+    if (!health::reached(health::Milestone::Window)) { health::noteReached(health::Milestone::Window); }
+    if (!health::reached(health::Milestone::Enumerated) &&
+        (!soapyDevices_.empty() || !nativeDevices_.empty())) {
+        health::noteReached(health::Milestone::Enumerated);
+    }
+    if (!health::reached(health::Milestone::Working)) {
+        // The steady clock, not ImGui's: this poll is also driven by the tests without a frame.
+        const double nowSec =
+            std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        if (workingLastSec_ < 0.0 || nowSec - workingLastSec_ >= 1.0) {
+            workingLastSec_ = nowSec;
+            // True iff a frame newer than the probe's cursor was published since last look.
+            const bool flowing = pipeline_.getLatestFrame(workingProbe_);
+            if (workingClock_.second(health::reached(health::Milestone::Streaming), flowing,
+                                     health::reached(health::Milestone::Audio) ||
+                                         health::reached(health::Milestone::WebSpectrum))) {
+                health::noteReached(health::Milestone::Working);
+            }
+        }
+    }
 }
 
 void AppWindow::healthWatchSamples(const std::string& kind) {
@@ -31531,6 +31559,10 @@ void AppWindow::drawUsageReportingSection() {
                                   /*loadExisting=*/false);
                 healthLedger_->arm(healthLedgerPath_, telemetryInstallId_,
                                    /*loadExisting=*/false);
+                // The stages this session had already reached were not counted (the ledger
+                // was off); say them now, so the record of a session that switched reporting
+                // on part-way through shows the funnel it really went through.
+                cascade::core::health::replayReached();
             }
         } else if (!on) {
             // Off DELETES the identifier, so a later opt-in gets a new one
@@ -33360,6 +33392,10 @@ void AppWindow::telemetryStartup(const cascade::core::AppConfig& cfg) {
         cfg.crashUploadBlockedUntil);
     telemetrySessionStart_ = glfwGetTime();
     telemetryModeAccrual_.reset(telemetrySessionStart_);
+    // THE FIRST STAGE of how far this session gets (core/health_events.hpp, Milestone): the
+    // settings are read and start-up is under way. Held in memory until the ledger below has
+    // been decided, like every event before it.
+    cascade::core::health::noteReached(cascade::core::health::Milestone::Launched);
     // The directory config.json lives in: the two small files this feature keeps
     // beside it (the send marker below, and the display-stall ledger).
     std::string configDir;

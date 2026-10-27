@@ -3971,6 +3971,11 @@ private:
     // What moved in the counters healthPoll() reads for the recoveries a signal
     // thread or a vendor call's worker meets (core/health_events.hpp).
     cascade::core::health::RecoveryWatch recoveryWatch_;
+    // HOW FAR THIS SESSION GOT (core/health_events.hpp, Milestone): the once-a-second look at
+    // whether the radio's samples are flowing, and the rule that makes the session "working".
+    cascade::core::health::WorkingClock workingClock_;
+    cascade::core::SpectrumFrame workingProbe_;
+    double workingLastSec_ = -1.0;
     // "Running now" beats: a minimal ping every five minutes while the app is
     // open, only while reporting is on. See HeartbeatSender in telemetry.hpp.
     cascade::core::HeartbeatSender telemetryHeartbeat_;
