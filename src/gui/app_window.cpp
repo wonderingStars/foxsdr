@@ -47,6 +47,7 @@
 #include "core/crash_handler.hpp"
 #include "core/band_mode.hpp"
 #include "core/diag_log.hpp"
+#include "core/event_trail.hpp"
 #include "core/freq_import.hpp"
 #include "core/diag_report.hpp"
 #include "core/i18n.hpp"
@@ -15744,6 +15745,9 @@ void AppWindow::pollPluginAsync() {
         // reports false with installedPath set when the new file installed but
         // the manifest could not be written.
         if (r.ok || !r.installedPath.empty()) { rescanPlugins(); }
+        // The breadcrumb trail (core/event_trail.hpp): a plugin was fitted - installed or
+        // updated - by the person's own press. No name: which plugin is the plugin list's.
+        if (r.ok) { cascade::core::trail::note(cascade::core::trail::Event::PlugFit); }
         if (r.ok) {
             std::string reportBuf;
             cascade::core::formatUtf8(reportBuf,
@@ -16056,6 +16060,8 @@ void AppWindow::removeInstalledPlugin(const std::string& fileName) {
         deleted = pluginRepo_.remove(pluginDir_, fileName, err);
     }
     if (deleted) {
+        // The breadcrumb trail (core/event_trail.hpp): a plugin was unfitted by the person.
+        cascade::core::trail::note(cascade::core::trail::Event::PlugUnfit);
         std::string removedBuf;
         cascade::core::formatUtf8(removedBuf, tr("Removed %s"), fileName.c_str());
         installReport_ = removedBuf;
@@ -27878,6 +27884,11 @@ void AppWindow::stopReceiver(const char* who) {
     // pipeline_.stop(), for the block in progress to end - that wait is the
     // join's, and it is charged to the caller's scope, not the recorders'.
     const bool running = pipeline_.running() || pipeline_.faulted();
+    // The breadcrumb trail (core/event_trail.hpp): the receiver is being stopped, which releases
+    // the open radio - by the driver's vocabulary word, never a name.
+    if (running) {
+        cascade::core::trail::noteSource(false, cascade::core::health::driverWord(healthWatchKind_));
+    }
     const bool iq = running && (iqRecorder_.recording() || iqStart_.pending() || iqStartQueued_);
     const bool audio =
         running && (audioRecorder_.recording() || audioStart_.pending() || audioStartQueued_);
@@ -28065,6 +28076,9 @@ void AppWindow::finishRecordStart(bool iq, cascade::gui::RecordStart::Result& r,
     }
     recordError_.clear();
     recordNotice_.clear();
+    // The breadcrumb trail (core/event_trail.hpp): a take began - its file opened and the
+    // recorder is armed. Neither kind is told apart: a take is a take.
+    cascade::core::trail::note(cascade::core::trail::Event::RecStart);
     if (iq) {
         iqRecordStartS_ = nowS;
         testerUsage_.noteFeature("rec-iq");
@@ -28080,6 +28094,8 @@ void AppWindow::commitModeIndex(int index) {
     if (index < 0 || index >= 8) { return; }
     modeIndex_ = index;
     pipeline_.setDemodMode(kModeMap[index]);
+    // The breadcrumb trail (core/event_trail.hpp): a demodulator change, by its fixed name.
+    cascade::core::trail::noteMode(index);
     refreshDiagContext();
 }
 

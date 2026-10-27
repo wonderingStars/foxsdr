@@ -5,6 +5,7 @@
 #include "core/crash_upload.hpp"
 
 #include "core/diag_log.hpp"
+#include "core/event_trail.hpp"
 #include "core/foreign_modules.hpp"
 #include "core/frame_timing.hpp"
 #include "core/plugin_reload_phases.hpp"
@@ -246,6 +247,12 @@ bool parseReportText(const std::string& text, ParsedReport& out) {
                     out.uptimeSec = static_cast<std::uint64_t>(std::strtoull(v.c_str(), nullptr, 10));
                 } else if (k == "fault-thread-own") {
                     out.faultThreadOwn = v;
+                } else if (k == "trail") {
+                    // The breadcrumb trail (field-early-warning): kept only as the entries
+                    // that are members of core/event_trail.hpp's closed tables, the newest
+                    // thirty - the same rule as frame-scope and reload-phase, because this
+                    // line is read back off a file on disk too. `none` leaves nothing.
+                    out.trail = trail::sanitise(v);
                 }
                 continue;
             }
@@ -504,6 +511,12 @@ nlohmann::json buildPayload(const ParsedReport& r, const std::string& installId,
     // outside a reload, an older build's file. Always present rather than
     // omitted-when-empty, for the reason `reason` and `code` are.
     ctx["reloadPhase"] = r.reloadPhase;
+    // What led up to the fault (field-early-warning, core/event_trail.hpp): the last thirty
+    // state transitions as one string, `<secs>:<event>[.<word>]` joined by `;`, oldest first.
+    // Passed through the closed tables a second time on the way out, so whatever filled the
+    // member, only entries made of the trail's fixed words leave the machine. Always present,
+    // empty when the report had none: the inventory is exact both ways.
+    ctx["trail"] = trail::sanitise(r.trail);
     j["context"] = std::move(ctx);
 
     nlohmann::json log = nlohmann::json::array();
@@ -605,7 +618,7 @@ const std::vector<std::string>& uploadContextFieldNames() {
     static const std::vector<std::string> names = {"mode",     "source",    "sampleRate",
                                                    "deviceOpen", "sdrModel", "uptimeSec",
                                                    "faultThreadOwn", "foreignModules",
-                                                   "reloadPhase"};
+                                                   "reloadPhase", "trail"};
     return names;
 }
 

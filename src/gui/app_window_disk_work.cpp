@@ -54,6 +54,7 @@
 
 #include "core/damaged_file.hpp"
 #include "core/diag_log.hpp"
+#include "core/event_trail.hpp"
 #include "core/freq_import.hpp"
 #include "core/i18n.hpp"
 #include "core/image_write.hpp"
@@ -286,6 +287,9 @@ void AppWindow::finishTake(bool iq) {
     // False when there is no open file: never started, already stopped, or ended by
     // the size limit (which closed its own file). Nothing to finish, nothing to wait for.
     if (!rec.stopForFinish(req)) { return; }
+    // The breadcrumb trail (core/event_trail.hpp): a take ended - its file is handed to the
+    // finisher. Not noted when there was nothing to finish (never started, already stopped).
+    cascade::core::trail::note(cascade::core::trail::Event::RecStop);
     (iq ? iqFinish_ : audioFinish_) = cascade::core::RecordFinisher::submit(std::move(req));
 }
 

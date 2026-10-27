@@ -36,6 +36,7 @@
 #include "core/breadcrumb.hpp"
 #include "core/diag_log.hpp"
 #include "core/diag_report.hpp"
+#include "core/event_trail.hpp"
 
 #define UNW_LOCAL_ONLY
 #include <libunwind.h>
@@ -472,6 +473,14 @@ void writeReport(const char* reason, unsigned long code, std::uintptr_t faultAdd
         e.str(own ? "yes" : "no");
     }
     e.str("\n");
+    // WHAT LED UP TO IT (field-early-warning): see crash_handler.cpp, the same line.
+    {
+        static char trailBuf[cascade::core::trail::kMaxFormatted];
+        const std::size_t n = cascade::core::trail::format(trailBuf, sizeof(trailBuf));
+        e.str("trail: ");
+        e.str(n > 0 ? trailBuf : "none");
+        e.str("\n");
+    }
     if (child != nullptr) {
         e.str("child-exit-code: 0x");
         e.hex(child->exitCode, 8);
