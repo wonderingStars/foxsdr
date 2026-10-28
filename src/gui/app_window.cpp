@@ -2104,6 +2104,14 @@ int AppWindow::run(int frames) {
         if (const char* pickSeam = std::getenv("FOXSDR_FILE_PICK"); pickSeam != nullptr) {
             filePickSeam_ = std::string(pickSeam);
         }
+        // WHAT WOULD HAVE BEEN OPENED, WITHOUT OPENING IT (0.99.98, AppWindow::shellOpen):
+        // FOXSDR_SHELL_OPEN_LOG=<path> appends each target there instead of handing it
+        // to the shell, so a test can click a link (a target photo's page) without a
+        // browser starting on the desktop it runs on. Bounded runs only.
+        if (const char* openLog = std::getenv("FOXSDR_SHELL_OPEN_LOG");
+            openLog != nullptr && *openLog != '\0') {
+            shellOpenLog_ = std::string(openLog);
+        }
     }
     // A PATH settings field draws its BROWSE key only where there is a file dialog
     // to open (the system's on Windows; zenity or kdialog on Linux) - or the test
@@ -4683,6 +4691,9 @@ void AppWindow::drawUi() {
         basemap_.endFrame();
     }
     basemapUsedThisFrame_ = false;
+    // Target photos are kept only while their details are drawn (0.99.98,
+    // gui/track_photo_cache.hpp): after every surface that shows one.
+    trackInfo_.photos().endFrame();
 
     // Scanner driver, AFTER all widgets: any manual tune the user made this
     // frame (digit wheel, VFO drag, bookmark click) is already applied, so
@@ -9674,6 +9685,11 @@ cascade::gui::ShellPauseHooks AppWindow::watchdogShellHooks() {
 }
 
 bool AppWindow::shellOpen(const std::string& target) {
+    if (shellOpenLog_.has_value()) {
+        std::ofstream log(*shellOpenLog_, std::ios::app | std::ios::binary);
+        log << target << "\n";
+        return static_cast<bool>(log);
+    }
     return cascade::gui::runShellOpenResponsive(watchdogShellHooks(), [&target]() -> bool {
 #if defined(_WIN32)
         SHELLEXECUTEINFOA sei{};
@@ -16361,15 +16377,19 @@ void AppWindow::attachBasemapAndTrackInfo() {
     }
     basemap_.attach(wantBasemap);
     // Track enrichment, by the same first-wins rule and for the same reason.
+    // Its photos (0.99.98) come from the SAME plugin or from none: they are
+    // asked on that plugin's track-info instance.
     const CascadeTrackInfoApi* wantTrackInfo = nullptr;
+    const CascadeTrackPhotoApi* wantTrackPhoto = nullptr;
     for (const cascade::core::LoadedPlugin& lp : pluginHost_.plugins()) {
         if (lp.loaded && lp.trackInfo != nullptr &&
             !pluginIsStopped(cascade::core::pluginKey(lp))) {
             wantTrackInfo = lp.trackInfo;
+            wantTrackPhoto = lp.trackPhoto;
             break;
         }
     }
-    trackInfo_.attach(wantTrackInfo);
+    trackInfo_.attach(wantTrackInfo, wantTrackPhoto);
 }
 
 // GL_CLAMP_TO_EDGE is OpenGL 1.2; the headers Windows ships stop at 1.1, and
@@ -23112,6 +23132,11 @@ void AppWindow::drawTrackList(MapPage& page,
             detailsTrackId_ = r.id;
             detailsOpen_ = true;
         }
+        if (cascade::gui::census::enabled()) {
+            cascade::gui::census::rect("tracklist:details:" + r.id, ImGui::GetItemRectMin().x,
+                                       ImGui::GetItemRectMin().y, ImGui::GetItemRectMax().x,
+                                       ImGui::GetItemRectMax().y);
+        }
 
         ImGui::PopStyleVar();
         ImGui::PopID();
@@ -23345,6 +23370,9 @@ void AppWindow::drawTargetDetailsSection() {
     }
 
     drawTrackDetailOf(*found, &trackInfo_, rxSet_, rxLat_, rxLon_);
+    // Its photo, where the plugin offers one (0.99.98).
+    cascade::gui::drawTrackPhoto(*found, &trackInfo_, ImGui::GetContentRegionAvail().x,
+                                 [this](const std::string& link) { shellOpen(link); });
     ImGui::Separator();
     // The same two gestures the details window offers, so acting on what was
     // just read never requires finding the row it came from. Both land on the
@@ -23425,6 +23453,8 @@ void AppWindow::drawTargetDetailsWindow() {
             ImGui::TextDisabled("%s", tr("No longer being reported."));
         } else {
             drawTrackDetailOf(*found, &trackInfo_, rxSet_, rxLat_, rxLon_);
+            cascade::gui::drawTrackPhoto(*found, &trackInfo_, ImGui::GetContentRegionAvail().x,
+                                         [this](const std::string& link) { shellOpen(link); });
             ImGui::Separator();
             // The same two gestures the row offers, as named buttons: the
             // details window is reachable from a row, and a user who got here
@@ -23460,6 +23490,11 @@ void AppWindow::drawTargetDetailsWindow() {
         }
         ImGui::Separator();
         if (ImGui::Button(trId("Close"))) { detailsOpen_ = false; }
+        if (cascade::gui::census::enabled()) {
+            cascade::gui::census::rect("details:close", ImGui::GetItemRectMin().x,
+                                       ImGui::GetItemRectMin().y, ImGui::GetItemRectMax().x,
+                                       ImGui::GetItemRectMax().y);
+        }
     }
     endPage();
     // Cleared only once the window is actually shut, so the id survives being

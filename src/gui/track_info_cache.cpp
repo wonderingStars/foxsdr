@@ -27,8 +27,8 @@ std::string copyField(const char* s, std::size_t cap) {
 
 TrackInfoCache::~TrackInfoCache() { detach(); }
 
-void TrackInfoCache::attach(const CascadeTrackInfoApi* api) {
-    if (api == api_) {
+void TrackInfoCache::attach(const CascadeTrackInfoApi* api, const CascadeTrackPhotoApi* photo) {
+    if (api == api_ && photo == photoApi_) {
         return;
     }
     detach();
@@ -40,11 +40,16 @@ void TrackInfoCache::attach(const CascadeTrackInfoApi* api) {
         return;
     }
     api_ = api;
+    photoApi_ = photo;
     handle_ = h;
+    photos_.attach(photo, h);
     pollBuf_.assign(kPollBufBytes, '\0');
 }
 
 void TrackInfoCache::detach() {
+    // The photos first: they are asked on the instance destroyed below.
+    photos_.detach();
+    photoApi_ = nullptr;
     if (api_ != nullptr && handle_ != nullptr) {
         api_->destroy(handle_);
     }

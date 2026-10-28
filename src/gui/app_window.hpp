@@ -5453,6 +5453,9 @@ private:
     // "chooses" without a dialog; "" is a cancel; unset (nullopt) is the real
     // dialog. See AppWindow::pickFile.
     std::optional<std::string> filePickSeam_;
+    // FOXSDR_SHELL_OPEN_LOG, read in a bounded run only: shellOpen appends its
+    // target to this file instead of opening it. Unset (nullopt) opens for real.
+    std::optional<std::string> shellOpenLog_;
     // Whether this run can show a file dialog (the seam above or the system's), decided
     // ONCE in run() and read by the "Import a frequency list" window each frame: asking
     // filePickAvailable() per frame would look along PATH for zenity or kdialog on Linux.
