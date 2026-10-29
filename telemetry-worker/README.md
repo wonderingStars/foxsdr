@@ -50,17 +50,19 @@ kept in `test-fixtures/worker-0.99.95.js`, drops every one of them (the record i
 of nothing else is "not reported" there). They add no column: they ride in `blob13` as `reached.launched=1,
 reached.window=1,...` and are counted by none of `double6`..`double12`.
 
-**Four words are RESERVED, and not sent by any application yet** (wave 2, schema only):
+**Five words are RESERVED, and not sent by any released application yet** (wave 2, schema only):
 `recovered.pluginfault`, `recovered.pluginquarantine`, `recovered.pluginwedge` and
 `recovered.pluginoveruse` - the counters of the per-plugin containment work that follows the engine
-split (a plugin's fault absorbed, a plugin quarantined, a call let go, a call budget overrun). They
-are the END of the `recovered` list in `worker.js`, in that order, so **this Worker is deployed before
+split (a plugin's fault absorbed, a plugin quarantined, a call let go, a call budget overrun) - and
+`recovered.threadwedge` (a registered worker thread missed its heartbeat budget and a hang report was
+filed; the application recovered), the per-thread watchdog's word, which the engine branch already
+counts. They are the END of the `recovered` list in `worker.js`, in that order, so **this Worker is deployed before
 the release that sends them** (the 0.99.95 Worker drops them and takes the rest of the record, the
 case `worker.test.mjs` shows). They count as recoveries (`double12`) like every `recovered` word, add
 no column, and take their place among the eight `recovered` tokens a record may carry. The
 application's `health::kReservedRecoveredWords` names them and `tests/test_health_events.cpp` holds
-the Worker's list to the application's own words followed by exactly those four; PRIVACY.md does not
-list them, because nothing sends them. The website's `health_vocabulary.json` carries them too.
+the Worker's list to the application's own words followed by exactly those five; PRIVACY.md does not
+list them, because no release sends them (the change that makes an application send one adds its row). The website's `health_vocabulary.json` carries them too.
 
 ## The columns of `foxsdr_usage`
 

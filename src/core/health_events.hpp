@@ -105,15 +105,20 @@ enum class Recovered : std::uint8_t {
 };
 inline constexpr std::size_t kRecoveredCount = 16;
 
-// RESERVED, NOT IMPLEMENTED (wave 2, schema only). Four more words of the `recovered` family are
-// reserved for the plugin-fault work that follows the engine split (per-plugin containment: the
-// host absorbing a plugin's fault, quarantining a crash-looping plugin, giving up on a wedged call,
-// refusing a plugin that overran its call budget):
+// RESERVED, NOT IMPLEMENTED IN THIS BUILD (wave 2, schema only). Five more words of the `recovered`
+// family are reserved. Four are for the plugin-fault work that follows the engine split (per-plugin
+// containment: the host absorbing a plugin's fault, quarantining a crash-looping plugin, giving up on
+// a wedged call, refusing a plugin that overran its call budget); the fifth is already LIVE on the
+// engine branch, which counts it, and is reserved here only so that the Worker and the website know
+// it before any release carries it:
 //
 //     pluginfault        a plugin's call faulted and the host absorbed it
 //     pluginquarantine   the host quarantined a plugin after repeated faults
 //     pluginwedge        a plugin call never returned and the host let it go
 //     pluginoveruse      a plugin overran its call budget
+//     threadwedge        a registered worker thread missed its heartbeat budget and a hang report
+//                        was filed (the application recovered) - the per-thread watchdog's word;
+//                        LIVE on the engine branch (not reserved there), reserved in this one
 //
 // THEY ARE NOT PART OF vocabulary(): this build cannot make a token from them (validToken refuses
 // them, there is no enum value and no counting site), and nothing in the application sends them.
@@ -124,9 +129,10 @@ inline constexpr std::size_t kRecoveredCount = 16;
 // word here. tests/test_health_events.cpp holds the Worker's `recovered` list to recoveredWords()
 // followed by exactly these, so neither side can drift. A word is MOVED from here into Recovered
 // (and into PRIVACY.md, and a counting site added) by the change that implements it - and it must
-// still be at the same place in the Worker's list.
-inline constexpr std::array<const char*, 4> kReservedRecoveredWords = {
-    "pluginfault", "pluginquarantine", "pluginwedge", "pluginoveruse"};
+// still be at the same place in the Worker's list. That change, for threadwedge, is the engine
+// branch's: it moves the word out of this list when it merges.
+inline constexpr std::array<const char*, 5> kReservedRecoveredWords = {
+    "pluginfault", "pluginquarantine", "pluginwedge", "pluginoveruse", "threadwedge"};
 
 // HOW FAR A SESSION GOT (field-early-warning): the stages between "the program started" and
 // "the radio is doing its job", one fixed word each. They are the working-session metric and

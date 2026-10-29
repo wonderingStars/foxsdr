@@ -1484,8 +1484,9 @@ void testTheWorkerCarriesTheSameVocabulary() {
         for (std::size_t q = 0; q < v[i].qualifiers.size() && q < w[i]["qualifiers"].size(); ++q) {
             // The same words IN THE SAME ORDER: the order is the written order of a record. The
             // `recovered` list is the one exception, and only by the words RESERVED for the plugin-fault
-            // work (health::kReservedRecoveredWords): the Worker accepts them, after the application's
-            // own, before the application can send any - a Worker drops a word it does not know.
+            // work and the per-thread watchdog (health::kReservedRecoveredWords): the Worker accepts
+            // them, after the application's own, before the application can send any - a Worker drops
+            // a word it does not know.
             std::vector<std::string> want = v[i].qualifiers[q];
             if (v[i].name == "recovered") {
                 for (const char* reserved : health::kReservedRecoveredWords) { want.push_back(reserved); }
@@ -1652,11 +1653,13 @@ void testASessionIsWorkingAfterSixtySecondsOfSamplesWithOutput() {
 
 
 // ---------------------------------------------------------------------------
-// RESERVED WORDS (wave 2, schema only): four `recovered` words held for the plugin-fault work.
+// RESERVED WORDS (wave 2, schema only): five `recovered` words held for the plugin-fault work and the
+// per-thread watchdog (threadwedge, which is live on the engine branch and reserved only in this one).
 // ---------------------------------------------------------------------------
 void testTheReservedWordsAreReservedAndNotImplemented() {
     const std::vector<std::string> reserved(health::kReservedRecoveredWords.begin(), health::kReservedRecoveredWords.end());
-    CHECK(reserved == (std::vector<std::string>{"pluginfault", "pluginquarantine", "pluginwedge", "pluginoveruse"}));
+    CHECK(reserved == (std::vector<std::string>{"pluginfault", "pluginquarantine", "pluginwedge", "pluginoveruse",
+                                                "threadwedge"}));
     std::set<std::string> implemented(health::recoveredWords().begin(), health::recoveredWords().end());
     for (const std::string& w : reserved) {
         // letters only, like every word of the family
