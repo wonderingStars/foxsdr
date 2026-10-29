@@ -10,6 +10,9 @@
 //
 //   openIqFile / pollIqOpen / installOpenedIqFile   the Source section's I/Q-file
 //       Open (gui/disk_job.hpp): the header is read on a worker.
+//   browseIqFile / openIqFileAt   (2026-10-29) the row's Browse key - the system's
+//       file dialog, through pickFile - and the open of a file it chose or a WAV
+//       dropped on the window: the same worker as Open.
 //   flushBookmarkSave / flushMarkerSave / drainListSaves   the bookmark list and
 //       the waterfall markers (gui/background_saver.hpp): the temp file and the
 //       rename are a worker's; the last request lands within a bound at exit.
@@ -65,6 +68,7 @@
 #include "gui/app_window_disk_state.hpp"
 #include "gui/background_saver.hpp"
 #include "gui/disk_job.hpp"
+#include "gui/iq_file_box.hpp"
 #include "core/health_events.hpp"
 
 namespace cascade::gui {
@@ -76,6 +80,28 @@ void AppWindow::openIqFile() {
     // (the key is disabled, but a test and a key binding are not the key) changes
     // nothing.
     if (disk_->iqOpen.pending()) { return; }
+    // WHAT THE BOX HOLDS, AS A PATH (gui/iq_file_box.hpp): Explorer's "Copy as
+    // path" puts the path in double quotes and a pasted line can end in a space,
+    // and until 2026-10-29 both went to the open as part of the name. The box
+    // shows what is tried, so what the person reads and what the disk is asked
+    // agree.
+    const std::string path = cascade::gui::typedIqPath(iqPath_);
+    if (path != iqPath_) { cascade::core::formatUtf8(iqPath_, sizeof(iqPath_), "%s", path.c_str()); }
+    // AN EMPTY BOX IS NOT A FILE THAT WOULD NOT OPEN. Until 2026-10-29 Open over an
+    // empty box handed "" to the worker, whose "cannot open file: " (nothing after
+    // the colon) landed in the red line below the converter and crystal controls,
+    // with no log line - a tester's "the Open does nothing". The row had no way to
+    // CHOOSE a file at all. Open over an empty box now opens the file dialog,
+    // where this machine has one, and otherwise says what the box is for.
+    if (path.empty()) {
+        if (filePickOffered_) {
+            browseIqFile();
+        } else {
+            sourceError_ = tr("Type or paste the path of a WAV recording, then press Open.");
+            cascade::core::diagLogf("source: Open pressed with no I/Q file named and no file dialog to offer");
+        }
+        return;
+    }
     // The user chose a file: a saved radio that was only busy at start-up is no
     // longer what the session is waiting for (pollSavedRadioRetry, 0.99.92).
     cancelSavedRadioRetry();
@@ -85,7 +111,6 @@ void AppWindow::openIqFile() {
     // share or a sleeping drive froze it for as long as the disk took (see
     // gui/disk_job.hpp). The worker owns the path and the factory by value and
     // hands back the opened source; pollIqOpen() installs it on a later frame.
-    const std::string path = iqPath_;
     const std::uint64_t gen = sourceGen_;
     const auto factory = iqFileFactory_;
     disk_->iqOpen.request([path, gen, factory]() -> IqOpenResult {
@@ -126,11 +151,57 @@ void AppWindow::pollIqOpen() {
         return;
     }
     if (!r.file) {
-        // The reason, exactly as the synchronous open gave it.
+        // The reason, exactly as the synchronous open gave it - on screen. IN THE
+        // LOG TOO, since 2026-10-29, with the path taken out (gui/iq_file_box.hpp:
+        // PRIVACY.md promises the log never names a file you opened): a tester's
+        // report of an Open that "does nothing" came with a log that had no I/Q
+        // line at all, and a refused open was the one outcome of the key that left
+        // no trace anywhere but a red line on the screen.
         sourceError_ = r.error;
+        cascade::core::diagWarnf("source: the I/Q file did not open: %s",
+                                 cascade::gui::iqOpenReasonForLog(r.error, r.path).c_str());
         return;
     }
     installOpenedIqFile(std::move(r.file), r.path);
+}
+
+bool AppWindow::browseIqFile() {
+    if (disk_->iqOpen.pending()) { return false; }
+    // THE SYSTEM'S FILE DIALOG, through the same pickFile the IMPORT window's and a
+    // PATH setting's Browse keys use: the watchdog's user-paced pause around it, the
+    // FOXSDR_FILE_PICK seam in a bounded run, no dialog where the machine has none
+    // (the key is not drawn then, and Open says to type a path instead). It opens
+    // beside the path in the box, else in the recordings folder - where this
+    // program's own Record writes - with the WAV recordings offered first.
+    cascade::core::FilePickRequest rq;
+    rq.title = tr("Choose a recording to play");
+    rq.startFrom = cascade::core::pickStartPath(iqPath_, recordDir_, "recording.wav");
+    rq.recordings = true;
+    rq.recordingsName = tr("I/Q recordings (*.wav)");
+    rq.allFilesName = tr("All files (*.*)");
+    std::string chosen;
+    if (!pickFile(rq, chosen) || chosen.empty()) {
+        // Nothing changes: the box, the source, the row. Said in the log so an
+        // "Open does nothing" report can be told from a dialog that was dismissed.
+        cascade::core::diagLogf("source: the I/Q file dialog was closed without a choice");
+        return false;
+    }
+    // THE CHOICE, NEVER ITS NAME: a recording's file name is the user's own data
+    // (the rule installOpenedIqFile states for the rate line).
+    cascade::core::diagLogf("source: a recording was chosen in the I/Q file dialog");
+    openIqFileAt(chosen);
+    return true;
+}
+
+void AppWindow::openIqFileAt(const std::string& path) {
+    // The combo moves to the row whose controls hold the box, so what happens
+    // next is drawn where it happens, and the box shows the file the open is
+    // for; then the same open the Open key makes, worker and all. A dropped
+    // file arrives while another row may be selected; a chosen one does not,
+    // but the rule is one rule.
+    sourceSel_ = 1;
+    cascade::core::formatUtf8(iqPath_, sizeof(iqPath_), "%s", path.c_str());
+    openIqFile();
 }
 
 void AppWindow::installOpenedIqFile(std::unique_ptr<cascade::source::IqFileSource> file,

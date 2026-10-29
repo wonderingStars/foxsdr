@@ -66,6 +66,7 @@
 #include "gui/bookmark_marker_geometry.hpp"
 #include "gui/freq_marker_layout.hpp"
 #include "gui/passband_slide.hpp"
+#include "gui/paste_files.hpp"
 #include "gui/press_gesture.hpp"
 #include "gui/plugin_markers.hpp"
 #include "gui/rate_follow_status.hpp"
@@ -1970,6 +1971,11 @@ int AppWindow::run(int frames) {
     // platform but Windows) the window keeps the frame the desktop gave it
     // and drawCabinetRail draws no keys.
     cascade::gui::frame::install(window);
+    // A FILE COPIED IN EXPLORER PASTES AS ITS PATH (gui/paste_files.hpp, 2026-10-29):
+    // the backend's clipboard reader knows text alone, and a copied file is a list
+    // of files, so Ctrl+V over a copied recording pasted nothing. Wrapped once the
+    // backend has installed its reader, which the wrapper asks first.
+    cascade::gui::installFilePaste();
     glfwShowWindow(window);
     cascade::core::diagLogf("window: window shown; the Dear ImGui backends are up");
     // The window is up. Everything from here to the end of the first frame - the
@@ -10730,14 +10736,37 @@ void AppWindow::drawSourceSection() {
     // and destroys a throwaway IqFileSource without ever touching the
     // pipeline, so there is nothing to roll back.
     if (sourceSel_ == 1) {
-        ImGui::SetNextItemWidth(-60.0f);
+        // THE BOX, A BROWSE KEY AND OPEN (the Browse key since 2026-10-29: a
+        // tester found a row he could neither choose a file in nor paste one
+        // into, see gui/iq_file_box.hpp). Browse is drawn only where there is a
+        // file dialog to open - the system's on Windows, zenity or kdialog on
+        // Linux, the FOXSDR_FILE_PICK seam in a bounded run - never a key that
+        // does nothing; Open over an empty box opens the same dialog (openIqFile).
+        // The widths: the keys take what they need, the box the rest.
+        const float keyW = ImGui::CalcTextSize(trId("Open")).x + 2.0f * ImGui::GetStyle().FramePadding.x;
+        const float browseW =
+            filePickOffered_
+                ? ImGui::CalcTextSize(tr("Browse...")).x + 2.0f * ImGui::GetStyle().FramePadding.x
+                : 0.0f;
+        const float spacing = ImGui::GetStyle().ItemSpacing.x;
+        ImGui::SetNextItemWidth(-(keyW + spacing + (filePickOffered_ ? browseW + spacing : 0.0f)));
         ImGui::InputText("##iq_path", iqPath_, sizeof(iqPath_));
+        census::rect("source:iqpath", ImGui::GetItemRectMin().x, ImGui::GetItemRectMin().y,
+                     ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y);
         ImGui::SameLine();
         // THE OPEN IS A WORKER'S (0.99.64): the header is read off this thread, so
-        // while it is out the key is disabled - one open at a time - and the line
+        // while it is out the keys are disabled - one open at a time - and the line
         // below says how long the disk has been taking. Neither blocks a frame.
         ImGui::BeginDisabled(iqOpenPending());
+        if (filePickOffered_) {
+            if (ImGui::Button(trId("Browse...##iq_browse"))) { browseIqFile(); }
+            census::rect("source:iqbrowse", ImGui::GetItemRectMin().x, ImGui::GetItemRectMin().y,
+                         ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y);
+            ImGui::SameLine();
+        }
         if (ImGui::Button(trId("Open"))) { openIqFile(); }
+        census::rect("source:iqopen", ImGui::GetItemRectMin().x, ImGui::GetItemRectMin().y,
+                     ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y);
         ImGui::EndDisabled();
         if (iqOpenPending() && iqOpenElapsedS() >= 1.0) {
             ImGui::TextDisabled(tr("Waiting for the disk to open the file: %.0f s"),
@@ -18060,10 +18089,11 @@ void AppWindow::applyInputScript(long frame) {
             case cascade::gui::ScriptStep::Verb::Key: {
                 // A down and an up in one frame is still two frames to ImGui:
                 // its input queue trickles them, so the key is seen pressed.
-                if (st.arg == "ctrl+a") {
+                if (st.arg == "ctrl+a" || st.arg == "ctrl+v") {
+                    const ImGuiKey letter = (st.arg == "ctrl+a") ? ImGuiKey_A : ImGuiKey_V;
                     io.AddKeyEvent(ImGuiMod_Ctrl, true);
-                    io.AddKeyEvent(ImGuiKey_A, true);
-                    io.AddKeyEvent(ImGuiKey_A, false);
+                    io.AddKeyEvent(letter, true);
+                    io.AddKeyEvent(letter, false);
                     io.AddKeyEvent(ImGuiMod_Ctrl, false);
                     break;
                 }
@@ -18081,6 +18111,17 @@ void AppWindow::applyInputScript(long frame) {
             }
             case cascade::gui::ScriptStep::Verb::Text:
                 io.AddInputCharactersUTF8(st.arg.c_str());
+                break;
+            case cascade::gui::ScriptStep::Verb::Paste:
+                // The text goes on the SCRIPTED clipboard (gui/paste_files.hpp),
+                // never the desk's, and Ctrl+V is tapped as ctrl+a is above:
+                // the paste then runs through Dear ImGui's own shortcut, filter
+                // and buffer checks against the field that holds the keys.
+                cascade::gui::setScriptedClipboard(st.arg);
+                io.AddKeyEvent(ImGuiMod_Ctrl, true);
+                io.AddKeyEvent(ImGuiKey_V, true);
+                io.AddKeyEvent(ImGuiKey_V, false);
+                io.AddKeyEvent(ImGuiMod_Ctrl, false);
                 break;
             case cascade::gui::ScriptStep::Verb::Wheel:
                 io.AddMouseWheelEvent(0.0f, st.y);

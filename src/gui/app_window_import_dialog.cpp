@@ -39,6 +39,7 @@
 #include "core/freq_import.hpp"
 #include "core/i18n.hpp"
 #include "core/utf8_text.hpp"
+#include "gui/iq_file_box.hpp"
 #include "gui/text_fit.hpp"
 #include "gui/theme.hpp"
 #include "gui/ui_census.hpp"
@@ -62,6 +63,17 @@ void AppWindow::consumePendingDrop() {
     if (pendingDropPath_.empty()) { return; }
     const std::string dropped = std::move(pendingDropPath_);
     pendingDropPath_.clear();
+    // A WAV IS A RECORDING TO PLAY, not a frequency list to import (2026-10-29, the
+    // same report that found the I/Q file's row could not be pasted into): it goes
+    // to the I/Q file's box and is opened as Open would open it - the combo moves to
+    // that row so the box, and the open's answer, are drawn where the file went.
+    // Before this a dropped recording was tried as a frequency list and the IMPORT
+    // window opened to say it was not one.
+    if (cascade::gui::isWavName(dropped)) {
+        cascade::core::diagLogf("source: a WAV file was dropped on the window; opening it as the I/Q file");
+        openIqFileAt(dropped);
+        return;
+    }
     // While the "Import a frequency list" window is open a file dropped on the window goes where
     // that window says (a preset's rows join the preset); otherwise as the file says.
     importBookmarkFile(dropped, importDialogOpen_ ? importDialogInto_ : cascade::core::ImportInto{});

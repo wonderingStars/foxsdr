@@ -2079,8 +2079,22 @@ private:
     // The Source section's I/Q-file Open, lifted out of the button so a test can
     // press the same handler. `iqFileFactory_` is the seam for a slow disk (empty
     // in the application): it makes the IqFileSource whose open() parses the
-    // header.
+    // header. The box's text is taken as gui/iq_file_box.hpp's typedIqPath has it
+    // (quotes and surrounding whitespace off); an EMPTY box opens the file dialog
+    // instead, where there is one (2026-10-29: "the Open does nothing" was Open
+    // pressed over an empty box, which handed "" to the worker and said so only in
+    // a red line further down), and says to type or paste a path where there is
+    // none.
     void openIqFile();
+    // The row's Browse key: the system's file dialog (AppWindow::pickFile, with
+    // the WAV recordings offered first), the chosen path into the box, then the
+    // same open as the Open key. False when the dialog was cancelled or there is
+    // none to show. Also what Open with an empty box does.
+    bool browseIqFile();
+    // A recording's path put in the box and opened at once, with the combo moved to
+    // the I/Q file's row: what a chosen file, and a WAV dropped on the window
+    // (consumePendingDrop), both do.
+    void openIqFileAt(const std::string& path);
     // Once per frame: collects the header a worker has read and installs the
     // source, or says why not.
     void pollIqOpen();
@@ -3069,7 +3083,11 @@ private:
     // name. Distinct from the ACTIVE source: selecting "IQ file" only shows
     // the path controls — the pipeline keeps its source until Open succeeds.
     int sourceSel_ = 0;
-    char iqPath_[512] = "";     // InputText buffer for the IQ file path
+    // InputText buffer for the IQ file path. 2 KiB, not 512: Dear ImGui refuses
+    // a paste that does not fit WHOLE, and a recording several folders deep
+    // under a long user name, in UTF-8 and in quotes, is longer than a typed
+    // path ever was (a tester could not paste a path, 2026-10-29).
+    char iqPath_[2048] = "";
     std::string sourceError_;   // red text under the Source controls; "" = none
     // THE RADIO THE PANEL DRIVES, whatever kind it is. Non-owning view of the
     // DeviceSource installed in the pipeline (the pipeline owns it via
