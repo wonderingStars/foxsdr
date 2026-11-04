@@ -462,6 +462,22 @@ struct AppWindowTestAccess {
     }
     static bool listed(AppWindow& a) { return !a.soapyDevices_.empty() || !a.nativeDevices_.empty(); }
 
+    // The first-run radio check, on a synthetic machine (the member FOXSDR_FAKE_RADIO_SETUP
+    // sets in a bounded run; set here directly, since this window is not one): frames until it
+    // has judged. `again` runs CHECK AGAIN on `machine` after the first judgement, and waits for
+    // that probe.
+    static bool radioSetupJudged(AppWindow& a, const std::string& machine, bool again = false) {
+        a.radioSetupFake_ = machine;
+        if (again) { a.radioSetupCheckAgain(); }
+        const auto t0 = std::chrono::steady_clock::now();
+        while (true) {
+            a.radioSetupFrame();
+            if (a.radioSetupDecided_ && !a.radioSetupProbe_.running()) { return true; }
+            if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(30)) { return false; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+    }
+
     // The update check.
     static bool check(AppWindow& a) {
         a.updateCheckEnabled_ = true;
@@ -693,6 +709,38 @@ void testASoundCardInputIsCountedLikeARadio() {
         cascade::gui::AppWindow app;
         CHECK(Access::openCard(app, s));
         EXPECT_COUNTS(g, (Counts{{"radio_open.soundcard", 1}}));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// WHAT THE FIRST-RUN RADIO CHECK FOUND (0.99.107): the real application, judging a synthetic
+// machine, counts the kind and the family of each finding and nothing else.
+// ---------------------------------------------------------------------------
+void testTheRadioSetupCheckCountsWhatItFound() {
+    struct Row { const char* machine; const char* token; };
+    const Row rows[] = {
+        {"rtl-dvbt", "setup.wrong-driver.rtlsdr"},   {"rtl-nodriver", "setup.wrong-driver.rtlsdr"},
+        {"rsp-noapi", "setup.vendor-missing.sdrplay"}, {"usrp-nouhd", "setup.vendor-missing.usrp"},
+        {"usrp-unlisted", "setup.not-visible.usrp"}, {"rtl-winusb-listed", "setup.usable.rtlsdr"},
+        {"none", "setup.no-device.none"},            {"unreadable", "setup.not-checked.none"},
+    };
+    for (const Row& r : rows) {
+        auto g = fresh();
+        cascade::gui::AppWindow app;
+        CHECK(Access::radioSetupJudged(app, r.machine));
+        std::printf("health: machine %s counted %s\n", r.machine, only(g, "setup.").c_str());
+        EXPECT_COUNTS(g, (Counts{{r.token, 1}}));
+    }
+    // CHECK AGAIN on the same machine counts nothing new (once a session for each finding)...
+    {
+        auto g = fresh();
+        cascade::gui::AppWindow app;
+        CHECK(Access::radioSetupJudged(app, "rtl-dvbt"));
+        CHECK(Access::radioSetupJudged(app, "rtl-dvbt", true));
+        EXPECT_COUNTS(g, (Counts{{"setup.wrong-driver.rtlsdr", 1}}));
+        // ...and one that finds the radio usable after a fix counts that as its own fact.
+        CHECK(Access::radioSetupJudged(app, "rtl-winusb-listed", true));
+        EXPECT_COUNTS(g, (Counts{{"setup.wrong-driver.rtlsdr", 1}, {"setup.usable.rtlsdr", 1}}));
     }
 }
 
@@ -1454,6 +1502,7 @@ int main() {
     testThePatchPagesRadiosAreCounted();
     testASoundCardInputIsCountedLikeARadio();
     testAScanThatFindsNoRadioIsCountedOnceASession();
+    testTheRadioSetupCheckCountsWhatItFound();
     testSoundOkIsCountedWhenTheOutputHasPlayed();
     testAnUpdateCheckThatFailsIsCounted();
     testAnInstallerThatCannotBeStartedIsCounted();
