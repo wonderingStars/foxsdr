@@ -1,0 +1,258 @@
+diff --git a/src/gui/app_window.hpp b/src/gui/app_window.hpp
+index c3577a05..f86b21e4 100644
+--- a/src/gui/app_window.hpp
++++ b/src/gui/app_window.hpp
+@@ -17,14 +17,20 @@
+ #include <string>
+ #include <vector>
+ 
+-// Forward-declared rather than including GLFW here: this header is included
+-// by the tests, and pulling a windowing library into them would make a
+-// headless build depend on one.
+-struct GLFWwindow;
++// THE WINDOW, BEHIND AN INTERFACE. This line used to be `struct GLFWwindow;`,
++// forward-declared rather than included because this header is compiled into
++// the tests and pulling a windowing library into them would make a headless
++// build depend on one. gui/platform_window.hpp keeps that property - it is
++// pure virtual declarations and <string>, no GLFW and no ImGui - and adds the
++// one the Android port needs: nothing below this line names GLFW at all, so
++// run() can be handed an EGL/NativeActivity window instead of a GLFW one. The
++// GLFW implementation (gui/platform_window_glfw.hpp) is named only by main().
++#include "gui/platform_window.hpp"
+ 
+ #include "core/band_plan.hpp"
+ #include "core/config.hpp"
+ #include "core/freq_manager.hpp"
++#include "core/device_location.hpp"
+ #include "core/gps_reader.hpp"
+ #include "core/pipeline.hpp"
+ #include "core/plugin_host.hpp"
+@@ -41,6 +47,10 @@ struct GLFWwindow;
+ // that puts an already-wrong one back. ImGui-free for the same reason as the
+ // headers below it - the tests include it without a graphics context.
+ #include "gui/page_geometry.hpp"
++// WHICH WINDOW THE CENTRE OF A TABLET'S SCREEN IS SHOWING. ImGui-free for the
++// same reason as its neighbours; the desktop compiles it and never asks it
++// anything (see kCentreDockPresentation below).
++#include "gui/centre_dock.hpp"
+ #include "gui/rail_banks.hpp"
+ #include "gui/audio_open.hpp"
+ #include "gui/config_writer.hpp"
+@@ -135,6 +145,10 @@ class PluginStoreView;
+ struct PluginStoreDeck;
+ struct PluginStoreModel;
+ struct FittedModulesDeck;
++// ...and the record both plugin windows describe a module with, for the same
++// reason: buildFittedModuleRecords() below hands a vector of them back, and a
++// reference parameter needs no definition here.
++struct FittedModule;
+ 
+ // Whether a device open that finished on a worker thread should still be
+ // applied to the pipeline.
+@@ -516,9 +530,12 @@ inline void mapPlaceDefaultRect(float& x, float& y, float& w, float& h,
+     if (y < r.y) { y = r.y; }
+ }
+ 
+-// Owns the GLFW window, the ImGui context and the top-level panel layout.
+-// All GLFW/ImGui usage stays behind this interface so main() (and any future
+-// headless harness) never needs GUI headers.
++// Drives a PlatformWindow, owns the ImGui context and the top-level panel
++// layout. All window-system and ImGui usage stays behind this interface so
++// main() (and any future headless harness) never needs GUI headers. The window
++// itself is not owned here any more and not created here: main() constructs the
++// implementation (GLFW on the desktop) and run() brings it up and takes it down
++// - see gui/platform_window.hpp for why.
+ class AppWindow {
+ public:
+     // Constructs the render pipeline with the demo SigGen signal already
+@@ -547,9 +564,17 @@ public:
+     // `--frames N` self-test contract that the app_smoke ctest entry relies
+     // on: render N frames, shut down cleanly, exit 0.
+     //
+-    // Returns the process exit code: 0 on clean shutdown, 1 when GLFW or the
+-    // ImGui backends fail to initialize (the reason is printed to stderr).
+-    int run(int frames = -1);
++    // Returns the process exit code: 0 on clean shutdown, 1 when the window
++    // system or the ImGui backends fail to initialize (the reason is printed
++    // to stderr).
++    //
++    // `platform` is created by run() and destroyed by it, in that order and
++    // nowhere else, so the teardown sequence the shutdown budget is measured
++    // against - config save, pipeline join, GL teardown, watchdog stop - keeps
++    // the shape tests/test_shutdown_budget.cpp pins. IT MUST OUTLIVE THIS
++    // AppWindow: the telemetry clock is read from it, and the destructor runs
++    // after run() returns.
++    int run(int frames, PlatformWindow& platform);
+ 
+     // Where hang reports go, and whether the frame loop should stage a
+     // deliberate stall. Both are decided in main(), because only main() knows
+@@ -816,12 +841,23 @@ private:
+     // read from the machine only when its drop-down is opened, never per
+     // frame. See the definition for what the row promises.
+     void drawGpsPositionControl();
++    // The same row on a platform that knows its own position: one key, no
++    // port and no baud, because a tablet has neither. Drawn INSTEAD of the
++    // serial row (not beside it) wherever core::platformHasDeviceLocation()
++    // is true - a box asking for "COM3" on a tablet is a control that cannot
++    // work, which is what the Android tester was given.
++    void drawDeviceLocationControl();
+     // ONCE A FRAME, and once more after the last frame: takes the fix the
+     // reader accepted, if there is one, and hands it to applyReceiverPosition
+     // - the only door a position enters by. The single-shot takeFix() is
+     // what keeps a 60 Hz poll from re-applying it (and resetting the
+     // coverage map) sixty times a second.
+     void pollGpsReader();
++    // The device-location half of the same job, and it also drives that
++    // provider's clock: the timeout is measured against the frame clock
++    // rather than a thread of its own, so nothing sleeps and nothing has to
++    // be woken to give up. A no-op where there is no such provider.
++    void pollDeviceLocation(double nowS);
+     // WHAT "SET RX HERE" ACTUALLY DOES, as a function, because there are now
+     // THREE ways to say where the antenna is: the toolbar's fields, the
+     // satellites window's coordinate cells, and a click on that window's map
+@@ -1220,7 +1256,13 @@ private:
+     void applyConfig(const cascade::core::AppConfig& cfg);
+     cascade::core::AppConfig currentConfig();  // snapshot of the live state
+     void maybeSaveConfig(double nowS);  // debounced: ~2 s after the LAST change
++    // Rebuilds the style at the user's chosen interface size. See
++    // gui/ui_scale.hpp; called from the Display section and at startup.
++    void applyUiZoom();
+     void saveConfigNow();               // clean-exit save (unconditional)
++    // Writes telemetryCleanExit from the ANDROID lifecycle rather than from a
++    // shutdown that a phone never runs - see core/background_exit.hpp.
++    void markLifecycleExit(bool clean);
+ 
+     // THE ASYNC SAVE (0.97.2). Field report "hang ntdll.dll @
+     // cascade::core::ConfigStore::save" (0.96.3): both functions above used
+@@ -1995,7 +2037,14 @@ private:
+     std::string telemetryInstallId_;
+     std::uint64_t telemetryLaunches_ = 0;
+     std::uint64_t telemetryCrashes_ = 0;
++    // The user's interface magnification, as a percentage of the fitted
++    // scale. 100 is what every build before this one drew.
++    int uiZoomPercent_ = 100;
+     bool telemetryCleanExit_ = false;   // true only on the normal shutdown path
++    // The visibility the lifecycle marker last acted on. Starts hidden: the
++    // window is created hidden on purpose, so the first frame's transition to
++    // visible is the one that arms the marker.
++    bool lastHiddenForExit_ = true;
+     double telemetrySessionStart_ = 0.0;                  // glfwGetTime at start
+     // Time in the current mode. A plain "since" mark cannot be used here: the
+     // accrual runs once per frame, and a per-frame delta truncated to whole
+@@ -2129,7 +2178,23 @@ private:
+     bool scopeWasOn_ = false;
+     bool scopeLeftThisFrame_ = false;
+ 
+-    GLFWwindow* mainWindow_ = nullptr;
++    // THE WINDOW, or null before run() has one. Not owned: main() owns it, so
++    // it outlives this object; run() assigns this only after create() has
++    // succeeded, which is what makes "platform_ != nullptr" mean exactly what
++    // "mainWindow_ != nullptr" meant at every site that used to test it.
++    PlatformWindow* platform_ = nullptr;
++
++    // THE CLOCK, AND WHY IT IS A HELPER RATHER THAN platform_->time().
++    //
++    // telemetryStartup() and currentConfig() run from the CONSTRUCTOR, before
++    // run() and therefore before any window exists - savedCfg_ is taken there,
++    // and telemetrySessionStart_ with it. glfwGetTime() answered 0.0 that
++    // early (GLFW was not initialised yet) and the telemetry has always been
++    // built on that; this returns the same 0.0 without asking a window that is
++    // not there. After the teardown it is 0.0 again for the same reason, which
++    // is precisely why the clean-exit marker rewrites the snapshot instead of
++    // re-deriving it - see the teardown in run().
++    double platformTime() const { return platform_ != nullptr ? platform_->time() : 0.0; }
+ 
+     // WHETHER A TORN-OFF PAGE GETS AN OPERATING SYSTEM WINDOW, and why not
+     // when it does not. Decided once at startup from FOXSDR_SINGLE_VIEWPORT
+@@ -2178,6 +2243,59 @@ private:
+     // Whether beginPage opened the well child this frame, so endPage closes it.
+     bool pageBodyOpen_ = false;
+     float pageInset_ = 0.0f;
++
++    // --- THE CENTRE DOCK: the tablet's one-screen presentation (0.97.0) -------
++    //
++    // WHAT IT CHANGES. On Android a page does not float over the spectrum and
++    // cannot be torn off - there is one screen and no window manager to tear
++    // it off to - so the centre panel grows a row of keys (SPECTRUM, then one
++    // per open window) and the selected window's body is drawn into the
++    // waterfall's area with the spectrum collapsed to a tunable strip above
++    // it. The page path is the SAME path: beginPage and endPage take a docked
++    // route instead of an operating-system window, so an instrument or a map
++    // renders identically and only its frame differs.
++    //
++    // WHY A COMPILE-TIME CONSTANT AND NOT A RUNTIME TEST. The obvious runtime
++    // question - "does this platform support a second viewport?" - is ALREADY
++    // false on two desktop machines: FOXSDR_SINGLE_VIEWPORT is set for every
++    // self-capture run, and a driver that refuses a second shared GL context
++    // turns it off for the whole session (gui/viewport_policy.hpp, and the
++    // 0.95.0 crash that made it necessary). Deciding the presentation on that
++    // answer would hand those two desktops a tablet's interface, which is
++    // precisely the behaviour change this work is not allowed to make. A
++    // constant known at compile time cannot: on Windows and Linux it is false,
++    // every branch below folds away, and the pages keep floating and tearing
++    // off exactly as they did. It is a CONSTANT rather than an #ifdef around
++    // the code so that the desktop and MSVC still COMPILE the docked path and
++    // catch a mistake in it.
++    static constexpr bool kCentreDockPresentation =
++#if defined(__ANDROID__)
++        true;
++#else
++        false;
++#endif
++    cascade::gui::CentreDock centreDock_;
++    // WHERE THE DOCKED BODY IS DRAWN, in screen coordinates, as the centre
++    // panel measured it. Taken LAST frame, because the pages are drawn before
++    // the root window that contains the centre panel (drawUi's own comment
++    // says why) - so a docked body follows a resize one frame later, which at
++    // sixty frames a second is invisible and on a tablet, whose window never
++    // resizes, never happens at all. Zero width means "not measured yet": the
++    // first frame after a window opens draws no body rather than one at a
++    // guessed rectangle.
++    float dockBodyX_ = 0.0f;
++    float dockBodyY_ = 0.0f;
++    float dockBodyW_ = 0.0f;
++    float dockBodyH_ = 0.0f;
++    // Set by beginPage when it took the docked route, so endPage unwinds
++    // exactly what was pushed - the two are as strictly paired as Begin/End.
++    bool dockedPageBegun_ = false;
++    bool beginDockedPage(const char* id, const char* title, bool* open);
++    void endDockedPage();
++    // The tab row across the top of the centre panel, in the rail's own
++    // pushbutton style. Returns the height it used, which the panel below
++    // takes off its own.
++    float drawCentreDockTabs();
+     // Begin a page: the window, its cabinet, its rail and keys. Returns whether
+     // the body should be drawn; ALWAYS pair with endPage(), as Begin with End.
+     //
+@@ -2219,6 +2337,13 @@ private:
+     // predicate, and is shown rather than swallowed precisely so a day it
+     // does happen is visible.
+     cascade::core::GpsReader gpsReader_;
++    // --- and the position the DEVICE itself knows (Android) -----------------
++    // A tablet has a GNSS chip and an operating system that already talks to
++    // it, and no serial port to offer the reader above. On a platform where
++    // core::platformHasDeviceLocation() is true this is what the control
++    // drives instead; on every other platform it is constructed, never
++    // started, and answers Unavailable. See core/device_location.hpp.
++    cascade::core::DeviceLocation deviceLocation_;
+     std::string gpsPort_;
+     int gpsBaud_ = cascade::core::kDefaultGpsBaud;
+     char gpsPortInput_[cascade::core::kMaxSerialPortNameChars + 1] = "";
+@@ -2692,6 +2817,17 @@ private:
+     // state, and a second transcription of catalogue row into StoreModule
+     // would be a second set of rules about what "fitted" and "blocked" mean.
+     void buildPluginStoreModel(PluginStoreModel& model);
++    // ONE PLACE TRANSCRIBES A LOADED MODULE INTO A FittedModule, for the same
++    // reason. It was inline in the fitted-modules window, which was the only
++    // caller until the plugin store needed the identical records: on Android
++    // there is no catalogue to build store rows from (Play forbids downloading
++    // executable code), so the store lists what the HOST loaded out of the apk
++    // - and it has to be the same records the fitted window shows, or the two
++    // windows would describe one module two ways.
++    //
++    // Reads the host, the runner's status, the stop set, the tune grants and
++    // the file sizes; touches nothing.
++    void buildFittedModuleRecords(std::vector<cascade::gui::FittedModule>& out);
+     // Builds the queue from the store's own plan and starts it. Re-plans from
+     // live state rather than trusting the plan the key was drawn from.
+     void startAddAll(bool noticesAcknowledged);

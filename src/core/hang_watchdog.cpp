@@ -9,6 +9,32 @@
 // process it is trying to describe. There are two, not one: allocation, and
 // the loader lock the stack walk itself takes.
 //
+// ANDROID: other-thread stack capture used to be inert here (an
+// ANDROID-TODO(crash-capture) stub in captureAllThreads' final branch,
+// removed below) because the NDK ships no libunwind local-unwind API. It
+// now shares the entire Linux implementation - the guard on the block below
+// changed from "__linux__ && !CASCADE_ANDROID" to plain "__linux__", exactly
+// as crash_handler_posix.cpp's guard did - and differs from the desktop
+// build in exactly one place: captureCurrentThreadFrames() calls clang's
+// _Unwind_Backtrace (<unwind.h>) instead of libunwind's
+// unw_init_local/unw_step. See that function, and crash_handler_posix.cpp's
+// file header, for why _Unwind_Backtrace is available with no separate
+// library and why it is safe to call from a signal handler in the same
+// qualified sense libunwind's local unwinder is.
+//
+// THE PART THAT DOES NOT COME FOR FREE: a hang report walks ANOTHER
+// thread's stack (the frozen GUI thread, from the watchdog thread), and
+// _Unwind_Backtrace - like unw_init_local - only ever unwinds the stack of
+// whatever thread calls it. The Linux block below already solves this for
+// libunwind by never trying to unwind a thread from outside it: it sends the
+// target thread a realtime signal via tgkill, and hangCaptureSignalHandler
+// runs ON the target thread's own stack and unwinds ITSELF, handing the
+// result back through g_hangCapture and a semaphore. That mechanism is
+// unchanged for Android - tgkill and sigaction both exist on bionic - so the
+// only thing that changes under CASCADE_ANDROID is the one function the
+// signal handler (and the two other capturing-the-current-thread call
+// sites) call to do the actual unwind.
+//
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/hang_watchdog.hpp"
 
@@ -36,9 +62,13 @@
 #include <windows.h>
 
 #include <tlhelp32.h>
+#elif defined(__linux__)
+#if defined(CASCADE_ANDROID)
+#include <unwind.h>
 #else
 #define UNW_LOCAL_ONLY
 #include <libunwind.h>
+#endif
 
 #include <csignal>
 #include <cstdlib>
@@ -46,6 +76,11 @@
 #include <semaphore.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#else
+// Neither Windows nor Linux: other-thread stack capture is not implemented
+// for this platform. Nothing this codebase ships targets one (see the file
+// header's platform list), so this is a safety net, not a real branch.
+#include <cstdlib>
 #endif
 
 namespace cascade::core {
@@ -206,6 +241,43 @@ static_assert(std::atomic<std::uint64_t>::is_always_lock_free,
 // trampoline is found by libunwind's own signal-frame test rather than by
 // counting, and if it is never found the whole walk is kept: a report with
 // two extra frames beats one with none.
+//
+// UNDER CASCADE_ANDROID (merged from the android branch) the walk is the NDK's
+// _Unwind_Backtrace instead of libunwind's local unwinder, and the frames are
+// kept whole (firstReal stays 0): libunwind's unw_is_signal_frame has no
+// counterpart there. UNVERIFIED here - no NDK on this machine.
+#if defined(CASCADE_ANDROID)
+// THE ONE THING THAT DIFFERS FROM DESKTOP LINUX. See crash_handler_posix.cpp's
+// file header for the full case for _Unwind_Backtrace on Android (no separate
+// library, verified to continue past bionic's sigreturn trampoline into the
+// interrupted frame on both shipped ABIs) and the one honest caveat it shares
+// with libunwind's local unwinder (neither is on the POSIX async-signal-safe
+// list). What is specific to THIS call site: _Unwind_Backtrace always
+// unwinds the stack of whatever thread calls it, starting from the call
+// site - never an arbitrary supplied context - so calling it from inside
+// hangCaptureSignalHandler, which the SIGNALLED thread runs on its own stack,
+// is what makes "the caller's own stack" the frozen thread's real one rather
+// than the watchdog's.
+struct AndroidHangUnwindState {
+    std::uintptr_t* frames;
+    int n;
+    int max;
+};
+
+_Unwind_Reason_Code androidHangUnwindCallback(struct _Unwind_Context* uctx, void* argVoid) {
+    auto* st = static_cast<AndroidHangUnwindState*>(argVoid);
+    if (st->n >= st->max) { return _URC_END_OF_STACK; }
+    st->frames[st->n++] = static_cast<std::uintptr_t>(::_Unwind_GetIP(uctx));
+    return _URC_NO_REASON;
+}
+
+int captureCurrentThreadFrames(std::uintptr_t* frames, int maxFrames) {
+    AndroidHangUnwindState st{frames, 0, maxFrames};
+    ::_Unwind_Backtrace(&androidHangUnwindCallback, &st);
+    return st.n;
+}
+#endif  // CASCADE_ANDROID
+
 void hangCaptureSignalHandler(int, siginfo_t* info, void*) {
     // The request this signal belongs to (captureOneLinuxThread's tag). A
     // signal that carries none - not one of ours - is answered by nothing.
@@ -213,19 +285,23 @@ void hangCaptureSignalHandler(int, siginfo_t* info, void*) {
         (info != nullptr && info->si_code == SI_QUEUE)
             ? static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(info->si_value.sival_ptr))
             : 0;
+    std::uintptr_t walk[kMaxHangFrames];
+    int n = 0;
+    int firstReal = 0;
+#if defined(CASCADE_ANDROID)
+    n = captureCurrentThreadFrames(walk, kMaxHangFrames);
+#else
     unw_context_t ctx;
     unw_getcontext(&ctx);
     unw_cursor_t cursor;
     unw_init_local(&cursor, &ctx);
-    std::uintptr_t walk[kMaxHangFrames];
-    int n = 0;
-    int firstReal = 0;
     do {
         unw_word_t ip = 0;
         if (unw_get_reg(&cursor, UNW_REG_IP, &ip) != 0) { break; }
         walk[n++] = static_cast<std::uintptr_t>(ip);
         if (firstReal == 0 && unw_is_signal_frame(&cursor) > 0) { firstReal = n; }
     } while (n < kMaxHangFrames && unw_step(&cursor) > 0);
+#endif
     if (firstReal >= n) { firstReal = 0; }
     // Only the request being waited for NOW may be answered: claim its tag,
     // or hand nothing over (a late answer to a request that timed out).
@@ -250,13 +326,18 @@ void ensureHangCaptureSignalInstalled() {
     sigemptyset(&sa.sa_mask);
     sa.sa_flags = SA_SIGINFO;
     ::sigaction(hangCaptureSignal(), &sa, nullptr);
-    // Pays for libunwind's one-time setup (see the header comment above)
+    // Pays for the unwinder's one-time setup (see the header comment above)
     // before any thread is ever signalled for a real stall.
+#if defined(CASCADE_ANDROID)
+    std::uintptr_t warm[4];
+    captureCurrentThreadFrames(warm, 4);
+#else
     unw_context_t ctx;
     unw_getcontext(&ctx);
     unw_cursor_t cursor;
     unw_init_local(&cursor, &ctx);
     unw_step(&cursor);
+#endif
     g_hangSignalReady.store(true, std::memory_order_release);
     });
 }
@@ -291,17 +372,7 @@ ThreadStack captureOneLinuxThread(pid_t tid, pid_t self) {
     ThreadStack ts;
     ts.tid = static_cast<unsigned long>(tid);
     if (tid == self) {
-        unw_context_t ctx;
-        unw_getcontext(&ctx);
-        unw_cursor_t cursor;
-        unw_init_local(&cursor, &ctx);
-        int n = 0;
-        do {
-            unw_word_t ip = 0;
-            if (unw_get_reg(&cursor, UNW_REG_IP, &ip) != 0) { break; }
-            ts.frames[n++] = static_cast<std::uintptr_t>(ip);
-        } while (n < kMaxHangFrames && unw_step(&cursor) > 0);
-        ts.count = n;
+        ts.count = captureCurrentThreadFrames(ts.frames, kMaxHangFrames);
         return ts;
     }
 
@@ -373,7 +444,10 @@ ThreadStack captureOneLinuxThread(pid_t tid, pid_t self) {
     // frame list invented to fill the gap.
     return ts;
 }
-#endif  // __linux__ - the block above was unguarded once and MSVC compiled it
+#endif  // __linux__ - covers both desktop Linux and Android; MSVC cannot
+        // compile this block at all (it was unguarded once and did), and
+        // the only line inside it that differs by platform is
+        // captureCurrentThreadFrames() above
 
 // THE BREADCRUMB TRAIL line of a freeze report's process block (field-early-warning,
 // core/event_trail.hpp): the last thirty state transitions, oldest first, as fixed words from
@@ -1572,7 +1646,7 @@ void HangWatchdog::captureAllThreads(const std::string& path, double stalledMs, 
     out.flush();
     out.close();
 #elif defined(__linux__)
-    // LINUX. No suspend/resume window to get wrong (see the header comment
+    // LINUX (desktop and Android). No suspend/resume window to get wrong (see the header comment
     // above captureOneLinuxThread): each thread is asked, via a realtime
     // signal, to unwind itself and hand the result back, and it keeps running
     // the whole time it is not actually inside that handler. So there is no
@@ -1743,6 +1817,12 @@ void HangWatchdog::captureAllThreads(const std::string& path, double stalledMs, 
     out.flush();
     out.close();
 #else
+    // Neither Windows nor Linux (see the file header): no other-thread stack
+    // capture is implemented for this platform. The watchdog still detects
+    // and reports the stall's timing (threadMain() above) - only the
+    // per-thread frame dump is unavailable.
+    diagWarnf("watchdog: other-thread stack capture is not available on this platform; "
+              "no hang report written");
     (void)path;
     (void)stalledMs;
 #endif

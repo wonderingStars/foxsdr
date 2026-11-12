@@ -115,6 +115,7 @@ struct ConfigFieldInfo {
     X(counterSwitches,         Interface, false) \
     X(readingsScale,           Interface, false) \
     X(interfaceScale,          Interface, false) \
+    X(uiZoomPercent,           Interface, false) \
     X(language,                Interface, false) \
     X(country,                 Interface, false) \
     X(mapTrails,               Interface, false) \

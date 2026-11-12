@@ -1,0 +1,93 @@
+# Android: build the debug APK, and prove the host-subset configure.
+#
+# MANUAL DISPATCH ONLY. NEVER RUN: written 2026-11-12 on a Windows PC that has no Android SDK, NDK, JDK or Gradle,
+# so nothing in this file has been executed, linted by a tool or pushed. It is checked only by reading it.
+# EXPECT IT TO FAIL THE FIRST TIME, and read the failure as the work list: the merge that brought the android
+# branch forward (docs/feature-records/android.md) did NOT port AppWindow onto gui/platform_window.hpp, so
+# src/platform/android/main.cpp calls AppWindow::run(frames, PlatformWindow&), which the merged AppWindow does not
+# have yet (docs/android-handoff/README.md, step 1). The `apk` job compiles that file and will stop there until the
+# port is done. The `host-subset` job does not need it.
+#
+# WHAT THIS JOB DOES NOT DO, BY DESIGN:
+#   - It signs nothing. `assembleDebug` is signed with Android's own debug key by the Android Gradle plugin; no
+#     keystore is read, created or uploaded, and tools/build-android-release.sh (which generates a keystore with keytool)
+#     is NOT called. A release APK is a separate owner decision (FOXSDR_KEYSTORE* in ~/.gradle/gradle.properties).
+#   - It does not bundle the decoder plugins: that needs the foxsdr-plugins-dev checkout (-PfoxsdrPluginsDir), which is
+#     a separate repository. The APK from this job therefore has an empty plugin store.
+#   - It runs nothing on a device or emulator.
+#
+# OWNER DECISION BEFORE THE FIRST DISPATCH: the `sdkmanager --licenses` step accepts the Android SDK licences on the
+# runner. That is a legal acceptance made on the owner's behalf; do not dispatch this until the owner has agreed.
+#
+# Versions are the ones android/app/build.gradle pins: compileSdk/targetSdk 34, build-tools 34.0.0, NDK 27.2.12479018,
+# CMake 3.22.1 from the SDK, JDK 17, Gradle 8.7 through the wrapper (which refuses a distribution whose sha256 is not the
+# one in android/gradle/wrapper/gradle-wrapper.properties). Dispatch: Actions tab -> android -> Run workflow, or
+# `gh workflow run android.yml --ref <branch>`. A workflow_dispatch workflow is only offered from a branch that has the
+# file pushed, which is why this file cannot be run from an unpushed branch.
+name: android
+
+on:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install the pinned SDK pieces
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "platforms;android-34" "build-tools;34.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Build the debug APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Report the APK
+        run: |
+          set -euo pipefail
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          ls -l "$APK"
+          unzip -l "$APK" | grep -E 'lib/(arm64-v8a|x86_64)/' || true
+          echo "apk bytes: $(stat -c%s "$APK")" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: foxsdr-android-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+  host-subset:
+    # The curated, GUI-free test list (tests/CMakeLists.txt, CASCADE_ANDROID_TEST_NAMES) built and run natively on
+    # Linux x86-64 with -DCASCADE_ANDROID=ON and no NDK: it proves the exclusion set (no GLFW, ImGui, PortAudio,
+    # SoapySDR, OpenSSL, libunwind) is coherent without a device. Needs only a compiler and CMake.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCASCADE_ANDROID=ON -DCASCADE_BUILD_SLINT=OFF
+
+      - name: Build
+        run: cmake --build build -j"$(nproc)"
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -j4 --timeout 300

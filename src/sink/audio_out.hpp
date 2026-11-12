@@ -76,6 +76,22 @@ bool openRequestUsable(double sampleRateHz, int channels);
 // than a number that overflows the host API's frame count.
 double usableSuggestedLatency(double deviceDefaultLowLatencySec);
 
+// TWO BACKENDS, ONE CLASS (Android, 0.98.0). AudioOut's public surface below
+// is implemented twice: audio_out.cpp (PortAudio, Windows/Linux — unchanged,
+// not one line touched by the Android work) and audio_out_aaudio.cpp
+// (AAudio, Android — see that file's own header comment for why a second
+// CLASS implementing a shared IAudioOut interface was rejected in favour of
+// this). Exactly one of the two is ever compiled into a given binary (the
+// CMakeLists.txt filter beside CASCADE_SINK, and audio_out_aaudio.cpp's own
+// build for arm64-v8a), so the two are never linked together and never need
+// to agree on anything beyond this header's contract.
+//
+// The two members below exist ONLY for the Android backend. The PortAudio
+// backend never writes androidStreamError_ (it stays false for the object's
+// whole life) and never calls androidErrorCallback(), so this changes
+// nothing about Windows or Linux behaviour — they are declared here, on the
+// shared class, rather than on a second type, because that is the whole
+// point of choosing one class over two.
 class AudioOut {
 public:
     // Calls Pa_Initialize(). PortAudio itself refcounts paired
@@ -140,6 +156,22 @@ public:
     // tell "the stream died" from "there was never a device" — on a headless
     // box the second is normal and must not provoke endless reopen attempts.
     bool everOpened() const { return everOpened_.load(std::memory_order_relaxed); }
+
+    // ANDROID ONLY (see the class-level note above). True once
+    // androidErrorCallback() has fired for the currently-open stream — AAudio
+    // calls it "if any error occurs or the stream is disconnected" (a
+    // headset or USB device unplugged, a timeout, an internal fault), and
+    // its own documented contract forbids stopping, closing or reopening the
+    // stream FROM that callback. So it can only set this flag; the Android
+    // streamAlive() reads it as one more reason to say "dead" alongside
+    // AAudioStream_getState(), and a fresh open() clears it. Reset here (not
+    // in the header) because a getter has no reason to know when it is
+    // called; every open() clears it before starting the new stream so a
+    // stale error from a PREVIOUS one can never mark a healthy new one dead.
+    // Always false on the PortAudio backend, which never touches it.
+    bool androidStreamErrorFlagged() const {
+        return androidStreamError_.load(std::memory_order_relaxed);
+    }
 
     // The deviceIndex argument of the last successful open, verbatim: -1 when
     // the caller asked for the system default. Kept UNRESOLVED on purpose —
@@ -303,6 +335,18 @@ public:
     // The fill, in frames, the producer's DriftMatcher should steer to.
     std::size_t targetFrames() const { return leadFrames() + kTargetMarginFrames; }
 
+    // ANDROID ONLY. AAudioStreamBuilder_setErrorCallback's trampoline in
+    // audio_out_aaudio.cpp calls exactly this with `self` = the AudioOut the
+    // stream belongs to (the same userData pattern paOutCallback uses for
+    // pullBlock above). Static, public and taking void* for the same reason
+    // pullBlock is: so tests/test_audio_out_aaudio.cpp can fire it directly
+    // with no real AAudioStream, exactly as test_audio_out.cpp drives
+    // pullBlock with no real PaStream. It does the ONE thing AAudio's error
+    // callback is allowed to do — mark the stream dead — and nothing else:
+    // requestStop()/requestPause()/close()/waitForStateChange() are all on
+    // AAudio's own documented list of calls this callback must NOT make.
+    static void androidErrorCallback(void* self);
+
 private:
     // The body of close(), for the paths that already hold apiMutex_ (open()
     // closes the previous stream before it opens the next one).
@@ -384,6 +428,11 @@ private:
     // is the first one after a success. Guarded by apiMutex_.
     std::string lastRefusal_;
     std::chrono::steady_clock::time_point lastRefusalSaid_{};
+    // ANDROID ONLY: set by androidErrorCallback(), read by androidStreamErrorFlagged().
+    // See the class-level note at the top of this class for why it lives here
+    // rather than on a second type, and why the PortAudio backend is
+    // unaffected by its mere existence.
+    std::atomic<bool> androidStreamError_{false};
 };
 
 // Which device a recovery reopen should target, given what the last
@@ -401,8 +450,34 @@ private:
 // intent to preserve, not a device to pin. If the named device is gone, the
 // default is the only honest fallback — sound somewhere beats sound nowhere,
 // and the caller says so in the UI.
-int recoveryDeviceIndex(int lastRequested, const std::string& lastName,
-                        const std::vector<AudioDevice>& present);
+//
+// DEFINED HERE RATHER THAN IN audio_out.cpp, and the reason is a link error
+// rather than taste. There are two backends for this class and exactly one is
+// compiled (audio_out.cpp is PortAudio, audio_out_aaudio.cpp is AAudio), but
+// these two functions belong to NEITHER: they are pure arithmetic over a list
+// of rows, and it is the GUI that calls them - on both platforms. Living in
+// the PortAudio translation unit made them vanish from an Android build,
+// which is exactly what happened the moment src/gui was compiled for Android.
+// `inline` in the header is one copy of one body that both backends, the GUI
+// and every test see.
+inline int recoveryDeviceIndex(int lastRequested, const std::string& lastName,
+                               const std::vector<AudioDevice>& present) {
+    if (lastRequested < 0) { return -1; }  // "follow the default" is the intent
+    // Exact pairing first. PortAudio lists one physical device once per host
+    // API, so names are NOT unique — matching on the name alone would answer
+    // with whichever duplicate came first and quietly move the stream to a
+    // different host API than the one that was open. If the remembered index
+    // still carries the remembered name, nothing moved: reopen it as it was.
+    for (const auto& d : present) {
+        if (d.index == lastRequested && d.name == lastName) { return d.index; }
+    }
+    // The pairing is gone, so the list renumbered (or the device did move
+    // host APIs). Now the name is the best handle there is.
+    for (const auto& d : present) {
+        if (d.name == lastName) { return d.index; }
+    }
+    return -1;  // the chosen device is gone; the default is the only fallback
+}
 
 // Makes a remembered ROW of a device list safe to subscript against the list
 // as it is NOW. Returns -1 only when `present` is empty.
@@ -420,7 +495,27 @@ int recoveryDeviceIndex(int lastRequested, const std::string& lastName,
 // the first row when nothing is flagged default: whatever is shown may be the
 // wrong device, but the panel says so through the watchdog note, and a wrong
 // name is survivable where reading past the end of the vector is not.
-int clampDeviceRow(int row, const std::vector<AudioDevice>& present);
+//
+// `inline` for the same reason as recoveryDeviceIndex above.
+inline int clampDeviceRow(int row, const std::vector<AudioDevice>& present) {
+    const int n = static_cast<int>(present.size());
+    if (n == 0) {
+        return -1;  // the combo's "No audio output devices" branch
+    }
+    if (row >= 0 && row < n) {
+        return row;  // still valid: a selection that works is never moved
+    }
+    // Out of range: the list shrank under a remembered row (or nothing has
+    // been chosen yet). Prefer the default device's row; LAST match wins, as
+    // the panel's own default-seeking loop has always done.
+    int fallback = 0;
+    for (int i = 0; i < n; ++i) {
+        if (present[static_cast<std::size_t>(i)].isDefault) {
+            fallback = i;
+        }
+    }
+    return fallback;
+}
 
 // ---------------------------------------------------------------------------
 // THE POLICY THAT DEEPENS THE LEAD (0.99.73) - AND EASES IT BACK (0.99.83)

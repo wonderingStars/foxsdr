@@ -1,0 +1,2226 @@
+diff --git a/src/gui/plugin_store_view.cpp b/src/gui/plugin_store_view.cpp
+index 197afae3..c1abd02d 100644
+--- a/src/gui/plugin_store_view.cpp
++++ b/src/gui/plugin_store_view.cpp
+@@ -28,8 +28,10 @@
+ #include "core/plugin_abi.h"
+ #include "core/plugin_repo.hpp"
+ #include "gui/fonts.hpp"
++#include "gui/page_geometry.hpp"
+ #include "gui/scope_face.hpp"
+ #include "gui/theme.hpp"
++#include "gui/ui_scale.hpp"
+ #include "imgui.h"
+ 
+ namespace cascade::gui {
+@@ -49,6 +51,29 @@ float wrapH(ImFont* f, float px, float wrapWidth, const char* s) {
+     return f->CalcTextSizeA(px, FLT_MAX, wrapWidth, s).y;
+ }
+ 
++// ELLIPSISE, NOT CUT MID-GLYPH - the same technique app_window.cpp's
++// centreDockTabLabel uses for a dock tab title (arbitrary third-party text,
++// nothing else bounding it), a UTF-8 ellipsis ("\xe2\x80\xa6") in place of
++// centreDockTabLabel's own "." suffix, for a single-colour line this file
++// draws in one AddText call - the module row's own maker/licence line, a
++// real maker's name plus a real licence identifier, neither of which this
++// file gets to shorten. Backs off whole characters, never half of a
++// multi-byte one. Returns `s` unchanged when it already fits.
++std::string ellipsiseToWidth(ImFont* f, float px, const std::string& s, float maxW) {
++    if (f == nullptr || s.empty()) { return s; }
++    if (f->CalcTextSizeA(px, FLT_MAX, 0.0f, s.c_str()).x <= maxW) { return s; }
++    std::string cut = s;
++    while (!cut.empty()) {
++        cut.pop_back();
++        while (!cut.empty() && (static_cast<unsigned char>(cut.back()) & 0xC0u) == 0x80u) {
++            cut.pop_back();
++        }
++        const std::string probe = cut + "\xe2\x80\xa6";
++        if (f->CalcTextSizeA(px, FLT_MAX, 0.0f, probe.c_str()).x <= maxW) { return probe; }
++    }
++    return std::string();
++}
++
+ // A figure is a figure only if it is made of figures. fonts.hpp is narrow
+ // about this for a measured reason - Nova Mono's capitals merge into solid
+ // blocks below about 20px - so the monospaced face is chosen by TESTING the
+@@ -74,7 +99,7 @@ ImFont* faceForValue(const char* s) {
+ // engraving - and note that every measured height and every key width in here
+ // already derives from it, which is what made the raise one change rather than
+ // a sweep of literals.
+-float prose() { return storeProsePx(); }
++float prose() { return cascade::gui::px(storeProsePx()); }
+ 
+ // --- the vocabulary this window adds ------------------------------------------
+ 
+@@ -82,7 +107,10 @@ float prose() { return storeProsePx(); }
+ // panel, a brass lip around it and the bevel lit from below, which is what
+ // makes it read as a hole rather than as a dark rectangle.
+ void addDeckWell(ImDrawList* dl, const ImVec2& tl, const ImVec2& br) {
+-    if (dl == nullptr || br.x - tl.x < 8.0f || br.y - tl.y < 8.0f) { return; }
++    if (dl == nullptr || br.x - tl.x < cascade::gui::px(8.0f) ||
++        br.y - tl.y < cascade::gui::px(8.0f)) {
++        return;
++    }
+     const float r = theme::kPanelRounding;
+     dl->AddRectFilled(tl, br, theme::kEnamelDark, r);
+     if (br.x - tl.x > r * 2.0f) {
+@@ -98,7 +126,10 @@ void addDeckWell(ImDrawList* dl, const ImVec2& tl, const ImVec2& br) {
+ // hairline in. Flat rather than gradient, so a box inside a well does not read
+ // as a second well.
+ void addPlateBox(ImDrawList* dl, const ImVec2& tl, const ImVec2& br) {
+-    if (dl == nullptr || br.x - tl.x < 8.0f || br.y - tl.y < 8.0f) { return; }
++    if (dl == nullptr || br.x - tl.x < cascade::gui::px(8.0f) ||
++        br.y - tl.y < cascade::gui::px(8.0f)) {
++        return;
++    }
+     dl->AddRectFilled(tl, br, theme::kWell, theme::kKeyRounding);
+     dl->AddRect(tl, br, theme::withAlpha(theme::kBrassDark, 0.9f), theme::kKeyRounding, 0,
+                 theme::kHairline);
+@@ -108,8 +139,11 @@ void addPlateBox(ImDrawList* dl, const ImVec2& tl, const ImVec2& br) {
+ // refuses the click - and the sentence saying WHY lives beside it, because a
+ // greyed key with no explanation is the fault this redesign exists to remove.
+ bool drawDeckKey(ImDrawList* dl, const ImVec2& tl, const ImVec2& br, const char* line1,
+-                 const char* line2, bool enabled, const char* id) {
+-    if (dl == nullptr || br.x - tl.x < 8.0f || br.y - tl.y < 8.0f) { return false; }
++                 const char* line2, bool enabled, const char* id, float labelPx = -1.0f) {
++    if (dl == nullptr || br.x - tl.x < cascade::gui::px(8.0f) ||
++        br.y - tl.y < cascade::gui::px(8.0f)) {
++        return false;
++    }
+     ImGui::PushID(id);
+     ImGui::SetCursorScreenPos(tl);
+     ImGui::BeginDisabled(!enabled);
+@@ -129,8 +163,8 @@ bool drawDeckKey(ImDrawList* dl, const ImVec2& tl, const ImVec2& br, const char*
+         if (!held) {
+             // Proud metal casts a shadow; a pressed key does not. That one
+             // difference is the state indication before any colour is used.
+-            dl->AddRectFilled(ImVec2(tl.x + 1.0f, tl.y + 2.0f),
+-                              ImVec2(br.x + 1.0f, br.y + 2.0f),
++            dl->AddRectFilled(ImVec2(tl.x + cascade::gui::px(1.0f), tl.y + cascade::gui::px(2.0f)),
++                              ImVec2(br.x + cascade::gui::px(1.0f), br.y + cascade::gui::px(2.0f)),
+                               theme::withAlpha(theme::kVoid, 0.45f), r);
+         }
+         const ImU32 top = held ? theme::kBrassMid : (hovered ? theme::kIvory : theme::kCream);
+@@ -143,7 +177,8 @@ bool drawDeckKey(ImDrawList* dl, const ImVec2& tl, const ImVec2& br, const char*
+         addBenchBevel(dl, tl, br, r, !held);
+     }
+     if (focused) {
+-        dl->AddRect(ImVec2(tl.x - 2.0f, tl.y - 2.0f), ImVec2(br.x + 2.0f, br.y + 2.0f),
++        dl->AddRect(ImVec2(tl.x - cascade::gui::px(2.0f), tl.y - cascade::gui::px(2.0f)),
++                    ImVec2(br.x + cascade::gui::px(2.0f), br.y + cascade::gui::px(2.0f)),
+                     theme::kBrassBright, r + 1.0f, 0, theme::kHairline);
+     }
+ 
+@@ -158,12 +193,16 @@ bool drawDeckKey(ImDrawList* dl, const ImVec2& tl, const ImVec2& br, const char*
+     // most often has to read. kInkMuted is about 6:1 there and is still a
+     // clear step below the cream of a live key.
+     ImFont* f = fonts::ui();
+-    const float px = prose();
++    // THE LABEL'S OWN SIZE - prose() unless a caller measured against
++    // something smaller (moduleActionColumnWidthNarrowest(), the module
++    // row's own last-resort tier) and passed it explicitly, so what is
++    // measured and what is drawn cannot disagree.
++    const float px = labelPx > 0.0f ? labelPx : prose();
+     const ImU32 ink = enabled ? theme::kEnamel : theme::kInkMuted;
+     const float lh = faceH(f, px);
+     const int lines = (line2 != nullptr && line2[0] != '\0') ? 2 : 1;
+     float y = (tl.y + br.y) * 0.5f - lh * static_cast<float>(lines) * 0.5f +
+-              (held ? 1.0f : 0.0f);
++              (held ? cascade::gui::px(1.0f) : 0.0f);
+     const float cx = (tl.x + br.x) * 0.5f;
+     dl->AddText(f, px, ImVec2(cx - textW(f, px, line1) * 0.5f, y), ink, line1);
+     if (lines == 2) {
+@@ -177,9 +216,21 @@ bool drawDeckKey(ImDrawList* dl, const ImVec2& tl, const ImVec2& br, const char*
+ // paddle's POSITION says which way it is thrown - up for on, down for off - so
+ // the control is readable in a greyscale photograph and by the roughly one man
+ // in twelve for whom colour alone is not a signal.
+-bool drawRockerRow(ImDrawList* dl, const ImVec2& tl, float width, float rowH,
+-                   const char* label, const char* trailing, bool on, const char* id) {
+-    if (dl == nullptr || width < 50.0f || rowH < 10.0f) { return false; }
++//
++// AT AN EXPLICIT SIZE, for the same reason drawNoteAt() takes one: THE
++// CONTROL DECK's compact mode (see the note above `compact` in
++// PluginStoreView::draw()) needs the SHOW well's rockers a size down on the
++// narrowest real bodies this window has been measured on, where even a
++// single column of six rows costs more height than the whole deck is allowed
++// - see the note above `rockerPx` in draw() for the actual figures. Still
++// never smaller than fonts::kTinySize, the app's own floor for "still has to
++// be readable".
++bool drawRockerRowAt(ImDrawList* dl, const ImVec2& tl, float width, float rowH,
++                     const char* label, const char* trailing, bool on, const char* id,
++                     float px) {
++    if (dl == nullptr || width < cascade::gui::px(50.0f) || rowH < cascade::gui::px(10.0f)) {
++        return false;
++    }
+     ImGui::PushID(id);
+     ImGui::SetCursorScreenPos(tl);
+     const bool pressed = ImGui::InvisibleButton("##rocker", ImVec2(width, rowH));
+@@ -187,24 +238,25 @@ bool drawRockerRow(ImDrawList* dl, const ImVec2& tl, float width, float rowH,
+     const bool focused = ImGui::IsItemFocused();
+     ImGui::PopID();
+ 
+-    const float rw = 16.0f;
+-    const ImVec2 rTL(tl.x, tl.y + 1.0f);
+-    const ImVec2 rBR(tl.x + rw, tl.y + rowH - 1.0f);
++    const float rw = cascade::gui::px(16.0f);
++    const ImVec2 rTL(tl.x, tl.y + cascade::gui::px(1.0f));
++    const ImVec2 rBR(tl.x + rw, tl.y + rowH - cascade::gui::px(1.0f));
+     dl->AddRectFilled(rTL, rBR, theme::kVoid, theme::kKeyRounding);
+     dl->AddRect(rTL, rBR, theme::withAlpha(theme::kBrassMid, 0.9f), theme::kKeyRounding, 0,
+                 theme::kHairline);
+     const float ph = (rBR.y - rTL.y) * 0.42f;
+-    const ImVec2 pTL(rTL.x + 2.0f, on ? rTL.y + 2.0f : rBR.y - 2.0f - ph);
+-    const ImVec2 pBR(rBR.x - 2.0f, pTL.y + ph);
++    const ImVec2 pTL(rTL.x + cascade::gui::px(2.0f),
++                     on ? rTL.y + cascade::gui::px(2.0f) : rBR.y - cascade::gui::px(2.0f) - ph);
++    const ImVec2 pBR(rBR.x - cascade::gui::px(2.0f), pTL.y + ph);
+     dl->AddRectFilled(pTL, pBR, on ? theme::kCream : theme::kBrassMid, 1.0f);
+     addBenchBevel(dl, pTL, pBR, 1.0f, true);
+ 
+     ImFont* f = fonts::ui();
+-    const float px = prose();
+     const float lw = textW(f, px, label);
+     const float lh = faceH(f, px);
+-    const ImVec2 lTL(tl.x + rw + 7.0f, tl.y + (rowH - lh - 5.0f) * 0.5f);
+-    const ImVec2 lBR(lTL.x + lw + 12.0f, lTL.y + lh + 5.0f);
++    const ImVec2 lTL(tl.x + rw + cascade::gui::px(7.0f),
++                     tl.y + (rowH - lh - cascade::gui::px(5.0f)) * 0.5f);
++    const ImVec2 lBR(lTL.x + lw + cascade::gui::px(12.0f), lTL.y + lh + cascade::gui::px(5.0f));
+     if (on) {
+         dl->AddRectFilled(lTL, lBR, theme::kBrassBright, theme::kKeyRounding);
+         addBenchBevel(dl, lTL, lBR, theme::kKeyRounding, true);
+@@ -212,16 +264,16 @@ bool drawRockerRow(ImDrawList* dl, const ImVec2& tl, float width, float rowH,
+         dl->AddRect(lTL, lBR, theme::withAlpha(theme::kBrassDark, 0.9f), theme::kKeyRounding,
+                     0, theme::kHairline);
+     }
+-    dl->AddText(f, px, ImVec2(lTL.x + 6.0f, lTL.y + 2.0f),
++    dl->AddText(f, px, ImVec2(lTL.x + cascade::gui::px(6.0f), lTL.y + cascade::gui::px(2.0f)),
+                 on ? theme::kEnamel : theme::kCream, label);
+     if (hovered) {
+         dl->AddRect(lTL, lBR, theme::withAlpha(theme::kBrassBright, 0.7f),
+                     theme::kKeyRounding, 0, theme::kHairline);
+     }
+     if (focused) {
+-        dl->AddRect(ImVec2(tl.x - 2.0f, tl.y - 1.0f),
+-                    ImVec2(tl.x + width + 2.0f, tl.y + rowH + 1.0f), theme::kBrassBright,
+-                    theme::kKeyRounding, 0, theme::kHairline);
++        dl->AddRect(ImVec2(tl.x - cascade::gui::px(2.0f), tl.y - cascade::gui::px(1.0f)),
++                    ImVec2(tl.x + width + cascade::gui::px(2.0f), tl.y + rowH + cascade::gui::px(1.0f)),
++                    theme::kBrassBright, theme::kKeyRounding, 0, theme::kHairline);
+     }
+     // HOW MANY ROWS THIS SWITCH IS HOLDING BACK, on the switch itself. A
+     // filter that hides things without saying how many is how a user comes to
+@@ -230,7 +282,7 @@ bool drawRockerRow(ImDrawList* dl, const ImVec2& tl, float width, float rowH,
+         ImFont* rf = faceForValue(trailing);
+         const float rW = textW(rf, px, trailing);
+         const float rx = tl.x + width - rW;
+-        if (rx > lBR.x + 6.0f) {
++        if (rx > lBR.x + cascade::gui::px(6.0f)) {
+             dl->AddText(rf, px, ImVec2(rx, tl.y + (rowH - faceH(rf, px)) * 0.5f),
+                         on ? theme::kAmber : theme::kInkFaint, trailing);
+         }
+@@ -243,7 +295,7 @@ bool drawRockerRow(ImDrawList* dl, const ImVec2& tl, float width, float rowH,
+ // rust in this palette means trouble, and a sort order is not trouble.
+ bool drawSegment(ImDrawList* dl, const ImVec2& tl, const ImVec2& br, const char* label,
+                  bool selected, const char* id) {
+-    if (dl == nullptr || br.x - tl.x < 6.0f) { return false; }
++    if (dl == nullptr || br.x - tl.x < cascade::gui::px(6.0f)) { return false; }
+     ImGui::PushID(id);
+     ImGui::SetCursorScreenPos(tl);
+     const bool pressed = ImGui::InvisibleButton("##seg", ImVec2(br.x - tl.x, br.y - tl.y));
+@@ -260,20 +312,23 @@ bool drawSegment(ImDrawList* dl, const ImVec2& tl, const ImVec2& br, const char*
+                                     theme::withAlpha(theme::kVoid, 0.0f),
+                                     theme::withAlpha(theme::kVoid, 0.0f));
+     } else {
+-        dl->AddRectFilled(ImVec2(tl.x + 1.0f, tl.y + 2.0f), ImVec2(br.x + 1.0f, br.y + 2.0f),
++        dl->AddRectFilled(ImVec2(tl.x + cascade::gui::px(1.0f), tl.y + cascade::gui::px(2.0f)),
++                          ImVec2(br.x + cascade::gui::px(1.0f), br.y + cascade::gui::px(2.0f)),
+                           theme::withAlpha(theme::kVoid, 0.40f), r);
+         dl->AddRectFilled(tl, br, hovered ? theme::kBrassBright : theme::kBrassMid, r);
+     }
+     addBenchBevel(dl, tl, br, r, !selected);
+     if (focused) {
+-        dl->AddRect(ImVec2(tl.x - 2.0f, tl.y - 2.0f), ImVec2(br.x + 2.0f, br.y + 2.0f),
++        dl->AddRect(ImVec2(tl.x - cascade::gui::px(2.0f), tl.y - cascade::gui::px(2.0f)),
++                    ImVec2(br.x + cascade::gui::px(2.0f), br.y + cascade::gui::px(2.0f)),
+                     theme::kBrassBright, r + 1.0f, 0, theme::kHairline);
+     }
+     ImFont* f = fonts::ui();
+     const float px = prose();
+     dl->AddText(f, px,
+                 ImVec2((tl.x + br.x) * 0.5f - textW(f, px, label) * 0.5f,
+-                       (tl.y + br.y) * 0.5f - faceH(f, px) * 0.5f + (selected ? 1.0f : 0.0f)),
++                       (tl.y + br.y) * 0.5f - faceH(f, px) * 0.5f +
++                           (selected ? cascade::gui::px(1.0f) : 0.0f)),
+                 selected ? theme::kCream : theme::kEnamel, label);
+     return pressed;
+ }
+@@ -282,11 +337,14 @@ bool drawSegment(ImDrawList* dl, const ImVec2& tl, const ImVec2& br, const char*
+ // it would occupy if there were. Diagonal ruling rather than a zero, because
+ // "0 bytes" and "nobody told us the size" are opposite statements.
+ void addHatch(ImDrawList* dl, const ImVec2& tl, const ImVec2& br) {
+-    if (dl == nullptr || br.x - tl.x < 4.0f || br.y - tl.y < 4.0f) { return; }
++    if (dl == nullptr || br.x - tl.x < cascade::gui::px(4.0f) ||
++        br.y - tl.y < cascade::gui::px(4.0f)) {
++        return;
++    }
+     dl->PushClipRect(tl, br, true);
+     const float h = br.y - tl.y;
+     const ImU32 col = theme::withAlpha(theme::kInkMuted, 0.24f);
+-    for (float x = tl.x - h; x < br.x; x += 6.0f) {
++    for (float x = tl.x - h; x < br.x; x += cascade::gui::px(6.0f)) {
+         dl->AddLine(ImVec2(x, br.y), ImVec2(x + h, tl.y), col, 2.0f);
+     }
+     dl->PopClipRect();
+@@ -295,23 +353,41 @@ void addHatch(ImDrawList* dl, const ImVec2& tl, const ImVec2& br) {
+ // A note: a coloured rule down the left, a wash behind it and the sentence
+ // itself. `accent` carries the meaning - phosphor for something working, gold
+ // for something the user should look at, rust for something refused.
+-float noteHeight(float width, const char* text) {
++//
++// AT AN EXPLICIT SIZE, because THE CONTROL DECK's compact mode (see the note
++// above `compact` in PluginStoreView::draw()) draws its longest explanatory
++// paragraphs a size down from the window's own prose when the full size would
++// push the deck past gui::pageDeckHeightCap() - never the interactive
++// controls beside them, which stay legible at the size every key and label in
++// this window uses. noteHeight()/drawNote() below are the ordinary case,
++// unchanged, calling straight through at prose().
++float noteHeightAt(float width, const char* text, float px) {
+     ImFont* f = fonts::ui();
+-    const float px = prose();
+     if (text == nullptr || text[0] == '\0') { return 0.0f; }
+-    return wrapH(f, px, width - 12.0f, text) + 9.0f;
++    return wrapH(f, px, width - cascade::gui::px(12.0f), text) + cascade::gui::px(9.0f);
+ }
+ 
+-void drawNote(ImDrawList* dl, const ImVec2& tl, float width, ImU32 accent,
+-              const char* text) {
+-    if (dl == nullptr || width < 30.0f || text == nullptr || text[0] == '\0') { return; }
++void drawNoteAt(ImDrawList* dl, const ImVec2& tl, float width, ImU32 accent, const char* text,
++               float px) {
++    if (dl == nullptr || width < cascade::gui::px(30.0f) || text == nullptr ||
++        text[0] == '\0') {
++        return;
++    }
+     ImFont* f = fonts::ui();
+-    const float px = prose();
+-    const float h = noteHeight(width, text);
++    const float h = noteHeightAt(width, text, px);
+     dl->AddRectFilled(tl, ImVec2(tl.x + width, tl.y + h), theme::withAlpha(accent, 0.10f));
+-    dl->AddRectFilled(tl, ImVec2(tl.x + 2.0f, tl.y + h), accent);
+-    dl->AddText(f, px, ImVec2(tl.x + 9.0f, tl.y + 4.0f), accent, text, nullptr,
+-                width - 12.0f);
++    dl->AddRectFilled(tl, ImVec2(tl.x + cascade::gui::px(2.0f), tl.y + h), accent);
++    dl->AddText(f, px, ImVec2(tl.x + cascade::gui::px(9.0f), tl.y + cascade::gui::px(4.0f)),
++                accent, text, nullptr, width - cascade::gui::px(12.0f));
++}
++
++// THE ORDINARY CASE - every call site in this file bar THE CONTROL DECK's
++// compact-mode texts - at the window's own prose size, unchanged from before
++// noteHeightAt()/drawNoteAt() existed.
++float noteHeight(float width, const char* text) { return noteHeightAt(width, text, prose()); }
++
++void drawNote(ImDrawList* dl, const ImVec2& tl, float width, ImU32 accent, const char* text) {
++    drawNoteAt(dl, tl, width, accent, text, prose());
+ }
+ 
+ // "3 OF 11 SHOWN": the figures in the monospaced face and in amber because
+@@ -339,7 +415,7 @@ void drawCountLine(ImDrawList* dl, const ImVec2& at, int n, int m, const char* t
+     x += textW(uf, px, " OF ");
+     dl->AddText(rf, px, ImVec2(x, base), theme::kAmber, mBuf);
+     x += textW(rf, px, mBuf);
+-    dl->AddText(uf, px, ImVec2(x + 4.0f, uOff), theme::kInkMuted, trail);
++    dl->AddText(uf, px, ImVec2(x + cascade::gui::px(4.0f), uOff), theme::kInkMuted, trail);
+ }
+ 
+ float countLineHeight() {
+@@ -459,7 +535,12 @@ std::vector<PlateFact> collectFacts(const ModulePlate& m) {
+     }
+     f.push_back(ver);
+ 
+-    PlateFact size{"DOWNLOAD", {}, false, theme::kAmber};
++    // "ON DISK" WHEN THE FIGURE WAS MEASURED HERE, "DOWNLOAD" when a catalogue
++    // published it. See ModulePlate::sizeIsOnDisk: one caption for both was a
++    // description of a transfer for modules that were already installed, and a
++    // description of an impossible one on a platform where every module is
++    // compiled into the application.
++    PlateFact size{m.sizeIsOnDisk ? "ON DISK" : "DOWNLOAD", {}, false, theme::kAmber};
+     if (m.haveSizeBytes) {
+         size.value = bytesText(m.sizeBytes);
+     } else {
+@@ -665,8 +746,8 @@ const char* kReachNoTuneNote =
+ // One pass that both measures and draws, so the two can never drift apart.
+ float layoutPlate(ImDrawList* dl, const ImVec2& tl, float width, const ModulePlate& m,
+                   bool draw) {
+-    constexpr float kBoxPad = 12.0f;
+-    constexpr float kBoxGap = 10.0f;
++    const float kBoxPad = cascade::gui::px(12.0f);
++    const float kBoxGap = cascade::gui::px(10.0f);
+ 
+     ImFont* uf = fonts::ui();
+     ImFont* lf = fonts::legend();
+@@ -680,7 +761,7 @@ float layoutPlate(ImDrawList* dl, const ImVec2& tl, float width, const ModulePla
+     const float tinyH = faceH(uf, tiny);
+     const float legH = faceH(lf, tiny);
+     const float inner = width - kBoxPad * 2.0f;
+-    if (inner < 60.0f) { return 0.0f; }
++    if (inner < cascade::gui::px(60.0f)) { return 0.0f; }
+     // THE PLATE'S NAME WRAPS TOO, and for the same reason the row's does: this
+     // column is a third of the window, "406 MHz Distress Beacon Decoder (EPIRB
+     // / ELT / PLB)" does not fit across it at any size worth reading, and the
+@@ -695,7 +776,7 @@ float layoutPlate(ImDrawList* dl, const ImVec2& tl, float width, const ModulePla
+     // WHICH KIND OF "NOT KNOWN" THIS IS. Chosen once, so the pass that
+     // measures the box and the pass that letters it cannot pick differently.
+     const char* unknownReach = (m.fitted && !m.loaded) ? kReachRefused : kReachUnknown;
+-    const float colW = (inner - 14.0f) * 0.5f;
++    const float colW = (inner - cascade::gui::px(14.0f)) * 0.5f;
+ 
+     // --- box 1: identity ----------------------------------------------------
+     // THE LINE UNDER THE NAME IS THE SAME CLAIM AS THE CELLS BELOW IT, and it
+@@ -732,7 +813,7 @@ float layoutPlate(ImDrawList* dl, const ImVec2& tl, float width, const ModulePla
+     box1H += homeH;
+ 
+     // --- box 2: what this module reaches -------------------------------------
+-    const float markW = 18.0f;
++    const float markW = cascade::gui::px(18.0f);
+     float box2H = kBoxPad + legH + 8.0f + wrapH(uf, tiny, inner, kReachLead) + 10.0f;
+     if (reach.empty()) {
+         box2H += noteHeight(inner, unknownReach);
+@@ -791,7 +872,12 @@ float layoutPlate(ImDrawList* dl, const ImVec2& tl, float width, const ModulePla
+ 
+         for (std::size_t i = 0; i < facts.size(); ++i) {
+             const PlateFact& f = facts[i];
+-            const float cx = x + (i % 2u == 0u ? 0.0f : (colW + 14.0f));
++            // px() ON THE COLUMN GAP: colW's own reservation above already
++            // subtracts px(14.0f) for it, and a raw 14.0f here quietly
++            // stopped scaling with everything beside it once `width` (and so
++            // `inner` and `colW`) started arriving in real device pixels -
++            // the same fault fabc498 fixed on the SHOW well's second column.
++            const float cx = x + (i % 2u == 0u ? 0.0f : (colW + cascade::gui::px(14.0f)));
+             const float cy = y + factRowH * static_cast<float>(i / 2u);
+             // THE KEY IS WHAT MAKES THE VALUE MEAN ANYTHING, so it is lettered
+             // to be read: muted ink on the plate's dark ground is about 6:1
+@@ -929,14 +1015,23 @@ bool matchesQuery(const StoreModule& sm, const std::string& lowerQuery) {
+ // The evidence is the pair of strings AppWindow clears at the start of every
+ // fetch and fills in at the end of it; see PluginStoreModel for why status is
+ // tested before error.
++// FIVE ANSWERS NOW, and the fifth is not a way of having no rows - it is a
++// build that will never have a catalogue at all. See PluginStoreModel::bundled.
+ enum class CatalogueState {
+     NeverAsked,  // nothing fetched this session
+     Failed,      // asked, and the attempt failed. sourceError says why
+     ReadEmpty,   // asked, answered, and the index listed no modules
+     Read,        // asked, answered, and there are rows
++    Bundled,     // there is no catalogue: the modules are inside this build
+ };
+ 
+ CatalogueState catalogueState(const PluginStoreModel& m) {
++    // TESTED FIRST, AND IT OVERRIDES EVERY OTHER ANSWER INCLUDING Read. The
++    // rows in a bundled build are the loaded modules, not a fetched index, so
++    // reporting "the catalogue was read" would be a claim about a fetch that
++    // never happened - and it is the branch that decides whether this window
++    // tells the user to press a key that cannot work.
++    if (m.bundled) { return CatalogueState::Bundled; }
+     if (m.haveCatalogue) { return CatalogueState::Read; }
+     if (!m.sourceStatus.empty()) { return CatalogueState::ReadEmpty; }
+     if (!m.sourceError.empty()) { return CatalogueState::Failed; }
+@@ -1021,17 +1116,169 @@ const char* moduleKindTag(const ModulePlate& m) {
+ // the face the chip is lettered in, plus the shoulder the chip needs either
+ // side of it. The list is written out rather than derived, because a tag
+ // missing from it is a chip that overflows in exactly the state nobody tests.
++float storeCheckKeyWidth() {
++    // THE THREE WORDS THIS ONE KEY CAN CARRY, and the third is why this is a
++    // function. "NO CATALOGUE" is what it is engraved with in a build whose
++    // modules are bundled (PluginStoreModel::bundled), and it is LONGER than
++    // either CHECK word - so a max that lists only those two leaves the key at
++    // the old width and drawDeckKey, which centres its label and neither wraps
++    // nor clips, hangs the longer word out over both machined edges.
++    //
++    // It was a local inside draw(), where nothing but a screenshot at one
++    // scale could observe it. Exported for exactly the reason
++    // moduleKindTagWidth() is: tests/test_bench_text_fits.cpp can then hold it
++    // to the widest string it may be asked to hold, at any UI scale.
++    static const char* const kWords[] = {"CHECK NOW", "CHECK AGAIN", "NO CATALOGUE"};
++    ImFont* f = fonts::ui();
++    const float px = prose();
++    float w = 0.0f;
++    for (const char* s : kWords) { w = std::max(w, textW(f, px, s)); }
++    // The floor is the design's own key width, so a narrow face cannot shrink
++    // the key out of the deck; the shoulder is the one every other key here
++    // uses.
++    return std::max(cascade::gui::px(92.0f), w + cascade::gui::px(22.0f));
++}
++
+ float moduleKindTagWidth() {
+     static const char* const kTags[] = {"NOT KNOWN", "NOT DECLARED", "DECODER",
+                                         "MAP",       "PANEL",        "CONTROL",
+                                         "MODULE"};
+     ImFont* f = fonts::ui();
+-    const float px = fonts::kTinySize;
++    const float px = cascade::gui::px(fonts::kTinySize);
+     float w = 0.0f;
+     for (const char* t : kTags) { w = std::max(w, textW(f, px, t)); }
+     // The floor is the width the store's card used before this was measured,
+     // so a narrow face cannot shrink the chip out of the design.
+-    return std::max(84.0f, w + 14.0f);
++    return std::max(cascade::gui::px(84.0f), w + cascade::gui::px(14.0f));
++}
++
++// THE MODULE CARD'S OWN ACTION-COLUMN WIDTH, exported for the same reason as
++// the two functions above it: the module list's row and moduleRowColumns()
++// below both need the identical figure, and a second copy of this max() list
++// is exactly the kind of drift this file measures rather than guesses at.
++float moduleActionColumnWidth() {
++    ImFont* uf = fonts::ui();
++    const float tiny = prose();
++    return std::max({cascade::gui::px(150.0f), textW(uf, tiny, "FIT") + cascade::gui::px(28.0f),
++                     textW(uf, tiny, "UPDATE") + cascade::gui::px(28.0f),
++                     textW(uf, tiny, "FITTED") + cascade::gui::px(28.0f),
++                     textW(uf, tiny, "NOT INSTALLED") + cascade::gui::px(18.0f),
++                     textW(uf, tiny, "CANNOT FIT") + cascade::gui::px(18.0f),
++                     textW(uf, tiny, "INSTALLED") + cascade::gui::px(18.0f),
++                     textW(uf, tiny, "REFUSED") + cascade::gui::px(18.0f)});
++}
++
++// SEE THE HEADER. Only the three words the KEY ITSELF ever draws
++// (drawDeckKey's own label, centred and unwrapped) - never the install
++// words, which is exactly what made moduleActionColumnWidth() above too wide
++// for a card this narrow to spare on every row regardless of what its own
++// key says.
++float moduleActionColumnWidthNarrow() {
++    ImFont* uf = fonts::ui();
++    const float tiny = prose();
++    return std::max({cascade::gui::px(92.0f), textW(uf, tiny, "FIT") + cascade::gui::px(22.0f),
++                     textW(uf, tiny, "UPDATE") + cascade::gui::px(22.0f),
++                     textW(uf, tiny, "FITTED") + cascade::gui::px(22.0f)});
++}
++
++float moduleKindTagWidthNarrow() {
++    static const char* const kTags[] = {"NOT KNOWN", "NOT DECLARED", "DECODER",
++                                        "MAP",       "PANEL",        "CONTROL",
++                                        "MODULE"};
++    ImFont* f = fonts::ui();
++    const float px = cascade::gui::px(fonts::kTinySize);
++    float w = 0.0f;
++    for (const char* t : kTags) { w = std::max(w, textW(f, px, t)); }
++    return std::max(cascade::gui::px(40.0f), w + cascade::gui::px(6.0f));
++}
++
++float moduleActionColumnWidthNarrowest() {
++    ImFont* uf = fonts::ui();
++    const float tinyPx = cascade::gui::px(fonts::kTinySize);
++    return std::max({cascade::gui::px(48.0f), textW(uf, tinyPx, "FIT") + cascade::gui::px(10.0f),
++                     textW(uf, tinyPx, "UPDATE") + cascade::gui::px(10.0f),
++                     textW(uf, tinyPx, "FITTED") + cascade::gui::px(10.0f)});
++}
++
++// HOW ONE MODULE CARD'S THREE COLUMNS DIVIDE `cw` - the card's own width,
++// which is the module list's content width and is NOT the desktop's 1280 px
++// store this row was first drawn for. A pure function of `cw` (font metrics
++// come from the loaded typefaces, not from an open ImGui frame or a window
++// size), so tests/test_plugin_store_deck.cpp can pin `mx + midW == ax` - the
++// text column ends EXACTLY where the action column begins, never later, at
++// any width - rather than trusting a screenshot to notice when it does not.
++//
++// midW IS NEVER A COMFORT FLOOR THAT CAN EXCEED THE ROOM ACTUALLY LEFT. It
++// used to be std::max(px(120.0f), cw - kTagW - kActW - kCardPad * 3.0f): a
++// floor meant for a card so narrow the text column would otherwise collapse
++// to nothing. At UI scale 2.0 that floor is itself scaled (px(120.0f) is
++// 240 device px, not 120), so on a card even a little narrower than the
++// desktop's own the CLAIMED 240 px could exceed the true remainder by a
++// wide margin - and on the real docked tablet body (1174 px, module list
++// content width ~712-727 px) it did: the floor claimed more than was left,
++// and nothing clipped the difference, which is exactly what drew
++// "INSTALLED" and "STARTED" on top of the row's own text. A card this
++// narrow gets an honestly narrow text column now instead - see the
++// per-glyph clip on the row's version/install and maker/licence lines, the
++// same technique railPlateLabel and centreDockTabLabel already use for the
++// same reason: arbitrary third-party text with nothing else bounding it.
++// (The data plate's own width - `plateW`, further down this file - has an
++// unrelated px() shortfall of its own that this change does not touch; see
++// the note there for why.)
++ModuleRowColumns moduleRowColumns(float cw) {
++    // THE GAP BETWEEN COLUMNS - kCardPad (px(14.0f)) everywhere but here at
++    // the two narrow tiers, which use a tighter kColGapNarrow instead. This
++    // is DELIBERATELY A DIFFERENT SYMBOL from the card's own outer/vertical
++    // padding (also kCardPad, in the row's drawing loop below - the card's
++    // top/bottom margin and the kind tag chip's own Y offset), which this
++    // fix does not touch: shrinking the SPACE BETWEEN columns buys real
++    // width without also cramming the card's vertical breathing room.
++    const float kColGapWide = cascade::gui::px(14.0f);
++    const float kColGapNarrow = cascade::gui::px(4.0f);
++
++    auto withWidths = [&](float tagW, float actW, float colGap, bool narrow, bool narrowest) {
++        ModuleRowColumns r;
++        r.mx = colGap + tagW + colGap;
++        r.ax = cw - colGap - actW;
++        r.midW = std::max(0.0f, r.ax - r.mx);
++        r.narrow = narrow;
++        r.narrowest = narrowest;
++        return r;
++    };
++
++    const ModuleRowColumns wide = withWidths(moduleKindTagWidth(), moduleActionColumnWidth(),
++                                             kColGapWide, false, false);
++    // NARROW WHEN THE WIDE FIGURE WOULD LEAVE THE TEXT COLUMN UNDER 60% OF
++    // THE CARD - gated on the width actually available, never on platform or
++    // catalogue state (Round 4's own instruction): a desktop window dragged
++    // narrow enough gets exactly the same treatment a tablet's docked body
++    // does, and every width this file has pinned a desktop figure at (827,
++    // 1256 px cards) is comfortably clear of the threshold, so this is a
++    // no-op there - see tests/test_plugin_store_row.cpp's own desktop cases.
++    // THE KIND TAG CHIP NARROWS WITH IT, at the same gate - the coordinator's
++    // own report on and-deck at 8992c91: under Georgia at the real docked
++    // body the chip (moduleKindTagWidth(), a global worst-case max across
++    // all seven kind words, exactly the same "shared by every row" fault
++    // moduleActionColumnWidth() had) was wider than the narrowed action
++    // column by the time both were measured, so the text column recovered
++    // only to 30% instead of the round-4 fix's own 38.8% under Saira.
++    if (cw <= 0.0f || wide.midW >= cw * 0.6f) { return wide; }
++
++    // STRAIGHT TO THE SMALLEST ACTION-KEY FACE, not a further-conditional
++    // middle tier - moduleActionColumnWidthNarrow() (the key's own word at
++    // prose()) was tried first here and MEASURED insufficient even where its
++    // own ratio cleared 35%: under Georgia at the real docked body it read
++    // 40.7%, comfortably over the threshold, while "1.0.0 INSTALLED" (308.2
++    // px) and "FoxSDR project . MIT" (358.1 px) both still ran past a 289.9
++    // px column - the ratio a wide desktop card is sized against is not a
++    // reliable proxy for whether THIS row's actual text fits once the card
++    // is this narrow. Since kTinySize is never LARGER than prose() and this
++    // row is already in the width-is-short branch, there is no case where
++    // holding the key at prose() here would have helped and dropping to
++    // kTinySize would not - so the "if still short, drop the key's face"
++    // instruction folds into "always drop it, once narrow is needed at all".
++    return withWidths(moduleKindTagWidthNarrow(), moduleActionColumnWidthNarrowest(),
++                      kColGapNarrow, true, true);
+ }
+ 
+ std::string moduleReachSummary(const ModulePlate& m) {
+@@ -1248,11 +1495,21 @@ AddAllPlan planAddAll(const PluginStoreModel& model, bool noticesAcknowledged) {
+ 
+     // --- and why it may not be pressed --------------------------------------
+     //
+-    // THE SAME FOUR CATALOGUE STATES the rest of the window distinguishes:
++    // THE SAME FIVE CATALOGUE STATES the rest of the window distinguishes:
+     // nobody has asked, it was asked and failed, it was asked and listed
+-    // nothing, or it was read. Telling a user whose check just failed to press
+-    // CHECK NOW is telling them to do again the thing that did not work.
+-    if (!model.haveCatalogue) {
++    // nothing, it was read, or this build has no catalogue at all. Telling a
++    // user whose check just failed to press CHECK NOW is telling them to do
++    // again the thing that did not work; telling a user with a bundled build
++    // to press it is worse, because there is no key.
++    if (model.bundled) {
++        // BEFORE the haveCatalogue test, because a bundled build DOES have
++        // rows - they are the modules loaded out of the apk - and the reason
++        // ADD ALL is dead here is not "there is nothing to list", it is "there
++        // is nowhere to add from".
++        plan.blockedReason =
++            "every module in this build is already fitted: they are compiled into it "
++            "and there is nothing to fetch";
++    } else if (!model.haveCatalogue) {
+         if (!model.sourceStatus.empty()) {
+             plan.blockedReason = "the catalogue was read and it lists no modules at all";
+         } else if (!model.sourceError.empty()) {
+@@ -1292,6 +1549,11 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+     addAll_ = false;
+     fitIndex_ = -1;
+     updateIndex_ = -1;
++    // Zeroed rather than left stale: the "too narrow" bail-out below returns
++    // before the deck is measured at all, and 0 says so honestly where the
++    // previous frame's figure would claim a deck that was never laid out.
++    upperDeckHeight_ = 0.0f;
++    addAllWellDrawn_ = false;
+ 
+     ImGui::PushID("pluginstore");
+     ImDrawList* dl = ImGui::GetWindowDrawList();
+@@ -1332,18 +1594,14 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+     const float legH = faceH(lf, tiny);
+     const float nameH = faceH(lf, uiPx);
+ 
+-    constexpr float kPad = 10.0f;
+-    constexpr float kGap = 10.0f;
++    const float kPad = cascade::gui::px(10.0f);
++    const float kGap = cascade::gui::px(10.0f);
+     // THE CONTROL HEIGHTS, MEASURED RATHER THAN TYPED. Each was fitted around
+     // a 12 px engraving and each holds a different amount of it, so no single
+     // adjustment would have been right for all three:
+     //
+     //   A KEY carries one centred word.
+     //
+-    //   A ROCKER carries a label PLATE, which is the face's height plus five,
+-    //   and the rows are stacked with no gap between them - so a row only as
+-    //   tall as its own plate makes two neighbouring plates touch.
+-    //
+     //   A SEGMENT carries one centred word in the shallowest of the three.
+     //
+     // And the PLATE KEY at the foot of the data plate carries TWO lines -
+@@ -1353,25 +1611,36 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+     //
+     // The old figures stay as floors: they are the design's proportions and
+     // nothing here should shrink if a future face happens to be short.
+-    const float kKeyH = std::max(28.0f, tinyH + 12.0f);
+-    const float kRockerH = std::max(22.0f, tinyH + 10.0f);
+-    const float kSegH = std::max(24.0f, tinyH + 10.0f);
+-    const float kPlateKeyH = std::max(34.0f, tinyH * 2.0f + 8.0f);
++    //
++    // THE THIRD OF THE THREE - A ROCKER, which carries a label PLATE the
++    // face's height plus five, rows stacked with no gap so a row only as tall
++    // as its own plate makes two neighbouring plates touch - is computed in
++    // THE CONTROL DECK below instead of here, because on the narrowest real
++    // bodies this window has been measured on its label reads a size down
++    // (see `rockerH` and the note on `compact`), which this file's OTHER two
++    // heights never need to.
++    const float kKeyH = std::max(cascade::gui::px(28.0f), tinyH + cascade::gui::px(12.0f));
++    const float kSegH = std::max(cascade::gui::px(24.0f), tinyH + cascade::gui::px(10.0f));
++    const float kPlateKeyH =
++        std::max(cascade::gui::px(34.0f), tinyH * 2.0f + cascade::gui::px(8.0f));
+     // AND THE FIXED KEY WIDTHS, each from the widest word it can carry. Every
+     // one of these was a literal, and a key whose word no longer fits does not
+     // wrap or clip - drawDeckKey CENTRES its label, so the word simply hangs
+     // out over both machined edges.
+-    const float kClearW = std::max(60.0f, textW(uf, tiny, "CLEAR") + 22.0f);
+-    const float kCheckW = std::max({92.0f, textW(uf, tiny, "CHECK NOW") + 22.0f,
+-                                    textW(uf, tiny, "CHECK AGAIN") + 22.0f});
+-    const float kUpdKeyW = std::max(96.0f, textW(uf, tiny, "UPDATE") + 22.0f);
++    const float kClearW =
++        std::max(cascade::gui::px(60.0f), textW(uf, tiny, "CLEAR") + cascade::gui::px(22.0f));
++    // EXPORTED, LIKE THE KIND TAG'S WIDTH, because its widest word is now one
++    // no test could otherwise see - see storeCheckKeyWidth().
++    const float kCheckW = storeCheckKeyWidth();
++    const float kUpdKeyW =
++        std::max(cascade::gui::px(96.0f), textW(uf, tiny, "UPDATE") + cascade::gui::px(22.0f));
+     // The banner's caption column: a lamp, then the longest of the five
+     // headings it can show, then the "n MODULES" line under it. Sized for the
+     // widest so the divider and the note beside it do not move when the
+     // catalogue's state changes.
+     const float kBannerCapW =
+-        std::max({178.0f,
+-                  6.0f * 2.0f + 8.0f +
++        std::max({cascade::gui::px(178.0f),
++                  cascade::gui::px(6.0f) * 2.0f + cascade::gui::px(8.0f) +
+                       std::max({textW(lf, tiny, "CATALOGUE NOT READ"),
+                                 textW(lf, tiny, "LAST CHECK FAILED"),
+                                 textW(lf, tiny, "CATALOGUE IS EMPTY"),
+@@ -1429,6 +1698,12 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+         if (!sm.updateToVersion.empty()) { ++updateCount; }
+     }
+ 
++    // MOVED AHEAD OF THE ADD ALL WELL, which now needs to know this before it
++    // decides whether to exist at all - see the note on CatalogueState::Bundled
++    // just below. THE UPDATES BANNER (further down) uses the same value it
++    // always did; this is not a second computation of it, just an earlier one.
++    const CatalogueState catState = catalogueState(model);
++
+     // ======================= ADD ALL PLUGINS ================================
+     //
+     // THE ONE KEY AT THE TOP OF THE PAGE, and it is the largest thing on it
+@@ -1444,118 +1719,143 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+     // action there is. They are named, they are counted, and one tick beside
+     // the key adds them - or does not, and the key says ADD 17 PLUGINS
+     // instead of ADD ALL PLUGINS, which is the truth about what it will do.
+-    const AddAllPlan plan = planAddAll(model, deck.addAllAck);
+-    int noticeModules = 0;
+-    std::string noticeNames;
+-    for (const StoreModule& sm : model.modules) {
+-        if (sm.plate.fitted || sm.plate.legalNotice.empty()) { continue; }
+-        if (!sm.blockedReasonIfAcknowledged.empty()) { continue; }
+-        ++noticeModules;
+-        if (!noticeNames.empty()) { noticeNames += ", "; }
+-        noticeNames += sm.plate.name.empty() ? "(unnamed module)" : sm.plate.name;
+-    }
++    //
++    // NOT DRAWN AT ALL IN A BUNDLED BUILD, and this is a harder rule than
++    // "disabled". Every OTHER dead state here still draws the key, greyed,
++    // with its reason beside it - a live control that cannot be pressed today
++    // is still the truthful shape of the window. Bundled is different: there
++    // is no catalogue on this platform AT ALL (see PluginStoreModel::bundled),
++    // so this key can never do anything on any day the application looks like
++    // this, on any device. A permanently dead key that claims a THIRD of the
++    // page's own width and a fifth of a docked tablet's whole body is not
++    // "the largest thing on the page because it acts on the whole catalogue"
++    // any more - it is furniture with a caption taped to it. Its one sentence
++    // (why it cannot run) folds into THE UPDATES BANNER below instead, which
++    // already carries the Bundled state's own explanation and loses nothing
++    // by carrying this one too. Every other catalogue state keeps the well
++    // exactly as it always drew - this is the one branch, and it is decided
++    // by the same `catState` the banner already computes.
++    float addAllH = 0.0f;
++    float addAllTotal = 0.0f;
++    if (catState != CatalogueState::Bundled) {
++        const AddAllPlan plan = planAddAll(model, deck.addAllAck);
++        int noticeModules = 0;
++        std::string noticeNames;
++        for (const StoreModule& sm : model.modules) {
++            if (sm.plate.fitted || sm.plate.legalNotice.empty()) { continue; }
++            if (!sm.blockedReasonIfAcknowledged.empty()) { continue; }
++            ++noticeModules;
++            if (!noticeNames.empty()) { noticeNames += ", "; }
++            noticeNames += sm.plate.name.empty() ? "(unnamed module)" : sm.plate.name;
++        }
+ 
+-    // The key is measured from the longest engraving it can ever carry, not
+-    // from the one it happens to have: drawDeckKey CENTRES its label and does
+-    // not clip, so a key too narrow does not shorten the word - it hangs it
+-    // out over both machined edges.
+-    const float addKeyW = std::max({320.0f, textW(uf, tiny, plan.label.c_str()) + 40.0f,
+-                                    textW(uf, tiny, "ADD ALL PLUGINS") + 40.0f});
+-    const float addKeyH = std::max(54.0f, tinyH * 2.0f + 18.0f);
+-    const float addNoteW = width - kPad * 3.0f - addKeyW - 12.0f;
+-
+-    std::string addLead;
+-    ImU32 addAccent = theme::kInkMuted;
+-    if (model.addAllRunning) {
+-        addLead = model.addAllProgress.empty()
+-                      ? std::string("Working through the catalogue, one module at a time.")
+-                      : model.addAllProgress;
+-        addAccent = theme::kGold;
+-    } else if (!plan.blockedReason.empty()) {
+-        // A DEAD KEY ALWAYS SAYS WHY - the rule this whole window is built on.
+-        addLead = "Cannot add all: " + plan.blockedReason;
+-        addAccent = theme::kGold;
+-    } else {
+-        char lead[512];
+-        std::snprintf(lead, sizeof lead,
+-                      "%d to fetch and %d to update, one after another. Each is fetched "
+-                      "over https and refused unless its bytes hash to the sha256 the "
+-                      "catalogue published - the same gate a single FIT goes through. A "
+-                      "module that fails does not stop the rest.",
+-                      static_cast<int>(plan.install.size()),
+-                      static_cast<int>(plan.update.size()));
+-        addLead = lead;
+-    }
+-
+-    std::string addSkipLine;
+-    if (!model.addAllRunning && noticeModules > 0) {
+-        // BUILT AS A STRING, NOT INTO A BUFFER. Seven module names run past
+-        // three hundred characters and a 320-byte snprintf cut the sentence at
+-        // "...is on that module's DAT" - a truncated sentence about consent,
+-        // on the one note whose job is to say exactly what is being consented
+-        // to. There is no length that is safely enough here, so there is no
+-        // length.
+-        addSkipLine = std::to_string(noticeModules) +
+-                      " of these carry a legal notice from their maker: " + noticeNames +
+-                      ". Each notice is on that module's DATA PLATE below.";
+-    }
+-
+-    const bool addAckRow = noticeModules > 0 && !model.addAllRunning;
+-    const float addAckH = addAckRow ? (tinyH + 12.0f) : 0.0f;
+-    float addTextH = noteHeight(addNoteW, addLead.c_str());
+-    if (!addSkipLine.empty()) { addTextH += 4.0f + noteHeight(addNoteW, addSkipLine.c_str()); }
+-    if (!model.addAllSummary.empty()) {
+-        addTextH += 4.0f + noteHeight(addNoteW, model.addAllSummary.c_str());
+-    }
+-    const float addAllH = kPad + std::max(addKeyH + addAckH, addTextH) + kPad;
+-    const float addAllTotal = addAllH + kGap;
+-
+-    ImGui::Dummy(ImVec2(width, addAllTotal));
+-    {
+-        const ImVec2 tl(origin.x, origin.y);
+-        const ImVec2 br(tl.x + width, tl.y + addAllH);
+-        addDeckWell(dl, tl, br);
+-        dl->PushClipRect(ImVec2(tl.x + 2.0f, tl.y + 2.0f), ImVec2(br.x - 2.0f, br.y - 2.0f),
+-                         true);
+-        const ImVec2 kTL(tl.x + kPad, tl.y + kPad);
+-        if (drawDeckKey(dl, kTL, ImVec2(kTL.x + addKeyW, kTL.y + addKeyH),
+-                        plan.label.c_str(), nullptr,
+-                        plan.blockedReason.empty() && !model.addAllRunning, "addall")) {
+-            addAll_ = true;
++        // The key is measured from the longest engraving it can ever carry, not
++        // from the one it happens to have: drawDeckKey CENTRES its label and does
++        // not clip, so a key too narrow does not shorten the word - it hangs it
++        // out over both machined edges.
++        const float addKeyW = std::max(
++            {cascade::gui::px(320.0f), textW(uf, tiny, plan.label.c_str()) + cascade::gui::px(40.0f),
++             textW(uf, tiny, "ADD ALL PLUGINS") + cascade::gui::px(40.0f)});
++        const float addKeyH =
++            std::max(cascade::gui::px(54.0f), tinyH * 2.0f + cascade::gui::px(18.0f));
++        const float addNoteW = width - kPad * 3.0f - addKeyW - cascade::gui::px(12.0f);
++
++        std::string addLead;
++        ImU32 addAccent = theme::kInkMuted;
++        if (model.addAllRunning) {
++            addLead = model.addAllProgress.empty()
++                          ? std::string("Working through the catalogue, one module at a time.")
++                          : model.addAllProgress;
++            addAccent = theme::kGold;
++        } else if (!plan.blockedReason.empty()) {
++            // A DEAD KEY ALWAYS SAYS WHY - the rule this whole window is built on.
++            addLead = "Cannot add all: " + plan.blockedReason;
++            addAccent = theme::kGold;
++        } else {
++            char lead[512];
++            std::snprintf(lead, sizeof lead,
++                          "%d to fetch and %d to update, one after another. Each is fetched "
++                          "over https and refused unless its bytes hash to the sha256 the "
++                          "catalogue published - the same gate a single FIT goes through. A "
++                          "module that fails does not stop the rest.",
++                          static_cast<int>(plan.install.size()),
++                          static_cast<int>(plan.update.size()));
++            addLead = lead;
+         }
+-        if (addAckRow) {
+-            // A REAL TICK, not a rocker: this is a consent and it reads as one
+-            // everywhere else in this application.
+-            ImGui::SetCursorScreenPos(ImVec2(kTL.x + 2.0f, kTL.y + addKeyH + 6.0f));
+-            ImGui::PushStyleColor(ImGuiCol_Text, theme::vec(theme::kCream));
+-            ImGui::PushFont(uf, tiny);
+-            char ack[96];
+-            std::snprintf(ack, sizeof ack, "I accept the %d legal notice%s above",
+-                          noticeModules, noticeModules == 1 ? "" : "s");
+-            ImGui::Checkbox(ack, &deck.addAllAck);
+-            ImGui::PopFont();
+-            ImGui::PopStyleColor();
++
++        std::string addSkipLine;
++        if (!model.addAllRunning && noticeModules > 0) {
++            // BUILT AS A STRING, NOT INTO A BUFFER. Seven module names run past
++            // three hundred characters and a 320-byte snprintf cut the sentence at
++            // "...is on that module's DAT" - a truncated sentence about consent,
++            // on the one note whose job is to say exactly what is being consented
++            // to. There is no length that is safely enough here, so there is no
++            // length.
++            addSkipLine = std::to_string(noticeModules) +
++                          " of these carry a legal notice from their maker: " + noticeNames +
++                          ". Each notice is on that module's DATA PLATE below.";
+         }
+-        float ny = tl.y + kPad;
+-        drawNote(dl, ImVec2(tl.x + kPad * 2.0f + addKeyW, ny), addNoteW, addAccent,
+-                 addLead.c_str());
+-        ny += noteHeight(addNoteW, addLead.c_str());
++
++        const bool addAckRow = noticeModules > 0 && !model.addAllRunning;
++        const float addAckH = addAckRow ? (tinyH + cascade::gui::px(12.0f)) : 0.0f;
++        float addTextH = noteHeight(addNoteW, addLead.c_str());
+         if (!addSkipLine.empty()) {
+-            ny += 4.0f;
+-            drawNote(dl, ImVec2(tl.x + kPad * 2.0f + addKeyW, ny), addNoteW, theme::kGold,
+-                     addSkipLine.c_str());
+-            ny += noteHeight(addNoteW, addSkipLine.c_str());
++            addTextH += 4.0f + noteHeight(addNoteW, addSkipLine.c_str());
+         }
+         if (!model.addAllSummary.empty()) {
+-            // WHAT THE RUN ACTUALLY DID, left on the panel after it ends -
+-            // "23 installed, 0 failed", or the names that failed with the
+-            // reason each of them gave, verbatim.
+-            ny += 4.0f;
+-            drawNote(dl, ImVec2(tl.x + kPad * 2.0f + addKeyW, ny), addNoteW,
+-                     model.addAllFailed ? theme::kAlarm : theme::kPhosphor,
+-                     model.addAllSummary.c_str());
++            addTextH += 4.0f + noteHeight(addNoteW, model.addAllSummary.c_str());
++        }
++        addAllH = kPad + std::max(addKeyH + addAckH, addTextH) + kPad;
++        addAllTotal = addAllH + kGap;
++        addAllWellDrawn_ = true;
++
++        ImGui::Dummy(ImVec2(width, addAllTotal));
++        {
++            const ImVec2 tl(origin.x, origin.y);
++            const ImVec2 br(tl.x + width, tl.y + addAllH);
++            addDeckWell(dl, tl, br);
++            dl->PushClipRect(ImVec2(tl.x + 2.0f, tl.y + 2.0f), ImVec2(br.x - 2.0f, br.y - 2.0f),
++                             true);
++            const ImVec2 kTL(tl.x + kPad, tl.y + kPad);
++            if (drawDeckKey(dl, kTL, ImVec2(kTL.x + addKeyW, kTL.y + addKeyH),
++                            plan.label.c_str(), nullptr,
++                            plan.blockedReason.empty() && !model.addAllRunning, "addall")) {
++                addAll_ = true;
++            }
++            if (addAckRow) {
++                // A REAL TICK, not a rocker: this is a consent and it reads as one
++                // everywhere else in this application.
++                ImGui::SetCursorScreenPos(ImVec2(kTL.x + 2.0f, kTL.y + addKeyH + 6.0f));
++                ImGui::PushStyleColor(ImGuiCol_Text, theme::vec(theme::kCream));
++                ImGui::PushFont(uf, tiny);
++                char ack[96];
++                std::snprintf(ack, sizeof ack, "I accept the %d legal notice%s above",
++                              noticeModules, noticeModules == 1 ? "" : "s");
++                ImGui::Checkbox(ack, &deck.addAllAck);
++                ImGui::PopFont();
++                ImGui::PopStyleColor();
++            }
++            float ny = tl.y + kPad;
++            drawNote(dl, ImVec2(tl.x + kPad * 2.0f + addKeyW, ny), addNoteW, addAccent,
++                     addLead.c_str());
++            ny += noteHeight(addNoteW, addLead.c_str());
++            if (!addSkipLine.empty()) {
++                ny += 4.0f;
++                drawNote(dl, ImVec2(tl.x + kPad * 2.0f + addKeyW, ny), addNoteW, theme::kGold,
++                         addSkipLine.c_str());
++                ny += noteHeight(addNoteW, addSkipLine.c_str());
++            }
++            if (!model.addAllSummary.empty()) {
++                // WHAT THE RUN ACTUALLY DID, left on the panel after it ends -
++                // "23 installed, 0 failed", or the names that failed with the
++                // reason each of them gave, verbatim.
++                ny += 4.0f;
++                drawNote(dl, ImVec2(tl.x + kPad * 2.0f + addKeyW, ny), addNoteW,
++                         model.addAllFailed ? theme::kAlarm : theme::kPhosphor,
++                         model.addAllSummary.c_str());
++            }
++            dl->PopClipRect();
+         }
+-        dl->PopClipRect();
+     }
+ 
+     // ======================= THE UPDATES BANNER =============================
+@@ -1572,12 +1872,33 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+     // anything has been read at all, and what pressing UPDATE does - and the
+     // key is per module, because one transfer at a time is the rule the
+     // repository actually enforces.
+-    const CatalogueState catState = catalogueState(model);
++    //
++    // `catState` is computed above the ADD ALL well now, not here - the same
++    // value, read once.
+     const char* bannerCaption;
+     const char* bannerNote;
+     ImU32 bannerLamp;
+     bool bannerLit;
+-    if (catState == CatalogueState::NeverAsked) {
++    if (catState == CatalogueState::Bundled) {
++        // NOT A LAMP AND NOT AN ALARM. Nothing is wrong, nothing is pending
++        // and nothing is missing: this is what the product IS on this
++        // platform, so the banner states it and asks for nothing.
++        //
++        // ONE LINE, AND IT NOW CARRIES THE ADD ALL WELL'S OWN REASON TOO -
++        // the well itself is not drawn in this state (see the note above it),
++        // so "nothing is fetched or added" is doing the same job its dead
++        // key's sentence used to: saying why there is no fetch to offer. Kept
++        // to one line at the store's own prose size on the narrowest real
++        // body this window has been measured on (1174 px, docked) - the
++        // caption above ("MODULES BUNDLED WITH THIS BUILD") and the list
++        // heading below already say what is bundled and where it is, so this
++        // sentence only has to say the one new thing: nothing here fetches or
++        // installs, on any day, on any device.
++        bannerCaption = "MODULES BUNDLED WITH THIS BUILD";
++        bannerLamp = theme::kGold;
++        bannerLit = false;
++        bannerNote = "Bundled with this build - nothing is fetched or added.";
++    } else if (catState == CatalogueState::NeverAsked) {
+         bannerCaption = "CATALOGUE NOT READ";
+         bannerLamp = theme::kGold;
+         bannerLit = false;
+@@ -1632,12 +1953,52 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+             "as the file: it proves the download arrived unaltered, and it is not a "
+             "signature and vouches for nobody.";
+     }
++    // THE SAME CAPTION, SHORTER - used ONLY in `compact` below, never in the
++    // ordinary case, for the same reason showNoteCompact exists. Of the five
++    // captions this heading can show, only the bundled one is five words
++    // ("MODULES BUNDLED WITH THIS BUILD") rather than two or three, and it is
++    // the one this file measured wrapping to two lines under Georgia at the
++    // real docked body even after `bannerCapTextW` below stopped it
++    // overflowing the divider outright. The note directly beside it already
++    // spells out what bundled means ("Bundled with this build - nothing is
++    // fetched or added."), so the caption only has to name the state.
++    const char* bannerCaptionCompact =
++        catState == CatalogueState::Bundled ? "MODULES BUNDLED" : bannerCaption;
+ 
+     const float capW = kBannerCapW;
+-    const float bannerNoteW = width - capW - kPad * 3.0f - 12.0f;
+-    const float bannerHeadH = std::max(20.0f, noteHeight(bannerNoteW, bannerNote));
++    const float bannerNoteW = width - capW - kPad * 3.0f - cascade::gui::px(12.0f);
++    // THE CAPTION'S OWN AVAILABLE WIDTH, before the lamp and the divider - and
++    // WRAPPED, not just measured and hoped: kBannerCapW's own max() (above)
++    // never included "MODULES BUNDLED WITH THIS BUILD", the one caption added
++    // for the bundled state, so capW was never actually sized for it. Under
++    // Georgia at the real docked body that caption measured 794.9 px against
++    // a 551.1 px capW - it was overflowing the divider into the note's own
++    // territory by 244 px, unwrapped, on every build before this one; this is
++    // the same "measured on one face, wrong on the wider one" fault as the
++    // rest of this note, just discovered by an actual pixel-collision instead
++    // of a cap check. Wrapping it here, at the same width every OTHER
++    // caption already fits in unwrapped, fixes it for all five without
++    // touching the wording the store's copy already settled on.
++    const float bannerCapTextW =
++        std::max(cascade::gui::px(40.0f),
++                 capW - cascade::gui::px(6.0f) * 2.0f - cascade::gui::px(8.0f) - 18.0f);
++    // NOT FOLDED INTO `bannerHeadH` BELOW - `bannerHeadH` is the WORST-CASE,
++    // always-computed figure the `compact` decision itself is measured
++    // against (see the note on `compact`), and every non-ultra-compact state
++    // this window can be in today already draws this caption unwrapped, at
++    // whatever height `bannerHeadH` allocates from the note alone. Making
++    // that allocation caption-aware too would grow the banner in states that
++    // do not need it - measured on the real docked body under Saira, it
++    // pushed the margin from 12.6% down to 7.3% for no reason: the caption
++    // already fits capW's box unwrapped there, at this size, in every state
++    // this window is actually tested in. The wrap this width protects
++    // against is real (see `bannerCaptionHFinal` below) but it is spent only
++    // where `ultraCompact` says the page cannot draw the caption any other
++    // way.
++    const float bannerHeadH =
++        std::max(cascade::gui::px(20.0f), noteHeight(bannerNoteW, bannerNote));
+     const float updKeyW = kUpdKeyW;
+-    const float updNoteW = width - kPad * 2.0f - updKeyW - 12.0f;
++    const float updNoteW = width - kPad * 2.0f - updKeyW - cascade::gui::px(12.0f);
+ 
+     std::vector<int> updRows;
+     for (int i = 0; i < static_cast<int>(model.modules.size()); ++i) {
+@@ -1651,28 +2012,399 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+         const StoreModule& sm = model.modules[static_cast<std::size_t>(updRows[k])];
+         const float textH = faceH(uf, uiPx) + 3.0f + tinyH + 3.0f +
+                             wrapH(uf, tiny, updNoteW, sm.updateReason.c_str());
+-        updRowH[k] = std::max(kKeyH + 6.0f, textH) + 14.0f;
+-        updBlockH += updRowH[k] + 6.0f;
+-    }
++        updRowH[k] = std::max(kKeyH + cascade::gui::px(6.0f), textH) + cascade::gui::px(14.0f);
++        updBlockH += updRowH[k] + cascade::gui::px(6.0f);
++    }
++    // AT FULL PROSE SIZE, ALWAYS - this is the WORST-CASE banner height fed
++    // into `compact`'s own decision just below (THE CONTROL DECK), which is
++    // hoisted up to run before the banner actually draws for exactly this
++    // reason: the banner's own sentence is wrapped explanatory text no
++    // different from the three wells', and it needs the same COMPACT-AWARE
++    // font size once `compact` says the page cannot afford full prose
++    // anywhere - see `bannerHeadHFinal` below, after the wells' own sizing.
+     const float bannerH = kPad + bannerHeadH + (updRows.empty() ? 0.0f : (8.0f + updBlockH)) +
+                           kPad;
+ 
+-    ImGui::Dummy(ImVec2(width, bannerH));
++    // ======================= THE CONTROL DECK'S OWN SIZE =====================
++    // HOISTED ABOVE THE BANNER'S DRAWING (not above its STATE, which stays
++    // where catState decided it): the three wells' sizing is pure arithmetic,
++    // no drawing, and `compact` - the one bit the banner needs before it can
++    // choose its own font size - falls out of it. Nothing below this point
++    // and above `bannerHeadHFinal` touches the draw list or the ImGui cursor;
++    // THE CONTROL DECK's own draw calls still run in their original place,
++    // after the banner, using the sizes already settled here.
++    const float wellW = (width - kGap * 2.0f) / 3.0f;
++    const float wellInner = wellW - kPad * 2.0f;
++
++    const ImGuiStyle& style = ImGui::GetStyle();
++    const float fieldH = uiPx + style.FramePadding.y * 2.0f + cascade::gui::px(6.0f);
++    const char* searchLegend = "Searches name, maker and description.";
++
++    const char* showNote =
++        "Three states and three kinds, and every module is in exactly one of each. NOT "
++        "DECLARED is not a gap in this window: the catalogue index carries no capability "
++        "field, so a module's kind is only known once it is fitted.";
++    // THE SAME TWO FACTS, SHORTER - used ONLY in `compact` below, never in the
++    // ordinary case, so the desktop at UI scale 1.0 keeps the sentence above
++    // verbatim. Both wordings say the states-and-kinds partition is disjoint
++    // and exhaustive and both name the reason NOT DECLARED exists; this one
++    // says it in fewer words because it is the last thing standing between
++    // the deck and gui::pageDeckHeightCap() on the docked tablet.
++    const char* showNoteCompact = "Three states, three kinds. NOT DECLARED: no capability yet.";
++    // THE THIRD, TERSEST WORDING - spent only when even `showNoteCompact`
++    // does not fit: a wide enough face (Georgia, at the real docked body) can
++    // still fail `showTwoCols` at `showNoteCompact`'s own width, forcing the
++    // SHOW well to six single rows instead of three two-column ones, and a
++    // well already paying for six rows of its own has nothing left over for
++    // a two-line note. This wording keeps the one fact `showNoteCompact` adds
++    // over the rocker labels themselves - what NOT DECLARED means - and
++    // drops the "three states, three kinds" preamble the six rockers already
++    // show by being six rockers.
++    // DROPPED ENTIRELY, NOT JUST SHORTENED - the case this fires for (six
++    // single rocker rows, the SHOW well's own tallest, most cramped state)
++    // has already spent every px this file could measure a saving from: even
++    // "Kind unknown until fitted." (26 chars), the shortest wording tried
++    // that still says the fact, measured 289.8 px against the 339.9 px
++    // available here and so was cheap ONE line rather than free - and the
++    // real docked body's bundled deck under Georgia was still 57 px over cap
++    // with it. The six rockers this note explains are labelled well enough
++    // to stand alone (FITTED / NOT FITTED / CANNOT FIT / DECODERS / OTHER
++    // KINDS / NOT DECLARED read as states and kinds without a caption
++    // spelling that out), so the well this narrow keeps the rockers and
++    // loses the paragraph under them instead of asking `compact` for a
++    // number it does not have.
++    const char* showNoteUltraCompact = "";
++    // THE BUNDLED BANNER NOTE'S OWN ULTRA-COMPACT WORDING - measured the same
++    // way: "Bundled with this build - nothing is fetched or added." still
++    // wrapped to two lines at `bannerNoteW` under Georgia on the real docked
++    // body (579.9 px against roughly 515 px available), and the caption
++    // right beside it already says BUNDLED (`bannerCaptionCompact` below), so
++    // this keeps only the one fact the caption does not carry.
++    const char* bannerNoteUltraCompact = "Nothing is fetched or added here.";
++    // TWO COLUMNS WHEN THEY FIT, ONE WHEN THEY DO NOT. A rocker whose label
++    // plate has been squeezed off the row is a switch nobody can read, so the
++    // well grows taller rather than letting that happen.
++    //
++    // AND "FIT" IS MEASURED FROM THE LONGEST LABEL, not from 74. A rocker's
++    // plate is drawn at the label's own width and is never clipped, so a
++    // column too narrow does not shorten the word - it puts the plate out
++    // through the switch beside it and through the count on the right-hand end
++    // of the row. At 14 px the longest of these six needs about 82 px of
++    // column before its count, so 74 was already the wrong side of the line
++    // and said so nowhere.
++    //
++    // THE COUNT RESERVE IS TWO DIGITS, NOT THREE, and this is a measured
++    // change and not a fudge: the largest of the six groups this rocker can
++    // ever report is bounded by model.modules.size(), and the largest
++    // catalogue this window has ever been handed a figure for is 27 (the
++    // desktop's live index, post-Android) against 14 bundled on Android. Two
++    // digits covers up to 99 - more than triple the biggest catalogue this
++    // product has shipped.
++    //
++    // A FUNCTION OF THE LABEL SIZE, NOT A CONSTANT, because compact mode
++    // (below) letters these labels a size down on the narrowest real bodies
++    // this window has been measured on. Measured on the docked tablet
++    // emulator's ACTUAL body (1174x906 - see the note on `compact`, not the
++    // 1860x1400 this window was first briefed against): even after every
++    // other figure in this well went compact, a single column of six rows at
++    // the full-size label was 544 px tall on its own, more than the entire
++    // deck's half-body allowance - so the label itself has to give up size
++    // before two columns can exist at all in a well this narrow.
++    auto showRockerMinWAt = [&](float labelPx) {
++        return cascade::gui::px(16.0f) + cascade::gui::px(7.0f) +
++              std::max({textW(uf, labelPx, "NOT DECLARED"), textW(uf, labelPx, "OTHER KINDS"),
++                        textW(uf, labelPx, "NOT FITTED"), textW(uf, labelPx, "CANNOT FIT"),
++                        textW(uf, labelPx, "DECODERS"), textW(uf, labelPx, "FITTED")}) +
++              cascade::gui::px(12.0f) + cascade::gui::px(6.0f) + textW(rf, labelPx, "00");
++    };
++
++    // WHERE THE MODULES CAME FROM, in one line. "no catalogue source set" is a
++    // configuration fault on the desktop and would be a lie here: a bundled
++    // build has a source, and the source is the application.
++    const std::string sourceLine =
++        model.bundled
++            ? std::string("this build - the modules are inside it, nothing is fetched")
++        : model.sourceUrl.empty() ? std::string("no catalogue source set")
++                                  : model.sourceUrl;
++    // THE SAME FACT, SHORTER - used ONLY in `compact` below, never in the
++    // ordinary case, for the same reason showNoteCompact exists: this is the
++    // one line CATALOGUE SOURCE's own well has room for at the docked
++    // tablet's real width even after the well's own compaction, and a URL
++    // (the non-bundled case) is not this window's to shorten, so only the
++    // bundled wording gets a second, terser version.
++    const std::string sourceLineCompact =
++        model.bundled ? std::string("this build - nothing is fetched") : sourceLine;
++
++    // THE SEARCH WELL'S OWN FLOOR, measured rather than felt: the CLEAR key at
++    // its own measured width, a gap, and room to read back a short module
++    // name while typing it - "ADS-B" is a real one, not a round number, and
++    // this field's job is exactly to narrow the list by a name or a maker
++    // (see searchLegend just above: "Searches name, maker and description.").
++    // Only spent when `compact` below says the deck needs it; the search
++    // well is exactly a third of the page otherwise, unchanged from before
++    // this existed. Measured tight rather than generous on purpose: on the
++    // narrowest real body this window has been measured on (1174x906,
++    // docked), the SHOW well needs everything the search well can spare
++    // before its own two columns fit at all - see `showRockerMinWAt`.
++    const float searchFloorInner =
++        kClearW + cascade::gui::px(8.0f) + textW(uf, uiPx, "ADS-B") + cascade::gui::px(16.0f);
++
++    // ONE FORMULA FOR THE THREE WELLS' HEIGHT, CALLED TWICE OR THREE TIMES -
++    // once to find out whether their usual, full-size explanatory prose at an
++    // equal-thirds split fits under gui::pageDeckHeightCap(), again (at
++    // `notePx` and the possibly-narrower `searchInnerW` below, which the
++    // first call's own verdict decides) to lay out the wells for real, and a
++    // third time ONLY if that second call still could not fit SHOW's rockers
++    // into two columns - see `showNoteUltraCompact` above. A second,
++    // independently-typed copy of this arithmetic is exactly the kind of
++    // drift the rest of this window measures rather than guesses at - see
++    // storeCheckKeyWidth() and moduleKindTagWidth() for the same reasoning
++    // applied to a single figure rather than a whole well.
++    //
++    // `notePx` covers the wrapped explanatory sentences (this well's own
++    // caption paragraph, the catalogue source line, its status and its
++    // error) AND, as of the real-body measurement above, the SHOW well's own
++    // rocker labels and row height - never the field, the keys or the
++    // captions, which are short, functional, and stay at the size every
++    // other control in this window reads at. A rocker's label is the one
++    // exception to "interactive controls keep their size": kTinySize is
++    // already the size every OTHER control label in this application reads
++    // at (rail keys, bank keys - see fonts.hpp) and it is the store itself
++    // that deliberately upsizes to read as paragraphs; when the page cannot
++    // afford that upsize, the rocker reads at the size the rest of the
++    // application already considers legible, not below it.
++    struct DeckWellHeights {
++        float deckAH = 0.0f;
++        float deckBH = 0.0f;
++        float deckCH = 0.0f;
++        bool showTwoCols = false;
++        float showRows = 6.0f;
++        float showColW = 0.0f;
++        float rockerH = 0.0f;
++        float searchLegendH = 0.0f;
++        float srcLineH = 0.0f;
++        float srcTextW = 0.0f;
++    };
++    auto computeWellHeights = [&](float notePx, float searchInnerW, float showInnerW,
++                                  float sortInnerW, const char* showNoteText,
++                                  const std::string& sourceLineText, bool compactCall,
++                                  bool ultraCall) {
++        DeckWellHeights r;
++        // WRAPPED, NOT ASSUMED SINGLE-LINE - this sentence is drawn wrapped to
++        // its own well's width, narrow enough at a large enough face to take
++        // more than one line, and the line count it takes is not fixed
++        // across scales or across the search well's own width.
++        // THE WELL'S OWN TOP/BOTTOM PADDING SHRINKS TOO, ONLY ON THE
++        // compactCall PASS - the same trade rockerH's own padding makes just
++        // below, and for the same real-body reason: px(10.0f) is comfortable
++        // breathing room around a well's content, and every well on every
++        // OTHER page still gets it, but on the docked tablet's real body it
++        // was six pixels of margin the deck did not have (two wells, top and
++        // bottom, at the difference between px(10.0f) and px(4.0f) each).
++        //
++        // AND ONCE MORE, ONLY ON THE ultraCall PASS - the SAME trade again,
++        // one notch further: `ultraCall` is true only for the third,
++        // last-resort measurement (see `ultraCompact` below), reached only
++        // when the SHOW well is already down to six single rocker rows and
++        // still over cap with every wrapped sentence this file could
++        // shorten or drop. This is gated on `ultraCall`, NOT `compactCall`,
++        // so it never touches the desktop-under-Georgia or 1860 px tablet
++        // cases that reach `compactCall` but not `ultraCall` - both pinned
++        // byte-identical to what they already drew.
++        const float wellPad =
++            ultraCall ? cascade::gui::px(2.0f) : compactCall ? cascade::gui::px(4.0f) : kPad;
++        r.searchLegendH = wrapH(uf, notePx, searchInnerW, searchLegend);
++        r.deckAH = wellPad + legH + 8.0f + fieldH + 9.0f + r.searchLegendH + 4.0f +
++                  countLineHeight() + wellPad;
++
++        // THE ROCKER'S OWN PADDING SHRINKS TOO, ONLY ON THE compactCall PASS:
++        // px(10.0f) is generous breathing room around a full-size label, and
++        // it is what every OTHER page's rocker still gets. On the real docked
++        // body (1174x906) six rows' worth of it was 6 px more than the
++        // difference between fitting under gui::pageDeckHeightCap() and not -
++        // a smaller label already reads with room to spare at px(4.0f), so
++        // the extra was spent on nothing.
++        r.rockerH = std::max(cascade::gui::px(22.0f),
++                             faceH(uf, notePx) +
++                                 (compactCall ? cascade::gui::px(4.0f)
++                                              : cascade::gui::px(10.0f)));
++        r.showColW = (showInnerW - cascade::gui::px(12.0f)) * 0.5f;
++        r.showTwoCols = r.showColW >= showRockerMinWAt(notePx);
++        r.showRows = r.showTwoCols ? 3.0f : 6.0f;
++        // NO GAP RESERVED BEFORE AN EMPTY NOTE - `showNoteUltraCompact` above
++        // is "" in the one state that reaches here with nothing left to say,
++        // and 8 px of breathing room before a paragraph that never draws is
++        // 8 px this well does not have to spend.
++        const bool hasShowNote = showNoteText != nullptr && showNoteText[0] != '\0';
++        r.deckBH = wellPad + legH + 8.0f + r.rockerH * r.showRows +
++                  (hasShowNote ? 8.0f + noteHeightAt(showInnerW, showNoteText, notePx) : 0.0f) +
++                  wellPad;
++
++        // px() ON THE GAP, from the scaling slice: every figure in this
++        // window is in scaled pixels, and the bundled line is drawn in the
++        // same well as the url it replaces.
++        r.srcTextW = sortInnerW - kCheckW - cascade::gui::px(8.0f);
++        r.srcLineH = std::max(kKeyH, wrapH(uf, notePx, r.srcTextW, sourceLineText.c_str()));
++        // THE RAIL'S OWN CLEARANCE TIGHTENS TOO, ONLY ON THE compactCall PASS
++        // - the gap either side of the hairline between the sort segments and
++        // CATALOGUE SOURCE, which is breathing room rather than anything
++        // measured from a face. `sortGap` is read back by the drawing code
++        // below (the same name, same value) so the two cannot disagree.
++        const float sortGap = compactCall ? 6.0f : 12.0f;
++        const float railGap = compactCall ? 5.0f : 10.0f;
++        r.deckCH = wellPad + legH + 8.0f + kSegH + sortGap + 1.0f + railGap + legH + 8.0f +
++                  r.srcLineH + wellPad;
++        if (!model.sourceStatus.empty()) {
++            r.deckCH += 6.0f + wrapH(uf, notePx, sortInnerW, model.sourceStatus.c_str());
++        }
++        if (!model.sourceError.empty()) {
++            r.deckCH += 6.0f + noteHeightAt(sortInnerW, model.sourceError.c_str(), notePx);
++        }
++        if (model.busy) { r.deckCH += 6.0f + 14.0f + 4.0f + kKeyH; }
++        return r;
++    };
++
++    const DeckWellHeights atFullProse = computeWellHeights(
++        tiny, wellInner, wellInner, wellInner, showNote, sourceLine, false, false);
++    const float deckH_atFullProse =
++        std::max(atFullProse.deckAH, std::max(atFullProse.deckBH, atFullProse.deckCH));
++    // COMPACT: the deck's usual equal-thirds split, at this window's usual
++    // full prose size, would push the whole upper deck (the ADD ALL well, the
++    // state banner already drawn above by this point, and these three wells)
++    // past gui::pageDeckHeightCap() - which pushes the MODULE LIST and the
++    // DATA PLATE below it, the whole reason this window exists. Two things
++    // give way together, and only as far as each is measured to need to:
++    // the SEARCH well gives up width down to its own floor (searchFloorInner
++    // above) and the SHOW well takes it, since the SHOW well's caption and
++    // rocker rows are what a narrow well costs the most; and every wrapped
++    // explanatory sentence across all three wells drops to `notePx`. Nothing
++    // about this triggers on the desktop: at UI scale 1.0 the trial above is
++    // already comfortably under the cap at every width this window can be
++    // dragged to (proven down to its own 640 px floor), so `compact` is
++    // provably always false there and every existing pinned figure at scale
++    // 1.0 - including the equal three-way well split - is untouched.
++    const bool compact = (addAllTotal + bannerH + kGap + deckH_atFullProse + kGap) >
++                         cascade::gui::pageDeckHeightCap(height);
++    const float notePx = compact ? cascade::gui::px(fonts::kTinySize) : tiny;
++    const float searchBorrow =
++        compact ? std::max(0.0f, wellInner - searchFloorInner) : 0.0f;
++    const float searchInnerFinal = wellInner - searchBorrow;
++    const float showInnerFinal = wellInner + searchBorrow;
++    const DeckWellHeights whCompactNote =
++        compact ? computeWellHeights(notePx, searchInnerFinal, showInnerFinal, wellInner,
++                                     showNoteCompact, sourceLineCompact, true, false)
++                : atFullProse;
++    // THE ULTRA-COMPACT SHOW NOTE, ONLY WHEN EVEN THE COMPACT ONE COULD NOT
++    // BUY TWO COLUMNS - a third measured pass, not a guess: `showTwoCols`
++    // above already answers whether the width borrowed from SEARCH was
++    // enough, at the font actually in use, so this only fires when it truly
++    // was not (the case that motivated it: Georgia, at the real docked body).
++    // A SHOW well already paying for six single rows has no line to spare
++    // for a two-line note, so the note itself gives up its "three states,
++    // three kinds" preamble rather than push the well taller still.
++    // ULTRA COMPACT: `compact` on its own also covers cases (a desktop window
++    // under Georgia, the 1860 px tablet body) where the wells' usual
++    // three-way compaction was already enough - `showTwoCols` came back true
++    // and the deck already fit. Only when it did NOT - the SHOW well forced
++    // to six single rows, the case that actually blew the cap on the real
++    // docked body - does the banner ALSO need to give up space; gating the
++    // banner's own shrink on this narrower condition (rather than on
++    // `compact` itself) is what keeps every OTHER compact-but-comfortable
++    // case - including the desktop's own 1280x820 body under Georgia,
++    // pinned at 355 px - byte-identical to what it already drew.
++    const bool ultraCompact = compact && !whCompactNote.showTwoCols;
++    const DeckWellHeights wh =
++        ultraCompact ? computeWellHeights(notePx, searchInnerFinal, showInnerFinal, wellInner,
++                                          showNoteUltraCompact, sourceLineCompact, true, true)
++                     : whCompactNote;
++    const char* showNoteFinal =
++        ultraCompact ? showNoteUltraCompact : compact ? showNoteCompact : showNote;
++
++    const float deckAH = wh.deckAH;
++    const float deckBH = wh.deckBH;
++    const float deckCH = wh.deckCH;
++    const bool showTwoCols = wh.showTwoCols;
++    const float showRows = wh.showRows;
++    const float showColW = wh.showColW;
++    const float rockerH = wh.rockerH;
++    const float searchLegendH = wh.searchLegendH;
++    const float srcLineH = wh.srcLineH;
++    // THE SAME wellPad computeWellHeights used, so the space the three wells'
++    // drawing blocks start their content at (just below) agrees with the
++    // space their own height was measured against above.
++    const float wellPad =
++        ultraCompact ? cascade::gui::px(2.0f) : compact ? cascade::gui::px(4.0f) : kPad;
++    const float srcTextW = wh.srcTextW;
++    // THE THREE WELLS' OWN WIDTHS - equal thirds unless `compact` moved
++    // width from SEARCH to SHOW, per the note above.
++    const float searchWellW = searchInnerFinal + kPad * 2.0f;
++    const float showWellW = showInnerFinal + kPad * 2.0f;
++    const float sortWellW = wellInner + kPad * 2.0f;
++
++    const float deckH = std::max(deckAH, std::max(deckBH, deckCH));
++
++    // THE BANNER'S FINAL SIZE - see the long note on `bannerH` above: at
++    // `ultraCompact` (not merely `compact` - see the note on that above), the
++    // same sentence that measured 142 px of banner under Georgia at the real
++    // docked body (against 100 under embedded Saira, 6881a38's Windows
++    // regression) is re-measured at `notePx`, the exact size the three
++    // wells' own explanatory prose already dropped to. UNCHANGED
++    // (byte-identical) whenever `ultraCompact` is false - which covers every
++    // desktop body at UI scale 1.0 under the embedded faces (provably, as
++    // before) AND, now that Georgia's wider glyphs can trip `compact` even
++    // there, the desktop body under Georgia too, pinned at 355 px.
++    //
++    // STILL BESIDE THE CAPTION, NOT BELOW IT: a stacked layout was tried
++    // (caption line, then the note spanning the banner's full width below
++    // it) and MEASURED worse, not better - it does let the one-sentence
++    // bundled note fit on a single line at this width, but the caption's own
++    // row height (legH, unrelated to `notePx`) is then paid ONCE MORE as a
++    // second row rather than shared with the note's column, which cost more
++    // than the wrap it saved (94 px stacked against 74 px still beside the
++    // caption and wrapped to two lines, measured on the real docked body
++    // under Georgia). Side by side, wrapped, stays the smaller number.
++    // ONLY EVER READ WHEN `ultraCompact` (below) - `bannerHeadHFinal` falls
++    // straight back to the untouched `bannerHeadH` otherwise.
++    const float bannerCaptionHFinal = wrapH(lf, tiny, bannerCapTextW, bannerCaptionCompact);
++    // BUNDLED ONLY - the one banner note this file has measured wrapping to
++    // two lines under Georgia at this width; the other four states' notes
++    // are shorter and untouched.
++    const char* bannerNoteFinal =
++        (catState == CatalogueState::Bundled) ? bannerNoteUltraCompact : bannerNote;
++    const float bannerHeadHFinal =
++        ultraCompact
++            ? std::max({cascade::gui::px(20.0f), noteHeightAt(bannerNoteW, bannerNoteFinal, notePx),
++                       bannerCaptionHFinal})
++            : bannerHeadH;
++    // THE BANNER'S OWN TOP/BOTTOM PADDING, ONE MORE NOTCH - the same trade
++    // `wellPad` makes in computeWellHeights, for the same real-body reason:
++    // kPad (px(10.0f)) is comfortable breathing room around the banner's
++    // content, and it is what this banner draws at in every state but this
++    // one. Gated on `ultraCompact` alone, so every other state's banner -
++    // including the desktop's own under Georgia, pinned at 355 px - keeps
++    // its full padding untouched.
++    const float bannerPad = ultraCompact ? cascade::gui::px(6.0f) : kPad;
++    const float bannerHFinal =
++        bannerPad + bannerHeadHFinal + (updRows.empty() ? 0.0f : (8.0f + updBlockH)) + bannerPad;
++
++    ImGui::Dummy(ImVec2(width, bannerHFinal));
+     {
+         // BELOW THE ADD ALL WELL, not at the page's own origin: the two wells
+         // are stacked and a banner still drawn at origin.y would simply paint
+         // over the key. (It did, on the first run of this page.)
+         const ImVec2 tl(origin.x, origin.y + addAllTotal);
+-        const ImVec2 br(tl.x + width, tl.y + bannerH);
++        const ImVec2 br(tl.x + width, tl.y + bannerHFinal);
+         addDeckWell(dl, tl, br);
+-        const float lampR = 6.0f;
+-        const ImVec2 lampC(tl.x + kPad + lampR, tl.y + kPad + lampR + 2.0f);
++        const float lampR = cascade::gui::px(6.0f);
++        const ImVec2 lampC(tl.x + bannerPad + lampR, tl.y + bannerPad + lampR + 2.0f);
+         drawBenchLamp(dl, lampC, lampR, bannerLamp, bannerLit, nullptr);
+         // THE WORD IS DRAWN WHATEVER THE LAMP DOES. A state carried by colour
+         // alone is unreadable in a greyscale photograph and to about one man
+         // in twelve.
+         dl->AddText(lf, tiny, ImVec2(lampC.x + lampR + 8.0f, lampC.y - legH * 0.5f),
+-                    bannerLit ? bannerLamp : theme::kInkMuted, bannerCaption);
++                    bannerLit ? bannerLamp : theme::kInkMuted,
++                    ultraCompact ? bannerCaptionCompact : bannerCaption, nullptr,
++                    ultraCompact ? bannerCapTextW : 0.0f);
+         if (updateCount > 0) {
+             char n[16];
+             std::snprintf(n, sizeof n, "%d", updateCount);
+@@ -1684,12 +2416,13 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+                                lampC.y - legH * 0.5f + legH + 3.0f),
+                         theme::kInkMuted, updateCount == 1 ? "MODULE" : "MODULES");
+         }
+-        addBenchDivider(dl, tl.x + kPad + capW - 10.0f, tl.y + kPad,
+-                        tl.y + kPad + bannerHeadH);
+-        drawNote(dl, ImVec2(tl.x + kPad + capW, tl.y + kPad), bannerNoteW,
+-                 bannerLit ? bannerLamp : theme::kInkMuted, bannerNote);
++        addBenchDivider(dl, tl.x + bannerPad + capW - 10.0f, tl.y + bannerPad,
++                        tl.y + bannerPad + bannerHeadHFinal);
++        drawNoteAt(dl, ImVec2(tl.x + bannerPad + capW, tl.y + bannerPad), bannerNoteW,
++                  bannerLit ? bannerLamp : theme::kInkMuted,
++                  ultraCompact ? bannerNoteFinal : bannerNote, ultraCompact ? notePx : prose());
+ 
+-        float y = tl.y + kPad + bannerHeadH + 8.0f;
++        float y = tl.y + bannerPad + bannerHeadHFinal + 8.0f;
+         for (std::size_t k = 0; k < updRows.size(); ++k) {
+             const int idx = updRows[k];
+             const StoreModule& sm = model.modules[static_cast<std::size_t>(idx)];
+@@ -1730,77 +2463,36 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+     }
+ 
+     // ======================= THE CONTROL DECK ===============================
+-    ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + addAllTotal + bannerH + kGap));
++    // ITS OWN SIZE WAS ALREADY SETTLED ABOVE, before the banner drew - see
++    // the note on `bannerHeadHFinal`. Only the POSITION (which needs the
++    // banner's final, possibly-compact height) and the actual drawing happen
++    // here.
++    ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + addAllTotal + bannerHFinal + kGap));
+     const ImVec2 deckTL = ImGui::GetCursorScreenPos();
+-    const float wellW = (width - kGap * 2.0f) / 3.0f;
+-    const float wellInner = wellW - kPad * 2.0f;
+-
+-    const ImGuiStyle& style = ImGui::GetStyle();
+-    const float fieldH = uiPx + style.FramePadding.y * 2.0f + 6.0f;
+-    const char* searchLegend = "Searches name, maker and description.";
+-    const float deckAH = kPad + legH + 8.0f + fieldH + 9.0f + tinyH + 4.0f +
+-                         countLineHeight() + kPad;
+-
+-    const char* showNote =
+-        "Three states and three kinds, and every module is in exactly one of each. NOT "
+-        "DECLARED is not a gap in this window: the catalogue index carries no capability "
+-        "field, so a module's kind is only known once it is fitted.";
+-    // TWO COLUMNS WHEN THEY FIT, ONE WHEN THEY DO NOT. A rocker whose label
+-    // plate has been squeezed off the row is a switch nobody can read, so the
+-    // well grows taller rather than letting that happen.
+-    //
+-    // AND "FIT" IS MEASURED FROM THE LONGEST LABEL, not from 74. A rocker's
+-    // plate is drawn at the label's own width and is never clipped, so a
+-    // column too narrow does not shorten the word - it puts the plate out
+-    // through the switch beside it and through the count on the right-hand end
+-    // of the row. At 14 px the longest of these six needs about 82 px of
+-    // column before its count, so 74 was already the wrong side of the line
+-    // and said so nowhere.
+-    const float showRockerMinW = 16.0f + 7.0f +
+-                                 std::max({textW(uf, tiny, "NOT DECLARED"),
+-                                           textW(uf, tiny, "OTHER KINDS"),
+-                                           textW(uf, tiny, "NOT FITTED"),
+-                                           textW(uf, tiny, "CANNOT FIT"),
+-                                           textW(uf, tiny, "DECODERS"),
+-                                           textW(uf, tiny, "FITTED")}) +
+-                                 12.0f + 6.0f + textW(rf, tiny, "000");
+-    const float showColW = (wellInner - 12.0f) * 0.5f;
+-    const bool showTwoCols = showColW >= showRockerMinW;
+-    const float showRows = showTwoCols ? 3.0f : 6.0f;
+-    const float deckBH = kPad + legH + 8.0f + kRockerH * showRows + 8.0f +
+-                         noteHeight(wellInner, showNote) + kPad;
+-
+-    const std::string sourceLine =
+-        model.sourceUrl.empty() ? std::string("no catalogue source set") : model.sourceUrl;
+-    const float srcTextW = wellInner - kCheckW - 8.0f;
+-    const float srcLineH = std::max(kKeyH, wrapH(uf, tiny, srcTextW, sourceLine.c_str()));
+-    float deckCH = kPad + legH + 8.0f + kSegH + 12.0f + 1.0f + 10.0f + legH + 8.0f +
+-                   srcLineH + kPad;
+-    if (!model.sourceStatus.empty()) {
+-        deckCH += 6.0f + wrapH(uf, tiny, wellInner, model.sourceStatus.c_str());
+-    }
+-    if (!model.sourceError.empty()) {
+-        deckCH += 6.0f + noteHeight(wellInner, model.sourceError.c_str());
+-    }
+-    if (model.busy) { deckCH += 6.0f + 14.0f + 4.0f + kKeyH; }
+-
+-    const float deckH = std::max(deckAH, std::max(deckBH, deckCH));
++    // THE WHOLE UPPER DECK, MEASURED HERE AND NOWHERE ELSE - see
++    // PluginStoreView::upperDeckHeight() in the header. Exactly
++    // bodyTL.y - origin.y below: addAllTotal already carries the gap after
++    // the ADD ALL well (addAllTotal = addAllH + kGap), one more kGap sits
++    // between the banner and THE CONTROL DECK (the SetCursorScreenPos that
++    // produced deckTL), and a third sits between the three wells and the
++    // body (the SetCursorScreenPos that produces bodyTL, right after this).
++    upperDeckHeight_ = addAllTotal + bannerHFinal + kGap + deckH + kGap;
+     ImGui::Dummy(ImVec2(width, deckH));
+ 
+     // ---- CATALOGUE SEARCH ---------------------------------------------------
+     {
+         const ImVec2 tl(deckTL.x, deckTL.y);
+-        const ImVec2 br(tl.x + wellW, tl.y + deckH);
++        const ImVec2 br(tl.x + searchWellW, tl.y + deckH);
+         addDeckWell(dl, tl, br);
+         dl->PushClipRect(ImVec2(tl.x + 2.0f, tl.y + 2.0f), ImVec2(br.x - 2.0f, br.y - 2.0f),
+                          true);
+-        float y = tl.y + kPad;
+-        addBenchGroupCaption(dl, ImVec2(tl.x + kPad, y), wellInner, "CATALOGUE SEARCH");
++        float y = tl.y + wellPad;
++        addBenchGroupCaption(dl, ImVec2(tl.x + kPad, y), searchInnerFinal, "CATALOGUE SEARCH");
+         y += legH + 8.0f;
+ 
+         const float clearW = kClearW;
+         const ImVec2 fTL(tl.x + kPad, y);
+-        const ImVec2 fBR(fTL.x + wellInner - clearW - 8.0f, y + fieldH);
++        const ImVec2 fBR(fTL.x + searchInnerFinal - clearW - 8.0f, y + fieldH);
+         drawFreqDrumWell(dl, fTL, fBR);
+         // THE QUERY IS LETTERED IVORY, not amber. Amber in this palette is a
+         // READING - something the radio or the machine measured - and what the
+@@ -1826,26 +2518,29 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+             deck.search[0] = '\0';
+         }
+         y += fieldH + 9.0f;
+-        dl->AddText(uf, tiny, ImVec2(tl.x + kPad, y), theme::kInkMuted, searchLegend,
+-                    nullptr, wellInner);
+-        y += tinyH + 4.0f;
++        dl->AddText(uf, notePx, ImVec2(tl.x + kPad, y), theme::kInkMuted, searchLegend,
++                    nullptr, searchInnerFinal);
++        y += searchLegendH + 4.0f;
+         // WHAT IS ON SCREEN AND WHAT EXISTS, both. "3 shown" alone cannot tell
+         // a short catalogue from a filter that is hiding most of it.
+         drawCountLine(dl, ImVec2(tl.x + kPad, y), static_cast<int>(visible.size()),
+                       static_cast<int>(model.modules.size()),
+-                      catState == CatalogueState::Read ? "MODULES SHOWN" : "MODULES KNOWN");
++                      (catState == CatalogueState::Read ||
++                       catState == CatalogueState::Bundled)
++                          ? "MODULES SHOWN"
++                          : "MODULES KNOWN");
+         dl->PopClipRect();
+     }
+ 
+     // ---- SHOW ---------------------------------------------------------------
+     {
+-        const ImVec2 tl(deckTL.x + wellW + kGap, deckTL.y);
+-        const ImVec2 br(tl.x + wellW, tl.y + deckH);
++        const ImVec2 tl(deckTL.x + searchWellW + kGap, deckTL.y);
++        const ImVec2 br(tl.x + showWellW, tl.y + deckH);
+         addDeckWell(dl, tl, br);
+         dl->PushClipRect(ImVec2(tl.x + 2.0f, tl.y + 2.0f), ImVec2(br.x - 2.0f, br.y - 2.0f),
+                          true);
+-        float y = tl.y + kPad;
+-        addBenchGroupCaption(dl, ImVec2(tl.x + kPad, y), wellInner, "SHOW");
++        float y = tl.y + wellPad;
++        addBenchGroupCaption(dl, ImVec2(tl.x + kPad, y), showInnerFinal, "SHOW");
+         y += legH + 8.0f;
+ 
+         int nFitted = 0;
+@@ -1866,7 +2561,7 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+                 case KindGroup::Undeclared: ++nUndec; break;
+             }
+         }
+-        const float colW = showTwoCols ? showColW : wellInner;
++        const float colW = showTwoCols ? showColW : showInnerFinal;
+         struct Row {
+             const char* label;
+             bool* flag;
+@@ -1882,30 +2577,43 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+             {"NOT DECLARED", &deck.showUndeclared, nUndec, "su"},
+         };
+         for (int i = 0; i < 6; ++i) {
+-            const float rx =
+-                tl.x + kPad + ((showTwoCols && i % 2 == 1) ? (colW + 12.0f) : 0.0f);
++            // px() ON THE COLUMN GAP TOO. This literal was the one figure in
++            // the second column's position that never went through gui::px()
++            // - every desktop pixel here does, per ui_scale.hpp's own rule -
++            // so at UI scale 2.0 the gap the layout RESERVED (showColW above
++            // subtracts px(12.0f)) and the gap actually DRAWN diverged: 24 px
++            // reserved, 12 drawn, and the second column sat 12 scaled pixels
++            // closer to the first than the space allotted for it. Harmless in
++            // that it never overlapped anything - showColW's own reservation
++            // covers it - but a gap that quietly stops scaling with everything
++            // beside it is exactly the fault this application keeps a whole
++            // header (gui/ui_scale.hpp) to prevent.
++            const float rx = tl.x + kPad + ((showTwoCols && i % 2 == 1)
++                                                ? (colW + cascade::gui::px(12.0f))
++                                                : 0.0f);
+             const float ry =
+-                y + kRockerH * static_cast<float>(showTwoCols ? (i / 2) : i);
++                y + rockerH * static_cast<float>(showTwoCols ? (i / 2) : i);
+             char cnt[16];
+             std::snprintf(cnt, sizeof cnt, "%d", rows[i].count);
+-            if (drawRockerRow(dl, ImVec2(rx, ry), colW, kRockerH, rows[i].label, cnt,
+-                              *rows[i].flag, rows[i].id)) {
++            if (drawRockerRowAt(dl, ImVec2(rx, ry), colW, rockerH, rows[i].label, cnt,
++                               *rows[i].flag, rows[i].id, notePx)) {
+                 *rows[i].flag = !*rows[i].flag;
+             }
+         }
+-        y += kRockerH * showRows + 8.0f;
+-        drawNote(dl, ImVec2(tl.x + kPad, y), wellInner, theme::kInkMuted, showNote);
++        y += rockerH * showRows + 8.0f;
++        drawNoteAt(dl, ImVec2(tl.x + kPad, y), showInnerFinal, theme::kInkMuted, showNoteFinal,
++                  notePx);
+         dl->PopClipRect();
+     }
+ 
+     // ---- SORT and CATALOGUE SOURCE -----------------------------------------
+     {
+-        const ImVec2 tl(deckTL.x + (wellW + kGap) * 2.0f, deckTL.y);
+-        const ImVec2 br(tl.x + wellW, tl.y + deckH);
++        const ImVec2 tl(deckTL.x + searchWellW + kGap + showWellW + kGap, deckTL.y);
++        const ImVec2 br(tl.x + sortWellW, tl.y + deckH);
+         addDeckWell(dl, tl, br);
+         dl->PushClipRect(ImVec2(tl.x + 2.0f, tl.y + 2.0f), ImVec2(br.x - 2.0f, br.y - 2.0f),
+                          true);
+-        float y = tl.y + kPad;
++        float y = tl.y + wellPad;
+         addBenchGroupCaption(dl, ImVec2(tl.x + kPad, y), wellInner, "SORT");
+         y += legH + 8.0f;
+         // THREE SEGMENTS, NOT A MENU: the whole option set visible at once, so
+@@ -1920,27 +2628,43 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+                 deck.sortKey = i;
+             }
+         }
+-        y += kSegH + 12.0f;
++        // THE SAME sortGap/railGap computeWellHeights used, so the drawn
++        // clearance around the rail agrees with what its height was
++        // measured against above.
++        const float sortGap = compact ? 6.0f : 12.0f;
++        const float railGap = compact ? 5.0f : 10.0f;
++        y += kSegH + sortGap;
+         addBenchRail(dl, tl.x + kPad, br.x - kPad, y);
+-        y += 10.0f;
++        y += railGap;
+         addBenchGroupCaption(dl, ImVec2(tl.x + kPad, y), wellInner, "CATALOGUE SOURCE");
+         y += legH + 8.0f;
+ 
+         // WHERE THE MODULES WOULD COME FROM, printed before the key that goes
+         // and gets them. A store that will not say what it is about to contact
+         // is asking for a decision it has withheld the facts for.
+-        dl->AddText(uf, tiny, ImVec2(tl.x + kPad, y), theme::kInkMuted,
+-                    sourceLine.c_str(), nullptr, srcTextW);
++        dl->AddText(uf, notePx, ImVec2(tl.x + kPad, y), theme::kInkMuted,
++                    (compact ? sourceLineCompact : sourceLine).c_str(), nullptr, srcTextW);
+         if (drawDeckKey(dl, ImVec2(br.x - kPad - kCheckW, y),
+                         ImVec2(br.x - kPad, y + kKeyH),
+                         // AGAIN once anything has been asked, whatever came
+                         // back. A failed check and an empty catalogue have
+                         // both been asked, and a key still saying NOW invites
+                         // the user to do again what they just did.
+-                        catState == CatalogueState::NeverAsked ? "CHECK NOW"
+-                                                               : "CHECK AGAIN",
++                        //
++                        // AND NO CATALOGUE AT ALL in a bundled build. The key
++                        // is kept rather than removed - the well's layout
++                        // reserves its width, and a control that vanishes
++                        // answers no question - but it is engraved with what
++                        // is true and is dead. WHY is on the line beside it
++                        // (sourceLine) and in the banner above, in sentences,
++                        // rather than crammed onto a key: "NO CATALOGUE" is
++                        // the whole of what a key can honestly say.
++                        catState == CatalogueState::Bundled      ? "NO CATALOGUE"
++                        : catState == CatalogueState::NeverAsked ? "CHECK NOW"
++                                                                 : "CHECK AGAIN",
+                         nullptr,
+-                        !model.busy && !model.sourceUrl.empty(), "checknow")) {
++                        !model.bundled && !model.busy && !model.sourceUrl.empty(),
++                        "checknow")) {
+             checkNow_ = true;
+         }
+         y += srcLineH;
+@@ -1973,17 +2697,17 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+         }
+         if (!model.sourceStatus.empty()) {
+             y += 6.0f;
+-            dl->AddText(uf, tiny, ImVec2(tl.x + kPad, y), theme::kInkMuted,
++            dl->AddText(uf, notePx, ImVec2(tl.x + kPad, y), theme::kInkMuted,
+                         model.sourceStatus.c_str(), nullptr, wellInner);
+-            y += wrapH(uf, tiny, wellInner, model.sourceStatus.c_str());
++            y += wrapH(uf, notePx, wellInner, model.sourceStatus.c_str());
+         }
+         if (!model.sourceError.empty()) {
+             // VERBATIM AND IN RUST. A private repository answers 404, a TLS
+             // failure says so, and the text PluginRepo wrote is the only
+             // evidence the user has.
+             y += 6.0f;
+-            drawNote(dl, ImVec2(tl.x + kPad, y), wellInner, theme::kAlarm,
+-                     model.sourceError.c_str());
++            drawNoteAt(dl, ImVec2(tl.x + kPad, y), wellInner, theme::kAlarm,
++                      model.sourceError.c_str(), notePx);
+         }
+         dl->PopClipRect();
+     }
+@@ -1991,7 +2715,35 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+     // ======================= THE BODY =======================================
+     ImGui::SetCursorScreenPos(ImVec2(origin.x, deckTL.y + deckH + kGap));
+     const ImVec2 bodyTL = ImGui::GetCursorScreenPos();
+-    const float bodyH = std::max(120.0f, origin.y + height - bodyTL.y);
++    // THE LIST'S FLOOR IS MEASURED IN ROWS AND IS SCALED - and READ THE SECOND
++    // HALF OF THIS NOTE, because it does not fix the fault that found it.
++    //
++    // 120.0f UNSCALED WAS WRONG ON ITS OWN TERMS: every other figure in this
++    // window went through gui::px() with the scaling slice, and this was the
++    // floor of the one region the window exists for. So it is derived from
++    // what a row costs - the MODULES heading plus three cards, a card being at
++    // least its action column (a key, the install word, the state word) and
++    // its padding - which holds three rows at any face size and any UI scale.
++    //
++    // WHAT IT DOES NOT FIX, stated here because a reader will otherwise assume
++    // it does. Measured on the Pixel Tablet emulator, 2560x1600 at UI scale
++    // x2: the deck above - the ADD ALL well, the banner, and the three wells
++    // whose shared height is the tallest of them - is TALLER THAN THE WHOLE
++    // PAGE, so `height - bodyTL.y` is negative and the module list and the
++    // data plate are drawn past the bottom edge. They cannot be reached by
++    // scrolling either, and that is not an oversight in the page: the window
++    // beginPage() opens and the ##storeface child the view is drawn into are
++    // BOTH ImGuiWindowFlags_NoScrollbar | NoScrollWithMouse (app_window.cpp),
++    // so this view's contract is to fit the box it is given. It currently
++    // cannot at that scale, and the window reports "14 OF 14 MODULES SHOWN"
++    // above a list nobody can see.
++    //
++    // It was harmless while Android had no catalogue and therefore no rows.
++    // The moment the modules are bundled INTO the build, that list is the only
++    // place they are described - so this needs a decision (let the face
++    // scroll, or make the deck shorter at large scales) rather than a floor.
++    const float bodyFloor = nameH + kPad * 2.0f + (kKeyH + cascade::gui::px(26.0f)) * 3.0f;
++    const float bodyH = std::max(bodyFloor, origin.y + height - bodyTL.y);
+     // The plate takes a third, but never at the cost of a list too narrow to
+     // read a module name in - the list is what this window is FOR, and a plate
+     // beside three characters of name would be the tail wagging the dog.
+@@ -2004,6 +2756,20 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+     // PLB)" at fifty-one characters, and it now WRAPS rather than being cut at
+     // the column edge, so the column has to be wide enough for that to be two
+     // lines and not six.
++    // NOT PUT THROUGH px() HERE, AND DELIBERATELY LEFT THAT WAY FOR NOW. It
++    // reads like the same fault fabc498 and the note above moduleRowColumns()
++    // both fixed - `width` arrives in scaled device pixels and these four
++    // literals do not - but scaling all four moves BOTH the plate's own floor
++    // and the list's floor at once, and on the real docked body (1174 px)
++    // the two floors already cannot both be honoured (280 + 400 + the gap
++    // exceeds 1174 at scale 2): whichever is scaled "correctly" changes WHICH
++    // window loses width it was promised, not whether one of them does. That
++    // is a real decision about this window's priorities under a body neither
++    // floor was written for, not a units bug with one honest fix - and it is
++    // the reason this line is named here rather than changed. See
++    // moduleRowColumns() below: it is written to answer honestly (an empty
++    // text column, never an overlapping one) for whatever `cw` this formula
++    // hands it, which is what makes leaving this one alone safe for now.
+     const float plateW =
+         std::min(std::clamp(width * 0.33f, 340.0f, 560.0f),
+                  std::max(280.0f, width - kGap - 400.0f));
+@@ -2033,19 +2799,43 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+ 
+         const float childH = br.y - y - kPad;
+         ImGui::SetCursorScreenPos(ImVec2(tl.x + kPad, y));
+-        ImGui::BeginChild("##modlist", ImVec2(listW - kPad * 2.0f, std::max(40.0f, childH)),
++        // px() ON THE LAST-DITCH FLOOR TOO. It can only be reached if the well
++        // itself was squeezed below its own floor, but 40 desktop pixels on a
++        // x2 tablet is half a line of the face it would be showing.
++        ImGui::BeginChild("##modlist",
++                          ImVec2(listW - kPad * 2.0f,
++                                 std::max(cascade::gui::px(40.0f), childH)),
+                           ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+         {
+             ImDrawList* cdl = ImGui::GetWindowDrawList();
+             const float cw = std::max(120.0f, ImGui::GetContentRegionAvail().x);
+             if (visible.empty()) {
+                 const ImVec2 at = ImGui::GetCursorScreenPos();
+-                // WHY THE LIST IS EMPTY, and there are four reasons, not two.
++                // WHY THE LIST IS EMPTY, and there are five reasons, not two.
+                 // "Press CHECK NOW" is the right answer to exactly one of
+-                // them; said to the other three it sends the user round a loop
+-                // that cannot end, because the check has already happened.
++                // them; said to the other four it sends the user round a loop
++                // that cannot end, because the check has already happened - or
++                // because there is no key to press at all.
+                 const char* why = "";
+                 switch (catState) {
++                    case CatalogueState::Bundled:
++                        // AN EMPTY LIST IN A BUNDLED BUILD IS A REAL FAULT,
++                        // and the only one this window can report: the modules
++                        // are inside the application, so either none was
++                        // packaged for this machine's architecture or the host
++                        // could not find the directory it was told they are
++                        // in. Both are answered in the FITTED MODULES window,
++                        // which names the directory it scanned - so the user
++                        // is sent there rather than at a key.
++                        why = (hiddenByShow > 0 || deck.search[0] != '\0')
++                                  ? "Every bundled module is hidden by the SHOW switches "
++                                    "or the search above. The counts on the switches say "
++                                    "how many each holds."
++                                  : "This build lists no modules at all. They are compiled "
++                                    "into the application, so this means none was loaded: "
++                                    "the FITTED MODULES window names the directory that "
++                                    "was scanned and what was found in it.";
++                        break;
+                     case CatalogueState::NeverAsked:
+                         why = "No catalogue has been read yet. Press CHECK NOW above and "
+                               "this application asks the source once.";
+@@ -2070,33 +2860,38 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+                 drawNote(cdl, at, cw - 8.0f, theme::kGold, why);
+                 ImGui::Dummy(ImVec2(cw, noteHeight(cw - 8.0f, why)));
+             }
+-            // BOTH FIXED COLUMNS MEASURED FROM THEIR OWN WORDS. The tag chip
+-            // is the shared measurement, so this card and the fitted-modules
+-            // row draw one chip and not two; the action column has to hold
+-            // whichever of FIT, UPDATE and FITTED this row gets, plus the
+-            // state word wrapped beneath it, and 92 px was fitted around a
+-            // 12 px face.
+-            //
+-            // THE ACTION COLUMN ALSO HOLDS THE INSTALL WORD NOW, and that is
+-            // the longest thing in it: "NOT INSTALLED" at the page's own size
+-            // is wider than any of the three key labels. It is measured from
+-            // every word storeInstallWord can return rather than from the one
+-            // this row happens to get, because a column that changed width
+-            // with its word would move the module's name beside it from row
+-            // to row.
+-            const float kTagW = moduleKindTagWidth();
+-            const float kActW = std::max(
+-                {150.0f, textW(uf, tiny, "FIT") + 28.0f, textW(uf, tiny, "UPDATE") + 28.0f,
+-                 textW(uf, tiny, "FITTED") + 28.0f,
+-                 textW(uf, tiny, "NOT INSTALLED") + 18.0f,
+-                 textW(uf, tiny, "CANNOT FIT") + 18.0f,
+-                 textW(uf, tiny, "INSTALLED") + 18.0f, textW(uf, tiny, "REFUSED") + 18.0f});
+-            constexpr float kCardPad = 14.0f;
++            // BOTH FIXED COLUMNS MEASURED FROM THEIR OWN WORDS, and the split
++            // between them and the text column is moduleRowColumns() now, not
++            // a second copy of the same arithmetic - see its own comment for
++            // why: a floor that could claim more width than the card actually
++            // had left was what let this row's own text run under the action
++            // column on the docked tablet's real body.
++            // THE CARD'S OWN OUTER/VERTICAL PADDING - top/bottom margin, the
++            // kind tag chip's Y offset, cardH's own top-and-bottom spend.
++            // UNCHANGED by cols.narrow: see the note on moduleRowColumns()'s
++            // own kColGapNarrow, a deliberately different symbol for the
++            // horizontal gap BETWEEN columns, which this is not.
++            const float kCardPad = cascade::gui::px(14.0f);
+             for (int idx : visible) {
+                 const StoreModule& sm = model.modules[static_cast<std::size_t>(idx)];
+                 const ModulePlate& p = sm.plate;
+                 const bool isSel = idx == deck.selected;
+-                const float midW = std::max(120.0f, cw - kTagW - kActW - kCardPad * 3.0f);
++                const ModuleRowColumns cols = moduleRowColumns(cw);
++                const float midW = cols.midW;
++                // THE SAME TAG WIDTH AND COLUMN GAP moduleRowColumns() JUST
++                // CHOSE - matching cols.narrow exactly, so the chip this row
++                // actually draws is never wider than the room cols.mx left
++                // for it, and never starts anywhere but where cols.mx says
++                // the text column begins right after.
++                const float kTagW =
++                    cols.narrow ? moduleKindTagWidthNarrow() : moduleKindTagWidth();
++                const float kColGap =
++                    cols.narrow ? cascade::gui::px(4.0f) : cascade::gui::px(14.0f);
++                // THE SAME WIDTH moduleRowColumns() JUST CHOSE - recovered
++                // from `cols.ax` rather than called a second time, so this
++                // row's key, install word and state lamp are always sized
++                // against the SAME figure the column split itself used.
++                const float kActW = cw - kColGap - cols.ax;
+                 const std::string reach = moduleReachSummary(p);
+                 // THE SUMMARY ON THE ROW, THE DESCRIPTION ON THE PLATE. See
+                 // ModulePlate::summary: the live catalogue's descriptions run
+@@ -2117,8 +2912,16 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+                 std::snprintf(foot, sizeof foot, "%s  \xc2\xb7  %s",
+                               p.maker.empty() ? "maker not stated" : p.maker.c_str(),
+                               p.licence.empty() ? "no licence declared" : p.licence.c_str());
++                // ELLIPSISED TO THE TEXT COLUMN, not clipped mid-glyph - a real
++                // maker's name plus a real licence identifier can still clear
++                // `midW` even at the card's own widened text column, and
++                // `footEllipsised` (not `foot`) is what reachBeside measures
++                // and what the drawing block below actually draws, so the two
++                // cannot disagree.
++                const std::string footEllipsised = ellipsiseToWidth(uf, tiny, foot, midW);
+                 const bool reachBeside =
+-                    textW(uf, tiny, foot) + 14.0f + textW(uf, tiny, reach.c_str()) <
++                    textW(uf, tiny, footEllipsised.c_str()) + 14.0f +
++                        textW(uf, tiny, reach.c_str()) <
+                     midW + 6.0f;
+ 
+                 // WHY THE FIT KEY ON THIS ROW IS DEAD. A greyed key with no
+@@ -2154,10 +2957,64 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+                 // column, because "NOT INSTALLED" and "TAKES NO SIGNAL" do not
+                 // fit on one line there and a word running out over the card's
+                 // edge is worse than a word on two lines.
++                //
++                // NARROW ONLY (cols.narrow): a FITTED key beside an INSTALLED
++                // word says the same thing twice, so the word is dropped -
++                // but ONLY for that one state; a module that is NOT INSTALLED
++                // or CANNOT FIT still needs its own word beside a FIT key
++                // that reads the same on every row, and UPDATE's key already
++                // names the state its install word repeats too, so it stays
++                // (an update pending is worth a second look, not a
++                // suppression). When the word is kept, it tries to share the
++                // state lamp's own line before falling back to the three-line
++                // stack every row drew before this - see the drawing block
++                // below, which mirrors this exactly so what is measured and
++                // what is drawn cannot disagree. NEVER on a wide card: this
++                // whole block reduces to the untouched three-line formula
++                // whenever `cols.narrow` is false, which is provably always
++                // the case on the desktop at UI scale 1.0 - see the note on
++                // `moduleRowColumns`.
+                 const char* stateWord = moduleStateWord(p);
+                 const float stateWordW = std::max(40.0f, kActW - 18.0f);
+-                const float actH = kKeyH + 8.0f + wrapH(uf, tiny, stateWordW, instWord) +
+-                                   6.0f + wrapH(uf, tiny, stateWordW, stateWord);
++                const bool instRedundant =
++                    cols.narrow && instState == StoreInstallState::Installed;
++                // THE INSTALL WORD AND STATE WORD'S OWN SIZE - kTinySize at
++                // cols.narrowest, prose() otherwise. Round 5's own finding:
++                // sizing the action column from the KEY alone (kTinySize)
++                // while its install/state words stayed at prose() left the
++                // column too narrow for its OWN content - "STARTED" (a
++                // common, short state word) measured 169 px at prose() under
++                // Georgia against a ~120 px column, wrapping it mid-word
++                // ("STARTE" / "D") with no space to break at. The same "every
++                // OTHER control label already reads at this floor" argument
++                // that justified shrinking the key applies here too - these
++                // are state labels, not paragraphs.
++                const float actionTextPx =
++                    cols.narrowest ? cascade::gui::px(fonts::kTinySize) : tiny;
++                const float actionTextH = faceH(uf, actionTextPx);
++                // NOT PUT THROUGH px() - matching the lamp's own drawing
++                // below (the "6.0f" / "4.5f" / "9.0f" this row's lamp has
++                // always used, unscaled, on every card this window has ever
++                // drawn). `lampSpan` is the lamp radius plus its own gap to
++                // the state word's text (4.5f + 9.0f, `lampC.x + 9.0f`
++                // below), so this measures exactly the space the drawing
++                // block spends between the install word and the state word.
++                const float inlineGap = 8.0f;
++                const float lampSpan = 13.5f;
++                const bool inlineFits =
++                    cols.narrow && !instRedundant &&
++                    (textW(uf, actionTextPx, instWord) + inlineGap + lampSpan +
++                         textW(uf, actionTextPx, stateWord) <=
++                     kActW);
++                float actH;
++                if (instRedundant) {
++                    actH = kKeyH + 8.0f + wrapH(uf, actionTextPx, stateWordW, stateWord);
++                } else if (inlineFits) {
++                    actH = kKeyH + 8.0f + std::max(actionTextH, tinyH);
++                } else {
++                    actH = kKeyH + 8.0f + wrapH(uf, actionTextPx, stateWordW, instWord) + 6.0f +
++                          wrapH(uf, actionTextPx, stateWordW, stateWord);
++                }
+                 const float cardH = std::max(rowsH, actH) + kCardPad * 2.0f;
+ 
+                 const ImVec2 cTL = ImGui::GetCursorScreenPos();
+@@ -2192,9 +3049,10 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+ 
+                 // --- the kind tag ------------------------------------------
+                 {
+-                    const ImVec2 tTL(cTL.x + kCardPad, cTL.y + kCardPad);
++                    const float tagPx = cascade::gui::px(fonts::kTinySize);
++                    const ImVec2 tTL(cTL.x + kColGap, cTL.y + kCardPad);
+                     const ImVec2 tBR(tTL.x + kTagW,
+-                                     tTL.y + faceH(uf, fonts::kTinySize) + 6.0f);
++                                     tTL.y + faceH(uf, tagPx) + cascade::gui::px(6.0f));
+                     cdl->AddRectFilled(tTL, tBR, theme::kBrassBright, 1.0f);
+                     addBenchBevel(cdl, tTL, tBR, 1.0f, true);
+                     const char* tag = moduleKindTag(p);
+@@ -2203,14 +3061,15 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+                     // window: one chip drawn two sizes in two windows is exactly
+                     // the inconsistency that function was written to end. It is
+                     // a category label on metal, not a sentence.
+-                    cdl->AddText(uf, fonts::kTinySize,
++                    cdl->AddText(uf, tagPx,
+                                  ImVec2((tTL.x + tBR.x) * 0.5f -
+-                                            textW(uf, fonts::kTinySize, tag) * 0.5f,
+-                                        tTL.y + 3.0f),
++                                            textW(uf, tagPx, tag) * 0.5f,
++                                        tTL.y + cascade::gui::px(3.0f)),
+                                  theme::kEnamel, tag);
+                 }
+ 
+-                const float mx = cTL.x + kCardPad + kTagW + kCardPad;
++                const float mx = cTL.x + cols.mx;
++                const float ax = cTL.x + cols.ax;
+                 float my = cTL.y + kCardPad;
+                 // WRAPPED, NOT CLIPPED. midW is the same width the card's
+                 // height was measured from, so what is drawn and what was
+@@ -2225,14 +3084,23 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+                     // end of the name line in the smallest engraving the
+                     // application has, and both are what a user is actually
+                     // scanning the list for.
++                    // CLIPPED TO THE TEXT COLUMN, per-glyph, the same
++                    // technique railPlateLabel and centreDockTabLabel use for
++                    // arbitrary third-party text with nothing else bounding
++                    // it: on a card narrow enough that midW is genuinely
++                    // small, "1.0.0" plus "INSTALLED" drawn end to end with
++                    // no limit at all is exactly what used to run under the
++                    // action column's own key.
++                    const ImVec4 idClip(mx, my, ax, my + idLineH);
+                     float vx = mx;
+                     if (!p.version.empty()) {
+                         cdl->AddText(rf, tiny, ImVec2(vx, my + idLineH - faceH(rf, tiny)),
+-                                     theme::kAmber, p.version.c_str());
++                                     theme::kAmber, p.version.c_str(), nullptr, 0.0f, &idClip);
+                         vx += textW(rf, tiny, p.version.c_str()) + 16.0f;
+                     }
+                     cdl->AddText(uf, tiny, ImVec2(vx, my + idLineH - tinyH),
+-                                 storeInstallColour(instState), instWord);
++                                 storeInstallColour(instState), instWord, nullptr, 0.0f,
++                                 &idClip);
+                 }
+                 my += idLineH + 6.0f;
+                 if (!rowText.empty()) {
+@@ -2248,16 +3116,34 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+                     // - the terms the module arrives under - and the comment
+                     // above says why they are on the row at all. A line worth
+                     // putting there is a line worth being able to read.
++                    //
++                    // ELLIPSISED, not clipped mid-glyph - `footEllipsised` is
++                    // the same string `reachBeside` above measured, a real
++                    // maker's own name and licence string with a "..." where
++                    // it stopped fitting `midW` (a foot long enough on its
++                    // own - a real maker name plus a real licence identifier
++                    // easily clears 160 px at the docked tablet's own width -
++                    // used to run under the action column with nothing to
++                    // stop it). Still clipped too, belt and braces: the
++                    // reach summary drawn beside it on the same line must
++                    // never bleed past `ax` either.
++                    const ImVec4 footClip(mx, my, ax, my + tinyH);
+                     cdl->AddText(uf, tiny, ImVec2(mx, my),
+-                                 p.licence.empty() ? theme::kGold : theme::kInkMuted, foot);
++                                 p.licence.empty() ? theme::kGold : theme::kInkMuted,
++                                 footEllipsised.c_str(), nullptr, 0.0f, &footClip);
+                     if (reachBeside) {
+                         cdl->AddText(uf, tiny,
+-                                     ImVec2(mx + textW(uf, tiny, foot) + 14.0f, my),
+-                                     moduleReachColour(p), reach.c_str());
++                                     ImVec2(mx + textW(uf, tiny, footEllipsised.c_str()) + 14.0f,
++                                            my),
++                                     moduleReachColour(p), reach.c_str(), nullptr, 0.0f,
++                                     &footClip);
+                         my += tinyH;
+                     } else {
++                        const ImVec4 reachClip(mx, my + tinyH + 2.0f, ax,
++                                              my + tinyH + 2.0f + tinyH);
+                         cdl->AddText(uf, tiny, ImVec2(mx, my + tinyH + 2.0f),
+-                                     moduleReachColour(p), reach.c_str());
++                                     moduleReachColour(p), reach.c_str(), nullptr, 0.0f,
++                                     &reachClip);
+                         my += tinyH + tinyH + 2.0f;
+                     }
+                 }
+@@ -2272,17 +3158,26 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+ 
+                 // --- the action key and the running lamp --------------------
+                 {
+-                    const float ax = cBR.x - kCardPad - kActW;
+                     const float ay = cTL.y + kCardPad;
+                     const bool hasUpdate = !sm.updateToVersion.empty();
++                    // THE KEY'S OWN LABEL SIZE - kTinySize only at
++                    // cols.narrowest, matching whichever figure
++                    // moduleRowColumns() measured this row's kActW against
++                    // (moduleActionColumnWidthNarrowest() when narrowest,
++                    // moduleActionColumnWidth[Narrow]() otherwise, both at
++                    // prose() - see the note on drawDeckKey's own labelPx
++                    // parameter).
++                    const float keyLabelPx =
++                        cols.narrowest ? cascade::gui::px(fonts::kTinySize) : -1.0f;
+                     if (!p.fitted) {
+                         if (drawDeckKey(cdl, ImVec2(ax, ay), ImVec2(ax + kActW, ay + kKeyH),
+-                                        "FIT", nullptr, sm.blockedReason.empty(), "fit")) {
++                                        "FIT", nullptr, sm.blockedReason.empty(), "fit",
++                                        keyLabelPx)) {
+                             fitIndex_ = idx;
+                         }
+                     } else if (hasUpdate) {
+                         if (drawDeckKey(cdl, ImVec2(ax, ay), ImVec2(ax + kActW, ay + kKeyH),
+-                                        "UPDATE", nullptr, !model.busy, "upd")) {
++                                        "UPDATE", nullptr, !model.busy, "upd", keyLabelPx)) {
+                             updateIndex_ = idx;
+                         }
+                     } else {
+@@ -2292,7 +3187,7 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+                         // two windows offering the same control is how they come
+                         // to disagree about what it did.
+                         drawDeckKey(cdl, ImVec2(ax, ay), ImVec2(ax + kActW, ay + kKeyH),
+-                                    "FITTED", nullptr, false, "fitted");
++                                    "FITTED", nullptr, false, "fitted", keyLabelPx);
+                     }
+                     // THE STATE WORD AND ITS LAMP, from the shared component,
+                     // so this row and the plate beside it cannot describe one
+@@ -2307,15 +3202,49 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+                     // question this window is FOR ("have I got this, and is it
+                     // current"), and the running state below answers a
+                     // different one.
+-                    float ly = ay + kKeyH + 8.0f;
+-                    cdl->AddText(uf, tiny, ImVec2(ax, ly), storeInstallColour(instState),
+-                                 instWord, nullptr, stateWordW);
+-                    ly += wrapH(uf, tiny, stateWordW, instWord) + 6.0f;
+-                    const ImVec2 lampC(ax + 6.0f, ly + tinyH * 0.5f);
+-                    drawBenchLamp(cdl, lampC, 4.5f, moduleStateColour(p),
+-                                  moduleStateLampLit(p), nullptr);
+-                    cdl->AddText(uf, tiny, ImVec2(lampC.x + 9.0f, ly), moduleStateColour(p),
+-                                 stateWord, nullptr, stateWordW);
++                    //
++                    // MIRRORS actH's OWN THREE-WAY SPLIT EXACTLY (see the
++                    // note there) - `instRedundant`, then `inlineFits`, then
++                    // the untouched three-line stack - so what was measured
++                    // and what is drawn never disagree.
++                    const float ly0 = ay + kKeyH + 8.0f;
++                    if (instRedundant) {
++                        // NO INSTALL WORD LINE AT ALL: FITTED already said it.
++                        const ImVec2 lampC(ax + 6.0f, ly0 + actionTextH * 0.5f);
++                        drawBenchLamp(cdl, lampC, 4.5f, moduleStateColour(p),
++                                      moduleStateLampLit(p), nullptr);
++                        cdl->AddText(uf, actionTextPx, ImVec2(lampC.x + 9.0f, ly0),
++                                     moduleStateColour(p), stateWord, nullptr, stateWordW);
++                    } else if (inlineFits) {
++                        // INSTALL WORD, THEN THE LAMP, THEN THE STATE - one
++                        // line, where the width this row actually has allows
++                        // it, rather than a line each.
++                        cdl->AddText(uf, actionTextPx, ImVec2(ax, ly0),
++                                     storeInstallColour(instState), instWord);
++                        const float afterInst =
++                            ax + textW(uf, actionTextPx, instWord) + inlineGap;
++                        const ImVec2 lampC(afterInst + 4.5f, ly0 + actionTextH * 0.5f);
++                        drawBenchLamp(cdl, lampC, 4.5f, moduleStateColour(p),
++                                      moduleStateLampLit(p), nullptr);
++                        cdl->AddText(uf, actionTextPx, ImVec2(lampC.x + 9.0f, ly0),
++                                     moduleStateColour(p), stateWord);
++                    } else {
++                        // THE ORIGINAL THREE-LINE STACK - byte-identical to
++                        // every row this window has ever drawn on a card wide
++                        // enough for `cols.narrow` to be false (actionTextPx
++                        // == tiny there, so this is the same draw it always
++                        // was).
++                        float ly = ly0;
++                        cdl->AddText(uf, actionTextPx, ImVec2(ax, ly),
++                                     storeInstallColour(instState), instWord, nullptr,
++                                     stateWordW);
++                        ly += wrapH(uf, actionTextPx, stateWordW, instWord) + 6.0f;
++                        const ImVec2 lampC(ax + 6.0f, ly + actionTextH * 0.5f);
++                        drawBenchLamp(cdl, lampC, 4.5f, moduleStateColour(p),
++                                      moduleStateLampLit(p), nullptr);
++                        cdl->AddText(uf, actionTextPx, ImVec2(lampC.x + 9.0f, ly),
++                                     moduleStateColour(p), stateWord, nullptr, stateWordW);
++                    }
+                 }
+                 ImGui::PopID();
+                 ImGui::SetCursorScreenPos(ImVec2(cTL.x, cBR.y + 10.0f));
+@@ -2338,7 +3267,10 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+ 
+         const float childH = br.y - y - kPad;
+         ImGui::SetCursorScreenPos(ImVec2(tl.x + kPad, y));
+-        ImGui::BeginChild("##plate", ImVec2(plateW - kPad * 2.0f, std::max(40.0f, childH)),
++        // Scaled, for the same reason as the module list's own floor above.
++        ImGui::BeginChild("##plate",
++                          ImVec2(plateW - kPad * 2.0f,
++                                 std::max(cascade::gui::px(40.0f), childH)),
+                           ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+         {
+             ImDrawList* pdl = ImGui::GetWindowDrawList();
+@@ -2347,6 +3279,10 @@ void PluginStoreView::draw(float width, float height, const PluginStoreModel& mo
+                 deck.selected >= static_cast<int>(model.modules.size())) {
+                 const char* none = "";
+                 switch (catState) {
++                    case CatalogueState::Bundled:
++                        none = "Select a module on the left to read what it is. Every one "
++                               "of them is compiled into this build.";
++                        break;
+                     case CatalogueState::NeverAsked:
+                         none = "Nothing to describe yet. Press CHECK NOW to read the "
+                                "catalogue.";

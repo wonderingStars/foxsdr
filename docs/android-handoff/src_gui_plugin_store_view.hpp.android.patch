@@ -1,0 +1,212 @@
+diff --git a/src/gui/plugin_store_view.hpp b/src/gui/plugin_store_view.hpp
+index f3225c09..df939d2e 100644
+--- a/src/gui/plugin_store_view.hpp
++++ b/src/gui/plugin_store_view.hpp
+@@ -177,6 +177,24 @@ struct ModulePlate {
+     bool haveSizeBytes = false;
+     std::uint64_t sizeBytes = 0;
+ 
++    // WHERE THAT FIGURE CAME FROM, because the plate lettered it "DOWNLOAD"
++    // whatever its source and that was wrong for half of its callers.
++    //
++    // A CATALOGUE row publishes a size for a file that has not arrived yet:
++    // "DOWNLOAD" is exactly what it is. A FITTED record has no published size
++    // at all - the caller stat()s the module on disk (see makeModulePlate in
++    // gui/plugins_view.hpp) - so for a module already installed the same
++    // caption described a transfer that had already happened, and on Android,
++    // where the modules are compiled into the apk and NOTHING is ever
++    // downloaded, it described one that never can.
++    //
++    // TRUE means measured from the file on this machine, and the plate letters
++    // it "ON DISK". False means a catalogue published it. The flag rather than
++    // an inference from `fitted`: a catalogue row for a module that IS fitted
++    // still carries the published download size, and that row is telling the
++    // truth about a download.
++    bool sizeIsOnDisk = false;
++
+     // PluginCatalogEntry::abiVersion against CASCADE_PLUGIN_ABI_VERSION, or
+     // InstalledPlugin::abiVersion for a fitted one. abiVersion 0 in a manifest
+     // means "not recorded" and must be passed as haveAbi = false, never as a
+@@ -235,6 +253,110 @@ const char* moduleKindTag(const ModulePlate& m);
+ // Call inside a frame: it asks the atlas to measure.
+ float moduleKindTagWidth();
+ 
++// THE MODULE CARD'S OWN ACTION-COLUMN WIDTH - the key (FIT / UPDATE /
++// FITTED), the install word and the running state word all have to fit in
++// it, wrapped where they must. Exported for the same reason
++// moduleKindTagWidth() is: moduleRowColumns() below and the row's own drawing
++// need the identical figure. Call inside a frame.
++float moduleActionColumnWidth();
++
++// THE NARROW VARIANT - the key's OWN word (FIT / UPDATE / FITTED) and a
++// storeCheckKeyWidth()-style shoulder, nothing else, at prose(). Kept and
++// exported (test_plugin_store_row.cpp pins it) as the figure this fix tried
++// FIRST and measured insufficient on its own - see
++// moduleActionColumnWidthNarrowest(), the one moduleRowColumns() actually
++// reaches for once the wide figure would leave the text column under 60% of
++// the card. moduleActionColumnWidth() above also has to fit the INSTALL
++// WORDS (NOT INSTALLED, CANNOT FIT, INSTALLED, REFUSED) in the same max(),
++// which forces the column open to "NOT INSTALLED" (13 characters) even on
++// the common row whose key is just "FIT" (3) - fine on a desktop-width
++// card, but on the docked tablet's real body it left the row's own text
++// column less than half the card. When narrow, the install word moves to
++// sharing a line with the key's own state lamp (see the row's drawing
++// code) rather than needing this column's own width. Call inside a frame.
++float moduleActionColumnWidthNarrow();
++
++// THE ONE moduleRowColumns() ACTUALLY USES once the wide figure would leave
++// the text column under 60% of the card: the same three key words as the
++// narrow variant above, but measured at fonts::kTinySize instead of
++// prose() - the floor every OTHER control label in this application
++// already reads at (rail keys, bank keys, this row's own kind tag).
++// moduleActionColumnWidthNarrow() (prose()) was tried first and measured
++// insufficient even where ITS OWN ratio cleared 35%: on the docked tablet's
++// real body under Georgia it read 40.7%, comfortably over the coordinator's
++// own threshold, while the two sample lines a screenshot review flagged
++// ("1.0.0 INSTALLED", "FoxSDR project - MIT") both still ran past the
++// resulting text column. Since kTinySize is never larger than prose() and
++// this figure is only ever reached once the card is already narrow, there
++// is no case where the wider one would have fit and this one would not -
++// so moduleRowColumns() goes straight here rather than trying prose() as an
++// intermediate step. Call inside a frame.
++float moduleActionColumnWidthNarrowest();
++
++// THE KIND TAG CHIP'S NARROW VARIANT - the same seven kind words
++// moduleKindTagWidth() measures, still at fonts::kTinySize (already the
++// floor - this chip never had a larger face to give up), but with a
++// tighter shoulder and without the desktop-era px(84.0f) floor, which was
++// carried forward from the figure the card used before either was
++// measured and was never the tightest the text could actually be read at.
++// moduleRowColumns() selects this at the same gate moduleActionColumnWidth
++// -Narrow() does - the text column under 60% of the card - since the chip
++// is exactly the same "shared by every row" fault the action column had,
++// just with no smaller word set to fall back to. Call inside a frame.
++float moduleKindTagWidthNarrow();
++
++// A MODULE CARD'S THREE COLUMNS: the kind tag, the text column (name,
++// version, summary, maker/licence), and the action column, as widths and
++// offsets from the card's own left edge (`cw`).
++struct ModuleRowColumns {
++    float mx = 0.0f;    // the text column's own left edge
++    float midW = 0.0f;  // the text column's width - EXACTLY the room there
++                       // is; never a floor that can claim more than `cw`
++                       // actually leaves once the tag and action columns
++                       // have taken their own share
++    float ax = 0.0f;    // the action column's own left edge - always
++                       // mx + midW, so a caller that clips or wraps to
++                       // midW cannot draw past it
++    bool narrow = false;  // true when the narrow tag/action figures were
++                          // used instead of the wide ones - the row's own
++                          // drawing reads this to decide whether the
++                          // INSTALLED word may be dropped and the lamp moved
++                          // onto the install word's own line; see the note
++                          // on moduleActionColumnWidthNarrow() above.
++    bool narrowest = false;  // true when moduleActionColumnWidthNarrowest()
++                             // was used - the row's own drawing reads this
++                             // to letter the key's own label at kTinySize
++                             // instead of prose(), matching the width this
++                             // was measured against; see the note on
++                             // moduleActionColumnWidthNarrowest() above.
++};
++
++// HOW THE MODULE LIST'S ROW (plugin_store_view.cpp) DIVIDES ITS OWN WIDTH,
++// pulled out of draw() for the reason storeCheckKeyWidth() was: the only
++// thing that could observe this arithmetic going wrong was a screenshot at
++// one window size, which is exactly how "INSTALLED" came to sit on top of
++// "1.0.0 INSTALLED" on the docked tablet's real body (1174 px) before this
++// was pinned. `mx + midW == ax` always, by construction - see the note on
++// `moduleRowColumns` in the .cpp for what the old formula got wrong and why.
++// Call inside a frame.
++ModuleRowColumns moduleRowColumns(float cw);
++
++// HOW WIDE THE CATALOGUE-SOURCE KEY HAS TO BE, measured across all three words
++// it can carry: CHECK NOW, CHECK AGAIN, and - in a build whose modules are
++// bundled (PluginStoreModel::bundled) - NO CATALOGUE, which is the longest of
++// them.
++//
++// Exported for the reason moduleKindTagWidth() is. It was a local inside
++// draw(), so the only thing that could observe it was a screenshot at one UI
++// scale; tests/test_bench_text_fits.cpp now holds it to the widest string it
++// may be asked to hold, at any scale, which is what stops a new word being
++// added to the key and not to its width. drawDeckKey centres its label and
++// neither wraps nor clips, so a key too narrow for its word does not truncate
++// - it hangs the word out over both machined edges.
++//
++// Scaled: every figure in it goes through gui::px(). Call inside a frame.
++float storeCheckKeyWidth();
++
+ // The one-line REACH SUMMARY for a row: what this module declares, in the
+ // fewest honest words. Never says "reaches nothing" - every plugin here is
+ // native code in this process, so nothing reaches nothing.
+@@ -353,6 +475,27 @@ struct PluginStoreModel {
+     // below, which it derives from this and the two strings that follow.
+     bool haveCatalogue = false;
+ 
++    // THIS BUILD CARRIES ITS MODULES INSIDE ITSELF, and there is no catalogue
++    // to fetch, on this or any other day.
++    //
++    // TRUE ON ANDROID AND FALSE EVERYWHERE ELSE. Google Play forbids an
++    // application downloading executable code, so the apk ships the decoder
++    // modules it has and that set cannot change without a new apk. Everything
++    // in this window that offers to go and get something - CHECK NOW, FIT,
++    // UPDATE, ADD ALL - is therefore not merely unavailable, it is a
++    // misdescription of the product, and every sentence that says "press CHECK
++    // NOW" is an instruction that can never come true.
++    //
++    // A FIFTH CATALOGUE STATE rather than a fourth spelling of "no rows", for
++    // exactly the reason the other four are kept apart (see sourceStatus
++    // below): "nobody has asked" and "nothing will ever be asked" are opposite
++    // claims, and the one thing a user must not be told is to keep pressing a
++    // key that cannot work. The rows this window draws in that state are the
++    // modules the host actually LOADED out of the apk, so what is listed is
++    // what is running rather than what a catalogue claims exists - see
++    // bundledStoreModules() in gui/plugins_view.hpp.
++    bool bundled = false;
++
+     // AppWindow::catalogStatus_ / catalogError_, verbatim. A fetch failure is
+     // the user's evidence and is never paraphrased.
+     //
+@@ -573,12 +716,43 @@ public:
+     // applied over a run of transfers is exactly the thing that goes stale.
+     bool addAllRequested() const { return addAll_; }
+ 
++    // WHETHER THE LAST draw() DREW THE ADD ALL WELL AT ALL. True in every
++    // catalogue state but CatalogueState::Bundled, where the well is not
++    // drawn and its one sentence folds into THE UPDATES BANNER instead (see
++    // the note above the well in draw()). Recorded rather than inferred from
++    // the model, for the same reason upperDeckHeight() is: the only thing
++    // that could otherwise prove the well's presence or absence was a
++    // screenshot.
++    bool addAllWellDrawn() const { return addAllWellDrawn_; }
++
++    // --- what the last draw() measured, not asked for -----------------------
++    //
++    // THE WHOLE UPPER DECK'S HEIGHT: the ADD ALL well, the state banner and
++    // the three control wells (CATALOGUE SEARCH / SHOW / SORT + CATALOGUE
++    // SOURCE) together, in the same scaled pixels `draw()` laid them out in -
++    // exactly bodyTL.y - origin.y, the space taken before the MODULE LIST and
++    // DATA PLATE begin. Recorded rather than recomputed, for the same reason
++    // storeCheckKeyWidth() and moduleKindTagWidth() are exported instead of
++    // re-derived: the only thing that could otherwise see this figure was a
++    // screenshot at one window size and one UI scale, which is exactly how it
++    // grew taller than the whole page on the docked tablet before anyone
++    // noticed (see the note above THE CONTROL DECK). Zero until the first
++    // draw() that gets past the "too narrow to lay out honestly" bail-out.
++    //
++    // Checked against gui::pageDeckHeightCap() in
++    // tests/test_plugin_store_deck.cpp, which drives a real draw() at the
++    // tablet's and the desktop's own sizes rather than re-deriving the
++    // formula a second time.
++    float upperDeckHeight() const { return upperDeckHeight_; }
++
+ private:
+     bool checkNow_ = false;
+     bool cancel_ = false;
+     bool addAll_ = false;
+     int fitIndex_ = -1;
+     int updateIndex_ = -1;
++    float upperDeckHeight_ = 0.0f;
++    bool addAllWellDrawn_ = false;
+ };
+ 
+ }  // namespace cascade::gui

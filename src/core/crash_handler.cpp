@@ -70,11 +70,17 @@
 #include <winternl.h>
 #pragma comment(lib, "dbghelp.lib")
 #elif defined(__linux__)
-// The Linux implementation of every entry point below - see
-// crash_handler_posix.cpp for what it covers and why it is a separate file
-// rather than a parallel block in this one: it needs its own headers
-// (libunwind, <signal.h>, sigaltstack) that would otherwise sit beside
-// dbghelp.h's Windows-only equivalents above with nothing in common.
+// The Linux implementation of every entry point below - covers Android too
+// (Android IS Linux; __linux__ stays defined there, and this file tests
+// CASCADE_ANDROID rather than __ANDROID__ wherever the two differ, exactly
+// like CMakeLists.txt's own guards) - see crash_handler_posix.cpp for what it
+// covers and why it is a separate file rather than a parallel block in this
+// one: it needs its own headers (a LOCAL unwinder, <signal.h>, sigaltstack)
+// that would otherwise sit beside dbghelp.h's Windows-only equivalents above
+// with nothing in common. crash_handler_posix.cpp itself picks between
+// libunwind (desktop) and clang's compiler-runtime _Unwind_Backtrace
+// (Android, where the NDK ships no libunwind local-unwind package) - this
+// file does not need to know which.
 #include "core/crash_handler_posix.hpp"
 #endif
 
@@ -1241,6 +1247,14 @@ void installCrashHandlers(const CrashHandlerConfig& cfg) {
 #elif defined(__linux__)
     posix_detail::install(cfg);
 #else
+    // No other platform is built by this tree today (see CMakeLists.txt: it
+    // is _WIN32 or __linux__, the latter covering Android - nothing else
+    // configures). Kept as an honest stub rather than a #error so a future
+    // platform port fails here loudly, at run time, with a stated reason,
+    // instead of silently inheriting whichever branch above happens to match
+    // some unrelated macro.
+    diagWarnf("crash capture is not available on this platform; a fault will "
+              "terminate the process with no report");
     (void)cfg;
 #endif
 }
