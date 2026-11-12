@@ -77,7 +77,9 @@ int main() {
         CHECK(!ao.everOpened());
         CHECK(ao.channels() == 1);
         CHECK(ao.ringFrames() == 0u);
-        CHECK(ao.ringCapacityFrames() == (std::size_t{1} << 15));  // mono: 32768
+        // mono: 131072. The android branch pinned 1 << 15; the engine tip widened AudioOut::kRingCapacity to
+        // 1 << 17 (the 0.99.73 audio lead needs the headroom, see audio_out.hpp) and the AAudio backend shares it.
+        CHECK(ao.ringCapacityFrames() == (std::size_t{1} << 17));
         CHECK(ao.openedDeviceName().empty());
         CHECK(!ao.androidStreamErrorFlagged());
         // Destructor (close() -> the host-mode closeLocked() stub) must not

@@ -2296,6 +2296,10 @@ private:
     // declarations note above), and nothing outside that one function needs
     // to see it.
     std::string interfaceScale_ = "auto";
+    // The android branch's interface magnification step (percent; 100 = off), carried through the config
+    // so a value an Android install saved is not lost by a desktop save. The slider and applyUiZoom() that
+    // read it are the android branch's, still in docs/android-handoff (AppWindow was not ported).
+    int uiZoomPercent_ = 100;
     void applyPendingUiScale();
     // Ctrl+=/Ctrl+-/Ctrl+0: step through uiscale::kSteps, or back to "auto".
     // Never armed while a text field wants the keyboard (WantTextInput) -

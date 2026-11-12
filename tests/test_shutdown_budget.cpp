@@ -446,6 +446,12 @@ const KnownWait kKnownWaits[] = {
      "the bound the REQUESTING FRAME spends on a device open (Sinks combo, audio watchdog "
      "reopen) under a WatchdogPause - spent in the frame loop, which has ended before "
      "beginShutdown() raises the threshold"},
+    {"src/sink/audio_out_aaudio.cpp", "kCloseWaitForStop", 0,
+     "ANDROID ONLY (compiled out of every desktop build): AudioOut::closeLocked()'s wait for AAudioStream_requestStop's "
+     "state change before AAudioStream_close. Declared 0 on the shutdown path UNVERIFIED: no device or NDK was available "
+     "to the merge (lane android), and the teardown order that decides whether the sound output closes between "
+     "beginShutdown and stop is AppWindow's, which the merge did not port (docs/android-handoff/README.md, step 1). "
+     "If the port puts the close inside that stretch, this row becomes 1 and kShutdownBoundedWaitsMs rises by 500"},
     {"src/core/audio_open.hpp", "kNoWait", 0,
      "zero by construction - the once-a-frame ready-poll on a std::future, not a wait"},
     {"src/core/audio_open.hpp", "kQuitGrace", 0,

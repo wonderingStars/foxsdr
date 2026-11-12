@@ -82,4 +82,6 @@
     <!-- RTL-SDR and the in-tree DVB driver -->
     <usb-device vendor-id="7504" product-id="24737" />  <!-- 1d50:60a1 -->
     <usb-device vendor-id="1003" product-id="32780" />  <!-- 03eb:800c -->
+    <usb-device vendor-id="14511" product-id="1" />  <!-- 38af:0001 -->
+    <usb-device vendor-id="2256" product-id="40961" />  <!-- 08d0:a001 -->
 </resources>

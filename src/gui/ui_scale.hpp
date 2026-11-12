@@ -190,7 +190,7 @@ inline WindowGeometry firstLaunchWindowGeometry(int curX, int curY, int areaX, i
 }  // namespace cascade::gui::uiscale
 
 // ===========================================================================
-// THE ANDROID BRANCH'S SCALE (merged 2026-11-11 from origin/android, lane ).
+// THE ANDROID BRANCH'S SCALE (merged 2026-11-11 from origin/android, lane android).
 //
 // The desktop's own interface-size machinery above (namespace uiscale) and the
 // android branch's were written independently, in the same file, for two

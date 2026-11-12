@@ -21631,6 +21631,7 @@ cascade::core::AppConfig AppWindow::applyWindowHalf(const cascade::core::AppConf
     // the same rule FOXSDR_LANGUAGE follows for the language setting).
     interfaceScale_ = cfg.interfaceScale;
     cascade::gui::uiscale::setChoice(interfaceScale_);
+    uiZoomPercent_ = cascade::gui::clampUiZoomPercent(cfg.uiZoomPercent);
     // The trail switches. Not pushed into any MapView here: a page may not
     // exist yet (they are created as track-capable plugins appear), and the
     // page loop hands both to every view it draws anyway - which is also what
@@ -21846,6 +21847,7 @@ void AppWindow::buildInterfaceHalf(cascade::core::AppConfig& cfg, bool bookkeepi
     cfg.counterSwitches = counterSwitches_;
     cfg.readingsScale = readingsScale_;
     cfg.interfaceScale = interfaceScale_;
+    cfg.uiZoomPercent = uiZoomPercent_;
     cfg.mapTrails = mapTrails_;
     cfg.mapTrailAltitudeColours = mapTrailAltColours_;
     cfg.mapListOnScreenOnly = mapListOnScreenOnly_;

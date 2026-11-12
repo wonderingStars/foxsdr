@@ -91,6 +91,8 @@ final class UsbIds {
         // RTL-SDR and the in-tree DVB driver
         {0x1d50, 0x60a1},
         {0x03eb, 0x800c},
+        {0x38af, 0x0001},
+        {0x08d0, 0xa001},
     };
 
     /** True when this vendor/product pair is one a driver in this app opens. */

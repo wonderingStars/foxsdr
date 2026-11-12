@@ -256,6 +256,7 @@ AppConfig populated() {
     c.counterSwitches = false;
     c.readingsScale = 1.5f;
     c.interfaceScale = "150";
+    c.uiZoomPercent = 150;
     c.language = "de";
     c.country = "DE";
     c.mapTrails = false;

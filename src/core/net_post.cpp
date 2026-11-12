@@ -17,6 +17,7 @@
 #include "core/net_post.hpp"
 
 #include "core/diag_log.hpp"
+#include "core/utf8_text.hpp"
 
 #include <atomic>
 #include <cctype>
@@ -50,15 +51,15 @@ namespace {
 // measured on the emulator, where "net: Java transport armed" appeared twice
 // in one launch. One place decides what reaches logcat.
 void netNote(bool warn, const char* fmt, ...) {
-    char buf[512];
+    std::string buf;
     va_list args;
     va_start(args, fmt);
-    std::vsnprintf(buf, sizeof(buf), fmt, args);
+    vformatUtf8(buf, fmt, args);
     va_end(args);
     if (warn) {
-        diagWarnf("%s", buf);
+        diagWarnf("%s", buf.c_str());
     } else {
-        diagLogf("%s", buf);
+        diagLogf("%s", buf.c_str());
     }
 }
 

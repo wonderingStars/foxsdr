@@ -22,6 +22,7 @@
 #include <utility>
 
 #include "core/diag_log.hpp"
+#include "core/utf8_text.hpp"
 #include "core/receiver_position.hpp"  // receiverPositionAcceptable - ONE rule at every door
 
 namespace cascade::core {
@@ -32,14 +33,12 @@ namespace {
 // reaching it is a count, an accuracy or an OS message, and it truncates
 // rather than trusting.
 std::string fmt(const char* f, ...) {
-    char buf[256];
+    std::string out;
     va_list ap;
     va_start(ap, f);
-    const int n = std::vsnprintf(buf, sizeof buf, f, ap);
+    vformatUtf8(out, f, ap);
     va_end(ap);
-    if (n < 0) { return std::string(); }
-    buf[sizeof buf - 1] = '\0';
-    return std::string(buf);
+    return out;
 }
 
 const char* providerName(DeviceLocation::Provider p) {

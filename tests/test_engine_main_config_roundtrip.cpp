@@ -216,6 +216,7 @@ AppConfig seeded() {
     c.statusCollapsed = true;
     c.displayOpen = true;
     c.interfaceScale = "150";
+    c.uiZoomPercent = 150;
     c.bookmarkMarkers = false;
     c.bookmarkStackNames = false;
     c.spectrumTraceMode = "peak";

@@ -948,15 +948,17 @@ function(_cascade_check_engine_links)
         return()
     endif()
     # The engine, and the headless programs built on it: none of them reaches the interface either (the shell target that this list once named is gone: R10).
+    set(_todo cascade_engine cascade_engine_link_check foxsdr-reports foxsdr-engine)
     # Only the ones this configuration defines: under CASCADE_ANDROID the headless programs are not built
     # (the android branch's own guard around the Application section), so naming them would read
     # properties of targets that do not exist.
-    set(_todo "")
-    foreach(_cand cascade_engine cascade_engine_link_check foxsdr-reports foxsdr-engine)
+    set(_present "")
+    foreach(_cand IN LISTS _todo)
         if(TARGET ${_cand})
-            list(APPEND _todo ${_cand})
+            list(APPEND _present ${_cand})
         endif()
     endforeach()
+    set(_todo ${_present})
     set(_seen "")
     set(_bad "")
     string(TOLOWER "${CMAKE_SOURCE_DIR}/" _root)

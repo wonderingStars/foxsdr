@@ -42,7 +42,9 @@
 
 #include "source/airspy_source.hpp"
 #include "source/airspyhf_source.hpp"
+#include "source/aor_source.hpp"
 #include "source/hackrf_source.hpp"
+#include "source/hydrasdr_source.hpp"
 #include "source/msi2500.hpp"
 #include "source/rtlsdr_source.hpp"
 #include "source/rx888_source.hpp"
@@ -197,7 +199,10 @@ IdSet nativeDriverIds() {
     const std::vector<std::vector<cascade::usb::UsbId>> tables = {
         cascade::source::rtlSdrUsbIds(), cascade::source::hackRfUsbIds(),
         cascade::source::airspyUsbIds(), cascade::source::airspyHfUsbIds(),
-        cascade::source::msi2500::usbIds(), cascade::source::rx888UsbIds()};
+        cascade::source::msi2500::usbIds(), cascade::source::rx888UsbIds(),
+        // The two native drivers the engine tip gained after the android branch's snapshot: the udev rules already
+        // carry their ids, so the table must too or "rules == native" goes red (merge of origin/android, lane `android`).
+        cascade::source::aorUsbIds(), cascade::source::hydraSdrUsbIds()};
     for (const std::vector<cascade::usb::UsbId>& table : tables) {
         for (const cascade::usb::UsbId& id : table) { out.insert({id.vid, id.pid}); }
     }
