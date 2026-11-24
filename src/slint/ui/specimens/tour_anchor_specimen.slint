@@ -1,0 +1,57 @@
+// tour_anchor_specimen.slint - the GEOMETRY PROOF of the first-launch tour (design G1, LANE UI): Slint 1.18.1 lets an invisible
+// anchor placed INSIDE a real control (a child of it) hand its own rectangle to a global while its stop is current, with no
+// testing API and no accessible-label lookup. The cases, each at an absolute place in a 640 x 480 window:
+//   StopKey (92 x 64) at 20, 30        - a control from keys.slint with an anchor child (stop 1)
+//   Key at 140, 30 moved by `shift`    - the control moves (sections fold, strips reflow): the rectangle follows (stop 2)
+//   Flickable rows at 300, 100         - a `for` repeater of Keys inside a scrolling Flickable, an anchor in each (stops 10 + i)
+//   a Section-like row at 20, 200 in a layout that grows (`grow`) - the anchor follows the size too (stop 3)
+import { Theme } from "../theme.slint";
+import { StopKey, Key } from "../keys.slint";
+
+export global TourGeo {
+    in-out property <int> stop: 1;
+    in-out property <length> ax;
+    in-out property <length> ay;
+    in-out property <length> aw;
+    in-out property <length> ah;
+    in-out property <int> writes;
+}
+
+export component TourAnchorProbe inherits Rectangle {
+    in property <int> stop;
+    property <bool> active: TourGeo.stop == root.stop;
+    property <length> px: self.absolute-position.x;
+    property <length> py: self.absolute-position.y;
+    function push() {
+        if (root.active) {
+            TourGeo.ax = self.absolute-position.x;
+            TourGeo.ay = self.absolute-position.y;
+            TourGeo.aw = self.width;
+            TourGeo.ah = self.height;
+            TourGeo.writes += 1;
+        }
+    }
+    changed px => { root.push(); }
+    changed py => { root.push(); }
+    changed active => { root.push(); }
+    changed width => { root.push(); }
+    changed height => { root.push(); }
+    init => { root.push(); }
+}
+
+export component TourAnchorSpecimen inherits Window {
+    width: 640px;
+    height: 480px;
+    background: Theme.bg;
+    in-out property <length> shift: 0px;
+    in-out property <length> grow: 0px;
+    in-out property <length> scroll: 0px;
+
+    StopKey { x: 20px; y: 30px; TourAnchorProbe { stop: 1; } }
+    Key { x: 140px + root.shift; y: 30px; width: 90px; label: "MOVED"; TourAnchorProbe { stop: 2; } }
+    Rectangle { x: 20px; y: 200px; width: 120px + root.grow; height: 40px + root.grow; background: Theme.panel; TourAnchorProbe { stop: 3; } }
+    Flickable {
+        x: 300px; y: 100px; width: 200px; height: 120px; content-height: 480px; viewport-y: -root.scroll;
+        for i in 6 : Key { x: 0px; y: i * 70px; width: 120px; label: "ROW"; TourAnchorProbe { stop: 10 + i; } }
+    }
+}
