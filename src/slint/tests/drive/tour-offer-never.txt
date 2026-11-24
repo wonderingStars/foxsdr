@@ -1,0 +1,5 @@
+#! frames=300 size=1600x900 FOXSDR_SLINT_TOUR=1 FOXSDR_SLINT_TOUR_SETTLE_MS=0 FOXSDR_SLINT_TOUR_STATE=never
+# tour-offer-never (first-launch tour, LANE UI): "Don't show again" was chosen on an earlier launch: nothing is offered.
+5 state tour.state == never
++120 state tour.phase == 0
+state tour.offered == 0

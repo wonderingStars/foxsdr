@@ -3,6 +3,8 @@
 #include "test_check.hpp"
 #include "tour_logic.hpp"
 
+#include <filesystem>
+#include <fstream>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -378,6 +380,41 @@ void testRestoreDue() {
     CHECK(restoreSteps(saved, now).size() == 4);
 }
 
+void testStateFile() {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "foxsdr-tour-test-state";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    CHECK(readStateFile(dir.string()) == State::Absent);                 // no file: absent (an updated profile)
+    CHECK(readStateFile("") == State::Absent);
+    CHECK(!writeStateFile("", State::Pending));                          // nowhere to keep it
+    CHECK(writeStateFile(dir.string(), State::Pending));
+    CHECK(readStateFile(dir.string()) == State::Pending);
+    CHECK(writeStateFile(dir.string(), State::Never));                   // replaces
+    CHECK(readStateFile(dir.string()) == State::Never);
+    CHECK(!fs::exists(dir / "tour.json.tmp"));
+    {   // a damaged file reads as absent, never as an offer
+        std::ofstream f(dir / "tour.json", std::ios::binary | std::ios::trunc);
+        f << " not json";
+    }
+    CHECK(readStateFile(dir.string()) == State::Absent);
+    // the whole life: a new profile writes pending; Don't show again writes never and the next launch does not offer
+    CHECK(writeStateFile(dir.string(), stateForNewProfile(readStateFile(dir.string()), true)));
+    CHECK(readStateFile(dir.string()) == State::Pending);
+    Rig r;
+    r.flow.setState(readStateFile(dir.string()));
+    r.flow.setUpdateSettled(true);
+    CHECK(r.offer());
+    r.flow.dontShowAgain();
+    CHECK(r.persisted.size() == 1);
+    CHECK(writeStateFile(dir.string(), r.persisted.back()));
+    Rig next;                                                            // the next launch
+    next.flow.setState(stateForNewProfile(readStateFile(dir.string()), false));
+    next.flow.setUpdateSettled(true);
+    CHECK(!next.offer());
+    fs::remove_all(dir, ec);
+}
+
 void testPlacement() {
     const float sizes[][2] = {{1024, 640}, {1440, 900}, {2560, 1440}, {800, 600}};
     // targets in the places the real controls are: top-left, strip, centre, rail, status bar right end, window corners, a very wide strip
@@ -465,6 +502,7 @@ int main() {
     testSwitch();
     testLeftOut();
     testRestoreDue();
+    testStateFile();
     testPlacement();
     testGuardedStart();
     testHandStart();

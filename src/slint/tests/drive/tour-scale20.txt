@@ -1,0 +1,50 @@
+#! frames=1500 size=1600x900 FOXSDR_SLINT_OS_SCALE=2.0 FOXSDR_SLINT_TOUR=1 FOXSDR_SLINT_TOUR_SETTLE_MS=0 FOXSDR_SLINT_TOUR_STATE=pending FOXSDR_SLINT_TOUR_RADIO=found
+# tour-scale20 (first-launch tour, LANE UI): the whole walk at this window size / scale / language: every stop is lit and its caption card lies wholly inside the window. (Under FOXSDR_LANGUAGE=ja the words are English until the
+# catalogues are filled by the translation lane: that is expected at this stage.)
+15 state tour.phase == 1
++1 click "Show me around"
++3 state tour.phase == 2
++12 state tour.radio == 1
++1 click "Next"
++16 state tour.step == 1
+state tour.highlight == 1
+state tour.cardinside == 1
++1 shot "tour-scale20-stop1.png"
++1 click "Next"
++16 state tour.step == 2
+state tour.highlight == 1
+state tour.cardinside == 1
++1 shot "tour-scale20-stop2.png"
++1 click "Next"
++16 state tour.step == 3
+state tour.highlight == 1
+state tour.cardinside == 1
++1 shot "tour-scale20-stop3.png"
++1 click "Next"
++16 state tour.step == 4
+state tour.highlight == 1
+state tour.cardinside == 1
++1 shot "tour-scale20-stop4.png"
++1 click "Next"
++16 state tour.step == 5
+state tour.highlight == 1
+state tour.cardinside == 1
++1 shot "tour-scale20-stop5.png"
++1 click "Next"
++16 state tour.step == 6
+state tour.highlight == 1
+state tour.cardinside == 1
++1 shot "tour-scale20-stop6.png"
++1 click "Next"
++16 state tour.step == 7
+state tour.highlight == 1
+state tour.cardinside == 1
++1 shot "tour-scale20-stop7.png"
++1 click "Next"
++16 state tour.step == 8
+state tour.highlight == 1
+state tour.cardinside == 1
++1 shot "tour-scale20-stop8.png"
++1 click "Remind me next time"
++6 state tour.open == 0
+state tour.counts == "tour.started tour.finished"

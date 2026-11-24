@@ -36,6 +36,9 @@ enum class State { Absent, Pending, Never };
 const char* stateName(State s);                       // "absent" / "pending" / "never"
 std::string stateToText(State s);                     // the file's content: {"state":"pending"}
 State stateFromText(const std::string& text);         // anything unreadable is Absent: the person is never offered because of a damaged file
+// The file: `tour.json` beside the settings (its own file: no AppConfig member, no halves-table row, nothing the Legacy window reads). Absent file or an empty folder name = Absent.
+State readStateFile(const std::string& settingsDir);
+bool writeStateFile(const std::string& settingsDir, State s);                  // false when it could not be written (the tour then simply offers again next time)
 // A brand-new profile (the wizard's firstRunNeeded) by a version that has the tour starts `pending`; an updating profile has no value and stays Absent. `never` is never overwritten.
 State stateForNewProfile(State existing, bool brandNewProfile);
 

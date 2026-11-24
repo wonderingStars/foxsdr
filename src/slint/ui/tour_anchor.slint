@@ -1,0 +1,48 @@
+// tour_anchor.slint - the first-launch tour's GLOBAL and its ANCHOR (LANE UI, design G1 variant A, proved by specimens/tour_anchor_specimen.slint and tests/test_slint_tour_anchor.cpp).
+//
+// An anchor is an invisible element placed INSIDE a real control (a child of it, or of its row). While its stop is the current one it hands its own rectangle (absolute position and size) to
+// the Tour global, and keeps doing so when the control moves, grows or scrolls. It draws nothing and takes no click. No testing API, no accessible-label lookup, no screen position.
+// This file imports nothing but the theme, so keys.slint, sections.slint and tabs.slint can import it without a cycle; the layer that draws the tour is tour.slint.
+import { Theme } from "theme.slint";
+
+export struct TourRect { x: length, y: length, w: length, h: length }
+
+export global Tour {
+    // ---- written by the host (tour_publish.cpp)
+    in property <bool> open;                  // the tour is on the screen (any phase)
+    in property <int> phase;                  // 0 none, 1 welcome card, 2 radio check, 3 a stop, 4 the closing card with no highlight
+    in property <int> step;                   // the stop, 1..8, while phase == 3
+    in property <int> shown;                  // the step counter: this stop's place among the stops not left out
+    in property <int> total;                  // the stops not left out
+    in property <bool> has-back;
+    in property <bool> has-next;
+    in property <bool> end-card;              // this page carries the closing sentence and its two keys
+    in property <bool> highlight;             // the target is drawn
+    in property <int> radio;                  // the radio check: 0 waiting, 1 found, 2 none, 3 none and an RTL-SDR needs its driver
+    in property <int> decoders;               // the number on the welcome card (tour_logic.hpp kCardDecoderCount: OWNER DECIDES)
+    in property <TourRect> target;            // the visible part of the control the stop points at
+    in property <TourRect> card;              // where the caption card goes (placed by tour_logic placeCaption, wholly inside the window)
+    // ---- written by the anchors and the layer
+    in-out property <int> stop;               // the stop whose anchor reports (0: none does)
+    in-out property <TourRect> raw;           // the rectangle the current stop's anchor reported
+    in-out property <length> card-h;          // the caption card's own height, for the placement
+    callback act(string, string);             // the host's action ids: the keys and Esc; // not-translated
+}
+
+export component TourAnchor inherits Rectangle {
+    in property <int> stop;
+    property <bool> active: Tour.stop == root.stop && root.stop > 0;
+    property <length> px: self.absolute-position.x;
+    property <length> py: self.absolute-position.y;
+    function push() {
+        if (root.active) {
+            Tour.raw = { x: self.absolute-position.x, y: self.absolute-position.y, w: self.width, h: self.height };
+        }
+    }
+    changed px => { root.push(); }
+    changed py => { root.push(); }
+    changed active => { root.push(); }
+    changed width => { root.push(); }
+    changed height => { root.push(); }
+    init => { root.push(); }
+}

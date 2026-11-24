@@ -1,0 +1,80 @@
+// The first-launch tour's EIGHT ANCHORS on the real main window (design G4, variant A): main.slint is rendered at several window sizes and for each stop 1..8 the anchor inside the real control hands
+// its rectangle to the Tour global. Guard 3 of the proposal: this test FAILS when any of the eight controls (or its anchor) is missing, collapsed, or outside the window.
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "render_harness.hpp"
+#include "test_check.hpp"
+
+#include "main.h"
+
+#include <chrono>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+using namespace foxsdr::slinttest;
+using std::chrono::milliseconds;
+
+namespace {
+slint::SharedString ss(const char* s) { return slint::SharedString(s); }
+template <class T>
+std::shared_ptr<slint::VectorModel<T>> model(std::vector<T> v) { return std::make_shared<slint::VectorModel<T>>(std::move(v)); }
+
+struct R { float x, y, w, h; };
+R rawOf(MainWindow& ui) { const auto r = ui.global<Tour>().get_raw(); return {r.x, r.y, r.w, r.h}; }
+}  // namespace
+
+int main() {
+    installHeadlessPlatform();
+    auto ui = MainWindow::create();
+    ui->set_version(ss("0.99.113"));
+    std::vector<SectionRow> rows;
+    const char* names[8] = {"Patch", "Source", "Radio", "Audio filters", "Sinks", "Transmit", "Recorder", "Frequency correction"};
+    for (int i = 0; i < 8; ++i) { rows.push_back({ss(names[i]), ss(""), ChipTone::Neutral, i == 1, LampState::Off, false}); }
+    ui->set_sections(model(std::move(rows)));
+    ui->global<WorkspaceModel>().set_can_add(true);
+    auto& tour = ui->global<Tour>();
+
+    struct Size { int w, h; };
+    const Size sizes[] = {{1440, 900}, {1024, 640}, {1600, 900}, {2560, 1440}};
+    for (const Size& s : sizes) {
+        ui->set_win_w(static_cast<float>(s.w));
+        ui->set_win_h(static_cast<float>(s.h));
+        ui->set_view_index(0);
+        ui->set_bank_index(0);
+        ui->set_rail_folded(false);
+        render(ui, s.w, s.h);
+        settle(milliseconds(250));   // the rail's 160 ms width animation
+        for (int stop = 1; stop <= 8; ++stop) {
+            tour.set_raw(TourRect{0, 0, 0, 0});
+            tour.set_stop(stop);
+            if (stop == 5) { ui->set_bank_index(1); } else if (stop == 1) { ui->set_bank_index(0); }
+            render(ui, s.w, s.h);
+            const R r = rawOf(*ui);
+            const bool ok = r.w >= 8.f && r.h >= 8.f && r.x >= -0.5f && r.y >= -0.5f && r.x <= s.w && r.y <= s.h;   // reported; its VISIBLE part is cut to the window / panel by the host
+            if (!ok) { std::printf("      stop %d at %dx%d: raw %.0f,%.0f %.0fx%.0f\n", stop, s.w, s.h, static_cast<double>(r.x), static_cast<double>(r.y), static_cast<double>(r.w), static_cast<double>(r.h)); }
+            CHECK(ok);
+            if (stop == 2) { CHECK(r.w > 80.f && r.w < 110.f); }      // the START dome is 92 wide
+            if (stop == 3) { CHECK(r.w > s.w * 0.4f); CHECK(r.h > s.h * 0.3f); }   // spectrum and waterfall: the big area
+            if (stop == 8) { CHECK(r.y > s.h * 0.85f); }              // the status bar's key sits at the bottom of the window
+            if (stop == 6) { CHECK(r.y > 100.f && r.y < 260.f && r.h < 60.f); }   // the PATCH tab is in the tab row under the receiver strip
+        }
+        // a stop whose control is not there reports nothing: Add a radio is gone at eight radios (can-add false) and its anchor with it
+        ui->global<WorkspaceModel>().set_can_add(false);
+        tour.set_raw(TourRect{0, 0, 0, 0});
+        tour.set_stop(7);
+        render(ui, s.w, s.h);
+        CHECK(rawOf(*ui).w == 0.f);
+        ui->global<WorkspaceModel>().set_can_add(true);
+        tour.set_stop(0);
+    }
+    // the panel folded: the Source row has no width (the host unfolds the rail before the stop; a folded panel is unusable and the stop would be left out)
+    ui->set_win_w(1440.f); ui->set_win_h(900.f);
+    ui->set_rail_folded(true);
+    render(ui, 1440, 900);
+    settle(milliseconds(250));
+    tour.set_raw(TourRect{0, 0, 0, 0});
+    tour.set_stop(1);
+    render(ui, 1440, 900);
+    CHECK(rawOf(*ui).x + rawOf(*ui).w <= 1440.f + 1);
+    return testSummary("test_slint_tour_main");
+}

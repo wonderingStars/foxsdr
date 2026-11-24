@@ -300,6 +300,9 @@ void SignalPublisher::pollSetup() {
         inv = cascade::gui::radioSetupInventoryFrom(std::move(inv), lists);
     }
     const rs::Findings f = rs::assess(inv);
+    setupAnswered_ = true;   // the first-launch tour's radio check reads what the probe found (tourFacts)
+    setupRtlWrongDriver_ = false;
+    for (const rs::Finding& x : f.items) { if (x.kind == rs::Kind::WrongDriver && x.family == rs::kFamilyRtl) { setupRtlWrongDriver_ = true; } }
     if (s.fake.empty()) { rs::noteFindings(f); }   // the setup.* count and the radio_found event for a radio present with no usable driver (once a session each; a synthetic machine says nothing)
     s.autoRun = false;
     if (!opts_.setup_shown) { return; }   // the automatic check only counts and reports; the page stays closed until the person opens it
@@ -517,6 +520,17 @@ void SignalPublisher::importBrowse() {
 }
 
 bool SignalPublisher::autoSetupStarted() const { return setup_->autoStarted; }
+
+SignalPublisher::TourFacts SignalPublisher::tourFacts() {
+    TourFacts t;
+    t.scanSent = scanAsked_;
+    t.busy = (state_.sourceFlags & FOXAPI_SRC_SCAN_PENDING) != 0u || opts_.setup_checking;
+    t.setupDone = setupAnswered_;
+    t.rtlWrongDriver = setupRtlWrongDriver_;
+    const std::int32_t n = std::max<std::int32_t>(0, table_.readList(FOXAPI_LIST_DEVICES, 0, nullptr));
+    t.deviceRows = std::max<std::int32_t>(0, n - cascade::core::kNativeRowBase);
+    return t;
+}
 
 void SignalPublisher::setBounded(bool bounded) {
     bounded_ = bounded;

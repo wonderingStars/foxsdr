@@ -1,0 +1,7 @@
+#! frames=400 size=1600x900 FOXSDR_SLINT_TOUR=1 FOXSDR_SLINT_TOUR_SETTLE_MS=0 FOXSDR_SLINT_TOUR_STATE=pending FOXSDR_SLINT_TOUR_OFF=1 FOXSDR_SLINT_MENU=60:611
+# tour-off (first-launch tour, LANE UI): the seam FOXSDR_SLINT_TOUR_OFF=1 (the website's switch until the core lane is joined) hides everything: no card although the state is pending, no menu entry, the menu seam starts nothing.
+5 state tour.off == 1
++150 state tour.phase == 0
+state tour.offered == 0
+state tour.entry == 0
+state tour.counts == "-"

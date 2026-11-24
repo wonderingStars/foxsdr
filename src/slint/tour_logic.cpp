@@ -3,6 +3,10 @@
 #include "tour_logic.hpp"
 
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <system_error>
 
 namespace foxsdr::slinttour {
 
@@ -28,6 +32,30 @@ State stateFromText(const std::string& text) {
     if (word == "pending") { return State::Pending; }
     if (word == "never") { return State::Never; }
     return State::Absent;
+}
+State readStateFile(const std::string& settingsDir) {
+    if (settingsDir.empty()) { return State::Absent; }
+    std::ifstream f(std::filesystem::path(settingsDir) / "tour.json", std::ios::binary);
+    if (!f) { return State::Absent; }
+    return stateFromText(std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>()));
+}
+bool writeStateFile(const std::string& settingsDir, State s) {
+    if (settingsDir.empty()) { return false; }
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::create_directories(settingsDir, ec);
+    const fs::path path = fs::path(settingsDir) / "tour.json";
+    fs::path tmp = path;
+    tmp += ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        if (!out) { return false; }
+        out << stateToText(s);
+        if (!out.good()) { return false; }
+    }
+    fs::rename(tmp, path, ec);   // replaces an existing file on Windows and POSIX alike (std::filesystem::rename)
+    if (ec) { std::error_code ignore; fs::remove(tmp, ignore); return false; }
+    return true;
 }
 State stateForNewProfile(State existing, bool brandNewProfile) {
     if (existing == State::Never) { return State::Never; }

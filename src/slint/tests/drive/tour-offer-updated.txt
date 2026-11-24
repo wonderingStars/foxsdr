@@ -1,0 +1,6 @@
+#! frames=300 size=1600x900 FOXSDR_SLINT_TOUR=1 FOXSDR_SLINT_TOUR_SETTLE_MS=0 FOXSDR_SLINT_TOUR_STATE=absent
+# tour-offer-updated (first-launch tour, LANE UI): a profile that was UPDATED to this version (no tour state at all) is never offered the tour; the App menu still has the entry.
+5 state tour.state == absent
++120 state tour.phase == 0
+state tour.offered == 0
+state tour.entry == 1
