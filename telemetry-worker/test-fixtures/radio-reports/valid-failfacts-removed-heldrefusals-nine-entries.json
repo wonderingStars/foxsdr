@@ -1,6 +1,6 @@
 {
-  "name": "valid-failfacts-removed-heldnotes-port-location",
-  "about": "rule A: a USB port location in the held driver notes (it never leaves the PC)",
+  "name": "valid-failfacts-removed-heldrefusals-nine-entries",
+  "about": "rule A: nine entries (the most is eight) remove the array",
   "expect": "accept",
   "status": 204,
   "request": {
@@ -24,7 +24,17 @@
       "v": "0.99.109",
       "os": "Windows 10.0.22631",
       "arch": "x64",
-      "heldNotes": "on Port_#0003.Hub_#0002"
+      "heldRefusals": [
+        "rate",
+        "bandwidth",
+        "gain",
+        "ppm",
+        "bias",
+        "antenna",
+        "direct",
+        "decimation",
+        "other"
+      ]
     }
   },
   "canonical": {
@@ -53,7 +63,7 @@
       "os": "Windows 10.0.22631",
       "arch": "x64",
       "factsRemoved": [
-        "heldNotes"
+        "heldRefusals"
       ]
     }
   }

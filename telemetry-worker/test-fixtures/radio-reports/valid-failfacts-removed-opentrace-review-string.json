@@ -1,6 +1,6 @@
 {
-  "name": "valid-failfacts-removed-heldnotes-frequency",
-  "about": "rule A: a hertz number in the held driver notes",
+  "name": "valid-failfacts-removed-opentrace-review-string",
+  "about": "rule A (rule 10): the second review's own example, four slugs of which only a program, a person, a port and a serial are not steps",
   "expect": "accept",
   "status": 204,
   "request": {
@@ -24,7 +24,7 @@
       "v": "0.99.109",
       "os": "Windows 10.0.22631",
       "arch": "x64",
-      "heldNotes": "tuner locked at 98.6 MHz"
+      "openTrace": "sdrsharp:4312 bob-smith:1 port-3-hub-2:1 hf0001a2:5"
     }
   },
   "canonical": {
@@ -53,7 +53,7 @@
       "os": "Windows 10.0.22631",
       "arch": "x64",
       "factsRemoved": [
-        "heldNotes"
+        "openTrace"
       ]
     }
   }

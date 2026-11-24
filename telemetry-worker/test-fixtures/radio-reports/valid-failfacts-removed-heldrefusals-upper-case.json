@@ -1,6 +1,6 @@
 {
-  "name": "valid-failfacts-removed-heldnotes-path",
-  "about": "rule A: a Windows path in the held driver notes: the notes are removed, the failure is still taken",
+  "name": "valid-failfacts-removed-heldrefusals-upper-case",
+  "about": "rule A: a word in upper case is not in the list",
   "expect": "accept",
   "status": 204,
   "request": {
@@ -24,7 +24,9 @@
       "v": "0.99.109",
       "os": "Windows 10.0.22631",
       "arch": "x64",
-      "heldNotes": "opened C:\\Users\\bob\\x.cfg"
+      "heldRefusals": [
+        "Gain"
+      ]
     }
   },
   "canonical": {
@@ -53,7 +55,7 @@
       "os": "Windows 10.0.22631",
       "arch": "x64",
       "factsRemoved": [
-        "heldNotes"
+        "heldRefusals"
       ]
     }
   }

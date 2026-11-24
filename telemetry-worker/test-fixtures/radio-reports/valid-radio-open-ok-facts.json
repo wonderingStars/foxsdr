@@ -25,7 +25,7 @@
       "sampleRateSps": 768000,
       "band": "fm-broadcast",
       "openTrace": "claim:12 firmware-load:340 api-open:90",
-      "tuner": "r820t2",
+      "tuner": "r820t",
       "usbLink": "usb3",
       "hubDepth": 1,
       "devCount": 1,

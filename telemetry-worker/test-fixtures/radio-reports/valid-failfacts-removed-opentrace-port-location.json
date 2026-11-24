@@ -1,6 +1,6 @@
 {
-  "name": "valid-failfacts-removed-heldnotes-address",
-  "about": "rule A: an address in the held driver notes",
+  "name": "valid-failfacts-removed-opentrace-port-location",
+  "about": "rule A (rule 10): a port location as a step of the open record",
   "expect": "accept",
   "status": 204,
   "request": {
@@ -24,7 +24,7 @@
       "v": "0.99.109",
       "os": "Windows 10.0.22631",
       "arch": "x64",
-      "heldNotes": "the radio at 10.20.30.40 did not answer"
+      "openTrace": "port-3-hub-2:1"
     }
   },
   "canonical": {
@@ -53,7 +53,7 @@
       "os": "Windows 10.0.22631",
       "arch": "x64",
       "factsRemoved": [
-        "heldNotes"
+        "openTrace"
       ]
     }
   }

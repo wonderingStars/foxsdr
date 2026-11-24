@@ -28,7 +28,7 @@
       "winErr": -5,
       "apiErr": 11,
       "openTrace": "claim:12 pipe-policy:3 first-request:5000",
-      "tuner": "r820t2",
+      "tuner": "r820t",
       "onBus": true,
       "usbId": "0bda:2838",
       "boundDriver": "sdrsharp",
@@ -41,7 +41,7 @@
       "hubDepth": 2,
       "ratesMin": 225001,
       "ratesMax": 3200000,
-      "heldNotes": "at C:\\x\\y",
+      "heldRefusals": "at C:\\x\\y",
       "droppedLocal": 2
     }
   },
@@ -73,7 +73,7 @@
       "step": "first-request",
       "apiErr": 11,
       "openTrace": "claim:12 pipe-policy:3 first-request:5000",
-      "tuner": "r820t2",
+      "tuner": "r820t",
       "onBus": true,
       "usbId": "0bda:2838",
       "problem": 0,
@@ -89,7 +89,7 @@
       "factsRemoved": [
         "winErr",
         "boundDriver",
-        "heldNotes"
+        "heldRefusals"
       ]
     }
   }

@@ -1,6 +1,6 @@
 {
-  "name": "valid-failfacts-removed-heldnotes-instance-id",
-  "about": "rule A (contract 2.1): a Windows device instance id in the held driver notes",
+  "name": "valid-failfacts-removed-opentrace-program-name",
+  "about": "rule A (rule 10): a program's name as a step of the open record: not a word of the step list, the whole record is removed",
   "expect": "accept",
   "status": 204,
   "request": {
@@ -24,7 +24,7 @@
       "v": "0.99.109",
       "os": "Windows 10.0.22631",
       "arch": "x64",
-      "heldNotes": "bound \\\\?\\usb#vid_0bda&pid_2838#5&2f3a1b2c&0&3#{a5dcbf10-6530-11d2-901f-00c04fb951ed}"
+      "openTrace": "sdrsharp:1"
     }
   },
   "canonical": {
@@ -53,7 +53,7 @@
       "os": "Windows 10.0.22631",
       "arch": "x64",
       "factsRemoved": [
-        "heldNotes"
+        "openTrace"
       ]
     }
   }

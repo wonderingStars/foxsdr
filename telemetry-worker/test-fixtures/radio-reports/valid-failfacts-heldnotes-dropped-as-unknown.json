@@ -1,6 +1,6 @@
 {
-  "name": "valid-failfacts-removed-heldnotes-vid-pid",
-  "about": "rule A: the short form of a device id (USB\\VID_..&PID_..) in the held driver notes",
+  "name": "valid-failfacts-heldnotes-dropped-as-unknown",
+  "about": "draft 5's `heldNotes` is withdrawn (brief 59): it is an unknown key, dropped from the stored form like any other, and the failure is taken; it is not even named in `factsRemoved`",
   "expect": "accept",
   "status": 204,
   "request": {
@@ -24,7 +24,7 @@
       "v": "0.99.109",
       "os": "Windows 10.0.22631",
       "arch": "x64",
-      "heldNotes": "device USB\\VID_0BDA&PID_2838\\00000001 was busy"
+      "heldNotes": "held by SDRSharp.exe (pid 4312) for Bob Smith on BOB-PC at C:\\Users\\bob\\x.cfg"
     }
   },
   "canonical": {
@@ -51,10 +51,7 @@
       "ch": "",
       "uch": "",
       "os": "Windows 10.0.22631",
-      "arch": "x64",
-      "factsRemoved": [
-        "heldNotes"
-      ]
+      "arch": "x64"
     }
   }
 }

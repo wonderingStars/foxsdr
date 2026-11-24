@@ -313,6 +313,20 @@
      "lo": 1,
      "hi": 240,
      "re": "^[a-z0-9-]{1,24}:[0-9]{1,7}( [a-z0-9-]{1,24}:[0-9]{1,7})*$",
+     "steps": [
+      "claim",
+      "pipe-policy",
+      "first-request",
+      "firmware-load",
+      "api-open",
+      "api-select",
+      "tuner-probe",
+      "usb-open",
+      "tuner-init",
+      "rate-list",
+      "stream-start",
+      "first-read"
+     ],
      "fact": true
     },
     {
@@ -321,6 +335,12 @@
      "lo": 1,
      "hi": 24,
      "re": "^[a-z0-9-]{1,24}$",
+     "words": [
+      "r820t",
+      "r828d",
+      "r828d-blog-v4",
+      "unknown"
+     ],
      "fact": true
     },
     {
@@ -546,7 +566,10 @@
      "hi": 1000000000,
      "requires": {
       "name": "rateOutcome",
-      "value": "coerced"
+      "values": [
+       "coerced",
+       "refused"
+      ]
      },
      "fact": true
     },
@@ -960,7 +983,8 @@
       "quit",
       "cancelled",
       "node-changed",
-      "ledger-refused"
+      "ledger-refused",
+      "slot-removed"
      ],
      "fact": true
     }
@@ -1279,7 +1303,12 @@
     "firmware-load",
     "api-open",
     "api-select",
-    "tuner-probe"
+    "tuner-probe",
+    "usb-open",
+    "tuner-init",
+    "rate-list",
+    "stream-start",
+    "first-read"
    ],
    "fact": true
   },
@@ -1303,6 +1332,20 @@
    "lo": 1,
    "hi": 240,
    "re": "^[a-z0-9-]{1,24}:[0-9]{1,7}( [a-z0-9-]{1,24}:[0-9]{1,7})*$",
+   "steps": [
+    "claim",
+    "pipe-policy",
+    "first-request",
+    "firmware-load",
+    "api-open",
+    "api-select",
+    "tuner-probe",
+    "usb-open",
+    "tuner-init",
+    "rate-list",
+    "stream-start",
+    "first-read"
+   ],
    "fact": true
   },
   {
@@ -1311,6 +1354,12 @@
    "lo": 1,
    "hi": 24,
    "re": "^[a-z0-9-]{1,24}$",
+   "words": [
+    "r820t",
+    "r828d",
+    "r828d-blog-v4",
+    "unknown"
+   ],
    "fact": true
   },
   {
@@ -1432,11 +1481,24 @@
    "fact": true
   },
   {
-   "name": "heldNotes",
-   "type": "text",
-   "lo": 1,
-   "hi": 240,
-   "deviceId": true,
+   "name": "heldRefusals",
+   "type": "arr",
+   "max": 8,
+   "item": {
+    "type": "enum",
+    "values": [
+     "rate",
+     "bandwidth",
+     "gain",
+     "ppm",
+     "bias",
+     "antenna",
+     "direct",
+     "decimation",
+     "frequency",
+     "other"
+    ]
+   },
    "fact": true
   },
   {

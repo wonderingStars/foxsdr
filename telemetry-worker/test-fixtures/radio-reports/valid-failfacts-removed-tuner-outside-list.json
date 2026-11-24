@@ -1,0 +1,60 @@
+{
+  "name": "valid-failfacts-removed-tuner-outside-list",
+  "about": "rule A (rule 10): a computer's name in `tuner` is not one of the four chips, so it is removed",
+  "expect": "accept",
+  "status": 204,
+  "request": {
+    "schema": 2,
+    "kind": "radio_fail",
+    "installId": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "sessionId": "0123456789abcdef",
+    "seq": 3,
+    "t": 412,
+    "radioKey": "rtl-sdr:-",
+    "body": {
+      "driver": "rtlsdr",
+      "model": "RTL-SDR",
+      "serial": "",
+      "reason": "the radio is in use by another program",
+      "reasonClass": "busy",
+      "trigger": "user-pick",
+      "attempt": 1,
+      "diagOn": true,
+      "logLines": [],
+      "v": "0.99.109",
+      "os": "Windows 10.0.22631",
+      "arch": "x64",
+      "tuner": "bobs-desktop"
+    }
+  },
+  "canonical": {
+    "schema": 2,
+    "kind": "radio_fail",
+    "installId": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "sessionId": "0123456789abcdef",
+    "seq": 3,
+    "t": 412,
+    "radioKey": "rtl-sdr:-",
+    "body": {
+      "driver": "rtlsdr",
+      "model": "RTL-SDR",
+      "serial": "",
+      "firmware": "",
+      "library": "",
+      "reason": "the radio is in use by another program",
+      "reasonClass": "busy",
+      "trigger": "user-pick",
+      "attempt": 1,
+      "diagOn": true,
+      "logLines": [],
+      "v": "0.99.109",
+      "ch": "",
+      "uch": "",
+      "os": "Windows 10.0.22631",
+      "arch": "x64",
+      "factsRemoved": [
+        "tuner"
+      ]
+    }
+  }
+}

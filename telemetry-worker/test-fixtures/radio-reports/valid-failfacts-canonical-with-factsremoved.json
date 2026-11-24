@@ -1,0 +1,95 @@
+{
+  "name": "valid-failfacts-canonical-with-factsremoved",
+  "about": "a Worker's stored form fed back in: it carries `factsRemoved` already. The Worker accepts it and drops that key (canonical); the site must accept it too and KEEP the names (siteCanonical)",
+  "expect": "accept",
+  "status": 204,
+  "request": {
+    "schema": 2,
+    "kind": "radio_fail",
+    "installId": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "sessionId": "0123456789abcdef",
+    "seq": 3,
+    "t": 412,
+    "radioKey": "rtl-sdr:-",
+    "body": {
+      "driver": "rtlsdr",
+      "model": "RTL-SDR",
+      "serial": "",
+      "firmware": "",
+      "library": "",
+      "reason": "the radio is in use by another program",
+      "reasonClass": "busy",
+      "trigger": "user-pick",
+      "attempt": 1,
+      "diagOn": true,
+      "logLines": [],
+      "v": "0.99.109",
+      "ch": "",
+      "uch": "",
+      "os": "Windows 10.0.22631",
+      "arch": "x64",
+      "factsRemoved": [
+        "winErr",
+        "usbId"
+      ]
+    }
+  },
+  "canonical": {
+    "schema": 2,
+    "kind": "radio_fail",
+    "installId": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "sessionId": "0123456789abcdef",
+    "seq": 3,
+    "t": 412,
+    "radioKey": "rtl-sdr:-",
+    "body": {
+      "driver": "rtlsdr",
+      "model": "RTL-SDR",
+      "serial": "",
+      "firmware": "",
+      "library": "",
+      "reason": "the radio is in use by another program",
+      "reasonClass": "busy",
+      "trigger": "user-pick",
+      "attempt": 1,
+      "diagOn": true,
+      "logLines": [],
+      "v": "0.99.109",
+      "ch": "",
+      "uch": "",
+      "os": "Windows 10.0.22631",
+      "arch": "x64"
+    }
+  },
+  "siteCanonical": {
+    "schema": 2,
+    "kind": "radio_fail",
+    "installId": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "sessionId": "0123456789abcdef",
+    "seq": 3,
+    "t": 412,
+    "radioKey": "rtl-sdr:-",
+    "body": {
+      "driver": "rtlsdr",
+      "model": "RTL-SDR",
+      "serial": "",
+      "firmware": "",
+      "library": "",
+      "reason": "the radio is in use by another program",
+      "reasonClass": "busy",
+      "trigger": "user-pick",
+      "attempt": 1,
+      "diagOn": true,
+      "logLines": [],
+      "v": "0.99.109",
+      "ch": "",
+      "uch": "",
+      "os": "Windows 10.0.22631",
+      "arch": "x64",
+      "factsRemoved": [
+        "winErr",
+        "usbId"
+      ]
+    }
+  }
+}

@@ -1,6 +1,6 @@
 {
   "name": "valid-failfacts-full",
-  "about": "design 55 sections 2 and 4: a failure carrying every new fact (step, Windows and API error numbers, one-line open record, tuner, bus presence, USB id, bound driver, problem code, SDRplay service state, device count, holder kind, USB link and hub depth, listed rates, held notes, local losses)",
+  "about": "design 55 sections 2 and 4: a failure carrying every new fact (step, Windows and API error numbers, one-line open record, tuner, bus presence, USB id, bound driver, problem code, SDRplay service state, device count, holder kind, USB link and hub depth, listed rates, the settings the driver refused while the radio was opening, local losses)",
   "expect": "accept",
   "status": 204,
   "request": {
@@ -28,7 +28,7 @@
       "winErr": 31,
       "apiErr": 11,
       "openTrace": "claim:12 pipe-policy:3 first-request:5000",
-      "tuner": "r820t2",
+      "tuner": "r820t",
       "onBus": true,
       "usbId": "0bda:2838",
       "boundDriver": "winusb",
@@ -41,7 +41,10 @@
       "hubDepth": 2,
       "ratesMin": 225001,
       "ratesMax": 3200000,
-      "heldNotes": "the driver said the tuner was busy",
+      "heldRefusals": [
+        "gain",
+        "ppm"
+      ],
       "droppedLocal": 2
     }
   },
@@ -74,7 +77,7 @@
       "winErr": 31,
       "apiErr": 11,
       "openTrace": "claim:12 pipe-policy:3 first-request:5000",
-      "tuner": "r820t2",
+      "tuner": "r820t",
       "onBus": true,
       "usbId": "0bda:2838",
       "boundDriver": "winusb",
@@ -87,7 +90,10 @@
       "hubDepth": 2,
       "ratesMin": 225001,
       "ratesMax": 3200000,
-      "heldNotes": "the driver said the tuner was busy",
+      "heldRefusals": [
+        "gain",
+        "ppm"
+      ],
       "droppedLocal": 2
     }
   }

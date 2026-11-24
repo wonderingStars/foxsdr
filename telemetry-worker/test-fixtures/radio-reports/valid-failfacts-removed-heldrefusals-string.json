@@ -1,6 +1,6 @@
 {
-  "name": "valid-failfacts-removed-heldnotes-own-serial",
-  "about": "rule A: the radio's own serial (a made one too) in the held driver notes",
+  "name": "valid-failfacts-removed-heldrefusals-string",
+  "about": "rule A: `heldRefusals` is an array of words; a string (the old held notes) is removed",
   "expect": "accept",
   "status": 204,
   "request": {
@@ -10,11 +10,11 @@
     "sessionId": "0123456789abcdef",
     "seq": 3,
     "t": 412,
-    "radioKey": "rtl-sdr:FX-7K3M9Q2WXH4D",
+    "radioKey": "rtl-sdr:-",
     "body": {
       "driver": "rtlsdr",
       "model": "RTL-SDR",
-      "serial": "FX-7K3M9Q2WXH4D",
+      "serial": "",
       "reason": "the radio is in use by another program",
       "reasonClass": "busy",
       "trigger": "user-pick",
@@ -24,7 +24,7 @@
       "v": "0.99.109",
       "os": "Windows 10.0.22631",
       "arch": "x64",
-      "heldNotes": "held FX-7K3M9Q2WXH4D for a moment"
+      "heldRefusals": "held by SDRSharp.exe (pid 4312)"
     }
   },
   "canonical": {
@@ -34,11 +34,11 @@
     "sessionId": "0123456789abcdef",
     "seq": 3,
     "t": 412,
-    "radioKey": "rtl-sdr:FX-7K3M9Q2WXH4D",
+    "radioKey": "rtl-sdr:-",
     "body": {
       "driver": "rtlsdr",
       "model": "RTL-SDR",
-      "serial": "FX-7K3M9Q2WXH4D",
+      "serial": "",
       "firmware": "",
       "library": "",
       "reason": "the radio is in use by another program",
@@ -53,7 +53,7 @@
       "os": "Windows 10.0.22631",
       "arch": "x64",
       "factsRemoved": [
-        "heldNotes"
+        "heldRefusals"
       ]
     }
   }

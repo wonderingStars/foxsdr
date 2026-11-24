@@ -1,6 +1,6 @@
 {
-  "name": "valid-failfacts-removed-heldnotes-guid",
-  "about": "rule A: a bare GUID in braces in the held driver notes",
+  "name": "valid-failfacts-removed-heldrefusals-outside-list",
+  "about": "rule A: an entry that is not one of the ten words of `refused` removes the whole array",
   "expect": "accept",
   "status": 204,
   "request": {
@@ -24,7 +24,10 @@
       "v": "0.99.109",
       "os": "Windows 10.0.22631",
       "arch": "x64",
-      "heldNotes": "class {4d36e978-e325-11ce-bfc1-08002be10318} bound"
+      "heldRefusals": [
+        "gain",
+        "sdrsharp"
+      ]
     }
   },
   "canonical": {
@@ -53,7 +56,7 @@
       "os": "Windows 10.0.22631",
       "arch": "x64",
       "factsRemoved": [
-        "heldNotes"
+        "heldRefusals"
       ]
     }
   }

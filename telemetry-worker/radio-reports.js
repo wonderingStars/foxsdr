@@ -103,13 +103,6 @@ export function serialInText(s, ownSerial) {
   return false;
 }
 
-// A Windows device instance id or a USB port location (contract 2.1, `heldNotes`): `vid_`, `pid_`, `usb#`, `usb\`, `port_#`, `hub_#`,
-// `\\?\` or a `{...}` GUID, any case. Applied to `heldNotes` ONLY, as a second net after the application's own scrub; the shared text
-// rules are not changed, so an older application's `reason` is never refused by it.
-export function deviceIdInText(s) {
-  return /vid_|pid_|usb#|usb\\|port_#|hub_#|\\\\\?\\|\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}/i.test(s);
-}
-
 export function frequencyInText(s) {
   return /[0-9][0-9.,]*\s?[kmg]?hz\b/i.test(s);
 }
@@ -176,29 +169,29 @@ function valueOk(f, v, ctx) {
 }
 
 // RULE A (contract 1.4): the keys design 55 added are FACTS (`fact: true` in the table). A fact whose value fails its rule (type, range,
-// pattern, a word outside its list, a text rule, `requires`) is REMOVED, the message is ACCEPTED, and the removed key names go into
-// `factsRemoved` of the stored form (names only, at most FACTS_REMOVED_MAX, in table order). A fact never refuses a message. A text fact
-// meets the same text rules as `reason` (with the body's own serial) and, where the table says `deviceId`, the device-id check.
-function factValueOk(f, v, own) {
-  if (f.type === 'text') {
-    if (!isStr(v, f.lo, f.hi) || textCode(v, own)) { return false; }
-    return !(f.deviceId && deviceIdInText(v));
-  }
-  return valueOk(f, v, { texts: [], scrubModel: () => '' });
+// pattern, a word outside its list, `steps`, `requires`) is REMOVED, the message is ACCEPTED, and the removed key names go into
+// `factsRemoved` of the stored form (names only, at most FACTS_REMOVED_MAX, in table order). A fact never refuses a message. No fact holds free
+// text (contract 1.4 rule 1): a fact of type `text` or `model` does not exist, and no text rule is applied to a fact.
+function factValueOk(f, v) {
+  if (f.type === 'text' || f.type === 'model') { return false; }
+  if (!valueOk(f, v, { texts: [], scrubModel: () => '' })) { return false; }
+  // an openTrace: every step of the `step:ms` pairs is a word of the step list
+  if (f.steps && !v.split(' ').every((pair) => f.steps.includes(pair.slice(0, pair.lastIndexOf(':'))))) { return false; }
+  return true;
 }
 
 // Returns { kept: {name: value}, removed: [names] } for the facts of `fields` that `body` carries.
-function factPass(fields, body, own) {
+function factPass(fields, body) {
   const facts = fields.filter((f) => f.fact);
   const kept = {};
   const gone = new Set();
   for (const f of facts) {
     const v = body[f.name];
     if (v === undefined) { continue; }
-    if (factValueOk(f, v, own)) { kept[f.name] = v; } else { gone.add(f.name); }
+    if (factValueOk(f, v)) { kept[f.name] = v; } else { gone.add(f.name); }
   }
   for (const f of facts) {
-    if (f.requires && kept[f.name] !== undefined && kept[f.requires.name] !== f.requires.value) {
+    if (f.requires && kept[f.name] !== undefined && !f.requires.values.includes(kept[f.requires.name])) {
       delete kept[f.name];
       gone.add(f.name);
     }
@@ -299,7 +292,7 @@ function validateRadioFail(msg, body, opts, anonymous) {
   if (body.ch !== undefined && !LISTS.channels.includes(body.ch)) { return refuse('bad-field'); }
   if (body.uch !== undefined && !LISTS.updateChannels.includes(body.uch)) { return refuse('bad-field'); }
   // The facts of FAIL_FACTS (contract 2.1, rule A): checked BEFORE the radio key, as on the journal path; a bad one is removed, never a refusal.
-  const facts = factPass(FAIL_FACTS, body, body.serial);
+  const facts = factPass(FAIL_FACTS, body);
   if (msg.radioKey !== radioKey(body.model, body.serial)) { return refuse('key-mismatch'); }
   for (const text of [body.model, body.reason, ...body.logLines, body.firmware || '', body.library || '']) {
     const code = textCode(text, body.serial);
@@ -340,7 +333,7 @@ function validateJournal(msg, body, opts) {
     if (!f.fact && body[f.name] !== undefined && !valueOk(f, body[f.name], ctx)) { return refuse('bad-field'); }
   }
   const own = typeof body.serial === 'string' ? body.serial : '';
-  const facts = factPass(spec.fields, body, own);   // rule A: before the radio key; a bad fact is removed, never a refusal
+  const facts = factPass(spec.fields, body);   // rule A: before the radio key; a bad fact is removed, never a refusal
   if (spec.radio && msg.radioKey !== radioKey(body.model, body.serial)) { return refuse('key-mismatch'); }
   for (const text of ctx.texts) {
     const code = textCode(text, own);

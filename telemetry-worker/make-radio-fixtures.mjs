@@ -238,15 +238,15 @@ refuse('refuse-install-outcome-bad-message-id', 'a message id that is not 16 low
 dropFx('drop-synthetic-install-outcome', 'the marker drops the installer\'s report too (a CI run of the installer is not a person)', inst({}, { synthetic: 1 }));
 
 // ---- design 55 (lane W): the facts that settle a fault, and the FoxSDR-made serial ------------------------------------------------
-// Every new key is an optional free word, number, boolean or scrubbed text (contract 2.1 and 3.x). The radio_fail ones are sent by an install
+// Every new key is an optional number, boolean, word of a list, array of words of a list, or a `step:ms` open record (contract 1.4 rule 10: NO free text). The radio_fail ones are sent by an install
 // with Usage reporting OFF too. Names are valid-failfacts-* (not valid-radio-fail-*): the application's own test builds a message from every
 // valid-radio-fail-* fixture's inputs, and cannot yet produce these facts.
 const FACTS = {
-  step: 'first-request', winErr: 31, apiErr: 11, openTrace: 'claim:12 pipe-policy:3 first-request:5000', tuner: 'r820t2', onBus: true,
+  step: 'first-request', winErr: 31, apiErr: 11, openTrace: 'claim:12 pipe-policy:3 first-request:5000', tuner: 'r820t', onBus: true,
   usbId: '0bda:2838', boundDriver: 'winusb', problem: 0, svcState: 'running', svcStart: 'auto', devCount: 1, heldBy: 'other-program',
-  usbLink: 'usb3', hubDepth: 2, ratesMin: 225001, ratesMax: 3200000, heldNotes: 'the driver said the tuner was busy', droppedLocal: 2,
+  usbLink: 'usb3', hubDepth: 2, ratesMin: 225001, ratesMax: 3200000, heldRefusals: ['gain', 'ppm'], droppedLocal: 2,
 };
-valid('valid-failfacts-full', 'design 55 sections 2 and 4: a failure carrying every new fact (step, Windows and API error numbers, one-line open record, tuner, bus presence, USB id, bound driver, problem code, SDRplay service state, device count, holder kind, USB link and hub depth, listed rates, held notes, local losses)',
+valid('valid-failfacts-full', 'design 55 sections 2 and 4: a failure carrying every new fact (step, Windows and API error numbers, one-line open record, tuner, bus presence, USB id, bound driver, problem code, SDRplay service state, device count, holder kind, USB link and hub depth, listed rates, the settings the driver refused while the radio was opening, local losses)',
   failMsg({ ...FACTS, reason: 'the radio did not answer the first request', reasonClass: 'timeout' }),
   { canonical: failCanon({ ...FACTS, reason: 'the radio did not answer the first request', reasonClass: 'timeout' }) });
 const FX = 'FX-7K3M9Q2WXH4D';
@@ -284,21 +284,37 @@ removedFail('valid-failfacts-removed-opentrace-path', 'rule A: a Windows path in
 removedFail('valid-failfacts-removed-opentrace-sentence', 'rule A: free text in the open record (a program and a port location) is removed', { openTrace: 'held by sdrsharp at Port_#0003.Hub_#0002' }, ['openTrace']);
 removedFail('valid-failfacts-removed-opentrace-too-long', 'rule A: an open record of well-formed pairs over 240 characters is removed', { openTrace: `${'claim:1 '.repeat(30)}claim:1` }, ['openTrace']);
 removedFail('valid-failfacts-removed-opentrace-own-serial', 'rule A: a made serial where the open record has a step name and a number: not `step:ms` pairs, removed', { serial: FX, openTrace: `opened ${FX} after 12 ms` }, ['openTrace'], { keyOver: { radioKey: FXKEY } });
-removedFail('valid-failfacts-removed-heldnotes-path', 'rule A: a Windows path in the held driver notes: the notes are removed, the failure is still taken', { heldNotes: 'opened C:\\Users\\bob\\x.cfg' }, ['heldNotes']);
-removedFail('valid-failfacts-removed-heldnotes-address', 'rule A: an address in the held driver notes', { heldNotes: 'the radio at 10.20.30.40 did not answer' }, ['heldNotes']);
-removedFail('valid-failfacts-removed-heldnotes-frequency', 'rule A: a hertz number in the held driver notes', { heldNotes: 'tuner locked at 98.6 MHz' }, ['heldNotes']);
-removedFail('valid-failfacts-removed-heldnotes-own-serial', 'rule A: the radio\'s own serial (a made one too) in the held driver notes', { serial: FX, heldNotes: `held ${FX} for a moment` }, ['heldNotes'], { keyOver: { radioKey: FXKEY } });
-removedFail('valid-failfacts-removed-heldnotes-instance-id', 'rule A (contract 2.1): a Windows device instance id in the held driver notes', { heldNotes: 'bound \\\\?\\usb#vid_0bda&pid_2838#5&2f3a1b2c&0&3#{a5dcbf10-6530-11d2-901f-00c04fb951ed}' }, ['heldNotes']);
-removedFail('valid-failfacts-removed-heldnotes-vid-pid', 'rule A: the short form of a device id (USB\\VID_..&PID_..) in the held driver notes', { heldNotes: 'device USB\\VID_0BDA&PID_2838\\00000001 was busy' }, ['heldNotes']);
-removedFail('valid-failfacts-removed-heldnotes-port-location', 'rule A: a USB port location in the held driver notes (it never leaves the PC)', { heldNotes: 'on Port_#0003.Hub_#0002' }, ['heldNotes']);
-removedFail('valid-failfacts-removed-heldnotes-guid', 'rule A: a bare GUID in braces in the held driver notes', { heldNotes: 'class {4d36e978-e325-11ce-bfc1-08002be10318} bound' }, ['heldNotes']);
+removedFail('valid-failfacts-removed-opentrace-program-name', 'rule A (rule 10): a program\'s name as a step of the open record: not a word of the step list, the whole record is removed', { openTrace: 'sdrsharp:1' }, ['openTrace']);
+removedFail('valid-failfacts-removed-opentrace-person-name', 'rule A (rule 10): a person\'s name as a step of the open record', { openTrace: 'claim:12 bob-smith:1' }, ['openTrace']);
+removedFail('valid-failfacts-removed-opentrace-port-location', 'rule A (rule 10): a port location as a step of the open record', { openTrace: 'port-3-hub-2:1' }, ['openTrace']);
+removedFail('valid-failfacts-removed-opentrace-serial-step', 'rule A (rule 10): the radio\'s own serial as a step of the open record', { openTrace: 'hf0001a2:5' }, ['openTrace']);
+removedFail('valid-failfacts-removed-opentrace-review-string', 'rule A (rule 10): the second review\'s own example, four slugs of which only a program, a person, a port and a serial are not steps', { openTrace: 'sdrsharp:4312 bob-smith:1 port-3-hub-2:1 hf0001a2:5' }, ['openTrace']);
+removedFail('valid-failfacts-removed-tuner-outside-list', 'rule A (rule 10): a computer\'s name in `tuner` is not one of the four chips, so it is removed', { tuner: 'bobs-desktop' }, ['tuner']);
+removedFail('valid-failfacts-removed-tuner-upper-case', 'rule A: a tuner word in upper case', { tuner: 'R820T' }, ['tuner']);
+removedFail('valid-failfacts-removed-heldrefusals-string', 'rule A: `heldRefusals` is an array of words; a string (the old held notes) is removed', { heldRefusals: 'held by SDRSharp.exe (pid 4312)' }, ['heldRefusals']);
+removedFail('valid-failfacts-removed-heldrefusals-outside-list', 'rule A: an entry that is not one of the ten words of `refused` removes the whole array', { heldRefusals: ['gain', 'sdrsharp'] }, ['heldRefusals']);
+removedFail('valid-failfacts-removed-heldrefusals-nine-entries', 'rule A: nine entries (the most is eight) remove the array', { heldRefusals: ['rate', 'bandwidth', 'gain', 'ppm', 'bias', 'antenna', 'direct', 'decimation', 'other'] }, ['heldRefusals']);
+removedFail('valid-failfacts-removed-heldrefusals-upper-case', 'rule A: a word in upper case is not in the list', { heldRefusals: ['Gain'] }, ['heldRefusals']);
+// `heldNotes` of draft 5 is withdrawn: it is an unknown key now, dropped like any other, never stored and never named in `factsRemoved`.
+{
+  const req = failMsg({ heldNotes: 'held by SDRSharp.exe (pid 4312) for Bob Smith on BOB-PC at C:\\Users\\bob\\x.cfg' });
+  valid('valid-failfacts-heldnotes-dropped-as-unknown', 'draft 5\'s `heldNotes` is withdrawn (brief 59): it is an unknown key, dropped from the stored form like any other, and the failure is taken; it is not even named in `factsRemoved`',
+    req, { canonical: failCanon({}) });
+}
 removedFail('valid-failfacts-removed-several', 'rule A: three bad facts and the good ones around them: only the three are removed, in table order, and the failure is taken',
-  { ...FACTS, reason: 'the radio did not answer the first request', reasonClass: 'timeout', winErr: -5, boundDriver: 'sdrsharp', heldNotes: 'at C:\\x\\y' }, ['winErr', 'boundDriver', 'heldNotes']);
+  { ...FACTS, reason: 'the radio did not answer the first request', reasonClass: 'timeout', winErr: -5, boundDriver: 'sdrsharp', heldRefusals: 'at C:\\x\\y' }, ['winErr', 'boundDriver', 'heldRefusals']);
 // A short numeric serial against an open record holding the same digits (review defect 2): the open record is a shape, not free text, so a radio whose
 // serial is `5000` is not refused (and the failure not lost) because a timing is 5000.
 valid('valid-failfacts-opentrace-numeric-serial', 'a radio whose own serial is 5000 and an open record with a 5000 ms step: the open record is not free text, so nothing collides; the record is kept',
   { ...failMsg({ serial: '5000', openTrace: 'claim:12 first-request:5000' }), radioKey: 'rtl-sdr:5000' },
   { canonical: { ...failCanon({ serial: '5000', openTrace: 'claim:12 first-request:5000' }), radioKey: 'rtl-sdr:5000' } });
+// A Worker's STORED form fed back in (second review, defect 1; contract 1.4 rule 9): the request already carries `factsRemoved`. The WORKER drops an
+// application's `factsRemoved` (canonical: without it); the SITE keeps the Worker's (siteCanonical: with it). LANE S MUST ACCEPT THIS FIXTURE.
+{
+  const stored = failCanon({ factsRemoved: ['winErr', 'usbId'] });
+  valid('valid-failfacts-canonical-with-factsremoved', 'a Worker\'s stored form fed back in: it carries `factsRemoved` already. The Worker accepts it and drops that key (canonical); the site must accept it too and KEEP the names (siteCanonical)',
+    stored, { canonical: failCanon({}), siteCanonical: stored });
+}
 // The degraded resend (contract 2.2): `reason` withheld, `logLines` empty, and EVERY design-55 key left out (belt and braces).
 valid('valid-failfacts-degraded-resend', 'the degraded form of a failure that carried facts: reason `withheld: <code>`, no log lines and none of the design-55 keys; it is accepted, so the failure itself is never lost',
   failMsg({ reason: 'withheld: path-in-text', reasonClass: 'timeout', logLines: [] }),
@@ -315,7 +331,7 @@ valid('valid-radio-found-usable-facts', 'design 55 3.1 and 2.5: a scan line says
   env('radio_found', 4, 2, { ...base, binding: 'usable', source: 'scan', usbId: '03eb:800c', usbHost: 'Intel USB 3.1 eXtensible Host Controller', boundDriver: 'winusb', seen: 'new', droppedLocal: 1 }));
 valid('valid-radio-open-ok-facts', 'design 55 2.2 to 2.9 and 3.3: a successful open with its one-line record, tuner, USB link, listed rates and the machine\'s load',
   env('radio_open', 7, 6, { ...base, phase: 'ok', trigger: 'startup-restore', attempt: 1, openMs: 910, sampleRateSps: 768000, band: 'fm-broadcast',
-    openTrace: 'claim:12 firmware-load:340 api-open:90', tuner: 'r820t2', usbLink: 'usb3', hubDepth: 1, devCount: 1, ratesMin: 225001, ratesMax: 3200000, cpuLoadPct: 23, memFreeMb: 18400, droppedLocal: 0 }));
+    openTrace: 'claim:12 firmware-load:340 api-open:90', tuner: 'r820t', usbLink: 'usb3', hubDepth: 1, devCount: 1, ratesMin: 225001, ratesMax: 3200000, cpuLoadPct: 23, memFreeMb: 18400, droppedLocal: 0 }));
 valid('valid-radio-settings-facts', 'design 55 1.3 and 3.2: a coerced rate (asked for one, runs at another) and a refused command that says who asked and which side of the range',
   env('radio_settings', 9, 8, { ...base, why: 'user', sampleRateSps: 768000, requestedSps: 750000, rateOutcome: 'coerced', refused: 'gain', refusedClass: 'range', askedBy: 'wheel', side: 'above', droppedLocal: 2 }));
 valid('valid-radio-stream-facts', 'design 55 1.4 and 1.5: when the first sample arrived and what the receiver was doing',
@@ -329,8 +345,6 @@ valid('valid-session-end-facts', 'design 55 1.7: the keyless kinds say the local
   env('session_end', 21, 40, { v: '0.99.115', opened: false, scans: 1, openFailures: 0, sessionSec: 40, droppedLocal: 4 }, { radioKey: '' }));
 valid('valid-session-fault-facts', 'design 55 1.7: and session_fault',
   env('session_fault', 22, 9, { v: '0.99.115', service: 'sdrplay', phase: 'gave-up', droppedLocal: 1 }, { radioKey: '' }));
-refuse('refuse-radio-found-usbid-shape', 'a scan line whose USB id is not four hex digits, a colon and four hex digits', 'bad-field',
-  env('radio_found', 4, 2, { ...base, binding: 'usable', source: 'scan', usbId: '03EB:800C' }));
 const removedJ = (name, about, msg, keys) => {
   const canon = clone(msg);
   for (const k of keys) { delete canon.body[k]; }
@@ -351,12 +365,15 @@ removedJ('valid-radio-open-removed-hubdepth-negative', 'rule A: a negative hub d
 valid('valid-radio-open-opentrace-numeric-serial', 'a successful open of a radio whose serial is 5000 may carry the 5000 ms step: the open record is not free text, nothing is removed',
   { ...openOkMsg({ serial: '5000', openTrace: 'claim:12 first-request:5000' }), radioKey: 'airspy-hf:5000' });
 removedJ('valid-radio-settings-removed-rateoutcome-too-long', 'rule A: a rate outcome word of 25 characters', settingsMsg({ rateOutcome: 'a'.repeat(25) }), ['rateOutcome']);
-removedJ('valid-radio-settings-removed-requestedsps-with-refused', 'rule A (decision D): `requestedSps` only with `coerced`; with `refused` the number a person typed is not sent', settingsMsg({ refused: 'rate', refusedClass: 'range', requestedSps: 9999999, rateOutcome: 'refused' }), ['requestedSps']);
+valid('valid-radio-settings-requestedsps-refused', 'rule A (brief 59, decision L): the numbers of radio settings are sent also on a refusal: `requestedSps` is kept with a rateOutcome `refused`',
+  settingsMsg({ refused: 'rate', refusedClass: 'range', requestedSps: 9999999, rateOutcome: 'refused' }));
 removedJ('valid-radio-settings-removed-requestedsps-alone', 'rule A: `requestedSps` without a `rateOutcome` is removed', settingsMsg({ requestedSps: 750000 }), ['requestedSps']);
 removedJ('valid-radio-settings-removed-requestedsps-bad-outcome', 'rule A: with an outcome that is itself removed, `requestedSps` goes too', settingsMsg({ requestedSps: 750000, rateOutcome: 'Coerced' }), ['requestedSps', 'rateOutcome']);
 removedJ('valid-radio-settings-removed-askedby-outside-list', 'rule A: an `askedBy` word outside the list', settingsMsg({ refused: 'gain', refusedClass: 'range', askedBy: 'robot', side: 'above' }), ['askedBy']);
 removedJ('valid-radio-stream-removed-rxstate-upper-case', 'rule A: a receiver state in upper case', streamMsg({ rxState: 'Running' }), ['rxState']);
 removedJ('valid-radio-stream-removed-firstsample-negative', 'rule A: a negative time to first sample', streamMsg({ firstSampleMs: -5 }), ['firstSampleMs']);
+valid('valid-radio-close-ended-slot-removed', 'brief 59: an open that was still in flight when its receiver slot was removed ends with the word `slot-removed`',
+  env('radio_close', 14, 150, { ...base, cause: 'other', openSec: 0, ended: 'slot-removed' }));
 removedJ('valid-radio-close-removed-ended-with-space', 'rule A: an `ended` that is a sentence', env('radio_close', 14, 150, { ...base, cause: 'user', openSec: 1, ended: 'it was superseded' }), ['ended']);
 removedJ('valid-session-env-removed-powerplan-upper-case', 'rule A: a power plan word in upper case', envMsg({ powerPlan: 'Balanced' }), ['powerPlan']);
 removedJ('valid-session-env-removed-powerplan-outside-list', 'rule A: a power plan the person named (`bobs-plan`) is not one of the four kinds and is never stored', envMsg({ powerPlan: 'bobs-plan' }), ['powerPlan']);
