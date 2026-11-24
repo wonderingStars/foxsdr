@@ -74,6 +74,7 @@
 #include "extend_publish.hpp"
 #include "host_duties.hpp"
 #include "host_logic.hpp"
+#include "notices_logic.hpp"       // 0.99.114: the one notice area and its queue (the drop warning, a recording that ended)
 #include "input_script.hpp"
 #include "key_dispatch.hpp"
 #include "look_logic.hpp"
@@ -612,6 +613,7 @@ int main(int argc, char** argv) {
     double menuHz = 0; int menuMarkerNear = -1;
     OutputRate outputRate;
     std::string standInSentence;   // the receiver's error line while the signal generator stands in for a radio that did not open ("" otherwise): hw-findings item 4; read a few times a second
+    foxsdr::slinthost::notice::NoticeQueue notices;   // 0.99.114: the one notice area's queue; every feature that has something to tell the person posts here (notices_logic.hpp)
     double hoverX = -1, hoverY = -1;
     std::vector<PaletteAction> paletteActions;
     std::string statusLineBand;
@@ -1875,6 +1877,7 @@ int main(int argc, char** argv) {
     });
     ui->on_gain_auto_clicked([&] { FoxCommand c = op(FOXAPI_OP_SET_DEVICE_AGC); c.ival[0] = (state.flags & FOXAPI_RX_DEVICE_AGC) ? 0 : 1; submit(c); });
     // (the bias tee's two callbacks - on -> off at once, and the question's "Turn it on" with the radio the question named - are the signal publisher's: signal_publish.cpp wire())
+    ui->on_notice_hide_clicked([&] { notices.hide(); });   // the Hide key of the notice bar: the message on show is dismissed for its episode (the next tick publishes the queue)
     ui->on_stop_muting_plugin([&] { for (const auto& name : lists.muteCauses) { FoxCommand c = op(FOXAPI_OP_DECODER_STOP); std::snprintf(c.text, sizeof(c.text), "%s", name.c_str()); submit(c); } });
 
     // ---- SCREEN LANE K (docs/multi-radio-records/screen-k.md): the Settings and backup, Performance, Accessibility, Community and Spectrum tools sections, the first-run setup, the Matrix ----
@@ -3351,6 +3354,12 @@ int main(int argc, char** argv) {
         ui->set_bias_hint(ss(biasHint(biasPresent, biasOn)));
         ui->set_bias_question_text(ss(std::string(state.deviceName) + ": FoxSDR will switch it on again whenever this radio is opened, until you turn it off."));
         ui->set_muted_by(ss(state.audioMutedBy));
+        {   // THE NOTICE BAR: the queue's entry on show (nothing posts before the features that use it are built on top: the drop warning, the recording-ended notices)
+            const foxsdr::slinthost::notice::Shown n = foxsdr::slinthost::notice::shownOf(notices);
+            if (sigs.changed("notice", std::string(n.shown ? "1|" : "0|") + (n.error ? "e|" : "w|") + std::to_string(n.more) + "|" + n.text)) {
+                ui->set_notice_text(ss(n.text)); ui->set_notice_error(n.error); ui->set_notice_more(n.more);
+            }
+        }
         // THE SAVED COUNTER SCALE, READINGS SCALE AND TUNER SWITCHES (window-gaps-2, rows 35, 36, 40, 156, 158, 1394, 1396): the interface half's values drive the figures; a change is applied once.
         {
             const cascade::core::AppConfig& lh = duties.interfaceHalf();

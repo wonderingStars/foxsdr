@@ -40,7 +40,7 @@ import { Checkbox } from "fields.slint";
 import { LaneS4b } from "s4b_bank.slint";   // screen lane S4b (docs/multi-radio-records/screen-s4b.md)
 import { LaneS4 } from "s4_bank.slint";   // screen lane S4 (docs/multi-radio-records/screen-s4-wave8.md): the scanner's saved hits, the outputs and the alerts
 import { LaneC, LCQuick, LCShortcut, LCRecording } from "tools_bank.slint";   // screen lane C (docs/multi-radio-records/screen-c.md): its one global and the row structs
-import { Card, Banner, CardTone } from "cards.slint";
+import { Card, Banner, NoticeBar, CardTone } from "cards.slint";
 import { Gaps1, FaultCards, FaultCard } from "gaps1.slint";
 import { AxisTick, DbTick, BandSegment, BookmarkMark, PluginMark, MarkTab, UserMarker, AirbandChannel, TraceMode, SpectrumView, SpectrumEvents } from "spectrum.slint";
 import { LayoutRow, LayoutsModel, LayoutsBody } from "layouts_ui.slint";
@@ -194,6 +194,14 @@ export component MainWindow inherits Window {
     in-out property <bool> bias-question-open;      // "Turn on the bias tee?" sheet
     in property <string> bias-question-text;
     in property <string> muted-by;                   // "" = no banner
+    // THE NOTICE BAR (0.99.114, notices_logic.hpp): the one message the program has for the person that is not an answer to something they pressed; "" = none. The host posts into a small
+    // queue (the drop warning, a recording that ended) and publishes the entry on show here; the bar stacks above the "Sound muted by" bar when both show.
+    in property <string> notice-text;
+    in property <bool> notice-error;                 // red ground; amber otherwise
+    in property <int> notice-more;                   // how many others wait behind it
+    callback notice-hide-clicked();
+    out property <length> notice-y: notice-bar.y;    // where the bar is, for the tests that prove it never covers the strip, the keys or the status bar
+    out property <length> notice-h: notice-bar.height;
     // rail + sections panel
     in-out property <int> bank-index: 0;             // SIGNAL DECODE TOOLS EXTEND SYSTEM
     in-out property <bool> rail-folded;
@@ -1175,6 +1183,18 @@ export component MainWindow inherits Window {
     if root.muted-by != "" : Banner {
         x: Theme.rail-w; y: max(0px, root.height - Theme.status-h - 28px); width: max(0px, root.width - Theme.rail-w);
         text: @tr("Sound muted by {}", root.muted-by); key-label: @tr("Stop plugin"); tone: CardTone.warn; key-clicked => { root.stop-muting-plugin(); }
+    }
+    // THE NOTICE BAR: over the CENTRE column only (not the sections panel, whose foot holds keys and lines), its foot on the status bar's top edge - one bar higher while the muted bar is up, so the
+    // two never overlap. Like the muted bar it takes no layout room: the page does not move when a notice comes or goes. It holds no focus.
+    notice-bar := NoticeBar {
+        x: Theme.rail-w + (root.rail-folded ? 0px : Theme.panel-w);
+        width: max(0px, root.width - self.x);
+        y: max(0px, root.height - Theme.status-h - (root.muted-by != "" ? 28px : 0px) - self.height);
+        text: root.notice-text;
+        more-text: root.notice-more > 0 ? "+" + root.notice-more : "";
+        tone: root.notice-error ? CardTone.err : CardTone.warn;
+        key-label: @tr("Hide");
+        key-clicked => { root.notice-hide-clicked(); }
     }
     TipLayer { x: 0px; y: 0px; win-w: root.width; win-h: root.height; }
 }

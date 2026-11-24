@@ -8,6 +8,7 @@
 #include "test_check.hpp"
 
 #include "main.h"
+#include "notices_screen_checks.hpp"
 
 #include <chrono>
 #include <cstdio>
@@ -472,5 +473,6 @@ int main() {
     CHECK(h.countNear(4, 700, 400, 872, rgb(0x262a32), 6) > 400);   // the lines panel, in the menu colour, above the chip
     h.savePng(shotDir() + "main-screen-status-lines.png");
 
+    notices_screen_checks::run();   // 0.99.114: the notice bar at four window sizes (its own window; notices_screen_checks.hpp)
     return testSummary("test_slint_main_screen");
 }

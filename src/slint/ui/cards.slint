@@ -274,3 +274,77 @@ export component Banner inherits Rectangle {
         anchor-h: root.height;
     }
 }
+
+// THE NOTICE BAR (0.99.114, notices_logic.hpp): the one slim bar the window has for "the program found something out for itself". It is a Banner whose sentence may wrap to up to three
+// lines (a notice is a whole sentence, and a longer language needs the room), so its height is the sentence's: 28 px for one line, a few more for each further line, never more than
+// 64 px; the host places it over the bottom of the page above the status bar (it takes no layout room, so nothing moves when it comes or goes) and it is height 0 and invisible with no text.
+// It holds no focus of its own and never asks for any: the Hide key is a plain Key, reached by the pointer or, when the person tabs to it, by the keyboard.
+export component NoticeBar inherits Rectangle {
+    in property <string> text;
+    in property <string> key-label;                 // "" = no key
+    in property <string> more-text;                 // "+2": how many others wait behind this one ("" = none)
+    in property <CardTone> tone: CardTone.warn;
+    in property <string> key-tooltip;
+    callback key-clicked();
+
+    property <length> wanted: words.preferred-height + 10px + 2 * Theme.hairline;
+    property <bool> cut: words.preferred-height > words.height + 1px;
+
+    height: root.text == "" ? 0px : max(28px, min(root.wanted, 64px));
+    visible: root.text != "";
+    background: root.tone == CardTone.err ? Theme.card-err : Theme.card-warn;
+    border-width: Theme.hairline;
+    border-color: root.tone == CardTone.err ? Theme.card-err-line : Theme.card-warn-line;
+
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+
+    area := TouchArea {
+        width: parent.width;
+        height: parent.height;
+    }
+    HorizontalLayout {
+        padding-left: 10px + Theme.hairline;
+        padding-right: 6px + Theme.hairline;
+        spacing: 8px;
+        VerticalLayout {                                // the sentence's own breathing room; the key keeps the bar's whole height to centre in
+            padding-top: 5px;
+            padding-bottom: 5px;
+            horizontal-stretch: 1;
+            words := Text {
+                text: root.text;
+                color: Theme.fg;
+                font-family: Theme.font-ui;
+                font-size: Theme.font-small;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                overflow: elide;
+                accessible-role: none;
+            }
+        }
+        if root.more-text != "" : Text {
+            text: root.more-text;
+            color: Theme.dim;
+            font-family: Theme.font-mono;
+            font-size: Theme.font-small;
+            vertical-alignment: center;
+            accessible-role: none;
+        }
+        if root.key-label != "" : VerticalLayout {
+            alignment: center;
+            Key {
+                label: root.key-label;
+                small: true;
+                tooltip: root.key-tooltip;
+                clicked => { root.key-clicked(); }
+            }
+        }
+    }
+    TipTimer {
+        x: 0px;
+        y: 0px;
+        hovered: area.has-hover && root.cut;           // the whole sentence, once the bar has cut it short
+        text: root.text;
+        anchor-h: root.height;
+    }
+}
