@@ -173,6 +173,7 @@ struct HostExtras {
     std::string recorderValue;                             // "IQ + AUDIO", "FULL", "STALLED"; "" = derive from the flags
     std::string recorderDetail;
     std::string standInSentence;                           // "" none; else the sentence saying the signal generator stands in for a radio that did not open (hw-findings item 4)
+    std::string dropSentence;                              // "" none; else the sentence of the "samples are being dropped" warning of the first radio that has one (0.99.114, core/drop_warning.hpp)
 };
 std::vector<StatusCardModel> statusCards(const FoxReceiverState& state, const HostExtras& extras);
 

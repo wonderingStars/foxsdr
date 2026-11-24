@@ -177,6 +177,26 @@ int systemMemoryLoadPercent() {
 void noteDisplayState(int state) { g_display.store(state, std::memory_order_relaxed); }
 
 namespace {
+int g_testSaver = -1;   // setBatterySaverForTest: -1 the real machine
+}  // namespace
+
+void setBatterySaverForTest(int v) { g_testSaver = v; }
+
+AdviceFacts machineAdviceFacts() {
+    AdviceFacts f;
+    f.clockPercent = clockPercent();
+    if (g_testSaver >= 0) {
+        f.batterySaver = g_testSaver == 1;
+        return f;
+    }
+#if defined(_WIN32)
+    SYSTEM_POWER_STATUS sps{};
+    if (::GetSystemPowerStatus(&sps) != 0) { f.batterySaver = (sps.SystemStatusFlag & 1u) != 0; }
+#endif
+    return f;
+}
+
+namespace {
 std::size_t lineBudget() { return g_testBudget != 0 ? g_testBudget : kMachineLineBudget; }
 }  // namespace
 

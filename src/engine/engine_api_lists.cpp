@@ -699,6 +699,15 @@ std::uint64_t Engine::apiListsFingerprint() {
     for (std::size_t slot = 1; slot < kMaxReceivers; ++slot) {   // each further radio's own row (fact.radio.<n>.source.row; drive fixes 2, item 3): a pick for radio 3 must move the fingerprint or the fact stays as it was
         if (receivers_[slot] && !receivers_[slot]->removing_) { f.value(receivers_[slot]->sourceSel_wide_); }
     }
+    // each radio's "samples are being dropped" episode (fact.radio.<n>.dropNote, 0.99.114): active, its number, its advice and whether it is the signal generator
+    for (std::size_t slot = 0; slot < kMaxReceivers; ++slot) {
+        if (receivers_[slot] && !receivers_[slot]->removing_) {
+            const cascade::core::dropwarn::State& w = receivers_[slot]->dropWarn_;
+            f.value(w.active() ? w.episode() : std::uint64_t{0});
+            f.value(static_cast<int>(w.advice()));
+            f.value(w.signalGenerator());
+        }
+    }
     f.text(rx().restoreKeep_.kind);
     f.value(rx().deviceOpenPending_);
     f.text(rx().deviceBusyLabel_);
@@ -1535,6 +1544,8 @@ void Engine::buildApiLists03(ApiListBlock& b) {
             fact(pre + "label", radioLabel());
             // WHAT KIND OF SOURCE THIS RADIO IS ON (stage 7): "siggen", "file", "pluto", "rtltcp", "soapy" or a native driver's key; the generator while a source is still opening.
             fact(pre + "source", rx().sourceKind_);
+            // "SAMPLES ARE BEING DROPPED" (0.99.114, core/drop_warning.hpp): "" while there is no episode, else "<episode> <advice> <radio|signal>"; the window makes the sentence from the words.
+            fact(pre + "dropNote", cascade::core::dropwarn::factValue(rx().dropWarn_));
             // THE SOURCE LIST'S SELECTED ROW OF THIS RADIO (drive fixes 2, item 3): "source.row" (buildApiListsSource) is the first radio's, the engine-wide mirror; another radio keeps its own in sourceSel_wide_.
             // A window whose controls follow radio 3 reads this one: reading radio 1's, a source picked for radio 3 looked as if it had been dropped.
             fact(pre + "source.row", std::to_string(n == 1u ? sourceSel_ : receivers_[n - 1u]->sourceSel_wide_));

@@ -1314,6 +1314,12 @@ private:
     // block 3 ms`), takes the minute's two marks whether or not anything was lost, and files the `ringdrop` issue report for a minute that
     // lost at least kRingDropReportShare of what it read (core/diag_report.hpp) - the poll counts the word, the minute files the row.
     void closeDspMinute();
+    // THE ON-SCREEN "SAMPLES ARE BEING DROPPED" WARNING (0.99.114, core/drop_warning.hpp): pollDropWarnChange ends the scoped receiver's episode the moment a rate change, a source
+    // switch or a receiver stop happens (called every pass, cheap); judgeDropWarning judges one closed minute (called from closeDspMinute BEFORE its quiet-unless-lost return, so a
+    // clean minute counts towards clearing) and logs a raise and a clear. The result is the receiver's fact.radio.<n>.dropNote (cascade::core::dropwarn::factValue).
+    void pollDropWarnChange();
+    void armDropWarn();   // the minute clock armed: the changes that built the stream are not the person's (pollDspMinute)
+    void judgeDropWarning(std::uint64_t dropped, std::uint64_t read, std::uint64_t busyNs, std::uint64_t lenMs);
     // The audio buffer setting (FOXAPP_OP_SET_AUDIO_BUFFER and the restore): an invalid value is AUTOMATIC.
     void setAudioBufferMs(int ms);
     // The lead the sink demands now, in milliseconds (what a patch speaker made afterwards is seeded with).

@@ -366,6 +366,23 @@ int main() {
             FoxReceiverState stopped = s; stopped.flags = 0;
             CHECK(card(statusCards(stopped, st), "RECEIVER").value == "STOPPED");   // a stopped receiver is stopped, whatever stands in
         }
+        // SAMPLES ARE BEING DROPPED (0.99.114, core/drop_warning.hpp): the receiver chip turns amber with its own value and the sentence as its detail; stopped, faulted and the
+        // generator's stand-in each keep their own word; with no episode the chip is as it was
+        {
+            HostExtras dw = x;
+            dw.dropSentence = "FoxSDR is losing part of the signal: this computer cannot keep up with the radio. Lower the sample rate or close other programs.";
+            const auto dropCards = statusCards(s, dw);
+            const StatusCardModel& rc = card(dropCards, "RECEIVER");
+            CHECK(rc.value == "LOSING SAMPLES" && rc.tone == CardTone::Warn && rc.lampLit && !rc.lampRed);
+            CHECK(rc.detail == dw.dropSentence && rc.lines.back() == dw.dropSentence);
+            FoxReceiverState stopped = s; stopped.flags = 0;
+            CHECK(card(statusCards(stopped, dw), "RECEIVER").value == "STOPPED");
+            FoxReceiverState faulted = s; faulted.flags |= FOXAPI_RX_FAULTED;
+            CHECK(card(statusCards(faulted, dw), "RECEIVER").value == "FAULT");
+            dw.standInSentence = "rtlsdr did not open: the receiver is running on the signal generator.";
+            CHECK(card(statusCards(s, dw), "RECEIVER").value == "GENERATOR" && card(statusCards(s, dw), "RECEIVER").detail == dw.standInSentence);   // the stand-in is the louder fact
+            CHECK(card(statusCards(s, x), "RECEIVER").value == "RUNNING" && card(statusCards(s, x), "RECEIVER").tone == CardTone::Good);                // no episode: unchanged
+        }
         // THE HARDWARE'S AUTOMATIC GAIN reads "GAIN AUTO" (it used to read "GAIN AUTO - AGC ON"): AGC now means the audio AGC alone on this screen
         {
             const auto has = [&](const StatusCardModel& c, const char* line) { return std::find(c.lines.begin(), c.lines.end(), std::string(line)) != c.lines.end(); };

@@ -2738,6 +2738,47 @@ event minute IS filed, arming, the ten-second arm, a 5 s late DSP thread files a
 `tests/test_audio_lead_app.cpp` (no new excuses on the audio minute), `tests/test_radio_reports_engine.cpp` (the
 first stream window's rate), `tests/test_dsp_denormal_cost.cpp`, `tests/test_dsp_phase_time.cpp` (the baseline text, the per-phase time against a real-time source, the idle generator's cost at three rates), `tests/test_dsp_phase_time_app.cpp` (the engine's loss-minute lines, the baseline, the machine and memory lines, the widest forms), `tests/test_audio_open.cpp` (the no-wait re-open), `tests/test_audio_probe_backoff.cpp` (the retry schedule and its use).
 
+### The on-screen "samples are being dropped" warning (0.99.114, new window only)
+
+Until 0.99.114 a dropped sample was counted, logged once a minute and filed as a `ringdrop` report - and said nothing on screen. The new
+window now tells the person. **The report is unchanged** (the same 0.05% floor, once a session, filed last): nothing is collected or
+sent that was not before; the warning is decided from the DSP minute's own figures and shown, not filed.
+
+**The rule** (`src/core/drop_warning.hpp`, pure, `tests/test_drop_warning.cpp`), judged once per closed DSP minute in
+`Engine::closeDspMinute` BEFORE its quiet-unless-lost return (a clean minute counts towards clearing), share = `dropped / read`
+(the program's own deliberate pause is counted apart as `absent` and is already out of it):
+
+| | |
+|---|---|
+| raise | one minute that lost 1/10 (10%) or more, or two minutes in a row that each lost 1/100 (1%) or more |
+| clear | three minutes in a row that each lost under 1/500 (0.2%) |
+| neutral | a minute in which nothing was read (stopped), and the first minute after a change |
+| at once | a rate change, a source switch or a receiver stop (`Engine::pollDropWarnChange`, every pass) ends the episode and forgets the counts |
+
+The bars are the design's (NL-11): the documented start-up blip (7168 samples, 3.5 ms at 2.048 MS/s) is under 1/170 of the 1% bar; in
+the field 81% of minutes at 10% or more were followed by one at 1% or more. The busy (80% of the minute) and slowed-clock (under 70%)
+cut-offs that pick the advice are PROVISIONAL: no field minute carries `busy_ms` or `clock_pct` yet.
+
+**What the log says** (fixed words and numbers; `[radio N]` follows when several radios are open; each fits the log's line with its stamp):
+
+    dsp: warning raised: share=12.34% busy_pct=97 advice=busy source=radio
+    dsp: warning cleared: three clean minutes
+    dsp: warning cleared: the rate, the source or the receiver changed
+
+`advice` is `saver` (battery saver on, read from the same query the `machine:` line makes), `clock` (a slowed processor while the thread
+was busy), `busy` or `other`; `source` is `radio` or `signal` (the built-in generator). Both lines enter the tail of every later report.
+
+**The fact** `fact.radio.<n>.dropNote` is `""` while radio n is not losing samples, else `<episode> <advice> <radio|signal>`; the window
+makes its sentence from the words (translated) and shows it in the one notice area and on the RECEIVER chip (amber, `LOSING SAMPLES`).
+"Hide" on the bar hides the episode; the chip stays. The episode number never repeats, so a hidden episode is never mistaken for the next.
+
+**Not covered:** loss on the driver's side (the SoapySDR and native sources' own overflow counts, rows A to C of the design) - out of scope;
+the legacy window - not changed.
+
+**Tests:** `tests/test_drop_warning.cpp` (the rule, the advice, the fact, the log lines at their widest through the upload scrub),
+`tests/test_engine_api_dropwarn.cpp` (a real engine, a real DSP stall: the raise, a blip that does not warn, three clean minutes, a source
+switch and a stop that clear at once), `src/slint/tests/test_slint_host_notice_feed.cpp`, `test_slint_host_logic.cpp` (the chip).
+
 ### What a "no audio" report carries (0.99.61)
 
 0.99.58, an NESDR SMArt v5, "no audio from my speakers": five minutes of log and

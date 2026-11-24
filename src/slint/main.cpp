@@ -75,6 +75,7 @@
 #include "host_duties.hpp"
 #include "host_logic.hpp"
 #include "notices_logic.hpp"       // 0.99.114: the one notice area and its queue (the drop warning, a recording that ended)
+#include "notice_feed_logic.hpp"   // 0.99.114: what the engine's facts post into it
 #include "input_script.hpp"
 #include "key_dispatch.hpp"
 #include "look_logic.hpp"
@@ -614,6 +615,7 @@ int main(int argc, char** argv) {
     OutputRate outputRate;
     std::string standInSentence;   // the receiver's error line while the signal generator stands in for a radio that did not open ("" otherwise): hw-findings item 4; read a few times a second
     foxsdr::slinthost::notice::NoticeQueue notices;   // 0.99.114: the one notice area's queue; every feature that has something to tell the person posts here (notices_logic.hpp)
+    foxsdr::slinthost::notice::NoticeFeed noticeFeed{notices};   // ...and what the engine's facts post into it: the drop warning (notice_feed_logic.hpp)
     double hoverX = -1, hoverY = -1;
     std::vector<PaletteAction> paletteActions;
     std::string statusLineBand;
@@ -3225,6 +3227,11 @@ int main(int argc, char** argv) {
             standInSentence.clear();
             if (world.fact("fact.source.standin", standIn) && standIn == "1" && world.fact("fact.status.sourceError", line)) { standInSentence = line; }
         }
+        if (tickNo % 8 == 5) {   // THE "SAMPLES ARE BEING DROPPED" WARNING (0.99.114): the engine decides (core/drop_warning.hpp) and publishes each radio's episode as fact.radio.<n>.dropNote; this window only shows it, in the notice bar and on the receiver chip
+            std::string rc;
+            const int nRadios = world.fact("fact.radio.count", rc) ? std::max(1, std::atoi(rc.c_str())) : 1;
+            noticeFeed.pollDrop(static_cast<unsigned>(nRadios), [&](const std::string& key, std::string& out) { return world.fact(key.c_str(), out); });
+        }
         ui->set_failed((state.flags & FOXAPI_RX_FAULTED) != 0 || !standInSentence.empty());
         ui->set_maximised(ui->window().is_maximized());
         edgeDragFollow();   // drive fixes 7: an edge being dragged follows the system's pointer on every tick, wherever the pointer is
@@ -3472,6 +3479,7 @@ int main(int argc, char** argv) {
         x.outputMeasured = outputRate.measured(); x.outputRate = outputRate.perSecond(); x.outputMeanS = outputRate.meanSeconds();
         x.recorderValue = lists.recorderValue; x.recorderDetail = lists.recorderDetail;
         x.standInSentence = standInSentence;
+        x.dropSentence = noticeFeed.dropSentence();   // the receiver chip says so while an episode lasts, after the bar was hidden too
         std::vector<StatusCard> cards;
         std::string cardSig;
         // STAGE S4: with several radios the bar starts with one chip per open radio (a click selects it); today's chips follow

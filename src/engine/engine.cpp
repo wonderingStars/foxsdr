@@ -1032,6 +1032,7 @@ void Engine::pollDspMinute() {
     }
     // EVERY ABSENT DISCARD IS SAID, whether or not the minute clock has armed (review of 70d16f00, finding 1).
     reportAbsentDiscards();
+    pollDropWarnChange();   // a rate change, a source switch or a stop ends the on-screen warning at once, armed or not
     const double now = clockS();
     pollDspBaseline(now);
     if (!rx().dspMinuteArmed_) {
@@ -1040,6 +1041,7 @@ void Engine::pollDspMinute() {
         // grace that excuses loss.
         if (!digestClockStarted(now)) { return; }
         rx().dspMinuteArmed_ = true;
+        armDropWarn();
         rx().dspMinuteBeganS_ = now;
         rx().lastDspLogSec_ = now;
         rx().dspDroppedAtMinute_ = rx().pipeline_.ringDroppedSamples();
@@ -1174,6 +1176,45 @@ void Engine::publishRingFigures() {
     cascade::core::setRingFigures(f);
 }
 
+void Engine::armDropWarn() {
+    // THE MINUTE CLOCK HAS ARMED: what built the stream (the source's install, the first rate, a start) is behind it; nothing is skipped or remembered from before.
+    rx().dropWarn_.onArm();
+    rx().dropWarnChanges_ = rx().pipeline_.rateChanges() + rx().pipeline_.sourceSwitches() + rx().receiverStops_;
+    rx().dropWarnChangesTaken_ = true;
+}
+
+void Engine::pollDropWarnChange() {
+    const std::uint64_t changes = rx().pipeline_.rateChanges() + rx().pipeline_.sourceSwitches() + rx().receiverStops_;
+    if (!rx().dropWarnChangesTaken_) {   // the first look only takes the mark: the changes that built the stream are not the person's
+        rx().dropWarnChangesTaken_ = true;
+        rx().dropWarnChanges_ = changes;
+        return;
+    }
+    if (changes == rx().dropWarnChanges_) { return; }
+    rx().dropWarnChanges_ = changes;
+    if (rx().dropWarn_.onChange()) {
+        const std::string radioTag = receiverCount() > 1u ? " [radio " + std::to_string(scopedSlot() + 1u) + "]" : std::string();
+        cascade::core::diagLogf("%s%s", cascade::core::dropwarn::clearedLogText(true), radioTag.c_str());
+    }
+}
+
+void Engine::judgeDropWarning(std::uint64_t dropped, std::uint64_t read, std::uint64_t busyNs, std::uint64_t lenMs) {
+    cascade::core::dropwarn::Minute m;
+    m.dropped = dropped;
+    m.read = read;
+    m.busyNs = busyNs;
+    m.lenMs = lenMs;
+    const cascade::core::AdviceFacts machine = cascade::core::machineAdviceFacts();
+    m.batterySaver = machine.batterySaver;
+    m.clockPercent = machine.clockPercent;
+    m.signalGenerator = rx().sourceKind_ == "siggen";
+    const cascade::core::dropwarn::Result r = rx().dropWarn_.onMinute(m);
+    if (!r.raised && !r.cleared) { return; }
+    const std::string radioTag = receiverCount() > 1u ? " [radio " + std::to_string(scopedSlot() + 1u) + "]" : std::string();
+    if (r.raised) { cascade::core::diagLogf("%s%s", cascade::core::dropwarn::raisedLogText(rx().dropWarn_).c_str(), radioTag.c_str()); }
+    if (r.cleared) { cascade::core::diagLogf("%s%s", cascade::core::dropwarn::clearedLogText(false), radioTag.c_str()); }
+}
+
 void Engine::closeDspMinute() {
     // THE DROP COUNT FIRST. The source thread adds a read to its count before the
     // write that may drop part of it, so reading in this order never finds a drop
@@ -1267,6 +1308,9 @@ void Engine::closeDspMinute() {
     cascade::sink::AudioOut& audioOut = rx().pipeline_.audio();
     const std::uint64_t underrunsNow = audioOut.underruns();
     const std::uint64_t audioStarved = underrunsNow >= rx().audioUnderrunsAtLogStart_ ? underrunsNow - rx().audioUnderrunsAtLogStart_ : 0;
+    // THE ON-SCREEN WARNING IS JUDGED HERE, before the quiet-unless-lost return below: a clean minute counts towards clearing it (core/drop_warning.hpp). It takes the minute's own figures;
+    // nothing about it is filed or sent (the ringdrop report below is unchanged: 0.99.114, design NL-11 option A).
+    judgeDropWarning(dropped, read, busyNs, nowS > beganS ? static_cast<std::uint64_t>((nowS - beganS) * 1000.0) : 0u);
     if (dropped == 0 && absent == 0 && audioStarved < static_cast<std::uint64_t>(cascade::sink::kAudioLeadStarvedPerMinute)) { return; }
     char eventWords[48] = {};
     cascade::core::minuteEventsText(events, eventWords, sizeof(eventWords));

@@ -34,6 +34,7 @@
 #include "core/audio_open.hpp"
 #include "core/audio_probe_backoff.hpp"
 #include "core/bias_tee.hpp"
+#include "core/drop_warning.hpp"
 #include "core/minute_events.hpp"
 #include "core/noise_floor_tracker.hpp"
 #include "core/pipeline.hpp"
@@ -571,6 +572,11 @@ struct Receiver {
     bool dspMinuteArmed_ = false;
     bool audioMinuteArmed_ = false;
     cascade::core::MinuteEventCounts dspEventMark_;
+    // THE ON-SCREEN "SAMPLES ARE BEING DROPPED" WARNING (0.99.114, core/drop_warning.hpp): this receiver's own episode state, decided once per closed DSP minute (Engine::judgeDropWarning)
+    // and published as fact.radio.<n>.dropNote. dropWarnChanges_ is the sum of the rate changes, source switches and receiver stops as the last pass saw it: a move ends the episode at once.
+    cascade::core::dropwarn::State dropWarn_;
+    std::uint64_t dropWarnChanges_ = 0;
+    bool dropWarnChangesTaken_ = false;
     std::uint64_t dspAbsentLogged_ = 0;
     std::uint64_t dspAbsentAtMinute_ = 0;
     // The DSP thread's accounting as the minute opened (Pipeline::dspBusyNs and friends: cumulative counters, so the minute is a difference).

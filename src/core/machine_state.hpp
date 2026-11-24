@@ -35,6 +35,16 @@ std::string machineStateText(const std::string& dspPrio, const std::string& srcP
 bool processMemoryNow(unsigned long long* pageFaults, unsigned long long* workingSetMb);
 int systemMemoryLoadPercent();
 
+// THE TWO FACTS THE DROP WARNING'S ADVICE CHOOSES FROM (0.99.114, core/drop_warning.hpp), the same reads the machine line above makes, as values: whether the battery saver is on and the
+// processor's clock as a percentage of its maximum (-1 = unknown; never MHz). Nothing is stored or sent by this call.
+struct AdviceFacts {
+    bool batterySaver = false;
+    int clockPercent = -1;
+};
+AdviceFacts machineAdviceFacts();
+// TEST SEAM: -1 = the real machine, 0 = battery saver off, 1 = on.
+void setBatterySaverForTest(int v);
+
 // Logs it (diagLogf) when it differs from the last one logged by this function, or `force` is true; returns whether it logged.
 // For the pass thread only (it keeps the last text without a lock).
 bool logMachineStateIfChanged(const std::string& dspPrio, const std::string& srcPrio, bool force);

@@ -103,6 +103,10 @@ foreach(src ${_foxsdr_slint_test_sources})
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../${unit}_compositor.cpp")
             list(APPEND _extra "${CMAKE_CURRENT_SOURCE_DIR}/../${unit}_compositor.cpp")
         endif()
+        if(unit STREQUAL "notice_feed")
+            # What the engine's facts post into the notice area (0.99.114): the queue is notices_logic.cpp; the sentences are the core's pure headers (drop_warning, recording_end).
+            list(APPEND _extra "${CMAKE_CURRENT_SOURCE_DIR}/../notices_logic.cpp")
+        endif()
         if(unit STREQUAL "system" OR unit STREQUAL "keydispatch")
             # The keyboard's dispatch (docs 6.56, ../key_dispatch.cpp) stands on the SYSTEM bank's key table, so both tests build the SYSTEM bank's logic with it.
             list(APPEND _extra "${CMAKE_CURRENT_SOURCE_DIR}/../key_dispatch.cpp")
