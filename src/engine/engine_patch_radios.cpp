@@ -360,6 +360,8 @@ void Engine::patchReconcile() {
             // The node went, was changed or switched off while the device
             // opened, or the patch stopped: this device is not wanted any
             // more. Dropping r closes it.
+            // ITS RESULT (design 55 row 1.2): the open began and its answer is thrown away, success or failure; a patch that stopped has given it one already (patchStopAll)
+            patchJournalOpenEnded(id, (n == nullptr || openedAs(*n) != as) ? "switch-radio" : "user", "node-changed");
             continue;
         }
         if (!r.src) {
@@ -376,6 +378,7 @@ void Engine::patchReconcile() {
             // recording or the generator is not a physical radio: reportFailedOpen files nothing for them.)
             reportFailedOpen(pc::deviceDriver(n->device), pc::deviceArgs(n->device), patchRadioError_[id], cascade::core::radioreport::Trigger::PatchRadio,
                              /*superseded=*/false, radioRate(*n), -1);
+            patchJournalOpenFailed(id);   // (the `radio_open start` written when the open began is settled by the failure above)
             if (pc::isIqFileKey(n->device)) {
                 // The NODE, never the file's name: a path is the user's data, and the
                 // reason a recording would not open can carry it.
@@ -400,6 +403,7 @@ void Engine::patchReconcile() {
             const std::string pa = pc::deviceArgs(n->device);
             cascade::core::radioreport::registerSource(r.src.get(), cascade::core::radioreport::identify(pk, pa, pk == "soapy" ? std::string() : nativeLabelFor(pk, pa)));
         }
+        const std::string openedFirmware = openFirmwareOf(r.src.get());   // (read before the source moves into the radio)
         auto radio = std::make_unique<pc::PatchRadio>(id, std::move(r.src), r.label);
         // THE SAME CONVERTER the receiver uses for this device (keyed alike:
         // core::converterRadioKey IS the patch device key), so the node's
@@ -419,6 +423,7 @@ void Engine::patchReconcile() {
             // opened and then would not start: the same failure of a radio as one that would not open, filed the same way
             reportFailedOpen(pc::deviceDriver(n->device), pc::deviceArgs(n->device), err, cascade::core::radioreport::Trigger::PatchRadio,
                              /*superseded=*/false, radioRate(*n), -1);
+            patchJournalOpenFailed(id);
             continue;
         }
         if (!r.error.empty()) { patchRadioError_[id] = r.error; } else { patchRadioError_.erase(id); }
@@ -432,6 +437,9 @@ void Engine::patchReconcile() {
         patchRadioSig_.erase(id);
         if (const std::string kind = pc::deviceDriver(n->device); kind != "file" && kind != "siggen") {
             cascade::core::health::noteRadioOpen(kind);
+            // THE OPEN'S RESULT, the journal's (design 55 row 1.1): `radio_open ok`, then `radio_settings why=open`, and the part's slot that the stream windows and the close follow
+            const pc::PatchRadio& opened = *patchRadios_[id];
+            patchJournalOpened(id, n->device, radioRate(*n), r.openMs, openedFirmware, r.agcSupported, r.agc, r.antenna, opened.rateHz(), opened.centreHz());
         }
         // (Master also counted the radio for the beta-tester usage record here. That record is the WINDOW's, so the window reads the patch's open radios instead:
         // AppWindow::testerNoteFacts, stub campaign B15.)
@@ -450,10 +458,19 @@ void Engine::patchReconcile() {
         if (!n.on) {
             patchRadioFailedAs_.erase(n.id);
             patchRadioError_.erase(n.id);
+            patchJournalNotRefused(n.id);
             continue;
         }
-        if (!patchRunning_) { continue; }
-        if (patchLedgerRefusal_.count(n.id) != 0) { continue; }   // DeviceTwice (or the limit): never opened; the ledger says who holds it
+        if (!patchRunning_) {
+            patchJournalNotRefused(n.id);
+            continue;
+        }
+        if (const auto refused = patchLedgerRefusal_.find(n.id); refused != patchLedgerRefusal_.end()) {
+            // DeviceTwice (or the limit): never opened; the ledger says who holds it. THE OWNER IS TOLD (design 55 row 1.2): a start, a `radio_fail` of class busy, and the result
+            patchJournalLedgerRefused(n, refused->second, radioRate(n));
+            continue;
+        }
+        patchJournalNotRefused(n.id);
         wanted.insert(n.id);
     }
 
@@ -484,6 +501,9 @@ void Engine::patchReconcile() {
                 cascade::core::radioreport::noteDeviceFault(nullptr, n != nullptr ? pc::deviceDriver(n->device).c_str() : "", "the patch radio stopped", it->second->fault());
             }
         }
+        // THE RADIO'S CLOSE IN THE JOURNAL (design 55 row 1.1): a fault is its ending (`died`); a part changed to another radio or rate is a switch; a part switched off, deleted or a
+        // patch stopped is the user's. Written before the stop's bounded waits, so a close that hangs still leaves its report.
+        patchJournalClose(id, (n != nullptr && wanted.count(id) != 0 && patchRadioOpenedAs_[id] != openedAs(*n)) ? "switch-radio" : "user");
         {
             // A PATCH RADIO'S STOP AND CLOSE ARE BOUNDED WAITS ON THIS THREAD, the same ones a receiver's removal makes (review of fix/freezes part 3, F9): the source's own stop (the device lock,
             // kControlLockWait 1500, and the vendor's deactivate, kVendorCallWait 1500, with the stall restart's give-back, kRestartGiveBack, while one is in flight), then the reader's join
@@ -623,6 +643,8 @@ void Engine::patchReconcile() {
         patchRadioPendingAs_[id] = as;
         patchRadioPendingKey_[id] = n->device;
         patchRadioError_.erase(id);
+        // THE OPEN BEGINS (design 55 row 1.1): written to disk BEFORE the driver is called, as the receiver's is, so an open that hangs leaves a start and no result
+        patchJournalOpenBegins(id, n->device, rate);
         // Converted HERE, on the GUI thread that owns the remembered settings;
         // the worker only ever sees the radio's own figure. No value = "leave
         // it": a node with no centre yet, or one this radio's converter cannot
@@ -641,6 +663,7 @@ void Engine::patchReconcile() {
             beat.beat("open");
             PatchRadioOpen r;
             r.label = label;
+            const auto workerBegan = std::chrono::steady_clock::now();   // for the journal's `openMs`: the worker's own clock, from here to its answer
             // SoapySDR's modules are loaded by its enumeration, and the
             // receiver only ever opens a SoapySDR device after its own scan
             // has run one. A patch can name a B200 before any scan this
@@ -719,6 +742,11 @@ void Engine::patchReconcile() {
             // own automatic gain is used where it has one - a dongle left at
             // its power-on gain hears very little.
             if (dev->autoGainSupported()) { dev->setAutoGain(true); }
+            // what the journal's `radio_settings why=open` says of this radio, read here where the driver may be asked (the control thread never calls it for this)
+            r.agcSupported = dev->autoGainSupported();
+            r.agc = r.agcSupported && dev->autoGain();
+            r.antenna = dev->antenna();
+            r.openMs = static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - workerBegan).count());
             r.src = std::move(dev);
             return r;
         });
@@ -878,6 +906,12 @@ void Engine::patchStopAll(bool restoreMain) {
     // however many radios there are. (A reader abandoned past its join is flushed by PatchRadio::stop() itself: that wait is for a plugin's own call and has no bound here.)
     {
         const cascade::core::stall::PassPhaseScope inStop(cascade::core::stall::PassPhase::Stop);
+        // EVERY OPEN RADIO'S CLOSE IN THE JOURNAL (design 55 row 1.1), once each: the user's STOP, or the application closing (the quit has told them already, and finds none left)
+        {
+            std::vector<pc::NodeId> journalled;
+            for (const auto& e : patchJournal_) { journalled.push_back(e.first); }
+            for (const pc::NodeId jid : journalled) { patchJournalClose(jid, restoreMain ? "user" : "quit"); }
+        }
         for (auto& [id, radio] : patchRadios_) {
             (void)id;
             radio->stop();
@@ -914,6 +948,8 @@ void Engine::patchStopAll(bool restoreMain) {
     // own that waits for the answer and drops it, which closes the device.
     // THE RADIO IS STILL BEING OPENED until that thread returns, so the ledger keeps it held (inFlightPatchOpens_): a receiver may not open it a second time beside it.
     for (auto& [id, fut] : patchRadioPending_) {
+        // ITS RESULT (design 55 row 1.2): the open began and its answer goes to a thread that drops it
+        patchJournalOpenEnded(id, restoreMain ? "user" : "quit", restoreMain ? "node-changed" : "quit");
         auto done = std::make_shared<std::atomic<bool>>(false);
         if (const auto key = patchRadioPendingKey_.find(id); key != patchRadioPendingKey_.end() && !key->second.empty()) {
             inFlightPatchOpens_.push_back({id, key->second, done});

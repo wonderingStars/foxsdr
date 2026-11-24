@@ -1131,6 +1131,41 @@ void cancelKeepsRadioScenario() {
     g_realTcp = false;
 }
 
+// A CANCELLED rtl_tcp OPEN ENDS WITH A RESULT (design 55 row 1.2, 0.99.115): the open began (`radio_open start`, written before the connect), the person cancelled it, and the answer is
+// neither an ok nor a failure - it is a `radio_close` that says `ended: cancelled`, once, and no failure report.
+void cancelledOpenEndsScenario(std::vector<json>& everything) {
+    std::printf("  a cancelled rtl_tcp open: radio_open start, then ONE radio_close ended=cancelled; no failure report\n");
+    resetFake();
+    g_realTcp = true;
+    SilentServer srv;
+    th::TestWindow app;
+    Rig rig("tcpcancelled");
+    rig.start();
+    Access::openTcp(app, "127.0.0.1:" + std::to_string(srv.port));
+    CHECK(Access::pending(app));
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    Access::cancelPending(app);
+    CHECK(!Access::pending(app));
+    const std::vector<json> q = queued(rig.qdir());
+    std::size_t starts = 0, cancelled = 0, others = 0;
+    for (const json& m : q) {
+        const std::string kind = m.value("kind", std::string());
+        if (kind == "radio_open" && m["body"]["phase"] == "start") { ++starts; }
+        if (kind == "radio_close" && m["body"].contains("ended") && m["body"]["ended"] == "cancelled") {
+            ++cancelled;
+            CHECK(m["body"]["cause"] == "user" && m["body"]["openSec"] == 0);
+        } else if (kind == "radio_close" || (kind == "radio_open" && m["body"]["phase"] != "start")) {
+            ++others;
+        }
+    }
+    CHECK(starts == 1);
+    CHECK(cancelled == 1);
+    CHECK(others == 0);
+    CHECK(ofKind(q, "radio_fail").empty());
+    everything.insert(everything.end(), q.begin(), q.end());
+    g_realTcp = false;
+}
+
 // QUITTING RAISES THE CANCEL FLAG (engine.cpp reapPendingDeviceOpen): a worker inside the 12 s header wait lets go within ~50 ms instead of holding the
 // connection until the wait ends. The server sees the connection close.
 void quitRaisesCancelScenario() {
@@ -1483,6 +1518,7 @@ int main(int argc, char** argv) {
     rtlTcpScenarios();
     doublePressScenarios();
     cancelKeepsRadioScenario();
+    cancelledOpenEndsScenario(everything);
     quitRaisesCancelScenario();
     patientTriesScenario();
     restoreBudgetScenario();

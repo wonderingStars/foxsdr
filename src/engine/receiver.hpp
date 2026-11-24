@@ -206,6 +206,9 @@ struct Receiver {
     // THE KEY OF THE OPEN THAT IS PENDING (read only while deviceOpenPending_): the device ledger holds the radio for this receiver from the moment its open is
     // launched, not from the moment it lands - a second open of the one radio beside it is what the ledger exists to prevent (radio holder fix, 0.99.114).
     std::string pendingOpenKey_;
+    // The pending open's `radio_open start` was written to the journal and has had no result yet (design 55 row 1.2): the set-aside, the cancel and the quit each give it
+    // its `radio_close ended`. False for an automatic reopen (its start is a `radio_recovery`).
+    bool pendingOpenJournalled_ = false;
     // What the PENDING open closed to make its attempt (DeviceOpenResult::closedRadio and its label), kept so that an open that replaces it while it is
     // still pending carries the radio the user had before both: a failed second open must still remember it for the exit save (0.99.36).
     cascade::gui::RememberedSource pendingClosedRadio_;

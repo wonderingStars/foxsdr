@@ -1943,6 +1943,11 @@ void Engine::retirePendingOpen() {
     }
     // The worker returns within ~50 ms of its next look at the flag (a name lookup in progress cannot be interrupted); nobody waits for it here.
     if (rx().openCancel_) { rx().openCancel_->store(true); }
+    // THE SET-ASIDE OPEN'S RESULT (design 55 row 1.2): its `radio_open start` is written and its answer is never read (reapRetiredOpens destroys it), so this is where it ends.
+    if (rx().pendingOpenJournalled_) {
+        rx().pendingOpenJournalled_ = false;
+        journalOpenEnded(cascade::core::patch::deviceDriver(rx().pendingOpenKey_), cascade::core::patch::deviceArgs(rx().pendingOpenKey_), "switch-radio", "superseded");
+    }
     rx().retiredOpens_.push_back({std::move(rx().deviceOpenFuture_), rx().pendingOpenKey_});
     rx().deviceOpenPending_ = false;
     rx().deviceBusyLabel_.clear();
@@ -2075,6 +2080,8 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
     // cancelled open that forgot it let the exit save write the generator over a radio that worked.
     if (r.cancelled && !r.dev) {
         cascade::core::diagLogf("source: the open of the rtl_tcp server was cancelled");
+        // ITS RESULT (design 55 row 1.2): the start was written, and a cancelled open is neither an ok nor a failure
+        if (!r.recovery) { journalOpenEnded(r.kind, r.args, "user", "cancelled"); }
         if (rx().device_ == nullptr && rx().sourceKind_ == "siggen") {
             if (!rx().restoreKeep_.valid()) {
                 rx().restoreKeep_ = cascade::gui::rememberAfterFailedSwitch(rx().restoreKeep_, r.closedRadio);
@@ -2406,6 +2413,7 @@ void Engine::launchDeviceOpen(DeviceOpenResult r, const std::string& busyLabel) 
     rx().pendingClosedLabel_ = r.closedLabel;
     // THE OPEN BEGINS (the journal): written to disk BEFORE the driver is called, so an open that hangs or takes the process down leaves a start and no
     // result. An automatic reopen after a driver fault is a recovery that starts, not a new open.
+    rx().pendingOpenJournalled_ = !r.recovery;
     if (r.recovery) {
         journalRecovery(r.kind, r.args, "start", "reopen", "", -1);
     } else {

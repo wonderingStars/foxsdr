@@ -16,6 +16,8 @@
 
 #include "core/diag_log.hpp"
 #include "core/health_events.hpp"
+#include "core/patch_devices.hpp"
+#include "core/patch_radio.hpp"
 #include "core/radio_events.hpp"
 #include "core/radio_report.hpp"
 #include "core/radio_reporter.hpp"
@@ -27,6 +29,7 @@ namespace cascade::engine {
 
 namespace rr = cascade::core::radioreport;
 namespace health = cascade::core::health;
+namespace pc = cascade::core::patch;
 
 namespace {
 
@@ -116,7 +119,7 @@ cascade::core::TelemetryReport Engine::telemetrySnapshot() {
 // ---------------------------------------------------------------------------
 
 void Engine::reportFailedOpen(const std::string& kind, const std::string& args, const std::string& reason, rr::Trigger trigger, bool superseded,
-                              double requestRateHz, long long openMs, bool seriesRetry) {
+                              double requestRateHz, long long openMs, bool seriesRetry, const char* reasonClassWord) {
     if (!physicalKind(kind)) { return; }   // the generator and a recording are not radios that failed to open
     rr::FailureInput in;
     in.driverKind = kind;
@@ -124,7 +127,7 @@ void Engine::reportFailedOpen(const std::string& kind, const std::string& args, 
     in.soundCard = kind == "soundcard";
     if (kind != "soapy" && !in.soundCard) { in.nativeLabel = nativeLabelFor(kind, args); }
     in.reason = reason;
-    in.reasonClass = health::radioReportClassWord(kind, reason);
+    in.reasonClass = reasonClassWord != nullptr ? std::string(reasonClassWord) : std::string(health::radioReportClassWord(kind, reason));
     in.trigger = trigger;
     in.superseded = superseded;
     in.openMs = openMs;
@@ -177,6 +180,15 @@ void Engine::journalOpenOk(const std::string& kind, const std::string& args, rr:
     j.readAtOpen = rx().pipeline_.sourceSamplesRead();
     radioOpenedThisSession_ = true;
     rr::registerSource(rx().device_, rid);   // the drivers' own events (a refused setting, a radio that went away) find their radio through this
+    // the firmware the radio itself reported at open (the Airspy HF+ is the one driver that hands it over; nothing is probed for the others)
+    std::string firmware;
+    if (const auto* hf = dynamic_cast<const cascade::source::AirspyHfSource*>(rx().device_)) { firmware = rr::versionText(hf->firmwareVersion()); }
+    journalOpenOkEvent(rid, trigger, requestRateHz, openMs, rx().pipeline_.activeSource().centerFrequencyHz(), firmware);
+}
+
+// THE `radio_open ok` EVENT, one place for the receiver and the patch Radio part (design 55 row 1.1): the identity, how long the open took, the rate asked for, the band of the centre
+// (a band's NAME, never the frequency) and the firmware the radio handed over.
+void Engine::journalOpenOkEvent(const rr::RadioIdentity& rid, rr::Trigger trigger, double requestRateHz, long long openMs, double centreHz, const std::string& firmware) {
     rr::Event ev;
     ev.kind = "radio_open";
     ev.radio = rid;
@@ -184,13 +196,8 @@ void Engine::journalOpenOk(const std::string& kind, const std::string& args, rr:
     ev.set("phase", "ok").set("trigger", rr::triggerWord(trigger));
     if (openMs >= 0) { ev.set("openMs", openMs); }
     if (requestRateHz > 0.0) { ev.set("sampleRateSps", rateSps(requestRateHz)); }
-    const double centre = rx().pipeline_.activeSource().centerFrequencyHz();
-    if (centre > 0.0) { ev.set("band", rr::bandName(centre)); }
-    // the firmware the radio itself reported at open (the Airspy HF+ is the one driver that hands it over; nothing is probed for the others)
-    if (const auto* hf = dynamic_cast<const cascade::source::AirspyHfSource*>(rx().device_)) {
-        const std::string fw = rr::versionText(hf->firmwareVersion());
-        if (!fw.empty()) { ev.set("firmware", fw); }
-    }
+    if (centreHz > 0.0) { ev.set("band", rr::bandName(centreHz)); }
+    if (!firmware.empty()) { ev.set("firmware", firmware); }
     rr::global().event(ev);
 }
 
@@ -215,7 +222,7 @@ void Engine::journalOpenSuperseded(const std::string& kind, const std::string& a
     rr::global().event(closed);
 }
 
-void Engine::journalCloseEvent(const RadioJournalSlot& j, const char* cause, double now) {
+void Engine::journalCloseEvent(const RadioJournalSlot& j, const char* cause, double now, const char* ended) {
     // a driver that saw the radio go away said so at the place it saw it (rr::noteDeviceFault): its event is this radio's ending, not a second one
     const bool saidByDriver = rr::takeCloseReported(j.rid.key);
     rr::forgetRadio(j.rid.key);
@@ -232,23 +239,40 @@ void Engine::journalCloseEvent(const RadioJournalSlot& j, const char* cause, dou
     ev.word = why;
     ev.set("cause", why).set("openSec", static_cast<long long>(std::clamp<double>(now - j.openedAtS, 0.0, 2592000.0)));
     if (j.faulted && !j.faultReason.empty()) { ev.text("reason", j.faultReason, 400); }
+    if (ended != nullptr) { ev.set("ended", ended); }
     ev.urgent = j.faulted;
     rr::global().event(ev);
 }
 
+// THE RESULT OF AN OPEN THAT STARTED AND WAS NEITHER AN OK NOR A FAILURE (design 55 row 1.2): a `radio_close` with openSec 0 and the contract's `ended` word (`superseded`, `quit`,
+// `cancelled`, `node-changed`, `ledger-refused`). `cause` is one of the clean ones, so the site does not read it as the radio ending badly.
+void Engine::journalOpenEnded(const std::string& kind, const std::string& args, const char* cause, const char* ended) {
+    if (!physicalKind(kind)) { return; }
+    rr::Event ev;
+    ev.kind = "radio_close";
+    ev.radio = kind == "soundcard" ? rr::soundCardIdentity() : rr::identify(kind, args, kind == "soapy" ? std::string() : nativeLabelFor(kind, args));
+    ev.word = cause;
+    ev.set("cause", cause).set("openSec", 0).set("ended", ended);
+    rr::global().event(ev);
+}
+
 void Engine::journalSettingsAtOpen(const std::string& kind, const std::string& args) {
+    journalSettingsEvent(kind, args, rx().pipeline_.activeSource().sampleRateHz(), rx().deviceAgcSupported_, rx().deviceAgc_, rx().deviceAntenna_,
+                         rx().pipeline_.activeSource().centerFrequencyHz());
+}
+
+// THE `radio_settings why=open` EVENT, one place for the receiver and the patch Radio part (design 55 row 1.1).
+void Engine::journalSettingsEvent(const std::string& kind, const std::string& args, double rateHz, bool agcSupported, bool agc, const std::string& antenna, double centreHz) {
     if (!physicalKind(kind)) { return; }
     rr::Event ev;
     ev.kind = "radio_settings";
     ev.radio = kind == "soundcard" ? rr::soundCardIdentity() : rr::identify(kind, args, kind == "soapy" ? std::string() : nativeLabelFor(kind, args));
     ev.word = "open";
     ev.set("why", "open");
-    const double rate = rx().pipeline_.activeSource().sampleRateHz();
-    if (rate > 0.0) { ev.set("sampleRateSps", rateSps(rate)); }
-    if (rx().deviceAgcSupported_) { ev.set("gainMode", rx().deviceAgc_ ? "agc" : "manual"); }
-    if (!rx().deviceAntenna_.empty()) { ev.text("antenna", rx().deviceAntenna_, 24); }
-    const double centre = rx().pipeline_.activeSource().centerFrequencyHz();
-    if (centre > 0.0) { ev.set("band", rr::bandName(centre)); }
+    if (rateHz > 0.0) { ev.set("sampleRateSps", rateSps(rateHz)); }
+    if (agcSupported) { ev.set("gainMode", agc ? "agc" : "manual"); }
+    if (!antenna.empty()) { ev.text("antenna", antenna, 24); }
+    if (centreHz > 0.0) { ev.set("band", rr::bandName(centreHz)); }
     rr::global().event(ev);
 }
 
@@ -336,6 +360,167 @@ void Engine::journalStreamMinute(std::uint64_t samplesRead, std::uint64_t sample
     j.accAbsent = 0;
     j.accSec = 0.0;
     j.accHigh = 0;
+}
+
+// ---------------------------------------------------------------------------
+// The patch Radio parts' journal (design 55 rows 1.1 and 1.2, 0.99.115)
+// ---------------------------------------------------------------------------
+// A patch Radio part used to write a failure and nothing else: a radio that opened well was invisible. It now writes what a receiver writes - start, ok, settings, stream windows,
+// close - under the trigger `patch-radio`, through the same helpers, and every open that began ends with a result. ALL OF IT IS WRITTEN ON THE ENGINE'S CONTROL THREAD (patchReconcile,
+// patchStopAll, radioReportsPass, radioReportsQuit); the reader thread of a patch radio does nothing more than add to an atomic sample count (PatchRadio::samplesRead), so nothing
+// here allocates or locks on a sample thread, and nothing waits (a report is a disk write the reporter queues; no driver call is made under it).
+
+// The driver key and arguments a patch node's device key names.
+static void patchIdentityOf(const std::string& deviceKey, std::string& kind, std::string& args) {
+    kind = pc::deviceDriver(deviceKey);
+    args = pc::deviceArgs(deviceKey);
+}
+
+std::string Engine::openFirmwareOf(const cascade::source::IqSource* src) {
+    if (const auto* hf = dynamic_cast<const cascade::source::AirspyHfSource*>(src)) { return rr::versionText(hf->firmwareVersion()); }
+    return std::string();
+}
+
+void Engine::patchJournalOpenBegins(pc::NodeId id, const std::string& deviceKey, double requestRateHz) {
+    std::string kind, args;
+    patchIdentityOf(deviceKey, kind, args);
+    if (!physicalKind(kind)) { return; }
+    patchOpenStarted_[id] = deviceKey;
+    journalOpenStart(kind, args, rr::Trigger::PatchRadio, requestRateHz);
+}
+
+void Engine::patchJournalOpenFailed(pc::NodeId id) { patchOpenStarted_.erase(id); }
+
+void Engine::patchJournalOpenEnded(pc::NodeId id, const char* cause, const char* ended) {
+    const auto it = patchOpenStarted_.find(id);
+    if (it == patchOpenStarted_.end()) { return; }   // no start was written (a recording, the generator), or its result was: once
+    std::string kind, args;
+    patchIdentityOf(it->second, kind, args);
+    patchOpenStarted_.erase(it);
+    journalOpenEnded(kind, args, cause, ended);
+}
+
+void Engine::patchJournalOpened(pc::NodeId id, const std::string& deviceKey, double requestRateHz, long long openMs, const std::string& firmware, bool agcSupported, bool agc,
+                                const std::string& antenna, double rateHz, double centreHz) {
+    patchOpenStarted_.erase(id);   // the ok is this open's result
+    std::string kind, args;
+    patchIdentityOf(deviceKey, kind, args);
+    if (!physicalKind(kind)) { return; }
+    // A SLOT STILL OPEN FOR THIS PART (it should have been closed with its radio): it closes now, so no open is left without its close
+    if (patchJournal_.count(id) != 0) { patchJournalClose(id, "switch-radio"); }
+    const rr::RadioIdentity rid = kind == "soundcard" ? rr::soundCardIdentity() : rr::identify(kind, args, kind == "soapy" ? std::string() : nativeLabelFor(kind, args));
+    RadioJournalSlot& j = patchJournal_[id];
+    j = RadioJournalSlot{};
+    j.open = true;
+    j.okSent = true;
+    j.rid = rid;
+    j.kind = kind;
+    j.args = args;
+    j.openedAtS = clockS();
+    j.lastMinuteS = j.openedAtS;
+    j.windowMark = 0;
+    radioOpenedThisSession_ = true;
+    journalOpenOkEvent(rid, rr::Trigger::PatchRadio, requestRateHz, openMs, centreHz, firmware);
+    journalSettingsEvent(kind, args, rateHz, agcSupported, agc, antenna, centreHz);
+}
+
+void Engine::patchJournalClose(pc::NodeId id, const char* cause) {
+    const auto it = patchJournal_.find(id);
+    if (it == patchJournal_.end()) { return; }   // never opened under the journal, or already closed: at most one close per open
+    RadioJournalSlot j = it->second;
+    patchJournal_.erase(it);
+    // a fault the radio's reader latched and the pass has not yet seen is the radio's ending all the same
+    if (!j.faulted) {
+        if (const auto r = patchRadios_.find(id); r != patchRadios_.end() && !r->second->fault().empty()) {
+            j.faulted = true;
+            j.faultReason = r->second->fault();
+        }
+    }
+    journalCloseEvent(j, j.faulted ? "died" : cause, clockS());
+}
+
+void Engine::patchJournalLedgerRefused(const pc::Node& n, const std::string& refusal, double requestRateHz) {
+    std::string kind, args;
+    patchIdentityOf(n.device, kind, args);
+    if (!physicalKind(kind)) { return; }
+    const std::string told = n.device + "\n" + refusal;
+    std::string& memo = patchLedgerReported_[n.id];
+    if (memo == told) { return; }   // a refusal that stands is one report, not one a pass
+    // NOT AT ONCE: a part that waits for the radio the receiver is opening or about to lend is refused for a moment and then runs; that is no failure to open. The refusal is told when it has stood.
+    auto& seen = patchLedgerSeen_[n.id];
+    if (seen.first != told) {
+        seen = {told, clockS()};
+        return;
+    }
+    if (clockS() - seen.second < kLedgerRefusalStandsS) { return; }
+    memo = told;
+    // The open began and ended in a word: the start, the failure the owner reads (class busy: the radio is held), and the result that closes the story.
+    journalOpenStart(kind, args, rr::Trigger::PatchRadio, requestRateHz);
+    reportFailedOpen(kind, args, refusal, rr::Trigger::PatchRadio, /*superseded=*/false, requestRateHz, -1, /*seriesRetry=*/false, "busy");
+    journalOpenEnded(kind, args, "user", "ledger-refused");
+}
+
+// ONCE A PASS: each open patch radio's stream window (the receiver's cadence and daily bound: Reporter::streamWindowSec, and the reporter's own coarsening) and the "opened and no
+// samples" look at 20 s. The figures are the radio's own sample count over the window; a patch radio has no ring, so `drops` is 0 and no ring figure is said.
+void Engine::patchJournalPass(double now, std::vector<std::string>& openKeys) {
+    rr::Reporter& g = rr::global();
+    std::vector<pc::NodeId> orphans;
+    for (auto& [id, j] : patchJournal_) {
+        const auto radioIt = patchRadios_.find(id);
+        if (radioIt == patchRadios_.end()) {
+            orphans.push_back(id);   // the radio is gone and nobody closed its slot: it closes below, once
+            continue;
+        }
+        const pc::PatchRadio& radio = *radioIt->second;
+        const std::uint64_t read = radio.samplesRead();
+        if (!j.faulted && !radio.fault().empty()) {
+            j.faulted = true;
+            j.faultReason = radio.fault();
+        }
+        if (!j.faulted) {
+            if (!j.noSamplesDone && now - j.openedAtS >= 20.0) {
+                j.noSamplesDone = true;
+                if (read == 0) {
+                    rr::Event ev;
+                    ev.kind = "radio_stream";
+                    ev.radio = j.rid;
+                    ev.set("windowSec", 20).set("samplesPerSec", 0).set("drops", 0).set("openSec", 20);
+                    const double expected = radio.rateHz();
+                    if (expected > 0.0) { ev.set("expectedSps", rateSps(expected)); }
+                    ev.urgent = true;
+                    g.event(ev);
+                }
+            }
+            const double elapsed = now - j.lastMinuteS;
+            if (elapsed + 1.0 >= static_cast<double>(g.streamWindowSec(j.rid.key))) {
+                const long long seconds = std::clamp<long long>(static_cast<long long>(std::llround(elapsed)), 1, 3600);
+                const std::uint64_t took = read >= j.windowMark ? read - j.windowMark : 0;
+                rr::Event ev;
+                ev.kind = "radio_stream";
+                ev.radio = j.rid;
+                ev.set("windowSec", seconds);
+                ev.set("samplesPerSec", static_cast<long long>(std::llround(static_cast<double>(took) / static_cast<double>(seconds))));
+                ev.set("drops", 0);
+                const double expected = radio.rateHz();
+                if (expected > 0.0) { ev.set("expectedSps", rateSps(expected)); }
+                ev.set("openSec", static_cast<long long>(std::clamp<double>(now - j.openedAtS, 0.0, 2592000.0)));
+                g.event(ev);
+                j.lastMinuteS = now;
+                j.windowMark = read;
+            }
+        }
+        openKeys.push_back(j.rid.key);
+    }
+    for (const pc::NodeId id : orphans) { patchJournalClose(id, "user"); }
+}
+
+// THE QUIT: every patch radio still open closes for `quit`, and every patch open still on its worker ends for `quit`, each once (patchStopAll, which runs later, finds nothing left).
+void Engine::patchJournalQuit() {
+    const std::map<pc::NodeId, std::string> started = patchOpenStarted_;
+    for (const auto& entry : started) { patchJournalOpenEnded(entry.first, "quit", "quit"); }
+    std::vector<pc::NodeId> open;
+    for (const auto& entry : patchJournal_) { open.push_back(entry.first); }
+    for (const pc::NodeId id : open) { patchJournalClose(id, "quit"); }
 }
 
 // ---------------------------------------------------------------------------
@@ -516,6 +701,8 @@ void Engine::radioReportsPass() {
             keys.push_back(j.rid.key);
         }
     }
+    // THE PATCH RADIOS, in the same pass: their stream windows and the no-samples look, and their keys on the beat
+    patchJournalPass(now, keys);
     // the beat names the radios that are open right now
     telemetryHeartbeat_.setRadios(keys);
     g.setOpenRadios(keys);
@@ -535,6 +722,16 @@ void Engine::radioReportsQuit() {
         journalCloseEvent(j, j.faulted ? "died" : "quit", now);
         j.open = false;
     }
+    // AN OPEN STILL ON ITS WORKER at quit (a receiver's, and a patch part's) is told: its start has no other result (design 55 row 1.2)
+    for (std::size_t s = 0; s < kMaxReceivers; ++s) {
+        if (!receivers_[s]) { continue; }
+        SlotScope scope(this, s);
+        if (rx().deviceOpenPending_ && rx().deviceOpenFuture_.valid() && rx().pendingOpenJournalled_) {
+            rx().pendingOpenJournalled_ = false;
+            journalOpenEnded(pc::deviceDriver(rx().pendingOpenKey_), pc::deviceArgs(rx().pendingOpenKey_), "quit", "quit");
+        }
+    }
+    patchJournalQuit();
     if (!radioOpenedThisSession_ && !radioSessionEndSent_) {
         // "A SESSION ENDED WITH NO RADIO OPENED" (L1): what the scan listed (models only), how many scans landed, and how many opens failed.
         radioSessionEndSent_ = true;

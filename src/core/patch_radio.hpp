@@ -121,6 +121,9 @@ public:
     // Blocks read from the source since start - a liveness figure for tests
     // and the log.
     std::uint64_t blocksRead() const;
+    // Samples the reader has taken from the source since start (an atomic the reader adds to after each block: nothing is allocated or locked on the
+    // reader's side). The radio reports' stream windows (engine/engine_radio_reports.cpp, patchJournalPass) are the difference of two readings.
+    std::uint64_t samplesRead() const;
 
     // The state the reader thread shares with this object. Opaque: defined in
     // patch_radio.cpp, named here only so the reader can hold a reference.

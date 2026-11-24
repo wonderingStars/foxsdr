@@ -28,6 +28,7 @@ struct PatchRadio::Shared {
     std::atomic<bool> run{false};
     std::atomic<bool> done{false};
     std::atomic<std::uint64_t> blocks{0};
+    std::atomic<std::uint64_t> samples{0};   // samples taken from the source since start (PatchRadio::samplesRead)
     // An inverting converter in front of the radio: the reader conjugates what
     // it reads so the band is the right way round (PatchRadio::setConverter).
     std::atomic<bool> mirror{false};
@@ -190,6 +191,10 @@ std::uint64_t PatchRadio::blocksRead() const {
     return sh_->blocks.load(std::memory_order_relaxed);
 }
 
+std::uint64_t PatchRadio::samplesRead() const {
+    return sh_->samples.load(std::memory_order_relaxed);
+}
+
 namespace {
 
 void readerBody(const std::shared_ptr<PatchRadio::Shared>& shp) {
@@ -248,6 +253,7 @@ void readerBody(const std::shared_ptr<PatchRadio::Shared>& shp) {
         }
         produced += got;
         sh.blocks.fetch_add(1, std::memory_order_relaxed);
+        sh.samples.fetch_add(got, std::memory_order_relaxed);
 
         beat.beat("decode");
         sh.runner.process(buf.data(), got);

@@ -2113,8 +2113,21 @@ private:
         std::uint64_t accRead = 0, accDropped = 0, accAbsent = 0;
         double accSec = 0.0, lastMinuteS = 0.0;
         std::size_t accHigh = 0;
+        std::uint64_t windowMark = 0;             // a PATCH radio's samples-read count at the start of the stream window being timed (the receiver's slots use acc*)
     };
     std::array<RadioJournalSlot, kMaxReceivers> radioJournal_;
+    // A PATCH RADIO'S JOURNAL (design 55 row 1.1, 0.99.115): the same slot the receivers keep, one per open patch Radio part, keyed by node. Written and read on the engine's control
+    // thread only (patchReconcile, patchStopAll, radioReportsPass, radioReportsQuit); the reader thread's only part is PatchRadio's atomic sample count.
+    std::map<cascade::core::patch::NodeId, RadioJournalSlot> patchJournal_;
+    // A PATCH OPEN THAT HAS BEGUN (its `radio_open start` is written) AND HAS NOT YET HAD A RESULT, node -> the device key it was opened on (row 1.2): erased by whatever gives it its
+    // result (ok, a failure, or a `radio_close` carrying `ended`), so a result is never written twice.
+    std::map<cascade::core::patch::NodeId, std::string> patchOpenStarted_;
+    // The ledger refusal already told for each node (device key + the ledger's sentence), so a refusal that stands for many passes is one report.
+    std::map<cascade::core::patch::NodeId, std::string> patchLedgerReported_;
+    // ...and a refusal is told only once it has STOOD (kLedgerRefusalStandsS): a part that waits a moment for a radio the receiver is still opening, or lends over, is not refused
+    // in any sense the owner should read (tests/test_engine_api_radio_holder.cpp pins that no failed-open report is made for it). node -> (device key + sentence, engine clock first seen).
+    std::map<cascade::core::patch::NodeId, std::pair<std::string, double>> patchLedgerSeen_;
+    static constexpr double kLedgerRefusalStandsS = 10.0;
     // Seconds the pipeline was RUNNING in this minute (sampled by the pass), so a silent stream the user stopped inside the minute still counts.
     // On the heap: the Engine sits on a test's stack, and growing it by this much overflowed test_radio_reports_engine (0xC00000FD).
     struct RadioRun { double runningSec = 0.0, lastPassS = 0.0; };
@@ -2136,12 +2149,32 @@ private:
     void radioReportsQuit();                      // the first step of the teardown: closes, the session's end, the last bounded send
     void radioReportsScanLanded(bool native, bool soapy);   // a scan landed: radio_found for each radio the scan listed, and what it listed
     void reportFailedOpen(const std::string& kind, const std::string& args, const std::string& reason, cascade::core::radioreport::Trigger trigger,
-                          bool superseded, double requestRateHz, long long openMs, bool seriesRetry = false);
+                          bool superseded, double requestRateHz, long long openMs, bool seriesRetry = false, const char* reasonClassWord = nullptr);
     void journalOpenStart(const std::string& kind, const std::string& args, cascade::core::radioreport::Trigger trigger, double requestRateHz);
     void journalOpenOk(const std::string& kind, const std::string& args, cascade::core::radioreport::Trigger trigger, double requestRateHz, long long openMs);
     void journalSettingsAtOpen(const std::string& kind, const std::string& args);
     void journalOpenSuperseded(const std::string& kind, const std::string& args, cascade::core::radioreport::Trigger trigger, double requestRateHz, long long openMs);
-    void journalCloseEvent(const RadioJournalSlot& j, const char* cause, double now);   // one radio_close for the radio a slot held
+    // one radio_close for the radio a slot held; `ended` (design 55 row 1.2) is the contract's word for an open that STARTED and ended without an ok or a failure
+    void journalCloseEvent(const RadioJournalSlot& j, const char* cause, double now, const char* ended = nullptr);
+    // A radio_close for an open that never reached a slot (set aside, cancelled, discarded, refused): openSec 0, `cause` clean, `ended` the word. Written on the control thread.
+    void journalOpenEnded(const std::string& kind, const std::string& args, const char* cause, const char* ended);
+    // The events of an open that worked, shared by the receiver and the patch (the receiver's helpers assumed its slot): the ok, and the settings the radio opened with.
+    void journalOpenOkEvent(const cascade::core::radioreport::RadioIdentity& rid, cascade::core::radioreport::Trigger trigger, double requestRateHz, long long openMs,
+                            double centreHz, const std::string& firmware);
+    void journalSettingsEvent(const std::string& kind, const std::string& args, double rateHz, bool agcSupported, bool agc, const std::string& antenna, double centreHz);
+    // --- the patch Radio parts' side of the journal (engine_radio_reports.cpp) ---
+    // The firmware text a source handed over at open (the Airspy HF+ is the one driver that does), or "".
+    static std::string openFirmwareOf(const cascade::source::IqSource* src);
+    void patchJournalOpenBegins(cascade::core::patch::NodeId id, const std::string& deviceKey, double requestRateHz);
+    void patchJournalOpenEnded(cascade::core::patch::NodeId id, const char* cause, const char* ended);   // a started open that ends without ok or failure; once
+    void patchJournalOpenFailed(cascade::core::patch::NodeId id);          // the failure report is the result: the start is settled
+    void patchJournalOpened(cascade::core::patch::NodeId id, const std::string& deviceKey, double requestRateHz, long long openMs, const std::string& firmware,
+                            bool agcSupported, bool agc, const std::string& antenna, double rateHz, double centreHz);
+    void patchJournalClose(cascade::core::patch::NodeId id, const char* cause);   // the radio of this part closes; at most once per open
+    void patchJournalLedgerRefused(const cascade::core::patch::Node& n, const std::string& refusal, double requestRateHz);
+    void patchJournalNotRefused(cascade::core::patch::NodeId id) { patchLedgerReported_.erase(id); patchLedgerSeen_.erase(id); }
+    void patchJournalPass(double now, std::vector<std::string>& openKeys);   // stream windows and the no-samples look, once a pass
+    void patchJournalQuit();
     // The window is the minute's own: `beganS` is where the figures' marks began and `readNow` the source's read count at the close, so the
     // window's length and its figures share one origin (a radio opened inside the minute counts from its open).
     void journalStreamMinute(std::uint64_t samplesRead, std::uint64_t samplesDropped, std::uint64_t samplesAbsent, std::size_t ringHighWaterSamples,
@@ -2337,6 +2370,11 @@ private:
         std::unique_ptr<cascade::source::IqSource> src;
         std::string label;
         std::string error;
+        // WHAT THE WORKER LEARNT FOR THE REPORTS (design 55 row 1.1): how long the open took, the firmware the radio handed over (the Airspy HF+), and the figures the
+        // `radio_settings why=open` line carries (the receiver's come from its own members). Read on the control thread after the future is ready.
+        long long openMs = -1;
+        std::string antenna;
+        bool agcSupported = false, agc = false;
         // The crystal correction the worker applied before the first tune (0.99.56): in the radio (radioPpm) or by retuning
         // (softwarePpm, with the memo of that first tune so the view reads it back exactly).
         double radioPpm = 0.0;
