@@ -237,6 +237,88 @@ refuse('refuse-install-outcome-without-message-id', 'a random message id is requ
 refuse('refuse-install-outcome-bad-message-id', 'a message id that is not 16 lower-case hex characters', 'bad-field', inst({}, { messageId: 'NOT-HEX-AT-ALL!!' }));
 dropFx('drop-synthetic-install-outcome', 'the marker drops the installer\'s report too (a CI run of the installer is not a person)', inst({}, { synthetic: 1 }));
 
+// ---- design 55 (lane W): the facts that settle a fault, and the FoxSDR-made serial ------------------------------------------------
+// Every new key is an optional free word, number, boolean or scrubbed text (contract 2.1 and 3.x). The radio_fail ones are sent by an install
+// with Usage reporting OFF too. Names are valid-failfacts-* (not valid-radio-fail-*): the application's own test builds a message from every
+// valid-radio-fail-* fixture's inputs, and cannot yet produce these facts.
+const FACTS = {
+  step: 'first-request', winErr: 31, apiErr: 11, openTrace: 'claim:12 pipe-policy:3 first-request:5000', tuner: 'r820t2', onBus: true,
+  usbId: '0bda:2838', boundDriver: 'winusb', problem: 0, svcState: 'running', svcStart: 'auto', devCount: 1, heldBy: 'other-program',
+  usbLink: 'usb3', hubDepth: 2, ratesMin: 225001, ratesMax: 3200000, heldNotes: 'the driver said the tuner was busy', droppedLocal: 2,
+};
+valid('valid-failfacts-full', 'design 55 sections 2 and 4: a failure carrying every new fact (step, Windows and API error numbers, one-line open record, tuner, bus presence, USB id, bound driver, problem code, SDRplay service state, device count, holder kind, USB link and hub depth, listed rates, held notes, local losses)',
+  failMsg({ ...FACTS, reason: 'the radio did not answer the first request', reasonClass: 'timeout' }),
+  { canonical: failCanon({ ...FACTS, reason: 'the radio did not answer the first request', reasonClass: 'timeout' }) });
+const FX = 'FX-7K3M9Q2WXH4D';
+const FXKEY = `rtl-sdr:${FX}`;
+valid('valid-failfacts-anonymous-fx-serial', 'design 55 section 4 item 10: a failure from an install with Usage reporting OFF (no install id) for a radio FoxSDR made a serial for: the made serial travels in `serial` like a real one, and the key is built from it',
+  { schema: 2, kind: 'radio_fail', messageId: 'f00dfacecafe0126', t: 30, radioKey: FXKEY, body: { ...failBody, serial: FX, step: 'claim', winErr: 5, onBus: true, usbId: '0bda:2838', boundDriver: 'other', usbLink: 'usb2', hubDepth: 1, diagOn: false } },
+  { canonical: { schema: 2, kind: 'radio_fail', messageId: 'f00dfacecafe0126', t: 30, radioKey: FXKEY, body: { ...failCanonicalBody, serial: FX, step: 'claim', winErr: 5, onBus: true, usbId: '0bda:2838', boundDriver: 'other', usbLink: 'usb2', hubDepth: 1, diagOn: false } } });
+valid('valid-failfacts-identified-fx-serial', 'the same radio from an install with Usage reporting on: the made serial and an identified envelope',
+  { ...failMsg({ serial: FX, step: 'claim', winErr: 5 }), radioKey: FXKEY },
+  { canonical: { ...failCanon({ serial: FX, step: 'claim', winErr: 5 }), radioKey: FXKEY } });
+const failRefuse = (name, about, code, over) => refuse(name, about, code, failMsg(over));
+failRefuse('refuse-failfacts-usbid-shape', 'a USB id in the wrong shape (upper case, dash)', 'bad-field', { usbId: '0BDA-2838' });
+failRefuse('refuse-failfacts-usbid-too-long', 'a USB id that is a device path', 'bad-field', { usbId: 'usb\\vid_0bda&pid_2838' });
+failRefuse('refuse-failfacts-winerr-negative', 'a negative Windows error number', 'bad-field', { winErr: -1 });
+failRefuse('refuse-failfacts-winerr-text', 'a Windows error number given as text', 'bad-field', { winErr: '31' });
+failRefuse('refuse-failfacts-winerr-fraction', 'a Windows error number that is not a whole number', 'bad-field', { winErr: 31.5 });
+failRefuse('refuse-failfacts-word-upper-case', 'a word fact with an upper-case letter', 'bad-field', { boundDriver: 'WinUSB' });
+failRefuse('refuse-failfacts-word-too-long', 'a word fact of 25 characters (the most is 24)', 'bad-field', { step: 'a'.repeat(25) });
+failRefuse('refuse-failfacts-word-with-space', 'a word fact that is a sentence', 'bad-field', { heldBy: 'some other program' });
+failRefuse('refuse-failfacts-hubdepth-range', 'a hub depth of 8 (the most is 7)', 'bad-field', { hubDepth: 8 });
+failRefuse('refuse-failfacts-onbus-text', 'the bus fact is true or false, not a word', 'bad-field', { onBus: 'yes' });
+failRefuse('refuse-failfacts-devcount-negative', 'a negative device count', 'bad-field', { devCount: -1 });
+failRefuse('refuse-failfacts-opentrace-path', 'a Windows path in the one-line open record', 'path-in-text', { openTrace: 'loaded C:\\Users\\bob\\fx3.img' });
+failRefuse('refuse-failfacts-opentrace-too-long', 'an open record over 240 characters', 'bad-field', { openTrace: 'claim:1 '.repeat(31) });
+failRefuse('refuse-failfacts-heldnotes-path', 'a Windows path in the held driver notes', 'path-in-text', { heldNotes: 'opened C:\\Users\\bob\\x.cfg' });
+failRefuse('refuse-failfacts-heldnotes-address', 'an address in the held driver notes', 'address-in-text', { heldNotes: 'the radio at 10.20.30.40 did not answer' });
+failRefuse('refuse-failfacts-heldnotes-frequency', 'a hertz number in the held driver notes', 'frequency-in-text', { heldNotes: 'tuner locked at 98.6 MHz' });
+refuse('refuse-failfacts-opentrace-own-serial', 'the radio\'s own serial (a made one too) in the open record', 'serial-in-text', { ...failMsg({ serial: FX, openTrace: `opened ${FX} after 12 ms` }), radioKey: FXKEY });
+failRefuse('refuse-failfacts-droppedlocal-negative', 'a negative local loss count', 'bad-field', { droppedLocal: -3 });
+refuse('refuse-failfacts-forbidden-key', 'a fact named like a frequency is refused whole, however it is spelled', 'forbidden-field', failMsg({ usbHz: 1 }));
+refuse('refuse-failfacts-path-key', 'a fact named `path` is refused whole', 'forbidden-field', failMsg({ path: 'x' }));
+
+// journal kinds: one accept fixture each, carrying every new key of the kind
+valid('valid-radio-found-usable-facts', 'design 55 3.1 and 2.5: a scan line says who holds the radio and that it is new',
+  env('radio_found', 4, 2, { ...base, binding: 'usable', source: 'scan', usbId: '03eb:800c', usbHost: 'Intel USB 3.1 eXtensible Host Controller', boundDriver: 'winusb', seen: 'new', droppedLocal: 1 }));
+valid('valid-radio-open-ok-facts', 'design 55 2.2 to 2.9 and 3.3: a successful open with its one-line record, tuner, USB link, listed rates and the machine\'s load',
+  env('radio_open', 7, 6, { ...base, phase: 'ok', trigger: 'startup-restore', attempt: 1, openMs: 910, sampleRateSps: 768000, band: 'fm-broadcast',
+    openTrace: 'claim:12 firmware-load:340 api-open:90', tuner: 'r820t2', usbLink: 'usb3', hubDepth: 1, devCount: 1, ratesMin: 225001, ratesMax: 3200000, cpuLoadPct: 23, memFreeMb: 18400, droppedLocal: 0 }));
+valid('valid-radio-settings-facts', 'design 55 1.3 and 3.2: a coerced rate (asked for one, runs at another) and a refused command that says who asked and which side of the range',
+  env('radio_settings', 9, 8, { ...base, why: 'user', sampleRateSps: 768000, requestedSps: 750000, rateOutcome: 'coerced', refused: 'gain', refusedClass: 'range', askedBy: 'wheel', side: 'above', droppedLocal: 2 }));
+valid('valid-radio-stream-facts', 'design 55 1.4 and 1.5: when the first sample arrived and what the receiver was doing',
+  env('radio_stream', 10, 66, { ...base, windowSec: 60, samplesPerSec: 0, expectedSps: 768000, drops: 0, firstSampleMs: 1840, rxState: 'stopped', droppedLocal: 2 }));
+valid('valid-radio-close-facts', 'design 55 1.2: an open that started ends with a result',
+  env('radio_close', 14, 150, { ...base, cause: 'other', openSec: 0, ended: 'superseded', droppedLocal: 2 }));
+valid('valid-session-env-facts', 'design 55 3.3 and 3.4: power plan, USB selective suspend and the first-run probe facts',
+  env('session_env', 2, 1, { v: '0.99.115', os: 'Windows 10.0.22631', arch: 'x64', launches: 7, cpu: 'Intel Core i7-8700K', audioApi: 'wasapi', diagOn: false,
+    powerPlan: 'balanced', usbSuspend: true, sdrplayDll: true, sdrplaySvc: 'running', uhdRuntime: false, droppedLocal: 3 }, { radioKey: '' }));
+valid('valid-session-end-facts', 'design 55 1.7: the keyless kinds say the local losses too',
+  env('session_end', 21, 40, { v: '0.99.115', opened: false, scans: 1, openFailures: 0, sessionSec: 40, droppedLocal: 4 }, { radioKey: '' }));
+valid('valid-session-fault-facts', 'design 55 1.7: and session_fault',
+  env('session_fault', 22, 9, { v: '0.99.115', service: 'sdrplay', phase: 'gave-up', droppedLocal: 1 }, { radioKey: '' }));
+refuse('refuse-radio-found-usbid-shape', 'a scan line whose USB id is not four hex digits, a colon and four hex digits', 'bad-field',
+  env('radio_found', 4, 2, { ...base, binding: 'usable', source: 'scan', usbId: '03EB:800C' }));
+refuse('refuse-radio-found-seen-upper-case', 'a `seen` word in upper case', 'bad-field',
+  env('radio_found', 4, 2, { ...base, binding: 'usable', source: 'scan', seen: 'New' }));
+refuse('refuse-radio-open-opentrace-path', 'a path in the open record of a successful open', 'path-in-text',
+  env('radio_open', 7, 6, { ...base, phase: 'ok', trigger: 'startup-restore', attempt: 1, openTrace: 'loaded C:\\Users\\bob\\fw.img' }));
+refuse('refuse-radio-open-hubdepth-negative', 'a negative hub depth', 'bad-field',
+  env('radio_open', 7, 6, { ...base, phase: 'ok', trigger: 'startup-restore', attempt: 1, hubDepth: -1 }));
+refuse('refuse-radio-settings-rateoutcome-too-long', 'a rate outcome word of 25 characters', 'bad-field',
+  env('radio_settings', 9, 8, { ...base, why: 'open', rateOutcome: 'a'.repeat(25) }));
+refuse('refuse-radio-stream-rxstate-upper-case', 'a receiver state in upper case', 'bad-field',
+  env('radio_stream', 10, 66, { ...base, windowSec: 60, samplesPerSec: 1, drops: 0, rxState: 'Running' }));
+refuse('refuse-radio-stream-firstsample-negative', 'a negative time to first sample', 'bad-field',
+  env('radio_stream', 10, 66, { ...base, windowSec: 60, samplesPerSec: 1, drops: 0, firstSampleMs: -5 }));
+refuse('refuse-radio-close-ended-with-space', 'an `ended` that is a sentence', 'bad-field',
+  env('radio_close', 14, 150, { ...base, cause: 'user', openSec: 1, ended: 'it was superseded' }));
+refuse('refuse-session-env-powerplan-upper-case', 'a power plan word in upper case', 'bad-field',
+  env('session_env', 2, 1, { v: '0.99.115', os: 'Windows', arch: 'x64', launches: 1, cpu: 'x', audioApi: 'mme', diagOn: true, powerPlan: 'Balanced' }, { radioKey: '' }));
+refuse('refuse-session-env-sdrplaydll-text', 'a library fact given as text', 'bad-field',
+  env('session_env', 2, 1, { v: '0.99.115', os: 'Windows', arch: 'x64', launches: 1, cpu: 'x', audioApi: 'mme', diagOn: true, sdrplayDll: 'yes' }, { radioKey: '' }));
+
 const names = readdirSync(DIR).filter((n) => n.endsWith('.json')).sort();
 const lines = names.map((n) => {
   const text = readFileSync(join(DIR, n), 'utf8').replace(/\r\n/g, '\n');

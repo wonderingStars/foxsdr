@@ -31,12 +31,46 @@ const D = { name: 'driver', type: 'enum', list: 'drivers', req: true };
 const MODEL = { name: 'model', type: 'model', req: true };            // 1..32, unchanged by the Worker's scrubModel
 const SERIAL = { name: 'serial', type: 'serial', req: true };         // '' or ^[A-Za-z0-9._-]{1,40}$
 const VERSION_RE = '^[A-Za-z0-9._+ -]{1,48}$';
+// A free WORD (design 55, section 0): a new fact is a new KEY whose value is a lower-case word of this shape, never a new member of an
+// enum list (an unknown enum word refuses the whole message; a free word is stored as it is). The contract lists the words the
+// application sends today; the Worker and the site accept any word of the shape.
+const WORD_RE = '^[a-z0-9-]{1,24}$';
+const word = (name) => ({ name, type: 'str', lo: 1, hi: 24, re: WORD_RE });
+const USB_ID = { name: 'usbId', type: 'str', lo: 9, hi: 9, re: '^[0-9a-f]{4}:[0-9a-f]{4}$' };
+const DROPPED_LOCAL = { name: 'droppedLocal', type: 'int', lo: 0, hi: 1000000 };
 const COMMON = [
   D, MODEL, SERIAL,
   { name: 'v', type: 'str', lo: 1, hi: 48, req: true },
   { name: 'firmware', type: 'str', lo: 0, hi: 48, re: '^(?:[A-Za-z0-9._+ -]{1,48})?$' },
   { name: 'library', type: 'str', lo: 0, hi: 48, re: '^(?:[A-Za-z0-9._+ -]{1,48})?$' },
   { name: 'dropped', type: 'int', lo: 0, hi: 1000000 },
+  DROPPED_LOCAL,
+];
+
+// The facts a `radio_fail` may carry besides its own fields (contract 2.1; design 55 sections 2 and 4). Every one is optional, none is
+// a member of an enum list, and the same table is read by the Worker (radio-reports.js) and, as `failFacts` of the JSON copy, by the site.
+// A radio_fail is sent by an install with Usage reporting OFF too, so every fact here is class R (the radio, its driver and USB link,
+// FoxSDR) or class M (the machine, not personal): never a name, a path, an address, another device or a port location.
+export const FAIL_FACTS = [
+  word('step'),                                                  // the step of the open that failed
+  { name: 'winErr', type: 'int', lo: 0, hi: 4294967295 },        // the Windows error number of that step
+  { name: 'apiErr', type: 'int', lo: 0, hi: 1000000 },           // the vendor API's own error number (SDRplay)
+  { name: 'openTrace', type: 'text', lo: 1, hi: 240 },           // one line of step:ms pairs
+  word('tuner'),                                                 // the RTL-SDR tuner chip
+  { name: 'onBus', type: 'bool' },                               // the radio is on the USB bus at the moment of the failure
+  USB_ID,
+  word('boundDriver'),                                           // which kind of driver holds it
+  { name: 'problem', type: 'int', lo: 0, hi: 255 },              // Windows' device problem code
+  word('svcState'),                                              // the SDRplay service state
+  word('svcStart'),                                              // the SDRplay service start type
+  { name: 'devCount', type: 'int', lo: 0, hi: 64 },              // devices the driver listed
+  word('heldBy'),                                                // the kind of program holding a busy radio
+  word('usbLink'),                                               // usb2 / usb3 / unknown
+  { name: 'hubDepth', type: 'int', lo: 0, hi: 7 },
+  { name: 'ratesMin', type: 'int', lo: 0, hi: 1000000000 },      // the lowest and highest sample rate the driver listed
+  { name: 'ratesMax', type: 'int', lo: 0, hi: 1000000000 },
+  { name: 'heldNotes', type: 'text', lo: 1, hi: 240 },           // driver notes held during the failed open
+  DROPPED_LOCAL,
 ];
 
 export const KIND_SPECS = {
@@ -45,8 +79,10 @@ export const KIND_SPECS = {
     maxBytes: 4096, radio: true, fields: [...COMMON,
       { name: 'binding', type: 'enum', values: ['usable', 'wrong-driver', 'vendor-missing', 'not-visible', 'no-device', 'not-checked'], req: true },
       { name: 'source', type: 'enum', values: ['scan', 'first-run-check', 'hotplug'], req: true },
-      { name: 'usbId', type: 'str', lo: 9, hi: 9, re: '^[0-9a-f]{4}:[0-9a-f]{4}$' },
+      USB_ID,
       { name: 'usbHost', type: 'text', lo: 1, hi: 64 },
+      word('boundDriver'),   // which kind of driver holds the radio: winusb, vendor, tv, none, other, problem
+      word('seen'),          // new, changed, gone: a scan line is written only for a radio that is new or changed since the last scan of the session
     ],
   },
   // An open that began (phase start) or succeeded (phase ok). A failed open is radio_fail.
@@ -58,6 +94,15 @@ export const KIND_SPECS = {
       { name: 'openMs', type: 'int', lo: 0, hi: 3600000 },
       { name: 'sampleRateSps', type: 'int', lo: 0, hi: 1000000000 },
       { name: 'band', type: 'enum', list: 'bands' },
+      { name: 'openTrace', type: 'text', lo: 1, hi: 240 },   // with `ok`: one line of step:ms pairs
+      word('tuner'),
+      word('usbLink'),
+      { name: 'hubDepth', type: 'int', lo: 0, hi: 7 },
+      { name: 'devCount', type: 'int', lo: 0, hi: 64 },
+      { name: 'ratesMin', type: 'int', lo: 0, hi: 1000000000 },
+      { name: 'ratesMax', type: 'int', lo: 0, hi: 1000000000 },
+      { name: 'cpuLoadPct', type: 'int', lo: 0, hi: 100 },     // with `ok`: the machine at the moment the radio opened
+      { name: 'memFreeMb', type: 'int', lo: 0, hi: 4194304 },
     ],
   },
   // The settings applied to an open radio (or one the radio refused).
@@ -77,6 +122,10 @@ export const KIND_SPECS = {
       { name: 'refused', type: 'enum', values: ['rate', 'bandwidth', 'gain', 'ppm', 'bias', 'antenna', 'direct', 'decimation', 'frequency', 'other'] },
       { name: 'refusedClass', type: 'enum', values: ['radio', 'range'] },
       { name: 'reason', type: 'text', lo: 1, hi: 200 },
+      { name: 'requestedSps', type: 'int', lo: 0, hi: 1000000000 },   // the rate asked for when the radio runs at another (sampleRateSps is the rate it runs at)
+      word('rateOutcome'),   // coerced or refused
+      word('askedBy'),       // who asked for a refused setting: typed, wheel, preset, scanner, plugin, restore, api, other
+      word('side'),          // below, above or inside the radio's range (never the number)
     ],
   },
   // Stream health over a window, and what is attached to the radio.
@@ -95,6 +144,8 @@ export const KIND_SPECS = {
       { name: 'plugins', type: 'arr', max: 16, item: { type: 'str', lo: 1, hi: 48, re: '^[a-z0-9._-]{1,48}$' } },
       { name: 'pluginFaults', type: 'int', lo: 0, hi: 1000000 },
       { name: 'note', type: 'enum', values: ['', 'sounds-wrong', 'audio-silent', 'audio-clipping', 'nothing-decoded'] },
+      { name: 'firstSampleMs', type: 'int', lo: 0, hi: 3600000 },   // ms from open ok to the first sample; absent when none has arrived
+      word('rxState'),   // running, stopped, siggen, paused
     ],
   },
   // A recovery: a reopen, a restart of the stream, a vendor-call retry... (`what` is the application's own recovered word).
@@ -114,6 +165,7 @@ export const KIND_SPECS = {
       { name: 'cause', type: 'enum', values: ['user', 'switch-radio', 'quit', 'died', 'unplugged', 'fault', 'error', 'other'], req: true },
       { name: 'openSec', type: 'int', lo: 0, hi: 2592000, req: true },
       { name: 'reason', type: 'text', lo: 1, hi: 400 },
+      word('ended'),   // how an open that started ended: superseded, quit, cancelled, node-changed, ledger-refused
     ],
   },
   // Once a session: the machine around the radios. No radio key.
@@ -138,6 +190,12 @@ export const KIND_SPECS = {
       { name: 'displayScalePct', type: 'arr', max: 8, item: { type: 'int', lo: 25, hi: 1000 } },
       { name: 'diagOn', type: 'bool', req: true },
       { name: 'dropped', type: 'int', lo: 0, hi: 1000000 },
+      DROPPED_LOCAL,
+      word('powerPlan'),     // balanced, high, saver, other
+      { name: 'usbSuspend', type: 'bool' },   // USB selective suspend is on
+      { name: 'sdrplayDll', type: 'bool' },   // the SDRplay API library is installed
+      word('sdrplaySvc'),    // the SDRplay service state (the words of `svcState`)
+      { name: 'uhdRuntime', type: 'bool' },   // the UHD runtime is installed
     ],
   },
   // Once a session, at quit, when no radio was ever opened (L1): what the scan listed (models only), how many scans landed, how many opens failed.
@@ -151,6 +209,7 @@ export const KIND_SPECS = {
       { name: 'listed', type: 'arr', max: 8, item: { type: 'model', lo: 1, hi: 32 } },
       { name: 'sessionSec', type: 'int', lo: 0, hi: 2592000, req: true },
       { name: 'dropped', type: 'int', lo: 0, hi: 1000000 },
+      DROPPED_LOCAL,
     ],
   },
   // A fault of something the radios depend on that is not one radio (the SDRplay API service not running), with no radio open to carry it.
@@ -163,6 +222,7 @@ export const KIND_SPECS = {
       { name: 'reasonClass', type: 'enum', list: 'reasonClasses' },
       { name: 'reason', type: 'text', lo: 1, hi: 400 },
       { name: 'dropped', type: 'int', lo: 0, hi: 1000000 },
+      DROPPED_LOCAL,
     ],
   },
 };
@@ -171,4 +231,4 @@ export const KIND_SPECS = {
 export const BEAT_MAX_RADIOS = 8;
 export const BEAT_KEY_RE = '^[a-z0-9-]{0,40}:(?:-|[A-Za-z0-9._-]{1,40})$';
 
-export const SPEC = { schema: 2, lists: LISTS, kinds: KIND_SPECS, beat: { maxRadios: BEAT_MAX_RADIOS, keyRe: BEAT_KEY_RE } };
+export const SPEC = { schema: 2, lists: LISTS, kinds: KIND_SPECS, failFacts: FAIL_FACTS, beat: { maxRadios: BEAT_MAX_RADIOS, keyRe: BEAT_KEY_RE } };

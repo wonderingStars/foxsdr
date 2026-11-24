@@ -1,0 +1,32 @@
+{
+  "name": "valid-radio-settings-facts",
+  "about": "design 55 1.3 and 3.2: a coerced rate (asked for one, runs at another) and a refused command that says who asked and which side of the range",
+  "expect": "accept",
+  "status": 204,
+  "request": {
+    "schema": 2,
+    "kind": "radio_settings",
+    "installId": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "sessionId": "0123456789abcdef",
+    "seq": 9,
+    "t": 8,
+    "radioKey": "airspy-hf:HF0001A2",
+    "body": {
+      "driver": "airspyhf",
+      "model": "Airspy HF+",
+      "serial": "HF0001A2",
+      "firmware": "3.1.0",
+      "library": "libairspyhf 1.6.8",
+      "v": "0.99.109",
+      "why": "user",
+      "sampleRateSps": 768000,
+      "requestedSps": 750000,
+      "rateOutcome": "coerced",
+      "refused": "gain",
+      "refusedClass": "range",
+      "askedBy": "wheel",
+      "side": "above",
+      "droppedLocal": 2
+    }
+  }
+}

@@ -142,6 +142,12 @@
      "hi": 1000000
     },
     {
+     "name": "droppedLocal",
+     "type": "int",
+     "lo": 0,
+     "hi": 1000000
+    },
+    {
      "name": "binding",
      "type": "enum",
      "values": [
@@ -176,6 +182,20 @@
      "type": "text",
      "lo": 1,
      "hi": 64
+    },
+    {
+     "name": "boundDriver",
+     "type": "str",
+     "lo": 1,
+     "hi": 24,
+     "re": "^[a-z0-9-]{1,24}$"
+    },
+    {
+     "name": "seen",
+     "type": "str",
+     "lo": 1,
+     "hi": 24,
+     "re": "^[a-z0-9-]{1,24}$"
     }
    ]
   },
@@ -227,6 +247,12 @@
      "hi": 1000000
     },
     {
+     "name": "droppedLocal",
+     "type": "int",
+     "lo": 0,
+     "hi": 1000000
+    },
+    {
      "name": "phase",
      "type": "enum",
      "values": [
@@ -264,6 +290,62 @@
      "name": "band",
      "type": "enum",
      "list": "bands"
+    },
+    {
+     "name": "openTrace",
+     "type": "text",
+     "lo": 1,
+     "hi": 240
+    },
+    {
+     "name": "tuner",
+     "type": "str",
+     "lo": 1,
+     "hi": 24,
+     "re": "^[a-z0-9-]{1,24}$"
+    },
+    {
+     "name": "usbLink",
+     "type": "str",
+     "lo": 1,
+     "hi": 24,
+     "re": "^[a-z0-9-]{1,24}$"
+    },
+    {
+     "name": "hubDepth",
+     "type": "int",
+     "lo": 0,
+     "hi": 7
+    },
+    {
+     "name": "devCount",
+     "type": "int",
+     "lo": 0,
+     "hi": 64
+    },
+    {
+     "name": "ratesMin",
+     "type": "int",
+     "lo": 0,
+     "hi": 1000000000
+    },
+    {
+     "name": "ratesMax",
+     "type": "int",
+     "lo": 0,
+     "hi": 1000000000
+    },
+    {
+     "name": "cpuLoadPct",
+     "type": "int",
+     "lo": 0,
+     "hi": 100
+    },
+    {
+     "name": "memFreeMb",
+     "type": "int",
+     "lo": 0,
+     "hi": 4194304
     }
    ]
   },
@@ -310,6 +392,12 @@
     },
     {
      "name": "dropped",
+     "type": "int",
+     "lo": 0,
+     "hi": 1000000
+    },
+    {
+     "name": "droppedLocal",
      "type": "int",
      "lo": 0,
      "hi": 1000000
@@ -418,6 +506,33 @@
      "type": "text",
      "lo": 1,
      "hi": 200
+    },
+    {
+     "name": "requestedSps",
+     "type": "int",
+     "lo": 0,
+     "hi": 1000000000
+    },
+    {
+     "name": "rateOutcome",
+     "type": "str",
+     "lo": 1,
+     "hi": 24,
+     "re": "^[a-z0-9-]{1,24}$"
+    },
+    {
+     "name": "askedBy",
+     "type": "str",
+     "lo": 1,
+     "hi": 24,
+     "re": "^[a-z0-9-]{1,24}$"
+    },
+    {
+     "name": "side",
+     "type": "str",
+     "lo": 1,
+     "hi": 24,
+     "re": "^[a-z0-9-]{1,24}$"
     }
    ]
   },
@@ -464,6 +579,12 @@
     },
     {
      "name": "dropped",
+     "type": "int",
+     "lo": 0,
+     "hi": 1000000
+    },
+    {
+     "name": "droppedLocal",
      "type": "int",
      "lo": 0,
      "hi": 1000000
@@ -563,6 +684,19 @@
       "audio-clipping",
       "nothing-decoded"
      ]
+    },
+    {
+     "name": "firstSampleMs",
+     "type": "int",
+     "lo": 0,
+     "hi": 3600000
+    },
+    {
+     "name": "rxState",
+     "type": "str",
+     "lo": 1,
+     "hi": 24,
+     "re": "^[a-z0-9-]{1,24}$"
     }
    ]
   },
@@ -609,6 +743,12 @@
     },
     {
      "name": "dropped",
+     "type": "int",
+     "lo": 0,
+     "hi": 1000000
+    },
+    {
+     "name": "droppedLocal",
      "type": "int",
      "lo": 0,
      "hi": 1000000
@@ -706,6 +846,12 @@
      "hi": 1000000
     },
     {
+     "name": "droppedLocal",
+     "type": "int",
+     "lo": 0,
+     "hi": 1000000
+    },
+    {
      "name": "cause",
      "type": "enum",
      "values": [
@@ -732,6 +878,13 @@
      "type": "text",
      "lo": 1,
      "hi": 400
+    },
+    {
+     "name": "ended",
+     "type": "str",
+     "lo": 1,
+     "hi": 24,
+     "re": "^[a-z0-9-]{1,24}$"
     }
    ]
   },
@@ -861,6 +1014,38 @@
      "type": "int",
      "lo": 0,
      "hi": 1000000
+    },
+    {
+     "name": "droppedLocal",
+     "type": "int",
+     "lo": 0,
+     "hi": 1000000
+    },
+    {
+     "name": "powerPlan",
+     "type": "str",
+     "lo": 1,
+     "hi": 24,
+     "re": "^[a-z0-9-]{1,24}$"
+    },
+    {
+     "name": "usbSuspend",
+     "type": "bool"
+    },
+    {
+     "name": "sdrplayDll",
+     "type": "bool"
+    },
+    {
+     "name": "sdrplaySvc",
+     "type": "str",
+     "lo": 1,
+     "hi": 24,
+     "re": "^[a-z0-9-]{1,24}$"
+    },
+    {
+     "name": "uhdRuntime",
+     "type": "bool"
     }
    ]
   },
@@ -916,6 +1101,12 @@
      "type": "int",
      "lo": 0,
      "hi": 1000000
+    },
+    {
+     "name": "droppedLocal",
+     "type": "int",
+     "lo": 0,
+     "hi": 1000000
     }
    ]
   },
@@ -965,10 +1156,138 @@
      "type": "int",
      "lo": 0,
      "hi": 1000000
+    },
+    {
+     "name": "droppedLocal",
+     "type": "int",
+     "lo": 0,
+     "hi": 1000000
     }
    ]
   }
  },
+ "failFacts": [
+  {
+   "name": "step",
+   "type": "str",
+   "lo": 1,
+   "hi": 24,
+   "re": "^[a-z0-9-]{1,24}$"
+  },
+  {
+   "name": "winErr",
+   "type": "int",
+   "lo": 0,
+   "hi": 4294967295
+  },
+  {
+   "name": "apiErr",
+   "type": "int",
+   "lo": 0,
+   "hi": 1000000
+  },
+  {
+   "name": "openTrace",
+   "type": "text",
+   "lo": 1,
+   "hi": 240
+  },
+  {
+   "name": "tuner",
+   "type": "str",
+   "lo": 1,
+   "hi": 24,
+   "re": "^[a-z0-9-]{1,24}$"
+  },
+  {
+   "name": "onBus",
+   "type": "bool"
+  },
+  {
+   "name": "usbId",
+   "type": "str",
+   "lo": 9,
+   "hi": 9,
+   "re": "^[0-9a-f]{4}:[0-9a-f]{4}$"
+  },
+  {
+   "name": "boundDriver",
+   "type": "str",
+   "lo": 1,
+   "hi": 24,
+   "re": "^[a-z0-9-]{1,24}$"
+  },
+  {
+   "name": "problem",
+   "type": "int",
+   "lo": 0,
+   "hi": 255
+  },
+  {
+   "name": "svcState",
+   "type": "str",
+   "lo": 1,
+   "hi": 24,
+   "re": "^[a-z0-9-]{1,24}$"
+  },
+  {
+   "name": "svcStart",
+   "type": "str",
+   "lo": 1,
+   "hi": 24,
+   "re": "^[a-z0-9-]{1,24}$"
+  },
+  {
+   "name": "devCount",
+   "type": "int",
+   "lo": 0,
+   "hi": 64
+  },
+  {
+   "name": "heldBy",
+   "type": "str",
+   "lo": 1,
+   "hi": 24,
+   "re": "^[a-z0-9-]{1,24}$"
+  },
+  {
+   "name": "usbLink",
+   "type": "str",
+   "lo": 1,
+   "hi": 24,
+   "re": "^[a-z0-9-]{1,24}$"
+  },
+  {
+   "name": "hubDepth",
+   "type": "int",
+   "lo": 0,
+   "hi": 7
+  },
+  {
+   "name": "ratesMin",
+   "type": "int",
+   "lo": 0,
+   "hi": 1000000000
+  },
+  {
+   "name": "ratesMax",
+   "type": "int",
+   "lo": 0,
+   "hi": 1000000000
+  },
+  {
+   "name": "heldNotes",
+   "type": "text",
+   "lo": 1,
+   "hi": 240
+  },
+  {
+   "name": "droppedLocal",
+   "type": "int",
+   "lo": 0,
+   "hi": 1000000
+  }
+ ],
  "beat": {
   "maxRadios": 8,
   "keyRe": "^[a-z0-9-]{0,40}:(?:-|[A-Za-z0-9._-]{1,40})$"

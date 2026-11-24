@@ -1,0 +1,21 @@
+{
+  "name": "valid-session-fault-facts",
+  "about": "design 55 1.7: and session_fault",
+  "expect": "accept",
+  "status": 204,
+  "request": {
+    "schema": 2,
+    "kind": "session_fault",
+    "installId": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "sessionId": "0123456789abcdef",
+    "seq": 22,
+    "t": 9,
+    "radioKey": "",
+    "body": {
+      "v": "0.99.115",
+      "service": "sdrplay",
+      "phase": "gave-up",
+      "droppedLocal": 1
+    }
+  }
+}

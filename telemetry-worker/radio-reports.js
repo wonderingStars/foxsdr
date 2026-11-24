@@ -7,7 +7,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import { BEAT_KEY_RE, BEAT_MAX_RADIOS, KIND_SPECS, LISTS } from './radio-journal-spec.js';
+import { BEAT_KEY_RE, BEAT_MAX_RADIOS, FAIL_FACTS, KIND_SPECS, LISTS } from './radio-journal-spec.js';
 
 export const SCHEMA = 2;
 export const MAX_RADIO_FAIL_BODY = 16384;
@@ -168,6 +168,9 @@ function valueOk(f, v, ctx) {
   }
 }
 
+// One optional fact of a radio_fail (FAIL_FACTS): absent is fine, present must fit its field.
+const factOk = (f, v, ctx) => v === undefined || valueOk(f, v, ctx);
+
 // `msg` is the parsed JSON. `opts.scrubModel` is worker.js's scrubModel. Returns { ok: true, kind, canonical }
 // or { ok: false, code }. The caller has already enforced the size limit and parsed the JSON.
 export function validateRadioMessage(msg, opts) {
@@ -261,7 +264,12 @@ function validateRadioFail(msg, body, opts, anonymous) {
   if (body.ch !== undefined && !LISTS.channels.includes(body.ch)) { return refuse('bad-field'); }
   if (body.uch !== undefined && !LISTS.updateChannels.includes(body.uch)) { return refuse('bad-field'); }
   if (msg.radioKey !== radioKey(body.model, body.serial)) { return refuse('key-mismatch'); }
-  for (const text of [body.model, body.reason, ...body.logLines, body.firmware || '', body.library || '']) {
+  // The facts of FAIL_FACTS (contract 2.1): optional, each checked against the table; the free-text ones go through the same text rules as `reason`.
+  const ctx = { texts: [], scrubModel: opts.scrubModel };
+  for (const f of FAIL_FACTS) {
+    if (!factOk(f, body[f.name], ctx)) { return refuse('bad-field'); }
+  }
+  for (const text of [body.model, body.reason, ...body.logLines, body.firmware || '', body.library || '', ...ctx.texts]) {
     const code = textCode(text, body.serial);
     if (code) { return refuse(code); }
   }
@@ -272,6 +280,9 @@ function validateRadioFail(msg, body, opts, anonymous) {
   };
   for (const f of ['openMs', 'sampleRateSps', 'superseded', 'dropped']) {
     if (body[f] !== undefined) { out[f] = body[f]; }
+  }
+  for (const f of FAIL_FACTS) {
+    if (body[f.name] !== undefined) { out[f.name] = body[f.name]; }
   }
   Object.assign(out, {
     diagOn: body.diagOn, logLines: body.logLines.slice(), v: body.v, ch: body.ch || '', uch: body.uch || '',
