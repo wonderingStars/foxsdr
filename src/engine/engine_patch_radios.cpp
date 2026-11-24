@@ -186,6 +186,7 @@ void Engine::rebuildDeviceLedger() {
     SlotScope firstRadio(this, 0);
     deviceLedger_.clear();
     patchLedgerRefusal_.clear();
+    patchLedgerHeld_.clear();
     for (std::size_t slot = 0; slot < receivers_.size(); ++slot) {
         if (!receivers_[slot]) { continue; }
         std::string key;
@@ -241,7 +242,10 @@ void Engine::rebuildDeviceLedger() {
         if (n.kind != pc::NodeKind::Radio || n.device.empty()) { continue; }
         const bool open = (patchRunning_ && n.on) || patchRadios_.count(n.id) != 0 || patchRadioPending_.count(n.id) != 0;
         const DeviceLedger::Claim c = deviceLedger_.claim(n.device, DeviceHolder::patchNode(n.id), open);
-        if (!c.granted()) { patchLedgerRefusal_[n.id] = c.refusal; }
+        if (!c.granted()) {
+            patchLedgerRefusal_[n.id] = c.refusal;
+            if (c.verdict == DeviceLedger::Verdict::Held) { patchLedgerHeld_[n.id] = c.holder; }   // (the reports tell only this kind: a radio another holder has)
+        }
     }
 }
 
@@ -911,6 +915,7 @@ void Engine::patchStopAll(bool restoreMain) {
             std::vector<pc::NodeId> journalled;
             for (const auto& e : patchJournal_) { journalled.push_back(e.first); }
             for (const pc::NodeId jid : journalled) { patchJournalClose(jid, restoreMain ? "user" : "quit"); }
+            patchJournalForgetRefusals();   // a stopped patch's timers and marks end with it: the next START is judged afresh
         }
         for (auto& [id, radio] : patchRadios_) {
             (void)id;
@@ -1156,6 +1161,8 @@ void Engine::pumpPatch() {
     syncPatchGraphVersion();
     if (!patchPageOpen_) {
         patchLedgerRefusal_.clear();   // nothing is judged while the page is closed
+        patchLedgerHeld_.clear();
+        patchJournalForgetRefusals();   // ...and no old timer or "already told" mark outlives the view
         // CLOSING THE PAGE STOPS THE PATCH. The page took the radios over when it opened, so handing them back when
         // it closes is the only symmetric answer - and a patch still playing from a window you have closed is a
         // receiver whose controls you cannot find. SINCE 0.99.40 "CLOSED" IS "THE RECEIVER VIEW WAS CHOSEN": the

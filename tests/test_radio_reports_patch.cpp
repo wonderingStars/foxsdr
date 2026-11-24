@@ -6,15 +6,17 @@
 //        a patch part that fails: radio_open start, then radio_fail; no ok, no close
 //        stop the patch twice, quit with a patch radio open, hand the radio from a patch part to a receiver: ONE close per open, no stream after a close
 //        Usage reporting OFF: none of the journal events is queued; the failure still is
-//   1.2  `radio_close` carrying `ended`: `node-changed` (a part changed, switched off, or its patch stopped while the worker opened), `ledger-refused` (with a `radio_fail` of class
-//        busy), and the receiver's `superseded` (set aside by a newer open) and `quit` (in flight at quit); `cancelled` (rtl_tcp) is in tests/test_radio_reports_engine.cpp, which
-//        has the stand-in server. Each: exactly ONE result for the start.
+//   1.2  `radio_close` carrying `ended`: `node-changed` (a part changed, switched off, or its patch stopped while the worker opened), and the receiver's `superseded` (set aside by a
+//        newer open), `quit` (in flight at quit, staged or not) and `slot-removed` (its slot removed); `cancelled` (rtl_tcp) is in tests/test_radio_reports_engine.cpp, which has the
+//        stand-in server. A patch part whose radio another holder has is told by its `radio_fail` (class busy) ALONE, after ten seconds, only with Usage reporting ON, and never
+//        for the radio LIMIT. Each: exactly ONE result for the start.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -34,6 +36,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/app_commands.hpp"
 #include "core/patch_devices.hpp"
 #include "core/patch_graph.hpp"
 #include "core/radio_report.hpp"
@@ -95,6 +98,26 @@ struct AppWindowTestAccess {
     // The engine's clock moved on, as if the session were this many seconds older (a stream window is a minute long).
     static void ageClock(Engine& e, int seconds) { e.clockOrigin_ -= std::chrono::seconds(seconds); }
     static void quit(Engine& e) { e.radioReportsQuit(); }
+    static void setPageOpen(Engine& e, bool open) { e.patchPageOpen_ = open; }
+    // What the ledger refused for the parts: all of them, and the ones another holder has (a refusal for the radio LIMIT is the difference).
+    static std::size_t ledgerRefusals(const Engine& e) { return e.patchLedgerRefusal_.size(); }
+    static std::size_t ledgerHeld(const Engine& e) {
+        std::size_t n = 0;
+        for (const auto& r : e.patchLedgerRefusal_) { if (r.second.rfind("in use by", 0) == 0) { ++n; } }   // (the limit's sentence does not begin so)
+        return n;
+    }
+    static std::uint64_t openFailures(const Engine& e) { return e.radioOpenFailures_; }
+    // A second receiver slot (a test radio on the generator), an open launched on it, and its removal (RADIO_REMOVE's own call).
+    static bool addSecondRadio(Engine& e, int number = 2) { return e.applyCommand(cascade::core::cmd::makeInt(FOXAPI_OP_RADIO_ADD, number, 0)).status == FOXAPI_OK; }
+    static void launchOpenOnSlot(Engine& e, std::size_t slot, const std::string& kind, const std::string& args) {
+        Engine::RadioWork work(e, slot);
+        cascade::engine::DeviceOpenResult r;
+        r.kind = kind;
+        r.args = args;
+        e.launchDeviceOpen(std::move(r), "test radio");
+    }
+    static void removeSlot(Engine& e, std::size_t slot) { e.removeReceiverSlot(slot); }
+    static bool slotOpenPending(const Engine& e, std::size_t slot) { return e.receivers_[slot] != nullptr && e.receivers_[slot]->deviceOpenPending_; }
 };
 }  // namespace cascade::gui
 
@@ -414,7 +437,7 @@ void testTheRadioHandedFromAPatchPartToAReceiver() {
 }
 
 void testUsageOffQueuesNoJournalButTheFailureStays() {
-    std::printf("  Usage reporting OFF: no journal event is queued for a patch part; its failures (and the ledger's) still are\n");
+    std::printf("  Usage reporting OFF: nothing this lane added is queued or counted (no journal event, no ledger report); the open's own failure still is\n");
     World w("off", /*usageOn=*/false);
     std::uint32_t part = 0;
     CHECK(w.openPart(kKey1, part));
@@ -423,21 +446,24 @@ void testUsageOffQueuesNoJournalButTheFailureStays() {
     (void)twin;
     const std::uint32_t bad = Access::addPart(*w.eng, kKeyFail, true);
     (void)bad;
+    CHECK(w.passUntil([&] { return !ofKind(w.q(), "radio_fail").empty(); }));
     w.passes(3);
-    Access::ageClock(*w.eng, 20);   // the refusal has stood
-    CHECK(w.passUntil([&] { return ofKind(w.q(), "radio_fail").size() >= 2u; }));
+    CHECK(Access::ledgerHeld(*w.eng) == 1u);   // the refusal is there...
+    const std::uint64_t failuresBefore = Access::openFailures(*w.eng);
+    Access::ageClock(*w.eng, 20);   // ...and has stood far longer than the time it takes to be told
+    w.passes(8);
+    CHECK(Access::openFailures(*w.eng) == failuresBefore);   // ...and raised no failure count
     Access::setPatchRunning(*w.eng, false);
     w.passes(4);
     const std::vector<json> q = w.q();
     for (const char* kind : {"radio_open", "radio_settings", "radio_stream", "radio_close"}) { CHECK(ofKind(q, kind).empty()); }
     const std::vector<json> fails = ofKind(q, "radio_fail");
-    CHECK(fails.size() == 2);
-    std::set<std::string> classes;
+    CHECK(fails.size() == 1);   // the part that would not open: the failure that is sent with Usage OFF; the ledger's refusal is NOT sent
     for (const json& f : fails) {
         CHECK(f["body"]["trigger"] == "patch-radio");
-        classes.insert(f["body"]["reasonClass"].get<std::string>());
+        CHECK(keyEndsWith(f, "00000009"));
     }
-    CHECK(classes == (std::set<std::string>{"busy"}));
+    CHECK(Access::openFailures(*w.eng) == 1u);
 }
 
 // ---- 1.2 ------------------------------------------------------------------------------------------------------------------------------------------
@@ -500,7 +526,7 @@ void testNodeChangedWhileTheWorkerOpened() {
 }
 
 void testLedgerRefused() {
-    std::printf("  ended=ledger-refused: a second part for a radio another part holds: a start, a radio_fail of class busy, the result; once\n");
+    std::printf("  a second part for a radio another part holds: a start and ONE result, the radio_fail of class busy; once\n");
     World w("ledger");
     std::uint32_t part = 0;
     CHECK(w.openPart(kKey1, part));   // the first part opens the radio
@@ -513,10 +539,11 @@ void testLedgerRefused() {
     w.passes(8);   // the refusal stands for many passes and is told once
     const std::vector<json> q = w.q();
     const std::vector<std::string> st = story(q, "00000001");
-    // two starts (one for each part); the open part's ok and settings; the refused part's close
+    // two starts (one for each part); the open part's ok and settings; the refused part's start has the radio_fail as its one result and no close of its own
     CHECK(countOf(st, "open:start") == 2);
     CHECK(countOf(st, "open:ok") == 1);
-    CHECK(countOf(st, "close:user/ledger-refused") == 1);
+    for (const std::string& word : st) { CHECK(word.find("ledger-refused") == std::string::npos); }
+    CHECK(resultsOfStarts(q, "00000001") == startsOf(q, "00000001"));
     const std::vector<json> fails = ofKind(q, "radio_fail");
     CHECK(fails.size() == 1);
     if (!fails.empty()) {
@@ -524,6 +551,125 @@ void testLedgerRefused() {
         CHECK(fails[0]["body"]["trigger"] == "patch-radio");
     }
     keep(q);
+}
+
+// THE LIMIT IS NOT A FAILURE OF THE RADIO: a part that names a FREE radio and is refused only because the limit of open radios is reached writes no radio event, however long it stands.
+void testLedgerLimitRefusalIsNoFailure() {
+    std::printf("  the radio limit refuses a part naming a free radio: no radio_fail and no failure count, however long it stands\n");
+    World w("limit");
+    // eight radios open in total is the limit: the first radio and seven test radios on the generator fill it, and a patch part naming a FREE radio is then refused for the limit alone
+    for (int number = 2; number <= 8; ++number) { CHECK(Access::addSecondRadio(*w.eng, number)); }
+    (void)Access::addPart(*w.eng, kKey1, true);
+    Access::setPatchRunning(*w.eng, true);
+    CHECK(w.passUntil([&] { return Access::ledgerRefusals(*w.eng) >= 1u; }, 15000));
+    w.passes(4);
+    CHECK(Access::ledgerRefusals(*w.eng) >= 1u);   // a part is refused...
+    CHECK(Access::ledgerHeld(*w.eng) == 0u);       // ...for the limit: no other holder has its radio
+    CHECK(Access::patchRadiosOpen(*w.eng) == 0u);
+    Access::ageClock(*w.eng, 30);
+    w.passes(10);
+    const std::vector<json> q = w.q();
+    CHECK(ofKind(q, "radio_fail").empty());
+    CHECK(Access::openFailures(*w.eng) == 0u);
+    // every start of the story belongs to a radio that opened: no start without an ok
+    std::size_t starts = 0, oks = 0;
+    for (const json& m : ofKind(q, "radio_open")) { (m["body"]["phase"] == "start" ? starts : oks) += 1; }
+    CHECK(starts == oks);
+    keep(q);
+}
+
+// THE TEN SECONDS: a refusal that clears at 9 s writes nothing; one that stands 11 s is one report; leaving the patch view starts the count afresh.
+void testLedgerRefusalEdges() {
+    {
+        std::printf("  a refusal that clears at 9 s writes nothing; the same refusal again is judged afresh\n");
+        World w("edge9");
+        std::uint32_t part = 0;
+        CHECK(w.openPart(kKey1, part));
+        const std::uint32_t twin = Access::addPart(*w.eng, kKey1, true);
+        w.passes(3);
+        Access::ageClock(*w.eng, 9);
+        w.passes(3);
+        Access::setPartOn(*w.eng, twin, false);   // the refusal clears
+        w.passes(3);
+        Access::ageClock(*w.eng, 30);
+        w.passes(3);
+        Access::setPartOn(*w.eng, twin, true);    // ...and comes back: a new refusal, its own ten seconds
+        w.passes(4);
+        const std::vector<json> q = w.q();
+        CHECK(ofKind(q, "radio_fail").empty());
+        CHECK(countOf(story(q, "00000001"), "open:start") == 1 && countOf(story(q, "00000001"), "open:ok") == 1);   // only the first part's open: the refused part wrote nothing
+        CHECK(resultsOfStarts(q, "00000001") == startsOf(q, "00000001"));
+        keep(q);
+    }
+    {
+        std::printf("  a refusal that stands 11 s is one report (start, radio_fail class busy), and not another\n");
+        World w("edge11");
+        std::uint32_t part = 0;
+        CHECK(w.openPart(kKey1, part));
+        (void)Access::addPart(*w.eng, kKey1, true);
+        w.passes(3);
+        Access::ageClock(*w.eng, 11);
+        CHECK(w.passUntil([&] { return !ofKind(w.q(), "radio_fail").empty(); }));
+        w.passes(10);
+        const std::vector<json> q = w.q();
+        CHECK(ofKind(q, "radio_fail").size() == 1);
+        CHECK(countOf(story(q, "00000001"), "open:start") == 2);
+        CHECK(resultsOfStarts(q, "00000001") == startsOf(q, "00000001"));
+        keep(q);
+    }
+    {
+        std::printf("  the patch view left at 3 s and come back to: no instant report, and a standing refusal is told again\n");
+        World w("edgeview");
+        std::uint32_t part = 0;
+        CHECK(w.openPart(kKey1, part));
+        (void)Access::addPart(*w.eng, kKey1, true);
+        w.passes(3);
+        Access::ageClock(*w.eng, 3);
+        w.passes(2);
+        Access::setPageOpen(*w.eng, false);   // the view is left: the patch stops
+        w.passes(4);
+        Access::ageClock(*w.eng, 30);
+        Access::setPageOpen(*w.eng, true);    // back, and started in the same step
+        Access::setPatchRunning(*w.eng, true);
+        CHECK(w.passUntil([&] { return Access::patchRadiosOpen(*w.eng) >= 1u; }));
+        w.passes(4);
+        CHECK(ofKind(w.q(), "radio_fail").empty());   // the old timer did not carry over: this refusal has stood for no time at all
+        Access::ageClock(*w.eng, 20);
+        CHECK(w.passUntil([&] { return ofKind(w.q(), "radio_fail").size() == 1u; }));
+        // a second session of the patch: a refusal that stands is told once more (the old "already told" mark did not carry over)
+        Access::setPageOpen(*w.eng, false);
+        w.passes(4);
+        Access::setPageOpen(*w.eng, true);
+        Access::setPatchRunning(*w.eng, true);
+        CHECK(w.passUntil([&] { return Access::patchRadiosOpen(*w.eng) >= 1u; }));
+        w.passes(3);
+        Access::ageClock(*w.eng, 20);
+        CHECK(w.passUntil([&] { return ofKind(w.q(), "radio_fail").size() == 2u; }));
+        keep(w.q());
+    }
+}
+
+// A PART THAT WAITS FOR THE RECEIVER'S OWN OPEN of its radio is not failing, however long that open takes: the ten seconds start when the open has landed.
+void testLedgerWaitsForTheHoldersOpen() {
+    std::printf("  a part refused because a receiver is still OPENING its radio: nothing is reported while that open is on its worker\n");
+    World w("holderopen");
+    engine_api_test::fakeRadioOpenDelayMs() = 1500;
+    Access::launchOpen(*w.eng, engine_api_test::kFakeRadioDriver, engine_api_test::kFakeRadioArgs);
+    w.passes(2);
+    (void)Access::addPart(*w.eng, kKey1, true);
+    Access::setPatchRunning(*w.eng, true);
+    w.passes(4);
+    CHECK(Access::slotOpenPending(*w.eng, 0));
+    CHECK(Access::ledgerHeld(*w.eng) == 1u);   // refused: the receiver holds the radio while its open runs
+    Access::ageClock(*w.eng, 30);              // far more than ten seconds on the engine's clock
+    w.passes(6);
+    CHECK(Access::slotOpenPending(*w.eng, 0));
+    CHECK(ofKind(w.q(), "radio_fail").empty());
+    CHECK(w.passUntil([&] { return !Access::slotOpenPending(*w.eng, 0); }, 8000));
+    engine_api_test::fakeRadioOpenDelayMs() = 0;
+    w.passes(3);
+    CHECK(ofKind(w.q(), "radio_fail").empty());   // landed: the time starts now, not thirty seconds ago
+    keep(w.q());
 }
 
 void testSupersededByANewerOpen() {
@@ -546,6 +692,15 @@ void testSupersededByANewerOpen() {
     keep(q);
 }
 
+// An open still on its worker when the engine goes is dropped by a detached reaper when it lands: wait for it, or it lands in the NEXT test and moves that test's counters.
+void settleDetachedOpens() {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now() < end && !(engine_api_test::fakeRadioOpens().load() >= 1 && engine_api_test::fakeRadioLive().load() == 0)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+}
+
 void testInFlightAtQuit() {
     std::printf("  ended=quit: an open still in flight when the program quits: one result, and the teardown adds none\n");
     World w("quitopen");
@@ -555,11 +710,107 @@ void testInFlightAtQuit() {
     Access::quit(*w.eng);
     EXPECT_STORY(story(w.q(), "00000001"), "open:start close:quit/quit");
     w.eng.reset();
+    settleDetachedOpens();
     engine_api_test::fakeRadioOpenDelayMs() = 0;
     const std::vector<json> q = w.q();
     EXPECT_STORY(story(q, "00000001"), "open:start close:quit/quit");
     CHECK(resultsOfStarts(q, "00000001") == startsOf(q, "00000001"));
     keep(q);
+}
+
+void testInFlightAtTeardownWithoutTheStagedShutdown() {
+    std::printf("  ended=quit: a teardown that skips the staged shutdown still gives an open in flight its result, once\n");
+    World w("teardown");
+    engine_api_test::fakeRadioOpenDelayMs() = 800;
+    Access::launchOpen(*w.eng, engine_api_test::kFakeRadioDriver, engine_api_test::kFakeRadioArgs);
+    w.passes(2);
+    EXPECT_STORY(story(w.q(), "00000001"), "open:start");
+    w.eng.reset();   // the destructor's teardown: no radioReportsQuit ran
+    settleDetachedOpens();
+    engine_api_test::fakeRadioOpenDelayMs() = 0;
+    const std::vector<json> q = w.q();
+    EXPECT_STORY(story(q, "00000001"), "open:start close:quit/quit");
+    CHECK(resultsOfStarts(q, "00000001") == startsOf(q, "00000001"));
+    keep(q);
+}
+
+void testSlotRemovedWhileItsOpenIsInFlight() {
+    std::printf("  ended=slot-removed: a receiver slot removed while its open is on the worker: one result, and nothing after\n");
+    World w("slotremoved");
+    CHECK(Access::addSecondRadio(*w.eng));
+    w.passes(2);
+    engine_api_test::fakeRadioOpenDelayMs() = 800;
+    Access::launchOpenOnSlot(*w.eng, 1, engine_api_test::kFakeRadioDriver, "serial=00000001");
+    w.passes(2);
+    CHECK(Access::slotOpenPending(*w.eng, 1));
+    EXPECT_STORY(story(w.q(), "00000001"), "open:start");
+    Access::removeSlot(*w.eng, 1);
+    w.passes(3);
+    EXPECT_STORY(story(w.q(), "00000001"), "open:start close:user/slot-removed");
+    // the detached open lands later and drops what it opened: no second result
+    CHECK(w.passUntil([&] { return engine_api_test::fakeRadioOpens().load() == 1 && engine_api_test::fakeRadioLive().load() == 0; }, 6000));
+    w.passes(3);
+    engine_api_test::fakeRadioOpenDelayMs() = 0;
+    const std::vector<json> q = w.q();
+    EXPECT_STORY(story(q, "00000001"), "open:start close:user/slot-removed");
+    CHECK(resultsOfStarts(q, "00000001") == startsOf(q, "00000001"));
+    keep(q);
+}
+
+// ---- what the first review found untested ---------------------------------------------------------------------------------------------------------
+
+void testASecondStreamWindowCountsFromTheFirst() {
+    std::printf("  a second stream window counts its own samples (not the open's total), and two patch radios at quit close once each\n");
+    World w("windows");
+    // the reporter coarsens a radio's stream events by ITS clock (one a minute): that clock moves with the engine's in this test
+    static std::int64_t reporterShift = 0;
+    reporterShift = 0;
+    rr::global().setNowSource([]() { return static_cast<std::int64_t>(std::time(nullptr)) + reporterShift; });
+    std::uint32_t part = 0;
+    CHECK(w.openPart(kKey1, part));
+    (void)Access::addPart(*w.eng, kKey3, true);
+    CHECK(w.passUntil([&] { return Access::patchRadiosOpen(*w.eng) >= 2u; }));
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    w.passes(3);
+    Access::ageClock(*w.eng, 70);
+    reporterShift += 70;
+    w.passes(2);
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    Access::ageClock(*w.eng, 70);
+    reporterShift += 70;
+    w.passes(2);
+    const std::vector<json> q = w.q();
+    std::vector<long long> rates;
+    for (const json& m : q) {
+        if (m.value("kind", std::string()) == "radio_stream" && keyEndsWith(m, "00000001")) { rates.push_back(m["body"]["samplesPerSec"].get<long long>()); }
+    }
+    CHECK(rates.size() == 2u);
+    if (rates.size() == 2u) {
+        CHECK(rates[0] > 0 && rates[1] > 0);
+        // each window's rate is its OWN samples over its OWN seconds: a second window counted from the open would read near twice the first
+        CHECK(rates[1] <= rates[0] * 3 / 2 + 1);
+        CHECK(rates[1] * 3 >= rates[0]);
+    }
+    Access::quit(*w.eng);
+    w.eng.reset();
+    const std::vector<json> q2 = w.q();
+    EXPECT_STORY(story(q2, "00000001"), "open:start open:ok settings stream stream close:quit");
+    EXPECT_STORY(story(q2, "00000003"), "open:start open:ok settings stream stream close:quit");
+    keep(q2);
+}
+
+void testAPartOnTheGeneratorWritesNothing() {
+    std::printf("  a patch part on the signal generator is no radio: it writes no radio event\n");
+    World w("generator");
+    std::uint32_t part = 0;
+    CHECK(w.openPart(pc::kGeneratorKey, part));
+    w.passes(3);
+    Access::ageClock(*w.eng, 70);
+    w.passes(3);
+    Access::setPatchRunning(*w.eng, false);
+    w.passes(4);
+    const std::vector<json> q = w.q();
+    for (const char* kind : {"radio_open", "radio_settings", "radio_stream", "radio_close", "radio_fail"}) { CHECK(ofKind(q, kind).empty()); }
 }
 
 // What the application made is what the Worker's own validator takes (node, where it is found).
@@ -600,6 +851,7 @@ int validateWithWorker(const std::vector<json>& msgs) {
 }  // namespace
 
 int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);   // a crash must not lose the lines before it
     std::printf("test_radio_reports_patch\n");
     setEnv("CASCADE_CONFIG_TEST", "1");
     isolate();
@@ -611,8 +863,15 @@ int main() {
     testUsageOffQueuesNoJournalButTheFailureStays();
     testNodeChangedWhileTheWorkerOpened();
     testLedgerRefused();
+    testLedgerRefusalEdges();
+    testLedgerWaitsForTheHoldersOpen();
     testSupersededByANewerOpen();
     testInFlightAtQuit();
+    testInFlightAtTeardownWithoutTheStagedShutdown();
+    testSlotRemovedWhileItsOpenIsInFlight();
+    testASecondStreamWindowCountsFromTheFirst();
+    testAPartOnTheGeneratorWritesNothing();
+    testLedgerLimitRefusalIsNoFailure();   // (last: a crash in it must not hide the others)
     Access::removeFakeRadio();
     const int refused = validateWithWorker(g_everything);
     if (refused < 0) {

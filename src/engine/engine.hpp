@@ -1461,7 +1461,8 @@ private:
 
     // Drains a pending device open OFF the GUI thread at shutdown. See the
     // definition for the semantics chosen and what they cost.
-    void reapPendingDeviceOpen();
+    // `endedWord`: the contract's word for the open still on its worker (a program quitting: "quit"; a receiver slot removed: "slot-removed"), written once if its start was.
+    void reapPendingDeviceOpen(const char* endedWord = "quit");
     // The same for a pending device SCAN. Separate because the futures are
     // separate and either may be in flight alone; the definition explains why
     // this reaper has nothing to release where the open reaper has a handle.
@@ -2127,6 +2128,9 @@ private:
     // ...and a refusal is told only once it has STOOD (kLedgerRefusalStandsS): a part that waits a moment for a radio the receiver is still opening, or lends over, is not refused
     // in any sense the owner should read (tests/test_engine_api_radio_holder.cpp pins that no failed-open report is made for it). node -> (device key + sentence, engine clock first seen).
     std::map<cascade::core::patch::NodeId, std::pair<std::string, double>> patchLedgerSeen_;
+    // The nodes the ledger refused because ANOTHER HOLDER HAS THE RADIO (Verdict::Held), and who that holder is. A refusal because the radio LIMIT is reached is not in it: that radio
+    // is free and did not fail. Rebuilt with the ledger (rebuildDeviceLedger); only a node in here is ever told as a failed open.
+    std::map<cascade::core::patch::NodeId, DeviceHolder> patchLedgerHeld_;
     static constexpr double kLedgerRefusalStandsS = 10.0;
     // Seconds the pipeline was RUNNING in this minute (sampled by the pass), so a silent stream the user stopped inside the minute still counts.
     // On the heap: the Engine sits on a test's stack, and growing it by this much overflowed test_radio_reports_engine (0xC00000FD).
@@ -2154,8 +2158,7 @@ private:
     void journalOpenOk(const std::string& kind, const std::string& args, cascade::core::radioreport::Trigger trigger, double requestRateHz, long long openMs);
     void journalSettingsAtOpen(const std::string& kind, const std::string& args);
     void journalOpenSuperseded(const std::string& kind, const std::string& args, cascade::core::radioreport::Trigger trigger, double requestRateHz, long long openMs);
-    // one radio_close for the radio a slot held; `ended` (design 55 row 1.2) is the contract's word for an open that STARTED and ended without an ok or a failure
-    void journalCloseEvent(const RadioJournalSlot& j, const char* cause, double now, const char* ended = nullptr);
+    void journalCloseEvent(const RadioJournalSlot& j, const char* cause, double now);   // one radio_close for the radio a slot held
     // A radio_close for an open that never reached a slot (set aside, cancelled, discarded, refused): openSec 0, `cause` clean, `ended` the word. Written on the control thread.
     void journalOpenEnded(const std::string& kind, const std::string& args, const char* cause, const char* ended);
     // The events of an open that worked, shared by the receiver and the patch (the receiver's helpers assumed its slot): the ok, and the settings the radio opened with.
@@ -2173,6 +2176,8 @@ private:
     void patchJournalClose(cascade::core::patch::NodeId id, const char* cause);   // the radio of this part closes; at most once per open
     void patchJournalLedgerRefused(const cascade::core::patch::Node& n, const std::string& refusal, double requestRateHz);
     void patchJournalNotRefused(cascade::core::patch::NodeId id) { patchLedgerReported_.erase(id); patchLedgerSeen_.erase(id); }
+    // Both refusal maps emptied (the patch stopped, or the patch view was left): an old timer or an old "already told" mark must not reach a later session of the patch
+    void patchJournalForgetRefusals() { patchLedgerReported_.clear(); patchLedgerSeen_.clear(); }
     void patchJournalPass(double now, std::vector<std::string>& openKeys);   // stream windows and the no-samples look, once a pass
     void patchJournalQuit();
     // The window is the minute's own: `beganS` is where the figures' marks began and `readNow` the source's read count at the close, so the

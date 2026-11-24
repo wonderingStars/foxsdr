@@ -1917,6 +1917,7 @@ void Engine::pollDeviceOpen() {
         // and both of those loaded the vendor module just the same. Rebuilt
         // once per open, which is a user action, not per frame.
         cascade::core::refreshModuleTable();
+        rx().pendingOpenJournalled_ = false;   // the open has landed: finishDeviceOpen gives its start its result
         finishDeviceOpen(rx().deviceOpenFuture_.get());
         rx().deviceOpenPending_ = false;
         rx().deviceBusyLabel_.clear();
@@ -1969,7 +1970,7 @@ void Engine::reapRetiredOpens() {
     }
 }
 
-void Engine::reapPendingDeviceOpen() {
+void Engine::reapPendingDeviceOpen(const char* endedWord) {
     // THE OPENS SET ASIDE (retirePendingOpen) go first, whatever is pending now: each one that is finished is drained here, each one that is not goes
     // to a detached reaper like the pending open below - no wait for any of them, so quitting adds nothing to the shutdown budget.
     reapRetiredOpens();
@@ -1978,6 +1979,13 @@ void Engine::reapPendingDeviceOpen() {
     }
     rx().retiredOpens_.clear();
     if (!rx().deviceOpenPending_ || !rx().deviceOpenFuture_.valid()) { return; }
+    // THE RESULT OF THE OPEN STILL ON ITS WORKER (design 55 row 1.2): its start is written and nobody will read its answer (it is drained below, never finished). The staged shutdown told it
+    // already (radioReportsQuit clears the mark); a teardown that skips it, and a receiver slot being removed, end it here, each with its own word, once.
+    if (rx().pendingOpenJournalled_) {
+        rx().pendingOpenJournalled_ = false;
+        const bool removed = std::string_view(endedWord) == "slot-removed";
+        journalOpenEnded(cascade::core::patch::deviceDriver(rx().pendingOpenKey_), cascade::core::patch::deviceArgs(rx().pendingOpenKey_), removed ? "user" : "quit", endedWord);
+    }
 
     // WHY THIS EXISTS. std::future's destructor for a std::async(launch::async)
     // task BLOCKS until the worker returns, and deviceOpenFuture_ is a member,
