@@ -1,6 +1,6 @@
 # Radio reports: the contract (schema 2)
 
-Status: DRAFT 3 (must-fix lane E, 2026-11-17: the 17 issues the application lanes found are settled, section 14; every change is ADDITIVE, so the schema number stays 2 and every message the earlier drafts allowed is still valid), DRAFT 2 written 2026-11-16 on `feat/radio-reports`. Schema 1 (draft 1) was never deployed, so schema 2 replaces it: a
+Status: DRAFT 4 (lane W of design 55, 2026-11-24: the facts that settle a fault and the FoxSDR-made serial, sections 1.4, 1.5, 2.1, 3.1 to 3.8, 3.12, 3.13, 5, 9, 10 and 12; ADDITIVE again, so the schema number stays 2 and every message the earlier drafts allowed is still valid; nothing in it is deployed or sent yet), DRAFT 3 (must-fix lane E, 2026-11-17: the 17 issues the application lanes found are settled, section 14; every change is ADDITIVE, so the schema number stays 2 and every message the earlier drafts allowed is still valid), DRAFT 2 written 2026-11-16 on `feat/radio-reports`. Schema 1 (draft 1) was never deployed, so schema 2 replaces it: a
 message of schema 1 is refused (`bad-schema`). Nothing in this file is deployed. The app, the Worker (`telemetry-worker/worker.js`,
 `radio-reports.js`, `radio-journal-spec.js`) and the site (`foxsdr-site`, `radiofail.go`, `radiojournal.go`) are all held to THIS file
 and to the fixture files in `telemetry-worker/test-fixtures/radio-reports/`, which each side's tests load. If a rule here and a
@@ -52,11 +52,11 @@ The ENVELOPE (every kind except `radio_beat`):
 * `serialKey`: the body's `serial` upper-cased, or `-` when the serial is empty.
 
 Example: model `uhd b200`, serial `EDR04ZDB2` gives `uhd-b200:EDR04ZDB2`. A radio whose serial the app cannot read gives
-`rtl-sdr:-`. The sender computes it; the Worker and the site COMPUTE IT AGAIN from `model` and `serial` and refuse a message whose
+`rtl-sdr:-` (from 0.99.115 a local USB radio that has none is given a FoxSDR-made serial instead, and then gives `rtl-sdr:FX-7K3M9Q2WXH4D`: section 1.5). The sender computes it; the Worker and the site COMPUTE IT AGAIN from `model` and `serial` and refuse a message whose
 `radioKey` differs (`key-mismatch`). The key is how one physical radio seen from two installs becomes one radio on the site; it is
 deliberately not derived from the driver word, because the same dongle can be opened by two drivers. A radio with no readable serial
 is keyed `<model>:-`, so the site shows one row per model for those, and says on the row that its serial is unknown; two such dongles
-of one model, on one or on two installs, are therefore ONE row (the site cannot tell them apart and says so; it never invents a serial).
+of one model, on one or on two installs, are therefore ONE row (the site cannot tell them apart and says so; the SITE never invents a serial). That is what a radio keeps that the application cannot give a number to (a network radio, an address-opened Pluto, a sound card, a file) and what every application before 0.99.115 sends; the application's own made serial (1.5) is the one the application, never the site, decides.
 
 ### 1.3 The test marker `synthetic`
 
@@ -87,6 +87,31 @@ WITHOUT `installId`, and then, and only then:
 * No other kind has an anonymous form: with Usage reporting off the journal, `session_env`, `first_session` and the beat are not
   sent at all.
 
+### 1.4 Rules for every key added by design 55 (and for every key added after it)
+
+Design 55 (2026-11-24) adds the facts that settle a fault (sections 2.1, 3.1 to 3.8, 3.12, 3.13) and the made serial (1.5). The rules they were written under, which bind the Worker, the site and the application alike:
+
+1. **Additive, schema 2.** A new fact is a new KEY. Nothing is renamed, nothing is removed, no new kind, no new `schema` number. An older Worker or site that does not know a key DROPS it from the stored form and still accepts the message (section 4, last paragraph); that is why the order of section 11 is kept: the Worker and the site learn a key before the application sends it, or the fact is lost until they do.
+2. **Free words, not new enum words.** An unknown word in an ENUM field (`binding`, `source`, `trigger`, `cause`, `why`, `refused`, `note`, `phase`, `driver`, `reasonClass`, and so on) refuses the WHOLE message (`bad-field`). So no new fact is a new member of an enum list. A new word-valued fact is a free word: a string matching `^[a-z0-9-]{1,24}$` (lower-case letters, digits and dashes, 1 to 24 characters). The words in the tables below are the ones the application sends TODAY; the Worker and the site accept any word of that shape, show it as it is, and need not know it. A word that is upper case, longer than 24 characters, empty or holds a space is `bad-field`.
+3. **Numbers have ranges, booleans are true or false.** A number outside its range, a fraction, a negative where the range starts at 0, a number sent as text, or `null` is `bad-field`; the same for a boolean sent as a word or a number. The range is in each table.
+4. **Text goes through the text rules.** The two new text keys, `openTrace` and `heldNotes` (each 1 to 240 characters), are put through the same scrub as `reason` before they are sent and are refused on arrival by the same rules (section 5): a path, an address, the radio's own serial (a made one too) and a number with a hertz unit. `openTrace` is `step:ms` pairs and nothing else (no serial, no path).
+5. **Only class R and class M facts.** Class R is the radio, its driver, its USB link and FoxSDR itself; class M is the machine in a way that is not personal (power plan, free memory, load). NEVER: a user or computer name, a path, a network address or host name, the name of another program, any other USB device, a frequency, a USB PORT LOCATION string or a device instance id. The last two stay on the PC (1.5).
+6. **Key names pass section 4.** A name containing one of the forbidden substrings is refused whole (`forbidden-field`): `usbHz` is, `userId` and `filePath` are not (section 4). The keys of this design were checked against the rule and against the keys that already exist, and none had to be renamed; a key added later is checked the same way.
+7. **Everything added to `radio_fail` is also sent by an install with Usage reporting OFF** (section 10), because a failure report is sent whatever the Usage switch says (decision 12). The privacy text names each of these facts; the facts of the journal kinds and of `session_env` are sent only with Usage reporting on.
+8. **A size limit and a fixture for every key** (section 9). A `radio_fail` stays within 16,384 bytes and every other kind within 4,096.
+
+### 1.5 The FoxSDR-made serial
+
+A radio whose own serial the application cannot use gets a number that FoxSDR makes, so the site can tell two such radios apart and a person can quote the number to have what is held about the radio erased or to be written to. The application's rules (design 55, section 4) are stated here because the Worker and the site depend on them; the Worker does not check them.
+
+* **Form.** `FX-` followed by exactly 12 characters of the alphabet `23456789ABCDEFGHJKLMNPQRSTUVWXYZ` (no `0`, `1`, `I` or `O`), for example `FX-7K3M9Q2WXH4D`. It travels in the existing `serial` field, so it matches `^[A-Za-z0-9._-]{1,40}$` and nothing about the field, the radio key (1.1) or any schema number changes. The Worker and the site treat it like any other serial: no rule of the Worker's source looks at the prefix (a test pins that), and the text rules of section 5 refuse it in free text like any serial of 4 or more characters.
+* **Which radios.** A LOCAL USB radio whose serial is empty, all zeros, `00000001` or a `0{7,9}1` placeholder: exactly the serials the site does not trust today. Never a network radio (rtl_tcp, a Pluto by address), a sound card, a file or the signal generator; those keep `serial` empty.
+* **Random, made on the PC.** It is made on the computer, from the operating system's cryptographic generator, once, at the first scan that sees the radio. It is NOT derived from the radio, the computer or anything else, and it is not written into the radio. It is kept in a small file beside the `radio-reports` folder (not in `config.json`). A lone radio of its kind that moves to another USB port keeps its number; with two or more identical radios a radio at a new port gets a new number. A radio that later reports a real serial switches to it; the made number is kept locally as a second known key so a message to it still arrives.
+* **Where it is used.** Only as the identity of the REPORTS (`serial`, hence the radio key). It is never put into a driver's open arguments and never used as the key of the bias-tee, gain, ppm or saved-radio memories on the PC.
+* **Sent whatever the Usage switch says.** Owner decision, 2026-11-24 ("Yes, always send"): an install with Usage reporting OFF sends the made serial in its `radio_fail` exactly as it sends a real serial (section 10). Switching Usage off does not delete the number. The person can read it in the radio's information as "Number made by FoxSDR" and can copy it; quoting it is how what is held about the radio is erased (section 8).
+* **The USB port location NEVER leaves the PC.** The made number is keyed on the PC by (driver family, reported serial or none, USB port location); the location is used only there to tell identical radios apart. No message carries it, and `usbId` (the vendor and product id, a model code) is not a location.
+* **Fixtures.** `valid-failfacts-anonymous-fx-serial` (a failure from an install with Usage off), `valid-failfacts-identified-fx-serial`, `refuse-failfacts-opentrace-own-serial` (section 9).
+
 ## 2. `radio_fail`: one radio that did not open
 
 ONE message per failed open, every time: the start-up restore, a radio the user picked, the saved-radio retry, a patch page radio,
@@ -104,7 +129,7 @@ and that is counted.
 |---|---|---|---|---|---|
 | `driver` | string | one of the 14 driver words (`rtlsdr hackrf airspy airspyhf sdrplay mirisdr rx888 pluto aor hydrasdr rtltcp soapy soundcard other`) | yes | `airspyhf` | `health::driverWord(kind)` |
 | `model` | string | 1 to 32 chars, unchanged by `scrubModel` (no token holding `=` `:` `/` `\` `@`, no dotted quad) | yes | `Airspy HF+` | the model as the usage report sends it (`sanitiseDevice` / `nativeFamilyModel`, then `scrubModel`) |
-| `serial` | string | `""` or `^[A-Za-z0-9._-]{1,40}$` | yes (may be empty) | `HF0001A2` | the radio's hardware serial, AS ITS OWN FIELD: the owner decided it is stored (D5 correction 2026-11-15). Empty when the driver cannot read one (rtl_tcp, Pluto by address, sound card, a driver that fails before it can). NEVER an address or a device argument string |
+| `serial` | string | `""` or `^[A-Za-z0-9._-]{1,40}$` | yes (may be empty) | `HF0001A2` | the radio's hardware serial, AS ITS OWN FIELD: the owner decided it is stored (D5 correction 2026-11-15). Empty when the driver cannot read one (rtl_tcp, Pluto by address, sound card, a driver that fails before it can). NEVER an address or a device argument string. From 0.99.115 it may be a FoxSDR-made serial, `FX-` and 12 characters (1.5): a local USB radio that has no usable serial of its own gets one, and it is sent here like a real serial whatever the Usage switch says |
 | `firmware` | string | `""` or `^[A-Za-z0-9._+ -]{1,48}$` | no | `3.1.0` | radio firmware version where known. The application sends it for the Airspy HF+ only; every other driver's `firmware` and every `library` stay empty today (no accessor, nothing probed): a reader must not expect them |
 | `library` | string | same | no | `libairspyhf 1.6.8` | driver or library version where known |
 | `reason` | string | 1 to 400 chars, section 5 | yes | `the radio stopped answering while restoring the crystal trim: a control transfer failed (Windows error 31, serial <stripped>)` | the FULL reason sentence the driver gave, put through `scrubUploadLine` first (serials, user names in paths, hosts, quoted names and frequencies removed from the TEXT), and THEN every path (a drive path, a `\\host\share`, anything under `\Users\`, `/Users/` or `/home/`) replaced by `<path>`. A known quirk, accepted (issue 6): `scrubUploadLine` reads the word after `serial` as the serial's value, so "serial port COM3" becomes "serial <stripped> COM3" and the report loses the word `port`; the validators accept both forms (fixture `valid-radio-fail-serial-port-word`): `scrubUploadLine` keeps the rest of a path, the Worker and the site refuse any path (section 5), so a path must not reach them |
@@ -123,7 +148,33 @@ and that is counted.
 | `os` | string | 1 to 40 chars | yes | `Windows 10.0.22631` | OS and build, as the usage report |
 | `arch` | string | 1 to 8 chars | yes | `x64` | architecture |
 
-A `radio_fail` message has `radioKey` in the envelope and `body.model` and `body.serial` agree with it (1.1).
+**The facts of design 55** (schema stays 2; rules 1.4). Every one is OPTIONAL: it is sent when the application knows it and left out otherwise (a key is never sent empty or as `null`). **An install with Usage reporting OFF sends every one of them**, as it sends the fields above (section 10). A word fact is a free word `^[a-z0-9-]{1,24}$`; the words listed are the ones the application sends today.
+
+| Field | Type | Limit | Example | Meaning |
+|---|---|---|---|---|
+| `step` | word | `^[a-z0-9-]{1,24}$` | `first-request` | the step of the open that failed: today `claim`, `pipe-policy`, `first-request`, `firmware-load`, `api-open`, `api-select`, `tuner-probe` |
+| `winErr` | integer | 0 to 4,294,967,295 | `31` | the Windows error number of that step (also inside `reason`, as text); a number, never negative |
+| `apiErr` | integer | 0 to 1,000,000 | `11` | the vendor API's own error number (SDRplay) |
+| `openTrace` | text | 1 to 240 chars, section 5 | `claim:12 pipe-policy:3 first-request:5000` | a one-line open record: `step:ms` pairs, in order, for the steps that ran; no serial, no path |
+| `tuner` | word | as above | `r820t2` | the RTL-SDR tuner chip |
+| `onBus` | boolean | | `true` | the radio is on the USB bus at the moment of the failure |
+| `usbId` | string | `^[0-9a-f]{4}:[0-9a-f]{4}$` | `0bda:2838` | the USB vendor and product id: a model code, never a serial or a device path (the same field and meaning as in 3.2) |
+| `boundDriver` | word | as above | `winusb` | which kind of driver holds the radio: today `winusb`, `vendor`, `tv`, `none`, `other`, `problem` |
+| `problem` | integer | 0 to 255 | `0` | the Windows device problem code of the radio (0 is none) |
+| `svcState` | word | as above | `running` | the state of the SDRplay API service: today `running`, `stopped`, `not-installed`, `start-pending`, `unknown` |
+| `svcStart` | word | as above | `auto` | the service's start type: today `auto`, `manual`, `disabled` |
+| `devCount` | integer | 0 to 64 | `1` | how many devices the driver listed |
+| `heldBy` | word | as above | `other-program` | the KIND of holder of a busy radio, never a program name: today `foxsdr-window`, `foxsdr-patch`, `other-program`, `unknown` |
+| `usbLink` | word | as above | `usb3` | the link speed class: today `usb2`, `usb3`, `unknown` |
+| `hubDepth` | integer | 0 to 7 | `2` | how many hubs lie between the radio and the host controller. The port location string itself is never sent (1.5) |
+| `ratesMin` | integer | 0 to 1,000,000,000 | `225001` | the lowest sample rate the driver listed, in samples per second (a rate, never a frequency) |
+| `ratesMax` | integer | 0 to 1,000,000,000 | `3200000` | the highest |
+| `heldNotes` | text | 1 to 240 chars, section 5 | `the driver said the tuner was busy` | the driver's notes held during the failed open, sent with the failure instead of dropped |
+| `droppedLocal` | integer | 0 to 1,000,000 | `2` | events lost on the PC before they could be sent (scrub refusals, overflow before the sender was configured); `dropped` (above) says the same for the daily bound and the queue folder. Present on every radio kind (3.1), on `radio_fail` and on the keyless kinds (3.8, 3.12, 3.13) |
+
+The Worker checks each present fact against its limit (a bad one is `bad-field`; a text fact that fails section 5 is that code), keeps it in the stored form, and drops any other key it does not know. The table is `FAIL_FACTS` in `telemetry-worker/radio-journal-spec.js`, also written as `failFacts` in the JSON copy the site embeds. Fixtures: `valid-failfacts-full`, the `valid-failfacts-*fx-serial` ones, and the `refuse-failfacts-*` ones (section 9).
+
+A `radio_fail` message has `radioKey` in the envelope and `body.model` and `body.serial` agree with it (1.1). From 0.99.115 `serial` may be a FoxSDR-made serial (1.5); the Worker treats it like any other.
 
 ### 2.2 Response
 
@@ -160,7 +211,7 @@ Back-off: 1 minute, 5 minutes, 1 hour, then every 6 hours; a queued message is d
 ### 2.4 NEVER in it
 
 A tuned or centre frequency, a bookmark, a band name (a failure has no field for one), a file or recording name, anything decoded, a
-position, an IP address or host name, a user or computer name, a path, the contents of the config. The text rules (section 5) and the
+position, an IP address or host name, a user or computer name, a path, the contents of the config; also, from design 55, the name of another program (`heldBy` is a kind of holder, never a name), any other USB device, a USB port location string or device instance id (they stay on the PC), and, for a refused command (3.4), the value that was asked for (`askedBy` and `side` say who asked and on which side of the range, never the number). The text rules (section 5) and the
 forbidden-field rule (section 4) are the enforcement, on the Worker and on the site; the sender's own scrubbing is the first line, not
 the only one.
 
@@ -182,6 +233,9 @@ rules (section 5) and the forbidden-field rule (section 4). The tables below are
 | `firmware` | string | `""` or `^[A-Za-z0-9._+ -]{1,48}$` | no | `3.1.0` | |
 | `library` | string | same | no | `libairspyhf 1.6.8` | |
 | `dropped` | integer | 0 to 1,000,000 | no | `0` | events of THIS radio key that were NOT SENT since the previous event of this key that was: held off by the daily bound (3.9), folded into an earlier one (a refusal repeated within five seconds, a vendor fault within ten), or dropped by the queue folder's bounds. "Not sent" is true of all three; "kept off by the daily bound" is not. The keyless kinds (`session_env`, `session_end`, `session_fault`) carry the same count for the lines of THEIRS that the folder's bounds dropped (3.12) |
+| `droppedLocal` | integer | 0 to 1,000,000 | no | `0` | design 55: events lost on the PC before they were ever queued (a scrub refusal, an overflow before the sender was configured), counted on the wire the way `dropped` counts the rest. Present on every radio kind, on `radio_fail` (2.1) and on the keyless kinds (3.8, 3.12, 3.13). Sent with Usage reporting ON only (the journal); on `radio_fail` it is sent always |
+
+Every fact added to a journal kind by design 55 (3.2 to 3.8, 3.12, 3.13) follows 1.4: free words, ranges, scrubbed text, optional. **None of the journal's facts is sent by an install with Usage reporting OFF**: the journal is off with the switch (3.9); only `radio_fail` goes out (section 10).
 
 Where a kind below says "sent when", it names the app's event point. A kind is sent once per event; nothing is folded except by the
 daily bound.
@@ -199,6 +253,8 @@ the serial when the descriptor gives it).
 | `source` | string | `scan first-run-check hotplug` | yes | `scan` | what saw it |
 | `usbId` | string | `^[0-9a-f]{4}:[0-9a-f]{4}$` | no | `03eb:800c` | the USB vendor and product id: a model code, never a serial or a device path |
 | `usbHost` | string | 1 to 64 chars, section 5 | no | `Intel USB 3.1 eXtensible Host Controller` | the product name of the USB host controller the radio sits on |
+| `boundDriver` | word | `^[a-z0-9-]{1,24}$` | no | `winusb` | design 55: which kind of driver holds the radio, as in 2.1 (`winusb`, `vendor`, `tv`, `none`, `other`, `problem`). With `usbId` it lets the site fold one radio seen through two drivers |
+| `seen` | word | `^[a-z0-9-]{1,24}$` | no | `new` | design 55: a scan line is written only for a radio that is new or changed since the last scan of the session, and one when it leaves: `new`, `changed`, `gone` (a KEY word, not a `binding`). Absent on a line from an application before 0.99.115, which wrote one per radio per scan |
 
 ### 3.3 `radio_open`: an open began, or succeeded
 
@@ -214,6 +270,15 @@ that hangs or crashes the process leaves a start with no result) and when it suc
 | `openMs` | integer | 0 to 3,600,000 | no | `910` | how long the open took (with `ok`) |
 | `sampleRateSps` | integer | 0 to 1,000,000,000 | no | `768000` | the rate asked for |
 | `band` | string | a NAME from `lf mf hf vhf-low fm-broadcast air-band vhf-high uhf l-band shf other` | no | `fm-broadcast` | the band the radio was tuned within. NEVER a frequency: a number is refused (`bad-field`). THE EDGES are the application's (`radioreport::bandName()`), and a site that says "FM broadcast" says the same: `lf` below 300 kHz, `mf` to 3 MHz, `hf` to 30 MHz, `vhf-low` to 87.5 MHz, `fm-broadcast` to 108 MHz, `air-band` to 137 MHz, `vhf-high` to 300 MHz, `uhf` to 1 GHz, `l-band` to 2 GHz, `shf` above that; `other` for a frequency that is not positive |
+| `openTrace` | text | 1 to 240 chars, section 5 | no | `claim:12 firmware-load:340 api-open:90` | design 55, with `ok`: the one-line open record of 2.1, so a slow open can be read without a failure |
+| `tuner` | word | `^[a-z0-9-]{1,24}$` | no | `r820t2` | the RTL-SDR tuner chip |
+| `usbLink` | word | `^[a-z0-9-]{1,24}$` | no | `usb3` | `usb2`, `usb3`, `unknown` |
+| `hubDepth` | integer | 0 to 7 | no | `1` | hubs between the radio and the host controller |
+| `devCount` | integer | 0 to 64 | no | `1` | devices the driver listed |
+| `ratesMin` | integer | 0 to 1,000,000,000 | no | `225001` | the lowest sample rate the driver listed |
+| `ratesMax` | integer | 0 to 1,000,000,000 | no | `3200000` | the highest |
+| `cpuLoadPct` | integer | 0 to 100 | no | `23` | with `ok`: the processor's load at the moment the radio opened |
+| `memFreeMb` | integer | 0 to 4,194,304 | no | `18400` | with `ok`: free memory in megabytes at that moment |
 
 ### 3.4 `radio_settings`: the settings applied
 
@@ -237,6 +302,10 @@ Sent after an open applies the radio's settings, and whenever the user or the au
 | `refused` | string | `rate bandwidth gain ppm bias antenna direct decimation frequency other` | no | `ppm` | the setting the radio refused. `frequency` is a refused retune (the frequency itself is never sent, only the word) and `other` a control with no word of its own (HDR, notches, dither, the antenna pair swap, the bandwidth of a mode) |
 | `refusedClass` | string | `radio range` | no | `radio` | `radio`: the radio refused it; `range`: the value the user typed was out of range and the radio was never asked (it says nothing about the radio) |
 | `reason` | string | 1 to 200 chars, section 5 | no | `the radio refused the frequency correction` | why it was refused, scrubbed |
+| `requestedSps` | integer | 0 to 1,000,000,000 | no | `750000` | design 55: the rate asked for when the radio runs at another; `sampleRateSps` is then the rate it RUNS at. A rate, never a frequency |
+| `rateOutcome` | word | `^[a-z0-9-]{1,24}$` | no | `coerced` | `coerced` (the radio runs at the nearest rate it has) or `refused`. A coerced rate is no longer written as a refusal |
+| `askedBy` | word | `^[a-z0-9-]{1,24}$` | no | `wheel` | who asked for a refused setting: today `typed`, `wheel`, `preset`, `scanner`, `plugin`, `restore`, `api`, `other` |
+| `side` | word | `^[a-z0-9-]{1,24}$` | no | `above` | which side of the radio's range the refused value lay: `below`, `above`, `inside`. Never the number |
 
 ### 3.5 `radio_stream`: stream health, and what is attached
 
@@ -259,6 +328,8 @@ is wrong (C4).
 | `plugins` | array | at most 16 of `^[a-z0-9._-]{1,48}$` | no | `["adsb-decoder"]` | the plugin ids attached to this radio |
 | `pluginFaults` | integer | 0 to 1,000,000 | no | `0` | plugin faults on this radio in the window |
 | `note` | string | `""` `sounds-wrong` `audio-silent` `audio-clipping` `nothing-decoded` | no | `sounds-wrong` | set when the user pressed "this sounds wrong" or the app saw silence, clipping, or a decoder with nothing decoded while the signal meter moves |
+| `firstSampleMs` | integer | 0 to 3,600,000 | no | `1840` | design 55: milliseconds from the open's success to the first sample; absent when none has arrived yet |
+| `rxState` | word | `^[a-z0-9-]{1,24}$` | no | `stopped` | what the receiver was doing in the window: today `running`, `stopped`, `siggen`, `paused`. One window with `stopped` is written when a radio is open but not started, then none until it changes |
 
 ### 3.6 `radio_recovery`: a recovery
 
@@ -285,6 +356,7 @@ Sent when the app starts a recovery of a radio (`start`, written before the atte
 | `cause` | string | `user switch-radio quit died unplugged fault error other` | yes | `died` | `user`, `switch-radio` and `quit` are clean; the rest are the radio ending, which the site shows red and alerts on |
 | `openSec` | integer | 0 to 2,592,000 | yes | `144` | how long the radio was open |
 | `reason` | string | 1 to 400 chars, section 5 | no | | scrubbed as 2.1 |
+| `ended` | word | `^[a-z0-9-]{1,24}$` | no | `superseded` | design 55: how an open that STARTED ended when it did not end in a `radio_open` `ok` or a `radio_fail`: today `superseded`, `quit`, `cancelled`, `node-changed`, `ledger-refused`. A KEY word, not a member of `cause` (an unknown `cause` word would refuse the message) |
 
 A `radio_close` may arrive for a radio that never had a `radio_open` in the session: a radio that stopped under the HackRF sweeper (the sweeper is not the receiver and journals no open) sends the close with `openSec` 0. The Worker and the site accept it (fixture `valid-radio-close-without-open`), and the site shows the close as an event of that radio and does not invent an open.
 
@@ -313,6 +385,14 @@ Sent once per session, at the start (queued with the first events; a retry is th
 | `displayScalePct` | array | at most 8 integers, 25 to 1,000 | no | `[100,150]` | each display's scaling |
 | `diagOn` | boolean | | yes | `true` | whether the Diagnostics switch was on |
 | `dropped` | integer | 0 to 1,000,000 | no | `0` | the keyless lines (this kind, `session_end`, `session_fault`) the queue folder's bounds dropped since the previous keyless message was sent (3.12) |
+| `droppedLocal` | integer | 0 to 1,000,000 | no | `0` | design 55: the keyless lines lost on the PC before they were queued (3.1) |
+| `powerPlan` | word | `^[a-z0-9-]{1,24}$` | no | `balanced` | the active Windows power plan, by kind: `balanced`, `high`, `saver`, `other` (never its name) |
+| `usbSuspend` | boolean | | no | `true` | USB selective suspend is on |
+| `sdrplayDll` | boolean | | no | `true` | the SDRplay API library is installed (the first-run probe) |
+| `sdrplaySvc` | word | `^[a-z0-9-]{1,24}$` | no | `running` | the SDRplay API service's state, with the words of `svcState` (2.1) |
+| `uhdRuntime` | boolean | | no | `false` | the UHD runtime is installed |
+
+(Design 55: `audioClass` above has been in the contract since DRAFT 2 and the application has never sent it; application lane E4 starts to. None of the keys of this table is sent with Usage reporting OFF: `session_env` is a journal kind.)
 
 ### 3.9 Sending: the on-disk queue, the batches, the daily bound
 
@@ -382,6 +462,7 @@ Sent once, at quit, only when no radio opened in the session (the first run of s
 | `listed` | array | at most 8 models, each 1 to 32 chars and unchanged by `scrubModel`, section 5 | no | `["Generic RTL2832U"]` | the models the scan listed, never a serial |
 | `sessionSec` | integer | 0 to 2,592,000 | yes | `1800` | how long the session lasted |
 | `dropped` | integer | 0 to 1,000,000 | no | `0` | the keyless lines the queue folder's bounds dropped (below) |
+| `droppedLocal` | integer | 0 to 1,000,000 | no | `0` | design 55: the keyless lines lost on the PC before they were queued (3.1) |
 
 `dropped` on a keyless kind (this one, `session_env`, `session_fault`): the daily bound counts per radio key, so a keyless line lost to the folder's bounds (200 files, 4 MiB, 14 days) used to be counted only on the machine (issue 4). The sender now counts them under the empty key and says the number on the NEXT keyless message it sends, which is how the site learns that a machine that was offline for days lost lines.
 
@@ -397,6 +478,7 @@ With an SDRplay radio open, a failure of the SDRplay API service is that radio's
 | `reasonClass` | string | the classes of 2.1 | no | `driver` | |
 | `reason` | string | 1 to 400 chars, section 5 | no | `the SDRplay API service is not running` | scrubbed as 2.1 |
 | `dropped` | integer | 0 to 1,000,000 | no | `0` | as 3.12 |
+| `droppedLocal` | integer | 0 to 1,000,000 | no | `0` | design 55: as 3.12 |
 
 ## 4. Forbidden fields
 
@@ -413,10 +495,12 @@ Every object key in a message, at any depth, is lower-cased and tested against t
 An unknown key that is not forbidden is DROPPED from the stored form and the message is still accepted, so an app one
 version ahead loses nothing but the field the Worker has not learned.
 
+Every key of design 55 (1.4) was checked against this rule. A new key must not contain `freq`, `hertz`, `centre`, `center`, `tuned`, `bookmark`, `position`, `latitude`, `longitude`, `gps`, `ipaddr`, `hostname`, `username`, `filename`, `folder`, `decoded`, `callsign`, `password` or `secret`, must not end in `hz`, and must not be exactly `lat`, `lon`, `lng`, `ip`, `user`, `path`, `file` or `token`: `usbHz`, `fileName` and `userName` are refused whole, and so is the exact key `path` (fixtures `refuse-failfacts-forbidden-key`, `refuse-failfacts-path-key`). The rule is narrower than it sounds: `userId` and `filePath` are NOT matched (the whole-key names match only the bare word), so a key named like that would be accepted and stored; the review of a new key is by name, not by relying on this list. No key of design 55 needed a different name.
+
 ## 5. Text rules (the scrub, enforced again on arrival)
 
 Applied to every field a table marks "section 5": `reason`, every `logLines` entry, `model`, `antenna`, `usbHost`, `cpu`, `gpu`, `usbHosts`
-entries, and for `first_session` the `sdr` field. A string that fails is a refusal of the whole message, with the code in brackets. The
+entries, `openTrace` and `heldNotes` (design 55; on a `radio_fail` the Worker applies the same checks to them as to `reason`, with the body's own serial), and for `first_session` the `sdr` field. A string that fails is a refusal of the whole message, with the code in brackets. The
 checks, in this order:
 
 1. (`path-in-text`) a drive path: a letter, `:`, then `\` or `/`, where the letter is not preceded by a letter, digit or
@@ -528,6 +612,8 @@ Names starting `valid-` must be accepted, names starting `refuse-` must be refus
 beside them lists each file's SHA-256 (of the file with CRLF turned into LF, so an autocrlf checkout agrees; a reader of the manifest itself splits it on `\r\n` as well as `\n`, because an autocrlf checkout gives the manifest CRLF too); the site keeps a copy of the
 directory (and of `radio-text-rules.json` and `radio-journal-spec.json`) and its test fails when the copy and the manifest differ.
 
+The fixtures of design 55 (written by the same script): `valid-failfacts-full` (a `radio_fail` carrying every new fact), `valid-failfacts-anonymous-fx-serial` (a failure from an install with Usage reporting OFF for a radio with a FoxSDR-made serial) and `valid-failfacts-identified-fx-serial`; one `valid-*-facts` file for each journal kind that gained keys (`valid-radio-found-usable-facts`, `valid-radio-open-ok-facts`, `valid-radio-settings-facts`, `valid-radio-stream-facts`, `valid-radio-close-facts`, `valid-session-env-facts`, `valid-session-end-facts`, `valid-session-fault-facts`); and the refusals `refuse-failfacts-*` (a bad `usbId`, a negative, text or fractional `winErr`, an upper-case, over-long or spaced word, a path, an address, a hertz number or the radio's own serial in `openTrace` or `heldNotes`, a forbidden key) and `refuse-radio-*-*` / `refuse-session-env-*` for the journal kinds. The radio-failure accept fixtures of design 55 are named `valid-failfacts-*`, NOT `valid-radio-fail-*`: the application's test `tests/test_radio_reporter.cpp` builds a message from the inputs of every `valid-radio-fail-*` fixture and cannot yet produce these facts. Both sides keep the same files: the site's copy of the directory and of `radio-journal-spec.json` (which gains `failFacts`) must be replaced, and its own validator must learn the keys, in the site lane.
+
 ## 10. What an install with Usage reporting OFF still sends
 
 One list, because it is what the privacy page has to say. With Usage reporting switched off the journal, the environment record, the
@@ -538,11 +624,13 @@ every file path replaced by `<path>`, a class word for the reason, which call si
 run, how long the open took and the sample rate asked for, whether the user had already moved on, how many failures were not sent because of
 the daily limit, whether Diagnostics was on, up to 40 radio-related lines of the log (scrubbed the same way), the FoxSDR version, the install
 channel and the update channel, the operating system and build, the processor architecture, the seconds since FoxSDR started and a random
-number made for that one message. It contains NO install identifier, session identifier or sequence number, so two such reports cannot be
-tied together except by the radio's own model and serial; as with every report the network necessarily shows the sender's address to the
+number made for that one message. From design 55 (0.99.115) it also contains, where the application knows them (2.1): the step of the open that failed, the Windows error number and the SDRplay API error number of that step, a one-line record of the steps and their times in milliseconds, the RTL-SDR tuner chip, whether the radio was on the USB bus at that moment, its USB vendor and product id, which kind of driver holds it and the Windows device problem code, the SDRplay service's state and start type, how many devices the driver listed, the KIND of program holding a busy radio (never its name), the USB link speed class and how many hubs lie between the radio and the host controller, the lowest and highest sample rate the driver listed, the driver's own notes held during the failed open (scrubbed like the reason) and how many events were lost on the PC before they could be sent. None of these is the radio's USB port location, another USB device, a program's name, a user or computer name, a path, an address or a frequency; the port location stays on the PC. The serial number in it may be one FoxSDR MADE for a radio that has no usable serial of its own (1.5): the same field, sent exactly like a real serial, whatever the Usage switch says, and not deleted when Usage reporting is switched off. It contains NO install identifier, session identifier or sequence number, so two such reports cannot be
+tied together except by the radio's own model and serial (real or made); as with every report the network necessarily shows the sender's address to the
 Worker, which does not read, log or store it. Never: a tuned or centre frequency, a bookmark, a file or recording name, anything decoded, a
 position, an IP address or host name, a user or computer name, a path. Such a report is kept indefinitely and cannot be erased by install id
-(it has none); it is erased by quoting the radio's serial.
+(it has none); it is erased by quoting the radio's serial (for a made one, the number the application shows in the radio's information as "Number made by FoxSDR").
+
+What is NOT sent with Usage reporting OFF, by design 55, in one line: every fact the journal kinds and `session_env` gained (`ended`, `requestedSps`, `rateOutcome`, `firstSampleMs`, `rxState`, `seen`, `askedBy`, `side`, `powerPlan`, `usbSuspend`, `sdrplayDll`, `sdrplaySvc`, `uhdRuntime`, `cpuLoadPct`, `memFreeMb`, and the journal's copies of the radio facts), because the journal is off with the switch. Sent with Usage OFF: the `radio_fail` facts of 2.1, the made serial, and nothing else new.
 
 ## 11. Deploy order, and what the Worker deployed today answers
 
@@ -574,6 +662,17 @@ the back-off of 2.2, never delete. Once the new Worker is live and the site is n
 ## 12. What the app lane builds from this
 
 See `docs/multi-radio-records/radio-reports-2.md`, "APP HAND-OFF" (and `radio-reports-1.md` section 5 for the failure call sites).
+
+Design 55 (0.99.115), in the order of its lanes: W (this document, the Worker, the fixtures), then the site (lane S), then the application lanes. The Worker and the site are deployed before an application that sends a new key ships (section 11); the application ships only with the privacy text the owner has read.
+
+| Lane | Design section | Application sends (keys of this contract) | Usage OFF |
+|---|---|---|---|
+| E1 "every open tells its whole story" | 1 | a patch Radio part writes start, ok, settings, stream and close like a receiver (trigger `patch-radio`); `radio_close` `ended`; `radio_settings` `requestedSps`, `rateOutcome` (a coerced rate is no longer written as a refusal); `radio_stream` `firstSampleMs`, `rxState`; a sound card that opens is reported like a radio (driver `soundcard`); `droppedLocal` on `session_end` and the next event | the journal kinds: no |
+| E2 "why an open failed" | 2 | `radio_fail`: `step`, `winErr`, `apiErr`, `openTrace`, `tuner`, `onBus`, `usbId`, `boundDriver`, `problem`, `svcState`, `svcStart`, `devCount`, `heldBy`, `usbLink`, `hubDepth`, `ratesMin`, `ratesMax`, `heldNotes`; `radio_open` ok: `openTrace`, `tuner`, `usbLink`, `hubDepth`, `devCount`, `ratesMin`, `ratesMax`; `radio_found`: `usbId`, `boundDriver`. Firmware and library versions on success and on failure (2.1; today only the Airspy HF+ sends `firmware`) | `radio_fail` facts: YES, all |
+| E3 "FoxSDR-made serial" | 4 | the made serial in `serial` (1.5), on every kind of the radio, with the scan row carrying the port location ON THE PC only; "Number made by FoxSDR" in the radio's information with a copy key | `radio_fail`: YES, the number is sent |
+| E4 "less noise, more of the picture" | 3 | `radio_found` `seen` (a scan line only for a radio that is new or changed, one when it leaves); `radio_settings` `askedBy` and `side` for a refused command; `session_env` `powerPlan`, `usbSuspend`, `audioClass`, `sdrplayDll`, `sdrplaySvc`, `uhdRuntime`; `radio_open` ok `cpuLoadPct`, `memFreeMb` | the journal kinds: no |
+
+Each lane builds only keys of this document, with the shapes of 1.4, and adds the matching `valid-*` fixtures' inputs to the application's own fixture test when it can produce them (the `valid-failfacts-*` fixtures are the list of what `radio_fail` may carry).
 
 ## 13. `install_outcome`: the installer says an install did not finish
 
