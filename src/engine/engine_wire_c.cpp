@@ -473,7 +473,8 @@ void Engine::wireCPluginRecorder() {
         } else {
             RadioWork asked(*this, slot);
             if (!api.recorderRequestStillAllowed(probe)) {
-                stopAudioRecording();
+                // the plugin that started the take stopped, was unloaded or lost its grant: said (0.99.114), the audio file is closed and kept
+                endTakes(false, true, "the plugin that started it stopped", false, cascade::core::recend::Cause::PluginEnded);
                 drop = true;
             } else if (!rx().audioRecorder_.recording() && !rx().audioStart_.pending()) {
                 drop = true;   // the take is over (the user's Stop, or an error)

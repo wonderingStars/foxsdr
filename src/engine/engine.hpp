@@ -46,6 +46,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/recording_end.hpp"
 #include "core/sys_device_watch.hpp"
 #include "core/macros.hpp"
 #include "core/schedule.hpp"
@@ -1076,7 +1077,15 @@ private:
     void startReceiver();
     void endTakesOnFault();
     void installSource(std::unique_ptr<cascade::source::IqSource> src);
-    bool endTakes(bool iq, bool audio, const char* why, bool asError);
+    // `cause` (core/recording_end.hpp) is what the notice area says, `audioGoesOn` that an audio take was left running (a patch took the radio): both only name the ending in the
+    // engine's ledger (recEnd_, fact.recorder.ended); `why` and the Recorder section's line are as they always were.
+    bool endTakes(bool iq, bool audio, const char* why, bool asError, cascade::core::recend::Cause cause = cascade::core::recend::Cause::None, bool audioGoesOn = false);
+    // THE LEDGER OF ENDINGS (0.99.114, core/recording_end.hpp): one for the whole engine, because a removed radio's ending must outlive its Receiver. noteRecordingEnd numbers one and
+    // logs it (words and numbers only: never a file name or a folder); pollRecordingEnds (every pass, the scoped receiver) notices the two endings that happen on the DSP thread - the
+    // disk refusing a write (a stall: the take stays open) and the 4 GB ceiling of a WAV file - on their edges.
+    cascade::core::recend::Ledger recEnd_;
+    void noteRecordingEnd(cascade::core::recend::Cause cause, unsigned kinds, std::size_t slot, bool audioGoesOn);
+    void pollRecordingEnds();
     bool& faultSeen_ = receivers_[0]->faultSeen_;
     // The Recorder section's own "Record audio" path, lifted out of the button
     // so the keyboard presses the SAME button rather than a second copy of it

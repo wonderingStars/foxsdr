@@ -3232,6 +3232,9 @@ int main(int argc, char** argv) {
             const int nRadios = world.fact("fact.radio.count", rc) ? std::max(1, std::atoi(rc.c_str())) : 1;
             noticeFeed.pollDrop(static_cast<unsigned>(nRadios), [&](const std::string& key, std::string& out) { return world.fact(key.c_str(), out); });
         }
+        if (tickNo % 4 == 2) {   // A RECORDING THAT ENDED WITHOUT THE PERSON'S STOP (0.99.114, core/recording_end.hpp): the newest ending is fact.recorder.ended; one the person did not choose is posted into the notice bar (the first look only takes the engine's current number: nothing replays at launch)
+            noticeFeed.pollRecording([&](const std::string& key, std::string& out) { return world.fact(key.c_str(), out); });
+        }
         ui->set_failed((state.flags & FOXAPI_RX_FAULTED) != 0 || !standInSentence.empty());
         ui->set_maximised(ui->window().is_maximized());
         edgeDragFollow();   // drive fixes 7: an edge being dragged follows the system's pointer on every tick, wherever the pointer is

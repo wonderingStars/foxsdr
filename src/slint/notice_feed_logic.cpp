@@ -6,6 +6,7 @@
 
 #include "core/drop_warning.hpp"
 #include "core/i18n.hpp"
+#include "core/recording_end.hpp"
 #include "core/utf8_text.hpp"
 
 namespace foxsdr::slinthost::notice {
@@ -40,6 +41,25 @@ bool NoticeFeed::pollDrop(unsigned radioCount, const FactFn& fact) {
     }
     if (first != dropSentence_) { dropSentence_ = first; changed = true; }
     return changed;
+}
+
+bool NoticeFeed::pollRecording(const FactFn& fact) {
+    namespace re = cascade::core::recend;
+    std::string value;
+    const bool have = fact && fact("fact.recorder.ended", value);
+    const re::Parsed p = have ? re::parseFact(value) : re::Parsed{};
+    if (!recLooked_) {   // AT LAUNCH NOTHING REPLAYS: what the engine already holds is not news
+        if (!have) { return false; }   // the engine's facts are not there yet: the first look is the first time the fact exists (an empty one: nothing has ended)
+        recLooked_ = true;
+        recSeen_ = p.ok ? p.event.seq : 0;
+        if (p.ok) { queue_.markSeen("rec", p.event.seq); }
+        return false;
+    }
+    if (!p.ok || p.event.seq <= recSeen_) { return false; }
+    recSeen_ = p.event.seq;
+    if (!re::tellsTheUser(p.event.cause)) { return false; }   // a source the person chose, a radio they removed: the Recorder section's line, as before
+    const Tone tone = p.event.cause == re::Cause::DiskRefused ? Tone::Err : Tone::Warn;
+    return queue_.post("rec", Kind::RecordingEnded, re::noticeText(p.event), tone, p.event.seq);
 }
 
 }  // namespace foxsdr::slinthost::notice

@@ -2779,6 +2779,41 @@ the legacy window - not changed.
 `tests/test_engine_api_dropwarn.cpp` (a real engine, a real DSP stall: the raise, a blip that does not warn, three clean minutes, a source
 switch and a stop that clear at once), `src/slint/tests/test_slint_host_notice_feed.cpp`, `test_slint_host_logic.cpp` (the chip).
 
+### A recording that ended without the person pressing Stop (0.99.114, new window only)
+
+A take can be ended by something other than the person: a patch that takes the radio, a sample-rate change, a radio that faulted, a radio
+removed, a plugin that went, another session's Stop, the disk refusing a write, the 4 GB ceiling of a WAV file. Before 0.99.114 only a
+source change and a fault said anything, in the Recorder section's line (not visible on the Patch page); a rate change, a removed radio, a
+plugin, another session's Stop, the ceiling and a refusing disk said nothing in the engine at all. **Nothing is added to what is reported or
+sent** (no new issue-report word: that needs the owner and a Worker deploy first; the disk-refused ending is therefore NOT reported, only shown).
+
+**The ledger** (`src/core/recording_end.hpp`, `src/engine/engine_recend.cpp`): `Engine::endTakes` takes the cause of each ending it makes and
+numbers it once (`Engine::noteRecordingEnd`); `Engine::pollRecordingEnds` (every pass) numbers the two endings that happen on the DSP thread, on
+their edges. The same ending said twice within a second is one event. One ledger for the whole engine, so a removed radio's ending outlives its
+Receiver. The newest event is `fact.recorder.ended`: `""` until one has, else `<seq> <cause> <iq|audio|iqaudio> <radio> <a|->` (`a`: a patch took
+the radio and an audio take was left running). Words and numbers only: no file name, no folder.
+
+| cause | what happens | where in the engine | notice |
+|---|---|---|---|
+| `patch` | the patch page takes the receiver's radio: the I/Q take ends; an audio take goes on (not ended: the rule `engine.hpp` keeps) | `installSource` (inferred: a patch running, no loan yet, the receiver on a live device or sound card, put on the generator) | yes |
+| `source` | the person chose another source: the I/Q take ends | `installSource` | no (the Recorder section's line) |
+| `rate` | the input rate changed (a file has one rate): the I/Q take ends. It was silent. | `followInputRate` | yes |
+| `fault` | the receiver stopped on a fault | `endTakesOnFault`, the dead-radio path | yes |
+| `removed` | the person removed a radio that was recording (the takes end before the stop that used to end them silently) | `removeReceiverSlot` | no |
+| `disk` | the disk refused a write: a stall, the take stays open | `pollRecordingEnds` (`Recorder::writeFailed`) | yes |
+| `size` | the 4 GB ceiling of a WAV file: the take ended itself | `pollRecordingEnds` (`Recorder::sizeLimitReached`) | yes, with the cure |
+| `plugin` | the plugin that started the take went or lost its grant | `wireCPluginRecorder` | yes |
+| `remote` | another session (web page, plugin, script) pressed Stop on a take the person started (`RECORD_IQ`/`RECORD_AUDIO` off, or `RUN 0`) | `applyCommand`, `stopReceiver` | yes |
+
+Not covered: a patch speaker's file ending (it lives in `engine_patch_radios.cpp`, which another lane is changing), the IF and multiplex
+takes (they are not in `endTakes`; a separate small change), a take ended by program exit.
+
+**Log**: `recorder: ending 3: patch, I/Q, radio 1, the audio take goes on` - words and numbers only; the existing `recorder: ... ended because ...` line is as it was.
+
+**Tests:** `tests/test_recording_end.cpp` (the ledger, the fact, every sentence), `tests/test_engine_api_recend.cpp` (the causes in the real engine on a
+fake radio: a source choice, a rate change, the real patch loan, a fault, the ceiling, a refusing disk, a removed radio, another session's Stop),
+`src/slint/tests/test_slint_host_notice_feed.cpp` (nothing replays at launch; who is told).
+
 ### What a "no audio" report carries (0.99.61)
 
 0.99.58, an NESDR SMArt v5, "no audio from my speakers": five minutes of log and

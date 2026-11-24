@@ -1033,6 +1033,7 @@ void Engine::pollDspMinute() {
     // EVERY ABSENT DISCARD IS SAID, whether or not the minute clock has armed (review of 70d16f00, finding 1).
     reportAbsentDiscards();
     pollDropWarnChange();   // a rate change, a source switch or a stop ends the on-screen warning at once, armed or not
+    pollRecordingEnds();    // the disk refusing a write, the 4 GB ceiling: the two endings of a take that happen on the DSP thread (core/recording_end.hpp)
     const double now = clockS();
     pollDspBaseline(now);
     if (!rx().dspMinuteArmed_) {
@@ -2744,7 +2745,7 @@ void Engine::reopenAfterDriverFault() {
     // that the file cannot show. endTakesOnFault has usually done this
     // already, on the frame the pipeline's latch rose; this is for a radio
     // declared dead without the pipeline's source thread raising it.
-    endTakes(true, true, "the radio faulted", true);
+    endTakes(true, true, "the radio faulted", true, cascade::core::recend::Cause::RadioFault);
     rx().device_ = nullptr;
     rx().soapyView_ = nullptr;
     rx().deviceArgs_.clear();
@@ -3837,7 +3838,8 @@ void Engine::followInputRate() {
     // the old rate, so the compare — not the call — decides.) The audio take
     // is untouched: its 48 kHz output rate survives every rate switch.
     if (rx().iqRecorder_.recording() && rx().pipeline_.inputRateHz() != rx().iqRecordRateHz_) {
-        stopIqRecording();
+        // SAID (0.99.114): this ending was silent. The same words the source change uses, and the ledger's notice for the person.
+        endTakes(true, false, "the sample rate changed", false, cascade::core::recend::Cause::RateChanged);
     }
     if (rx().ifRecorder_.recording() && rx().pipeline_.channelRateHz() != rx().ifRecordRateHz_) { stopIfRecording(); }   // P4: the channel rate moved with the input rate
 
@@ -6749,12 +6751,14 @@ void Engine::finishRecordStart(bool iq, cascade::gui::RecordStart::Result& r, do
     }
 }
 
-bool Engine::endTakes(bool iq, bool audio, const char* why, bool asError) {
+bool Engine::endTakes(bool iq, bool audio, const char* why, bool asError, cascade::core::recend::Cause cause, bool audioGoesOn) {
     const bool endIq = iq && rx().iqRecorder_.recording();
     const bool endAudio = audio && rx().audioRecorder_.recording();
     if (!endIq && !endAudio) { return false; }
     if (endIq) { stopIqRecording(); }
     if (endAudio) { stopAudioRecording(); }
+    // THE LEDGER (0.99.114): the ending is numbered once, whoever shows it; the line below and the log are as they always were.
+    noteRecordingEnd(cause, (endIq ? cascade::core::recend::kIq : 0u) | (endAudio ? cascade::core::recend::kAudio : 0u), scopedSlot(), audioGoesOn);
     // Said, not left to be noticed: the Recorder section and the web page
     // both show it, and the next Record press clears it.
     const char* what = (endIq && endAudio) ? "I/Q and audio recordings" :
@@ -6850,6 +6854,10 @@ void Engine::stopReceiver(const char* who) {
     const auto recordersFrom = std::chrono::steady_clock::now();
     if (iq) { stopIqRecording(); }
     if (audio) { stopAudioRecording(); }
+    // A STOP OF THE RECEIVER SENT BY ANOTHER SESSION (0.99.114: the web page, a plugin, a script) ends the takes the person started: said in the ledger (the person's own Stop stays silent, as it always was)
+    if (commandFromRemote_ && (iq || audio)) {   // (iq / audio: a take was recording, or its file was still opening, when the stop came)
+        noteRecordingEnd(cascade::core::recend::Cause::RemoteStop, (iq ? cascade::core::recend::kIq : 0u) | (audio ? cascade::core::recend::kAudio : 0u), scopedSlot(), false);
+    }
     if (rx().mpxRecorder_.recording()) { stopMpxRecording(); }
     if (rx().ifRecorder_.recording()) { stopIfRecording(); }
     const long long recordersMs = static_cast<long long>(
@@ -6889,7 +6897,7 @@ void Engine::endTakesOnFault() {
     // ending it every frame would make Record look broken while the lamp is
     // lit. Pipeline::start clears the latch, so the next fault is a new edge.
     const bool faulted = rx().pipeline_.faulted();
-    if (faulted && !rx().faultSeen_) { endTakes(true, true, "the receiver stopped on a fault", true); }
+    if (faulted && !rx().faultSeen_) { endTakes(true, true, "the receiver stopped on a fault", true, cascade::core::recend::Cause::RadioFault); }
     rx().faultSeen_ = faulted;
 }
 
@@ -6900,7 +6908,13 @@ void Engine::installSource(std::unique_ptr<cascade::source::IqSource> src) {
     // BEFORE the swap: setSource keeps the DSP thread running across it, so
     // a take ended afterwards would already hold the first blocks of the new
     // source.
-    endTakes(true, false, "the source changed", false);
+    // WHO CHANGED IT (0.99.114): while a patch runs and has not yet been handed the radio, the receiver being put on the generator from a live device or a sound card IS the patch
+    // taking the radio (Engine::patchReconcile's loan: selectSource(0), then patchMainKeep_ is set - so the keep is not valid yet exactly during the loan; sourceKind_ still names what the
+    // receiver was on, selectSource sets "siggen" after). The patch cannot carry an I/Q take (a take is one source's baseband), so it ends; an AUDIO take is deliberately not ended (the rule
+    // engine.hpp keeps) and is said to go on. A file or the generator is never lent, so a change from those is never the patch's.
+    const bool patchTook = patchRunning_ && !patchMainKeep_.valid && src == nullptr && rx().sourceKind_ != "siggen" && rx().sourceKind_ != "file";
+    endTakes(true, false, "the source changed", false, patchTook ? cascade::core::recend::Cause::PatchTook : cascade::core::recend::Cause::SourceChanged,
+             patchTook && rx().audioRecorder_.recording());
     rx().pipeline_.setSource(std::move(src));
     controlWatchdog_.heartbeat();
 }
@@ -9361,6 +9375,9 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             if (on) {
                 if (rx().iqRecorder_.recording()) { return refuse(FOXAPI_NO_CHANGE, "already recording"); }
                 if (!startIqRecording()) { return refuse(FOXAPI_FAILED, "the recording could not start"); }
+            } else if (commandFromRemote_ && rx().iqRecorder_.recording()) {
+                // ANOTHER SESSION'S STOP (0.99.114: the web page, a plugin, a script) of a take the person started: said, with the same words as every other ending that was not theirs
+                endTakes(true, false, "another session stopped it", false, cascade::core::recend::Cause::RemoteStop);
             } else {
                 stopIqRecording();
             }
@@ -9369,6 +9386,8 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             if (on) {
                 if (rx().audioRecorder_.recording()) { return refuse(FOXAPI_NO_CHANGE, "already recording"); }
                 if (!startAudioRecording()) { return refuse(FOXAPI_FAILED, "the recording could not start"); }
+            } else if (commandFromRemote_ && rx().audioRecorder_.recording()) {
+                endTakes(false, true, "another session stopped it", false, cascade::core::recend::Cause::RemoteStop);
             } else {
                 stopAudioRecording();
             }

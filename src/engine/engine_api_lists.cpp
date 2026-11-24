@@ -699,6 +699,7 @@ std::uint64_t Engine::apiListsFingerprint() {
     for (std::size_t slot = 1; slot < kMaxReceivers; ++slot) {   // each further radio's own row (fact.radio.<n>.source.row; drive fixes 2, item 3): a pick for radio 3 must move the fingerprint or the fact stays as it was
         if (receivers_[slot] && !receivers_[slot]->removing_) { f.value(receivers_[slot]->sourceSel_wide_); }
     }
+    f.value(recEnd_.seq());   // the newest recording-ending's number (fact.recorder.ended, 0.99.114)
     // each radio's "samples are being dropped" episode (fact.radio.<n>.dropNote, 0.99.114): active, its number, its advice and whether it is the signal generator
     for (std::size_t slot = 0; slot < kMaxReceivers; ++slot) {
         if (receivers_[slot] && !receivers_[slot]->removing_) {
@@ -1761,6 +1762,9 @@ void Engine::buildApiLists03(ApiListBlock& b) {
     // THE RECORDINGS: the two recorders' takes (current or last), then the
     // patch's files.
     fact("recorder.dir", recordDir_, true);
+    // THE NEWEST RECORDING THAT ENDED WITHOUT THE PERSON'S STOP (0.99.114, core/recording_end.hpp): "" until one has, else "<seq> <cause> <iq|audio|iqaudio> <radio> <a|->" - words and numbers
+    // only, never a file name or a folder. The window shows it as a notice (only for the causes the person did not choose) and starts from the current number at launch.
+    fact("recorder.ended", cascade::core::recend::factValue(recEnd_.last()), true);
     // THE OPEN OF A TAKE'S FILE IS ON A WORKER (engine/record_start.hpp), so between a press of Record and the file being there the Recorder section has a state
     // to say that neither the take flags nor the RECORDINGS list carries: two characters, the I/Q take's and the audio take's, each '0' no start out, '1' the file
     // is being opened, '2' the start was withdrawn and the worker has not answered yet. (Stub campaign B18; it was a field of the window's own recorder before the

@@ -574,6 +574,10 @@ struct Receiver {
     cascade::core::MinuteEventCounts dspEventMark_;
     // THE ON-SCREEN "SAMPLES ARE BEING DROPPED" WARNING (0.99.114, core/drop_warning.hpp): this receiver's own episode state, decided once per closed DSP minute (Engine::judgeDropWarning)
     // and published as fact.radio.<n>.dropNote. dropWarnChanges_ is the sum of the rate changes, source switches and receiver stops as the last pass saw it: a move ends the episode at once.
+    // THE TWO ENDINGS THAT HAPPEN ON THE DSP THREAD (0.99.114, Engine::pollRecordingEnds): whether the disk's refusal / the 4 GB ceiling of each take (0 = I/Q, 1 = audio) has been said, so
+    // each is said once, on its edge; cleared when the recorder is idle again (the next take clears its own flags).
+    bool recDiskSeen_[2] = {false, false};
+    bool recSizeSeen_[2] = {false, false};
     cascade::core::dropwarn::State dropWarn_;
     std::uint64_t dropWarnChanges_ = 0;
     bool dropWarnChangesTaken_ = false;

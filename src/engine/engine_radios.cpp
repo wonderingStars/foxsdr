@@ -248,10 +248,12 @@ void Engine::removeReceiverSlot(std::size_t slot) {
         // taps. Then an open still in flight is reaped (a detached worker releases the device if it lands after), and the radio lets go of its device.
         // THE STOP IS THE ONE STOP: RUN 0 aimed at this radio, through applyCommand (stopReceiver is applyCommand's alone - tests/test_stop_ends_recordings
         // holds every caller to it), which ends the takes first and joins the threads.
+        // THE TAKES END BEFORE THE STOP (0.99.114): the stop below ends them silently, so the call that said so ran after it and found nothing to end. Said first, the ending is in
+        // the engine's ledger (not in this Receiver, which is about to be destroyed) with its cause.
+        endTakes(true, true, "the radio was removed", true, cascade::core::recend::Cause::RadioRemoved);
         FoxCommand stop = cascade::core::cmd::makeInt(FOXAPI_OP_RUN, 0);
         stop.target = static_cast<std::uint32_t>(slot) + 1u;
         (void)applyCommand(stop);
-        endTakes(true, true, "the radio was removed", true);
         reapPendingDeviceOpen();
         rx().device_ = nullptr;
         rx().soapyView_ = nullptr;

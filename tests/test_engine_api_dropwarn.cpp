@@ -51,6 +51,7 @@ struct AppWindowTestAccess {
     static void noteStop(Engine& e) { ++e.rx().receiverStops_; }
     static void setKind(Engine& e, const std::string& kind) { e.rx().sourceKind_ = kind; }
     static void arm(Engine& e) { e.armDropWarn(); }   // what pollDspMinute does the moment the minute clock arms
+    static bool armed(Engine& e) { return e.rx().dspMinuteArmed_; }
 };
 }  // namespace cascade::gui
 
@@ -137,14 +138,15 @@ bool waitFor(Pred pred, int timeoutMs = 10000) {
     return pred();
 }
 
+// The DSP thread has caught up: its block count stood still for 100 ms. (Not the spectrum's frame count, which the frame cap - FOXSDR_FRAME_CAP_HZ=60 in every lane's runs - slows so far
+// that a busy DSP thread looked drained; the next chunk then landed on a ring that was not empty and a "clean" minute dropped.)
 bool drained(cascade::core::Pipeline& p) {
-    cascade::core::SpectrumFrame f;
-    std::uint64_t lastSeq = ~0ULL;
+    std::uint64_t last = ~0ULL;
     return waitFor([&] {
-        p.getLatestFrame(f);
-        const bool still = f.seq == lastSeq;
-        lastSeq = f.seq;
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        const std::uint64_t blocks = p.dspBlocks();
+        const bool still = blocks == last;
+        last = blocks;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
         return still;
     });
 }
@@ -171,6 +173,11 @@ struct Rig {
         Access::closeDspMinute(eng);   // the marks: whatever the engine did before the test took the pipeline is not this test's minute
         Access::arm(eng);              // the minute clock's arming, as pollDspMinute does it: the source installed above is what built the stream, not a change
         passes(3);
+        // LET THE MINUTE CLOCK ARM NOW (the DSP thread's first read of the ring): the pass arms it by itself the first time it sees the stream, which re-takes the marks and forgets the run
+        // of minutes - harmless in a session (once, at the start), a flake in the middle of a test that has already closed minutes by hand.
+        cleanTraffic(1);
+        CHECK(waitFor([&] { eng.controlPass(); return Access::armed(eng); }, 20000));
+        Access::closeDspMinute(eng);   // the arming's marks are this test's again
     }
     ~Rig() { Access::pipeline(eng).stop(); }
     void passes(int n) { for (int i = 0; i < n; ++i) { eng.controlPass(); } }
@@ -201,8 +208,8 @@ struct Rig {
         cascade::core::Pipeline& p = Access::pipeline(eng);
         for (int i = 0; i < chunks; ++i) {
             const std::uint64_t before = src->delivered();
-            src->grant(ring() / 2);
-            CHECK(waitFor([&] { return src->delivered() >= before + ring() / 2; }));
+            src->grant(ring() / 4);   // a quarter of the ring: a DSP thread that is a little slow still has room, so a "clean" minute is clean
+            CHECK(waitFor([&] { return src->delivered() >= before + ring() / 4; }));
             CHECK(drained(p));
         }
     }
@@ -276,7 +283,7 @@ int main() {
     {   // B: A START-UP BLIP DOES NOT WARN
         Rig r;
         const int raisedBefore = logCount("dsp: warning raised");
-        r.cleanTraffic(18);                                              // millions of samples read, none dropped
+        r.cleanTraffic(60);                                              // millions of samples read, none dropped
         r.stalledMinute(static_cast<std::uint64_t>(r.ring()) + 5000);   // a few thousand dropped (the stall's own slack: at most one block either way)
         const std::uint64_t dropped = Access::pipeline(r.eng).ringDroppedSamples();
         const std::uint64_t read = Access::pipeline(r.eng).sourceSamplesRead();
