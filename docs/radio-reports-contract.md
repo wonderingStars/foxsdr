@@ -177,7 +177,7 @@ The Worker checks each present fact against its limit; a fact that fails is REMO
 
 A `radio_fail` message has `radioKey` in the envelope and `body.model` and `body.serial` agree with it (1.1). From 0.99.115 `serial` may be a FoxSDR-made serial (1.5); the Worker treats it like any other.
 
-**What the report may say about a setting.** One rule, the same in 2.4, 3.4 and 10: the numbers of radio SETTINGS that the report already carries (sample rate, gain, ppm, and from 0.99.115 `requestedSps` and the rate limits `ratesMin` and `ratesMax`) are sent as the radio's settings; a frequency (tuned, centre, band edge) and the value that was asked for in a refused tune or a refused gain are never sent. A refusal carries `askedBy` and `side` and no value.
+**What the report may say about a setting.** One rule, the same in 2.4, 3.4 and 10: the numbers of radio SETTINGS that the report already carries (sample rate, gain, ppm, and from 0.99.115 `requestedSps` and the rate limits `ratesMin` and `ratesMax`) are sent as the radio's settings; a frequency (tuned, centre, band edge) and the value that was asked for in a refused tune or a refused gain are never sent. A refusal carries `askedBy` and `side` and has no FIELD for the value that was asked for (the driver's own sentence in `reason` is scrubbed of frequencies, serials, names, addresses and paths, but not of every number: the report is not promised free of a number a driver chose to print there).
 
 ### 2.2 Response
 
