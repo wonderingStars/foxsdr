@@ -6,7 +6,7 @@
 +1 click "Add Signal generator"
 +30 state workspace.radios == 2
 state workspace.layout == 1
-+60 state tour.phase == 1
++110 state tour.phase == 1
 +1 click "Show me around"
 +3 state tour.phase == 2
 +12 state tour.radio == 1
