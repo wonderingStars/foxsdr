@@ -1,6 +1,6 @@
 {
   "name": "refuse-radio-found-usbid-shape",
-  "about": "a scan line whose USB id is not four hex digits, a colon and four hex digits",
+  "about": "a scan line whose USB id is not four hex digits, a colon and four hex digits (an EXISTING field of the kind: refused as ever)",
   "expect": "refuse",
   "code": "bad-field",
   "status": 400,

@@ -257,25 +257,56 @@ valid('valid-failfacts-anonymous-fx-serial', 'design 55 section 4 item 10: a fai
 valid('valid-failfacts-identified-fx-serial', 'the same radio from an install with Usage reporting on: the made serial and an identified envelope',
   { ...failMsg({ serial: FX, step: 'claim', winErr: 5 }), radioKey: FXKEY },
   { canonical: { ...failCanon({ serial: FX, step: 'claim', winErr: 5 }), radioKey: FXKEY } });
-const failRefuse = (name, about, code, over) => refuse(name, about, code, failMsg(over));
-failRefuse('refuse-failfacts-usbid-shape', 'a USB id in the wrong shape (upper case, dash)', 'bad-field', { usbId: '0BDA-2838' });
-failRefuse('refuse-failfacts-usbid-too-long', 'a USB id that is a device path', 'bad-field', { usbId: 'usb\\vid_0bda&pid_2838' });
-failRefuse('refuse-failfacts-winerr-negative', 'a negative Windows error number', 'bad-field', { winErr: -1 });
-failRefuse('refuse-failfacts-winerr-text', 'a Windows error number given as text', 'bad-field', { winErr: '31' });
-failRefuse('refuse-failfacts-winerr-fraction', 'a Windows error number that is not a whole number', 'bad-field', { winErr: 31.5 });
-failRefuse('refuse-failfacts-word-upper-case', 'a word fact with an upper-case letter', 'bad-field', { boundDriver: 'WinUSB' });
-failRefuse('refuse-failfacts-word-too-long', 'a word fact of 25 characters (the most is 24)', 'bad-field', { step: 'a'.repeat(25) });
-failRefuse('refuse-failfacts-word-with-space', 'a word fact that is a sentence', 'bad-field', { heldBy: 'some other program' });
-failRefuse('refuse-failfacts-hubdepth-range', 'a hub depth of 8 (the most is 7)', 'bad-field', { hubDepth: 8 });
-failRefuse('refuse-failfacts-onbus-text', 'the bus fact is true or false, not a word', 'bad-field', { onBus: 'yes' });
-failRefuse('refuse-failfacts-devcount-negative', 'a negative device count', 'bad-field', { devCount: -1 });
-failRefuse('refuse-failfacts-opentrace-path', 'a Windows path in the one-line open record', 'path-in-text', { openTrace: 'loaded C:\\Users\\bob\\fx3.img' });
-failRefuse('refuse-failfacts-opentrace-too-long', 'an open record over 240 characters', 'bad-field', { openTrace: 'claim:1 '.repeat(31) });
-failRefuse('refuse-failfacts-heldnotes-path', 'a Windows path in the held driver notes', 'path-in-text', { heldNotes: 'opened C:\\Users\\bob\\x.cfg' });
-failRefuse('refuse-failfacts-heldnotes-address', 'an address in the held driver notes', 'address-in-text', { heldNotes: 'the radio at 10.20.30.40 did not answer' });
-failRefuse('refuse-failfacts-heldnotes-frequency', 'a hertz number in the held driver notes', 'frequency-in-text', { heldNotes: 'tuner locked at 98.6 MHz' });
-refuse('refuse-failfacts-opentrace-own-serial', 'the radio\'s own serial (a made one too) in the open record', 'serial-in-text', { ...failMsg({ serial: FX, openTrace: `opened ${FX} after 12 ms` }), radioKey: FXKEY });
-failRefuse('refuse-failfacts-droppedlocal-negative', 'a negative local loss count', 'bad-field', { droppedLocal: -3 });
+// RULE A (contract 1.4): a bad value of a key design 55 added REMOVES that key and the message is ACCEPTED; the removed key's name is in `factsRemoved`
+// of the stored form, in table order. The `canonical` of each is written here by hand (the request without the key, plus the names), never by the validator.
+const removedFail = (name, about, over, keys, { keyOver } = {}) => {
+  const req = { ...failMsg(over), ...(keyOver || {}) };
+  const canon = { ...failCanon(over), ...(keyOver || {}) };
+  for (const k of keys) { delete canon.body[k]; }
+  canon.body.factsRemoved = keys;
+  valid(name, about, req, { canonical: canon });
+};
+removedFail('valid-failfacts-removed-usbid-shape', 'rule A: a USB id in the wrong shape (upper case, dash) is removed; the failure is still taken', { usbId: '0BDA-2838' }, ['usbId']);
+removedFail('valid-failfacts-removed-usbid-device-path', 'rule A: a USB id that is a device path is removed', { usbId: 'usb\\vid_0bda&pid_2838' }, ['usbId']);
+removedFail('valid-failfacts-removed-winerr-negative', 'rule A: a negative Windows error number is removed', { winErr: -1 }, ['winErr']);
+removedFail('valid-failfacts-removed-winerr-text', 'rule A: a Windows error number given as text is removed', { winErr: '31' }, ['winErr']);
+removedFail('valid-failfacts-removed-winerr-fraction', 'rule A: a Windows error number that is not a whole number is removed', { winErr: 31.5 }, ['winErr']);
+removedFail('valid-failfacts-removed-word-upper-case', 'rule A: a word fact with an upper-case letter is removed', { boundDriver: 'WinUSB' }, ['boundDriver']);
+removedFail('valid-failfacts-removed-word-too-long', 'rule A: a word fact of 25 characters (the most is 24) is removed', { step: 'a'.repeat(25) }, ['step']);
+removedFail('valid-failfacts-removed-word-with-space', 'rule A: a word fact that is a sentence is removed', { heldBy: 'some other program' }, ['heldBy']);
+removedFail('valid-failfacts-removed-word-outside-list', 'rule A: a well-formed word that is not in the key\'s list (a program\'s name in `heldBy`) is removed, never stored', { heldBy: 'sdrsharp' }, ['heldBy']);
+removedFail('valid-failfacts-removed-bounddriver-problem', 'rule A: `problem` is the integer key, not a `boundDriver` word (five words: winusb vendor tv none other)', { boundDriver: 'problem', problem: 28 }, ['boundDriver']);
+removedFail('valid-failfacts-removed-hubdepth-range', 'rule A: a hub depth of 8 (the most is 7) is removed', { hubDepth: 8 }, ['hubDepth']);
+removedFail('valid-failfacts-removed-onbus-text', 'rule A: the bus fact is true or false, not a word', { onBus: 'yes' }, ['onBus']);
+removedFail('valid-failfacts-removed-devcount-negative', 'rule A: a negative device count is removed', { devCount: -1 }, ['devCount']);
+removedFail('valid-failfacts-removed-droppedlocal-negative', 'rule A: a negative local loss count is removed', { droppedLocal: -3 }, ['droppedLocal']);
+removedFail('valid-failfacts-removed-opentrace-path', 'rule A: a Windows path in the one-line open record: it is not `step:ms` pairs, so it is removed', { openTrace: 'loaded C:\\Users\\bob\\fx3.img' }, ['openTrace']);
+removedFail('valid-failfacts-removed-opentrace-sentence', 'rule A: free text in the open record (a program and a port location) is removed', { openTrace: 'held by sdrsharp at Port_#0003.Hub_#0002' }, ['openTrace']);
+removedFail('valid-failfacts-removed-opentrace-too-long', 'rule A: an open record of well-formed pairs over 240 characters is removed', { openTrace: `${'claim:1 '.repeat(30)}claim:1` }, ['openTrace']);
+removedFail('valid-failfacts-removed-opentrace-own-serial', 'rule A: a made serial where the open record has a step name and a number: not `step:ms` pairs, removed', { serial: FX, openTrace: `opened ${FX} after 12 ms` }, ['openTrace'], { keyOver: { radioKey: FXKEY } });
+removedFail('valid-failfacts-removed-heldnotes-path', 'rule A: a Windows path in the held driver notes: the notes are removed, the failure is still taken', { heldNotes: 'opened C:\\Users\\bob\\x.cfg' }, ['heldNotes']);
+removedFail('valid-failfacts-removed-heldnotes-address', 'rule A: an address in the held driver notes', { heldNotes: 'the radio at 10.20.30.40 did not answer' }, ['heldNotes']);
+removedFail('valid-failfacts-removed-heldnotes-frequency', 'rule A: a hertz number in the held driver notes', { heldNotes: 'tuner locked at 98.6 MHz' }, ['heldNotes']);
+removedFail('valid-failfacts-removed-heldnotes-own-serial', 'rule A: the radio\'s own serial (a made one too) in the held driver notes', { serial: FX, heldNotes: `held ${FX} for a moment` }, ['heldNotes'], { keyOver: { radioKey: FXKEY } });
+removedFail('valid-failfacts-removed-heldnotes-instance-id', 'rule A (contract 2.1): a Windows device instance id in the held driver notes', { heldNotes: 'bound \\\\?\\usb#vid_0bda&pid_2838#5&2f3a1b2c&0&3#{a5dcbf10-6530-11d2-901f-00c04fb951ed}' }, ['heldNotes']);
+removedFail('valid-failfacts-removed-heldnotes-vid-pid', 'rule A: the short form of a device id (USB\\VID_..&PID_..) in the held driver notes', { heldNotes: 'device USB\\VID_0BDA&PID_2838\\00000001 was busy' }, ['heldNotes']);
+removedFail('valid-failfacts-removed-heldnotes-port-location', 'rule A: a USB port location in the held driver notes (it never leaves the PC)', { heldNotes: 'on Port_#0003.Hub_#0002' }, ['heldNotes']);
+removedFail('valid-failfacts-removed-heldnotes-guid', 'rule A: a bare GUID in braces in the held driver notes', { heldNotes: 'class {4d36e978-e325-11ce-bfc1-08002be10318} bound' }, ['heldNotes']);
+removedFail('valid-failfacts-removed-several', 'rule A: three bad facts and the good ones around them: only the three are removed, in table order, and the failure is taken',
+  { ...FACTS, reason: 'the radio did not answer the first request', reasonClass: 'timeout', winErr: -5, boundDriver: 'sdrsharp', heldNotes: 'at C:\\x\\y' }, ['winErr', 'boundDriver', 'heldNotes']);
+// A short numeric serial against an open record holding the same digits (review defect 2): the open record is a shape, not free text, so a radio whose
+// serial is `5000` is not refused (and the failure not lost) because a timing is 5000.
+valid('valid-failfacts-opentrace-numeric-serial', 'a radio whose own serial is 5000 and an open record with a 5000 ms step: the open record is not free text, so nothing collides; the record is kept',
+  { ...failMsg({ serial: '5000', openTrace: 'claim:12 first-request:5000' }), radioKey: 'rtl-sdr:5000' },
+  { canonical: { ...failCanon({ serial: '5000', openTrace: 'claim:12 first-request:5000' }), radioKey: 'rtl-sdr:5000' } });
+// The degraded resend (contract 2.2): `reason` withheld, `logLines` empty, and EVERY design-55 key left out (belt and braces).
+valid('valid-failfacts-degraded-resend', 'the degraded form of a failure that carried facts: reason `withheld: <code>`, no log lines and none of the design-55 keys; it is accepted, so the failure itself is never lost',
+  failMsg({ reason: 'withheld: path-in-text', reasonClass: 'timeout', logLines: [] }),
+  { canonical: failCanon({ reason: 'withheld: path-in-text', reasonClass: 'timeout', logLines: [] }) });
+refuse('refuse-failfacts-bad-fact-and-key-mismatch', 'a bad fact together with a radio key that is not the body\'s model and serial: the message is refused for the key, as a journal event is', 'key-mismatch',
+  { ...failMsg({ winErr: -1 }), radioKey: 'rtl-sdr:OTHER123' });
+refuse('refuse-failfacts-bad-fact-and-bad-field', 'a bad fact together with a bad existing field: refused for the existing field, never for the fact', 'bad-field',
+  failMsg({ winErr: -1, attempt: 0 }));
 refuse('refuse-failfacts-forbidden-key', 'a fact named like a frequency is refused whole, however it is spelled', 'forbidden-field', failMsg({ usbHz: 1 }));
 refuse('refuse-failfacts-path-key', 'a fact named `path` is refused whole', 'forbidden-field', failMsg({ path: 'x' }));
 
@@ -300,24 +331,40 @@ valid('valid-session-fault-facts', 'design 55 1.7: and session_fault',
   env('session_fault', 22, 9, { v: '0.99.115', service: 'sdrplay', phase: 'gave-up', droppedLocal: 1 }, { radioKey: '' }));
 refuse('refuse-radio-found-usbid-shape', 'a scan line whose USB id is not four hex digits, a colon and four hex digits', 'bad-field',
   env('radio_found', 4, 2, { ...base, binding: 'usable', source: 'scan', usbId: '03EB:800C' }));
-refuse('refuse-radio-found-seen-upper-case', 'a `seen` word in upper case', 'bad-field',
-  env('radio_found', 4, 2, { ...base, binding: 'usable', source: 'scan', seen: 'New' }));
-refuse('refuse-radio-open-opentrace-path', 'a path in the open record of a successful open', 'path-in-text',
-  env('radio_open', 7, 6, { ...base, phase: 'ok', trigger: 'startup-restore', attempt: 1, openTrace: 'loaded C:\\Users\\bob\\fw.img' }));
-refuse('refuse-radio-open-hubdepth-negative', 'a negative hub depth', 'bad-field',
-  env('radio_open', 7, 6, { ...base, phase: 'ok', trigger: 'startup-restore', attempt: 1, hubDepth: -1 }));
-refuse('refuse-radio-settings-rateoutcome-too-long', 'a rate outcome word of 25 characters', 'bad-field',
-  env('radio_settings', 9, 8, { ...base, why: 'open', rateOutcome: 'a'.repeat(25) }));
-refuse('refuse-radio-stream-rxstate-upper-case', 'a receiver state in upper case', 'bad-field',
-  env('radio_stream', 10, 66, { ...base, windowSec: 60, samplesPerSec: 1, drops: 0, rxState: 'Running' }));
-refuse('refuse-radio-stream-firstsample-negative', 'a negative time to first sample', 'bad-field',
-  env('radio_stream', 10, 66, { ...base, windowSec: 60, samplesPerSec: 1, drops: 0, firstSampleMs: -5 }));
-refuse('refuse-radio-close-ended-with-space', 'an `ended` that is a sentence', 'bad-field',
-  env('radio_close', 14, 150, { ...base, cause: 'user', openSec: 1, ended: 'it was superseded' }));
-refuse('refuse-session-env-powerplan-upper-case', 'a power plan word in upper case', 'bad-field',
-  env('session_env', 2, 1, { v: '0.99.115', os: 'Windows', arch: 'x64', launches: 1, cpu: 'x', audioApi: 'mme', diagOn: true, powerPlan: 'Balanced' }, { radioKey: '' }));
-refuse('refuse-session-env-sdrplaydll-text', 'a library fact given as text', 'bad-field',
-  env('session_env', 2, 1, { v: '0.99.115', os: 'Windows', arch: 'x64', launches: 1, cpu: 'x', audioApi: 'mme', diagOn: true, sdrplayDll: 'yes' }, { radioKey: '' }));
+const removedJ = (name, about, msg, keys) => {
+  const canon = clone(msg);
+  for (const k of keys) { delete canon.body[k]; }
+  canon.body.factsRemoved = keys;
+  valid(name, about, msg, { canonical: canon });
+};
+const foundMsg = (over) => env('radio_found', 4, 2, { ...base, binding: 'usable', source: 'scan', ...over });
+const openOkMsg = (over) => env('radio_open', 7, 6, { ...base, phase: 'ok', trigger: 'startup-restore', attempt: 1, ...over });
+const settingsMsg = (over) => env('radio_settings', 9, 8, { ...base, why: 'open', sampleRateSps: 768000, ...over });
+const streamMsg = (over) => env('radio_stream', 10, 66, { ...base, windowSec: 60, samplesPerSec: 1, drops: 0, ...over });
+const envMsg = (over) => env('session_env', 2, 1, { v: '0.99.115', os: 'Windows', arch: 'x64', launches: 1, cpu: 'x', audioApi: 'mme', diagOn: true, ...over }, { radioKey: '' });
+refuse('refuse-radio-found-usbid-shape', 'a scan line whose USB id is not four hex digits, a colon and four hex digits (an EXISTING field of the kind: refused as ever)', 'bad-field',
+  env('radio_found', 4, 2, { ...base, binding: 'usable', source: 'scan', usbId: '03EB:800C' }));
+removedJ('valid-radio-found-removed-seen-upper-case', 'rule A: a `seen` word in upper case is removed', foundMsg({ seen: 'New' }), ['seen']);
+removedJ('valid-radio-found-removed-bounddriver-outside-list', 'rule A: a `boundDriver` word outside the five (`problem` is the integer key of a failure)', foundMsg({ boundDriver: 'problem' }), ['boundDriver']);
+removedJ('valid-radio-open-removed-opentrace-path', 'rule A: a path in the open record of a successful open', openOkMsg({ openTrace: 'loaded C:\\Users\\bob\\fw.img' }), ['openTrace']);
+removedJ('valid-radio-open-removed-hubdepth-negative', 'rule A: a negative hub depth', openOkMsg({ hubDepth: -1 }), ['hubDepth']);
+valid('valid-radio-open-opentrace-numeric-serial', 'a successful open of a radio whose serial is 5000 may carry the 5000 ms step: the open record is not free text, nothing is removed',
+  { ...openOkMsg({ serial: '5000', openTrace: 'claim:12 first-request:5000' }), radioKey: 'airspy-hf:5000' });
+removedJ('valid-radio-settings-removed-rateoutcome-too-long', 'rule A: a rate outcome word of 25 characters', settingsMsg({ rateOutcome: 'a'.repeat(25) }), ['rateOutcome']);
+removedJ('valid-radio-settings-removed-requestedsps-with-refused', 'rule A (decision D): `requestedSps` only with `coerced`; with `refused` the number a person typed is not sent', settingsMsg({ refused: 'rate', refusedClass: 'range', requestedSps: 9999999, rateOutcome: 'refused' }), ['requestedSps']);
+removedJ('valid-radio-settings-removed-requestedsps-alone', 'rule A: `requestedSps` without a `rateOutcome` is removed', settingsMsg({ requestedSps: 750000 }), ['requestedSps']);
+removedJ('valid-radio-settings-removed-requestedsps-bad-outcome', 'rule A: with an outcome that is itself removed, `requestedSps` goes too', settingsMsg({ requestedSps: 750000, rateOutcome: 'Coerced' }), ['requestedSps', 'rateOutcome']);
+removedJ('valid-radio-settings-removed-askedby-outside-list', 'rule A: an `askedBy` word outside the list', settingsMsg({ refused: 'gain', refusedClass: 'range', askedBy: 'robot', side: 'above' }), ['askedBy']);
+removedJ('valid-radio-stream-removed-rxstate-upper-case', 'rule A: a receiver state in upper case', streamMsg({ rxState: 'Running' }), ['rxState']);
+removedJ('valid-radio-stream-removed-firstsample-negative', 'rule A: a negative time to first sample', streamMsg({ firstSampleMs: -5 }), ['firstSampleMs']);
+removedJ('valid-radio-close-removed-ended-with-space', 'rule A: an `ended` that is a sentence', env('radio_close', 14, 150, { ...base, cause: 'user', openSec: 1, ended: 'it was superseded' }), ['ended']);
+removedJ('valid-session-env-removed-powerplan-upper-case', 'rule A: a power plan word in upper case', envMsg({ powerPlan: 'Balanced' }), ['powerPlan']);
+removedJ('valid-session-env-removed-powerplan-outside-list', 'rule A: a power plan the person named (`bobs-plan`) is not one of the four kinds and is never stored', envMsg({ powerPlan: 'bobs-plan' }), ['powerPlan']);
+removedJ('valid-session-env-removed-sdrplaydll-text', 'rule A: a library fact given as text', envMsg({ sdrplayDll: 'yes' }), ['sdrplayDll']);
+refuse('refuse-radio-open-bad-fact-and-key-mismatch', 'a bad fact together with a radio key that is not the body\'s model and serial: key-mismatch, the same code a failure gives', 'key-mismatch',
+  { ...openOkMsg({ hubDepth: -1 }), radioKey: 'airspy-hf:OTHER123' });
+refuse('refuse-radio-open-bad-fact-and-bad-field', 'a bad fact together with a bad existing field: refused for the existing field', 'bad-field',
+  openOkMsg({ hubDepth: -1, attempt: 0 }));
 
 const names = readdirSync(DIR).filter((n) => n.endsWith('.json')).sort();
 const lines = names.map((n) => {

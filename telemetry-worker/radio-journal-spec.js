@@ -12,6 +12,13 @@
 //   text  { lo, hi }                 free text of lo..hi characters; the text rules of section 5 apply to it
 //   arr   { item, max }              an array of at most `max` items, each checked as `item` (an object with type and limits)
 //
+// A field with `fact: true` is a key added by design 55 (contract 1.4, rule A): when its value fails its rule the validator REMOVES the
+// key, ACCEPTS the message and names the key in `factsRemoved` of the stored form; it never refuses the message. A field without `fact`
+// keeps every refusal it ever had. Further members of a `fact` field:
+//   words  [..]                      a `str` that must also be one of these words (a word outside the list removes the fact)
+//   requires { name, value }         the fact is kept only when the fact `name` of the same body is kept and equals `value`
+//   deviceId true                    a `text` that is also removed when it holds a Windows device instance id or a port location
+//
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 export const LISTS = {
@@ -31,13 +38,34 @@ const D = { name: 'driver', type: 'enum', list: 'drivers', req: true };
 const MODEL = { name: 'model', type: 'model', req: true };            // 1..32, unchanged by the Worker's scrubModel
 const SERIAL = { name: 'serial', type: 'serial', req: true };         // '' or ^[A-Za-z0-9._-]{1,40}$
 const VERSION_RE = '^[A-Za-z0-9._+ -]{1,48}$';
-// A free WORD (design 55, section 0): a new fact is a new KEY whose value is a lower-case word of this shape, never a new member of an
-// enum list (an unknown enum word refuses the whole message; a free word is stored as it is). The contract lists the words the
-// application sends today; the Worker and the site accept any word of the shape.
+// A WORD (design 55, section 0): a new fact is a new KEY whose value is a lower-case word of this shape, never a new member of an
+// enum list (an unknown enum word refuses the whole message). Where the contract lists the words of a key, the Worker also checks the
+// word against that list (`words`): a word outside it removes that fact (rule A) and costs nothing else.
 const WORD_RE = '^[a-z0-9-]{1,24}$';
-const word = (name) => ({ name, type: 'str', lo: 1, hi: 24, re: WORD_RE });
-const USB_ID = { name: 'usbId', type: 'str', lo: 9, hi: 9, re: '^[0-9a-f]{4}:[0-9a-f]{4}$' };
-const DROPPED_LOCAL = { name: 'droppedLocal', type: 'int', lo: 0, hi: 1000000 };
+const word = (name, words) => ({ name, type: 'str', lo: 1, hi: 24, re: WORD_RE, ...(words ? { words } : {}), fact: true });
+const fact = (f) => ({ ...f, fact: true });
+const USB_ID = { name: 'usbId', type: 'str', lo: 9, hi: 9, re: '^[0-9a-f]{4}:[0-9a-f]{4}$' };   // radio_found: an existing field, refuses as ever
+const USB_ID_FACT = fact(USB_ID);                                                              // radio_fail: a fact
+const DROPPED_LOCAL = fact({ name: 'droppedLocal', type: 'int', lo: 0, hi: 1000000 });
+// `step:ms` pairs and nothing else (contract 2.1): a shape, so it is not free text and the text rules do not apply to it.
+const OPEN_TRACE_RE = '^[a-z0-9-]{1,24}:[0-9]{1,7}( [a-z0-9-]{1,24}:[0-9]{1,7})*$';
+const OPEN_TRACE = fact({ name: 'openTrace', type: 'str', lo: 1, hi: 240, re: OPEN_TRACE_RE });
+// The words the application sends today (contract 2.1 to 3.8). A word outside its list removes that fact only.
+const W = {
+  step: ['claim', 'pipe-policy', 'first-request', 'firmware-load', 'api-open', 'api-select', 'tuner-probe'],
+  boundDriver: ['winusb', 'vendor', 'tv', 'none', 'other'],
+  svcState: ['running', 'stopped', 'not-installed', 'start-pending', 'unknown'],
+  svcStart: ['auto', 'manual', 'disabled'],
+  heldBy: ['foxsdr-window', 'foxsdr-patch', 'other-program', 'unknown'],
+  usbLink: ['usb2', 'usb3', 'unknown'],
+  seen: ['new', 'changed', 'gone'],
+  rateOutcome: ['coerced', 'refused'],
+  askedBy: ['typed', 'wheel', 'preset', 'scanner', 'plugin', 'restore', 'api', 'other'],
+  side: ['below', 'above', 'inside'],
+  rxState: ['running', 'stopped', 'siggen', 'paused'],
+  ended: ['superseded', 'quit', 'cancelled', 'node-changed', 'ledger-refused'],
+  powerPlan: ['balanced', 'high', 'saver', 'other'],
+};
 const COMMON = [
   D, MODEL, SERIAL,
   { name: 'v', type: 'str', lo: 1, hi: 48, req: true },
@@ -52,24 +80,24 @@ const COMMON = [
 // A radio_fail is sent by an install with Usage reporting OFF too, so every fact here is class R (the radio, its driver and USB link,
 // FoxSDR) or class M (the machine, not personal): never a name, a path, an address, another device or a port location.
 export const FAIL_FACTS = [
-  word('step'),                                                  // the step of the open that failed
-  { name: 'winErr', type: 'int', lo: 0, hi: 4294967295 },        // the Windows error number of that step
-  { name: 'apiErr', type: 'int', lo: 0, hi: 1000000 },           // the vendor API's own error number (SDRplay)
-  { name: 'openTrace', type: 'text', lo: 1, hi: 240 },           // one line of step:ms pairs
-  word('tuner'),                                                 // the RTL-SDR tuner chip
-  { name: 'onBus', type: 'bool' },                               // the radio is on the USB bus at the moment of the failure
-  USB_ID,
-  word('boundDriver'),                                           // which kind of driver holds it
-  { name: 'problem', type: 'int', lo: 0, hi: 255 },              // Windows' device problem code
-  word('svcState'),                                              // the SDRplay service state
-  word('svcStart'),                                              // the SDRplay service start type
-  { name: 'devCount', type: 'int', lo: 0, hi: 64 },              // devices the driver listed
-  word('heldBy'),                                                // the kind of program holding a busy radio
-  word('usbLink'),                                               // usb2 / usb3 / unknown
-  { name: 'hubDepth', type: 'int', lo: 0, hi: 7 },
-  { name: 'ratesMin', type: 'int', lo: 0, hi: 1000000000 },      // the lowest and highest sample rate the driver listed
-  { name: 'ratesMax', type: 'int', lo: 0, hi: 1000000000 },
-  { name: 'heldNotes', type: 'text', lo: 1, hi: 240 },           // driver notes held during the failed open
+  word('step', W.step),                                          // the step of the open that failed
+  fact({ name: 'winErr', type: 'int', lo: 0, hi: 4294967295 }),  // the Windows error number of that step
+  fact({ name: 'apiErr', type: 'int', lo: 0, hi: 1000000 }),     // the vendor API's own error number (SDRplay)
+  OPEN_TRACE,                                                    // one line of step:ms pairs
+  word('tuner'),                                                 // the RTL-SDR tuner chip (no list: the shape only)
+  fact({ name: 'onBus', type: 'bool' }),                         // the radio is on the USB bus at the moment of the failure
+  USB_ID_FACT,
+  word('boundDriver', W.boundDriver),                            // which kind of driver holds it
+  fact({ name: 'problem', type: 'int', lo: 0, hi: 255 }),        // Windows' device problem code
+  word('svcState', W.svcState),                                  // the SDRplay service state
+  word('svcStart', W.svcStart),                                  // the SDRplay service start type
+  fact({ name: 'devCount', type: 'int', lo: 0, hi: 64 }),        // devices the driver listed
+  word('heldBy', W.heldBy),                                      // the kind of program holding a busy radio
+  word('usbLink', W.usbLink),                                    // usb2 / usb3 / unknown
+  fact({ name: 'hubDepth', type: 'int', lo: 0, hi: 7 }),
+  fact({ name: 'ratesMin', type: 'int', lo: 0, hi: 1000000000 }),  // the lowest and highest sample rate the driver listed
+  fact({ name: 'ratesMax', type: 'int', lo: 0, hi: 1000000000 }),
+  fact({ name: 'heldNotes', type: 'text', lo: 1, hi: 240, deviceId: true }),  // driver notes held during the failed open
   DROPPED_LOCAL,
 ];
 
@@ -81,8 +109,8 @@ export const KIND_SPECS = {
       { name: 'source', type: 'enum', values: ['scan', 'first-run-check', 'hotplug'], req: true },
       USB_ID,
       { name: 'usbHost', type: 'text', lo: 1, hi: 64 },
-      word('boundDriver'),   // which kind of driver holds the radio: winusb, vendor, tv, none, other, problem
-      word('seen'),          // new, changed, gone: a scan line is written only for a radio that is new or changed since the last scan of the session
+      word('boundDriver', W.boundDriver),   // which kind of driver holds the radio: winusb, vendor, tv, none, other
+      word('seen', W.seen),                 // new, changed, gone: a scan line is written only for a radio that is new or changed since the last scan of the session
     ],
   },
   // An open that began (phase start) or succeeded (phase ok). A failed open is radio_fail.
@@ -94,15 +122,15 @@ export const KIND_SPECS = {
       { name: 'openMs', type: 'int', lo: 0, hi: 3600000 },
       { name: 'sampleRateSps', type: 'int', lo: 0, hi: 1000000000 },
       { name: 'band', type: 'enum', list: 'bands' },
-      { name: 'openTrace', type: 'text', lo: 1, hi: 240 },   // with `ok`: one line of step:ms pairs
+      OPEN_TRACE,   // with `ok`: one line of step:ms pairs
       word('tuner'),
-      word('usbLink'),
-      { name: 'hubDepth', type: 'int', lo: 0, hi: 7 },
-      { name: 'devCount', type: 'int', lo: 0, hi: 64 },
-      { name: 'ratesMin', type: 'int', lo: 0, hi: 1000000000 },
-      { name: 'ratesMax', type: 'int', lo: 0, hi: 1000000000 },
-      { name: 'cpuLoadPct', type: 'int', lo: 0, hi: 100 },     // with `ok`: the machine at the moment the radio opened
-      { name: 'memFreeMb', type: 'int', lo: 0, hi: 4194304 },
+      word('usbLink', W.usbLink),
+      fact({ name: 'hubDepth', type: 'int', lo: 0, hi: 7 }),
+      fact({ name: 'devCount', type: 'int', lo: 0, hi: 64 }),
+      fact({ name: 'ratesMin', type: 'int', lo: 0, hi: 1000000000 }),
+      fact({ name: 'ratesMax', type: 'int', lo: 0, hi: 1000000000 }),
+      fact({ name: 'cpuLoadPct', type: 'int', lo: 0, hi: 100 }),     // with `ok`: the machine at the moment the radio opened
+      fact({ name: 'memFreeMb', type: 'int', lo: 0, hi: 4194304 }),
     ],
   },
   // The settings applied to an open radio (or one the radio refused).
@@ -122,10 +150,11 @@ export const KIND_SPECS = {
       { name: 'refused', type: 'enum', values: ['rate', 'bandwidth', 'gain', 'ppm', 'bias', 'antenna', 'direct', 'decimation', 'frequency', 'other'] },
       { name: 'refusedClass', type: 'enum', values: ['radio', 'range'] },
       { name: 'reason', type: 'text', lo: 1, hi: 200 },
-      { name: 'requestedSps', type: 'int', lo: 0, hi: 1000000000 },   // the rate asked for when the radio runs at another (sampleRateSps is the rate it runs at)
-      word('rateOutcome'),   // coerced or refused
-      word('askedBy'),       // who asked for a refused setting: typed, wheel, preset, scanner, plugin, restore, api, other
-      word('side'),          // below, above or inside the radio's range (never the number)
+      // the rate asked for when the radio runs at another (sampleRateSps is the rate it runs at): kept only with rateOutcome `coerced`
+      fact({ name: 'requestedSps', type: 'int', lo: 0, hi: 1000000000, requires: { name: 'rateOutcome', value: 'coerced' } }),
+      word('rateOutcome', W.rateOutcome),   // coerced or refused
+      word('askedBy', W.askedBy),           // who asked for a refused setting
+      word('side', W.side),                 // below, above or inside the radio's range (never the number)
     ],
   },
   // Stream health over a window, and what is attached to the radio.
@@ -144,8 +173,8 @@ export const KIND_SPECS = {
       { name: 'plugins', type: 'arr', max: 16, item: { type: 'str', lo: 1, hi: 48, re: '^[a-z0-9._-]{1,48}$' } },
       { name: 'pluginFaults', type: 'int', lo: 0, hi: 1000000 },
       { name: 'note', type: 'enum', values: ['', 'sounds-wrong', 'audio-silent', 'audio-clipping', 'nothing-decoded'] },
-      { name: 'firstSampleMs', type: 'int', lo: 0, hi: 3600000 },   // ms from open ok to the first sample; absent when none has arrived
-      word('rxState'),   // running, stopped, siggen, paused
+      fact({ name: 'firstSampleMs', type: 'int', lo: 0, hi: 3600000 }),   // ms from open ok to the first sample; absent when none has arrived
+      word('rxState', W.rxState),   // running, stopped, siggen, paused
     ],
   },
   // A recovery: a reopen, a restart of the stream, a vendor-call retry... (`what` is the application's own recovered word).
@@ -165,7 +194,7 @@ export const KIND_SPECS = {
       { name: 'cause', type: 'enum', values: ['user', 'switch-radio', 'quit', 'died', 'unplugged', 'fault', 'error', 'other'], req: true },
       { name: 'openSec', type: 'int', lo: 0, hi: 2592000, req: true },
       { name: 'reason', type: 'text', lo: 1, hi: 400 },
-      word('ended'),   // how an open that started ended: superseded, quit, cancelled, node-changed, ledger-refused
+      word('ended', W.ended),   // how an open that started ended
     ],
   },
   // Once a session: the machine around the radios. No radio key.
@@ -191,11 +220,11 @@ export const KIND_SPECS = {
       { name: 'diagOn', type: 'bool', req: true },
       { name: 'dropped', type: 'int', lo: 0, hi: 1000000 },
       DROPPED_LOCAL,
-      word('powerPlan'),     // balanced, high, saver, other
-      { name: 'usbSuspend', type: 'bool' },   // USB selective suspend is on
-      { name: 'sdrplayDll', type: 'bool' },   // the SDRplay API library is installed
-      word('sdrplaySvc'),    // the SDRplay service state (the words of `svcState`)
-      { name: 'uhdRuntime', type: 'bool' },   // the UHD runtime is installed
+      word('powerPlan', W.powerPlan),
+      fact({ name: 'usbSuspend', type: 'bool' }),   // USB selective suspend is on
+      fact({ name: 'sdrplayDll', type: 'bool' }),   // the SDRplay API library is installed
+      word('sdrplaySvc', W.svcState),               // the SDRplay service state (the words of `svcState`)
+      fact({ name: 'uhdRuntime', type: 'bool' }),   // the UHD runtime is installed
     ],
   },
   // Once a session, at quit, when no radio was ever opened (L1): what the scan listed (models only), how many scans landed, how many opens failed.
@@ -231,4 +260,5 @@ export const KIND_SPECS = {
 export const BEAT_MAX_RADIOS = 8;
 export const BEAT_KEY_RE = '^[a-z0-9-]{0,40}:(?:-|[A-Za-z0-9._-]{1,40})$';
 
-export const SPEC = { schema: 2, lists: LISTS, kinds: KIND_SPECS, failFacts: FAIL_FACTS, beat: { maxRadios: BEAT_MAX_RADIOS, keyRe: BEAT_KEY_RE } };
+export const FACTS_REMOVED_MAX = 12;
+export const SPEC = { schema: 2, lists: LISTS, kinds: KIND_SPECS, failFacts: FAIL_FACTS, factsRemovedMax: FACTS_REMOVED_MAX, beat: { maxRadios: BEAT_MAX_RADIOS, keyRe: BEAT_KEY_RE } };

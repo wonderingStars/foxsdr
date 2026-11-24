@@ -145,7 +145,8 @@
      "name": "droppedLocal",
      "type": "int",
      "lo": 0,
-     "hi": 1000000
+     "hi": 1000000,
+     "fact": true
     },
     {
      "name": "binding",
@@ -188,14 +189,28 @@
      "type": "str",
      "lo": 1,
      "hi": 24,
-     "re": "^[a-z0-9-]{1,24}$"
+     "re": "^[a-z0-9-]{1,24}$",
+     "words": [
+      "winusb",
+      "vendor",
+      "tv",
+      "none",
+      "other"
+     ],
+     "fact": true
     },
     {
      "name": "seen",
      "type": "str",
      "lo": 1,
      "hi": 24,
-     "re": "^[a-z0-9-]{1,24}$"
+     "re": "^[a-z0-9-]{1,24}$",
+     "words": [
+      "new",
+      "changed",
+      "gone"
+     ],
+     "fact": true
     }
    ]
   },
@@ -250,7 +265,8 @@
      "name": "droppedLocal",
      "type": "int",
      "lo": 0,
-     "hi": 1000000
+     "hi": 1000000,
+     "fact": true
     },
     {
      "name": "phase",
@@ -293,59 +309,74 @@
     },
     {
      "name": "openTrace",
-     "type": "text",
+     "type": "str",
      "lo": 1,
-     "hi": 240
+     "hi": 240,
+     "re": "^[a-z0-9-]{1,24}:[0-9]{1,7}( [a-z0-9-]{1,24}:[0-9]{1,7})*$",
+     "fact": true
     },
     {
      "name": "tuner",
      "type": "str",
      "lo": 1,
      "hi": 24,
-     "re": "^[a-z0-9-]{1,24}$"
+     "re": "^[a-z0-9-]{1,24}$",
+     "fact": true
     },
     {
      "name": "usbLink",
      "type": "str",
      "lo": 1,
      "hi": 24,
-     "re": "^[a-z0-9-]{1,24}$"
+     "re": "^[a-z0-9-]{1,24}$",
+     "words": [
+      "usb2",
+      "usb3",
+      "unknown"
+     ],
+     "fact": true
     },
     {
      "name": "hubDepth",
      "type": "int",
      "lo": 0,
-     "hi": 7
+     "hi": 7,
+     "fact": true
     },
     {
      "name": "devCount",
      "type": "int",
      "lo": 0,
-     "hi": 64
+     "hi": 64,
+     "fact": true
     },
     {
      "name": "ratesMin",
      "type": "int",
      "lo": 0,
-     "hi": 1000000000
+     "hi": 1000000000,
+     "fact": true
     },
     {
      "name": "ratesMax",
      "type": "int",
      "lo": 0,
-     "hi": 1000000000
+     "hi": 1000000000,
+     "fact": true
     },
     {
      "name": "cpuLoadPct",
      "type": "int",
      "lo": 0,
-     "hi": 100
+     "hi": 100,
+     "fact": true
     },
     {
      "name": "memFreeMb",
      "type": "int",
      "lo": 0,
-     "hi": 4194304
+     "hi": 4194304,
+     "fact": true
     }
    ]
   },
@@ -400,7 +431,8 @@
      "name": "droppedLocal",
      "type": "int",
      "lo": 0,
-     "hi": 1000000
+     "hi": 1000000,
+     "fact": true
     },
     {
      "name": "why",
@@ -511,28 +543,55 @@
      "name": "requestedSps",
      "type": "int",
      "lo": 0,
-     "hi": 1000000000
+     "hi": 1000000000,
+     "requires": {
+      "name": "rateOutcome",
+      "value": "coerced"
+     },
+     "fact": true
     },
     {
      "name": "rateOutcome",
      "type": "str",
      "lo": 1,
      "hi": 24,
-     "re": "^[a-z0-9-]{1,24}$"
+     "re": "^[a-z0-9-]{1,24}$",
+     "words": [
+      "coerced",
+      "refused"
+     ],
+     "fact": true
     },
     {
      "name": "askedBy",
      "type": "str",
      "lo": 1,
      "hi": 24,
-     "re": "^[a-z0-9-]{1,24}$"
+     "re": "^[a-z0-9-]{1,24}$",
+     "words": [
+      "typed",
+      "wheel",
+      "preset",
+      "scanner",
+      "plugin",
+      "restore",
+      "api",
+      "other"
+     ],
+     "fact": true
     },
     {
      "name": "side",
      "type": "str",
      "lo": 1,
      "hi": 24,
-     "re": "^[a-z0-9-]{1,24}$"
+     "re": "^[a-z0-9-]{1,24}$",
+     "words": [
+      "below",
+      "above",
+      "inside"
+     ],
+     "fact": true
     }
    ]
   },
@@ -587,7 +646,8 @@
      "name": "droppedLocal",
      "type": "int",
      "lo": 0,
-     "hi": 1000000
+     "hi": 1000000,
+     "fact": true
     },
     {
      "name": "windowSec",
@@ -689,14 +749,22 @@
      "name": "firstSampleMs",
      "type": "int",
      "lo": 0,
-     "hi": 3600000
+     "hi": 3600000,
+     "fact": true
     },
     {
      "name": "rxState",
      "type": "str",
      "lo": 1,
      "hi": 24,
-     "re": "^[a-z0-9-]{1,24}$"
+     "re": "^[a-z0-9-]{1,24}$",
+     "words": [
+      "running",
+      "stopped",
+      "siggen",
+      "paused"
+     ],
+     "fact": true
     }
    ]
   },
@@ -751,7 +819,8 @@
      "name": "droppedLocal",
      "type": "int",
      "lo": 0,
-     "hi": 1000000
+     "hi": 1000000,
+     "fact": true
     },
     {
      "name": "phase",
@@ -849,7 +918,8 @@
      "name": "droppedLocal",
      "type": "int",
      "lo": 0,
-     "hi": 1000000
+     "hi": 1000000,
+     "fact": true
     },
     {
      "name": "cause",
@@ -884,7 +954,15 @@
      "type": "str",
      "lo": 1,
      "hi": 24,
-     "re": "^[a-z0-9-]{1,24}$"
+     "re": "^[a-z0-9-]{1,24}$",
+     "words": [
+      "superseded",
+      "quit",
+      "cancelled",
+      "node-changed",
+      "ledger-refused"
+     ],
+     "fact": true
     }
    ]
   },
@@ -1019,33 +1097,52 @@
      "name": "droppedLocal",
      "type": "int",
      "lo": 0,
-     "hi": 1000000
+     "hi": 1000000,
+     "fact": true
     },
     {
      "name": "powerPlan",
      "type": "str",
      "lo": 1,
      "hi": 24,
-     "re": "^[a-z0-9-]{1,24}$"
+     "re": "^[a-z0-9-]{1,24}$",
+     "words": [
+      "balanced",
+      "high",
+      "saver",
+      "other"
+     ],
+     "fact": true
     },
     {
      "name": "usbSuspend",
-     "type": "bool"
+     "type": "bool",
+     "fact": true
     },
     {
      "name": "sdrplayDll",
-     "type": "bool"
+     "type": "bool",
+     "fact": true
     },
     {
      "name": "sdrplaySvc",
      "type": "str",
      "lo": 1,
      "hi": 24,
-     "re": "^[a-z0-9-]{1,24}$"
+     "re": "^[a-z0-9-]{1,24}$",
+     "words": [
+      "running",
+      "stopped",
+      "not-installed",
+      "start-pending",
+      "unknown"
+     ],
+     "fact": true
     },
     {
      "name": "uhdRuntime",
-     "type": "bool"
+     "type": "bool",
+     "fact": true
     }
    ]
   },
@@ -1106,7 +1203,8 @@
      "name": "droppedLocal",
      "type": "int",
      "lo": 0,
-     "hi": 1000000
+     "hi": 1000000,
+     "fact": true
     }
    ]
   },
@@ -1161,7 +1259,8 @@
      "name": "droppedLocal",
      "type": "int",
      "lo": 0,
-     "hi": 1000000
+     "hi": 1000000,
+     "fact": true
     }
    ]
   }
@@ -1172,122 +1271,183 @@
    "type": "str",
    "lo": 1,
    "hi": 24,
-   "re": "^[a-z0-9-]{1,24}$"
+   "re": "^[a-z0-9-]{1,24}$",
+   "words": [
+    "claim",
+    "pipe-policy",
+    "first-request",
+    "firmware-load",
+    "api-open",
+    "api-select",
+    "tuner-probe"
+   ],
+   "fact": true
   },
   {
    "name": "winErr",
    "type": "int",
    "lo": 0,
-   "hi": 4294967295
+   "hi": 4294967295,
+   "fact": true
   },
   {
    "name": "apiErr",
    "type": "int",
    "lo": 0,
-   "hi": 1000000
+   "hi": 1000000,
+   "fact": true
   },
   {
    "name": "openTrace",
-   "type": "text",
+   "type": "str",
    "lo": 1,
-   "hi": 240
+   "hi": 240,
+   "re": "^[a-z0-9-]{1,24}:[0-9]{1,7}( [a-z0-9-]{1,24}:[0-9]{1,7})*$",
+   "fact": true
   },
   {
    "name": "tuner",
    "type": "str",
    "lo": 1,
    "hi": 24,
-   "re": "^[a-z0-9-]{1,24}$"
+   "re": "^[a-z0-9-]{1,24}$",
+   "fact": true
   },
   {
    "name": "onBus",
-   "type": "bool"
+   "type": "bool",
+   "fact": true
   },
   {
    "name": "usbId",
    "type": "str",
    "lo": 9,
    "hi": 9,
-   "re": "^[0-9a-f]{4}:[0-9a-f]{4}$"
+   "re": "^[0-9a-f]{4}:[0-9a-f]{4}$",
+   "fact": true
   },
   {
    "name": "boundDriver",
    "type": "str",
    "lo": 1,
    "hi": 24,
-   "re": "^[a-z0-9-]{1,24}$"
+   "re": "^[a-z0-9-]{1,24}$",
+   "words": [
+    "winusb",
+    "vendor",
+    "tv",
+    "none",
+    "other"
+   ],
+   "fact": true
   },
   {
    "name": "problem",
    "type": "int",
    "lo": 0,
-   "hi": 255
+   "hi": 255,
+   "fact": true
   },
   {
    "name": "svcState",
    "type": "str",
    "lo": 1,
    "hi": 24,
-   "re": "^[a-z0-9-]{1,24}$"
+   "re": "^[a-z0-9-]{1,24}$",
+   "words": [
+    "running",
+    "stopped",
+    "not-installed",
+    "start-pending",
+    "unknown"
+   ],
+   "fact": true
   },
   {
    "name": "svcStart",
    "type": "str",
    "lo": 1,
    "hi": 24,
-   "re": "^[a-z0-9-]{1,24}$"
+   "re": "^[a-z0-9-]{1,24}$",
+   "words": [
+    "auto",
+    "manual",
+    "disabled"
+   ],
+   "fact": true
   },
   {
    "name": "devCount",
    "type": "int",
    "lo": 0,
-   "hi": 64
+   "hi": 64,
+   "fact": true
   },
   {
    "name": "heldBy",
    "type": "str",
    "lo": 1,
    "hi": 24,
-   "re": "^[a-z0-9-]{1,24}$"
+   "re": "^[a-z0-9-]{1,24}$",
+   "words": [
+    "foxsdr-window",
+    "foxsdr-patch",
+    "other-program",
+    "unknown"
+   ],
+   "fact": true
   },
   {
    "name": "usbLink",
    "type": "str",
    "lo": 1,
    "hi": 24,
-   "re": "^[a-z0-9-]{1,24}$"
+   "re": "^[a-z0-9-]{1,24}$",
+   "words": [
+    "usb2",
+    "usb3",
+    "unknown"
+   ],
+   "fact": true
   },
   {
    "name": "hubDepth",
    "type": "int",
    "lo": 0,
-   "hi": 7
+   "hi": 7,
+   "fact": true
   },
   {
    "name": "ratesMin",
    "type": "int",
    "lo": 0,
-   "hi": 1000000000
+   "hi": 1000000000,
+   "fact": true
   },
   {
    "name": "ratesMax",
    "type": "int",
    "lo": 0,
-   "hi": 1000000000
+   "hi": 1000000000,
+   "fact": true
   },
   {
    "name": "heldNotes",
    "type": "text",
    "lo": 1,
-   "hi": 240
+   "hi": 240,
+   "deviceId": true,
+   "fact": true
   },
   {
    "name": "droppedLocal",
    "type": "int",
    "lo": 0,
-   "hi": 1000000
+   "hi": 1000000,
+   "fact": true
   }
  ],
+ "factsRemovedMax": 12,
  "beat": {
   "maxRadios": 8,
   "keyRe": "^[a-z0-9-]{0,40}:(?:-|[A-Za-z0-9._-]{1,40})$"

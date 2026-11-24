@@ -7,7 +7,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
-import { BEAT_KEY_RE, BEAT_MAX_RADIOS, FAIL_FACTS, KIND_SPECS, LISTS } from './radio-journal-spec.js';
+import { BEAT_KEY_RE, BEAT_MAX_RADIOS, FACTS_REMOVED_MAX, FAIL_FACTS, KIND_SPECS, LISTS } from './radio-journal-spec.js';
 
 export const SCHEMA = 2;
 export const MAX_RADIO_FAIL_BODY = 16384;
@@ -103,6 +103,13 @@ export function serialInText(s, ownSerial) {
   return false;
 }
 
+// A Windows device instance id or a USB port location (contract 2.1, `heldNotes`): `vid_`, `pid_`, `usb#`, `usb\`, `port_#`, `hub_#`,
+// `\\?\` or a `{...}` GUID, any case. Applied to `heldNotes` ONLY, as a second net after the application's own scrub; the shared text
+// rules are not changed, so an older application's `reason` is never refused by it.
+export function deviceIdInText(s) {
+  return /vid_|pid_|usb#|usb\\|port_#|hub_#|\\\\\?\\|\{[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\}/i.test(s);
+}
+
 export function frequencyInText(s) {
   return /[0-9][0-9.,]*\s?[kmg]?hz\b/i.test(s);
 }
@@ -153,7 +160,7 @@ function valueOk(f, v, ctx) {
     case 'int': return isInt(v, f.lo, f.hi);
     case 'num': return isNum(v, f.lo, f.hi);
     case 'bool': return typeof v === 'boolean';
-    case 'str': return isStr(v, f.lo, f.hi) && (!f.re || re(f.re).test(v));
+    case 'str': return isStr(v, f.lo, f.hi) && (!f.re || re(f.re).test(v)) && (!f.words || f.words.includes(v));
     case 'text':
       if (!isStr(v, f.lo, f.hi)) { return false; }
       ctx.texts.push(v);
@@ -168,8 +175,36 @@ function valueOk(f, v, ctx) {
   }
 }
 
-// One optional fact of a radio_fail (FAIL_FACTS): absent is fine, present must fit its field.
-const factOk = (f, v, ctx) => v === undefined || valueOk(f, v, ctx);
+// RULE A (contract 1.4): the keys design 55 added are FACTS (`fact: true` in the table). A fact whose value fails its rule (type, range,
+// pattern, a word outside its list, a text rule, `requires`) is REMOVED, the message is ACCEPTED, and the removed key names go into
+// `factsRemoved` of the stored form (names only, at most FACTS_REMOVED_MAX, in table order). A fact never refuses a message. A text fact
+// meets the same text rules as `reason` (with the body's own serial) and, where the table says `deviceId`, the device-id check.
+function factValueOk(f, v, own) {
+  if (f.type === 'text') {
+    if (!isStr(v, f.lo, f.hi) || textCode(v, own)) { return false; }
+    return !(f.deviceId && deviceIdInText(v));
+  }
+  return valueOk(f, v, { texts: [], scrubModel: () => '' });
+}
+
+// Returns { kept: {name: value}, removed: [names] } for the facts of `fields` that `body` carries.
+function factPass(fields, body, own) {
+  const facts = fields.filter((f) => f.fact);
+  const kept = {};
+  const gone = new Set();
+  for (const f of facts) {
+    const v = body[f.name];
+    if (v === undefined) { continue; }
+    if (factValueOk(f, v, own)) { kept[f.name] = v; } else { gone.add(f.name); }
+  }
+  for (const f of facts) {
+    if (f.requires && kept[f.name] !== undefined && kept[f.requires.name] !== f.requires.value) {
+      delete kept[f.name];
+      gone.add(f.name);
+    }
+  }
+  return { kept, removed: facts.map((f) => f.name).filter((n) => gone.has(n)).slice(0, FACTS_REMOVED_MAX) };
+}
 
 // `msg` is the parsed JSON. `opts.scrubModel` is worker.js's scrubModel. Returns { ok: true, kind, canonical }
 // or { ok: false, code }. The caller has already enforced the size limit and parsed the JSON.
@@ -263,13 +298,10 @@ function validateRadioFail(msg, body, opts, anonymous) {
   if (!isStr(body.v, 1, 48) || !isStr(body.os, 1, 40) || !isStr(body.arch, 1, 8)) { return refuse('bad-field'); }
   if (body.ch !== undefined && !LISTS.channels.includes(body.ch)) { return refuse('bad-field'); }
   if (body.uch !== undefined && !LISTS.updateChannels.includes(body.uch)) { return refuse('bad-field'); }
+  // The facts of FAIL_FACTS (contract 2.1, rule A): checked BEFORE the radio key, as on the journal path; a bad one is removed, never a refusal.
+  const facts = factPass(FAIL_FACTS, body, body.serial);
   if (msg.radioKey !== radioKey(body.model, body.serial)) { return refuse('key-mismatch'); }
-  // The facts of FAIL_FACTS (contract 2.1): optional, each checked against the table; the free-text ones go through the same text rules as `reason`.
-  const ctx = { texts: [], scrubModel: opts.scrubModel };
-  for (const f of FAIL_FACTS) {
-    if (!factOk(f, body[f.name], ctx)) { return refuse('bad-field'); }
-  }
-  for (const text of [body.model, body.reason, ...body.logLines, body.firmware || '', body.library || '', ...ctx.texts]) {
+  for (const text of [body.model, body.reason, ...body.logLines, body.firmware || '', body.library || '']) {
     const code = textCode(text, body.serial);
     if (code) { return refuse(code); }
   }
@@ -282,8 +314,9 @@ function validateRadioFail(msg, body, opts, anonymous) {
     if (body[f] !== undefined) { out[f] = body[f]; }
   }
   for (const f of FAIL_FACTS) {
-    if (body[f.name] !== undefined) { out[f.name] = body[f.name]; }
+    if (facts.kept[f.name] !== undefined) { out[f.name] = facts.kept[f.name]; }
   }
+  if (facts.removed.length) { out.factsRemoved = facts.removed; }
   Object.assign(out, {
     diagOn: body.diagOn, logLines: body.logLines.slice(), v: body.v, ch: body.ch || '', uch: body.uch || '',
     os: body.os, arch: body.arch,
@@ -304,18 +337,20 @@ function validateJournal(msg, body, opts) {
   }
   const ctx = { texts: [], scrubModel: opts.scrubModel };
   for (const f of spec.fields) {
-    if (body[f.name] !== undefined && !valueOk(f, body[f.name], ctx)) { return refuse('bad-field'); }
+    if (!f.fact && body[f.name] !== undefined && !valueOk(f, body[f.name], ctx)) { return refuse('bad-field'); }
   }
-  if (spec.radio && msg.radioKey !== radioKey(body.model, body.serial)) { return refuse('key-mismatch'); }
   const own = typeof body.serial === 'string' ? body.serial : '';
+  const facts = factPass(spec.fields, body, own);   // rule A: before the radio key; a bad fact is removed, never a refusal
+  if (spec.radio && msg.radioKey !== radioKey(body.model, body.serial)) { return refuse('key-mismatch'); }
   for (const text of ctx.texts) {
     const code = textCode(text, own);
     if (code) { return refuse(code); }
   }
   const out = {};
   for (const f of spec.fields) {
-    if (body[f.name] !== undefined) { out[f.name] = body[f.name]; }
+    if (f.fact ? facts.kept[f.name] !== undefined : body[f.name] !== undefined) { out[f.name] = f.fact ? facts.kept[f.name] : body[f.name]; }
   }
+  if (facts.removed.length) { out.factsRemoved = facts.removed; }
   return { ok: true, kind: msg.kind, anonymous: false, canonical: { ...envelopeOf(msg, false, spec.radio ? msg.radioKey : ''), body: out } };
 }
 

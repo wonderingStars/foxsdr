@@ -709,10 +709,12 @@ test('BREAK-IT: if the journal kinds are not size-limited, the oversized fixture
   assert.ok(bad.some((b) => b.startsWith('refuse-journal-oversized.json')), bad.join('\n'));
 });
 
-// ---- design 55 (lane W): the facts that settle a fault, and the FoxSDR-made serial --------------------------------------------------------
+// ---- design 55 (lane W, with the fixes of brief 57): the facts that settle a fault, and the FoxSDR-made serial ----------------------------------
+//
+// RULE A (contract 1.4): a key design 55 added is a FACT. A bad value removes THAT key, the message is accepted and the removed key names
+// go into `factsRemoved`; nothing else about refusals changed. The existing fields keep every refusal they had.
 
-// Every key added by design 55, by the kind that carries it. Words are FREE words (never new members of an enum list), so none of them
-// can make a message unknown; numbers have ranges, text goes through the text rules.
+// Every key added by design 55, by the kind that carries it.
 const NEW_KEYS = {
   radio_fail: ['step', 'winErr', 'apiErr', 'openTrace', 'tuner', 'onBus', 'usbId', 'boundDriver', 'problem', 'svcState', 'svcStart', 'devCount',
     'heldBy', 'usbLink', 'hubDepth', 'ratesMin', 'ratesMax', 'heldNotes', 'droppedLocal'],
@@ -731,42 +733,79 @@ const FACT_FIXTURE = {
   radio_settings: 'valid-radio-settings-facts.json', radio_stream: 'valid-radio-stream-facts.json', radio_close: 'valid-radio-close-facts.json',
   session_env: 'valid-session-env-facts.json', session_end: 'valid-session-end-facts.json', session_fault: 'valid-session-fault-facts.json',
 };
+// The contract section that holds each kind's table (a heading regular expression, up to the next heading of the same depth).
+const KIND_HEADING = {
+  radio_fail: /^## 2\. /m, radio_found: /^### 3\.2 /m, radio_open: /^### 3\.3 /m, radio_settings: /^### 3\.4 /m, radio_stream: /^### 3\.5 /m,
+  radio_recovery: /^### 3\.6 /m, radio_close: /^### 3\.7 /m, session_env: /^### 3\.8 /m, session_end: /^### 3\.12 /m, session_fault: /^### 3\.13 /m,
+};
+function contractSection(contract, heading) {
+  const m = heading.exec(contract);
+  assert.ok(m, `the contract has the heading ${heading}`);
+  const rest = contract.slice(m.index + m[0].length);
+  const depth = m[0].indexOf(' ');   // a heading ends at the next heading of its own depth or a shallower one
+  const next = rest.search(new RegExp(`^#{1,${depth}} `, 'm'));
+  return next < 0 ? rest : rest.slice(0, next);
+}
+// The row of a table in `section` that starts with `name` in backticks, or undefined.
+const contractRow = (section, name) => section.split(/\r?\n/).find((l) => l.startsWith(`| \`${name}\` |`));
 const byFile = (name) => loadFixtures().find((f) => f.file === name);
 const idModel = { scrubModel: (m) => m };
+const clone = (o) => JSON.parse(JSON.stringify(o));
 // The field a kind's table (or, for radio_fail, FAIL_FACTS) holds under a name.
 async function fieldOf(kind, name) {
   const { KIND_SPECS, FAIL_FACTS } = await import('./radio-journal-spec.js');
   return (kind === 'radio_fail' ? FAIL_FACTS : KIND_SPECS[kind].fields).find((f) => f.name === name);
 }
+// An accepted message of a kind that carries none of the facts (the base for a mutation).
+const baseOf = (kind) => {
+  const m = JSON.parse(requestText(kind === 'radio_fail' ? byFile('valid-radio-fail-minimal.json') : fixtureOf(kind)));
+  for (const k of NEW_KEYS[kind] || []) { delete m.body[k]; }
+  return m;
+};
 
-test('design 55: no new key is forbidden, none is a member of an enum list, and the contract names each of them', async () => {
+test('design 55: no new key is forbidden, every one is a fact, and the contract has a ROW for each in the section of its kind', async () => {
   const contract = readFileSync(join(here, '..', 'docs', 'radio-reports-contract.md'), 'utf8');
+  const common = contractSection(contract, /^### 3\.1 /m);
   for (const [kind, names] of Object.entries(NEW_KEYS)) {
+    const section = contractSection(contract, KIND_HEADING[kind]);
     for (const name of names) {
       assert.equal(rr.FORBIDDEN_KEY_RE.test(name.toLowerCase()), false, `${kind}.${name} passes the forbidden-key rule`);
       const f = await fieldOf(kind, name);
       assert.ok(f, `${kind}.${name} is in the table`);
-      assert.notEqual(f.type, 'enum', `${kind}.${name} is a free word, not an enum`);
-      assert.ok(contract.includes(`\`${name}\``), `${name} is in the contract`);
+      assert.equal(f.fact, true, `${kind}.${name} is a fact (rule A)`);
+      assert.notEqual(f.type, 'enum', `${kind}.${name} is a word or a shape, not an enum`);
+      const own = contractRow(section, name);
+      // a row of its own in its kind's section; `droppedLocal` of the radio kinds is the common row of 3.1
+      assert.ok(own || (name === 'droppedLocal' && JOURNAL.includes(kind) && kind !== 'session_env' && contractRow(common, name)), `${kind}.${name} has a row in the contract`);
+      // a word key with a list: the row names every word of the list (and so cannot name one the table does not have)
+      if (f.words && own) {
+        for (const w of f.words) { assert.ok(own.includes(`\`${w}\``), `${kind}.${name}: the row names the word ${w}`); }
+      }
     }
   }
   const { FAIL_FACTS } = await import('./radio-journal-spec.js');
   assert.deepEqual(FAIL_FACTS.map((f) => f.name).sort(), NEW_KEYS.radio_fail.slice().sort(), 'FAIL_FACTS is exactly the contract list');
 });
 
+test('design 55: a test that would fail if the `problem` row left the contract (and one that finds a word the table lacks)', async () => {
+  const contract = readFileSync(join(here, '..', 'docs', 'radio-reports-contract.md'), 'utf8');
+  const section = contractSection(contract, KIND_HEADING.radio_fail);
+  assert.ok(contractRow(section, 'problem'), 'the problem row is there');
+  assert.equal(contractRow(section.replace(/^\| `problem` \|.*$/m, ''), 'problem'), undefined, 'the same check is red without the row');
+  const bound = contractRow(section, 'boundDriver');
+  assert.ok(!/`other`,? `problem`/.test(bound) && !/`problem`,? `winusb`/.test(bound), '`problem` is not listed as a boundDriver word');
+});
+
 test('design 55: the fixture of each kind carries every new key of the kind, and the Worker keeps every one of them', async () => {
   for (const [kind, file] of Object.entries(FACT_FIXTURE)) {
     const fx = byFile(file);
     assert.ok(fx, file);
-    const want = NEW_KEYS[kind].filter((k) => !(kind === 'radio_found' && k === 'usbId'));
-    // radio_recovery's only new key is the shared `droppedLocal`, which the other fixtures of its kinds carry
-    for (const k of want) {
-      assert.ok(fx.request.body[k] !== undefined, `${file} carries ${k}`);
-    }
+    for (const k of NEW_KEYS[kind]) { assert.ok(fx.request.body[k] !== undefined, `${file} carries ${k}`); }
     const r = await send(worker, requestText(fx));
     assert.equal(r.status, 204, file);
     const sent = JSON.parse(r.forwarded[0].init.body);
-    for (const k of want) { assert.deepEqual(sent.body[k], fx.request.body[k], `${file}: ${k} is forwarded as sent`); }
+    assert.ok(!('factsRemoved' in sent.body), `${file}: nothing removed`);
+    for (const k of NEW_KEYS[kind]) { assert.deepEqual(sent.body[k], fx.request.body[k], `${file}: ${k} is forwarded as sent`); }
   }
   // radio_recovery: a recovery carries droppedLocal like every radio kind
   const rec = JSON.parse(requestText(fixtureOf('radio_recovery')));
@@ -775,71 +814,263 @@ test('design 55: the fixture of each kind carries every new key of the kind, and
   assert.deepEqual([rv.ok, rv.canonical.body.droppedLocal], [true, 5]);
 });
 
-test('design 55: every new key refuses a bad shape (a fraction, a negative, text for a number, an upper-case or over-long or spaced word)', async () => {
+// The bad values of one fact: a fraction, a negative, text for a number, an upper-case or over-long or spaced word, a word outside its list.
+function badValuesOf(f) {
+  if (f.type === 'int') { return [-1, 0.5, String(f.lo), f.hi + 1, null, true]; }
+  if (f.type === 'bool') { return ['true', 1, 0, null]; }
+  if (f.type === 'str') {
+    const bad = ['Upper', 'a'.repeat(f.hi + 1), 'two words', '', 7, null, ['x']];
+    if (f.words) { bad.push('zzz-not-in-the-list', 'sdrsharp', 'bobs-plan'); }
+    if (f.name === 'usbId') { bad.push('0BDA:2838', '0bda-2838', '0bda:283', 'usb\\vid_0bda&pid_2838'); }
+    if (f.name === 'openTrace') { bad.push('claim', 'claim:', ':12', 'claim:12,pipe:3', 'claim:12  pipe:3', 'claim:12 ', 'Claim:12', 'claim:-1', 'claim:12345678', 'held by sdrsharp at Port_#0003.Hub_#0002', 'C:\\x\\y:1'); }
+    return bad;
+  }
+  return null;
+}
+
+test('design 55 (rule A): every new key with a bad value is REMOVED, the message is ACCEPTED, and the key is named in factsRemoved - never a refusal', async () => {
   let checked = 0;
   for (const [kind, names] of Object.entries(NEW_KEYS)) {
-    const base = JSON.parse(requestText(kind === 'radio_fail' ? byFile('valid-radio-fail-minimal.json') : fixtureOf(kind)));
+    const base = baseOf(kind);
     for (const name of names) {
       const f = await fieldOf(kind, name);
-      let bad;
-      if (f.type === 'int') { bad = [-1, 0.5, String(f.lo), f.hi + 1, null, true]; } else if (f.type === 'bool') { bad = ['true', 1, 0, null]; } else if (f.type === 'str') {
-        bad = ['Upper', 'a'.repeat(f.hi + 1), 'two words', '', 7, null, ['x']];
-        if (name === 'usbId') { bad.push('0BDA:2838', '0bda-2838', '0bda:283', 'usb\\vid_0bda&pid_2838'); }
-      } else { bad = null; }
-      for (const value of bad || []) {
-        const req = JSON.parse(JSON.stringify(base));
+      const bads = badValuesOf(f) || [];
+      if (f.type === 'text') {
+        for (const text of ['C:\\Users\\bob\\x.wav', '/home/bob/x', 'at 10.20.30.40', 'locked at 98.6 MHz', 'a'.repeat(f.hi + 1), '', 7, null]) { bads.push(text); }
+      }
+      for (const value of bads) {
+        const req = clone(base);
         req.body[name] = value;
         const v = rr.validateRadioMessage(req, idModel);
-        assert.deepEqual([v.ok, v.code], [false, 'bad-field'], `${kind}.${name} = ${JSON.stringify(value)}`);
+        assert.equal(v.ok, true, `${kind}.${name} = ${JSON.stringify(value)} is accepted`);
+        assert.ok(!(name in v.canonical.body), `${kind}.${name} is removed`);
+        assert.deepEqual(v.canonical.body.factsRemoved, [name], `${kind}.${name} is named`);
+        // the value itself is nowhere in the stored form
+        if (typeof value === 'string' && value.length > 8) { assert.ok(!JSON.stringify(v.canonical).includes(value), `${kind}.${name}: the value is not stored`); }
         checked += 1;
       }
       if (f.type === 'text') {
-        for (const [text, code] of [['C:\\Users\\bob\\x.wav', 'path-in-text'], ['/home/bob/x', 'path-in-text'], ['at 10.20.30.40', 'address-in-text'],
-          ['locked at 98.6 MHz', 'frequency-in-text'], ['a'.repeat(f.hi + 1), 'bad-field']]) {
-          const req = JSON.parse(JSON.stringify(base));
-          req.body[name] = text;
-          const v = rr.validateRadioMessage(req, idModel);
-          assert.deepEqual([v.ok, v.code], [false, code], `${kind}.${name} = ${text.slice(0, 20)}`);
-          checked += 1;
-        }
         // the radio's own serial, made or real, in the text
-        const req = JSON.parse(JSON.stringify(base));
+        const req = clone(base);
         req.body.serial = 'FX-7K3M9Q2WXH4D';
         req.radioKey = rr.radioKey(req.body.model, req.body.serial);
         req.body[name] = `held ${req.body.serial} for a moment`;
-        assert.equal(rr.validateRadioMessage(req, idModel).code, 'serial-in-text', `${kind}.${name} own serial`);
+        const v = rr.validateRadioMessage(req, idModel);
+        assert.deepEqual([v.ok, v.canonical.body.factsRemoved], [true, [name]], `${kind}.${name} own serial`);
         checked += 1;
       }
     }
   }
-  assert.ok(checked >= 200, `${checked} bad-shape checks`);
+  assert.ok(checked >= 250, `${checked} bad-value checks`);
+});
+
+test('design 55: an EXISTING field keeps every refusal (a bad usbId on radio_found, a bad enum word, a negative attempt)', () => {
+  const found = baseOf('radio_found');
+  found.body.usbId = '03EB:800C';
+  assert.deepEqual(['ok', 'code'].map((k) => rr.validateRadioMessage(found, idModel)[k]), [false, 'bad-field']);
+  const open = baseOf('radio_open');
+  open.body.attempt = 0;
+  assert.equal(rr.validateRadioMessage(open, idModel).code, 'bad-field');
+  const fail = baseOf('radio_fail');
+  fail.body.reasonClass = 'sometimes';
+  assert.equal(rr.validateRadioMessage(fail, idModel).code, 'bad-field');
+  const text = baseOf('radio_fail');
+  text.body.reason = 'wrote C:\\Users\\bob\\x';
+  assert.equal(rr.validateRadioMessage(text, idModel).code, 'path-in-text');
 });
 
 test('design 55: the good extremes of every number are accepted and stored as sent', async () => {
   for (const [kind, names] of Object.entries(NEW_KEYS)) {
-    const base = JSON.parse(requestText(kind === 'radio_fail' ? byFile('valid-radio-fail-minimal.json') : fixtureOf(kind)));
+    const base = baseOf(kind);
     for (const name of names) {
       const f = await fieldOf(kind, name);
       if (f.type !== 'int') { continue; }
       for (const value of [f.lo, f.hi]) {
-        const req = JSON.parse(JSON.stringify(base));
+        const req = clone(base);
         req.body[name] = value;
+        if (name === 'requestedSps') { req.body.rateOutcome = 'coerced'; }   // allowed only with `coerced` (decision D)
         const v = rr.validateRadioMessage(req, idModel);
         assert.equal(v.ok, true, `${kind}.${name} = ${value}`);
         assert.equal(v.canonical.body[name], value);
+        assert.ok(!('factsRemoved' in v.canonical.body), `${kind}.${name} = ${value}: nothing removed`);
       }
     }
   }
 });
 
-test('design 55: a FoxSDR-made serial (FX- and 12 characters of the made alphabet) is a serial like any other, to the Worker', async () => {
+test('design 55: every word key with a list accepts each word of it and removes any other; `tuner` has no list and takes any word of the shape', async () => {
+  const { KIND_SPECS, FAIL_FACTS } = await import('./radio-journal-spec.js');
+  let n = 0;
+  const all = [['radio_fail', FAIL_FACTS], ...Object.entries(KIND_SPECS).map(([k, s]) => [k, s.fields])];
+  for (const [kind, fields] of all) {
+    for (const f of fields.filter((x) => x.fact && x.type === 'str')) {
+      const base = baseOf(kind);
+      if (f.name === 'openTrace' || f.name === 'usbId') { continue; }
+      for (const w of f.words || ['r820t2', 'e4000', 'anything-of-the-shape']) {
+        const req = clone(base);
+        req.body[f.name] = w;
+        const v = rr.validateRadioMessage(req, idModel);
+        assert.deepEqual([v.ok, v.canonical.body[f.name]], [true, w], `${kind}.${f.name} = ${w}`);
+        n += 1;
+      }
+      if (f.words) {
+        for (const w of ['sdrsharp', 'bobs-plan', 'zzz']) {
+          const req = clone(base);
+          req.body[f.name] = w;
+          const v = rr.validateRadioMessage(req, idModel);
+          assert.deepEqual([v.ok, v.canonical.body[f.name], v.canonical.body.factsRemoved], [true, undefined, [f.name]], `${kind}.${f.name} = ${w}`);
+          n += 1;
+        }
+      }
+    }
+  }
+  assert.ok(n >= 100, `${n} word checks`);
+  // five boundDriver words, and `problem` is not one of them
+  const { FAIL_FACTS: ff } = await import('./radio-journal-spec.js');
+  assert.deepEqual(ff.find((f) => f.name === 'boundDriver').words, ['winusb', 'vendor', 'tv', 'none', 'other']);
+});
+
+test('design 55 (B): openTrace is `step:ms` pairs of at most 240 characters; it is not free text, so a short numeric serial cannot collide with a timing', () => {
+  const ok = ['claim:12', 'claim:12 pipe-policy:3 first-request:5000', 'a:0', `${'x'.repeat(24)}:1234567`, 'claim:1 '.repeat(29).trim()];
+  for (const trace of ok) {
+    const req = baseOf('radio_fail');
+    req.body.openTrace = trace;
+    const v = rr.validateRadioMessage(req, idModel);
+    assert.deepEqual([v.ok, v.canonical.body.openTrace], [true, trace], trace);
+  }
+  // serial 5000 against a trace holding 5000: accepted and the trace kept, on both paths
+  for (const kind of ['radio_fail', 'radio_open']) {
+    const req = baseOf(kind);
+    req.body.serial = '5000';
+    req.radioKey = rr.radioKey(req.body.model, '5000');
+    req.body.openTrace = 'claim:12 first-request:5000';
+    if (kind === 'radio_open') { req.body.phase = 'ok'; }
+    const v = rr.validateRadioMessage(req, idModel);
+    assert.deepEqual([v.ok, v.canonical.body.openTrace, 'factsRemoved' in v.canonical.body], [true, 'claim:12 first-request:5000', false], kind);
+  }
+});
+
+test('design 55 (B): over the wire, serial 5000 with a 5000 ms step is taken and the open record is forwarded', async () => {
+  const fx = byFile('valid-failfacts-opentrace-numeric-serial.json');
+  const r = await send(worker, requestText(fx));
+  assert.equal(r.status, 204);
+  const sent = JSON.parse(r.forwarded[0].init.body);
+  assert.deepEqual([sent.body.serial, sent.body.openTrace], ['5000', 'claim:12 first-request:5000']);
+});
+
+test('design 55 (C): heldNotes is removed when it holds a device instance id or a port location, in any case; `reason` is NOT refused for the same text', () => {
+  const tokens = ['vid_0bda', 'VID_0BDA', 'Pid_2838', 'USB#VID_0BDA', 'usb\\vid_0bda&pid_2838\\0001', 'USB\\ROOT_HUB30', 'Port_#0003.Hub_#0002', 'port_#0001', 'HUB_#0004',
+    '\\\\?\\usb#thing', '{a5dcbf10-6530-11d2-901f-00c04fb951ed}', '{A5DCBF10-6530-11D2-901F-00C04FB951ED}', 'x {4d36e978-e325-11ce-bfc1-08002be10318} y'];
+  for (const token of tokens) {
+    const req = baseOf('radio_fail');
+    req.body.heldNotes = `device ${token} was busy`;
+    const v = rr.validateRadioMessage(req, idModel);
+    assert.deepEqual([v.ok, v.canonical.body.heldNotes, v.canonical.body.factsRemoved], [true, undefined, ['heldNotes']], token);
+    // the shared text rules are unchanged: an older application's `reason` with such text is not refused
+    const old = baseOf('radio_fail');
+    old.body.reason = `the radio was busy: device ${token}`;
+    assert.equal(rr.validateRadioMessage(old, idModel).ok, true, `reason with ${token} is still accepted`);
+  }
+  for (const fine of ['the driver said the tuner was busy', 'tuner 28 dB, rate 2.4 MS/s', 'braces {like this} are fine', 'a {not-a-guid}']) {
+    const req = baseOf('radio_fail');
+    req.body.heldNotes = fine;
+    assert.deepEqual([rr.validateRadioMessage(req, idModel).canonical.body.heldNotes], [fine], fine);
+  }
+});
+
+test('design 55 (D): requestedSps only with rateOutcome `coerced`; with `refused`, or alone, or with a removed outcome, it is removed', () => {
+  const cases = [
+    [{ requestedSps: 750000, rateOutcome: 'coerced' }, { requestedSps: 750000, rateOutcome: 'coerced' }, undefined],
+    [{ requestedSps: 9999999, rateOutcome: 'refused' }, { rateOutcome: 'refused' }, ['requestedSps']],
+    [{ requestedSps: 9999999 }, {}, ['requestedSps']],
+    [{ requestedSps: 750000, rateOutcome: 'Coerced' }, {}, ['requestedSps', 'rateOutcome']],
+    [{ requestedSps: -4, rateOutcome: 'coerced' }, { rateOutcome: 'coerced' }, ['requestedSps']],
+    [{ rateOutcome: 'refused' }, { rateOutcome: 'refused' }, undefined],
+  ];
+  for (const [put, kept, removed] of cases) {
+    const req = baseOf('radio_settings');
+    Object.assign(req.body, put);
+    const v = rr.validateRadioMessage(req, idModel);
+    assert.equal(v.ok, true, JSON.stringify(put));
+    for (const k of ['requestedSps', 'rateOutcome']) { assert.equal(v.canonical.body[k], kept[k], `${JSON.stringify(put)} ${k}`); }
+    assert.deepEqual(v.canonical.body.factsRemoved, removed, JSON.stringify(put));
+  }
+});
+
+test('design 55 (rule A): factsRemoved is the Worker\'s own: names only, at most 12, in table order; an application cannot send one', async () => {
+  const { FAIL_FACTS } = await import('./radio-journal-spec.js');
+  // every fact bad at once: 19 bad, 12 named, the first 12 of the table, each a plain name
+  const req = baseOf('radio_fail');
+  for (const f of FAIL_FACTS) { req.body[f.name] = f.type === 'int' ? -1 : (f.type === 'bool' ? 'x' : (f.type === 'text' ? 'BAD VALUE at C:\\x\\y' : 'BAD VALUE')); }
+  const v = rr.validateRadioMessage(req, idModel);
+  assert.equal(v.ok, true);
+  assert.deepEqual(v.canonical.body.factsRemoved, FAIL_FACTS.slice(0, 12).map((f) => f.name));
+  for (const name of v.canonical.body.factsRemoved) { assert.match(name, /^[A-Za-z]{1,24}$/); }
+  assert.ok(!JSON.stringify(v.canonical).includes('BAD VALUE'), 'no bad value is stored');
+  for (const f of FAIL_FACTS) { assert.ok(!(f.name in v.canonical.body), `${f.name} removed`); }
+  // an application's own factsRemoved is dropped like any key the table lacks
+  for (const kind of ['radio_fail', 'radio_open']) {
+    const m = baseOf(kind);
+    m.body.factsRemoved = ['winErr', 'a b'];
+    const w = rr.validateRadioMessage(m, idModel);
+    assert.deepEqual([w.ok, 'factsRemoved' in w.canonical.body], [true, false], kind);
+  }
+  // none of the table's names collides with the stored key, and the key passes the forbidden-key rule
+  assert.equal(rr.FORBIDDEN_KEY_RE.test('factsremoved'), false);
+});
+
+test('design 55 (E6): a bad fact together with a key mismatch gives key-mismatch on BOTH paths; a bad existing field gives bad-field on both', () => {
+  for (const kind of ['radio_fail', 'radio_open', 'radio_found', 'radio_stream', 'radio_close']) {
+    const names = NEW_KEYS[kind];
+    const bad = baseOf(kind);
+    bad.body[names[names.length - 1]] = -1;
+    bad.body.droppedLocal = -1;
+    bad.radioKey = 'other-radio:XYZ999';
+    assert.equal(rr.validateRadioMessage(bad, idModel).code, 'key-mismatch', `${kind}: bad fact + key mismatch`);
+    const field = clone(bad);
+    if (kind === 'radio_fail') { field.body.attempt = 0; } else if (kind === 'radio_open') { field.body.attempt = 0; } else if (kind === 'radio_found') { field.body.binding = 'sort-of'; } else if (kind === 'radio_stream') { field.body.windowSec = 0; } else { field.body.cause = 'sometimes'; }
+    assert.equal(rr.validateRadioMessage(field, idModel).code, 'bad-field', `${kind}: bad fact + bad existing field + key mismatch`);
+  }
+});
+
+test('design 55 (decision A, defect 1): the degraded resend carries no design-55 key and is accepted; a failure is never lost to a fact', async () => {
+  const { FAIL_FACTS } = await import('./radio-journal-spec.js');
+  const full = JSON.parse(requestText(byFile('valid-failfacts-full.json')));
+  // 1. a bad open record and bad held notes no longer cost the failure: accepted at once, both named
+  const bad = clone(full);
+  bad.body.openTrace = 'held by sdrsharp at Port_#0003.Hub_#0002';
+  bad.body.heldNotes = 'on USB\\VID_0BDA&PID_2838\\0001';
+  const first = await send(worker, JSON.stringify(bad));
+  assert.equal(first.status, 204);
+  const sent = JSON.parse(first.forwarded[0].init.body);
+  assert.deepEqual(sent.body.factsRemoved, ['openTrace', 'heldNotes']);
+  assert.equal(sent.body.reason, full.body.reason, 'the failure itself is kept whole');
+  // 2. a message the Worker refuses for an EXISTING field (a path in `reason`) is refused whole, as ever
+  const refused = clone(full);
+  refused.body.reason = 'wrote C:\\Users\\bob\\x.wav';
+  const no = await send(worker, JSON.stringify(refused));
+  assert.deepEqual([no.status, no.text], [400, 'refused: path-in-text']);
+  // 3. the degraded form of the contract (2.2): reason `withheld: <code>`, no log lines, EVERY design-55 key left out: accepted, nothing removed
+  const degraded = clone(refused);
+  degraded.body.reason = 'withheld: path-in-text';
+  degraded.body.logLines = [];
+  for (const f of FAIL_FACTS) { delete degraded.body[f.name]; }
+  const again = await send(worker, JSON.stringify(degraded));
+  assert.equal(again.status, 204);
+  const out = JSON.parse(again.forwarded[0].init.body);
+  assert.ok(!('factsRemoved' in out.body));
+  for (const f of FAIL_FACTS) { assert.ok(!(f.name in out.body), f.name); }
+  assert.equal(out.body.serial, full.body.serial);
+});
+
+test('design 55: a FoxSDR-made serial (FX- and 12 characters of the made alphabet) is a serial like any other, to the Worker (a PIN: the 323a4136 Worker accepts it too, by design - it has no rule for it)', async () => {
   const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
   let seed = 55;
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
   const anon = JSON.parse(requestText(byFile('valid-failfacts-anonymous-fx-serial.json')));
   for (let i = 0; i < 200; i += 1) {
     const serial = `FX-${Array.from({ length: 12 }, () => alphabet[Math.floor(rnd() * alphabet.length)]).join('')}`;
-    const req = JSON.parse(JSON.stringify(anon));
+    const req = clone(anon);
     req.body.serial = serial;
     req.radioKey = `rtl-sdr:${serial}`;
     const v = rr.validateRadioMessage(req, idModel);
@@ -848,7 +1079,7 @@ test('design 55: a FoxSDR-made serial (FX- and 12 characters of the made alphabe
     assert.equal(v.canonical.radioKey, `rtl-sdr:${serial}`);
   }
   // the key is still checked against the serial: a made serial does not loosen the key rule
-  const wrong = JSON.parse(JSON.stringify(anon));
+  const wrong = clone(anon);
   wrong.radioKey = 'rtl-sdr:-';
   assert.equal(rr.validateRadioMessage(wrong, idModel).code, 'key-mismatch');
   // and no rule of the Worker's source knows the prefix: it is not special anywhere
@@ -871,7 +1102,7 @@ test('design 55: a failure from an install with Usage OFF, for a radio with a ma
   assert.ok(!JSON.stringify(r.counts).includes('FX-'));
 });
 
-test('design 55: a fact on a radio_fail the Worker does not know yet is still dropped from the stored form (an app one version ahead)', async () => {
+test('design 55: a key the Worker does not know yet is still dropped from the stored form (an app one version ahead)', async () => {
   const req = JSON.parse(requestText(byFile('valid-failfacts-full.json')));
   req.body.somethingNext = 'x';
   const v = rr.validateRadioMessage(req, idModel);
@@ -880,25 +1111,61 @@ test('design 55: a fact on a radio_fail the Worker does not know yet is still dr
   assert.equal(v.canonical.body.winErr, 31);
 });
 
-test('BREAK-IT: if the new facts of a radio_fail are not validated, the refusal fixtures of design 55 go red', async () => {
-  const broken = await brokenCopy((w, r) => ({ w, r: mustChange(r, 'const factOk = (f, v, ctx) => v === undefined || valueOk(f, v, ctx);', 'const factOk = () => true;') }));
+test('BREAK-IT (rule A): if a bad fact refuses the message again, the accept-with-removal fixtures AND the rule A tests go red', async () => {
+  const broken = await brokenCopy((w, r) => ({
+    w,
+    r: mustChange(mustChange(r, 'const facts = factPass(FAIL_FACTS, body, body.serial);', "const facts = factPass(FAIL_FACTS, body, body.serial);\n  if (facts.removed.length) { return refuse('bad-field'); }"),
+      'const facts = factPass(spec.fields, body, own);', "const facts = factPass(spec.fields, body, own);\n  if (facts.removed.length) { return refuse('bad-field'); }"),
+  }));
   const bad = await fixtureFailures(broken);
-  assert.ok(bad.some((b) => b.startsWith('refuse-failfacts-winerr-negative.json')), bad.join('\n'));
-  assert.ok(bad.some((b) => b.startsWith('refuse-failfacts-usbid-shape.json')), bad.join('\n'));
-  assert.ok(bad.some((b) => b.startsWith('refuse-failfacts-opentrace-path.json')), bad.join('\n'));
+  assert.ok(bad.some((b) => b.startsWith('valid-failfacts-removed-winerr-negative.json')), bad.join('\n'));
+  assert.ok(bad.some((b) => b.startsWith('valid-failfacts-removed-heldnotes-path.json')), bad.join('\n'));
+  assert.ok(bad.some((b) => b.startsWith('valid-radio-open-removed-hubdepth-negative.json')), bad.join('\n'));
+  assert.ok(bad.some((b) => b.startsWith('valid-session-env-removed-powerplan-outside-list.json')), bad.join('\n'));
+  // and the same check on the validator itself: the accept-with-removal contract is what the copy breaks
+  const req = JSON.parse(requestText(byFile('valid-failfacts-full.json')));
+  req.body.winErr = -1;
+  const r = await send(broken, JSON.stringify(req));
+  assert.equal(r.status, 400, 'the broken copy refuses the message that the real Worker takes');
 });
 
-test('BREAK-IT: if one new key (winErr) is not in the table, its refusal fixtures AND the fixture that must keep it go red', async () => {
-  const broken = await brokenCopy((w, r, s) => ({ w, r, s: mustChange(s, "{ name: 'winErr', type: 'int', lo: 0, hi: 4294967295 }", "{ name: 'winErrGone', type: 'int', lo: 0, hi: 4294967295 }") }));
+test('BREAK-IT: if the new facts of a radio_fail are not validated, the removal fixtures go red', async () => {
+  const broken = await brokenCopy((w, r) => ({ w, r: mustChange(r, 'if (factValueOk(f, v, own)) { kept[f.name] = v; }', 'if (true) { kept[f.name] = v; }') }));
   const bad = await fixtureFailures(broken);
-  assert.ok(bad.some((b) => b.startsWith('refuse-failfacts-winerr-negative.json')), bad.join('\n'));
-  assert.ok(bad.some((b) => b.startsWith('refuse-failfacts-winerr-text.json')), bad.join('\n'));
-  assert.ok(bad.some((b) => b.startsWith('valid-failfacts-full.json')), bad.join('\n'));
+  assert.ok(bad.some((b) => b.startsWith('valid-failfacts-removed-winerr-negative.json')), bad.join('\n'));
+  assert.ok(bad.some((b) => b.startsWith('valid-failfacts-removed-usbid-shape.json')), bad.join('\n'));
+  assert.ok(bad.some((b) => b.startsWith('valid-failfacts-removed-opentrace-path.json')), bad.join('\n'));
+});
+
+test('BREAK-IT: if the word lists are not checked, the fixtures with a word outside a list go red', async () => {
+  const broken = await brokenCopy((w, r) => ({ w, r: mustChange(r, ' && (!f.words || f.words.includes(v))', '') }));
+  const bad = await fixtureFailures(broken);
+  assert.ok(bad.some((b) => b.startsWith('valid-failfacts-removed-word-outside-list.json')), bad.join('\n'));
+  assert.ok(bad.some((b) => b.startsWith('valid-session-env-removed-powerplan-outside-list.json')), bad.join('\n'));
+});
+
+test('BREAK-IT: if requestedSps is allowed without `coerced`, its fixtures go red', async () => {
+  const broken = await brokenCopy((w, r) => ({ w, r: mustChange(r, 'if (f.requires && kept[f.name] !== undefined', 'if (false && f.requires && kept[f.name] !== undefined') }));
+  const bad = await fixtureFailures(broken);
+  assert.ok(bad.some((b) => b.startsWith('valid-radio-settings-removed-requestedsps-with-refused.json')), bad.join('\n'));
+});
+
+test('BREAK-IT: if the device-id check is removed from heldNotes, its fixtures go red', async () => {
+  const broken = await brokenCopy((w, r) => ({ w, r: mustChange(r, 'return !(f.deviceId && deviceIdInText(v));', 'return true;') }));
+  const bad = await fixtureFailures(broken);
+  assert.ok(bad.some((b) => b.startsWith('valid-failfacts-removed-heldnotes-instance-id.json')), bad.join('\n'));
+  assert.ok(bad.some((b) => b.startsWith('valid-failfacts-removed-heldnotes-port-location.json')), bad.join('\n'));
 });
 
 test('BREAK-IT: if the text rules are not applied to the free-text facts of a radio_fail, the path fixtures go red', async () => {
-  const broken = await brokenCopy((w, r) => ({ w, r: mustChange(r, ', ...ctx.texts]) {', ']) {') }));
+  const broken = await brokenCopy((w, r) => ({ w, r: mustChange(r, 'if (!isStr(v, f.lo, f.hi) || textCode(v, own)) { return false; }', 'if (!isStr(v, f.lo, f.hi)) { return false; }') }));
   const bad = await fixtureFailures(broken);
-  assert.ok(bad.some((b) => b.startsWith('refuse-failfacts-opentrace-path.json')), bad.join('\n'));
-  assert.ok(bad.some((b) => b.startsWith('refuse-failfacts-heldnotes-path.json')), bad.join('\n'));
+  assert.ok(bad.some((b) => b.startsWith('valid-failfacts-removed-heldnotes-path.json')), bad.join('\n'));
+  assert.ok(bad.some((b) => b.startsWith('valid-failfacts-removed-heldnotes-own-serial.json')), bad.join('\n'));
+});
+
+test('BREAK-IT: if one new key (winErr) is not in the table, the fixture that must keep it goes red', async () => {
+  const broken = await brokenCopy((w, r, s) => ({ w, r, s: mustChange(s, "fact({ name: 'winErr', type: 'int', lo: 0, hi: 4294967295 })", "fact({ name: 'winErrGone', type: 'int', lo: 0, hi: 4294967295 })") }));
+  const bad = await fixtureFailures(broken);
+  assert.ok(bad.some((b) => b.startsWith('valid-failfacts-full.json')), bad.join('\n'));
 });
