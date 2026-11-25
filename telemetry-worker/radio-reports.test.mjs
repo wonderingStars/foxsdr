@@ -1206,14 +1206,14 @@ test('design 55: a FoxSDR-made serial (FX- and 12 characters of the made alphabe
   const alphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
   let seed = 55;
   const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-  const anon = JSON.parse(requestText(byFile('valid-failfacts-anonymous-fx-serial.json')));
+  const anon = JSON.parse(requestText(byFile('valid-failfacts-identified-fx-serial.json')));
   for (let i = 0; i < 200; i += 1) {
     const serial = `FX-${Array.from({ length: 12 }, () => alphabet[Math.floor(rnd() * alphabet.length)]).join('')}`;
     const req = clone(anon);
     req.body.serial = serial;
     req.radioKey = `rtl-sdr:${serial}`;
     const v = rr.validateRadioMessage(req, idModel);
-    assert.deepEqual([v.ok, v.anonymous], [true, true], serial);
+    assert.deepEqual([v.ok, v.anonymous], [true, false], serial);
     assert.equal(v.canonical.body.serial, serial);
     assert.equal(v.canonical.radioKey, `rtl-sdr:${serial}`);
   }
@@ -1227,18 +1227,51 @@ test('design 55: a FoxSDR-made serial (FX- and 12 characters of the made alphabe
   }
 });
 
-test('design 55: a failure from an install with Usage OFF, for a radio with a made serial, is accepted without an install id and counted as anonymous', async () => {
-  const fx = byFile('valid-failfacts-anonymous-fx-serial.json');
+test('design 55: a failure for a radio with a made serial comes from an install with Usage ON: identified, counted under its install id, the serial and the facts kept', async () => {
+  const fx = byFile('valid-failfacts-identified-fx-serial.json');
+  assert.ok(fx.request.installId, 'the made serial travels only with an install id (owner, 2026-11-24: off sends nothing)');
   const r = await send(worker, requestText(fx));
   assert.equal(r.status, 204);
   const sent = JSON.parse(r.forwarded[0].init.body);
-  for (const linking of ['installId', 'sessionId', 'seq', 'id']) { assert.ok(!(linking in sent), `${linking} is not forwarded`); }
+  assert.equal(sent.installId, fx.request.installId);
   assert.equal(sent.radioKey, 'rtl-sdr:FX-7K3M9Q2WXH4D');
   assert.equal(sent.body.serial, 'FX-7K3M9Q2WXH4D');
-  for (const k of ['step', 'winErr', 'onBus', 'usbId', 'boundDriver', 'usbLink', 'hubDepth']) { assert.deepEqual(sent.body[k], fx.request.body[k], k); }
+  for (const k of ['step', 'winErr']) { assert.deepEqual(sent.body[k], fx.request.body[k], k); }
   // the counter row holds the driver, class, version and result: not the made serial, not a fact
-  assert.deepEqual(r.counts, [{ indexes: ['anonymous'], blobs: ['rtlsdr', 'busy', '0.99.109', 'ok'], doubles: [1] }]);
+  assert.deepEqual(r.counts.map((c) => c.indexes), [[fx.request.installId]]);
   assert.ok(!JSON.stringify(r.counts).includes('FX-'));
+});
+
+test('owner 2026-11-24, "off sends nothing": the anonymous radio_fail fixtures are the form of 0.99.109 to 0.99.114 only: no design-55 fact, no FoxSDR-made serial, and none named for a later install', async () => {
+  const { FAIL_FACTS } = await import('./radio-journal-spec.js');
+  const names = FAIL_FACTS.map((f) => f.name);
+  const anon = loadFixtures().filter((f) => f.request && f.request.kind === 'radio_fail' && f.request.installId === undefined && f.file.startsWith('valid-'));
+  assert.ok(anon.length >= 2, 'the old anonymous form stays accepted: its fixtures stay');
+  for (const f of anon) {
+    for (const n of names) { assert.ok(!(n in f.request.body), `${f.file} carries ${n}: a version that sends it (0.99.115 or later) sends nothing with Usage off`); }
+    assert.ok(!/^FX-/.test(f.request.body.serial || ''), `${f.file} carries a made serial`);
+    assert.ok(!/fx-serial|0-99-115|design-55/.test(f.file), f.file);
+  }
+  // and the old form is still accepted by the Worker, as the versions 0.99.109 to 0.99.114 still send it
+  const r = await send(worker, requestText(anon[0]));
+  assert.equal(r.status, 204);
+});
+
+test('owner 2026-11-24, "off sends nothing": the contract, the Worker README and the Worker sources say no version from 0.99.115 sends a failure report, a design-55 fact or a made serial with Usage reporting off', () => {
+  const contract = readFileSync(join(here, '..', 'docs', 'radio-reports-contract.md'), 'utf8');
+  const readme = readFileSync(join(here, 'README.md'), 'utf8');
+  const spec = readFileSync(join(here, 'radio-journal-spec.js'), 'utf8');
+  const stale = [
+    /whatever the Usage switch says/i, /also sent by an install with Usage reporting OFF/i, /sends every one of them/i,
+    /Sent with Usage OFF:/, /Yes, always send/, /does not delete the number/i, /not deleted when Usage reporting is switched off/i,
+    /an install with Usage reporting off still reports a failing radio/i, /is sent by an install with Usage reporting OFF too/i,
+  ];
+  for (const [name, text] of [['contract', contract], ['README', readme], ['radio-journal-spec.js', spec]]) {
+    for (const re of stale) { assert.ok(!re.test(text), `${name} still says ${re}`); }
+  }
+  assert.match(contract, /0\.99\.109 to 0\.99\.114[^.]*send/);
+  assert.match(contract, /made (serial|numbers?)[^.]*deleted when Usage reporting is switched off/i);
+  assert.match(readme, /0\.99\.109 to 0\.99\.114/);
 });
 
 test('design 55: a key the Worker does not know yet is still dropped from the stored form (an app one version ahead)', async () => {

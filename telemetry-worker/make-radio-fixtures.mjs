@@ -88,12 +88,12 @@ valid('valid-journal-drops-unknown-key', 'a journal event from a newer applicati
   env('radio_open', 7, 6, { ...base, phase: 'ok', trigger: 'user-pick', attempt: 2, openMs: 100, colourOfTheCase: 'grey' }),
   { canonical: env('radio_open', 7, 6, { ...base, phase: 'ok', trigger: 'user-pick', attempt: 2, openMs: 100 }) });
 
-// ---- valid: a radio failure from an install with Usage reporting OFF (no install id; schema 2) --------------------------------
+// ---- valid: the anonymous radio failure of versions 0.99.109 to 0.99.114, sent with Usage reporting OFF (no install id; schema 2); 0.99.115 and later send none, the Worker still accepts it --------------------------------
 const FAILKEY = 'rtl-sdr:-';
 const minimal = JSON.parse(readFileSync(join(DIR, 'valid-radio-fail-minimal.json'), 'utf8'));
 const failBody = clone(minimal.request.body);
 const failCanonicalBody = clone(minimal.canonical.body);
-valid('valid-radio-fail-anonymous', 'a radio failure from an install with Usage reporting off: no install id, no session id, no sequence number, a random per-message id',
+valid('valid-radio-fail-anonymous', 'a radio failure as versions 0.99.109 to 0.99.114 send it with Usage reporting off (0.99.115 and later send none): no install id, no session id, no sequence number, a random per-message id',
   { schema: 2, kind: 'radio_fail', messageId: 'f00dfacecafe0123', t: 412, radioKey: FAILKEY, body: { ...failBody, diagOn: false } },
   { canonical: { schema: 2, kind: 'radio_fail', messageId: 'f00dfacecafe0123', t: 412, radioKey: FAILKEY, body: { ...failCanonicalBody, diagOn: false } } });
 valid('valid-radio-fail-anonymous-aged', 'the same, sent from the queue two hours after it happened (age), with the dropped count',
@@ -238,8 +238,8 @@ refuse('refuse-install-outcome-bad-message-id', 'a message id that is not 16 low
 dropFx('drop-synthetic-install-outcome', 'the marker drops the installer\'s report too (a CI run of the installer is not a person)', inst({}, { synthetic: 1 }));
 
 // ---- design 55 (lane W): the facts that settle a fault, and the FoxSDR-made serial ------------------------------------------------
-// Every new key is an optional number, boolean, word of a list, array of words of a list, or a `step:ms` open record (contract 1.4 rule 10: NO free text). The radio_fail ones are sent by an install
-// with Usage reporting OFF too. Names are valid-failfacts-* (not valid-radio-fail-*): the application's own test builds a message from every
+// Every new key is an optional number, boolean, word of a list, array of words of a list, or a `step:ms` open record (contract 1.4 rule 10: NO free text). The radio_fail ones are sent only with Usage reporting ON
+// (0.99.115 and later send nothing with it OFF; no fixture models such an install). Names are valid-failfacts-* (not valid-radio-fail-*): the application's own test builds a message from every
 // valid-radio-fail-* fixture's inputs, and cannot yet produce these facts.
 const FACTS = {
   step: 'first-request', winErr: 31, apiErr: 11, openTrace: 'claim:12 pipe-policy:3 first-request:5000', tuner: 'r820t', onBus: true,
@@ -251,10 +251,7 @@ valid('valid-failfacts-full', 'design 55 sections 2 and 4: a failure carrying ev
   { canonical: failCanon({ ...FACTS, reason: 'the radio did not answer the first request', reasonClass: 'timeout' }) });
 const FX = 'FX-7K3M9Q2WXH4D';
 const FXKEY = `rtl-sdr:${FX}`;
-valid('valid-failfacts-anonymous-fx-serial', 'design 55 section 4 item 10: a failure from an install with Usage reporting OFF (no install id) for a radio FoxSDR made a serial for: the made serial travels in `serial` like a real one, and the key is built from it',
-  { schema: 2, kind: 'radio_fail', messageId: 'f00dfacecafe0126', t: 30, radioKey: FXKEY, body: { ...failBody, serial: FX, step: 'claim', winErr: 5, onBus: true, usbId: '0bda:2838', boundDriver: 'other', usbLink: 'usb2', hubDepth: 1, diagOn: false } },
-  { canonical: { schema: 2, kind: 'radio_fail', messageId: 'f00dfacecafe0126', t: 30, radioKey: FXKEY, body: { ...failCanonicalBody, serial: FX, step: 'claim', winErr: 5, onBus: true, usbId: '0bda:2838', boundDriver: 'other', usbLink: 'usb2', hubDepth: 1, diagOn: false } } });
-valid('valid-failfacts-identified-fx-serial', 'the same radio from an install with Usage reporting on: the made serial and an identified envelope',
+valid('valid-failfacts-identified-fx-serial', 'a failure for a radio with a FoxSDR-made serial: only an install with Usage reporting ON sends it (owner, 2026-11-24: off sends nothing), so the envelope is identified',
   { ...failMsg({ serial: FX, step: 'claim', winErr: 5 }), radioKey: FXKEY },
   { canonical: { ...failCanon({ serial: FX, step: 'claim', winErr: 5 }), radioKey: FXKEY } });
 // RULE A (contract 1.4): a bad value of a key design 55 added REMOVES that key and the message is ACCEPTED; the removed key's name is in `factsRemoved`

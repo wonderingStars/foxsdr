@@ -1,6 +1,6 @@
 {
   "name": "valid-failfacts-identified-fx-serial",
-  "about": "the same radio from an install with Usage reporting on: the made serial and an identified envelope",
+  "about": "a failure for a radio with a FoxSDR-made serial: only an install with Usage reporting ON sends it (owner, 2026-11-24: off sends nothing), so the envelope is identified",
   "expect": "accept",
   "status": 204,
   "request": {

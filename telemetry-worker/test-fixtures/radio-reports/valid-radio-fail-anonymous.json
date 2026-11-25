@@ -1,6 +1,6 @@
 {
   "name": "valid-radio-fail-anonymous",
-  "about": "a radio failure from an install with Usage reporting off: no install id, no session id, no sequence number, a random per-message id",
+  "about": "a radio failure as versions 0.99.109 to 0.99.114 send it with Usage reporting off (0.99.115 and later send none): no install id, no session id, no sequence number, a random per-message id",
   "expect": "accept",
   "status": 204,
   "request": {

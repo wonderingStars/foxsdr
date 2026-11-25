@@ -63,6 +63,9 @@ void Engine::radioReportsStart(const cascade::core::AppConfig& cfg, const std::s
     o.endpoint = cascade::core::telemetryEndpoint();
     o.liveSend = false;   // armed by configureHeartbeat() for an interactive run, and only if rr::kRadioReportsLiveSend is true (it is, from 0.99.109)
     o.identity = radioReportIdentity();
+    // A failure that happened before this point (the start-up restore runs first) was counted while the switch was not yet known: with Usage reporting OFF it is forgotten, so that
+    // switching ON later and quitting without opening a radio does not say "openFailures: 1" in the session_end line (review 73 of lane 62, minor 3).
+    if (o.identity.installId.empty()) { radioOpenFailures_ = 0; }
     rr::global().configure(o);
 }
 
@@ -72,6 +75,8 @@ void Engine::radioReportsRefreshIdentity() {
     const rr::Identity now = radioReportIdentity();
     g.setIdentity(now);
     if (before.installId != now.installId) { radioEnvSent_ = false; }
+    // Usage reporting went OFF: what the engine counted of failed opens goes with the rest (the reporter forgets its own side in setIdentity), so a later ON starts from zero.
+    if (!before.installId.empty() && now.installId.empty()) { radioOpenFailures_ = 0; }
 }
 
 void Engine::noteWindowKind(const std::string& window) {
@@ -118,6 +123,10 @@ cascade::core::TelemetryReport Engine::telemetrySnapshot() {
 void Engine::reportFailedOpen(const std::string& kind, const std::string& args, const std::string& reason, rr::Trigger trigger, bool superseded,
                               double requestRateHz, long long openMs, bool seriesRetry) {
     if (!physicalKind(kind)) { return; }   // the generator and a recording are not radios that failed to open
+    // USAGE REPORTING OFF SENDS NOTHING (owner's decision of 2026-11-24): no failure report is built, its counter is not raised, and the first-session record a failure raises on a first
+    // launch is not asked for. (The reporter holds the same gate at the sender, and for a failure filed before its queue was opened.)
+    rr::Reporter& g = rr::global();
+    if (!g.acceptsFailures()) { return; }
     rr::FailureInput in;
     in.driverKind = kind;
     in.args = args;
@@ -131,12 +140,11 @@ void Engine::reportFailedOpen(const std::string& kind, const std::string& args, 
     in.sampleRateSps = rateSps(requestRateHz);
     in.countOnly = seriesRetry;
     ++radioOpenFailures_;
-    rr::Reporter& g = rr::global();
     {
         std::lock_guard<std::mutex> lk(interfaceHalfMutex_);
         g.setDiagOn(interfaceCfg_.diagnosticsEnabled);
     }
-    g.fileFailure(in, cascade::core::DiagLog::instance().ringSnapshot());
+    g.fileFailure(in, cascade::core::DiagLog::instance().ringSnapshotFor(cascade::core::DiagLog::ReportFamily::Usage));
     // a failure also puts the first session in front of the owner at once (contract 7), when this is the install's first
     if (telemetryLaunches_ == 1) { g.firstSession(telemetrySnapshot().toJson(), "on-failure"); }
 }
@@ -159,6 +167,8 @@ void Engine::journalOpenStart(const std::string& kind, const std::string& args, 
 
 void Engine::journalOpenOk(const std::string& kind, const std::string& args, rr::Trigger trigger, double requestRateHz, long long openMs) {
     if (!physicalKind(kind)) { return; }
+    // WHILE USAGE REPORTING IS OFF nothing is collected for a later report (0.99.115, brief 79): no slot is opened, no flag raised. (acceptsFailures: on, or not yet decided.)
+    if (!rr::global().acceptsFailures()) { return; }
     const std::size_t slot = scopedSlot();
     RadioJournalSlot& j = radioJournal_[slot];
     rr::RadioIdentity rid = kind == "soundcard" ? rr::soundCardIdentity() : rr::identify(kind, args, kind == "soapy" ? std::string() : nativeLabelFor(kind, args));
@@ -267,6 +277,7 @@ void Engine::journalRecovery(const std::string& kind, const std::string& args, c
 // since it (readNow - readAtOpen), so the pre-open generator's samples are not credited to it either.
 void Engine::journalStreamMinute(std::uint64_t samplesRead, std::uint64_t samplesDropped, std::uint64_t samplesAbsent, std::size_t ringHighWaterSamples,
                                  double beganS, std::uint64_t readNow) {
+    if (!rr::global().acceptsFailures()) { return; }   // nothing is summed while Usage reporting is off (0.99.115, brief 79)
     RadioJournalSlot& j = radioJournal_[scopedSlot()];
     // A FAULTED RADIO IS OVER (field data 2026-11-19: 38 windows after a close): its slot stays open until the pass sees it leave, but no window is said for it
     if (!j.open) { return; }
@@ -288,6 +299,12 @@ void Engine::journalStreamMinute(std::uint64_t samplesRead, std::uint64_t sample
     RadioRun& run = (*radioRun_)[scopedSlot()];
     const double ranSec = run.runningSec;
     run.runningSec = 0.0;
+    // A RADIO THE PASS FOUND ALREADY OPEN (the switch was turned ON while it streamed) HAS NO FIRST WINDOW (0.99.115, brief 83, review 4 D2): the DSP minute that is closing began before this radio was
+    // known, so its drop count, its absent count and its ring high water include what happened while Usage reporting was OFF. It is not summed or sent; the next whole minute is the first one counted.
+    if (j.adopted && beganS < j.openedAtS) {
+        j.lastMinuteS = now;
+        return;
+    }
     // THE PREVIOUS SOURCE'S SAMPLES ARE NOT THIS RADIO'S (final look of 7421b4c6, F6b): the read mark is the receiver's and the pipeline's counter runs
     // across sources, so the open's first window holds whatever was read between the last mark and the open. j.readAtOpen is the counter at the
     // open; readNow is the counter at this close, so the mark this window started from is readNow minus what this window read (closeDspMinute
@@ -343,6 +360,8 @@ void Engine::journalStreamMinute(std::uint64_t samplesRead, std::uint64_t sample
 // ---------------------------------------------------------------------------
 
 void Engine::radioReportsScanLanded(bool native, bool soapy) {
+    // WHILE USAGE REPORTING IS OFF a scan is neither counted nor listed for the session_end line, and no radio_found is built (0.99.115, brief 79; review 73 of lane 62, minor 6).
+    if (!rr::global().acceptsFailures()) { return; }
     ++radioScans_;
     std::vector<std::string> models;
     auto note = [&models](const std::string& m) {
@@ -422,6 +441,13 @@ void Engine::radioReportsScanLanded(bool native, bool soapy) {
 void Engine::radioReportsPass() {
     rr::Reporter& g = rr::global();
     const double now = clockS();
+    // WHILE USAGE REPORTING IS OFF nothing about the radios is collected: the slots are not followed, the beat names none (0.99.115, brief 79).
+    if (!g.acceptsFailures()) {
+        telemetryHeartbeat_.setRadios({});
+        g.setOpenRadios({});
+        g.poll();
+        return;
+    }
 
     // THE MACHINE, once a session: read on a worker a few seconds in (the window has said which it is by then), sent as one event.
     if (!radioEnvSent_ && !radioEnvPending_ && now >= 3.0 && g.active() && !g.identity().installId.empty()) {
@@ -484,6 +510,7 @@ void Engine::radioReportsPass() {
             j.lastMinuteS = now;
             (*radioRun_)[s] = RadioRun{};
             j.readAtOpen = rx().pipeline_.sourceSamplesRead();
+            j.adopted = true;
             radioOpenedThisSession_ = true;
             rr::registerSource(rx().device_, rid);
         }
@@ -543,7 +570,7 @@ void Engine::radioReportsQuit() {
         ev.set("opened", false).set("scans", static_cast<long long>(std::min<std::uint64_t>(radioScans_, 1000000ull)));
         ev.set("openFailures", static_cast<long long>(std::min<std::uint64_t>(radioOpenFailures_, 1000000ull)));
         ev.set("listed", radioScanModels_);
-        ev.set("sessionSec", static_cast<long long>(std::clamp<double>(now, 0.0, 2592000.0)));
+        ev.set("sessionSec", static_cast<long long>(std::clamp<double>(now - radioSessionBaseS_, 0.0, 2592000.0)));
         g.event(ev);
     }
     g.flushAtQuit(1500);

@@ -221,7 +221,8 @@ function validateRadioMessageInner(msg, opts) {
   if (msg.kind === 'radio_beat') { return validateBeat(msg); }
   if (msg.kind === 'install_outcome') { return validateInstallOutcome(msg); }
 
-  // THE INSTALL ID. Every kind carries one except a radio_fail from an install with Usage reporting off: that one has
+  // THE INSTALL ID. Every kind carries one except the anonymous radio_fail that versions 0.99.109 to 0.99.114 send with Usage reporting off
+  // (0.99.115 and later send nothing with it off, but the form stays accepted because those versions are still installed): that one has
   // no install id, no session id and no sequence number (nothing that links two of its reports), and a random
   // per-message id so a retry whose answer was lost can be told from a new failure (contract section 1.2).
   const anonymous = msg.kind === 'radio_fail' && msg.installId === undefined;

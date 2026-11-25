@@ -453,7 +453,9 @@ launch is ever counted.
 * Schema 2 adds: the six journal kinds (`radio_found`, `radio_open`, `radio_settings`, `radio_stream`, `radio_recovery`,
   `radio_close`) and `session_env`, defined by the field tables in `radio-journal-spec.js` (the site reads the JSON copy of the
   same tables); they are validated, forwarded to the site and written NOWHERE in Analytics Engine. A `radio_fail` may come WITHOUT an
-  install id (decision 12: an install with Usage reporting off still reports a failing radio): it carries a random `messageId`
+  install id (decision 12, versions 0.99.109 to 0.99.114: an install with Usage reporting off still reported a failing radio; from 0.99.115
+  an install with Usage reporting off sends nothing, and a failure for a radio with a FoxSDR-made serial, or carrying a design-55 fact,
+  comes only with an install id; the Worker keeps accepting the anonymous form because those versions are still installed): it carries a random `messageId`
   instead of install, session and sequence, and its counter row is indexed `anonymous`, which a reader counting installs must
   leave out. The beat may carry `radios` (up to eight radio keys): the beat row is unchanged, the keys go to the site only. The usage
   record may carry `window` (`new` or `legacy`), stored as `blob16` only when it is one of those words.

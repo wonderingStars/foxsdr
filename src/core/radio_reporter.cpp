@@ -114,7 +114,7 @@ bool appendDurable(const fs::path& p, const std::string& data) {
 // caller reading a position file the batch thread is replacing); only then the old delete-and-rename. False when the file could not be replaced: the caller must look at it.
 std::atomic<unsigned long long> g_tmpSeq{0};
 // `attempts`: the caller's own thread (the state save, a failure file) holds the reporter's lock across this and keeps to a few milliseconds; the batch thread's position write may wait longer.
-// `deleteFallback` (final review of fix/freezes, R4): false for a REWRITE of a file that already holds a report (the anonymous form of a queued failure, its withheld-text form). If the atomic
+// `deleteFallback` (final review of fix/freezes, R4): false for a REWRITE of a file that already holds a report (a queued failure's withheld-text form). If the atomic
 // replace fails the original is left in place and the rewrite is retried later: the delete-then-rename below could lose the report when the rename then failed too.
 bool writeAtomic(const fs::path& p, const std::string& data, int attempts = 12, bool deleteFallback = true) {
     fs::path tmp = p;
@@ -218,7 +218,6 @@ struct Item {
     std::string text;         // the JSON to post
     std::string radioKey;
     bool degraded = false;
-    bool anonymous = false;
     std::int64_t eventEpoch = 0;
     json env;                 // the message as stored (without `age`)
 };
@@ -304,38 +303,38 @@ struct Reporter::Impl {
             }
         }
     }
-    // THE ANONYMOUS FORM of a stored radio_fail (contract 1.2): installId, sessionId and seq ABSENT, a random messageId present.
-    static void anonymize(json& env) {
-        env.erase("installId");
-        env.erase("sessionId");
-        env.erase("seq");
-        if (!env.contains("messageId")) { env["messageId"] = randomHex(16); }
-    }
-    static bool carriesInstallId(const json& env) { return env.is_object() && env.contains("installId"); }
+    // (There is no anonymous form of a failure report from 0.99.115: a failure whose file carries no install id, or another one, is consumed unsent by runBatch.)
 
-    // USAGE REPORTING IS OFF (the id is empty): everything queued that carries the install id goes. The journal and first-session lines are deleted (a segment that cannot be deleted
-    // now is held back from every listing, and is deleted again at the next start while Usage reporting is still off: the re-scan rule, so no marker file is kept), and a queued
-    // failure is kept as the anonymous form (the owner's rule of 2026-11-15 is that every failed radio open reaches him, with Diagnostics and Usage reporting off alike).
-    // Called with `mu` held, from setIdentity (the opt-out) and from configure (a start with Usage reporting already off). Returns false when a failure file could not be rewritten:
-    // it still carries the id on disk, and the send-time rule in runBatch strips it from what is posted.
-    bool purgeForOptOut() {
+    // USAGE REPORTING IS OFF (the id is empty): EVERYTHING queued goes - the journal, the first-session lines AND every queued radio failure report, whether it carries the install id or is
+    // the anonymous form an earlier version (0.99.109 to 0.99.114) queued with Usage reporting off. The owner's decision of 2026-11-24 ("off sends nothing") reversed the rule of 2026-11-15
+    // that every failed radio open reaches him whatever the switch says. A file that cannot be deleted now is held back from every listing, and is deleted again at the next start while Usage
+    // reporting is still off: the re-scan rule, so no marker file is kept; the send-time rule in runBatch posts none of it meanwhile.
+    // IT FORGETS EVERYTHING ABOUT RADIO FAILURES, not only the files (review 73 of lane 62, should-fix 1): a failure the daily bound HELD (it sits in `held` and in state.json with its serial,
+    // reason and log lines), the counters that would later appear in a report (`dropped`, the per-radio attempt numbers, the day's bound counts) and an armed urgent send. After OFF then ON
+    // the first thing a report can describe is a failure that happened after the ON. The caller writes state.json afterwards (setIdentity does; configure writes it once it has loaded it).
+    // Called with `mu` held, from setIdentity (the opt-out) and from configure (a start with Usage reporting already off).
+    void purgeForOptOut() {
         for (const Seg& g : listSegments()) { removeOrDefer(g.path); removeOrDefer(posPathOf(g.path)); }
         segReady = false;
-        bool allRewritten = true;
-        for (const fs::path& f : listFailFiles()) {
-            json w = json::parse(readAll(f), nullptr, false);
-            if (!w.is_object() || !w.contains("msg") || !w["msg"].is_object()) { continue; }
-            if (!carriesInstallId(w["msg"])) { continue; }
-            anonymize(w["msg"]);
-            if (!writeAtomic(f, dumpJson(w), 12, false)) {   // (a rewrite: never delete the report to replace it)
-                allRewritten = false;
-                ++st.guardRefused;
-                diagLogf("radio reports: a queued failure report could not be rewritten without the install id; it is sent without it");
-            }
-        }
+        for (const fs::path& f : listFailFiles()) { removeOrDefer(f); }
         envSent = false;
         firstSessionSent = 0;
-        return allRewritten;
+        firstSessionLastAt = -1;
+        lastStreamAt.clear();
+        openKeys.clear();
+        forgetFailureMemory();
+    }
+    void forgetFailureMemory() {
+        held.clear();
+        dropped.clear();
+        failAttempt.clear();
+        openAttempt.clear();
+        recoveryAttempt.clear();
+        streamToday.clear();
+        firstSeen.clear();
+        failAdmitted = 0;
+        journalAdmitted = 0;
+        urgent = false;
     }
 
     void retryUnsaved() {
@@ -360,6 +359,7 @@ struct Reporter::Impl {
 
     // the day's bound state (persisted)
     std::string day;
+    std::string stateId;                             // the install id state.json was written for ("" for a file of version 1)
     int failAdmitted = 0;
     int journalAdmitted = 0;
     std::set<std::string> firstSeen;                 // "key|class" and "key|kind|word"
@@ -413,9 +413,12 @@ struct Reporter::Impl {
     // ------------------------------------------------------------------ state file
     fs::path statePath() const { return dir / "state.json"; }
 
-    void saveState() {
+    // The state is written FOR an install id (version 2, "id"): a state file of another id, or of an older version that wrote none (0.99.114), is not trusted at the next start - what it holds
+    // cannot be shown to belong to a period in which Usage reporting was on (0.99.115, brief 79, review minor 8).
+    bool saveState() {
         json j;
-        j["v"] = 1;
+        j["v"] = 2;
+        j["id"] = id.installId;
         j["day"] = day;
         j["failAdmitted"] = failAdmitted;
         j["journalAdmitted"] = journalAdmitted;
@@ -436,7 +439,13 @@ struct Reporter::Impl {
             h[kv.first] = std::move(e);
         }
         j["held"] = std::move(h);
-        if (!writeAtomic(statePath(), dumpJson(j))) { ++st.guardRefused; }
+        if (!writeAtomic(statePath(), dumpJson(j))) { ++st.guardRefused; return false; }
+        return true;
+    }
+    // Used where the file must NOT keep what it held (a switch-off, a clearing at an edge): a rewrite that failed is deleted instead (held back from every listing and retried at each batch if the
+    // delete fails too), so a failed write can never leave a held failure behind (review minor 5).
+    void saveStateOrDelete() {
+        if (!saveState()) { removeOrDefer(statePath()); }
     }
 
     // R10 (security review 2): a field of the saved state with the wrong type (a hand edit, a file from another version) used to throw out of start-up from json::value(). The file is
@@ -466,6 +475,7 @@ struct Reporter::Impl {
         failAdmitted = j.value("failAdmitted", 0);
         journalAdmitted = j.value("journalAdmitted", 0);
         refusedTotal = j.value("refused", 0LL);
+        stateId = j.value("id", std::string());
         if (j.contains("firstSeen") && j["firstSeen"].is_array()) {
             for (const json& x : j["firstSeen"]) { if (x.is_string()) { firstSeen.insert(x.get<std::string>()); } }
         }
@@ -493,17 +503,13 @@ struct Reporter::Impl {
     }
 
     // ------------------------------------------------------------------ envelope
-    json envelopeFor(const Pending& p, bool anonymousFail) {
+    json envelopeFor(const Pending& p) {
         json e;
         e["schema"] = kSchema;
         e["kind"] = p.kind;
-        if (anonymousFail) {
-            e["messageId"] = randomHex(16);
-        } else {
-            e["installId"] = id.installId;
-            e["sessionId"] = sessionId;
-            e["seq"] = seq++;
-        }
+        e["installId"] = id.installId;
+        e["sessionId"] = sessionId;
+        e["seq"] = seq++;
         e["t"] = std::clamp<std::int64_t>(p.t, 0, kMaxT);
         e["radioKey"] = p.key;
         if (id.synthetic) { e["synthetic"] = 1; }   // contract 1.3: the Worker and the site drop it
@@ -707,8 +713,9 @@ struct Reporter::Impl {
 
     // Takes a prepared message into the queue (the daily bound has already said yes).
     void admit(Pending p, bool isFail) {
-        const bool anonymous = isFail && id.installId.empty();
-        if (!isFail && id.installId.empty()) { return; }   // no anonymous journal
+        // NO ANONYMOUS FORM from 0.99.115 (owner's decision of 2026-11-24; review 73 of lane 62): with Usage reporting off nothing is filed, whatever route led here (a held failure released at
+        // a day's end, at the quit or at a start included). The journal never had one.
+        if (id.installId.empty()) { return; }
         // what the bound kept off the wire is said on THIS event of the same radio
         // (the keyless kinds that may carry `dropped` - contract 3.12 - take the count kept under the empty key: lines lost to the folder's bounds)
         const bool keylessCarries = p.key.empty() && (p.kind == "session_env" || p.kind == "session_end" || p.kind == "session_fault");
@@ -719,7 +726,7 @@ struct Reporter::Impl {
                 it->second = 0;
             }
         }
-        json env = envelopeFor(p, anonymous);
+        json env = envelopeFor(p);
         const std::string text = dumpJson(env);
         bool ok = false;
         if (isFail) {
@@ -846,7 +853,6 @@ struct Reporter::Impl {
             it.kind = "radio_fail";
             it.env = w["msg"];
             it.degraded = w.value("deg", 0) != 0;
-            it.anonymous = !it.env.contains("installId");
             it.radioKey = it.env.value("radioKey", std::string());
             it.eventEpoch = w.value("q", t);
             items.push_back(std::move(it));
@@ -940,15 +946,31 @@ struct Reporter::Impl {
                 // WHAT MAY BE POSTED IS JUDGED AGAINST THE CURRENT INSTALL ID, read under `mu` at this moment (review of fix/freezes part 3, F5 to F7).
                 //  - A journal or first-session line is posted only when it carries the CURRENT id: an opt-out (no id) or an id change makes every older line unsendable. It is consumed without being
                 //    sent (it can never be sent), unless the opt-out has just deleted its segment, when it is left alone.
-                //  - A radio_fail is always sent (the owner's rule), but in the anonymous form (contract 1.2) when the id it carries is not the current one: an item this batch read before an
-                //    opt-out is not posted with the id after it.
+                //  - A radio_fail is posted only while Usage reporting is ON (owner's decision of 2026-11-24): with no current id it is consumed without being sent (its file is deleted, or held
+                //    back and deleted later), and that holds again after a degraded resend or any other pass round this loop. When the id it carries is not the current one (an id change
+                //    with Usage reporting still on) it is consumed unsent too: there is no anonymous form from 0.99.115, and an item this batch read before the change is not posted with the old id.
                 std::string curId;
+                unsigned long long gen = 0;
                 {
                     std::lock_guard<stall::TaggedMutex> lk(mu);
                     curId = id.installId;
+                    gen = optOutGen.load(std::memory_order_acquire);
                 }
-                if (!it.isFail) {
-                    if (optOutGen.load(std::memory_order_acquire) != optOutAtStart) { break; }   // the segment is being deleted
+                // A SWITCH-OFF SINCE THIS BATCH STARTED drops the rest of it (review 73 of lane 62, should-fix 2): whatever the batch read before the switch-off is not posted after it, even when
+                // Usage reporting is ON again with a new id, and it is not put back in any queue. The purge has deleted its files (or hidden the ones it could not delete).
+                if (it.isFail && gen != optOutAtStart) { return accepted; }
+                if (it.isFail && curId.empty()) {
+                    {
+                        std::lock_guard<stall::TaggedMutex> lk(mu);
+                        ++st.unsendable;
+                    }
+                    if (!advance(it)) { return accepted; }
+                    break;
+                }
+                if (!it.isFail && gen != optOutAtStart) { break; }   // the segment is being deleted
+                {
+                    // A line or a failure report posts only under the CURRENT install id. One made under another id (an OFF period in between, a reset configuration) or in the anonymous form
+                    // 0.99.109 to 0.99.114 queued with Usage reporting off can never be sent: it is consumed unsent (review 73, should-fix 2: no re-issue in the anonymous form).
                     const std::string itemId = (it.env.contains("installId") && it.env["installId"].is_string()) ? it.env["installId"].get<std::string>() : std::string();
                     if (curId.empty() || itemId != curId) {
                         {
@@ -960,7 +982,6 @@ struct Reporter::Impl {
                     }
                 }
                 json env = it.env;
-                if (it.isFail && carriesInstallId(env) && env.value("installId", std::string()) != curId) { anonymize(env); }
                 if (it.degraded) { env = degrade(env); }
                 env["age"] = std::clamp<std::int64_t>(sendNow - it.eventEpoch, 0, kMaxT);
                 const std::string text = fitSize(env);
@@ -989,8 +1010,8 @@ struct Reporter::Impl {
                 std::string code;
                 if (body.rfind("refused: ", 0) == 0) { code = body.substr(9); }
                 if ((res.status == 400 || res.status == 413) && !code.empty()) {
-                    if (textRefusalCode(code) && !it.degraded && !resent) {
-                        // send it once more with the text withheld: the failure itself must still reach the owner
+                    if (textRefusalCode(code) && !it.degraded && !resent && !(it.isFail && id.installId.empty())) {
+                        // send it once more with the text withheld: the failure itself must still reach the owner (not when Usage reporting has been switched off meanwhile: it goes unsent, below)
                         it.degraded = true;
                         resent = true;
                         ++st.degradedResends;
@@ -1015,8 +1036,12 @@ struct Reporter::Impl {
         return accepted;
     }
 
+    // A radio failure report exists only while Usage reporting is ON (an install id exists). With it off nothing is built, counted, queued or written: this is the gate nearest
+    // the sender, and the one that holds for a failure filed before the queue was opened (it is filed at configure through here) and for every trigger.
+    bool failuresAccepted() const { return on && !id.installId.empty(); }
+
     void fileFailureLocked(const FailureInput& in, const std::vector<std::string>& logRing, std::int64_t t) {
-    if (!on) { return; }
+        if (!failuresAccepted()) { return; }
         const RadioIdentity rid = in.soundCard ? soundCardIdentity() : identify(in.driverKind, in.args, in.nativeLabel);
         if (in.countOnly) { ++failAttempt[rid.key]; return; }   // a retry inside a series: the ordinal moves, nothing is queued
             Impl::Pending p;
@@ -1221,7 +1246,19 @@ void Reporter::configure(const Options& options) {
     const bool hadState = fs::exists(s.statePath(), ec);
     s.loadState();
     const std::string dayLoaded = s.day;
-    const bool heldLoaded = !s.held.empty();
+    bool heldLoaded = !s.held.empty();
+    // A STATE FILE THAT WAS NOT WRITTEN FOR THIS INSTALL ID IS NOT TRUSTED (review 73, minor 8; brief 79): 0.99.114 wrote none, and after OFF then ON the id is a new one. What it held back
+    // cannot be shown to belong to a period in which Usage reporting was on, so it is dropped here and the file is rewritten without it.
+    if (hadState && s.stateId != s.id.installId && (heldLoaded || !s.dropped.empty() || !s.streamToday.empty() || !s.firstSeen.empty() || s.failAdmitted != 0 || s.journalAdmitted != 0)) {
+        s.forgetFailureMemory();
+        heldLoaded = true;
+    }
+    // A START WITH USAGE REPORTING OFF forgets what the state file held back (a failure the daily bound kept, the counts said on the next event): it was written while Usage reporting was on
+    // (review 73, should-fix 1). The file is rewritten below without it.
+    if (s.id.installId.empty() && (heldLoaded || !s.dropped.empty() || !s.streamToday.empty() || !s.firstSeen.empty() || s.failAdmitted != 0 || s.journalAdmitted != 0)) {
+        s.forgetFailureMemory();
+        heldLoaded = true;
+    }
     // what an earlier day held is released at THIS start; the day's counts of today start from what the file says
     s.rollover();
     if (!s.held.empty() && s.day == dayOf(s.now())) {
@@ -1231,7 +1268,7 @@ void Reporter::configure(const Options& options) {
     s.sweepBounds();
     // the state file is written when there is something new to say (a new day, a released message, no file yet): the start-up is on the frame path's side
     // of the first window, and a forced write to disk for nothing is a stall a loaded machine feels
-    if (!hadState || dayLoaded != s.day || heldLoaded) { s.saveState(); }
+    if (!hadState || dayLoaded != s.day || heldLoaded) { s.saveStateOrDelete(); }
     // WHAT HAPPENED BEFORE THE QUEUE COULD BE OPENED (the start-up restore runs before Usage reporting is read): filed now, with the time it happened
     {
         std::vector<Impl::PreFail> pf;
@@ -1261,9 +1298,20 @@ void Reporter::setIdentity(const Identity& idn) {
         // none of them. The generation is raised AFTER the deletes have been requested and the rewrites made (review of fix/freezes part 3, F7): a batch that starts between the two
         // reads the old generation, lists nothing it can send (the id it reads under `mu` is already empty), and one that began earlier is stopped by the same id rule.
         s.purgeForOptOut();
+        s.saveStateOrDelete();   // what the daily bound held is gone from state.json too (a rewrite that fails deletes the file)
         s.optOutGen.fetch_add(1, std::memory_order_acq_rel);
     }
-    if (!hadId && !idn.installId.empty()) { s.envSent = false; }
+    if (!hadId && !idn.installId.empty()) {
+        // THE ON EDGE: the same clearing runs again before anything is collected (belt and braces: a delete the OFF edge could not do is retried and done now), and the session of the ON period
+        // begins at the ON: its own id, its own start, its numbering from the start (a report must not describe how long Usage reporting was off).
+        s.retryDeferred();
+        s.purgeForOptOut();
+        s.saveStateOrDelete();
+        s.sessionId = randomHex(16);
+        s.sessionStart = s.now();
+        s.seq = 0;
+        s.envSent = false;
+    }
 }
 
 void Reporter::setLiveSend(bool on) {
@@ -1283,9 +1331,16 @@ void Reporter::setDiagOn(bool on) {
 
 Identity Reporter::identity() const { std::lock_guard<stall::TaggedMutex> lk(p_->mu); return p_->id; }
 
+bool Reporter::acceptsFailures() const {
+    std::lock_guard<stall::TaggedMutex> lk(p_->mu);
+    // before the queue is opened nothing is known yet: the failure is kept in memory and the gate is applied when it is filed (configure)
+    return !p_->configuredOnce || p_->failuresAccepted();
+}
+
 void Reporter::fileFailure(const FailureInput& in, const std::vector<std::string>& logRing) {
     std::lock_guard<stall::TaggedMutex> lk(p_->mu);
     Impl& s = *p_;
+    if (s.configuredOnce && !s.failuresAccepted()) { return; }   // Usage reporting is off: no report, nothing buffered, nothing written
     if (!s.configuredOnce) {   // before the queue is opened (the start-up restore runs first): kept in memory and filed at configure
         if (s.preFails.size() < 32) { s.preFails.push_back(Impl::PreFail{in, logRing, s.now(), s.preOrder++}); }
         return;

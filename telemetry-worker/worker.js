@@ -457,7 +457,7 @@ async function handleRadioFamily(text, body, env) {
   const taken = res !== null && res.status >= 200 && res.status < 300;
   if (m.kind === 'radio_fail' && env.RADIOFAIL) {
     env.RADIOFAIL.writeDataPoint({
-      // An install with Usage reporting off has no install id: its counter rows share the one index "anonymous", which a
+      // The anonymous failure of versions 0.99.109 to 0.99.114 (Usage reporting off; 0.99.115 and later send none) has no install id: its counter rows share the one index "anonymous", which a
       // reader of this dataset must leave out of a count of installs.
       indexes: [m.installId || 'anonymous'],
       blobs: [m.body.driver, m.body.reasonClass, clamp(m.body.v, 48), taken ? 'ok' : 'fail'],

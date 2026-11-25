@@ -53,6 +53,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -270,6 +271,9 @@ private:
     // (which abandons a write still in flight after its short grace), the lock last - held to the end.
     cascade::core::ConfigLock lock_;
     cascade::gui::ConfigWriter writer_;
+    // TWO RUNNING COPIES (brief 83; core/consent_file.hpp): which role the writer's worker writes in - -1 none (a hermetic run: the plain atomic write), 0 holder, 1 second copy. Shared with the
+    // worker by pointer, because a write abandoned at the quit can outlive the service.
+    std::shared_ptr<std::atomic<int>> writerRole_ = std::make_shared<std::atomic<int>>(-1);
     Engine engine_;
 
     bool diagnosticsEnabled_ = true;   // the restored switch: the hang-report directory follows it
@@ -282,6 +286,7 @@ private:
     std::string pendingKey_;
     cascade::core::AppConfig lastRequested_;
     double lastChangeS_ = -1.0;
+    std::uint64_t edgeRequested_ = 0;   // the data-switch edges a requested save already carries (Engine::configSnapshot's number): the next one is saved without the debounce
     double lastLookS_ = -1.0;   // the keeper looks a few times a second, not on every wake of the waiting thread
     std::atomic<std::uint64_t> saves_{0};   // (the keeper thread counts them, the host reads them)
     // The back-off after a failed write: doubles from the debounce window to five minutes.

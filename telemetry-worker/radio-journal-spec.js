@@ -90,7 +90,8 @@ const COMMON = [
 
 // The facts a `radio_fail` may carry besides its own fields (contract 2.1; design 55 sections 2 and 4). Every one is optional, none is
 // a member of an enum list, and the same table is read by the Worker (radio-reports.js) and, as `failFacts` of the JSON copy, by the site.
-// A radio_fail is sent by an install with Usage reporting OFF too, so every fact here is class R (the radio, its driver and USB link,
+// A radio_fail carrying these facts comes only from an install with Usage reporting ON (0.99.115 and later send nothing with it OFF; owner, 2026-11-24).
+// Every fact here is class R (the radio, its driver and USB link,
 // FoxSDR) or class M (the machine, not personal): never a name, a path, an address, another device or a port location.
 export const FAIL_FACTS = [
   word('step', W.step),                                          // the step of the open that failed
