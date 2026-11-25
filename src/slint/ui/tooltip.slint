@@ -55,10 +55,10 @@ export global TipState {
     // THE ONE CLOCK. A tip owner carries no Timer of its own: a Slint timer that is already due when the page holding it is rebuilt by
     // ANOTHER timer's callback (the host's 33 ms tick, a drive's input timer) is still called once afterwards, on a component that
     // has been destroyed, and crashed (Slint 1.18.1; the Outputs page's TCI port row, drive s4-outputs). The TipLayer lives as long as
-    // the window and owns the only timer; it counts `tick`. An owner reads `tick` in a binding and acts in a `changed` handler,
+    // the window and owns the only timer; it keeps `now` (milliseconds of the animation clock) up to date. An owner reads `now` in a binding and acts in a `changed` handler,
     // which goes away with the owner.
-    in-out property <int> tick;           // counts every 50 ms while `watch-until` is ahead of it or a tip is on screen
-    in-out property <int> watch-until;    // an owner that waits for its 600 ms asks the clock to run until this tick
+    in-out property <float> now;          // the animation clock in ms, refreshed every 20 ms while `watch-until` is ahead of it or a tip is on screen
+    in-out property <float> watch-until;  // an owner that waits for its 600 ms asks the clock to run until this time
 }
 
 // Opens the tip below its parent after 600 ms of hover and closes it when the pointer leaves. Writes TipState
@@ -80,13 +80,14 @@ export component TipTimer {
     }
     // WAITING for the 600 ms: the pointer rests on the parent, there is something to say and the tip is not already open.
     private property <bool> wanting: root.hovered && root.text != "" && !root.shown;
-    private property <int> since: -1;           // the clock's tick when the wait began (-1: not waiting)
-    // `ripe` reads the clock only while the owner waits, so a hundred idle owners are not re-evaluated every 50 ms
-    private property <bool> ripe: root.since >= 0 && root.wanting && TipState.tick - root.since >= 12;
+    private property <float> since: -1;         // the clock's time when the wait began (-1: not waiting)
+    // `ripe` reads the clock only while the owner waits, so a hundred idle owners are not re-evaluated every 20 ms
+    private property <bool> ripe: root.since >= 0 && root.wanting && TipState.now - root.since >= 600;
     changed wanting => {
         if (root.wanting) {
-            root.since = TipState.tick;
-            TipState.watch-until = Math.max(TipState.watch-until, TipState.tick + 14);
+            TipState.now = animation-tick() / 1ms;
+            root.since = TipState.now;
+            TipState.watch-until = Math.max(TipState.watch-until, TipState.now + 700);
         } else { root.since = -1; }
     }
     changed ripe => {
@@ -99,9 +100,9 @@ export component TipTimer {
             TipState.shown = true;
         }
     }
-    // while this owner has the tip it vouches for it on every tick of the clock; a parent that is removed while hovered (a sheet that closes
+    // while this owner has the tip it vouches for it on every beat of the clock; a parent that is removed while hovered (a sheet that closes
     // under the pointer) stops vouching and the layer takes the tip down
-    private property <int> vouch: root.shown ? TipState.tick : -1;
+    private property <float> vouch: root.shown ? TipState.now : -1;
     changed vouch => {
         if (root.shown) {
             // A TIP THAT HAS BEEN LEFT BEHIND: the item moved (a note appeared above it, a page jumped) and a pointer that has not moved keeps `hovered` true, so the tip would
@@ -170,9 +171,9 @@ export component TipLayer {
     }
     // THE ONE CLOCK of the tips (see TipState): ticks while an owner waits for its 600 ms or a tip is on screen, and sleeps otherwise.
     Timer {
-        interval: 50ms;
-        running: TipState.tick < TipState.watch-until || TipState.shown;
-        triggered => { TipState.tick += 1; }
+        interval: 20ms;
+        running: TipState.now < TipState.watch-until || TipState.shown;
+        triggered => { TipState.now = animation-tick() / 1ms; }
     }
     Timer {
         interval: 400ms;
