@@ -1,0 +1,7 @@
+#! frames=400 size=1600x900 FOXSDR_SLINT_TOUR=1 FOXSDR_SLINT_TOUR_SETTLE_MS=0 FOXSDR_SLINT_TOUR_STATE=pending
+# tour-never (first-launch tour, LANE UI): "Don't show again" on the card: state never, no count, nothing more is offered.
++30 state tour.phase == 1
++1 click "Don't show again"
++5 state tour.open == 0
+state tour.state == never
+state tour.counts == "-"

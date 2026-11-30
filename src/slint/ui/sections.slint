@@ -15,6 +15,7 @@
 import { Theme, FocusProbe } from "theme.slint";
 import { Chip, ChipTone, LampDot, LampState } from "chips.slint";
 import { TipTimer } from "tooltip.slint";
+import { TourAnchor } from "tour_anchor.slint";   // the first-launch tour: the row hands its rectangle over while its stop is current
 
 export component Section inherits Rectangle {
     in property <string> name;
@@ -27,6 +28,7 @@ export component Section inherits Rectangle {
     in property <bool> show-dot;
     in property <LampState> dot: LampState.off;
     in property <bool> enabled: true;
+    in property <int> tour-stop;                     // the first-launch tour stop this row is the target of (0 = none)
     in property <bool> hidden;                       // a row with nothing to show is not drawn and takes no height (it keeps its place in the list, so the rows after it keep their numbers)
     in property <string> tooltip;
     callback clicked();
@@ -39,6 +41,7 @@ export component Section inherits Rectangle {
     // below it down.
     height: root.hidden ? 0px : root.row-height + root.body-height;
     visible: !root.hidden;
+    if root.tour-stop > 0 : TourAnchor { stop: root.tour-stop; }
 
     row := Rectangle {
         x: 0px;

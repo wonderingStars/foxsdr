@@ -1,0 +1,59 @@
+#! frames=1500 size=1600x900 bank=2 FOXSDR_SLINT_FIRSTRUN=1 FOXSDR_SLINT_TOUR=1 FOXSDR_SLINT_TOUR_SETTLE_MS=0 FOXSDR_SLINT_TOUR_RADIO=found
+# tour-first-run (first-launch tour, LANE UI): a new profile (FOXSDR_SLINT_FIRSTRUN) opens the first-run wizard first; when it closes the tour's welcome card follows (state tour.*), "Show me around" opens the radio check (a radio
+# was found: the stand-in inventory), eight Next walk the eight stops with the caption inside the window and a lit control each, the closing page ends with "Remind me next time". The window is put back (bank 2 as it was) and exactly two
+# counts were made: started, finished. The profile state stays pending ("remind" keeps it).
+15 state tour.state == pending
+state tour.phase == 0
++1 click "Skip setup"
++20 state tour.phase == 1
++1 shot "tour-card.png"
++1 click "Show me around"
++3 state tour.phase == 2
++12 state tour.radio == 1
++1 shot "tour-radio.png"
++1 click "Next"
++14 state tour.step == 1
+state tour.highlight == 1
+state tour.cardinside == 1
+state bank == 0
++1 shot "tour-stop1.png"
++1 click "Next"
++14 state tour.step == 2
+state tour.highlight == 1
+state tour.cardinside == 1
++1 click "Next"
++14 state tour.step == 3
+state tour.highlight == 1
+state tour.cardinside == 1
++1 click "Next"
++14 state tour.step == 4
+state tour.highlight == 1
+state tour.cardinside == 1
++1 click "Next"
++14 state tour.step == 5
+state tour.highlight == 1
+state tour.cardinside == 1
+state bank == 1
++1 shot "tour-stop5.png"
++1 click "Next"
++14 state tour.step == 6
+state tour.highlight == 1
+state tour.cardinside == 1
++1 click "Next"
++14 state tour.step == 7
+state tour.highlight == 1
+state tour.cardinside == 1
++1 click "Next"
++14 state tour.step == 8
+state tour.highlight == 1
+state tour.cardinside == 1
+state tour.shown == 8
+state tour.total == 8
++1 shot "tour-stop8.png"
++1 click "Remind me next time"
++6 state tour.open == 0
+state tour.counts == "tour.started tour.finished"
+state tour.state == pending
+state tour.restores >= 1
+state bank == 2
+state view == 0

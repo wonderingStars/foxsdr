@@ -1,0 +1,20 @@
+// tour_specimen.slint - the first-launch tour's layer on a bare window (LANE UI), for tests/test_slint_tour.cpp. The window is sized by the test; one "control" panel sits at 100, 100 (200 x 60) so a lit
+// hole can be asked for there. The test drives the global (Tour.open, phase, target, card, highlight, step ...) the way tour_publish.cpp does and reads what the layer calls back (Tour.act).
+//   x,   y,   w,  h - what
+//  100, 100, 200, 60 - the "control" the highlight is asked for
+import { Theme } from "../theme.slint";
+import { Tour } from "../tour_anchor.slint";
+import { TourStopLayer, TourCardBody } from "../tour.slint";
+
+export { Tour }
+
+export component TourSpecimen inherits Window {
+    background: Theme.bg;
+    Rectangle { x: 100px; y: 100px; width: 200px; height: 60px; background: Theme.panel-alt; }
+    // phases 1, 2 and 4 are a Sheet's body in main.slint; here a panel of the same width stands in for it
+    if Tour.open && Tour.phase != 3 : Rectangle {
+        x: (root.width - 480px) / 2; y: 80px; width: 480px; height: card-body.preferred-height + 32px; background: Theme.panel;
+        card-body := TourCardBody { x: 16px; y: 16px; width: parent.width - 32px; height: self.preferred-height; }
+    }
+    if Tour.open && Tour.phase == 3 : TourStopLayer { x: 0px; y: 0px; width: root.width; height: root.height; }
+}

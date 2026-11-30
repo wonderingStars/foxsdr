@@ -1,0 +1,167 @@
+// tour.slint - the first-launch tour's layer (LANE UI, design TOUR-DESIGN-2026-11-24.md sections 1-3; the words are prep/TOUR-STRINGS-2026-11-24.md).
+//
+// Two pieces, both mounted by main.slint after the other sheets (and counted in `modal-busy`):
+//   TourCardBody   the inside of a Sheet: the welcome card (phase 1), the radio check (phase 2) and the closing card that has no control to point at (phase 4);
+//   TourStopLayer  a stop (phase 3): the window dimmed, the target lit, a caption card beside it.
+// The global `Tour` and the anchors that hand it the rectangles of the real controls are in tour_anchor.slint. Nothing here decides anything: every key calls Tour.act(id, text) and the host
+// (tour_publish.cpp) answers. The tour never changes a setting except on the key "Try the built-in generator".
+//
+// Esc closes it (the window's Escape list, main.cpp); a click anywhere outside the caption closes it at once and is consumed; Enter and Right are Next, Left is Back (the FocusScope here).
+import { Theme } from "theme.slint";
+import { Key as KeyButton, KeyFocus } from "keys.slint";   // (the component; the name Key is left to the built-in key table, Key.Escape)
+import { Tour, TourRect } from "tour_anchor.slint";
+
+// The words of the eight stops. A sentence is never built from pieces: each is its own key.
+global TourWords {
+    public pure function stop-title(n: int) -> string {
+        return n == 1 ? @tr("Source") : n == 2 ? @tr("START") : n == 3 ? @tr("Spectrum") : n == 4 ? @tr("Mode and volume")
+             : n == 5 ? @tr("Plugins") : n == 6 ? @tr("Patch") : n == 7 ? @tr("More radios") : @tr("Help and problems");
+    }
+    public pure function stop-caption(n: int) -> string {
+        return n == 1 ? @tr("Choose your radio or a recording.")
+             : n == 2 ? @tr("Start and stop the receiver.")
+             : n == 3 ? @tr("Click to tune, drag to move, scroll to zoom.")
+             : n == 4 ? @tr("Mode decides how the signal becomes sound. Volume sets how loud.")
+             : n == 5 ? @tr("Your decoders are here. The plugin store has more.")
+             : n == 6 ? @tr("Wire radios and plugins together.")
+             : n == 7 ? @tr("Add a second radio, up to eight.")
+             : @tr("Press Ctrl+F1 for help on whatever you are looking at. Report a problem is at the bottom of the window.");
+    }
+}
+
+// What a key press does on every page of the tour (shared by the two pieces).
+component TourKeys inherits FocusScope {
+    property <int> gen: Tour.phase * 100 + Tour.step;
+    changed gen => { self.focus(); }
+    init => { self.focus(); }
+    key-pressed(e) => {
+        if (e.text == Key.Escape) { Tour.act("escape", ""); KeyFocus.released += 1; return accept; }   // not-translated: the host's action id
+        if (e.text == Key.Return || e.text == Key.RightArrow) { Tour.act("enter", ""); return accept; }   // not-translated: the host's action id
+        if (e.text == Key.LeftArrow) { Tour.act("back", ""); return accept; }   // not-translated: the host's action id
+        return reject;
+    }
+}
+
+// One line of the welcome card: a bullet and a sentence that wraps (rule 13: the text is never elided).
+component TourLine inherits HorizontalLayout {
+    in property <string> text;
+    spacing: 8px;
+    Text { text: "•"; color: Theme.accent; font-size: Theme.font-small; vertical-alignment: top; width: 8px; }   // not-translated: a bullet
+    Text { text: root.text; wrap: word-wrap; color: Theme.fg-soft; font-size: Theme.font-small; font-family: Theme.font-ui; horizontal-stretch: 1; }
+}
+
+export component TourCardBody inherits TourKeys {
+    preferred-height: inner.preferred-height;
+    inner := VerticalLayout {
+    spacing: 10px;
+
+    // ---- phase 1: the welcome card
+    if Tour.phase == 1 : VerticalLayout {
+        spacing: 10px;
+        TourLine { text: @tr("Open up to eight radios at once."); }
+        TourLine { text: @tr("More than {} decoders in the plugin store: aircraft, ships, weather satellites, pagers and more.", Tour.decoders); }
+        TourLine { text: @tr("Wire radios and decoders together on the Patch page."); }
+        TourLine { text: @tr("Record what you hear, or the raw signal."); }
+        TourLine { text: @tr("In 34 languages. Faults can be reported to us so they get fixed."); }
+        KeyButton { label: @tr("Show me around"); on: true; clicked => { Tour.act("show", ""); } }   // not-translated: the host's action id
+        HorizontalLayout {
+            spacing: 8px;
+            KeyButton { label: @tr("Not now"); horizontal-stretch: 1; clicked => { Tour.act("not-now", ""); KeyFocus.released += 1; } }   // not-translated: the host's action id
+            KeyButton { label: @tr("Don't show again"); horizontal-stretch: 1; clicked => { Tour.act("never", ""); KeyFocus.released += 1; } }   // not-translated: the host's action id
+        }
+    }
+
+    // ---- phase 2: the radio check (waits for the scan; offers, never instructs)
+    if Tour.phase == 2 : VerticalLayout {
+        spacing: 10px;
+        if Tour.radio == 0 : Text { text: @tr("Looking for your radio..."); wrap: word-wrap; color: Theme.fg-soft; font-size: Theme.font-small; }
+        if Tour.radio == 1 : Text { text: @tr("Your radio is here. Press START."); wrap: word-wrap; color: Theme.fg-soft; font-size: Theme.font-small; }
+        if Tour.radio >= 2 : VerticalLayout {
+            spacing: 6px;
+            Text { text: @tr("No radio was found."); wrap: word-wrap; color: Theme.fg-soft; font-size: Theme.font-small; }
+            if Tour.radio == 3 : Text { text: @tr("An RTL-SDR radio is plugged in, but it needs its driver."); wrap: word-wrap; color: Theme.fg-soft; font-size: Theme.font-small; }
+            Text { text: @tr("You can try FoxSDR without one."); wrap: word-wrap; color: Theme.fg-soft; font-size: Theme.font-small; }
+            if Tour.radio == 3 : KeyButton { label: @tr("Open Radio setup"); clicked => { Tour.act("radio-setup", ""); } }   // not-translated: the host's action id
+            KeyButton { label: @tr("Try the built-in generator"); clicked => { Tour.act("generator", ""); } }   // not-translated: the host's action id
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            KeyButton { label: @tr("Skip"); horizontal-stretch: 1; clicked => { Tour.act("skip", ""); KeyFocus.released += 1; } }   // not-translated: the host's action id
+            KeyButton { label: @tr("Next"); on: true; horizontal-stretch: 1; clicked => { Tour.act("next", ""); } }   // not-translated: the host's action id
+        }
+    }
+
+    // ---- phase 4: every stop was left out; only the closing sentence is left
+    if Tour.phase == 4 : VerticalLayout {
+        spacing: 10px;
+        Text { text: @tr("You can take this tour again from the App menu."); wrap: word-wrap; color: Theme.fg-soft; font-size: Theme.font-small; }
+        KeyButton { label: @tr("Remind me next time"); on: true; clicked => { Tour.act("remind", ""); KeyFocus.released += 1; } }   // not-translated: the host's action id
+        KeyButton { label: @tr("Don't show again"); clicked => { Tour.act("never", ""); KeyFocus.released += 1; } }   // not-translated: the host's action id
+    }
+    }
+}
+
+export component TourStopLayer inherits Rectangle {
+    // the lit hole: the visible part of the target, a little larger than the control
+    property <length> pad: 4px;
+    property <length> hx: max(0px, Tour.target.x - root.pad);
+    property <length> hy: max(0px, Tour.target.y - root.pad);
+    property <length> hr: min(root.width, Tour.target.x + Tour.target.w + root.pad);
+    property <length> hb: min(root.height, Tour.target.y + Tour.target.h + root.pad);
+
+    // A click anywhere outside the caption closes the tour and goes no further.
+    TouchArea { clicked => { Tour.act("escape", ""); KeyFocus.released += 1; } }   // not-translated: the host's action id
+
+    // the dim: one slab when nothing is lit, four around the hole when it is
+    if !Tour.highlight : Rectangle { x: 0px; y: 0px; width: root.width; height: root.height; background: Theme.backdrop; }
+    if Tour.highlight : Rectangle { x: 0px; y: 0px; width: root.width; height: root.hy; background: Theme.backdrop; }
+    if Tour.highlight : Rectangle { x: 0px; y: root.hb; width: root.width; height: max(0px, root.height - root.hb); background: Theme.backdrop; }
+    if Tour.highlight : Rectangle { x: 0px; y: root.hy; width: root.hx; height: max(0px, root.hb - root.hy); background: Theme.backdrop; }
+    if Tour.highlight : Rectangle { x: root.hr; y: root.hy; width: max(0px, root.width - root.hr); height: max(0px, root.hb - root.hy); background: Theme.backdrop; }
+    if Tour.highlight : Rectangle { x: root.hx; y: root.hy; width: max(0px, root.hr - root.hx); height: max(0px, root.hb - root.hy); border-width: 2px; border-color: Theme.accent; border-radius: Theme.radius; }
+
+    card := Rectangle {
+        x: Tour.card.x;
+        y: Tour.card.y;
+        width: Tour.card.w;
+        height: body.preferred-height;
+        opacity: Tour.card.w > 0px ? 1.0 : 0.0;
+        background: Theme.panel;
+        border-width: Theme.hairline;
+        border-color: Theme.knob-ring;
+        border-radius: Theme.radius-panel;
+        drop-shadow-blur: Theme.shadows ? 28px : 0px;
+        drop-shadow-offset-y: Theme.shadows ? 10px : 0px;
+        drop-shadow-color: Theme.shadows ? Theme.well-deep.with-alpha(0.7) : transparent;
+        property <length> own-h: self.height;
+        changed own-h => { Tour.card-h = self.height; }
+        init => { Tour.card-h = self.height; }
+        accessible-role: text;
+        accessible-label: TourWords.stop-title(Tour.step) + ". " + TourWords.stop-caption(Tour.step);
+        TouchArea { }   // swallows the click: only a click OUTSIDE the caption closes the tour
+        body := VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+            Text { text: TourWords.stop-title(Tour.step); font-size: 13px; font-weight: Theme.weight-semibold; color: Theme.fg; font-family: Theme.font-ui; wrap: word-wrap; }
+            Text { text: TourWords.stop-caption(Tour.step); wrap: word-wrap; color: Theme.fg-soft; font-size: Theme.font-small; font-family: Theme.font-ui; }
+            if Tour.end-card : Text { text: @tr("You can take this tour again from the App menu."); wrap: word-wrap; color: Theme.fg-soft; font-size: Theme.font-small; font-family: Theme.font-ui; }
+            Text { text: @tr("Step {} of {}", Tour.shown, Tour.total); color: Theme.dim; font-size: Theme.font-micro; font-family: Theme.font-ui; }
+            if !Tour.end-card : HorizontalLayout {
+                spacing: 8px;
+                KeyButton { label: @tr("Back"); horizontal-stretch: 1; clicked => { Tour.act("back", ""); } }   // not-translated: the host's action id
+                KeyButton { label: @tr("Skip"); horizontal-stretch: 1; clicked => { Tour.act("skip", ""); KeyFocus.released += 1; } }   // not-translated: the host's action id
+                KeyButton { label: @tr("Next"); on: true; horizontal-stretch: 1; clicked => { Tour.act("next", ""); } }   // not-translated: the host's action id
+            }
+            if Tour.end-card : VerticalLayout {
+                spacing: 8px;
+                KeyButton { label: @tr("Remind me next time"); on: true; clicked => { Tour.act("remind", ""); KeyFocus.released += 1; } }   // not-translated: the host's action id
+                HorizontalLayout {
+                    spacing: 8px;
+                    KeyButton { label: @tr("Back"); horizontal-stretch: 1; clicked => { Tour.act("back", ""); } }   // not-translated: the host's action id
+                    KeyButton { label: @tr("Don't show again"); horizontal-stretch: 1; clicked => { Tour.act("never", ""); KeyFocus.released += 1; } }   // not-translated: the host's action id
+                }
+            }
+        }
+    }
+    TourKeys { width: 0px; height: 0px; }
+}

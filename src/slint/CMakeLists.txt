@@ -69,6 +69,8 @@ list(APPEND foxsdr_slint_sources s5_logic.cpp s5_rows.cpp s5_publish.cpp s5b_log
 # SCREEN LANE S3 (docs/multi-radio-records/screen-s3-recplay.md): recording and playback controls (lanes3_logic: pure; lanes3_publish: the LaneS3 global)
 list(APPEND foxsdr_slint_sources lanes3_logic.cpp lanes3_publish.cpp)
 # LANE X (docs/multi-radio-records/lane-x.md): the in-window help (lanex_help: the topics and the search, pure), the DSP speed test (lanex_bench: the job, pure), lanex_publish: the LaneX global; ui/lane_x.slint
+# THE FIRST-LAUNCH TOUR (LANE UI, prep/TOUR-DESIGN-2026-11-24.md): tour_logic (the rules, pure), tour_publish (the Tour global); ui/tour.slint, ui/tour_anchor.slint
+list(APPEND foxsdr_slint_sources tour_logic.cpp tour_publish.cpp)
 list(APPEND foxsdr_slint_sources lanex_help.cpp lanex_bench.cpp lanex_publish.cpp tester_host.cpp knob_host.cpp knob_host_win.cpp)
 # SCREEN LANE S4b (docs/multi-radio-records/screen-s4b.md): the locked-out frequencies and the servers other programs connect to (s4b_logic: pure; s4b_publish: the LaneS4b global; ui/s4b_bank.slint)
 list(APPEND foxsdr_slint_sources s4b_logic.cpp s4b_publish.cpp s4b_macro_rec.cpp)

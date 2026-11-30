@@ -54,6 +54,8 @@ import { FaceLine, PartKey, DecoderKey, ProblemLine, InfoModel, PatchModel, Port
          InspectorDecoder, InspectorMapSource, InspectorSink, InspectorModel, PresetRow, PatchPresetsModel, PatchEvents, PatchPage } from "patch_page.slint";
 import { TxChoice, TransmitPageModel, TransmitEvents } from "transmit_page.slint";   // the Transmit page (kit page kind 11; docs 6.58): its model and gestures reach C++ through main.h
 import { AboutSlint } from "std-widgets.slint";
+import { Tour, TourAnchor, TourRect } from "tour_anchor.slint";
+import { TourCardBody, TourStopLayer } from "tour.slint";   // the first-launch tour (LANE UI)
 import { LaneX, XHelpSheet } from "lane_x.slint";   // lane X (docs/multi-radio-records/lane-x.md): the help sheet and the speed test's rows
 
 export { SdrPlayDialogState, SdrPlayDialogModel, PointerLedger } from "diag_overlays.slint";
@@ -97,6 +99,7 @@ export { LaneS4 }   // screen lane S4: the host (s4_publish.cpp) sets the global
 import { LaneS3, S3Overview } from "lanes3.slint";   // screen lane S3 (docs/multi-radio-records/screen-s3-recplay.md)
 export { LaneS3 }   // screen lane S3: the host (lanes3_publish.cpp) sets the global and answers its act(id, text)
 export { KeyFocus }   // lane X: the host gives the shortcuts' focus scope back its focus when the help sheet is shut by the host (Esc through the window)
+export { Tour }   // the first-launch tour: the host (tour_publish.cpp) sets the global and answers its act(id, text)
 export { LaneX }   // lane X: the host (lanex_publish.cpp) sets the global and answers its act(id, text)
 export { LaneM }   // screen lane M (docs/multi-radio-records/screen-m.md): the host (lanem_publish.cpp) sets the global and answers its act(id, text)
 export { LaneS1 }   // screen lane S1: the host (s1_publish.cpp) sets the global and answers its act(id, text)
@@ -195,6 +198,9 @@ export component MainWindow inherits Window {
     in property <string> bias-question-text;
     in property <string> muted-by;                   // "" = no banner
     // rail + sections panel
+    // the first-launch tour: the sections panel's scroll (the tour scrolls the Source row into view and puts it back) and the panel's visible rectangle (what a row inside it can show)
+    in-out property <length> panel-scroll-y;
+    out property <TourRect> tour-panel: { x: panel-flick.absolute-position.x, y: panel-flick.absolute-position.y, w: panel-flick.width, h: panel-flick.height };
     in-out property <int> bank-index: 0;             // SIGNAL DECODE TOOLS EXTEND SYSTEM
     in-out property <bool> rail-folded;
     in property <[string]> bank-titles: [@tr("SIGNAL PATH"), @tr("DECODE"), @tr("TOOLS"), @tr("EXTEND"), @tr("SYSTEM")];
@@ -212,7 +218,7 @@ export component MainWindow inherits Window {
     out property <bool> modal-busy: root.mute-question-open || Handover.open || Gaps1.diag-open || Gaps1.link-open || LayoutsModel.open
         || (WorkspaceModel.add-open && WorkspaceModel.can-add) || WorkspaceModel.remove-confirm > 0 || root.radio-setup.shown || root.import-dialog.shown
         || SdrPlayDialogState.model.shown || root.report-page.shown || root.markers-model.shown || root.bias-question-open || root.about-open
-        || LaneC.shortcuts-open || LaneC.recordings-open || LaneK.sheet-open || LaneKMatrix.open || LaneX.help-open;
+        || LaneC.shortcuts-open || LaneC.recordings-open || LaneK.sheet-open || LaneKMatrix.open || LaneX.help-open || Tour.open;
     out property <bool> radio-message-visible: root.radio-message-shown && !root.modal-busy;
     in property <bool> update-shown; in property <string> update-headline; in property <bool> update-critical; in property <[string]> update-notes;
     in property <bool> update-withdrawn;     // docs 6.63: the running version was withdrawn (the kill switch): the card is amber and says so
@@ -525,7 +531,7 @@ export component MainWindow inherits Window {
                     stopb := HorizontalLayout { // STOP + the four MASTER lamps
                         x: sb.x-stop; y: sb.two-rows ? sb.y2 : 0px; width: self.preferred-width; height: sb.two-rows ? sb.row2-h : Theme.strip-h;
                         spacing: 14px; alignment: center;
-                        VerticalLayout { alignment: center; StopKey { running: root.running; tooltip: root.running ? @tr("Stop the receiver") : @tr("Start the receiver"); clicked => { root.stop-clicked(); } } }
+                        VerticalLayout { alignment: center; StopKey { running: root.running; tooltip: root.running ? @tr("Stop the receiver") : @tr("Start the receiver"); clicked => { root.stop-clicked(); } TourAnchor { stop: 2; } } }
                         GridLayout { spacing-horizontal: 14px; spacing-vertical: 6px; y: (parent.height - self.height) / 2;
                             Row { Lamp { caption: @tr("RUN");  state: root.running  ? LampState.green : LampState.off; } Lamp { caption: @tr("DEC");  state: root.decoding ? LampState.green : LampState.off; } }
                             Row { Lamp { caption: @tr("MUTE"); state: root.muted    ? LampState.amber : LampState.off; } Lamp { caption: @tr("FAIL"); state: root.failed   ? LampState.red   : LampState.off; } }
@@ -579,7 +585,7 @@ export component MainWindow inherits Window {
                     }
                     VLine { x: sb.x-lanes - 15px; y: (Theme.strip-h - 72px) / 2; }
 
-                    HorizontalLayout { // gain / squelch / volume lanes: the strip's slack is theirs
+                    lanesb := HorizontalLayout { // gain / squelch / volume lanes: the strip's slack is theirs
                         x: sb.x-lanes; y: 0px; width: sb.lanes-w; height: Theme.strip-h;
                         spacing: 18px; alignment: stretch;   // three lanes of 120 at least (the strip folds before they get less); from about 1500 px the captions no longer elide
                         VerticalLayout { alignment: center; horizontal-stretch: 1; min-width: 120px; preferred-width: 132px;   // three lanes of the same width (drive fixes 2, item 8): the volume lane's meter row used to take the slack and leave the others 97 px
@@ -602,6 +608,7 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
+                    TourAnchor { stop: 4; x: modeb.x; y: 0px; width: max(0px, lanesb.x + lanesb.width - modeb.x); height: Theme.strip-h; }   // the first-launch tour: from the mode keys to the volume lane
                     VLine { x: sb.x-bias - 15px; y: sb.two-rows ? sb.y2 + (sb.row2-h - 72px) / 2 : (Theme.strip-h - 72px) / 2; }
 
                     biasb := VerticalLayout { // antenna power: the BIAS TEE hazard key, as wide as the key
@@ -634,7 +641,7 @@ export component MainWindow inherits Window {
                 Rectangle { x: parent.width - Theme.hairline; width: Theme.hairline; height: parent.height; background: Theme.line; }
                 VerticalLayout { padding-top: 8px; padding-bottom: 8px; spacing: 4px;
                     RailKey { icon: @image-url("icons/signal.svg"); caption: @tr("SIGNAL"); hint: "F1"; on: root.bank-index == 0; tooltip: @tr("SIGNAL PATH  (F1)"); clicked => { root.bank-selected(0); } }
-                    RailKey { icon: @image-url("icons/decode.svg"); caption: @tr("DECODE"); hint: "F2"; on: root.bank-index == 1; tooltip: @tr("DECODE  (F2)"); clicked => { root.bank-selected(1); } }
+                    RailKey { icon: @image-url("icons/decode.svg"); caption: @tr("DECODE"); hint: "F2"; on: root.bank-index == 1; tooltip: @tr("DECODE  (F2)"); clicked => { root.bank-selected(1); } TourAnchor { stop: 5; } }
                     RailKey { icon: @image-url("icons/tools.svg");  caption: @tr("TOOLS");  hint: "F3"; on: root.bank-index == 2; tooltip: @tr("TOOLS  (F3)"); clicked => { root.bank-selected(2); } }
                     RailKey { icon: @image-url("icons/extend.svg"); caption: @tr("EXTEND"); hint: "F4"; on: root.bank-index == 3; tooltip: @tr("EXTEND  (F4)"); clicked => { root.bank-selected(3); } }
                     RailKey { icon: @image-url("icons/system.svg"); caption: @tr("SYSTEM"); hint: "F5"; on: root.bank-index == 4; tooltip: @tr("SYSTEM  (F5)"); clicked => { root.bank-selected(4); } }
@@ -659,7 +666,7 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    Flickable { vertical-stretch: 1; viewport-height: list.preferred-height;
+                    panel-flick := Flickable { vertical-stretch: 1; viewport-height: list.preferred-height; viewport-y <=> root.panel-scroll-y;
                         list := VerticalLayout { spacing: 0px; alignment: start;
                             FaultCards { }   // window gaps lane 1: a plugin the last run's unclean end left out, above everything else the rail has to say
                             if root.team-message-shown : Rectangle { height: team.preferred-height + 10px;
@@ -675,7 +682,7 @@ export component MainWindow inherits Window {
                                 lines-text: root.lines-text; tail-note: root.tail-note; cost-note: root.cost-note; stop-all-label: root.stop-all-label; empty-entries-text: root.empty-entries-text;
                                 refusal: root.refusal; stale: root.stale; details: root.details; url: root.catalogue-url; }
                             if root.bank-index != 1 : VerticalLayout { spacing: 0px;
-                                for s[i] in root.sections : Section { hidden: s.name == ""; name: s.name; chip: s.chip; tone: s.tone; open: s.open; first: i == 0; show-dot: s.show-dot; dot: s.dot; tooltip: root.bank-index == 2 && i == 0 ? @tr("Opens the bench oscilloscope: the demodulated audio on a\nten-by-eight graticule, its spectrum, and the channel I/Q as\ntwo traces and as a vector display. The time base, the\nattenuator and the input selector are on the page itself.") : ""; clicked => { root.section-clicked(i); }
+                                for s[i] in root.sections : Section { tour-stop: root.bank-index == 0 && i == 1 ? 1 : 0; hidden: s.name == ""; name: s.name; chip: s.chip; tone: s.tone; open: s.open; first: i == 0; show-dot: s.show-dot; dot: s.dot; tooltip: root.bank-index == 2 && i == 0 ? @tr("Opens the bench oscilloscope: the demodulated audio on a\nten-by-eight graticule, its spectrum, and the channel I/Q as\ntwo traces and as a vector display. The time base, the\nattenuator and the input selector are on the page itself.") : ""; clicked => { root.section-clicked(i); }
                                     // the Radio section's open body (the sheet's); the other bodies are the banks of phase 3
                                     VerticalLayout { spacing: ((root.bank-index == 0 && i != 0 && i != 5) || (root.bank-index == 4 && i != 9) || (root.bank-index == 2 && i != 0) || root.bank-index == 3) ? 10px : 0px;
                                         // the EXTEND bank's bodies (extend_bank.slint): 0 Web access, 1 CAT
@@ -808,7 +815,7 @@ export component MainWindow inherits Window {
                         pure function gy(j: int) -> length { return j >= self.k1 ? 0px : Theme.tab-h; }
                             tabsb := HorizontalLayout { x: 8px; y: 0px; width: self.preferred-width; height: Theme.tab-h; spacing: 0px;
                                 Tab { label: @tr("RECEIVER"); on: root.view-index == 0; tooltip: @tr("Shows the receiver: the spectrum, the waterfall and its status. Leaving the patch view stops a running patch and gives the receiver its radio back."); clicked => { root.view-selected(0); } }
-                                Tab { label: @tr("PATCH");    on: root.view-index == 1; tooltip: @tr("Opens the patch canvas: radios, channels, decoders and displays wired together by hand. Drag from a port to wire it. A connection that cannot carry what the port produces is refused, and says why."); clicked => { root.view-selected(1); } }
+                                Tab { label: @tr("PATCH");    on: root.view-index == 1; tooltip: @tr("Opens the patch canvas: radios, channels, decoders and displays wired together by hand. Drag from a port to wire it. A connection that cannot carry what the port produces is refused, and says why."); clicked => { root.view-selected(1); } TourAnchor { stop: 6; } }
                                 Tab { label: @tr("SCOPE");    on: root.view-index == 2; tooltip: @tr("The scope: an instrument fills the centre."); clicked => { root.view-selected(2); } }
                                 for p[i] in root.pages : Tab { label: p.title; on: root.view-index == 3 + i; torn-off: p.torn; closable: true; tooltip: p.chip;
                                     clicked => { KitEvents.page-tab-selected(i); } close-clicked => { KitEvents.page-tab-closed(i); } drag-out(dx, dy) => { KitEvents.page-tab-torn(i, dx, dy); } }
@@ -848,6 +855,7 @@ export component MainWindow inherits Window {
                     private property <length> ws-bar-h: self.ws-bar-on ? WorkspaceModel.bar-h : 0px;
                     if self.ws-bar-on : WorkspaceBar { x: 0; y: 0; width: parent.width; compact: root.compact-strip; receiver: root.view-index == 0; }
                     if root.view-index == 0 && WorkspaceModel.shown-layout > 0 : RadioWorkspace { x: 0; y: parent.ws-bar-h; width: parent.width; height: max(0px, parent.height - parent.ws-bar-h); }
+                    if root.view-index == 0 : TourAnchor { stop: 3; x: 0px; y: parent.ws-bar-h; width: parent.width; height: max(0px, parent.height - parent.ws-bar-h); }   // the first-launch tour: the spectrum and the waterfall, whichever layout draws them
                     if root.view-index == 0 && WorkspaceModel.shown-layout == 0 : Rectangle {   // the wells are placed, not laid out: a layout here fed its 120 px minimum to the window's own size
                         x: 0; y: parent.ws-bar-h; width: parent.width; height: parent.height - parent.ws-bar-h;
                         spectrum := SpectrumView {
@@ -953,9 +961,9 @@ export component MainWindow inherits Window {
                     Rectangle { min-width: status-keys.preferred-width; preferred-width: status-keys.preferred-width; max-width: status-keys.preferred-width;
                         status-keys := HorizontalLayout { spacing: 0px; alignment: end;
                             // STAGE S4: the way to add a radio - the one new thing a one-radio user sees (docs/multi-radio-records/screen-s4.md); the card is in a sheet
-                            if WorkspaceModel.can-add : VerticalLayout { alignment: center; Key { label: WorkspaceModel.add-key; ghost: true; small: true; min-w: 0px; tooltip: WorkspaceModel.add-key-tip; clicked => { WorkspaceModel.add-open-requested(); } } }
+                            if WorkspaceModel.can-add : VerticalLayout { alignment: center; Key { label: WorkspaceModel.add-key; ghost: true; small: true; min-w: 0px; tooltip: WorkspaceModel.add-key-tip; clicked => { WorkspaceModel.add-open-requested(); } TourAnchor { stop: 7; } } }
                             VerticalLayout { alignment: center; Key { label: @tr("Request a feature"); ghost: true; small: true; min-w: 0px; tooltip: @tr("Ask for a feature"); clicked => { root.feature-request-clicked(); } } }
-                            VerticalLayout { alignment: center; Key { label: @tr("Report a bug / dislike"); ghost: true; small: true; min-w: 0px; tooltip: @tr("Report a problem"); clicked => { root.bug-report-clicked(); } } }
+                            VerticalLayout { alignment: center; Key { label: @tr("Report a bug / dislike"); ghost: true; small: true; min-w: 0px; tooltip: @tr("Report a problem"); clicked => { root.bug-report-clicked(); } TourAnchor { stop: 8; } } }
                             // SCREEN LANE C (T12): the clock; a press cycles UTC, local time, off
                             if LaneC.clock-text != "" : VerticalLayout { alignment: center; Rectangle {
                                 width: clock-label.preferred-width + 12px; height: Theme.key-sm-h;
@@ -1167,6 +1175,10 @@ export component MainWindow inherits Window {
     }
     // LANE X: the in-window help (the App menu's Help topics, Ctrl+F1)
     if LaneX.help-open : XHelpSheet { }
+    // THE FIRST-LAUNCH TOUR (LANE UI, tour.slint): the welcome card, the radio check and the closing card are a Sheet; a stop is a dim layer with the control lit and a caption card beside it
+    if Tour.open && Tour.phase != 3 : Sheet { title: Tour.phase == 1 ? @tr("What you can do with FoxSDR") : Tour.phase == 2 ? @tr("Your radio") : @tr("Done"); sheet-w: 480px; dismissed => { Tour.act("escape", ""); }   // not-translated: the host's action id
+        TourCardBody { } }
+    if Tour.open && Tour.phase == 3 : TourStopLayer { x: 0px; y: 0px; width: root.width; height: root.height; }
     // THE POINTER LEDGER (window-gaps-2, row 1457): one line across the top of the window while its tick is on; it takes no clicks
     PointerLedgerStrip { x: 0px; y: 0px; width: root.width; }
     // ===================== the tip layer: LAST, so a tooltip draws over the pages, the torn-off windows and the sheets =====================
