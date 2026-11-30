@@ -1,0 +1,20 @@
+LIBRARY opengl32
+EXPORTS
+    wglGetProcAddress
+    wglCreateContext
+    wglDeleteContext
+    wglMakeCurrent
+    wglGetCurrentContext
+    wglGetCurrentDC
+    wglShareLists
+    wglChoosePixelFormat
+    wglDescribePixelFormat
+    wglSetPixelFormat
+    wglGetPixelFormat
+    wglSwapBuffers
+    glTexImage2D
+    glPixelStorei
+    glGenTextures
+    glDeleteTextures
+    glBindTexture
+    glTexParameteri

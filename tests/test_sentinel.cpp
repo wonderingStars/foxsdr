@@ -2368,7 +2368,9 @@ int main() {
         CHECK(scanned > 200);  // it really walked the source tree
         // src/slint/tests/test_slint_safe_text.cpp is the third user, and a test, not the product: its main() (parent and the --raw child) sets SEM_NOGPFAULTERRORBOX so the deliberate abort() it provokes
         // does not raise a Windows error dialog on the build machine. It never runs inside the application (a test executable under src/slint/tests).
-        CHECK(users == (std::set<std::string>{"src/core/sentinel_host_win.cpp", "src/source/soapy_enum_proc.cpp", "src/slint/tests/test_slint_safe_text.cpp"}));
+        // src/slint/tests/drive_gfx_fallback_run.cpp (0.99.118, the start-up guard's drive) is the fourth, a test too: it sets it for ITSELF and so for the copies of the program it starts
+        // and ends on purpose, again so that no Windows error dialog is raised by a fault the test injected. Nothing of the application sets it.
+        CHECK(users == (std::set<std::string>{"src/core/sentinel_host_win.cpp", "src/source/soapy_enum_proc.cpp", "src/slint/tests/test_slint_safe_text.cpp", "src/slint/tests/drive_gfx_fallback_run.cpp"}));
         // and the first of those two is the watcher's entry point, never the application's
         const std::string host = readFile(root / "src/core/sentinel_host_win.cpp");
         const std::size_t main = host.find("int runSentinelMain(");

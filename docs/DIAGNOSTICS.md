@@ -5160,6 +5160,59 @@ lines in order before the first frame, `bad` ignored with the run still starting
 refused on Windows, a forced platform on Linux). **Not verified:** that forcing `x11` or
 `wayland` cures the field report - its cause is not known; nothing here ran on Linux.
 
+### When the new window's start fails: the start-up guard (0.99.118, Windows)
+
+**The field report.** One PC, 28 November 2026, 0.99.117 (signatures `6A57922110FDDF3D`
+and `crash @ main`): a Slint panic, `Cannot create OpenGL context` (OS error
+`0xC0072095`), ending in a fast-fail `0xC0000409`; and an access violation, a jump to
+address 0 from `nvdxgiwrapx.dll` under `slint_cpp.dll`. **Why that PC's graphics
+failed is not known.** No message names a program or tells anyone to switch one off.
+Neither end can be handled inside the process (the fast-fail passes every handler),
+the 0.99.90 `softgl` swap below cannot serve this window (`foxsdr-slint.exe` and
+`slint_cpp.dll` import `opengl32.dll` normally, so the system's is loaded first), and
+Slint 1.18.1 changes renderer only before a window exists. Also not explained: the
+shipped toolkit's default on Windows is Skia over Direct3D 12, and the panic's words
+are its OpenGL (FemtoVG) renderer's.
+
+**What happens** (`src/slint/first_frame_guard.hpp`). Before the window is created the
+program starts a copy of itself with `--first-frame-guard`, handing it a handle to
+wait on the program and an event. The window has *started* when its event loop has run
+for 3 seconds and 30 ticks, or has ended in order; the program then sets the event and
+the guard ends. If the program ends first with a crash code
+(`core::isCrashLikeExitCode`; never `0xCFFFFFFF`, "Close the program" on a hung
+window; never while the session is closing), the guard starts it **once** more with
+the same command line and `FOXSDR_GFX_FALLBACK` in its environment. That program sets
+`SLINT_BACKEND=winit-skia-software` around the window's creation (and puts the old
+value back), so Skia draws on the processor into a plain bitmap - no OpenGL context and
+no Direct3D device - shows one sentence, and starts no guard. If it too ends before
+starting, the guard shows one message and ends. A program with the mark starts no
+guard and a guard starts the program at most once, so restarts cannot chain.
+
+**Limits.** A start that hangs is not touched. A crash after the first three seconds
+of the window is an ordinary crash. A crash in that time from something that is not
+graphics (a plugin, a radio) is started again too; the sentence says only that FoxSDR
+stopped before its window appeared and was started without the graphics card. Nothing
+is remembered, so a PC whose graphics always fail goes through the failed start each
+time. The failed start's crash and sentinel reports are made as before; the restart
+itself files no report of its own. When Diagnostics is on, the "did not close
+normally" offer is shown first and the sentence is behind it.
+
+**The log line:** `window: started again by the start-up guard - process <n> ended
+with 0x........ before its window had appeared; this run draws with Skia's software
+renderer`.
+
+**Where it is tested.** `src/slint/tests/test_slint_first_frame_guard.cpp` (the rules,
+no loop, the renderer's choice, the order of `main.cpp`'s calls) and
+`src/slint/tests/drive_gfx_fallback_run.cpp` (gui): a copy of the real program with a
+test `opengl32.dll` beside it (`tests/fake_gl/`, built in a folder of its own, in no
+package) that refuses the context with the field PC's error, or jumps to address 0.
+With `SLINT_BACKEND=winit-femtovg` the unchanged 0.99.117 ended with the field's panic,
+word for word. A bounded run (`--frames`) has a guard only with
+`FOXSDR_FIRST_FRAME_GUARD=1`, and shows no dialog. **Not verified:** the field PC
+itself, any PC whose graphics really fail, the guard's message box on screen (tests
+print its text), the MSIX package, and what Skia's software renderer costs on a slow
+processor.
+
 ### When the graphics driver cannot be used: the software renderer (0.99.90, Windows)
 
 Field log (0.99.89, Windows): `window: GLFW error 65542: WGL: The driver does not appear to

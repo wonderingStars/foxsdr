@@ -76,6 +76,8 @@ list(APPEND foxsdr_slint_sources s4b_logic.cpp s4b_publish.cpp s4b_macro_rec.cpp
 list(APPEND foxsdr_slint_sources gaps1_logic.cpp gaps1_publish.cpp sysmenu_win.cpp)
 # THE WINDOW GUARD (docs/multi-radio-records/outside-resize.md): a size asked of the window from outside is kept under the graphics limit
 list(APPEND foxsdr_slint_sources window_guard_win.cpp)
+# THE START-UP GUARD (0.99.118, first_frame_guard.hpp): a start that dies before the window is up is made once more, without the graphics card
+list(APPEND foxsdr_slint_sources first_frame_guard.cpp)
 # WINDOW GAPS LANE 4 (docs/multi-radio-records/window-gaps-4.md): the waterfall's row log (gap break, key coverage, range rail) and the Airband monitor's marks on the spectrum
 list(APPEND foxsdr_slint_sources wfrows_logic.cpp airmarks_logic.cpp mapicons_logic.cpp)
 if(WIN32)
@@ -331,6 +333,38 @@ target_compile_definitions(test_slint_handover_run PRIVATE FOXSDR_SLINT_EXE="$<T
 add_dependencies(test_slint_handover_run foxsdr-slint cascade)
 add_test(NAME test_slint_handover_run COMMAND test_slint_handover_run)
 set_tests_properties(test_slint_handover_run PROPERTIES LABELS "gui" FIXTURES_REQUIRED gui_desktop TIMEOUT 600)
+
+# THE START-UP GUARD'S RULES (0.99.118, first_frame_guard.hpp): which endings are started again, no loop, the mark, the renderer's choice, and main.cpp's order from its text. No
+# window; built here because it links the engine library (core::isCrashLikeExitCode, tr()). Named without a specimen sheet, so tests/CMakeLists.txt's glob leaves it alone.
+add_executable(test_slint_first_frame_guard tests/test_slint_first_frame_guard.cpp first_frame_guard.cpp)
+target_compile_features(test_slint_first_frame_guard PRIVATE cxx_std_20)
+target_link_libraries(test_slint_first_frame_guard PRIVATE cascade_engine)
+target_include_directories(test_slint_first_frame_guard PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/tests")
+target_compile_definitions(test_slint_first_frame_guard PRIVATE FOXSDR_SLINT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+add_test(NAME test_slint_first_frame_guard COMMAND test_slint_first_frame_guard)
+set_tests_properties(test_slint_first_frame_guard PROPERTIES LABELS "slint" TIMEOUT 120)
+
+# THE GRAPHICS-FAULT DRIVE (0.99.118, lane CF1; src/slint/tests/drive_gfx_fallback_run.cpp): a copy of foxsdr-slint in a scratch folder with the test's own opengl32.dll beside it - a
+# driver that fails the OpenGL context as a field PC's did - through the whole chain: the fault, the one restart on the software renderer, the notice, and the end when that fails too.
+# THE FAKE DRIVER IS BUILT INTO A FOLDER OF ITS OWN: an opengl32.dll beside any other executable of the build would replace the real one for it. Windows only (the guard is).
+if(WIN32)
+    add_library(foxsdr_fake_gl SHARED tests/fake_gl/fake_opengl32.cpp tests/fake_gl/fake_opengl32.def)
+    set_target_properties(foxsdr_fake_gl PROPERTIES
+        OUTPUT_NAME opengl32
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fake_gl/$<CONFIG>"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fake_gl/$<CONFIG>"
+        ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fake_gl/$<CONFIG>")
+    add_executable(test_slint_gfx_fallback_run tests/drive_gfx_fallback_run.cpp)
+    target_compile_features(test_slint_gfx_fallback_run PRIVATE cxx_std_20)
+    target_include_directories(test_slint_gfx_fallback_run PRIVATE "${CMAKE_SOURCE_DIR}/tests")
+    target_compile_definitions(test_slint_gfx_fallback_run PRIVATE FOXSDR_SLINT_EXE="$<TARGET_FILE:foxsdr-slint>" FOXSDR_FAKE_GL_DLL="$<TARGET_FILE:foxsdr_fake_gl>")
+    add_dependencies(test_slint_gfx_fallback_run foxsdr-slint foxsdr_fake_gl)
+    add_test(NAME test_slint_gfx_fallback_run COMMAND test_slint_gfx_fallback_run)
+    set_tests_properties(test_slint_gfx_fallback_run PROPERTIES LABELS "gui" FIXTURES_REQUIRED gui_desktop TIMEOUT 300)
+endif()
 
 # The translation generator's own tests (tools/test_slint_po.py): temp-dir fixtures, nothing of the build tree. -I keeps the
 # interpreter out of the current directory and the user's site-packages (the script is standard-library only).

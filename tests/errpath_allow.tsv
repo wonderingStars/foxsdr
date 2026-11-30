@@ -1864,6 +1864,7 @@ src/slint/lanex_bench.cpp::BenchJob::work::errassign::unknown error	ALLOW	ui-tex
 src/slint/lanex_publish.cpp::realItem::errassign::r error	ALLOW	ui-text: copied to the speed-test row that shows it	2026-11-16
 src/slint/main.cpp::main::errassign::ui window set_rendering_notifier framemeter slint renderings	ALLOW	UI result text: the failure is classified at the site that produced it	seed
 src/slint/main.cpp::main::log::scanner the engine did not take the memories thresholds	ALLOW	ui-text: a window command the engine would not take is logged; the engine fact scan.memthresholds says what it holds and the push is repeated on the next change	e1
+src/slint/main.cpp::main::log::window the startup guard could not be started	ALLOW	the start goes on exactly as every start did before the guard (0.99.118); a report word of its own would need a new privacy-page line, which this change does not make	e5
 src/slint/main.cpp::main::stderr::%	ALLOW	command-line / developer output (a console nobody runs the app from; the user chose the flag)	seed
 src/slint/main.cpp::main::stderr::%#2	ALLOW	command-line / developer output (a console nobody runs the app from; the user chose the flag)	seed
 src/slint/main.cpp::main::stderr::clipprobelog begin	ALLOW	command-line / developer output (a console nobody runs the app from; the user chose the flag)	seed
@@ -1923,6 +1924,8 @@ src/slint/main.cpp::main::stderr::foxsdrslint submit op #x% refused by the call 
 src/slint/main.cpp::main::stderr::foxsdrslint submit op #x% the sessions queue is full	ALLOW	command-line / developer output (a console nobody runs the app from; the user chose the flag)	seed
 src/slint/main.cpp::main::stderr::foxsdrslint test seam % radios radios # to % are made up fox	ALLOW	command-line / developer output (a console nobody runs the app from; the user chose the flag)	seed
 src/slint/main.cpp::main::stderr::foxsdrslint the legacy window was the last one chosen openin	ALLOW	command-line / developer output (a console nobody runs the app from; the user chose the flag)	seed
+src/slint/main.cpp::main::stderr::foxsdrslint the window has started	ALLOW	pure information, printed by a bounded run only: the line the start-up guard's drive test waits for	e5
+src/slint/main.cpp::main::stderr::foxsdrslint window notice %	ALLOW	pure information: the sentence the restarted window shows, repeated on the console; the failed start itself is reported by its crash and sentinel reports	e5
 src/slint/patch_logic.cpp::PatchDraft::commit::log::patch an edit of the previous patch was dropped a new patch	ALLOW	UI result text: the failure is classified at the site that produced it	seed
 src/slint/patch_logic.cpp::PatchDraft::onAnswer::warn::patch the pages edit was not taken % the page shows the patc	ALLOW	UI result text: the failure is classified at the site that produced it	seed
 src/slint/patch_logic.cpp::PatchDraft::settle::log::patch an edit of the previous patch was dropped a new patch	ALLOW	UI result text: the failure is classified at the site that produced it	seed
