@@ -2,7 +2,7 @@
 // screen as a client of the C API table, HOSTED AS THE APPLICATION.
 //
 // The host owns an EngineService exactly as src/main.cpp does, opens a LOCAL session with VIEW|TUNE|SETTINGS, and
-// on a 33 ms slint::Timer heartbeats, read_state()s into the window's properties (through host_logic.hpp, the
+// on a 33 ms tick (host_tick.hpp: run from the event loop, outside Slint's timer pass) heartbeats, read_state()s into the window's properties (through host_logic.hpp, the
 // tested unit), read_list()s the lists the screen draws when listSeq moves, read_spectrum()s on a NEW frame only
 // (painting into two persistent SharedPixelBuffers per well, alternated so a buffer the renderer still holds is
 // never written: the detach count printed at exit is the proof), and drains poll_results. Every key, gesture and
@@ -33,6 +33,7 @@
 #include "frame_meter.hpp"
 #include "gaps_logic.hpp"
 #include "gaps_win.hpp"
+#include "host_tick.hpp"
 #include <chrono>
 #include <thread>
 #include <type_traits>
@@ -4523,8 +4524,9 @@ int main(int argc, char** argv) {
         if (act.setPlace) { ui->window().set_position(slint::PhysicalPosition({startFit.x, startFit.y})); }
         if (act.setMaximised && !ui->window().is_maximized()) { ui->window().set_maximized(true); }
     };
-    slint::Timer tick;
-    tick.start(slint::TimerMode::Repeated, std::chrono::milliseconds(33), [&] {
+    // NOT A slint::Timer (host_tick.hpp): the body publishes, publishing destroys rows, and a row destroyed inside Slint's timer pass still has its own expired timer called.
+    foxsdr::slinthost::HostTick tick;
+    tick.start(std::chrono::milliseconds(33), [&] {
         const auto meterBegan = frameMeter ? frameMeter->tickStart() : foxsdr::slinthost::FrameMeter::Clock::time_point{};
         if (userActTick > 0 && bounded.ticks() + 1 == userActTick) {   // the test seam above: what the user does with the window, through the calls the title bar and the edges make
             if (userActKind == "move") { ui->invoke_title_drag(60.0f, 40.0f); }
@@ -4559,6 +4561,7 @@ int main(int argc, char** argv) {
         }
         if (bounded.noteTick()) {
             if (shotAtEnd) { ui->invoke_shortcut(ss("screenshot")); }
+            tick.stop();   // exactly N ticks: a slow last tick leaves the timer due, and nothing more may be queued behind the quit
             slint::quit_event_loop();
         }
     });

@@ -614,6 +614,13 @@ foreach(src ${_foxsdr_slint_test_sources})
     endif()
 endforeach()
 
+# THE HOST'S TICK AGAINST SLINT'S REAL EVENT LOOP (test_slint_hosttick.cpp, ../host_tick.hpp): the same program on Slint's default platform, no window. The test above it
+# (registered by the loop) runs headless; this one answers for the real invoke_from_event_loop. It needs a display on Linux and skips (77) without one.
+if(TARGET test_slint_hosttick)
+    add_test(NAME test_slint_hosttick_real_loop COMMAND test_slint_hosttick --real-loop)
+    set_tests_properties(test_slint_hosttick_real_loop PROPERTIES LABELS "slint" SKIP_RETURN_CODE 77 TIMEOUT 60)
+endif()
+
 # SCREEN STAGE S0'S MEASURING HARNESS (docs/multi-radio-records/screen-s0.md): a real window with one to four RadioPanes fed new pictures every frame, printing the frame
 # times. A tool, not a test: no add_test, so no ctest label runs it (it needs a window and is timed, and it is run by hand on the hidden desktop).
 add_executable(measure_radio_panes measure_radio_panes.cpp "${CMAKE_CURRENT_SOURCE_DIR}/../host_logic.cpp")

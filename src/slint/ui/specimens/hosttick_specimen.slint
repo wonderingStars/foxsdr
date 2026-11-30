@@ -1,0 +1,24 @@
+// The HOST-TICK specimen: three tuning digits, built by a `for` over a model the test erases from IN PLACE from the host's tick, then the window's
+// TipLayer. test_slint_hosttick.cpp holds the last digit's up switch (its 400 ms auto-repeat timer is a Slint Timer inside the row - one of the
+// timers lane 95's tip fix did not cover) and erases that row from the tick in the same pass of the timers in which the repeat is due.
+//
+//   x,        y,  w,  h    what
+//   10 + 50i, 10, 34, 58   Digit i; its up switch is the top Theme.nudge-h rows
+import { Theme } from "../theme.slint";
+import { TipLayer } from "../tooltip.slint";
+import { Digit } from "../digits.slint";
+export { Theme }
+
+export component HosttickSpecimen inherits Window {
+    width: 400px;
+    height: 200px;
+    background: Theme.bg;
+    in property <[int]> rows;
+    callback row-nudged(int);                    // the digit's value says which row spoke
+    for r[i] in root.rows : Digit {
+        x: 10px + i * 50px; y: 10px; width: 34px; height: 58px;
+        value: r;
+        nudge(dir) => { root.row-nudged(r); }
+    }
+    TipLayer { x: 0px; y: 0px; win-w: root.width; win-h: root.height; }
+}

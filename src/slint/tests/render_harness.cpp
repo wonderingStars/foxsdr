@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <thread>
 
@@ -83,6 +84,11 @@ private:
     bool dirty_ = true;
 };
 
+// What slint::invoke_from_event_loop queued: the headless loop's "events". They run after the timers' pass, never inside it, as a real event loop runs them
+// (the base class drops them unrun).
+std::mutex g_eventsMutex;
+std::vector<slint::platform::Platform::Task> g_events;
+
 class HeadlessPlatform final : public slint::platform::Platform {
 public:
     std::unique_ptr<slint::platform::WindowAdapter> create_window_adapter() override {
@@ -90,12 +96,22 @@ public:
         HeadlessWindow::registry().push_back(w.get());
         return w;
     }
+    void run_in_event_loop(Task task) override {
+        const std::lock_guard<std::mutex> lock(g_eventsMutex);
+        g_events.push_back(std::move(task));
+    }
 };
 
 bool g_installed = false;
 
 void runPendingTasks() {
     slint::platform::update_timers_and_animations();
+    std::vector<slint::platform::Platform::Task> now;   // what is queued at this moment: an event posted by one of these waits for the next turn
+    {
+        const std::lock_guard<std::mutex> lock(g_eventsMutex);
+        now.swap(g_events);
+    }
+    for (auto& task : now) { std::move(task).run(); }
 }
 
 }  // namespace
