@@ -63,14 +63,7 @@ bool RadioOpLane::finishIfAnswered(std::chrono::milliseconds wait) {
         if (!ok && r.sawPending && r.op.lateResult) { ok = r.op.lateResult(); }
     }
     std::unique_ptr<Running> over = std::move(running_);
-    if (over->wentSlow) {
-        Report rep;
-        rep.what = over->op.what;
-        rep.waitedMs = std::chrono::duration_cast<std::chrono::milliseconds>(now() - over->began).count();
-        rep.choice = over->choice;
-        reports_.push_back(std::move(rep));
-        while (reports_.size() > 8) { reports_.pop_front(); }
-    }
+    if (over->wentSlow) { fileReport(*over); }
     if (over->undoing) {
         if (over->op.undone) { over->op.undone(); }
     } else if (over->cancelled) {
@@ -168,9 +161,29 @@ void RadioOpLane::cancel() {
     if (running_->op.undone) { running_->op.undone(); }
 }
 
+void RadioOpLane::fileReport(const Running& r) {
+    Report rep;
+    rep.tag = r.op.tag;
+    rep.what = r.op.what;
+    rep.waitedMs = std::chrono::duration_cast<std::chrono::milliseconds>(now() - r.began).count();
+    rep.choice = r.choice;
+    reports_.push_back(std::move(rep));
+    while (reports_.size() > 8) { reports_.pop_front(); }
+}
+
+void RadioOpLane::noteRestart() {
+    if (running_ == nullptr) { return; }
+    running_->wentSlow = true;
+    running_->choice = Choice::Restarted;
+    running_->deadline = now() + kRestartAllowance;
+    if (running_->op.extend) { running_->op.extend(kRestartAllowance); }
+}
+
 void RadioOpLane::abandon(std::shared_ptr<void> keepAlive) {
     queue_.clear();
     if (running_ == nullptr) { return; }
+    // A slow call given up with its radio is still reported.
+    if (running_->wentSlow) { fileReport(*running_); }
     {
         std::lock_guard<std::mutex> lk(running_->flight->m);
         if (!running_->flight->returned) { running_->flight->keepAlive = std::move(keepAlive); }

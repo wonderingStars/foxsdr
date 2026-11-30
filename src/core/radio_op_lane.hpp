@@ -46,6 +46,9 @@ public:
     // The limits past which the radio is called slow.
     static constexpr std::chrono::milliseconds kSdrPlaySettingLimit{3000};
     static constexpr std::chrono::milliseconds kOpenLimit{10000};
+    // How long the banner stays away while Windows restarts a service (the
+    // restart itself gives up at 45 s).
+    static constexpr std::chrono::milliseconds kRestartAllowance{60000};
     // Every other driver: the engine pass's own freeze threshold, which is the
     // longest any of them was ever allowed on the control thread.
     static constexpr std::chrono::milliseconds kDefaultSettingLimit{5000};
@@ -54,6 +57,7 @@ public:
         std::string key;   // calls with one key replace each other while queued
         std::string what;  // for the log and the report: "gain change"
         std::chrono::milliseconds limit{kDefaultSettingLimit};
+        std::string tag;  // the owner's, carried into the report (the driver)
         std::function<bool()> work;           // WORKER: the driver call
         std::function<void(bool ok)> done;    // OWNER: what the answer means
         std::function<void()> undo;           // WORKER: put the last good setting back
@@ -78,6 +82,7 @@ public:
 
     // One finished call that had been slow: what the report carries.
     struct Report {
+        std::string tag;
         std::string what;
         long long waitedMs = 0;
         Choice choice = Choice::None;
@@ -104,8 +109,9 @@ public:
     // Drops the queued changes and the one in flight; if the driver applies
     // the latter after all, undo() takes it back before anything else runs.
     void cancel();
-    // The user restarted the service: recorded for the report only.
-    void noteRestart() { if (running_ != nullptr) { running_->choice = Choice::Restarted; } }
+    // The user restarted the service: the banner stays away for the restart's
+    // own allowance and the driver is given as long.
+    void noteRestart();
 
     // The radio is going away. Nothing queued runs and no completion is
     // called. `keepAlive` (the radio itself) is released when the call in
@@ -137,6 +143,7 @@ private:
         Choice choice = Choice::None;
     };
 
+    void fileReport(const Running& r);
     Clock::time_point now() const { return now_ ? now_() : Clock::now(); }
     void start(Op op, bool undoing);
     // True when the call in flight is over; runs its completion.

@@ -390,6 +390,40 @@ void testAbandonKeepsTheRadioAliveUntilTheCallReturns() {
     CHECK(gone.load());
 }
 
+void testRestartAndAReportForAnAbandonedCall() {
+    std::printf("  restart: the banner stays away for the restart's allowance; a slow call given up with its radio is still reported\n");
+    auto d = std::make_shared<Driver>();
+    d->open = false;
+    Screen s;
+    VirtualClock clock;
+    RadioOpLane lane;
+    clock.attach(lane);
+    long long extended = 0;
+    RadioOpLane::Op op = gainOp(d, s, 20);
+    op.tag = "sdrplay";
+    op.extend = [&extended](Ms by) { extended += by.count(); };
+    CHECK(!lane.submit(std::move(op), Ms(1)));
+    clock.advance(Ms(3000));
+    lane.poll();
+    RadioOpLane::Slow slow;
+    CHECK(lane.slow(slow));
+    lane.noteRestart();
+    CHECK(!lane.slow(slow));
+    CHECK(extended == RadioOpLane::kRestartAllowance.count());
+    clock.advance(RadioOpLane::kRestartAllowance - Ms(1));
+    CHECK(!lane.slow(slow));
+    clock.advance(Ms(1));
+    CHECK(lane.slow(slow));
+    lane.abandon(nullptr);
+    RadioOpLane::Report rep;
+    CHECK(lane.takeReport(rep));
+    CHECK(rep.tag == "sdrplay" && rep.what == "gain change");
+    CHECK(rep.choice == RadioOpLane::Choice::Restarted);
+    CHECK(rep.waitedMs == 3000 + RadioOpLane::kRestartAllowance.count());
+    CHECK(!lane.takeReport(rep));
+    openGate(*d, 1);
+}
+
 }  // namespace
 
 int main() {
@@ -405,5 +439,6 @@ int main() {
     testTheDriversOwnLateAnswer();
     testTwoSlowRadiosEachHaveTheirOwnBanner();
     testAbandonKeepsTheRadioAliveUntilTheCallReturns();
+    testRestartAndAReportForAnAbandonedCall();
     return testSummary("test_radio_op_lane");
 }

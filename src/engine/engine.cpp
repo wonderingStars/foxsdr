@@ -2416,6 +2416,8 @@ void Engine::launchDeviceOpen(DeviceOpenResult r, const std::string& busyLabel) 
     }
     rx().deviceBusyLabel_ = busyLabel;
     rx().deviceOpenPending_ = true;
+    beginSlowOpenClock(r.kind);
+    rx().openArgs_ = r.args;
     // THE RADIO THIS OPEN IS OPENING, on the ledger's books from now (set AFTER the first open was set aside above, which kept the key it had): until it lands, nothing
     // else may open the same radio beside it (rebuildDeviceLedger, radio holder fix 0.99.114).
     rx().pendingOpenKey_ = cascade::core::patch::makeDeviceKey(r.kind, r.args);
@@ -5264,23 +5266,16 @@ void Engine::applyPluginPreset(const cascade::core::LoadedPlugin& p,
     // the decoder will say so itself rather than the host guessing.
     if (ps.sampleRateHz > 0.0 && rx().device_ != nullptr &&
         rx().pipeline_.activeSource().sampleRateHz() != ps.sampleRateHz) {
-        // A RATE CHANGE ON A LIVE STREAM stops and restarts it (bounded driver steps: the lock wait and the vendor calls of kStopWaits), so it is judged in the Stop phase (must-fix 4b).
-        const cascade::gui::RateSetOutcome set = [&] {
-            const cascade::core::stall::PassPhaseScope inStop(cascade::core::stall::PassPhase::Stop);
-            cascade::gui::RateSetOutcome o = cascade::gui::applySourceRate(*rx().device_, ps.sampleRateHz, rx().sourceError_, /*explicitRequest=*/true);
-            controlWatchdog_.heartbeat();
-            return o;
-        }();
-        if (set.ok) {
-            // A rate the driver COERCED is said (the refusal stays advisory,
-            // as above).
-            rx().sourceError_ = set.sourceError;
-            // The combo follows, or it would keep showing the rate the user
-            // last picked while the radio ran at another.
-            rx().deviceRateIndex_ =
-                nearestIndex(rx().deviceRatesHz_, rx().pipeline_.activeSource().sampleRateHz());
-            followInputRate();
-        }
+        (void)radioSetRate(ps.sampleRateHz, /*explicitRequest=*/true, [this](bool ok, const std::string& note) {
+            if (ok) {
+                // A rate the driver COERCED is said (the refusal stays advisory,
+                // as above).
+                rx().sourceError_ = note;
+                // The combo follows, or it would keep showing the rate the user
+                // last picked while the radio ran at another.
+                showDeviceRate();
+            }
+        });
     }
 
     if (ps.bandwidthHz > 0.0) {
@@ -6946,14 +6941,10 @@ void Engine::installSource(std::unique_ptr<cascade::source::IqSource> src) {
     endTakes(true, false, "the source changed", false);
     // A DRIVER CALL STILL INSIDE THE OLD RADIO (CF3): it is not destroyed under that call, and this thread does not wait for it. The radio is handed to the lane, which
     // releases it on the worker when the call returns; what was queued for it is dropped.
-    if (rx().radioOps_.busy()) {
-        std::unique_ptr<cascade::source::IqSource> old;
-        rx().pipeline_.setSource(std::move(src), &old);
-        rx().radioOps_.abandon(std::shared_ptr<cascade::source::IqSource>(std::move(old)));
-    } else {
-        rx().radioOps_.abandon(nullptr);
-        rx().pipeline_.setSource(std::move(src));
-    }
+    const bool callInside = rx().radioOps_.busy();
+    std::unique_ptr<cascade::source::IqSource> old;
+    rx().pipeline_.setSource(std::move(src), callInside ? &old : nullptr);
+    rx().radioOps_.abandon(std::shared_ptr<cascade::source::IqSource>(std::move(old)));
     controlWatchdog_.heartbeat();
 }
 
@@ -7499,22 +7490,27 @@ void Engine::applyRetuneNow(double centerHz, bool isPluginPreset) {
     }
     // A RADIO: the call is on its lane (CF3).
     const double beforeHz = src.centerFrequencyHz();
-    cascade::source::IqSource* const through = &src;   // the pipeline's own view of the radio (converter, ppm): it lives as long as the pipeline
+    cascade::core::Pipeline* const line = &rx().pipeline_;   // its activeSource() is the view of the radio (converter, ppm), and it outlives the call
     RadioCall rc;
     rc.key = "frequency";
     rc.what = "retune";
-    rc.call = [through, centerHz](cascade::source::DeviceSource&) { return through->setCenterFrequencyHz(centerHz); };
+    rc.call = [line, centerHz](cascade::source::DeviceSource&) { return line->activeSource().setCenterFrequencyHz(centerHz); };
     rc.done = [this, centerHz, isPluginPreset, rateBeforeHz, errBefore](bool applied, const std::string&, bool driverSaid) {
         // A refusal the driver already said is not said again (noteTuneRefused, on this thread's count).
         g_tuneRefusalMark = driverSaid ? rre::refusalSequence() - 1 : rre::refusalSequence();
         finishRetune(centerHz, isPluginPreset, applied, rateBeforeHz, errBefore);
     };
-    rc.undo = [through, beforeHz](cascade::source::DeviceSource&) { (void)through->setCenterFrequencyHz(beforeHz); };
+    rc.undo = [line, beforeHz](cascade::source::DeviceSource&) { (void)line->activeSource().setCenterFrequencyHz(beforeHz); };
     rc.undone = [this]() {
         rx().pipeline_.resetRds();
         runner().retune(rx().pipeline_.activeSource().centerFrequencyHz());
     };
     (void)radioCall(std::move(rc));
+}
+
+void Engine::showDeviceRate() {
+    rx().deviceRateIndex_ = nearestIndex(rx().deviceRatesHz_, rx().pipeline_.activeSource().sampleRateHz());
+    followInputRate();
 }
 
 // What follows a tune once the source has answered: at once for the generator, a file or a healthy radio.
@@ -9134,39 +9130,20 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             // The refusal's reason, or a coercion's, lands on the line; the
             // Rate combo follows the READBACK. (CF3: the driver call is on the radio's lane.)
             auto out = std::make_shared<FoxCommandResult>(res);
-            auto set = std::make_shared<cascade::gui::RateSetOutcome>();
             const double asked = c.num[0];
-            const double before = rx().device_->sampleRateHz();
-            const auto showRate = [this]() {
-                rx().deviceRateIndex_ = nearestIndex(rx().deviceRatesHz_, rx().pipeline_.activeSource().sampleRateHz());
-                followInputRate();
-            };
-            RadioCall rc;
-            rc.key = "rate";
-            rc.what = "sample rate change";
-            rc.call = [set, asked, was = rx().sourceError_, kind = rx().sourceKind_](cascade::source::DeviceSource& d) {
-                rre::RefusalWatch rateWatch;
-                *set = cascade::gui::applySourceRate(d, asked, was);
-                auto* sp = dynamic_cast<cascade::source::SdrPlaySource*>(&d);
-                // a refusal the driver did not say itself
-                rateWatch.noteRefusalIf(!set->ok && !(sp != nullptr && sp->controlPending()), &d, kind.c_str(), rre::Control::Rate, set->sourceError);
-                return set->ok;
-            };
-            rc.done = [this, out, set, asked, showRate](bool ok, const std::string&, bool) {
-                rx().sourceError_ = (ok && !set->ok) ? std::string() : set->sourceError;  // (applied late: nothing to say)
+            const bool answered = radioSetRate(asked, /*explicitRequest=*/false, [this, out, asked](bool ok, const std::string& note) {
+                rx().sourceError_ = note;
                 if (!ok) {
                     refuseResult(*out, FOXAPI_FAILED, "the radio refused the rate");
                     return;
                 }
-                showRate();
+                showDeviceRate();
                 out->applied[0] = rx().pipeline_.activeSource().sampleRateHz();
                 // The radio coerces a rate it does not offer to one it does: what
                 // landed is the answer, and the API says it moved (stage 4).
                 if (out->applied[0] != asked) { out->flags |= FOXAPI_RESULT_CLAMPED; }
-            };
-            rc.undo = [before](cascade::source::DeviceSource& d) { (void)d.setSampleRateHz(before); };
-            rc.undone = showRate;
-            if (radioCall(std::move(rc))) { return *out; }
+            });
+            if (answered) { return *out; }
             res.applied[0] = asked;  // accepted: the radio has not answered yet
             return res;
         }
@@ -10065,6 +10042,18 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             // REFUSED, NOT HANDLED, as a PTT is: the arming window belongs to a SESSION (its lease: ApiHostImpl::apply calls txPluginArmOp for the sender it knows), and nothing that
             // reaches applyCommand speaks for one (stub campaign B13).
             return refuse(FOXAPI_DENIED, "the arming window is opened through a session, not applied directly");
+        case FOXAPP_OP_RADIO_SLOW: {
+            const int radio = static_cast<int>(c.num[0]);
+            if (radio < 1 || radio > static_cast<int>(kMaxReceivers) || !receiverLive(static_cast<std::uint32_t>(radio))) {
+                return refuse(FOXAPI_NOT_FOUND, "no such radio");
+            }
+            if (c.ival[0] < FOXAPP_RADIO_SLOW_KEEP_WAITING || c.ival[0] > FOXAPP_RADIO_SLOW_SERVICE_RESTARTED) { return refuse(FOXAPI_OUT_OF_RANGE, "no such choice"); }
+            const RadioWork onThatRadio(*this, static_cast<std::size_t>(radio - 1));
+            const std::int32_t status = radioSlowChoice(static_cast<int>(c.ival[0]), static_cast<std::uint64_t>(c.ival[1]));
+            if (status == FOXAPI_NO_CHANGE) { return refuse(status, "that banner has gone"); }
+            if (status != FOXAPI_OK) { return refuse(status, "not a choice for this radio"); }
+            return res;
+        }
         case FOXAPP_OP_TX_DATA_FLAT:
             if (commandFromRemote_) { return refuse(FOXAPI_DENIED, "the application's own commands are for sessions on this machine"); }
             if (c.ival[0] != 0 && c.ival[0] != 1) { return refuse(FOXAPI_OUT_OF_RANGE, "0 or 1"); }
@@ -12207,9 +12196,7 @@ void Engine::shutdownStop() {
         if (!rx().radioOps_.busy()) { return; }
         rx().device_ = nullptr;
         rx().soapyView_ = nullptr;
-        std::unique_ptr<cascade::source::IqSource> old;
-        rx().pipeline_.setSource(nullptr, &old);
-        rx().radioOps_.abandon(std::shared_ptr<cascade::source::IqSource>(std::move(old)));
+        installSource(nullptr);
     });
 }
 

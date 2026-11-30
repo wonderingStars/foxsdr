@@ -1946,6 +1946,21 @@ void sourceOps(AppWindow& a) {
         CHECK(A::biasStandInKind(a) == static_cast<int>(cascade::gui::BiasStandIn::None));
     }
 
+    covering(FOXAPP_OP_RADIO_SLOW);
+    {
+        // CF3: the slow-radio banner's answer. Nothing here is slow, so every choice finds no banner; the choices themselves are tests/test_radio_slow_app.cpp.
+        FoxCommand keep = ints(FOXAPP_OP_RADIO_SLOW, FOXAPP_RADIO_SLOW_KEEP_WAITING, 1);
+        keep.num[0] = 1.0;
+        CHECK(refused(A::apply(a, keep), FOXAPI_NO_CHANGE));
+        keep.num[0] = 99.0;
+        CHECK(refused(A::apply(a, keep), FOXAPI_NOT_FOUND));
+        keep.num[0] = 1.0;
+        keep.ival[0] = FOXAPP_RADIO_SLOW_SERVICE_RESTARTED;
+        CHECK(refused(A::apply(a, keep), FOXAPI_NO_CHANGE));  // no restart was asked for
+        keep.ival[0] = 9;
+        CHECK(refused(A::apply(a, keep), FOXAPI_OUT_OF_RANGE));
+    }
+
     covering(FOXAPP_OP_INTERFACE_CONFIG);
     {
         // Shell retirement R5: the interface's half of the settings file, as a document in the long text. It replaces the half the engine holds (the

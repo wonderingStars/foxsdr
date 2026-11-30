@@ -1473,6 +1473,14 @@ void Engine::buildApiLists03(ApiListBlock& b) {
         if (!receiverLive(n)) { continue; }
         const std::string pre = "radio." + std::to_string(n) + ".";
         fact(pre + "state", radioStateWord(n));
+        {
+            // "The <radio> is slow to respond." (CF3): "<serial>;<an SDRplay radio>;<it is the open that is slow>", and the radio's name. Absent while it is not.
+            SlowRadio slow;
+            if (slowRadioOf(n - 1u, slow)) {
+                fact(pre + "slow", std::to_string(slow.serial) + ";" + (slow.sdrplay ? "1" : "0") + ";" + (slow.open ? "1" : "0"));
+                fact(pre + "slowName", slow.name);
+            }
+        }
         fact(pre + "locked", receivers_[n - 1u]->tuneLocked_ ? "1" : "0");
         fact(pre + "claimed", receivers_[n - 1u]->claimed_ ? "1" : "0");
         fact(pre + "mpx", receivers_[n - 1u]->mpxRecorder_.recording() ? "1" : "0");

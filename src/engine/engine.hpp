@@ -459,6 +459,8 @@ private:
         // set. Called with `out` empty; whatever it leaves there is the walk's answer (the Pluto row is added to
         // it, as a real walk adds it, unless the hook listed one).
         void (*nativeScanDetail)(NativeScanResult& out);
+        // The slow-open banner's limit in milliseconds, for a test that cannot wait ten seconds; 0 is the product's (RadioOpLane::kOpenLimit).
+        int openSlowLimitMs = 0;
         // Stands in for the four diagnostics a scan that found nothing reads (API 0.3 8.10). Set together with
         // soapyScan or alone; with soapyScan set and this null the engine reads NONE of them (a hermetic engine
         // never calls into the runtime).
@@ -1001,6 +1003,9 @@ private:
     // CF3: what a command's answer says when the radio refuses; the gain control back on the radio's own figure; what follows an accepted gain write.
     static void refuseResult(FoxCommandResult& r, std::int32_t status, const char* why);
     void showDeviceGain(const std::string& stage);
+    // The open radio's rate, on its lane; `then` runs when it answers (before this returns when it does at once, which is what the answer says).
+    bool radioSetRate(double hz, bool explicitRequest, std::function<void(bool ok, const std::string& note)> then);
+    void showDeviceRate();
     void finishGainWrite(const std::string& stage, double asked, FoxCommandResult& out);
     // Frame-loop poll releasing a held retune once its interval has passed.
     void pollPendingRetune();
@@ -1016,7 +1021,21 @@ private:
         std::function<void()> undone;                             // here: show what the radio now has
     };
     bool radioCall(RadioCall c);  // true when `done` has already run
-    void pollRadioOps();          // the scoped radio's lane, once a pass
+    void pollRadioOps();          // the scoped radio's lane and its slow open, once a pass
+    // THE BANNER (CF3): what slot `slot`'s radio is slow at, if anything; the user's answer, for the scoped radio.
+    struct SlowRadio {
+        bool open = false;
+        bool sdrplay = false;
+        std::uint64_t serial = 0;
+        std::string name;
+        std::string what;
+    };
+    bool slowRadioOf(std::size_t slot, SlowRadio& out) const;
+    std::int32_t radioSlowChoice(int choice, std::uint64_t serial);
+    static std::chrono::milliseconds slowOpenLimit();
+    void beginSlowOpenClock(const std::string& kind);
+    void fileSlowReport(const std::string& driverKey, const std::string& what, long long waitedMs, cascade::core::RadioOpLane::Choice choice);
+    void reopenRemembered(const cascade::gui::RememberedSource& m, const std::string& label);
     // Compares what applyRetuneNow asked for against what the source actually
     // landed on (SoapySDR devices coerce; the generator and IQ file never
     // do) and, past kTuneMismatchToleranceHz, sets tuneMismatchNote_ (shown
@@ -1684,6 +1703,8 @@ private:
     bool chooseAirspyDecimation(unsigned factor);
     bool chooseAirspyGainMode(cascade::source::AirspySource::GainMode mode);
     bool chooseAirspyAgc(bool lna, bool on);
+    bool sendAirspySwitch(const char* key, const char* what, std::function<bool(cascade::source::AirspySource&)> send,
+                          std::function<void(cascade::source::AirspySource&)> back);
     // Each Airspy's gain mode, gains and decimation - AppConfig::airspy, per
     // radio (core/airspy_settings.hpp); put back by adoptDeviceMirrors.
     std::map<std::string, cascade::core::AirspySetting> airspyMemory_;
@@ -1714,6 +1735,7 @@ private:
     cascade::core::PpmMethod ppmMethodNow();
     // Puts the correction in force on the radio just installed (applyConverterForSource: every install, swap and close ends there).
     void applyPpmForSource();
+    void retuneForCorrection(double airHz);
     // Radio frequency in, the frequency to tell the radio out (see ppmPending_); the radio itself unchanged when it corrects its own
     // crystal or has no correction.
     double ppmPreTellHz(const std::string& kind, const std::string& args, bool radioCorrects, double radioHz);

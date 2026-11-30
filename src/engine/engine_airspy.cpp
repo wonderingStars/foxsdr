@@ -78,27 +78,43 @@ bool Engine::chooseAirspyDecimation(unsigned factor) {
 bool Engine::chooseAirspyGainMode(AirspyMode mode) {
     cascade::source::AirspySource* a = cascade::gui::asAirspy(rx().device_);
     if (a == nullptr) { return false; }
-    const bool ok = a->setGainMode(mode);
-    if (ok) {
-        airspyRememberOpen();
-    } else {
-        rx().sourceError_ = a->lastError();
-    }
-    refreshDeviceGainMirrors();
-    return ok;
+    const auto before = a->gainMode();
+    return sendAirspySwitch("airspy:mode", "setting change", [mode](cascade::source::AirspySource& d) { return d.setGainMode(mode); },
+                            [before](cascade::source::AirspySource& d) { (void)d.setGainMode(before); });
+}
+
+bool Engine::sendAirspySwitch(const char* key, const char* what, std::function<bool(cascade::source::AirspySource&)> send,
+                              std::function<void(cascade::source::AirspySource&)> back) {
+    auto accepted = std::make_shared<bool>(true);
+    RadioCall rc;
+    rc.key = key;
+    rc.what = what;
+    rc.call = [send = std::move(send)](cascade::source::DeviceSource& d) {
+        cascade::source::AirspySource* air = cascade::gui::asAirspy(&d);
+        return air != nullptr && send(*air);
+    };
+    rc.done = [this, accepted](bool ok, const std::string& err, bool) {
+        if (ok) {
+            airspyRememberOpen();
+        } else {
+            rx().sourceError_ = err;
+            *accepted = false;
+        }
+        refreshDeviceGainMirrors();
+    };
+    rc.undo = [back = std::move(back)](cascade::source::DeviceSource& d) {
+        if (cascade::source::AirspySource* air = cascade::gui::asAirspy(&d)) { back(*air); }
+    };
+    rc.undone = [this]() { refreshDeviceGainMirrors(); };
+    (void)radioCall(std::move(rc));
+    return *accepted;  // false only when the radio refused before this returned
 }
 
 bool Engine::chooseAirspyAgc(bool lna, bool on) {
-    cascade::source::AirspySource* a = cascade::gui::asAirspy(rx().device_);
-    if (a == nullptr) { return false; }
-    const bool ok = lna ? a->setLnaAgc(on) : a->setMixerAgc(on);
-    if (ok) {
-        airspyRememberOpen();
-    } else {
-        rx().sourceError_ = a->lastError();
-    }
-    refreshDeviceGainMirrors();
-    return ok;
+    if (cascade::gui::asAirspy(rx().device_) == nullptr) { return false; }
+    return sendAirspySwitch(lna ? "airspy:lna-agc" : "airspy:mixer-agc", "automatic gain change",
+                            [lna, on](cascade::source::AirspySource& d) { return lna ? d.setLnaAgc(on) : d.setMixerAgc(on); },
+                            [lna, on](cascade::source::AirspySource& d) { (void)(lna ? d.setLnaAgc(!on) : d.setMixerAgc(!on)); });
 }
 
 // ---- each radio's Auto gain switch and manual gain (0.99.73 / 0.99.75; master's AppWindow members, here because the radio is the engine's) ----

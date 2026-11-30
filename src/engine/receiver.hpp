@@ -220,6 +220,17 @@ struct Receiver {
     cascade::core::RetuneCoalescer retuneCoalescer_{50.0};
     // This radio's settings, off the control thread (CF3, engine/engine_radio_ops.cpp). It is abandoned before the radio it calls into is closed.
     cascade::core::RadioOpLane radioOps_;
+    // THE SLOW-OPEN BANNER (CF3): the pending open's driver and arguments, when it began, when it is next called slow, and what the user chose.
+    std::string openKind_;
+    std::string openArgs_;
+    std::chrono::steady_clock::time_point openBegan_{};
+    std::chrono::steady_clock::time_point openDeadline_{};
+    unsigned openSlowSerial_ = 0;
+    bool openWentSlow_ = false;
+    cascade::core::RadioOpLane::Choice openChoice_ = cascade::core::RadioOpLane::Choice::None;
+    // The radio the user restarted the SDRplay service for: opened again when the restart is done.
+    cascade::gui::RememberedSource slowRestartRadio_;
+    std::string slowRestartLabel_;
     // The isPluginPreset a retune was requested with, carried across the
     // coalescer alongside its frequency - see retuneSourceHz. Overwritten on
     // every request, so a deferred apply reads the LATEST caller's context,

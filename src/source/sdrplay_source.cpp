@@ -2415,7 +2415,30 @@ bool SdrPlaySource::startStreamingLocked() {
     // The one cbContext the API takes is the LINK - see the header. `cbs`
     // itself is a stack local because the API copies the table; the reference
     // does the same.
-    const abi::ErrT err = a.Init(device_.dev, &cbs, link_.get());
+    // ON A WORKER, WITH THE CALLER'S WAIT BOUNDED (CF3): see kStartWait. The
+    // worker owns what it touches - the callbacks' table and the Link, which an
+    // abandoned Init (or a stream it starts late) may go on using for ever.
+    auto initResult = std::make_shared<std::promise<abi::ErrT>>();
+    std::future<abi::ErrT> initDone = initResult->get_future();
+    auto callbacks = std::make_shared<abi::CallbackFnsT>(cbs);
+    std::thread initWorker([table = &a, initResult, callbacks, link = link_, dev = device_.dev]() {
+        initResult->set_value(table->Init(dev, callbacks.get(), link.get()));
+    });
+    if (initDone.wait_for(std::chrono::milliseconds(startWaitMs_.load())) != std::future_status::ready) {
+        initWorker.detach();
+        link_->accepting.store(false, std::memory_order_relaxed);
+        strandLink(link_);  // a stream Init starts late calls into it: never freed
+        controlAbandoned_ = true;
+        markSessionLost(a, "a worker was abandoned inside sdrplay_api_Init");
+        noteFaultOn(*link_, "start", sdrPlaySessionLostSentence());
+        setError(std::string("SDRplay Init was not answered: ") + sdrPlaySessionLostSentence());
+        core::diagWarnf("source: SDRplay start abandoned - the service did not answer within %lld ms; the radio is released",
+                        static_cast<long long>(startWaitMs_.load()));
+        rre::noteVendorCallFault(this, "sdrplay", "init", "Init was not answered in time", false);
+        return false;
+    }
+    initWorker.join();
+    const abi::ErrT err = initDone.get();
     if (err != abi::Success) {
         link_->accepting.store(false, std::memory_order_relaxed);
         link_->dev = nullptr;

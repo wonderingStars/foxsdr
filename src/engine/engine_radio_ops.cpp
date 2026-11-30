@@ -13,6 +13,8 @@
 
 #include "core/diag_log.hpp"
 #include "core/radio_events.hpp"
+#include "core/stall_context.hpp"
+#include "core/rate_follow_status.hpp"
 #include "source/device_source.hpp"
 #include "source/sdrplay_source.hpp"
 
@@ -34,6 +36,7 @@ bool Engine::radioCall(RadioCall c) {
     cascade::core::RadioOpLane::Op op;
     op.key = std::move(c.key);
     op.what = c.what;
+    op.tag = rx().sourceKind_;
     op.limit = sdrplay != nullptr ? cascade::core::RadioOpLane::kSdrPlaySettingLimit : cascade::core::RadioOpLane::kDefaultSettingLimit;
     op.work = [dev, sdrplay, answer, call = std::move(c.call), control = c.control, kind = rx().sourceKind_]() {
         // THE REFUSAL IS SAID ON THE THREAD THE DRIVER SPEAKS ON: "did the driver already report it" is counted per thread (core/radio_events.hpp).
@@ -80,6 +83,34 @@ void Engine::refuseResult(FoxCommandResult& r, std::int32_t status, const char* 
     std::snprintf(r.message, sizeof(r.message), "%s", why);
 }
 
+bool Engine::radioSetRate(double hz, bool explicitRequest, std::function<void(bool ok, const std::string& note)> then) {
+    if (rx().device_ == nullptr) { return false; }
+    // A RATE CHANGE ON A LIVE STREAM stops and restarts it (bounded driver steps: the lock wait and the vendor calls of kStopWaits), so what this thread does for
+    // it is judged in the Stop phase (must-fix 4b); since CF3 the driver's steps themselves are on the radio's lane.
+    const cascade::core::stall::PassPhaseScope inStop(cascade::core::stall::PassPhase::Stop);
+    auto set = std::make_shared<cascade::gui::RateSetOutcome>();
+    const double before = rx().device_->sampleRateHz();
+    RadioCall rc;
+    rc.key = "rate";
+    rc.what = "sample rate change";
+    rc.call = [set, hz, explicitRequest, was = rx().sourceError_, kind = rx().sourceKind_](cascade::source::DeviceSource& d) {
+        rre::RefusalWatch rateWatch;
+        *set = cascade::gui::applySourceRate(d, hz, was, explicitRequest);
+        auto* sp = dynamic_cast<cascade::source::SdrPlaySource*>(&d);
+        // a refusal the driver did not say itself
+        rateWatch.noteRefusalIf(!set->ok && !(sp != nullptr && sp->controlPending()), &d, kind.c_str(), rre::Control::Rate, set->sourceError);
+        return set->ok;
+    };
+    rc.done = [set, then = std::move(then)](bool ok, const std::string&, bool) {
+        then(ok, (ok && !set->ok) ? std::string() : set->sourceError);  // (applied late: nothing to say)
+    };
+    rc.undo = [before](cascade::source::DeviceSource& d) { (void)d.setSampleRateHz(before); };
+    rc.undone = [this]() { showDeviceRate(); };
+    const bool answered = radioCall(std::move(rc));
+    controlWatchdog_.heartbeat();
+    return answered;
+}
+
 void Engine::showDeviceGain(const std::string& stage) {
     if (rx().device_ == nullptr) { return; }
     for (std::size_t i = 0; i < rx().deviceGainNames_.size() && i < rx().deviceGainsDb_.size(); ++i) {
@@ -87,8 +118,175 @@ void Engine::showDeviceGain(const std::string& stage) {
     }
 }
 
+// ---- THE BANNER: "The <radio> is slow to respond." (CF3) --------------------------------------------------------------------------------------------
+// Two things can be slow: a setting on the radio's lane, and an open on its worker. Either way the radio's state says so past the limit, and the user answers
+// with FOXAPP_OP_RADIO_SLOW: keep waiting, cancel, or (SDRplay) restart the service.
+
+namespace {
+
+// A slow open's serial is told apart from a slow setting's (the lane counts its own from 1).
+constexpr std::uint64_t kOpenSerialBase = 1000000000ull;
+
+const char* slowChoiceWords(cascade::core::RadioOpLane::Choice c) {
+    using Choice = cascade::core::RadioOpLane::Choice;
+    switch (c) {
+        case Choice::KeptWaiting: return "the user kept waiting";
+        case Choice::Cancelled: return "the user cancelled";
+        case Choice::Restarted: return "the user restarted the service";
+        case Choice::None: break;
+    }
+    return "the user did not choose";
+}
+
+}  // namespace
+
+std::chrono::milliseconds Engine::slowOpenLimit() {
+    return testHooks_.openSlowLimitMs > 0 ? std::chrono::milliseconds(testHooks_.openSlowLimitMs) : cascade::core::RadioOpLane::kOpenLimit;
+}
+
+bool Engine::slowRadioOf(std::size_t slot, SlowRadio& out) const {
+    if (slot >= kMaxReceivers || !receivers_[slot]) { return false; }
+    const Receiver& r = *receivers_[slot];
+    cascade::core::RadioOpLane::Slow s;
+    if (r.radioOps_.slow(s)) {
+        out.open = false;
+        out.serial = s.serial;
+        out.sdrplay = dynamic_cast<cascade::source::SdrPlaySource*>(r.device_) != nullptr;
+        out.name = r.deviceModel_;
+        out.what = s.what;
+        return true;
+    }
+    if (r.deviceOpenPending_ && std::chrono::steady_clock::now() >= r.openDeadline_) {
+        out.open = true;
+        out.serial = kOpenSerialBase + r.openSlowSerial_;
+        out.sdrplay = r.openKind_ == "sdrplay";
+        out.name = r.deviceBusyLabel_;
+        out.what = "open";
+        return true;
+    }
+    return false;
+}
+
+void Engine::beginSlowOpenClock(const std::string& kind) {
+    rx().openKind_ = kind;
+    rx().openBegan_ = std::chrono::steady_clock::now();
+    rx().openDeadline_ = rx().openBegan_ + slowOpenLimit();
+    rx().openWentSlow_ = false;
+    rx().openChoice_ = cascade::core::RadioOpLane::Choice::None;
+    ++rx().openSlowSerial_;
+}
+
 void Engine::pollRadioOps() {
     rx().radioOps_.poll();
+    cascade::core::RadioOpLane::Report done;
+    while (rx().radioOps_.takeReport(done)) { fileSlowReport(done.tag, done.what, done.waitedMs, done.choice); }
+    const auto now = std::chrono::steady_clock::now();
+    if (rx().deviceOpenPending_) {
+        if (now >= rx().openDeadline_) { rx().openWentSlow_ = true; }
+    } else if (rx().openWentSlow_) {
+        rx().openWentSlow_ = false;
+        fileSlowReport(rx().openKind_, "open", std::chrono::duration_cast<std::chrono::milliseconds>(now - rx().openBegan_).count(), rx().openChoice_);
+    }
+}
+
+// THE REPORT (an existing kind, no new data): a `radio_settings` event whose reason says which operation was slow, for how long and what the user chose. It goes
+// through the radio reporter like every other, so with usage reporting off nothing at all is kept or sent.
+void Engine::fileSlowReport(const std::string& driverKey, const std::string& what, long long waitedMs, cascade::core::RadioOpLane::Choice choice) {
+    const std::string text = "slow to answer: " + what + ", waited " + std::to_string(waitedMs) + " ms, " + slowChoiceWords(choice);
+    cascade::core::diagLogf("source: %s %s", driverKey.c_str(), text.c_str());
+    const void* const source = (rx().device_ != nullptr && driverKey == rx().sourceKind_) ? static_cast<const void*>(rx().device_) : nullptr;
+    rre::noteControlRefused(source, driverKey.c_str(), rre::Control::Other, text);
+}
+
+// Opens a radio the engine remembers (the one an open the user cancelled had closed; the one whose service the user restarted).
+void Engine::reopenRemembered(const cascade::gui::RememberedSource& m, const std::string& label) {
+    if (!m.valid() || m.kind == "file" || m.kind == "soundcard" || m.kind == "siggen") { return; }
+    DeviceOpenResult req;
+    req.kind = m.kind;
+    req.args = (req.kind == "soapy") ? m.soapyArgs : m.nativeArgs;
+    req.requestRateHz = m.sampleRateHz > 0.0 ? m.sampleRateHz : 2.0e6;  // (the panel's default rate)
+    req.row = -1;
+    if (req.kind != "soapy") {
+        for (std::size_t i = 0; i < nativeDevices_.size(); ++i) {
+            if (nativeDevices_[i].args == req.args) { req.row = kNativeRowBase + static_cast<int>(i); }
+        }
+    }
+    req.keepCenterHz = carriedAirCentre();
+    launchDeviceOpen(std::move(req), label);
+}
+
+std::int32_t Engine::radioSlowChoice(int choice, std::uint64_t serial) {
+    if (choice == FOXAPP_RADIO_SLOW_SERVICE_RESTARTED) {
+        // THE SERVICE WAS RESTARTED: the radio it was restarted for is opened again.
+        if (!rx().slowRestartRadio_.valid()) { return FOXAPI_NO_CHANGE; }
+        const cascade::gui::RememberedSource again = rx().slowRestartRadio_;
+        const std::string label = rx().slowRestartLabel_;
+        rx().slowRestartRadio_ = cascade::gui::RememberedSource{};
+        if (rx().deviceOpenPending_) { retirePendingOpen(); }
+        if (rx().device_ != nullptr) {
+            cascade::core::diagLogf("source: closing %s to open it again after the service restart", rx().deviceModel_.c_str());
+            rx().device_ = nullptr;
+            rx().soapyView_ = nullptr;
+            rx().deviceArgs_.clear();
+            rx().deviceModel_.clear();
+            ++rx().sourceGen_;
+            installSource(nullptr);
+            rx().sourceKind_ = "siggen";
+            applyConverterForSource();
+            followInputRate();
+        }
+        reopenRemembered(again, label);
+        return FOXAPI_OK;
+    }
+    SlowRadio s;
+    if (!slowRadioOf(scopedSlot(), s) || s.serial != serial) { return FOXAPI_NO_CHANGE; }  // the banner this answers has gone
+    using Choice = cascade::core::RadioOpLane::Choice;
+    switch (choice) {
+        case FOXAPP_RADIO_SLOW_KEEP_WAITING:
+            if (s.open) {
+                rx().openChoice_ = Choice::KeptWaiting;
+                rx().openDeadline_ = std::chrono::steady_clock::now() + slowOpenLimit();
+            } else {
+                rx().radioOps_.keepWaiting();
+            }
+            return FOXAPI_OK;
+        case FOXAPP_RADIO_SLOW_CANCEL:
+            if (!s.open) {
+                rx().radioOps_.cancel();
+                return FOXAPI_OK;
+            }
+            {
+                rx().openChoice_ = Choice::Cancelled;
+                const cascade::gui::RememberedSource before = rx().pendingClosedRadio_;
+                const std::string label = rx().pendingClosedLabel_;
+                cascade::core::diagLogf("source: the open the user cancelled is set aside");
+                retirePendingOpen();
+                pollRadioOps();  // (the cancelled open's report, before the clock is used again)
+                // THE LAST GOOD SETTING of an open is the radio that was open before it.
+                reopenRemembered(before, label);
+            }
+            return FOXAPI_OK;
+        case FOXAPP_RADIO_SLOW_RESTART_SERVICE: {
+            if (!s.sdrplay) { return FOXAPI_UNSUPPORTED; }
+            // The radio stays as it is while Windows restarts the service (closing it here, with a call inside, would cost this process its SDRplay session);
+            // what to open again afterwards is remembered now. The restart itself is the interface's (it may raise a Windows prompt).
+            cascade::gui::RememberedSource m;
+            m.kind = "sdrplay";
+            m.nativeArgs = s.open ? rx().openArgs_ : rx().deviceArgs_;
+            m.sampleRateHz = rx().pipeline_.activeSource().sampleRateHz();
+            rx().slowRestartRadio_ = m;
+            rx().slowRestartLabel_ = s.name;
+            if (s.open) {
+                rx().openChoice_ = Choice::Restarted;
+                rx().openDeadline_ = std::chrono::steady_clock::now() + cascade::core::RadioOpLane::kRestartAllowance;
+            } else {
+                rx().radioOps_.noteRestart();
+            }
+            return FOXAPI_OK;
+        }
+        default: break;
+    }
+    return FOXAPI_OUT_OF_RANGE;
 }
 
 }  // namespace cascade::engine

@@ -555,6 +555,17 @@ public:
     // sends nothing when the parameter block is not yet live.
     static constexpr std::chrono::milliseconds kControlWait{1000};
 
+    // HOW LONG START WAITS FOR sdrplay_api_Init (CF3, 0.99.118). Init takes no
+    // timeout either, and start() runs on the engine control thread: a service
+    // that never answered it froze the pass for as long as it liked. Four
+    // seconds is under the hang watchdog's five; a healthy Init's time on a
+    // real radio has NOT been measured. On expiry the radio is given up the
+    // same way an abandoned Uninit gives it up: the call keeps its thread and
+    // the Link, and nothing of ours enters the vendor library for this device.
+    static constexpr std::chrono::milliseconds kStartWait{4000};
+    // TESTS ONLY: a shorter wait.
+    void setStartWaitForTest(std::chrono::milliseconds w) { startWaitMs_.store(w.count()); }
+
     // Not a wait: HOW LONG A CONTROL THE SERVICE HAS NOT YET ANSWERED IS
     // GIVEN TO ANSWER LATE, counted from when it was sent (0.99.50).
     //
@@ -1150,6 +1161,7 @@ private:
     std::shared_ptr<LateControl> lateControl_;  // devMutex_
     // Mirrors lateControl_ != nullptr for the two readers that must not take
     // devMutex_ to ask: read()'s drain and checkForStallFromRead.
+    std::atomic<long long> startWaitMs_{kStartWait.count()};
     std::atomic<bool> lateControlPending_{false};
     std::atomic<bool> lateControlOk_{false};
     std::atomic<long long> controlGraceExtraMs_{0};  // Keep waiting; zeroed for each late control

@@ -696,6 +696,14 @@
 //     reads as its default, as in the file). A document that is not JSON is BAD_ARGUMENT and changes nothing. The Diagnostics switch in it moves the
 //     control thread's hang-report directory (ControlThreadOptions::diagnosticsDir).
 #define FOXAPP_OP_INTERFACE_CONFIG       0x842Fu /* long text: the interface's half of the settings file, as a document (LOCAL only) */
+// THE SLOW-RADIO BANNER'S ANSWER (CF3, 0.99.118). num[0] the radio's number (1..fact.radio.max); ival[0] one of the choices below; ival[1] the serial from
+// fact.radio.N.slow (so an answer to a banner that has gone does nothing: NO_CHANGE). RESTART_SERVICE only records the choice and what to open again - the
+// restart itself is the interface's; it sends SERVICE_RESTARTED (serial not read) once the service is back. Like every FOXAPP_OP_* refused to a REMOTE session.
+#define FOXAPP_OP_RADIO_SLOW             0x8430u
+#define FOXAPP_RADIO_SLOW_KEEP_WAITING     1
+#define FOXAPP_RADIO_SLOW_CANCEL           2
+#define FOXAPP_RADIO_SLOW_RESTART_SERVICE  3
+#define FOXAPP_RADIO_SLOW_SERVICE_RESTARTED 4
 // FOXAPP_OP_SOUND_CARD_FORM's ival[1], the FIELD MASK (API 0.3 8.10): which fields the command carries. 0 (and
 // ALL) is the whole form. With a mask, the fields not named keep the engine's own values.
 #define FOXAPP_SOUND_CARD_FIELD_DEVICE   1  /* text: device and host API */

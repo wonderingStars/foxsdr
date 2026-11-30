@@ -172,7 +172,7 @@ const Row kRows[] = {
      "the SDRplay scan probe: a one-shot call into the vendor service with its own abandon bound (Recovered::SdrEnum) - NOT COVERED by this batch (a known gap)"},
     {"src/source/sdrplay_service.cpp", 1, 0, 0, 0, "",
      "the SDRplay service enumeration worker: abandoned past its bound by design (Recovered::SdrEnum) - NOT COVERED by this batch (a known gap)"},
-    {"src/source/sdrplay_source.cpp", 5, 0, 0, 0, "", R_DRIVER},   // +1: boundedVendorCallLocked's worker (ReleaseDevice, Close; 3813659b)
+    {"src/source/sdrplay_source.cpp", 6, 0, 0, 0, "", R_DRIVER},   // +1: CF3, the sdrplay_api_Init worker (kStartWait). +1: boundedVendorCallLocked's worker (ReleaseDevice, Close; 3813659b)
 
     {"src/source/soapy_enum_proc.cpp", 3, 0, 0, 0, "",
      "the SoapySDR enumeration CHILD process's pipe and wait threads: the child is contained by a process boundary and counted (Recovered::EnumChild)"},
@@ -205,4 +205,6 @@ const Row kRows[] = {
     {"src/source/fobos_source.cpp", 1, 0, 0, 0, "", R_DRIVER},
     {"src/slint/tests/test_slint_window_guard.cpp", 1, 0, 0, 0, "",
      "engine merge 12 (the window guard test): one short-lived thread that stands for another program calling SetWindowPos on the test window; the test pumps messages until it is done (10 s at most) and joins it before returning, so it is a finite test helper, not a loop that can stall"},
+    {"src/core/radio_op_lane.cpp", 1, 0, 0, 0, "",
+     "CF3: one short-lived thread per radio setting, inside one driver call. It has no heartbeat on purpose: a driver that does not answer is what the lane is for, and the lane watches it (the slow-radio banner, its report); the hang watchdog must not file it as a hang"},
 };

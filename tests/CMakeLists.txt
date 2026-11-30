@@ -1127,6 +1127,12 @@ endif()
 # and the key ends "because the interface stopped answering" - the rule
 # working, on a machine too busy for the probe to hold up its end.
 set_tests_properties(test_engine_api_transmit test_engine_api_merge PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
+# CF3: the slow-radio test holds a fake driver for real seconds (banner limits of 3 s, 5 s and 12 s calls), so it needs longer than the default.
+foreach(_slow test_radio_slow_app test_radio_slow_app_stepped test_radio_slow_app_free)
+    if(TEST ${_slow})
+        set_tests_properties(${_slow} PROPERTIES TIMEOUT 400)
+    endif()
+endforeach()
 
 # The core-formats tests (docs/feature-records/core-formats.md). test_rf64_writer WRITES MORE THAN 4 GiB for real (about 15 s idle, 60 s on a
 # loaded shared machine; it deletes the file and skips when under 12 GiB are free); test_decode_db writes a million records; test_alert_rules and
