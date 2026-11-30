@@ -133,6 +133,7 @@ export global KitEvents {
     callback page-module-run(int);
     callback page-module-grant(int, int, bool);
     callback page-module-command(int, int);
+    callback page-setup(int);            // "Set up what it needs" above a plugin's panel (setup_publish)
     callback page-module-reenable(int);
     callback page-module-keep(int, bool);
     callback page-details-go(int);
@@ -327,6 +328,7 @@ export struct PageTab {
     rows: [TableRow],
     widths: [length],
     empty-text: string,
+    setup-label: string,      // the plugin setup walkthrough's key above a panel (docs/setup-walkthrough.md); "" = the plugin has no guide
     // 4 instrument
     inst-kind: int,
     inst-title: string,
@@ -635,6 +637,12 @@ export component PageBody inherits Rectangle {
             pic-w: root.page.pic-w; pic-h: root.page.pic-h; save-enabled: root.page.save-enabled; save-note: root.page.save-note;
             pressed(x, y) => { root.picture-pressed(root.index, x, y); } save-clicked => { root.picture-save(root.index); } }
         // 3 panel
+        // the way into the plugin's setup walkthrough, above the panel where it says what is missing
+        if root.page.kind == 3 && root.page.setup-label != "" : HorizontalLayout {
+            padding-left: 10px; padding-right: 10px; padding-top: 6px; padding-bottom: 4px;
+            Key { label: root.page.setup-label; clicked => { KitEvents.page-setup(root.index); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
         if root.page.kind == 3 && !root.page.globe.active && root.page.view3d != 1 : Table { hover-needs-press: true; vertical-stretch: 1; columns: root.page.columns; rows: root.page.rows; column-widths: root.page.widths; empty-text: root.page.empty-text;
             row-pressed(r) => { root.row-pressed(root.index, r); } clicked(r) => { root.row-clicked(root.index, r); } column-resized(c, w) => { root.column-resized(root.index, c, w); } }
         // 3 panel, the Survey Engine's: the same table behind a VIEW toggle, or the occupancy surface (scene3d_views.slint)

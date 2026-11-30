@@ -1,0 +1,30 @@
+#! frames=900 size=1400x1000 plugins=dmr-monitor,freedv-rx,dab,screen-recorder open=module:dmr-monitor-0.9.3-abi3-win-x64.dll config=setup-walkthrough-profile.json platform=windows FOXSDR_FILE_PICK=fixtures/setup-saved-web-page.dll
+# setup-walkthrough (docs/setup-walkthrough.md): the plugin setup walkthrough from a fitted module's page, with the PUBLISHED DMR Monitor module (SKIP when the
+# plugin folder does not hold the four modules). The profile is a scratch one at volume 0; the run is bounded, so no page and no folder is opened and the
+# file dialog is the FOXSDR_FILE_PICK seam: here a saved web page under a library's name, which must be refused and saved nowhere.
+150 state setup.modules == 4
+state setup.open == "0"
++1 click "Set up what it needs"
++10 state setup.open == "1"
+state setup.plugin == "dmr-monitor"
+state setup.step == 1
++5 shot "setup-1-what.png"
++1 click "Next"
++5 state setup.step == 2
++3 shot "setup-2-get.png"
++1 click "Open the download page"
++5 state setup.opened == "page"
++1 click "Next"
++5 state setup.step == 3
++3 shot "setup-3-place.png"
++1 click "Choose the file..."
++10 state setup.choice == "wrong-file"
++3 shot "setup-3-refused.png"
++1 click "Next"
++10 state setup.step == 4
++3 state setup.result == "not-found"
++3 shot "setup-4-fail.png"
++1 click "Back"
++5 state setup.step == 3
++1 click "Close guide"
++5 state setup.open == "0"

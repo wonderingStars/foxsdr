@@ -1,0 +1,16 @@
+#! frames=700 size=1400x1000 plugins=dmr-monitor,freedv-rx,dab,screen-recorder open=module:screen-recorder-0.1.0-abi3-win-x64.dll config=setup-walkthrough-profile.json platform=windows
+# setup-walkthrough-ready (docs/setup-walkthrough.md): a need this PC meets (Windows' own Media Foundation) reads PASS, with the PUBLISHED screen recorder
+# module (SKIP when the plugin folder does not hold the four modules). A Windows N edition would read FAIL here, rightly.
+150 state setup.modules == 4
++1 click "Set up what it needs"
++10 state setup.open == "1"
+state setup.plugin == "screen-recorder"
+state setup.state.0 == "Ready"
++1 click "Next"
++3 click "Next"
++3 click "Next"
++10 state setup.step == 4
++3 state setup.result == "ready"
++3 shot "setup-4-pass.png"
++1 click "Done"
++5 state setup.open == "0"

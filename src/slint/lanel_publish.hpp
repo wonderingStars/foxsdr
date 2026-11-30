@@ -12,6 +12,8 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <slint.h>
 
@@ -38,6 +40,9 @@ public:
         std::function<SubmitOutcome(const FoxCommand&, std::uint32_t radio, const std::string* longText)> submit;
         std::function<int()> selectedRadio;       // 1-based
         std::function<int()> radioCount;          // how many radios are open
+        // the plugin setup walkthrough (docs/setup-walkthrough.md): the fitted modules that have a guide (module file, name), and the way into one. Empty = no list.
+        std::function<std::vector<std::pair<std::string, std::string>>()> setupModules;
+        std::function<void(const std::string& moduleFile)> openSetup;
     };
     explicit LaneLPublisher(Env env);
     ~LaneLPublisher();

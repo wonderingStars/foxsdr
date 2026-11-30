@@ -1,0 +1,51 @@
+// setup_guide.slint - THE PLUGIN SETUP WALKTHROUGH (docs/setup-walkthrough.md): the global the host fills (setup_publish.cpp) and the body of its sheet.
+// The rows are lane K's row panel (system_bank.slint KPanel), so a step added or changed costs C++ and no .slint recompile. Labels arrive translated;
+// the few words this file draws itself are @tr.
+//
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import { Theme } from "theme.slint";
+import { Key } from "keys.slint";
+import { KRow, KPanel } from "system_bank.slint";
+
+export global SetupGuide {
+    in-out property <bool> open;
+    in property <string> title;
+    in property <string> step-line;          // "Step 2 of 4: Where to get it"; "" on the list of a plugin's needs
+    in property <[KRow]> rows;
+    in property <bool> back-shown;
+    in property <bool> next-shown;
+    in property <string> next-label;
+    callback act(string, string);            // "back", "next", "close", or a row's id
+}
+
+export component SetupGuideBody inherits VerticalLayout {
+    spacing: 10px;
+    if SetupGuide.step-line != "" : Text {
+        text: SetupGuide.step-line;
+        color: Theme.dim;
+        font-family: Theme.font-ui;
+        font-size: Theme.font-small;
+        wrap: word-wrap;
+        accessible-role: text;
+    }
+    scroller := Flickable {
+        height: min(460px, rows-panel.preferred-height);
+        viewport-height: rows-panel.preferred-height;
+        rows-panel := KPanel {
+            width: scroller.width - 8px;
+            rows: SetupGuide.rows;
+            act(id, t) => { SetupGuide.act(id, t); }
+        }
+        // a new step starts at its top
+        property <string> step: SetupGuide.step-line;
+        changed step => { self.viewport-y = 0px; }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        if SetupGuide.back-shown : Key { label: @tr("Back"); clicked => { SetupGuide.act("back", ""); } }   // not-translated: the host's action id
+        Rectangle { horizontal-stretch: 1; }
+        // "Close guide", not "Close": the window's own close control carries that name, and one name must mean one thing to a screen reader
+        Key { label: @tr("Close guide"); clicked => { SetupGuide.act("close", ""); } }   // not-translated: the host's action id
+        if SetupGuide.next-shown : Key { label: SetupGuide.next-label; on: true; clicked => { SetupGuide.act("next", ""); } }   // not-translated: the host's action id
+    }
+}

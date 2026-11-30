@@ -1,0 +1,22 @@
+#! frames=900 size=1400x1000 plugins=sid-monitor open=module:sid-monitor-0.1.1-abi3-win-x64.dll config=setup-walkthrough-profile.json platform=windows
+# setup-walkthrough-settings (docs/setup-walkthrough.md section 4): a SETTINGS guide, end to end through the real window and engine, with the PUBLISHED SID monitor
+# module (SKIP when the plugin folder does not hold it). The check FAILS on an untouched plugin and names what is missing; what is typed and ticked in the
+# walkthrough is saved through the engine into the plugin's own settings; the check then PASSES.
+150 state setup.modules == 1
++1 click "Set up what it needs"
++10 state setup.open == "1"
+state setup.plugin == "sid-monitor"
+state setup.result == "not-set"
++1 click "Next"
++3 click "Next"
++5 state setup.step == 3
++1 type "Carriers (kHz, a name each)" "24.0 Alpha, 19.8 Bravo"
++3 key enter
++20 click "Monitor on"
++20 shot "setup-settings-3-set.png"
++1 click "Next"
++30 state setup.step == 4
+state setup.result == "ready"
++3 shot "setup-settings-4-pass.png"
++1 click "Close guide"
++5 state setup.open == "0"
