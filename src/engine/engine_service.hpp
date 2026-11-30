@@ -260,6 +260,7 @@ private:
     void setAsideDamaged();
     void noteRecovery(const cascade::core::ConfigStore::LoadReport& report);
     void leaveUnseenAlone();
+    void keepUnwritten(const char* why);
     void saveNow();
     void requestSave(const cascade::core::AppConfig& cfg);
     void pollWriter();

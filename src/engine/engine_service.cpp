@@ -298,9 +298,14 @@ void EngineService::noteRecovery(const cascade::core::ConfigStore::LoadReport& r
                              report.unreadableCopies);
 }
 
-void EngineService::leaveUnseenAlone() {
-    writer_.forbidWrites("config: not saved - the settings file could not be looked at when this run started");
+// THE FILE STAYS AS IT IS: this run's writer writes nothing, and the handled fault is counted. One place for both reasons.
+void EngineService::keepUnwritten(const char* why) {
+    writer_.forbidWrites(why);
     cascade::core::health::noteRecovered(cascade::core::health::Recovered::FileKept);
+}
+
+void EngineService::leaveUnseenAlone() {
+    keepUnwritten("config: not saved - the settings file could not be looked at when this run started");
     cascade::core::diagWarnf("settings: the settings file could not be looked at, so nothing will be saved over it in this session");
     std::fprintf(stderr, "%s: the settings file could not be looked at, so nothing will be saved over it in this run\n", options_.label.c_str());
 }
@@ -322,8 +327,7 @@ void EngineService::setAsideDamaged() {
         case cascade::core::SetAsideResult::Outcome::CouldNotKeep:
             break;
     }
-    writer_.forbidWrites("config: not saved - the damaged settings file could not be kept aside");
-    cascade::core::health::noteRecovered(cascade::core::health::Recovered::FileKept);
+    keepUnwritten("config: not saved - the damaged settings file could not be kept aside");
     cascade::core::diagWarnf(
         "settings: a damaged file (%llu bytes) could not be kept aside, so nothing will be saved over it in this session", bytes);
     std::fprintf(stderr, "%s: the damaged settings file could not be kept aside, so nothing will be saved over it in this run\n",
