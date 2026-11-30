@@ -106,7 +106,7 @@ public:
     // how long each wait may be (seconds)
     static constexpr double kRadioWaitS = 10.0;    // for a radio to be listed
     static constexpr double kAskScanAfterS = 0.5;  // ask for a device scan if none is listed yet
-    static constexpr double kOpenWaitS = 15.0;
+    static constexpr double kOpenWaitS = 25.0;     // a busy computer has taken 15 s; a failed open is seen at once (the opening flag drops)
     static constexpr double kRateWaitS = 1.5;      // a rate not in force by then was refused
     static constexpr double kSettleS = 0.2;        // after the radio reaches a centre
     static constexpr double kStepWaitS = 1.5;      // a step that gives no frame is left out

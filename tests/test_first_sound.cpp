@@ -270,6 +270,25 @@ void testAFailedOpenIsLeftToTheProgramsOwnWords() {
     CHECK(!logged(r, "centre") && !logged(r, "wfm"));
 }
 
+// A SLOW OPEN IS WAITED FOR. On a busy computer the engine has taken 15 s to have a radio open (seen in the end-to-end test, whose radio itself opens in 0.6 s), and a
+// real one can wait behind a driver scan. Giving up would leave a radio open on whatever it opened on, in silence.
+void testASlowOpenIsWaitedFor() {
+    Radio r;
+    r.openTicks = 30 * 20;  // twenty seconds
+    r.air = {{95.8e6, -48.0, 80000.0}};
+    fsn::Controller c;
+    drive(c, r, 60.0);
+    CHECK(c.result() == fsn::Result::Playing);
+    CHECK_NEAR(r.tuned, 95.8e6, 1.0);
+    // ...but not for ever
+    Radio never;
+    never.openTicks = 30 * 120;
+    fsn::Controller c2;
+    const double took = drive(c2, never, 60.0);
+    CHECK(c2.result() == fsn::Result::OpenFailed);
+    CHECK(took < 28.0);
+}
+
 void testThePersonWins() {
     // they tune during the look: it lets go and does not tune back
     Radio r;
@@ -362,6 +381,7 @@ int main(int argc, char** argv) {
     testARefusedRateFallsBack();
     testNoRadioDoesNothing();
     testAFailedOpenIsLeftToTheProgramsOwnWords();
+    testASlowOpenIsWaitedFor();
     testThePersonWins();
     testAStoppedReceiverIsStartedAndSlowStepsStayInBudget();
     CHECK(argc > 1);
