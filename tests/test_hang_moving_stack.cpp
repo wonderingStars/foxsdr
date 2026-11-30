@@ -101,7 +101,18 @@ __declspec(noinline) void writeRatesOverTheStack(Stage& s) {
 }
 
 __declspec(noinline) void stalledOuter(Stage& s, std::size_t allocaBytes) {
+    // 4 KiB of this frame's own, so that everything BELOW it lies well under the frame the pattern is later written from.
+    volatile char spacer[4096];
+    for (std::size_t i = 0; i < sizeof(spacer); i += 64) { spacer[i] = static_cast<char>(i); }
     allocaThenPark(s, allocaBytes);
+    g_sink = g_sink + static_cast<std::uint64_t>(spacer[128]);
+}
+
+// ...and the pattern is written by a call made from ONE LEVEL UP, after stalledOuter has returned: its array covers every frame the thread was waiting in, return
+// addresses, saved registers and frame pointer included. (Called from stalledOuter itself, the second call's own return address and saved registers landed in the very
+// slots the first had used, and an unwind of the LIVE stack still read plausible values there: the register rebasing below it went untested.)
+__declspec(noinline) void stalledThenOverwrite(Stage& s, std::size_t allocaBytes) {
+    stalledOuter(s, allocaBytes);
     writeRatesOverTheStack(s);
     g_sink = g_sink + 1;
 }
@@ -268,7 +279,7 @@ int main() {
 
     // 1. A thread that stays put: the three functions it waits under are in the stack (the control for everything below).
     {
-        const Capture c = captureOne("still", Move::Nothing, [](hangstack::Stage& s) { hangstack::stalledOuter(s, 512); });
+        const Capture c = captureOne("still", Move::Nothing, [](hangstack::Stage& s) { hangstack::stalledThenOverwrite(s, 512); });
         printFrames("still", c.frames);
         CHECK(framesIn(c.frames, park) == 1);
         CHECK(framesIn(c.frames, middle) == 1);
@@ -279,7 +290,7 @@ int main() {
 
     // 2. THE FIELD CASE: the thread leaves its wait and writes the RX888's rates over its own stack between the register read and the unwind.
     {
-        const Capture c = captureOne("moved", Move::AfterRegisters, [](hangstack::Stage& s) { hangstack::stalledOuter(s, 512); });
+        const Capture c = captureOne("moved", Move::AfterRegisters, [](hangstack::Stage& s) { hangstack::stalledThenOverwrite(s, 512); });
         printFrames("moved", c.frames);
         CHECK(bareAddresses(c.frames) == 0);
         CHECK(framesIn(c.frames, park) == 1);
@@ -294,12 +305,12 @@ int main() {
     // 2b. THE HEADER'S WORDS ARE FROM THE SAME INSTANT AS THE STACK. The thread went on to the step `workers` (and the frame scope `recorder`) after its registers
     //     were read: a window report still says the frame scope it was stuck in, and a control report the pass step it was stuck in - not where it got to afterwards.
     {
-        const Capture c = captureOne("moved-window", Move::AfterRegisters, [](hangstack::Stage& s) { hangstack::stalledOuter(s, 512); });
+        const Capture c = captureOne("moved-window", Move::AfterRegisters, [](hangstack::Stage& s) { hangstack::stalledThenOverwrite(s, 512); });
         CHECK(c.report.find("\nframe-scope: rail\n") != std::string::npos);
         CHECK(c.report.find("\nframe-scope: recorder\n") == std::string::npos);
     }
     {
-        const Capture c = captureOne("moved-control", Move::AfterRegisters, [](hangstack::Stage& s) { hangstack::stalledOuter(s, 512); },
+        const Capture c = captureOne("moved-control", Move::AfterRegisters, [](hangstack::Stage& s) { hangstack::stalledThenOverwrite(s, 512); },
                                      HangWatchdog::Role::Control);
         CHECK(c.report.find("\npass-phase: remote\n") != std::string::npos);
         CHECK(c.report.find("\npass-phase: workers\n") == std::string::npos);
@@ -313,7 +324,7 @@ int main() {
 
     // 3. A stall that was already over when the registers were read: the report says so.
     {
-        const Capture c = captureOne("beaten", Move::BeatBeforeRegisters, [](hangstack::Stage& s) { hangstack::stalledOuter(s, 512); });
+        const Capture c = captureOne("beaten", Move::BeatBeforeRegisters, [](hangstack::Stage& s) { hangstack::stalledThenOverwrite(s, 512); });
         CHECK(c.report.find("beat again before its registers were read: yes") != std::string::npos);
         CHECK(c.report.find("beat again before its registers were read: no") == std::string::npos);
         CHECK(framesIn(c.frames, outer) == 1);
@@ -354,7 +365,7 @@ int main() {
                 w.start(dir.string(), 800);
                 stalled = std::thread([&] {
                     w.heartbeat();
-                    hangstack::stalledOuter(stage, 512);
+                    hangstack::stalledThenOverwrite(stage, 512);
                 });
                 CHECK(::WaitForSingleObject(stage.parked, 10000) == WAIT_OBJECT_0);
                 // (a ceiling for a loaded machine; a writer that waited for the file's lock would not be whole at any ceiling, with the lock held here)
