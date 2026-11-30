@@ -6,6 +6,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/tx_key_rules.hpp"
 
+#include "core/i18n.hpp"
+#include "core/utf8_text.hpp"  // formatUtf8: a translated sentence cut on a character
+
 #include <algorithm>
 #include <utility>
 
@@ -30,6 +33,8 @@ TxKeyTimers TxKeyTimers::shortened() const {
 }
 
 TxKeyRules::TxKeyRules(TxKeyTimers timers) : t_(timers.shortened()) {}
+
+void TxKeyRules::setPttTimeoutMs(std::int64_t ms) { pttTimeoutMs_ = std::clamp<std::int64_t>(ms, kPttTimeoutMinMs, kPttTimeoutMaxMs); }
 
 std::int64_t TxKeyRules::holdRemainingMs(std::int64_t now) const {
     return holdUntilMs_ != 0 ? std::max<std::int64_t>(0, holdUntilMs_ - now) : 0;
@@ -97,6 +102,7 @@ TxKeyAnswer TxKeyRules::key(const TxKeySender& s, bool latch, bool on, bool txOp
     if (!on) {
         // RULE 6: anyone with the grant may OPEN the key - never the unsafe
         // direction. A PTT 0 ends the hold; a LATCH 0 ends the latch.
+        if (!latch) { pttMustRelease_.erase(s.session); }   // rule 9: this session has let go
         if (!latch && holdUntilMs_ != 0) { holdUntilMs_ = 0; }
         if (latch) {
             if (latched_) {
@@ -149,6 +155,12 @@ TxKeyAnswer TxKeyRules::key(const TxKeySender& s, bool latch, bool on, bool txOp
         a.message = "the local operator has not given consent to remote transmit";
         return a;
     }
+    if (!latch && pttMustRelease_.count(s.session) != 0) {
+        // RULE 9: the hand that was timed out is still on the key.
+        a.status = FOXAPI_DENIED;
+        a.message = pttMustReleaseWhy_;
+        return a;
+    }
     if (latch && latched_) {
         // RULE 2: a re-latch changes nothing; the ORIGINAL deadline stands.
         a.status = FOXAPI_NO_CHANGE;
@@ -180,6 +192,7 @@ TxKeyAnswer TxKeyRules::key(const TxKeySender& s, bool latch, bool on, bool txOp
     ownerRemote_ = s.remote;
     ownerPrincipal_ = s.principal;
     if (!latch) {
+        if (holdUntilMs_ == 0) { pttSinceMs_ = now; }   // rule 9: a new press; a re-assertion does not move it
         holdUntilMs_ = now + t_.pttHoldMs;  // RULE 1: a hold, never a switch
     } else {
         latched_ = true;
@@ -206,6 +219,7 @@ TxKeyAnswer TxKeyRules::arm(const TxKeySender& s, bool on, std::int64_t now) {
 
 void TxKeyRules::sessionGone(std::uint64_t session, bool detached, std::int64_t now) {
     for (auto& m : marks_) { m.second.exempt.erase(session); }
+    pttMustRelease_.erase(session);   // rule 9: session numbers are not reused, and a gone session holds no key
     if (keyOwner_ == session) {
         unkey(detached ? "the login of the interface holding the key was revoked"
                        : "the interface holding the key closed its session",
@@ -236,6 +250,17 @@ void TxKeyRules::tick(std::int64_t now, const Sessions& sessions) {
         }
         ++changes_;
     }
+    if (holdUntilMs_ != 0 && now - pttSinceMs_ >= pttTimeoutMs_) {
+        // RULE 9: however faithfully it is re-asserted. The whole key goes (a latch under the PTT with it, marked as any engine-side end marks it), and
+        // this session's PTT is refused until it has let go.
+        char why[256];
+        formatUtf8(why, sizeof(why), cascade::i18n::tr("time-out: the PTT was held for %d seconds, so it was released: let go and press it again"),
+                   static_cast<int>(pttTimeoutMs_ / 1000));
+        pttMustRelease_.insert(keyOwner_);
+        pttMustReleaseWhy_ = why;
+        unkey(why, now);
+        return;
+    }
     if (latched_ && now >= latchUntilMs_) {
         unkey("the latch timed out", now);  // marks the owner, as every engine-side end does
         return;
@@ -261,7 +286,13 @@ std::string TxKeyRules::stateText() const {
         for (std::uint64_t id : kv.second.exempt) { s += std::to_string(id) + ","; }
         s += ") ";
     }
-    return s + "}";
+    s += "}";
+    if (!pttMustRelease_.empty()) {
+        s += " pttMustRelease=(";
+        for (std::uint64_t id : pttMustRelease_) { s += std::to_string(id) + ","; }
+        s += ")";
+    }
+    return s;
 }
 
 }  // namespace cascade::core

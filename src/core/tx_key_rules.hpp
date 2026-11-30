@@ -46,6 +46,14 @@
 //      (the engine calls endKey), and is never restored from configuration
 //      (nothing here is persisted).
 //
+// AND ONE OF THE PRODUCT'S OWN (lane E14, 2026-11-30; the reference engine has none):
+//   9. A HELD PTT HAS A TIME-OUT. Re-assertions keep a PTT for as long as they
+//      go on, so a stuck key, a jammed mouse or a script kept a carrier up for
+//      ever. One press may last pttTimeoutMs() - 180 s unless set otherwise,
+//      never below 10 s or above 600 s, and nothing switches it off. When it
+//      ends the key, that session's PTT is refused until it has LET GO (sent
+//      TX_PTT 0); silence is not letting go. The latch keeps its own 60 s.
+//
 // THREADING. One thread: the one that runs the engine's control pass (the
 // engine's control thread; the window's frame while it still pumps the engine
 // itself). Nothing here locks.
@@ -77,6 +85,11 @@ struct TxKeyTimers {
     TxKeyTimers shortened() const;
 };
 
+// The held PTT's time-out (rule 9). Plain milliseconds: nothing waits on them.
+inline constexpr std::int64_t kPttTimeoutMinMs = 10000;
+inline constexpr std::int64_t kPttTimeoutDefaultMs = 180000;
+inline constexpr std::int64_t kPttTimeoutMaxMs = 600000;
+
 // Who sent a key command, as the rules need to know it.
 struct TxKeySender {
     std::uint64_t session = 0;
@@ -97,6 +110,10 @@ public:
     explicit TxKeyRules(TxKeyTimers timers = TxKeyTimers{});
 
     const TxKeyTimers& timers() const { return t_; }
+
+    // Rule 9's setting, held inside [kPttTimeoutMinMs, kPttTimeoutMaxMs] whatever is asked: there is no "off". Applies to a PTT already held.
+    void setPttTimeoutMs(std::int64_t ms);
+    std::int64_t pttTimeoutMs() const { return pttTimeoutMs_; }
 
     // --- the commands ----------------------------------------------------------
     // TX_PTT (latch false) or TX_LATCH (latch true). `txOpen`: a transmitter
@@ -165,6 +182,11 @@ private:
     std::string ownerPrincipal_;
     std::uint64_t remoteArmedBy_ = 0;
     std::int64_t holdUntilMs_ = 0;
+    // Rule 9: when the PTT now held was pressed (meaningful while holdUntilMs_ != 0), and the sessions that must let go before their PTT keys again.
+    std::int64_t pttSinceMs_ = 0;
+    std::int64_t pttTimeoutMs_ = kPttTimeoutDefaultMs;
+    std::set<std::uint64_t> pttMustRelease_;
+    std::string pttMustReleaseWhy_;
     bool latched_ = false;
     std::int64_t latchUntilMs_ = 0;
     struct Mark {

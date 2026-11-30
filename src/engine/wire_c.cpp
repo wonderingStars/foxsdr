@@ -140,6 +140,8 @@ constexpr Spec kSpecs[] = {
     {"listing.lon", Kind::Text, 0, 24, "", ""},
     {"listing.max_clients", Kind::Int, 1, 1000, "1", ""},       // the listener limit the listing states
     {"listing.bands", Kind::Text, 0, 2000, "", ""},             // "name;centre MHz;sample rate MHz", one per line or separated by |, at most 32
+    // --- transmit (lane E14, 2026-11-30) ---
+    {"tx.ptt_timeout_s", Kind::Int, 10, 600, "180", ""},        // how long one held PTT may last, in seconds; the range has no "off" (core/tx_key_rules.hpp rule 9)
 };
 constexpr std::size_t kSpecCount = sizeof(kSpecs) / sizeof(kSpecs[0]);
 

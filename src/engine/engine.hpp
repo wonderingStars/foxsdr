@@ -3438,6 +3438,7 @@ private:
     std::unique_ptr<cascade::engine::wirec::State> wireC_;
     std::mutex wireCMutex_;
     std::uint64_t wireCVersion_ = 1;
+    std::uint64_t txSettingsSeen_ = 0;   // the settings' version the transmit settings were last read at (pumpWireC)
     std::string wireCFolderForTest_;   // TESTS ONLY (through the friend): the folder wirec.json lives in, instead of the per-user one
     // wire-c end
     void loadMacros();

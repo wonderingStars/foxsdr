@@ -877,6 +877,9 @@ public:
         radioFeeds_[slot] = RadioFeed{};
     }
 
+    // The setting "tx.ptt_timeout_s", handed over by the pass when the settings change (core/tx_key_rules.hpp rule 9 holds it inside its range).
+    void setPttTimeoutMs(std::int64_t ms) { rules_.setPttTimeoutMs(ms); }
+
     void endKeyFromEngine(const char* why) {
         noteKeyTouch();
         rules_.endKey(why, steadyMs());
@@ -2336,7 +2339,9 @@ void ApiHostImpl::applyTestHook(const Pending& p, FoxCommandResult& r, const std
         // Test seam: the key rules as a fresh engine has them (no key, no
         // latch, no mark, no consent), so one engine can run many cases that
         // must each start clean (test_engine_api_merge).
+        const std::int64_t pttTimeout = rules_.pttTimeoutMs();   // (the operator's setting is not part of the key's state)
         rules_ = cascade::core::TxKeyRules(timersFrom(opt_));
+        rules_.setPttTimeoutMs(pttTimeout);
         keyOwner_.store(0);
         lastPassFaulted_ = false;
     } else if (key == "test.fault") {
@@ -3617,6 +3622,7 @@ FoxSession* ApiHost::openInternalSession(InternalKind kind, const std::string& l
     }
 }
 void ApiHost::endKeyFromEngine(const char* why) { impl_->endKeyFromEngine(why); }
+void ApiHost::setPttTimeoutMs(std::int64_t ms) { impl_->setPttTimeoutMs(ms); }
 void ApiHost::radioClosed(std::size_t slot) { impl_->radioClosed(slot); }
 void ApiHost::takeDecoderLines(const std::deque<cascade::core::DecodedLine>& log, std::uint64_t total) {
     impl_->takeDecoderLines(log, total);

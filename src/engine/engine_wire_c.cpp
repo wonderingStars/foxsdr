@@ -517,6 +517,11 @@ void Engine::pumpWireC() {
         p.startSampler();
         p.startResumeWatch();
     }
+    // TRANSMIT: how long one held PTT may last. Read only when the settings have changed (get() builds a string).
+    if (const std::uint64_t v = s.settings().version(); v != txSettingsSeen_) {
+        txSettingsSeen_ = v;
+        api_->setPttTimeoutMs(s.settings().getInt("tx.ptt_timeout_s") * 1000);
+    }
     pluginApi_->setSymbolRate(s.settings().getReal("sig.symbol_rate"));   // the user's symbol rate for the plugins that ask (plugin_abi.h symbol_rate)
     const std::string mode = s.settings().get("perf.mode");
     p.setPerfMode(mode == "on" ? cascade::core::sys::EffectsMode::On : mode == "off" ? cascade::core::sys::EffectsMode::Off : cascade::core::sys::EffectsMode::Auto);
