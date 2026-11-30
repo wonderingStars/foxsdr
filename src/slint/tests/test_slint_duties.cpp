@@ -1818,6 +1818,22 @@ int main() {
         d.updateSettingChanged();
         CHECK(!d.featureAllowed("tour"));
     }
+    {
+        // the tick switched off while the check is STILL OUT: its answer arrives all the same, and must allow nothing
+        FakeWorld w;
+        HostDuties d(w, [] {});
+        w.facts["fact.config.interface"] = interfaceDoc(true, true);
+        d.start(interactive());
+        core::AppConfig half = d.interfaceHalf();
+        half.updateCheckEnabled = false;
+        (void)d.saveInterfaceHalf(half);
+        d.updateSettingChanged();
+        w.checkReady = true;
+        w.checkOutcome.ok = true;
+        w.checkOutcome.info = newerInfo();
+        d.poll({});
+        CHECK(!d.featureAllowed("tour"));
+    }
 
     // ---- window gaps, lane 1: the Microsoft Store banner ----
     {
