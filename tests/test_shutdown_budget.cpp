@@ -412,6 +412,9 @@ struct KnownWait {
 };
 
 const KnownWait kKnownWaits[] = {
+    {"src/engine/engine.hpp", "kSdrPlayListingWait", 0,
+     "how long the control thread waits for the SDRplay half of a native listing before it lists without it (CF3). Spent by a listing, which nothing on the "
+     "stop or quit path asks for"},
     {"src/source/sdrplay_source.hpp", "kStartWait", 0,
      "how long start() waits for sdrplay_api_Init before ABANDONING the worker it ran it on (CF3). Spent by a start of the receiver, never on the teardown "
      "path: nothing in a stop or a close calls Init"},

@@ -1148,6 +1148,18 @@ std::vector<NativeDeviceInfo> enumerateSdrPlayWith(const abi::Api& api) {
         setEnumerationSkip(sdrPlaySessionLostSentence());
         return {};
     }
+    // NO LIBRARY, NOTHING TO ASK, SO NOTHING TO WAIT FOR (CF3): no worker, no
+    // peek at the session lock and no hold-off. Without this a PC that has no
+    // SDRplay API at all started a worker for every listing, and was told "the
+    // service did not answer" whenever an earlier worker had been abandoned
+    // (the 0.99.117 listing freeze: "sdrplay_api.dll not found", and 30 s later
+    // an enumeration abandoned after 3 s).
+    if (!api.resolved) {
+        const std::string why = sdrPlayApiAdvice(false, 0.0f);
+        core::diagLogf("source: SDRplay enumeration skipped - %s", why.c_str());
+        setEnumerationSkip(why);
+        return {};
+    }
     // ...AND A CONTROL STILL WAITING FOR ITS ANSWER (0.99.50): a worker of
     // ours is inside the service, so a scan now would queue behind it on the
     // GUI thread. Held, without a vendor call, until the answer or the grace.

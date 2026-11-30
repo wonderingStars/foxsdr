@@ -461,6 +461,8 @@ private:
         void (*nativeScanDetail)(NativeScanResult& out);
         // The slow-open banner's limit in milliseconds, for a test that cannot wait ten seconds; 0 is the product's (RadioOpLane::kOpenLimit).
         int openSlowLimitMs = 0;
+        // Stands in for the SDRplay half of a native listing (source::enumerateSdrPlay); with nativeScan set, its rows are added to that list.
+        std::vector<cascade::source::NativeDeviceInfo> (*sdrPlayList)() = nullptr;
         // Stands in for the four diagnostics a scan that found nothing reads (API 0.3 8.10). Set together with
         // soapyScan or alone; with soapyScan set and this null the engine reads NONE of them (a hermetic engine
         // never calls into the runtime).
@@ -1267,7 +1269,21 @@ private:
     // Re-reads nativeDevices_ and nativeUnbound_ from the transport. Cheap,
     // ungated and safe at any time - see nativeDevices_ for why a native
     // enumeration is nothing like a Soapy scan.
-    void scanNative();
+    // `waitForSdrPlay`: a start-up restore of an SDRplay radio, which needs its row before it goes on, waits for the SDRplay half to answer.
+    void scanNative(bool waitForSdrPlay = false);
+    // THE SDRPLAY HALF OF A NATIVE LISTING IS ON ITS OWN THREAD (CF3, engine_radio_ops.cpp). It asks the SDRplay service, which the driver gives three seconds;
+    // the control thread waits at most this long for it, then lists with what the last answer showed, and composes the list again when the answer lands.
+    static constexpr std::chrono::milliseconds kSdrPlayListingWait{500};
+    std::vector<cascade::source::NativeDeviceInfo> sdrPlayRowsForScan(bool waitForAnswer);
+    void pumpSdrPlayListing();
+    struct SdrPlayListing {
+        std::mutex mutex;
+        std::condition_variable cv;
+        bool done = false;
+        std::vector<cascade::source::NativeDeviceInfo> rows;
+    };
+    std::shared_ptr<SdrPlayListing> sdrPlayListing_;  // the one that has not been taken yet
+    std::vector<cascade::source::NativeDeviceInfo> sdrPlayLastListed_;
 
     // WHERE EACH FAMILY'S ROWS START IN THE SOURCE COMBO. Row 0 is the
     // generator, row 1 the IQ file and row 2 the sound card; the native radios

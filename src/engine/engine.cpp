@@ -1815,6 +1815,7 @@ void Engine::scanSoapy(bool userRefresh) {
 
 void Engine::pollSourceAsync() {
     constexpr auto kNoWait = std::chrono::seconds(0);
+    pumpSdrPlayListing();   // (CF3: the SDRplay half of a native listing, when it answers after the listing)
 
     if (soapyScanPending_ && soapyScanFuture_.valid() &&
         soapyScanFuture_.wait_for(kNoWait) == std::future_status::ready) {
@@ -3097,7 +3098,7 @@ std::unique_ptr<cascade::source::DeviceSource> Engine::makeDeviceSource(
     return nullptr;
 }
 
-void Engine::scanNative() {
+void Engine::scanNative(bool waitForSdrPlay) {
     // SAID, once per walk, so a log shows when the native radios were listed -
     // and tests/test_main_view that showing the patch view lists none.
     cascade::core::diagLogf("source: listing native radios");
@@ -3141,6 +3142,9 @@ void Engine::scanNative() {
         // selection is followed exactly as after a real scan, so a test can
         // move rows under it.
         nativeDevices_ = testHooks_.nativeScan();
+        if (testHooks_.sdrPlayList != nullptr) {
+            for (cascade::source::NativeDeviceInfo& d : sdrPlayRowsForScan(waitForSdrPlay)) { nativeDevices_.push_back(std::move(d)); }
+        }
         // Published like a real scan's, so a test that drives the Soapy
         // Mirics rule through the window sees the rows it listed.
         cascade::source::sdrPlayPublishNativeRows(nativeDevices_);
@@ -3195,7 +3199,7 @@ void Engine::scanNative() {
     // others. On a machine with no SDRplay install it costs one failed
     // LoadLibrary, cached for the life of the process.
     const std::size_t beforeSdrPlay = nativeDevices_.size();
-    for (cascade::source::NativeDeviceInfo& d : cascade::source::enumerateSdrPlay()) {
+    for (cascade::source::NativeDeviceInfo& d : sdrPlayRowsForScan(waitForSdrPlay)) {
         sdrPlaySeenLabels_[d.args] = d.label;
         nativeDevices_.push_back(std::move(d));
     }
@@ -11199,7 +11203,7 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
         // nothing has drawn a frame yet. It costs a SetupAPI walk and opens
         // nothing (scanNative), so it is safe here where the Soapy scan
         // deliberately is not.
-        scanNative();
+        scanNative(/*waitForSdrPlay=*/cfg.sourceKind == "sdrplay");  // (an SDRplay radio's restore needs its row: CF3)
         std::string kind = cfg.sourceKind;
         std::string args = (kind == "soapy") ? cfg.soapyArgs : cfg.nativeArgs;
         std::string fallbackSoapyArgs;

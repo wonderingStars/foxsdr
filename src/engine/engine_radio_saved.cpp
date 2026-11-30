@@ -180,7 +180,7 @@ void Engine::restoreExtraRadioDevice(const std::string& kind, const std::string&
     }
     // The first radio's start-up restore (applyConfig, the device branch), for the radio this thread has selected. The prefer-native rule is not applied: this
     // file is written by a build that knows the native drivers.
-    if (kind != "soapy") { scanNative(); }
+    if (kind != "soapy") { scanNative(/*waitForSdrPlay=*/kind == "sdrplay"); }
     rx().deviceAntenna_ = antenna;
     journalOpenStart(kind, args, cascade::core::radioreport::Trigger::StartupRestore, rateHz);   // on disk BEFORE the driver is called
     const auto restoreBegan = std::chrono::steady_clock::now();

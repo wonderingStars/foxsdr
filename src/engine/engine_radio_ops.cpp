@@ -7,7 +7,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "engine/engine.hpp"
 
+#include <condition_variable>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <string>
 #include <utility>
 
@@ -109,6 +112,54 @@ bool Engine::radioSetRate(double hz, bool explicitRequest, std::function<void(bo
     const bool answered = radioCall(std::move(rc));
     controlWatchdog_.heartbeat();
     return answered;
+}
+
+// ---- the SDRplay half of a native listing -------------------------------------------------------------------------------------------------------------
+std::vector<cascade::source::NativeDeviceInfo> Engine::sdrPlayRowsForScan(bool waitForAnswer) {
+    bool started = false;
+    if (sdrPlayListing_ == nullptr) {
+        sdrPlayListing_ = std::make_shared<SdrPlayListing>();
+        started = true;
+        const auto list = testHooks_.sdrPlayList != nullptr ? testHooks_.sdrPlayList : &cascade::source::enumerateSdrPlay;
+        // The worker owns the listing: it may outlive the engine (the driver bounds its own wait, and abandons a call that never returns).
+        std::thread([job = sdrPlayListing_, list]() {
+            std::vector<cascade::source::NativeDeviceInfo> rows;
+            try {
+                rows = list();
+            } catch (...) {
+                cascade::core::diagWarnf("source: the SDRplay listing threw");
+                rre::noteServiceFault("sdrplay", "listing", "the SDRplay listing threw", false);
+            }
+            {
+                std::lock_guard<std::mutex> lk(job->mutex);
+                job->rows = std::move(rows);
+                job->done = true;
+            }
+            job->cv.notify_all();
+        }).detach();
+    }
+    {
+        std::unique_lock<std::mutex> lk(sdrPlayListing_->mutex);
+        const auto answered = [this]() { return sdrPlayListing_->done; };
+        if (waitForAnswer) {
+            sdrPlayListing_->cv.wait(lk, answered);  // (the driver's own limit ends it)
+        } else if (started) {
+            sdrPlayListing_->cv.wait_for(lk, kSdrPlayListingWait, answered);
+        }
+        if (!sdrPlayListing_->done) { return sdrPlayLastListed_; }  // what the last answer showed; pumpSdrPlayListing lists again when this one lands
+        sdrPlayLastListed_ = sdrPlayListing_->rows;
+    }
+    sdrPlayListing_.reset();
+    return sdrPlayLastListed_;
+}
+
+void Engine::pumpSdrPlayListing() {
+    if (sdrPlayListing_ == nullptr) { return; }
+    {
+        std::lock_guard<std::mutex> lk(sdrPlayListing_->mutex);
+        if (!sdrPlayListing_->done) { return; }
+    }
+    scanNative();  // takes the answer (sdrPlayRowsForScan finds it there) and composes the list with it
 }
 
 void Engine::showDeviceGain(const std::string& stage) {

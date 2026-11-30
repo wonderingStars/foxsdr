@@ -207,4 +207,6 @@ const Row kRows[] = {
      "engine merge 12 (the window guard test): one short-lived thread that stands for another program calling SetWindowPos on the test window; the test pumps messages until it is done (10 s at most) and joins it before returning, so it is a finite test helper, not a loop that can stall"},
     {"src/core/radio_op_lane.cpp", 1, 0, 0, 0, "",
      "CF3: one short-lived thread per radio setting, inside one driver call. It has no heartbeat on purpose: a driver that does not answer is what the lane is for, and the lane watches it (the slow-radio banner, its report); the hang watchdog must not file it as a hang"},
+    {"src/engine/engine_radio_ops.cpp", 1, 0, 0, 0, "",
+     "CF3: the SDRplay half of a native listing, one call to source::enumerateSdrPlay (the driver bounds it at 3 s on a worker of its own and abandons one that never returns); the engine never joins or waits past kSdrPlayListingWait, so it has no heartbeat"},
 };
