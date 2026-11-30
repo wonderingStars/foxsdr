@@ -23,6 +23,8 @@
 #include "core/utf8_text.hpp"
 #include "core/package_identity.hpp"
 #include "core/sentinel.hpp"
+#include "core/telemetry.hpp"   // kHomepageUrl
+#include "desk_logic.hpp"       // addressOk, and the system's opener off Windows
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -85,6 +87,16 @@ bool shellOpenInstaller(const std::string& path) {
     const bool started = ::ShellExecuteExW(&sei) != FALSE;
     if (SUCCEEDED(com)) { ::CoUninitialize(); }
     return started;
+}
+
+// An address handed to the shell, as the Updates section's own key does (system_publish.cpp openUrl). openAddress has already held it to https; a byte
+// outside printable ASCII is refused, so widening byte for byte cannot change what is opened.
+bool shellOpenAddress(const std::string& url) {
+    for (const char c : url) {
+        if (static_cast<unsigned char>(c) > 0x7e) { return false; }
+    }
+    const std::wstring wide(url.begin(), url.end());
+    return reinterpret_cast<INT_PTR>(::ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
 }
 #endif
 
@@ -719,7 +731,19 @@ void HostDuties::updatePrimaryClicked() {
         return;
     }
     if (!cfg_.installerHere) {
-        w_.say("update: there is no installer for this platform; the download is at https://foxsdr.com (this window opens no browser yet)");
+        // NO INSTALLER ON THIS PLATFORM: the key says "Open foxsdr.com" and it does that, as the classic window's does (gui/app_window_updates.cpp). Until
+        // 0.99.118 the press only wrote a log line. A bounded run opens nothing (SystemPublisher::openUrl's rule). The diagnostics line carries no address.
+        if (card_.primary.empty()) { return; }   // a withdrawn copy with nothing to offer shows no key
+        const std::string address = core::kHomepageUrl;
+        if (cfg_.frames >= 0) {
+            w_.say("update: bounded run - not opening " + address);
+        } else if (w_.openAddress(address)) {
+            w_.say("update: opened " + address + " in the system's browser; the download is there");
+            w_.diag("update: the download page was handed to the system's browser");
+        } else {
+            w_.say("update: " + address + " could not be opened on this computer; the download is there");
+            w_.diag("update: the download page could not be handed to the system's browser");
+        }
         return;
     }
     if (stage_ == UpdateStage::Idle) {
@@ -979,10 +1003,21 @@ AboutFacts HostDuties::about() const {
 LiveWorld::LiveWorld(const FoxEngineApi* api, FoxSession* session) : api_(api), session_(session) {
 #if defined(_WIN32)
     launcher_ = &shellOpenInstaller;
+    opener_ = &shellOpenAddress;
 #else
     // Nothing to start on a platform with no installer; the card never offers it.
     launcher_ = [](const std::string&) { return false; };
+    opener_ = [](const std::string& url) {
+        std::string why;
+        const bool opened = foxsdr::slintdesk::openAddress(url, &why);
+        if (!opened) { core::diagLogf("update: %s", why.c_str()); }   // fixed sentences ("no xdg-open on this system..."), no address
+        return opened;
+    };
 #endif
+}
+
+bool LiveWorld::openAddress(const std::string& url) {
+    return foxsdr::slintdesk::addressOk(url) && opener_ && opener_(url);
 }
 
 LiveWorld::~LiveWorld() {

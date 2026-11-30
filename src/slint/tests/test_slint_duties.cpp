@@ -10,6 +10,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "host_duties.hpp"
+#include "desk_logic.hpp"
 #include "test_check.hpp"
 
 #include <algorithm>
@@ -167,6 +168,12 @@ struct FakeWorld final : DutyWorld {
         downloadReady = false;
         out = downloadOutcome;
         return true;
+    }
+    // The system's browser: recorded, never started.
+    bool openAddressOk = true;
+    bool openAddress(const std::string& url) override {
+        calls.push_back("openAddress:" + url);
+        return openAddressOk;
     }
     bool storeSeam() override { return storeSeamOn; }
     void storeCheckStart() override { calls.push_back("storeCheckStart"); }
@@ -561,6 +568,130 @@ int main() {
         c = updateCardFor(plain);
         CHECK(c.shown && !c.withdrawn && c.headline == "Important update: FoxSDR 9.9.9");
     }
+
+    // ---- A PLATFORM WITH NO INSTALLER (Linux): the card's key OPENS the site, as the classic window's does (0.99.118) ----
+    // Until then the key said "Open foxsdr.com" and the press only wrote a log line: "this window opens no browser yet".
+    {
+        const std::string opened = "openAddress:https://foxsdr.com";
+        FakeWorld w;
+        HostDuties d(w, [] {});
+        w.facts["fact.config.interface"] = interfaceDoc(true, true);
+        DutyStart s = interactive();
+        s.installerHere = false;
+        d.start(s);
+        w.checkOutcome.ok = true;
+        w.checkOutcome.info = newerInfo();
+        w.checkReady = true;
+        d.poll({});
+        CHECK(d.card().shown && d.card().primary == "Open foxsdr.com");
+        CHECK(countOf(w.calls, opened) == 0);   // nothing opens until the person asks
+        d.updatePrimaryClicked();
+        CHECK(countOf(w.calls, opened) == 1);
+        CHECK(countOf(w.calls, "downloadStart:9.9.9") == 0);   // the answer's installer is a Windows one: never fetched here
+        CHECK(!anyContains(w.said, "opens no browser yet"));
+        CHECK(d.card().shown && d.card().primary == "Open foxsdr.com");   // the card stays, and the key works again
+        d.updatePrimaryClicked();
+        CHECK(countOf(w.calls, opened) == 2);
+        d.updateDismissed();
+        d.updatePrimaryClicked();   // a card that has been put away has no key
+        CHECK(countOf(w.calls, opened) == 2);
+
+        // a desktop with nothing to open it with: said in the log, with the address, so it can still be typed
+        FakeWorld bare;
+        bare.openAddressOk = false;
+        HostDuties e(bare, [] {});
+        bare.facts["fact.config.interface"] = interfaceDoc(true, true);
+        e.start(s);
+        bare.checkOutcome = w.checkOutcome;
+        bare.checkReady = true;
+        e.poll({});
+        e.updatePrimaryClicked();
+        CHECK(countOf(bare.calls, opened) == 1);
+        CHECK(anyContains(bare.said, "could not be opened") && anyContains(bare.said, "https://foxsdr.com"));
+
+        // a bounded run opens nothing (the rule SystemPublisher::openUrl follows)
+        FakeWorld run;
+        run.seam = true;   // the canned answer: the one way a bounded run asks
+        HostDuties f(run, [] {});
+        run.facts["fact.config.interface"] = interfaceDoc(true, true);
+        DutyStart b = bounded(50);
+        b.installerHere = false;
+        f.start(b);
+        run.checkOutcome = w.checkOutcome;
+        run.checkReady = true;
+        f.poll({});
+        CHECK(f.card().shown);
+        f.updatePrimaryClicked();
+        CHECK(countOf(run.calls, opened) == 0);
+        // not just "bounded run": the settings lock's own line at the start already says those words
+        CHECK(anyContains(run.said, "not opening https://foxsdr.com"));
+
+        // a withdrawn copy with nothing good to offer has no key, so a stray press opens nothing
+        FakeWorld recall;
+        HostDuties g(recall, [] {});
+        recall.facts["fact.config.interface"] = interfaceDoc(true, true);
+        g.start(s);
+        recall.checkOutcome.ok = true;
+        recall.checkOutcome.info = newerInfo();
+        recall.checkOutcome.info.newer = false;
+        recall.checkOutcome.info.runningWithdrawn = true;
+        recall.checkReady = true;
+        g.poll({});
+        CHECK(g.card().shown && g.card().primary.empty());
+        g.updatePrimaryClicked();
+        CHECK(countOf(recall.calls, opened) == 0);
+
+        // Windows is unchanged: there the key downloads, and no browser is asked for
+        FakeWorld win;
+        HostDuties h(win, [] {});
+        win.facts["fact.config.interface"] = interfaceDoc(true, true);
+        h.start(interactive());
+        win.checkOutcome = w.checkOutcome;
+        win.checkReady = true;
+        h.poll({});
+        h.updatePrimaryClicked();
+        CHECK(countOf(win.calls, "downloadStart:9.9.9") == 1);
+        CHECK(countOf(win.calls, opened) == 0);
+    }
+
+    // ---- the real world's opener: https only, through the seam (no test starts a browser) ----
+    {
+        LiveWorld live(nullptr, nullptr);
+        Lines handed;
+        live.setAddressOpener([&](const std::string& url) {
+            handed.push_back(url);
+            return true;
+        });
+        CHECK(live.openAddress("https://foxsdr.com"));
+        CHECK(!live.openAddress("http://foxsdr.com"));
+        CHECK(!live.openAddress("file:///etc/passwd"));
+        CHECK(!live.openAddress("https://foxsdr.com/a b"));
+        CHECK(!live.openAddress(""));
+        CHECK((handed == Lines{"https://foxsdr.com"}));
+        live.setAddressOpener([](const std::string&) { return false; });
+        CHECK(!live.openAddress("https://foxsdr.com"));   // the opener's refusal is passed on
+    }
+#if !defined(_WIN32)
+    // ---- THE DEFAULT OFF WINDOWS is the desktop's own opener, started with an argument array (a stand-in runner: nothing is run) ----
+    {
+        const fs::path bin = scratchDir() / "opener-bin";
+        writeFile(bin / "xdg-open", "#!/bin/sh\nexit 0\n");
+        fs::permissions(bin / "xdg-open", fs::perms::owner_exec | fs::perms::owner_read, fs::perm_options::add);
+        std::vector<Lines> ran;
+        foxsdr::slintdesk::setRunner([&](const foxsdr::slintdesk::Command& c, std::string&) {
+            ran.push_back(c.argv);
+            return true;
+        });
+        foxsdr::slintdesk::setPathOverride(bin.string());
+        LiveWorld live(nullptr, nullptr);
+        CHECK(live.openAddress("https://foxsdr.com"));
+        CHECK(ran.size() == 1 && (ran[0] == Lines{(bin / "xdg-open").string(), "https://foxsdr.com"}));
+        foxsdr::slintdesk::setPathOverride((scratchDir() / "empty-bin").string());
+        CHECK(!live.openAddress("https://foxsdr.com"));   // no xdg-open: false, so the duties say so
+        foxsdr::slintdesk::setRunner({});
+        foxsdr::slintdesk::clearPathOverride();
+    }
+#endif
 
     // ---- an interactive start ----
     {
