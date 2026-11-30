@@ -6,6 +6,9 @@
 //   5. Every string literal with two or more consecutive letters, outside an import line, an @image-url, an @tr(...)
 //      call and a line marked `// not-translated: <reason>`, is refused: it is prose a user would read in English
 //      whatever language is chosen. (ui/specimens/ are test sheets, never shipped, and are not scanned for this rule.)
+//   6. The host's C++ (src/slint/*.cpp, *.hpp, not the tests) holds a slint::Timer only in host_tick.hpp, and main.cpp's tick is a
+//      HostTick: a body run straight from a Slint timer destroys rows inside the timers' pass, and Slint 1.18.1 then calls those rows'
+//      own expired timers on freed components (host_tick.hpp).
 // Takes the ui directory on its command line (CMake passes it); run by hand, it walks up from the working
 // directory to find src/slint/ui.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
@@ -176,5 +179,29 @@ int main(int argc, char** argv) {
     std::printf("house rules: %d .slint files checked under %s; %d untranslated literal(s)\n", filesChecked, ui.string().c_str(), untranslated);
     CHECK(untranslated == 0);
     CHECK(filesChecked >= 2);
+
+    // rule 6
+    int hostFiles = 0, strayTimers = 0;
+    bool mainUsesHostTick = false;
+    const std::regex slintTimer("\\bslint::Timer\\b");
+    for (const auto& entry : fs::directory_iterator(ui.parent_path())) {   // src/slint itself, not its sub-directories
+        const std::string ext = entry.path().extension().string();
+        if (!entry.is_regular_file() || (ext != ".cpp" && ext != ".hpp")) { continue; }
+        const std::string name = entry.path().filename().string();
+        std::ifstream in(entry.path(), std::ios::binary);
+        std::stringstream buf;
+        buf << in.rdbuf();
+        const std::string code = stripComments(buf.str());
+        ++hostFiles;
+        if (name == "main.cpp") { mainUsesHostTick = std::regex_search(code, std::regex("\\bfoxsdr::slinthost::HostTick\\s+tick\\s*;")); }
+        if (name != "host_tick.hpp" && std::regex_search(code, slintTimer)) {
+            std::printf("  %s: holds a slint::Timer of its own (host_tick.hpp)\n", name.c_str());
+            ++strayTimers;
+        }
+    }
+    std::printf("house rules: %d host source files checked; %d with a slint::Timer outside host_tick.hpp; main.cpp's tick is a HostTick: %d\n", hostFiles, strayTimers, int(mainUsesHostTick));
+    CHECK(hostFiles >= 10);
+    CHECK(strayTimers == 0);
+    CHECK(mainUsesHostTick);
     return testSummary("test_slint_house_rules");
 }
