@@ -350,6 +350,7 @@ void Engine::pumpExtraReceivers() {
         noteAsyncOpenEnded();
         pollSoapyRecovery();
         pollPendingRetune();
+        pollRadioOps();
         pollStereoSystem();
         endTakesOnFault();
         pollAudioOpen();

@@ -739,7 +739,8 @@ cascade::source::SigGen& Pipeline::sigGen() {
     return builtin_.sigGen();
 }
 
-void Pipeline::setSource(std::unique_ptr<cascade::source::IqSource> s) {
+void Pipeline::setSource(std::unique_ptr<cascade::source::IqSource> s,
+                         std::unique_ptr<cascade::source::IqSource>* outgoing) {
     std::lock_guard<std::mutex> lk(controlMutex_);
     sourceSwitches_.fetch_add(1, std::memory_order_relaxed);   // (a deliberate quiesce: the digests' event mask, core/minute_events.hpp)
     const bool live = run_.load(std::memory_order_relaxed);
@@ -792,6 +793,7 @@ void Pipeline::setSource(std::unique_ptr<cascade::source::IqSource> s) {
     // every path but the one just handled above: the source thread is
     // joined, never existed, or (zombieSource_) was already released, so
     // there is nothing left for external_ to own.
+    if (outgoing != nullptr) { *outgoing = std::move(external_); }
     if (s) {
         external_ = std::move(s);
         active_ = external_.get();

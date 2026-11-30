@@ -6944,7 +6944,16 @@ void Engine::installSource(std::unique_ptr<cascade::source::IqSource> src) {
     // a take ended afterwards would already hold the first blocks of the new
     // source.
     endTakes(true, false, "the source changed", false);
-    rx().pipeline_.setSource(std::move(src));
+    // A DRIVER CALL STILL INSIDE THE OLD RADIO (CF3): it is not destroyed under that call, and this thread does not wait for it. The radio is handed to the lane, which
+    // releases it on the worker when the call returns; what was queued for it is dropped.
+    if (rx().radioOps_.busy()) {
+        std::unique_ptr<cascade::source::IqSource> old;
+        rx().pipeline_.setSource(std::move(src), &old);
+        rx().radioOps_.abandon(std::shared_ptr<cascade::source::IqSource>(std::move(old)));
+    } else {
+        rx().radioOps_.abandon(nullptr);
+        rx().pipeline_.setSource(std::move(src));
+    }
     controlWatchdog_.heartbeat();
 }
 
@@ -7473,16 +7482,44 @@ void Engine::applyRetuneNow(double centerHz, bool isPluginPreset) {
     // cosmetic lag. No-op when the tune does not actually move anything, so
     // a repeated command cannot keep the decoders permanently reset.
     cascade::source::IqSource& src = rx().pipeline_.activeSource();
-    if (src.centerFrequencyHz() == centerHz) { return; }
+    // (CF3: with a tune still on the radio's lane the readback is the old one, so "already there" says nothing - going back must still be sent.)
+    if (!rx().radioOps_.busy() && src.centerFrequencyHz() == centerHz) { return; }
     // What the rate and the source's own error line were BEFORE the tune: a
     // tune can move the rate too (below).
     const double rateBeforeHz = src.sampleRateHz();
     const std::string errBefore = src.lastError();
-    g_tuneRefusalMark = rre::refusalSequence();   // noteTuneRefused (below) reads it: a refusal the driver did not say is said there
-    const bool applied = src.setCenterFrequencyHz(centerHz);
     // Out-of-band applies (a device open's carry-across) pace the next burst
     // off this moment too, so the coalescer's clock never lags an apply.
     rx().retuneCoalescer_.noteApplied(steadyNowMs());
+    if (rx().device_ == nullptr) {
+        g_tuneRefusalMark = rre::refusalSequence();   // noteTuneRefused reads it: a refusal the driver did not say is said there
+        const bool applied = src.setCenterFrequencyHz(centerHz);
+        finishRetune(centerHz, isPluginPreset, applied, rateBeforeHz, errBefore);
+        return;
+    }
+    // A RADIO: the call is on its lane (CF3).
+    const double beforeHz = src.centerFrequencyHz();
+    cascade::source::IqSource* const through = &src;   // the pipeline's own view of the radio (converter, ppm): it lives as long as the pipeline
+    RadioCall rc;
+    rc.key = "frequency";
+    rc.what = "retune";
+    rc.call = [through, centerHz](cascade::source::DeviceSource&) { return through->setCenterFrequencyHz(centerHz); };
+    rc.done = [this, centerHz, isPluginPreset, rateBeforeHz, errBefore](bool applied, const std::string&, bool driverSaid) {
+        // A refusal the driver already said is not said again (noteTuneRefused, on this thread's count).
+        g_tuneRefusalMark = driverSaid ? rre::refusalSequence() - 1 : rre::refusalSequence();
+        finishRetune(centerHz, isPluginPreset, applied, rateBeforeHz, errBefore);
+    };
+    rc.undo = [through, beforeHz](cascade::source::DeviceSource&) { (void)through->setCenterFrequencyHz(beforeHz); };
+    rc.undone = [this]() {
+        rx().pipeline_.resetRds();
+        runner().retune(rx().pipeline_.activeSource().centerFrequencyHz());
+    };
+    (void)radioCall(std::move(rc));
+}
+
+// What follows a tune once the source has answered: at once for the generator, a file or a healthy radio.
+void Engine::finishRetune(double centerHz, bool isPluginPreset, bool applied, double rateBeforeHz, const std::string& errBefore) {
+    cascade::source::IqSource& src = rx().pipeline_.activeSource();
     rx().pipeline_.resetRds();
     // I/Q decoders are told for the same reason: they work on the raw band and
     // several of them (ADS-B, AIS) report when the receiver is nowhere near
@@ -8119,6 +8156,42 @@ void Engine::drainLocalCommands() {
         commandFromWindow_ = true;
         (void)applyCommand(lc.q.c, lc.q.longText);
         commandFromWindow_ = false;
+    }
+}
+
+// What follows a gain write the radio accepted (at once, or when a slow radio answers).
+void Engine::finishGainWrite(const std::string& text, double asked, FoxCommandResult& res) {
+    // A GAIN WRITTEN WHILE AUTOMATIC GAIN IS ON ENDS IT FOR THE SESSION (user bug A, owner's decision 2026-11-23): where the driver left automatic mode with the write (the RTL-SDR's
+    // setGainDb does, for the aggregate and for every stage; so do rtl_tcp's and the Pluto's: this applies to every radio whose driver reports leaving automatic mode), the engine's own
+    // flag, and so the control on screen, follow it. The user's REMEMBERED automatic-gain setting is NOT changed - the next start, and the next open of this radio, come back as the user
+    // saved it - and neither is the radio's remembered manual gain (a figure somebody else chose is not the user's). The windows disable their gain sliders under automatic gain, so a write
+    // that gets here is software's (a plugin with the radio-settings grant, the web remote, a script); the origin is not known at this point, so the line says "a control request".
+    // An Airspy's two switches are its own (the readback below is their authority).
+    bool endedAutoForSession = false;
+    if (rx().deviceAgc_ && asAirspyDevice() == nullptr && !rx().device_->autoGain()) {
+        rx().deviceAgc_ = false;
+        manualGainsBeforeAgc_.clear();
+        endedAutoForSession = true;
+        cascade::core::diagLogf("source: automatic gain switched off for this session by a gain setting from a control request");
+    }
+    noteGainWrite(text, rx().device_->gainDb(text), static_cast<unsigned>(scopedSlot()));
+    // THE READBACK, not the request: every one of these radios
+    // quantises, and a slider left on the request would be a lie.
+    for (std::size_t i = 0; i < rx().deviceGainNames_.size(); ++i) {
+        if (rx().deviceGainNames_[i] == text && i < rx().deviceGainsDb_.size()) {
+            rx().deviceGainsDb_[i] = static_cast<float>(rx().device_->gainDb(text));
+            res.applied[0] = floatAsDecimal(rx().deviceGainsDb_[i]);
+            // A gain somebody chose is remembered for this radio (0.99.75; not an Airspy's, not under auto gain, not one that ended automatic gain for the session only).
+            if (!endedAutoForSession) { rememberManualGain(i); }
+        }
+    }
+    if (res.applied[0] != asked) { res.flags |= FOXAPI_RESULT_CLAMPED; }
+    // AN AIRSPY's gain list is its MODE's, and a name from another
+    // mode switches to it - so the list itself may have changed, and
+    // the memory with it.
+    if (cascade::gui::asAirspy(rx().device_) != nullptr) {
+        refreshDeviceGainMirrors();
+        airspyRememberOpen();
     }
 }
 
@@ -9059,25 +9132,42 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
         case FOXAPI_OP_SET_SAMPLE_RATE: {
             if (rx().device_ == nullptr) { return refuse(FOXAPI_NO_DEVICE, "no radio is open"); }
             // The refusal's reason, or a coercion's, lands on the line; the
-            // Rate combo follows the READBACK.
-            rre::RefusalWatch rateWatch;
-            // A RATE CHANGE ON A LIVE STREAM stops and restarts it (bounded driver steps: the lock wait and the vendor calls of kStopWaits), so it is judged in the Stop phase (must-fix 4b).
-            const cascade::gui::RateSetOutcome set = [&] {
-                const cascade::core::stall::PassPhaseScope inStop(cascade::core::stall::PassPhase::Stop);
-                cascade::gui::RateSetOutcome o = cascade::gui::applySourceRate(*rx().device_, c.num[0], rx().sourceError_);
-                controlWatchdog_.heartbeat();
-                return o;
-            }();
-            rx().sourceError_ = set.sourceError;
-            rateWatch.noteRefusalIf(!set.ok, rx().device_, rx().sourceKind_.c_str(), rre::Control::Rate, set.sourceError);   // a refusal the driver did not say itself
-            if (!set.ok) { return refuse(FOXAPI_FAILED, "the radio refused the rate"); }
-            rx().deviceRateIndex_ =
-                nearestIndex(rx().deviceRatesHz_, rx().pipeline_.activeSource().sampleRateHz());
-            followInputRate();
-            res.applied[0] = rx().pipeline_.activeSource().sampleRateHz();
-            // The radio coerces a rate it does not offer to one it does: what
-            // landed is the answer, and the API says it moved (stage 4).
-            if (res.applied[0] != c.num[0]) { res.flags |= FOXAPI_RESULT_CLAMPED; }
+            // Rate combo follows the READBACK. (CF3: the driver call is on the radio's lane.)
+            auto out = std::make_shared<FoxCommandResult>(res);
+            auto set = std::make_shared<cascade::gui::RateSetOutcome>();
+            const double asked = c.num[0];
+            const double before = rx().device_->sampleRateHz();
+            const auto showRate = [this]() {
+                rx().deviceRateIndex_ = nearestIndex(rx().deviceRatesHz_, rx().pipeline_.activeSource().sampleRateHz());
+                followInputRate();
+            };
+            RadioCall rc;
+            rc.key = "rate";
+            rc.what = "sample rate change";
+            rc.call = [set, asked, was = rx().sourceError_, kind = rx().sourceKind_](cascade::source::DeviceSource& d) {
+                rre::RefusalWatch rateWatch;
+                *set = cascade::gui::applySourceRate(d, asked, was);
+                auto* sp = dynamic_cast<cascade::source::SdrPlaySource*>(&d);
+                // a refusal the driver did not say itself
+                rateWatch.noteRefusalIf(!set->ok && !(sp != nullptr && sp->controlPending()), &d, kind.c_str(), rre::Control::Rate, set->sourceError);
+                return set->ok;
+            };
+            rc.done = [this, out, set, asked, showRate](bool ok, const std::string&, bool) {
+                rx().sourceError_ = (ok && !set->ok) ? std::string() : set->sourceError;  // (applied late: nothing to say)
+                if (!ok) {
+                    refuseResult(*out, FOXAPI_FAILED, "the radio refused the rate");
+                    return;
+                }
+                showRate();
+                out->applied[0] = rx().pipeline_.activeSource().sampleRateHz();
+                // The radio coerces a rate it does not offer to one it does: what
+                // landed is the answer, and the API says it moved (stage 4).
+                if (out->applied[0] != asked) { out->flags |= FOXAPI_RESULT_CLAMPED; }
+            };
+            rc.undo = [before](cascade::source::DeviceSource& d) { (void)d.setSampleRateHz(before); };
+            rc.undone = showRate;
+            if (radioCall(std::move(rc))) { return *out; }
+            res.applied[0] = asked;  // accepted: the radio has not answered yet
             return res;
         }
         case FOXAPI_OP_SET_GAIN: {
@@ -9095,44 +9185,31 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                 std::find(rx().deviceGainNames_.begin(), rx().deviceGainNames_.end(), text) == rx().deviceGainNames_.end()) {
                 return refuse(FOXAPI_NOT_FOUND, "no gain stage by that name");
             }
-            rre::RefusalWatch refusalWatch;
-            if (!rx().device_->setGainDb(text, c.num[0])) {
-                rx().sourceError_ = rx().device_->lastError();
-                refusalWatch.noteRefusalIfSilent(rx().device_, rx().sourceKind_.c_str(), rre::Control::Gain, rx().sourceError_);
-                return refuse(FOXAPI_FAILED, "the radio refused the gain");
-            }
-            // A GAIN WRITTEN WHILE AUTOMATIC GAIN IS ON ENDS IT FOR THE SESSION (user bug A, owner's decision 2026-11-23): where the driver left automatic mode with the write (the RTL-SDR's
-            // setGainDb does, for the aggregate and for every stage; so do rtl_tcp's and the Pluto's: this applies to every radio whose driver reports leaving automatic mode), the engine's own
-            // flag, and so the control on screen, follow it. The user's REMEMBERED automatic-gain setting is NOT changed - the next start, and the next open of this radio, come back as the user
-            // saved it - and neither is the radio's remembered manual gain (a figure somebody else chose is not the user's). The windows disable their gain sliders under automatic gain, so a write
-            // that gets here is software's (a plugin with the radio-settings grant, the web remote, a script); the origin is not known at this point, so the line says "a control request".
-            // An Airspy's two switches are its own (the readback below is their authority).
-            bool endedAutoForSession = false;
-            if (rx().deviceAgc_ && asAirspyDevice() == nullptr && !rx().device_->autoGain()) {
-                rx().deviceAgc_ = false;
-                manualGainsBeforeAgc_.clear();
-                endedAutoForSession = true;
-                cascade::core::diagLogf("source: automatic gain switched off for this session by a gain setting from a control request");
-            }
-            noteGainWrite(text, rx().device_->gainDb(text), static_cast<unsigned>(scopedSlot()));
-            // THE READBACK, not the request: every one of these radios
-            // quantises, and a slider left on the request would be a lie.
-            for (std::size_t i = 0; i < rx().deviceGainNames_.size(); ++i) {
-                if (rx().deviceGainNames_[i] == text && i < rx().deviceGainsDb_.size()) {
-                    rx().deviceGainsDb_[i] = static_cast<float>(rx().device_->gainDb(text));
-                    res.applied[0] = floatAsDecimal(rx().deviceGainsDb_[i]);
-                    // A gain somebody chose is remembered for this radio (0.99.75; not an Airspy's, not under auto gain, not one that ended automatic gain for the session only).
-                    if (!endedAutoForSession) { rememberManualGain(i); }
+            auto out = std::make_shared<FoxCommandResult>(res);
+            const double asked = c.num[0];
+            const double before = rx().device_->gainDb(text);
+            RadioCall rc;
+            rc.key = "gain:" + text;
+            rc.what = "gain change";
+            rc.control = static_cast<int>(rre::Control::Gain);
+            rc.call = [text, asked](cascade::source::DeviceSource& d) { return d.setGainDb(text, asked); };
+            rc.done = [this, out, text, asked](bool ok, const std::string& err, bool) {
+                if (!ok) {
+                    rx().sourceError_ = err;
+                    showDeviceGain(text);
+                    refuseResult(*out, FOXAPI_FAILED, "the radio refused the gain");
+                    return;
                 }
+                finishGainWrite(text, asked, *out);
+            };
+            rc.undo = [text, before](cascade::source::DeviceSource& d) { (void)d.setGainDb(text, before); };
+            rc.undone = [this, text]() { showDeviceGain(text); };
+            if (radioCall(std::move(rc))) { return *out; }
+            // Accepted, not answered: the control stays where the hand put it until the radio says.
+            for (std::size_t i = 0; i < rx().deviceGainNames_.size() && i < rx().deviceGainsDb_.size(); ++i) {
+                if (rx().deviceGainNames_[i] == text) { rx().deviceGainsDb_[i] = static_cast<float>(asked); }
             }
-            if (res.applied[0] != c.num[0]) { res.flags |= FOXAPI_RESULT_CLAMPED; }
-            // AN AIRSPY's gain list is its MODE's, and a name from another
-            // mode switches to it - so the list itself may have changed, and
-            // the memory with it.
-            if (cascade::gui::asAirspy(rx().device_) != nullptr) {
-                refreshDeviceGainMirrors();
-                airspyRememberOpen();
-            }
+            res.applied[0] = asked;
             return res;
         }
         case FOXAPP_OP_SET_GAIN_NO_READBACK: {
@@ -9142,14 +9219,24 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             for (std::size_t i = 0; i < rx().deviceGainNames_.size() && i < rx().deviceGainsDb_.size(); ++i) {
                 if (rx().deviceGainNames_[i] != text) { continue; }
                 rx().deviceGainsDb_[i] = static_cast<float>(c.num[0]);
-                rre::RefusalWatch refusalWatch;
-                if (!rx().device_->setGainDb(text, static_cast<double>(rx().deviceGainsDb_[i]))) {
-                    rx().sourceError_ = rx().device_->lastError();
-                    refusalWatch.noteRefusalIfSilent(rx().device_, rx().sourceKind_.c_str(), rre::Control::Gain, rx().sourceError_);
-                } else {
+                const double asked = static_cast<double>(rx().deviceGainsDb_[i]);
+                const double before = rx().device_->gainDb(text);
+                RadioCall rc;
+                rc.key = "gain:" + text;
+                rc.what = "gain change";
+                rc.control = static_cast<int>(rre::Control::Gain);
+                rc.call = [text, asked](cascade::source::DeviceSource& d) { return d.setGainDb(text, asked); };
+                rc.done = [this, text, asked](bool ok, const std::string& err, bool) {
+                    if (!ok) {
+                        rx().sourceError_ = err;
+                        return;
+                    }
                     airspyRememberOpen();  // a no-op for any radio but an Airspy
-                    noteGainWrite(text, static_cast<double>(rx().deviceGainsDb_[i]), static_cast<unsigned>(scopedSlot()));
-                }
+                    noteGainWrite(text, asked, static_cast<unsigned>(scopedSlot()));
+                };
+                rc.undo = [text, before](cascade::source::DeviceSource& d) { (void)d.setGainDb(text, before); };
+                rc.undone = [this, text]() { showDeviceGain(text); };
+                (void)radioCall(std::move(rc));
                 res.applied[0] = rx().deviceGainsDb_[i];
                 return res;
             }
@@ -9161,23 +9248,30 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             // The box's own path (changeAutoGain): on acceptance the mirror follows and the radio's memory is written (0.99.73); on a
             // refusal the driver's words go to sourceError_.
             if (!changeAutoGain(on)) { return refuse(FOXAPI_FAILED, "the radio refused"); }
-            if (cascade::gui::asAirspy(rx().device_) != nullptr) {
-                refreshDeviceGainMirrors();
-                airspyRememberOpen();
-            }
             return res;
-        case FOXAPI_OP_SET_ANTENNA:
+        case FOXAPI_OP_SET_ANTENNA: {
             if (rx().device_ == nullptr) { return refuse(FOXAPI_NO_DEVICE, "no radio is open"); }
-            {
-                rre::RefusalWatch antennaWatch;
-                if (!rx().device_->setAntenna(text)) {
-                    rx().sourceError_ = rx().device_->lastError();
-                    antennaWatch.noteRefusalIfSilent(rx().device_, rx().sourceKind_.c_str(), rre::Control::Antenna, rx().sourceError_);
-                    return refuse(FOXAPI_FAILED, "the radio refused the antenna");
+            auto out = std::make_shared<FoxCommandResult>(res);
+            const std::string before = rx().device_->antenna();
+            const auto showAntenna = [this]() { rx().deviceAntenna_ = rx().device_->antenna(); };  // readback, not the request
+            RadioCall rc;
+            rc.key = "antenna";
+            rc.what = "antenna change";
+            rc.control = static_cast<int>(rre::Control::Antenna);
+            rc.call = [text](cascade::source::DeviceSource& d) { return d.setAntenna(text); };
+            rc.done = [this, out, showAntenna](bool ok, const std::string& err, bool) {
+                if (!ok) {
+                    rx().sourceError_ = err;
+                    refuseResult(*out, FOXAPI_FAILED, "the radio refused the antenna");
+                    return;
                 }
-            }
-            rx().deviceAntenna_ = rx().device_->antenna();  // readback, not the request
+                showAntenna();
+            };
+            rc.undo = [before](cascade::source::DeviceSource& d) { (void)d.setAntenna(before); };
+            rc.undone = showAntenna;
+            if (radioCall(std::move(rc))) { return *out; }
             return res;
+        }
         case FOXAPI_OP_SET_BIAS_TEE:
             // The Source panel's box and the deck's key both end here, after
             // the key's own question has been answered (biasKeyPressed).
@@ -9196,116 +9290,126 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             // The RSP's notches and HDR, the RX888's ADC pair: request, then
             // show the driver's READBACK.
             if (rx().device_ == nullptr) { return refuse(FOXAPI_NO_DEVICE, "no radio is open"); }
+            // ONE SWITCH, SENT (CF3: on the radio's lane). `with` finds the radio that has it, `set` asks, `show` reads back what the radio now has. False only when
+            // the driver refused before this returned; a slow one is accepted and answered later.
+            const auto sendSwitch = [this, &text](auto with, auto set, auto show, auto want, auto before, rre::Control control) {
+                auto took = std::make_shared<bool>(true);
+                const auto showNow = [this, with, show]() {
+                    with(rx().device_, [&](auto& d) {
+                        show(d);
+                        return true;
+                    });
+                };
+                RadioCall rc;
+                rc.key = "switch:" + text.substr(0, text.find('='));
+                rc.what = "setting change";
+                rc.control = static_cast<int>(control);
+                rc.call = [with, set, want](cascade::source::DeviceSource& dev) {
+                    bool ok = true;
+                    with(&dev, [&](auto& d) {
+                        ok = set(d, want);
+                        return true;
+                    });
+                    return ok;
+                };
+                rc.done = [this, took, showNow](bool ok, const std::string& err, bool) {
+                    if (!ok) {
+                        rx().sourceError_ = err;
+                        *took = false;
+                    }
+                    showNow();
+                };
+                rc.undo = [with, set, before](cascade::source::DeviceSource& dev) {
+                    with(&dev, [&](auto& d) {
+                        (void)set(d, before);
+                        return true;
+                    });
+                };
+                rc.undone = showNow;
+                (void)radioCall(std::move(rc));
+                return *took;
+            };
+            using Dev = cascade::source::DeviceSource;
             if (text == "rf_notch" && rx().deviceRfNotchPresent_) {
+                const bool before = rx().deviceRfNotch_;
                 rx().deviceRfNotch_ = on;
-                withRfNotch(rx().device_, [this](auto& d) {
-                    rre::RefusalWatch watch;
-                    if (!d.setRfNotch(rx().deviceRfNotch_)) { rx().sourceError_ = d.lastError(); watch.noteRefusalIfSilent(rx().device_, rx().sourceKind_.c_str(), rre::Control::Other, rx().sourceError_); }
-                    rx().deviceRfNotch_ = d.rfNotch();
-                    return true;
-                });
+                (void)sendSwitch([](Dev* r, auto&& f) { withRfNotch(r, f); }, [](auto& d, bool v) { return d.setRfNotch(v); },
+                                 [this](auto& d) { rx().deviceRfNotch_ = d.rfNotch(); }, on, before, rre::Control::Other);
             } else if (text == "dab_notch" && rx().deviceDabNotchPresent_) {
+                const bool before = rx().deviceDabNotch_;
                 rx().deviceDabNotch_ = on;
-                withDabNotch(rx().device_, [this](auto& d) {
-                    rre::RefusalWatch watch;
-                    if (!d.setDabNotch(rx().deviceDabNotch_)) { rx().sourceError_ = d.lastError(); watch.noteRefusalIfSilent(rx().device_, rx().sourceKind_.c_str(), rre::Control::Other, rx().sourceError_); }
-                    rx().deviceDabNotch_ = d.dabNotch();
-                    return true;
-                });
+                (void)sendSwitch([](Dev* r, auto&& f) { withDabNotch(r, f); }, [](auto& d, bool v) { return d.setDabNotch(v); },
+                                 [this](auto& d) { rx().deviceDabNotch_ = d.dabNotch(); }, on, before, rre::Control::Other);
             } else if (text == "direct_sampling" && rx().deviceDirectPresent_) {
                 // ival[0] is the choice here, not a switch: 0 automatic, 1 never, 2 the I branch, 3 the Q branch (R11)
                 if (c.ival[0] < 0 || c.ival[0] > 3) { return refuse(FOXAPI_OUT_OF_RANGE, "direct sampling is 0 automatic, 1 never, 2 the I branch or 3 the Q branch"); }
-                bool took = false;
-                withDirectSampling(rx().device_, [this, &c, &took](auto& d) {
-                    rre::RefusalWatch watch;
-                    took = d.setDirectSamplingChoice(static_cast<int>(c.ival[0]));
-                    if (!took) { rx().sourceError_ = d.lastError(); watch.noteRefusalIfSilent(rx().device_, rx().sourceKind_.c_str(), rre::Control::DirectSampling, rx().sourceError_); }
-                    rx().deviceDirectChoice_ = d.directSamplingChoice();
-                    return true;
-                });
-                if (!took) { return refuse(FOXAPI_FAILED, rx().sourceError_.c_str()); }
+                const int choice = static_cast<int>(c.ival[0]);
+                if (!sendSwitch([](Dev* r, auto&& f) { withDirectSampling(r, f); }, [](auto& d, int v) { return d.setDirectSamplingChoice(v); },
+                                [this](auto& d) { rx().deviceDirectChoice_ = d.directSamplingChoice(); }, choice, rx().deviceDirectChoice_, rre::Control::DirectSampling)) {
+                    return refuse(FOXAPI_FAILED, rx().sourceError_.c_str());
+                }
                 res.applied[0] = static_cast<double>(rx().deviceDirectChoice_);
             } else if (text == "if_bandwidth" && rx().deviceIfBwPresent_) {
                 // ival[0] is the bandwidth in Hz, 0 = automatic (the sample rate); the driver's own range (300 kHz to 8 MHz) judges it (G1-14)
                 if (c.ival[0] < 0 || c.ival[0] > 100000000) { return refuse(FOXAPI_OUT_OF_RANGE, "the analogue IF bandwidth is 0 (automatic) or 300 kHz to 8 MHz"); }
-                bool took = false;
-                withIfBandwidth(rx().device_, [this, &c, &took](auto& d) {
-                    rre::RefusalWatch watch;
-                    took = d.setIfBandwidthHz(static_cast<int>(c.ival[0]));
-                    if (!took) { rx().sourceError_ = d.lastError(); watch.noteRefusalIfSilent(rx().device_, rx().sourceKind_.c_str(), rre::Control::Bandwidth, rx().sourceError_); }
-                    rx().deviceIfBw_ = d.ifBandwidthHz();
-                    return true;
-                });
-                if (!took) { return refuse(FOXAPI_FAILED, rx().sourceError_.c_str()); }
+                const int hz = static_cast<int>(c.ival[0]);
+                if (!sendSwitch([](Dev* r, auto&& f) { withIfBandwidth(r, f); }, [](auto& d, int v) { return d.setIfBandwidthHz(v); },
+                                [this](auto& d) { rx().deviceIfBw_ = d.ifBandwidthHz(); }, hz, static_cast<int>(rx().deviceIfBw_), rre::Control::Bandwidth)) {
+                    return refuse(FOXAPI_FAILED, rx().sourceError_.c_str());
+                }
                 res.applied[0] = static_cast<double>(rx().deviceIfBw_);
             } else if (text == "offset_tuning" && rx().deviceOffsetTuningPresent_) {
+                const bool before = rx().deviceOffsetTuning_;
                 rx().deviceOffsetTuning_ = on;
-                withOffsetTuning(rx().device_, [this](auto& d) {
-                    rre::RefusalWatch watch;
-                    if (!d.setOffsetTuning(rx().deviceOffsetTuning_)) { rx().sourceError_ = d.lastError(); watch.noteRefusalIfSilent(rx().device_, rx().sourceKind_.c_str(), rre::Control::Other, rx().sourceError_); }
-                    rx().deviceOffsetTuning_ = d.offsetTuning();
-                    return true;
-                });
+                (void)sendSwitch([](Dev* r, auto&& f) { withOffsetTuning(r, f); }, [](auto& d, bool v) { return d.setOffsetTuning(v); },
+                                 [this](auto& d) { rx().deviceOffsetTuning_ = d.offsetTuning(); }, on, before, rre::Control::Other);
             } else if (text == "hdr" && rx().deviceHdrPresent_) {
+                const bool before = rx().deviceHdr_;
                 rx().deviceHdr_ = on;
-                withHdrMode(rx().device_, [this](auto& d) {
-                    rre::RefusalWatch watch;
-                    if (!d.setHdrMode(rx().deviceHdr_)) { rx().sourceError_ = d.lastError(); watch.noteRefusalIfSilent(rx().device_, rx().sourceKind_.c_str(), rre::Control::Other, rx().sourceError_); }
-                    rx().deviceHdr_ = d.hdrMode();
-                    return true;
-                });
+                (void)sendSwitch([](Dev* r, auto&& f) { withHdrMode(r, f); }, [](auto& d, bool v) { return d.setHdrMode(v); },
+                                 [this](auto& d) { rx().deviceHdr_ = d.hdrMode(); }, on, before, rre::Control::Other);
             } else if (text == "dither" && rx().deviceAdcSwitchesPresent_) {
+                const bool before = rx().deviceDither_;
                 rx().deviceDither_ = on;
-                withAdcSwitches(rx().device_, [this](auto& d) {
-                    rre::RefusalWatch watch;
-                    if (!d.setDither(rx().deviceDither_)) { rx().sourceError_ = d.lastError(); watch.noteRefusalIfSilent(rx().device_, rx().sourceKind_.c_str(), rre::Control::Other, rx().sourceError_); }
-                    rx().deviceDither_ = d.dither();
-                    return true;
-                });
+                (void)sendSwitch([](Dev* r, auto&& f) { withAdcSwitches(r, f); }, [](auto& d, bool v) { return d.setDither(v); },
+                                 [this](auto& d) { rx().deviceDither_ = d.dither(); }, on, before, rre::Control::Other);
             } else if (text == "sdrplay_lowif" && dynamic_cast<cascade::source::SdrPlaySource*>(rx().device_) != nullptr) {
                 // The SDRplay's low-IF choice (G1-13, screen lane S5b): ival[0] 1 on, 0 off. OFF by default and never saved; unproven on a real radio. The first stream is checked and falls back to zero-IF (fact radio.N.sdrplay.lowIfNote).
+                const auto withSdr = [](Dev* r, auto&& f) {
+                    if (auto* sp = dynamic_cast<cascade::source::SdrPlaySource*>(r)) { f(*sp); }
+                };
                 auto* sp = dynamic_cast<cascade::source::SdrPlaySource*>(rx().device_);
-                rre::RefusalWatch watch;
-                if (!sp->setLowIf(c.ival[0] != 0)) { rx().sourceError_ = sp->lastError(); watch.noteRefusalIfSilent(rx().device_, rx().sourceKind_.c_str(), rre::Control::Other, rx().sourceError_); return refuse(FOXAPI_FAILED, rx().sourceError_.c_str()); }
+                if (!sendSwitch(withSdr, [](auto& d, bool v) { return d.setLowIf(v); }, [](auto&) {}, c.ival[0] != 0, sp->lowIfChosen(), rre::Control::Other)) {
+                    return refuse(FOXAPI_FAILED, rx().sourceError_.c_str());
+                }
                 res.applied[0] = sp->lowIfChosen() ? 1.0 : 0.0;
             } else if (text == "soapy_bandwidth" && rx().deviceSoapyPresent_) {
                 // The driver's own bandwidth in Hz (num[0]); the driver's range judges it and its readback is what comes back (G1-15a)
                 if (!(c.num[0] > 0.0)) { return refuse(FOXAPI_OUT_OF_RANGE, "the bandwidth must be a positive number of Hz"); }
-                bool took = false;
-                double applied = 0.0;
-                withSoapyDriver(rx().device_, [this, &c, &took, &applied](auto& d) {
-                    rre::RefusalWatch watch;
-                    took = d.setBandwidthHz(c.num[0], &applied);
-                    if (!took) { rx().sourceError_ = d.lastError(); watch.noteRefusalIfSilent(rx().device_, rx().sourceKind_.c_str(), rre::Control::Bandwidth, rx().sourceError_); }
-                    soapyFacts(d, rx().deviceSoapyFacts_);
-                    return true;
-                });
-                if (!took) { return refuse(FOXAPI_FAILED, rx().sourceError_.c_str()); }
-                res.applied[0] = applied;
+                auto applied = std::make_shared<double>(0.0);
+                if (!sendSwitch([](Dev* r, auto&& f) { withSoapyDriver(r, f); }, [applied](auto& d, double v) { return v <= 0.0 || d.setBandwidthHz(v, applied.get()); },
+                                [this](auto& d) { soapyFacts(d, rx().deviceSoapyFacts_); }, c.num[0], 0.0, rre::Control::Bandwidth)) {
+                    return refuse(FOXAPI_FAILED, rx().sourceError_.c_str());
+                }
+                res.applied[0] = rx().radioOps_.busy() ? c.num[0] : *applied;
             } else if (text.rfind("soapy:", 0) == 0 && rx().deviceSoapyPresent_) {
                 // "soapy:<key>=<value>": one setting of the driver's own list (G1-15b). The driver's type, range and options judge it; its readSetting comes back in the answer's message.
                 const std::string body = text.substr(6);
                 const std::size_t eq = body.find('=');
                 if (eq == std::string::npos || eq == 0) { return refuse(FOXAPI_BAD_ARGUMENT, "a driver setting is written as soapy:<name>=<value>"); }
-                bool took = false;
-                std::string readback;
-                withSoapyDriver(rx().device_, [this, &body, eq, &took, &readback](auto& d) {
-                    rre::RefusalWatch watch;
-                    took = d.writeSetting(body.substr(0, eq), body.substr(eq + 1), &readback);
-                    if (!took) { rx().sourceError_ = d.lastError(); watch.noteRefusalIfSilent(rx().device_, rx().sourceKind_.c_str(), rre::Control::Other, rx().sourceError_); }
-                    soapyFacts(d, rx().deviceSoapyFacts_);
-                    return true;
-                });
-                if (!took) { return refuse(FOXAPI_FAILED, rx().sourceError_.c_str()); }
-                std::snprintf(res.message, sizeof(res.message), "%s", readback.c_str());
+                auto readback = std::make_shared<std::string>();
+                const std::string name = body.substr(0, eq);
+                if (!sendSwitch([](Dev* r, auto&& f) { withSoapyDriver(r, f); },
+                                [readback, name](auto& d, const std::optional<std::string>& v) { return !v.has_value() || d.writeSetting(name, *v, readback.get()); },
+                                [this](auto& d) { soapyFacts(d, rx().deviceSoapyFacts_); }, std::optional<std::string>(body.substr(eq + 1)), std::optional<std::string>(), rre::Control::Other)) {
+                    return refuse(FOXAPI_FAILED, rx().sourceError_.c_str());
+                }
+                if (!rx().radioOps_.busy()) { std::snprintf(res.message, sizeof(res.message), "%s", readback->c_str()); }
             } else if (text == "randomiser" && rx().deviceAdcSwitchesPresent_) {
+                const bool before = rx().deviceRandomiser_;
                 rx().deviceRandomiser_ = on;
-                withAdcSwitches(rx().device_, [this](auto& d) {
-                    rre::RefusalWatch watch;
-                    if (!d.setRandomiser(rx().deviceRandomiser_)) { rx().sourceError_ = d.lastError(); watch.noteRefusalIfSilent(rx().device_, rx().sourceKind_.c_str(), rre::Control::Other, rx().sourceError_); }
-                    rx().deviceRandomiser_ = d.randomiser();
-                    return true;
-                });
+                (void)sendSwitch([](Dev* r, auto&& f) { withAdcSwitches(r, f); }, [](auto& d, bool v) { return d.setRandomiser(v); },
+                                 [this](auto& d) { rx().deviceRandomiser_ = d.randomiser(); }, on, before, rre::Control::Other);
             } else {
                 return refuse(FOXAPI_UNSUPPORTED, "this radio has no such switch");
             }
@@ -12098,6 +12202,15 @@ void Engine::shutdownStop() {
     // this is the one pipeline_.stop() tests/test_stop_ends_recordings allows
     // outside it.
     forEachReceiver([this] { rx().pipeline_.stop(); });
+    // A DRIVER CALL STILL INSIDE A RADIO (CF3): the radio is not destroyed under it. It goes to the lane, which releases it when the call returns, if it ever does.
+    forEachReceiver([this] {
+        if (!rx().radioOps_.busy()) { return; }
+        rx().device_ = nullptr;
+        rx().soapyView_ = nullptr;
+        std::unique_ptr<cascade::source::IqSource> old;
+        rx().pipeline_.setSource(nullptr, &old);
+        rx().radioOps_.abandon(std::shared_ptr<cascade::source::IqSource>(std::move(old)));
+    });
 }
 
 void Engine::shutdownDrain(std::chrono::steady_clock::time_point drainDeadline) {
@@ -12169,6 +12282,7 @@ void Engine::pumpWorkers() {
     pumpPpmAuto();   // R18
     // Release a wheel-burst retune the coalescer held back (~50 ms pacing).
     pollPendingRetune();
+    pollRadioOps();
     pollStereoSystem();
     // Same contract for the catalogue fetch / plugin download.
     pollPluginAsync();

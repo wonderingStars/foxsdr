@@ -1,0 +1,153 @@
+// ONE RADIO'S SETTINGS, OFF THE ENGINE CONTROL THREAD (CF3, 0.99.118).
+//
+// WHY. A 0.99.117 report (RSPduo) froze the engine pass for 6.7 s: an IF-gain
+// drag queued many gain commands into one pass, and each one waited on the
+// control thread for the SDRplay service (up to 500 ms for the missing
+// acknowledgement, up to kControlWait for the call itself). Every one was
+// bounded; their SUM was not. So the wait leaves the control thread:
+//
+//   - a driver call runs on a worker thread, one at a time per radio;
+//   - the control thread waits at most `inlineBudget` for it, so a healthy
+//     radio still answers in the same pass, exactly as it did;
+//   - past that the call is "pending": the control thread carries on, and
+//     poll() runs the completion on the control thread when the answer comes;
+//   - calls submitted meanwhile are queued and COALESCED by key (a drag of
+//     thirteen gain steps becomes the call in flight and the last step);
+//   - past the call's own `limit` the lane says it is slow (the banner), and
+//     the user may keep waiting (another limit) or cancel (the change is
+//     dropped and, if the driver applies it after all, undone).
+//
+// THREADING. submit / poll / keepWaiting / cancel / abandon belong to ONE
+// owner thread (the engine control thread). Only Op::work and Op::undo run on
+// a worker; Op::done, Op::undone and Op::pending run on the owner thread.
+// A worker inside a driver cannot be stopped: abandon() detaches it, and the
+// object it is inside is handed over to be destroyed when it comes back.
+//
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#pragma once
+
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+
+namespace cascade::core {
+
+class RadioOpLane {
+public:
+    using Clock = std::chrono::steady_clock;
+
+    // How long the control thread waits for a call before it goes on without
+    // the answer. A healthy driver answers well inside it.
+    static constexpr std::chrono::milliseconds kInlineBudget{250};
+    // The limits past which the radio is called slow.
+    static constexpr std::chrono::milliseconds kSdrPlaySettingLimit{3000};
+    static constexpr std::chrono::milliseconds kOpenLimit{10000};
+    // Every other driver: the engine pass's own freeze threshold, which is the
+    // longest any of them was ever allowed on the control thread.
+    static constexpr std::chrono::milliseconds kDefaultSettingLimit{5000};
+
+    struct Op {
+        std::string key;   // calls with one key replace each other while queued
+        std::string what;  // for the log and the report: "gain change"
+        std::chrono::milliseconds limit{kDefaultSettingLimit};
+        std::function<bool()> work;           // WORKER: the driver call
+        std::function<void(bool ok)> done;    // OWNER: what the answer means
+        std::function<void()> undo;           // WORKER: put the last good setting back
+        std::function<void()> undone;         // OWNER: show what the radio now has
+        // OWNER: the driver is still waiting for its own late answer (SDRplay).
+        // The call is not finished while this answers true; when it turns
+        // false, lateResult says how it ended.
+        std::function<bool()> pending;
+        std::function<bool()> lateResult;
+        // OWNER: the user chose to wait longer (SDRplay extends its grace).
+        std::function<void(std::chrono::milliseconds)> extend;
+    };
+
+    struct Slow {
+        std::string what;
+        long long waitedMs = 0;
+        long long limitMs = 0;
+        unsigned long long serial = 0;  // names the call the banner is about
+    };
+
+    enum class Choice { None, KeptWaiting, Cancelled, Restarted };
+
+    // One finished call that had been slow: what the report carries.
+    struct Report {
+        std::string what;
+        long long waitedMs = 0;
+        Choice choice = Choice::None;
+    };
+
+    RadioOpLane() = default;
+    ~RadioOpLane() { abandon(nullptr); }
+    RadioOpLane(const RadioOpLane&) = delete;
+    RadioOpLane& operator=(const RadioOpLane&) = delete;
+
+    void setClockForTest(std::function<Clock::time_point()> now) { now_ = std::move(now); }
+
+    // True when the call finished (and done() has run) before this returned.
+    bool submit(Op op, std::chrono::milliseconds inlineBudget = kInlineBudget);
+    // Once a pass: completes what has answered and starts what is queued.
+    void poll();
+
+    bool busy() const { return running_ != nullptr; }
+    std::size_t queued() const { return queue_.size(); }
+    // The banner's state: set while the call in flight is past its limit.
+    bool slow(Slow& out) const;
+
+    void keepWaiting();
+    // Drops the queued changes and the one in flight; if the driver applies
+    // the latter after all, undo() takes it back before anything else runs.
+    void cancel();
+    // The user restarted the service: recorded for the report only.
+    void noteRestart() { if (running_ != nullptr) { running_->choice = Choice::Restarted; } }
+
+    // The radio is going away. Nothing queued runs and no completion is
+    // called. `keepAlive` (the radio itself) is released when the call in
+    // flight returns - on its worker - or at once when none is.
+    void abandon(std::shared_ptr<void> keepAlive);
+
+    // The reports of calls that went past their limit, oldest first.
+    bool takeReport(Report& out);
+
+private:
+    // What the worker owns; it outlives the lane when abandoned.
+    struct Flight {
+        std::mutex m;
+        std::condition_variable cv;
+        bool returned = false;
+        bool ok = false;
+        std::shared_ptr<void> keepAlive;
+    };
+    struct Running {
+        Op op;
+        std::shared_ptr<Flight> flight;
+        Clock::time_point began;
+        Clock::time_point deadline;
+        unsigned long long serial = 0;
+        bool wentSlow = false;
+        bool cancelled = false;
+        bool undoing = false;
+        bool sawPending = false;  // work() returned; the driver was still waiting
+        Choice choice = Choice::None;
+    };
+
+    Clock::time_point now() const { return now_ ? now_() : Clock::now(); }
+    void start(Op op, bool undoing);
+    // True when the call in flight is over; runs its completion.
+    bool finishIfAnswered(std::chrono::milliseconds wait);
+    void startNext();
+
+    std::function<Clock::time_point()> now_;
+    std::unique_ptr<Running> running_;
+    std::deque<Op> queue_;
+    std::deque<Report> reports_;
+    unsigned long long serial_ = 0;
+};
+
+}  // namespace cascade::core

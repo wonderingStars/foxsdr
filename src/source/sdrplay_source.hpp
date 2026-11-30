@@ -593,6 +593,15 @@ public:
     // tests that are about what happens once it has been given up.
     void setControlGraceForTest(std::chrono::milliseconds g);
 
+    // THE LATE ANSWER, AS THE ENGINE'S LANE SEES IT (CF3). All three are atomics:
+    // none of them waits for the device or enters the vendor library.
+    bool controlPending() const { return lateControlPending_.load(std::memory_order_acquire); }
+    // How the last late answer ended: true when the service applied the change.
+    bool lateControlSucceeded() const { return lateControlOk_.load(std::memory_order_acquire); }
+    // The user chose to keep waiting: the control waiting now is given that much
+    // longer before the radio is given up.
+    void extendControlGrace(std::chrono::milliseconds by) { controlGraceExtraMs_.fetch_add(by.count(), std::memory_order_relaxed); }
+
     // How long a live parameter change waits for the service to CONFIRM it.
     // sdrplay_api_Update returns as soon as the request is queued; the
     // service reports completion by setting grChanged / rfChanged / fsChanged
@@ -1142,6 +1151,8 @@ private:
     // Mirrors lateControl_ != nullptr for the two readers that must not take
     // devMutex_ to ask: read()'s drain and checkForStallFromRead.
     std::atomic<bool> lateControlPending_{false};
+    std::atomic<bool> lateControlOk_{false};
+    std::atomic<long long> controlGraceExtraMs_{0};  // Keep waiting; zeroed for each late control
     std::atomic<long long> controlGraceMs_{kControlGrace.count()};
     // Set by reapLateControlLocked just before a give-up for an expired grace,
     // so the log says "did not answer within N ms" only when that is true

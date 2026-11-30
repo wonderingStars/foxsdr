@@ -9,6 +9,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "engine/engine.hpp"
 
+#include <memory>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -105,17 +106,6 @@ bool Engine::chooseAirspyAgc(bool lna, bool on) {
 bool Engine::changeAutoGain(bool want) {
     if (rx().device_ == nullptr || !rx().deviceAgcSupported_) { return false; }
     const bool wasAgc = rx().deviceAgc_;
-    if (!rx().device_->setAutoGain(want)) {
-        rx().sourceError_ = rx().device_->lastError();
-        return false;  // the device did not change mode: the box stays where it was
-    }
-    rx().deviceAgc_ = want;
-    // An "off" is remembered as well as an "on": a radio set back to manual
-    // gain stays on manual gain at its next open. The debounced save notices
-    // through configsEqual (autoGainByRadio); this calls no save of its own.
-    rememberAutoGain(*rx().device_, rx().deviceArgs_, want);
-    if (want == wasAgc) { return true; }  // nothing changed mode: nothing for the gains to follow
-
     // THE GAINS FOLLOW THE SWITCH (0.99.74, found live on the B200 by the verifier of the top
     // bar's GAIN dial). Leaving automatic gain a radio may fall to the BOTTOM of every stage (a
     // B200 under SoapyUHD sat about 35 dB below the 76 dB the mirror, and so the dial, still
@@ -128,15 +118,9 @@ bool Engine::changeAutoGain(bool want) {
     //        radio opened already on automatic gain has only what the open read), a step the radio
     //        turns down is dropped without a word as the dial's own steps are, and then every stage
     //        is read back, so the mirror is what the radio really holds.
-    const bool airspy = cascade::gui::asAirspy(rx().device_) != nullptr;
-    if (want) {
-        manualGainsBeforeAgc_.clear();
-        for (std::size_t i = 0; i < rx().deviceGainNames_.size() && i < rx().deviceGainsDb_.size(); ++i) {
-            manualGainsBeforeAgc_.emplace_back(rx().deviceGainNames_[i], rx().deviceGainsDb_[i]);
-        }
-        refreshDeviceGainMirrors();
-    } else {
-        std::size_t restored = 0;
+    // (CF3: the driver calls - the switch and, leaving it, every stage's manual value - are one call on the radio's lane.)
+    std::vector<std::pair<std::string, double>> restore;
+    if (!want && want != wasAgc) {
         for (std::size_t i = 0; i < rx().deviceGainNames_.size() && i < rx().deviceGainsDb_.size(); ++i) {
             float db = rx().deviceGainsDb_[i];
             for (const auto& kept : manualGainsBeforeAgc_) {
@@ -145,17 +129,69 @@ bool Engine::changeAutoGain(bool want) {
                     break;
                 }
             }
-            if (rx().device_->setGainDb(rx().deviceGainNames_[i], static_cast<double>(db))) { ++restored; }
+            restore.emplace_back(rx().deviceGainNames_[i], static_cast<double>(db));
         }
-        manualGainsBeforeAgc_.clear();
-        refreshDeviceGainMirrors();
-        if (restored > 0) { cascade::core::diagLogf("source: manual gain restored after auto gain off"); }
     }
-    // The box is what the radio ACCEPTED, as it has always been for every radio but an Airspy (whose
-    // two AGC switches the readback above is the authority on): refreshDeviceGainMirrors re-read
-    // autoGain(), which a driver need not keep in step.
-    if (!airspy) { rx().deviceAgc_ = want; }
-    return true;
+    auto restored = std::make_shared<std::size_t>(0);
+    auto accepted = std::make_shared<bool>(true);
+    RadioCall rc;
+    rc.key = "agc";
+    rc.what = "automatic gain change";
+    rc.call = [want, restore, restored](cascade::source::DeviceSource& d) {
+        if (!d.setAutoGain(want)) { return false; }
+        for (const auto& stage : restore) {
+            if (d.setGainDb(stage.first, stage.second)) { ++*restored; }
+        }
+        return true;
+    };
+    rc.done = [this, want, wasAgc, restored, accepted](bool ok, const std::string& err, bool) {
+        if (!ok) {
+            rx().sourceError_ = err;
+            rx().deviceAgc_ = wasAgc;  // the device did not change mode: the box stays where it was
+            *accepted = false;
+            return;
+        }
+        rx().deviceAgc_ = want;
+        // An "off" is remembered as well as an "on": a radio set back to manual
+        // gain stays on manual gain at its next open. The debounced save notices
+        // through configsEqual (autoGainByRadio); this calls no save of its own.
+        rememberAutoGain(*rx().device_, rx().deviceArgs_, want);
+        const bool airspy = cascade::gui::asAirspy(rx().device_) != nullptr;
+        if (want != wasAgc) {  // (nothing changed mode: nothing for the gains to follow)
+            if (want) {
+                manualGainsBeforeAgc_.clear();
+                for (std::size_t i = 0; i < rx().deviceGainNames_.size() && i < rx().deviceGainsDb_.size(); ++i) {
+                    manualGainsBeforeAgc_.emplace_back(rx().deviceGainNames_[i], rx().deviceGainsDb_[i]);
+                }
+                refreshDeviceGainMirrors();
+            } else {
+                manualGainsBeforeAgc_.clear();
+                refreshDeviceGainMirrors();
+                if (*restored > 0) { cascade::core::diagLogf("source: manual gain restored after auto gain off"); }
+            }
+            // The box is what the radio ACCEPTED, as it has always been for every radio but an Airspy (whose
+            // two AGC switches the readback above is the authority on): refreshDeviceGainMirrors re-read
+            // autoGain(), which a driver need not keep in step.
+            if (!airspy) { rx().deviceAgc_ = want; }
+        }
+        if (airspy) {
+            refreshDeviceGainMirrors();
+            airspyRememberOpen();
+        }
+    };
+    rc.undo = [wasAgc, restore](cascade::source::DeviceSource& d) {
+        if (!d.setAutoGain(wasAgc)) { return; }
+        if (!wasAgc) {
+            for (const auto& stage : restore) { (void)d.setGainDb(stage.first, stage.second); }
+        }
+    };
+    rc.undone = [this]() {
+        if (rx().device_ == nullptr) { return; }
+        rx().deviceAgc_ = rx().device_->autoGain();
+        refreshDeviceGainMirrors();
+    };
+    if (!radioCall(std::move(rc))) { rx().deviceAgc_ = want; }  // accepted, not answered yet
+    return *accepted;
 }
 
 void Engine::rememberManualGain(std::size_t stage) {

@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "core/radio_op_lane.hpp"
+
+#include <thread>
+#include <utility>
+
+namespace cascade::core {
+
+void RadioOpLane::start(Op op, bool undoing) {
+    auto run = std::make_unique<Running>();
+    run->op = std::move(op);
+    run->flight = std::make_shared<Flight>();
+    run->began = now();
+    run->deadline = run->began + run->op.limit;
+    run->serial = ++serial_;
+    run->undoing = undoing;
+    // The worker owns copies of everything it touches: it may outlive the lane.
+    std::function<bool()> work;
+    if (undoing) {
+        work = [u = run->op.undo]() {
+            u();
+            return true;
+        };
+    } else {
+        work = run->op.work;
+    }
+    std::shared_ptr<Flight> flight = run->flight;
+    auto body = [flight, work = std::move(work)]() mutable {
+        const bool ok = work ? work() : true;
+        work = nullptr;  // before the radio it may point into is released
+        std::shared_ptr<void> drop;
+        {
+            std::lock_guard<std::mutex> lk(flight->m);
+            flight->ok = ok;
+            flight->returned = true;
+            drop = std::move(flight->keepAlive);
+        }
+        flight->cv.notify_all();
+    };
+    running_ = std::move(run);
+    std::thread(std::move(body)).detach();
+}
+
+bool RadioOpLane::finishIfAnswered(std::chrono::milliseconds wait) {
+    if (running_ == nullptr) { return false; }
+    Running& r = *running_;
+    bool ok = false;
+    {
+        std::unique_lock<std::mutex> lk(r.flight->m);
+        if (!r.flight->returned && wait.count() > 0) {
+            r.flight->cv.wait_for(lk, wait, [&r] { return r.flight->returned; });
+        }
+        if (!r.flight->returned) { return false; }
+        ok = r.flight->ok;
+    }
+    if (!r.undoing && r.op.pending) {
+        if (r.op.pending()) {
+            r.sawPending = true;
+            return false;
+        }
+        // The driver had returned without an answer and now has one. (A plain
+        // refusal never was pending, and stays a refusal.)
+        if (!ok && r.sawPending && r.op.lateResult) { ok = r.op.lateResult(); }
+    }
+    std::unique_ptr<Running> over = std::move(running_);
+    if (over->wentSlow) {
+        Report rep;
+        rep.what = over->op.what;
+        rep.waitedMs = std::chrono::duration_cast<std::chrono::milliseconds>(now() - over->began).count();
+        rep.choice = over->choice;
+        reports_.push_back(std::move(rep));
+        while (reports_.size() > 8) { reports_.pop_front(); }
+    }
+    if (over->undoing) {
+        if (over->op.undone) { over->op.undone(); }
+    } else if (over->cancelled) {
+        // NEVER HALF-APPLIED: a change the user cancelled that the radio took
+        // all the same is put back before anything queued behind it runs.
+        if (ok && over->op.undo) {
+            start(std::move(over->op), /*undoing=*/true);
+        } else if (over->op.undone) {
+            over->op.undone();
+        }
+    } else if (over->op.done) {
+        over->op.done(ok);
+    }
+    return true;
+}
+
+void RadioOpLane::startNext() {
+    while (running_ == nullptr && !queue_.empty()) {
+        Op next = std::move(queue_.front());
+        queue_.pop_front();
+        start(std::move(next), /*undoing=*/false);
+        // Not waited for: poll() is a pass, and a pass never waits.
+        finishIfAnswered(std::chrono::milliseconds(0));
+    }
+}
+
+bool RadioOpLane::submit(Op op, std::chrono::milliseconds inlineBudget) {
+    poll();
+    if (running_ != nullptr) {
+        for (Op& q : queue_) {
+            if (q.key == op.key) {
+                // The newest value wins; what to go back to is still what the
+                // radio had before the first of them.
+                std::function<void()> undo = std::move(q.undo);
+                std::function<void()> undone = std::move(q.undone);
+                q = std::move(op);
+                if (undo) { q.undo = std::move(undo); }
+                if (undone) { q.undone = std::move(undone); }
+                return false;
+            }
+        }
+        queue_.push_back(std::move(op));
+        return false;
+    }
+    start(std::move(op), /*undoing=*/false);
+    const unsigned long long mine = running_->serial;
+    if (!finishIfAnswered(inlineBudget)) { return false; }
+    return running_ == nullptr || running_->serial != mine;
+}
+
+void RadioOpLane::poll() {
+    if (running_ != nullptr && !finishIfAnswered(std::chrono::milliseconds(0))) {
+        if (now() >= running_->deadline) { running_->wentSlow = true; }
+        return;
+    }
+    startNext();
+}
+
+bool RadioOpLane::slow(Slow& out) const {
+    if (running_ == nullptr) { return false; }
+    const Running& r = *running_;
+    // A cancelled change has had its answer from the user; the banner returns
+    // only when something new is waiting behind the call that never came back.
+    if ((r.cancelled || r.undoing) && queue_.empty()) { return false; }
+    const Clock::time_point t = now();
+    if (t < r.deadline) { return false; }
+    out.what = r.op.what;
+    out.waitedMs = std::chrono::duration_cast<std::chrono::milliseconds>(t - r.began).count();
+    out.limitMs = r.op.limit.count();
+    out.serial = r.serial;
+    return true;
+}
+
+void RadioOpLane::keepWaiting() {
+    if (running_ == nullptr) { return; }
+    running_->wentSlow = true;
+    running_->choice = Choice::KeptWaiting;
+    running_->deadline = now() + running_->op.limit;
+    if (running_->op.extend) { running_->op.extend(running_->op.limit); }
+}
+
+void RadioOpLane::cancel() {
+    // The queued changes were never sent: dropping them is the whole undo, but
+    // what the screen shows for them has to go back too.
+    std::deque<Op> dropped;
+    dropped.swap(queue_);
+    for (Op& q : dropped) {
+        if (q.undone) { q.undone(); }
+    }
+    if (running_ == nullptr) { return; }
+    running_->wentSlow = true;
+    running_->choice = Choice::Cancelled;
+    running_->cancelled = true;
+    running_->deadline = now() + running_->op.limit;
+    if (running_->op.undone) { running_->op.undone(); }
+}
+
+void RadioOpLane::abandon(std::shared_ptr<void> keepAlive) {
+    queue_.clear();
+    if (running_ == nullptr) { return; }
+    {
+        std::lock_guard<std::mutex> lk(running_->flight->m);
+        if (!running_->flight->returned) { running_->flight->keepAlive = std::move(keepAlive); }
+    }
+    running_.reset();
+}
+
+bool RadioOpLane::takeReport(Report& out) {
+    if (reports_.empty()) { return false; }
+    out = std::move(reports_.front());
+    reports_.pop_front();
+    return true;
+}
+
+}  // namespace cascade::core

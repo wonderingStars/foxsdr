@@ -471,7 +471,11 @@ public:
     // source whose read() is still parked in the driver. Step 5 stays gated
     // on running(), so a faulted or stopped pipeline is never restarted by a
     // swap.
-    void setSource(std::unique_ptr<cascade::source::IqSource> s);
+    // `outgoing`, when given, is handed the source being replaced instead of its
+    // being destroyed here: a driver call of the engine's may still be inside it
+    // (core/radio_op_lane.hpp), and it is destroyed when that call returns.
+    void setSource(std::unique_ptr<cascade::source::IqSource> s,
+                   std::unique_ptr<cascade::source::IqSource>* outgoing = nullptr);
 
     // The source currently feeding the ring (the built-in generator unless
     // setSource installed something else). The reference — and any const

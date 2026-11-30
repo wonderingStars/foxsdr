@@ -2799,6 +2799,8 @@ void SdrPlaySource::beginLateControlLocked(std::shared_ptr<LateControl> late) {
     const abi::Api* table = late->table;
     const std::string what = late->what;
     lateControl_ = std::move(late);
+    lateControlOk_.store(false, std::memory_order_release);
+    controlGraceExtraMs_.store(0, std::memory_order_relaxed);
     lateControlPending_.store(true, std::memory_order_release);
     if (table != nullptr) {
         std::lock_guard<std::mutex> lk(table->sessionMutex);
@@ -2880,7 +2882,9 @@ void SdrPlaySource::reapLateControlLocked() {
 
     if (late.answer.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready) {
         const std::int64_t graceNs =
-            controlGraceMs_.load(std::memory_order_relaxed) * 1000000LL;
+            (controlGraceMs_.load(std::memory_order_relaxed) +
+             controlGraceExtraMs_.load(std::memory_order_relaxed)) *
+            1000000LL;
         if (now - late.issuedNs >= graceNs) {
             lateControlGraceRanOut_ = true;
             giveUpLateControlLocked("a control was abandoned inside sdrplay_api_Update");
@@ -2899,6 +2903,7 @@ void SdrPlaySource::reapLateControlLocked() {
                                  ? static_cast<long long>((answer.returnedNs - late.issuedNs) / 1000000)
                                  : 0LL;
     const abi::Api& a = api();
+    lateControlOk_.store(answer.err == abi::Success, std::memory_order_release);  // before "not pending", which readers check first
     endLateControlLocked();
     controlAbandoned_ = false;
     core::health::raiseRecovered(core::health::Recovered::LateCall);

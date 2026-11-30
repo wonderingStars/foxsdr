@@ -42,6 +42,7 @@
 #include "core/ppm_auto.hpp"
 #include "core/recorder.hpp"
 #include "core/record_finish.hpp"
+#include "core/radio_op_lane.hpp"
 #include "core/retune_coalescer.hpp"
 #include "core/tune_control.hpp"
 #include "engine/engine_types.hpp"
@@ -217,6 +218,8 @@ struct Receiver {
     // Paces hardware retunes - see retuneSourceHz. 50 ms: invisible against
     // the wheel gesture, one apply per notch burst instead of one per frame.
     cascade::core::RetuneCoalescer retuneCoalescer_{50.0};
+    // This radio's settings, off the control thread (CF3, engine/engine_radio_ops.cpp). It is abandoned before the radio it calls into is closed.
+    cascade::core::RadioOpLane radioOps_;
     // The isPluginPreset a retune was requested with, carried across the
     // coalescer alongside its frequency - see retuneSourceHz. Overwritten on
     // every request, so a deferred apply reads the LATEST caller's context,

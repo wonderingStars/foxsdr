@@ -1,0 +1,409 @@
+// CF3: core/radio_op_lane.hpp - one radio's driver calls off the control
+// thread. The fake driver is a gate the test opens; its delays of 0, 2, 7 and
+// 30 seconds are the lane's own clock moved on while the gate is shut, so the
+// limits are judged to the millisecond without sleeping for them. That the
+// caller is never blocked is timed on the real clock.
+//
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "core/radio_op_lane.hpp"
+#include "test_check.hpp"
+
+using cascade::core::RadioOpLane;
+using Ms = std::chrono::milliseconds;
+
+namespace {
+
+// The fake driver: a call waits at the gate, then writes its value.
+struct Driver {
+    std::atomic<int> value{10};      // what the radio really has
+    std::atomic<bool> open{true};    // the gate
+    std::atomic<bool> refuse{false};
+    std::atomic<int> calls{0};
+    std::atomic<int> returned{0};
+    bool set(int v) {
+        ++calls;
+        while (!open.load()) { std::this_thread::sleep_for(Ms(1)); }
+        const bool ok = !refuse.load();
+        if (ok) { value.store(v); }
+        ++returned;
+        return ok;
+    }
+};
+
+// The owner's side: the screen's figure and what it has been told.
+struct Screen {
+    int shown = 10;
+    int dones = 0;
+    int refusals = 0;
+    int undones = 0;
+};
+
+RadioOpLane::Op gainOp(std::shared_ptr<Driver> d, Screen& s, int v, Ms limit = Ms(3000), const std::string& key = "gain:IF") {
+    RadioOpLane::Op op;
+    op.key = key;
+    op.what = "gain change";
+    op.limit = limit;
+    const int before = d->value.load();
+    op.work = [d, v] { return d->set(v); };
+    op.done = [d, &s](bool ok) {
+        ++s.dones;
+        if (!ok) { ++s.refusals; }
+        s.shown = d->value.load();
+    };
+    op.undo = [d, before] { d->set(before); };
+    op.undone = [d, &s] {
+        ++s.undones;
+        s.shown = d->value.load();
+    };
+    return op;
+}
+
+struct VirtualClock {
+    RadioOpLane::Clock::time_point t = RadioOpLane::Clock::time_point(std::chrono::hours(1));
+    void advance(Ms by) { t += by; }
+    void attach(RadioOpLane& l) { l.setClockForTest([this] { return t; }); }
+};
+
+long long msSince(std::chrono::steady_clock::time_point t0) {
+    return std::chrono::duration_cast<Ms>(std::chrono::steady_clock::now() - t0).count();
+}
+
+// Polls (real time, bounded) until the lane has nothing in flight.
+bool drain(RadioOpLane& lane) {
+    const auto t0 = std::chrono::steady_clock::now();
+    while (msSince(t0) < 5000) {
+        lane.poll();
+        if (!lane.busy() && lane.queued() == 0) { return true; }
+        std::this_thread::sleep_for(Ms(1));
+    }
+    return false;
+}
+
+// Lets the worker that is at the gate come back, without the owner polling.
+void openGate(Driver& d, int returnedWanted) {
+    d.open = true;
+    const auto t0 = std::chrono::steady_clock::now();
+    while (d.returned.load() < returnedWanted && msSince(t0) < 5000) { std::this_thread::sleep_for(Ms(1)); }
+    std::this_thread::sleep_for(Ms(20));
+}
+
+void testAHealthyCallAnswersInTheSamePass() {
+    std::printf("  delay 0: done before submit returns, no banner, no report\n");
+    auto d = std::make_shared<Driver>();
+    Screen s;
+    RadioOpLane lane;
+    CHECK(lane.submit(gainOp(d, s, 20)));
+    CHECK(s.dones == 1);
+    CHECK(s.shown == 20);
+    CHECK(!lane.busy());
+    RadioOpLane::Slow slow;
+    CHECK(!lane.slow(slow));
+    RadioOpLane::Report rep;
+    CHECK(!lane.takeReport(rep));
+    // A plain refusal is a refusal at once.
+    d->refuse = true;
+    CHECK(lane.submit(gainOp(d, s, 30)));
+    CHECK(s.refusals == 1);
+}
+
+void testTheOwnerIsNeverBlocked() {
+    std::printf("  the owner is never blocked past the inline budget\n");
+    auto d = std::make_shared<Driver>();
+    d->open = false;
+    Screen s;
+    RadioOpLane lane;
+    auto t0 = std::chrono::steady_clock::now();
+    CHECK(!lane.submit(gainOp(d, s, 20)));
+    const long long first = msSince(t0);
+    std::printf("    first call into a held driver: %lld ms\n", first);
+    CHECK(first >= 200);
+    CHECK(first < 800);
+    t0 = std::chrono::steady_clock::now();
+    for (int i = 0; i < 12; ++i) { CHECK(!lane.submit(gainOp(d, s, 21 + i))); }
+    for (int i = 0; i < 100; ++i) { lane.poll(); }
+    const long long rest = msSince(t0);
+    std::printf("    twelve more calls and a hundred polls: %lld ms\n", rest);
+    CHECK(rest < 150);
+    // THE DRAG IS COALESCED: the call in flight and the last step, nothing between.
+    CHECK(lane.queued() == 1);
+    d->open = true;
+    CHECK(drain(lane));
+    CHECK(d->calls.load() == 2);
+    CHECK(d->value.load() == 32);
+    CHECK(s.shown == 32);
+}
+
+void testDelays() {
+    for (const int delayMs : {2000, 7000, 30000}) {
+        std::printf("  delay %d ms against a 3000 ms limit\n", delayMs);
+        auto d = std::make_shared<Driver>();
+        d->open = false;
+        Screen s;
+        VirtualClock clock;
+        RadioOpLane lane;
+        clock.attach(lane);
+        CHECK(!lane.submit(gainOp(d, s, 20), Ms(1)));
+        RadioOpLane::Slow slow;
+        // Nothing before the limit, the banner from it.
+        clock.advance(Ms(std::min(delayMs, 2999)));
+        lane.poll();
+        CHECK(!lane.slow(slow));
+        if (delayMs > 3000) {
+            clock.advance(Ms(1));
+            lane.poll();
+            CHECK(lane.slow(slow));
+            CHECK(slow.what == "gain change");
+            CHECK(slow.limitMs == 3000);
+            CHECK(slow.waitedMs == 3000);
+            clock.advance(Ms(delayMs - 3000));
+        }
+        // THE LATE REPLY closes the banner and the change applies.
+        openGate(*d, 1);
+        CHECK(drain(lane));
+        CHECK(!lane.slow(slow));
+        CHECK(s.shown == 20);
+        CHECK(s.dones == 1);
+        RadioOpLane::Report rep;
+        if (delayMs > 3000) {
+            CHECK(lane.takeReport(rep));
+            CHECK(rep.what == "gain change");
+            CHECK(rep.waitedMs == delayMs);
+            CHECK(rep.choice == RadioOpLane::Choice::None);
+        } else {
+            CHECK(!lane.takeReport(rep));
+        }
+    }
+}
+
+void testKeepWaitingThenSuccess() {
+    std::printf("  keep waiting: one more limit each time, then success\n");
+    auto d = std::make_shared<Driver>();
+    d->open = false;
+    Screen s;
+    VirtualClock clock;
+    RadioOpLane lane;
+    clock.attach(lane);
+    int extended = 0;
+    RadioOpLane::Op op = gainOp(d, s, 25);
+    op.extend = [&extended](Ms by) {
+        if (by == Ms(3000)) { ++extended; }
+    };
+    CHECK(!lane.submit(std::move(op), Ms(1)));
+    RadioOpLane::Slow slow;
+    for (int press = 1; press <= 2; ++press) {
+        clock.advance(Ms(3000));
+        lane.poll();
+        CHECK(lane.slow(slow));
+        lane.keepWaiting();
+        CHECK(!lane.slow(slow));
+        clock.advance(Ms(2999));
+        CHECK(!lane.slow(slow));
+        clock.advance(Ms(1));
+        CHECK(lane.slow(slow));
+        lane.keepWaiting();
+        clock.advance(Ms(0));
+    }
+    CHECK(extended == 4);
+    openGate(*d, 1);
+    CHECK(drain(lane));
+    CHECK(!lane.slow(slow));
+    CHECK(s.shown == 25);
+    CHECK(s.refusals == 0);
+    RadioOpLane::Report rep;
+    CHECK(lane.takeReport(rep));
+    CHECK(rep.choice == RadioOpLane::Choice::KeptWaiting);
+}
+
+void testCancelRestoresTheLastGoodSetting() {
+    std::printf("  cancel: the queued changes are dropped and a late success is undone\n");
+    auto d = std::make_shared<Driver>();
+    d->open = false;
+    Screen s;
+    VirtualClock clock;
+    RadioOpLane lane;
+    clock.attach(lane);
+    CHECK(!lane.submit(gainOp(d, s, 40), Ms(1)));
+    CHECK(!lane.submit(gainOp(d, s, 41), Ms(1)));
+    clock.advance(Ms(3000));
+    lane.poll();
+    RadioOpLane::Slow slow;
+    CHECK(lane.slow(slow));
+    lane.cancel();
+    CHECK(!lane.slow(slow));  // the banner is answered
+    CHECK(lane.queued() == 0);
+    CHECK(s.shown == 10);
+    openGate(*d, 1);
+    CHECK(drain(lane));
+    // The driver applied 40 after the cancel: it is put back, never left.
+    CHECK(d->value.load() == 10);
+    CHECK(s.shown == 10);
+    CHECK(s.dones == 0);
+    CHECK(d->calls.load() == 2);  // the change and its undo; 41 never sent
+    RadioOpLane::Report rep;
+    CHECK(lane.takeReport(rep));
+    CHECK(rep.choice == RadioOpLane::Choice::Cancelled);
+}
+
+void testCancelOfAChangeTheRadioThenRefuses() {
+    std::printf("  cancel, and the radio refuses after all: nothing to undo\n");
+    auto d = std::make_shared<Driver>();
+    d->open = false;
+    d->refuse = true;
+    Screen s;
+    RadioOpLane lane;
+    CHECK(!lane.submit(gainOp(d, s, 40), Ms(1)));
+    lane.cancel();
+    openGate(*d, 1);
+    CHECK(drain(lane));
+    CHECK(d->calls.load() == 1);
+    CHECK(s.shown == 10);
+}
+
+void testABannerReturnsIfNewWorkWaitsBehindACancelledCall() {
+    std::printf("  a cancelled call that never returns is slow again once something waits behind it\n");
+    auto d = std::make_shared<Driver>();
+    d->open = false;
+    Screen s;
+    VirtualClock clock;
+    RadioOpLane lane;
+    clock.attach(lane);
+    CHECK(!lane.submit(gainOp(d, s, 40), Ms(1)));
+    lane.cancel();
+    clock.advance(Ms(60000));
+    RadioOpLane::Slow slow;
+    CHECK(!lane.slow(slow));
+    CHECK(!lane.submit(gainOp(d, s, 41), Ms(1)));
+    CHECK(lane.slow(slow));
+    d->open = true;
+    CHECK(drain(lane));
+}
+
+void testTheDriversOwnLateAnswer() {
+    std::printf("  a driver that returns and answers later (the SDRplay shape)\n");
+    for (const bool lateOk : {true, false}) {
+        auto d = std::make_shared<Driver>();
+        Screen s;
+        VirtualClock clock;
+        RadioOpLane lane;
+        clock.attach(lane);
+        auto pending = std::make_shared<bool>(true);
+        RadioOpLane::Op op = gainOp(d, s, 20);
+        op.work = [] { return false; };  // "not answered yet"
+        op.pending = [pending] { return *pending; };
+        op.lateResult = [lateOk] { return lateOk; };
+        CHECK(!lane.submit(std::move(op)));
+        CHECK(lane.busy());
+        // A change made meanwhile waits and is sent afterwards: retried, not refused.
+        CHECK(!lane.submit(gainOp(d, s, 33)));
+        CHECK(d->calls.load() == 0);
+        clock.advance(Ms(7000));
+        lane.poll();
+        RadioOpLane::Slow slow;
+        CHECK(lane.slow(slow));
+        *pending = false;
+        CHECK(drain(lane));
+        CHECK(!lane.slow(slow));
+        CHECK(s.refusals == (lateOk ? 0 : 1));
+        CHECK(d->value.load() == 33);
+    }
+    // A plain refusal with the pending hooks present stays a refusal.
+    auto d = std::make_shared<Driver>();
+    Screen s;
+    RadioOpLane lane;
+    RadioOpLane::Op op = gainOp(d, s, 20);
+    op.work = [] { return false; };
+    op.pending = [] { return false; };
+    op.lateResult = [] { return true; };
+    CHECK(lane.submit(std::move(op)));
+    CHECK(s.refusals == 1);
+}
+
+void testTwoSlowRadiosEachHaveTheirOwnBanner() {
+    std::printf("  two radios slow at once\n");
+    auto a = std::make_shared<Driver>();
+    auto b = std::make_shared<Driver>();
+    a->open = false;
+    b->open = false;
+    Screen sa, sb;
+    VirtualClock clock;
+    RadioOpLane one, two;
+    clock.attach(one);
+    clock.attach(two);
+    CHECK(!one.submit(gainOp(a, sa, 20, Ms(3000)), Ms(1)));
+    CHECK(!two.submit(gainOp(b, sb, 50, Ms(5000)), Ms(1)));
+    clock.advance(Ms(3000));
+    RadioOpLane::Slow s1, s2;
+    CHECK(one.slow(s1));
+    CHECK(!two.slow(s2));
+    clock.advance(Ms(2000));
+    CHECK(one.slow(s1));
+    CHECK(two.slow(s2));
+    one.cancel();
+    CHECK(!one.slow(s1));
+    CHECK(two.slow(s2));
+    openGate(*b, 1);
+    CHECK(drain(two));
+    CHECK(sb.shown == 50);
+    CHECK(one.busy());
+    openGate(*a, 1);
+    CHECK(drain(one));
+    CHECK(a->value.load() == 10);
+}
+
+void testAbandonKeepsTheRadioAliveUntilTheCallReturns() {
+    std::printf("  a radio closed while a call is inside it is destroyed when the call returns\n");
+    struct Radio {
+        std::atomic<bool>* gone;
+        explicit Radio(std::atomic<bool>* g) : gone(g) {}
+        ~Radio() { gone->store(true); }
+    };
+    std::atomic<bool> gone{false};
+    auto d = std::make_shared<Driver>();
+    d->open = false;
+    Screen s;
+    {
+        RadioOpLane lane;
+        CHECK(!lane.submit(gainOp(d, s, 20), Ms(1)));
+        const auto t0 = std::chrono::steady_clock::now();
+        lane.abandon(std::make_shared<Radio>(&gone));
+        CHECK(msSince(t0) < 100);
+        CHECK(!lane.busy());
+        CHECK(!gone.load());
+    }
+    CHECK(!gone.load());
+    openGate(*d, 1);
+    CHECK(gone.load());
+    CHECK(s.dones == 0);
+    // With nothing in flight it is released at once.
+    gone = false;
+    RadioOpLane idle;
+    idle.abandon(std::make_shared<Radio>(&gone));
+    CHECK(gone.load());
+}
+
+}  // namespace
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    std::printf("test_radio_op_lane\n");
+    testAHealthyCallAnswersInTheSamePass();
+    testTheOwnerIsNeverBlocked();
+    testDelays();
+    testKeepWaitingThenSuccess();
+    testCancelRestoresTheLastGoodSetting();
+    testCancelOfAChangeTheRadioThenRefuses();
+    testABannerReturnsIfNewWorkWaitsBehindACancelledCall();
+    testTheDriversOwnLateAnswer();
+    testTwoSlowRadiosEachHaveTheirOwnBanner();
+    testAbandonKeepsTheRadioAliveUntilTheCallReturns();
+    return testSummary("test_radio_op_lane");
+}

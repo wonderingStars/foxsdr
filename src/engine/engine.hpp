@@ -997,8 +997,26 @@ private:
     // carry-across on a fresh device open); everything else goes through
     // retuneSourceHz.
     void applyRetuneNow(double centerHz, bool isPluginPreset = false);
+    void finishRetune(double centerHz, bool isPluginPreset, bool applied, double rateBeforeHz, const std::string& errBefore);
+    // CF3: what a command's answer says when the radio refuses; the gain control back on the radio's own figure; what follows an accepted gain write.
+    static void refuseResult(FoxCommandResult& r, std::int32_t status, const char* why);
+    void showDeviceGain(const std::string& stage);
+    void finishGainWrite(const std::string& stage, double asked, FoxCommandResult& out);
     // Frame-loop poll releasing a held retune once its interval has passed.
     void pollPendingRetune();
+    // A SETTING SENT TO THE RADIO (CF3, engine/engine_radio_ops.cpp). `call` is the only part that runs off this thread: it may touch the radio and nothing of the engine's.
+    // `done` runs here when the driver has answered - before radioCall returns for a healthy radio, on a later pass (under the same radio's scope) for a slow one.
+    struct RadioCall {
+        std::string key;                      // calls with one key replace each other while they wait
+        const char* what = "setting change";  // for the banner and the report
+        int control = -1;                     // a radioreport::Control, for the refusal the driver did not say; -1 says none
+        std::function<bool(cascade::source::DeviceSource&)> call;
+        std::function<void(bool ok, const std::string& err, bool driverSaid)> done;
+        std::function<void(cascade::source::DeviceSource&)> undo;  // worker: put the last good setting back (Cancel)
+        std::function<void()> undone;                             // here: show what the radio now has
+    };
+    bool radioCall(RadioCall c);  // true when `done` has already run
+    void pollRadioOps();          // the scoped radio's lane, once a pass
     // Compares what applyRetuneNow asked for against what the source actually
     // landed on (SoapySDR devices coerce; the generator and IQ file never
     // do) and, past kTuneMismatchToleranceHz, sets tuneMismatchNote_ (shown
