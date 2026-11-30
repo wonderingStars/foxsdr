@@ -292,9 +292,10 @@ void EngineService::noteRecovery(const cascade::core::ConfigStore::LoadReport& r
     std::string why;
     const bool second = engine_.consentSecondCopy();   // a copy without the lock writes nothing of the holder's
     const bool back = !second && cascade::core::ConfigStore::restoreFromCopy(options_.configPath, report.recoveredFrom, why);
-    cascade::core::diagWarnf("settings: %s was missing; loaded the newest readable dated copy beside it, %s (%d newer one(s) could not be read)%s",
-                             name.c_str(), settingsFileNameOf(report.recoveredFrom).c_str(), report.unreadableCopies,
-                             back ? "; it is back under its name" : "");
+    // (short: a log line is cut at core::DiagLog::kLineBytes, time and level included, and what was done is at the end)
+    cascade::core::diagWarnf("settings: %s was missing; loaded the newest readable dated copy beside it, %s (%s; newer unreadable: %d)",
+                             name.c_str(), settingsFileNameOf(report.recoveredFrom).c_str(), back ? "put back" : "not put back",
+                             report.unreadableCopies);
 }
 
 void EngineService::leaveUnseenAlone() {

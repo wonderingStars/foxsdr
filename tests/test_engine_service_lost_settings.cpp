@@ -99,6 +99,8 @@ void testRecovered(const fs::path& work, bool usageOn) {
         CHECK(fs::is_regular_file(live));
         CHECK(logHas("config.json was missing"));
         CHECK(logHas(kCopyName));
+        // the WHOLE line: a log line is cut at core::DiagLog::kLineBytes, and what a reader needs is at its end
+        CHECK(logHas("(put back; newer unreadable: 0)"));
         const AppConfig now = svc.engine().configSnapshot();
         CHECK(now.telemetryEnabled == usageOn);
         CHECK(now.telemetryInstallId == (usageOn ? std::string(kId) : std::string()));
