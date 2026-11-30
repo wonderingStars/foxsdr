@@ -1,21 +1,27 @@
-# End-to-end regression suite for the installer's "cleaninstall" task (installer\cascade.iss): a REMEMBERED clean-install choice must never wipe
-# the user's data. It compiles a throw-away installer from the real script with a TEST AppId (a different product to Windows), installs it
-# per-user into a scratch folder with both data roots moved under the scratch folder (/DATAROOTS=), and checks marker files after each run.
+# End-to-end suite for what setup does to a user's data (installer\cascade.iss, 0.99.118): AN INSTALL NEVER DELETES IT. It compiles a throw-away
+# installer from the real script with a TEST AppId (a different product to Windows), installs it per-user into a scratch folder with both data
+# roots moved under the scratch folder (/DATAROOTS=), and checks marker files after each run.
 #
-#   pwsh -NoProfile -File tests\test_installer_cleaninstall.ps1 -ScratchRoot <dir>
-#   ... -IssPath <a copy of cascade.iss>   (the break-it / red check: run it against the old or a mutated script)
-#   ... -MutationCheck                     (silent break-it: runs this suite against mutated copies of the script and prints which it catches; the
-#                                           interactive reset mutant is expected to go UNdetected, see the report line it prints)
-#   ... -Interactive                      (also drive the wizard windows: raises setup dialogs on the desktop, so it is opt-in; never run unattended)
+# !!! NEEDS A THROWAWAY MACHINE !!!  IT RUNS SETUP PROGRAMS. Run it only on a virtual machine or a sandbox that can be thrown away, never on a
+# person's own Windows account: Inno Setup finds the real profile through Windows itself, and the test's redirections are only as good as the
+# script under test honouring them. It refuses to start without -ThrowawayMachine. On such a machine, with the repository, Inno Setup 6 and an
+# installed FoxSDR (read only, for the payload):
 #
-# NOTHING real is touched: the AppId is a fresh GUID per run, every setup and uninstaller run gets /CURRENTUSER /DIR= /DATAROOTS=, and the
-# payload is a read-only COPY of an installed FoxSDR (no engine build). The real %APPDATA%\foxsdr\config.json is measured before and after.
+#   pwsh -NoProfile -File tests\test_installer_cleaninstall.ps1 -ThrowawayMachine -ScratchRoot <dir>
+#   ... -MutationCheck   (silent break-it: runs this suite against mutated copies of the script; both mutants must be RED)
+#   ... -Interactive     (also drive the wizard windows: raises setup dialogs on the desktop)
+#   ... -IssPath <a copy of cascade.iss>   (the red check against the old script, e.g. `git show v0.99.117:installer/cascade.iss`)
 #
-# Cases (a) first install that stores "cleaninstall", then a plain silent upgrade keeps the data; (b) a hand-seeded key holding exactly
-# "desktopicon,cleaninstall" (the owner's state), then a silent install keeps the data; (c) /CLEANINSTALL=1 wipes both roots and nothing else;
-# (d) a plain fresh install keeps the data; (f) a silent /TASKS="cleaninstall" and /MERGETASKS="cleaninstall" never wipe (decision: only
-# /CLEANINSTALL=1 wipes unattended); (e) interactive (-Interactive only): the tasks page shows the box UNticked although the key holds it, and a wipe happens only
-# when it is ticked in that run (driven through UI Automation; reported SKIPPED, not passed, if the wizard cannot be driven).
+# AS OF 0.99.118 THE CASES BELOW HAVE NOT BEEN RUN (written on a PC where running any FoxSDR installer is forbidden). The script's own text and its
+# [Code] call graph are held without running anything by tests/test_installer_userdata.cpp, and the script compiles with ISCC.
+#
+# Cases (a) a first install, then the key made to remember "cleaninstall" as an older setup left it: a plain silent upgrade keeps the data and
+# strips the name; (b) a hand-seeded key holding exactly "desktopicon,cleaninstall", then a silent install keeps the data; (c) /CLEANINSTALL=1
+# RENAMES both roots to dated "-removed-" folders that hold the marker files, and touches nothing else; (d) a plain fresh install keeps the data;
+# (f) a silent /TASKS="cleaninstall" and /MERGETASKS="cleaninstall" move and delete nothing; (g) /CLEANINSTALL=1 with a file held open inside a
+# root leaves that folder where it is, whole; (h) setup writes a log without being asked (SetupLogging); (e, -Interactive only) the key holds
+# cleaninstall: (e2) press through untouched, (e3) TICK EVERY BOX the tasks page offers and press through: both folders and the marker files are
+# still there (driven through plain Win32 messages; reported SKIPPED, not passed, if the wizard cannot be driven).
 param(
     [string]$IssPath = (Join-Path $PSScriptRoot '..\installer\cascade.iss'),
     [string]$ScratchRoot = (Join-Path $PSScriptRoot '..\build\installer-cleaninstall-test'),
@@ -23,8 +29,13 @@ param(
     [string]$Iscc = (Join-Path $env:LOCALAPPDATA 'Programs\Inno Setup 6\ISCC.exe'),
     [string]$Label = 'run',
     [switch]$Interactive,
-    [switch]$MutationCheck
+    [switch]$MutationCheck,
+    [switch]$ThrowawayMachine
 )
+if (-not $ThrowawayMachine) {
+    Write-Host 'REFUSED: this suite runs setup programs. NEEDS A THROWAWAY MACHINE (a VM or sandbox): give -ThrowawayMachine there, and nowhere else.'
+    exit 3
+}
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2.0
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
@@ -103,39 +114,27 @@ Log ('real state before: ' + (($realStateBefore.GetEnumerator() | ForEach-Object
 # --- -MutationCheck: run THIS suite (silent, no windows) against mutated copies of the script and report which mutants it catches ----------
 if ($MutationCheck) {
     $mutants = @(
-        @{ Name = 'mut-reset-removed'; Expect = 'GREEN (not detectable silently)'; ExpectCode = 0
-           Why = 'the interactive CurPageChanged reset deleted; silent runs never show the tasks page, so this suite cannot see it'
-           WantCleaned = $true   # and the strip must have had something to clean, and cleaned it (proves the strip works on a stored tick)
-           Find = "    WizardSelectTasks('!cleaninstall');"; Repl = '    ;' },
-        @{ Name = 'mut-reset-and-strip-removed'; Expect = 'RED'; ExpectCode = 1
-           Why = 'the reset deleted AND the strip deleted: the tick is stored, so the stored-task assertions must catch it'
-           Find = "    WizardSelectTasks('!cleaninstall');"; Repl = '    ;'; Find2 = "    ForgetCleanTask('ssPostInstall');"; Repl2 = "    Log('x');"; Find3 = "    ForgetCleanTask('ssDone');"; Repl3 = "    Log('y');" },
-        @{ Name = 'mut-guard-only-removed'; Expect = 'GREEN (second layer; the reset also covers silent runs)'; ExpectCode = 0
-           Why = 'CleanInstallWanted trusts the box again, but CurPageChanged still fires in a silent run and unticks it first: two layers, one is enough'
-           Find = "  if (not Result) and (not WizardSilent()) and CleanTaskReset then"; Repl = '  if not Result then' },
-        @{ Name = 'mut-reset-and-guard-removed'; Expect = 'RED'; ExpectCode = 1
-           Why = 'the original bug: nothing unticks a remembered cleaninstall and the condition trusts it'
-           Find = "  if (not Result) and (not WizardSilent()) and CleanTaskReset then"; Repl = '  if not Result then'; Find2 = "    WizardSelectTasks('!cleaninstall');"; Repl2 = '    ;' }
+        @{ Name = 'mut-install-deletes'; Expect = 'RED'; ExpectCode = 1
+           Why = 'the rename replaced by a delete: (c) finds no dated folder'
+           Find = '  Result := RenameFile(Trimmed, Target);'; Repl = '  Result := DelTree(Trimmed, True, True, True);' },
+        @{ Name = 'mut-always-clean'; Expect = 'RED'; ExpectCode = 1
+           Why = 'a clean install wanted without the switch: (a), (b), (d) and (f) find the data moved'
+           Find = "  Result := ExpandConstant('{param:cleaninstall|0}') = '1';"; Repl = '  Result := True;' }
     )
     $bad = 0
     foreach ($m in $mutants) {
         $txt = $issText
-        foreach ($pair in @(@($m['Find'], $m['Repl']), @($m['Find2'], $m['Repl2']), @($m['Find3'], $m['Repl3']))) { if ($pair[0]) { if (-not $txt.Contains($pair[0])) { throw ('mutation anchor not found: ' + $pair[0]) }; $txt = $txt.Replace($pair[0], $pair[1]) } }
+        if (-not $txt.Contains($m['Find'])) { throw ('mutation anchor not found: ' + $m['Find']) }
+        $txt = $txt.Replace($m['Find'], $m['Repl'])
         if ($txt -eq $issText) { throw ('mutant ' + $m.Name + ' did not change the script') }
         $mp = Join-Path $runRoot ($m.Name + '.iss'); [IO.File]::WriteAllText($mp, $txt, (New-Object Text.UTF8Encoding($false)))
         $out = Join-Path $runRoot ($m.Name + '.out.txt')
-        & pwsh -NoProfile -File $PSCommandPath -IssPath $mp -ScratchRoot $ScratchRoot -PayloadSource $PayloadSource -Iscc $Iscc -Label $m.Name *> $out
+        & pwsh -NoProfile -File $PSCommandPath -ThrowawayMachine -IssPath $mp -ScratchRoot $ScratchRoot -PayloadSource $PayloadSource -Iscc $Iscc -Label $m.Name *> $out
         $code = $LASTEXITCODE
         $fails = @(Select-String -LiteralPath $out -Pattern '^FAIL' | ForEach-Object { $_.Line })
         $line = ('{0}: exit {1}, expected {2}; {3} FAIL lines. {4}' -f $m.Name, $code, $m.Expect, $fails.Count, $m.Why)
         Log $line; Write-Host $line; foreach ($f in $fails) { Write-Host ('    ' + $f); Log ('    ' + $f) }
         if ($code -ne $m.ExpectCode) { $bad++; Write-Host ('  UNEXPECTED for ' + $m.Name) }
-        if ($m['WantCleaned']) {
-            $childRoot = Get-ChildItem -LiteralPath ([IO.Path]::GetFullPath($ScratchRoot)) -Directory -Filter ($m.Name + '-*') | Sort-Object LastWriteTime | Select-Object -Last 1
-            $hits = @(Get-ChildItem -LiteralPath $childRoot.FullName -Filter 'setup-*.log' | ForEach-Object { Select-String -LiteralPath $_.FullName -Pattern 'stored tasks ".*cleaninstall.*" cleaned to' } | ForEach-Object { $_.Line.Trim() })
-            Log ('  strip evidence in ' + $childRoot.FullName + ': ' + $hits.Count + ' cleaned lines'); foreach ($h in $hits) { Log ('    ' + $h); Write-Host ('    ' + $h) }
-            if ($hits.Count -lt 1) { $bad++; Write-Host ('  UNEXPECTED for ' + $m.Name + ': the strip never cleaned a stored tick') }
-        }
     }
     $after = Get-RealState; $same = $true
     foreach ($k in $realStateBefore.Keys) { if ($realStateBefore[$k] -ne $after[$k]) { $same = $false; Write-Host ('REAL STATE CHANGED: ' + $k) } }
@@ -187,7 +186,21 @@ function Seed($c) {
     Set-Content -LiteralPath (Join-Path $c.Data 'sibling.txt') -Value 'x'
 }
 function Data-Kept($c) { (Test-Path -LiteralPath (Join-Path (Roaming $c) 'config.json')) -and (Test-Path -LiteralPath (Join-Path (Local $c) 'plugins\marker.txt')) }
-function Data-Gone($c) { (-not (Test-Path -LiteralPath (Roaming $c))) -and (-not (Test-Path -LiteralPath (Local $c))) }
+# The dated folders a clean install leaves beside a root ("<root>-removed-<yyyymmdd-hhmmss>[-N]").
+function Removed-Beside([string]$Root) {
+    $parent = Split-Path -Parent $Root
+    if (-not (Test-Path -LiteralPath $parent)) { return @() }
+    $leaf = [regex]::Escape((Split-Path -Leaf $Root))
+    return @(Get-ChildItem -LiteralPath $parent -Directory | Where-Object { $_.Name -match ('^' + $leaf + '-removed-\d{8}-\d{6}(-\d+)?$') })
+}
+# Both live roots gone, and exactly one dated folder beside each that still holds the marker file: moved, not deleted.
+function Data-Moved($c) {
+    if ((Test-Path -LiteralPath (Roaming $c)) -or (Test-Path -LiteralPath (Local $c))) { return $false }
+    $r = @(Removed-Beside (Roaming $c)); $l = @(Removed-Beside (Local $c))
+    if (($r.Count -ne 1) -or ($l.Count -ne 1)) { return $false }
+    return (Test-Path -LiteralPath (Join-Path $r[0].FullName 'config.json')) -and (Test-Path -LiteralPath (Join-Path $l[0].FullName 'plugins\marker.txt'))
+}
+function Nothing-Moved($c) { (@(Removed-Beside (Roaming $c)).Count + @(Removed-Beside (Local $c)).Count) -eq 0 }
 function Bystanders-Kept($c) {
     foreach ($p in 'Roaming\other\keep.txt', 'Local\Other\keep.txt', 'recordings\keep.iq', 'sibling.txt') { if (-not (Test-Path -LiteralPath (Join-Path $c.Data $p))) { return $false } }
     return $true
@@ -229,16 +242,14 @@ function Setup-LogLines($c, [string]$Pattern) {
 }
 
 try {
-    # (a) a first install that stores cleaninstall, then a plain silent upgrade must keep the data
+    # (a) a first install, a key that remembers cleaninstall (an older setup's), then a plain silent upgrade must keep the data
     $a = New-Case 'a'
-    Log '== (a) first install storing cleaninstall, then plain silent upgrade'
-    Check ((Run-Setup $a @('/TASKS="cleaninstall"')) -eq 0) '(a) first install with /TASKS="cleaninstall" succeeds'
+    Log '== (a) first install, remembered cleaninstall seeded, then plain silent upgrade'
+    Check ((Run-Setup $a @('/MERGETASKS="!desktopicon"')) -eq 0) '(a) first install succeeds'
     $stored = Selected-Tasks
     Log ('  Selected Tasks after first install: ' + $stored)
     # Which Inno step first sees the stored task list is not documented; the installer logs what ssPostInstall and ssDone found.
     foreach ($l in (Setup-LogLines $a 'ssPostInstall:|ssDone:')) { Log ('  setup log: ' + $l) }
-    # (With the interactive/silent page reset in place the task is deselected before Inno stores it, so the strip normally finds nothing to
-    # clean; the strip itself is exercised by the -MutationCheck mutant that removes the reset.)
     Check (($null -ne $stored) -and ($stored -notmatch 'cleaninstall')) '(a) the stored "Selected Tasks" no longer carries cleaninstall after the install'
     # Whatever the installer stored, the upgrade below must start from a key that holds it (the owner's state, written by an OLDER installer), so
     # write that value by hand: only the one value, the rest of the key the first install wrote stays.
@@ -247,6 +258,8 @@ try {
     Seed $a
     Check ((Run-Setup $a @('/MERGETASKS="!desktopicon"')) -eq 0) '(a) plain silent upgrade succeeds'
     Check (Data-Kept $a) '(a) the remembered cleaninstall did NOT wipe the data on a plain silent upgrade'
+    Check (Nothing-Moved $a) '(a) nothing was moved aside either'
+    Check ((Selected-Tasks) -notmatch 'cleaninstall') '(a) the upgrade stripped the remembered name from the key'
     Check (Bystanders-Kept $a) '(a) no other folder touched'
     Run-Uninstall $a; Reset-Key
 
@@ -260,12 +273,13 @@ try {
     Check (Bystanders-Kept $b) '(b) no other folder touched'
     Run-Uninstall $b; Reset-Key
 
-    # (c) /CLEANINSTALL=1 wipes both roots and nothing else
+    # (c) /CLEANINSTALL=1 renames both roots aside and touches nothing else
     $c = New-Case 'c'
     Log '== (c) /CLEANINSTALL=1'
     Reset-Key; Seed $c
     Check ((Run-Setup $c @('/CLEANINSTALL=1', '/MERGETASKS="!desktopicon"')) -eq 0) '(c) install with /CLEANINSTALL=1 succeeds'
-    Check (Data-Gone $c) '(c) /CLEANINSTALL=1 wiped both data roots'
+    Check (Data-Moved $c) '(c) /CLEANINSTALL=1 left a dated copy of both folders holding the marker files, and no live folder'
+    Check ((Setup-LogLines $c 'Clean install: renamed').Count -eq 2) '(c) the setup log names both renames'
     Check (Bystanders-Kept $c) '(c) no other folder touched (sibling folders, recordings)'
     Run-Uninstall $c; Reset-Key
 
@@ -291,6 +305,37 @@ try {
         Check (($null -ne $storedF) -and ($storedF -notmatch 'cleaninstall')) ('(' + $sw[0] + ') the stored task list does not carry cleaninstall after the run (stored: ' + $storedF + ')')
         Run-Uninstall $f; Reset-Key
     }
+
+    # (g) a rename that cannot happen deletes nothing: a file held open inside the settings folder with no sharing
+    $g = New-Case 'g'
+    Log '== (g) /CLEANINSTALL=1 with a file held open in the settings folder'
+    Reset-Key; Seed $g
+    $held = [IO.File]::Open((Join-Path (Roaming $g) 'config.json'), 'Open', 'Read', 'None')
+    try {
+        Check ((Run-Setup $g @('/CLEANINSTALL=1', '/MERGETASKS="!desktopicon"')) -eq 0) '(g) install with a held file succeeds'
+    } finally { $held.Dispose() }
+    Check (Test-Path -LiteralPath (Join-Path (Roaming $g) 'config.json')) '(g) the folder that could not be renamed is still where it was, with its file'
+    Check (@(Removed-Beside (Roaming $g)).Count -eq 0) '(g) no half-moved copy of it'
+    Check ((Test-Path -LiteralPath (Join-Path (Local $g) 'plugins\marker.txt')) -or (@(Removed-Beside (Local $g)).Count -eq 1)) '(g) the other folder is whole, in place or renamed'
+    Check (Bystanders-Kept $g) '(g) no other folder touched'
+    Run-Uninstall $g; Reset-Key
+
+    # (h) setup writes a log without being asked: TEMP of the setup process is pointed at the run folder, and no /LOG is given
+    $h = New-Case 'h'
+    Log '== (h) SetupLogging'
+    Reset-Key; Seed $h
+    $logTemp = Join-Path $runRoot 'case-h\temp'; New-Item -ItemType Directory -Force -Path $logTemp | Out-Null
+    $oldTemp = $env:TEMP; $oldTmp = $env:TMP
+    try {
+        $env:TEMP = $logTemp; $env:TMP = $logTemp
+        $args_h = ((Setup-Args $h @('/MERGETASKS="!desktopicon"') -Silent) -replace '/LOG="[^"]*"\s*', '')
+        $p = Start-Process -FilePath $setup -ArgumentList $args_h -PassThru -WindowStyle Hidden
+        if (-not $p.WaitForExit(240000)) { Stop-Tree $p.Id; throw 'setup timed out in case h' }
+        if ($p.ExitCode -eq 0) { $h.Installed = $true }
+    } finally { $env:TEMP = $oldTemp; $env:TMP = $oldTmp }
+    Check (@(Get-ChildItem -LiteralPath $logTemp -Filter 'Setup Log*.txt').Count -ge 1) '(h) a setup log was written with no /LOG switch'
+    Check (Data-Kept $h) '(h) and the data is kept'
+    Run-Uninstall $h; Reset-Key
 
     # (e) the interactive wizard, driven through plain Win32 messages (Inno's controls are Win32; UI Automation sees no patterns on them). The box
     # state is READ from the rendered check list (checked boxes are the saturated-colour ones in its left margin) and, after a full run, from the
@@ -396,32 +441,36 @@ public class W32 {
             foreach ($pr in (Get-SetupProcs)) { if (-not $pr.WaitForExit(8000)) { $pr.Kill() } }
         }
 
-        # (e1) the key holds cleaninstall; the tasks page must show the box UNticked (the desktop icon, also remembered, is the control: ticked)
+        # (e1) the key holds cleaninstall; the tasks page must offer no such box: only the desktop icon, ticked as remembered
         $e1 = New-Case 'e1'
-        Log '== (e1) interactive: key holds desktopicon,cleaninstall; the box must start UNticked'
+        Log '== (e1) interactive: key holds desktopicon,cleaninstall; no clean-install box is offered'
         Seed-Key 'desktopicon,cleaninstall'; Seed $e1
         $page = Open-TasksPage $e1
         if ($page.List -eq [IntPtr]::Zero) { Skip '(e1) interactive: could not reach the tasks page'; Close-Wizard $page } else {
             $rows = Get-CheckedRows $page.List
             Log ('  checked-box rows (fraction of list height): ' + (($rows | ForEach-Object { '{0:N2}' -f $_ }) -join ', '))
-            Check (($rows.Count -eq 1) -and ($rows[0] -lt 0.3)) '(e1) interactive: tasks page shows the desktop icon ticked and the clean-install box UNticked although the key holds cleaninstall'
+            $items = [int][W32]::SendMessage($page.List, 0x18B, [IntPtr]::Zero, [IntPtr]::Zero)   # LB_GETCOUNT: a group heading and one task
+            Check (($rows.Count -eq 1) -and ($items -eq 2)) ('(e1) interactive: the tasks page offers the desktop icon only (ticked), no clean-install box (items: ' + $items + ')')
             Close-Wizard $page
             Check (Data-Kept $e1) '(e1) interactive: cancelling at the tasks page leaves the data'
         }
         Reset-Key
 
-        # (e2) leave the box alone and run to the end: no wipe; (e3) tick it in this run: wipe
+        # (e2) press through untouched; (e3) TICK EVERY BOX the page offers and press through: either way both folders and the marker files stay
         foreach ($mode in @('e2', 'e3')) {
             $ec = New-Case $mode
-            Log ('== (' + $mode + ') interactive full run, ' + $(if ($mode -eq 'e3') { 'box TICKED by the user' } else { 'box left alone' }))
+            Log ('== (' + $mode + ') interactive full run, ' + $(if ($mode -eq 'e3') { 'EVERY box ticked' } else { 'boxes left alone' }))
             Seed-Key 'desktopicon,cleaninstall'; Seed $ec
             $page = Open-TasksPage $ec
             if ($page.List -eq [IntPtr]::Zero) { Skip ('(' + $mode + ') interactive: could not reach the tasks page'); Close-Wizard $page; continue }
             if ($mode -eq 'e3') {
-                Toggle-Item $page.List 3
-                $rows = Get-CheckedRows $page.List
-                Log ('  after ticking: rows ' + (($rows | ForEach-Object { '{0:N2}' -f $_ }) -join ', '))
-                if ($rows.Count -ne 2) { Skip '(e3) interactive: could not tick the box'; Close-Wizard $page; continue }
+                $items = [int][W32]::SendMessage($page.List, 0x18B, [IntPtr]::Zero, [IntPtr]::Zero)
+                for ($n = 0; $n -lt $items; $n++) {
+                    $had = (Get-CheckedRows $page.List).Count
+                    Toggle-Item $page.List $n
+                    if ((Get-CheckedRows $page.List).Count -lt $had) { Toggle-Item $page.List $n }   # it was ticked already: tick it again
+                }
+                Log ('  ticked rows after ticking every item: ' + (Get-CheckedRows $page.List).Count + ' of ' + $items + ' items')
             }
             $done = $false; $deadline = (Get-Date).AddSeconds(150)
             while ((Get-Date) -lt $deadline -and -not $page.Process.HasExited -and -not $done) {
@@ -440,13 +489,9 @@ public class W32 {
             $stored = Selected-Tasks
             Log ('  Selected Tasks after the interactive run: ' + $stored + '; installed=' + $ec.Installed)
             if (-not $ec.Installed) { Skip ('(' + $mode + ') interactive: the wizard did not complete an install'); Reset-Key; continue }
-            if ($mode -eq 'e3') {
-                Check (Data-Gone $ec) '(e3) interactive: the box ticked in THIS run wiped both roots'
-                Check (($null -ne $stored) -and ($stored -notmatch 'cleaninstall')) '(e3) interactive: the tick that wiped is NOT left in the stored task list for the next install'
-            } else {
-                Check (Data-Kept $ec) '(e2) interactive: the box left alone (key remembered cleaninstall) kept the data'
-                Check (($null -ne $stored) -and ($stored -notmatch 'cleaninstall')) '(e2) interactive: the installed task set no longer carries cleaninstall'
-            }
+            Check (Data-Kept $ec) ('(' + $mode + ') interactive: both folders and the marker files are still there')
+            Check (Nothing-Moved $ec) ('(' + $mode + ') interactive: nothing was moved aside')
+            Check (($null -ne $stored) -and ($stored -notmatch 'cleaninstall')) ('(' + $mode + ') interactive: the stored task list does not carry cleaninstall')
             Check (Bystanders-Kept $ec) ('(' + $mode + ') no other folder touched')
             Run-Uninstall $ec; Reset-Key
         }

@@ -27,10 +27,11 @@ Two folders in your own profile hold everything FoxSDR remembers:
 Recordings are NOT in either: they go to Documents\SDR-recordings and
 nothing in setup or uninstall touches them.
 
-Setup offers a clean install - "Delete existing FoxSDR settings, plugins,
-caches and logs first" - which is off unless you tick it, so an upgrade
-keeps everything. Uninstalling ASKS whether to remove those two folders;
-answer No to keep them for a future install.
+Setup never deletes them. There is no "clean install" box any more: an
+upgrade keeps everything. (For a scripted clean install, /CLEANINSTALL=1
+renames the two folders to dated "-removed-" folders beside them.)
+Uninstalling ASKS whether to remove those two folders; answer No to keep
+them for a future install.
 
 SIX RADIOS OVER USB: NOTHING TO INSTALL
 --------------------------------------------------------

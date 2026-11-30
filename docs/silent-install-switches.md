@@ -25,10 +25,10 @@ not asked.
 | `/CURRENTUSER` | Install for the current user only, no elevation; `{autopf}` then resolves under `%LOCALAPPDATA%` (the script's own comment; the exact subfolder was not checked here). Allowed because the script sets `PrivilegesRequiredOverridesAllowed=commandline`. | RUN: `tools/release.ps1`, 6.38.5 |
 | `/ALLUSERS` | Install for every user, with elevation (the script's default is `PrivilegesRequired=admin`, `DefaultDirName={autopf}\FoxSDR`, so a plain run asks for administrator rights and installs under Program Files). | RUN: 6.38.5 reinstall |
 | `/DIR="<folder>"` | The install folder. **Quote it when it contains a space.** | RUN: 6.38.5 (an unquoted `C:\Program Files\FoxSDR` installed into `C:\Program\` with exit 0: check `InstallLocation`) |
-| `/TASKS="desktopicon"` | Selects exactly the listed tasks. The script has two: `desktopicon` (the Desktop shortcut, on by default) and `cleaninstall` (off by default). | RUN: 6.38.5 reinstall used `/TASKS=desktopicon` |
+| `/TASKS="desktopicon"` | Selects exactly the listed tasks. The script has one: `desktopicon` (the Desktop shortcut, on by default). (Up to 0.99.117 there was a second, `cleaninstall`.) | RUN: 6.38.5 reinstall used `/TASKS=desktopicon` |
 | `/LOG="<file>"` | Writes Setup's log, which the release script reads to prove the install. | RUN: `tools/release.ps1` (`/LOG=<path>`) |
 | `/NOICONS` | No Start Menu folder. | INNO (named in `installer/README-installer.md`, not run) |
-| `/CLEANINSTALL=1` | **FoxSDR's own switch.** Deletes the existing FoxSDR settings, plugins, caches and logs (`%APPDATA%\foxsdr` and `%LOCALAPPDATA%\FoxSDR`) BEFORE the files go down. Recordings are never touched. Off unless given. Write it with `=1`: the script compares the value with `1`. | SCRIPT: `CurStepChanged`; `docs/MANUAL.md` says the same |
+| `/CLEANINSTALL=1` | **FoxSDR's own switch.** BEFORE the files go down, renames `%APPDATA%\foxsdr` and `%LOCALAPPDATA%\FoxSDR` (settings, plugins, caches and logs) to dated `-removed-` folders beside them; nothing is deleted, and a folder that cannot be renamed stays where it was. Recordings are never touched. Off unless given. Write it with `=1`: the script compares the value with `1`. | SCRIPT: `CurStepChanged`; `docs/MANUAL.md` says the same. NOT RUN as of 0.99.118: needs a throwaway machine |
 | `/DATAROOTS="<folder>"` | **A test hook, not for users.** Moves both data folders under `<folder>` (`Roaming\foxsdr`, `Local\FoxSDR`) so a clean install or uninstall can be proved without touching a real profile. | SCRIPT |
 
 What a silent install does and does not do:
@@ -40,7 +40,8 @@ What a silent install does and does not do:
   you want to keep without knowing this.
 * A running FoxSDR can stop an install: the 0.99.80 release run's first attempt stopped because receiver processes
   could not be closed (RUN, `docs/release-notes-0.99.80.md`). Close it first.
-* An upgrade over an existing install keeps the settings; only `/CLEANINSTALL=1` (or the ticked task) clears them.
+* An upgrade over an existing install keeps the settings; only `/CLEANINSTALL=1` moves them aside (it deletes nothing). Setup writes a log of every run
+  to the user's `%TEMP%` folder (`SetupLogging=yes`).
 * The AppId is `B3D4A7E2-6C51-4F8B-9A0D-2E7F5C8B1A64`, so the uninstall key is
   `Software\Microsoft\Windows\CurrentVersion\Uninstall\{B3D4A7E2-6C51-4F8B-9A0D-2E7F5C8B1A64}_is1` in `HKLM` (all users) or
   `HKCU` (current user); `UninstallDisplayName` is `FoxSDR <version>` (SCRIPT, RUN in 6.38.5's inventory).
