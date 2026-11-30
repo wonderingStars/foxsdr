@@ -13,6 +13,7 @@
 #include "core/band_mode.hpp"
 #include "core/gain_write_log.hpp"
 #include "core/config_halves.hpp"
+#include "core/decoder_wrap.hpp"
 #include "core/patch_draft.hpp"
 #include "core/serial_port.hpp"
 #include "core/add_all_plan.hpp"
@@ -5945,7 +5946,8 @@ void Engine::applyPluginApi() {
                 // DECODER_LINES ring takes "the lines the count says are new", and an interface reads them
                 // only when decoderLinesTotal moves (API 0.3 8.7, D3). An uncounted line was invisible to
                 // both, and skewed the ring's slice and numbering once it sat among counted ones.
-                ++decoderLinesTotal_;
+                // (A line past what a list item holds counts once for each row the ring serves it as.)
+                decoderLinesTotal_ += cascade::core::decoderRowCount(d.text.c_str());
                 decoderLog_.push_back(std::move(d));
             }
             from = to + 1;
@@ -6367,7 +6369,7 @@ void Engine::pumpDecoderOutput() {
         // decoderLog_ is a bounded tail and drops its oldest entries, so its
         // size is not a count of anything; the status column's rate card
         // differences this cumulative figure over a window instead.
-        ++decoderLinesTotal_;
+        decoderLinesTotal_ += cascade::core::decoderRowCount(l.text.c_str());   // (a line, or the rows a long one is served as)
         decoderLog_.push_back(std::move(l));
     }
     // (The track-info plugin's status lines ("cannot reach the registry") reach the same log as a COMMAND since the pump
@@ -6413,11 +6415,11 @@ void Engine::pumpDecoderOutput() {
         // A line is in the backlog only when its Text output reaches a Text out; WHICH Text outs show it is the
         // interface's to route (DECODER_LINES' value[0] names the decoder; the engine no longer keeps a copy per Text out).
         if (!patchDecoderIsShown(pl.node)) { continue; }
-        ++decoderLinesTotal_;
         cascade::core::DecodedLine l;
         l.node = pl.node;   // (API 0.3 8.12: DECODER_LINES value[0] - which patch decoder said it)
         l.plugin = std::move(pl.source);
         l.text = std::move(pl.text);
+        decoderLinesTotal_ += cascade::core::decoderRowCount(l.text.c_str());
         decoderLog_.push_back(std::move(l));
     }
     while (decoderLog_.size() > kDecoderLogMax) { decoderLog_.pop_front(); }
@@ -10139,7 +10141,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             // COUNTED like every other line (API 0.3 8.7): an uncounted one never reached the backlog an interface reads (the
             // ring takes the lines the count says are new), so the window that draws the Decoder output window from that
             // backlog would have lost the only place a user sees why the track-info plugin is quiet.
-            ++decoderLinesTotal_;
+            decoderLinesTotal_ += cascade::core::decoderRowCount(l.text.c_str());
             decoderLog_.push_back(std::move(l));
             while (decoderLog_.size() > kDecoderLogMax) { decoderLog_.pop_front(); }
             return res;

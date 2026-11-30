@@ -3924,6 +3924,104 @@ void testPluginLogLinesAreCounted() {
     std::printf("H0: a plugin's log lines are counted into decoderLinesTotal, one for each line pushed\n");
 }
 
+// H0b (a tester, 0.99.117: the sentence that explains DMR voice was cut off on screen). A list item holds 159 bytes of text (FoxListItem::detail, and the API is not
+// widened), so a longer decoder line is served as SEVERAL ROWS that follow each other: every byte of the line reaches the interface, no row cuts a UTF-8 character,
+// and the rows are numbered and counted like any lines (the newest row's id is still decoderLinesTotal, which is what an interface's cursor stands on).
+void testLongDecoderLinesWrapOntoFollowingRows() {
+    using Access = cascade::gui::AppWindowTestAccess;
+    PluginWorld world;
+    Direct d;
+    testing::Session s(api(), d.eng.apiHandle(), FOXAPI_SESSION_LOCAL, kAllGrants);
+    CHECK(s.ok());
+    passes(d.eng, 3);
+    cascade::core::PluginApiCore& core = Access::core(d.eng);
+    cascade::core::PluginApiClient& client = core.client(PluginWorld::fileOf(FIXTURE_STAGE1_PLUGIN), "Stage One Fixture");
+    CHECK(client.live.load());
+
+    // A 300-character line of numbered words, so that a lost, doubled or reordered word shows.
+    std::string longLine;
+    for (int w = 0; longLine.size() < 300; ++w) { longLine += (w == 0 ? "" : " ") + std::string("word") + std::to_string(w); }
+    longLine.resize(300);
+    const auto squeeze = [](const std::string& t) {   // the text without its spaces: what a wrap may move, and nothing else
+        std::string out;
+        for (const char c : t) { if (c != ' ') { out += c; } }
+        return out;
+    };
+    // The rows added since `base`: their texts, with their ids checked to run base+1 .. total with none missing.
+    const auto rowsSince = [&](uint64_t base) {
+        std::vector<std::string> rows;
+        const int32_t n = count(s, FOXAPI_LIST_DECODER_LINES);
+        uint64_t want = base + 1u;
+        for (int32_t i = 0; i < n; ++i) {
+            const FoxListItem it = item(s, FOXAPI_LIST_DECODER_LINES, static_cast<uint32_t>(i));
+            if (it.id <= base) { continue; }
+            CHECK_EQ(it.id, want);
+            ++want;
+            rows.push_back(it.detail);
+        }
+        CHECK_EQ(want - 1u, s.state().decoderLinesTotal);
+        return rows;
+    };
+
+    // A PLUGIN'S LOG LINE of 300 characters, then a short one: the long one is two rows or more, the short one stays one row.
+    uint64_t base = s.state().decoderLinesTotal;
+    CHECK_EQ(core.log(client, CASCADE_LOG_INFO, longLine.c_str()), CASCADE_API_OK);
+    CHECK_EQ(core.log(client, CASCADE_LOG_INFO, "short"), CASCADE_API_OK);
+    passes(d.eng, 2);
+    std::vector<std::string> rows = rowsSince(base);
+    CHECK(rows.size() >= 3u);
+    if (rows.size() >= 3u) {
+        CHECK_EQ(rows.back(), std::string("short"));
+        std::string joined;
+        for (std::size_t i = 0; i + 1 < rows.size(); ++i) {
+            CHECK(rows[i].size() <= 159u);
+            if (i > 0) { CHECK_EQ(rows[i].substr(0, 2), std::string("  ")); }   // a following row is indented: it is not a new message
+            joined += rows[i];
+        }
+        CHECK_EQ(squeeze(joined), squeeze(longLine));
+        CHECK(rows[0].size() > 100u);   // broken near the end of a row, not at its first space
+    }
+    for (const std::string& r : rows) { std::printf("    row %3zu: '%s'\n", r.size(), r.c_str()); }
+
+    // NO SPACE TO BREAK AT, and two-byte characters across the boundary: cut between characters, never inside one, nothing dropped.
+    std::string solid = "x";
+    while (solid.size() < 301) { solid += "\xC3\xA9"; }
+    base = s.state().decoderLinesTotal;
+    CHECK_EQ(core.log(client, CASCADE_LOG_INFO, solid.c_str()), CASCADE_API_OK);
+    passes(d.eng, 2);
+    rows = rowsSince(base);
+    CHECK(rows.size() >= 2u);
+    std::string rejoined;
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const std::string body = i == 0 ? rows[i] : rows[i].substr(2);
+        CHECK(rows[i].size() <= 159u);
+        CHECK(!body.empty() && (static_cast<unsigned char>(body[0]) & 0xC0u) != 0x80u);   // does not begin inside a character
+        CHECK(static_cast<unsigned char>(body.back()) != 0xC3u);                          // does not end inside one
+        rejoined += body;
+    }
+    CHECK_EQ(rejoined, solid);
+
+    // THE AIRCRAFT-INFO LINES go the same way (TT1 saw one cut), and so does a decoder's own line (the runner's lines go through the same count).
+    base = s.state().decoderLinesTotal;
+    CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPP_OP_TRACK_INFO_LINE, 0, 0, longLine.substr(0, 200).c_str())).status(), FOXAPI_OK);
+    passes(d.eng, 2);
+    CHECK_EQ(rowsSince(base).size(), 2u);
+    base = s.state().decoderLinesTotal;
+    CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPI_OP_SETTING_SET, 0, 0, ("test.decoderLine=POCSAG|" + longLine.substr(0, 200)).c_str())).status(), FOXAPI_OK);
+    passes(d.eng, 2);
+    CHECK_EQ(rowsSince(base).size(), 2u);
+
+    // LONG LINES PAST THE RING OF 500: the numbering stays whole while lines of several rows push each other out.
+    for (int n = 0; n < 300; ++n) {
+        CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPI_OP_SETTING_SET, 0, 0, ("test.decoderLine=POCSAG|" + longLine.substr(0, 200)).c_str())).status(), FOXAPI_OK);
+    }
+    passes(d.eng, 2);
+    CHECK_EQ(count(s, FOXAPI_LIST_DECODER_LINES), 500);
+    const uint64_t total = s.state().decoderLinesTotal;
+    for (int32_t i = 0; i < 500; ++i) { CHECK_EQ(item(s, FOXAPI_LIST_DECODER_LINES, static_cast<uint32_t>(i)).id, total - 499u + static_cast<uint64_t>(i)); }
+    std::printf("H0b: a long decoder line is served as following rows; nothing of it is lost\n");
+}
+
 // The PLUGINS entry whose module file name (its detail) is `file`: a zeroed item when there is none.
 FoxListItem pluginByFile(testing::Session& s, const std::string& file) {
     const int32_t n = count(s, FOXAPI_LIST_PLUGINS);
@@ -9927,6 +10025,7 @@ int main() {
     testFittedFlags();
     testFittedCommands();
     testInstallStatusLines();
+    testLongDecoderLinesWrapOntoFollowingRows();
     // Group 10: the plugin store.
     testStoreBeforeAndFetch();
     testStoreActivityAndProgress();
