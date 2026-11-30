@@ -31,8 +31,11 @@ global TourWords {
 
 // What a key press does on every page of the tour (shared by the two pieces).
 component TourKeys inherits FocusScope {
+    // True while THIS piece is the one on the screen. A change handler runs a moment after the change: without this, the card that is on its way out takes the keyboard back from the stop
+    // that has just taken it (and, as the tour closes, from the window), and then no key reaches anything - Escape included.
+    in property <bool> mine;
     property <int> gen: Tour.phase * 100 + Tour.step;
-    changed gen => { self.focus(); }
+    changed gen => { if (root.mine) { self.focus(); } }
     init => { self.focus(); }
     key-pressed(e) => {
         if (e.text == Key.Escape) { Tour.act("escape", ""); KeyFocus.released += 1; return accept; }   // not-translated: the host's action id
@@ -51,6 +54,7 @@ component TourLine inherits HorizontalLayout {
 }
 
 export component TourCardBody inherits TourKeys {
+    mine: Tour.open && Tour.phase != 3;
     preferred-height: inner.preferred-height;
     inner := VerticalLayout {
     spacing: 10px;
@@ -163,5 +167,5 @@ export component TourStopLayer inherits Rectangle {
             }
         }
     }
-    TourKeys { width: 0px; height: 0px; }
+    TourKeys { width: 0px; height: 0px; mine: Tour.open && Tour.phase == 3; }
 }
