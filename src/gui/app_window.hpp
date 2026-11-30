@@ -1694,6 +1694,8 @@ private:
     // a process_boot helper, kind-blind), waited for off the GUI thread. Null when none has been started; ONE at a time.
     struct DriverInstallJob;
     std::shared_ptr<DriverInstallJob> driverInstall_;
+    cascade::core::radiosetup::Findings radioSetupShown_;  // what the page showed last: what a re-check is compared with
+    cascade::core::radiosetup::Recheck radioSetupRecheck_;   // FI8: whether CHECK AGAIN or the install worked
     std::string driverInstallStatus_;                      // the last install's sentence for the page, already translated
     // FOXSDR_FAKE_DRIVER_INSTALL=<outcome>[,<milliseconds>] (bounded runs with a synthetic machine only): the key answers with that outcome
     // after that long, starting nothing and showing no prompt - so a test can hold an install "in flight" and see the key refuse a second one.

@@ -1351,6 +1351,10 @@ RadioSetupModel readRadioSetup(TableReader& t, const FoxReceiverState& st, const
     if (!m.shown) { return m; }
     m.title = tr("RADIO SETUP");
     if (o.setup_checking) { m.busy = tr("Checking this computer..."); }
+    // FI8: WHETHER IT WORKED comes first, where the page's headline is.
+    if (o.setup_have_answer && !o.setup_checking) {
+        for (const std::string& v : o.setup_verdict) { m.lines.push_back(v); }
+    }
     if (o.setup_have_answer) {
         m.lines.push_back(o.setup_show_page ? std::string(tr("FoxSDR found no radio it can use. This is what this computer shows, "
                                                               "and what to do about it:"))

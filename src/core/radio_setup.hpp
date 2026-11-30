@@ -235,6 +235,34 @@ void noteFindings(const Findings& f);
 // instance ids. Every line starts "radio setup: ".
 std::vector<std::string> summaryLines(const Inventory& inv, const Findings& f);
 
+// --- the re-check (FI8) ------------------------------------------------------------
+//
+// WHETHER IT WORKED, SAID PLAINLY. `before` is what the page showed when the person pressed CHECK AGAIN or INSTALL DRIVER, `now` what it shows after the check that
+// followed. One sentence for each radio that needed something (ready / still not ready / no longer plugged in), for a machine that had no radio, and for a check
+// that could not read the bus; never empty. Already translated (tr()). Pure.
+std::vector<std::string> recheckSentences(const Findings& before, const Findings& now);
+
+// WHEN TO SAY IT: nothing until a check that started after the press has finished (a Probe counts its finished runs), so the answer already on the screen is never
+// presented as the new one. clear() when nothing was changed (a declined Windows prompt says so itself).
+class Recheck {
+public:
+    void begin(const Findings& shown, unsigned probesFinished) {
+        before_ = shown;
+        after_ = probesFinished;
+        on_ = true;
+    }
+    void clear() { on_ = false; }
+    std::vector<std::string> sentences(const Findings& now, unsigned probesFinished) const {
+        if (!on_ || probesFinished <= after_) { return {}; }
+        return recheckSentences(before_, now);
+    }
+
+private:
+    Findings before_;
+    unsigned after_ = 0;
+    bool on_ = false;
+};
+
 // --- the probe -----------------------------------------------------------------------
 
 // Reads this machine. Windows: the bus walk, the SDRplay and UHD checks and the

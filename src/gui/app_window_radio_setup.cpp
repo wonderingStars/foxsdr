@@ -298,6 +298,7 @@ void AppWindow::radioSetupPollDriverInstall() {
     driverInstall_->consumed = true;
     const wu::Result r = driverInstall_->launchResult;
     driverInstallStatus_ = wu::resultSentence(r);
+    if (r.outcome != wu::Outcome::Installed && r.outcome != wu::Outcome::AlreadyWinUsb) { radioSetupRecheck_.clear(); }   // nothing was changed: the outcome's own sentence says what happened
     cascade::core::diagLogf("radio setup: driver install %s - %s", wu::outcomeName(r.outcome),
                             r.detail.c_str());
     wu::noteInstallOutcome(r);   // a one-click install that did not work is a radio that cannot be opened: one radio_fail
@@ -417,7 +418,15 @@ void AppWindow::drawRadioSetupPage() {
     if (haveAnswer) {
         const rs::Inventory inv = radioSetupInventory();
         const rs::Findings f = rs::assess(inv);
+        radioSetupShown_ = f;
         ImGui::PushTextWrapPos(0.0f);
+        // FI8: WHETHER IT WORKED comes first.
+        if (!running) {
+            for (const std::string& v : radioSetupRecheck_.sentences(f, radioSetupProbe_.finished())) {
+                ImGui::TextUnformatted(v.c_str());
+                cascade::gui::census::note("radio-setup:verdict");
+            }
+        }
         ImGui::TextUnformatted(
             f.showPage ? tr("FoxSDR found no radio it can use. This is what this computer shows, "
                             "and what to do about it:")
@@ -449,6 +458,7 @@ void AppWindow::drawRadioSetupPage() {
                 const bool busy = driverInstall_ && !driverInstall_->done.load();
                 ImGui::BeginDisabled(busy);
                 if (ImGui::Button(trId("INSTALL DRIVER"))) {
+                    radioSetupRecheck_.begin(radioSetupShown_, radioSetupProbe_.finished());
                     radioSetupInstallDriver(x.installTarget);
                 }
                 ImGui::EndDisabled();
@@ -497,7 +507,10 @@ void AppWindow::drawRadioSetupPage() {
     }
 
     ImGui::BeginDisabled(running);
-    if (ImGui::Button(trId("CHECK AGAIN"))) { radioSetupCheckAgain(); }
+    if (ImGui::Button(trId("CHECK AGAIN"))) {
+        radioSetupRecheck_.begin(radioSetupShown_, radioSetupProbe_.finished());
+        radioSetupCheckAgain();
+    }
     ImGui::EndDisabled();
     cascade::gui::census::note("radio-setup:check-again");
     {

@@ -217,7 +217,8 @@ std::string resultSentence(const Result& r) {
     case Outcome::AlreadyWinUsb:
         return tr("This radio already has the right driver. Press CHECK AGAIN.");
     case Outcome::Cancelled:
-        return tr("Windows did not get permission, so nothing was changed.");
+        return tr("Windows did not get permission, so nothing was changed. To try again, press INSTALL DRIVER and choose Yes in the Windows prompt, or install the driver "
+                  "yourself with Zadig, as the steps on this page describe.");
     case Outcome::Refused:
         return tr("FoxSDR did not change this device: it is not an RTL-SDR's radio interface.");
     case Outcome::NotFound:

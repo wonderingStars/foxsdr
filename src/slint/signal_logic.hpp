@@ -379,6 +379,7 @@ struct ReadOptions {
     std::string (*plain_stopped)(const std::string&) = nullptr;   // the reason on the "Device stopped" line
     std::string rtl_fix_target;            // the instance id of the RTL-SDR interface the one-click install may bind (the Radio setup finding's install_target); "" none found
     std::vector<SetupFinding> findings;
+    std::vector<std::string> setup_verdict;   // FI8: whether CHECK AGAIN or the install worked (core/radio_setup.hpp recheckSentences), already translated; empty = nothing was re-checked
     // the import dialog
     bool import_shown = false;
     std::string import_preset;             // the Airband preset the rows will join ("" = the plain frequency-list import), docs 6.61

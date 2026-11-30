@@ -1,0 +1,10 @@
+#! frames=500 bank=0 sections=0:1 FOXSDR_FAKE_RADIO_SETUP=rtl-nodriver
+# FI8 (first impressions): after CHECK AGAIN the Radio setup page says plainly whether it worked. A synthetic machine (an RTL-SDR with no driver), so the bus is not
+# read, nothing is installed and no Windows prompt can appear (INSTALL DRIVER is not pressed here at all).
+10 state running == 1
++1 click "RADIO SETUP"
++40 expect "Don't show this again" checked equals "false"
++1 click "CHECK AGAIN"
++60 expect "Checked again: RTL-SDR (RTL2832U) is still not ready. Follow the steps shown for it, then unplug it, plug it back in and press CHECK AGAIN. If it stays like this, restart the computer, then use Report a problem." label contains "still not ready"
++1 dump
++1 state running == 1

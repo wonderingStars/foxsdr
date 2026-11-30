@@ -173,6 +173,27 @@ void testSourceTree(const fs::path& root) {
     CHECK(bad.empty());
 }
 
+// BOTH WINDOWS SHOW THE PLAIN SENTENCE: every place that draws the receiver's error line or the stopped reason goes through the rewrite. The windows' logic tests
+// link no engine, so the call sites are held here, as text.
+void testBothWindowsUseIt(const fs::path& root) {
+    const auto holds = [&](const char* file, const char* needle) {
+        std::ifstream in(root / file, std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        ++g_checksRun;
+        if (text.find(needle) == std::string::npos) {
+            ++g_checksFailed;
+            std::printf("FAIL %s no longer holds: %s\n", file, needle);
+        }
+    };
+    holds("src/slint/signal_publish.cpp", "opts_.plain_line = &cascade::core::plainerr::plainSourceLine;");
+    holds("src/slint/signal_publish.cpp", "opts_.plain_stopped = &cascade::core::plainerr::plainStoppedText;");
+    holds("src/slint/main.cpp", "standInSentence = cascade::core::plainerr::plainSourceLine(line);");
+    holds("src/slint/main.cpp", "srcError = cascade::core::plainerr::plainSourceLine(srcError);");
+    holds("src/gui/app_window.cpp", "plainSourceLine(statusLines_.sourceError)");
+    holds("src/gui/app_window.cpp", "plainStoppedText(faultMessage)");
+    holds("src/gui/app_window_deck.cpp", "plainSourceLine(statusLines_.sourceError)");
+}
+
 // The scanner itself: it must see each of the forms it claims to read.
 void testScanner() {
     const std::string cpp =
@@ -202,6 +223,9 @@ int main(int argc, char** argv) {
     testScanner();
     const fs::path root = argc > 1 ? fs::path(argv[1]) : findRoot();
     CHECK(!root.empty() && fs::exists(root / "src"));
-    if (!root.empty() && fs::exists(root / "src")) { testSourceTree(root); }
+    if (!root.empty() && fs::exists(root / "src")) {
+        testSourceTree(root);
+        testBothWindowsUseIt(root);
+    }
     return testSummary("test_plain_errors");
 }

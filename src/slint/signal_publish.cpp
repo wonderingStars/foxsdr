@@ -169,6 +169,8 @@ struct SignalPublisher::SetupState {
     };
     std::shared_ptr<Install> install;
     std::string installStatus;
+    rs::Findings shown;    // what the page showed last: what a re-check is compared with
+    rs::Recheck recheck;   // FI8: whether CHECK AGAIN or the install worked
 };
 
 struct SignalPublisher::ImportState {
@@ -256,6 +258,7 @@ void SignalPublisher::pollSetup() {
     if (s.install && s.install->done.load() && !s.install->consumed) {
         s.install->consumed = true;
         const wu::Result r = s.install->launchResult;
+        if (r.outcome != wu::Outcome::Installed && r.outcome != wu::Outcome::AlreadyWinUsb) { s.recheck.clear(); }   // nothing was changed: the outcome's own sentence says what happened
         s.installStatus = wu::resultSentence(r);
         cascade::core::diagLogf("radio setup: driver install %s - %s", wu::outcomeName(r.outcome), r.detail.c_str());
         wu::noteInstallOutcome(r);   // a one-click install that did not work is a radio that cannot be opened: one radio_fail
@@ -329,6 +332,8 @@ void SignalPublisher::pollSetup() {
     }
     if (!opts_.setup_shown) { return; }   // the automatic check only counts and reports; the page stays closed until the person opens it
     opts_.setup_show_page = f.showPage;
+    s.shown = f;
+    opts_.setup_verdict = s.recheck.sentences(f, s.probe.finished());
     for (const rs::Finding& x : f.items) {
         SetupFinding o;
         o.title = x.title;
@@ -1259,9 +1264,11 @@ void SignalPublisher::wire() {
     ev.on_setup_key([this](slint::SharedString id) {
         const std::string key(id);
         if (key == "check-again") {
+            setup_->recheck.begin(setup_->shown, setup_->probe.finished());
             if (setup_->fake.empty()) { send(opSetupCheckAgain()); }
             startProbe();
         } else if (key.rfind("install-driver:", 0) == 0) {
+            setup_->recheck.begin(setup_->shown, setup_->probe.finished());
             startInstall(key.substr(15));
         } else if (key == "dont-show") {
             opts_.setup_dont_show = !opts_.setup_dont_show;

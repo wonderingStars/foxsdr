@@ -508,6 +508,61 @@ Findings assess(const Inventory& inv) {
     return out;
 }
 
+// --- the re-check -------------------------------------------------------------
+
+std::vector<std::string> recheckSentences(const Findings& before, const Findings& now) {
+    std::vector<std::string> out;
+    for (const Finding& x : now.items) {
+        if (x.kind == Kind::NotChecked) {
+            out.push_back(tr("Checked again: FoxSDR could not read the list of USB devices, so it cannot say whether that worked. Press CHECK AGAIN; if it stays like this, restart the computer."));
+            return out;
+        }
+    }
+    const auto ready = [](const std::string& name) { return formatText(tr("Checked again: %s is ready. Choose it in the Source section."), name.c_str()); };
+    const auto stillNot = [](const std::string& name) {
+        return formatText(tr("Checked again: %s is still not ready. Follow the steps shown for it, then unplug it, plug it back in and press CHECK AGAIN. If it stays like "
+                             "this, restart the computer, then use Report a problem."),
+                          name.c_str());
+    };
+    // A machine that had no radio on the bus.
+    if (before.items.size() == 1 && before.items.front().kind == Kind::NoDevice) {
+        for (const Finding& x : now.items) {
+            if (x.kind == Kind::NoDevice) { continue; }
+            out.push_back(formatText(tr("Checked again: FoxSDR now sees %s."), x.deviceName.c_str()));
+            out.push_back(x.kind == Kind::Usable ? ready(x.deviceName) : stillNot(x.deviceName));
+        }
+        if (out.empty()) { out.push_back(tr("Checked again: still no radio on the USB ports. Try another USB port and another cable, then press CHECK AGAIN.")); }
+        return out;
+    }
+    // Each radio that needed something, matched with the same model afterwards (two of one model are matched in the order the bus listed them).
+    std::vector<bool> taken(now.items.size(), false);
+    const auto match = [&](const Finding& was) -> const Finding* {
+        for (std::size_t i = 0; i < now.items.size(); ++i) {
+            const Finding& x = now.items[i];
+            if (!taken[i] && x.vid == was.vid && x.pid == was.pid && x.family == was.family) {
+                taken[i] = true;
+                return &x;
+            }
+        }
+        return nullptr;
+    };
+    for (const Finding& was : before.items) {
+        if (was.family.empty()) { continue; }
+        const Finding* is = match(was);
+        if (was.kind == Kind::Usable) {
+            if (is != nullptr && is->kind != Kind::Usable) { out.push_back(formatText(tr("Checked again: %s now needs attention. Follow the steps shown for it."), was.deviceName.c_str())); }
+            continue;
+        }
+        if (is == nullptr) {
+            out.push_back(formatText(tr("Checked again: %s is no longer on the USB ports. Plug it back in, then press CHECK AGAIN."), was.deviceName.c_str()));
+        } else {
+            out.push_back(is->kind == Kind::Usable ? ready(is->deviceName) : stillNot(is->deviceName));
+        }
+    }
+    if (out.empty()) { out.push_back(tr("Checked again: nothing needs installing.")); }
+    return out;
+}
+
 std::vector<std::string> summaryLines(const Inventory& inv, const Findings& f) {
     std::vector<std::string> lines;
     if (!inv.probed) {
