@@ -17,6 +17,7 @@
 
 #include "core/plugin_api.hpp"
 #include "core/plugin_run.hpp"
+#include "core/plugin_settings_follow.hpp"
 #include "core/telemetry.hpp"
 #include "core/tester_usage.hpp"
 #include "core/write_fault.hpp"
@@ -1043,6 +1044,22 @@ bool ConfigStore::parse(const std::string& text, const std::string& label, AppCo
             out.pluginSettings = std::move(m);
         }
     }
+    {
+        // Which names each catalogue id's settings have been filed under (0.99.118). Tolerant entry by entry; the bounds are applied below.
+        const auto it = j.find("pluginSettingsNames");
+        if (it != j.end() && it->is_object()) {
+            cascade::core::PluginNameHistory m;
+            for (auto p = it->begin(); p != it->end(); ++p) {
+                if (!p.value().is_array()) { continue; }
+                std::vector<std::string> names;
+                for (const auto& n : p.value()) {
+                    if (n.is_string()) { names.push_back(n.get<std::string>()); }
+                }
+                m[p.key()] = std::move(names);
+            }
+            out.pluginSettingsNames = std::move(m);
+        }
+    }
     // The user's own presets. Element-wise tolerant like mapPages: an entry
     // that is not an object is a hand-edit and is skipped; every other rule
     // (key, frequency, label, caps, duplicates) is sanitiseUserPresets', below.
@@ -1673,6 +1690,7 @@ bool ConfigStore::parse(const std::string& text, const std::string& label, AppCo
     // settings_set, so nothing a hand-edit put in the file can reach a plugin
     // that the plugin could not have written itself.
     out.pluginSettings = sanitisePluginSettings(out.pluginSettings);
+    out.pluginSettingsNames = sanitisePluginNameHistory(out.pluginSettingsNames);
     out.userPresets = sanitiseUserPresets(out.userPresets);
     out.pluginRadio = sanitisePluginRadio(out.pluginRadio);
     out.radios = sanitiseSavedRadios(std::move(out.radios));
@@ -1952,6 +1970,11 @@ std::string ConfigStore::serialize(const AppConfig& cfg) {
             ps[plugin] = std::move(o);
         }
         j["pluginSettings"] = std::move(ps);
+    }
+    {
+        json pn = json::object();
+        for (const auto& [id, names] : cfg.pluginSettingsNames) { pn[id] = names; }
+        j["pluginSettingsNames"] = std::move(pn);
     }
     {
         json presets = json::array();

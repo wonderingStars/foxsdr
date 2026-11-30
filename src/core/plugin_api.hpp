@@ -372,6 +372,10 @@ public:
     void loadSettings(const PluginSettingsMap& settings);
     std::uint64_t settingsGeneration() const;
     PluginSettingsMap settingsSnapshot() const;
+    // COPIES everything filed under `from` to `to` - a plugin that was renamed (0.99.118, core/plugin_settings_follow.hpp). Only when
+    // `from` has settings, `to` has none and the store has room for one more plugin; the old entry stays. Counts as a change (the host
+    // saves it) and moves `to`'s settings_seq, so an instance already running reads again. False when nothing was copied.
+    bool adoptSettings(const std::string& from, const std::string& to);
 
     // ===== Plugin side (any thread; the trampolines call these) ==============
     //

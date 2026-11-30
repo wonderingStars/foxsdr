@@ -91,6 +91,7 @@
 #include "engine/airspy_panel.hpp"
 #include "core/plugin_calls.hpp"
 #include "core/plugin_store_reasons.hpp"
+#include "core/plugin_settings_follow.hpp"
 #include "core/receiver_tables.hpp"
 #include "core/source_fallback.hpp"
 #include "core/tx_frequency.hpp"
@@ -4399,6 +4400,8 @@ void Engine::rescanPlugins() {
     //
     // The old copies this scan found superseded - what the store's clean-up key offers, judged against this scan and no older one.
     pluginOldCopies_ = cascade::core::supersededPlugins(pluginHost_.plugins(), pluginInventory_.plugins);
+    // A PLUGIN THIS SCAN FOUND UNDER A NEW NAME (an update from the store, while running) has its settings before anything of it is built.
+    followPluginSettingNames();
     refreshPluginRunner();
 
     // THE SCAN RAN TO ITS END: the signature taken above is what is loaded, and rescanPluginsIfChanged may take it as that - unless
@@ -4412,6 +4415,51 @@ void Engine::rescanPlugins() {
     }
     pluginScanSig_ = std::move(scanSig);
     pluginScanSigValid_ = scanSigOk && pluginEnforceError_.empty() && !refused;
+}
+
+void Engine::followPluginSettingNames() {
+    if (!pluginSettingsLoaded_ || pluginApi_ == nullptr) { return; }
+    // THE LOADED MODULES THE INSTALL RECORD KNOWS: the record is what gives a file its catalogue id. A module copied into the folder
+    // by hand has none, and keeps the old, name-only behaviour.
+    std::vector<cascade::core::PluginIdentity> known;
+    std::vector<std::string> names;
+    for (const cascade::core::LoadedPlugin& lp : pluginHost_.plugins()) {
+        if (!lp.loaded) { continue; }
+        names.push_back(lp.name);
+        const std::string file = std::filesystem::path(lp.path).filename().string();
+        for (const cascade::core::InstalledPlugin& ip : pluginInventory_.plugins) {
+            if (!ip.id.empty() && ip.file == file) {
+                known.push_back({cascade::core::pluginIdentityKey(ip.source, ip.id), lp.name});
+                break;
+            }
+        }
+    }
+    const cascade::core::SettingsFollowPlan plan =
+        cascade::core::followPluginSettings(pluginApi_->settingsSnapshot(), pluginSettingsNames_, known, names);
+    // (The id alone in the log: a plugin site's key carries its address.)
+    const auto idOf = [](const std::string& key) { return key.substr(key.find_last_of(' ') + 1u); };
+    for (const cascade::core::SettingsCarry& c : plan.refused) {
+        cascade::core::diagWarnf("plugins: %s was renamed from \"%s\" to \"%s\", but another plugin has used the old name too, so the settings "
+                                 "saved under it were left where they are",
+                                 idOf(c.id).c_str(), c.from.c_str(), c.to.c_str());
+    }
+    bool carried = false;
+    for (const cascade::core::SettingsCarry& c : plan.carries) {
+        if (pluginApi_->adoptSettings(c.from, c.to)) {
+            carried = true;
+            cascade::core::diagLogf("plugins: %s was renamed from \"%s\" to \"%s\": the saved settings were copied to the new name (the old entry "
+                                    "is kept)",
+                                    idOf(c.id).c_str(), c.from.c_str(), c.to.c_str());
+        } else {
+            cascade::core::diagWarnf("plugins: %s was renamed from \"%s\" to \"%s\", and its saved settings could not be copied (the settings "
+                                     "store is full)",
+                                     idOf(c.id).c_str(), c.from.c_str(), c.to.c_str());
+        }
+    }
+    if (carried) {
+        pluginSettings_ = pluginApi_->settingsSnapshot();
+        pluginSettingsGen_ = pluginApi_->settingsGeneration();
+    }
 }
 
 void Engine::rescanPluginsIfChanged() {
@@ -10972,6 +11020,11 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
     pluginSettings_ = cfg.pluginSettings;
     pluginApi_->loadSettings(pluginSettings_);
     pluginSettingsGen_ = pluginApi_->settingsGeneration();
+    // A PLUGIN RENAMED SINCE THE FILE WAS WRITTEN finds its settings (0.99.118): judged here, against the modules the start-up scan
+    // loaded, and before the rebuild below re-attaches them.
+    pluginSettingsNames_ = cfg.pluginSettingsNames;
+    pluginSettingsLoaded_ = true;
+    followPluginSettingNames();
     // STOPS ARE APPLIED, not merely stored, for a stronger version of the same
     // reason: the scan in the constructor has already built every plugin's
     // instances against the default source, so a plugin the user stopped last
@@ -11536,6 +11589,7 @@ void Engine::fillConfig(cascade::core::AppConfig& cfg) {
     cfg.pluginSettingsAllowed = pluginSettingsAllowed_;
     cfg.pluginTransmitAllowed = pluginTransmitAllowed_;   // the grant is saved; the arming window never is (stub campaign B13)
     cfg.pluginSettings = pluginSettings_;
+    cfg.pluginSettingsNames = pluginSettingsNames_;
     // The old file-name list is dropped (0.99.73): applyConfig migrated it, by id, into pluginRun, and an older build that reads this file
     // sees nothing stopped rather than a stale list. AUTO is the default and is never written.
     cfg.pluginsStopped.clear();

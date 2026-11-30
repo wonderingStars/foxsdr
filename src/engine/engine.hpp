@@ -2700,6 +2700,12 @@ private:
     // here whenever its generation moves, and currentConfig() saves this.
     std::map<std::string, std::map<std::string, std::string>> pluginSettings_;
     std::uint64_t pluginSettingsGen_ = 0;
+    // AppConfig::pluginSettingsNames (0.99.118, core/plugin_settings_follow.hpp): the names each catalogue id's settings have been filed
+    // under. followPluginSettingNames() judges the scanned modules against it and copies a renamed plugin's settings to its new name; it
+    // does nothing until a configuration has been loaded (pluginSettingsLoaded_), because until then the store is not the file's.
+    std::map<std::string, std::vector<std::string>> pluginSettingsNames_;
+    bool pluginSettingsLoaded_ = false;
+    void followPluginSettingNames();
     // The newest WARN or ERROR each plugin logged, by module file name, for
     // the notice on its plate. Session only, like the decoder output.
     struct PluginNotice {

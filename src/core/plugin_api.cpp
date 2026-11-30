@@ -610,6 +610,20 @@ void PluginApiCore::loadSettings(const PluginSettingsMap& settings) {
     // on disk, and a bump would have the host write it straight back.
 }
 
+bool PluginApiCore::adoptSettings(const std::string& from, const std::string& to) {
+    if (from == to || to.empty() || to.size() > 256u) { return false; }
+    std::lock_guard<std::mutex> lk(settingsMutex_);
+    const auto src = settings_.find(from);
+    if (src == settings_.end() || settings_.find(to) != settings_.end()) { return false; }
+    // THE STORE'S OWN BOUND: one past it would be dropped at the next load - and not necessarily this one.
+    if (settings_.size() >= kMaxSettingsPlugins) { return false; }
+    settings_.emplace(to, src->second);  // a copy: the old entry stays (core/plugin_settings_follow.hpp)
+    ++settingsGeneration_;
+    std::uint64_t& s = settingsUiSeq_[to];
+    s = (s == 0u ? 2u : s + 1u);
+    return true;
+}
+
 std::uint64_t PluginApiCore::settingsGeneration() const {
     std::lock_guard<std::mutex> lk(settingsMutex_);
     return settingsGeneration_;
