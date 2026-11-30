@@ -307,9 +307,11 @@ foreach(src ${_foxsdr_slint_test_sources})
         foxsdr_slint_logic_test(${name})
     elseif(family STREQUAL "main_screen")
         foxsdr_slint_ui_test(${name} "${FOXSDR_SLINT_UI_DIR}/main.slint")
-    elseif(family STREQUAL "tour_main")
-        # the first-launch tour's eight anchors on the real window (design G4)
-        foxsdr_slint_ui_test(${name} "${FOXSDR_SLINT_UI_DIR}/main.slint")
+        # The first-launch tour's eight anchors on the real window (design G4) are in the SAME program: two targets of one directory cannot both compile main.slint (each would own the
+        # generated main.h, and CMake refuses the second rule), and one compile of it is minutes enough. `test_slint_tour_main` is this program's second run.
+        target_sources(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tour_main_checks.cpp")
+        add_test(NAME test_slint_tour_main COMMAND ${name} --tour-anchors)
+        set_tests_properties(test_slint_tour_main PROPERTIES LABELS "slint")
     elseif(family STREQUAL "cjk")
         # The CJK glyphs of the window (docs 6.62): the specimen's one line of text rendered per character, once per language (the registered faces accumulate in a process, so each
         # language is its own run). The unit chooses the system faces exactly as main.cpp does (cjk_fonts.cpp over the classic's scripts.cpp and the stb_truetype probe).

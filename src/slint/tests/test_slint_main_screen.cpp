@@ -95,7 +95,10 @@ void fillAsTheSheet(const slint::ComponentHandle<MainWindow>& ui) {
 
 }  // namespace
 
-int main() {
+int runTourAnchorChecks();   // tour_main_checks.cpp: the first-launch tour's eight anchors on this same window (the ctest test_slint_tour_main)
+
+int main(int argc, char** argv) {
+    if (argc > 1 && std::string(argv[1]) == "--tour-anchors") { return runTourAnchorChecks(); }
     installHeadlessPlatform();
     auto ui = MainWindow::create();
     fillAsTheSheet(ui);

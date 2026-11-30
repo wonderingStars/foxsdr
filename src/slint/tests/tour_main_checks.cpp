@@ -23,7 +23,8 @@ struct R { float x, y, w, h; };
 R rawOf(MainWindow& ui) { const auto r = ui.global<Tour>().get_raw(); return {r.x, r.y, r.w, r.h}; }
 }  // namespace
 
-int main() {
+// Run by test_slint_main_screen's main() when it is given --tour-anchors (the ctest test_slint_tour_main): this file has no main() of its own (see CMakeLists.txt).
+int runTourAnchorChecks() {
     installHeadlessPlatform();
     auto ui = MainWindow::create();
     ui->set_version(ss("0.99.113"));
