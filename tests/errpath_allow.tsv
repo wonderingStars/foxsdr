@@ -900,6 +900,8 @@ src/core/transmitter.cpp::Transmitter::keyDownLocked::seterr::sink_ lasterror	PE
 src/core/transmitter.cpp::Transmitter::keyDownLocked::seterr::sink_ lasterror#2	PENDING:T-tx	output failure (transmit state machine error text)	seed
 src/core/transmitter.cpp::Transmitter::keyDownLocked::seterr::there is no transmitter open	PENDING:T-tx	output failure (transmit state machine error text)	seed
 src/core/transmitter.cpp::Transmitter::keyDownLocked::warn::tx refused to key %	PENDING:T-tx	output failure (transmit state machine error text)	seed
+src/core/transmitter.cpp::Transmitter::keyDownLocked::seterr::why	ALLOW	a transmit safety latch doing its job (key refused before the radio is started: not on the wanted frequency), information; the radio's own refusal is retuneHz's error path	E14 2026-11-30
+src/core/transmitter.cpp::Transmitter::keyDownLocked::warn::tx refused to key the radio is not on the wanted frequency	ALLOW	a transmit safety latch doing its job (key refused before the radio is started), information	E14 2026-11-30
 src/core/transmitter.cpp::Transmitter::retuneHz::seterr::sink_ lasterror	PENDING:T-tx	output failure (transmit state machine error text)	seed
 src/core/transmitter.cpp::Transmitter::setError::errassign::std move msg	PENDING:T-tx	output failure (transmit state machine error text)	seed
 src/core/transmitter.cpp::Transmitter::stopThread::warn::tx the transmit thread did not return within % ms waiting fo	PENDING:T-tx	output failure (a transmit fault: class only)	seed
