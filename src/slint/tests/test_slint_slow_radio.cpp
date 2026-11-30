@@ -236,9 +236,9 @@ int main() {
         pumpUntil(app, [] { return false; }, 200);
         CHECK(Access::rows(app).empty());
         const double before = Access::gain(app, "IF");
-        fake.updateDelayMs.store(9000);
+        fake.delayUpdates(9000);
         (void)Access::apply(app, cmd::makeText(FOXAPI_OP_SET_GAIN, "IF", 0, 0, -31.0));
-        fake.updateDelayMs.store(0);
+        fake.clearUpdateDelayOnceTaken();
         std::vector<foxsdr::slintslow::Row> rows;
         CHECK(pumpUntil(app, [&] { rows = Access::rows(app); return !rows.empty(); }, 6000));
         CHECK(rows.size() == 1 && rows[0].radio == 1 && rows[0].sdrplay && rows[0].name == "SDRplay RSPduo");
@@ -263,9 +263,9 @@ int main() {
         CHECK(shot(sheet, shots / "banner-gone.png"));
 
         // --- a late reply closes it ------------------------------------------------------------------------------------------------------------
-        fake.updateDelayMs.store(4500);
+        fake.delayUpdates(4500);
         (void)Access::apply(app, cmd::makeText(FOXAPI_OP_SET_GAIN, "IF", 0, 0, -29.0));
-        fake.updateDelayMs.store(0);
+        fake.clearUpdateDelayOnceTaken();
         CHECK(pumpUntil(app, [&] { return !Access::rows(app).empty(); }, 6000));
         CHECK(pumpUntil(app, [&] { return Access::rows(app).empty(); }, 6000));
         CHECK(std::fabs(Access::gain(app, "IF") - (-29.0)) < 0.6);
@@ -273,9 +273,9 @@ int main() {
         // --- another driver: the same banner without the restart key ----------------------------------------------------------------------------
         Access::choose(app, engine_api_test::kFakeRadioArgs);
         CHECK(pumpUntil(app, [&] { return Access::opened(app); }, 20000));
-        engine_api_test::fakeRadioGainDelayMs().store(6500);
+        engine_api_test::fakeRadioDelayCalls(6500);
         (void)Access::apply(app, cmd::makeText(FOXAPI_OP_SET_GAIN, "TUNER", 0, 0, 22.0));
-        engine_api_test::fakeRadioGainDelayMs().store(0);
+        engine_api_test::fakeRadioClearDelayOnceTaken();
         CHECK(pumpUntil(app, [&] { rows = Access::rows(app); return !rows.empty(); }, 8000));
         CHECK(rows.size() == 1 && !rows[0].sdrplay);
         show(sheet, rows);

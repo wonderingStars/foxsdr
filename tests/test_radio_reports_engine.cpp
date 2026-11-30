@@ -48,6 +48,7 @@
 #include "pass_seam.hpp"
 #include "source/device_source.hpp"
 #include "source/rtl_tcp_source.hpp"
+#include "stall_watch.hpp"
 #include "test_check.hpp"
 #include "usb/usb_device.hpp"
 
@@ -915,6 +916,43 @@ const char* const kRefusedText = "could not reach the rtl_tcp server at 127.0.0.
 
 // THE SAVED rtl_tcp SERVER'S SERIES (2026-11-23, the review of fix/rtltcp): one failure report per incident, the series stops where it ends, a USB arrival does
 // not restart it, the log says what happened, a pick cancels a pending network open, and the start-up restore does not wait on the network.
+// THE TWO TIMED RESTORES, on their own so that they can be repeated alone (--slow-restore-only). A restore that outlives its limit has every thread's stack
+// printed by the test's own watchdog (stall_watch.hpp).
+void startupRestoreTimingScenario() {
+    {
+        std::printf("  the start-up restore does not wait on a saved network radio: a silent server costs its short wait, not the patient 12 s\n");
+        resetFake();
+        g_realTcp = true;
+        SilentServer srv;
+        th::TestWindow app;
+        Rig rig("tcprestore");
+        rig.start();
+        Access::clock(app, 0.0);
+        const auto t0 = std::chrono::steady_clock::now();
+        {
+            const stallwatch::Watch watch("the restore with a silent saved server", 7000);
+            Access::restore(app, savedTcp("127.0.0.1:" + std::to_string(srv.port)));
+        }
+        const auto silentMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        std::printf("    restore with a saved server that is up but silent returned after %lld ms\n", static_cast<long long>(silentMs));
+        CHECK(silentMs < 7000);
+        CHECK(Access::retryArmed(app));   // and the patience is the series', in the background
+        resetFake();
+        g_realTcp = true;
+        const int dead = freePortThatRefuses();
+        th::TestWindow app2;
+        const auto t1 = std::chrono::steady_clock::now();
+        {
+            const stallwatch::Watch watch("the restore with a saved server that is switched off", 4000);
+            Access::restore(app2, savedTcp("127.0.0.1:" + std::to_string(dead)));
+        }
+        const auto refusedMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t1).count();
+        std::printf("    restore with a saved server that is switched off returned after %lld ms\n", static_cast<long long>(refusedMs));
+        CHECK(refusedMs < 4000);
+        g_realTcp = false;
+    }
+}
+
 void rtlTcpScenarios() {
     {
         std::printf("  a saved rtl_tcp server that stays off through the whole series: ONE failure report, the log says it did not answer\n");
@@ -1019,32 +1057,7 @@ void rtlTcpScenarios() {
         CHECK(ofKind(queued(rig.qdir()), "radio_fail").empty());
         g_realTcp = false;
     }
-    {
-        std::printf("  the start-up restore does not wait on a saved network radio: a silent server costs its short wait, not the patient 12 s\n");
-        resetFake();
-        g_realTcp = true;
-        SilentServer srv;
-        th::TestWindow app;
-        Rig rig("tcprestore");
-        rig.start();
-        Access::clock(app, 0.0);
-        const auto t0 = std::chrono::steady_clock::now();
-        Access::restore(app, savedTcp("127.0.0.1:" + std::to_string(srv.port)));
-        const auto silentMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-        std::printf("    restore with a saved server that is up but silent returned after %lld ms\n", static_cast<long long>(silentMs));
-        CHECK(silentMs < 7000);
-        CHECK(Access::retryArmed(app));   // and the patience is the series', in the background
-        resetFake();
-        g_realTcp = true;
-        const int dead = freePortThatRefuses();
-        th::TestWindow app2;
-        const auto t1 = std::chrono::steady_clock::now();
-        Access::restore(app2, savedTcp("127.0.0.1:" + std::to_string(dead)));
-        const auto refusedMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t1).count();
-        std::printf("    restore with a saved server that is switched off returned after %lld ms\n", static_cast<long long>(refusedMs));
-        CHECK(refusedMs < 4000);
-        g_realTcp = false;
-    }
+    startupRestoreTimingScenario();
 }
 
 std::string firstWords(const std::vector<json>& fails) {
@@ -1418,6 +1431,10 @@ int main(int argc, char** argv) {
     setEnv("FOXSDR_INSTANCE_SCOPE", "rre" + std::to_string(static_cast<unsigned long>(GetCurrentProcessId())));
     isolate();
     Access::installHooks();
+    if (argc >= 2 && std::string(argv[1]) == "--slow-restore-only") {
+        startupRestoreTimingScenario();
+        return testSummary("test_radio_reports_engine (the start-up restore alone)");
+    }
     std::vector<json> everything;
     auto keep = [&everything](const std::vector<json>& m) { everything.insert(everything.end(), m.begin(), m.end()); };
 
