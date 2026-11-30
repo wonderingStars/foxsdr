@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "iq_peer_support.hpp"
+#include "net/zmtp.hpp"
 #include "source/raw_iq_net_source.hpp"
 #include "test_check.hpp"
 
@@ -109,6 +110,41 @@ void testGrammar() {
         CHECK(!rq::parseSpec(bad, t, err));
         CHECK(!err.empty());
     }
+}
+
+// The memory bound itself, which no stream through the source can show: a frame over the decoder's bound goes by WITHOUT BEING STORED.
+void testDecoderNeverStoresTooMuch() {
+    std::printf("A2: an oversize frame is not stored\n");
+    namespace zmtp = cascade::net::zmtp;
+    constexpr std::size_t kBound = 1000, kChunk = 4096, kHuge = 4u << 20;
+    zmtp::Decoder d(kBound, 64u << 20);
+    zmtp::Event e;
+    const Bytes g = iqpeer::greeting();
+    d.feed(g.data(), g.size());
+    CHECK(d.next(e) && e.kind == zmtp::Event::Kind::Greeting);
+    const Bytes head = iqpeer::frameHeaderLong(0x00, kHuge);
+    d.feed(head.data(), head.size());
+    CHECK(!d.next(e));
+    const Bytes chunk(kChunk, 0x5A);
+    std::size_t most = 0;
+    bool skipped = false;
+    for (std::size_t sent = 0; sent < kHuge; sent += kChunk) {
+        d.feed(chunk.data(), chunk.size());
+        most = std::max(most, d.buffered());
+        while (d.next(e)) { skipped = skipped || e.kind == zmtp::Event::Kind::Skipped; }
+    }
+    std::printf("   most ever held while %zu octets went by: %zu\n", kHuge, most);
+    CHECK(most <= kChunk);
+    CHECK(skipped);
+    CHECK(!d.failed());
+    // and the stream goes on in step: the next small message arrives whole
+    const Bytes small = iqpeer::frame(0x00, Bytes{1, 2, 3});
+    d.feed(small.data(), small.size());
+    CHECK(d.next(e) && e.kind == zmtp::Event::Kind::Message && (e.body == std::vector<std::uint8_t>{1, 2, 3}));
+    // a frame over the hard limit is final
+    const Bytes lie = iqpeer::frameHeaderLong(0x00, 1ull << 40);
+    d.feed(lie.data(), lie.size());
+    CHECK(!d.next(e) && d.failed());
 }
 
 void testZmqSamples() {
@@ -400,6 +436,7 @@ void testWebSocketIn() {
 
 int main() {
     testGrammar();
+    testDecoderNeverStoresTooMuch();
     testZmqSamples();
     testZmqComesAndGoes();
     testZmqBadInput();
