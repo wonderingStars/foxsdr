@@ -52,6 +52,9 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
+
+#include "usb/usb_device.hpp"  // UsbId, for the RSP ids
 
 namespace cascade::source {
 
@@ -148,9 +151,43 @@ SdrPlayServiceStatus querySdrPlayService();
 // Windows. An empty function restores the real query.
 void setSdrPlayServiceQueryForTest(std::function<SdrPlayServiceStatus()> query);
 
+// --- is it anybody's fault at all? ------------------------------------------
+//
+// A SERVICE THAT IS NOT RUNNING IS A FAULT ONLY ON A COMPUTER THAT HAS
+// SOMETHING OF SDRPLAY'S. The field journal (2026-11-30) held 42
+// "not installed" faults from 10 installs that never showed an SDRplay radio:
+// an sdrplay_api library that loads on such a computer makes the driver ask the
+// service, which is not there. "Something of SDRplay's" is any one of: the
+// service itself, in whatever state; SDRplay's API library where SDRplay's
+// installer puts it (sdrPlayApiDllPath()); an RSP on the USB bus.
+
+struct SdrPlayPresence {
+    bool radio = false;       // an RSP is on the USB bus now
+    bool apiLibrary = false;  // the library is at sdrPlayApiDllPath()
+};
+
+// The USB ids an RSP answers with: SDRplay's, RSP1 to RSPdx-R2 (read for
+// core/radio_setup.cpp's table, which says where; 1df7:2500 is also the Mirics
+// reference design's).
+const std::vector<cascade::usb::UsbId>& sdrPlayUsbIds();
+
+// PURE. False for a running service and off Windows; otherwise true when the
+// service is installed (sdrPlayServiceFound) or `p` has either of its two.
+bool sdrPlayServiceFaultWorthReporting(const SdrPlayServiceStatus& s, const SdrPlayPresence& p);
+
+// Asks this computer: a USB listing (nothing is opened) and a look for one file.
+SdrPlayPresence querySdrPlayPresence();
+
+// TESTS ONLY: answer querySdrPlayPresence() with this. An empty function
+// restores the real question.
+void setSdrPlayPresenceQueryForTest(std::function<SdrPlayPresence()> query);
+
 // ONCE PER STATE CHANGE, NOT ONCE PER SCAN. Records `s` as the last state
-// seen and, when it differs from the one before, writes one log line
-// (a warning unless the service is running). Returns true when it logged.
+// seen and, when it differs from the one before, writes one log line - a
+// warning, and a service fault reported, when the service is not running on a
+// computer that has something of SDRplay's (above); information otherwise.
+// A state first seen as nobody's fault is noted again, once, if the same state
+// later is one (the radio has been plugged in). Returns true when it logged.
 // NotApplicable (not Windows) is recorded but never logged.
 // Scans happen every time the source list is opened; a line per scan would
 // bury everything else in a report.
