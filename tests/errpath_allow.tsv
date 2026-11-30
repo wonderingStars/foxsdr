@@ -1036,6 +1036,8 @@ src/engine/engine.cpp::Engine::finishRecordStart::log::recorder the iq take was 
 src/engine/engine.cpp::Engine::flushBookmarkSave::errassign::err	ALLOW	result text of an engine operation shown to the user	seed
 src/engine/engine.cpp::Engine::flushMarkerSave::errassign::err	ALLOW	result text of an engine operation shown to the user	seed
 src/engine/engine.cpp::Engine::followInputRate::errassign::cascade gui sourceerrorafterratefollow rx sourceerror_ accep	PENDING:reports-not-in-function	survey: REPORTS (sourceError_ at the open result (noteRadioFail count; D4 upgrade)) but no reporting call encloses the site	seed
+src/engine/engine.cpp::Engine::followPluginSettingNames::warn::plugins % was renamed from % to % but another plugin has use	ALLOW	information: the carry rule's own decision (two catalogue ids have used the old name, so neither takes its settings); nothing failed and the saved entry stays where it was	e22
+src/engine/engine.cpp::Engine::followPluginSettingNames::warn::plugins % was renamed from % to % and its saved settings cou	ALLOW	a quota, not a fault: the settings store holds its 256 plugins (the catalogue has about 112), the old entry is kept; no report word exists for it, and a new one needs the telemetry Worker and a privacy sentence first	e22
 src/engine/engine.cpp::Engine::followTransmitFrequency::errassign::transmitter_ lasterror	ALLOW	result text of an engine operation shown to the user	seed
 src/engine/engine.cpp::Engine::holdAudioLockForTest::log::test the audio lock could not be taken	ALLOW	engine result text shown to the user	seed
 src/engine/engine.cpp::Engine::launchDeviceOpen::errassign::	ALLOW	result text of an engine operation shown to the user	seed

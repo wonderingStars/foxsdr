@@ -89,7 +89,10 @@ void testTable() {
     std::printf("[F1] the table\n");
     static_assert(offsetof(CascadeHostApi, radio_index) == offsetof(CascadeHostApi, request_open_library_folder) + sizeof(void*), "appended after the open requests");
     static_assert(offsetof(CascadeHostApi, report_fault) == offsetof(CascadeHostApi, radio_index) + sizeof(void*), "adjacent");
-    static_assert(sizeof(CascadeHostApi) == offsetof(CascadeHostApi, report_fault) + sizeof(void*), "and last");
+    // (0.99.118 appended two after it, in this order, and nothing else: the end of the table is pinned to the second of them)
+    static_assert(offsetof(CascadeHostApi, panel_columns_changed) == offsetof(CascadeHostApi, report_fault) + sizeof(void*), "then the column headings call");
+    static_assert(offsetof(CascadeHostApi, set_command_flags) == offsetof(CascadeHostApi, panel_columns_changed) + sizeof(void*), "then the command flags call");
+    static_assert(sizeof(CascadeHostApi) == offsetof(CascadeHostApi, set_command_flags) + sizeof(void*), "and last");
     PluginUi ui;
     ui.setServices(services());
     ui.rebuild({plug(0, "A")});
