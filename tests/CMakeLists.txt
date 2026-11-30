@@ -937,6 +937,29 @@ if(TARGET test_engine_api_settings)
     target_compile_definitions(test_engine_api_settings PRIVATE
         FIXTURE_SETTINGS_UI_PLUGIN="$<TARGET_FILE:settings_ui_fixture>")
 endif()
+# THE SETTINGS-FOLLOW FIXTURE (0.99.118): one source, two declared names, so test_engine_api_settings_follow can install a plugin and then the
+# same plugin renamed under one catalogue id. It reads its settings only when it first starts and when settings_seq moves.
+foreach(_fv IN ITEMS Old New)
+    string(TOLOWER "${_fv}" _fvl)
+    add_library(settings_follow_fixture_${_fvl} MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/settings_follow_plugin.cpp")
+    target_include_directories(settings_follow_fixture_${_fvl} PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+    if(_fv STREQUAL "Old")
+        set(_fver "1.0.0")
+    else()
+        set(_fver "2.0.0")
+    endif()
+    target_compile_definitions(settings_follow_fixture_${_fvl} PRIVATE SETTINGS_FOLLOW_NAME="Follow Fixture ${_fv}" SETTINGS_FOLLOW_VERSION="${_fver}")
+    set_target_properties(settings_follow_fixture_${_fvl} PROPERTIES
+        PREFIX ""
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_follow/$<CONFIG>"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_follow/$<CONFIG>")
+endforeach()
+if(TARGET test_engine_api_settings_follow)
+    add_dependencies(test_engine_api_settings_follow settings_follow_fixture_old settings_follow_fixture_new)
+    target_compile_definitions(test_engine_api_settings_follow PRIVATE
+        FIXTURE_FOLLOW_OLD="$<TARGET_FILE:settings_follow_fixture_old>"
+        FIXTURE_FOLLOW_NEW="$<TARGET_FILE:settings_follow_fixture_new>")
+endif()
 # THE GROUP-9 FIXTURE (window port group 9, API 0.3 section 8.8): a third real module that is NOT a
 # decoder - an in-chain audio processor with two command keys and a descriptor of its own (a version,
 # an author, a licence) - for the tests of the fitted-modules window's reads (test_engine_api_03 group

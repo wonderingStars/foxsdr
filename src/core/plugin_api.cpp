@@ -605,7 +605,23 @@ bool PluginApiCore::pressCommand(const std::string& key, std::uint32_t id) {
 
 void PluginApiCore::loadSettings(const PluginSettingsMap& settings) {
     std::lock_guard<std::mutex> lk(settingsMutex_);
-    settings_ = sanitisePluginSettings(settings);
+    PluginSettingsMap next = sanitisePluginSettings(settings);
+    // THE PLUGINS WHOSE VALUES THIS LOAD CHANGES ARE TOLD (0.99.118): their settings_seq moves. The engine's start-up scan attaches
+    // every plugin while the store is still empty and the file is loaded into it afterwards; a plugin that keeps what it read, and looks
+    // again only when its counter moves, was never told and ran on its defaults. A name whose values do not change is left alone.
+    const auto moved = [this](const std::string& name) {
+        std::uint64_t& s = settingsUiSeq_[name];
+        s = (s == 0u ? 2u : s + 1u);  // (an unknown name reads 1: see settingsUiSeq)
+    };
+    for (const auto& [name, kv] : next) {
+        const auto was = settings_.find(name);
+        if (was == settings_.end() || was->second != kv) { moved(name); }
+    }
+    for (const auto& [name, kv] : settings_) {
+        (void)kv;
+        if (next.find(name) == next.end()) { moved(name); }
+    }
+    settings_ = std::move(next);
     // NOT a generation bump: loading is the store being told what is already
     // on disk, and a bump would have the host write it straight back.
 }

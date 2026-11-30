@@ -1117,6 +1117,58 @@ void testSettings() {
     CHECK(cascade::core::sanitisePluginSettings(many).size() == cascade::core::kMaxSettingsPlugins);
 }
 
+// ===========================================================================
+// [0.99.118] Saved settings that arrive after a plugin has started
+// ===========================================================================
+//
+// The engine's start-up scan attaches every plugin while the store is still empty; the settings file is loaded into it afterwards. A
+// plugin that keeps what it read - it looks again only when settings_seq moves - was never told, and ran on its defaults. The load
+// now moves settings_seq for exactly the plugins whose values it changed.
+void testSettingsArrive() {
+    std::printf("[0.99.118] settings that arrive after a plugin has started\n");
+    resetCaps();
+    ServiceLog log;
+    PluginUi ui;
+    ui.setServices(services(&log));
+    ui.rebuild({plug(0, "Late"), plug(1, "NothingSaved")});
+    CHECK(H(0) != nullptr && H(1) != nullptr);
+    if (H(0) == nullptr || H(1) == nullptr) { return; }
+    // At start: nothing to read, and the counter as it was.
+    CHECK(g_cap[0].settingsInAttach == CASCADE_API_NOT_FOUND);
+    const std::uint64_t late0 = H(0)->settings_seq(C(0));
+    const std::uint64_t other0 = H(1)->settings_seq(C(1));
+    CHECK(late0 > 0u);
+
+    cascade::core::PluginSettingsMap saved;
+    saved["Late"]["seen"] = "yes";
+    ui.api().loadSettings(saved);
+    // THE PLUGIN IS TOLD: the counter it watches has moved, and what it then reads is the saved value. No rebuild, no second attach.
+    const std::uint64_t late1 = H(0)->settings_seq(C(0));
+    CHECK(late1 != late0);
+    char buf[16] = {};
+    CHECK(H(0)->settings_get(C(0), "seen", buf, sizeof(buf)) == 3);
+    CHECK(g_cap[0].attaches == 1);
+    // ...and only the plugin whose values changed: nothing arrived for the other.
+    CHECK(H(1)->settings_seq(C(1)) == other0);
+    // A load is still not a change the host writes back.
+    CHECK(ui.api().settingsGeneration() == 0u);
+    // The same values loaded again move nothing.
+    ui.api().loadSettings(saved);
+    CHECK(H(0)->settings_seq(C(0)) == late1);
+    // A changed value moves it, and so does an entry that has gone (the plugin's values are now unset).
+    saved["Late"]["seen"] = "no";
+    ui.api().loadSettings(saved);
+    const std::uint64_t late2 = H(0)->settings_seq(C(0));
+    CHECK(late2 != late1);
+    ui.api().loadSettings({});
+    CHECK(H(0)->settings_seq(C(0)) != late2);
+    // What a plugin wrote itself before the load, and the file does not hold, is gone with the load - and it is told that too.
+    CHECK(H(1)->settings_set(C(1), "made.at.start", "1") == CASCADE_API_OK);
+    const std::uint64_t other1 = H(1)->settings_seq(C(1));
+    ui.api().loadSettings({});
+    CHECK(H(1)->settings_seq(C(1)) != other1);
+}
+
 // --- the config file carries both new fields ---------------------------------
 
 void testConfigRoundTrip() {
@@ -2037,6 +2089,7 @@ int main() {
     testMarkers();
     testMarkerGeometry();
     testSettings();
+    testSettingsArrive();
     testConfigRoundTrip();
     testLog();
     testCommands();
