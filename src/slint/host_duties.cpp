@@ -374,6 +374,11 @@ UpdateCardModel updateCardFor(const UpdateView& v) {
                 c.note = cascade::i18n::tr("Downloaded and verified.");
                 break;
             case UpdateStage::Installing: c.primary = cascade::i18n::tr("Starting the installer..."); break;
+            case UpdateStage::SetupRunning:
+                c.primary = cascade::i18n::tr("Show the setup window");
+                c.note = cascade::i18n::tr("The FoxSDR update setup is already running.");
+                if (v.setupShowFailed) { c.note += std::string("\n") + cascade::i18n::tr("Windows did not bring it to the front. Click it on the taskbar."); }
+                break;
         }
     }
     if (recall) { c.note = c.note.empty() ? advice : advice + "\n" + c.note; }
@@ -382,7 +387,9 @@ UpdateCardModel updateCardFor(const UpdateView& v) {
 }
 
 // ---- the duties -------------------------------------------------------------------------------------------------------------
-HostDuties::HostDuties(DutyWorld& world, std::function<void()> requestClose) : w_(world), requestClose_(std::move(requestClose)) {}
+HostDuties::HostDuties(DutyWorld& world, std::function<void()> requestClose)
+    : w_(world), requestClose_(std::move(requestClose)),
+      setupWatch_([this] { return w_.updateSetupRunning(); }, [this](const std::vector<unsigned long>& pids) { return w_.updateSetupShow(pids); }) {}
 
 void HostDuties::start(const DutyStart& s) {
     cfg_ = s;
@@ -600,6 +607,14 @@ void HostDuties::pollUpdate() {
                 }
                 w_.say(update_.newer ? "update: FoxSDR " + update_.version + " is available"
                                      : "update: this is the newest version (the service offers " + update_.version + ")");
+                // OUR OWN SETUP MAY STILL BE OPEN (core/update_setup.hpp): the one the person started last time, behind this window. Looked for only when there is an update
+                // to offer and the card will say so - a copy the setup itself has just started is up to date and leaves it alone.
+                // NOT WHILE THIS WINDOW IS STARTING ONE (a check asked again at that moment): the setup then found is its own, and the window is about to close for it.
+                if (stage_ != UpdateStage::Installing && update_.newer && !update_.offerWithdrawn && cfg_.installerHere && iface_.updateCheckEnabled && !updateDismissed_) {
+                    (void)claimRunningSetup();
+                } else if (stage_ == UpdateStage::SetupRunning) {
+                    leaveRunningSetup();
+                }
             } else {
                 // A failed check is NOT shown: the user did not ask, and a program that interrupts listening to say it could not reach a
                 // server is worse than one that quietly tries again next launch.
@@ -646,10 +661,38 @@ void HostDuties::pollUpdate() {
             }
         }
     }
+    if (stage_ == UpdateStage::SetupRunning && setupWatch_.poll(w_.nowEpoch())) {
+        w_.say("update: the setup has closed");
+        leaveRunningSetup();
+    }
+}
+
+UpdateStage HostDuties::stageWithoutSetup() const { return readyPath_.empty() ? UpdateStage::Idle : UpdateStage::Ready; }
+
+bool HostDuties::claimRunningSetup() {
+    if (!setupWatch_.claim(w_.nowEpoch())) {
+        if (stage_ == UpdateStage::SetupRunning) { leaveRunningSetup(); }
+        return false;
+    }
+    const std::string line = setupWatch_.showFailed() ? "update: the FoxSDR update setup is already running; its window could not be brought to the front"
+                                                      : "update: the FoxSDR update setup is already running; its window was brought to the front";
+    w_.say(line);
+    w_.diag(line);
+    stage_ = UpdateStage::SetupRunning;
+    updateError_.clear();
+    refreshCard();
+    return true;
+}
+
+void HostDuties::leaveRunningSetup() {
+    setupWatch_.clear();
+    stage_ = stageWithoutSetup();
+    refreshCard();
 }
 
 void HostDuties::startDownload() {
     if (updatePending_ || !update_.newer || update_.offerWithdrawn) { return; }   // a withdrawn release is never downloaded
+    if (claimRunningSetup()) { return; }   // it is the setup that is wanted, and a download over the .exe it runs from would fail
     updatePending_ = true;
     stage_ = UpdateStage::Downloading;
     progress_ = 0.f;
@@ -661,6 +704,7 @@ void HostDuties::startDownload() {
 
 void HostDuties::startInstaller() {
     if (readyPath_.empty()) { return; }
+    if (claimRunningSetup()) { return; }   // never a second setup beside the first
     stage_ = UpdateStage::Installing;
     updateError_.clear();
     w_.say("update: starting the installer");
@@ -682,6 +726,9 @@ void HostDuties::updatePrimaryClicked() {
         startDownload();
     } else if (stage_ == UpdateStage::Ready) {
         startInstaller();
+    } else if (stage_ == UpdateStage::SetupRunning) {
+        // "Show the setup window": looked for again and brought forward. If it has just closed, the card goes back to what it offered before, and this press starts nothing.
+        (void)claimRunningSetup();
     }
     // Downloading and Installing have no key to press: the bar and the launch answer on their own.
 }
@@ -707,6 +754,7 @@ void HostDuties::refreshCard() {
     v.storeInstallPending = storeInstallPending_;
     v.storeInstallDone = storeInstallDone_;
     v.storeOutcome = storeOutcome_;
+    v.setupShowFailed = setupWatch_.showFailed();
     UpdateCardModel next = updateCardFor(v);
     if (!(next == card_)) {
         card_ = std::move(next);
@@ -1015,6 +1063,9 @@ bool LiveWorld::downloadPoll(DownloadOutcome& outcome) {
     outcome.error = ok ? std::string() : resultError_;
     return true;
 }
+
+std::vector<unsigned long> LiveWorld::updateSetupRunning() { return core::runningUpdateSetupsForWindow(); }
+bool LiveWorld::updateSetupShow(const std::vector<unsigned long>& pids) { return core::bringUpdateSetupForward(pids); }
 
 float LiveWorld::downloadProgress() { return progress_.load(std::memory_order_relaxed); }
 void LiveWorld::downloadCancel() { cancel_.store(true, std::memory_order_relaxed); }

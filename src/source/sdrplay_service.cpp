@@ -4,8 +4,10 @@
 #include "source/sdrplay_service.hpp"
 
 #include "core/diag_log.hpp"
+#include "core/leak_on_purpose.hpp"
 #include "core/radio_events.hpp"
 #include "core/i18n.hpp"
+#include "source/sdrplay_source.hpp"  // sdrPlayApiDllPath: where SDRplay's installer puts the library
 
 #include <cctype>
 #include <cstdio>
@@ -395,9 +397,19 @@ QueryOverride& queryOverride() {
     return *o;
 }
 
+struct PresenceOverride {
+    std::mutex m;
+    std::function<SdrPlayPresence()> fn;
+};
+PresenceOverride& presenceOverride() {
+    static PresenceOverride* o = new PresenceOverride();
+    return *o;
+}
+
 struct LastNoted {
     std::mutex m;
     bool have = false;
+    bool nobodys = false;  // `status` is a service not running that was nobody's fault: asked again next time
     SdrPlayServiceStatus status;
 };
 LastNoted& lastNoted() {
@@ -422,19 +434,65 @@ void setSdrPlayServiceQueryForTest(std::function<SdrPlayServiceStatus()> query) 
     queryOverride().fn = std::move(query);
 }
 
+const std::vector<cascade::usb::UsbId>& sdrPlayUsbIds() {
+    // NEVER DESTROYED, like core/radio_setup.cpp's table: a scan's worker can outlive main.
+    static const std::vector<cascade::usb::UsbId>* const ids = cascade::core::leakOnPurpose(new std::vector<cascade::usb::UsbId>{
+        {0x1df7, 0x2500}, {0x1df7, 0x3000}, {0x1df7, 0x3010}, {0x1df7, 0x3020}, {0x1df7, 0x3030}, {0x1df7, 0x3050}, {0x1df7, 0x3060}});
+    return *ids;
+}
+
+bool sdrPlayServiceFaultWorthReporting(const SdrPlayServiceStatus& s, const SdrPlayPresence& p) {
+    if (s.state == SdrPlayServiceState::NotApplicable || s.state == SdrPlayServiceState::Running) { return false; }
+    return sdrPlayServiceFound(s) || p.apiLibrary || p.radio;
+}
+
+SdrPlayPresence querySdrPlayPresence() {
+    std::function<SdrPlayPresence()> fn;
+    {
+        std::lock_guard<std::mutex> lk(presenceOverride().m);
+        fn = presenceOverride().fn;
+    }
+    if (fn) { return fn(); }
+    SdrPlayPresence p;
+#if defined(_WIN32)
+    const DWORD attributes = ::GetFileAttributesA(sdrPlayApiDllPath());
+    p.apiLibrary = attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+#endif
+    // Both listings, because between them they are every present device with these ids: one bound to WinUSB, and one with SDRplay's driver or none.
+    p.radio = !cascade::usb::enumerateWinUsb(sdrPlayUsbIds()).empty() || !cascade::usb::enumerateUnbound(sdrPlayUsbIds()).empty();
+    return p;
+}
+
+void setSdrPlayPresenceQueryForTest(std::function<SdrPlayPresence()> query) {
+    std::lock_guard<std::mutex> lk(presenceOverride().m);
+    presenceOverride().fn = std::move(query);
+}
+
 bool noteSdrPlayServiceStatus(const SdrPlayServiceStatus& s) {
     {
         std::lock_guard<std::mutex> lk(lastNoted().m);
-        if (lastNoted().have && lastNoted().status == s) { return false; }
+        if (lastNoted().have && lastNoted().status == s && !lastNoted().nobodys) { return false; }
+    }
+    // WHOSE FAULT, asked outside the lock (it lists the USB bus) and only for a state that could be one. A service that was found answers for itself.
+    const bool notRunning = s.state != SdrPlayServiceState::NotApplicable && s.state != SdrPlayServiceState::Running;
+    const bool fault = notRunning && sdrPlayServiceFaultWorthReporting(s, sdrPlayServiceFound(s) ? SdrPlayPresence{} : querySdrPlayPresence());
+    {
+        std::lock_guard<std::mutex> lk(lastNoted().m);
+        // Said already: the same state, unless it was nobody's fault then and is one now.
+        if (lastNoted().have && lastNoted().status == s && !(lastNoted().nobodys && fault)) { return false; }
         lastNoted().have = true;
         lastNoted().status = s;
+        lastNoted().nobodys = notRunning && !fault;
     }
     // Off Windows nothing was asked, so there is nothing to say - and a line
     // saying so on every Linux session with an RSP would be noise.
     if (s.state == SdrPlayServiceState::NotApplicable) { return false; }
     const std::string summary = sdrPlayServiceSummary(s);
-    if (s.state == SdrPlayServiceState::Running) {
+    if (!notRunning) {
         core::diagLogf("source: SDRplay API Service - %s", summary.c_str());
+    } else if (!fault) {
+        // STILL WRITTEN DOWN, for a diagnostics bundle - but not as a warning, and not reported: no SDRplay service, library or radio is here.
+        core::diagLogf("source: SDRplay API Service - %s (no SDRplay radio or API on this computer: not reported)", summary.c_str());
     } else {
         core::diagWarnf("source: SDRplay API Service - %s", summary.c_str());
         // a service that is not running (stopped, starting, stopping, missing) is a fault of the radio's driver stack; the status is a fixed sentence
@@ -459,6 +517,7 @@ bool sdrPlayLastServiceStatus(SdrPlayServiceStatus& out) {
 void sdrPlayServiceResetNoteForTest() {
     std::lock_guard<std::mutex> lk(lastNoted().m);
     lastNoted().have = false;
+    lastNoted().nobodys = false;
     lastNoted().status = SdrPlayServiceStatus{};
 }
 

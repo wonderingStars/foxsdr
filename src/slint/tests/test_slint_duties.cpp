@@ -183,6 +183,17 @@ struct FakeWorld final : DutyWorld {
         out = storeInstallOutcome;
         return true;
     }
+    // A FoxSDR setup still running: none unless the test says so.
+    std::vector<unsigned long> setupPids;
+    bool setupShowOk = true;
+    std::vector<unsigned long> updateSetupRunning() override {
+        calls.push_back("setupLook");
+        return setupPids;
+    }
+    bool updateSetupShow(const std::vector<unsigned long>& pids) override {
+        calls.push_back(pids == setupPids ? "setupShow" : "setupShow:the wrong processes");
+        return setupShowOk;
+    }
     float downloadProgress() override { return progress; }
     void downloadCancel() override { calls.push_back("downloadCancel"); }
     void installerStart(const std::string& path) override { calls.push_back("installerStart:" + path); }
@@ -831,6 +842,122 @@ int main() {
             CHECK(!wd.card().shown);                               // Not now puts the notice away
             wd.updateShowAgain();
             CHECK(wd.card().shown && wd.card().withdrawn);         // and Show it again brings it back
+        }
+
+        // ---- FoxSDR's own update setup is still running (the owner's update of 2026-11-26) ----
+        // The setup had opened behind FoxSDR; FoxSDR, started again, offered the same update and Download failed over the running .exe. Now it says so,
+        // brings the setup forward, and offers neither a download nor a second setup while that one runs.
+        {
+            const std::string kRunning = "The FoxSDR update setup is already running.";
+            const std::string kShowKey = "Show the setup window";
+            const std::string kTaskbar = "Windows did not bring it to the front. Click it on the taskbar.";
+            // 1. Already running when FoxSDR starts: found when the check answers.
+            FakeWorld sw;
+            HostDuties sd(sw, [] {});
+            sw.facts["fact.config.interface"] = interfaceDoc(true, true);
+            sd.start(interactive());
+            sw.setupPids = {4321, 4322};
+            sw.checkReady = true;
+            sw.checkOutcome.ok = true;
+            sw.checkOutcome.info = newerInfo();
+            sd.poll({});
+            CHECK(sd.card().shown);
+            CHECK(sd.card().headline == "Important update: FoxSDR 9.9.9");
+            CHECK(sd.card().primary == kShowKey);
+            CHECK(sd.card().note == kRunning);
+            CHECK(sd.card().progress < 0.f);
+            CHECK(countOf(sw.calls, "setupShow") == 1);                // brought forward once, unasked
+            CHECK(anyContains(sw.said, "setup is already running"));
+            sd.updatePrimaryClicked();                                  // the key shows it again
+            CHECK(countOf(sw.calls, "setupShow") == 2);
+            CHECK(countOf(sw.calls, "downloadStart:9.9.9") == 0);
+            // 2. Time passes with it still there: the card stays, and nothing is brought forward again by itself.
+            sw.now += 10;
+            sd.poll({});
+            CHECK(sd.card().primary == kShowKey);
+            CHECK(countOf(sw.calls, "setupShow") == 2);
+            // 3. It goes away: the download is offered again, without a key press.
+            sw.setupPids.clear();
+            sw.now += 10;
+            sd.poll({});
+            CHECK(sd.takeCardChange());
+            CHECK(sd.card().primary == "Download update");
+            CHECK(countOf(sw.calls, "downloadStart:9.9.9") == 0);
+            // 4. A setup started AFTER the card was offered: the press looks first.
+            sw.setupPids = {77};
+            sd.updatePrimaryClicked();
+            CHECK(countOf(sw.calls, "downloadStart:9.9.9") == 0);
+            CHECK(sd.card().primary == kShowKey);
+            CHECK(countOf(sw.calls, "setupShow") == 3);
+            // 5. The key pressed in the moment after it closed: back to the offer; nothing starts that was not asked for.
+            sw.setupPids.clear();
+            sd.updatePrimaryClicked();
+            CHECK(sd.card().primary == "Download update");
+            CHECK(countOf(sw.calls, "downloadStart:9.9.9") == 0);
+            sd.updatePrimaryClicked();
+            CHECK(countOf(sw.calls, "downloadStart:9.9.9") == 1);
+
+            // 6. Downloaded and ready, and a setup is running: no second setup is started.
+            sw.downloadReady = true;
+            sw.downloadOutcome.ok = true;
+            sw.downloadOutcome.path = "C:\\temp\\foxsdr-setup-9.9.9.exe";
+            sd.poll({});
+            CHECK(sd.card().primary == "Install now and restart");
+            sw.setupPids = {99};
+            sw.setupShowOk = false;                                     // ... and Windows will not bring it forward: say where to click
+            sd.updatePrimaryClicked();
+            CHECK(countOf(sw.calls, "installerStart:C:\\temp\\foxsdr-setup-9.9.9.exe") == 0);
+            CHECK(sd.card().primary == kShowKey);
+            CHECK(sd.card().note == kRunning + "\n" + kTaskbar);
+            sw.setupPids.clear();
+            sw.now += 10;
+            sd.poll({});
+            CHECK(sd.card().primary == "Install now and restart");      // what was downloaded is still there to install
+            CHECK(sd.card().note == "Downloaded and verified.");
+
+            // 6b. THE SETUP THIS WINDOW IS ITSELF STARTING is not "already running": a check answered while it starts (the channel changed at that moment) must not
+            // take the card over, or the window would never close for its own installer.
+            {
+                FakeWorld iw;
+                int iclosed = 0;
+                HostDuties id(iw, [&] { ++iclosed; });
+                iw.facts["fact.config.interface"] = interfaceDoc(true, true);
+                id.start(interactive());
+                iw.checkReady = true;
+                iw.checkOutcome.ok = true;
+                iw.checkOutcome.info = newerInfo();
+                id.poll({});
+                id.updatePrimaryClicked();
+                iw.downloadReady = true;
+                iw.downloadOutcome.ok = true;
+                iw.downloadOutcome.path = "C:\\temp\\foxsdr-setup-9.9.9.exe";
+                id.poll({});
+                id.updatePrimaryClicked();
+                CHECK(countOf(iw.calls, "installerStart:C:\\temp\\foxsdr-setup-9.9.9.exe") == 1);
+                iw.setupPids = {123};                                   // its own setup has appeared
+                id.updateSettingChanged();                              // ... and the check is asked again
+                iw.checkReady = true;
+                id.poll({});
+                CHECK(countOf(iw.calls, "setupShow") == 0);
+                iw.installerReady = true;
+                iw.installerStarted = true;
+                id.poll({});
+                CHECK(iclosed == 1);
+            }
+
+            // 7. Nothing newer is offered (the new version, started by the setup's own last page): a setup still closing is left alone.
+            FakeWorld nw;
+            HostDuties nd(nw, [] {});
+            nw.facts["fact.config.interface"] = interfaceDoc(true, true);
+            nd.start(interactive());
+            nw.setupPids = {5};
+            nw.checkReady = true;
+            nw.checkOutcome.ok = true;
+            nw.checkOutcome.info = newerInfo();
+            nw.checkOutcome.info.newer = false;
+            nd.poll({});
+            CHECK(!nd.card().shown);
+            CHECK(countOf(nw.calls, "setupShow") == 0);
         }
 
         FakeWorld k;

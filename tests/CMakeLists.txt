@@ -317,6 +317,16 @@ if(WIN32)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_late/$<CONFIG>")
 endif()
 
+# A STAND-IN FOR A RUNNING UPDATE SETUP (tests/fixtures/update_setup_fixture.cpp): it only stays running, and shows one window when given a title.
+# test_fetch_place and test_update_setup copy it to a setup's file name. It links nothing of FoxSDR's, so a copy in an empty folder needs no DLL
+# beside it. Windows only, as the cases are.
+if(WIN32)
+    add_executable(update_setup_fixture "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/update_setup_fixture.cpp")
+    set_target_properties(update_setup_fixture PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_update_setup/$<CONFIG>")
+    target_compile_definitions(update_setup_fixture PRIVATE UNICODE _UNICODE)
+endif()
+
 # DEVELOPER BENCH PROBE, not a test: no add_test, excluded from ALL, never shipped. Settles what WinUsb_SetPipePolicy(RAW_IO) answers for a pipe the
 # interface does not carry (tests/probe_winusb_rawio.cpp). Build on demand: --target probe_winusb_rawio.
 if(WIN32)
@@ -707,6 +717,10 @@ foreach(src ${CASCADE_TESTS})
             add_dependencies(${name} foxsdr-engine)
         endif()
         add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:fault_probe_fixture>")
+    elseif((name STREQUAL "test_fetch_place" OR name STREQUAL "test_update_setup" OR name STREQUAL "test_update_setup_app") AND TARGET update_setup_fixture)
+        # Run as a "running update setup" under the setup's own file name (see the fixture above).
+        add_dependencies(${name} update_setup_fixture)
+        add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:update_setup_fixture>")
     elseif(name STREQUAL "test_crash_late_module" AND TARGET late_fault_fixture)
         # Loads the late fixture by full path after arming its handlers.
         add_dependencies(${name} late_fault_fixture)
@@ -821,7 +835,7 @@ endif()
 foreach(_runs_app IN ITEMS test_bias_key_run test_crash_upload test_diag_hang test_diagnostics test_plugin_status_report
                            test_gps_app test_problem_report_app test_shutdown_budget test_startup_state
                            test_stop_ends_recordings test_theme_census test_tester_usage_app test_ui_scale_app test_soapy_enum_proc
-                           test_soapy_source test_plugin_fault_notice_app)
+                           test_soapy_source test_plugin_fault_notice_app test_update_setup_app)
     if(TARGET ${_runs_app})
         add_dependencies(${_runs_app} cascade)
     endif()
@@ -1183,6 +1197,13 @@ endif()
 if(TEST test_team_message_app)
     set_tests_properties(test_team_message_app PROPERTIES TIMEOUT 300)
 endif()
+# BOTH START A PROGRAM UNDER A SETUP'S FILE NAME, and each asks the machine which setups are running: side by side, the application test's "no setup is
+# running" run would see the other's.
+foreach(_t IN ITEMS test_update_setup test_update_setup_app)
+    if(TEST ${_t})
+        set_tests_properties(${_t} PROPERTIES RESOURCE_LOCK foxsdr_update_setup_processes)
+    endif()
+endforeach()
 # The report-page test starts the real application 26 times, 110 frames each (stub campaign B14): the same bound on a desk; 900 s for the Linux
 # runners, where the frames are drawn by a software renderer: the x86-64 runner took 214 s and the Arm64 runner ran past 300 s (release/0.99.108's
 # run, 2026-11-09: "Timeout 300.11 sec").
@@ -1781,6 +1802,7 @@ set(CASCADE_GUI_TESTS
     test_tester_usage
     test_tester_usage_app
     test_theme_census
+    test_update_setup_app
     test_withdrawn_app
     test_tx_audio_page_app
     test_track_photo_app

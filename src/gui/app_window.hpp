@@ -63,6 +63,7 @@ struct GLFWwindow;
 #include "core/plugin_ui_port.hpp"
 #include "core/plugin_repo_data.hpp"
 #include "core/updater.hpp"
+#include "core/update_setup.hpp"
 #include "core/store_update.hpp"
 #include "core/pasted_report.hpp"
 #include "core/utf8_text.hpp"
@@ -911,6 +912,9 @@ private:
     // because an installer cannot replace a binary that is still running, so
     // "install" necessarily means "and close this".
     bool launchInstaller(const std::string& path);
+    // FoxSDR's own update setup is still open (core/update_setup.hpp): looks now; when it is, brings it forward, remembers that for the banner and
+    // answers true, and the caller downloads nothing and starts nothing.
+    bool claimRunningSetup();
     void requestClose() { closeRequested_ = true; }
 
     // THE WATCHDOG BRACKET EVERY SHELL CALL GOES THROUGH. ShellExecute blocks
@@ -4292,6 +4296,7 @@ private:
     cascade::core::UpdateInfo update_;
     std::string updateError_;
     std::string updateReadyPath_;     // verified installer, waiting to be run
+    cascade::core::UpdateSetupWatch updateSetup_{&cascade::core::runningUpdateSetupsForWindow, &cascade::core::bringUpdateSetupForward};
     // --- the Microsoft Store's answer, for a packaged copy (0.99.53) --------
     // updateStarted_ / updatePending_ / updateError_ / updateDismissed_ above mean the same things for a Store copy as for an ordinary one; these hold what
     // only the Store can say. Both workers return BY VALUE and capture nothing of this window, so ~AppWindow abandons them rather than waiting

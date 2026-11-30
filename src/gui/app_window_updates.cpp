@@ -54,6 +54,11 @@ void censusRect(const char* name) {
     cascade::gui::census::rect(name, a.x, a.y, b.x, b.y);
 }
 
+// Whole seconds from the steady clock, for the running-setup watch's pacing.
+std::uint64_t steadySeconds() {
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
 // ...and the frame a banner was LAST drawn on. A census item is "ever seen", which cannot say that a banner stopped; a rectangle keeps the newest value, so the frame number
 // of the last draw does (tests/test_store_update_app.cpp: pressed "Not now" at frame N, the banner is last drawn by about N and not drawn again).
 void censusBannerFrame() {
@@ -153,6 +158,13 @@ void AppWindow::pollUpdateAsync() {
                 messagesSeen_ = std::move(kept);
                 saveConfigFromFrame();
             }
+            // OUR OWN SETUP MAY STILL BE OPEN (core/update_setup.hpp): the one the person started last time, behind this window. Looked for only when there
+            // is an update to offer and the banner will say so - a copy the setup itself has just started is up to date and leaves it alone.
+            if (update_.newer && !update_.offerWithdrawn && updateCheckEnabled_ && !updateDismissed_) {
+                (void)claimRunningSetup();
+            } else {
+                updateSetup_.clear();
+            }
         } else {
             // A failed check is NOT shown. The user did not ask, and an
             // application that interrupts listening to say it could not reach a
@@ -195,6 +207,17 @@ void AppWindow::pollUpdateAsync() {
             updateError_ = updateResultError_;
         }
     }
+
+    // While the banner is saying that the setup is running, it is looked for again (paced inside the watch); when it has gone the banner goes back to what it offered.
+    if (updateSetup_.poll(steadySeconds())) { cascade::core::diagLogf("update: the setup has closed"); }
+}
+
+bool AppWindow::claimRunningSetup() {
+    if (!updateSetup_.claim(steadySeconds())) { return false; }
+    cascade::core::diagLogf("%s", updateSetup_.showFailed() ? "update: the FoxSDR update setup is already running; its window could not be brought to the front"
+                                                            : "update: the FoxSDR update setup is already running; its window was brought to the front");
+    updateError_.clear();
+    return true;
 }
 
 void AppWindow::saveConfigFromFrame() {
@@ -405,7 +428,14 @@ void AppWindow::drawUpdateBanner() {
 
     ImGui::Spacing();
 #if defined(_WIN32)
-    if (updateDownloading_) {
+    if (updateSetup_.active()) {
+        // THE SETUP IS ALREADY OPEN: neither a download nor a second setup is offered while it is (core/update_setup.hpp).
+        cascade::gui::census::note("update:setup-running");
+        ImGui::TextWrapped("%s", tr("The FoxSDR update setup is already running."));
+        if (updateSetup_.showFailed()) { ImGui::TextWrapped("%s", tr("Windows did not bring it to the front. Click it on the taskbar.")); }
+        if (ImGui::Button(trId("Show the setup window"), ImVec2(-FLT_MIN, 0.0f))) { (void)claimRunningSetup(); }
+        censusRect("update:setup-show");
+    } else if (updateDownloading_) {
         ImGui::TextColored(cascade::gui::theme::warning(), tr("Downloading..."));
         // updateProgress_, not pluginRepo_.progress(): this transfer does not
         // go through a PluginRepo instance, so that value is whatever the
@@ -419,7 +449,9 @@ void AppWindow::drawUpdateBanner() {
         // cannot replace a binary that is still running.
         ImGui::TextWrapped(tr("Downloaded and verified."));
         if (ImGui::Button(trId("Install now and restart"), ImVec2(-FLT_MIN, 0.0f))) {
-            if (launchInstaller(updateReadyPath_)) {
+            if (claimRunningSetup()) {
+                // never a second setup beside the first
+            } else if (launchInstaller(updateReadyPath_)) {
                 requestClose();
             } else {
                 std::string msg;
