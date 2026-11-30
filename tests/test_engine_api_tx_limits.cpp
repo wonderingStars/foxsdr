@@ -14,6 +14,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "check.hpp"
 #include "core/app_commands.hpp"
@@ -376,6 +377,91 @@ void testSleepWithNothingKeyed() {
     (void)r.run(cmd(FOXAPI_OP_TX_LATCH, 0, 0));
 }
 
+// ---- D6: a microphone that stops ---------------------------------------------------------------------------------------------------
+// The transmitter alone, with its own microphone object and no sound device anywhere: sink::AudioIn::pushBlock is the code the audio callback runs.
+struct MicRig {
+    cc::Transmitter tx;
+    LedgerSink* radio = nullptr;
+    explicit MicRig(cascade::dsp::TxMode mode, cc::TxInput input = cc::TxInput::Microphone) {
+        auto s = std::make_unique<LedgerSink>();
+        radio = s.get();
+        tx.setSink(std::move(s));
+        tx.setMode(mode);
+        tx.setInput(input);
+    }
+    // Holds a PTT for `ms`, ticking as the control pass does; with `micAlive`, 10 ms of audio arrives every 10 ms. Returns how long it stayed keyed (-1: still keyed).
+    std::int64_t hold(int ms, bool micAlive) {
+        const std::int64_t t0 = nowMs();
+        const std::vector<float> block(480, 0.1f);
+        std::int64_t fed = t0;
+        while (nowMs() - t0 < ms) {
+            tx.frontEndAlive();
+            if (micAlive) {
+                while (fed <= nowMs()) {
+                    (void)cascade::sink::AudioIn::pushBlock(&tx.audioIn(), block.data(), block.size());
+                    fed += 10;
+                }
+            }
+            tx.tick();
+            sleepMs(2);
+            if (!tx.pttHeld() && !tx.transmitting()) { return nowMs() - t0; }
+        }
+        return -1;
+    }
+    void press() {
+        tx.frontEndAlive();
+        tx.setPttHeld(true);
+        tx.tick();
+    }
+};
+
+void testLostMicrophone() {
+    std::printf("  D6c: a microphone that stops ends a voice transmission\n");
+    using cascade::dsp::TxMode;
+    for (const TxMode mode : {TxMode::NFM, TxMode::AM, TxMode::USB, TxMode::LSB}) {
+        MicRig r(mode);
+        r.press();
+        CHECK(r.tx.transmitting());
+        CHECK(r.hold(1500, true) == -1);   // the control: a microphone that delivers is never cut
+        const std::int64_t ended = r.hold(2500, false);   // ...and now it is unplugged
+        if (ended < 0) { std::printf("    FAIL %s: still keyed 2.5 s after the microphone stopped\n", cascade::dsp::txModeName(mode)); }
+        CHECK(ended >= 350);   // (500 ms from the last sample: a late callback is not a lost one)
+        CHECK(ended >= 0 && ended <= 1500);
+        CHECK(!r.radio->running());
+        CHECK(!r.tx.transmitting());
+        const std::string why = r.tx.lastAutoUnkeyReason();
+        if (why.find("microphone") == std::string::npos) { std::printf("    FAIL %s: the reason is \"%s\"\n", cascade::dsp::txModeName(mode), why.c_str()); }
+        CHECK(why.find("the microphone stopped") != std::string::npos);
+        const unsigned long long sent = r.radio->samples.load();
+        sleepMs(100);
+        CHECK(r.radio->samples.load() == sent);
+        r.tx.stop();
+    }
+    // a microphone that never delivers at all (not opened, or opened and silent)
+    {
+        MicRig r(TxMode::NFM);
+        r.press();
+        const std::int64_t ended = r.hold(2500, false);
+        CHECK(ended >= 0 && ended <= 1500);
+        r.tx.stop();
+    }
+    // NOT A VOICE TRANSMISSION: CW sends no audio, and the tone is not a microphone
+    {
+        MicRig cw(TxMode::CW);
+        cw.press();
+        CHECK(cw.hold(1500, false) == -1);
+        cw.tx.stop();
+        MicRig tone(TxMode::NFM, cc::TxInput::Tone);
+        tone.press();
+        CHECK(tone.hold(1500, false) == -1);
+        // changed to the microphone while keyed: its own 500 ms start now, not at key-down
+        tone.tx.setInput(cc::TxInput::Microphone);
+        const std::int64_t ended = tone.hold(2500, false);
+        CHECK(ended >= 350 && ended <= 1500);
+        tone.tx.stop();
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -388,5 +474,6 @@ int main() {
     testSleepUnkeys();
     testSleepWithAHeldPtt();
     testSleepWithNothingKeyed();
+    testLostMicrophone();
     return check::finish("test_engine_api_tx_limits");
 }

@@ -225,6 +225,11 @@ public:
     // key has been released.
     static constexpr std::chrono::milliseconds kAudioPollWait{5};
 
+    // A MICROPHONE THAT STOPS ENDS A VOICE TRANSMISSION (lane E14, 2026-11-30; shipped 0.99.117 padded silence under the live carrier for as long as the
+    // key was held). With the microphone as the source of a voice mode (not CW), this long with not one new sample is a microphone that is gone. Not a
+    // wait: nothing sleeps on it, it is a staleness bound the TX thread checks each block. (A device that goes on delivering zeros is not caught.)
+    static constexpr std::chrono::milliseconds kMicSilentWait{500};
+
     // THE DEAD-MAN'S HANDLE. If the control side has not called tick()
     // within this long - or, with a local key held, the front end has not
     // called frontEndAlive() - the TX thread unkeys itself - see the hard

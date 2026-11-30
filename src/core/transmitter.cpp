@@ -949,6 +949,8 @@ void Transmitter::threadBody() {
     // Set only when the loop ends because the ramp reached zero - the one
     // exit after which the radio is FINISHED rather than stopped.
     bool rampedDown = false;
+    // When the microphone last gave a sample - or was not what this carrier was waiting for (kMicSilentWait counts from there).
+    std::int64_t micHeardAt = nowMs();
 
     while (run_.load(std::memory_order_relaxed)) {
         beat.beat("block");
@@ -1053,6 +1055,7 @@ void Transmitter::threadBody() {
                               0.0f);
                     if (pluginAsking) { pluginUnderruns_.fetch_add(1, std::memory_order_relaxed); }
                 }
+                micHeardAt = now;
                 pluginFrames_.fetch_add(got, std::memory_order_relaxed);
                 // WHAT THE MODULATOR IS GIVEN IS FINITE AND INSIDE [-1, 1], whatever
                 // the plugin returned. A NaN into the NFM phase accumulator would
@@ -1060,9 +1063,21 @@ void Transmitter::threadBody() {
                 // SSB arm is exactly the splatter the modulators are scaled to avoid.
                 sanitiseTxAudio(audio.data(), kAudioBlock);
             } else if (input_ == TxInput::Tone) {
+                micHeardAt = now;
                 tone_.generate(audio.data(), kAudioBlock);
             } else {
                 const std::size_t got = audioIn_->read(audio.data(), kAudioBlock);
+                // CW sends no audio, and the ramp after a key let go needs none.
+                if (got > 0 || !anyKey || modulator_.mode() == dsp::TxMode::CW) {
+                    micHeardAt = now;
+                } else if (now - micHeardAt >= kMicSilentWait.count()) {
+                    {
+                        std::lock_guard<std::mutex> elk(errorMutex_);
+                        autoUnkeyReason_ = cascade::i18n::tr("the microphone stopped, so the key was released");
+                    }
+                    diagWarnf("tx: no audio from the microphone in %lld ms - releasing the key", static_cast<long long>(now - micHeardAt));
+                    break;
+                }
                 if (got < kAudioBlock) {
                     // Padded rather than waited for. A microphone that is
                     // momentarily behind should cost a few milliseconds of

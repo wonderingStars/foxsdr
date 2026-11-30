@@ -909,6 +909,7 @@ src/core/transmitter.cpp::Transmitter::stopThread::warn::tx the transmit thread 
 src/core/transmitter.cpp::Transmitter::threadBody::seterr::sink_ lasterror	PENDING:T-tx	output failure (transmit state machine error text)	seed
 src/core/transmitter.cpp::Transmitter::threadBody::warn::tx fault %	PENDING:T-tx	output failure (transmit state machine error text)	seed
 src/core/transmitter.cpp::Transmitter::threadBody::warn::tx no frame from the window in % ms releasing the key	ALLOW	a transmit safety latch doing its job (key released), information	seed
+src/core/transmitter.cpp::Transmitter::threadBody::warn::tx no audio from the microphone in % ms releasing the key	ALLOW	a transmit safety latch doing its job (key released when the microphone stops), information	E14 2026-11-30
 src/core/transmitter.cpp::Transmitter::threadBody::warn::tx no tick in % ms releasing the key	ALLOW	a transmit safety latch doing its job (key released), information	seed
 src/core/transmitter.cpp::Transmitter::threadBody::warn::tx remote key released the hold expired after % ms	ALLOW	a transmit safety latch doing its job (key released), information	seed
 src/core/transmitter.cpp::Transmitter::tick::warn::tx the plugins key was cut by the % ms cap	ALLOW	a transmit safety latch doing its job (key released), information	seed

@@ -1168,6 +1168,10 @@ const KnownWait kKnownWaits[] = {
      "not a wait - the staleness bound on the GUI's per-frame tick that the TX thread watches. "
      "Nothing sleeps or blocks on it; it is what releases the key when the frame loop stops, "
      "which is the one failure mode in which nothing on the GUI thread could release it"},
+    {"src/core/transmitter.hpp", "kMicSilentWait", 0,
+     "not a wait - how long a microphone may give not one sample before a voice transmission is "
+     "ended as having lost it. The TX thread compares it with a timestamp each block; nothing "
+     "sleeps or blocks on it, and a stop does not spend it"},
     {"src/core/transmitter.hpp", "kLatchTimeout", 0,
      "not a wait either - the deadline a LATCHED transmit key is compared against once a "
      "frame, so that a latch nobody released opens itself after a minute"},
