@@ -174,7 +174,11 @@ std::string DiagLog::filePath() const {
     return publishedPath_;
 }
 
-void DiagLog::write(const char* level, const char* msg) {
+void DiagLog::write(const char* level, const char* msg) { writeLine(level, msg, /*waitForFile=*/true); }
+
+void DiagLog::writeWithoutWaitingForFile(const char* level, const char* msg) { writeLine(level, msg, /*waitForFile=*/false); }
+
+void DiagLog::writeLine(const char* level, const char* msg, bool waitForFile) {
     char line[kLineBytes];
     const int sn = formatStamp(line, sizeof(line));
     const std::size_t at = (sn > 0) ? static_cast<std::size_t>(sn) : 0u;
@@ -223,7 +227,12 @@ void DiagLog::write(const char* level, const char* msg) {
     // even locked for: fileEnabledFlag_ says so without the lock, and
     // appendToFileLocked looks again under it.
     if (!fileEnabledFlag_.load(std::memory_order_acquire)) { return; }
-    std::lock_guard<stall::TaggedMutex> fk(fileMutex_);
+    std::unique_lock<stall::TaggedMutex> fk(fileMutex_, std::defer_lock);
+    if (waitForFile) {
+        fk.lock();
+    } else if (!fk.try_lock()) {
+        return;
+    }
     appendToFileLocked(line, len);
 }
 

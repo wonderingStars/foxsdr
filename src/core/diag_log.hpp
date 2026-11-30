@@ -127,6 +127,10 @@ public:
 
     void write(const char* level, const char* msg);
 
+    // The same line for a caller that must not wait behind the file: the freeze watchdog, while it writes a report about a thread that may be the one stuck inside a
+    // write to a slow disk. The ring takes the line at once, as in write(); the file takes it only if its lock is free, and is skipped otherwise.
+    void writeWithoutWaitingForFile(const char* level, const char* msg);
+
     // printf-style. Anything longer than kLineBytes-1 is TRUNCATED rather
     // than allocated for: a log line is a diagnostic, not a data channel.
     void writef(const char* level, const char* fmt, ...);
@@ -178,6 +182,8 @@ private:
 
     void appendToFileLocked(const char* line, std::size_t len);
     void rotateIfNeededLocked(std::size_t incoming);
+    // write()'s two halves in one place: the line is formatted and put in the ring, then in the file - waiting for the file's lock, or only taking it if it is free.
+    void writeLine(const char* level, const char* msg, bool waitForFile);
 
     // The ring's lock and the file's lock (see "TWO LOCKS" above). Lock order,
     // where both are needed (configure, resetForTest): fileMutex_ first, then
