@@ -1716,6 +1716,90 @@ void testColumnHeadings() {
 }
 
 // ===========================================================================
+// [0.99.118] A command that only a row presses
+// ===========================================================================
+//
+// A panel row is pressable only for a command the plugin registered, and every registered command was also drawn as a key on the module's
+// page: nine clickable POCSAG messages were nine "Highlight hh:mm:ss" keys.
+void testRowOnlyCommands() {
+    std::printf("[0.99.118] a command that only a row presses\n");
+    static_assert(CASCADE_COMMAND_FLAG_ROW_ONLY == 0x00000001u, "the flag's value is part of the contract");
+    static_assert(offsetof(CascadeHostApi, set_command_flags) ==
+                      offsetof(CascadeHostApi, panel_columns_changed) +
+                          sizeof(static_cast<CascadeHostApi*>(nullptr)->panel_columns_changed),
+                  "appended after panel_columns_changed");
+    CascadeHostApi older{};
+    older.structSize = static_cast<std::uint32_t>(offsetof(CascadeHostApi, set_command_flags));
+    CHECK(!CASCADE_HOST_HAS(&older, set_command_flags));
+
+    resetCaps();
+    ServiceLog slog;
+    PluginUi ui;
+    ui.setServices(services(&slog));
+    ui.rebuild({plug(0, "Rows")});
+    CHECK(H(0) != nullptr);
+    if (H(0) == nullptr) { return; }
+    const CascadeHostApi* h = H(0);
+    void* c = C(0);
+    CHECK(CASCADE_HOST_HAS(h, set_command_flags));
+    if (!CASCADE_HOST_HAS(h, set_command_flags)) { return; }
+    const std::string key = keyOf("Rows");
+    CHECK(h->add_command(c, 1, "Clear") == CASCADE_API_OK);
+    CHECK(h->add_command(c, 11, "Highlight 12:00:00") == CASCADE_API_OK);
+    CHECK(h->add_command(c, 12, "Highlight 12:00:05") == CASCADE_API_OK);
+    // THE DEFAULT IS TODAY'S: every command is a key on the plate.
+    const auto drawn = [&] {
+        std::string s;
+        for (const cascade::core::HostCommand& k : cascade::core::plateCommands(ui.api().commands(key))) { s += std::to_string(k.id) + ";"; }
+        return s;
+    };
+    CHECK(drawn() == "1;11;12;");
+
+    std::uint64_t seq = ui.api().commandsSeq();
+    CHECK(h->set_command_flags(c, 11, CASCADE_COMMAND_FLAG_ROW_ONLY) == CASCADE_API_OK);
+    CHECK(h->set_command_flags(c, 12, CASCADE_COMMAND_FLAG_ROW_ONLY) == CASCADE_API_OK);
+    CHECK(ui.api().commandsSeq() != seq);  // the lists are rebuilt
+    CHECK(drawn() == "1;");
+    // It is still a command: listed, a row bound to it is a key, and its press arrives.
+    CHECK(ui.api().commands(key).size() == 3u);
+    CascadePanelRow row{};
+    row.kind = CASCADE_ROW_CELLS;
+    row.flags = CASCADE_ROW_KEY_FLAGS(11u);
+    CHECK(cascade::core::panelRowPressable(row, ui.api().commands(key)) == 11u);
+    CHECK(ui.api().pressCommand(key, 11));
+    std::uint32_t id = 0;
+    CHECK(h->poll_command(c, &id) == 1 && id == 11u);
+
+    // A relabel keeps the flag - and so does one that changes nothing, which moves nothing.
+    CHECK(h->add_command(c, 11, "Highlight 12:00:09") == CASCADE_API_OK);
+    CHECK(drawn() == "1;");
+    seq = ui.api().commandsSeq();
+    CHECK(h->set_command_flags(c, 11, CASCADE_COMMAND_FLAG_ROW_ONLY) == CASCADE_API_OK);
+    CHECK(ui.api().commandsSeq() == seq);
+    // Cleared, it is a key again.
+    CHECK(h->set_command_flags(c, 11, 0u) == CASCADE_API_OK);
+    CHECK(drawn() == "1;11;");
+    CHECK(ui.api().commandsSeq() != seq);
+    // Removed and added again, the id starts with no flags; the commands behind it keep theirs.
+    CHECK(h->set_command_flags(c, 1, CASCADE_COMMAND_FLAG_ROW_ONLY) == CASCADE_API_OK);
+    CHECK(h->remove_command(c, 1) == CASCADE_API_OK);
+    CHECK(drawn() == "11;");
+    CHECK(h->add_command(c, 1, "Clear") == CASCADE_API_OK);
+    CHECK(drawn() == "11;1;");
+
+    // Refusals change nothing.
+    CHECK(h->set_command_flags(c, 99, CASCADE_COMMAND_FLAG_ROW_ONLY) == CASCADE_API_NOT_FOUND);
+    CHECK(h->set_command_flags(c, 0, CASCADE_COMMAND_FLAG_ROW_ONLY) == CASCADE_API_NOT_FOUND);
+    CHECK(h->set_command_flags(c, 11, 0x2u) == CASCADE_API_UNSUPPORTED);
+    CHECK(h->set_command_flags(c, 11, CASCADE_COMMAND_FLAG_ROW_ONLY | 0x80000000u) == CASCADE_API_UNSUPPORTED);
+    CHECK(drawn() == "11;1;");
+
+    ui.setStopped({key});
+    ui.rebuild({plug(0, "Rows")});
+    CHECK(h->set_command_flags(c, 11, CASCADE_COMMAND_FLAG_ROW_ONLY) == CASCADE_API_DETACHED);
+}
+
+// ===========================================================================
 // [U] Detach, unload and teardown - including calls racing them
 // ===========================================================================
 
@@ -2308,6 +2392,7 @@ int main() {
     testRowKeys();
     testSelectedRows();
     testColumnHeadings();
+    testRowOnlyCommands();
     testDetach();
     testStreamInfo();
     testProcessorValidation();

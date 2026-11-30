@@ -214,6 +214,7 @@ cascade::gui::FittedListCache& AppWindow::fittedLists() {
         if (engineApi_->read_list(uiSession_, FOXAPI_LIST_PLUGIN_COMMANDS, static_cast<uint32_t>(i), &it) <= i) { break; }
         for (cascade::gui::FittedModule& m : c.model.modules) {
             if (m.file != it.detail) { continue; }
+            if (it.value[0] != 0.0) { break; }  // a row-only command (0.99.118) is pressed by its rows, not by a key on this page
             m.commands.push_back(cascade::gui::FittedModule::Command{static_cast<std::uint32_t>(it.id), it.name});
             break;
         }

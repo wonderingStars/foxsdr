@@ -636,6 +636,9 @@ std::int32_t l1ReportFault(void* ctx, std::uint32_t kind, std::uint32_t count) {
 std::int32_t l1PanelColumnsChanged(void* ctx) {
     return level1(ctx, [&](PluginApiCore& a, PluginApiClient& c) { return a.panelColumnsChanged(c); });
 }
+std::int32_t l1SetCommandFlags(void* ctx, std::uint32_t id, std::uint32_t flags) {
+    return level1(ctx, [&](PluginApiCore& a, PluginApiClient& c) { return a.setCommandFlags(c, id, flags); });
+}
 std::int32_t l1RecorderStop(void* ctx) {
     return level1(ctx, [&](PluginApiCore& a, PluginApiClient& c) { return a.recorderRequest(c, false, nullptr); });
 }
@@ -733,6 +736,7 @@ void fillLevel1(HostCtx& c) {
     t.radio_index = &l1RadioIndex;                          // engine fixes 7
     t.report_fault = &l1ReportFault;                        // engine fixes 7
     t.panel_columns_changed = &l1PanelColumnsChanged;       // 0.99.118
+    t.set_command_flags = &l1SetCommandFlags;               // 0.99.118
 }
 
 }  // namespace

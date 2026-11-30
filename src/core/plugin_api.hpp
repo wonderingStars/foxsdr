@@ -443,6 +443,8 @@ public:
     std::int32_t reportFault(PluginApiClient& c, std::uint32_t kind, std::uint32_t count);
     // The plugin's column headings changed (0.99.118). Lock-free: a plugin may call it from any thread.
     std::int32_t panelColumnsChanged(PluginApiClient& c);
+    // Replaces one command's CASCADE_COMMAND_FLAG_* (0.99.118).
+    std::int32_t setCommandFlags(const PluginApiClient& c, std::uint32_t id, std::uint32_t flags);
     void takeFaultReports(std::array<std::uint64_t, 4>& out);   // the pass: the sums since the last call (index kind-1), then zero
     static void setFaultClockForTest(std::int64_t (*clockMs)());
     // engine fixes 7 end
@@ -508,6 +510,7 @@ private:
     struct CommandSlot {
         std::uint32_t id = 0;
         char label[CASCADE_COMMAND_LABEL_CHARS] = {};
+        std::uint32_t flags = 0;  // CASCADE_COMMAND_FLAG_* (set_command_flags)
     };
     // Per-client state that is not atomic. Parallel to clients_, preallocated
     // at client creation so a plugin's call never allocates.

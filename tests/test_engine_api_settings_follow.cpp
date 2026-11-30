@@ -31,6 +31,8 @@
 #include "core/plugin_repo.hpp"
 #include "engine/engine.hpp"
 #include "engine/fox_engine_api.hpp"
+#include "engine_client.hpp"
+#include "foxsdr_api.h"
 
 #if !defined(FIXTURE_FOLLOW_OLD) || !defined(FIXTURE_FOLLOW_NEW)
 #error "FIXTURE_FOLLOW_OLD and FIXTURE_FOLLOW_NEW are defined by tests/CMakeLists.txt"
@@ -291,12 +293,34 @@ void testUpdateWhileRunning() {
     CHECK(entryOf(load(cfgPath), kOldName, "station") == "JO01");
 }
 
+// C1  WHAT THE ENGINE'S PLUGIN_COMMANDS LIST SAYS OF A COMMAND (what both windows read): value[0] is 1 for a row-only one.
+void testCommandList() {
+    g_plugins = g_scratch / "plugins3";
+    install(FIXTURE_FOLLOW_OLD, "1.0.0", kOldName);
+    auto e = startEngine();
+    Access::apply(*e, cascade::core::AppConfig{});
+    testing::Session s(cascade::engine::engineApi(FOXAPI_VERSION_MAJOR, FOXAPI_VERSION_MINOR), e->apiHandle(), FOXAPI_SESSION_LOCAL,
+                       FOXAPI_GRANT_VIEW);
+    passes(*e, 5);
+    const FoxEngineApi* api = cascade::engine::engineApi(FOXAPI_VERSION_MAJOR, FOXAPI_VERSION_MINOR);
+    std::string seen;
+    const std::int32_t n = api->read_list(s.raw(), FOXAPI_LIST_PLUGIN_COMMANDS, 0, nullptr);
+    for (std::int32_t i = 0; i < n; ++i) {
+        FoxListItem it{};
+        it.structSize = sizeof(it);
+        (void)api->read_list(s.raw(), FOXAPI_LIST_PLUGIN_COMMANDS, static_cast<std::uint32_t>(i), &it);
+        seen += std::to_string(it.id) + "=" + it.name + (it.value[0] != 0.0 ? " [row only]" : "") + ";";
+    }
+    CHECK_EQ(seen, std::string("1=Plate key;2=Row only [row only];"));
+}
+
 }  // namespace
 
 int main() {
     isolate();
     testAcrossRuns();
     testUpdateWhileRunning();
+    testCommandList();
     std::error_code ec;
     fs::remove_all(g_scratch, ec);
     return check::finish("test_engine_api_settings_follow");

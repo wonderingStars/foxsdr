@@ -922,7 +922,8 @@ void KitPublisher::fillModule(const Page& p, PageTab& t, const FoxReceiverState&
     m.tx_state = ss(r->loaded ? txPlateSentence(r->txBits, kit_.lists().txArmed) : "");
     m.tx_hot = (r->txBits & 64u) != 0u;
     std::vector<slint::SharedString> commands;
-    if (r->loaded && !r->stopped) { for (const auto& c : r->commands) { commands.push_back(ss(c.label)); } }
+    // (the plate's keys: a row-only command is pressed by its rows and is not drawn here; the press below looks a key up in the same list)
+    if (r->loaded && !r->stopped) { for (const auto& c : cascade::core::plateCommands(r->commands)) { commands.push_back(ss(c.label)); sig += "k" + c.label + "|"; } }
     m.commands = model(std::move(commands));
     std::vector<ReachRowModel> reach;
     for (const ReachRow& row : reachRows(r->caps)) { ReachRowModel x; x.key = ss(row.key); x.detail = ss(row.detail); x.outward = row.outward; reach.push_back(std::move(x)); }
@@ -2117,10 +2118,11 @@ void KitPublisher::wire() {
     ui_.global<::KitEvents>().on_page_module_grant([this, page](int i, int kind, bool on) { Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr; if (r != nullptr) { kit_.setGrant(r->file, kind, on); } });
     ui_.global<::KitEvents>().on_page_module_command([this, page](int i, int c) {
         Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr;
-        if (r != nullptr && c >= 0 && c < static_cast<int>(r->commands.size())) {
+        const std::vector<cascade::core::HostCommand> plate = r != nullptr ? cascade::core::plateCommands(r->commands) : std::vector<cascade::core::HostCommand>{};
+        if (r != nullptr && c >= 0 && c < static_cast<int>(plate.size())) {
             // the Solar System View's ROTATE / TILT / ZOOM keys drive the 3D camera while the 3D view is on (docs 6.65): the plugin is not sent them then
-            if (globe_->takeCommand(r->name, r->commands[static_cast<std::size_t>(c)].label)) { return; }
-            kit_.pressCommand(r->file, r->commands[static_cast<std::size_t>(c)].id);
+            if (globe_->takeCommand(r->name, plate[static_cast<std::size_t>(c)].label)) { return; }
+            kit_.pressCommand(r->file, plate[static_cast<std::size_t>(c)].id);
         }
     });
     ui_.global<::KitEvents>().on_page_module_reenable([this, page](int i) { Page* p = page(i); if (p != nullptr) { kit_.reenable(p->file); } });

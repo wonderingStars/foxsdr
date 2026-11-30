@@ -1845,6 +1845,10 @@ typedef struct CascadeMarker {
  * register the keys you can live without last, or only when CASCADE_STATE_ROW_KEYS is set) */
 #define CASCADE_COMMAND_LABEL_CHARS 32
 #define CASCADE_MAX_COMMANDS_PER_PLUGIN 16u
+/* set_command_flags (hosts from 0.99.118). ROW_ONLY: the command exists so a panel row can be pressed (CASCADE_ROW_FLAG_KEY) - the host does
+ * NOT also draw it as a key on your plate. Everything else is unchanged: it counts towards the limit above, a row bound to it is a key, and its
+ * press arrives through poll_command. */
+#define CASCADE_COMMAND_FLAG_ROW_ONLY 0x00000001u
 
 typedef struct CascadeHostApi {
     /* sizeof(CascadeHostApi) as the HOST compiled it. THIS IS THE TABLE'S
@@ -2074,6 +2078,15 @@ typedef struct CascadeHostApi {
      * CASCADE_API_DETACHED when the plugin is not live. An older host has no such member: CASCADE_HOST_HAS is false there and the headings stay as
      * they were first read, so a plugin whose headings can change needs another way to show them on such a host. */
     int32_t (*panel_columns_changed)(void *ctx);
+
+    /* ---- A command's flags (appended FoxSDR 0.99.118): check CASCADE_HOST_HAS(host, set_command_flags). Any thread, no grant. ------------ */
+
+    /* Replaces the flags (CASCADE_COMMAND_FLAG_*) of command `id`, which add_command has added. A command starts with none: it is a key on your
+     * plate. add_command again (a relabel) keeps them; remove_command forgets them with the command. CASCADE_API_OK; CASCADE_API_NOT_FOUND for
+     * an id this plugin has not added; CASCADE_API_UNSUPPORTED, and nothing changed, for a bit this host does not know; CASCADE_API_DETACHED.
+     * An older host has no such member (CASCADE_HOST_HAS false): every command is a key on the plate there, as it always was - the rows that
+     * name the command work the same. */
+    int32_t (*set_command_flags)(void *ctx, uint32_t id, uint32_t flags);
 } CascadeHostApi;
 
 /*

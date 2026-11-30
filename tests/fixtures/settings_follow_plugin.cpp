@@ -57,8 +57,17 @@ void tickOnce() {
     }
 }
 
+// Two commands, for the test of what the engine's PLUGIN_COMMANDS list says of each: 1 a key on the plate, 2 one only a row presses.
+void addCommands() {
+    if (g_host == nullptr || !CASCADE_HOST_HAS(g_host, add_command) || !CASCADE_HOST_HAS(g_host, set_command_flags)) { return; }
+    (void)g_host->add_command(g_host->ctx, 1u, "Plate key");
+    (void)g_host->add_command(g_host->ctx, 2u, "Row only");
+    (void)g_host->set_command_flags(g_host->ctx, 2u, CASCADE_COMMAND_FLAG_ROW_ONLY);
+}
+
 void hostAttach(const CascadeHostApi* h) {
     g_host = h;
+    addCommands();
     tickOnce();
 }
 

@@ -1016,7 +1016,7 @@ void Engine::buildApiLists03(ApiListBlock& b) {
                  cascade::core::PluginRepo::changedSinceInstallNote(pluginInventory_.plugins, w.key));
             if (w.loaded) {
                 for (const cascade::core::HostCommand& hc : pluginApi_->commands(w.key)) {
-                    b.pluginCommands.push_back({hc.id, hc.label, w.key});
+                    b.pluginCommands.push_back({hc.id, hc.label, w.key, hc.rowOnly});
                 }
             }
         }

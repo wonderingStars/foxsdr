@@ -573,7 +573,8 @@ std::vector<HostCommand> PluginApiCore::commands(const std::string& key) const {
         if (c->key != key) { continue; }
         const ClientState& st = state_[c->index];
         for (std::size_t i = 0; i < st.commandCount; ++i) {
-            out.push_back(HostCommand{st.commands[i].id, st.commands[i].label});
+            out.push_back(HostCommand{st.commands[i].id, st.commands[i].label,
+                                      (st.commands[i].flags & CASCADE_COMMAND_FLAG_ROW_ONLY) != 0u});
         }
         break;
     }
@@ -631,6 +632,25 @@ std::int32_t PluginApiCore::panelColumnsChanged(PluginApiClient& c) {
     if (g != CASCADE_API_OK) { return g; }
     c.columnsSeq.fetch_add(1, std::memory_order_release);
     return CASCADE_API_OK;
+}
+
+std::int32_t PluginApiCore::setCommandFlags(const PluginApiClient& c, std::uint32_t id, std::uint32_t flags) {
+    const std::int32_t g = gate(c);
+    if (g != CASCADE_API_OK) { return g; }
+    // A bit from a later header is refused whole, so a plugin is never told a thing was done that was not.
+    if ((flags & ~CASCADE_COMMAND_FLAG_ROW_ONLY) != 0u) { return CASCADE_API_UNSUPPORTED; }
+    std::lock_guard<std::mutex> lk(mutex_);
+    if (!c.live.load(std::memory_order_acquire)) { return CASCADE_API_DETACHED; }  // (re-checked under the lock, as addCommand does)
+    ClientState& st = state_[c.index];
+    for (std::size_t i = 0; i < st.commandCount; ++i) {
+        if (st.commands[i].id != id) { continue; }
+        if (st.commands[i].flags != flags) {
+            st.commands[i].flags = flags;
+            commandsSeq_.fetch_add(1, std::memory_order_release);
+        }
+        return CASCADE_API_OK;
+    }
+    return CASCADE_API_NOT_FOUND;
 }
 
 bool PluginApiCore::adoptSettings(const std::string& from, const std::string& to) {
@@ -1580,6 +1600,7 @@ std::int32_t PluginApiCore::addCommand(const PluginApiClient& c, std::uint32_t i
         if (st.commands[i].id == id) {
             // The same key said again is no change; a new label is one (commandsSeq).
             if (std::strncmp(st.commands[i].label, slot.label, sizeof(slot.label)) != 0) {
+                slot.flags = st.commands[i].flags;  // a relabel keeps what set_command_flags said
                 st.commands[i] = slot;
                 commandsSeq_.fetch_add(1, std::memory_order_release);
             }
