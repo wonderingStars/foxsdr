@@ -586,6 +586,11 @@ bool ConfigStore::load(const std::string& path, AppConfig& out, std::string& err
         ++unreadable;
     }
     out = AppConfig{};
+    if (unreadable > 0) {
+        // Settings were here and none of them can be read, so neither can the Usage choice: nothing is sent, and the "off" is not the person's.
+        out.telemetryEnabled = false;
+        out.telemetryChoiceUnread = true;
+    }
     if (report != nullptr) { report->unreadableCopies = unreadable; }
     return true;  // first run (no copy at all), or no copy that reads: defaults, and nothing went wrong with a file that is there
 }
@@ -1369,6 +1374,8 @@ bool ConfigStore::parse(const std::string& text, const std::string& label, AppCo
     if (out.updateChannel != "beta") { out.updateChannel = "stable"; }
     getStringArray(j, "messagesSeen", out.messagesSeen);
     getBool(j, "telemetryEnabled", out.telemetryEnabled);
+    getBool(j, "telemetryChoiceUnread", out.telemetryChoiceUnread);
+    if (out.telemetryEnabled) { out.telemetryChoiceUnread = false; }   // a stored "on" is a choice
     getString(j, "telemetryInstallId", out.telemetryInstallId);
     getUint64(j, "telemetryLaunches", out.telemetryLaunches);
     getUint64(j, "telemetryCrashes", out.telemetryCrashes);
@@ -2235,6 +2242,7 @@ std::string ConfigStore::serialize(const AppConfig& cfg) {
     j["updateChannel"] = cfg.updateChannel;
     j["messagesSeen"] = cfg.messagesSeen;
     j["telemetryEnabled"] = cfg.telemetryEnabled;
+    j["telemetryChoiceUnread"] = cfg.telemetryChoiceUnread;
     j["telemetryInstallId"] = cfg.telemetryInstallId;
     j["telemetryLaunches"] = cfg.telemetryLaunches;
     j["telemetryCrashes"] = cfg.telemetryCrashes;

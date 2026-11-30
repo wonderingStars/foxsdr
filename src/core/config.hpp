@@ -1478,6 +1478,10 @@ struct AppConfig {
     // (0.99.109 to 0.99.114 still sent an anonymous failure report, with no install id.) The
     // wording a person reads for this is PRIVACY.md and the in-app Usage text.
     bool telemetryEnabled = true;
+    // THE STORED CHOICE COULD NOT BE READ (0.99.118). True only beside telemetryEnabled false: that "off" is NOT something the person chose, it is what is
+    // written while their choice cannot be read (the settings file was rejected, or it was missing and no dated copy of it could be read). Nothing is sent.
+    // A click on the Usage switch clears it. An older version ignores the key and reads the "off", so a roll-back sends nothing either.
+    bool telemetryChoiceUnread = false;
 
     // Random 32-hex-character install id, created when reporting is switched
     // ON and DELETED when it is switched off, so a later opt-in cannot be

@@ -240,6 +240,8 @@ EngineService::Restored EngineService::restore() {
             // KEPT ASIDE BEFORE ANYTHING CAN SAVE OVER IT (core/damaged_file.hpp). A file that could not even be LOOKED AT is not known to be
             // damaged: it is neither renamed nor written for the whole run.
             if (report.cannotLook) { leaveUnseenAlone(); } else { setAsideDamaged(); }
+            // The stored Usage choice was not read: nothing is sent, and the new file must not say the person switched it off.
+            engine_.telemetryChoiceNotRead();
             out.damaged = true;
             out.error = err;
             out.writesForbidden = writer_.writesForbidden();

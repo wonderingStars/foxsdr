@@ -10395,6 +10395,7 @@ void Engine::telemetryStartup(const cascade::core::AppConfig& cfgGiven, const st
     if (second) {
         cfgSecond = cfgGiven;
         cfgSecond.telemetryEnabled = false;
+        cfgSecond.telemetryChoiceUnread = false;   // (a second copy leaves the consent fields to the disk)
         cfgSecond.telemetryInstallId.clear();
         cfgSecond.telemetryPending.clear();
         cfgSecond.telemetryFirstRun.clear();
@@ -10412,6 +10413,10 @@ void Engine::telemetryStartup(const cascade::core::AppConfig& cfgGiven, const st
     const std::string configDir = second ? std::string() : configDirGiven;
     bool mintedHere = false;
     telemetryEnabled_ = cfg.telemetryEnabled;
+    telemetryChoiceUnread_ = !cfg.telemetryEnabled && cfg.telemetryChoiceUnread;
+    if (telemetryChoiceUnread_) {
+        cascade::core::diagLogf("usage reporting: the stored choice could not be read earlier, so nothing is sent until it is switched on here");
+    }
     telemetryInstallId_ = cfg.telemetryInstallId;
     telemetryFirstRun_ = cfg.telemetryFirstRun;
     telemetryFirstVersion_ = cfg.telemetryFirstVersion;
@@ -10579,10 +10584,17 @@ void Engine::telemetryStartup(const cascade::core::AppConfig& cfgGiven, const st
     // check that follows the same rule.
 }
 
+void Engine::telemetryChoiceNotRead() {
+    // Nothing else changes: the switch is off as it is built, no identifier exists, so nothing can be sent. Only what the save SAYS about that "off".
+    telemetryChoiceUnread_ = !telemetryEnabled_;
+    cascade::core::diagWarnf("usage reporting: the stored usage-reporting choice could not be read, so nothing is sent; this is not recorded as switched off by you");
+}
+
 void Engine::telemetryJournal(cascade::core::AppConfig& cfg) {
     // (The update and diagnostics settings that used to ride along here are
     // the window's: AppWindow::diagnosticsJournal writes them just before.)
     cfg.telemetryEnabled = telemetryEnabled_;
+    cfg.telemetryChoiceUnread = telemetryChoiceUnread_ && !telemetryEnabled_;
     cfg.telemetryInstallId = telemetryInstallId_;
     cfg.telemetryFirstRun = telemetryFirstRun_;
     cfg.telemetryFirstVersion = telemetryFirstVersion_;

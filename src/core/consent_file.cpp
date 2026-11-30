@@ -34,7 +34,7 @@ std::string dumpLikeSerialize(const json& j) { return j.dump(4, ' ', false, json
 
 const std::vector<std::string>& usageKeys() {
     static const std::vector<std::string> k = {
-        "telemetryEnabled",     "telemetryInstallId",   "telemetryLaunches",    "telemetryCrashes",    "telemetryExitsDied",
+        "telemetryEnabled",     "telemetryChoiceUnread", "telemetryInstallId",   "telemetryLaunches",    "telemetryCrashes",    "telemetryExitsDied",
         "telemetryExitsKilled", "telemetryExitsEnded",  "telemetryExitsUnknown", "telemetryFirstRun",  "telemetryFirstVersion",
         "telemetryPending"};
     return k;
@@ -93,6 +93,7 @@ std::string overlay(const std::string& text, const std::string& path, Role role)
         const std::string memoryId = mine.value("telemetryInstallId", std::string());
         const bool pendingStands = disk.telemetryEnabled && !disk.telemetryInstallId.empty() && disk.telemetryInstallId == memoryId;
         mine["telemetryEnabled"] = disk.telemetryEnabled;
+        mine["telemetryChoiceUnread"] = disk.telemetryChoiceUnread;
         mine["telemetryInstallId"] = disk.telemetryInstallId;
         lay(switchKeys());
         if (!pendingStands) { mine["telemetryPending"] = std::string(); }

@@ -334,6 +334,7 @@ AppConfig junkConfig() {
     // nothing about team messages has seen none, and a leftover here would hide a message
     // from someone who never pressed Seen on it.
     c.messagesSeen = {"junkmsg"};
+    c.telemetryChoiceUnread = true;   // a leftover would call a person's choice unread
     // P11 web server: every field away from its default, and the two that
     // matter set to the DANGEROUS value — web access on, bound to every
     // interface — so any load path that forgets to assign them is caught by a
@@ -349,6 +350,7 @@ AppConfig junkConfig() {
 // Field-by-field equality with one CHECK each, so a mismatch names the field.
 void checkEqual(const AppConfig& a, const AppConfig& b) {
     CHECK(a.schemaVersion == b.schemaVersion);
+    CHECK(a.telemetryChoiceUnread == b.telemetryChoiceUnread);
     // A patch is a multi-line document carried as one string; it has to
     // be compared here or the round-trip test would not cover it at all.
     CHECK(a.patch == b.patch);
@@ -627,6 +629,9 @@ void testSettingsFileGone(const fs::path& root) {
         CHECK(rep.unreadableCopies == 2);
         CHECK(out.volume == AppConfig{}.volume);
         CHECK(out.telemetryInstallId.empty());
+        // settings were here and cannot be read: so is the Usage choice. Nothing is sent, and the "off" is not recorded as the person's.
+        CHECK(!out.telemetryEnabled);
+        CHECK(out.telemetryChoiceUnread);
     }
 
     // E. A REAL FIRST RUN: an empty folder, and a folder that is not there, give defaults.
@@ -822,6 +827,39 @@ void testSettingsFileGone(const fs::path& root) {
         ConfigStore::setLookFaultForTest(nullptr);
         writeBytesTo(live, "{}");
         CHECK(ConfigStore::describeLeftovers(live, plug.string(), logs.string()).empty());
+    }
+
+    // L. "OFF BECAUSE THE CHOICE COULD NOT BE READ" survives the file, and only ever beside "off".
+    {
+        const fs::path d = folder("gone_l");
+        const std::string live = (d / "config.json").string();
+        CHECK(!AppConfig{}.telemetryChoiceUnread);
+        AppConfig c;
+        c.telemetryEnabled = false;
+        c.telemetryChoiceUnread = true;
+        CHECK(ConfigStore::save(live, c, err));
+        CHECK(bytesIn(live).find("\"telemetryChoiceUnread\": true") != std::string::npos);
+        CHECK(bytesIn(live).find("\"telemetryEnabled\": false") != std::string::npos);   // what an older version reads: off
+        AppConfig back;
+        CHECK(ConfigStore::load(live, back, err));
+        CHECK(back.telemetryChoiceUnread && !back.telemetryEnabled);
+        // a stored "on" is a choice: the mark means nothing beside it
+        writeBytesTo(live, "{\"telemetryEnabled\": true, \"telemetryChoiceUnread\": true}");
+        CHECK(ConfigStore::load(live, back, err));
+        CHECK(back.telemetryEnabled && !back.telemetryChoiceUnread);
+        // an ordinary file that says off is a choice
+        writeBytesTo(live, "{\"telemetryEnabled\": false}");
+        CHECK(ConfigStore::load(live, back, err));
+        CHECK(!back.telemetryEnabled && !back.telemetryChoiceUnread);
+        // the mark is a consent field: a click writes it, and no ordinary save of another copy puts it back from memory
+        const auto& keys = cascade::core::consent::usageKeys();
+        CHECK(std::find(keys.begin(), keys.end(), std::string("telemetryChoiceUnread")) != keys.end());
+        writeBytesTo(live, "{\"telemetryEnabled\": false}");   // the disk: a chosen off
+        AppConfig stale;
+        stale.telemetryEnabled = false;
+        stale.telemetryChoiceUnread = true;
+        const std::string laid = cascade::core::consent::overlay(ConfigStore::serialize(stale), live, cascade::core::consent::Role::Holder);
+        CHECK(laid.find("\"telemetryChoiceUnread\": false") != std::string::npos);
     }
 }
 

@@ -74,6 +74,7 @@ bool Engine::consentAllowsSend(const std::string& url) {
 
 void Engine::consentFillUsageFamily(cascade::core::AppConfig& c) const {
     c.telemetryEnabled = telemetryEnabled_;
+    c.telemetryChoiceUnread = telemetryChoiceUnread_ && !telemetryEnabled_;
     c.telemetryInstallId = telemetryInstallId_;
     c.telemetryFirstRun = telemetryFirstRun_;
     c.telemetryFirstVersion = telemetryFirstVersion_;
@@ -132,6 +133,7 @@ void Engine::consentFlush(int boundMs) {
 
 // THE USAGE SWITCH'S EDGE (the consent command's body, and an adoption of the disk by the holder): ONE function, so the two cannot differ.
 void Engine::usageSwitchEdge(bool on, const std::string& idFromDisk, bool fromDisk) {
+    telemetryChoiceUnread_ = false;   // an edge is a choice: this copy's click, or another running copy's
     if (on) {
         telemetryInstallId_ = fromDisk ? idFromDisk : cascade::core::newInstallId();
         telemetryEnabled_ = !telemetryInstallId_.empty();

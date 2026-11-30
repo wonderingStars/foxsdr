@@ -9,6 +9,8 @@
 //   C  the existence check fails with something other than "not found": the load has FAILED. The file is not renamed and not written, by the
 //      start, a click's merge or the stop.
 //
+//   E  a rejected settings file: nothing is sent, and the "off" written into the new file is marked as not the person's choice, until a click.
+//   F  the file gone and no dated copy readable: the same.
 //   D  the real foxsdr-engine over such a profile writes the line naming what it found, and the line saying what it loaded, into its log.
 //
 // HERMETIC: every per-user folder is a scratch tree, the telemetry endpoint is a closed local port, volume 0. The real settings file is never named.
@@ -17,7 +19,10 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <string>
+
+#include <nlohmann/json.hpp>
 
 #include "core/app_commands.hpp"
 #include "core/config.hpp"
@@ -188,6 +193,100 @@ void testTheProgramSaysSo(const fs::path& root, const fs::path& home) {
     emt::unsetEnv("FOXSDR_DIAG_DIR");
 }
 
+// E: A SETTINGS FILE THAT IS REJECTED. The person's Usage choice cannot be read. Nothing is sent - and the "off" that goes into the new file is NOT
+// recorded as their choice. It stays so across starts until a click on the switch says what the person wants.
+nlohmann::json fileJson(const fs::path& p) {
+    const nlohmann::json j = nlohmann::json::parse(emt::readFile(p), nullptr, false);
+    return j.is_object() ? j : nlohmann::json::object();
+}
+
+// One start and stop over `live`; `during` runs between them. What the engine held at the end of the start comes back.
+AppConfig oneRun(const fs::path& live, bool* loaded, const std::function<void(EngineService&)>& during = {}) {
+    ServiceOptions o;
+    o.configPath = live.string();
+    EngineService svc(o);
+    std::string sentence;
+    CHECK(svc.acquireConfig(sentence));
+    const EngineService::Restored r = svc.restore();
+    if (loaded != nullptr) { *loaded = r.loaded; }
+    const AppConfig held = svc.engine().configSnapshot();
+    if (during) { during(svc); }
+    svc.stop();
+    cascade::core::marker::resetForTest();
+    return held;
+}
+
+void click(EngineService& svc, bool on) {
+    (void)svc.engine().applyCommand(cascade::core::cmd::makeInt(FOXAPP_OP_TELEMETRY_CONSENT, on ? 1 : 0));
+    svc.keep();
+}
+
+void checkMarked(const fs::path& live) {
+    const nlohmann::json j = fileJson(live);
+    CHECK(!j.value("telemetryEnabled", true));
+    CHECK(j.value("telemetryChoiceUnread", false));
+    CHECK(j.value("telemetryInstallId", std::string("x")).empty());
+    CHECK(j.value("telemetryPending", std::string("x")).empty());
+}
+
+void testRejectedFile(const fs::path& work) {
+    std::printf("  E: a rejected settings file does not save usage reporting as switched off by the person\n");
+    const fs::path dir = work / "e";
+    fs::create_directories(dir);
+    const fs::path live = dir / "config.json";
+    const std::string whole = ConfigStore::serialize(seed(true));
+    writeBytes(live, whole.substr(0, whole.size() / 2));   // cut off mid-write
+    bool loaded = true;
+    AppConfig held = oneRun(live, &loaded);
+    CHECK(!loaded);
+    CHECK(!held.telemetryEnabled);
+    CHECK(held.telemetryInstallId.empty());
+    CHECK(countStarting(dir, "config.json.bad-") == 1);
+    CHECK(logHas("the stored usage-reporting choice could not be read"));
+    checkMarked(live);
+    // the next start loads that new file: still nothing sent, no identifier made, still not the person's choice
+    held = oneRun(live, &loaded);
+    CHECK(loaded);
+    CHECK(!held.telemetryEnabled);
+    CHECK(held.telemetryInstallId.empty());
+    CHECK(held.telemetryChoiceUnread);
+    checkMarked(live);
+    // a click ON is a choice: the mark goes, in the file too
+    AppConfig on;
+    (void)oneRun(live, &loaded, [&on](EngineService& svc) { click(svc, true); svc.engine().publishConfig(); on = svc.engine().configSnapshot(); });
+    CHECK(on.telemetryEnabled);
+    CHECK(!on.telemetryInstallId.empty());
+    CHECK(!on.telemetryChoiceUnread);
+    CHECK(fileJson(live).value("telemetryEnabled", false));
+    CHECK(!fileJson(live).value("telemetryChoiceUnread", true));
+    // and a click OFF after it is a real "off"
+    (void)oneRun(live, &loaded, [](EngineService& svc) { click(svc, false); });
+    CHECK(!fileJson(live).value("telemetryEnabled", true));
+    CHECK(!fileJson(live).value("telemetryChoiceUnread", true));
+    held = oneRun(live, &loaded);
+    CHECK(!held.telemetryEnabled && !held.telemetryChoiceUnread && held.telemetryInstallId.empty());
+
+    // G: ON and then OFF within the very run that rejected the file: that OFF is the person's, and is saved as theirs.
+    const fs::path dir3 = work / "g";
+    fs::create_directories(dir3);
+    const fs::path live3 = dir3 / "config.json";
+    writeBytes(live3, "{ cut");
+    (void)oneRun(live3, &loaded, [](EngineService& svc) { click(svc, true); click(svc, false); });
+    CHECK(!fileJson(live3).value("telemetryEnabled", true));
+    CHECK(!fileJson(live3).value("telemetryChoiceUnread", true));
+
+    // F: the file is gone and no dated copy of it can be read: settings were here, the choice cannot be read - nothing is sent, nothing is chosen.
+    const fs::path dir2 = work / "f";
+    fs::create_directories(dir2);
+    const fs::path live2 = dir2 / "config.json";
+    writeBytes(dir2 / kCopyName, "{ cut");
+    held = oneRun(live2, &loaded);
+    CHECK(loaded);
+    CHECK(!held.telemetryEnabled);
+    CHECK(held.telemetryInstallId.empty());
+    checkMarked(live2);
+}
+
 }  // namespace
 
 int main() {
@@ -202,6 +301,7 @@ int main() {
     testRecovered(work, true);
     testRecovered(work, false);
     testCannotLook(work);
+    testRejectedFile(work);
     testTheProgramSaysSo(root, home);
 
     std::error_code ec;
