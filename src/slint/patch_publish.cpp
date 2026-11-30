@@ -117,6 +117,18 @@ std::string sigBand(const PatchModel& m) {
     g << m.no_decoders << m.blueprints_shown << m.blueprints << m.blueprint_note << m.inspector_shown << m.inspector_folded;
     g << m.info.runnable << m.info.verdict << m.info.level_line << m.info.plan_line << m.info.none_selected << m.info.help << m.info.selection << m.info.folded_note;
     for (const ProblemLine& p : m.info.problems) { g << p.text << p.advisory; }
+    g.sep();
+    const QuickModel& q = m.quick;
+    g << q.open << q.tab << q.invite << q.invite_text << q.search << q.empty_text << q.store_hint << q.place_label << q.place_enabled << q.note << q.note_good << q.workflows_tab_label
+      << q.flows_empty_text;
+    for (const QuickCategoryModel& c : q.categories) { g << c.label << c.active; }
+    g.sep();
+    for (const QuickCardModel& c : q.cards) {
+        g << c.index << c.kind << c.title << c.purpose << c.category_label << c.freq_text << c.need_text << c.status_text << c.ticked << c.radios << c.radio_index << c.radio_label
+          << c.radio_note << c.not_offered << c.delete_label;
+    }
+    g.sep();
+    for (const QuickFlowModel& f : q.flows) { g << f.id << f.name << f.radio_text << f.state_text << f.run_label << f.running << f.remove_label; }
     return g.s;
 }
 
@@ -220,6 +232,67 @@ std::vector<::PortDot> dots(const std::vector<PortDot>& v) {
     return o;
 }
 
+::QuickModel mapQuick(const QuickModel& m) {
+    ::QuickModel o{};
+    o.open = m.open;
+    o.tab = m.tab;
+    o.invite = m.invite;
+    o.invite_text = ss(m.invite_text);
+    o.search = ss(m.search);
+    std::vector<::QuickCategory> categories;
+    std::vector<::DecoderKey> chips;
+    for (std::size_t i = 0; i < m.categories.size(); ++i) {
+        const QuickCategoryModel& c = m.categories[i];
+        categories.push_back(::QuickCategory{ss(c.label), c.active});
+        chips.push_back(::DecoderKey{ss(c.label), static_cast<int>(i), ss(std::string())});
+    }
+    o.categories = model(std::move(categories));
+    o.chip_keys = model(std::move(chips));
+    std::vector<::QuickCard> cards;
+    for (const QuickCardModel& c : m.cards) {
+        ::QuickCard k{};
+        k.index = c.index;
+        k.kind = c.kind;
+        k.title = ss(c.title);
+        k.purpose = ss(c.purpose);
+        k.category = ss(c.category_label);
+        k.freq_text = ss(c.freq_text);
+        k.need_text = ss(c.need_text);
+        k.status_text = ss(c.status_text);
+        k.ticked = c.ticked;
+        k.radios = model(items(c.radios));
+        k.radio_index = c.radio_index;
+        k.radio_label = ss(c.radio_label);
+        k.radio_note = ss(c.radio_note);
+        k.not_offered = ss(c.not_offered);
+        k.delete_label = ss(c.delete_label);
+        cards.push_back(std::move(k));
+    }
+    o.cards = model(std::move(cards));
+    o.empty_text = ss(m.empty_text);
+    o.store_hint = ss(m.store_hint);
+    o.place_label = ss(m.place_label);
+    o.place_enabled = m.place_enabled;
+    o.note = ss(m.note);
+    o.note_good = m.note_good;
+    o.workflows_tab_label = ss(m.workflows_tab_label);
+    std::vector<::QuickFlow> flows;
+    for (const QuickFlowModel& f : m.flows) {
+        ::QuickFlow k{};
+        k.id = f.id;
+        k.name = ss(f.name);
+        k.radio_text = ss(f.radio_text);
+        k.state_text = ss(f.state_text);
+        k.run_label = ss(f.run_label);
+        k.running = f.running;
+        k.remove_label = ss(f.remove_label);
+        flows.push_back(std::move(k));
+    }
+    o.flows = model(std::move(flows));
+    o.flows_empty_text = ss(m.flows_empty_text);
+    return o;
+}
+
 ::PatchModel mapBand(const PatchModel& m) {
     ::PatchModel o{};
     o.running = m.running;
@@ -253,6 +326,7 @@ std::vector<::PortDot> dots(const std::vector<PortDot>& v) {
     o.info.problems = model(std::move(problems));
     o.inspector_shown = m.inspector_shown;
     o.inspector_folded = m.inspector_folded;
+    o.quick = mapQuick(m.quick);
     return o;
 }
 
@@ -303,6 +377,12 @@ struct PatchPublisher::Impl {
             return d_.interfaceHalf().patch;
         }
         std::vector<cc::PatchPreset> presets() const override { return d_.interfaceHalf().patchPresets; }
+        std::vector<cc::PatchPreset> templates() const override { return d_.interfaceHalf().patchTemplates; }
+        void saveTemplates(const std::vector<cc::PatchPreset>& list) override {
+            cc::AppConfig half = d_.interfaceHalf();
+            half.patchTemplates = list;
+            (void)d_.saveInterfaceHalf(half);
+        }
         std::string previous() const override { return d_.interfaceHalf().patchPresetPrevious; }
         void savePatch(const std::string& text) override {
             cc::AppConfig half = d_.interfaceHalf();
@@ -1229,6 +1309,31 @@ void PatchPublisher::wire() {
     ev.on_decoder_pressed([m](int index) { m->page.decoderPressed(index, m->sub); });
     ev.on_blueprints_opened([m] { m->page.blueprintsOpened(m->table); });
     ev.on_blueprint_picked([m](int index) { m->page.blueprintPicked(index, m->sub); });
+
+    // ---- Quick Start ----
+    ev.on_quick_open([m] { m->page.quickOpen(m->table, m->sub); });
+    ev.on_quick_close([&page] { page.quickClose(); });
+    ev.on_quick_invite_dismiss([&page] { page.quickInviteDismiss(); });
+    ev.on_quick_tab([&page](int tab) { page.quickTab(tab); });
+    ev.on_quick_search([&page](slint::SharedString t) { page.quickSearch(std::string(t)); });
+    ev.on_quick_category([&page](int index) { page.quickCategory(index); });
+    ev.on_quick_tick([&page](int card, bool on) { page.quickTick(card, on); });
+    ev.on_quick_radio([&page](int card, int option) { page.quickRadio(card, option); });
+    ev.on_quick_place([m] { m->page.quickPlace(m->sub); });
+    // THE STORE'S OWN GET ROUTE, never a second one: the store page opens searched for the plugin, and its GET key (with any legal notice) fits it.
+    ev.on_quick_open_store([this] { pages_.openStorePage(); });
+    ev.on_quick_get([this, m](int card) {
+        const std::string name = m->page.quickStoreName(card);
+        if (name.empty()) { return; }
+        pages_.openStorePage();
+        ui_.global<::ExtendEvents>().invoke_store_search(ss(name));
+        m->page.quickClose();
+    });
+    ev.on_quick_delete_template([&page](int card) { page.quickDeleteTemplate(card); });
+    ev.on_flow_run([m](int flow) { m->page.flowRun(flow, m->sub); });
+    ev.on_flow_remove([m](int flow) { m->page.flowRemove(flow, m->sub); });
+    ev.on_flow_rename([m](int flow, slint::SharedString t) { m->page.flowRename(flow, std::string(t), m->sub); });
+    ev.on_flow_save_template([&page](int flow) { page.flowSaveTemplate(flow); });
 
     // ---- the canvas ----
     ev.on_canvas_size([&page](float w, float h) { page.setCanvasSize(w, h); });

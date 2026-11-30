@@ -727,31 +727,35 @@ bool ConfigStore::parse(const std::string& text, const std::string& label, AppCo
     // line in the log rather than taking the rest of the config - or the rest
     // of the list - with it. Every other rule is sanitisePatchPresets', below.
     std::vector<std::size_t> patchPresetPositions;
-    {
-        const auto it = j.find("patchPresets");
+    std::vector<std::size_t> patchTemplatePositions;
+    // MY TEMPLATES (the patch page's Quick Start) are the same shape of list as the presets, read by the same rules.
+    const auto readPatchList = [&j](const char* key, const char* what, std::vector<PatchPreset>& into, std::vector<std::size_t>& positions) {
+        const auto it = j.find(key);
         if (it != j.end() && !it->is_array()) {
-            diagLogf("config: patchPresets is not a list - ignored");
+            diagLogf("config: %s is not a list - ignored", key);
         } else if (it != j.end()) {
             std::vector<PatchPreset> presets;
             std::size_t index = 0;
             for (const auto& e : *it) {
                 const std::size_t at = index++;
                 if (!e.is_object()) {
-                    diagLogf("config: patch preset %zu dropped - not an object", at);
+                    diagLogf("config: %s %zu dropped - not an object", what, at);
                     continue;
                 }
                 const auto n = e.find("name");
                 const auto t = e.find("text");
                 if (n == e.end() || !n->is_string() || t == e.end() || !t->is_string()) {
-                    diagLogf("config: patch preset %zu dropped - no string name and text", at);
+                    diagLogf("config: %s %zu dropped - no string name and text", what, at);
                     continue;
                 }
                 presets.push_back(PatchPreset{n->get<std::string>(), t->get<std::string>()});
-                patchPresetPositions.push_back(at);
+                positions.push_back(at);
             }
-            out.patchPresets = std::move(presets);
+            into = std::move(presets);
         }
-    }
+    };
+    readPatchList("patchPresets", "patch preset", out.patchPresets, patchPresetPositions);
+    readPatchList("patchTemplates", "patch template", out.patchTemplates, patchTemplatePositions);
     getString(j, "patchPresetPrevious", out.patchPresetPrevious);
     // The main view: one of the two faces the window has, or the patch view
     // (the default) for anything else - never a name nothing draws.
@@ -1678,6 +1682,7 @@ bool ConfigStore::parse(const std::string& text, const std::string& label, AppCo
     out.radios = sanitiseSavedRadios(std::move(out.radios));
     out.patchPresets = sanitisePatchPresets(std::move(out.patchPresets), patchPresetPositions);
     out.patchPresetPrevious = sanitisePatchPresetPrevious(std::move(out.patchPresetPrevious));
+    out.patchTemplates = sanitisePatchPresets(std::move(out.patchTemplates), patchTemplatePositions);
     out.converters = sanitiseConverters(out.converters);
     out.ppm = sanitisePpmValues(out.ppm);
     out.airspy = sanitiseAirspySettings(out.airspy);
@@ -1831,6 +1836,16 @@ std::string ConfigStore::serialize(const AppConfig& cfg) {
         j["patchPresets"] = std::move(presets);
     }
     j["patchPresetPrevious"] = cfg.patchPresetPrevious;
+    {
+        json templates = json::array();
+        for (const PatchPreset& p : cfg.patchTemplates) {
+            json e;
+            e["name"] = p.name;
+            e["text"] = p.text;
+            templates.push_back(std::move(e));
+        }
+        j["patchTemplates"] = std::move(templates);
+    }
     j["mainView"] = cfg.mainView;
     j["railCollapsed"] = cfg.railCollapsed;
     j["statusCollapsed"] = cfg.statusCollapsed;

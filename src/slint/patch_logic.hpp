@@ -57,6 +57,7 @@
 #include "core/patch_io.hpp"
 #include "core/patch_plan.hpp"
 #include "core/patch_presets.hpp"
+#include "core/patch_quickstart.hpp"
 #include "gui/patch_view_math.hpp"
 #include "kit_logic.hpp"
 #include "signal_logic.hpp"
@@ -126,6 +127,67 @@ struct InfoModel {
     std::string folded_note;
     std::vector<ProblemLine> problems;
 };
+// ---- QUICK START (patch_quick.cpp; QS1, owner 2026-11-27) ----
+// The gallery of ready-made templates: the installed plugins' blueprints and the tower groups, the decoder plugins the catalogue has that are not installed
+// (with the store's own GET route), and My templates. Several cards are ticked, each is given a radio, and one PLACE puts them all down as workflows
+// (core/patch_quickstart.hpp holds every rule). EVERYTHING HERE IS READ FROM THE TABLE'S LISTS AND FACTS the engine already holds: building the gallery loads
+// no plugin and reads no plugin file.
+enum class QuickKind : std::uint8_t { Ready, Missing, Mine };
+struct QuickCardInfo {
+    std::string key;                       // the card's identity across rebuilds: "bp:<title>", "get:<catalogue id>", "mine:<name>"
+    QuickKind kind = QuickKind::Ready;
+    std::string title, purpose, category;  // category: the catalogue's word ("aircraft", ... "" = other; "mine")
+    std::string freq_text, need_text, status_text;
+    std::string store_name;                // Missing: what the store is searched for
+    pc::Graph fragment;                    // Ready and Mine
+    std::string saved_device;              // Mine: the device it was saved with
+};
+struct QuickRadioChoice {
+    std::string label;                     // the radio, with why not, or what it shares with
+    bool offered = false;
+};
+struct QuickCardModel {
+    int index = 0;                         // the card's place in the page's card list: what every card callback takes
+    int kind = 0;                          // QuickKind
+    std::string title, purpose, category_label, freq_text, need_text, status_text;
+    bool ticked = false;
+    // ticked cards only:
+    std::vector<SelectItem> radios;
+    int radio_index = -1;
+    std::string radio_label;
+    std::string radio_note;                // sharing, or a warning about the chosen radio
+    std::string not_offered;               // the radios that cannot take it, one line each, with why
+    std::string delete_label;              // Mine: "DELETE", then "DELETE?" once asked
+};
+struct QuickCategoryModel {
+    std::string label;
+    bool active = false;
+};
+struct QuickFlowModel {
+    int id = 0;
+    std::string name, radio_text, state_text, run_label;
+    std::string remove_label;              // "REMOVE", then "REMOVE?" once asked
+    bool running = false;
+};
+struct QuickModel {
+    bool open = false;
+    int tab = 0;                           // 0 templates, 1 my workflows
+    bool invite = false;                   // the empty patch's invitation
+    std::string invite_text;
+    std::string search;
+    std::vector<QuickCategoryModel> categories;
+    std::vector<QuickCardModel> cards;     // the shown ones only
+    std::string empty_text;                // why no card is shown
+    std::string store_hint;                // the catalogue has not been read: how to see the plugins not installed
+    std::string place_label;
+    bool place_enabled = false;
+    std::string note;
+    bool note_good = false;
+    std::string workflows_tab_label;
+    std::vector<QuickFlowModel> flows;
+    std::string flows_empty_text;
+};
+
 struct PatchModel {
     bool running = false;
     std::string run_label, run_tooltip, run_line;
@@ -145,6 +207,7 @@ struct PatchModel {
     // ---- host extras ----
     std::string all_off_tooltip, presets_tooltip;
     std::string blueprint_placeholder;     // "Pick a plugin to place its whole workflow"
+    QuickModel quick;                      // the Quick Start gallery (patch_quick.cpp)
 };
 struct PortDot {
     float x = 0.0f, y = 0.0f;              // canvas-local pixels, the dot's centre
@@ -300,6 +363,9 @@ public:
     virtual std::string previous() const = 0;
     virtual void savePatch(const std::string& text) = 0;
     virtual void savePresets(const std::vector<cascade::core::PatchPreset>& list, const std::string& previous) = 0;
+    // MY TEMPLATES (Quick Start): single workflows the user saved to the gallery.
+    virtual std::vector<cascade::core::PatchPreset> templates() const { return {}; }
+    virtual void saveTemplates(const std::vector<cascade::core::PatchPreset>& list) { (void)list; }
     // The saved patch came back with `dropped` connections it could not honour and the page went on with the rest. The window's own config counts it (health word patchload, the same
     // word the classic window counts); the default says nothing, which is what a stand-in wants.
     virtual void patchLostConnections(int dropped) { (void)dropped; }
@@ -557,6 +623,29 @@ public:
     void blueprintsOpened(TableReader& table);
     void blueprintPicked(int index, Submitter& sub);
 
+    // ---- Quick Start (patch_quick.cpp) ----
+    // Opening builds the cards and asks for the native radio list, as placing a blueprint does.
+    void quickOpen(TableReader& table, Submitter& sub);
+    void quickClose();
+    void quickInviteDismiss() { quick_invite_dismissed_ = true; }
+    void quickTab(int tab);
+    void quickSearch(const std::string& text);
+    void quickCategory(int index);
+    void quickTick(int card, bool on);
+    void quickRadio(int card, int option);
+    // PLACE: every ticked card, in the order ticked, or nothing and the reason.
+    void quickPlace(Submitter& sub);
+    // The store search a Missing card's GET key opens ("" for any other card).
+    std::string quickStoreName(int card) const;
+    void quickDeleteTemplate(int card);
+    // One workflow's keys: RUN or STOP, REMOVE, a new name, SAVE TO MY TEMPLATES.
+    void flowRun(int flow, Submitter& sub);
+    void flowRemove(int flow, Submitter& sub);
+    void flowRename(int flow, const std::string& name, Submitter& sub);
+    void flowSaveTemplate(int flow);
+    QuickModel quickModel() const;
+    const std::vector<QuickCardInfo>& quickCards() const { return quick_cards_; }
+
     // ---- the canvas ----
     void canvasPressed(float x, float y, int button);
     void canvasMoved(float x, float y);
@@ -641,6 +730,31 @@ private:
     std::vector<FaceLine> radioLines(const pc::Node& n) const;
     void readingOf(const pc::Node& n, std::string& reading, int& tone, std::string& reading2) const;
     std::vector<pc::Blueprint> buildBlueprints(TableReader& table) const;
+    // Quick Start (patch_quick.cpp)
+    void quickBuild(TableReader& table);                 // the cards and the radios, from the table
+    void quickRefresh();                                 // the picks, their radios and the picker's words, from the cards and the draft
+    void quickBuildMine();                               // the My templates cards, from the store
+    void flowStartWhenTaken(Submitter& sub);             // pending_run_
+    void quickTick_(TableReader& table, Submitter& sub);  // the tick's share: rebuild when the lists moved, refresh when the patch did
+    int quickCardIndex(const std::string& key) const;
+    std::vector<pc::QuickPick> quickPicks();
+    void flowCommit(Submitter& sub);
+
+    bool quick_open_ = false, quick_invite_dismissed_ = false, quick_note_good_ = false, quick_dirty_ = true;
+    int quick_tab_ = 0;
+    std::string quick_search_, quick_category_ = "*", quick_note_, quick_delete_asked_;
+    std::vector<QuickCardInfo> quick_cards_;
+    std::vector<std::string> quick_ticked_;              // card keys, in the order ticked: the order they are placed in
+    std::map<std::string, pc::RadioTarget> quick_chosen_;   // only what the user chose; the rest follow the best fit
+    std::map<std::string, std::vector<pc::RadioOption>> quick_options_;
+    std::map<std::string, pc::RadioTarget> quick_target_;   // what each ticked card goes on now
+    pc::QuickContext quick_ctx_;
+    bool quick_have_catalogue_ = false;
+    std::uint64_t quick_listseq_ = ~std::uint64_t{0};
+    pc::Graph quick_graph_;                              // the patch the picker was judged against
+    bool pending_run_ = false;                           // a workflow's RUN or STOP waiting for its switches to be taken before the patch is started or stopped
+    bool pending_run_stops_ = false;                     // ...and which it is: the patch's state when it was asked
+    int quick_remove_asked_ = 0;                         // the workflow whose REMOVE has been pressed once
 
     PatchLists lists_;
     std::vector<LiveRow> live_;
@@ -670,6 +784,7 @@ private:
 
     // the presets page
     cascade::core::PatchPresetStore store_;
+    cascade::core::PatchPresetStore templates_;          // My templates, under the presets' own rules
     bool store_loaded_ = false;
     std::string preset_sel_;
     bool preset_sel_previous_ = false;

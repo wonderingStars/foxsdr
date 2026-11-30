@@ -212,8 +212,10 @@ foreach(src ${_foxsdr_slint_test_sources})
         if(unit STREQUAL "patch")
             # The PATCH page's logic (phase 3, the patch allowance) quotes the core's pure units rather than copying them: the grants of the SIGNAL family's commands, the airport table
             # (airband_data, for the tower blueprints), the presets' rules (patch_presets with the diagnostic log it reports a dropped entry to). patch_graph, patch_io, patch_plan,
-            # patch_draft, patch_blueprints, patch_devices, patch_device_label, freq_converter and gui/patch_view_math.hpp are header-only and pure (no imgui.h).
+            # patch_draft, patch_blueprints, patch_quickstart, patch_devices, patch_device_label, freq_converter and gui/patch_view_math.hpp are header-only and pure
+            # (no imgui.h). patch_quick.cpp is the page's Quick Start half.
             list(APPEND _extra
+                "${CMAKE_CURRENT_SOURCE_DIR}/../patch_quick.cpp"
                 "${CMAKE_CURRENT_SOURCE_DIR}/../signal_logic.cpp"
                 "${FOXSDR_REPO_ROOT}/src/core/airband_data.cpp"
                 "${FOXSDR_REPO_ROOT}/src/core/patch_presets.cpp"

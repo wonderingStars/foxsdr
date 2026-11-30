@@ -1,0 +1,18 @@
+{
+ "telemetryEnabled": false,
+ "updateCheckEnabled": false,
+ "bandPlanOverlay": false,
+ "sourceKind": "siggen",
+ "mainView": "patch",
+ "volume": 0.0,
+ "patchTemplates": [
+  {
+   "name": "Bench Alpha",
+   "text": "foxsdr-patch 6\nview 0 0 1\nnode 1 0 0 60 80 232 128 100000000 0 - siggen 2000000 1 -50 1 Radio\nnode 2 4 0 60 248 300 188 0 0 - - 0 1 -50 1 Spectrum\nnode 3 1 0 424 80 232 104 100300000 0 - - 0 1 -50 1 Bench Alpha\nnode 4 2 0 720 80 232 132 0 0 - - 0 0 -50 1 Demod\nnode 5 5 1 1016 80 216 116 0 0 - wav 0 1 -50 1 Bench Alpha\nwire 1 0 2 0\nwire 1 0 3 0\nwire 3 0 4 0\nwire 4 0 5 0\nflow 1 1 4 2 3 4 5 Bench Alpha\n"
+  },
+  {
+   "name": "Bench Bravo",
+   "text": "foxsdr-patch 6\nview 0 0 1\nnode 1 0 0 60 80 232 128 145000000 0 - siggen 2000000 1 -50 1 Radio\nnode 2 4 0 60 248 300 188 0 0 - - 0 1 -50 1 Spectrum\nnode 3 1 0 424 80 232 104 145300000 0 - - 0 1 -50 1 Bench Bravo\nnode 4 2 0 720 80 232 132 0 0 - - 0 0 -50 1 Demod\nnode 5 5 1 1016 80 216 116 0 0 - wav 0 1 -50 1 Bench Bravo\nwire 1 0 2 0\nwire 1 0 3 0\nwire 3 0 4 0\nwire 4 0 5 0\nflow 1 1 4 2 3 4 5 Bench Bravo\n"
+  }
+ ]
+}

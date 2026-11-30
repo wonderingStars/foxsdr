@@ -1,0 +1,60 @@
+#! frames=1400 view=patch size=1500x900 config=patch-quickstart.json FOXSDR_SLINT_PATCH_RUN=1
+# patch-quickstart (QS1, lane E8; tick rows 5500-5513): the PATCH page's QUICK START, driven end to end with two saved templates ("My templates", seeded in the settings:
+# each a signal-generator radio, a spectrum, a channel, a demodulator and a speaker that writes a file - so no plugin is needed and nothing is heard). FOXSDR_SLINT_PATCH_RUN
+# lets START go through, so the two placed radios really run: each Spectrum part's live face says so (patchface.s<k>.live).
+10 state count.patchNodes == 1
++3 expect "OPEN QUICK START" enabled equals "true"
++1 click "QUICK START"
++10 expect "CLOSE QUICK START" enabled equals "true"
++1 expect "PLACE TICKED TEMPLATES" enabled equals "false"
++1 click "Bench Alpha"
++5 click "Bench Bravo"
++5 expect "PLACE TICKED TEMPLATES" enabled equals "true"
+# no radio is attached in a bounded run, so each card's best fit is the signal generator
++1 expect "Radio for Bench Alpha" value equals "Signal generator"
++1 expect "Radio for Bench Bravo" value equals "Signal generator"
++1 choose "Radio for Bench Bravo" "A new radio slot"
++5 expect "Radio for Bench Bravo" value equals "A new radio slot"
++1 choose "Radio for Bench Bravo" "Signal generator"
++5 expect "Radio for Bench Bravo" value equals "Signal generator"
++3 shot "patch-quickstart-gallery.png"
+# searching leaves the ticks as they are (PLACE still places both)
++1 type "Search templates" "bravo"
++5 expect "Bench Bravo" checked equals "true"
++1 click "PLACE TICKED TEMPLATES"
+# two radios of five parts each: the starter radio is taken over by the first
++20 state count.patchNodes == 10
++1 click "Fit"
++3 shot "patch-quickstart-placed.png"
++1 click "START"
++60 state patchface.s0.live == 1
++1 state patchface.s1.live == 1
+# in two steps of the canvas's own zoom key, so the faces are large enough to be drawn in the picture
++1 click "+"#2
++3 click "+"#2
++30 shot "patch-quickstart-running.png"
+# the workflows: each stops and runs on its own
++1 click "QUICK START"
++10 click "MY WORKFLOWS (2)"
++10 expect "STOP Bench Bravo" enabled equals "true"
++1 shot "patch-quickstart-workflows.png"
++1 click "STOP Bench Bravo"
++40 expect "RUN Bench Bravo" enabled equals "true"
++1 expect "STOP Bench Alpha" enabled equals "true"
++1 click "CLOSE QUICK START"
++20 state patchface.s0.live == 1
++1 state patchface.s1.live == 0
++1 shot "patch-quickstart-one-stopped.png"
++1 click "QUICK START"
++10 click "MY WORKFLOWS (2)"
++5 type "Workflow name 2" "Bravo again"
++2 key enter
++10 expect "RUN Bravo again" enabled equals "true"
++1 click "SAVE TO MY TEMPLATES"#2
++5 expect "Saved \"Bravo again\" to My templates." label equals "Saved \"Bravo again\" to My templates."
++1 click "REMOVE"#2
++5 click "REMOVE?"
++20 state count.patchNodes == 5
++1 click "CLOSE QUICK START"
++5 click "STOP"
++5 dump

@@ -3397,3 +3397,22 @@ The status bar and the One layout's plot (the S6 leftovers), one-click layouts, 
 | 5412 | Needed libraries: Open the download page / Open that folder (a plugin's request) | key | PRESENT | Lane M (docs/multi-radio-records/screen-m.md). |
 | 5413 | Plugin settings: a field with named choices drawn as option keys | key | PRESENT | Lane M (docs/multi-radio-records/screen-m.md). |
 | 5414 | Spectrum: a plugin mark's credit line in its tooltip | tooltip | PRESENT | Lane M (docs/multi-radio-records/screen-m.md). |
+
+## Patch page - Quick Start (QS1, docs/feature-records/patch-quick-start.md; rows 5500 and up are this lane's)
+
+| # | Control | Type | Status | Note |
+|---|---|---|---|---|
+| 5500 | Patch band: QUICK START | key | PRESENT | opens and closes the gallery -> quick-open / quick-close -> PatchPage::quickOpen / quickClose |
+| 5501 | Empty patch: OPEN QUICK START, NOT NOW | key | PRESENT | QuickInvite, shown while the patch is radios with nothing wired, until the gallery is opened or it is put away |
+| 5502 | Quick Start: TEMPLATES, MY WORKFLOWS, CLOSE | key | PRESENT | quick-tab / quick-close |
+| 5503 | Quick Start: Search templates | field | PRESENT | quick-search -> PatchPage::quickSearch |
+| 5504 | Quick Start: category keys | key | PRESENT | quick-category; ALL and each category that has a card (the plugin store's words) |
+| 5505 | Quick Start: a template's tick | checkbox | PRESENT | quick-tick -> PatchPage::quickTick; ticked cards are placed in the order ticked |
+| 5506 | Quick Start: a ticked template's radio picker | dropdown | PRESENT | quick-radio; radios that cannot take it are greyed with the reason (core/patch_quickstart.hpp radioOptions) |
+| 5507 | Quick Start: PLACE | key | PRESENT | quick-place -> placeQuickStart: every ticked card or none, with the reason |
+| 5508 | Quick Start: GET on a template whose plugin is not fitted; OPEN PLUGIN STORE | key | PRESENT | quick-get opens the plugin store searched for the plugin (the store's own GET fits it) |
+| 5509 | Quick Start: DELETE on one of My templates | key | PRESENT | quick-delete-template, asked twice |
+| 5510 | My workflows: a workflow's name | field | PRESENT | flow-rename -> renameWorkflow |
+| 5511 | My workflows: RUN / STOP | key | PRESENT | flow-run; RUN with the patch stopped runs that one on its own |
+| 5512 | My workflows: SAVE TO MY TEMPLATES | key | PRESENT | flow-save-template; kept in the settings (patchTemplates) |
+| 5513 | My workflows: REMOVE | key | PRESENT | flow-remove, asked twice -> removeWorkflow |

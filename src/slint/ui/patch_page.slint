@@ -51,10 +51,21 @@ export struct PartKey { label: string, kind: int, enabled: bool, tooltip: string
 export struct DecoderKey { label: string, index: int, tooltip: string }                       // one per visible PATCH_PARTS row; index = that row
 export struct ProblemLine { text: string, advisory: bool }
 export struct InfoModel { runnable: bool, verdict: string, level-line: string, plan-line: string, none-selected: bool, help: [string], selection: string, folded-note: string, problems: [ProblemLine] }
+// ---- Quick Start (patch_quick.cpp; QS1): the gallery of ready-made templates, each ticked card's radio picker, and the workflows ----
+export struct QuickCard {
+    index: int, kind: int, title: string, purpose: string, category: string, freq-text: string, need-text: string, status-text: string, ticked: bool,   // kind 0 ready, 1 not installed, 2 mine
+    radios: [SelectItem], radio-index: int, radio-label: string, radio-note: string, not-offered: string, delete-label: string,                         // radios..: ticked cards only
+}
+export struct QuickCategory { label: string, active: bool }
+export struct QuickFlow { id: int, name: string, radio-text: string, state-text: string, run-label: string, running: bool, remove-label: string }
+export struct QuickModel {
+    open: bool, tab: int, invite: bool, invite-text: string, search: string, categories: [QuickCategory], chip-keys: [DecoderKey], cards: [QuickCard], empty-text: string, store-hint: string,
+    place-label: string, place-enabled: bool, note: string, note-good: bool, workflows-tab-label: string, flows: [QuickFlow], flows-empty-text: string,
+}
 export struct PatchModel {
     running: bool, run-label: string, run-tooltip: string, run-line: string, run-line-lit: bool, presets-open: bool, tab-chip: string, tab-chip-tone: ChipTone,
     parts: [PartKey], decoders: [DecoderKey], no-decoders: string, blueprints-shown: bool, blueprints: [SelectItem], blueprint-note: string, info: InfoModel,
-    inspector-shown: bool, inspector-folded: bool,
+    inspector-shown: bool, inspector-folded: bool, quick: QuickModel,
 }
 
 // ---- the canvas ----
@@ -114,6 +125,23 @@ export global PatchEvents {
     callback decoder-pressed(int);                     // the PATCH_PARTS row
     callback blueprints-opened();
     callback blueprint-picked(int);
+    // Quick Start: `card` is QuickCard.index, `flow` is QuickFlow.id
+    callback quick-open();
+    callback quick-close();
+    callback quick-invite-dismiss();
+    callback quick-tab(int);                           // 0 templates, 1 my workflows
+    callback quick-search(string);
+    callback quick-category(int);                      // the chip's row
+    callback quick-tick(int, bool);                    // card, on
+    callback quick-radio(int, int);                    // card, the picker's row
+    callback quick-place();
+    callback quick-get(int);                           // card: the plugin store, searched for it
+    callback quick-open-store();
+    callback quick-delete-template(int);               // card
+    callback flow-run(int);                            // RUN or STOP
+    callback flow-remove(int);
+    callback flow-rename(int, string);
+    callback flow-save-template(int);
     callback canvas-size(length, length);
     callback canvas-pressed(length, length, int);
     callback canvas-moved(length, length);
@@ -713,6 +741,7 @@ component PatchBand inherits Rectangle {
     callback decoder-pressed(int);
     callback blueprints-opened();
     callback blueprint-picked(int);
+    callback quick-clicked();
 
     // the information pane's width: clamp(page * 0.42, 300, 560), never more than half the page (patchInfoPaneWidth)
     out property <length> info-width: min(root.width / 2, max(300px, min(560px, root.width * 0.42)));
@@ -720,10 +749,12 @@ component PatchBand inherits Rectangle {
     property <length> avail: max(0px, root.left-width - 20px);
     property <length> x0: 10px;
 
-    // the transport: run, ALL OFF, PRESETS; PRESETS drops under the others when the three do not fit
+    // the transport: run, ALL OFF, PRESETS, QUICK START; PRESETS drops under the others when the three do not fit, and QUICK START drops beside it (or alone)
+    // when the four do not
     property <bool> wrap3: run.width + 6px + alloff.width + 6px + presets.width > root.avail;
+    property <bool> wrap4: root.wrap3 || run.width + 6px + alloff.width + 6px + presets.width + 6px + quick.width > root.avail;
     out property <length> transport-y: 8px;
-    property <length> transport-h: root.wrap3 ? 2 * Theme.key-h + 6px : Theme.key-h;
+    property <length> transport-h: root.wrap4 ? 2 * Theme.key-h + 6px : Theme.key-h;
     out property <length> readout-y: root.transport-y + root.transport-h + 6px;
     out property <length> parts-y: root.readout-y + 13px + 6px;
     property <int> part-n: root.model.parts.length;
@@ -786,6 +817,16 @@ component PatchBand inherits Rectangle {
             on: root.model.presets-open;
             tooltip: @tr("Save the patch on the canvas under a name, or load one you saved.\nLoading stops a running patch; the one loaded waits for START.");
             clicked => { root.presets-clicked(); }
+        }
+        quick := Key {
+            x: !root.wrap4 ? presets.x + presets.width + 6px : root.wrap3 && presets.width + 6px + self.width <= root.avail ? root.x0 + presets.width + 6px : root.x0;
+            y: !root.wrap4 ? root.transport-y : root.wrap3 && presets.width + 6px + self.width > root.avail ? root.transport-y + 2 * (Theme.key-h + 6px) : root.transport-y + Theme.key-h + 6px;
+            width: self.preferred-width;
+            min-w: 84px;
+            label: @tr("QUICK START");
+            on: root.model.quick.open;
+            tooltip: @tr("Ready-made templates: pick several, give each its own radio, and run them as workflows of their own.");
+            clicked => { root.quick-clicked(); }
         }
         // the run readout: a lamp, lit and green while the patch runs
         Rectangle {
@@ -1982,6 +2023,306 @@ component PatchInspector inherits Rectangle {
 // The Patch page: the band over the canvas and the inspector, a 1 px rule between the band and the rest. Everything is placed by x / y from running sums
 // (rule 11). The canvas is as wide as the page less the inspector and the 8 px gap (never under 160 px); the page reports its canvas rectangle with canvas-size on
 // every change (the host places new parts and fits views from it).
+// ================================================ Quick Start ================================================
+
+// ONE TEMPLATE CARD: the tick (its words are the template's name), the one-line purpose, the frequency and the radio it needs, whether the plugin is fitted;
+// ticked, its radio picker with what the pick means and why the other radios cannot take it.
+component QuickCardView inherits Rectangle {
+    in property <QuickCard> card;
+    in property <length> inner-w: max(0px, root.width - 20px);
+    height: body.preferred-height + 16px;
+    background: root.card.ticked ? Theme.panel-alt : Theme.card;
+    border-width: Theme.hairline;
+    border-color: root.card.ticked ? Theme.accent : Theme.line-strong;
+    border-radius: Theme.radius;
+    accessible-role: groupbox;
+    accessible-label: @tr("Template {}", root.card.title);   // the tick inside carries the title itself
+    body := VerticalLayout {
+        x: 10px;
+        y: 8px;
+        width: root.inner-w;
+        spacing: 4px;
+        alignment: start;
+        if root.card.kind != 1 : Tick {
+            label: root.card.title;
+            on: root.card.ticked;
+            row-h: Theme.key-xs-h;
+            toggled(v) => { PatchEvents.quick-tick(root.card.index, v); }
+        }
+        if root.card.kind == 1 : Note { wrap-w: root.inner-w; text: root.card.title; ink: Theme.fg; size: Theme.font-body; weight: Theme.weight-semibold; }
+        Note { wrap-w: root.inner-w; text: root.card.purpose; ink: Theme.fg-soft; }
+        Note { wrap-w: root.inner-w; text: root.card.category + "  ·  " + root.card.status-text; ink: root.card.kind == 1 ? Theme.chip-warn-fg : Theme.dim; }   // not-translated: two words of the model's and a separator
+        Note { wrap-w: root.inner-w; text: root.card.freq-text; ink: Theme.chip-warn-fg; mono: true; }
+        Note { wrap-w: root.inner-w; text: root.card.need-text; }
+        if root.card.ticked : Rectangle {
+            height: Theme.key-sm-h;
+            pick-cap := Caption {
+                x: 0px;
+                y: 0px;
+                width: min(self.preferred-width, parent.width / 3);
+                height: parent.height;
+                label: @tr("Radio");
+            }
+            DropKey {
+                x: pick-cap.width + 6px;
+                y: 0px;
+                width: max(120px, min(420px, parent.width - pick-cap.width - 6px));
+                value: root.card.radio-label;
+                label: @tr("Radio for {}", root.card.title);
+                items: root.card.radios;
+                selected: root.card.radio-index;
+                popup-min-w: 320px;
+                picked(i) => { PatchEvents.quick-radio(root.card.index, i); }
+            }
+        }
+        if root.card.ticked && root.card.radio-note != "" : Note { wrap-w: root.inner-w; text: root.card.radio-note; ink: Theme.chip-warn-fg; }
+        if root.card.ticked && root.card.not-offered != "" : Note { wrap-w: root.inner-w; text: root.card.not-offered; ink: Theme.muted; }
+        if root.card.kind == 1 : HorizontalLayout {
+            alignment: start;
+            Key {
+                xs: true;
+                label: @tr("GET");
+                accessible-label: @tr("GET {}", root.card.title);
+                tooltip: @tr("Open the plugin store at this plugin: its GET key fits it.");
+                clicked => { PatchEvents.quick-get(root.card.index); }
+            }
+        }
+        if root.card.kind == 2 : HorizontalLayout {
+            alignment: start;
+            Key {
+                xs: true;
+                danger: true;
+                label: root.card.delete-label;
+                clicked => { PatchEvents.quick-delete-template(root.card.index); }
+            }
+        }
+    }
+}
+
+// ONE WORKFLOW: its name (typed over to rename it), the radio it is on, whether it runs, and its own keys.
+component QuickFlowView inherits Rectangle {
+    in property <QuickFlow> flow;
+    in property <length> inner-w: max(0px, root.width - 20px);
+    height: body.preferred-height + 16px;
+    background: Theme.card;
+    border-width: Theme.hairline;
+    border-color: root.flow.running ? Theme.accent : Theme.line-strong;
+    border-radius: Theme.radius;
+    accessible-role: groupbox;
+    accessible-label: @tr("Workflow {}", root.flow.name);
+    body := VerticalLayout {
+        x: 10px;
+        y: 8px;
+        width: root.inner-w;
+        spacing: 4px;
+        alignment: start;
+        Rectangle {
+            height: Theme.field-h;
+            LineInput {
+                x: 0px;
+                y: 0px;
+                width: min(360px, parent.width);
+                value: root.flow.name;
+                name: @tr("Workflow name {}", root.flow.id);
+                committed(t) => { PatchEvents.flow-rename(root.flow.id, t); }
+            }
+        }
+        Note { wrap-w: root.inner-w; text: root.flow.radio-text; ink: Theme.fg-soft; }
+        Note { wrap-w: root.inner-w; text: root.flow.state-text; ink: root.flow.running ? Theme.chip-good-fg : Theme.dim; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 6px;
+            Key {
+                xs: true;
+                on: !root.flow.running;
+                danger: root.flow.running;
+                label: root.flow.run-label;
+                accessible-label: root.flow.run-label + " " + root.flow.name;   // not-translated: the key's own word and the workflow's name
+                clicked => { PatchEvents.flow-run(root.flow.id); }
+            }
+            Key {
+                xs: true;
+                label: @tr("SAVE TO MY TEMPLATES");
+                clicked => { PatchEvents.flow-save-template(root.flow.id); }
+            }
+            Key {
+                xs: true;
+                danger: true;
+                label: root.flow.remove-label;
+                clicked => { PatchEvents.flow-remove(root.flow.id); }
+            }
+        }
+    }
+}
+
+// THE GALLERY, over the whole Patch page: the templates (search, category, the cards, PLACE) or the workflows of this patch.
+component QuickStartPanel inherits Rectangle {
+    in property <QuickModel> model;
+    property <length> pad: 10px;
+    property <length> iw: max(0px, root.width - 2 * root.pad);
+    property <bool> templates: root.model.tab == 0;
+    property <length> head-h: tabs.height;
+    property <length> search-y: root.pad + root.head-h + 8px;
+    property <length> chips-y: root.search-y + (root.templates ? Theme.field-h + 6px : 0px);
+    property <int> chip-rows: root.model.categories.length == 0 ? 0 : chip-flow.last-row + 1;
+    property <length> chips-h: root.templates ? root.chip-rows * (Theme.key-xs-h + 4px) : 0px;
+    property <length> hint-y: root.chips-y + root.chips-h;
+    property <bool> hinted: root.templates && root.model.store-hint != "";
+    property <length> hint-h: root.hinted ? max(hint.height, Theme.key-xs-h) + 6px : 0px;
+    property <length> list-y: root.hint-y + root.hint-h;
+    property <length> note-h: root.model.note != "" ? foot-note.height + 6px : 0px;
+    property <length> foot-h: root.templates ? Theme.key-h + root.pad : root.pad;
+    property <length> list-h: max(40px, root.height - root.list-y - root.note-h - root.foot-h);
+
+    background: Theme.panel;
+    clip: true;
+    accessible-role: groupbox;
+    accessible-label: @tr("QUICK START");
+    // every press stops here: the canvas under the gallery hears none
+    TouchArea { }
+
+    tabs := SegGroup {
+        x: root.pad;
+        y: root.pad;
+        small: true;
+        SegKey { small: true; label: @tr("TEMPLATES"); on: root.templates; clicked => { PatchEvents.quick-tab(0); } }
+        SegKey { small: true; label: root.model.workflows-tab-label; on: !root.templates; clicked => { PatchEvents.quick-tab(1); } }
+    }
+    close := Key {
+        x: root.width - root.pad - self.width;
+        y: root.pad;
+        width: self.preferred-width;
+        small: true;
+        label: @tr("CLOSE");
+        accessible-label: @tr("CLOSE QUICK START");
+        clicked => { PatchEvents.quick-close(); }
+    }
+
+    if root.templates : LineInput {
+        x: root.pad;
+        y: root.search-y;
+        width: min(360px, root.iw);
+        value: root.model.search;
+        name: @tr("Search templates");
+        placeholder: @tr("Search templates");
+        edited(t) => { PatchEvents.quick-search(t); }
+    }
+    chip-flow := FlowPlacer {
+        avail: root.iw;
+        pad: 20px;
+        items: root.model.chip-keys;
+    }
+    for c[i] in root.model.categories : Key {
+        visible: root.templates && i < 64;
+        x: root.pad + chip-flow.x-of(i);
+        y: root.chips-y + chip-flow.r-of(i) * (Theme.key-xs-h + 4px);
+        width: chip-flow.w-of(i);
+        min-width: 0px;
+        xs: true;
+        min-w: 0px;
+        label: c.label;
+        on: c.active;
+        clicked => { PatchEvents.quick-category(i); }
+    }
+    hint := Note {
+        visible: root.hinted;
+        x: root.pad;
+        y: root.hint-y + 3px;
+        wrap-w: max(120px, root.iw - store-key.width - 8px);
+        text: root.hinted ? root.model.store-hint : "";
+    }
+    store-key := Key {
+        visible: root.hinted;
+        x: root.width - root.pad - self.width;
+        y: root.hint-y;
+        width: self.preferred-width;
+        xs: true;
+        label: @tr("OPEN PLUGIN STORE");
+        clicked => { PatchEvents.quick-open-store(); }
+    }
+
+    if root.templates : Scroller {
+        x: root.pad;
+        y: root.list-y;
+        width: root.iw;
+        height: root.list-h;
+        content-height: cards.preferred-height;
+        cards := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: parent.width - 10px;
+            spacing: 6px;
+            alignment: start;
+            for c in root.model.cards : QuickCardView { card: c; width: parent.width; }
+            if root.model.cards.length == 0 : Note { wrap-w: root.iw - 20px; text: root.model.empty-text; }
+        }
+    }
+    if !root.templates : Scroller {
+        x: root.pad;
+        y: root.list-y;
+        width: root.iw;
+        height: root.list-h;
+        content-height: flows.preferred-height;
+        flows := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: parent.width - 10px;
+            spacing: 6px;
+            alignment: start;
+            for f in root.model.flows : QuickFlowView { flow: f; width: parent.width; }
+            if root.model.flows.length == 0 : Note { wrap-w: root.iw - 20px; text: root.model.flows-empty-text; }
+            if root.model.flows.length > 0 : Note { wrap-w: root.iw - 20px; text: @tr("PRESETS saves the whole patch, every workflow with it, under one name."); }
+        }
+    }
+
+    foot-note := Note {
+        x: root.pad;
+        y: root.list-y + root.list-h + 6px;
+        wrap-w: root.iw;
+        text: root.model.note;
+        ink: root.model.note-good ? Theme.chip-good-fg : Theme.chip-warn-fg;
+    }
+    if root.templates : Key {
+        x: root.width - root.pad - self.width;
+        y: root.height - Theme.key-h - root.pad / 2;
+        width: self.preferred-width;
+        min-w: 120px;
+        on: root.model.place-enabled;
+        enabled: root.model.place-enabled;
+        label: root.model.place-label;
+        accessible-label: @tr("PLACE TICKED TEMPLATES");
+        clicked => { PatchEvents.quick-place(); }
+    }
+}
+
+// THE EMPTY PATCH'S INVITATION: low on the canvas, clear of the starter radio and of the view keys.
+component QuickInvite inherits Rectangle {
+    in property <QuickModel> model;
+    property <length> iw: max(0px, root.width - 20px);
+    height: col.preferred-height + 20px;
+    background: Theme.panel;
+    border-width: Theme.hairline;
+    border-color: Theme.line-strong;
+    border-radius: Theme.radius-panel;
+    accessible-role: groupbox;
+    accessible-label: @tr("QUICK START INVITATION");
+    TouchArea { }
+    col := VerticalLayout {
+        x: 10px;
+        y: 10px;
+        width: root.iw;
+        spacing: 6px;
+        alignment: start;
+        Note { wrap-w: root.iw; text: root.model.invite-text; ink: Theme.fg; size: Theme.font-body; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 6px;
+            Key { small: true; on: true; label: @tr("OPEN QUICK START"); clicked => { PatchEvents.quick-open(); } }
+            Key { small: true; label: @tr("NOT NOW"); clicked => { PatchEvents.quick-invite-dismiss(); } }
+        }
+    }
+}
+
 export component PatchPage inherits Rectangle {
     in property <PatchModel> model;
     in property <CanvasModel> canvas;
@@ -2114,6 +2455,7 @@ export component PatchPage inherits Rectangle {
         decoder-pressed(a) => { root.decoder-pressed(a); }
         blueprints-opened => { root.blueprints-opened(); }
         blueprint-picked(a) => { root.blueprint-picked(a); }
+        quick-clicked => { if (root.model.quick.open) { PatchEvents.quick-close(); } else { PatchEvents.quick-open(); } }
     }
     Rectangle {
         x: 0px;
@@ -2167,6 +2509,21 @@ export component PatchPage inherits Rectangle {
         inspector-sink(a) => { root.inspector-sink(a); }
         inspector-size(a) => { root.inspector-size(a); }
         inspector-remove => { root.inspector-remove(); }
+    }
+    if root.model.quick.invite : QuickInvite {
+        width: min(420px, root.canvas-w - 20px);
+        x: root.canvas-ox + (root.canvas-w - self.width) / 2;
+        y: max(root.canvas-oy + 150px, root.height - self.height - 56px);
+        model: root.model.quick;
+    }
+    // from the parts row down: the transport (and the QUICK START key that closes it) stays in reach, and the gallery has the room under it whatever height
+    // the decoder keys have given the band
+    if root.model.quick.open : QuickStartPanel {
+        x: 0px;
+        y: root.parts-y;
+        width: root.width;
+        height: max(0px, root.height - root.parts-y);
+        model: root.model.quick;
     }
 }
 

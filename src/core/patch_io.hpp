@@ -70,6 +70,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "core/patch_graph.hpp"
 
@@ -80,6 +81,8 @@ inline constexpr int kPatchFormat = 6;
 // wire-a second pass: format 7 adds a bypass flag and a settings token to every node line. A document is written as format 7 ONLY when a node needs it (a bypassed node, a node's own settings, one of the four
 // node kinds added in the second pass); every other patch is written as format 6, byte for byte as before, so a patch made without the new features still opens in the previous version.
 inline constexpr int kPatchFormatNodes = 7;
+// A workflow's line:  flow <id> <on 0|1> <count> <node id>... <name to end of line>
+inline constexpr const char* kFlowWord = "flow";
 
 // The largest size a loaded node may claim. A hand-edited or corrupt file can
 // say anything, and a node 10^9 units wide covers the whole canvas and every
@@ -214,6 +217,18 @@ inline std::string serialise(const Graph& g, float panX, float panY, float zoom)
     for (const Wire& w : g.wires()) {
         o << "wire " << w.from << ' ' << w.fromPort << ' ' << w.to << ' ' << w.toPort << '\n';
     }
+    // THE WORKFLOWS, as lines of their own after the wires: an older build skips a line it does not know (see parse), so it loses the grouping and
+    // keeps every part and wire - which is why this is not a new format number. A patch with no workflow is written byte for byte as before.
+    for (const Workflow& f : g.flows()) {
+        std::size_t members = 0;
+        for (const Node& n : g.nodes()) { members += n.flow == f.id ? 1u : 0u; }
+        if (members == 0) { continue; }
+        o << kFlowWord << ' ' << f.id << ' ' << (f.on ? 1 : 0) << ' ' << members;
+        for (const Node& n : g.nodes()) {
+            if (n.flow == f.id) { o << ' ' << n.id; }
+        }
+        o << ' ' << sanitiseName(f.name) << '\n';
+    }
     return o.str();
 }
 
@@ -240,6 +255,7 @@ inline LoadResult parse(const std::string& text, Ids ids = Ids::Remap) {
 
     // File id -> the id the graph actually handed out.
     std::map<NodeId, NodeId> remap;
+    std::vector<std::string> flowLines;
 
     while (std::getline(in, line)) {
         std::istringstream s(line);
@@ -403,8 +419,44 @@ inline LoadResult parse(const std::string& text, Ids ids = Ids::Remap) {
             continue;
         }
 
+        if (what == kFlowWord) {
+            flowLines.push_back(line);   // applied once every node is in: a member may be named before its line is read
+            continue;
+        }
+
         // Anything else belongs to a format this build does not know. Skipped,
         // not counted: it is not a dropped item, it is a line from the future.
+    }
+    for (const std::string& flowLine : flowLines) {
+        std::istringstream s(flowLine);
+        std::string what;
+        unsigned long id = 0, count = 0;
+        int on = 1;
+        if (!(s >> what >> id >> on >> count) || id == 0 || id > std::numeric_limits<FlowId>::max() || count == 0 ||
+            count > r.graph.nodes().size()) {
+            ++r.dropped;
+            continue;
+        }
+        std::vector<NodeId> members;
+        bool readable = true;
+        for (unsigned long k = 0; k < count && readable; ++k) {
+            unsigned long member = 0;
+            if (!(s >> member)) {
+                readable = false;
+                break;
+            }
+            const auto at = remap.find(static_cast<NodeId>(member));
+            const Node* n = at == remap.end() ? nullptr : r.graph.find(at->second);
+            if (n != nullptr && n->kind != NodeKind::Radio && n->flow == kNoFlow) { members.push_back(n->id); }
+        }
+        std::string name;
+        if (readable) {
+            std::getline(s, name);
+            if (!name.empty() && name.front() == ' ') { name.erase(0, 1); }
+        }
+        if (!readable || members.size() != count) { ++r.dropped; }
+        if (!readable || members.empty() || !r.graph.addFlowAs(static_cast<FlowId>(id), name, on != 0)) { continue; }
+        for (const NodeId member : members) { r.graph.setFlow(member, static_cast<FlowId>(id)); }
     }
     return r;
 }
