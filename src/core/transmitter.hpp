@@ -485,6 +485,20 @@ public:
     // called by the destructor.
     void stop();
 
+    // --- the PC going to sleep (lane E14, 2026-11-30) ------------------------
+    //
+    // A SLEEP ENDS EVERY KEY, AND IT DOES SO BEFORE THE NOTICE IS ANSWERED: shipped 0.99.117 watched only the wake, so a PC could go to sleep with the
+    // radio keyed. cutForSleep() is called on the operating system's own callback thread (any thread is safe): when it returns the sink has been stopped.
+    // From then on nothing keys until the PC has said it is awake (sleepOver()) AND the thread that applies the key rules has seen the cut
+    // (takeSleepCut()), so that no key the rules still hold comes back by itself.
+    void cutForSleep();
+    void sleepOver();
+    // The control pass's: true once for each cutForSleep() it has not yet seen.
+    bool takeSleepCut();
+    // Asleep, or a cut the control pass has not taken yet. Any thread.
+    bool sleeping() const;
+    static const char* sleepReason();   // translated
+
     // --- what happened -------------------------------------------------------
 
     // Blocks of modulation actually handed to the radio since the last key
@@ -588,6 +602,8 @@ private:
     // tidies up the first without wiping a key asked for since.
     std::atomic<bool> endedReleased_{false};
     std::atomic<bool> transmitting_{false};
+    std::atomic<bool> asleep_{false};
+    std::atomic<bool> sleepCutPending_{false};
     std::atomic<bool> pttHeld_{false};
     std::atomic<bool> latched_{false};
     // The plugin's key, when its carrier began (for the cap), and the fault latch.

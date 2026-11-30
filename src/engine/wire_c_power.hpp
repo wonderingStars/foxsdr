@@ -72,6 +72,8 @@ public:
     PerfFacts perf() const;
     std::uint64_t perfVersion() const { return perfVersion_.load(std::memory_order_relaxed); }
 
+    // WHAT MUST HAPPEN INSIDE THE NOTICE ITSELF (sys_resume_watch.hpp setImmediate): set before startResumeWatch().
+    void setPowerNotice(std::function<void(cascade::core::sys::PowerEvent)> notice) { notice_ = std::move(notice); }
     // RESUME: starts the watcher once (idempotent); takeResume() is true once for each action that fired.
     void startResumeWatch();
     bool takeResume();
@@ -101,6 +103,7 @@ private:
     bool stopping_ = false;
     std::thread sampler_;
 
+    std::function<void(cascade::core::sys::PowerEvent)> notice_;
     std::unique_ptr<cascade::core::sys::ResumeWatcher> resumeWatch_;
     std::atomic<bool> resumeFlag_{false};
     std::atomic<std::uint64_t> resumes_{0};

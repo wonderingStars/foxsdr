@@ -2671,6 +2671,12 @@ void ApiHostImpl::txPass() {
         engine_.txPluginEnd("a fault stopped the engine");   // (a plugin's key and window too: stub campaign B13)
     }
     lastPassFaulted_ = faulted;
+    // THE PC WENT TO SLEEP (lane E14, 2026-11-30): the sink was stopped on the notice's own thread (Transmitter::cutForSleep); here the rules let go of
+    // what they still hold, BEFORE anything below can drive the transmitter from them. Taking the cut is also what lets keys be made again once awake.
+    if (tx.takeSleepCut()) {
+        rules_.endKeyNeedingRelease(cascade::core::Transmitter::sleepReason(), now);
+        engine_.txPluginEnd(cascade::core::Transmitter::sleepReason());
+    }
     rules_.tick(now, sessionsView_);
     // Drive: the latch and a local PTT's hold are levels; a remote PTT's hold
     // was bought when it was applied (keyRemote) and is dropped here the
@@ -2711,7 +2717,12 @@ void ApiHostImpl::txPass() {
             const std::string err = tx.lastError();
             why = err.empty() ? std::string("the transmitter stopped on its own") : "the radio would not key: " + err;
         }
-        rules_.endKey(why, now);
+        // (A key the sleep took, or one pressed into it, is not one a still-held PTT may resume.)
+        if (tx.sleeping() || why == cascade::core::Transmitter::sleepReason()) {
+            rules_.endKeyNeedingRelease(why, now);
+        } else {
+            rules_.endKey(why, now);
+        }
     }
     keyOwner_.store(rules_.keyOwner(), std::memory_order_relaxed);
     for (const std::string& why : rules_.takeUnkeyEvents()) {

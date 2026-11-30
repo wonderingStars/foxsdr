@@ -89,6 +89,15 @@ void TxKeyRules::endKey(const std::string& why, std::int64_t now) {
     if (keyOwner_ != 0) { unkey(why, now); }
 }
 
+void TxKeyRules::endKeyNeedingRelease(const std::string& why, std::int64_t now) {
+    if (keyOwner_ == 0) { return; }
+    if (holdUntilMs_ != 0) {
+        pttMustRelease_.insert(keyOwner_);
+        pttMustReleaseWhy_ = why;
+    }
+    unkey(why, now);
+}
+
 // RULE 5: the consent lapses, and a remote key goes with it.
 void TxKeyRules::disarmRemote(const std::string& why, std::int64_t now) {
     if (remoteArmedBy_ == 0) { return; }

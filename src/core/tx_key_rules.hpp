@@ -128,6 +128,9 @@ public:
     // letting go by itself: opens the key if anyone holds it (and marks a
     // latch's principal). A no-op with no key held.
     void endKey(const std::string& why, std::int64_t now);
+    // The same, for an end a held PTT must not simply resume from (the PC going to sleep): a PTT that was held is refused until its session has LET GO,
+    // as after rule 9's time-out. (A latch is marked, as by any engine-side end.)
+    void endKeyNeedingRelease(const std::string& why, std::int64_t now);
     // A session closed or detached (before the pass applies anything): its
     // key and its consent go, its own exemptions go.
     void sessionGone(std::uint64_t session, bool detached, std::int64_t now);

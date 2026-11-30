@@ -492,6 +492,26 @@ bool Transmitter::transmitting() const {
     return transmitting_.load(std::memory_order_relaxed);
 }
 
+const char* Transmitter::sleepReason() { return cascade::i18n::tr("the PC went to sleep, so transmitting stopped"); }
+
+void Transmitter::cutForSleep() {
+    // THE FLAGS FIRST, then the lock: a key-down that is under way holds stateMutex_, so either it sees these and refuses, or it finishes and the cut below
+    // takes it down. Both are seq_cst (the default) for that reason.
+    asleep_.store(true);
+    sleepCutPending_.store(true);
+    std::lock_guard<std::mutex> lk(stateMutex_);
+    if (transmitting_.load(std::memory_order_relaxed)) {
+        diagLogf("tx: the PC is going to sleep - the key is released");
+        cutCarrierLocked(sleepReason());
+    }
+}
+
+void Transmitter::sleepOver() { asleep_.store(false); }
+
+bool Transmitter::takeSleepCut() { return sleepCutPending_.exchange(false); }
+
+bool Transmitter::sleeping() const { return asleep_.load() || sleepCutPending_.load(); }
+
 std::uint64_t Transmitter::blocksSent() const { return blocks_.load(std::memory_order_relaxed); }
 std::uint64_t Transmitter::blocksShort() const {
     return shortBlocks_.load(std::memory_order_relaxed);
@@ -711,6 +731,16 @@ bool Transmitter::keyDownLocked() {
     {
         std::lock_guard<std::mutex> lk(errorMutex_);
         autoUnkeyReason_.clear();
+    }
+    // NOTHING KEYS INTO A SLEEP, nor after one until the key rules have let go of what they held (cutForSleep).
+    if (sleeping()) {
+        const char* why = sleepReason();
+        {
+            std::lock_guard<std::mutex> lk(errorMutex_);
+            autoUnkeyReason_ = why;
+        }
+        if (pluginKey_.load(std::memory_order_relaxed)) { cutPluginKey(why); }
+        return false;
     }
     if (sink_->faulted()) {
         setError(sink_->lastError());

@@ -17,9 +17,11 @@
 
 #include "check.hpp"
 #include "core/app_commands.hpp"
+#include "core/sys_resume_watch.hpp"
 #include "core/transmitter.hpp"
 #include "engine/engine.hpp"
 #include "engine/fox_engine_api.hpp"
+#include "engine/wire_c.hpp"
 #include "engine_api_test_env.hpp"
 #include "engine_client.hpp"
 #include "foxsdr_api.h"
@@ -106,6 +108,9 @@ std::unique_ptr<cascade::source::IqSink> makeLedger() {
 namespace cascade::gui {
 struct AppWindowTestAccess {
     static void useLedger(Engine& e) { e.txSinkForTest_ = &makeLedger; }
+    // The sleep watcher is not registered with Windows here: the events are injected on the path the OS callback takes. No power state is touched.
+    static void noOsPowerNotices(Engine& e) { e.wireC().powerSeams.registerResumeWithOs = false; }
+    static void power(Engine& e, cascade::core::sys::PowerEvent ev) { e.wireC().power().injectPowerEvent(ev); }
     static cc::Transmitter& tx(Engine& e) { return e.transmitter_; }
 };
 }  // namespace cascade::gui
@@ -122,6 +127,7 @@ struct Rig {
         g_radio = nullptr;
         eng.configureApi("testHooks=1");
         eng.initialise();
+        Access::noOsPowerNotices(eng);
         eng.controlPass();
         Access::useLedger(eng);
         s = std::make_unique<testing::Session>(api(), eng.apiHandle(), FOXAPI_SESSION_LOCAL, kAllGrants);
@@ -276,6 +282,100 @@ void testRefusedPowerWhileKeyed() {
     (void)r.run(cmd(FOXAPI_OP_TX_LATCH, 0, 0));
 }
 
+// ---- D6: the PC going to sleep -----------------------------------------------------------------------------------------------------
+using cascade::core::sys::PowerEvent;
+
+// LATCH 0, the re-arm time, LATCH 1: an interface's latch key.
+std::int32_t latchAgain(Rig& r) {
+    (void)r.run(cmd(FOXAPI_OP_TX_LATCH, 0, 0));
+    const std::int64_t until = nowMs() + FOXAPI_LATCH_REARM_MS + 100;
+    while (nowMs() < until) { r.pass(); }
+    const std::int32_t st = r.run(cmd(FOXAPI_OP_TX_LATCH, 0, 1)).status();
+    r.pass(3);
+    return st;
+}
+
+void testSleepUnkeys() {
+    std::printf("  D6a: keyed when the PC goes to sleep: quiet before the notice is answered, and nothing keys again by itself\n");
+    Rig r;
+    CHECK_EQ(r.run(cmd(FOXAPI_OP_TX_LATCH, 0, 1)).status(), FOXAPI_OK);
+    r.pass(3);
+    CHECK(r.keyed());
+    CHECK(g_radio->running());
+    Access::power(r.eng, PowerEvent::Suspend);
+    // NO PASS HERE: when the notice's handler returns, the PC may stop. The radio must be quiet already.
+    if (g_radio->running()) { std::printf("    FAIL the radio is still keyed when the suspend notice has been answered\n"); }
+    CHECK(!g_radio->running());
+    const unsigned long long sent = g_radio->samples.load();
+    r.pass(8);
+    CHECK(g_radio->samples.load() == sent);
+    CHECK(!r.keyed());
+    CHECK(!Access::tx(r.eng).transmitting());
+    const std::string why = r.unkeyReason();
+    if (why.find("sleep") == std::string::npos) { std::printf("    FAIL the published reason is \"%s\"\n", why.c_str()); }
+    CHECK(why.find("the PC went to sleep") != std::string::npos);
+    // asleep (the machine has not said it is awake): a key press keys nothing
+    const int starts = g_radio->starts.load();
+    (void)latchAgain(r);
+    CHECK(!r.keyed());
+    CHECK_EQ(g_radio->starts.load(), starts);
+    // awake again: nothing comes back by itself...
+    Access::power(r.eng, PowerEvent::ResumeSuspend);
+    r.pass(20);
+    CHECK(!r.keyed());
+    CHECK_EQ(g_radio->starts.load(), starts);
+    // ...and a person's new press keys
+    CHECK_EQ(latchAgain(r), FOXAPI_OK);
+    CHECK(r.keyed());
+    CHECK_EQ(g_radio->starts.load(), starts + 1);
+    (void)r.run(cmd(FOXAPI_OP_TX_LATCH, 0, 0));
+}
+
+void testSleepWithAHeldPtt() {
+    std::printf("  D6a: a PTT still held across the sleep must be let go before it keys again\n");
+    Rig r;
+    CHECK_EQ(r.run(cmd(FOXAPI_OP_TX_PTT, 0, 1)).status(), FOXAPI_OK);
+    r.pass(3);
+    CHECK(r.keyed());
+    Access::power(r.eng, PowerEvent::Suspend);
+    CHECK(!g_radio->running());
+    const int starts = g_radio->starts.load();
+    for (int i = 0; i < 4; ++i) {
+        (void)r.run(cmd(FOXAPI_OP_TX_PTT, 0, 1));
+        r.pass(3);
+    }
+    CHECK(!r.keyed());
+    CHECK_EQ(g_radio->starts.load(), starts);
+    Access::power(r.eng, PowerEvent::ResumeAutomatic);
+    std::int32_t held = FOXAPI_OK;
+    for (int i = 0; i < 6; ++i) {
+        held = r.run(cmd(FOXAPI_OP_TX_PTT, 0, 1)).status();
+        r.pass(5);
+    }
+    if (r.keyed()) { std::printf("    FAIL a PTT held across the sleep keyed again after the wake\n"); }
+    CHECK(!r.keyed());
+    CHECK_EQ(held, FOXAPI_DENIED);
+    CHECK_EQ(g_radio->starts.load(), starts);
+    CHECK_EQ(r.run(cmd(FOXAPI_OP_TX_PTT, 0, 0)).status(), FOXAPI_OK);
+    CHECK_EQ(r.run(cmd(FOXAPI_OP_TX_PTT, 0, 1)).status(), FOXAPI_OK);
+    r.pass(3);
+    CHECK(r.keyed());
+    (void)r.run(cmd(FOXAPI_OP_TX_PTT, 0, 0));
+}
+
+void testSleepWithNothingKeyed() {
+    std::printf("  D6a: a sleep with nothing keyed takes nothing away\n");
+    Rig r;
+    Access::power(r.eng, PowerEvent::Suspend);
+    r.pass(3);
+    Access::power(r.eng, PowerEvent::ResumeSuspend);
+    r.pass(3);
+    CHECK_EQ(r.run(cmd(FOXAPI_OP_TX_LATCH, 0, 1)).status(), FOXAPI_OK);
+    r.pass(3);
+    CHECK(r.keyed());
+    (void)r.run(cmd(FOXAPI_OP_TX_LATCH, 0, 0));
+}
+
 }  // namespace
 
 int main() {
@@ -285,5 +385,8 @@ int main() {
     testPttTimeoutSetting();
     testHeldPttTimesOut();
     testRefusedPowerWhileKeyed();
+    testSleepUnkeys();
+    testSleepWithAHeldPtt();
+    testSleepWithNothingKeyed();
     return check::finish("test_engine_api_tx_limits");
 }

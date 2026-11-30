@@ -103,6 +103,7 @@ void Power::startResumeWatch() {
         resumeFlag_.store(true, std::memory_order_release);   // (the watcher's thread: an atomic only; the control pass acts)
         resumes_.fetch_add(1, std::memory_order_relaxed);
     });
+    if (notice_) { resumeWatch_->setImmediate(notice_); }
     if (!resumeWatch_->start(seams_.registerResumeWithOs)) {
         cascade::core::diagLogf("power: the wake-from-sleep notice could not be registered");   // (the thread still runs for the tests' injection)
     }
