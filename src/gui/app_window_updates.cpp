@@ -22,6 +22,7 @@
 #include <imgui.h>
 
 #include "core/diag_log.hpp"
+#include "core/health_events.hpp"
 #include "core/i18n.hpp"
 #include "core/package_identity.hpp"
 #include "core/store_update.hpp"
@@ -84,7 +85,11 @@ void AppWindow::startUpdateCheck() {
     const cascade::core::UpdateCheckDisposition disposition =
         cascade::core::updateCheckDisposition(cascade::core::runningInPackage(),
                                               updateCheckEnabled_);
-    if (disposition == cascade::core::UpdateCheckDisposition::OffByChoice) { return; }
+    if (disposition == cascade::core::UpdateCheckDisposition::OffByChoice) {
+        // Counted (behind both switches) so that "nobody was told" can be seen (0.99.118, core/health_events.hpp UpdateStep).
+        cascade::core::health::noteUpdateStep(cascade::core::health::UpdateStep::Off);
+        return;
+    }
     if (disposition == cascade::core::UpdateCheckDisposition::AskStore) {
         updateStarted_ = true;
         updatePending_ = true;
@@ -117,6 +122,7 @@ void AppWindow::startUpdateCheck() {
 
 void AppWindow::startStoreInstall() {
     if (storeInstallPending_ || storeInstall_.running()) { return; }
+    cascade::core::health::noteUpdateStep(cascade::core::health::UpdateStep::Install);
     storeInstallPending_ = true;
     storeInstallDone_ = false;
     storeInstallOutcome_ = cascade::core::StoreInstallOutcome{};
@@ -161,6 +167,8 @@ void AppWindow::pollUpdateAsync() {
             // OUR OWN SETUP MAY STILL BE OPEN (core/update_setup.hpp): the one the person started last time, behind this window. Looked for only when there
             // is an update to offer and the banner will say so - a copy the setup itself has just started is up to date and leaves it alone.
             if (update_.newer && !update_.offerWithdrawn && updateCheckEnabled_ && !updateDismissed_) {
+                // THE OFFER IS ON SCREEN from the next frame (drawUpdateBanner). Counted where the answer arrives, not on every drawn frame.
+                cascade::core::health::noteUpdateStep(cascade::core::health::UpdateStep::Shown);
                 (void)claimRunningSetup();
             } else {
                 updateSetup_.clear();
@@ -180,6 +188,9 @@ void AppWindow::pollUpdateAsync() {
         updatePending_ = false;
         if (storeChecked.ok) {
             storeUpdate_ = storeChecked;
+            if (storeUpdate_.updates > 0 && updateCheckEnabled_ && !updateDismissed_) {
+                cascade::core::health::noteUpdateStep(cascade::core::health::UpdateStep::Shown);
+            }
         } else {
             storeUpdate_ = cascade::core::StoreUpdateCheck{};
             updateError_ = storeChecked.error;
@@ -449,6 +460,7 @@ void AppWindow::drawUpdateBanner() {
         // cannot replace a binary that is still running.
         ImGui::TextWrapped(tr("Downloaded and verified."));
         if (ImGui::Button(trId("Install now and restart"), ImVec2(-FLT_MIN, 0.0f))) {
+            cascade::core::health::noteUpdateStep(cascade::core::health::UpdateStep::Install);
             if (claimRunningSetup()) {
                 // never a second setup beside the first
             } else if (launchInstaller(updateReadyPath_)) {
@@ -487,10 +499,14 @@ void AppWindow::drawUpdateBanner() {
     ImGui::TextWrapped(
         tr("There is no in-app updater for Linux yet - download it from foxsdr.com."));
     if (ImGui::Button(trId("Open foxsdr.com"), ImVec2(-FLT_MIN, 0.0f))) {
+        cascade::core::health::noteUpdateStep(cascade::core::health::UpdateStep::Download);   // here this key is how the update is downloaded
         shellOpen(cascade::core::kHomepageUrl);
     }
 #endif
-    if (ImGui::SmallButton(trId("Not now"))) { updateDismissed_ = true; }
+    if (ImGui::SmallButton(trId("Not now"))) {
+        updateDismissed_ = true;
+        cascade::core::health::noteUpdateStep(cascade::core::health::UpdateStep::NotNow);
+    }
     censusRect("update:notnow");
 
     if (!updateError_.empty()) {
@@ -587,7 +603,10 @@ void AppWindow::drawStoreUpdateBanner() {
                                     "the update installs."));
         ImGui::PopStyleColor();
     }
-    if (ImGui::SmallButton(trId("Not now"))) { updateDismissed_ = true; }
+    if (ImGui::SmallButton(trId("Not now"))) {
+        updateDismissed_ = true;
+        if (offered) { cascade::core::health::noteUpdateStep(cascade::core::health::UpdateStep::NotNow); }
+    }
     censusRect("update:notnow");
     ImGui::Separator();
 }
@@ -645,6 +664,7 @@ void AppWindow::drawUpdatesSection() {
         // Off means off immediately: a check already in flight is not waited
         // for, and none is started again this launch.
         if (!updateCheckEnabled_) {
+            cascade::core::health::noteUpdateStep(cascade::core::health::UpdateStep::Off);
             update_ = cascade::core::UpdateInfo{};
             storeUpdate_ = cascade::core::StoreUpdateCheck{};
             updateError_.clear();

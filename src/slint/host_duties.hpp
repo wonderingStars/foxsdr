@@ -407,6 +407,7 @@ private:
     void leaveRunningSetup();
     UpdateStage stageWithoutSetup() const;
     void refreshCard();
+    bool offerOnCard();   // the card on screen offers a newer version (not just a withdrawn notice): what the update-step counts are about
     void handBackSettings();
     bool sendHeldHalf();
 

@@ -7601,6 +7601,7 @@ void AppWindow::drawRailBankCurtain() {
 void AppWindow::startUpdateDownload() {
     if (updatePending_ || !update_.newer) { return; }
     if (claimRunningSetup()) { return; }   // it is the setup that is wanted, and a download over the .exe it runs from would fail
+    cascade::core::health::noteUpdateStep(cascade::core::health::UpdateStep::Download);
     updatePending_ = true;
     updateDownloading_ = true;
     updateError_.clear();

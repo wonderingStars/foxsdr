@@ -587,6 +587,7 @@ bool downloadUpdate(const UpdateInfo& info, std::string& outPath, std::string& e
     }
     outPath = dest.string();
     recordVerifiedInstaller(outPath, info.sha256);   // F1: what the launchers re-check and hold right before they start it
+    health::noteUpdateStep(health::UpdateStep::Verified);   // 0.99.118: the one place both windows' downloads end
     return true;
 }
 

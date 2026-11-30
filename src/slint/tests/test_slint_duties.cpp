@@ -29,7 +29,9 @@
 #include "core/breadcrumb.hpp"
 #include "core/config_halves.hpp"
 #include "core/diag_log.hpp"
+#include "core/health_events.hpp"
 #include "core/sentinel.hpp"
+#include "core/telemetry.hpp"
 #include "core/config_lock.hpp"
 #include "engine/engine_service.hpp"
 #include "engine/fox_engine_api.hpp"
@@ -652,6 +654,147 @@ int main() {
         h.updatePrimaryClicked();
         CHECK(countOf(win.calls, "downloadStart:9.9.9") == 1);
         CHECK(countOf(win.calls, opened) == 0);
+    }
+
+    // ---- WHICH STEPS OF AN UPDATE HAPPENED (0.99.118): counted by the new window's own duties into the real ledger, behind both switches ----
+    {
+        namespace health = cascade::core::health;
+        auto ledger = health::globalLedger();
+        const std::string id = core::newInstallId();
+        // The three switch states a person can be in, and the one that never had reporting on.
+        enum class Gate { BothOn, UsageOff, DiagnosticsOff };
+        const auto arm = [&](Gate gate) {
+            ledger->reset();
+            if (gate == Gate::UsageOff) {
+                ledger->disarm();
+                return;
+            }
+            ledger->arm("", id, false);   // memory only: no file
+            ledger->setAllowed(gate == Gate::BothOn);
+        };
+        const auto offer = [](FakeWorld& w, HostDuties& d, const DutyStart& s, bool updatesTick = true) {
+            w.facts["fact.config.interface"] = interfaceDoc(true, updatesTick);
+            d.start(s);
+            w.checkOutcome.ok = true;
+            w.checkOutcome.info = newerInfo();
+            w.checkReady = updatesTick;
+            d.poll({});
+        };
+        // download, then install: the two presses, on a Windows copy
+        const auto walk = [&](core::health::Counts& afterOffer, core::health::Counts& afterDownload, core::health::Counts& afterInstall) {
+            FakeWorld w;
+            HostDuties d(w, [] {});
+            offer(w, d, interactive());
+            afterOffer = ledger->counts();
+            d.updatePrimaryClicked();   // Download
+            afterDownload = ledger->counts();
+            w.downloadReady = true;
+            w.downloadOutcome.ok = true;
+            w.downloadOutcome.path = "C:\\t\\foxsdr-setup-9.9.9.exe";
+            d.poll({});
+            d.updatePrimaryClicked();   // Install now and restart
+            afterInstall = ledger->counts();
+            CHECK(countOf(w.calls, "installerStart:C:\\t\\foxsdr-setup-9.9.9.exe") == 1);   // the flow itself is the same whatever the switches say
+        };
+        core::health::Counts a, b, c;
+        arm(Gate::BothOn);
+        walk(a, b, c);
+        CHECK((a == core::health::Counts{{"upd_step.shown", 1}}));
+        CHECK((b == core::health::Counts{{"upd_step.shown", 1}, {"upd_step.download", 1}}));
+        CHECK((c == core::health::Counts{{"upd_step.shown", 1}, {"upd_step.download", 1}, {"upd_step.install", 1}}));   // "verified" is core::downloadUpdate's
+
+        // USAGE REPORTING OFF: nothing at all, and nothing a record could carry
+        arm(Gate::UsageOff);
+        walk(a, b, c);
+        CHECK(a.empty() && b.empty() && c.empty());
+        CHECK(ledger->encoded().empty() && ledger->priorCounts().empty());
+        // DIAGNOSTICS OFF: the same
+        arm(Gate::DiagnosticsOff);
+        walk(a, b, c);
+        CHECK(a.empty() && b.empty() && c.empty());
+        CHECK(ledger->encoded().empty());
+
+        // NOT NOW on an offer
+        for (const Gate gate : {Gate::BothOn, Gate::UsageOff, Gate::DiagnosticsOff}) {
+            arm(gate);
+            FakeWorld w;
+            HostDuties d(w, [] {});
+            offer(w, d, interactive());
+            d.updateDismissed();
+            CHECK((ledger->counts() == (gate == Gate::BothOn ? core::health::Counts{{"upd_step.shown", 1}, {"upd_step.notnow", 1}} : core::health::Counts{})));
+        }
+
+        // NO OFFER, NO STEP: a copy that is up to date, and a withdrawn copy with nothing to offer - its "Not now" puts a notice away, not an update
+        arm(Gate::BothOn);
+        {
+            FakeWorld w;
+            HostDuties d(w, [] {});
+            w.facts["fact.config.interface"] = interfaceDoc(true, true);
+            d.start(interactive());
+            w.checkOutcome.ok = true;
+            w.checkOutcome.info = newerInfo();
+            w.checkOutcome.info.newer = false;
+            w.checkOutcome.info.runningWithdrawn = true;
+            w.checkReady = true;
+            d.poll({});
+            CHECK(d.card().shown);
+            d.updatePrimaryClicked();
+            d.updateDismissed();
+        }
+        CHECK(ledger->counts().empty());
+
+        // THE UPDATES TICK IS OFF: said at the start, and when it is switched off during a session; never while it is on
+        for (const Gate gate : {Gate::BothOn, Gate::UsageOff, Gate::DiagnosticsOff}) {
+            arm(gate);
+            FakeWorld w;
+            HostDuties d(w, [] {});
+            offer(w, d, interactive(), false);
+            CHECK((ledger->counts() == (gate == Gate::BothOn ? core::health::Counts{{"upd_step.off", 1}} : core::health::Counts{})));
+        }
+        arm(Gate::BothOn);
+        {
+            FakeWorld w;
+            HostDuties d(w, [] {});
+            offer(w, d, interactive());
+            CHECK(ledger->counts().count("upd_step.off") == 0);
+            core::AppConfig half = d.interfaceHalf();
+            half.updateCheckEnabled = false;
+            (void)d.saveInterfaceHalf(half);
+            d.updateSettingChanged();
+            CHECK((ledger->counts() == core::health::Counts{{"upd_step.shown", 1}, {"upd_step.off", 1}}));
+        }
+
+        // LINUX: the key that opens the download page is that copy's Download press
+        arm(Gate::BothOn);
+        {
+            FakeWorld w;
+            HostDuties d(w, [] {});
+            DutyStart s = interactive();
+            s.installerHere = false;
+            offer(w, d, s);
+            d.updatePrimaryClicked();
+            CHECK((ledger->counts() == core::health::Counts{{"upd_step.shown", 1}, {"upd_step.download", 1}}));
+        }
+
+        // A STORE COPY: its banner, its Install key, its Not now
+        arm(Gate::BothOn);
+        {
+            FakeWorld w;
+            w.packaged = true;
+            HostDuties d(w, [] {});
+            w.facts["fact.config.interface"] = interfaceDoc(true, true);
+            d.start(interactive());
+            w.storeCheckReady = true;
+            w.storeCheckOutcome.ok = true;
+            w.storeCheckOutcome.updates = 1;
+            d.poll({});
+            CHECK((ledger->counts() == core::health::Counts{{"upd_step.shown", 1}}));
+            d.updatePrimaryClicked();
+            CHECK(countOf(w.calls, "storeInstallStart") == 1);
+            d.updateDismissed();
+            CHECK((ledger->counts() == core::health::Counts{{"upd_step.shown", 1}, {"upd_step.install", 1}, {"upd_step.notnow", 1}}));
+        }
+        ledger->reset();
     }
 
     // ---- the real world's opener: https only, through the seam (no test starts a browser) ----

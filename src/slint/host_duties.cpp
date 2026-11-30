@@ -457,6 +457,10 @@ void HostDuties::start(const DutyStart& s) {
     // switch with the minidump off ("a dump is process memory and is never armed on a guess"); this adds the user's minidump choice.
     w_.applyDiagnosticsSwitches(iface_.diagnosticsEnabled, iface_.diagnosticsMinidump);
 
+    // WHICH STEPS OF AN UPDATE HAPPEN (0.99.118, core/health_events.hpp UpdateStep; counted only behind both switches): the first is that nobody will be told
+    // of a newer version, because the tick is off. A copy without the settings lock keeps everything off and says nothing.
+    if (!secondCopy_ && !iface_.updateCheckEnabled) { core::health::noteUpdateStep(core::health::UpdateStep::Off); }
+
     // THE UPDATE CHECK, once (app_window.cpp ~1405).
     const bool canned = w_.manifestSeam();
     const UpdatePlan plan = updatePlanFor(bounded, canned, w_.inPackage(), iface_.updateCheckEnabled && !secondCopy_, w_.storeSeam());
@@ -568,6 +572,7 @@ void HostDuties::startStoreCheck() {
 
 void HostDuties::startStoreInstall() {
     if (storeInstallPending_ || !store_.ok || store_.updates <= 0) { return; }
+    core::health::noteUpdateStep(core::health::UpdateStep::Install);
     storeInstallPending_ = true;
     storeInstallDone_ = false;
     storeOutcome_ = core::StoreInstallOutcome{};
@@ -705,6 +710,7 @@ void HostDuties::leaveRunningSetup() {
 void HostDuties::startDownload() {
     if (updatePending_ || !update_.newer || update_.offerWithdrawn) { return; }   // a withdrawn release is never downloaded
     if (claimRunningSetup()) { return; }   // it is the setup that is wanted, and a download over the .exe it runs from would fail
+    core::health::noteUpdateStep(core::health::UpdateStep::Download);
     updatePending_ = true;
     stage_ = UpdateStage::Downloading;
     progress_ = 0.f;
@@ -716,6 +722,7 @@ void HostDuties::startDownload() {
 
 void HostDuties::startInstaller() {
     if (readyPath_.empty()) { return; }
+    core::health::noteUpdateStep(core::health::UpdateStep::Install);   // the press, whether or not a setup is found already open
     if (claimRunningSetup()) { return; }   // never a second setup beside the first
     stage_ = UpdateStage::Installing;
     updateError_.clear();
@@ -734,6 +741,7 @@ void HostDuties::updatePrimaryClicked() {
         // NO INSTALLER ON THIS PLATFORM: the key says "Open foxsdr.com" and it does that, as the classic window's does (gui/app_window_updates.cpp). Until
         // 0.99.118 the press only wrote a log line. A bounded run opens nothing (SystemPublisher::openUrl's rule). The diagnostics line carries no address.
         if (card_.primary.empty()) { return; }   // a withdrawn copy with nothing to offer shows no key
+        core::health::noteUpdateStep(core::health::UpdateStep::Download);   // here this key is how the update is downloaded
         const std::string address = core::kHomepageUrl;
         if (cfg_.frames >= 0) {
             w_.say("update: bounded run - not opening " + address);
@@ -757,7 +765,13 @@ void HostDuties::updatePrimaryClicked() {
     // Downloading and Installing have no key to press: the bar and the launch answer on their own.
 }
 
+bool HostDuties::offerOnCard() {
+    if (!card_.shown) { return false; }
+    return w_.inPackage() ? store_.ok && store_.updates > 0 : update_.newer && !update_.offerWithdrawn;
+}
+
 void HostDuties::updateDismissed() {
+    if (offerOnCard()) { core::health::noteUpdateStep(core::health::UpdateStep::NotNow); }   // not for a withdrawn notice with nothing to offer
     updateDismissed_ = true;     // "Not now" hides it until the next launch
     refreshCard();
 }
@@ -783,6 +797,7 @@ void HostDuties::refreshCard() {
     if (!(next == card_)) {
         card_ = std::move(next);
         cardChanged_ = true;
+        if (offerOnCard()) { core::health::noteUpdateStep(core::health::UpdateStep::Shown); }   // once a session (the ledger's rule)
     }
     TeamMessageModel team = teamMessageFor(iface_.updateCheckEnabled, v.packaged, update_.messages, iface_.messagesSeen);
     if (!(team == team_)) {
@@ -936,6 +951,7 @@ void HostDuties::diagnosticsChanged() {
 
 void HostDuties::updateSettingChanged() {
     if (!iface_.updateCheckEnabled || secondCopy_) {
+        if (!secondCopy_) { core::health::noteUpdateStep(core::health::UpdateStep::Off); }
         // Off means off immediately: the answer is discarded, and none is asked for again this launch.
         update_ = core::UpdateInfo{};
         store_ = core::StoreUpdateCheck{};

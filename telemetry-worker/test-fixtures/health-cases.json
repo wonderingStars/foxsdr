@@ -78,5 +78,10 @@
     "name": "a zero or a non-number count is not a count",
     "input": "slow.rail.250ms=0,slow.rail.1s=x,recovered.audio=0,slow.rail.5s=1",
     "expected": "slow.rail.5s=1"
+  },
+  {
+    "name": "update steps: after the failures, before slow, only the six words",
+    "input": "slow.rail.250ms=1,upd_step.off=1,upd_step.shown=1,upd_step.offered=3,upd_dl=1,upd_step.0.99.118=1",
+    "expected": "upd_dl=1,upd_step.shown=1,upd_step.off=1,slow.rail.250ms=1"
   }
 ]

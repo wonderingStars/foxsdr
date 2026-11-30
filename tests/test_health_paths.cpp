@@ -791,17 +791,55 @@ void testUpdateDownloadsThatFailAreCounted() {
     CHECK(!cascade::core::downloadUpdate(hostile, path, err));
     EXPECT_COUNTS(g, (Counts{{"upd_verify", 1}, {"upd_dl", 1}}));
 
-    // A download that matches counts nothing.
+    // A download that matches counts no failure - and, since 0.99.118, the step "verified": it finished and hashed to the published digest. None of the
+    // failures above counted that step.
     s->fail = false;
     s->error.clear();
     s->body = payload;
     CHECK(cascade::core::downloadUpdate(info, path, err));
     CHECK(!path.empty());
-    EXPECT_COUNTS(g, (Counts{{"upd_verify", 1}, {"upd_dl", 1}}));
+    EXPECT_COUNTS(g, (Counts{{"upd_verify", 1}, {"upd_dl", 1}, {"upd_step.verified", 1}}));
     std::error_code ec;
     fs::remove(path, ec);
     PluginRepo::setTransportForTest(nullptr);
     g->reset();
+}
+
+// WHICH STEPS OF AN UPDATE HAPPENED (0.99.118): each step is counted where it happens, in both windows, and nowhere else. "verified" is also driven above
+// through the real download, the new window's steps through its real duties (src/slint/tests/test_slint_duties.cpp), and the classic window's "shown" and
+// "off" through the real program (test_health_app.cpp); its pressed keys are held here only.
+void testEachUpdateStepIsCountedOnlyWhereItHappens() {
+    const fs::path root(CASCADE_SOURCE_DIR);
+    // file (from src/) -> "Step" -> how many calls of noteUpdateStep(...Step) it holds
+    const std::map<std::string, std::map<std::string, int>> expected = {
+        {"core/updater.cpp", {{"Verified", 1}}},
+        {"gui/app_window.cpp", {{"Download", 1}}},
+        {"gui/app_window_updates.cpp", {{"Shown", 2}, {"Download", 1}, {"Install", 2}, {"NotNow", 2}, {"Off", 2}}},
+        {"slint/host_duties.cpp", {{"Shown", 1}, {"Download", 2}, {"Install", 2}, {"NotNow", 1}, {"Off", 2}}},
+    };
+    std::map<std::string, std::map<std::string, int>> found;
+    for (const auto& e : fs::recursive_directory_iterator(root / "src")) {
+        const std::string ext = e.path().extension().string();
+        if (!e.is_regular_file() || (ext != ".cpp" && ext != ".hpp")) { continue; }
+        const std::string rel = fs::relative(e.path(), root / "src").generic_string();
+        if (rel.rfind("core/health_events.", 0) == 0 || rel.find("/tests/") != std::string::npos) { continue; }
+        const std::string text = stripComments(readFile(e.path()));
+        for (std::size_t at = text.find("noteUpdateStep("); at != std::string::npos; at = text.find("noteUpdateStep(", at + 1)) {
+            const std::size_t step = text.find("UpdateStep::", at);
+            const std::size_t close = text.find(')', at);
+            std::string word = "(not a step)";
+            if (step != std::string::npos && close != std::string::npos && step < close) { word = text.substr(step + 12, close - step - 12); }
+            ++found[rel][word];
+        }
+    }
+    for (const auto& f : found) {
+        for (const auto& w : f.second) {
+            const auto it = expected.find(f.first);
+            const int want = it == expected.end() || it->second.count(w.first) == 0 ? 0 : it->second.at(w.first);
+            if (want != w.second) { std::printf("FAIL %s counts update step %s %d time(s), listed %d\n", f.first.c_str(), w.first.c_str(), w.second, want); }
+        }
+    }
+    CHECK(found == expected);
 }
 
 void testTheStoresCheckAndInstallThroughTheEnvironmentSeams() {
@@ -1157,6 +1195,7 @@ int main(int argc, char** argv) {
     testTheSdrPlayDriversThreeRefusals();
     testUpdateChecksThatFailAreCounted();
     testUpdateDownloadsThatFailAreCounted();
+    testEachUpdateStepIsCountedOnlyWhereItHappens();
     testTheStoresCheckAndInstallThroughTheEnvironmentSeams();
     testACatalogueThatCannotBeHadIsCounted();
     testAPluginInstallThatFailsIsCountedByClass();
