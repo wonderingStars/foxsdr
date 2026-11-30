@@ -38,6 +38,11 @@
 #include "foxsdr_api.h"
 
 // --- extension ops -------------------------------------------------------------
+// WHERE A TYPED OR PICKED FREQUENCY CAME FROM, in ival[1] of FOXAPI_OP_SET_FREQUENCY (0, or any other number, says nothing). It changes nothing about the tune: it is only the `from` word of the radio
+// report when the radio refuses that tune as out of range (docs/radio-reports-contract.md 3.4). The engine says "scanner", "bookmark", "plugin-preset" and "restore" itself, from its own code paths.
+#define FOXAPP_TUNE_FROM_TYPED      1   /* a figure the user typed or pasted */
+#define FOXAPP_TUNE_FROM_BAND_LIST  2   /* a band picked from a list of bands */
+#define FOXAPP_TUNE_FROM_BOOKMARK   3   /* a bookmark's name clicked on the picture (a tune that sends its frequency, not its id) */
 // Tuning.
 #define FOXAPP_OP_VFO_TO_ABSOLUTE        0x8101u /* num[0]: air Hz; ival[0]: 1 = snap to the mode's raster. Click-to-tune. */
 #define FOXAPP_OP_SET_VFO_OFFSET_FREE    0x8102u /* num[0]: offset Hz, NOT clamped into the band (the rail's VFO slider) */

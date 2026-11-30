@@ -414,6 +414,18 @@
      ]
     },
     {
+     "name": "from",
+     "type": "enum",
+     "values": [
+      "typed",
+      "band-list",
+      "scanner",
+      "bookmark",
+      "plugin-preset",
+      "restore"
+     ]
+    },
+    {
      "name": "reason",
      "type": "text",
      "lo": 1,
@@ -732,6 +744,80 @@
      "type": "text",
      "lo": 1,
      "hi": 400
+    },
+    {
+     "name": "sleptSec",
+     "type": "int",
+     "lo": 0,
+     "hi": 86400
+    }
+   ]
+  },
+  "radio_back": {
+   "maxBytes": 4096,
+   "radio": true,
+   "fields": [
+    {
+     "name": "driver",
+     "type": "enum",
+     "list": "drivers",
+     "req": true
+    },
+    {
+     "name": "model",
+     "type": "model",
+     "req": true
+    },
+    {
+     "name": "serial",
+     "type": "serial",
+     "req": true
+    },
+    {
+     "name": "v",
+     "type": "str",
+     "lo": 1,
+     "hi": 48,
+     "req": true
+    },
+    {
+     "name": "firmware",
+     "type": "str",
+     "lo": 0,
+     "hi": 48,
+     "re": "^(?:[A-Za-z0-9._+ -]{1,48})?$"
+    },
+    {
+     "name": "library",
+     "type": "str",
+     "lo": 0,
+     "hi": 48,
+     "re": "^(?:[A-Za-z0-9._+ -]{1,48})?$"
+    },
+    {
+     "name": "dropped",
+     "type": "int",
+     "lo": 0,
+     "hi": 1000000
+    },
+    {
+     "name": "backSec",
+     "type": "int",
+     "lo": 0,
+     "hi": 120,
+     "req": true
+    },
+    {
+     "name": "cause",
+     "type": "enum",
+     "values": [
+      "died",
+      "unplugged",
+      "fault",
+      "error",
+      "other"
+     ],
+     "req": true
     }
    ]
   },

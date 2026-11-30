@@ -436,7 +436,12 @@ struct LaneS2Publisher::Impl {
         saveStack();
         stackIgnoreUntil = tickNow + 45;
         const std::string what = tr("Band") + " " + bandAt(index).name;
-        send(kTuning, what, [&] { Cmd c = cmd(FOXAPI_OP_SET_FREQUENCY); c.n0 = t->hz; return c; }());
+        send(kTuning, what, [&] {
+            Cmd c = cmd(FOXAPI_OP_SET_FREQUENCY);
+            c.n0 = t->hz;
+            c.i1 = FOXAPP_TUNE_FROM_BAND_LIST;   // (radio reports: a tune refused as out of range says it came from the list of bands)
+            return c;
+        }());
         const std::uint32_t d = demodOfName(t->mode);
         if (d != 0) { send(kTuning, what, cmd(FOXAPI_OP_SET_MODE, static_cast<long long>(d))); }
         if (t->bandwidthHz > 0.0) { Cmd c = cmd(FOXAPI_OP_SET_BANDWIDTH); c.n0 = t->bandwidthHz; send(kTuning, what, c); }

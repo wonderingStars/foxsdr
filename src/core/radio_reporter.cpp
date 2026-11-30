@@ -291,10 +291,16 @@ bool anyStringForbidden(const json& j) {
     return false;
 }
 
+// A close that is not the user's doing (contract 3.7): these carry `sleptSec` and are followed by `radio_back` when the radio is listed again.
+bool uncleanCause(const std::string& cause) { return cause == "died" || cause == "unplugged" || cause == "fault" || cause == "error" || cause == "other"; }
+// A radio_found of one of these says the radio is on the bus (contract 3.2); the other words say it is not, or that nobody looked.
+bool onTheBus(const std::string& binding) { return binding == "usable" || binding == "wrong-driver" || binding == "vendor-missing"; }
+constexpr std::int64_t kBackWithinMs = 120000;   // contract 3.14
+
 bool inList(const std::vector<std::string>& v, const std::string& s) { return std::find(v.begin(), v.end(), s) != v.end(); }
 
 const std::vector<std::string>& kindsOfJournal() {
-    static const std::vector<std::string> k = {"radio_found", "radio_open", "radio_settings", "radio_stream", "radio_recovery", "radio_close", "session_end", "session_fault", "session_env"};
+    static const std::vector<std::string> k = {"radio_found", "radio_open", "radio_settings", "radio_stream", "radio_recovery", "radio_close", "radio_back", "session_end", "session_fault", "session_env"};
     return k;
 }
 
@@ -358,6 +364,35 @@ struct Reporter::Impl {
     fs::path dir;
     std::shared_ptr<UploadCancel> cancel = std::make_shared<UploadCancel>();
 
+    // THE STEADY CLOCK has a lock of its own: driver threads ask for it, and nothing that asks may wait behind the disk work `mu` covers.
+    mutable std::mutex clockMu;
+    std::function<std::int64_t()> steadyClock;   // Options::steadyMs; empty: std::chrono::steady_clock
+    std::int64_t steadyNow() const {
+        std::function<std::int64_t()> clock;
+        {
+            std::lock_guard<std::mutex> lk(clockMu);
+            clock = steadyClock;
+        }
+        if (clock) { return clock(); }
+        return static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    }
+    // WHEN THE PC LAST SLEPT AND WOKE (contract 3.7). A lock of its own too: a suspend notice arrives on the OS's callback, which Windows waits for before it sleeps. `sleepArmed` is the
+    // Usage gate: nothing is recorded while it is off, and the record is cleared whenever the gate is set (rule R: nothing noted while the switch was OFF is ever sent).
+    mutable std::mutex sleepMu;
+    cascade::core::sys::SleepRecord sleep;
+    bool sleepArmed = false;
+    void setSleepArmed(bool armed) {
+        std::lock_guard<std::mutex> lk(sleepMu);
+        sleep.clear();
+        sleepArmed = armed;
+    }
+    // THE RADIOS WHOSE RETURN IS BEING WATCHED FOR (contract 3.14), by radio key: an unclean close that was queued, until the key is listed again or 120 s have passed. Under `mu`.
+    struct BackWatch {
+        RadioIdentity radio;
+        std::string cause;
+        std::int64_t closedMs = 0;
+    };
+    std::map<std::string, BackWatch> backWatch;
     mutable stall::TaggedMutex mu{"radio-reporter"};   // all state and all file work; tagged: a freeze report names who holds it (core/stall_context.hpp)
     std::mutex batchMu;          // one batch at a time
     // DELETES THAT COULD NOT BE DONE and positions that could not be saved (review of fix/freezes, must-fix 3). A file whose delete failed (another thread had it open) is never listed
@@ -416,6 +451,7 @@ struct Reporter::Impl {
         firstSessionLastAt = -1;
         lastStreamAt.clear();
         openKeys.clear();
+        backWatch.clear();
         forgetFailureMemory();
     }
     void forgetFailureMemory() {
@@ -1269,6 +1305,22 @@ struct Reporter::Impl {
             if (!p.body.contains(name) || !p.body[name].is_string()) { continue; }
             if (!textCode(p.body[name].get<std::string>(), ev.radio.serial).empty()) { ++st.guardRefused; return; }
         }
+        // SLEEP AND REPLUG (contract 3.7 and 3.14), on every close that is not the user's doing, whoever filed it (the driver, the engine, the sweeper)
+        if (ev.kind == "radio_close" && !p.key.empty() && p.body.contains("cause") && p.body["cause"].is_string()) {
+            const std::string cause = p.body["cause"].get<std::string>();
+            if (uncleanCause(cause)) {
+                const std::int64_t nowMs = steadyNow();
+                const long long openSec = p.body.contains("openSec") && p.body["openSec"].is_number_integer() ? p.body["openSec"].get<long long>() : 0;
+                long long slept = -1;
+                {
+                    std::lock_guard<std::mutex> lk(sleepMu);
+                    slept = sleep.sleptSecFor(nowMs - openSec * 1000 - 999, nowMs);   // `openSec` is whole seconds: the open may be up to 999 ms earlier
+                }
+                if (slept >= 0) { p.body["sleptSec"] = slept; }
+                backWatch[p.key] = BackWatch{ev.radio, cause, nowMs};
+            }
+        }
+        const bool sighting = ev.kind == "radio_found" && p.body.contains("binding") && p.body["binding"].is_string() && onTheBus(p.body["binding"].get<std::string>());
         if (ev.urgent) { urgent = true; nextBatchAt = 0; }
         if (ev.kind == "session_env") {
             // once a session and never bounded
@@ -1278,6 +1330,23 @@ struct Reporter::Impl {
             return;
         }
         boundedAdmit(std::move(p), fieldKey(ev.radio.key, ev.kind, word), /*isFail=*/false);
+        if (sighting) { seenLocked(ev.radio.key, t); }   // after its radio_found, so the two are queued in that order
+    }
+
+    // THE RADIO WITH THIS KEY IS ON THE BUS. If a close of it is being watched and no more than 120 s have passed, one radio_back says how long it was; either way the watch is over.
+    void seenLocked(const std::string& key, std::int64_t t) {
+        const auto it = backWatch.find(key);
+        if (it == backWatch.end()) { return; }
+        const BackWatch w = it->second;
+        backWatch.erase(it);
+        const std::int64_t ms = steadyNow() - w.closedMs;
+        if (ms < 0 || ms > kBackWithinMs) { return; }
+        Event ev;
+        ev.kind = "radio_back";
+        ev.radio = w.radio;
+        ev.word = w.cause;
+        ev.set("backSec", static_cast<long long>(ms / 1000)).set("cause", w.cause);
+        eventLocked(ev, t);
     }
 
     void reapWorker() {
@@ -1311,6 +1380,10 @@ void Reporter::configure(const Options& options) {
     std::lock_guard<stall::TaggedMutex> lk(p_->mu);
     Impl& s = *p_;
     s.o = options;
+    {
+        std::lock_guard<std::mutex> ck(s.clockMu);
+        s.steadyClock = options.steadyMs;
+    }
     s.id = options.identity;
     s.on = !options.dir.empty() && !options.endpoint.empty();
     s.dir = pathOf(options.dir);
@@ -1341,10 +1414,13 @@ void Reporter::configure(const Options& options) {
     s.day.clear();
     s.failAdmitted = 0;
     s.journalAdmitted = 0;
+    s.backWatch.clear();
+    s.setSleepArmed(false);
     if (!s.on) { s.preFails.clear(); s.preEvents.clear(); return; }
     std::error_code ec;
     fs::create_directories(s.dir, ec);
     if (ec) { s.on = false; s.preFails.clear(); s.preEvents.clear(); return; }
+    s.setSleepArmed(s.failuresAccepted());
     // A START WITH USAGE REPORTING ALREADY OFF (review of fix/freezes part 3, F5): whatever an earlier session queued under an install id - a delete that failed at the opt-out, or a crash between
     // the opt-out and the delete - is purged now, before any batch can run, so a restart cannot send what the opt-out should have removed.
     if (s.id.installId.empty()) { s.purgeForOptOut(); }
@@ -1402,6 +1478,7 @@ void Reporter::setIdentity(const Identity& idn) {
         // listing and retried (removeOrDefer), and what is posted is judged against the CURRENT id at the moment of the send (runBatch), so a batch that read lines before this point sends
         // none of them. The generation is raised AFTER the deletes have been requested and the rewrites made (review of fix/freezes part 3, F7): a batch that starts between the two
         // reads the old generation, lists nothing it can send (the id it reads under `mu` is already empty), and one that began earlier is stopped by the same id rule.
+        s.setSleepArmed(false);
         s.purgeForOptOut();
         s.saveStateOrDelete();   // what the daily bound held is gone from state.json too (a rewrite that fails deletes the file)
         s.optOutGen.fetch_add(1, std::memory_order_acq_rel);
@@ -1416,6 +1493,7 @@ void Reporter::setIdentity(const Identity& idn) {
         s.sessionStart = s.now();
         s.seq = 0;
         s.envSent = false;
+        s.setSleepArmed(true);   // from empty: a sleep heard while the switch was off is not this period's
     }
 }
 
@@ -1475,6 +1553,19 @@ void Reporter::event(const Event& ev) {
     }
     s.eventLocked(ev, s.now());
 }
+
+void Reporter::notePowerEvent(cascade::core::sys::PowerEvent e) {
+    const std::int64_t now = p_->steadyNow();
+    std::lock_guard<std::mutex> lk(p_->sleepMu);
+    if (p_->sleepArmed) { p_->sleep.onEvent(e, now); }
+}
+
+void Reporter::noteRadioSeen(const std::string& radioKey) {
+    std::lock_guard<stall::TaggedMutex> lk(p_->mu);
+    p_->seenLocked(radioKey, p_->now());
+}
+
+std::int64_t Reporter::steadyNowMs() const { return p_->steadyNow(); }
 
 void Reporter::firstSession(const std::string& usageJson, const std::string& trigger) {
     std::lock_guard<stall::TaggedMutex> lk(p_->mu);

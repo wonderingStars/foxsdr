@@ -24,7 +24,7 @@ namespace {
 
 struct Registered {
     RadioIdentity radio;
-    std::chrono::steady_clock::time_point openedAt;
+    std::int64_t openedAtMs = 0;   // on the reporter's steady clock (Reporter::steadyNowMs), the one its sleep and replug facts are measured on
 };
 
 struct Throttle {
@@ -52,6 +52,7 @@ Registry& registry() {
 }
 
 thread_local const char* t_why = "user";
+thread_local SettingFrom t_from = SettingFrom::Unsaid;   // where the setting being applied on this thread came from (SettingFromScope)
 thread_local std::uint64_t t_refusals = 0;   // noteControlRefused calls made on this thread (RefusalWatch)
 
 std::string lower(std::string s) {
@@ -71,7 +72,7 @@ struct Who {
 Who whoIs(const void* source, const char* driverKey) {
     Who w;
     const std::string driver = driverKey != nullptr ? driverKey : "";
-    const auto now = std::chrono::steady_clock::now();
+    const std::int64_t now = global().steadyNowMs();   // read before the registry's lock: the reporter takes its own
     {
         Registry& r = registry();
         std::lock_guard<std::mutex> lk(r.mu);
@@ -84,10 +85,10 @@ Who whoIs(const void* source, const char* driverKey) {
             for (const auto& kv : r.bySource) {
                 if (source == nullptr && kv.second.radio.driver == health::driverWord(driver)) { only = &kv.second; ++n; }
             }
-            if (n == 1) { w.radio = only->radio; w.openSec = std::chrono::duration_cast<std::chrono::seconds>(now - only->openedAt).count(); w.registered = true; return w; }
+            if (n == 1) { w.radio = only->radio; w.openSec = (now - only->openedAtMs) / 1000; w.registered = true; return w; }
         } else {
             w.radio = it->second.radio;
-            w.openSec = std::chrono::duration_cast<std::chrono::seconds>(now - it->second.openedAt).count();
+            w.openSec = (now - it->second.openedAtMs) / 1000;
             w.registered = true;
             return w;
         }
@@ -145,10 +146,11 @@ void emitOrDefer(const void* source, bool registered, Event& ev) {
 void registerSource(const void* source, const RadioIdentity& radio) {
     if (source == nullptr || radio.key.empty()) { return; }
     std::vector<Event> now;
+    const std::int64_t openedAtMs = global().steadyNowMs();
     {
         Registry& r = registry();
         std::lock_guard<std::mutex> lk(r.mu);
-        r.bySource[source] = Registered{radio, std::chrono::steady_clock::now()};
+        r.bySource[source] = Registered{radio, openedAtMs};
         r.closeReported.erase(radio.key);   // a new open of the radio: its next ending is a new one
         for (auto it = r.deferred.begin(); it != r.deferred.end();) {
             if (it->source == source) { now.push_back(std::move(it->ev)); it = r.deferred.erase(it); } else { ++it; }
@@ -235,6 +237,24 @@ Control controlFromText(const std::string& what) {
 ControlWhyScope::ControlWhyScope(const char* why) : previous_(t_why) { t_why = why != nullptr ? why : "user"; }
 ControlWhyScope::~ControlWhyScope() { t_why = previous_; }
 
+const char* settingFromWord(SettingFrom f) {
+    switch (f) {
+        case SettingFrom::Typed: return "typed";
+        case SettingFrom::BandList: return "band-list";
+        case SettingFrom::Scanner: return "scanner";
+        case SettingFrom::Bookmark: return "bookmark";
+        case SettingFrom::PluginPreset: return "plugin-preset";
+        case SettingFrom::Restore: return "restore";
+        case SettingFrom::Unsaid: break;
+    }
+    return "";
+}
+SettingFrom currentSettingFrom() { return t_from; }
+SettingFromScope::SettingFromScope(SettingFrom from) : previous_(t_from) {
+    if (t_from == SettingFrom::Unsaid) { t_from = from; }   // the outermost scope that says something wins
+}
+SettingFromScope::~SettingFromScope() { t_from = previous_; }
+
 std::uint64_t refusalSequence() { return t_refusals; }
 
 RefusalWatch::RefusalWatch() : start_(t_refusals) {}
@@ -267,6 +287,8 @@ void noteControlRefused(const void* source, const char* driverKey, Control contr
         if (!refused.empty()) { ev.set("refused", refused); }
         // the radio refused it, or the value the user typed was out of range and the radio was never asked (contract 3.4 `refusedClass`)
         ev.set("refusedClass", userRange ? "range" : "radio");
+        // ...and where an out-of-range value came from, as one coarse word and never the value (contract 3.4 `from`). Said now: a refusal held until the radio is registered keeps it.
+        if (userRange && t_from != SettingFrom::Unsaid) { ev.set("from", settingFromWord(t_from)); }
         // the control's NAME, then (for a value the user typed out of range) the class, then the driver's sentence: the site sees the control even where the contract
         // has no `refused` word for it
         std::string text = std::string(userRange ? "out of range: " : "refused: ") + controlWord(control);

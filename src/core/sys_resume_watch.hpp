@@ -55,6 +55,23 @@ private:
     std::int64_t lastFire_ = 0;
 };
 
+// WHEN THE PC LAST SLEPT AND LAST WOKE (the radio reports' `sleptSec`, docs/radio-reports-contract.md 3.7): the steady times of the last suspend and of the first resume after it. It is
+// separate from the gate above and changes nothing the gate does. Pure: the caller hands in the time. Not thread-safe: the owner locks around it.
+class SleepRecord {
+public:
+    void onEvent(PowerEvent e, std::int64_t nowMs);
+    // For a radio open from `openedMs` that closed at `closedMs`: when the last suspend fell while the radio was open, or in the 60 s before the close, the whole seconds from the first
+    // resume after it to the close (0 when no resume has been seen yet), 0 to 86400. -1 when no suspend counts.
+    long long sleptSecFor(std::int64_t openedMs, std::int64_t closedMs) const;
+    void clear();
+
+private:
+    bool slept_ = false;
+    bool woke_ = false;
+    std::int64_t suspendMs_ = 0;
+    std::int64_t resumeMs_ = 0;
+};
+
 class ResumeWatcher {
 public:
     using Clock = std::function<std::int64_t()>;   // milliseconds, steady
@@ -69,6 +86,8 @@ public:
     void stop();                            // unregisters, ends the thread; idempotent
     bool osRegistered() const { return registered_.load(); }
     void inject(PowerEvent e);              // the same path the OS callback takes
+    // A second listener of the same events, told of each one as it arrives, on the thread that delivered it (for a suspend that is the OS's own callback: be quick). Set before start().
+    void setObserver(std::function<void(PowerEvent)> observer);
     std::uint64_t actionsRun() const { return actions_.load(); }
     std::uint64_t eventsSeen() const { return events_.load(); }
 
@@ -78,6 +97,7 @@ private:
 
     ResumeGate gate_;
     std::function<void()> action_;
+    std::function<void(PowerEvent)> observer_;
     Clock clock_;
     std::mutex mu_;
     std::condition_variable cv_;

@@ -21,6 +21,7 @@
 #include "core/radio_events.hpp"
 #include "core/radio_report.hpp"
 #include "core/radio_reporter.hpp"
+#include "core/sys_resume_watch.hpp"
 #include "test_check.hpp"
 
 using namespace cascade::core::radioreport;
@@ -61,6 +62,7 @@ struct Server {
 struct Rig {
     fs::path dir;
     std::atomic<std::int64_t> clock{kT0};
+    std::atomic<std::int64_t> steady{10000000};   // the reporter's steady clock (milliseconds): the sleep and replug facts are measured on it
     Server server;
     explicit Rig(const char* tag) {
         dir = fs::temp_directory_path() / (std::string("rre-") + tag + "-" + randomHex(8));
@@ -72,6 +74,7 @@ struct Rig {
         o.dir = (dir / "radio-reports").string();
         o.endpoint = "http://127.0.0.1:9/";
         o.nowEpoch = [this]() { return clock.load(); };
+        o.steadyMs = [this]() { return steady.load(); };
         o.transport = server.transport();
         o.liveSend = live;
         if (usage) { o.identity.installId = kInstallId; }
@@ -80,6 +83,12 @@ struct Rig {
         o.identity.arch = "x64";
         o.identity.launches = 3;
         global().configure(o);
+    }
+    void passMs(std::int64_t ms) { steady.fetch_add(ms); clock.fetch_add(ms / 1000); }
+    void usage(bool on) {   // the Usage reporting switch, as the engine's consent click moves it
+        Identity id = global().identity();
+        id.installId = on ? kInstallId : "";
+        global().setIdentity(id);
     }
     std::vector<json> flush() {
         server.clear();
@@ -137,6 +146,52 @@ int validateWithWorker(const std::vector<json>& msgs) {
     if (rc != 0 || n != msgs.size()) { std::printf("validator run failed: rc=%d lines=%zu messages=%zu\n", rc, n, msgs.size()); return 1000; }
     return refused;
 }
+
+using cascade::core::sys::PowerEvent;
+
+void power(PowerEvent e) { global().notePowerEvent(e); }
+
+// What a device scan files for a radio it listed (Engine::radioReportsScanLanded) and what the first-run check files for one with no usable driver (noteFound).
+void listed(const RadioIdentity& rid, const char* binding = "usable") {
+    Event ev;
+    ev.kind = "radio_found";
+    ev.radio = rid;
+    ev.word = binding;
+    ev.set("binding", binding).set("source", "scan");
+    global().event(ev);
+}
+
+// A close the ENGINE files (Engine::journalCloseEvent), with its cause.
+void engineClose(const RadioIdentity& rid, const char* cause, long long openSec) {
+    Event ev;
+    ev.kind = "radio_close";
+    ev.radio = rid;
+    ev.word = cause;
+    ev.set("cause", cause).set("openSec", openSec);
+    global().event(ev);
+}
+
+RadioIdentity radioNo(int n) { return identify("rtlsdr", "serial=E1" + std::to_string(100000 + n)); }
+
+// How many queued MESSAGES' files the folder holds (state.json, the day's counters, is not one).
+int messageFiles(const fs::path& dir) {
+    int n = 0;
+    std::error_code ec;
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const std::string name = it->path().filename().string();
+        if (name.rfind("journal-", 0) == 0 || name.rfind("fail-", 0) == 0) { ++n; }
+    }
+    return n;
+}
+
+// The one close of a flush (an empty object when there is not exactly one).
+json oneClose(const std::vector<json>& all) {
+    const std::vector<json> c = ofKind(all, "radio_close");
+    CHECK(c.size() == 1);
+    return c.size() == 1 ? c[0] : json{{"body", json::object()}};
+}
+
+long long sleptOf(const json& m) { return m["body"].value("sleptSec", -1LL); }
 
 const RadioIdentity kHf = identify("airspyhf", "serial=HF0001A2");
 const RadioIdentity kRtl = identify("rtlsdr", "serial=00000001");
@@ -470,6 +525,351 @@ int main() {
         }
         for (const json& m : msgs) { everything.push_back(m); }
         forgetRadio(hf.key);
+    }
+
+    // =============================================================================================================================================
+    // SLEEP AND REPLUG (the owner, 2026-11-27: "Yes, add them"): whether the PC slept, and whether the radio came back
+    // =============================================================================================================================================
+    {
+        std::printf("  the sleep record: the last suspend, and the first resume after it\n");
+        cascade::core::sys::SleepRecord r;
+        CHECK(r.sleptSecFor(0, 100000) == -1);                          // nothing has happened
+        r.onEvent(PowerEvent::ResumeAutomatic, 5000);
+        CHECK(r.sleptSecFor(0, 100000) == -1);                          // a resume with no suspend is no sleep
+        r.onEvent(PowerEvent::Suspend, 20000);
+        CHECK(r.sleptSecFor(10000, 20500) == 0);                        // asleep, no resume heard yet
+        r.onEvent(PowerEvent::ResumeAutomatic, 50000);
+        r.onEvent(PowerEvent::ResumeSuspend, 90000);                    // a person touched the machine later: the wake was at 50 s
+        CHECK(r.sleptSecFor(10000, 99999) == 49);
+        r.onEvent(PowerEvent::Other, 99999);
+        CHECK(r.sleptSecFor(10000, 100000) == 50);
+        CHECK(r.sleptSecFor(80000, 80500) == -1);                       // opened 60 s after the suspend: not while open, not in the 60 s before the close
+        CHECK(r.sleptSecFor(79999, 80000) == 30);                       // exactly 60 s before the close counts
+        r.clear();
+        CHECK(r.sleptSecFor(0, 100000) == -1);
+
+        // the watcher tells its second listener of every event as it arrives
+        std::vector<PowerEvent> heard;
+        cascade::core::sys::ResumeWatcher w(cascade::core::sys::ResumeGateConfig{}, [] {});
+        w.setObserver([&heard](PowerEvent e) { heard.push_back(e); });
+        w.inject(PowerEvent::Suspend);
+        w.inject(PowerEvent::ResumeAutomatic);
+        CHECK(heard.size() == 2 && heard[0] == PowerEvent::Suspend && heard[1] == PowerEvent::ResumeAutomatic);
+    }
+    {
+        std::printf("  a close after a sleep while the radio was open carries sleptSec: the seconds since the wake\n");
+        Rig t("slept");
+        t.start();
+        const RadioIdentity a = radioNo(1);
+        registerSource(&g_source1, a);
+        t.passMs(100000);
+        power(PowerEvent::Suspend);
+        t.passMs(3600000);
+        power(PowerEvent::ResumeAutomatic);
+        t.passMs(7000);
+        power(PowerEvent::ResumeSuspend);
+        t.passMs(2000);
+        noteDeviceFault(&g_source1, "rtlsdr", "reading samples", "the device was unplugged");
+        const json m = oneClose(t.flush());
+        CHECK(sleptOf(m) == 9);
+        CHECK(m["body"].value("openSec", -1LL) == 3709);   // the radio's open is timed on the same clock
+        everything.push_back(m);
+        forgetRadio(a.key);
+    }
+    {
+        std::printf("  a close with no sleep has no sleptSec; a sleep more than 60 s before the open does not count; one just before it does\n");
+        Rig t("nosleep");
+        t.start();
+        const RadioIdentity a = radioNo(2), b = radioNo(3), c = radioNo(4);
+        registerSource(&g_source1, a);
+        t.passMs(30000);
+        noteDeviceFault(&g_source1, "rtlsdr", "reading samples", "the device was unplugged");
+        json m = oneClose(t.flush());
+        CHECK(!m["body"].contains("sleptSec"));
+        forgetRadio(a.key);
+
+        power(PowerEvent::Suspend);
+        t.passMs(31000);
+        power(PowerEvent::ResumeAutomatic);
+        t.passMs(30000);                       // the suspend is 61 s before this open
+        registerSource(&g_source2, b);
+        t.passMs(500);
+        noteDeviceFault(&g_source2, "rtlsdr", "reading samples", "the device was unplugged");
+        m = oneClose(t.flush());
+        CHECK(!m["body"].contains("sleptSec"));
+        forgetRadio(b.key);
+
+        power(PowerEvent::Suspend);
+        t.passMs(10000);
+        power(PowerEvent::ResumeAutomatic);
+        t.passMs(20000);                       // the suspend is 30 s before this open, 40 s before the close
+        registerSource(&g_source3, c);
+        t.passMs(10000);
+        noteDeviceFault(&g_source3, "rtlsdr", "reading samples", "the device was unplugged");
+        m = oneClose(t.flush());
+        CHECK(sleptOf(m) == 30);
+        everything.push_back(m);
+        forgetRadio(c.key);
+    }
+    {
+        std::printf("  sleptSec rides on died, unplugged, fault, error and other, never on user, quit or switch-radio; it is 0 to 86400; the sweeper's close too\n");
+        Rig t("sleptcauses");
+        t.start();
+        power(PowerEvent::Suspend);
+        t.passMs(5000);
+        power(PowerEvent::ResumeAutomatic);
+        t.passMs(4000);
+        int n = 10;
+        for (const char* clean : {"user", "quit", "switch-radio"}) {
+            engineClose(radioNo(++n), clean, 100);
+            const json m = oneClose(t.flush());
+            CHECK(!m["body"].contains("sleptSec"));
+        }
+        for (const char* unclean : {"died", "unplugged", "fault", "error", "other"}) {
+            engineClose(radioNo(++n), unclean, 100);
+            const json m = oneClose(t.flush());
+            CHECK(sleptOf(m) == 4);
+            everything.push_back(m);
+        }
+        noteSideRadioStopped("hackrf", "serial=E1SWEEP1", "sweeping", "the device was unplugged");   // openSec 0: only the 60 s before the close can count
+        CHECK(sleptOf(oneClose(t.flush())) == 4);
+        t.passMs(57000);
+        noteSideRadioStopped("hackrf", "serial=E1SWEEP2", "sweeping", "the device was unplugged");   // the suspend is now 66 s back
+        CHECK(!oneClose(t.flush())["body"].contains("sleptSec"));
+        power(PowerEvent::Suspend);
+        power(PowerEvent::ResumeAutomatic);
+        t.passMs(200000000);                    // a wake more than a day before the close of a radio open all along
+        engineClose(radioNo(++n), "died", 300000);
+        const json m = oneClose(t.flush());
+        CHECK(sleptOf(m) == 86400);
+        everything.push_back(m);
+    }
+    {
+        std::printf("  the same radio listed again within 120 s of a close that was not a clean one: ONE radio_back with backSec and the cause\n");
+        Rig t("back");
+        t.start();
+        const RadioIdentity a = radioNo(30), other = radioNo(31);
+        registerSource(&g_source1, a);
+        listed(a);                              // listed before the close: not a return
+        noteDeviceFault(&g_source1, "rtlsdr", "reading samples", "the device was unplugged");
+        t.passMs(2000);
+        listed(other);                          // a different radio gives nothing
+        CHECK(ofKind(t.flush(), "radio_back").empty());
+        t.passMs(3400);
+        listed(a);
+        listed(a);                              // two re-finds give one event
+        t.passMs(1000);
+        listed(a);
+        const std::vector<json> backs = ofKind(t.flush(), "radio_back");
+        CHECK(backs.size() == 1);
+        if (backs.size() == 1) {
+            CHECK(backs[0]["radioKey"] == a.key);
+            CHECK(backs[0]["body"]["backSec"] == 5);
+            CHECK(backs[0]["body"]["cause"] == "unplugged");
+            CHECK(backs[0]["body"]["serial"] == a.serial && backs[0]["body"]["driver"] == "rtlsdr" && backs[0]["body"]["model"] == a.model);
+            CHECK(!backs[0]["body"].contains("sleptSec"));
+            everything.push_back(backs[0]);
+        }
+        forgetRadio(a.key);
+    }
+    {
+        std::printf("  120 s is inside, 121 s is not; a user stop, a switch and a quit give nothing; a listing that says the radio is NOT on the bus is not a sighting\n");
+        Rig t("backedge");
+        t.start();
+        const RadioIdentity in = radioNo(40), late = radioNo(41);
+        engineClose(in, "died", 10);
+        t.passMs(120000);
+        listed(in);
+        std::vector<json> backs = ofKind(t.flush(), "radio_back");
+        CHECK(backs.size() == 1 && backs[0]["body"]["backSec"] == 120 && backs[0]["body"]["cause"] == "died");
+        engineClose(late, "died", 10);
+        t.passMs(121000);
+        listed(late);
+        listed(late);
+        CHECK(ofKind(t.flush(), "radio_back").empty());
+        int n = 50;
+        for (const char* clean : {"user", "switch-radio", "quit"}) {
+            const RadioIdentity c = radioNo(++n);
+            engineClose(c, clean, 10);
+            t.passMs(5000);
+            listed(c);
+            CHECK(ofKind(t.flush(), "radio_back").empty());
+        }
+        const RadioIdentity gone = radioNo(60);
+        engineClose(gone, "fault", 10);
+        t.passMs(1000);
+        for (const char* absent : {"no-device", "not-visible", "not-checked"}) { listed(gone, absent); }
+        CHECK(ofKind(t.flush(), "radio_back").empty());
+        t.passMs(1000);
+        listed(gone, "wrong-driver");          // on the bus, with a driver FoxSDR cannot use: it came back
+        backs = ofKind(t.flush(), "radio_back");
+        CHECK(backs.size() == 1 && backs[0]["body"]["backSec"] == 2 && backs[0]["body"]["cause"] == "fault");
+        // a sighting that files no radio_found of its own (the same radio listed by a second route in one scan)
+        const RadioIdentity quiet = radioNo(61);
+        engineClose(quiet, "error", 10);
+        t.passMs(3000);
+        global().noteRadioSeen(quiet.key);
+        global().noteRadioSeen(quiet.key);
+        backs = ofKind(t.flush(), "radio_back");
+        CHECK(backs.size() == 1 && backs[0]["body"]["backSec"] == 3 && backs[0]["radioKey"] == quiet.key);
+        for (const json& m : backs) { everything.push_back(m); }
+        // a second ending before the radio was listed: the later one is what it came back from
+        const RadioIdentity twice = radioNo(62);
+        engineClose(twice, "fault", 10);
+        t.passMs(100000);
+        engineClose(twice, "unplugged", 5);
+        t.passMs(7000);
+        listed(twice);
+        backs = ofKind(t.flush(), "radio_back");
+        CHECK(backs.size() == 1 && backs[0]["body"]["backSec"] == 7 && backs[0]["body"]["cause"] == "unplugged");
+    }
+    {
+        std::printf("  Usage reporting OFF sends neither fact; nothing from an OFF period, or from before it, is said after the switch goes ON again\n");
+        Rig t("factsoff");
+        t.start(/*usage=*/false);
+        const RadioIdentity a = radioNo(70);
+        registerSource(&g_source1, a);
+        power(PowerEvent::Suspend);
+        t.passMs(1000);
+        power(PowerEvent::ResumeAutomatic);
+        noteDeviceFault(&g_source1, "rtlsdr", "reading samples", "the device was unplugged");
+        listed(a);
+        CHECK(t.flush().empty());
+        CHECK(messageFiles(t.dir / "radio-reports") == 0);
+        // the close happened while OFF: switched ON, the radio's return says nothing about it
+        t.usage(true);
+        t.passMs(2000);
+        listed(a);
+        std::vector<json> after = t.flush();
+        CHECK(ofKind(after, "radio_back").empty());
+        // the sleep happened while OFF: a close of the ON period (a radio open across it) does not say it
+        engineClose(a, "died", 600);
+        CHECK(!oneClose(t.flush())["body"].contains("sleptSec"));
+        // ON: a sleep and a pending return, then OFF and ON again: both are forgotten
+        power(PowerEvent::Suspend);
+        power(PowerEvent::ResumeAutomatic);
+        engineClose(a, "fault", 600);
+        (void)t.flush();
+        t.usage(false);
+        CHECK(t.flush().empty());
+        t.usage(true);
+        listed(a);
+        CHECK(ofKind(t.flush(), "radio_back").empty());
+        engineClose(a, "died", 600);
+        CHECK(!oneClose(t.flush())["body"].contains("sleptSec"));
+        // after OFF and ON again the sleep is recorded again: a new one is said
+        power(PowerEvent::Suspend);
+        power(PowerEvent::ResumeAutomatic);
+        engineClose(a, "died", 600);
+        CHECK(sleptOf(oneClose(t.flush())) == 0);
+        // and a sleep heard while OFF, between two ON periods, is not recorded
+        t.usage(false);
+        power(PowerEvent::Suspend);
+        power(PowerEvent::ResumeAutomatic);
+        t.usage(true);
+        engineClose(a, "died", 600);
+        CHECK(!oneClose(t.flush())["body"].contains("sleptSec"));
+        forgetRadio(a.key);
+    }
+
+    // =============================================================================================================================================
+    // WHERE AN OUT-OF-RANGE SETTING CAME FROM (`from`): a coarse word, never a value
+    // =============================================================================================================================================
+    {
+        std::printf("  the from words, on a refusal of class range only; the outermost scope wins; held with a refusal said while the radio was opening\n");
+        CHECK(std::string(settingFromWord(SettingFrom::Unsaid)).empty());
+        const std::pair<SettingFrom, const char*> words[] = {{SettingFrom::Typed, "typed"},       {SettingFrom::BandList, "band-list"},
+                                                            {SettingFrom::Scanner, "scanner"},   {SettingFrom::Bookmark, "bookmark"},
+                                                            {SettingFrom::PluginPreset, "plugin-preset"}, {SettingFrom::Restore, "restore"}};
+        Rig t("from");
+        t.start();
+        int n = 80;
+        for (const auto& w : words) {
+            CHECK(std::string(settingFromWord(w.first)) == w.second);
+            const RadioIdentity r = radioNo(++n);
+            registerSource(&g_source1, r);
+            {
+                SettingFromScope from(w.first);
+                CHECK(currentSettingFrom() == w.first);
+                noteControlRefused(&g_source1, "rtlsdr", Control::Frequency, "outside the range this radio can do", /*userRange=*/true);
+                noteControlRefused(&g_source1, "rtlsdr", Control::Gain, "the tuner refused that gain");   // the radio's own refusal says nothing about where a value came from
+            }
+            CHECK(currentSettingFrom() == SettingFrom::Unsaid);
+            const std::vector<json> msgs = ofKind(t.flush(), "radio_settings");
+            CHECK(msgs.size() == 2);
+            if (msgs.size() == 2) {
+                CHECK(msgs[0]["body"].value("from", std::string()) == w.second);
+                CHECK(msgs[0]["body"]["refusedClass"] == "range");
+                CHECK(!msgs[1]["body"].contains("from"));
+                for (const char* value : {"sampleRateSps", "bandwidth", "gainDb", "ppm", "band"}) { CHECK(!msgs[0]["body"].contains(value)); }   // NO values
+                everything.push_back(msgs[0]);
+            }
+            forgetRadio(r.key);
+        }
+        const RadioIdentity plain = radioNo(90);
+        registerSource(&g_source1, plain);
+        noteControlRefused(&g_source1, "rtlsdr", Control::Frequency, "outside the range this radio can do", true);   // no scope: no field
+        std::vector<json> msgs = ofKind(t.flush(), "radio_settings");
+        CHECK(msgs.size() == 1 && !msgs[0]["body"].contains("from"));
+        {
+            SettingFromScope nothing(SettingFrom::Unsaid);
+            SettingFromScope outer(SettingFrom::Scanner);
+            SettingFromScope inner(SettingFrom::Bookmark);
+            noteControlRefused(&g_source1, "rtlsdr", Control::Rate, "outside the range this radio can do", true);
+            {
+                SettingFromScope still(SettingFrom::Unsaid);
+                CHECK(currentSettingFrom() == SettingFrom::Scanner);
+            }
+        }
+        CHECK(currentSettingFrom() == SettingFrom::Unsaid);
+        msgs = ofKind(t.flush(), "radio_settings");
+        CHECK(msgs.size() == 1 && msgs[0]["body"].value("from", std::string()) == "scanner");
+        forgetRadio(plain.key);
+        // said while the radio was still opening (no radio registered): held, and the word with it
+        {
+            SettingFromScope from(SettingFrom::Restore);
+            noteControlRefused(&g_source2, "rtlsdr", Control::Frequency, "outside the range this radio can do", true);
+        }
+        const RadioIdentity opening = radioNo(91);
+        registerSource(&g_source2, opening);
+        msgs = ofKind(t.flush(), "radio_settings");
+        CHECK(msgs.size() == 1 && msgs[0]["body"].value("from", std::string()) == "restore" && msgs[0]["radioKey"] == opening.key);
+        forgetRadio(opening.key);
+        // Usage reporting OFF sends nothing of it
+        t.usage(false);
+        registerSource(&g_source3, radioNo(92));
+        {
+            SettingFromScope from(SettingFrom::Typed);
+            noteControlRefused(&g_source3, "rtlsdr", Control::Frequency, "outside the range this radio can do", true);
+        }
+        CHECK(t.flush().empty());
+        CHECK(messageFiles(t.dir / "radio-reports") == 0);
+        forgetRadio(radioNo(92).key);
+    }
+
+    // ---- the two windows mark what only they know ------------------------------------------------------------------------------------------------------------
+    // The engine cannot tell a typed figure from a drag: both are SET_FREQUENCY. The window that took the figure says so in ival[1]. Source text, because these are the windows' own handlers.
+    {
+        std::printf("  both windows mark a typed frequency, a band picked from the list of bands and a bookmark's name clicked on the picture\n");
+        auto source = [](const char* rel) {
+            std::ifstream f(std::string(CASCADE_SOURCE_ROOT) + "/" + rel, std::ios::binary);
+            return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+        };
+        auto has = [](const std::string& text, const char* needle) {
+            const bool found = text.find(needle) != std::string::npos;
+            if (!found) { std::printf("    missing: %s\n", needle); }
+            return found;
+        };
+        const std::string slintMain = source("src/slint/main.cpp");
+        CHECK(has(slintMain, "if (from != 0) { c.ival[1] = from; }"));                                            // the one sender carries the word
+        CHECK(has(slintMain, "parseTypedFrequencyHz(clipGet(), hz)) { setFrequency(hz, FOXAPP_TUNE_FROM_TYPED); }"));   // a pasted figure
+        CHECK(has(slintMain, "&ambiguousComma)) { setFrequency(hz, FOXAPP_TUNE_FROM_TYPED); }"));                  // the counter's editor
+        CHECK(has(slintMain, "setFrequency(hz, FOXAPP_TUNE_FROM_TYPED); }});"));                                    // the command palette's "Tune to"
+        CHECK(has(slintMain, "setFrequency(rv.fig.bookmarkHz[static_cast<std::size_t>(i)], FOXAPP_TUNE_FROM_BOOKMARK);"));
+        const std::string bands = source("src/slint/lanes2_publish.cpp");
+        CHECK(has(bands, "c.i1 = FOXAPP_TUNE_FROM_BAND_LIST;"));
+        const std::string classic = source("src/gui/app_window.cpp");
+        CHECK(has(classic, "typedTune.ival[1] = FOXAPP_TUNE_FROM_TYPED;"));
     }
 
     // ---- the Worker's own validator over every message made above ---------------------------------------------------------------------------------------

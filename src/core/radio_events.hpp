@@ -62,6 +62,23 @@ private:
     const char* previous_;
 };
 
+// WHERE A SETTING CAME FROM (contract 3.4 `from`), said only on a refusal of class `range`, as a coarse word and never a value. Unsaid (no field) is everything that is none of these:
+// a click or a drag on the picture, the digit wheel and the step keys, a rate picked from the radio's list, the web remote, CAT, the schedule, a plugin's own tuning request.
+enum class SettingFrom { Unsaid, Typed, BandList, Scanner, Bookmark, PluginPreset, Restore };
+const char* settingFromWord(SettingFrom f);   // "typed" "band-list" "scanner" "bookmark" "plugin-preset" "restore", or "" for Unsaid
+SettingFrom currentSettingFrom();             // what the calling thread's scope says; Unsaid with no scope
+// A scope the engine sets around the code that applies a setting. THE OUTERMOST SCOPE THAT SAYS SOMETHING WINS: a scan that tunes a bookmark row is the scanner, not the bookmark.
+// A scope of Unsaid says nothing and changes nothing.
+class SettingFromScope {
+public:
+    explicit SettingFromScope(SettingFrom from);
+    ~SettingFromScope();
+    SettingFromScope(const SettingFromScope&) = delete;
+    SettingFromScope& operator=(const SettingFromScope&) = delete;
+private:
+    SettingFrom previous_;
+};
+
 // The radio refused a setting. `reason` is the driver's own sentence (scrubbed here). `userRange` is true when the refusal is the radio saying the VALUE the user
 // asked for is outside what it can do (a typed value out of range): it is still reported, with its own class so it can be told from a fault of the radio.
 void noteControlRefused(const void* source, const char* driverKey, Control control, const std::string& reason, bool userRange = false, const char* why = nullptr);
