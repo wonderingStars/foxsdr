@@ -967,6 +967,7 @@ export component SourceBody inherits VerticalLayout {
             items: root.model.rates;
             selected: -1;
             label: @tr("Rate");
+            popup-min-w: 270px;   // an Airspy with a divider says "625.000 kS/s (radio 2.5 MS/s ÷ 4)" in each row (signal_logic.cpp)
             picked(i) => { root.source-rate-selected(i); }
         }
         RowLabel { text: @tr("Actual"); ink: Theme.dim; horizontal-stretch: 0; }

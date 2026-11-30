@@ -687,19 +687,32 @@ SourceModel readSource(TableReader& t, const FoxReceiverState& st, const ReadOpt
         int rateIndex = -1;
         double bestDelta = 0.0;
         std::vector<double> rateHz;
+        // THE AIRSPY'S DIVIDER, read before the rows (a tester, 0.99.117: with Decimation 4 the list held "625.000 kS/s" and "2.500 MS/s" and was taken for the wrong driver's). The list holds
+        // DELIVERED rates, the radio's own over the divider, so each row says both and the divider. Only the Airspy has gain modes; the decimation list is its own.
+        unsigned divider = 1;
+        bool gainModes = false;
+        eachItem(t, FOXAPI_LIST_GAIN_MODES, [&](int, const FoxListItem&) { gainModes = true; });
+        if (gainModes) {
+            eachItem(t, FOXAPI_LIST_DECIMATIONS, [&](int, const FoxListItem& it) {
+                if ((it.flags & FOXAPI_ITEM_ACTIVE) != 0u) { divider = static_cast<unsigned>(it.value[0]); }
+            });
+        }
+        std::string plainCurrent;   // the current row's delivered rate alone: what the closed key (108 px) shows
         eachItem(t, FOXAPI_LIST_SAMPLE_RATES, [&](int, const FoxListItem& it) {
             SelectItem s;
-            s.label = it.detail[0] != '\0' ? std::string(it.detail) : cc::localizeDisplayNumber(cc::formatText("%.3f MS/s", it.value[0] / 1.0e6), it.value[0] / 1.0e6, 3);
+            const std::string plain = it.detail[0] != '\0' ? std::string(it.detail) : cc::localizeDisplayNumber(cc::formatText("%.3f MS/s", it.value[0] / 1.0e6), it.value[0] / 1.0e6, 3);
+            s.label = divider > 1u ? cc::formatText(tr("%s (radio %.4g MS/s \xC3\xB7 %u)"), plain.c_str(), it.value[0] * static_cast<double>(divider) / 1.0e6, divider) : plain;
             s.id = hzId(it.value[0]);
             const double delta = std::fabs(it.value[0] - st.sampleRateHz);
             if (rateIndex < 0 || delta < bestDelta) {
                 rateIndex = static_cast<int>(m.rates.size());
                 bestDelta = delta;
+                plainCurrent = plain;
             }
             m.rates.push_back(std::move(s));
         });
         // The row that is current is the one NEAREST the state's rate: a radio that coerces a rate is on the row it landed on.
-        if (rateIndex >= 0) { m.rate_text = m.rates[static_cast<std::size_t>(rateIndex)].label; }
+        if (rateIndex >= 0) { m.rate_text = plainCurrent; }
         m.actual_rate = cc::formatText(tr("%.4g MS/s"), st.sampleRateHz / 1.0e6);
 
         std::string antenna;
