@@ -23,7 +23,7 @@ Every message is `POST`ed as `application/json` to the usage endpoint the app al
 field. A usage record has no `kind`; a beat has `beat: 1`; neither changes shape (the beat gains one optional field, section 3.10).
 
 Kinds: `radio_fail` (section 2), the journal kinds `radio_found`, `radio_open`, `radio_settings`, `radio_stream`, `radio_recovery`,
-`radio_close`, `session_env`, `session_end` and `session_fault` (section 3), `first_session` (section 7), `radio_beat` (section 3.10, which the Worker builds from a
+`radio_close`, `radio_back`, `session_env`, `session_end` and `session_fault` (section 3), `first_session` (section 7), `radio_beat` (section 3.10, which the Worker builds from a
 beat and the site accepts) and `install_outcome` (section 13, sent by the installer, never by the program). `radio_batch` is RESERVED for a batched envelope (section 3.9) and refused as `reserved-kind`, which is
 different from `unknown-kind` so that an app one release ahead is told apart from a hostile one.
 
@@ -256,6 +256,7 @@ Sent after an open applies the radio's settings, and whenever the user or the au
 | `band` | string | the names of 3.3 | no | `fm-broadcast` | |
 | `refused` | string | `rate bandwidth gain ppm bias antenna direct decimation frequency other` | no | `ppm` | the setting the radio refused. `frequency` is a refused retune (the frequency itself is never sent, only the word) and `other` a control with no word of its own (HDR, notches, dither, the antenna pair swap, the bandwidth of a mode) |
 | `refusedClass` | string | `radio range` | no | `radio` | `radio`: the radio refused it; `range`: the value the user typed was out of range and the radio was never asked (it says nothing about the radio) |
+| `from` | string | `typed band-list scanner bookmark plugin-preset restore` | no | `plugin-preset` | only with `refusedClass` `range`: WHERE the setting came from, as one word, never the value. `typed`: a figure typed or pasted in a window. `band-list`: a band picked from the list of bands. `scanner`: the scanner's or the air-band monitor's own step. `bookmark`: a bookmark tuned, from the list or by its name on the picture. `plugin-preset`: a plugin's preset (its frequency or its rate), one of the user's own for a plugin included. `restore`: a setting FoxSDR itself put back: what an open applies (its rate, and the frequency carried over from the radio before), the start-up and saved-radio restore, a Patch page radio's settings as it opens (a later change the running patch makes says nothing). Where two apply the outer one is said (a scan of bookmarks is `scanner`). ABSENT: none of these, for example a click or drag on the picture, the digit wheel and step keys, a rate picked from the radio's list, markers, linked radios, the web remote, CAT, the schedule, a plugin's own tuning request; and every version before the one that adds it. `why` is not changed by this: it still reads `user` for most of these |
 | `reason` | string | 1 to 200 chars, section 5 | no | `the radio refused the frequency correction` | why it was refused, scrubbed |
 
 ### 3.5 `radio_stream`: stream health, and what is attached
@@ -305,6 +306,9 @@ Sent when the app starts a recovery of a radio (`start`, written before the atte
 | `cause` | string | `user switch-radio quit died unplugged fault error other` | yes | `died` | `user`, `switch-radio` and `quit` are clean; the rest are the radio ending, which the site shows red and alerts on |
 | `openSec` | integer | 0 to 2,592,000 | yes | `144` | how long the radio was open |
 | `reason` | string | 1 to 400 chars, section 5 | no | | scrubbed as 2.1 |
+| `sleptSec` | integer | 0 to 86,400 | no | `9` | THE PC SLEPT (owner, 2026-11-27: "Yes, add them"). Only on `died`, `unplugged`, `fault`, `error` and `other`, never on `user`, `switch-radio` or `quit`. Present when the PC suspended while this radio was open, or in the 60 s before the close: the whole seconds from the first resume after that suspend to the close (0 when the close came before any resume was heard of; 86,400 at most). Absent: no such suspend |
+
+HOW `sleptSec` IS TAKEN. From the suspend and resume notices FoxSDR already receives to re-open radios after a sleep (`core/sys_resume_watch`); nothing new is asked of the system, and the re-open behaves as before. Only the last suspend and the first resume after it are kept, in memory, as times on the program's steady clock; neither time is sent. It is the SUSPEND that must fall while the radio was open or in the 60 s before the close: a radio opened more than a minute after a suspend says nothing of it. The notices come on Windows only today, so a close from Linux never carries it. A program started after the wake has not heard the suspend.
 
 A `radio_close` may arrive for a radio that never had a `radio_open` in the session: a radio that stopped under the HackRF sweeper (the sweeper is not the receiver and journals no open) sends the close with `openSec` 0. The Worker and the site accept it (fixture `valid-radio-close-without-open`), and the site shows the close as an event of that radio and does not invent an open.
 
@@ -419,6 +423,22 @@ With an SDRplay radio open, a failure of the SDRplay API service is that radio's
 | `reasonClass` | string | the classes of 2.1 | no | `driver` | |
 | `reason` | string | 1 to 400 chars, section 5 | no | `the SDRplay API service is not running` | scrubbed as 2.1 |
 | `dropped` | integer | 0 to 1,000,000 | no | `0` | as 3.12 |
+
+### 3.14 `radio_back`: the same radio was listed again after a close that was not a clean one
+
+ONE follow-up to a `radio_close` whose cause is `died`, `unplugged`, `fault`, `error` or `other`, sent when a device scan FoxSDR already runs (the start-up list, a hot-plug rescan, a Rescan, the first-run check: the `radio_found` events of 3.2) lists a radio with the SAME radio key within 120 s of that close. No new look at the USB bus is made for it. A `radio_found` counts when its `binding` says the radio is on the bus (`usable`, `wrong-driver`, `vendor-missing`), and so does a listing that files no `radio_found` of its own because another route listed the same radio in that scan. At most one `radio_back` follows a close; a later unclean close of the same key replaces the one being waited for. Nothing is sent after 120 s. It is not urgent and counts toward the daily journal bound like any event (its word is the cause).
+
+| Field | Type | Limit | Required | Example | Meaning |
+|---|---|---|---|---|---|
+| (3.1) | | | | | |
+| `backSec` | integer | 0 to 120 | yes | `5` | whole seconds from the close to the listing |
+| `cause` | string | `died unplugged fault error other` | yes | `unplugged` | the close's `cause` |
+
+WHY AN EXTRA EVENT AND NOT A HELD CLOSE. Holding the close up to 120 s to put `backSec` in it would delay the one event the site alerts on, and a program that quit or crashed in those two minutes would lose it, against C2 (3.9).
+
+WHAT ITS ABSENCE DOES NOT SAY. `radio_back` says the radio was listed again; no `radio_back` does not prove it stayed away. A listing is only as soon as the next scan: on Windows a scan follows a device arriving or leaving, so a radio that faulted and never left the bus is listed only if something else causes a scan; on Linux there is no hot-plug notice. A radio opened again without a scan is not a listing (its `radio_open` says it). `backSec` is therefore the time to the first listing, an upper bound on the time away; a small one after `fault` can mean the radio never left. Two radios of one model with no readable serial, or with one serial, share a key (1.1): the second one being present reads as the first one's return. A radio listed under another model name than it was opened as (one back without its driver, named by its USB description) is another key and is not matched.
+
+WITH USAGE REPORTING OFF neither `sleptSec` nor `radio_back` is recorded or sent. No suspend is noted while it is off, and both edges of the switch forget the suspend noted and the closes being waited on (rule R, section 1.2).
 
 ## 4. Forbidden fields
 
@@ -552,7 +572,7 @@ directory (and of `radio-text-rules.json` and `radio-journal-spec.json`) and its
 
 ## 10. What an install with Usage reporting OFF sends
 
-**From 0.99.115: NOTHING (owner's decision of 2026-11-24, reversing decision 12). With Usage reporting switched off the journal, the
+**From 0.99.115: NOTHING (owner's decision of 2026-11-24, reversing decision 12). With Usage reporting switched off the journal (its `sleptSec`, `radio_back` and `from` included), the
 environment record, the first-session record, the running-now beat, the usage record AND the radio failure report are all NOT sent, and any
 failure report queued is deleted when the switch goes off. With the Updates switch and Diagnostics off as well, the program contacts no
 server of its own; what a person presses (the plugin store, the bug or feature page, an installer download) is their own act. The beta-tester report and the portal-link exchange of a
@@ -603,6 +623,8 @@ The text `bad id` and status 400 are the literal answer of the Worker's own sour
 So an app released BEFORE the Worker loses every radio report with a visible 400 that the sender keeps and retries on a 5xx but deletes on a
 400: the sender must treat `bad id` (the old Worker's literal text, not `refused: ...`) as "the Worker is not ready": keep and retry with
 the back-off of 2.2, never delete. Once the new Worker is live and the site is not, the Worker answers 502 and the app keeps and retries.
+
+**ADDING `sleptSec`, `radio_back` AND `from` (2026-11-30): THE SITE FIRST, THEN THE WORKER, THEN THE APPLICATION.** A Worker or site that has the old tables takes a `radio_close` or `radio_settings` that carries a new field and DROPS the field (section 4: the message is kept, the fact is lost), and refuses a `radio_back` with `unknown-kind`, which the application deletes and counts (2.2). The site goes before the Worker, because a new Worker would forward a `radio_back` to an old site, which refuses it.
 
 ## 12. What the app lane builds from this
 

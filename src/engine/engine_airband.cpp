@@ -479,6 +479,7 @@ void Engine::airbandStop(const std::string& why) {
 
 void Engine::airbandTuneBlock(std::size_t index) {
     if (index >= airbandBlocks_.size()) { return; }
+    const cascade::core::radioreport::SettingFromScope fromScanner(cascade::core::radioreport::SettingFrom::Scanner);   // the monitor steps the radio as the scanner does
     airbandBlock_ = index;
     const cc::AirbandBlock& blk = airbandBlocks_[index];
     // Applied NOW rather than through the retune coalescer: the readback below is the centre the strips are offset from, and a deferred tune

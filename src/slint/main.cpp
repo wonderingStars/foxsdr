@@ -902,7 +902,8 @@ int main(int argc, char** argv) {
     const auto selectRadio = [&](int radio) {
         if (workspace.select(radio, engineReads)) { if (wsMemory.userSelected(workspace.selectedRadio(), workspace.page())) { wsSaveSince = static_cast<long>(tickNo); } }
     };
-    const auto setFrequency = [&](double hz) { FoxCommand c = op(FOXAPI_OP_SET_FREQUENCY); c.num[0] = hz; submit(c); };
+    // (`from`: FOXAPP_TUNE_FROM_* when the figure was typed or a bookmark's name clicked, for the radio report of a tune refused as out of range; 0 says nothing)
+    const auto setFrequency = [&](double hz, int from = 0) { FoxCommand c = op(FOXAPI_OP_SET_FREQUENCY); c.num[0] = hz; if (from != 0) { c.ival[1] = from; } submit(c); };
     const auto stepTune = [&](int dir, double step) { FoxCommand c = op(FOXAPI_OP_STEP_TUNE); c.ival[0] = dir; c.num[0] = step; submit(c); };
     const auto setMode = [&](std::uint32_t demod) { FoxCommand c = op(FOXAPI_OP_SET_MODE); c.ival[0] = static_cast<int64_t>(demod); submit(c); };
     const auto setVolume = [&](double v) { FoxCommand c = op(FOXAPI_OP_SET_VOLUME); c.num[0] = std::clamp(v, 0.0, 1.0); submit(c); };
@@ -1610,7 +1611,7 @@ int main(int argc, char** argv) {
             case 105: clipSet(foxsdr::slintgaps::dottedFrequencyText(state.tunedHz, wsMemory.saved().dotStyle)); break;
             case 106: {   // a frequency from the clipboard, either style; a locked radio refuses it like any tuning
                 double hz = 0;
-                if (foxsdr::slintgaps::parseTypedFrequencyHz(clipGet(), hz)) { setFrequency(hz); }
+                if (foxsdr::slintgaps::parseTypedFrequencyHz(clipGet(), hz)) { setFrequency(hz, FOXAPP_TUNE_FROM_TYPED); }
                 break;
             }
             case 103: showNudges = !showNudges; ui->set_show_nudges(showNudges); break;
@@ -1791,7 +1792,7 @@ int main(int argc, char** argv) {
         RadioView& rv = r > 0 ? radios.at(r - 1) : selected();
         if (i < 0 || static_cast<std::size_t>(i) >= rv.fig.bookmarkHz.size()) { return; }
         if (r > 0) { selectRadio(r); }
-        setFrequency(rv.fig.bookmarkHz[static_cast<std::size_t>(i)]);
+        setFrequency(rv.fig.bookmarkHz[static_cast<std::size_t>(i)], FOXAPP_TUNE_FROM_BOOKMARK);
     });
     ui->global<SpectrumEvents>().on_pinch([&](int r, float factor, float aboutFrac) {   // S27: a pinch zooms the radio's picture about the point between the fingers
         RadioView& rv = r > 0 ? radios.at(r - 1) : selected();
@@ -1815,7 +1816,7 @@ int main(int argc, char** argv) {
     ui->on_typed([&](slint::SharedString text) {
         double hz = 0;
         bool ambiguousComma = false;
-        if (foxsdr::slintgaps::parseTypedFrequencyHz(std::string(text), hz, &ambiguousComma)) { setFrequency(hz); }
+        if (foxsdr::slintgaps::parseTypedFrequencyHz(std::string(text), hz, &ambiguousComma)) { setFrequency(hz, FOXAPP_TUNE_FROM_TYPED); }
         else if (ambiguousComma) { noteText = foxsdr::slinthost::typedCommaSentence(); noteTick = tickNo; }   // "14,200" on a dot locale: refused, with the plain sentence under the counter (owner decision 73)
         else { std::fprintf(stderr, "foxsdr-slint: could not read frequency \"%s\"\n", text.data()); }
         ui->set_editing(false);
@@ -2574,7 +2575,7 @@ int main(int argc, char** argv) {
             if (matches(title) || matches(detail)) { paletteActions.push_back({kind, title, detail, std::move(fn)}); }
         };
         double hz = 0;
-        if (!q.empty() && parseFrequencyHz(query, hz)) { paletteActions.push_back({"FREQUENCY", "Tune to " + fmtMHz(hz), "the receiver", [=] { setFrequency(hz); }}); }
+        if (!q.empty() && parseFrequencyHz(query, hz)) { paletteActions.push_back({"FREQUENCY", "Tune to " + fmtMHz(hz), "the receiver", [=] { setFrequency(hz, FOXAPP_TUNE_FROM_TYPED); }}); }
         const char* bankNames[5] = {"Signal path", "Decode", "Tools", "Extend", "System"};
         for (int b = 0; b < 5; ++b) { add("BANK", bankNames[b], "show the bank", [=, &bankIndex] { bankIndex = b; ui->set_bank_index(b); }); }
         for (int m = 0; m < 8; ++m) { add("MODE", std::string("Mode ") + modeName(demodOfIndex(m)), "demodulation", [=] { setMode(demodOfIndex(m)); }); }

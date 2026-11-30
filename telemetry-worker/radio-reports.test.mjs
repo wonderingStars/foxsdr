@@ -405,7 +405,7 @@ test('a message that uses the usage record field `id` instead of `installId` is 
 // ============================================================================================================================
 
 const fixtureOf = (kind) => loadFixtures().find((f) => f.expect === 'accept' && f.request.kind === kind);
-const JOURNAL = ['radio_found', 'radio_open', 'radio_settings', 'radio_stream', 'radio_recovery', 'radio_close', 'session_env'];
+const JOURNAL = ['radio_found', 'radio_open', 'radio_settings', 'radio_stream', 'radio_recovery', 'radio_close', 'radio_back', 'session_env'];
 
 test('the JSON copy of the journal\'s field tables is the table the Worker reads (the site embeds the copy)', async () => {
   const { SPEC } = await import('./radio-journal-spec.js');
@@ -430,6 +430,18 @@ test('every journal kind is accepted from its valid fixture, forwarded once to t
     assert.equal(r.forwarded.length, 1, kind);
     assert.equal(r.usage.length + r.first.length + r.counts.length + r.beats.length, 0, kind);
     assert.equal(JSON.parse(r.forwarded[0].init.body).kind, kind);
+  }
+});
+
+test('sleptSec, from and radio_back are forwarded to the site as the application sent them (an old table would drop the fields and refuse the kind)', async () => {
+  const all = loadFixtures();
+  for (const [name, field] of [['valid-radio-close-slept', 'sleptSec'], ['valid-radio-settings-refused-range-from', 'from'], ['valid-radio-back', 'backSec'], ['valid-radio-back-at-the-limit', 'cause']]) {
+    const fx = all.find((f) => f.name === name);
+    assert.ok(fx, name);
+    const r = await send(worker, requestText(fx));
+    assert.equal(r.status, 204, name);
+    assert.equal(r.forwarded.length, 1, name);
+    assert.equal(JSON.parse(r.forwarded[0].init.body).body[field], fx.request.body[field], `${name}: ${field}`);
   }
 });
 
@@ -566,7 +578,7 @@ test('every kind of the family, sent to the Worker deployed today, is answered 4
     assert.equal(r.usage.length + r.beats.length, 0);
     seen.add(fx.request.kind);
   }
-  assert.deepEqual([...seen].sort(), ['first_session', 'install_outcome', 'radio_close', 'radio_fail', 'radio_found', 'radio_open', 'radio_recovery', 'radio_settings', 'radio_stream', 'session_end', 'session_env', 'session_fault']);
+  assert.deepEqual([...seen].sort(), ['first_session', 'install_outcome', 'radio_back', 'radio_close', 'radio_fail', 'radio_found', 'radio_open', 'radio_recovery', 'radio_settings', 'radio_stream', 'session_end', 'session_env', 'session_fault']);
 });
 
 test('the window word (site lane 2, view f): `new` or `legacy` becomes blob16 of a usage record; anything else, or nothing, leaves the 15 blobs as they were', async () => {

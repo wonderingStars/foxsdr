@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/sys_resume_watch.hpp"
 
+#include <algorithm>
 #include <chrono>
 
 #ifdef _WIN32
@@ -53,6 +54,38 @@ bool ResumeGate::due(std::int64_t nowMs) {
     lastFire_ = nowMs;
     return true;
 }
+
+void SleepRecord::onEvent(PowerEvent e, std::int64_t nowMs) {
+    switch (e) {
+        case PowerEvent::Suspend:
+            slept_ = true;
+            woke_ = false;
+            suspendMs_ = nowMs;
+            break;
+        case PowerEvent::ResumeAutomatic:
+        case PowerEvent::ResumeSuspend:
+            // THE FIRST RESUME IS THE WAKE: Windows says a second one when a person touches the machine, which can be hours later
+            if (slept_ && !woke_) {
+                woke_ = true;
+                resumeMs_ = nowMs;
+            }
+            break;
+        case PowerEvent::Other:
+            break;
+    }
+}
+
+long long SleepRecord::sleptSecFor(std::int64_t openedMs, std::int64_t closedMs) const {
+    if (!slept_) { return -1; }
+    // the last suspend is the latest one: if it fell neither while the radio was open nor in the 60 s before the close, none did
+    if (suspendMs_ < std::min(openedMs, closedMs - 60000)) { return -1; }
+    if (!woke_) { return 0; }   // the close came before the wake was heard of
+    return std::clamp<long long>((closedMs - resumeMs_) / 1000, 0, 86400);
+}
+
+void SleepRecord::clear() { *this = SleepRecord(); }
+
+void ResumeWatcher::setObserver(std::function<void(PowerEvent)> observer) { observer_ = std::move(observer); }
 
 ResumeWatcher::ResumeWatcher(ResumeGateConfig cfg, std::function<void()> action, Clock clock)
     : gate_(cfg), action_(std::move(action)), clock_(std::move(clock)) {
@@ -140,6 +173,7 @@ void ResumeWatcher::stop() {
 
 void ResumeWatcher::inject(PowerEvent e) {
     ++events_;
+    if (observer_) { observer_(e); }
     {
         std::lock_guard<std::mutex> lk(mu_);
         gate_.onEvent(e, clock_());

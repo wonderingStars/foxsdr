@@ -2344,6 +2344,7 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
     // up-converter and still be an ordinary tune for this radio.
     if (r.keepCenterHz.has_value()) {
         const double keepHz = *r.keepCenterHz;
+        const rre::SettingFromScope fromRestore(rre::SettingFrom::Restore);
         // A tune the coalescer was still holding was aimed at the OLD source;
         // the carry-across below supersedes it. Applied unpaced, because the
         // readback two lines down must be valid on return. A frequency THIS
@@ -2460,6 +2461,8 @@ void Engine::launchDeviceOpen(DeviceOpenResult r, const std::string& busyLabel) 
         // HOW LONG THE OPEN TOOK, for the report of a failure and the journal's `openMs`: the worker's own clock, from here to the answer.
         const auto openBegan = std::chrono::steady_clock::now();
         auto openBody = [&r]() -> DeviceOpenResult {
+        // WHAT AN OPEN APPLIES IS A REMEMBERED OR CARRIED-OVER SETTING PUT BACK (radio reports, 3.4 `from` = restore). This is the open's worker thread: its own scope.
+        const rre::SettingFromScope fromRestore(rre::SettingFrom::Restore);
         // THE HEARTBEAT (6.27): the open is the thread's life, and "opening radio" for ever is what a wedged driver looks like.
         cascade::core::beats::Registration beat(cascade::core::beats::kThreadDeviceOpen);
         beat.beat("open");
@@ -5216,6 +5219,7 @@ void Engine::applyUserPresetEdit(const PendingUserPresetEdit& edit) {
 
 void Engine::applyPluginPreset(const cascade::core::LoadedPlugin& p,
                                   const CascadePreset& ps, bool pin) {
+    const rre::SettingFromScope fromPreset(rre::SettingFrom::PluginPreset);   // its rate and its frequency (radio reports, 3.4 `from`)
     // THE PLUGIN'S OWN RADIO (stage 6): a preset tunes the radio the plugin runs on, and the decoders are rebuilt against that radio.
     const RadioWork pluginsRadio(*this, static_cast<std::size_t>(radioOfPlugin(cascade::core::pluginKey(p))) - 1u);
     // A PRESET ON A STOPPED PLUGIN STARTS IT. Pressing "ADS-B 1090 MHz" is an
@@ -7002,6 +7006,7 @@ bool Engine::startIqRecording() {
 }
 
 void Engine::tuneToBookmark(const cascade::core::Bookmark& b) {
+    const rre::SettingFromScope fromBookmark(rre::SettingFrom::Bookmark);   // (a scan of ticked rows is the scanner: its scope is outside this one and wins)
     // Click-to-tune on a bookmark row, and the web remote's bookmarkTune -
     // the DESKTOP's order, which is the one both take since stage 1:
     // frequency through the shared absolute-tune path (same as scanner
@@ -7432,6 +7437,7 @@ void Engine::retuneSourceHz(double centerHz, bool isPluginPreset) {
     // call, so whichever value was requested LAST is the one a deferred
     // apply sees — "latest wins" for the context, not just the frequency.
     rx().pendingRetuneIsPreset_ = isPluginPreset;
+    rx().pendingRetuneFrom_ = rre::currentSettingFrom();
     // A SOURCE WITH NO TUNER (a sound card) is tuned by its VFO instead - see
     // gui::tuneWithFixedCentre.
     if (retuneFixedCentre(centerHz)) { return; }
@@ -7461,6 +7467,7 @@ void Engine::pollStereoSystem() {
 
 void Engine::pollPendingRetune() {
     if (const std::optional<double> hz = rx().retuneCoalescer_.due(steadyNowMs())) {
+        const rre::SettingFromScope from(rx().pendingRetuneFrom_);   // the latest request's, as its preset flag is
         applyRetuneNow(*hz, rx().pendingRetuneIsPreset_);
     }
 }
@@ -7656,6 +7663,7 @@ void Engine::followBandModeOnTune(double toAbsHz) {
 
 void Engine::scannerFrame() {
     if (!scanner_.active()) { return; }
+    const rre::SettingFromScope fromScanner(rre::SettingFrom::Scanner);
 
     // User wins: any tune this frame that the scanner did not command —
     // digit wheel, VFO drag/slider (the offset is part of the absolute
@@ -8274,15 +8282,21 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             retuneSourceHz(c.num[0]);
             res.applied[0] = rx().pipeline_.activeSource().centerFrequencyHz();
             return res;
-        case FOXAPI_OP_SET_FREQUENCY:
+        case FOXAPI_OP_SET_FREQUENCY: {
             // The counter's rule: the VFO offset kept, the centre follows. A
             // landing in another band of the plan takes that band's mode first
             // (followBandModeOnTune reads the band being LEFT, so it goes
             // before the tune).
+            // (ival[1] says where a window took the figure from, for the radio report of a tune the radio refuses as out of range: core/app_commands.hpp)
+            const rre::SettingFromScope from(c.ival[1] == FOXAPP_TUNE_FROM_TYPED       ? rre::SettingFrom::Typed
+                                             : c.ival[1] == FOXAPP_TUNE_FROM_BAND_LIST ? rre::SettingFrom::BandList
+                                             : c.ival[1] == FOXAPP_TUNE_FROM_BOOKMARK  ? rre::SettingFrom::Bookmark
+                                                                                       : rre::SettingFrom::Unsaid);
             followBandModeOnTune(c.num[0]);
             tuneAbsoluteHz(c.num[0]);
             res.applied[0] = currentAbsoluteHz();
             return res;
+        }
         case FOXAPI_OP_SET_VFO_OFFSET: {
             // Clamped against the LIVE rate: the whole band stays inside the
             // baseband (the web remote, a plugin and a spectrum drag).
@@ -11035,6 +11049,7 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
     // The sound card's settings come back whatever the source is, so the row
     // shows what was set up last time (the same rule as the I/Q file's path).
     soundCard_ = cascade::gui::soundCardFromConfig(cfg.soundCard);
+    std::optional<rre::SettingFromScope> restoringSource(std::in_place, rre::SettingFrom::Restore);
     if (cfg.sourceKind == "soundcard") {
         // ON A WORKER, like every other sound card open: the first frame is
         // drawn on the generator and the card replaces it when it answers
@@ -11324,6 +11339,7 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
         applyConverterForSource();
         rx().pipeline_.activeSource().setCenterFrequencyHz(cfg.centerHz);
     }
+    restoringSource.reset();
 
 
     // VFO after the source/rate restore so the clamps use the REAL rates the

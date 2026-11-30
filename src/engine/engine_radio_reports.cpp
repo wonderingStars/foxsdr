@@ -384,7 +384,7 @@ void Engine::radioReportsScanLanded(bool native, bool soapy) {
         rr::Event ev;
         ev.kind = "radio_found";
         ev.radio = rr::identify(d.driver, d.args, d.label);
-        if (repeated(ev.radio, "native")) { continue; }
+        if (repeated(ev.radio, "native")) { g.noteRadioSeen(ev.radio.key); continue; }   // not said twice, but seen (radio_back, 3.14)
         ev.word = "usable";
         ev.set("binding", "usable").set("source", "scan");
         note(ev.radio.model);
@@ -425,7 +425,7 @@ void Engine::radioReportsScanLanded(bool native, bool soapy) {
         rr::Event ev;
         ev.kind = "radio_found";
         ev.radio = rr::identify("soapy", d.args);
-        if (repeated(ev.radio, "soapy")) { continue; }
+        if (repeated(ev.radio, "soapy")) { g.noteRadioSeen(ev.radio.key); continue; }
         ev.word = "usable";
         ev.set("binding", "usable").set("source", "scan");
         note(ev.radio.model);

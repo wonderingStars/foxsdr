@@ -734,6 +734,10 @@ foreach(src ${CASCADE_TESTS})
     if(name STREQUAL "test_extio")
         set_tests_properties(${name} PROPERTIES TIMEOUT 300)   # real helper processes, real hangs and floods, timed: slow under load
     endif()
+    if(name STREQUAL "test_radio_reports_engine")
+        # some forty engines built one after another, with real network waits: about a minute alone, past 120 s beside other builds (2026-11-30)
+        set_tests_properties(${name} PROPERTIES TIMEOUT 300)
+    endif()
     # For the sanitizer block at the end of this file: every test this loop
     # registers, by name.
     list(APPEND CASCADE_ALL_TEST_NAMES ${name})

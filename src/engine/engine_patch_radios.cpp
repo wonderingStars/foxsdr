@@ -674,6 +674,7 @@ void Engine::patchReconcile() {
                               : "the device would not open - is another program using it?";
                 return r;
             }
+            const cascade::core::radioreport::SettingFromScope fromRestore(cascade::core::radioreport::SettingFrom::Restore);   // the patch node's saved settings, put on the radio
             // A rate or a centre the radio refuses is not fatal: it keeps its
             // own, the face shows what it is actually running at, and the
             // reason is kept - as is the reason for a rate the driver COERCED

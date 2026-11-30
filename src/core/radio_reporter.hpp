@@ -40,6 +40,7 @@
 #include <vector>
 
 #include "core/radio_report.hpp"
+#include "core/sys_resume_watch.hpp"
 
 namespace cascade::core {
 class UploadCancel;
@@ -140,6 +141,7 @@ public:
         std::string dir;                      // the `radio-reports` folder; empty disables everything (a hermetic run)
         std::string endpoint;                 // telemetryEndpoint(); empty disables everything
         std::function<std::int64_t()> nowEpoch;   // UTC seconds; default the system clock
+        std::function<std::int64_t()> steadyMs;   // milliseconds on a steady clock, for the sleep and replug facts (contract 3.7, 3.14); default std::chrono::steady_clock
         Transport transport;                  // default: the real one
         bool liveSend = kRadioReportsLiveSend;
         Identity identity;                    // who is sending (set BEFORE the queue is opened: what an earlier day held is released at configure)
@@ -190,6 +192,15 @@ public:
 
     // One journal event. Ignored without an install id (Usage reporting off: there is no anonymous journal).
     void event(const Event& ev);
+
+    // SLEEP (contract 3.7 `sleptSec`): the OS's suspend and resume notices, from the watcher FoxSDR already runs (core/sys_resume_watch.hpp). Nothing is recorded while Usage reporting is off,
+    // and what was recorded is forgotten at both edges of the switch. May be called from any thread; it never waits for the disk (a suspend notice arrives on the OS's own callback).
+    void notePowerEvent(cascade::core::sys::PowerEvent e);
+    // REPLUG (contract 3.14 `radio_back`): a device scan listed the radio with this key. For a listing that sends no radio_found of its own (a second route to one radio); every
+    // radio_found that says the radio is on the bus counts by itself.
+    void noteRadioSeen(const std::string& radioKey);
+    // The steady clock of the two facts above, in milliseconds (Options::steadyMs). The driver helpers time a radio's open on it too, so `openSec` and the facts agree.
+    std::int64_t steadyNowMs() const;
 
     // The first-session record (contract 7): `usageJson` is TelemetryReport::toJson() of the session so far. Sent only in the install's first
     // session (launches == 1), once about a minute in and again on a failure, at most one a minute and 6 a session. It never touches the ledgers.

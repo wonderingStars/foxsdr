@@ -76,6 +76,8 @@ export const KIND_SPECS = {
       { name: 'band', type: 'enum', list: 'bands' },
       { name: 'refused', type: 'enum', values: ['rate', 'bandwidth', 'gain', 'ppm', 'bias', 'antenna', 'direct', 'decimation', 'frequency', 'other'] },
       { name: 'refusedClass', type: 'enum', values: ['radio', 'range'] },
+      // where an out-of-range setting came from (3.4): a word, never a value
+      { name: 'from', type: 'enum', values: ['typed', 'band-list', 'scanner', 'bookmark', 'plugin-preset', 'restore'] },
       { name: 'reason', type: 'text', lo: 1, hi: 200 },
     ],
   },
@@ -114,6 +116,15 @@ export const KIND_SPECS = {
       { name: 'cause', type: 'enum', values: ['user', 'switch-radio', 'quit', 'died', 'unplugged', 'fault', 'error', 'other'], req: true },
       { name: 'openSec', type: 'int', lo: 0, hi: 2592000, req: true },
       { name: 'reason', type: 'text', lo: 1, hi: 400 },
+      // the PC slept while the radio was open, or in the 60 s before the close: seconds since the wake (3.7)
+      { name: 'sleptSec', type: 'int', lo: 0, hi: 86400 },
+    ],
+  },
+  // The same radio was listed again within 120 s of a close that was not a clean one (3.14).
+  radio_back: {
+    maxBytes: 4096, radio: true, fields: [...COMMON,
+      { name: 'backSec', type: 'int', lo: 0, hi: 120, req: true },
+      { name: 'cause', type: 'enum', values: ['died', 'unplugged', 'fault', 'error', 'other'], req: true },
     ],
   },
   // Once a session: the machine around the radios. No radio key.

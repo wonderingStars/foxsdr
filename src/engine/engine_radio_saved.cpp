@@ -174,6 +174,8 @@ void Engine::restoreExtraRadioFile(const std::string& path, double rateHz, doubl
 }
 
 void Engine::restoreExtraRadioDevice(const std::string& kind, const std::string& args, double rateHz, const std::string& antenna, double centerHz) {
+    // everything put on the radio here is a saved setting put back (radio reports, 3.4 `from`): the rate, and the centre told to the radio directly below
+    const cascade::core::radioreport::SettingFromScope fromRestore(cascade::core::radioreport::SettingFrom::Restore);
     if (kind == "file") {
         restoreExtraRadioFile(args, rateHz, centerHz);
         return;

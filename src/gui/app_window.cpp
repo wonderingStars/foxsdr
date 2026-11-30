@@ -17489,7 +17489,9 @@ void AppWindow::commitTypedFrequency(const char* text) {
     // 3.620 MHz lands in LSB - while a typed frequency in the SAME band leaves the mode alone, so a digital setup (FT8 on 7.074 USB) survives nearby retypes. Since
     // 2026-11-09 the ENGINE applies that rule to SET_FREQUENCY itself (Engine::followBandModeOnTune, under the Radio section's "Follow the band plan's mode when
     // retuning"), so every band switch - typed here, clicked, a bookmark, the web remote, the Slint window - follows one rule; this window sends the tune alone.
-    uiSubmit(cascade::core::cmd::makeNum(FOXAPI_OP_SET_FREQUENCY, typed));
+    FoxCommand typedTune = cascade::core::cmd::makeNum(FOXAPI_OP_SET_FREQUENCY, typed);
+    typedTune.ival[1] = FOXAPP_TUNE_FROM_TYPED;   // (radio reports: a tune refused as out of range says it was typed)
+    uiSubmit(typedTune);
 }
 
 // THE STATUS COLUMN'S LIST READS, only when listSeq has moved (the members are

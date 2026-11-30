@@ -185,6 +185,26 @@ valid('valid-radio-recovery-service-words', 'issue 11: the words the application
   env('radio_recovery', 14, 141, { ...base, phase: 'ok', what: 'servicestate', attempt: 2 }));
 valid('valid-radio-close-without-open', 'issue 17: a radio that stopped under the HackRF sweeper has a close and never had an open (the sweeper journals none)',
   env('radio_close', 16, 200, { driver: 'hackrf', model: 'HackRF One', serial: '0000000000000000a06', v: '0.99.109', cause: 'died', openSec: 0, reason: 'the sweep stopped: the radio stopped answering' }, { radioKey: 'hackrf-one:0000000000000000A06' }));
+// ---- sleep, replug, and where an out-of-range setting came from (contract 3.4 `from`, 3.7 `sleptSec`, 3.14 `radio_back`) --------------------
+valid('valid-radio-close-slept', 'the PC slept while the radio was open: the close says the seconds since the wake',
+  env('radio_close', 17, 3720, { ...base, cause: 'unplugged', openSec: 3709, reason: 'reading samples: the device was unplugged', sleptSec: 9 }));
+valid('valid-radio-back', 'the same radio was listed again 5 s after the close that said it had gone',
+  env('radio_back', 18, 3725, { ...base, backSec: 5, cause: 'unplugged' }));
+valid('valid-radio-back-at-the-limit', 'listed again after the whole 120 s, with the dropped count',
+  env('radio_back', 19, 3840, { ...base, backSec: 120, cause: 'fault', dropped: 2 }));
+valid('valid-radio-settings-refused-range-from', 'an out-of-range refusal says where the setting came from, and no value',
+  env('radio_settings', 9, 8, { ...base, why: 'user', refused: 'frequency', refusedClass: 'range', from: 'plugin-preset', reason: 'out of range: frequency: outside the range this radio can tune' }));
+refuse('refuse-radio-close-slept-too-long', 'sleptSec is 0 to 86400', 'bad-field',
+  env('radio_close', 17, 3720, { ...base, cause: 'unplugged', openSec: 3709, sleptSec: 86401 }));
+refuse('refuse-radio-back-too-late', 'a radio listed again after more than 120 s is not said', 'bad-field',
+  env('radio_back', 18, 3725, { ...base, backSec: 121, cause: 'unplugged' }));
+refuse('refuse-radio-back-after-a-clean-close', 'there is no radio_back after a user stop', 'bad-field',
+  env('radio_back', 18, 3725, { ...base, backSec: 5, cause: 'user' }));
+refuse('refuse-radio-back-without-seconds', 'backSec is required', 'missing-field',
+  env('radio_back', 18, 3725, { ...base, cause: 'unplugged' }));
+refuse('refuse-radio-settings-from-free-text', '`from` is one of the words, never a value or free text', 'bad-field',
+  env('radio_settings', 9, 8, { ...base, why: 'user', refused: 'frequency', refusedClass: 'range', from: 'preset 1090' }));
+
 const dropFx = (name, about, request) => write(name, { about, expect: 'drop', status: 204, request });
 dropFx('drop-synthetic-radio-fail', 'issue 3: a failure report from a test, CI or the owner\'s own run (`synthetic: 1`) is checked, answered 204 and then dropped: not forwarded, not counted',
   { ...failMsg({}), synthetic: 1 });

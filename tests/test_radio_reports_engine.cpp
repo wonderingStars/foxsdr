@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <mutex>
@@ -43,6 +44,7 @@
 #include "core/radio_handoff.hpp"
 #include "core/radio_reporter.hpp"
 #include "engine/engine.hpp"
+#include "engine/wire_c.hpp"
 #include "gui/app_window.hpp"
 #include "test_host.hpp"
 #include "pass_seam.hpp"
@@ -78,6 +80,8 @@ void* g_lastFake = nullptr;           // the radio the engine opened last
 std::atomic<bool> g_driverSaysRefusals{false};   // the fake radio reports its own refusals at the place it notices (as the wired drivers do)
 std::atomic<bool> g_refuseTune{false};           // the fake radio refuses a tune
 std::atomic<bool> g_netFault{false};             // the fake radio latches a fault the way a network source's reader does (faulted + deviceDead, no driver helper)
+std::atomic<bool> g_refuseAsRange{false};        // ...and its own report of a refused tune says "outside what this radio can do" (as the RTL-SDR driver does)
+std::atomic<bool> g_coerceRate{false};           // the fake radio takes a rate and runs at another one
 
 std::atomic<bool> g_realTcp{false};   // the "rtltcp" kind is the REAL RtlTcpSource (against a local listener), not the scripted fake
 
@@ -89,11 +93,11 @@ public:
     bool running() const override { return !abort_; }
     bool selfPaced() const override { return true; }
     double sampleRateHz() const override { return rate_; }
-    bool setSampleRateHz(double hz) override { rate_ = hz; return true; }
+    bool setSampleRateHz(double hz) override { rate_ = g_coerceRate.load() ? 2.048e6 : hz; return true; }
     double centerFrequencyHz() const override { return centre_; }
     bool setCenterFrequencyHz(double hz) override {
-        if (g_refuseTune.load()) {
-            if (g_driverSaysRefusals.load()) { rr::noteControlRefused(this, "rtlsdr", rr::Control::Frequency, "the tuner would not lock"); }
+        if (g_refuseTune.load() && (hz < 24.0e6 || !g_refuseAsRange.load())) {
+            if (g_driverSaysRefusals.load()) { rr::noteControlRefused(this, "rtlsdr", rr::Control::Frequency, "the tuner would not lock", g_refuseAsRange.load()); }
             error_ = "the tuner would not lock";
             return false;
         }
@@ -337,6 +341,78 @@ struct AppWindowTestAccess {
         passseam::on(th::engine(a), [&] { (void)th::engine(a).applyCommand(q.c, q.longText); });
     }
     static void retune(AppWindow& a, double hz) { passseam::on(th::engine(a), [&] { th::engine(a).applyRetuneNow(hz); }); }
+    // SLEEP AND REPLUG, and where an out-of-range setting came from
+    static void send(AppWindow& a, const FoxCommand& c) { passseam::on(th::engine(a), [&] { (void)th::engine(a).applyCommand(c, std::string()); }); }
+    static void tuneBookmarkAt(AppWindow& a, double hz) {
+        passseam::on(th::engine(a), [&] {
+            cascade::core::Bookmark b;
+            b.name = "out of reach";
+            b.freqHz = hz;
+            b.mode = "NFM";
+            b.bandwidthHz = 12500.0;
+            th::engine(a).tuneToBookmark(b);
+        });
+    }
+    static void tickedBookmarkAt(AppWindow& a, double hz) {
+        passseam::on(th::engine(a), [&] {
+            cascade::core::Bookmark b;
+            b.name = "tower";
+            b.freqHz = hz;
+            b.mode = "AM";
+            b.bandwidthHz = 10000.0;
+            b.scan = true;
+            th::engine(a).freqMgr_.add(b);
+        });
+    }
+    static void restoreExtraAt(AppWindow& a, const std::string& args, double centreHz) {
+        passseam::on(th::engine(a), [&] { th::engine(a).restoreExtraRadioDevice("rtlsdr", args, 2.4e6, std::string(), centreHz); });
+    }
+    // LISTEN on every ticked row, and the monitor's own pass step: a press made while the engine still has the patch view to close waits there for its first tune
+    static void listenAirband(AppWindow& a) {
+        passseam::on(th::engine(a), [&] {
+            const auto q = cascade::core::cmd::makeText(FOXAPP_OP_AIRBAND, std::string(), 1);
+            (void)th::engine(a).applyCommand(q.c, q.longText);
+            for (int i = 0; i < 3 && th::engine(a).airbandStartPending_; ++i) { th::engine(a).airbandFrame(); }
+        });
+    }
+    // a Patch page radio node tuned to `freqHz`, run until the patch has opened it (the shape tests/test_ppm_app.cpp uses)
+    static bool openPatchRadioAt(AppWindow& a, const std::string& device, double freqHz) {
+        namespace pc = cascade::core::patch;
+        a.patchSeeded_ = true;
+        const pc::NodeId id = passseam::read<pc::NodeId>(th::engine(a), [&] {
+            const pc::NodeId n = th::engine(a).patchGraph_.addNode(pc::NodeKind::Radio, "Radio");
+            if (pc::Node* node = th::engine(a).patchGraph_.mutableNode(n)) {
+                node->device = device;
+                node->freqHz = freqHz;
+                node->centreChosen = true;
+                node->rateHz = 2.4e6;
+                node->on = true;
+            }
+            return n;
+        });
+        passseam::on(th::engine(a), [&] {
+            th::engine(a).patchRunning_ = true;
+            th::engine(a).patchWasOpen_ = true;
+        });
+        const auto t0 = std::chrono::steady_clock::now();
+        while (passseam::read<bool>(th::engine(a), [&] { return th::engine(a).patchRadios_.count(id) == 0; })) {
+            passseam::custom(th::engine(a), [&] { th::engine(a).patchReconcile(); });
+            if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(20)) { return false; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        return true;
+    }
+    static void scanStep(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).scannerFrame(); }); }
+    static void pluginPreset(AppWindow& a, const CascadePreset& ps) { passseam::on(th::engine(a), [&] { th::engine(a).applyPluginPreset(cascade::core::LoadedPlugin{}, ps); }); }
+    static void pollRetune(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).pollPendingRetune(); }); }
+    // the engine's own power watcher (the one its first pass starts), told of an event the way the OS tells it
+    static void powerEvent(AppWindow& a, cascade::core::sys::PowerEvent e) {
+        passseam::on(th::engine(a), [&] {
+            auto& power = th::engine(a).wireC().power();
+            power.startResumeWatch();
+            power.injectPowerEvent(e);
+        });
+    }
     // FIELD FIX A2: the radio hand-off between two FoxSDR windows (engine_handoff.cpp)
     static void startHandoff(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).startHandoffServer("slint"); }); }
     static void pumpHandoff(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).pumpHandoff(); }); }
@@ -533,6 +609,8 @@ void resetFake() {
     g_driverSaysRefusals = false;
     g_refuseTune = false;
     g_netFault = false;
+    g_refuseAsRange = false;
+    g_coerceRate = false;
     cascade::core::DiagLog::instance().resetForTest();
     setNative({{"rtlsdr", "Generic RTL2832U", kArgs}});
 }
@@ -1411,6 +1489,342 @@ static void runningSecondsResetAtBothOpensTest() {
     CHECK(Access::runningSecOf(app) == 0.0);
 }
 
+// =====================================================================================================================================================
+// SLEEP, REPLUG AND WHERE AN OUT-OF-RANGE SETTING CAME FROM, through the real engine (the owner, 2026-11-27 "Yes, add them"; job U of the week of 30 Nov)
+// =====================================================================================================================================================
+cascade::core::AppConfig savedRadioAs(const std::string& args) {
+    cascade::core::AppConfig cfg = savedRadio();
+    cfg.nativeArgs = args;
+    return cfg;
+}
+
+// A distinct radio for each case (a repeated refusal of one control within five seconds is folded, by radio), listed by the fake scan so that it has its own label.
+std::string radioArgs(int n) {
+    const std::string args = "serial=E1ENG" + std::to_string(1000 + n);
+    setNative({{"rtlsdr", "Generic RTL2832U", args}});
+    return args;
+}
+
+// The `from` word of the one out-of-range refusal of `control` queued: "(no field)" when it has none, "(no refusal)" when there is not exactly one such refusal.
+std::string fromOf(const std::vector<json>& q, const char* control) {
+    std::vector<json> hits;
+    for (const json& m : ofKind(q, "radio_settings")) {
+        if (m["body"].value("refused", std::string()) == control && m["body"].value("refusedClass", std::string()) == "range") { hits.push_back(m); }
+    }
+    if (hits.size() != 1) {
+        std::printf("    %zu range refusals of %s\n", hits.size(), control);
+        for (const json& m : hits) { std::printf("      %s\n", m["body"].dump().c_str()); }
+        return "(no refusal)";
+    }
+    return hits[0]["body"].value("from", std::string("(no field)"));
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void settingFromScenarios(std::vector<json>& everything) {
+    auto keep = [&everything](const std::vector<json>& m) { everything.insert(everything.end(), m.begin(), m.end()); };
+    constexpr double kTooLow = 10.0e6;   // below the fake radio's 24 MHz
+    struct Case {
+        const char* what;
+        const char* control;
+        const char* want;
+        std::function<void(cascade::gui::AppWindow&)> act;
+    };
+    auto setFrequency = [](double hz, int from) {
+        return [hz, from](cascade::gui::AppWindow& a) {
+            FoxCommand c = cascade::core::cmd::makeNum(FOXAPI_OP_SET_FREQUENCY, hz);
+            c.ival[1] = from;
+            Access::send(a, c);
+        };
+    };
+    const std::vector<Case> cases = {
+        {"a typed frequency", "frequency", "typed", setFrequency(kTooLow, FOXAPP_TUNE_FROM_TYPED)},
+        {"a band picked from the list of bands", "frequency", "band-list", setFrequency(kTooLow, FOXAPP_TUNE_FROM_BAND_LIST)},
+        {"a bookmark's name clicked on the picture", "frequency", "bookmark", setFrequency(kTooLow, FOXAPP_TUNE_FROM_BOOKMARK)},
+        {"a frequency nothing marked (a drag, the web remote, CAT)", "frequency", "(no field)", setFrequency(kTooLow, 0)},
+        {"a number that is no word", "frequency", "(no field)", setFrequency(kTooLow, 77)},
+        {"a bookmark tuned from the list", "frequency", "bookmark", [](cascade::gui::AppWindow& a) { Access::tuneBookmarkAt(a, kTooLow); }},
+        {"the scanner's own step", "frequency", "scanner",
+         [](cascade::gui::AppWindow& a) {
+             FoxCommand run = cascade::core::cmd::makeInt(FOXAPI_OP_SCANNER_RUN, 1);
+             run.num[0] = kTooLow;
+             run.num[1] = kTooLow + 500000.0;
+             run.num[2] = 100000.0;
+             Access::send(a, run);
+             Access::scanStep(a);
+             Access::scanStep(a);
+         }},
+        {"the air-band monitor's own block tune", "frequency", "scanner",
+         [](cascade::gui::AppWindow& a) {
+             Access::tickedBookmarkAt(a, kTooLow);
+             Access::listenAirband(a);
+         }},
+        {"a plugin preset's frequency", "frequency", "plugin-preset",
+         [](cascade::gui::AppWindow& a) {
+             CascadePreset ps{};
+             ps.structSize = static_cast<std::uint32_t>(sizeof(CascadePreset));
+             ps.frequencyHz = kTooLow;
+             ps.demodMode = CASCADE_DEMOD_UNCHANGED;
+             Access::pluginPreset(a, ps);
+         }},
+        {"a plugin preset's rate", "rate", "plugin-preset",
+         [](cascade::gui::AppWindow& a) {
+             g_coerceRate = true;
+             CascadePreset ps{};
+             ps.structSize = static_cast<std::uint32_t>(sizeof(CascadePreset));
+             ps.frequencyHz = 100.0e6;
+             ps.sampleRateHz = 3.2e6;
+             ps.demodMode = CASCADE_DEMOD_UNCHANGED;
+             Access::pluginPreset(a, ps);
+         }},
+        {"a typed frequency the retune pacing held for a moment", "frequency", "typed",
+         [setFrequency](cascade::gui::AppWindow& a) {
+             std::this_thread::sleep_for(std::chrono::milliseconds(120));
+             setFrequency(100.1e6, 0)(a);                              // applied at once: the pacing's clock starts here
+             setFrequency(kTooLow, FOXAPP_TUNE_FROM_TYPED)(a);         // held by the pacing
+             std::this_thread::sleep_for(std::chrono::milliseconds(120));
+             Access::pollRetune(a);                                    // applied later, from the pass, with no scope of its own
+         }},
+    };
+    int n = 0;
+    for (const Case& k : cases) {
+        std::printf("  out of range, from: %s -> %s\n", k.what, k.want);
+        resetFake();
+        const std::string args = radioArgs(++n);
+        th::TestWindow app;
+        Rig rig("from");
+        rig.start();
+        Access::scanNative(app);
+        Access::restore(app, savedRadioAs(args));
+        CHECK(Access::deviceOpen(app));
+        g_refuseTune = true;      // from here the radio refuses a tune below the 24 MHz it publishes
+        g_refuseAsRange = true;
+        k.act(app);
+        const std::vector<json> q = queued(rig.qdir());
+        const std::string got = fromOf(q, k.control);
+        if (got != k.want) { std::printf("    got %s\n", got.c_str()); }
+        CHECK(got == k.want);
+        keep(q);
+    }
+    {
+        std::printf("  out of range, from: the frequency an open carries across to the radio just picked -> restore\n");
+        resetFake();
+        (void)radioArgs(40);
+        th::TestWindow app;
+        Rig rig("from-carry");
+        rig.start();
+        Access::scanNative(app);
+        Access::selectGenerator(app);
+        Access::send(app, cascade::core::cmd::makeNum(FOXAPI_OP_SET_CENTRE, kTooLow));   // where the user "was": nothing refuses the generator
+        g_refuseTune = true;
+        Access::selectNative(app, 0);
+        CHECK(Access::settle(app));
+        CHECK(Access::deviceOpen(app));
+        const std::vector<json> q = queued(rig.qdir());
+        CHECK(fromOf(q, "frequency") == "restore");
+        keep(q);
+    }
+    {
+        std::printf("  out of range, from: the rate the background open of a picked radio applies -> restore\n");
+        resetFake();
+        (void)radioArgs(46);
+        g_coerceRate = true;
+        th::TestWindow app;
+        Rig rig("from-openrate");
+        rig.start();
+        Access::scanNative(app);
+        Access::selectNative(app, 0);
+        CHECK(Access::settle(app));
+        CHECK(Access::deviceOpen(app));
+        const std::vector<json> q = queued(rig.qdir());
+        CHECK(fromOf(q, "rate") == "restore");
+        keep(q);
+    }
+    {
+        std::printf("  out of range, from: the saved frequency the start-up restore puts back -> restore\n");
+        resetFake();
+        const std::string args = radioArgs(41);
+        g_refuseTune = true;
+        g_driverSaysRefusals = true;
+        g_refuseAsRange = true;
+        th::TestWindow app;
+        Rig rig("from-restore");
+        rig.start();
+        Access::scanNative(app);
+        cascade::core::AppConfig cfg = savedRadioAs(args);
+        cfg.centerHz = kTooLow;
+        Access::restore(app, cfg);
+        CHECK(Access::deviceOpen(app));
+        const std::vector<json> q = queued(rig.qdir());
+        CHECK(fromOf(q, "frequency") == "restore");
+        keep(q);
+    }
+    {
+        std::printf("  out of range, from: the saved frequency of a further radio, put back at start-up -> restore\n");
+        resetFake();
+        const std::string args = radioArgs(44);
+        g_refuseTune = true;
+        g_driverSaysRefusals = true;
+        g_refuseAsRange = true;
+        th::TestWindow app;
+        Rig rig("from-extra");
+        rig.start();
+        Access::restoreExtraAt(app, args, kTooLow);
+        const std::vector<json> q = queued(rig.qdir());
+        CHECK(fromOf(q, "frequency") == "restore");
+        keep(q);
+    }
+    {
+        std::printf("  out of range, from: a Patch page radio's saved frequency, put on it as it opens -> restore\n");
+        resetFake();
+        const std::string args = radioArgs(45);
+        g_refuseTune = true;
+        g_driverSaysRefusals = true;
+        g_refuseAsRange = true;
+        th::TestWindow app;
+        Rig rig("from-patch");
+        rig.start();
+        Access::scanNative(app);
+        CHECK(Access::openPatchRadioAt(app, cascade::core::patch::makeDeviceKey("rtlsdr", args), kTooLow));
+        const std::vector<json> q = queued(rig.qdir());
+        // THE OPEN'S OWN REFUSAL comes first. The running patch then puts the node's centre on the radio again (which a live edit on the page also does), and that one says nothing.
+        std::vector<std::string> froms;
+        for (const json& m : ofKind(q, "radio_settings")) {
+            if (m["body"].value("refused", std::string()) == "frequency" && m["body"].value("refusedClass", std::string()) == "range") { froms.push_back(m["body"].value("from", std::string("(no field)"))); }
+        }
+        CHECK(!froms.empty() && froms[0] == "restore");
+        for (std::size_t i = 1; i < froms.size(); ++i) { CHECK(froms[i] == "(no field)"); }
+        keep(q);
+    }
+    {
+        std::printf("  out of range, from: the saved sample rate the start-up restore puts back -> restore\n");
+        resetFake();
+        const std::string args = radioArgs(42);
+        g_coerceRate = true;
+        th::TestWindow app;
+        Rig rig("from-rate");
+        rig.start();
+        Access::scanNative(app);
+        Access::restore(app, savedRadioAs(args));
+        CHECK(Access::deviceOpen(app));
+        const std::vector<json> q = queued(rig.qdir());
+        CHECK(fromOf(q, "rate") == "restore");
+        keep(q);
+    }
+    {
+        std::printf("  out of range with Usage reporting OFF: nothing is queued\n");
+        resetFake();
+        const std::string args = radioArgs(43);
+        th::TestWindow app;
+        Rig rig("from-off");
+        rig.start(/*usageOn=*/false);
+        Access::scanNative(app);
+        Access::restore(app, savedRadioAs(args));
+        setFrequency(kTooLow, FOXAPP_TUNE_FROM_TYPED)(app);
+        CHECK(queued(rig.qdir()).empty());
+    }
+}
+
+// waits (the pass running) until the queue holds a message of `kind`
+bool waitQueued(cascade::gui::AppWindow& a, const Rig& rig, const char* kind, int ms = 10000) {
+    const auto t0 = std::chrono::steady_clock::now();
+    while (std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(ms)) {
+        Access::pass(a);
+        if (!ofKind(queued(rig.qdir()), kind).empty()) { return true; }
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    return false;
+}
+
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void sleepAndReplugScenarios(std::vector<json>& everything) {
+    auto keep = [&everything](const std::vector<json>& m) { everything.insert(everything.end(), m.begin(), m.end()); };
+    {
+        std::printf("  the PC sleeps and wakes (the engine's own power watcher), then the radio goes: the close carries sleptSec\n");
+        resetFake();
+        const std::string args = radioArgs(60);
+        th::TestWindow app;
+        Rig rig("sleep");
+        rig.start();
+        Access::scanNative(app);
+        Access::restore(app, savedRadioAs(args));
+        CHECK(Access::deviceOpen(app));
+        Access::startReceiver(app);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        Access::powerEvent(app, cascade::core::sys::PowerEvent::Suspend);
+        Access::powerEvent(app, cascade::core::sys::PowerEvent::ResumeAutomatic);
+        g_unplug = true;
+        CHECK(waitQueued(app, rig, "radio_close"));
+        const std::vector<json> closes = ofKind(queued(rig.qdir()), "radio_close");
+        CHECK(closes.size() == 1);
+        if (closes.size() == 1) {
+            const long long slept = closes[0]["body"].value("sleptSec", -1LL);
+            CHECK(slept >= 0 && slept <= 10);
+            CHECK(closes[0]["body"]["cause"] == "unplugged");
+        }
+        keep(closes);
+    }
+    {
+        std::printf("  a radio unplugged and seen again by the engine's own scan: one radio_back; a scan without it says nothing\n");
+        resetFake();
+        const std::string args = radioArgs(61);
+        th::TestWindow app;
+        Rig rig("replug");
+        rig.start();
+        Access::scanNative(app);
+        Access::restore(app, savedRadioAs(args));
+        CHECK(Access::deviceOpen(app));
+        Access::startReceiver(app);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        g_unplug = true;
+        CHECK(waitQueued(app, rig, "radio_close"));
+        setNative({});
+        Access::scanNative(app);                                    // the removal's scan: it is not on the bus
+        CHECK(ofKind(queued(rig.qdir()), "radio_back").empty());
+        setNative({{"rtlsdr", "Generic RTL2832U", args}});
+        Access::scanNative(app);                                    // plugged in again
+        Access::scanNative(app);
+        const std::vector<json> q = queued(rig.qdir());
+        const std::vector<json> backs = ofKind(q, "radio_back");
+        const std::vector<json> closes = ofKind(q, "radio_close");
+        CHECK(backs.size() == 1);
+        if (backs.size() == 1 && closes.size() == 1) {
+            CHECK(backs[0]["radioKey"] == closes[0]["radioKey"]);
+            CHECK(backs[0]["body"]["cause"] == "unplugged");
+            const long long back = backs[0]["body"].value("backSec", -1LL);
+            CHECK(back >= 0 && back <= 20);
+        }
+        keep(backs);
+        keep(closes);
+    }
+    {
+        std::printf("  a radio SoapySDR lists that a native driver listed first (one radio_found, the second not said) still counts as seen\n");
+        resetFake();
+        const std::string args = radioArgs(62);
+        const std::string soapyArgs = "driver=rtlsdr, serial=E1ENG1062";
+        g_soapyList = {{"RTL-SDR", soapyArgs}};
+        th::TestWindow app;
+        Rig rig("replug-soapy");
+        rig.start();
+        const rr::RadioIdentity viaSoapy = rr::identify("soapy", soapyArgs);
+        CHECK(viaSoapy.key != rr::identify("rtlsdr", args, "Generic RTL2832U").key);   // two keys, or the native listing alone would answer and this would prove nothing
+        rr::Event closed;
+        closed.kind = "radio_close";
+        closed.radio = viaSoapy;
+        closed.word = "unplugged";
+        closed.set("cause", "unplugged").set("openSec", 5);
+        rr::global().event(closed);
+        CHECK(Access::scanBoth(app));
+        g_soapyList.clear();
+        const std::vector<json> backs = ofKind(queued(rig.qdir()), "radio_back");
+        CHECK(backs.size() == 1 && backs[0]["radioKey"] == viaSoapy.key);
+        keep(backs);
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc >= 3 && std::string(argv[1]) == "--holder") { return holderMain(argv[2]); }
     std::printf("test_radio_reports_engine\n");
@@ -2042,6 +2456,9 @@ int main(int argc, char** argv) {
         CHECK(closes.size() == 1);                     // a radio open at the ON edge does get a close line, through the adoption (the old comment and test U3 said it never did)
         if (!closes.empty()) { CHECK(closes[0]["body"]["cause"] == "quit"); }
     }
+
+    settingFromScenarios(everything);
+    sleepAndReplugScenarios(everything);
 
     // --- the Worker's own validator over every message the engine made ---------------------------------------------------------------------------------
     {

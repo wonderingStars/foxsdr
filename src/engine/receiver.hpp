@@ -37,6 +37,7 @@
 #include "core/minute_events.hpp"
 #include "core/noise_floor_tracker.hpp"
 #include "core/pipeline.hpp"
+#include "core/radio_events.hpp"
 #include "core/receiver_snapshot.hpp"
 #include "core/stall_context.hpp"
 #include "core/ppm_auto.hpp"
@@ -223,6 +224,8 @@ struct Receiver {
     // never a stale one from an earlier request the coalescer already
     // superseded.
     bool pendingRetuneIsPreset_ = false;
+    // ...and where that request came from (radio reports, contract 3.4 `from`): a deferred apply runs from the pass, outside the caller's scope.
+    cascade::core::radioreport::SettingFrom pendingRetuneFrom_ = cascade::core::radioreport::SettingFrom::Unsaid;
     // Set by noteTuneMismatch when a retune's readback disagreed with what it
     // asked for by more than kTuneMismatchToleranceHz; drawn in warning
     // colour under the Source controls, "" = the last retune landed where it

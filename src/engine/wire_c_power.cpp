@@ -8,6 +8,7 @@
 #include <cstdio>
 
 #include "core/diag_log.hpp"
+#include "core/radio_reporter.hpp"
 
 namespace cascade::engine::wirec {
 
@@ -103,6 +104,8 @@ void Power::startResumeWatch() {
         resumeFlag_.store(true, std::memory_order_release);   // (the watcher's thread: an atomic only; the control pass acts)
         resumes_.fetch_add(1, std::memory_order_relaxed);
     });
+    // THE RADIO REPORTS HEAR THE SAME NOTICES (contract 3.7 `sleptSec`): told on the notifying thread, as each arrives; the reporter records two times and keeps nothing while Usage reporting is off
+    resumeWatch_->setObserver([](sys::PowerEvent e) { cascade::core::radioreport::global().notePowerEvent(e); });
     if (!resumeWatch_->start(seams_.registerResumeWithOs)) {
         cascade::core::diagLogf("power: the wake-from-sleep notice could not be registered");   // (the thread still runs for the tests' injection)
     }
