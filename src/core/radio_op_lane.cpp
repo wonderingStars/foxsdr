@@ -122,14 +122,22 @@ void RadioOpLane::poll() {
     startNext();
 }
 
-bool RadioOpLane::slow(Slow& out) const {
+bool RadioOpLane::slowSerial(unsigned long long& serial) const {
     if (running_ == nullptr) { return false; }
     const Running& r = *running_;
     // A cancelled change has had its answer from the user; the banner returns
     // only when something new is waiting behind the call that never came back.
     if ((r.cancelled || r.undoing) && queue_.empty()) { return false; }
+    if (now() < r.deadline) { return false; }
+    serial = r.serial;
+    return true;
+}
+
+bool RadioOpLane::slow(Slow& out) const {
+    unsigned long long serial = 0;
+    if (!slowSerial(serial)) { return false; }
+    const Running& r = *running_;
     const Clock::time_point t = now();
-    if (t < r.deadline) { return false; }
     out.what = r.op.what;
     out.waitedMs = std::chrono::duration_cast<std::chrono::milliseconds>(t - r.began).count();
     out.limitMs = r.op.limit.count();

@@ -1031,6 +1031,7 @@ private:
         std::string what;
     };
     bool slowRadioOf(std::size_t slot, SlowRadio& out) const;
+    std::uint64_t slowSerialOf(std::size_t slot) const;  // 0 = no banner; allocates nothing (the lists' fingerprint)
     std::int32_t radioSlowChoice(int choice, std::uint64_t serial);
     static std::chrono::milliseconds slowOpenLimit();
     void beginSlowOpenClock(const std::string& kind);

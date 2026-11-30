@@ -1,0 +1,60 @@
+// "The <radio> is slow to respond." (CF3): one bar per slow radio, with Keep waiting, Cancel and - for an SDRplay radio only - the service restart. It states what
+// the engine publishes (fact radio.N.slow, read by ../slow_radio.hpp) and sends the answer back; it decides nothing.
+//
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import { Theme } from "theme.slint";
+import { Key } from "keys.slint";
+
+export struct SlowRadioRow { radio: int, name: string, sdrplay: bool, serial: int, restarting: bool }
+
+export component SlowRadioBanners inherits Rectangle {
+    in property <[SlowRadioRow]> rows;
+    callback choose(int, int, int);      // the radio's number; 1 keep waiting, 2 cancel, 3 restart the service; the banner's serial
+    property <length> row-height: 32px;
+    height: root.rows.length * root.row-height;
+
+    for row[index] in root.rows : Rectangle {
+        x: 0px;
+        y: index * root.row-height;
+        width: root.width;
+        height: root.row-height;
+        background: Theme.card-warn;
+        border-width: Theme.hairline;
+        border-color: Theme.card-warn-line;
+        accessible-role: AccessibleRole.text;
+        accessible-label: words.text;
+        TouchArea { width: parent.width; height: parent.height; }   // a click on the bar never falls through to the page under it
+        HorizontalLayout {
+            padding-left: 10px + Theme.hairline;
+            padding-right: 6px + Theme.hairline;
+            spacing: 8px;
+            words := Text {
+                text: @tr("The {} is slow to respond.", row.name);
+                color: Theme.fg;
+                font-family: Theme.font-ui;
+                font-size: Theme.font-small;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+                accessible-role: none;
+            }
+            VerticalLayout {
+                alignment: center;
+                Key { label: @tr("Keep waiting"); xs: true; clicked => { root.choose(row.radio, 1, row.serial); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                Key { label: @tr("Cancel"); xs: true; clicked => { root.choose(row.radio, 2, row.serial); } }
+            }
+            if row.sdrplay : VerticalLayout {
+                alignment: center;
+                Key {
+                    label: @tr("Restart the SDRplay service (Windows may ask for admin)");
+                    xs: true;
+                    enabled: !row.restarting;
+                    clicked => { root.choose(row.radio, 3, row.serial); }
+                }
+            }
+        }
+    }
+}

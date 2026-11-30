@@ -1,0 +1,19 @@
+// The slow-radio banner on its own (CF3): the sheet src/slint/tests/test_slint_slow_radio.cpp renders and clicks.
+//
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import { Theme } from "../theme.slint";
+import { SlowRadioBanners, SlowRadioRow } from "../slow_radio.slint";
+export { SlowRadioRow, Theme }
+
+export component SlowRadioSheet inherits Window {
+    in property <[SlowRadioRow]> rows;
+    callback choose(int, int, int);
+    width: 900px;
+    height: 96px;
+    background: Theme.card;
+    SlowRadioBanners {
+        x: 0px; y: 16px; width: parent.width;
+        rows: root.rows;
+        choose(radio, what, serial) => { root.choose(radio, what, serial); }
+    }
+}

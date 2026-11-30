@@ -104,6 +104,8 @@ public:
     std::size_t queued() const { return queue_.size(); }
     // The banner's state: set while the call in flight is past its limit.
     bool slow(Slow& out) const;
+    // The same question without the words (no allocation).
+    bool slowSerial(unsigned long long& serial) const;
 
     void keepWaiting();
     // Drops the queued changes and the one in flight; if the driver applies

@@ -526,6 +526,8 @@ void twoRadios(AppWindow& app, fakesdrplay::FakeSdrPlayApi& fake) {
     if (both) {
         CHECK(one.sdrplay && !two.sdrplay);
         // An answer is for the radio it names, with that banner's serial.
+        CHECK(choice(app, 2, FOXAPP_RADIO_SLOW_CANCEL, two.serial + 7) == FOXAPI_NO_CHANGE);
+        CHECK(bannerUp(app, 2));
         CHECK(choice(app, 2, FOXAPP_RADIO_SLOW_KEEP_WAITING, two.serial) == FOXAPI_OK);
         CHECK(!bannerUp(app, 2));
         CHECK(bannerUp(app, 1));

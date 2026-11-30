@@ -167,6 +167,16 @@ bool Engine::slowRadioOf(std::size_t slot, SlowRadio& out) const {
     return false;
 }
 
+std::uint64_t Engine::slowSerialOf(std::size_t slot) const {
+    if (slot >= kMaxReceivers || !receivers_[slot]) { return 0; }
+    const Receiver& r = *receivers_[slot];
+    // (Looked at without building the banner: the lists' fingerprint is taken every pass.)
+    unsigned long long serial = 0;
+    if (r.radioOps_.slowSerial(serial)) { return serial; }
+    if (r.deviceOpenPending_ && std::chrono::steady_clock::now() >= r.openDeadline_) { return kOpenSerialBase + r.openSlowSerial_; }
+    return 0;
+}
+
 void Engine::beginSlowOpenClock(const std::string& kind) {
     rx().openKind_ = kind;
     rx().openBegan_ = std::chrono::steady_clock::now();
