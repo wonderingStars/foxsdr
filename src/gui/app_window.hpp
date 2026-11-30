@@ -906,6 +906,9 @@ private:
     // see core/store_update.hpp.
     void drawStoreUpdateBanner();
     void startStoreInstall();
+    // AN UPDATE IS NEVER INSTALLED OVER A TRANSMISSION (lane E14, 2026-11-30): both ways of installing ask this first. True when the radio is keyed now
+    // (read afresh, not the last frame's state), with the reason put where the banner shows an update's errors.
+    bool installRefusedWhileKeyed();
 
     // Starts the downloaded installer and asks the run loop to exit. Separate
     // because an installer cannot replace a binary that is still running, so

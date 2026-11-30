@@ -262,6 +262,8 @@ public:
     virtual void downloadCancel() = 0;
     virtual void installerStart(const std::string& path) = 0;
     virtual bool installerPoll(bool& started) = 0;             // true once, when the launch has answered
+    // THE RADIO IS KEYED NOW (read afresh, not from the last frame): an update is never installed over a transmission (lane E14, 2026-11-30).
+    virtual bool transmitting() = 0;
 
     // The Microsoft Store (core/store_update.hpp), asked only by a packaged copy. Defaults: the Store is not there (a world that never was a Store copy, which is every
     // test world made before the Store flow). storeSeam: FOXSDR_FAKE_STORE_UPDATE is set (a canned answer; a bounded run may then ask). The two calls block inside Windows'
@@ -388,6 +390,7 @@ private:
     void pollUpdate();
     void startDownload();
     void startInstaller();
+    bool refusedWhileKeyed();   // true, with the reason on the card, when the radio is keyed now
     void refreshCard();
     void handBackSettings();
     bool sendHeldHalf();
@@ -479,6 +482,7 @@ public:
     void downloadCancel() override;
     void installerStart(const std::string& path) override;
     bool installerPoll(bool& started) override;
+    bool transmitting() override;
     bool storeSeam() override;
     void storeCheckStart() override;
     bool storeCheckPoll(cascade::core::StoreUpdateCheck& out) override;

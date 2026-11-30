@@ -246,6 +246,8 @@ UpdateCardModel storeCardFor(const UpdateView& v) {
         }
     }
     if (offerKey) {
+        // Why the last press did nothing (refusedWhileKeyed). With the key offered nothing else writes v.error: a failed check shows no card.
+        if (c.error.empty()) { c.error = v.error; }
         c.primary = cascade::i18n::tr("Install from the Microsoft Store");
         const std::string hint = cascade::i18n::tr("Windows will ask you to confirm, and FoxSDR may close while the update installs.");
         c.note = c.note.empty() ? hint : c.note + "\n" + hint;
@@ -549,6 +551,8 @@ void HostDuties::startStoreCheck() {
 
 void HostDuties::startStoreInstall() {
     if (storeInstallPending_ || !store_.ok || store_.updates <= 0) { return; }
+    if (refusedWhileKeyed()) { return; }
+    updateError_.clear();
     storeInstallPending_ = true;
     storeInstallDone_ = false;
     storeOutcome_ = core::StoreInstallOutcome{};
@@ -659,7 +663,17 @@ void HostDuties::startDownload() {
     refreshCard();
 }
 
+bool HostDuties::refusedWhileKeyed() {
+    // AN UPDATE IS NEVER INSTALLED OVER A TRANSMISSION (lane E14, 2026-11-30). The key stays offered: it works once the radio is un-keyed.
+    if (!w_.transmitting()) { return false; }
+    updateError_ = cascade::i18n::tr("stop transmitting before installing the update");
+    w_.say("update: not installed while transmitting");
+    refreshCard();
+    return true;
+}
+
 void HostDuties::startInstaller() {
+    if (refusedWhileKeyed()) { return; }
     if (readyPath_.empty()) { return; }
     stage_ = UpdateStage::Installing;
     updateError_.clear();
@@ -957,6 +971,13 @@ bool LiveWorld::fact(const char* key, std::string& value) {
         value.assign(buf, static_cast<std::size_t>(n));
     }
     return n >= 0;
+}
+
+bool LiveWorld::transmitting() {
+    if (api_ == nullptr || session_ == nullptr || !FOXAPI_HAS(api_, read_state)) { return false; }
+    FoxReceiverState st{};
+    st.structSize = sizeof(st);
+    return api_->read_state(session_, &st) == FOXAPI_OK && (st.flags & FOXAPI_RX_TX_KEYED) != 0u;
 }
 
 bool LiveWorld::submitInterfaceHalf(const std::string& document) {

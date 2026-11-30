@@ -110,8 +110,19 @@ void AppWindow::startUpdateCheck() {
     });
 }
 
+bool AppWindow::installRefusedWhileKeyed() {
+    // READ NOW, from the table: the frame's own copy of the state can be a frame old, and the web remote or a plugin keys without this window.
+    FoxReceiverState st{};
+    st.structSize = sizeof(st);
+    if (engineApi_ == nullptr || uiSession_ == nullptr || engineApi_->read_state(uiSession_, &st) != FOXAPI_OK || (st.flags & FOXAPI_RX_TX_KEYED) == 0u) { return false; }
+    updateError_ = tr("stop transmitting before installing the update");
+    return true;
+}
+
 void AppWindow::startStoreInstall() {
     if (storeInstallPending_ || storeInstall_.running()) { return; }
+    if (installRefusedWhileKeyed()) { return; }
+    updateError_.clear();
     storeInstallPending_ = true;
     storeInstallDone_ = false;
     storeInstallOutcome_ = cascade::core::StoreInstallOutcome{};
@@ -418,7 +429,7 @@ void AppWindow::drawUpdateBanner() {
         // the button says outright rather than surprising anyone: an installer
         // cannot replace a binary that is still running.
         ImGui::TextWrapped(tr("Downloaded and verified."));
-        if (ImGui::Button(trId("Install now and restart"), ImVec2(-FLT_MIN, 0.0f))) {
+        if (ImGui::Button(trId("Install now and restart"), ImVec2(-FLT_MIN, 0.0f)) && !installRefusedWhileKeyed()) {
             if (launchInstaller(updateReadyPath_)) {
                 requestClose();
             } else {
@@ -554,6 +565,12 @@ void AppWindow::drawStoreUpdateBanner() {
         ImGui::TextWrapped("%s", tr("Windows will ask you to confirm, and FoxSDR may close while "
                                     "the update installs."));
         ImGui::PopStyleColor();
+        // Why the last press did nothing (installRefusedWhileKeyed). With the key offered nothing else writes here: a failed check shows no banner.
+        if (!updateError_.empty()) {
+            ImGui::PushStyleColor(ImGuiCol_Text, kErrorRed);
+            ImGui::TextWrapped("%s", updateError_.c_str());
+            ImGui::PopStyleColor();
+        }
     }
     if (ImGui::SmallButton(trId("Not now"))) { updateDismissed_ = true; }
     censusRect("update:notnow");

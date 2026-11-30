@@ -186,6 +186,8 @@ struct FakeWorld final : DutyWorld {
     float downloadProgress() override { return progress; }
     void downloadCancel() override { calls.push_back("downloadCancel"); }
     void installerStart(const std::string& path) override { calls.push_back("installerStart:" + path); }
+    bool keyed = false;   // the radio is on the air
+    bool transmitting() override { return keyed; }
     bool installerPoll(bool& started) override {
         if (!installerReady) { return false; }
         installerReady = false;
@@ -1841,6 +1843,58 @@ int main() {
         sv.storeInstallDone = true;
         sv.storeOutcome.result = core::StoreInstallResult::NothingToInstall;
         CHECK(updateCardFor(sv).shown && updateCardFor(sv).primary.empty() && updateCardFor(sv).note == "The Microsoft Store has no update to install now.");
+    }
+
+    // ---- an update is never installed over a transmission (lane E14, 2026-11-30): both ways of installing refuse while keyed, and say so ----
+    {
+        const std::string kStop = "stop transmitting before installing the update";
+        FakeWorld w;
+        int closed = 0;
+        HostDuties d(w, [&] { ++closed; });
+        w.facts["fact.config.interface"] = interfaceDoc(true, true);
+        d.start(interactive());
+        w.checkReady = true;
+        w.checkOutcome.ok = true;
+        w.checkOutcome.info = newerInfo();
+        d.poll({});
+        d.updatePrimaryClicked();
+        w.downloadReady = true;
+        w.downloadOutcome.ok = true;
+        w.downloadOutcome.path = "C:\\temp\\foxsdr-setup-9.9.9.exe";
+        d.poll({});
+        CHECK(d.card().primary == "Install now and restart");
+
+        w.keyed = true;
+        d.updatePrimaryClicked();
+        d.poll({});
+        CHECK(countOf(w.calls, "installerStart:C:\\temp\\foxsdr-setup-9.9.9.exe") == 0);
+        CHECK(closed == 0);
+        CHECK(d.card().error == kStop);
+        CHECK(d.card().primary == "Install now and restart");      // still there to press once the key is up
+        w.keyed = false;
+        d.updatePrimaryClicked();
+        CHECK(countOf(w.calls, "installerStart:C:\\temp\\foxsdr-setup-9.9.9.exe") == 1);
+        CHECK(d.card().error.empty());
+
+        FakeWorld p;
+        p.packaged = true;
+        p.facts["fact.config.interface"] = interfaceDoc(true, true);
+        HostDuties e(p, [] {});
+        e.start(interactive());
+        p.storeCheckReady = true;
+        p.storeCheckOutcome.ok = true;
+        p.storeCheckOutcome.updates = 1;
+        e.poll({});
+        p.keyed = true;
+        e.updatePrimaryClicked();
+        CHECK(countOf(p.calls, "storeInstallStart") == 0);
+        CHECK(!e.updateStatus().storeInstalling);
+        CHECK(e.card().shown && e.card().error == kStop);
+        CHECK(e.card().primary == "Install from the Microsoft Store");
+        p.keyed = false;
+        e.updatePrimaryClicked();
+        CHECK(countOf(p.calls, "storeInstallStart") == 1);
+        CHECK(e.card().error.empty());
     }
 
     // ---- window gaps, lane 1: the team message card and its Seen list ----
