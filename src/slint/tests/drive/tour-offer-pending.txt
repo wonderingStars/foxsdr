@@ -1,5 +1,6 @@
-#! frames=500 size=1600x900 FOXSDR_SLINT_TOUR=1 FOXSDR_SLINT_TOUR_SETTLE_MS=0 FOXSDR_SLINT_TOUR_STATE=pending
+#! frames=500 size=1600x900 FOXSDR_SLINT_TOUR=1 config=tour-profile.json manifest=tour-site-on.json FOXSDR_SLINT_TOUR_STATE=pending
 # tour-offer-pending (first-launch tour, LANE UI): a launch with the state pending offers the card (once the update answer is settled and no sheet is up); "Not now" closes it, stays pending, counts nothing.
+2 state volume == 0
 5 state tour.state == pending
 state tour.phase == 0
 +25 state tour.phase == 1

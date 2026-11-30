@@ -54,9 +54,7 @@ struct TourPublisher::Impl {
     Clock::time_point windowUp;
     Clock::time_point radioStep;
     Clock::time_point stopEntered;
-    long settleMs = 4000;
     bool broken = false;
-    bool seamOff = false;
     bool saveInBounded = false;
     std::string radioSeam;
     Saved saved;
@@ -70,7 +68,6 @@ struct TourPublisher::Impl {
         : env(std::move(e)),
           flow(Flow::Hooks{[this](CountKind k, int s) { if (env.note) { env.note(k, s); } },
                            [this](State s) { persist(s); }}) {
-        if (const std::string ms = envText("FOXSDR_SLINT_TOUR_SETTLE_MS"); !ms.empty()) { settleMs = std::max(0L, std::atol(ms.c_str())); }
         saveInBounded = envOn("FOXSDR_SLINT_TOUR_SAVE");
         radioSeam = env.bounded ? envText("FOXSDR_SLINT_TOUR_RADIO") : std::string();
         State existing = readStateFile(env.settingsDir);
@@ -82,7 +79,6 @@ struct TourPublisher::Impl {
         }
         flow.setState(s);
         if (s != existing) { persist(s); }
-        if (envOn("FOXSDR_SLINT_TOUR_OFF")) { seamOff = true; flow.setSwitchedOff(true); }
     }
 
     void persist(State s) {
@@ -132,7 +128,7 @@ struct TourPublisher::Impl {
     void fail(const char* where) {
         std::fprintf(stderr, "foxsdr-slint: the first-launch tour failed (%s): it is switched off for this run\n", where);
         broken = true;
-        flow.setSwitchedOff(true);
+        flow.setSiteOn(false, 0);
         if (flow.takeRestoreDue()) { try { restoreWindow(); } catch (...) {} }
         try { publish(); } catch (...) {}
     }
@@ -186,8 +182,7 @@ struct TourPublisher::Impl {
         if (broken || env.ui == nullptr) { return; }
         try {
             if (!haveStart) { haveStart = true; windowUp = Clock::now(); }
-            flow.setUpdateSettled(nowMsSince(windowUp) >= settleMs);
-            if (seamOff && !flow.switchedOff()) { flow.setSwitchedOff(true); }
+            flow.setSiteOn(env.siteOn && env.siteOn(), nowMsSince(windowUp));   // asked every tick: the answer arrives after the first frame, and the Updates tick can take it away
             const View v0 = flow.view();
             if (v0.phase == Phase::Idle) {
                 // never in the first moments (the first-run wizard opens at tick 6 and is a sheet: modal-busy keeps the card behind it)
@@ -196,7 +191,7 @@ struct TourPublisher::Impl {
                     const bool seam = envOn("FOXSDR_SLINT_TOUR");
                     if (guardedStart([&] { return flow.offer(busy, env.bounded, seam); })) { publish(); }
                 }
-                if (flow.takeRestoreDue()) { restoreWindow(); publish(); }   // switched off while it was up
+                if (flow.takeRestoreDue()) { restoreWindow(); publish(); }   // switched off while it was up: the layer goes and the window is put back
                 return;
             }
             if (flow.takeRestoreDue()) { restoreWindow(); publish(); return; }
@@ -268,11 +263,9 @@ void TourPublisher::wire() {
 }
 void TourPublisher::tick(long n) { p_->tick(n); }
 bool TourPublisher::startByHand() { return p_->startByHand(); }
-bool TourPublisher::entryAllowed() const { return !p_->broken && menuEntryAllowed(p_->flow.switchedOff(), p_->flow.active()); }
+bool TourPublisher::entryAllowed() const { return !p_->broken && menuEntryAllowed(p_->flow.siteOn(), p_->flow.active()); }
 void TourPublisher::escape() { p_->act("escape"); }
 bool TourPublisher::active() const { return p_->flow.active(); }
-void TourPublisher::setSwitchedOff(bool off) { p_->flow.setSwitchedOff(off); if (p_->env.ui != nullptr) { p_->afterChange(); } }
-void TourPublisher::setUpdateSettled(bool s) { p_->flow.setUpdateSettled(s); }
 
 std::string TourPublisher::readState(const std::string& what, std::string& out) const {
     const Impl& I = *p_;
@@ -284,8 +277,8 @@ std::string TourPublisher::readState(const std::string& what, std::string& out) 
     if (what == "shown") { out = std::to_string(v.shown); return {}; }
     if (what == "total") { out = std::to_string(v.total); return {}; }
     if (what == "radio") { out = std::to_string(v.radio == Verdict::Found ? 1 : v.radio == Verdict::None ? 2 : v.radio == Verdict::NoneWrongDriver ? 3 : 0); return {}; }
-    if (what == "off") { out = I.flow.switchedOff() ? "1" : "0"; return {}; }
-    if (what == "settled") { out = I.flow.updateSettled() ? "1" : "0"; return {}; }
+    if (what == "site") { out = I.flow.siteOn() ? "1" : "0"; return {}; }
+    if (what == "intime") { out = I.flow.answeredInTime() ? "1" : "0"; return {}; }
     if (what == "offered") { out = I.flow.offeredThisSession() ? "1" : "0"; return {}; }
     if (what == "entry") { out = const_cast<TourPublisher*>(this)->entryAllowed() ? "1" : "0"; return {}; }
     if (what == "restores") { out = std::to_string(I.restores); return {}; }

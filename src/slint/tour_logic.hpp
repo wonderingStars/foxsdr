@@ -2,7 +2,8 @@
 //
 // WHAT IT HOLDS
 //   * the profile state (F1): absent / pending / never, its text form (a tiny file beside the settings) and the rule that makes it `pending` (a brand-new profile only);
-//   * the offer rule (F2, F8): when the welcome card may appear;
+//   * the offer rule (F2, F8): when the welcome card may appear. OFF UNLESS THE WEBSITE SAYS ON (0.99.118): no tour, no card and no menu entry until foxsdr.com has answered this
+//     session's update check without switching the tour off, and the card only ever offers itself when that answer came soon after the window appeared;
 //   * the radio-check settle rule (F3): when the window knows enough to speak about the radio;
 //   * the step machine (F2-F5): card, radio check, up to eight stops, the end, every way of leaving, the three counts and the state each ending leaves behind;
 //   * the stops that are left out (G3) and the step counter that follows;
@@ -10,8 +11,8 @@
 //   * the saved window state (F7) and what puts it back;
 //   * the guarded start (F5): a tour that cannot start leaves the program as it was.
 //
-// THE THREE SEAMS (design section 8): `switchedOff` and `updateSettled` are INPUTS (setSwitchedOff, setUpdateSettled); the count is an OUTPUT (Hooks::note). Until the core lane is
-// merged the publisher feeds them from FOXSDR_SLINT_TOUR_OFF=1, a 4 s timer and a test-visible list.
+// ONE INPUT FROM OUTSIDE: setSiteOn(on, how long the window has been up), fed by HostDuties::featureAllowed("tour") on every tick. The count is an OUTPUT (Hooks::note); the
+// product gives it nowhere to go, so the counts stay in a list the drive scripts read and nothing is sent.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #pragma once
@@ -45,8 +46,8 @@ State stateForNewProfile(State existing, bool brandNewProfile);
 // ------------------------------------------------------------------------------------------------------ F2, F8: the offer rule
 struct OfferInputs {
     State state = State::Absent;
-    bool switchedOff = false;        // INPUT: the website's switch (R2); the seam FOXSDR_SLINT_TOUR_OFF=1 until the core lane is merged
-    bool updateSettled = false;      // INPUT: the update check is settled (R3); the seam is true 4 s after the window is up
+    bool siteOn = false;             // the website's switch: true only while its answer allows the tour (off until it has answered)
+    bool answeredInTime = false;     // that answer first allowed the tour within kOfferAnswerMs of the window appearing: a later one must not pop a card up in the middle of a session
     bool modalBusy = false;          // another sheet is up (the wizard counts): the card waits
     bool bounded = false;            // a bounded --frames run
     bool seamForce = false;          // FOXSDR_SLINT_TOUR=1: a bounded run may offer
@@ -54,8 +55,8 @@ struct OfferInputs {
     bool active = false;             // a tour is on the screen
 };
 bool shouldOffer(const OfferInputs& in);
-// The App menu entry and the palette row: by hand, whatever the profile state, but never while switched off and never over a tour.
-bool menuEntryAllowed(bool switchedOff, bool active);
+// The App menu entry and the palette row: by hand, whatever the profile state, but only while the website allows the tour and never over a tour.
+bool menuEntryAllowed(bool siteOn, bool active);
 
 // ------------------------------------------------------------------------------------------------------ F3: the radio check
 enum class Verdict { Wait, Found, None, NoneWrongDriver };
@@ -68,7 +69,7 @@ struct RadioInputs {
     bool rtlWrongDriver = false;     // the probe has a wrong-driver finding for an RTL-SDR
 };
 inline constexpr long kRadioCapMs = 6000;
-inline constexpr long kUpdateSettleMs = 4000;     // R3 fallback: settled this long after the window is up
+inline constexpr long kOfferAnswerMs = 10000;     // the website's "on" must arrive within this long of the window appearing for the card to offer itself (the menu entry has no such limit)
 Verdict radioVerdict(const RadioInputs& in);
 
 // ------------------------------------------------------------------------------------------------------ the counts (the OUTPUT seam)
@@ -128,11 +129,10 @@ public:
     };
     explicit Flow(Hooks h = {});
 
-    // --- the INPUT seams
-    void setSwitchedOff(bool off);                      // a running tour closes at once, no count, window restored
-    void setUpdateSettled(bool settled) { settled_ = settled; }
-    bool switchedOff() const { return off_; }
-    bool updateSettled() const { return settled_; }
+    // --- the INPUT: the website's switch, told on every tick with how long the window has been up
+    void setSiteOn(bool on, long msSinceWindowUp);      // turning off closes a running tour at once: no count, window restored
+    bool siteOn() const { return siteOn_; }
+    bool answeredInTime() const { return firstOnMs_ >= 0 && firstOnMs_ <= kOfferAnswerMs; }
 
     // --- the profile
     void setState(State s) { state_ = s; }
@@ -186,8 +186,8 @@ private:
 
     Hooks hooks_;
     State state_ = State::Absent;
-    bool off_ = false;
-    bool settled_ = false;
+    bool siteOn_ = false;                                // off until told otherwise
+    long firstOnMs_ = -1;                                // how long the window had been up when the website first allowed the tour; -1 = never yet
     bool offered_ = false;
     Phase phase_ = Phase::Idle;
     int stop_ = 0;

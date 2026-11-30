@@ -1,50 +1,53 @@
-#! frames=1500 size=1600x900 FOXSDR_LANGUAGE=ja FOXSDR_SLINT_TOUR=1 FOXSDR_SLINT_TOUR_SETTLE_MS=0 FOXSDR_SLINT_TOUR_STATE=pending FOXSDR_SLINT_TOUR_RADIO=found
-# tour-ja (first-launch tour, LANE UI): the whole walk at this window size / scale / language: every stop is lit and its caption card lies wholly inside the window. (Under FOXSDR_LANGUAGE=ja the words are English until the
-# catalogues are filled by the translation lane: that is expected at this stage.)
+#! frames=1500 size=1600x900 FOXSDR_LANGUAGE=ja FOXSDR_SLINT_TOUR=1 config=tour-profile.json manifest=tour-site-on.json FOXSDR_SLINT_TOUR_STATE=pending FOXSDR_SLINT_TOUR_RADIO=found
+# tour-ja (first-launch tour): the whole walk in Japanese, by keyboard (Enter and Right are Next, Esc on the last page ends it as "Remind me next time"), so the script holds in
+# every language, with or without the tour's own sentences translated: every stop is lit and its caption card lies wholly inside the window.
+2 state volume == 0
 15 state tour.phase == 1
-+1 click "Show me around"
++1 shot "tour-ja-card.png"
++1 key enter
 +3 state tour.phase == 2
 +12 state tour.radio == 1
-+1 click "Next"
++1 key enter
 +16 state tour.step == 1
 state tour.highlight == 1
 state tour.cardinside == 1
 +1 shot "tour-ja-stop1.png"
-+1 click "Next"
++1 key right
 +16 state tour.step == 2
 state tour.highlight == 1
 state tour.cardinside == 1
 +1 shot "tour-ja-stop2.png"
-+1 click "Next"
++1 key right
 +16 state tour.step == 3
 state tour.highlight == 1
 state tour.cardinside == 1
 +1 shot "tour-ja-stop3.png"
-+1 click "Next"
++1 key right
 +16 state tour.step == 4
 state tour.highlight == 1
 state tour.cardinside == 1
 +1 shot "tour-ja-stop4.png"
-+1 click "Next"
++1 key right
 +16 state tour.step == 5
 state tour.highlight == 1
 state tour.cardinside == 1
 +1 shot "tour-ja-stop5.png"
-+1 click "Next"
++1 key right
 +16 state tour.step == 6
 state tour.highlight == 1
 state tour.cardinside == 1
 +1 shot "tour-ja-stop6.png"
-+1 click "Next"
++1 key right
 +16 state tour.step == 7
 state tour.highlight == 1
 state tour.cardinside == 1
 +1 shot "tour-ja-stop7.png"
-+1 click "Next"
++1 key right
 +16 state tour.step == 8
 state tour.highlight == 1
 state tour.cardinside == 1
 +1 shot "tour-ja-stop8.png"
-+1 click "Remind me next time"
++1 key escape
 +6 state tour.open == 0
 state tour.counts == "tour.started tour.finished"
+state tour.state == pending

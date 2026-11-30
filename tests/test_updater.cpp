@@ -1137,6 +1137,55 @@ void testEndpointIsHttpsAndOnTheProjectsDomain() {
     std::printf("  update endpoint: %s\n", url.c_str());
 }
 
+// THE REMOTE FEATURE SWITCHES (0.99.118, the first-launch tour): the answer's "off" member names features the service has switched off. ON is shown by the member's ABSENCE (or by a list
+// that does not name the feature); anything the parser cannot read as a list of words switches every switchable feature off.
+void testTheAnswerSwitchesFeaturesOff() {
+    // an answer with the member `member` (verbatim JSON, "" = no member at all)
+    const auto parsed = [](const std::string& member) {
+        std::string body = manifest();
+        if (!member.empty()) { body.insert(body.size() - 1, ",\"off\":" + member); }
+        UpdateInfo info;
+        std::string error;
+        const bool ok = cascade::core::parseUpdateManifest(body, "0.55.0", info, error);
+        if (!ok) { std::printf("      refused: %s for %s\n", error.c_str(), member.c_str()); }
+        CHECK(ok);   // the switch never decides whether the answer as a whole is usable
+        return info;
+    };
+    using cascade::core::featureSwitchedOff;
+    CHECK(!featureSwitchedOff(parsed(""), "tour"));                       // no member: nothing is off
+    CHECK(!featureSwitchedOff(parsed("[]"), "tour"));                     // an empty list: nothing is off
+    CHECK(featureSwitchedOff(parsed("[\"tour\"]"), "tour"));
+    CHECK(featureSwitchedOff(parsed("[\"popup\",\"tour\"]"), "tour"));
+    CHECK(!featureSwitchedOff(parsed("[\"popup\"]"), "tour"));            // an unknown word switches nothing else off
+    CHECK(!featureSwitchedOff(parsed("[\"tours\",\"tou\",\"TOUR\"]"), "tour"));   // the word exactly
+    // one bad entry is skipped alone: its neighbours count
+    CHECK(featureSwitchedOff(parsed("[7,null,\"\",\"has space\",\"tour\"]"), "tour"));
+    CHECK(parsed("[7,\"UPPER\",\"ok-word-2\",\"abcdefghijklmnopqrstuvwxy\",\"abcdefghijklmnopqrstuvwx\"]").off ==
+          (std::vector<std::string>{"ok-word-2", "abcdefghijklmnopqrstuvwx"}));   // 24 characters is the longest word, 25 is dropped
+    // A MEMBER THAT CANNOT BE READ AS A LIST switches off: this switch must fail towards "off"
+    for (const char* bad : {"\"tour\"", "true", "1", "null", "{\"tour\":true}"}) {
+        const bool off = featureSwitchedOff(parsed(bad), "tour");
+        if (!off) { std::printf("      \"off\":%s did not switch the tour off\n", bad); }
+        CHECK(off);
+    }
+    // a list longer than the service would write cannot be trusted to be whole: off
+    std::string sixteen = "[", seventeen = "[";
+    for (int i = 0; i < 17; ++i) {
+        const std::string w = "\"w" + std::to_string(i) + "\"";
+        if (i < 16) { sixteen += (i ? "," : "") + w; }
+        seventeen += (i ? "," : "") + w;
+    }
+    sixteen += "]";
+    seventeen += "]";
+    CHECK(!featureSwitchedOff(parsed(sixteen), "tour"));
+    CHECK(featureSwitchedOff(parsed(seventeen), "tour"));
+    // a refused answer carries no switch, and parsing into a used object forgets the last one
+    UpdateInfo used = parsed("[\"tour\"]");
+    std::string error;
+    CHECK(cascade::core::parseUpdateManifest(manifest(), "0.55.0", used, error));
+    CHECK(used.off.empty() && !featureSwitchedOff(used, "tour"));
+}
+
 }  // namespace
 
 int main() {
@@ -1169,5 +1218,6 @@ int main() {
     testMessageIdGrammar();
     testTheCannedManifestSeam();
     testEndpointIsHttpsAndOnTheProjectsDomain();
+    testTheAnswerSwitchesFeaturesOff();
     return testSummary("test_updater");
 }

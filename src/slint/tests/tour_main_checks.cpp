@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "render_harness.hpp"
 #include "test_check.hpp"
+#include "tour_publish.hpp"
 
 #include "main.h"
 
@@ -21,6 +22,68 @@ std::shared_ptr<slint::VectorModel<T>> model(std::vector<T> v) { return std::mak
 
 struct R { float x, y, w, h; };
 R rawOf(MainWindow& ui) { const auto r = ui.global<Tour>().get_raw(); return {r.x, r.y, r.w, r.h}; }
+
+// THE REAL PUBLISHER ON THE REAL WINDOW, with a website switch the test moves: what the person has on the screen when the switch is off, when it is on, and when it goes off in the
+// middle of the tour (another running copy switching the update check off is the way that happens in a real session). The window's own state is a stand-in: which bank is shown.
+void checkThePublisherOnTheRealWindow(MainWindow& ui) {
+    using namespace foxsdr::slinttour;
+    bool site = false;
+    int bank = 2;                                             // the person is on the TOOLS bank
+    TourPublisher::Env e;
+    e.ui = &ui;
+    e.brandNewProfile = true;                                 // a new install: pending
+    e.siteOn = [&site] { return site; };
+    e.capture = [&bank] { Saved s; s.bank = bank; return s; };
+    e.restore = [&bank](const RestoreStep& st) { if (st.kind == RestoreStep::Kind::Bank) { bank = st.value; } };
+    e.prepare = [&bank](int stop) { if (stop == 1) { bank = 0; } return true; };
+    e.radioFacts = [] { TourPublisher::RadioFacts f; f.scanSent = true; f.setupDone = true; f.deviceRows = 1; return f; };
+    TourPublisher tourp(std::move(e));
+    tourp.wire();
+    auto& tour = ui.global<Tour>();
+    long tickNo = 0;
+    const auto ticks = [&](int count) { for (int i = 0; i < count; ++i) { tourp.tick(++tickNo); } };
+
+    // off (or never answered, which reaches the publisher the same way): no card, no menu entry, and the menu's own call starts nothing
+    ticks(40);
+    CHECK(!tourp.active());
+    CHECK(!tour.get_open());
+    CHECK(!ui.get_modal_busy());
+    CHECK(!tourp.entryAllowed());
+    CHECK(!tourp.startByHand());
+    CHECK(!tour.get_open());
+
+    // on: the welcome card offers itself, and the window knows a sheet is up
+    site = true;
+    ticks(2);
+    CHECK(tourp.active());
+    CHECK(tour.get_open());
+    CHECK(tour.get_phase() == 1);
+    CHECK(ui.get_modal_busy());
+
+    // to stop 1, which moves the window to the SIGNAL bank
+    tour.invoke_act(ss("show"), ss(""));
+    ticks(2);
+    CHECK(tour.get_phase() == 2 && tour.get_radio() == 1);
+    tour.invoke_act(ss("next"), ss(""));
+    ticks(2);
+    CHECK(tour.get_phase() == 3 && tour.get_step() == 1);
+    CHECK(bank == 0);
+
+    // OFF IN THE MIDDLE: closed at the next tick, nothing left on the screen, and the person's bank is back
+    site = false;
+    ticks(1);
+    CHECK(!tourp.active());
+    CHECK(!tour.get_open());
+    CHECK(!ui.get_modal_busy());
+    CHECK(bank == 2);
+    CHECK(!tourp.entryAllowed());
+
+    // and it does not offer itself a second time in this session when the switch comes back; the menu entry does come back
+    site = true;
+    ticks(40);
+    CHECK(!tour.get_open());
+    CHECK(tourp.entryAllowed());
+}
 }  // namespace
 
 // Run by test_slint_main_screen's main() when it is given --tour-anchors (the ctest test_slint_tour_main): this file has no main() of its own (see CMakeLists.txt).
@@ -77,5 +140,7 @@ int runTourAnchorChecks() {
     tour.set_stop(1);
     render(ui, 1440, 900);
     CHECK(rawOf(*ui).x + rawOf(*ui).w <= 1440.f + 1);
+    ui->set_rail_folded(false);
+    checkThePublisherOnTheRealWindow(*ui);
     return testSummary("test_slint_tour_main");
 }

@@ -1,0 +1,11 @@
+#! frames=400 size=1600x900 config=tour-profile.json manifest=tour-site-error.json FOXSDR_SLINT_TOUR=1 FOXSDR_SLINT_TOUR_STATE=pending FOXSDR_SLINT_MENU=60:611
+# tour-site-unreachable (first-launch tour): the update check FAILS (the answer is an error page, as from a site that is down): no card although the profile is pending, no App menu entry,
+# the menu's seam starts nothing, and the profile stays pending for a later launch.
+2 state volume == 0
+5 state tour.state == pending
++150 state tour.phase == 0
+state tour.site == 0
+state tour.offered == 0
+state tour.entry == 0
+state tour.state == pending
+state tour.counts == "-"

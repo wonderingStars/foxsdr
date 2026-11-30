@@ -1727,6 +1727,98 @@ int main() {
         CHECK(countOf(b.calls, "updateCheckStart:0.99.104:beta") == 0);
     }
 
+    // ---- THE REMOTE FEATURE SWITCHES (0.99.118, the first-launch tour): a feature is allowed only while this session holds an answer from foxsdr.com that does not switch it off ----
+    {
+        // an answer arrives: the tour is ON only when the answer does not name it; before the answer it is off
+        const auto answered = [](bool ok, const std::vector<std::string>& off, bool unreadable) {
+            FakeWorld w;
+            HostDuties d(w, [] {});
+            w.facts["fact.config.interface"] = interfaceDoc(true, true);
+            d.start(interactive());
+            CHECK(!d.featureAllowed("tour"));            // asked, nothing answered yet
+            d.poll({});
+            CHECK(!d.featureAllowed("tour"));
+            w.checkReady = true;
+            w.checkOutcome.ok = ok;
+            w.checkOutcome.info = newerInfo();
+            w.checkOutcome.info.off = off;
+            w.checkOutcome.info.offUnreadable = unreadable;
+            if (!ok) { w.checkOutcome.error = "no route"; }
+            d.poll({});
+            return d.featureAllowed("tour");
+        };
+        CHECK(answered(true, {}, false));                 // ON
+        CHECK(!answered(true, {"tour"}, false));          // OFF
+        CHECK(answered(true, {"popup"}, false));          // another feature's switch
+        CHECK(!answered(true, {}, true));                 // an unreadable switch
+        CHECK(!answered(false, {}, false));               // UNREACHABLE: a failed check is no answer
+    }
+    {
+        // nobody is asked: the Updates tick off, a second copy, a Store copy, a bounded run without a canned answer: never allowed
+        FakeWorld off;
+        HostDuties d(off, [] {});
+        off.facts["fact.config.interface"] = interfaceDoc(true, false);
+        d.start(interactive());
+        off.checkReady = true;                            // even an answer lying about is not read
+        off.checkOutcome.ok = true;
+        d.poll({});
+        CHECK(!d.featureAllowed("tour"));
+
+        FakeWorld second;
+        HostDuties e(second, [] {});
+        second.facts["fact.config.interface"] = interfaceDoc(true, true);
+        second.facts["fact.consent.holder"] = "0";
+        e.start(interactive());
+        second.checkReady = true;
+        second.checkOutcome.ok = true;
+        e.poll({});
+        CHECK(!e.featureAllowed("tour"));
+
+        FakeWorld store;
+        store.packaged = true;
+        HostDuties f(store, [] {});
+        store.facts["fact.config.interface"] = interfaceDoc(true, true);
+        f.start(interactive());
+        store.storeCheckReady = true;
+        store.storeCheckOutcome.ok = true;
+        store.checkReady = true;
+        store.checkOutcome.ok = true;
+        f.poll({});
+        CHECK(!f.featureAllowed("tour"));
+
+        FakeWorld boundedRun;
+        HostDuties g(boundedRun, [] {});
+        boundedRun.facts["fact.config.interface"] = interfaceDoc(true, true);
+        g.start(bounded(30));
+        boundedRun.checkReady = true;
+        boundedRun.checkOutcome.ok = true;
+        g.poll({});
+        CHECK(!g.featureAllowed("tour"));
+    }
+    {
+        // the Updates tick switched off mid-session discards the answer, and with it the permission; a channel change asks again and waits for the new answer
+        FakeWorld w;
+        HostDuties d(w, [] {});
+        w.facts["fact.config.interface"] = interfaceDoc(true, true);
+        d.start(interactive());
+        w.checkReady = true;
+        w.checkOutcome.ok = true;
+        d.poll({});
+        CHECK(d.featureAllowed("tour"));
+        core::AppConfig half = d.interfaceHalf();
+        half.updateChannel = "beta";
+        (void)d.saveInterfaceHalf(half);
+        d.updateSettingChanged();
+        CHECK(!d.featureAllowed("tour"));
+        w.checkReady = true;
+        d.poll({});
+        CHECK(d.featureAllowed("tour"));
+        half.updateCheckEnabled = false;
+        (void)d.saveInterfaceHalf(half);
+        d.updateSettingChanged();
+        CHECK(!d.featureAllowed("tour"));
+    }
+
     // ---- window gaps, lane 1: the Microsoft Store banner ----
     {
         FakeWorld p;

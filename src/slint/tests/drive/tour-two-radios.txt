@@ -1,5 +1,6 @@
-#! frames=1700 size=1600x900 FOXSDR_SLINT_TOUR=1 FOXSDR_SLINT_TOUR_SETTLE_MS=0 FOXSDR_SLINT_TOUR_STATE=never FOXSDR_SLINT_MENU=120:611 FOXSDR_SLINT_TOUR_RADIO=found
+#! frames=1700 size=1600x900 FOXSDR_SLINT_TOUR=1 config=tour-profile.json manifest=tour-site-on.json FOXSDR_SLINT_TOUR_STATE=never FOXSDR_SLINT_MENU=120:611 FOXSDR_SLINT_TOUR_RADIO=found
 # tour-two-radios (first-launch tour, LANE UI): two radios side by side (the workspace draws one pane each): stop 3 still lights the area the panes fill, stop 7 the Add a radio key, and the card is inside the window.
+2 state volume == 0
 10 state workspace.radios == 1
 +1 click "Add a radio"
 +3 shot "tour-two-add.png"

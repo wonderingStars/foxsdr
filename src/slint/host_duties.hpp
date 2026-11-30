@@ -39,6 +39,7 @@
 #include <functional>
 #include <future>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -374,6 +375,10 @@ public:
     // "Show it again": the dismissed update card comes back.
     void updateShowAgain();
     UpdateStatus updateStatus() const;
+    // A FEATURE THE WEBSITE CAN SWITCH OFF (0.99.118; "tour" is the first-launch tour). OFF UNLESS THE WEBSITE SAID OTHERWISE: true only while this session holds an answer foxsdr.com
+    // gave to its update check and that answer does not switch `word` off. False before the answer, when the check failed (offline, the site unreachable or unreadable), when nobody was
+    // asked (the Updates tick off, a second copy, a Microsoft Store copy, a bounded run with no canned answer) and from the moment the tick or the channel changes until a new answer.
+    bool featureAllowed(std::string_view word) const;
     // The coalescing gap, in ticks (0.25 s at the 33 ms tick; app_window.hpp kInterfaceSendGapS).
     static constexpr int kInterfaceSendGapTicks = 8;
     const cascade::core::UploadPolicyState& crashMemory() const { return crashState_; }
@@ -418,6 +423,7 @@ private:
     bool updateAsked_ = false;
     bool updatePending_ = false;
     bool updateDismissed_ = false;
+    bool updateAnswered_ = false;      // update_ is an answer foxsdr.com gave to this session's check (featureAllowed)
     cascade::core::UpdateInfo update_;
     UpdateStage stage_ = UpdateStage::Idle;
     float progress_ = 0.f;

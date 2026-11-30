@@ -3,6 +3,8 @@
 #include "test_check.hpp"
 #include "tour_logic.hpp"
 
+#include "core/sys_first_run.hpp"
+
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -18,10 +20,10 @@ struct Rig {
     std::vector<State> persisted;
     Flow flow;
     Rig() : flow(Flow::Hooks{[this](CountKind k, int s) { notes.emplace_back(k, s); }, [this](State s) { persisted.push_back(s); }}) {}
-    // a window that is ready to offer
+    // a window that is ready to offer: the website's answer allows the tour and came two seconds after the window appeared
     void ready(State s = State::Pending) {
         flow.setState(s);
-        flow.setUpdateSettled(true);
+        flow.setSiteOn(true, 2000);
     }
     bool offer(bool busy = false) { return flow.offer(busy, false, false); }
     // the tour to its first stop
@@ -61,27 +63,31 @@ void testState() {
 
 void testOffer() {
     OfferInputs in;
+    CHECK(!shouldOffer(in));                                              // nothing told: no offer
     in.state = State::Pending;
-    in.updateSettled = true;
+    CHECK(!shouldOffer(in));                                              // a pending profile alone is not enough: the website has said nothing
+    in.siteOn = true;
+    in.answeredInTime = true;
     CHECK(shouldOffer(in));
     { auto b = in; b.state = State::Absent; CHECK(!shouldOffer(b)); }      // an updated profile is never offered
     { auto b = in; b.state = State::Never; CHECK(!shouldOffer(b)); }       // never wins
-    { auto b = in; b.switchedOff = true; CHECK(!shouldOffer(b)); }
-    { auto b = in; b.updateSettled = false; CHECK(!shouldOffer(b)); }       // waits for the update answer
+    { auto b = in; b.siteOn = false; CHECK(!shouldOffer(b)); }              // off, or not answered
+    { auto b = in; b.answeredInTime = false; CHECK(!shouldOffer(b)); }      // an answer that came too late for a launch offer
     { auto b = in; b.modalBusy = true; CHECK(!shouldOffer(b)); }           // never over another sheet, the wizard included
     { auto b = in; b.bounded = true; CHECK(!shouldOffer(b)); }             // never in a bounded run ...
     { auto b = in; b.bounded = true; b.seamForce = true; CHECK(shouldOffer(b)); }   // ... unless the seam says so
     { auto b = in; b.offeredThisSession = true; CHECK(!shouldOffer(b)); }  // once a session
     { auto b = in; b.active = true; CHECK(!shouldOffer(b)); }
-    // the menu entry: by hand whatever the state, not while switched off, not over a running tour
-    CHECK(menuEntryAllowed(false, false));
-    CHECK(!menuEntryAllowed(true, false));
-    CHECK(!menuEntryAllowed(false, true));
+    // the menu entry: by hand whatever the state, only while the website allows the tour, not over a running tour
+    CHECK(menuEntryAllowed(true, false));
+    CHECK(!menuEntryAllowed(false, false));
+    CHECK(!menuEntryAllowed(true, true));
 
     Rig r;                                   // the same through the flow
     r.flow.setState(State::Pending);
-    CHECK(!r.offer());                       // the update answer has not settled
-    r.flow.setUpdateSettled(true);
+    CHECK(!r.offer());                       // the website has not answered
+    CHECK(!r.flow.startByHand());            // ... and until it has there is no entry either
+    r.flow.setSiteOn(true, 1500);
     CHECK(r.offer(true) == false);           // another sheet is up
     CHECK(r.offer());
     CHECK(r.flow.view().phase == Phase::Card);
@@ -110,7 +116,7 @@ void testRadioSettle() {
     w.deviceRows = 1;
     CHECK(radioVerdict(w) == Verdict::Found);
     CHECK(kRadioCapMs == 6000);
-    CHECK(kUpdateSettleMs == 4000);
+    CHECK(kOfferAnswerMs == 10000);
 }
 
 void testHappyPath() {
@@ -252,33 +258,108 @@ void testOncePerSession() {
     CHECK(started == 1 && skip2 == 1);
 }
 
+// OFF UNLESS THE WEBSITE SAYS ON: the three answers the window can be given (on, off, nothing at all) and what each leaves on the screen.
 void testSwitch() {
-    {   // switched off before the card: nothing offered, no menu
-        Rig r; r.ready();
-        r.flow.setSwitchedOff(true);
+    {   // THE DEFAULT IS OFF: a flow that is told nothing (the site unreachable, the Updates tick off, a Store copy) offers nothing and has no entry
+        Rig r; r.flow.setState(State::Pending);
+        CHECK(!r.flow.siteOn());
         CHECK(!r.offer());
         CHECK(!r.flow.startByHand());
-        CHECK(r.flow.switchedOff());
-        r.flow.setSwitchedOff(false);                 // and it comes back when lifted
+        r.flow.setSiteOn(false, 100000);              // ... however long it waits
+        CHECK(!r.offer());
+        CHECK(!r.flow.startByHand());
+        CHECK(!r.flow.active());
+        CHECK(r.notes.empty() && r.persisted.empty());
+    }
+    {   // switched off: nothing offered, no menu; switched on in time: both
+        Rig r; r.flow.setState(State::Pending);
+        r.flow.setSiteOn(false, 1000);
+        CHECK(!r.offer());
+        CHECK(!r.flow.startByHand());
+        r.flow.setSiteOn(true, 3000);
+        CHECK(r.flow.siteOn() && r.flow.answeredInTime());
         CHECK(r.offer());
     }
-    {   // a running tour closes at once: no count, state untouched, restore due
+    {   // the limit: an "on" at exactly kOfferAnswerMs still offers; one later does not offer by itself - the menu entry works
+        Rig r; r.flow.setState(State::Pending);
+        r.flow.setSiteOn(true, kOfferAnswerMs);
+        CHECK(r.offer());
+        Rig late; late.flow.setState(State::Pending);
+        late.flow.setSiteOn(true, kOfferAnswerMs + 1);
+        late.flow.setSiteOn(true, kOfferAnswerMs + 2);
+        CHECK(!late.flow.answeredInTime());
+        CHECK(!late.offer());
+        CHECK(late.flow.startByHand());
+        CHECK(late.flow.state() == State::Pending);   // it is offered again at the next launch
+    }
+    {   // the FIRST "on" is what is timed: an early answer behind the first-run wizard still offers when the wizard closes, minutes later
+        Rig r; r.flow.setState(State::Pending);
+        r.flow.setSiteOn(true, 1200);
+        CHECK(!r.offer(true));                        // the wizard is up
+        r.flow.setSiteOn(true, 300000);               // five minutes of ticks
+        CHECK(r.offer());
+    }
+    {   // a running tour closes at once when the answer goes away: no count, state untouched, restore due
         Rig r; r.ready(); r.toStop(4);
         const size_t before = r.notes.size();
-        r.flow.setSwitchedOff(true);
+        r.flow.setSiteOn(false, 9000);
         CHECK(!r.flow.active());
         CHECK(r.notes.size() == before);
         CHECK(r.flow.takeRestoreDue());
         CHECK(r.flow.state() == State::Pending);
         CHECK(r.persisted.empty());
     }
-    {   // it can only switch off: the person's never stays never when it is switched back on
+    {   // it can never override the person: their never stays never however the website is switched
         Rig r; r.ready(State::Never);
-        r.flow.setSwitchedOff(true);
-        r.flow.setSwitchedOff(false);
+        r.flow.setSiteOn(false, 3000);
+        r.flow.setSiteOn(true, 4000);
         CHECK(!r.offer());
         CHECK(r.flow.state() == State::Never);
     }
+}
+
+// A USER WITH AN EXISTING PROFILE NEVER SEES IT. Asked of the real rule main.cpp hands the tour (core::sys::firstRunNeeded on the settings folder), over a real folder: a folder that
+// already holds settings, or the first-run marker, is not a new profile; no state file is written for it; and with the website on, launch after launch, no card offers itself.
+void testAnExistingProfileNeverSeesIt() {
+    namespace fs = std::filesystem;
+    const fs::path root = fs::temp_directory_path() / "foxsdr-tour-test-existing";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    const auto launch = [](const fs::path& dir, bool* offered) {
+        const State fileState = readStateFile(dir.string());
+        const State s = stateForNewProfile(fileState, cascade::core::sys::firstRunNeeded(dir));
+        if (s != fileState) { CHECK(writeStateFile(dir.string(), s)); }          // what the publisher does at start
+        Rig r;
+        r.flow.setState(s);
+        r.flow.setSiteOn(true, 1000);
+        *offered = r.offer();
+        return s;
+    };
+    for (const char* what : {"config.json", cascade::core::sys::kFirstRunMarker}) {   // settings from any earlier version; or a finished first-run setup
+        const fs::path dir = root / what;
+        fs::create_directories(dir, ec);
+        { std::ofstream f(dir / what, std::ios::binary); f << "{}"; }
+        for (int n = 0; n < 3; ++n) {                                              // the update's first launch, and later ones
+            bool offered = true;
+            const State s = launch(dir, &offered);
+            if (offered) { std::printf("      an existing profile (%s) was offered the tour at launch %d\n", what, n + 1); }
+            CHECK(!offered);
+            CHECK(s == State::Absent);
+        }
+        CHECK(!fs::exists(dir / "tour.json"));
+    }
+    {   // the other side, so the test above cannot pass by offering nobody: an empty folder IS a new profile, and stays pending once its settings exist
+        const fs::path dir = root / "new";
+        fs::create_directories(dir, ec);
+        bool offered = false;
+        CHECK(launch(dir, &offered) == State::Pending);
+        CHECK(offered);
+        { std::ofstream f(dir / "config.json", std::ios::binary); f << "{}"; }
+        offered = false;
+        CHECK(launch(dir, &offered) == State::Pending);
+        CHECK(offered);
+    }
+    fs::remove_all(root, ec);
 }
 
 void testLeftOut() {
@@ -358,7 +439,7 @@ void testRestoreDue() {
     run("click outside", [](Rig& r) { r.flow.clickOutside(); }, 3);
     run("remind", [](Rig& r) { r.flow.remindNextTime(); }, 8);
     run("never", [](Rig& r) { r.flow.dontShowAgain(); }, 8);
-    run("switch", [](Rig& r) { r.flow.setSwitchedOff(true); }, 3);
+    run("switch", [](Rig& r) { r.flow.setSiteOn(false, 9000); }, 3);
     {
         Rig r; r.ready(); r.offer(); r.flow.showMeAround();
         r.flow.skip();
@@ -403,14 +484,14 @@ void testStateFile() {
     CHECK(readStateFile(dir.string()) == State::Pending);
     Rig r;
     r.flow.setState(readStateFile(dir.string()));
-    r.flow.setUpdateSettled(true);
+    r.flow.setSiteOn(true, 1000);
     CHECK(r.offer());
     r.flow.dontShowAgain();
     CHECK(r.persisted.size() == 1);
     CHECK(writeStateFile(dir.string(), r.persisted.back()));
     Rig next;                                                            // the next launch
     next.flow.setState(stateForNewProfile(readStateFile(dir.string()), false));
-    next.flow.setUpdateSettled(true);
+    next.flow.setSiteOn(true, 1000);
     CHECK(!next.offer());
     fs::remove_all(dir, ec);
 }
@@ -477,7 +558,8 @@ void testGuardedStart() {
 
 void testHandStart() {
     Rig r;                                            // no state, never offered ...
-    r.flow.setUpdateSettled(true);
+    CHECK(!r.flow.startByHand());                     // (no entry until the website allows the tour)
+    r.flow.setSiteOn(true, 1000);
     CHECK(!r.offer());
     CHECK(r.flow.startByHand());                      // ... but the menu starts it at the card
     CHECK(r.flow.view().phase == Phase::Card);
@@ -500,6 +582,7 @@ int main() {
     testNeverAtEnd();
     testOncePerSession();
     testSwitch();
+    testAnExistingProfileNeverSeesIt();
     testLeftOut();
     testRestoreDue();
     testStateFile();

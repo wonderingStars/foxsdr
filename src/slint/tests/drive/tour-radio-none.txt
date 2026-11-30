@@ -1,5 +1,6 @@
-#! frames=700 size=1600x900 FOXSDR_SLINT_TOUR=1 FOXSDR_SLINT_TOUR_SETTLE_MS=0 FOXSDR_SLINT_TOUR_STATE=pending FOXSDR_SLINT_TOUR_RADIO=none
+#! frames=700 size=1600x900 FOXSDR_SLINT_TOUR=1 config=tour-profile.json manifest=tour-site-on.json FOXSDR_SLINT_TOUR_STATE=pending FOXSDR_SLINT_TOUR_RADIO=none
 # tour-radio-none (first-launch tour, LANE UI): no radio found (stand-in inventory): the radio check says so plainly and OFFERS the built-in generator; the key goes on to stop 1. The only thing it changes is the source.
+2 state volume == 0
 15 state tour.phase == 1
 +1 click "Show me around"
 +12 state tour.radio == 2

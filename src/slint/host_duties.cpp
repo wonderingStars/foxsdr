@@ -587,6 +587,7 @@ void HostDuties::pollUpdate() {
         core::UpdateCheckOutcome checked;
         if (w_.updateCheckPoll(checked)) {
             updatePending_ = false;
+            updateAnswered_ = checked.ok;     // featureAllowed(): a failed check is no answer
             if (checked.ok) {
                 update_ = checked.info;
                 {
@@ -865,6 +866,7 @@ void HostDuties::diagnosticsChanged() {
 void HostDuties::updateSettingChanged() {
     if (!iface_.updateCheckEnabled || secondCopy_) {
         // Off means off immediately: the answer is discarded, and none is asked for again this launch.
+        updateAnswered_ = false;
         update_ = core::UpdateInfo{};
         store_ = core::StoreUpdateCheck{};
         updateError_.clear();
@@ -873,6 +875,7 @@ void HostDuties::updateSettingChanged() {
     }
     // A check already IN FLIGHT is left alone: it is about to deliver the very answer a re-tick or a channel change is asking for.
     if (updatePending_) { return; }
+    updateAnswered_ = false;
     update_ = core::UpdateInfo{};
     store_ = core::StoreUpdateCheck{};
     updateError_.clear();
@@ -882,6 +885,13 @@ void HostDuties::updateSettingChanged() {
     if (plan == UpdatePlan::Run) { startUpdateCheck(); }
     if (plan == UpdatePlan::StoreAsk) { startStoreCheck(); }
     refreshCard();
+}
+
+bool HostDuties::featureAllowed(std::string_view word) const {
+    // OFF UNLESS THE WEBSITE SAID OTHERWISE (host_duties.hpp). The tick and the second-copy rule are asked again here: an answer already on its way when the tick went off still
+    // arrives, and must not allow anything.
+    if (!updateAnswered_ || !iface_.updateCheckEnabled || secondCopy_) { return false; }
+    return !core::featureSwitchedOff(update_, word);
 }
 
 void HostDuties::updateShowAgain() {

@@ -1,6 +1,7 @@
-#! frames=700 size=1600x900 bank=0 FOXSDR_SLINT_TOUR=1 FOXSDR_SLINT_TOUR_SETTLE_MS=0 FOXSDR_SLINT_TOUR_STATE=pending FOXSDR_SLINT_TOUR_RADIO=found
+#! frames=700 size=1600x900 bank=0 FOXSDR_SLINT_TOUR=1 config=tour-profile.json manifest=tour-site-on.json FOXSDR_SLINT_TOUR_STATE=pending FOXSDR_SLINT_TOUR_RADIO=found
 # tour-leaves-usable-click-outside (first-launch tour, LANE UI, guard 1): the tour closes at once by this way (click-outside) at stop 3 and the window is fully usable: the receiver was running, a closing CLICK is consumed (nothing under it was
 # operated: still running), and the START key then works (running becomes 0). The bank and the view are where they were.
+2 state volume == 0
 10 state running == 1
 15 state tour.phase == 1
 +1 click "Show me around"
@@ -19,6 +20,10 @@ state bank == 0
 state view == 0
 state running == 1
 state running == 1
++2 key f4
++4 state bank == 3
++1 key f1
++4 state bank == 0
 +1 click "Stop the receiver (Ctrl+F2)"
 +6 state running == 0
 state tour.open == 0

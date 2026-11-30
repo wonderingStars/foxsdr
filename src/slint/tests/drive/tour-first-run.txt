@@ -1,7 +1,8 @@
-#! frames=1500 size=1600x900 bank=2 FOXSDR_SLINT_FIRSTRUN=1 FOXSDR_SLINT_TOUR=1 FOXSDR_SLINT_TOUR_SETTLE_MS=0 FOXSDR_SLINT_TOUR_RADIO=found
+#! frames=1500 size=1600x900 bank=2 FOXSDR_SLINT_FIRSTRUN=1 FOXSDR_SLINT_TOUR=1 config=tour-profile.json manifest=tour-site-on.json FOXSDR_SLINT_TOUR_RADIO=found
 # tour-first-run (first-launch tour, LANE UI): a new profile (FOXSDR_SLINT_FIRSTRUN) opens the first-run wizard first; when it closes the tour's welcome card follows (state tour.*), "Show me around" opens the radio check (a radio
 # was found: the stand-in inventory), eight Next walk the eight stops with the caption inside the window and a lit control each, the closing page ends with "Remind me next time". The window is put back (bank 2 as it was) and exactly two
 # counts were made: started, finished. The profile state stays pending ("remind" keeps it).
+2 state volume == 0
 15 state tour.state == pending
 state tour.phase == 0
 +1 click "Skip setup"
@@ -13,38 +14,51 @@ state tour.phase == 0
 +1 shot "tour-radio.png"
 +1 click "Next"
 +14 state tour.step == 1
+expect "Source. Choose your radio or a recording." width > "0"
 state tour.highlight == 1
 state tour.cardinside == 1
 state bank == 0
 +1 shot "tour-stop1.png"
 +1 click "Next"
 +14 state tour.step == 2
+expect "START. Start and stop the receiver." width > "0"
 state tour.highlight == 1
 state tour.cardinside == 1
++1 shot "tour-stop2.png"
 +1 click "Next"
 +14 state tour.step == 3
+expect "Spectrum. Click to tune, drag to move, scroll to zoom." width > "0"
 state tour.highlight == 1
 state tour.cardinside == 1
++1 shot "tour-stop3.png"
 +1 click "Next"
 +14 state tour.step == 4
+expect "Mode and volume. Mode decides how the signal becomes sound. Volume sets how loud." width > "0"
 state tour.highlight == 1
 state tour.cardinside == 1
++1 shot "tour-stop4.png"
 +1 click "Next"
 +14 state tour.step == 5
+expect "Plugins. Your decoders are here. The plugin store has more." width > "0"
 state tour.highlight == 1
 state tour.cardinside == 1
 state bank == 1
 +1 shot "tour-stop5.png"
 +1 click "Next"
 +14 state tour.step == 6
+expect "Patch. Wire radios and plugins together." width > "0"
 state tour.highlight == 1
 state tour.cardinside == 1
++1 shot "tour-stop6.png"
 +1 click "Next"
 +14 state tour.step == 7
+expect "More radios. Add a second radio, up to eight." width > "0"
 state tour.highlight == 1
 state tour.cardinside == 1
++1 shot "tour-stop7.png"
 +1 click "Next"
 +14 state tour.step == 8
+expect "Help and problems. Press Ctrl+F1 for help on whatever you are looking at. Report a problem is at the bottom of the window." width > "0"
 state tour.highlight == 1
 state tour.cardinside == 1
 state tour.shown == 8

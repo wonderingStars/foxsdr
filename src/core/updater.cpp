@@ -239,6 +239,14 @@ bool wellFormedMessageId(const std::string& id) {
     return true;
 }
 
+bool featureSwitchedOff(const UpdateInfo& info, std::string_view word) {
+    if (info.offUnreadable) { return true; }
+    for (const std::string& off : info.off) {
+        if (off == word) { return true; }
+    }
+    return false;
+}
+
 bool updateManifestFakeSet() {
     // A PRODUCT run ignores the seam (security review R1, finding F4): engine/process_boot.cpp calls lockFakePackageSeams() for a run with no --frames and no --seconds.
     if (!fakePackageSeamsOpen()) { return false; }
@@ -377,6 +385,26 @@ bool parseUpdateManifest(const std::string& text, const std::string& currentVers
                 }
             }
             if (!msg.lines.empty()) { out.messages.push_back(std::move(msg)); }
+        }
+    }
+
+    // THE REMOTE FEATURE SWITCHES (0.99.118, updater.hpp): "off" names what the service has switched off. A bad ENTRY is dropped alone; a member that is not a list, or a list longer
+    // than the service would write, is remembered as unreadable and switches every switchable feature off. Neither ever refuses the answer as a whole.
+    if (j.contains("off")) {
+        const json& off = j["off"];
+        if (!off.is_array() || off.size() > kMaxFeatureWords) {
+            out.offUnreadable = true;
+        } else {
+            for (const json& entry : off) {
+                if (!entry.is_string()) { continue; }
+                std::string word = entry.get<std::string>();
+                if (word.empty() || word.size() > kMaxFeatureWordBytes) { continue; }
+                bool wellFormed = true;
+                for (const char c : word) {
+                    if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) { wellFormed = false; break; }
+                }
+                if (wellFormed) { out.off.push_back(std::move(word)); }
+            }
         }
     }
 

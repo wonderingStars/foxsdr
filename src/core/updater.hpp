@@ -32,6 +32,7 @@
 #include <functional>
 #include <future>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -103,7 +104,21 @@ struct UpdateInfo {
     std::vector<std::string> withdrawn;
     bool offerWithdrawn = false;
     bool runningWithdrawn = false;
+
+    // THE REMOTE FEATURE SWITCHES (0.99.118; the first-launch tour is the first). The member "off" names features the service has SWITCHED OFF; a feature is ON when the member is
+    // absent or does not name it. It can only switch off. Ask featureSwitchedOff() rather than reading these two.
+    //   off             the well-formed words of the member (a bad entry is dropped alone);
+    //   offUnreadable   the member was there but was not a list, or was longer than kMaxFeatureWords: what it meant to switch off cannot be known, so every switchable feature is off.
+    std::vector<std::string> off;
+    bool offUnreadable = false;
 };
+
+// The most words the member "off" may carry, and the longest word: lower-case letters, digits and '-'.
+inline constexpr std::size_t kMaxFeatureWords = 16;
+inline constexpr std::size_t kMaxFeatureWordBytes = 24;
+
+// True when this answer switches the feature `word` off (it names it, or its "off" member could not be read).
+bool featureSwitchedOff(const UpdateInfo& info, std::string_view word);
 
 // The most withdrawn versions an answer may list; a longer list is cut. The service lists the
 // newest first, and a list longer than this is not one the service wrote.

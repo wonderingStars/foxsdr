@@ -1,6 +1,11 @@
-#! frames=300 size=1600x900 FOXSDR_SLINT_TOUR=1 FOXSDR_SLINT_TOUR_SETTLE_MS=0 FOXSDR_SLINT_TOUR_STATE=absent
-# tour-offer-updated (first-launch tour, LANE UI): a profile that was UPDATED to this version (no tour state at all) is never offered the tour; the App menu still has the entry.
+#! frames=300 size=1600x900 FOXSDR_SLINT_TOUR=1 config=tour-profile.json manifest=tour-site-on.json FOXSDR_SLINT_TOUR_SAVE=1
+# tour-offer-updated (first-launch tour): AN EXISTING PROFILE NEVER SEES IT. The settings folder already holds config.json and no tour.json, as after an update; no seam sets the
+# state. The website allows the tour (state tour.site) and still no card offers itself; the App menu keeps the entry for anyone who wants the tour.
+2 state volume == 0
 5 state tour.state == absent
++30 state tour.site == 1
+state tour.intime == 1
 +120 state tour.phase == 0
 state tour.offered == 0
+state tour.state == absent
 state tour.entry == 1

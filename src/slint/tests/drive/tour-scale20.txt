@@ -1,6 +1,7 @@
-#! frames=1500 size=1600x900 FOXSDR_SLINT_OS_SCALE=2.0 FOXSDR_SLINT_TOUR=1 FOXSDR_SLINT_TOUR_SETTLE_MS=0 FOXSDR_SLINT_TOUR_STATE=pending FOXSDR_SLINT_TOUR_RADIO=found
+#! frames=1500 size=1600x900 FOXSDR_SLINT_OS_SCALE=2.0 FOXSDR_SLINT_TOUR=1 config=tour-profile.json manifest=tour-site-on.json FOXSDR_SLINT_TOUR_STATE=pending FOXSDR_SLINT_TOUR_RADIO=found
 # tour-scale20 (first-launch tour, LANE UI): the whole walk at this window size / scale / language: every stop is lit and its caption card lies wholly inside the window. (Under FOXSDR_LANGUAGE=ja the words are English until the
 # catalogues are filled by the translation lane: that is expected at this stage.)
+2 state volume == 0
 15 state tour.phase == 1
 +1 click "Show me around"
 +3 state tour.phase == 2

@@ -1,0 +1,10 @@
+#! frames=400 size=1600x900 config=tour-profile-no-update-check.json manifest=tour-site-on.json FOXSDR_SLINT_TOUR=1 FOXSDR_SLINT_TOUR_STATE=pending FOXSDR_SLINT_MENU=60:611
+# tour-check-off (first-launch tour): "Check for updates at startup" is off, so nobody is asked and the website cannot allow anything: no card, no App menu entry, the menu's seam starts
+# nothing, although the answer that would allow the tour is there to be read.
+2 state volume == 0
+5 state tour.state == pending
++150 state tour.phase == 0
+state tour.site == 0
+state tour.offered == 0
+state tour.entry == 0
+state tour.counts == "-"

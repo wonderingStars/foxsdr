@@ -63,6 +63,16 @@ int main(int argc, char** argv) {
     CHECK(has(tour, "Key.Escape"));
     CHECK(has(mainCpp, "id == \"escape\" && tourp && tourp->active()"));
     CHECK(has(mainCpp, "case 611:"));
+    // OFF UNLESS THE WEBSITE SAYS ON (0.99.118): the window hands the tour the answer of this session's update check and nothing else, and no environment variable of the publisher can switch
+    // it on or off (a drive allows it only with a canned update answer, which a product run ignores)
+    CHECK(has(mainCpp, "e.siteOn = [&] { return duties.featureAllowed(\"tour\"); };"));
+    const std::string publish = slurp(src / "tour_publish.cpp");
+    CHECK(has(publish, "flow.setSiteOn(env.siteOn && env.siteOn(), nowMsSince(windowUp));"));
+    CHECK(!has(publish, "FOXSDR_SLINT_TOUR_OFF"));
+    CHECK(!has(publish, "FOXSDR_SLINT_TOUR_SETTLE_MS"));
+    // A USER WITH AN EXISTING PROFILE NEVER SEES IT: "brand new" is the first-run wizard's own rule - a real session, no settings loaded, and the folder holds neither settings nor the marker
+    CHECK(has(mainCpp, "const bool laneKFirstRun = boot.frames < 0 && !configPath.empty() && !restored.loaded && cascade::core::sys::firstRunNeeded(std::filesystem::path(configPath).parent_path());"));
+    CHECK(has(mainCpp, "e.brandNewProfile = laneKFirstRun;"));
     // the card says eight and the engine says eight
     const auto numberAfter = [](const std::string& text, const std::string& name) {   // "<name> = <digits>" (no regex: the files are large)
         const auto at = text.find(name + " =");

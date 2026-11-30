@@ -2211,6 +2211,7 @@ int main(int argc, char** argv) {
         e.settingsDir = duties.about().configPath.empty() ? std::string() : std::filesystem::path(duties.about().configPath).parent_path().string();
         e.bounded = boot.frames >= 0;
         e.brandNewProfile = laneKFirstRun;
+        e.siteOn = [&] { return duties.featureAllowed("tour"); };   // OFF unless foxsdr.com's answer to this session's update check allows it (host_duties.hpp)
         e.capture = [&]() {
             foxsdr::slinttour::Saved s;
             s.bank = bankIndex;

@@ -67,11 +67,11 @@ State stateForNewProfile(State existing, bool brandNewProfile) {
 bool shouldOffer(const OfferInputs& in) {
     if (in.active || in.offeredThisSession) { return false; }
     if (in.state != State::Pending) { return false; }
-    if (in.switchedOff || !in.updateSettled || in.modalBusy) { return false; }
+    if (!in.siteOn || !in.answeredInTime || in.modalBusy) { return false; }
     if (in.bounded && !in.seamForce) { return false; }
     return true;
 }
-bool menuEntryAllowed(bool switchedOff, bool active) { return !switchedOff && !active; }
+bool menuEntryAllowed(bool siteOn, bool active) { return siteOn && !active; }
 
 // ---------------------------------------------------------------------------------------------------- radio check
 Verdict radioVerdict(const RadioInputs& in) {
@@ -138,9 +138,10 @@ void Flow::leave() {
     restoreDue_ = true;
 }
 
-void Flow::setSwitchedOff(bool off) {
-    off_ = off;
-    if (off && phase_ != Phase::Idle) {
+void Flow::setSiteOn(bool on, long msSinceWindowUp) {
+    siteOn_ = on;
+    if (on && firstOnMs_ < 0) { firstOnMs_ = std::max(0L, msSinceWindowUp); }
+    if (!on && phase_ != Phase::Idle) {
         lastExit_ = -1;
         leave();                 // closes at once: no count, state untouched
     }
@@ -149,8 +150,8 @@ void Flow::setSwitchedOff(bool off) {
 OfferInputs Flow::offerInputs(bool modalBusy, bool bounded, bool seamForce) const {
     OfferInputs in;
     in.state = state_;
-    in.switchedOff = off_;
-    in.updateSettled = settled_;
+    in.siteOn = siteOn_;
+    in.answeredInTime = answeredInTime();
     in.modalBusy = modalBusy;
     in.bounded = bounded;
     in.seamForce = seamForce;
@@ -170,7 +171,7 @@ bool Flow::offer(bool modalBusy, bool bounded, bool seamForce) {
 }
 
 bool Flow::startByHand() {
-    if (!menuEntryAllowed(off_, phase_ != Phase::Idle)) { return false; }
+    if (!menuEntryAllowed(siteOn_, phase_ != Phase::Idle)) { return false; }
     phase_ = Phase::Card;
     offered_ = true;
     navigated_ = false;

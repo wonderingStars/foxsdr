@@ -1,7 +1,11 @@
-#! frames=400 size=1600x900 FOXSDR_SLINT_TOUR=1 FOXSDR_SLINT_TOUR_SETTLE_MS=0 FOXSDR_SLINT_TOUR_STATE=pending FOXSDR_SLINT_TOUR_OFF=1 FOXSDR_SLINT_MENU=60:611
-# tour-off (first-launch tour, LANE UI): the seam FOXSDR_SLINT_TOUR_OFF=1 (the website's switch until the core lane is joined) hides everything: no card although the state is pending, no menu entry, the menu seam starts nothing.
-5 state tour.off == 1
+#! frames=400 size=1600x900 FOXSDR_SLINT_TOUR=1 config=tour-profile.json manifest=tour-site-off.json FOXSDR_SLINT_TOUR_STATE=pending FOXSDR_SLINT_MENU=60:611
+# tour-off (first-launch tour): the website's answer switches the tour off ("off":["tour"]): no card although the profile is pending, no App menu entry, and the menu's seam
+# (id 611 at tick 60) starts nothing. The profile stays pending, so a later answer that allows the tour offers it then.
+2 state volume == 0
+5 state tour.state == pending
 +150 state tour.phase == 0
+state tour.site == 0
 state tour.offered == 0
 state tour.entry == 0
+state tour.state == pending
 state tour.counts == "-"
