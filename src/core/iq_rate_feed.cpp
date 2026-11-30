@@ -16,14 +16,18 @@ namespace {
 
 std::atomic<int> g_live{0};
 
-// The rings hold about a tenth of a second, and never less than the largest block the DSP thread can hand over (the FFT sizes stop at 2^19).
-constexpr double kRingSeconds = 0.1;
+// THE INPUT RING HOLDS WHAT THE RADIO'S RING HOLDS, a quarter of a second (pipeline.cpp, kRingSeconds). After a stall that long the DSP
+// thread loses no radio sample and hands the backlog over faster than real time; with less room here the decoders would lose what the
+// radio had ridden through. The output ring only evens out the two threads (a full one makes the converter wait, which loses nothing by
+// itself). Neither is less than the largest block the DSP thread can hand over (the FFT sizes stop at 2^19).
+constexpr double kInputRingSeconds = 0.25;
+constexpr double kOutputRingSeconds = 0.1;
 constexpr std::size_t kMinInputRing = std::size_t{1} << 20;
 constexpr std::size_t kMinOutputRing = std::size_t{1} << 18;
 
-std::size_t ringSize(double rateHz, std::size_t atLeast) {
+std::size_t ringSize(double rateHz, double seconds, std::size_t atLeast) {
     std::size_t size = atLeast;
-    while (static_cast<double>(size) < rateHz * kRingSeconds) { size *= 2; }
+    while (static_cast<double>(size) < rateHz * seconds) { size *= 2; }
     return size;
 }
 
@@ -33,8 +37,8 @@ IqRateFeed::IqRateFeed(double inRateHz, double outRateHz)
     : inRateHz_(inRateHz),
       outRateHz_(outRateHz),
       resampler_(inRateHz, outRateHz),
-      in_(ringSize(inRateHz, kMinInputRing)),
-      out_(ringSize(outRateHz, kMinOutputRing)),
+      in_(ringSize(inRateHz, kInputRingSeconds, kMinInputRing)),
+      out_(ringSize(outRateHz, kOutputRingSeconds, kMinOutputRing)),
       chunkIn_(kChunk),
       chunkOut_(resampler_.maxOut(kChunk)),
       bin_(kChunk),

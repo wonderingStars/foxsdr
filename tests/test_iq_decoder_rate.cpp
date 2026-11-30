@@ -621,6 +621,35 @@ void aStarvedConverterNeverHoldsUpTheRadio() {
     CHECK(g_caps.size() == 2u && g_caps[0]->samples.size() == (std::size_t{1} << 20) * 512u / 625u + 1u);
 }
 
+// THE RADIO'S OWN RING HOLDS AT LEAST A QUARTER OF A SECOND (pipeline.cpp, kRingSeconds). After a stall that long the DSP thread loses no
+// radio sample: it drains the backlog faster than real time, handing the blocks over one after another. A conversion with less room than the
+// radio's ring would then lose, for its decoders, what the radio itself had ridden through. The converter is held here, so the burst has
+// to fit its ring whole and the result does not depend on how fast this machine is.
+void aBurstTheRadioRingHeldIsNotLost() {
+    for (const double radio : {2500000.0, 10000000.0}) {
+        g_caps.clear();
+        const CascadeIqDecoderApi dab = makeIqApi(kDabRate);
+        PluginRunner r;
+        r.rebuild({makePlugin("DAB", &dab)}, 48000.0, radio, kCentre);
+        r.setIqConversionsStalledForTest(true);
+        const std::size_t burst = static_cast<std::size_t>(radio * 0.25);
+        const std::vector<cf> x = makeTones({{100000.0, 0.5, 0.0}}, radio, 65536);
+        for (std::size_t at = 0; at < burst; at += x.size()) {
+            r.processIq(reinterpret_cast<const float*>(x.data()), std::min(x.size(), burst - at));
+        }
+        const auto conv = r.iqConversions();
+        const std::uint64_t dropped = conv.empty() ? 1 : conv[0].droppedFrames;
+        std::printf("      a quarter of a second at %.0f in one burst: %llu of %zu samples dropped\n", radio,
+                    static_cast<unsigned long long>(dropped), burst);
+        CHECK(dropped == 0u);
+        r.setIqConversionsStalledForTest(false);
+        CHECK(r.settleIqConversionsForTest());
+        const IqResampler shape(radio, kDabRate);
+        const std::size_t expected = static_cast<std::size_t>((static_cast<std::uint64_t>(burst) * shape.interp() + shape.decim() - 1) / shape.decim());
+        CHECK(g_caps.size() == 1u && g_caps[0]->samples.size() == expected);
+    }
+}
+
 // --- 9. What it costs --------------------------------------------------------------------------------------------------------------------
 
 double threadCpuSeconds() {
@@ -696,6 +725,7 @@ int main() {
     noStaleConverter();
     retuneDeliversNothingOld();
     aStarvedConverterNeverHoldsUpTheRadio();
+    aBurstTheRadioRingHeldIsNotLost();
     cost();
     return testSummary("test_iq_decoder_rate");
 }

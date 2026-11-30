@@ -31,8 +31,9 @@ namespace cascade::core {
 
 class IqRateFeed {
 public:
-    // Preconditions: outRateHz >= 1 and inRateHz > outRateHz. Designs the filter, sizes the rings (about 100 ms each way, and never less
-    // than the largest DSP block) and starts the converter thread. Throws what std::thread and the allocations throw.
+    // Preconditions: outRateHz >= 1 and inRateHz > outRateHz. Designs the filter, sizes the rings (a quarter of a second in, as the
+    // radio's own ring holds; a tenth out; never less than the largest DSP block) and starts the converter thread. Throws what
+    // std::thread and the allocations throw.
     IqRateFeed(double inRateHz, double outRateHz);
     // Stops and joins the converter thread. It runs no plugin code, so this waits at most for one chunk of arithmetic.
     ~IqRateFeed();
