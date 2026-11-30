@@ -262,8 +262,8 @@ void TxKeyRules::tick(std::int64_t now, const Sessions& sessions) {
     if (holdUntilMs_ != 0 && now - pttSinceMs_ >= pttTimeoutMs_) {
         // RULE 9: however faithfully it is re-asserted. The whole key goes (a latch under the PTT with it, marked as any engine-side end marks it), and
         // this session's PTT is refused until it has let go.
-        char why[256];
-        formatUtf8(why, sizeof(why), cascade::i18n::tr("time-out: the PTT was held for %d seconds, so it was released: let go and press it again"),
+        std::string why;   // a translated sentence has no set length
+        formatUtf8(why, cascade::i18n::tr("time-out: the PTT was held for %d seconds, so it was released: let go and press it again"),
                    static_cast<int>(pttTimeoutMs_ / 1000));
         pttMustRelease_.insert(keyOwner_);
         pttMustReleaseWhy_ = why;
