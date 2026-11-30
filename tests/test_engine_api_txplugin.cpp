@@ -89,8 +89,14 @@ public:
     bool running() const override { return running_; }
     double sampleRateHz() const override { return 480000.0; }
     bool setSampleRateHz(double) override { return true; }
-    double centerFrequencyHz() const override { return 145.0e6; }
-    bool setCenterFrequencyHz(double) override { return true; }
+    double centerFrequencyHz() const override { return hz_.load(); }
+    // (It keeps the frequency it is given, as a board does: since lane E14 the transmitter does not key a radio that is not on the wanted frequency. `refuse` is
+    // PlutoTx's own refusal of a frequency outside its range: false, a reason, and the frequency it had is kept.)
+    bool setCenterFrequencyHz(double hz) override {
+        if (refuse) { return false; }
+        hz_.store(hz);
+        return true;
+    }
     bool frequencyRangeHz(double& lo, double& hi) const override {
         lo = 70.0e6;
         hi = 6.0e9;
@@ -115,17 +121,19 @@ public:
     }
     bool faulted() const override { return faulted_; }
     const char* name() const override { return "ledger transmit radio"; }
-    const char* lastError() const override { return faulted_ ? "the ledger radio faulted" : ""; }
+    const char* lastError() const override { return faulted_ ? "the ledger radio faulted" : (refuse ? "the ledger radio refuses that frequency" : ""); }
     void fault() { faulted_ = true; }
     ~FakeTxRadio() override;
 
     std::atomic<int> starts{0};
     std::atomic<int> stops{0};
     std::atomic<unsigned long long> samples{0};
+    std::atomic<bool> refuse{false};
 
 private:
     std::atomic<bool> running_{false};
     std::atomic<bool> faulted_{false};
+    std::atomic<double> hz_{145.0e6};
 };
 
 FakeTxRadio* g_lastRadio = nullptr;   // the radio the engine was last handed (the engine owns it; the test only reads the ledger)
@@ -676,6 +684,47 @@ void testKeys() {
     CHECK_EQ(r.radio()->starts.load(), 2);
     r.setFlag(false);
     CHECK(r.until([&] { return !r.onAir(); }, 5000));
+}
+
+// ---- M: a refused retune (lane E14) ------------------------------------------------------------------------------------------------------
+// THE PLUGIN'S ROUTE TO THE KEY after a retune the radio refused: not keyed, nothing sent, never pulled from; the reason said; the window closed as for any radio that would
+// not key; and once a retune succeeds a NEW window keys it. (The other key routes are test_engine_api_tx_refused_retune.)
+void testRefusedRetune() {
+    std::printf("  M: the transmit radio refused the dial's frequency: the plugin is not keyed on the old one\n");
+    Rig r;
+    CHECK(r.polled());
+    CHECK(r.grant());
+    r.press(5);
+    CHECK(r.armed());
+    CHECK(r.radio() != nullptr);
+    r.radio()->refuse = true;
+    CHECK_EQ(r.send(testing::cmd(FOXAPI_OP_SET_FREQUENCY, 107.3e6)).status(), FOXAPI_OK);
+    r.framesFor(100);
+    CHECK(r.radio()->centerFrequencyHz() != 107.3e6);   // (the premise: the radio did not follow)
+    CHECK(r.armed());
+    r.setFlag(true);
+    r.framesFor(700);
+    if (r.radio()->starts.load() != 0) {
+        std::printf("    FAIL a plugin keyed the radio on %.1f Hz after it refused 107300000 Hz (%llu samples)\n", r.radio()->centerFrequencyHz(),
+                    r.radio()->samples.load());
+    }
+    CHECK_EQ(r.radio()->starts.load(), 0);
+    CHECK(r.radio()->samples.load() == 0ull);
+    CHECK(!r.onAir());
+    CHECK(!r.keyed());
+    CHECK(r.pulls() == 0ull);
+    const std::string why = Access::tx(r.eng).lastAutoUnkeyReason();
+    if (why.find("not on the wanted transmit frequency") == std::string::npos) { std::printf("    FAIL the reason said is \"%s\"\n", why.c_str()); }
+    CHECK(why.find("not on the wanted transmit frequency") != std::string::npos);
+    CHECK(!r.armed());   // as for any radio that would not key: a person arms again
+    // the retune succeeds: a new window, and the module (still asking) is keyed on the dial
+    r.radio()->refuse = false;
+    r.framesFor(100);
+    CHECK_EQ(r.radio()->starts.load(), 0);   // clearing the refusal alone keys nothing
+    r.press(5);
+    CHECK(r.until([&] { return r.keyed(); }, 5000));
+    CHECK_EQ(r.radio()->starts.load(), 1);
+    CHECK(r.radio()->centerFrequencyHz() == 107.3e6);
 }
 
 // ---- E: revoke ------------------------------------------------------------------------------------------------------------------------
@@ -1471,6 +1520,7 @@ int main(int argc, char** argv) {
     testOffFromAClosedSession();
     testStoppingWhileKeyed();
     testQuarantineUnkeys();
+    testRefusedRetune();
 
     fs::remove_all(g_scratch, ec);
     return check::finish("test_engine_api_txplugin");

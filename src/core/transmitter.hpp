@@ -312,11 +312,17 @@ public:
     // and the freeze ends when the key-up has been acknowledged (the thread ended AND tick() has seen it), not a block before.
     //
     // It is implemented HERE, once, because this is the one place the sink's frequency is changed: a caller cannot forget it.
-    //   Done    the sink was retuned (or was already there)
+    //   Done    the sink was retuned, or was already within kOnFrequencyHz (then nothing is written - except after a Failed, when it is written again)
     //   Held    the transmitter is keyed: nothing was changed, and nothing is wrong (no lastError()) - a caller that FOLLOWS (the engine's pass) holds
     //           silently; a caller that was ASKED to set the frequency (an explicit operation) says why it did not
     //   Failed  the sink refused (lastError() says why), or there is no sink
+    //
+    // AND A RADIO THAT IS NOT WHERE IT WAS LAST ASKED TO BE IS NOT KEYED (lane E14, 2026-11-30). The frequency given here is
+    // what is WANTED, whatever the answer. While the last retune Failed, or the sink's own frequency is kOnFrequencyHz or more from the wanted one, every
+    // key-down is refused before the sink is started - PTT, latch, remote and plugin alike - with offFrequencyReason(). A retune that succeeds clears it.
     enum class Retune { Done, Held, Failed };
+    static constexpr double kOnFrequencyHz = 1.0;
+    static const char* offFrequencyReason();   // translated; the refusal's one sentence
     Retune retuneHz(double hz);
     // As above, for a caller that only asks "did it move": true is Done.
     bool setFrequencyHz(double hz);
@@ -520,6 +526,7 @@ private:
     // stateMutex_ must NOT be held.
     void stopThread(bool playTail);
     bool keyDownLocked();   // stateMutex_ held
+    bool onFrequencyLocked(double hz) const;   // stateMutex_ held, sink_ not null
     void keyUpLocked(const char* reason);
     void threadBody();
     void setError(std::string msg);
@@ -540,6 +547,14 @@ private:
 
     mutable std::mutex stateMutex_;
     std::unique_ptr<source::IqSink> sink_;
+
+    // WHAT THE LAST retuneHz() ASKED FOR AND HOW IT WENT - all under stateMutex_. retuneError_ is the sink's own words for the failure, kept so that a
+    // later success takes back exactly what was said (offFrequencyStanding_: something of that kind may still be in lastError_).
+    double wantedHz_ = 0.0;
+    bool wantedKnown_ = false;
+    bool retuneFailed_ = false;
+    bool offFrequencyStanding_ = false;
+    std::string retuneError_;
 
     dsp::Modulator modulator_;
     dsp::ToneGenerator tone_;

@@ -317,7 +317,9 @@ int main() {
     cascade::test::FakeTxIiod board;
     std::string err;
     CHECK(board.start(err));
-    cascade::test::stockTxBoard(board);
+    // THE UNLOCKED BOARD (70 MHz - 6 GHz), so that wherever this window's dial sits the board can go there. With the stock board (325 - 3800 MHz) the dial here is
+    // outside the range, and until lane E14 (2026-11-30) this test keyed the board on the 2400 MHz it happened to hold; it is now refused.
+    cascade::test::unlockedTxBoard(board);
     const std::string args = "uri=ip:127.0.0.1:" + std::to_string(static_cast<unsigned>(board.port()));
     CHECK(ok(Access::apply(app, cmd::makeText(FOXAPI_OP_TX_OPEN, args))));
     CHECK(Access::haveTx(app));

@@ -2606,6 +2606,8 @@ private:
     // common case is one board doing both.
     std::string transmitArgs_;
     std::string transmitError_;
+    // What a failed retune last wrote into transmitError_ (followTransmitFrequency), so the retune that succeeds can take it back; empty when none stands.
+    std::string transmitRetuneNote_;
     // THE MICROPHONE'S OPEN, OFF THIS THREAD. Pa_OpenStream on an input is
     // waveInOpen, with the same missing timeout as the output side's
     // waveOutOpen that held this thread 57 s in the field, so the MIC key goes

@@ -169,6 +169,11 @@ void Transmitter::setSink(std::unique_ptr<source::IqSink> sink) {
     stop();
     std::lock_guard<std::mutex> lk(stateMutex_);
     sink_ = std::move(sink);
+    // What was wanted of the last radio says nothing about this one: the engine states it again (followTransmitFrequency) before anything can key it.
+    wantedKnown_ = false;
+    retuneFailed_ = false;
+    offFrequencyStanding_ = false;
+    retuneError_.clear();
 }
 
 bool Transmitter::haveSink() const {
@@ -274,15 +279,43 @@ double Transmitter::powerDb() const {
 Transmitter::Retune Transmitter::retuneHz(double hz) {
     std::lock_guard<std::mutex> lk(stateMutex_);
     if (sink_ == nullptr) { return Retune::Failed; }
+    // WHAT IS WANTED IS RECORDED FIRST, held or not: key-down is judged against it (keyDownLocked, onFrequencyLocked).
+    wantedHz_ = hz;
+    wantedKnown_ = true;
     // FROZEN WHILE KEYED (the owner's decision of 2026-11-02; see the header). `transmitting_` is set at key-down and cleared only when the key-up has been
     // acknowledged by tick() (keyUpLocked) - after the thread has played its tail and silenced the radio - so the tail counts as keyed without a second flag.
     // Read under the lock that key-down and key-up take, so a retune cannot slip between the thread's start and the flag. Nothing is written to the sink,
     // nothing is recorded as an error: a hold is not a failure.
     if (transmitting_.load(std::memory_order_relaxed)) { return Retune::Held; }
-    if (sink_->setCenterFrequencyHz(hz)) { return Retune::Done; }
-    setError(sink_->lastError());
-    return Retune::Failed;
+    // ALREADY THERE: nothing is written. This is the once-a-pass caller's guard against writing one number to a Pluto's socket a thousand times a second.
+    // NOT AFTER A FAILED RETUNE: what a board is on after a write that failed is not known from what the driver remembers (a reply can be lost after the write
+    // was taken), so the frequency is written again and only a success clears the failure.
+    if (retuneFailed_ || !onFrequencyLocked(hz)) {
+        if (!sink_->setCenterFrequencyHz(hz)) {
+            retuneFailed_ = true;
+            offFrequencyStanding_ = true;
+            retuneError_.assign(sink_->lastError());
+            setError(sink_->lastError());
+            return Retune::Failed;
+        }
+        retuneFailed_ = false;
+    }
+    // BACK ON FREQUENCY: what this class said about being off it is taken back (and nothing else that may have been said since).
+    if (offFrequencyStanding_ && onFrequencyLocked(hz)) {
+        offFrequencyStanding_ = false;
+        std::lock_guard<std::mutex> elk(errorMutex_);
+        if (lastError_ == retuneError_ || lastError_ == offFrequencyReason()) { lastError_.clear(); }
+        retuneError_.clear();
+    }
+    return Retune::Done;
 }
+
+bool Transmitter::onFrequencyLocked(double hz) const {
+    // Written as "less than" so a frequency that is not a number is never "on".
+    return std::fabs(sink_->centerFrequencyHz() - hz) < kOnFrequencyHz;
+}
+
+const char* Transmitter::offFrequencyReason() { return cascade::i18n::tr("the radio is not on the wanted transmit frequency, so it was not keyed"); }
 
 bool Transmitter::setFrequencyHz(double hz) { return retuneHz(hz) == Retune::Done; }
 
@@ -655,18 +688,38 @@ bool Transmitter::keyDownLocked() {
         setError("there is no transmitter open");
         return false;
     }
+    // WHY THE KEY LAST OPENED IS HISTORY FROM HERE: a refusal below says its own reason, never the previous key's.
+    {
+        std::lock_guard<std::mutex> lk(errorMutex_);
+        autoUnkeyReason_.clear();
+    }
     if (sink_->faulted()) {
         setError(sink_->lastError());
+        return false;
+    }
+    // NEVER ON A FREQUENCY NOBODY CHOSE (lane E14, 2026-11-30; shipped 0.99.117 did). A radio that refused the last retune - or says it took it and is
+    // not there - is still on whatever it held before, and keying it would put a carrier there while the screen shows the dial's frequency. This is the ONE
+    // place any key becomes a carrier (PTT, latch, remote, plugin), so the rule is here and no route can forget it; and it is BEFORE start(), so the radio
+    // is never keyed and then un-keyed. It clears by itself: retuneHz() succeeding is all it takes. (A Transmitter nobody has told what is wanted - a
+    // transmitter driven directly, with no dial behind it - has nothing to be off.)
+    if (wantedKnown_ && (retuneFailed_ || !onFrequencyLocked(wantedHz_))) {
+        const char* why = offFrequencyReason();
+        offFrequencyStanding_ = true;
+        setError(why);
+        {
+            std::lock_guard<std::mutex> lk(errorMutex_);
+            autoUnkeyReason_ = why;
+        }
+        // The plugin's key is cut with this reason rather than tick()'s general one, so the page says why its window closed.
+        if (pluginKey_.load(std::memory_order_relaxed)) { cutPluginKey(why); }
+        // No frequency in the log (PRIVACY.md).
+        diagWarnf("tx: refused to key - the radio is not on the wanted frequency");
         return false;
     }
     if (!sink_->start()) {
         setError(sink_->lastError());
         diagWarnf("tx: refused to key - %s", sink_->lastError());
         return false;
-    }
-    {
-        std::lock_guard<std::mutex> lk(errorMutex_);
-        autoUnkeyReason_.clear();
     }
     // EVERY HISTORY CLEARED AT KEY-DOWN. A modulator carrying the tail of the
     // last transmission, a microphone ring holding what was said before the
