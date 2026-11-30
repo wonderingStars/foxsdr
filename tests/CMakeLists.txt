@@ -1128,7 +1128,7 @@ endif()
 # working, on a machine too busy for the probe to hold up its end.
 set_tests_properties(test_engine_api_transmit test_engine_api_merge PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
 # CF3: the slow-radio test holds a fake driver for real seconds (banner limits of 3 s, 5 s and 12 s calls), so it needs longer than the default.
-foreach(_slow test_radio_slow_app test_radio_slow_app_stepped test_radio_slow_app_free)
+foreach(_slow test_radio_slow_app test_radio_slow_app_stepped test_radio_slow_app_free test_radio_settings_thread test_radio_settings_thread_stepped)
     if(TEST ${_slow})
         set_tests_properties(${_slow} PROPERTIES TIMEOUT 400)
     endif()

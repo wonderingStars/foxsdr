@@ -25,9 +25,27 @@ namespace cascade::engine {
 
 namespace rre = cascade::core::radioreport;
 
+bool Engine::settingsMayRunOffControlThread(const std::string& sourceKind) {
+    if (testHooks_.alsoOffControlThread != nullptr && sourceKind == testHooks_.alsoOffControlThread) { return true; }
+    return sourceKind == "sdrplay";
+}
+
 bool Engine::radioCall(RadioCall c) {
     cascade::source::DeviceSource* const dev = rx().device_;
     if (dev == nullptr) { return false; }
+    if (!radioLeavesControlThread()) {
+        // ON THIS THREAD, AS AT 0.99.117: the driver call, the refusal it did not say, and what the engine does with the answer. No worker, nothing queued, nothing caught.
+        const std::uint64_t before = rre::refusalSequence();
+        rre::RefusalWatch watch;
+        const bool ok = c.call(*dev);
+        std::string error;
+        if (!ok) {
+            error = dev->lastError();
+            if (c.control >= 0) { watch.noteRefusalIfSilent(dev, rx().sourceKind_.c_str(), static_cast<rre::Control>(c.control), error); }
+        }
+        if (c.done) { c.done(ok, error, rre::refusalSequence() != before); }
+        return true;
+    }
     auto* const sdrplay = dynamic_cast<cascade::source::SdrPlaySource*>(dev);
     // What the worker saw, for `done`. Written by the worker before it says it has returned, read here only after that.
     struct Answer {
@@ -95,8 +113,21 @@ void Engine::refuseResult(FoxCommandResult& r, std::int32_t status, const char* 
 
 bool Engine::radioSetRate(double hz, bool explicitRequest, std::function<void(bool ok, const std::string& note)> then) {
     if (rx().device_ == nullptr) { return false; }
-    // A RATE CHANGE ON A LIVE STREAM stops and restarts it (bounded driver steps: the lock wait and the vendor calls of kStopWaits), so what this thread does for
-    // it is judged in the Stop phase (must-fix 4b); since CF3 the driver's steps themselves are on the radio's lane.
+    if (!radioLeavesControlThread()) {
+        // ON THIS THREAD, AS AT 0.99.117. A RATE CHANGE ON A LIVE STREAM stops and restarts it (bounded driver steps: the lock wait and the vendor calls of
+        // kStopWaits), so it is judged in the Stop phase (must-fix 4b).
+        rre::RefusalWatch rateWatch;
+        const cascade::gui::RateSetOutcome now = [&] {
+            const cascade::core::stall::PassPhaseScope inStop(cascade::core::stall::PassPhase::Stop);
+            cascade::gui::RateSetOutcome o = cascade::gui::applySourceRate(*rx().device_, hz, rx().sourceError_, explicitRequest);
+            controlWatchdog_.heartbeat();
+            return o;
+        }();
+        // A refusal the driver did not say itself is filed for the rate command; a plugin preset's (explicitRequest) filed none at 0.99.117.
+        if (!explicitRequest) { rateWatch.noteRefusalIf(!now.ok, rx().device_, rx().sourceKind_.c_str(), rre::Control::Rate, now.sourceError); }
+        then(now.ok, now.sourceError);
+        return true;
+    }
     const cascade::core::stall::PassPhaseScope inStop(cascade::core::stall::PassPhase::Stop);
     auto set = std::make_shared<cascade::gui::RateSetOutcome>();
     const double before = rx().device_->sampleRateHz();
@@ -238,7 +269,8 @@ std::uint64_t Engine::slowSerialOf(std::size_t slot) const {
 void Engine::beginSlowOpenClock(const std::string& kind) {
     rx().openKind_ = kind;
     rx().openBegan_ = std::chrono::steady_clock::now();
-    rx().openDeadline_ = rx().openBegan_ + slowOpenLimit();
+    // (A source whose calls stay on the control thread has no slow banner, for its open either: its deadline never comes, so nothing is shown or filed.)
+    rx().openDeadline_ = settingsMayRunOffControlThread(kind) ? rx().openBegan_ + slowOpenLimit() : std::chrono::steady_clock::time_point::max();
     rx().openWentSlow_ = false;
     rx().openChoice_ = cascade::core::RadioOpLane::Choice::None;
     ++rx().openSlowSerial_;

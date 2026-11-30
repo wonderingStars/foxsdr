@@ -461,6 +461,9 @@ private:
         void (*nativeScanDetail)(NativeScanResult& out);
         // The slow-open banner's limit in milliseconds, for a test that cannot wait ten seconds; 0 is the product's (RadioOpLane::kOpenLimit).
         int openSlowLimitMs = 0;
+        // A SECOND source kind that settingsMayRunOffControlThread answers yes for: the tests of the lane and the banner with a fake of another driver. Never set in the
+        // product, where SDRplay is the only one.
+        const char* alsoOffControlThread = nullptr;
         // Stands in for the SDRplay half of a native listing (source::enumerateSdrPlay); with nativeScan set, its rows are added to that list.
         std::vector<cascade::source::NativeDeviceInfo> (*sdrPlayList)() = nullptr;
         // Stands in for the four diagnostics a scan that found nothing reads (API 0.3 8.10). Set together with
@@ -1005,14 +1008,22 @@ private:
     // CF3: what a command's answer says when the radio refuses; the gain control back on the radio's own figure; what follows an accepted gain write.
     static void refuseResult(FoxCommandResult& r, std::int32_t status, const char* why);
     void showDeviceGain(const std::string& stage);
+    // MAY THIS SOURCE'S SETTINGS RUN OFF THE CONTROL THREAD? THE ONE CHOICE PER SOURCE (0.99.118; engine/engine_radio_ops.cpp). SDRplay yes; every other source no:
+    // its setting calls run on the control thread as they did at 0.99.117, and it has no slow banner. A driver is added only once its setters have been checked
+    // against the readbacks, the stop and the close this thread makes while one is out.
+    static bool settingsMayRunOffControlThread(const std::string& sourceKind);
+    // The scoped radio's answer: false with no radio open.
+    bool radioLeavesControlThread() { return rx().device_ != nullptr && settingsMayRunOffControlThread(rx().sourceKind_); }
     // The open radio's rate, on its lane; `then` runs when it answers (before this returns when it does at once, which is what the answer says).
     bool radioSetRate(double hz, bool explicitRequest, std::function<void(bool ok, const std::string& note)> then);
     void showDeviceRate();
     void finishGainWrite(const std::string& stage, double asked, FoxCommandResult& out);
     // Frame-loop poll releasing a held retune once its interval has passed.
     void pollPendingRetune();
-    // A SETTING SENT TO THE RADIO (CF3, engine/engine_radio_ops.cpp). `call` is the only part that runs off this thread: it may touch the radio and nothing of the engine's.
-    // `done` runs here when the driver has answered - before radioCall returns for a healthy radio, on a later pass (under the same radio's scope) for a slow one.
+    // A SETTING SENT TO THE RADIO (CF3, engine/engine_radio_ops.cpp). For a source that may leave this thread (settingsMayRunOffControlThread) `call` is the only part
+    // that runs off it: it may touch the radio and nothing of the engine's, and `done` runs here when the driver has answered - before radioCall returns for a healthy
+    // radio, on a later pass (under the same radio's scope) for a slow one. For every other source `call` and `done` both run here, one after the other, before
+    // radioCall returns, and nothing else of this struct is used.
     struct RadioCall {
         std::string key;                      // calls with one key replace each other while they wait
         const char* what = "setting change";  // for the banner and the report

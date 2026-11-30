@@ -7486,13 +7486,13 @@ void Engine::applyRetuneNow(double centerHz, bool isPluginPreset) {
     // Out-of-band applies (a device open's carry-across) pace the next burst
     // off this moment too, so the coalescer's clock never lags an apply.
     rx().retuneCoalescer_.noteApplied(steadyNowMs());
-    if (rx().device_ == nullptr) {
+    if (!radioLeavesControlThread()) {
         g_tuneRefusalMark = rre::refusalSequence();   // noteTuneRefused reads it: a refusal the driver did not say is said there
         const bool applied = src.setCenterFrequencyHz(centerHz);
         finishRetune(centerHz, isPluginPreset, applied, rateBeforeHz, errBefore);
         return;
     }
-    // A RADIO: the call is on its lane (CF3).
+    // A RADIO WHOSE CALLS MAY LEAVE THIS THREAD (SDRplay): the call is on its lane (CF3).
     const double beforeHz = src.centerFrequencyHz();
     cascade::core::Pipeline* const line = &rx().pipeline_;   // its activeSource() is the view of the radio (converter, ppm), and it outlives the call
     RadioCall rc;
@@ -9184,16 +9184,18 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             }
             auto out = std::make_shared<FoxCommandResult>(res);
             const double asked = c.num[0];
-            const double before = rx().device_->gainDb(text);
+            // (what Cancel puts back, read only where there can be a Cancel: a radio whose calls stay on this thread is asked nothing it was not asked at 0.99.117)
+            const bool offThread = radioLeavesControlThread();
+            const double before = offThread ? rx().device_->gainDb(text) : 0.0;
             RadioCall rc;
             rc.key = "gain:" + text;
             rc.what = "gain change";
             rc.control = static_cast<int>(rre::Control::Gain);
             rc.call = [text, asked](cascade::source::DeviceSource& d) { return d.setGainDb(text, asked); };
-            rc.done = [this, out, text, asked](bool ok, const std::string& err, bool) {
+            rc.done = [this, out, text, asked, offThread](bool ok, const std::string& err, bool) {
                 if (!ok) {
                     rx().sourceError_ = err;
-                    showDeviceGain(text);
+                    if (offThread) { showDeviceGain(text); }  // (the control was left on the request while the radio had not answered)
                     refuseResult(*out, FOXAPI_FAILED, "the radio refused the gain");
                     return;
                 }
@@ -9217,7 +9219,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                 if (rx().deviceGainNames_[i] != text) { continue; }
                 rx().deviceGainsDb_[i] = static_cast<float>(c.num[0]);
                 const double asked = static_cast<double>(rx().deviceGainsDb_[i]);
-                const double before = rx().device_->gainDb(text);
+                const double before = radioLeavesControlThread() ? rx().device_->gainDb(text) : 0.0;  // (for Cancel)
                 RadioCall rc;
                 rc.key = "gain:" + text;
                 rc.what = "gain change";
@@ -9249,7 +9251,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
         case FOXAPI_OP_SET_ANTENNA: {
             if (rx().device_ == nullptr) { return refuse(FOXAPI_NO_DEVICE, "no radio is open"); }
             auto out = std::make_shared<FoxCommandResult>(res);
-            const std::string before = rx().device_->antenna();
+            const std::string before = radioLeavesControlThread() ? rx().device_->antenna() : std::string();  // (for Cancel)
             const auto showAntenna = [this]() { rx().deviceAntenna_ = rx().device_->antenna(); };  // readback, not the request
             RadioCall rc;
             rc.key = "antenna";

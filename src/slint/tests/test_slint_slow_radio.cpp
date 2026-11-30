@@ -85,6 +85,9 @@ struct AppWindowTestAccess {
         cascade::engine::Engine::testHooks_.makeDevice = &makeRadio;
         cascade::engine::Engine::testHooks_.nativeScan = &scan;
         cascade::engine::Engine::testHooks_.soapyScan = &engine_api_test::noSoapyRadios;
+        // In the product only SDRplay's settings leave the control thread (0.99.118). The "another driver" banner below - the same one with no restart key - is
+        // drawn for the other fake switched on here, so the window's own rule for that key stays tested.
+        cascade::engine::Engine::testHooks_.alsoOffControlThread = engine_api_test::kFakeRadioDriver;
     }
     // One pass of the engine, published, and the window's look at it.
     static void pass(AppWindow& a) {

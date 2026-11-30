@@ -91,9 +91,10 @@ void Engine::applyPpmForSource() {
         cc::ppmText(ppm).c_str(), rx().sourceKind_.c_str());
 }
 
-// The retune that puts a corrected frequency into the radio: a driver call, so on the radio's lane (CF3). A later tune replaces it while it waits.
+// The retune that puts a corrected frequency into the radio: a driver call, so for an SDRplay radio on its lane (CF3), where a later tune replaces it while it
+// waits; for every other source here, as at 0.99.117.
 void Engine::retuneForCorrection(double airHz) {
-    if (rx().device_ == nullptr) {
+    if (!radioLeavesControlThread()) {
         rx().pipeline_.activeSource().setCenterFrequencyHz(airHz);
         return;
     }

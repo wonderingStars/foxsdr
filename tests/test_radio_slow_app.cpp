@@ -8,10 +8,18 @@
 // queued gain commands one after another and paid each of them.
 //
 // This is the engine itself, with the real SdrPlaySource on the fake SDRplay
-// API (tests/sdrplay_fake_api.hpp) and, for "every radio", the shared fake of
+// API (tests/sdrplay_fake_api.hpp) and a second radio, the shared fake of
 // another driver (tests/engine_api_fake_radio.hpp). The commands of one pass are
 // applied and timed; the slow-radio banner and each of its choices are driven
 // through the commands a window sends.
+//
+// IN THE PRODUCT ONLY SDRPLAY'S SETTINGS LEAVE THE CONTROL THREAD (0.99.118;
+// tests/test_radio_settings_thread.cpp). The cases here that use the other fake
+// are about the lane and the banner themselves - a limit that is not SDRplay's,
+// no restart key, a source left or FoxSDR quit while a call is inside, two
+// banners at once - so this test switches that fake on through
+// Engine::testHooks_.alsoOffControlThread, as a later lane would switch on a
+// driver it had checked.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
@@ -62,9 +70,19 @@ fakesdrplay::FakeSdrPlayApi* g_fake = nullptr;
 std::atomic<src::SdrPlaySource*> g_source{nullptr};  // the engine's latest, for what a test must set on the driver
 std::atomic<int> g_made{0};  // SDRplay sources constructed (a pointer cannot tell a new one: it may be built where the old one was)
 
+std::atomic<int> g_sdrOpenDelayMs{0};  // how long the next SDRplay open takes on its worker
+
+class SlowOpenSdrPlay final : public src::SdrPlaySource {
+public:
+    bool open(const std::string& args) override {
+        if (const int delay = g_sdrOpenDelayMs.load(); delay > 0) { std::this_thread::sleep_for(Ms(delay)); }
+        return src::SdrPlaySource::open(args);
+    }
+};
+
 std::unique_ptr<src::DeviceSource> makeRadio(const std::string& kind) {
     if (kind != "sdrplay") { return engine_api_test::makeFakeRadio(kind); }
-    auto s = std::make_unique<src::SdrPlaySource>();
+    auto s = std::make_unique<SlowOpenSdrPlay>();
     s->setApiForTest(&g_fake->table);
     g_source = s.get();
     ++g_made;
@@ -148,6 +166,7 @@ struct AppWindowTestAccess {
         cascade::engine::Engine::testHooks_.makeDevice = &makeRadio;
         cascade::engine::Engine::testHooks_.nativeScan = &scan;
         cascade::engine::Engine::testHooks_.soapyScan = &engine_api_test::noSoapyRadios;
+        cascade::engine::Engine::testHooks_.alsoOffControlThread = engine_api_test::kFakeRadioDriver;
     }
     static void openLimit(int ms) { cascade::engine::Engine::testHooks_.openSlowLimitMs = ms; }
     static cascade::engine::Engine& eng(AppWindow& a) { return th::engine(a); }
@@ -449,6 +468,30 @@ void sdrPlayCases(AppWindow& app, fakesdrplay::FakeSdrPlayApi& fake, const std::
     }
 }
 
+// THE PATH THAT SHIPS, left while a call is inside it: another source chosen with an SDRplay setting still on the lane. The pass waits only what the radio's stop
+// is allowed (the driver's own bound on its lock), the radio is not destroyed under the call, and it opens again afterwards. (The service here answers inside the
+// driver's own one-second wait. A stop that finds a control the service has NOT answered gives it up and the process's SDRplay session with it: that is the
+// driver's rule since 0.99.50, unchanged, and why this case is not held longer.)
+void sdrPlayLeftCases(AppWindow& app, fakesdrplay::FakeSdrPlayApi& fake, const std::string& stage) {
+    std::printf("  a source chosen while a call is inside the SDRplay radio\n");
+    CHECK(settled(app, 10000));
+    fake.updateDelayMs.store(700);
+    CHECK(Access::onePassMs(app, gainDrag(stage, 2, -26.0)) < 1000);
+    fake.updateDelayMs.store(0);
+    CHECK(Access::laneBusy(app));
+    const auto swapAt = std::chrono::steady_clock::now();
+    Access::chooseGenerator(app);
+    const long long swap = msSince(swapAt);
+    std::printf("    the swap took %lld ms\n", swap);
+    CHECK(swap < 4000);
+    CHECK(!Access::laneBusy(app));
+    CHECK(!bannerUp(app));
+    pumpFor(app, 3500);  // the call comes back on its worker, and the radio is released there
+    Access::choose(app, kArgs);
+    CHECK(Access::waitOpen(app));
+    CHECK(Access::deviceArgs(app) == kArgs);
+}
+
 void otherRadioCases(AppWindow& app) {
     std::printf("  a radio that is not an SDRplay: its limit, its banner, no restart key\n");
     Access::choose(app, engine_api_test::kFakeRadioArgs);
@@ -552,12 +595,33 @@ void openCases(AppWindow& app) {
     CHECK(waitBanner(app, t0, 1500, s, at));
     const auto cancelAt = std::chrono::steady_clock::now();
     CHECK(choice(app, 1, FOXAPP_RADIO_SLOW_CANCEL, s.serial) == FOXAPI_OK);
-    CHECK(msSince(cancelAt) < 1000);
+    const long long cancelTook = msSince(cancelAt);
+    std::printf("    cancel returned after %lld ms\n", cancelTook);
+    CHECK(cancelTook < 1000);
     engine_api_test::fakeRadioOpenDelayMs().store(0);
     CHECK(Access::waitOpen(app));
     CHECK(Access::deviceArgs(app) == kArgs);
     pumpFor(app, 3000);  // the abandoned open comes back and is closed
     CHECK(Access::deviceArgs(app) == kArgs);
+    Access::openLimit(0);
+}
+
+void sdrPlayOpenCase(AppWindow& app) {
+    std::printf("  a slow SDRplay open: the banner with the restart key, keep waiting, then it opens\n");
+    Access::openLimit(500);
+    g_sdrOpenDelayMs.store(2000);
+    const auto t0 = std::chrono::steady_clock::now();
+    Access::choose(app, kArgs);
+    Access::Slow s;
+    long long at = 0;
+    CHECK(waitBanner(app, t0, 1500, s, at));
+    CHECK(s.open && s.sdrplay);
+    CHECK(choice(app, 1, FOXAPP_RADIO_SLOW_KEEP_WAITING, s.serial) == FOXAPI_OK);
+    CHECK(!bannerUp(app));
+    CHECK(Access::waitOpen(app));
+    CHECK(Access::deviceArgs(app) == kArgs);
+    CHECK(!bannerUp(app));
+    g_sdrOpenDelayMs.store(0);
     Access::openLimit(0);
 }
 
@@ -667,6 +731,9 @@ int main() {
         std::printf("  gain stage: %s\n", stage.c_str());
 
         sdrPlayCases(app, fake, stage);
+        (void)Access::apply(app, cmd::makeInt(FOXAPI_OP_RUN, 1));  // (the radio reopened after the restart is running again for the next case)
+        std::this_thread::sleep_for(Ms(300));
+        sdrPlayLeftCases(app, fake, stage);
         otherRadioCases(app);
 
         std::printf("  the reports, usage reporting on\n");
@@ -703,6 +770,8 @@ int main() {
         Access::chooseGenerator(app);
         openCases(app);
         Access::chooseGenerator(app);
+        sdrPlayOpenCase(app);
+        Access::chooseGenerator(app);
         twoRadios(app, fake);
 
         std::printf("  quit while a call is inside a radio\n");
@@ -714,6 +783,23 @@ int main() {
         }
     }
     std::this_thread::sleep_for(Ms(2000));  // the call that was inside the radio at the quit comes back
+
+    std::printf("  quit while a call is inside the SDRplay radio\n");
+    {
+        th::TestWindow last;
+        Access::choose(last, kArgs);
+        const bool open = Access::waitOpen(last);
+        CHECK(open);
+        if (open) {
+            (void)Access::apply(last, cmd::makeInt(FOXAPI_OP_RUN, 1));
+            std::this_thread::sleep_for(Ms(300));
+            fake.updateDelayMs.store(2000);
+            CHECK(Access::onePassMs(last, gainDrag(Access::gainName(last), 1, -24.0)) < 1000);
+            fake.updateDelayMs.store(0);
+            CHECK(Access::laneBusy(last));
+        }
+    }
+    std::this_thread::sleep_for(Ms(2500));
     ImGui::DestroyContext();
     fake.stopService();
     fs::remove_all(scratch, ec);

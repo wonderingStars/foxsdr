@@ -78,7 +78,7 @@ bool Engine::chooseAirspyDecimation(unsigned factor) {
 bool Engine::chooseAirspyGainMode(AirspyMode mode) {
     cascade::source::AirspySource* a = cascade::gui::asAirspy(rx().device_);
     if (a == nullptr) { return false; }
-    const auto before = a->gainMode();
+    const auto before = radioLeavesControlThread() ? a->gainMode() : mode;  // (for Cancel)
     return sendAirspySwitch("airspy:mode", "setting change", [mode](cascade::source::AirspySource& d) { return d.setGainMode(mode); },
                             [before](cascade::source::AirspySource& d) { (void)d.setGainMode(before); });
 }

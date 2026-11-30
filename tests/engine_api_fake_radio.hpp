@@ -19,9 +19,11 @@
 #include <cmath>
 #include <complex>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "source/device_source.hpp"
@@ -81,6 +83,32 @@ inline std::atomic<int>& fakeRadioGainDelayMs() {
     static std::atomic<int> n{0};
     return n;
 }
+// WHICH THREAD EACH DRIVER CALL ARRIVED ON, IN ORDER (CF3, tests/test_radio_settings_thread.cpp): while `on` is set, a fake radio notes every setter and the
+// readbacks a setting path might make around one. Off for every other test.
+struct FakeRadioCalls {
+    std::atomic<bool> on{false};
+    std::mutex mutex;
+    std::vector<std::pair<std::string, std::thread::id>> calls;
+    void note(const char* what) {
+        if (!on.load()) { return; }
+        std::lock_guard<std::mutex> lk(mutex);
+        calls.emplace_back(what, std::this_thread::get_id());
+    }
+    void begin() {
+        std::lock_guard<std::mutex> lk(mutex);
+        calls.clear();
+        on = true;
+    }
+    std::vector<std::pair<std::string, std::thread::id>> end() {
+        on = false;
+        std::lock_guard<std::mutex> lk(mutex);
+        return calls;
+    }
+};
+inline FakeRadioCalls& fakeRadioCalls() {
+    static FakeRadioCalls c;
+    return c;
+}
 inline std::atomic<int>& fakeRadioOpenDelayMs() {
     static std::atomic<int> n{0};
     return n;
@@ -118,6 +146,7 @@ public:
     bool selfPaced() const override { return true; }
     double sampleRateHz() const override { return rate_; }
     bool setSampleRateHz(double hz) override {
+        fakeRadioCalls().note("setSampleRateHz");
         const auto& r = rates();
         rate_ = *std::min_element(r.begin(), r.end(),
                                   [hz](double a, double b) { return std::fabs(a - hz) < std::fabs(b - hz); });
@@ -125,6 +154,7 @@ public:
     }
     double centerFrequencyHz() const override { return centre_; }
     bool setCenterFrequencyHz(double hz) override {
+        fakeRadioCalls().note("setCenterFrequencyHz");
         if (const int delay = fakeRadioGainDelayMs().load(); delay > 0) { std::this_thread::sleep_for(std::chrono::milliseconds(delay)); }
         if (fakeRadioRefuses().load()) { return false; }
         centre_ = hz;
@@ -192,24 +222,36 @@ public:
         return {g};
     }
     bool setGainDb(const std::string& name, double db) override {
+        fakeRadioCalls().note("setGainDb");
         if (name != "TUNER") { return false; }
         if (const int delay = fakeRadioGainDelayMs().load(); delay > 0) { std::this_thread::sleep_for(std::chrono::milliseconds(delay)); }
         if (fakeRadioRefuses().load()) { return false; }
         gain_ = std::clamp(std::round(db * 10.0) / 10.0, 0.0, 49.6);
         return true;
     }
-    double gainDb(const std::string&) const override { return gain_; }
+    double gainDb(const std::string&) const override {
+        fakeRadioCalls().note("gainDb");
+        return gain_;
+    }
     bool autoGainSupported() const override { return true; }
     bool setAutoGain(bool on) override {
+        fakeRadioCalls().note("setAutoGain");
         agc_ = on;
         return true;
     }
     bool autoGain() const override { return agc_; }
     std::vector<std::string> antennas() const override { return {"RX"}; }
-    bool setAntenna(const std::string& name) override { return name == "RX"; }
-    std::string antenna() const override { return "RX"; }
+    bool setAntenna(const std::string& name) override {
+        fakeRadioCalls().note("setAntenna");
+        return name == "RX";
+    }
+    std::string antenna() const override {
+        fakeRadioCalls().note("antenna");
+        return "RX";
+    }
     std::vector<double> supportedSampleRatesHz() const override { return rates(); }
     bool frequencyRangeHz(double& lo, double& hi) const override {
+        fakeRadioCalls().note("frequencyRangeHz");
         lo = 24.0e6;
         hi = 1766.0e6;
         return true;
