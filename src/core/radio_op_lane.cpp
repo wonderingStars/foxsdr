@@ -2,6 +2,8 @@
 #include "core/radio_op_lane.hpp"
 
 #include <thread>
+
+#include "core/radio_events.hpp"
 #include <utility>
 
 namespace cascade::core {
@@ -25,8 +27,15 @@ void RadioOpLane::start(Op op, bool undoing) {
         work = run->op.work;
     }
     std::shared_ptr<Flight> flight = run->flight;
-    auto body = [flight, work = std::move(work)]() mutable {
-        const bool ok = work ? work() : true;
+    auto body = [flight, work = std::move(work), tag = run->op.tag, what = run->op.what]() mutable {
+        // THE LAST FRAME OF THIS THREAD: anything a driver throws that gets this far would end the process. (radioCall catches around the setting itself; an
+        // undo is a driver call too.)
+        bool ok = false;
+        try {
+            ok = work ? work() : true;
+        } catch (...) {
+            radioreport::noteControlRefused(nullptr, tag.c_str(), radioreport::Control::Other, "the driver threw during a " + what);
+        }
         work = nullptr;  // before the radio it may point into is released
         std::shared_ptr<void> drop;
         {

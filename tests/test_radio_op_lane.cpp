@@ -10,6 +10,7 @@
 #include <chrono>
 #include <cstdio>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -424,6 +425,29 @@ void testRestartAndAReportForAnAbandonedCall() {
     openGate(*d, 1);
 }
 
+void testADriverThatThrowsOnTheWorker() {
+    std::printf("  a driver that throws on the worker, in the call or in the undo: a refusal, never the end of the process\n");
+    auto d = std::make_shared<Driver>();
+    Screen s;
+    {
+        RadioOpLane lane;
+        RadioOpLane::Op op = gainOp(d, s, 20);
+        op.work = []() -> bool { throw std::runtime_error("the driver threw"); };
+        CHECK(lane.submit(std::move(op)));
+        CHECK(s.refusals == 1);
+    }
+    d->open = false;
+    RadioOpLane lane;
+    RadioOpLane::Op op = gainOp(d, s, 40);
+    op.undo = [] { throw std::runtime_error("the driver threw in the undo"); };
+    CHECK(!lane.submit(std::move(op), Ms(1)));
+    lane.cancel();
+    const int undones = s.undones;
+    openGate(*d, 1);
+    CHECK(drain(lane));
+    CHECK(s.undones == undones + 1);  // the screen is still told what the radio has
+}
+
 }  // namespace
 
 int main() {
@@ -440,5 +464,6 @@ int main() {
     testTwoSlowRadiosEachHaveTheirOwnBanner();
     testAbandonKeepsTheRadioAliveUntilTheCallReturns();
     testRestartAndAReportForAnAbandonedCall();
+    testADriverThatThrowsOnTheWorker();
     return testSummary("test_radio_op_lane");
 }
