@@ -31,6 +31,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/config.hpp"
+#include "core/consent_file.hpp"
 #include "core/smeter_cal.hpp"
 
 #include <limits>  // the manual gain memory's non-finite stages
@@ -498,6 +499,287 @@ void checkEqual(const AppConfig& a, const AppConfig& b) {
     CHECK(a.webPort == b.webPort);
     CHECK(a.webUsername == b.webUsername);
     CHECK(a.webPasswordRecord == b.webPasswordRecord);
+}
+
+// ---- THE SETTINGS FILE THAT IS NOT THERE (0.99.118: an update must never arrive as a fresh install) ----------------------------------------------
+// In-app updates came back as a new install, settings gone. Three ways the program itself could start fresh without saying so: a save that left a
+// moment with no live file; an existence check that failed for any reason read as "first run"; and a missing file beside its own dated copies read
+// as "first run". Each is held here.
+
+const char* const kLostId = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+const char* const kLostIdOlder = "0f1e2d3c4b5a69788796a5b4c3d2e1f0";
+
+AppConfig lostSeed(const char* id, float volume) {
+    AppConfig c;
+    c.volume = volume;
+    c.telemetryEnabled = true;
+    c.telemetryInstallId = id;
+    c.telemetryLaunches = 41;
+    return c;
+}
+
+void writeBytesTo(const fs::path& p, const std::string& bytes) {
+    std::ofstream f(p, std::ios::binary | std::ios::trunc);
+    f << bytes;
+}
+
+std::string bytesIn(const fs::path& p) {
+    std::ifstream f(p, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+}
+
+// What the save step hook saw, between the dated copy and the replace.
+bool g_hookRan = false;
+bool g_hookSawLive = false;
+std::string g_hookLiveBytes;
+std::size_t g_hookCopies = 0;
+void seeSaveStep(const std::string& live) {
+    g_hookRan = true;
+    std::error_code ec;
+    g_hookSawLive = fs::is_regular_file(fs::path(live), ec);
+    g_hookLiveBytes = g_hookSawLive ? bytesIn(live) : std::string();
+    g_hookCopies = ConfigStore::backupsOf(live).size();
+}
+bool lookAlwaysFails(const std::string&) { return true; }
+
+void testSettingsFileGone(const fs::path& root) {
+    std::string err;
+    auto folder = [&](const char* name) {
+        const fs::path d = root / name;
+        fs::create_directories(d);
+        return d;
+    };
+    auto seedCopy = [&](const fs::path& dir, const char* name, const AppConfig& c) {
+        writeBytesTo(dir / name, ConfigStore::serialize(c));
+    };
+
+    // A. NO config.json, ONE DATED COPY: that copy's id and settings, not defaults.
+    {
+        const fs::path d = folder("gone_a");
+        seedCopy(d, "config.json.20261126-101500.bak", lostSeed(kLostId, 0.25f));
+        const std::string live = (d / "config.json").string();
+        AppConfig out;
+        ConfigStore::LoadReport rep;
+        CHECK(ConfigStore::load(live, out, err, &rep));
+        CHECK(err.empty());
+        CHECK(out.telemetryInstallId == kLostId);
+        CHECK(out.telemetryEnabled);
+        CHECK(out.telemetryLaunches == 41);
+        CHECK(out.volume == 0.25f);
+        CHECK(fs::path(rep.recoveredFrom).filename() == "config.json.20261126-101500.bak");
+        CHECK(rep.unreadableCopies == 0);
+        CHECK(!rep.cannotLook);
+        CHECK(!fs::exists(live));   // load() reads; it writes nothing
+
+        // ...and restoreFromCopy puts it back under the live name, whole, keeping the copy.
+        CHECK(ConfigStore::restoreFromCopy(live, rep.recoveredFrom, err));
+        CHECK(bytesIn(live) == bytesIn(d / "config.json.20261126-101500.bak"));
+        CHECK(fs::exists(d / "config.json.20261126-101500.bak"));
+        // never over a file that is there
+        writeBytesTo(live, "{\"volume\": 0.9}");
+        CHECK(!ConfigStore::restoreFromCopy(live, (d / "config.json.20261126-101500.bak").string(), err));
+        CHECK(bytesIn(live) == "{\"volume\": 0.9}");
+        // a copy that is not there is refused and makes nothing
+        const std::string other = (d / "other.json").string();
+        CHECK(!ConfigStore::restoreFromCopy(other, (d / "no-such.bak").string(), err));
+        CHECK(!fs::exists(other));
+    }
+
+    // B. THE NEWEST COPY WINS.
+    {
+        const fs::path d = folder("gone_b");
+        seedCopy(d, "config.json.20261126-101500.bak", lostSeed(kLostId, 0.25f));
+        seedCopy(d, "config.json.20261101-090000.bak", lostSeed(kLostIdOlder, 0.75f));
+        AppConfig out;
+        ConfigStore::LoadReport rep;
+        CHECK(ConfigStore::load((d / "config.json").string(), out, err, &rep));
+        CHECK(out.telemetryInstallId == kLostId);
+        CHECK(fs::path(rep.recoveredFrom).filename() == "config.json.20261126-101500.bak");
+    }
+
+    // C. A COPY THAT CANNOT BE READ FALLS TO THE NEXT NEWEST: cut off, empty, a schema this build does not know, a folder.
+    {
+        const fs::path d = folder("gone_c");
+        seedCopy(d, "config.json.20261120-000000.bak", lostSeed(kLostId, 0.25f));
+        writeBytesTo(d / "config.json.20261121-000000.bak", "{\n    \"volume\": 0.5,\n    \"mo");
+        writeBytesTo(d / "config.json.20261122-000000.bak", "");
+        writeBytesTo(d / "config.json.20261123-000000.bak", "{\"schemaVersion\": 99}");
+        fs::create_directories(d / "config.json.20261124-000000.bak");
+        AppConfig out;
+        ConfigStore::LoadReport rep;
+        CHECK(ConfigStore::load((d / "config.json").string(), out, err, &rep));
+        CHECK(err.empty());
+        CHECK(out.telemetryInstallId == kLostId);
+        CHECK(out.volume == 0.25f);
+        CHECK(rep.unreadableCopies == 4);
+        CHECK(fs::path(rep.recoveredFrom).filename() == "config.json.20261120-000000.bak");
+    }
+
+    // D. NO COPY READS: defaults, said as such.
+    {
+        const fs::path d = folder("gone_d");
+        writeBytesTo(d / "config.json.20261121-000000.bak", "{ not json");
+        writeBytesTo(d / "config.json.20261122-000000.bak", "[1, 2]");
+        AppConfig out = junkConfig();
+        ConfigStore::LoadReport rep;
+        CHECK(ConfigStore::load((d / "config.json").string(), out, err, &rep));
+        CHECK(rep.recoveredFrom.empty());
+        CHECK(rep.unreadableCopies == 2);
+        CHECK(out.volume == AppConfig{}.volume);
+        CHECK(out.telemetryInstallId.empty());
+    }
+
+    // E. A REAL FIRST RUN: an empty folder, and a folder that is not there, give defaults.
+    {
+        const fs::path d = folder("gone_e");
+        for (const fs::path& live : {d / "config.json", d / "never-made" / "config.json"}) {
+            AppConfig out = junkConfig();
+            ConfigStore::LoadReport rep;
+            CHECK(ConfigStore::load(live.string(), out, err, &rep));
+            CHECK(err.empty());
+            checkEqual(out, AppConfig{});
+            CHECK(rep.recoveredFrom.empty());
+            CHECK(rep.unreadableCopies == 0);
+            CHECK(!rep.cannotLook);
+        }
+    }
+
+    // F. ONLY THE PROGRAM'S OWN DATED COPIES OF THIS FILE COUNT.
+    {
+        const fs::path d = folder("gone_f");
+        seedCopy(d, "config.json.old.bak", lostSeed(kLostId, 0.25f));
+        seedCopy(d, "config.json.20261126-101500.bak.tmp", lostSeed(kLostId, 0.25f));
+        seedCopy(d, "config.json.bad-20261126-101500", lostSeed(kLostId, 0.25f));
+        seedCopy(d, "bookmarks.json.20261126-101500.bak", lostSeed(kLostId, 0.25f));
+        seedCopy(d, "second.json.20261126-101500.bak", lostSeed(kLostId, 0.25f));
+        AppConfig out;
+        ConfigStore::LoadReport rep;
+        CHECK(ConfigStore::load((d / "config.json").string(), out, err, &rep));
+        CHECK(rep.recoveredFrom.empty());
+        CHECK(out.telemetryInstallId.empty());
+    }
+
+    // G. THE EXISTENCE CHECK FAILED WITH SOMETHING OTHER THAN "NOT FOUND": a failed load, not a first run, and no copy stands in (the file may be there).
+    {
+        const fs::path d = folder("gone_g");
+        const fs::path live = d / "config.json";
+        writeBytesTo(live, ConfigStore::serialize(lostSeed(kLostId, 0.25f)));
+        seedCopy(d, "config.json.20261126-101500.bak", lostSeed(kLostIdOlder, 0.75f));
+        ConfigStore::setLookFaultForTest(&lookAlwaysFails);
+        AppConfig out = junkConfig();
+        ConfigStore::LoadReport rep;
+        const bool ok = ConfigStore::load(live.string(), out, err, &rep);
+        ConfigStore::setLookFaultForTest(nullptr);
+        CHECK(!ok);
+        CHECK(!err.empty());
+        CHECK(rep.cannotLook);
+        CHECK(rep.recoveredFrom.empty());
+        checkEqual(out, AppConfig{});
+    }
+
+    // H. A SAVE NEVER LEAVES A MOMENT WITH NO LIVE FILE: between the dated copy and the replace, the old file is still under its name, whole.
+    {
+        const fs::path d = folder("gone_h");
+        const std::string live = (d / "config.json").string();
+        CHECK(ConfigStore::save(live, lostSeed(kLostId, 0.25f), err));
+        const std::string oldBytes = bytesIn(live);
+        g_hookRan = false;
+        ConfigStore::setSaveStepHookForTest(&seeSaveStep);
+        const bool saved = ConfigStore::save(live, lostSeed(kLostId, 0.75f), err);
+        ConfigStore::setSaveStepHookForTest(nullptr);
+        CHECK(saved);
+        CHECK(g_hookRan);
+        CHECK(g_hookSawLive);
+        CHECK(g_hookLiveBytes == oldBytes);
+        CHECK(g_hookCopies == 1);   // the dated copy is already there at that moment
+        AppConfig now;
+        CHECK(ConfigStore::load(live, now, err));
+        CHECK(now.volume == 0.75f);
+        // and nothing is left over: the live file and the one dated copy
+        int entries = 0;
+        for (const auto& e : fs::directory_iterator(d)) { (void)e; ++entries; }
+        CHECK(entries == 2);
+    }
+
+    // I. A DATED COPY NEVER SAYS A DATA SWITCH IS ON AFTER THE LIVE FILE WAS SAVED WITH IT OFF: a copy that stands in for a missing file must not switch
+    // reporting back on against the person's choice (off sends nothing).
+    {
+        const fs::path d = folder("gone_i");
+        const std::string live = (d / "config.json").string();
+        AppConfig c = lostSeed(kLostId, 0.25f);
+        c.diagnosticsEnabled = true;
+        c.updateCheckEnabled = true;
+        CHECK(ConfigStore::save(live, c, err));
+        c.volume = 0.5f;
+        CHECK(ConfigStore::save(live, c, err));   // one copy that says on, made by an ordinary save
+        {   // control: a save that keeps the switches on leaves the copy as it was
+            const auto have = ConfigStore::backupsOf(live);
+            CHECK(have.size() == 1);
+            if (!have.empty()) {
+                AppConfig copy;
+                CHECK(ConfigStore::load(have[0], copy, err));
+                CHECK(copy.telemetryEnabled && copy.telemetryInstallId == kLostId && copy.diagnosticsEnabled && copy.updateCheckEnabled);
+            }
+        }
+        c.telemetryEnabled = false;
+        c.telemetryInstallId.clear();
+        c.diagnosticsEnabled = false;
+        c.updateCheckEnabled = false;
+        CHECK(ConfigStore::save(live, c, err));
+        const auto have = ConfigStore::backupsOf(live);
+        CHECK(!have.empty());
+        for (const std::string& copyPath : have) {
+            AppConfig copy;
+            CHECK(ConfigStore::load(copyPath, copy, err));
+            CHECK(!copy.telemetryEnabled);
+            CHECK(copy.telemetryInstallId.empty());
+            CHECK(bytesIn(copyPath).find(kLostId) == std::string::npos);
+            CHECK(!copy.diagnosticsEnabled);
+            CHECK(!copy.updateCheckEnabled);
+            CHECK(copy.telemetryLaunches == 41);   // everything else in the copy is as it was
+        }
+        std::error_code ec;
+        fs::remove(live, ec);
+        AppConfig back;
+        ConfigStore::LoadReport rep;
+        CHECK(ConfigStore::load(live, back, err, &rep));
+        CHECK(!rep.recoveredFrom.empty());
+        CHECK(!back.telemetryEnabled);
+        CHECK(back.telemetryInstallId.empty());
+        CHECK(!back.diagnosticsEnabled);
+        CHECK(!back.updateCheckEnabled);
+    }
+
+    // J. A SWITCH CLICK'S MERGE (core/consent_file.hpp mergeKeys) OBEYS THE SAME RULES: a missing file beside a dated copy is merged INTO the copy's
+    // settings, never replaced by the click's own document of defaults; a file that cannot be looked at is not written.
+    {
+        const fs::path d = folder("gone_j");
+        const std::string live = (d / "config.json").string();
+        seedCopy(d, "config.json.20261126-101500.bak", lostSeed(kLostId, 0.25f));
+        AppConfig click;   // defaults, with the one thing the click says
+        click.updateCheckEnabled = false;
+        CHECK(cascade::core::consent::mergeKeys(live, ConfigStore::serialize(click), {"updateCheckEnabled"}, err));
+        AppConfig now;
+        CHECK(ConfigStore::load(live, now, err));
+        CHECK(!now.updateCheckEnabled);
+        CHECK(now.volume == 0.25f);
+        CHECK(now.telemetryInstallId == kLostId);
+
+        const std::string before = bytesIn(live);
+        ConfigStore::setLookFaultForTest(&lookAlwaysFails);
+        const bool merged = cascade::core::consent::mergeKeys(live, ConfigStore::serialize(click), {"updateCheckEnabled"}, err);
+        ConfigStore::setLookFaultForTest(nullptr);
+        CHECK(!merged);
+        CHECK(!err.empty());
+        CHECK(bytesIn(live) == before);
+
+        // nothing there at all: the click's document is written whole, as it always was
+        const std::string fresh = (d / "fresh" / "config.json").string();
+        CHECK(cascade::core::consent::mergeKeys(fresh, ConfigStore::serialize(click), {"updateCheckEnabled"}, err));
+        AppConfig first;
+        CHECK(ConfigStore::load(fresh, first, err));
+        CHECK(!first.updateCheckEnabled);
+    }
 }
 
 }  // namespace
@@ -5349,6 +5631,8 @@ int main() {
         CHECK(!cfgcmp::configsEqual(base, ceilingMoved));
         CHECK(!cfgcmp::configsEqual(ceilingMoved, base));
     }
+
+    testSettingsFileGone(g_root);
 
     const int rc = testSummary("test_config");
     if (rc == 0) {

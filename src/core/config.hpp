@@ -1677,10 +1677,36 @@ public:
     // not created here — save() creates it when there is something to write.
     static std::string defaultPath();
 
+    // WHAT load() MET ON THE WAY TO `out` (0.99.118: an update must never arrive as a fresh install). Optional; load() fills it afresh.
+    struct LoadReport {
+        // The file could not be LOOKED AT: the existence check failed with something other than "not found". The load has FAILED (false), nothing
+        // is known about the file, and nothing may be written over it.
+        bool cannotLook = false;
+        // The file was missing and this dated copy beside it (the full path) is what `out` holds. "" = nothing was recovered. load() writes
+        // nothing: restoreFromCopy() puts the copy back under the live name.
+        std::string recoveredFrom;
+        // Dated copies that were passed over on the way because they could not be read as settings.
+        int unreadableCopies = 0;
+    };
+
     // Semantics documented in the header comment above. `out` is always
     // fully assigned: defaults first, then whatever the file legitimately
     // overrides — so a false return still leaves a usable config.
-    static bool load(const std::string& path, AppConfig& out, std::string& error);
+    //
+    // A MISSING FILE WITH A DATED COPY BESIDE IT IS NOT A FIRST RUN: the newest copy that reads is loaded (true, report->recoveredFrom), falling to
+    // the next newest, and to defaults when none reads. Only a missing file with no copy at all is a first run.
+    static bool load(const std::string& path, AppConfig& out, std::string& error, LoadReport* report = nullptr);
+
+    // Puts the dated copy `copy` back as `path`, only when nothing is under `path` (false otherwise, and on a failed copy; `error` says why). The
+    // copy itself stays. The live file appears whole or not at all.
+    static bool restoreFromCopy(const std::string& path, const std::string& copy, std::string& error);
+
+    // TEST SEAMS, null in every shipped build. The save step hook is called by writeFile() after the dated copy is made and before the live file is
+    // replaced; the look fault hook makes load()'s existence check of a path it returns true for fail as "permission denied". Pass nullptr to remove.
+    using SaveStepHook = void (*)(const std::string& livePath);
+    static void setSaveStepHookForTest(SaveStepHook hook);
+    using LookFaultHook = bool (*)(const std::string& path);
+    static void setLookFaultForTest(LookFaultHook hook);
 
     // load() minus the file: the same rules over a document already in hand (shell retirement R5: a half of the configuration crosses
     // the table as the text serialize() makes, and is read back by this). `label` names the document in the messages; load() passes
@@ -1725,16 +1751,20 @@ public:
     static bool writeFile(const std::string& path, const std::string& text, std::string& error);
 
     // THE DATED COPIES (docs/engine-stage4.md 6.48): writeFile() keeps the version it replaces as "<path>.<YYYYMMDD-HHMMSS>.bak"
-    // beside the file and prunes to the newest kBackupsKept, so a user can put a last good settings file back by hand. No copy
-    // when the text is unchanged or the file is not there yet; a copy that fails never refuses the save.
+    // beside the file and prunes to the newest kBackupsKept, so a user can put a last good settings file back by hand - and load()
+    // uses the newest one when the file itself is missing. No copy when the text is unchanged or the file is not there yet; a copy that
+    // fails never refuses the save. The live file is COPIED, never moved away: there is no moment with no settings file. A save that
+    // turns a data switch off turns it off in every copy too.
     static constexpr std::size_t kBackupsKept = 5;
     static std::string backupName(const std::string& path, std::time_t when);
     // The copies writeFile() made for `path`, oldest first (by their stamp); a file of another shape is not listed.
     static std::vector<std::string> backupsOf(const std::string& path);
 
 private:
-    // The dated copy it made ("" = none), so a failed replace can put it back.
-    static std::string backupBeforeReplace(const std::filesystem::path& target, const std::string& newText);
+    // The dated copy it made ("" = none), so a failed replace can remove it; `oldText` is the text about to be replaced when it differs.
+    static std::string backupBeforeReplace(const std::filesystem::path& target, const std::string& newText, std::string& oldText);
+    static void pruneBackups(const std::string& path, const std::string& justMade);
+    static void switchOffInBackups(const std::string& path, const std::string& oldText, const std::string& newText);
 };
 
 }  // namespace cascade::core

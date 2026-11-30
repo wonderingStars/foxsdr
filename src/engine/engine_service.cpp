@@ -220,7 +220,9 @@ EngineService::Restored EngineService::restore() {
         }
         cascade::core::AppConfig cfg;
         std::string err;
-        const bool loaded = cascade::core::ConfigStore::load(options_.configPath, cfg, err);
+        cascade::core::ConfigStore::LoadReport report;
+        const bool loaded = cascade::core::ConfigStore::load(options_.configPath, cfg, err, &report);
+        if (loaded) { noteRecovery(report); }
         if (loaded) {
             // THE START-UP STATE, then the receiver's half from it (the window's applyConfig, in its order).
             const cascade::core::AppConfig startup = cascade::core::startupState(cfg);
@@ -235,8 +237,9 @@ EngineService::Restored EngineService::restore() {
             out.readback = engine_.configReadback();
         } else {
             std::fprintf(stderr, "%s: %s\n", options_.label.c_str(), err.c_str());
-            // KEPT ASIDE BEFORE ANYTHING CAN SAVE OVER IT (core/damaged_file.hpp).
-            setAsideDamaged();
+            // KEPT ASIDE BEFORE ANYTHING CAN SAVE OVER IT (core/damaged_file.hpp). A file that could not even be LOOKED AT is not known to be
+            // damaged: it is neither renamed nor written for the whole run.
+            if (report.cannotLook) { leaveUnseenAlone(); } else { setAsideDamaged(); }
             out.damaged = true;
             out.error = err;
             out.writesForbidden = writer_.writesForbidden();
@@ -271,6 +274,32 @@ void EngineService::announce(const Restored& restored) {
     } else {
         std::printf("config applied: defaults (%s)\n", restored.error.c_str());
     }
+}
+
+// THE SETTINGS FILE WAS MISSING AND A DATED COPY STOOD IN (0.99.118). The copy is put back under the live name AT ONCE, before anything can write:
+// a later step that found no file would write a fresh one over what was just recovered. Said in one line, with file names and no path.
+void EngineService::noteRecovery(const cascade::core::ConfigStore::LoadReport& report) {
+    const std::string name = settingsFileNameOf(options_.configPath);
+    if (report.recoveredFrom.empty()) {
+        if (report.unreadableCopies > 0) {
+            cascade::core::diagWarnf("settings: %s was missing and none of the %d dated copies beside it could be read: starting on defaults",
+                                     name.c_str(), report.unreadableCopies);
+        }
+        return;
+    }
+    std::string why;
+    const bool second = engine_.consentSecondCopy();   // a copy without the lock writes nothing of the holder's
+    const bool back = !second && cascade::core::ConfigStore::restoreFromCopy(options_.configPath, report.recoveredFrom, why);
+    cascade::core::diagWarnf("settings: %s was missing; loaded the newest readable dated copy beside it, %s (%d newer one(s) could not be read)%s",
+                             name.c_str(), settingsFileNameOf(report.recoveredFrom).c_str(), report.unreadableCopies,
+                             back ? "; it is back under its name" : "");
+}
+
+void EngineService::leaveUnseenAlone() {
+    writer_.forbidWrites("config: not saved - the settings file could not be looked at when this run started");
+    cascade::core::health::noteRecovered(cascade::core::health::Recovered::FileKept);
+    cascade::core::diagWarnf("settings: the settings file could not be looked at, so nothing will be saved over it in this session");
+    std::fprintf(stderr, "%s: the settings file could not be looked at, so nothing will be saved over it in this run\n", options_.label.c_str());
 }
 
 // A damaged settings file is kept, not overwritten (0.99.65): the window's setAsideDamagedFile, for the one
