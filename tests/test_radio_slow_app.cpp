@@ -35,6 +35,7 @@
 #endif
 
 #include "core/app_commands.hpp"
+#include "core/diag_log.hpp"
 #include "core/radio_reporter.hpp"
 #include "engine/engine.hpp"
 #include "engine_api_fake_radio.hpp"
@@ -59,12 +60,14 @@ const std::string kArgs = std::string("serial=") + kSerial;
 
 fakesdrplay::FakeSdrPlayApi* g_fake = nullptr;
 std::atomic<src::SdrPlaySource*> g_source{nullptr};  // the engine's latest, for what a test must set on the driver
+std::atomic<int> g_made{0};  // SDRplay sources constructed (a pointer cannot tell a new one: it may be built where the old one was)
 
 std::unique_ptr<src::DeviceSource> makeRadio(const std::string& kind) {
     if (kind != "sdrplay") { return engine_api_test::makeFakeRadio(kind); }
     auto s = std::make_unique<src::SdrPlaySource>();
     s->setApiForTest(&g_fake->table);
     g_source = s.get();
+    ++g_made;
     return s;
 }
 
@@ -235,6 +238,7 @@ struct AppWindowTestAccess {
         return passseam::read<bool>(eng(a), [&] { return eng(a).slowRadioOf(static_cast<std::size_t>(radio - 1), out); });
     }
     static bool laneBusy(AppWindow& a) { return passseam::read<bool>(eng(a), [&] { return eng(a).rx().radioOps_.busy(); }); }
+    static std::string laneState(AppWindow& a) { return passseam::read<std::string>(eng(a), [&] { return eng(a).rx().radioOps_.describe(); }); }
     static bool openingSlot(AppWindow& a, int radio) {
         return passseam::read<bool>(eng(a), [&] {
             const auto& r = eng(a).receivers_[static_cast<std::size_t>(radio - 1)];
@@ -277,7 +281,18 @@ bool pumpUntil(AppWindow& app, const std::function<bool()>& what, long long ms) 
 }
 void pumpFor(AppWindow& app, long long ms) { (void)pumpUntil(app, [] { return false; }, ms); }
 
-bool settled(AppWindow& app, long long ms) { return pumpUntil(app, [&] { return !Access::laneBusy(app); }, ms); }
+bool settled(AppWindow& app, long long ms) {
+    const auto t0 = std::chrono::steady_clock::now();
+    const bool done = pumpUntil(app, [&] { return !Access::laneBusy(app); }, ms);
+    if (!done) {
+        src::SdrPlaySource* const s = g_source.load();
+        std::printf("    NOT SETTLED after %lld ms: %s; sdrplay updates asked %d\n", msSince(t0), Access::laneState(app).c_str(), g_fake->updateNumber.load());
+        (void)s;
+        const std::vector<std::string> lines = cascade::core::DiagLog::instance().ringSnapshot();
+        for (std::size_t i = lines.size() > 25 ? lines.size() - 25 : 0; i < lines.size(); ++i) { std::printf("    log: %s\n", lines[i].c_str()); }
+    }
+    return done;
+}
 
 bool bannerUp(AppWindow& app, int radio = 1) {
     Access::Slow s;
@@ -306,7 +321,15 @@ void sdrPlayCases(AppWindow& app, fakesdrplay::FakeSdrPlayApi& fake, const std::
         std::printf("    one pass of 13 gain commands, ack never: %lld ms\n", took);
         CHECK(took < 1000);
     }
-    CHECK(settled(app, 5000));
+    const bool drained = settled(app, 5000);
+    CHECK(drained);
+    if (!drained) {
+        // What the radio and the log say when the drag's last step does not go out in time.
+        src::SdrPlaySource* const s = g_source.load();
+        std::printf("    STUCK: pending %d, updates asked %d, gain %.1f, lastError \"%s\"\n", s->controlPending() ? 1 : 0, fake.updateNumber.load(), Access::radioGain(app, stage), s->lastError());
+        const std::vector<std::string> lines = cascade::core::DiagLog::instance().ringSnapshot();
+        for (std::size_t i = lines.size() > 40 ? lines.size() - 40 : 0; i < lines.size(); ++i) { std::printf("    log: %s\n", lines[i].c_str()); }
+    }
     CHECK(std::fabs(Access::radioGain(app, stage) - (-43.0)) < 0.6);  // the last step of the drag is what the radio has
     fake.autoAck = true;
 
@@ -416,11 +439,11 @@ void sdrPlayCases(AppWindow& app, fakesdrplay::FakeSdrPlayApi& fake, const std::
         CHECK(choice(app, 1, FOXAPP_RADIO_SLOW_RESTART_SERVICE, s.serial) == FOXAPI_OK);
         CHECK(!bannerUp(app));
         CHECK(settled(app, 10000));  // the restarted service lets the stuck call come back
-        src::SdrPlaySource* const old = g_source.load();
+        const int madeBefore = g_made.load();
         CHECK(choice(app, 1, FOXAPP_RADIO_SLOW_SERVICE_RESTARTED, 0) == FOXAPI_OK);
         const bool reopened = Access::waitOpen(app);
         CHECK(reopened);
-        CHECK(g_source.load() != old);
+        CHECK(g_made.load() == madeBefore + 1);
         CHECK(Access::deviceArgs(app) == kArgs);
     }
 }

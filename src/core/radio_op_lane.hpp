@@ -104,6 +104,8 @@ public:
     std::size_t queued() const { return queue_.size(); }
     // The banner's state: set while the call in flight is past its limit.
     bool slow(Slow& out) const;
+    // TESTS AND DIAGNOSIS: the lane's state in one line.
+    std::string describe() const;
     // The same question without the words (no allocation).
     bool slowSerial(unsigned long long& serial) const;
 

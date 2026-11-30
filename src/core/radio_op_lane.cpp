@@ -122,6 +122,19 @@ void RadioOpLane::poll() {
     startNext();
 }
 
+std::string RadioOpLane::describe() const {
+    if (running_ == nullptr) { return "idle, queued " + std::to_string(queue_.size()); }
+    bool returned = false;
+    {
+        std::lock_guard<std::mutex> lk(running_->flight->m);
+        returned = running_->flight->returned;
+    }
+    return "running \"" + running_->op.what + "\" key " + running_->op.key + " serial " + std::to_string(running_->serial) + " age " +
+           std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(now() - running_->began).count()) + " ms, returned " + (returned ? "1" : "0") +
+           ", cancelled " + (running_->cancelled ? "1" : "0") + ", undoing " + (running_->undoing ? "1" : "0") + ", sawPending " + (running_->sawPending ? "1" : "0") +
+           ", queued " + std::to_string(queue_.size());
+}
+
 bool RadioOpLane::slowSerial(unsigned long long& serial) const {
     if (running_ == nullptr) { return false; }
     const Running& r = *running_;

@@ -12197,6 +12197,7 @@ void Engine::shutdownStop() {
         rx().device_ = nullptr;
         rx().soapyView_ = nullptr;
         installSource(nullptr);
+        applyConverterForSource();
     });
 }
 
