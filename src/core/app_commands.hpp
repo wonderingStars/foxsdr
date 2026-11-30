@@ -696,6 +696,12 @@
 //     reads as its default, as in the file). A document that is not JSON is BAD_ARGUMENT and changes nothing. The Diagnostics switch in it moves the
 //     control thread's hang-report directory (ControlThreadOptions::diagnosticsDir).
 #define FOXAPP_OP_INTERFACE_CONFIG       0x842Fu /* long text: the interface's half of the settings file, as a document (LOCAL only) */
+// GO BACK (lane E18): after an AUTOMATIC retune - a preset key, a plugin's START, a mode key, the band plan's mode following a retune into another band - the engine
+// keeps the frequency, the mode and the passband from before it, ONE step, until the user tunes by hand (or anything else moves the radio). While it is kept,
+// fact.retune.what names what the radio was retuned for (the plugin, the mode or the band; "" when nothing is offered) and fact.retune.radio the radio's number.
+// This op puts the three back: NO_CHANGE when nothing is offered, DENIED on a locked radio (the offer is kept). No arguments; the radio is the offer's own.
+// (0x8430-0x8433 are held by branches not yet merged: the slow-radio banner and the licensing screens.)
+#define FOXAPP_OP_RETUNE_UNDO            0x8434u
 // FOXAPP_OP_SOUND_CARD_FORM's ival[1], the FIELD MASK (API 0.3 8.10): which fields the command carries. 0 (and
 // ALL) is the whole form. With a mask, the fields not named keep the engine's own values.
 #define FOXAPP_SOUND_CARD_FIELD_DEVICE   1  /* text: device and host API */

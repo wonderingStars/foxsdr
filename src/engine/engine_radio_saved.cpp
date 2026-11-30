@@ -370,6 +370,7 @@ void Engine::restoreSavedRadios(const cascade::core::AppConfig& cfg) {
             if (!rx().refusal_.empty()) { note(number, rx().refusal_); }
         }
     }
+    forgetRetuneOffer();   // (putting the saved radios back is not a retune to go back from: lane E18)
 }
 
 void Engine::telemetryNoteRadios() {

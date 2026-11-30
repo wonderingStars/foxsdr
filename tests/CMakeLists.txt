@@ -1059,6 +1059,13 @@ foreach(_t IN ITEMS test_plugin_window test_plugin_status_report)
             FIXTURE_GROUP14B_PLUGIN="$<TARGET_FILE:fixture_group14_plugin_b>")
     endif()
 endforeach()
+# THE PAGE PROBES (above) FOR THE ENGINE'S OWN TESTS of "Retuned for X, go back" and the passband per mode (lane E18); each copies them into a folder of its own.
+foreach(_t IN ITEMS test_engine_api_retune_undo test_engine_api_mode_passband)
+    if(TARGET ${_t})
+        add_dependencies(${_t} page_probe_a page_probe_b page_probe_c)
+        target_compile_definitions(${_t} PRIVATE FIXTURE_PAGE_PROBES_DIR="${CMAKE_CURRENT_BINARY_DIR}/fixture_pages/$<CONFIG>")
+    endif()
+endforeach()
 # THE PUMP MOVE'S STEP P3 FIXTURE (tests/fixture_pump3_plugin.cpp): an INSTRUMENTED track source that is also a host client (it can
 # Doppler-churn request_tune from its poll), with a basemap and a track-info table, which counts every create and destroy, the
 # thread each ran on, any poll or destroy through a dead handle and any destroy beside a poll, can be HELD inside poll_tracks, and

@@ -1950,6 +1950,7 @@ int main(int argc, char** argv) {
     ui->on_gain_auto_clicked([&] { FoxCommand c = op(FOXAPI_OP_SET_DEVICE_AGC); c.ival[0] = (state.flags & FOXAPI_RX_DEVICE_AGC) ? 0 : 1; submit(c); });
     // (the bias tee's two callbacks - on -> off at once, and the question's "Turn it on" with the radio the question named - are the signal publisher's: signal_publish.cpp wire())
     ui->on_stop_muting_plugin([&] { for (const auto& name : lists.muteCauses) { FoxCommand c = op(FOXAPI_OP_DECODER_STOP); std::snprintf(c.text, sizeof(c.text), "%s", name.c_str()); submit(c); } });
+    ui->on_retune_go_back([&] { submit(op(FOXAPP_OP_RETUNE_UNDO)); });   // "Retuned for X" - Go back (lane E18)
 
     // ---- SCREEN LANE K (docs/multi-radio-records/screen-k.md): the Settings and backup, Performance, Accessibility, Community and Spectrum tools sections, the first-run setup, the Matrix ----
     {
@@ -3441,6 +3442,11 @@ int main(int argc, char** argv) {
         ui->set_bias_hint(ss(biasHint(biasPresent, biasOn)));
         ui->set_bias_question_text(ss(std::string(state.deviceName) + ": FoxSDR will switch it on again whenever this radio is opened, until you turn it off."));
         ui->set_muted_by(ss(state.audioMutedBy));
+        {   // WHAT THE RADIO WAS LAST RETUNED FOR BY ITSELF, while there is a way back from it (lane E18)
+            std::string retunedFor;
+            if (!world.fact("fact.retune.what", retunedFor)) { retunedFor.clear(); }
+            ui->set_retuned_for(ss(retunedFor));
+        }
         // THE SAVED COUNTER SCALE, READINGS SCALE AND TUNER SWITCHES (window-gaps-2, rows 35, 36, 40, 156, 158, 1394, 1396): the interface half's values drive the figures; a change is applied once.
         {
             const cascade::core::AppConfig& lh = duties.interfaceHalf();

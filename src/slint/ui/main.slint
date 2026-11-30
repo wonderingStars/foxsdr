@@ -194,6 +194,7 @@ export component MainWindow inherits Window {
     in-out property <bool> bias-question-open;      // "Turn on the bias tee?" sheet
     in property <string> bias-question-text;
     in property <string> muted-by;                   // "" = no banner
+    in property <string> retuned-for;                // "" = no line: what the radio was last retuned for by itself (fact.retune.what, lane E18)
     // rail + sections panel
     in-out property <int> bank-index: 0;             // SIGNAL DECODE TOOLS EXTEND SYSTEM
     in-out property <bool> rail-folded;
@@ -357,6 +358,7 @@ export component MainWindow inherits Window {
     callback bias-tee-clicked;                       // on -> off at once; off -> on opens the question
     callback bias-tee-confirmed;
     callback stop-muting-plugin;
+    callback retune-go-back;                         // FOXAPP_OP_RETUNE_UNDO
     callback bank-selected(int);
     callback section-clicked(int);
     callback passband-changed(float);
@@ -1175,6 +1177,14 @@ export component MainWindow inherits Window {
     if root.muted-by != "" : Banner {
         x: Theme.rail-w; y: max(0px, root.height - Theme.status-h - 28px); width: max(0px, root.width - Theme.rail-w);
         text: @tr("Sound muted by {}", root.muted-by); key-label: @tr("Stop plugin"); tone: CardTone.warn; key-clicked => { root.stop-muting-plugin(); }
+    }
+    // RETUNED FOR X (lane E18): after the radio was retuned by itself - a preset key, a START, a mode key, the band plan's mode - one plain line with the way back,
+    // in the muted bar's place (above it when both are there). It goes when the user tunes by hand. It takes no room: nothing moves.
+    if root.retuned-for != "" : Banner {
+        x: Theme.rail-w; y: max(0px, root.height - Theme.status-h - (root.muted-by != "" ? 56px : 28px)); width: max(0px, root.width - Theme.rail-w);
+        text: @tr("Retuned for {}", root.retuned-for); key-label: @tr("Go back"); tone: CardTone.neutral;
+        key-tooltip: @tr("Puts back the frequency, the mode and the passband from before");
+        key-clicked => { root.retune-go-back(); }
     }
     TipLayer { x: 0px; y: 0px; win-w: root.width; win-h: root.height; }
 }

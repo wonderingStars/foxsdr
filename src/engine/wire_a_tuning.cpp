@@ -183,7 +183,9 @@ WireA::Result WireA::keyActionOp(const FoxCommand& c, const std::string& text, R
             if (!next.has_value()) { return refused(res, FOXAPI_NO_CHANGE, "no mode to go to"); }
             for (int m = 0; m < 8; ++m) {
                 if (*next == cascade::gui::kModeNames[m]) {
+                    const Engine::TunedState before = e_.tunedStateNow();
                     e_.setModeIndex(m);
+                    e_.noteAutoRetune(before, cascade::gui::kModeNames[m]);   // a mode key, like any other (lane E18)
                     res.applied[0] = m + 1;
                     return res;
                 }

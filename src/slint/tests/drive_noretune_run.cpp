@@ -175,6 +175,30 @@ int main() {
     CHECK(countOf("woke - window open") == 3);          // the three pages were opened, and each woke its own plugin
     CHECK(countOf("applied its preset") == 0);          // ...and not one of them retuned the radio
 
+    // --- A PRESET KEY, THEN GO BACK; A HAND ON THE TUNE LETS IT GO --------------------------------------------------------------------------
+    std::printf("  [a preset, Go back, then a hand]\n");
+    CHECK(run("goback", "1",
+              "20 state running == 1\n"
+              "state tunedHz == 100300000\n"
+              "+5 click \"Turn on and off plugins\"\n"
+              "+15 click \"Probe C 225.648\"\n"                       // the plugin's preset key
+              "+25 state tunedHz == 225648000\n"
+              "state mode == RAW\n"
+              "expect \"Retuned for Page Probe C\" label equals \"Retuned for Page Probe C\"\n"
+              "shot \"retuned.png\"\n"
+              "+5 click \"Go back\"\n"
+              "+25 state tunedHz == 100300000\n"
+              "state mode == NFM\n"
+              "state bandwidthHz == 82650\n"
+              "state fact.retune.what == \"\"\n"
+              "+5 click \"Probe B 446.000\"\n"
+              "+25 state tunedHz == 446000000\n"
+              "state fact.retune.what == \"Page Probe B\"\n"
+              "+5 key ctrl+up\n"                                       // a tuning step by hand
+              "+25 state fact.retune.what == \"\"\n"));
+    CHECK(countOf("retune: retuned for Page Probe C") == 1);
+    CHECK(countOf("retune: went back") == 1);
+
     const int rc = testSummary("test_slint_noretune_run");
     if (rc == 0) {
         fs::remove_all(g_dir, ec);
