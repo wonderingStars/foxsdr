@@ -741,6 +741,38 @@ left, and refuses to substitute the calling thread's stack for a supplied
 exception context that is null or zeroed. No minidump is written for a child
 fault either: a dump of the process that survived cannot document it.
 
+### A freeze report is of one instant, and a stall that was already over still names its step (0.99.118)
+
+Report B560FFA20BB40B16 (0.99.117, an RX888 open, `the engine pass was in workers`) could not be diagnosed. Its stalled
+stack was `ntdll.dll+0x166F34` followed by `0x414E848000000000`, `0x415E848000000000`, `0x416E848000000000` and
+`0x417E848000000000`. Those are not addresses: read as doubles they are 4e6, 8e6, 16e6 and 32e6, the RX888's sample
+rates, as they sit in the `PublishedState` the control pass puts on its stack. The writer read the thread's registers
+while it was suspended, let it go, and unwound the live stack afterwards; the thread had woken and reused that memory.
+The header's `pass-phase` was read later still, so `workers` named where the thread had got to, not where it stalled.
+**In a 0.99.117 or older Windows report, treat `pass-phase` (and `frame-scope`) as the step at the time of writing.**
+
+Since then, on Windows:
+
+- the stalled thread's stack (up to 256 KiB from its stack pointer) is **copied while the thread is suspended**, and the
+  copy is what is unwound;
+- `pass-phase` and `frame-scope` are read **in the same suspension**;
+- the report's log carries `watchdog: freeze seen after N ms without a beat (this check itself waited M ms); the thread
+  beat again before its registers were read: yes|no`. **`yes` means the stall was already over**: the stack and the
+  phase are of the work after it. `M` far above 500 means the watchdog's own thread was held up too.
+
+Because a stall can be over by then, **the pass names its own slow steps** as they end (`engine/slow_pass_step.hpp`;
+limit 1000 ms, at most 60 lines a process): `engine pass: the workers step took N ms on the control thread`, inside
+`workers` also `engine pass: workers, source open or scan took ...` (one name per poll in `Engine::pumpWorkers`), and
+`engine pass: the wait between passes took ...` when the thread was not woken, or not run, between two passes.
+
+The **RX888** adds what a slow setting spent its time on (`rx888_protocol.hpp`, `kSlowOpNoteMs`): `rx888: a retune took
+N ms: K USB requests R ms, outside them O ms; the device lock was waited for L ms`, then every request in order with its
+time, over as many `rx888: retune requests: ...` lines as they need (also `rate change`, `gain change`, `start`,
+`stop`). Each request has its own bound; their sum has none.
+
+`tests/test_hang_moving_stack.cpp` and `tests/test_pass_slow_step.cpp` hold all of it. Linux unwinds each thread inside
+its own signal handler and was never exposed to the first fault.
+
 ### `kind: stall` — the display stopped, not the application
 
 A freeze report's `kind` is `hang` or, since 0.96.4, `stall`, and every one of
