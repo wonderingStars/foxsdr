@@ -724,6 +724,9 @@ std::int32_t PluginApiCore::getState(const PluginApiClient& c,
     // go on offering HD1 to HD8 as text.
     flags |= CASCADE_STATE_ROW_KEYS;
     flags |= CASCADE_STATE_IMAGE_INPUT;
+    // AND THE CHOSEN ROW (0.99.118): a CASCADE_ROW_FLAG_SELECTED row is drawn in the table's selected look (core::panelRowLook), so a
+    // plugin that marked its choice some other way on an older host can stop when it sees this bit.
+    flags |= CASCADE_STATE_SELECTED_ROWS;
     s.flags = flags;
     s.seq = p.app.abiSeq;
     s.tuneSeq = p.app.abiTuneSeq;

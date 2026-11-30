@@ -132,7 +132,14 @@ std::vector<TableRow> tableRows(const std::vector<CascadePanelRow>& rows, std::s
             t.pressable = cascade::core::panelRowPressable(r, registered) != 0u;
             sig += t.pressable ? "K" : "";
         }
-        t.tone = (r.flags & CASCADE_ROW_FLAG_WARN) ? RowTone::Warn : (r.flags & CASCADE_ROW_FLAG_GOOD) ? RowTone::Good : (r.flags & CASCADE_ROW_FLAG_MUTED) ? RowTone::Muted : RowTone::Normal;
+        // The look is core::panelRowLook's (both windows draw by it); a chosen row is the table's key tone - its selected ground.
+        switch (cascade::core::panelRowLook(r)) {
+            case cascade::core::PanelRowLook::Selected: t.tone = RowTone::Key; break;
+            case cascade::core::PanelRowLook::Warn: t.tone = RowTone::Warn; break;
+            case cascade::core::PanelRowLook::Good: t.tone = RowTone::Good; break;
+            case cascade::core::PanelRowLook::Muted: t.tone = RowTone::Muted; break;
+            default: t.tone = RowTone::Normal; break;
+        }
         t.band = (out.size() % 2u) == 1u;
         t.cells = model(std::move(cells));
         sig += std::to_string(static_cast<int>(t.tone)) + ";";

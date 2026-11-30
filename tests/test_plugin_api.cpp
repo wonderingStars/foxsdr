@@ -1504,6 +1504,72 @@ void testRowKeys() {
 }
 
 // ===========================================================================
+// [0.99.118] A row the plugin has chosen
+// ===========================================================================
+//
+// A plugin's table row had four looks - plain, good, warn, muted - and the POCSAG lane, asked to highlight a message, had only the watch
+// list's own colours to borrow. CASCADE_ROW_FLAG_SELECTED is the table's own selected look.
+void testSelectedRows() {
+    std::printf("[0.99.118] a selected row\n");
+    using cascade::core::PanelRowLook;
+    using cascade::core::panelRowLook;
+
+    // THE VALUES ARE THE CONTRACT, and the bits are new ones: no emphasis bit, not the key flag, not in the key id's byte.
+    static_assert(CASCADE_ROW_FLAG_SELECTED == 0x00000010u, "the flag's value is part of the contract");
+    static_assert((CASCADE_ROW_FLAG_SELECTED & (CASCADE_ROW_FLAG_GOOD | CASCADE_ROW_FLAG_WARN | CASCADE_ROW_FLAG_MUTED |
+                                                CASCADE_ROW_FLAG_KEY | CASCADE_ROW_KEY_ID_MASK)) == 0u,
+                  "a bit of its own");
+    static_assert(CASCADE_STATE_SELECTED_ROWS == 0x00080000u, "the state bit's value is part of the contract");
+
+    // THE HOST SAYS IT DRAWS IT, with no grant.
+    {
+        resetCaps();
+        ServiceLog log;
+        PluginUi ui;
+        ui.setServices(services(&log));
+        ui.rebuild({plug(0, "Sel")});
+        CHECK(H(0) != nullptr);
+        if (H(0) != nullptr) {
+            std::int32_t rc = 0;
+            const CascadeReceiverState s = state(0, &rc);
+            CHECK(rc == CASCADE_API_OK);
+            CHECK((s.flags & CASCADE_STATE_SELECTED_ROWS) != 0u);
+            CHECK((s.flags & CASCADE_STATE_ROW_KEYS) != 0u);
+        }
+    }
+
+    CascadePanelRow row{};
+    row.kind = CASCADE_ROW_CELLS;
+    row.flags = CASCADE_ROW_FLAG_SELECTED;
+    CHECK(panelRowLook(row) == PanelRowLook::Selected);
+    // It takes the look over the three emphasis flags - a watched message the user chose is shown as chosen.
+    for (const std::uint32_t other : {CASCADE_ROW_FLAG_WARN, CASCADE_ROW_FLAG_GOOD, CASCADE_ROW_FLAG_MUTED}) {
+        row.flags = CASCADE_ROW_FLAG_SELECTED | other;
+        CHECK(panelRowLook(row) == PanelRowLook::Selected);
+    }
+    // The old looks, in the old order of precedence.
+    row.flags = 0u;
+    CHECK(panelRowLook(row) == PanelRowLook::Normal);
+    row.flags = CASCADE_ROW_FLAG_WARN | CASCADE_ROW_FLAG_GOOD | CASCADE_ROW_FLAG_MUTED;
+    CHECK(panelRowLook(row) == PanelRowLook::Warn);
+    row.flags = CASCADE_ROW_FLAG_GOOD | CASCADE_ROW_FLAG_MUTED;
+    CHECK(panelRowLook(row) == PanelRowLook::Good);
+    row.flags = CASCADE_ROW_FLAG_MUTED;
+    CHECK(panelRowLook(row) == PanelRowLook::Muted);
+    // Only a table row can be chosen.
+    for (const std::uint32_t kind : {CASCADE_ROW_HEADING, CASCADE_ROW_SEPARATOR, 7u}) {
+        row.kind = kind;
+        row.flags = CASCADE_ROW_FLAG_SELECTED;
+        CHECK(panelRowLook(row) == PanelRowLook::Normal);
+    }
+    // A chosen row that is a key is still the same key, and the id is read as before.
+    row.kind = CASCADE_ROW_CELLS;
+    row.flags = CASCADE_ROW_KEY_FLAGS(12u) | CASCADE_ROW_FLAG_SELECTED;
+    CHECK(cascade::core::panelRowPressable(row, {{12u, "HD2"}}) == 12u);
+    CHECK(panelRowLook(row) == PanelRowLook::Selected);
+}
+
+// ===========================================================================
 // [U] Detach, unload and teardown - including calls racing them
 // ===========================================================================
 
@@ -2094,6 +2160,7 @@ int main() {
     testLog();
     testCommands();
     testRowKeys();
+    testSelectedRows();
     testDetach();
     testStreamInfo();
     testProcessorValidation();

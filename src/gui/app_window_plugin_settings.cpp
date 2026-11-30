@@ -280,6 +280,12 @@ std::uint32_t drawRowTable(const std::vector<std::string>& headings, const std::
             }
             const std::uint32_t asked = cascade::core::panelRowKeyId(r);
             const std::uint32_t keyId = cascade::core::panelRowPressable(r, registered);
+            // THE CHOSEN ROW (0.99.118) stands on the table's selected ground, which none of the three text colours below does.
+            const cascade::core::PanelRowLook look = cascade::core::panelRowLook(r);
+            if (look == cascade::core::PanelRowLook::Selected) {
+                ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, ImGui::GetColorU32(ImGuiCol_Header));
+                if (cascade::gui::census::enabled()) { cascade::gui::census::note("panelrow:" + plugin + censusSuffix + ":selected"); }
+            }
             for (int c = 0; c < cols; ++c) {
                 ImGui::TableNextColumn();
                 if (c == 0 && keyId != 0u) {
@@ -308,15 +314,15 @@ std::uint32_t drawRowTable(const std::vector<std::string>& headings, const std::
                 // it exactly the word and nothing after.
                 const char* cell = r.cells[c];
                 const char* cellEnd = cell + ::strnlen(cell, CASCADE_PANEL_CELL_CHARS);
-                if ((r.flags & CASCADE_ROW_FLAG_WARN) != 0u) {
+                if (look == cascade::core::PanelRowLook::Warn) {
                     ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::warning());
                     ImGui::TextUnformatted(cell, cellEnd);
                     ImGui::PopStyleColor();
-                } else if ((r.flags & CASCADE_ROW_FLAG_GOOD) != 0u) {
+                } else if (look == cascade::core::PanelRowLook::Good) {
                     ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::good());
                     ImGui::TextUnformatted(cell, cellEnd);
                     ImGui::PopStyleColor();
-                } else if ((r.flags & CASCADE_ROW_FLAG_MUTED) != 0u) {
+                } else if (look == cascade::core::PanelRowLook::Muted) {
                     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
                     ImGui::TextUnformatted(cell, cellEnd);
                     ImGui::PopStyleColor();

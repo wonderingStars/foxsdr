@@ -910,6 +910,13 @@ typedef struct CascadeTrackSourceApi {
 #define CASCADE_ROW_KEY_ID(flags) (((flags) & CASCADE_ROW_KEY_ID_MASK) >> CASCADE_ROW_KEY_ID_SHIFT)
 #define CASCADE_ROW_KEY_FLAGS(id) \
     (CASCADE_ROW_FLAG_KEY | (((uint32_t)(id) << CASCADE_ROW_KEY_ID_SHIFT) & CASCADE_ROW_KEY_ID_MASK))
+/* THE ROW THE PLUGIN HAS CHOSEN (hosts from 0.99.118; an older host ignores the bit): drawn in the table's
+ * own selected look - a background of its own, so it is told apart from WARN, GOOD and MUTED, which
+ * colour the text. It takes the row's look over those three; the row is a key or not exactly as before.
+ * Only a table row (CASCADE_ROW_CELLS). The plugin decides which rows carry it - the host keeps no
+ * selection of its own. A host that draws it sets CASCADE_STATE_SELECTED_ROWS, so a plugin can drop the
+ * mark of its own it used on older hosts only when it sees that bit. */
+#define CASCADE_ROW_FLAG_SELECTED 0x00000010u
 
 typedef struct CascadePanelRow {
     uint32_t kind;
@@ -1624,6 +1631,8 @@ typedef struct CascadeAudioProcessorApi {
  * a plugin may publish estimated positions only when it sees this bit (hosts from 0.99.78). */
 #define CASCADE_STATE_HOLDS_ESTIMATED_TRACKS 0x00020000u
 #define CASCADE_STATE_IMAGE_INPUT 0x00040000u /* image clicks delivered in native pixels */
+/* the host draws a table row that carries CASCADE_ROW_FLAG_SELECTED in its selected look (hosts from 0.99.118). */
+#define CASCADE_STATE_SELECTED_ROWS 0x00080000u
 
 #define CASCADE_DEVICE_NAME_CHARS 64
 #define CASCADE_LOCATOR_CHARS 8 /* 6-char Maidenhead grid + NUL + 1 spare */

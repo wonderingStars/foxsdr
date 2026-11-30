@@ -313,6 +313,18 @@ inline std::uint32_t panelRowPressable(const CascadePanelRow& row, const std::ve
     return 0u;
 }
 
+// HOW A PANEL ROW LOOKS - the one rule both windows draw by (the classic's drawRowTable, the new window's kit_publish tableRows).
+enum class PanelRowLook { Normal, Warn, Good, Muted, Selected };
+
+inline PanelRowLook panelRowLook(const CascadePanelRow& row) {
+    // CHOSEN OUTRANKS THE EMPHASIS (0.99.118): a watched message the user picked is shown as picked. A table row only.
+    if (row.kind == CASCADE_ROW_CELLS && (row.flags & CASCADE_ROW_FLAG_SELECTED) != 0u) { return PanelRowLook::Selected; }
+    if ((row.flags & CASCADE_ROW_FLAG_WARN) != 0u) { return PanelRowLook::Warn; }
+    if ((row.flags & CASCADE_ROW_FLAG_GOOD) != 0u) { return PanelRowLook::Good; }
+    if ((row.flags & CASCADE_ROW_FLAG_MUTED) != 0u) { return PanelRowLook::Muted; }
+    return PanelRowLook::Normal;
+}
+
 }  // namespace cascade::core
 
 #endif  // CASCADE_CORE_PLUGIN_UI_DATA_HPP
