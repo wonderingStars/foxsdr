@@ -51,6 +51,7 @@
 #include "core/schedule.hpp"
 #include "core/airband_monitor.hpp"
 #include "core/airspy_settings.hpp"
+#include "core/decoder_wrap.hpp"
 #include "core/app_commands.hpp"
 #include "core/band_plan.hpp"
 #include "core/config.hpp"
@@ -2632,6 +2633,12 @@ private:
     // column can difference it over a window; decoderLog_ itself cannot serve
     // (it is a bounded tail and drops its oldest entries).
     std::uint64_t decoderLinesTotal_ = 0;
+    // THE ONE WAY A LINE ENTERS THE LOG: counted, then appended (the caller trims the tail). The count is in ROWS - a line longer than a list item holds is served as several
+    // (core/decoder_wrap.hpp), and the DECODER_LINES ring takes "the rows the count says are new", so a writer that counted such a line as one would lose rows and repeat ids.
+    void appendDecoderLine(cascade::core::DecodedLine line) {
+        decoderLinesTotal_ += cascade::core::decoderRowCount(line.text.c_str());
+        decoderLog_.push_back(std::move(line));
+    }
     std::string pluginDir_;
 
     // --- Retirement enforcement (P11) -----------------------------------------
