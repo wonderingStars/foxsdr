@@ -36,6 +36,34 @@ plugin would, and its test drives the real module against a fake host.
 18. [When a plugin misbehaves](#when-a-plugin-misbehaves)
 19. [Checklist before you ship](#checklist-before-you-ship)
 
+What FoxSDR 0.99.118 added, in one table: [Added in 0.99.118](#added-in-099118).
+
+## Added in 0.99.118
+
+Everything here is an addition: ABI 3 and host API level 2 are unchanged, nothing
+was moved or retyped, and a plugin built against an older header loads and
+behaves as it did.
+
+| Addition | Value | How a plugin knows the host has it | What an older program does |
+| --- | --- | --- | --- |
+| `CASCADE_ROW_FLAG_SELECTED` (row flag) | `0x00000010` | `get_state` flags carry `CASCADE_STATE_SELECTED_ROWS` | ignores the bit: the row looks as its other flags say |
+| `CASCADE_STATE_SELECTED_ROWS` (state flag) | `0x00080000` | - | never sets it |
+| `CascadeHostApi::panel_columns_changed(ctx)` | new member, after `report_fault` | `CASCADE_HOST_HAS(host, panel_columns_changed)` | has no such member; keeps the headings `columns()` gave first |
+| `CascadeHostApi::set_command_flags(ctx, id, flags)` | new member, after `panel_columns_changed` | `CASCADE_HOST_HAS(host, set_command_flags)` | has no such member; every command is a key on the module page |
+| `CASCADE_COMMAND_FLAG_ROW_ONLY` (command flag) | `0x00000001` | as above | - |
+
+Two things changed in what the host does, with nothing new to call:
+
+- **Saved settings reach a plugin that has already started.** When the host loads
+  its configuration, `settings_seq` moves for every plugin whose stored values
+  that load changes. The start-up scan attaches plugins before the file is
+  loaded, so an older program leaves `settings_seq` where it was and a plugin that
+  only re-reads on a move can run on its defaults there. On every version, read
+  your settings again whenever the host re-attaches or re-creates you, and
+  whenever `settings_seq` moves; never treat a refused read as "unset"
+  (only `CASCADE_API_NOT_FOUND` means the key is not there).
+- **Settings follow a renamed plugin** ([Your own settings](#your-own-settings)).
+
 ## What changed, and what did not
 
 FoxSDR 0.99.74 adds three optional `CascadePreset.flags` bits without changing
@@ -344,6 +372,58 @@ above. An instrument's memory rows (`CASCADE_CAP_INSTRUMENT` with a row feed) fo
 the same contract and behave the same way. The web remote does not show panel rows
 at all, so a flagged row is not delivered to a browser.
 
+#### A command that is only for rows (0.99.118)
+
+A command is also drawn as a key on your module's page, so a table of nine
+pressable messages used to be nine extra keys there. Mark such a command
+row-only:
+
+```c
+host->add_command(host->ctx, 12, "Highlight 14:32:05");
+if (CASCADE_HOST_HAS(host, set_command_flags))
+    host->set_command_flags(host->ctx, 12, CASCADE_COMMAND_FLAG_ROW_ONLY);
+```
+
+It is still a command: it counts towards the limit of 16, rows bound to it are
+keys, and its press arrives through `poll_command`. A command starts with no
+flags; relabelling it with `add_command` keeps them and `remove_command` forgets
+them. `set_command_flags` answers `CASCADE_API_NOT_FOUND` for an id you have not
+added and `CASCADE_API_UNSUPPORTED`, changing nothing, for a bit the host does
+not know. **A host older than 0.99.118 draws every command as a key**, and its
+rows work the same.
+
+### A row shown as selected (0.99.118)
+
+`CASCADE_ROW_FLAG_SELECTED` (0x00000010) draws a table row in the table's own
+selected look, which has a background of its own; `WARN`, `GOOD` and `MUTED`
+colour the text only, so a selected row is never mistaken for a watch hit. It
+takes the look over those three, and it does not change whether the row is a key.
+The host keeps no selection: you put the flag on the rows you mean, in each
+`poll_rows`. It applies to a table row (`CASCADE_ROW_CELLS`) of a panel or of an
+instrument's memory. `get_state` reports `CASCADE_STATE_SELECTED_ROWS`
+(0x00080000) from the same release: **a host older than 0.99.118 ignores the
+flag**, so keep your own way of marking the choice (a character in a cell) while
+the bit is clear.
+
+### Column headings that change (0.99.118)
+
+`columns()` is read after `create()`. If your headings change - the user chose
+another column order - say so:
+
+```c
+if (CASCADE_HOST_HAS(host, panel_columns_changed))
+    host->panel_columns_changed(host->ctx);
+```
+
+The host calls `columns()` again for your panel and your instrument's memory rows,
+on the thread that polls your rows: before the next `poll_rows`, or straight after
+it when you made the call from inside `poll_rows`, so the headings and the rows go
+together. The number of columns may change too (1 to
+`CASCADE_PANEL_MAX_COLUMNS`). Call it when something changed, not on every poll;
+it is lock-free and allowed on any thread. A width the user dragged stays with the
+column's position. **A host older than 0.99.118 keeps the first headings**, so
+when `CASCADE_HOST_HAS` is false, show a changeable heading some other way.
+
 ## Changing the receiver
 
 Every `set_*` is a **request**: validated and permission-checked at once,
@@ -578,7 +658,22 @@ host->settings_set(host->ctx, "station", NULL);   /* delete */
   store a setting when it changes, not from `destroy()`.
 - The host loads the saved values before it re-attaches plugins at startup, so a
   plugin that reads its settings in `attach()` finds them - on the attach after
-  the configuration has loaded (see "may run again", above).
+  the configuration has loaded (see "may run again", above). The **first** attach
+  and `create()`, during the start-up scan, are before the load and find nothing.
+  From 0.99.118 the load moves `settings_seq` for each plugin whose values it
+  changes, so `settings_seq` can be above its first value although the user has
+  edited nothing.
+- **Renaming your plugin (0.99.118).** The store is still keyed on the name. The
+  host also records, for each catalogue id, the names it has filed settings under.
+  When a plugin installed from the catalogue (or a plugin site) is loaded under a
+  new name, its settings are **copied** to that name, once, if the new name has
+  none; the old entry is kept, so an older FoxSDR or your older build still finds
+  it. Nothing is copied when another id has also used the old name. A module
+  copied into the folder by hand has no id and keeps the name-only behaviour.
+  **A host older than 0.99.118 copies nothing**: renamed there, your plugin starts
+  from its defaults. A rename published in the same release as 0.99.118 has no
+  record to go by, and is covered only when the program lists it (today:
+  `ble-advertising`, "Bluetooth LE Advertising").
 
 ### Fields the host draws
 
@@ -634,7 +729,9 @@ Up to 16 keys (8 before FoxSDR 0.99.77, which refuses the ninth with `LIMIT`),
 drawn on your plate in Fitted modules in the order you added them, two to a line,
 labelled in your own words (the host does not translate them). A command can also
 be bound to a row of your panel, so the user presses the row instead of a key on
-your plate ([Panel rows the user can press](#panel-rows-the-user-can-press-09977)).
+your plate ([Panel rows the user can press](#panel-rows-the-user-can-press-09977)),
+and from 0.99.118 a command can be
+[only for rows](#a-command-that-is-only-for-rows-099118), with no key here.
 A press is queued
 (16 deep; the oldest is dropped past that) until you take it with
 `poll_command`, which you should call from wherever your plugin already runs
