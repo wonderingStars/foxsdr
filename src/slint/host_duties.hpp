@@ -48,6 +48,7 @@
 #include "core/feature_request.hpp"
 #include "core/problem_report.hpp"
 #include "core/store_update.hpp"
+#include "core/update_setup.hpp"
 #include "core/updater.hpp"
 
 namespace foxsdr::slinthost {
@@ -137,7 +138,8 @@ const char* sweepPlanLine(SweepPlan plan);
 // What the update card of the sections panel shows, as plain data the host's setters consume (ui/main.slint: update-shown,
 // update-headline, update-critical, update-notes, update-primary, update-progress, update-note, update-error). The ImGui banner
 // (drawUpdateBanner) is the model: its words are the words here.
-enum class UpdateStage { Idle, Downloading, Ready, Installing };
+enum class UpdateStage { Idle, Downloading, Ready, Installing,
+                         SetupRunning };   // FoxSDR's own update setup is already open (core/update_setup.hpp): neither a download nor a second setup is offered
 
 struct UpdateView {
     bool enabled = false;            // the Updates tick
@@ -156,6 +158,7 @@ struct UpdateView {
     bool storeInstallPending = false;
     bool storeInstallDone = false;
     cascade::core::StoreInstallOutcome storeOutcome;
+    bool setupShowFailed = false;    // SetupRunning, and the setup's window could not be brought to the front: say where to click
 };
 
 struct UpdateCardModel {
@@ -262,6 +265,11 @@ public:
     virtual void downloadCancel() = 0;
     virtual void installerStart(const std::string& path) = 0;
     virtual bool installerPoll(bool& started) = 0;             // true once, when the launch has answered
+
+    // FoxSDR's own update setup, still running (core/update_setup.hpp): the ids of its processes, and the request to bring its window to the front (false: it could not be).
+    // Defaults: none is running, so a world made for a test never sees the machine's real processes.
+    virtual std::vector<unsigned long> updateSetupRunning() { return {}; }
+    virtual bool updateSetupShow(const std::vector<unsigned long>& pids) { (void)pids; return false; }
 
     // The Microsoft Store (core/store_update.hpp), asked only by a packaged copy. Defaults: the Store is not there (a world that never was a Store copy, which is every
     // test world made before the Store flow). storeSeam: FOXSDR_FAKE_STORE_UPDATE is set (a canned answer; a bounded run may then ask). The two calls block inside Windows'
@@ -388,6 +396,11 @@ private:
     void pollUpdate();
     void startDownload();
     void startInstaller();
+    // FoxSDR's own update setup (core/update_setup.hpp). claim: looks now; if it is running, brings it forward, puts the card in SetupRunning and answers true.
+    // leave: back to what the card offered before (the downloaded installer when there is one).
+    bool claimRunningSetup();
+    void leaveRunningSetup();
+    UpdateStage stageWithoutSetup() const;
     void refreshCard();
     void handBackSettings();
     bool sendHeldHalf();
@@ -437,6 +450,7 @@ private:
 
     int ticks_ = 0;
     bool closeAsked_ = false;
+    cascade::core::UpdateSetupWatch setupWatch_;   // asks w_ for the two lists (see the constructor)
 };
 
 // ---- the real world ---------------------------------------------------------------------------------------------------------
@@ -477,6 +491,8 @@ public:
     bool downloadPoll(DownloadOutcome& outcome) override;
     float downloadProgress() override;
     void downloadCancel() override;
+    std::vector<unsigned long> updateSetupRunning() override;
+    bool updateSetupShow(const std::vector<unsigned long>& pids) override;
     void installerStart(const std::string& path) override;
     bool installerPoll(bool& started) override;
     bool storeSeam() override;

@@ -7,6 +7,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/plugin_repo.hpp"
 
+#include "core/diag_log.hpp"
 #include "core/file_read.hpp"
 #include "core/i18n.hpp"
 #include "core/companion_programs.hpp"   // companion applications shelf
@@ -15,6 +16,8 @@
 #include "core/utf8_text.hpp"
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -26,6 +29,7 @@
 #include <mutex>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -2578,6 +2582,48 @@ bool PluginRepo::fetchText(const std::string& url, std::uint64_t maxBytes, std::
     return httpsGet(url, maxBytes, sink, nullptr, nullptr, error);
 }
 
+namespace {
+
+// A MOVE INTO PLACE THAT IS BLOCKED BECAUSE THE FILE IS IN USE IS TRIED AGAIN, A FEW TIMES. The two ordinary causes pass by themselves: the program
+// being replaced is just closing (the update setup, a plugin's helper program), or something else on the machine has just opened the new file to
+// look at it. The waits below are all of it - 3 seconds in total - and a file that is still in use then is a failure, said as one.
+constexpr std::array<std::chrono::milliseconds, 5> kPlaceRetryWaits{
+    std::chrono::milliseconds{100}, std::chrono::milliseconds{200}, std::chrono::milliseconds{400},
+    std::chrono::milliseconds{800}, std::chrono::milliseconds{1500}};
+// How often a wait looks at the caller's cancel flag: a quit must not sit out a retry.
+constexpr std::chrono::milliseconds kPlaceRetryCancelPoll{50};
+
+// Is `ec`, from a rename onto `target`, one that "the file is in use" produces? Windows answers ERROR_ACCESS_DENIED for a name that belongs to a
+// running program and ERROR_SHARING_VIOLATION for one somebody holds open without delete sharing. A FOLDER of the target's name answers
+// access-denied too and will never go away by waiting, so it is not "in use".
+bool moveBlockedByUse(const std::error_code& ec, const fs::path& target) {
+    std::error_code ignored;
+    if (fs::is_directory(target, ignored)) { return false; }
+#if defined(_WIN32)
+    if (ec.category() != std::system_category()) { return false; }
+    const int code = ec.value();
+    return code == ERROR_ACCESS_DENIED || code == ERROR_SHARING_VIOLATION || code == ERROR_LOCK_VIOLATION ||
+           code == ERROR_USER_MAPPED_FILE;
+#else
+    // (A running program's file CAN be replaced here; these two are what a busy mount or an executing file on a network file system say.)
+    return ec == std::errc::device_or_resource_busy || ec == std::errc::text_file_busy;
+#endif
+}
+
+// Waits `wait`, in short slices. False as soon as `cancel` is set.
+bool waitUnlessCancelled(std::chrono::milliseconds wait, const std::atomic<bool>* cancel) {
+    const auto until = std::chrono::steady_clock::now() + wait;
+    for (;;) {
+        if (cancel != nullptr && cancel->load(std::memory_order_relaxed)) { return false; }
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= until) { return true; }
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - now) + std::chrono::milliseconds{1};
+        std::this_thread::sleep_for(left < kPlaceRetryCancelPoll ? left : kPlaceRetryCancelPoll);
+    }
+}
+
+}  // namespace
+
 bool PluginRepo::fetchVerifiedFile(const std::string& url, const std::string& expectedSha256,
                                    const std::string& destPath, std::uint64_t maxBytes,
                                    std::string& error, std::atomic<float>* progress,
@@ -2646,11 +2692,26 @@ bool PluginRepo::fetchVerifiedFile(const std::string& url, const std::string& ex
         return fail(FetchFailure::Verify);
     }
 
-    fs::remove(target, ec);
-    fs::rename(tmp, target, ec);
-    if (ec) {
+    // THE MOVE'S ERROR IS KEPT IN ITS OWN VARIABLE. Every filesystem call after it writes the code it is given, success included: reusing `ec` for
+    // the clean-up below once made a download over a running update setup report "The operation completed successfully".
+    std::error_code moveError;
+    for (std::size_t retries = 0;; ++retries) {
+        fs::remove(target, ec);
+        fs::rename(tmp, target, moveError);
+        if (!moveError) {
+            if (retries > 0) { diagLogf("download: the file was in use; it was moved into place on try %zu", retries + 1); }
+            break;
+        }
+        if (retries >= kPlaceRetryWaits.size() || !moveBlockedByUse(moveError, target)) { break; }
+        if (!waitUnlessCancelled(kPlaceRetryWaits[retries], cancel)) {
+            fs::remove(tmp, ec);
+            error = "cancelled";
+            return fail(FetchFailure::Cancelled);
+        }
+    }
+    if (moveError) {
         fs::remove(tmp, ec);
-        error = "cannot move the verified file into place: " + ec.message();
+        error = "cannot move the verified file into place: " + moveError.message();
         return fail(FetchFailure::Place);
     }
     return true;

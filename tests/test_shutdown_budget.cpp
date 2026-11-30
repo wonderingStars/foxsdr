@@ -736,6 +736,14 @@ const KnownWait kKnownWaits[] = {
     {"src/source/sdrplay_service.hpp", "kSdrPlayRestartPoll", 0,
      "how often that worker looks up from WaitForSingleObject to see whether it has been told "
      "to give up. Spent only on the worker"},
+    // A DOWNLOAD'S RETRY OF A FILE IN USE (core/plugin_repo.cpp fetchVerifiedFile).
+    // Spent on the download's own worker, never the GUI thread, and it is how often
+    // that worker looks at the cancel flag while it waits to try again: ~AppWindow,
+    // HostDuties::finish and the engine's shutdown (pluginRepo_.cancel) set that flag.
+    {"src/core/plugin_repo.cpp", "kPlaceRetryCancelPoll", 0,
+     "the slice of a download worker's wait before it tries again to move a file that is in use (3 s in all at most, kPlaceRetryWaits): "
+     "spent on that worker only, and it looks at the caller's cancel flag every slice, so a cancel - which a quit sets first - ends the "
+     "wait within 50 ms; it is the cancel's latency, not a wait the teardown spends"},
     // THE RADIO SETUP PROBE (2026-10-06). A deadline compared against a clock by
     // Probe::poll() once a frame, never a wait: nothing sleeps or blocks on it.
     // The probe's worker is detached and owns its own state, ~Probe joins
