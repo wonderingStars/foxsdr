@@ -193,6 +193,7 @@ void quickAndMemory() {
     const auto cmds = recallCommands(q);
     CHECK(cmds.size() == 3 && cmds[0].op == FOXAPI_OP_SET_FREQUENCY && cmds[0].num[0] == 145.5e6 && cmds[1].op == FOXAPI_OP_SET_MODE && cmds[1].ival[0] == FOXAPI_DEMOD_NFM &&
           cmds[2].op == FOXAPI_OP_SET_BANDWIDTH && cmds[2].num[0] == 12500.0);   // frequency, then mode, then the width the mode would have reset
+    CHECK(cmds[2].ival[0] == FOXAPP_BANDWIDTH_RECALLED);   // a recalled width: it does not become the mode's remembered passband (lane E18)
     q.bandwidthHz = 0.0;
     CHECK(recallCommands(q).size() == 2);
     Memory m;
@@ -285,40 +286,6 @@ void delta() {
     CHECK(api->submit(nullptr, &only, 1, &r2) == 0 && r2.status == FOXAPI_DENIED && g_seen.ops.empty());
     CHECK(deltaRefusals() - refusals0 >= 3 && deltaConversions() - conv0 >= 2);
     g_mask = 0;
-}
-
-void bandwidth() {
-    BandwidthMemory b;
-    std::map<std::uint32_t, double> mem;
-    bool changed = false;
-    long t = 0;
-    const auto step = [&](bool on, std::uint32_t mode, double bw) { return b.update(on, mode, bw, ++t, mem, changed); };
-    CHECK(!step(false, FOXAPI_DEMOD_NFM, 12500).has_value() && mem.empty());             // off: nothing
-    CHECK(!step(true, FOXAPI_DEMOD_NFM, 12500).has_value());                              // seeded: the width found at start is the mode's own
-    for (int i = 0; i < 20; ++i) { CHECK(!step(true, FOXAPI_DEMOD_NFM, 12500).has_value()); }
-    CHECK(mem.empty());                                                                   // not recorded: the user has not moved it
-    // the user narrows NFM to 8 kHz: recorded once it has settled for ten ticks
-    step(true, FOXAPI_DEMOD_NFM, 8000);
-    bool sawChange = false;
-    for (int i = 0; i < 14; ++i) { step(true, FOXAPI_DEMOD_NFM, 8000); if (changed) { sawChange = true; } }
-    CHECK(sawChange && mem.at(FOXAPI_DEMOD_NFM) == 8000.0);
-    // to AM: the engine puts AM's default in (6 kHz); nothing remembered for AM, nothing sent, and the default is not recorded
-    CHECK(!step(true, FOXAPI_DEMOD_AM, 12500).has_value());
-    for (int i = 0; i < 30; ++i) { step(true, FOXAPI_DEMOD_AM, 6000); }
-    CHECK(mem.count(FOXAPI_DEMOD_AM) == 0);
-    // back to NFM: the engine's default (12.5 kHz) arrives with the mode; the remembered 8 kHz is asked for
-    const auto ask = step(true, FOXAPI_DEMOD_NFM, 12500);
-    CHECK(ask.has_value() && ask.value_or(-12345) == 8000.0);
-    CHECK(!step(true, FOXAPI_DEMOD_NFM, 12500).has_value());                              // the op not yet applied: no second request, nothing recorded
-    for (int i = 0; i < 20; ++i) { step(true, FOXAPI_DEMOD_NFM, 8000); }
-    CHECK(mem.at(FOXAPI_DEMOD_NFM) == 8000.0);
-    // a width the engine clamped (asked 8000, it stays 9000): after the wait it is the user's baseline, not asked again
-    mem[FOXAPI_DEMOD_USB] = 2400.0;
-    CHECK(step(true, FOXAPI_DEMOD_USB, 2700).value_or(-12345) == 2400.0);
-    for (int i = 0; i < 80; ++i) { CHECK(!step(true, FOXAPI_DEMOD_USB, 2700).has_value()); }
-    // turning it off forgets the baseline (no stale mode)
-    step(false, FOXAPI_DEMOD_USB, 2700);
-    CHECK(!step(true, FOXAPI_DEMOD_AM, 6000).has_value());
 }
 
 void clockRows() {
@@ -472,7 +439,6 @@ int main() {
     scanWatch();
     quickAndMemory();
     delta();
-    bandwidth();
     clockRows();
     shortcuts();
     recordings();

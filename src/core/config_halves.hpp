@@ -72,6 +72,7 @@ struct ConfigFieldInfo {
     X(centerHz,                Engine,    false) \
     X(mode,                    Engine,    false) \
     X(bandwidthHz,             Engine,    false) \
+    X(modePassbandHz,          Engine,    false) \
     X(squelchDb,               Engine,    false) \
     X(squelchAuto,             Engine,    false) \
     X(volume,                  Engine,    false) \

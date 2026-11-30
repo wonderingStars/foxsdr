@@ -439,7 +439,7 @@ struct LaneS2Publisher::Impl {
         send(kTuning, what, [&] { Cmd c = cmd(FOXAPI_OP_SET_FREQUENCY); c.n0 = t->hz; return c; }());
         const std::uint32_t d = demodOfName(t->mode);
         if (d != 0) { send(kTuning, what, cmd(FOXAPI_OP_SET_MODE, static_cast<long long>(d))); }
-        if (t->bandwidthHz > 0.0) { Cmd c = cmd(FOXAPI_OP_SET_BANDWIDTH); c.n0 = t->bandwidthHz; send(kTuning, what, c); }
+        if (t->bandwidthHz > 0.0) { Cmd c = cmd(FOXAPI_OP_SET_BANDWIDTH, FOXAPP_BANDWIDTH_RECALLED); c.n0 = t->bandwidthHz; send(kTuning, what, c); }   // (a band place's width is recalled, not set by hand)
     }
     void storeRegister(int k) {
         if (!haveState) { return; }

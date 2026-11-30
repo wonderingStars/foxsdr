@@ -702,6 +702,10 @@
 // This op puts the three back: NO_CHANGE when nothing is offered, DENIED on a locked radio (the offer is kept). No arguments; the radio is the offer's own.
 // (0x8430-0x8433 are held by branches not yet merged: the slow-radio banner and the licensing screens.)
 #define FOXAPP_OP_RETUNE_UNDO            0x8434u
+// THE PASSBAND PER MODE (lane E18; AppConfig::modePassbandHz): a passband set by hand is remembered for the mode it was set in and comes back with that mode.
+// FOXAPI_OP_SET_BANDWIDTH is a hand (the slider, a width preset, the web page, CAT) unless its ival[0] says the width is one being RECALLED with a stored tune
+// (a window's quick memory or band place, a saved radio put back, a timed job): that sets the passband and leaves the memory alone.
+#define FOXAPP_BANDWIDTH_RECALLED        1
 // FOXAPP_OP_SOUND_CARD_FORM's ival[1], the FIELD MASK (API 0.3 8.10): which fields the command carries. 0 (and
 // ALL) is the whole form. With a mask, the fields not named keep the engine's own values.
 #define FOXAPP_SOUND_CARD_FIELD_DEVICE   1  /* text: device and host API */

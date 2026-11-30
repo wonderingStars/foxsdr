@@ -1159,7 +1159,6 @@ int main(int argc, char** argv) {
                 e.push_back(entry(MenuItemKind::Separator, 0, ""));
                 e.push_back(entry(MenuItemKind::Checked, 107, "Lock the tuning step", "", laneC.stepLocked()));
                 e.push_back(entry(MenuItemKind::Checked, 108, "Delta lock", "", laneC.deltaOn(workspace.selectedRadio())));
-                e.push_back(entry(MenuItemKind::Checked, 109, "Remember the width of each mode", "", laneC.bwMemoryOn()));
                 break;
             case MenuKind::Trace:
                 e.push_back(entry(MenuItemKind::Checked, 201, "Normal", "", traceMode == 0));
@@ -1663,7 +1662,6 @@ int main(int argc, char** argv) {
             case 103: showNudges = !showNudges; ui->set_show_nudges(showNudges); break;
             case 107: laneC.toggleStepLock(); break;                                   // T3
             case 108: laneC.toggleDelta(workspace.selectedRadio()); break;             // T8
-            case 109: laneC.toggleBwMemory(); break;                                   // F7
             case 606: laneC.openShortcuts(foxsdr::slintsystem::keyTableFromConfig(duties.interfaceHalf().keyBindings)); break;   // U10
             case 607: laneC.openRecordings(); break;                                   // P11
             case 610: if (laneXp) { laneXp->openHelp(); } break;                       // lane X, G5-14

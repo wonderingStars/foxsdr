@@ -345,6 +345,7 @@ std::vector<FoxCommand> recallCommands(const QuickMemory& q) {
     if (q.bandwidthHz > 0.0) {
         FoxCommand b = cmd(FOXAPI_OP_SET_BANDWIDTH);
         b.num[0] = q.bandwidthHz;
+        b.ival[0] = FOXAPP_BANDWIDTH_RECALLED;   // (the stored tune's width, not a hand's: the mode's remembered passband is left alone, lane E18)
         out.push_back(b);
     }
     return out;
@@ -454,38 +455,6 @@ const FoxEngineApi* deltaLockApi(const FoxEngineApi* real, DeltaMaskFn mask, Del
 }
 long deltaRefusals() { return g_deltaRefusals.load(std::memory_order_relaxed); }
 long deltaConversions() { return g_deltaConversions.load(std::memory_order_relaxed); }
-
-// ---------------------------------------------------------------------------------------------------------------------------------------------------------------- F7
-
-std::optional<double> BandwidthMemory::update(bool enabled, std::uint32_t mode, double bw, long tick, std::map<std::uint32_t, double>& memory, bool& changed) {
-    changed = false;
-    if (!enabled || mode == 0u) { seeded_ = false; expect_.reset(); userMoved_ = false; return std::nullopt; }
-    if (!seeded_) { seeded_ = true; mode_ = mode; lastBw_ = bw; modeSince_ = tick; bwSince_ = tick; userMoved_ = false; return std::nullopt; }   // the width found at start is the mode's own: nothing recorded until the user moves it
-    if (mode != mode_) {
-        // a mode was entered: the engine has put the mode's default width in; give back the remembered one, if any
-        mode_ = mode;
-        modeSince_ = tick;
-        lastBw_ = bw;
-        bwSince_ = tick;
-        userMoved_ = false;
-        expect_.reset();
-        const auto it = memory.find(mode);
-        if (it != memory.end() && std::fabs(it->second - bw) > 0.5) { expect_ = it->second; return it->second; }
-        return std::nullopt;
-    }
-    if (expect_) {
-        if (std::fabs(bw - *expect_) < 1.0 || tick - modeSince_ > 60) { expect_.reset(); lastBw_ = bw; bwSince_ = tick; }   // the width asked for arrived (or the engine clamped it): from here on the user's
-        return std::nullopt;
-    }
-    if (tick - modeSince_ < 6) { lastBw_ = bw; bwSince_ = tick; return std::nullopt; }   // the engine's own settling after a mode change
-    if (std::fabs(bw - lastBw_) > 0.5) { lastBw_ = bw; bwSince_ = tick; userMoved_ = true; return std::nullopt; }
-    if (userMoved_ && tick - bwSince_ >= 10) {   // settled for ten ticks at a width the user chose
-        userMoved_ = false;
-        const auto it = memory.find(mode);
-        if (it == memory.end() || std::fabs(it->second - bw) > 0.5) { memory[mode] = bw; changed = true; }
-    }
-    return std::nullopt;
-}
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------- T12
 

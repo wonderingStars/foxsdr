@@ -269,7 +269,7 @@ void Engine::restoreSavedRadios(const cascade::core::AppConfig& cfg) {
         if (s.centerHz > 0.0) { send(cmd::makeNum(FOXAPI_OP_SET_CENTRE, s.centerHz)); }
         const int mode = modeIndexOfName(s.mode);
         if (mode >= 0) { send(cmd::makeInt(FOXAPI_OP_SET_MODE, mode + 1)); }   // (FOXAPI_DEMOD_* is the mode keys' order, 1-based)
-        if (s.bandwidthHz > 0.0) { send(cmd::makeNum(FOXAPI_OP_SET_BANDWIDTH, s.bandwidthHz)); }
+        if (s.bandwidthHz > 0.0) { send(cmd::makeNumInt(FOXAPI_OP_SET_BANDWIDTH, s.bandwidthHz, FOXAPP_BANDWIDTH_RECALLED)); }   // (put back, not a hand's: lane E18)
         send(cmd::makeNum(FOXAPI_OP_SET_VFO_OFFSET, s.vfoOffsetHz));
         send(cmd::makeNum(FOXAPI_OP_SET_SQUELCH, s.squelchDb));
         if (s.squelchAuto) { send(cmd::makeInt(FOXAPP_OP_SET_SQUELCH_AUTO, 1)); }

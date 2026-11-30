@@ -78,7 +78,7 @@ const std::set<std::string>& engineWritten() {
         // Engine::fillConfig
         "sourceKind", "soapyAntenna", "soapyArgs", "nativeArgs", "lookForNetworkUsrps", "biasTee", "converters",
         "airspy", "audioBufferMs", "audioBufferAutoMs", "ppmCorrection", "ppm", "autoGainByRadio",
-        "manualGainByRadio", "plutoUri", "rtlTcpAddr", "iqFilePath", "soundCard", "centerHz", "mode", "bandwidthHz",
+        "manualGainByRadio", "plutoUri", "rtlTcpAddr", "iqFilePath", "soundCard", "centerHz", "mode", "bandwidthHz", "modePassbandHz",
         "squelchDb", "squelchAuto", "volume", "dbMin", "dbMax", "vfoOffsetHz", "sampleRateHz", "stereoEnabled", "deemphasisIndex",
         "nrEnabled", "nrStrength", "agcMode", "agcFixedGainDb", "nbEnabled", "nbThresholdDb", "toneSquelchKind", "toneSquelchHz", "toneSquelchCode", "toneSquelchPolarity", "toneRemove", "meterUnits", "nrMethod", "cwPitchHz", "noiseSquelchOn", "noiseSquelchThresholdDb", "noiseSquelchTailMs", "eqDb", "audioHighPassHz", "audioLowPassHz", "filterShape", "ctun", "recordIqFormat", "recordAudioFormat", "vfoActive", "vfoOtherHz", "vfoOtherMode", "vfoOtherBwHz", "stereoPlaceMode", "stereoPlaceValue", "cwPeakOn", "cwPeakWidthHz", "cwPeakBoostDb", "afcOn", "afcPullInHz", "iqCorrect", "spectrumFftSize", "spectrumWindow", "spectrumFrameRateHz", "notchBank", "smeterCal", "notchEnabled", "notchFreqHz", "notchQ", "autoNotch", "bandPlanFollowMode", "bandPlanSelection",
         "transmitOpen", "transmitMode", "transmitInput", "transmitPowerDb", "transmitSplit", "transmitSplitHz",
@@ -189,6 +189,7 @@ AppConfig seeded() {
     c.notchFreqHz = 1500.0;
     c.deemphasisIndex = 1;
     c.stereoEnabled = false;
+    c.modePassbandHz = {{"NFM", 82650.0}, {"USB", 3500.0}};   // the passband set by hand, per mode (lane E18): away from empty
     c.bandPlanFollowMode = false;   // (2026-11-09) away from its default of true
     // --- the window's half (AppWindow::currentConfig) -------------------------------------------------------------
     c.patch = patchText(3.0f);

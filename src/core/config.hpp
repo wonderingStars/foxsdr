@@ -462,6 +462,11 @@ struct AppConfig {
     double centerHz = 100000000.0;
     std::string mode = "WFM";
     double bandwidthHz = 150000.0;
+    // THE PASSBAND SET BY HAND, PER MODE (lane E18, testers on 0.99.117: a mode change wiped a passband they had set): mode name (core/receiver_tables.hpp
+    // kModeNames) -> Hz. The engine writes an entry when a hand sets the width (the slider, the list, a drag, an FM width, CAT) and gives it back when that mode is
+    // entered again; a preset's, a bookmark's and a recalled tune's widths are not written. The key `modePassbandHz` is written only when there is an entry, so a
+    // user who never set one gains no key; an older build ignores it (and drops it if it saves). A name that is no mode and a width that is no width are dropped.
+    std::map<std::string, double> modePassbandHz;
     float squelchDb = -120.0f;
     // AUTOMATIC SQUELCH (0.99.74, the top bar's SQUELCH knob and its AUTO key): while true
     // the threshold is not the user's but follows the measured noise floor - 8 dB above it

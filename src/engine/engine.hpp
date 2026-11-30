@@ -1125,6 +1125,10 @@ private:
     // already in force. vfoBandwidthDragged_: a drag on the spectrum moved it (the line is written when the drag settles).
     void setBandwidthIndex(int index);
     void logBandwidthChange(const char* how);
+    // THE PASSBAND PER MODE (lane E18; AppConfig::modePassbandHz): the width a hand last set in each mode, 0 = never; one table for every radio.
+    std::array<double, 8> modePassbandHz_{};
+    void takeModePassband(int index);   // the entered mode's width into rx() (the caller applies it)
+    void rememberHandPassband();
     bool& vfoBandwidthDragged_ = receivers_[0]->vfoBandwidthDragged_;
     bool& userMuted_ = receivers_[0]->userMuted_;
 

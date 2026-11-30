@@ -5254,8 +5254,7 @@ void Engine::applyPluginPreset(const cascade::core::LoadedPlugin& p,
         const int idx = kAbiToIndex[ps.demodMode];
         if (idx >= 0) {
             commitModeIndex(idx);
-            rx().bandwidthIndex_ = kModeDefaultBw[idx];
-            rx().vfoBandwidthHz_ = kBwHz[rx().bandwidthIndex_];
+            takeModePassband(idx);   // (a preset that names a width sets it below; one that names none keeps the hand's for the mode)
             applyChannelBandwidth();
         }
     }
@@ -7225,11 +7224,25 @@ void Engine::setBandwidthIndex(int index) {
     if (rx().vfoBandwidthHz_ != before) { logBandwidthChange("bandwidth list"); }
 }
 
+// THE PASSBAND PER MODE (lane E18; AppConfig::modePassbandHz). A mode entered takes the width a hand last set in it, held inside what the channel can pass today
+// (the memory keeps the hand's figure), or - never set - its own default, as before. The caller applies it (applyChannelBandwidth).
+void Engine::takeModePassband(int index) {
+    rx().bandwidthIndex_ = kModeDefaultBw[index];
+    rx().vfoBandwidthHz_ = kBwHz[rx().bandwidthIndex_];
+    const double kept = modePassbandHz_[static_cast<std::size_t>(index)];
+    if (kept > 0.0) {
+        rx().vfoBandwidthHz_ = std::max(kVfoBwMinHz, std::min(kept, kVfoBwMaxChanFrac * rx().pipeline_.channelRateHz()));
+        rx().bandwidthIndex_ = bandwidthStepIndex(rx().vfoBandwidthHz_);
+    }
+}
+
+// A HAND set the width in force: it is this mode's from now on.
+void Engine::rememberHandPassband() { modePassbandHz_[static_cast<std::size_t>(std::clamp(rx().modeIndex_, 0, 7))] = rx().vfoBandwidthHz_; }
+
 void Engine::setModeIndex(int index) {
     if (index < 0 || index >= 8) { return; }
     commitModeIndex(index);
-    rx().bandwidthIndex_ = kModeDefaultBw[index];
-    rx().vfoBandwidthHz_ = kBwHz[rx().bandwidthIndex_];
+    takeModePassband(index);
     applyChannelBandwidth();
     // The MODE and its bandwidth - a demodulator change, not a tuning change.
     // No frequency reaches the log, here or anywhere else.
@@ -8366,6 +8379,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             rx().bandwidthIndex_ = bandwidthStepIndex(rx().vfoBandwidthHz_);
             if (rx().vfoBandwidthHz_ != bwBefore) { logBandwidthChange("remote request"); }
             if (rx().vfoBandwidthHz_ != c.num[0]) { res.flags |= FOXAPI_RESULT_CLAMPED; }
+            if (c.ival[0] != FOXAPP_BANDWIDTH_RECALLED) { rememberHandPassband(); }
             res.applied[0] = rx().vfoBandwidthHz_;
             return res;
         }
@@ -8375,6 +8389,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                 return refuse(FOXAPI_OUT_OF_RANGE, "no such bandwidth step");
             }
             setBandwidthIndex(static_cast<int>(c.ival[0]));
+            rememberHandPassband();
             res.applied[0] = rx().vfoBandwidthHz_;
             return res;
         case FOXAPP_OP_BANDWIDTH_DRAG_END:
@@ -8392,6 +8407,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             rx().vfoBandwidthHz_ = std::max(kVfoBwMinHz, std::min(c.num[0], bwHi));
             applyChannelBandwidth();
             if (rx().vfoBandwidthHz_ != dragBefore) { rx().vfoBandwidthDragged_ = true; }   // logged once, when the drag settles (BANDWIDTH_DRAG_END)
+            rememberHandPassband();
             if (rx().vfoBandwidthHz_ != c.num[0]) { res.flags |= FOXAPI_RESULT_CLAMPED; }
             res.applied[0] = rx().vfoBandwidthHz_;
             return res;
@@ -8627,6 +8643,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             applyChannelBandwidth();
             rxs.bandwidthIndex_ = bandwidthStepIndex(rxs.vfoBandwidthHz_);
             if (rxs.vfoBandwidthHz_ != before) { logBandwidthChange("FM width preset"); }
+            rememberHandPassband();   // (this radio's: the command's scope)
             if (rxs.vfoBandwidthHz_ != want) { res.flags |= FOXAPI_RESULT_CLAMPED; }
             res.applied[0] = rxs.vfoBandwidthHz_;
             return res;
@@ -10925,6 +10942,11 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
     rx().autoNotch_ = cfg.autoNotch;
     rx().pipeline_.setAutoNotchEnabled(rx().autoNotch_);
     bandModeFollow_ = cfg.bandPlanFollowMode;
+    // The passband set by hand, per mode (lane E18). The width in force is cfg.bandwidthHz, restored with the mode as it always was.
+    for (std::size_t i = 0; i < modePassbandHz_.size(); ++i) {
+        const auto kept = cfg.modePassbandHz.find(kModeNames[i]);
+        modePassbandHz_[i] = kept == cfg.modePassbandHz.end() ? 0.0 : kept->second;
+    }
     // applyConfig runs AFTER the startup loadBandPlan(), so a restored
     // selection that differs from the default has to re-load or the user's
     // chosen region silently reverts to "world" on every launch. Guarded on
@@ -11533,6 +11555,10 @@ void Engine::fillConfig(cascade::core::AppConfig& cfg) {
     cfg.notchQ = static_cast<double>(rx().notchQ_);
     cfg.autoNotch = rx().autoNotch_;
     cfg.bandPlanFollowMode = bandModeFollow_;
+    cfg.modePassbandHz = {};   // the passband set by hand, per mode (lane E18): only the modes a hand has set
+    for (std::size_t i = 0; i < modePassbandHz_.size(); ++i) {
+        if (modePassbandHz_[i] > 0.0) { cfg.modePassbandHz[kModeNames[i]] = modePassbandHz_[i]; }
+    }
     cfg.bandPlanSelection = bandPlanSelection_;
     cfg.transmitOpen = transmitOpen_;
     cfg.transmitMode = transmitModeIndex_;

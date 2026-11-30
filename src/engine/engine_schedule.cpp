@@ -311,6 +311,7 @@ void Engine::scheduleStopRun(std::uint32_t id, const std::string& why, bool earl
             if (rt.bandwidthChanged) {
                 FoxCommand w = mk(FOXAPI_OP_SET_BANDWIDTH, radio);
                 w.num[0] = rt.prevBandwidth;
+                w.ival[0] = FOXAPP_BANDWIDTH_RECALLED;   // (a job's, not a hand's: the passband per mode is left alone)
                 (void)applyCommand(w);
             }
         }
@@ -381,6 +382,7 @@ void Engine::scheduleBegin(std::uint32_t id, std::int64_t occurrence, std::int64
         if (e.bandwidthHz > 0.0) {
             FoxCommand b = mk(FOXAPI_OP_SET_BANDWIDTH, radio);
             b.num[0] = e.bandwidthHz;
+            b.ival[0] = FOXAPP_BANDWIDTH_RECALLED;
             const FoxCommandResult br = applyCommand(b);
             if (br.status < 0) { fail(std::string("could not set the bandwidth: ") + br.message); return; }
             rt.bandwidthChanged = true;
