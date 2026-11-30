@@ -138,6 +138,8 @@ AppConfig seedConfig() {
     c.updateCheckEnabled = false;
     c.mainView = "receiver";
     c.interfaceScale = "100";
+    // the Slint window's remembered spectrum and waterfall choices: both windows must give the text back as it was (the classic one carries it unread)
+    c.screenLook = "trace=3;map=7;speed=2;stamps=1;shape=1;peaks=1;step=6250;zoom=band:Seed band";
     c.uiTheme = "night";
     c.volume = 0.37f;
     c.stereoEnabled = true;

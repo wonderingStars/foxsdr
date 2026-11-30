@@ -786,6 +786,13 @@ struct AppConfig {
     // malformed entry is skipped and every value is clamped). The ImGui window neither reads nor writes it; it keeps what it finds.
     std::string view3d;
 
+    // WHAT THE SLINT WINDOW REMEMBERS OF ITS SPECTRUM AND WATERFALL CHOICES (a tester, 0.99.117: lost at every restart): the trace mode, the colour map, the waterfall's speed,
+    // its time stamps, the trace's shape, the peak labels, the Tune step and the band zoom, as one text (src/slint/screenlook_logic.hpp reads and writes it, leniently). A key of
+    // its own, not an entry in view3d, which is dropped whole past 2,048 bytes. The ImGui window neither reads nor writes it; it keeps what it finds. (The RANGE Automatic /
+    // Manual switch is waterfallRangeMode, above, which both windows share; the ImGui window's own trace setting is spectrumTraceMode, which has no word for two of the Slint
+    // window's five modes.)
+    std::string screenLook;
+
     // HOW a trail is drawn, not whether: 0 = line, 1 = ribbon. An integer with
     // named values rather than a bool, because a third style costs one entry
     // here instead of a second flag that can contradict the first - two bools

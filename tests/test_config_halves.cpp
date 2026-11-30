@@ -265,6 +265,7 @@ AppConfig populated() {
     c.spectrumTraceMode = "peak";
     c.spectrumAverageMs = 250;
     c.view3d = "waterfall:on=1,az=-30.00,el=50.00,zoom=2.00,o0=2";
+    c.screenLook = "trace=2;map=11;speed=3;stamps=1;shape=2;peaks=2;step=25000;zoom=near:200000";
     c.mapTrailStyle = 1;
     c.aircraftIconPx = 64;
     c.mapTrailWidthPx = 6;

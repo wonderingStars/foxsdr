@@ -43,6 +43,8 @@ list(APPEND foxsdr_slint_sources radio_mix_logic.cpp radio_mix_publish.cpp)
 list(APPEND foxsdr_slint_sources link_logic.cpp workspace_prefs.cpp)
 # LANE S1 (docs/multi-radio-records/screen-s1.md): one-click layouts, the waterfall as a file, the names of plugin marks decluttered
 list(APPEND foxsdr_slint_sources layouts_prefs.cpp export_logic.cpp mark_layout.cpp)
+# What the screen remembers of the spectrum and waterfall choices across a restart (screenlook_logic: pure)
+list(APPEND foxsdr_slint_sources screenlook_logic.cpp)
 # LANE B (docs/multi-radio-records/screen-b.md): the spectrum and waterfall extras (colour maps, line rate, stamps, peaks, A/B, SNR, tracker, history)
 list(APPEND foxsdr_slint_sources spectrum_extras.cpp scope_analysis.cpp)
 list(APPEND foxsdr_slint_sources globe_scene.cpp solar_ephemeris.cpp globe_logic.cpp globe_draw.cpp globe_compositor.cpp globe_publish.cpp)
@@ -299,6 +301,20 @@ if(TARGET cascade)
 endif()
 add_test(NAME test_slint_config_roundtrip COMMAND test_slint_config_roundtrip)
 set_tests_properties(test_slint_config_roundtrip PROPERTIES LABELS "gui" FIXTURES_REQUIRED gui_desktop TIMEOUT 600)
+
+# WHAT THE SCREEN REMEMBERS (a tester, 0.99.117: settings lost at every restart; src/slint/tests/drive_screenlook_run.cpp): foxsdr-slint bounded on one scratch profile several times over -
+# the Display choices, the Tune step and the RANGE switch are made through their own controls, and a new run reads them back. A window is opened: the GUI gate's label, hidden desktop.
+add_executable(test_slint_screenlook_run tests/drive_screenlook_run.cpp)
+target_compile_features(test_slint_screenlook_run PRIVATE cxx_std_20)
+target_link_libraries(test_slint_screenlook_run PRIVATE cascade_engine)
+target_include_directories(test_slint_screenlook_run PRIVATE
+    "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/tests"
+    "${CMAKE_SOURCE_DIR}/third_party/foxsdr_api")
+target_compile_definitions(test_slint_screenlook_run PRIVATE FOXSDR_SLINT_EXE="$<TARGET_FILE:foxsdr-slint>")
+add_dependencies(test_slint_screenlook_run foxsdr-slint)
+add_test(NAME test_slint_screenlook_run COMMAND test_slint_screenlook_run)
+set_tests_properties(test_slint_screenlook_run PROPERTIES LABELS "gui" FIXTURES_REQUIRED gui_desktop TIMEOUT 600)
 
 # THE RETUNE DRIVE (2026-11-09, a tester's band switch; src/slint/tests/drive_retune_run.cpp): spawns foxsdr-slint bounded on a
 # scratch profile with FOXSDR_SLINT_RETUNE_PROBE and reads its summary line - a zoomed picture follows a typed retune into another
