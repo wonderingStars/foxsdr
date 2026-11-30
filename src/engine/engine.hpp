@@ -1005,6 +1005,10 @@ private:
     // retuneSourceHz.
     void applyRetuneNow(double centerHz, bool isPluginPreset = false);
     void finishRetune(double centerHz, bool isPluginPreset, bool applied, double rateBeforeHz, const std::string& errBefore);
+    // THE CENTRE THE USER HAS ASKED FOR (AIR): the source's readback, except while a retune is on the radio's lane (SDRplay), when it is the frequency that retune
+    // is going to. At 0.99.117 a tune was over before anything else happened, so the two were one figure: what is saved, what a step starts from and what the next
+    // radio is given all read this.
+    double askedCentreHz();
     // CF3: what a command's answer says when the radio refuses; the gain control back on the radio's own figure; what follows an accepted gain write.
     static void refuseResult(FoxCommandResult& r, std::int32_t status, const char* why);
     void showDeviceGain(const std::string& stage);

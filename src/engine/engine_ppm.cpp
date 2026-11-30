@@ -102,6 +102,7 @@ void Engine::retuneForCorrection(double airHz) {
     RadioCall rc;
     rc.key = "frequency";
     rc.what = "retune";
+    rx().tuneAskedHz_ = airHz;
     rc.call = [line, airHz](cascade::source::DeviceSource&) { return line->activeSource().setCenterFrequencyHz(airHz); };
     (void)radioCall(std::move(rc));
 }

@@ -2356,7 +2356,7 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
         // the user on a frequency they did not choose. The readback is the
         // authority - a device may clamp to its range or land on a nearby
         // tuning step. (An unreachable one has the converter's sentence.)
-        const double landed = rx().pipeline_.activeSource().centerFrequencyHz();
+        const double landed = askedCentreHz();  // (an SDRplay radio still answering has not missed it: noteTuneRefused says so if it then does)
         if (cascade::core::airReachable(rx().pipeline_.converter(), keepHz) &&
             std::fabs(landed - keepHz) > 1000.0) {
             char buf[128];
@@ -3829,7 +3829,7 @@ void Engine::setVfoToAbsoluteHz(double wantAbsHz, bool snap) {
         const double s = kModeSnapHz[rx().modeIndex_];
         wantAbsHz = std::round(wantAbsHz / s) * s;
     }
-    double off = wantAbsHz - rx().pipeline_.activeSource().centerFrequencyHz();
+    double off = wantAbsHz - askedCentreHz();
     // Keep the whole band inside the baseband +/- inputRate/2, exactly as the
     // drag path does — clicking near the panel edge must not park the filter
     // half outside the spectrum we actually receive. The same limit a sound
@@ -7383,7 +7383,7 @@ void Engine::tuneAbsoluteHz(double absHz, bool isPluginPreset) {
     // CENTRE TUNING (engine serial lane A, row T4; Receiver::ctun_): with it ON a tune that lands inside the span the radio is already showing moves the VFO and leaves the radio's centre (and so the
     // spectrum and waterfall) where they are; one that lands outside it moves the centre, as it always did, and keeps the offset. OFF is the old rule: the offset is kept and the centre follows.
     if (rx().ctun_ && !isPluginPreset) {
-        const double centre = rx().pipeline_.activeSource().centerFrequencyHz();
+        const double centre = askedCentreHz();
         const double rate = rx().pipeline_.inputRateHz();
         const double off = absHz - centre;
         if (rate > 0.0 && std::fabs(off) + 0.5 * rx().vfoBandwidthHz_ <= 0.45 * rate) {
@@ -7498,6 +7498,7 @@ void Engine::applyRetuneNow(double centerHz, bool isPluginPreset) {
     RadioCall rc;
     rc.key = "frequency";
     rc.what = "retune";
+    rx().tuneAskedHz_ = centerHz;
     rc.call = [line, centerHz](cascade::source::DeviceSource&) { return line->activeSource().setCenterFrequencyHz(centerHz); };
     rc.done = [this, centerHz, isPluginPreset, rateBeforeHz, errBefore](bool applied, const std::string&, bool driverSaid) {
         // A refusal the driver already said is not said again (noteTuneRefused, on this thread's count).
@@ -7676,8 +7677,14 @@ void Engine::noteTuneMismatch(double requestHz, double answeredHz, bool isPlugin
                             atEdge ? "at the edge of its range" : "not at a range edge", ppm);
 }
 
+double Engine::askedCentreHz() {
+    if (rx().radioOps_.holds("frequency")) { return rx().tuneAskedHz_; }
+    return rx().pipeline_.activeSource().centerFrequencyHz();
+}
+
+// WHERE THE RECEIVER IS TUNED: a step, the scanner's own check and the band a tune leaves all start here, so a retune still with the radio counts as made.
 double Engine::currentAbsoluteHz() {
-    return rx().pipeline_.activeSource().centerFrequencyHz() + rx().pipeline_.vfoOffsetHz();
+    return askedCentreHz() + rx().pipeline_.vfoOffsetHz();
 }
 
 // THE BAND PLAN'S MODE FOLLOWS A BAND SWITCH (a beta tester, an HF operator, 2026-11-09: "when switching bands the LSB/USB mode should
@@ -8361,7 +8368,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             // The GUI's own absolute-tune path, so the RDS/stereo decoders are
             // told to forget the old station.
             retuneSourceHz(c.num[0]);
-            res.applied[0] = rx().pipeline_.activeSource().centerFrequencyHz();
+            res.applied[0] = askedCentreHz();
             return res;
         case FOXAPI_OP_SET_FREQUENCY:
             // The counter's rule: the VFO offset kept, the centre follows. A
@@ -11554,7 +11561,7 @@ void Engine::fillConfig(cascade::core::AppConfig& cfg) {
     cfg.soundCard = cascade::gui::soundCardToConfig(cascade::gui::soundCardToSave(
         rx().sourceKind_, soundCardLive_, patchMainKeep_.valid && patchMainKeep_.kind == "soundcard",
         patchMainKeep_.card, rx().restoreKeep_.kind == "soundcard", soundCardRemembered_, soundCard_));
-    cfg.centerHz = rx().pipeline_.activeSource().centerFrequencyHz();
+    cfg.centerHz = askedCentreHz();  // (a retune a quit will never send is still the frequency the user left the radio on)
     cfg.mode = kModeNames[rx().modeIndex_];
     cfg.bandwidthHz = rx().vfoBandwidthHz_;
     cfg.squelchDb = rx().squelchDb_;

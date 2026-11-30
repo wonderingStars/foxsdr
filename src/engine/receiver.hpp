@@ -220,6 +220,8 @@ struct Receiver {
     cascade::core::RetuneCoalescer retuneCoalescer_{50.0};
     // This radio's settings, off the control thread (CF3, engine/engine_radio_ops.cpp). It is abandoned before the radio it calls into is closed.
     cascade::core::RadioOpLane radioOps_;
+    // The AIR frequency of the newest retune given to that lane; it means something only while the lane still holds a "frequency" call (Engine::askedCentreHz).
+    double tuneAskedHz_ = 0.0;
     // THE SLOW-OPEN BANNER (CF3): the pending open's driver and arguments, when it began, when it is next called slow, and what the user chose.
     std::string openKind_;
     std::string openArgs_;

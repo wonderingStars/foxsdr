@@ -75,7 +75,7 @@ SavedRadio Engine::savedRadioOf(std::size_t slot) {
     r.sampleRateHz = (device || file) ? src.sampleRateHz : 0.0;
     r.antenna = rx().deviceAntenna_;
     r.toneHz = rx().testToneOffsetHz_;
-    r.centerHz = rx().pipeline_.activeSource().centerFrequencyHz();
+    r.centerHz = askedCentreHz();
     r.mode = kModeNames[rx().modeIndex_];
     r.bandwidthHz = rx().vfoBandwidthHz_;
     r.vfoOffsetHz = rx().pipeline_.vfoOffsetHz();

@@ -259,6 +259,18 @@ struct AppWindowTestAccess {
     static bool laneBusy(AppWindow& a) { return passseam::read<bool>(eng(a), [&] { return eng(a).rx().radioOps_.busy(); }); }
     static void retune(AppWindow& a, double hz) { passseam::on(eng(a), [&] { eng(a).applyRetuneNow(hz); }); }
     static std::string laneState(AppWindow& a) { return passseam::read<std::string>(eng(a), [&] { return eng(a).rx().radioOps_.describe(); }); }
+    // The settings as the final save at quit takes them (EngineService::saveNow: publish, then the snapshot).
+    static double savedCentre(AppWindow& a) {
+        double hz = 0.0;
+        passseam::on(eng(a), [&] {
+            eng(a).publishConfig();
+            hz = eng(a).configSnapshot().centerHz;
+        });
+        return hz;
+    }
+    static double radioCentre(AppWindow& a) {
+        return passseam::read<double>(eng(a), [&] { return eng(a).rx().pipeline_.activeSource().centerFrequencyHz(); });
+    }
     static bool openingSlot(AppWindow& a, int radio) {
         return passseam::read<bool>(eng(a), [&] {
             const auto& r = eng(a).receivers_[static_cast<std::size_t>(radio - 1)];
@@ -466,6 +478,88 @@ void sdrPlayCases(AppWindow& app, fakesdrplay::FakeSdrPlayApi& fake, const std::
         CHECK(g_made.load() == madeBefore + 1);
         CHECK(Access::deviceArgs(app) == kArgs);
     }
+}
+
+// WHAT THE USER ASKED FOR WHILE THE SDRPLAY RADIO IS SLOW. At 0.99.117 a tune was over before anything else could happen, so what the radio read back was what
+// the user had asked for. On the lane the readback is the OLD frequency until the retune has been answered: the settings saved at quit, the next step of a tuning
+// wheel and the radio chosen next must all start from what was asked, not from that.
+void sdrPlayAskedCases(AppWindow& app, fakesdrplay::FakeSdrPlayApi& fake, const std::string& stage) {
+    std::printf("  what was asked while the radio is slow: saved, stepped from and carried\n");
+    CHECK(settled(app, 10000));
+    Access::retune(app, 104.0e6);
+    CHECK(settled(app, 10000));
+    CHECK(std::fabs(Access::radioCentre(app) - 104.0e6) < 1.0);
+
+    // A retune waiting behind a call that is out: the final save at quit must hold it, because a quit now never sends it.
+    fake.updateDelayMs.store(700);
+    CHECK(Access::onePassMs(app, gainDrag(stage, 1, -29.0)) < 1000);
+    Access::retune(app, 105.2e6);
+    double saved = Access::savedCentre(app);
+    std::printf("    queued retune to 105.2 MHz: saved %.4f MHz, the radio still on %.4f MHz\n", saved / 1e6, Access::radioCentre(app) / 1e6);
+    CHECK(std::fabs(saved - 105.2e6) < 1.0);
+    fake.updateDelayMs.store(0);
+    CHECK(settled(app, 10000));
+    CHECK(std::fabs(Access::radioCentre(app) - 105.2e6) < 1.0);
+    CHECK(std::fabs(Access::savedCentre(app) - 105.2e6) < 1.0);
+
+    // A retune that is itself out.
+    fake.updateDelayMs.store(700);
+    Access::retune(app, 106.3e6);
+    saved = Access::savedCentre(app);
+    std::printf("    retune to 106.3 MHz still out: saved %.4f MHz\n", saved / 1e6);
+    CHECK(std::fabs(saved - 106.3e6) < 1.0);
+    fake.updateDelayMs.store(0);
+    CHECK(settled(app, 10000));
+
+    // Two steps of the tuning wheel while the first is still out: each from where the one before it was going.
+    const double base = Access::radioCentre(app);
+    fake.updateDelayMs.store(900);
+    const FoxCommand up = cmd::makeNumInt(FOXAPI_OP_STEP_TUNE, 100000.0, 1);
+    CHECK(Access::apply(app, up).status == FOXAPI_OK);
+    std::this_thread::sleep_for(Ms(120));  // (past the 50 ms the retune pacing holds a burst for)
+    CHECK(Access::apply(app, up).status == FOXAPI_OK);
+    fake.updateDelayMs.store(0);
+    CHECK(settled(app, 10000));
+    pumpFor(app, 200);
+    CHECK(settled(app, 10000));
+    std::printf("    two 100 kHz steps while slow: moved %.1f kHz\n", (Access::radioCentre(app) - base) / 1e3);
+    CHECK(std::fabs(Access::radioCentre(app) - (base + 200000.0)) < 1.0);
+
+    // A retune the radio refuses, and one the user cancels, are not what is saved afterwards: the radio's own figure is.
+    fake.updateDelayMs.store(700);
+    CHECK(Access::onePassMs(app, gainDrag(stage, 1, -28.0)) < 1000);
+    const double kept = Access::radioCentre(app);
+    Access::retune(app, 3.0e9);  // outside the RSP's range
+    fake.updateDelayMs.store(0);
+    CHECK(settled(app, 10000));
+    CHECK(std::fabs(Access::savedCentre(app) - kept) < 1.0);
+
+    fake.updateDelayMs.store(4500);
+    const auto t0 = std::chrono::steady_clock::now();
+    Access::retune(app, 107.1e6);  // itself out when it is cancelled
+    fake.updateDelayMs.store(0);
+    Access::Slow s;
+    long long at = 0;
+    CHECK(waitBanner(app, t0, 6000, s, at));
+    CHECK(choice(app, 1, FOXAPP_RADIO_SLOW_CANCEL, s.serial) == FOXAPI_OK);
+    CHECK(std::fabs(Access::savedCentre(app) - kept) < 1.0);
+    CHECK(settled(app, 12000));
+    CHECK(std::fabs(Access::radioCentre(app) - kept) < 1.0);
+
+    // Another radio chosen with the retune still waiting: it is given the frequency asked for.
+    fake.updateDelayMs.store(700);
+    CHECK(Access::onePassMs(app, gainDrag(stage, 1, -26.5)) < 1000);
+    Access::retune(app, 108.4e6);
+    fake.updateDelayMs.store(0);
+    Access::choose(app, engine_api_test::kFakeRadioArgs);
+    CHECK(Access::waitOpen(app));
+    std::printf("    the next radio, chosen with a retune to 108.4 MHz waiting: %.4f MHz\n", Access::radioCentre(app) / 1e6);
+    CHECK(std::fabs(Access::radioCentre(app) - 108.4e6) < 1.0);
+    pumpFor(app, 1500);  // the SDRplay call comes back and that radio is released
+    Access::choose(app, kArgs);
+    CHECK(Access::waitOpen(app));
+    (void)Access::apply(app, cmd::makeInt(FOXAPI_OP_RUN, 1));
+    std::this_thread::sleep_for(Ms(300));
 }
 
 // THE PATH THAT SHIPS, left while a call is inside it: another source chosen with an SDRplay setting still on the lane. The pass waits only what the radio's stop
@@ -733,6 +827,7 @@ int main() {
         sdrPlayCases(app, fake, stage);
         (void)Access::apply(app, cmd::makeInt(FOXAPI_OP_RUN, 1));  // (the radio reopened after the restart is running again for the next case)
         std::this_thread::sleep_for(Ms(300));
+        sdrPlayAskedCases(app, fake, stage);
         sdrPlayLeftCases(app, fake, stage);
         otherRadioCases(app);
 

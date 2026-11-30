@@ -113,6 +113,14 @@ public:
     void poll();
 
     bool busy() const { return running_ != nullptr; }
+    // Is a call with this key still going to change the radio: waiting in the queue, or in flight and neither cancelled nor being undone?
+    bool holds(const std::string& key) const {
+        if (running_ != nullptr && !running_->cancelled && !running_->undoing && running_->op.key == key) { return true; }
+        for (const Op& q : queue_) {
+            if (q.key == key) { return true; }
+        }
+        return false;
+    }
     std::size_t queued() const { return queue_.size(); }
     // The banner's state: set while the call in flight is past its limit.
     bool slow(Slow& out) const;

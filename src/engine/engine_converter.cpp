@@ -135,6 +135,7 @@ std::optional<double> Engine::carriedAirCentre() {
     // was never tuned reads 0 Hz. The AIR figure is what is carried, and it
     // may be below 0 Hz (a VLF station with the VFO parked up, through an
     // up-converter) - which is a frequency, not the absence of one.
+    if (rx().radioOps_.holds("frequency")) { return askedCentreHz(); }  // (a retune still with the radio is what the next one is given)
     if (!(rx().pipeline_.rawSource().centerFrequencyHz() > 0.0)) { return std::nullopt; }
     return rx().pipeline_.activeSource().centerFrequencyHz();
 }
