@@ -639,9 +639,19 @@ export component MainWindow inherits Window {
                     RailKey { icon: @image-url("icons/extend.svg"); caption: @tr("EXTEND"); hint: "F4"; on: root.bank-index == 3; tooltip: @tr("EXTEND  (F4)"); clicked => { root.bank-selected(3); } }
                     RailKey { icon: @image-url("icons/system.svg"); caption: @tr("SYSTEM"); hint: "F5"; on: root.bank-index == 4; tooltip: @tr("SYSTEM  (F5)"); clicked => { root.bank-selected(4); } }
                     Rectangle { vertical-stretch: 1; }
-                    RailKey { icon: root.rail-folded ? @image-url("icons/unfold.svg") : @image-url("icons/fold.svg"); caption: root.rail-folded ? @tr("SHOW") : @tr("FOLD"); hint: "";
-                        tooltip: root.rail-folded ? @tr("Show the Function Select panel") : @tr("Fold the Function Select panel away to give the main view its width");
-                        clicked => { root.rail-folded = !root.rail-folded; } }
+                    // AN UPDATE THAT IS WAITING IS STILL SEEN WHEN THE PANEL IS FOLDED (0.99.118): the update card is in the sections panel, whose width is then 0,
+                    // so this key wears the update's mark, its tip is the card's headline, and its press opens the panel with the card in view. It is the SHOW key
+                    // and not another one: the smallest window (640 px) has no room for an eighth. It presses nothing on the card.
+                    RailKey {
+                        property <bool> update-waiting: root.rail-folded && root.update-shown;
+                        icon: self.update-waiting ? @image-url("icons/update.svg") : root.rail-folded ? @image-url("icons/unfold.svg") : @image-url("icons/fold.svg");
+                        caption: self.update-waiting ? @tr("UPDATE") : root.rail-folded ? @tr("SHOW") : @tr("FOLD"); hint: "";
+                        tooltip: self.update-waiting ? root.update-headline : root.rail-folded ? @tr("Show the Function Select panel") : @tr("Fold the Function Select panel away to give the main view its width");
+                        alert: self.update-waiting; alert-critical: self.update-waiting && root.update-critical;
+                        clicked => {
+                            if (self.update-waiting) { sections-list.viewport-y = 0px; }   // the card is at the head of the list
+                            root.rail-folded = !root.rail-folded;
+                        } }
                 }
             }
 
@@ -659,7 +669,7 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    Flickable { vertical-stretch: 1; viewport-height: list.preferred-height;
+                    sections-list := Flickable { vertical-stretch: 1; viewport-height: list.preferred-height;
                         list := VerticalLayout { spacing: 0px; alignment: start;
                             FaultCards { }   // window gaps lane 1: a plugin the last run's unclean end left out, above everything else the rail has to say
                             if root.team-message-shown : Rectangle { height: team.preferred-height + 10px;

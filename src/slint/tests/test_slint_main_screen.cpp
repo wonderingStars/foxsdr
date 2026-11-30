@@ -399,6 +399,91 @@ int main() {
     CHECK(g.near(100, 300, well) && g.near(200, 300, well));   // the spectrum well now starts right after the rail
     g.savePng(shotDir() + "main-screen-folded.png");
 
+    // ---- AN UPDATE THAT IS WAITING IS STILL SEEN WITH THE RAIL FOLDED (0.99.118) ----
+    // The update card lives in the sections panel, whose width is 0 when the rail is folded. The folded rail's foot key (SHOW) then wears the update mark, in
+    // the warning chip's colours (the critical one's for a critical update); pressing it opens the panel with the card in view. It presses nothing on the card:
+    // Download and Install stay two presses of the card's own key.
+    {
+        int downloads = 0, dismissals = 0;
+        ui->on_update_primary_clicked([&] { ++downloads; });
+        ui->on_update_dismissed([&] { ++dismissals; });
+        const Rgb warnGround = rgb(0x3a2a0e), criticalGround = rgb(0x3a1d1d);   // Theme.chip-warn-bg, Theme.chip-err-bg (Workbench)
+        // pixels of a ground in the foot key's square (the rail is 64 wide; the key is the 56 px square round (32, 836))
+        const auto footPixels = [&](const Frame& fr, const Rgb& ground) { return fr.countNear(4, 808, 60, 864, ground, 3); };
+        CHECK(ui->get_rail_folded() && ui->get_update_shown());
+        Frame waiting = renderAt(W, H);
+        CHECKV(footPixels(waiting, warnGround) > 1200, "the mark on the folded rail: %d warn-ground pixels", footPixels(waiting, warnGround));
+        waiting.savePng(shotDir() + "main-screen-folded-update.png");
+        ui->set_update_critical(true);
+        const Frame urgent = renderAt(W, H);
+        CHECKV(footPixels(urgent, criticalGround) > 1200, "a critical update's mark: %d critical-ground pixels", footPixels(urgent, criticalGround));
+        ui->set_update_critical(false);
+        // nothing waiting: the foot key is the plain SHOW key again
+        ui->set_update_shown(false);
+        const Frame quiet = renderAt(W, H);
+        CHECKV(footPixels(quiet, warnGround) == 0 && footPixels(quiet, criticalGround) == 0, "no update, no mark: %d / %d", footPixels(quiet, warnGround), footPixels(quiet, criticalGround));
+
+        // THE PRESS: open the panel first with a card tall enough that the list scrolls, scroll it out of sight, fold, and press the mark
+        ui->set_update_shown(true);
+        std::vector<slint::SharedString> lines;
+        for (int i = 0; i < 90; ++i) { lines.push_back(ss("a line of what the update fixes")); }
+        ui->set_update_notes(model<slint::SharedString>(lines));
+        ui->set_rail_folded(false);
+        settle(std::chrono::milliseconds(300));
+        renderAt(W, H);
+        settle(std::chrono::milliseconds(300));
+        const Frame atTop = renderAt(W, H);
+        // the panel's list, under its 40 px heading
+        const auto panelDiffers = [&](const Frame& a, const Frame& b) {
+            int differ = 0;
+            for (int y = 190; y < 780; y += 3) {
+                for (int x = 70; x < 356; x += 3) {
+                    if (hex(a.at(x, y)) != hex(b.at(x, y))) { ++differ; }
+                }
+            }
+            return differ;
+        };
+        for (int i = 0; i < 40; ++i) { scroll(ui->window(), 200.f, 500.f, 0.f, -400.f); }
+        settle(std::chrono::milliseconds(600));
+        renderAt(W, H);
+        settle(std::chrono::milliseconds(600));
+        const Frame scrolled = renderAt(W, H);
+        CHECKV(panelDiffers(atTop, scrolled) > 200, "the list did not scroll: %d sample points differ", panelDiffers(atTop, scrolled));   // the check below means nothing otherwise
+        ui->set_rail_folded(true);
+        settle(std::chrono::milliseconds(300));
+        renderAt(W, H);
+        settle(std::chrono::milliseconds(300));
+        waiting = renderAt(W, H);
+        CHECK(footPixels(waiting, warnGround) > 1200);
+        click(ui->window(), 32, 836);                       // the mark
+        settle(std::chrono::milliseconds(600));
+        renderAt(W, H);
+        settle(std::chrono::milliseconds(600));
+        const Frame opened = renderAt(W, H);
+        CHECK(!ui->get_rail_folded());
+        CHECKV(panelDiffers(atTop, opened) == 0, "the card is not back at the top: %d sample points differ", panelDiffers(atTop, opened));
+        CHECK(downloads == 0 && dismissals == 0);           // opening the card presses nothing on it
+        CHECKV(footPixels(opened, warnGround) == 0, "with the panel open the key is FOLD, not a mark: %d", footPixels(opened, warnGround));
+        opened.savePng(shotDir() + "main-screen-update-opened.png");
+
+        // THE SMALLEST WINDOW (host_logic.hpp kMinWindowW x kMinWindowH): the mark is on screen, above the status bar
+        ui->set_update_notes(model<slint::SharedString>(std::vector<slint::SharedString>{}));
+        ui->set_rail_folded(true);
+        settle(std::chrono::milliseconds(300));
+        renderAt(1024, 640);
+        settle(std::chrono::milliseconds(300));
+        const Frame small = renderAt(1024, 640);
+        const int onScreen = small.countNear(4, 150, 60, 640 - 28, warnGround, 3);
+        small.savePng(shotDir() + "main-screen-folded-update-1024x640.png");
+        CHECKV(onScreen > 1200, "the mark in a 1024 x 640 window: %d warn-ground pixels above the status bar", onScreen);
+
+        // back to the state the checks below expect: folded, at the sheet's size, the plain card
+        renderAt(W, H);
+        settle(std::chrono::milliseconds(300));
+        renderAt(W, H);
+        CHECK(ui->get_rail_folded());
+    }
+
     // ---- a submenu row of the one menu opens its panel, and the panel's row is a pick (drive fixes 1, L229: the waterfall menu's "Clear all markers" would not open) ----
     {
         int subAsked = -1, picked = -1;

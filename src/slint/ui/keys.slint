@@ -316,16 +316,20 @@ export component RailKey inherits Rectangle {
     in property <bool> on;
     in property <bool> enabled: true;
     in property <string> tooltip;
+    in property <bool> alert;              // the key is a MARK that something is waiting: it sits on the warning chip's ground (0.99.118: an update, on the folded rail)
+    in property <bool> alert-critical;     // ...on the critical chip's instead
     callback clicked();
     out property <bool> has-focus: fs.has-focus;
 
     property <bool> hot: area.has-hover && root.enabled;
-    property <color> ink: !root.enabled ? Theme.key-disabled-fg : root.on ? Theme.accent : Theme.muted;
+    property <color> ink: !root.enabled ? Theme.key-disabled-fg : root.alert ? (root.alert-critical ? Theme.chip-err-fg : Theme.chip-warn-fg) : root.on ? Theme.accent : Theme.muted;
 
     width: Theme.rail-key;
     height: Theme.rail-key;
     border-radius: Theme.radius-panel;
-    background: root.on && root.enabled ? Theme.menu : root.hot ? Theme.panel : transparent;
+    background: root.alert && root.enabled ? (root.alert-critical ? Theme.chip-err-bg : Theme.chip-warn-bg) : root.on && root.enabled ? Theme.menu : root.hot ? Theme.panel : transparent;
+    border-width: root.alert ? Theme.hairline : 0px;
+    border-color: root.alert-critical ? Theme.chip-err-line : Theme.chip-warn-line;
 
     forward-focus: fs;
     accessible-role: button;
