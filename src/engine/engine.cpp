@@ -5,6 +5,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "engine/engine.hpp"
+#include "engine/slow_pass_step.hpp"
 #include "engine/wire_a.hpp"   // wire-a
 #include "core/companion_programs.hpp"   // companion applications shelf
 #include "core/raw_file_id.hpp"
@@ -12146,37 +12147,55 @@ void Engine::pumpSourceHousekeeping() {
 }
 
 void Engine::pumpWorkers() {
+    // EACH IS TIMED BY NAME (engine/slow_pass_step.hpp, lane E6): "the workers step took 5 s" would not say which of these it was.
+    PassStepTimer timed("workers, ", "");
+    timed.next("source housekeeping");
     pumpSourceHousekeeping();
     // A recording's file that finished opening on its worker is armed here, and one that finished closing releases the Record pressed behind
     // it (pollRecordStarts).
+    timed.next("record starts");
     pollRecordStarts(clockS());
     // ...and the disk's workers: an I/Q file's open, a frequency list's export, the patch Radio's recordings list (stub campaign B19).
+    timed.next("disk jobs");
     pollDiskJobs();
+    timed.next("source open or scan");
     pollSourceAsync();
     // ...and the transmit radio's open, which runs its network connect on a worker (freeze diagnosis P2).
+    timed.next("transmit open");
     pollTransmitOpen();
     // ...and a sound card's list or open, the same way (app_window_soundcard.cpp).
+    timed.next("sound card");
     pollSoundCard();
     // ...and, once per frame, the one automatic reopen a radio whose driver
     // faulted gets (0.90.1). After the poll above, so a reopen that just
     // resolved is seen before this asks whether another is due.
+    timed.next("driver recovery");
     pollSoapyRecovery();
     // ...and the saved radio that was only busy at start-up (0.99.92): tried again at 2, 4, 8 and 16 s after each failure. One bool read on
     // every pass with nothing armed.
+    timed.next("saved radio retry");
     pollSavedRadioRetry();
+    timed.next("hot-plug");
     pumpHotplug();   // R10: a settled burst of device arrivals / removals
+    timed.next("radio hand-off");
     pumpHandoff();   // field fix A2: another window asked for a radio, or the question about one came back
+    timed.next("ppm");
     pumpPpmAuto();   // R18
     // Release a wheel-burst retune the coalescer held back (~50 ms pacing).
+    timed.next("pending retune");
     pollPendingRetune();
+    timed.next("stereo system");
     pollStereoSystem();
     // Same contract for the catalogue fetch / plugin download.
+    timed.next("plugin transfers");
     pollPluginAsync();
     // ...and the web password's hash (stage 5a): a worker, never the pass.
+    timed.next("web servers");
     servers_.poll();
     // AFTER the poll, never before: the poll is what clears installPending_
     // when a transfer lands, and a pump that ran first would see the slot busy
     // and waste a frame on every module in the queue.
+    timed.next("plugin add-all");
     pumpAddAll();
 }
 
@@ -12513,47 +12532,54 @@ void Engine::controlPass() {
 void Engine::runPassPart(PassPart part) {
     // THE PHASE, for a freeze report about this thread (core/stall_context.hpp): one relaxed store a step, a word from a closed list.
     using cascade::core::stall::PassPhase;
-    using cascade::core::stall::setPassPhase;
+    // ...and EACH STEP IS TIMED (engine/slow_pass_step.hpp, lane E6): a step that took past the limit is named in the log as it ends, so a report taken after the stall
+    // was over still says which step it was.
+    PassStepTimer timed("the ", " step");
+    const auto enter = [&timed](PassPhase phase) {
+        cascade::core::stall::setPassPhase(phase);
+        timed.next(cascade::core::stall::passPhaseWord(phase));
+    };
     switch (part) {
         case PassPart::Front:
-            setPassPhase(PassPhase::Gps);
+            enter(PassPhase::Gps);
             pollGpsReader();
-            setPassPhase(PassPhase::Frame);
+            enter(PassPhase::Frame);
             pumpFrameBegin();
-            setPassPhase(PassPhase::Inputs);
+            enter(PassPhase::Inputs);
             pumpInputs();
-            setPassPhase(PassPhase::Remote);
+            enter(PassPhase::Remote);
             pumpRemoteControls();
-            setPassPhase(PassPhase::Plugins);
+            enter(PassPhase::Plugins);
             pumpPlugins();
-            setPassPhase(PassPhase::Patch);
+            enter(PassPhase::Patch);
             pumpPatch();
-            setPassPhase(PassPhase::Publish);
+            enter(PassPhase::Publish);
             (void)pumpPublish();
             break;
         case PassPart::Mute:
-            setPassPhase(PassPhase::Mute);
+            enter(PassPhase::Mute);
             pumpAudioMute();
             break;
         case PassPart::Back:
-            setPassPhase(PassPhase::Workers);
+            enter(PassPhase::Workers);
             pumpWorkers();
-            setPassPhase(PassPhase::Audio);
+            enter(PassPhase::Audio);
             pumpAudio();
             // THE ADDED RADIOS' OWN HOUSEKEEPING (stage 4): each under its own scope, after the first radio's.
-            setPassPhase(PassPhase::Extra);
+            enter(PassPhase::Extra);
             pumpExtraReceivers();
-            setPassPhase(PassPhase::Schedule);
+            enter(PassPhase::Schedule);
             pumpSchedule();   // (timed recordings: engine_schedule.cpp)
-            setPassPhase(PassPhase::Macros);
+            enter(PassPhase::Macros);
             pumpMacros();     // (a macro being played: engine_macros.cpp)
             forEachReceiver([this] { recplayPump(); });   // screen lane S3: rollover, clips and the replay buffer (engine_recplay.cpp)
-            setPassPhase(PassPhase::Wire);
+            enter(PassPhase::Wire);
             pumpWireB();      // (wire-b: the limit mask of every open radio: engine_wire_b.cpp)
             pumpWireC();      // wire-c (engine_wire_c.cpp)
-            setPassPhase(PassPhase::Smeter);
+            enter(PassPhase::Smeter);
             pollSmeterCal();  // (a calibration being measured: engine_smeter.cpp)
-            setPassPhase(PassPhase::Idle);
+            timed.end();
+            cascade::core::stall::setPassPhase(PassPhase::Idle);
             break;
     }
 }
@@ -12663,6 +12689,8 @@ void Engine::controlLoop(std::chrono::milliseconds period, std::chrono::millisec
                     }
                     return deadline;
                 };
+                // HOW LONG THE WAIT ITSELF TOOK is watched too (engine/slow_pass_step.hpp): no step's timing can see a pass thread that was not woken, or was not run.
+                const SteadyClock::time_point waitBegan = SteadyClock::now();
                 for (;;) {
                     waitUntil(lk, periodDeadline(), periodDone);
                     if (periodDone()) { break; }
@@ -12672,6 +12700,10 @@ void Engine::controlLoop(std::chrono::milliseconds period, std::chrono::millisec
                     // kick again lands inside the gap of that pass, and the pass stays timer-paced for as many frames as it takes the two
                     // phases to drift apart (K1 measured up to 17 timer passes after the frames began; 6.9). The frames are flowing: wait on.
                     if (periodDeadline() <= SteadyClock::now()) { break; }
+                }
+                // (past the PERIOD and the limit together: a long period is not a late wait, and a wake or a kick only ever ends the wait sooner)
+                if (const auto waited = std::chrono::duration_cast<std::chrono::milliseconds>(SteadyClock::now() - waitBegan); waited >= period + std::chrono::milliseconds(kSlowPassStepMs)) {
+                    noteSlowPassStep("the wait ", "between passes", "", static_cast<long long>(waited.count()));
                 }
                 // THE FLOOR (adopted decision 6): a wake inside it waits the rest of it out; a runPassNow's does not.
                 if (floor.count() > 0 && controlRun_.load() && !controlWakeNow_) {
