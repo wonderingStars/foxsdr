@@ -51,6 +51,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <ctime>
+#include <initializer_list>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -506,6 +507,39 @@ bool ConfigStore::restoreFromCopy(const std::string& path, const std::string& co
         return false;
     }
     return true;
+}
+
+std::string ConfigStore::describeLeftovers(const std::string& path, const std::string& pluginDir, const std::string& logDir) {
+    if (path.empty()) { return std::string(); }
+    std::error_code ec;
+    if (fs::status(fs::path(path), ec).type() != fs::file_type::not_found) { return std::string(); }   // there, or it cannot be looked at
+    if (const LookFaultHook fault = gLookFaultHook.load(); fault != nullptr && fault(path)) { return std::string(); }
+    // Names only, and never a throw: this runs at the top of start-up.
+    auto filesWith = [](const std::string& dir, std::initializer_list<const char*> endings) {
+        std::size_t n = 0;
+        if (dir.empty()) { return n; }
+        std::error_code walk;
+        for (fs::directory_iterator it(fs::path(dir), walk), end; !walk && it != end; it.increment(walk)) {
+            std::error_code one;
+            if (!it->is_regular_file(one) || one) { continue; }
+            const fs::path::string_type ext = it->path().extension().native();
+            for (const char* e : endings) {
+                if (ext == fs::path(e).native()) { ++n; break; }
+            }
+        }
+        return n;
+    };
+    std::string found;
+    auto say = [&found](const char* what, std::size_t n) {
+        if (n == 0) { return; }
+        found += (found.empty() ? "" : ", ") + std::string(what) + ": " + std::to_string(n);
+    };
+    std::size_t copies = 0;
+    try { copies = backupsOf(path).size(); } catch (...) {}
+    say("dated settings copies", copies);
+    say("plugin files", filesWith(pluginDir, {".dll", ".so"}));
+    say("log files from earlier runs", filesWith(logDir, {".log"}));
+    return found;
 }
 
 bool ConfigStore::load(const std::string& path, AppConfig& out, std::string& error, LoadReport* report) {

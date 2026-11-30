@@ -9,6 +9,8 @@
 //   C  the existence check fails with something other than "not found": the load has FAILED. The file is not renamed and not written, by the
 //      start, a click's merge or the stop.
 //
+//   D  the real foxsdr-engine over such a profile writes the line naming what it found, and the line saying what it loaded, into its log.
+//
 // HERMETIC: every per-user folder is a scratch tree, the telemetry endpoint is a closed local port, volume 0. The real settings file is never named.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
@@ -148,6 +150,44 @@ void testCannotLook(const fs::path& work) {
     cascade::core::marker::resetForTest();
 }
 
+// D: the REAL engine program, started over a profile that has lost its settings file: its log (written to a scratch diagnostics folder) names what it
+// found, before it says what it loaded. A start whose settings file is there says neither.
+void testTheProgramSaysSo(const fs::path& root, const fs::path& home) {
+    std::printf("  D: the program's own log at such a start\n");
+    const fs::path dir = root / "d";
+    const fs::path diag = root / "d-diag";
+    const fs::path cwd = root / "d-cwd";
+    const fs::path outDir = root / "d-out";
+    for (const fs::path& p : {dir, diag / "logs", cwd, outDir}) { fs::create_directories(p); }
+    writeBytes(dir / kCopyName, ConfigStore::serialize(seed(false)));
+    writeBytes(diag / "logs" / "foxsdr.log", "00:00:00.000 [info] an earlier run\n");
+    emt::isolate(home);
+    emt::setEnv("FOXSDR_DIAG_DIR", diag.string());
+    const fs::path engineExe = emt::appExe("foxsdr-engine");
+    CHECK(fs::exists(engineExe));
+    const fs::path live = dir / "config.json";
+    const emt::RunResult r = emt::run(engineExe, {"--config", live.string(), "--seconds", "0"}, cwd, outDir, "d1", 120000);
+    CHECK(r.started && !r.timedOut && r.exitCode == 0);
+    const std::string log = emt::readFile(diag / "logs" / "foxsdr.log");
+    const std::size_t found = log.find("settings: no settings file at this start, but FoxSDR files are here: dated settings copies: 1");
+    CHECK(found != std::string::npos);
+    CHECK(emt::contains(log, "log files from earlier runs: 1"));
+    const std::size_t loaded = log.find("config.json was missing; loaded the newest readable dated copy beside it");
+    CHECK(loaded != std::string::npos);
+    CHECK(found < loaded);
+    CHECK(fs::is_regular_file(live));
+    // the next start has its file: neither line again
+    const std::size_t had = log.size();
+    const emt::RunResult again = emt::run(engineExe, {"--config", live.string(), "--seconds", "0"}, cwd, outDir, "d2", 120000);
+    CHECK(again.started && !again.timedOut && again.exitCode == 0);
+    const std::string after = emt::readFile(diag / "logs" / "foxsdr.log");
+    CHECK(after.size() > had);
+    const std::string added = after.size() > had ? after.substr(had) : std::string();
+    CHECK(!emt::contains(added, "no settings file at this start"));
+    CHECK(!emt::contains(added, "was missing"));
+    emt::unsetEnv("FOXSDR_DIAG_DIR");
+}
+
 }  // namespace
 
 int main() {
@@ -162,6 +202,7 @@ int main() {
     testRecovered(work, true);
     testRecovered(work, false);
     testCannotLook(work);
+    testTheProgramSaysSo(root, home);
 
     std::error_code ec;
     fs::remove_all(root, ec);

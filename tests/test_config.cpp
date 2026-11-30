@@ -780,6 +780,49 @@ void testSettingsFileGone(const fs::path& root) {
         CHECK(ConfigStore::load(fresh, first, err));
         CHECK(!first.updateCheckEnabled);
     }
+
+    // K. WHAT A START WITH NO SETTINGS FILE SAYS IT FOUND (for one log line; nothing is sent).
+    {
+        const fs::path d = folder("gone_k");
+        const fs::path cfgDir = d / "cfg";
+        const fs::path plug = d / "plugins";
+        const fs::path logs = d / "logs";
+        fs::create_directories(cfgDir);
+        const std::string live = (cfgDir / "config.json").string();
+        // a real first run: no folders, then empty folders: nothing to say
+        CHECK(ConfigStore::describeLeftovers(live, plug.string(), logs.string()).empty());
+        fs::create_directories(plug);
+        fs::create_directories(logs);
+        writeBytesTo(plug / "manifest.json", "{}");          // not a plugin file
+        writeBytesTo(logs / "notes.txt", "x");               // not a log
+        CHECK(ConfigStore::describeLeftovers(live, plug.string(), logs.string()).empty());
+        // each of the three alone names itself, and only itself
+        writeBytesTo(logs / "foxsdr.log", "x");
+        CHECK(ConfigStore::describeLeftovers(live, plug.string(), logs.string()) == "log files from earlier runs: 1");
+        fs::remove(logs / "foxsdr.log");
+        writeBytesTo(plug / "a.dll", "x");
+        writeBytesTo(plug / "b.so", "x");
+        CHECK(ConfigStore::describeLeftovers(live, plug.string(), logs.string()) == "plugin files: 2");
+        fs::remove(plug / "a.dll");
+        fs::remove(plug / "b.so");
+        seedCopy(cfgDir, "config.json.20261126-101500.bak", lostSeed(kLostId, 0.25f));
+        CHECK(ConfigStore::describeLeftovers(live, plug.string(), logs.string()) == "dated settings copies: 1");
+        // all three, with no path and no identifier in the sentence
+        writeBytesTo(plug / "a.dll", "x");
+        writeBytesTo(logs / "foxsdr.log", "x");
+        writeBytesTo(logs / "foxsdr.1.log", "x");
+        const std::string all = ConfigStore::describeLeftovers(live, plug.string(), logs.string());
+        CHECK(all == "dated settings copies: 1, plugin files: 1, log files from earlier runs: 2");
+        // folders that cannot be named give nothing and do not throw
+        CHECK(ConfigStore::describeLeftovers(live, "", "") == "dated settings copies: 1");
+        CHECK(ConfigStore::describeLeftovers("", plug.string(), logs.string()).empty());
+        // the settings file is there, or cannot be looked at: nothing to say
+        ConfigStore::setLookFaultForTest(&lookAlwaysFails);
+        CHECK(ConfigStore::describeLeftovers(live, plug.string(), logs.string()).empty());
+        ConfigStore::setLookFaultForTest(nullptr);
+        writeBytesTo(live, "{}");
+        CHECK(ConfigStore::describeLeftovers(live, plug.string(), logs.string()).empty());
+    }
 }
 
 }  // namespace

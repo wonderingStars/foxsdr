@@ -1701,6 +1701,12 @@ public:
     // copy itself stays. The live file appears whole or not at all.
     static bool restoreFromCopy(const std::string& path, const std::string& copy, std::string& error);
 
+    // THE START THAT SHOULD NAME ITSELF (0.99.118). When there is NO settings file at `path` but FoxSDR has plainly run here before - dated copies of it,
+    // plugin files in `pluginDir`, log files in `logDir` - this says which were found, with counts and no path: "dated settings copies: 2, plugin files:
+    // 12, log files from earlier runs: 3". "" when the file is there (or cannot be looked at), or when none of the three is. It reads names only, writes
+    // nothing and SENDS NOTHING: it is for one log line. Asked BEFORE this run opens its own log.
+    static std::string describeLeftovers(const std::string& path, const std::string& pluginDir, const std::string& logDir);
+
     // TEST SEAMS, null in every shipped build. The save step hook is called by writeFile() after the dated copy is made and before the live file is
     // replaced; the look fault hook makes load()'s existence check of a path it returns true for fail as "permission denied". Pass nullptr to remove.
     using SaveStepHook = void (*)(const std::string& livePath);
