@@ -299,7 +299,9 @@ public:
     TxInput activeInput() const;
 
     // The transmit attenuation, in the board's own negative decibels. See
-    // source/tx_sink.hpp for why the direction is stated so loudly.
+    // source/tx_sink.hpp for why the direction is stated so loudly. A radio
+    // that refuses it WHILE KEYED is un-keyed, and lastAutoUnkeyReason() says
+    // why.
     void setPowerDb(double db);
     double powerDb() const;
 
@@ -527,6 +529,9 @@ private:
     void stopThread(bool playTail);
     bool keyDownLocked();   // stateMutex_ held
     bool onFrequencyLocked(double hz) const;   // stateMutex_ held, sink_ not null
+    // Ends the carrier that is up, at once and without a ramp, for a reason that is not the operator's: the sink is stopped here and the TX thread told to
+    // leave; the next tick() does the rest (as for a fault). stateMutex_ held; callable from any thread.
+    void cutCarrierLocked(const char* why);
     void keyUpLocked(const char* reason);
     void threadBody();
     void setError(std::string msg);

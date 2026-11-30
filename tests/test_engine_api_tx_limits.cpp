@@ -71,9 +71,11 @@ public:
     }
     double gainDb() const override { return gain_.load(); }
     bool setGainDb(double db) override {
+        if (refuseGain) { return false; }   // refused: the board keeps the power it had, and does not fault (a driver that faults is D5's easy case)
         gain_.store(db);
         return true;
     }
+    std::atomic<bool> refuseGain{false};
     std::size_t write(const std::complex<float>*, std::size_t n) override {
         if (!running_) { return 0; }
         samples += n;
@@ -226,6 +228,54 @@ void testHeldPttTimesOut() {
     CHECK_EQ(r.setting("tx.ptt_timeout_s", "180"), FOXAPI_OK);
 }
 
+// ---- D5: a power change the radio refuses while keyed ------------------------------------------------------------------------------
+void testRefusedPowerWhileKeyed() {
+    std::printf("  D5: keyed, and the radio refuses a power change: unkeyed, and told why\n");
+    struct Key {
+        const char* name;
+        std::uint32_t op;
+    };
+    const Key keys[] = {{"a LATCH", FOXAPI_OP_TX_LATCH}, {"a PTT", FOXAPI_OP_TX_PTT}};
+    for (const Key& k : keys) {
+        Rig r;
+        // the control: a power change the radio TAKES leaves the carrier up
+        CHECK_EQ(r.run(cmd(k.op, 0, 1)).status(), FOXAPI_OK);
+        r.pass(3);
+        CHECK(r.keyed());
+        CHECK_EQ(r.run(cmd(FOXAPI_OP_TX_SET_POWER, -40.0)).status(), FOXAPI_OK);
+        (void)r.run(cmd(k.op, 0, 1));   // (the PTT's re-assertion; a latch answers NO_CHANGE)
+        r.pass(3);
+        CHECK(r.keyed());
+        CHECK(g_radio->running());
+        g_radio->refuseGain = true;
+        (void)r.run(cmd(FOXAPI_OP_TX_SET_POWER, -10.0));
+        r.pass(8);
+        if (r.keyed() || g_radio->running()) { std::printf("    FAIL %s stayed up after the radio refused the power change\n", k.name); }
+        CHECK(!r.keyed());
+        CHECK(!g_radio->running());
+        CHECK(!Access::tx(r.eng).transmitting());
+        const std::string why = r.unkeyReason();
+        if (why.find("power") == std::string::npos) { std::printf("    FAIL %s: the published reason is \"%s\"\n", k.name, why.c_str()); }
+        CHECK(why.find("the radio refused the power setting") != std::string::npos);
+        const unsigned long long sent = g_radio->samples.load();
+        r.pass(10);
+        CHECK(g_radio->samples.load() == sent);   // nothing more went out
+        // ...and the power it shows is what the radio is on, not what was asked for
+        CHECK(r.s->state().txPowerDb == -40.0);
+    }
+    // NOT KEYED, a refused power change is no transmission to end: nothing to unkey, and the next key works
+    Rig r;
+    g_radio->refuseGain = true;
+    (void)r.run(cmd(FOXAPI_OP_TX_SET_POWER, -10.0));
+    r.pass(3);
+    CHECK(r.unkeyReason().empty());
+    g_radio->refuseGain = false;
+    CHECK_EQ(r.run(cmd(FOXAPI_OP_TX_LATCH, 0, 1)).status(), FOXAPI_OK);
+    r.pass(3);
+    CHECK(r.keyed());
+    (void)r.run(cmd(FOXAPI_OP_TX_LATCH, 0, 0));
+}
+
 }  // namespace
 
 int main() {
@@ -234,5 +284,6 @@ int main() {
     std::printf("test_engine_api_tx_limits\n");
     testPttTimeoutSetting();
     testHeldPttTimesOut();
+    testRefusedPowerWhileKeyed();
     return check::finish("test_engine_api_tx_limits");
 }

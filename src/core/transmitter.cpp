@@ -268,7 +268,26 @@ TxInput Transmitter::activeInput() const {
 
 void Transmitter::setPowerDb(double db) {
     std::lock_guard<std::mutex> lk(stateMutex_);
-    if (sink_ != nullptr) { sink_->setGainDb(db); }
+    if (sink_ == nullptr || sink_->setGainDb(db)) { return; }
+    // REFUSED WHILE KEYED, THE KEY OPENS (lane E14, 2026-11-30; shipped 0.99.117 dropped the answer). The operator asked for another power and the carrier
+    // is not on it - what it is on is not known from here - so the transmission ends and says why. Not keyed, there is no carrier to end: the sink keeps its
+    // power, which is what the page reads back, and start() has its own say at the next key-down.
+    if (transmitting_.load(std::memory_order_relaxed)) {
+        diagWarnf("tx: power refused while keyed - releasing the key");
+        cutCarrierLocked(cascade::i18n::tr("the radio refused the power setting, so the key was released"));
+    }
+}
+
+void Transmitter::cutCarrierLocked(const char* why) {
+    {
+        std::lock_guard<std::mutex> lk(errorMutex_);
+        autoUnkeyReason_ = why;
+    }
+    // QUIET FIRST, from this thread: stop() silences at once and drops what is queued. Then the TX thread is told to leave without playing a ramp; tick()
+    // finds a thread that broke off, which is what takes every key with it (the latch, the PTT, the remote's hold and the plugin's) and counts a fault.
+    if (sink_ != nullptr) { sink_->stop(); }
+    run_.store(false, std::memory_order_relaxed);
+    waitCv_.notify_all();
 }
 
 double Transmitter::powerDb() const {
