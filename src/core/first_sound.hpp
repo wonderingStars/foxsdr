@@ -1,0 +1,152 @@
+// first_sound.hpp - SOUND IN UNDER 30 SECONDS on a first run with a radio (FI4, "first impressions", 0.99.118).
+//
+// WHAT IT DOES, once, on a NEW profile only: finds the first radio on this computer that can hear FM broadcast, opens it, puts it at a safe sample rate, looks
+// across the FM broadcast band (88-108 MHz, from 87.5; 76-95 MHz in Japan) one capture span at a time, tunes the strongest station it hears, plays it as WFM, and
+// says so in one line: "Playing the strongest FM station found. Tune anywhere." With no station it says that plainly. With no radio it does nothing at all: the
+// program's usual no-radio path is what shows.
+//
+// WHEN IT DOES NOTHING: a profile that has settings (so a saved radio is never touched), a bounded run that did not ask for it, a saved radio remembered for any
+// other reason, or a radio already open (shouldStart()). And it lets go the moment the person takes over: a radio they open, close or tune themself ends it.
+//
+// THE CONTROLLER IS PURE. It is handed what the window can see (View) and answers with the commands a person's own keys would send (Action). No engine, no clock, no
+// thread, so tests/test_first_sound.cpp drives every path with plain values; src/slint/first_sound_host.cpp is the one place it meets the engine's command table.
+//
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#ifndef CASCADE_CORE_FIRST_SOUND_HPP
+#define CASCADE_CORE_FIRST_SOUND_HPP
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "core/i18n.hpp"
+
+namespace cascade::core::firstsound {
+
+// The two sentences it can say (translation keys).
+inline constexpr char kPlayingEnglish[] = FOX_TR_NOOP("Playing the strongest FM station found. Tune anywhere.");
+inline constexpr char kNoStationEnglish[] = FOX_TR_NOOP("No FM station was found. Check that an antenna is connected, then tune anywhere.");
+
+// Whether to run at all. `firstRun`: no settings file was loaded and no first-run marker exists (a new profile). `bounded`: a bounded (scripted, tested) run, which
+// does it only when `optedIn` (FOXSDR_FIRST_SOUND=1). `savedRadioKept`: the engine remembers a radio (fact.source.keep). `radioOpen`: a radio is open already.
+bool shouldStart(bool firstRun, bool bounded, bool optedIn, bool savedRadioKept, bool radioOpen);
+
+// --- where FM broadcast is ---------------------------------------------------------
+struct Band {
+    double loHz = 87.5e6;
+    double hiHz = 108.0e6;
+};
+Band fmBandFor(std::string_view isoCountry);   // "JP" -> 76-95 MHz; anything else, "" included -> 87.5-108 MHz
+std::string systemCountry();                   // the computer's own region as ISO 3166 alpha-2 ("GB"), "" when it does not say
+
+// --- which radio, at which rate ---------------------------------------------------
+// A native driver key whose radios receive the FM broadcast band over this computer's own ports. Network sources, files, sound cards and HF-only boxes are not.
+bool hearsFmBroadcast(std::string_view driverKind);
+// The offered rates in the order to try them: the ones every USB 2 port carries comfortably first (about 2 MS/s), then the rest from 1 MS/s upward. Rates under
+// 1 MS/s are not tried: the scan would take too long. Empty when the radio offers none of use (its rate is then left as it opened).
+std::vector<double> safeRateOrder(const std::vector<double>& offered);
+
+// --- the scan ---------------------------------------------------------------------
+// The centres to visit so that the whole band is heard in the usable middle of a capture `spanHz` wide. Each centre lies between two 100 kHz channels, so the
+// radio's own centre spike is on none of them.
+std::vector<double> scanCentres(const Band& band, double spanHz);
+
+struct Station {
+    bool found = false;
+    double hz = 0.0;        // on the 100 kHz grid
+    double levelDb = 0.0;   // mean power across the station's channel
+    double snrDb = 0.0;     // above the frame's own noise floor
+};
+// Looks at one frame (dB, lowest frequency first, covering centreHz +- spanHz/2) and keeps in `best` the strongest broadcast station seen so far. A station is a
+// WIDE signal: its channel (+-75 kHz) stands well above the floor over much of its width, so a narrow spur, however strong, is not one.
+void scoreFrame(const float* binsDb, std::size_t n, double centreHz, double spanHz, const Band& band, Station& best);
+
+// --- the controller ----------------------------------------------------------------
+struct View {
+    double nowS = 0.0;               // a steady clock
+    std::string radioId;             // SELECT_SOURCE's text for the first radio that hears FM; "" while none is listed
+    bool deviceOpen = false;
+    bool opening = false;
+    bool running = false;
+    bool wfm = false;                // the mode is WFM
+    double sampleRateHz = 0.0;
+    double centreHz = 0.0;
+    std::vector<double> rates;       // what the open radio offers
+    // the newest spectrum frame (null bins: none newer than the last one seen)
+    std::uint64_t frameSeq = 0;
+    double frameCentreHz = 0.0;
+    double frameSpanHz = 0.0;
+    const float* bins = nullptr;
+    std::size_t binCount = 0;
+};
+
+enum class Op { ScanDevices, OpenRadio, SetRate, Run, SetModeWfm, SetCentre, Tune };
+struct Action {
+    Op op = Op::Run;
+    double hz = 0.0;
+    std::string text;
+};
+
+enum class Result { Pending, Playing, NoStation, NoRadio, OpenFailed, UserTookOver };
+const char* resultName(Result r);
+
+class Controller {
+public:
+    explicit Controller(Band band = Band{}) : band_(band) {}
+    std::vector<Action> tick(const View& v);
+    bool finished() const { return result_ != Result::Pending; }
+    Result result() const { return result_; }
+    const Station& station() const { return best_; }
+    // The line to show, already translated; "" while there is none (before the end, and after a quiet end: no radio, a failed open, the person took over).
+    std::string line() const;
+    double elapsedS() const { return elapsed_; }   // from the first tick to the end
+
+    // how long each wait may be (seconds)
+    static constexpr double kRadioWaitS = 10.0;    // for a radio to be listed
+    static constexpr double kAskScanAfterS = 0.5;  // ask for a device scan if none is listed yet
+    static constexpr double kOpenWaitS = 15.0;
+    static constexpr double kRateWaitS = 1.5;      // a rate not in force by then was refused
+    static constexpr double kSettleS = 0.2;        // after the radio reaches a centre
+    static constexpr double kStepWaitS = 1.5;      // a step that gives no frame is left out
+    static constexpr double kScanBudgetS = 18.0;   // the whole look; what has been heard by then is the answer
+    static constexpr int kFramesPerStep = 3;
+    static constexpr double kCentreToleranceHz = 2000.0;
+    static constexpr double kForeignTuneS = 0.6;   // a centre that is not one of ours for this long is the person's
+
+private:
+    enum class Phase { Find, Open, Rate, StartScan, Scan, Done };
+    void end(Result r, const View& v);
+    bool tookOver(const View& v);
+    void command(std::vector<Action>& out, double centreHz, const View& v);
+
+    Band band_;
+    Phase phase_ = Phase::Find;
+    Result result_ = Result::Pending;
+    Station best_;
+    bool started_ = false;
+    double startS_ = 0.0;
+    double elapsed_ = 0.0;
+    double phaseS_ = 0.0;
+    bool askedScan_ = false;
+    bool sawOpening_ = false;
+    std::vector<double> rates_;
+    std::size_t rateIndex_ = 0;
+    bool rateAsked_ = false;
+    std::vector<double> centres_;
+    std::vector<double> ours_;       // every centre this radio has been at by our doing (and the one it opened on)
+    double foreignSinceS_ = -1.0;
+    std::size_t step_ = 0;
+    double stepS_ = 0.0;
+    double reachedS_ = -1.0;
+    std::uint64_t lastSeq_ = 0;
+    std::vector<double> sum_;        // linear power, summed over this step's frames
+    int frames_ = 0;
+    double spanHz_ = 0.0;
+    double scanStartS_ = 0.0;
+};
+
+}  // namespace cascade::core::firstsound
+
+#endif  // CASCADE_CORE_FIRST_SOUND_HPP

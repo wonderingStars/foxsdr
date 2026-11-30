@@ -404,7 +404,7 @@ foreach(src ${CASCADE_TESTS})
         # needs the repository root on its command line.
         add_test(NAME ${name} COMMAND ${name} "${CMAKE_SOURCE_DIR}")
     elseif(name STREQUAL "test_i18n" OR name STREQUAL "test_i18n_glyphs" OR
-           name STREQUAL "test_countries" OR name STREQUAL "test_plain_errors")
+           name STREQUAL "test_countries" OR name STREQUAL "test_plain_errors" OR name STREQUAL "test_first_sound")
         # The translation tests read resources/lang, resources/bandplans and
         # scan src/ for the keys the code asks for, so they take the
         # repository root too. Run by hand without it, each walks up from its

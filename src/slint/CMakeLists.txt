@@ -28,7 +28,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/SlintDll.cmake")
 # /ENTRY:mainCRTStartup; the terminal comes back for --version, the tool modes and the bounded runs through the same bootProcess
 # and its AttachConsole (core/console_owner.hpp), so a harness that reads pipes (ctest, Git Bash, release.ps1) sees every line.
 # The icon resource is the one file cascade.exe embeds, so Explorer, the shortcuts and Add/Remove Programs show the fox.
-set(foxsdr_slint_sources main.cpp host_logic.cpp host_duties.cpp kit_logic.cpp plugin_kit.cpp kit_publish.cpp map_compositor.cpp signal_logic.cpp signal_publish.cpp system_logic.cpp system_publish.cpp key_dispatch.cpp look_logic.cpp cjk_fonts.cpp tools_logic.cpp tools_publish.cpp extend_logic.cpp extend_publish.cpp patch_logic.cpp patch_publish.cpp patch_faces.cpp transmit_logic.cpp transmit_publish.cpp scope_logic.cpp scope_compositor.cpp scope_publish.cpp radar_logic.cpp radar_compositor.cpp scene3d.cpp view3d_prefs.cpp waterfall3d_logic.cpp waterfall3d_compositor.cpp radar3d_logic.cpp radar3d_compositor.cpp tunnel3d_logic.cpp tunnel3d_compositor.cpp survey3d_logic.cpp survey3d_compositor.cpp sonde3d_logic.cpp sonde3d_compositor.cpp view3d_publish.cpp input_script.cpp
+set(foxsdr_slint_sources main.cpp host_logic.cpp host_duties.cpp kit_logic.cpp plugin_kit.cpp kit_publish.cpp map_compositor.cpp signal_logic.cpp signal_publish.cpp system_logic.cpp system_publish.cpp key_dispatch.cpp look_logic.cpp cjk_fonts.cpp tools_logic.cpp tools_publish.cpp extend_logic.cpp extend_publish.cpp first_sound_host.cpp patch_logic.cpp patch_publish.cpp patch_faces.cpp transmit_logic.cpp transmit_publish.cpp scope_logic.cpp scope_compositor.cpp scope_publish.cpp radar_logic.cpp radar_compositor.cpp scene3d.cpp view3d_prefs.cpp waterfall3d_logic.cpp waterfall3d_compositor.cpp radar3d_logic.cpp radar3d_compositor.cpp tunnel3d_logic.cpp tunnel3d_compositor.cpp survey3d_logic.cpp survey3d_compositor.cpp sonde3d_logic.cpp sonde3d_compositor.cpp view3d_publish.cpp input_script.cpp
     "${CMAKE_SOURCE_DIR}/src/gui/track_info_cache.cpp"
     "${CMAKE_SOURCE_DIR}/src/gui/transmit_page.cpp"
     "${CMAKE_SOURCE_DIR}/src/gui/track_photo_cache.cpp"
@@ -245,6 +245,19 @@ target_include_directories(test_slint_lists_engine PRIVATE
     "${CMAKE_SOURCE_DIR}/third_party/foxsdr_api/reference/tests")
 add_test(NAME test_slint_lists_engine COMMAND test_slint_lists_engine)
 set_tests_properties(test_slint_lists_engine PROPERTIES LABELS "slint" TIMEOUT 180)
+
+# SOUND ON A FIRST RUN, end to end (FI4): the real engine, a fixture RTL-SDR that makes real FM stations, and the window's own adapter (first_sound_host.cpp).
+add_executable(test_slint_first_sound tests/test_slint_first_sound.cpp first_sound_host.cpp)
+target_compile_features(test_slint_first_sound PRIVATE cxx_std_20)
+target_link_libraries(test_slint_first_sound PRIVATE cascade_engine)
+target_include_directories(test_slint_first_sound PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}"
+    "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/tests"
+    "${CMAKE_SOURCE_DIR}/third_party/foxsdr_api"
+    "${CMAKE_SOURCE_DIR}/third_party/foxsdr_api/reference/tests")
+add_test(NAME test_slint_first_sound COMMAND test_slint_first_sound)
+set_tests_properties(test_slint_first_sound PROPERTIES LABELS "slint" TIMEOUT 240)
 
 # THE SCRIPTED INPUT'S DRIVEN RUNS (input_script.hpp, docs 6.47): test_slint_drive_run spawns foxsdr-slint itself on a scratch profile
 # with FOXSDR_INPUT_SCRIPT, so it is built after the window and carries the gui label (it opens a window: the hidden-desktop pass) next to
