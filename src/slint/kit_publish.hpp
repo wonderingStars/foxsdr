@@ -204,6 +204,7 @@ private:
     void fillTransmit(PageTab& t, std::string& sig);
     DetailsModel detailsModel(const FoxReceiverState& state, std::string& sig, bool wantPhoto = false);   // wantPhoto: this surface draws the photo now, so it asks for it
     void publishDecodeBank(const FoxReceiverState& state);
+    void publishRunning();   // the running plugins' strip (lane E18)
     void publishPages(const FoxReceiverState& state);
     void publishMuteQuestion();
     std::shared_ptr<slint::Model<PresetKeyModel>> presetModel(const PluginRow& r, const FoxReceiverState& state, bool mine, std::string& sig);

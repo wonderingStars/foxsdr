@@ -41,6 +41,8 @@ import { LaneS4b } from "s4b_bank.slint";   // screen lane S4b (docs/multi-radio
 import { LaneS4 } from "s4_bank.slint";   // screen lane S4 (docs/multi-radio-records/screen-s4-wave8.md): the scanner's saved hits, the outputs and the alerts
 import { LaneC, LCQuick, LCShortcut, LCRecording } from "tools_bank.slint";   // screen lane C (docs/multi-radio-records/screen-c.md): its one global and the row structs
 import { Card, Banner, CardTone } from "cards.slint";
+import { RunningStrip, RunningList, RunningEntry } from "running_strip.slint";
+export { RunningEntry }   // lane E18: the running plugins' rows (kit_publish.cpp)
 import { Gaps1, FaultCards, FaultCard } from "gaps1.slint";
 import { AxisTick, DbTick, BandSegment, BookmarkMark, PluginMark, MarkTab, UserMarker, AirbandChannel, TraceMode, SpectrumView, SpectrumEvents } from "spectrum.slint";
 import { LayoutRow, LayoutsModel, LayoutsBody } from "layouts_ui.slint";
@@ -195,6 +197,11 @@ export component MainWindow inherits Window {
     in property <string> bias-question-text;
     in property <string> muted-by;                   // "" = no banner
     in property <string> retuned-for;                // "" = no line: what the radio was last retuned for by itself (fact.retune.what, lane E18)
+    // THE RUNNING PLUGINS (lane E18; ui/running_strip.slint): on every page while a plugin that can be started is fitted; the sheet is the same list, one a row
+    in property <bool> running-strip-shown;
+    in property <[RunningEntry]> running-plugins;
+    in-out property <bool> running-list-open;
+    property <length> running-h: root.running-strip-shown ? 28px : 0px;
     // rail + sections panel
     in-out property <int> bank-index: 0;             // SIGNAL DECODE TOOLS EXTEND SYSTEM
     in-out property <bool> rail-folded;
@@ -213,7 +220,7 @@ export component MainWindow inherits Window {
     out property <bool> modal-busy: root.mute-question-open || Handover.open || Gaps1.diag-open || Gaps1.link-open || LayoutsModel.open
         || (WorkspaceModel.add-open && WorkspaceModel.can-add) || WorkspaceModel.remove-confirm > 0 || root.radio-setup.shown || root.import-dialog.shown
         || SdrPlayDialogState.model.shown || root.report-page.shown || root.markers-model.shown || root.bias-question-open || root.about-open
-        || LaneC.shortcuts-open || LaneC.recordings-open || LaneK.sheet-open || LaneKMatrix.open || LaneX.help-open;
+        || LaneC.shortcuts-open || LaneC.recordings-open || LaneK.sheet-open || LaneKMatrix.open || LaneX.help-open || root.running-list-open;
     out property <bool> radio-message-visible: root.radio-message-shown && !root.modal-busy;
     in property <bool> update-shown; in property <string> update-headline; in property <bool> update-critical; in property <[string]> update-notes;
     in property <bool> update-withdrawn;     // docs 6.63: the running version was withdrawn (the kill switch): the card is amber and says so
@@ -359,6 +366,9 @@ export component MainWindow inherits Window {
     callback bias-tee-confirmed;
     callback stop-muting-plugin;
     callback retune-go-back;                         // FOXAPP_OP_RETUNE_UNDO
+    callback running-stop(string);                   // the module file: stop it
+    callback running-forget(string);                 // the module file: do not start it again next time (its run state goes back to AUTO)
+    callback running-stop-all;
     callback bank-selected(int);
     callback section-clicked(int);
     callback passband-changed(float);
@@ -925,6 +935,16 @@ export component MainWindow inherits Window {
             }
         }
 
+        // ===================== THE RUNNING PLUGINS (lane E18) =====================
+        if root.running-strip-shown : RunningStrip {
+            height: root.running-h;
+            entries: root.running-plugins;
+            stop(f) => { root.running-stop(f); }
+            forget(f) => { root.running-forget(f); }
+            stop-all => { root.running-stop-all(); }
+            show-list => { root.running-list-open = true; }
+        }
+
         // ===================== STATUS BAR (28) =====================
         Rectangle {
             height: Theme.status-h; background: Theme.strip;
@@ -1069,6 +1089,14 @@ export component MainWindow inherits Window {
             Key { label: @tr("Cancel"); on: true; clicked => { root.bias-question-open = false; } }
         }
     }
+    // lane E18: every running plugin, one a row (the strip names only as many as fit whole)
+    if root.running-list-open : Sheet { title: @tr("Running plugins"); sheet-w: 520px; dismissed => { root.running-list-open = false; }
+        RunningList { entries: root.running-plugins; stop(f) => { root.running-stop(f); } forget(f) => { root.running-forget(f); } }
+        HorizontalLayout { spacing: 8px; alignment: end;
+            if root.running-plugins.length > 0 : Key { label: @tr("Stop all"); clicked => { root.running-stop-all(); } }
+            Key { label: @tr("Close"); on: true; clicked => { root.running-list-open = false; } }
+        }
+    }
     if root.about-open : Sheet { title: @tr("About FoxSDR"); sheet-w: 520px; dismissed => { root.about-open = false; }
         Text { text: root.preview ? @tr("FoxSDR {} · Slint preview", root.version) : @tr("FoxSDR {}", root.version); color: Theme.fg; font-size: Theme.font-small; }
         Text { text: root.about-text; wrap: word-wrap; color: Theme.fg-soft; font-size: Theme.font-small; }
@@ -1175,13 +1203,13 @@ export component MainWindow inherits Window {
     // the sound-muted banner (Workbench IA 7): a slim bar over the bottom of the page area, ABOVE the status bar. It used to sit in the layout under the strip, so the whole page jumped by its
     // height every time a plugin muted or let go, and a click aimed at the old place landed on the wrong control (drive fixes 3, item 10). It takes no room now: nothing moves.
     if root.muted-by != "" : Banner {
-        x: Theme.rail-w; y: max(0px, root.height - Theme.status-h - 28px); width: max(0px, root.width - Theme.rail-w);
+        x: Theme.rail-w; y: max(0px, root.height - Theme.status-h - root.running-h - 28px); width: max(0px, root.width - Theme.rail-w);
         text: @tr("Sound muted by {}", root.muted-by); key-label: @tr("Stop plugin"); tone: CardTone.warn; key-clicked => { root.stop-muting-plugin(); }
     }
     // RETUNED FOR X (lane E18): after the radio was retuned by itself - a preset key, a START, a mode key, the band plan's mode - one plain line with the way back,
     // in the muted bar's place (above it when both are there). It goes when the user tunes by hand. It takes no room: nothing moves.
     if root.retuned-for != "" : Banner {
-        x: Theme.rail-w; y: max(0px, root.height - Theme.status-h - (root.muted-by != "" ? 56px : 28px)); width: max(0px, root.width - Theme.rail-w);
+        x: Theme.rail-w; y: max(0px, root.height - Theme.status-h - root.running-h - (root.muted-by != "" ? 56px : 28px)); width: max(0px, root.width - Theme.rail-w);
         text: @tr("Retuned for {}", root.retuned-for); key-label: @tr("Go back"); tone: CardTone.neutral;
         key-tooltip: @tr("Puts back the frequency, the mode and the passband from before");
         key-clicked => { root.retune-go-back(); }

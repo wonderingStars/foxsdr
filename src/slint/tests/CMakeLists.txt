@@ -224,6 +224,10 @@ foreach(src ${_foxsdr_slint_test_sources})
             # (host_logic.cpp, already in the list). patch_logic.hpp is quoted for its types only; no engine, no Slint.
             list(APPEND _extra "${CMAKE_CURRENT_SOURCE_DIR}/../patch_faces.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../map_compositor.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../kit_logic.cpp")
         endif()
+        if(unit STREQUAL "kit" OR unit STREQUAL "patchfaces")
+            # kit_logic.cpp names which plugins have something to start (the running-plugins strip, lane E18) by the engine's own rule: core/plugin_run.cpp, over the run id of core/user_presets.cpp.
+            list(APPEND _extra "${FOXSDR_REPO_ROOT}/src/core/plugin_run.cpp" "${FOXSDR_REPO_ROOT}/src/core/user_presets.cpp")
+        endif()
         if(unit STREQUAL "perf3d")
             # the frame time of every 3D view (docs 6.64) runs every view's painter
             foreach(_v waterfall radar tunnel survey sonde)

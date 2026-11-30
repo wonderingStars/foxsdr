@@ -1316,6 +1316,25 @@ void KitPublisher::publishPages(const FoxReceiverState& state) {
     }
 }
 
+// THE RUNNING PLUGINS (lane E18): which they are is slintkit::runningPlugins' rule; the strip is there while anything that can be started is fitted.
+void KitPublisher::publishRunning() {
+    const bool shown = anyPluginCanRun(kit_.lists().rows);
+    std::vector<::RunningEntry> out;
+    std::string sig = shown ? "1;" : "0;";
+    for (const RunningPlugin& p : runningPlugins(kit_.lists().rows)) {
+        ::RunningEntry e{};
+        e.name = ss(p.name);
+        e.file = ss(p.file);
+        e.next_start = p.startsNextTime;
+        sig += p.name + "|" + p.file + (p.startsNextTime ? "|n;" : "|;");
+        out.push_back(std::move(e));
+    }
+    if (!sigs_.changed("running", sig)) { return; }
+    ui_.set_running_strip_shown(shown);
+    ui_.set_running_plugins(model(std::move(out)));
+    if (!shown) { ui_.set_running_list_open(false); }
+}
+
 void KitPublisher::publishDecodeBank(const FoxReceiverState& state) {
     const KitLists& k = kit_.lists();
     const bool running = (state.flags & FOXAPI_RX_RUNNING) != 0u;
@@ -1621,6 +1640,7 @@ void KitPublisher::publish(const FoxReceiverState& state) {
         if (!last.empty()) { showPage(last); }
     }
     publishDecodeBank(state);
+    publishRunning();
     globe_->tick(state);
     publishPages(state);
     publishMuteQuestion();
@@ -1817,6 +1837,15 @@ void KitPublisher::wire() {
     ui_.global<::KitEvents>().on_decode_details_follow(detailsFollow);
     ui_.global<::KitEvents>().on_decode_details_close([this] { detailsId_.clear(); });
     ui_.global<::KitEvents>().on_details_photo_clicked([this] { openPhoto(); });
+
+    // ---- the running plugins' strip, on every page (lane E18) ----
+    ui_.on_running_stop([this](slint::SharedString file) { kit_.startStop(std::string(file), true); });
+    ui_.on_running_forget([this](slint::SharedString file) { kit_.setRunMode(std::string(file), 0); });   // back to AUTO: not started again; it stops by itself once unused
+    ui_.on_running_stop_all([this] {
+        std::vector<std::string> files;
+        for (const RunningPlugin& p : runningPlugins(kit_.lists().rows)) { files.push_back(p.file); }
+        kit_.stopList(files, false);
+    });
 
     // ---- the tab row and the torn windows ----
     ui_.global<::KitEvents>().on_page_tab_selected([this](int i) { if (i >= 0 && i < static_cast<int>(pages_.size())) { ui_.set_view_index(3 + i); } });

@@ -5,6 +5,12 @@
 // and a decoder), the signal generator and volume 0:
 //   walk       the three pages are opened from the DECODE bank: the frequency, the mode and the passband do not move, and the log says no preset was applied
 //              (the pages did wake their plugins, so the clicks did land);
+//   goback     a preset key moves all three and the window says "Retuned for ..."; Go back puts them back; a tuning step by hand lets the line go;
+//   running    the strip over the status bar: two plugins started by their presets (marked "starts next time") and one by its open page (not marked); one is
+//              stopped from the strip, and the settings file says so;
+//   restart    the one still marked runs again, with its mark, and retunes nothing; the mark is switched off, and the settings file says so;
+//   stopall    the next start does not run it; two are started again, and Stop all, from the sheet, stops them;
+//   quiet      one more start: nothing runs.
 //
 // A window is opened: the GUI gate's label, run on the hidden desktop. Isolated like every test that starts the application.
 //
@@ -13,6 +19,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <string>
 
@@ -50,7 +57,8 @@ void setEnv(const char* name, const std::string& value) {
 }
 
 fs::path g_dir, g_cfg;
-std::string g_log;   // what the last run printed, and what it wrote to its diagnostics log
+std::string g_log;   // what the last run wrote to its diagnostics log
+std::string g_out;   // what the last run printed (the input script's verdicts and dumps)
 
 std::string readFile(const fs::path& p) {
     std::ifstream in(p, std::ios::binary);
@@ -99,6 +107,7 @@ bool run(const std::string& tag, const char* bank, const std::string& script, in
         f << out;
     }
     std::printf("  run %s: exit %d\n", tag.c_str(), code);
+    g_out = out;
     std::istringstream lines(out);
     for (std::string line; std::getline(lines, line);) {
         if (line.find("input script") != std::string::npos) { std::printf("    %s\n", line.c_str()); }
@@ -114,6 +123,32 @@ bool run(const std::string& tag, const char* bank, const std::string& script, in
         }
     }
     return code == 0;
+}
+
+// The saved run state of each page probe ("" = no entry: AUTO), by the id the settings file keys it by.
+std::map<std::string, std::string> savedRunStates(const char* when) {
+    cascade::core::AppConfig c;
+    std::string err;
+    CHECK(cascade::core::ConfigStore::load(g_cfg.string(), c, err));
+    std::map<std::string, std::string> out = {{"page_probe_a", ""}, {"page_probe_b", ""}, {"page_probe_c", ""}};
+    std::printf("    saved %s: pluginRun {", when);
+    for (const auto& [id, word] : c.pluginRun) {
+        out[id] = word;
+        std::printf(" %s=%s", id.c_str(), word.c_str());
+    }
+    std::printf(" }\n");
+    return out;
+}
+
+// A screenshot a run took is kept when FOXSDR_DRIVE_KEEP_SHOTS names a folder (a person looks at what was drawn).
+void keepShot(const char* name) {
+    const char* to = std::getenv("FOXSDR_DRIVE_KEEP_SHOTS");
+    if (to == nullptr || *to == '\0') { return; }
+    std::error_code ec;
+    fs::create_directories(to, ec);
+    for (const fs::directory_entry& e : fs::recursive_directory_iterator(g_dir, ec)) {
+        if (e.is_regular_file(ec) && e.path().filename() == name) { fs::copy_file(e.path(), fs::path(to) / name, fs::copy_options::overwrite_existing, ec); }
+    }
 }
 
 }  // namespace
@@ -198,6 +233,76 @@ int main() {
               "+25 state fact.retune.what == \"\"\n"));
     CHECK(countOf("retune: retuned for Page Probe C") == 1);
     CHECK(countOf("retune: went back") == 1);
+    keepShot("retuned.png");
+
+    // --- THE RUNNING PLUGINS, ON THE STRIP OVER THE STATUS BAR -----------------------------------------------------------------------------
+    // (the runs above pressed presets, which pins: the profile's run states are put back to nothing so this part starts clean)
+    {
+        cascade::core::AppConfig c;
+        std::string err;
+        CHECK(cascade::core::ConfigStore::load(g_cfg.string(), c, err));
+        c.pluginRun.clear();
+        CHECK(cascade::core::ConfigStore::save(g_cfg.string(), c, err));
+    }
+    std::printf("  [running: two by preset, one by its open page, one stopped from the strip]\n");
+    CHECK(run("running", "1",
+              "20 state running == 1\n"
+              "+10 expect \"No plugin is running\" label equals \"No plugin is running\"\n"
+              "+5 click \"Turn on and off plugins\"\n"
+              "+15 click \"Probe A 144.800\"\n"
+              "+25 click \"Probe B 446.000\"\n"
+              "+25 click \"Probe page C\"\n"
+              "+40 expect \"Running plugins: 3\" label equals \"Running plugins: 3\"\n"
+              "expect \"Page Probe A: starts next time\" label equals \"Page Probe A: starts next time\"\n"
+              "expect \"Page Probe B: starts next time\" label equals \"Page Probe B: starts next time\"\n"
+              "+2 dump\n"
+              "+2 shot \"running.png\"\n"
+              "+3 click \"Stop Page Probe B\"\n"
+              "+30 expect \"Running plugins: 2\" label equals \"Running plugins: 2\"\n"));
+    CHECK(g_out.find("Page Probe C: starts next time") == std::string::npos);   // running only while its page is open: no mark (the dump names every control)
+    CHECK(g_out.find("Page Probe C") != std::string::npos);
+    keepShot("running.png");
+    {
+        const auto states = savedRunStates("after the running run");
+        CHECK(states.at("page_probe_a") == "always");    // the mark's own source: AppConfig::pluginRun
+        CHECK(states.at("page_probe_b") == "stopped");   // stopped from the strip is stopped in the engine, and saved so
+        CHECK(states.at("page_probe_c") == "");          // its open page wanted it: nothing saved, nothing starts it next time
+    }
+
+    std::printf("  [after a restart: the pinned one runs again and says so]\n");
+    CHECK(run("restart", "1",
+              "20 state running == 1\n"
+              "+30 expect \"Running plugins: 1\" label equals \"Running plugins: 1\"\n"
+              "expect \"Page Probe A: starts next time\" label equals \"Page Probe A: starts next time\"\n"
+              "+2 shot \"restart.png\"\n"
+              "+3 click \"Page Probe A: starts next time\"\n"           // switch it off: still running, no longer saved
+              "+25 expect \"Running plugins: 1\" label equals \"Running plugins: 1\"\n"));
+    CHECK(countOf("applied its preset") == 0);   // a plugin that starts again at launch retunes nothing
+    keepShot("restart.png");
+    CHECK(savedRunStates("after the mark was switched off").at("page_probe_a") == "");   // the switch itself: nothing starts it next time
+
+    std::printf("  [the next start does not run it; two are started again and Stop all stops them]\n");
+    CHECK(run("stopall", "1",
+              "20 state running == 1\n"
+              "+30 expect \"No plugin is running\" label equals \"No plugin is running\"\n"   // switched off: it did not start by itself
+              "+5 click \"Turn on and off plugins\"\n"
+              "+15 click \"Probe A 144.800\"\n"
+              "+25 click \"Probe page C\"\n"
+              "+40 expect \"Running plugins: 2\" label equals \"Running plugins: 2\"\n"
+              "+3 click \"Running plugins: 2\"\n"                       // the same list as a sheet
+              "+5 shot \"running-list.png\"\n"
+              "+3 click \"Stop all\"#2\n"                               // the sheet's (the strip's is the first)
+              "+30 expect \"No plugin is running\" label equals \"No plugin is running\"\n"));
+    keepShot("running-list.png");
+    {
+        const auto states = savedRunStates("after Stop all");
+        CHECK(states.at("page_probe_a") == "stopped");
+        CHECK(states.at("page_probe_c") == "stopped");
+    }
+    std::printf("  [and after one more restart nothing runs]\n");
+    CHECK(run("quiet", "1",
+              "20 state running == 1\n"
+              "+30 expect \"No plugin is running\" label equals \"No plugin is running\"\n"));
 
     const int rc = testSummary("test_slint_noretune_run");
     if (rc == 0) {
