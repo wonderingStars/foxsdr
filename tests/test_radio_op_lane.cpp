@@ -448,6 +448,40 @@ void testADriverThatThrowsOnTheWorker() {
     CHECK(s.undones == undones + 1);  // the screen is still told what the radio has
 }
 
+void testTheLastWordWhenDoneWillNeverRun() {
+    std::printf("  the last word: said once when done() will never run, never when it does\n");
+    for (const int how : {0, 1, 2, 3}) {  // 0 done runs; 1 abandoned in flight; 2 abandoned answered-but-unpolled; 3 cancelled and refused
+        auto d = std::make_shared<Driver>();
+        d->open = how == 0;
+        d->refuse = true;
+        Screen s;
+        auto said = std::make_shared<std::atomic<int>>(0);
+        auto okSeen = std::make_shared<std::atomic<int>>(-1);
+        RadioOpLane lane;
+        RadioOpLane::Op op = gainOp(d, s, 20);
+        op.orphaned = [said, okSeen](bool ok) {
+            *okSeen = ok ? 1 : 0;
+            ++*said;
+        };
+        (void)lane.submit(std::move(op), how == 0 ? Ms(2000) : Ms(1));
+        if (how == 1) {
+            lane.abandon(nullptr);
+            CHECK(said->load() == 0);  // the call is still out
+            openGate(*d, 1);
+        } else if (how == 2) {
+            openGate(*d, 1);
+            lane.abandon(nullptr);
+        } else if (how == 3) {
+            lane.cancel();
+            openGate(*d, 1);
+            CHECK(drain(lane));
+        }
+        CHECK(said->load() == (how == 0 ? 0 : 1));
+        if (how != 0) { CHECK(okSeen->load() == 0); }
+        CHECK(s.dones == (how == 0 ? 1 : 0));
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -465,5 +499,6 @@ int main() {
     testAbandonKeepsTheRadioAliveUntilTheCallReturns();
     testRestartAndAReportForAnAbandonedCall();
     testADriverThatThrowsOnTheWorker();
+    testTheLastWordWhenDoneWillNeverRun();
     return testSummary("test_radio_op_lane");
 }

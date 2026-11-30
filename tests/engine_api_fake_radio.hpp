@@ -71,6 +71,11 @@ inline std::atomic<int>& fakeRadioPeak() {
     static std::atomic<int> n{0};
     return n;
 }
+// CF3: a driver that refuses a gain or a tune without saying so itself, after taking `fakeRadioGainDelayMs` over it.
+inline std::atomic<bool>& fakeRadioRefuses() {
+    static std::atomic<bool> n{false};
+    return n;
+}
 // CF3: how long the fake driver takes over a gain write (a slow driver other than the SDRplay one).
 inline std::atomic<int>& fakeRadioGainDelayMs() {
     static std::atomic<int> n{0};
@@ -120,6 +125,8 @@ public:
     }
     double centerFrequencyHz() const override { return centre_; }
     bool setCenterFrequencyHz(double hz) override {
+        if (const int delay = fakeRadioGainDelayMs().load(); delay > 0) { std::this_thread::sleep_for(std::chrono::milliseconds(delay)); }
+        if (fakeRadioRefuses().load()) { return false; }
         centre_ = hz;
         return true;
     }
@@ -187,6 +194,7 @@ public:
     bool setGainDb(const std::string& name, double db) override {
         if (name != "TUNER") { return false; }
         if (const int delay = fakeRadioGainDelayMs().load(); delay > 0) { std::this_thread::sleep_for(std::chrono::milliseconds(delay)); }
+        if (fakeRadioRefuses().load()) { return false; }
         gain_ = std::clamp(std::round(db * 10.0) / 10.0, 0.0, 49.6);
         return true;
     }

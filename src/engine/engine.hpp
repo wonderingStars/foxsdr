@@ -1019,6 +1019,9 @@ private:
         int control = -1;                     // a radioreport::Control, for the refusal the driver did not say; -1 says none
         std::function<bool(cascade::source::DeviceSource&)> call;
         std::function<void(bool ok, const std::string& err, bool driverSaid)> done;
+        // A refusal the driver did not say, for a call whose `done` will never run (the radio was left, or the change cancelled): only for a setting whose
+        // report `done` makes. It may run on the radio's worker and must touch nothing of the engine's.
+        std::function<void()> orphanedRefusal;
         std::function<void(cascade::source::DeviceSource&)> undo;  // worker: put the last good setting back (Cancel)
         std::function<void()> undone;                             // here: show what the radio now has
     };

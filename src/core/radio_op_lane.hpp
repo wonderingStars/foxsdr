@@ -60,6 +60,12 @@ public:
         std::string tag;  // the owner's, carried into the report (the driver)
         std::function<bool()> work;           // WORKER: the driver call
         std::function<void(bool ok)> done;    // OWNER: what the answer means
+        // THE CALL'S LAST WORD WHEN done() WILL NEVER RUN: the lane was abandoned
+        // with it in flight (or answered and not yet polled), or the user
+        // cancelled it and the radio refused. For what must be said whatever
+        // happens to the radio (a refusal's report). Runs on the worker, or on
+        // the owner when the call had already returned; the radio is still alive.
+        std::function<void(bool ok)> orphaned;
         std::function<void()> undo;           // WORKER: put the last good setting back
         std::function<void()> undone;         // OWNER: show what the radio now has
         // OWNER: the driver is still waiting for its own late answer (SDRplay).
@@ -133,6 +139,7 @@ private:
         bool returned = false;
         bool ok = false;
         std::shared_ptr<void> keepAlive;
+        std::function<void(bool)> orphaned;
     };
     struct Running {
         Op op;

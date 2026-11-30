@@ -238,6 +238,7 @@ struct AppWindowTestAccess {
         return passseam::read<bool>(eng(a), [&] { return eng(a).slowRadioOf(static_cast<std::size_t>(radio - 1), out); });
     }
     static bool laneBusy(AppWindow& a) { return passseam::read<bool>(eng(a), [&] { return eng(a).rx().radioOps_.busy(); }); }
+    static void retune(AppWindow& a, double hz) { passseam::on(eng(a), [&] { eng(a).applyRetuneNow(hz); }); }
     static std::string laneState(AppWindow& a) { return passseam::read<std::string>(eng(a), [&] { return eng(a).rx().radioOps_.describe(); }); }
     static bool openingSlot(AppWindow& a, int radio) {
         return passseam::read<bool>(eng(a), [&] {
@@ -488,6 +489,43 @@ void otherRadioCases(AppWindow& app) {
     CHECK(!bannerUp(app));
 }
 
+// A REFUSAL THE RADIO GIVES AFTER IT HAS BEEN LEFT IS STILL REPORTED. At 0.99.117 the call was over before anything else could happen, so its refusal was
+// always said. On the lane a slow call can outlive the radio's selection: the report must not depend on the completion that no longer runs.
+void refusalAfterTheRadioIsLeft(AppWindow& app, const fs::path& reports) {
+    std::printf("  a radio that refuses (silently) after it has been left: the refusal is still reported\n");
+    const struct {
+        const char* name;
+        bool tune;
+        const char* want;
+    } cases[] = {{"gain", false, "refused: gain"}, {"tune outside the radio's range", true, "outside the range this radio can do"}};
+    for (const auto& one : cases) {
+        rr::global().shutdown();
+        std::error_code ec;
+        fs::remove_all(reports, ec);
+        startReporter(reports, /*usageOn=*/true);
+        Access::choose(app, engine_api_test::kFakeRadioArgs);
+        CHECK(Access::waitOpen(app));
+        pumpFor(app, 300);
+        engine_api_test::fakeRadioRefuses().store(true);
+        engine_api_test::fakeRadioGainDelayMs().store(1500);
+        if (one.tune) {
+            Access::retune(app, 5.0e6);  // the fake's range is 24 to 1766 MHz
+        } else {
+            (void)Access::onePassMs(app, gainDrag("TUNER", 1, 12.0));
+        }
+        CHECK(Access::laneBusy(app));
+        Access::chooseGenerator(app);  // left while the call is inside it
+        pumpFor(app, 2500);
+        engine_api_test::fakeRadioRefuses().store(false);
+        engine_api_test::fakeRadioGainDelayMs().store(0);
+        const std::string sent = flushReports() + reportFiles(reports);
+        const bool said = sent.find(one.want) != std::string::npos;
+        std::printf("    %s: reported %d\n", one.name, said ? 1 : 0);
+        CHECK(said);
+    }
+    rr::global().shutdown();
+}
+
 void openCases(AppWindow& app) {
     std::printf("  a slow open: the banner, keep waiting, then it opens\n");
     Access::openLimit(500);
@@ -661,6 +699,8 @@ int main() {
         rr::global().shutdown();
         Access::chooseGenerator(app);
 
+        refusalAfterTheRadioIsLeft(app, reports);
+        Access::chooseGenerator(app);
         openCases(app);
         Access::chooseGenerator(app);
         twoRadios(app, fake);

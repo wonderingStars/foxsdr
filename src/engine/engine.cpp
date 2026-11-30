@@ -7504,6 +7504,22 @@ void Engine::applyRetuneNow(double centerHz, bool isPluginPreset) {
         g_tuneRefusalMark = driverSaid ? rre::refusalSequence() - 1 : rre::refusalSequence();
         finishRetune(centerHz, isPluginPreset, applied, rateBeforeHz, errBefore);
     };
+    // A REFUSAL AFTER THE RADIO HAS BEEN LEFT is still a report (noteTuneRefused is `done`'s, which will not run). What it would say is worked out now, on this
+    // thread, by noteTuneRefused's own rule: a refusal inside the published range with no converter is a busy driver and is not filed.
+    {
+        double loHz = 0.0;
+        double hiHz = 0.0;
+        const bool hasRange = rx().device_->frequencyRangeHz(loHz, hiHz);
+        const cascade::core::ConverterSetting conv = rx().pipeline_.converter();
+        const double radioHz = cascade::core::radioFromAir(conv, centerHz);
+        const bool outside = hasRange && (radioHz < loHz || radioHz > hiHz);
+        if (outside || cascade::core::converterActive(conv)) {
+            const void* const radio = rx().device_;
+            rc.orphanedRefusal = [radio, outside, kind = rx().sourceKind_]() {
+                rre::noteControlRefused(radio, kind.c_str(), rre::Control::Frequency, outside ? "outside the range this radio can do" : "the radio refused the tune", outside);
+            };
+        }
+    }
     rc.undo = [line, beforeHz](cascade::source::DeviceSource&) { (void)line->activeSource().setCenterFrequencyHz(beforeHz); };
     rc.undone = [this]() {
         rx().pipeline_.resetRds();

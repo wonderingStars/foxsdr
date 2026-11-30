@@ -33,6 +33,7 @@ bool Engine::radioCall(RadioCall c) {
     struct Answer {
         std::string error;
         bool driverSaid = false;
+        bool unanswered = false;  // SDRplay has not said yet: not a refusal
     };
     auto answer = std::make_shared<Answer>();
 
@@ -54,7 +55,8 @@ bool Engine::radioCall(RadioCall c) {
             answer->error = "the driver threw";
         }
         // (A change the SDRplay service has not answered yet is not a refusal.)
-        if (!ok && !(sdrplay != nullptr && sdrplay->controlPending())) {
+        answer->unanswered = !ok && sdrplay != nullptr && sdrplay->controlPending();
+        if (!ok && !answer->unanswered) {
             if (answer->error.empty()) { answer->error = dev->lastError(); }
             if (control >= 0) { watch.noteRefusalIfSilent(dev, kind.c_str(), static_cast<rre::Control>(control), answer->error); }
         }
@@ -66,6 +68,11 @@ bool Engine::radioCall(RadioCall c) {
         if (!ok) { error = answer->error.empty() ? std::string(dev->lastError()) : answer->error; }
         if (done) { done(ok, error, answer->driverSaid); }
     };
+    if (c.orphanedRefusal) {
+        op.orphaned = [answer, say = std::move(c.orphanedRefusal)](bool ok) {
+            if (!ok && !answer->driverSaid && !answer->unanswered) { say(); }
+        };
+    }
     if (c.undo) {
         op.undo = [dev, undo = std::move(c.undo)]() { undo(*dev); };
     }

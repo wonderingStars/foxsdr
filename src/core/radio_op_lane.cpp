@@ -38,13 +38,16 @@ void RadioOpLane::start(Op op, bool undoing) {
         }
         work = nullptr;  // before the radio it may point into is released
         std::shared_ptr<void> drop;
+        std::function<void(bool)> lastWord;
         {
             std::lock_guard<std::mutex> lk(flight->m);
             flight->ok = ok;
             flight->returned = true;
             drop = std::move(flight->keepAlive);
+            lastWord = std::move(flight->orphaned);  // set only by an abandon() that found the call still out
         }
         flight->cv.notify_all();
+        if (lastWord) { lastWord(ok); }  // (while `drop` still holds the radio)
     };
     running_ = std::move(run);
     std::thread(std::move(body)).detach();
@@ -78,6 +81,7 @@ bool RadioOpLane::finishIfAnswered(std::chrono::milliseconds wait) {
     } else if (over->cancelled) {
         // NEVER HALF-APPLIED: a change the user cancelled that the radio took
         // all the same is put back before anything queued behind it runs.
+        if (!ok && over->op.orphaned) { over->op.orphaned(false); }
         if (ok && over->op.undo) {
             start(std::move(over->op), /*undoing=*/true);
         } else if (over->op.undone) {
@@ -214,10 +218,19 @@ void RadioOpLane::abandon(std::shared_ptr<void> keepAlive) {
     if (running_ == nullptr) { return; }
     // A slow call given up with its radio is still reported.
     if (running_->wentSlow) { fileReport(*running_); }
+    std::function<void(bool)> lastWordNow;
+    bool returnedOk = false;
     {
         std::lock_guard<std::mutex> lk(running_->flight->m);
-        if (!running_->flight->returned) { running_->flight->keepAlive = std::move(keepAlive); }
+        if (!running_->flight->returned) {
+            running_->flight->keepAlive = std::move(keepAlive);
+            if (!running_->undoing) { running_->flight->orphaned = running_->op.orphaned; }
+        } else if (!running_->undoing) {
+            lastWordNow = running_->op.orphaned;  // answered, and nobody had polled it
+            returnedOk = running_->flight->ok;
+        }
     }
+    if (lastWordNow) { lastWordNow(returnedOk); }  // (`keepAlive` still holds the radio when it was not handed over)
     running_.reset();
 }
 
