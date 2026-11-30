@@ -45,7 +45,17 @@ Built rawIqOpenText(const RawIqFields& f) {
     if (!parseInteger(f.port, 1, 65535, port, e)) { return bad(tr("Port") + ": " + e); }
     std::string q;
     const std::string fmt = f.format == 1 ? "s16" : f.format == 2 ? "u8" : "f32";
-    if (!f.header) {
+    if (f.how == 4) {
+        // VITA 49: the rate may be left empty, and then comes from the sender's context packets; the centre is sent only when one was typed.
+        q = std::string("?fmt=") + (f.vitaFormat == 1 ? "f32" : "s16");
+        double rate = 0, centre = 0;
+        if (!trim(f.rateHz).empty()) {
+            if (!parseNumber(f.rateHz, kMinRateHz, kMaxRateHz, rate, e)) { return bad(tr("Sample rate (Hz)") + ": " + e); }
+            q += "&rate=" + numberText(rate);
+        }
+        if (!parseNumber(f.centreHz.empty() ? "0" : f.centreHz, 0.0, 1e13, centre, e)) { return bad(tr("Centre frequency shown (Hz)") + ": " + e); }
+        if (centre != 0.0) { q += "&freq=" + numberText(centre); }
+    } else if (!f.header) {
         double rate = 0;
         if (!parseNumber(f.rateHz, kMinRateHz, kMaxRateHz, rate, e)) { return bad(tr("Sample rate (Hz)") + ": " + e); }
         double centre = 0;
@@ -58,8 +68,8 @@ Built rawIqOpenText(const RawIqFields& f) {
     if (!f.timeoutMs.empty() && !parseInteger(f.timeoutMs, 100, 600000, timeout, e)) { return bad(tr("Silence allowed (ms)") + ": " + e); }
     q += "&timeout=" + std::to_string(timeout);
     Built b;
-    static const char* const schemes[4] = {"tcp://", "udp://", "zmq://", "ws://"};
-    const int how = f.how < 0 || f.how > 3 ? 0 : f.how;
+    static const char* const schemes[5] = {"tcp://", "udp://", "zmq://", "ws://", "vita49://"};
+    const int how = f.how < 0 || f.how > 4 ? 0 : f.how;
     std::string path;
     if (how == 3) {
         path = trim(f.path);
@@ -76,9 +86,13 @@ Built rawIqOpenText(const RawIqFields& f) {
 std::string rawIqProtocolNote(const RawIqFields& f) {
     if (f.how == 2) { return tr("ZeroMQ: FoxSDR connects to a publisher at that address and port and takes its samples (in GNU Radio: a ZMQ PUB Sink, Pass Tags off; for 16-bit or 8-bit, vector length 2). It listens for nothing. There is no password or encryption."); }
     if (f.how == 3) { return tr("WebSocket: FoxSDR connects to a server at that address and port and takes the samples from its binary messages. It listens for nothing. There is no password or encryption."); }
-    if (f.how == 1) {
+    if (f.how == 1 || f.how == 4) {
         const std::string h = trim(f.host);
         const bool local = h == "127.0.0.1" || h == "localhost" || h == "::1" || h == "[::1]";
+        if (f.how == 4) {
+            return local ? tr("VITA 49: FoxSDR listens for VITA 49 packets over UDP on this computer only, on that port, until you stop it or open another source.")
+                         : tr("VITA 49: FoxSDR listens for VITA 49 packets over UDP on that address and port, so other computers on the network can send to it, until you stop it or open another source.");
+        }
         return local ? tr("UDP: FoxSDR listens on this computer only, on that port, until you stop it or open another source.")
                      : tr("UDP: FoxSDR listens on that address and port, so other computers on the network can send to it, until you stop it or open another source.");
     }

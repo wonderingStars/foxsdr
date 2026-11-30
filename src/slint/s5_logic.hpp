@@ -23,7 +23,8 @@ using foxsdr::slintlanel::Built;
 // The sample formats of the stream, in the order the choice lists them: f32 (the default of FoxSDR's own sender), s16, u8 (rtl_sdr's).
 std::vector<std::string> rawIqFormatWords();      // "32-bit float", "16-bit integer", "8-bit unsigned"
 struct RawIqFields {
-    int how = 0;                    // 0 = FoxSDR connects (TCP), 1 = FoxSDR listens (UDP), 2 = ZeroMQ (connects to a publisher), 3 = WebSocket (connects to a server)
+    int how = 0;                    // 0 = FoxSDR connects (TCP), 1 = FoxSDR listens (UDP), 2 = ZeroMQ (connects to a publisher), 3 = WebSocket (connects to a server), 4 = VITA 49 (listens, UDP)
+    int vitaFormat = 0;             // VITA 49 only: 0 = 16-bit integer, 1 = 32-bit float
     std::string host = "127.0.0.1";
     std::string port;
     std::string path = "/";        // WebSocket only: what the server is asked for

@@ -136,6 +136,27 @@ int main() {
         CHECK(q.find(q.build(), "r.path") == nullptr);
     }
 
+    // ---------------------------------------------------------------- lane E9: VITA 49, in
+    {
+        RawIqFields a; a.how = 4; a.port = "4991";
+        Built b = rawIqOpenText(a);
+        CHECK(b.ok && b.text == "vita49://127.0.0.1:4991?fmt=s16&timeout=3000");     // this computer unless typed; no rate: the context packets say it
+        a.vitaFormat = 1; a.rateHz = "1920000"; a.centreHz = "100000000"; a.header = true;
+        b = rawIqOpenText(a);
+        CHECK(b.ok && b.text == "vita49://127.0.0.1:4991?fmt=f32&rate=1920000&freq=100000000&timeout=3000");   // never hdr=1
+        a.rateHz = "999";
+        CHECK(!rawIqOpenText(a).ok);
+        CHECK(rawIqProtocolNote(a).find("this computer only") != std::string::npos && rawIqProtocolNote(a).find("VITA 49") != std::string::npos);
+        a.host = "0.0.0.0";
+        CHECK(rawIqProtocolNote(a).find("other computers") != std::string::npos);
+        Rig r; r.open();
+        r.rows.act("r.proto", "4"); r.rows.act("r.port", "4991");
+        std::vector<slk::Row> v = r.build();
+        CHECK(r.find(v, "r.vfmt") != nullptr && r.find(v, "r.rate") != nullptr && r.find(v, "r.hdr") == nullptr && r.find(v, "r.fmt") == nullptr && r.find(v, "r.path") == nullptr);
+        r.rows.act("r.open", "");
+        CHECK(r.sent.size() == 1 && r.sent[0].text == "open-rawiq:vita49://127.0.0.1:4991?fmt=s16&timeout=3000");
+    }
+
     // ---------------------------------------------------------------- G1-17 automatic ppm: the numbers
     {
         CHECK(parsePpmSeconds("", d, e) && d == 0.0);

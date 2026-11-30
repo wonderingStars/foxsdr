@@ -5,7 +5,7 @@
 // but the address, and a stream from anything else needs only to say its format and rate.
 //
 // ADDRESS (the text after "open-rawiq:"):
-//     [tcp://|udp://|zmq://|ws://]host:port[?key=value&key=value ...]        (ws:// may carry a path: ws://host:port/path?...)
+//     [tcp://|udp://|zmq://|ws://|vita49://]host:port[?key=value&key=value ...]        (ws:// may carry a path: ws://host:port/path?...)
 //   tcp (the default): FoxSDR connects to host:port and reads the stream.
 //   zmq: FoxSDR is a ZeroMQ SUB socket that connects to a publisher at host:port - GNU Radio's "ZMQ PUB Sink" with the address tcp://127.0.0.1:<port>, which binds there. Every message holds whole samples
 //     (its last frame, when it has a topic or key frame in front). WHOLE SAMPLES matters with 16-bit or 8-bit I/Q from GNU Radio: make one item one I,Q pair (vector length 2), or it may cut a
@@ -14,6 +14,10 @@
 //     zmq and ws (source/iq_peer_transport.hpp): the other program need not be there yet, and may go and come back: FoxSDR keeps trying until the silence limit (timeout=) declares the radio lost. A message over
 //     kMaxMessageBytes, one that is not whole samples and a WebSocket text message are dropped and counted (strayDatagrams()). With hdr=1 EVERY message starts with the header, as every datagram does.
 //     No password and no encryption: FoxSDR connects out to the address typed, and listens for nothing.
+//   vita49: FoxSDR listens on host:port over UDP (like udp: say 127.0.0.1 to hear this computer only) for VITA 49 (VRT) packets, one to a datagram (source/vita49.hpp says what is read and where the layout comes
+//     from; it has met no receiver made by anyone else). fmt=s16 (default) or f32; endian=be (default, the standard's) or le; sid=<number> takes that stream identifier alone (without it: the first one heard).
+//     rate=<Hz> may be left out: the rate (and the centre, when given) then come from the first context packet, waited for when the source is opened, and a later context packet with another rate ends the stream.
+//     A rate that is typed is the rate. Lost packets are counted from the packets' 4-bit counter (droppedBuffers()); repeats, other streams and anything that is not a packet are dropped and counted.
 //   udp: FoxSDR listens on host:port (the local address and port to bind: say 127.0.0.1 to hear this computer only; 0.0.0.0 is spelled out when it is meant) and reads datagrams.
 //   fmt=u8|s16|f32     the sample format when there is no header: u8 = unsigned bytes, (u - 127.5) / 127.5 (rtl_sdr's); s16 = little-endian signed, s / 32767; f32 = little-endian IEEE single (default)
 //   rate=<Hz>          the sample rate; REQUIRED without a header (1 000 to 100 000 000)
@@ -48,7 +52,7 @@ namespace rawiq {
 
 enum class Format : int { None = 0, U8 = 1, S16 = 2, F32 = 3 };
 // How the samples arrive: Raw (tcp:// or udp://, nothing around them), Zmtp (zmq://, a ZeroMQ SUB socket), WebSocket (ws://, binary messages).
-enum class Framing : int { Raw = 0, Zmtp = 1, WebSocket = 2 };
+enum class Framing : int { Raw = 0, Zmtp = 1, WebSocket = 2, Vita49 = 3 };
 // The largest ZeroMQ or WebSocket message that is taken; a longer one is skipped and counted.
 inline constexpr std::size_t kMaxMessageBytes = 8u * 1024u * 1024u;
 inline constexpr std::size_t kHeaderBytes = 28;
@@ -73,6 +77,9 @@ struct Spec {
     bool udp = false;
     Framing framing = Framing::Raw;
     std::string path = "/";   // ws:// only
+    bool littleEndian = false;       // vita49:// only: the samples' byte order (the standard's is big-endian)
+    bool haveStreamId = false;       // vita49:// only: take this stream identifier alone
+    std::uint32_t streamId = 0;
     std::string host;
     std::uint16_t port = 0;
     bool header = false;

@@ -47,7 +47,8 @@ void Engine::openRawIqAt(const std::string& args) {
     req.row = sourceSel_;
     req.requestRateHz = spec.rateHz > 0.0 ? spec.rateHz : 2.0e6;   // (a header stream refuses a rate that is not its own: the request is only a default)
     req.keepCenterHz = keepCenterHz;
-    const char* const how = spec.udp ? "udp" : spec.framing == cascade::source::rawiq::Framing::Zmtp ? "zmq" : spec.framing == cascade::source::rawiq::Framing::WebSocket ? "ws" : "tcp";
+    using cascade::source::rawiq::Framing;
+    const char* const how = spec.framing == Framing::Vita49 ? "vita49" : spec.framing == Framing::Zmtp ? "zmq" : spec.framing == Framing::WebSocket ? "ws" : spec.udp ? "udp" : "tcp";
     cascade::core::diagLogf("source: opening an I/Q stream (%s)", how);
     launchDeviceOpen(std::move(req), std::string("I/Q stream ") + (spec.udp ? "listening on " : "from ") + spec.host);
 }

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -16,6 +17,7 @@
 #include "core/radio_events.hpp"
 #include "core/utf8_text.hpp"
 #include "source/iq_peer_transport.hpp"
+#include "source/vita49.hpp"
 
 namespace cascade::source {
 namespace rre = ::cascade::core::radioreport;
@@ -107,6 +109,11 @@ bool parseSpec(const std::string& argsIn, Spec& out, std::string& error) {
     } else if (a.rfind("zmq://", 0) == 0) {
         s.framing = Framing::Zmtp;
         a.erase(0, 6);
+    } else if (a.rfind("vita49://", 0) == 0) {
+        s.framing = Framing::Vita49;
+        s.udp = true;
+        s.format = Format::S16;
+        a.erase(0, 9);
     } else if (a.rfind("ws://", 0) == 0) {
         s.framing = Framing::WebSocket;
         a.erase(0, 5);
@@ -126,7 +133,7 @@ bool parseSpec(const std::string& argsIn, Spec& out, std::string& error) {
     bool oddHost = a.find("://") != std::string::npos;
     for (const char c : a) { oddHost = oddHost || static_cast<unsigned char>(c) <= 0x20; }
     if (oddHost) {
-        error = "the address starts tcp://, udp://, zmq:// or ws:// (or none) and then host:port, with no spaces";
+        error = "the address starts tcp://, udp://, zmq://, ws:// or vita49:// (or none) and then host:port, with no spaces";
         return false;
     }
     const std::size_t colon = a.rfind(':');
@@ -158,7 +165,30 @@ bool parseSpec(const std::string& argsIn, Spec& out, std::string& error) {
             return false;
         }
         const std::string key = kv.substr(0, eq), val = kv.substr(eq + 1);
-        if (key == "fmt") {
+        const bool vita = s.framing == Framing::Vita49;
+        if (vita && (key == "hdr" || (key == "fmt" && val == "u8"))) {
+            error = "a vita49:// stream has its own headers, and its samples here are s16 or f32";
+            return false;
+        }
+        if (vita && key == "endian") {
+            if (val != "be" && val != "le") {
+                error = "endian is be or le";
+                return false;
+            }
+            s.littleEndian = val == "le";
+        } else if (vita && key == "sid") {
+            // decimal, or hexadecimal with 0x; 32 bits
+            const bool hex = val.size() > 2 && val[0] == '0' && (val[1] == 'x' || val[1] == 'X');
+            char* last = nullptr;
+            const unsigned long long id = val.empty() ? 0ull : std::strtoull(val.c_str() + (hex ? 2 : 0), &last, hex ? 16 : 10);
+            const char first = val.empty() ? '\0' : val[hex ? 2 : 0];
+            if (!std::isxdigit(static_cast<unsigned char>(first)) || last == nullptr || *last != '\0' || id > 0xFFFFFFFFull) {
+                error = "sid is a stream identifier from 0 to 4294967295 (or 0x and up to eight hexadecimal digits)";
+                return false;
+            }
+            s.haveStreamId = true;
+            s.streamId = static_cast<std::uint32_t>(id);
+        } else if (key == "fmt") {
             if (val == "u8") { s.format = Format::U8; }
             else if (val == "s16") { s.format = Format::S16; }
             else if (val == "f32") { s.format = Format::F32; }
@@ -199,7 +229,7 @@ bool parseSpec(const std::string& argsIn, Spec& out, std::string& error) {
             return false;
         }
     }
-    if (!s.header && !haveRate) {
+    if (!s.header && !haveRate && s.framing != Framing::Vita49) {   // (vita49: the context packets say the rate)
         error = "a stream without a header needs its sample rate: add ?rate=<Hz> (and ?fmt=u8|s16|f32)";
         return false;
     }
@@ -236,6 +266,64 @@ struct RawIqNetSource::Reader {
     std::atomic<std::uint64_t>* stray = nullptr;
     // bytes already received that belong to the stream's samples (the first datagram's, left by open()):
     std::vector<unsigned char> first;
+    // vita49
+    bool vita = false;
+    bool little = false;
+    bool haveSid = false;              // the stream identifier taken: the one typed, or the first heard
+    std::uint32_t sid = 0;
+    bool haveCount = false;
+    unsigned expectCount = 0;
+    double contextRateHz = 0.0;        // non-zero when the rate came from a context packet: another rate then ends the stream
+
+    // One datagram holding one VITA 49 packet. False ends the reader (after a fault).
+    bool vitaPacket(NetLink& link, std::size_t n) {
+        if (n == 0) { return true; }
+        vita49::Packet k;
+        if (!vita49::parsePacket(buf.data(), n, k)) {
+            stray->fetch_add(1, std::memory_order_relaxed);   // not a packet: dropped, counted, never fatal
+            return true;
+        }
+        if (k.kind == vita49::Kind::Context) {
+            const bool ours = !haveSid || !k.hasStreamId || k.streamId == sid;
+            if (ours && contextRateHz > 0.0 && k.hasSampleRate && k.sampleRateHz != contextRateHz) {
+                link.fault(cascade::i18n::tr("The sender of the I/Q stream changed its sample rate"), cascade::i18n::tr("open the stream again to take the new rate"));
+                return false;
+            }
+            return true;
+        }
+        if (k.kind != vita49::Kind::SignalData) { return true; }
+        if (haveSid && (!k.hasStreamId || k.streamId != sid)) {
+            stray->fetch_add(1, std::memory_order_relaxed);   // another stream on the same port
+            return true;
+        }
+        if (k.hasStreamId) {
+            haveSid = true;
+            sid = k.streamId;
+        }
+        if (haveCount) {
+            const unsigned gap = (k.count - expectCount) & 15u;
+            if (gap == 15u) {   // the one before again
+                stray->fetch_add(1, std::memory_order_relaxed);
+                return true;
+            }
+            if (gap > 0) { link.dropped.fetch_add(gap, std::memory_order_relaxed); }   // (modulo 16: sixteen or more lost in a row cannot be told)
+        }
+        haveCount = true;
+        expectCount = (k.count + 1u) & 15u;
+        const std::size_t pb = rawiq::pairBytes(format);
+        if (k.payloadBytes % pb != 0) {
+            stray->fetch_add(1, std::memory_order_relaxed);
+            return true;
+        }
+        const std::size_t pairs = k.payloadBytes / pb;
+        if (pairs > 0) {
+            out.resize(pairs);
+            if (format == rawiq::Format::F32) { vita49::decodeF32(buf.data() + k.payloadOffset, pairs, little, out.data()); }
+            else { vita49::decodeS16(buf.data() + k.payloadOffset, pairs, little, out.data()); }
+            link.pushSamples(out.data(), pairs);
+        }
+        return true;
+    }
 
     // The messages the transport threw away join the source's count.
     void countBad() {
@@ -273,6 +361,7 @@ struct RawIqNetSource::Reader {
             }
             silentTicks = 0;
         }
+        if (vita) { return vitaPacket(link, got); }
         std::size_t have = carry + got;
         std::size_t off = 0;
         if (datagram && header) {
@@ -338,7 +427,7 @@ bool RawIqNetSource::openImpl(const std::string& args, std::shared_ptr<iiod::Tra
         setError(error);
         return false;
     }
-    const bool messages = spec.framing != rawiq::Framing::Raw;
+    const bool messages = spec.framing == rawiq::Framing::Zmtp || spec.framing == rawiq::Framing::WebSocket;   // (vita49 is UDP datagrams, below)
     std::shared_ptr<iiod::Transport> t = std::move(injected);
     std::shared_ptr<IqPeerTransport> peer;
     if (!t) {
@@ -354,6 +443,7 @@ bool RawIqNetSource::openImpl(const std::string& args, std::shared_ptr<iiod::Tra
                 setError("cannot listen for I/Q on " + spec.host + ":" + std::to_string(spec.port) + ": " + e);
                 return false;
             }
+            if (spec.framing == rawiq::Framing::Vita49) { u->setReceiveBuffer(4 << 20); }   // (best effort)
             t = std::move(u);
         } else {
             std::string e;
@@ -376,7 +466,36 @@ bool RawIqNetSource::openImpl(const std::string& args, std::shared_ptr<iiod::Tra
     r->format = spec.format;
     r->stray = &stray_;
     r->silentLimit = std::max(3, spec.timeoutMs / kPollMs);
+    r->vita = spec.framing == rawiq::Framing::Vita49;
+    r->little = spec.littleEndian;
+    r->haveSid = spec.haveStreamId;
+    r->sid = spec.streamId;
     double rate = spec.rateHz, centre = spec.centreHz;
+    bool contextCentre = false;
+    if (r->vita && spec.rateHz <= 0.0) {
+        // No rate was typed: the first context packet that says one is waited for (bounded). Samples that arrive before it are not used.
+        std::vector<unsigned char> chunk(1u << 16);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(spec.timeoutMs);
+        bool have = false;
+        while (!have && std::chrono::steady_clock::now() < deadline) {
+            std::size_t got = 0;
+            if (!t->recvSome(chunk.data(), chunk.size(), got)) {
+                if (timedOut(t->lastError())) { continue; }
+                return failOpen(std::string("the I/Q stream broke before its context packet: ") + t->lastError());
+            }
+            vita49::Packet k;
+            if (vita49::parsePacket(chunk.data(), got, k) && k.kind == vita49::Kind::Context && k.hasSampleRate && (!spec.haveStreamId || (k.hasStreamId && k.streamId == spec.streamId))) {
+                have = true;
+                rate = k.sampleRateHz;
+                r->contextRateHz = k.sampleRateHz;
+                if (k.hasRfHz) {
+                    centre = k.rfHz;
+                    contextCentre = true;
+                }
+            }
+        }
+        if (!have) { return failOpen("no VITA 49 context packet with a sample rate arrived in " + std::to_string(spec.timeoutMs) + " ms: add the rate to the address (?rate=<Hz>)"); }
+    }
     rawiq::Header first{};
     if (spec.header) {
         // The first header, waited for (bounded): TCP sends it once at the start of the connection, UDP at the start of every datagram.
@@ -417,7 +536,7 @@ bool RawIqNetSource::openImpl(const std::string& args, std::shared_ptr<iiod::Tra
         centre = first.centreHz;
         if (whole) { r->haveSeq = true; r->expectSeq = first.sequence; }   // so the first datagram's own number is not read as a gap
     } else {
-        r->rateHz = static_cast<std::uint32_t>(spec.rateHz);
+        r->rateHz = static_cast<std::uint32_t>(rate);
     }
     {
         std::lock_guard<std::mutex> lk(mutex_);
@@ -425,7 +544,7 @@ bool RawIqNetSource::openImpl(const std::string& args, std::shared_ptr<iiod::Tra
         header_ = first;
         rateHz_ = rate;
         centreHz_ = centre;
-        declaredCentre_ = spec.header || spec.centreHz != 0.0;
+        declaredCentre_ = spec.header || spec.centreHz != 0.0 || contextCentre;
         transport_ = t;
         reader_ = r;
     }

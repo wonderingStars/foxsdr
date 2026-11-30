@@ -149,6 +149,7 @@ void S5Rows::buildRawIq(std::vector<Row>& v) {
         RawIqFields f;
         f.how = pv("r.proto", 0);
         f.path = dv("r.path", "/");
+        f.vitaFormat = pv("r.vfmt", 0);
         f.host = dv("r.host", "127.0.0.1");
         f.port = dv("r.port", "");
         f.format = pv("r.fmt", 0);
@@ -158,14 +159,20 @@ void S5Rows::buildRawIq(std::vector<Row>& v) {
         f.timeoutMs = dv("r.timeout", "3000");
         return f;
     };
-    choiceD(v, "r.proto", tr("How"), {tr("Connect (TCP)"), tr("Listen (UDP)"), tr("ZeroMQ (connect)"), tr("WebSocket (connect)")}, 0);
+    choiceD(v, "r.proto", tr("How"), {tr("Connect (TCP)"), tr("Listen (UDP)"), tr("ZeroMQ (connect)"), tr("WebSocket (connect)"), tr("VITA 49 (listen)")}, 0);
     const RawIqFields f = fields();
     v.push_back(rNote(rawIqProtocolNote(f)));
     field(v, "r.host", tr("Address"), "127.0.0.1", tr("The computer to connect to, or the local address to listen on"));
     field(v, "r.port", tr("Port"), "", tr("1 to 65535"));
     if (f.how == 3) { field(v, "r.path", tr("Path"), "/", tr("What the WebSocket server is asked for")); }
+    if (f.how == 4) {
+        choiceD(v, "r.vfmt", tr("Sample format"), {tr("16-bit integer"), tr("32-bit float")}, 0);
+        field(v, "r.rate", tr("Sample rate (Hz)"), "", tr("1000 to 100000000, or empty to take it from the sender's context packets"));
+        field(v, "r.centre", tr("Centre frequency shown (Hz)"), "0", tr("A stream has no tuner: this number is only the label the spectrum shows"));
+        v.push_back(rNote(tr("VITA 49 input has been tried only with packets FoxSDR's own tests made, not with a real VITA 49 receiver. If the spectrum looks mirrored, the sender puts Q before I.")));
+    } else
     tickD(v, "r.hdr", tr("The stream carries FoxSDR's header"), false, tr("FoxSDR's own network output sends a small header with the format, rate and centre frequency. Tick this to read them from it."));
-    if (!f.header) {
+    if (!f.header && f.how != 4) {
         choiceD(v, "r.fmt", tr("Sample format"), rawIqFormatWords(), 0);
         field(v, "r.rate", tr("Sample rate (Hz)"), "", tr("1000 to 100000000: the stream does not say"));
         field(v, "r.centre", tr("Centre frequency shown (Hz)"), "0", tr("A stream has no tuner: this number is only the label the spectrum shows"));
