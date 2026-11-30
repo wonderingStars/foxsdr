@@ -5276,9 +5276,16 @@ void Engine::applyPluginPreset(const cascade::core::LoadedPlugin& p,
             // as above).
             rx().sourceError_ = set.sourceError;
             // The combo follows, or it would keep showing the rate the user
-            // last picked while the radio ran at another.
-            rx().deviceRateIndex_ =
-                nearestIndex(rx().deviceRatesHz_, rx().pipeline_.activeSource().sampleRateHz());
+            // last picked while the radio ran at another. An Airspy may have
+            // answered this request with another decimation (a preset's rate
+            // is a deliberate one: AirspySource::setSampleRateHzExplicit), and
+            // its list holds DELIVERED rates, so it is built again.
+            if (cascade::source::AirspySource* a = cascade::gui::asAirspy(rx().device_)) {
+                adoptAirspyRateList(*a);
+            } else {
+                rx().deviceRateIndex_ =
+                    nearestIndex(rx().deviceRatesHz_, rx().pipeline_.activeSource().sampleRateHz());
+            }
             followInputRate();
         }
     }

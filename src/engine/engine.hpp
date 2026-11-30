@@ -1664,6 +1664,9 @@ private:
     // AGCs - each re-reading the radio and remembering it. False, with
     // sourceError_ set, on a refusal.
     bool chooseAirspyDecimation(unsigned factor);
+    // The Rate list built from what the open Airspy delivers NOW (its own rates over its decimation), the index on the rate it runs at. Called whenever the decimation can have moved:
+    // the Decimation box, and a decoder preset's rate (a deliberate request, for which the driver may choose another divider).
+    void adoptAirspyRateList(const cascade::source::AirspySource& a);
     bool chooseAirspyGainMode(cascade::source::AirspySource::GainMode mode);
     bool chooseAirspyAgc(bool lna, bool on);
     // Each Airspy's gain mode, gains and decimation - AppConfig::airspy, per
