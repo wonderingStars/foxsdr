@@ -1355,8 +1355,8 @@ void KitPublisher::publishDecodeBank(const FoxReceiverState& state) {
     for (const MapPage& pg : kit_.mapPages()) {
         anyMap = true;
         add(6, pg.plugin, mapTitle(pg.plugin), targetsChipWord(pg.visibleCount), pg.visibleCount > 0 ? ChipTone::Good : ChipTone::Neutral, pg.open ? LampState::Green : LampState::Off, true, pg.open, true,
-            pg.satellite ? cascade::i18n::tr("Opens the satellites window: receiver position, overlays, trail style, coverage, the target register and the map. Opening it also tunes and starts the plugin, just like its preset.")
-                         : cascade::i18n::tr("Opens this plugin's map: its targets and their trails, the receiver position and the coverage overlay. Nothing opens it for you - opening it also tunes and starts the plugin, just like its preset."));
+            pg.satellite ? cascade::i18n::tr("Opens the satellites window: receiver position, overlays, trail style, coverage, the target register and the map. Opening it also starts the plugin. It does not retune the radio: use one of the plugin's preset keys for that.")
+                         : cascade::i18n::tr("Opens this plugin's map: its targets and their trails, the receiver position and the coverage overlay. Nothing opens it for you - opening it also starts the plugin. It does not retune the radio: use one of the plugin's preset keys for that."));
     }
     if (!anyMap) {
         add(6, "", cascade::i18n::tr("Target maps"), cascade::i18n::tr("NONE"), ChipTone::Neutral, LampState::Off, true, false, false, "");
@@ -1365,7 +1365,7 @@ void KitPublisher::publishDecodeBank(const FoxReceiverState& state) {
                                                                        cascade::i18n::tr("A tracker plugin reports the positions a map draws - install one from the plugin store above."));
         add(10, "mapnote", "", "", ChipTone::Neutral, LampState::Off, false, false, true, "", why, ChipTone::Neutral);
     }
-    const char* kRowTip = cascade::i18n::tr("Opens this plugin's window. Nothing opens it for you; close it from its key and it stays closed - opening it also tunes and starts the decoder, just like its preset.");
+    const char* kRowTip = cascade::i18n::tr("Opens this plugin's window. Nothing opens it for you; close it from its key and it stays closed - opening it also starts the decoder. It does not retune the radio: use one of the plugin's preset keys for that.");
     for (const PluginRow& r : k.rows) {
         if (!r.loaded || r.stopped) { continue; }
         if ((r.caps & CASCADE_CAP_IMAGE_DECODER) != 0u) {
@@ -1675,7 +1675,7 @@ void KitPublisher::wire() {
                 row = rowByName(kit_.lists().rows, id);
                 const std::string pid = "map:" + id;
                 if (findPage(pid) != nullptr) { closePage(pid); }
-                else { openPage(pid, 5, id, row != nullptr ? row->file : std::string(), mapTitle(id)); showPage(pid); if (row != nullptr) { kit_.autoPreset(row->file); } }
+                else { openPage(pid, 5, id, row != nullptr ? row->file : std::string(), mapTitle(id)); showPage(pid); }   // LOOKING AT A PAGE NEVER RETUNES (lane E18): only a preset key or START moves the radio for a plugin
                 break;
             }
             case 7: case 8: case 9: {
@@ -1687,7 +1687,6 @@ void KitPublisher::wire() {
                 const std::string pageTitle = r.kind == 7 ? imageTitle(plugin) : std::string(r.name);
                 openPage(pid, r.kind == 7 ? 2 : r.kind == 8 ? 3 : 4, plugin, row != nullptr ? row->file : std::string(), pageTitle);
                 showPage(pid);
-                if (row != nullptr) { kit_.autoPreset(row->file); }
                 break;
             }
             default: break;
@@ -2078,8 +2077,7 @@ void KitPublisher::wire() {
         const PluginRow* r = fittedRow(i, row);
         if (r == nullptr) { return; }
         if (r->loaded && !r->stopped && (r->caps & (CASCADE_CAP_PANEL | CASCADE_CAP_IMAGE_DECODER | CASCADE_CAP_INSTRUMENT | CASCADE_CAP_TRACK_SOURCE)) != 0u) {
-            openWindowsFor(*r, false);
-            kit_.autoPreset(r->file);
+            openWindowsFor(*r, false);   // (the pages open; the radio stays where it is - lane E18)
         } else {
             openPage("module:" + r->file, 7, r->name, r->file, r->caps != 0u ? r->name : r->file);
             showPage("module:" + r->file);

@@ -181,6 +181,32 @@ set_target_properties(preset_probe_fixture PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_preset/$<CONFIG>"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_preset/$<CONFIG>")
 
+# THE PAGE PROBES (lane E18; src/slint/tests/drive_noretune_run.cpp, tests/test_engine_api_retune_undo.cpp): one source built three times, each a module with a PAGE
+# (a panel), one PRESET of its own and a decoder, so that looking at three plugins' pages has three different retunes it must NOT make. All three in one directory.
+set(_page_probes
+    "a|Page Probe A|Probe page A|Probe A 144.800|144800000.0|CASCADE_DEMOD_NFM|12000.0"
+    "b|Page Probe B|Probe page B|Probe B 446.000|446000000.0|CASCADE_DEMOD_NFM|12500.0"
+    "c|Page Probe C|Probe page C|Probe C 225.648|225648000.0|CASCADE_DEMOD_RAW|200000.0")
+foreach(_probe IN LISTS _page_probes)
+    string(REPLACE "|" ";" _p "${_probe}")
+    list(GET _p 0 _id)
+    list(GET _p 1 _name)
+    list(GET _p 2 _title)
+    list(GET _p 3 _preset)
+    list(GET _p 4 _hz)
+    list(GET _p 5 _demod)
+    list(GET _p 6 _bw)
+    add_library(page_probe_${_id} MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/page_probe_plugin.cpp")
+    target_include_directories(page_probe_${_id} PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+    target_compile_definitions(page_probe_${_id} PRIVATE
+        "PAGE_PROBE_NAME=\"${_name}\"" "PAGE_PROBE_TITLE=\"${_title}\"" "PAGE_PROBE_PRESET=\"${_preset}\""
+        PAGE_PROBE_HZ=${_hz} PAGE_PROBE_DEMOD=${_demod} PAGE_PROBE_BW=${_bw})
+    set_target_properties(page_probe_${_id} PROPERTIES
+        PREFIX ""
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_pages/$<CONFIG>"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_pages/$<CONFIG>")
+endforeach()
+
 # A REAL PLUGIN MODULE THAT TRANSMITS (0.99.74, CASCADE_CAP_TX_AUDIO), for test_tx_audio_app: a
 # decoder that asks for the transmitter whenever its settings say so and hands over a 1 kHz tone
 # when it is keyed, and counts every call the host makes to it. Its own directory, like the
