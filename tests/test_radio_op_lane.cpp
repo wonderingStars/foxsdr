@@ -611,6 +611,159 @@ void testTheCallersScopesGoWithTheCall() {
     }
 }
 
+// A CHANGE OF SEVERAL DRIVER CALLS (SDRplay: automatic gain off, then each manual gain back). The calls after the first are made one at a time, each only once the
+// one before it has been answered - also when the answer is the service's late one.
+struct Service {
+    std::mutex m;
+    std::string log;
+    std::atomic<bool> waiting{false};   // the driver has returned and still waits for the service
+    std::atomic<bool> lateOk{true};
+    void say(const std::string& what) {
+        std::lock_guard<std::mutex> lk(m);
+        log += what + " ";
+    }
+    std::string take() {
+        std::lock_guard<std::mutex> lk(m);
+        std::string all;
+        all.swap(log);
+        return all;
+    }
+    // One driver call: `late` returns unanswered (false, and waiting); a call made while another waits is refused, as the SDRplay driver does.
+    bool call(const std::string& what, bool late, bool ok = true) {
+        if (waiting.load()) {
+            say(what + "-refused");
+            return false;
+        }
+        say(what);
+        if (late) {
+            waiting = true;
+            return false;
+        }
+        return ok;
+    }
+};
+
+RadioOpLane::Op sequenceOp(std::shared_ptr<Service> v, std::vector<bool>& dones, bool firstLate, bool secondLate, bool firstOk = true) {
+    RadioOpLane::Op op;
+    op.key = "agc";
+    op.what = "automatic gain change";
+    op.work = [v, firstLate, firstOk] { return v->call("agc-off", firstLate, firstOk); };
+    op.then.push_back([v, secondLate] { return v->call("IF", secondLate); });
+    op.then.push_back([v] { return v->call("LNA", false); });
+    op.done = [&dones](bool ok) { dones.push_back(ok); };
+    op.pending = [v] { return v->waiting.load(); };
+    op.lateResult = [v] { return v->lateOk.load(); };
+    return op;
+}
+
+// Polls until the lane waits on the service, or has finished.
+void pollToAWaitOrTheEnd(RadioOpLane& lane, Service& v) {
+    const auto t0 = std::chrono::steady_clock::now();
+    while (msSince(t0) < 5000) {
+        lane.poll();
+        if (!lane.busy()) { return; }
+        if (v.waiting.load()) {
+            std::this_thread::sleep_for(Ms(30));
+            lane.poll();
+            return;
+        }
+        std::this_thread::sleep_for(Ms(1));
+    }
+}
+
+void testTheRestOfAChangeFollowsEachAnswer() {
+    std::printf("  a change of several calls: each after the one before is answered, late or not\n");
+    {  // all answered at once: finished before submit returns, in order, one done
+        auto v = std::make_shared<Service>();
+        std::vector<bool> dones;
+        RadioOpLane lane;
+        const bool inTime = lane.submit(sequenceOp(v, dones, false, false), Ms(2000));
+        CHECK(drain(lane));
+        const std::string got = v->take();
+        std::printf("    healthy:       %s(done before submit returned: %d)\n", got.c_str(), inTime ? 1 : 0);
+        CHECK(got == "agc-off IF LNA ");
+        CHECK(dones.size() == 1 && dones[0]);
+    }
+    {  // the first and then the second answered late
+        auto v = std::make_shared<Service>();
+        std::vector<bool> dones;
+        RadioOpLane lane;
+        CHECK(!lane.submit(sequenceOp(v, dones, true, true), Ms(50)));
+        pollToAWaitOrTheEnd(lane, *v);
+        CHECK(v->take() == "agc-off ");
+        CHECK(dones.empty());
+        v->waiting = false;  // the service answers the first
+        pollToAWaitOrTheEnd(lane, *v);
+        CHECK(v->take() == "IF ");
+        CHECK(dones.empty());
+        v->waiting = false;  // and the second
+        CHECK(drain(lane));
+        CHECK(v->take() == "LNA ");
+        CHECK(dones.size() == 1 && dones[0]);
+    }
+    {  // the first refused: nothing follows
+        auto v = std::make_shared<Service>();
+        std::vector<bool> dones;
+        RadioOpLane lane;
+        (void)lane.submit(sequenceOp(v, dones, false, false, false), Ms(2000));
+        CHECK(drain(lane));
+        CHECK(v->take() == "agc-off ");
+        CHECK(dones.size() == 1 && !dones[0]);
+    }
+    {  // cancelled while the first waits: nothing follows, and the change taken late is undone
+        auto v = std::make_shared<Service>();
+        std::vector<bool> dones;
+        std::atomic<int> undos{0};
+        RadioOpLane lane;
+        RadioOpLane::Op op = sequenceOp(v, dones, true, false);
+        op.undo = [&undos] { ++undos; };
+        CHECK(!lane.submit(std::move(op), Ms(50)));
+        pollToAWaitOrTheEnd(lane, *v);
+        lane.cancel();
+        v->waiting = false;
+        CHECK(drain(lane));
+        CHECK(v->take() == "agc-off ");
+        CHECK(dones.empty() && undos.load() == 1);
+    }
+    {  // an UNDO the service answers late is waited for too, before the next change is sent into it
+        auto v = std::make_shared<Service>();
+        std::vector<bool> dones;
+        RadioOpLane lane;
+        RadioOpLane::Op op = sequenceOp(v, dones, true, false);
+        op.undo = [v] { (void)v->call("undo", true); };
+        CHECK(!lane.submit(std::move(op), Ms(50)));
+        pollToAWaitOrTheEnd(lane, *v);
+        lane.cancel();
+        v->waiting = false;  // the cancelled change was taken after all: its undo goes out, and is itself late
+        pollToAWaitOrTheEnd(lane, *v);
+        RadioOpLane::Op next;
+        next.key = "gain:IF";
+        next.what = "gain change";
+        next.work = [v] { return v->call("next", false); };
+        CHECK(!lane.submit(std::move(next), Ms(50)));
+        std::this_thread::sleep_for(Ms(100));
+        lane.poll();
+        const std::string before = v->take();
+        v->waiting = false;
+        CHECK(drain(lane));
+        const std::string after = v->take();
+        std::printf("    late undo:     before its answer \"%s\", after it \"%s\"\n", before.c_str(), after.c_str());
+        CHECK(before == "agc-off undo ");
+        CHECK(after == "next ");
+    }
+    {  // abandoned while the first waits: nothing follows
+        auto v = std::make_shared<Service>();
+        std::vector<bool> dones;
+        RadioOpLane lane;
+        CHECK(!lane.submit(sequenceOp(v, dones, true, false), Ms(50)));
+        pollToAWaitOrTheEnd(lane, *v);
+        lane.abandon(nullptr);
+        v->waiting = false;
+        std::this_thread::sleep_for(Ms(100));
+        CHECK(v->take() == "agc-off ");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -630,5 +783,6 @@ int main() {
     testADriverThatThrowsOnTheWorker();
     testTheLastWordWhenDoneWillNeverRun();
     testTheCallersScopesGoWithTheCall();
+    testTheRestOfAChangeFollowsEachAnswer();
     return testSummary("test_radio_op_lane");
 }

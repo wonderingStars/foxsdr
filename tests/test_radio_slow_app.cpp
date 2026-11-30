@@ -72,11 +72,21 @@ std::atomic<int> g_made{0};  // SDRplay sources constructed (a pointer cannot te
 
 std::atomic<int> g_sdrOpenDelayMs{0};  // how long the next SDRplay open takes on its worker
 
+// The gain writes the SDRplay driver was asked for: those it took (or sent and is still waiting on the service for) and those it refused.
+std::mutex g_gainMutex;
+std::string g_gainTaken, g_gainRefused;
+
 class SlowOpenSdrPlay final : public src::SdrPlaySource {
 public:
     bool open(const std::string& args) override {
         if (const int delay = g_sdrOpenDelayMs.load(); delay > 0) { std::this_thread::sleep_for(Ms(delay)); }
         return src::SdrPlaySource::open(args);
+    }
+    bool setGainDb(const std::string& name, double db) override {
+        const bool ok = src::SdrPlaySource::setGainDb(name, db);
+        std::lock_guard<std::mutex> lk(g_gainMutex);
+        (ok || controlPending() ? g_gainTaken : g_gainRefused) += "[" + name + "]";
+        return ok;
     }
 };
 
@@ -251,6 +261,9 @@ struct AppWindowTestAccess {
             }
             return std::nan("");
         });
+    }
+    static std::vector<std::string> gainNames(AppWindow& a) {
+        return passseam::read<std::vector<std::string>>(eng(a), [&] { return eng(a).rx().deviceGainNames_; });
     }
     // The banner for radio `radio` (1-based).
     static bool banner(AppWindow& a, int radio, Slow& out) {
@@ -562,6 +575,46 @@ void sdrPlayAskedCases(AppWindow& app, fakesdrplay::FakeSdrPlayApi& fake, const 
     std::this_thread::sleep_for(Ms(300));
 }
 
+// AUTOMATIC GAIN SWITCHED OFF, ANSWERED LATE. Leaving it, every stage is given its manual value again; those writes belong to the change and follow the service's
+// answer. (The driver refuses a write while another waits for the service, and returns "not yet" for the late one itself.)
+void sdrPlayLateAutoGainCase(AppWindow& app, fakesdrplay::FakeSdrPlayApi& fake, const std::string& stage) {
+    std::printf("  automatic gain off, answered late: the manual gains are still put back\n");
+    CHECK(settled(app, 10000));
+    (void)Access::apply(app, cmd::makeInt(FOXAPI_OP_SET_DEVICE_AGC, 0));
+    CHECK(settled(app, 10000));
+    CHECK(Access::onePassMs(app, gainDrag(stage, 1, -40.0)) < 1000);
+    CHECK(settled(app, 10000));
+    (void)Access::apply(app, cmd::makeInt(FOXAPI_OP_SET_DEVICE_AGC, 1));
+    CHECK(settled(app, 10000));
+    const std::vector<std::string> stages = Access::gainNames(app);
+    CHECK(stages.size() >= 2);
+    {
+        std::lock_guard<std::mutex> lk(g_gainMutex);
+        g_gainTaken.clear();
+        g_gainRefused.clear();
+    }
+    const int pickedBefore = fake.delayedUpdates.load();
+    fake.updateDelayMs.store(1500);  // past the driver's own one-second wait: the answer is a late one
+    (void)Access::apply(app, cmd::makeInt(FOXAPI_OP_SET_DEVICE_AGC, 0));
+    const auto t0 = std::chrono::steady_clock::now();
+    while (fake.delayedUpdates.load() == pickedBefore && msSince(t0) < 5000) { std::this_thread::sleep_for(Ms(5)); }
+    fake.updateDelayMs.store(0);
+    CHECK(fake.delayedUpdates.load() > pickedBefore);
+    CHECK(settled(app, 10000));
+    pumpFor(app, 300);
+    std::string taken, refused;
+    {
+        std::lock_guard<std::mutex> lk(g_gainMutex);
+        taken = g_gainTaken;
+        refused = g_gainRefused;
+    }
+    std::printf("    gain writes taken after it: %s refused: %s; shown %s %.1f\n", taken.c_str(), refused.c_str(), stage.c_str(), Access::shownGain(app, stage));
+    for (const std::string& n : stages) { CHECK(taken.find("[" + n + "]") != std::string::npos); }
+    CHECK(refused.empty());
+    CHECK(std::fabs(Access::radioGain(app, stage) - (-40.0)) < 0.6);
+    CHECK(std::fabs(Access::shownGain(app, stage) - (-40.0)) < 0.6);
+}
+
 // THE PATH THAT SHIPS, left while a call is inside it: another source chosen with an SDRplay setting still on the lane. The pass waits only what the radio's stop
 // is allowed (the driver's own bound on its lock), the radio is not destroyed under the call, and it opens again afterwards. (The service here answers inside the
 // driver's own one-second wait. A stop that finds a control the service has NOT answered gives it up and the process's SDRplay session with it: that is the
@@ -828,6 +881,7 @@ int main() {
         (void)Access::apply(app, cmd::makeInt(FOXAPI_OP_RUN, 1));  // (the radio reopened after the restart is running again for the next case)
         std::this_thread::sleep_for(Ms(300));
         sdrPlayAskedCases(app, fake, stage);
+        sdrPlayLateAutoGainCase(app, fake, stage);
         sdrPlayLeftCases(app, fake, stage);
         otherRadioCases(app);
 

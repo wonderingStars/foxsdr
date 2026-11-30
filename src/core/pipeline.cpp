@@ -1092,6 +1092,16 @@ double Pipeline::softwarePpm() {
     return airView_.ppm();
 }
 
+cascade::source::ConverterView::TunePlan Pipeline::planTune(double airHz) {
+    std::lock_guard<std::mutex> lk(controlMutex_);
+    return airView_.planTune(airHz);
+}
+
+void Pipeline::finishTune(const cascade::source::ConverterView::TunePlan& plan, bool ok) {
+    std::lock_guard<std::mutex> lk(controlMutex_);
+    airView_.finishTune(plan, ok);
+}
+
 const char* Pipeline::activeSourceName() {
     std::lock_guard<std::mutex> lk(controlMutex_);
     return active_->name();

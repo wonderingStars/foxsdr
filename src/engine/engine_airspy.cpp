@@ -17,6 +17,7 @@
 #include "core/bias_tee_memory.hpp"
 #include "core/diag_log.hpp"
 #include "engine/airspy_panel.hpp"
+#include "source/sdrplay_source.hpp"
 
 namespace cascade::engine {
 
@@ -134,7 +135,7 @@ bool Engine::changeAutoGain(bool want) {
     //        radio opened already on automatic gain has only what the open read), a step the radio
     //        turns down is dropped without a word as the dial's own steps are, and then every stage
     //        is read back, so the mirror is what the radio really holds.
-    // (CF3: the driver calls - the switch and, leaving it, every stage's manual value - are one call on the radio's lane.)
+    // (CF3: the driver calls - the switch and, leaving it, every stage's manual value - are one change on the radio's lane, the stages following the switch's answer.)
     std::vector<std::pair<std::string, double>> restore;
     if (!want && want != wasAgc) {
         for (std::size_t i = 0; i < rx().deviceGainNames_.size() && i < rx().deviceGainsDb_.size(); ++i) {
@@ -153,13 +154,16 @@ bool Engine::changeAutoGain(bool want) {
     RadioCall rc;
     rc.key = "agc";
     rc.what = "automatic gain change";
-    rc.call = [want, restore, restored](cascade::source::DeviceSource& d) {
-        if (!d.setAutoGain(want)) { return false; }
-        for (const auto& stage : restore) {
-            if (d.setGainDb(stage.first, stage.second)) { ++*restored; }
-        }
-        return true;
-    };
+    rc.call = [want](cascade::source::DeviceSource& d) { return d.setAutoGain(want); };
+    for (const auto& stage : restore) {
+        rc.then.push_back([stage, restored](cascade::source::DeviceSource& d) {
+            const bool ok = d.setGainDb(stage.first, stage.second);
+            // (an SDRplay write the service has not answered yet has been sent: the lane waits for it before the next one)
+            auto* const sp = dynamic_cast<cascade::source::SdrPlaySource*>(&d);
+            if (ok || (sp != nullptr && sp->controlPending())) { ++*restored; }
+            return ok;
+        });
+    }
     rc.done = [this, want, wasAgc, restored, accepted](bool ok, const std::string& err, bool) {
         if (!ok) {
             rx().sourceError_ = err;

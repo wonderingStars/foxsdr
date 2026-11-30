@@ -11,7 +11,6 @@ namespace cascade::core {
 void RadioOpLane::start(Op op, bool undoing) {
     auto run = std::make_unique<Running>();
     run->op = std::move(op);
-    run->flight = std::make_shared<Flight>();
     run->began = now();
     run->deadline = run->began + run->op.limit;
     run->serial = ++serial_;
@@ -26,9 +25,17 @@ void RadioOpLane::start(Op op, bool undoing) {
     } else {
         work = run->op.work;
     }
-    std::shared_ptr<Flight> flight = run->flight;
-    auto body = [flight, work = std::move(work), tag = run->op.tag, what = run->op.what,
-                 context = undoing ? run->op.undoContext : run->op.context]() mutable {
+    running_ = std::move(run);
+    launch(std::move(work));
+}
+
+// One driver call of the change in flight, on a worker of its own.
+void RadioOpLane::launch(std::function<bool()> work) {
+    std::shared_ptr<Flight> flight = std::make_shared<Flight>();
+    running_->flight = flight;
+    running_->sawPending = false;
+    auto body = [flight, work = std::move(work), tag = running_->op.tag, what = running_->op.what,
+                 context = running_->undoing ? running_->op.undoContext : running_->op.context]() mutable {
         // (said again for the whole of this thread: the driver call, the report of a throw and the last word)
         const radioreport::CallerContextScope asHandedOver(context);
         // THE LAST FRAME OF THIS THREAD: anything a driver throws that gets this far would end the process. (radioCall catches around the setting itself; an
@@ -52,7 +59,6 @@ void RadioOpLane::start(Op op, bool undoing) {
         flight->cv.notify_all();
         if (lastWord) { lastWord(ok); }  // (while `drop` still holds the radio)
     };
-    running_ = std::move(run);
     std::thread(std::move(body)).detach();
 }
 
@@ -60,22 +66,37 @@ bool RadioOpLane::finishIfAnswered(std::chrono::milliseconds wait) {
     if (running_ == nullptr) { return false; }
     Running& r = *running_;
     bool ok = false;
-    {
-        std::unique_lock<std::mutex> lk(r.flight->m);
-        if (!r.flight->returned && wait.count() > 0) {
-            r.flight->cv.wait_for(lk, wait, [&r] { return r.flight->returned; });
+    // (`wait` is for the whole change, however many calls it takes; real time: the test clock does not run while a thread is waited for)
+    const auto until = std::chrono::steady_clock::now() + wait;
+    for (;;) {
+        {
+            std::unique_lock<std::mutex> lk(r.flight->m);
+            if (!r.flight->returned && wait.count() > 0) {
+                r.flight->cv.wait_until(lk, until, [&r] { return r.flight->returned; });
+            }
+            if (!r.flight->returned) { return false; }
+            ok = r.flight->ok;
         }
-        if (!r.flight->returned) { return false; }
-        ok = r.flight->ok;
-    }
-    if (!r.undoing && r.op.pending) {
-        if (r.op.pending()) {
-            r.sawPending = true;
-            return false;
+        // (An undo's late answer is waited for too: the call after it would be refused while it is out.)
+        if (r.op.pending) {
+            if (r.op.pending()) {
+                r.sawPending = true;
+                return false;
+            }
+            // The driver had returned without an answer and now has one. (A plain
+            // refusal never was pending, and stays a refusal.)
+            if (!ok && r.sawPending && r.op.lateResult) { ok = r.op.lateResult(); }
         }
-        // The driver had returned without an answer and now has one. (A plain
-        // refusal never was pending, and stays a refusal.)
-        if (!ok && r.sawPending && r.op.lateResult) { ok = r.op.lateResult(); }
+        if (r.undoing) { break; }
+        // THE REST OF THE CHANGE (Op::then): its answer is the first call's.
+        if (r.step == 0) {
+            r.firstOk = ok;
+        } else {
+            ok = r.firstOk;
+        }
+        if (!r.firstOk || r.cancelled || r.step >= r.op.then.size()) { break; }
+        r.deadline = now() + r.op.limit;  // (the limit is each call's)
+        launch(r.op.then[r.step++]);
     }
     std::unique_ptr<Running> over = std::move(running_);
     if (over->wentSlow) { fileReport(*over); }
@@ -238,10 +259,11 @@ void RadioOpLane::abandon(std::shared_ptr<void> keepAlive) {
     bool returnedOk = false;
     {
         std::lock_guard<std::mutex> lk(running_->flight->m);
+        // (the last word is the first call's: once that has been taken, there is nothing left to say about the change)
         if (!running_->flight->returned) {
             running_->flight->keepAlive = std::move(keepAlive);
-            if (!running_->undoing) { running_->flight->orphaned = running_->op.orphaned; }
-        } else if (!running_->undoing) {
+            if (!running_->undoing && running_->step == 0) { running_->flight->orphaned = running_->op.orphaned; }
+        } else if (!running_->undoing && running_->step == 0) {
             lastWordNow = running_->op.orphaned;  // answered, and nobody had polled it
             returnedOk = running_->flight->ok;
         }

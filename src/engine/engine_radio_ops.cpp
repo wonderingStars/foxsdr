@@ -43,6 +43,9 @@ bool Engine::radioCall(RadioCall c) {
             error = dev->lastError();
             if (c.control >= 0) { watch.noteRefusalIfSilent(dev, rx().sourceKind_.c_str(), static_cast<rre::Control>(c.control), error); }
         }
+        if (ok) {
+            for (const auto& step : c.then) { (void)step(*dev); }
+        }
         if (c.done) { c.done(ok, error, rre::refusalSequence() != before); }
         return true;
     }
@@ -61,6 +64,7 @@ bool Engine::radioCall(RadioCall c) {
     op.tag = rx().sourceKind_;
     op.limit = sdrplay != nullptr ? cascade::core::RadioOpLane::kSdrPlaySettingLimit : cascade::core::RadioOpLane::kDefaultSettingLimit;
     op.work = [dev, sdrplay, answer, call = std::move(c.call), control = c.control, kind = rx().sourceKind_]() {
+        if (testHooks_.radioWorkStarting != nullptr) { testHooks_.radioWorkStarting(); }
         // THE REFUSAL IS SAID ON THE THREAD THE DRIVER SPEAKS ON: "did the driver already report it" is counted per thread (core/radio_events.hpp).
         const std::uint64_t before = rre::refusalSequence();
         rre::RefusalWatch watch;
@@ -81,6 +85,9 @@ bool Engine::radioCall(RadioCall c) {
         answer->driverSaid = rre::refusalSequence() != before;
         return ok;
     };
+    for (auto& step : c.then) {
+        op.then.push_back([dev, step = std::move(step)]() { return step(*dev); });
+    }
     op.done = [dev, answer, done = std::move(c.done)](bool ok) {
         std::string error;
         if (!ok) { error = answer->error.empty() ? std::string(dev->lastError()) : answer->error; }

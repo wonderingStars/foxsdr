@@ -519,6 +519,11 @@ public:
     void setSoftwarePpm(double ppm, const PpmMemo& memo = {});
     double softwarePpm();
 
+    // activeSource()'s tune in two halves (source::ConverterView::TunePlan), for a caller that makes the radio's call itself: what the radio is to be told, and
+    // afterwards what the view records. GUI/control thread, like the setters above.
+    cascade::source::ConverterView::TunePlan planTune(double airHz);
+    void finishTune(const cascade::source::ConverterView::TunePlan& plan, bool ok);
+
     // --- Audio chain control (P3) -------------------------------------------
     // All of these are callable from any thread while the pipeline runs. They
     // never wait for the DSP thread: the change is queued and applied between two

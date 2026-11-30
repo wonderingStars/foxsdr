@@ -7494,13 +7494,16 @@ void Engine::applyRetuneNow(double centerHz, bool isPluginPreset) {
     }
     // A RADIO WHOSE CALLS MAY LEAVE THIS THREAD (SDRplay): the call is on its lane (CF3).
     const double beforeHz = src.centerFrequencyHz();
-    cascade::core::Pipeline* const line = &rx().pipeline_;   // its activeSource() is the view of the radio (converter, ppm), and it outlives the call
+    // WHAT THE RADIO IS TO BE TOLD IS WORKED OUT HERE (converter, ppm), and the worker calls the radio itself. It does not go through the pipeline's view: a source
+    // chosen before the worker had run re-bound that view, and the old radio's retune went to the new one, from the worker.
+    const cascade::source::ConverterView::TunePlan plan = rx().pipeline_.planTune(centerHz);
     RadioCall rc;
     rc.key = "frequency";
     rc.what = "retune";
     rx().tuneAskedHz_ = centerHz;
-    rc.call = [line, centerHz](cascade::source::DeviceSource&) { return line->activeSource().setCenterFrequencyHz(centerHz); };
-    rc.done = [this, centerHz, isPluginPreset, rateBeforeHz, errBefore](bool applied, const std::string&, bool driverSaid) {
+    rc.call = [plan](cascade::source::DeviceSource& d) { return plan.reachable && d.setCenterFrequencyHz(plan.toldHz); };
+    rc.done = [this, plan, centerHz, isPluginPreset, rateBeforeHz, errBefore](bool applied, const std::string&, bool driverSaid) {
+        rx().pipeline_.finishTune(plan, applied);
         // A refusal the driver already said is not said again (noteTuneRefused, on this thread's count).
         g_tuneRefusalMark = driverSaid ? rre::refusalSequence() - 1 : rre::refusalSequence();
         finishRetune(centerHz, isPluginPreset, applied, rateBeforeHz, errBefore);
@@ -7521,7 +7524,9 @@ void Engine::applyRetuneNow(double centerHz, bool isPluginPreset) {
             };
         }
     }
-    rc.undo = [line, beforeHz](cascade::source::DeviceSource&) { (void)line->activeSource().setCenterFrequencyHz(beforeHz); };
+    rc.undo = [back = rx().pipeline_.planTune(beforeHz)](cascade::source::DeviceSource& d) {
+        if (back.reachable) { (void)d.setCenterFrequencyHz(back.toldHz); }  // (the view's memo is still that tune's: the cancelled one was never recorded)
+    };
     rc.undone = [this]() {
         rx().pipeline_.resetRds();
         runner().retune(rx().pipeline_.activeSource().centerFrequencyHz());

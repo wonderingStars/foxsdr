@@ -218,6 +218,9 @@ public:
     std::atomic<int> concurrentInUpdate{0};
     std::atomic<int> maxConcurrentInUpdate{0};
     std::atomic<int> updateDelayMs{0};
+    // HOW MANY CALLS HAVE PICKED A DELAY UP. The delay is read on the thread the driver makes the vendor call from, which a loaded PC may not have started yet
+    // when the caller's own wait is over: a test that sets the delay for one call waits for this to move before it clears it.
+    std::atomic<int> delayedUpdates{0};
 
     // ONE SLOW UPDATE (the SDRplay diagnostic probe, 0.99.50): the Update
     // numbered slowUpdateNumber (0 is the first this fake is asked for) takes
@@ -944,7 +947,10 @@ private:
         } inUpdateGuard(f);
         f->noteBiasTee();
         const int delayMs = f->updateDelayMs.load(std::memory_order_relaxed);
-        if (delayMs > 0) { std::this_thread::sleep_for(std::chrono::milliseconds(delayMs)); }
+        if (delayMs > 0) {
+            f->delayedUpdates.fetch_add(1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(delayMs));
+        }
         if (f->updateNumber.fetch_add(1) == f->slowUpdateNumber.load() &&
             f->slowUpdateMs.load() > 0) {
             std::this_thread::sleep_for(std::chrono::milliseconds(f->slowUpdateMs.load()));

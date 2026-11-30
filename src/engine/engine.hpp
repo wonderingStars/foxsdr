@@ -464,6 +464,9 @@ private:
         // A SECOND source kind that settingsMayRunOffControlThread answers yes for: the tests of the lane and the banner with a fake of another driver. Never set in the
         // product, where SDRplay is the only one.
         const char* alsoOffControlThread = nullptr;
+        // Called on a radio's lane, before the driver call of a setting sent there: a test holds the worker back to act in the instants before it. Never set in the
+        // product.
+        void (*radioWorkStarting)() = nullptr;
         // Stands in for the SDRplay half of a native listing (source::enumerateSdrPlay); with nativeScan set, its rows are added to that list.
         std::vector<cascade::source::NativeDeviceInfo> (*sdrPlayList)() = nullptr;
         // Stands in for the four diagnostics a scan that found nothing reads (API 0.3 8.10). Set together with
@@ -1033,6 +1036,9 @@ private:
         const char* what = "setting change";  // for the banner and the report
         int control = -1;                     // a radioreport::Control, for the refusal the driver did not say; -1 says none
         std::function<bool(cascade::source::DeviceSource&)> call;
+        // Further driver calls of the same change, made in order once `call` has succeeded and before `done` (RadioOpLane::Op::then: on the lane each one waits
+        // for the service's answer to the one before). A step the radio turns down is dropped; `done` hears `call`'s answer.
+        std::vector<std::function<bool(cascade::source::DeviceSource&)>> then;
         std::function<void(bool ok, const std::string& err, bool driverSaid)> done;
         // A refusal the driver did not say, for a call whose `done` will never run (the radio was left, or the change cancelled): only for a setting whose
         // report `done` makes. It may run on the radio's worker and must touch nothing of the engine's.

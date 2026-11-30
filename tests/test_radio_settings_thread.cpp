@@ -56,7 +56,10 @@ const std::string kArgs = std::string("serial=") + kSerial;
 
 fakesdrplay::FakeSdrPlayApi* g_fake = nullptr;
 
-void note(const char* what) { engine_api_test::fakeRadioCalls().note(what); }
+std::atomic<bool> g_sdrQuiet{false};  // the SDRplay radio stops writing the log: what is left in it came to the other fake
+void note(const char* what) {
+    if (!g_sdrQuiet.load()) { engine_api_test::fakeRadioCalls().note(what); }
+}
 
 // The real SDRplay driver on the fake vendor API, saying which thread each setter arrived on.
 class NotingSdrPlay final : public src::SdrPlaySource {
@@ -157,6 +160,8 @@ struct AppWindowTestAccess {
         Engine::testHooks_.soapyScan = &engine_api_test::noSoapyRadios;
     }
     static void openLimit(int ms) { Engine::testHooks_.openSlowLimitMs = ms; }
+    static void installWorkerHold(void (*hold)()) { Engine::testHooks_.radioWorkStarting = hold; }
+    static void retuneOnly(AppWindow& a, double hz) { passseam::on(eng(a), [&] { eng(a).applyRetuneNow(hz); }); }
     static Engine& eng(AppWindow& a) { return th::engine(a); }
     static void poll(AppWindow& a) {
         passseam::custom(eng(a), [&] {
@@ -429,6 +434,38 @@ void sdrPlay(AppWindow& app, fakesdrplay::FakeSdrPlayApi& fake) {
     Access::chooseGenerator(app);
 }
 
+std::atomic<int> g_holdWorkerMs{0};
+void holdWorker() {
+    if (const int ms = g_holdWorkerMs.exchange(0); ms > 0) { std::this_thread::sleep_for(Ms(ms)); }
+}
+
+// A SOURCE CHOSEN IN THE FIRST INSTANTS OF AN SDRPLAY RETUNE, before the radio's worker has made its driver call. The retune belongs to the radio it was sent
+// to: the one chosen instead must hear nothing from that worker.
+void sdrPlaySwapBeforeTheRetuneRuns(AppWindow& app) {
+    std::printf("  another radio chosen before an SDRplay retune's worker has run\n");
+    Access::choose(app, kArgs);
+    CHECK(Access::waitOpen(app));
+    std::this_thread::sleep_for(Ms(200));
+    CHECK(Access::settle(app, 10000));
+    g_holdWorkerMs.store(1500);
+    g_sdrQuiet = true;
+    engine_api_test::fakeRadioCalls().begin();
+    Access::retuneOnly(app, 109.5e6);
+    std::thread::id control;
+    passseam::on(Access::eng(app), [&] { control = std::this_thread::get_id(); });
+    Access::choose(app, engine_api_test::kFakeRadioArgs);
+    CHECK(Access::waitOpen(app));
+    std::this_thread::sleep_for(Ms(2000));  // the held worker has run by now
+    int strays = 0;
+    for (const auto& call : engine_api_test::fakeRadioCalls().end()) {
+        if (call.first == "setCenterFrequencyHz" && call.second != control) { ++strays; }
+    }
+    g_sdrQuiet = false;
+    std::printf("    tunes the new radio got from a worker: %d\n", strays);
+    CHECK(strays == 0);
+    Access::chooseGenerator(app);
+}
+
 void patchRadio(AppWindow& app, const char* what, const std::string& device) {
     std::printf("  a patch radio (%s): its live retune is on the control thread\n", what);
     const std::uint32_t id = Access::addPart(app, device);
@@ -471,6 +508,9 @@ int main() {
         otherDriver(app);
         patchRadio(app, "not an SDRplay", pc::makeDeviceKey(engine_api_test::kFakeRadioDriver, engine_api_test::kFakeRadioArgs));
         sdrPlay(app, fake);
+        Access::installWorkerHold(&holdWorker);
+        sdrPlaySwapBeforeTheRetuneRuns(app);
+        Access::installWorkerHold(nullptr);
         std::this_thread::sleep_for(Ms(500));
         patchRadio(app, "SDRplay", pc::makeDeviceKey("sdrplay", kArgs));
     }

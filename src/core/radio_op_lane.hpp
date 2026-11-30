@@ -33,6 +33,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "core/radio_events.hpp"
 
@@ -62,6 +63,10 @@ public:
         std::string tag;  // the owner's, carried into the report (the driver)
         std::function<bool()> work;           // WORKER: the driver call
         std::function<void(bool ok)> done;    // OWNER: what the answer means
+        // WORKER: further driver calls of the same change, in order, made only once work() has succeeded. Each starts when the one before it has been answered,
+        // LATE OR NOT (a service that refuses a call while another waits for its answer would otherwise lose them). What they answer does not change the
+        // result done() is given. A refusal, a cancel and an abandon end the sequence.
+        std::vector<std::function<bool()>> then;
         // THE CALL'S LAST WORD WHEN done() WILL NEVER RUN: the lane was abandoned
         // with it in flight (or answered and not yet polled), or the user
         // cancelled it and the radio refused. For what must be said whatever
@@ -165,6 +170,8 @@ private:
         bool cancelled = false;
         bool undoing = false;
         bool sawPending = false;  // work() returned; the driver was still waiting
+        std::size_t step = 0;     // how many of op.then have been started
+        bool firstOk = false;     // what work() came to, the change's own answer
         Choice choice = Choice::None;
     };
 
@@ -172,6 +179,7 @@ private:
     static void sayUndone(const Op& op);  // op.undone, if it has one, under its caller's scopes
     Clock::time_point now() const { return now_ ? now_() : Clock::now(); }
     void start(Op op, bool undoing);
+    void launch(std::function<bool()> call);  // one driver call of the change in flight, on a worker
     // True when the call in flight is over; runs its completion.
     bool finishIfAnswered(std::chrono::milliseconds wait);
     void startNext();

@@ -101,25 +101,45 @@ public:
             conv_, cascade::core::ppmReadbackHz(inner_->centerFrequencyHz(), ppm_, memo_));
     }
 
-    bool setCenterFrequencyHz(double airHz) override {
-        if (inner_ == nullptr) { return false; }
-        if (!cascade::core::airReachable(conv_, airHz)) {
+    // A TUNE IN TWO HALVES, around the one call the radio itself is given. setCenterFrequencyHz is both with that call between them; the engine takes them apart
+    // for an SDRplay radio, whose call is made on a worker that must not touch this view (a source swap re-binds it while that worker may not have run).
+    struct TunePlan {
+        bool reachable = false;  // false: the converter cannot deliver it, and the radio is not to be asked
+        bool corrected = false;  // told through the crystal correction
+        double radioHz = 0.0;    // the radio frequency wanted
+        double toldHz = 0.0;     // what the radio is to be told
+    };
+    TunePlan planTune(double airHz) const {
+        TunePlan plan;
+        plan.reachable = cascade::core::airReachable(conv_, airHz);
+        if (!plan.reachable) { return plan; }
+        plan.radioHz = cascade::core::radioFromAir(conv_, airHz);
+        plan.corrected = ppm_ != 0.0;
+        plan.toldHz = plan.corrected ? cascade::core::ppmRequestHz(plan.radioHz, ppm_) : plan.radioHz;
+        return plan;
+    }
+    // What this view records of a planned tune: the reason for one that cannot be made, and the memo of a corrected one the radio took.
+    void finishTune(const TunePlan& plan, bool ok) {
+        if (!plan.reachable) {
             // The radio is not asked at all: the frequency it would need is
             // 0 Hz or below, which no radio tunes. The application states the
             // reason in the user's terms (AppWindow::noteTuneRefused); this is
             // the source's own line for the log and the web remote.
             error_ = "the converter cannot reach that frequency (the radio would have to "
                      "tune to 0 Hz or below)";
-            return false;
+            return;
         }
         error_.clear();
-        const double radioHz = cascade::core::radioFromAir(conv_, airHz);
-        if (ppm_ == 0.0) { return inner_->setCenterFrequencyHz(radioHz); }
-        const double toldHz = cascade::core::ppmRequestHz(radioHz, ppm_);
-        const bool ok = inner_->setCenterFrequencyHz(toldHz);
         // A REFUSED tune leaves the radio where the last one put it, and the
         // memo of that one still describes it.
-        if (ok) { memo_ = cascade::core::PpmMemo{true, radioHz, toldHz}; }
+        if (ok && plan.corrected) { memo_ = cascade::core::PpmMemo{true, plan.radioHz, plan.toldHz}; }
+    }
+
+    bool setCenterFrequencyHz(double airHz) override {
+        if (inner_ == nullptr) { return false; }
+        const TunePlan plan = planTune(airHz);
+        const bool ok = plan.reachable && inner_->setCenterFrequencyHz(plan.toldHz);
+        finishTune(plan, ok);
         return ok;
     }
 

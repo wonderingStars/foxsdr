@@ -98,12 +98,13 @@ void Engine::retuneForCorrection(double airHz) {
         rx().pipeline_.activeSource().setCenterFrequencyHz(airHz);
         return;
     }
-    cascade::core::Pipeline* const line = &rx().pipeline_;
+    const cascade::source::ConverterView::TunePlan plan = rx().pipeline_.planTune(airHz);  // (worked out here: see applyRetuneNow)
     RadioCall rc;
     rc.key = "frequency";
     rc.what = "retune";
     rx().tuneAskedHz_ = airHz;
-    rc.call = [line, airHz](cascade::source::DeviceSource&) { return line->activeSource().setCenterFrequencyHz(airHz); };
+    rc.call = [plan](cascade::source::DeviceSource& d) { return plan.reachable && d.setCenterFrequencyHz(plan.toldHz); };
+    rc.done = [this, plan](bool ok, const std::string&, bool) { rx().pipeline_.finishTune(plan, ok); };
     (void)radioCall(std::move(rc));
 }
 
