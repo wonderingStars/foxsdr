@@ -933,9 +933,10 @@ typedef struct CascadePanelApi {
     void *(*create)(void);
 
     /* Number of columns, 1..CASCADE_PANEL_MAX_COLUMNS, and their headings.
-     * Called once after create() - the shape of a panel is fixed for its
-     * lifetime, so the host can build the table once instead of rediscovering
-     * it every frame. `headings` is filled by the plugin. */
+     * Called after create() - the host builds the table once instead of
+     * rediscovering it every frame - and again only when the plugin says they
+     * changed (CascadeHostApi::panel_columns_changed, hosts from 0.99.118).
+     * `headings` is filled by the plugin. */
     uint32_t (*columns)(void *handle,
                         char headings[CASCADE_PANEL_MAX_COLUMNS][CASCADE_PANEL_CELL_CHARS]);
 
@@ -2063,6 +2064,16 @@ typedef struct CascadeHostApi {
      * plugin already reported this kind in the last minute: keep counting and report the sum later); CASCADE_API_DETACHED. An older host has no such member:
      * CASCADE_HOST_HAS is false and the plugin keeps its own log. */
     int32_t (*report_fault)(void *ctx, uint32_t kind, uint32_t count);
+
+    /* ---- Column headings that change (appended FoxSDR 0.99.118): check CASCADE_HOST_HAS(host, panel_columns_changed). Any thread, no grant, never waits. ---- */
+
+    /* "The column headings of my panel (and of my instrument's memory rows) have changed: ask again." The host calls columns() again on the thread
+     * that polls your rows - before its next poll_rows, or, when you call this from INSIDE poll_rows, straight after that call, so the headings and
+     * the rows it just took go together. The number of columns may change too (1 to CASCADE_PANEL_MAX_COLUMNS). Without this call the host keeps
+     * what columns() answered after create(), as it always did. Call it when something changed, not on every poll. CASCADE_API_OK, or
+     * CASCADE_API_DETACHED when the plugin is not live. An older host has no such member: CASCADE_HOST_HAS is false there and the headings stay as
+     * they were first read, so a plugin whose headings can change needs another way to show them on such a host. */
+    int32_t (*panel_columns_changed)(void *ctx);
 } CascadeHostApi;
 
 /*

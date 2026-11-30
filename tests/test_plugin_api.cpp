@@ -1570,6 +1570,152 @@ void testSelectedRows() {
 }
 
 // ===========================================================================
+// [0.99.118] Column headings that change
+// ===========================================================================
+//
+// columns() was read once, after create(): a plugin that lets the user choose the order of its columns (POCSAG) had to return blank
+// headings and put the names in the first ROW. panel_columns_changed says "ask again".
+
+// A panel (and an instrument's memory) whose headings are whatever the test says they are.
+struct HeadingsFake {
+    std::vector<std::string> headings{"Time", "Address", "Message"};
+    int columnsCalls = 0;
+    int rowsCalls = 0;
+    // Set: the next poll_rows swaps in these headings and says so from INSIDE the call (a plugin that notices its setting there).
+    std::vector<std::string> changeInRows;
+    const CascadeHostApi* api = nullptr;
+};
+HeadingsFake g_heads[2];
+int g_headHandle[2] = {0, 1};
+
+template <int I>
+void* headCreate() {
+    return &g_headHandle[I];
+}
+template <int I>
+std::uint32_t headColumns(void*, char out[CASCADE_PANEL_MAX_COLUMNS][CASCADE_PANEL_CELL_CHARS]) {
+    HeadingsFake& f = g_heads[I];
+    ++f.columnsCalls;
+    for (std::size_t c = 0; c < f.headings.size() && c < CASCADE_PANEL_MAX_COLUMNS; ++c) {
+        std::snprintf(out[c], CASCADE_PANEL_CELL_CHARS, "%s", f.headings[c].c_str());
+    }
+    return static_cast<std::uint32_t>(f.headings.size());
+}
+template <int I>
+std::int32_t headRows(void*, CascadePanelRow* out, std::uint32_t cap) {
+    HeadingsFake& f = g_heads[I];
+    ++f.rowsCalls;
+    if (!f.changeInRows.empty() && f.api != nullptr) {
+        f.headings = f.changeInRows;
+        f.changeInRows.clear();
+        (void)f.api->panel_columns_changed(f.api->ctx);
+    }
+    if (cap == 0u) { return 0; }
+    out[0] = CascadePanelRow{};
+    std::snprintf(out[0].cells[0], CASCADE_PANEL_CELL_CHARS, "%s", f.headings.empty() ? "" : f.headings[0].c_str());
+    return 1;
+}
+template <int I>
+void headDestroy(void*) {}
+
+const CascadePanelApi kHeadPanel[2] = {
+    {sizeof(CascadePanelApi), "Heads A", &headCreate<0>, &headColumns<0>, &headRows<0>, &headDestroy<0>},
+    {sizeof(CascadePanelApi), "Heads B", &headCreate<1>, &headColumns<1>, &headRows<1>, &headDestroy<1>},
+};
+std::int32_t headState(void*, CascadeInstrumentState*) { return 0; }
+const CascadeInstrumentApi kHeadInstrument = {sizeof(CascadeInstrumentApi), "Heads Face", CASCADE_INSTRUMENT_GENERIC,
+                                              &headCreate<0>, &headState, &headColumns<0>, &headRows<0>, &headDestroy<0>};
+
+void testColumnHeadings() {
+    std::printf("[0.99.118] column headings that change\n");
+    // APPENDED, after the last member of the table 0.99.117 shipped: nothing before it moved, and a host that ends at report_fault
+    // says it does not have it.
+    static_assert(offsetof(CascadeHostApi, panel_columns_changed) ==
+                      offsetof(CascadeHostApi, report_fault) + sizeof(static_cast<CascadeHostApi*>(nullptr)->report_fault),
+                  "appended after report_fault");
+    CascadeHostApi older{};
+    older.structSize = static_cast<std::uint32_t>(offsetof(CascadeHostApi, panel_columns_changed));
+    CHECK(!CASCADE_HOST_HAS(&older, panel_columns_changed));
+
+    resetCaps();
+    g_heads[0] = HeadingsFake{};
+    g_heads[1] = HeadingsFake{};
+    ServiceLog log;
+    PluginUi ui;
+    ui.setServices(services(&log));
+    LoadedPlugin a = plug(0, "HeadsA");
+    a.capabilities |= CASCADE_CAP_PANEL | CASCADE_CAP_INSTRUMENT;
+    a.panel = &kHeadPanel[0];
+    a.instrument = &kHeadInstrument;
+    LoadedPlugin b = plug(1, "HeadsB");
+    b.capabilities |= CASCADE_CAP_PANEL;
+    b.panel = &kHeadPanel[1];
+    ui.rebuild({a, b});
+    CHECK(H(0) != nullptr && H(1) != nullptr);
+    if (H(0) == nullptr || H(1) == nullptr) { return; }
+    CHECK(CASCADE_HOST_HAS(H(0), panel_columns_changed));
+    if (!CASCADE_HOST_HAS(H(0), panel_columns_changed)) { return; }
+    g_heads[0].api = H(0);
+    const auto panelOf = [&ui](const char* name) -> const cascade::core::HostPanel* {
+        for (const cascade::core::HostPanel& p : ui.panels()) {
+            if (p.plugin == name) { return &p; }
+        }
+        return nullptr;
+    };
+    const auto instrument = [&ui]() -> const cascade::core::HostInstrument* {
+        return ui.instruments().empty() ? nullptr : &ui.instruments().front();
+    };
+    CHECK(panelOf("HeadsA") != nullptr && panelOf("HeadsB") != nullptr && instrument() != nullptr);
+    if (panelOf("HeadsA") == nullptr || panelOf("HeadsB") == nullptr || instrument() == nullptr) { return; }
+    const std::vector<std::string> first{"Time", "Address", "Message"};
+    CHECK(panelOf("HeadsA")->headings == first);
+    // Read once (the panel and the instrument share the fake), and polling asks no more - today's contract, kept.
+    CHECK(g_heads[0].columnsCalls == 2);
+    CHECK(g_heads[1].columnsCalls == 1);
+    ui.poll();
+    g_heads[0].headings = {"Message", "Address", "Time"};
+    ui.poll();
+    CHECK(panelOf("HeadsA")->headings == first);
+    CHECK(g_heads[0].columnsCalls == 2);
+
+    // SAID: both of that plugin's tables read again, once; the other plugin's is not asked.
+    CHECK(H(0)->panel_columns_changed(H(0)->ctx) == CASCADE_API_OK);
+    ui.poll();
+    const std::vector<std::string> second{"Message", "Address", "Time"};
+    CHECK(panelOf("HeadsA")->headings == second);
+    CHECK(instrument()->headings == second);
+    CHECK(g_heads[0].columnsCalls == 4);
+    ui.poll();
+    ui.poll();
+    CHECK(g_heads[0].columnsCalls == 4);
+    CHECK(g_heads[1].columnsCalls == 1);
+
+    // SAID FROM INSIDE poll_rows: the headings of the same poll go with the rows it took.
+    g_heads[0].changeInRows = {"Address", "Message"};  // and one column fewer
+    ui.poll();
+    const std::vector<std::string> third{"Address", "Message"};
+    CHECK(panelOf("HeadsA")->headings == third);
+    CHECK(instrument()->headings == third);
+    CHECK(!panelOf("HeadsA")->rows.empty() && std::strcmp(panelOf("HeadsA")->rows[0].cells[0], "Address") == 0);
+
+    // The bounds are columns()'s own: none is one blank column, more than eight is eight.
+    g_heads[0].headings = {};
+    CHECK(H(0)->panel_columns_changed(H(0)->ctx) == CASCADE_API_OK);
+    ui.poll();
+    CHECK(panelOf("HeadsA")->headings.size() == 1u);
+    g_heads[0].headings.assign(12u, "x");
+    CHECK(H(0)->panel_columns_changed(H(0)->ctx) == CASCADE_API_OK);
+    ui.poll();
+    CHECK(panelOf("HeadsA")->headings.size() == CASCADE_PANEL_MAX_COLUMNS);
+
+    // Stopped: the call answers DETACHED.
+    const CascadeHostApi* h = H(0);
+    ui.setStopped({keyOf("HeadsA")});
+    ui.rebuild({a, b});
+    CHECK(h->panel_columns_changed(h->ctx) == CASCADE_API_DETACHED);
+}
+
+// ===========================================================================
 // [U] Detach, unload and teardown - including calls racing them
 // ===========================================================================
 
@@ -2161,6 +2307,7 @@ int main() {
     testCommands();
     testRowKeys();
     testSelectedRows();
+    testColumnHeadings();
     testDetach();
     testStreamInfo();
     testProcessorValidation();

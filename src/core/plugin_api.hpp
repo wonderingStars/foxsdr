@@ -150,6 +150,8 @@ struct PluginApiClient {
     // plugin's flags in get_state. Written under the core's mutex by the GUI
     // thread, read lock-free by anyone.
     std::atomic<std::uint32_t> grants{0};
+    // Moves each time the plugin says its column headings changed (panel_columns_changed): the plugin UI reads columns() again when it has.
+    std::atomic<std::uint64_t> columnsSeq{0};
     // Set the first time the plugin asks for a SETTINGS-grant function, so the
     // host offers the grant key only where it would mean something.
     std::atomic<bool> askedSettings{false};
@@ -439,6 +441,8 @@ public:
     static constexpr std::int64_t kFaultMinGapMs = 60'000;
     std::int32_t radioIndex(const PluginApiClient& c) const;
     std::int32_t reportFault(PluginApiClient& c, std::uint32_t kind, std::uint32_t count);
+    // The plugin's column headings changed (0.99.118). Lock-free: a plugin may call it from any thread.
+    std::int32_t panelColumnsChanged(PluginApiClient& c);
     void takeFaultReports(std::array<std::uint64_t, 4>& out);   // the pass: the sums since the last call (index kind-1), then zero
     static void setFaultClockForTest(std::int64_t (*clockMs)());
     // engine fixes 7 end

@@ -657,6 +657,20 @@ private:
         std::string name;
         std::string key;
     };
+    // COLUMN HEADINGS THE PLUGIN SAYS CHANGED (0.99.118, panel_columns_changed): the plugin's own client carries the counter (null for a
+    // plugin without the host table, which has no way to say it), and each table remembers the count its headings were read at.
+    struct HeadingsWatch {
+        const PluginApiClient* client = nullptr;
+        std::uint64_t seen = 0;
+        // True once for each move of the counter.
+        bool moved() {
+            if (client == nullptr) { return false; }
+            const std::uint64_t now = client->columnsSeq.load(std::memory_order_acquire);
+            if (now == seen) { return false; }
+            seen = now;
+            return true;
+        }
+    };
     struct PanelInstance {
         const CascadePanelApi* api = nullptr;
         void* handle = nullptr;
@@ -664,6 +678,7 @@ private:
         std::string name;
         std::string key;
         std::size_t panelIndex = 0;  // into panels_
+        HeadingsWatch headings;
     };
     struct InstrumentInstance {
         const CascadeInstrumentApi* api = nullptr;
@@ -672,6 +687,7 @@ private:
         std::string name;
         std::string key;
         std::size_t index = 0;  // into instruments_
+        HeadingsWatch headings;
     };
 
     // One thing the host saw, exactly as the plugin reported it.

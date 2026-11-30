@@ -626,6 +626,13 @@ void PluginApiCore::loadSettings(const PluginSettingsMap& settings) {
     // on disk, and a bump would have the host write it straight back.
 }
 
+std::int32_t PluginApiCore::panelColumnsChanged(PluginApiClient& c) {
+    const std::int32_t g = gate(c);
+    if (g != CASCADE_API_OK) { return g; }
+    c.columnsSeq.fetch_add(1, std::memory_order_release);
+    return CASCADE_API_OK;
+}
+
 bool PluginApiCore::adoptSettings(const std::string& from, const std::string& to) {
     if (from == to || to.empty() || to.size() > 256u) { return false; }
     std::lock_guard<std::mutex> lk(settingsMutex_);
