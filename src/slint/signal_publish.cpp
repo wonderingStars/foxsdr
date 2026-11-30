@@ -33,6 +33,7 @@
 #include "core/thread_beats.hpp"
 #include "core/utf8_text.hpp"
 #include "core/winusb_install.hpp"
+#include "core/plain_error.hpp"
 #include "gaps_win.hpp"
 #include "source/sdrplay_service.hpp"
 #include "source/sdrplay_source.hpp"
@@ -1007,7 +1008,7 @@ void SignalPublisher::pollSdrPlay() {
         } else if (o.phase == SdrPlayRestartPhase::NotStarted) {
             cascade::core::diagWarnf("source: SDRplay API Service restart not started - error %lu", o.win32Error);
             cascade::core::radioreport::noteServiceFault("sdrplay", "servicerestart", cascade::core::formatText("Windows would not run the service restart (error %lu)", o.win32Error), false);
-            s.note = cascade::core::formatText(tr("Windows would not run the restart (error %lu)."), o.win32Error);
+            s.note = cascade::core::formatText(tr("Windows would not run the restart (error %lu). Restart \"SDRplay API Service\" in Windows Services, or restart the computer."), o.win32Error);
         } else {
             s.service = o.after;
             noteSdrPlayServiceStatus(o.after);
@@ -1016,8 +1017,8 @@ void SignalPublisher::pollSdrPlay() {
             const SdrPlayAfterRestart what = sdrPlayApplyServiceRestart(processSdrPlayApi(), running);
             if (what == SdrPlayAfterRestart::ServiceNotRunning) {
                 std::string note;
-                if (o.phase == SdrPlayRestartPhase::TimedOut) { note = tr("The restart did not finish within 45 seconds."); }
-                else if (o.phase == SdrPlayRestartPhase::Failed) { note = cascade::core::formatText(tr("The restart ended with exit code %lu."), o.exitCode); }
+                if (o.phase == SdrPlayRestartPhase::TimedOut) { note = tr("The restart did not finish within 45 seconds. Restart \"SDRplay API Service\" in Windows Services, or restart the computer."); }
+                else if (o.phase == SdrPlayRestartPhase::Failed) { note = cascade::core::formatText(tr("The SDRplay service did not restart (exit code %lu). Restart \"SDRplay API Service\" in Windows Services, or restart the computer."), o.exitCode); }
                 const std::string advice = sdrPlayServiceAdvice(o.after);
                 if (!advice.empty()) { note += (note.empty() ? "" : " ") + advice; }
                 s.note = note;
@@ -1077,6 +1078,8 @@ void SignalPublisher::publish(const FoxReceiverState& state) {
     forceRead_ = false;
     lastReadMs_ = nowMs;
     updateClocks();
+    opts_.plain_line = &cascade::core::plainerr::plainSourceLine;
+    opts_.plain_stopped = &cascade::core::plainerr::plainStoppedText;
     SignalModels m = readSignal(table_, state, opts_);
     last_ = m;
     haveModels_ = true;

@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include "core/stall_context.hpp"
+#include "core/plain_error.hpp"
 #include "safe_text.hpp"
 #include <array>
 #include "frame_meter.hpp"
@@ -3221,7 +3222,7 @@ int main(int argc, char** argv) {
         if (tickNo % 8 == 1) {   // the generator standing in for a radio that did not open is shown as the window's own fault state: the FAIL lamp and the receiver chip (host_logic.cpp statusCards)
             std::string standIn, line;
             standInSentence.clear();
-            if (world.fact("fact.source.standin", standIn) && standIn == "1" && world.fact("fact.status.sourceError", line)) { standInSentence = line; }
+            if (world.fact("fact.source.standin", standIn) && standIn == "1" && world.fact("fact.status.sourceError", line)) { standInSentence = cascade::core::plainerr::plainSourceLine(line); }
         }
         ui->set_failed((state.flags & FOXAPI_RX_FAULTED) != 0 || !standInSentence.empty());
         ui->set_maximised(ui->window().is_maximized());
@@ -3321,6 +3322,7 @@ int main(int argc, char** argv) {
             std::string keep, srcError;   // WHY IT IS DEAD: no radio is open; when a saved radio did not open, the source error is the whole sentence (the Source section's own words)
             world.fact("fact.source.keep", keep);
             world.fact("fact.status.sourceError", srcError);
+            srcError = cascade::core::plainerr::plainSourceLine(srcError);
             ui->set_gain_tooltip(ss((state.flags & FOXAPI_RX_DEVICE_OPEN) ? std::string("This radio has no gain stage")
                                     : (!keep.empty() && !srcError.empty()) ? cascade::core::formatText(cascade::i18n::tr("No radio is open: %s"), srcError.c_str())
                                     : std::string(cascade::i18n::tr("No radio is open - choose one in the Source section"))));

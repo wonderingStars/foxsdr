@@ -79,7 +79,7 @@ void AppWindow::finishSdrPlayServiceRestart(const cascade::source::SdrPlayRestar
     if (o.phase == SdrPlayRestartPhase::NotStarted) {
         cascade::core::diagWarnf("source: SDRplay API Service restart not started - error %lu", o.win32Error);
         cascade::core::radioreport::noteServiceFault("sdrplay", "servicerestart", cascade::core::formatText("Windows would not run the service restart (error %lu)", o.win32Error), false);
-        sdrPlayRestartNote_ = cascade::core::formatText(tr("Windows would not run the restart (error %lu)."), o.win32Error);
+        sdrPlayRestartNote_ = cascade::core::formatText(tr("Windows would not run the restart (error %lu). Restart \"SDRplay API Service\" in Windows Services, or restart the computer."), o.win32Error);
         return;
     }
     sdrPlayService_ = o.after;
@@ -96,9 +96,9 @@ void AppWindow::finishSdrPlayServiceRestart(const cascade::source::SdrPlayRestar
         std::string note;
         if (o.phase == SdrPlayRestartPhase::TimedOut) {
             static_assert(cascade::source::kSdrPlayRestartLimit == std::chrono::milliseconds(45000), "the sentence below quotes 45 seconds");
-            note = tr("The restart did not finish within 45 seconds.");
+            note = tr("The restart did not finish within 45 seconds. Restart \"SDRplay API Service\" in Windows Services, or restart the computer.");
         } else if (o.phase == SdrPlayRestartPhase::Failed) {
-            note = cascade::core::formatText(tr("The restart ended with exit code %lu."), o.exitCode);
+            note = cascade::core::formatText(tr("The SDRplay service did not restart (exit code %lu). Restart \"SDRplay API Service\" in Windows Services, or restart the computer."), o.exitCode);
         }
         const std::string advice = cascade::source::sdrPlayServiceAdvice(o.after);
         if (!advice.empty()) { note += (note.empty() ? "" : " ") + advice; }

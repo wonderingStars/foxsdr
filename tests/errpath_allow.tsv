@@ -1923,6 +1923,7 @@ src/slint/main.cpp::main::stderr::foxsdrslint submit op #x% refused by the call 
 src/slint/main.cpp::main::stderr::foxsdrslint submit op #x% the sessions queue is full	ALLOW	command-line / developer output (a console nobody runs the app from; the user chose the flag)	seed
 src/slint/main.cpp::main::stderr::foxsdrslint test seam % radios radios # to % are made up fox	ALLOW	command-line / developer output (a console nobody runs the app from; the user chose the flag)	seed
 src/slint/main.cpp::main::stderr::foxsdrslint the legacy window was the last one chosen openin	ALLOW	command-line / developer output (a console nobody runs the app from; the user chose the flag)	seed
+src/slint/main.cpp::main::errassign::cascade core plainerr plainsourceline srcerror	ALLOW	FI10: rewrites for display a sentence the engine already holds and reports at the failed open; no new failure	lane-e7
 src/slint/patch_logic.cpp::PatchDraft::commit::log::patch an edit of the previous patch was dropped a new patch	ALLOW	UI result text: the failure is classified at the site that produced it	seed
 src/slint/patch_logic.cpp::PatchDraft::onAnswer::warn::patch the pages edit was not taken % the page shows the patc	ALLOW	UI result text: the failure is classified at the site that produced it	seed
 src/slint/patch_logic.cpp::PatchDraft::settle::log::patch an edit of the previous patch was dropped a new patch	ALLOW	UI result text: the failure is classified at the site that produced it	seed

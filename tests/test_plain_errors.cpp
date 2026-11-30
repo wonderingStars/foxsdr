@@ -1,0 +1,207 @@
+// FI10: PLAIN-LANGUAGE ERRORS. No user-facing string may be a bare code, and a driver's developer words never reach the screen without a plain sentence in front.
+//
+// Three parts:
+//   1. the gate's rule (core/plain_error.hpp bareCodeProblem) on example sentences;
+//   2. the display rewrite on the real driver sentences;
+//   3. THE BUILD GATE: every translation key (tr, trId, FOX_TR_NOOP, @tr) and every English literal handed straight to an error setter in src/ must pass the
+//      rule. A new bare code fails here, with the file and the string.
+//
+//   test_plain_errors [repo-root]
+//
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+#include "core/plain_error.hpp"
+#include "core/source_fallback.hpp"
+#include "plain_error_scan.hpp"
+#include "test_check.hpp"
+
+namespace fs = std::filesystem;
+namespace pe = cascade::core::plainerr;
+
+namespace {
+
+void expectBare(const char* s) {
+    ++g_checksRun;
+    if (pe::bareCodeProblem(s).empty()) {
+        ++g_checksFailed;
+        std::printf("FAIL the rule passed a bare code: \"%s\"\n", s);
+    }
+}
+
+void expectFine(const char* s) {
+    ++g_checksRun;
+    const std::string why = pe::bareCodeProblem(s);
+    if (!why.empty()) {
+        ++g_checksFailed;
+        std::printf("FAIL the rule refused a plain sentence: \"%s\" (%s)\n", s, why.c_str());
+    }
+}
+
+void testRule() {
+    // bare codes
+    expectBare("error 31");
+    expectBare("Error %d");
+    expectBare("error code %lu");
+    expectBare("failed (%d)");
+    expectBare("Failed: error -9");
+    expectBare("The radio could not be opened, error 31.");
+    expectBare("the call returned status %d");
+    expectBare("LIBUSB_ERROR_IO");
+    expectBare("Opening failed with E_FAIL.");
+    expectBare("0x80070005");
+    expectBare("The installer stopped: HRESULT 0x%08X");
+    expectBare("errno 13");
+    // a code in brackets after words that say what happened is allowed
+    expectFine("Windows would not run the restart (error %lu).");
+    expectFine("The new window could not be started (Windows error %lu). You are back in the Legacy window.");
+    expectFine("the map server answered with an error (HTTP %d)");
+    expectFine("The radio could not be opened. Unplug it and plug it back in. (Windows error 31)");
+    // numbers that are not codes
+    expectFine("%d installed, %d failed");
+    expectFine("%d items timed, %d failed.");
+    expectFine("0 to 60. A shorter transmission is not kept.");
+    expectFine("%d min %d s left");
+    expectFine("FAIL");
+    expectFine("Failed");
+    expectFine("failed: %s");
+    expectFine("Set UHD_IMAGES_DIR to an images directory.");
+    expectFine("Drop frames with CRC errors");
+    expectFine("It is a USB ID 04B4:00F3 device.");
+    expectFine("");
+    expectFine("%d");
+}
+
+void testDeveloperText() {
+    CHECK(pe::isDeveloperText("a control transfer failed (Windows error 31)"));
+    CHECK(pe::isDeveloperText("the demodulator's I2C repeater would not switch on"));
+    CHECK(pe::isDeveloperText("the radio did not answer its first register write"));
+    CHECK(pe::isDeveloperText("the radio's bulk endpoint would not start: queueing a bulk read failed (Windows error 1117)"));
+    CHECK(pe::isDeveloperText("WinUsb_ResetPipe failed (Windows error 5)"));
+    CHECK(pe::isDeveloperText("error 31"));
+    CHECK(!pe::isDeveloperText("Another program is using the radio. Close it, then pick the radio again."));
+    CHECK(!pe::isDeveloperText("no scanned device matches those arguments; rescan and try again"));
+    CHECK(!pe::isDeveloperText("SDRplay radios need the SDRplay API from sdrplay.com, version 3.x - install it and restart FoxSDR."));
+    CHECK(!pe::isDeveloperText(""));
+}
+
+// What the line a window shows must hold: the radio, a thing to do, the driver's words whole and in brackets, the stand-in tail.
+void testDisplayOpenFailure() {
+    const std::string raw = cascade::gui::radioNotOpenedSentence("RTL-SDR Blog V4", "a control transfer failed (Windows error 31)");
+    const std::string shown = pe::plainSourceLine(raw);
+    std::printf("      shown: %s\n", shown.c_str());
+    CHECK(shown.rfind("RTL-SDR Blog V4 did not open", 0) == 0);
+    CHECK(shown.find("(Details: a control transfer failed (Windows error 31))") != std::string::npos);
+    CHECK(shown.find("plug it back in") != std::string::npos);
+    CHECK(cascade::gui::standInSentence(shown));  // the status bar still knows the generator stands in
+    CHECK(pe::bareCodeProblem(shown).empty());
+
+    // each class of failure gets its own thing to do
+    const auto advice = [](const char* why) { return pe::plainSourceLine(cascade::gui::radioNotOpenedSentence("R", why)); };
+    CHECK(advice("opening the radio failed (Windows error 32)").find("Another program") != std::string::npos);   // busy
+    CHECK(advice("opening the radio failed (Windows error 5)").find("Radio setup page") != std::string::npos);   // bind
+    CHECK(advice("a bulk read failed (Windows error 1167)").find("Plug it in") != std::string::npos ||
+          advice("a bulk read failed (Windows error 1167)").find("plug it back in") != std::string::npos);
+    CHECK(advice("a control transfer did not answer within its timeout").find("did not answer in time") != std::string::npos);
+    CHECK(advice("the radio refused that sample rate: a control transfer failed (Windows error 31)").find("sample rate") != std::string::npos);
+
+    // a sentence already written for a person is left exactly as it is
+    const std::string plain = cascade::gui::radioNotOpenedSentence(
+        "SDRplay RSPdx", "SDRplay radios need the SDRplay API from sdrplay.com, version 3.x - install it and restart FoxSDR.");
+    CHECK(pe::plainSourceLine(plain) == plain);
+    CHECK(pe::plainSourceLine("").empty());
+}
+
+void testDisplayRefusedControlAndStopped() {
+    const std::string refused = "the tuner refused that gain: a control transfer failed (Windows error 31)";
+    const std::string shown = pe::plainSourceLine(refused);
+    std::printf("      shown: %s\n", shown.c_str());
+    CHECK(shown.find("(Details: " + refused + ")") != std::string::npos);
+    CHECK(shown.rfind("(Details", 0) != 0);  // a sentence comes first
+    CHECK(pe::bareCodeProblem(shown).empty());
+    CHECK(pe::plainSourceLine("no scanned device matches those arguments; rescan and try again") ==
+          "no scanned device matches those arguments; rescan and try again");
+
+    const std::string stop = pe::plainStoppedText("A bulk read failed (Windows error 31)");
+    std::printf("      shown: %s\n", stop.c_str());
+    CHECK(stop.find("(Details: A bulk read failed (Windows error 31))") != std::string::npos);
+    CHECK(pe::bareCodeProblem(stop).empty());
+    CHECK(pe::plainStoppedText("The radio was unplugged.") == "The radio was unplugged.");
+}
+
+fs::path findRoot() {
+    fs::path p = fs::current_path();
+    for (int i = 0; i < 8; ++i) {
+        if (fs::exists(p / "src") && fs::exists(p / "resources" / "bandplans")) { return p; }
+        if (!p.has_parent_path() || p.parent_path() == p) { break; }
+        p = p.parent_path();
+    }
+    return {};
+}
+
+void testSourceTree(const fs::path& root) {
+    std::size_t strings = 0;
+    std::vector<std::string> bad;
+    for (const auto& e : fs::recursive_directory_iterator(root / "src")) {
+        if (!e.is_regular_file()) { continue; }
+        const std::string ext = e.path().extension().string();
+        const bool cpp = ext == ".cpp" || ext == ".hpp" || ext == ".h";
+        const bool slint = ext == ".slint";
+        if (!cpp && !slint) { continue; }
+        if (slint && e.path().generic_string().find("/specimens/") != std::string::npos) { continue; }
+        if (e.path().generic_string().find("/slint/tests/") != std::string::npos) { continue; }   // a test's stand-in strings reach nobody
+        std::ifstream in(e.path(), std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        for (const plainerrscan::Found& f : plainerrscan::userStrings(text, slint)) {
+            ++strings;
+            const std::string why = pe::bareCodeProblem(f.text);
+            if (!why.empty()) { bad.push_back(fs::relative(e.path(), root).generic_string() + " (" + f.how + "): \"" + f.text + "\" - " + why); }
+        }
+    }
+    std::printf("      %zu user-facing strings scanned, %zu bare\n", strings, bad.size());
+    // A scan that found next to nothing checked nothing: the tree holds several thousand keys.
+    CHECK(strings > 3000);
+    for (const std::string& b : bad) { std::printf("FAIL bare code: %s\n", b.c_str()); }
+    if (!bad.empty()) {
+        std::printf("      Say what happened and what to do. A code may follow in brackets: \"... could not start (error %%d).\"\n");
+    }
+    CHECK(bad.empty());
+}
+
+// The scanner itself: it must see each of the forms it claims to read.
+void testScanner() {
+    const std::string cpp =
+        "// tr(\"error 1\")\n"
+        "auto a = tr(\"alpha\" \" one\");\n"
+        "setError(\"beta two\");\n"
+        "lastError_ = \"gamma three\";\n"
+        "error = std::string(\"delta four\");\n"
+        "return refuse(FOXAPI_FAILED, \"epsilon five\");\n"
+        "const char* s = \"not an error string\";\n";
+    const auto found = plainerrscan::userStrings(cpp, false);
+    std::vector<std::string> texts;
+    for (const auto& f : found) { texts.push_back(f.text); }
+    const std::vector<std::string> want = {"alpha one", "beta two", "gamma three", "delta four", "epsilon five"};
+    CHECK(texts == want);
+    const auto sl = plainerrscan::userStrings("Text { text: @tr(\"zeta six\"); }", true);
+    CHECK(sl.size() == 1 && sl[0].text == "zeta six");
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    testRule();
+    testDeveloperText();
+    testDisplayOpenFailure();
+    testDisplayRefusedControlAndStopped();
+    testScanner();
+    const fs::path root = argc > 1 ? fs::path(argv[1]) : findRoot();
+    CHECK(!root.empty() && fs::exists(root / "src"));
+    if (!root.empty() && fs::exists(root / "src")) { testSourceTree(root); }
+    return testSummary("test_plain_errors");
+}

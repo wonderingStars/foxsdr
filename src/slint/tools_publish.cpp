@@ -601,7 +601,7 @@ void ToolsPublisher::pollExport() {
         const std::size_t count = static_cast<std::size_t>(std::strtoull(fact("fact.bookmarks.export.count").c_str(), nullptr, 10));
         opts_.air_preset_note = cc::formatText(tr("Exported %zu to %s"), count, shown.c_str());
     } else {
-        opts_.air_preset_note = cc::formatText(tr("Could not write %s"), shown.c_str());
+        opts_.air_preset_note = cc::formatText(tr("Could not write %s. Check that the folder exists and the disk has free space."), shown.c_str());
     }
     opts_.air_folder_key = ok;   // a file that was written offers to open its folder
 }

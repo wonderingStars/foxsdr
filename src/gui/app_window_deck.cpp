@@ -37,6 +37,7 @@
 #include <imgui_internal.h>   // ImTextCharFromUtf8
 
 #include "core/i18n.hpp"
+#include "core/plain_error.hpp"
 #include "core/utf8_text.hpp"
 #include "core/tune_control.hpp"
 #include "gui/deck_parts.hpp"
@@ -286,7 +287,7 @@ void AppWindow::drawDeckKnobs(ImDrawList* dl, const ImVec2& barTL, const ImVec2&
                 // status copy (statusLines_.sourceError) and the table's "a saved radio is remembered" (fact.source.keep), not from engine fields.
                 tip += "\n";
                 if (!sourceLists().keepKind.empty() && !statusLines_.sourceError.empty()) {
-                    tip += cascade::core::formatText(tr("No radio is open: %s"), statusLines_.sourceError.c_str());
+                    tip += cascade::core::formatText(tr("No radio is open: %s"), cascade::core::plainerr::plainSourceLine(statusLines_.sourceError).c_str());
                 } else {
                     tip += tr("No radio is open - choose one in the Source section");
                 }

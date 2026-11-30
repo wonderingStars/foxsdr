@@ -374,6 +374,9 @@ struct ReadOptions {
     // the Radio setup page
     bool setup_shown = false, setup_checking = false, setup_have_answer = false, setup_show_page = false, setup_installing = false, setup_dont_show = false;
     std::string setup_install_status;
+    // PLAIN-LANGUAGE ERRORS (FI10, core/plain_error.hpp): the publisher hands in the rewrite of a driver's developer words. Null (the logic tests, which link no engine) shows the text as it is.
+    std::string (*plain_line)(const std::string&) = nullptr;      // the Source section's error line
+    std::string (*plain_stopped)(const std::string&) = nullptr;   // the reason on the "Device stopped" line
     std::string rtl_fix_target;            // the instance id of the RTL-SDR interface the one-click install may bind (the Radio setup finding's install_target); "" none found
     std::vector<SetupFinding> findings;
     // the import dialog

@@ -9,6 +9,7 @@
 #include "core/patch_io.hpp"
 #include "core/patch_levels.hpp"
 #include "core/patch_plan.hpp"
+#include "core/plain_error.hpp"
 #include "gui/patch_view.hpp"
 
 #include <algorithm>
@@ -7783,13 +7784,16 @@ void AppWindow::drawSourceSection() {
     // generic advice below would be added under a sentence that says the opposite.
     if (sourceFaulted) {
         const std::string& faultMessage = statusLines_.deviceFault;
-        ImGui::TextColored(kErrorRed, tr("Device stopped: %s"), faultMessage.c_str());
+        ImGui::PushTextWrapPos(0.0f);
+        const std::string shownFault = cascade::core::plainerr::plainStoppedText(faultMessage);
+        ImGui::TextColored(kErrorRed, tr("Device stopped: %s"), shownFault.c_str());
+        ImGui::PopTextWrapPos();
         // NOT UNDER A DRIVER THAT HAS ALREADY SAID WHAT TO DO (0.99.36). The
         // SDRplay lost-session sentences end "then restart FoxSDR", because
         // picking that radio again is refused until then - and this line
         // telling the user to pick it again is what sent them to the
         // generator. See gui::reconnectAdviceApplies.
-        if (cascade::gui::reconnectAdviceApplies(faultMessage)) {
+        if (shownFault == faultMessage && cascade::gui::reconnectAdviceApplies(faultMessage)) {
             ImGui::TextWrapped(tr("Reconnect it and pick the source again, or switch to the signal generator."));
         }
     }
@@ -8551,7 +8555,7 @@ void AppWindow::drawSourceSection() {
 
     if (!statusLines_.sourceError.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, kErrorRed);
-        ImGui::TextWrapped("%s", statusLines_.sourceError.c_str());
+        ImGui::TextWrapped("%s", cascade::core::plainerr::plainSourceLine(statusLines_.sourceError).c_str());
         ImGui::PopStyleColor();
     }
 
