@@ -34,6 +34,8 @@
 #include <mutex>
 #include <string>
 
+#include "core/radio_events.hpp"
+
 namespace cascade::core {
 
 class RadioOpLane {
@@ -75,6 +77,10 @@ public:
         std::function<bool()> lateResult;
         // OWNER: the user chose to wait longer (SDRplay extends its grace).
         std::function<void(std::chrono::milliseconds)> extend;
+        // SET BY submit(), never by the owner: what the submitting thread's scopes said (radioreport::CallerContext). It is said again around work, done and
+        // orphaned, wherever and whenever they run; undoContext around undo and undone, and it stays the first caller's through coalescing, with that undo.
+        radioreport::CallerContext context;
+        radioreport::CallerContext undoContext;
     };
 
     struct Slow {
@@ -155,6 +161,7 @@ private:
     };
 
     void fileReport(const Running& r);
+    static void sayUndone(const Op& op);  // op.undone, if it has one, under its caller's scopes
     Clock::time_point now() const { return now_ ? now_() : Clock::now(); }
     void start(Op op, bool undoing);
     // True when the call in flight is over; runs its completion.

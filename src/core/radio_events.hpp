@@ -93,6 +93,24 @@ private:
     std::uint64_t start_;
 };
 
+// WHAT THE CALLING THREAD'S SCOPES SAY, for code that runs somewhere else or later (core/radio_op_lane.hpp: an SDRplay setting's driver call on a worker, its
+// completion on a later pass). THE ONE LIST OF THEM: a scope added to these reports that lives in a thread-local gets a field here, a line in captureCallerContext
+// and a line in applyCallerContext (radio_events.cpp), and every hand-over then carries it with nothing else to change.
+struct CallerContext {
+    const char* why = "user";  // ControlWhyScope (a string literal, as that scope is given)
+};
+CallerContext captureCallerContext();
+// The calling thread says what `context` says until the scope ends, then what it said before.
+class CallerContextScope {
+public:
+    explicit CallerContextScope(const CallerContext& context);
+    ~CallerContextScope();
+    CallerContextScope(const CallerContextScope&) = delete;
+    CallerContextScope& operator=(const CallerContextScope&) = delete;
+private:
+    CallerContext previous_;
+};
+
 // ---------------------------------------------------------------------------
 // A radio that failed after it opened (G1)
 // ---------------------------------------------------------------------------

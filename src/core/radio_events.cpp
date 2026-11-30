@@ -252,6 +252,20 @@ void RefusalWatch::noteRefusalIfSilent(const void* source, const char* driverKey
     noteRefusalIfSilentSince(start_, source, driverKey, control, text, userRange);
 }
 
+// --- what a hand-over carries (CallerContext; one line each way for every thread-local scope) ---
+CallerContext captureCallerContext() {
+    CallerContext c;
+    c.why = t_why;
+    return c;
+}
+namespace {
+void applyCallerContext(const CallerContext& c) {
+    t_why = c.why;
+}
+}  // namespace
+CallerContextScope::CallerContextScope(const CallerContext& context) : previous_(captureCallerContext()) { applyCallerContext(context); }
+CallerContextScope::~CallerContextScope() { applyCallerContext(previous_); }
+
 void noteControlRefused(const void* source, const char* driverKey, Control control, const std::string& reason, bool userRange, const char* why) {
     ++t_refusals;
     try {

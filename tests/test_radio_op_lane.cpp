@@ -10,11 +10,13 @@
 #include <chrono>
 #include <cstdio>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "core/radio_events.hpp"
 #include "core/radio_op_lane.hpp"
 #include "test_check.hpp"
 
@@ -482,6 +484,133 @@ void testTheLastWordWhenDoneWillNeverRun() {
     }
 }
 
+// WHAT THE CALLER'S SCOPES SAID WHEN THE SETTING WAS HANDED OVER is said again wherever the call's parts run: on the worker, and in a completion a later pass runs
+// after the caller's scope has ended. (radio_events keeps them in thread-locals; ControlWhyScope's "why" is the one it has.)
+struct Heard {
+    std::mutex m;
+    std::string said;
+    void note(const std::string& part) {
+        const std::string why = cascade::core::radioreport::captureCallerContext().why;
+        std::lock_guard<std::mutex> lk(m);
+        said += part + "=" + why + " ";
+    }
+    std::string take() {
+        std::lock_guard<std::mutex> lk(m);
+        std::string all;
+        all.swap(said);
+        return all;
+    }
+};
+
+RadioOpLane::Op listeningOp(std::shared_ptr<Driver> d, Screen& s, std::shared_ptr<Heard> h, const std::string& tag, const std::string& key = "gain:IF") {
+    RadioOpLane::Op op = gainOp(d, s, 20, Ms(3000), key);
+    op.work = [d, h, tag] {
+        const bool ok = d->set(20);
+        h->note(tag + "work");
+        return ok;
+    };
+    op.done = [h, tag](bool) { h->note(tag + "done"); };
+    op.undo = [h, tag] { h->note(tag + "undo"); };
+    op.undone = [h, tag] { h->note(tag + "undone"); };
+    op.orphaned = [h, tag](bool) { h->note(tag + "orphaned"); };
+    return op;
+}
+
+void testTheCallersScopesGoWithTheCall() {
+    namespace rre = cascade::core::radioreport;
+    std::printf("  the caller's scopes go with the call: worker, completion on a later poll, cancel, coalescing, abandon\n");
+    // done, on a later poll
+    {
+        auto d = std::make_shared<Driver>();
+        auto h = std::make_shared<Heard>();
+        Screen s;
+        RadioOpLane lane;
+        d->open = false;
+        {
+            const rre::ControlWhyScope why("restore");
+            CHECK(!lane.submit(listeningOp(d, s, h, ""), Ms(1)));
+        }
+        openGate(*d, 1);
+        CHECK(drain(lane));
+        const std::string got = h->take();
+        std::printf("    later poll: %s\n", got.c_str());
+        CHECK(got == "work=restore done=restore ");
+        CHECK(std::string(rre::captureCallerContext().why) == "user");  // and the owner's own thread is left as it was
+    }
+    // cancel: undone at once, the undo on the worker, undone again
+    {
+        auto d = std::make_shared<Driver>();
+        auto h = std::make_shared<Heard>();
+        Screen s;
+        RadioOpLane lane;
+        d->open = false;
+        {
+            const rre::ControlWhyScope why("restore");
+            CHECK(!lane.submit(listeningOp(d, s, h, ""), Ms(1)));
+        }
+        lane.cancel();
+        openGate(*d, 1);
+        CHECK(drain(lane));
+        const std::string got = h->take();
+        std::printf("    cancelled:  %s\n", got.c_str());
+        CHECK(got == "undone=restore work=restore undo=restore undone=restore ");
+    }
+    // coalesced behind a call that is out: the newest caller's word goes with its call, the first caller's with the undo it keeps
+    {
+        auto d = std::make_shared<Driver>();
+        auto h = std::make_shared<Heard>();
+        Screen s;
+        RadioOpLane lane;
+        d->open = false;
+        CHECK(!lane.submit(listeningOp(d, s, h, "held-", "rate"), Ms(1)));
+        {
+            const rre::ControlWhyScope why("open");
+            CHECK(!lane.submit(listeningOp(d, s, h, "first-"), Ms(1)));
+        }
+        {
+            const rre::ControlWhyScope why("auto");
+            CHECK(!lane.submit(listeningOp(d, s, h, "newest-"), Ms(1)));
+        }
+        openGate(*d, 1);
+        d->open = false;  // the queued one is held at the gate too, so that it can be cancelled
+        const auto t0 = std::chrono::steady_clock::now();
+        while (d->calls.load() < 2 && msSince(t0) < 5000) {
+            lane.poll();
+            std::this_thread::sleep_for(Ms(1));
+        }
+        (void)h->take();
+        lane.cancel();
+        openGate(*d, 2);
+        CHECK(drain(lane));
+        const std::string got = h->take();
+        std::printf("    coalesced:  %s\n", got.c_str());
+        // (the newest call's work; the undo and undone are the first caller's, kept through the coalescing with its word)
+        CHECK(got == "first-undone=open newest-work=auto first-undo=open first-undone=open ");
+    }
+    // abandoned with the call out: the last word, on the worker
+    {
+        auto d = std::make_shared<Driver>();
+        auto h = std::make_shared<Heard>();
+        Screen s;
+        RadioOpLane lane;
+        d->open = false;
+        {
+            const rre::ControlWhyScope why("restore");
+            CHECK(!lane.submit(listeningOp(d, s, h, ""), Ms(1)));
+        }
+        lane.abandon(nullptr);
+        openGate(*d, 1);
+        const auto t0 = std::chrono::steady_clock::now();
+        std::string got;
+        while (got.find("orphaned") == std::string::npos && msSince(t0) < 5000) {
+            got += h->take();
+            std::this_thread::sleep_for(Ms(1));
+        }
+        std::printf("    abandoned:  %s\n", got.c_str());
+        CHECK(got == "work=restore orphaned=restore ");
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -500,5 +629,6 @@ int main() {
     testRestartAndAReportForAnAbandonedCall();
     testADriverThatThrowsOnTheWorker();
     testTheLastWordWhenDoneWillNeverRun();
+    testTheCallersScopesGoWithTheCall();
     return testSummary("test_radio_op_lane");
 }

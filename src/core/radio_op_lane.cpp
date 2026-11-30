@@ -27,7 +27,10 @@ void RadioOpLane::start(Op op, bool undoing) {
         work = run->op.work;
     }
     std::shared_ptr<Flight> flight = run->flight;
-    auto body = [flight, work = std::move(work), tag = run->op.tag, what = run->op.what]() mutable {
+    auto body = [flight, work = std::move(work), tag = run->op.tag, what = run->op.what,
+                 context = undoing ? run->op.undoContext : run->op.context]() mutable {
+        // (said again for the whole of this thread: the driver call, the report of a throw and the last word)
+        const radioreport::CallerContextScope asHandedOver(context);
         // THE LAST FRAME OF THIS THREAD: anything a driver throws that gets this far would end the process. (radioCall catches around the setting itself; an
         // undo is a driver call too.)
         bool ok = false;
@@ -77,17 +80,21 @@ bool RadioOpLane::finishIfAnswered(std::chrono::milliseconds wait) {
     std::unique_ptr<Running> over = std::move(running_);
     if (over->wentSlow) { fileReport(*over); }
     if (over->undoing) {
-        if (over->op.undone) { over->op.undone(); }
+        sayUndone(over->op);
     } else if (over->cancelled) {
         // NEVER HALF-APPLIED: a change the user cancelled that the radio took
         // all the same is put back before anything queued behind it runs.
-        if (!ok && over->op.orphaned) { over->op.orphaned(false); }
+        if (!ok && over->op.orphaned) {
+            const radioreport::CallerContextScope asHandedOver(over->op.context);
+            over->op.orphaned(false);
+        }
         if (ok && over->op.undo) {
             start(std::move(over->op), /*undoing=*/true);
-        } else if (over->op.undone) {
-            over->op.undone();
+        } else {
+            sayUndone(over->op);
         }
     } else if (over->op.done) {
+        const radioreport::CallerContextScope asHandedOver(over->op.context);
         over->op.done(ok);
     }
     return true;
@@ -104,6 +111,9 @@ void RadioOpLane::startNext() {
 }
 
 bool RadioOpLane::submit(Op op, std::chrono::milliseconds inlineBudget) {
+    // THE ONE CAPTURE POINT: what this thread's scopes say now goes with the call (before poll(), whose completions run under their own).
+    op.context = radioreport::captureCallerContext();
+    op.undoContext = op.context;
     poll();
     if (running_ != nullptr) {
         for (Op& q : queue_) {
@@ -112,7 +122,9 @@ bool RadioOpLane::submit(Op op, std::chrono::milliseconds inlineBudget) {
                 // radio had before the first of them.
                 std::function<void()> undo = std::move(q.undo);
                 std::function<void()> undone = std::move(q.undone);
+                const radioreport::CallerContext undoContext = q.undoContext;
                 q = std::move(op);
+                if (undo || undone) { q.undoContext = undoContext; }
                 if (undo) { q.undo = std::move(undo); }
                 if (undone) { q.undone = std::move(undone); }
                 return false;
@@ -184,15 +196,19 @@ void RadioOpLane::cancel() {
     // what the screen shows for them has to go back too.
     std::deque<Op> dropped;
     dropped.swap(queue_);
-    for (Op& q : dropped) {
-        if (q.undone) { q.undone(); }
-    }
+    for (Op& q : dropped) { sayUndone(q); }
     if (running_ == nullptr) { return; }
     running_->wentSlow = true;
     running_->choice = Choice::Cancelled;
     running_->cancelled = true;
     running_->deadline = now() + running_->op.limit;
-    if (running_->op.undone) { running_->op.undone(); }
+    sayUndone(running_->op);
+}
+
+void RadioOpLane::sayUndone(const Op& op) {
+    if (!op.undone) { return; }
+    const radioreport::CallerContextScope asHandedOver(op.undoContext);
+    op.undone();
 }
 
 void RadioOpLane::fileReport(const Running& r) {
@@ -230,7 +246,10 @@ void RadioOpLane::abandon(std::shared_ptr<void> keepAlive) {
             returnedOk = running_->flight->ok;
         }
     }
-    if (lastWordNow) { lastWordNow(returnedOk); }  // (`keepAlive` still holds the radio when it was not handed over)
+    if (lastWordNow) {
+        const radioreport::CallerContextScope asHandedOver(running_->op.context);
+        lastWordNow(returnedOk);  // (`keepAlive` still holds the radio when it was not handed over)
+    }
     running_.reset();
 }
 
