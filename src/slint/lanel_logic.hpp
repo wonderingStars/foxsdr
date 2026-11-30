@@ -55,7 +55,7 @@ Built sweepOpenJson(int kind /*0 tinySA 1 tinySA Ultra 2 HackRF 3 RF Explorer*/,
                     const std::string& intervalMs, const std::string& stepMHz, const std::string& lnaDb, const std::string& vgaDb, bool amp, const std::string& topDbm, const std::string& bottomDbm);
 Built sweepHeatmapJson(const std::string& cols, const std::string& rows, int freqMode /*0 max 1 mean*/, bool occupancyOn, const std::string& startMHz, const std::string& stopMHz, const std::string& stepKHz,
                        const std::string& marginDb, const std::string& floorPercentile, const std::string& fixedFloorDb);
-Built iqOutJson(int format /*0 u8 1 s16 2 f32*/, bool header, bool udp, const std::string& port);
+Built iqOutJson(int format /*0 u8 1 s16 2 f32*/, bool header, int how /*0 TCP 1 UDP 2 ZeroMQ 3 WebSocket*/, const std::string& port);
 Built sbsOutJson(const std::string& port);
 Built tracksConfigJson(bool enabled, const std::string& retentionS);
 Built coverageConfigJson(bool enabled, const std::string& rxLat, const std::string& rxLon, const std::string& cellDeg, const std::string& halfLifeS);

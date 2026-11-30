@@ -5,8 +5,15 @@
 // but the address, and a stream from anything else needs only to say its format and rate.
 //
 // ADDRESS (the text after "open-rawiq:"):
-//     [tcp://|udp://]host:port[?key=value&key=value ...]
+//     [tcp://|udp://|zmq://|ws://]host:port[?key=value&key=value ...]        (ws:// may carry a path: ws://host:port/path?...)
 //   tcp (the default): FoxSDR connects to host:port and reads the stream.
+//   zmq: FoxSDR is a ZeroMQ SUB socket that connects to a publisher at host:port - GNU Radio's "ZMQ PUB Sink" with the address tcp://127.0.0.1:<port>, which binds there. Every message holds whole samples
+//     (its last frame, when it has a topic or key frame in front). WHOLE SAMPLES matters with 16-bit or 8-bit I/Q from GNU Radio: make one item one I,Q pair (vector length 2), or it may cut a
+//     message between I and Q, which FoxSDR drops rather than swap I and Q. Leave the sink's Pass Tags off.
+//   ws: FoxSDR is a WebSocket client of the server at host:port: every BINARY message holds whole samples.
+//     zmq and ws (source/iq_peer_transport.hpp): the other program need not be there yet, and may go and come back: FoxSDR keeps trying until the silence limit (timeout=) declares the radio lost. A message over
+//     kMaxMessageBytes, one that is not whole samples and a WebSocket text message are dropped and counted (strayDatagrams()). With hdr=1 EVERY message starts with the header, as every datagram does.
+//     No password and no encryption: FoxSDR connects out to the address typed, and listens for nothing.
 //   udp: FoxSDR listens on host:port (the local address and port to bind: say 127.0.0.1 to hear this computer only; 0.0.0.0 is spelled out when it is meant) and reads datagrams.
 //   fmt=u8|s16|f32     the sample format when there is no header: u8 = unsigned bytes, (u - 127.5) / 127.5 (rtl_sdr's); s16 = little-endian signed, s / 32767; f32 = little-endian IEEE single (default)
 //   rate=<Hz>          the sample rate; REQUIRED without a header (1 000 to 100 000 000)
@@ -40,6 +47,10 @@ namespace cascade::source {
 namespace rawiq {
 
 enum class Format : int { None = 0, U8 = 1, S16 = 2, F32 = 3 };
+// How the samples arrive: Raw (tcp:// or udp://, nothing around them), Zmtp (zmq://, a ZeroMQ SUB socket), WebSocket (ws://, binary messages).
+enum class Framing : int { Raw = 0, Zmtp = 1, WebSocket = 2 };
+// The largest ZeroMQ or WebSocket message that is taken; a longer one is skipped and counted.
+inline constexpr std::size_t kMaxMessageBytes = 8u * 1024u * 1024u;
 inline constexpr std::size_t kHeaderBytes = 28;
 inline constexpr double kMinRateHz = 1000.0;
 inline constexpr double kMaxRateHz = 100e6;
@@ -60,6 +71,8 @@ void decode(Format f, const unsigned char* bytes, std::size_t pairs, std::comple
 
 struct Spec {
     bool udp = false;
+    Framing framing = Framing::Raw;
+    std::string path = "/";   // ws:// only
     std::string host;
     std::uint16_t port = 0;
     bool header = false;
@@ -104,7 +117,7 @@ public:
     std::vector<double> supportedSampleRatesHz() const override;
     bool frequencyRangeHz(double&, double&) const override { return false; }
 
-    // Datagrams (or bytes' worth of them) the sender's sequence said were missing, and stray datagrams dropped.
+    // Datagrams or messages dropped for what they held: strays, repeats, and (zmq, ws) bad, oversize or not-whole-sample messages.
     std::uint64_t strayDatagrams() const { return stray_.load(std::memory_order_relaxed); }
 
 private:

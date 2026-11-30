@@ -58,6 +58,10 @@ struct Message {
 class FrameParser {
 public:
     explicit FrameParser(std::size_t maxMessage = 4u << 20) : maxMessage_(maxMessage) {}
+    // A DATA message longer than the bound is then read and thrown away, counted in skipped(), and the parser carries on (the network I/Q source:
+    // one oversize message must not cost the stream). A frame that declares more than `hardLimit` octets is still a violation. Off by default.
+    void skipOversize(std::uint64_t hardLimit) { skipLimit_ = hardLimit; }
+    std::uint64_t skipped() const { return skippedCount_; }
     void feed(const std::uint8_t* data, std::size_t n);
     bool next(Message& out);
     bool failed() const { return failed_; }
@@ -76,6 +80,10 @@ private:
     std::vector<std::uint8_t> frag_;
     std::vector<Message> ready_;
     std::size_t readyPos_ = 0;
+    std::uint64_t skipLimit_ = 0;      // 0: an oversize message is a violation
+    std::uint64_t skipBytes_ = 0;      // octets of a frame being thrown away
+    bool skippingMessage_ = false;     // the fragments that follow belong to a thrown-away message
+    std::uint64_t skippedCount_ = 0;
 };
 
 }  // namespace cascade::source::ws

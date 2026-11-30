@@ -58,13 +58,25 @@ Built rawIqOpenText(const RawIqFields& f) {
     if (!f.timeoutMs.empty() && !parseInteger(f.timeoutMs, 100, 600000, timeout, e)) { return bad(tr("Silence allowed (ms)") + ": " + e); }
     q += "&timeout=" + std::to_string(timeout);
     Built b;
+    static const char* const schemes[4] = {"tcp://", "udp://", "zmq://", "ws://"};
+    const int how = f.how < 0 || f.how > 3 ? 0 : f.how;
+    std::string path;
+    if (how == 3) {
+        path = trim(f.path);
+        bool ok = path.size() <= 200 && (path.empty() || path.front() == '/');
+        for (const char c : path) { ok = ok && static_cast<unsigned char>(c) > 0x20 && static_cast<unsigned char>(c) < 0x7F && c != '?' && c != '#'; }
+        if (!ok) { return bad(tr("the path starts with / and has no spaces, ? or #")); }
+        if (path == "/") { path.clear(); }
+    }
     b.ok = true;
-    b.text = std::string(f.udp != 0 ? "udp://" : "tcp://") + trim(f.host) + ":" + std::to_string(port) + q;
+    b.text = std::string(schemes[how]) + trim(f.host) + ":" + std::to_string(port) + path + q;
     return b;
 }
 
 std::string rawIqProtocolNote(const RawIqFields& f) {
-    if (f.udp != 0) {
+    if (f.how == 2) { return tr("ZeroMQ: FoxSDR connects to a publisher at that address and port and takes its samples (in GNU Radio: a ZMQ PUB Sink, Pass Tags off; for 16-bit or 8-bit, vector length 2). It listens for nothing. There is no password or encryption."); }
+    if (f.how == 3) { return tr("WebSocket: FoxSDR connects to a server at that address and port and takes the samples from its binary messages. It listens for nothing. There is no password or encryption."); }
+    if (f.how == 1) {
         const std::string h = trim(f.host);
         const bool local = h == "127.0.0.1" || h == "localhost" || h == "::1" || h == "[::1]";
         return local ? tr("UDP: FoxSDR listens on this computer only, on that port, until you stop it or open another source.")

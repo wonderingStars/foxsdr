@@ -70,7 +70,7 @@ int main() {
         RawIqFields f; f.port = "5555"; f.rateHz = "2000000";
         Built b = rawIqOpenText(f);
         CHECK(b.ok && b.text == "tcp://127.0.0.1:5555?fmt=f32&rate=2000000&freq=0&timeout=3000");
-        f.udp = 1; f.format = 1; f.host = "0.0.0.0"; f.centreHz = "100000000"; f.timeoutMs = "500";
+        f.how = 1; f.format = 1; f.host = "0.0.0.0"; f.centreHz = "100000000"; f.timeoutMs = "500";
         b = rawIqOpenText(f);
         CHECK(b.ok && b.text == "udp://0.0.0.0:5555?fmt=s16&rate=2000000&freq=100000000&timeout=500");
         f.format = 2; f.header = true;   // a header says the format, rate and centre: the typed ones are not sent
@@ -98,11 +98,42 @@ int main() {
         g.timeoutMs = "600001"; CHECK(!rawIqOpenText(g).ok);
         g.timeoutMs = ""; CHECK(rawIqOpenText(g).ok);    // empty = the default
         CHECK(rawIqProtocolNote(RawIqFields{}).find("TCP") != std::string::npos);
-        RawIqFields u; u.udp = 1;
+        RawIqFields u; u.how = 1;
         CHECK(rawIqProtocolNote(u).find("this computer only") != std::string::npos);
         u.host = "0.0.0.0";
         CHECK(rawIqProtocolNote(u).find("other computers") != std::string::npos);
         CHECK(rawIqFormatWords().size() == 3);
+    }
+
+    // ---------------------------------------------------------------- lane E9: ZeroMQ and WebSocket, in
+    {
+        RawIqFields z; z.how = 2; z.port = "5555"; z.rateHz = "240000";
+        Built b = rawIqOpenText(z);
+        CHECK(b.ok && b.text == "zmq://127.0.0.1:5555?fmt=f32&rate=240000&freq=0&timeout=3000");   // this computer unless something else is typed
+        RawIqFields w = z; w.how = 3;
+        b = rawIqOpenText(w);
+        CHECK(b.ok && b.text == "ws://127.0.0.1:5555?fmt=f32&rate=240000&freq=0&timeout=3000");     // the default path "/" is not spelled out
+        w.path = "/iq/stream";
+        b = rawIqOpenText(w);
+        CHECK(b.ok && b.text == "ws://127.0.0.1:5555/iq/stream?fmt=f32&rate=240000&freq=0&timeout=3000");
+        for (const char* bad : {"iq", "/a b", "/a?x=1", "/a#b", "/a\r\nHost: x"}) {
+            w.path = bad;
+            CHECK(!rawIqOpenText(w).ok);
+        }
+        z.path = "not a path";
+        CHECK(rawIqOpenText(z).ok);   // the path is WebSocket's only
+        CHECK(rawIqProtocolNote(z).find("ZeroMQ") != std::string::npos && rawIqProtocolNote(z).find("listens for nothing") != std::string::npos);
+        CHECK(rawIqProtocolNote(w).find("WebSocket") != std::string::npos && rawIqProtocolNote(w).find("no password") != std::string::npos);
+        Rig r; r.open();
+        r.rows.act("r.proto", "3"); r.rows.act("r.port", "8081"); r.rows.act("r.hdr", "1");
+        std::vector<slk::Row> v = r.build();
+        CHECK(r.find(v, "r.path") != nullptr);
+        r.rows.act("r.path", "/x");
+        r.rows.act("r.open", "");
+        CHECK(r.sent.size() == 1 && r.sent[0].text == "open-rawiq:ws://127.0.0.1:8081/x?hdr=1&timeout=3000");
+        Rig q; q.open();
+        q.rows.act("r.proto", "2");
+        CHECK(q.find(q.build(), "r.path") == nullptr);
     }
 
     // ---------------------------------------------------------------- G1-17 automatic ppm: the numbers

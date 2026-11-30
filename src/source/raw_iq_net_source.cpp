@@ -15,6 +15,7 @@
 #include "core/i18n.hpp"
 #include "core/radio_events.hpp"
 #include "core/utf8_text.hpp"
+#include "source/iq_peer_transport.hpp"
 
 namespace cascade::source {
 namespace rre = ::cascade::core::radioreport;
@@ -103,6 +104,30 @@ bool parseSpec(const std::string& argsIn, Spec& out, std::string& error) {
     } else if (a.rfind("udp://", 0) == 0) {
         s.udp = true;
         a.erase(0, 6);
+    } else if (a.rfind("zmq://", 0) == 0) {
+        s.framing = Framing::Zmtp;
+        a.erase(0, 6);
+    } else if (a.rfind("ws://", 0) == 0) {
+        s.framing = Framing::WebSocket;
+        a.erase(0, 5);
+        const std::size_t slash = a.find('/');
+        if (slash != std::string::npos) {
+            s.path = a.substr(slash);
+            a.resize(slash);
+            // The path goes into the opening request as it is, so nothing but visible ASCII may be in it (no space, no line break).
+            for (const char c : s.path) {
+                if (static_cast<unsigned char>(c) <= 0x20 || static_cast<unsigned char>(c) >= 0x7F) {
+                    error = "the path of a ws:// address may not hold spaces or control characters";
+                    return false;
+                }
+            }
+        }
+    }
+    bool oddHost = a.find("://") != std::string::npos;
+    for (const char c : a) { oddHost = oddHost || static_cast<unsigned char>(c) <= 0x20; }
+    if (oddHost) {
+        error = "the address starts tcp://, udp://, zmq:// or ws:// (or none) and then host:port, with no spaces";
+        return false;
     }
     const std::size_t colon = a.rfind(':');
     if (colon == std::string::npos || colon == 0 || colon + 1 >= a.size()) {
@@ -195,7 +220,9 @@ bool timedOut(const char* err) { return err != nullptr && std::strstr(err, "time
 
 struct RawIqNetSource::Reader {
     std::shared_ptr<iiod::Transport> t;
-    bool datagram = false;
+    bool datagram = false;             // one receive is one self-contained unit: a UDP datagram, or a ZeroMQ / WebSocket message
+    IqPeerTransport* peer = nullptr;   // the same object as `t` for zmq and ws, else null
+    std::uint64_t badSeen = 0;         // how many of the peer's bad messages have been added to `stray`
     bool header = false;
     rawiq::Format format = rawiq::Format::F32;
     std::uint32_t rateHz = 0;
@@ -210,6 +237,16 @@ struct RawIqNetSource::Reader {
     // bytes already received that belong to the stream's samples (the first datagram's, left by open()):
     std::vector<unsigned char> first;
 
+    // The messages the transport threw away join the source's count.
+    void countBad() {
+        if (peer == nullptr) { return; }
+        const std::uint64_t n = peer->badMessages();
+        if (n != badSeen) {
+            stray->fetch_add(n - badSeen, std::memory_order_relaxed);
+            badSeen = n;
+        }
+    }
+
     // One unit: a receive, then whatever whole samples it holds.
     bool pump(NetLink& link) {
         std::size_t got = 0;
@@ -219,11 +256,13 @@ struct RawIqNetSource::Reader {
             first.clear();
         } else {
             const bool ok = t->recvSome(buf.data() + carry, buf.size() - carry, got);
+            countBad();
             if (!ok) {
                 if (!link.run.load(std::memory_order_relaxed)) { return false; }   // we are closing
                 if (timedOut(t->lastError())) {
                     if (link.streaming.load(std::memory_order_relaxed) && ++silentTicks >= silentLimit) {
-                        link.fault(cascade::core::formatText(cascade::i18n::tr("No samples arrived for %g seconds"), silentLimit * kPollMs / 1000.0), cascade::i18n::tr("the sender may have stopped, or its address or port may be wrong"));
+                        const std::string why = (peer != nullptr && !peer->peerProblem().empty()) ? peer->peerProblem() : std::string(cascade::i18n::tr("the sender may have stopped, or its address or port may be wrong"));
+                        link.fault(cascade::core::formatText(cascade::i18n::tr("No samples arrived for %g seconds"), silentLimit * kPollMs / 1000.0), why.c_str());
                         return false;
                     }
                     if (!link.streaming.load(std::memory_order_relaxed)) { silentTicks = 0; }
@@ -255,6 +294,11 @@ struct RawIqNetSource::Reader {
             off = rawiq::kHeaderBytes;
         }
         const std::size_t pb = rawiq::pairBytes(format);
+        if (peer != nullptr && (have - off) % pb != 0) {
+            stray->fetch_add(1, std::memory_order_relaxed);   // a message that is not whole samples is not samples: all of it is dropped
+            carry = 0;
+            return true;
+        }
         const std::size_t pairs = (have - off) / pb;
         if (pairs > 0) {
             out.resize(pairs);
@@ -294,9 +338,16 @@ bool RawIqNetSource::openImpl(const std::string& args, std::shared_ptr<iiod::Tra
         setError(error);
         return false;
     }
+    const bool messages = spec.framing != rawiq::Framing::Raw;
     std::shared_ptr<iiod::Transport> t = std::move(injected);
+    std::shared_ptr<IqPeerTransport> peer;
     if (!t) {
-        if (spec.udp) {
+        if (messages) {
+            // Nothing is connected here: the transport connects on the reader thread and keeps trying, so the other program may start later.
+            peer = std::make_shared<IqPeerTransport>(spec.framing == rawiq::Framing::Zmtp ? IqPeerTransport::Protocol::ZeroMq : IqPeerTransport::Protocol::WebSocket, spec.host, spec.port, spec.path,
+                                                     rawiq::kMaxMessageBytes, std::chrono::milliseconds(kPollMs));
+            t = peer;
+        } else if (spec.udp) {
             std::string e;
             std::unique_ptr<UdpTransport> u = UdpTransport::bindLocal(spec.host, spec.port, std::chrono::milliseconds(kPollMs), e);
             if (!u) {
@@ -318,7 +369,9 @@ bool RawIqNetSource::openImpl(const std::string& args, std::shared_ptr<iiod::Tra
     }
     auto r = std::make_shared<Reader>();
     r->t = t;
-    r->datagram = spec.udp;
+    r->peer = peer.get();
+    r->datagram = spec.udp || peer != nullptr;
+    if (peer != nullptr) { r->buf.resize(rawiq::kMaxMessageBytes); }
     r->header = spec.header;
     r->format = spec.format;
     r->stray = &stray_;
@@ -330,14 +383,15 @@ bool RawIqNetSource::openImpl(const std::string& args, std::shared_ptr<iiod::Tra
         std::vector<unsigned char> hb;
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(spec.timeoutMs);
         bool have = false;
-        std::vector<unsigned char> chunk(1u << 16);
+        std::vector<unsigned char> chunk(peer != nullptr ? rawiq::kMaxMessageBytes : std::size_t{1u << 16});
+        const bool whole = spec.udp || peer != nullptr;   // each receive carries its own header
         while (!have && std::chrono::steady_clock::now() < deadline) {
             std::size_t got = 0;
             if (!t->recvSome(chunk.data(), chunk.size(), got)) {
                 if (timedOut(t->lastError())) { continue; }
                 return failOpen(std::string("the I/Q stream broke before its header: ") + t->lastError());
             }
-            if (spec.udp) {
+            if (whole) {
                 if (rawiq::parseHeader(chunk.data(), got, first)) {
                     have = true;
                     r->first.assign(chunk.begin(), chunk.begin() + static_cast<std::ptrdiff_t>(got));   // its samples are used: pump() reads them as the first datagram
@@ -353,12 +407,15 @@ bool RawIqNetSource::openImpl(const std::string& args, std::shared_ptr<iiod::Tra
                 }
             }
         }
-        if (!have) { return failOpen("no I/Q stream header arrived in " + std::to_string(spec.timeoutMs) + " ms"); }
+        if (!have) {
+            const std::string why = (peer != nullptr && !peer->peerProblem().empty()) ? ": " + peer->peerProblem() : std::string();
+            return failOpen("no I/Q stream header arrived in " + std::to_string(spec.timeoutMs) + " ms" + why);
+        }
         r->format = first.format;
         r->rateHz = first.rateHz;
         rate = first.rateHz;
         centre = first.centreHz;
-        if (spec.udp) { r->haveSeq = true; r->expectSeq = first.sequence; }   // so the first datagram's own number is not read as a gap
+        if (whole) { r->haveSeq = true; r->expectSeq = first.sequence; }   // so the first datagram's own number is not read as a gap
     } else {
         r->rateHz = static_cast<std::uint32_t>(spec.rateHz);
     }

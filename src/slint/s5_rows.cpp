@@ -147,7 +147,8 @@ void S5Rows::buildRawIq(std::vector<Row>& v) {
     v.push_back(rNote(tr("Opens a stream of raw I and Q samples sent over the network (another FoxSDR's network output, rtl_sdr through netcat, a script) as this radio's source.")));
     const auto fields = [this] {
         RawIqFields f;
-        f.udp = pv("r.proto", 0);
+        f.how = pv("r.proto", 0);
+        f.path = dv("r.path", "/");
         f.host = dv("r.host", "127.0.0.1");
         f.port = dv("r.port", "");
         f.format = pv("r.fmt", 0);
@@ -157,11 +158,12 @@ void S5Rows::buildRawIq(std::vector<Row>& v) {
         f.timeoutMs = dv("r.timeout", "3000");
         return f;
     };
-    choiceD(v, "r.proto", tr("How"), {tr("Connect (TCP)"), tr("Listen (UDP)")}, 0);
+    choiceD(v, "r.proto", tr("How"), {tr("Connect (TCP)"), tr("Listen (UDP)"), tr("ZeroMQ (connect)"), tr("WebSocket (connect)")}, 0);
     const RawIqFields f = fields();
     v.push_back(rNote(rawIqProtocolNote(f)));
     field(v, "r.host", tr("Address"), "127.0.0.1", tr("The computer to connect to, or the local address to listen on"));
     field(v, "r.port", tr("Port"), "", tr("1 to 65535"));
+    if (f.how == 3) { field(v, "r.path", tr("Path"), "/", tr("What the WebSocket server is asked for")); }
     tickD(v, "r.hdr", tr("The stream carries FoxSDR's header"), false, tr("FoxSDR's own network output sends a small header with the format, rate and centre frequency. Tick this to read them from it."));
     if (!f.header) {
         choiceD(v, "r.fmt", tr("Sample format"), rawIqFormatWords(), 0);

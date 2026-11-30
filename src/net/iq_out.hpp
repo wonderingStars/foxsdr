@@ -22,6 +22,14 @@
 //     24 flags             u32 = 0 (reserved)
 //   TCP: the header is sent ONCE to every new client (its greeting), then the sample stream. UDP: every datagram starts with the header.
 //
+// FRAMING (`framing`, TCP only). A MESSAGE framing sends every chunk as one message that another program's library understands:
+//     Zmtp        FoxSDR is a ZeroMQ PUB socket (net/iq_sessions.hpp): connect a SUB socket - GNU Radio's "ZMQ SUB Source" with the address
+//                 tcp://127.0.0.1:<port> and bind off. One message is one frame of samples, no topic.
+//     WebSocket   FoxSDR is a WebSocket server (ws://127.0.0.1:<port>/): one binary message per chunk.
+//   With a message framing the FXIQ header, when on, starts EVERY message and its sequence counts them, as in UDP. A listener that falls behind
+//   misses whole messages (tcp.clientRecordsDropped) and stays connected; the stall rule still ends one that never reads. Neither framing has
+//   any password or encryption.
+//
 // DROPS. The producer is never slowed. When the network is slower than the radio the ring (or a slow TCP client's queue) overflows and the
 // samples are dropped and COUNTED (stats().samplesDropped; the TCP fan-out's own counters say which client was dropped). A drop leaves a
 // discontinuity in the stream at a whole-sample boundary. In UDP the sequence number shows it; headerless streams cannot.
@@ -66,7 +74,12 @@ std::size_t iqBytesPerSample(IqFormat f) noexcept;  // one complex sample: I and
 // Converts `nComplex` interleaved float pairs (2 x nComplex floats) into `out` (iqBytesPerSample x nComplex bytes). No allocation.
 void iqConvert(IqFormat f, const float* iq, std::size_t nComplex, std::uint8_t* out) noexcept;
 
+// How a TCP output is framed. Raw: the samples and nothing else, as above.
+inline constexpr std::size_t kIqFramePrefixBytes = 10;   // room in front of a message for the longest frame header
+enum class IqFraming : int { Raw = 0, Zmtp = 1, WebSocket = 2 };
+
 struct IqOutConfig {
+    IqFraming framing = IqFraming::Raw;
     IqFormat format = IqFormat::U8;
     bool header = false;                  // false: headerless
     std::uint32_t sampleRateHz = 0;       // required (non-zero) when `header` is on
@@ -99,6 +112,7 @@ public:
     explicit IqOut(const IqOutConfig& cfg);
     bool start(std::string& error);
     void stop();
+    bool running() const { return tcp_.running() || udp_.running(); }
     // PRODUCER THREAD ONLY. `iq` holds 2 x nComplex floats, I then Q. Returns the number of complex samples queued (nComplex when
     // nothing was dropped). Wait-free; allocation-free.
     std::size_t submit(const float* iq, std::size_t nComplex) noexcept;
