@@ -265,6 +265,8 @@ public:
     virtual void downloadCancel() = 0;
     virtual void installerStart(const std::string& path) = 0;
     virtual bool installerPoll(bool& started) = 0;             // true once, when the launch has answered
+    // THE RADIO IS KEYED NOW (read afresh, not from the last frame): an update is never installed over a transmission (lane E14, 2026-11-30).
+    virtual bool transmitting() = 0;
 
     // FoxSDR's own update setup, still running (core/update_setup.hpp): the ids of its processes, and the request to bring its window to the front (false: it could not be).
     // Defaults: none is running, so a world made for a test never sees the machine's real processes.
@@ -401,6 +403,7 @@ private:
     bool claimRunningSetup();
     void leaveRunningSetup();
     UpdateStage stageWithoutSetup() const;
+    bool refusedWhileKeyed();   // true, with the reason on the card, when the radio is keyed now
     void refreshCard();
     void handBackSettings();
     bool sendHeldHalf();
@@ -495,6 +498,7 @@ public:
     bool updateSetupShow(const std::vector<unsigned long>& pids) override;
     void installerStart(const std::string& path) override;
     bool installerPoll(bool& started) override;
+    bool transmitting() override;
     bool storeSeam() override;
     void storeCheckStart() override;
     bool storeCheckPoll(cascade::core::StoreUpdateCheck& out) override;

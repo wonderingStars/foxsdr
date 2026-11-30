@@ -169,6 +169,11 @@ void Transmitter::setSink(std::unique_ptr<source::IqSink> sink) {
     stop();
     std::lock_guard<std::mutex> lk(stateMutex_);
     sink_ = std::move(sink);
+    // What was wanted of the last radio says nothing about this one: the engine states it again (followTransmitFrequency) before anything can key it.
+    wantedKnown_ = false;
+    retuneFailed_ = false;
+    offFrequencyStanding_ = false;
+    retuneError_.clear();
 }
 
 bool Transmitter::haveSink() const {
@@ -263,7 +268,26 @@ TxInput Transmitter::activeInput() const {
 
 void Transmitter::setPowerDb(double db) {
     std::lock_guard<std::mutex> lk(stateMutex_);
-    if (sink_ != nullptr) { sink_->setGainDb(db); }
+    if (sink_ == nullptr || sink_->setGainDb(db)) { return; }
+    // REFUSED WHILE KEYED, THE KEY OPENS (lane E14, 2026-11-30; shipped 0.99.117 dropped the answer). The operator asked for another power and the carrier
+    // is not on it - what it is on is not known from here - so the transmission ends and says why. Not keyed, there is no carrier to end: the sink keeps its
+    // power, which is what the page reads back, and start() has its own say at the next key-down.
+    if (transmitting_.load(std::memory_order_relaxed)) {
+        diagWarnf("tx: power refused while keyed - releasing the key");
+        cutCarrierLocked(cascade::i18n::tr("the radio refused the power setting, so the key was released"));
+    }
+}
+
+void Transmitter::cutCarrierLocked(const char* why) {
+    {
+        std::lock_guard<std::mutex> lk(errorMutex_);
+        autoUnkeyReason_ = why;
+    }
+    // QUIET FIRST, from this thread: stop() silences at once and drops what is queued. Then the TX thread is told to leave without playing a ramp; tick()
+    // finds a thread that broke off, which is what takes every key with it (the latch, the PTT, the remote's hold and the plugin's) and counts a fault.
+    if (sink_ != nullptr) { sink_->stop(); }
+    run_.store(false, std::memory_order_relaxed);
+    waitCv_.notify_all();
 }
 
 double Transmitter::powerDb() const {
@@ -274,15 +298,43 @@ double Transmitter::powerDb() const {
 Transmitter::Retune Transmitter::retuneHz(double hz) {
     std::lock_guard<std::mutex> lk(stateMutex_);
     if (sink_ == nullptr) { return Retune::Failed; }
+    // WHAT IS WANTED IS RECORDED FIRST, held or not: key-down is judged against it (keyDownLocked, onFrequencyLocked).
+    wantedHz_ = hz;
+    wantedKnown_ = true;
     // FROZEN WHILE KEYED (the owner's decision of 2026-11-02; see the header). `transmitting_` is set at key-down and cleared only when the key-up has been
     // acknowledged by tick() (keyUpLocked) - after the thread has played its tail and silenced the radio - so the tail counts as keyed without a second flag.
     // Read under the lock that key-down and key-up take, so a retune cannot slip between the thread's start and the flag. Nothing is written to the sink,
     // nothing is recorded as an error: a hold is not a failure.
     if (transmitting_.load(std::memory_order_relaxed)) { return Retune::Held; }
-    if (sink_->setCenterFrequencyHz(hz)) { return Retune::Done; }
-    setError(sink_->lastError());
-    return Retune::Failed;
+    // ALREADY THERE: nothing is written. This is the once-a-pass caller's guard against writing one number to a Pluto's socket a thousand times a second.
+    // NOT AFTER A FAILED RETUNE: what a board is on after a write that failed is not known from what the driver remembers (a reply can be lost after the write
+    // was taken), so the frequency is written again and only a success clears the failure.
+    if (retuneFailed_ || !onFrequencyLocked(hz)) {
+        if (!sink_->setCenterFrequencyHz(hz)) {
+            retuneFailed_ = true;
+            offFrequencyStanding_ = true;
+            retuneError_.assign(sink_->lastError());
+            setError(sink_->lastError());
+            return Retune::Failed;
+        }
+        retuneFailed_ = false;
+    }
+    // BACK ON FREQUENCY: what this class said about being off it is taken back (and nothing else that may have been said since).
+    if (offFrequencyStanding_ && onFrequencyLocked(hz)) {
+        offFrequencyStanding_ = false;
+        std::lock_guard<std::mutex> elk(errorMutex_);
+        if (lastError_ == retuneError_ || lastError_ == offFrequencyReason()) { lastError_.clear(); }
+        retuneError_.clear();
+    }
+    return Retune::Done;
 }
+
+bool Transmitter::onFrequencyLocked(double hz) const {
+    // Written as "less than" so a frequency that is not a number is never "on".
+    return std::fabs(sink_->centerFrequencyHz() - hz) < kOnFrequencyHz;
+}
+
+const char* Transmitter::offFrequencyReason() { return cascade::i18n::tr("the radio is not on the wanted transmit frequency, so it was not keyed"); }
 
 bool Transmitter::setFrequencyHz(double hz) { return retuneHz(hz) == Retune::Done; }
 
@@ -439,6 +491,26 @@ void Transmitter::setLatchTimeoutForTest(std::chrono::milliseconds t) {
 bool Transmitter::transmitting() const {
     return transmitting_.load(std::memory_order_relaxed);
 }
+
+const char* Transmitter::sleepReason() { return cascade::i18n::tr("the PC went to sleep, so transmitting stopped"); }
+
+void Transmitter::cutForSleep() {
+    // THE FLAGS FIRST, then the lock: a key-down that is under way holds stateMutex_, so either it sees these and refuses, or it finishes and the cut below
+    // takes it down. Both are seq_cst (the default) for that reason.
+    asleep_.store(true);
+    sleepCutPending_.store(true);
+    std::lock_guard<std::mutex> lk(stateMutex_);
+    if (transmitting_.load(std::memory_order_relaxed)) {
+        diagLogf("tx: the PC is going to sleep - the key is released");
+        cutCarrierLocked(sleepReason());
+    }
+}
+
+void Transmitter::sleepOver() { asleep_.store(false); }
+
+bool Transmitter::takeSleepCut() { return sleepCutPending_.exchange(false); }
+
+bool Transmitter::sleeping() const { return asleep_.load() || sleepCutPending_.load(); }
 
 std::uint64_t Transmitter::blocksSent() const { return blocks_.load(std::memory_order_relaxed); }
 std::uint64_t Transmitter::blocksShort() const {
@@ -655,18 +727,48 @@ bool Transmitter::keyDownLocked() {
         setError("there is no transmitter open");
         return false;
     }
+    // WHY THE KEY LAST OPENED IS HISTORY FROM HERE: a refusal below says its own reason, never the previous key's.
+    {
+        std::lock_guard<std::mutex> lk(errorMutex_);
+        autoUnkeyReason_.clear();
+    }
+    // NOTHING KEYS INTO A SLEEP, nor after one until the key rules have let go of what they held (cutForSleep).
+    if (sleeping()) {
+        const char* why = sleepReason();
+        {
+            std::lock_guard<std::mutex> lk(errorMutex_);
+            autoUnkeyReason_ = why;
+        }
+        if (pluginKey_.load(std::memory_order_relaxed)) { cutPluginKey(why); }
+        return false;
+    }
     if (sink_->faulted()) {
         setError(sink_->lastError());
+        return false;
+    }
+    // NEVER ON A FREQUENCY NOBODY CHOSE (lane E14, 2026-11-30; shipped 0.99.117 did). A radio that refused the last retune - or says it took it and is
+    // not there - is still on whatever it held before, and keying it would put a carrier there while the screen shows the dial's frequency. This is the ONE
+    // place any key becomes a carrier (PTT, latch, remote, plugin), so the rule is here and no route can forget it; and it is BEFORE start(), so the radio
+    // is never keyed and then un-keyed. It clears by itself: retuneHz() succeeding is all it takes. (A Transmitter nobody has told what is wanted - a
+    // transmitter driven directly, with no dial behind it - has nothing to be off.)
+    if (wantedKnown_ && (retuneFailed_ || !onFrequencyLocked(wantedHz_))) {
+        const char* why = offFrequencyReason();
+        offFrequencyStanding_ = true;
+        setError(why);
+        {
+            std::lock_guard<std::mutex> lk(errorMutex_);
+            autoUnkeyReason_ = why;
+        }
+        // The plugin's key is cut with this reason rather than tick()'s general one, so the page says why its window closed.
+        if (pluginKey_.load(std::memory_order_relaxed)) { cutPluginKey(why); }
+        // No frequency in the log (PRIVACY.md).
+        diagWarnf("tx: refused to key - the radio is not on the wanted frequency");
         return false;
     }
     if (!sink_->start()) {
         setError(sink_->lastError());
         diagWarnf("tx: refused to key - %s", sink_->lastError());
         return false;
-    }
-    {
-        std::lock_guard<std::mutex> lk(errorMutex_);
-        autoUnkeyReason_.clear();
     }
     // EVERY HISTORY CLEARED AT KEY-DOWN. A modulator carrying the tail of the
     // last transmission, a microphone ring holding what was said before the
@@ -847,6 +949,8 @@ void Transmitter::threadBody() {
     // Set only when the loop ends because the ramp reached zero - the one
     // exit after which the radio is FINISHED rather than stopped.
     bool rampedDown = false;
+    // When the microphone last gave a sample - or was not what this carrier was waiting for (kMicSilentWait counts from there).
+    std::int64_t micHeardAt = nowMs();
 
     while (run_.load(std::memory_order_relaxed)) {
         beat.beat("block");
@@ -951,6 +1055,7 @@ void Transmitter::threadBody() {
                               0.0f);
                     if (pluginAsking) { pluginUnderruns_.fetch_add(1, std::memory_order_relaxed); }
                 }
+                micHeardAt = now;
                 pluginFrames_.fetch_add(got, std::memory_order_relaxed);
                 // WHAT THE MODULATOR IS GIVEN IS FINITE AND INSIDE [-1, 1], whatever
                 // the plugin returned. A NaN into the NFM phase accumulator would
@@ -958,9 +1063,21 @@ void Transmitter::threadBody() {
                 // SSB arm is exactly the splatter the modulators are scaled to avoid.
                 sanitiseTxAudio(audio.data(), kAudioBlock);
             } else if (input_ == TxInput::Tone) {
+                micHeardAt = now;
                 tone_.generate(audio.data(), kAudioBlock);
             } else {
                 const std::size_t got = audioIn_->read(audio.data(), kAudioBlock);
+                // CW sends no audio, and the ramp after a key let go needs none.
+                if (got > 0 || !anyKey || modulator_.mode() == dsp::TxMode::CW) {
+                    micHeardAt = now;
+                } else if (now - micHeardAt >= kMicSilentWait.count()) {
+                    {
+                        std::lock_guard<std::mutex> elk(errorMutex_);
+                        autoUnkeyReason_ = cascade::i18n::tr("the microphone stopped, so the key was released");
+                    }
+                    diagWarnf("tx: no audio from the microphone in %lld ms - releasing the key", static_cast<long long>(now - micHeardAt));
+                    break;
+                }
                 if (got < kAudioBlock) {
                     // Padded rather than waited for. A microphone that is
                     // momentarily behind should cost a few milliseconds of

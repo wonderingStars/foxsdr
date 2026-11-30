@@ -877,6 +877,9 @@ public:
         radioFeeds_[slot] = RadioFeed{};
     }
 
+    // The setting "tx.ptt_timeout_s", handed over by the pass when the settings change (core/tx_key_rules.hpp rule 9 holds it inside its range).
+    void setPttTimeoutMs(std::int64_t ms) { rules_.setPttTimeoutMs(ms); }
+
     void endKeyFromEngine(const char* why) {
         noteKeyTouch();
         rules_.endKey(why, steadyMs());
@@ -2336,7 +2339,9 @@ void ApiHostImpl::applyTestHook(const Pending& p, FoxCommandResult& r, const std
         // Test seam: the key rules as a fresh engine has them (no key, no
         // latch, no mark, no consent), so one engine can run many cases that
         // must each start clean (test_engine_api_merge).
+        const std::int64_t pttTimeout = rules_.pttTimeoutMs();   // (the operator's setting is not part of the key's state)
         rules_ = cascade::core::TxKeyRules(timersFrom(opt_));
+        rules_.setPttTimeoutMs(pttTimeout);
         keyOwner_.store(0);
         lastPassFaulted_ = false;
     } else if (key == "test.fault") {
@@ -2666,6 +2671,12 @@ void ApiHostImpl::txPass() {
         engine_.txPluginEnd("a fault stopped the engine");   // (a plugin's key and window too: stub campaign B13)
     }
     lastPassFaulted_ = faulted;
+    // THE PC WENT TO SLEEP (lane E14, 2026-11-30): the sink was stopped on the notice's own thread (Transmitter::cutForSleep); here the rules let go of
+    // what they still hold, BEFORE anything below can drive the transmitter from them. Taking the cut is also what lets keys be made again once awake.
+    if (tx.takeSleepCut()) {
+        rules_.endKeyNeedingRelease(cascade::core::Transmitter::sleepReason(), now);
+        engine_.txPluginEnd(cascade::core::Transmitter::sleepReason());
+    }
     rules_.tick(now, sessionsView_);
     // Drive: the latch and a local PTT's hold are levels; a remote PTT's hold
     // was bought when it was applied (keyRemote) and is dropped here the
@@ -2706,7 +2717,12 @@ void ApiHostImpl::txPass() {
             const std::string err = tx.lastError();
             why = err.empty() ? std::string("the transmitter stopped on its own") : "the radio would not key: " + err;
         }
-        rules_.endKey(why, now);
+        // (A key the sleep took, or one pressed into it, is not one a still-held PTT may resume.)
+        if (tx.sleeping() || why == cascade::core::Transmitter::sleepReason()) {
+            rules_.endKeyNeedingRelease(why, now);
+        } else {
+            rules_.endKey(why, now);
+        }
     }
     keyOwner_.store(rules_.keyOwner(), std::memory_order_relaxed);
     for (const std::string& why : rules_.takeUnkeyEvents()) {
@@ -3617,6 +3633,7 @@ FoxSession* ApiHost::openInternalSession(InternalKind kind, const std::string& l
     }
 }
 void ApiHost::endKeyFromEngine(const char* why) { impl_->endKeyFromEngine(why); }
+void ApiHost::setPttTimeoutMs(std::int64_t ms) { impl_->setPttTimeoutMs(ms); }
 void ApiHost::radioClosed(std::size_t slot) { impl_->radioClosed(slot); }
 void ApiHost::takeDecoderLines(const std::deque<cascade::core::DecodedLine>& log, std::uint64_t total) {
     impl_->takeDecoderLines(log, total);

@@ -6556,20 +6556,26 @@ void Engine::followTransmitFrequency() {
     const SlotScope followed(this, transmitRadioSlot());
     const double want = cascade::gui::txFrequencyHz(transmitSplit_, transmitSplitHz_,
                                                     std::max(0.0, currentAbsoluteHz()));
-    // ONLY WHEN IT HAS MOVED. This runs every frame and a Pluto's retune is a
-    // WRITE on a socket; writing the same number a thousand times a second
-    // would saturate the control connection and leave nothing for the
-    // controls a hand is actually operating.
-    if (std::fabs(want - transmitter_.frequencyHz()) < 1.0) { return; }
+    // SAID EVERY PASS, WRITTEN ONLY WHEN IT HAS MOVED. This runs every frame and a Pluto's retune is a WRITE on a socket; writing the same number a
+    // thousand times a second would saturate the control connection and leave nothing for the controls a hand is actually operating - and retuneHz() writes
+    // nothing for a radio already there. It is told what is wanted every time all the same (lane E14, 2026-11-30): key-down is judged
+    // against it, and an early return here left it judging against a frequency the dial had since come back from.
     // THE FREQUENCY IS FROZEN WHILE KEYED (the owner's decision of 2026-11-02; core/transmitter.hpp retuneHz, docs/engine-stage4.md 6.31). This is the PASSIVE path
     // - it follows the dial, nobody asked for a frequency - so a held retune is simply not made: no error, nothing to say. The receiver went where the scanner, the
     // plugin, the page or the operator's hand took it; the transmitter follows once the key is up (the next pass that finds it so).
     switch (transmitter_.retuneHz(want)) {
         case cascade::core::Transmitter::Retune::Done:
+            // A retune that succeeds takes back what the failed one said here - and only that.
+            if (!transmitRetuneNote_.empty()) {
+                if (transmitError_ == transmitRetuneNote_) { transmitError_.clear(); }
+                transmitRetuneNote_.clear();
+            }
+            break;
         case cascade::core::Transmitter::Retune::Held:
             break;
         case cascade::core::Transmitter::Retune::Failed:
             transmitError_ = transmitter_.lastError();
+            transmitRetuneNote_ = transmitError_;
             break;
     }
 }

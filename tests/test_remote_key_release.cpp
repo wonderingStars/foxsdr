@@ -214,6 +214,13 @@ struct AppWindowTestAccess {
         return th::engine(a).transmitter_.remoteHoldRemainingMs();
     }
     static bool haveTx(AppWindow& a) { return th::engine(a).transmitter_.haveSink(); }
+    static bool onAir(AppWindow& a) { return th::engine(a).transmitter_.transmitting(); }
+    // The two ways this window installs an update (lane E14): the check both ask, and the Store's request itself.
+    static bool installRefused(AppWindow& a) { return a.installRefusedWhileKeyed(); }
+    static void startStoreInstall(AppWindow& a) { a.startStoreInstall(); }
+    static bool storeInstallAsked(AppWindow& a) { return a.storeInstallPending_; }
+    static std::string updateError(AppWindow& a) { return a.updateError_; }
+    static void clearUpdateError(AppWindow& a) { a.updateError_.clear(); }
     // The settings panel switching the web server off: the staged edit and its Apply, which SUBMITS a SERVER_CONFIG on the window's session
     // (stage 5b: the server is the engine's; a pass applies the command and the host's worker stops the server - nothing happens inside the
     // click itself).
@@ -317,7 +324,9 @@ int main() {
     cascade::test::FakeTxIiod board;
     std::string err;
     CHECK(board.start(err));
-    cascade::test::stockTxBoard(board);
+    // THE UNLOCKED BOARD (70 MHz - 6 GHz), so that wherever this window's dial sits the board can go there. With the stock board (325 - 3800 MHz) the dial here is
+    // outside the range, and until lane E14 (2026-11-30) this test keyed the board on the 2400 MHz it happened to hold; it is now refused.
+    cascade::test::unlockedTxBoard(board);
     const std::string args = "uri=ip:127.0.0.1:" + std::to_string(static_cast<unsigned>(board.port()));
     CHECK(ok(Access::apply(app, cmd::makeText(FOXAPI_OP_TX_OPEN, args))));
     CHECK(Access::haveTx(app));
@@ -510,6 +519,39 @@ int main() {
         CHECK((Access::txFacts(app).owner) == 0u);
         std::printf("  E: web server switched off -> the key held until the engine's pass, then remote hold %lld ms\n",
                     static_cast<long long>(Access::remoteHoldMs(app)));
+    }
+
+    // === G: AN UPDATE IS NEVER INSTALLED OVER A TRANSMISSION (lane E14, 2026-11-30). With the radio keyed, the Store install is not asked for and the window
+    //     says why; the check the "Install now and restart" key asks answers the same. THE STORE IS THE CANNED ONE (FOXSDR_FAKE_STORE_UPDATE): Windows is not
+    //     asked anything. ======================================================================================================================================
+    {
+        setEnv("FOXSDR_FAKE_STORE_UPDATE", "available");
+        const std::string kStop = "stop transmitting before installing the update";
+        desk.frame(true, true, false);  // the local PTT, held
+        Access::pass(app);
+        CHECK(Access::onAir(app));
+        Access::clearUpdateError(app);
+        CHECK(Access::installRefused(app));
+        CHECK(Access::updateError(app) == kStop);
+        Access::clearUpdateError(app);
+        desk.frame(true, true, false);
+        Access::pass(app);
+        Access::startStoreInstall(app);
+        CHECK(!Access::storeInstallAsked(app));
+        CHECK(Access::updateError(app) == kStop);
+        std::printf("  G: keyed -> the update is refused: \"%s\"\n", Access::updateError(app).c_str());
+        desk.frame(true, false, false);  // let go
+        Access::pass(app);
+        Access::pass(app);
+        for (int i = 0; i < 200 && Access::onAir(app); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            desk.beat();
+            Access::pass(app);
+        }
+        CHECK(!Access::onAir(app));
+        Access::clearUpdateError(app);
+        CHECK(!Access::installRefused(app));
+        CHECK(Access::updateError(app).empty());
     }
 
     page.reset();

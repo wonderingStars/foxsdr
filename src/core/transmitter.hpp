@@ -225,6 +225,11 @@ public:
     // key has been released.
     static constexpr std::chrono::milliseconds kAudioPollWait{5};
 
+    // A MICROPHONE THAT STOPS ENDS A VOICE TRANSMISSION (lane E14, 2026-11-30; shipped 0.99.117 padded silence under the live carrier for as long as the
+    // key was held). With the microphone as the source of a voice mode (not CW), this long with not one new sample is a microphone that is gone. Not a
+    // wait: nothing sleeps on it, it is a staleness bound the TX thread checks each block. (A device that goes on delivering zeros is not caught.)
+    static constexpr std::chrono::milliseconds kMicSilentWait{500};
+
     // THE DEAD-MAN'S HANDLE. If the control side has not called tick()
     // within this long - or, with a local key held, the front end has not
     // called frontEndAlive() - the TX thread unkeys itself - see the hard
@@ -299,7 +304,9 @@ public:
     TxInput activeInput() const;
 
     // The transmit attenuation, in the board's own negative decibels. See
-    // source/tx_sink.hpp for why the direction is stated so loudly.
+    // source/tx_sink.hpp for why the direction is stated so loudly. A radio
+    // that refuses it WHILE KEYED is un-keyed, and lastAutoUnkeyReason() says
+    // why.
     void setPowerDb(double db);
     double powerDb() const;
 
@@ -312,11 +319,17 @@ public:
     // and the freeze ends when the key-up has been acknowledged (the thread ended AND tick() has seen it), not a block before.
     //
     // It is implemented HERE, once, because this is the one place the sink's frequency is changed: a caller cannot forget it.
-    //   Done    the sink was retuned (or was already there)
+    //   Done    the sink was retuned, or was already within kOnFrequencyHz (then nothing is written - except after a Failed, when it is written again)
     //   Held    the transmitter is keyed: nothing was changed, and nothing is wrong (no lastError()) - a caller that FOLLOWS (the engine's pass) holds
     //           silently; a caller that was ASKED to set the frequency (an explicit operation) says why it did not
     //   Failed  the sink refused (lastError() says why), or there is no sink
+    //
+    // AND A RADIO THAT IS NOT WHERE IT WAS LAST ASKED TO BE IS NOT KEYED (lane E14, 2026-11-30). The frequency given here is
+    // what is WANTED, whatever the answer. While the last retune Failed, or the sink's own frequency is kOnFrequencyHz or more from the wanted one, every
+    // key-down is refused before the sink is started - PTT, latch, remote and plugin alike - with offFrequencyReason(). A retune that succeeds clears it.
     enum class Retune { Done, Held, Failed };
+    static constexpr double kOnFrequencyHz = 1.0;
+    static const char* offFrequencyReason();   // translated; the refusal's one sentence
     Retune retuneHz(double hz);
     // As above, for a caller that only asks "did it move": true is Done.
     bool setFrequencyHz(double hz);
@@ -477,6 +490,20 @@ public:
     // called by the destructor.
     void stop();
 
+    // --- the PC going to sleep (lane E14, 2026-11-30) ------------------------
+    //
+    // A SLEEP ENDS EVERY KEY, AND IT DOES SO BEFORE THE NOTICE IS ANSWERED: shipped 0.99.117 watched only the wake, so a PC could go to sleep with the
+    // radio keyed. cutForSleep() is called on the operating system's own callback thread (any thread is safe): when it returns the sink has been stopped.
+    // From then on nothing keys until the PC has said it is awake (sleepOver()) AND the thread that applies the key rules has seen the cut
+    // (takeSleepCut()), so that no key the rules still hold comes back by itself.
+    void cutForSleep();
+    void sleepOver();
+    // The control pass's: true once for each cutForSleep() it has not yet seen.
+    bool takeSleepCut();
+    // Asleep, or a cut the control pass has not taken yet. Any thread.
+    bool sleeping() const;
+    static const char* sleepReason();   // translated
+
     // --- what happened -------------------------------------------------------
 
     // Blocks of modulation actually handed to the radio since the last key
@@ -520,6 +547,10 @@ private:
     // stateMutex_ must NOT be held.
     void stopThread(bool playTail);
     bool keyDownLocked();   // stateMutex_ held
+    bool onFrequencyLocked(double hz) const;   // stateMutex_ held, sink_ not null
+    // Ends the carrier that is up, at once and without a ramp, for a reason that is not the operator's: the sink is stopped here and the TX thread told to
+    // leave; the next tick() does the rest (as for a fault). stateMutex_ held; callable from any thread.
+    void cutCarrierLocked(const char* why);
     void keyUpLocked(const char* reason);
     void threadBody();
     void setError(std::string msg);
@@ -540,6 +571,14 @@ private:
 
     mutable std::mutex stateMutex_;
     std::unique_ptr<source::IqSink> sink_;
+
+    // WHAT THE LAST retuneHz() ASKED FOR AND HOW IT WENT - all under stateMutex_. retuneError_ is the sink's own words for the failure, kept so that a
+    // later success takes back exactly what was said (offFrequencyStanding_: something of that kind may still be in lastError_).
+    double wantedHz_ = 0.0;
+    bool wantedKnown_ = false;
+    bool retuneFailed_ = false;
+    bool offFrequencyStanding_ = false;
+    std::string retuneError_;
 
     dsp::Modulator modulator_;
     dsp::ToneGenerator tone_;
@@ -568,6 +607,8 @@ private:
     // tidies up the first without wiping a key asked for since.
     std::atomic<bool> endedReleased_{false};
     std::atomic<bool> transmitting_{false};
+    std::atomic<bool> asleep_{false};
+    std::atomic<bool> sleepCutPending_{false};
     std::atomic<bool> pttHeld_{false};
     std::atomic<bool> latched_{false};
     // The plugin's key, when its carrier began (for the cap), and the fault latch.

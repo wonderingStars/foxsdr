@@ -162,6 +162,8 @@ public:
     // An end the ENGINE makes, whoever asked for it (Engine::applyCommand's
     // RUN 0, TX_OPEN and TX_CLOSE): opens the key and marks a latch.
     void endKeyFromEngine(const char* why);
+    // How long one held PTT may last (the setting "tx.ptt_timeout_s"; the rules clamp it to 10..600 s and have no "off").
+    void setPttTimeoutMs(std::int64_t ms);
     // A radio other than the first has been taken out of its slot (multi-radio stage 4): the spectrum ring and the audio feed it had are retired, so a read of
     // the slot shows nothing of it until a radio put there publishes its own frames.
     void radioClosed(std::size_t slot);

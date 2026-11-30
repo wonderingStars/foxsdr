@@ -80,6 +80,10 @@ public:
     ResumeWatcher(const ResumeWatcher&) = delete;
     ResumeWatcher& operator=(const ResumeWatcher&) = delete;
 
+    // WHAT CANNOT WAIT FOR THE GATE (lane E14, 2026-11-30): called with every event, inside inject(), on the thread that delivered it - for a suspend that
+    // is the operating system's own callback, so what it does is done before the notice is answered. Set before start(); it must be quick and thread-safe.
+    void setImmediate(std::function<void(PowerEvent)> immediate) { immediate_ = std::move(immediate); }
+
     // Starts the thread; with registerWithOs the OS notification is registered too (false = events only through inject()).
     // Returns false when asked to register and the OS refused (the thread still runs, for inject()).
     bool start(bool registerWithOs);
@@ -97,6 +101,7 @@ private:
 
     ResumeGate gate_;
     std::function<void()> action_;
+    std::function<void(PowerEvent)> immediate_;
     std::function<void(PowerEvent)> observer_;
     Clock clock_;
     std::mutex mu_;

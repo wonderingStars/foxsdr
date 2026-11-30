@@ -48,8 +48,13 @@ public:
     bool running() const override { return running_; }
     double sampleRateHz() const override { return 480000.0; }
     bool setSampleRateHz(double) override { return true; }
-    double centerFrequencyHz() const override { return 145.0e6; }
-    bool setCenterFrequencyHz(double) override { return true; }
+    // It keeps the frequency it is given, as a board does: a radio that is not on the wanted frequency is not keyed (lane E14, 2026-11-30).
+    double centerFrequencyHz() const override { return hz_.load(); }
+    bool setCenterFrequencyHz(double hz) override {
+        hz_.store(hz);
+        return true;
+    }
+    std::atomic<double> hz_{145.0e6};
     bool frequencyRangeHz(double& lo, double& hi) const override {
         lo = 70.0e6;
         hi = 6.0e9;

@@ -172,6 +172,7 @@ void ResumeWatcher::stop() {
 }
 
 void ResumeWatcher::inject(PowerEvent e) {
+    if (immediate_) { immediate_(e); }   // first, on this thread, with no lock of the gate's held
     ++events_;
     if (observer_) { observer_(e); }
     {

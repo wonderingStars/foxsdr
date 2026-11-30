@@ -901,12 +901,16 @@ src/core/transmitter.cpp::Transmitter::keyDownLocked::seterr::sink_ lasterror	PE
 src/core/transmitter.cpp::Transmitter::keyDownLocked::seterr::sink_ lasterror#2	PENDING:T-tx	output failure (transmit state machine error text)	seed
 src/core/transmitter.cpp::Transmitter::keyDownLocked::seterr::there is no transmitter open	PENDING:T-tx	output failure (transmit state machine error text)	seed
 src/core/transmitter.cpp::Transmitter::keyDownLocked::warn::tx refused to key %	PENDING:T-tx	output failure (transmit state machine error text)	seed
+src/core/transmitter.cpp::Transmitter::keyDownLocked::seterr::why	ALLOW	a transmit safety latch doing its job (key refused before the radio is started: not on the wanted frequency), information; the radio's own refusal is retuneHz's error path	E14 2026-11-30
+src/core/transmitter.cpp::Transmitter::keyDownLocked::warn::tx refused to key the radio is not on the wanted frequency	ALLOW	a transmit safety latch doing its job (key refused before the radio is started), information	E14 2026-11-30
 src/core/transmitter.cpp::Transmitter::retuneHz::seterr::sink_ lasterror	PENDING:T-tx	output failure (transmit state machine error text)	seed
+src/core/transmitter.cpp::Transmitter::setPowerDb::warn::tx power refused while keyed releasing the key	ALLOW	a transmit safety latch doing its job (key released when the radio refuses a power change), information	E14 2026-11-30
 src/core/transmitter.cpp::Transmitter::setError::errassign::std move msg	PENDING:T-tx	output failure (transmit state machine error text)	seed
 src/core/transmitter.cpp::Transmitter::stopThread::warn::tx the transmit thread did not return within % ms waiting fo	PENDING:T-tx	output failure (a transmit fault: class only)	seed
 src/core/transmitter.cpp::Transmitter::threadBody::seterr::sink_ lasterror	PENDING:T-tx	output failure (transmit state machine error text)	seed
 src/core/transmitter.cpp::Transmitter::threadBody::warn::tx fault %	PENDING:T-tx	output failure (transmit state machine error text)	seed
 src/core/transmitter.cpp::Transmitter::threadBody::warn::tx no frame from the window in % ms releasing the key	ALLOW	a transmit safety latch doing its job (key released), information	seed
+src/core/transmitter.cpp::Transmitter::threadBody::warn::tx no audio from the microphone in % ms releasing the key	ALLOW	a transmit safety latch doing its job (key released when the microphone stops), information	E14 2026-11-30
 src/core/transmitter.cpp::Transmitter::threadBody::warn::tx no tick in % ms releasing the key	ALLOW	a transmit safety latch doing its job (key released), information	seed
 src/core/transmitter.cpp::Transmitter::threadBody::warn::tx remote key released the hold expired after % ms	ALLOW	a transmit safety latch doing its job (key released), information	seed
 src/core/transmitter.cpp::Transmitter::tick::warn::tx the plugins key was cut by the % ms cap	ALLOW	a transmit safety latch doing its job (key released), information	seed
@@ -1447,6 +1451,7 @@ src/gui/app_window_tester.cpp::AppWindow::testerLinkPoll::warn::tester link the 
 src/gui/app_window_tester.cpp::AppWindow::testerUsagePoll::warn::tester usage code no longer valid sending stopped	ALLOW	tester programme plumbing, not a user-facing radio path	seed
 src/gui/app_window_tester.cpp::AppWindow::testerUsagePoll::warn::tester usage report rejected malformed or oversized dropped	ALLOW	tester programme plumbing, not a user-facing radio path	seed
 src/gui/app_window_updates.cpp::AppWindow::drawUpdateBanner::errassign::msg	ALLOW	an installer that would not start is counted: launchInstaller -> app_window.cpp:7696 noteUpdateRunFailed	sweep-a
+src/gui/app_window_updates.cpp::AppWindow::installRefusedWhileKeyed::errassign::stop transmitting before installing the update	ALLOW	ui-text: a transmit safety refusal shown on the card the person is looking at; nothing failed	E14 2026-11-30
 src/gui/app_window_updates.cpp::AppWindow::pollUpdateAsync::errassign::checked error	ALLOW	a failed check is counted by checkForUpdate: noteUpdateCheckFailed (updater.cpp:414-441)	sweep-a
 src/gui/app_window_updates.cpp::AppWindow::pollUpdateAsync::errassign::storechecked error	ALLOW	a failed Store check is counted by checkStoreForUpdates: noteUpdateCheckFailed (store_update.cpp:365)	sweep-a
 src/gui/app_window_updates.cpp::AppWindow::pollUpdateAsync::errassign::updateresulterror_	ALLOW	a failed download is counted by downloadUpdate: noteUpdateDownloadFailed / noteUpdateVerifyFailed (updater.cpp:490, :505-512)	sweep-a
@@ -1749,10 +1754,12 @@ src/slint/host_duties.cpp::HostDuties::pollUpdate::errassign::checked error	ALLO
 src/slint/host_duties.cpp::HostDuties::pollUpdate::errassign::could not start the installer at	ALLOW	an installer that would not start is counted at host_duties.cpp:930 noteUpdateRunFailed (installerPoll)	sweep-a
 src/slint/host_duties.cpp::HostDuties::pollUpdate::errassign::done error	ALLOW	a failed download is counted by downloadUpdate: noteUpdateDownloadFailed / noteUpdateVerifyFailed (updater.cpp:490, :505-512)	sweep-a
 src/slint/host_duties.cpp::HostDuties::refreshCard::errassign::updateerror_	ALLOW	plumbing: copies the update error into the card view	sweep-a
+src/slint/host_duties.cpp::HostDuties::refusedWhileKeyed::errassign::stop transmitting before installing the update	ALLOW	ui-text: a transmit safety refusal shown on the card the person is looking at; nothing failed	E14 2026-11-30
 src/slint/host_duties.cpp::HostDuties::updateStatus::errassign::updateerror_	ALLOW	plumbing: copies the update error into the status	sweep-a
 src/slint/host_duties.cpp::LiveWorld::downloadPoll::errassign::ok std string resulterror_	ALLOW	plumbing: hands the download's result error on; counted in downloadUpdate (updater.cpp:490, :505-512)	sweep-a
 src/slint/host_duties.cpp::LiveWorld::say::stderr::foxsdrslint %	PENDING:reports-not-in-function	survey: REPORTS (update UI text; the failure is counted where it happens (noteUpdate*Failed / notePlugin*Failed)) but no reporting call encloses the site	seed
 src/slint/host_duties.cpp::storeCardFor::errassign::could not install %	ALLOW	ui-text: the Store card line for a failed install, shown on the card the person is looking at; the install result is classified where it is produced (window gaps 3 and 1)	merge 6
+src/slint/host_duties.cpp::storeCardFor::errassign::v error	ALLOW	ui-text: copies the reason the last press did nothing into the Store card	E14 2026-11-30
 src/slint/host_duties.cpp::updateCardFor::errassign::v error	ALLOW	ui-text: copies the update error into the card; counted where it happened (updater.cpp, host_duties.cpp:930)	sweep-a
 src/slint/host_duties.cpp::updateCardFor::errassign::v error#2	ALLOW	ui-text: copies the update error into the card; counted where it happened (updater.cpp, host_duties.cpp:930)	sweep-a
 src/slint/input_target.hpp::SlintDriveTarget::dumpControls::stderr::% % value% checked% enabled% at %% %x% %	ALLOW	a developer dump of the window's controls to the console (--dump-controls)	sweep-a

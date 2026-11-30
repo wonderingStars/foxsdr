@@ -515,7 +515,21 @@ void Engine::pumpWireC() {
         s.powerStarted = true;
         p.sampleOnce();   // the first reading is made HERE, once, so the counters and handles the sampler's first query opens are in place before the engine's next pass reports its own (diagnostic bundles compare them)
         p.startSampler();
+        // THE PC GOING TO SLEEP UNKEYS FIRST (lane E14, 2026-11-30). On the operating system's own callback thread, before the notice is answered; the rest
+        // (the key rules) is the pass's (ApiHostImpl::txPass). The watcher is part of wireC_, which goes before transmitter_ does.
+        p.setPowerNotice([this](cascade::core::sys::PowerEvent e) {
+            if (e == cascade::core::sys::PowerEvent::Suspend) {
+                transmitter_.cutForSleep();
+            } else if (e == cascade::core::sys::PowerEvent::ResumeAutomatic || e == cascade::core::sys::PowerEvent::ResumeSuspend) {
+                transmitter_.sleepOver();
+            }
+        });
         p.startResumeWatch();
+    }
+    // TRANSMIT: how long one held PTT may last. Read only when the settings have changed (get() builds a string).
+    if (const std::uint64_t v = s.settings().version(); v != txSettingsSeen_) {
+        txSettingsSeen_ = v;
+        api_->setPttTimeoutMs(s.settings().getInt("tx.ptt_timeout_s") * 1000);
     }
     pluginApi_->setSymbolRate(s.settings().getReal("sig.symbol_rate"));   // the user's symbol rate for the plugins that ask (plugin_abi.h symbol_rate)
     const std::string mode = s.settings().get("perf.mode");

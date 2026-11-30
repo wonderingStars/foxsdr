@@ -106,6 +106,7 @@ void Power::startResumeWatch() {
     });
     // THE RADIO REPORTS HEAR THE SAME NOTICES (contract 3.7 `sleptSec`): told on the notifying thread, as each arrives; the reporter records two times and keeps nothing while Usage reporting is off
     resumeWatch_->setObserver([](sys::PowerEvent e) { cascade::core::radioreport::global().notePowerEvent(e); });
+    if (notice_) { resumeWatch_->setImmediate(notice_); }
     if (!resumeWatch_->start(seams_.registerResumeWithOs)) {
         cascade::core::diagLogf("power: the wake-from-sleep notice could not be registered");   // (the thread still runs for the tests' injection)
     }
