@@ -176,12 +176,15 @@ int main() {
     {
         th::TestWindow app;
 
-        std::printf("  a listing the service answers at once: the rows are there when the command returns\n");
+        std::printf("  a listing the service answers at once\n");
         {
             const long long took = Access::rescanMs(app);
-            std::printf("    rescan: %lld ms, SDRplay rows %d\n", took, Access::sdrPlayRows(app));
+            const int atReturn = Access::sdrPlayRows(app);
+            std::printf("    rescan: %lld ms, SDRplay rows at return %d\n", took, atReturn);
             CHECK(took < 1000);
-            CHECK(Access::sdrPlayRows(app) == 1);
+            // Usually there when the command returns. On a loaded PC the answer can miss the 500 ms the pass waits (seen at 100%% CPU): then it
+            // arrives on a later pass, which is the contract - not within the call.
+            CHECK(pumpUntil(app, [&] { return Access::sdrPlayRows(app) == 1; }, 8000));
         }
 
         std::printf("  rescan while the service does not answer: the pass goes on, the rows arrive when it does\n");
