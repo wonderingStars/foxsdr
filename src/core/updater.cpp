@@ -266,7 +266,7 @@ int compareVersions(const std::string& a, const std::string& b) {
 }
 
 bool parseUpdateManifest(const std::string& text, const std::string& currentVersion,
-                         UpdateInfo& out, std::string& error) {
+                         UpdateInfo& out, std::string& error, UpdatePlatform platform) {
     out = UpdateInfo{};
     error.clear();
 
@@ -305,10 +305,32 @@ bool parseUpdateManifest(const std::string& text, const std::string& currentVers
         out.sizeBytes = j["size"].get<std::uint64_t>();
     }
 
+    // A VERSION PER PLATFORM (updater.hpp, 0.99.118). The fields above are the Windows installer's, and are checked as they always were, whoever is asking. A
+    // build that is not Windows takes its own entry of `versions` instead, when the answer has that object: its version, no download (there is no installer
+    // for it here), and further down only the notes up to it. An object with no well-formed entry for this platform offers nothing - the Windows version is
+    // never what it falls back to. Every refusal rule above has already run, and the entry is held to the same version grammar.
+    bool ownVersion = false;    // `version` is now this platform's own, from `versions`
+    bool nothingHere = false;   // `versions` names no release for this platform
+    if (platform != UpdatePlatform::Windows) {
+        const auto list = j.find("versions");
+        if (list != j.end() && list->is_object()) {
+            const std::string own = stringField(*list, "linux");
+            if (wellFormedVersion(own)) {
+                out.version = own;
+                ownVersion = true;
+            } else {
+                nothingHere = true;
+            }
+            out.url.clear();
+            out.sha256.clear();
+            out.sizeBytes = 0;
+        }
+    }
+
     // Recomputed here rather than believed: the server says "newer", but this
     // build knows its own version, and a server that got it wrong (or a stale
     // cache) must not be able to talk anyone into a downgrade.
-    out.newer = compareVersions(out.version, currentVersion) > 0;
+    out.newer = !nothingHere && compareVersions(out.version, currentVersion) > 0;
 
     // THE KILL SWITCH (field-early-warning): the versions the service has withdrawn. Kept one
     // entry at a time (only a well-formed version, so nothing odd is stored or compared), at
@@ -346,6 +368,14 @@ bool parseUpdateManifest(const std::string& text, const std::string& currentVers
                 out.notes.push_back(std::move(note));
             }
         }
+    }
+    // The service lists every release newer than the copy asking, Windows-only ones included: a platform with its own version keeps those up to it.
+    if (nothingHere) {
+        out.notes.clear();
+    } else if (ownVersion) {
+        out.notes.erase(std::remove_if(out.notes.begin(), out.notes.end(),
+                                       [&out](const ReleaseNote& n) { return compareVersions(n.version, out.version) > 0; }),
+                        out.notes.end());
     }
 
     // MESSAGES FROM THE TEAM (0.99.79), present whether or not `newer`: that is what they
