@@ -1117,6 +1117,58 @@ void testSettings() {
     CHECK(cascade::core::sanitisePluginSettings(many).size() == cascade::core::kMaxSettingsPlugins);
 }
 
+// ===========================================================================
+// [0.99.118] Saved settings that arrive after a plugin has started
+// ===========================================================================
+//
+// The engine's start-up scan attaches every plugin while the store is still empty; the settings file is loaded into it afterwards. A
+// plugin that keeps what it read - it looks again only when settings_seq moves - was never told, and ran on its defaults. The load
+// now moves settings_seq for exactly the plugins whose values it changed.
+void testSettingsArrive() {
+    std::printf("[0.99.118] settings that arrive after a plugin has started\n");
+    resetCaps();
+    ServiceLog log;
+    PluginUi ui;
+    ui.setServices(services(&log));
+    ui.rebuild({plug(0, "Late"), plug(1, "NothingSaved")});
+    CHECK(H(0) != nullptr && H(1) != nullptr);
+    if (H(0) == nullptr || H(1) == nullptr) { return; }
+    // At start: nothing to read, and the counter as it was.
+    CHECK(g_cap[0].settingsInAttach == CASCADE_API_NOT_FOUND);
+    const std::uint64_t late0 = H(0)->settings_seq(C(0));
+    const std::uint64_t other0 = H(1)->settings_seq(C(1));
+    CHECK(late0 > 0u);
+
+    cascade::core::PluginSettingsMap saved;
+    saved["Late"]["seen"] = "yes";
+    ui.api().loadSettings(saved);
+    // THE PLUGIN IS TOLD: the counter it watches has moved, and what it then reads is the saved value. No rebuild, no second attach.
+    const std::uint64_t late1 = H(0)->settings_seq(C(0));
+    CHECK(late1 != late0);
+    char buf[16] = {};
+    CHECK(H(0)->settings_get(C(0), "seen", buf, sizeof(buf)) == 3);
+    CHECK(g_cap[0].attaches == 1);
+    // ...and only the plugin whose values changed: nothing arrived for the other.
+    CHECK(H(1)->settings_seq(C(1)) == other0);
+    // A load is still not a change the host writes back.
+    CHECK(ui.api().settingsGeneration() == 0u);
+    // The same values loaded again move nothing.
+    ui.api().loadSettings(saved);
+    CHECK(H(0)->settings_seq(C(0)) == late1);
+    // A changed value moves it, and so does an entry that has gone (the plugin's values are now unset).
+    saved["Late"]["seen"] = "no";
+    ui.api().loadSettings(saved);
+    const std::uint64_t late2 = H(0)->settings_seq(C(0));
+    CHECK(late2 != late1);
+    ui.api().loadSettings({});
+    CHECK(H(0)->settings_seq(C(0)) != late2);
+    // What a plugin wrote itself before the load, and the file does not hold, is gone with the load - and it is told that too.
+    CHECK(H(1)->settings_set(C(1), "made.at.start", "1") == CASCADE_API_OK);
+    const std::uint64_t other1 = H(1)->settings_seq(C(1));
+    ui.api().loadSettings({});
+    CHECK(H(1)->settings_seq(C(1)) != other1);
+}
+
 // --- the config file carries both new fields ---------------------------------
 
 void testConfigRoundTrip() {
@@ -1449,6 +1501,302 @@ void testRowKeys() {
             CHECK(cascade::core::panelRowPressable(row, registered) == 0u);
         }
     }
+}
+
+// ===========================================================================
+// [0.99.118] A row the plugin has chosen
+// ===========================================================================
+//
+// A plugin's table row had four looks - plain, good, warn, muted - and the POCSAG lane, asked to highlight a message, had only the watch
+// list's own colours to borrow. CASCADE_ROW_FLAG_SELECTED is the table's own selected look.
+void testSelectedRows() {
+    std::printf("[0.99.118] a selected row\n");
+    using cascade::core::PanelRowLook;
+    using cascade::core::panelRowLook;
+
+    // THE VALUES ARE THE CONTRACT, and the bits are new ones: no emphasis bit, not the key flag, not in the key id's byte.
+    static_assert(CASCADE_ROW_FLAG_SELECTED == 0x00000010u, "the flag's value is part of the contract");
+    static_assert((CASCADE_ROW_FLAG_SELECTED & (CASCADE_ROW_FLAG_GOOD | CASCADE_ROW_FLAG_WARN | CASCADE_ROW_FLAG_MUTED |
+                                                CASCADE_ROW_FLAG_KEY | CASCADE_ROW_KEY_ID_MASK)) == 0u,
+                  "a bit of its own");
+    static_assert(CASCADE_STATE_SELECTED_ROWS == 0x00080000u, "the state bit's value is part of the contract");
+
+    // THE HOST SAYS IT DRAWS IT, with no grant.
+    {
+        resetCaps();
+        ServiceLog log;
+        PluginUi ui;
+        ui.setServices(services(&log));
+        ui.rebuild({plug(0, "Sel")});
+        CHECK(H(0) != nullptr);
+        if (H(0) != nullptr) {
+            std::int32_t rc = 0;
+            const CascadeReceiverState s = state(0, &rc);
+            CHECK(rc == CASCADE_API_OK);
+            CHECK((s.flags & CASCADE_STATE_SELECTED_ROWS) != 0u);
+            CHECK((s.flags & CASCADE_STATE_ROW_KEYS) != 0u);
+        }
+    }
+
+    CascadePanelRow row{};
+    row.kind = CASCADE_ROW_CELLS;
+    row.flags = CASCADE_ROW_FLAG_SELECTED;
+    CHECK(panelRowLook(row) == PanelRowLook::Selected);
+    // It takes the look over the three emphasis flags - a watched message the user chose is shown as chosen.
+    for (const std::uint32_t other : {CASCADE_ROW_FLAG_WARN, CASCADE_ROW_FLAG_GOOD, CASCADE_ROW_FLAG_MUTED}) {
+        row.flags = CASCADE_ROW_FLAG_SELECTED | other;
+        CHECK(panelRowLook(row) == PanelRowLook::Selected);
+    }
+    // The old looks, in the old order of precedence.
+    row.flags = 0u;
+    CHECK(panelRowLook(row) == PanelRowLook::Normal);
+    row.flags = CASCADE_ROW_FLAG_WARN | CASCADE_ROW_FLAG_GOOD | CASCADE_ROW_FLAG_MUTED;
+    CHECK(panelRowLook(row) == PanelRowLook::Warn);
+    row.flags = CASCADE_ROW_FLAG_GOOD | CASCADE_ROW_FLAG_MUTED;
+    CHECK(panelRowLook(row) == PanelRowLook::Good);
+    row.flags = CASCADE_ROW_FLAG_MUTED;
+    CHECK(panelRowLook(row) == PanelRowLook::Muted);
+    // Only a table row can be chosen.
+    for (const std::uint32_t kind : {CASCADE_ROW_HEADING, CASCADE_ROW_SEPARATOR, 7u}) {
+        row.kind = kind;
+        row.flags = CASCADE_ROW_FLAG_SELECTED;
+        CHECK(panelRowLook(row) == PanelRowLook::Normal);
+    }
+    // A chosen row that is a key is still the same key, and the id is read as before.
+    row.kind = CASCADE_ROW_CELLS;
+    row.flags = CASCADE_ROW_KEY_FLAGS(12u) | CASCADE_ROW_FLAG_SELECTED;
+    CHECK(cascade::core::panelRowPressable(row, {{12u, "HD2"}}) == 12u);
+    CHECK(panelRowLook(row) == PanelRowLook::Selected);
+}
+
+// ===========================================================================
+// [0.99.118] Column headings that change
+// ===========================================================================
+//
+// columns() was read once, after create(): a plugin that lets the user choose the order of its columns (POCSAG) had to return blank
+// headings and put the names in the first ROW. panel_columns_changed says "ask again".
+
+// A panel (and an instrument's memory) whose headings are whatever the test says they are.
+struct HeadingsFake {
+    std::vector<std::string> headings{"Time", "Address", "Message"};
+    int columnsCalls = 0;
+    int rowsCalls = 0;
+    // Set: the next poll_rows swaps in these headings and says so from INSIDE the call (a plugin that notices its setting there).
+    std::vector<std::string> changeInRows;
+    const CascadeHostApi* api = nullptr;
+};
+HeadingsFake g_heads[2];
+int g_headHandle[2] = {0, 1};
+
+template <int I>
+void* headCreate() {
+    return &g_headHandle[I];
+}
+template <int I>
+std::uint32_t headColumns(void*, char out[CASCADE_PANEL_MAX_COLUMNS][CASCADE_PANEL_CELL_CHARS]) {
+    HeadingsFake& f = g_heads[I];
+    ++f.columnsCalls;
+    for (std::size_t c = 0; c < f.headings.size() && c < CASCADE_PANEL_MAX_COLUMNS; ++c) {
+        std::snprintf(out[c], CASCADE_PANEL_CELL_CHARS, "%s", f.headings[c].c_str());
+    }
+    return static_cast<std::uint32_t>(f.headings.size());
+}
+template <int I>
+std::int32_t headRows(void*, CascadePanelRow* out, std::uint32_t cap) {
+    HeadingsFake& f = g_heads[I];
+    ++f.rowsCalls;
+    if (!f.changeInRows.empty() && f.api != nullptr) {
+        f.headings = f.changeInRows;
+        f.changeInRows.clear();
+        (void)f.api->panel_columns_changed(f.api->ctx);
+    }
+    if (cap == 0u) { return 0; }
+    out[0] = CascadePanelRow{};
+    std::snprintf(out[0].cells[0], CASCADE_PANEL_CELL_CHARS, "%s", f.headings.empty() ? "" : f.headings[0].c_str());
+    return 1;
+}
+template <int I>
+void headDestroy(void*) {}
+
+const CascadePanelApi kHeadPanel[2] = {
+    {sizeof(CascadePanelApi), "Heads A", &headCreate<0>, &headColumns<0>, &headRows<0>, &headDestroy<0>},
+    {sizeof(CascadePanelApi), "Heads B", &headCreate<1>, &headColumns<1>, &headRows<1>, &headDestroy<1>},
+};
+std::int32_t headState(void*, CascadeInstrumentState*) { return 0; }
+const CascadeInstrumentApi kHeadInstrument = {sizeof(CascadeInstrumentApi), "Heads Face", CASCADE_INSTRUMENT_GENERIC,
+                                              &headCreate<0>, &headState, &headColumns<0>, &headRows<0>, &headDestroy<0>};
+
+void testColumnHeadings() {
+    std::printf("[0.99.118] column headings that change\n");
+    // APPENDED, after the last member of the table 0.99.117 shipped: nothing before it moved, and a host that ends at report_fault
+    // says it does not have it.
+    static_assert(offsetof(CascadeHostApi, panel_columns_changed) ==
+                      offsetof(CascadeHostApi, report_fault) + sizeof(static_cast<CascadeHostApi*>(nullptr)->report_fault),
+                  "appended after report_fault");
+    CascadeHostApi older{};
+    older.structSize = static_cast<std::uint32_t>(offsetof(CascadeHostApi, panel_columns_changed));
+    CHECK(!CASCADE_HOST_HAS(&older, panel_columns_changed));
+
+    resetCaps();
+    g_heads[0] = HeadingsFake{};
+    g_heads[1] = HeadingsFake{};
+    ServiceLog log;
+    PluginUi ui;
+    ui.setServices(services(&log));
+    LoadedPlugin a = plug(0, "HeadsA");
+    a.capabilities |= CASCADE_CAP_PANEL | CASCADE_CAP_INSTRUMENT;
+    a.panel = &kHeadPanel[0];
+    a.instrument = &kHeadInstrument;
+    LoadedPlugin b = plug(1, "HeadsB");
+    b.capabilities |= CASCADE_CAP_PANEL;
+    b.panel = &kHeadPanel[1];
+    ui.rebuild({a, b});
+    CHECK(H(0) != nullptr && H(1) != nullptr);
+    if (H(0) == nullptr || H(1) == nullptr) { return; }
+    CHECK(CASCADE_HOST_HAS(H(0), panel_columns_changed));
+    if (!CASCADE_HOST_HAS(H(0), panel_columns_changed)) { return; }
+    g_heads[0].api = H(0);
+    const auto panelOf = [&ui](const char* name) -> const cascade::core::HostPanel* {
+        for (const cascade::core::HostPanel& p : ui.panels()) {
+            if (p.plugin == name) { return &p; }
+        }
+        return nullptr;
+    };
+    const auto instrument = [&ui]() -> const cascade::core::HostInstrument* {
+        return ui.instruments().empty() ? nullptr : &ui.instruments().front();
+    };
+    CHECK(panelOf("HeadsA") != nullptr && panelOf("HeadsB") != nullptr && instrument() != nullptr);
+    if (panelOf("HeadsA") == nullptr || panelOf("HeadsB") == nullptr || instrument() == nullptr) { return; }
+    const std::vector<std::string> first{"Time", "Address", "Message"};
+    CHECK(panelOf("HeadsA")->headings == first);
+    // Read once (the panel and the instrument share the fake), and polling asks no more - today's contract, kept.
+    CHECK(g_heads[0].columnsCalls == 2);
+    CHECK(g_heads[1].columnsCalls == 1);
+    ui.poll();
+    g_heads[0].headings = {"Message", "Address", "Time"};
+    ui.poll();
+    CHECK(panelOf("HeadsA")->headings == first);
+    CHECK(g_heads[0].columnsCalls == 2);
+
+    // SAID: both of that plugin's tables read again, once; the other plugin's is not asked.
+    CHECK(H(0)->panel_columns_changed(H(0)->ctx) == CASCADE_API_OK);
+    ui.poll();
+    const std::vector<std::string> second{"Message", "Address", "Time"};
+    CHECK(panelOf("HeadsA")->headings == second);
+    CHECK(instrument()->headings == second);
+    CHECK(g_heads[0].columnsCalls == 4);
+    ui.poll();
+    ui.poll();
+    CHECK(g_heads[0].columnsCalls == 4);
+    CHECK(g_heads[1].columnsCalls == 1);
+
+    // SAID FROM INSIDE poll_rows: the headings of the same poll go with the rows it took.
+    g_heads[0].changeInRows = {"Address", "Message"};  // and one column fewer
+    ui.poll();
+    const std::vector<std::string> third{"Address", "Message"};
+    CHECK(panelOf("HeadsA")->headings == third);
+    CHECK(instrument()->headings == third);
+    CHECK(!panelOf("HeadsA")->rows.empty() && std::strcmp(panelOf("HeadsA")->rows[0].cells[0], "Address") == 0);
+
+    // The bounds are columns()'s own: none is one blank column, more than eight is eight.
+    g_heads[0].headings = {};
+    CHECK(H(0)->panel_columns_changed(H(0)->ctx) == CASCADE_API_OK);
+    ui.poll();
+    CHECK(panelOf("HeadsA")->headings.size() == 1u);
+    g_heads[0].headings.assign(12u, "x");
+    CHECK(H(0)->panel_columns_changed(H(0)->ctx) == CASCADE_API_OK);
+    ui.poll();
+    CHECK(panelOf("HeadsA")->headings.size() == CASCADE_PANEL_MAX_COLUMNS);
+
+    // Stopped: the call answers DETACHED.
+    const CascadeHostApi* h = H(0);
+    ui.setStopped({keyOf("HeadsA")});
+    ui.rebuild({a, b});
+    CHECK(h->panel_columns_changed(h->ctx) == CASCADE_API_DETACHED);
+}
+
+// ===========================================================================
+// [0.99.118] A command that only a row presses
+// ===========================================================================
+//
+// A panel row is pressable only for a command the plugin registered, and every registered command was also drawn as a key on the module's
+// page: nine clickable POCSAG messages were nine "Highlight hh:mm:ss" keys.
+void testRowOnlyCommands() {
+    std::printf("[0.99.118] a command that only a row presses\n");
+    static_assert(CASCADE_COMMAND_FLAG_ROW_ONLY == 0x00000001u, "the flag's value is part of the contract");
+    static_assert(offsetof(CascadeHostApi, set_command_flags) ==
+                      offsetof(CascadeHostApi, panel_columns_changed) +
+                          sizeof(static_cast<CascadeHostApi*>(nullptr)->panel_columns_changed),
+                  "appended after panel_columns_changed");
+    CascadeHostApi older{};
+    older.structSize = static_cast<std::uint32_t>(offsetof(CascadeHostApi, set_command_flags));
+    CHECK(!CASCADE_HOST_HAS(&older, set_command_flags));
+
+    resetCaps();
+    ServiceLog slog;
+    PluginUi ui;
+    ui.setServices(services(&slog));
+    ui.rebuild({plug(0, "Rows")});
+    CHECK(H(0) != nullptr);
+    if (H(0) == nullptr) { return; }
+    const CascadeHostApi* h = H(0);
+    void* c = C(0);
+    CHECK(CASCADE_HOST_HAS(h, set_command_flags));
+    if (!CASCADE_HOST_HAS(h, set_command_flags)) { return; }
+    const std::string key = keyOf("Rows");
+    CHECK(h->add_command(c, 1, "Clear") == CASCADE_API_OK);
+    CHECK(h->add_command(c, 11, "Highlight 12:00:00") == CASCADE_API_OK);
+    CHECK(h->add_command(c, 12, "Highlight 12:00:05") == CASCADE_API_OK);
+    // THE DEFAULT IS TODAY'S: every command is a key on the plate.
+    const auto drawn = [&] {
+        std::string s;
+        for (const cascade::core::HostCommand& k : cascade::core::plateCommands(ui.api().commands(key))) { s += std::to_string(k.id) + ";"; }
+        return s;
+    };
+    CHECK(drawn() == "1;11;12;");
+
+    std::uint64_t seq = ui.api().commandsSeq();
+    CHECK(h->set_command_flags(c, 11, CASCADE_COMMAND_FLAG_ROW_ONLY) == CASCADE_API_OK);
+    CHECK(h->set_command_flags(c, 12, CASCADE_COMMAND_FLAG_ROW_ONLY) == CASCADE_API_OK);
+    CHECK(ui.api().commandsSeq() != seq);  // the lists are rebuilt
+    CHECK(drawn() == "1;");
+    // It is still a command: listed, a row bound to it is a key, and its press arrives.
+    CHECK(ui.api().commands(key).size() == 3u);
+    CascadePanelRow row{};
+    row.kind = CASCADE_ROW_CELLS;
+    row.flags = CASCADE_ROW_KEY_FLAGS(11u);
+    CHECK(cascade::core::panelRowPressable(row, ui.api().commands(key)) == 11u);
+    CHECK(ui.api().pressCommand(key, 11));
+    std::uint32_t id = 0;
+    CHECK(h->poll_command(c, &id) == 1 && id == 11u);
+
+    // A relabel keeps the flag - and so does one that changes nothing, which moves nothing.
+    CHECK(h->add_command(c, 11, "Highlight 12:00:09") == CASCADE_API_OK);
+    CHECK(drawn() == "1;");
+    seq = ui.api().commandsSeq();
+    CHECK(h->set_command_flags(c, 11, CASCADE_COMMAND_FLAG_ROW_ONLY) == CASCADE_API_OK);
+    CHECK(ui.api().commandsSeq() == seq);
+    // Cleared, it is a key again.
+    CHECK(h->set_command_flags(c, 11, 0u) == CASCADE_API_OK);
+    CHECK(drawn() == "1;11;");
+    CHECK(ui.api().commandsSeq() != seq);
+    // Removed and added again, the id starts with no flags; the commands behind it keep theirs.
+    CHECK(h->set_command_flags(c, 1, CASCADE_COMMAND_FLAG_ROW_ONLY) == CASCADE_API_OK);
+    CHECK(h->remove_command(c, 1) == CASCADE_API_OK);
+    CHECK(drawn() == "11;");
+    CHECK(h->add_command(c, 1, "Clear") == CASCADE_API_OK);
+    CHECK(drawn() == "11;1;");
+
+    // Refusals change nothing.
+    CHECK(h->set_command_flags(c, 99, CASCADE_COMMAND_FLAG_ROW_ONLY) == CASCADE_API_NOT_FOUND);
+    CHECK(h->set_command_flags(c, 0, CASCADE_COMMAND_FLAG_ROW_ONLY) == CASCADE_API_NOT_FOUND);
+    CHECK(h->set_command_flags(c, 11, 0x2u) == CASCADE_API_UNSUPPORTED);
+    CHECK(h->set_command_flags(c, 11, CASCADE_COMMAND_FLAG_ROW_ONLY | 0x80000000u) == CASCADE_API_UNSUPPORTED);
+    CHECK(drawn() == "11;1;");
+
+    ui.setStopped({key});
+    ui.rebuild({plug(0, "Rows")});
+    CHECK(h->set_command_flags(c, 11, CASCADE_COMMAND_FLAG_ROW_ONLY) == CASCADE_API_DETACHED);
 }
 
 // ===========================================================================
@@ -2037,10 +2385,14 @@ int main() {
     testMarkers();
     testMarkerGeometry();
     testSettings();
+    testSettingsArrive();
     testConfigRoundTrip();
     testLog();
     testCommands();
     testRowKeys();
+    testSelectedRows();
+    testColumnHeadings();
+    testRowOnlyCommands();
     testDetach();
     testStreamInfo();
     testProcessorValidation();

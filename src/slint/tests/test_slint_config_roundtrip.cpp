@@ -178,6 +178,7 @@ AppConfig seedConfig() {
     c.pluginMuteOverride = {"PROBE-MUTE"};
     c.pluginSettings["FT8"] = {{"psk.locator", "IO91"}, {"psk.locator_prefilled", "1"}};
     c.pluginSettings["POCSAG"] = {{"frame_details", "1"}};
+    c.pluginSettingsNames["pocsag-decoder"] = {"PROBE Pager", "POCSAG"};
     c.userPresets.push_back({"pocsag-decoder", "PROBE 153.350", 153350000.0, 1u, 12500.0});
     c.messagesSeen = {"PROBE-MESSAGE-1"};
     // testerUsagePending is NOT seeded: the loader keeps only reports carrying the active tester token (none here), and the queue moves by itself
@@ -290,7 +291,7 @@ int main() {
     // every container the seed fills is non-empty, or the test proves nothing about it
     for (const char* k : {"biasTee", "converters", "ppm", "airspy", "autoGainByRadio", "manualGainByRadio", "patchPresets", "keyBindings", "mapPages", "pluginSites",
                           "pluginTuneAllowed", "pluginTransmitAllowed", "pluginSettingsAllowed", "closedWindows", "pluginsStopped", "pluginRun", "pluginMuteOverride",
-                          "pluginSettings", "userPresets", "messagesSeen", "crashUploadRecent"}) {
+                          "pluginSettings", "pluginSettingsNames", "userPresets", "messagesSeen", "crashUploadRecent"}) {
         const bool filled = seed.contains(k) && !seed[k].empty();
         if (!filled) { std::printf("  the seed's %s is empty after the parser: the loader dropped the marker\n", k); }
         CHECK(filled);

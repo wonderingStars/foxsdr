@@ -573,7 +573,8 @@ std::vector<HostCommand> PluginApiCore::commands(const std::string& key) const {
         if (c->key != key) { continue; }
         const ClientState& st = state_[c->index];
         for (std::size_t i = 0; i < st.commandCount; ++i) {
-            out.push_back(HostCommand{st.commands[i].id, st.commands[i].label});
+            out.push_back(HostCommand{st.commands[i].id, st.commands[i].label,
+                                      (st.commands[i].flags & CASCADE_COMMAND_FLAG_ROW_ONLY) != 0u});
         }
         break;
     }
@@ -605,9 +606,65 @@ bool PluginApiCore::pressCommand(const std::string& key, std::uint32_t id) {
 
 void PluginApiCore::loadSettings(const PluginSettingsMap& settings) {
     std::lock_guard<std::mutex> lk(settingsMutex_);
-    settings_ = sanitisePluginSettings(settings);
+    PluginSettingsMap next = sanitisePluginSettings(settings);
+    // THE PLUGINS WHOSE VALUES THIS LOAD CHANGES ARE TOLD (0.99.118): their settings_seq moves. The engine's start-up scan attaches
+    // every plugin while the store is still empty and the file is loaded into it afterwards; a plugin that keeps what it read, and looks
+    // again only when its counter moves, was never told and ran on its defaults. A name whose values do not change is left alone.
+    const auto moved = [this](const std::string& name) {
+        std::uint64_t& s = settingsUiSeq_[name];
+        s = (s == 0u ? 2u : s + 1u);  // (an unknown name reads 1: see settingsUiSeq)
+    };
+    for (const auto& [name, kv] : next) {
+        const auto was = settings_.find(name);
+        if (was == settings_.end() || was->second != kv) { moved(name); }
+    }
+    for (const auto& [name, kv] : settings_) {
+        (void)kv;
+        if (next.find(name) == next.end()) { moved(name); }
+    }
+    settings_ = std::move(next);
     // NOT a generation bump: loading is the store being told what is already
     // on disk, and a bump would have the host write it straight back.
+}
+
+std::int32_t PluginApiCore::panelColumnsChanged(PluginApiClient& c) {
+    const std::int32_t g = gate(c);
+    if (g != CASCADE_API_OK) { return g; }
+    c.columnsSeq.fetch_add(1, std::memory_order_release);
+    return CASCADE_API_OK;
+}
+
+std::int32_t PluginApiCore::setCommandFlags(const PluginApiClient& c, std::uint32_t id, std::uint32_t flags) {
+    const std::int32_t g = gate(c);
+    if (g != CASCADE_API_OK) { return g; }
+    // A bit from a later header is refused whole, so a plugin is never told a thing was done that was not.
+    if ((flags & ~CASCADE_COMMAND_FLAG_ROW_ONLY) != 0u) { return CASCADE_API_UNSUPPORTED; }
+    std::lock_guard<std::mutex> lk(mutex_);
+    if (!c.live.load(std::memory_order_acquire)) { return CASCADE_API_DETACHED; }  // (re-checked under the lock, as addCommand does)
+    ClientState& st = state_[c.index];
+    for (std::size_t i = 0; i < st.commandCount; ++i) {
+        if (st.commands[i].id != id) { continue; }
+        if (st.commands[i].flags != flags) {
+            st.commands[i].flags = flags;
+            commandsSeq_.fetch_add(1, std::memory_order_release);
+        }
+        return CASCADE_API_OK;
+    }
+    return CASCADE_API_NOT_FOUND;
+}
+
+bool PluginApiCore::adoptSettings(const std::string& from, const std::string& to) {
+    if (from == to || to.empty() || to.size() > 256u) { return false; }
+    std::lock_guard<std::mutex> lk(settingsMutex_);
+    const auto src = settings_.find(from);
+    if (src == settings_.end() || settings_.find(to) != settings_.end()) { return false; }
+    // THE STORE'S OWN BOUND: one past it would be dropped at the next load - and not necessarily this one.
+    if (settings_.size() >= kMaxSettingsPlugins) { return false; }
+    settings_.emplace(to, src->second);  // a copy: the old entry stays (core/plugin_settings_follow.hpp)
+    ++settingsGeneration_;
+    std::uint64_t& s = settingsUiSeq_[to];
+    s = (s == 0u ? 2u : s + 1u);
+    return true;
 }
 
 std::uint64_t PluginApiCore::settingsGeneration() const {
@@ -694,6 +751,9 @@ std::int32_t PluginApiCore::getState(const PluginApiClient& c,
     // go on offering HD1 to HD8 as text.
     flags |= CASCADE_STATE_ROW_KEYS;
     flags |= CASCADE_STATE_IMAGE_INPUT;
+    // AND THE CHOSEN ROW (0.99.118): a CASCADE_ROW_FLAG_SELECTED row is drawn in the table's selected look (core::panelRowLook), so a
+    // plugin that marked its choice some other way on an older host can stop when it sees this bit.
+    flags |= CASCADE_STATE_SELECTED_ROWS;
     s.flags = flags;
     s.seq = p.app.abiSeq;
     s.tuneSeq = p.app.abiTuneSeq;
@@ -1540,6 +1600,7 @@ std::int32_t PluginApiCore::addCommand(const PluginApiClient& c, std::uint32_t i
         if (st.commands[i].id == id) {
             // The same key said again is no change; a new label is one (commandsSeq).
             if (std::strncmp(st.commands[i].label, slot.label, sizeof(slot.label)) != 0) {
+                slot.flags = st.commands[i].flags;  // a relabel keeps what set_command_flags said
                 st.commands[i] = slot;
                 commandsSeq_.fetch_add(1, std::memory_order_release);
             }

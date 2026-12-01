@@ -3603,6 +3603,7 @@ int32_t ApiHostImpl::readList(const ApiSession* s, uint32_t list, uint32_t index
                 it.id = c.id;  // what FOXAPI_OP_PLUGIN_COMMAND takes in ival[0], with the file name as its text
                 copyText(it.name, c.label.c_str());
                 copyText(it.detail, c.file.c_str());
+                it.value[0] = c.rowOnly ? 1.0 : 0.0;  // 1: pressed by its panel rows, not drawn as a key on the module's page
             }
             break;
         default:

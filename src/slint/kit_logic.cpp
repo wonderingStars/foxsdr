@@ -206,7 +206,7 @@ void readKitLists(TableReader& t, KitLists& c, const ReadOptions& o) {
             if (!get(FOXAPI_LIST_PLUGIN_COMMANDS, i)) { break; }
             for (PluginRow& r : c.rows) {
                 if (r.file != it.detail) { continue; }
-                r.commands.push_back(cascade::core::HostCommand{static_cast<std::uint32_t>(it.id), it.name});
+                r.commands.push_back(cascade::core::HostCommand{static_cast<std::uint32_t>(it.id), it.name, it.value[0] != 0.0});
                 break;
             }
         }

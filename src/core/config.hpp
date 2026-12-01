@@ -1332,6 +1332,10 @@ struct AppConfig {
     // on load by core::sanitisePluginSettings - the same bounds the API applies
     // to a live write (key alphabet, value length, keys per plugin, plugins).
     std::map<std::string, std::map<std::string, std::string>> pluginSettings;
+    // WHICH NAMES EACH CATALOGUE ID'S SETTINGS HAVE BEEN FILED UNDER (0.99.118, core/plugin_settings_follow.hpp): id -> names, oldest
+    // first. What lets a renamed plugin find its settings. `pluginSettings` above stays keyed by name, so an earlier build reads it as
+    // it always did (and ignores this key).
+    std::map<std::string, std::vector<std::string>> pluginSettingsNames;
 
     // --- The user's own presets, per decoder (0.99.4) --------------------------
     // Frequencies the user saved against one plugin with the "Save" key beside

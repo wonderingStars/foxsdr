@@ -278,6 +278,7 @@ struct ApiListBlock {
     struct PluginCommand {
         std::uint32_t id = 0;
         std::string label, file;
+        bool rowOnly = false;  // value[0] of the list item: CASCADE_COMMAND_FLAG_ROW_ONLY (0.99.118, docs/api-0.3-additions.md)
     };
     std::vector<PluginCommand> pluginCommands;
     // API 0.3 9.7 (stub campaign B9), PLUGIN_SETTINGS: the fields of the settings forms the loaded modules declare, a module's together and in its

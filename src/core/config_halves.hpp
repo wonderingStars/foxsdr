@@ -216,6 +216,7 @@ struct ConfigFieldInfo {
     X(pluginSettingsAllowed,   Engine,    false) \
     X(pluginTransmitAllowed,   Engine,    false) \
     X(pluginSettings,          Engine,    false) \
+    X(pluginSettingsNames,     Engine,    false) \
     X(userPresets,             Engine,    false) \
     X(webEnabled,              Engine,    false) \
     X(webBindAddress,          Engine,    false) \

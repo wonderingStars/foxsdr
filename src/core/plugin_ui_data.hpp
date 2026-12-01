@@ -283,7 +283,19 @@ struct MutePreset {
 struct HostCommand {
     std::uint32_t id = 0;
     std::string label;
+    bool rowOnly = false;  // CASCADE_COMMAND_FLAG_ROW_ONLY: pressed by its rows, not drawn as a key on the module's page
 };
+
+// THE COMMANDS A MODULE'S PAGE DRAWS AS KEYS, in the order the plugin added them: all of them but the row-only ones. Both windows draw (and,
+// where a key is pressed by its place in the list, look up) exactly this.
+inline std::vector<HostCommand> plateCommands(const std::vector<HostCommand>& registered) {
+    std::vector<HostCommand> out;
+    out.reserve(registered.size());
+    for (const HostCommand& c : registered) {
+        if (!c.rowOnly) { out.push_back(c); }
+    }
+    return out;
+}
 
 // A PRESSABLE PANEL ROW (0.99.77, CASCADE_ROW_FLAG_KEY): the command id the row is a key for,
 // or 0 when it is drawn as text. Two steps, kept apart so the drawing can tell "not a key" from
@@ -311,6 +323,18 @@ inline std::uint32_t panelRowPressable(const CascadePanelRow& row, const std::ve
         if (c.id == id) { return id; }
     }
     return 0u;
+}
+
+// HOW A PANEL ROW LOOKS - the one rule both windows draw by (the classic's drawRowTable, the new window's kit_publish tableRows).
+enum class PanelRowLook { Normal, Warn, Good, Muted, Selected };
+
+inline PanelRowLook panelRowLook(const CascadePanelRow& row) {
+    // CHOSEN OUTRANKS THE EMPHASIS (0.99.118): a watched message the user picked is shown as picked. A table row only.
+    if (row.kind == CASCADE_ROW_CELLS && (row.flags & CASCADE_ROW_FLAG_SELECTED) != 0u) { return PanelRowLook::Selected; }
+    if ((row.flags & CASCADE_ROW_FLAG_WARN) != 0u) { return PanelRowLook::Warn; }
+    if ((row.flags & CASCADE_ROW_FLAG_GOOD) != 0u) { return PanelRowLook::Good; }
+    if ((row.flags & CASCADE_ROW_FLAG_MUTED) != 0u) { return PanelRowLook::Muted; }
+    return PanelRowLook::Normal;
 }
 
 }  // namespace cascade::core

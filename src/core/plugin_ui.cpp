@@ -633,6 +633,12 @@ std::int32_t l1ReportFault(void* ctx, std::uint32_t kind, std::uint32_t count) {
     return level1(ctx, [&](PluginApiCore& a, PluginApiClient& c) { return a.reportFault(c, kind, count); });
 }
 // engine fixes 7 end
+std::int32_t l1PanelColumnsChanged(void* ctx) {
+    return level1(ctx, [&](PluginApiCore& a, PluginApiClient& c) { return a.panelColumnsChanged(c); });
+}
+std::int32_t l1SetCommandFlags(void* ctx, std::uint32_t id, std::uint32_t flags) {
+    return level1(ctx, [&](PluginApiCore& a, PluginApiClient& c) { return a.setCommandFlags(c, id, flags); });
+}
 std::int32_t l1RecorderStop(void* ctx) {
     return level1(ctx, [&](PluginApiCore& a, PluginApiClient& c) { return a.recorderRequest(c, false, nullptr); });
 }
@@ -729,6 +735,8 @@ void fillLevel1(HostCtx& c) {
     t.request_open_library_folder = &l1RequestOpenFolder;   // wire-c
     t.radio_index = &l1RadioIndex;                          // engine fixes 7
     t.report_fault = &l1ReportFault;                        // engine fixes 7
+    t.panel_columns_changed = &l1PanelColumnsChanged;       // 0.99.118
+    t.set_command_flags = &l1SetCommandFlags;               // 0.99.118
 }
 
 }  // namespace
@@ -964,6 +972,23 @@ bool PluginUi::hasInstances(const std::string& pluginKey) const {
     return false;
 }
 
+namespace {
+
+// A table's column headings, asked of the plugin: after create(), and again when it says they changed. The ABI's bounds: at least one
+// column, at most CASCADE_PANEL_MAX_COLUMNS, each cut at its own length.
+template <class Api>
+std::vector<std::string> readHeadings(fault::Slot* slot, const Api* api, void* handle) {
+    char headings[CASCADE_PANEL_MAX_COLUMNS][CASCADE_PANEL_CELL_CHARS] = {};
+    std::uint32_t cols = calls::columns(slot, api, handle, headings);
+    if (cols == 0u) { cols = 1u; }
+    if (cols > CASCADE_PANEL_MAX_COLUMNS) { cols = CASCADE_PANEL_MAX_COLUMNS; }
+    std::vector<std::string> out;
+    for (std::uint32_t c = 0; c < cols; ++c) { out.push_back(bounded(headings[c], CASCADE_PANEL_CELL_CHARS)); }
+    return out;
+}
+
+}  // namespace
+
 void PluginUi::buildPluginLocked(const LoadedPlugin& lp) {
     // The module file name every instance below is filed under, so
     // stopPlugin() can take out exactly this plugin's.
@@ -1037,6 +1062,17 @@ void PluginUi::buildPluginLocked(const LoadedPlugin& lp) {
     // NOTE: no image-decoder instance is created here. An image decoder
     // consumes samples, so PluginRunner owns it - see the header.
 
+    // THE COUNTER A TABLE'S HEADINGS ARE WATCHED BY (0.99.118): the plugin's client, when it has the host table to say it through. Read
+    // BEFORE columns(), so a change said during that very call is not lost.
+    const auto headingsWatch = [this, &lp, &modKey]() {
+        HeadingsWatch w;
+        if (lp.hostClient != nullptr && lp.hostClient->attach != nullptr && !modKey.empty()) {
+            w.client = &api_->client(modKey, lp.name, lp.capabilities);
+            w.seen = w.client->columnsSeq.load(std::memory_order_acquire);
+        }
+        return w;
+    };
+
     if (lp.panel != nullptr) {
         void* h = calls::create(slot, lp.panel);
         if (h != nullptr) {
@@ -1045,18 +1081,13 @@ void PluginUi::buildPluginLocked(const LoadedPlugin& lp) {
             hp.plugin = lp.name;
             hp.title = lp.panel->title != nullptr ? lp.panel->title : lp.name;
 
-            // Columns are read ONCE: the ABI fixes a panel's shape for its
-            // lifetime, so rediscovering it every frame would be work that
-            // can only ever return the same answer.
-            char headings[CASCADE_PANEL_MAX_COLUMNS][CASCADE_PANEL_CELL_CHARS] = {};
-            std::uint32_t cols = calls::columns(slot, lp.panel, h, headings);
-            if (cols == 0u) { cols = 1u; }
-            if (cols > CASCADE_PANEL_MAX_COLUMNS) { cols = CASCADE_PANEL_MAX_COLUMNS; }
-            for (std::uint32_t c = 0; c < cols; ++c) {
-                hp.headings.push_back(bounded(headings[c], CASCADE_PANEL_CELL_CHARS));
-            }
-
+            // Columns are read HERE, and again only when the plugin says they
+            // changed (poll(), below): asking every frame would be work that
+            // can almost only ever return the same answer.
             PanelInstance pi;
+            pi.headings = headingsWatch();
+            hp.headings = readHeadings(slot, lp.panel, h);
+
             pi.api = lp.panel;
             pi.handle = h;
             pi.slot = slot;
@@ -1076,18 +1107,13 @@ void PluginUi::buildPluginLocked(const LoadedPlugin& lp) {
             hi.plugin = lp.name;
             hi.title = lp.instrument->title != nullptr ? lp.instrument->title : lp.name;
             hi.kind = lp.instrument->kind;
-            // The memory feed is a pair (the loader refuses half of one),
-            // and its columns are read once, as a panel's are.
-            if (lp.instrument->columns != nullptr && lp.instrument->poll_rows != nullptr) {
-                char headings[CASCADE_PANEL_MAX_COLUMNS][CASCADE_PANEL_CELL_CHARS] = {};
-                std::uint32_t cols = calls::columns(slot, lp.instrument, h, headings);
-                if (cols == 0u) { cols = 1u; }
-                if (cols > CASCADE_PANEL_MAX_COLUMNS) { cols = CASCADE_PANEL_MAX_COLUMNS; }
-                for (std::uint32_t c = 0; c < cols; ++c) {
-                    hi.headings.push_back(bounded(headings[c], CASCADE_PANEL_CELL_CHARS));
-                }
-            }
             InstrumentInstance ii;
+            // The memory feed is a pair (the loader refuses half of one),
+            // and its columns are read as a panel's are.
+            if (lp.instrument->columns != nullptr && lp.instrument->poll_rows != nullptr) {
+                ii.headings = headingsWatch();
+                hi.headings = readHeadings(slot, lp.instrument, h);
+            }
             ii.api = lp.instrument;
             ii.handle = h;
             ii.slot = slot;
@@ -1637,9 +1663,12 @@ void PluginUi::poll() {
 
     for (PanelInstance& pi : panelInstances_) {
         if (fault::isQuarantined(pi.slot)) { continue; }
+        HostPanel& hp = panels_[pi.panelIndex];
+        // Said since the last poll: the headings first. Said from inside poll_rows: straight after it, so they go with those rows.
+        if (pi.headings.moved()) { hp.headings = readHeadings(pi.slot, pi.api, pi.handle); }
         rowScratch_.assign(kMaxRowsPerPanel, CascadePanelRow{});
         const std::int32_t n = calls::pollRows(pi.slot, pi.api, pi.handle, rowScratch_.data(), kMaxRowsPerPanel);
-        HostPanel& hp = panels_[pi.panelIndex];
+        if (pi.headings.moved()) { hp.headings = readHeadings(pi.slot, pi.api, pi.handle); }
         hp.rows.clear();
         if (n > 0) {
             const std::uint32_t count =
@@ -1672,8 +1701,11 @@ void PluginUi::poll() {
         for (auto& t : hi.state.text) { t[CASCADE_INSTRUMENT_TEXT_CHARS - 1] = '\0'; }
         hi.rows.clear();
         if (ii.api->poll_rows != nullptr) {
+            // (a feed with rows and no columns() is one the loader refuses; the pointer is tested all the same)
+            if (ii.api->columns != nullptr && ii.headings.moved()) { hi.headings = readHeadings(ii.slot, ii.api, ii.handle); }
             rowScratch_.assign(kMaxRowsPerPanel, CascadePanelRow{});
             const std::int32_t n = calls::pollRows(ii.slot, ii.api, ii.handle, rowScratch_.data(), kMaxRowsPerPanel);
+            if (ii.api->columns != nullptr && ii.headings.moved()) { hi.headings = readHeadings(ii.slot, ii.api, ii.handle); }
             if (n > 0) {
                 const std::uint32_t count =
                     std::min(static_cast<std::uint32_t>(n), kMaxRowsPerPanel);

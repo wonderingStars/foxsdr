@@ -910,6 +910,13 @@ typedef struct CascadeTrackSourceApi {
 #define CASCADE_ROW_KEY_ID(flags) (((flags) & CASCADE_ROW_KEY_ID_MASK) >> CASCADE_ROW_KEY_ID_SHIFT)
 #define CASCADE_ROW_KEY_FLAGS(id) \
     (CASCADE_ROW_FLAG_KEY | (((uint32_t)(id) << CASCADE_ROW_KEY_ID_SHIFT) & CASCADE_ROW_KEY_ID_MASK))
+/* THE ROW THE PLUGIN HAS CHOSEN (hosts from 0.99.118; an older host ignores the bit): drawn in the table's
+ * own selected look - a background of its own, so it is told apart from WARN, GOOD and MUTED, which
+ * colour the text. It takes the row's look over those three; the row is a key or not exactly as before.
+ * Only a table row (CASCADE_ROW_CELLS). The plugin decides which rows carry it - the host keeps no
+ * selection of its own. A host that draws it sets CASCADE_STATE_SELECTED_ROWS, so a plugin can drop the
+ * mark of its own it used on older hosts only when it sees that bit. */
+#define CASCADE_ROW_FLAG_SELECTED 0x00000010u
 
 typedef struct CascadePanelRow {
     uint32_t kind;
@@ -926,9 +933,10 @@ typedef struct CascadePanelApi {
     void *(*create)(void);
 
     /* Number of columns, 1..CASCADE_PANEL_MAX_COLUMNS, and their headings.
-     * Called once after create() - the shape of a panel is fixed for its
-     * lifetime, so the host can build the table once instead of rediscovering
-     * it every frame. `headings` is filled by the plugin. */
+     * Called after create() - the host builds the table once instead of
+     * rediscovering it every frame - and again only when the plugin says they
+     * changed (CascadeHostApi::panel_columns_changed, hosts from 0.99.118).
+     * `headings` is filled by the plugin. */
     uint32_t (*columns)(void *handle,
                         char headings[CASCADE_PANEL_MAX_COLUMNS][CASCADE_PANEL_CELL_CHARS]);
 
@@ -1624,6 +1632,8 @@ typedef struct CascadeAudioProcessorApi {
  * a plugin may publish estimated positions only when it sees this bit (hosts from 0.99.78). */
 #define CASCADE_STATE_HOLDS_ESTIMATED_TRACKS 0x00020000u
 #define CASCADE_STATE_IMAGE_INPUT 0x00040000u /* image clicks delivered in native pixels */
+/* the host draws a table row that carries CASCADE_ROW_FLAG_SELECTED in its selected look (hosts from 0.99.118). */
+#define CASCADE_STATE_SELECTED_ROWS 0x00080000u
 
 #define CASCADE_DEVICE_NAME_CHARS 64
 #define CASCADE_LOCATOR_CHARS 8 /* 6-char Maidenhead grid + NUL + 1 spare */
@@ -1835,6 +1845,10 @@ typedef struct CascadeMarker {
  * register the keys you can live without last, or only when CASCADE_STATE_ROW_KEYS is set) */
 #define CASCADE_COMMAND_LABEL_CHARS 32
 #define CASCADE_MAX_COMMANDS_PER_PLUGIN 16u
+/* set_command_flags (hosts from 0.99.118). ROW_ONLY: the command exists so a panel row can be pressed (CASCADE_ROW_FLAG_KEY) - the host does
+ * NOT also draw it as a key on your plate. Everything else is unchanged: it counts towards the limit above, a row bound to it is a key, and its
+ * press arrives through poll_command. */
+#define CASCADE_COMMAND_FLAG_ROW_ONLY 0x00000001u
 
 typedef struct CascadeHostApi {
     /* sizeof(CascadeHostApi) as the HOST compiled it. THIS IS THE TABLE'S
@@ -2054,6 +2068,25 @@ typedef struct CascadeHostApi {
      * plugin already reported this kind in the last minute: keep counting and report the sum later); CASCADE_API_DETACHED. An older host has no such member:
      * CASCADE_HOST_HAS is false and the plugin keeps its own log. */
     int32_t (*report_fault)(void *ctx, uint32_t kind, uint32_t count);
+
+    /* ---- Column headings that change (appended FoxSDR 0.99.118): check CASCADE_HOST_HAS(host, panel_columns_changed). Any thread, no grant, never waits. ---- */
+
+    /* "The column headings of my panel (and of my instrument's memory rows) have changed: ask again." The host calls columns() again on the thread
+     * that polls your rows - before its next poll_rows, or, when you call this from INSIDE poll_rows, straight after that call, so the headings and
+     * the rows it just took go together. The number of columns may change too (1 to CASCADE_PANEL_MAX_COLUMNS). Without this call the host keeps
+     * what columns() answered after create(), as it always did. Call it when something changed, not on every poll. CASCADE_API_OK, or
+     * CASCADE_API_DETACHED when the plugin is not live. An older host has no such member: CASCADE_HOST_HAS is false there and the headings stay as
+     * they were first read, so a plugin whose headings can change needs another way to show them on such a host. */
+    int32_t (*panel_columns_changed)(void *ctx);
+
+    /* ---- A command's flags (appended FoxSDR 0.99.118): check CASCADE_HOST_HAS(host, set_command_flags). Any thread, no grant. ------------ */
+
+    /* Replaces the flags (CASCADE_COMMAND_FLAG_*) of command `id`, which add_command has added. A command starts with none: it is a key on your
+     * plate. add_command again (a relabel) keeps them; remove_command forgets them with the command. CASCADE_API_OK; CASCADE_API_NOT_FOUND for
+     * an id this plugin has not added; CASCADE_API_UNSUPPORTED, and nothing changed, for a bit this host does not know; CASCADE_API_DETACHED.
+     * An older host has no such member (CASCADE_HOST_HAS false): every command is a key on the plate there, as it always was - the rows that
+     * name the command work the same. */
+    int32_t (*set_command_flags)(void *ctx, uint32_t id, uint32_t flags);
 } CascadeHostApi;
 
 /*

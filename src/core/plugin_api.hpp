@@ -150,6 +150,8 @@ struct PluginApiClient {
     // plugin's flags in get_state. Written under the core's mutex by the GUI
     // thread, read lock-free by anyone.
     std::atomic<std::uint32_t> grants{0};
+    // Moves each time the plugin says its column headings changed (panel_columns_changed): the plugin UI reads columns() again when it has.
+    std::atomic<std::uint64_t> columnsSeq{0};
     // Set the first time the plugin asks for a SETTINGS-grant function, so the
     // host offers the grant key only where it would mean something.
     std::atomic<bool> askedSettings{false};
@@ -372,6 +374,10 @@ public:
     void loadSettings(const PluginSettingsMap& settings);
     std::uint64_t settingsGeneration() const;
     PluginSettingsMap settingsSnapshot() const;
+    // COPIES everything filed under `from` to `to` - a plugin that was renamed (0.99.118, core/plugin_settings_follow.hpp). Only when
+    // `from` has settings, `to` has none and the store has room for one more plugin; the old entry stays. Counts as a change (the host
+    // saves it) and moves `to`'s settings_seq, so an instance already running reads again. False when nothing was copied.
+    bool adoptSettings(const std::string& from, const std::string& to);
 
     // ===== Plugin side (any thread; the trampolines call these) ==============
     //
@@ -435,6 +441,10 @@ public:
     static constexpr std::int64_t kFaultMinGapMs = 60'000;
     std::int32_t radioIndex(const PluginApiClient& c) const;
     std::int32_t reportFault(PluginApiClient& c, std::uint32_t kind, std::uint32_t count);
+    // The plugin's column headings changed (0.99.118). Lock-free: a plugin may call it from any thread.
+    std::int32_t panelColumnsChanged(PluginApiClient& c);
+    // Replaces one command's CASCADE_COMMAND_FLAG_* (0.99.118).
+    std::int32_t setCommandFlags(const PluginApiClient& c, std::uint32_t id, std::uint32_t flags);
     void takeFaultReports(std::array<std::uint64_t, 4>& out);   // the pass: the sums since the last call (index kind-1), then zero
     static void setFaultClockForTest(std::int64_t (*clockMs)());
     // engine fixes 7 end
@@ -500,6 +510,7 @@ private:
     struct CommandSlot {
         std::uint32_t id = 0;
         char label[CASCADE_COMMAND_LABEL_CHARS] = {};
+        std::uint32_t flags = 0;  // CASCADE_COMMAND_FLAG_* (set_command_flags)
     };
     // Per-client state that is not atomic. Parallel to clients_, preallocated
     // at client creation so a plugin's call never allocates.
