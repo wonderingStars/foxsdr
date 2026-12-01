@@ -234,7 +234,7 @@ void KitPublisher::syncOpenSet() {
 // (not moved in front of other torn windows). A STOPPED module cannot have pages (openWindowsFor refuses it), so SHOW starts it first and shows the pages when the engine says it runs.
 void KitPublisher::showModule(const PluginRow& r) {
     if (!r.loaded || (r.caps & (CASCADE_CAP_PANEL | CASCADE_CAP_IMAGE_DECODER | CASCADE_CAP_INSTRUMENT | CASCADE_CAP_TRACK_SOURCE)) == 0u) { return; }
-    if (r.stopped) { kit_.startStop(r.file, true); showPending_.insert(r.file); return; }
+    if (r.stopped) { kit_.startStop(r.file, false); showPending_.insert(r.file); return; }   // (the second argument is STOP: false starts it)
     openWindowsFor(r, false);
     const std::string ids[] = {"panel:" + r.name, "instrument:" + r.name + "|", "image:" + r.name, "map:" + r.name};
     for (const std::string& id : ids) {
