@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <functional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "check.hpp"
@@ -100,9 +101,20 @@ void edit(Rig& r, const char* what, pc::NodeId a, pc::NodeId b, Fate wantA, Fate
         const Snap now = snap(r, id);
         return now.radio == nullptr || now.radio != before.radio || now.blocks < before.blocks || now.blocks >= before.blocks + 4;
     };
-    (void)r.until([&] { return movedOn(a, a0) && movedOn(b, b0); }, 8000);
+    // (30 s: on a machine paging under other builds, both readers have been seen to pause 8 to 15 s on an edit that publishes nothing, and then go on.)
+    (void)r.until([&] { return movedOn(a, a0) && movedOn(b, b0); }, 30000);
     const Fate fa = fateOf(a0, snap(r, a));
     const Fate fb = fateOf(b0, snap(r, b));
+    // A RADIO JUDGED STALLED SAYS WHAT IT WAS DOING: its fault, and how long until it read again (or that it never did), so a stall is told from a slow machine.
+    for (const auto& [name, id, before, fate] : {std::tuple<const char*, pc::NodeId, Snap, Fate>{"A", a, a0, fa}, {"B", b, b0, fb}}) {
+        if (fate != Fate::Stalled) { continue; }
+        pc::PatchRadio* p = Access::patchRadio(r.eng, id);
+        const auto from = std::chrono::steady_clock::now();
+        const bool resumed = r.until([&] { return snap(r, id).blocks > before.blocks; }, 20000);
+        std::printf("  STALL radio %s: %llu blocks at the edit, fault \"%s\", running %d, %s after %.1f more s\n", name, static_cast<unsigned long long>(before.blocks),
+                    p != nullptr ? p->fault().c_str() : "(gone)", p != nullptr && p->running() ? 1 : 0, resumed ? "read again" : "STILL NOTHING",
+                    std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count());
+    }
     std::printf("  | %-58s | radio A %-8s | radio B %-8s |\n", what, word(fa), word(fb));
     CHECK_EQ(std::string(word(fa)), std::string(word(wantA)));
     CHECK_EQ(std::string(word(fb)), std::string(word(wantB)));
@@ -300,15 +312,21 @@ void twoTemplatesOnTwoRadios(const fs::path& recDir) {
         CHECK(live.flows().size() == 2u);
         CHECK(live.find(one) != nullptr && live.find(one)->device == mock);
         CHECK(live.find(two) != nullptr && live.find(two)->device == "siggen");
-        r.settle(800);
+        const std::uint64_t oneAt = snap(r, one).blocks, twoAt = snap(r, two).blocks;
+        CHECK(r.until([&] { return snap(r, one).blocks >= oneAt + 60 && snap(r, two).blocks >= twoAt + 60; }, 30000));
         CHECK(r.send(testing::cmd(FOXAPI_OP_PATCH_RUN, 0.0, 0)).landed);
         r.settle(500);
-        // four speakers, four files, each with audio in it
-        std::size_t withAudio = 0;
-        std::error_code ec;
-        for (auto it = fs::recursive_directory_iterator(recDir, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-            if (it->is_regular_file(ec) && it->file_size(ec) > 10000u) { ++withAudio; }
-        }
+        // four speakers, four files, each with audio in it (the files are written by their own workers: waited for, not read once)
+        const auto filesWithAudio = [&recDir] {
+            std::size_t n = 0;
+            std::error_code ec;
+            for (auto it = fs::recursive_directory_iterator(recDir, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+                if (it->is_regular_file(ec) && it->file_size(ec) > 10000u) { ++n; }
+            }
+            return n;
+        };
+        (void)r.until([&] { return filesWithAudio() >= 4u; }, 15000);
+        const std::size_t withAudio = filesWithAudio();
         std::printf("  speaker files with audio: %zu\n", withAudio);
         CHECK(withAudio >= 4u);
     }
