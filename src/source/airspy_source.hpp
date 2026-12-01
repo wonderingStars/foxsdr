@@ -795,6 +795,11 @@ private:
     std::string model_;
     std::vector<double> rates_;      // ascending, as the panel wants them
     std::vector<std::size_t> rateIndex_;  // rates_[i] is the firmware's rateIndex_[i]
+    // decimationChoices()'s answer, kept so that asking it takes no lock a transfer holds. choicesMutex_ is held only to copy it. With no rate read yet it is
+    // what decimationChoicesLocked() says of an empty list: no decimation.
+    void keepDecimationChoicesLocked();
+    mutable std::mutex choicesMutex_;
+    std::vector<unsigned> choices_{1u};
 
     // The test seam (see setTransportForTest). Empty opener means the real
     // WinUSB transport.

@@ -318,6 +318,7 @@ bool AirspySource::readSampleRatesLocked() {
     // equal to that count gets the rates themselves.
     rates_.clear();
     rateIndex_.clear();
+    keepDecimationChoicesLocked();   // (the kept choices follow every write of rates_: here, and at the end)
 
     std::uint8_t countBytes[airspy::kSampleRateWordBytes] = {0};
     std::size_t moved = 0;
@@ -387,6 +388,7 @@ bool AirspySource::readSampleRatesLocked() {
         rates_.push_back(static_cast<double>(raw[i]));
         rateIndex_.push_back(i);
     }
+    keepDecimationChoicesLocked();
     return true;
 }
 
@@ -1342,8 +1344,17 @@ std::vector<unsigned> AirspySource::decimationChoicesLocked() const {
 }
 
 std::vector<unsigned> AirspySource::decimationChoices() const {
-    std::lock_guard<std::mutex> lk(devMutex_);
-    return decimationChoicesLocked();
+    // THE KEPT ANSWER, never devMutex_ (lane E28): the engine asks on every control pass, and devMutex_ is held across every control transfer - up to half a
+    // second each, several in a row - so a gain or a tune in flight on another thread stopped the pass (tests/test_publish_drivers.cpp: 3 s of a held
+    // transfer was 3 s of publish, on the Airspy and the HydraSDR).
+    std::lock_guard<std::mutex> lk(choicesMutex_);
+    return choices_;
+}
+
+void AirspySource::keepDecimationChoicesLocked() {
+    std::vector<unsigned> now = decimationChoicesLocked();
+    std::lock_guard<std::mutex> lk(choicesMutex_);
+    choices_ = std::move(now);
 }
 
 bool AirspySource::setDecimation(unsigned factor) {
