@@ -206,6 +206,18 @@ ScaleBar scaleBar(cascade::core::access::UnitSystem sys, double metresPerPixel, 
 // E39: the one line the map says when a plugin has reached the host's limit of trails ("" below it): the plugin may have more aircraft than it is drawing trails for.
 std::string trailLimitNote(std::size_t pathsFromPlugin, std::size_t limit, const std::function<std::string(const std::string&)>& tr);
 
+// E39: the unit the range rings step in under a unit choice, in metres: 1609.344 for Imperial, 1852 for Aviation and Nautical, 1000 (km) otherwise.
+double ringUnitMetres(cascade::core::access::UnitSystem sys);
+
+// E39: THE COVERAGE RING'S FIGURES IN THE UNIT CHOICE (a tester set Imperial and still read "best 18 km"). Automatic and Metric keep the two sentences exactly
+// as they were (so their translations stand); every other choice says the distance through distanceText ("11 mi", "10 nmi"). `tr` translates a key.
+std::string coverageStatusText(cascade::core::access::UnitSystem sys, int filledBuckets, int totalBuckets, double peakKm, const std::function<std::string(const std::string&)>& tr);   // "30 of 72 bearings, best 18 km"
+std::string coverageNoteText(cascade::core::access::UnitSystem sys, int filledBuckets, int totalBuckets, double peakKm, const std::function<std::string(const std::string&)>& tr);     // the satellites deck's sentence
+
+// E39: THE ALTITUDE RIBBON (trail style 2). Only an aircraft's trail is coloured by altitude (a balloon is an aircraft of the lighter-than-air category): a vessel or a station has
+// no altitude to read and a satellite's ground track is not a height. `altM` is the altitude the host observed at each vertex (NaN = not observed). The result has one colour
+// (0xRRGGBBAA) per vertex, that of the segment ENDING there (entry 0 = 0): the altitude band, on the same ladder as the markers and the legend, of the mean of the two ends'
+// altitudes when both were observed - and `plainRgba` when either was not, so a gap is never given half an answer (the classic window's rule).
 // ------------------------------------------------------------------------------------------------------------------------
 // M8 and the polar plot: the sky
 // ------------------------------------------------------------------------------------------------------------------------

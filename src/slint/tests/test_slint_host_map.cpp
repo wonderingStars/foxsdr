@@ -531,6 +531,41 @@ void sectionRings() {
     }
 }
 
+// E39: under Units = Imperial / Aviation the rings fall on round miles / nautical miles, not on round kilometres
+void sectionRingUnit() {
+    std::printf("C2. the range rings in the unit choice\n");
+    const double lat0 = 51.5, lon0 = -0.1;
+    for (const double unitM : {1000.0, 1609.344, 1852.0}) {
+        TileCompositor c;
+        Pic p(512, 384);
+        c.setMercator(true);
+        c.setView(lat0, lon0, 6.0);
+        c.setLayers(false, false);
+        c.setHome(true, lat0, lon0);
+        c.setRingUnitMetres(unitM);
+        CHECK(p.compose(c));
+        const double mpp = c.metresPerPixel();
+        // the innermost ring: the first pixel east of the home on its row that is mostly ring colour
+        int hit = -1;
+        for (int x = 259; x < 512 && hit < 0; ++x) { if (ringCoverage(p.at(x, 192)) >= 0.5 || ringCoverage(p.at(x, 191)) >= 0.5) { hit = x; } }
+        CHECK(hit > 0);
+        const double units = (hit + 0.5 - 256.0) * mpp / unitM;
+        // a value of the 1-2-2.5-5 ladder of the unit (within 3 percent: a pixel at 800 m is 2 percent of a 40 km ring)
+        bool onLadder = false;
+        for (double decade = 0.1; decade < 1e5; decade *= 10.0) { for (double m : {1.0, 2.0, 2.5, 5.0}) { if (std::fabs(units / (m * decade) - 1.0) < 0.03) { onLadder = true; } } }
+        CHECK(onLadder);
+        if (unitM != 1000.0) {   // and the same ring is NOT a round number of kilometres
+            const double km = units * unitM / 1000.0;
+            bool kmLadder = false;
+            for (double decade = 0.1; decade < 1e5; decade *= 10.0) { for (double m : {1.0, 2.0, 2.5, 5.0}) { if (std::fabs(km / (m * decade) - 1.0) < 0.03) { kmLadder = true; } } }
+            CHECK(!kmLadder);
+        }
+    }
+    TileCompositor d;
+    d.setRingUnitMetres(-5.0);
+    d.setRingUnitMetres(std::nan(""));   // refused: the default stays (no crash)
+}
+
 // ----------------------------------------------------------------------------------------------------------------------------
 // D. the tiles
 // ----------------------------------------------------------------------------------------------------------------------------
@@ -1659,3 +1694,4 @@ int main() {
     sectionTileFailure();
     return testSummary("test_slint_host_map");
 }
+    sectionRingUnit();

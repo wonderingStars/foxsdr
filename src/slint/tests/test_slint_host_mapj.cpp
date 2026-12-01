@@ -616,6 +616,32 @@ void sectionTrailLimit() {
 }
 
 // E39 (a tester's first day on 0.99.117): under Units = Imperial the coverage ring still said "best 18 km".
+void sectionCoverageUnits() {
+    using accessns::UnitSystem;
+    const std::function<std::string(const std::string&)> same = [](const std::string& k) { return k; };
+    const std::string metric = coverageStatusText(UnitSystem::Metric, 30, 72, 18.4, same);
+    CHECK(metric == "30 of 72 bearings, best 18 km");   // unchanged: its translations stand
+    CHECK(coverageStatusText(UnitSystem::Automatic, 30, 72, 18.4, same) == metric);
+    const std::string imp = coverageStatusText(UnitSystem::Imperial, 30, 72, 18.4, same);
+    CHECK(imp.find("km") == std::string::npos);
+    CHECK(imp.find("mi") != std::string::npos);
+    CHECK(imp.find("30 of 72 bearings") == 0);
+    const std::string avi = coverageStatusText(UnitSystem::Aviation, 30, 72, 18.52, same);
+    CHECK(avi.find("km") == std::string::npos && avi.find("nmi") != std::string::npos);
+    const std::string naut = coverageStatusText(UnitSystem::Nautical, 30, 72, 18.52, same);
+    CHECK(naut.find("km") == std::string::npos && naut.find("nmi") != std::string::npos);
+    // the rings step in the unit choice's own unit
+    CHECK(ringUnitMetres(UnitSystem::Imperial) == 1609.344 && ringUnitMetres(UnitSystem::Aviation) == 1852.0 && ringUnitMetres(UnitSystem::Nautical) == 1852.0
+          && ringUnitMetres(UnitSystem::Metric) == 1000.0 && ringUnitMetres(UnitSystem::Automatic) == 1000.0);
+    // the satellites deck's sentence says the same distance
+    const std::string note = coverageNoteText(UnitSystem::Imperial, 30, 72, 18.4, same);
+    CHECK(note.find(" km") == std::string::npos && note.find("furthest ") != std::string::npos && note.find(" mi") != std::string::npos);
+    CHECK(coverageNoteText(UnitSystem::Metric, 30, 72, 18.4, same).find("furthest 18 km.") != std::string::npos);
+    // a translation is applied to the sentence, not the figure
+    const std::function<std::string(const std::string&)> up = [](const std::string& k) { return k == "%d of %d bearings, best %s" ? std::string("%d de %d, mejor %s") : k; };
+    CHECK(coverageStatusText(UnitSystem::Imperial, 3, 72, 10.0, up).find("3 de 72, mejor ") == 0);
+}
+
     const double equinoxNoon = 1710936000.0;      // 2024-03-20 12:00:00 UTC, within a few minutes of the equinox
     const auto rows = skyRows(0.0, 0.0, equinoxNoon);
     CHECK(rows.size() == 7u);
@@ -851,3 +877,4 @@ int main() {
     return testSummary("test_slint_host_mapj");
 }
     sectionTrailLimit();
+    sectionCoverageUnits();

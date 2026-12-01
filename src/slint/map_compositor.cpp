@@ -718,6 +718,7 @@ struct TileCompositor::Impl {
     bool layerCoast = true, layerGraticule = true;
     bool hasHome = false;
     double homeLat = 0.0, homeLon = 0.0;
+    double ringUnitM = 1000.0;                         // E39: the unit the range rings are stepped in (setRingUnitMetres)
     std::vector<double> coverage;
     std::vector<Trail> trails;
     std::vector<Cell> cells;                            // lane J: heat, locator shading, level against position
@@ -1032,7 +1033,8 @@ struct TileCompositor::Impl {
         const double mpp = metresPerPixel(v);
         const double reachKm = 0.5 * std::hypot(v.w, v.h) * mpp / 1000.0;
         if (!(reachKm > 0.0) || !std::isfinite(reachKm)) { return; }
-        const double step = niceKmStep(reachKm / 7.0);
+        const double unitKm = ringUnitM / 1000.0;
+        const double step = niceKmStep(reachKm / unitKm / 7.0) * unitKm;   // in km; a 1-2-2.5-5 ladder of the chosen unit (E39)
         // the band of distances the picture covers: sampled round its edge, and 0 when the home is on it
         double hx = 0.0, hy = 0.0;
         homeAt(v, hx, hy);
@@ -1355,6 +1357,13 @@ void TileCompositor::setCoverage(const std::vector<double>& kmPerBucket) {
         if (km > 0.0) { any = true; }
     }
     if (!any) { clean.clear(); }                                    // nothing in any wedge is the overlay off
+void TileCompositor::setRingUnitMetres(double metres) {
+    if (!std::isfinite(metres) || !(metres > 0.0)) { metres = 1000.0; }
+    if (metres == impl_->ringUnitM) { return; }
+    impl_->ringUnitM = metres;
+    impl_->dirty = true;
+}
+
     if (clean == impl_->coverage) { return; }
     impl_->coverage = std::move(clean);
     impl_->dirty = true;

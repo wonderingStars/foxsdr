@@ -547,6 +547,30 @@ std::string trailLimitNote(std::size_t pathsFromPlugin, std::size_t limit, const
     return cascade::core::formatText(tr("Trail limit reached: only the first %zu trails of this plugin are drawn").c_str(), limit);
 }
 
+double ringUnitMetres(access::UnitSystem sys) {
+    switch (sys) {
+        case access::UnitSystem::Imperial: return 1609.344;
+        case access::UnitSystem::Aviation:
+        case access::UnitSystem::Nautical: return 1852.0;
+        default: return 1000.0;
+    }
+}
+
+std::string coverageStatusText(access::UnitSystem sys, int filledBuckets, int totalBuckets, double peakKm, const std::function<std::string(const std::string&)>& tr) {
+    if (sys == access::UnitSystem::Automatic || sys == access::UnitSystem::Metric) {   // the sentence as it has always been, so its translations stand
+        return cascade::core::formatText(tr("%d of %d bearings, best %.0f km").c_str(), filledBuckets, totalBuckets, peakKm);
+    }
+    return cascade::core::formatText(tr("%d of %d bearings, best %s").c_str(), filledBuckets, totalBuckets, distanceText(sys, kKindAircraft, peakKm * 1000.0).c_str());
+}
+
+std::string coverageNoteText(access::UnitSystem sys, int filledBuckets, int totalBuckets, double peakKm, const std::function<std::string(const std::string&)>& tr) {
+    if (sys == access::UnitSystem::Automatic || sys == access::UnitSystem::Metric) {
+        return cascade::core::formatText(tr("%d of %d bearings reached, furthest %.0f km. Plotted positions, computed or received. RESET clears the ring and starts again.").c_str(), filledBuckets, totalBuckets, peakKm);
+    }
+    return cascade::core::formatText(tr("%d of %d bearings reached, furthest %s. Plotted positions, computed or received. RESET clears the ring and starts again.").c_str(), filledBuckets, totalBuckets,
+                                     distanceText(sys, kKindAircraft, peakKm * 1000.0).c_str());
+}
+
 // the sky
 // ------------------------------------------------------------------------------------------------------------------------
 std::vector<SkyRow> skyRows(double latDeg, double lonDeg, double unixSec) {

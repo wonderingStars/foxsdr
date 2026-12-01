@@ -582,6 +582,7 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
         s.comp.setLayers(true, true);   // user bug B: the coastline is the picture until one tile of the basemap is painted for this view (the compositor draws it only while no tile is), and again when every tile of a view is missing
         s.comp.setTrailLook(look_.trailWidthPx, look_.iconPx, look_.trailStyle);   // the Display settings: trail width (to the wingspan) and style
         s.comp.setHome(home, state.rxLatDeg, state.rxLonDeg);
+        s.comp.setRingUnitMetres(foxsdr::slintmapj::ringUnitMetres(s.j.units));   // E39: the rings fall on round miles / nautical miles under those choices
         if (s.coverageOn && home) {
             std::vector<double> km(static_cast<std::size_t>(cascade::gui::CoverageMap::kBuckets), 0.0);
             for (int b = 0; b < cascade::gui::CoverageMap::kBuckets; ++b) { km[static_cast<std::size_t>(b)] = kit_.coverage().maxKm(b); }
@@ -758,8 +759,8 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
                                              : T("No position set. DISTANCE, BEARING and the coverage overlay on this window stay blank until one is - none of them can be computed without it. A plugin that predicts passes keeps its observer position separately, in its own configuration."))});
             notes.push_back({ss(""), ss(!home ? T("Coverage measures distances from the receiver, so it needs a position first. Set one with Set RX here.")
                                        : kit_.coverage().empty() ? T("Nothing plotted. The ring records how far out a target has been PLOTTED on each of 72 bearings - from every plugin, and from computed positions as well as received ones.")
-                                       : cascade::core::formatText(cascade::i18n::tr("%d of %d bearings reached, furthest %.0f km. Plotted positions, computed or received. RESET clears the ring and starts again."),
-                                                                   static_cast<int>(kit_.coverage().filledBuckets()), static_cast<int>(cascade::gui::CoverageMap::kBuckets), kit_.coverage().peakKm()))});
+                                       : foxsdr::slintmapj::coverageNoteText(s.j.units, static_cast<int>(kit_.coverage().filledBuckets()), static_cast<int>(cascade::gui::CoverageMap::kBuckets), kit_.coverage().peakKm(),
+                                                                             [](const std::string& k) { return std::string(cascade::i18n::tr(k.c_str())); }))});   // E39: the unit choice
             if (!pg->selectedId.empty()) {   // a target is picked: what the deck cannot say about it, and why
                 notes.push_back({ss(T("NEXT PASSES - THIS TARGET")), ss(T("A pass prediction needs the orbit itself. A track source reports a position, not the elements it came from, so these cannot be computed here - a receiver position alone would not be enough."))});
                 notes.push_back({ss(""), ss(T("INCLINATION, ORBITAL PERIOD and the age of the element set are not part of what a track source reports, so nothing here can show them - and no receiver position will change that."))});
@@ -800,7 +801,8 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
     m.on_screen_only = s.onScreenOnly;
     m.coverage_empty = kit_.coverage().empty();
     m.coverage_status = ss(!home ? std::string(cascade::i18n::tr("set the RX position to measure coverage")) : kit_.coverage().empty() ? std::string(cascade::i18n::tr("nothing heard"))
-                           : cascade::core::formatText(cascade::i18n::tr("%d of %d bearings, best %.0f km"), static_cast<int>(kit_.coverage().filledBuckets()), static_cast<int>(cascade::gui::CoverageMap::kBuckets), kit_.coverage().peakKm()));
+                           : foxsdr::slintmapj::coverageStatusText(s.j.units, static_cast<int>(kit_.coverage().filledBuckets()), static_cast<int>(cascade::gui::CoverageMap::kBuckets), kit_.coverage().peakKm(),
+                                                                   [](const std::string& k) { return std::string(cascade::i18n::tr(k.c_str())); }));   // E39: the unit choice (a tester set Imperial and read "best 18 km")
     m.sort_label = ss(cascade::gui::trackSortKeyName(cascade::gui::trackSortKeyForMenuIndex(s.sortKey)));
     m.sort_ascending = s.sortAscending;
     m.rx_known = home;
