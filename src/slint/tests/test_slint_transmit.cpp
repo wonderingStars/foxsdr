@@ -152,6 +152,8 @@ int main() {
     open.armed = true;
     open.armed_minutes = 15;
     open.armed_line = ss("ARMED: Test plugin may key this transmitter, 4:32 left.");
+    open.assistant_line = ss("This transmit frequency was set by the AI assistant. Check it before you transmit.");
+    open.armed_frequency_line = ss("It will transmit on 145.500000 MHz, set by the AI assistant.");
     open.data_flat = false;
     ui->set_m_idle(idle);
     ui->set_m_open(open);
@@ -260,6 +262,10 @@ int main() {
     CHECK(enabledOf("PTT", 1) == std::optional<bool>(true) && enabledOf("LATCH", 1) == std::optional<bool>(true) && enabledOf("Allow remote transmit", 1) == std::optional<bool>(true));
     CHECK(textShown("PlutoSDR (test)", 1) && textShown("READY", 1));
     CHECK(textShown("ARMED: Test plugin may key this transmitter, 4:32 left.", 1));
+    // lane E20: the frequency that will be used, and that the AI assistant set it - and neither on the page that has nothing to say
+    CHECK(textShown("This transmit frequency was set by the AI assistant. Check it before you transmit.", 1));
+    CHECK(textShown("It will transmit on 145.500000 MHz, set by the AI assistant.", 1));
+    CHECK(!textShown("This transmit frequency was set by the AI assistant. Check it before you transmit.", 0));
     CHECK(textShown("no latch closes within 1000 ms of the last one ending (the latch timed out)", 1));
     CHECK(!textShown("following the receiver", 1));
     // the mode: NFM is the lit one (radio-button role, checked), the others not

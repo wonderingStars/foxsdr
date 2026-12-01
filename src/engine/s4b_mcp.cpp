@@ -36,6 +36,7 @@ public:
         const cascade::net::HubResult r = hub_.requestMode(modeName);
         return {r.ok, r.error};
     }
+    std::string changeRefusal() override { return hub_.assistantRefusal(); }
     std::vector<mcp::BookmarkInfo> bookmarks() override {
         std::vector<mcp::BookmarkInfo> out;
         for (const cascade::net::HubBookmark& b : hub_.bookmarks()) { out.push_back({b.name, b.mode, b.group, b.freqHz}); }

@@ -33,6 +33,10 @@
 // before the host is touched; an argument that is not in a tool's schema is refused before the host is touched. The tests send
 // transmit, key, record, write, settings and server-start requests under many names and prove the host saw none of them.
 //
+// AND IT CANNOT CHOOSE A TRANSMIT FREQUENCY (lane E20, 2026-11-30): with SPLIT off the transmitter follows the dial until key-down, so every tool whose class is
+// not Access::Read first asks the host changeRefusal() and is refused with that sentence while transmit is open. A new tool is held to this by its class;
+// tests/test_mcp_server.cpp pins the list, so one added without a class there fails.
+//
 // SAFETY LIMITS: body at most 64 KiB, JSON nesting at most 32, string arguments at most 256 bytes, frequency 1 kHz to 7.2 GHz (the host
 // may refuse more), mode one of the receiver's eight names exactly (core/demod_names.hpp), at most 200 decodes and 500 bookmarks per
 // call, text fields of results cut to 512 bytes and cleaned to valid UTF-8, tool calls limited by a token bucket (default burst 20,
@@ -94,6 +98,9 @@ public:
     virtual HostResult setMode(const std::string& modeName) = 0;
     virtual std::vector<BookmarkInfo> bookmarks() = 0;
     virtual std::vector<DecodeInfo> recentDecodes(std::size_t maxCount) = 0;
+    // NOT A SIXTH OPERATION: it changes nothing. "" when a tool that changes the receiver may run now, else the plain sentence it is refused with
+    // (core/tx_program_guard.hpp). No default: every host has to answer it.
+    virtual std::string changeRefusal() = 0;
 };
 
 struct Config {
@@ -129,8 +136,8 @@ inline const std::vector<ToolDef>& tools() {
         {"get_status", "Receiver status", "Current tuning, mode, bandwidth, sample rate, source and signal level. Read only.", Access::Read},
         {"list_bookmarks", "List bookmarks", "The saved frequency bookmarks (name, frequency, mode, group). Read only.", Access::Read},
         {"recent_decodes", "Recent decodes", "The most recent decoded messages from the running decoders. Read only.", Access::Read},
-        {"tune", "Tune the receiver", "Sets the receiver's centre frequency in hertz. Changes the tuning only; it cannot transmit.", Access::Tune},
-        {"set_mode", "Set the demodulator mode", "Sets the demodulator mode: NFM, WFM, AM, DSB, USB, CW, LSB or RAW. It cannot transmit.", Access::Tune},
+        {"tune", "Tune the receiver", "Sets the receiver's centre frequency in hertz. Changes the tuning only; it cannot transmit. Refused while transmit is open in FoxSDR.", Access::Tune},
+        {"set_mode", "Set the demodulator mode", "Sets the demodulator mode: NFM, WFM, AM, DSB, USB, CW, LSB or RAW. It cannot transmit. Refused while transmit is open in FoxSDR.", Access::Tune},
     };
     return k;
 }
@@ -319,7 +326,7 @@ private:
         res["capabilities"] = {{"tools", {{"listChanged", false}}}};
         res["instructions"] =
             "Read the receiver's status, bookmarks and recent decodes, and tune it or change its demodulator mode. "
-            "This server cannot transmit, record, write files or change settings.";
+            "This server cannot transmit, record, write files or change settings. Tuning and mode changes are refused while transmit is open in FoxSDR.";
         return result(id, std::move(res));
     }
 
@@ -408,6 +415,12 @@ private:
         if (!def) return error(200, id, -32602, "Unknown tool: " + detail::cleanText(name, 64));   // the host is never touched
         if (!takeToken()) return toolError(id, "rate limit exceeded: too many tool calls, retry shortly");
         try {
+            // EVERY TOOL THAT IS NOT A READ, BY ITS CLASS IN THE TABLE: refused while transmit is open, before its arguments are looked at. A host that cannot
+            // say (it throws) is answered "internal error" below, and nothing is changed either.
+            if (def->access != Access::Read) {
+                const std::string why = host_.changeRefusal();
+                if (!why.empty()) return toolError(id, why);
+            }
             if (name == "get_status") {
                 if (auto u = unknownArg(args, {})) return toolError(id, *u);
                 const StatusInfo s = host_.status();

@@ -150,6 +150,10 @@ Reading readTransmit(TableReader& t, const FoxReceiverState& st) {
     r.monitor = (st.txFlags & FOXAPI_TX_MONITOR) != 0u;
     r.mic_opening = (st.txFlags & FOXAPI_TX_INPUT_OPENING) != 0u;
     r.has_range = r.have && (st.txFlags & FOXAPI_TX_POWER_RANGE) != 0u;
+    {
+        const std::string hz = factOf(t, "fact.tx.assistant.hz");   // (lane E20)
+        r.assistant_hz = hz.empty() ? 0.0 : std::atof(hz.c_str());
+    }
     r.args = factOf(t, "fact.transmit.args");
     r.transmit_error = factOf(t, "fact.status.transmitError");
     r.opening = !r.have && factOf(t, "fact.transmit.opening") == "1";   // the connect is on a worker: Open and the box are left alone and the line says so
@@ -211,6 +215,10 @@ Model TransmitPage::model() const {
     m.frequency_enabled = r.have && r.split;
     m.split_enabled = r.have;
     if (!r.split) { m.following_note = tr("following the receiver"); }
+    // WHERE THE FIGURE CAME FROM (lane E20): the engine says when the AI assistant set it in the minute before transmit opened. With no radio there is nothing
+    // it will transmit on, so nothing is said.
+    const bool assistantSet = r.have && r.assistant_hz > 0.0;
+    if (assistantSet) { m.assistant_line = tr("This transmit frequency was set by the AI assistant. Check it before you transmit."); }
     m.mode = r.mode;
     m.modes_enabled = r.have;
     // the power
@@ -253,6 +261,12 @@ Model TransmitPage::model() const {
         char left[16];
         cascade::gui::formatTxArmCountdown(left, sizeof(left), p.seconds_left);
         cascade::core::formatUtf8(m.armed_line, tr("ARMED: %s may key this transmitter, %s left."), p.name.c_str(), left);
+        // THE ARMED STATE SAYS THE FREQUENCY THAT WILL BE USED (the owner's decision B2 of 2026-11-30), and who set it when that was the assistant.
+        if (r.have) {
+            cascade::core::formatUtf8(m.armed_frequency_line,
+                                      assistantSet ? tr("It will transmit on %s MHz, set by the AI assistant.") : tr("It will transmit on %s MHz."),
+                                      m.frequency.c_str());
+        }
         if (!p.keyed.empty()) {
             m.plugin_on_air = true;
             cascade::core::formatUtf8(m.on_air_line, tr("ON AIR for %s."), p.keyed.c_str());

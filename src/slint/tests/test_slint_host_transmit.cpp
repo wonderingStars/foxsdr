@@ -245,6 +245,38 @@ int main() {
         EQ(r.p.model().refusal_line, std::string());
     }
 
+    // ============================= lane E20: the frequency that will be used, and the AI assistant =============================
+    {
+        Rig r;
+        r.s = state(true);
+        r.s.txFrequencyHz = 435.0e6;
+        r.read();
+        Model m = r.p.model();
+        EQ(m.assistant_line, std::string());
+        EQ(m.armed_frequency_line, std::string());          // not armed for plugins: the frequency box at the top is the figure
+        r.t.facts["fact.tx.plugin.armed"] = "1";
+        r.t.facts["fact.tx.plugin.name"] = "Packet TNC";
+        r.read();
+        EQ(r.p.model().armed_frequency_line, std::string("It will transmit on 435.000000 MHz."));
+        r.t.facts["fact.tx.assistant.hz"] = "435000000";
+        r.read();
+        m = r.p.model();
+        EQ(m.assistant_line, std::string("This transmit frequency was set by the AI assistant. Check it before you transmit."));
+        EQ(m.armed_frequency_line, std::string("It will transmit on 435.000000 MHz, set by the AI assistant."));
+        r.t.facts["fact.tx.plugin.armed"] = "0";
+        r.read();
+        m = r.p.model();
+        CHECK(!m.assistant_line.empty());                   // said for a hand too, armed for plugins or not
+        EQ(m.armed_frequency_line, std::string());
+    }
+    {
+        // no radio open: nothing to say, whatever the table holds
+        Rig r;
+        r.t.facts["fact.tx.assistant.hz"] = "435000000";
+        r.read();
+        EQ(r.p.model().assistant_line, std::string());
+    }
+
     // ============================= a RADIO OPEN =============================
     {
         Rig r;

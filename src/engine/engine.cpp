@@ -94,6 +94,7 @@
 #include "core/receiver_tables.hpp"
 #include "core/source_fallback.hpp"
 #include "core/tx_frequency.hpp"
+#include "core/tx_program_guard.hpp"
 
 
 namespace cascade::engine {
@@ -6576,6 +6577,57 @@ void Engine::followTransmitFrequency() {
     }
 }
 
+// --- the AI assistant and the transmitter (lane E20; core/tx_program_guard.hpp) --------------------------------------------------------
+
+const char* Engine::assistantChangeRefusal() {
+    const ApiHost::TxFacts key = api_->txFacts();
+    cascade::core::TxProgramState s;
+    s.pageOpen = transmitOpen_;
+    s.openPending = txOpenPending_;
+    s.radioOpen = transmitter_.haveSink();
+    s.pluginArmed = txArming_.armed();
+    s.remoteAllowed = key.remoteArmed;
+    s.keyed = key.owner != 0 || transmitter_.frequencyHeld() || transmitter_.pluginKeyRequested();
+    return cascade::core::txProgramRefusal(s);
+}
+
+void Engine::noteAssistantTune(int radio, double hz) {
+    assistantTune_.valid = true;
+    assistantTune_.hz = hz;
+    assistantTune_.radio = static_cast<std::uint32_t>(radio);
+    assistantTune_.atMs = static_cast<std::int64_t>(steadyNowMs());
+}
+
+// How close the transmit frequency must be to what the assistant asked for to be called its figure: a radio may settle a little way off a request. Any tuning
+// command that is not the assistant's takes the name away whatever the distance (applyCommand).
+static constexpr double kAssistantSameHz = 1000.0;
+
+void Engine::pollAssistantTxNote() {
+    // Nothing of the assistant's to name - the ordinary case: the MCP server is off by default - costs this one test a pass. No new tune of its can be made
+    // while transmit is open, so there is no arm time to remember until there is a tune.
+    if (!assistantTune_.valid) {
+        txOpenedAtMs_ = 0;
+        assistantTxHz_ = 0.0;
+        return;
+    }
+    const bool open = assistantChangeRefusal()[0] != '\0';
+    if (!open) {
+        txOpenedAtMs_ = 0;
+    } else if (txOpenedAtMs_ == 0) {
+        txOpenedAtMs_ = static_cast<std::int64_t>(steadyNowMs());   // ARM TIME: the minute is counted back from here, and from here the assistant can tune no more
+    }
+    double named = 0.0;
+    if (open && assistantTune_.valid && txOpenedAtMs_ - assistantTune_.atMs <= kAssistantTuneFreshMs && transmitter_.haveSink()) {
+        const std::size_t slot = transmitRadioSlot();
+        if (assistantTune_.radio == static_cast<std::uint32_t>(slot + 1u)) {
+            const SlotScope followed(this, slot);
+            const double want = cascade::gui::txFrequencyHz(transmitSplit_, transmitSplitHz_, std::max(0.0, currentAbsoluteHz()));
+            if (std::fabs(want - assistantTune_.hz) < kAssistantSameHz) { named = want; }
+        }
+    }
+    assistantTxHz_ = named;
+}
+
 void Engine::removeBlockedPlugin(const std::string& fileName) {
     installError_.clear();
     installReport_.clear();
@@ -8174,6 +8226,9 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
     const std::string text = cmd::textOf(c, longText);
     // THE FREQUENCY LOCK (FOXAPP_OP_RADIO_LOCK): a tuning command aimed at a locked radio is refused whoever sent it - the window, a plugin, the web page, CAT.
     if (rx().tuneLocked_ && isTuningCommandOfLock(c)) { return refuse(FOXAPI_DENIED, "this radio's frequency is locked"); }
+    // ANY OTHER TUNING COMMAND TAKES THE FREQUENCY BACK from the AI assistant, even one to the same figure (lane E20). The assistant's own tune comes through
+    // here too, and is recorded again after it (engine/s4b_servers.cpp, noteAssistantTune).
+    if (isTuningCommandOfLock(c) || c.op == FOXAPI_OP_TX_SET_FREQUENCY) { assistantTune_.valid = false; }
     // wire-a begin: settings a take that is open has frozen (core/record_lock.hpp)
     {
         std::string lockWhy;
@@ -11909,6 +11964,7 @@ double Engine::pumpPublish() {
     // into the engine). A no-op with no radio open, and a write only when
     // the frequency moved.
     followTransmitFrequency();
+    pollAssistantTxNote();   // (who set that frequency: fact.tx.assistant.hz)
     // THE STATE FIRST, THEN THE STATUS LINES (the pump move's step P4; the survey's 1.6 C). The window takes the two as separate reads
     // - the lines, then the state - and the lines have no sequence of their own. With the pass on a thread of its own a frame can fall
     // between the two publishes of one pass: published the other way round it would read the lines of pass N with the state of pass

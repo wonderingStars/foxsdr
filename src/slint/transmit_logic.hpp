@@ -69,7 +69,8 @@ struct Reading {
     std::string args;                  // fact.transmit.args (the address the engine uses: the one typed, else its seed)
     std::string transmit_error;        // fact.status.transmitError
     PluginReading plugin;
-    bool opening = false;              // fact.transmit.opening == "1" and no radio yet: the open's connect is under way (the answer comes on a later pass)
+    double assistant_hz = 0.0;         // fact.tx.assistant.hz: the frequency it will transmit on, when the AI assistant set it (else 0)
+    bool opening = false;             // fact.transmit.opening == "1" and no radio yet: the open's connect is under way (the answer comes on a later pass)
     bool have = false, on_air = false, latched = false, key_mine = false, remote_armed = false, faulted = false, split = false, monitor = false, mic_opening = false, has_range = false;
 };
 
@@ -93,6 +94,8 @@ struct Model {
     bool split = false;
     bool split_enabled = false;
     std::string following_note;        // "following the receiver" while SPLIT is off
+    std::string assistant_line;        // the frequency was set by the AI assistant (said under the frequency)
+    std::string armed_frequency_line;  // while armed for plugins: the frequency that will be used, and who set it when that was the assistant
     // the mode
     int mode = 0;
     bool modes_enabled = false;

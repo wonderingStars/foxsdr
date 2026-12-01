@@ -56,6 +56,18 @@ implementation.
   release the key is the thing that has stopped.
 - **A fault releases it.** A board that stops answering unkeys rather than
   being retried.
+- **The AI assistant (the MCP server) cannot change what, where or whether
+  FoxSDR transmits.** It has no tool that keys, arms or changes a transmit
+  setting. While the TRANSMIT page is open, a transmit radio is open or
+  opening, the plugins are armed, remote transmit is allowed or anything is
+  keyed, its `tune` and `set_mode` are refused with a sentence saying why, for
+  every radio, and nothing changes; its reading tools go on working. While all
+  of that is closed it may tune, and the transmitter (SPLIT off) follows the
+  dial, so: if it tuned in the minute before the TRANSMIT page or a transmit
+  radio was opened (or remote transmit allowed) and the transmit frequency is
+  still that one, the page says the AI assistant set it. This is about the MCP
+  server only: the WebSocket program interface, the rtl_tcp server, CAT and TCI
+  are separate switches and are not held back by it.
 - **The spacebar is a PTT**, but only while the TRANSMIT page has focus — and
   it is rebindable in SYSTEM → Settings like every other key.
 

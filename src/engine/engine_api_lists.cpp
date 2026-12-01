@@ -519,6 +519,7 @@ std::uint64_t Engine::apiListsFingerprint() {
     f.value(transmitter_.pluginKeyed());
     f.text(txKeyedName_);
     f.value(txDataFlat_);
+    f.value(assistantTxHz_);   // fact.tx.assistant.hz
     for (const std::string& g : pluginTransmitAllowed_) { f.text(g); }
     for (std::size_t i = 0; i < pluginHost_.plugins().size() && i < apiPluginKeys_.size(); ++i) {
         const cascade::core::LoadedPlugin& tp = pluginHost_.plugins()[i];

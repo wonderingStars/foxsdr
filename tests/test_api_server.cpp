@@ -287,11 +287,16 @@ void testWebSocket() {
         const std::string t1 = wsFrame(1, R"({"op":"tune","hz":145500000,"id":"a"})");
         c.sendBytes(t1.data(), t1.size());
         json ok = waitType(c, pos, "ok");
-        CHECK(ok.is_object() && ok.value("op", "") == "tune" && ok.value("id", "") == "a" && hub.takeTune() == 145.5e6);
+        // lane E20: this interface's requests are not the AI assistant's, and say so
+        cascade::net::HubOrigin from = cascade::net::HubOrigin::Assistant;
+        CHECK(ok.is_object() && ok.value("op", "") == "tune" && ok.value("id", "") == "a" && hub.takeTune(&from) == 145.5e6);
+        CHECK(from == cascade::net::HubOrigin::Program);
         const std::string m1 = wsFrame(1, R"({"op":"set_mode","mode":"usb"})");
         c.sendBytes(m1.data(), m1.size());
         ok = waitType(c, pos, "ok");
-        CHECK(ok.is_object() && hub.takeMode() == "USB");
+        from = cascade::net::HubOrigin::Assistant;
+        CHECK(ok.is_object() && hub.takeMode(&from) == "USB");
+        CHECK(from == cascade::net::HubOrigin::Program);
         // refusals, each answered and nothing queued
         for (const char* bad : {R"({"op":"tune","hz":5})", R"({"op":"tune","hz":"145"})", R"({"op":"tune"})", R"({"op":"set_mode","mode":"AM2"})", R"({"op":"set_mode"})", R"({"op":"recent_decodes","max":5000})",
                                 R"({"op":"transmit"})", R"({"op":"write_file","path":"x"})", R"({"op":"run","cmd":"calc"})", R"({"op":"settings"})", R"({"op":5})", R"([1,2])", "not json", R"({"op":"subscribe"})"}) {

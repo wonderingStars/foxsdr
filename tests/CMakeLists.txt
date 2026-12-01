@@ -720,6 +720,10 @@ foreach(src ${CASCADE_TESTS})
     if(name STREQUAL "test_extio")
         set_tests_properties(${name} PROPERTIES TIMEOUT 300)   # real helper processes, real hangs and floods, timed: slow under load
     endif()
+    # Every MCP tool with every argument shape, in every transmit state, at the server's own rate of calls (lane E20, mcp_tx_sweep.hpp): paced, so long.
+    if(name STREQUAL "test_engine_api_mcp_tx" OR name STREQUAL "test_engine_api_txplugin")
+        set_tests_properties(${name} PROPERTIES TIMEOUT 300)
+    endif()
     # For the sanitizer block at the end of this file: every test this loop
     # registers, by name.
     list(APPEND CASCADE_ALL_TEST_NAMES ${name})

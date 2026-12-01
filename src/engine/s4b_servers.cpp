@@ -280,9 +280,14 @@ void ServerSet::applyMcp(const Config& c) {
 // plugin that is not private), and the latest tuning or mode request a client made is applied through the engine's own commands.
 void ServerSet::controlPass() {
     const bool on = api_ != nullptr || mcp_ != nullptr;
-    if (!on) { feedLive_ = false; return; }
+    // (With the servers off nothing keeps the answer up to date, so it is taken back: the next client is refused until a pass has asked again.)
+    if (!on) { feedLive_ = false; hub_.publishAssistantRefusal(cascade::core::kTxProgramUnknownRefusal); return; }
     const std::int64_t now = steadyMs();
     const int radio = cfg_.controlRadio;
+    // MAY THE AI ASSISTANT CHANGE THE RECEIVER (lane E20)? Asked every pass, said to the hub for the MCP server's threads, and used again below where a request
+    // is applied - this thread is the one that applies transmit's own commands, so nothing can open between that answer and the change.
+    const std::string assistantRefusal = hooks_.assistantRefusal ? hooks_.assistantRefusal() : std::string(cascade::core::kTxProgramUnknownRefusal);
+    hub_.publishAssistantRefusal(assistantRefusal);
     if (now - lastStatusMs_ >= 250) {
         lastStatusMs_ = now;
         cascade::net::HubStatus st;
@@ -317,12 +322,21 @@ void ServerSet::controlPass() {
             hooks_.readDecodes(decodeSeq_, [this](double t, double f, const std::string& d, const std::string& x) { hub_.addDecode(t, f, d, x); });
         }
     }
-    if (const std::optional<double> hz = hub_.takeTune()) {
-        const std::string why = hooks_.tune ? hooks_.tune(radio, *hz) : std::string("the engine gave no way to tune");
+    cascade::net::HubOrigin from = cascade::net::HubOrigin::Assistant;
+    if (const std::optional<double> hz = hub_.takeTune(&from)) {
+        const bool assistant = from == cascade::net::HubOrigin::Assistant;
+        // Accepted while transmit was closed and applied after it opened: refused here (it is dropped, not kept for later).
+        const std::string why = assistant && !assistantRefusal.empty() ? assistantRefusal
+                                : hooks_.tune                          ? hooks_.tune(radio, *hz)
+                                                                       : std::string("the engine gave no way to tune");
         if (why.empty()) { controlTunes_.fetch_add(1, std::memory_order_relaxed); } else { controlTuneRefused_.fetch_add(1, std::memory_order_relaxed); }
+        if (why.empty() && assistant && hooks_.assistantTuned) { hooks_.assistantTuned(radio, *hz); }
     }
-    if (const std::optional<std::string> mode = hub_.takeMode()) {
-        const std::string why = hooks_.setMode ? hooks_.setMode(radio, *mode) : std::string("the engine gave no way to set the mode");
+    if (const std::optional<std::string> mode = hub_.takeMode(&from)) {
+        const bool assistant = from == cascade::net::HubOrigin::Assistant;
+        const std::string why = assistant && !assistantRefusal.empty() ? assistantRefusal
+                                : hooks_.setMode                       ? hooks_.setMode(radio, *mode)
+                                                                       : std::string("the engine gave no way to set the mode");
         if (why.empty()) { controlModes_.fetch_add(1, std::memory_order_relaxed); } else { controlTuneRefused_.fetch_add(1, std::memory_order_relaxed); }
     }
 }

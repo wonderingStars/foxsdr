@@ -81,15 +81,27 @@ void ControlHub::addDecode(double unixSeconds, double freqHz, const std::string&
     while (decodes_.size() > kHubMaxDecodes) { decodes_.pop_front(); }
 }
 
-std::optional<double> ControlHub::takeTune() {
+void ControlHub::publishAssistantRefusal(const std::string& why) {
     std::lock_guard<std::mutex> lk(m_);
+    assistantRefusal_ = why;
+}
+
+std::string ControlHub::assistantRefusal() const {
+    std::lock_guard<std::mutex> lk(m_);
+    return assistantRefusal_;
+}
+
+std::optional<double> ControlHub::takeTune(HubOrigin* from) {
+    std::lock_guard<std::mutex> lk(m_);
+    if (from != nullptr) { *from = tuneFrom_; }
     std::optional<double> r = tune_;
     tune_.reset();
     return r;
 }
 
-std::optional<std::string> ControlHub::takeMode() {
+std::optional<std::string> ControlHub::takeMode(HubOrigin* from) {
     std::lock_guard<std::mutex> lk(m_);
+    if (from != nullptr) { *from = modeFrom_; }
     std::optional<std::string> r = mode_;
     mode_.reset();
     return r;
@@ -138,7 +150,7 @@ bool ControlHub::takeToken() {
     return true;
 }
 
-HubResult ControlHub::requestTune(double hz) {
+HubResult ControlHub::requestTune(double hz, HubOrigin from) {
     std::lock_guard<std::mutex> lk(m_);
     if (!std::isfinite(hz) || hz < kHubMinTuneHz || hz > kHubMaxTuneHz) {
         ++counts_.refused;
@@ -149,11 +161,12 @@ HubResult ControlHub::requestTune(double hz) {
         return {false, "too many tuning requests: at most ten a second"};
     }
     tune_ = hz;
+    tuneFrom_ = from;   // (the latest request wins, and it keeps its own asker)
     ++counts_.tunesAccepted;
     return {};
 }
 
-HubResult ControlHub::requestMode(const std::string& modeName) {
+HubResult ControlHub::requestMode(const std::string& modeName, HubOrigin from) {
     std::lock_guard<std::mutex> lk(m_);
     const std::string m = modeName.size() <= 8 ? canonicalMode(modeName) : std::string();
     if (m.empty()) {
@@ -165,6 +178,7 @@ HubResult ControlHub::requestMode(const std::string& modeName) {
         return {false, "too many tuning requests: at most ten a second"};
     }
     mode_ = m;
+    modeFrom_ = from;
     ++counts_.modesAccepted;
     return {};
 }
