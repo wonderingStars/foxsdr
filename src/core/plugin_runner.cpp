@@ -72,6 +72,41 @@ void setUpResample(PluginRunner::AudioResample& r, double haveHz, double wantHz)
     r.out.resize(r.resampler->maxOut(8192));
 }
 
+// THE RAW I/Q RATES. Within half a hertz is the same rate (the device's readback of the very rate asked for): fed directly, no converter.
+bool sameIqRate(double a, double b) { return std::fabs(a - b) < 0.5; }
+
+// A rate as a person reads a radio's: "2.048 MS/s", "10 MS/s", "192 kS/s".
+std::string msps(double hz) {
+    char buf[32];
+    if (hz >= 1.0e6) {
+        std::snprintf(buf, sizeof buf, "%.7g MS/s", hz / 1.0e6);
+    } else if (hz >= 1.0e3) {
+        std::snprintf(buf, sizeof buf, "%.7g kS/s", hz / 1.0e3);
+    } else {
+        std::snprintf(buf, sizeof buf, "%.0f S/s", hz);
+    }
+    return std::string(buf);
+}
+
+// THE RADIO IS TOO SLOW: the one raw I/Q case no software can fix, so it names the rate that is needed. Short on purpose: the engine API's
+// list items cut a detail at 159 bytes.
+std::string slowRadioSentence(const std::string& name, double want, double have) {
+    return "\"" + name + "\" needs raw I/Q at " + msps(want) + " or more; the radio's " + msps(have) +
+           " is too low, so it is not being fed.";
+}
+
+// The conversion a raw I/Q instance of this stage reads, shared with an instance of the SAME stage that already asked for this rate
+// (a plugin with a text and a picture decoder at one rate has one converter). Called with NO lock: it designs a filter and starts a thread.
+template <class Stage>
+std::shared_ptr<IqRateFeed> feedForStage(Stage& s, double want) {
+    for (const auto& i : s.iqInstances) {
+        if (i.feed && i.feed->outRateHz() == want) { return i.feed; }
+    }
+    auto feed = std::make_shared<IqRateFeed>(s.iqRateHz, want);
+    diagLogf("iq-convert: %s to %s for a decoder that needs that rate, on its own thread", msps(s.iqRateHz).c_str(), msps(want).c_str());
+    return feed;
+}
+
 // Resamples one pipeline block into r.out and returns how many samples are
 // there. Grows the buffer only when a block larger than any before arrives.
 std::size_t resampleBlock(PluginRunner::AudioResample& r, const float* in, std::size_t n) {
@@ -391,16 +426,21 @@ void PluginRunner::buildPlugin(const LoadedPlugin& lp, Stage& s) {
     }
 
     if (lp.iqDecoder != nullptr) {
+        // A radio FASTER than the decoder needs is converted down to its rate; a slower one cannot be converted up into a band it never
+        // received, so that stays idle with the reason.
         const double want = lp.iqDecoder->requiredRateHz;
-        if (want != 0.0 && want != s.iqRateHz) {
+        const bool differs = want != 0.0 && !sameIqRate(want, s.iqRateHz);
+        if (differs && !(s.iqRateHz > want)) {
             DecoderStatus st;
             st.plugin = lp.name;
             st.reason = DecoderIdleReason::RateMismatch;
             st.stream = DecoderStream::Iq;
             st.wantRateHz = want;
-            st.detail = rateSentence(lp.name, want, s.iqRateHz, "raw I/Q");
+            st.detail = s.iqRateHz > 0.0 ? slowRadioSentence(lp.name, want, s.iqRateHz) : rateSentence(lp.name, want, s.iqRateHz, "raw I/Q");
             s.status.push_back(std::move(st));
         } else {
+            // Built BEFORE create(): if it cannot be, no handle has been made that would be left without its destroy().
+            std::shared_ptr<IqRateFeed> feed = differs ? feedForStage(s, want) : nullptr;
             void* h = calls::create(slot, lp.iqDecoder, want != 0.0 ? want : s.iqRateHz, s.centreHz);
             if (h == nullptr) {
                 DecoderStatus st;
@@ -418,14 +458,16 @@ void PluginRunner::buildPlugin(const LoadedPlugin& lp, Stage& s) {
                 inst.name = lp.name;
                 inst.key = key;
                 inst.statusIndex = s.status.size();
+                inst.feed = feed;
                 if (audioHandle == nullptr) { audioHandle = h; }
                 s.iqInstances.push_back(std::move(inst));
                 DecoderStatus st;
                 st.plugin = lp.name;
                 st.reason = DecoderIdleReason::Running;
                 st.stream = DecoderStream::Iq;
-                st.detail = "\"" + lp.name +
-                            "\" is decoding the raw receiver band (it ignores the VFO).";
+                st.detail = "\"" + lp.name + "\" is decoding the raw receiver band" +
+                            (feed ? ", resampled from " + msps(s.iqRateHz) + " to " + msps(want) : std::string()) +
+                            " (it ignores the VFO).";
                 s.status.push_back(std::move(st));
                 started = true;
             }
@@ -441,19 +483,22 @@ void PluginRunner::buildPlugin(const LoadedPlugin& lp, Stage& s) {
         const double have = isIq ? s.iqRateHz : s.audioRateHz;
         const double want = lp.imageDecoder->requiredRateHz;
         // Audio is resampled to what the decoder asked for, as for the
-        // text decoders above; raw I/Q is not - the band is what the
-        // device produces, and only the device can change it.
+        // text decoders above; raw I/Q is too when the device runs FASTER
+        // than the decoder needs, and not otherwise: a band the radio never
+        // received cannot be made from the one it did.
         const bool resample = !isIq && want != 0.0 && want != have;
+        const bool differs = isIq && want != 0.0 && !sameIqRate(want, have);
         DecoderStatus st;
         st.plugin = lp.name;
         st.output = DecoderOutput::Image;
         st.stream = isIq ? DecoderStream::Iq : DecoderStream::Audio;
-        if (isIq && want != 0.0 && want != have) {
+        if (differs && !(have > want)) {
             st.reason = DecoderIdleReason::RateMismatch;
             st.wantRateHz = want;
-            st.detail = rateSentence(lp.name, want, have, isIq ? "raw I/Q" : "audio");
+            st.detail = have > 0.0 ? slowRadioSentence(lp.name, want, have) : rateSentence(lp.name, want, have, "raw I/Q");
             s.status.push_back(std::move(st));
         } else {
+            std::shared_ptr<IqRateFeed> feed = differs ? feedForStage(s, want) : nullptr;
             // centerHz is 0 for an audio-input decoder, per the ABI: the
             // audio it receives has already been tuned and demodulated, so
             // an RF frequency would be a number it could only misuse.
@@ -473,13 +518,16 @@ void PluginRunner::buildPlugin(const LoadedPlugin& lp, Stage& s) {
                 inst.key = key;
                 inst.inputKind = isIq ? CASCADE_INPUT_IQ : CASCADE_INPUT_AUDIO;
                 if (resample) { setUpResample(inst.resample, have, want); }
+                inst.feed = feed;
                 inst.statusIndex = s.status.size();
                 if (audioHandle == nullptr) { audioHandle = h; }
                 s.imageInstances.push_back(std::move(inst));
                 if (isIq) { ++s.iqImageCount; } else { ++s.audioImageCount; }
                 st.reason = DecoderIdleReason::Running;
                 st.detail = "\"" + lp.name + "\" is building an image from the " +
-                            (isIq ? std::string("raw receiver band (it ignores the VFO).")
+                            (isIq ? "raw receiver band" +
+                                        (feed ? ", resampled from " + msps(have) + " to " + msps(want) : std::string()) +
+                                        " (it ignores the VFO)."
                                   : resample ? "tuned audio, resampled from " +
                                                    rateWord(have) + " to " +
                                                    rateWord(want) + "."
@@ -666,8 +714,25 @@ void PluginRunner::publishLocked(Stage& s) {
     for (IqInstance& i : s.iqInstances) { i.statusIndex += offset; }
     for (ImageInstance& i : s.imageInstances) { i.statusIndex += offset; }
     for (Instance& i : s.instances) { instances_.push_back(std::move(i)); }
-    for (IqInstance& i : s.iqInstances) { iqInstances_.push_back(std::move(i)); }
-    for (ImageInstance& i : s.imageInstances) { imageInstances_.push_back(std::move(i)); }
+    // ONE CONVERSION PER RATE: an instance whose rate the runner already converts to (another plugin's) joins that conversion, and the
+    // one built for it goes back with the stage, to be ended with the lock down.
+    const auto share = [this, &s](std::shared_ptr<IqRateFeed>& feed) {
+        if (!feed) { return; }
+        std::shared_ptr<IqRateFeed> running = findFeedLocked(feed->inRateHz(), feed->outRateHz());
+        if (running && running != feed) {
+            s.retiredFeeds.push_back(std::move(feed));
+            feed = std::move(running);
+        }
+        if (iqDeliverBuf_.size() < kIqDeliverChunk) { iqDeliverBuf_.resize(kIqDeliverChunk); }
+    };
+    for (IqInstance& i : s.iqInstances) {
+        share(i.feed);
+        iqInstances_.push_back(std::move(i));
+    }
+    for (ImageInstance& i : s.imageInstances) {
+        share(i.feed);
+        imageInstances_.push_back(std::move(i));
+    }
     for (AudioInstance& a : s.audioInstances) { audioInstances_.push_back(std::move(a)); }
     if (!s.txInstances.empty() && txPullBuf_.size() < TxAudioLink::kMaxPullFrames) {
         txPullBuf_.resize(TxAudioLink::kMaxPullFrames);   // reserved here, under the lock: the real-time pull never allocates
@@ -748,6 +813,7 @@ void PluginRunner::buildAndPublishLocked(std::vector<const LoadedPlugin*> wanted
 
         std::vector<const LoadedPlugin*> again;
         std::vector<Stage> dead;
+        std::vector<std::shared_ptr<IqRateFeed>> retired;
         for (std::size_t k = 0; k < wanted.size(); ++k) {
             Stage& s = stages[k];
             const LoadedPlugin& lp = *wanted[k];
@@ -763,14 +829,17 @@ void PluginRunner::buildAndPublishLocked(std::vector<const LoadedPlugin*> wanted
             if (s.epoch == buildEpoch_ && stageStillWantedLocked(lp, s)) {
                 retuneStageLocked(s);
                 publishLocked(s);
+                for (std::shared_ptr<IqRateFeed>& f : s.retiredFeeds) { retired.push_back(std::move(f)); }
+                s.retiredFeeds.clear();
             } else {
                 dead.push_back(std::move(s));
             }
         }
-        if (!dead.empty()) {
+        if (!dead.empty() || !retired.empty()) {
             lock.unlock();
             for (Stage& d : dead) { discardStage(d); }
             dead.clear();
+            retired.clear();
             lock.lock();
         }
         wanted = std::move(again);
@@ -814,19 +883,122 @@ void PluginRunner::processIq(const float* interleaved, std::size_t frames) {
     // Same two rules as processAudio: a permanently failed instance is fed
     // nothing, and the count only moves when something was actually fed.
     bool fedAny = false;
+    const std::uint64_t block = ++iqBlock_;
+    std::size_t budget = 0;   // the most converted samples one conversion may hand over in this call; 0 = no conversion in use
+    // An instance at the device's own rate is handed the block itself. One that is fed through a conversion only has the block copied to
+    // the converter's ring here, once per conversion: the arithmetic runs on its thread, so this thread goes straight back to the radio.
+    const auto toConverter = [&](IqRateFeed& feed) {
+        if (feed.pushStamp == block) { return; }
+        feed.pushStamp = block;
+        feed.push(interleaved, frames);
+        // Twice what this block can make, and never less than a few chunks: a converter that fell behind catches up over the next
+        // blocks instead of handing a decoder a tenth of a second at once on the real-time thread.
+        const double made = static_cast<double>(frames) * feed.outRateHz() / feed.inRateHz();
+        budget = std::max(budget, std::max(4 * kIqDeliverChunk, 2 * static_cast<std::size_t>(made)));
+    };
     for (IqInstance& i : iqInstances_) {
         if (i.failed || fault::isQuarantined(i.slot)) { continue; }
-        i.api->process(i.handle, interleaved, frames);
+        if (i.feed) {
+            toConverter(*i.feed);
+        } else {
+            i.api->process(i.handle, interleaved, frames);
+        }
         fedAny = true;
     }
     for (ImageInstance& i : imageInstances_) {
         if (i.failed || i.inputKind != CASCADE_INPUT_IQ || fault::isQuarantined(i.slot)) { continue; }
-        i.api->process(i.handle, interleaved, frames);
+        if (i.feed) {
+            toConverter(*i.feed);
+        } else {
+            i.api->process(i.handle, interleaved, frames);
+        }
         fedAny = true;
     }
     if (fedAny) { iqFed_ += frames; }
+    if (budget != 0) { deliverIqLocked(block, budget); }
     pollIqLocked();
     pollImageTextLocked(CASCADE_INPUT_IQ);
+}
+
+void PluginRunner::deliverIqLocked(std::uint64_t block, std::size_t budget) {
+    if (iqDeliverBuf_.empty()) { return; }
+    const auto live = [](const auto& i) { return i.feed != nullptr && !i.failed && !fault::isQuarantined(i.slot); };
+    const auto drain = [&](IqRateFeed& feed) {
+        if (feed.pullStamp == block) { return; }
+        feed.pullStamp = block;
+        std::size_t left = budget;
+        while (left != 0) {
+            const std::size_t n = feed.pull(iqDeliverBuf_.data(), std::min(left, iqDeliverBuf_.size()));
+            if (n == 0) { break; }
+            left -= n;
+            // std::complex<float> is laid out as float[2]: this is the ABI's interleaved I,Q,I,Q.
+            const float* converted = reinterpret_cast<const float*>(iqDeliverBuf_.data());
+            for (IqInstance& i : iqInstances_) {
+                if (live(i) && i.feed.get() == &feed) { i.api->process(i.handle, converted, n); }
+            }
+            for (ImageInstance& i : imageInstances_) {
+                if (live(i) && i.feed.get() == &feed) { i.api->process(i.handle, converted, n); }
+            }
+        }
+    };
+    for (IqInstance& i : iqInstances_) {
+        if (live(i)) { drain(*i.feed); }
+    }
+    for (ImageInstance& i : imageInstances_) {
+        if (live(i)) { drain(*i.feed); }
+    }
+}
+
+std::shared_ptr<IqRateFeed> PluginRunner::findFeedLocked(double inRateHz, double outRateHz) const {
+    for (const IqInstance& i : iqInstances_) {
+        if (i.feed && i.feed->inRateHz() == inRateHz && i.feed->outRateHz() == outRateHz) { return i.feed; }
+    }
+    for (const ImageInstance& i : imageInstances_) {
+        if (i.feed && i.feed->inRateHz() == inRateHz && i.feed->outRateHz() == outRateHz) { return i.feed; }
+    }
+    return nullptr;
+}
+
+std::vector<PluginRunner::IqConversion> PluginRunner::iqConversions() const {
+    std::lock_guard<stall::TaggedMutex> lock(mutex_);
+    std::vector<IqConversion> out;
+    forEachFeedLocked([&](IqRateFeed& feed) {
+        IqConversion c;
+        c.inRateHz = feed.inRateHz();
+        c.outRateHz = feed.outRateHz();
+        c.droppedFrames = feed.droppedFrames();
+        for (const IqInstance& i : iqInstances_) {
+            if (i.feed.get() == &feed) { ++c.decoders; }
+        }
+        for (const ImageInstance& i : imageInstances_) {
+            if (i.feed.get() == &feed) { ++c.decoders; }
+        }
+        out.push_back(c);
+    });
+    return out;
+}
+
+bool PluginRunner::settleIqConversionsForTest(int timeoutMs) {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    for (;;) {
+        bool settled = true;
+        {
+            const CurrentRadioScope radioScope(radio());
+            std::lock_guard<stall::TaggedMutex> lock(mutex_);
+            // Caught up BEFORE the drain: whatever a caught-up converter has made is in its ring by then, so the drain takes all of it.
+            forEachFeedLocked([&](IqRateFeed& feed) { settled = settled && feed.caughtUp(); });
+            deliverIqLocked(++iqBlock_, static_cast<std::size_t>(-1));
+            pollIqLocked();
+        }
+        if (settled) { return true; }
+        if (std::chrono::steady_clock::now() > until) { return false; }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+void PluginRunner::setIqConversionsStalledForTest(bool stalled) {
+    std::lock_guard<stall::TaggedMutex> lock(mutex_);
+    forEachFeedLocked([&](IqRateFeed& feed) { feed.setStalledForTest(stalled); });
 }
 
 void PluginRunner::retune(double centreHz) {
@@ -854,6 +1026,14 @@ void PluginRunner::applyPendingCentreLocked() {
 void PluginRunner::retuneLocked(double centreHz) {
     if (centreHz == centreHz_) { return; }
     centreHz_ = centreHz;
+    // WHAT A CONVERSION STILL HOLDS WAS RECEIVED AT THE OLD CENTRE: thrown away before any decoder hears of the new one, so none is
+    // handed old samples after its retune().
+    for (IqInstance& i : iqInstances_) {
+        if (i.feed) { i.feed->flush(); }
+    }
+    for (ImageInstance& i : imageInstances_) {
+        if (i.feed) { i.feed->flush(); }
+    }
     for (IqInstance& i : iqInstances_) {
         if (fault::isQuarantined(i.slot)) { continue; }
         // retune is OPTIONAL in the ABI - a decoder working on the envelope
@@ -1628,8 +1808,30 @@ void PluginRunner::pollAudioDiagnostics() {
     std::uint64_t gapFrames = 0;
     double sinkRate = 0.0;
     std::string playing;
+    // THE I/Q CONVERSIONS THAT LOST SAMPLES, at most one line each in ten seconds: a decoder that lost some looks exactly like one on
+    // a bad signal, and this line is what tells them apart.
+    struct IqLoss {
+        double inHz = 0.0;
+        double outHz = 0.0;
+        std::uint64_t frames = 0;
+    };
+    std::vector<IqLoss> iqLosses;
     {
         std::lock_guard<stall::TaggedMutex> lock(mutex_);
+        const auto at = std::chrono::steady_clock::now();
+        if (at - iqDigestAt_ >= std::chrono::seconds(10)) {
+            // Instance by instance, with nothing allocated on the frames that have no news: a shared conversion is up to date once its
+            // first reader has been looked at, so it is said once.
+            const auto note = [&](const std::shared_ptr<IqRateFeed>& feed) {
+                if (feed && feed->droppedFrames() > feed->droppedReported) {
+                    iqLosses.push_back({feed->inRateHz(), feed->outRateHz(), feed->droppedFrames() - feed->droppedReported});
+                    feed->droppedReported = feed->droppedFrames();
+                    iqDigestAt_ = at;
+                }
+            };
+            for (const IqInstance& i : iqInstances_) { note(i.feed); }
+            for (const ImageInstance& i : imageInstances_) { note(i.feed); }
+        }
         events = audioEvents_;
         count = audioEventCount_;
         audioEventCount_ = 0;
@@ -1637,6 +1839,12 @@ void PluginRunner::pollAudioDiagnostics() {
         gapFrames = audioGapFrames_;
         sinkRate = audioRateHz_;
         if (playing_ != kNoAudio) { playing = audioInstances_[playing_].name; }
+    }
+
+    for (const IqLoss& l : iqLosses) {
+        diagLogf("iq-convert: the %s to %s conversion could not keep up: %llu samples were not converted, so the decoders it feeds "
+                 "missed them (the radio's own samples were not affected)",
+                 msps(l.inHz).c_str(), msps(l.outHz).c_str(), static_cast<unsigned long long>(l.frames));
     }
 
     for (std::size_t i = 0; i < count; ++i) {

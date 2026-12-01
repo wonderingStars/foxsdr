@@ -44,6 +44,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <complex>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -55,6 +56,7 @@
 #include <vector>
 
 #include "core/host_image.hpp"
+#include "core/iq_rate_feed.hpp"
 #include "core/plugin_abi.h"
 #include "core/plugin_fault.hpp"
 #include "core/plugin_api.hpp"
@@ -518,6 +520,21 @@ public:
     std::size_t audioFramesFed() const;
     std::size_t iqFramesFed() const;
 
+    // THE RAW I/Q RATE CONVERSIONS RUNNING NOW (see "the rate a decoder asked for" below): one per distinct decoder rate, however many
+    // instances read it. droppedFrames counts the radio samples a conversion did not take because its thread was behind. Any thread.
+    struct IqConversion {
+        double inRateHz = 0.0;
+        double outRateHz = 0.0;
+        std::uint64_t droppedFrames = 0;
+        std::size_t decoders = 0;   // instances reading it
+    };
+    std::vector<IqConversion> iqConversions() const;
+    // TESTS ONLY. The converters work on their own threads, so a test waits for them: returns once every converter has taken all it was
+    // handed AND its output has been handed to the decoders (false after timeoutMs). processIq() delivers whatever is ready on its own.
+    bool settleIqConversionsForTest(int timeoutMs = 5000);
+    // TESTS ONLY: every running converter stops taking input, as one starved of the processor would.
+    void setIqConversionsStalledForTest(bool stalled);
+
 private:
     // THE RATE A DECODER ASKED FOR IS THE RATE IT GETS. The ABI promises "the
     // host resamples to it", and until 0.83.0 the host did not: a decoder
@@ -529,6 +546,13 @@ private:
     // than a thing it reports. The scratch buffer is sized on the first block
     // and grows only if a larger block ever arrives, so the audio thread does
     // not allocate per call.
+    //
+    // RAW I/Q TOO, DOWNWARDS ONLY. A decoder (text or image) that needs a rate
+    // LOWER than the device's is fed through a complex down-converter, centred
+    // where the device is tuned, on a thread of its own (core/iq_rate_feed.hpp
+    // says why that thread and not this one). Instances that want the same rate
+    // share one conversion. A rate HIGHER than the device's cannot be made
+    // from what the radio delivers and stays a RateMismatch.
     struct Instance {
         const CascadeDecoderApi* api = nullptr;
         void* handle = nullptr;
@@ -569,6 +593,8 @@ private:
         std::string partial;
         std::size_t statusIndex = 0;
         bool failed = false;
+        // The rate conversion this instance is fed through; null when it takes the device's own rate.
+        std::shared_ptr<IqRateFeed> feed;
     };
 
     // An image decoder takes EITHER stream (SSTV wants demodulated audio, LRPT
@@ -588,6 +614,7 @@ private:
         std::string partial;
         std::uint32_t inputKind = CASCADE_INPUT_AUDIO;
         AudioResample resample;  // audio-input image decoders only
+        std::shared_ptr<IqRateFeed> feed;  // I/Q-input image decoders only, as IqInstance::feed
         std::size_t statusIndex = 0;
         // ONE FLAG FOR BOTH POLLS. A permanent failure is a property of the
         // instance and not of the call that reported it, so an image decoder
@@ -747,6 +774,33 @@ private:
     void removePluginLocked(const std::string& key, std::unique_lock<stall::TaggedMutex>& lock);
     void pollLocked();
     void pollIqLocked();
+    // Lock held, DSP thread. Hands each conversion's finished samples to the live instances that read it; `block` marks this call, so a
+    // conversion that several instances share is drained once. No more than `budget` converted samples per conversion per call.
+    void deliverIqLocked(std::uint64_t block, std::size_t budget);
+    // Lock held. The conversion already running at these rates, or null.
+    std::shared_ptr<IqRateFeed> findFeedLocked(double inRateHz, double outRateHz) const;
+    // Lock held. Calls fn(IqRateFeed&) once for each distinct conversion that an instance reads.
+    template <class Fn>
+    void forEachFeedLocked(Fn&& fn) const {
+        std::vector<const IqRateFeed*> seen;
+        const auto one = [&](const std::shared_ptr<IqRateFeed>& feed) {
+            if (!feed) { return; }
+            for (const IqRateFeed* f : seen) {
+                if (f == feed.get()) { return; }
+            }
+            seen.push_back(feed.get());
+            fn(*feed);
+        };
+        for (const IqInstance& i : iqInstances_) { one(i.feed); }
+        for (const ImageInstance& i : imageInstances_) { one(i.feed); }
+    }
+    // What a conversion hands the decoders in one process() call, and the buffer it is copied into. Sized when a conversion is published:
+    // the DSP thread never allocates for it.
+    static constexpr std::size_t kIqDeliverChunk = 16384;
+    std::vector<std::complex<float>> iqDeliverBuf_;
+    std::uint64_t iqBlock_ = 0;
+    // The log digest of samples conversions dropped (pollAudioDiagnostics; GUI thread).
+    std::chrono::steady_clock::time_point iqDigestAt_{};
     // Status text from the image decoders fed by `inputKind`, into the same
     // line queue as everything else: an image decoder reports its progress and
     // its failures as text, and a second log for it would only hide them.
@@ -793,6 +847,9 @@ private:
         std::vector<TxInstance> txInstances;
         std::vector<ProcessorInstance> processors;
         std::vector<DecoderStatus> status;   // indexed from 0; the instances' statusIndex points here until publishLocked() shifts both
+        // Conversions publishLocked() found it did not need (the runner already had one at that rate): ending one joins its thread, so they
+        // are released with the lock down.
+        std::vector<std::shared_ptr<IqRateFeed>> retiredFeeds;
         std::size_t audioImageCount = 0;
         std::size_t iqImageCount = 0;
         bool empty() const {

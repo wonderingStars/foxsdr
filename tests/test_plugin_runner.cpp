@@ -643,12 +643,14 @@ int main() {
     {
         // A fixed-rate I/Q decoder the device cannot supply idles with a
         // reason naming the I/Q stream, so it is not confused with the audio
-        // rate mismatch above.
+        // rate mismatch above. "Cannot supply" means a device SLOWER than the
+        // decoder needs: a faster one is converted down to its rate
+        // (tests/test_iq_decoder_rate.cpp).
         resetIq();
         const CascadeIqDecoderApi api = makeIqApi(192000.0, true);  // AIS-like
         std::vector<LoadedPlugin> ps{makeIqPlugin("AIS", &api)};
         PluginRunner r;
-        r.rebuild(ps, 48000.0, kIqRate, kCentre);
+        r.rebuild(ps, 48000.0, 96000.0, kCentre);
         CHECK(r.activeCount() == 0u);
         CHECK(g_iq.created == 0);
         const std::vector<DecoderStatus> st = r.status();
@@ -783,7 +785,7 @@ int main() {
         const CascadeImageDecoderApi api = makeImgApi(CASCADE_INPUT_IQ, 140000.0, false);
         std::vector<LoadedPlugin> ps{makeImgPlugin("LRPT", &api)};
         PluginRunner r;
-        r.rebuild(ps, 48000.0, kIqRate, kCentre);
+        r.rebuild(ps, 48000.0, 96000.0, kCentre);   // slower than 140 kHz: a faster radio would be converted down
         CHECK(g_img.created == 0);
         CHECK(r.activeCount() == 0u);
         const std::vector<DecoderStatus> st = r.status();
@@ -1124,13 +1126,14 @@ int main() {
     // cannot disagree: whatever the row calls idle, this calls not feeding.
     {
         resetIq();
-        // Wants 192 kHz; the receiver below is producing 2 MS/s.
+        // Wants 192 kHz; the receiver below is producing 96 kS/s. (The report was a faster receiver, 2 MS/s, which is now converted
+        // down to the decoder's rate: the case that is still idle, and that this question must still answer, is a slower one.)
         const CascadeIqDecoderApi api = makeIqApi(192000.0, false);
         LoadedPlugin p = makeIqPlugin("AIS", &api);
         p.path = "C:/plugins/ais-decoder.dll";
 
         PluginRunner r;
-        r.rebuild({p}, 48000.0, 2000000.0, kCentre);
+        r.rebuild({p}, 48000.0, 96000.0, kCentre);
         // Nobody stopped it, and it is still not doing anything.
         CHECK(!r.isStopped("ais-decoder.dll"));
         CHECK(!r.isFeeding("ais-decoder.dll"));
@@ -1171,7 +1174,7 @@ int main() {
         idle.path = "C:/plugins/ais-decoder-1.0.0.dll";
 
         PluginRunner r;
-        r.rebuild({good, idle}, 48000.0, 2000000.0, kCentre);
+        r.rebuild({good, idle}, 48000.0, 96000.0, kCentre);   // slower than the I/Q decoder needs (faster would be converted down)
         CHECK(r.isFeeding("ais-decoder-2.0.0.dll"));
         CHECK(!r.isFeeding("ais-decoder-1.0.0.dll"));
     }

@@ -3963,6 +3963,19 @@ The record of what was built, with the contract (every rule and the test that pi
   `plugin: <id> re-enabled by the user`. `<id>` is the id that may leave the machine: an official plugin's own, `site-` and eight hexadecimal digits
   for any other (the log is copied into every report; docs/engine-stage4.md 6.31).
 
+## A raw I/Q decoder that needs a fixed rate on a faster radio (core/iq_rate_feed.hpp)
+
+A decoder that declares a required raw I/Q rate **lower** than the radio's is fed through a down-converter that runs on a thread of its
+own, so the DSP thread, which is the only reader of the radio's ring, only copies samples in and out and never waits for it. A radio
+**slower** than the rate asked for is still refused on the module's row (`needs raw I/Q at ... or more; the radio's ... is too low`). The
+log lines carry rates and sample counts and no plugin's name:
+
+- `iq-convert: 2.5 MS/s to 2.048 MS/s for a decoder that needs that rate, on its own thread` - once per conversion made.
+- `iq-convert: the 10 MS/s to 2.048 MS/s conversion could not keep up: <n> samples were not converted, so the decoders it feeds missed
+  them (the radio's own samples were not affected)` - at most one line per conversion in ten seconds, and only when samples were lost.
+  A decoder that lost some looks like one on a poor signal; this line is what tells the two apart. It is not a loss of the radio's own
+  samples, which the receiver counts and reports separately.
+
 ## The 5-second threshold, and why it is not a guess
 
 The GUI paces itself off vsync, so the normal interval between heartbeats is one
