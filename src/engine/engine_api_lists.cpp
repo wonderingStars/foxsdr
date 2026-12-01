@@ -859,15 +859,10 @@ std::shared_ptr<const ApiListBlock> Engine::buildApiLists(std::uint64_t fingerpr
         w.tuneAllowed = listHolds(pluginTuneAllowed_, w.key);
         w.settingsAllowed = listHolds(pluginSettingsAllowed_, w.key);
         w.mutes = w.decoder && pluginMutesFor(p, w.key);
-        // API 0.3 8.8. The size is a stat, taken here because the block is rebuilt when a rescan (or anything
-        // else in the fingerprint) moved and never per pass; 0 is "not measured". MATCHED is the runner's own
-        // isFeeding answer for every kind of plugin, taken from the snapshot the pass already holds (the
-        // receiver running or not).
-        {
-            std::error_code ec;
-            const std::uintmax_t bytes = std::filesystem::file_size(std::filesystem::path(p.path), ec);
-            if (!ec) { w.sizeBytes = static_cast<std::uint64_t>(bytes); }
-        }
+        // API 0.3 8.8. The size is the one the SCAN measured (LoadedPlugin::fileBytes, kept for exactly this since 0.99.61); 0 is "not measured". It was a stat
+        // here, one for every module on every rebuild, on the control thread (lane E28): a rebuild must not wait on a disk, a scanner or a synchronised folder.
+        // MATCHED is the runner's own isFeeding answer for every kind of plugin, taken from the snapshot the pass already holds (the receiver running or not).
+        w.sizeBytes = p.fileBytes;
         if (const auto n = pluginNotices_.find(w.key); n != pluginNotices_.end()) { w.noticeLevel = n->second.level; }
         w.matched = !w.key.empty() &&
                     std::find(feedingKeysForLists().begin(), feedingKeysForLists().end(), w.key) != feedingKeysForLists().end();
