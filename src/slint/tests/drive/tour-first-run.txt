@@ -11,6 +11,8 @@ state tour.phase == 0
 +1 click "Show me around"
 +3 state tour.phase == 2
 +12 state tour.radio == 1
+# the receiver is already running (the key reads STOP), so the sentence says the radio is here and nothing about pressing START
+expect "Your radio is here." width > "0"
 +1 shot "tour-radio.png"
 +1 click "Next"
 +14 state tour.step == 1

@@ -79,7 +79,7 @@ export component TourCardBody inherits TourKeys {
     if Tour.phase == 2 : VerticalLayout {
         spacing: 10px;
         if Tour.radio == 0 : Text { text: @tr("Looking for your radio..."); wrap: word-wrap; color: Theme.fg-soft; font-size: Theme.font-small; }
-        if Tour.radio == 1 : Text { text: @tr("Your radio is here. Press START."); wrap: word-wrap; color: Theme.fg-soft; font-size: Theme.font-small; }
+        if Tour.radio == 1 : Text { text: @tr("Your radio is here."); wrap: word-wrap; color: Theme.fg-soft; font-size: Theme.font-small; }
         if Tour.radio >= 2 : VerticalLayout {
             spacing: 6px;
             Text { text: @tr("No radio was found."); wrap: word-wrap; color: Theme.fg-soft; font-size: Theme.font-small; }

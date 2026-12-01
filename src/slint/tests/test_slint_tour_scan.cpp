@@ -78,6 +78,9 @@ int main(int argc, char** argv) {
     CHECK(has(mainCpp, "e.note = &foxsdr::slinttour::countIntoUsageLedger;"));
     CHECK(has(mainCpp, "e.countPeriod = &foxsdr::slinttour::usageCountingPeriod;"));
     CHECK(has(publish, "env.countPeriod"));
+    // THE RADIO CHECK DOES NOT TELL THE PERSON TO PRESS A KEY THAT IS ALREADY PRESSED: the receiver is running and the key reads STOP
+    CHECK(has(tour, "if Tour.radio == 1 : Text { text: @tr(\"Your radio is here.\");"));
+    CHECK(!has(tour, "Press START."));
     // the card says eight and the engine says eight
     const auto numberAfter = [](const std::string& text, const std::string& name) {   // "<name> = <digits>" (no regex: the files are large)
         const auto at = text.find(name + " =");
