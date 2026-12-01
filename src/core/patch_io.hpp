@@ -191,7 +191,9 @@ inline std::string serialise(const Graph& g, float panX, float panY, float zoom)
     std::ostringstream o;
     o << std::setprecision(kF);
     bool v7 = false;
-    for (const Node& n : g.nodes()) { v7 = v7 || n.bypass || !n.settings.empty() || n.kind > NodeKind::Map; }
+    // (A Table does NOT need format 7: its line is a format 6 line. A build older than format 7 reads a format 7 line's two extra words into the NAME, so a patch is only
+    // written as 7 when something in it cannot be said otherwise.)
+    for (const Node& n : g.nodes()) { v7 = v7 || n.bypass || !n.settings.empty() || (n.kind > NodeKind::Map && n.kind != NodeKind::Table); }
     o << kPatchMagic << ' ' << (v7 ? kPatchFormatNodes : kPatchFormat) << '\n';
     o << "view " << panX << ' ' << panY << ' ' << zoom << '\n';
     for (const Node& n : g.nodes()) {
@@ -281,7 +283,7 @@ inline LoadResult parse(const std::string& text, Ids ids = Ids::Remap) {
                 ++r.dropped;
                 continue;
             }
-            if (kind > static_cast<unsigned>(NodeKind::Scope) ||
+            if (kind > static_cast<unsigned>(NodeKind::Table) ||   // the last kind this build knows
                 feed > static_cast<unsigned>(PortType::Track) ||
                 (ids == Ids::Keep && fileId > std::numeric_limits<NodeId>::max())) {
                 ++r.dropped;
