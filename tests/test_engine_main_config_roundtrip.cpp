@@ -264,6 +264,7 @@ AppConfig seeded() {
     c.view3d = "waterfall:on=1,az=-30.00,el=50.00,zoom=2.00,o0=2";
     c.screenLook = "trace=2;map=11;speed=3;stamps=1;shape=2;peaks=2;step=25000;zoom=near:200000";
     c.mapListOnScreenOnly = true;
+    c.mapListColumns = "altitude,callsign,id,speed,-course,-distance,-bearing,-seen,-note";   // 0.99.118: a chosen layout (already in the loader's clean form)
     c.pluginSites = {"https://plugins.example.test/index.json"};
     c.pluginStoreX = 11;
     c.pluginStoreY = 22;

@@ -29,6 +29,8 @@
 #include "gui/app_window.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <cstddef>
 #include <cstring>
 #include <string>
@@ -274,29 +276,58 @@ void AppWindow::drawTrackList(MapPage& page,
         }
     }
 
-    if (!ImGui::BeginTable("##tracktable", 3, flags, ImVec2(0.0f, tableH))) {
+    // THE COLUMNS THE USER CHOSE (0.99.118, the Columns button beside the sort
+    // control; core/track_list_columns.hpp): the default is Callsign, ID and
+    // Note. The details button stays the last column whatever is chosen.
+    namespace tl = cascade::core::tracklist;
+    const std::vector<tl::Column> cols = tl::shownColumns(mapListLayout_);
+    const bool noteShown = std::find(cols.begin(), cols.end(), tl::Column::Note) != cols.end();
+    if (!ImGui::BeginTable("##tracktable", static_cast<int>(cols.size()) + 1, flags, ImVec2(0.0f, tableH))) {
         ImGui::PopStyleVar();
         return;
     }
 
-    // THREE COLUMNS, AND THE THIRD IS A BUTTON. The details column's heading is
+    // THE TEXT COLUMNS, AND LAST A BUTTON. The details column's heading is
     // deliberately blank: "Details" over a column of buttons that all say
     // "Details" is a word printed twice.
     //
-    // The two text columns are stretch columns weighted by the widths
-    // trackListFit returned. Weights are used rather than the widths
-    // themselves because ImGui knows the true available width and this code
-    // only estimates it - the RATIO is what the fit decided, and stretch
-    // applies it to whatever room there really is. The button column is
+    // The text columns are stretch columns. Callsign and ID are weighted by the
+    // widths trackListFit returned; the others by the wider of their heading
+    // and a typical value, measured in the same font. Weights are used rather
+    // than the widths themselves because ImGui knows the true available width
+    // and this code only estimates it - the RATIO is what the fit decided, and
+    // stretch applies it to whatever room there really is. The button column is
     // WidthFixed, so it cannot be squeezed to nothing however narrow the pane
     // gets: a button too small to press is worse than a truncated word.
-    ImGui::TableSetupColumn(tr("Callsign"), ImGuiTableColumnFlags_WidthStretch, fit.callsignW);
-    ImGui::TableSetupColumn(tr("ID"), ImGuiTableColumnFlags_WidthStretch, fit.idW);
+    for (tl::Column c : cols) {
+        float w = 0.0f;
+        switch (c) {
+            case tl::Column::Callsign: w = fit.callsignW; break;
+            case tl::Column::Id: w = fit.idW; break;
+            default: {
+                const char* sample = "000";
+                if (c == tl::Column::Altitude) { sample = "00000 ft"; }
+                else if (c == tl::Column::Speed) { sample = "000 kt"; }
+                else if (c == tl::Column::Distance) { sample = "0000 km"; }
+                else if (c == tl::Column::Seen) { sample = "00 min"; }
+                else if (c == tl::Column::Note) { sample = "0000 km 000"; }
+                w = (std::max)(ImGui::CalcTextSize(tr(tl::columnHeading(c))).x, ImGui::CalcTextSize(sample).x) + cellPadX * 2.0f;
+                break;
+            }
+        }
+        ImGui::TableSetupColumn(tr(tl::columnHeading(c)), ImGuiTableColumnFlags_WidthStretch, w);
+    }
     ImGui::TableSetupColumn("##details", ImGuiTableColumnFlags_WidthFixed |
                                              ImGuiTableColumnFlags_NoResize,
                             fit.detailsW);
     ImGui::TableSetupScrollFreeze(0, 1);  // headings stay put while the list scrolls
     ImGui::TableHeadersRow();
+    // The columns as drawn, left to right, for a bounded run (tests/test_unplaced_list_app.cpp).
+    if (cascade::gui::census::enabled()) {
+        std::string keys;
+        for (tl::Column c : cols) { keys += (keys.empty() ? "" : ","); keys += tl::columnKey(c); }
+        cascade::gui::census::note("tracklist:columns:", keys);
+    }
 
     sortTrackRows(rows, trackSortKey_, trackSortAscending_);
 
@@ -304,6 +335,7 @@ void AppWindow::drawTrackList(MapPage& page,
         const cascade::core::HostTrack& ht = tracks[r.source];
         const cascade::core::TrackPresentation pres =
             cascade::core::trackPresentation(ht.t);
+        const bool estimated = cascade::core::trackIsEstimated(ht.t);
         ImGui::TableNextRow();
         ImGui::PushID(static_cast<int>(r.source));
         // Going quiet is visible in the list as well as on the map, and by the
@@ -311,76 +343,107 @@ void AppWindow::drawTrackList(MapPage& page,
         // drop, which is the warning that makes the disappearance make sense.
         ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * pres.alpha);
 
-        ImGui::TableNextColumn();
-        const bool selected = (page.view->selectedId() == r.id);
-        // SPANNING ALL COLUMNS so the whole row is the click target. Clicking a
-        // row does exactly what clicking a row has always done - the sort
-        // reordered the rows, and r.source is what keeps each one pointing at
-        // its own target through that.
-        //
-        // ALLOWOVERLAP is what keeps the details button from being swallowed by
-        // the row underneath it. Without it the Selectable, submitted first and
-        // covering the whole row, takes the click and the button never fires -
-        // and with the button taking the click but the row not knowing, a press
-        // on it would ALSO fly the map somewhere. Exactly one of the two must
-        // react to any given press, and this is the flag that arranges it.
-        if (ImGui::Selectable(r.label.c_str(), selected,
-                              ImGuiSelectableFlags_SpanAllColumns |
-                                  ImGuiSelectableFlags_AllowOverlap)) {
-            // CLICK = GO TO, on THIS page's map — the row and the map it
-            // commands live in the same window, which is already open or this
-            // code would not be running. One click centres the map on it; the
-            // map only ever tightens the zoom, so clicking a flight while
-            // already zoomed in does not throw the view back out.
-            page.view->setSelected(ht.t.id);
-            page.view->goTo(ht.t.latDeg, ht.t.lonDeg);
+        // What every cell of this row says (core/track_list_columns.hpp). The
+        // note is the Slint list's: "estimated" for a carried-forward position,
+        // else the distance and bearing once the RX position is known.
+        tl::CellInput in;
+        in.label = r.label;
+        in.id = r.id;
+        if (estimated) { in.note = cascade::gui::estimatedRowNote(tr); }
+        else if (std::isfinite(r.distanceKm)) {
+            char buf[48];
+            std::snprintf(buf, sizeof buf, "%.0f km %03.0f", r.distanceKm, std::isfinite(r.bearingDeg) ? r.bearingDeg : 0.0);
+            in.note = buf;
         }
-        // Where this row's label is, for a bounded run that has to see the order of the rows
-        // without reading pixels (0.99.75: the placed rows, then the heard-without-a-position
-        // ones). The name is only put together when the census is asked for.
-        if (cascade::gui::census::enabled()) {
-            cascade::gui::census::rect("tracklist:row:" + r.id, ImGui::GetItemRectMin().x,
-                                       ImGui::GetItemRectMin().y, ImGui::GetItemRectMax().x,
-                                       ImGui::GetItemRectMax().y);
-        }
-        // Double click starts following, which is the natural escalation of
-        // "take me there" and needs no extra control.
-        if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-            page.view->setFollowed(ht.t.id);
-        }
-        // THE WHOLE BLOCK ON HOVER, the same one the map shows and the same one
-        // the details button opens - so the six values the columns used to
-        // carry are one hover away, not one click. It replaces a tooltip that
-        // showed only the registration and type code and only when a
-        // track-info plugin was installed; this one always has something to
-        // say, because the position, altitude, speed, course, range, bearing
-        // and age come from the track itself. Asking here is also what queues
-        // the registry lookup for every listed target.
-        if (ImGui::IsItemHovered()) {
-            ImGui::BeginTooltip();
-            cascade::gui::drawTrackDetail(ht, &trackInfo_, receiverPositionKnown(), uiState_.rxLatDeg, uiState_.rxLonDeg);
-            ImGui::EndTooltip();
-        }
+        in.altM = r.altM;
+        in.speedMps = r.speedMps;
+        in.courseDeg = r.courseDeg;
+        in.distanceKm = r.distanceKm;
+        in.bearingDeg = r.bearingDeg;
+        in.ageMs = r.ageMs;
+        const cascade::core::access::ObjectKind objKind = tl::objectKindOfTrack(ht.t.kind);
 
-        ImGui::TableNextColumn();
-        ImGui::TextDisabled("%s", r.id.c_str());
-        // A CARRIED-FORWARD POSITION SAYS SO (0.99.78): the word beside the id, in the
-        // same dim face, for a track whose source flagged its position an estimate -
-        // the map draws the same track with a ring (MapView::draw).
-        if (cascade::core::trackIsEstimated(ht.t)) {
-            ImGui::SameLine();
-            ImGui::TextDisabled("%s", cascade::gui::estimatedRowNote(tr).c_str());
-            // That the word was drawn beside THIS id, for a bounded run (tests/test_unplaced_list_app.cpp); only put together when the census is on.
-            if (cascade::gui::census::enabled()) { cascade::gui::census::note("tracklist:estimated:", r.id); }
+        const bool selected = (page.view->selectedId() == r.id);
+        for (std::size_t ci = 0; ci < cols.size(); ++ci) {
+            ImGui::TableNextColumn();
+            const tl::Column c = cols[ci];
+            const std::string text = tl::cellText(c, in, cascade::core::access::UnitSystem::Automatic, objKind);
+            // Each cell's text, for a bounded run; only put together when the census is on.
+            if (cascade::gui::census::enabled()) { cascade::gui::census::note("tracklist:cell:" + r.id + ":" + tl::columnKey(c) + "=", text); }
+            if (ci == 0) {
+                // THE FIRST COLUMN, whichever it is, carries the row's click
+                // target. SPANNING ALL COLUMNS so the whole row is the click
+                // target. Clicking a row does exactly what clicking a row has
+                // always done - the sort reordered the rows, and r.source is what
+                // keeps each one pointing at its own target through that.
+                //
+                // ALLOWOVERLAP is what keeps the details button from being swallowed by
+                // the row underneath it. Without it the Selectable, submitted first and
+                // covering the whole row, takes the click and the button never fires -
+                // and with the button taking the click but the row not knowing, a press
+                // on it would ALSO fly the map somewhere. Exactly one of the two must
+                // react to any given press, and this is the flag that arranges it.
+                // ("##row": the cell may be empty - an altitude not yet heard - and an
+                // empty label is no ImGui id.)
+                if (ImGui::Selectable((text + "##row").c_str(), selected,
+                                      ImGuiSelectableFlags_SpanAllColumns |
+                                          ImGuiSelectableFlags_AllowOverlap)) {
+                    // CLICK = GO TO, on THIS page's map — the row and the map it
+                    // commands live in the same window, which is already open or this
+                    // code would not be running. One click centres the map on it; the
+                    // map only ever tightens the zoom, so clicking a flight while
+                    // already zoomed in does not throw the view back out.
+                    page.view->setSelected(ht.t.id);
+                    page.view->goTo(ht.t.latDeg, ht.t.lonDeg);
+                }
+                // Where this row's label is, for a bounded run that has to see the order of the rows
+                // without reading pixels (0.99.75: the placed rows, then the heard-without-a-position
+                // ones). The name is only put together when the census is asked for.
+                if (cascade::gui::census::enabled()) {
+                    cascade::gui::census::rect("tracklist:row:" + r.id, ImGui::GetItemRectMin().x,
+                                               ImGui::GetItemRectMin().y, ImGui::GetItemRectMax().x,
+                                               ImGui::GetItemRectMax().y);
+                }
+                // Double click starts following, which is the natural escalation of
+                // "take me there" and needs no extra control.
+                if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+                    page.view->setFollowed(ht.t.id);
+                }
+                // THE WHOLE BLOCK ON HOVER, the same one the map shows and the same one
+                // the details button opens - so every value is one hover away, not one
+                // click, whichever columns are shown. Asking here is also what queues
+                // the registry lookup for every listed target.
+                if (ImGui::IsItemHovered()) {
+                    ImGui::BeginTooltip();
+                    cascade::gui::drawTrackDetail(ht, &trackInfo_, receiverPositionKnown(), uiState_.rxLatDeg, uiState_.rxLonDeg);
+                    ImGui::EndTooltip();
+                }
+            } else if (c == tl::Column::Id || c == tl::Column::Note) {
+                ImGui::TextDisabled("%s", text.c_str());
+            } else {
+                ImGui::TextUnformatted(text.c_str());
+            }
+            // A CARRIED-FORWARD POSITION SAYS SO (0.99.78): the word beside the id, in the
+            // same dim face, for a track whose source flagged its position an estimate -
+            // the map draws the same track with a ring (MapView::draw). With the Note
+            // column shown, the word is that column's text instead.
+            if (estimated && ((c == tl::Column::Id && !noteShown) || c == tl::Column::Note)) {
+                if (c == tl::Column::Id) {
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("%s", cascade::gui::estimatedRowNote(tr).c_str());
+                }
+                // That the word was drawn on THIS row, for a bounded run (tests/test_unplaced_list_app.cpp); only put together when the census is on.
+                if (cascade::gui::census::enabled()) { cascade::gui::census::note("tracklist:estimated:", r.id); }
+            }
         }
 
         // --- the details button ----------------------------------------------
-        // Everything the six deleted columns said, on demand, in a window that
-        // has room to spell it out. The button is drawn AFTER the row-spanning
-        // Selectable and the Selectable allows overlap, so a press here opens
-        // the details and does NOT also fly the map: clicking a row to follow
-        // an aircraft and getting a dialog instead would be the regression this
-        // change most has to avoid.
+        // Everything about the target, on demand, in a window that has room to
+        // spell it out. The button is drawn AFTER the row-spanning Selectable and
+        // the Selectable allows overlap, so a press here opens the details and
+        // does NOT also fly the map: clicking a row to follow an aircraft and
+        // getting a dialog instead would be the regression this change most has
+        // to avoid.
         ImGui::TableNextColumn();
         if (ImGui::SmallButton(detailsLabel)) {
             detailsTrackId_ = r.id;
@@ -404,12 +467,14 @@ void AppWindow::drawTrackList(MapPage& page,
     // ageMs rule as one of its kind until it is dropped.
     //
     // A ROW, NOT A BUTTON TO NOWHERE. Clicking a placed row flies the map to the
-    // target; there is nowhere to fly to, so the label is plain text with a tooltip
-    // (the same detail block, whose position line says "no position yet") and the
-    // only press is the Details button, which opens that block in its window. The
-    // second line is the altitude where one is known and the words that stand where
-    // the distance and the bearing would. With "On screen only" ticked there are no
-    // such rows: they are never on screen (heardRows above).
+    // target; there is nowhere to fly to, so the first cell is plain text with a
+    // tooltip (the same detail block, whose position line says "no position yet")
+    // and the only press is the Details button, which opens that block in its
+    // window. The note - the altitude where one is known and the words that stand
+    // where the distance and the bearing would - is the Note column's text, or,
+    // with that column hidden, a second line under the first cell. With "On
+    // screen only" ticked there are no such rows: they are never on screen
+    // (heardRows above).
     if (!mapListOnScreenOnly_) {
         constexpr float kHeardRowDim = 0.6f;
         for (std::size_t i = 0; i < heard.size(); ++i) {
@@ -426,28 +491,50 @@ void AppWindow::drawTrackList(MapPage& page,
                     : id;
             const std::string note = cascade::gui::unplacedRowNote(
                 ht.t.altM, cascade::gui::detailTrackKind(ht.t.kind), tr);
+            tl::CellInput in;
+            in.label = label;
+            in.id = id;
+            in.note = note;
+            in.altM = ht.t.altM;
+            in.speedMps = ht.t.speedMps;
+            in.courseDeg = ht.t.courseDeg;
+            in.ageMs = ht.t.ageMs;   // no position: distance and bearing stay unknown (empty cells)
+            const cascade::core::access::ObjectKind objKind = tl::objectKindOfTrack(ht.t.kind);
             ImGui::TableNextRow();
             // After the placed rows' ids (their indexes are 0..tracks.size()-1).
             ImGui::PushID(static_cast<int>(tracks.size() + i));
             ImGui::PushStyleVar(ImGuiStyleVar_Alpha,
                                 ImGui::GetStyle().Alpha * pres.alpha * kHeardRowDim);
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(label.c_str());
-            if (cascade::gui::census::enabled()) {
-                cascade::gui::census::rect("tracklist:heardrow:" + id, ImGui::GetItemRectMin().x,
-                                           ImGui::GetItemRectMin().y, ImGui::GetItemRectMax().x,
-                                           ImGui::GetItemRectMax().y);
+            bool hovered = false;
+            for (std::size_t ci = 0; ci < cols.size(); ++ci) {
+                ImGui::TableNextColumn();
+                const tl::Column c = cols[ci];
+                const std::string text = tl::cellText(c, in, cascade::core::access::UnitSystem::Automatic, objKind);
+                if (cascade::gui::census::enabled()) { cascade::gui::census::note("tracklist:cell:" + id + ":" + tl::columnKey(c) + "=", text); }
+                if (ci == 0) {
+                    ImGui::TextUnformatted(text.c_str());
+                    if (cascade::gui::census::enabled()) {
+                        cascade::gui::census::rect("tracklist:heardrow:" + id, ImGui::GetItemRectMin().x,
+                                                   ImGui::GetItemRectMin().y, ImGui::GetItemRectMax().x,
+                                                   ImGui::GetItemRectMax().y);
+                    }
+                    hovered = hovered || ImGui::IsItemHovered();
+                    if (!noteShown) {
+                        ImGui::TextDisabled("%s", note.c_str());
+                        hovered = hovered || ImGui::IsItemHovered();
+                    }
+                } else if (c == tl::Column::Id || c == tl::Column::Note) {
+                    ImGui::TextDisabled("%s", text.c_str());
+                    hovered = hovered || ImGui::IsItemHovered();
+                } else {
+                    ImGui::TextUnformatted(text.c_str());
+                }
             }
-            bool hovered = ImGui::IsItemHovered();
-            ImGui::TextDisabled("%s", note.c_str());
-            hovered = hovered || ImGui::IsItemHovered();
             if (hovered) {
                 ImGui::BeginTooltip();
                 cascade::gui::drawTrackDetail(ht, &trackInfo_, receiverPositionKnown(), uiState_.rxLatDeg, uiState_.rxLonDeg);
                 ImGui::EndTooltip();
             }
-            ImGui::TableNextColumn();
-            ImGui::TextDisabled("%s", id.c_str());
             ImGui::TableNextColumn();
             if (ImGui::SmallButton(detailsLabel)) {
                 detailsTrackId_ = id;

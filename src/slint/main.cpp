@@ -409,6 +409,12 @@ int main(int argc, char** argv) {
         cascade::core::AppConfig half = duties.interfaceHalf();
         if (half.mapTrailStyle != style) { half.mapTrailStyle = style; (void)duties.saveInterfaceHalf(half); }
     });
+    // THE MAP LIST'S COLUMNS (0.99.118): the list's Columns menu saves mapListColumns in the interface half, the key the classic window shares; the
+    // layout is handed back from the half every tick (below), so what is on screen is always what was saved.
+    publisher.setListColumnsSink([&duties](const std::string& text) {
+        cascade::core::AppConfig half = duties.interfaceHalf();
+        if (half.mapListColumns != text) { half.mapListColumns = text; (void)duties.saveInterfaceHalf(half); }
+    });
     if (const char* pick = std::getenv("FOXSDR_FILE_PICK"); pick != nullptr && bounded.bounded()) { publisher.setFilePickSeam(pick); }
     // THE PLUGIN SETUP WALKTHROUGH (docs/setup-walkthrough.md): opened from a plugin's page or from Needed libraries. A bounded run checks at once and
     // opens no page and no folder (`state setup.opened` says which key asked).
@@ -3872,6 +3878,7 @@ int main(int argc, char** argv) {
         // as the classic window bounds them (map_compositor.hpp mapLookOf). The kit republishes the maps only when the look changed.
         publisher.setRadios(workspace.mask());
         publisher.setMapLook(foxsdr::slintmap::mapLookOf(duties.interfaceHalf().aircraftIconPx, duties.interfaceHalf().mapTrailWidthPx, duties.interfaceHalf().mapTrailStyle));
+        publisher.setListColumns(duties.interfaceHalf().mapListColumns);
         publisher.publish(state);
         signalBank.setSelectedRadio(workspace.selectedRadio());
         signalBank.publish(state);

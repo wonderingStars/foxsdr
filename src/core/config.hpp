@@ -838,6 +838,19 @@ struct AppConfig {
     // above rather than per page.
     bool mapListOnScreenOnly = false;
 
+    // THE MAP PAGE'S TARGET LIST COLUMNS (0.99.118): which columns the list
+    // shows and in what order, chosen in the list's Columns menu (both
+    // windows read and write this one key). The text is
+    // core/track_list_columns.hpp's: comma-separated column names left to
+    // right, a leading '-' for a column that is hidden ("callsign,id,
+    // altitude,-speed,..."). EMPTY MEANS THE DEFAULT (Callsign, ID, Note) -
+    // what an install that predates the key has, and what "Reset to default"
+    // saves. The loader sanitises it through parseLayout/formatLayout: an
+    // unknown name is kept (a newer build wrote it), a missing one comes back
+    // with its default tick, junk is dropped, and Callsign and ID are always
+    // shown. App-wide, like the switch above, and left alone by startupState.
+    std::string mapListColumns;
+
     // --- The ADS-B radar scope ------------------------------------------------
     // A plan-position indicator - the receiver at the centre, range rings and
     // bearing ticks around it, aircraft plotted at their true range and

@@ -22,6 +22,7 @@
 #include "core/plugin_setup.hpp"
 #include "core/plugin_ui_data.hpp"
 #include "core/utf8_text.hpp"
+#include "core/track_list_columns.hpp"
 #include "gui/track_metrics.hpp"
 #include "gui/track_photo_cache.hpp"
 #include "core/diag_log.hpp"
@@ -678,6 +679,21 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
     cascade::gui::sortTrackRows(rows, cascade::gui::trackSortKeyForMenuIndex(s.sortKey), s.sortAscending);
     std::vector<TableRow> listRows;
     s.listIds.clear();
+    // THE COLUMNS THE USER CHOSE (0.99.118, core/track_list_columns.hpp): the list's Columns menu, saved as AppConfig::mapListColumns and shared with the classic
+    // window. The default is the list as it always was (Callsign, ID, Note); every cell's text comes from cellText with the page's unit choice.
+    namespace tl = cascade::core::tracklist;
+    const std::vector<tl::Column> cols = tl::shownColumns(listLayout_);
+    const auto rowCells = [&](const tl::CellInput& in, int kind) {
+        std::vector<slint::SharedString> cells;
+        cells.reserve(cols.size());
+        for (tl::Column c : cols) {
+            const std::string text = tl::cellText(c, in, s.j.units, foxsdr::slintmapj::objectKindOf(kind));
+            sig += text;
+            sig += '|';
+            cells.push_back(ss(text));
+        }
+        return cells;
+    };
     for (const auto& row : rows) {
         const cascade::core::HostTrack& tr = *mine[row.source];
         TableRow t2{};
@@ -688,7 +704,17 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
             const bool legacy = s.j.units == cascade::core::access::UnitSystem::Automatic || s.j.units == cascade::core::access::UnitSystem::Metric;   // lane J: the unit choice
             note = (legacy ? fmt("%.0f km", row.distanceKm) : foxsdr::slintmapj::distanceText(s.j.units, static_cast<int>(tr.t.kind), row.distanceKm * 1000.0)) + " " + fmt("%03.0f", row.bearingDeg);
         }
-        t2.cells = model(std::vector<slint::SharedString>{ss(row.label), ss(row.id), ss(note)});
+        tl::CellInput in;
+        in.label = row.label;
+        in.id = row.id;
+        in.note = note;
+        in.altM = row.altM;
+        in.speedMps = row.speedMps;
+        in.courseDeg = row.courseDeg;
+        in.distanceKm = row.distanceKm;
+        in.bearingDeg = row.bearingDeg;
+        in.ageMs = row.ageMs;
+        t2.cells = model(rowCells(in, static_cast<int>(tr.t.kind)));
         t2.kind = RowKind::Cells;
         t2.tone = pg != nullptr && pg->selectedId == row.id ? RowTone::Key : RowTone::Normal;
         t2.band = (listRows.size() % 2u) == 1u;
@@ -700,7 +726,15 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
     for (const cascade::core::HostTrack& tr : kit_.unplacedTracks()) {
         if (tr.plugin != p.plugin || !cascade::core::trackPresentation(tr.t).visible) { continue; }
         TableRow t2{};
-        t2.cells = model(std::vector<slint::SharedString>{ss(tr.t.label[0] != '\0' ? std::string(tr.t.label) : std::string(tr.t.id)), ss(tr.t.id), ss(cascade::gui::unplacedRowNote(tr.t.altM, kindOf(tr.t.kind), cascade::i18n::tr))});
+        tl::CellInput in;
+        in.label = tr.t.label[0] != '\0' ? std::string(tr.t.label) : std::string(tr.t.id);
+        in.id = tr.t.id;
+        in.note = cascade::gui::unplacedRowNote(tr.t.altM, kindOf(tr.t.kind), cascade::i18n::tr);
+        in.altM = tr.t.altM;
+        in.speedMps = tr.t.speedMps;
+        in.courseDeg = tr.t.courseDeg;
+        in.ageMs = tr.t.ageMs;   // no position: distance and bearing stay unknown (empty cells)
+        t2.cells = model(rowCells(in, static_cast<int>(tr.t.kind)));
         t2.kind = RowKind::Cells;
         t2.tone = RowTone::Muted;
         t2.band = (listRows.size() % 2u) == 1u;
@@ -710,9 +744,52 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
         listRows.push_back(std::move(t2));
     }
     m.targets = model(std::move(targets));
-    m.list_columns = model(std::vector<slint::SharedString>{ss(cascade::i18n::tr("Callsign")), ss(cascade::i18n::tr("ID")), ss(cascade::i18n::tr("Note"))});
+    {
+        // The headings and widths follow the chosen columns: a fixed width for each short column, the LAST shown column takes what is left (0), so a
+        // narrow list never leaves a blank strip at its right edge whichever column is last.
+        std::vector<slint::SharedString> heads;
+        std::vector<float> widths;
+        s.listShown.clear();
+        for (tl::Column c : cols) {
+            s.listShown += (s.listShown.empty() ? "" : ",");
+            s.listShown += tl::columnKey(c);
+            heads.push_back(ss(cascade::i18n::tr(tl::columnHeading(c))));
+            switch (c) {
+                case tl::Column::Callsign: widths.push_back(90.f); break;
+                case tl::Column::Id: widths.push_back(80.f); break;
+                case tl::Column::Altitude: case tl::Column::Distance: widths.push_back(72.f); break;
+                case tl::Column::Speed: widths.push_back(62.f); break;
+                case tl::Column::Course: case tl::Column::Bearing: case tl::Column::Seen: widths.push_back(56.f); break;
+                case tl::Column::Note: widths.push_back(0.f); break;
+            }
+        }
+        // THE LIST IS AT LEAST AS WIDE AS ITS COLUMNS NEED (each at its width, Note at 70 px, and 16 px for the edges and the scroll bar): the
+        // default (90 + 80 + 70 + 16 = 256) stays inside the 260 px the list has always opened at, and more columns widen it rather than
+        // squeezing the last one to "...". The divider can still hide the list.
+        float minW = 16.f;
+        for (std::size_t i = 0; i < widths.size(); ++i) { minW += widths[i] > 0.f ? widths[i] : 70.f; }
+        m.list_min_w = minW;
+        if (!widths.empty()) { widths.back() = 0.f; }
+        m.list_columns = model(std::move(heads));
+        m.list_widths = model(std::move(widths));
+        // THE COLUMNS MENU: one row per column, in the list's order, with its tick and whether it can move.
+        std::vector<::MapColumnChoice> choices;
+        for (const tl::Entry& e : listLayout_.entries) {
+            ::MapColumnChoice ch{};
+            ch.key = ss(tl::columnKey(e.col));
+            ch.label = ss(cascade::i18n::tr(tl::columnHeading(e.col)));
+            ch.shown = e.shown || tl::columnLocked(e.col);
+            ch.locked = tl::columnLocked(e.col);
+            ch.can_up = tl::canMoveUp(listLayout_, e.col);
+            ch.can_down = tl::canMoveDown(listLayout_, e.col);
+            choices.push_back(ch);
+        }
+        m.col_choices = model(std::move(choices));
+        m.cols_open = s.colsOpen;
+        m.cols_default = tl::isDefault(listLayout_);
+        sig += "COLS" + tl::formatLayout(listLayout_) + (s.colsOpen ? "o" : "c");
+    }
     m.list_rows = model(std::move(listRows));
-    m.list_widths = model(std::vector<float>{90.f, 80.f, 0.f});
     m.count_text = ss(countText(rows.size(), placed, unplaced));
     std::vector<LegendRow> legend;
     // THE KEY LADDERS (window gaps lane 4, audit U4; the classic's drawLadder): ORBITAL ALTITUDE for the satellites on the map, ALTITUDE for the aircraft coloured by it, the highest band at the top;

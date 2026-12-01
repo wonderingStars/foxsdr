@@ -1,0 +1,48 @@
+#! frames=1100 bank=1 sections=2:1 plugins=adsb-decoder open=module:adsb-decoder-1.9.1-abi3-win-x64.dll iqfile=adsb-decoder.wav centre=1090000000 mode=RAW bandwidth=2400000 size=1600x1000 restart=map-list-columns-2.txt
+# map-list-columns (0.99.118; the owner 2026-12-01: "on the ADS-B airplane plugin we need it so you can customize the columns"): the map page's target list
+# gets a Columns key. Its menu ticks each column (Callsign and ID cannot be unticked), moves it up or down, and resets to the default; every change is saved
+# at once in the interface half's mapListColumns (core/track_list_columns.hpp). This run: the default list, Altitude and Speed ticked, Note unticked, Speed
+# moved above Altitude and ID above Callsign, read back as state mapj.columns and as the saved text; the second start (restart/map-list-columns-2.txt) on
+# the same profile must come up with the same columns, then Reset to default.
+120 state kit.plugins == 1
++1 click "START"
++60 state decodersRunning >= 1
++300 state kit.tracks >= 1
++1 click "DECODE"
++4 state bank == 1
++1 click "ADS-B map"
++30 state kit.mapPages >= 1
+# the default: the list as it always was
++1 state mapj.columns == "callsign,id,note"
++1 state mapj.listShown == "callsign,id,note"
++1 state mapj.columnsSaved == default
++1 click "Columns"
+# the Sort key reads "Callsign" (the default order) and comes first in the window, so the menu's tick is the second "Callsign"
++5 expect "Callsign"#2 checked equals "true"
++1 expect "Callsign"#2 enabled equals "false"
++1 expect "ID" enabled equals "false"
++1 expect "Altitude" enabled equals "true"
++1 expect "Altitude" checked equals "false"
++1 expect "Reset to default" enabled equals "false"
++1 click "Altitude"
++10 state mapj.columns == "callsign,id,altitude,note"
++3 state mapj.listShown == "callsign,id,altitude,note"
++1 click "Speed"
++10 state mapj.columns == "callsign,id,altitude,speed,note"
++1 click "Note"
++10 state mapj.columns == "callsign,id,altitude,speed"
++1 click "Move Speed up"
++10 state mapj.columns == "callsign,id,speed,altitude"
++1 click "Move ID up"
++10 state mapj.columns == "id,callsign,speed,altitude"
++3 state mapj.listShown == "id,callsign,speed,altitude"
++1 expect "Move ID up" enabled equals "false"
++1 expect "Reset to default" enabled equals "true"
+# saved at once, in the host's half of the settings, as the text the classic window reads too
++1 state mapj.columnsSaved == "id,callsign,speed,altitude,-course,-distance,-bearing,-seen,-note"
++1 state cfg.mapListColumns == "id,callsign,speed,altitude,-course,-distance,-bearing,-seen,-note"
++5 shot "map-list-columns-menu.png"
++1 click "Columns"
++10 shot "map-list-columns-chosen.png"
+# the half is sent to the engine after its coalescing gap; the engine writes the file at exit
++90 state mapj.columns == "id,callsign,speed,altitude"
