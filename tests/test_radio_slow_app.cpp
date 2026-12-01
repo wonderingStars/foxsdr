@@ -301,6 +301,21 @@ struct AppWindowTestAccess {
     static double radioCentre(AppWindow& a) {
         return passseam::read<double>(eng(a), [&] { return eng(a).rx().pipeline_.activeSource().centerFrequencyHz(); });
     }
+    // What the radio itself was told (the source's own figure), and an up-converter and a crystal correction put on the view as the Source section would.
+    static double toldCentre(AppWindow& a) {
+        return passseam::read<double>(eng(a), [&] { return eng(a).rx().pipeline_.rawSource().centerFrequencyHz(); });
+    }
+    static void setConverterAndPpm(AppWindow& a, double loHz, double ppm) {
+        passseam::on(eng(a), [&] {
+            cascade::core::ConverterSetting s;
+            if (loHz > 0.0) {
+                s.mode = cascade::core::ConverterMode::Up;
+                s.loHz = loHz;
+            }
+            eng(a).rx().pipeline_.setConverter(s);
+            eng(a).rx().pipeline_.setSoftwarePpm(ppm);
+        });
+    }
     static bool openingSlot(AppWindow& a, int radio) {
         return passseam::read<bool>(eng(a), [&] {
             const auto& r = eng(a).receivers_[static_cast<std::size_t>(radio - 1)];
@@ -635,6 +650,25 @@ void sdrPlayLateAutoGainCase(AppWindow& app, fakesdrplay::FakeSdrPlayApi& fake, 
     CHECK(std::fabs(Access::shownGain(app, stage) - (-40.0)) < 0.6);
 }
 
+// THE LANE'S RETUNE THROUGH THE CONVERTER AND THE CRYSTAL CORRECTION. The worker calls the radio itself, so the figure is worked out before (Pipeline::planTune)
+// and the view's record made after (finishTune): the radio is told the converted, corrected frequency, and the view reads the air frequency back exactly.
+void sdrPlayConverterCase(AppWindow& app) {
+    std::printf("  a retune on the lane with an up-converter and a crystal correction\n");
+    CHECK(settled(app, 10000));
+    Access::setConverterAndPpm(app, 125.0e6, 50.0);
+    Access::retune(app, 7.0e6);
+    CHECK(settled(app, 10000));
+    const double told = Access::toldCentre(app);
+    const double air = Access::radioCentre(app);
+    const double wanted = cascade::core::ppmRequestHz(125.0e6 + 7.0e6, 50.0);
+    std::printf("    air 7.000000 MHz: the radio told %.0f Hz (wanted %.0f), read back %.3f Hz\n", told, wanted, air);
+    CHECK(std::fabs(told - wanted) < 0.5);
+    CHECK(std::fabs(air - 7.0e6) < 0.05);  // (without the view's record of this tune the readback is a fraction of a hertz out)
+    Access::setConverterAndPpm(app, 0.0, 0.0);
+    Access::retune(app, 104.0e6);
+    CHECK(settled(app, 10000));
+}
+
 // THE PATH THAT SHIPS, left while a call is inside it: another source chosen with an SDRplay setting still on the lane. The pass waits only what the radio's stop
 // is allowed (the driver's own bound on its lock), the radio is not destroyed under the call, and it opens again afterwards. (The service here answers inside the
 // driver's own one-second wait. A stop that finds a control the service has NOT answered gives it up and the process's SDRplay session with it: that is the
@@ -903,6 +937,7 @@ int main() {
         std::this_thread::sleep_for(Ms(300));
         sdrPlayAskedCases(app, fake, stage);
         sdrPlayLateAutoGainCase(app, fake, stage);
+        sdrPlayConverterCase(app);
         sdrPlayLeftCases(app, fake, stage);
         otherRadioCases(app);
 
