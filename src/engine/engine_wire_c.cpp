@@ -661,6 +661,9 @@ void Engine::pumpWireC() {
                 const FoxCommandResult r = applyCommand(cmd);
                 return (r.status == FOXAPI_OK || r.status == FOXAPI_NO_CHANGE) ? std::string() : std::string(r.message);
             };
+            // THE AI ASSISTANT AND THE TRANSMITTER (lane E20): whether its changes may be made now, and what it tuned (the TRANSMIT page names it).
+            h.assistantRefusal = [this]() { return std::string(assistantChangeRefusal()); };
+            h.assistantTuned = [this](int radio, double hz) { noteAssistantTune(radio, hz); };
             s.servers.setHooks(std::move(h));
             s.serversSig = s.servers.signature();   // the signature of the servers before any setting is applied: only a first pass that CHANGES it (a saved switch that starts a server) is news
         }

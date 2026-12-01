@@ -26,6 +26,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -424,6 +425,8 @@ void Engine::buildApiListsTxPlugin(ApiListBlock& b) {
     // Why the window last closed, when it did not close by the operator's own OFF (the page letters it in amber).
     put("tx.plugin.reason", (!armed && txArming_.lastReason() != "you pressed OFF") ? txArming_.lastReason() : std::string());
     put("tx.plugin.dataFlat", txDataFlat_ ? "1" : "0");
+    // (lane E20; not a plugin's fact, but the same page's and LOCAL like the rest: the frequency it will transmit on, in whole hertz, when the AI assistant set it)
+    put("tx.assistant.hz", assistantTxHz_ > 0.0 ? std::to_string(static_cast<long long>(std::llround(assistantTxHz_))) : std::string());
     refreshApiPluginKeys();
     const std::vector<cc::LoadedPlugin>& plugins = pluginHost_.plugins();
     for (std::size_t i = 0; i < plugins.size() && i < apiPluginKeys_.size(); ++i) {

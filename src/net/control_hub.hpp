@@ -11,6 +11,11 @@
 // own pass applies it through its ordinary tuning commands, so every check the window's own tuning meets applies as well. At most ten tune or mode requests a second are accepted (a token
 // bucket); the queue holds only the latest of each kind, so a flood cannot grow anything.
 //
+// WHO ASKED, AND TRANSMIT (lane E20, 2026-11-30). With SPLIT off the transmitter follows the receiver's dial until key-down, so a tune chooses the next transmit
+// frequency. The AI assistant's requests (the MCP server) are therefore refused while anything of transmit is open (core/tx_program_guard.hpp): the engine's pass
+// says so here (publishAssistantRefusal), the MCP server asks before it takes a request, and the pass asks again before it applies one. Each request carries its
+// asker. The WebSocket / SSE interface's requests say HubOrigin::Program and are NOT held back by this.
+//
 // THREADS. publish*() and take*() are the engine's pass; every other member is called from client threads. One mutex, held for copies only.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
@@ -24,6 +29,8 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+#include "core/tx_program_guard.hpp"
 
 namespace cascade::net {
 
@@ -49,6 +56,10 @@ struct HubResult {
     std::string error;   // a plain sentence when !ok
 };
 
+// WHO ASKED. The assistant's requests (the MCP server) are held back while transmit is open (core/tx_program_guard.hpp). A request that does not say is the
+// assistant's: the held-back kind is the default, so a new caller is guarded until somebody decides otherwise.
+enum class HubOrigin { Assistant, Program };
+
 inline constexpr double kHubMinTuneHz = 1000.0;
 inline constexpr double kHubMaxTuneHz = 7.2e9;
 inline constexpr std::size_t kHubMaxDecodes = 200;       // kept and asked for at most
@@ -65,8 +76,10 @@ public:
     void publishStatus(const HubStatus& s);
     void publishBookmarks(std::vector<HubBookmark> b);                // cut to kHubMaxBookmarks, every text cleaned and cut
     void addDecode(double unixSeconds, double freqHz, const std::string& decoder, const std::string& text);   // never called for a private plugin
-    std::optional<double> takeTune();
-    std::optional<std::string> takeMode();
+    std::optional<double> takeTune(HubOrigin* from = nullptr);
+    std::optional<std::string> takeMode(HubOrigin* from = nullptr);
+    // Why the assistant may not change the receiver now ("" = it may). Said by every control pass; never said = refused.
+    void publishAssistantRefusal(const std::string& why);
 
     // ---- client threads ----
     HubStatus status() const;
@@ -74,8 +87,9 @@ public:
     std::vector<HubDecode> recentDecodes(std::size_t maxCount) const;    // oldest first, at most kHubMaxDecodes
     std::vector<HubDecode> decodesSince(std::uint64_t& cursor, std::size_t maxCount) const;   // the lines newer than `cursor` (which is moved to the newest returned)
     std::uint64_t newestSeq() const;
-    HubResult requestTune(double hz);
-    HubResult requestMode(const std::string& modeName);
+    HubResult requestTune(double hz, HubOrigin from = HubOrigin::Assistant);
+    HubResult requestMode(const std::string& modeName, HubOrigin from = HubOrigin::Assistant);
+    std::string assistantRefusal() const;
 
     // for the tests: a clock for the rate limiter
     void setClock(Clock::time_point (*now)()) { now_ = now; }
@@ -100,6 +114,8 @@ private:
     std::uint64_t nextSeq_ = 1;
     std::optional<double> tune_;
     std::optional<std::string> mode_;
+    HubOrigin tuneFrom_ = HubOrigin::Assistant, modeFrom_ = HubOrigin::Assistant;
+    std::string assistantRefusal_ = cascade::core::kTxProgramUnknownRefusal;
     double tokens_ = 20.0;
     Clock::time_point last_{};
     bool started_ = false;

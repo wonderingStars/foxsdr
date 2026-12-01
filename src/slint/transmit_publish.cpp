@@ -138,6 +138,8 @@ struct TransmitPublisher::Impl {
         o.split = m.split;
         o.split_enabled = m.split_enabled;
         o.following_note = ss(m.following_note);
+        o.assistant_line = ss(m.assistant_line);
+        o.armed_frequency_line = ss(m.armed_frequency_line);
         o.mode = m.mode;
         o.modes_enabled = m.modes_enabled;
         std::vector<::TxChoice> modes;
@@ -187,7 +189,7 @@ struct TransmitPublisher::Impl {
         auto add = [&s](const std::string& v) { s += v; s += '\x1f'; };
         auto num = [&add](double v) { char b[32]; std::snprintf(b, sizeof(b), "%.6g", v); add(b); };
         add(m.address); num(m.address_enabled); num(m.have); num(m.open_enabled); num(m.close_enabled); add(m.open_tooltip); add(m.radio_line); num(static_cast<int>(m.radio_tone));
-        add(m.frequency); num(m.frequency_enabled); num(m.split); num(m.split_enabled); add(m.following_note); num(m.mode); num(m.modes_enabled);
+        add(m.frequency); num(m.frequency_enabled); num(m.split); num(m.split_enabled); add(m.following_note); add(m.assistant_line); add(m.armed_frequency_line); num(m.mode); num(m.modes_enabled);
         num(m.power); add(m.power_text); num(m.power_enabled); add(m.power_note); num(m.input); num(m.inputs_enabled); num(m.tone_shown); add(m.tone_hz); num(m.tone_enabled); num(m.meter);
         add(m.lamp_word); num(static_cast<int>(m.lamp_tone)); num(m.on_air); num(m.latched); num(m.key_enabled); num(m.remote_armed); num(m.monitor); add(m.key_note); add(m.unkey_reason); add(m.error_line);
         num(m.armed); num(m.armed_minutes); add(m.armed_line); add(m.on_air_line); num(m.plugin_on_air); add(m.not_armed_line); add(m.refusal_line); add(m.reason_line); num(m.data_flat); add(m.licence);

@@ -460,6 +460,7 @@ struct S4bPublisher::Impl {
         }
         serverReadouts(v, tr("MCP"), "srv.mcp", mcpOn);
         v.push_back(rNote(tr("MCP offers five tools: status, bookmarks, recent decoded lines, tune and set mode. Nothing else can be done through it."), kDim));
+        v.push_back(rNote(tr("It cannot change what, where or whether FoxSDR transmits. While transmit is open, tune and set mode are refused too."), kDim));
         endNote(v, S);
     }
 

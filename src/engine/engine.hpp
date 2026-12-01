@@ -948,6 +948,24 @@ private:
     // Pushes the receiver's centre into the transmitter when SPLIT is off,
     // and nothing when it is on. Called once a frame.
     void followTransmitFrequency();
+    // THE AI ASSISTANT AND THE TRANSMITTER (lane E20, 2026-11-30; core/tx_program_guard.hpp). What of transmit is open or armed now, as one sentence the assistant is
+    // refused with; "" when its tune and set_mode may run. Control pass only.
+    const char* assistantChangeRefusal();   // (a fixed sentence: asked every pass, nothing allocates)
+    void noteAssistantTune(int radio, double hz);
+    // WHERE THE TRANSMIT FREQUENCY CAME FROM. The last tune of the assistant's that the engine made, until any other tuning command replaces it. When transmit
+    // goes from closed to open ("arm time") within kAssistantTuneFreshMs of it, and the transmit frequency is still that one, assistantTxHz_ says so
+    // (fact.tx.assistant.hz; the TRANSMIT page names it). Polled once a pass, after followTransmitFrequency.
+    static constexpr std::int64_t kAssistantTuneFreshMs = 60000;
+    struct AssistantTune {
+        bool valid = false;
+        double hz = 0.0;
+        std::uint32_t radio = 0;   // 1-based
+        std::int64_t atMs = 0;     // steady clock
+    };
+    AssistantTune assistantTune_;
+    std::int64_t txOpenedAtMs_ = 0;   // when transmit last went from closed to open (steady clock); 0 = it is closed
+    double assistantTxHz_ = 0.0;      // the frequency it will transmit on, when the assistant set it; else 0
+    void pollAssistantTxNote();
     // Moves decoded lines out of the runner into decoderLog_. Called from
     // drawUi unconditionally, because the runner's buffer is bounded and
     // draining only when the panel is visible would drop output silently.

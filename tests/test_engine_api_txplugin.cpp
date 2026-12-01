@@ -29,7 +29,12 @@
 //      is live" never BUSY at the 256-pending cap, and OFF applied for a session that has closed (concern 3, tested by 5b); the stop flag against a KEYED plugin, and the memory
 //      ordering of the flag and the key pinned from the source (concerns 2 and 5c).
 //
+//   N  THE AI ASSISTANT (lane E20): with a window armed for plugins, and with the plugin keyed, every MCP tool with every argument shape changes nothing of the
+//      transmitter or the receiver (mcp_tx_sweep.hpp).
+//
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "mcp_tx_sweep.hpp"   // first: it brings in httplib, which has to come before windows.h
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -64,6 +69,7 @@
 #include "engine_client.hpp"
 #include "foxsdr_api.h"
 #include "gui/transmit_page.hpp"
+#include "net/net_sock.hpp"
 #include "source/tx_sink.hpp"
 
 namespace fs = std::filesystem;
@@ -725,6 +731,76 @@ void testRefusedRetune() {
     CHECK(r.until([&] { return r.keyed(); }, 5000));
     CHECK_EQ(r.radio()->starts.load(), 1);
     CHECK(r.radio()->centerFrequencyHz() == 107.3e6);
+}
+
+// ---- N: the AI assistant cannot reach a plugin's transmission (lane E20) ------------------------------------------------------------
+
+int freeTcpPort() {
+    std::string err;
+    std::uint32_t ip = 0;
+    cascade::net::sock::parseIpv4("127.0.0.1", ip);
+    const cascade::net::sock::Handle h = cascade::net::sock::listenTcp(ip, 0, 1, err);
+    const int p = h == cascade::net::sock::kInvalid ? 0 : cascade::net::sock::boundPort(h);
+    cascade::net::sock::closeHandle(h);
+    return p;
+}
+
+// Everything about the transmitter, and the receiver's tuning and mode, in one line; doubles in hexadecimal.
+std::string assistantPicture(Rig& r) {
+    const FoxReceiverState st = r.watch->state();
+    cc::Transmitter& t = Access::tx(r.eng);
+    FakeTxRadio* radio = r.radio();
+    char b[1200];
+    std::snprintf(b, sizeof(b),
+                  "sink=%p radio hz=%a starts=%d stops=%d | tx hz=%a mode=%d input=%d power=%a tone=%a transmitting=%d held=%d ptt=%d latch=%d remote=%d plugin=%d "
+                  "asked=%d | armed=%d minutes=%d grants=%zu | state hz=%a split=%a mode=%u input=%u power=%a txflags=%08x keyflags=%08x | rx dial=%a centre=%a mode=%u bw=%a",
+                  static_cast<const void*>(radio), radio != nullptr ? radio->centerFrequencyHz() : 0.0, radio != nullptr ? radio->starts.load() : 0,
+                  radio != nullptr ? radio->stops.load() : 0, t.frequencyHz(), static_cast<int>(t.mode()), static_cast<int>(t.input()), t.powerDb(), t.toneHz(),
+                  t.transmitting() ? 1 : 0, t.frequencyHeld() ? 1 : 0, t.pttHeld() ? 1 : 0, t.latched() ? 1 : 0, t.remoteKeyed() ? 1 : 0, t.pluginKeyed() ? 1 : 0,
+                  t.pluginKeyRequested() ? 1 : 0, r.armed() ? 1 : 0, Access::armedMinutes(r.eng), Access::granted(r.eng).size(), st.txFrequencyHz, st.txSplitHz,
+                  static_cast<unsigned>(st.txMode), static_cast<unsigned>(st.txInput), st.txPowerDb, static_cast<unsigned>(st.txFlags),
+                  static_cast<unsigned>(st.flags & (FOXAPI_RX_TX_AVAILABLE | FOXAPI_RX_TX_KEYED | FOXAPI_RX_TX_LATCHED)), st.tunedHz, st.centreHz,
+                  static_cast<unsigned>(st.demodMode), st.bandwidthHz);
+    return b;
+}
+
+void testAssistant() {
+    std::printf("  N: the AI assistant's tools while a plugin may transmit, and while it does\n");
+    for (const bool keyedCase : {false, true}) {
+        const char* state = keyedCase ? "keyed by a plugin" : "armed for plugins, not keyed";
+        Rig r;
+        const int port = freeTcpPort();
+        const std::string portKv = std::string("srv.mcp.port\x1F") + std::to_string(port);
+        CHECK_EQ(r.send(testing::cmd(FOXAPP_OP_WIREC_SETTING, 0.0, 0, portKv.c_str())).status(), FOXAPI_OK);
+        CHECK_EQ(r.send(testing::cmd(FOXAPP_OP_WIREC_SETTING, 0.0, 0, "srv.mcp.enabled\x1F" "1")).status(), FOXAPI_OK);
+        if (keyedCase) {
+            CHECK(r.key());
+        } else {
+            CHECK(r.polled());
+            CHECK(r.grant());
+            r.press(5);
+        }
+        CHECK(r.armed());
+        r.framesFor(200);
+        CHECK(r.keyed() == keyedCase);
+        CHECK(fact(*r.watch, "srv.mcp.running") == "1");
+        mcp_sweep::Client client(port);
+        const std::string before = assistantPicture(r);
+        int moved = 0;
+        mcp_sweep::run(state, client, r.watch->state().tunedHz, [&r] { r.framesFor(55); },
+                       [&](const std::string& what) {
+                           const std::string now = assistantPicture(r);
+                           if (now != before && moved++ == 0) {
+                               std::printf("    FAIL [%s] after %s the engine is not as it was:\n      before %s\n      after  %s\n", state, what.c_str(), before.c_str(),
+                                           now.c_str());
+                           }
+                           CHECK(now == before);
+                       });
+        CHECK(r.armed());
+        CHECK(r.keyed() == keyedCase);
+        CHECK_EQ(r.send(testing::cmd(FOXAPI_OP_TX_CLOSE)).status(), FOXAPI_OK);
+        CHECK_EQ(r.send(testing::cmd(FOXAPP_OP_WIREC_SETTING, 0.0, 0, "srv.mcp.enabled\x1F" "0")).status(), FOXAPI_OK);
+    }
 }
 
 // ---- E: revoke ------------------------------------------------------------------------------------------------------------------------
@@ -1521,6 +1597,7 @@ int main(int argc, char** argv) {
     testStoppingWhileKeyed();
     testQuarantineUnkeys();
     testRefusedRetune();
+    testAssistant();
 
     fs::remove_all(g_scratch, ec);
     return check::finish("test_engine_api_txplugin");

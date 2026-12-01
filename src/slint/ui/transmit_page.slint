@@ -29,6 +29,8 @@ export struct TransmitPageModel {
     address: string, address-enabled: bool, have: bool, open-enabled: bool, close-enabled: bool, open-tip: string, radio-line: string, radio-err: bool,
     // the frequency
     frequency: string, frequency-enabled: bool, split: bool, split-enabled: bool, following-note: string,
+    // who set it (the AI assistant), and what will be used while the plugins are armed
+    assistant-line: string, armed-frequency-line: string,
     // the mode
     mode: int, modes-enabled: bool, modes: [TxChoice],
     // the power
@@ -410,6 +412,7 @@ export component TransmitPage inherits Rectangle {
                     clicked => { root.split-clicked(); } }
                 if root.model.following-note != "" : Text { text: root.model.following-note; color: Theme.dim; font-size: Theme.font-small; vertical-alignment: center; }
             }
+            if root.model.assistant-line != "" : NoteLine { text: root.model.assistant-line; tone: 1; }
 
             // --- the mode ----------------------------------------------------------
             HorizontalLayout { alignment: start;
@@ -481,6 +484,7 @@ export component TransmitPage inherits Rectangle {
                 Key { label: @tr("OFF"); min-w: 70px; clicked => { root.arm-clicked(0); } }
             }
             NoteLine { text: root.model.armed ? root.model.armed-line : root.model.not-armed-line; tone: root.model.armed ? (root.model.plugin-on-air ? 2 : 1) : 0; }
+            if root.model.armed-frequency-line != "" : NoteLine { text: root.model.armed-frequency-line; tone: root.model.assistant-line != "" ? 1 : 0; }
             if root.model.on-air-line != "" : NoteLine { text: root.model.on-air-line; tone: 2; }
             if root.model.refusal-line != "" : NoteLine { text: root.model.refusal-line; tone: 2; }
             if root.model.reason-line != "" : NoteLine { text: root.model.reason-line; tone: 1; }

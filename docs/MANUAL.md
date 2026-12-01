@@ -1561,6 +1561,16 @@ the program says "was imported as OFF; switch it on again yourself if you want i
 refused to a remote, web, TCI or CAT session, so a connection cannot switch another server on. No real TCI program has been connected to this server, so whether a particular logging or
 digital-mode program works with it is **not known**.
 
+### The MCP server (an AI assistant)
+
+**SYSTEM > Outputs > MCP server**, off by default, on this machine only. An AI assistant program can read the
+receiver's status, bookmarks and recent decoded lines, tune the receiver and change the demodulator mode. **It cannot
+change what, where or whether FoxSDR transmits:** it cannot key, arm or change any transmit setting, and while the
+TRANSMIT page is open, a transmit radio is open or opening, the plugins are armed, remote transmit is allowed or anything
+is keyed, it cannot tune or change the mode either (it is told why, and nothing changes). If it tuned in the minute
+before transmit was opened and the transmit frequency is still that one, the TRANSMIT page says the assistant set it
+(see [TRANSMITTING.md](TRANSMITTING.md)). It does not encrypt what it sends.
+
 **A KiwiSDR as a radio.** The engine can open a KiwiSDR receiver over the network as audio only, but no control in the
 window offers it, so it is not described further here.
 

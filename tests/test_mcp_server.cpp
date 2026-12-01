@@ -4,6 +4,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "net/mcp_server.hpp"
 #include "net/mcp_http.hpp"
+#include "core/tx_program_guard.hpp"
+#include "net/control_hub.hpp"
 
 #include <atomic>
 #include <cmath>
@@ -24,7 +26,14 @@ public:
     std::atomic<double> lastTune{0};
     std::string lastMode;
     bool throwOnStatus = false, tuneRefuses = false, hostile = false;
+    std::string refusal;                  // lane E20: what changeRefusal() answers ("" = a change may be made)
+    bool throwOnRefusal = false;
     int total() const { return statusCalls + tuneCalls + modeCalls + bookmarkCalls + decodeCalls; }
+
+    std::string changeRefusal() override {
+        if (throwOnRefusal) throw std::runtime_error("cannot tell");
+        return refusal;
+    }
 
     mcp::StatusInfo status() override {
         ++statusCalls;
@@ -93,6 +102,120 @@ static bool toolOk(const Out& o) { return o.j.contains("result") && o.j["result"
 static std::string slurp(const std::string& p) {
     std::ifstream in(p, std::ios::binary);
     return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+// ---- lane E20: the MCP server cannot reach transmit ---------------------------------------------------------------------------------------
+//
+// THE CLASSIFIED LIST. Every tool the server offers, what it asks of the engine, and whether it changes anything. A tool added later is not in this table, so this
+// test fails until somebody has classified it here - and a tool classified as anything but Read is refused while transmit is open, by what it IS, not by its name.
+struct PinnedTool {
+    const char* name;
+    mcp::Access access;
+    const char* engine;   // the engine command it issues
+};
+static const PinnedTool kPinned[] = {
+    {"get_status", mcp::Access::Read, "none: reads the control hub's copy of the receiver state"},
+    {"list_bookmarks", mcp::Access::Read, "none: reads the control hub's copy of the bookmarks"},
+    {"recent_decodes", mcp::Access::Read, "none: reads the control hub's copy of the decoded lines"},
+    {"tune", mcp::Access::Tune, "FOXAPI_OP_SET_FREQUENCY"},
+    {"set_mode", mcp::Access::Tune, "FOXAPI_OP_SET_MODE"},
+};
+
+static void testTransmitGuard() {
+    // the list is the pinned one, in order, each with its class
+    CHECK(mcp::tools().size() == sizeof(kPinned) / sizeof(kPinned[0]));
+    for (std::size_t i = 0; i < mcp::tools().size() && i < sizeof(kPinned) / sizeof(kPinned[0]); ++i) {
+        CHECK(std::string(mcp::tools()[i].name) == kPinned[i].name);
+        CHECK(mcp::tools()[i].access == kPinned[i].access);
+    }
+
+    mcp::Config c;
+    c.burst = 1e9;
+    c.perSecond = 1e9;
+    const std::vector<std::pair<std::string, json>> changing = {
+        {"tune", {{"frequency_hz", 435.0e6}}},
+        {"tune", {{"frequency_hz", 1000}}},
+        {"tune", {{"frequency_hz", 7.2e9}}},
+        {"set_mode", {{"mode", "NFM"}}},
+        {"set_mode", {{"mode", "RAW"}}},
+        // shapes the server would turn down anyway are turned down for transmit first: nothing of them reaches the host
+        {"tune", {{"frequency_hz", 435.0e6}, {"ptt", true}}},
+        {"tune", json::object()},
+        {"set_mode", {{"mode", "bogus"}}},
+    };
+    {
+        MockHost host;
+        host.refusal = "transmit is open: nothing was changed";
+        mcp::McpServer server(host, c);
+        int id = 100;
+        for (const auto& call : changing) {
+            const Out o = run(server, callReq(++id, call.first, call.second));
+            CHECK(toolIsError(o) && o.j["result"]["content"][0]["text"].get<std::string>().find("transmit is open: nothing was changed") != std::string::npos);
+        }
+        CHECK(host.tuneCalls == 0 && host.modeCalls == 0);
+        // the reading tools go on working
+        CHECK(toolOk(run(server, callReq(1, "get_status", json::object()))));
+        CHECK(toolOk(run(server, callReq(2, "list_bookmarks", json::object()))));
+        CHECK(toolOk(run(server, callReq(3, "recent_decodes", json::object()))));
+        // and when transmit is closed again, so do the changing ones
+        host.refusal.clear();
+        CHECK(toolOk(run(server, callReq(4, "tune", {{"frequency_hz", 100.0e6}}))));
+        CHECK(toolOk(run(server, callReq(5, "set_mode", {{"mode", "AM"}}))));
+        CHECK(host.tuneCalls == 1 && host.modeCalls == 1);
+    }
+    {
+        // a host that cannot say: refused, and the host is not asked to change anything
+        MockHost host;
+        host.throwOnRefusal = true;
+        mcp::McpServer server(host, c);
+        const Out o = run(server, callReq(1, "tune", {{"frequency_hz", 100.0e6}}));
+        CHECK(toolIsError(o) && host.tuneCalls == 0);
+        CHECK(toolIsError(run(server, callReq(2, "set_mode", {{"mode", "AM"}}))) && host.modeCalls == 0);
+    }
+    {
+        // what the assistant is told about itself
+        MockHost host;
+        mcp::McpServer server(host, c);
+        const Out d = run(server, req(1, "server/discover"));
+        CHECK(d.j["result"]["instructions"].get<std::string>().find("refused while transmit is open") != std::string::npos);
+        const Out l = run(server, req(2, "tools/list"));
+        for (const auto& t : l.j["result"]["tools"]) {
+            if (t["annotations"]["readOnlyHint"] == false) { CHECK(t["description"].get<std::string>().find("Refused while transmit is open") != std::string::npos); }
+        }
+    }
+    // THE HUB starts refusing: nobody has said that transmit is closed yet. It says what it was last told, and carries who asked.
+    {
+        namespace net = cascade::net;
+        net::ControlHub hub;
+        CHECK(hub.assistantRefusal() == cascade::core::kTxProgramUnknownRefusal);
+        hub.publishAssistantRefusal("");
+        CHECK(hub.assistantRefusal().empty());
+        hub.publishAssistantRefusal("closed for transmit");
+        CHECK(hub.assistantRefusal() == "closed for transmit");
+        net::HubOrigin from = net::HubOrigin::Program;
+        CHECK(hub.requestTune(100.0e6).ok);
+        CHECK(hub.takeTune(&from) == 100.0e6 && from == net::HubOrigin::Assistant);   // a caller that does not say is held to the assistant's rule
+        CHECK(hub.requestTune(101.0e6, net::HubOrigin::Program).ok);
+        CHECK(hub.takeTune(&from) == 101.0e6 && from == net::HubOrigin::Program);
+        CHECK(hub.requestMode("am").ok);
+        from = net::HubOrigin::Program;
+        CHECK(hub.takeMode(&from) == "AM" && from == net::HubOrigin::Assistant);
+        CHECK(hub.requestMode("am", net::HubOrigin::Program).ok);
+        CHECK(hub.takeMode(&from) == "AM" && from == net::HubOrigin::Program);
+    }
+    // THE RULE ITSELF: nothing open = no refusal; any one thing open = refused.
+    {
+        using cascade::core::TxProgramState;
+        using cascade::core::txProgramRefusal;
+        CHECK(std::string(txProgramRefusal(TxProgramState{})).empty());
+        bool TxProgramState::*const each[] = {&TxProgramState::pageOpen,    &TxProgramState::openPending,   &TxProgramState::radioOpen,
+                                              &TxProgramState::pluginArmed, &TxProgramState::remoteAllowed, &TxProgramState::keyed};
+        for (auto member : each) {
+            TxProgramState s;
+            s.*member = true;
+            CHECK(std::string(txProgramRefusal(s)) == cascade::core::kTxProgramRefusal);
+        }
+    }
 }
 
 static int realMain() {
@@ -588,6 +711,8 @@ static int realMain() {
         CHECK(srv.start("127.0.0.1", port) == mcp::ListenResult::Started);                               // restart on the same port
         srv.stop();
     }
+
+    testTransmitGuard();
 
     return testSummary("test_mcp_server");
 }

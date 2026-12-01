@@ -83,6 +83,10 @@ struct Hooks {
     std::function<std::string(int radio, double hz)> tune;
     // Sets a radio's demodulator mode through the engine's own mode command (name: one of the eight). "" = done, else the engine's sentence.
     std::function<std::string(int radio, const std::string& mode)> setMode;
+    // Why the AI assistant may not change the receiver now ("" = it may; core/tx_program_guard.hpp). A missing hook refuses everything the assistant asks.
+    std::function<std::string()> assistantRefusal;
+    // The engine made a tune the AI assistant asked for.
+    std::function<void(int radio, double hz)> assistantTuned;
     // The radio's state as the engine publishes it; false when the radio is not open.
     std::function<bool(int radio, cascade::net::HubStatus& out)> readStatus;
     // The saved bookmarks.
