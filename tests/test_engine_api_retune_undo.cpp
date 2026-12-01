@@ -11,6 +11,7 @@
 //   G7  a locked radio refuses GO BACK and keeps the offer
 //   G8  a move that is no command (the scanner's step, a plugin's own tune request) clears it
 //   G9  an open recording's lock holds GO BACK as it holds a typed retune, and keeps the offer
+//   G10 on a radio (not the generator) a retune the pacing HOLDS BACK is waited for: the offer survives it, and GO BACK restores
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <chrono>
@@ -26,6 +27,7 @@
 #include "core/wire_a_ops.hpp"
 #include "engine/engine.hpp"
 #include "engine/fox_engine_api.hpp"
+#include "engine_api_fake_radio.hpp"
 #include "engine_api_test_env.hpp"
 #include "engine_client.hpp"
 #include "foxsdr_api.h"
@@ -37,6 +39,13 @@ struct AppWindowTestAccess {
         Engine::RadioWork scope(e, slot);
         e.retuneSourceHz(centreHz);
     }
+    // The fake radio (engine_api_fake_radio.hpp): a REAL radio to the engine, so its retunes are paced, which the generator's are not.
+    static void installFakeRadio() {
+        Engine::testHooks_.makeDevice = &engine_api_test::makeFakeRadio;
+        Engine::testHooks_.nativeScan = &engine_api_test::fakeNativeScan;
+        Engine::testHooks_.soapyScan = &engine_api_test::noSoapyRadios;
+    }
+    static bool retuneHeld(Engine& e) { return e.receivers_[0]->retuneCoalescer_.hasPending(); }
 };
 }  // namespace cascade::gui
 using Access = cascade::gui::AppWindowTestAccess;
@@ -278,6 +287,51 @@ void testARecordingsLock() {
     CHECK(r.atTheTunedState());
 }
 
+void testAHeldRetune() {
+    std::printf("G10: a retune a radio's pacing holds back is waited for\n");
+    Access::installFakeRadio();
+    Rig r;
+    CHECK_EQ(r.status(FOXAPI_OP_SCAN_DEVICES), FOXAPI_OK);
+    bool selected = false;
+    for (int i = 0; i < 500 && !selected; ++i) {
+        selected = r.status(FOXAPI_OP_SELECT_SOURCE, 0.0, 0, engine_api_test::kFakeRadioId) == FOXAPI_OK;
+        if (!selected) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+    }
+    CHECK(selected);
+    for (int i = 0; i < 500 && (r.state().flags & FOXAPI_RX_DEVICE_OPEN) == 0u; ++i) {
+        r.pass(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK((r.state().flags & FOXAPI_RX_DEVICE_OPEN) != 0u);
+    r.tune();
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    // A typed retune and a preset in ONE pass: the first goes to the radio at once, the second is inside the pacing interval and is held.
+    FoxCommand both[2] = {testing::cmd(FOXAPI_OP_SET_FREQUENCY, 100.3e6), testing::cmd(FOXAPI_OP_PLUGIN_PRESET, 0.0, 0, "Page Probe B")};
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    FoxSubmitResult sr{};
+    sr.structSize = sizeof(sr);
+    CHECK(api()->submit(r.local->raw(), both, 2, &sr) >= 0);
+    CHECK_EQ(sr.status, FOXAPI_OK);
+    r.eng.controlPass();
+    CHECK(Access::retuneHeld(r.eng));   // or this case proves nothing
+    for (int i = 0; i < 30; ++i) {      // passes before the held tune lands and long after it
+        r.pass(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK(!Access::retuneHeld(r.eng));
+    CHECK_EQ(r.status(FOXAPI_OP_SET_VOLUME, 0.2), FOXAPI_OK);
+    CHECK(std::fabs(r.state().tunedHz - 446.0e6) < 1.0);
+    CHECK_EQ(r.offered(), std::string("Page Probe B"));
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    CHECK_EQ(r.goBack(), FOXAPI_OK);
+    for (int i = 0; i < 15; ++i) {
+        r.pass(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK_EQ(r.status(FOXAPI_OP_SET_VOLUME, 0.3), FOXAPI_OK);
+    CHECK(r.atTheTunedState());
+}
+
 void testAMoveThatIsNoCommand() {
     std::printf("G8: a move that is no command clears the offer\n");
     Rig r;
@@ -322,5 +376,6 @@ int main() {
     testLocked();
     testAMoveThatIsNoCommand();
     testARecordingsLock();
+    testAHeldRetune();
     return check::finish("test_engine_api_retune_undo");
 }
