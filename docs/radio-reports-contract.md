@@ -141,6 +141,7 @@ and that is counted.
 | `uch` | string | `stable beta` or `""` | no | `stable` | update channel setting |
 | `os` | string | 1 to 40 chars | yes | `Windows 10.0.22631` | OS and build, as the usage report |
 | `arch` | string | 1 to 8 chars | yes | `x64` | architecture |
+| `tuner` | string | `E4000` or `unidentified` | no | `unidentified` | RTL-SDR only, in releases after 0.99.117, and only where the built-in driver would not drive the dongle's tuner chip: `E4000` (identified, and left to the SoapySDR route the person has) or `unidentified` (no R820T, R828D or E4000 answered). Absent on every other failure. The application reads it off the driver's own sentence (`core/rtl_tuner_case.hpp`). UNLIKE every field above, a value outside the two is not refused: the Worker leaves the field out and takes the report. A receiver that does not know the field drops it; the chip's name is also in `reason` |
 
 A `radio_fail` message has `radioKey` in the envelope and `body.model` and `body.serial` agree with it (1.1).
 

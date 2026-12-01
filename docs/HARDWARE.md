@@ -132,6 +132,56 @@ The driver is an independent implementation written from the register-level
 behaviour of the RTL2832U and R82xx. librtlsdr is GPL-2.0 and is not linked or
 shipped; see `installer/THIRD-PARTY-LICENSES.txt` for the full position.
 
+### Which tuner chips are driven
+
+Every RTL-SDR has the same demodulator; what differs is the tuner chip in front
+of it. The driver asks which one is there when it opens the dongle.
+
+| Tuner on the dongle | FoxSDR's own driver |
+|---|---|
+| Rafael Micro R820T, R820T2, R828D (the RTL-SDR Blog V4 included) | drives it |
+| Elonics E4000 | drives it, **not yet tried on a real dongle** |
+| Anything else, the Fitipower FC0012 and FC0013 and the FCI FC2580 among them | does not drive it, and cannot say which chip it is |
+
+**The E4000** support is written from Elonics' own datasheet ("E4000 Datasheet
+4v0", S-E4000-DS001) and nothing else; it is proved against a fake of the chip's
+registers, **not** on hardware. It also assumes that the dongle clocks the tuner
+from its 28.8 MHz crystal and wires it to address 0xC8. If you have one, a report
+either way is useful. What you get:
+
+- **64 to 1700 MHz, except 975 to 1300 MHz**, which the chip's oscillator cannot
+  reach as the datasheet specifies it. That gap includes 1090 MHz (ADS-B).
+- Gains **TUNER** (-1 to 42 dB: the LNA and mixer together), **LNA** (-5 to
+  30 dB), **MIXER** (4 or 12 dB) and **IF** (3 to 56 dB).
+- **No automatic gain** (the Source section says "Auto gain: not supported"): the
+  datasheet gives no values for the two thresholds its own automatic loop needs.
+- No direct sampling.
+
+**Which driver an E4000 gets.** Because the support is untested, it never takes a
+radio away from SoapySDR: if you reach the dongle through a SoapySDR row in the
+Source list, or your saved settings name it through SoapySDR, SoapySDR goes on
+driving it. Pick the dongle's **"(native)"** row to use FoxSDR's own driver; with
+no SoapySDR installed that is the row you have.
+
+**A tuner FoxSDR cannot identify** is not probed further: no datasheet and no
+lawfully licensed reference for the FC0012, FC0013 or FC2580 was found, and the
+code that drives them elsewhere is GPL, which this driver is not written from.
+The error says so and the log carries the dongle's USB manufacturer and product
+strings. Two routes use such a dongle through other software, which FoxSDR does
+not install. Neither has been tried here with one of these tuners:
+
+- **rtl_tcp.** Run the `rtl_tcp` program on the computer the dongle is plugged
+  into (it comes with the RTL-SDR software; radioconda includes `rtl_tcp.exe`).
+  In the Source section's **Source** list pick **rtl_tcp server (network)**,
+  leave the **rtl_tcp host and port** box at `127.0.0.1:1234` for a server on
+  the same computer, and press **Open**. See
+  [The rtl_tcp network source](#the-rtl_tcp-network-source).
+- **SoapySDR.** With PothosSDR or radioconda installed, their RTL-SDR module
+  gives the dongle a second row in the **Source** list, without "(native)". Pick
+  that row: FoxSDR tries its own driver first and, finding a tuner it does not
+  drive, opens the dongle through SoapySDR. A saved SoapySDR choice does the same
+  at start-up.
+
 ## The native HackRF driver
 
 FoxSDR talks to a HackRF One directly — its own USB transport, its own reader

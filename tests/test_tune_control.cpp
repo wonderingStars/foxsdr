@@ -1401,8 +1401,8 @@ int main() {
     // THE ONE ERROR THE PREFER-NATIVE OPEN FALLS BACK ON, pinned to the
     // sentence RtlSdrSource actually produces.
     //
-    // A dongle with an E4000 or FC0012/13 tuner is not one the native driver
-    // supports, and a user on one was reaching it perfectly well through
+    // A dongle whose tuner the native driver cannot identify (or an E4000 with
+    // a SoapySDR route) is not one it opens, and a user was reaching it through
     // SoapySDR before 0.91.0. The fallback is what stops the prefer-native
     // rule taking their radio away - and it is matched on a SUBSTRING of the
     // driver's message, so this check is what stops a re-wording from

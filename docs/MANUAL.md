@@ -67,9 +67,11 @@ are still moving. What is in the current build:
   A saved SoapySDR RTL-SDR, HackRF, Airspy, Airspy HF+, HydraSDR
   (`driver=hydrasdr`), SDRplay, Mirics
   (`driver=miri`) or RX888 (`driver=sddc`) is OPENED NATIVELY on
-  the next launch without being asked, and the log says so; a dongle whose
-  tuner the native driver does not support (E4000, FC0012/13) falls back to the
-  SoapySDR path and says why. An RSP1, RSP1A or RSP2 is a Mirics chip that can
+  the next launch without being asked, and the log says so; an RTL-SDR whose
+  tuner the native driver cannot identify falls back to the SoapySDR path and
+  says why, and so does one with an Elonics E4000, whose native support has not
+  been tried on hardware
+  ([which tuner chips are driven](HARDWARE.md#which-tuner-chips-are-driven)). An RSP1, RSP1A or RSP2 is a Mirics chip that can
   be reached four ways, and since 0.99.61 the SoapySDR ones do not go round the
   SDRplay API: once the SDRplay connection has been lost in a session, no
   SoapySDR `sdrplay` or Mirics row is offered and a saved setup that names one

@@ -302,7 +302,7 @@ struct AppConfig {
     // (gui::preferNativeFor) reads the saved SOAPY args to learn which driver
     // and which serial a config meant, opens the native driver instead, and
     // must still have those Soapy args to fall back to when the native driver
-    // refuses the tuner (an E4000 or FC0012/13 dongle). One shared field
+    // refuses the tuner (one it cannot identify, or an E4000 it leaves to SoapySDR). One shared field
     // would be overwritten by whichever family opened last, and the fallback
     // would have nothing left to fall back to.
     std::string nativeArgs;

@@ -76,7 +76,7 @@ struct DeviceOpenResult {
     // THE SOAPY ARGS THE PREFER-NATIVE DECISION WAS MADE FROM, carried
     // along so the worker can fall back to them. Empty for an open the
     // user asked for directly. See launchDeviceOpen: a dongle whose tuner
-    // the native driver does not support (E4000, FC0012/13) must still
+    // the native driver will not drive (unidentified, or an untried E4000) must still
     // open the way it always did, and by the time that is known the
     // worker is the only thing still holding the request.
     std::string fallbackSoapyArgs;

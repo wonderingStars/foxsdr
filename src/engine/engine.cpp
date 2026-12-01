@@ -2490,8 +2490,8 @@ void Engine::launchDeviceOpen(DeviceOpenResult r, const std::string& busyLabel) 
             r.cancelled = r.openCancel && r.openCancel->load();
             r.error = dev->lastError();
             // THE ONE FALLBACK, and it is a real dongle rather than a
-            // hypothetical: an E4000 or FC0012/13 tuner, which the native
-            // RTL-SDR driver does not support and says so in as many words
+            // hypothetical: a tuner the native RTL-SDR driver cannot identify,
+            // or an E4000 it leaves to this route; it says so in as many words
             // (gui::nativeOpenShouldFallBack matches that sentence). A user
             // on one of those was reaching their radio perfectly well through
             // SoapySDR before this release, and the prefer-native rule must
