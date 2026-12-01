@@ -31,6 +31,7 @@ namespace cascade::engine {
 inline bool isRadioScopedOp(std::uint32_t op) {
     switch (op) {
         // the receiver: run, tuning, demodulator, audio, display
+        case FOXAPP_OP_UNATTENDED_SELECT:   // vehicle mode's watchdog opens a radio's own source again (it is SELECT_SOURCE)
         case FOXAPI_OP_RUN:
         case FOXAPI_OP_SET_CENTRE:
         case FOXAPI_OP_SET_FREQUENCY:

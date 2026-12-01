@@ -1,0 +1,10 @@
+#! frames=300 args=--vehicle FOXSDR_SLINT_MENU=0:0
+# vehicle-mode, THE SECOND START on the same profile, as Windows starts it (--vehicle): the acceptance has survived the restart, so there is no notice and no question;
+# the vehicle screen is up by itself with receive running and held to receive only.
+90 state fact.receiveOnly == 1
+state running == 1
+expect "LEAVE VEHICLE MODE" enabled equals "true"
+expect "STOP RECEIVE" enabled equals "true"
++1 shot "vehicle-7-start-with-windows-restart.png"
++1 press "LEAVE VEHICLE MODE"
++30 state fact.receiveOnly == 0

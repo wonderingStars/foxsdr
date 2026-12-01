@@ -1,0 +1,62 @@
+#! frames=900 size=1024x640 config=vehicle-config.json restart=vehicle-mode-restart.txt FOXSDR_SLINT_MENU=60:660 FOXSDR_CI_NULL_AUDIO=1
+# vehicle-mode (CV1c), the first start on a fresh profile: the notice and its tick, the vehicle screen at the smallest window, receive only, night red,
+# STOP / START RECEIVE, the keys the mode swallows, leaving and coming back. No radio: the signal generator. The sound is at volume 0 and muted.
+10 state volume == 0
+# the receiver's mute is not a key of the settings file for the first radio: it is pressed here, first, and read back
++1 key m
++10 state muted == 1
+state fact.receiveOnly == 0
+# the App menu's "Vehicle mode..." is activated at tick 60 (FOXSDR_SLINT_MENU)
+75 expect "START VEHICLE MODE" enabled equals "false"
+expect "I understand." checked equals "false"
+state fact.receiveOnly == 0
++1 shot "vehicle-1-notice.png"
+# a click on the dead START does nothing
++1 press "START VEHICLE MODE"
++10 state fact.receiveOnly == 0
+expect "START VEHICLE MODE" enabled equals "false"
++1 press "I understand."
++5 expect "I understand." checked equals "true"
+expect "START VEHICLE MODE" enabled equals "true"
++1 press "START VEHICLE MODE"
++60 state fact.receiveOnly == 1
+state running == 1
+# THE WHOLE SCREEN: the window was 1024 x 640; in the mode its last key ends beyond that (the machine's screen is wider). That the keys fit 1024 x 640 is test_slint_vehicle's.
+expect "LEAVE VEHICLE MODE" right > "1024"
+expect "STOP RECEIVE" height >= "72"
+expect "ZOOM IN" height >= "72"
+expect "START WITH WINDOWS" enabled equals "true"
++1 shot "vehicle-2-day-red-on.png"
++1 press "DAY COLOURS"
++10 shot "vehicle-3-day.png"
++1 press "NIGHT RED"
++10 expect "DAY COLOURS" enabled equals "true"
+# STOP RECEIVE stays stopped
++1 press "STOP RECEIVE"
++20 state running == 0
++120 state running == 0
+expect "START RECEIVE" enabled equals "true"
++1 shot "vehicle-4-stopped.png"
++1 press "START RECEIVE"
++30 state running == 1
+# the Start / Stop shortcut is the vehicle screen's own
++1 key ctrl+f2
++20 state running == 0
++1 key ctrl+f2
++30 state running == 1
+# a shortcut that works something under the screen is swallowed: Ctrl+F is the desk's "Mode: NFM", and the mode does not move
+state mode == "WFM"
++1 key ctrl+f
++15 state mode == "WFM"
++1 press "ZOOM IN"
++1 press "ZOOM OUT"
++1 press "CENTRE"
++1 press "START WITH WINDOWS"
++10 shot "vehicle-5-start-with-windows.png"
++1 press "LEAVE VEHICLE MODE"
++30 state fact.receiveOnly == 0
+state running == 1
++1 shot "vehicle-6-left.png"
+# the same key on the desk does move the mode, so the press above was swallowed and not lost
++1 key ctrl+f
++15 state mode == "NFM"

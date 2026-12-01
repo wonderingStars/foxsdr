@@ -1128,6 +1128,27 @@ void receiverOps(AppWindow& a) {
         CHECK(on.applied[0] == 1.0);
         CHECK(refused(A::apply(a, ints(FOXAPP_OP_TX_DATA_FLAT, 2)), FOXAPI_OUT_OF_RANGE));
     }
+    // VEHICLE MODE (CV1c). The hold's effect on the keys through sessions is tests/test_engine_api_receive_only.cpp's; here the op's own answers, and TX_OPEN under it.
+    covering(FOXAPP_OP_RECEIVE_ONLY);
+    {
+        CHECK(refused(A::apply(a, ints(FOXAPP_OP_RECEIVE_ONLY, 0)), FOXAPI_NO_CHANGE));
+        const FoxCommandResult on = A::apply(a, ints(FOXAPP_OP_RECEIVE_ONLY, 1));
+        CHECK(ok(on));
+        CHECK(on.applied[0] == 1.0);
+        CHECK(refused(A::apply(a, ints(FOXAPP_OP_RECEIVE_ONLY, 1)), FOXAPI_NO_CHANGE));
+        CHECK(refused(A::apply(a, ints(FOXAPP_OP_RECEIVE_ONLY, 2)), FOXAPI_OUT_OF_RANGE));
+        CHECK(refused(A::apply(a, text(FOXAPI_OP_TX_OPEN, "test:tx:dummy")), FOXAPI_DENIED));
+        CHECK(ok(A::apply(a, ints(FOXAPP_OP_RECEIVE_ONLY, 0))));
+    }
+    covering(FOXAPP_OP_UNATTENDED_SELECT);
+    {
+        CHECK(refused(A::apply(a, text(FOXAPP_OP_UNATTENDED_SELECT, "siggen", 0)), FOXAPI_OUT_OF_RANGE));
+        CHECK(refused(A::apply(a, text(FOXAPP_OP_UNATTENDED_SELECT, "", 1)), FOXAPI_BAD_ARGUMENT));
+        CHECK(refused(A::apply(a, text(FOXAPP_OP_UNATTENDED_SELECT, "no-such-source", 1)), FOXAPI_NOT_FOUND));
+        const FoxCommandResult done = A::apply(a, text(FOXAPP_OP_UNATTENDED_SELECT, "siggen", 1));
+        CHECK(ok(done));
+        CHECK(done.op == FOXAPP_OP_UNATTENDED_SELECT);
+    }
     covering(FOXAPI_OP_SET_VOLUME);
     {
         const FoxCommandResult r = A::apply(a, num(FOXAPI_OP_SET_VOLUME, 0.4));

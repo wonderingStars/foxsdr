@@ -104,6 +104,9 @@ import { LaneS5 } from "s5_bank.slint";
 export { LaneS5 }   // screen lane S5 (docs/multi-radio-records/screen-s5-sources.md): the host (s5_publish.cpp) sets the global and answers its act(id, text)
 export { KRow, LaneK, KTile, LaneKMatrix }   // screen lane K (docs/multi-radio-records/screen-k.md): the host (lanek_publish.cpp) sets the globals and answers their act(id, text)
 
+import { VehicleModel, VehicleView, VehicleNotice } from "vehicle.slint";
+export { VehicleModel }   // vehicle mode (CV1c): the host (vehicle_publish.cpp) sets the global and answers its callbacks
+
 export struct SectionRow { name: string, chip: string, tone: ChipTone, open: bool, dot: LampState, show-dot: bool }
 export struct StatusCard { key: string, value: string, detail: string, tone: ChipTone, lamp: LampState, show-lamp: bool, lines: [string] }
 
@@ -212,7 +215,11 @@ export component MainWindow inherits Window {
     out property <bool> modal-busy: root.mute-question-open || Handover.open || Gaps1.diag-open || Gaps1.link-open || LayoutsModel.open
         || (WorkspaceModel.add-open && WorkspaceModel.can-add) || WorkspaceModel.remove-confirm > 0 || root.radio-setup.shown || root.import-dialog.shown
         || SdrPlayDialogState.model.shown || root.report-page.shown || root.markers-model.shown || root.bias-question-open || root.about-open
-        || LaneC.shortcuts-open || LaneC.recordings-open || LaneK.sheet-open || LaneKMatrix.open || LaneX.help-open;
+        || LaneC.shortcuts-open || LaneC.recordings-open || LaneK.sheet-open || LaneKMatrix.open || LaneX.help-open
+        || VehicleModel.active || VehicleModel.notice-open;
+    // VEHICLE MODE (CV1c): while its notice or its screen is up the keyboard is the window's own again (the host decides which shortcuts it keeps), not a field's underneath
+    property <bool> vehicle-up: VehicleModel.active || VehicleModel.notice-open;
+    changed vehicle-up => { keys.focus(); }
     out property <bool> radio-message-visible: root.radio-message-shown && !root.modal-busy;
     in property <bool> update-shown; in property <string> update-headline; in property <bool> update-critical; in property <[string]> update-notes;
     in property <bool> update-withdrawn;     // docs 6.63: the running version was withdrawn (the kill switch): the card is amber and says so
@@ -1177,4 +1184,8 @@ export component MainWindow inherits Window {
         text: @tr("Sound muted by {}", root.muted-by); key-label: @tr("Stop plugin"); tone: CardTone.warn; key-clicked => { root.stop-muting-plugin(); }
     }
     TipLayer { x: 0px; y: 0px; win-w: root.width; win-h: root.height; }
+    // VEHICLE MODE (CV1c, ui/vehicle.slint): over everything the window draws - every page, sheet, card and tip - so nothing under it can be pressed and nothing asks a
+    // question on top of it. The notice comes first and has its own tick.
+    if VehicleModel.active : VehicleView { x: 0px; y: 0px; width: root.width; height: root.height; }
+    if VehicleModel.notice-open : VehicleNotice { x: 0px; y: 0px; width: root.width; height: root.height; }
 }

@@ -1,0 +1,10 @@
+{
+  "telemetryEnabled": false,
+  "updateCheckEnabled": false,
+  "diagnosticsEnabled": false,
+  "mainView": "receiver",
+  "bandPlanOverlay": false,
+  "sourceKind": "siggen",
+  "volume": 0.0,
+  "muted": true
+}

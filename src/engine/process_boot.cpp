@@ -610,6 +610,7 @@ Step parseFlags(ProcessKind kind, int argc, char** argv, BootResult& boot) {
     std::string configArg;  // --config PATH (Engine)
     bool useConfig = false;  // --use-config (Engine)
     bool safeFlag = false;   // --safe-plugins (both kinds)
+    bool vehicleFlag = false;   // --vehicle (Host)
     ProvisionRequest prov;   // --web-* and --cat-* (Engine, stage 7e)
     int diagStallMs = 0;
     int diagToggle = 0;
@@ -819,6 +820,8 @@ Step parseFlags(ProcessKind kind, int argc, char** argv, BootResult& boot) {
             }
             configArg = argv[i + 1];
             ++i;
+        } else if (host && std::strcmp(argv[i], "--vehicle") == 0) {
+            vehicleFlag = true;   // "start with Windows" (src/slint/vehicle_logic.hpp kVehicleArgument)
         } else if (std::strcmp(argv[i], "--safe-plugins") == 0) {
             // SAFE MODE (plugin containment P1): no plugin is loaded this run. Both programs take it.
             safeFlag = true;
@@ -958,6 +961,7 @@ Step parseFlags(ProcessKind kind, int argc, char** argv, BootResult& boot) {
     boot.frames = frames;
     boot.seconds = seconds;
     boot.safePlugins = safeFlag || (host && safeKeyHeldAtLaunch(frames >= 0));
+    boot.vehicle = vehicleFlag;
     boot.provision = prov;
     boot.engineConfigArg = configArg;
     boot.engineUseConfig = useConfig;
