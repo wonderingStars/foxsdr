@@ -1,9 +1,9 @@
 #! frames=500 view=patch
-#! plugins=acars-decoder@1.2.0,adsb-decoder@1.14.0,aircraft-info@1.3.1,ais-decoder@1.2.0,aprs-decoder@1.2.1,apt-decoder@1.2.0,cw-decoder@1.3.0,dab@0.7.2,demod-analyzer@0.3.1,dmr-monitor@0.9.3
-#! plugins=eas-decoder@1.1.0,epirb-decoder@1.2.0,example-decoder@2.0.0,flex-decoder@1.1.0,ft8-decoder@1.5.0,goes@0.3.1,hfdl-decoder@0.2.4,lrpt-decoder@0.4.1
-#! plugins=navtex-dsc-decoder@1.2.0,nearby-signal-catch@0.1.0,nrsc5-radio-dynamic@0.1.2,openmaptiles-basemap@1.3.1,packet-tnc@0.2.2,pocsag-decoder@1.3.0,propagation-tools@0.3.0
+#! plugins=acars-decoder@1.2.0,adsb-decoder@1.14.1,aircraft-info@1.3.1,ais-decoder@1.2.0,aprs-decoder@1.2.1,apt-decoder@1.2.0,cw-decoder@1.3.0,dab@0.7.2,demod-analyzer@0.3.1,dmr-monitor@0.9.3
+#! plugins=eas-decoder@1.1.0,epirb-decoder@1.2.0,example-decoder@2.0.0,flex-decoder@1.2.0,ft8-decoder@1.5.0,goes@0.3.1,hfdl-decoder@0.2.4,lrpt-decoder@0.4.1
+#! plugins=navtex-dsc-decoder@1.2.0,nearby-signal-catch@0.1.0,nrsc5-radio-dynamic@0.1.2,openmaptiles-basemap@1.3.1,packet-tnc@0.2.2,pocsag-decoder@1.4.0,propagation-tools@0.3.0
 #! plugins=radio-email@0.2.1,radiosonde-decoder@0.3.4,rtty-decoder@1.3.0,satellites@1.4.0,selcal-decoder@1.1.1,solar-system-view@0.2.1,sstv-decoder@1.3.2,stdc-decoder@0.5.0
-#! plugins=survey-engine@0.2.2,twotone-decoder@1.2.0,vdl2-decoder@0.3.1,vor-decoder@1.2.0,weather-decoder@1.3.1,wefax-decoder@1.2.0,wmbus-decoder@0.2.0,workbench@0.3.0
+#! plugins=survey-engine@0.2.2,twotone-decoder@1.2.0,vdl2-decoder@0.3.1,vor-decoder@1.2.0,weather-decoder@1.3.1,wefax-decoder@1.2.0,wmbus-decoder@0.3.0,workbench@0.3.0
 # THE MODULES (lane E30): the 43 this was written with, at the catalogue's versions of 2026-12-01, less the two the catalogue no longer lists (ERT, TETRA): 41.
 # patch-decoders (docs 6.52): the PATCH band's Decoders row with every catalogue plugin fitted (tick row 1893). With 43 plugins the
 # FlowRow of decoder keys wrapped into ten rows and stood the band about 380 px tall, leaving the canvas 200 px (6.45); the row is

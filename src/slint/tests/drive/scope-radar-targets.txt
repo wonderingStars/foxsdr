@@ -1,4 +1,4 @@
-#! frames=900 bank=1 sections=2:1 plugins=adsb-decoder@1.14.0 open=module:adsb-decoder-1.14.0-abi3-win-x64.dll iqfile=adsb-decoder.wav centre=1090000000 mode=RAW bandwidth=2400000 size=1600x1600
+#! frames=900 bank=1 sections=2:1 plugins=adsb-decoder@1.14.1 open=module:adsb-decoder-1.14.1-abi3-win-x64.dll iqfile=adsb-decoder.wav centre=1090000000 mode=RAW bandwidth=2400000 size=1600x1600
 # scope-radar-targets (docs 6.57): an aircraft decoded from the synthetic ADS-B recording (make_adsb-decoder.py: ICAO 4D2025, FOXSDR1, 35000 ft near 51.5 N 0.1 W) appears on the radar scope (tick rows 1582-1586, 1592-1611):
 # plotted and counted, listed on HOME, selected from the list (FLIGHT shows its details), dropped when the range ladder is too small for it, and kept as a trail.
 120 state kit.plugins == 1

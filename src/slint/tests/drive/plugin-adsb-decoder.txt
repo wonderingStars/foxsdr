@@ -1,4 +1,4 @@
-#! frames=500 bank=1 plugins=adsb-decoder@1.14.0 open=module:adsb-decoder-1.14.0-abi3-win-x64.dll size=1600x2600
+#! frames=500 bank=1 plugins=adsb-decoder@1.14.1 open=module:adsb-decoder-1.14.1-abi3-win-x64.dll size=1600x2600
 # plugin-adsb-decoder: ADS-B Aircraft Decoder (tick rows 480-498), docs 6.49 round three.
 # Caps: I/Q decoder + track source + host client (GRANT RECEIVER CONTROL key) + presets + locator.
 # START itself opens the map page (round two): the pages read-back right after START is the assertion for it. The bank row

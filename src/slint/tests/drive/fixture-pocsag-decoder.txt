@@ -1,4 +1,4 @@
-#! frames=600 bank=1 plugins=pocsag-decoder@1.3.0 open=module:pocsag-decoder-1.3.0-abi3-win-x64.dll iqfile=pocsag-decoder.wav centre=153350000 mode=NFM bandwidth=12500 size=1600x1600
+#! frames=600 bank=1 plugins=pocsag-decoder@1.4.0 open=module:pocsag-decoder-1.4.0-abi3-win-x64.dll iqfile=pocsag-decoder.wav centre=153350000 mode=NFM bandwidth=12500 size=1600x1600
 # fixture-pocsag-decoder: a POCSAG page (1200 bps, address 1234567, "FOXSDR FIXTURE") as NFM I/Q through the real receiver.
 120 state kit.plugins == 1
 state deviceName contains pocsag-decoder

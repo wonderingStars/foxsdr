@@ -322,6 +322,12 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME slint_drive_declarations COMMAND Python3::Interpreter -I "${CMAKE_SOURCE_DIR}/tools/slint_drive_declarations.py" --check)
     add_test(NAME slint_drive_declarations_selftest COMMAND Python3::Interpreter -I "${CMAKE_SOURCE_DIR}/tools/slint_drive_declarations.py" --selftest)
     set_tests_properties(slint_drive_declarations slint_drive_declarations_selftest PROPERTIES LABELS "headless;slint" TIMEOUT 60)
+    # THE SOURCE FOLDER'S GATHERER (tools/slint_drive_modules.py): a declared module a later publish removed from the catalogue comes back from its history
+    find_package(Git QUIET)
+    if(Git_FOUND)
+        add_test(NAME slint_drive_modules_selftest COMMAND Python3::Interpreter -I "${CMAKE_SOURCE_DIR}/tools/slint_drive_modules.py" --selftest)
+        set_tests_properties(slint_drive_modules_selftest PROPERTIES LABELS "headless;slint" TIMEOUT 60)
+    endif()
 endif()
 
 # THE COVERAGE LEDGER (tools/slint_drive_ledger.py, docs 6.47): every row of docs/slint-port-tick.md classified from tests/drive/coverage.tsv

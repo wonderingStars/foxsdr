@@ -1,4 +1,4 @@
-#! frames=1800 bank=1 plugins=pocsag-decoder@1.3.0 size=1600x1400
+#! frames=1800 bank=1 plugins=pocsag-decoder@1.4.0 size=1600x1400
 # runs-on-radio2 (screen stage S6, B2; design 3.7): a real decoder (POCSAG) is put on RADIO 2 with the Runs-on picker, and the pager message of an I/Q fixture playing as radio 2 arrives in the decoder
 # text while radio 1 shows the signal generator. With one radio the picker is not drawn. When radio 2 is removed the plugin goes back to radio 1 and STOPPED: the entry says so (the picker shows radio 1,
 # the key offers START), nothing keeps decoding on a radio that is gone.

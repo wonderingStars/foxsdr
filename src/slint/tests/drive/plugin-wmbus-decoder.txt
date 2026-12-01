@@ -1,4 +1,4 @@
-#! frames=460 bank=1 plugins=wmbus-decoder@0.2.0 open=module:wmbus-decoder-0.2.0-abi3-win-x64.dll size=1600x1800
+#! frames=460 bank=1 plugins=wmbus-decoder@0.3.0 open=module:wmbus-decoder-0.3.0-abi3-win-x64.dll size=1600x1800
 # plugin-wmbus-decoder: the Wireless M-Bus Meter Decoder (tick rows 883-903): its module page (START, Keep running, GRANT RECEIVER CONTROL,
 # < FITTED), the "Wireless M-Bus meters" instrument window (the MeterFace), the three preset keys and the AES keys setting.
 # No signal is fed: only STATE changes are asserted (the run word, the grant, the open pages, the tuned frequency, the settings echo).
