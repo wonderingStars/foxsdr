@@ -1,0 +1,7 @@
+#! frames=120 bank=4 sections=4:0 size=1600x1100
+# e39-display-meters (lane E39, 0.99.118; a tester: "SYSTEM > Display offers analogue meters and a way to choose their style, I cannot find where the meters are shown"): the SAMPLE RATE and VOLUME
+# meters are drawn in SYSTEM > Display itself (between High contrast and Colour map) and nowhere else in this window; the page now says so above them and says how to choose their look.
+10 state running == 1
++10 expect "Colour map" enabled equals "true"
+expect "High contrast" top < "800"
++1 shot "e39-5-display-meters.png"

@@ -1186,6 +1186,15 @@ export component DisplayBody inherits VerticalLayout {
         }
     }
     // THE TWO BENCH METERS (window-gaps-2, rows 50 to 55, 162): right-click one for its style
+    // E39: a tester could not find where these meters are shown (they are here, and nowhere else in this window): the page says so and says how to choose their look
+    Text {
+        min-width: 0px;
+        wrap: word-wrap;
+        text: @tr("Meters: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. They are shown here, in SYSTEM > Display, and not on the receiver strip. Right-click one to choose its look: Classic, Analogue needle, LED ladder or Peak meter.");
+        color: Theme.dim;
+        font-family: Theme.font-ui;
+        font-size: Theme.font-hint;
+    }
     MetersBlock { }
     // LANE B: the waterfall and the trace (SpectrumLook above)
     Line {
