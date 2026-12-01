@@ -1289,6 +1289,12 @@ and its decoders return. Nothing starts a patch by itself: opening the view runs
   sends 0 once (the standard window sends it when it shows the receiver face and once at start-up when its saved
   configuration says so). The op is idempotent and never refused for its value; a REMOTE session is `DENIED` as every
   `FOXAPP_OP_*`.
+- **`ival[1]` = 1: "this interface shows a running patch wherever the person is" (0.99.118, additive; an older engine ignores it, an older interface sends 0).** An interface with a
+  status-bar chip that opens the patch view and a STOP says so in the same op. For it the engine does NOT stop a running patch when the flag clears: the pass's patch step goes on while the patch
+  runs (a plugin update, a STOP, a radio's fault are handled as with the view showing), and the patch stops at `FOXAPI_OP_PATCH_RUN` 0 / `PATCH_ALL_OFF`, or when the engine is shut. For such an interface a
+  refused `SELECT_SOURCE` / `RADIO_ADD` for a radio the RUNNING patch holds answers `FOXAPI_BUSY` with `applied[0]` = 4 (`kHolderPatchRunning`, `applied[1]` the Radio part's node id) so that the interface
+  can ask "stop the patch to use it here?"; the airband monitor (`FOXAPP_OP_AIRBAND`) does not start while the patch runs and puts the reason in `fact.airband.note`. An interface that sends 0
+  keeps the rule above exactly (leaving the view stops the patch; the refusal says kind 2).
 - **What an interface can now rely on.** The patch lists, the plan, the node spectra and the `running` bit move with the
   pass whether or not any window draws; a graph edit is applied at the head of the pass and the radios' sets are built
   from it in the same pass, so a `SET_GRAPH` and the sets it caused are one pass apart at most. With the flag clear the
