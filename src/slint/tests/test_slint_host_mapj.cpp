@@ -607,6 +607,15 @@ void sectionUnits() {
 
 void sectionSky() {
     // a generated place and time: the Sun at the equator on the equinox noon at longitude 0 is nearly overhead
+// E39: the line the map says when a plugin reaches the host's limit of trails
+void sectionTrailLimit() {
+    const std::function<std::string(const std::string&)> same = [](const std::string& k) { return k; };
+    // silent below the limit, one sentence at it
+    CHECK(trailLimitNote(120, 4096, same).empty() && trailLimitNote(4095, 4096, same).empty() && trailLimitNote(5, 0, same).empty());
+    CHECK(trailLimitNote(4096, 4096, same) == "Trail limit reached: only the first 4096 trails of this plugin are drawn");
+}
+
+// E39 (a tester's first day on 0.99.117): under Units = Imperial the coverage ring still said "best 18 km".
     const double equinoxNoon = 1710936000.0;      // 2024-03-20 12:00:00 UTC, within a few minutes of the equinox
     const auto rows = skyRows(0.0, 0.0, equinoxNoon);
     CHECK(rows.size() == 7u);
@@ -841,3 +850,4 @@ int main() {
     sectionAbi();
     return testSummary("test_slint_host_mapj");
 }
+    sectionTrailLimit();

@@ -18,6 +18,7 @@
 #include <thread>
 #include <vector>
 
+#include <set>
 #include "core/health_events.hpp"
 #include "core/plugin_ui.hpp"
 #include "core/telemetry.hpp"
@@ -37,6 +38,7 @@ struct FakeTrack {
     std::vector<CascadeTrack> emit;
     std::vector<CascadePathPoint> pathPts;
     bool emitPath = false;
+    uint32_t manyPaths = 0;   // E39: this many trails, "T<n>", each over pathPts (a busy airport's aircraft)
 };
 FakeTrack g_tr;
 
@@ -52,6 +54,17 @@ int32_t trPoll(void*, CascadeTrack* out, uint32_t cap) {
 }
 
 int32_t trPollPaths(void*, CascadePath* out, uint32_t cap) {
+    if (g_tr.manyPaths > 0 && cap > 0) {
+        const uint32_t n = g_tr.manyPaths < cap ? g_tr.manyPaths : cap;
+        for (uint32_t i = 0; i < n; ++i) {
+            std::snprintf(out[i].id, CASCADE_TRACK_ID_CHARS, "T%u", i);
+            out[i].kind = CASCADE_TRACK_AIRCRAFT;
+            out[i].flags = 0;
+            out[i].points = g_tr.pathPts.data();
+            out[i].count = static_cast<uint32_t>(g_tr.pathPts.size());
+        }
+        return static_cast<int32_t>(n);
+    }
     if (!g_tr.emitPath || cap == 0) { return 0; }
     std::snprintf(out[0].id, CASCADE_TRACK_ID_CHARS, "orbit");
     out[0].kind = CASCADE_TRACK_SATELLITE;
@@ -553,6 +566,39 @@ int main() {
         // Scribble over the plugin's storage; the host's copy must not move.
         g_tr.pathPts[1] = {99.0, 99.0};
         CHECK(ui.paths()[0].points[1].latDeg == 11.0);
+    }
+
+    // --- E39: every aircraft with a trail gets one (a tester at a large airport saw ~100 aircraft and some with none) ---
+    {
+        // RED WHEN: the host reads only the first 64 of a plugin's paths (kMaxPathsPerPlugin was 64), so aircraft 65 and up had no trail
+        // however many fixes they had. 120 is the generated fleet of the window run, 500 the brief's ceiling.
+        for (const uint32_t n : {120u, 500u}) {
+            resetAll();
+            const CascadeTrackSourceApi api = makeTrackApi(true);
+            g_tr.manyPaths = n;
+            g_tr.pathPts = {{10.0, 20.0}, {10.1, 20.1}, {10.2, 20.2}};
+            LoadedPlugin p = plug("ADS-B");
+            p.trackSource = &api;
+            PluginUi ui;
+            ui.rebuild({p});
+            ui.poll();
+            CHECK(ui.paths().size() == n);
+            std::set<std::string> ids;
+            for (const auto& hp : ui.paths()) { ids.insert(hp.id); }
+            CHECK(ids.size() == n);   // all different aircraft, none missing
+        }
+        // A plugin that asks for more than the cap is cut at the cap, which is above 500 and is a named constant
+        resetAll();
+        const CascadeTrackSourceApi api = makeTrackApi(true);
+        g_tr.manyPaths = cascade::core::kMaxPathsPerPlugin + 50u;
+        g_tr.pathPts = {{10.0, 20.0}, {10.1, 20.1}};
+        LoadedPlugin p = plug("ADS-B");
+        p.trackSource = &api;
+        PluginUi ui;
+        ui.rebuild({p});
+        ui.poll();
+        CHECK(ui.paths().size() == cascade::core::kMaxPathsPerPlugin);
+        CHECK(cascade::core::kMaxPathsPerPlugin >= 500u);
     }
 
     // --- a source with no poll_paths is fine -----------------------------

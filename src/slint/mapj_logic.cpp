@@ -542,6 +542,11 @@ ScaleBar scaleBar(access::UnitSystem sys, double metresPerPixel, double paneWidt
 }
 
 // ------------------------------------------------------------------------------------------------------------------------
+std::string trailLimitNote(std::size_t pathsFromPlugin, std::size_t limit, const std::function<std::string(const std::string&)>& tr) {
+    if (limit == 0 || pathsFromPlugin < limit) { return std::string(); }
+    return cascade::core::formatText(tr("Trail limit reached: only the first %zu trails of this plugin are drawn").c_str(), limit);
+}
+
 // the sky
 // ------------------------------------------------------------------------------------------------------------------------
 std::vector<SkyRow> skyRows(double latDeg, double lonDeg, double unixSec) {

@@ -20,6 +20,7 @@
 #include "core/locator.hpp"
 #include "core/plugin_ui_data.hpp"
 #include "core/utf8_text.hpp"
+#include "core/plugin_ui.hpp"   // kMaxPathsPerPlugin
 
 namespace foxsdr::slintkit {
 
@@ -236,8 +237,10 @@ std::string KitPublisher::drawMapLayers(MapSurface& s, MapPage* pg, bool trailsO
             if (j.layers.get(mj::Layer::AprsPaths)) { lines.push_back(mj::aprsPathTrail(pts)); }
             continue;
         }
+    std::size_t pathsOfPlugin = 0;
         slintmap::Trail trl;
         trl.points = std::move(pts);
+        ++pathsOfPlugin;
         const bool isClosed = mj::isClosedPath(path.flags);
         trl.closed = isClosed;
         trl.dashed = (path.flags & CASCADE_PATH_FLAG_DASHED) != 0u;
@@ -275,6 +278,8 @@ std::string KitPublisher::drawMapLayers(MapSurface& s, MapPage* pg, bool trailsO
         note(lc.empty() ? tr("No GPS fix") : cascade::core::formatText(tr("%zu level cells").c_str(), lc.size()));
     }
     int grid = 0;
+    j.pathsDrawn = static_cast<int>(pathsOfPlugin);
+    if (const std::string limit = mj::trailLimitNote(pathsOfPlugin, cascade::core::kMaxPathsPerPlugin, trFn()); !limit.empty()) { note(limit); }   // the plugin has more trails than the host reads: say so
     labels.clear();
     if (j.layers.get(mj::Layer::Locators) && pg != nullptr) {
         grid = mj::gridLevelFor(pg->spanDeg);
@@ -630,3 +635,4 @@ std::string KitPublisher::mapJState(const std::string& what) const {
 }
 
 }  // namespace foxsdr::slintkit
+    if (what == "pathsDrawn") { return std::to_string(j.pathsDrawn); }         // E39: the plugin's paths the last compose was handed

@@ -87,6 +87,11 @@ namespace cascade::core {
 // construction older than any vertex still being drawn.
 inline constexpr std::size_t kAltObservationsPerTrack = 256;
 
+// The most paths (trails, ground tracks, footprints) the host reads from ONE plugin per poll. It was 64, so a plugin with more aircraft than that (the ADS-B plugin
+// follows over a hundred at a large airport) had a trail for the first 64 and none for the rest. It now sits just above kMaxTracksPerPlugin (4000, one trail per target
+// and a few predicted tracks and footprints beside them), so every target that has a trail gets it. When a plugin reaches it the map says so (kit_publish_mapj.cpp).
+inline constexpr std::uint32_t kMaxPathsPerPlugin = 4096;
+
 // AND THE AGGREGATE, which the per-track bound alone does not state: the store
 // holds one ring per LIVE track, and kMaxTracksPerPlugin is 4000, so a single
 // plugin saturating its own cap costs 4000 x 256 x 24 bytes, about 24 MB. That
@@ -725,7 +730,6 @@ private:
     // third-party code; without a cap a buggy one could ask the host to draw
     // an unbounded number of targets and take the frame rate with it.
     static constexpr std::uint32_t kMaxTracksPerPlugin = 4000;
-    static constexpr std::uint32_t kMaxPathsPerPlugin = 64;
     static constexpr std::uint32_t kMaxRowsPerPanel = 2000;
     static constexpr std::uint32_t kMaxPathPoints = 20000;
 

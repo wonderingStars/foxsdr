@@ -203,6 +203,9 @@ struct ScaleBar {
 };
 ScaleBar scaleBar(cascade::core::access::UnitSystem sys, double metresPerPixel, double paneWidthPx);
 
+// E39: the one line the map says when a plugin has reached the host's limit of trails ("" below it): the plugin may have more aircraft than it is drawing trails for.
+std::string trailLimitNote(std::size_t pathsFromPlugin, std::size_t limit, const std::function<std::string(const std::string&)>& tr);
+
 // ------------------------------------------------------------------------------------------------------------------------
 // M8 and the polar plot: the sky
 // ------------------------------------------------------------------------------------------------------------------------
