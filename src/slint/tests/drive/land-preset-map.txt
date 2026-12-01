@@ -11,5 +11,6 @@ state pages contains "Land Map map"
 state pages contains "Decoder output"
 state front == "Land Map map"
 +90 state count.decoderLines >= 1
-state strip contains "Land Map: listening"
+# the strip under the map page holds the plugin's NEWEST lines (it says one about every sixty polls, so by now it is past "listening")
+state strip contains "Land Map: heard"
 +1 shot "land-preset-map.png"

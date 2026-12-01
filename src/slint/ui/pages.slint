@@ -22,6 +22,7 @@ import { Card, CardTone } from "cards.slint";
 import { PresetKeyModel, PresetBar, PlateKeys } from "presets.slint";
 import { SettingKind, SettingField, PluginSettingsForm, GrantKeys, ReceiverControlCard, StaleGrant, StateChipModel, StateChips, RunKeys } from "forms.slint";
 import { LineTone, LogLine, LogView, PicturePane, DetailLine, TargetDetails } from "output.slint";
+import { PluginLinesStrip } from "plugin_lines.slint";   // lane E35: a plugin's last lines, under its own page
 import { FittedRowModel, FittedModules, ReachRowModel, ModulePage } from "fitted.slint";
 import { InstrumentState, InstrumentFace } from "instruments.slint";
 import { MapTarget, LegendRow, MapPane } from "map.slint";
@@ -88,6 +89,8 @@ export global KitEvents {
     callback page-bar-preset-pressed(int, int, int);
     callback page-bar-save-clicked(int, int);
     callback page-log-clear(int);
+    callback page-strip-open(int);                       // lane E35: "Open all" of a plugin's strip: the Decoder output filtered to that plugin
+    callback page-output-show-all(int);                  // lane E35: "Show all" of a filtered Decoder output
     callback page-log-copy(int);                         // screen lane C, W16c: the decoder text to the clipboard
     callback page-log-follow(int, bool);
     callback page-picture-pressed(int, int, int);
@@ -312,9 +315,14 @@ export struct PageTab {
     settings-open: bool,
     // 1 Decoder output
     lines: [LogLine],
+    filter-name: string,      // lane E35: the plugin the Decoder output shows alone, "" = every plugin
     count-text: string,
     follow: bool,
     bars: [DecoderBar],
+    // lane E35: the newest few lines of the page's own plugin, drawn under its picture, panel, instrument or map (kinds 2 to 5)
+    strip: [LogLine],
+    strip-name: string,
+    strip-shown: bool,
     // 2 picture
     picture: image,
     have: bool,
@@ -629,6 +637,11 @@ export component PageBody inherits Rectangle {
                     }
                 }
             }
+            if root.page.filter-name != "" : HorizontalLayout { spacing: 8px; padding-left: 10px; padding-right: 10px; padding-top: 4px; padding-bottom: 4px;
+                Text { text: @tr("Showing only {}", root.page.filter-name); font-size: Theme.font-small; color: Theme.fg-soft; vertical-alignment: center; overflow: elide; }
+                Key { label: @tr("Show all"); small: true; min-w: 0px; tooltip: @tr("Show every plugin's lines again"); clicked => { KitEvents.page-output-show-all(root.index); } }
+                Rectangle { horizontal-stretch: 1; }
+            }
             LogView { vertical-stretch: 1; lines: root.page.lines; follow: root.page.follow; count-text: root.page.count-text; empty-text: @tr("Listening...");
                 clear-clicked => { root.log-clear(root.index); } copy-clicked => { root.log-copy(root.index); } follow-toggled(v) => { root.log-follow(root.index, v); } }
         }
@@ -747,6 +760,9 @@ export component PageBody inherits Rectangle {
                 empty-hint: root.page.details.empty-hint; can-go: root.page.details.can-go; following: root.page.details.following; show-close: true; photo: root.page.details.photo; photo-ready: root.page.details.photo-ready; photo-fetching: root.page.details.photo-fetching; photo-credit: root.page.details.photo-credit; photo-clicked => { KitEvents.details-photo-clicked(); }
                 go-clicked => { root.details-go(root.index); } follow-clicked => { root.details-follow(root.index); } close-clicked => { root.details-close(root.index); } }
         }
+        // LANE E35: what the page's own plugin has last said, under its page (kinds 2 to 5); "Open all" opens the Decoder output filtered to it. A component of its own: the status strip at the top of the page is another lane's.
+        if root.page.strip-shown && root.page.kind >= 2 && root.page.kind <= 5 && !root.page.globe.active : PluginLinesStrip { lines: root.page.strip; name: root.page.strip-name;
+            open-all => { KitEvents.page-strip-open(root.index); } }
     }
 }
 

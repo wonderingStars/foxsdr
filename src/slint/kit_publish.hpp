@@ -212,6 +212,8 @@ private:
     PageTab pageModel(const Page& p, const FoxReceiverState& state, std::string& sig);
     void fillPrelude(const Page& p, PageTab& t, std::string& sig);
     void fillOutput(PageTab& t, std::string& sig);
+    bool stripOf(const Page& p, std::vector<DecoderLine>& out, std::string& name) const;   // lane E35: the page's own plugin's newest lines
+    void fillStrip(const Page& p, PageTab& t, std::string& sig);
     void fillPicture(const Page& p, PageTab& t, std::string& sig);
     void fillPanel(const Page& p, PageTab& t, std::string& sig);
     void fillInstrument(const Page& p, PageTab& t, std::string& sig);

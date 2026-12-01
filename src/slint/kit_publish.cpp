@@ -355,7 +355,14 @@ std::string KitPublisher::frontLine() const {
 }
 
 std::string KitPublisher::stripLine() const {
-    return std::string();   // filled in by the strip itself (the commit that draws it)
+    const int v = ui_.get_view_index();
+    if (v < 3 || v - 3 >= static_cast<int>(pages_.size())) { return std::string(); }
+    std::vector<DecoderLine> got;
+    std::string name;
+    if (!stripOf(pages_[static_cast<std::size_t>(v - 3)], got, name)) { return std::string(); }
+    std::string s;
+    for (const DecoderLine& l : got) { s += (s.empty() ? "" : " | ") + l.text; }
+    return s;
 }
 
 std::string KitPublisher::outputFilterLine() const { return outputFilter_; }
@@ -501,6 +508,34 @@ void KitPublisher::fillOutput(PageTab& t, std::string& sig) {
         bars.push_back(std::move(b));
     }
     t.bars = model(std::move(bars));
+}
+
+// LANE E35: the page's own plugin's newest lines (kinds 2 to 5, for a plugin that writes lines): the strip under its page. Empty strip + shown = it has not spoken yet.
+bool KitPublisher::stripOf(const Page& p, std::vector<DecoderLine>& out, std::string& name) const {
+    if (p.kind < 2 || p.kind > 5) { return false; }
+    const PluginRow* r = rowOf(p);
+    if (r == nullptr || !foxsdr::slintkit::writesLines(r->caps)) { return false; }
+    name = r->name;
+    out = foxsdr::slintkit::lastLinesOf(kit_.decoderLines(), r->name, 3);
+    return true;
+}
+
+void KitPublisher::fillStrip(const Page& p, PageTab& t, std::string& sig) {
+    std::vector<DecoderLine> got;
+    std::string name;
+    std::vector<LogLine> lines;
+    t.strip_shown = stripOf(p, got, name);
+    for (const DecoderLine& l : got) {
+        LogLine x{};
+        x.plugin = ss(l.plugin);
+        x.text = ss(l.text);
+        x.tone = l.tone == 1 ? LineTone::Warn : l.tone == 2 ? LineTone::Err : LineTone::Normal;
+        lines.push_back(std::move(x));
+        sig += std::to_string(l.id) + ",";
+    }
+    sig += t.strip_shown ? "Y" : "n";
+    t.strip = model(std::move(lines));
+    t.strip_name = ss(name);
 }
 
 void KitPublisher::fillPicture(const Page& p, PageTab& t, std::string& sig) {
@@ -1330,6 +1365,8 @@ PageTab KitPublisher::pageModel(const Page& p, const FoxReceiverState& state, st
     sig = p.id + (p.torn ? "T" : "") + fmt("%.0f", p.tx) + fmt("%.0f", p.ty) + fmt("%.0f", p.tw) + fmt("%.0f", p.th) + (p.rolled ? "r" : "") + (p.follow ? "f" : "");
     const PluginRow* r = rowOf(p);
     bool chipIdle = false;   // the chip says IDLE or WAIT (decided from the state: the words themselves are translated)
+    t.filter_name = ss(p.kind == 1 ? outputFilter_ : std::string());   // lane E35
+    if (p.kind >= 2 && p.kind <= 5) { fillStrip(p, t, sig); }          // lane E35: the plugin's last lines under its page
     switch (p.kind) {
         case 1: fillOutput(t, sig); break;
         case 2: { fillPrelude(p, t, sig); fillPicture(p, t, sig); const auto* img = kit_.imageOf(p.plugin); chipIdle = img == nullptr || img->width == 0u; t.chip = ss(imageChip(img, r != nullptr && r->asleep)); } break;
@@ -1360,6 +1397,7 @@ void keepPageModels(const PageTab& old, PageTab& t) {
     t.presets = reuseModelFrom(old.presets, t.presets);
     t.fields = reuseModelFrom(old.fields, t.fields);
     t.lines = reuseModelFrom(old.lines, t.lines);
+    t.strip = reuseModelFrom(old.strip, t.strip);
     t.bars = reuseModelFrom(old.bars, t.bars);
     t.columns = reuseModelFrom(old.columns, t.columns);
     t.rows = reuseModelFrom(old.rows, t.rows);
@@ -1978,6 +2016,11 @@ void KitPublisher::wire() {
         p->saveNote.clear();
         kit_.forgetPreset(r->file, r->presets[static_cast<std::size_t>(k)]);
     });
+    ui_.global<::KitEvents>().on_page_strip_open([this, page](int i) {   // lane E35: "Open all" of a plugin's strip
+        Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr;
+        if (r != nullptr) { const std::string name = r->name; showOutputFor(name); }
+    });
+    ui_.global<::KitEvents>().on_page_output_show_all([this](int) { outputFilter_.clear(); });   // lane E35: "Show all" of a filtered Decoder output
     ui_.global<::KitEvents>().on_page_save_clicked([this, page](int i) { Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr; if (r != nullptr) { kit_.savePreset(r->file); } });
     ui_.global<::KitEvents>().on_page_settings_toggled([page](int i) { if (Page* p = page(i)) { p->settingsOpen = !p->settingsOpen; } });
     ui_.global<::KitEvents>().on_page_setting_committed([this, page, settingOf](int i, int id, slint::SharedString text) {
