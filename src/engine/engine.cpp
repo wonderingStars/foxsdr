@@ -5223,6 +5223,20 @@ std::vector<cascade::gui::IndexedPreset> Engine::validatedPresets(
     return out;
 }
 
+const std::vector<std::vector<cascade::gui::IndexedPreset>>& Engine::fittedPresets() {
+    const std::vector<cascade::core::LoadedPlugin>& records = pluginHost_.plugins();
+    if (!fittedPresetsKnown_ || fittedPresets_.size() != records.size() || fittedPresetsKey_[0] != apiPluginPathsHash_ || fittedPresetsKey_[1] != pluginScans_ ||
+        fittedPresetsKey_[2] != pluginFaultGen_) {
+        fittedPresetsKey_[0] = apiPluginPathsHash_;
+        fittedPresetsKey_[1] = pluginScans_;
+        fittedPresetsKey_[2] = pluginFaultGen_;
+        fittedPresets_.assign(records.size(), {});
+        for (std::size_t i = 0; i < records.size(); ++i) { fittedPresets_[i] = validatedPresets(records[i]); }
+        fittedPresetsKnown_ = true;
+    }
+    return fittedPresets_;
+}
+
 std::vector<cascade::core::UserPreset> Engine::userPresetsForPlugin(
     const cascade::core::LoadedPlugin& p) const {
     return cascade::core::userPresetsFor(
@@ -8042,7 +8056,10 @@ void Engine::fillStatusLists(cascade::net::RadioStatus& s, const std::string& fa
 
     s.basemap.attribution = frontEndFacts().basemap.attribution;   // handed over (OPEN 4)
 
+    const std::vector<std::vector<cascade::gui::IndexedPreset>>& presets = fittedPresets();   // (kept: no module is called on the pass)
+    std::size_t record = 0;
     for (const cascade::core::LoadedPlugin& p : pluginHost_.plugins()) {
+        const std::size_t at = record++;
         cascade::net::RadioStatus::Plugin w;
         w.name = p.name;
         w.version = p.version;
@@ -8069,7 +8086,7 @@ void Engine::fillStatusLists(cascade::net::RadioStatus& s, const std::string& fa
         // and a list this long is not a menu, and each frequency positively
         // tested so a value that is not a frequency (NaN included) never
         // reaches the browser or, through it, a driver.
-        for (const cascade::gui::IndexedPreset& ip : validatedPresets(p)) {
+        for (const cascade::gui::IndexedPreset& ip : presets[at]) {
             const CascadePreset& ps = ip.preset;
             cascade::net::RadioStatus::Plugin::Preset wp;
             wp.label = cascade::gui::presetLabel(ps.label, p.name);

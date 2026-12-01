@@ -1251,9 +1251,12 @@ void Engine::buildApiLists03(ApiListBlock& b) {
         b.presets = apiLists_->presets;
     } else {
         auto v = std::make_shared<std::vector<ApiListBlock::Preset>>();
+        const std::vector<std::vector<cascade::gui::IndexedPreset>>& fitted = fittedPresets();
+        std::size_t record = 0;
         for (const cascade::core::LoadedPlugin& p : pluginHost_.plugins()) {
+            const std::size_t at = record++;
             if (!p.loaded) { continue; }
-            for (const cascade::gui::IndexedPreset& ip : validatedPresets(p)) {
+            for (const cascade::gui::IndexedPreset& ip : fitted[at]) {
                 v->push_back({ip.preset.label, p.name, ip.preset.frequencyHz, ip.preset.bandwidthHz,
                               ip.preset.demodMode, ip.index, (ip.preset.flags & CASCADE_PRESET_DEVICE_CENTRE) != 0u,
                               ip.preset.sampleRateHz > 0.0 ? ip.preset.sampleRateHz : 0.0});

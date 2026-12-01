@@ -661,6 +661,14 @@ private:
     // muteStates_ and the long comment on rebuildMuteStates for why.
     std::vector<cascade::gui::IndexedPreset> validatedPresets(
         const cascade::core::LoadedPlugin& p) const;
+    // validatedPresets for every fitted module, by its index in the host's records, ASKED OF THE MODULES ONCE for a set of them and kept (lane E28). The web
+    // status is filled on every control pass and asked every module each time - 560 calls into third-party code a pass with 112 modules fitted, against the
+    // rule above. Asked again when the set changes, after a rescan, and when the guard switches a module off or a person switches it on again. The control
+    // thread's, like the pass.
+    const std::vector<std::vector<cascade::gui::IndexedPreset>>& fittedPresets();
+    std::vector<std::vector<cascade::gui::IndexedPreset>> fittedPresets_;
+    std::uint64_t fittedPresetsKey_[3] = {0, 0, 0};   // the paths' hash, the rescans, the guard's switches
+    bool fittedPresetsKnown_ = false;
     // Grants or revokes one plugin, updating both the live grant (the API core's, since the pump move's step P3) and the
     // persisted list. One function so the two can never disagree: a grant that
     // took effect but was not saved would come back revoked next launch.
