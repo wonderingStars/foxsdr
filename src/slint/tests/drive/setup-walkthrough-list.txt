@@ -1,0 +1,21 @@
+#! frames=700 size=1600x2200 bank=4 sections=4:22 plugins=dmr-monitor,freedv-rx,dab,screen-recorder config=setup-walkthrough-profile.json platform=windows
+# setup-walkthrough-list (docs/setup-walkthrough.md): Settings > Needed libraries lists the fitted plugins that have a guide, above the radios; one with two
+# needs (DAB) opens on the list of them (SKIP when the plugin folder does not hold the four modules).
+150 state setup.modules == 4
+state setup.open == "0"
++3 shot "setup-list-needed-libraries.png"
++1 click "Set up: DAB / DAB+ Radio"
++10 state setup.open == "1"
+state setup.plugin == "dab"
+state setup.need == -1
++5 shot "setup-dab-needs.png"
++1 click "Set up: ffmpeg (DAB+ sound)"
++5 state setup.need == 0
+state setup.step == 1
++1 click "Next"
++1 click "Next"
++3 click "Next"
++10 state setup.step == 4
++3 shot "setup-dab-check.png"
++1 click "Close guide"
++5 state setup.open == "0"

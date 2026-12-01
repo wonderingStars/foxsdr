@@ -19,6 +19,7 @@
 #include "core/file_pick.hpp"
 #include "core/i18n.hpp"
 #include "core/plugin_repo_data.hpp"
+#include "core/plugin_setup.hpp"
 #include "core/plugin_ui_data.hpp"
 #include "core/utf8_text.hpp"
 #include "gui/track_metrics.hpp"
@@ -449,9 +450,16 @@ void KitPublisher::fillPicture(const Page& p, PageTab& t, std::string& sig) {
     sig += p.saveNote + (t.save_enabled ? "E" : "e") + (saving ? "S" : "");
 }
 
+bool KitPublisher::offersSetup(const PluginRow* r) const {
+    return setupSink_ && r != nullptr && r->loaded && cascade::core::setup::guideForModule(r->file) != nullptr;
+}
+
 void KitPublisher::fillPanel(const Page& p, PageTab& t, std::string& sig) {
     const cascade::core::HostPanel* panel = kit_.panelOf(p.plugin, p.title);
     const PluginRow* r = rowOf(p);
+    const bool setup = offersSetup(r);
+    t.setup_label = ss(setup ? cascade::i18n::tr("Set up what it needs") : "");
+    sig += setup ? "G" : "g";
     static const std::vector<cascade::core::HostCommand> kNone;
     std::vector<slint::SharedString> cols;
     std::vector<TableRow> rows;
@@ -924,6 +932,8 @@ void KitPublisher::fillModule(const Page& p, PageTab& t, const FoxReceiverState&
     std::vector<slint::SharedString> commands;
     // (the plate's keys: a row-only command is pressed by its rows and is not drawn here; the press below looks a key up in the same list)
     if (r->loaded && !r->stopped) { for (const auto& c : cascade::core::plateCommands(r->commands)) { commands.push_back(ss(c.label)); sig += "k" + c.label + "|"; } }
+    // the host's own key, LAST: on_page_module_command knows it by its place after the module's own
+    if (offersSetup(r)) { commands.push_back(ss(cascade::i18n::tr("Set up what it needs"))); sig += "G"; }
     m.commands = model(std::move(commands));
     std::vector<ReachRowModel> reach;
     for (const ReachRow& row : reachRows(r->caps)) { ReachRowModel x; x.key = ss(row.key); x.detail = ss(row.detail); x.outward = row.outward; reach.push_back(std::move(x)); }
@@ -2119,11 +2129,17 @@ void KitPublisher::wire() {
     ui_.global<::KitEvents>().on_page_module_command([this, page](int i, int c) {
         Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr;
         const std::vector<cascade::core::HostCommand> plate = r != nullptr ? cascade::core::plateCommands(r->commands) : std::vector<cascade::core::HostCommand>{};
+        // the host's setup key sits after the keys DRAWN (fillModule above): the plate's, not every registered command; none are drawn for a stopped module
+        if (offersSetup(r) && c == (r->stopped ? 0 : static_cast<int>(plate.size()))) { setupSink_(r->file); return; }
         if (r != nullptr && c >= 0 && c < static_cast<int>(plate.size())) {
             // the Solar System View's ROTATE / TILT / ZOOM keys drive the 3D camera while the 3D view is on (docs 6.65): the plugin is not sent them then
             if (globe_->takeCommand(r->name, plate[static_cast<std::size_t>(c)].label)) { return; }
             kit_.pressCommand(r->file, plate[static_cast<std::size_t>(c)].id);
         }
+    });
+    ui_.global<::KitEvents>().on_page_setup([this, page](int i) {
+        Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr;
+        if (offersSetup(r)) { setupSink_(r->file); }
     });
     ui_.global<::KitEvents>().on_page_module_reenable([this, page](int i) { Page* p = page(i); if (p != nullptr) { kit_.reenable(p->file); } });
     ui_.global<::KitEvents>().on_page_module_keep([this, page](int i, bool on) { Page* p = page(i); if (p != nullptr) { kit_.setRunMode(p->file, on ? 1 : 0); } });

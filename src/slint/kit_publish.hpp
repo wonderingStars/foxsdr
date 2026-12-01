@@ -52,6 +52,9 @@ public:
     void setTrailStyleSink(std::function<void(int)> f) { trailStyleSink_ = std::move(f); }
     // slint-gaps.md item 7: a bounded run's answer for the BROWSE FILES key (FOXSDR_FILE_PICK): no dialog, the answer is this path (empty = a cancel)
     void setFilePickSeam(const std::string& path) { filePickSeam_ = path; }
+    // the plugin setup walkthrough (docs/setup-walkthrough.md): with a sink set, a module that has a guide gets "Set up what it needs" above its panel and among its page's keys
+    void setSetupSink(std::function<void(const std::string&)> f) { setupSink_ = std::move(f); }
+    bool offersSetup(const PluginRow* r) const;
     // slint-gaps.md item 4, a bounded run only (FOXSDR_SLINT_SAVE_DELAY_MS): the picture save's worker waits this long, so the Saving... state can be seen; and the note of the page that saved last
     void setSaveDelayForTest(int ms) { saveDelayMs_ = ms; }
     // screen lane C, W16c: where the Decoder output page's Copy key sends the text (the host's clipboard, or its stand-in in a bounded run), and what the key last did (the drive scripts read them)
@@ -218,6 +221,7 @@ private:
     slintmap::MapLook look_;                          // what the maps are drawn with: the classic window's standard until the first setMapLook
     std::function<void(int)> trailStyleSink_;
     std::optional<std::string> filePickSeam_;
+    std::function<void(const std::string&)> setupSink_;
     std::future<std::string> saveJob_;                // item 4: the picture being written on a worker (one at a time); its sentence is the page's note when it is back
     std::string savePlugin_;
     int saveDelayMs_ = 0;

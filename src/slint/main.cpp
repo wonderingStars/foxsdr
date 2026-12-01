@@ -106,6 +106,9 @@
 #include "lanec_publish.hpp"   // screen lane C (docs/multi-radio-records/screen-c.md)
 #include "lanek_publish.hpp"   // screen lane K (docs/multi-radio-records/screen-k.md)
 #include "lanel_publish.hpp"   // screen lane L (docs/multi-radio-records/screen-l.md)
+#include "setup_publish.hpp"   // the plugin setup walkthrough (docs/setup-walkthrough.md)
+#include "core/file_pick.hpp"
+#include "desk_logic.hpp"
 #include "lanem_logic.hpp"     // screen lane M (docs/multi-radio-records/screen-m.md): a mark's credit line
 #include "lanem_publish.hpp"   // screen lane M: the controls of the wiring second passes
 #include "s1_publish.hpp"     // screen lane S1 (wave 8): the receive controls the engine had commands for
@@ -407,6 +410,41 @@ int main(int argc, char** argv) {
         if (half.mapTrailStyle != style) { half.mapTrailStyle = style; (void)duties.saveInterfaceHalf(half); }
     });
     if (const char* pick = std::getenv("FOXSDR_FILE_PICK"); pick != nullptr && bounded.bounded()) { publisher.setFilePickSeam(pick); }
+    // THE PLUGIN SETUP WALKTHROUGH (docs/setup-walkthrough.md): opened from a plugin's page or from Needed libraries. A bounded run checks at once and
+    // opens no page and no folder (`state setup.opened` says which key asked).
+    std::unique_ptr<foxsdr::slintsetup::SetupPublisher> setupGuide;
+    {
+        foxsdr::slintsetup::SetupPublisher::Env se;
+        se.ui = &*ui;
+        se.lists = [&kit]() -> const foxsdr::slintkit::KitLists& { return kit.lists(); };
+        se.editSetting = [&kit](const std::string& file, const foxsdr::slintkit::SettingSpec& field, const std::string& value) { kit.editSetting(file, field, value); };
+        const bool boundedRun = bounded.bounded();
+        se.openUrl = [boundedRun](const std::string& url) {
+            std::string why;
+            return boundedRun || foxsdr::slintdesk::openAddress(url, &why);
+        };
+        se.openFolder = [boundedRun](const std::string& folder) {
+            std::string why;
+            return boundedRun || foxsdr::slintdesk::openFolder(folder, &why);
+        };
+        if (!boundedRun) {   // a native dialog cannot be answered by a test: a bounded run has only the FOXSDR_FILE_PICK seam
+            se.pickFile = [](bool programs, const std::string& startFrom, std::string& chosen) {
+                cascade::core::FilePickRequest rq;
+                rq.title = cascade::i18n::tr("Choose a file");
+                rq.programsName = cascade::i18n::tr("Programs (*.exe)");
+                rq.allFilesName = cascade::i18n::tr("All files (*.*)");
+                rq.programs = programs;
+                rq.startFrom = startFrom;
+                return cascade::core::pickFile(rq, chosen);
+            };
+        }
+        se.machine = cascade::core::setup::defaultEnv();
+        se.checksInline = boundedRun;
+        setupGuide = std::make_unique<foxsdr::slintsetup::SetupPublisher>(std::move(se));
+        setupGuide->wire();
+        if (const char* pick = std::getenv("FOXSDR_FILE_PICK"); pick != nullptr && boundedRun) { setupGuide->setFilePickSeam(pick); }
+        publisher.setSetupSink([&setupGuide](const std::string& file) { (void)setupGuide->open(file); });
+    }
     if (const char* sd = std::getenv("FOXSDR_SLINT_SAVE_DELAY_MS"); sd != nullptr && bounded.bounded()) { publisher.setSaveDelayForTest(std::atoi(sd)); }
     publisher.wire();
     // WHAT THE 3D VIEWS REMEMBER (docs 6.65): the view, camera and small choices of every globe view, in the framework's one interface-half text (view3d_prefs.hpp)
@@ -2064,6 +2102,8 @@ int main(int argc, char** argv) {
         };
         e.selectedRadio = [&] { return workspace.selectedRadio(); };
         e.radioCount = [&] { int n = 0; for (int k = 0; k < kMaxRadios; ++k) { if (workspace.occupied(k)) { ++n; } } return n; };
+        e.setupModules = [&] { return setupGuide->modules(); };
+        e.openSetup = [&](const std::string& file) { (void)setupGuide->open(file); };
         laneLp = std::make_unique<foxsdr::slintlanel::LaneLPublisher>(std::move(e));
         laneLp->wire();
     }
@@ -3442,6 +3482,7 @@ int main(int argc, char** argv) {
                 if (laneKp->takeGradientChanged()) { eachRadio([&](RadioView& rv) { rv.wells.picture.assign(rv.wells.picture.size(), Rgba{0x06, 0x07, 0x0a, 255}); }); }   // the user's gradient: old lines cannot be recoloured
             }   // screen lane K (FOXSDR_SLINT_LANEK_OFF=1, a bounded run only, leaves it out)
             if (laneLp && !laneKOff) { laneLp->tick(static_cast<long>(tickNo)); }   // screen lane L (the same switch leaves it out)
+            if (setupGuide) { setupGuide->tick(); }   // the plugin setup walkthrough: finished checks and moved settings
             lastScannerState = {state.scannerState, state.scanCurrentHz};   // screen lane S4
             lastPlayState.filePlays = state.fileSource != 0; lastPlayState.positionS = state.filePositionSec; lastPlayState.durationS = state.fileDurationSec; lastPlayState.loopStartS = state.fileLoopStartSec; lastPlayState.loopEndS = state.fileLoopEndSec; lastPlayState.startUnixMs = state.fileStartUnixMs; lastPlayState.sampleRateHz = state.sampleRateHz; lastPlayState.recIq = static_cast<int>(state.recordIqFormat); lastPlayState.recAudio = static_cast<int>(state.recordAudioFormat);   // screen lane S3
             if (laneS3p && !laneKOff) { laneS3p->tick(static_cast<long>(tickNo)); }   // screen lane S3 (the same switch leaves it out)
@@ -4370,6 +4411,7 @@ int main(int argc, char** argv) {
         if (name.rfind("lanec.", 0) == 0) { return laneC.readState(name.substr(6), out); }
         if (name == "lk.zoomspan") { out = fmt("%.0f", lastZoomSelected); return std::string(); }
         if (name.rfind("ll.", 0) == 0) { return laneLp ? laneLp->readState(name.substr(3), out) : std::string("no lane L"); }
+        if (name.rfind("setup.", 0) == 0) { return setupGuide ? setupGuide->readState(name.substr(6), out) : std::string("no setup walkthrough"); }
         // markers.<shown|rows|error|empty|row.<n>>: the Markers window's model as the host last handed it over (window gaps lane 1; row.<n> = "M<number> <frequency> <noted> | <note>")
         if (name.rfind("markers.", 0) == 0) {
             const auto& mm = toolsBank.models().markers;

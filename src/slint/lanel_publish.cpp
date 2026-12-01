@@ -20,6 +20,7 @@
 
 #include "core/app_commands.hpp"
 #include "core/i18n.hpp"
+#include "core/utf8_text.hpp"
 #include "lanek_logic.hpp"
 #include "lanel_logic.hpp"
 #include "plugin_kit.hpp"
@@ -872,6 +873,17 @@ struct LaneLPublisher::Impl {
 
     // ================================================================ C. NEEDED LIBRARIES
     void buildLibs(std::vector<Row>& v) {
+        // PLUGIN SETUP (docs/setup-walkthrough.md): every fitted plugin that can need something the user adds, with the key that walks through it
+        const auto plugins = env.setupModules ? env.setupModules() : std::vector<std::pair<std::string, std::string>>();
+        if (!plugins.empty()) {
+            v.push_back(rHeading(tr("Plugin setup")));
+            v.push_back(rNote(tr("These fitted plugins can need setting up: a codec, a library, a program or some settings. Each key walks you through it, step by step.")));
+            for (const auto& m : plugins) {
+                const std::string file = m.first;
+                key(v, "l.setup-" + file, cascade::core::formatText(tr("Set up: %s").c_str(), m.second.c_str()), [this, file] { if (env.openSetup) { env.openSetup(file); } });
+            }
+            v.push_back(rHeading(tr("Radios")));
+        }
         v.push_back(rNote(tr("Some radios need a driver, a program or a file that FoxSDR does not include or supply. Each is listed here with what needs it, where to get it and whether this computer has it. The check reads file headers only: nothing is loaded, downloaded, copied or opened.")));
         key(v, "l.check-all", tr("Check every row again"), [this] { send(kLibs, tr("Check again"), cmd(FOXAPP_OP_NEEDED_LIB_CHECK, 0, "{}")); });
         libs = parseNeeded(fact("needed.libs"));
