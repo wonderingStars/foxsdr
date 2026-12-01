@@ -24,6 +24,7 @@ import { Checkbox } from "fields.slint";
 import { StateChipModel, StateChips, GrantKeys } from "forms.slint";
 import { PlateKeys } from "presets.slint";
 import { PluginBody, PluginBodyModel } from "plugin_body.slint";
+import { NoticesBlock, NoticeRowModel } from "notices.slint";
 
 // One module of the list. `name` is the module's own name (its file name when the host refused it), `group` the store's heading for its
 // category ("" none), `state` the chip's word with its `tone` and `dot` lamp, `note` the line under the name in `note-tone`. `can-stop`
@@ -717,6 +718,7 @@ export component ModulePage inherits Rectangle {
     in property <string> abi-text;
     in property <string> fitted-text;
     in property <PluginBodyModel> body;               // the catalogue body: pictures, what it does, what's new, DETAILS (window gaps 3)
+    in property <[NoticeRowModel]> notices;           // the "Notices" heading: the legal notice and every notice the module declares (0.99.118; notices.slint)
     in property <bool> enabled: true;
     // ---- the words and the sentences the page draws itself ----
     in property <string> back-text: @tr("< FITTED");
@@ -815,6 +817,8 @@ export component ModulePage inherits Rectangle {
                     overflow: elide;
                 }
             }
+            // THE NOTICES, right under the name: where somebody who was not told at the button looks first
+            NoticesBlock { rows: root.notices; wrap-w: max(0px, min(root.width, 672px) - 32px - 10px); }
             if root.has-grants : GrantKeys {
                 tune-shown: root.tune-shown;
                 tune-on: root.tune-on;

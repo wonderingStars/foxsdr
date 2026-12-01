@@ -1,0 +1,59 @@
+#! frames=1500 size=1500x1100 bank=1 config=notices-profile.json FOXSDR_STORE_FIXTURES={notices-store}
+# notices-install (lane E33; docs/PLUGIN-API.md "Notices"): pressing GET on a plugin that has a legal notice shows ONE sheet before anything is fetched; Cancel installs nothing
+# (read from the plugins folder); Continue installs, and the sheet's second step lists the notice the module says is waiting, with its own unticked box; ticking it makes the
+# plugin report "accepted on <date>"; the plugin's page then lists its notices (the legal notice first), a notice can be withdrawn from there, and the search box finds
+# them by the word "notice". The store is the fixture folder the build made (served as https://fixtures.invalid/: nothing is fetched from anywhere); volume 0, usage and
+# the update check off (fixtures/notices-profile.json).
+10 state running == 1
++1 click "Plugin store"
++60 state plugins.folder == "-"
+state notices.open == 0
++1 click "GET"#1
++30 click "I have read the maker's notice"
++10 state store.noticeTick == 1
+# --- step 1, then CANCEL: nothing is fetched, nothing is installed
++1 click "GET"
++90 state notices.open == 1
+state notices.step == 1
+state notices.sheet == "Notice Fixture[legal,];"
+shot "notices-install-1-legal-sheet.png"
++1 click "Cancel"
++20 state notices.open == 0
+state plugins.folder == "-"
+shot "notices-install-2-cancelled.png"
+# --- again, then CONTINUE: the module is fitted, and step 2 lists what it says is waiting (the notice it already holds is not asked again)
++1 click "GET"
++90 state notices.open == 1
++1 click "Continue"
++200 state notices.step == 2
+state plugins.folder contains "notice-fixture-1.0.0"
+state notices.sheet == "Notice Fixture[zzn-positions Not answered [tick] [not-now],];"
+shot "notices-install-3-waiting-sheet.png"
+# NOTHING IS TICKED FOR THE PERSON: the plugin still says it is not answered until its own box is ticked
+state notices.heading.notice-fixture contains "zzn-positions Not answered"
++1 click "ZZNOTICE I understand and accept this."#2
++20 state notices.heading.notice-fixture contains "zzn-positions Accepted on"
+state notices.sheet contains "zzn-positions Accepted on"
+shot "notices-install-4-accepted.png"
++1 click "Close"#3
++10 state notices.open == 0
+# --- the plugin's page: the legal notice, then each notice with where it stands
+state notices.heading.notice-fixture contains "legal,"
+state notices.heading.notice-fixture contains "zzn-upload Accepted on 2026-11-20 [withdraw]"
+shot "notices-install-5-heading.png"
+# --- withdraw later, from the heading
++1 click "Withdraw"#1
++20 state notices.heading.notice-fixture contains "zzn-positions Declined on"
+shot "notices-install-6-withdrawn.png"
+# --- the search box finds them by the word "notice" and by title
++5 click "Find a setting, plugin, frequency or bookmark… (Ctrl K)"
++10 key n
++3 key o
++3 key t
++3 key i
++3 key c
++3 key e
++10 state palette.titles contains "Notice Fixture: Legal notice"
+state palette.titles contains "ZZNOTICE Before positions are shown"
+state palette.titles contains "ZZNOTICE Before anything is sent"
+shot "notices-install-7-search.png"

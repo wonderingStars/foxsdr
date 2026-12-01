@@ -165,7 +165,10 @@ public:
     void reenable(const std::string& file);
     void rescan();
     void removeBlocked(const std::string& file);
-    void updateBlocked(const std::string& catalogueId);
+    void updateBlocked(const std::string& catalogueId, bool listInHand = false);   // listInHand: num[0] 1, the person chose to go on with a list that could not be read again
+    // PLUGINS' NOTICES (0.99.118): the port's feed (good until the next call) and the user's own answer passed to the module (true: it recorded it).
+    const cascade::core::PluginNoticeFeed& noticeFeed() { return port_->noticeFeed(); }
+    bool answerNotice(const std::string& file, const std::string& id, bool accept) { return port_->answerNotice(file, id, accept); }
     void autoPreset(const std::string& file);                          // a window was opened by its row: FOXAPP_OP_PLUGIN_AUTO_PRESET
     void imagePress(const std::string& plugin, int x, int y);
     void keepMuteRunning();                                            // the question's "Keep it running"

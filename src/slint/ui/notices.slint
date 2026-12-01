@@ -1,0 +1,204 @@
+// notices.slint - PLUGINS' NOTICES (CASCADE_CAP_NOTICES, 0.99.118; docs/PLUGIN-API.md "Notices"): the sheet the plugin store's Install and Update keys raise, and
+// the "Notices" heading of a plugin's page. The rules are notices_logic.cpp's and the host is notices_publish.cpp's; this file draws rows and says what was
+// pressed. NOTHING HERE SETS A TICK: a box is drawn unticked wherever it is offered, and it is offered only while the plugin says the notice is not accepted.
+// The words of a notice are the maker's, drawn as plain text and never translated.
+//
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import { Theme } from "theme.slint";
+import { Key } from "keys.slint";
+import { TipTimer } from "tooltip.slint";
+
+export struct NoticeRowModel {
+    file: string, id: string,                      // what an answer names ("" for a legal notice)
+    title: string, body: string, tick: string,
+    state: string, note: string,
+    can-tick: bool, can-withdraw: bool, can-not-now: bool,
+}
+export struct NoticeSectionModel { name: string, rows: [NoticeRowModel] }
+
+export global Notices {
+    in-out property <bool> open;                   // the sheet (modal)
+    in property <int> step;                        // 1 before anything is fetched, 2 once the modules are in place
+    in property <string> title;
+    in property <string> intro;
+    in property <[NoticeSectionModel]> sections;
+    in property <string> primary;                  // "Continue" (step 1) / "Close" (step 2)
+    in property <string> secondary;                // "Cancel" (step 1) / ""
+    callback act(string, string, string);          // what, file, id: "continue", "cancel", "close", "accept", "withdraw", "notnow"
+}
+
+// A tick whose sentence wraps and is itself a click target (the site consent: "I understand this site's plugins are not checked by FoxSDR"). The host owns `on`.
+export component SentenceTick inherits Rectangle {
+    in property <string> sentence;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    in property <string> tooltip;
+    in property <length> wrap-w;
+    callback toggled(bool);
+
+    property <length> text-x: 14px + 8px;
+    min-width: 0px;
+    height: max(14px, words.preferred-height + 2px);
+    accessible-role: checkbox;
+    accessible-label: root.sentence;
+    accessible-description: root.tooltip;
+    accessible-enabled: root.enabled;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.press(); }
+
+    function press() {
+        if (root.enabled) {
+            root.toggled(!root.on);
+        }
+    }
+
+    Rectangle {
+        x: 0px;
+        y: 1px;
+        width: 14px;
+        height: 14px;
+        border-radius: 2px;
+        border-width: Theme.hairline;
+        background: !root.enabled ? Theme.key-disabled-bg : root.on ? Theme.accent : Theme.field;
+        border-color: !root.enabled ? Theme.line-strong.with-alpha(0.5) : root.on ? Theme.accent : Theme.line-strong;
+        if root.on : Image {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            source: @image-url("icons/check.svg");
+            image-fit: contain;
+            colorize: root.enabled ? Theme.accent-ink : Theme.key-disabled-fg;
+            accessible-role: none;
+        }
+    }
+    words := Text {
+        x: root.text-x;
+        y: 0px;
+        width: max(0px, (root.wrap-w > 0px ? root.wrap-w : root.width) - root.text-x);
+        text: root.sentence;
+        wrap: word-wrap;
+        color: root.enabled ? Theme.fg : Theme.key-disabled-fg;
+        font-family: Theme.font-ui;
+        font-size: Theme.font-small;
+        accessible-role: none;
+    }
+    area := TouchArea {
+        mouse-cursor: root.enabled ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { root.press(); }
+    }
+    TipTimer { x: 0px; y: 0px; hovered: area.has-hover; text: root.tooltip; anchor-h: root.height; }
+}
+
+// Words wrapped at `wrap-w`: a Text of an explicit width inside a Rectangle whose height is the Text's (a wrapped Text that is itself a layout child is measured
+// before its width is known). Empty words take no height.
+component Words inherits Rectangle {
+    in property <string> text;
+    in property <length> wrap-w;
+    in property <color> ink: Theme.fg-soft;
+    in property <int> weight: Theme.weight-regular;
+    min-width: 0px;
+    height: root.text == "" ? 0px : t.preferred-height;
+    t := Text {
+        x: 0px;
+        y: 0px;
+        width: root.wrap-w;
+        text: root.text;
+        wrap: word-wrap;
+        color: root.ink;
+        font-family: Theme.font-ui;
+        font-size: Theme.font-small;
+        font-weight: root.weight;
+        accessible-role: AccessibleRole.text;
+        accessible-label: root.text;
+    }
+}
+
+// One notice: its title, its words, where it stands, the tick while it is not accepted, "Not now" (the sheet) or "Withdraw", and what became of a press.
+export component NoticeRowView inherits VerticalLayout {
+    in property <NoticeRowModel> data;
+    in property <length> wrap-w;
+    spacing: 6px;
+    Words { text: root.data.title; wrap-w: root.wrap-w; ink: Theme.fg; weight: Theme.weight-semibold; }
+    Words { text: root.data.body; wrap-w: root.wrap-w; }
+    if root.data.state != "" : Words { text: root.data.state; wrap-w: root.wrap-w; ink: Theme.accent-soft; }
+    if root.data.can-tick : SentenceTick {
+        wrap-w: root.wrap-w;
+        sentence: root.data.tick;
+        on: false;                                 // never set for the user: a press asks the plugin to record it, and the row then says what the plugin says
+        toggled(v) => { if (v) { Notices.act("accept", root.data.file, root.data.id); } }   // not-translated: the host's action id
+    }
+    if root.data.can-not-now || root.data.can-withdraw : HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        if root.data.can-not-now : Key { label: @tr("Not now"); small: true; clicked => { Notices.act("notnow", root.data.file, root.data.id); } }   // not-translated: the host's action id
+        if root.data.can-withdraw : Key { label: @tr("Withdraw"); small: true; clicked => { Notices.act("withdraw", root.data.file, root.data.id); } }   // not-translated: the host's action id
+    }
+    if root.data.note != "" : Words { text: root.data.note; wrap-w: root.wrap-w; ink: Theme.dim; }
+}
+
+// THE "NOTICES" HEADING of a plugin's page. No rows: nothing is drawn and it takes no height.
+export component NoticesBlock inherits VerticalLayout {
+    in property <[NoticeRowModel]> rows;
+    in property <length> wrap-w;
+    spacing: 10px;
+    if root.rows.length > 0 : Text {
+        text: @tr("NOTICES");
+        color: Theme.fg;
+        font-family: Theme.font-ui;
+        font-size: Theme.font-small;
+        font-weight: Theme.weight-semibold;
+        letter-spacing: 0.8px;
+        accessible-role: AccessibleRole.text;
+        accessible-label: self.text;
+    }
+    for r in root.rows : Rectangle {
+        height: one.preferred-height + 16px;
+        border-width: Theme.hairline;
+        border-color: Theme.line;
+        border-radius: Theme.radius;
+        one := NoticeRowView {
+            x: 8px;
+            y: 8px;
+            width: parent.width - 16px;
+            height: self.preferred-height;
+            data: r;
+            wrap-w: root.wrap-w - 16px;
+        }
+    }
+}
+
+// The sheet's body: one scrollable list, one section per plugin.
+export component NoticeSheetBody inherits VerticalLayout {
+    in property <length> wrap-w: 560px;
+    in property <length> max-list-h: 460px;
+    spacing: 10px;
+    Words { text: Notices.intro; wrap-w: root.wrap-w; }
+    scroller := Flickable {
+        height: min(root.max-list-h, list.preferred-height);
+        viewport-height: list.preferred-height;
+        list := VerticalLayout {
+            width: root.wrap-w;
+            spacing: 14px;
+            for s in Notices.sections : VerticalLayout {
+                spacing: 8px;
+                Words { text: s.name; wrap-w: root.wrap-w - 12px; ink: Theme.accent; weight: Theme.weight-semibold; }
+                for r in s.rows : NoticeRowView { data: r; wrap-w: root.wrap-w - 12px; }
+            }
+        }
+        // a new sheet, or its second step, starts at the top
+        property <int> step: Notices.step;
+        changed step => { self.viewport-y = 0px; }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+        if Notices.secondary != "" : Key { label: Notices.secondary; clicked => { Notices.act("cancel", "", ""); } }   // not-translated: the host's action id
+        Key {
+            label: Notices.primary;
+            on: true;
+            clicked => { Notices.act(Notices.step == 1 ? "continue" : "close", "", ""); }   // not-translated: the host's action ids
+        }
+    }
+}

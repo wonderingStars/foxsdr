@@ -27,6 +27,7 @@
 #include "look_logic.hpp"
 #include "map_compositor.hpp"
 #include "mapj_state.hpp"
+#include "notices_publish.hpp"
 #include "plugin_kit.hpp"
 #include "signatures.hpp"
 
@@ -54,6 +55,10 @@ public:
     void setFilePickSeam(const std::string& path) { filePickSeam_ = path; }
     // the plugin setup walkthrough (docs/setup-walkthrough.md): with a sink set, a module that has a guide gets "Set up what it needs" above its panel and among its page's keys
     void setSetupSink(std::function<void(const std::string&)> f) { setupSink_ = std::move(f); }
+    // PLUGINS' NOTICES (0.99.118; notices_publish.hpp): the "Notices" heading of a module's page, and the notices sheet before a retired module's UPDATE.
+    void setNotices(foxsdr::slintnotices::NoticesPublisher* notices) { notices_ = notices; }
+    // Opens and shows the page of the module `file` (the search box's notice rows). False: no such module is fitted.
+    bool openModulePage(const std::string& file);
     bool offersSetup(const PluginRow* r) const;
     // slint-gaps.md item 4, a bounded run only (FOXSDR_SLINT_SAVE_DELAY_MS): the picture save's worker waits this long, so the Saving... state can be seen; and the note of the page that saved last
     void setSaveDelayForTest(int ms) { saveDelayMs_ = ms; }
@@ -222,6 +227,7 @@ private:
     std::function<void(int)> trailStyleSink_;
     std::optional<std::string> filePickSeam_;
     std::function<void(const std::string&)> setupSink_;
+    foxsdr::slintnotices::NoticesPublisher* notices_ = nullptr;
     std::future<std::string> saveJob_;                // item 4: the picture being written on a worker (one at a time); its sentence is the page's note when it is back
     std::string savePlugin_;
     int saveDelayMs_ = 0;

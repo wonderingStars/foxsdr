@@ -898,6 +898,14 @@ void KitPublisher::fillFitted(PageTab& t, const FoxReceiverState& state, std::st
     t.fitted = f;
 }
 
+bool KitPublisher::openModulePage(const std::string& file) {
+    const PluginRow* r = rowByFile(kit_.lists().rows, file);
+    if (r == nullptr) { return false; }
+    openPage("module:" + r->file, 7, r->name, r->file, r->caps != 0u ? r->name : r->file);
+    showPage("module:" + r->file);
+    return true;
+}
+
 void KitPublisher::fillModule(const Page& p, PageTab& t, const FoxReceiverState& state, std::string& sig) {
     const PluginRow* r = rowByFile(kit_.lists().rows, p.file);
     ModuleModel m{};
@@ -965,6 +973,9 @@ void KitPublisher::fillModule(const Page& p, PageTab& t, const FoxReceiverState&
         if (body != moduleBodies_.end()) { m.body = body->second; sig += "B" + moduleBodiesSig_; }
     }
     sig += std::string(m.state_word) + std::string(m.sentence) + std::string(m.tx_state) + std::string(m.notice) + std::to_string(r->tuneAllowed) + std::to_string(r->settingsAllowed) + std::to_string(r->txBits) + std::to_string(r->runMode) + std::to_string(r->commands.size());
+    // THE "NOTICES" HEADING (0.99.118): the legal notice and every notice the module declares, with where each stands. Its words are in the page's signature,
+    // so an answer redraws the page.
+    if (notices_ != nullptr) { m.notices = notices_->headingModel(p.file, sig); }
     t.module = m;
 }
 
@@ -1718,7 +1729,15 @@ void KitPublisher::wire() {
         if (!rowOpt) { return; }
         const DecodeRow r = *rowOpt;
         if (r.kind != 2) { return; }
-        for (const BlockedRow& b : kit_.lists().blocked) { if (b.file == std::string(r.id) && !b.id.empty()) { kit_.updateBlocked(b.id); } }
+        for (const BlockedRow& b : kit_.lists().blocked) {
+            if (b.file != std::string(r.id) || b.id.empty()) { continue; }
+            // An UPDATE button like the store's: the same notices sheet first (0.99.118).
+            if (notices_ != nullptr) {
+                notices_->pressBlockedUpdate(b.id, [this, id = b.id](bool listInHand) { kit_.updateBlocked(id, listInHand); });
+            } else {
+                kit_.updateBlocked(b.id);
+            }
+        }
     });
     ui_.global<::KitEvents>().on_decode_row_key2([this](int i) {
         auto rows = ui_.get_decode_rows();

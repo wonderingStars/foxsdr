@@ -1881,7 +1881,9 @@ typedef struct CascadeHostApi {
 
     /* CASCADE_HOST_API_LEVEL of the host that filled this table. */
     uint32_t apiLevel;
-    /* The host's CASCADE_CAP_ALL_KNOWN: capability bits it will use. */
+    /* The host's CASCADE_CAP_ALL_KNOWN: capability bits it will use. The one exception is CASCADE_CAP_NOTICES (0.99.118): that bit is
+     * set only by a window that actually shows a plugin's notices, so a plugin that wants its notice shown by the host tests it, and
+     * otherwise keeps showing its own notice in its page (see "DOES THIS HOST SHOW NOTICES?" below). */
     uint32_t knownCapabilities;
     /* "FoxSDR" and its version ("0.99.31"). Static, NUL-terminated. For
      * diagnostics and messages - never branch on them; branch on

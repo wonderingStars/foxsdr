@@ -219,8 +219,9 @@ void sourcesStateWhatWeSend() {
           FOXAPP_OP_STORE_ADD_ALL == 0x841Eu);
     // THE ENGINE'S TWO BULK OPS: 0x0805 is the whole ADD ALL run; the UPDATE ALL key is 0x841E with ival[1] 1 (why this file does not send 0x0805)
     const std::string eng = joinedSource("engine/engine.cpp");
-    CHECK(has(eng, "case FOXAPI_OP_STORE_UPDATE_ALL:") && has(eng, "startAddAll(on);"));
-    CHECK(has(eng, "startAddAll(on, text, c.ival[1] != 0);"));
+    // (0.99.118: both go through beginPress, which reads the catalogue again first and then runs startAddAll - Engine::runPress)
+    CHECK(has(eng, "case FOXAPI_OP_STORE_UPDATE_ALL:") && has(eng, "run.kind = PressRun::Kind::AddAll;"));
+    CHECK(has(eng, "run.updatesOnly = c.ival[1] != 0;"));
     // the first-open rule, the first-open fetch and the pictures' top-up
     CHECK(has(store, "storeShouldCheckOnOpen(storeFirstOpen_, true, store.readThisSession, store.transfer || store.pictureBusy)"));
     CHECK(has(store, "storePicturesWantSeq_ != uiState_.listSeq"));
@@ -865,6 +866,27 @@ void storeBrowseRead() {
     o.store.bulk_tick = true;
     m = storeModel(t, o);
     CHECK(m.bulk_tick && has(m.foot_note, "2 to fetch and 1 to update"));
+    // THE NOTICES SHEET'S ROWS (0.99.118): the same run the key's words count, entry by entry, with each entry's notice as its page shows it
+    {
+        const auto planWords = [](const StoreModel& s) {
+            std::string out;
+            for (const auto& r : s.notice_rows) {
+                if (r.inGetAll || r.inUpdateAll) { out += r.key + (r.inUpdateAll ? " update" : " fetch") + (r.legal.empty() ? "" : " +legal") + ";"; }
+            }
+            return out;
+        };
+        CHECK(m.notice_rows.size() == m.ids.size());
+        const std::string ticked = planWords(m);
+        o.store.bulk_tick = false;
+        const std::string unticked = planWords(storeModel(t, o));
+        std::printf("      notice rows, ticked: %s | unticked: %s\n", ticked.c_str(), unticked.c_str());
+        // (0.99.118: the rows are planned as the press will be sent, with its tick on - the key is dead without it, and a catalogue read can clear the tick before the sheet is judged)
+        CHECK(has(ticked, "pager fetch +legal;") && has(unticked, "pager fetch +legal;"));
+        CHECK(has(ticked, "wefax update;") && has(unticked, "wefax update;"));
+        CHECK(has(ticked, "adsb fetch;") && has(unticked, "adsb fetch;"));
+        CHECK(!has(ticked, "maps@example.com"));   // a site's plugin is in no run
+        o.store.bulk_tick = true;
+    }
     o.store.bulk_tick = false;
     // a search hides the key (and the cards that do not match)
     o.store.search = "AIRCRAFT";
