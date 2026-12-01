@@ -879,7 +879,7 @@ std::shared_ptr<const ApiListBlock> Engine::buildApiLists(std::uint64_t fingerpr
 // THE FOUR LISTS THAT DESCRIBE ONE RADIO, for radios 2 to 8 (multi-radio stage 6): what buildApiLists copies out of rx() for the first radio, taken from each added radio under its own
 // scope, and the DECODERS of every radio (every decoder plugin, running ON THAT RADIO or not).
 void Engine::buildRadioLists(ApiListBlock& b) {
-    const std::vector<cascade::core::DecoderStatus> status = allDecoderStatus();
+    const std::vector<cascade::core::DecoderStatus> status = publishDecoderStatus();
     for (std::size_t slot = 1; slot < kMaxReceivers && slot < ApiListBlock::kRadios; ++slot) {
         if (!receivers_[slot] || receivers_[slot]->removing_) { continue; }
         RadioWork w(*this, slot);
@@ -928,7 +928,7 @@ void Engine::buildApiLists03(ApiListBlock& b) {
         b.facts[key] = ApiListBlock::Fact{std::move(value), localOnly};
     };
     // The runner's rows, copied once for the block: DECODERS' idle word and the fitted modules' idle sentence.
-    const std::vector<cascade::core::DecoderStatus> status = allDecoderStatus();
+    const std::vector<cascade::core::DecoderStatus> status = publishDecoderStatus();
     // DECODERS: every decoder plugin, running or not, and why not.
     {
         for (const ApiListBlock::Plugin& p : b.plugins) {

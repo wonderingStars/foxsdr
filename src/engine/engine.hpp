@@ -363,6 +363,9 @@ private:
     void stopPluginEverywhere(const std::string& moduleKey);
     std::string playingPluginKeyAnywhere() const;
     std::vector<cascade::core::DecoderStatus> allDecoderStatus() const;
+    // The publish's two: the rows and their number as publish can have them without waiting on a module (PluginRunner::publishStatus), and the number is of
+    // those rows. The list fingerprint hashes runnersStatusGeneration(), which is the publish one.
+    std::vector<cascade::core::DecoderStatus> publishDecoderStatus() const;
     std::uint64_t runnersStatusGeneration() const;
     // The pictures of every runner in one accumulator (the image feed's poll): exactly the first runner's own with no other radio.
     void pollAllImages(std::vector<cascade::core::HostImage>& out);

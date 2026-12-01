@@ -5542,14 +5542,14 @@ void Engine::fillPublishedState(cascade::core::PublishedState& ps, const std::st
     // THE SCOPED RADIO'S RUNNER (stage 6): the decoders of the radio this state is the state of. The first radio's keys land in feedingKeysScratch_ as always; another radio's
     // in a scratch of its own, so the lists - which want the keys fed on ANY radio - are built from feedingKeysAll_ (made here, only when there is more than one runner).
     std::vector<std::string>& feedingKeys = scopedSlot() == 0u ? feedingKeysScratch_ : feedingKeysExtraScratch_;
-    runner().feedSnapshot(runnerActive, feedingKeys);
+    runner().publishFeedSnapshot(runnerActive, feedingKeys);   // (publish waits on no module: plugin_runner.hpp)
     if (scopedSlot() == 0u && anyExtraRunner()) {
         feedingKeysAll_ = feedingKeysScratch_;
         for (std::size_t slot = 1; slot < kMaxReceivers; ++slot) {
             if (!radioRunners_[slot]) { continue; }
             std::size_t n = 0;
             std::vector<std::string> more;
-            radioRunners_[slot]->feedSnapshot(n, more);
+            radioRunners_[slot]->publishFeedSnapshot(n, more);
             for (std::string& k : more) {
                 if (std::find(feedingKeysAll_.begin(), feedingKeysAll_.end(), k) == feedingKeysAll_.end()) { feedingKeysAll_.push_back(std::move(k)); }
             }
@@ -5887,7 +5887,7 @@ void Engine::fillPublishedState(cascade::core::PublishedState& ps, const std::st
     // acquisition of the runner's lock (it was two, audioGaps() and
     // audioGapFrames(); the name is the third read, and the status text's own
     // publish still asks for it separately).
-    const bool pluginPlaying = runner().audioPathSnapshot(
+    const bool pluginPlaying = runner().publishAudioPathSnapshot(
         e.audioPluginGaps, e.audioPluginGapFrames, r.audioPlayingPlugin, sizeof(r.audioPlayingPlugin));
     r.audioPluginGaps = e.audioPluginGaps;
     r.audioPluginGapFrames = e.audioPluginGapFrames;
@@ -7987,7 +7987,7 @@ void Engine::fillStatusLists(cascade::net::RadioStatus& s, const std::string& fa
     // coming out of this radio. Empty is the ordinary case: the demodulated
     // audio is playing and the two gap counters (figures) have nothing to
     // report.
-    s.audioSource = runner().playingPlugin();
+    s.audioSource = runner().publishPlayingPlugin();
     s.recordDir = recordDir_;
     s.recordError = rx().recordError_;
     s.recordNotice = rx().recordNotice_;

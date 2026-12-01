@@ -435,7 +435,38 @@ int main() {
                     settledMs, rebuildMs, feedingBefore.c_str());
         CHECK(settledMs < 2000.0);
         CHECK(rebuildMs < 2000.0);
-        Access::runner(e).clear();
+
+        // D2: WITH THE LOCK FREE THE PUBLISH READS ARE THE PLAIN ONES, and they follow a stop - the rows a stopped decoder leaves are not kept on from before.
+        cascade::core::PluginRunner& runner = Access::runner(e);
+        const auto same = [&runner, &stuck](const char* when) {
+            std::size_t plainActive = 0, publishActive = 0;
+            std::vector<std::string> plainKeys, publishKeys;
+            runner.feedSnapshot(plainActive, plainKeys);
+            runner.publishFeedSnapshot(publishActive, publishKeys);
+            const std::vector<cascade::core::DecoderStatus> plain = runner.status();
+            const std::vector<cascade::core::DecoderStatus> published = runner.publishStatus();
+            bool rows = plain.size() == published.size();
+            for (std::size_t i = 0; rows && i < plain.size(); ++i) {
+                rows = plain[i].key == published[i].key && plain[i].reason == published[i].reason && plain[i].detail == published[i].detail;
+            }
+            std::uint64_t g1 = 0, f1 = 0, g2 = 0, f2 = 0;
+            char n1[64] = {};
+            char n2[64] = {};
+            const bool p1 = runner.audioPathSnapshot(g1, f1, n1, sizeof(n1));
+            const bool p2 = runner.publishAudioPathSnapshot(g2, f2, n2, sizeof(n2));
+            const std::string key = cascade::core::pluginKey(stuck);
+            std::printf("D2: %s: fed %zu/%zu, rows %zu/%zu\n", when, plainActive, publishActive, plain.size(), published.size());
+            CHECK(plainActive == publishActive && plainKeys == publishKeys && rows);
+            CHECK(p1 == p2 && g1 == g2 && f1 == f2 && std::string(n1) == std::string(n2));
+            CHECK(runner.playingPlugin() == runner.publishPlayingPlugin() && runner.txBits(key) == runner.publishTxBits(key));
+            CHECK(runner.statusGeneration() == runner.publishStatusGeneration());
+        };
+        same("running");
+        runner.stopPlugin(cascade::core::pluginKey(stuck));
+        same("after the stop");
+        CHECK(runner.publishStatus().empty());
+        runner.clear();
+        same("after a clear");
     }
 
     // -----------------------------------------------------------------------
