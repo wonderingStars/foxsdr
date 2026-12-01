@@ -1563,6 +1563,87 @@ int main() {
         CHECK(isOnly(quiet(evs), "run-clicked") && fwd.empty());
     }
 
+    // ======================================================== more decoders than the page can show (lane E30) ========================================================
+    // With the published catalogue fitted there are over a hundred decoder keys (106 of them from 112 modules, 2026-12-01). On the 520 x 420 page, with the keys unfolded:
+    // every key can be pressed - the wheel over the keys brings the ones that do not fit - and "Fewer decoders" stays on the page, so they can be folded away again.
+    // Found by the drive patch-decoders with the full set fitted: only 64 keys were ever placed, and the unfolded rows ran off the window's foot with nothing to scroll them.
+    {
+        constexpr int kMany = 200;
+        auto nm = ui->get_m_narrow();
+        const auto keepDecoders = nm.decoders;
+        const auto keepNote = nm.blueprint_note;
+        auto many = std::make_shared<slint::VectorModel<DecoderKey>>();
+        std::vector<int> widths;
+        for (int i = 0; i < kMany; ++i) {
+            DecoderKey k{};
+            const std::string label = "Decoder " + std::to_string(100 + i);
+            k.label = slint::SharedString(label.c_str());
+            k.index = i;
+            many->push_back(k);
+            widths.push_back(7 * charCount(label) + 20);
+        }
+        nm.decoders = many;
+        nm.blueprints_shown = false;   // nothing under the keys that a stray press could open
+        nm.blueprint_note = "";
+        ui->set_m_narrow(nm);
+        park();
+        f = shot();
+        const int dY = NY + static_cast<int>(std::lround(ui->get_n_decoders_y()));
+        const int x0 = NX + static_cast<int>(std::lround(ui->get_n_decoders_x0()));
+        // the band lays its keys out 64 at a time (patch_page.slint LongFlow): every 64th key starts a new row
+        std::vector<Placed> dat;
+        for (std::size_t at = 0; at < widths.size(); at += 64) {
+            const std::vector<int> group(widths.begin() + static_cast<std::ptrdiff_t>(at), widths.begin() + static_cast<std::ptrdiff_t>(std::min(widths.size(), at + 64)));
+            const int base = dat.empty() ? 0 : dat.back().row + 1;
+            for (Placed k : flow(group, NX + 10, at == 0 ? x0 : NX + 10, at == 0, NX + 10 + 232, 4)) { k.row += base; dat.push_back(k); }
+        }
+        const int allRows = dat.back().row + 1;
+        CHECKV(allRows > 40, "the sample is meant to be far taller than the page: %d rows", allRows);
+        const int foldedRows = ui->get_n_decoder_rows();
+        CHECKV(foldedRows == 3, "folded: %d rows", foldedRows);
+        CHECK(hitF(NX + 10 + 8, dY + 2 * 24 + 10).empty());   // the fold key unfolds
+        const int openRows = ui->get_n_decoder_rows();
+        CHECKV(openRows == allRows + 1, "unfolded: %d rows, expected %d", openRows, allRows + 1);
+        const int canvasLeft = static_cast<int>(std::lround(ui->get_n_canvas_h()));
+        CHECKV(canvasLeft >= 40, "the unfolded keys leave the canvas %d px", canvasLeft);
+        std::vector<bool> pressed(static_cast<std::size_t>(kMany), false);
+        int foldKeyY = -1;
+        for (int s = 0; s < allRows; ++s) {
+            // to the top, then s rows down, by the wheel over the keys
+            scroll(win, static_cast<float>(NX + 150), static_cast<float>(dY + 12), 0.f, 100000.f);
+            if (s > 0) { scroll(win, static_cast<float>(NX + 150), static_cast<float>(dY + 12), 0.f, static_cast<float>(-24 * s)); }
+            shot();
+            bool folded = false;
+            for (int line = 0; !folded && dY + line * 24 + 20 <= NY + NH && s + line < allRows; ++line) {
+                for (const auto& k : dat) {
+                    if (folded || k.row != s + line) { continue; }
+                    const int y = dY + line * 24 + 10;
+                    const auto r = hitF(k.x + k.w / 2, y);
+                    for (const std::string& e : r) { if (e.rfind("decoder-pressed ", 0) == 0) { const int n = std::atoi(e.c_str() + 16); if (n >= 0 && n < kMany) { pressed[static_cast<std::size_t>(n)] = true; } } }
+                    if (ui->get_n_decoder_rows() == foldedRows) {   // that press was the fold key: it is on the page, under the keys in view
+                        folded = true;
+                        foldKeyY = y;
+                        CHECK(hitF(NX + 10 + 8, dY + 2 * 24 + 10).empty());   // unfold again
+                    }
+                }
+            }
+        }
+        int count = 0, firstLost = -1;
+        for (int i = 0; i < kMany; ++i) {
+            if (pressed[static_cast<std::size_t>(i)]) { ++count; } else if (firstLost < 0) { firstLost = i; }
+        }
+        CHECKV(count == kMany, "%d of %d decoder keys can be pressed; the first that cannot is key %d", count, kMany, firstLost);
+        CHECKV(foldKeyY > dY && foldKeyY < NY + NH, "\"Fewer decoders\" is on the page under the unfolded keys (pressed at y %d; the page ends at %d)", foldKeyY, NY + NH);
+        // put the model back, folded
+        if (ui->get_n_decoder_rows() != foldedRows) { ui->set_m_narrow([&] { auto m = ui->get_m_narrow(); m.decoders = std::make_shared<slint::VectorModel<DecoderKey>>(); return m; }()); }
+        nm.decoders = keepDecoders;
+        nm.blueprints_shown = true;
+        nm.blueprint_note = keepNote;
+        ui->set_m_narrow(nm);
+        park();
+        f = shot();
+    }
+
     // ======================================================== the deliberate-break hook (see the report): this check names the property the break targets ========================================================
     f = shot();
     f.savePng(shotDir() + "patch-specimen-final.png");
