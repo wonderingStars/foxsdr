@@ -251,6 +251,46 @@ int main() {
         CHECK(d.allRun() == false);
         CHECK(d.summaryLine() == "input script: 4 steps, 4 ran, 1 failed, 0 not reached");
     }
+    // TABTO (lane E30): Tab is pressed once a tick until the control is on screen - a panel scrolls to the control that has the focus, so it comes on screen when
+    // the focus reaches it; the steps after it wait, and keep their distance from it; a control that never shows fails the step after <max> presses
+    {
+        struct Tabbed : FakeTarget {
+            int pressed = 0;
+            int showsAfter = 3;
+            std::string key(const std::string& name) override { if (name == "tab") { ++pressed; } return FakeTarget::key(name); }
+            std::string read(const std::string& label, const std::string& what, std::string& out) override {
+                (void)what;
+                if (label == "Last key" && pressed >= showsAfter) { out = "10.00"; return std::string(); }
+                return "no control labelled \"" + label + "\"";
+            }
+        };
+        const Script s = parseInputScript("2 tabto \"Last key\" 5\n+0 click \"A\"\n+2 click \"B\"\n");
+        CHECK(s.errors.empty());
+        Tabbed t;
+        Driver d(s, t);
+        said.clear();
+        for (long k = 1; k <= 4; ++k) { d.tick(k, say); }
+        CHECK(t.pressed == 3 && d.report().ran == 0);                      // one Tab a tick from the step's tick: ticks 2, 3, 4
+        d.tick(5, say);
+        CHECK(t.pressed == 3 && d.report().ran == 2 && d.report().failed == 0);   // on screen: done, and the +0 step with it
+        CHECK(anySaid("line 1: tabto \"Last key\" 5 -> ok"));
+        CHECK(anySaid("after 3 Tab presses"));
+        d.tick(6, say);
+        CHECK(d.report().ran == 2);                                        // the +2 step keeps its two ticks after the tabto's own end (tick 5)
+        d.tick(7, say);
+        CHECK(d.report().ran == 3 && d.allRun());
+        Tabbed never;
+        never.showsAfter = 99;
+        Driver e(s, never);
+        said.clear();
+        for (long k = 1; k <= 20; ++k) { e.tick(k, say); }
+        CHECK(never.pressed == 5 && e.report().failed == 1 && e.report().ran == 3);
+        CHECK(anySaid("line 1: tabto \"Last key\" 5 -> FAILED: not on screen after 5 Tab presses: no control labelled \"Last key\""));
+        CHECK(parseInputScript("1 tabto \"A\"\n").errors.size() == 1);        // the most presses must be said
+        CHECK(parseInputScript("1 tabto \"A\" 0\n").errors.size() == 1);
+        CHECK(parseInputScript("1 tabto \"A\" 2000\n").errors.size() == 1);
+        CHECK(parseInputScript("1 tabto A 5\n").errors.size() == 1);
+    }
     // a pick that is refused (no such row) fails the choose step with the row's name
     {
         const Script s = parseInputScript("1 choose \"Mode\" \"Nope\"\n");

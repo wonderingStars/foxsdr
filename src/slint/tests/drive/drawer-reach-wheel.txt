@@ -1,0 +1,11 @@
+#! frames=500 bank=1 size=1024x640
+#! plugins=acars-decoder@1.2.0,adsb-decoder@1.14.0,ais-decoder@1.2.0,aprs-decoder@1.2.1,apt-decoder@1.2.0,cw-decoder@1.3.0,selcal-decoder@1.1.1,vdl2-decoder@0.3.1
+# drawer-reach-wheel (lane E30): the "Turn on and off plugins" drawer is one scrolling panel and EVERY entry is in it. Eight modules make it several times taller than a
+# 1024 x 640 window; one turn of the wheel over the panel brings the LAST preset of the last entry into the window, where a press tunes the radio. (What looked like
+# "entries exist only down to the window's foot" is that a scripted step finds only controls that are not clipped away: a script must scroll to them, as a person does.)
+10 state kit.plugins == 8
++2 click "Turn on and off plugins"
++10 scroll "Turn on and off plugins" 2205
++10 expect "VDL2 all 12 channels 136.700-136.975" bottom <= "600"
++1 press "VDL2 all 12 channels 136.700-136.975"
++10 state centreHz == 136837500

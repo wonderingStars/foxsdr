@@ -1,0 +1,10 @@
+# Running the window (drive) tests so that none is skipped
+
+1. Build, Release: `foxsdr-slint cascade foxsdr-engine test_slint_drive_run gui_desktop_guard wg3_plugins`.
+2. Set `FOXSDR_DRIVE_PLUGINS_DIR` to the `plugins/` folder of a clone of the public catalogue, `foxsdr-plugins` (read only; it keeps every published version). On Linux, a folder of Linux modules at the same versions.
+3. Run on the hidden desktop only: `run_on_hidden_desktop.ps1 -CommandLine '... ctest --test-dir <build> -C Release -L drive'`. A build without branch `fix/tests-are-silent` makes sound: give it volume 0.
+4. A script declares what it needs, `#! plugins=<id>@<x.y.z>,...` (the line may repeat) and `size=<w>x<h>`; the runner fits exactly those and never the plugins installed on the machine.
+5. No source, a missing file or version, or a window the desktop cannot give: **NOT RUN** with the reason (ctest shows Skipped). A script that names an undeclared module, or says `all`, **fails**.
+6. A new plugin version changes no result: the script keeps its version until someone changes the header and the file names in it, and runs it against the new one.
+7. Never address a setting by number: `state pluginSetting.<id>.<key>`. A control below the window's foot is not found: `scroll "<label>" <pixels>` to it, or `tabto "<label>" <max>`.
+8. `ctest -R slint_drive_declarations` checks every script against rules 4 and 7 without opening a window; `-R slint_drive_rule_` proves rule 5.
