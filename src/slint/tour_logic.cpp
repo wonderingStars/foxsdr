@@ -125,8 +125,14 @@ std::vector<RestoreStep> restoreSteps(const Saved& saved, const Saved& now) {
 Flow::Flow(Hooks h) : hooks_(std::move(h)) {}
 
 void Flow::note(CountKind k, int step) {
-    for (const auto& c : counts_) {
-        if (c.first == k && (k != CountKind::Skipped || c.second == step)) { return; }   // each once a session
+    // Each once a session - and once in each counting period: what was handed on in an earlier period (while Usage reporting was off, say, when it was dropped) is no reason to hold back the same thing now.
+    const std::uint64_t period = hooks_.period ? hooks_.period() : 0;
+    if (period != countedPeriod_) {
+        countedPeriod_ = period;
+        periodStart_ = counts_.size();
+    }
+    for (std::size_t i = periodStart_; i < counts_.size(); ++i) {
+        if (counts_[i].first == k && (k != CountKind::Skipped || counts_[i].second == step)) { return; }
     }
     counts_.emplace_back(k, step);
     if (hooks_.note) { hooks_.note(k, step); }

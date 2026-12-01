@@ -160,6 +160,7 @@ const HEALTH_EVENTS = [
   { "name": "rec_fail", "qualifiers": [] },
   { "name": "setup", "qualifiers": [["usable", "wrong-driver", "vendor-missing", "not-visible", "no-device", "not-checked"], ["rtlsdr", "airspy", "airspyhf", "hackrf", "sdrplay", "usrp", "lime", "none"]] },
   { "name": "upd_step", "qualifiers": [["shown", "download", "verified", "install", "notnow", "off"]] },
+  { "name": "tour", "qualifiers": [["started", "finished", "skip0", "skip1", "skip2", "skip3", "skip4", "skip5", "skip6", "skip7", "skip8"]] },
   { "name": "slow", "qualifiers": [["events", "frame-start", "pre-draw", "plugin-panels", "toolbar", "rail", "spectrum", "patch", "status", "dialogs", "polls", "saves", "render", "present", "recorder", "plugins-reload", "startup", "other"], ["250ms", "1s", "5s"]] },
   { "name": "recovered", "qualifiers": [["audio", "reopen", "srcthread", "vendorcall", "ringdrop", "dspexc", "cfgsave", "enumchild", "pluginapi", "webroute", "patchload", "sdrenum", "sdrlost", "audiolead", "viewport", "readerleak", "closeleak", "linkstranded", "streamrestart", "tunerretry", "latecall", "scanlimit", "usbstuck", "ratesdefault", "gainrefused", "ppmrefused", "iqfilegone", "cataloguebad", "catstop", "filekept", "takeheader", "sentinelgone", "displaywatch", "devlatch", "softgl", "pluginfault", "pluginquarantine", "pluginwedge", "pluginoveruse", "threadwedge", "companioncrash", "companionstall", "companionbreak", "companiongaveup", "streamback", "streamfail", "usbreopen", "usbreopenfail"]] }
 ];

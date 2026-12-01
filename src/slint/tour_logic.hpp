@@ -11,13 +11,14 @@
 //   * the saved window state (F7) and what puts it back;
 //   * the guarded start (F5): a tour that cannot start leaves the program as it was.
 //
-// ONE INPUT FROM OUTSIDE: setSiteOn(on, how long the window has been up), fed by HostDuties::featureAllowed("tour") on every tick. The count is an OUTPUT (Hooks::note); the
-// product gives it nowhere to go, so the counts stay in a list the drive scripts read and nothing is sent.
+// ONE INPUT FROM OUTSIDE: setSiteOn(on, how long the window has been up), fed by HostDuties::featureAllowed("tour") on every tick. The count is an OUTPUT (Hooks::note): the window
+// gives it the usage ledger (tour_counts.hpp), which keeps a count only while Usage reporting and Diagnostics are on; the list kept here is the one the drive scripts read.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <utility>
@@ -126,6 +127,7 @@ public:
     struct Hooks {
         std::function<void(CountKind, int)> note;       // the OUTPUT seam: started, finished, skipped at step n (0 = the radio check)
         std::function<void(State)> persist;             // the profile state changed
+        std::function<std::uint64_t()> period;          // the counting period of whoever keeps the counts (the usage ledger's countingPeriod): "once a session" is once in each; none = one
     };
     explicit Flow(Hooks h = {});
 
@@ -199,6 +201,8 @@ private:
     bool navigated_ = false;
     int lastExit_ = -1;
     std::vector<std::pair<CountKind, int>> counts_;
+    std::uint64_t countedPeriod_ = 0;                    // the counting period of the entries of counts_ from periodStart_ on
+    std::size_t periodStart_ = 0;
 };
 
 // The card's line about the store: the program's number is kCardDecoderCount (decoderLine in the publisher fills the translated key with it).

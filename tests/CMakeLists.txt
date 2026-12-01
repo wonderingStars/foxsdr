@@ -351,6 +351,11 @@ foreach(src ${CASCADE_TESTS})
         target_link_libraries(${name} PRIVATE cascade_engine)
     endif()
     target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    # THE FIRST-LAUNCH TOUR'S COUNTS (U12): the tour's pure rules and the unit that puts its counts into the usage ledger, against the real engine's Usage and Diagnostics switches (no Slint).
+    if(name STREQUAL "test_off_period_engine")
+        target_sources(${name} PRIVATE "${CMAKE_SOURCE_DIR}/src/slint/tour_logic.cpp" "${CMAKE_SOURCE_DIR}/src/slint/tour_counts.cpp")
+        target_include_directories(${name} PRIVATE "${CMAKE_SOURCE_DIR}/src/slint")
+    endif()
     # SCREEN LANE S5 (docs/multi-radio-records/screen-s5-sources.md): this test drives the Source section's rows (src/slint/s5_rows.cpp, pure: no Slint) against the real engine.
     if(name STREQUAL "test_engine_api_s5" OR name STREQUAL "test_engine_api_s5b")
         target_sources(${name} PRIVATE "${CMAKE_SOURCE_DIR}/src/slint/s5_logic.cpp" "${CMAKE_SOURCE_DIR}/src/slint/s5_rows.cpp" "${CMAKE_SOURCE_DIR}/src/slint/s5b_logic.cpp" "${CMAKE_SOURCE_DIR}/src/slint/s5b_rows.cpp" "${CMAKE_SOURCE_DIR}/src/slint/lanel_logic.cpp" "${CMAKE_SOURCE_DIR}/src/slint/lanek_logic.cpp")

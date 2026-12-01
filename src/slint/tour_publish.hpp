@@ -8,7 +8,8 @@
 // and, on every way out, puts the window back as it was (Env::capture / Env::restore). It sends no engine command; the only thing the tour ever changes is the source, on the one key
 // "Try the built-in generator" (Env::selectGenerator, the same call the Source list makes).
 //
-// THE COUNTS go to Env::note (null in the product: nothing is sent); every count is also kept in a list the drive scripts read as `state tour.count.<token>`.
+// THE COUNTS go to Env::note (the window: the usage ledger, tour_counts.hpp - nothing leaves the computer unless Usage reporting is on); every count is also kept in a list the drive scripts read
+// as `state tour.count.<token>`.
 // TEST SEAMS (a bounded run only; none of them can switch the tour on - only an answer to the update check can, a canned one in a drive): FOXSDR_SLINT_TOUR=1 lets the card appear; FOXSDR_SLINT_TOUR_STATE=pending|never|absent sets the profile state; FOXSDR_SLINT_TOUR_SAVE=1 lets a bounded run write
 // tour.json; FOXSDR_SLINT_TOUR_RADIO=found|none|driver stands in for the radio check's facts.
 //
@@ -42,6 +43,7 @@ public:
         std::function<void()> openRadioSetup;           // the Source section's RADIO SETUP route
         std::function<void()> selectGenerator;          // the Source list's row 0
         std::function<void(CountKind, int)> note;       // the count seam (OUTPUT)
+        std::function<std::uint64_t()> countPeriod;     // the counting period of whoever keeps the counts (Flow::Hooks::period)
     };
     explicit TourPublisher(Env env);
     ~TourPublisher();

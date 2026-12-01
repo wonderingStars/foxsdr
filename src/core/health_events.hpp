@@ -24,6 +24,8 @@
 //                                 starting the installer
 //     upd_step.<step>             update: which steps happened (UpdateStep, 0.99.118;
 //                                 once a session each)
+//     tour.<count>                the first-launch tour: started, finished, or the
+//                                 step it was skipped at (0.99.118; once a session each)
 //     plug_cat                    the plugin catalogue could not be fetched
 //     plug_inst.<class>           a plugin install failed (net, hash, write...)
 //     plug_load.<class>           a plugin was refused at load
@@ -272,6 +274,16 @@ inline constexpr std::size_t kUpdateStepCount = 6;
 const std::vector<std::string>& updateStepWords();
 std::string tokenUpdateStep(UpdateStep s);
 
+// THE FIRST-LAUNCH TOUR'S COUNTS (0.99.118). Three things and nothing else about the tour: that it was started, that it was finished, and at which step it was skipped (0 = the radio
+// check, 1..8 the eight stops). The words, in written order: started, finished, skip0 ... skip8 (foxsdr.com accepts exactly these). Once a session each, behind the same two switches as
+// every count here. No time, no length, no which-key, nothing of the radio found.
+inline constexpr int kTourLastSkipStep = 8;
+const std::vector<std::string>& tourWords();
+std::string tokenTourStarted();
+std::string tokenTourFinished();
+// Empty for a step outside 0..kTourLastSkipStep: a step that is not one is not counted as another.
+std::string tokenTourSkipped(int step);
+
 std::string tokenPluginCatalogue();
 std::string tokenPluginInstall(InstallClass c);
 std::string tokenPluginLoad(LoadClass c);
@@ -436,6 +448,10 @@ public:
     bool decided() const;
     bool armed() const;
 
+    // A number that moves whenever what had been counted stops standing: at every arm, disarm, forget and reset (the target of the counts changed or they were emptied), and never for a
+    // count or an accepted record. A caller that remembers "already counted" keeps that memory for one period only (the first-launch tour's rules, src/slint/tour_logic.hpp).
+    std::uint64_t countingPeriod() const;
+
     // One event. A token that is not in the vocabulary is ignored. Before the
     // decision: held in memory, bounded. After it: counted only when armed and
     // allowed.
@@ -506,6 +522,9 @@ void noteUpdateDownloadFailed();
 void noteUpdateVerifyFailed();
 void noteUpdateRunFailed();
 void noteUpdateStep(UpdateStep s);
+void noteTourStarted();
+void noteTourFinished();
+void noteTourSkipped(int step);
 void notePluginCatalogueFailed();
 void notePluginInstallFailed(InstallClass c);
 void notePluginLoadRefused(LoadClass c);

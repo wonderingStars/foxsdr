@@ -9,6 +9,7 @@
 //   U6  the stall ledger (and its file)           U7  the health ledger (and its file)
 //   U3  the radio report's engine side: scans, what the scan listed, failed opens, the slots (a radio opened in the OFF period), the session flags, the length of the session
 //   U11 the log lines a radio failure report carries (the ring since Usage was switched on)
+//   U12 the first-launch tour's counts (src/slint/tour_logic.cpp and tour_counts.cpp): off sends nothing; on counts are kept after an off and on
 //   D8  Diagnostics: the new window's tick reaches the health ledger, and both edges empty what that family counted, withhold the unsent reports and move the ring floor
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
@@ -51,6 +52,7 @@
 #include "test_host.hpp"
 #include "pass_seam.hpp"
 #include "test_check.hpp"
+#include "tour_counts.hpp"   // the first-launch tour's rules and its count output (src/slint, no Slint): U12
 
 namespace rr = cascade::core::radioreport;
 namespace fs = std::filesystem;
@@ -432,6 +434,156 @@ int main() {
         cascade::core::health::noteRadioFail("rtlsdr", "the radio is already in use by another program");   // an ON period
         CHECK(!Access::healthEncoded(app).empty());
         CHECK(Access::journal(app).telemetryPending.find("radio_fail") != std::string::npos);
+    }
+
+    // --- U12: the first-launch tour's counts ----------------------------------------------------------------------------------------------------------
+    {
+        std::printf("  U12 the first-launch tour: USAGE OFF SENDS NOTHING; counts made while ON are not lost by an earlier OFF and ON; a tour the website switched off counts nothing\n");
+        namespace tour = foxsdr::slinttour;
+        // the tour exactly as the window wires it: the pure flow, with the product's two ledger functions as its outputs (main.cpp, held to this by test_slint_tour_scan)
+        const auto productFlow = [] {
+            tour::Flow::Hooks h;
+            h.note = &tour::countIntoUsageLedger;
+            h.period = &tour::usageCountingPeriod;
+            return tour::Flow(std::move(h));
+        };
+        const auto toStop = [](tour::Flow& f, int stop) {
+            CHECK(f.startByHand());
+            f.showMeAround();
+            f.setRadioVerdict(tour::Verdict::Found);
+            f.next();
+            f.reportTarget(1, true);
+            for (int n = 2; n <= stop; ++n) { f.next(); f.reportTarget(n, true); }
+        };
+        const auto finish = [&toStop](tour::Flow& f) {
+            toStop(f, tour::kStops);
+            f.remindNextTime();
+        };
+        // the tour's own tokens of a record's `health` text, in the record's order
+        const auto tourPart = [](const std::string& health) {
+            std::string out;
+            std::size_t at = 0;
+            while (at < health.size()) {
+                const std::size_t comma = health.find(',', at);
+                const std::string piece = health.substr(at, comma == std::string::npos ? std::string::npos : comma - at);
+                if (piece.rfind("tour.", 0) == 0) { out += (out.empty() ? "" : ",") + piece; }
+                if (comma == std::string::npos) { break; }
+                at = comma + 1;
+            }
+            return out;
+        };
+        // what would be sent: the record the next launch sends is what the journal holds
+        const auto pendingHasTour = [](cascade::gui::AppWindow& a) { return Access::journal(a).telemetryPending.find("tour.") != std::string::npos; };
+        {
+            resetProcessState();
+            th::TestWindow app;
+            Dir d("u12a");
+            Access::startup(app, startCfg(true, true), d.str());
+            const fs::path file = d.p / "telemetry-health";
+            tour::Flow flow = productFlow();
+            flow.setSiteOn(true, 1000);
+
+            toStop(flow, 2);                                          // ON: started, skipped at stop 2
+            flow.skip();
+            CHECK(tourPart(Access::healthEncoded(app)) == "tour.started=1,tour.skip2=1");
+            CHECK(tourPart(Access::snapshot(app).health) == "tour.started=1,tour.skip2=1");
+            CHECK(pendingHasTour(app));
+            toStop(flow, 2);                                          // the same again in the same period: once
+            flow.skip();
+            CHECK(tourPart(Access::healthEncoded(app)) == "tour.started=1,tour.skip2=1");
+
+            Access::consent(app, 0);                                  // OFF: what was kept goes with the identifier (PRIVACY.md: the file is removed)
+            CHECK(waitGone(file));
+            CHECK(Access::healthEncoded(app).empty());
+            CHECK(Access::snapshot(app).health.empty());
+            toStop(flow, 3);                                          // the whole tour while OFF: skipped at stop 3, then taken to its end
+            flow.skip();
+            finish(flow);
+            CHECK(Access::healthEncoded(app).empty());                // USAGE OFF SENDS NOTHING: nothing counted,
+            CHECK(Access::snapshot(app).health.empty());              // nothing in a record,
+            CHECK(Access::journal(app).telemetryPending.empty());     // nothing written for later sending,
+            CHECK(!fs::exists(file));                                 // nothing on the disk
+
+            Access::consent(app, 1);                                  // ON: nothing of the OFF period is sent later
+            CHECK(tourPart(Access::healthEncoded(app)).empty());
+            CHECK(tourPart(Access::snapshot(app).health).empty());
+            CHECK(!pendingHasTour(app));
+
+            finish(flow);                                             // ON again: what is met now is counted, although the tour met each of these while OFF
+            CHECK(tourPart(Access::healthEncoded(app)) == "tour.started=1,tour.finished=1");
+            toStop(flow, 3);
+            flow.skip();
+            CHECK(tourPart(Access::healthEncoded(app)) == "tour.started=1,tour.finished=1,tour.skip3=1");
+            CHECK(pendingHasTour(app));
+        }
+        {   // THE FIRST SESSION: Usage reporting unticked (the first-run page) before the tour, ticked again, then the tour
+            resetProcessState();
+            th::TestWindow app;
+            Dir d("u12b");
+            Access::startup(app, startCfg(true, true), d.str());
+            Access::consent(app, 0);
+            Access::consent(app, 1);
+            tour::Flow flow = productFlow();
+            flow.setSiteOn(true, 1000);
+            toStop(flow, 4);
+            flow.skip();
+            CHECK(tourPart(Access::healthEncoded(app)) == "tour.started=1,tour.skip4=1");
+        }
+        {   // A START WITH USAGE OFF: the tour counts nothing; switched on later in the session, it counts from then
+            resetProcessState();
+            th::TestWindow app;
+            Dir d("u12c");
+            Access::startup(app, startCfg(false, true), d.str());
+            tour::Flow flow = productFlow();
+            flow.setSiteOn(true, 1000);
+            toStop(flow, 1);
+            flow.skip();
+            CHECK(Access::healthEncoded(app).empty() && Access::snapshot(app).health.empty() && Access::journal(app).telemetryPending.empty());
+            CHECK(!fs::exists(d.p / "telemetry-health"));
+            Access::consent(app, 1);
+            CHECK(tourPart(Access::healthEncoded(app)).empty());
+            toStop(flow, 1);
+            flow.skip();
+            CHECK(tourPart(Access::healthEncoded(app)) == "tour.started=1,tour.skip1=1");
+        }
+        {   // A TOUR THE WEBSITE SWITCHED OFF COUNTS NOTHING
+            resetProcessState();
+            th::TestWindow app;
+            Dir d("u12d");
+            Access::startup(app, startCfg(true, true), d.str());
+            tour::Flow off = productFlow();
+            off.setState(tour::State::Pending);
+            off.setSiteOn(false, 1000);
+            CHECK(!off.offer(false, false, false));
+            CHECK(!off.startByHand());
+            off.showMeAround();
+            off.skip();
+            off.remindNextTime();
+            CHECK(tourPart(Access::healthEncoded(app)).empty());
+            tour::Flow mid = productFlow();                           // switched off in the middle: what had happened stands, the closing is neither a skip nor a finish
+            mid.setSiteOn(true, 1000);
+            toStop(mid, 5);
+            mid.setSiteOn(false, 9000);
+            CHECK(!mid.active());
+            CHECK(tourPart(Access::healthEncoded(app)) == "tour.started=1");
+        }
+        {   // DIAGNOSTICS, the second switch the counts ride behind
+            resetProcessState();
+            th::TestWindow app;
+            Dir d("u12e");
+            Access::startup(app, startCfg(true, true), d.str());
+            tour::Flow flow = productFlow();
+            flow.setSiteOn(true, 1000);
+            Access::interfaceHalf(app, false);
+            toStop(flow, 6);
+            flow.skip();
+            CHECK(tourPart(Access::healthEncoded(app)).empty());
+            Access::interfaceHalf(app, true);
+            CHECK(tourPart(Access::healthEncoded(app)).empty());
+            toStop(flow, 6);
+            flow.skip();
+            CHECK(tourPart(Access::healthEncoded(app)) == "tour.started=1,tour.skip6=1");
+        }
     }
 
     // --- U3: the radio report's engine side (scans, listing, failed opens, slots, flags, session length) ---------------------------------------------

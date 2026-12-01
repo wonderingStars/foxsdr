@@ -138,8 +138,8 @@ void testEveryTokenIsLegalAndNothingElseIs() {
     // engine fixes 7: four more recovered words (companioncrash, companionstall, companionbreak, companiongaveup: a plugin's companion program failed) = 44.
     // engine fixes 8: the radio-open reason "control" adds one fail token per driver word (14) = 234.
     // the RTL-SDR re-open change: four more recovered words (streamback, streamfail, usbreopen, usbreopenfail: the OUTCOME of a native radio's recovery) = 48.
-    // 0.99.118: the six update steps (upd_step.<step>).
-    CHECK(all.size() == 7 + 234 + 48 + 54 + 48 + 6);
+    // 0.99.118: the six update steps (upd_step.<step>), and the first-launch tour's eleven (tour.started, tour.finished, tour.skip0 ... tour.skip8).
+    CHECK(all.size() == 7 + 234 + 48 + 54 + 48 + 6 + 11);
     std::set<std::string> unique(all.begin(), all.end());
     CHECK(unique.size() == all.size());
     for (const std::string& t : all) {
@@ -749,6 +749,100 @@ void testUpdateStepsAreSixWordsOnceASessionBehindBothSwitches() {
     CHECK(g->encoded().empty());
     CHECK(g->flush());
     CHECK(!fs::exists(file));
+    g->reset();
+}
+
+// ---------------------------------------------------------------------------
+// THE FIRST-LAUNCH TOUR'S COUNTS (0.99.118): the owner approved three things - started, finished, and the step at which it was skipped (0 is the radio check, 1 to 8 the eight stops) - and
+// nothing else. Eleven fixed words, once a session each, behind both switches. The spellings are the ones the website already accepts.
+// ---------------------------------------------------------------------------
+void testTourCountsAreElevenWordsOnceASessionBehindBothSwitches() {
+    const std::vector<std::string> words = {"started", "finished", "skip0", "skip1", "skip2", "skip3", "skip4", "skip5", "skip6", "skip7", "skip8"};
+    CHECK(health::tourWords() == words);
+    CHECK(health::tokenTourStarted() == "tour.started");
+    CHECK(health::tokenTourFinished() == "tour.finished");
+    for (int step = 0; step <= 8; ++step) {
+        CHECK(health::tokenTourSkipped(step) == "tour.skip" + std::to_string(step));
+    }
+    // A step that is not one makes no token at all (nothing is clamped into a count).
+    CHECK(health::tokenTourSkipped(-1).empty());
+    CHECK(health::tokenTourSkipped(9).empty());
+    Counts every;
+    for (const std::string& w : words) {
+        if (!health::validToken("tour." + w)) { std::printf("FAIL tour.%s is not a legal token\n", w.c_str()); }
+        CHECK(health::validToken("tour." + w));
+        every["tour." + w] = 1;
+    }
+    for (const char* bad : {"tour", "tour.", "tour.Started", "tour.skip", "tour.skip9", "tour.skip10", "tour.step1", "tour.skipped", "tour.started.x", "tour.shown", "tour.never"}) {
+        if (health::validToken(bad)) { std::printf("FAIL %s is a legal token\n", bad); }
+        CHECK(!health::validToken(bad));
+    }
+    // Written after the update steps and before the slow frames, so a record that cannot hold everything keeps what older readers had first.
+    CHECK(health::encode({{"slow.rail.250ms", 1}, {"tour.skip3", 1}, {"tour.started", 1}, {"upd_step.shown", 1}, {"scan_none", 1}}) ==
+          "scan_none=1,upd_step.shown=1,tour.started=1,tour.skip3=1,slow.rail.250ms=1");
+
+    const auto everyCount = [] {
+        health::noteTourStarted();
+        health::noteTourFinished();
+        for (int step = -1; step <= 9; ++step) { health::noteTourSkipped(step); }
+    };
+    auto g = health::globalLedger();
+    const fs::path dir = scratch("tourcounts");
+    const std::string file = HealthLedger::pathIn(u8(dir));
+    const std::string id = cascade::core::newInstallId();
+
+    // BOTH SWITCHES ON: counted, and each only once however often it happens in a session.
+    g->reset();
+    g->arm(file, id, false);
+    everyCount();
+    everyCount();
+    CHECK(g->counts() == every);
+    CHECK(g->flush());
+    CHECK(readFile(file).find("tour.skip8=1") != std::string::npos);
+
+    // USAGE REPORTING SWITCHED OFF: what was kept is forgotten, the file goes, and nothing more is counted.
+    g->disarm();
+    everyCount();
+    CHECK(g->counts().empty());
+    CHECK(g->encoded().empty());
+    CHECK(waitGone(file));
+
+    // USAGE REPORTING OFF AT THE START: counts met before the settings were read are held, then dropped.
+    g->reset();
+    everyCount();
+    g->disarm();
+    CHECK(g->counts().empty());
+    CHECK(g->encoded().empty());
+    CHECK(!fs::exists(file));
+
+    // DIAGNOSTICS OFF (the second switch), reporting on: nothing is counted.
+    g->reset();
+    g->arm(file, id, false);
+    g->setAllowed(false);
+    everyCount();
+    CHECK(g->counts().empty());
+    CHECK(g->encoded().empty());
+    CHECK(g->flush());
+    CHECK(!fs::exists(file));
+
+    // THE LEDGER SAYS WHEN WHAT IT HAD COUNTED STOPS STANDING (countingPeriod): at every arm, disarm, forget and reset - and not for an ordinary count or an accepted record. A caller that
+    // counts a thing once keeps that memory for one period only, so a count met while reporting is on is not lost because the same thing was met while it was off.
+    g->reset();
+    const std::uint64_t atReset = g->countingPeriod();
+    g->arm(file, id, false);
+    const std::uint64_t armed = g->countingPeriod();
+    CHECK(armed != atReset);
+    health::noteTourStarted();
+    g->settle(Counts{{"tour.started", 1}});
+    CHECK(g->countingPeriod() == armed);
+    g->disarm();
+    const std::uint64_t off = g->countingPeriod();
+    CHECK(off != armed);
+    g->arm(file, id, false);
+    const std::uint64_t onAgain = g->countingPeriod();
+    CHECK(onAgain != off && onAgain != armed);
+    g->forget();
+    CHECK(g->countingPeriod() != onAgain);
     g->reset();
 }
 
@@ -1528,6 +1622,7 @@ struct Lists {
     std::vector<std::string> events, drivers, radioReasons, apis, soundReasons, installClasses, loadClasses;
     std::vector<std::string> slowScopes, slowTiers, recovered, stages;
     std::vector<std::string> setupKinds, setupFamilies;
+    std::vector<std::string> tour;
 };
 
 Lists codeLists() {
@@ -1544,6 +1639,7 @@ Lists codeLists() {
         if (e.name == "recovered") { l.recovered = e.qualifiers[0]; }
         if (e.name == "reached") { l.stages = e.qualifiers[0]; }
         if (e.name == "setup") { l.setupKinds = e.qualifiers[0]; l.setupFamilies = e.qualifiers[1]; }
+        if (e.name == "tour") { l.tour = e.qualifiers[0]; }
     }
     return l;
 }
@@ -1835,5 +1931,6 @@ int main() {
     testASessionIsWorkingAfterSixtySecondsOfSamplesWithOutput();
     testSetupFindingsAreTwoWordsAndNothingElse();
     testUpdateStepsAreSixWordsOnceASessionBehindBothSwitches();
+    testTourCountsAreElevenWordsOnceASessionBehindBothSwitches();
     return testSummary("test_health_events");
 }

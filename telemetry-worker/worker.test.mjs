@@ -1650,6 +1650,40 @@ test('an update step is only one of the six words: no version, file name or time
   assert.equal(p.blobs[12], 'upd_step.shown=1');
 });
 
+// ---- The first-launch tour's three counts (0.99.118) ---------------------------
+//
+// tour.<word>: started, finished, and the step at which it was skipped (skip0 = the radio check, skip1..skip8 = the stops), in the same `health` string. The words are held to
+// core/health_events.cpp and PRIVACY.md by tests/test_health_events.cpp. Same order of deployment: this Worker BEFORE the application that sends them.
+
+const TOUR = 'tour.started=1,tour.finished=1,tour.skip0=1,tour.skip1=1,tour.skip2=1,tour.skip3=1,tour.skip4=1,tour.skip5=1,tour.skip6=1,tour.skip7=1,tour.skip8=1';
+
+test('the eleven tour counts are stored in the written order, after the update steps and before slow frames, and change no sum', async () => {
+  const sent = `slow.rail.250ms=1,${TOUR.split(',').reverse().join(',')},upd_step.shown=1,upd_dl=2`;
+  const p = (await post({ ...newRecord(), v: '0.99.118', stalls: 0, health: sent })).usage[0];
+  assert.equal(p.blobs[11], '1');
+  assert.equal(p.blobs[12], `upd_dl=2,upd_step.shown=1,${TOUR},slow.rail.250ms=1`);
+  assert.deepEqual(p.doubles.slice(5, 9), [0, 0, 0, 0]);   // no radio or sound sum moves
+  assert.deepEqual(p.doubles.slice(9, 12), [1, 0, 0]);
+  assert.equal(p.blobs.length, 15);
+  assert.equal(p.doubles.length, 16);
+});
+
+test('a tour count is only one of the eleven words: no other step, name or detail can ride in one', async () => {
+  const sent = 'tour.skip9=1,tour.skip10=1,tour.step3=1,tour.skipped=1,tour.started.found=1,tour.Started=1,tour=1,tour.never=1,tour.shown=1,tour.skip2=1';
+  const p = (await post({ ...newRecord(), v: '0.99.118', stalls: 0, health: sent })).usage[0];
+  assert.equal(p.blobs[12], 'tour.skip2=1');
+});
+
+test('0.99.118 CLIENT (tour counts) -> OLD WORKER: a 204, the tour counts dropped and the rest read; the NEW Worker keeps them', async () => {
+  const was = (await import('./test-fixtures/worker-0.99.95.js')).default;
+  const sent = 'upd_dl=1,tour.started=1,tour.skip4=1';
+  const old = await postTo(was, { ...newRecord(), v: '0.99.118', stalls: 0, health: sent });
+  assert.equal(old.status, 204);
+  assert.equal(old.usage[0].blobs[12], 'upd_dl=1');
+  const now = await post({ ...newRecord(), v: '0.99.118', stalls: 0, health: sent });
+  assert.equal(now.usage[0].blobs[12], sent);
+});
+
 test('0.99.118 CLIENT (update steps) -> OLD WORKER: a 204, the steps dropped and the rest read; the NEW Worker keeps them', async () => {
   // WHY THIS WORKER IS DEPLOYED BEFORE 0.99.118 SHIPS: a Worker that does not know a word drops it and still answers 2xx, and the application then forgets
   // the count. The Worker as 0.99.95 shipped it stands for every Worker that predates the words.

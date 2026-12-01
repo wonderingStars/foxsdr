@@ -67,6 +67,8 @@ state tour.total == 8
 +1 click "Remind me next time"
 +6 state tour.open == 0
 state tour.counts == "tour.started tour.finished"
+# USAGE REPORTING IS OFF in this profile: the tour's own list says what happened, and the usage ledger - the only way a count leaves the computer - holds nothing of it
+state tour.ledger == "-"
 state tour.state == pending
 state tour.restores >= 1
 state bank == 2

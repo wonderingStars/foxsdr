@@ -179,6 +179,11 @@ const Words& updStepWordList() {
     static const Words w = {"shown", "download", "verified", "install", "notnow", "off"};
     return w;
 }
+// The first-launch tour's counts: started, finished, then skipped at step 0 (the radio check) to kTourLastSkipStep (the last stop). tokenTourSkipped reads this by position.
+const Words& tourWordList() {
+    static const Words w = {"started", "finished", "skip0", "skip1", "skip2", "skip3", "skip4", "skip5", "skip6", "skip7", "skip8"};
+    return w;
+}
 // The radio-setup check's finding kinds (core/radio_setup.hpp kindName()) and the
 // families it names (its kFamily* constants), "none" for a finding about no radio.
 const Words& setupKindWords() {
@@ -222,6 +227,8 @@ const std::vector<VocabularyEntry>& vocabulary() {
         {"setup", {setupKindWords(), setupFamilyWords()}, true},
         // 0.99.118: which steps of an update happened, once a session each. After `setup` and before the two families below, for the same reason.
         {"upd_step", {updStepWordList()}, true},
+        // 0.99.118: the first-launch tour - started, finished, skipped at a step - once a session each. In the same place for the same reason.
+        {"tour", {tourWordList()}, true},
         // 0.99.65: LAST in the written order, so a record an older
         // Worker reads has every earlier token where it always was.
         {"slow", {scopeWordList(), tierWordList()}, false},
@@ -584,6 +591,13 @@ const std::vector<std::string>& updateStepWords() { return updStepWordList(); }
 std::string tokenUpdateStep(UpdateStep s) {
     const std::size_t i = static_cast<std::size_t>(s);
     return i < kUpdateStepCount ? build("upd_step", updStepWordList()[i]) : std::string();
+}
+const std::vector<std::string>& tourWords() { return tourWordList(); }
+std::string tokenTourStarted() { return build("tour", tourWordList()[0]); }
+std::string tokenTourFinished() { return build("tour", tourWordList()[1]); }
+std::string tokenTourSkipped(int step) {
+    if (step < 0 || step > kTourLastSkipStep) { return std::string(); }
+    return build("tour", tourWordList()[2u + static_cast<std::size_t>(step)]);
 }
 std::string tokenPluginCatalogue() { return "plug_cat"; }
 std::string tokenPluginInstall(InstallClass c) {
@@ -1065,6 +1079,12 @@ bool HealthLedger::armed() const {
     return s_->armed;
 }
 
+// `generation` already moves exactly when what had been counted stops standing: arm, disarm, forget, reset.
+std::uint64_t HealthLedger::countingPeriod() const {
+    std::lock_guard<std::mutex> lk(s_->m);
+    return s_->generation;
+}
+
 void HealthLedger::note(const std::string& token) { note(token, 1); }
 
 void HealthLedger::note(const std::string& token, std::uint32_t times) {
@@ -1167,6 +1187,12 @@ void noteUpdateVerifyFailed() { note(tokenUpdateVerify()); }
 void noteUpdateRunFailed() { note(tokenUpdateRun()); }
 void noteUpdateStep(UpdateStep s) {
     const std::string token = tokenUpdateStep(s);
+    if (!token.empty()) { note(token); }
+}
+void noteTourStarted() { note(tokenTourStarted()); }
+void noteTourFinished() { note(tokenTourFinished()); }
+void noteTourSkipped(int step) {
+    const std::string token = tokenTourSkipped(step);
     if (!token.empty()) { note(token); }
 }
 void notePluginCatalogueFailed() { note(tokenPluginCatalogue()); }

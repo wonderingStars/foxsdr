@@ -73,6 +73,11 @@ int main(int argc, char** argv) {
     // A USER WITH AN EXISTING PROFILE NEVER SEES IT: "brand new" is the first-run wizard's own rule - a real session, no settings loaded, and the folder holds neither settings nor the marker
     CHECK(has(mainCpp, "const bool laneKFirstRun = boot.frames < 0 && !configPath.empty() && !restored.loaded && cascade::core::sys::firstRunNeeded(std::filesystem::path(configPath).parent_path());"));
     CHECK(has(mainCpp, "e.brandNewProfile = laneKFirstRun;"));
+    // THE COUNTS GO TO THE USAGE LEDGER (0.99.118), and nowhere else: the window hands the tour the ledger's two functions (tour_counts.cpp). What the ledger then does with a count, with each
+    // switch on and off, is test_off_period_engine's on the real engine.
+    CHECK(has(mainCpp, "e.note = &foxsdr::slinttour::countIntoUsageLedger;"));
+    CHECK(has(mainCpp, "e.countPeriod = &foxsdr::slinttour::usageCountingPeriod;"));
+    CHECK(has(publish, "env.countPeriod"));
     // the card says eight and the engine says eight
     const auto numberAfter = [](const std::string& text, const std::string& name) {   // "<name> = <digits>" (no regex: the files are large)
         const auto at = text.find(name + " =");

@@ -258,6 +258,46 @@ void testOncePerSession() {
     CHECK(started == 1 && skip2 == 1);
 }
 
+// "ONCE A SESSION" IS ONCE FOR EACH PERIOD THE USAGE LEDGER KEEPS (Hooks::period, the ledger's countingPeriod). Switching Usage reporting off empties what was counted; a thing the tour met
+// while it was off must not stop the same thing being counted when it is met again with reporting on. Without a period (no hook) it is once a session, as testOncePerSession holds.
+void testCountsArePerCountingPeriod() {
+    std::vector<std::pair<CountKind, int>> notes;
+    std::uint64_t period = 7;
+    Flow::Hooks hooks;
+    hooks.note = [&notes](CountKind k, int s) { notes.emplace_back(k, s); };
+    hooks.period = [&period] { return period; };
+    Flow flow(std::move(hooks));
+    flow.setState(State::Absent);
+    flow.setSiteOn(true, 1000);
+    const auto takeAndSkipAtStop2 = [&flow] {
+        CHECK(flow.startByHand());
+        flow.showMeAround();
+        flow.setRadioVerdict(Verdict::Found);
+        flow.next();
+        flow.reportTarget(1, true);
+        flow.next();
+        flow.reportTarget(2, true);
+        flow.skip();
+    };
+    takeAndSkipAtStop2();
+    CHECK(notes.size() == 2);                                    // started, skip2
+    takeAndSkipAtStop2();
+    CHECK(notes.size() == 2);                                    // the same period: once
+    period = 8;                                                  // Usage reporting switched off, or on again
+    takeAndSkipAtStop2();
+    CHECK(notes.size() == 4);
+    if (notes.size() == 4) {
+        CHECK(notes[2] == std::make_pair(CountKind::Started, 0));
+        CHECK(notes[3] == std::make_pair(CountKind::Skipped, 2));
+    }
+    takeAndSkipAtStop2();
+    CHECK(notes.size() == 4);                                    // and once in the new period too
+    period = 9;
+    takeAndSkipAtStop2();
+    CHECK(notes.size() == 6);
+    CHECK(flow.counts().size() == 6);                            // the session's record is what was handed on
+}
+
 // OFF UNLESS THE WEBSITE SAYS ON: the three answers the window can be given (on, off, nothing at all) and what each leaves on the screen.
 void testSwitch() {
     {   // THE DEFAULT IS OFF: a flow that is told nothing (the site unreachable, the Updates tick off, a Store copy) offers nothing and has no entry
@@ -581,6 +621,7 @@ int main() {
     testSkips();
     testNeverAtEnd();
     testOncePerSession();
+    testCountsArePerCountingPeriod();
     testSwitch();
     testAnExistingProfileNeverSeesIt();
     testLeftOut();

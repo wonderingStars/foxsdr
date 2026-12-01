@@ -67,7 +67,8 @@ struct TourPublisher::Impl {
     explicit Impl(Env e)
         : env(std::move(e)),
           flow(Flow::Hooks{[this](CountKind k, int s) { if (env.note) { env.note(k, s); } },
-                           [this](State s) { persist(s); }}) {
+                           [this](State s) { persist(s); },
+                           [this]() -> std::uint64_t { return env.countPeriod ? env.countPeriod() : 0; }}) {
         saveInBounded = envOn("FOXSDR_SLINT_TOUR_SAVE");
         radioSeam = env.bounded ? envText("FOXSDR_SLINT_TOUR_RADIO") : std::string();
         State existing = readStateFile(env.settingsDir);

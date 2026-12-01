@@ -126,6 +126,7 @@
 #include "tester_host.hpp"    // lane X, WG2-1492: the tester usage recorder
 #include "lanex_help.hpp"
 #include "tour_publish.hpp"   // the first-launch tour (LANE UI): the welcome card, the radio check and eight stops
+#include "tour_counts.hpp"    // ...and where its three counts go: the usage ledger
 #include "lanex_publish.hpp"   // lane X (docs/multi-radio-records/lane-x.md): the in-window help and the speed test
 #include "sysmenu_win.hpp"   // window gaps lane 1: the title rail's own system menu (ledger row 14)
 #include "window_guard.hpp"   // the outside-resize guard: a size asked from outside never exceeds the graphics limit
@@ -2364,6 +2365,9 @@ int main(int argc, char** argv) {
         e.bounded = boot.frames >= 0;
         e.brandNewProfile = laneKFirstRun;
         e.siteOn = [&] { return duties.featureAllowed("tour"); };   // OFF unless foxsdr.com's answer to this session's update check allows it (host_duties.hpp)
+        // THE THREE COUNTS (started, finished, skipped at a step) go into the usage ledger, which keeps them only while Usage reporting and Diagnostics are on (tour_counts.hpp)
+        e.note = &foxsdr::slinttour::countIntoUsageLedger;
+        e.countPeriod = &foxsdr::slinttour::usageCountingPeriod;
         e.capture = [&]() {
             foxsdr::slinttour::Saved s;
             s.bank = bankIndex;
@@ -4437,6 +4441,14 @@ int main(int argc, char** argv) {
         if (name.rfind("s4b.", 0) == 0) { return s4bp ? s4bp->readState(name.substr(4), out) : std::string("no lane S4b"); }
         if (name.rfind("s4.", 0) == 0) { return s4p ? s4p->readState(name.substr(3), out) : std::string("no lane S4"); }
         if (name.rfind("s3.", 0) == 0) { return laneS3p ? laneS3p->readState(name.substr(3), out) : std::string("no lane S3"); }
+        if (name == "tour.ledger") {   // the tour's words the USAGE LEDGER holds - what could be sent - as against tour.counts, the tour's own list ("-" = none: Usage reporting off, for one)
+            std::string held;
+            for (const auto& kv : cascade::core::health::globalLedger()->counts()) {
+                if (kv.first.rfind("tour.", 0) == 0) { held += (held.empty() ? "" : " ") + kv.first; }
+            }
+            out = held.empty() ? "-" : held;
+            return std::string();
+        }
         if (name.rfind("tour.", 0) == 0) { return tourp ? tourp->readState(name.substr(5), out) : std::string("no tour"); }
         if (name.rfind("lx.", 0) == 0) { return laneXp ? laneXp->readState(name.substr(3), out) : std::string("no lane X"); }
         if (name.rfind("lm.", 0) == 0) { return laneMp ? laneMp->readState(name.substr(3), out) : std::string("no lane M"); }
