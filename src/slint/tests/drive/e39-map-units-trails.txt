@@ -1,0 +1,35 @@
+#! frames=1000 bank=1 sections=2:1 plugins=adsb-decoder open=module:adsb-decoder-1.9.1-abi3-win-x64.dll iqfile=e39-fleet.wav centre=1090000000 mode=RAW bandwidth=2400000 size=1600x1300
+# e39-map-units-trails (lane E39, 0.99.118; a tester near a large airport): the map page on a GENERATED fleet (make_e39-fleet.py: ten aircraft, two parked) - the coverage ring and the range
+# rings follow SYSTEM > Display / the map's Units key (Imperial here), and the trail style has a third choice, Altitude ribbon (mapTrailStyle 2), that colours each aircraft's trail by the altitude it had there;
+# the parked aircraft have a marker and no trail, so a trail is drawn for every aircraft that has moved (state kit.paths).
+120 state kit.plugins == 1
++60 state decodersRunning >= 1
++300 state kit.tracks >= 8
+state kit.paths >= 6
++1 key f3
++4 state bank == 2
++1 type "Latitude" "51.5"
++1 key enter
++1 type "Longitude" "-0.1"
++1 key enter
++3 click "Set RX here"
++25 state positionSet == 1
++1 click "DECODE"
++4 state bank == 1
++1 click "ADS-B map"
++30 state kit.mapPages >= 1
++1 click "Units: Automatic"
++2 click "Units: Metric"
++2 state mapj.units == Imperial
++1 click "Map options"
++1 click "Coverage"
++1 click "Altitude ribbon"
++10 state cfg.mapTrailStyle == 2
++30 state mapj.ribbonTrails >= 4
+state mapj.pathsDrawn >= 6
++5 shot "e39-3-altitude-ribbon-imperial.png"
++1 click "Line"
++10 state cfg.mapTrailStyle == 0
++30 state mapj.ribbonTrails == 0
++1 click "Altitude ribbon"
++10 state cfg.mapTrailStyle == 2

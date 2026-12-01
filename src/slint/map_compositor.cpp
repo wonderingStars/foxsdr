@@ -1212,9 +1212,10 @@ struct TileCompositor::Impl {
 
     // ---- the trails ----
     void drawTrails(const Frame& f, const View& v) {
-        const double trailStrokePx = static_cast<double>(trailPx) + (trailStyle == TrailStyle::Ribbon ? kRibbonExtraPx : 0);
+        const double trailStrokePx = static_cast<double>(trailPx) + (trailStyle != TrailStyle::Line ? kRibbonExtraPx : 0);
         Raster raster(f, scratch);
         std::vector<double> ux, uy, sx;
+        std::vector<std::uint32_t> seg, tones;   // E39: the altitude ribbon's colour of the segment ending at each kept vertex, and the distinct ones
         for (const Trail& t : trails) {
             const int alpha = static_cast<int>(t.rgba & 0xffu);
             if (alpha == 0 || t.points.size() < 2u) { continue; }
@@ -1225,8 +1226,14 @@ struct TileCompositor::Impl {
             uy.clear();
             double prevLon = 0.0, u = 0.0;
             bool first = true;
+            // E39, THE ALTITUDE RIBBON: only an open, solid trail whose colours are one per vertex (setTrails keeps them that way) and only under that style
+            const bool banded = trailStyle == TrailStyle::AltitudeRibbon && !t.closed && !t.dashed && t.segRgba.size() == t.points.size();
+            seg.clear();
+            std::size_t vertex = 0;
             for (const auto& p : t.points) {
+                const std::size_t at = vertex++;
                 if (!finite2(p.first, p.second)) { continue; }
+                if (banded) { seg.push_back(t.segRgba[at]); }
                 if (first) {
                     u = foldDelta(p.second - v.cLon);
                     first = false;
@@ -1263,6 +1270,20 @@ struct TileCompositor::Impl {
                         std::uint8_t* p = f.at(x0, y);
                         for (int x = x0; x < x1; ++x, p += 4) { blendPixel(p, colour, fa); }
                     });
+                }
+                if (banded && seg.size() == sx.size()) {
+                    // one pass per distinct colour (a handful of bands), each its segments only: the coverage of a joint is composited once per colour
+                    tones.clear();
+                    for (std::size_t i = 1; i < seg.size(); ++i) { if (std::find(tones.begin(), tones.end(), seg[i]) == tones.end()) { tones.push_back(seg[i]); } }
+                    for (const std::uint32_t tone : tones) {
+                        const Rgb c2{static_cast<std::uint8_t>(tone >> 24), static_cast<std::uint8_t>(tone >> 16), static_cast<std::uint8_t>(tone >> 8)};
+                        const int a2 = static_cast<int>(tone & 0xffu);
+                        if (a2 == 0) { continue; }
+                        raster.begin();
+                        for (std::size_t i = 1; i < sx.size(); ++i) { if (seg[i] == tone) { raster.segment(sx[i - 1], uy[i - 1], sx[i], uy[i], hw); } }
+                        raster.end(c2, a2);
+                    }
+                    continue;
                 }
                 raster.begin();
                 strokePath(raster, sx.data(), uy.data(), sx.size(), t.closed, hw, dash);
@@ -1380,13 +1401,19 @@ void TileCompositor::setTrails(const std::vector<Trail>& trails) {
         c.widthPx = std::isfinite(t.widthPx) && t.widthPx > 0.f ? std::min(t.widthPx, 64.f) : 0.f;
         c.fillAlpha = t.fillAlpha;
         c.points.reserve(t.points.size());
+        const bool coloured = t.segRgba.size() == t.points.size();      // E39: the altitude ribbon's colours stay with their vertices
+        std::size_t vertex = 0;
         for (const auto& p : t.points) {
-            if (finite2(p.first, p.second)) { c.points.push_back(p); }   // a vertex that is not a place is not drawn
+            const std::size_t at = vertex++;
+            if (finite2(p.first, p.second)) {   // a vertex that is not a place is not drawn
+                c.points.push_back(p);
+                if (coloured) { c.segRgba.push_back(t.segRgba[at]); }
+            }
         }
         clean.push_back(std::move(c));
     }
     const auto same = [](const Trail& a, const Trail& b) {
-        return a.rgba == b.rgba && a.dashed == b.dashed && a.closed == b.closed && a.widthPx == b.widthPx && a.fillAlpha == b.fillAlpha && a.points == b.points;
+        return a.rgba == b.rgba && a.dashed == b.dashed && a.closed == b.closed && a.widthPx == b.widthPx && a.fillAlpha == b.fillAlpha && a.points == b.points && a.segRgba == b.segRgba;
     };
     if (clean.size() == impl_->trails.size() && std::equal(clean.begin(), clean.end(), impl_->trails.begin(), same)) { return; }
     impl_->trails = std::move(clean);
@@ -1545,7 +1572,7 @@ MapLook mapLookOf(int savedIconPx, int savedTrailWidthPx, int savedTrailStyle) {
     MapLook look;
     look.iconPx = clampAircraftIconPx(savedIconPx);
     look.trailWidthPx = clampTrailWidthPx(savedTrailWidthPx, look.iconPx);
-    look.trailStyle = savedTrailStyle == 1 ? TrailStyle::Ribbon : TrailStyle::Line;
+    look.trailStyle = savedTrailStyle == 1 ? TrailStyle::Ribbon : savedTrailStyle == 2 ? TrailStyle::AltitudeRibbon : TrailStyle::Line;
     return look;
 }
 
@@ -1553,7 +1580,7 @@ int targetIconPx(int kind, const MapLook& look) { return kind == 1 ? look.iconPx
 
 void TileCompositor::setTrailLook(int widthPx, int iconPx, TrailStyle style) {
     const int bounded = clampTrailWidthPx(widthPx, iconPx);
-    if (style != TrailStyle::Ribbon) { style = TrailStyle::Line; }
+    if (style != TrailStyle::Ribbon && style != TrailStyle::AltitudeRibbon) { style = TrailStyle::Line; }
     if (bounded == impl_->trailPx && style == impl_->trailStyle) { return; }
     impl_->trailPx = bounded;
     impl_->trailStyle = style;
@@ -1561,6 +1588,6 @@ void TileCompositor::setTrailLook(int widthPx, int iconPx, TrailStyle style) {
 }
 int TileCompositor::trailWidthPx() const { return impl_->trailPx; }
 TrailStyle TileCompositor::trailStyle() const { return impl_->trailStyle; }
-double TileCompositor::trailStrokePx() const { return static_cast<double>(impl_->trailPx) + (impl_->trailStyle == TrailStyle::Ribbon ? kRibbonExtraPx : 0); }
+double TileCompositor::trailStrokePx() const { return static_cast<double>(impl_->trailPx) + (impl_->trailStyle != TrailStyle::Line ? kRibbonExtraPx : 0); }
 
 }  // namespace foxsdr::slintmap

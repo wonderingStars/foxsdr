@@ -46,7 +46,7 @@ int clampAircraftIconPx(int px);
 int aircraftWingspanPx(int iconPx);
 int clampTrailWidthPx(int widthPx, int iconPx);
 
-enum class TrailStyle : int { Line = 0, Ribbon = 1 };     // AppConfig::mapTrailStyle (anything but 1 is a line, as map_view.cpp has it)
+enum class TrailStyle : int { Line = 0, Ribbon = 1, AltitudeRibbon = 2 };     // AppConfig::mapTrailStyle (1 ribbon, 2 altitude ribbon, anything else a line, as map_view.cpp has it)
 
 // What the three settings come to once bounded: what the map is handed each publish.
 struct MapLook {
@@ -72,6 +72,9 @@ struct Trail {
     // only: the inside is washed in the trail's colour at that alpha (0..255) under the stroke (an airspace, the 24-hour range outline).
     float widthPx = 0.f;
     std::uint8_t fillAlpha = 0;
+    // E39, THE ALTITUDE RIBBON (trail style 2): one colour (0xRRGGBBAA) per vertex, that of the segment ENDING at it (entry 0 is unused). Read only when the look's style is
+    // AltitudeRibbon and the vector is as long as `points`; any other style, or any other length, draws the trail in `rgba` as before.
+    std::vector<std::uint32_t> segRgba;
 };
 
 // A box of the map in degrees, washed in one colour (0xRRGGBBAA): a heat-map cell, a worked or heard grid square, a level-against-position cell.

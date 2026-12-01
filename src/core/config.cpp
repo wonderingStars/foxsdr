@@ -1028,7 +1028,7 @@ bool ConfigStore::parse(const std::string& text, const std::string& label, AppCo
     getInt(j, "mapTrailStyle", out.mapTrailStyle);
     // CLAMPED ON LOAD, not trusted. The file is user-editable and an unknown
     // style would otherwise reach the draw loop and select nothing at all.
-    if (out.mapTrailStyle < 0 || out.mapTrailStyle > 1) { out.mapTrailStyle = 0; }
+    if (out.mapTrailStyle < 0 || out.mapTrailStyle > 2) { out.mapTrailStyle = 0; }   // 0 line, 1 ribbon, 2 altitude ribbon (E39)
     // Clamped, not trusted - the same 16..96 gui::clampAircraftIconPx allows.
     getInt(j, "aircraftIconPx", out.aircraftIconPx);
     out.aircraftIconPx = std::clamp(out.aircraftIconPx, 16, 96);

@@ -797,7 +797,7 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
     m.coverage_on = s.coverageOn;
     m.trails_on = s.trailsOn;
     m.alt_colours = s.altColours;
-    m.trail_style = look_.trailStyle == slintmap::TrailStyle::Ribbon ? 1 : 0;   // item 5: the keys show the saved style (the interface half's mapTrailStyle, handed in as the look)
+    m.trail_style = static_cast<int>(look_.trailStyle);   // 0 line, 1 ribbon, 2 altitude ribbon (E39)   // item 5: the keys show the saved style (the interface half's mapTrailStyle, handed in as the look)
     m.on_screen_only = s.onScreenOnly;
     m.coverage_empty = kit_.coverage().empty();
     m.coverage_status = ss(!home ? std::string(cascade::i18n::tr("set the RX position to measure coverage")) : kit_.coverage().empty() ? std::string(cascade::i18n::tr("nothing heard"))
@@ -1908,7 +1908,7 @@ void KitPublisher::wire() {
         if (s != nullptr) { kit_.editSetting(r->file, *s, on ? "1" : ""); }
     });
     ui_.global<::KitEvents>().on_page_browse_clicked([this, page](int i, int id) { Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr; if (r != nullptr) { browseSetting(r->file, id); } });
-    ui_.global<::KitEvents>().on_page_map_trail_style([this](int, int style) { if (trailStyleSink_) { trailStyleSink_(style == 1 ? 1 : 0); } look_.trailStyle = style == 1 ? slintmap::TrailStyle::Ribbon : slintmap::TrailStyle::Line; });
+    ui_.global<::KitEvents>().on_page_map_trail_style([this](int, int style) { const int saved = style == 1 || style == 2 ? style : 0; if (trailStyleSink_) { trailStyleSink_(saved); } look_.trailStyle = saved == 1 ? slintmap::TrailStyle::Ribbon : saved == 2 ? slintmap::TrailStyle::AltitudeRibbon : slintmap::TrailStyle::Line; });
     ui_.global<::KitEvents>().on_page_bar_preset_pressed([this](int, int bar, int k) {
         int b = 0;
         for (const PluginRow& r : kit_.lists().rows) {

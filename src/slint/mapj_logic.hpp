@@ -218,6 +218,9 @@ std::string coverageNoteText(cascade::core::access::UnitSystem sys, int filledBu
 // no altitude to read and a satellite's ground track is not a height. `altM` is the altitude the host observed at each vertex (NaN = not observed). The result has one colour
 // (0xRRGGBBAA) per vertex, that of the segment ENDING there (entry 0 = 0): the altitude band, on the same ladder as the markers and the legend, of the mean of the two ends'
 // altitudes when both were observed - and `plainRgba` when either was not, so a gap is never given half an answer (the classic window's rule).
+bool altitudeRibbonApplies(int trackKind);
+std::vector<std::uint32_t> altitudeRibbonColours(const std::vector<double>& altM, std::uint32_t plainRgba);
+
 // ------------------------------------------------------------------------------------------------------------------------
 // M8 and the polar plot: the sky
 // ------------------------------------------------------------------------------------------------------------------------

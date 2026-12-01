@@ -12,6 +12,7 @@
 // Map data here is generated; no real call sign, position of a person or address.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "mapj_logic.hpp"
+#include "gui/track_metrics.hpp"
 #include "test_check.hpp"
 
 #include <algorithm>
@@ -23,6 +24,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -640,6 +642,31 @@ void sectionCoverageUnits() {
     // a translation is applied to the sentence, not the figure
     const std::function<std::string(const std::string&)> up = [](const std::string& k) { return k == "%d of %d bearings, best %s" ? std::string("%d de %d, mejor %s") : k; };
     CHECK(coverageStatusText(UnitSystem::Imperial, 3, 72, 10.0, up).find("3 de 72, mejor ") == 0);
+// E39: the altitude ribbon's colours
+void sectionAltitudeRibbon() {
+    CHECK(altitudeRibbonApplies(kKindAircraft) && !altitudeRibbonApplies(kKindVessel) && !altitudeRibbonApplies(kKindStation) && !altitudeRibbonApplies(kKindSatellite) && !altitudeRibbonApplies(kKindUnknown));
+    const std::uint32_t plain = 0x3a8fc0c8u;
+    const double nan = std::nan("");
+    // a climb: 300 m, 1500 m, 4000 m, 9000 m, 11000 m (about 1 kft, 5 kft, 13 kft, 30 kft, 36 kft)
+    const std::vector<double> climb{300.0, 1500.0, 4000.0, 9000.0, 11000.0};
+    const std::vector<std::uint32_t> c = altitudeRibbonColours(climb, plain);
+    CHECK(c.size() == climb.size() && c[0] == 0u);
+    for (std::size_t i = 1; i < c.size(); ++i) {
+        const auto& band = cascade::gui::altBandStyle(cascade::gui::altitudeBandIndex(0.5 * (climb[i - 1] + climb[i])));
+        CHECK(c[i] == ((static_cast<std::uint32_t>(band.r) << 24) | (static_cast<std::uint32_t>(band.g) << 16) | (static_cast<std::uint32_t>(band.b) << 8) | 0xc8u));   // the trail's own alpha
+    }
+    CHECK(c[1] != c[4] && c[1] != c[3]);                     // different heights, different colours
+    // a gap is the plain colour on both its sides, and the rest is still coloured
+    const std::vector<double> gap{300.0, nan, 4000.0, 9000.0};
+    const std::vector<std::uint32_t> g = altitudeRibbonColours(gap, plain);
+    CHECK(g[1] == plain && g[2] == plain && g[3] != plain);
+    // no altitude anywhere: all plain; empty in, empty out; one vertex has no segment
+    for (std::uint32_t v : altitudeRibbonColours({nan, nan, nan}, plain)) { (void)v; }
+    CHECK(altitudeRibbonColours({nan, nan}, plain)[1] == plain);
+    CHECK(altitudeRibbonColours({}, plain).empty() && altitudeRibbonColours({500.0}, plain).size() == 1u);
+    CHECK(altitudeRibbonColours({std::numeric_limits<double>::infinity(), 500.0}, plain)[1] == plain);
+}
+
 }
 
     const double equinoxNoon = 1710936000.0;      // 2024-03-20 12:00:00 UTC, within a few minutes of the equinox
@@ -872,6 +899,7 @@ int main() {
     sectionUnits();
     sectionSky();
     sectionAntenna();
+    sectionAltitudeRibbon();
     sectionCost();
     sectionAbi();
     return testSummary("test_slint_host_mapj");

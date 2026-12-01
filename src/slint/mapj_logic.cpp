@@ -11,6 +11,7 @@
 #include <limits>
 
 #include "core/antenna_calc.hpp"
+#include "gui/track_metrics.hpp"
 #include "core/geo_math.hpp"
 #include "core/i18n.hpp"
 #include "core/locator.hpp"
@@ -570,6 +571,20 @@ std::string coverageNoteText(access::UnitSystem sys, int filledBuckets, int tota
     return cascade::core::formatText(tr("%d of %d bearings reached, furthest %s. Plotted positions, computed or received. RESET clears the ring and starts again.").c_str(), filledBuckets, totalBuckets,
                                      distanceText(sys, kKindAircraft, peakKm * 1000.0).c_str());
 }
+bool altitudeRibbonApplies(int trackKind) { return trackKind == kKindAircraft; }
+
+std::vector<std::uint32_t> altitudeRibbonColours(const std::vector<double>& altM, std::uint32_t plainRgba) {
+    std::vector<std::uint32_t> out(altM.size(), plainRgba);
+    if (!out.empty()) { out[0] = 0u; }
+    for (std::size_t i = 1; i < altM.size(); ++i) {
+        const double a = altM[i - 1], b = altM[i];
+        if (!std::isfinite(a) || !std::isfinite(b)) { continue; }
+        const auto& band = cascade::gui::altBandStyle(cascade::gui::altitudeBandIndex(0.5 * (a + b)));
+        out[i] = (static_cast<std::uint32_t>(band.r) << 24) | (static_cast<std::uint32_t>(band.g) << 16) | (static_cast<std::uint32_t>(band.b) << 8) | (plainRgba & 0xffu);
+    }
+    return out;
+}
+
 
 // the sky
 // ------------------------------------------------------------------------------------------------------------------------

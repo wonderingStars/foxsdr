@@ -601,6 +601,39 @@ int main() {
         CHECK(cascade::core::kMaxPathsPerPlugin >= 500u);
     }
 
+    // --- E39: what the altitude ribbon asks of the host: one altitudeNear per trail vertex, 500 aircraft x 48 vertices (the figure goes to the log) ---
+    {
+        resetAll();
+        const CascadeTrackSourceApi api = makeTrackApi(false);
+        LoadedPlugin p = plug("ADS-B");
+        p.trackSource = &api;
+        PluginUi ui;
+        ui.rebuild({p});
+        constexpr int kAc = 500, kVert = 48;
+        for (int v = 0; v < kVert; ++v) {
+            g_tr.emit.clear();
+            for (int a = 0; a < kAc; ++a) {
+                char id[16];
+                std::snprintf(id, sizeof(id), "A%03d", a);
+                g_tr.emit.push_back(trackAlt(id, 40.0 + 0.002 * a + 0.0012 * v, 10.0 + 0.0015 * a, 500.0 + 200.0 * v));
+            }
+            ui.poll();
+        }
+        int answered = 0;
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int a = 0; a < kAc; ++a) {
+            char id[16];
+            std::snprintf(id, sizeof(id), "A%03d", a);
+            for (int v = 0; v < kVert; ++v) {
+                double alt = 0.0;
+                if (ui.altitudeNear("ADS-B", id, 40.0 + 0.002 * a + 0.0012 * v, 10.0 + 0.0015 * a, alt)) { ++answered; }
+            }
+        }
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        CHECK(answered > kAc * kVert / 2);   // the vertices the host observed answer
+        std::printf("E39 altitudeNear: %d lookups (500 aircraft x 48 vertices), %d answered, %.2f ms in all\n", kAc * kVert, answered, ms);
+    }
+
     // --- a source with no poll_paths is fine -----------------------------
     {
         resetAll();

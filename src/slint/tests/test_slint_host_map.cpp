@@ -1326,6 +1326,76 @@ void sectionTrails() {
 }
 
 // ----------------------------------------------------------------------------------------------------------------------------
+// E39. the altitude ribbon: a trail coloured by the altitude along it (a tester expected it; the Altitude colours tick promised it)
+// ----------------------------------------------------------------------------------------------------------------------------
+void sectionAltitudeRibbon() {
+    std::printf("E39. the altitude ribbon\n");
+    const auto lonAt = [](double x) { return (x - 256.0) / 10.0; };
+    const auto latAt = [](double y) { return (192.0 - y) / 10.0; };
+    TileCompositor c;
+    Pic p(512, 384);
+    c.setView(0.0, 0.0, 51.2);
+    c.setLayers(false, false);
+    c.setTrailLook(4, 48, TrailStyle::AltitudeRibbon);
+    CHECK(c.trailStyle() == TrailStyle::AltitudeRibbon);                   // kept, not coerced to a line
+    CHECK(c.trailStrokePx() == 4.0 + kRibbonExtraPx);                      // as wide as the ribbon
+    Trail t;
+    t.points = {{latAt(100.0), lonAt(50.0)}, {latAt(100.0), lonAt(150.0)}, {latAt(100.0), lonAt(250.0)}};
+    t.rgba = 0x808080ffu;
+    t.segRgba = {0u, 0xff0000ffu, 0x0000ffffu};                            // the first half red, the second blue
+    c.setTrails({t});
+    CHECK(p.compose(c));
+    const Rgb red{255, 0, 0}, blue{0, 0, 255};
+    CHECK(near(p.at(100, 100), red, 3) && near(p.at(100, 99), red, 3));
+    CHECK(near(p.at(200, 100), blue, 3) && near(p.at(200, 101), blue, 3));
+    CHECK(!near(p.at(100, 100), blue, 40) && !near(p.at(200, 100), red, 40));
+    // under any other style the same trail is its one colour
+    c.setTrailLook(4, 48, TrailStyle::Ribbon);
+    CHECK(p.compose(c));
+    CHECK(near(p.at(100, 100), Rgb{128, 128, 128}, 3) && near(p.at(200, 100), Rgb{128, 128, 128}, 3));
+    c.setTrailLook(4, 48, TrailStyle::Line);
+    CHECK(p.compose(c));
+    CHECK(near(p.at(100, 100), Rgb{128, 128, 128}, 3));
+    // a colour list of the wrong length is ignored (the plain colour), never read past its end
+    c.setTrailLook(4, 48, TrailStyle::AltitudeRibbon);
+    t.segRgba = {0u, 0xff0000ffu};
+    c.setTrails({t});
+    CHECK(p.compose(c));
+    CHECK(near(p.at(100, 100), Rgb{128, 128, 128}, 3));
+    // a vertex that is not a place is dropped with its colour: the colours stay with their segments
+    Trail bad;
+    bad.points = {{latAt(200.0), lonAt(50.0)}, {std::nan(""), 0.0}, {latAt(200.0), lonAt(150.0)}, {latAt(200.0), lonAt(250.0)}};
+    bad.rgba = 0x808080ffu;
+    bad.segRgba = {0u, 0xffff00ffu, 0xff0000ffu, 0x0000ffffu};
+    c.setTrails({bad});
+    CHECK(p.compose(c));
+    CHECK(near(p.at(200, 200), blue, 3));
+    // the cost of 500 trails of 48 vertices, by altitude and as one colour (the figures go to the log)
+    std::vector<Trail> many;
+    for (int k = 0; k < 500; ++k) {
+        Trail m;
+        for (int i = 0; i < 48; ++i) { m.points.push_back({-15.0 + 0.06 * k + 0.02 * i, -20.0 + 0.8 * i}); }
+        m.rgba = 0x3a8fc0ffu;
+        m.segRgba.assign(m.points.size(), 0u);
+        for (std::size_t i = 1; i < m.segRgba.size(); ++i) { m.segRgba[i] = (0x20u + 0x20u * static_cast<std::uint32_t>((i / 8) % 6)) << 24 | 0x00ff0000u | 0xffu; }
+        many.push_back(std::move(m));
+    }
+    double ms[2] = {0.0, 0.0};
+    for (int pass = 0; pass < 2; ++pass) {
+        c.setTrailLook(4, 48, pass == 0 ? TrailStyle::Ribbon : TrailStyle::AltitudeRibbon);
+        c.setTrails(many);
+        CHECK(p.compose(c));   // warm
+        const auto t0 = std::chrono::steady_clock::now();
+        for (int rep = 0; rep < 5; ++rep) {
+            c.setView(0.0, 0.0, 51.2 + 0.01 * (rep + 1));              // a new view each time: the picture is composed afresh
+            CHECK(p.compose(c));
+        }
+        ms[pass] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() / 5.0;
+    }
+    std::printf("E39 frame cost, 500 trails x 48 vertices at 512x384: one colour (ribbon) %.2f ms, altitude ribbon %.2f ms\n", ms[0], ms[1]);
+}
+
+// ----------------------------------------------------------------------------------------------------------------------------
 // I. the display settings the map applies
 // ----------------------------------------------------------------------------------------------------------------------------
 std::string slurp(const std::string& path) {
@@ -1426,7 +1496,7 @@ void sectionTrailLook() {
     CHECK(c.trailWidthPx() == 86 && c.trailStrokePx() == 89.0);
     // a style that is not 1 is a line (map_view.cpp: trailStyle_ != 1)
     CHECK(mapLookOf(48, 4, 0).trailStyle == TrailStyle::Line && mapLookOf(48, 4, 1).trailStyle == TrailStyle::Ribbon);
-    CHECK(mapLookOf(48, 4, 2).trailStyle == TrailStyle::Line && mapLookOf(48, 4, -1).trailStyle == TrailStyle::Line);
+    CHECK(mapLookOf(48, 4, 2).trailStyle == TrailStyle::AltitudeRibbon && mapLookOf(48, 4, -1).trailStyle == TrailStyle::Line && mapLookOf(48, 4, 3).trailStyle == TrailStyle::Line);   // E39: 2 is the altitude ribbon
 
     // a dash scales with the width, or a 6 px dash with caps of 10 px would be a solid bar: 20 px wide, the dash is 60 on and 40 off
     Trail dashed = line;
@@ -1690,6 +1760,7 @@ int main() {
     sectionWedges();
     sectionTrails();
     sectionTrailLook();
+    sectionAltitudeRibbon();
     sectionFigures();
     sectionTileFailure();
     return testSummary("test_slint_host_map");
