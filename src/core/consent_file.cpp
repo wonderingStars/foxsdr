@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/consent_file.hpp"
 
+#include <condition_variable>
 #include <filesystem>
 
 #include <nlohmann/json.hpp>
 
 #include "core/config.hpp"
+#include "core/thread_beats.hpp"
 
 namespace cascade::core::consent {
 
@@ -26,6 +28,24 @@ const void*& hookOwner() {
 std::function<bool(const std::string&)>& hookFn() {
     static std::function<bool(const std::string&)> f;
     return f;
+}
+
+std::mutex& hookMutexForLooks() {
+    static std::mutex m;
+    return m;
+}
+std::function<void()>& lookHook() {
+    static std::function<void()> f;   // TEST SEAM (Watch::setLookHookForTest)
+    return f;
+}
+std::function<void()>& lookDoneHook() {
+    static std::function<void()> f;   // TEST SEAM (Watch::setLookDoneHookForTest)
+    return f;
+}
+void callLookHook(std::function<void()>& (*which)()) {
+    std::function<void()> h;
+    { std::lock_guard<std::mutex> lk(hookMutexForLooks()); h = which(); }
+    if (h) { h(); }
 }
 
 std::string dumpLikeSerialize(const json& j) { return j.dump(4, ' ', false, json::error_handler_t::replace) + "\n"; }
@@ -114,7 +134,8 @@ std::function<bool(const std::string&, const std::string&, std::string&)> guarde
     };
 }
 
-bool mergeKeys(const std::string& path, const std::string& sourceText, const std::vector<std::string>& keys, std::string& error) {
+namespace {
+bool mergeOnce(const std::string& path, const std::string& sourceText, const std::vector<std::string>& keys, std::string& error) {
     std::lock_guard<std::mutex> lk(ioMutex());
     error.clear();
     std::error_code ec;
@@ -141,29 +162,152 @@ bool mergeKeys(const std::string& path, const std::string& sourceText, const std
     }
     return ConfigStore::writeFile(path, dumpLikeSerialize(base), error);
 }
+}  // namespace
 
-bool Watch::read(Fields& out, bool force) {
-    std::lock_guard<std::mutex> lk(m_);
-    std::error_code ec;
-    const fs::path p = fs::u8path(path_);
-    const std::uintmax_t size = fs::is_regular_file(p, ec) ? fs::file_size(p, ec) : 0;
-    const auto t = fs::last_write_time(p, ec);
-    const std::int64_t time = ec ? 0 : static_cast<std::int64_t>(t.time_since_epoch().count());
-    if (have_ && !force && size == size_ && time == time_) {
-        out = cached_;
-        return false;
+// A READER OF THE FILE REFUSES THE REPLACE: on Windows the rename over the settings file fails while anything has it open for reading. Since lane E27 the watch's look is on a thread of its
+// own, so a look asked for a moment before a click can be reading while the click's write replaces the file; a click lost that way would be undone by the next look. The write is tried again,
+// the pauses doubling (20 ms to 640 ms, about 1.3 s in all), with the I/O mutex let go between tries.
+constexpr int kMergeRetries = 6;
+constexpr std::chrono::milliseconds kMergeFirstPause{20};
+
+bool mergeKeys(const std::string& path, const std::string& sourceText, const std::vector<std::string>& keys, std::string& error) {
+    for (int attempt = 0;; ++attempt) {
+        if (mergeOnce(path, sourceText, keys, error)) { return true; }
+        if (attempt >= kMergeRetries) { return false; }
+        std::this_thread::sleep_for(kMergeFirstPause * (1 << attempt));
     }
-    Fields f;
-    (void)readFields(path_, f);
-    // a file that could not be read this time keeps what was known (a write was under way); the stamp is not taken so the next look tries again
-    if (f.ok || !have_) {
-        cached_ = f;
-        size_ = static_cast<std::uint64_t>(size);
-        time_ = time;
-        have_ = true;
+}
+
+// How long the destructor waits for a reader inside a file call before it leaves it to finish by itself.
+constexpr std::chrono::milliseconds kReaderStopWait{250};
+
+struct Watch::Core {
+    std::string path;
+    mutable std::mutex m;                 // held for the bookkeeping only, never across a file call
+    mutable std::condition_variable cv;
+    std::uint64_t asked = 0;              // the newest ticket given out
+    std::uint64_t answered = 0;           // every ticket up to this one is answered by `last`
+    bool force = false;                   // a request waiting for a look asked for the fields to be parsed whatever the stamp says
+    bool stop = false, exited = false, abandoned = false;
+    Look last;
+    // the reader thread's own: what it knows of the file
+    bool have = false;
+    std::uint64_t size = 0;
+    std::int64_t time = 0;
+    Fields cached;
+    std::uint64_t change = 0;
+
+    Look look(bool forced) {   // (the reader thread, no lock)
+        std::error_code ec;
+        const fs::path p = fs::u8path(path);
+        const std::uintmax_t sz = fs::is_regular_file(p, ec) ? fs::file_size(p, ec) : 0;
+        const auto t = fs::last_write_time(p, ec);
+        const std::int64_t stamp = ec ? 0 : static_cast<std::int64_t>(t.time_since_epoch().count());
+        if (!have || forced || static_cast<std::uint64_t>(sz) != size || stamp != time) {
+            Fields f;
+            (void)readFields(path, f);
+            // a file that could not be read this time keeps what was known (a write was under way); the stamp is not taken so the next look tries again
+            if (f.ok || !have) {
+                cached = f;
+                size = static_cast<std::uint64_t>(sz);
+                time = stamp;
+                have = true;
+            }
+            ++change;
+        }
+        return Look{cached, change};
     }
-    out = cached_;
+};
+
+Watch::Watch(std::string path) : core_(std::make_shared<Core>()) { core_->path = std::move(path); }
+
+Watch::~Watch() {
+    bool exited = true;
+    {
+        std::unique_lock<std::mutex> lk(core_->m);
+        core_->stop = true;
+        core_->abandoned = true;
+        core_->cv.notify_all();
+        if (reader_.joinable()) { exited = core_->cv.wait_for(lk, kReaderStopWait, [this] { return core_->exited; }); }
+    }
+    if (reader_.joinable()) { if (exited) { reader_.join(); } else { reader_.detach(); } }
+}
+
+void Watch::run(const std::shared_ptr<Core>& core) {
+    std::unique_lock<std::mutex> lk(core->m);
+    for (;;) {
+        core->cv.wait(lk, [&core] { return core->stop || core->asked > core->answered; });
+        if (core->stop) { break; }
+        const std::uint64_t covers = core->asked;   // what was asked before this look STARTS is what it answers
+        const bool forced = core->force;
+        core->force = false;
+        lk.unlock();
+        Look result;
+        bool made = false;
+        try {
+            // THE HEARTBEAT (core/thread_beats.hpp): one look is the registration's life, as a DiskJob's is; a disk that never answers is reported by the watchdog's poll.
+            cascade::core::beats::Registration beat(cascade::core::beats::kThreadDiskJob);
+            beat.beat("disk");
+            callLookHook(&lookHook);
+            result = core->look(forced);
+            callLookHook(&lookDoneHook);
+            made = true;
+        } catch (...) {
+            // a look that threw answers nothing: the next request asks again
+        }
+        lk.lock();
+        core->answered = covers;
+        core->last = made ? result : Look{Fields{}, core->change, true};
+        core->cv.notify_all();
+    }
+    core->exited = true;
+    core->cv.notify_all();
+}
+
+std::uint64_t Watch::request(bool force) {
+    std::lock_guard<std::mutex> lk(core_->m);
+    if (force) { core_->force = true; }
+    const std::uint64_t ticket = ++core_->asked;
+    if (!reader_.joinable() && !core_->stop) {
+        try {
+            reader_ = std::thread([core = core_] { run(core); });
+        } catch (...) {
+            // no thread: nothing is answered, so nothing is sent (the callers fail closed); the next request tries again
+        }
+    }
+    core_->cv.notify_all();
+    return ticket;
+}
+
+bool Watch::answer(std::uint64_t ticket, Look& out) const {
+    std::lock_guard<std::mutex> lk(core_->m);
+    if (core_->answered < ticket) { return false; }
+    out = core_->last;
     return true;
+}
+
+bool Watch::wait(std::uint64_t ticket, Look& out, std::chrono::milliseconds bound) {
+    std::unique_lock<std::mutex> lk(core_->m);
+    core_->cv.wait_for(lk, bound, [&] { return core_->answered >= ticket || core_->abandoned; });
+    if (core_->answered < ticket) { return false; }
+    out = core_->last;
+    return true;
+}
+
+void Watch::abandonWaits() {
+    std::lock_guard<std::mutex> lk(core_->m);
+    core_->abandoned = true;
+    core_->cv.notify_all();
+}
+
+void Watch::setLookHookForTest(std::function<void()> hook) {
+    std::lock_guard<std::mutex> lk(hookMutexForLooks());
+    lookHook() = std::move(hook);
+}
+
+void Watch::setLookDoneHookForTest(std::function<void()> hook) {
+    std::lock_guard<std::mutex> lk(hookMutexForLooks());
+    lookDoneHook() = std::move(hook);
 }
 
 void setSendHook(const void* owner, std::function<bool(const std::string&)> allow) {

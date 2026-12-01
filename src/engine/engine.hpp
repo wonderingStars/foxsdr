@@ -2205,6 +2205,12 @@ private:
     void consentFillUsageFamily(cascade::core::AppConfig& c) const;
     bool consentAllowsSend(const std::string& url);
     void consentAdoptSwitches(const cascade::core::consent::Fields& f);
+    // LANE E27, NO FILE ON THE CONTROL THREAD: the pass ASKS the watch's reader for a look and takes the answer on a later pass.
+    void consentAsk(bool force);
+    bool consentLookStillGood() const;                  // no click of this copy was being written, or made, since the look outstanding was asked for
+    void consentVerifyAgainst(const cascade::core::consent::Fields& f);   // a second copy's re-check of its own click
+    void consentAdopt(const cascade::core::consent::Fields& f);           // the holder follows the disk
+    void consentStartMerges();                          // the clicks' writes that wait, on one worker, in the order clicked
     bool consentGuarded_ = false;
     bool consentHolder_ = true;
     std::string consentPath_;
@@ -2218,6 +2224,23 @@ private:
     ConsentVerify consentVerify_;
     bool consentMintPending_ = false;   // an identifier minted at the start has not been written into the file yet (consentStartWrites)
     bool consentLookAgain_ = false;     // a look was skipped because a click of this copy was still being written
+    std::uint64_t consentTicket_ = 0;                   // the look asked for and not yet taken (0: none)
+    std::uint64_t consentAskedAtWrite_ = 0;             // consentWriteSeq_ when it was asked for
+    bool consentAskedWhileWriting_ = false;             // a click was being written when it was asked for
+    bool consentAskedForced_ = false;
+    bool consentLookNow_ = false;                       // a refused send asked for a look at once
+    std::uint64_t consentSeenChange_ = 0;               // the watch's change count the pass last acted on
+    std::atomic<std::uint64_t> consentWriteSeq_{0};     // rises with every click's write
+    std::atomic<bool> consentSlowSaid_{false};          // the line about a file that does not answer is written once an episode
+    // THE CLICKS' WRITES, IN THE ORDER CLICKED: one worker at a time takes them from the front, so an older click can never land after a newer one. The worker owns this (it may outlive the
+    // engine, inside a file call). A worker that could not be made leaves its writes here, counted as being written; the pass and the quit's flush try again (never this thread's own file call).
+    struct ConsentMerge { std::string document; std::vector<std::string> keys; };
+    struct ConsentMerges {
+        std::mutex m;                       // the list only, never across a file call
+        std::vector<ConsentMerge> waiting;
+        bool working = false;
+    };
+    std::shared_ptr<ConsentMerges> consentMerges_ = std::make_shared<ConsentMerges>();
     // What the window's own half said last (under interfaceHalfMutex_): a half that carries the same switch value as the one before it is the window carrying its state along, not a click.
     bool windowDiagLast_ = true;
     bool windowUpdateLast_ = true;

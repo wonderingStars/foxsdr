@@ -1328,6 +1328,16 @@ const KnownWait kKnownWaits[] = {
      "Reporter::configure() waiting for what it queued, at the START of a run before the control thread runs (the engine's restore): never on the shutdown path"},
     {"src/core/radio_reporter.cpp", "kLookWait", 0,
      "stats() and runBatchNow() waiting for the writer so that a test sees what it just admitted: no product code calls either"},
+    {"src/core/consent_file.cpp", "kReaderStopWait", 0,
+     "consent::Watch's destructor: the reader thread's bound, then detached. Spent from ~Engine (and from setConsentGuard at a start), after run()'s budgeted stretch has ended"},
+    {"src/core/consent_file.cpp", "kMergeFirstPause", 0,
+     "the first pause between tries of a click's write that met a reader of the settings file (consent::mergeKeys, up to about 1.3 s of pauses in all), on the click's own writer thread. The "
+     "teardown's wait for that thread is Engine::consentFlush, bounded as it was before this lane and unchanged by it"},
+    {"src/engine/engine_consent.cpp", "kConsentSendWait", 0,
+     "how long a SENDER waits, on its own thread, for a look at the settings file before it is refused. Not a wait of the teardown's own thread: Engine::~Engine abandons the waits "
+     "(Watch::abandonWaits) before it takes the hook down, and flushAtQuit's own bound covers a send it started"},
+    {"src/engine/engine_consent.cpp", "kConsentClickWait", 0,
+     "how long a second copy's click waits for a look, inside the command on the pass, to be able to say 'already on / off'. A command's bound, not a teardown's: no teardown step asks it"},
 
     // THE BOOKMARK LIST AND THE MARKERS (0.99.64, core/background_saver.hpp): two more
     // ConfigWriters in all but name. Their last request is drained at exit within the

@@ -279,6 +279,7 @@ void Engine::frameKick() {
 // specific needs doing, and detaching is the only safe choice. Proven with
 // tests/test_engine_fallback_teardown.cpp (a throwing constructor seam).
 Engine::~Engine() {
+    if (consentWatch_) { consentWatch_->abandonWaits(); }   // (a sender waiting for the settings file lets go of the hook at once)
     cascade::core::consent::clearSendHook(this);   // two copies (brief 83)
     consentFlush(1500);
     stopHandoffServer();   // field fix A2: the pipe's thread is joined before anything it could ask about goes

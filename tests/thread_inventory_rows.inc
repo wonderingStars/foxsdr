@@ -27,6 +27,8 @@ const Row kRows[] = {
     {"src/core/audio_open.hpp", 1, 1, 0, 0, "",
      "AudioOpen's open worker (a PortAudio / WASAPI call the window bounds itself, kOpenBound, under a WatchdogPause) and the reap that abandons it - NOT COVERED by this batch (the window's own bound is its watch)"},
     {"src/core/config_writer.hpp", 1, 1, 1, 1, "kThreadConfigWrite", R_REAP},
+    {"src/core/consent_file.cpp", 1, 0, 1, 1, "kThreadDiskJob",
+     ""},   // consent::Watch's reader (lane E27): every look at the settings file, one registration a look; bounded at the destructor, then left to finish by itself
     {"src/core/crash_handler.cpp", 1, 0, 0, 0, "",
      "the crash handler's self-test thread, which throws on purpose; never started in a product run"},
     {"src/core/crash_upload.cpp", 1, 0, 0, 0, "", R_NET},
@@ -93,7 +95,7 @@ const Row kRows[] = {
     {"src/engine/engine.cpp", 7, 3, 2, 2, "kThreadDeviceOpen,kThreadDeviceScan",
      "the other eight spawns: the control thread (its own HangWatchdog, started with it, watches the pass), the hold-the-audio-lock thread of bounded runs only, the two reaps of an abandoned open / scan, and the reap of an open set aside by a second Open press that was still on its worker at quit (retirePendingOpen; it only drains the result, which closes a device the cancelled open managed to make), the transmit radio's open (a std::async worker that runs the existing PlutoTx::open once and ends: no loop to beat in, bounded by the connect and reply waits, its answer polled by the pass; freeze diagnosis P2) and the reap of an abandoned one, and the one-shot detached helper that marks the crash and freeze reports on disk `local-only` when Diagnostics is switched off (withholdUnsentReports: a pass over a folder of small files, bounded by the folder's size, ends by itself, its answer is not read; it has no loop to beat in - NOT COVERED by this batch, the pass never waits for it)"},
     {"src/engine/engine_consent.cpp", 1, 0, 0, 0, "",
-     "a switch click's write into the settings file (consentMergeAsync, brief 83): one detached thread per click, so the control thread never touches the disk; it merges only the consent keys, ends by itself when the write returns, and a counter tells the pass a write is in flight - NOT COVERED by this batch (a known gap: a write on a stuck disk is not watched; the pass never waits for it)"},
+     "the switch clicks' writes into the settings file (consentStartMerges, brief 83): one detached worker while writes wait, taking them in the order clicked, so the control thread never touches the disk; it merges only the consent keys, ends by itself when none are left, and a counter tells the pass a write is in flight - NOT COVERED by this batch (a known gap: a write on a stuck disk is not watched; the pass never waits for it)"},
     {"src/engine/process_boot.cpp", 1, 0, 0, 0, "",
      "the start-up pass that marks the crash and freeze reports an earlier run left on disk `local-only` when Diagnostics is off (withholdUnsentReports), run on a detached worker because the folder may be on a slow disk; it ends by itself and its answer is not read; nothing waits for it - NOT COVERED by this batch (a known gap)"},
     {"src/engine/engine_handoff.cpp", 2, 0, 0, 0, "",

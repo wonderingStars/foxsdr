@@ -583,7 +583,9 @@ void HeartbeatSender::poll(double now) {
     const Transport transport = transport_;
     thread_ = std::thread([url, json, done, transport]() {
         try {
-            if (transport) { (void)transport(url, json); } else { (void)postJson(url, json); }
+            // THE SAME QUESTION AS EVERY OTHER SEND (postObserverVetoes, which asks the settings file): since lane E27 the pass no longer waits for its look at the file, so the beat asks for
+            // itself, on this thread, before it leaves.
+            if (transport) { (void)transport(url, json); } else if (!postObserverVetoes(url)) { (void)postJson(url, json); }
         } catch (...) {
             // Silent by design, same as the reporter.
         }
@@ -597,7 +599,9 @@ void HeartbeatSender::poll(double now) {
     const Transport transport = transport_;
     thread_ = std::thread([url, json, done, transport]() {
         try {
-            if (transport) { (void)transport(url, json); } else { (void)postJson(url, json); }
+            // THE SAME QUESTION AS EVERY OTHER SEND (postObserverVetoes, which asks the settings file): since lane E27 the pass no longer waits for its look at the file, so the beat asks for
+            // itself, on this thread, before it leaves.
+            if (transport) { (void)transport(url, json); } else if (!postObserverVetoes(url)) { (void)postJson(url, json); }
         } catch (...) {
             // Silent by design, same as the reporter.
         }

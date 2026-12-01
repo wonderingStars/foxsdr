@@ -23,11 +23,13 @@
 #define CASCADE_CORE_CONSENT_FILE_HPP
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace cascade::core::consent {
@@ -73,20 +75,45 @@ std::function<bool(const std::string& path, const std::string& text, std::string
 // written from `sourceText` whole. A damaged file is not written over (false, `error` says so).
 bool mergeKeys(const std::string& path, const std::string& sourceText, const std::vector<std::string>& keys, std::string& error);
 
-// Thread-safe: the file's time and size are looked at first; the fields are parsed again only when those moved (or `force`).
+// THE LOOKS AT THE FILE, MADE BY ONE READER THREAD OF ITS OWN (lane E27: 0.99.117 froze about 17 s, not recovered, in the stat of this look on the engine's control thread). A look reads the
+// file's time and size first, and the fields are parsed again only when those moved (or the look was forced).
+//
+// A caller ASKS for a look, which never blocks, and takes the answer later (the engine's pass); a caller on a thread of its own may WAIT for it, bounded (a sender). An answer is only ever
+// that of a look which STARTED AFTER THE ASKING, so nothing is decided on a look older than its question: with a disk that is slow or does not answer there is no answer, and there is never an
+// old one in its place. FAIL CLOSED is the caller's: no answer in time means nothing is sent.
 class Watch {
 public:
-    explicit Watch(std::string path) : path_(std::move(path)) {}
-    // Fills `out` with the latest fields. Returns true when they were parsed afresh by this call (the file moved since the last call).
-    bool read(Fields& out, bool force = false);
+    struct Look {
+        Fields fields;               // as the file held them; a file that could not be read this time keeps what was known (a write was under way)
+        std::uint64_t change = 0;    // rises each time the file was parsed afresh (it moved, or the look was forced)
+        bool failed = false;          // the look itself failed (it threw): nothing was read. NOT the same as a file that could not be read; a sender treats it as no answer
+    };
+
+    explicit Watch(std::string path);
+    // Bounded: a reader still inside the file system after kReaderStopWait is left to finish by itself (it owns what it uses).
+    ~Watch();
+    Watch(const Watch&) = delete;
+    Watch& operator=(const Watch&) = delete;
+
+    // Asks for a look. NEVER BLOCKS and touches no file. Returns the ticket its answer is taken with. `force`: parse the fields whatever the time and size say.
+    std::uint64_t request(bool force = false);
+    // True, with `out` filled in, when a look that started after `ticket` was asked has finished. Never blocks.
+    bool answer(std::uint64_t ticket, Look& out) const;
+    // The same, waiting `bound` at most. False when no such look finished in time, or the waits were abandoned.
+    bool wait(std::uint64_t ticket, Look& out, std::chrono::milliseconds bound);
+    // Every wait, now and from now on, returns at once (false unless answered): the owner is going away.
+    void abandonWaits();
+
+    // TEST SEAMS: A SLOW DISK. The first is called at the start of every look, before the file is touched; the second after the file has been read and before the answer is given (a test holds a
+    // look there to make an answer that is older than what happened since). On the reader's thread. Empty (the default) in the product.
+    static void setLookHookForTest(std::function<void()> hook);
+    static void setLookDoneHookForTest(std::function<void()> hook);
 
 private:
-    std::string path_;
-    std::mutex m_;
-    bool have_ = false;
-    std::uint64_t size_ = 0;
-    std::int64_t time_ = 0;
-    Fields cached_;
+    struct Core;
+    static void run(const std::shared_ptr<Core>& core);
+    std::shared_ptr<Core> core_;
+    std::thread reader_;   // started by the first request, under core_'s mutex
 };
 
 // THE SEND CHECK. The engine that holds the lock installs one; postObserverVetoes (core/crash_upload.cpp) asks it for every destination, so a report is refused when the disk says its
