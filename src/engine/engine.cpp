@@ -10499,7 +10499,7 @@ void Engine::diagnosticsFamilyEdge(bool on, bool atStart) {
     healthLedger_->setAllowed(on);
     if (atStart) { return; }
     switchEdges_.fetch_add(1);   // the save at once (brief 80): the interface's half already holds the new switch (applyInterfaceConfig copied it first)
-    stallLedger_->forget();
+    cascade::core::StallLedger::forgetOffThread(stallLedger_);   // (its file is rewritten off this thread: this runs on the pass, lane E27)
     healthLedger_->forget();
     cascade::core::issue::discardPendingIssueReports();
     cascade::core::trail::clear();

@@ -892,6 +892,7 @@ src/core/sys_reset.cpp::undoReset::errassign::the settings folder is not a folde
 src/core/sys_reset.cpp::undoReset::errassign::the stamp is not a plain stamp	ALLOW	the user's own settings / bundle / reset action; shown in the dialog	seed
 src/core/telemetry.cpp::HeartbeatSender::poll::swallow::catch	ALLOW	the reporting machinery cannot report its own failure (best effort by design); a missing row is what L7 measures	seed
 src/core/telemetry.cpp::HeartbeatSender::poll::swallow::catch#2	ALLOW	the reporting machinery cannot report its own failure (best effort by design); a missing row is what L7 measures	seed
+src/core/telemetry.cpp::StallLedger::forgetOffThread::swallow::catch	ALLOW	no thread to be had: the number is already forgotten in memory and the next stall or edge writes the file; never a file call on the control thread	laneE27
 src/core/telemetry.cpp::TelemetryReporter::sendVia::swallow::catch	ALLOW	the reporting machinery cannot report its own failure (best effort by design); a missing row is what L7 measures	seed
 src/core/telemetry.cpp::TelemetryReporter::sendVia::swallow::catch#2	ALLOW	the reporting machinery cannot report its own failure (best effort by design); a missing row is what L7 measures	seed
 src/core/telemetry.cpp::claimReportSend::errassign::getlasterror	ALLOW	user-initiated file parse, import, export or validation result; shown to the user, no radio / plugin / update / output involved	seed
