@@ -11,7 +11,11 @@
 // dongle carrying one is reported as "not identified" rather than guessed at.
 //
 // THE SENTENCES go through tr() and are matched in English and in the language in force (the same rule as core/rtl_open_case.hpp), so a translated window
-// still files the same tuner word and still takes the SoapySDR fallback. Each holds the words the fallback was always matched on in its English form.
+// still files the same tuner word and still takes the SoapySDR fallback.
+//
+// THE E4000 IS DRIVEN (source/tuner_e4000.hpp, from the maker's datasheet) BUT HAS NOT BEEN TRIED ON A REAL DONGLE. A person who reaches such a dongle
+// through SoapySDR today - a SoapySDR row they picked, or saved SoapySDR settings - must not lose a working radio to it, so there the driver steps aside
+// and says why; picking the dongle's "(native)" row uses FoxSDR's driver.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #ifndef CASCADE_CORE_RTL_TUNER_CASE_HPP
@@ -25,20 +29,20 @@
 namespace cascade::core::rtltuner {
 
 enum class Case {
-    NotIdentified,   // nothing this driver knows how to ask answered
-    E4000NotDriven,  // an Elonics E4000 answered; the built-in driver does not drive it
+    NotIdentified,        // nothing this driver knows how to ask answered
+    E4000LeftToFallback,  // an Elonics E4000 answered, and the caller has a SoapySDR route to it
 };
 
 inline constexpr const char kNotIdentifiedEnglish[] = FOX_TR_NOOP(
     "FoxSDR cannot tell which tuner chip this dongle has (it asked for an R820T, an R828D and an E4000), and this tuner is not one this driver supports yet. "
     "To use the dongle now, run rtl_tcp (it comes with radioconda), then pick \"rtl_tcp server (network)\" in the Source list and press Open.");
-inline constexpr const char kE4000NotDrivenEnglish[] = FOX_TR_NOOP(
-    "This dongle's tuner is an Elonics E4000. FoxSDR's built-in driver does not drive it yet, so this tuner is not one this driver supports. "
-    "To use the dongle now, run rtl_tcp (it comes with radioconda), then pick \"rtl_tcp server (network)\" in the Source list and press Open.");
+inline constexpr const char kE4000LeftToFallbackEnglish[] = FOX_TR_NOOP(
+    "This dongle's tuner is an Elonics E4000. FoxSDR's own E4000 support has not been tried on a real dongle yet, so your SoapySDR driver is used for it. "
+    "If SoapySDR cannot open it either, pick the dongle's \"(native)\" row in the Source list to try FoxSDR's driver.");
 
 inline const char* english(Case c) {
     switch (c) {
-        case Case::E4000NotDriven: return kE4000NotDrivenEnglish;
+        case Case::E4000LeftToFallback: return kE4000LeftToFallbackEnglish;
         case Case::NotIdentified: break;
     }
     return kNotIdentifiedEnglish;
@@ -54,13 +58,13 @@ inline bool says(std::string_view error, Case c) {
     return !local.empty() && error.find(local) != std::string_view::npos;
 }
 
-inline bool saysAny(std::string_view error) { return says(error, Case::NotIdentified) || says(error, Case::E4000NotDriven); }
+inline bool saysAny(std::string_view error) { return says(error, Case::NotIdentified) || says(error, Case::E4000LeftToFallback); }
 
 // THE ONE NEW FACT A RADIO FAILURE REPORT CARRIES (body.tuner), from the fixed vocabulary "E4000" / "unidentified"; nullptr for every failure that is not one of
 // these, and the report then has no such field. Read off the driver's own sentence, so every route that files the failure (a pick, a patch radio, a saved radio
 // at start-up, a fallback to SoapySDR) says the same thing without carrying anything beside the sentence.
 inline const char* reportWord(std::string_view error) {
-    if (says(error, Case::E4000NotDriven)) { return "E4000"; }
+    if (says(error, Case::E4000LeftToFallback)) { return "E4000"; }
     if (says(error, Case::NotIdentified)) { return "unidentified"; }
     return nullptr;
 }

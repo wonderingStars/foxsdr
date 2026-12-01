@@ -74,6 +74,7 @@ struct Record {
     // has streamed at its driver's default first, however quickly it was
     // corrected (the patch page's follow corrects it a frame later).
     int tunesAtStart = -1;
+    int fallbackRoute = -1;        // what setHasFallbackRoute last said before open(); -1 = never told
 };
 
 struct Registry {
@@ -132,6 +133,10 @@ public:
     const char* lastError() const override { return error_.c_str(); }
 
     // DeviceSource
+    void setHasFallbackRoute(bool has) override {
+        std::lock_guard<std::mutex> lk(g_reg.m);
+        rec_->fallbackRoute = has ? 1 : 0;
+    }
     const char* driverKey() const override { return kind_.c_str(); }
     bool open(const std::string& args) override {
         {
@@ -719,6 +724,9 @@ void testSoapyFallbackKeepsTheConverter(bool viaRestore) {
     // The native driver was tried and refused; SoapySDR opened the dongle.
     CHECK(madeCount() == idx + 2);
     CHECK(made(idx).kind == "rtlsdr");
+    // ...and it had been TOLD there was that other route before it opened, which is what leaves an untested tuner to SoapySDR (setHasFallbackRoute).
+    CHECK(made(idx).fallbackRoute == 1);
+    CHECK(made(idx + 1).fallbackRoute != 1);   // the SoapySDR radio itself has no further route (told so, or told nothing)
     CHECK(made(idx).tunes.empty());
     CHECK(made(idx + 1).kind == "soapy");
     CHECK(made(idx + 1).args == soapyArgs);

@@ -1412,16 +1412,16 @@ int main() {
         using cascade::gui::nativeOpenShouldFallBack;
         // The two sentences RtlSdrSource's bring-up fails with for a tuner it
         // does not drive (core/rtl_tuner_case.hpp, which the driver takes them
-        // from; test_rtlsdr_tuner_id holds the driver to them). Each carries
-        // the marker in English, and the whole-sentence match is what a
-        // translated window falls back on.
+        // from; test_rtlsdr_tuner_id holds the driver to them): matched whole,
+        // in English and in the language in force. The one for a tuner nobody
+        // could name also carries the marker.
         namespace rt = cascade::core::rtltuner;
-        for (const rt::Case c : {rt::Case::NotIdentified, rt::Case::E4000NotDriven}) {
+        for (const rt::Case c : {rt::Case::NotIdentified, rt::Case::E4000LeftToFallback}) {
             const std::string real = rt::english(c);
-            CHECK(real.find(cascade::gui::kTunerUnsupportedMarker) != std::string::npos);
             CHECK(nativeOpenShouldFallBack(real));
             CHECK(nativeOpenShouldFallBack(rt::sentence(c)));
         }
+        CHECK(std::string(rt::english(rt::Case::NotIdentified)).find(cascade::gui::kTunerUnsupportedMarker) != std::string::npos);
         // ...and a sentence carrying only the marker, as the engine tests' stand-in drivers write it.
         CHECK(nativeOpenShouldFallBack("this dongle's tuner is not one this driver supports yet"));
 

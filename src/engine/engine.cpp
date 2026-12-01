@@ -2483,6 +2483,9 @@ void Engine::launchDeviceOpen(DeviceOpenResult r, const std::string& busyLabel) 
             tcp->setRefusalRetry(!r.savedRadioRetry && !r.recovery);
             tcp->setCancelFlag(r.openCancel);
         }
+        // A DRIVER IS TOLD THERE IS ANOTHER ROUTE before it opens: the native RTL-SDR driver leaves an E4000, which it has not proved on hardware, to the
+        // SoapySDR the person chose (DeviceSource::setHasFallbackRoute).
+        dev->setHasFallbackRoute(!r.fallbackSoapyArgs.empty());
         if (!dev->open(r.args)) {
             r.cancelled = r.openCancel && r.openCancel->load();
             r.error = dev->lastError();
@@ -3739,7 +3742,7 @@ void Engine::adoptDeviceMirrors(cascade::source::DeviceSource& dev, const std::s
 }
 
 std::unique_ptr<cascade::source::DeviceSource> Engine::openDeviceSync(
-    const std::string& kind, const std::string& args, double requestRateHz) {
+    const std::string& kind, const std::string& args, double requestRateHz, bool hasFallbackRoute) {
     // Also guards CONFIG RESTORE, not just the dropdown: a sound card saved by
     // an older build must not come back as the radio on every launch.
     if (kind == "soapy" && isAudioDriver(args)) {
@@ -3764,6 +3767,7 @@ std::unique_ptr<cascade::source::DeviceSource> Engine::openDeviceSync(
             tcp->setOpenBudget(left);
         }
     }
+    dev->setHasFallbackRoute(hasFallbackRoute);
     if (!dev->open(args)) {
         rx().sourceError_ = dev->lastError();
         return nullptr;
@@ -11281,14 +11285,14 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
         // THE SAVED RADIO'S OPEN BEGINS (the journal): on disk before the driver is called.
         journalOpenStart(kind, args, cascade::core::radioreport::Trigger::StartupRestore, cfg.sampleRateHz);
         const auto restoreBegan = std::chrono::steady_clock::now();
-        auto dev = openDeviceSync(kind, args, cfg.sampleRateHz);
+        auto dev = openDeviceSync(kind, args, cfg.sampleRateHz, /*hasFallbackRoute=*/!fallbackSoapyArgs.empty());
         const long long restoreOpenMs =
             static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - restoreBegan).count());
         if (!dev && !fallbackSoapyArgs.empty() &&
             cascade::gui::nativeOpenShouldFallBack(rx().sourceError_)) {
             // The dongle is one whose tuner the native driver does not
-            // support (E4000, FC0012/13). It opened perfectly well through
-            // SoapySDR before this release and must go on doing so.
+            // drive, or an E4000 it leaves to SoapySDR. It opened perfectly
+            // well through SoapySDR before and must go on doing so.
             cascade::core::diagWarnf(
                 "source: the native %s driver refused the saved radio (%s); opening it "
                 "through SoapySDR instead",

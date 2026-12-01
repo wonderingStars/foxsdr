@@ -1231,7 +1231,8 @@ private:
     // path goes through launchDeviceOpen onto a worker.
     std::unique_ptr<cascade::source::DeviceSource> openDeviceSync(const std::string& kind,
                                                                   const std::string& args,
-                                                                  double requestRateHz);
+                                                                  double requestRateHz,
+                                                                  bool hasFallbackRoute = false);
     // THE START-UP RESTORE'S SHARED WAIT FOR NETWORK RADIOS: applyConfig runs on the thread that shows the window, and every saved rtl_tcp server it
     // opens (radio 1 and radios 2 to 8, every resolved address of each) spends from ONE budget, kRestoreNetworkBudget. When it is gone a server is not
     // waited for: its open fails at once with a sentence that arms the background series (patient, cancellable), which tries it again.

@@ -42,6 +42,7 @@
 #include <vector>
 
 #include "source/rtl2832u.hpp"
+#include "source/rtl_tuner.hpp"
 
 namespace cascade::source {
 
@@ -66,7 +67,7 @@ constexpr std::uint32_t kR828dXtalHz = 16000000;
 // all take this boundary inclusively.
 constexpr std::uint32_t kBlogV4UpconvertHz = 28800000;
 
-class TunerR82xx {
+class TunerR82xx final : public RtlTuner {
 public:
     enum class Chip { R820T, R828D };
     enum class Stage { Lna, Mixer, Vga };
@@ -87,55 +88,74 @@ public:
     static bool detect(Rtl2832u& rtl, Chip& chip, std::uint8_t& i2cAddr);
 
     static const char* chipName(Chip c) { return c == Chip::R828D ? "R828D" : "R820T"; }
-    const char* name() const { return cfg_.blogV4 ? "R828D (RTL-SDR Blog V4)" : chipName(cfg_.chip); }
+    const char* name() const override { return cfg_.blogV4 ? "R828D (RTL-SDR Blog V4)" : chipName(cfg_.chip); }
     Chip chip() const { return cfg_.chip; }
-    bool blogV4() const { return cfg_.blogV4; }
+    bool blogV4() const override { return cfg_.blogV4; }
+    std::uint32_t rtlTcpCode() const override { return cfg_.chip == Chip::R828D ? 6u : 5u; }
+    // A standard R828D has its own 16 MHz crystal; every other R82xx dongle clocks the tuner from the demodulator's.
+    bool sharesDemodCrystal() const override { return !(cfg_.chip == Chip::R828D && !cfg_.blogV4); }
+    void tuneRangeHz(double& loHz, double& hiHz) const override;
+    // Not on a Blog V4: it has an upconverter for HF and never leaves its tuner.
+    bool supportsDirectSampling() const override { return !cfg_.blogV4; }
+    // The R82xx delivers a low IF: the demodulator takes one ADC, shifts the IF down and undoes the mixing's spectrum inversion.
+    bool configureDemod(Rtl2832u& rtl) override;
 
     // Writes the whole register block, calibrates the IF filter and puts the
     // part in its digital-television configuration - which, with the
     // demodulator in SDR mode, is what an SDR wants.
-    bool init();
+    bool init() override;
 
     // Powers the analogue blocks down. Called on close so a dongle left
     // plugged in is not heating up for nothing.
-    bool standby();
+    bool standby() override;
 
     // Tunes to an RF frequency. On a Blog V4 below 28.8 MHz this is where the
     // upconverter, the input switch and the notch filters are arranged; on
     // any other R828D it is where the Air-In / Cable-1 input is chosen.
-    bool setFreqHz(std::uint32_t rfHz);
+    bool setFreqHz(std::uint32_t rfHz) override;
     std::uint32_t freqHz() const { return rfHz_; }
 
     // The tuner's PLL reference. Changed only by a crystal-correction (ppm)
     // change, which moves the demodulator's crystal and the tuner's together
     // on every dongle whose tuner shares it.
-    void setXtalHz(std::uint32_t hz) { cfg_.xtalHz = hz; }
-    std::uint32_t xtalHz() const { return cfg_.xtalHz; }
+    void setXtalHz(std::uint32_t hz) override { cfg_.xtalHz = hz; }
+    std::uint32_t xtalHz() const override { return cfg_.xtalHz; }
 
     // Chooses the IF filter for a signal this wide and reports the IF the
     // part will now run at, which the caller must feed to the demodulator's
     // down-converter or the spectrum lands in the wrong place.
-    bool setBandwidthHz(int bandwidthHz);
-    std::uint32_t ifFreqHz() const { return ifFreqHz_; }
+    bool setBandwidthHz(int bandwidthHz) override;
+    std::uint32_t ifFreqHz() const override { return ifFreqHz_; }
 
     // True when the PLL reported lock after the last tune. A tune that did
     // not lock still returns true (the part is in a defined state) but
     // delivers noise, so the caller logs this.
-    bool locked() const { return locked_; }
+    bool locked() const override { return locked_; }
 
     // --- gain ---------------------------------------------------------------
 
     // The tuner's own AGC: the LNA and mixer follow the signal, the VGA is
     // parked at a fixed 26.5 dB. Off restores the last manual indices.
-    bool setAutoGain(bool on);
-    bool autoGain() const { return autoGain_; }
+    bool autoGainSupported() const override { return true; }
+    bool setAutoGain(bool on) override;
+    bool autoGain() const override { return autoGain_; }
 
     // The aggregate slider: walks the LNA and mixer indices up alternately
     // until their combined measured gain reaches the request, exactly as
     // every RTL-SDR application's single gain control does. `tenthDb` is in
     // tenths of a dB because that is the resolution the measurement has.
-    bool setAggregateGainTenthDb(int tenthDb);
-    int aggregateGainTenthDb() const;
+    bool setAggregateGainTenthDb(int tenthDb) override;
+    int aggregateGainTenthDb() const override;
+    void gainRangeTenthDb(int& lo, int& hi) const override { aggregateRangeTenthDb(lo, hi); }
+    // THE NUMBER AN rtl_tcp SERVER REPORTS FOR AN R820T OR R828D: 29 (the vendor library's gain table for these tuners; `rtl_test -t` on the real R820T of
+    // the 2026-11-17 check listed 29 values, 0.0 to 49.6 dB). This driver's own aggregate ladder (aggregateLadderTenthDb) has 30 rungs because it also counts
+    // its own starting point, so it is not what a client that sizes a gain list by this number expects.
+    std::uint32_t gainStepCount() const override { return 29; }
+    const char* stageName(int slot) const override { return slot == 0 ? "LNA" : slot == 1 ? "MIXER" : "VGA"; }
+    static Stage stageOfSlot(int slot) { return slot == 0 ? Stage::Lna : slot == 1 ? Stage::Mixer : Stage::Vga; }
+    bool setSlotGainTenthDb(int slot, int tenthDb) override { return setStageIndex(stageOfSlot(slot), nearestStageIndex(stageOfSlot(slot), tenthDb)); }
+    int slotGainTenthDb(int slot) const override { return stageGainTenthDb(stageOfSlot(slot), stageIndex(stageOfSlot(slot))); }
+    void slotRangeTenthDb(int slot, int& lo, int& hi) const override { stageRangeTenthDb(stageOfSlot(slot), lo, hi); }
 
     // One stage by index (0..15). Out of range is clamped.
     bool setStageIndex(Stage stage, int index);
@@ -159,7 +179,7 @@ public:
     // values exist; a remote server rounds to its own tuner's steps anyway.
     static std::vector<int> aggregateLadderTenthDb();
 
-    const std::string& lastError() const { return lastError_; }
+    const std::string& lastError() const override { return lastError_; }
 
 private:
     bool write(std::uint8_t reg, const std::uint8_t* values, int len);

@@ -183,6 +183,23 @@ bool TunerR82xx::detect(Rtl2832u& rtl, Chip& chip, std::uint8_t& i2cAddr) {
 
 // --- bring-up ---------------------------------------------------------------
 
+void TunerR82xx::tuneRangeHz(double& loHz, double& hiHz) const {
+    // The R82xx's own specification is 24 - 1766 MHz; a Blog V4 reaches down to 500 kHz through its upconverter.
+    loHz = cfg_.blogV4 ? 500000.0 : 24000000.0;
+    hiHz = 1766000000.0;
+}
+
+bool TunerR82xx::configureDemod(Rtl2832u& rtl) {
+    // THE R82xx IS NOT A ZERO-IF TUNER. It delivers a 3.57 MHz intermediate frequency, so the demodulator's zero-IF input is switched off, one ADC is
+    // used, the down-converter is pointed at the IF, and the spectrum inversion the mixing introduces is undone.
+    bool ok = true;
+    ok = rtl.demodWriteReg(1, 0xb1, 0x1a, 1) && ok;
+    ok = rtl.demodWriteReg(0, 0x08, 0x4d, 1) && ok;
+    ok = rtl.setIfFreqHz(ifFreqHz_) && ok;
+    ok = rtl.demodWriteReg(1, 0x15, 0x01, 1) && ok;
+    return ok;
+}
+
 bool TunerR82xx::init() {
     if (!write(kShadowFirst, kInitRegs, kShadowCount)) { return false; }
     if (!setTvStandard()) { return false; }

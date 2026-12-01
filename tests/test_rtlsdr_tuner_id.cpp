@@ -2,7 +2,8 @@
 // and the person is told the way to use the dongle today (lane E25, 2026-12-01: 26 reports from 7 installs of 0.99.117 said only "no R820T or R828D tuner
 // answered").
 //
-//   A  an Elonics E4000 dongle (identity register from the maker's datasheet) is named in the error, the log and the report;
+//   A  an Elonics E4000 dongle (identity register from the maker's datasheet) that has a SoapySDR route is left to it and named in the error, the log and
+//      the report (with no such route the driver drives it: test_rtlsdr_e4000);
 //   B  a dongle on which nothing the driver asks answers says it cannot tell, and names what it asked;
 //   C  an R820T and an R828D dongle open exactly as before, and the new question is never put to their bus;
 //   D  the order of the questions: R820T, R828D, then the E4000;
@@ -37,8 +38,10 @@ namespace {
 
 bool has(const std::string& hay, const char* needle) { return hay.find(needle) != std::string::npos; }
 
-std::string openError(std::unique_ptr<FakeUsbDevice> fake) {
+// `otherRoute`: the engine has a SoapySDR route to this radio (DeviceSource::setHasFallbackRoute), as for a SoapySDR row or saved SoapySDR settings.
+std::string openError(std::unique_ptr<FakeUsbDevice> fake, bool otherRoute = false) {
     RtlSdrSource src;
+    src.setHasFallbackRoute(otherRoute);
     const bool opened = src.openWithTransport(std::move(fake), "fake dongle");
     CHECK(!opened);
     const std::string err = src.lastError();
@@ -64,10 +67,11 @@ int main() {
     {
         std::printf("A: an E4000 dongle is named\n");
         auto chip = std::make_shared<faketuners::E4000Chip>();
-        e4000Error = openError(faketuners::e4000Dongle(chip));
+        e4000Error = openError(faketuners::e4000Dongle(chip), /*otherRoute=*/true);
         CHECK(has(e4000Error, "Elonics E4000"));
-        CHECK(has(e4000Error, "FoxSDR's built-in driver does not drive it yet"));
-        CHECK(has(e4000Error, "rtl_tcp server (network)"));
+        CHECK(has(e4000Error, "your SoapySDR driver is used for it"));
+        CHECK(has(e4000Error, "\"(native)\" row"));
+        CHECK(chip->writes.empty());   // nothing was written to a chip this driver then left alone
         CHECK(!has(e4000Error, "no R820T or R828D tuner answered"));
         CHECK(has(logText(), "tuner identified: Elonics E4000"));
         CHECK(has(logText(), "usb strings manufacturer"));
@@ -76,6 +80,7 @@ int main() {
     {
         std::printf("B: a dongle nothing answers on says it cannot tell\n");
         strangerError = openError(faketuners::strangerDongle());
+        CHECK(openError(faketuners::strangerDongle(), /*otherRoute=*/true) == strangerError);   // the same sentence with or without another route
         CHECK(has(strangerError, "cannot tell which tuner chip"));
         CHECK(has(strangerError, "R820T"));
         CHECK(has(strangerError, "R828D"));
@@ -156,7 +161,8 @@ int main() {
                 CHECK(b.contains("tuner") && b["tuner"] == c.tuner);
                 // the sentence itself arrives with the chip's name in it, not masked by the upload scrub
                 CHECK(has(b["reason"].get<std::string>(), "E4000"));
-                CHECK(has(b["reason"].get<std::string>(), "rtl_tcp server (network)"));
+                // ...and the way on: FoxSDR's own row for the E4000, rtl_tcp for a chip nobody could name
+                CHECK(has(b["reason"].get<std::string>(), std::string(c.tuner) == "E4000" ? "(native)" : "rtl_tcp server (network)"));
                 CHECK(has(b["logLines"].dump(), "E4000"));
             } else {
                 CHECK(!b.contains("tuner"));
@@ -215,7 +221,7 @@ int main() {
         CHECK(cascade::i18n::addCatalogue(catalogue, &why));
         CHECK(cascade::i18n::setLanguage("xx") == "xx");
         auto chip = std::make_shared<faketuners::E4000Chip>();
-        const std::string translatedE4000 = openError(faketuners::e4000Dongle(chip));
+        const std::string translatedE4000 = openError(faketuners::e4000Dongle(chip), /*otherRoute=*/true);
         const std::string translatedStranger = openError(faketuners::strangerDongle());
         CHECK(translatedE4000 == "ZZ eins E4000 winusb");
         CHECK(translatedStranger == "ZZ zwei winusb");

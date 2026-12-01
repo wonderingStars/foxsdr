@@ -438,7 +438,7 @@ const TranslatedSentence kTranslated[] = {
     // THE RTL-SDR'S UNSUPPORTED-TUNER SENTENCES (core/rtl_tuner_case.hpp): "other", the class the one sentence they replace was always filed under. They name
     // programs to run, so a keyword test (or a translation of one) must not move them to another class.
     {cascade::core::rtltuner::kNotIdentifiedEnglish, RadioReason::Other},
-    {cascade::core::rtltuner::kE4000NotDrivenEnglish, RadioReason::Other},
+    {cascade::core::rtltuner::kE4000LeftToFallbackEnglish, RadioReason::Other},
 };
 
 }  // namespace

@@ -19,7 +19,8 @@
 //
 //   RtlSdrSource   this file - DeviceSource, the reader thread, the ring
 //     Rtl2832u     the demodulator: vendor requests, the resampler, the DDC
-//       TunerR82xx the tuner, over the demodulator's I2C repeater
+//       RtlTuner   the tuner, over the demodulator's I2C repeater: TunerR82xx
+//                  or TunerE4000
 //     usb::UsbDevice  the transport (WinUSB, or the test fake)
 //
 // THREADING, and it is the SoapySource contract with one difference. Every
@@ -68,6 +69,7 @@
 #include "dsp/spsc_ring.hpp"
 #include "source/device_source.hpp"
 #include "source/rtl2832u.hpp"
+#include "source/rtl_tuner.hpp"
 #include "source/tuner_r82xx.hpp"
 #include "usb/usb_device.hpp"
 
@@ -173,8 +175,11 @@ public:
     std::vector<GainInfo> gains() const override;
     bool setGainDb(const std::string& name, double db) override;
     double gainDb(const std::string& name) const override;
-    bool autoGainSupported() const override { return true; }
+    // True on an R82xx (and with no radio open); false on a tuner with no automatic gain in this driver (the E4000).
+    bool autoGainSupported() const override { return autoGainSupported_.load(std::memory_order_relaxed); }
     bool setAutoGain(bool on) override;
+    // Whether the engine has another route to this radio, told before open(): an E4000 is then left to it (core/rtl_tuner_case.hpp).
+    void setHasFallbackRoute(bool has) override { hasFallbackRoute_.store(has, std::memory_order_relaxed); }
     bool autoGain() const override;
 
     // "RX" always, and on a Blog V4 also "HF" - which is a READOUT, not a
@@ -255,7 +260,7 @@ public:
     bool hasFrequencyCorrection() const override { return true; }
     bool setFrequencyCorrectionPpm(double ppm) override;
 
-    // What the tuner is: "R820T", "R828D", "R828D (RTL-SDR Blog V4)".
+    // What the tuner is: "R820T", "R828D", "R828D (RTL-SDR Blog V4)", "E4000".
     std::string tunerName() const;
 
     // DIRECT SAMPLING, THE USER'S CHOICE (engine serial lane A, row R11). 0 automatic (the old rule, unchanged: below 24 MHz a plain R82xx dongle's demodulator is switched to the Q branch; the tuner's
@@ -272,9 +277,9 @@ public:
     static constexpr int kIfBandwidthMaxHz = 8000000;
     bool setIfBandwidthHz(int hz);
     int ifBandwidthHz() const { return ifBandwidthHz_.load(std::memory_order_relaxed); }
-    bool directSamplingSupported() const;     // a radio with a tuner that is not a Blog V4
-    // WHAT AN rtl_tcp CLIENT IS TOLD ABOUT THIS RADIO (the rtl_tcp server's header, hw-findings item 7): the rtl_tcp tuner code (5 = R820T, 6 = R828D; 0 = unknown when no radio is open) and
-    // the number of gain steps of that tuner (the aggregate ladder this driver itself steps; 0 when unknown). Both are 0 while the radio is busy answering another call.
+    bool directSamplingSupported() const;     // a radio with an R82xx tuner that is not a Blog V4
+    // WHAT AN rtl_tcp CLIENT IS TOLD ABOUT THIS RADIO (the rtl_tcp server's header, hw-findings item 7): the rtl_tcp tuner code (1 = E4000, 5 = R820T, 6 = R828D; 0 = unknown when no radio is open)
+    // and the number of gain steps of that tuner (RtlTuner::gainStepCount; 0 when unknown). Both are 0 while the radio is busy answering another call.
     std::uint32_t rtlTcpTunerCode() const;
     std::uint32_t tunerGainSteps() const;
     int directSamplingMode() const;           // what the demodulator is doing now: 0 off, 1 the I branch, 2 the Q branch
@@ -394,6 +399,8 @@ public:
         std::atomic<unsigned> wantedGen{0};   // bumped with every change of `wanted`, so a re-open can tell a setting arrived while it ran
         std::string tunerNameCached;          // (under wantedMutex) for the readouts that must answer while the tuner object is gone
         bool blogV4Cached = false;
+        bool directSupportedCached = true;    // (likewise) whether direct sampling is offered beside this tuner
+        std::vector<GainInfo> gainsCached;    // (likewise) the open tuner's gain list; empty with no radio open
         // WHICH RADIO THIS IS, as the open found it (under wantedMutex): where it sits, and what the bring-up read from it. A re-open compares what it finds
         // with this and refuses a radio that is not provably the same one.
         struct Identity {
@@ -409,7 +416,7 @@ public:
         // nothing may write them again.
         std::unique_ptr<usb::UsbDevice> transport;
         std::unique_ptr<Rtl2832u> rtl;
-        std::unique_ptr<TunerR82xx> tuner;
+        std::unique_ptr<RtlTuner> tuner;
 
         // The ring the reader fills and read() drains. Single producer; the
         // consumer side is read() and, once per rate change, the change
@@ -487,6 +494,8 @@ private:
     std::atomic<int> directChoice_{0};   // R11: 0 automatic / 1 never / 2 I branch / 3 Q branch
     std::atomic<bool> eepromValid_{false};
     std::atomic<bool> biasTForced_{false};
+    std::atomic<bool> autoGainSupported_{true};
+    std::atomic<bool> hasFallbackRoute_{false};
     std::atomic<int> ppm_{0};
 
     // TUNES THAT DID NOT LOCK, counted rather than narrated. A PLL that will

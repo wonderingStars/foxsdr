@@ -125,6 +125,11 @@ public:
     virtual void closeDevice() = 0;
     virtual bool isOpen() const = 0;
 
+    // WHETHER THE ENGINE HAS ANOTHER ROUTE TO THIS RADIO should this driver refuse it (the SoapySDR row the person picked, or the saved SoapySDR settings),
+    // told before open(). A driver whose support for some part has not been proved on hardware leaves such a radio to that route, so that a radio which works
+    // today goes on working. Default: ignored.
+    virtual void setHasFallbackRoute(bool) {}
+
     // Gains. setGainDb returns false and sets lastError() for an unknown name
     // or a value the driver refuses (out of range is CLAMPED, not refused,
     // and gainDb() reports what was actually set).
