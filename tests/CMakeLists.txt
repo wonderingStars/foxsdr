@@ -356,6 +356,11 @@ foreach(src ${CASCADE_TESTS})
         target_sources(${name} PRIVATE "${CMAKE_SOURCE_DIR}/src/slint/s5_logic.cpp" "${CMAKE_SOURCE_DIR}/src/slint/s5_rows.cpp" "${CMAKE_SOURCE_DIR}/src/slint/s5b_logic.cpp" "${CMAKE_SOURCE_DIR}/src/slint/s5b_rows.cpp" "${CMAKE_SOURCE_DIR}/src/slint/lanel_logic.cpp" "${CMAKE_SOURCE_DIR}/src/slint/lanek_logic.cpp")
         target_include_directories(${name} PRIVATE "${CMAKE_SOURCE_DIR}/src/slint")
     endif()
+    # A SAVE LEFT BEHIND AND A NEWER WRITE (lane E29): the window's settings keeper (src/slint/lanek_logic.cpp, pure: no Slint) against the engine's real file writers.
+    if(name STREQUAL "test_late_save_import")
+        target_sources(${name} PRIVATE "${CMAKE_SOURCE_DIR}/src/slint/lanek_logic.cpp")
+        target_include_directories(${name} PRIVATE "${CMAKE_SOURCE_DIR}/src/slint")
+    endif()
     # The engine-API conformance ports (engine-stage4.md) use the reference
     # tests' own harness (check.hpp, engine_client.hpp), vendored beside the
     # mock engine they were written against.

@@ -13,6 +13,7 @@
 
 #include "core/file_read.hpp"
 #include "core/write_fault.hpp"
+#include "core/write_fence.hpp"
 
 #ifdef _WIN32
 #include <process.h>
@@ -203,6 +204,7 @@ std::string FreqManager::serialize() const {
 bool FreqManager::writeFile(const std::string& path, const std::string& text,
                             std::string& error) {
     error.clear();
+    const std::uint64_t asked = writefence::thisWrite();   // when this write was asked for (core/write_fence.hpp)
     const fs::path target(path);
 
     std::error_code ec;
@@ -248,7 +250,16 @@ bool FreqManager::writeFile(const std::string& path, const std::string& text,
         }
     }
 
-    fs::rename(tmp, target, ec);
+    {
+        const writefence::Landing landing(target, asked);   // a save the disk made wait may not land on what has replaced the list since
+        if (!landing.allowed()) {
+            std::error_code ignored;
+            fs::remove(tmp, ignored);
+            error = "bookmarks: this save was left behind, and a newer write has replaced the file since";
+            return false;
+        }
+        fs::rename(tmp, target, ec);
+    }
     if (ec) {
         // Target locked, permission lost, etc. The old file is untouched —
         // that is the whole point — but the temp must not accumulate.

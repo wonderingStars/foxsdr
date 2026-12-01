@@ -17,6 +17,7 @@
 #include "core/file_read.hpp"
 #include "core/freq_manager.hpp"
 #include "core/write_fault.hpp"
+#include "core/write_fence.hpp"
 
 #ifdef _WIN32
 #include <process.h>
@@ -263,6 +264,7 @@ std::string FreqMarkers::serialize() const {
 bool FreqMarkers::writeFile(const std::string& path, const std::string& text,
                             std::string& error) {
     error.clear();
+    const std::uint64_t asked = writefence::thisWrite();   // when this write was asked for (core/write_fence.hpp)
     const fs::path target(path);
     std::error_code ec;
     const fs::path parent = target.parent_path();
@@ -297,7 +299,19 @@ bool FreqMarkers::writeFile(const std::string& path, const std::string& text,
             return false;
         }
     }
-    fs::rename(tmp, target, ec);
+    // EVERY ATTEMPT IS MADE UNDER THE WRITE FENCE (core/write_fence.hpp): a save the disk, or another program's handle, made wait may not land on
+    // what has replaced the file since it was asked for. Not held across the waits between attempts.
+    bool shutOut = false;
+    const auto replace = [&]() {
+        const writefence::Landing landing(target, asked);
+        if (!landing.allowed()) {
+            shutOut = true;
+            ec.clear();
+            return;
+        }
+        fs::rename(tmp, target, ec);
+    };
+    replace();
     // A TARGET SOMEONE HAS OPEN FOR A MOMENT (engine fixes 5, item 3). On Windows the replace fails with "Access is denied" / a sharing violation while any other handle on the
     // target is open - a reader polling the file, a virus scanner, the search indexer, a backup - and the handle is normally closed within milliseconds. Dropping the save then
     // loses the person's setting with nothing to retry it (the saver only reports it), so the replace is tried again a few times with a short, growing wait (10 + 20 + 40 + 80 +
@@ -306,9 +320,15 @@ bool FreqMarkers::writeFile(const std::string& path, const std::string& text,
     for (int attempt = 0; ec && transientReplaceFailure(ec) && attempt < kReplaceRetries; ++attempt) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10 << attempt));
         ec.clear();
-        fs::rename(tmp, target, ec);
+        replace();
     }
 #endif
+    if (shutOut) {
+        std::error_code ignored;
+        fs::remove(tmp, ignored);
+        error = "markers: this save was left behind, and a newer write has replaced the file since";
+        return false;
+    }
     if (ec) {
         std::error_code ignored;
         fs::remove(tmp, ignored);
