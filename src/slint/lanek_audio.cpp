@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "lanek_audio.hpp"
 
+#include "sink/audio_silence.hpp"
+
 #include <array>
 #include <cerrno>
 #include <cstdlib>
@@ -44,6 +46,7 @@ struct ToneOut::Impl {
     std::string error;
     Failure failure;
     bool open = false;
+    bool silent = false;   // open with no device (sink/audio_silence.hpp)
 };
 
 ToneOut::ToneOut() : p_(std::make_unique<Impl>()) {}
@@ -52,6 +55,11 @@ ToneOut::~ToneOut() { stop(); }
 bool ToneOut::start() {
     Impl& I = *p_;
     if (I.open) { return true; }
+    if (cascade::sink::nullAudioRequested()) {
+        I.silent = true;
+        I.open = true;
+        return true;
+    }
     WAVEFORMATEX f{};
     f.wFormatTag = WAVE_FORMAT_PCM;
     f.nChannels = 2;
@@ -84,6 +92,11 @@ bool ToneOut::start() {
 void ToneOut::stop() {
     Impl& I = *p_;
     if (!I.open) { return; }
+    if (I.silent) {
+        I.silent = false;
+        I.open = false;
+        return;
+    }
     waveOutReset(I.dev);
     for (auto& h : I.hdr) { waveOutUnprepareHeader(I.dev, &h, sizeof(h)); }
     waveOutClose(I.dev);
@@ -92,12 +105,13 @@ void ToneOut::stop() {
 }
 
 bool ToneOut::running() const { return p_->open; }
+bool ToneOut::nullOutput() const { return p_->open && p_->silent; }
 const std::string& ToneOut::lastError() const { return p_->error; }
 const ToneOut::Failure& ToneOut::lastFailure() const { return p_->failure; }
 
 void ToneOut::feed(const acc::ToneParams& params) {
     Impl& I = *p_;
-    if (!I.open) { return; }
+    if (!I.open || I.silent) { return; }
     for (auto& h : I.hdr) {
         if ((h.dwFlags & WHDR_DONE) == 0) { continue; }
         I.renderer.render(params, static_cast<std::size_t>(Impl::kBlockFrames), I.scratch.data());
@@ -144,6 +158,7 @@ private:
 }  // namespace
 
 std::unique_ptr<acc::Speaker> makeDeviceSpeaker() {
+    if (cascade::sink::nullAudioRequested()) { return std::make_unique<acc::RecordingSpeaker>(); }   // nobody hears it
     auto s = std::make_unique<SapiDeviceSpeaker>();
     if (!s->ok()) { return nullptr; }
     return s;
@@ -162,6 +177,7 @@ struct ToneOut::Impl {
     std::string error;
     Failure failure;
     bool open = false;
+    bool silent = false;   // open with no device (sink/audio_silence.hpp)
 };
 
 ToneOut::ToneOut() : p_(std::make_unique<Impl>()) {}
@@ -170,6 +186,11 @@ ToneOut::~ToneOut() { stop(); }
 bool ToneOut::start() {
     Impl& I = *p_;
     if (I.open) { return true; }
+    if (cascade::sink::nullAudioRequested()) {
+        I.silent = true;
+        I.open = true;
+        return true;
+    }
     const char* env = std::getenv("FOXSDR_ALSA_DEVICE");
     const std::string device = (env != nullptr && env[0] != '\0') ? env : "default";
     int rc = snd_pcm_open(&I.pcm, device.c_str(), SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK);
@@ -196,6 +217,11 @@ bool ToneOut::start() {
 void ToneOut::stop() {
     Impl& I = *p_;
     if (!I.open) { return; }
+    if (I.silent) {
+        I.silent = false;
+        I.open = false;
+        return;
+    }
     snd_pcm_drop(I.pcm);
     snd_pcm_close(I.pcm);
     I.pcm = nullptr;
@@ -203,12 +229,13 @@ void ToneOut::stop() {
 }
 
 bool ToneOut::running() const { return p_->open; }
+bool ToneOut::nullOutput() const { return p_->open && p_->silent; }
 const std::string& ToneOut::lastError() const { return p_->error; }
 const ToneOut::Failure& ToneOut::lastFailure() const { return p_->failure; }
 
 void ToneOut::feed(const acc::ToneParams& params) {
     Impl& I = *p_;
-    if (!I.open) { return; }
+    if (!I.open || I.silent) { return; }
     for (int block = 0; block < Impl::kBlocks; ++block) {
         const snd_pcm_sframes_t room = snd_pcm_avail_update(I.pcm);
         if (room == -EPIPE) { snd_pcm_prepare(I.pcm); continue; }   // an underrun: the tick was late; start the stream again
@@ -238,6 +265,7 @@ ToneOut::~ToneOut() = default;
 bool ToneOut::start() { return false; }
 void ToneOut::stop() {}
 bool ToneOut::running() const { return false; }
+bool ToneOut::nullOutput() const { return false; }
 void ToneOut::feed(const acc::ToneParams&) {}
 const std::string& ToneOut::lastError() const { return p_->error; }
 const ToneOut::Failure& ToneOut::lastFailure() const { return p_->failure; }

@@ -36,6 +36,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -44,6 +45,8 @@
 #include "dsp/spsc_ring.hpp"
 
 namespace cascade::sink {
+
+class NullOutput;   // sink/null_output.hpp: what open() starts instead of a stream while FOXSDR_CI_NULL_AUDIO=1 (sink/audio_silence.hpp)
 
 // One selectable output device, as shown in the Sinks panel.
 struct AudioDevice {
@@ -321,6 +324,8 @@ private:
     // The body of close(), for the paths that already hold apiMutex_ (open()
     // closes the previous stream before it opens the next one).
     void closeLocked();
+    // Throws away what is still queued; only while no callback exists.
+    void drainRing();
 
     // What an open() has to say about itself, composed under apiMutex_ and
     // WRITTEN after it is released: a log write is a disk write, and the
@@ -372,6 +377,9 @@ private:
     // PaStream*, stored as void* so this public header does not force
     // portaudio.h onto every includer; audio_out.cpp casts at the API line.
     void* stream_ = nullptr;
+    // The null output, in place of stream_ and guarded by apiMutex_ like it (never both). Its thread is the sink's
+    // callback thread while it exists; closeLocked() joins it.
+    std::unique_ptr<NullOutput> null_;
     bool paOk_ = false;    // did OUR Pa_Initialize() succeed?
     std::atomic<bool> running_{false};
     // Layout of the last successful open (see channels()). ATOMIC because the

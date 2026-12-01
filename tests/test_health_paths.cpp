@@ -571,7 +571,10 @@ void testASoundOutputThatCannotBeOpenedIsCounted() {
     } else {
         g->reset();
         g->arm("", cascade::core::newInstallId(), false);
+        // THE REAL HOST API IS THE SUBJECT, so the null sound output (tests/silent_audio.hpp) is off for this one open. Nothing is ever written to it.
+        foxsdrTestUsesRealSoundOutput("one open at 1 Hz, for the host API to refuse; nothing is written");
         const bool opened = out.open(-1, 1.0, 1);
+        foxsdr_test_audio::setNullAudioEnv("1");
         if (opened) {
             out.close();
             std::printf("SKIP the host API's own refusal: this host API took a 1 Hz stream\n");

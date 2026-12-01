@@ -275,6 +275,7 @@ add_executable(test_slint_drive_run tests/test_slint_drive_run.cpp)
 target_compile_features(test_slint_drive_run PRIVATE cxx_std_20)
 target_include_directories(test_slint_drive_run PRIVATE "${CMAKE_SOURCE_DIR}/tests")
 target_compile_definitions(test_slint_drive_run PRIVATE FOXSDR_SLINT_EXE="$<TARGET_FILE:foxsdr-slint>" FOXSDR_DRIVE_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/drive/fixtures")
+target_link_libraries(test_slint_drive_run PRIVATE cascade_json)   # tests/silent_run.hpp: the settings file of every run is rewritten to volume 0
 if(Python3_Interpreter_FOUND)
     target_compile_definitions(test_slint_drive_run PRIVATE FOXSDR_DRIVE_PYTHON="${Python3_EXECUTABLE}")   # makes a missing fixture WAV from its make_<name>.py
 else()
@@ -290,6 +291,11 @@ endif()
 # Every gui test here requires the fixture gui_desktop (tests/CMakeLists.txt, "THE DESKTOP GUARD"): none starts on the visible desktop.
 add_test(NAME test_slint_drive_run COMMAND test_slint_drive_run)
 set_tests_properties(test_slint_drive_run PROPERTIES LABELS "gui;drive" FIXTURES_REQUIRED gui_desktop TIMEOUT 300)
+# THE REFUSAL (tests/silent_run.hpp): a seed that cannot be made silent (it does not parse, so the program would run on its defaults, volume 0.5) stops the
+# run before the program starts. The script is under drive/refused/ so that the glob below does not register it as one that must pass.
+add_test(NAME slint_drive_refused_loud_settings COMMAND test_slint_drive_run "${CMAKE_CURRENT_SOURCE_DIR}/tests/drive/refused/silent-refused.txt")
+set_tests_properties(slint_drive_refused_loud_settings PROPERTIES LABELS "gui;drive" FIXTURES_REQUIRED gui_desktop TIMEOUT 120
+    PASS_REGULAR_EXPRESSION "REFUSED to start the program" FAIL_REGULAR_EXPRESSION "frames painted;A REAL SOUND OUTPUT")
 file(GLOB _foxsdr_slint_drive_scripts CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/drive/*.txt")
 foreach(_script ${_foxsdr_slint_drive_scripts})
     get_filename_component(_drive_name "${_script}" NAME_WE)
@@ -342,7 +348,7 @@ set_tests_properties(test_slint_screenlook_run PROPERTIES LABELS "gui" FIXTURES_
 # purpose: that glob builds render tests against the specimen sheets.
 add_executable(test_slint_retune_run tests/drive_retune_run.cpp)
 target_compile_features(test_slint_retune_run PRIVATE cxx_std_20)
-target_link_libraries(test_slint_retune_run PRIVATE cascade_engine)
+target_link_libraries(test_slint_retune_run PRIVATE cascade_engine cascade_json)
 target_include_directories(test_slint_retune_run PRIVATE
     "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/tests"
@@ -357,7 +363,7 @@ set_tests_properties(test_slint_retune_run PROPERTIES LABELS "gui" FIXTURES_REQU
 # first one's settings). Windows are opened: the GUI gate's label, run on the hidden desktop. It needs the classic program beside the build, so it depends on it.
 add_executable(test_slint_handover_run tests/drive_handover_run.cpp)
 target_compile_features(test_slint_handover_run PRIVATE cxx_std_20)
-target_link_libraries(test_slint_handover_run PRIVATE cascade_engine)
+target_link_libraries(test_slint_handover_run PRIVATE cascade_engine cascade_json)
 target_include_directories(test_slint_handover_run PRIVATE
     "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/tests"
