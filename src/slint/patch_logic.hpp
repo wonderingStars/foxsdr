@@ -58,6 +58,8 @@
 #include "core/patch_plan.hpp"
 #include "core/patch_presets.hpp"
 #include "core/patch_quickstart.hpp"
+#include "core/patch_table_feed.hpp"
+#include "core/patch_table_words.hpp"
 #include "gui/patch_view_math.hpp"
 #include "kit_logic.hpp"
 #include "signal_logic.hpp"
@@ -243,6 +245,23 @@ struct CanvasNode {
     int reading_tone = 0;
     std::string reading2;
     FaceModel face;
+};
+// ---- THE TABLE PART'S FACE (lane E32; core/patch_table.hpp has every rule). Built only when it has moved (tableSignature): a table may hold thousands of rows. ----
+struct TableRowModel {
+    int key = 0;                           // the row's number in its table: what a press names
+    std::string time, from, address, function, message;
+    bool selected = false;
+};
+struct PatchTableModel {
+    bool has_fields = false;               // the Address and Function columns are drawn only while a row held has something in them
+    int sort_column = 0;                   // TableColumn: 0 Time, 1 From, 2 Address, 3 Function, 4 Message
+    bool descending = true;
+    bool paused = false;
+    std::string find, find_hint, find_tooltip, pause_label, pause_tooltip, heading_tooltip;
+    std::string status;                    // the counts: rows, waiting, dropped
+    std::string empty_text;                // why no row is drawn ("" while rows are)
+    std::vector<std::string> headings;     // the five, in TableColumn order
+    std::vector<TableRowModel> rows;       // in the order they are drawn
 };
 struct CanvasWire {
     std::string path;                      // "M x y C x y x y x y" in canvas-local pixels
@@ -664,6 +683,16 @@ public:
     void faceSquelchOn(int node, bool on);
     void faceSquelch(int node, float norm);
 
+    // ---- a Table part's face (E32) ----
+    PatchTableModel tableModel(int node) const;
+    // Everything tableModel(node) depends on, cheaply: the face is built again only when this moves.
+    std::string tableSignature(int node) const;
+    void tableHeading(int node, int column);
+    void tableFind(int node, const std::string& text);
+    void tablePause(int node);
+    void tableRow(int node, int key);
+    const pc::TableFeed& tables() const { return table_feed_; }
+
     // ---- the inspector ----
     void inspectorFold() { folded_ = !folded_; }
     void inspectorName(const std::string& text);
@@ -718,6 +747,10 @@ public:
 private:
     void restoreAndSeed(Submitter& sub, const FoxReceiverState& state, bool showing);
     void forgetGone(bool showing);
+    // The decoder lines not yet routed, into every Table's rows. EVERY TICK, whether or not the page shows: rows keep arriving while the user is elsewhere.
+    void readTables(TableReader& table, std::uint64_t listSeq);
+    pc::TableFeed table_feed_;
+    pc::TableData* tableOf(int node);      // null for a node that is not a Table
     bool setRadioCentre(pc::Node& n, double airHz);
     void persistPresets();
     bool replacePatch(const std::string& text, Submitter& sub);

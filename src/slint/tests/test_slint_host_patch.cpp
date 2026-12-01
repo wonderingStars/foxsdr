@@ -676,7 +676,8 @@ void smallRules() {
     EQ(partLabelEnglish(8), std::string("IF filter"));
     EQ(partLabelEnglish(9), std::string("Generator"));
     EQ(partLabelEnglish(10), std::string("Scope"));
-    EQ(partLabelEnglish(11), std::string(""));
+    EQ(partLabelEnglish(11), std::string("Table"));   // lane E32
+    EQ(partLabelEnglish(12), std::string(""));
     EQ(partLabelEnglish(-1), std::string(""));
     // the converter's name
     cc::ConverterSetting s;
@@ -2104,7 +2105,11 @@ void thePartKeys() {
     const PatchModel m = f.page.bandModel();
     // must-fix lane A (NB-D13): the bin offers the seven fixed parts and the two the wiring second pass added that a patch RUNS (Mixer, IF filter); the Generator and the Scope are saved with a patch and
     // drawn on its canvas but this build does not run them, so no key is offered for them (BEFORE: eleven keys, the last two with a tooltip that admitted it; AFTER: nine, no such tooltip)
-    EQ(m.parts.size(), std::size_t{9});
+    // lane E32 added a tenth, the Table: appended after them, its kind number 11
+    EQ(m.parts.size(), std::size_t{10});
+    EQ(at(m.parts, 9).label, std::string("Table"));
+    EQ(at(m.parts, 9).kind, 11);
+    CHECK(at(m.parts, 9).enabled && at(m.parts, 9).tooltip.empty());
     const char* labels[9] = {"Radio", "Channel", "Demod", "Spectrum", "Speaker", "Text out", "Map", "Mixer", "IF filter"};
     for (std::size_t i = 0; i < 9; ++i) {
         EQ(at(m.parts, i).label, std::string(labels[i]));
@@ -2115,7 +2120,8 @@ void thePartKeys() {
     for (const PartKey& k : m.parts) { CHECK(k.label != "Generator" && k.label != "Scope" && k.kind != 9 && k.kind != 10); }
     // the rule is a function of the kind
     for (int kind = 0; kind < 9; ++kind) { CHECK(partOffered(kind)); }
-    CHECK(!partOffered(9) && !partOffered(10) && !partOffered(-1) && !partOffered(11));
+    CHECK(!partOffered(9) && !partOffered(10) && !partOffered(-1) && !partOffered(12));
+    CHECK(partOffered(11));
     // AT MOST FIVE RADIOS: the Radio key goes dim at five and still says why
     pc::Graph g = chain().g;
     for (int i = 0; i < 3; ++i) { g.addNode(NodeKind::Radio, "More", PortType::Iq, 0, 0); }
@@ -2144,9 +2150,9 @@ void theNewPartKeysPlaceNodes() {
         const pc::Node& n = lastNode(f.g());
         CHECK(n.kind == kinds[k] && n.name == names[k]);
     }
-    // a press outside the eleven places nothing
+    // a press outside the twelve places nothing
     const std::size_t all = f.g().nodes().size();
-    f.page.partPressed(11, f.sub);
+    f.page.partPressed(12, f.sub);
     EQ(f.g().nodes().size(), all);
     // each new node is drawn with its own caption, not the generic NODE
     const CanvasModel c = f.page.canvasModel();
@@ -3332,6 +3338,114 @@ void textOutQueuesAreBoundedAndForgotten() {
     f.tickBump();
     EQ(f.page.sinkLines().queues().count(t2), std::size_t{0});
     CHECK(f.page.sinkLines().queues().count(c.textOut) == 1u);
+}
+
+// THE TABLE PART (lane E32). The row rules are core/patch_table.hpp's own (tests/test_patch_table.cpp); here: what the page reads, when, and what its face is given.
+std::string tableCells(const PatchTableModel& m) {
+    std::string s;
+    for (const TableRowModel& r : m.rows) { s += "[" + r.from + "/" + r.address + "/" + r.message + (r.selected ? "*" : "") + "]"; }
+    return s;
+}
+
+void theTableFace() {
+    Chain c = chain(true);
+    const pc::NodeId table = c.g.addNode(NodeKind::Table, "Table", PortType::Text, 960, 500);
+    Fx f(c.g);
+    fillPlan(f.t, c);
+    f.tickBump();
+    PatchTableModel m = f.page.tableModel(static_cast<int>(table));
+    EQ(m.empty_text, std::string("Wire a decoder's text output here - one or several."));
+    EQ(m.status, std::string("0 rows"));
+    EQ(m.headings.size(), std::size_t{5});
+    CHECK(!m.has_fields && m.rows.empty() && !m.paused && m.descending && m.sort_column == 0);
+    EQ(m.pause_label, std::string("PAUSE"));
+    // nothing is said on the face itself: the table draws its own sentences
+    CHECK(nodeOf(f.page.canvasModel(), table).face.lines.empty());
+    EQ(nodeOf(f.page.canvasModel(), table).kind_caption, std::string("TABLE"));
+    CHECK(f.g().connect(c.decoder, 0, table, 0) == pc::Connect::Ok);
+    f.tickBump();
+    EQ(f.page.tableModel(static_cast<int>(table)).empty_text, std::string("Each decoded message appears here as a row."));
+    // ROWS ARRIVE WHILE THE PAGE IS NOT SHOWING: the engine's list is read every tick
+    const std::string before = f.page.tableSignature(static_cast<int>(table));
+    f.t.add(FOXAPI_LIST_DECODER_LINES, 1, "ACARS", "POCSAG 1200 addr=1234567 func=3 alpha: FIRST", 0, static_cast<double>(c.decoder));
+    f.t.add(FOXAPI_LIST_DECODER_LINES, 2, "ACARS", "plain second", 0, static_cast<double>(c.decoder));
+    f.t.add(FOXAPI_LIST_DECODER_LINES, 3, "ACARS", "from the receiver", 0, 0);   // node 0: the receiver's own copy of the wired plugin
+    f.tickBump(false);
+    CHECK(f.page.tableSignature(static_cast<int>(table)) != before);
+    m = f.page.tableModel(static_cast<int>(table));
+    EQ(tableCells(m), std::string("[ACARS (receiver)//from the receiver][ACARS//plain second][ACARS/1234567/FIRST]"));
+    CHECK(m.has_fields);
+    CHECK(m.empty_text.empty());
+    EQ(m.status, std::string("3 rows"));
+    CHECK(m.rows.size() == 3u && m.rows[0].time.size() == 8u);
+    // a heading, FIND, a row, PAUSE: each moves the signature, and the face follows
+    std::string sig = f.page.tableSignature(static_cast<int>(table));
+    const auto moved = [&] {
+        const std::string now = f.page.tableSignature(static_cast<int>(table));
+        const bool did = now != sig;
+        sig = now;
+        return did;
+    };
+    f.page.tableHeading(static_cast<int>(table), 4);
+    CHECK(moved());
+    m = f.page.tableModel(static_cast<int>(table));
+    CHECK(m.sort_column == 4 && !m.descending);
+    EQ(tableCells(m), std::string("[ACARS/1234567/FIRST][ACARS (receiver)//from the receiver][ACARS//plain second]"));
+    f.page.tableHeading(static_cast<int>(table), 0);
+    f.page.tableHeading(static_cast<int>(table), 9);     // no such column: nothing
+    f.page.tableFind(static_cast<int>(table), "second");
+    CHECK(moved());
+    m = f.page.tableModel(static_cast<int>(table));
+    EQ(tableCells(m), std::string("[ACARS//plain second]"));
+    EQ(m.status, std::string("1 of 3 rows"));
+    EQ(m.find, std::string("second"));
+    f.page.tableFind(static_cast<int>(table), "zzz");
+    EQ(f.page.tableModel(static_cast<int>(table)).empty_text, std::string("No row holds that text."));
+    f.page.tableFind(static_cast<int>(table), "");
+    m = f.page.tableModel(static_cast<int>(table));
+    f.page.tableRow(static_cast<int>(table), m.rows.size() == 3u ? m.rows[2].key : 0);
+    CHECK(moved());
+    EQ(tableCells(f.page.tableModel(static_cast<int>(table))), std::string("[ACARS (receiver)//from the receiver][ACARS//plain second][ACARS/1234567/FIRST*]"));
+    f.page.tablePause(static_cast<int>(table));
+    CHECK(moved());
+    f.t.add(FOXAPI_LIST_DECODER_LINES, 4, "ACARS", "while paused", 0, static_cast<double>(c.decoder));
+    f.tickBump();
+    CHECK(moved());
+    m = f.page.tableModel(static_cast<int>(table));
+    CHECK(m.paused && m.rows.size() == 3u);
+    EQ(m.pause_label, std::string("RESUME"));
+    EQ(m.status, std::string("3 rows  \xC2\xB7  1 waiting"));
+    f.page.tablePause(static_cast<int>(table));
+    m = f.page.tableModel(static_cast<int>(table));
+    CHECK(!m.paused && m.rows.size() == 4u && !m.rows.empty() && m.rows[0].message == "while paused");
+    // A PRIVATE LINE AS A REMOTE SESSION READS IT (blank) is no row
+    f.t.add(FOXAPI_LIST_DECODER_LINES, 5, "ACARS", "", 0, static_cast<double>(c.decoder));
+    f.tickBump();
+    EQ(f.page.tableModel(static_cast<int>(table)).rows.size(), std::size_t{4});
+    // THE INSPECTOR says what the part is and that nothing is saved
+    f.select(table);
+    CHECK(f.page.inspectorModel().help.find("Its rows are not saved.") != std::string::npos);
+    // THE PART KEY places one, wired into by nothing
+    f.page.partPressed(11, f.sub);
+    const pc::Node& made = lastNode(f.g());
+    CHECK(made.kind == NodeKind::Table && made.name == "Table" && made.inputs.size() == 1u && made.inputs[0] == PortType::Text && made.outputs.empty());
+    // a gesture at a node that is not a table does nothing; a removed table takes its rows with it
+    f.page.tablePause(static_cast<int>(c.decoder));
+    CHECK(f.page.tables().find(c.decoder) == nullptr);
+    f.g().removeNode(table);
+    f.tickBump();
+    CHECK(f.page.tables().find(table) == nullptr);
+    // A TABLE ADDED LATER starts with what is said from then on
+    Fx later(chain(true).g);
+    fillPlan(later.t, c);
+    later.t.add(FOXAPI_LIST_DECODER_LINES, 1, "ACARS", "said before there was a table", 0, static_cast<double>(c.decoder));
+    later.tickBump();
+    const pc::NodeId added = later.g().addNode(NodeKind::Table, "Table", PortType::Text, 960, 500);
+    CHECK(later.g().connect(c.decoder, 0, added, 0) == pc::Connect::Ok);
+    later.tickBump();
+    later.t.add(FOXAPI_LIST_DECODER_LINES, 2, "ACARS", "said after", 0, static_cast<double>(c.decoder));
+    later.tickBump();
+    EQ(tableCells(later.page.tableModel(static_cast<int>(added))), std::string("[ACARS//said after]"));
 }
 
 void theDecoderFaceReadsLinesAndPicture() {
@@ -4694,6 +4808,7 @@ int main() {
     RUN(theSpeakerFace);
     RUN(theTextOutFace);
     RUN(textOutQueuesAreBoundedAndForgotten);
+    RUN(theTableFace);
     RUN(theDecoderFaceReadsLinesAndPicture);
     RUN(theDisplayAndMapFaces);
     RUN(theSpectrumSliceAndItsMarks);

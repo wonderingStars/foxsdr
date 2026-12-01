@@ -58,6 +58,13 @@ add_custom_target(wg3_plugins ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/src/slint/tests/drive/fixtures/wg3-plugins/${_wg3_installed}" "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins/installed.json"
     DEPENDS settings_ui_fixture
     COMMENT "wg3_plugins: the fixture plugins folder for the module-page drive")
+# THE TABLE DRIVE'S TWO DECODERS (lane E32; src/slint/tests/drive/patch-table.txt): the pager probe built twice (tests/fixtures/pager_probe_plugin.cpp, below), copied into the same folder under module names of their
+# own. Windows only: the script names the Windows file names, as the wg3 module does, and a platform without them skips it.
+if(WIN32)
+    add_custom_command(TARGET wg3_plugins POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:pager_probe_fixture_open>" "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins/line-open-probe-1.0.0-abi3-win-x64.dll"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:pager_probe_fixture_private>" "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins/pager-private-probe-1.0.0-abi3-win-x64.dll")
+endif()
 
 # THE FAULT PROBE (plugin containment P1, docs/engine-stage4.md 6.28): a REAL plugin module that misbehaves on demand - an access violation in
 # create / destroy / a poll, a C++ exception across the C boundary, a poll that does not return, a fault in DllMain or in the descriptor query -
@@ -996,6 +1003,9 @@ foreach(_pp IN ITEMS private open)
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_pager/$<CONFIG>"
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_pager/$<CONFIG>")
 endforeach()
+if(WIN32)
+    add_dependencies(wg3_plugins pager_probe_fixture_private pager_probe_fixture_open)
+endif()
 if(TARGET test_engine_api_patch_table)
     add_dependencies(test_engine_api_patch_table pager_probe_fixture_private pager_probe_fixture_open)
     target_compile_definitions(test_engine_api_patch_table PRIVATE

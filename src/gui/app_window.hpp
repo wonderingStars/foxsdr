@@ -55,6 +55,7 @@ struct GLFWwindow;
 #include "core/freq_converter.hpp"
 #include "core/patch_device_label.hpp"
 #include "core/patch_plan.hpp"
+#include "core/patch_table_feed.hpp"
 #include "gui/meter_styles_math.hpp"
 #include "gui/patch_view_math.hpp"
 #include "gui/patch_scope_math.hpp"
@@ -3318,6 +3319,10 @@ private:
     std::map<cascade::core::patch::NodeId, std::deque<std::string>> patchTextOutLines_;
     std::uint64_t patchSinkRoutedId_ = 0;
     void routePatchSinkLines();
+    // THE TABLE PARTS' ROWS (lane E32; app_window_patch_table.cpp), routed from the same copy of DECODER_LINES. Memory only.
+    cascade::core::patch::TableFeed patchTableFeed_;
+    void routePatchTableRows();
+    void drawPatchTableFace(const cascade::core::patch::Node& n, float width, float bottomY, float drawZoom);
     // THE COMMIT IN FLIGHT (stop-and-wait). Sent: submitted, not answered;
     // Applied: answered OK with the new version, waiting for the publish that
     // shows it to be read. `sent` is the draft as it was sent, the base of the
@@ -3888,6 +3893,8 @@ private:
         std::uint64_t node = 0;            // the patch decoder node that said it (value[0]); 0 = the receiver's own
         std::string plugin;                // cut at the list item's 95 bytes
         std::string text;                  // cut at its 159
+        std::uint32_t part = 0;            // a longer line is served as rows: this one's place in it (value[2])
+        int spaces = 0;                    // ...and the spaces between the row before and this one (value[3])
     };
     struct DecoderLineCache {
         std::deque<DecoderLineRow> lines;
