@@ -176,7 +176,7 @@ struct AppWindowTestAccess {
         cascade::engine::Engine& e = th::engine(a);
         return passseam::read<std::string>(e, [&] {
             cascade::engine::ApiListBlock b;
-            e.buildApiListsStore(b);
+            e.buildApiListsStore(b, e.installView());   // (the rebuild takes one view of the fitted modules and hands it on)
             const auto it = b.facts.find(key);
             return it == b.facts.end() ? std::string("<no such fact>") : it->second.value;
         });
