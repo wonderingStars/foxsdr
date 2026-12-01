@@ -61,8 +61,6 @@ public:
     bool toggleStepLock();
     bool deltaOn(int radio) const { return radio >= 1 && radio <= 8 && ((store_.deltaMask >> (radio - 1)) & 1u) != 0u; }
     void toggleDelta(int radio);
-    bool bwMemoryOn() const { return store_.bwMemory; }
-    void toggleBwMemory();
     void openShortcuts(const foxsdr::slintsystem::KeyTable& table);
     void openRecordings();
     bool overlayOpen() const;
@@ -106,10 +104,9 @@ private:
 
     // C3
     ListLockouts lockouts_;
-    // C4, C5, F7
+    // C4, C5
     ScanWatcher watcher_;
     ScanMuteFollower mute_;
-    BandwidthMemory bandwidth_;
     PriorityPush priorityPush_;        // C2: what keeps the engine's priority list equal to the field
     MemThresholdPush memThresholdPush_;   // D1-mem (engine lane E1): what keeps the engine's per-memory thresholds equal to the memories'
     std::string commaNote_;            // the sentence for a typed number refused for an ambiguous comma (owner decision 73): set by the priority-every and memory fields, shown under them

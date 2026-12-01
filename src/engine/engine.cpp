@@ -5286,6 +5286,7 @@ void Engine::applyPluginPreset(const cascade::core::LoadedPlugin& p,
     // window is closed. The tune that merely OPENING a window does (pin == false) leaves the run state alone - the window wants the
     // plugin while it is open, and that is all it should do.
     if (pin) { recordPluginStopped(cascade::core::pluginKey(p), false); }
+    const TunedState beforeThePreset = tunedStateNow();   // for GO BACK (engine_retune_offer.cpp)
 
     // MODE FIRST, because the mode's default bandwidth would otherwise
     // overwrite the one the preset asked for.
@@ -5307,8 +5308,7 @@ void Engine::applyPluginPreset(const cascade::core::LoadedPlugin& p,
         const int idx = kAbiToIndex[ps.demodMode];
         if (idx >= 0) {
             commitModeIndex(idx);
-            rx().bandwidthIndex_ = kModeDefaultBw[idx];
-            rx().vfoBandwidthHz_ = kBwHz[rx().bandwidthIndex_];
+            takeModePassband(idx);   // (a preset that names a width sets it below; one that names none keeps the hand's for the mode)
             applyChannelBandwidth();
         }
     }
@@ -5417,6 +5417,7 @@ void Engine::applyPluginPreset(const cascade::core::LoadedPlugin& p,
     // engine used to call the window's openPluginWindowsFor from here, which writes the map pages, the plugin windows and the
     // Decoder output window's flag.)
     api_->presetApplied(cascade::core::pluginKey(p), ps.flags);
+    noteAutoRetune(beforeThePreset, p.name);
 
     std::string note;
     if (fileMissed) {
@@ -7335,11 +7336,25 @@ void Engine::setBandwidthIndex(int index) {
     if (rx().vfoBandwidthHz_ != before) { logBandwidthChange("bandwidth list"); }
 }
 
+// THE PASSBAND PER MODE (lane E18; AppConfig::modePassbandHz). A mode entered takes the width a hand last set in it, held inside what the channel can pass today
+// (the memory keeps the hand's figure), or - never set - its own default, as before. The caller applies it (applyChannelBandwidth).
+void Engine::takeModePassband(int index) {
+    rx().bandwidthIndex_ = kModeDefaultBw[index];
+    rx().vfoBandwidthHz_ = kBwHz[rx().bandwidthIndex_];
+    const double kept = modePassbandHz_[static_cast<std::size_t>(index)];
+    if (kept > 0.0) {
+        rx().vfoBandwidthHz_ = std::max(kVfoBwMinHz, std::min(kept, kVfoBwMaxChanFrac * rx().pipeline_.channelRateHz()));
+        rx().bandwidthIndex_ = bandwidthStepIndex(rx().vfoBandwidthHz_);
+    }
+}
+
+// A HAND set the width in force: it is this mode's from now on.
+void Engine::rememberHandPassband() { modePassbandHz_[static_cast<std::size_t>(std::clamp(rx().modeIndex_, 0, 7))] = rx().vfoBandwidthHz_; }
+
 void Engine::setModeIndex(int index) {
     if (index < 0 || index >= 8) { return; }
     commitModeIndex(index);
-    rx().bandwidthIndex_ = kModeDefaultBw[index];
-    rx().vfoBandwidthHz_ = kBwHz[rx().bandwidthIndex_];
+    takeModePassband(index);
     applyChannelBandwidth();
     // The MODE and its bandwidth - a demodulator change, not a tuning change.
     // No frequency reaches the log, here or anywhere else.
@@ -7755,22 +7770,23 @@ double Engine::currentAbsoluteHz() {
 // whatever the hand last set - the rule's own "same entry, no change" - and the next switch applies the destination's convention
 // again; nothing is stored per band. Where the plan has no entry for the destination (the default WORLD plan carries no 40 m or
 // 80 m entry, since the three ITU regions disagree about their edges) nothing can follow: a regional plan has them.
-void Engine::followBandModeOnTune(double toAbsHz) {
-    if (!bandModeFollow_ || !std::isfinite(toAbsHz)) { return; }
+std::string Engine::followBandModeOnTune(double toAbsHz) {
+    if (!bandModeFollow_ || !std::isfinite(toAbsHz)) { return {}; }
     const cascade::core::BandEntry* to = bandPlan_.at(toAbsHz);
-    if (to == nullptr) { return; }
+    if (to == nullptr) { return {}; }
     const cascade::core::BandEntry* from = bandPlan_.at(std::max(0.0, currentAbsoluteHz()));
     const char* want = cascade::core::conventionalModeForBand(to->service, toAbsHz);
-    if (!cascade::core::modeFollowsTypedBandChange(from, to, kModeNames[rx().modeIndex_], want)) { return; }
+    if (!cascade::core::modeFollowsTypedBandChange(from, to, kModeNames[rx().modeIndex_], want)) { return {}; }
     for (int m = 0; m < 8; ++m) {
         if (std::strcmp(kModeNames[m], want) == 0) {
             // setModeIndex logs the mode and bandwidth the change moves to; this line says WHY it moved. The band's NAME only,
             // never a frequency (core::scrubUploadLine).
             cascade::core::diagLogf("mode follows the band plan: %s", to->name.c_str());
             setModeIndex(m);
-            return;
+            return to->name;
         }
     }
+    return {};
 }
 
 void Engine::scannerFrame() {
@@ -8297,6 +8313,8 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
         if (WireA::of(*this).recordGuard(c, lockWhy)) { return refuse(FOXAPI_DENIED, lockWhy.c_str()); }
     }
     // wire-a end
+    // A HAND ON THE TUNE LETS THE WAY BACK GO (engine_retune_offer.cpp): this radio's only - another radio's tune is not this one's.
+    if (retuneOffer_.have && retuneOffer_.slot == scopedSlot() && isHandTuneCommand(c)) { forgetRetuneOffer(); }
     // wire-a begin: every op of 0x8800-0x88FF is the tuning / recording / display wiring lane's (engine/wire_a*.cpp)
     if (c.op >= FOXAPP_OP_WIRE_A_FIRST && c.op <= FOXAPP_OP_WIRE_A_LAST) { return WireA::of(*this).apply(c, text, res); }
     // wire-a end
@@ -8401,14 +8419,17 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             // The counter's rule: the VFO offset kept, the centre follows. A
             // landing in another band of the plan takes that band's mode first
             // (followBandModeOnTune reads the band being LEFT, so it goes
-            // before the tune).
+            // before the tune). A mode that moved with it can be taken back
+            // (engine_retune_offer.cpp), to where the radio was before this tune.
             // (ival[1] says where a window took the figure from, for the radio report of a tune the radio refuses as out of range: core/app_commands.hpp)
             const rre::SettingFromScope from(c.ival[1] == FOXAPP_TUNE_FROM_TYPED       ? rre::SettingFrom::Typed
                                              : c.ival[1] == FOXAPP_TUNE_FROM_BAND_LIST ? rre::SettingFrom::BandList
                                              : c.ival[1] == FOXAPP_TUNE_FROM_BOOKMARK  ? rre::SettingFrom::Bookmark
                                                                                        : rre::SettingFrom::Unsaid);
-            followBandModeOnTune(c.num[0]);
+            const TunedState before = tunedStateNow();
+            const std::string band = followBandModeOnTune(c.num[0]);
             tuneAbsoluteHz(c.num[0]);
+            if (!band.empty()) { noteAutoRetune(before, band); }
             res.applied[0] = currentAbsoluteHz();
             return res;
         }
@@ -8431,17 +8452,20 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             rx().pipeline_.setVfoOffsetHz(1000.0 * static_cast<double>(rx().vfoOffsetKhz_));
             res.applied[0] = rx().pipeline_.vfoOffsetHz();
             return res;
-        case FOXAPP_OP_VFO_TO_ABSOLUTE:
+        case FOXAPP_OP_VFO_TO_ABSOLUTE: {
             // Click-to-tune on the spectrum or the waterfall: the snap is to
             // the mode in force WHEN APPLIED, the offset against the centre
             // in force when applied. A click into another band takes that
             // band's mode (the tester's path after panning the waterfall by
             // hand, 2026-11-09) - before the snap, so the raster is the new
             // mode's.
-            followBandModeOnTune(c.num[0]);
+            const TunedState before = tunedStateNow();
+            const std::string band = followBandModeOnTune(c.num[0]);
             setVfoToAbsoluteHz(c.num[0], on);
+            if (!band.empty()) { noteAutoRetune(before, band); }
             res.applied[0] = rx().pipeline_.vfoOffsetHz();
             return res;
+        }
         case FOXAPI_OP_STEP_TUNE: {
             // The counter's wheel and switches, TUNE UP/DN and the tuning
             // keys: from where the receiver IS when this is applied, floored
@@ -8461,7 +8485,9 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             // setModeIndex, so every client moves the bandwidth to the mode's
             // default and logs the change the same way.
             if (c.ival[0] < 1 || c.ival[0] > 8) { return refuse(FOXAPI_OUT_OF_RANGE, "no such mode"); }
+            const TunedState before = tunedStateNow();
             setModeIndex(static_cast<int>(c.ival[0] - 1));
+            noteAutoRetune(before, kModeNames[rx().modeIndex_]);   // (the mode took its own passband with it: there is a way back)
             res.applied[0] = static_cast<double>(rx().modeIndex_ + 1);
             res.applied[1] = rx().vfoBandwidthHz_;
             return res;
@@ -8476,6 +8502,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             rx().bandwidthIndex_ = bandwidthStepIndex(rx().vfoBandwidthHz_);
             if (rx().vfoBandwidthHz_ != bwBefore) { logBandwidthChange("remote request"); }
             if (rx().vfoBandwidthHz_ != c.num[0]) { res.flags |= FOXAPI_RESULT_CLAMPED; }
+            if (c.ival[0] != FOXAPP_BANDWIDTH_RECALLED) { rememberHandPassband(); }
             res.applied[0] = rx().vfoBandwidthHz_;
             return res;
         }
@@ -8485,6 +8512,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                 return refuse(FOXAPI_OUT_OF_RANGE, "no such bandwidth step");
             }
             setBandwidthIndex(static_cast<int>(c.ival[0]));
+            rememberHandPassband();
             res.applied[0] = rx().vfoBandwidthHz_;
             return res;
         case FOXAPP_OP_BANDWIDTH_DRAG_END:
@@ -8502,6 +8530,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             rx().vfoBandwidthHz_ = std::max(kVfoBwMinHz, std::min(c.num[0], bwHi));
             applyChannelBandwidth();
             if (rx().vfoBandwidthHz_ != dragBefore) { rx().vfoBandwidthDragged_ = true; }   // logged once, when the drag settles (BANDWIDTH_DRAG_END)
+            rememberHandPassband();
             if (rx().vfoBandwidthHz_ != c.num[0]) { res.flags |= FOXAPI_RESULT_CLAMPED; }
             res.applied[0] = rx().vfoBandwidthHz_;
             return res;
@@ -8737,6 +8766,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             applyChannelBandwidth();
             rxs.bandwidthIndex_ = bandwidthStepIndex(rxs.vfoBandwidthHz_);
             if (rxs.vfoBandwidthHz_ != before) { logBandwidthChange("FM width preset"); }
+            rememberHandPassband();   // (this radio's: the command's scope)
             if (rxs.vfoBandwidthHz_ != want) { res.flags |= FOXAPI_RESULT_CLAMPED; }
             res.applied[0] = rxs.vfoBandwidthHz_;
             return res;
@@ -9876,6 +9906,8 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             // step of THIS pass reads it - the window's signal is one pass late by design, the wake is not later still.
             applyPluginUse(text);
             return res;
+        case FOXAPP_OP_RETUNE_UNDO:
+            return retuneUndoOp(res);
         case FOXAPP_OP_PLUGIN_AUTO_PRESET:
             maybeAutoPreset(text, c.ival[0] == 1 ? "window opened" : "started", /*pin=*/c.ival[0] != 1);
             return res;
@@ -11045,6 +11077,11 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
     rx().autoNotch_ = cfg.autoNotch;
     rx().pipeline_.setAutoNotchEnabled(rx().autoNotch_);
     bandModeFollow_ = cfg.bandPlanFollowMode;
+    // The passband set by hand, per mode (lane E18). The width in force is cfg.bandwidthHz, restored with the mode as it always was.
+    for (std::size_t i = 0; i < modePassbandHz_.size(); ++i) {
+        const auto kept = cfg.modePassbandHz.find(kModeNames[i]);
+        modePassbandHz_[i] = kept == cfg.modePassbandHz.end() ? 0.0 : kept->second;
+    }
     // applyConfig runs AFTER the startup loadBandPlan(), so a restored
     // selection that differs from the default has to re-load or the user's
     // chosen region silently reverts to "world" on every launch. Guarded on
@@ -11660,6 +11697,10 @@ void Engine::fillConfig(cascade::core::AppConfig& cfg) {
     cfg.notchQ = static_cast<double>(rx().notchQ_);
     cfg.autoNotch = rx().autoNotch_;
     cfg.bandPlanFollowMode = bandModeFollow_;
+    cfg.modePassbandHz = {};   // the passband set by hand, per mode (lane E18): only the modes a hand has set
+    for (std::size_t i = 0; i < modePassbandHz_.size(); ++i) {
+        if (modePassbandHz_[i] > 0.0) { cfg.modePassbandHz[kModeNames[i]] = modePassbandHz_[i]; }
+    }
     cfg.bandPlanSelection = bandPlanSelection_;
     cfg.transmitOpen = transmitOpen_;
     cfg.transmitMode = transmitModeIndex_;
@@ -12332,6 +12373,7 @@ void Engine::pumpWorkers() {
     // Release a wheel-burst retune the coalescer held back (~50 ms pacing).
     timed.next("pending retune");
     pollPendingRetune();
+    pollRetuneOffer();   // (after it: "where the retune left the radio" is read once a held tune has landed)
     timed.next("stereo system");
     pollStereoSystem();
     // Same contract for the catalogue fetch / plugin download.

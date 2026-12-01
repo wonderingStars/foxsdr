@@ -103,6 +103,42 @@ const PluginRow& rowNamed(const KitLists& k, const char* name) {
 }  // namespace
 
 int main() {
+    // ---- THE RUNNING PLUGINS (lane E18): what the strip on every page names ----
+    {
+        const auto plugin = [](const char* name, std::uint32_t caps, int runMode, bool loaded = true, bool asleep = false) {
+            PluginRow r;
+            r.name = name;
+            r.file = std::string(name) + ".dll";
+            r.caps = caps;
+            r.runMode = runMode;
+            r.loaded = loaded;
+            r.stopped = runMode == 2;   // PLUGINS STOPPED
+            r.asleep = asleep;
+            return r;
+        };
+        const std::vector<PluginRow> rows = {
+            plugin("Pinned", CASCADE_CAP_DECODER, 1),                                // started by a preset: runs, and starts next time
+            plugin("Open", CASCADE_CAP_PANEL, 0),                                    // running because its page is open: AUTO, not next time
+            plugin("Asleep", CASCADE_CAP_DECODER, 0, true, true),                    // fitted, nothing using it
+            plugin("Stopped", CASCADE_CAP_DECODER, 2),
+            plugin("Refused", CASCADE_CAP_DECODER, 1, false),                        // did not load
+            plugin("Basemap", CASCADE_CAP_BASEMAP, 0),                               // nothing to start
+        };
+        const std::vector<RunningPlugin> running = runningPlugins(rows);
+        CHECK(running.size() == 2);
+        if (running.size() == 2) {
+            CHECK(running[0].name == "Pinned" && running[0].file == "Pinned.dll" && running[0].startsNextTime);
+            CHECK(running[1].name == "Open" && !running[1].startsNextTime);
+        }
+        std::vector<PluginRow> off = rows;
+        off[0].switchedOff = true;                                                   // the guard switched it off: no instance anywhere
+        CHECK(runningPlugins(off).size() == 1);
+        CHECK(anyPluginCanRun(rows));
+        CHECK(anyPluginCanRun({plugin("Stopped", CASCADE_CAP_DECODER, 2)}));         // the strip stays when nothing runs
+        CHECK(!anyPluginCanRun({}));
+        CHECK(!anyPluginCanRun({plugin("Basemap", CASCADE_CAP_BASEMAP, 0), plugin("Refused", CASCADE_CAP_DECODER, 1, false)}));
+        CHECK(runningPlugins({}).empty());
+    }
     // ---- FIELD FIXES B, FAULT 1: which ground a map page draws. The imagery plugin's Mercator tiles go under every map page EXCEPT a satellites page,
     // which stays on the equirectangular coastline (the classic window's rule); with no imagery plugin running nothing ever draws tiles ----
     {

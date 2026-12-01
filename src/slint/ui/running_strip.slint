@@ -1,0 +1,98 @@
+// FoxSDR Slint front end - THE RUNNING PLUGINS (lane E18; testers on 0.99.117: a plugin started by one preset press kept starting in every later session with little
+// to show it). A thin strip over the status bar, on every page, while a plugin that can be started is fitted: which plugins are running, each with a Stop, the ones
+// FoxSDR will start again next time marked with a key that switches that off, and Stop all. It names as many as fit WHOLE (the status chips' rule: never a clipped
+// key); its first key opens the same list as a sheet, one plugin a row, so that every one is within reach at any width. The host fills the list (kit_publish.cpp,
+// slintkit::runningPlugins) and answers the three callbacks.
+//
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import { Theme } from "theme.slint";
+import { Key } from "keys.slint";
+
+export struct RunningEntry { name: string, file: string, next-start: bool }
+
+// One plugin: its name, the starts-next-time mark (when it has one) and its Stop.
+component RunningItem inherits HorizontalLayout {
+    in property <RunningEntry> entry;
+    in property <length> name-w: 200px;
+    in property <bool> fill;                      // in the sheet the name takes the row
+    callback stop(string);
+    callback forget(string);
+    spacing: 4px;
+    Text {
+        text: root.entry.name; color: Theme.fg; font-family: Theme.font-ui; font-size: Theme.font-small; vertical-alignment: center; overflow: elide;
+        max-width: root.fill ? 100000px : root.name-w; horizontal-stretch: root.fill ? 1 : 0;
+    }
+    if root.entry.next-start : VerticalLayout { alignment: center;
+        Key {
+            label: @tr("Starts next time"); small: true; on: true;
+            accessible-label: @tr("{}: starts next time", root.entry.name);
+            tooltip: @tr("FoxSDR starts this plugin again the next time it starts. Press to switch that off: it then stops by itself about 30 seconds after you stop using it.");
+            clicked => { root.forget(root.entry.file); }
+        }
+    }
+    VerticalLayout { alignment: center;
+        Key {
+            label: @tr("Stop"); small: true;
+            accessible-label: @tr("Stop {}", root.entry.name);
+            clicked => { root.stop(root.entry.file); }
+        }
+    }
+}
+
+export component RunningStrip inherits Rectangle {
+    in property <[RunningEntry]> entries;
+    callback stop(string);
+    callback forget(string);
+    callback stop-all();
+    callback show-list();
+    height: 28px;
+    background: Theme.panel;
+    Rectangle { y: 0px; x: 0px; height: Theme.hairline; width: parent.width; background: Theme.line; }
+    // THE ROW HOLDS ITS WIDTH (as the status bar's does): a layout's minimum width would travel up into the window's.
+    Rectangle { x: 0px; y: 0px; width: parent.width; height: parent.height; clip: true;
+        HorizontalLayout { padding-left: 6px; padding-right: 6px; spacing: 10px;
+            VerticalLayout { alignment: center;
+                Key {
+                    label: root.entries.length == 0 ? @tr("No plugin is running") : @tr("Running plugins: {}", root.entries.length);
+                    small: true; ghost: true; enabled: root.entries.length > 0;
+                    tooltip: @tr("Shows every running plugin, each with its Stop");
+                    clicked => { root.show-list(); }
+                }
+            }
+            area := Rectangle { horizontal-stretch: 1; min-width: 0px; clip: true;
+                HorizontalLayout { spacing: 18px; alignment: start;
+                    for e in root.entries : cell := Rectangle {
+                        min-width: item.preferred-width; preferred-width: item.preferred-width; max-width: item.preferred-width;
+                        visible: self.x + self.width <= area.width + 0.5px;
+                        item := RunningItem {
+                            x: 0px; y: 0px; width: parent.width; height: parent.height;
+                            entry: e;
+                            stop(f) => { root.stop(f); }
+                            forget(f) => { root.forget(f); }
+                        }
+                    }
+                }
+            }
+            if root.entries.length > 0 : VerticalLayout { alignment: center; Key { label: @tr("Stop all"); small: true; clicked => { root.stop-all(); } } }
+        }
+    }
+}
+
+// The sheet's body: every running plugin, one a row.
+export component RunningList inherits VerticalLayout {
+    in property <[RunningEntry]> entries;
+    callback stop(string);
+    callback forget(string);
+    spacing: 6px;
+    if root.entries.length == 0 : Text { text: @tr("No plugin is running"); color: Theme.dim; font-family: Theme.font-ui; font-size: Theme.font-small; }
+    Flickable {
+        height: min(360px, rows.preferred-height); viewport-height: rows.preferred-height;
+        rows := VerticalLayout { spacing: 6px;
+            for e in root.entries : RunningItem {
+                height: 28px; fill: true; entry: e;
+                stop(f) => { root.stop(f); }
+                forget(f) => { root.forget(f); }
+            }
+        }
+    }
+}

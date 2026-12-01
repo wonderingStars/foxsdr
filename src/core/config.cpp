@@ -18,6 +18,7 @@
 #include "core/plugin_api.hpp"
 #include "core/plugin_run.hpp"
 #include "core/plugin_settings_follow.hpp"
+#include "core/receiver_tables.hpp"   // the mode names and the passband's floor (modePassbandHz)
 #include "core/telemetry.hpp"
 #include "core/tester_usage.hpp"
 #include "core/write_fault.hpp"
@@ -798,6 +799,17 @@ bool ConfigStore::parse(const std::string& text, const std::string& label, AppCo
     getDouble(j, "centerHz", out.centerHz);
     getString(j, "mode", out.mode);
     getDouble(j, "bandwidthHz", out.bandwidthHz);
+    // The passband set by hand, per mode: one entry at a time, a bad one dropped alone.
+    if (const auto it = j.find("modePassbandHz"); it != j.end() && it->is_object()) {
+        std::map<std::string, double> widths;
+        for (const char* name : cascade::gui::kModeNames) {
+            const auto w = it->find(name);
+            if (w == it->end() || !w->is_number()) { continue; }
+            const double hz = w->get<double>();
+            if (std::isfinite(hz) && hz >= cascade::gui::kVfoBwMinHz && hz <= 1.0e8) { widths[name] = hz; }
+        }
+        out.modePassbandHz = std::move(widths);
+    }
     getFloat(j, "squelchDb", out.squelchDb);
     getBool(j, "squelchAuto", out.squelchAuto);
     getFloat(j, "volume", out.volume);
@@ -1933,6 +1945,11 @@ std::string ConfigStore::serialize(const AppConfig& cfg) {
     j["centerHz"] = cfg.centerHz;
     j["mode"] = cfg.mode;
     j["bandwidthHz"] = cfg.bandwidthHz;
+    if (!cfg.modePassbandHz.empty()) {
+        nlohmann::json widths = nlohmann::json::object();
+        for (const auto& [mode, hz] : cfg.modePassbandHz) { widths[mode] = hz; }
+        j["modePassbandHz"] = std::move(widths);
+    }
     j["squelchDb"] = cfg.squelchDb;
     j["squelchAuto"] = cfg.squelchAuto;
     j["volume"] = cfg.volume;

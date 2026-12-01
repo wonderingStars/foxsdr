@@ -114,6 +114,18 @@ void readKitLists(TableReader& table, KitLists& out, const ReadOptions& options)
 struct RunsOnKey { int radio = 0; bool on = false; };
 struct RunsOnModel { std::vector<RunsOnKey> keys; int current = 1; bool shown() const { return !keys.empty(); } };
 RunsOnModel runsOnFor(const PluginRow& row, std::uint32_t openMask);   // openMask: bit n-1 = radio n is open
+// ---- THE RUNNING PLUGINS (lane E18; testers on 0.99.117: a plugin started by one preset press kept starting in every later session with little to show it) ----
+// What the strip over the status bar names on every page: each loaded plugin with something to start that is running now - not stopped, not switched off by the
+// guard, not asleep - in the table's order. `startsNextTime` is the saved run state "always" (PLUGINS' run mode 1, AppConfig::pluginRun): FoxSDR starts it again
+// at the next start whether or not anything is looking at it.
+struct RunningPlugin {
+    std::string name, file;
+    bool startsNextTime = false;
+};
+std::vector<RunningPlugin> runningPlugins(const std::vector<PluginRow>& rows);
+// Whether the strip is there at all: a plugin that can be started is fitted. It then stays when nothing runs (and says so), so the page does not jump as plugins
+// start and stop.
+bool anyPluginCanRun(const std::vector<PluginRow>& rows);
 const PluginRow* rowByName(const std::vector<PluginRow>& rows, const std::string& displayName);   // the LOADED row of that name
 const PluginRow* rowByFile(const std::vector<PluginRow>& rows, const std::string& file);
 std::string fileForName(const std::vector<PluginRow>& rows, const std::string& displayName);     // "" when none is loaded

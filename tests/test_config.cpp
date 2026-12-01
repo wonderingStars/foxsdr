@@ -213,6 +213,7 @@ AppConfig junkConfig() {
     c.view3d = "waterfall:on=1,az=-30.00,el=50.00,zoom=2.00,o0=2";
     // The Slint window's remembered spectrum and waterfall choices: a text, away from its empty default.
     c.screenLook = "trace=2;map=11;speed=3;stamps=1;shape=2;peaks=2;step=25000;zoom=band:40 m Amateur";
+    c.modePassbandHz = {{"NFM", 82650.0}, {"RAW", 180000.0}};
     // Away from its default AND out of range, the same rule every other
     // clamped field here follows.
     c.mapTrailStyle = 99;
@@ -444,6 +445,7 @@ void checkEqual(const AppConfig& a, const AppConfig& b) {
     CHECK(a.spectrumAverageMs == b.spectrumAverageMs);
     CHECK(a.view3d == b.view3d);
     CHECK(a.screenLook == b.screenLook);
+    CHECK(a.modePassbandHz == b.modePassbandHz);
     CHECK(a.mapTrailStyle == b.mapTrailStyle);
     CHECK(a.aircraftIconPx == b.aircraftIconPx);
     CHECK(a.mapTrailWidthPx == b.mapTrailWidthPx);

@@ -166,7 +166,6 @@ public:
     void rescan();
     void removeBlocked(const std::string& file);
     void updateBlocked(const std::string& catalogueId);
-    void autoPreset(const std::string& file);                          // a window was opened by its row: FOXAPP_OP_PLUGIN_AUTO_PRESET
     void imagePress(const std::string& plugin, int x, int y);
     void keepMuteRunning();                                            // the question's "Keep it running"
     void setCatalogueUrl(const std::string& url);

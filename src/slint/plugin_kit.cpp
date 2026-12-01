@@ -454,7 +454,6 @@ void PluginKit::reenable(const std::string& file) { submit(cascade::core::cmd::m
 void PluginKit::rescan() { submit(cascade::core::cmd::make(FOXAPI_OP_PLUGIN_RESCAN)); }
 void PluginKit::removeBlocked(const std::string& file) { submit(cascade::core::cmd::makeText(FOXAPP_OP_STORE_REMOVE_BLOCKED, file)); }
 void PluginKit::updateBlocked(const std::string& catalogueId) { submit(cascade::core::cmd::makeText(FOXAPP_OP_STORE_UPDATE, catalogueId)); }
-void PluginKit::autoPreset(const std::string& file) { if (!file.empty()) { submit(cascade::core::cmd::makeText(FOXAPP_OP_PLUGIN_AUTO_PRESET, file, 1)); } }
 void PluginKit::imagePress(const std::string& plugin, int x, int y) {
     if (x < 0 || y < 0) { return; }
     submit(cascade::core::cmd::makeText(FOXAPP_OP_IMAGE_PRESS, plugin, x, y));

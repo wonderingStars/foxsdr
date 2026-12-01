@@ -61,6 +61,8 @@ public:
     void clearPending() { hasPending_ = false; }
 
     bool hasPending() const { return hasPending_; }
+    // The held value, still held: where the radio is going.
+    std::optional<double> pending() const { return hasPending_ ? std::optional<double>(pendingHz_) : std::nullopt; }
 
 private:
     double minIntervalMs_;

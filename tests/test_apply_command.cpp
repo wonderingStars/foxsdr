@@ -3117,6 +3117,14 @@ void pluginOps(AppWindow& a) {
         CHECK(A::tuned(a) == 145.5e6);
     }
 
+    covering(FOXAPP_OP_RETUNE_UNDO);
+    {
+        // The preset above was applied with the radio already on it or away from it; either way a hand on the tune lets the way back go.
+        // (What it restores, and when it is offered, is tests/test_engine_api_retune_undo.cpp's.)
+        CHECK(ok(A::apply(a, num(FOXAPI_OP_SET_FREQUENCY, 433.0e6))));
+        CHECK(refused(A::apply(a, ints(FOXAPP_OP_RETUNE_UNDO, 0)), FOXAPI_NO_CHANGE));
+    }
+
     covering(FOXAPI_OP_PLUGIN_GRANT);
     {
         CHECK(ok(A::apply(a, text(FOXAPI_OP_PLUGIN_GRANT, key, 1, 1))));

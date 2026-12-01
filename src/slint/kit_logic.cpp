@@ -11,6 +11,7 @@
 #include <ctime>
 
 #include "core/i18n.hpp"
+#include "core/plugin_run.hpp"
 #include "core/utf8_text.hpp"
 #include "gui/instrument_beacon_math.hpp"
 #include "gui/instrument_meter_math.hpp"
@@ -366,6 +367,19 @@ int fittedStateIndex(FittedState s) {
 }
 
 bool fittedOffersStart(const PluginRow& m) { return m.stopped || m.asleep; }
+
+std::vector<RunningPlugin> runningPlugins(const std::vector<PluginRow>& rows) {
+    std::vector<RunningPlugin> out;
+    for (const PluginRow& r : rows) {
+        if (!r.loaded || r.stopped || r.switchedOff || r.asleep || !cascade::core::pluginCapsHaveLifecycle(r.caps)) { continue; }
+        out.push_back({r.name, r.file, r.runMode == 1});
+    }
+    return out;
+}
+
+bool anyPluginCanRun(const std::vector<PluginRow>& rows) {
+    return std::any_of(rows.begin(), rows.end(), [](const PluginRow& r) { return r.loaded && cascade::core::pluginCapsHaveLifecycle(r.caps); });
+}
 
 std::string fittedStateSentence(const PluginRow& m, bool receiverRunning) {
     switch (fittedState(m, receiverRunning)) {

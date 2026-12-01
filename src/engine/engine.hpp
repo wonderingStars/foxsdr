@@ -1143,6 +1143,10 @@ private:
     // already in force. vfoBandwidthDragged_: a drag on the spectrum moved it (the line is written when the drag settles).
     void setBandwidthIndex(int index);
     void logBandwidthChange(const char* how);
+    // THE PASSBAND PER MODE (lane E18; AppConfig::modePassbandHz): the width a hand last set in each mode, 0 = never; one table for every radio.
+    std::array<double, 8> modePassbandHz_{};
+    void takeModePassband(int index);   // the entered mode's width into rx() (the caller applies it)
+    void rememberHandPassband();
     bool& vfoBandwidthDragged_ = receivers_[0]->vfoBandwidthDragged_;
     bool& userMuted_ = receivers_[0]->userMuted_;
 
@@ -2009,7 +2013,32 @@ private:
     // palette, the web remote), a click on the spectrum (VFO_TO_ABSOLUTE) and a bookmark's tune (whose own mode then wins) - and
     // never on a wheel step, a drag, the scanner or a plugin's preset, which stay in the hand (core/band_mode.hpp says why).
     bool bandModeFollow_ = true;
-    void followBandModeOnTune(double toAbsHz);
+    // The band's name when the mode moved, "" when it did not.
+    std::string followBandModeOnTune(double toAbsHz);
+    // "RETUNED FOR X, GO BACK" (lane E18; engine_retune_offer.cpp; FOXAPP_OP_RETUNE_UNDO, fact.retune.what / .radio). ONE step: where the radio was before the last
+    // AUTOMATIC retune that moved it, kept until a hand on the tune (isHandTuneCommand) or until the radio is no longer where that retune left it.
+    struct TunedState {
+        double centreHz = 0.0;
+        double offsetHz = 0.0;
+        int mode = 0;
+        double bandwidthHz = 0.0;
+    };
+    struct RetuneOffer {
+        bool have = false;
+        bool settled = false;      // `after` has been read (a held retune is waited for)
+        std::size_t slot = 0;      // the radio
+        TunedState before, after;
+        std::string what;          // what it was retuned for: the plugin, the mode or the band
+    };
+    RetuneOffer retuneOffer_;
+    std::uint64_t retuneOfferVersion_ = 1;   // (the facts' fingerprint)
+    TunedState tunedStateNow();                                           // the scoped radio's
+    void noteAutoRetune(const TunedState& before, const std::string& what);   // call AFTER the retune; one that moved nothing is not noted
+    void forgetRetuneOffer();
+    void pollRetuneOffer();                                               // once a pass
+    static bool isHandTuneCommand(const FoxCommand& c);
+    static bool sameTune(const TunedState& a, const TunedState& b);
+    FoxCommandResult retuneUndoOp(FoxCommandResult res);
     bool& nrEnabled_ = receivers_[0]->nrEnabled_;
     float& nrStrength_ = receivers_[0]->nrStrength_;
     bool& notchEnabled_ = receivers_[0]->notchEnabled_;

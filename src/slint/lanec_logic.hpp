@@ -7,7 +7,7 @@
 //   T5           QuickMemories: eight registers (frequency, mode, bandwidth)
 //   T3           the tuning-step lock (a saved flag, read by the host's nudge)
 //   T8           the delta lock: click-to-tune and the VFO slider move the CENTRE, the channel stays where it is (deltaLockApi / decideDelta)
-//   F7           BandwidthMemory: the width each mode was last used at
+//   (F7, the width each mode was last used at, is the ENGINE's since lane E18: AppConfig::modePassbandHz)
 //   T12          clockText
 //   T9           (core/airband_data: airbandChannelNames)
 //   U10          shortcutRows
@@ -62,8 +62,8 @@ struct QuickMemory {
 struct Store {
     bool stepLock = false;                         // T3
     std::uint32_t deltaMask = 0;                   // T8, bit i = radio i + 1
-    bool bwMemory = false;                         // F7
-    std::map<std::uint32_t, double> bwByMode;      // F7: FOXAPI_DEMOD_* -> Hz
+    bool bwMemory = false;                         // (F7 of older builds: read and written back untouched, used by nothing - lane E18 moved the memory into the engine)
+    std::map<std::uint32_t, double> bwByMode;      // (likewise)
     std::vector<double> priorityHz;                // C2 (the scanner's priority channels)
     double priorityEveryS = 30.0;                  // C2
     bool muteScan = false;                         // C5
@@ -185,21 +185,6 @@ using DeltaRadioFn = int (*)(const FoxCommand&);
 const FoxEngineApi* deltaLockApi(const FoxEngineApi* real, DeltaMaskFn mask, DeltaRadioFn radioOf);
 long deltaRefusals();
 long deltaConversions();
-
-// ---- F7: the width each mode was last used at ----
-class BandwidthMemory {
-public:
-    // Fed once a tick with the state; returns a width to apply (SET_BANDWIDTH) when a mode was just entered that has a remembered one. Records the user's width changes once they have settled.
-    std::optional<double> update(bool enabled, std::uint32_t mode, double bandwidthHz, long tick, std::map<std::uint32_t, double>& memory, bool& changed);
-private:
-    std::uint32_t mode_ = 0;
-    double lastBw_ = 0.0;
-    long modeSince_ = 0;
-    long bwSince_ = 0;
-    bool userMoved_ = false;
-    std::optional<double> expect_;
-    bool seeded_ = false;
-};
 
 // ---- T12 ----
 // mode 0 off (""), 1 "14:32:05 UTC", 2 "15:32:05 LT" (local time: `localOffsetSeconds` east of UTC).

@@ -120,7 +120,6 @@ void LaneCPublisher::toggleDelta(int radio) {
     g_deltaMask.store(store_.deltaMask, std::memory_order_relaxed);
     markDirty();
 }
-void LaneCPublisher::toggleBwMemory() { store_.bwMemory = !store_.bwMemory; markDirty(); }
 
 void LaneCPublisher::openShortcuts(const foxsdr::slintsystem::KeyTable& table) {
     const auto rows = shortcutRows(table);
@@ -386,18 +385,6 @@ void LaneCPublisher::tick(const FoxReceiverState& state, long tickNo) {
     }
     lastScanState_ = state.scannerState;
 
-    // F7: the width each mode was last used at
-    {
-        bool changed = false;
-        if (const std::optional<double> bw = bandwidth_.update(store_.bwMemory, state.demodMode, state.bandwidthHz, tickNo, store_.bwByMode, changed)) {
-            FoxCommand c{};
-            c.op = FOXAPI_OP_SET_BANDWIDTH;
-            c.num[0] = *bw;
-            send(c);
-        }
-        if (changed) { markDirty(); }
-    }
-
     publishMemory(state);
 
     // the quick memories' labels
@@ -549,8 +536,6 @@ std::string LaneCPublisher::readState(const std::string& w, std::string& out) co
     else if (w == "deltamask") { out = std::to_string(store_.deltaMask); }
     else if (w == "deltarefusals") { out = std::to_string(deltaRefusals()); }
     else if (w == "deltaconversions") { out = std::to_string(deltaConversions()); }
-    else if (w == "bwmemory") { out = store_.bwMemory ? "1" : "0"; }
-    else if (w.rfind("bw.", 0) == 0) { const auto it = store_.bwByMode.find(static_cast<std::uint32_t>(std::atoi(w.c_str() + 3))); out = it == store_.bwByMode.end() ? "0" : fmt("%.0f", it->second); }
     else if (w == "priority") { out = priorityText(store_.priorityHz); }
     else if (w == "enginepriority") { out = enginePriority_; }   // what the ENGINE holds (fact.scan.priority: Hz separated by ';')
     else if (w == "priorityevery") { out = fmt("%.0f", store_.priorityEveryS); }
@@ -583,7 +568,7 @@ std::string LaneCPublisher::readState(const std::string& w, std::string& out) co
     else if (w == "recordingsopen") { out = env_.ui->global<::LaneC>().get_recordings_open() ? "1" : "0"; }
     else if (w == "opened") { out = lastOpened_; }
     else if (w == "saved") { out = dirty_ ? "0" : "1"; }
-    else { return "lanec.steplock|deltamask|deltarefusals|deltaconversions|bwmemory|bw.<mode>|priority|enginepriority|priorityevery|mutescan|mutedbyus|logscan|loglines|clockmode|clock|quick.<n>|quickstore|memenabled|memtitle|memsquelch|memthreshold|memoffset|memtone|memtx|memories|lockouts|scanstate|scanhz|locktext|scanfound|scanstats|enginenote|shortcuts|shortcutsopen|recordings|recordingsopen|opened|saved, not " + w; }
+    else { return "lanec.steplock|deltamask|deltarefusals|deltaconversions|priority|enginepriority|priorityevery|mutescan|mutedbyus|logscan|loglines|clockmode|clock|quick.<n>|quickstore|memenabled|memtitle|memsquelch|memthreshold|memoffset|memtone|memtx|memories|lockouts|scanstate|scanhz|locktext|scanfound|scanstats|enginenote|shortcuts|shortcutsopen|recordings|recordingsopen|opened|saved, not " + w; }
     return std::string();
 }
 

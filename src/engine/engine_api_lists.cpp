@@ -212,6 +212,7 @@ std::uint64_t Engine::apiListsFingerprint() {
     f.value(scheduleVersion_);   // the timed recordings: any change of the list, a state or a note (engine_schedule.cpp)
     f.value(macroVersion_);      // the macros: the file, a run, a note (engine_macros.cpp)
     f.value(radioLockVersion_);  // the frequency lock of every radio (FOXAPP_OP_RADIO_LOCK)
+    f.value(retuneOfferVersion_);   // what GO BACK offers (engine_retune_offer.cpp)
     f.value(recordNameVersion_); // the recording file-name template (FOXAPP_OP_SET_RECORD_NAME)
     f.value(stereoSystemVersion_);  // the stereo system of every radio (FOXAPP_OP_SET_STEREO_SYSTEM)
     f.value(WireA::of(*this).version());   // wire-a: the tuning / recording / display wiring lane's facts
@@ -965,6 +966,9 @@ void Engine::buildApiLists03(ApiListBlock& b) {
     // the module file name (PLUGINS' detail): the table's reader takes the leaf from the right.
     fact("plugin.dir", pluginDir_, true);
     fact("plugin.markerLimit", std::to_string(CASCADE_MAX_MARKERS_PER_PLUGIN));   // the marks one plugin may have set at once (plugin_abi.h; 256 from 0.99.109, it was 64)
+    // "Retuned for X, go back" (FOXAPP_OP_RETUNE_UNDO): what is offered, "" when nothing is, and the radio it is.
+    fact("retune.what", retuneOffer_.have ? retuneOffer_.what : std::string());
+    fact("retune.radio", retuneOffer_.have ? std::to_string(retuneOffer_.slot + 1u) : std::string());
     // THE START NOTICES (plugin containment P1): one line a plugin the crash-loop breaker acted on at this start, "<run id>\t<version>\t<strikes>\t
     // <permanent 1/0>\t<phase word>" - what the window says once ("X faulted last session - started without it"). Empty when it acted on none.
     // And whether this is safe mode (every plugin refused). Names a plugin by its run id, which is its file name less its version: local only.

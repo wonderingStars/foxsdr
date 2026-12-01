@@ -341,6 +341,21 @@ add_dependencies(test_slint_screenlook_run foxsdr-slint)
 add_test(NAME test_slint_screenlook_run COMMAND test_slint_screenlook_run)
 set_tests_properties(test_slint_screenlook_run PROPERTIES LABELS "gui" FIXTURES_REQUIRED gui_desktop TIMEOUT 600)
 
+# NOTHING MOVES THE RADIO BEHIND THE USER'S BACK (lane E18, testers on 0.99.117; src/slint/tests/drive_noretune_run.cpp): foxsdr-slint bounded on one scratch profile with the
+# three PAGE PROBE plugins (tests/CMakeLists.txt: a page, a preset and a decoder each) in a plugins folder of its own. A window is opened: the GUI gate's label, hidden desktop.
+add_executable(test_slint_noretune_run tests/drive_noretune_run.cpp)
+target_compile_features(test_slint_noretune_run PRIVATE cxx_std_20)
+target_link_libraries(test_slint_noretune_run PRIVATE cascade_engine)
+target_include_directories(test_slint_noretune_run PRIVATE
+    "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/tests"
+    "${CMAKE_SOURCE_DIR}/third_party/foxsdr_api")
+target_compile_definitions(test_slint_noretune_run PRIVATE FOXSDR_SLINT_EXE="$<TARGET_FILE:foxsdr-slint>"
+    FOXSDR_PAGE_PROBES_DIR="${CMAKE_BINARY_DIR}/tests/fixture_pages/$<CONFIG>")
+add_dependencies(test_slint_noretune_run foxsdr-slint page_probe_a page_probe_b page_probe_c)
+add_test(NAME test_slint_noretune_run COMMAND test_slint_noretune_run)
+set_tests_properties(test_slint_noretune_run PROPERTIES LABELS "gui" FIXTURES_REQUIRED gui_desktop TIMEOUT 600)
+
 # THE RETUNE DRIVE (2026-11-09, a tester's band switch; src/slint/tests/drive_retune_run.cpp): spawns foxsdr-slint bounded on a
 # scratch profile with FOXSDR_SLINT_RETUNE_PROBE and reads its summary line - a zoomed picture follows a typed retune into another
 # band at its width, and the mode follows the band plan, or stays when the Radio body's checkbox is off. A window is opened, so it
