@@ -197,6 +197,21 @@ struct AppWindowTestAccess {
     static double chainRate(AppWindow& a) {
         return passseam::read<double>(th::engine(a), [&] { return th::engine(a).pipeline_.inputRateHz(); });
     }
+    static int rateIndex(AppWindow& a) {
+        return passseam::read<int>(th::engine(a), [&] { return th::engine(a).deviceRateIndex_; });
+    }
+    // A decoder's preset button that names a device rate, as Engine::applyPluginPreset takes it (not pinned: the plugin's run state is not this test's subject).
+    static void presetRate(AppWindow& a, double rateHz) {
+        passseam::on(th::engine(a), [&] {
+            const cascade::core::LoadedPlugin p;
+            CascadePreset ps{};
+            ps.structSize = sizeof(ps);
+            ps.frequencyHz = 100.0e6;
+            ps.demodMode = CASCADE_DEMOD_UNCHANGED;
+            ps.sampleRateHz = rateHz;
+            th::engine(a).applyPluginPreset(p, ps, /*pin=*/false);
+        });
+    }
     static std::string sourceError(AppWindow& a) {
         return passseam::read<std::string>(th::engine(a), [&] { return th::engine(a).sourceError_; });
     }
@@ -507,6 +522,32 @@ int main() {
             CHECK(Access::radioDecimation(app) == 8);
             CHECK(memOf(Access::config(app)).decimation == 8);
         }
+    }
+
+    // --- A DECODER PRESET THAT CHANGES THE DECIMATION REBUILDS THE RATE LIST. A preset's rate is a deliberate request, so the driver may pick another divider for it
+    //     (AirspySource::setSampleRateHzExplicit). The Rate list holds DELIVERED rates, which are the radio's own over that divider: left as it was, it offers rates the
+    //     radio no longer has under the figures of the old divider.
+    {
+        th::TestWindow app;
+        CHECK(Access::selectAirspy(app));
+        CHECK(Access::radioSetRate(app, 10.0e6));
+        CHECK(Access::decimate(app, 4));
+        CHECK(Access::rates(app) == std::vector<double>({625000.0, 2.5e6}));
+        Access::presetRate(app, 10.0e6);   // only the undivided radio delivers 10 MS/s
+        CHECK(Access::radioDecimation(app) == 1);
+        CHECK(Access::chainRate(app) == 10.0e6);
+        const std::vector<double> rates = Access::rates(app);
+        const std::vector<std::string> labels = Access::rateLabels(app);
+        std::printf("  preset at 10 MS/s from /4: radio /%u, list [%s | %s], index %d\n", Access::radioDecimation(app),
+                    labels.size() > 0 ? labels[0].c_str() : "-", labels.size() > 1 ? labels[1].c_str() : "-", Access::rateIndex(app));
+        CHECK(rates == std::vector<double>({2.5e6, 10.0e6}));
+        CHECK(labels == std::vector<std::string>({"2.500 MS/s", "10.000 MS/s"}));
+        CHECK(Access::rateIndex(app) == 1);
+        // ...and the other way: a preset only the divided radio meets exactly. 5 MS/s is 10 MS/s under /2.
+        Access::presetRate(app, 5.0e6);
+        CHECK(Access::radioDecimation(app) == 2);
+        CHECK(Access::rates(app) == std::vector<double>({1.25e6, 5.0e6}));
+        CHECK(Access::rateIndex(app) == 1);
     }
 
     std::error_code ec;

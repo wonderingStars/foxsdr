@@ -870,6 +870,8 @@ bool ConfigStore::parse(const std::string& text, const std::string& label, AppCo
     getInt(j, "spectrumAverageMs", out.spectrumAverageMs);
     getString(j, "view3d", out.view3d);
     if (out.view3d.size() > 2048) { out.view3d.clear(); }   // the text of five or ten views is a few hundred bytes, the workspace and the user's layouts (slint layouts_prefs) a thousand more: more is not ours
+    getString(j, "screenLook", out.screenLook);
+    if (out.screenLook.size() > 512) { out.screenLook.clear(); }   // the Slint window's eight choices are under 300 bytes (slint screenlook_logic): more is not ours
     out.spectrumAverageMs = static_cast<int>(
         clampTraceAverageMs(static_cast<double>(out.spectrumAverageMs)));
     getInt(j, "mapTrailStyle", out.mapTrailStyle);
@@ -1855,6 +1857,7 @@ std::string ConfigStore::serialize(const AppConfig& cfg) {
     j["spectrumTraceMode"] = cfg.spectrumTraceMode;
     j["spectrumAverageMs"] = cfg.spectrumAverageMs;
     j["view3d"] = cfg.view3d;
+    j["screenLook"] = cfg.screenLook;
     j["mapTrailStyle"] = cfg.mapTrailStyle;
     j["aircraftIconPx"] = cfg.aircraftIconPx;
     j["mapTrailWidthPx"] = cfg.mapTrailWidthPx;

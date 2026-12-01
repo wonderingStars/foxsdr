@@ -528,6 +528,38 @@ int main() {
         CHECK(mn.card_none == "No sound card inputs found." && !mn.card_can_open && mn.card_index == -1 && mn.card_text == "-");
     }
 
+    // ---- THE AIRSPY'S RATE LIST SAYS IT IS DIVIDED (a tester, 0.99.117: Decimation 4, list "625.000 kS/s" and "2.500 MS/s", read as the wrong driver; 10 / 4 and 2.5 / 4).
+    // With a divider in force each row says the delivered rate, the radio's own rate and the divider; the closed key keeps the short figure (it is 108 px wide).
+    {
+        const auto rates = [](Rig& r, double a, const char* la, double b, const char* lb) {
+            r.t.lists[FOXAPI_LIST_SAMPLE_RATES].clear();
+            r.t.add(FOXAPI_LIST_SAMPLE_RATES, 0, "", la, 0, a);
+            r.t.add(FOXAPI_LIST_SAMPLE_RATES, 0, "", lb, 0, b);
+        };
+        Rig r = airspy(true);   // decimation 4, delivering 2.5 MS/s
+        rates(r, 625000.0, "625.000 kS/s", 2.5e6, "2.500 MS/s");
+        const SourceModel m = readSource(r.t, r.s, r.o);
+        CHECK(m.rates.size() == 2);
+        CHECK(at(m.rates, 0).label == "625.000 kS/s (radio 2.5 MS/s \xC3\xB7 4)");
+        CHECK(at(m.rates, 1).label == "2.500 MS/s (radio 10 MS/s \xC3\xB7 4)");
+        CHECK(at(m.rates, 1).id == "2500000");       // what a pick sends is the delivered rate, as before
+        CHECK(m.rate_text == "2.500 MS/s");          // the closed key: the delivered rate alone
+        std::printf("  airspy /4 rows: '%s' | '%s'; closed key '%s'\n", at(m.rates, 0).label.c_str(), at(m.rates, 1).label.c_str(), m.rate_text.c_str());
+        // no divider: the rows are the plain rates
+        Rig one = airspy(true);
+        one.t.lists[FOXAPI_LIST_DECIMATIONS].clear();
+        one.t.add(FOXAPI_LIST_DECIMATIONS, 0, "", "", FOXAPI_ITEM_ACTIVE, 1, 10e6);
+        one.t.add(FOXAPI_LIST_DECIMATIONS, 0, "", "", 0, 4, 2.5e6);
+        rates(one, 2.5e6, "2.500 MS/s", 10e6, "10.000 MS/s");
+        const SourceModel m1 = readSource(one.t, one.s, one.o);
+        CHECK(at(m1.rates, 0).label == "2.500 MS/s" && at(m1.rates, 1).label == "10.000 MS/s" && m1.rate_text == "2.500 MS/s");
+        // a radio without the Airspy's gain modes is not touched, whatever the table holds
+        Rig other = rtlOpen();
+        other.t.add(FOXAPI_LIST_DECIMATIONS, 0, "", "", FOXAPI_ITEM_ACTIVE, 4, 2.5e6);
+        const SourceModel mo = readSource(other.t, other.s, other.o);
+        for (const auto& row : mo.rates) { CHECK(row.label.find("\xC3\xB7") == std::string::npos); }
+    }
+
     // ---- an Airspy: variant 5 ----
     {
         Rig r = airspy(true);

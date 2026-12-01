@@ -97,6 +97,8 @@
 #include "layouts_prefs.hpp"
 #include "export_logic.hpp"
 #include "spectrum_extras.hpp"
+#include "screenlook_logic.hpp"   // what the screen remembers of the spectrum and waterfall choices
+#include "core/display_range.hpp"
 #include "mark_layout.hpp"
 #include "core/disk_job.hpp"
 #include "lanec_publish.hpp"   // screen lane C (docs/multi-radio-records/screen-c.md)
@@ -600,6 +602,30 @@ int main(int argc, char** argv) {
     int askedCounter = 1;       // the saved counterScale (1 or 2) as asked; Theme.counter-scale is what the strip can hold of it
     std::uint32_t lastRibbonRgba = 0;   // the colour of the first band of the last ribbon built (a drive script reads it: gaps.ribboncolour)
     bool haveRibbon = false;
+    // WHAT THE SCREEN REMEMBERS (screenlook_logic.hpp; a tester, 0.99.117: "my settings are lost"): the trace mode, the Display body's waterfall and trace choices, the band zoom and the
+    // Tune step come back from the interface's half of the settings, and so does the RANGE switch (waterfallRangeMode, the setting the classic window shares). keepScreenChoices writes
+    // them, and every gesture that changes one calls it.
+    std::string zoomPick;                            // the Band zoom pick as it is kept: what it names, not its place in the list
+    foxsdr::slintscreen::ZoomRestore zoomRestore;    // puts it back once there is a spectrum and the list offers it
+    {
+        const cascade::core::AppConfig& half = duties.interfaceHalf();
+        foxsdr::slintscreen::ScreenChoices start;
+        start.traceMode = traceMode;
+        start.tuneStepHz = tuneStepHz;
+        const foxsdr::slintscreen::ScreenChoices c = foxsdr::slintscreen::parseScreenChoices(half.screenLook, start);
+        traceMode = c.traceMode; paletteIdx = c.palette; speedIdx = c.speed; stampMode = c.stamps; traceShape = c.shape; peakIdx = c.peaks; tuneStepHz = c.tuneStepHz; zoomPick = c.zoom;
+        zoomRestore.arm(zoomPick);
+        rangeManual = half.waterfallRangeMode == "manual";
+    }
+    const auto keepScreenChoices = [&] {
+        cascade::core::AppConfig half = duties.interfaceHalf();
+        const std::string text = foxsdr::slintscreen::screenChoicesText({traceMode, paletteIdx, speedIdx, stampMode, traceShape, peakIdx, tuneStepHz, zoomPick});
+        const std::string range = rangeManual ? "manual" : "auto";
+        if (half.screenLook == text && half.waterfallRangeMode == range) { return; }
+        half.screenLook = text;
+        half.waterfallRangeMode = range;
+        (void)duties.saveInterfaceHalf(half);
+    };
     if (const char* e = std::getenv("FOXSDR_SLINT_TUNE_STEP"); e != nullptr && bounded.bounded()) { const double v = std::atof(e); if (v >= 1.0 && v <= 1.0e7) { tuneStepHz = v; } }   // a bounded run only: the Link scripts keep their 12.5 kHz arithmetic
     Face face = Face::Plain;
     bool followBandPlan = true;                // the engine's switch (fact.bandPlan.followMode), read when the lists move
@@ -942,6 +968,28 @@ int main(int argc, char** argv) {
     const auto hzAtFrac = [&](double f) { return selected().hzAtFrac(f); };
     const auto dbAtFrac = [&](double f) -> double { return selected().dbAtFrac(f); };
     const auto zoomView = [&](double factor, double aboutFrac) { selected().zoom(factor, aboutFrac); };
+
+    // ---- the RANGE switch ----
+    // Manual puts the user's own floor and ceiling back in force (the pair the Display body's sliders set, kept in the file whichever is in force); Automatic puts the standard window
+    // (-110 to 0 dB) in force and leaves that pair alone. Either way the switch is remembered.
+    const auto chooseRange = [&](bool manual) {
+        if (manual && !rangeManual) { setDisplayRange(duties.interfaceHalf().dbMin, duties.interfaceHalf().dbMax); }
+        if (!manual) { setDisplayRange(-110, 0); }
+        rangeManual = manual;
+        ui->set_range_manual(manual);
+        keepScreenChoices();
+    };
+    ui->set_range_manual(rangeManual);
+    ui->set_trace_mode(traceMode);
+    // AT THE START the engine holds the file's pair. Manual: that is what is wanted. Automatic: the standard window goes into force, and the interface's half is handed over once, so that
+    // the engine's next save keeps the user's pair rather than writing the window in force over it.
+    if (!rangeManual) {
+        const cascade::core::AppConfig half = duties.interfaceHalf();
+        if (half.dbMin != -110.0f || half.dbMax != 0.0f) {
+            setDisplayRange(-110, 0);
+            (void)duties.saveInterfaceHalf(half);
+        }
+    }
 
     // ---- the lists, re-read when listSeq moves ----
     // The radio the four per-radio lists (gains, antennas, sample rates, decoders) are read for: the SELECTED one - asked for by number, not by where the session's focus is. A made-up radio of the test
@@ -1655,11 +1703,11 @@ int main(int argc, char** argv) {
             case 111: face = Face::Nixie; applyFace(); break;
             case 112: face = Face::Drum; applyFace(); break;
             case 113: face = Face::Plain; applyFace(); break;
-            case 201: case 202: case 203: traceMode = id - 201; ui->set_trace_mode(traceMode); resetTrace(selected().traceState); break;
+            case 201: case 202: case 203: traceMode = id - 201; ui->set_trace_mode(traceMode); resetTrace(selected().traceState); keepScreenChoices(); break;
             case 204: resetTrace(selected().traceState); break;
-            case 206: traceMode = 3; ui->set_trace_mode(3); resetTrace(selected().traceState); break;   // persistence (lane S1)
+            case 206: traceMode = 3; ui->set_trace_mode(3); resetTrace(selected().traceState); keepScreenChoices(); break;   // persistence (lane S1)
             case 221: case 222: case 223: persistenceDecayIdx = id - 221; break;
-            case 207: traceMode = 4; ui->set_trace_mode(4); resetTrace(selected().traceState); break;   // min hold (lane B, S5)
+            case 207: traceMode = 4; ui->set_trace_mode(4); resetTrace(selected().traceState); keepScreenChoices(); break;   // min hold (lane B, S5)
             case 411: selected().ab.setA(menuHz); break;   // lane B (S21)
             case 412: selected().ab.setB(menuHz); break;
             case 413: selected().ab.clear(); break;
@@ -1670,9 +1718,9 @@ int main(int argc, char** argv) {
                 averageLengthS = presets[id - 211];
                 break;
             }
-            case 301: rangeManual = false; ui->set_range_manual(false); setDisplayRange(-110, 0); break;
-            case 302: rangeManual = true; ui->set_range_manual(true); break;
-            case 305: rangeManual = false; ui->set_range_manual(false); setDisplayRange(-110, 0); traceMode = 0; ui->set_trace_mode(0); resetTrace(selected().traceState); break;
+            case 301: chooseRange(false); break;
+            case 302: chooseRange(true); break;
+            case 305: traceMode = 0; ui->set_trace_mode(0); resetTrace(selected().traceState); chooseRange(false); break;   // (chooseRange keeps the trace mode with the switch)
             case 401: { FoxCommand c = op(FOXAPP_OP_MARKER_DROP); c.num[0] = menuHz; c.num[1] = 2.0 * currentView().spanHz / selected().plot.w; submit(c); break; }
             case 402: if (menuMarkerNear >= 0) { FoxCommand c = op(FOXAPP_OP_MARKER_REMOVE); c.ival[0] = static_cast<int64_t>(lists.markers[static_cast<std::size_t>(menuMarkerNear)].id); submit(c); } break;
             case 403: toolsBank.openMarkers(); break;
@@ -1701,6 +1749,7 @@ int main(int argc, char** argv) {
                 if (id >= 501 && id <= 509) {
                     tuneStepHz = kTuneSteps[static_cast<std::size_t>(id - 501)].second;
                     ui->set_tune_step_text(ss(tuneStepLabel(tuneStepHz)));
+                    keepScreenChoices();
                 }
                 break;
         }
@@ -1709,6 +1758,14 @@ int main(int argc, char** argv) {
         if (id == 218) { averageLengthS = 0.05 * std::pow(200.0, std::clamp(static_cast<double>(v), 0.0, 1.0)); }
         if (id == 303 && rangeManual) { FoxCommand c = op(FOXAPP_OP_SET_DISPLAY_MIN); c.num[0] = -160.0 + 140.0 * v; submit(c); }
         if (id == 304 && rangeManual) { FoxCommand c = op(FOXAPP_OP_SET_DISPLAY_MAX); c.num[0] = -100.0 + 120.0 * v; submit(c); }
+        if ((id == 303 || id == 304) && rangeManual) {   // the menu's Floor and Ceiling are the user's own pair, as the Display body's are: kept with it (the other end gives way as the engine's does)
+            cascade::core::AppConfig half = duties.interfaceHalf();
+            const cascade::core::DbPair p = cascade::core::clampManualRange(static_cast<float>(id == 303 ? -160.0 + 140.0 * v : state.dbMin),
+                                                                           static_cast<float>(id == 304 ? -100.0 + 120.0 * v : state.dbMax), id == 303);
+            half.dbMin = p.floorDb;
+            half.dbMax = p.ceilingDb;
+            (void)duties.saveInterfaceHalf(half);
+        }
     });
 
     // ======== LANE B (docs/multi-radio-records/screen-b.md): the Display body's waterfall and trace rows, the strength key's colours, a bookmark's name as a key, the compact window ========
@@ -1718,22 +1775,22 @@ int main(int argc, char** argv) {
         for (std::size_t i = 0; i < labels.size(); ++i) { v.push_back(SelectItem{ss(labels[i]), ss(std::to_string(i)), true, ss("")}); }
         return std::make_shared<slint::VectorModel<SelectItem>>(std::move(v));
     };
-    struct ZoomChoice { std::string label; double centreHz, spanHz; };
+    struct ZoomChoice { std::string label; double centreHz, spanHz; std::string key; };   // key: how the pick is kept across a restart (screenlook_logic.hpp; "" the full span)
     const auto zoomChoices = [&]() {   // S25: the full span, the bands over the baseband, the tuned frequency's surroundings
         std::vector<ZoomChoice> z;
         RadioView& rv = selected();
         const double full = rv.fullSpan(), lo = rv.fullCentre() - full / 2.0, hi = rv.fullCentre() + full / 2.0;
-        z.push_back({cascade::i18n::tr("Full span"), 0.0, 0.0});
+        z.push_back({cascade::i18n::tr("Full span"), 0.0, 0.0, std::string()});
         for (const auto& b : lists.bands) {
             if (b.stopHz < lo || b.startHz > hi || z.size() > 12) { continue; }
             const double a = std::max(b.startHz, lo), c = std::min(b.stopHz, hi);
             if (c - a < 1.0) { continue; }
-            z.push_back({b.name, 0.5 * (a + c), c - a});
+            z.push_back({b.name, 0.5 * (a + c), c - a, foxsdr::slintscreen::zoomKeyOfBand(b.name)});
         }
         for (const double w : {50e3, 200e3, 2e6}) {
             if (w >= full * 0.999) { continue; }
             const double tuned = std::clamp(rv.state.tunedHz, lo + w / 2.0, hi - w / 2.0);
-            z.push_back({cascade::core::formatText(cascade::i18n::tr("Tuned frequency, %s wide"), w >= 1e6 ? fmt("%.0f MHz", w / 1e6).c_str() : fmt("%.0f kHz", w / 1e3).c_str()), tuned, w});
+            z.push_back({cascade::core::formatText(cascade::i18n::tr("Tuned frequency, %s wide"), w >= 1e6 ? fmt("%.0f MHz", w / 1e6).c_str() : fmt("%.0f kHz", w / 1e3).c_str()), tuned, w, foxsdr::slintscreen::zoomKeyAroundTuned(w)});
         }
         return z;
     };
@@ -1772,22 +1829,38 @@ int main(int argc, char** argv) {
         for (std::size_t i = 0; i < 256; ++i) { ramp.begin()[i] = slint::Rgba8Pixel{t[i].r, t[i].g, t[i].b, 255}; }
         w.set_ramp(slint::Image(ramp));
     };
+    // A pick of the Band zoom box put on the selected radio's picture (the box's own pick, and the saved pick put back at the start).
+    const auto showZoomChoice = [&](RadioView& rv, const ZoomChoice& z, int i) {
+        if (z.spanHz <= 0.0 || z.spanHz >= rv.fullSpan() * 0.999) { rv.resetView(); }
+        else { rv.view = {z.centreHz, std::max(z.spanHz, std::max(1.0, rv.state.sampleRateHz / 1000.0))}; }
+        zoomIdx = i;
+    };
+    // The user put the picture back to the full span (the Zoom reset key, a double click, the shortcut): the Band zoom box says so, and a restart does not zoom again.
+    const auto zoomWentFull = [&] {
+        zoomRestore.cancel();
+        if (zoomIdx == 0 && zoomPick.empty()) { return; }
+        zoomIdx = 0;
+        zoomPick.clear();
+        keepScreenChoices();
+        publishLook();
+    };
     {
         auto& g = ui->global<SpectrumLook>();
-        g.on_palette_picked([&](int i) { paletteIdx = std::clamp(i, 0, foxsdr::slintextras::kPaletteCount - 1); applyPalette(); eachRadio([&](RadioView& rv) { rv.wells.picture.assign(rv.wells.picture.size(), Rgba{0x06, 0x07, 0x0a, 255}); rv.sinceSeq = 0; }); publishLook(); });
-        g.on_speed_picked([&](int i) { speedIdx = std::clamp(i, 0, foxsdr::slintextras::kSpeedCount - 1); eachRadio([&](RadioView& rv) { rv.pacer.reset(); }); publishLook(); });
-        g.on_stamps_picked([&](int i) { stampMode = std::clamp(i, 0, 2); publishLook(); });
-        g.on_trace_picked([&](int i) { traceMode = std::clamp(i, 0, 4); ui->set_trace_mode(traceMode); resetTrace(selected().traceState); publishLook(); });
-        g.on_shape_picked([&](int i) { traceShape = std::clamp(i, 0, 2); publishLook(); });
-        g.on_peaks_picked([&](int i) { peakIdx = std::clamp(i, 0, 3); publishLook(); });
+        g.on_palette_picked([&](int i) { paletteIdx = std::clamp(i, 0, foxsdr::slintextras::kPaletteCount - 1); applyPalette(); eachRadio([&](RadioView& rv) { rv.wells.picture.assign(rv.wells.picture.size(), Rgba{0x06, 0x07, 0x0a, 255}); rv.sinceSeq = 0; }); keepScreenChoices(); publishLook(); });
+        g.on_speed_picked([&](int i) { speedIdx = std::clamp(i, 0, foxsdr::slintextras::kSpeedCount - 1); eachRadio([&](RadioView& rv) { rv.pacer.reset(); }); keepScreenChoices(); publishLook(); });
+        g.on_stamps_picked([&](int i) { stampMode = std::clamp(i, 0, 2); keepScreenChoices(); publishLook(); });
+        g.on_trace_picked([&](int i) { traceMode = std::clamp(i, 0, 4); ui->set_trace_mode(traceMode); resetTrace(selected().traceState); keepScreenChoices(); publishLook(); });
+        g.on_shape_picked([&](int i) { traceShape = std::clamp(i, 0, 2); keepScreenChoices(); publishLook(); });
+        g.on_peaks_picked([&](int i) { peakIdx = std::clamp(i, 0, 3); keepScreenChoices(); publishLook(); });
         g.on_zoom_picked([&](int i) {
             const auto z = zoomChoices();
             if (i < 0 || static_cast<std::size_t>(i) >= z.size()) { return; }
             RadioView& rv = selected();
             rv.lastBandDragTick = tickNo;   // the hand has the picture for a moment (no follow-the-retune)
-            if (z[static_cast<std::size_t>(i)].spanHz <= 0.0 || z[static_cast<std::size_t>(i)].spanHz >= rv.fullSpan() * 0.999) { rv.resetView(); }
-            else { rv.view = {z[static_cast<std::size_t>(i)].centreHz, std::max(z[static_cast<std::size_t>(i)].spanHz, std::max(1.0, rv.state.sampleRateHz / 1000.0))}; }
-            zoomIdx = i;
+            showZoomChoice(rv, z[static_cast<std::size_t>(i)], i);
+            zoomPick = z[static_cast<std::size_t>(i)].key;
+            zoomRestore.cancel();
+            keepScreenChoices();
             publishLook();
         });
         g.on_snr_toggled([&](bool v) { lookSnr = v; publishLook(); });
@@ -2218,7 +2291,7 @@ int main(int argc, char** argv) {
             double best = 1e300;
             for (std::size_t i = 0; i < kTuneSteps.size(); ++i) { const double d = std::fabs(kTuneSteps[i].second - tuneStepHz); if (d < best) { best = d; at = i; } }
             const long next = static_cast<long>(at) + dir;
-            if (next >= 0 && next < static_cast<long>(kTuneSteps.size())) { tuneStepHz = kTuneSteps[static_cast<std::size_t>(next)].second; }
+            if (next >= 0 && next < static_cast<long>(kTuneSteps.size())) { tuneStepHz = kTuneSteps[static_cast<std::size_t>(next)].second; keepScreenChoices(); }
         };
         ke.act.mode = [&](int dir) { setMode(demodOfIndex((modeIndex(state.demodMode) + dir + 8) % 8)); };
         ke.act.radioSelect = [&](int radio) { selectRadio(radio); };
@@ -2345,11 +2418,11 @@ int main(int argc, char** argv) {
     // ---- centre ----
     ui->on_view_selected([&](int i) { ui->set_view_index(i); patchBank.setViewShown(i == 1); });
     // (the page tabs, the "+ Window" tab, the torn windows and every page body are the plugin kit's: kit_publish.cpp wires them)
-    ui->on_trace_mode_selected([&](int i) { traceMode = i; ui->set_trace_mode(i); resetTrace(selected().traceState); });
-    ui->on_range_manual_selected([&](bool manual) { rangeManual = manual; ui->set_range_manual(manual); if (!manual) { setDisplayRange(-110, 0); } });
+    ui->on_trace_mode_selected([&](int i) { traceMode = i; ui->set_trace_mode(i); resetTrace(selected().traceState); keepScreenChoices(); });
+    ui->on_range_manual_selected([&](bool manual) { chooseRange(manual); });
     ui->on_markers_clicked([&] { toolsBank.openMarkers(); });   // the toolbar's Markers key opens the Markers sheet (the marker menu is the waterfall's right-click)
     ui->on_band_plan_toggled([&] { bandPlanOn = !bandPlanOn; ui->set_band_plan_on(bandPlanOn); });
-    ui->on_zoom([&](int dir) { if (dir == 0) { selected().resetView(); } else { zoomView(dir > 0 ? kZoomPerNotch : 1.0 / kZoomPerNotch, 0.5); } });
+    ui->on_zoom([&](int dir) { if (dir == 0) { selected().resetView(); zoomWentFull(); } else { zoomView(dir > 0 ? kZoomPerNotch : 1.0 / kZoomPerNotch, 0.5); } });
     const auto hover = [&](float x, float y) {
         hoverX = x; hoverY = y;
         const bool visible = x >= 0 && y >= 0;
@@ -2365,8 +2438,8 @@ int main(int argc, char** argv) {
     };
     ui->on_spectrum_clicked(clickTune);
     ui->on_waterfall_clicked(clickTune);
-    ui->on_spectrum_double_clicked([&](float) { selected().resetView(); });
-    ui->on_waterfall_double_clicked([&] { selected().resetView(); });
+    ui->on_spectrum_double_clicked([&](float) { selected().resetView(); zoomWentFull(); });
+    ui->on_waterfall_double_clicked([&] { selected().resetView(); zoomWentFull(); });
     ui->on_spectrum_menu_requested([&](float x, float px, float py) { menuHz = hzAtFrac(x); openMenu(MenuKind::Trace, px + 360.f, py + 172.f); });
     ui->on_waterfall_menu_requested([&](float x, float px, float py) { menuHz = hzAtFrac(x); openMenu(MenuKind::Marker, px + 360.f, py + 172.f); });
     // A DRAG OF THE BAND moves the VFO inside the baseband (SET_VFO_OFFSET, clamped by the engine as the ImGui window's drag is) and not the SOURCE: it sent
@@ -2418,8 +2491,8 @@ int main(int argc, char** argv) {
         wm.on_waterfall_hover(paneHoverAt);
         wm.on_spectrum_clicked([&](int r, float x, bool shift) { paneGestures->click(r, x, shift); });
         wm.on_waterfall_clicked([&](int r, float x, bool shift) { paneGestures->click(r, x, shift); });
-        wm.on_spectrum_double_clicked([&](int r, float) { paneGestures->resetView(r); });
-        wm.on_waterfall_double_clicked([&](int r) { paneGestures->resetView(r); });
+        wm.on_spectrum_double_clicked([&](int r, float) { paneGestures->resetView(r); if (r == radios.selected + 1) { zoomWentFull(); } });
+        wm.on_waterfall_double_clicked([&](int r) { paneGestures->resetView(r); if (r == radios.selected + 1) { zoomWentFull(); } });
         wm.on_band_dragged([&](int r, float dx) { paneGestures->bandDrag(r, dx, tickNo); });
         wm.on_edge_dragged([&](int r, float half) { paneGestures->edgeDrag(r, half); });
         wm.on_spectrum_wheel([&](int r, float x, int n, bool shift) { paneGestures->wheel(r, x, n, shift); });
@@ -2727,7 +2800,7 @@ int main(int argc, char** argv) {
         else if (id == "quickTune") { ui->invoke_edit_requested(); }
         else if (id == foxsdr::slintsystem::kShortcutHelp) { if (laneXp) { laneXp->openHelp(); } }   // lane X, G5-14: Ctrl+F1
         else if (id == foxsdr::slintsystem::kShortcutOverlay) { laneC.openShortcuts(foxsdr::slintsystem::keyTableFromConfig(duties.interfaceHalf().keyBindings)); }   // U10
-        else if (id == "zoomIn") { zoomView(kZoomPerNotch, 0.5); } else if (id == "zoomOut") { zoomView(1.0 / kZoomPerNotch, 0.5); } else if (id == "zoomReset") { selected().resetView(); }
+        else if (id == "zoomIn") { zoomView(kZoomPerNotch, 0.5); } else if (id == "zoomOut") { zoomView(1.0 / kZoomPerNotch, 0.5); } else if (id == "zoomReset") { selected().resetView(); zoomWentFull(); }
         else if (id == "record") { FoxCommand c = op(FOXAPI_OP_RECORD_AUDIO); c.ival[0] = (state.flags & FOXAPI_RX_RECORDING_AUDIO) ? 0 : 1; submit(c); }
         else if (id == "screenshot") { screenshot(); }
         else if (id == "fullscreen") { windowUserTouched = true; ui->window().set_maximized(!ui->window().is_maximized()); }
@@ -3243,6 +3316,22 @@ int main(int argc, char** argv) {
         // TEST SEAM: the strip shows the selected radio; when that is a made-up one its state replaces the engine's here (radio 1's is kept in realState)
         if (seam) { realState = state; if (radios.selected > 0) { state = seam->state(radios.selected, realState); } }
         selected().state = state;   // the selected radio's picture works from the state the strip reads (until the per-radio read of engine stage 3)
+        // THE SAVED BAND ZOOM, ONCE (screenlook_logic.hpp): from the first spectrum on, when the list offers the pick. A picture the user has zoomed by hand meanwhile is left as it is.
+        if (zoomRestore.pending() && selected().lastInfo.spanHz > 0) {
+            RadioView& rv = selected();
+            if (rv.view.spanHz > 0) {
+                zoomRestore.cancel();
+            } else {
+                const std::vector<ZoomChoice> z = zoomChoices();
+                std::vector<std::string> keys;
+                for (const ZoomChoice& c : z) { keys.push_back(c.key); }
+                const int i = zoomRestore.due(tickNo, keys);
+                if (i >= 0) {
+                    showZoomChoice(rv, z[static_cast<std::size_t>(i)], i);
+                    publishLook();
+                }
+            }
+        }
         const bool running = (state.flags & FOXAPI_RX_RUNNING) != 0;
 
         // the strip

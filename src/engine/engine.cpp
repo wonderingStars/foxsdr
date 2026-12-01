@@ -5282,9 +5282,16 @@ void Engine::applyPluginPreset(const cascade::core::LoadedPlugin& p,
             // as above).
             rx().sourceError_ = set.sourceError;
             // The combo follows, or it would keep showing the rate the user
-            // last picked while the radio ran at another.
-            rx().deviceRateIndex_ =
-                nearestIndex(rx().deviceRatesHz_, rx().pipeline_.activeSource().sampleRateHz());
+            // last picked while the radio ran at another. An Airspy may have
+            // answered this request with another decimation (a preset's rate
+            // is a deliberate one: AirspySource::setSampleRateHzExplicit), and
+            // its list holds DELIVERED rates, so it is built again.
+            if (cascade::source::AirspySource* a = cascade::gui::asAirspy(rx().device_)) {
+                adoptAirspyRateList(*a);
+            } else {
+                rx().deviceRateIndex_ =
+                    nearestIndex(rx().deviceRatesHz_, rx().pipeline_.activeSource().sampleRateHz());
+            }
             followInputRate();
         }
     }
@@ -5944,8 +5951,8 @@ void Engine::applyPluginApi() {
                 // DECODER_LINES ring takes "the lines the count says are new", and an interface reads them
                 // only when decoderLinesTotal moves (API 0.3 8.7, D3). An uncounted line was invisible to
                 // both, and skewed the ring's slice and numbering once it sat among counted ones.
-                ++decoderLinesTotal_;
-                decoderLog_.push_back(std::move(d));
+                // (A line past what a list item holds counts once for each row the ring serves it as.)
+                appendDecoderLine(std::move(d));
             }
             from = to + 1;
         }
@@ -6366,8 +6373,7 @@ void Engine::pumpDecoderOutput() {
         // decoderLog_ is a bounded tail and drops its oldest entries, so its
         // size is not a count of anything; the status column's rate card
         // differences this cumulative figure over a window instead.
-        ++decoderLinesTotal_;
-        decoderLog_.push_back(std::move(l));
+        appendDecoderLine(std::move(l));
     }
     // (The track-info plugin's status lines ("cannot reach the registry") reach the same log as a COMMAND since the pump
     // move's step P2 - FOXAPP_OP_TRACK_INFO_LINE, sent by the window that owns the plugin's cache and polls its text on its
@@ -6412,12 +6418,11 @@ void Engine::pumpDecoderOutput() {
         // A line is in the backlog only when its Text output reaches a Text out; WHICH Text outs show it is the
         // interface's to route (DECODER_LINES' value[0] names the decoder; the engine no longer keeps a copy per Text out).
         if (!patchDecoderIsShown(pl.node)) { continue; }
-        ++decoderLinesTotal_;
         cascade::core::DecodedLine l;
         l.node = pl.node;   // (API 0.3 8.12: DECODER_LINES value[0] - which patch decoder said it)
         l.plugin = std::move(pl.source);
         l.text = std::move(pl.text);
-        decoderLog_.push_back(std::move(l));
+        appendDecoderLine(std::move(l));
     }
     while (decoderLog_.size() > kDecoderLogMax) { decoderLog_.pop_front(); }
 }
@@ -10208,8 +10213,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             // COUNTED like every other line (API 0.3 8.7): an uncounted one never reached the backlog an interface reads (the
             // ring takes the lines the count says are new), so the window that draws the Decoder output window from that
             // backlog would have lost the only place a user sees why the track-info plugin is quiet.
-            ++decoderLinesTotal_;
-            decoderLog_.push_back(std::move(l));
+            appendDecoderLine(std::move(l));
             while (decoderLog_.size() > kDecoderLogMax) { decoderLog_.pop_front(); }
             return res;
         }

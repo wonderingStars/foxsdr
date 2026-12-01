@@ -324,9 +324,8 @@ struct AppWindowTestAccess {
     // (test.muteBy: "name@hz;name@hz", each a running, muting plugin with one preset at that frequency). Made on the pass.
     static void aLine(AppWindow& a, const std::string& plugin, const std::string& text) {
         passseam::on(th::engine(a), [&] {
-            th::engine(a).decoderLog_.push_back({plugin, text});
+            th::engine(a).appendDecoderLine({plugin, text});   // the engine's own door: counted as the engine counts
             while (th::engine(a).decoderLog_.size() > Engine::kDecoderLogMax) { th::engine(a).decoderLog_.pop_front(); }
-            ++th::engine(a).decoderLinesTotal_;
         });
     }
     static void muteBy(AppWindow& a, const std::string& spec) {
@@ -851,10 +850,16 @@ void testDecoderOutputCopiesOnlyWhatIsNew() {
     Access::look(app);
     CHECK_EQ(c.lines.size(), 1u);
     CHECK_EQ(c.lines.front().text, std::string("after the clear"));
-    // A line of the longest the table carries is cut where the table cuts it (159 bytes).
+    // A line longer than a table entry carries (159 bytes) is not cut: it comes as the rows that follow each other, the second indented (core/decoder_wrap.hpp), counted and numbered as rows.
+    // (Until 0.99.118 it was cut at 159 and the rest lost, which hid the sentence that explains DMR voice.)
+    const std::size_t heldBefore = c.lines.size();
     Access::aLine(app, "ADS-B", std::string(300, 'q'));
     Access::look(app);
-    CHECK_EQ(c.lines.back().text.size(), 159u);
+    CHECK_EQ(c.lines.size(), heldBefore + 2u);
+    CHECK_EQ(c.lines[c.lines.size() - 2].text, std::string(159, 'q'));
+    CHECK_EQ(c.lines.back().text, "  " + std::string(141, 'q'));
+    CHECK_EQ(c.lines.back().id, c.lines[c.lines.size() - 2].id + 1u);
+    CHECK_EQ(c.lines.back().id, Access::state(app).decoderLinesTotal);
 }
 
 // --- E -----------------------------------------------------------------------

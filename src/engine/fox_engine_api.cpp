@@ -42,6 +42,7 @@
 #include "core/receiver_snapshot.hpp"
 #include "core/seqlock_box.hpp"
 #include "core/utf8_text.hpp"
+#include "core/decoder_wrap.hpp"
 #include "engine/engine.hpp"
 #include "engine/wire_a.hpp"   // wire-a
 #include "engine/plugin_ui_port.hpp"
@@ -1482,20 +1483,34 @@ public:
 
     // The pumping thread hands over the decoder-output backlog: the lines
     // since the last pass go into a FIXED ring (no allocation, whatever the
-    // decoders say), cut to what a list item holds.
+    // decoders say). A line longer than a list item holds goes in as the rows
+    // that follow each other (core/decoder_wrap.hpp), and `total` counts
+    // those rows - so the ids stay the count, and nothing of a line is lost.
     void takeDecoderLines(const std::deque<cascade::core::DecodedLine>& log, std::uint64_t total) {
         if (total == decoderLinesSeen_) { return; }
-        const std::uint64_t fresh = std::min<std::uint64_t>(total - decoderLinesSeen_, log.size());
+        const std::uint64_t fresh = total - decoderLinesSeen_;
+        // The new lines: from the log's end back until the new rows are covered, or the log (a bounded tail, emptied by Clear) runs out.
+        std::size_t first = log.size();
+        std::uint64_t rows = 0;
+        while (first > 0 && rows < fresh) { rows += cascade::core::decoderRowCount(log[--first].text.c_str()); }
+        std::uint64_t number = total - rows;
         std::lock_guard<std::mutex> lk(decoderLinesMutex_);
-        for (std::size_t i = log.size() - static_cast<std::size_t>(fresh); i < log.size(); ++i) {
-            DecoderLine& d = decoderLines_[decoderLinesNext_ % kDecoderLines];
-            d.number = total - (log.size() - i) + 1;
-            d.node = log[i].node;
-            d.radio = log[i].radio;
-            d.priv = log[i].privateData;
-            copyText(d.plugin, log[i].plugin.c_str());
-            copyText(d.text, log[i].text.c_str());
-            ++decoderLinesNext_;
+        for (std::size_t i = first; i < log.size(); ++i) {
+            const std::string_view text(log[i].text.c_str());
+            const std::size_t count = cascade::core::decoderRowCount(text);
+            std::size_t from = 0;
+            for (std::size_t r = 0; r < count; ++r) {
+                const cascade::core::DecoderRow row = cascade::core::decoderRowAt(text, from, r == 0);
+                DecoderLine& d = decoderLines_[decoderLinesNext_ % kDecoderLines];
+                d.number = ++number;
+                d.node = log[i].node;
+                d.radio = log[i].radio;
+                d.priv = log[i].privateData;
+                copyText(d.plugin, log[i].plugin.c_str());
+                cascade::core::copyDecoderRow(d.text, text, row, r == 0, r + 1 == count && row.next < text.size());
+                ++decoderLinesNext_;
+                from = row.next;
+            }
         }
         decoderLinesSeen_ = total;
     }
@@ -2358,14 +2373,13 @@ void ApiHostImpl::applyTestHook(const Pending& p, FoxCommandResult& r, const std
         // Stands in for a decoder's output: "plugin|text", as
         // pumpDecoderOutput appends it.
         const std::size_t bar = val.find('|');
-        engine_.decoderLog_.push_back({val.substr(0, bar), bar == std::string::npos ? std::string() : val.substr(bar + 1)});
+        engine_.appendDecoderLine({val.substr(0, bar), bar == std::string::npos ? std::string() : val.substr(bar + 1)});
         engine_.decoderLog_.back().privateData = engine_.pluginIsPrivate(engine_.decoderLog_.back().plugin);   // as pumpDecoderOutput stamps it
         if (engine_.pluginApi_) {   // ...and feeds the event ring
             const cascade::core::DecodedLine& line = engine_.decoderLog_.back();
             engine_.pluginApi_->hostPostEvent(line.plugin, line.privateData, CASCADE_EVENT_KIND_TEXT, line.text, engine_.currentAbsoluteHz());
         }
         while (engine_.decoderLog_.size() > Engine::kDecoderLogMax) { engine_.decoderLog_.pop_front(); }
-        ++engine_.decoderLinesTotal_;
     } else if (key == "test.muteBy") {
         // Stands in for decoder plugins that mute the audio on their preset:
         // "name@hz;name@hz" - each a running, muting plugin with one preset at

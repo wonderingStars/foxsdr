@@ -58,20 +58,24 @@ bool Engine::chooseAirspyDecimation(unsigned factor) {
     // rates, so it is rebuilt, and the whole chain - spectrum span, channel,
     // a recording's rate, every decoder - follows the new rate exactly as it
     // follows a rate change.
-    rx().deviceRatesHz_ = a->supportedSampleRatesHz();
+    adoptAirspyRateList(*a);
+    followInputRate();
+    airspyRememberOpen();
+    return true;
+}
+
+void Engine::adoptAirspyRateList(const cascade::source::AirspySource& a) {
+    rx().deviceRatesHz_ = a.supportedSampleRatesHz();
     rx().deviceRateLabels_.clear();
     for (const double r : rx().deviceRatesHz_) { rx().deviceRateLabels_.push_back(cascade::gui::airspyRateLabel(r)); }
     int best = 0;
     for (int i = 1; i < static_cast<int>(rx().deviceRatesHz_.size()); ++i) {
-        if (std::fabs(rx().deviceRatesHz_[static_cast<std::size_t>(i)] - a->sampleRateHz()) <
-            std::fabs(rx().deviceRatesHz_[static_cast<std::size_t>(best)] - a->sampleRateHz())) {
+        if (std::fabs(rx().deviceRatesHz_[static_cast<std::size_t>(i)] - a.sampleRateHz()) <
+            std::fabs(rx().deviceRatesHz_[static_cast<std::size_t>(best)] - a.sampleRateHz())) {
             best = i;
         }
     }
     rx().deviceRateIndex_ = best;
-    followInputRate();
-    airspyRememberOpen();
-    return true;
 }
 
 bool Engine::chooseAirspyGainMode(AirspyMode mode) {
