@@ -48,3 +48,17 @@
 1924	ASSERTED	patch-faces	the generator radio started from the seeded patch: state patchface.s0.live == 1, span 2000000, peakfrac 0.63..0.67 (the tone at +300 kHz), abovefloor > 40, markers == 1; the Channel-fed part s1: span < 200000, peakfrac 0.40..0.60; both pictures change between two reads (moved); the window captured twice and the well's pixels measured
 1925	ASSERTED	patch-faces-map	the ADS-B decoder's fixture aircraft (4D2025) on the part: state patchface.m0.sources == 1, targets >= 1, ids contains 4D2025, fitted == 1, the sentence "1 aircraft"; drag "Map"#2 moves the centre west, Zoom out / Zoom in double and halve the span
 1940	ASSERTED	patch-faces-map	press the Map node, click Whole world: state patchface.m0.span >= 360, lat == 0, lon == 0; click Fit to targets: span < 20, lat > 51
+5500	ASSERTED	patch-quickstart	click QUICK START; CLOSE QUICK START is then there
+5501	ASSERTED	patch-quickstart	expect OPEN QUICK START on the starter patch
+5502	ASSERTED	patch-quickstart	click MY WORKFLOWS (2) and CLOSE QUICK START; the workflow keys appear and the canvas comes back
+5503	ASSERTED	patch-quickstart	type Search templates; the ticked card stays ticked
+5504	NOT_DRIVABLE	-	the category keys' words are the plugin store's and a bounded run holds only My templates; the filter is asserted in test_slint_host_patch
+5505	ASSERTED	patch-quickstart	click the two templates' ticks; PLACE becomes enabled
+5506	ASSERTED	patch-quickstart	choose A new radio slot and Signal generator; the picker's value reads them back
+5507	ASSERTED	patch-quickstart	click PLACE TICKED TEMPLATES; state count.patchNodes == 10
+5508	NOT_DRIVABLE	-	needs a plugin store catalogue; quickStoreName is asserted in test_slint_host_patch
+5509	NOT_DRIVABLE	-	asked twice and read back in test_slint_host_patch (eachWorkflowHasItsOwnKeys); the drive keeps its two seeded templates
+5510	ASSERTED	patch-quickstart	type Workflow name 2, enter; the row's keys carry the new name
+5511	ASSERTED	patch-quickstart	START, then STOP Bench Bravo: state patchface.s1.live == 0 while s0 stays live
+5512	ASSERTED	patch-quickstart	click SAVE TO MY TEMPLATES; the note says it was saved
+5513	ASSERTED	patch-quickstart	click REMOVE then REMOVE?; state count.patchNodes == 5

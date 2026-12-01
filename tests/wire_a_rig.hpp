@@ -19,6 +19,7 @@
 #include "engine/engine.hpp"
 #include "source/siggen.hpp"
 #include "engine/fox_engine_api.hpp"
+#include "engine_api_fake_radio.hpp"
 #include "engine_api_test_env.hpp"
 #include "engine_client.hpp"
 #include "foxsdr_api.h"
@@ -52,6 +53,17 @@ struct AppWindowTestAccess {
         if (g == nullptr) { return false; }
         g->setTone(slot, offsetHz, amplitudeDb);
         return true;
+    }
+    // The running radio of a patch Radio node, nullptr when it is not open (the LIVE edit test, test_engine_api_patch_live).
+    // THE MOCK RADIO (engine_api_fake_radio.hpp) in place of real hardware: what a worker opens, and what both device walks list. Set before the engine is made.
+    static void installFakeRadio(bool on) {
+        Engine::testHooks_.makeDevice = on ? &engine_api_test::makeFakeRadio : nullptr;
+        Engine::testHooks_.nativeScan = on ? &engine_api_test::fakeNativeScan : nullptr;
+        Engine::testHooks_.soapyScan = on ? &engine_api_test::noSoapyRadios : nullptr;
+    }
+    static cascade::core::patch::PatchRadio* patchRadio(Engine& e, cascade::core::patch::NodeId node) {
+        const auto it = e.patchRadios_.find(node);
+        return it == e.patchRadios_.end() ? nullptr : it->second.get();
     }
 };
 }  // namespace cascade::gui

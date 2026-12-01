@@ -241,6 +241,7 @@ AppConfig populated() {
     c.patch = patchText(3.0f);
     c.patchPresets = {{"Airband", patchText(1.0f)}, {"Marine", patchText(2.0f)}};
     c.patchPresetPrevious = patchText(4.0f);
+    c.patchTemplates = {{"My planes", patchText(5.0f)}};
     c.mainView = "receiver";
     c.railCollapsed = true;
     c.statusCollapsed = true;

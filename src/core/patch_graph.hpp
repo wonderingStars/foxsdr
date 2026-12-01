@@ -109,6 +109,29 @@ inline bool operator==(const Wire& a, const Wire& b) {
     return a.from == b.from && a.fromPort == b.fromPort && a.to == b.to && a.toPort == b.toPort;
 }
 
+// --- workflows (QS1, owner 2026-11-27: "add muliple workflows") --------------
+//
+// A WORKFLOW IS A NAMED GROUP INSIDE THE ONE GRAPH, not a graph of its own. The
+// engine runs one graph and rebuilds one radio's DSP set at a time, so a second
+// graph would be an engine redesign for nothing: a group is a name, a switch
+// and the nodes that belong to it. A Radio is never a member - two workflows
+// may share one (two audio decoders inside one capture) - so a workflow's radio
+// is the one its parts hang off (patch_plan.hpp radioOf).
+using FlowId = std::uint32_t;
+inline constexpr FlowId kNoFlow = 0u;
+
+struct Workflow {
+    FlowId id = kNoFlow;
+    std::string name;
+    // The workflow's own switch. Off, its parts are left out of what is
+    // planned and built (Graph::effective), as a bypassed part is spliced out.
+    bool on = true;
+};
+
+inline bool operator==(const Workflow& a, const Workflow& b) {
+    return a.id == b.id && a.name == b.name && a.on == b.on;
+}
+
 struct Node {
     NodeId id = kNoNode;
     NodeKind kind = NodeKind::Radio;
@@ -194,6 +217,8 @@ struct Node {
     //                    in core/patch_nodes.hpp. Empty = the defaults. Saved (patch file format 7).
     bool bypass = false;
     std::string settings;
+    // Which workflow this part belongs to, kNoFlow for a part wired by hand.
+    FlowId flow = kNoFlow;
 };
 
 // WHETHER A RADIO NODE HAS A CENTRE YET. The document stores 0 for "none
@@ -371,10 +396,12 @@ public:
         const auto it = std::find_if(nodes_.begin(), nodes_.end(),
                                      [id](const Node& n) { return n.id == id; });
         if (it == nodes_.end()) { return false; }
+        const FlowId flow = it->flow;
         nodes_.erase(it);
         wires_.erase(std::remove_if(wires_.begin(), wires_.end(),
                                     [id](const Wire& w) { return w.from == id || w.to == id; }),
                      wires_.end());
+        dropIfEmpty(flow);
         return true;
     }
 
@@ -424,10 +451,11 @@ public:
     }
     // The graph the runner builds from: every bypassed node is gone and its input 0 is joined to whatever its output 0 fed (a bypassed node with nothing on input 0 cuts what it fed; its other ports are dropped).
     // Chains of bypassed nodes resolve. A graph with no bypassed node comes back as it is.
+    // A STOPPED WORKFLOW'S PARTS ARE LEFT OUT TOO (withoutStopped), after the bypassed ones are spliced out.
     Graph effective() const {
         bool any = false;
         for (const Node& n : nodes_) { any = any || n.bypass; }
-        if (!any) { return *this; }
+        if (!any) { return withoutStopped(*this); }
         Graph out = *this;
         // follow: where an output of `from` really comes from once bypassed nodes are looked through
         auto source = [&](Wire w) -> Wire {
@@ -456,7 +484,7 @@ public:
         for (const Node& n : nodes_) { if (!n.bypass) { nodes.push_back(n); } }
         out.nodes_ = std::move(nodes);
         out.wires_ = std::move(wires);
-        return out;
+        return withoutStopped(out);
     }
     // wire-a second pass end
 
@@ -507,6 +535,65 @@ public:
         return n;
     }
 
+    // --- workflows ------------------------------------------------------------
+
+    const std::vector<Workflow>& flows() const { return flows_; }
+
+    const Workflow* findFlow(FlowId id) const {
+        for (const Workflow& f : flows_) {
+            if (f.id == id) { return &f; }
+        }
+        return nullptr;
+    }
+    Workflow* mutableFlow(FlowId id) {
+        for (Workflow& f : flows_) {
+            if (f.id == id) { return &f; }
+        }
+        return nullptr;
+    }
+
+    // A new, empty workflow under the next id up. It is kept only while it has
+    // parts: give it some with setFlow.
+    FlowId addFlow(const std::string& name, bool on = true) {
+        FlowId id = 1u;
+        for (const Workflow& f : flows_) { id = std::max(id, static_cast<FlowId>(f.id + 1u)); }
+        flows_.push_back({id, name, on});
+        return id;
+    }
+    // The same under an id the caller already has (the loader, the rebase).
+    bool addFlowAs(FlowId id, const std::string& name, bool on = true) {
+        if (id == kNoFlow || findFlow(id) != nullptr) { return false; }
+        flows_.push_back({id, name, on});
+        return true;
+    }
+    // Puts a part in a workflow, or takes it out (kNoFlow). A Radio is never a
+    // member. A workflow that loses its last part this way is forgotten.
+    bool setFlow(NodeId node, FlowId flow) {
+        Node* n = mutableNode(node);
+        if (n == nullptr || n->kind == NodeKind::Radio) { return false; }
+        if (flow != kNoFlow && findFlow(flow) == nullptr) { return false; }
+        const FlowId was = n->flow;
+        n->flow = flow;
+        if (was != flow) { dropIfEmpty(was); }
+        return true;
+    }
+    // Forgets the workflow; its parts stay, as loose parts.
+    bool dropFlow(FlowId id) {
+        const auto it = std::find_if(flows_.begin(), flows_.end(), [id](const Workflow& f) { return f.id == id; });
+        if (it == flows_.end()) { return false; }
+        flows_.erase(it);
+        for (Node& n : nodes_) {
+            if (n.flow == id) { n.flow = kNoFlow; }
+        }
+        return true;
+    }
+    // Forgets every workflow with no parts (the rebase, after its edits).
+    void pruneFlows() {
+        std::vector<FlowId> ids;
+        for (const Workflow& f : flows_) { ids.push_back(f.id); }
+        for (const FlowId id : ids) { dropIfEmpty(id); }
+    }
+
     // The order the DSP must be built and run in: every node appears after
     // everything that feeds it.
     //
@@ -554,6 +641,63 @@ public:
     }
 
 private:
+    void dropIfEmpty(FlowId id) {
+        if (id == kNoFlow) { return; }
+        for (const Node& n : nodes_) {
+            if (n.flow == id) { return; }
+        }
+        flows_.erase(std::remove_if(flows_.begin(), flows_.end(), [id](const Workflow& f) { return f.id == id; }),
+                     flows_.end());
+    }
+
+    // WHAT A STOPPED WORKFLOW LEAVES OUT. Its parts are dropped, and so is
+    // anything left with nothing but dropped parts feeding it (a Text out or a
+    // Map the user hung off them would otherwise be "nothing feeds this", a
+    // blocking problem for the whole patch). A VIEW of its own that something
+    // still running feeds is kept: the Spectrum under a radio two workflows
+    // share must not go blank because the one that placed it was stopped.
+    static Graph withoutStopped(const Graph& in) {
+        const auto stopped = [&in](const Node& n) {
+            const Workflow* f = in.findFlow(n.flow);
+            return f != nullptr && !f->on;
+        };
+        if (std::none_of(in.nodes_.begin(), in.nodes_.end(), stopped)) { return in; }
+        const auto isView = [](const Node& n) {
+            return n.kind == NodeKind::Display || n.kind == NodeKind::Map || n.kind == NodeKind::Scope ||
+                   (n.kind == NodeKind::Sink && !n.inputs.empty() && n.inputs[0] == PortType::Text);
+        };
+        std::vector<NodeId> gone;
+        const auto isGone = [&gone](NodeId id) { return std::find(gone.begin(), gone.end(), id) != gone.end(); };
+        for (const Node& n : in.nodes_) {
+            if (stopped(n) && !isView(n)) { gone.push_back(n.id); }
+        }
+        bool changed = true;
+        while (changed) {
+            changed = false;
+            for (const Node& n : in.nodes_) {
+                if (isGone(n.id)) { continue; }
+                bool fed = false;
+                bool alive = false;
+                for (const Wire& w : in.wires_) {
+                    if (w.to != n.id) { continue; }
+                    fed = true;
+                    alive = alive || !isGone(w.from);
+                }
+                if ((fed && !alive) || (!fed && stopped(n))) {
+                    gone.push_back(n.id);
+                    changed = true;
+                }
+            }
+        }
+        Graph out = in;
+        out.nodes_.erase(std::remove_if(out.nodes_.begin(), out.nodes_.end(), [&isGone](const Node& n) { return isGone(n.id); }),
+                         out.nodes_.end());
+        out.wires_.erase(std::remove_if(out.wires_.begin(), out.wires_.end(),
+                                        [&isGone](const Wire& w) { return isGone(w.from) || isGone(w.to); }),
+                         out.wires_.end());
+        return out;
+    }
+
     // Is `target` reachable from `start` by following wires forwards? Used to
     // refuse a wire that would close a loop, asked BEFORE the wire is added.
     bool reaches(NodeId start, NodeId target) const {
@@ -574,6 +718,7 @@ private:
 
     std::vector<Node> nodes_;
     std::vector<Wire> wires_;
+    std::vector<Workflow> flows_;
     NodeId nextId_ = 1u;  // 0 is kNoNode
 };
 

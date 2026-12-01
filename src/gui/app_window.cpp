@@ -21638,6 +21638,7 @@ cascade::core::AppConfig AppWindow::applyWindowHalf(const cascade::core::AppConf
     // THE PATCH PRESETS and the previous-patch slot (stub campaign B17): the window's half of the config, kept by currentConfig below (a
     // field it did not write would be silently kept by loadedCfg_). The loader has already applied the rules (core/config.cpp); this sorts.
     patchPresets_.assign(cfg.patchPresets, cfg.patchPresetPrevious);
+    patchTemplates_ = cfg.patchTemplates;
     // THE PATCH. Loaded through patch_io::parse, which offers every wire
     // to connect() rather than trusting the file - so a hand-edited or
     // truncated document cannot produce a graph the canvas could never
@@ -21910,6 +21911,8 @@ void AppWindow::buildInterfaceHalf(cascade::core::AppConfig& cfg, bool bookkeepi
     // The named presets and the previous-patch slot (stub campaign B17): changed only by the PRESETS panel.
     cfg.patchPresets = patchPresets_.list();
     cfg.patchPresetPrevious = patchPresets_.previous();
+    // My templates (Quick Start) are the Slint window's gallery; this window only carries them through, so a save from here loses none.
+    cfg.patchTemplates = patchTemplates_;
     // WHICH FACE (0.99.40): the patch view or the receiver's.
     cfg.mainView = patchOpen_ ? "patch" : "receiver";
     cfg.railCollapsed = railCollapsed_;

@@ -888,6 +888,21 @@ bool ConfigStore::parse(const std::string& text, const std::string& label, AppCo
             out.patchPresets = std::move(presets);
         }
     }
+    // MY TEMPLATES (the patch page's Quick Start), the same shape of list under the same rules. An entry that is not a name and a text goes through as an
+    // empty one, which sanitisePatchPresets below drops with its own line in the log, so nothing is dropped unsaid.
+    std::vector<std::size_t> patchTemplatePositions;
+    if (const auto it = j.find("patchTemplates"); it != j.end() && it->is_array()) {
+        std::vector<PatchPreset> templates;
+        for (const auto& e : *it) {
+            PatchPreset p;
+            if (e.is_object() && e.contains("name") && e["name"].is_string() && e.contains("text") && e["text"].is_string()) {
+                p = PatchPreset{e["name"].get<std::string>(), e["text"].get<std::string>()};
+            }
+            patchTemplatePositions.push_back(templates.size());
+            templates.push_back(std::move(p));
+        }
+        out.patchTemplates = std::move(templates);
+    }
     getString(j, "patchPresetPrevious", out.patchPresetPrevious);
     // The main view: one of the two faces the window has, or the patch view
     // (the default) for anything else - never a name nothing draws.
@@ -1835,6 +1850,7 @@ bool ConfigStore::parse(const std::string& text, const std::string& label, AppCo
     out.radios = sanitiseSavedRadios(std::move(out.radios));
     out.patchPresets = sanitisePatchPresets(std::move(out.patchPresets), patchPresetPositions);
     out.patchPresetPrevious = sanitisePatchPresetPrevious(std::move(out.patchPresetPrevious));
+    out.patchTemplates = sanitisePatchPresets(std::move(out.patchTemplates), patchTemplatePositions);
     out.converters = sanitiseConverters(out.converters);
     out.ppm = sanitisePpmValues(out.ppm);
     out.airspy = sanitiseAirspySettings(out.airspy);
@@ -1988,6 +2004,16 @@ std::string ConfigStore::serialize(const AppConfig& cfg) {
         j["patchPresets"] = std::move(presets);
     }
     j["patchPresetPrevious"] = cfg.patchPresetPrevious;
+    {
+        json templates = json::array();
+        for (const PatchPreset& p : cfg.patchTemplates) {
+            json e;
+            e["name"] = p.name;
+            e["text"] = p.text;
+            templates.push_back(std::move(e));
+        }
+        j["patchTemplates"] = std::move(templates);
+    }
     j["mainView"] = cfg.mainView;
     j["railCollapsed"] = cfg.railCollapsed;
     j["statusCollapsed"] = cfg.statusCollapsed;

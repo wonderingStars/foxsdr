@@ -604,6 +604,10 @@ struct AppConfig {
     // the last preset load replaced - under the same text rules.
     std::vector<PatchPreset> patchPresets;
     std::string patchPresetPrevious;
+    // MY TEMPLATES (the patch page's Quick Start, QS1): single workflows the
+    // user saved to the gallery - a name and a patch document of one radio and
+    // that workflow's parts, under the presets' own rules (patch_presets.hpp).
+    std::vector<PatchPreset> patchTemplates;
     // WHICH FACE THE MAIN WINDOW SHOWS (0.99.40, the owner: "display the patch
     // panel as the main"): "patch" - the patch canvas fills the area the
     // spectrum and waterfall use - or "receiver", the spectrum and waterfall.

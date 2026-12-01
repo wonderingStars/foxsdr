@@ -3385,6 +3385,7 @@ private:
     // load away from being undone. `text` is a preset's text or the slot's own; loading the slot swaps it with the canvas. False, and
     // nothing changed, when the text is not a patch. app_window_patch_presets.cpp.
     cascade::core::PatchPresetStore patchPresets_;
+    std::vector<cascade::core::PatchPreset> patchTemplates_;   // My templates (the Slint window's Quick Start); carried through
     cascade::core::PatchPresetStatus savePatchPreset(const std::string& name, bool overwrite);
     bool loadPatchPreset(std::string text);
     std::string serialisePatchNow() const;

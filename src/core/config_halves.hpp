@@ -135,6 +135,7 @@ struct ConfigFieldInfo {
     X(patch,                   Interface, false) \
     X(patchPresets,            Interface, false) \
     X(patchPresetPrevious,     Interface, false) \
+    X(patchTemplates,          Interface, false) \
     X(mainView,                Interface, false) \
     X(railCollapsed,           Interface, false) \
     X(statusCollapsed,         Interface, false) \

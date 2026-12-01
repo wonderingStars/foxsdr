@@ -11,11 +11,11 @@ is unclassified.
 
 | rows | DRIVEN+ASSERTED | DRIVEN | NOT DRIVABLE | UNCLASSIFIED |
 |---|---|---|---|---|
-| 2379 | 804 | 118 | 1457 | 0 |
+| 2393 | 815 | 118 | 1460 | 0 |
 
-Of the 1552 rows that are controls (the 827 readout-like rows left out): 804 asserted, 118 driven without a read-back, 630 not drivable.
+Of the 1566 rows that are controls (the 827 readout-like rows left out): 815 asserted, 118 driven without a read-back, 633 not drivable.
 
-NOT DRIVABLE by reason: readout 827, other 263, needs a signal (no fixture) 120, relocated 86, withheld in a bounded run 69, needs hardware 32, no label in the element tree 25, not installed 21, deferred 9, needs a file 3, no plugin fitted 2.
+NOT DRIVABLE by reason: readout 827, other 265, needs a signal (no fixture) 120, relocated 86, withheld in a bounded run 70, needs hardware 32, no label in the element tree 25, not installed 21, deferred 9, needs a file 3, no plugin fitted 2.
 
 ## Per section
 
@@ -208,6 +208,7 @@ NOT DRIVABLE by reason: readout 827, other 263, needs a signal (no fixture) 120,
 | Screen lane J - the map rows (rows 4900 and up are this lane's; docs/multi-radio-records/screen-j.md) | 15 | 12 | 0 | 3 | 0 | 0 |
 | Screen lane K - the remaining rows (rows 5200 and up are this lane's; docs/multi-radio-records/screen-k.md) | 37 | 25 | 11 | 1 | 0 | 0 |
 | Screen lane L - the controls of what the wiring lanes built (rows 5300 and up are this lane's; docs/multi-radio-records/screen-l.md) | 58 | 43 | 10 | 5 | 1 | 0 |
+| Patch page - Quick Start (QS1, docs/feature-records/patch-quick-start.md; rows 5500 and up are this lane's) | 14 | 11 | 0 | 3 | 0 | 0 |
 
 ## Every row
 
@@ -3524,4 +3525,23 @@ NOT DRIVABLE by reason: readout 827, other 263, needs a signal (no fixture) 120,
 | 5412 | Needed libraries: Open the download page / Open that folder (a plugin's request) | key | NOT DRIVABLE | - | no plugin makes a request in a test and pressing it would open a browser; the request parser is tested by test_slint_lanem_host |
 | 5413 | Plugin settings: a field with named choices drawn as option keys | key | NOT DRIVABLE | - | covered by test_slint_forms section 12b; no installed plugin gives choices |
 | 5414 | Spectrum: a plugin mark's credit line in its tooltip | tooltip | NOT DRIVABLE | - | a tooltip; withCredit is tested by test_slint_lanem_host |
+
+### Patch page - Quick Start (QS1, docs/feature-records/patch-quick-start.md; rows 5500 and up are this lane's)
+
+| # | control | type | class | script | detail |
+|---|---|---|---|---|---|
+| 5500 | Patch band: QUICK START | key | DRIVEN+ASSERTED | patch-quickstart | click QUICK START; CLOSE QUICK START is then there |
+| 5501 | Empty patch: OPEN QUICK START, NOT NOW | key | DRIVEN+ASSERTED | patch-quickstart | expect OPEN QUICK START on the starter patch |
+| 5502 | Quick Start: TEMPLATES, MY WORKFLOWS, CLOSE | key | DRIVEN+ASSERTED | patch-quickstart | click MY WORKFLOWS (2) and CLOSE QUICK START; the workflow keys appear and the canvas comes back |
+| 5503 | Quick Start: Search templates | field | DRIVEN+ASSERTED | patch-quickstart | type Search templates; the ticked card stays ticked |
+| 5504 | Quick Start: category keys | key | NOT DRIVABLE | - | the category keys' words are the plugin store's and a bounded run holds only My templates; the filter is asserted in test_slint_host_patch |
+| 5505 | Quick Start: a template's tick | checkbox | DRIVEN+ASSERTED | patch-quickstart | click the two templates' ticks; PLACE becomes enabled |
+| 5506 | Quick Start: a ticked template's radio picker | dropdown | DRIVEN+ASSERTED | patch-quickstart | choose A new radio slot and Signal generator; the picker's value reads them back |
+| 5507 | Quick Start: PLACE | key | DRIVEN+ASSERTED | patch-quickstart | click PLACE TICKED TEMPLATES; state count.patchNodes == 10 |
+| 5508 | Quick Start: GET on a template whose plugin is not fitted; OPEN PLUGIN STORE | key | NOT DRIVABLE | - | needs a plugin store catalogue; quickStoreName is asserted in test_slint_host_patch |
+| 5509 | Quick Start: DELETE on one of My templates | key | NOT DRIVABLE | - | asked twice and read back in test_slint_host_patch (eachWorkflowHasItsOwnKeys); the drive keeps its two seeded templates |
+| 5510 | My workflows: a workflow's name | field | DRIVEN+ASSERTED | patch-quickstart | type Workflow name 2, enter; the row's keys carry the new name |
+| 5511 | My workflows: RUN / STOP | key | DRIVEN+ASSERTED | patch-quickstart | START, then STOP Bench Bravo: state patchface.s1.live == 0 while s0 stays live |
+| 5512 | My workflows: SAVE TO MY TEMPLATES | key | DRIVEN+ASSERTED | patch-quickstart | click SAVE TO MY TEMPLATES; the note says it was saved |
+| 5513 | My workflows: REMOVE | key | DRIVEN+ASSERTED | patch-quickstart | click REMOVE then REMOVE?; state count.patchNodes == 5 |
 

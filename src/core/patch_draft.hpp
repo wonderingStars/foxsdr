@@ -184,7 +184,7 @@ inline bool hasWire(const Graph& g, const Wire& w) {
 // serialisations an idle frame (review of the OPEN 6 graph round), and the
 // text is now written only for what is actually sent.
 inline bool graphsEqual(const Graph& a, const Graph& b) {
-    if (a.nextId() != b.nextId() || a.nodes().size() != b.nodes().size() || a.wires() != b.wires()) {
+    if (a.nextId() != b.nextId() || a.nodes().size() != b.nodes().size() || a.wires() != b.wires() || a.flows() != b.flows()) {
         return false;
     }
     for (std::size_t i = 0; i < a.nodes().size(); ++i) {
@@ -196,7 +196,7 @@ inline bool graphsEqual(const Graph& a, const Graph& b) {
             !detail::sameValue(x.freqHz, y.freqHz) || x.mode != y.mode || x.plugin != y.plugin ||
             x.device != y.device || !detail::sameValue(x.rateHz, y.rateHz) || x.squelch != y.squelch ||
             !detail::sameValue(x.squelchDb, y.squelchDb) || x.on != y.on ||
-            x.centreChosen != y.centreChosen || x.bypass != y.bypass || x.settings != y.settings) {
+            x.centreChosen != y.centreChosen || x.bypass != y.bypass || x.settings != y.settings || x.flow != y.flow) {
             return false;
         }
     }
@@ -221,6 +221,22 @@ inline Graph rebaseDraft(const Graph& base, const Graph& draft, const Graph& now
     Graph out = now;
     for (const Node& b : base.nodes()) {
         if (draft.find(b.id) == nullptr) { out.removeNode(b.id); }
+    }
+    // THE WORKFLOWS, as the nodes are: removed, added, and name and switch field by field. Added before the nodes are, so a part that arrives in a new one
+    // has somewhere to belong; whatever ends with no parts is forgotten at the end.
+    for (const Workflow& b : base.flows()) {
+        if (draft.findFlow(b.id) == nullptr) { out.dropFlow(b.id); }
+    }
+    for (const Workflow& d : draft.flows()) {
+        const Workflow* b = base.findFlow(d.id);
+        if (b == nullptr) {
+            out.addFlowAs(d.id, d.name, d.on);
+            continue;
+        }
+        Workflow* o = out.mutableFlow(d.id);
+        if (o == nullptr) { continue; }  // the engine's graph has none of its parts left: that stands
+        if (d.name != b->name) { o->name = d.name; }
+        if (d.on != b->on) { o->on = d.on; }
     }
     for (const Node& d : draft.nodes()) {
         const Node* b = base.find(d.id);
@@ -249,6 +265,7 @@ inline Graph rebaseDraft(const Graph& base, const Graph& draft, const Graph& now
         if (d.on != b->on) { o->on = d.on; }
         if (d.bypass != b->bypass) { o->bypass = d.bypass; }          // wire-a second pass
         if (d.settings != b->settings) { o->settings = d.settings; }
+        if (d.flow != b->flow && (d.flow == kNoFlow || out.findFlow(d.flow) != nullptr)) { o->flow = d.flow; }
     }
     for (const Node& d : draft.nodes()) {
         if (base.find(d.id) != nullptr) { continue; }
@@ -264,6 +281,7 @@ inline Graph rebaseDraft(const Graph& base, const Graph& draft, const Graph& now
             (void)out.connect(w.from, w.fromPort, w.to, w.toPort);
         }
     }
+    out.pruneFlows();
     out.reserveIds(draft.nextId());
     return out;
 }

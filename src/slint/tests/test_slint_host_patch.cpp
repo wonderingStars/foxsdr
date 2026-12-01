@@ -30,6 +30,7 @@
 #include "core/i18n.hpp"
 #include "core/mp3_support.hpp"
 #include "core/patch_presets.hpp"
+#include "core/plugin_abi.h"
 #include "core/utf8_text.hpp"
 
 using namespace foxsdr::slintpatch;
@@ -124,6 +125,10 @@ public:
         previousText = previous;
         ++presetSaves;
     }
+    std::vector<cc::PatchPreset> templateList;
+    int templateSaves = 0;
+    std::vector<cc::PatchPreset> templates() const override { return templateList; }
+    void saveTemplates(const std::vector<cc::PatchPreset>& list) override { templateList = list; ++templateSaves; }
 };
 
 // A vector read that cannot go out of range: a missing element is a default one and the CHECK that wanted it fails by name (never an out-of-bounds read).
@@ -2403,6 +2408,362 @@ void theBlueprintListIsBuiltWhenOpened() {
     CHECK(titles.size() >= 2);
 }
 
+// ---- QUICK START (patch_quick.cpp) ----
+
+// A typical bench: two fitted decoders with presets, the store read (one fitted entry, one decoder not fitted, one entry that is no decoder, one this machine
+// cannot take), two dongles, and the patch a new user opens on.
+pc::Graph starterPatch() {
+    pc::Graph g;
+    const pc::NodeId r = g.addNode(NodeKind::Radio, "Radio", PortType::Iq, 60.0f, 80.0f);
+    g.mutableNode(r)->device = "rtlsdr|serial=00000001";
+    return g;
+}
+
+void quickBench(Fx& f, bool store = true) {
+    f.t.add(FOXAPI_LIST_PATCH_PARTS, 1, "ACARS", "acars.dll", 0, 1, 48000, 0);
+    f.t.add(FOXAPI_LIST_PATCH_PARTS, 2, "ADS-B", "adsb.dll", 0, 0, 2.0e6, 1);
+    f.t.add(FOXAPI_LIST_PRESETS, 1, "ACARS", "ACARS", 0, 131.55e6, 3, 0, 0);
+    f.t.add(FOXAPI_LIST_PRESETS, 2, "ADS-B", "ADS-B", 0, 1090.0e6, 0, 0, 2.0e6);
+    f.t.facts["fact.plugin.adsb.dll.record"] = "ads-b\t3\t0\taircraft";
+    f.t.add(FOXAPI_LIST_PATCH_DEVICES, 1, "Signal generator", "siggen");
+    f.t.add(FOXAPI_LIST_PATCH_DEVICES, 2, "Dongle one", "rtlsdr|serial=00000001");
+    f.t.add(FOXAPI_LIST_PATCH_DEVICES, 3, "Dongle two", "rtlsdr|serial=00000002");
+    f.t.add(FOXAPI_LIST_PATCH_DEVICES, 4, "Recording: x.wav", "iqfile|path=C:/x.wav");
+    f.t.facts["fact.radio.count"] = "1";
+    if (store) {
+        const std::uint32_t fits = FOXAPI_ITEM_COMPATIBLE | FOXAPI_ITEM_BUILD_HERE;
+        f.t.add(FOXAPI_LIST_CATALOGUE, 1, "ACARS", "acars", fits | FOXAPI_ITEM_INSTALLED);
+        f.t.add(FOXAPI_LIST_CATALOGUE, 2, "VDL2", "vdl2", fits);
+        f.t.add(FOXAPI_LIST_CATALOGUE, 3, "World Map", "worldmap", fits);
+        f.t.add(FOXAPI_LIST_CATALOGUE, 4, "Linux Only", "linuxonly", FOXAPI_ITEM_COMPATIBLE);
+        f.t.facts["fact.store.acars.summary"] = "Airliner data link.";
+        f.t.facts["fact.store.acars.category"] = "aircraft";
+        f.t.facts["fact.store.vdl2.summary"] = "VHF data link mode 2.";
+        f.t.facts["fact.store.vdl2.category"] = "aircraft";
+        f.t.facts["fact.store.vdl2.capabilities"] = std::to_string(CASCADE_CAP_IQ_DECODER);
+        f.t.facts["fact.store.worldmap.capabilities"] = "0";
+        f.t.facts["fact.store.linuxonly.capabilities"] = std::to_string(CASCADE_CAP_DECODER);
+    }
+    f.tickBump();
+}
+
+const QuickCardModel* quickCard(const QuickModel& m, const std::string& title) {
+    for (const QuickCardModel& c : m.cards) {
+        if (c.title == title) { return &c; }
+    }
+    return nullptr;
+}
+
+const QuickCardModel* quickCard(QuickModel&&, const std::string&) = delete;   // a pointer into a temporary model would dangle
+
+int quickIndex(const QuickModel& m, const std::string& title) {
+    const QuickCardModel* c = quickCard(m, title);
+    return c != nullptr ? c->index : -1;
+}
+
+// A copy of one card of the page as it is now (an empty one, kind -1, when it is not shown).
+QuickCardModel cardNow(const Fx& f, const std::string& title) {
+    const QuickModel m = f.page.quickModel();
+    const QuickCardModel* c = quickCard(m, title);
+    if (c != nullptr) { return *c; }
+    QuickCardModel none;
+    none.kind = -1;
+    return none;
+}
+
+void theGalleryIsBuiltFromTheTable() {
+    Fx f(starterPatch());
+    quickBench(f);
+    CHECK(!f.page.quickModel().open && f.page.quickModel().cards.empty());
+    f.sub.clear();
+    f.page.quickOpen(f.t, f.sub);
+    // OPENING ASKS FOR THE NATIVE RADIO LIST AND NOTHING ELSE: no plugin is run, started or read for the gallery
+    EQ(f.sub.sent.size(), std::size_t{1});
+    EQ(f.sub.count(FOXAPP_OP_SCAN_NATIVE_ONLY), std::size_t{1});
+    const QuickModel m = f.page.quickModel();
+    CHECK(m.open);
+    Names titles;
+    for (const QuickCardModel& c : m.cards) { titles.push_back(c.title); }
+    // the fitted ones sorted as the blueprint list has them, then the decoder the store has that is not fitted; no map, nothing this machine cannot take
+    EQ(titles, Names({"ACARS", "ADS-B", "VDL2"}));
+    const QuickCardModel* a = quickCard(m, "ACARS");
+    const QuickCardModel* b = quickCard(m, "ADS-B");
+    const QuickCardModel* v = quickCard(m, "VDL2");
+    if (a == nullptr || b == nullptr || v == nullptr) { return; }
+    EQ(a->purpose, std::string("Airliner data link."));                          // the store's own line
+    CHECK(has(b->purpose, "ADS-B"));                                            // no store line: one made from what the chain does
+    EQ(b->category_label, std::string("AIRCRAFT"));                             // from the install record, with no store entry
+    EQ(a->category_label, std::string("AIRCRAFT"));
+    EQ(b->freq_text, std::string("1090.0000 MHz"));
+    CHECK(has(b->need_text, "2.000 MS/s"));
+    EQ(a->freq_text, std::string("131.5500 MHz"));
+    EQ(a->status_text, std::string("Installed"));
+    EQ(v->kind, static_cast<int>(QuickKind::Missing));
+    EQ(v->status_text, std::string("Not installed"));
+    CHECK(!has(v->freq_text, "MHz"));                                           // no frequency is invented for a plugin that is not here
+    EQ(f.page.quickStoreName(v->index), std::string("VDL2"));                  // what GET searches the store for
+    EQ(f.page.quickStoreName(a->index), std::string(""));
+    CHECK(m.store_hint.empty());
+    CHECK(!m.place_enabled);
+    // search and category
+    f.page.quickSearch("data link");
+    EQ(f.page.quickModel().cards.size(), std::size_t{2});
+    f.page.quickSearch("1090");
+    EQ(f.page.quickModel().cards.size(), std::size_t{1});
+    f.page.quickSearch("nothing at all");
+    CHECK(f.page.quickModel().cards.empty() && !f.page.quickModel().empty_text.empty());
+    f.page.quickSearch("");
+    const QuickModel chips = f.page.quickModel();
+    EQ(chips.categories.size(), std::size_t{2});                              // ALL and the one category these cards are in (ACARS has no record: the store's word)
+    EQ(at(chips.categories, 0).label, std::string("ALL"));
+    CHECK(at(chips.categories, 0).active);
+    f.page.quickCategory(1);
+    CHECK(at(f.page.quickModel().categories, 1).active);
+    EQ(f.page.quickModel().cards.size(), std::size_t{3});
+    f.page.quickCategory(0);
+    CHECK(at(f.page.quickModel().categories, 0).active);
+    // a Missing card cannot be ticked
+    f.page.quickTick(v->index, true);
+    CHECK(!f.page.quickModel().place_enabled);
+
+    // THE STORE NOT READ: the hint says how to see what is not fitted
+    Fx g(starterPatch());
+    quickBench(g, false);
+    g.page.quickOpen(g.t, g.sub);
+    CHECK(!g.page.quickModel().store_hint.empty());
+    EQ(g.page.quickModel().cards.size(), std::size_t{2});
+}
+
+void tickedCardsGetTheirOwnRadiosAndArePlaced() {
+    Fx f(starterPatch());
+    quickBench(f);
+    f.page.quickOpen(f.t, f.sub);
+    const int adsb = quickIndex(f.page.quickModel(), "ADS-B");
+    const int acars = quickIndex(f.page.quickModel(), "ACARS");
+    f.page.quickTick(adsb, true);
+    f.page.quickTick(acars, true);
+    QuickModel m = f.page.quickModel();
+    EQ(m.place_label, std::string("PLACE 2"));
+    CHECK(m.place_enabled);
+    const QuickCardModel* b = quickCard(m, "ADS-B");
+    const QuickCardModel* a = quickCard(m, "ACARS");
+    if (a == nullptr || b == nullptr) { return; }
+    Names labels;
+    for (const SelectItem& i : b->radios) { labels.push_back(i.label); }
+    // the attached radios (no recording), the generator, a new slot
+    EQ(labels, Names({"Dongle one", "Dongle two", "Signal generator", "A new radio slot"}));
+    EQ(b->radio_label, std::string("Dongle one"));     // ticked first: the first free radio
+    EQ(a->radio_label, std::string("Dongle two"));     // the next free one
+    // CHOOSING THE SAME RADIO as the other card, which does not fit beside ADS-B: greyed, with why, and the choice is not taken
+    EQ(a->radios.size(), std::size_t{4});
+    CHECK(!at(a->radios, 0).enabled);
+    CHECK(has(a->not_offered, "does not fit beside ADS-B"));
+    f.page.quickRadio(acars, 0);
+    EQ(cardNow(f, "ACARS").radio_label, std::string("Dongle two"));
+    f.page.quickRadio(acars, 2);
+    EQ(cardNow(f, "ACARS").radio_label, std::string("Signal generator"));
+    CHECK(has(cardNow(f, "ACARS").radio_note, "Test signals only"));
+    f.page.quickRadio(acars, 1);
+    f.sub.clear();
+    f.page.quickPlace(f.sub);
+    m = f.page.quickModel();
+    CHECK(!m.open);
+    const pc::Graph& g = f.page.draft().graph();
+    EQ(g.flows().size(), std::size_t{2});
+    EQ(g.count(NodeKind::Radio), std::size_t{2});
+    EQ(f.sub.count(kPatchSetGraph), std::size_t{1});
+    EQ(f.sub.count(FOXAPI_OP_PATCH_RUN), std::size_t{0});   // PLACE never starts anything
+    EQ(f.page.blueprintNote(), std::string("Templates placed: 2. Press START to run them."));
+    f.tick();                                                                   // the settings keep the patch on the tick after an edit
+    // the command the engine is sent carries the workflows
+    const Command* k = f.sub.last(kPatchSetGraph);
+    if (k == nullptr) { return; }
+    pc::Graph sent;
+    std::string why;
+    CHECK(pc::graphFromCommandText(foxsdr::slintsignal::textOfCommand(*k), sent, why));
+    EQ(sent.flows().size(), std::size_t{2});
+    EQ(pc::parse(f.cfg.patchText).graph.flows().size(), std::size_t{2});   // ...and so does the patch the settings keep
+}
+
+void aRefusalSaysWhyAndPlacesNothing() {
+    Fx f(starterPatch());
+    quickBench(f);
+    f.t.facts["fact.radio.count"] = "8";                                        // eight receivers: there is no room for one more
+    f.t.facts["fact.radio.2.device"] = "rtlsdr|serial=00000002";
+    f.tickBump();
+    f.page.quickOpen(f.t, f.sub);
+    const int adsb = quickIndex(f.page.quickModel(), "ADS-B");
+    const int acars = quickIndex(f.page.quickModel(), "ACARS");
+    f.page.quickTick(adsb, true);
+    const QuickCardModel b = cardNow(f, "ADS-B");
+    CHECK(has(b.not_offered, "Dongle two: in use by Radio 2"));
+    EQ(b.radio_label, std::string("Dongle one"));
+    f.page.quickTick(acars, true);                                               // the starter's radio is taken, and a ninth cannot be opened
+    CHECK(has(cardNow(f, "ACARS").not_offered, "at most 8 radios can be open at once"));
+    f.sub.clear();
+    const pc::Graph before = f.page.draft().graph();
+    f.page.quickPlace(f.sub);
+    const QuickModel m = f.page.quickModel();
+    CHECK(m.open);
+    CHECK(has(m.note, "Nothing was placed. \"ACARS\""));
+    CHECK(!m.note_good);
+    CHECK(pc::graphsEqual(f.page.draft().graph(), before));
+    EQ(f.sub.count(kPatchSetGraph), std::size_t{0});
+}
+
+void eachWorkflowHasItsOwnKeys() {
+    Fx f(starterPatch());
+    quickBench(f);
+    f.page.quickOpen(f.t, f.sub);
+    f.page.quickTick(quickIndex(f.page.quickModel(), "ADS-B"), true);
+    f.page.quickTick(quickIndex(f.page.quickModel(), "ACARS"), true);
+    f.page.quickPlace(f.sub);
+    f.engineTakes();
+    f.page.quickOpen(f.t, f.sub);
+    f.page.quickTab(1);
+    QuickModel m = f.page.quickModel();
+    EQ(m.workflows_tab_label, std::string("MY WORKFLOWS (2)"));
+    EQ(m.flows.size(), std::size_t{2});
+    if (m.flows.size() != 2u) { return; }
+    EQ(m.flows[0].name, std::string("ADS-B"));
+    EQ(m.flows[0].radio_text, std::string("On Dongle one"));
+    EQ(m.flows[0].state_text, std::string("Ready: START runs it"));
+    EQ(m.flows[0].run_label, std::string("RUN"));
+    const int first = m.flows[0].id, second = m.flows[1].id;
+
+    // RUN with the patch stopped: that one alone, the switches first and START after them
+    f.sub.clear();
+    f.page.flowRun(second, f.sub);
+    EQ(f.sub.sent.size(), std::size_t{2});
+    EQ(at(f.sub.sent, 0).q.c.op, kPatchSetGraph);
+    EQ(at(f.sub.sent, 1).q.c.op, static_cast<std::uint32_t>(FOXAPI_OP_PATCH_RUN));
+    EQ(at(f.sub.sent, 1).q.c.ival[0], 1);
+    CHECK(!f.g().findFlow(static_cast<pc::FlowId>(first))->on);
+    CHECK(f.g().findFlow(static_cast<pc::FlowId>(second))->on);
+    f.engineTakes();
+    f.st.flags |= FOXAPI_RX_PATCH_RUNNING;
+    f.tickBump();
+    m = f.page.quickModel();
+    EQ(m.flows[1].state_text, std::string("Running"));
+    EQ(m.flows[1].run_label, std::string("STOP"));
+    EQ(m.flows[0].state_text, std::string("Stopped"));
+    // RUN the other while running: its switches only, the patch is not toggled
+    f.sub.clear();
+    f.page.flowRun(first, f.sub);
+    EQ(f.sub.count(FOXAPI_OP_PATCH_RUN), std::size_t{0});
+    CHECK(f.g().findFlow(static_cast<pc::FlowId>(first))->on);
+    f.engineTakes();
+    // STOP one of two: no toggle. STOP the last: the patch stops, after the switches are sent
+    f.sub.clear();
+    f.page.flowRun(second, f.sub);
+    EQ(f.sub.count(FOXAPI_OP_PATCH_RUN), std::size_t{0});
+    f.engineTakes();
+    f.sub.clear();
+    f.page.flowRun(first, f.sub);
+    EQ(f.sub.count(FOXAPI_OP_PATCH_RUN), std::size_t{1});
+    const Command* stop = f.sub.last(FOXAPI_OP_PATCH_RUN);
+    CHECK(stop != nullptr && stop->q.c.ival[0] == 0);
+    f.engineTakes();
+    f.st.flags &= ~static_cast<std::uint32_t>(FOXAPI_RX_PATCH_RUNNING);
+    f.tickBump();
+
+    // rename; a blank name is refused in words
+    f.page.flowRename(first, "Planes", f.sub);
+    EQ(f.page.quickModel().flows[0].name, std::string("Planes"));
+    f.page.flowRename(first, "   ", f.sub);
+    EQ(f.page.quickModel().flows[0].name, std::string("Planes"));
+    CHECK(!f.page.quickModel().note.empty());
+
+    // SAVE TO MY TEMPLATES: kept in the config, a card of its own at the top; the same name again is not overwritten
+    f.page.flowSaveTemplate(first);
+    EQ(f.cfg.templateSaves, 1);
+    EQ(f.cfg.templateList.size(), std::size_t{1});
+    f.page.flowSaveTemplate(first);
+    EQ(f.cfg.templateSaves, 1);
+    CHECK(has(f.page.quickModel().note, "rename this workflow first"));
+    f.page.quickTab(0);
+    const QuickCardModel mine = cardNow(f, "Planes");
+    EQ(mine.index, 0);
+    EQ(mine.kind, static_cast<int>(QuickKind::Mine));
+    EQ(mine.delete_label, std::string("DELETE"));
+    // ...and a window opened again reads it from the config
+    Fx again(starterPatch(), true);                  // not ticked yet: the settings are read on the first tick, as at start-up
+    again.cfg.templateList = f.cfg.templateList;
+    quickBench(again);
+    again.page.quickOpen(again.t, again.sub);
+    EQ(cardNow(again, "Planes").kind, static_cast<int>(QuickKind::Mine));
+
+    // DELETE asks first
+    f.page.quickDeleteTemplate(0);
+    EQ(f.cfg.templateList.size(), std::size_t{1});
+    EQ(cardNow(f, "Planes").delete_label, std::string("DELETE?"));
+    f.page.quickDeleteTemplate(0);
+    CHECK(f.cfg.templateList.empty());
+    EQ(cardNow(f, "Planes").kind, -1);
+
+    // REMOVE asks first
+    f.page.quickTab(1);
+    f.page.flowRemove(first, f.sub);
+    EQ(f.g().flows().size(), std::size_t{2});
+    EQ(f.page.quickModel().flows[0].remove_label, std::string("REMOVE?"));
+    f.page.flowRemove(first, f.sub);
+    EQ(f.g().flows().size(), std::size_t{1});
+    EQ(f.g().count(NodeKind::Radio), std::size_t{1});
+}
+
+// A START waits for the switches to be taken: with the session full, nothing is started until the graph is on its way.
+void aRunWaitsForItsSwitches() {
+    Fx f(starterPatch());
+    quickBench(f);
+    f.page.quickOpen(f.t, f.sub);
+    f.page.quickTick(quickIndex(f.page.quickModel(), "ADS-B"), true);
+    f.page.quickTick(quickIndex(f.page.quickModel(), "ACARS"), true);
+    f.page.quickPlace(f.sub);
+    f.engineTakes();
+    const int second = static_cast<int>(f.g().flows()[1].id);
+    f.sub.clear();
+    f.sub.refuse = true;
+    f.page.flowRun(second, f.sub);
+    EQ(f.sub.count(FOXAPI_OP_PATCH_RUN), std::size_t{0});
+    f.sub.refuse = false;
+    f.sub.clear();
+    f.tick();
+    EQ(f.sub.count(kPatchSetGraph), std::size_t{1});
+    EQ(f.sub.count(FOXAPI_OP_PATCH_RUN), std::size_t{1});
+    CHECK(f.sub.sent.size() >= 2u && at(f.sub.sent, 0).q.c.op == kPatchSetGraph);
+}
+
+void theEmptyPatchOffersTheGallery() {
+    Fx f(starterPatch());
+    quickBench(f);
+    CHECK(f.page.quickModel().invite);
+    CHECK(f.page.bandModel().quick.invite);
+    f.page.quickInviteDismiss();
+    CHECK(!f.page.quickModel().invite);
+    Fx g(starterPatch());
+    quickBench(g);
+    g.page.quickOpen(g.t, g.sub);
+    CHECK(!g.page.quickModel().invite);
+    g.page.quickClose();
+    CHECK(!g.page.quickModel().invite);                  // opened once: not offered again
+    Fx wired(chain().g);
+    quickBench(wired);
+    CHECK(!wired.page.quickModel().invite);
+}
+
+// BUILDING THE GALLERY READS NO PLUGIN: the page's two sources reach the engine only through the table (the stub above is the whole of what they saw), and
+// neither includes the plugin host, an engine header, or anything that loads a library.
+void theGalleryLoadsNoPlugin() {
+    for (const char* rel : {"slint/patch_quick.cpp", "slint/patch_logic.cpp", "slint/patch_logic.hpp", "core/patch_quickstart.hpp"}) {
+        const std::string s = slurp(srcPath(rel));
+        CHECK(!s.empty());
+        for (const char* word : {"plugin_host", "plugin_api.hpp", "plugin_runner", "LoadLibrary", "dlopen", "#include \"engine/", "std::filesystem::directory_iterator"}) {
+            if (has(s, word)) { std::printf("  %s names %s\n", rel, word); }
+            CHECK(!has(s, word));
+        }
+    }
+}
+
 // the nodes this pick placed (and a reused radio), copied, as the window fits them
 pg::View viewOfPlaced(const pc::Graph& g, const std::vector<pc::NodeId>& ids, float w, float h) {
     pc::Graph only;
@@ -4358,5 +4719,12 @@ int main() {
     RUN(theRadioSwitchIsLogged);
     RUN(answersGoWhereTheyBelong);
     RUN(theInspectorsWidth);
+    RUN(theGalleryIsBuiltFromTheTable);
+    RUN(tickedCardsGetTheirOwnRadiosAndArePlaced);
+    RUN(aRefusalSaysWhyAndPlacesNothing);
+    RUN(eachWorkflowHasItsOwnKeys);
+    RUN(aRunWaitsForItsSwitches);
+    RUN(theEmptyPatchOffersTheGallery);
+    RUN(theGalleryLoadsNoPlugin);
     return testSummary("test_slint_host_patch");
 }

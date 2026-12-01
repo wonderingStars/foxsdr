@@ -856,6 +856,7 @@ void PatchPage::tick(TableReader& table, const FoxReceiverState& state, Submitte
     listseq_ = state.listSeq;
     if (!store_loaded_ && config_ != nullptr) {
         store_.assign(config_->presets(), config_->previous());
+        templates_.assign(config_->templates(), std::string());
         store_loaded_ = true;
     }
 
@@ -870,6 +871,7 @@ void PatchPage::tick(TableReader& table, const FoxReceiverState& state, Submitte
     forgetGone(showing);
     if (showing) { sink_lines_.read(table, draft_.graph()); }
     draft_.commit(look_, sub);
+    if (showing || pending_run_) { quickTick_(table, sub); }
     // THE DOCUMENT THE CONFIG KEEPS: the page's own graph, which holds every edit (the engine's may be a pass behind it), with the view.
     if (draft_.dirty) {
         draft_.dirty = false;
@@ -1067,6 +1069,7 @@ PatchModel PatchPage::bandModel() const {
     }
     m.blueprint_note = blueprint_note_;
     m.info = infoModel();
+    m.quick = quickModel();
     m.inspector_shown = selectedNode() != nullptr;
     m.inspector_folded = folded_;
     return m;
