@@ -99,6 +99,7 @@ void Engine::retuneForCorrection(double airHz) {
         return;
     }
     const cascade::source::ConverterView::TunePlan plan = rx().pipeline_.planTune(airHz);  // (worked out here: see applyRetuneNow)
+    rx().pipeline_.noteTuneAsking(plan);   // (lane E20B: asked for the moment it is handed over, as a tune through the view is)
     RadioCall rc;
     rc.key = "frequency";
     rc.what = "retune";

@@ -154,7 +154,7 @@ inline void resetFakeRadioCounters() {
     fakeRadioOverlapPeak() = 0;
 }
 
-class FakeRadio final : public cascade::source::DeviceSource {
+class FakeRadio : public cascade::source::DeviceSource {   // (not final: test_engine_api_remote_tx makes one that moves between two reads)
 public:
     explicit FakeRadio(std::string kind) : kind_(std::move(kind)) {}
     ~FakeRadio() override { closeDevice(); }

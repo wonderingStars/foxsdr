@@ -53,6 +53,7 @@
 #include "core/airspy_settings.hpp"
 #include "core/decoder_wrap.hpp"
 #include "core/app_commands.hpp"
+#include "core/tx_program_guard.hpp"
 #include "core/band_plan.hpp"
 #include "core/config.hpp"
 #include "core/freq_import.hpp"
@@ -959,24 +960,70 @@ private:
     // Pushes the receiver's centre into the transmitter when SPLIT is off,
     // and nothing when it is on. Called once a frame.
     void followTransmitFrequency();
-    // THE AI ASSISTANT AND THE TRANSMITTER (lane E20, 2026-11-30; core/tx_program_guard.hpp). What of transmit is open or armed now, as one sentence the assistant is
-    // refused with; "" when its tune and set_mode may run. Control pass only.
+    // OUTSIDE PROGRAMS AND THE TRANSMITTER (lanes E20 and E20B; core/tx_program_guard.hpp). What of transmit is open or armed now, and the sentence the AI
+    // assistant, or any other outside program, is refused with; "" when a change of theirs may be made. Control pass only.
+    cascade::core::TxProgramState txProgramState();
     const char* assistantChangeRefusal();   // (a fixed sentence: asked every pass, nothing allocates)
+    const char* outsideChangeRefusal();     // (the same)
     void noteAssistantTune(int radio, double hz);
-    // WHERE THE TRANSMIT FREQUENCY CAME FROM. The last tune of the assistant's that the engine made, until any other tuning command replaces it. When transmit
-    // goes from closed to open ("arm time") within kAssistantTuneFreshMs of it, and the transmit frequency is still that one, assistantTxHz_ says so
-    // (fact.tx.assistant.hz; the TRANSMIT page names it). Polled once a pass, after followTransmitFrequency.
+    // A tune the engine made for an outside program: `who` is "WebSocket", "rtl_tcp", "CAT", "TCI", "web", "remote" or "plugin:<name>"; empty = the AI assistant.
+    void noteOutsideTune(std::uint32_t radio, double hz, const std::string& who);
+    // A command from outside that was applied: noted with where the dial is going when it is one that moves a frequency.
+    void noteOutsideCommand(const FoxCommand& c, std::uint32_t radio, const std::string& who);
+    // WHERE THE TRANSMIT FREQUENCY CAME FROM. The last tune of an outside program's that the engine made, until any other tuning command replaces it. When
+    // transmit goes from closed to open ("arm time") within kAssistantTuneFreshMs of it, and the transmit frequency is still that one, it is named: the
+    // assistant's in assistantTxHz_ (fact.tx.assistant.hz), anyone else's in outsideTxHz_ and outsideTxBy_ (fact.tx.outside.hz, fact.tx.outside.by); the
+    // TRANSMIT page says which. Polled once a pass, after followTransmitFrequency.
     static constexpr std::int64_t kAssistantTuneFreshMs = 60000;
     struct AssistantTune {
         bool valid = false;
         double hz = 0.0;
         std::uint32_t radio = 0;   // 1-based
         std::int64_t atMs = 0;     // steady clock
+        std::string who;           // empty = the AI assistant
     };
     AssistantTune assistantTune_;
+    std::uint64_t scanStartCount_ = 0;   // every command that starts a scan, whoever sent it (applyCommand): engine/fox_engine_api.cpp's outside-scan record
     std::int64_t txOpenedAtMs_ = 0;   // when transmit last went from closed to open (steady clock); 0 = it is closed
     double assistantTxHz_ = 0.0;      // the frequency it will transmit on, when the assistant set it; else 0
+    double outsideTxHz_ = 0.0;        // the same when another outside program set it; else 0
+    std::string outsideTxBy_;         // which, while outsideTxHz_ is not 0
     void pollAssistantTxNote();
+    // THE TRANSMITTER FOLLOWS ONLY A DIAL THAT WAS ASKED FOR (lane E20B). The receive dial also moves with no command at all - the receiver's own server or
+    // driver moves it (a SpyServer's synchronisation message), or another radio takes the receiver's place by itself. While transmit is open (armed, keyed or a
+    // page, radio or consent open: core::txProgramOpen) the transmitter then STAYS on the last dial that was asked for. It follows again when the dial comes
+    // back to it, when the radio comes back to what had been asked of it, or when the person at the window (or the transmit operator) tunes: a tune that sets
+    // the centre, or one that names the frequency. A nudge relative to where the radio went does not count. Closed, wherever the radio is counts, and the
+    // page is told if transmit opens soon after (who = "radio-server"). Watched every pass and before such a command; kept for the followed radio.
+    struct TxDial {
+        bool seen = false;
+        std::size_t slot = 0;
+        std::uint64_t binds = 0;
+        double goodHz = 0.0;       // the receive dial the transmitter follows: the last one that was asked for
+        double movedHz = 0.0;      // while held: where the receiver is instead
+        bool held = false;
+        bool askedKnown = false;
+        double askedRadioHz = 0.0;   // while held: what the radio had been asked for when it went
+        bool commandPending = false;   // a tune of the person's or the operator's since the hold began, not yet judged
+        std::uint64_t setsAtCommand = 0;
+        double commandHz = -1.0;       // the frequency it named; < 0 = it named none
+        std::int64_t pickedAtMs = 0;   // they chose a receive radio: the one that appears when its open is over is theirs
+        bool choosing = false;         // that command is running now: nothing is judged half way through it
+    };
+    TxDial txDial_;
+    static constexpr std::int64_t kTxDialPickFreshMs = 120000;   // (an open may take this long)
+    void watchTransmitDial();
+    void releaseTransmitDial(double dialHz, const cascade::source::ConverterView::CentreLook& look);   // follow it; under the followed radio's scope
+    double transmitDialHz();                   // the receive dial the transmitter goes by; under the followed radio's scope
+    bool sourceOpenPending();                  // a receive source is still opening for the radio in scope
+    struct TxDialCommand {
+        bool pick = false;
+        std::int64_t pickedWas = 0;
+        std::uint64_t sets = 0;
+    };
+    // Round every command of the person at the window or the transmit operator, on the thread that applies it.
+    TxDialCommand transmitDialBeforeCommand(const FoxCommand& c);
+    void transmitDialAfterCommand(const FoxCommand& c, std::uint32_t radio, const TxDialCommand& before, bool applied);
     // Moves decoded lines out of the runner into decoderLog_. Called from
     // drawUi unconditionally, because the runner's buffer is bounded and
     // draining only when the panel is visible would drop output silently.
@@ -3836,6 +3883,9 @@ public:
     void startHandoffServer(const std::string& windowWord);
     void stopHandoffServer();
     bool handoffActive() const;
+    // TESTS ONLY (lane E20B): what another window's "Move it here" is answered, without the named pipe (a real FoxSDR of this user is never asked or answered): the
+    // request is filed as the pipe's thread files it and one pass of the hand-off answers it. "released", "notheld", "refused:<code>" or "unanswered". Pass thread only.
+    std::string handoffReleaseForTest(const std::string& key);
     void loadBookmarks();
     // Reads the previous session out of the config, counts a crash if it
     // never finished, and sends its report. Start-up only, after applyConfig (the crash count and the pending report are read

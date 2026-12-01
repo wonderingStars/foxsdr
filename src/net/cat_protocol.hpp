@@ -55,6 +55,9 @@ inline constexpr int kCatOk = 0;
 inline constexpr int kCatEinval = -1;   // a parameter was malformed or out of range
 inline constexpr int kCatEnimpl = -4;   // the command is understood but not implemented
 inline constexpr int kCatEnavail = -11; // the function does not exist on this radio
+// A set that is refused (lane E20B: transmit is open, core/tx_program_guard.hpp). The number is the one a published rigctld log line shows as "Command
+// rejected by the rig"; Hamlib's own table of codes was not opened.
+inline constexpr int kCatErejected = -9;
 
 // What one request line produced.
 struct CatResult {
@@ -97,6 +100,9 @@ bool catModeFromToken(const std::string& token, cascade::dsp::DemodMode& out);
 // `line` may carry a trailing CR and/or LF and any amount of surrounding
 // whitespace; a blank line produces an empty reply and no control request.
 CatResult executeCatLine(const std::string& line, const CatRadio& status);
+
+// The same result with its set refused: nothing is to be handed over, and where the reply closes with "RPRT 0" it says kCatErejected instead.
+CatResult catRefused(CatResult r);
 
 // R4-02 (network review of 2026-11-24): a web page can make the browser send a request to a loopback port, and what it sends begins
 // with an HTTP request line. No CAT client of either kind begins a connection that way (a rigctl command is one letter or a backslash

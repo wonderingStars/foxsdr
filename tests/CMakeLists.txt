@@ -772,8 +772,20 @@ foreach(src ${CASCADE_TESTS})
         set_tests_properties(${name} PROPERTIES TIMEOUT 300)
     endif()
     # Every MCP tool with every argument shape, in every transmit state, at the server's own rate of calls (lane E20, mcp_tx_sweep.hpp): paced, so long.
-    if(name STREQUAL "test_engine_api_mcp_tx" OR name STREQUAL "test_engine_api_txplugin")
+    if(name STREQUAL "test_engine_api_mcp_tx")
         set_tests_properties(${name} PROPERTIES TIMEOUT 300)
+    endif()
+    # The receiver's own server moving the receiver is one of the routes both sweeps hold: the SpyServer stand-in, as a peer (tests/spy_peer.cpp).
+    if(name STREQUAL "test_engine_api_remote_tx" OR name STREQUAL "test_engine_api_txplugin")
+        target_sources(${name} PRIVATE spy_peer.cpp)
+    endif()
+    if(name STREQUAL "test_engine_api_remote_tx")
+        # section G reads the source tree: the pinned list of routes that reach a radio without a click at the window
+        target_compile_definitions(${name} PRIVATE CASCADE_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
+    endif()
+    # Every other outside route over its real transport, in every transmit state, with real waits for each answer (lane E20B, remote_tx_sweep.hpp): long.
+    if(name STREQUAL "test_engine_api_remote_tx" OR name STREQUAL "test_engine_api_txplugin")
+        set_tests_properties(${name} PROPERTIES TIMEOUT 900)
     endif()
     # For the sanitizer block at the end of this file: every test this loop
     # registers, by name.

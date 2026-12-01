@@ -33,11 +33,13 @@
 //      transmitter or the receiver (mcp_tx_sweep.hpp).
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "mcp_tx_sweep.hpp"   // first: it brings in httplib, which has to come before windows.h
+#include "mcp_tx_sweep.hpp"     // first: it brings in httplib, which has to come before windows.h
+#include "remote_tx_sweep.hpp"  // (and the sockets: lane E20B's sweep of every other outside route)
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
@@ -71,6 +73,7 @@
 #include "gui/transmit_page.hpp"
 #include "net/net_sock.hpp"
 #include "source/tx_sink.hpp"
+#include "spy_peer.hpp"
 
 namespace fs = std::filesystem;
 namespace cc = cascade::core;
@@ -186,6 +189,19 @@ struct AppWindowTestAccess {
     static void engineStopping(Engine& e) { e.api_->engineStopping(); }
     // stopControlThread's flag (set before it lets go of the key), set by hand: a pass in flight cannot key again.
     static void setStopping(Engine& e, bool on) { e.txPluginStopping_.store(on); }
+    static cascade::engine::wirec::State& wirec(Engine& e) { return e.wireC(); }
+    static void useFolder(Engine& e, const std::string& path) { e.wireCFolderForTest_ = path; }
+    // Section O sends "scan for devices" and "fetch the store's catalogue" as outside programs: with the guard out they must still reach no USB bus and no
+    // server outside this computer.
+    static void useFakeScans() {
+        Engine::testHooks_.nativeScan = [] { return std::vector<cascade::source::NativeDeviceInfo>{}; };
+        Engine::testHooks_.soapyScan = [] { return std::vector<cascade::source::SoapyDeviceInfo>{}; };
+    }
+    static void noFakeScans() {
+        Engine::testHooks_.nativeScan = nullptr;
+        Engine::testHooks_.soapyScan = nullptr;
+    }
+    static void useDeadStore(Engine& e) { e.pluginCatalogueUrl_ = "http://127.0.0.1:9/index.json"; }
 };
 }  // namespace cascade::gui
 
@@ -194,6 +210,10 @@ using Access = cascade::gui::AppWindowTestAccess;
 namespace {
 
 constexpr const char* kHooks = "testHooks=1;token=s3cret";
+const char* g_rigHooks = kHooks;   // section O hosts the engine's own servers too ("servers=1")
+// Section O's engines each keep their other-program settings (the servers, the CAT link and its serial port) in a folder of their own: an engine that started on
+// another's would open that CAT link - a REAL serial port - before the stand-in port is handed to it. "" = the test's shared folder.
+std::string g_rigFolder;
 constexpr std::uint64_t kPageGrants = FOXAPI_GRANT_VIEW | FOXAPI_GRANT_TRANSMIT | FOXAPI_GRANT_SETTINGS | FOXAPI_GRANT_TUNE;
 
 #if defined(_WIN32)
@@ -274,13 +294,14 @@ struct Rig {
     explicit Rig(bool windowed = false, bool openRadio = true) {
         cc::DiagLog::instance().resetForTest();
         g_lastRadio = nullptr;
+        if (!g_rigFolder.empty()) { Access::useFolder(eng, g_rigFolder); }
         Access::setPluginDir(&pluginDirText);
         if (windowed) {
             ui = std::make_unique<cc::PluginUi>(eng.pluginApiShared());
-            eng.configureApi(kHooks);
+            eng.configureApi(g_rigHooks);
             Access::installWindow(eng, *ui);
         } else {
-            eng.configureApi(kHooks);
+            eng.configureApi(g_rigHooks);
         }
         eng.initialise();
         eng.controlPass();
@@ -800,6 +821,130 @@ void testAssistant() {
         CHECK(r.keyed() == keyedCase);
         CHECK_EQ(r.send(testing::cmd(FOXAPI_OP_TX_CLOSE)).status(), FOXAPI_OK);
         CHECK_EQ(r.send(testing::cmd(FOXAPP_OP_WIREC_SETTING, 0.0, 0, "srv.mcp.enabled\x1F" "0")).status(), FOXAPI_OK);
+    }
+}
+
+// ---- O: no other outside program can reach a plugin's transmission either (lane E20B) -------------------------------------------------
+// remote_tx_sweep.hpp, every route over its real transport, in the two transmit states this test alone can make.
+
+void testOutsidePrograms() {
+    std::printf("  O: every other outside route while a plugin may transmit, and while it does\n");
+    g_rigHooks = "testHooks=1;token=s3cret;servers=1";
+    for (const bool keyedCase : {false, true}) {
+        const char* state = keyedCase ? "keyed by a plugin" : "armed for plugins, not keyed";
+        const fs::path folder = fs::path(g_scratch) / (keyedCase ? "outside_keyed" : "outside_armed");
+        std::error_code ec;
+        fs::remove_all(folder, ec);
+        fs::create_directories(folder, ec);
+        g_rigFolder = folder.string();
+        Access::useFakeScans();
+        Rig r;
+        Access::useDeadStore(r.eng);
+        testing::Session admin(api(), r.eng.apiHandle(), FOXAPI_SESSION_LOCAL, testing::kAllGrants);
+        CHECK(admin.ok());
+        {
+            remote_sweep::Host h;
+            h.eng = &r.eng;
+            h.plugins = &Access::core(r.eng);
+            h.wirec = &Access::wirec(r.eng);
+            h.pass = [&r] { r.frame(true); };
+            h.local = [&r, &admin](const FoxCommand& c) {
+                admin.beat();
+                const testing::Outcome o = r.send(c, &admin);
+                return o.status();
+            };
+            h.fact = [&r](const std::string& k) { return fact(*r.watch, k); };
+            h.picture = [&r] {
+                const FoxReceiverState st = r.watch->state();
+                char more[512];
+                std::snprintf(more, sizeof(more), " | rx offset=%a sql=%a rate=%a running=%d scan=%u name=%s", st.vfoOffsetHz, st.squelchDb, st.sampleRateHz,
+                              (st.flags & FOXAPI_RX_RUNNING) != 0u ? 1 : 0, static_cast<unsigned>(st.scannerState), st.deviceName);
+                return assistantPicture(r) + more;
+            };
+            h.serversIdle = [&r] {
+                (void)r.eng.servers().waitIdle(std::chrono::seconds(30));
+                r.passes(4);
+            };
+            CHECK(h.local(testing::cmd(FOXAPI_OP_RUN, 0.0, 1)) >= FOXAPI_OK);   // the receiver runs: rtl_tcp has samples to stream
+            remote_sweep::Routes routes(h);
+            routes.setUp();
+            if (keyedCase) {
+                CHECK(r.key());
+            } else {
+                CHECK(r.polled());
+                CHECK(r.grant());
+                r.press(5);
+            }
+            CHECK(r.armed());
+            r.framesFor(200);
+            CHECK(r.keyed() == keyedCase);
+            routes.sweep(state, false);
+            CHECK(r.armed());
+            CHECK(r.keyed() == keyedCase);
+        }
+        CHECK_EQ(r.send(testing::cmd(FOXAPI_OP_TX_CLOSE)).status(), FOXAPI_OK);
+    }
+    g_rigHooks = kHooks;
+    g_rigFolder.clear();
+    Access::noFakeScans();
+}
+
+// ---- P: the receiver's own server moves it while a plugin may transmit (lane E20B) ---------------------------------------------------
+// The two transmit states this test alone can make, for the path with no request to refuse (test_engine_api_remote_tx section I holds the other nine): a
+// SpyServer's synchronisation message moves the receive dial. The transmitter stays on the frequency that was asked for.
+
+void testReceiverServerMoves() {
+    std::printf("  P: the receiver's own server moves it while a plugin may transmit, and while it does\n");
+    const auto onHz = [](double a, double b) { return std::fabs(a - b) < 1.0; };
+    for (const bool keyedCase : {false, true}) {
+        std::printf("    %s\n", keyedCase ? "keyed by a plugin" : "armed for plugins, not keyed");
+        spy_peer::Peer peer;
+        CHECK(peer.start());
+        Rig r;
+        testing::Session admin(api(), r.eng.apiHandle(), FOXAPI_SESSION_LOCAL, testing::kAllGrants);
+        CHECK(admin.ok());
+        const auto local = [&r, &admin](const FoxCommand& c) {
+            admin.beat();
+            const testing::Outcome o = r.send(c, &admin);
+            return o.status();
+        };
+        const auto until = [&r](const std::function<bool()>& done) {
+            for (int i = 0; i < 600 && !done(); ++i) {
+                r.frame(true);
+                std::this_thread::sleep_for(std::chrono::milliseconds(3));
+            }
+            return done();
+        };
+        const std::string id = peer.sourceId();
+        CHECK_EQ(local(testing::cmd(FOXAPI_OP_SELECT_SOURCE, 0.0, 0, id.c_str())), FOXAPI_OK);   // the person's own choice, with a transmit radio open
+        CHECK(until([&r] { return fact(*r.watch, "radio.1.source") == "spyserver"; }));
+        CHECK(local(testing::cmd(FOXAPI_OP_RUN, 0.0, 1)) >= FOXAPI_OK);
+        CHECK_EQ(local(testing::cmd(FOXAPI_OP_SET_FREQUENCY, 145.5e6)), FOXAPI_OK);
+        CHECK(until([&r, &onHz] { return onHz(r.watch->state().tunedHz, 145.5e6); }));
+        r.framesFor(200);
+        if (keyedCase) {
+            CHECK(r.key());
+        } else {
+            CHECK(r.polled());
+            CHECK(r.grant());
+            r.press(5);
+        }
+        CHECK(r.armed());
+        r.framesFor(200);
+        CHECK(r.keyed() == keyedCase);
+        CHECK(onHz(r.radio()->centerFrequencyHz(), 145.5e6));
+        peer.serverMovesTo(static_cast<std::uint32_t>(std::llround(435.0e6 - r.watch->state().vfoOffsetHz)));
+        CHECK(until([&r, &onHz] { return onHz(r.watch->state().tunedHz, 435.0e6); }));   // the premise: the move reached the dial
+        r.framesFor(300);
+        if (!onHz(r.radio()->centerFrequencyHz(), 145.5e6) || !onHz(r.watch->state().txFrequencyHz, 145.5e6)) {
+            std::printf("    FAIL the transmitter followed the server: radio %.1f Hz, page %.1f Hz\n", r.radio()->centerFrequencyHz(), r.watch->state().txFrequencyHz);
+        }
+        CHECK(onHz(r.radio()->centerFrequencyHz(), 145.5e6));
+        CHECK(onHz(r.watch->state().txFrequencyHz, 145.5e6));
+        CHECK_EQ(fact(*r.watch, "tx.dial.held"), std::string("145500000"));
+        CHECK(r.armed());
+        CHECK(r.keyed() == keyedCase);
+        CHECK_EQ(r.send(testing::cmd(FOXAPI_OP_TX_CLOSE)).status(), FOXAPI_OK);
     }
 }
 
@@ -1598,6 +1743,8 @@ int main(int argc, char** argv) {
     testQuarantineUnkeys();
     testRefusedRetune();
     testAssistant();
+    testOutsidePrograms();
+    testReceiverServerMoves();
 
     fs::remove_all(g_scratch, ec);
     return check::finish("test_engine_api_txplugin");

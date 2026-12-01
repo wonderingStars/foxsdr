@@ -500,6 +500,9 @@ struct SessionLog {
     double scanStartHz = 144.0e6, scanStopHz = 146.0e6, scanStepHz = 12.5e3;
     bool contextWorks = true;
     bool refuseOpen = false;                       // the engine has no session to give
+    std::atomic<const char*> refusal{""};          // changeRefusal for the owner's page ("" = transmit closed); set by a test while the server runs
+    std::atomic<const char*> listenerRefusal{""};  // ...and for a listener's
+    std::atomic<int> listenerBatches{0};
     int takes = -1;                                // how many commands submit reports taken; -1: all of them
     // THE STREAMS (stage 5e): the page's spectrum and audio are read through the session. The stub answers from what a test sets.
     std::function<bool(SpectrumSnapshot&)> spectrum;   // set before the server starts; called with the cursor in io.seq
@@ -548,6 +551,11 @@ public:
         std::lock_guard<std::mutex> lk(log_->m);
         log_->batches.push_back(commands);
         return log_->takes < 0 ? static_cast<int>(commands.size()) : log_->takes;
+    }
+    const char* changeRefusal(bool listener) override { return listener ? log_->listenerRefusal : log_->refusal; }
+    int submitListener(const std::vector<cascade::core::cmd::QueuedCommand>& commands) override {
+        log_->listenerBatches.fetch_add(1);
+        return submit(commands);
     }
     int pollResults(std::vector<FoxCommandResult>*) override {
         log_->polls.fetch_add(1);
@@ -945,6 +953,27 @@ void testControlGoesToTheSession() {
         CHECK(wrongType->status == 415);
     }
     CHECK(log->batchCount() == 1);
+
+    // TRANSMIT (lane E20B): while the session says why this page may not change the receiver, a change is answered 409 with that sentence and nothing of it is
+    // handed over; a request that only changes the listening still is; and a key release in a refused request is handed on alone.
+    log->refusal = "Refused, nothing was changed: transmit is open (test)";
+    auto held = cli.Post("/api/control", "{\"centerHz\":144800000}", "application/json");
+    CHECK(static_cast<bool>(held));
+    if (held) {
+        CHECK(held->status == 409);
+        CHECK(held->body.find("transmit is open (test)") != std::string::npos);
+    }
+    CHECK(log->batchCount() == 1);
+    auto quiet = cli.Post("/api/control", "{\"volume\":0.25}", "application/json");
+    CHECK(static_cast<bool>(quiet) && quiet->status == 202);
+    CHECK(log->batchCount() == 2);
+    auto release = cli.Post("/api/control", "{\"centerHz\":144800000,\"transmitPtt\":false}", "application/json");
+    CHECK(static_cast<bool>(release) && release->status == 409);
+    CHECK(log->batchCount() == 3);
+    const std::vector<std::uint32_t> released = log->opsOf(2);
+    CHECK(released.size() == 1u && released[0] == FOXAPI_OP_TX_PTT);
+    if (released.size() == 1u) { CHECK(log->batch(2)[0].c.ival[0] == 0); }
+    CHECK(log->listenerBatches.load() == 0);
 
     server.stop();
 }

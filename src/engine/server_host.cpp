@@ -972,9 +972,12 @@ namespace {
 // no lock.
 class TableWebSession final : public cascade::net::WebSession {
 public:
-    TableWebSession(const FoxEngineApi* table, FoxSession* session, std::function<std::vector<std::uint64_t>()> bookmarkIds)
-        : t_(table), s_(session), bookmarkIds_(std::move(bookmarkIds)) {}
-    ~TableWebSession() override { t_->close_session(s_); }
+    TableWebSession(ApiHost& api, const FoxEngineApi* table, FoxSession* session, std::function<std::vector<std::uint64_t>()> bookmarkIds, std::string label)
+        : api_(api), t_(table), s_(session), bookmarkIds_(std::move(bookmarkIds)), label_(std::move(label)) {}
+    ~TableWebSession() override {
+        if (FoxSession* l = listener_.load(std::memory_order_acquire); l != nullptr) { t_->close_session(l); }
+        t_->close_session(s_);
+    }
 
     void heartbeat() override { (void)t_->heartbeat(s_); }
 
@@ -995,7 +998,31 @@ public:
         return true;
     }
 
-    int submit(const std::vector<cascade::core::cmd::QueuedCommand>& commands) override {
+    int submit(const std::vector<cascade::core::cmd::QueuedCommand>& commands) override { return submitOn(s_, commands); }
+
+    const char* changeRefusal(bool listener) override {
+        // A listener is never the transmit operator: the answer for it is the one for an outside program with no consent at all.
+        return api_.outsideRefusal(listener ? nullptr : s_);
+    }
+
+    // The listeners' own session (lane E20B), opened at the first listener's change: its profile is the tuning a listener may do, and the engine never takes
+    // it for the transmit operator's. Any thread (one lock, taken only to open it).
+    int submitListener(const std::vector<cascade::core::cmd::QueuedCommand>& commands) override {
+        FoxSession* l = listener_.load(std::memory_order_acquire);
+        if (l == nullptr) {
+            std::lock_guard<std::mutex> lk(listenerOpen_);
+            l = listener_.load(std::memory_order_acquire);
+            if (l == nullptr) {
+                std::int32_t status = FOXAPI_OK;
+                l = api_.openInternalSession(InternalKind::WebListener, label_ + ":listeners", &status);
+                if (l == nullptr) { return 0; }   // (the session limits are reached: nothing is handed over)
+                listener_.store(l, std::memory_order_release);
+            }
+        }
+        return submitOn(l, commands);
+    }
+
+    int submitOn(FoxSession* on, const std::vector<cascade::core::cmd::QueuedCommand>& commands) {
         if (commands.empty()) { return 0; }
         bool anyLong = false;
         for (const cascade::core::cmd::QueuedCommand& q : commands) { anyLong = anyLong || !q.longText.empty(); }
@@ -1010,7 +1037,7 @@ public:
             }
             std::vector<FoxSubmitResult> answers(batch.size());
             for (FoxSubmitResult& a : answers) { a.structSize = sizeof(FoxSubmitResult); }
-            taken = t_->submit(s_, batch.data(), static_cast<std::uint32_t>(batch.size()), answers.data());
+            taken = t_->submit(on, batch.data(), static_cast<std::uint32_t>(batch.size()), answers.data());
         } else {
             // A command whose text is longer than the slot (a 256-character name) goes by submit_text, one command a call, in order. The
             // batch loses its atomicity against another thread's - which only matters for a request that is not meant to be split, and a
@@ -1020,8 +1047,8 @@ public:
                 c.structSize = sizeof(FoxCommand);
                 FoxSubmitResult a{};
                 a.structSize = sizeof(FoxSubmitResult);
-                const std::int32_t n = q.longText.empty() ? t_->submit(s_, &c, 1, &a)
-                                                          : t_->submit_text(s_, &c, q.longText.data(), static_cast<std::uint32_t>(q.longText.size()), &a);
+                const std::int32_t n = q.longText.empty() ? t_->submit(on, &c, 1, &a)
+                                                          : t_->submit_text(on, &c, q.longText.data(), static_cast<std::uint32_t>(q.longText.size()), &a);
                 if (n > 0) { taken += n; }
             }
         }
@@ -1030,14 +1057,18 @@ public:
 
     int pollResults(std::vector<FoxCommandResult>* into) override {
         int total = 0;
-        for (;;) {
-            FoxCommandResult r[16];
-            for (FoxCommandResult& x : r) { x.structSize = sizeof(x); }
-            const std::int32_t n = t_->poll_results(s_, r, 16);
-            if (n <= 0) { break; }
-            total += static_cast<int>(n);
-            if (into != nullptr) { into->insert(into->end(), r, r + n); }
-            if (n < 16) { break; }
+        FoxSession* const sessions[] = {s_, listener_.load(std::memory_order_acquire)};
+        for (FoxSession* const from : sessions) {
+            if (from == nullptr) { continue; }
+            for (;;) {
+                FoxCommandResult r[16];
+                for (FoxCommandResult& x : r) { x.structSize = sizeof(x); }
+                const std::int32_t n = t_->poll_results(from, r, 16);
+                if (n <= 0) { break; }
+                total += static_cast<int>(n);
+                if (into != nullptr) { into->insert(into->end(), r, r + n); }
+                if (n < 16) { break; }
+            }
         }
         return total;
     }
@@ -1077,9 +1108,13 @@ public:
     }
 
 private:
+    ApiHost& api_;
     const FoxEngineApi* t_;
     FoxSession* s_;
     std::function<std::vector<std::uint64_t>()> bookmarkIds_;
+    std::string label_;
+    std::mutex listenerOpen_;
+    std::atomic<FoxSession*> listener_{nullptr};
     std::atomic<std::uint32_t> binHint_{2048};  // the bins the engine's last frame had: the first read of a poll is the right size
 };
 
@@ -1092,7 +1127,7 @@ std::unique_ptr<cascade::net::WebSession> openWebSession(ApiHost& api, std::func
     std::int32_t status = FOXAPI_OK;
     FoxSession* s = api.openInternalSession(InternalKind::Web, label, &status);
     if (s == nullptr) { return nullptr; }
-    return std::make_unique<TableWebSession>(table, s, std::move(bookmarkIds));
+    return std::make_unique<TableWebSession>(api, table, s, std::move(bookmarkIds), label);
 }
 
 // ---- a CAT connection's session (stage 5c) --------------------------------------------------------------------------------------------
@@ -1103,8 +1138,10 @@ namespace {
 // thread only (the server's contract), so it keeps no state and takes no lock.
 class TableCatSession final : public cascade::net::CatSession {
 public:
-    TableCatSession(const FoxEngineApi* table, FoxSession* session) : t_(table), s_(session) {}
+    TableCatSession(ApiHost& api, const FoxEngineApi* table, FoxSession* session) : api_(api), t_(table), s_(session) {}
     ~TableCatSession() override { t_->close_session(s_); }
+
+    const char* changeRefusal() override { return api_.outsideRefusal(s_); }
 
     bool readState(cascade::net::CatRadio& out) override {
         FoxReceiverState st{};
@@ -1139,6 +1176,7 @@ public:
     }
 
 private:
+    ApiHost& api_;
     const FoxEngineApi* t_;
     FoxSession* s_;
 };
@@ -1151,7 +1189,7 @@ std::unique_ptr<cascade::net::CatSession> openCatSession(ApiHost& api, const std
     std::int32_t status = FOXAPI_OK;
     FoxSession* s = api.openInternalSession(InternalKind::Cat, label, &status);
     if (s == nullptr) { return nullptr; }
-    return std::make_unique<TableCatSession>(table, s);
+    return std::make_unique<TableCatSession>(api, table, s);
 }
 
 // ---- a TCI connection's session ---------------------------------------------------------------------------------------------------------

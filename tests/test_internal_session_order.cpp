@@ -346,8 +346,10 @@ int main() {
         CHECK_EQ(api()->submit(client.s, &clientOffset, 1, nullptr), 1);
         e.submitCommand(cascade::core::cmd::makeNum(FOXAPI_OP_SET_VFO_OFFSET, 1000.0));
         e.pump();
-        std::printf("A5: local 1000, desk 2000, web 4000, CAT 3000 (CAT first in wall time) -> %.0f\n", vfoOffset(web));
-        CHECK(vfoOffset(web) == 3000.0);
+        // TRANSMIT IS OPEN HERE (a transmit radio, and the desk's consent to a remote key), so since lane E20B CAT's change is refused and the consented
+        // web page's, the last of the others, stands. The tiers' order itself is held in A5b below, with no transmitter.
+        std::printf("A5: transmit open: local 1000, desk 2000, web 4000, CAT 3000 (refused) -> %.0f\n", vfoOffset(web));
+        CHECK(vfoOffset(web) == 4000.0);
         // ...and within a session, in the order it submitted.
         CHECK_EQ(web.submitStatus(cmdNum(FOXAPI_OP_SET_VFO_OFFSET, 5000.0)), FOXAPI_OK);
         CHECK_EQ(web.submitStatus(cmdNum(FOXAPI_OP_SET_VFO_OFFSET, 6000.0)), FOXAPI_OK);
@@ -382,6 +384,27 @@ int main() {
         CHECK(e.api().txFacts().owner == 0u);
         CHECK(waitUntil(300, [&] { return !raw->running(); }));
         CHECK(e.api().offPassKeyTouches() == 0u);  // no control thread: nothing is judged
+        desk.close();
+    }
+
+    {
+        // A5b: THE TIERS' ORDER, with transmit closed (no transmitter, no consent): local queue (1000), then the desk's session (2000), then the web session
+        // (4000), then CAT (3000) - CAT's was submitted FIRST in wall time and still lands last.
+        Engine e;
+        e.initialise();
+        FrontEnd desk(e, "the desk");
+        Internal web(e, InternalKind::Web, "the web server");
+        Internal cat(e, InternalKind::Cat, "a CAT client");
+        e.pump();
+        CHECK_EQ(cat.submitStatus(cmdNum(FOXAPI_OP_SET_VFO_OFFSET, 3000.0)), FOXAPI_OK);
+        CHECK_EQ(web.submitStatus(cmdNum(FOXAPI_OP_SET_VFO_OFFSET, 4000.0)), FOXAPI_OK);
+        ApiSessionHandle client(e, FOXAPI_GRANT_VIEW | FOXAPI_GRANT_TUNE);
+        FoxCommand clientOffset = cmdNum(FOXAPI_OP_SET_VFO_OFFSET, 2000.0);
+        CHECK_EQ(api()->submit(client.s, &clientOffset, 1, nullptr), 1);
+        e.submitCommand(cascade::core::cmd::makeNum(FOXAPI_OP_SET_VFO_OFFSET, 1000.0));
+        e.pump();
+        std::printf("A5b: transmit closed: local 1000, desk 2000, web 4000, CAT 3000 (CAT first in wall time) -> %.0f\n", vfoOffset(web));
+        CHECK(vfoOffset(web) == 3000.0);
         desk.close();
     }
 

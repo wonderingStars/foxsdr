@@ -1097,6 +1097,11 @@ cascade::source::ConverterView::TunePlan Pipeline::planTune(double airHz) {
     return airView_.planTune(airHz);
 }
 
+void Pipeline::noteTuneAsking(const cascade::source::ConverterView::TunePlan& plan) {
+    std::lock_guard<std::mutex> lk(controlMutex_);
+    airView_.noteAsking(plan);
+}
+
 void Pipeline::finishTune(const cascade::source::ConverterView::TunePlan& plan, bool ok) {
     std::lock_guard<std::mutex> lk(controlMutex_);
     airView_.finishTune(plan, ok);

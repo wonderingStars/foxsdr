@@ -27,6 +27,9 @@ public:
     struct Opener {
         const FoxEngineApi* table = nullptr;
         std::function<FoxSession*()> open;
+        // TRANSMIT (lane E20B, core/tx_program_guard.hpp): why this session may not change the receiver now ("" = it may). Asked on a client's thread before a
+        // set is taken, so the program is answered "E;" or "?;". Empty (no hook) = refused.
+        std::function<const char*(FoxSession*)> changeRefusal;
     };
     CatEmulation() = default;
     ~CatEmulation() { stop(); }

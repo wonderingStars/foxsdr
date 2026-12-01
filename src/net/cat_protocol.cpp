@@ -226,6 +226,18 @@ CatHttpStart catClassifyConnectionStart(const std::string& head) {
     return maybe ? CatHttpStart::Maybe : CatHttpStart::No;
 }
 
+CatResult catRefused(CatResult r) {
+    r.hasControl = false;
+    r.control = ControlRequest{};
+    const std::string ok = rprt(kCatOk);
+    if (r.reply.size() >= ok.size() && r.reply.compare(r.reply.size() - ok.size(), ok.size(), ok) == 0) {
+        r.reply.replace(r.reply.size() - ok.size(), ok.size(), rprt(kCatErejected));
+    } else {
+        r.reply = rprt(kCatErejected);
+    }
+    return r;
+}
+
 CatResult executeCatLine(const std::string& line, const CatRadio& status) {
     const std::string text = trimmed(line);
     if (text.empty()) {

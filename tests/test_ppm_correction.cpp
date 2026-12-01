@@ -289,6 +289,77 @@ void testView() {
     CHECK(radio.corrections.back() == 1.5);
 }
 
+// A TUNE WHOSE CALL IS MADE ELSEWHERE (CF3: an SDRplay radio's worker calls the radio itself) must be remembered as ASKED FOR exactly as one made through the view
+// is (lane E20B: the transmitter follows only a receive dial that was asked for, and a radio seen on a figure nobody asked for is "moving by itself"). Without
+// the record, every tune of the person's own on such a radio would read as the radio straying. Added by the merge of E20B with CF3.
+void testViewLanePath() {
+    std::printf("  a tune made by the engine's own call (the lane) is recorded as asked for\n");
+    double from = 0.0;
+    using View = cascade::source::ConverterView;
+    {   // handed over, the radio answers, the answer is recorded
+        FakeRadio radio;
+        View view;
+        view.bind(&radio);
+        CHECK(view.lookAtCentre().onAsked);
+        const View::TunePlan plan = view.planTune(145.5e6);
+        CHECK(plan.reachable && plan.toldHz == 145.5e6 && plan.wasHz == 100.0e6);
+        view.noteAsking(plan);
+        CHECK(radio.setCenterFrequencyHz(plan.toldHz));   // (the worker: the view is not touched)
+        CHECK(view.lookAtCentre().onAsked && !view.takeStray(from));   // seen on the new figure BEFORE the answer is collected: asked for
+        view.finishTune(plan, true);
+        CHECK(view.lookAtCentre().onAsked && !view.takeStray(from));
+        CHECK(view.centreSets() == 1);
+    }
+    {   // the same through the view's own call: the two paths leave the same record
+        FakeRadio radio;
+        View view;
+        view.bind(&radio);
+        CHECK(view.lookAtCentre().onAsked);
+        CHECK(view.setCenterFrequencyHz(145.5e6));
+        CHECK(view.lookAtCentre().onAsked && !view.takeStray(from));
+        CHECK(view.centreSets() == 1);
+    }
+    {   // a radio that moved by itself BEFORE the tune is still caught on the lane path
+        FakeRadio radio;
+        View view;
+        view.bind(&radio);
+        CHECK(view.lookAtCentre().onAsked);
+        radio.centre = 433.0e6;   // nobody asked for this
+        const View::TunePlan plan = view.planTune(145.5e6);
+        view.noteAsking(plan);
+        CHECK(radio.setCenterFrequencyHz(plan.toldHz));
+        view.finishTune(plan, true);
+        CHECK(view.takeStray(from) && from == 100.0e6);
+    }
+    {   // a refused tune is still "asked for" (it may land late), and a plan made for another radio records nothing
+        FakeRadio radio, other;
+        View view;
+        view.bind(&radio);
+        CHECK(view.lookAtCentre().onAsked);
+        radio.refuse = true;
+        const View::TunePlan refused = view.planTune(145.5e6);
+        view.noteAsking(refused);
+        CHECK(!radio.setCenterFrequencyHz(refused.toldHz));
+        view.finishTune(refused, false);
+        CHECK(view.centreSets() == 0);
+        const View::TunePlan old = view.planTune(146.0e6);
+        view.bind(&other);   // a source swap before the worker's answer was collected
+        view.noteAsking(old);
+        view.finishTune(old, true);
+        CHECK(view.centreSets() == 0 && view.binds() == 2);
+        CHECK(view.lookAtCentre().onAsked && !view.takeStray(from));
+    }
+    {   // WITHOUT the record the lane path reads as the radio straying: what the record is for
+        FakeRadio radio;
+        View view;
+        view.bind(&radio);
+        CHECK(view.lookAtCentre().onAsked);
+        const View::TunePlan plan = view.planTune(145.5e6);
+        CHECK(radio.setCenterFrequencyHz(plan.toldHz));
+        CHECK(!view.lookAtCentre().onAsked);
+    }
+}
+
 cc::Pipeline::Config testConfig() {
     cc::Pipeline::Config cfg;
     cfg.sampleRateHz = 1000000.0;
@@ -518,6 +589,7 @@ int main() {
     testConversion();
     testValuesAndKeys();
     testView();
+    testViewLanePath();
     testPipeline();
     testPatchRadio();
     testRtlSdrNative();

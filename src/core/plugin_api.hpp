@@ -301,6 +301,13 @@ public:
     // applied by the pass at its next plugin phase (within one pass, 16 ms). One slot per module, newest wins: a corrector that
     // asks every second is unaffected and one that asks every frame cannot fill anything. Returns a CASCADE_TUNE_* code.
     std::int32_t queueCentreRetune(const std::string& key, double centreHz);
+
+    // TRANSMIT (lane E20B, core/tx_program_guard.hpp). The engine says, with every key drive and with the grants before a rescan, whether anything of transmit is
+    // open or armed. While it is, a plugin's change of the receiver - set_frequency and the rest, and the legacy request_tune - is answered DENIED at the call;
+    // volume, mute and a stop pass. A core no engine ever tells has no transmitter behind it and holds nothing back; the engine starts its own core refusing and
+    // asks again, live, where it applies what was queued.
+    void setOutsideChangeRefused(bool refused) { outsideRefused_.store(refused, std::memory_order_release); }
+    bool outsideChangeRefused() const { return outsideRefused_.load(std::memory_order_acquire); }
     struct CentreRetune {
         std::size_t client = 0;
         double hz = 0.0;
@@ -584,6 +591,7 @@ private:
     // thread after its flag is set (askers), read lock-free.
     std::atomic<std::uint64_t> askersSeq_{0};
     std::atomic<std::uint64_t> commandsSeq_{0};
+    std::atomic<bool> outsideRefused_{false};   // setOutsideChangeRefused
 
     mutable std::mutex settingsMutex_;
     PluginSettingsMap settings_;

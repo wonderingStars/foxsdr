@@ -24,6 +24,10 @@ struct CatEmulation::Bridge {
     const FoxEngineApi* t = nullptr;
     FoxSession* s = nullptr;
     std::mutex m;
+    std::function<const char*(FoxSession*)> changeRefusal;
+
+    // Whether a set may be taken now (transmit closed). No hook: no.
+    bool held() const { return !changeRefusal || changeRefusal(s)[0] != '\0'; }
 
     ~Bridge() {
         if (t != nullptr && s != nullptr) { t->close_session(s); }
@@ -77,6 +81,7 @@ bool CatEmulation::configure(bool enabled, const std::string& dialect, int port,
     auto b = std::make_shared<Bridge>();
     b->t = opener.table;
     b->s = session;
+    b->changeRefusal = opener.changeRefusal;
     cascade::net::RigBackend rig;
     rig.frequencyHz = [b] {
         std::lock_guard<std::mutex> lk(b->m);
@@ -84,7 +89,7 @@ bool CatEmulation::configure(bool enabled, const std::string& dialect, int port,
         return b->read(st) ? st.tunedHz : 0.0;
     };
     rig.setFrequencyHz = [b](double hz) {
-        if (!std::isfinite(hz) || hz <= 0.0) { return false; }
+        if (!std::isfinite(hz) || hz <= 0.0 || b->held()) { return false; }
         std::lock_guard<std::mutex> lk(b->m);
         // The CAT session's closed list of operations is the centre, the offset, the mode and the passband (what rigctl's F and M send). The frequency heard is the centre plus the
         // VFO offset, so the centre is moved to put the same offset on the new frequency; a frequency the receiver cannot tune is refused by the engine and the emulator answers E;.
@@ -99,6 +104,7 @@ bool CatEmulation::configure(bool enabled, const std::string& dialect, int port,
         return kModes[st.demodMode - 1u];
     };
     rig.setMode = [b](const std::string& name) {
+        if (b->held()) { return false; }
         for (std::size_t i = 0; i < 8; ++i) {
             if (name == kModes[i]) {
                 std::lock_guard<std::mutex> lk(b->m);

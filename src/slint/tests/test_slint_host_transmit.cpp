@@ -268,11 +268,56 @@ int main() {
         m = r.p.model();
         CHECK(!m.assistant_line.empty());                   // said for a hand too, armed for plugins or not
         EQ(m.armed_frequency_line, std::string());
+        // ANOTHER OUTSIDE PROGRAM SET IT (lane E20B): the page says which - a program's own name as it is, the web remote and a plugin in words
+        r.t.facts["fact.tx.assistant.hz"] = "";
+        r.t.facts["fact.tx.outside.hz"] = "435000000";
+        r.t.facts["fact.tx.outside.by"] = "CAT";
+        r.t.facts["fact.tx.plugin.armed"] = "1";
+        r.read();
+        m = r.p.model();
+        EQ(m.assistant_line, std::string("This transmit frequency was set by another program: CAT. Check it before you transmit."));
+        EQ(m.armed_frequency_line, std::string("It will transmit on 435.000000 MHz, set by another program: CAT."));
+        r.t.facts["fact.tx.outside.by"] = "web";
+        r.read();
+        EQ(r.p.model().assistant_line, std::string("This transmit frequency was set by another program: the web remote. Check it before you transmit."));
+        r.t.facts["fact.tx.outside.by"] = "remote";
+        r.read();
+        EQ(r.p.model().armed_frequency_line, std::string("It will transmit on 435.000000 MHz, set by another program: a remote session."));
+        r.t.facts["fact.tx.outside.by"] = "plugin:Satellite Tracker";
+        r.read();
+        EQ(r.p.model().assistant_line, std::string("This transmit frequency was set by another program: the plugin Satellite Tracker. Check it before you transmit."));
+        r.t.facts["fact.tx.outside.hz"] = "";
+        r.read();
+        m = r.p.model();
+        EQ(m.assistant_line, std::string());
+        EQ(m.armed_frequency_line, std::string("It will transmit on 435.000000 MHz."));
+        // THE RECEIVER'S OWN SERVER SET IT, shortly before transmit opened: named in words
+        r.t.facts["fact.tx.outside.hz"] = "435000000";
+        r.t.facts["fact.tx.outside.by"] = "radio-server";
+        r.read();
+        EQ(r.p.model().assistant_line,
+           std::string("This transmit frequency was set by another program: the receiver's own server or driver. Check it before you transmit."));
+        r.t.facts["fact.tx.outside.hz"] = "";
+        // IT MOVED WITH TRANSMIT OPEN and the transmitter stayed (lane E20B): both figures, and the page no longer says it is following
+        r.t.facts["fact.tx.dial.held"] = "435000000";
+        r.t.facts["fact.tx.dial.moved"] = "433100000";
+        r.read();
+        m = r.p.model();
+        EQ(m.assistant_line, std::string("The receiver moved on its own to 433.100000 MHz. Transmit stays on 435.000000 MHz. Type a frequency to move it."));
+        EQ(m.following_note, std::string());
+        r.t.facts["fact.tx.dial.held"] = "";
+        r.t.facts["fact.tx.dial.moved"] = "";
+        r.read();
+        m = r.p.model();
+        EQ(m.assistant_line, std::string());
+        EQ(m.following_note, std::string("following the receiver"));
     }
     {
         // no radio open: nothing to say, whatever the table holds
         Rig r;
         r.t.facts["fact.tx.assistant.hz"] = "435000000";
+        r.t.facts["fact.tx.outside.hz"] = "435000000";
+        r.t.facts["fact.tx.outside.by"] = "CAT";
         r.read();
         EQ(r.p.model().assistant_line, std::string());
     }

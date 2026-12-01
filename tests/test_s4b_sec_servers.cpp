@@ -254,6 +254,7 @@ int main() {
         eh.tune = [&](int, double hz) { std::lock_guard<std::mutex> lk(tm); tuned.push_back(hz); ++tunes; return std::string(); };
         eh.setMode = [&](int, const std::string& m) { std::lock_guard<std::mutex> lk(tm); modeSeen.push_back(m); ++modes; return std::string(); };
         eh.readStatus = [](int, cascade::net::HubStatus& st) { st.running = true; return true; };
+        eh.programRefusal = [] { return std::string(); };   // (this stand-in engine has no transmit open: without an answer the servers refuse, lane E20B)
         svc.setHooks(eh);
         Config c;
         c.rtl = true;

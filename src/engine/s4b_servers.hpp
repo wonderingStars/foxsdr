@@ -87,6 +87,10 @@ struct Hooks {
     std::function<std::string()> assistantRefusal;
     // The engine made a tune the AI assistant asked for.
     std::function<void(int radio, double hz)> assistantTuned;
+    // The same two for the other programs here (lane E20B): the WebSocket / SSE interface and rtl_tcp. Why neither may change the receiver now ("" = they may;
+    // a missing hook refuses), and the tune the engine made for one of them ("WebSocket" or "rtl_tcp"), which the TRANSMIT page names when transmit opens soon after.
+    std::function<std::string()> programRefusal;
+    std::function<void(int radio, double hz, const char* who)> outsideTuned;
     // The radio's state as the engine publishes it; false when the radio is not open.
     std::function<bool(int radio, cascade::net::HubStatus& out)> readStatus;
     // The saved bookmarks.
@@ -142,6 +146,8 @@ private:
     void applyMcp(const Config& c);
     cascade::net::ApiAuth checkApiAuth(const std::string& authorization, const std::string& client);
     void controlPass();
+    std::string programRefusalNow() const;   // the programRefusal hook's answer; the unknown refusal with no hook (m_ held)
+    bool rtlHeldSaid_ = false;               // the log has said that rtl_tcp's retunes are being refused for transmit (once per stretch)
     void releaseRtl();    // the tap off the radio, then the server stopped (m_ held)
     struct RtlTap final : cascade::core::Pipeline::IqSink {
         cascade::net::RtlTcpServer* target = nullptr;

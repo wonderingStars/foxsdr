@@ -91,6 +91,16 @@ std::string ControlHub::assistantRefusal() const {
     return assistantRefusal_;
 }
 
+void ControlHub::publishProgramRefusal(const std::string& why) {
+    std::lock_guard<std::mutex> lk(m_);
+    programRefusal_ = why;
+}
+
+std::string ControlHub::programRefusal() const {
+    std::lock_guard<std::mutex> lk(m_);
+    return programRefusal_;
+}
+
 std::optional<double> ControlHub::takeTune(HubOrigin* from) {
     std::lock_guard<std::mutex> lk(m_);
     if (from != nullptr) { *from = tuneFrom_; }

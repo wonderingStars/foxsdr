@@ -74,6 +74,13 @@ public:
     // has none and is not taken. A refusal is a result, collected below.
     virtual int submit(const std::vector<cascade::core::cmd::QueuedCommand>& commands) = 0;
 
+    // TRANSMIT (lane E20B, core/tx_program_guard.hpp): why a browser may not change the receiver now ("" = it may). The OWNER's page may not while anything of
+    // transmit is open, unless it is the transmit operator's own consented session (the desk allows remote transmit, no plugin window is armed and no other
+    // hand holds the key); a LISTENER's may not while anything of transmit is open, whatever is consented. Any thread. No default: every implementation says.
+    virtual const char* changeRefusal(bool listener) = 0;
+    // A listener's commands, handed over on a session of their own, which the engine never treats as the transmit operator's. As submit() otherwise.
+    virtual int submitListener(const std::vector<cascade::core::cmd::QueuedCommand>& commands) = 0;
+
     // Collects the results that are ready and returns how many it took (appended to `into` when given). A session that never collects them is
     // answered BUSY past 256 outstanding, so the server calls this around every request that touches the session.
     virtual int pollResults(std::vector<FoxCommandResult>* into = nullptr) = 0;
@@ -96,12 +103,14 @@ using WebSessionOpener = std::function<std::unique_ptr<WebSession>(const std::st
 enum class ControlHandOver {
     Handed,     // the request's commands are with the engine (a refusal, if any, comes back as a result)
     NoContext,  // a figure the translation needed could not be read: nothing was handed over; the caller asks the browser to try again
+    Refused,    // transmit is open (see changeRefusal): nothing was handed over but what only makes transmit safer; `why` says the sentence
 };
 
 // THE WHOLE OF ONE POST /api/control, after the strict parse and the 409 gate: collect what the engine has answered (so stale unread results
 // can never make this request BUSY), take the context the request needs, translate, submit the batch, collect again. Shared by the server's
 // route and by the tests that stand a browser in front of an engine, so the tests run the product's code. The server passes no `results` (a
 // refusal is not surfaced to the browser, as it never was); a test passes a vector to read them.
-ControlHandOver handOverControl(WebSession& session, const ControlRequest& request, std::vector<FoxCommandResult>* results = nullptr);
+ControlHandOver handOverControl(WebSession& session, const ControlRequest& request, std::vector<FoxCommandResult>* results = nullptr, bool listener = false,
+                                std::string* why = nullptr);
 
 }  // namespace cascade::net

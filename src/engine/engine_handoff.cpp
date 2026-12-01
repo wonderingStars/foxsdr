@@ -105,6 +105,28 @@ void Engine::stopHandoffServer() {
 
 bool Engine::handoffActive() const { return handoff_ && !handoff_->prefix.empty(); }
 
+std::string Engine::handoffReleaseForTest(const std::string& key) {
+    if (!handoff_) { handoff_ = std::make_shared<HandoffImpl>(); }
+    const std::shared_ptr<HandoffImpl> impl = handoff_;
+    {
+        std::lock_guard<std::mutex> lk(impl->mu);
+        if (impl->prefix.empty()) { impl->prefix = "FoxSDR-handoff-test-seam"; }   // (no server is started: the name is never made a pipe)
+        impl->reqPending = true;
+        impl->reqDone = false;
+        impl->reqKey = key;
+    }
+    pumpHandoff();
+    std::lock_guard<std::mutex> lk(impl->mu);
+    impl->reqPending = false;
+    if (!impl->reqDone) { return "unanswered"; }
+    switch (impl->reqRes.result) {
+        case ho::Release::Released: return "released";
+        case ho::Release::NotHeld: return "notheld";
+        case ho::Release::Refused: return "refused:" + impl->reqRes.code;
+        default: return "unanswered";
+    }
+}
+
 void Engine::offerHandoff(const std::string& kind, const std::string& args, double requestRateHz, int row) {
     if (!handoffActive()) { return; }
     const std::shared_ptr<HandoffImpl> impl = handoff_;
@@ -200,7 +222,13 @@ void Engine::pumpHandoff() {
             SlotScope scope(this, holderSlot);
             const bool recording = rx().iqRecorder_.recording() || rx().audioRecorder_.recording() || rx().iqStart_.pending() || rx().audioStart_.pending() ||
                                    rx().iqStartQueued_ || rx().audioStartQueued_;
-            if (recording) {
+            // TRANSMIT (lane E20B, core/tx_program_guard.hpp): another window asking is a program outside the person at THIS one. While anything of transmit is open
+            // or armed here, the radio stays: letting it go would change what, and where, a transmitter following this dial sends.
+            if (outsideChangeRefusal()[0] != '\0') {
+                res.result = ho::Release::Refused;
+                res.code = "transmit";
+                cascade::core::diagLogf("handoff: transmit is open here, so this window kept the radio another window asked for");
+            } else if (recording) {
                 res.result = ho::Release::Refused;
                 res.code = "recording";
                 cascade::core::diagLogf("handoff: another window asked for this window's radio; refused, a recording is running here");

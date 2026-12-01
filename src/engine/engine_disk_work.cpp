@@ -87,6 +87,11 @@ std::function<void()> Engine::diskHook() const {
 
 // --- THE I/Q FILE'S OPEN ---------------------------------------------------------------------------------------------------------------------
 
+// (lane E20B, Engine::watchTransmitDial: a radio, the sound card or a file on its way)
+bool Engine::sourceOpenPending() {
+    return rx().deviceOpenPending_ || (scopedSlot() == 0u && soundCardOpenPending_) || disk().iqOpenFor(scopedSlot()).pending();
+}
+
 void Engine::openIqFile(const std::string& path, const std::string& rawArgs) {
     EngineDiskWork& d = disk();
     // ONE OPEN AT A TIME: a second press while the header is still being read (the key is disabled, but a browser and a key binding are not the

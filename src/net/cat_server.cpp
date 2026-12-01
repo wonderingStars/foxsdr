@@ -522,8 +522,10 @@ void CatServer::serveClient(std::intptr_t sock, CatSession& session, int& outsta
             beat.beat("read-state");
             CatRadio radio = lastRadio;
             if (session.readState(radio) || session.readState(radio)) lastRadio = radio;
-            const CatResult result = executeCatLine(line, lastRadio);
+            CatResult result = executeCatLine(line, lastRadio);
             commands_.fetch_add(1, std::memory_order_relaxed);
+            // While transmit is open (lane E20B): asked before a set is taken, so the client is told no and not left believing it retuned. The engine asks again as it applies.
+            if (result.hasControl && session.changeRefusal()[0] != '\0') { result = catRefused(std::move(result)); }
 
             if (result.hasControl) {
                 // F is SET_CENTRE and SET_VFO_OFFSET in one batch, never SET_FREQUENCY: cat_protocol's planTune decided whether the

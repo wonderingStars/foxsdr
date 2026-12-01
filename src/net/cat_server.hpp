@@ -61,6 +61,9 @@ public:
     // Collects the results that are ready, and returns how many it took. A session that never collects them is answered BUSY past 256
     // outstanding commands, so the server calls this after every request and on every idle tick of the connection.
     virtual int pollResults() = 0;
+    // TRANSMIT (lane E20B, core/tx_program_guard.hpp): why this session may not change the receiver now; "" = it may. While it says why, a set is not handed over
+    // and is answered "RPRT -9"; reads are answered as ever. Any thread. No default: every implementation has to say.
+    virtual const char* changeRefusal() = 0;
 };
 
 // Opens the session for a new connection; `label` names it ("cat:<n>"). Null when the engine will not give one (its session limits are
