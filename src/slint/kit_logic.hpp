@@ -64,6 +64,10 @@ struct PluginRow {
     bool decoder = false, fed = false, mutes = false;
     int radio = 1;         // the radio a decoder plugin runs on (fact.plugin.<file>.radio, 1..8; 1 until the engine says otherwise) - screen stage S6, the Runs-on picker
     std::string idle;      // DECODERS detail: why it is idle, "" running
+    // THE STATUS STRIP (lane E36): the runner's reason as a number (core::DecoderIdleReason: 0 running, 1 rate mismatch, 2 create failed, 3 no audio table, 4 poll failed, 5 starting) and, for a rate
+    // mismatch, the rate the decoder needs (DECODERS value[2] and value[1]); 0 from an engine that does not send them.
+    int idleKind = 0;
+    double wantRateHz = 0.0;
     // two facts of a loaded module: the catalogue category and the titles of its own windows
     std::string category, panelTitle, instrumentTitle;
     std::vector<Preset> presets;   // the plugin's own first, then the operator's
@@ -98,6 +102,7 @@ struct KitLists {
     std::vector<StaleGrant> staleGrants;
     std::vector<SettingsSet> settings;
     std::vector<BlockedRow> blocked;
+    std::vector<double> sampleRatesHz;   // FOXAPI_LIST_SAMPLE_RATES: the rates the open radio offers (the status strip's Set key is offered only for one of them)
     std::string lastDenied, muteSubject, pluginDir, catalogueUrl, enforceError, installReport, installError;
     bool muteKeptRunning = false;
     bool txArmed = false;

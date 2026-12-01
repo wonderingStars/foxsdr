@@ -163,6 +163,8 @@ void readKitLists(TableReader& t, KitLists& c, const ReadOptions& o) {
             r.fed = (it.flags & FOXAPI_ITEM_FED) != 0u;
             r.mutes = (it.flags & FOXAPI_ITEM_MUTES) != 0u;
             r.idle = it.detail;
+            r.wantRateHz = it.value[1] > 0.0 ? it.value[1] : 0.0;
+            r.idleKind = it.value[2] >= 0.0 && it.value[2] < 16.0 ? static_cast<int>(it.value[2]) : 0;
             break;
         }
     }
@@ -210,6 +212,13 @@ void readKitLists(TableReader& t, KitLists& c, const ReadOptions& o) {
                 break;
             }
         }
+    }
+
+    c.sampleRatesHz.clear();
+    const std::int32_t rates = size(FOXAPI_LIST_SAMPLE_RATES);
+    for (std::int32_t i = 0; i < rates; ++i) {
+        if (!get(FOXAPI_LIST_SAMPLE_RATES, i)) { break; }
+        if (it.value[0] > 0.0) { c.sampleRatesHz.push_back(it.value[0]); }
     }
 
     c.muteCauses.clear();

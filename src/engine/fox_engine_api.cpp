@@ -3096,6 +3096,8 @@ int32_t ApiHostImpl::readList(const ApiSession* s, uint32_t list, uint32_t index
                 copyText(it.name, d.name.c_str());
                 copyText(it.detail, d.status.c_str());
                 it.value[0] = static_cast<double>(d.radio);   // multi-radio stage 6: the radio the plugin runs on
+                it.value[1] = d.wantRateHz;                   // lane E36: the rate it needs, for a rate mismatch (0 otherwise)
+                it.value[2] = static_cast<double>(d.idleKind);   // lane E36: the runner's reason as a number (0 running)
                 if (d.running) { it.flags |= FOXAPI_ITEM_ACTIVE; }
                 if (d.fed) { it.flags |= FOXAPI_ITEM_FED; }
                 if (d.mutes) { it.flags |= FOXAPI_ITEM_MUTES; }  // 0.3 (8.7)

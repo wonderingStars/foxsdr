@@ -88,6 +88,7 @@ set(FOXSDR_LOGIC_TEST_ARGS_test_slint_house_rules "${FOXSDR_SLINT_UI_DIR}")
 set(FOXSDR_LOGIC_TEST_ARGS_test_slint_hc_palette "${FOXSDR_SLINT_UI_DIR}")
 set(FOXSDR_LOGIC_TEST_ARGS_test_slint_themes_four "${FOXSDR_SLINT_UI_DIR}")
 set(FOXSDR_LOGIC_TEST_ARGS_test_slint_tour_scan "${FOXSDR_SLINT_UI_DIR}")
+set(FOXSDR_LOGIC_TEST_ARGS_test_slint_host_strip "${FOXSDR_SLINT_UI_DIR}")   # lane E36: the page kinds the publisher builds are read from ../kit_publish.cpp beside the ui folder
 
 file(GLOB _foxsdr_slint_test_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/test_slint_*.cpp")
 foreach(src ${_foxsdr_slint_test_sources})
@@ -230,6 +231,10 @@ foreach(src ${_foxsdr_slint_test_sources})
             # The PATCH page's Spectrum and Map faces (docs/multi-radio-records/patch-faces.md): ../patch_faces.cpp over the compositor it projects through, the kit's fitView and the receiver's painters
             # (host_logic.cpp, already in the list). patch_logic.hpp is quoted for its types only; no engine, no Slint.
             list(APPEND _extra "${CMAKE_CURRENT_SOURCE_DIR}/../patch_faces.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../map_compositor.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../kit_logic.cpp")
+        endif()
+        if(unit STREQUAL "strip")
+            # THE PLUGIN STATUS STRIP (lane E36): ../strip_logic.cpp (found above) over the kit's row and list reader.
+            list(APPEND _extra "${CMAKE_CURRENT_SOURCE_DIR}/../kit_logic.cpp")
         endif()
         if(unit STREQUAL "perf3d")
             # the frame time of every 3D view (docs 6.64) runs every view's painter

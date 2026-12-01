@@ -916,7 +916,11 @@ void Engine::buildRadioLists(ApiListBlock& b) {
             d.fed = d.running && radioRunning &&
                     std::find(feedingKeysForLists().begin(), feedingKeysForLists().end(), p.key) != feedingKeysForLists().end();
             for (const cascade::core::DecoderStatus& st : status) {
-                if (st.key == p.key && st.reason != cascade::core::DecoderIdleReason::Running) { d.status = st.detail.empty() ? idleWord(st.reason) : st.detail; }
+                if (st.key == p.key && st.reason != cascade::core::DecoderIdleReason::Running) {
+                    d.status = st.detail.empty() ? idleWord(st.reason) : st.detail;
+                    d.idleKind = static_cast<std::uint32_t>(st.reason);
+                    d.wantRateHz = st.reason == cascade::core::DecoderIdleReason::RateMismatch ? st.wantRateHz : 0.0;
+                }
             }
             if (!p.loaded) { d.status = p.status; }
             rl.decoders.push_back(std::move(d));
@@ -952,6 +956,8 @@ void Engine::buildApiLists03(ApiListBlock& b) {
             for (const cascade::core::DecoderStatus& st : status) {
                 if (st.key == p.key && st.reason != cascade::core::DecoderIdleReason::Running) {
                     d.status = st.detail.empty() ? idleWord(st.reason) : st.detail;
+                    d.idleKind = static_cast<std::uint32_t>(st.reason);   // lane E36: the number and the wanted rate ride DECODERS value[2] / value[1]
+                    d.wantRateHz = st.reason == cascade::core::DecoderIdleReason::RateMismatch ? st.wantRateHz : 0.0;
                 }
             }
             if (!p.loaded) { d.status = p.status; }

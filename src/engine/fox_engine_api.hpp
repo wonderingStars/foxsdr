@@ -309,6 +309,10 @@ struct ApiListBlock {
         bool fed = false;
         bool mutes = false;          // API 0.3 8.7: "mute audio while running" is on
         std::uint32_t radio = 1;     // the radio the plugin runs on (DECODERS value[0])
+        // THE STATUS STRIP (lane E36): why the runner is not feeding it as a number (core::DecoderIdleReason: 0 running, 1 rate mismatch, 2 create failed, 3 no audio table, 4 poll failed, 5 starting) and, for a rate
+        // mismatch, the rate the decoder needs. DECODERS value[2] and value[1]; the window offers "Set the radio to <rate>" from them and never parses the sentence.
+        std::uint32_t idleKind = 0;
+        double wantRateHz = 0.0;
     };
     std::vector<Decoder> decoders;
     // THE FOUR LISTS THAT DESCRIBE ONE RADIO, for radios 2 to 8 (multi-radio stage 6; read_radio_list): index n-1 is radio n's; radio 1's are the fields above. `present` is
