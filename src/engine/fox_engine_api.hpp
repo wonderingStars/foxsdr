@@ -569,6 +569,7 @@ struct ApiLiveBlock {
         int kind = 0;                // 1 squelch, 2 speaker output, 3 channel level, 4 decoder face, 5 speaker output error
         double v0 = 0.0, v1 = 0.0;
         bool open = false;           // kind 1: the gate is open
+        bool priv = false;           // kind 4: `detail` is a private plugin's line (CASCADE_FLAG_PRIVATE_DATA): blank for a REMOTE session
         std::string name, detail;
     };
     std::vector<Entry> entries;

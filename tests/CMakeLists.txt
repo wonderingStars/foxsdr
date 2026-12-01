@@ -983,6 +983,25 @@ if(TARGET test_engine_api_settings_follow)
         FIXTURE_FOLLOW_OLD="$<TARGET_FILE:settings_follow_fixture_old>"
         FIXTURE_FOLLOW_NEW="$<TARGET_FILE:settings_follow_fixture_new>")
 endif()
+# THE PAGER PROBE (lane E32, the patch's Table part): a decoder that says a line every tenth of a second, built twice - one with CASCADE_FLAG_PRIVATE_DATA, as the pager plugins have it, and one
+# without - so test_engine_api_patch_table can follow where a running patch's decoder text goes.
+foreach(_pp IN ITEMS private open)
+    add_library(pager_probe_fixture_${_pp} MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/pager_probe_plugin.cpp")
+    target_include_directories(pager_probe_fixture_${_pp} PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+    if(_pp STREQUAL "private")
+        target_compile_definitions(pager_probe_fixture_${_pp} PRIVATE PAGER_PROBE_PRIVATE)
+    endif()
+    set_target_properties(pager_probe_fixture_${_pp} PROPERTIES
+        PREFIX ""
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_pager/$<CONFIG>"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_pager/$<CONFIG>")
+endforeach()
+if(TARGET test_engine_api_patch_table)
+    add_dependencies(test_engine_api_patch_table pager_probe_fixture_private pager_probe_fixture_open)
+    target_compile_definitions(test_engine_api_patch_table PRIVATE
+        FIXTURE_PAGER_PRIVATE="$<TARGET_FILE:pager_probe_fixture_private>"
+        FIXTURE_PAGER_OPEN="$<TARGET_FILE:pager_probe_fixture_open>")
+endif()
 # THE GROUP-9 FIXTURE (window port group 9, API 0.3 section 8.8): a third real module that is NOT a
 # decoder - an in-chain audio processor with two command keys and a descriptor of its own (a version,
 # an author, a licence) - for the tests of the fitted-modules window's reads (test_engine_api_03 group

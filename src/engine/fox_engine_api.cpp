@@ -3295,7 +3295,8 @@ int32_t ApiHostImpl::readList(const ApiSession* s, uint32_t list, uint32_t index
                 const auto& e = lv->entries[index];
                 it.id = e.node;
                 copyText(it.name, e.name.c_str());
-                copyText(it.detail, e.detail.c_str());
+                // A private plugin's newest line (a decoder's face) is blank for a REMOTE session, as its DECODER_LINES rows are.
+                if (!(e.priv && (s->flags & FOXAPI_SESSION_REMOTE) != 0u)) { copyText(it.detail, e.detail.c_str()); }
                 it.value[0] = e.v0;
                 it.value[1] = e.v1;
                 it.value[2] = static_cast<double>(e.kind);

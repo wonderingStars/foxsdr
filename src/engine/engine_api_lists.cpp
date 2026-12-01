@@ -2061,6 +2061,7 @@ void Engine::refreshPatchLive() {
             e.detail = *static_cast<const std::string*>(r.ref);
         } else if (r.kind == 4 && r.ref != nullptr) {
             e.detail = static_cast<const PatchDecoderFace*>(r.ref)->last;
+            e.priv = static_cast<const PatchDecoderFace*>(r.ref)->privateData;
         } else if (r.kind == 6) {
             e.name = static_cast<const PatchImage*>(r.ref)->caption;
         }

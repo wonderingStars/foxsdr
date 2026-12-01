@@ -5132,6 +5132,7 @@ void Engine::rebuildPatchCatalogue() {
             info.feed = cascade::core::patch::PortType::Audio;
             info.requiredRateHz = static_cast<double>(p.decoder->requiredRateHz);
             info.tracks = p.trackSource != nullptr;   // it can put targets on a map
+            info.privateData = (p.capabilities & CASCADE_FLAG_PRIVATE_DATA) != 0u;   // its lines and its face are marked
             patchCatalogue_.push_back(info);
             cascade::core::patch::PluginApis a;
             a.audio = p.decoder;
@@ -5144,6 +5145,7 @@ void Engine::rebuildPatchCatalogue() {
             info.feed = cascade::core::patch::PortType::Iq;
             info.requiredRateHz = p.iqDecoder->requiredRateHz;
             info.tracks = p.trackSource != nullptr;   // it can put targets on a map
+            info.privateData = (p.capabilities & CASCADE_FLAG_PRIVATE_DATA) != 0u;   // its lines and its face are marked
             patchCatalogue_.push_back(info);
             cascade::core::patch::PluginApis a;
             a.iq = p.iqDecoder;
@@ -5161,6 +5163,7 @@ void Engine::rebuildPatchCatalogue() {
             info.requiredRateHz = p.imageDecoder->requiredRateHz;
             info.image = true;
             info.tracks = p.trackSource != nullptr;   // it can put targets on a map
+            info.privateData = (p.capabilities & CASCADE_FLAG_PRIVATE_DATA) != 0u;   // its lines and its face are marked
             patchCatalogue_.push_back(info);
             cascade::core::patch::PluginApis a;
             a.image = p.imageDecoder;
@@ -6451,6 +6454,7 @@ void Engine::pumpDecoderOutput() {
         {
             PatchDecoderFace& face = patchDecoderFaces_[pl.node];
             face.last = pl.text;
+            face.privateData = pl.privateData;   // set with the line it describes
             ++face.lines;
         }
         if (patchFirstLineLogged_.insert(pl.node).second) {
@@ -6468,6 +6472,9 @@ void Engine::pumpDecoderOutput() {
         if (!patchDecoderIsShown(pl.node)) { continue; }
         cascade::core::DecodedLine l;
         l.node = pl.node;   // (API 0.3 8.12: DECODER_LINES value[0] - which patch decoder said it)
+        // A PRIVATE PLUGIN'S LINE IS MARKED HERE TOO. It carries the NODE's name, so the loop above (which asks by the plugin's name) never saw it: until this
+        // mark was added, a pager decoder on the patch reached the web page, a remote session and the copied diagnostics.
+        l.privateData = pl.privateData;
         l.plugin = std::move(pl.source);
         l.text = std::move(pl.text);
         appendDecoderLine(std::move(l));

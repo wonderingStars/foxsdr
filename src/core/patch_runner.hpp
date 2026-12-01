@@ -155,6 +155,7 @@ struct RunningDecoder {
     NodeId channel = kNoNode;
     DecoderSource source = DecoderSource::Radio;
     std::string name;                     // the node's name, which tags its text
+    bool privateData = false;             // the plugin's CASCADE_FLAG_PRIVATE_DATA, which tags its text too (the node's name says nothing about the plugin)
     const CascadeDecoderApi* audioApi = nullptr;
     const CascadeIqDecoderApi* iqApi = nullptr;
     const CascadeImageDecoderApi* imageApi = nullptr;
@@ -208,6 +209,7 @@ struct PatchLine {
     NodeId node = kNoNode;
     std::string source;
     std::string text;
+    bool privateData = false;   // see DecoderInfo::privateData
 };
 
 // Everything the DSP thread needs to run a patch. Built complete on the GUI
@@ -303,6 +305,7 @@ inline void buildDecoders(StripSet& set, const Plan& plan, const Graph& g,
         d->source = dp.source;
         const Node* n = g.find(dp.node);
         d->name = (n != nullptr && !n->name.empty()) ? n->name : catalogue[dp.plugin].name;
+        d->privateData = catalogue[dp.plugin].privateData;
         d->slot = slot;
 
         if (dp.source != DecoderSource::Radio) {
@@ -1224,7 +1227,7 @@ private:
             ++droppedLines_;
             return;
         }
-        lines_.push_back(PatchLine{d.node, d.name, d.partial});
+        lines_.push_back(PatchLine{d.node, d.name, d.partial, d.privateData});
     }
 
 public:

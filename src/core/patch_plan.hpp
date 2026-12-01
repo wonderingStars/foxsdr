@@ -125,6 +125,9 @@ struct DecoderInfo {
     // Whether the module ALSO has a track source (CASCADE_CAP_TRACK_SOURCE) -
     // aircraft, ships, stations it can put on a Map part (0.99.18).
     bool tracks = false;
+    // The module sets CASCADE_FLAG_PRIVATE_DATA: what this part says is marked private from the moment it is built, so the web page, a remote
+    // session and the copied diagnostics leave it out (docs/PLUGIN-API.md "Private data").
+    bool privateData = false;
 };
 
 inline constexpr const char* kImageKeySuffix = "#image";
