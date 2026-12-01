@@ -1,0 +1,31 @@
+#! frames=1500 view=patch size=1500x900 patchdoc=patch-faces.patch config=patch-keeps-running.json FOXSDR_SLINT_PATCH_RUN=1 logcontains=patch:_STOP_-_every_patch_radio_closes
+# patch-keeps-running (lane E38): a RUNNING PATCH SURVIVES ANOTHER PAGE BEING SHOWN, in the real window. The seeded patch is a signal-generator radio with spectrum parts (patch-faces.patch);
+# the settings give volume 0 and the generator, and no sound is made (the patch has no speaker). THE OWNER'S CASE (1 Dec 2026, 18:08:51): he looked at another page and "patch: view closed
+# while running - every patch radio closes" stopped his patch, with nothing to say so. Now: it runs on, the status bar's first chip says PATCH RUNNING and opens the patch page, and the bar's
+# "Stop patch" key stops it from anywhere. (`state workspace.chips` lists the radios the status bar has a chip for; -1 is the patch chip.)
+10 state count.patchNodes == 6
++1 click "START"
++40 state patchRunning == 1
++1 state workspace.chips == ""
++1 shot "patch-keeps-running-1-on-the-patch-page.png"
+# ANOTHER PAGE IS SHOWN: the patch runs on, the chip and the key are there
++1 click "RECEIVER"
++40 state patchRunning == 1
+state workspace.chips == "-1"
+expect "Stop patch" enabled equals "true"
++1 shot "patch-keeps-running-2-the-receiver-page.png"
+# ...and stays running for a while (a patch stopped by looking away would have stopped at once; a stop that came late shows here)
++60 state patchRunning == 1
+state patchface.s0.live == 1
+# THE CHIP OPENS THE PATCH PAGE
++1 click "PATCH RUNNING Signal generator, Click to open the patch page."
++30 state patchRunning == 1
+state workspace.chips == ""
++1 shot "patch-keeps-running-3-back-on-the-patch-page.png"
+# AND AWAY AGAIN, THEN STOP FROM THERE
++1 click "RECEIVER"
++30 state patchRunning == 1
++1 click "Stop patch"
++40 state patchRunning == 0
+state workspace.chips == ""
++1 shot "patch-keeps-running-4-stopped.png"

@@ -386,7 +386,9 @@ std::vector<Command> opLook(std::uint32_t sourceFlags) {
     if ((sourceFlags & FOXAPI_SRC_SCAN_PENDING) != 0u) { return {}; }
     return {make(cmd::make(FOXAPP_OP_PATCH_LOOK_FOR_RADIOS)), make(cmd::make(FOXAPI_OP_SCAN_DEVICES)), make(cmd::make(FOXAPP_OP_PATCH_LIST_RECORDINGS))};
 }
-Command opViewShown(bool shown) { return make(cmd::makeInt(FOXAPP_OP_SET_PATCH_PAGE_OPEN, shown ? 1 : 0)); }
+// ival[1] = 1 (lane E38): this window shows a running patch wherever the person is (a status-bar chip that opens the page, and a Stop on it), so the engine may keep the patch running when
+// the view is left. A window that says 0 (or nothing) gets the old rule: leaving the view stops the patch.
+Command opViewShown(bool shown) { return make(cmd::makeInt(FOXAPP_OP_SET_PATCH_PAGE_OPEN, shown ? 1 : 0, 1)); }
 
 std::vector<PictureWant> picturesWanted(const pc::Graph& draft, const std::vector<LiveRow>& live, const std::map<pc::NodeId, std::uint64_t>& held) {
     std::vector<PictureWant> out;
@@ -1505,10 +1507,10 @@ FaceModel PatchPage::faceOf(const pc::Node& n) const {
                 f.have_picture = true;
                 f.picture_id = held->second;
             }
-            break;
-        }
             // A DECODER WHOSE PLUGIN IS NOT FITTED SAYS WHICH IT NEEDS ON ITS OWN FACE, so it is read without selecting the part (lane E38); rust, as a fault.
             if (const std::string need = neededPluginName(n); !need.empty()) { f.lines.push_back({cc::formatText(tr("This decoder needs the plugin \"%s\", which is not fitted."), need.c_str()), 4}); }
+            break;
+        }
     }
     return f;
 }
@@ -1707,14 +1709,14 @@ InspectorModel PatchPage::inspectorModel() const {
                     break;
                 }
             }
-            // Two whole sentences, not a phrase dropped into "%s input.".
-            d.feed_note = feed == pc::PortType::Iq ? tr("I/Q - wire it from a channel, or from the radio for the whole band input.") : tr("Audio - wire it from a demodulator input.");
             // A DECODER WHOSE PLUGIN IS NOT FITTED SAYS WHICH IT NEEDS, BY NAME (lane E38). The patch still runs where it can; this node is the one that cannot, and the store's own route to the plugin is one key away.
             if (const std::string need = neededPluginName(n); !need.empty()) {
                 if (!n.pluginName.empty()) { d.plugin_label = need; }   // (a node with no recorded name shows the file it names, as ever)
                 d.needs_note = cc::formatText(tr("This decoder needs the plugin \"%s\", which is not fitted."), need.c_str());
                 d.needs_key = tr("Get it in the plugin store");
             }
+            // Two whole sentences, not a phrase dropped into "%s input.".
+            d.feed_note = feed == pc::PortType::Iq ? tr("I/Q - wire it from a channel, or from the radio for the whole band input.") : tr("Audio - wire it from a demodulator input.");
             // What the plan will actually hand it. A number, so amber.
             for (const pc::DecoderPlan& dp : lists_.plan.decoders) {
                 if (dp.node != n.id) { continue; }
@@ -1923,8 +1925,6 @@ void PatchPage::inspectorRate(int index) {
     draft_.dirty = true;
 }
 
-void PatchPage::inspectorPlugin(int index) {
-    pc::Node* n = selectedNode();
 // The name of the plugin a Decoder node needs when the engine has none fitted for it ("" when it is fitted, or no plugin was ever chosen): the name the node recorded, else its file's name up to the version.
 std::string PatchPage::neededPluginName(const pc::Node& n) const {
     if (n.kind != pc::NodeKind::Decoder || n.plugin.empty()) { return std::string(); }
@@ -1932,12 +1932,23 @@ std::string PatchPage::neededPluginName(const pc::Node& n) const {
     std::string suffix;
     return !n.pluginName.empty() ? n.pluginName : pc::detail::stemOfFile(pc::detail::stripImageSuffix(n.plugin, suffix));
 }
+// THE RADIOS A RUNNING PATCH HAS OPEN, by the labels the page shows for them (the status-bar chip names them).
+std::vector<std::string> PatchPage::runningRadioLabels() const {
+    std::vector<std::string> out;
+    for (const pc::Node& n : draft_.graph().nodes()) {
+        if (n.kind != pc::NodeKind::Radio || !n.on || n.device.empty()) { continue; }
+        out.push_back(pc::deviceLabelFor(lists_.devices, n.device));
+    }
+    return out;
+}
 
 std::string PatchPage::selectedNeededPlugin() const {
     const pc::Node* sel = selectedNode();
     return sel == nullptr ? std::string() : neededPluginName(*sel);
 }
 
+void PatchPage::inspectorPlugin(int index) {
+    pc::Node* n = selectedNode();
     if (n == nullptr || n->kind != pc::NodeKind::Decoder || index < 0) { return; }
     const std::vector<SelectItem> items = pluginItemsOf(*n, lists_);
     if (static_cast<std::size_t>(index) >= items.size()) { return; }

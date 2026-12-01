@@ -2331,6 +2331,10 @@ private:
     // engine nobody has told must behave as the first frame of one that is
     // showing it.
     bool patchPageOpen_ = true;
+    // THE WINDOW SHOWS A RUNNING PATCH WHEREVER THE PERSON IS (lane E38; FOXAPP_OP_SET_PATCH_PAGE_OPEN ival[1] = 1): a status-bar chip that opens the patch page and a Stop. For such a window a
+    // running patch is NOT stopped when the view is left; it stops at STOP, at the receiver's choice of a radio the patch holds (the person is asked), or at quit. False for a window that says
+    // nothing (the classic window, a remote client): leaving the view stops the patch, as ever.
+    bool patchKeepRunning_ = false;
     // THE PATCH'S OWN TRANSPORT (0.99.18). Opening the page no longer starts
     // anything: START on the page opens the radios that are switched on and
     // takes the receiver's radio; STOP or ALL OFF closes them and gives it
@@ -2392,14 +2396,14 @@ private:
     std::shared_ptr<const ApiImageSet> apiImages_;
     // GUI thread: rebuilds the two lists above from pluginHost_.
     void rebuildPatchCatalogue();
-    // True when the node's Text output reaches a Text sink - the only way
-    // its lines are shown in the Decoder output window.
-    bool patchDecoderIsShown(cascade::core::patch::NodeId node) const;
-
     // A DECODER COMPONENT FOLLOWS ITS PLUGIN'S CATALOGUE ID (lane E38, core/patch_plugin_follow.hpp): every pass that runs the patch step, before the plan is compiled, each Decoder node is
     // settled against the loaded modules - a file that an update removed is replaced by the same plugin's file, a plugin that is not fitted is said once. Changes patchGraph_ (a version of its own).
     void followPatchPlugins();
     std::set<std::string> patchNeedLogged_;   // "node|key" of the decoders already said to need a plugin that is not fitted (said once, until it is fitted or the node changes)
+    // True when the node's Text output reaches a Text sink - the only way
+    // its lines are shown in the Decoder output window.
+    bool patchDecoderIsShown(cascade::core::patch::NodeId node) const;
+
     // --- the patch's own radios (0.99.17, app_window_patch_radios.cpp) --------
     // UP TO FIVE, EACH ITS OWN DEVICE. Every Radio node with a device chosen
     // runs a core::patch::PatchRadio while the page is open: its own device

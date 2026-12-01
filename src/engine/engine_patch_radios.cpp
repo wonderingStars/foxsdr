@@ -1157,7 +1157,14 @@ void Engine::compilePatchPlan() {
 void Engine::pumpPatch() {
     patchHandBackWhenFree();
     syncPatchGraphVersion();
-    if (!patchPageOpen_) {
+    // A RUNNING PATCH IS KEPT WHEN THE VIEW IS LEFT (lane E38), for a window that said it shows one wherever the person is (patchKeepRunning_): the step below goes on while the patch runs, the
+    // page showing or not - the catalogue, the radios, the plan and the sets - so a plugin update, a STOP or a radio's fault is handled as ever. The close rule below is for a patch that is
+    // not running (or a window that did not say). WHY IT WAS EVER STOPPED: "a patch still playing from a window you have closed is a receiver whose controls you cannot find"; the window's
+    // status-bar chip (PATCH RUNNING, with a Stop) is the way to find them, and the receiver's radio stays lent to the patch exactly as it was (patchMainKeep_).
+    const bool keptRunning = !patchPageOpen_ && patchKeepRunning_ && patchRunning_;
+    // A STOP FROM ANOTHER PAGE (the chip's key): the patch was kept, now it is not running - the stop is applied by its own path, so the log says STOP, not "view closed".
+    if (!patchPageOpen_ && patchKeepRunning_ && !patchRunning_ && patchWasRunning_) { patchApplyRunning(); }
+    if (!patchPageOpen_ && !keptRunning) {
         patchLedgerRefusal_.clear();   // nothing is judged while the page is closed
         // CLOSING THE PAGE STOPS THE PATCH. The page took the radios over when it opened, so handing them back when
         // it closes is the only symmetric answer - and a patch still playing from a window you have closed is a
@@ -1185,6 +1192,8 @@ void Engine::pumpPatch() {
     // The installed decoder plugins, fresh each pass: a plugin installed from the store a moment ago is a part now,
     // and one the user just stopped is not.
     rebuildPatchCatalogue();
+    // THE DECODERS' PLUGINS, by catalogue id (lane E38), before anything is compiled from the graph.
+    followPatchPlugins();
     // START AND STOP TAKE EFFECT HERE, before the radios are reconciled: stopping closes every patch radio,
     // finalises every file and gives the receiver its radio back; either way the receiver's decoders follow (they
     // stand down while the patch runs - see refreshPluginRunner).
@@ -1192,8 +1201,6 @@ void Engine::pumpPatch() {
     // The patch's own radios: taken, opened, closed and retuned to match the nodes, before anything is compiled.
     patchReconcile();
     // ONE COMPILE A PASS, so the marks, the lists and the inspector's words are the same answer.
-    // THE DECODERS' PLUGINS, by catalogue id (lane E38), before anything is compiled from the graph.
-    followPatchPlugins();
     compilePatchPlan();
     // THE SETS GO TO THE READER THREADS, built here because building them is allocation (a filter per channel, a
     // resampler, a second of ring and, since 0.99.15, create() on every plugin decoder in it): rebuilt ONLY when

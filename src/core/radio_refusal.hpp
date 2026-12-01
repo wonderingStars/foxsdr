@@ -29,6 +29,7 @@ enum : int {
     kHolderReceiver = 1,      // applied[1]: the radio's number, from 1 ("Radio 2")
     kHolderPatchPart = 2,     // applied[1]: the Radio part's number (the patch node's id, the same number DeviceHolder::describe() gives: "patch radio 3")
     kHolderTransmitter = 3,   // applied[1]: 0
+    kHolderPatchRunning = 4,  // applied[1]: the Radio part's number, as kHolderPatchPart - but the patch is RUNNING and a window that shows it wherever the person is is asking (lane E38): the window asks "stop the patch?"
 };
 
 // HOW A RADIO PART IS NAMED TO A PERSON. The Patch page shows a part by its CAPTION (Node::name, "Radio" when it was added; the Name box of either window renames it; two Radio parts may carry the same
@@ -47,6 +48,8 @@ inline std::string sourceSentence(int holderKind, int number, const std::string&
         case kHolderPatchPart:
             return formatText(i18n::tr("This radio is set as the radio of the part \"%s\" on the Patch page. Change or remove that part, or start the patch to use the radio there."),
                               partCaptionFor(partCaption).c_str());
+        case kHolderPatchRunning:
+            return formatText(i18n::tr("This radio is in use by the part \"%s\" of the running patch. Stop the patch to use it here."), partCaptionFor(partCaption).c_str());
         case kHolderReceiver:
             return formatText(i18n::tr("This radio is in use by Radio %d. Choose another radio there first."), number);
         case kHolderTransmitter:

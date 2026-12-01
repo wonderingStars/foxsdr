@@ -742,6 +742,8 @@ void opsAreTheWindows() {
     CHECK(c.valid && fc(c).op == 0x8421u && fc(c).ival[0] == 1);
     c = opViewShown(false);
     CHECK(c.valid && fc(c).op == 0x8421u && fc(c).ival[0] == 0);
+    // THIS WINDOW SHOWS A RUNNING PATCH WHEREVER THE PERSON IS (lane E38): both words say so, so the engine keeps the patch when the view is left
+    CHECK(fc(opViewShown(true)).ival[1] == 1 && fc(opViewShown(false)).ival[1] == 1);
     // a picture: whole when width * height * bytes-per-pixel is the bytes got
     CHECK(pictureWhole(CASCADE_IMAGE_RGB24, 10, 4, 120));
     CHECK(!pictureWhole(CASCADE_IMAGE_RGB24, 10, 4, 119));
@@ -3746,8 +3748,6 @@ void theChannelDemodSinkAndMapInspectors() {
     EQ(m.gate_text, std::string("-70 dB"));
     EQ(m.gate_word, std::string("open"));
 
-    // MAP
-    f.select(mapn);
     // DECODER (lane E38): fitted, it says nothing; a plugin that is not fitted is named, with the key to the store
     f.select(adsb);
     m = f.page.inspectorModel();
@@ -3770,6 +3770,8 @@ void theChannelDemodSinkAndMapInspectors() {
     EQ(f.page.inspectorModel().decoder.needs_note, std::string(""));
     EQ(lineTexts(nodeOf(f.page.canvasModel(), adsb).face.lines), std::string(""));
 
+    // MAP
+    f.select(mapn);
     m = f.page.inspectorModel();
     EQ(m.map_wired, std::string("1 of 5 inputs wired"));
     EQ(m.map_sources.size(), std::size_t{1});

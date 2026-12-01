@@ -386,6 +386,12 @@ std::string Engine::airbandBlockText() const {
 int Engine::airbandStart() {
     airbandStartPending_ = false;
     std::vector<AirbandRow> rows;
+    // A PATCH THAT RUNS HAS THE RECEIVER'S RADIO, and a window that shows it wherever the person is does not stop it on a change of page (lane E38). LISTEN used to close the patch view, which stopped
+    // the patch; now it says so and starts nothing - the person stops the patch from the status bar, or LISTENs after.
+    if (patchRunning_ && patchKeepRunning_) {
+        airbandNote_ = tr("The patch is running and has the radio. Stop the patch (the Stop patch key in the status bar), then listen.");
+        return 0;
+    }
     const std::vector<cc::MonitorChannel> want = airbandWanted(&rows);
     if (want.empty()) {
         airbandNote_ = tr("Tick at least one AM or NFM frequency to listen to.");

@@ -145,6 +145,47 @@ void testThePopup() {
     }
 }
 
+// D  THE RUNNING-PATCH QUESTION (lane E38): the engine answers kHolderPatchRunning when the patch is RUNNING and the window shows a running patch wherever the person is. The window ASKS, in
+//    one sentence with two keys: "Stop the patch" is the window's own STOP and nothing else; "Keep it running" only puts the sheet away. Never raised for a window with no STOP of its own,
+//    never for the stopped-patch refusal's popup, and the two never mix.
+void testTheRunningPatchQuestion() {
+    int part = -1;
+    CHECK(rf::isPatchRunningRefusal(answer(FOXAPI_OP_SELECT_SOURCE, FOXAPI_BUSY, 1, rf::kHolderPatchRunning, 4), part) && part == 4);
+    CHECK(!rf::isPatchPartRefusal(answer(FOXAPI_OP_SELECT_SOURCE, FOXAPI_BUSY, 1, rf::kHolderPatchRunning, 4), part));   // the old popup's test does not take it
+    CHECK(!rf::isPatchRunningRefusal(answer(FOXAPI_OP_SELECT_SOURCE, FOXAPI_BUSY, 1, rf::kHolderPatchPart, 4), part));
+    CHECK(!rf::isPatchRunningRefusal(answer(FOXAPI_OP_SELECT_SOURCE, FOXAPI_OK, 1, rf::kHolderPatchRunning, 4), part));
+    const rf::Popup p = rf::popupForRunning("B200", "Aerial");
+    CHECK_EQ(p.text, std::string("The running patch is using B200 (the part \"Aerial\"). Stop the patch to use it here?"));
+    CHECK_EQ(p.goLabel, std::string("Stop the patch"));
+    CHECK_EQ(p.stayLabel, std::string("Keep it running"));
+    CHECK_EQ(rf::popupForRunning("", "Aerial").text, std::string("The running patch is using this radio (the part \"Aerial\"). Stop the patch to use it here?"));
+    CHECK_EQ(rf::sourceSentence(rf::kHolderPatchRunning, 3, "Aerial"), std::string("This radio is in use by the part \"Aerial\" of the running patch. Stop the patch to use it here."));
+    int shows = 0, stops = 0, pages = 0, hides = 0;
+    rf::Popup last;
+    rf::RefusalPopup popup(rf::RefusalPopup::Hooks{[] { return true; }, [&](const rf::Popup& q) { ++shows; last = q; }, [&] { ++hides; }, [&] { ++pages; }, [](int) { return std::string("Aerial"); },
+                                                   [&] { ++stops; }});
+    popup.noteSubmitted(1, "B200");
+    CHECK(popup.onAnswer(answer(FOXAPI_OP_SELECT_SOURCE, FOXAPI_BUSY, 1, rf::kHolderPatchRunning, 4)));
+    CHECK(popup.open() && shows == 1 && last.goLabel == "Stop the patch");
+    popup.goToPatchPage();   // the first key
+    CHECK(stops == 1 && pages == 0 && hides == 1 && !popup.open());   // STOP, and not the Patch page
+    popup.noteSubmitted(2, "B200");
+    popup.onAnswer(answer(FOXAPI_OP_SELECT_SOURCE, FOXAPI_BUSY, 2, rf::kHolderPatchRunning, 4));
+    popup.dismiss();   // the second key
+    CHECK(stops == 1 && hides == 2 && !popup.open());   // nothing stopped
+    // the old popup still opens the page and never stops anything
+    popup.noteSubmitted(3, "B200");
+    popup.onAnswer(answer(FOXAPI_OP_SELECT_SOURCE, FOXAPI_BUSY, 3, rf::kHolderPatchPart, 4));
+    popup.goToPatchPage();
+    CHECK(stops == 1 && pages == 1);
+    // a window with no STOP of its own is never asked
+    int shows2 = 0;
+    rf::RefusalPopup bare(rf::RefusalPopup::Hooks{[] { return true; }, [&](const rf::Popup&) { ++shows2; }, nullptr, nullptr, nullptr});
+    bare.noteSubmitted(1, "x");
+    CHECK(bare.onAnswer(answer(FOXAPI_OP_SELECT_SOURCE, FOXAPI_BUSY, 1, rf::kHolderPatchRunning, 4)));
+    CHECK(!bare.open() && shows2 == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -152,5 +193,6 @@ int main() {
     testThePopupWords();
     testTheData();
     testThePopup();
+    testTheRunningPatchQuestion();
     return testSummary("test_radio_refusal_popup");
 }

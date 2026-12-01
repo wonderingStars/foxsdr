@@ -678,6 +678,8 @@ public:
     void inspectorSquelchOn(bool on);
     void inspectorSquelch(float norm);
     void inspectorPlugin(int index);
+    std::vector<std::string> runningRadioLabels() const;   // the labels of the radios the patch has switched on (the status-bar chip)
+    bool patchRunning() const { return (flags_ & FOXAPI_RX_PATCH_RUNNING) != 0u; }
     std::string selectedNeededPlugin() const;   // the plugin the selected decoder needs and is not fitted ("" if none): what the store is searched for
     std::string neededPluginName(const cascade::core::patch::Node& n) const;
     void inspectorSink(int index);
