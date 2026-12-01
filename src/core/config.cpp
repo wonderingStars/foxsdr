@@ -14,6 +14,7 @@
 #include "core/patch_presets.hpp"
 #include "core/ppm_correction.hpp"
 #include "core/trace_hold.hpp"
+#include "core/track_list_columns.hpp"
 
 #include "core/plugin_api.hpp"
 #include "core/plugin_run.hpp"
@@ -885,6 +886,13 @@ bool ConfigStore::parse(const std::string& text, const std::string& label, AppCo
     // it always has; a bool read by getBool is the value in the file or the
     // default, and there is no range to clamp.
     getBool(j, "mapListOnScreenOnly", out.mapListOnScreenOnly);
+    // The list's columns (0.99.118): a string that is not one keeps the
+    // default (""), and whatever was read goes through the layout's own reader
+    // and writer (core/track_list_columns.hpp) so the copy in memory is already
+    // clean: Callsign and ID shown, junk dropped, a newer build's names kept,
+    // the default stored as "".
+    getString(j, "mapListColumns", out.mapListColumns);
+    out.mapListColumns = tracklist::formatLayout(tracklist::parseLayout(out.mapListColumns));
     // The radar scope. The range is SNAPPED TO THE LADDER the view defines,
     // never trusted: the file is user-editable, and every ring radius, every
     // ring label and the corner readout are derived from this one number, so a
@@ -1859,6 +1867,7 @@ std::string ConfigStore::serialize(const AppConfig& cfg) {
     j["aircraftIconPx"] = cfg.aircraftIconPx;
     j["mapTrailWidthPx"] = cfg.mapTrailWidthPx;
     j["mapListOnScreenOnly"] = cfg.mapListOnScreenOnly;
+    j["mapListColumns"] = cfg.mapListColumns;
     j["scopeMode"] = cfg.scopeMode;
     j["scopeRangeNm"] = cfg.scopeRangeNm;
     j["demodScopeOpen"] = cfg.demodScopeOpen;

@@ -23,6 +23,7 @@
 #include <slint.h>
 
 #include "main.h"
+#include "core/track_list_columns.hpp"
 #include "globe_publish.hpp"
 #include "look_logic.hpp"
 #include "map_compositor.hpp"
@@ -50,6 +51,15 @@ public:
     void setRadios(std::uint32_t openMask) { radioMask_ = openMask; }
     // slint-gaps.md item 5: the map pages' Line / Ribbon keys ask the host to save mapTrailStyle (0 | 1) in the interface half; the look follows from the next setMapLook
     void setTrailStyleSink(std::function<void(int)> f) { trailStyleSink_ = std::move(f); }
+    // THE MAP LIST'S COLUMNS (0.99.118): the interface half's mapListColumns, handed in every tick (read again only when the text changed); the
+    // list's Columns menu changes the layout here and asks the host to save the new text through the sink (core/track_list_columns.hpp).
+    void setListColumns(const std::string& text) {
+        if (text == listLayoutText_) { return; }
+        listLayoutText_ = text;
+        listLayout_ = cascade::core::tracklist::parseLayout(text);
+    }
+    void setListColumnsSink(std::function<void(const std::string&)> f) { listColumnsSink_ = std::move(f); }
+    const cascade::core::tracklist::Layout& listColumns() const { return listLayout_; }
     // slint-gaps.md item 7: a bounded run's answer for the BROWSE FILES key (FOXSDR_FILE_PICK): no dialog, the answer is this path (empty = a cancel)
     void setFilePickSeam(const std::string& path) { filePickSeam_ = path; }
     // slint-gaps.md item 4, a bounded run only (FOXSDR_SLINT_SAVE_DELAY_MS): the picture save's worker waits this long, so the Saving... state can be seen; and the note of the page that saved last
@@ -175,6 +185,8 @@ private:
         std::string tilesNote;                      // user bug B: what the page last showed over the map while its tiles were missing
         TilesNoteWatch tilesWatch;                  // user bug B: when the note shows (3 s after the last view change or painted tile)
         foxsdr::slintmapj::MapJSurface j;           // screen lane J: the layers, the replay, the filter, the units
+        bool colsOpen = false;                      // the list's Columns menu is open on this page
+        std::string listShown;                      // the columns the last publish gave the list, by key ("callsign,id,note"): the drive scripts' read-back
     };
 
     // pages
@@ -217,6 +229,9 @@ private:
     std::uint32_t radioMask_ = 1u;                    // the open radios (setRadios)
     slintmap::MapLook look_;                          // what the maps are drawn with: the classic window's standard until the first setMapLook
     std::function<void(int)> trailStyleSink_;
+    cascade::core::tracklist::Layout listLayout_ = cascade::core::tracklist::defaultLayout();   // the map list's columns (setListColumns)
+    std::string listLayoutText_;                       // the saved text listLayout_ was read from (or last saved as)
+    std::function<void(const std::string&)> listColumnsSink_;
     std::optional<std::string> filePickSeam_;
     std::future<std::string> saveJob_;                // item 4: the picture being written on a worker (one at a time); its sentence is the page's note when it is back
     std::string savePlugin_;

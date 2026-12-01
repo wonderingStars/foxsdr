@@ -172,8 +172,10 @@ void installFixture() {
 // WITHOUT the map seam and with the Fitted modules window up instead, in a rectangle inside the main
 // window (it opens a stagger slot past the main window's right edge when nothing is saved, which in a
 // single viewport is outside the only window there is), driven by `script` (FOXSDR_INPUT_SCRIPT).
+// `columns` (0.99.118) is the saved mapListColumns text ("" = the key is not in the file at all).
 Result once(const std::string& tag, int frames, bool onScreenOnly, bool bareNan,
-            bool onlyHeard = false, bool fitted = false, const std::string& script = std::string()) {
+            bool onlyHeard = false, bool fitted = false, const std::string& script = std::string(),
+            const std::string& columns = std::string()) {
     Result r;
     const fs::path cfg = g_dir / (tag + ".json");
     const fs::path census = g_dir / (tag + ".census");
@@ -188,6 +190,7 @@ Result once(const std::string& tag, int frames, bool onScreenOnly, bool bareNan,
                                "\"interfaceScale\": \"100\", \"mainView\": \"receiver\", "
                                "\"bandPlanOverlay\": false, \"mapListOnScreenOnly\": ") +
                        (onScreenOnly ? "true" : "false") +
+                       (columns.empty() ? std::string() : ", \"mapListColumns\": \"" + columns + "\"") +
                        (fitted ? ", \"fittedModulesX\": 60, \"fittedModulesY\": 50, \"fittedModulesWidth\": 1400, "
                                  "\"fittedModulesHeight\": 880"
                                : "") +
@@ -322,11 +325,23 @@ int main(int argc, char** argv) {
                 CHECK(h2->y0 > h1->y0);
                 CHECK(h1->x0 >= placed->x0 && h1->x0 - placed->x0 <= 12.0f);
                 CHECK(h2->x0 >= placed->x0 && h2->x0 - placed->x0 <= 12.0f);
-                // Every heard row has a second line (the altitude and the words, or just the
-                // words), so it is taller than the single-line placed row: HEARD2 starts further
-                // below HEARD1 than HEARD1 does below PLACED.
-                CHECK(h2->y0 - h1->y0 > h1->y0 - placed->y0);
+                // 0.99.118: with the default columns (Callsign, ID, Note) a heard row's note -
+                // the altitude and the words, or just the words - is its Note cell, not a second
+                // line: a heard row is no taller than the single-line placed row (the exact
+                // opposite of the two-line check; with Note unticked the second line is back:
+                // the "columns" run below holds that).
+                CHECK(h2->y0 - h1->y0 <= h1->y0 - placed->y0);
             }
+            // THE DEFAULT COLUMNS (0.99.118): no mapListColumns in the file = the list as the
+            // Slint window has always drawn it.
+            const std::set<std::string> cols = r.itemsWith("tracklist:columns:");
+            std::printf("    columns: %s\n", Result::join(cols).c_str());
+            CHECK(cols == (std::set<std::string>{"callsign,id,note"}));
+            CHECK(r.has("tracklist:cell:HEARD1:note=35000 ft - no position yet"));
+            CHECK(r.has("tracklist:cell:HEARD2:note=no position yet"));
+            CHECK(r.has("tracklist:cell:PLACED:callsign=G-PLACE"));
+            CHECK(r.has("tracklist:cell:PLACED:id=PLACED"));
+            CHECK(r.itemsWith("tracklist:cell:PLACED:altitude=").empty());   // not a column by default
         }
     }
 
@@ -422,6 +437,45 @@ int main(int argc, char** argv) {
     // nothing here read the estimated rule. The fixture publishes two placed aircraft last fixed 100 s ago, past an aircraft's 60 s: EST, whose
     // source flagged its position an estimate (carried forward along its course; kept up to 180 s, and the list says "estimated" beside its id), and
     // STALE, the same age with no flag, a real fix gone quiet (dropped). The list and its heading must agree with the map's rule, flags included:
+    // --- THE COLUMNS THE USER CHOSE (0.99.118) ---------------------------------------------------------
+    // The key the Slint window's Columns menu saves (core/track_list_columns.hpp) is read by this window
+    // too: the order and the ticks are the file's, an unknown name (a newer build's) is ignored, and Note
+    // unticked puts a heard row's note back as a second line under its first cell.
+    {
+        const Result r = once("columns", 80, false, false, false, false, std::string(),
+                              "altitude,callsign,id,-note,squawk");
+        CHECK(r.ok);
+        if (r.ok) {
+            const std::set<std::string> cols = r.itemsWith("tracklist:columns:");
+            std::printf("    columns (chosen): %s\n", Result::join(cols).c_str());
+            CHECK(cols == (std::set<std::string>{"altitude,callsign,id"}));
+            // 3000 m and 10668 m in feet; HEARD2's altitude is not known: an empty cell.
+            CHECK(r.has("tracklist:cell:PLACED:altitude=9843 ft"));
+            CHECK(r.has("tracklist:cell:HEARD1:altitude=35000 ft"));
+            CHECK(r.has("tracklist:cell:HEARD2:altitude="));
+            CHECK(r.itemsWith("tracklist:cell:PLACED:note=").empty());
+            // The first column is the row's click target whatever it is.
+            const Rect* placed = r.rect("tracklist:row:PLACED");
+            const Rect* h1 = r.rect("tracklist:heardrow:HEARD1");
+            const Rect* h2 = r.rect("tracklist:heardrow:HEARD2");
+            CHECK(placed != nullptr && h1 != nullptr && h2 != nullptr);
+            if (placed != nullptr && h1 != nullptr && h2 != nullptr) {
+                // Note unticked: every heard row has its second line again, so it is taller than
+                // the single-line placed row (the check the default layout made before 0.99.118).
+                CHECK(h2->y0 - h1->y0 > h1->y0 - placed->y0);
+            }
+        }
+    }
+    // Callsign and ID cannot be hidden, and junk is the default list, never a crash.
+    {
+        const Result r = once("columns-locked", 60, false, false, false, false, std::string(), "-callsign,-id,speed");
+        CHECK(r.ok);
+        if (r.ok) { CHECK(r.itemsWith("tracklist:columns:") == (std::set<std::string>{"callsign,id,speed,note"})); }
+        const Result j = once("columns-junk", 60, false, false, false, false, std::string(), "<<<,;;;");
+        CHECK(j.ok);
+        if (j.ok) { CHECK(j.itemsWith("tracklist:columns:") == (std::set<std::string>{"callsign,id,note"})); }
+    }
+
     // PLACED and EST are rows and 2/2 is the heading; STALE is neither a row nor a count.
     {
         setEnv("TRACK_PROBE_ESTIMATED", "1");

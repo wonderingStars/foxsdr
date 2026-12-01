@@ -163,6 +163,7 @@ struct ConfigFieldInfo {
     X(aircraftIconPx,          Interface, false) \
     X(mapTrailWidthPx,         Interface, false) \
     X(mapListOnScreenOnly,     Interface, false) \
+    X(mapListColumns,          Interface, false) \
     X(scopeMode,               Interface, false) \
     X(scopeRangeNm,            Interface, false) \
     X(demodScopeOpen,          Interface, false) \

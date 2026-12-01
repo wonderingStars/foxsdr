@@ -447,6 +447,26 @@ void KitPublisher::mapJAct(int pageIndex, const std::string& op, const std::stri
         j.layers.set(static_cast<mj::Layer>(idx), arg.substr(colon + 1) == "1");
     }
     else if (op == "units") { j.units = mj::nextUnitSystem(j.units); }
+    // THE LIST'S COLUMNS MENU (0.99.118, core/track_list_columns.hpp): open/close on this page; tick, move or reset changes the ONE layout every map
+    // page and the classic window share, and the new text is saved at once through the host's sink (the interface half's mapListColumns).
+    else if (op == "columns") { s.colsOpen = !s.colsOpen; }
+    else if (op == "col-show" || op == "col-up" || op == "col-down" || op == "cols-reset") {
+        namespace tl = cascade::core::tracklist;
+        bool changed = false;
+        if (op == "cols-reset") {
+            changed = !tl::isDefault(listLayout_);
+            tl::resetLayout(listLayout_);
+        } else {
+            const std::size_t colon = arg.find(':');
+            tl::Column c{};
+            if (!tl::columnFromKey(arg.substr(0, colon), c)) { return; }
+            if (op == "col-show") { changed = tl::setShown(listLayout_, c, colon != std::string::npos && arg.substr(colon + 1) == "1"); }
+            else { changed = tl::moveColumn(listLayout_, c, op == "col-up" ? -1 : +1); }
+        }
+        if (!changed) { return; }
+        listLayoutText_ = tl::formatLayout(listLayout_);
+        if (listColumnsSink_) { listColumnsSink_(listLayoutText_); }
+    }
     else if (op == "cache-clear") {
         std::error_code ec;
         if (!mj_.tileCacheRoot.empty() && std::filesystem::exists(mj_.tileCacheRoot, ec)) {
@@ -608,6 +628,13 @@ std::string KitPublisher::mapJState(const std::string& what) const {
     if (what == "passMax") { if (!mj_.passProvider) { return "-1"; } const mj::PassSummary ps = mj::summarisePass(mj_.passProvider()); return ps.valid ? fmt("%.0f", ps.maxElDeg) : std::string("-1"); }
     if (what == "skyRows") { return std::to_string(mj_.skyRows); }
     if (what == "layerRows") { return std::to_string(mj_.layerRows); }
+    // the list's columns (0.99.118): the shown ones left to right, and the text the layout is saved as ("default" for the default's "")
+    if (what == "columns") {
+        std::string out;
+        for (cascade::core::tracklist::Column c : cascade::core::tracklist::shownColumns(listLayout_)) { out += (out.empty() ? "" : ","); out += cascade::core::tracklist::columnKey(c); }
+        return out;
+    }
+    if (what == "columnsSaved") { return listLayoutText_.empty() ? std::string("default") : listLayoutText_; }
     if (first == nullptr) { return std::string(); }
     const mj::MapJSurface& j = first->j;
     if (what == "layers") { std::string s; for (int i = 0; i < mj::kLayerCount; ++i) { s += j.layers.get(static_cast<mj::Layer>(i)) ? '1' : '0'; } return s; }
@@ -617,6 +644,7 @@ std::string KitPublisher::mapJState(const std::string& what) const {
     if (what == "lines") { return std::to_string(j.lineCount); }
     if (what == "hidden") { return std::to_string(j.hiddenByFilter); }
     if (what == "units") { return mj::unitChoiceName(j.units); }
+    if (what == "listShown") { return first->listShown; }   // the columns the list was last published with (0.99.118)
     if (what == "replay") { return j.replay.active ? (j.replay.playing ? "playing" : "paused") : "live"; }
     if (what == "replaySpeed") { return mj::speedText(j.replay.speedIndex); }
     if (what == "replayPos") { return fmt("%.3f", j.replay.fraction()); }

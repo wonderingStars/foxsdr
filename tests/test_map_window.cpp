@@ -147,6 +147,7 @@ struct AppWindowTestAccess {
     static cascade::core::AppConfig config(AppWindow& a) { return th::currentConfig(a); }
     static void restore(AppWindow& a, const cascade::core::AppConfig& c) { passseam::on(th::engine(a), [&] { th::applyConfig(a, c); }); }
     static bool& onScreenOnly(AppWindow& a) { return a.mapListOnScreenOnly_; }
+    static cascade::core::tracklist::Layout& listLayout(AppWindow& a) { return a.mapListLayout_; }
     static double& typedLat(AppWindow& a) { return a.rxLatInput_; }
     static double& typedLon(AppWindow& a) { return a.rxLonInput_; }
     static std::map<cascade::core::patch::NodeId, std::unique_ptr<MapView>>& patchViews(AppWindow& a) { return a.patchMapViews_; }
@@ -748,6 +749,32 @@ void testOnScreenOnlyIsConfig(AppWindow& a) {
     CHECK(!Access::config(a).mapListOnScreenOnly);
 }
 
+// ======================================================================================================================
+// H. THE LIST'S COLUMNS ARE THE WINDOW'S HALF OF THE CONFIG TOO (0.99.118)
+// ======================================================================================================================
+// The Columns popup changes mapListLayout_ and saves nothing itself: currentConfig must write it (as the text the Slint window reads) and
+// applyConfig must bring a saved text back, the default as "".
+void testListColumnsAreConfig(AppWindow& a) {
+    namespace tl = cascade::core::tracklist;
+    std::printf("  H: the list's columns are written by currentConfig and restored by applyConfig\n");
+    cascade::core::AppConfig c = Access::config(a);
+    CHECK(tl::isDefault(Access::listLayout(a)));
+    CHECK(c.mapListColumns.empty());
+    // WRITTEN: a tick and a move made in the popup are in the config the window writes out.
+    CHECK(tl::setShown(Access::listLayout(a), tl::Column::Altitude, true));
+    CHECK(tl::moveColumn(Access::listLayout(a), tl::Column::Altitude, -1));
+    CHECK(Access::config(a).mapListColumns == "callsign,altitude,id,-speed,-course,-distance,-bearing,-seen,note");
+    // RESTORED: a saved layout comes back, then the default ("") comes back as the default.
+    c.mapListColumns = "speed,callsign,id,-altitude,-course,-distance,-bearing,-seen,-note";
+    Access::restore(a, c);
+    CHECK(tl::formatLayout(Access::listLayout(a)) == c.mapListColumns);
+    CHECK(Access::config(a).mapListColumns == c.mapListColumns);
+    c.mapListColumns.clear();
+    Access::restore(a, c);
+    CHECK(tl::isDefault(Access::listLayout(a)));
+    CHECK(Access::config(a).mapListColumns.empty());
+}
+
 }  // namespace
 
 int main() {
@@ -797,6 +824,7 @@ int main() {
         testRegisterAndDetails(a);
         testRows(a);
         testOnScreenOnlyIsConfig(a);
+        testListColumnsAreConfig(a);
     }
     testRegisterWithoutPosition();
     testRestoredPosition();

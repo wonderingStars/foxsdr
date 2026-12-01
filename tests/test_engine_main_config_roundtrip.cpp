@@ -261,6 +261,7 @@ AppConfig seeded() {
     c.spectrumAverageMs = 250;
     c.view3d = "waterfall:on=1,az=-30.00,el=50.00,zoom=2.00,o0=2";
     c.mapListOnScreenOnly = true;
+    c.mapListColumns = "altitude,callsign,id,speed,-course,-distance,-bearing,-seen,-note";   // 0.99.118: a chosen layout (already in the loader's clean form)
     c.pluginSites = {"https://plugins.example.test/index.json"};
     c.pluginStoreX = 11;
     c.pluginStoreY = 22;

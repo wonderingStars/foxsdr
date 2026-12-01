@@ -15877,7 +15877,9 @@ void AppWindow::drawTrackSortControl() {
     // the control fits whatever width the list is dragged to instead of
     // overflowing it.
     const float dirW = ImGui::GetFrameHeight();
-    float comboW = ImGui::GetContentRegionAvail().x - dirW - ImGui::GetStyle().ItemSpacing.x;
+    // and the Columns button (0.99.118) after it, measured as it will draw
+    const float colsW = ImGui::CalcTextSize(trId("Columns"), nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    float comboW = ImGui::GetContentRegionAvail().x - dirW - colsW - ImGui::GetStyle().ItemSpacing.x * 2.0f;
     if (comboW < 60.0f) { comboW = 60.0f; }
     ImGui::SetNextItemWidth(comboW);
     if (ImGui::BeginCombo("##tracksort", tr(trackSortKeyName(trackSortKey_)))) {
@@ -15910,6 +15912,52 @@ void AppWindow::drawTrackSortControl() {
         ImGui::SetTooltip("%s", trackSortAscending_ ? tr("Smallest first - click to reverse")
                                                     : tr("Largest first - click to reverse"));
     }
+    ImGui::SameLine();
+    drawTrackColumnsMenu();
+}
+
+// THE LIST'S COLUMNS (0.99.118). The owner: "on the ADS-B airplane plugin we
+// need it so you can customize the columns". A button beside the sort control
+// opens a menu with a tick for every column the host knows about a target
+// (core/track_list_columns.hpp), Up and Down arrows to put them in any order,
+// and Reset to default. Callsign and ID cannot be unticked: they are what a
+// row IS. The choice is the window's half of the settings (currentConfig), so
+// it is saved and restored like the "On screen only" switch, and it is the
+// same key the Slint window reads.
+void AppWindow::drawTrackColumnsMenu() {
+    namespace tl = cascade::core::tracklist;
+    if (ImGui::Button(trId("Columns"))) { ImGui::OpenPopup("##trackcolumns"); }
+    if (ImGui::IsItemHovered()) { ImGui::SetTooltip("%s", tr("Choose the list's columns and their order")); }
+    if (cascade::gui::census::enabled()) {
+        cascade::gui::census::rect("tracklist:columns", ImGui::GetItemRectMin().x, ImGui::GetItemRectMin().y, ImGui::GetItemRectMax().x,
+                                   ImGui::GetItemRectMax().y);
+    }
+    if (!ImGui::BeginPopup("##trackcolumns")) { return; }
+    // A copy of the order: a move inside the loop must not skip or repeat a row this frame.
+    const std::vector<tl::Entry> entries = mapListLayout_.entries;
+    for (const tl::Entry& e : entries) {
+        ImGui::PushID(tl::columnKey(e.col));
+        bool shown = e.shown || tl::columnLocked(e.col);
+        ImGui::BeginDisabled(tl::columnLocked(e.col));
+        if (ImGui::Checkbox(tr(tl::columnHeading(e.col)), &shown)) { (void)tl::setShown(mapListLayout_, e.col, shown); }
+        ImGui::EndDisabled();
+        if (tl::columnLocked(e.col) && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) { ImGui::SetTooltip("%s", tr("Always shown")); }
+        // the arrows sit at one x, so they line up under each other whatever the labels' widths
+        ImGui::SameLine(ImGui::GetFontSize() * 9.0f);
+        ImGui::BeginDisabled(!tl::canMoveUp(mapListLayout_, e.col));
+        if (ImGui::ArrowButton("##up", ImGuiDir_Up)) { (void)tl::moveColumn(mapListLayout_, e.col, -1); }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!tl::canMoveDown(mapListLayout_, e.col));
+        if (ImGui::ArrowButton("##down", ImGuiDir_Down)) { (void)tl::moveColumn(mapListLayout_, e.col, +1); }
+        ImGui::EndDisabled();
+        ImGui::PopID();
+    }
+    ImGui::Separator();
+    ImGui::BeginDisabled(tl::isDefault(mapListLayout_));
+    if (ImGui::Button(trId("Reset to default"))) { tl::resetLayout(mapListLayout_); }
+    ImGui::EndDisabled();
+    ImGui::EndPopup();
 }
 
 const cascade::core::HostTrack* AppWindow::findVisibleTrack(const std::string& id) {
@@ -21721,6 +21769,7 @@ cascade::core::AppConfig AppWindow::applyWindowHalf(const cascade::core::AppConf
     mapTrails_ = cfg.mapTrails;
     mapTrailAltColours_ = cfg.mapTrailAltitudeColours;
     mapListOnScreenOnly_ = cfg.mapListOnScreenOnly;
+    mapListLayout_ = cascade::core::tracklist::parseLayout(cfg.mapListColumns);
     mapTrailStyle_ = cfg.mapTrailStyle;
     // Bookmark spectrum markers and their stacking (0.99.54): PREVIOUSLY not
     // in AppConfig at all, so bookmarkMarkers_ kept its true default at every
@@ -21932,6 +21981,7 @@ void AppWindow::buildInterfaceHalf(cascade::core::AppConfig& cfg, bool bookkeepi
     cfg.mapTrails = mapTrails_;
     cfg.mapTrailAltitudeColours = mapTrailAltColours_;
     cfg.mapListOnScreenOnly = mapListOnScreenOnly_;
+    cfg.mapListColumns = cascade::core::tracklist::formatLayout(mapListLayout_);
     cfg.mapTrailStyle = mapTrailStyle_;
     cfg.bookmarkMarkers = bookmarkMarkers_;
     cfg.bookmarkStackNames = bookmarkStackNames_;

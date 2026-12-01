@@ -34,7 +34,7 @@ import { GlobeModel, GlobeViewBar, GlobeBody } from "globe_views.slint";
 import { GpsRow, GpsRowView, SystemEvents } from "system_bank.slint";   // window gaps lane 4: the GPS row on the map pages
 import { Slider } from "sliders.slint";
 import { TipTimer } from "tooltip.slint";
-import { MapJModel, MapJBar, SkyModel, SkyPage, AntennaModel, AntennaPage } from "mapj.slint";   // screen lane J: the map's layers, replay and filter, the Sky and Antenna pages
+import { MapJModel, MapJBar, MapJEvents, SkyModel, SkyPage, AntennaModel, AntennaPage } from "mapj.slint";   // screen lane J: the map's layers, replay and filter, the Sky and Antenna pages
 
 export { PresetKeyModel, SettingKind, SettingField, StaleGrant, StateChipModel, LineTone, LogLine, DetailLine, FittedRowModel, ReachRowModel,
          InstrumentState, MapTarget, LegendRow, RowKind, RowTone, TableRow }
@@ -204,6 +204,16 @@ export struct DetailsModel {
     photo-credit: string,
 }
 
+// THE LIST'S COLUMNS MENU (0.99.118, core/track_list_columns.hpp): one row per column, in the list's order
+export struct MapColumnChoice {
+    key: string,           // the saved name ("altitude"): what the menu sends back
+    label: string,         // the heading, translated
+    shown: bool,
+    locked: bool,          // Callsign and ID: always shown, the tick is disabled
+    can-up: bool,
+    can-down: bool,
+}
+
 export struct MapModel {
     card-shown: bool,      // a target is selected here: its details (and photo) show at the foot of the list column
     card: DetailsModel,
@@ -220,6 +230,10 @@ export struct MapModel {
     list-columns: [string],
     list-rows: [TableRow],
     list-widths: [length],
+    list-min-w: length,    // the list is at least this wide while it is shown, so every chosen column has room (0.99.118)
+    cols-open: bool,       // the Columns menu is open on this page
+    cols-default: bool,    // the layout is the default (Reset to default has nothing to do)
+    col-choices: [MapColumnChoice],
     count-text: string,
     following: string,     // "following BAW123", "" none
     coverage-on: bool,
@@ -666,11 +680,30 @@ export component PageBody inherits Rectangle {
             MapJBar { m: root.page.map.j; index: root.index; }
             if root.page.view3d == 2 && View3D.sonde-on : SondeWell { vertical-stretch: 1; }
             if !(root.page.view3d == 2 && View3D.sonde-on) : map-row := HorizontalLayout { spacing: 0px; vertical-stretch: 1;
-                VerticalLayout { width: min(root.map-list-w, map-row.width / 2); spacing: 4px;
+                VerticalLayout { width: root.map-list-w <= 0px ? 0px : min(max(root.map-list-w, root.page.map.list-min-w), map-row.width / 2); spacing: 4px;
                     HorizontalLayout { spacing: 6px; padding-left: 8px; padding-right: 8px;
                         Text { text: @tr("Sort"); font-size: Theme.font-hint; color: Theme.dim; vertical-alignment: center; }
                         Key { label: root.page.map.sort-label; small: true; min-w: 0px; tooltip: @tr("Order the list. Distance and bearing are measured from the RX position."); clicked => { root.map-sort-clicked(root.index); } }
                         Key { label: root.page.map.sort-ascending ? @tr("Up") : @tr("Down"); small: true; min-w: 0px; tooltip: root.page.map.sort-ascending ? @tr("Smallest first - click to reverse") : @tr("Largest first - click to reverse"); clicked => { root.map-sort-dir(root.index); } }
+                        Rectangle { horizontal-stretch: 1; }
+                        Key { label: @tr("Columns"); small: true; min-w: 0px; on: root.page.map.cols-open; tooltip: @tr("Choose the list's columns and their order"); clicked => { MapJEvents.act(root.index, "columns", ""); } }   // not-translated: the host's operation name
+                    }
+                    // THE COLUMNS MENU (0.99.118): a tick for each column (Callsign and ID cannot be hidden), Up and Down to move it, and Reset to default.
+                    // Every change is saved at once and applies to every map page and to the classic window.
+                    if root.page.map.cols-open : VerticalLayout { spacing: 2px; padding-left: 8px; padding-right: 8px; padding-bottom: 4px;
+                        for ch in root.page.map.col-choices : HorizontalLayout { spacing: 4px;
+                            Checkbox { horizontal-stretch: 1; label: ch.label; checked: ch.shown; enabled: !ch.locked;
+                                tooltip: ch.locked ? @tr("Always shown") : @tr("Show this column");
+                                toggled(v) => { MapJEvents.act(root.index, "col-show", ch.key + ":" + (v ? "1" : "0")); } }   // not-translated: the host's operation name
+                            Key { label: @tr("Up"); xs: true; min-w: 0px; enabled: ch.can-up; tooltip: @tr("Move {} up", ch.label); accessible-label: @tr("Move {} up", ch.label);
+                                clicked => { MapJEvents.act(root.index, "col-up", ch.key); } }   // not-translated: the host's operation name
+                            Key { label: @tr("Down"); xs: true; min-w: 0px; enabled: ch.can-down; tooltip: @tr("Move {} down", ch.label); accessible-label: @tr("Move {} down", ch.label);
+                                clicked => { MapJEvents.act(root.index, "col-down", ch.key); } }   // not-translated: the host's operation name
+                        }
+                        HorizontalLayout { alignment: start;
+                            Key { label: @tr("Reset to default"); small: true; min-w: 0px; enabled: !root.page.map.cols-default; tooltip: @tr("Callsign, ID and Note, in that order");
+                                clicked => { MapJEvents.act(root.index, "cols-reset", ""); } }   // not-translated: the host's operation name
+                        }
                     }
                     Table { vertical-stretch: 1; columns: root.page.map.list-columns; rows: root.page.map.list-rows; column-widths: root.page.map.list-widths; empty-text: @tr("No targets. Decoded aircraft, ships and stations appear here.");
                         clicked(r) => { root.map-list-clicked(root.index, r); } row-pressed(r) => { root.map-list-double-clicked(root.index, r); } }
@@ -690,7 +723,7 @@ export component PageBody inherits Rectangle {
                     Rectangle { x: (parent.width - 2px) / 2; y: (parent.height - 48px) / 2; width: 2px; height: 48px; border-radius: 1px; background: div-area.has-hover || div-area.pressed ? Theme.accent : Theme.knob-ring; }
                     div-area := TouchArea {
                         mouse-cursor: MouseCursor.ew-resize;
-                        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.map-div-w = min(root.map-list-w, map-row.width / 2); root.map-div-x = self.absolute-position.x + self.pressed-x; } }
+                        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.map-div-w = root.map-list-w <= 0px ? 0px : min(max(root.map-list-w, root.page.map.list-min-w), map-row.width / 2); root.map-div-x = self.absolute-position.x + self.pressed-x; } }
                         moved => { if (self.pressed) { root.map-list-w = max(0px, min(map-row.width / 2, root.map-div-w + (self.absolute-position.x + self.mouse-x - root.map-div-x))); } }
                         double-clicked => { root.map-list-w = 260px; }
                     }

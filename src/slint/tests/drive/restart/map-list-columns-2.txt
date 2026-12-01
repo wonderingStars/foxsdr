@@ -1,0 +1,24 @@
+#! frames=900 bank=1 sections=2:1 size=1600x1000
+# map-list-columns, the second start on the same scratch profile: the list comes up with the columns the first run chose (ID, Callsign, Speed, Altitude), read
+# from the settings file the first run's engine wrote; then Reset to default puts Callsign, ID, Note back and saves the empty (default) text.
+120 state kit.plugins == 1
++1 state mapj.columnsSaved == "id,callsign,speed,altitude,-course,-distance,-bearing,-seen,-note"
+# the receiver comes back running (the first run left it so), with the decoder
++300 state kit.tracks >= 1
++1 click "DECODE"
++4 state bank == 1
++1 click "ADS-B map"
++30 state kit.mapPages >= 1
++1 state mapj.columns == "id,callsign,speed,altitude"
++3 state mapj.listShown == "id,callsign,speed,altitude"
++30 shot "map-list-columns-after-restart.png"
++1 click "Columns"
++5 expect "Altitude" checked equals "true"
++1 expect "Note" checked equals "false"
++1 click "Reset to default"
++10 state mapj.columns == "callsign,id,note"
++3 state mapj.listShown == "callsign,id,note"
++1 state mapj.columnsSaved == default
++1 expect "Reset to default" enabled equals "false"
++10 shot "map-list-columns-reset.png"
++60 state mapj.columns == "callsign,id,note"

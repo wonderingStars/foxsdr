@@ -33,6 +33,7 @@ struct GLFWwindow;
 #include "core/plugin_ui_port.hpp"
 #include "core/receiver_tables.hpp"
 #include "core/status_text.hpp"
+#include "core/track_list_columns.hpp"
 #include "core/app_commands.hpp"
 #include "core/band_plan.hpp"
 #include "core/config.hpp"
@@ -3135,6 +3136,11 @@ private:
     // not a statement about one plugin's window. (The window's half of the
     // config: applyConfig and currentConfig carry it, stub campaign B16.)
     bool mapListOnScreenOnly_ = false;
+    // The target list's columns and their order (0.99.118, the list's Columns
+    // button): AppConfig::mapListColumns, the key the Slint window shares;
+    // applyConfig and currentConfig carry it like the switch above.
+    cascade::core::tracklist::Layout mapListLayout_ = cascade::core::tracklist::defaultLayout();
+    void drawTrackColumnsMenu();
     int mapTrailStyle_ = 0;  // 0 line, 1 ribbon - see AppConfig::mapTrailStyle
     // Pixels across, every map and scope - see AppConfig::aircraftIconPx.
     int aircraftIconPx_ = cascade::gui::kAircraftIconDefaultPx;

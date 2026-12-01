@@ -202,6 +202,9 @@ AppConfig junkConfig() {
     // The map list's "On screen only" switch defaults OFF (0.99.74), so true
     // is the away-from-default value here.
     c.mapListOnScreenOnly = true;
+    // The map list's columns default to "" (0.99.118): a chosen layout is the
+    // away-from-default value.
+    c.mapListColumns = "altitude,callsign,id,speed,-course,-distance,-bearing,-seen,-note";
     // Both bookmark spectrum switches default ON too, the same away-from-
     // default rule.
     c.bookmarkMarkers = false;
@@ -433,6 +436,7 @@ void checkEqual(const AppConfig& a, const AppConfig& b) {
     CHECK(a.mapTrails == b.mapTrails);
     CHECK(a.mapTrailAltitudeColours == b.mapTrailAltitudeColours);
     CHECK(a.mapListOnScreenOnly == b.mapListOnScreenOnly);
+    CHECK(a.mapListColumns == b.mapListColumns);
     CHECK(a.bookmarkMarkers == b.bookmarkMarkers);
     CHECK(a.bookmarkStackNames == b.bookmarkStackNames);
     CHECK(a.spectrumTraceMode == b.spectrumTraceMode);
@@ -2561,6 +2565,9 @@ int main() {
                 // The map list's "On screen only" switch (0.99.74): a tick on
                 // the map page's toolbar that calls no save of its own.
                 {"mapListOnScreenOnly", [](AppConfig& c) { c.mapListOnScreenOnly = true; }},
+                // The map list's columns (0.99.118): chosen in the list's
+                // Columns menu, which saves nothing itself.
+                {"mapListColumns", [](AppConfig& c) { c.mapListColumns = "altitude,callsign,id"; }},
             };
             for (const Change& ch : changes) {
                 AppConfig other = base;
@@ -2941,6 +2948,69 @@ int main() {
         AppConfig off;
         off.mapListOnScreenOnly = false;
         CHECK(!cascade::core::startupState(off).mapListOnScreenOnly);
+    }
+
+    // --- the map list's columns (documented in config.hpp, 0.99.118) --------
+    //
+    // The owner (2026-12-01): "on the ADS-B airplane plugin we need it so you
+    // can customize the columns". One text key both windows share; empty is the
+    // default list; saved, restored, sanitised on load, never cleared by
+    // startupState.
+    {
+        const std::string path = p("map_list_columns.json");
+        AppConfig out;
+        std::string err;
+
+        // DEFAULT EMPTY = today's list for an install that never chose.
+        CHECK(AppConfig{}.mapListColumns.empty());
+
+        // READ FROM THE FILE. RED WHEN the load drops the key.
+        const std::string chosen = "callsign,id,altitude,speed,-course,-distance,-bearing,-seen,-note";
+        CHECK(writeText(path, "{\"mapListColumns\":\"" + chosen + "\"}\n"));
+        CHECK(ConfigStore::load(path, out, err));
+        CHECK(err.empty());
+        CHECK(out.mapListColumns == chosen);
+
+        // SAVED AND RESTORED: a save of a chosen layout reads back the same.
+        // RED WHEN the save drops the key.
+        {
+            AppConfig in;
+            in.mapListColumns = "altitude,callsign,id,-speed,-course,-distance,-bearing,-seen,note";
+            CHECK(ConfigStore::save(path, in, err));
+            AppConfig back;
+            CHECK(ConfigStore::load(path, back, err));
+            CHECK(back.mapListColumns == in.mapListColumns);
+        }
+
+        // A FILE THAT PREDATES IT gets the default, even into an object that
+        // held a choice before the load.
+        out.mapListColumns = chosen;
+        CHECK(writeText(path, "{\"mode\":\"AM\"}\n"));
+        CHECK(ConfigStore::load(path, out, err));
+        CHECK(out.mapListColumns.empty());
+
+        // A value of the wrong type is ignored and the default stands.
+        CHECK(writeText(path, "{\"mapListColumns\":42}\n"));
+        CHECK(ConfigStore::load(path, out, err));
+        CHECK(out.mapListColumns.empty());
+
+        // SANITISED ON LOAD: a hidden Callsign is shown again, an unknown name
+        // (a newer build's) is kept at the end, junk is dropped, the columns the
+        // file did not name come back with their default tick. RED WHEN the load
+        // stores the raw text.
+        CHECK(writeText(path, "{\"mapListColumns\":\"-callsign,id,squawk,<junk>,altitude\"}\n"));
+        CHECK(ConfigStore::load(path, out, err));
+        CHECK(out.mapListColumns == "callsign,id,altitude,-speed,-course,-distance,-bearing,-seen,note,squawk");
+
+        // A choice spelled out exactly as the default is stored as the default.
+        CHECK(writeText(path, "{\"mapListColumns\":\"callsign,id,-altitude,-speed,-course,-distance,-bearing,-seen,note\"}\n"));
+        CHECK(ConfigStore::load(path, out, err));
+        CHECK(out.mapListColumns.empty());
+
+        // STARTUP STATE LEAVES IT.
+        AppConfig keep;
+        keep.mapListColumns = chosen;
+        CHECK(cascade::core::startupState(keep).mapListColumns == chosen);
     }
 
     // --- the two bookmark spectrum switches (documented in config.hpp,
