@@ -75,6 +75,7 @@ struct AppWindowTestAccess {
     static void countScan(Engine& e) { ++e.pluginScans_; }
     // The folder the engine keeps its settings files in (before anything has asked for it).
     static void settingsFolder(Engine& e, const std::string& folder) { e.wireCFolderForTest_ = folder; }
+    static std::vector<cascade::core::PluginCatalogEntry> catalogueNow(Engine& e) { return e.catalog_; }
     static void publish(Engine& e) { (void)e.publishReceiverState(); }
     static std::shared_ptr<const cascade::engine::ApiListBlock> block(Engine& e) { return e.apiLists_; }
     static void stopControlThread(Engine& e) { e.stopControlThread(); }
@@ -614,6 +615,33 @@ int main() {
         CHECK(!lines.empty() && lines.back().find("in: the publish step, ") != std::string::npos);
         CHECK(old >= 3000);
         CHECK(ran >= 0 && ran <= 500);
+    }
+
+    // -----------------------------------------------------------------------
+    // I: THE COMPANION SHELF KEEPS ITSELF FRESH WHILE THE ENGINE PUBLISHES. Its states are read by a worker, again every 2 s while somebody has looked in the
+    // last 60 s (core/companion_state_cache.hpp), so that a companion program fitted or taken away outside FoxSDR shows by itself. The web status looked on
+    // every pass; a status that only reads the list rebuild's answers would stop looking, and after a quiet minute nothing would be read again. This case
+    // has to outlast that minute.
+    {
+        static std::atomic<int> refreshes{0};
+        fit(e, dir, 3, 3);
+        std::vector<cascade::core::PluginCatalogEntry> cat = Access::catalogueNow(e);
+        cat[0].companion.present = true;
+        cat[0].companion.program.file = "a-companion-program.exe";
+        Access::catalogue(e, std::move(cat));
+        cascade::core::companion::StateCache::setDiskHookForTest([] { refreshes.fetch_add(1); });
+        const auto start = std::chrono::steady_clock::now();
+        int atQuiet = -1;
+        while (std::chrono::steady_clock::now() - start < std::chrono::seconds(68)) {
+            Access::publish(e);
+            if (atQuiet < 0 && std::chrono::steady_clock::now() - start >= std::chrono::seconds(63)) { atQuiet = refreshes.load(); }
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        const int later = refreshes.load() - atQuiet;
+        cascade::core::companion::StateCache::setDiskHookForTest({});
+        std::printf("I: companion refreshes: %d in the first 63 s of publishing, %d in the 5 s after\n", atQuiet, later);
+        CHECK(atQuiet > 0);
+        CHECK(later >= 1);
     }
 
     Access::records(e).clear();

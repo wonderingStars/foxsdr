@@ -8118,6 +8118,13 @@ void Engine::fillStatusLists(cascade::net::RadioStatus& s, const std::string& fa
         c.licence = e.licence;
         c.summary = e.summary;
         c.legalNotice = e.legalNotice;
+        // THE COMPANION SHELF IS STILL LOOKED AT EVERY PASS (core/companion_state_cache.hpp): its worker reads the companion files again only while somebody
+        // has looked in the last minute, and the install gate asked from here used to be that somebody. Without this look a companion fitted or removed outside
+        // FoxSDR would go unnoticed after a quiet minute (tests/test_publish_cost.cpp, I). Memory only; the answer comes with the rebuild its change causes.
+        if (e.companion.present && e.source.empty()) {
+            cascade::core::companion::State seen{};
+            (void)companionStates_.lookup(e.id, seen);
+        }
         // THE SAME ANSWERS THE LISTS CARRY, from the rebuild that ran earlier in this pass (catalogInstalledListed_): this status is filled on every pass, and
         // asking both questions again here walked every fitted module twice a catalogue entry each time (lane E28).
         const std::size_t at = static_cast<std::size_t>(i);
