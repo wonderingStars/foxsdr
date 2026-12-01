@@ -412,6 +412,23 @@ struct KnownWait {
 };
 
 const KnownWait kKnownWaits[] = {
+    {"src/engine/engine.hpp", "kSdrPlayListingWait", 0,
+     "how long the control thread waits for the SDRplay half of a native listing before it lists without it (CF3). Spent by a listing, which nothing on the "
+     "stop or quit path asks for"},
+    {"src/source/sdrplay_source.hpp", "kStartWait", 0,
+     "how long start() waits for sdrplay_api_Init before ABANDONING the worker it ran it on (CF3). Spent by a start of the receiver, never on the teardown "
+     "path: nothing in a stop or a close calls Init"},
+    {"src/core/radio_op_lane.hpp", "kInlineBudget", 0,
+     "how long the control thread waits for a setting's driver call before it carries on without the answer (CF3). Spent by a setting somebody changed; a "
+     "stop, a close and the quit path send no setting"},
+    {"src/core/radio_op_lane.hpp", "kSdrPlaySettingLimit", 0,
+     "not a wait - the age at which an SDRplay setting still unanswered is called slow (the banner). Nothing sleeps or blocks on it"},
+    {"src/core/radio_op_lane.hpp", "kDefaultSettingLimit", 0,
+     "not a wait - the age at which another driver's setting still unanswered is called slow. Nothing sleeps or blocks on it"},
+    {"src/core/radio_op_lane.hpp", "kOpenLimit", 0,
+     "not a wait - the age at which a radio still opening on its worker is called slow. Nothing sleeps or blocks on it"},
+    {"src/core/radio_op_lane.hpp", "kRestartAllowance", 0,
+     "not a wait - how long the slow banner stays away while Windows restarts a service. Nothing sleeps or blocks on it"},
     {"src/source/soapy_source.cpp", "kControlLockWait", 1,
      "SoapySource::stop() - the driver-lock wait Pipeline::stop() spends on the GUI thread"},
     {"src/source/soapy_source.cpp", "kVendorCallWait", 1,

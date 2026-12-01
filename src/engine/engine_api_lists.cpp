@@ -221,6 +221,8 @@ std::uint64_t Engine::apiListsFingerprint() {
     f.value(poolVersion_);   // which radios a pool claim holds (engine_pool.cpp)
     f.value(ppmAutoVersion_);   // the pilot ppm measurements (engine_mpx.cpp)
     f.value(mpxVersion_);   // which radios record their multiplex (engine_mpx.cpp)
+    // THE SLOW-RADIO BANNER (CF3): which banner each radio has, if any. It appears by the clock alone, so without this the facts would not be rebuilt for it.
+    for (std::uint32_t n = 1; n <= kMaxReceivers; ++n) { f.value(slowSerialOf(n - 1u)); }
     for (std::uint32_t n = 1; n <= kMaxReceivers; ++n) {   // screen lane S1: each radio's passband (G1-35, G1-34) and AM detector (G1-19): the settings, whether the band-pass is in the chain, the loop's lock and its carrier to 10 Hz
         if (!receiverLive(n)) { continue; }
         const Receiver& pr = *receivers_[n - 1u];
@@ -1478,6 +1480,14 @@ void Engine::buildApiLists03(ApiListBlock& b) {
         if (!receiverLive(n)) { continue; }
         const std::string pre = "radio." + std::to_string(n) + ".";
         fact(pre + "state", radioStateWord(n));
+        {
+            // "The <radio> is slow to respond." (CF3): "<serial>;<an SDRplay radio>;<it is the open that is slow>", and the radio's name. Absent while it is not.
+            SlowRadio slow;
+            if (slowRadioOf(n - 1u, slow)) {
+                fact(pre + "slow", std::to_string(slow.serial) + ";" + (slow.sdrplay ? "1" : "0") + ";" + (slow.open ? "1" : "0"));
+                fact(pre + "slowName", slow.name);
+            }
+        }
         fact(pre + "locked", receivers_[n - 1u]->tuneLocked_ ? "1" : "0");
         fact(pre + "claimed", receivers_[n - 1u]->claimed_ ? "1" : "0");
         fact(pre + "mpx", receivers_[n - 1u]->mpxRecorder_.recording() ? "1" : "0");

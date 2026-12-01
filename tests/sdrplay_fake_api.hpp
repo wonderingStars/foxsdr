@@ -218,6 +218,21 @@ public:
     std::atomic<int> concurrentInUpdate{0};
     std::atomic<int> maxConcurrentInUpdate{0};
     std::atomic<int> updateDelayMs{0};
+    // HOW MANY CALLS HAVE PICKED A DELAY UP. The delay is read on the thread the driver makes the vendor call from, which a loaded PC may not have started yet
+    // when the caller's own wait is over: a test that sets the delay for one call waits for this to move before it clears it.
+    std::atomic<int> delayedUpdates{0};
+    // THE DELAY FOR THE CALL ABOUT TO BE MADE, and clearing it once a call has taken it (at most 20 s waited, said if none did).
+    int delayMark = 0;  // the test's thread only
+    void delayUpdates(int ms) {
+        delayMark = delayedUpdates.load();
+        updateDelayMs.store(ms);
+    }
+    void clearUpdateDelayOnceTaken() {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+        while (delayedUpdates.load() == delayMark && std::chrono::steady_clock::now() < until) { std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
+        if (delayedUpdates.load() == delayMark) { std::printf("    NOTE: no call took the update delay within 20 s\n"); }
+        updateDelayMs.store(0);
+    }
 
     // ONE SLOW UPDATE (the SDRplay diagnostic probe, 0.99.50): the Update
     // numbered slowUpdateNumber (0 is the first this fake is asked for) takes
@@ -944,7 +959,10 @@ private:
         } inUpdateGuard(f);
         f->noteBiasTee();
         const int delayMs = f->updateDelayMs.load(std::memory_order_relaxed);
-        if (delayMs > 0) { std::this_thread::sleep_for(std::chrono::milliseconds(delayMs)); }
+        if (delayMs > 0) {
+            f->delayedUpdates.fetch_add(1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(delayMs));
+        }
         if (f->updateNumber.fetch_add(1) == f->slowUpdateNumber.load() &&
             f->slowUpdateMs.load() > 0) {
             std::this_thread::sleep_for(std::chrono::milliseconds(f->slowUpdateMs.load()));

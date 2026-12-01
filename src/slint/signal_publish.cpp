@@ -1029,6 +1029,7 @@ void SignalPublisher::pollSdrPlay() {
             cascade::core::radioreport::noteServiceFault("sdrplay", "servicerestart", cascade::core::formatText("Windows would not run the service restart (error %lu)", o.win32Error), false);
             s.note = cascade::core::formatText(tr("Windows would not run the restart (error %lu). Restart \"SDRplay API Service\" in Windows Services, or restart the computer."), o.win32Error);
         } else {
+            bool usableAgain = false;
             s.service = o.after;
             noteSdrPlayServiceStatus(o.after);
             cascade::core::diagLogf("source: SDRplay API Service restart finished (exit code %lu); now %s", o.exitCode, sdrPlayServiceSummary(o.after).c_str());
@@ -1047,8 +1048,12 @@ void SignalPublisher::pollSdrPlay() {
             } else {
                 s.note = tr("The SDRplay API Service was restarted and is running.");
                 send(opRefresh());   // this process never had a session: the radios are listed again, here and now
+                usableAgain = true;
             }
+            // A restart the slow-radio banner asked for: its radio is opened again.
+            for (const cascade::core::cmd::QueuedCommand& q : slowRestart_.over(usableAgain)) { send(Command{q, grantFor(q.c.op), true}); }
         }
+        if (o.phase == SdrPlayRestartPhase::Cancelled || o.phase == SdrPlayRestartPhase::NotStarted) { (void)slowRestart_.over(false); }
         forceRead_ = true;
     }
     if (!s.forced && !s.standIn) {
@@ -1072,6 +1077,38 @@ void SignalPublisher::pollSdrPlay() {
     opts_.sdrplay_note = s.note;
 }
 
+void SignalPublisher::publishSlowRadios() {
+    std::vector<foxsdr::slintslow::Row> rows = foxsdr::slintslow::readRows([this](const std::string& key, std::string& out) { return table_.fact(key, out); });
+    std::vector<bool> restarting;
+    restarting.reserve(rows.size());
+    for (const auto& r : rows) { restarting.push_back(r.sdrplay && sdr_ && sdr_->restart.running()); }
+    if (rows == slowRows_ && restarting == slowRestarting_) { return; }
+    slowRows_ = rows;
+    slowRestarting_ = restarting;
+    auto model = std::make_shared<slint::VectorModel<::SlowRadioRow>>();
+    for (std::size_t i = 0; i < slowRows_.size(); ++i) {
+        ::SlowRadioRow row{};
+        row.radio = slowRows_[i].radio;
+        row.name = ss(slowRows_[i].name);
+        row.sdrplay = slowRows_[i].sdrplay;
+        row.serial = static_cast<int>(slowRows_[i].serial);
+        row.restarting = restarting[i];
+        model->push_back(row);
+    }
+    ui_.set_slow_radios(model);
+}
+
+void SignalPublisher::slowRadioChosen(int radio, int choice, int serial) {
+    const cascade::core::cmd::QueuedCommand q = foxsdr::slintslow::answer(radio, choice, static_cast<std::uint64_t>(serial));
+    send(Command{q, grantFor(q.c.op), true});
+    if (choice != FOXAPP_RADIO_SLOW_RESTART_SERVICE) { return; }
+    // The restart is the Source section's own (the same Windows prompt). The service's name is asked for here when no trouble has asked for it yet.
+    slowRestart_.asked(radio);
+    if (!sdr_) { sdr_ = std::make_unique<SdrState>(); }
+    if (sdr_->service.serviceName.empty()) { sdr_->service = cascade::source::querySdrPlayServiceAndNote(); }
+    sdrPlayRestartPressed();
+}
+
 void SignalPublisher::sdrPlayRestartPressed() {
     if (!sdr_ || sdr_->restart.running()) { return; }
     sdr_->note.clear();
@@ -1082,6 +1119,7 @@ void SignalPublisher::sdrPlayRestartPressed() {
 void SignalPublisher::publish(const FoxReceiverState& state) {
     state_ = state;
     pollSdrPlay();
+    publishSlowRadios();
     const std::int64_t nowMs = static_cast<std::int64_t>(nowS() * 1000.0);
     pollSetup();
     pollImport();
@@ -1204,6 +1242,7 @@ void SignalPublisher::wire() {
     ev.on_iq_open([this] { iqOpen(); });
     ev.on_iq_browse([this] { iqBrowse(); });
     ev.on_sdrplay_restart([this] { sdrPlayRestartPressed(); });
+    ui_.on_slow_radio_choice([this](int radio, int choice, int serial) { slowRadioChosen(radio, choice, serial); });
     // INSTALL DRIVER beside the failed-open sentence: the Radio setup page's install, for the interface the bus check found for THIS failure (nothing when none was found - the key is not drawn then)
     ev.on_rtl_driver_install([this] {
         if (!opts_.rtl_fix_target.empty()) { startInstall(opts_.rtl_fix_target); }

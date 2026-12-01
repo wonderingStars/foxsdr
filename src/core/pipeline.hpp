@@ -471,7 +471,11 @@ public:
     // source whose read() is still parked in the driver. Step 5 stays gated
     // on running(), so a faulted or stopped pipeline is never restarted by a
     // swap.
-    void setSource(std::unique_ptr<cascade::source::IqSource> s);
+    // `outgoing`, when given, is handed the source being replaced instead of its
+    // being destroyed here: a driver call of the engine's may still be inside it
+    // (core/radio_op_lane.hpp), and it is destroyed when that call returns.
+    void setSource(std::unique_ptr<cascade::source::IqSource> s,
+                   std::unique_ptr<cascade::source::IqSource>* outgoing = nullptr);
 
     // The source currently feeding the ring (the built-in generator unless
     // setSource installed something else). The reference — and any const
@@ -514,6 +518,11 @@ public:
     // `memo`: a tune already made at this correction (ConverterView::setPpm).
     void setSoftwarePpm(double ppm, const PpmMemo& memo = {});
     double softwarePpm();
+
+    // activeSource()'s tune in two halves (source::ConverterView::TunePlan), for a caller that makes the radio's call itself: what the radio is to be told, and
+    // afterwards what the view records. GUI/control thread, like the setters above.
+    cascade::source::ConverterView::TunePlan planTune(double airHz);
+    void finishTune(const cascade::source::ConverterView::TunePlan& plan, bool ok);
 
     // --- Audio chain control (P3) -------------------------------------------
     // All of these are callable from any thread while the pipeline runs. They

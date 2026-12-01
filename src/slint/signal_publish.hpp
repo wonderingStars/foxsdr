@@ -25,6 +25,7 @@
 #include "main.h"
 #include "plugin_kit.hpp"
 #include "signal_logic.hpp"
+#include "slow_radio.hpp"
 #include "signatures.hpp"
 
 namespace foxsdr::slintsignal {
@@ -127,6 +128,12 @@ private:
     double nowS() const;
     void pollSdrPlay();
     void sdrPlayRestartPressed();
+    // CF3, the slow-radio banner: its rows from the engine's facts, every tick; the user's answer to one.
+    void publishSlowRadios();
+    void slowRadioChosen(int radio, int choice, int serial);
+    std::vector<foxsdr::slintslow::Row> slowRows_;
+    std::vector<bool> slowRestarting_;
+    foxsdr::slintslow::RestartFollowUp slowRestart_;
     struct SdrState;
     std::unique_ptr<SdrState> sdr_;
 

@@ -43,6 +43,8 @@ import { LaneC, LCQuick, LCShortcut, LCRecording } from "tools_bank.slint";   //
 import { Card, Banner, CardTone } from "cards.slint";
 import { RunningStrip, RunningList, RunningEntry } from "running_strip.slint";
 export { RunningEntry }   // lane E18: the running plugins' rows (kit_publish.cpp)
+import { SlowRadioBanners, SlowRadioRow } from "slow_radio.slint";
+export { SlowRadioRow }   // CF3: the slow-radio banner's rows (signal_publish.cpp)
 import { Gaps1, FaultCards, FaultCard } from "gaps1.slint";
 import { AxisTick, DbTick, BandSegment, BookmarkMark, PluginMark, MarkTab, UserMarker, AirbandChannel, TraceMode, SpectrumView, SpectrumEvents } from "spectrum.slint";
 import { LayoutRow, LayoutsModel, LayoutsBody } from "layouts_ui.slint";
@@ -207,6 +209,8 @@ export component MainWindow inherits Window {
     in property <[RunningEntry]> running-plugins;
     in-out property <bool> running-list-open;
     property <length> running-h: root.running-strip-shown ? 28px : 0px;
+    in property <[SlowRadioRow]> slow-radios;       // "The <radio> is slow to respond." (CF3), one row per slow radio
+    callback slow-radio-choice(int, int, int);      // radio, 1 keep waiting / 2 cancel / 3 restart the service, the banner's serial
     // rail + sections panel
     // the first-launch tour: the sections panel's scroll (the tour scrolls the Source row into view and puts it back) and the panel's visible rectangle (what a row inside it can show)
     in-out property <length> panel-scroll-y;
@@ -1243,6 +1247,13 @@ export component MainWindow inherits Window {
         text: @tr("Retuned for {}", root.retuned-for); key-label: @tr("Go back"); tone: CardTone.neutral;
         key-tooltip: @tr("Puts back the frequency, the mode and the passband from before");
         key-clicked => { root.retune-go-back(); }
+    }
+    // CF3: a radio that is slow to respond says so over the bottom of the page area, above the status bar, above the running plugins' strip (lane E18) and above the
+    // muted bar and the "Retuned for" line (28 px each) when they are there. It takes no room.
+    if root.slow-radios.length > 0 : SlowRadioBanners {
+        x: Theme.rail-w; y: max(0px, root.height - Theme.status-h - root.running-h - self.height - (root.muted-by != "" ? 28px : 0px) - (root.retuned-for != "" ? 28px : 0px)); width: max(0px, root.width - Theme.rail-w);
+        rows: root.slow-radios;
+        choose(radio, what, serial) => { root.slow-radio-choice(radio, what, serial); }
     }
     TipLayer { x: 0px; y: 0px; win-w: root.width; win-h: root.height; }
 }

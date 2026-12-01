@@ -144,6 +144,15 @@ const Allowed kAllowed[] = {
      "RSP pre-Init tune on the open worker: preTuneRadioHz is radioFromAir(...) of keepCenterHz, "
      "converted on the GUI thread in launchDeviceOpen (test_converter_app_paths "
      "testRspPreTuneGoesThroughItsConverter)"},
+    // AN SDRPLAY RETUNE ON THE RADIO'S LANE (CF3, 0.99.118): the worker calls the radio itself, so that it never touches the pipeline's view.
+    {"app_window.cpp", "plan.reachable && d.setCenterFrequencyHz(plan.toldHz)",
+     "applyRetuneNow's lane call: `plan` is Pipeline::planTune(air) - the view's own converter and crystal arithmetic, the one setCenterFrequencyHz uses - taken "
+     "on the control thread, and finishTune records the result (test_radio_slow_app sdrPlayConverterCase)"},
+    {"app_window.cpp", "d.setCenterFrequencyHz(back.toldHz)",
+     "the same retune's undo on Cancel: `back` is Pipeline::planTune of the air frequency it was on"},
+    {"app_window_ppm.cpp", "plan.reachable && d.setCenterFrequencyHz(plan.toldHz)",
+     "retuneForCorrection's lane call: `plan` is Pipeline::planTune(air) with the new correction in force (test_radio_slow_app sdrPlayConverterCase covers the "
+     "arithmetic through the same two calls)"},
 };
 
 // ENGINE STAGE 3a moved the window's receiver machinery, verbatim, into

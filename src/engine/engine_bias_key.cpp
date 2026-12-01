@@ -98,9 +98,45 @@ void Engine::switchBiasTee(bool want) {
     }
     // The checkbox's own path, unchanged: request, then show the READBACK; a
     // refusal leaves the box, the key and the memory where they were.
-    std::string err;
-    biasTeeTicked(biasTeePanel_, rx().device_, rx().deviceArgs_, want, &err);
-    if (!err.empty()) { rx().sourceError_ = err; }
+    if (rx().device_ == nullptr) { return; }
+    // biasTeeTicked's two halves (core/bias_tee.hpp), apart: the driver call is on the radio's lane (CF3), and the panel follows the radio's readback here.
+    const bool before = biasTeePanel_.shown;
+    const auto showTee = [this]() {
+        withBiasTee(rx().device_, [this](auto& d) {
+            biasTeePanel_.shown = d.biasT();
+            return true;
+        });
+    };
+    RadioCall rc;
+    rc.key = "biastee";
+    rc.what = "bias tee change";
+    rc.call = [want](cascade::source::DeviceSource& dev) {
+        bool accepted = true;  // a radio with no bias tee has nothing to refuse
+        withBiasTee(&dev, [&](auto& d) {
+            accepted = d.setBiasT(want);
+            return true;
+        });
+        return accepted;
+    };
+    rc.done = [this, showTee](bool ok, const std::string& err, bool) {
+        showTee();
+        if (!ok) {
+            if (!err.empty()) { rx().sourceError_ = err; }
+            return;
+        }
+        withBiasTee(rx().device_, [this](auto&) {
+            biasTeeRemember(biasTeePanel_, rx().device_->driverKey(), rx().deviceArgs_, biasTeePanel_.shown, biasTeeRadioIdentified(*rx().device_, rx().deviceArgs_));
+            return true;
+        });
+    };
+    rc.undo = [before](cascade::source::DeviceSource& dev) {
+        withBiasTee(&dev, [&](auto& d) {
+            (void)d.setBiasT(before);
+            return true;
+        });
+    };
+    rc.undone = showTee;
+    (void)radioCall(std::move(rc));
 }
 
 }  // namespace cascade::engine

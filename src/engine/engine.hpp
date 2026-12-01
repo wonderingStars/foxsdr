@@ -460,6 +460,16 @@ private:
         // set. Called with `out` empty; whatever it leaves there is the walk's answer (the Pluto row is added to
         // it, as a real walk adds it, unless the hook listed one).
         void (*nativeScanDetail)(NativeScanResult& out);
+        // The slow-open banner's limit in milliseconds, for a test that cannot wait ten seconds; 0 is the product's (RadioOpLane::kOpenLimit).
+        int openSlowLimitMs = 0;
+        // A SECOND source kind that settingsMayRunOffControlThread answers yes for: the tests of the lane and the banner with a fake of another driver. Never set in the
+        // product, where SDRplay is the only one.
+        const char* alsoOffControlThread = nullptr;
+        // Called on a radio's lane, before the driver call of a setting sent there: a test holds the worker back to act in the instants before it. Never set in the
+        // product.
+        void (*radioWorkStarting)() = nullptr;
+        // Stands in for the SDRplay half of a native listing (source::enumerateSdrPlay); with nativeScan set, its rows are added to that list.
+        std::vector<cascade::source::NativeDeviceInfo> (*sdrPlayList)() = nullptr;
         // Stands in for the four diagnostics a scan that found nothing reads (API 0.3 8.10). Set together with
         // soapyScan or alone; with soapyScan set and this null the engine reads NONE of them (a hermetic engine
         // never calls into the runtime).
@@ -1016,8 +1026,62 @@ private:
     // carry-across on a fresh device open); everything else goes through
     // retuneSourceHz.
     void applyRetuneNow(double centerHz, bool isPluginPreset = false);
+    void finishRetune(double centerHz, bool isPluginPreset, bool applied, double rateBeforeHz, const std::string& errBefore);
+    // THE CENTRE THE USER HAS ASKED FOR (AIR): the source's readback, except while a retune is on the radio's lane (SDRplay), when it is the frequency that retune
+    // is going to. At 0.99.117 a tune was over before anything else happened, so the two were one figure: what is saved, what a step starts from and what the next
+    // radio is given all read this.
+    double askedCentreHz();
+    // CF3: what a command's answer says when the radio refuses; the gain control back on the radio's own figure; what follows an accepted gain write.
+    static void refuseResult(FoxCommandResult& r, std::int32_t status, const char* why);
+    void showDeviceGain(const std::string& stage);
+    // MAY THIS SOURCE'S SETTINGS RUN OFF THE CONTROL THREAD? THE ONE CHOICE PER SOURCE (0.99.118; engine/engine_radio_ops.cpp). SDRplay yes; every other source no:
+    // its setting calls run on the control thread as they did at 0.99.117, and it has no slow banner. A driver is added only once its setters have been checked
+    // against the readbacks, the stop and the close this thread makes while one is out.
+    static bool settingsMayRunOffControlThread(const std::string& sourceKind);
+    // The scoped radio's answer: false with no radio open.
+    bool radioLeavesControlThread() { return rx().device_ != nullptr && settingsMayRunOffControlThread(rx().sourceKind_); }
+    // The open radio's rate, on its lane; `then` runs when it answers (before this returns when it does at once, which is what the answer says).
+    bool radioSetRate(double hz, bool explicitRequest, std::function<void(bool ok, const std::string& note)> then);
+    void showDeviceRate();
+    void finishGainWrite(const std::string& stage, double asked, FoxCommandResult& out);
     // Frame-loop poll releasing a held retune once its interval has passed.
     void pollPendingRetune();
+    // A SETTING SENT TO THE RADIO (CF3, engine/engine_radio_ops.cpp). For a source that may leave this thread (settingsMayRunOffControlThread) `call` is the only part
+    // that runs off it: it may touch the radio and nothing of the engine's, and `done` runs here when the driver has answered - before radioCall returns for a healthy
+    // radio, on a later pass (under the same radio's scope) for a slow one. For every other source `call` and `done` both run here, one after the other, before
+    // radioCall returns, and nothing else of this struct is used.
+    struct RadioCall {
+        std::string key;                      // calls with one key replace each other while they wait
+        const char* what = "setting change";  // for the banner and the report
+        int control = -1;                     // a radioreport::Control, for the refusal the driver did not say; -1 says none
+        std::function<bool(cascade::source::DeviceSource&)> call;
+        // Further driver calls of the same change, made in order once `call` has succeeded and before `done` (RadioOpLane::Op::then: on the lane each one waits
+        // for the service's answer to the one before). A step the radio turns down is dropped; `done` hears `call`'s answer.
+        std::vector<std::function<bool(cascade::source::DeviceSource&)>> then;
+        std::function<void(bool ok, const std::string& err, bool driverSaid)> done;
+        // A refusal the driver did not say, for a call whose `done` will never run (the radio was left, or the change cancelled): only for a setting whose
+        // report `done` makes. It may run on the radio's worker and must touch nothing of the engine's.
+        std::function<void()> orphanedRefusal;
+        std::function<void(cascade::source::DeviceSource&)> undo;  // worker: put the last good setting back (Cancel)
+        std::function<void()> undone;                             // here: show what the radio now has
+    };
+    bool radioCall(RadioCall c);  // true when `done` has already run
+    void pollRadioOps();          // the scoped radio's lane and its slow open, once a pass
+    // THE BANNER (CF3): what slot `slot`'s radio is slow at, if anything; the user's answer, for the scoped radio.
+    struct SlowRadio {
+        bool open = false;
+        bool sdrplay = false;
+        std::uint64_t serial = 0;
+        std::string name;
+        std::string what;
+    };
+    bool slowRadioOf(std::size_t slot, SlowRadio& out) const;
+    std::uint64_t slowSerialOf(std::size_t slot) const;  // 0 = no banner; allocates nothing (the lists' fingerprint)
+    std::int32_t radioSlowChoice(int choice, std::uint64_t serial);
+    static std::chrono::milliseconds slowOpenLimit();
+    void beginSlowOpenClock(const std::string& kind);
+    void fileSlowReport(const std::string& driverKey, const std::string& what, long long waitedMs, cascade::core::RadioOpLane::Choice choice);
+    void reopenRemembered(const cascade::gui::RememberedSource& m, const std::string& label);
     // Compares what applyRetuneNow asked for against what the source actually
     // landed on (SoapySDR devices coerce; the generator and IQ file never
     // do) and, past kTuneMismatchToleranceHz, sets tuneMismatchNote_ (shown
@@ -1252,7 +1316,21 @@ private:
     // Re-reads nativeDevices_ and nativeUnbound_ from the transport. Cheap,
     // ungated and safe at any time - see nativeDevices_ for why a native
     // enumeration is nothing like a Soapy scan.
-    void scanNative();
+    // `waitForSdrPlay`: a start-up restore of an SDRplay radio, which needs its row before it goes on, waits for the SDRplay half to answer.
+    void scanNative(bool waitForSdrPlay = false);
+    // THE SDRPLAY HALF OF A NATIVE LISTING IS ON ITS OWN THREAD (CF3, engine_radio_ops.cpp). It asks the SDRplay service, which the driver gives three seconds;
+    // the control thread waits at most this long for it, then lists with what the last answer showed, and composes the list again when the answer lands.
+    static constexpr std::chrono::milliseconds kSdrPlayListingWait{500};
+    std::vector<cascade::source::NativeDeviceInfo> sdrPlayRowsForScan(bool waitForAnswer);
+    void pumpSdrPlayListing();
+    struct SdrPlayListing {
+        std::mutex mutex;
+        std::condition_variable cv;
+        bool done = false;
+        std::vector<cascade::source::NativeDeviceInfo> rows;
+    };
+    std::shared_ptr<SdrPlayListing> sdrPlayListing_;  // the one that has not been taken yet
+    std::vector<cascade::source::NativeDeviceInfo> sdrPlayLastListed_;
 
     // WHERE EACH FAMILY'S ROWS START IN THE SOURCE COMBO. Row 0 is the
     // generator, row 1 the IQ file and row 2 the sound card; the native radios
@@ -1692,6 +1770,8 @@ private:
     void adoptAirspyRateList(const cascade::source::AirspySource& a);
     bool chooseAirspyGainMode(cascade::source::AirspySource::GainMode mode);
     bool chooseAirspyAgc(bool lna, bool on);
+    bool sendAirspySwitch(const char* key, const char* what, std::function<bool(cascade::source::AirspySource&)> send,
+                          std::function<void(cascade::source::AirspySource&)> back);
     // Each Airspy's gain mode, gains and decimation - AppConfig::airspy, per
     // radio (core/airspy_settings.hpp); put back by adoptDeviceMirrors.
     std::map<std::string, cascade::core::AirspySetting> airspyMemory_;
@@ -1722,6 +1802,7 @@ private:
     cascade::core::PpmMethod ppmMethodNow();
     // Puts the correction in force on the radio just installed (applyConverterForSource: every install, swap and close ends there).
     void applyPpmForSource();
+    void retuneForCorrection(double airHz);
     // Radio frequency in, the frequency to tell the radio out (see ppmPending_); the radio itself unchanged when it corrects its own
     // crystal or has no correction.
     double ppmPreTellHz(const std::string& kind, const std::string& args, bool radioCorrects, double radioHz);

@@ -2109,6 +2109,8 @@ int32_t ApiHostImpl::validate(const ApiSession& s, const FoxCommand& c, const Fo
             return (c.ival[0] == 0 || c.ival[0] == 1) ? FOXAPI_OK : FOXAPI_OUT_OF_RANGE;
         case FOXAPP_OP_TX_DATA_FLAT:
             return (c.ival[0] == 0 || c.ival[0] == 1) ? FOXAPI_OK : FOXAPI_OUT_OF_RANGE;
+        case FOXAPP_OP_RADIO_SLOW:
+            return (c.ival[0] >= FOXAPP_RADIO_SLOW_KEEP_WAITING && c.ival[0] <= FOXAPP_RADIO_SLOW_SERVICE_RESTARTED) ? FOXAPI_OK : FOXAPI_OUT_OF_RANGE;
         case FOXAPI_OP_TX_LATCH:
             if (c.ival[0] != 0) {
                 // A latch keeps a radio keyed with nobody touching anything;

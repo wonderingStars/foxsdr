@@ -84,11 +84,28 @@ void Engine::applyPpmForSource() {
     } else {
         const std::optional<double> air = carriedAirCentre();
         rx().pipeline_.setSoftwarePpm(ppm);
-        if (air.has_value()) { rx().pipeline_.activeSource().setCenterFrequencyHz(*air); }
+        if (air.has_value()) { retuneForCorrection(*air); }
     }
     cascade::core::diagLogf(
         "source: frequency correction %s ppm applied by retuning (%s, centre frequency only)",
         cc::ppmText(ppm).c_str(), rx().sourceKind_.c_str());
+}
+
+// The retune that puts a corrected frequency into the radio: a driver call, so for an SDRplay radio on its lane (CF3), where a later tune replaces it while it
+// waits; for every other source here, as at 0.99.117.
+void Engine::retuneForCorrection(double airHz) {
+    if (!radioLeavesControlThread()) {
+        rx().pipeline_.activeSource().setCenterFrequencyHz(airHz);
+        return;
+    }
+    const cascade::source::ConverterView::TunePlan plan = rx().pipeline_.planTune(airHz);  // (worked out here: see applyRetuneNow)
+    RadioCall rc;
+    rc.key = "frequency";
+    rc.what = "retune";
+    rx().tuneAskedHz_ = airHz;
+    rc.call = [plan](cascade::source::DeviceSource& d) { return plan.reachable && d.setCenterFrequencyHz(plan.toldHz); };
+    rc.done = [this, plan](bool ok, const std::string&, bool) { rx().pipeline_.finishTune(plan, ok); };
+    (void)radioCall(std::move(rc));
 }
 
 double Engine::ppmPreTellHz(const std::string& kind, const std::string& args, bool radioCorrects,
