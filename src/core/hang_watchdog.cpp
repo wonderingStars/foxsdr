@@ -71,14 +71,69 @@ struct ThreadStack {
 };
 
 #if defined(_WIN32) && defined(_M_X64)
+// THE STALLED THREAD'S STACK IS COPIED WHILE IT IS HELD, AND THE COPY IS WHAT IS UNWOUND (report B560FFA20BB40B16, 0.99.117). The registers are read while the thread is
+// suspended and the walk is made after it has been let go (see PHASE 1), so a thread that wakes in between has reused the very memory the walk reads: the field report's
+// stalled stack was ntdll's NtWaitForMultipleObjects followed by 4e6, 8e6, 16e6 and 32e6 as "addresses" - the RX888's sample rates, from a PublishedState the control
+// pass had since put on its stack. tests/test_hang_moving_stack.cpp stages exactly that.
+//
+// How much is copied, from the stack pointer upwards (the control pass's deepest frames hold a few PublishedStates of some kilobytes each; a deeper stack keeps its top
+// kStallStackCopyBytes and the walk ends at the copy's edge), and the zeros after it that an unwind step reading past the edge finds instead of somebody else's memory.
+constexpr std::size_t kStallStackCopyBytes = 256u * 1024u;
+constexpr std::size_t kStallStackSlackBytes = 64u * 1024u;
+
+// The copied region: [lo, hi) in the thread's own stack, now at `copy`.
+struct StackWindow {
+    DWORD64 lo = 0;
+    DWORD64 hi = 0;
+    DWORD64 copy = 0;
+};
+
+// A register that points into the stack as it was is made to point at the same byte of the copy.
+void rebaseRegister(DWORD64& r, const StackWindow& w) {
+    if (r >= w.lo && r < w.hi) { r = r - w.lo + w.copy; }
+}
+
+// Rsp and every register the unwinder may use as a frame pointer (the non-volatile ones). Called before every step: a step restores saved registers from the copy, and
+// what it restores are the addresses the thread had saved - the original stack's.
+void rebaseContext(CONTEXT* c, const StackWindow& w) {
+    for (DWORD64* r : {&c->Rsp, &c->Rbp, &c->Rbx, &c->Rsi, &c->Rdi, &c->R12, &c->R13, &c->R14, &c->R15}) { rebaseRegister(*r, w); }
+}
+
+// How many bytes of committed stack lie at and above `rsp` (a stack grows downwards: everything above the stack pointer is committed, up to the stack's base).
+// VirtualQuery is a system call and takes no user-mode lock, so it is safe while a thread is suspended.
+std::size_t committedStackBytesAbove(DWORD64 rsp) {
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (::VirtualQuery(reinterpret_cast<const void*>(rsp), &mbi, sizeof(mbi)) != sizeof(mbi) || mbi.State != MEM_COMMIT) { return 0; }
+    const DWORD64 end = reinterpret_cast<DWORD64>(mbi.BaseAddress) + mbi.RegionSize;
+    return end > rsp ? static_cast<std::size_t>(end - rsp) : 0u;
+}
+
+// A copy that cannot fault the watchdog. POD only, for the SEH.
+bool copyStackBytes(void* dst, const void* from, std::size_t n) {
+    __try {
+        std::memcpy(dst, from, n);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+    return true;
+}
+
 // POD-only and wrapped in __except: MSVC forbids SEH in a function holding
 // objects that need unwinding, and a suspended thread caught mid-prologue can
 // present a frame pointer that is not yet valid.
-int walkThreadContext(CONTEXT* ctx, std::uintptr_t* out, int maxFrames) {
+//
+// `window` non-null: the stack being unwound is the COPY of it (above). Every
+// address into the original is rebased before it is used, and the walk ends
+// when the stack pointer leaves the copy.
+int walkThreadContext(CONTEXT* ctx, std::uintptr_t* out, int maxFrames, const StackWindow* window = nullptr) {
     int n = 0;
     __try {
         while (n < maxFrames && ctx->Rip != 0) {
             out[n++] = static_cast<std::uintptr_t>(ctx->Rip);
+            if (window != nullptr) {
+                rebaseContext(ctx, *window);
+                if (ctx->Rsp < window->copy || ctx->Rsp + 8 > window->copy + (window->hi - window->lo)) { break; }
+            }
             DWORD64 imageBase = 0;
             PRUNTIME_FUNCTION rf = ::RtlLookupFunctionEntry(ctx->Rip, &imageBase, nullptr);
             if (rf == nullptr) {
@@ -1105,7 +1160,8 @@ void HangWatchdog::threadMain() {
             }
         }
 
-        const double stalled = now - lastBeatMs_.load(std::memory_order_relaxed);
+        const double beatJudged = lastBeatMs_.load(std::memory_order_relaxed);
+        const double stalled = now - beatJudged;
         if (stalled < threshold) {
             // RECOVERY. The application came back - and the 120 s CAT shutdown
             // freeze did come back. Log it with the duration and re-arm; the
@@ -1192,6 +1248,9 @@ void HangWatchdog::threadMain() {
                       reports_.load(std::memory_order_relaxed) + 1u);
         const std::string path = dir + name;
         captureAfterWake_ = afterWake;
+        // What the report says about this check: the heartbeat it judged (a later one means the thread came back before its registers were read) and its own wait.
+        captureBeatMs_ = beatJudged;
+        captureCheckWaitMs_ = pollInterval;
         captureAllThreads(path, stalled);
         captureAfterWake_ = false;
         {
@@ -1270,7 +1329,7 @@ void closeOutcome(const beats::Finding& f) {
 // The header lines every freeze report carries about WHICH thread stopped (the GUI's, or a worker named by the registry),
 // and whether the radio was keyed at the time. Always written, so the field inventory (hangReportFieldNames) holds for
 // both kinds of report.
-void writeWorkerHeaderLines(std::ofstream& out, const beats::Finding* wedge, unsigned long stalledTid, const char* watchdogWord) {
+void writeWorkerHeaderLines(std::ofstream& out, const beats::Finding* wedge, unsigned long stalledTid, const char* watchdogWord, stall::PassPhase phaseAtRead) {
     out << "thread: " << (wedge != nullptr ? wedge->name : std::string("gui")) << "\n";
     out << "thread-phase: " << ((wedge != nullptr && !wedge->phase.empty()) ? wedge->phase : std::string("none")) << "\n";
     out << "thread-wait: " << ((wedge != nullptr && !wedge->wait.empty()) ? wedge->wait : std::string("none")) << "\n";
@@ -1285,7 +1344,7 @@ void writeWorkerHeaderLines(std::ofstream& out, const beats::Finding* wedge, uns
     out << "thread-role: " << stall::roleWord(stalledRole) << "\n";
     // THE CONTROL PASS'S PHASE, only for a report about the control thread (the window's reports carry the frame scope instead).
     const bool control = wedge == nullptr && std::strcmp(watchdogWord, "control") == 0;
-    out << "pass-phase: " << (control ? stall::passPhaseWord(stall::passPhase()) : "none") << "\n";
+    out << "pass-phase: " << (control ? stall::passPhaseWord(phaseAtRead) : "none") << "\n";
     // THE OUTCOME starts as `pending`; the watchdog appends an `--- outcome ---` section to this file if the stall ends (HangWatchdog::threadMain).
     out << "outcome: pending\n";
 
@@ -1496,19 +1555,35 @@ void HangWatchdog::captureAllThreads(const std::string& path, double stalledMs, 
     // lock the walk itself takes.
     //
     // So the suspend window contains OpenThread, SuspendThread,
-    // GetThreadContext, ResumeThread, CloseHandle and nothing else - all
-    // syscalls, no user-mode lock, no allocation - and the unwinding happens in
-    // phase 2 with every thread running again. The price is that a thread which
-    // is genuinely running can move under the walk and produce a garbled tail;
-    // the frames are guarded by __except for exactly that, and the threads that
-    // matter in a hang are the ones that are not going anywhere. Frame 0 (Rip),
-    // which is what the signature falls back to when no frame of ours is on the
-    // stalled stack (the signature proper comes from phase 1b's walk), is
-    // captured exactly.
+    // GetThreadContext, ResumeThread, CloseHandle and nothing else but, for the
+    // STALLED thread, a few atomic loads, one VirtualQuery and a copy of its
+    // stack's bytes into memory allocated beforehand - no user-mode lock, no
+    // allocation - and the unwinding happens in phase 2 with every thread
+    // running again. The price, for every OTHER thread, is that one which is
+    // genuinely running can move under the walk and produce a garbled tail;
+    // the frames are guarded by __except for exactly that. The stalled thread
+    // is unwound from its copy, so what it does after it is let go cannot reach
+    // its stack in the report (it once did: B560FFA20BB40B16, see StackWindow
+    // above). Frame 0 (Rip), which is what the signature falls back to when no
+    // frame of ours is on the stalled stack (the signature proper comes from
+    // phase 1b's walk), is captured exactly.
     std::vector<ThreadStack> stacks;
     std::vector<CONTEXT> contexts;
     stacks.reserve(tids.size());
     contexts.reserve(tids.size());  // ALLOCATED BEFORE the first suspend
+    // WHAT IS READ ABOUT THE STALLED THREAD WHILE IT IS HELD, beside its registers, so that the report's words and its stack are of one instant: the control pass's step,
+    // the window's frame scope, and whether it had beaten again since the check that saw it stalled. All plain atomic loads. Each is read once here first, before anything
+    // is suspended, so that no first use (a function's static) can happen while a thread is held.
+    stall::PassPhase phaseAtRead = stall::passPhase();
+    FrameScope scopeAtRead = currentFrameScope();
+    bool beatAgainBeforeRead = false;
+#if defined(_M_X64)
+    // The stalled thread's stack, copied while it is held (see StackWindow above). ALLOCATED BEFORE the first suspend, like everything else the window touches.
+    std::vector<unsigned char> stackStore(kStallStackCopyBytes + kStallStackSlackBytes + 16u, 0u);
+    StackWindow stackCopy;
+    bool haveStackCopy = false;
+#endif
+    if (captureHookForTest_) { captureHookForTest_(CaptureStageForTest::BeforeRegisters); }
     for (const DWORD tid : tids) {
         ThreadStack ts;
         ts.tid = tid;
@@ -1530,6 +1605,26 @@ void HangWatchdog::captureAllThreads(const std::string& path, double stalledMs, 
         bool haveCtx = false;
         if (::SuspendThread(h) != static_cast<DWORD>(-1)) {
             haveCtx = ::GetThreadContext(h, &ctx) != 0;
+            if (tid == gui) {
+                // THE STALLED THREAD, WHILE IT IS HELD: atomic loads, one system call and a copy of bytes - no lock, no allocation.
+                phaseAtRead = stall::passPhase();
+                scopeAtRead = currentFrameScope();
+                beatAgainBeforeRead = lastBeatMs_.load(std::memory_order_relaxed) != captureBeatMs_;
+#if defined(_M_X64)
+                if (haveCtx) {
+                    const std::size_t bytes = (std::min)(committedStackBytesAbove(ctx.Rsp), kStallStackCopyBytes);
+                    // The copy starts at the same offset into 16 bytes as the stack did: the unwinder reloads saved XMM registers from it.
+                    unsigned char* at = stackStore.data();
+                    at += (static_cast<std::size_t>(ctx.Rsp) - reinterpret_cast<std::uintptr_t>(at)) & 15u;
+                    if (bytes > 0 && copyStackBytes(at, reinterpret_cast<const void*>(ctx.Rsp), bytes)) {
+                        stackCopy.lo = ctx.Rsp;
+                        stackCopy.hi = ctx.Rsp + bytes;
+                        stackCopy.copy = reinterpret_cast<DWORD64>(at);
+                        haveStackCopy = true;
+                    }
+                }
+#endif
+            }
             ::ResumeThread(h);
         }
         ::CloseHandle(h);
@@ -1547,6 +1642,11 @@ void HangWatchdog::captureAllThreads(const std::string& path, double stalledMs, 
         stacks.push_back(ts);
         contexts.push_back(ctx);
     }
+    if (captureHookForTest_) { captureHookForTest_(CaptureStageForTest::AfterRegisters); }
+#if defined(_M_X64)
+    // The stalled thread is stacks[0] when it was found at all; its walk, in phase 1b or in phase 2, is over the copy.
+    const StackWindow* const stalledWindow = (haveStackCopy && !stacks.empty() && stacks[0].tid == gui) ? &stackCopy : nullptr;
+#endif
 
     // PHASE 1b - THE STALLED THREAD'S WALK, AND WHY IT COMES BEFORE THE HEADER.
     //
@@ -1584,7 +1684,7 @@ void HangWatchdog::captureAllThreads(const std::string& path, double stalledMs, 
     if (!stacks.empty() && stacks[0].tid == gui && stacks[0].tid != self &&
         stacks[0].count > 0 && !inMainImage(stacks[0].frames[0])) {
         CONTEXT ctx = contexts[0];
-        const int n = walkThreadContext(&ctx, stacks[0].frames, kMaxHangFrames);
+        const int n = walkThreadContext(&ctx, stacks[0].frames, kMaxHangFrames, stalledWindow);
         if (n > 0) {
             stacks[0].count = n;
             guiWalked = true;
@@ -1710,7 +1810,8 @@ void HangWatchdog::captureAllThreads(const std::string& path, double stalledMs, 
     // found a symbol map. `other` in a process with no frame loop.
     // ONLY WHEN THE STALLED THREAD IS THE WINDOW'S (freeze diagnosis section 7): currentFrameScope() is one process-wide atomic the WINDOW's frame loop writes, so for the
     // control thread's report it said where the window was, not where the pass was. `other` for a worker's report and for the control watchdog.
-    out << "frame-scope: " << frameScopeName((wedge != nullptr || role() == Role::Control) ? FrameScope::Other : currentFrameScope()) << "\n";
+    // AS IT WAS WHEN THE THREAD'S REGISTERS WERE READ (scopeAtRead): a thread that went on while the report was being written must not be described by where it got to.
+    out << "frame-scope: " << frameScopeName((wedge != nullptr || role() == Role::Control) ? FrameScope::Other : scopeAtRead) << "\n";
     // AND WHICH STEP OF A PLUGIN RELOAD, when one is under way (0.99.84), from
     // the publishing PhaseClock the reload keeps (core/phase_clock.hpp,
     // core/plugin_reload_phases.hpp). Field report 7591C65EFB69DD94: a reload
@@ -1725,7 +1826,7 @@ void HangWatchdog::captureAllThreads(const std::string& path, double stalledMs, 
         out << "reload-phase: " << (phase != nullptr ? phase : "none") << "\n";
     }
     // WHICH THREAD STOPPED, and whether the radio was keyed (6.27).
-    writeWorkerHeaderLines(out, wedge, static_cast<unsigned long>(gui), roleWord(role()));
+    writeWorkerHeaderLines(out, wedge, static_cast<unsigned long>(gui), roleWord(role()), phaseAtRead);
     out << "--- context ---\n";
     out << diagContextBlock();
     // THE WINDOW'S LAST-KNOWN STATE, beside the rest of the context: visible or
@@ -1810,7 +1911,7 @@ void HangWatchdog::captureAllThreads(const std::string& path, double stalledMs, 
         // context and produce one frame.
         if (ts.tid != self && ts.count > 0 && !(i == 0 && guiWalked)) {
             CONTEXT ctx = contexts[i];
-            ts.count = walkThreadContext(&ctx, ts.frames, kMaxHangFrames);
+            ts.count = walkThreadContext(&ctx, ts.frames, kMaxHangFrames, i == 0 ? stalledWindow : nullptr);
             // A walk that yielded nothing still has the register frame, which
             // is the one the report's `module`/`offset` name.
             if (ts.count == 0) {
@@ -1830,6 +1931,18 @@ void HangWatchdog::captureAllThreads(const std::string& path, double stalledMs, 
         // Flushed per thread: a wedge in the NEXT thread's walk still leaves
         // every stack captured before it.
         out.flush();
+    }
+
+    // WHETHER THE STALL WAS ALREADY OVER, said in the log this report carries: a thread that had beaten again before its registers were read was not stuck any more, and
+    // the stack above is of the work after the stall (the step that took the time is then named by the pass's own `took` line, engine/engine.cpp). And how long this
+    // check itself had waited: a watchdog that lost as much time as the thread it accuses was held up by the same thing. Written without waiting for the log file's
+    // lock (a thread stalled inside a log write holds it).
+    if (wedge == nullptr) {
+        char note[DiagLog::kLineBytes];
+        std::snprintf(note, sizeof(note),
+                      "watchdog: freeze seen after %lld ms without a beat (this check itself waited %lld ms); the thread beat again before its registers were read: %s",
+                      static_cast<long long>(stalledMs), static_cast<long long>(captureCheckWaitMs_), beatAgainBeforeRead ? "yes" : "no");
+        DiagLog::instance().writeWithoutWaitingForFile("warn", note);
     }
 
     const std::vector<std::string> ring = DiagLog::instance().ringSnapshotFor(DiagLog::ReportFamily::Diagnostics);
@@ -1936,8 +2049,8 @@ void HangWatchdog::captureAllThreads(const std::string& path, double stalledMs, 
         const char* phase = publishedPhaseName();
         out << "reload-phase: " << (phase != nullptr ? phase : "none") << "\n";
     }
-    // WHICH THREAD STOPPED, and whether the radio was keyed (6.27).
-    writeWorkerHeaderLines(out, wedge, static_cast<unsigned long>(gui), roleWord(role()));
+    // WHICH THREAD STOPPED, and whether the radio was keyed (6.27). (Linux unwinds each thread on itself, so the phase read here is as it always was.)
+    writeWorkerHeaderLines(out, wedge, static_cast<unsigned long>(gui), roleWord(role()), stall::passPhase());
     out << "--- context ---\n";
     out << diagContextBlock();
     // THE WINDOW'S LAST-KNOWN STATE, beside the rest of the context: visible or

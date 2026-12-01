@@ -940,6 +940,51 @@ void Rx888Source::writeOpenReportLocked(bool opened) {
     }
 }
 
+Rx888Source::SlowOpWatch::SlowOpWatch(Rx888Source& source, const char* what, std::chrono::steady_clock::time_point asked) : source_(source), what_(what) {
+    lockWaitMs_ = static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - asked).count());
+    // (open() keeps its own trace, and none of these runs inside it)
+    if (source_.tracingOpen_) { return; }
+    active_ = true;
+    source_.openTrace_.clear();
+    source_.tracingOpen_ = true;
+    began_ = source_.nowMs();
+}
+
+Rx888Source::SlowOpWatch::~SlowOpWatch() {
+    if (!active_) { return; }
+    source_.tracingOpen_ = false;
+    const unsigned total = static_cast<unsigned>(source_.nowMs() - began_);
+    if (total >= rx888::kSlowOpNoteMs || lockWaitMs_ >= static_cast<long long>(rx888::kSlowOpNoteMs)) { source_.writeSlowOpLocked(what_, total, lockWaitMs_); }
+}
+
+void Rx888Source::writeSlowOpLocked(const char* what, unsigned totalMs, long long lockWaitMs) {
+    static std::atomic<unsigned> written{0};
+    if (written.fetch_add(1, std::memory_order_relaxed) >= rx888::kSlowOpReports) { return; }
+    unsigned inRequests = 0;
+    for (const Asked& a : openTrace_) { inRequests += a.tookMs; }
+    // Information, not a warning: a request that FAILED has already said so (noteTransportFault) - this is where the time went.
+    core::diagLogf("rx888: a %s took %u ms: %zu USB requests %u ms, outside them %u ms; the device lock was waited for %lld ms", what, totalMs, openTrace_.size(),
+                   inRequests, totalMs > inRequests ? totalMs - inRequests : 0u, lockWaitMs);
+    // Each request in order, as many to a line as fit (a log line is cut at 191 characters).
+    constexpr std::size_t kLineRoom = 120;
+    std::string line;
+    char item[64];
+    for (const Asked& a : openTrace_) {
+        if (a.answered) {
+            std::snprintf(item, sizeof(item), "%s %u ms", requestName(a.request), a.tookMs);
+        } else {
+            std::snprintf(item, sizeof(item), "%s %s %u ms", requestName(a.request), a.silent ? "NO ANSWER in" : "REFUSED after", a.tookMs);
+        }
+        if (!line.empty() && line.size() + 2 + std::strlen(item) > kLineRoom) {
+            core::diagLogf("rx888: %s requests: %s", what, line.c_str());
+            line.clear();
+        }
+        if (!line.empty()) { line += ", "; }
+        line += item;
+    }
+    if (!line.empty()) { core::diagLogf("rx888: %s requests: %s", what, line.c_str()); }
+}
+
 bool Rx888Source::failedOpenLocked() {
     std::string what;
     std::string detail;
@@ -1108,6 +1153,7 @@ void Rx888Source::stopStreamingLocked(unsigned stopTimeoutMs) {
 }
 
 bool Rx888Source::start() {
+    const auto asked = std::chrono::steady_clock::now();
     std::lock_guard<std::mutex> lk(devMutex_);
     if (dev_ == nullptr) {
         setError("start() called with no RX888 open");
@@ -1115,12 +1161,15 @@ bool Rx888Source::start() {
     }
     if (deviceDead()) { return false; }
     if (running_.load(std::memory_order_relaxed)) { return true; }
+    const SlowOpWatch watch(*this, "start", asked);
     clearError();
     return startStreamingLocked();
 }
 
 void Rx888Source::stop() {
+    const auto asked = std::chrono::steady_clock::now();
     std::lock_guard<std::mutex> lk(devMutex_);
+    const SlowOpWatch watch(*this, "stop", asked);
     stopStreamingLocked();
 }
 
@@ -1319,12 +1368,14 @@ std::vector<double> Rx888Source::supportedSampleRatesHz() const {
 }
 
 bool Rx888Source::setSampleRateHz(double hz) {
+    const auto asked = std::chrono::steady_clock::now();
     std::lock_guard<std::mutex> lk(devMutex_);
     if (dev_ == nullptr) {
         setError("setSampleRateHz() called with no RX888 open");
         return false;
     }
     if (deviceDead()) { return false; }
+    const SlowOpWatch watch(*this, "rate change", asked);
     if (!(hz > 0.0)) {  // negated compare so a NaN lands here
         setError("setSampleRateHz() requires a positive rate");
         return false;
@@ -1383,12 +1434,14 @@ bool Rx888Source::setSampleRateHz(double hz) {
 }
 
 bool Rx888Source::setCenterFrequencyHz(double hz) {
+    const auto asked = std::chrono::steady_clock::now();
     std::lock_guard<std::mutex> lk(devMutex_);
     if (dev_ == nullptr) {
         setError("setCenterFrequencyHz() called with no RX888 open");
         return false;
     }
     if (deviceDead()) { return false; }
+    const SlowOpWatch watch(*this, "retune", asked);
     if (!(hz >= rx888::kMinFrequencyHz && hz <= rx888::kMaxFrequencyHz)) {
         char buf[192];
         std::snprintf(buf, sizeof(buf),
@@ -1494,12 +1547,14 @@ std::vector<GainInfo> Rx888Source::gains() const {
 }
 
 bool Rx888Source::setGainDb(const std::string& gainName, double db) {
+    const auto asked = std::chrono::steady_clock::now();
     std::lock_guard<std::mutex> lk(devMutex_);
     if (dev_ == nullptr) {
         setError("setGainDb() called with no RX888 open");
         return false;
     }
     if (deviceDead()) { return false; }
+    const SlowOpWatch watch(*this, "gain change", asked);
     const bool vhf = vhf_.load(std::memory_order_relaxed);
 
     // A GAIN ON THE FRONT END THAT IS NOT IN CIRCUIT IS REMEMBERED, NOT SENT.

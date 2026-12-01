@@ -627,6 +627,12 @@ public:
     // rule under test. An empty name (the default) means "peek for real".
     void setStalledModuleForTest(const char* moduleName);
 
+    // TEST HOOK, for the stalled thread's stack (lane E6). A thread that wakes WHILE its report is being written cannot be staged by timing: this is called on the
+    // watchdog's thread just before any thread's registers are read, and again once every thread has been read and let go but nothing has been unwound yet, so a
+    // test can make the stalled thread move exactly there. Windows only (Linux unwinds each thread on itself). Set before start(); never set in the product.
+    enum class CaptureStageForTest { BeforeRegisters, AfterRegisters };
+    void setCaptureHookForTest(std::function<void(CaptureStageForTest)> hook) { captureHookForTest_ = std::move(hook); }
+
     // TEST HOOK, for the incremental-write discipline. A wedged unwinder
     // cannot be staged from ctest - it needs another thread to be inside the
     // loader at the instant of capture - but the property the incremental
@@ -804,6 +810,8 @@ private:
     std::atomic<bool> wakePending_{false};             // the open report was excused as a display wake and has not yet ended: it is filed as a freeze if it outlives the cap
     std::atomic<unsigned> wakesRefiled_{0};
     bool captureAfterWake_ = false;                    // watchdog thread only: this capture is the freeze filed after a wake outlived the cap
+    double captureBeatMs_ = 0.0;                       // watchdog thread only: the heartbeat the check judged stale (lastBeatMs_ as it read it)
+    double captureCheckWaitMs_ = 0.0;                  // watchdog thread only: how long that check had itself waited (asked: kPollMs)
     // Guards the sink's pointer only; the sink itself is called outside it.
     mutable std::mutex sinkMutex_;
     std::function<void()> displayStallSink_;
@@ -811,6 +819,7 @@ private:
     std::atomic<int> captureAbort_{0};  // CaptureAbortForTest, as an int
     std::atomic<unsigned> beatsOvershootMs_{kBeatsOvershootMs};  // setBeatsOvershootMsForTest
     std::atomic<unsigned> wedgeCaptureDelayMs_{0};               // setWedgeCaptureDelayForTest
+    std::function<void(CaptureStageForTest)> captureHookForTest_; // setCaptureHookForTest: written before start() only
     // setSentinelHeartbeat: whether heartbeat() is also the breadcrumb's. Set by the owner before start(), and not reset by it.
     std::atomic<bool> sentinelBeat_{true};
     std::atomic<std::uint8_t> role_{0};

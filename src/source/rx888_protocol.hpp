@@ -223,6 +223,14 @@ constexpr unsigned kFirstAskTimeoutMs = 2000;
 // way the length of a real R828D's I2C work will ever be learned.
 constexpr unsigned kTunerWorkNoteMs = 250;
 
+// A SETTING THAT TOOK THIS LONG IN ALL IS WRITTEN OUT REQUEST BY REQUEST (lane E6, CF2). A retune across the HF/VHF boundary, a rate change, a gain, a start and a
+// stop are each up to eleven requests, and each request has its own bound, so their SUM has none: report B560FFA20BB40B16 (0.99.117) was a control pass held 5 s with
+// an RX888 open, and nothing said whether the radio was where the time went. When one of these takes this long the log says what it waited for the device, each
+// request with its own time, and the time outside the requests (the reader's join, the bulk stream, a lock). Nothing is written for a healthy radio. At most
+// kSlowOpReports of them in a process. (Plain numbers: nothing waits on them.)
+constexpr unsigned kSlowOpNoteMs = 1000;
+constexpr unsigned kSlowOpReports = 20;
+
 // THE THREE REQUESTS ON THE WAY OUT: the STOPFX3 in stopStreamingLocked, and
 // in closeDevice the tuner to standby (when this session started it) and the
 // GPIO word that unpowers both bias tees. (The bootloader's block writes use

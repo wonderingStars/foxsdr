@@ -525,6 +525,24 @@ private:
     // helpers keep while open() runs, written to the log, kept for the test.
     void writeOpenReportLocked(bool opened);
 
+    // Times one setting, start or stop (rx888_protocol.hpp, kSlowOpNoteMs): made under devMutex_ as the operation begins, it traces every request the way open()'s
+    // trace does, and when the operation has taken too long writes it all out as it ends. `asked` is when the caller asked for the device's lock.
+    class SlowOpWatch {
+    public:
+        SlowOpWatch(Rx888Source& source, const char* what, std::chrono::steady_clock::time_point asked);
+        ~SlowOpWatch();
+        SlowOpWatch(const SlowOpWatch&) = delete;
+        SlowOpWatch& operator=(const SlowOpWatch&) = delete;
+
+    private:
+        Rx888Source& source_;
+        const char* what_;
+        long long lockWaitMs_ = 0;
+        std::uint64_t began_ = 0;
+        bool active_ = false;
+    };
+    void writeSlowOpLocked(const char* what, unsigned totalMs, long long lockWaitMs);
+
     // AFTER A TUNER REQUEST: WAIT UNTIL THE FIRMWARE IS IDLE AGAIN. The
     // firmware answers TUNERINIT, TUNERTUNE and the two R82XX arguments as
     // soon as their data has arrived and does the tuner's I2C work afterwards,
