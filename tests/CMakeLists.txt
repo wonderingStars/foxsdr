@@ -54,6 +54,7 @@ cascade_notices_fixture(notices_fixture_v1 "Notice Fixture" "1.0.0" "ZZNOTICE fi
 cascade_notices_fixture(notices_fixture_v11 "Notice Fixture" "1.1.0" "ZZNOTICE first words.")
 cascade_notices_fixture(notices_fixture_v2 "Notice Fixture" "2.0.0" "ZZNOTICE second words, changed.")
 cascade_notices_fixture(notices_fixture_two "Notice Fixture Two" "1.0.0" "ZZNOTICE the second plugin.")
+cascade_notices_fixture(notices_fixture_two_v11 "Notice Fixture Two" "1.1.0" "ZZNOTICE the second plugin.")
 add_library(settings_ui_fixture_0117 MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/settings_ui_plugin.cpp")
 target_include_directories(settings_ui_fixture_0117 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/abi_0_99_117")
 set_target_properties(settings_ui_fixture_0117 PROPERTIES
@@ -769,7 +770,7 @@ foreach(src ${CASCADE_TESTS})
         # some forty engines built one after another, with real network waits: about a minute alone, past 120 s beside other builds (2026-11-30)
         set_tests_properties(${name} PROPERTIES TIMEOUT 300)
     endif()
-    if(name STREQUAL "test_engine_api_notices")
+    if(name STREQUAL "test_engine_api_notices" OR name STREQUAL "test_engine_api_store_latest")
         set_tests_properties(${name} PROPERTIES TIMEOUT 300)   # a dozen engines, real modules, store runs
     endif()
     # Every MCP tool with every argument shape, in every transmit state, at the server's own rate of calls (lane E20, mcp_tx_sweep.hpp): paced, so long.
@@ -1027,6 +1028,16 @@ if(TARGET test_engine_api_notices)
         FIXTURE_PLAIN_NOW="$<TARGET_FILE:settings_ui_fixture>"
         FIXTURE_PLAIN_0117="$<TARGET_FILE:settings_ui_fixture_0117>"
         NOTICES_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
+endif()
+# THE NEWEST VERSION ON A PRESS (0.99.118, lane E33): the same fixture modules in the versions a catalogue moves through.
+if(TARGET test_engine_api_store_latest)
+    add_dependencies(test_engine_api_store_latest notices_fixture_v1 notices_fixture_v11 notices_fixture_v2 notices_fixture_two notices_fixture_two_v11)
+    target_compile_definitions(test_engine_api_store_latest PRIVATE
+        FIXTURE_NOTICES_V1="$<TARGET_FILE:notices_fixture_v1>"
+        FIXTURE_NOTICES_V11="$<TARGET_FILE:notices_fixture_v11>"
+        FIXTURE_NOTICES_V2="$<TARGET_FILE:notices_fixture_v2>"
+        FIXTURE_NOTICES_TWO="$<TARGET_FILE:notices_fixture_two>"
+        FIXTURE_NOTICES_TWO_V11="$<TARGET_FILE:notices_fixture_two_v11>")
 endif()
 # THE GROUP-9 FIXTURE (window port group 9, API 0.3 section 8.8): a third real module that is NOT a
 # decoder - an in-chain audio processor with two command keys and a descriptor of its own (a version,

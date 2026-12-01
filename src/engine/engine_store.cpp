@@ -40,6 +40,7 @@
 #include "core/diag_log.hpp"
 #include "core/event_trail.hpp"
 #include "core/i18n.hpp"
+#include "core/list_age.hpp"
 #include "core/plugin_cleanup.hpp"
 #include "core/plugin_repo.hpp"
 #include "core/utf8_text.hpp"
@@ -499,6 +500,13 @@ void Engine::startInstall(cascade::core::PluginCatalogEntry entry) {
     installResultId_ = installBusyId_;
     installPending_ = true;
     const std::string dir = pluginDir_;
+    if (const cascade::core::PluginPlatform* ap = entry.thisPlatform()) {
+        attemptUrl_ = ap->url;
+        attemptSha_ = ap->sha256;
+    } else {
+        attemptUrl_.clear();
+        attemptSha_.clear();
+    }
     installFuture_ = std::async(std::launch::async, [this, e = std::move(entry), dir]() {
         PluginInstallResult r;
         r.name = e.name;
@@ -524,6 +532,13 @@ void Engine::startUpdate(const cascade::core::PluginUpdate& u) {
     installResultId_ = installBusyId_;
     installPending_ = true;
     const std::string dir = pluginDir_;
+    if (const cascade::core::PluginPlatform* ap = u.entry->thisPlatform()) {
+        attemptUrl_ = ap->url;
+        attemptSha_ = ap->sha256;
+    } else {
+        attemptUrl_.clear();
+        attemptSha_.clear();
+    }
     // The plan's entry aliases catalog_, which a refresh may replace while this runs, so the worker owns a copy and the plan is re-pointed
     // at it.
     installFuture_ = std::async(std::launch::async, [this, plan = u, entry = *u.entry, dir]() mutable {
@@ -538,12 +553,169 @@ void Engine::startUpdate(const cascade::core::PluginUpdate& u) {
     });
 }
 
+// ===========================================================================
+// THE NEWEST VERSION ON A PRESS (0.99.118, lane E33; the members' comment in engine.hpp says the rules)
+// ===========================================================================
+
+bool Engine::retryableFailure(const std::string& error) {
+    // The words PluginRepo and its transports give: "the server returned HTTP 404" (a file the server no longer has), and "... failed its integrity check and
+    // was discarded" (the bytes are not the row's: the file was replaced under the row). Every other failure - a refused entry, a full disk, a cancel, a
+    // timeout - is not made better by a newer list.
+    return error.find("HTTP 404") != std::string::npos || error.find("failed its integrity check") != std::string::npos;
+}
+
+std::string Engine::staleListLine() const {
+    // One plain line: why, how old the list in hand is, and what the person can do (the sentence the window's own sheet shares: core/list_age.hpp).
+    return cascade::core::listStaleSentence(catalogError_, catalogueReadTime_, static_cast<std::int64_t>(std::time(nullptr))) + " " +
+           tr("Press the same key again to go on with it, or leave it to stop.");
+}
+
+bool Engine::beginPress(PressRun run) {
+    if (run.kind == PressRun::Kind::None) { return false; }
+    if (catalogPending_ || installPending_ || screenshotPending_ || cleanupPending_ || addAllRun_.active) { return false; }
+    // A NEW PRESS starts a new accounting of retries.
+    pressRetried_.clear();
+    retryFacts_.clear();
+    // THE SAME PRESS AGAIN, after a read that failed, is the person's "go on with the list in hand". Only that press, and only for a while: anything else clears it.
+    const bool again = goOn_.kind == run.kind && goOn_.key == run.key && goOn_.ackId == run.ackId && goOn_.updatesOnly == run.updatesOnly &&
+                       std::chrono::steady_clock::now() - goOnAt_ < std::chrono::minutes(10);
+    goOn_ = PressRun{};
+    if (again) { run.listInHand = true; }
+    const bool fresh = haveReadOk_ && std::chrono::steady_clock::now() - lastReadOk_ < std::chrono::milliseconds(pressFreshMs_);
+    if (run.listInHand || fresh) {
+        runPress(run);
+        return true;
+    }
+    pressRun_ = std::move(run);
+    startCatalogFetch();
+    if (!catalogPending_) {
+        pressRun_ = PressRun{};
+        return false;
+    }
+    return true;
+}
+
+void Engine::continuePress(PressRun run, bool readOk) {
+    if (readOk) {
+        goOn_ = PressRun{};
+        runPress(run);
+        return;
+    }
+    // A RETRY'S READ THAT FAILED: the download's own failure stands.
+    if (run.isRetry) {
+        installError_ = run.origError;
+        noticeRun_.push_back({run.key, std::string()});   // (the failed transfer is still this press's arrival, with no file)
+        return;
+    }
+    // THE READ FAILED: nothing is fitted. One plain line, the age of the list in hand, and the same press again goes on with it.
+    goOn_ = run;
+    goOn_.listInHand = false;
+    goOnAt_ = std::chrono::steady_clock::now();
+    installError_ = staleListLine();
+}
+
+void Engine::runPress(const PressRun& run) {
+    using Kind = PressRun::Kind;
+    installError_.clear();
+    const auto sameBuildAsFailed = [&](const cascade::core::PluginCatalogEntry& e) {
+        if (!run.isRetry) { return false; }
+        const auto it = retryFacts_.find(run.key);
+        if (it == retryFacts_.end()) { return false; }
+        const cascade::core::PluginPlatform* p = e.thisPlatform();
+        return p != nullptr && p->url == it->second.url && p->sha256 == it->second.sha;
+    };
+    // A retry that ends without a new transfer is the first transfer's failure: its words stand, and it is still this press's arrival, with no file.
+    const auto retryFailed = [&] {
+        installError_ = run.origError;
+        noticeRun_.push_back({run.key, std::string()});
+    };
+    switch (run.kind) {
+        case Kind::Install: {
+            const int idx = catalogIndexByKey(run.key);
+            if (idx < 0) {
+                if (run.isRetry) {
+                    retryFailed();
+                } else {
+                    installError_ = FOX_TR_NOOP("no catalogue entry with that id; fetch the catalogue and try again");
+                }
+                return;
+            }
+            const cascade::core::PluginCatalogEntry& e = catalog_[static_cast<std::size_t>(idx)];
+            if (sameBuildAsFailed(e)) {
+                retryFailed();
+                return;
+            }
+            const std::string blocked = pluginInstallBlockedReason(idx, run.acknowledged);
+            if (!blocked.empty()) {
+                installError_ = blocked;
+                return;
+            }
+            lastPress_ = run;
+            startInstall(e);
+            return;
+        }
+        case Kind::Update: {
+            for (const cascade::core::PluginUpdate& u : plannedPluginUpdates()) {
+                if (cascade::core::PluginRepo::catalogueKey(u.source, u.id) != run.key) { continue; }
+                if (u.entry != nullptr && sameBuildAsFailed(*u.entry)) {
+                    retryFailed();
+                    return;
+                }
+                lastPress_ = run;
+                startUpdate(u);
+                return;
+            }
+            // The fresh list names nothing newer than what is fitted (a copy another program fitted, or a version taken back).
+            if (run.isRetry) {
+                retryFailed();
+            } else {
+                installReport_ = tr("No newer version of that plugin is waiting.");
+            }
+            return;
+        }
+        case Kind::AddAll:
+            startAddAll(run.acknowledged, run.ackId, run.updatesOnly);
+            return;
+        case Kind::None:
+            return;
+    }
+}
+
+bool Engine::armRetry(const std::string& error, const std::string& key) {
+    if (!retryableFailure(error) || attemptUrl_.empty()) { return false; }
+    if (pressRetried_.count(key) != 0) { return false; }
+    const bool inRun = addAllRun_.active;
+    if (inRun) {
+        if (addAllRun_.next == 0) { return false; }
+    } else if (lastPress_.kind == PressRun::Kind::None || lastPress_.key != key) {
+        return false;
+    }
+    pressRetried_.insert(key);
+    retryFacts_[key] = RetryFacts{attemptUrl_, attemptSha_, error};
+    if (!inRun) {
+        pressRun_ = lastPress_;
+        pressRun_.isRetry = true;
+        pressRun_.origError = error;
+    }
+    startCatalogFetch();
+    if (!catalogPending_) {
+        pressRun_ = PressRun{};
+        retryFacts_.erase(key);
+        return false;
+    }
+    // The queue starts this module again when the read is in: the same id, looked up in the list that read made (pumpAddAll).
+    if (inRun) { --addAllRun_.next; }
+    cascade::core::diagLogf("plugin store: a download failed - the catalogue is read once more and the plugin tried again");
+    return true;
+}
+
 void Engine::pollPluginAsync() {
     constexpr auto kNoWait = std::chrono::seconds(0);
 
     if (catalogPending_ && catalogFuture_.valid() && catalogFuture_.wait_for(kNoWait) == std::future_status::ready) {
         CatalogFetchResult r = catalogFuture_.get();
         catalogPending_ = false;
+        ++catalogueReads_;
         // Held for the CASCADE_PLUGIN_TEST report and the LOCAL facts only - see the member comment.
         regionalState_ = r.regionalState;
         regionalAdded_ = r.regionalAdded;
@@ -558,6 +730,8 @@ void Engine::pollPluginAsync() {
             catalogueFromCache_ = false;
             catalogueRefreshFailed_ = false;
             catalogueReadTime_ = r.readTime;
+            lastReadOk_ = std::chrono::steady_clock::now();
+            haveReadOk_ = true;
             forgetStalePictures();
             // What parseIndex() dropped and why (a picture with an http URL, a malformed hash, ...), a few lines at most: the log is the only
             // place a catalogue author's mistake is seen. Public data - ids and words, no path and nothing of this machine.
@@ -631,6 +805,12 @@ void Engine::pollPluginAsync() {
         publishNoticeFacts();
         publishStatusText();
         host_->onCatalogueResult();
+        // A PRESS WAS WAITING FOR THIS READ (beginPress): it goes on now, with the list this read made - or says why it did not.
+        if (pressRun_.kind != PressRun::Kind::None) {
+            PressRun waiting = std::move(pressRun_);
+            pressRun_ = PressRun{};
+            continuePress(std::move(waiting), r.ok);
+        }
         // A bounded run's diagnostic (CASCADE_PLUGIN_TEST): the engine prints the catalogue and every entry's install-gate decision from its own
         // state, naming the frame the window had reached - armed by the bounded run's host and told the frame at the end of each of the window's
         // frames (shell retirement R9: they were fields of FrontEndFacts, handed over by the window every frame, until then; pump move step P2: the
@@ -669,8 +849,13 @@ void Engine::pollPluginAsync() {
         // Run on the ONE failure that still changed the disk too: applyUpdate reports false with installedPath set when the new file installed
         // but the manifest could not be written.
         if (r.ok || !r.installedPath.empty()) { rescanPlugins(); }
+        // A DOWNLOAD THAT ANSWERED 404, OR WHOSE CHECKSUM DID NOT MATCH THE ROW, is not yet a failure: the list it was made from may be a publish behind. The
+        // catalogue is read once more and the run goes on with the row it has then (continuePress / pumpAddAll); only what still fails is reported.
+        const bool retrying = !r.ok && r.installedPath.empty() && armRetry(r.error, noticeKey);
         // For the notices: what this press brought, told to the window once the whole run is over (below).
-        noticeRun_.push_back({noticeKey, r.installedPath.empty() ? std::string() : std::filesystem::path(r.installedPath).filename().string()});
+        if (!retrying) {
+            noticeRun_.push_back({noticeKey, r.installedPath.empty() ? std::string() : std::filesystem::path(r.installedPath).filename().string()});
+        }
         // The breadcrumb trail (core/event_trail.hpp): a plugin was fitted - installed or updated - by the person's own press. No name: which plugin is the plugin list's.
         if (r.ok) { cascade::core::trail::note(cascade::core::trail::Event::PlugFit); }
         if (r.ok) {
@@ -692,12 +877,12 @@ void Engine::pollPluginAsync() {
                                           r.name.c_str(), r.recordError.c_str());
                 installError_ = recordBuf;
             }
-        } else {
+        } else if (!retrying) {
             installError_ = r.error;
         }
         // THE RUN KEEPS ITS OWN TALLY, here, where the single authority on whether a transfer succeeded already is. Reading installReport_ back
         // out of the panel afterwards would be a second opinion about the same event, and the two would eventually disagree.
-        if (addAllRun_.active) {
+        if (addAllRun_.active && !retrying) {
             if (r.ok) {
                 ++addAllRun_.installed;
             } else {
@@ -725,7 +910,7 @@ void Engine::pollPluginAsync() {
     }
 
     // THE RUN IS OVER - no transfer, no ADD ALL queue, no clean-up that would load the plugins again: the window is told what arrived, in one piece.
-    if (!noticeRun_.empty() && !installPending_ && !addAllRun_.active && !cleanupPending_) {
+    if (!noticeRun_.empty() && !installPending_ && !addAllRun_.active && !cleanupPending_ && !catalogPending_ && pressRun_.kind == PressRun::Kind::None) {
         noticeBoard_.postBatch(std::move(noticeRun_));
         noticeRun_.clear();
     }
@@ -977,6 +1162,7 @@ void Engine::buildApiListsStore(ApiListBlock& b) {
     fact("store.readThisSession", catalogueReadThisSession() ? "1" : "0");
     fact("store.refreshFailed", catalogueRefreshFailed_ ? "1" : "0");
     fact("store.cacheTime", std::to_string(catalogueReadTime_));
+    fact("store.readSeq", std::to_string(catalogueReads_), true);
     fact("store.busyKey", installBusyId_);
     fact("store.resultKey", installResultId_);
     // --- the sites: one line each, "address TAB state TAB listed TAB hidden-same-id TAB hidden-off-host TAB error", state 0 not read, 1 the kept

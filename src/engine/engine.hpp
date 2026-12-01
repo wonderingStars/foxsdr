@@ -3170,6 +3170,52 @@ private:
     // there without a fetch.
     std::optional<std::vector<cascade::core::PluginCatalogEntry>> noticeKept_;
     void publishNoticeFacts();
+
+    // THE NEWEST VERSION ON A PRESS (0.99.118, lane E33). Install, Update and the install-all / update-all key (FOXAPI_OP_STORE_INSTALL, FOXAPP_OP_STORE_UPDATE,
+    // FOXAPP_OP_STORE_ADD_ALL, FOXAPI_OP_STORE_UPDATE_ALL) used to fit what the catalogue LAST READ named - after a publish since that read, the older version, or
+    // an HTTP 404 for a file the server had already taken away. Now a press FIRST reads the catalogue again (the request CHECK AGAIN makes) and fits what that
+    // fresh list names, the newest, never an intermediate one:
+    //   - a read that fails fits nothing: installError_ says so in one line with the age of the list in hand, and the SAME press again goes on with that list (goOn_);
+    //   - a read made less than pressFreshMs_ ago (the window's own, just before its notices sheet; a CHECK AGAIN) is not made again;
+    //   - a download that answers 404, or whose checksum does not match the row, reads the catalogue ONCE more and tries the row it now has (retryFacts_ keeps what
+    //     failed, so a list that still names the same build is reported as the failure it is, not tried again);
+    //   - the op's num[0] != 0 is "go on with the list in hand": no read.
+    // NOTHING HERE IS A BACKGROUND REQUEST: every read is the person's press, or the retry of a download that press started.
+    struct PressRun {
+        enum class Kind { None, Install, Update, AddAll };
+        Kind kind = Kind::None;
+        std::string key;             // Install, Update: the catalogue key
+        bool acknowledged = false;   // Install: the notice tick; AddAll: every notice acknowledged
+        std::string ackId;           // AddAll: the one module acknowledged by its own tick
+        bool updatesOnly = false;    // AddAll: the UPDATE ALL key
+        bool listInHand = false;     // the person chose to go on with the list in hand
+        bool isRetry = false;        // this read follows a failed download
+        std::string origError;       // isRetry: what the download said
+    };
+    struct RetryFacts {
+        std::string url, sha, error;
+    };
+    PressRun pressRun_;                         // a press waiting for its read
+    PressRun lastPress_;                        // the single press whose transfer is in flight
+    PressRun goOn_;                             // a press whose read failed: the same press again goes on with the list in hand
+    std::chrono::steady_clock::time_point goOnAt_{};
+    std::set<std::string> pressRetried_;        // keys already retried in this press
+    std::map<std::string, RetryFacts> retryFacts_;
+    std::string attemptUrl_, attemptSha_;       // the download in flight
+    std::uint64_t catalogueReads_ = 0;          // catalogue reads that have ENDED, whatever they said: fact.store.readSeq (the window waits on it after its own CHECK before a notices sheet)
+    std::chrono::steady_clock::time_point lastReadOk_{};
+    bool haveReadOk_ = false;
+    int pressFreshMs_ = 30000;                  // a test sets it
+    // Starts the press: the read first, or at once when the list is fresh or the person chose to go on with it. False: nothing started (a transfer is in progress).
+    bool beginPress(PressRun run);
+    // The read that a press waited for has ended.
+    void continuePress(PressRun run, bool readOk);
+    // The press's own action, against catalog_ as it stands.
+    void runPress(const PressRun& run);
+    // A download that failed with a 404 or a checksum that did not match: reads the catalogue once more, and the run goes on with the row it has then. True: the read started.
+    bool armRetry(const std::string& error, const std::string& key);
+    static bool retryableFailure(const std::string& error);
+    std::string staleListLine() const;
     // Why the last STORE_SITE was refused (English; "" after one that was not): the SITES panel's red line. LOCAL (it can carry the address).
     std::string siteError_;
 
