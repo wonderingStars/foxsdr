@@ -45,18 +45,24 @@ set_target_properties(settings_ui_fixture PROPERTIES
 if(WIN32)
     set(_wg3_module "aprs-decoder-1.0.3-abi3-win-x64.dll")
     set(_wg3_installed "installed.json")
+    set(_wg3_tail "-abi3-win-x64.dll")
 elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
     set(_wg3_module "aprs-decoder-1.0.3-abi3-linux-arm64.so")
     set(_wg3_installed "installed-linux-arm64.json")
+    set(_wg3_tail "-abi3-linux-arm64.so")
 else()
     set(_wg3_module "aprs-decoder-1.0.3-abi3-linux-x64.so")
     set(_wg3_installed "installed-linux-x64.json")
+    set(_wg3_tail "-abi3-linux-x64.so")
 endif()
 add_custom_target(wg3_plugins ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:settings_ui_fixture>" "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins/${_wg3_module}"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/src/slint/tests/drive/fixtures/wg3-plugins/${_wg3_installed}" "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins/installed.json"
-    DEPENDS settings_ui_fixture
+    # A SECOND MODULE, ONE WITH NO PAGE OF ITS OWN (lane E29, palette-plugin-row): the programme-audio fixture (an I/Q decoder with a preset and
+    # sound; no panel, picture, instrument or map). A script fits it only when its plugins= line names programme-audio.
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:programme_audio_fixture>" "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins/programme-audio-1.0.0${_wg3_tail}"
+    DEPENDS settings_ui_fixture programme_audio_fixture
     COMMENT "wg3_plugins: the fixture plugins folder for the module-page drive")
 
 # THE FAULT PROBE (plugin containment P1, docs/engine-stage4.md 6.28): a REAL plugin module that misbehaves on demand - an access violation in

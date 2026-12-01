@@ -2780,7 +2780,7 @@ int main(int argc, char** argv) {
         for (int b = 0; b < 5; ++b) { add("BANK", bankNames[b], "show the bank", [=, &bankIndex] { bankIndex = b; ui->set_bank_index(b); }); }
         for (int m = 0; m < 8; ++m) { add("MODE", std::string("Mode ") + modeName(demodOfIndex(m)), "demodulation", [=] { setMode(demodOfIndex(m)); }); }
         for (const auto& bm : lists.bookmarks) { const auto id = bm.id; add("BOOKMARK", bm.name, fmtMHz(bm.hz), [=] { FoxCommand c = op(FOXAPI_OP_BOOKMARK_TUNE); c.ival[0] = static_cast<int64_t>(id); submit(c); }); }
-        for (const auto& pl : lists.pluginNames) { add("PLUGIN", pl, "fitted module", [=, &bankIndex] { bankIndex = 1; ui->set_bank_index(1); }); }
+        for (const auto& pl : lists.pluginNames) { add("PLUGIN", pl, "fitted module", [=, &bankIndex, &publisher] { bankIndex = 1; ui->set_bank_index(1); publisher.pickModule(pl); }); }   // the DECODE bank beside it, and the module shown (lane E29)
         const char* settings[] = {"Display", "Key bindings", "Updates", "Language", "Diagnostics", "Usage reporting", "Serial ports"};
         // the contract's logical rows of bank 4, in the order of `settings`: Display 0, Key bindings 5, Updates 3, Language 1, Diagnostics 6, Usage reporting 7, Serial ports 4
         static const int kRowOf[7] = {0, 5, 3, 1, 6, 7, 4};
