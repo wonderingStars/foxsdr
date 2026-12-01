@@ -84,6 +84,7 @@ void Engine::consentFillUsageFamily(cascade::core::AppConfig& c) const {
     c.telemetryExitsKilled = telemetryExits_.killed;
     c.telemetryExitsEnded = telemetryExits_.ended;
     c.telemetryExitsUnknown = telemetryExits_.unknown;
+    c.telemetryExitsWhy = telemetryExits_.why;
     c.telemetryPending.clear();   // a click leaves no record behind: the next period's record is its own
 }
 

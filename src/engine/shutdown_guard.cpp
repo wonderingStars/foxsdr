@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "core/breadcrumb.hpp"
+#include "core/run_mark.hpp"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -111,11 +112,14 @@ void ShutdownGuard::threadMain() {
     char line[384];
     const int n = std::snprintf(
         line, sizeof(line),
-        "foxsdr-engine: the shutdown did not finish within its budget of %u ms - ending the process with exit code %d. "
+        "%s: the shutdown did not finish within its budget of %u ms - ending the process with exit code %d. "
         "The clean-exit marker is written last of all, so unless the stop had reached it the next start counts this run "
         "as a crash\n",
-        options_.budgetMs, options_.exitCode);
+        options_.label.c_str(), options_.budgetMs, options_.exitCode);
     if (n > 0) { writeStderrRaw(line, static_cast<std::size_t>(n < static_cast<int>(sizeof(line)) ? n : sizeof(line) - 1)); }
+    // ...and on the run's own record (core/run_mark.hpp), so the next start counts this ending under its own reason. Its own bound; it takes no
+    // lock the wedged stop could hold, and a stop that had already reached its clean mark stays clean.
+    (void)cascade::core::runmark::Writer::global().note(cascade::core::runmark::Word::QuitBound);
     if (options_.ender) {
         options_.ender(options_.exitCode);
         return;

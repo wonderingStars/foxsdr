@@ -857,9 +857,17 @@ foreach(_t IN ITEMS test_engine_main_version test_engine_main_args test_engine_m
                     test_engine_main_damaged_config test_engine_main_second_instance_refused
                     test_engine_main_sigterm test_engine_main_sigterm_wedged test_engine_main_provision
                     test_engine_main_password_not_in_argv test_tester_host_only test_engine_main_sentinel
-                    test_engine_service_lost_settings)
+                    test_engine_service_lost_settings test_run_exit_cases test_quit_record_windows)
     if(TARGET ${_t})
         add_dependencies(${_t} foxsdr-engine cascade)
+    endif()
+    # test_run_exit_cases starts eighteen engines one after another, with real waits for a slow disk and the exit evidence: past 120 s.
+    if(_t STREQUAL "test_run_exit_cases" AND TARGET ${_t})
+        set_tests_properties(${_t} PROPERTIES TIMEOUT 400)
+    endif()
+    # test_quit_record_windows starts both windows four times each, two of them with a quit that waits out a shrunken budget.
+    if(_t STREQUAL "test_quit_record_windows" AND TARGET ${_t})
+        set_tests_properties(${_t} PROPERTIES TIMEOUT 400)
     endif()
 endforeach()
 # STAGE 7g: what is beside the engine and what is kept of it (tests/test_engine_packaging.cpp). It reads the built
@@ -1779,6 +1787,7 @@ set(CASCADE_GUI_TESTS
     test_bookmark_stacking_app
     test_bookmark_tick_app
     test_clean_exit_marker
+    test_quit_record_windows
     test_console_owner_app
     test_crash_upload
     test_deck_knobs_app

@@ -88,6 +88,7 @@ ExitVerdict fromEndingReport(const ReportSummary& r) {
             v.detail = "ended before the first frame" + codeWords(r);
         } else {
             v.cls = ExitClass::Unknown;
+            v.why = ExitWhy::UnclearReport;
             v.detail = "ended before the first frame, and the exit status is not available here";
         }
     } else if (startsWith(r.reason, kSentinelReasonOutside)) {
@@ -100,6 +101,7 @@ ExitVerdict fromEndingReport(const ReportSummary& r) {
         // A sentinel sentence this build does not know (a later build's): the
         // honest answer is that the report was not understood.
         v.cls = ExitClass::Unknown;
+        v.why = ExitWhy::UnclearReport;
         v.detail = "a sentinel report this version does not recognise";
     }
     return v;
@@ -135,6 +137,8 @@ std::uint64_t ExitCounts::of(ExitClass c) const {
 bool ExitCounts::refine(ExitClass cls) {
     if (cls == ExitClass::Unknown || unknown == 0) { return false; }
     --unknown;
+    std::uint64_t& unread = why[static_cast<std::size_t>(ExitWhy::Unread)];
+    if (unread > 0) { --unread; }
     switch (cls) {
         case ExitClass::Died: ++died; break;
         case ExitClass::Killed: ++killed; break;
@@ -163,10 +167,38 @@ bool reportReasonIsSurvivedFault(const std::string& reason) {
            reason.find(kContained, at + sizeof(kMarker) - 1) != std::string::npos;
 }
 
-ExitVerdict unknownExit(const std::string& why) {
+bool ExitCounts::explain(ExitWhy reason) {
+    std::uint64_t& unread = why[static_cast<std::size_t>(ExitWhy::Unread)];
+    if (reason == ExitWhy::Unread || reason == ExitWhy::kCount || unread == 0) { return false; }
+    --unread;
+    ++why[static_cast<std::size_t>(reason)];
+    return true;
+}
+
+ExitVerdict unknownExit(ExitWhy why, const std::string& sentence) {
     ExitVerdict v;
     v.cls = ExitClass::Unknown;
-    v.detail = why;
+    v.why = why;
+    v.detail = sentence;
+    return v;
+}
+
+ExitVerdict explainWithRunMark(ExitVerdict v, const runmark::State& record) {
+    if (v.cls != ExitClass::Unknown) { return v; }
+    if (v.why == ExitWhy::NoEvidence && record.sessionEnding) {
+        // EVERYTHING WAS READ AND SAID NOTHING, and the run itself had written down that Windows was ending the session: Windows may end the
+        // watcher before it can say the same.
+        v.cls = ExitClass::Ended;
+        v.detail = "Windows said it was ending the session (the run's own record; the watcher left no report)";
+        return v;
+    }
+    if (record.quitBound) {
+        v.why = ExitWhy::QuitBound;
+        v.detail = "the quit did not finish within its limit, and the program ended itself";
+    } else if (record.quitAsked) {
+        v.why = ExitWhy::QuitUnfinished;
+        v.detail = "the quit had begun and did not finish";
+    }
     return v;
 }
 
@@ -175,10 +207,10 @@ ExitVerdict classifyPreviousExit(const ReportListing& reports, std::int64_t prev
     if (prevStartEpoch <= 0) {
         // No start recorded: the previous run was a build that did not write one,
         // and with no start there is no telling its reports from an older run's.
-        return unknownExit("the previous session's start was not recorded (an older version)");
+        return unknownExit(ExitWhy::OldBuild, "the previous session's start was not recorded (an older version)");
     }
     if (!reports.readable) {
-        return unknownExit("the reports folder could not be read");
+        return unknownExit(ExitWhy::Unreadable, "the reports folder could not be read");
     }
 
     // THE ENDING: the newest crash-kind report of the window that is not a survived
@@ -214,7 +246,7 @@ ExitVerdict classifyPreviousExit(const ReportListing& reports, std::int64_t prev
         }
         return v;
     }
-    return unknownExit("neither the crash handler nor the sentinel left a report of it");
+    return unknownExit(ExitWhy::NoEvidence, "neither the crash handler nor the sentinel left a report of it");
 }
 
 std::string previousExitLogLine(const ExitVerdict& v) {

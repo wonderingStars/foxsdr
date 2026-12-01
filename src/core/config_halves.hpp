@@ -249,6 +249,7 @@ struct ConfigFieldInfo {
     X(telemetryExitsKilled,    Engine,    false) \
     X(telemetryExitsEnded,     Engine,    false) \
     X(telemetryExitsUnknown,   Engine,    false) \
+    X(telemetryExitsWhy,       Engine,    false) \
     X(telemetrySessionStarted, Engine,    true) \
     X(telemetryFirstRun,       Engine,    false) \
     X(telemetryFirstVersion,   Engine,    false) \

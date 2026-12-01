@@ -79,6 +79,9 @@ ServiceOptions windowServiceOptions(const WindowServiceRun& run) {
     // only, so an interactive session can never be wedged by a stray environment variable.
     o.shutdownStallMs = stallFromEnvironment("CASCADE_DIAG_SHUTDOWN_STALL_MS");
     o.unloadStallMs = stallFromEnvironment("CASCADE_DIAG_UNLOAD_STALL_MS");
+    // ...and the smaller quit budget that ends one of those wedges in seconds (engine/shutdown_guard.hpp; bounded runs only, like them).
+    o.quitBudgetMs = stallFromEnvironment("CASCADE_DIAG_QUIT_BUDGET_MS");
+    o.destroyStallMs = stallFromEnvironment("CASCADE_DIAG_DESTROY_STALL_MS");
     // FOXSDR_HOLD_AUDIO_LOCK (0.99.68): the audio mutex held for this long inside the first control request's stop. The engine is the host's to start, and it answers
     // a browser before the window exists, so the seam is in force from the start and not submitted by the window once its frames are running.
     o.holdAudioLockMs = stallFromEnvironment("FOXSDR_HOLD_AUDIO_LOCK");

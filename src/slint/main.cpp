@@ -141,6 +141,7 @@
 #include "radio_refusal_gate.hpp"   // 0.99.113: a refused radio choice says why - the popup's one gate (mayShowRefusalPopup)
 #include "core/radio_refusal_popup.hpp"
 #include "core/window_handover.hpp"
+#include "core/session_end_watch.hpp"
 #include "core/sentinel.hpp"
 #include "signal_publish.hpp"
 #include "signatures.hpp"
@@ -4851,11 +4852,19 @@ int main(int argc, char** argv) {
         fitAtStart(false);   // user bug C: at once when the system window exists, else on the first ticks
         duties.windowUp();
         loopBegan = std::chrono::steady_clock::now();
+        // WINDOWS ENDING THE SESSION is written on the run's record as the message arrives (core/session_end_watch.hpp, lane E26): Slint's own
+        // handler does nothing with it, and Windows may end this process, and the watcher, right after.
+        cascade::core::SessionEndWatch sessionEnd;
+        (void)sessionEnd.install();
         slint::run_event_loop();
     }
     windowStart.started();   // a loop that ended in order (or never had to run) is not a start-up fault, however short it was
 
     tick.stop();
+    // THE QUIT IS ON RECORD AND BOUNDED FROM HERE (lane E26; engine/shutdown_guard.hpp). This window had no watchdog over its quit: one that
+    // would not finish stayed as an invisible process holding the radio and the settings lock. Past the shutdown budget a hang report is
+    // written (when Diagnostics is on) and the process ends, saying so on the run's record.
+    service.beginBoundedQuit(true);
     if (frameMeter) { std::fprintf(stderr, "foxsdr-slint: %s\n", frameMeter->summary().c_str()); }
     std::fprintf(stderr, "foxsdr-slint: %d frames painted, %d buffer detaches (0 = every frame reused its buffer)\n", selected().wells.frames, selected().wells.detaches);
 

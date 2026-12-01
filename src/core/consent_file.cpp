@@ -35,8 +35,15 @@ std::string dumpLikeSerialize(const json& j) { return j.dump(4, ' ', false, json
 const std::vector<std::string>& usageKeys() {
     static const std::vector<std::string> k = {
         "telemetryEnabled",     "telemetryChoiceUnread", "telemetryInstallId",   "telemetryLaunches",    "telemetryCrashes",    "telemetryExitsDied",
-        "telemetryExitsKilled", "telemetryExitsEnded",  "telemetryExitsUnknown", "telemetryFirstRun",  "telemetryFirstVersion",
+        "telemetryExitsKilled", "telemetryExitsEnded",  "telemetryExitsUnknown", "telemetryExitsWhy",  "telemetryFirstRun",  "telemetryFirstVersion",
         "telemetryPending"};
+    return k;
+}
+
+// THE HOLDER'S RUN MARK (lane E26): whether its run ended, and when it began. A second copy's saves never carry its own: its first save would say
+// "not ended" over the holder's "ended", and a start after that would count a run its person had closed - or a run still going - as a death.
+const std::vector<std::string>& runMarkKeys() {
+    static const std::vector<std::string> k = {"telemetryCleanExit", "telemetrySessionStarted"};
     return k;
 }
 
@@ -89,6 +96,7 @@ std::string overlay(const std::string& text, const std::string& path, Role role)
         lay(usageKeys());
         lay(switchKeys());
         lay(testerKeys());
+        lay(runMarkKeys());
     } else {
         const std::string memoryId = mine.value("telemetryInstallId", std::string());
         const bool pendingStands = disk.telemetryEnabled && !disk.telemetryInstallId.empty() && disk.telemetryInstallId == memoryId;

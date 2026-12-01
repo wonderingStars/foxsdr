@@ -2101,11 +2101,20 @@ private:
     std::uint64_t telemetrySessionStartedEpoch_ = 0;
     std::uint64_t exitCausePrevStart_ = 0;
     bool exitCausePending_ = false;
+    // WHAT THE PREVIOUS RUN WROTE DOWN ABOUT ITS OWN ENDING (core/run_mark.hpp), handed in by the host's service before telemetryStartup.
+    cascade::core::runmark::State previousRunMark_;
+    // THE SECOND LOOK (core/exit_cause.hpp, kExitRecheckAfter): a first look that found nothing is kept here while the second is due. The
+    // time is the steady clock's; the epoch value means no first look has found nothing.
+    std::chrono::steady_clock::time_point exitRecheckDue_{};
+    bool exitRecheckStarted_ = false;
+    cascade::core::ExitVerdict exitFirstLook_;
     // The previous session's reports and log, read on a worker (never a disk read on the pass's thread); the evidence an exit is
     // classified from. The window keeps a cache of its own for the diagnostics bundle.
     cascade::core::DiagHistoryCache exitHistory_;
     // Looks, once per pass while an exit is waiting, for the evidence.
     void exitCausePoll();
+    // At the quit, with the pass stopped: an exit still waiting for its second look is finished on what the first one saw. Reads no disk.
+    void exitCauseSettle();
     // Writes the verdict's one log line, refines the counters and stops waiting.
     void exitCauseFinish(const cascade::core::ExitVerdict& v);
     // DISPLAY STALLS the window's hang watchdog classified, and THE FAILURES THAT ARE NOT CRASHES (0.99.64): the process's two ledgers,
@@ -3733,6 +3742,10 @@ public:
     // engine, engine/engine_service.cpp).
     // `configDir`: where config.json lives (the usage record's ledgers and send marker sit beside it); empty = memory only.
     void telemetryStartup(const cascade::core::AppConfig& cfg, const std::string& configDir = std::string());
+    // The previous run's own record of its ending (core/run_mark.hpp). Before telemetryStartup, which sorts that run's exit with it.
+    void setPreviousRunMark(const cascade::core::runmark::State& record) { previousRunMark_ = record; }
+    // When this session began (epoch seconds), as the settings file will say it; 0 before telemetryStartup. The run's record is kept under it.
+    std::uint64_t sessionStartedEpoch() const { return telemetrySessionStartedEpoch_; }
     // The settings file was rejected, so telemetryStartup is not run and the stored Usage choice is unknown (0.99.118). Call before the first publishConfig.
     void telemetryChoiceNotRead();
     // TWO RUNNING COPIES ON ONE PROFILE (0.99.115, brief 83; core/consent_file.hpp, engine_consent.cpp). The service calls this BEFORE telemetryStartup for a run with a settings file:

@@ -1228,6 +1228,18 @@ const KnownWait kKnownWaits[] = {
     // rather than mutually exclusive with anything else here: it runs
     // whatever source or transmitter is or is not installed. 9000 -> 10500,
     // and kShutdownThresholdMs with it.
+    // THE RUN'S OWN RECORD (lane E26, core/run_mark.hpp): three short lines on the teardown path - `quit-asked` as the frame loop ends,
+    // `clean` at the clean-exit marker, and `save-bound` only when the last settings save was abandoned. Each waits at most this for its own
+    // write; a healthy disk spends none of it. 25250 -> 26000, and kShutdownThresholdMs 56500 -> 58000 with it.
+    {"src/core/run_mark.hpp", "kMarkBound", 3,
+     "runmark::Writer::note() - the longest one line of the run's record is waited for (a few dozen bytes appended on a worker, abandoned "
+     "past the bound). Spent three times at most on the teardown: quit-asked, clean, and save-bound after an abandoned last save. The same "
+     "bound's other uses are not on the path: arm() at start-up, session-ending from the WM_ENDSESSION hook, and quit-bound from the "
+     "shutdown guard after its budget has already run out"},
+    {"src/core/exit_cause.hpp", "kExitRecheckAfter", 0,
+     "not a wait - how long after a first look that found no evidence of the previous run's ending the reports are read once more. The "
+     "control pass compares it with the clock; nothing sleeps or blocks on it, and a quit before it is due takes the first look's answer "
+     "(Engine::exitCauseSettle, which reads no disk)"},
     {"src/core/config_writer.hpp", "kSaveBound", 1,
      "ConfigWriter::finishOrAbandon()'s bound, spent once by AppWindow::run() right after the "
      "clean-exit marker save is requested - the ONE drain that waits for whatever the "
@@ -1437,6 +1449,12 @@ AppRun runAppOnce(const fs::path& dir, int shutdownStallMs) {
     char outerConfig[4096] = {};
     const DWORD outerLen = ::GetEnvironmentVariableA("CASCADE_CONFIG_TEST", outerConfig, static_cast<DWORD>(sizeof(outerConfig)));
     const bool hadOuterConfig = outerLen > 0 && outerLen < sizeof(outerConfig);
+    // ...AND A SILENT ONE (lane E26): volume 0, Usage reporting and the update check off, the signal generator. With no file the child started on the
+    // application's defaults - volume 0.5 and both switches on.
+    {
+        std::ofstream seed(dir / "settings.json", std::ios::binary);
+        seed << "{\n  \"volume\": 0,\n  \"sourceKind\": \"siggen\",\n  \"telemetryEnabled\": false,\n  \"updateCheckEnabled\": false\n}\n";
+    }
     ::SetEnvironmentVariableA("CASCADE_CONFIG_TEST", (dir / "settings.json").string().c_str());
     if (shutdownStallMs > 0) {
         ::SetEnvironmentVariableA("CASCADE_DIAG_SHUTDOWN_STALL_MS",

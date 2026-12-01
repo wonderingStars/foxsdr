@@ -92,7 +92,7 @@ const std::set<std::string>& engineWritten() {
         // Engine::telemetryJournal and the clean-exit flag
         "telemetryEnabled", "telemetryChoiceUnread", "telemetryInstallId", "telemetryFirstRun", "telemetryFirstVersion", "telemetryLaunches",
         "telemetryCrashes", "telemetryExitsDied", "telemetryExitsKilled", "telemetryExitsEnded",
-        "telemetryExitsUnknown", "telemetrySessionStarted", "telemetryCleanExit", "telemetryPending",
+        "telemetryExitsUnknown", "telemetryExitsWhy", "telemetrySessionStarted", "telemetryCleanExit", "telemetryPending",
     };
     return keys;
 }

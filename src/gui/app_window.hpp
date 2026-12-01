@@ -662,6 +662,9 @@ struct WindowHost {
     bool lastRunUnclean = false;     // the file said the last run never wrote its clean-exit marker (the window's crash-report offer)
     std::string sourceKind;          // the saved source, as the file named it: the I/Q path box starts from `iqFilePath` when this is "file"
     std::string iqFilePath;
+    // CALLED AS THE FRAME LOOP ENDS, before the window's own part of the shutdown (lane E26): the host says on the run's record that it was asked
+    // to end, and arms the bound on the whole quit (engine/engine_service.hpp, noteQuitBegun and quitGuardOptions). Empty: nothing.
+    std::function<void()> quitBegun;
 };
 
 // Owns the GLFW window, the ImGui context and the top-level panel layout.
@@ -781,6 +784,7 @@ private:
     bool endOfFrameHook(int nextFrame);
     // The hooks the host installed (empty in a product run), and what only this window can do for a measurement, built once when there are some.
     cascade::core::BoundedHooks bounded_;
+    std::function<void()> quitBegun_;   // WindowHost::quitBegun
     cascade::core::BoundedClient boundedClient_;
     // (The pump move's step P3 took the last five hooks out - beforePluginRescan, onPluginsUnloading, attachBasemap, attachTrackInfo
     // and showDemonstrationInstrument: the plugin UI is this window's, so the engine POSTS a directive and this window applies it.)

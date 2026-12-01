@@ -70,6 +70,14 @@
 // (sentinel.cpp, `freezeReportExists`); a freeze that recovered and was followed by
 // any other ending has that ending's own sentinel report, which is looked at first.
 //
+// WHY AN UNKNOWN ONE IS UNKNOWN (lane E26, core/exit_why.hpp). Every `unknown` verdict names one reason out of a closed list, and each reason has
+// its own lifetime counter beside the four, moved with them at every instant: an unclean exit found at start-up is `unknown` and `unread` in the
+// same breath, and the evidence moves it to its class, or to the reason it stays unknown. THE RUN'S OWN RECORD (core/run_mark.hpp) is laid over a
+// verdict that is still unknown (explainWithRunMark): a quit that hit its bound, or that had begun and did not finish, says so; and where
+// everything else was read and said nothing, a record that Windows was ending the session makes it `ended` (Windows may end the watcher before it
+// writes). A first look that finds nothing is taken again kExitRecheckAfter later, because a restart within a second of a death can be quicker
+// than the watcher's report.
+//
 // WHAT IT CANNOT KNOW, said here so nobody reads more into the numbers: a freeze
 // report from a session that recovered, whose later ending left no report (the
 // sentinel off or ended first), reads as `died`; two copies running at once share
@@ -81,14 +89,22 @@
 #ifndef CASCADE_CORE_EXIT_CAUSE_HPP
 #define CASCADE_CORE_EXIT_CAUSE_HPP
 
+#include <chrono>
 #include <cstdint>
 #include <string>
 
 #include "core/diag_history.hpp"
+#include "core/exit_why.hpp"
+#include "core/run_mark.hpp"
 
 namespace cascade::core {
 
 enum class ExitClass { Died, Killed, Ended, Unknown };
+
+// HOW LONG AFTER A FIRST LOOK THAT FOUND NOTHING the reports are read once more: the watcher writes its report within moments of the death, and a
+// start-up can be quicker than that. Not a wait: nothing blocks on it, and a run that ends first keeps the first look's answer. It is the same
+// five seconds a report may be stamped after this run's start and still count (exit_cause.cpp, kStartSlackSec).
+inline constexpr std::chrono::milliseconds kExitRecheckAfter{5000};
 
 // "died", "killed", "ended", "unknown": the words of the log line and of the
 // counters' names (`exits_died` ...).
@@ -109,17 +125,29 @@ struct ExitCounts {
     std::uint64_t killed = 0;
     std::uint64_t ended = 0;
     std::uint64_t unknown = 0;
+    // WHY the unknown ones are unknown, one counter a reason (core/exit_why.hpp). Their sum is the unknown exits counted since this split
+    // existed: `unknown` minus it is how many came before (not back-filled, like the four classes).
+    ExitWhyCounts why{};
 
     std::uint64_t total() const { return died + killed + ended + unknown; }
     std::uint64_t of(ExitClass c) const;
+    std::uint64_t whyOf(ExitWhy w) const { return why[static_cast<std::size_t>(w)]; }
 
-    // An unclean exit has just been found, cause not yet read: one more `unknown`.
-    void noteUnclean() { ++unknown; }
+    // An unclean exit has just been found, cause not yet read: one more `unknown`, and one more `unread`.
+    void noteUnclean() {
+        ++unknown;
+        ++why[static_cast<std::size_t>(ExitWhy::Unread)];
+    }
 
     // The evidence for that exit has been read and says `cls`: moves one from
-    // `unknown` to `cls`. False, and nothing moves, for `Unknown` (it is already
-    // there) or when `unknown` is zero (a hand-edited file, or a second refine).
+    // `unknown` to `cls`, and takes it out of `unread`. False, and nothing moves, for
+    // `Unknown` (it is already there: explain() says why) or when `unknown` is zero (a
+    // hand-edited file, or a second refine).
     bool refine(ExitClass cls);
+
+    // The evidence for that exit has been read and it stays `unknown`, for `reason`: moves one from `unread` to it. False, and nothing moves,
+    // for `unread` itself or when there is none unread.
+    bool explain(ExitWhy reason);
 };
 
 // What was decided, and in words the log line carries. `detail` is built from
@@ -128,6 +156,7 @@ struct ExitCounts {
 struct ExitVerdict {
     ExitClass cls = ExitClass::Unknown;
     std::string detail;
+    ExitWhy why = ExitWhy::Unread;   // meaningful only where cls is Unknown
 };
 
 // Does this report's `reason:` line describe a fault the writing process
@@ -148,8 +177,16 @@ ExitVerdict classifyPreviousExit(const ReportListing& reports, std::int64_t prev
                                  std::int64_t thisStartEpoch);
 
 // The verdict for a run that has nothing to read: diagnostics off, or no
-// reports folder to read from. `why` is the sentence for the log line.
-ExitVerdict unknownExit(const std::string& why);
+// reports folder to read from. `why` is the reason it is counted under, `sentence`
+// the words for the log line.
+ExitVerdict unknownExit(ExitWhy why, const std::string& sentence);
+
+// THE RUN'S OWN RECORD OVER A VERDICT THAT IS STILL UNKNOWN (core/run_mark.hpp). A verdict that names a class is returned as it is: evidence of a
+// death, a kill or a session end is never talked down by the record. For an unknown one, in this order: everything read and nothing found, and
+// the record says Windows was ending the session -> `ended`; the quit hit its bound -> quit_bound; the quit had begun -> quit_unfinished;
+// otherwise the verdict's own reason stands. (The `ended` step needs the reports to have been read: with Diagnostics off the four classes are
+// not read from anything - PRIVACY.md.)
+ExitVerdict explainWithRunMark(ExitVerdict v, const runmark::State& record);
 
 // "previous session ended: killed (ended from outside while drawing: ...)": the
 // ONE line written to the diagnostic log when the cause is known.

@@ -64,6 +64,7 @@
 #include "core/config_writer.hpp"
 #include "engine/engine.hpp"
 #include "engine/provision.hpp"
+#include "engine/shutdown_guard.hpp"
 
 namespace cascade::engine {
 
@@ -122,6 +123,12 @@ struct ServiceOptions {
     // TEST SEAM, bounded runs only (the window's CASCADE_DIAG_SHUTDOWN_STALL_MS): wedge the stop for this many ms between the final-state save
     // and the receiver's stop - the stretch where the bounded driver waits are spent - and say so.
     int shutdownStallMs = 0;
+    // TEST SEAM, bounded runs only (the window's CASCADE_DIAG_QUIT_BUDGET_MS): the budget of the quit's guard (quitGuardOptions), 0 for the
+    // real one (HangWatchdog::kShutdownThresholdMs).
+    int quitBudgetMs = 0;
+    // TEST SEAM, bounded runs only (the window's CASCADE_DIAG_DESTROY_STALL_MS): wedge the service's destructor for this many ms, after stop()
+    // has returned - the stretch of a quit that is the engine's own destructors - and say so.
+    int destroyStallMs = 0;
     // TEST SEAM, bounded runs only (the window's FOXSDR_HOLD_AUDIO_LOCK, docs/engine-stage4.md 6.25 R8): start() sends FOXAPP_OP_TEST_HOLD_AUDIO_LOCK with this many
     // milliseconds, before the receiver starts and before the first pass, so the hold is in force before ANY other command can reach the engine. The window used to
     // submit it from run(); the engine runs, and its web server answers, from before the window exists now, and a browser's stop could arrive first.
@@ -222,6 +229,18 @@ public:
     void keep();
     bool keeperRunning() const { return keeper_.joinable(); }
 
+    // THE PERSON (or the program for them) HAS ASKED THE RUN TO END: said on the run's own record (core/run_mark.hpp) before anything of the quit
+    // runs. A window host calls it as its frame loop ends, before the window's own part of the shutdown; stop() calls it too. Once; nothing for
+    // a run that keeps no record (hermetic, a second copy).
+    void noteQuitBegun();
+    // A WINDOW HOST'S QUIT, ON RECORD AND BOUNDED (lane E26; engine/shutdown_guard.hpp): noteQuitBegun, and the guard armed with the
+    // teardown's budget - once; a second call does nothing. THE GUARD STANDS DOWN WHEN THIS SERVICE HAS BEEN DESTROYED, not when stop()
+    // returns: the engine's destructor is part of the quit too (a real run on this branch sat 21 s there behind a settings write the disk had
+    // not taken). `reportHang`: true for a host with no watchdog of its own over its teardown (a hang report is then written when the stored
+    // Diagnostics switch allows).
+    void beginBoundedQuit(bool reportHang);
+    ShutdownGuard::Options quitGuardOptions(bool reportHang) const;   // what that guard is built from
+
     // 5. THE STOP. Once; a second call does nothing.
     void stop();
 
@@ -269,6 +288,7 @@ private:
     bool retryHeld(double nowS);
 
     friend struct EngineServiceTestAccess;   // the keeper driven by hand (tests/service_keeper_access.hpp: the read-only folder, the refused write)
+    std::unique_ptr<ShutdownGuard> quitGuard_;   // a window host's quit (beginBoundedQuit). FIRST here, so destroyed LAST: the engine's own destructor is inside the bound
     ServiceOptions options_;
     // Declared so that they are destroyed in the order the window's are: the engine first, the writer
     // (which abandons a write still in flight after its short grace), the lock last - held to the end.
@@ -281,6 +301,8 @@ private:
 
     bool diagnosticsEnabled_ = true;   // the restored switch: the hang-report directory follows it
     bool stopped_ = false;
+    // This run keeps a record of its own ending beside the settings file (core/run_mark.hpp): set by start() for the copy that holds it.
+    bool runMarked_ = false;
     std::chrono::steady_clock::time_point born_ = std::chrono::steady_clock::now();
 
     // The keeper's memory: what the file holds (or will), what was last asked to be written, and the

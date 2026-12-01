@@ -205,6 +205,8 @@ void perturb(T& v) {
         v.device += "x";
     } else if constexpr (std::is_same_v<T, std::map<std::string, int>>) {
         v.emplace("perturbed", 2);   // (pluginRadio: a radio number; 0 names no radio, and the loader would drop it)
+    } else if constexpr (std::is_same_v<T, cascade::core::ExitWhyCounts>) {
+        v[1] += 3;   // (a fixed list of counters: one of them moves)
     } else if constexpr (MapLike<T>) {
         v.emplace("perturbed", typename T::mapped_type{});
     } else {

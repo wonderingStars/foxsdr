@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -24,6 +25,7 @@
 #include "core/diag_log.hpp"
 #include "core/health_events.hpp"
 #include "core/receiver_tables.hpp"
+#include "core/run_mark.hpp"
 #include "core/thread_beats.hpp"
 #include "source/soundcard_source.hpp"
 
@@ -57,7 +59,31 @@ EngineService::EngineService(ServiceOptions options) : options_(std::move(option
     if (options_.frontEndFollows) { engine_.expectFrontEnd(true); }
 }
 
-EngineService::~EngineService() { stopKeeper(); }
+EngineService::~EngineService() {
+    stopKeeper();
+    // (the deliberate wedge of the stretch after stop(): a window host's quit bound is still armed here)
+    if (options_.destroyStallMs > 0) { wedge("destroy-stall", "the engine's destructor", options_.destroyStallMs); }
+    if (runMarked_) { cascade::core::runmark::Writer::global().disarm(); }
+}
+
+void EngineService::noteQuitBegun() {
+    if (runMarked_) { (void)cascade::core::runmark::Writer::global().note(cascade::core::runmark::Word::QuitAsked); }
+}
+
+void EngineService::beginBoundedQuit(bool reportHang) {
+    noteQuitBegun();
+    if (quitGuard_ != nullptr) { return; }
+    quitGuard_ = std::make_unique<ShutdownGuard>(quitGuardOptions(reportHang));
+    quitGuard_->arm();
+}
+
+ShutdownGuard::Options EngineService::quitGuardOptions(bool reportHang) const {
+    ShutdownGuard::Options o;
+    o.label = options_.label;
+    if (reportHang) { o.reportDir = reportDir(); }
+    if (options_.quitBudgetMs > 0) { o.budgetMs = static_cast<unsigned>(options_.quitBudgetMs); }
+    return o;
+}
 
 std::string EngineService::settingsDirOf(const std::string& configPath) {
     if (configPath.empty()) { return std::string(); }
@@ -223,6 +249,19 @@ EngineService::Restored EngineService::restore() {
         cascade::core::ConfigStore::LoadReport report;
         const bool loaded = cascade::core::ConfigStore::load(options_.configPath, cfg, err, &report);
         if (loaded) { noteRecovery(report); }
+        // THE LAST RUN'S OWN RECORD (core/run_mark.hpp, lane E26), before anything reads the marker. A run that FINISHED CLOSING ended cleanly
+        // whether or not its last settings save landed: that save can be lost to a disk that is slow for a second and a half. The record speaks
+        // only for the run whose start the file names. A second copy reads none: the record is the holder's.
+        if (loaded && !engine_.consentSecondCopy()) {
+            const cascade::core::runmark::State record =
+                cascade::core::runmark::read(cascade::core::runmark::pathFor(options_.configPath), cfg.telemetrySessionStarted);
+            if (const bool ended = cascade::core::runmark::endedCleanly(cfg.telemetryCleanExit, record); ended != cfg.telemetryCleanExit) {
+                cfg.telemetryCleanExit = ended;
+                cascade::core::diagLogf("settings: the last run finished closing, but its last settings save did not land (%s)",
+                                        record.saveBound ? "the disk did not answer within its bound" : "no save-bound line");
+            }
+            engine_.setPreviousRunMark(record);
+        }
         if (loaded) {
             // THE START-UP STATE, then the receiver's half from it (the window's applyConfig, in its order).
             const cascade::core::AppConfig startup = cascade::core::startupState(cfg);
@@ -399,6 +438,12 @@ bool EngineService::start(std::string& why) {
 
     const std::string reportDir = diagnosticsEnabled_ ? options_.diagnosticsDir : std::string();
 
+    // THE RUN'S RECORD IS STARTED BEFORE THE SAVE THAT SAYS "NOT ENDED" (core/run_mark.hpp): from the moment the file names this run's start,
+    // the record beside it speaks for this run and no earlier one. The copy that holds the settings only; a file nothing may write gets none.
+    if (persistent() && !engine_.consentSecondCopy() && !writer_.writesForbidden() && engine_.sessionStartedEpoch() != 0) {
+        runMarked_ = true;
+        (void)cascade::core::runmark::Writer::global().arm(cascade::core::runmark::pathFor(options_.configPath), engine_.sessionStartedEpoch());
+    }
     if (persistent()) { engine_.consentStartWrites(); }   // an identifier minted at the restore reaches the file now that the run is really starting (brief 83)
     if (persistent()) { saveNow(); }
 
@@ -628,6 +673,9 @@ void EngineService::stop() {
     if (stopped_) { return; }
     stopped_ = true;
 
+    // ON RECORD FIRST that the run was asked to end (a window host has said so already, before its own part of the quit).
+    noteQuitBegun();
+
     // The merges a click started on a worker (brief 83) land before the final saves are written.
     engine_.consentFlush();
 
@@ -664,6 +712,9 @@ void EngineService::stop() {
 
     phase(cascade::core::breadcrumb::Phase::ShutdownWritingMarker);
     engine_.markCleanExit();
+    // THE SAME FACT, ON THE RUN'S OWN RECORD (core/run_mark.hpp), before the save that carries it: a tiny line of its own, so a settings file
+    // the disk will not take in time cannot lose it. Bounded (runmark::Writer::kMarkBound).
+    if (runMarked_) { (void)cascade::core::runmark::Writer::global().note(cascade::core::runmark::Word::Clean); }
     if (persistent()) {
         cascade::core::AppConfig marked = lastRequested_;
         marked.telemetryCleanExit = true;
@@ -681,6 +732,7 @@ void EngineService::stop() {
         } else {
             cascade::core::diagLogf("config: final save abandoned - the disk did not answer within %lld ms",
                                     static_cast<long long>(cascade::gui::ConfigWriter::kSaveBound.count()));
+            if (runMarked_) { (void)cascade::core::runmark::Writer::global().note(cascade::core::runmark::Word::SaveBound); }
         }
     }
 

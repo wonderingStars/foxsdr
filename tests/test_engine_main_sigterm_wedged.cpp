@@ -20,7 +20,7 @@
 //   W5. A HANG REPORT, when a report may be written (FOXSDR_DIAG_DIR names a directory): the watchdog's capture, with the
 //       shutdown budget, is on disk when the process is ended.
 //   W6. THE PRODUCTION BUDGET, no seam: the stop wedged for 120 s is ended at HangWatchdog::kShutdownThresholdMs +
-//       the grace (61.5 s), measured from the stall's start (between 58.5 and 73.5 s) - the number the window's teardown
+//       the grace (63 s), measured from the stall's start (between 58.5 and 73.5 s) - the number the window's teardown
 //       is held to is the one in force.
 //
 // Break-it (docs/engine-stage4.md 6.18): the guard not armed (ShutdownGuard::arm() returning at once) -> W1, W2, W3, W5, W6

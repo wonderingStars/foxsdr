@@ -46,6 +46,8 @@ const std::vector<std::string>& usageKeys();
 const std::vector<std::string>& switchKeys();
 // The beta tester's report, which follows the Usage switch (second role only).
 const std::vector<std::string>& testerKeys();
+// Whether the holder's run ended, and when it began (second role only).
+const std::vector<std::string>& runMarkKeys();
 
 // One mutex for every read-modify-write and every guarded write of the file in this process.
 std::mutex& ioMutex();
@@ -58,7 +60,7 @@ enum class Role { Holder, Second };
 // `text` is the document an ordinary save is about to write (ConfigStore::serialize). Returns it with the disk's consent fields laid over it:
 //   Holder: telemetryEnabled, telemetryChoiceUnread, telemetryInstallId, diagnosticsEnabled, updateCheckEnabled come from the disk; telemetryPending is kept only when the disk says Usage is ON under the
 //           same identifier the document carries, else it is emptied (OFF on disk wins, and a record built under an identifier a click deleted is never written back).
-//   Second: every usageKeys, switchKeys and testerKeys key comes from the disk.
+//   Second: every usageKeys, switchKeys, testerKeys and runMarkKeys key comes from the disk.
 // A key the disk does not have is left as the document has it. A file that cannot be read leaves the document as it is.
 std::string overlay(const std::string& text, const std::string& path, Role role);
 

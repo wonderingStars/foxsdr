@@ -27,6 +27,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -164,6 +165,95 @@ void testCountersAlwaysAddUp() {
     CHECK(std::string(exitClassId(ExitClass::Killed)) == "killed");
     CHECK(std::string(exitClassId(ExitClass::Ended)) == "ended");
     CHECK(std::string(exitClassId(ExitClass::Unknown)) == "unknown");
+}
+
+// WHY AN UNKNOWN ONE IS UNKNOWN (lane E26): the reason counters move with the four at every instant, and add up to the unknown exits counted
+// since they existed.
+void testReasonsMoveWithTheCounters() {
+    ExitCounts c;
+    c.unknown = 7;   // unknown exits counted before the reasons existed: never back-filled
+    CHECK(!c.explain(ExitWhy::NoEvidence));   // nothing unread: nothing to explain
+    c.noteUnclean();
+    CHECK(c.unknown == 8 && c.whyOf(ExitWhy::Unread) == 1);
+    CHECK(!c.explain(ExitWhy::Unread) && !c.explain(ExitWhy::kCount));
+    CHECK(c.explain(ExitWhy::QuitBound));
+    CHECK(c.unknown == 8 && c.whyOf(ExitWhy::Unread) == 0 && c.whyOf(ExitWhy::QuitBound) == 1);
+    CHECK(!c.explain(ExitWhy::OldBuild));   // a second explanation of the same exit
+    c.noteUnclean();
+    CHECK(c.refine(ExitClass::Died));       // a class: it leaves `unread` with `unknown`
+    CHECK(c.unknown == 8 && c.died == 1 && c.whyOf(ExitWhy::Unread) == 0);
+    c.noteUnclean();                        // ...and one that is never read stays `unread`
+    std::uint64_t reasons = 0;
+    for (const std::uint64_t n : c.why) { reasons += n; }
+    CHECK(reasons == c.unknown - 7);
+    // The ids are the counters' names in the settings file and in the report: closed, and no two alike.
+    std::set<std::string> ids;
+    for (std::size_t i = 0; i < kExitWhyCount; ++i) { ids.insert(exitWhyId(static_cast<ExitWhy>(i))); }
+    CHECK(ids.size() == kExitWhyCount && kExitWhyCount == 8);
+}
+
+// THE RUN'S OWN RECORD over a verdict (core/run_mark.hpp, explainWithRunMark).
+void testRunMarkExplains() {
+    const ExitVerdict nothing = unknownExit(ExitWhy::NoEvidence, "nothing");
+    runmark::State none;
+    CHECK(explainWithRunMark(nothing, none).why == ExitWhy::NoEvidence);
+    runmark::State asked;
+    asked.quitAsked = true;
+    CHECK(explainWithRunMark(nothing, asked).cls == ExitClass::Unknown);
+    CHECK(explainWithRunMark(nothing, asked).why == ExitWhy::QuitUnfinished);
+    runmark::State bound = asked;
+    bound.quitBound = true;
+    CHECK(explainWithRunMark(nothing, bound).why == ExitWhy::QuitBound);
+    runmark::State ending;
+    ending.sessionEnding = true;
+    CHECK(explainWithRunMark(nothing, ending).cls == ExitClass::Ended);
+    // ONLY where the reports were read and said nothing: with Diagnostics off, or a folder that could not be read, the class stays unknown.
+    for (const ExitWhy w : {ExitWhy::DiagOff, ExitWhy::OldBuild, ExitWhy::Unreadable, ExitWhy::UnclearReport}) {
+        CHECK(explainWithRunMark(unknownExit(w, "x"), ending).cls == ExitClass::Unknown);
+        CHECK(explainWithRunMark(unknownExit(w, "x"), ending).why == w);
+    }
+    // A VERDICT THAT NAMES A CLASS IS NEVER TALKED DOWN: a death with a quit on record is still a death.
+    ExitVerdict died;
+    died.cls = ExitClass::Died;
+    runmark::State all = bound;
+    all.sessionEnding = true;
+    CHECK(explainWithRunMark(died, all).cls == ExitClass::Died);
+}
+
+// THE RECORD ITSELF: what is written, what is read back, and for which run.
+void testRunMarkFile() {
+    const fs::path dir = scratchDir("runmark");
+    const std::string path = runmark::pathFor((dir / "config.json").string());
+    CHECK(path == (dir / "config.json").string() + ".run");
+    CHECK(runmark::pathFor("").empty());
+    runmark::Writer w;
+    CHECK(!w.note(runmark::Word::Clean));   // not armed
+    CHECK(!w.arm(path, 0) && !w.armed());   // a run with no recorded start keeps no record
+    CHECK(w.arm(path, 100));
+    CHECK(!runmark::read(path, 100).quitAsked && !runmark::read(path, 100).clean);
+    CHECK(w.note(runmark::Word::QuitAsked));
+    CHECK(w.note(runmark::Word::QuitAsked));   // once
+    CHECK(w.note(runmark::Word::Clean));
+    const runmark::State s = runmark::read(path, 100);
+    CHECK(s.quitAsked && s.clean && !s.quitBound && !s.saveBound && !s.sessionEnding);
+    CHECK(!runmark::read(path, 101).clean);    // another run's lines say nothing
+    CHECK(!runmark::read(path, 10).clean);     // ...not even one whose start is the front of this one's
+    CHECK(!runmark::read(path, 0).clean);
+    {
+        std::ifstream in(path, std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        CHECK(text == "foxsdr-run 1\n100 quit-asked\n100 clean\n");
+    }
+    CHECK(w.arm(path, 200));                   // the next run starts the record afresh
+    CHECK(!runmark::read(path, 100).clean && !runmark::read(path, 200).clean);
+    w.disarm();
+    CHECK(!w.note(runmark::Word::Clean));
+    // Not a record: nothing is read from it.
+    writeFile(dir / "other.run", "300 clean\n");
+    CHECK(!runmark::read((dir / "other.run").string(), 300).clean);
+    CHECK(!runmark::read((dir / "absent.run").string(), 300).clean);
+    std::error_code ec;
+    if (g_checksFailed == 0) { fs::remove_all(dir, ec); }
 }
 
 // ---------------------------------------------------------------------------
@@ -328,13 +418,19 @@ void testRulePrecedenceAndWindow() {
         const ExitVerdict v = classifyPreviousExit(listing({crashReport(kSentOutside, "0x1", 1500)}), 0, kThis);
         CHECK(v.cls == ExitClass::Unknown);
         CHECK(contains(v.detail, "older version"));
+        CHECK(v.why == ExitWhy::OldBuild);
     }
     {
         const ExitVerdict v = classify(listing({crashReport(kSentOutside, "0x1", 1500)}, /*readable=*/false));
         CHECK(v.cls == ExitClass::Unknown);
         CHECK(contains(v.detail, "could not be read"));
+        CHECK(v.why == ExitWhy::Unreadable);
     }
-    CHECK(unknownExit("because").cls == ExitClass::Unknown);
+    CHECK(classify(listing({})).why == ExitWhy::NoEvidence);
+    CHECK(classify(listing({crashReport(std::string(kSentinelReasonPrefix) + " a class of a later build", "0x00000007", 1500)})).why ==
+          ExitWhy::UnclearReport);
+    CHECK(unknownExit(ExitWhy::DiagOff, "because").cls == ExitClass::Unknown);
+    CHECK(unknownExit(ExitWhy::DiagOff, "because").why == ExitWhy::DiagOff);
 
     // THE LOG LINE: one line, the class first, the reason in brackets.
     {
@@ -344,7 +440,7 @@ void testRulePrecedenceAndWindow() {
         CHECK(line.find('\n') == std::string::npos);
         CHECK(line.back() == ')');
     }
-    CHECK(previousExitLogLine(unknownExit("Diagnostics were off")) ==
+    CHECK(previousExitLogLine(unknownExit(ExitWhy::DiagOff, "Diagnostics were off")) ==
           "previous session ended: unknown (Diagnostics were off)");
 }
 
@@ -538,6 +634,7 @@ void testConfigCarriesTheCounters() {
     cfg.telemetryExitsEnded = 1;
     cfg.telemetryExitsUnknown = 3;
     cfg.telemetrySessionStarted = 1790000000;
+    for (std::size_t i = 0; i < kExitWhyCount; ++i) { cfg.telemetryExitsWhy[i] = i + 1; }
     std::string err;
     CHECK(ConfigStore::save(path, cfg, err));
     AppConfig back;
@@ -548,6 +645,7 @@ void testConfigCarriesTheCounters() {
     CHECK(back.telemetryExitsEnded == 1);
     CHECK(back.telemetryExitsUnknown == 3);
     CHECK(back.telemetrySessionStarted == 1790000000);
+    CHECK(back.telemetryExitsWhy == cfg.telemetryExitsWhy);
 
     // A file an earlier build wrote has none of them: zero, and no complaint.
     writeFile(dir / "old.json", "{\n  \"schemaVersion\": 1,\n  \"telemetryCrashes\": 4\n}\n");
@@ -556,6 +654,7 @@ void testConfigCarriesTheCounters() {
     CHECK(old.telemetryCrashes == 4);
     CHECK(old.telemetryExitsDied == 0 && old.telemetryExitsKilled == 0 && old.telemetryExitsEnded == 0 &&
           old.telemetryExitsUnknown == 0 && old.telemetrySessionStarted == 0);
+    CHECK(old.telemetryExitsWhy == ExitWhyCounts{});
 
     // A hand-edited negative or fractional number is not a count.
     writeFile(dir / "edited.json",
@@ -574,6 +673,9 @@ void testConfigCarriesTheCounters() {
 
 int main() {
     testCountersAlwaysAddUp();
+    testReasonsMoveWithTheCounters();
+    testRunMarkExplains();
+    testRunMarkFile();
     testRuleRows();
     testRulePrecedenceAndWindow();
     testRealSentinelReports();

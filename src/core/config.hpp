@@ -150,6 +150,7 @@
 // -relevant constant, and two copies of it that can drift is exactly how a
 // build ends up quietly pointing at the wrong host.
 #include "core/airspy_settings.hpp"
+#include "core/exit_why.hpp"
 #include "core/freq_converter.hpp"
 #include "core/patch_presets.hpp"
 #include "core/plugin_repo_data.hpp"
@@ -1520,6 +1521,10 @@ struct AppConfig {
     std::uint64_t telemetryExitsKilled = 0;
     std::uint64_t telemetryExitsEnded = 0;
     std::uint64_t telemetryExitsUnknown = 0;
+
+    // WHY the unknown ones are unknown (lane E26, core/exit_why.hpp): one lifetime counter a reason, kept and reset exactly like the four. In the
+    // file, `telemetryExitsWhy`: an object keyed by the reasons' ids. A missing object or key reads 0.
+    cascade::core::ExitWhyCounts telemetryExitsWhy{};
 
     // When the session that last wrote this file BEGAN, seconds since the epoch
     // (0.99.69). It is the lower edge of "the reports that belong to the session

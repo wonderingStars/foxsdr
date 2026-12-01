@@ -33,12 +33,17 @@
 // written with the raw write of the platform, not through stdio: the thread that is wedged may be holding stderr's lock.
 // The guard takes no other lock the stop could hold, and does not log to the diagnostics file for the same reason.
 //
-// THE BUDGET'S SIZE is HangWatchdog::kShutdownThresholdMs (56500 ms, tests/test_shutdown_budget.cpp holds it to the
-// arithmetic of the bounded waits), so the longest a stop is allowed is that plus kEndGraceMs: 61.5 s. A service
+// THE BUDGET'S SIZE is HangWatchdog::kShutdownThresholdMs (58000 ms, tests/test_shutdown_budget.cpp holds it to the
+// arithmetic of the bounded waits), so the longest a stop is allowed is that plus kEndGraceMs: 63 s. A service
 // manager's stop timeout must be longer than that (docs/headless-service.md: TimeoutStopSec=90).
 //
 // A bounded run's TEST SEAM, FOXSDR_ENGINE_SHUTDOWN_BUDGET_MS, shrinks the budget (engine_main.cpp reads it only with
 // `--seconds`, like the unload stall it is used with).
+//
+// BOTH WINDOWS' HOSTS ARM ONE TOO (lane E26), as their frame loop ends (EngineService::quitGuardOptions): the new window had nothing watching its
+// quit at all, and neither window had anything that ENDED a quit that would not finish - an invisible process kept the radio and the settings lock
+// until something else ended it. The ending is written on the run's record (core/run_mark.hpp, `quit-bound`) before the process goes. Their
+// bounded runs shrink the budget with CASCADE_DIAG_QUIT_BUDGET_MS.
 //
 // Engine-clean: no gui/, imgui, GLFW or OpenGL.
 #pragma once
@@ -68,6 +73,8 @@ public:
         // Where the hang report goes; empty: no report is written and no watchdog is started.
         std::string reportDir;
         int exitCode = kExitWedged;
+        // Who the line on stderr says it is ("foxsdr-engine"; the window application's hosts say "cascade").
+        std::string label = "foxsdr-engine";
         // What ends the process. Empty: the real ending (endProcess). A test hands its own, which is called instead.
         std::function<void(int exitCode)> ender;
     };

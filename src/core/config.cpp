@@ -1417,6 +1417,9 @@ bool ConfigStore::parse(const std::string& text, const std::string& label, AppCo
     getUint64(j, "telemetryExitsKilled", out.telemetryExitsKilled);
     getUint64(j, "telemetryExitsEnded", out.telemetryExitsEnded);
     getUint64(j, "telemetryExitsUnknown", out.telemetryExitsUnknown);
+    if (const auto why = j.find("telemetryExitsWhy"); why != j.end() && why->is_object()) {
+        for (std::size_t i = 0; i < kExitWhyCount; ++i) { getUint64(*why, exitWhyId(static_cast<ExitWhy>(i)), out.telemetryExitsWhy[i]); }
+    }
     getUint64(j, "telemetrySessionStarted", out.telemetrySessionStarted);
     getString(j, "telemetryFirstRun", out.telemetryFirstRun);
     getString(j, "telemetryFirstVersion", out.telemetryFirstVersion);
@@ -2302,6 +2305,11 @@ std::string ConfigStore::serialize(const AppConfig& cfg) {
     j["telemetryExitsKilled"] = cfg.telemetryExitsKilled;
     j["telemetryExitsEnded"] = cfg.telemetryExitsEnded;
     j["telemetryExitsUnknown"] = cfg.telemetryExitsUnknown;
+    {
+        json why = json::object();
+        for (std::size_t i = 0; i < kExitWhyCount; ++i) { why[exitWhyId(static_cast<ExitWhy>(i))] = cfg.telemetryExitsWhy[i]; }
+        j["telemetryExitsWhy"] = std::move(why);
+    }
     j["telemetrySessionStarted"] = cfg.telemetrySessionStarted;
     j["telemetryFirstRun"] = cfg.telemetryFirstRun;
     j["telemetryFirstVersion"] = cfg.telemetryFirstVersion;

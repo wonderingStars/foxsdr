@@ -327,7 +327,11 @@ public:
     // AND THE ISSUE REPORTS' BOUNDED FLUSH IS THE SIXTH (review of fix/freezes, finding 3b): the teardown itself raises issues (CatStop, CloseLeak, ReaderLeak), each filed by
     // a writer thread, and Engine::shutdownDrain() waits for writers in flight at most issue::kShutdownFlushWait, 250 ms, spent ONCE per process however many places
     // ask (the engine's destructor asks again; it finds the bound spent). Only while a write really is out. 25000 -> 25250, and kShutdownThresholdMs with it.
-    static constexpr unsigned kShutdownBoundedWaitsMs = 25250;
+    //
+    // AND THE RUN'S OWN RECORD IS THE SEVENTH (lane E26, core/run_mark.hpp): `quit-asked`, `clean` and, after an abandoned last save,
+    // `save-bound`, each waited for at most runmark::Writer::kMarkBound, 250 ms. Only a disk that is not answering spends it. 25250 -> 26000,
+    // and kShutdownThresholdMs with it.
+    static constexpr unsigned kShutdownBoundedWaitsMs = 26000;
 
     // What the REST of the teardown gets: the DSP join, the crash-upload
     // cancel, queuing the teardown's two config saves (the WRITE is
@@ -353,7 +357,8 @@ public:
     // (53000 -> 56000 with the Soapy restart's give-back above: twice (25000 + kShutdownReserveMs 3000). THE COST, said plainly: a shutdown that
     // really wedges is reported 3 s later than it was.)
     // (56000 -> 56500 with the issue reports' flush above: twice (25250 + kShutdownReserveMs 3000).)
-    static constexpr unsigned kShutdownThresholdMs = 56500;
+    // (56500 -> 58000 with the run's record above: twice (26000 + kShutdownReserveMs 3000).)
+    static constexpr unsigned kShutdownThresholdMs = 58000;
 
     HangWatchdog() = default;
     ~HangWatchdog();

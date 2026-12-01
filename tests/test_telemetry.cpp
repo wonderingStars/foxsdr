@@ -181,6 +181,7 @@ void testPayloadContainsOnlyTheAgreedFields() {
     r.exits.killed = 3;
     r.exits.ended = 1;
     r.exits.unknown = 1;
+    r.exits.why[static_cast<std::size_t>(ExitWhy::QuitBound)] = 1;
     r.channel = "installer";
     r.updateChannel = "beta";
     r.firstRun = "2026-09-29";
@@ -199,7 +200,8 @@ void testPayloadContainsOnlyTheAgreedFields() {
     // exactly the conversation that should happen.
     const std::set<std::string> allowed = {
         "id", "v", "os", "arch", "launches", "crashes", "exits_died", "exits_killed", "exits_ended",
-        "exits_unknown", "stalls", "health", "ch", "uch", "first", "fv", "sessionSec", "sdr", "radios_max",
+        "exits_unknown", "exits_why_unread", "exits_why_diag_off", "exits_why_old_build", "exits_why_no_evidence", "exits_why_unreadable",
+        "exits_why_unclear_report", "exits_why_quit_unfinished", "exits_why_quit_bound", "stalls", "health", "ch", "uch", "first", "fv", "sessionSec", "sdr", "radios_max",
         "modes", "panels", "plugins"};
     std::set<std::string> actual;
     for (auto it = j.begin(); it != j.end(); ++it) { actual.insert(it.key()); }
@@ -215,6 +217,9 @@ void testPayloadContainsOnlyTheAgreedFields() {
     CHECK(j["exits_ended"] == 1);
     CHECK(j["exits_unknown"] == 1);
     CHECK(j["exits_died"].is_number_unsigned() && j["exits_unknown"].is_number_unsigned());
+    // WHY, as bare numbers beside it: the one that rose, and zeros that are still there.
+    CHECK(j["exits_why_quit_bound"] == 1 && j["exits_why_quit_bound"].is_number_unsigned());
+    CHECK(j["exits_why_no_evidence"] == 0 && j["exits_why_unread"] == 0);
     CHECK(j["exits_died"].get<std::uint64_t>() + j["exits_killed"].get<std::uint64_t>() +
               j["exits_ended"].get<std::uint64_t>() + j["exits_unknown"].get<std::uint64_t>() ==
           j["crashes"].get<std::uint64_t>());
@@ -280,6 +285,16 @@ const std::map<std::string, std::string>& usageFieldLabels() {
         {"exits_killed", "Unclean exits: killed"},
         {"exits_ended", "Unclean exits: ended by the system"},
         {"exits_unknown", "Unclean exits: unknown"},
+        // WHY the unknown ones are unknown (lane E26). The rows are drafted for the owner (E26-usage-contract.md): until they are in
+        // PRIVACY.md this test is red, which is what it is for.
+        {"exits_why_diag_off", "Unknown exits: Diagnostics off"},
+        {"exits_why_old_build", "Unknown exits: older version"},
+        {"exits_why_no_evidence", "Unknown exits: nothing found"},
+        {"exits_why_unreadable", "Unknown exits: reports unreadable"},
+        {"exits_why_unclear_report", "Unknown exits: report unclear"},
+        {"exits_why_quit_unfinished", "Unknown exits: quit not finished"},
+        {"exits_why_quit_bound", "Unknown exits: quit timed out"},
+        {"exits_why_unread", "Unknown exits: not yet looked at"},
         {"stalls", "Display stalls"},
         {"health", "Failure counts"},
         {"sessionSec", "Session length"},

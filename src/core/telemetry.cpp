@@ -285,6 +285,8 @@ std::string TelemetryReport::toJson() const {
     j["exits_killed"] = exits.killed;
     j["exits_ended"] = exits.ended;
     j["exits_unknown"] = exits.unknown;
+    // WHY THE UNKNOWN ONES ARE UNKNOWN (core/exit_why.hpp): one bare number a reason, every reason always there.
+    for (std::size_t i = 0; i < kExitWhyCount; ++i) { j[std::string("exits_why_") + exitWhyId(static_cast<ExitWhy>(i))] = exits.why[i]; }
     j["stalls"] = stalls;
     // Through the vocabulary a second time: whatever this member was filled
     // with, only legal tokens leave the machine.

@@ -11,6 +11,7 @@
 #include "core/breadcrumb.hpp"
 #include "core/diag_log.hpp"
 #include "core/health_events.hpp"
+#include "core/session_end_watch.hpp"
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -87,8 +88,11 @@ LRESULT CALLBACK frameProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         // after this line is certain to run - and the sentinel, which sees the
         // exit from another process, uses this flag to keep that ending out of
         // the reports it sends (core/sentinel.hpp, class Session). Nothing is
-        // handled here: GLFW and the backend still get the message.
-        if (wParam != 0) { core::breadcrumb::noteSessionEnding(); }
+        // handled here: GLFW and the backend still get the message. The sentinel is
+        // told, and the run's own record (core/run_mark.hpp) is written before this
+        // returns, for the start that finds no report because Windows ended the
+        // watcher too (core/session_end_watch.hpp).
+        if (wParam != 0) { core::noteWindowsSessionEnding(); }
         break;
     case WM_ENTERSIZEMOVE:
     case WM_ENTERMENULOOP:

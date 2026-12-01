@@ -122,6 +122,8 @@ int main(int argc, char** argv) {
         // measurement run, and hands the window two std::functions - ONLY in a `--frames` run. A product run has no hooks: its pass free-runs, there is
         // nothing to step, and the window does nothing where a bounded run's would step (tests/test_engine_shell_guard.cpp holds this gate).
         if (boot.frames >= 0) { host.bounded = cascade::engine::makeBoundedHooks(service.engine(), std::move(measure)); }
+        // THE QUIT ON RECORD AND BOUNDED (lane E26), as the window's frame loop ends. No hang report of the guard's own: this window's watchdog files one.
+        host.quitBegun = [&service] { service.beginBoundedQuit(false); };
         cascade::gui::AppWindow app(host);
         // Empty unless this run is ALLOWED to write - which is not the same as
         // whether the user wants it. run() gates the writing on the stored switch;
@@ -152,6 +154,7 @@ int main(int argc, char** argv) {
         // save, the pipeline's stop, the plugins' release, the clean-exit marker, the last save waited for within its bound, the drain. It is also
         // reached when run() returned early (the window could not be created, or is to be handed to the software renderer): the receiver this
         // process started is stopped, and the marker says the run ended cleanly, before the second process starts.
+        service.beginBoundedQuit(false);   // (for a run() that returned early; otherwise already begun)
         service.stop();
         // THE WINDOW'S GL CONTEXT GOES LAST of the window's parts, and its hang watchdog with it: a teardown that wedges anywhere above is judged
         // against the shutdown budget until this line (core/hang_watchdog.hpp). A no-op when run() never made a window.

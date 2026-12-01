@@ -10531,6 +10531,7 @@ void Engine::telemetryStartup(const cascade::core::AppConfig& cfgGiven, const st
         cfgSecond.telemetryLaunches = 0;
         cfgSecond.telemetryCrashes = 0;
         cfgSecond.telemetryExitsDied = cfgSecond.telemetryExitsKilled = cfgSecond.telemetryExitsEnded = cfgSecond.telemetryExitsUnknown = 0;
+        cfgSecond.telemetryExitsWhy = {};
         cfgSecond.diagnosticsEnabled = false;
         cfgSecond.updateCheckEnabled = false;
         std::lock_guard<std::mutex> lk(interfaceHalfMutex_);
@@ -10572,6 +10573,7 @@ void Engine::telemetryStartup(const cascade::core::AppConfig& cfgGiven, const st
     telemetryExits_.killed = cfg.telemetryExitsKilled;
     telemetryExits_.ended = cfg.telemetryExitsEnded;
     telemetryExits_.unknown = cfg.telemetryExitsUnknown;
+    telemetryExits_.why = cfg.telemetryExitsWhy;
     // WHEN THIS SESSION BEGAN, for the next start-up (core/exit_cause.hpp, "which
     // report belongs to the previous session"). Written by every save of this
     // session, the first of which is the forced one at the top of the frame loop that
@@ -10595,7 +10597,7 @@ void Engine::telemetryStartup(const cascade::core::AppConfig& cfgGiven, const st
         if (telemetryEnabled_) { telemetryExits_.noteUnclean(); }
         exitCausePrevStart_ = cfg.telemetrySessionStarted;
         if (!cfg.diagnosticsEnabled) {
-            exitCauseFinish(cascade::core::unknownExit(
+            exitCauseFinish(cascade::core::unknownExit(cascade::core::ExitWhy::DiagOff,
                 "Diagnostics were off, so nothing was recorded about it"));
         } else if (exitCausePrevStart_ == 0) {
             exitCauseFinish(cascade::core::classifyPreviousExit(
@@ -10732,6 +10734,7 @@ void Engine::telemetryJournal(cascade::core::AppConfig& cfg) {
     cfg.telemetryExitsKilled = telemetryExits_.killed;
     cfg.telemetryExitsEnded = telemetryExits_.ended;
     cfg.telemetryExitsUnknown = telemetryExits_.unknown;
+    cfg.telemetryExitsWhy = telemetryExits_.why;
     cfg.telemetrySessionStarted = telemetrySessionStartedEpoch_;
     cfg.telemetryPending.clear();
     if (!telemetryEnabled_ || telemetryInstallId_.empty()) {
@@ -10833,28 +10836,60 @@ void Engine::exitCausePoll() {
     // touch the disk at all (a bounded run with no reports folder). Final.
     if (!healthLedger_->allowed() || cascade::core::diagCrashDir().empty()) {
         exitCauseFinish(cascade::core::unknownExit(
+            healthLedger_->allowed() ? cascade::core::ExitWhy::Unreadable : cascade::core::ExitWhy::DiagOff,
             healthLedger_->allowed() ? "this run may not read the reports folder"
                                      : "Diagnostics were switched off before it could be read"));
         return;
     }
+    // THE SECOND LOOK, once it is due: started once, on the same worker.
+    const bool secondLook = exitRecheckDue_ != std::chrono::steady_clock::time_point{};
+    if (secondLook && !exitRecheckStarted_) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now < exitRecheckDue_) { return; }
+        exitHistory_.refresh(cascade::core::diagLogDir(), cascade::core::diagCrashDir(),
+                             std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count(), 0);
+        exitRecheckStarted_ = true;
+    }
     // The listing is read on a worker (telemetryStartup); until it has answered,
     // keep waiting - a mutex test, no disk.
-    if (!exitHistory_.ready()) { return; }
+    if (!exitHistory_.ready() || !exitHistory_.waitIdle(std::chrono::milliseconds::zero())) { return; }
     const cascade::core::DiagHistory h = exitHistory_.snapshot();
     if (h.pending) { return; }
-    exitCauseFinish(cascade::core::classifyPreviousExit(
+    const cascade::core::ExitVerdict v = cascade::core::classifyPreviousExit(
         h.reports, static_cast<std::int64_t>(exitCausePrevStart_),
-        static_cast<std::int64_t>(telemetrySessionStartedEpoch_)));
+        static_cast<std::int64_t>(telemetrySessionStartedEpoch_));
+    // A FIRST LOOK THAT FOUND NOTHING is taken again (kExitRecheckAfter): a restart can be quicker than the watcher's report.
+    if (!secondLook && v.cls == cascade::core::ExitClass::Unknown && v.why == cascade::core::ExitWhy::NoEvidence) {
+        exitFirstLook_ = v;
+        exitRecheckDue_ = std::chrono::steady_clock::now() + cascade::core::kExitRecheckAfter;
+        return;
+    }
+    exitCauseFinish(v);
 }
 
-void Engine::exitCauseFinish(const cascade::core::ExitVerdict& v) {
+void Engine::exitCauseSettle() {
+    if (!exitCausePending_) { return; }
+    const bool firstLookDone = exitRecheckDue_ != std::chrono::steady_clock::time_point{};
+    // A look that has finished and not been taken yet is taken; a second look not yet started is NOT started here (no new disk read in a quit).
+    if (!firstLookDone || exitRecheckStarted_) { exitCausePoll(); }
+    // Still waiting for the second look: what the first one saw is the answer. (With no look finished at all the exit stays `unread`.)
+    if (exitCausePending_ && exitRecheckDue_ != std::chrono::steady_clock::time_point{}) { exitCauseFinish(exitFirstLook_); }
+}
+
+void Engine::exitCauseFinish(const cascade::core::ExitVerdict& read) {
     exitCausePending_ = false;
+    // THE PREVIOUS RUN'S OWN RECORD, over a verdict the reports left unknown (core/exit_cause.hpp).
+    const cascade::core::ExitVerdict v = cascade::core::explainWithRunMark(read, previousRunMark_);
     // One line, whatever the answer, so a log read later says how the session
     // before it ended and why that is the answer ("unknown" says why too).
     cascade::core::diagLogf("%s", cascade::core::previousExitLogLine(v).c_str());
-    // The count is moved from `unknown` to the class; for `unknown` itself it is
-    // already there. Either way the total has not changed.
-    if (telemetryEnabled_) { telemetryExits_.refine(v.cls); }
+    // The count is moved from `unknown` to the class, or stays there and says why. Either way the total has not changed.
+    if (!telemetryEnabled_) { return; }
+    if (v.cls == cascade::core::ExitClass::Unknown) {
+        telemetryExits_.explain(v.why);
+    } else {
+        telemetryExits_.refine(v.cls);
+    }
 }
 
 // THE RECEIVER'S HALF OF THE CONFIG RESTORE (engine stage 3a): every line of
@@ -12177,6 +12212,9 @@ void Engine::shutdownQuiesce() {
     // step below runs on the engine's state with nothing beside it. A no-op
     // with no control thread (the window, today).
     stopControlThread();
+
+    // AN EXIT STILL WAITING FOR ITS SECOND LOOK (core/exit_cause.hpp) is finished on the first look's answer, so the final save says it.
+    exitCauseSettle();
 
     // THE RADIO REPORTS' LAST WORD (radio reports, C2), now that nothing runs beside this thread: every open radio closes for `quit`, a session that never
     // opened a radio says so, and the queue gets one bounded send (abortable; quit is not held up by it).

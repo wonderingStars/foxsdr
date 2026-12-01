@@ -645,6 +645,7 @@ AppWindow::AppWindow(const WindowHost& host)
     // pause across the wait - and a pass part that really hangs is the control thread's own watchdog's to report. What only this window can do for a
     // measurement is built once, here, when the host handed a hook that wants it.
     bounded_ = host.bounded;
+    quitBegun_ = host.quitBegun;
     if (bounded_.onFrame) {
         boundedClient_.startReceiver = [this] { uiSubmit(cascade::core::cmd::makeInt(FOXAPI_OP_RUN, 1)); };
         boundedClient_.setMode = [this](const char* mode) {
@@ -2470,6 +2471,9 @@ int AppWindow::run(int frames) {
     }
 
     renderedFrames_ = rendered;
+
+    // THE QUIT IS ON RECORD AND BOUNDED FROM HERE (lane E26): before the window's own part, which unloads plugin instances - third-party code.
+    if (quitBegun_) { quitBegun_(); }
 
     // THE WINDOW'S PART OF THE SHUTDOWN, AND IT IS A PRELUDE (shell retirement R8; docs/engine-stage4.md 6.25, the survey's 2.4). The engine is not
     // this function's to stop: the host (main.cpp) stops its service when run() returns - the engine's first phase, the final-state save, the
