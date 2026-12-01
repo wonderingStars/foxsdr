@@ -190,6 +190,14 @@ struct Node {
     double freqHz = 0.0;
     int mode = 0;
     std::string plugin;
+    //   Decoder  pluginId / pluginName   (0.99.118, lane E38) WHICH plugin the node means, as the catalogue says: the install record's id (with the
+    //                    plugin site's address for a site's module - core::pluginIdentityKey) and the plugin's display name when it was last seen. The
+    //                    file name above is a HINT: it carries the version, so an update removes the file the node names, and the node follows the id to
+    //                    the file that is fitted now (core/patch_plugin_follow.hpp). Both empty for a plugin no install record names (a module copied in
+    //                    by hand): such a node is tied to its file name, as it always was. Saved as a `pid` line of its own (patch_io.hpp), which an
+    //                    older FoxSDR skips.
+    std::string pluginId;
+    std::string pluginName;
     std::string device;
     double rateHz = 0.0;
     //   Demod    squelch/squelchDb  (0.99.18) whether this demodulator's

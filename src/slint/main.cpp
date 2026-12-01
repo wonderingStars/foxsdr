@@ -1541,7 +1541,8 @@ int main(int argc, char** argv) {
          },
          [&] { if (handoverSheet.released(foxsdr::slinthost::HandoverSheet::Who::Refusal)) { ui->global<Handover>().set_open(false); } },
          [&] { ui->set_view_index(1); patchBank.setViewShown(true); },   // the PATCH tab's own route (view_selected)
-         [&](int part) { return patchBank.partCaption(part); }});        // the caption the Patch page shows on that part
+         [&](int part) { return patchBank.partCaption(part); },          // the caption the Patch page shows on that part
+         [&] { patchBank.stopPatch(); }});                                // lane E38: the running-patch question's "Stop the patch"
     signalBank.setChoiceNoted([&](std::uint64_t ticket, const std::string& label) { refusalPopup.noteSubmitted(ticket, label); });
     handoverSheet.setUsers({[&] { radioMoveHost.confirm(); }, [&] { radioMoveHost.cancel(); },
                             [&] { handoverHost.confirm(); }, [&] { handoverHost.cancel(); },
@@ -2690,7 +2691,12 @@ int main(int argc, char** argv) {
             removeConfirm = 0;
         });
         wm.on_remove_cancelled([&] { removeConfirm = 0; });
-        ui->on_status_clicked([&](int i) { if (i >= 0 && i < static_cast<int>(chipRadios.size())) { selectRadio(chipRadios[static_cast<std::size_t>(i)]); } });
+        ui->on_status_clicked([&](int i) {
+            if (i < 0 || i >= static_cast<int>(chipRadios.size())) { return; }
+            if (chipRadios[static_cast<std::size_t>(i)] < 0) { ui->set_view_index(1); patchBank.setViewShown(true); return; }   // the PATCH RUNNING chip: the patch page, by the PATCH tab's own route
+            selectRadio(chipRadios[static_cast<std::size_t>(i)]);
+        });
+        ui->on_patch_stop_clicked([&] { patchBank.stopPatch(); });
     }
     // ---- STAGE S5: Link tuning, Start together and the saved layout (docs/multi-radio-records/screen-s5.md) ----
     {
@@ -3723,6 +3729,18 @@ int main(int argc, char** argv) {
         std::string cardSig;
         // STAGE S4: with several radios the bar starts with one chip per open radio (a click selects it); today's chips follow
         chipRadios.clear();
+        // A RUNNING PATCH IS VISIBLE WHEREVER THE PERSON IS (lane E38): the engine keeps a running patch when another page is shown, so the bar's first chip says it is running, on which radios,
+        // and a click opens the patch page; the bar's Stop key stops it.
+        const bool patchAway = patchBank.patchRunning() && ui->get_view_index() != 1;
+        ui->set_patch_stop_shown(patchAway);
+        if (patchAway) {
+            std::string who;
+            for (const std::string& l : patchBank.runningRadioLabels()) { who += (who.empty() ? "" : ", ") + l; }
+            chipRadios.push_back(-1);
+            cardSig += "patch|" + who + ";";
+            cards.push_back({ss(cascade::i18n::tr("PATCH RUNNING")), ss(who), ss(cascade::i18n::tr("Click to open the patch page.")), ChipTone::Good, LampState::Green, true,
+                             std::make_shared<slint::VectorModel<slint::SharedString>>(std::vector<slint::SharedString>{})});
+        }
         if (workspace.radioCount() > 1) {
             // With more than four radios, or in a window narrower than 1500 px, the chip is the radio's tag and its lamp only (the status bar has no room for the state words beside today's chips and its two
             // keys); the state word and the figures are its detail lines, which a click on a chip opens

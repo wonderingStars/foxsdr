@@ -158,7 +158,7 @@ std::string sigInspector(const InspectorModel& m, const std::string& settingsSig
     g << r.device_items << r.device_index << r.device_label << r.looking << r.look_enabled << r.centre_text << r.centre_note << r.rate_items << r.rate_index << r.rate_label << r.rate_fixed
       << r.rate_fixed_text << r.lines;
     const InspectorDecoder& d = m.decoder;
-    g << d.plugin_items << d.plugin_index << d.plugin_label << d.feed_note << d.fed << d.shown_note << d.has_settings << d.settings_module << settingsSig;
+    g << d.plugin_items << d.plugin_index << d.plugin_label << d.needs_note << d.needs_key << d.feed_note << d.fed << d.shown_note << d.has_settings << d.settings_module << settingsSig;
     for (const InspectorMapSource& s : m.map_sources) { g << s.count << s.name; }
     g.sep();
     const InspectorSink& k = m.sink;
@@ -1072,6 +1072,8 @@ struct PatchPublisher::Impl {
         o.decoder.plugin_index = d.plugin_index;
         o.decoder.plugin_label = ss(d.plugin_label);
         o.decoder.feed_note = ss(d.feed_note);
+        o.decoder.needs_note = ss(d.needs_note);
+        o.decoder.needs_key = ss(d.needs_key);
         o.decoder.fed = model(strings(d.fed));
         o.decoder.shown_note = ss(d.shown_note);
         o.decoder.settings = fields;
@@ -1179,6 +1181,13 @@ PatchPublisher::PatchPublisher(MainWindow& ui, foxsdr::slintkit::PluginKit& kit,
 PatchPublisher::~PatchPublisher() = default;
 
 void PatchPublisher::setViewShown(bool shown) { impl_->page.setViewShown(shown); }
+bool PatchPublisher::patchRunning() const { return impl_->page.patchRunning(); }
+std::vector<std::string> PatchPublisher::runningRadioLabels() const { return impl_->page.runningRadioLabels(); }
+// STOP, from anywhere (the status bar's key, lane E38): the page's own RUN press, sent only while the patch runs so a second press can never START it.
+void PatchPublisher::stopPatch() {
+    Impl& m = *impl_;
+    if (m.page.patchRunning()) { (void)m.send(m.page.runClicked()); }
+}
 
 void PatchPublisher::onAnswer(const FoxCommandResult& r) {
     Impl& m = *impl_;
@@ -1536,6 +1545,13 @@ void PatchPublisher::wire() {
     ev.on_inspector_squelch_on([&page](bool on) { page.inspectorSquelchOn(on); });
     ev.on_inspector_squelch([&page](float norm) { page.inspectorSquelch(norm); });
     ev.on_inspector_plugin([&page](int index) { page.inspectorPlugin(index); });
+    // THE STORE'S OWN GET ROUTE for the plugin this decoder needs (lane E38), as the Quick Start's GET: the store page opens searched for it.
+    ev.on_inspector_get_plugin([this, m] {
+        const std::string name = m->page.selectedNeededPlugin();
+        if (name.empty()) { return; }
+        pages_.openStorePage();
+        ui_.global<::ExtendEvents>().invoke_store_search(ss(name));
+    });
     // The plugin's settings form is the kit's: the edit goes through the kit's own commit for the module the form shows (the answer lands in the kit's edits by its ticket).
     ev.on_inspector_setting([this, m](int id, slint::SharedString t) {
         if (m->settingsFile.empty()) { return; }

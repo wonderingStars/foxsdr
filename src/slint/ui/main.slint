@@ -396,6 +396,9 @@ export component MainWindow inherits Window {
     callback waterfall-wheel(float, int, bool);
     callback marker-hovered(int);
     callback status-clicked(int);
+    // A RUNNING PATCH IS VISIBLE WHEREVER THE PERSON IS (lane E38): while a patch runs and another page is shown, the status bar's first chip says so and opens the patch page, and this key stops it.
+    in property <bool> patch-stop-shown: false;
+    callback patch-stop-clicked();
     callback feature-request-clicked;
     callback bug-report-clicked;
     callback menu-activated(int);
@@ -973,6 +976,7 @@ export component MainWindow inherits Window {
                     Rectangle { min-width: status-keys.preferred-width; preferred-width: status-keys.preferred-width; max-width: status-keys.preferred-width;
                         status-keys := HorizontalLayout { spacing: 0px; alignment: end;
                             // STAGE S4: the way to add a radio - the one new thing a one-radio user sees (docs/multi-radio-records/screen-s4.md); the card is in a sheet
+                            if root.patch-stop-shown : VerticalLayout { alignment: center; Key { label: @tr("Stop patch"); ghost: true; small: true; min-w: 0px; tooltip: @tr("Stop the running patch: its radios close"); clicked => { root.patch-stop-clicked(); } } }
                             if WorkspaceModel.can-add : VerticalLayout { alignment: center; Key { label: WorkspaceModel.add-key; ghost: true; small: true; min-w: 0px; tooltip: WorkspaceModel.add-key-tip; clicked => { WorkspaceModel.add-open-requested(); } TourAnchor { stop: 7; } } }
                             VerticalLayout { alignment: center; Key { label: @tr("Request a feature"); ghost: true; small: true; min-w: 0px; tooltip: @tr("Ask for a feature"); clicked => { root.feature-request-clicked(); } } }
                             VerticalLayout { alignment: center; Key { label: @tr("Report a bug / dislike"); ghost: true; small: true; min-w: 0px; tooltip: @tr("Report a problem"); clicked => { root.bug-report-clicked(); } TourAnchor { stop: 8; } } }

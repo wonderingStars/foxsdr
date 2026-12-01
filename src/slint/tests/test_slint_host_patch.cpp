@@ -355,7 +355,8 @@ void everySentenceIsADrawers() {
                                 joinedSource("gui/app_window_patch_blueprints.cpp") + joinedSource("gui/app_window_patch_presets.cpp") + joinedSource("gui/patch_view.cpp") + joinedSource("gui/scope_view.cpp");   // (START and STOP are the dome's own word)
     static const std::regex literal(R"re(\btr\(\s*("(?:[^"\\]|\\.)*")\s*\))re");
     // screen lane M (row 6) adds six: the captions of the four parts the wiring second pass added, the refusal of a test source feeding a transmitting sink and the two parts' "not run yet" tooltip
-    const std::set<std::string> newKeys = {"\"%zu line\"", "\"%zu lines\"", "\"MIXER\"", "\"IF FILTER\"", "\"GENERATOR\"", "\"SCOPE\"", "\"a test source cannot feed anything that transmits\""};
+    const std::set<std::string> newKeys = {"\"%zu line\"", "\"%zu lines\"", "\"MIXER\"", "\"IF FILTER\"", "\"GENERATOR\"", "\"SCOPE\"", "\"a test source cannot feed anything that transmits\"",
+                                         "\"This decoder needs the plugin \\\"%s\\\", which is not fitted.\"", "\"Get it in the plugin store\""};   // lane E38: the missing plugin's note and its key
     int seen = 0, missing = 0, news = 0;
     std::set<std::string> distinct;
     for (std::sregex_iterator it(mine.begin(), mine.end(), literal), end; it != end; ++it) {
@@ -742,6 +743,8 @@ void opsAreTheWindows() {
     CHECK(c.valid && fc(c).op == 0x8421u && fc(c).ival[0] == 1);
     c = opViewShown(false);
     CHECK(c.valid && fc(c).op == 0x8421u && fc(c).ival[0] == 0);
+    // THIS WINDOW SHOWS A RUNNING PATCH WHEREVER THE PERSON IS (lane E38): both words say so, so the engine keeps the patch when the view is left
+    CHECK(fc(opViewShown(true)).ival[1] == 1 && fc(opViewShown(false)).ival[1] == 1);
     // a picture: whole when width * height * bytes-per-pixel is the bytes got
     CHECK(pictureWhole(CASCADE_IMAGE_RGB24, 10, 4, 120));
     CHECK(!pictureWhole(CASCADE_IMAGE_RGB24, 10, 4, 119));
@@ -3858,6 +3861,28 @@ void theChannelDemodSinkAndMapInspectors() {
     CHECK(m.gate_shown && m.gate_lit);
     EQ(m.gate_text, std::string("-70 dB"));
     EQ(m.gate_word, std::string("open"));
+
+    // DECODER (lane E38): fitted, it says nothing; a plugin that is not fitted is named, with the key to the store
+    f.select(adsb);
+    m = f.page.inspectorModel();
+    EQ(m.decoder.needs_note, std::string(""));
+    EQ(m.decoder.needs_key, std::string(""));
+    EQ(f.page.selectedNeededPlugin(), std::string(""));
+    nm(f.g(), adsb).plugin = "gone-adsb-1.2.0-abi3-win-x64.dll";
+    m = f.page.inspectorModel();
+    EQ(f.page.selectedNeededPlugin(), std::string("gone-adsb"));   // no name recorded: the file's, up to its version
+    EQ(m.decoder.needs_note, std::string("This decoder needs the plugin \"gone-adsb\", which is not fitted."));
+    EQ(m.decoder.needs_key, std::string("Get it in the plugin store"));
+    EQ(m.decoder.plugin_label, std::string("gone-adsb-1.2.0-abi3-win-x64.dll"));   // no name recorded: the file it names, as ever
+    // ...and on its own face, in rust, so it is read without selecting the part
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), adsb).face.lines), std::string("[4:This decoder needs the plugin \"gone-adsb\", which is not fitted.]"));
+    nm(f.g(), adsb).pluginName = "ADS-B";
+    EQ(f.page.inspectorModel().decoder.plugin_label, std::string("ADS-B"));
+    EQ(f.page.selectedNeededPlugin(), std::string("ADS-B"));
+    EQ(f.page.inspectorModel().decoder.needs_note, std::string("This decoder needs the plugin \"ADS-B\", which is not fitted."));
+    nm(f.g(), adsb).plugin = "adsb.dll";   // fitted again
+    EQ(f.page.inspectorModel().decoder.needs_note, std::string(""));
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), adsb).face.lines), std::string(""));
 
     // MAP
     f.select(mapn);

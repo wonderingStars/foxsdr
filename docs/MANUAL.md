@@ -1077,10 +1077,31 @@ panel's, at the top of the page, so nothing needs the main panel. START opens
 every radio that is switched on (all of them, if none is) and hands the
 receiver's own radio to the patch - the receiver switches to the signal
 generator, its decoders stand down and the Source list greys its radios out.
-STOP, the large red **ALL OFF** (which also switches every radio off), or
-switching to the receiver view stops every patch radio, finishes every file and
-gives the receiver its radio and decoders back. Showing the patch view starts
-nothing. MP3
+STOP or the large red **ALL OFF** (which also switches every radio off) stops
+every patch radio, finishes every file and gives the receiver its radio and
+decoders back. Showing the patch view starts nothing.
+
+**A running patch keeps running when you look at another page** (0.99.118, the
+new window). While it runs and another page is shown, the first chip of the
+status bar says **PATCH RUNNING** with the radios it has open; a click on it
+opens the patch page, and the bar's **Stop patch** key stops it from wherever you
+are. The receiver stays on the signal generator while the patch has its radio, as
+before. Choosing that radio as the receiver's source, meanwhile, is not done
+silently: the window asks "The running patch is using this radio. Stop the patch
+to use it here?" with **Stop the patch** and **Keep it running**. LISTEN, which
+also needs the receiver's radio, says so and does not start while a patch runs.
+Quitting stops the patch. (The Legacy window still stops the patch when you
+switch to the receiver view.)
+
+**A decoder in a patch follows its plugin, not its file name** (0.99.118). A
+decoder part remembers the plugin's catalogue id and name as well as the file it
+ran from, so updating the plugin in the store does not leave a saved patch pointing
+at a file that is gone: the part uses the plugin's new file when the patch is
+loaded or started (the log says so in one line), and does the same if the plugin is
+updated while the patch runs. A decoder whose plugin is not fitted at all says
+which plugin it needs by name, with a key that opens the plugin store for it; the
+rest of the patch runs. An older FoxSDR reads the same patch file and keeps the file
+name. MP3
 uses Windows' own encoder; on Linux the MP3 choice is unavailable and WAV is
 written instead. A decoder module that can decode straight from the radio's I/Q
 is offered only that way - its audio variant, which needs a demodulator in

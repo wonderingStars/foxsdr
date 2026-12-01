@@ -9116,6 +9116,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             // stops the patch when it goes - the window's frame drives none
             // of it.
             patchPageOpen_ = on;
+            patchKeepRunning_ = c.ival[1] != 0;   // (lane E38) this window shows a running patch wherever the person is, so leaving the view does not stop it
             return res;
         case FOXAPP_OP_PATCH_LIST_RECORDINGS:
             // THE RADIO'S RECORDINGS, listed on the engine's own pass (API 0.3 8.12): the Radio part's device list
@@ -9164,7 +9165,10 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                         // Source section's error line, in both windows and for remote clients, in the neighbouring branches' own way (a sentence through tr() written to sourceError_, which the
                         // next accepted choice clears like any other); one log line per refusal; and the answer carries WHO holds the radio as data (applied[0] kind, applied[1] number), so a
                         // window can offer more without reading a sentence. NOTHING here counts a failed open, files a report or raises the hand-off question: the radio never failed to open.
-                        const RefusalHolder who = refusalHolderOf(holder);
+                        RefusalHolder who = refusalHolderOf(holder);
+                        // THE PATCH IS RUNNING and the window that is asking shows it wherever the person is (lane E38): the answer is "the running patch", which the window turns into one question
+                        // ("Stop the patch to use it here?") with two keys. Not for a window that does not say: it keeps the old sentence.
+                        if (who.kind == cascade::core::refusal::kHolderPatchPart && patchRunning_ && patchKeepRunning_) { who.kind = cascade::core::refusal::kHolderPatchRunning; }
                         const std::string args = text.substr(colon + 1);
                         const DeviceHolder owner = holder.owner();   // (an open still in flight is named as whoever asked for it)
                         const cascade::core::patch::Node* holdingPart = owner.kind == DeviceHolder::Kind::PatchNode ? patchGraph_.find(static_cast<cascade::core::patch::NodeId>(owner.id)) : nullptr;   // named by its caption: what the Patch page shows

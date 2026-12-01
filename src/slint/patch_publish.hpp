@@ -49,6 +49,10 @@ public:
     // main.cpp's on_view_selected: the patch view (view-index 1) is showing or not. The engine is told on the next tick (an offer, repeated until taken). The tick also follows
     // the window's own view-index, because the plugin kit changes it directly when it opens or closes a page.
     void setViewShown(bool shown);
+    // A RUNNING PATCH IS VISIBLE WHEREVER THE PERSON IS (lane E38): whether it runs, the labels of the radios it has open, and a STOP that cannot start it.
+    bool patchRunning() const;
+    std::vector<std::string> runningRadioLabels() const;
+    void stopPatch();
 
     // A bounded run's self-captures (never set in a release): FOXSDR_SLINT_OPEN=patch-presets is the kit's (openFromEnv); this one is FOXSDR_SLINT_PATCH_PROBE=1 - a scripted
     // pass over the canvas through the same callbacks the window's pointer fires (see runProbe in the .cpp).

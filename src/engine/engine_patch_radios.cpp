@@ -27,6 +27,8 @@
 #include "core/patch_draft.hpp"
 #include "core/patch_devices.hpp"
 #include "core/patch_device_label.hpp"
+#include "core/patch_plugin_follow.hpp"
+#include "core/plugin_settings_follow.hpp"
 #include "core/rate_follow_status.hpp"
 #include "core/soundcard_panel.hpp"
 #include "source/iq_file_source.hpp"
@@ -1096,6 +1098,42 @@ void Engine::syncPatchGraphVersion() {
     while (patchGraphHistory_.size() > kPatchGraphHistory) { patchGraphHistory_.pop_front(); }
 }
 
+void Engine::followPatchPlugins() {
+    namespace pc = cascade::core::patch;
+    // THE LOADED MODULES, with the id the install record gives each file (as lane E22's settings follow: followPluginSettingNames). A module no record names has no id and stays tied to its file name.
+    std::vector<pc::FollowModule> modules;
+    for (const cascade::core::LoadedPlugin& lp : pluginHost_.plugins()) {
+        if (!lp.loaded) { continue; }
+        pc::FollowModule m;
+        m.key = cascade::core::pluginKey(lp);
+        m.name = lp.name;
+        for (const cascade::core::InstalledPlugin& ip : pluginInventory_.plugins) {
+            if (!ip.id.empty() && ip.file == m.key) {
+                m.id = cascade::core::pluginIdentityKey(ip.source, ip.id);
+                break;
+            }
+        }
+        modules.push_back(std::move(m));
+    }
+    const pc::FollowResult r = pc::followDecoderPlugins(patchGraph_, modules);
+    // (the id alone in the log: a plugin site's key carries its address)
+    const auto idOf = [](const std::string& key) { return key.substr(key.find_last_of(' ') + 1u); };
+    for (const pc::FollowMove& mv : r.moved) {
+        cascade::core::diagLogf("patch: decoder node %u follows its plugin: %s is not fitted any more, %s is the same plugin (%s%s)", static_cast<unsigned>(mv.node), mv.from.c_str(),
+                                mv.to.c_str(), idOf(mv.id).c_str(), mv.how == pc::FollowHow::ByFileName ? ", found by its file name" : "");
+        patchNeedLogged_.erase(std::to_string(mv.node) + "|" + mv.from);
+    }
+    std::set<std::string> still;
+    for (const pc::FollowMissing& ms : r.missing) {
+        const std::string tag = std::to_string(ms.node) + "|" + ms.key;
+        still.insert(tag);
+        if (!patchNeedLogged_.insert(tag).second) { continue; }
+        cascade::core::diagLogf("patch: decoder node %u needs the plugin \"%s\" (%s), which is not fitted - the rest of the patch runs", static_cast<unsigned>(ms.node), ms.name.c_str(),
+                                ms.key.c_str());
+    }
+    for (auto it = patchNeedLogged_.begin(); it != patchNeedLogged_.end();) { it = still.count(*it) != 0 ? std::next(it) : patchNeedLogged_.erase(it); }
+}
+
 void Engine::compilePatchPlan() {
     // EACH RADIO ITS OWN (0.99.17): every channel is measured against the radio it hangs off - the running device's
     // readback, or the node's settings before it opens.
@@ -1119,7 +1157,14 @@ void Engine::compilePatchPlan() {
 void Engine::pumpPatch() {
     patchHandBackWhenFree();
     syncPatchGraphVersion();
-    if (!patchPageOpen_) {
+    // A RUNNING PATCH IS KEPT WHEN THE VIEW IS LEFT (lane E38), for a window that said it shows one wherever the person is (patchKeepRunning_): the step below goes on while the patch runs, the
+    // page showing or not - the catalogue, the radios, the plan and the sets - so a plugin update, a STOP or a radio's fault is handled as ever. The close rule below is for a patch that is
+    // not running (or a window that did not say). WHY IT WAS EVER STOPPED: "a patch still playing from a window you have closed is a receiver whose controls you cannot find"; the window's
+    // status-bar chip (PATCH RUNNING, with a Stop) is the way to find them, and the receiver's radio stays lent to the patch exactly as it was (patchMainKeep_).
+    const bool keptRunning = !patchPageOpen_ && patchKeepRunning_ && patchRunning_;
+    // A STOP FROM ANOTHER PAGE (the chip's key): the patch was kept, now it is not running - the stop is applied by its own path, so the log says STOP, not "view closed".
+    if (!patchPageOpen_ && patchKeepRunning_ && !patchRunning_ && patchWasRunning_) { patchApplyRunning(); }
+    if (!patchPageOpen_ && !keptRunning) {
         patchLedgerRefusal_.clear();   // nothing is judged while the page is closed
         // CLOSING THE PAGE STOPS THE PATCH. The page took the radios over when it opened, so handing them back when
         // it closes is the only symmetric answer - and a patch still playing from a window you have closed is a
@@ -1147,6 +1192,8 @@ void Engine::pumpPatch() {
     // The installed decoder plugins, fresh each pass: a plugin installed from the store a moment ago is a part now,
     // and one the user just stopped is not.
     rebuildPatchCatalogue();
+    // THE DECODERS' PLUGINS, by catalogue id (lane E38), before anything is compiled from the graph.
+    followPatchPlugins();
     // START AND STOP TAKE EFFECT HERE, before the radios are reconciled: stopping closes every patch radio,
     // finalises every file and gives the receiver its radio back; either way the receiver's decoders follow (they
     // stand down while the patch runs - see refreshPluginRunner).
