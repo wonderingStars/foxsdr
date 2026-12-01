@@ -23,6 +23,9 @@
 // sending on is given to anyone; this app tolerates the Worker of today (`bad id`: kept, retried) and a site that is not up (502/503: kept, backed off).
 // A test, a drive or a CI run sends nothing off this computer (core/report_send_guard.hpp).
 //
+// WHOSE THREAD DOES THE FILE WORK (lane E27, after a 28 s freeze of the control thread inside appendJournal in 0.99.117): a call admits its message in memory and returns; ONE WRITER THREAD does
+// every file call, in the order admitted; the reporter's lock is never held across one (configure(), the start of a run, excepted: it reads state.json).
+//
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #ifndef CASCADE_CORE_RADIO_REPORTER_HPP
 #define CASCADE_CORE_RADIO_REPORTER_HPP
@@ -118,6 +121,10 @@ struct Identity {
     bool synthetic = false;       // a test, CI or the owner's own run (contract 1.3): every message carries `synthetic: 1`, and the Worker drops it
 };
 
+// WHETHER A CALL MAY WAIT BRIEFLY for its row to reach the operating system (Options::settleMs, only while the writer is keeping up). Never: a call made on a driver's thread, which may
+// hold the driver's lock: it waits for no file call at all.
+enum class Settle { Briefly, Never };
+
 struct Stats {
     std::uint64_t failuresQueued = 0, journalQueued = 0;
     std::uint64_t sent = 0;               // accepted by the server
@@ -132,6 +139,8 @@ struct Stats {
     std::uint64_t guardRefused = 0;       // refused locally: a forbidden field or text that would not pass
     std::uint64_t unsendable = 0;         // journal lines whose install id was not the current one at the send (an opt-out, an id change): consumed, never posted
     std::uint64_t suppressedByBuild = 0;  // batches that did nothing because the live send is not armed (a bounded run, or kRadioReportsLiveSend false)
+    std::uint64_t backlogDropped = 0;     // not taken because the memory for rows not yet written was full (counted in the next message's `dropped`)
+    std::uint64_t quitUnwritten = 0;      // admitted and not yet written when the run ended, because the disk did not answer in the bound
     std::size_t failFilesOnDisk = 0, journalLinesPending = 0;
 };
 
@@ -156,6 +165,13 @@ public:
         int streamWidenAfter = 500;           // stream events a radio sends in a day before its window widens to 5 minutes
         int maxBatch = 50;
         std::int64_t batchEverySec = 300;
+        // THE WRITER THREAD (lane E27). Every file call of a message the caller admits is made by one writer thread, in the order admitted. The memory kept for rows not yet written is
+        // bounded: past either bound the NEWEST row is dropped and counted (`dropped`, Stats::backlogDropped), and nobody waits.
+        std::size_t maxPendingRows = 512;
+        std::size_t maxPendingBytes = 1u * 1024u * 1024u;
+        // How long a call waits for its own row while the writer is keeping up (Settle::Briefly), so that on a healthy disk the row is the operating system's when the call returns
+        // (contract 3.9, C2). A wait that runs out is the last until the writer has caught up. 0: never wait.
+        int settleMs = 25;
     };
 
     Reporter();
@@ -182,7 +198,7 @@ public:
     // ONE report for one radio that did not open, EVERY time (never folded, never skipped for a cap). Sent with the Diagnostics switch on or off, and ONLY with
     // Usage reporting on (owner's decision of 2026-11-24, which reversed decision 12 of the 2026-11-15 contract): with it off nothing is built, counted,
     // buffered, queued, written or sent. (A caller that wants to skip the work of building one asks acceptsFailures().)
-    void fileFailure(const FailureInput& in, const std::vector<std::string>& logRing);
+    void fileFailure(const FailureInput& in, const std::vector<std::string>& logRing, Settle settle = Settle::Briefly);
     // False when a failure filed now would be dropped because Usage reporting is off: lets a caller skip the work of building one. True before the queue is opened.
     bool acceptsFailures() const;
 
@@ -190,8 +206,8 @@ public:
     // of this radio that is sent carries, so the number is said and never lost.
     void countDropped(const std::string& radioKey, long long n);
 
-    // One journal event. Ignored without an install id (Usage reporting off: there is no anonymous journal).
-    void event(const Event& ev);
+    // One journal event. Ignored without an install id (Usage reporting off: there is no anonymous journal). Admitted on the caller's thread (memory only); written by the writer thread.
+    void event(const Event& ev, Settle settle = Settle::Briefly);
 
     // SLEEP (contract 3.7 `sleptSec`): the OS's suspend and resume notices, from the watcher FoxSDR already runs (core/sys_resume_watch.hpp). Nothing is recorded while Usage reporting is off,
     // and what was recorded is forgotten at both edges of the switch. May be called from any thread; it never waits for the disk (a suspend notice arrives on the OS's own callback).
@@ -223,18 +239,22 @@ public:
     // TEST SEAM: called immediately before every force-to-disk (FlushFileBuffers / fsync) of a file in the reports folder, on whichever thread does it (a test binds one that sleeps:
     // a disk that takes seconds to confirm a flush). Empty (the default) in the product.
     static void setFlushHookForTest(std::function<void()> hook);
+    // TEST SEAM: A SLOW DISK. Called immediately before every file-system call the reporter makes on its queue folder (open, write, read, rename, delete, existence and listing), on whichever thread
+    // makes it (a test binds one that sleeps). Empty (the default) in the product.
+    static void setFileCallHookForTest(std::function<void()> hook);
     // TEST SEAM: asked before every delete ("remove") and every replace ("rename") of a file in the reports folder; true makes that call fail as a sharing violation does when another
     // thread has the file open. Empty (the default) in the product.
     static void setFileFaultHookForTest(std::function<bool(const char* op, const std::string& path)> hook);
-    // TEST SEAM: waits until the disk thread has nothing queued and nothing running (state.json written, flushes done); false after `maxMs`.
+    // TEST SEAM: waits until the writer thread and then the disk thread have nothing queued and nothing running (rows and state.json written, flushes done); false after `maxMs`.
     bool waitDiskIdleForTest(int maxMs);
     // TEST SEAM: the folder's atomic write (a uniquely named temporary file, then a replace that is retried), callable from several threads at once.
     static bool writeAtomicForTest(const std::string& path, const std::string& data);
-    // Releases what the daily bound held and tries one last bounded send; returns after `maxMs` at the latest. Quit is never delayed by a stuck send.
+    // Releases what the daily bound held, gives the writer and one last send `maxMs` between them (plus the cancelled send's short grace) and returns. Quit is never delayed by a stuck disk
+    // or send; rows the disk had not taken by then are counted (Stats::quitUnwritten) and said in the log.
     void flushAtQuit(int maxMs);
     // Runs one batch on the calling thread (tests, and flushAtQuit). Returns the number of requests accepted.
     int runBatchNow();
-    // Joins the sender thread (cancelling a transfer in flight).
+    // Stops the reporter's three threads (the writer, the disk thread, the sender, whose transfer is cancelled), each within a bound: one still inside a call is left to finish by itself.
     void shutdown();
 
     Stats stats() const;

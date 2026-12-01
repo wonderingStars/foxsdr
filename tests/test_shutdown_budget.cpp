@@ -1314,6 +1314,21 @@ const KnownWait kKnownWaits[] = {
      "turn (six at most, one per feature - the frequency list's import joined in 0.99.65), "
      "still after the watchdog has stopped"},
 
+    // THE RADIO REPORTS' WRITER AND THE SETTINGS FILE'S READER (lane E27: no file work on the engine's control thread). None of these adds to what the budgeted stretch can wait.
+    {"src/core/radio_reporter.cpp", "kBatchStopWait", 0,
+     "the cancelled send's short grace: in Reporter::flushAtQuit it is the same 300 ms that function always spent after its bound, which lane E27 gave a name (the bound itself, "
+     "flushAtQuit(1500) at Engine::radioReportsQuit, now covers the writer's last rows AND the last send together, as it covered the send alone). Neither that 1500 nor this grace was "
+     "ever in the sum below: a gap this lane found and did not change (REPORT-E27). Its other use, Reporter::shutdown(), is the reporter's destructor or configure(), outside the stretch"},
+    {"src/core/radio_reporter.cpp", "kWriterStopWait", 0,
+     "Reporter::stopWriter(): the writer thread's bound at the end of a run, after which a thread still inside a file call is detached. Spent in Reporter::shutdown(): from the "
+     "process-wide reporter's destructor (static destruction, after run() has returned) or at the head of configure() (a start). Not on the budgeted stretch"},
+    {"src/core/radio_reporter.cpp", "kFlushStopWait", 0,
+     "Reporter::shutdown()'s bound on the flush thread inside a force-to-disk, then detached (before lane E27 it was joined without a bound). Spent where kWriterStopWait is"},
+    {"src/core/radio_reporter.cpp", "kConfigureWait", 0,
+     "Reporter::configure() waiting for what it queued, at the START of a run before the control thread runs (the engine's restore): never on the shutdown path"},
+    {"src/core/radio_reporter.cpp", "kLookWait", 0,
+     "stats() and runBatchNow() waiting for the writer so that a test sees what it just admitted: no product code calls either"},
+
     // THE BOOKMARK LIST AND THE MARKERS (0.99.64, core/background_saver.hpp): two more
     // ConfigWriters in all but name. Their last request is drained at exit within the
     // SAME deadline ConfigWriter::kSaveBound already charges (AppWindow::run() takes

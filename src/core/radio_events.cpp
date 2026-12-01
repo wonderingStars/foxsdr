@@ -127,7 +127,7 @@ long long clampLl(long long v, long long lo, long long hi) { return std::min(std
 // Said now when the radio is known; held (at most 16, none older than two minutes) when the driver raised it while the radio was still opening and is said when
 // the engine registers the source; dropped and counted when it can never be attributed.
 void emitOrDefer(const void* source, bool registered, Event& ev) {
-    if (registered) { global().event(ev); return; }
+    if (registered) { global().event(ev, Settle::Never); return; }
     if (source == nullptr) { ++g_unattributed; return; }
     Registry& r = registry();
     std::lock_guard<std::mutex> lk(r.mu);
@@ -342,7 +342,7 @@ void noteDeviceFault(const void* source, const char* driverKey, const std::strin
         ev.set("cause", cause).set("openSec", clampLl(w.openSec, 0, 2592000));
         ev.text("reason", sentence, 400);
         ev.urgent = true;
-        global().event(ev);
+        global().event(ev, Settle::Never);   // (a driver thread, which may hold the driver's lock: no wait for a file)
     } catch (...) {
         ++g_lost;
     }
@@ -363,7 +363,7 @@ void noteStreamTrouble(const void* source, const char* driverKey, const StreamTr
         ev.set("usbErrors", clampLl(static_cast<long long>(t.errors), 0, 1000000000LL));
         ev.set("stalls", static_cast<long long>(t.longestGapMs >= 1000 ? 1 : 0));
         ev.set("openSec", clampLl(w.openSec, 0, 2592000));
-        global().event(ev);
+        global().event(ev, Settle::Never);   // (a driver thread, which may hold the driver's lock: no wait for a file)
     } catch (...) {
         ++g_lost;
     }
@@ -419,7 +419,7 @@ void noteServiceFault(const char* driverKey, const char* what, const std::string
         ev.set("reasonClass", "driver");
         if (!reason.empty()) { ev.text("reason", reason, 400); }
         ev.urgent = !absorbed;
-        global().event(ev);
+        global().event(ev, Settle::Never);   // (a driver thread, which may hold the driver's lock: no wait for a file)
     } catch (...) {
         ++g_lost;
     }
@@ -439,7 +439,7 @@ void fileSideRadioFailure(const char* driverKey, const std::string& args, const 
         for (const Trigger c : {Trigger::StartupRestore, Trigger::UserPick, Trigger::SavedRetry, Trigger::PatchRadio, Trigger::AutoReopen}) {
             if (t == triggerWord(c)) { in.trigger = c; }
         }
-        global().fileFailure(in, DiagLog::instance().ringSnapshotFor(DiagLog::ReportFamily::Usage));
+        global().fileFailure(in, DiagLog::instance().ringSnapshotFor(DiagLog::ReportFamily::Usage), Settle::Never);
     } catch (...) {
         ++g_lost;
     }
@@ -458,7 +458,7 @@ void noteSideRadioStopped(const char* driverKey, const std::string& args, const 
         ev.set("cause", cause).set("openSec", 0);
         ev.text("reason", sentence, 400);
         ev.urgent = true;
-        global().event(ev);
+        global().event(ev, Settle::Never);   // (a driver thread, which may hold the driver's lock: no wait for a file)
     } catch (...) {
         ++g_lost;
     }

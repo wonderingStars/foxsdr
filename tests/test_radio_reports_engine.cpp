@@ -432,6 +432,22 @@ struct AppWindowTestAccess {
     static void takeQueued(AppWindow& a, bool on) { passseam::on(th::engine(a), [&] { th::engine(a).rx().iqStartQueued_ = on; }); }
     static std::string sourceError(AppWindow& a) { return passseam::read<std::string>(th::engine(a), [&] { return th::engine(a).rx().sourceError_; }); }
     static void startReceiver(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).startReceiver(); }); }
+    // THE TIME THE CONTROL THREAD IS HELD by one call of the engine, measured on that thread around the call (milliseconds; lane E27: a slow disk under the reports)
+    static long long heldMs(AppWindow& a, const std::function<void(cascade::engine::Engine&)>& call) {
+        return passseam::read<long long>(th::engine(a), [&] {
+            const auto t0 = std::chrono::steady_clock::now();
+            call(th::engine(a));
+            return static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count());
+        });
+    }
+    static long long minuteHeldMs(AppWindow& a, std::uint64_t read) {
+        return heldMs(a, [read](cascade::engine::Engine& e) { e.journalStreamMinute(read, 0, 0, 100, e.radioJournal_[0].lastMinuteS, e.rx().dspReadAtMinute_); });
+    }
+    static long long passHeldMs(AppWindow& a) { return heldMs(a, [](cascade::engine::Engine& e) { e.radioReportsPass(); }); }
+    static long long consentHeldMs(AppWindow& a, int on) {
+        return heldMs(a, [on](cascade::engine::Engine& e) { (void)e.applyCommand(cascade::core::cmd::makeInt(FOXAPP_OP_TELEMETRY_CONSENT, on)); });
+    }
+    static long long generatorHeldMs(AppWindow& a) { return heldMs(a, [](cascade::engine::Engine& e) { e.selectSource(0); e.radioReportsPass(); }); }
     static double accSec(AppWindow& a) { double v = -1.0; passseam::on(th::engine(a), [&] { v = th::engine(a).radioJournal_[0].accSec; }); return v; }
     static double runningSecOf(AppWindow& a) { double v = -1.0; passseam::on(th::engine(a), [&] { v = (*th::engine(a).radioRun_)[0].runningSec; }); return v; }
     static void setRunningSec(AppWindow& a, double s) { passseam::on(th::engine(a), [&] { (*th::engine(a).radioRun_)[0].runningSec = s; }); }
@@ -513,6 +529,7 @@ struct Rig {
 };
 
 std::vector<json> queued(const std::string& dir) {
+    (void)rr::global().waitDiskIdleForTest(5000);   // (a driver's report waits for no file, lane E27: let the writer finish before the folder is read)
     std::vector<json> out;
     std::error_code ec;
     std::vector<fs::path> files;
@@ -596,6 +613,7 @@ cascade::core::AppConfig savedRadio() {
     cfg.nativeArgs = kArgs;
     cfg.sampleRateHz = 2.4e6;
     cfg.centerHz = 100.0e6;
+    cfg.volume = 0.0f;   // a test run makes no sound
     return cfg;
 }
 
@@ -986,6 +1004,7 @@ cascade::core::AppConfig savedTcp(const std::string& addr) {
     cfg.nativeArgs = "rtltcp=" + addr;
     cfg.sampleRateHz = 2.4e6;
     cfg.centerHz = 100.0e6;
+    cfg.volume = 0.0f;   // a test run makes no sound
     return cfg;
 }
 
@@ -1364,6 +1383,48 @@ static void firstWindowRateTest() {
         CHECK(window >= 60 && window <= 62);
         CHECK(perSec >= 2352000LL && perSec <= 2448000LL);   // within 2% of the known 2.4 MS/s
     }
+}
+
+// LANE E27, THE 0.99.117 FREEZE'S OWN STACK (journalStreamMinute -> Reporter::event -> appendJournal, 28.3 s): with every file call of the reports' queue taking two seconds, the calls
+// the engine's pass makes about a radio - the minute's stream window, the pass's look, the radio's close, the Usage switch's two edges - hold the control thread for milliseconds, and the
+// journal holds what happened, in order, once the disk answers.
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void slowDiskUnderTheEngineTest() {
+    std::printf("  every file call of the reports takes 2000 ms: the engine's calls on its control thread are not held by one of them\n");
+    resetFake();
+    th::TestWindow app;
+    Rig rig("slowdisk");
+    rig.start();
+    Access::restore(app, savedRadio());
+    CHECK(Access::deviceOpen(app));
+    Access::pass(app);
+    CHECK(rr::global().waitDiskIdleForTest(10000));
+    auto off = std::make_shared<std::atomic<bool>>(false);
+    rr::Reporter::setFileCallHookForTest([off] {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(2000);
+        while (std::chrono::steady_clock::now() < until && !off->load()) { std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
+    });
+    long long longest = 0;
+    auto held = [&longest](const char* what, long long ms) {
+        std::printf("    %-34s held the control thread %lld ms\n", what, ms);
+        longest = std::max(longest, ms);
+        CHECK(ms < 250);
+    };
+    Access::ageOpenRadio(app, 60.0);
+    Access::setReadMarks(app, 0, 0);
+    Access::setRunningSec(app, 60.0);
+    held("the minute's stream window", Access::minuteHeldMs(app, 144000000ull));
+    held("a pass", Access::passHeldMs(app));
+    held("the radio closed", Access::generatorHeldMs(app));
+    held("Usage reporting switched off", Access::consentHeldMs(app, 0));
+    held("Usage reporting switched on", Access::consentHeldMs(app, 1));
+    held("a pass", Access::passHeldMs(app));
+    std::printf("    longest: %lld ms\n", longest);
+    off->store(true);
+    CHECK(rr::global().waitDiskIdleForTest(30000));
+    rr::Reporter::setFileCallHookForTest(nullptr);
 }
 
 // (its own function: main() is at the stack limit, see the 0.99.112 review fixes)
@@ -1832,6 +1893,11 @@ int main(int argc, char** argv) {
     setEnv("FOXSDR_INSTANCE_SCOPE", "rre" + std::to_string(static_cast<unsigned long>(GetCurrentProcessId())));
     isolate();
     Access::installHooks();
+    // The lane's own scenario alone, for a quick look (the whole file takes about a minute): FOXSDR_RRE_ONLY=slowdisk.
+    if (const char* only = std::getenv("FOXSDR_RRE_ONLY"); only != nullptr && std::string(only) == "slowdisk") {
+        slowDiskUnderTheEngineTest();
+        return testSummary("test_radio_reports_engine (slowdisk only)");
+    }
     std::vector<json> everything;
     auto keep = [&everything](const std::vector<json>& m) { everything.insert(everything.end(), m.begin(), m.end()); };
 
@@ -2148,6 +2214,7 @@ int main(int argc, char** argv) {
     journalMinuteRulesTest();
     runningSecondsResetAtBothOpensTest();
     firstWindowRateTest();
+    slowDiskUnderTheEngineTest();
 
     // --- THE JOURNAL OF A RADIO THAT OPENS: found, open, settings, stream, close ---------------------------------------------------------------------
     journalOfAnOpenedRadioTest(everything);
@@ -2409,6 +2476,7 @@ int main(int argc, char** argv) {
         cfg.soapyArgs = "driver=rtlsdr, serial=00000001";
         cfg.sampleRateHz = 2.4e6;
         cfg.centerHz = 100.0e6;
+        cfg.volume = 0.0f;   // a test run makes no sound
         if (saved) {
             Access::restore(app, cfg);
             CHECK(Access::deviceOpen(app));

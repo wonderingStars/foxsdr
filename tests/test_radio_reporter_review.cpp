@@ -116,12 +116,20 @@ int main() {
         std::printf("A: a failure whose write is slow, finished while the batch thread cleared the bit, is still sent in the session\n");
         Rig rig("bit");
         // The folder is empty. A batch thread is started (poll()) and held at its first listing until the failure's durable append has BEGUN; that write is then stalled by
-        // the disk (the seam, on the calling thread only) while the batch thread lists the empty folder, clears the bit and lists again. The failure lands after all of that.
-        const auto mainId = std::this_thread::get_id();
+        // the disk (the seam, on the reporter's writer thread, which makes it since lane E27) while the batch thread lists the empty folder, clears the bit and lists again. The failure lands
+        // after all of that. The batch thread is the first to reach the seam (it is held there before anything is filed); any other thread is the writer.
+        std::mutex who;
+        std::thread::id batchId{};
         std::atomic<bool> stalled{false};
         std::atomic<int> batchListings{0};
         Reporter::setDiskHookForTest([&] {
-            if (std::this_thread::get_id() != mainId) {
+            bool batch = false;
+            {
+                std::lock_guard<std::mutex> lk(who);
+                if (batchId == std::thread::id{}) { batchId = std::this_thread::get_id(); }
+                batch = batchId == std::this_thread::get_id();
+            }
+            if (batch) {
                 if (++batchListings == 1) {
                     const auto until = Clock::now() + std::chrono::seconds(5);
                     while (!stalled.load() && Clock::now() < until) { std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
@@ -133,7 +141,8 @@ int main() {
         });
         rig.rep.poll();   // (the bit starts true: the folder may hold what an earlier session left)
         CHECK(waitFor([&] { return batchListings.load() >= 1; }, 3000));
-        rig.rep.fileFailure(failure("serial=HF0001B3"), kRing);   // returns when the file is on disk (and, now, the bit is set)
+        rig.rep.fileFailure(failure("serial=HF0001B3"), kRing);
+        CHECK(rig.rep.waitDiskIdleForTest(30000));   // the file is on disk (and, now, the bit is set)
         Reporter::setDiskHookForTest(nullptr);
         CHECK(stalled.load());
         CHECK(batchListings.load() >= 3);

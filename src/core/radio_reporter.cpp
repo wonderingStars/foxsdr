@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <ctime>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -29,6 +30,7 @@
 #include "core/diag_log.hpp"
 #include "core/health_events.hpp"
 #include "core/telemetry.hpp"
+#include "core/thread_beats.hpp"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -48,6 +50,14 @@ constexpr std::size_t kMaxFailBytes = 16384;
 constexpr std::size_t kMaxFirstSessionBytes = 8192;
 constexpr std::size_t kMaxJournalBytes = 4096;
 constexpr std::int64_t kMaxT = 2592000;
+// HOW LONG THE END OF THE PROCESS (or a new configure) WAITS for the reporter's own threads before it leaves one that is inside a file call to finish by itself (lane E27: quit is bounded).
+constexpr std::chrono::milliseconds kWriterStopWait{500};   // the writer: first for what is still queued, then for its thread
+constexpr std::chrono::milliseconds kFlushStopWait{250};    // the flush thread, inside a force-to-disk
+constexpr std::chrono::milliseconds kBatchStopWait{300};    // the sender thread, its transfer already cancelled
+// HOW LONG configure() (the start of a run, before the control thread runs) waits for what it queued: on a healthy disk the queue is on disk when it returns.
+constexpr std::chrono::milliseconds kConfigureWait{2000};
+// HOW LONG stats() and runBatchNow() (tests; nothing in the product's pass calls them) wait for the writer before they look.
+constexpr std::chrono::milliseconds kLookWait{10000};
 
 std::mutex g_hookMu;
 std::function<void()> g_diskHook;   // TEST SEAM (Reporter::setDiskHookForTest)
@@ -63,6 +73,13 @@ void flushHook() {
     if (h) { h(); }
 }
 
+std::function<void()> g_fileCallHook;   // TEST SEAM (Reporter::setFileCallHookForTest): a slow disk - called immediately before every file-system call on the reports folder
+void fileCall() {
+    std::function<void()> h;
+    { std::lock_guard<std::mutex> lk(g_hookMu); h = g_fileCallHook; }
+    if (h) { h(); }
+}
+
 // TEST SEAM (Reporter::setFileFaultHookForTest): a delete or a replace that fails, as one does on Windows while another thread has the file open.
 std::function<bool(const char*, const std::string&)> g_fileFaultHook;
 bool fileFault(const char* op, const fs::path& p) {
@@ -72,6 +89,7 @@ bool fileFault(const char* op, const fs::path& p) {
 }
 // Deletes a file; true when it is gone (or never was).
 bool removeFile(const fs::path& p, std::error_code& ec) {
+    fileCall();
     if (fileFault("remove", p)) { ec = std::make_error_code(std::errc::permission_denied); return false; }
     ec.clear();
     (void)fs::remove(p, ec);
@@ -87,6 +105,7 @@ std::string utf8Of(const fs::path& p) {
 std::string dumpJson(const json& j) { return j.dump(-1, ' ', false, json::error_handler_t::replace); }
 
 std::string readAll(const fs::path& p) {
+    fileCall();
     std::ifstream in(p, std::ios::binary);
     if (!in) { return std::string(); }
     return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
@@ -97,6 +116,7 @@ std::string readAll(const fs::path& p) {
 // The force-to-disk (power loss, a crashed system) is then done by the reporter's own disk thread (Disk::queueFlush): the engine's threads never wait for it, because a slow disk,
 // a virus scan or a synced profile makes one flush take seconds (field freeze 2026-11-25, 0.99.114: the control thread stalled 5458 ms here, under the reporter's lock).
 bool appendDurable(const fs::path& p, const std::string& data, bool flush = true) {
+    fileCall();
 #if defined(_WIN32)
     HANDLE h = ::CreateFileW(p.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS,
                              FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -159,6 +179,7 @@ bool writeAtomic(const fs::path& p, const std::string& data, int attempts = 12, 
     (void)fs::remove(tmp, ec);
     if (!appendDurable(tmp, data, flushNow)) { (void)fs::remove(tmp, ec); return false; }
     for (int attempt = 0; attempt < attempts; ++attempt) {
+        fileCall();
         if (fileFault("rename", p)) {
             ec = std::make_error_code(std::errc::permission_denied);
         } else {
@@ -180,7 +201,7 @@ bool writeAtomic(const fs::path& p, const std::string& data, int attempts = 12, 
 // THE REPORTER'S DISK THREAD: the one place a force-to-disk happens for what the engine's threads wrote. They write (to the operating system: a killed process loses nothing) and
 // queue the file's name here; this thread opens it again and forces it to the disk. One thread, started on first use; the queued names are de-duplicated (a file queued twice
 // before the thread reaches it is forced once). A queue still waiting when the reporter is shut down is dropped: the bytes are the system's already.
-struct Disk {
+struct Disk : std::enable_shared_from_this<Disk> {
     std::mutex m;
     std::condition_variable cv;
     std::vector<fs::path> toFlush;
@@ -212,25 +233,57 @@ struct Disk {
         }
         cv.notify_one();
         std::unique_lock<std::mutex> lf(lifeMu, std::try_to_lock);
-        if (lf.owns_lock() && !th.joinable()) { th = std::thread([this] { run(); }); }   // (a shutdown in progress: the name waits for the next call)
+        if (lf.owns_lock() && !th.joinable()) { th = std::thread([self = shared_from_this()] { self->run(); }); }   // (a shutdown in progress: the name waits for the next call)
     }
-    void stopThread() {
+    // BOUNDED: a thread still inside a force-to-disk after `bound` is left to finish by itself (it owns this struct) and true is returned: the owner takes a new Disk.
+    bool stopThread(std::chrono::milliseconds bound) {
         std::lock_guard<std::mutex> lf(lifeMu);
+        bool abandoned = false;
         {
-            std::lock_guard<std::mutex> lk(m);
+            std::unique_lock<std::mutex> lk(m);
             stop = true;
+            toFlush.clear();
+            cv.notify_all();
+            abandoned = !cv.wait_for(lk, bound, [this] { return !busy; });
         }
-        cv.notify_all();
-        if (th.joinable()) { th.join(); }
-        std::lock_guard<std::mutex> lk(m);
-        stop = false;
-        toFlush.clear();
+        if (th.joinable()) { if (abandoned) { th.detach(); } else { th.join(); } }
+        if (!abandoned) {
+            std::lock_guard<std::mutex> lk(m);
+            stop = false;
+        }
+        return abandoned;
     }
     // Test seam: true when nothing is queued and nothing is running, within `ms`.
     bool waitIdle(int ms) {
         std::unique_lock<std::mutex> lk(m);
         return cv.wait_for(lk, std::chrono::milliseconds(ms), [this] { return toFlush.empty() && !busy; });
     }
+};
+
+// ONE PIECE OF FILE WORK for the reporter's writer thread, made by whoever admitted it and done in the order admitted.
+struct WriteOp {
+    enum class Kind { JournalRow, FailRow, State, Purge, RetryDeferred, Sweep };
+    Kind kind = Kind::State;
+    std::string text;                 // JournalRow: the message's line, without the newline; FailRow: the failure file's whole text
+    std::string sessionId;            // JournalRow: the session it was admitted in (the segment's name) ...
+    std::int64_t sessionStart = 0;    // ... and that session's start (the segment's header)
+    std::int64_t atEpoch = 0;         // FailRow: the event's time (the file's name)
+    bool urgent = false;              // a row to send at once: the sender is told when it IS on disk
+    bool deleteIfFailed = false;      // State: the file must not keep what it held, so a rewrite that fails deletes it
+    std::uint64_t seq = 0;
+    bool row() const { return kind == Kind::JournalRow || kind == Kind::FailRow; }
+};
+
+// The writer thread's mailbox. Its mutex is held for list work only, never across a file call, so nobody waits for a disk to get at it. One per writer thread: a thread abandoned inside a
+// file call keeps its own, and the next writer gets a new one.
+struct WriterBox {
+    std::mutex m;
+    std::condition_variable cv;
+    std::deque<WriteOp> q;
+    std::size_t rows = 0, rowBytes = 0;     // admitted and not yet written (the one being written included): what the memory bound counts
+    std::uint64_t pushed = 0, done = 0;     // the newest operation's number, and the newest finished
+    bool busy = false, stop = false, exited = false;
+    bool behind = false;                    // a caller's brief wait ran out: nobody waits again until the queue has been emptied
 };
 
 std::string dayOf(std::int64_t epoch) {
@@ -393,7 +446,10 @@ struct Reporter::Impl {
         std::int64_t closedMs = 0;
     };
     std::map<std::string, BackWatch> backWatch;
-    mutable stall::TaggedMutex mu{"radio-reporter"};   // all state and all file work; tagged: a freeze report names who holds it (core/stall_context.hpp)
+    // ALL STATE. NEVER HELD ACROSS A FILE CALL (lane E27; 0.99.117 froze for 28 s in appendJournal on the engine's control thread, under this lock): the file work of a call is queued for the
+    // writer thread, and the writer takes this lock only to read or count. The one exception is configure(), the start of a run, which reads state.json. Tagged: a freeze report names who
+    // holds it (core/stall_context.hpp).
+    mutable stall::TaggedMutex mu{"radio-reporter"};
     std::mutex batchMu;          // one batch at a time
     // DELETES THAT COULD NOT BE DONE and positions that could not be saved (review of fix/freezes, must-fix 3). A file whose delete failed (another thread had it open) is never listed
     // for sending while it waits here, and the delete is tried again at the start of every batch; a position that could not be written is kept in memory and read before the file.
@@ -402,9 +458,151 @@ struct Reporter::Impl {
     std::map<fs::path, std::size_t> unsavedPos;
     // Raised when Usage reporting goes OFF: a batch that began before it sends no journal line that was read before it.
     std::atomic<unsigned long long> optOutGen{0};
-    // The disk thread: forces to the disk what the engine's threads wrote (never waited for by them).
+    // The disk thread: forces to the disk what the writer wrote (never waited for by anyone).
     std::shared_ptr<Disk> disk = std::make_shared<Disk>();
-    void queueFlush(const fs::path& p) { disk->queueFlush(p); }
+    mutable std::mutex diskPtrMu;   // `disk` is replaced when a flush thread is abandoned
+    std::shared_ptr<Disk> diskNow() const { std::lock_guard<std::mutex> lk(diskPtrMu); return disk; }
+    void queueFlush(const fs::path& p) { diskNow()->queueFlush(p); }
+
+    // ------------------------------------------------------------------ THE WRITER THREAD (lane E27)
+    std::weak_ptr<Impl> selfRef;             // for the writer thread, which owns the reporter while it runs
+    mutable std::mutex writerLifeMu;         // `box` and `writerThread`
+    std::shared_ptr<WriterBox> box = std::make_shared<WriterBox>();
+    std::thread writerThread;
+    bool backlogSaid = false;                // under `mu`: the line about dropped rows is written once per backlog
+    // the writer thread's own: the segment being appended to (configure() sets them while no writer runs)
+    int segNo = 0;
+    std::size_t segBytes = 0;
+    bool segReady = false;
+    std::string segSession;
+    std::string activeSegment;
+    std::size_t appendsSinceSweep = 0;
+
+    std::shared_ptr<WriterBox> boxNow() const { std::lock_guard<std::mutex> lk(writerLifeMu); return box; }
+    // Queues one piece of file work. Takes only the mailbox's short locks: safe under `mu`, on any thread, with any disk.
+    void push(WriteOp op) {
+        std::lock_guard<std::mutex> life(writerLifeMu);
+        {
+            std::lock_guard<std::mutex> lk(box->m);
+            // ONE STATE WRITE WAITS AT A TIME, at the back: it writes the state as it is when its turn comes, after every row queued before it
+            if (op.kind == WriteOp::Kind::State) {
+                for (auto it = box->q.begin(); it != box->q.end(); ++it) {
+                    if (it->kind == WriteOp::Kind::State) { op.deleteIfFailed = op.deleteIfFailed || it->deleteIfFailed; box->q.erase(it); break; }
+                }
+            }
+            op.seq = ++box->pushed;
+            if (op.row()) { ++box->rows; box->rowBytes += op.text.size(); }
+            box->q.push_back(std::move(op));
+        }
+        box->cv.notify_all();
+        if (!writerThread.joinable()) {
+            if (std::shared_ptr<Impl> self = selfRef.lock()) {
+                writerThread = std::thread([self, w = box] { self->writerRun(w); });
+            }
+        }
+    }
+    void pushKind(WriteOp::Kind k) { WriteOp op; op.kind = k; push(std::move(op)); }
+    // The OFF edge: what is queued and not yet written belongs to the period that has just ended and is never written.
+    void discardQueued() {
+        const std::shared_ptr<WriterBox> w = boxNow();
+        std::lock_guard<std::mutex> lk(w->m);
+        for (const WriteOp& op : w->q) { if (op.row()) { --w->rows; w->rowBytes -= op.text.size(); } }
+        w->q.clear();
+    }
+    // True when the memory kept for rows not yet written is full.
+    bool backlogFull() const {
+        const std::shared_ptr<WriterBox> w = boxNow();
+        std::lock_guard<std::mutex> lk(w->m);
+        return w->rows >= o.maxPendingRows || w->rowBytes >= o.maxPendingBytes;
+    }
+    std::uint64_t pushedNow() const {
+        const std::shared_ptr<WriterBox> w = boxNow();
+        std::lock_guard<std::mutex> lk(w->m);
+        return w->pushed;
+    }
+    // THE BRIEF WAIT (contract 3.9, C2: an event reaches the operating system before a call that can hang or take the process down). Called WITHOUT `mu`, after something was queued. While the
+    // disk keeps up the writer is done in well under a millisecond, so the caller returns with its row written, as it always did. A disk that does not keep up costs one wait of settleMs and
+    // then none until the writer has emptied its queue.
+    void settle(std::uint64_t target) {
+        const std::shared_ptr<WriterBox> w = boxNow();
+        std::unique_lock<std::mutex> lk(w->m);
+        if (w->behind || o.settleMs <= 0) { return; }
+        if (!w->cv.wait_for(lk, std::chrono::milliseconds(o.settleMs), [&] { return w->done >= target || (w->q.empty() && !w->busy); })) { w->behind = true; }
+    }
+    // True when the writer has nothing queued and nothing running, within `bound`. Never call it holding `mu`.
+    bool writerIdle(std::chrono::milliseconds bound) const {
+        const std::shared_ptr<WriterBox> w = boxNow();
+        std::unique_lock<std::mutex> lk(w->m);
+        return w->cv.wait_for(lk, bound, [&] { return w->q.empty() && !w->busy; });
+    }
+    std::size_t rowsUnwritten() const {
+        const std::shared_ptr<WriterBox> w = boxNow();
+        std::lock_guard<std::mutex> lk(w->m);
+        return w->rows;
+    }
+    void writerRun(const std::shared_ptr<WriterBox>& w) {
+        std::unique_lock<std::mutex> lk(w->m);
+        for (;;) {
+            w->cv.wait(lk, [&] { return w->stop || !w->q.empty(); });
+            if (w->stop) { break; }
+            WriteOp op = std::move(w->q.front());
+            w->q.pop_front();
+            w->busy = true;
+            lk.unlock();
+            try {
+                // THE HEARTBEAT (core/thread_beats.hpp): one piece of disk work is the registration's life, as a DiskJob's is; a disk that never answers is reported by the watchdog's poll.
+                cascade::core::beats::Registration beat(cascade::core::beats::kThreadDiskJob);
+                beat.beat("disk");
+                execute(op);
+            } catch (...) {
+                std::lock_guard<stall::TaggedMutex> g(mu);
+                ++st.guardRefused;
+            }
+            lk.lock();
+            w->busy = false;
+            w->done = op.seq;
+            if (op.row() && w->rows > 0) { --w->rows; w->rowBytes -= std::min(w->rowBytes, op.text.size()); }
+            if (w->q.empty()) { w->behind = false; }
+            w->cv.notify_all();
+        }
+        w->exited = true;
+        w->cv.notify_all();
+    }
+    void execute(const WriteOp& op) {
+        switch (op.kind) {
+            case WriteOp::Kind::JournalRow:
+            case WriteOp::Kind::FailRow: writeRow(op); break;
+            case WriteOp::Kind::State: writeState(op.deleteIfFailed); break;
+            case WriteOp::Kind::Purge: purgeFiles(); break;
+            case WriteOp::Kind::RetryDeferred: retryDeferred(); break;
+            case WriteOp::Kind::Sweep: sweepBounds(); break;
+        }
+    }
+    // The end of a run: a bounded time for what is queued, then the thread is stopped; one still inside a file call is left to finish by itself. What was not written is counted.
+    void stopWriter() {
+        (void)writerIdle(kWriterStopWait);
+        std::size_t unwritten = 0;
+        {
+            std::lock_guard<std::mutex> life(writerLifeMu);
+            const std::shared_ptr<WriterBox> w = box;
+            bool exited = true;
+            {
+                std::unique_lock<std::mutex> lk(w->m);
+                w->stop = true;
+                unwritten = w->rows;
+                w->q.clear();
+                w->cv.notify_all();
+                if (writerThread.joinable()) { exited = w->cv.wait_for(lk, kWriterStopWait, [&] { return w->exited; }); }
+            }
+            if (writerThread.joinable()) { if (exited) { writerThread.join(); } else { writerThread.detach(); } }
+            box = std::make_shared<WriterBox>();
+        }
+        if (unwritten > 0) {
+            std::lock_guard<stall::TaggedMutex> g(mu);
+            st.quitUnwritten = std::max<std::uint64_t>(st.quitUnwritten, unwritten);
+        }
+    }
+    std::int64_t nowLocked() const { std::lock_guard<stall::TaggedMutex> g(mu); return now(); }
 
     bool isDeferred(const fs::path& p) {
         std::lock_guard<std::mutex> lk(retryMu);
@@ -441,11 +639,10 @@ struct Reporter::Impl {
     // IT FORGETS EVERYTHING ABOUT RADIO FAILURES, not only the files (review 73 of lane 62, should-fix 1): a failure the daily bound HELD (it sits in `held` and in state.json with its serial,
     // reason and log lines), the counters that would later appear in a report (`dropped`, the per-radio attempt numbers, the day's bound counts) and an armed urgent send. After OFF then ON
     // the first thing a report can describe is a failure that happened after the ON. The caller writes state.json afterwards (setIdentity does; configure writes it once it has loaded it).
-    // Called with `mu` held, from setIdentity (the opt-out) and from configure (a start with Usage reporting already off).
+    // Called with `mu` held, from setIdentity (the opt-out) and from configure (a start with Usage reporting already off). What is in memory goes at once; the files are deleted by the writer
+    // (purgeFiles), after whatever it is writing now and before anything queued later. Nothing of the old period can be posted in between: a send is judged against the CURRENT id (runBatch).
     void purgeForOptOut() {
-        for (const Seg& g : listSegments()) { removeOrDefer(g.path); removeOrDefer(posPathOf(g.path)); }
-        segReady = false;
-        for (const fs::path& f : listFailFiles()) { removeOrDefer(f); }
+        pushKind(WriteOp::Kind::Purge);
         envSent = false;
         firstSessionSent = 0;
         firstSessionLastAt = -1;
@@ -453,6 +650,11 @@ struct Reporter::Impl {
         openKeys.clear();
         backWatch.clear();
         forgetFailureMemory();
+    }
+    void purgeFiles() {   // (the writer thread; no lock)
+        for (const Seg& g : listSegments()) { removeOrDefer(g.path); removeOrDefer(posPathOf(g.path)); }
+        segReady = false;
+        for (const fs::path& f : listFailFiles()) { removeOrDefer(f); }
     }
     void forgetFailureMemory() {
         held.clear();
@@ -504,6 +706,7 @@ struct Reporter::Impl {
         std::int64_t atEpoch = 0;
         std::string cls;      // reasonClass for failures
         bool isFail = false;
+        bool urgent = false;  // send as soon as it is on disk (not persisted: a held message goes with the next batch)
     };
     std::map<std::string, Pending> held;
 
@@ -514,12 +717,6 @@ struct Reporter::Impl {
     bool envSent = false;
     int firstSessionSent = 0;
     std::int64_t firstSessionLastAt = -1;
-
-    // journal segment being written
-    int segNo = 0;
-    std::size_t segBytes = 0;
-    bool segReady = false;
-    std::size_t appendsSinceSweep = 0;
 
     // sender
     std::thread worker;
@@ -571,18 +768,29 @@ struct Reporter::Impl {
         j["held"] = std::move(h);
         return j;
     }
-    // Written to the operating system before this returns (a killed process loses nothing: a failure the daily bound is holding is still there at the next start), replaced atomically;
-    // the force-to-disk is the disk thread's, so the caller - the engine's thread, under `mu` - never waits for the disk to confirm a flush.
-    bool saveState() {
-        const std::string text = dumpJson(stateJson());
-        if (!writeAtomic(statePath(), text, 12, true, /*flushNow=*/false)) { ++st.guardRefused; return false; }
-        queueFlush(statePath());
-        return true;
-    }
+    // The state is written by the writer thread, as it is when the write's turn comes (a failure the daily bound is holding is there at the next start). Replaced atomically; the force-to-disk
+    // is the disk thread's.
+    void saveState() { pushKind(WriteOp::Kind::State); }
     // Used where the file must NOT keep what it held (a switch-off, a clearing at an edge): a rewrite that failed is deleted instead (held back from every listing and retried at each batch if the
     // delete fails too), so a failed write can never leave a held failure behind (review minor 5).
     void saveStateOrDelete() {
-        if (!saveState()) { removeOrDefer(statePath()); }
+        WriteOp op;
+        op.kind = WriteOp::Kind::State;
+        op.deleteIfFailed = true;
+        push(std::move(op));
+    }
+    void writeState(bool deleteIfFailed) {   // (the writer thread)
+        std::string text;
+        {
+            std::lock_guard<stall::TaggedMutex> g(mu);
+            text = dumpJson(stateJson());
+        }
+        if (writeAtomic(statePath(), text, 12, true, /*flushNow=*/false)) { queueFlush(statePath()); return; }
+        {
+            std::lock_guard<stall::TaggedMutex> g(mu);
+            ++st.guardRefused;
+        }
+        if (deleteIfFailed) { removeOrDefer(statePath()); }
     }
 
     // R10 (security review 2): a field of the saved state with the wrong type (a hand edit, a file from another version) used to throw out of start-up from json::value(). The file is
@@ -668,6 +876,7 @@ struct Reporter::Impl {
 
     std::vector<Seg> listSegments() {
         diskHook();
+        fileCall();
         std::vector<Seg> out;
         std::error_code ec;
         for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
@@ -712,6 +921,7 @@ struct Reporter::Impl {
 
     std::vector<fs::path> listFailFiles() {
         diskHook();
+        fileCall();
         std::vector<fs::path> out;
         std::error_code ec;
         for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
@@ -722,9 +932,14 @@ struct Reporter::Impl {
         return out;
     }
 
-    void countDropped(const std::string& key) {
+    void countDropped(const std::string& key) {   // (the writer thread, which holds no lock)
+        std::lock_guard<stall::TaggedMutex> g(mu);
         ++dropped[key];   // the empty key counts the keyless lines (contract 3.12)
         ++st.overflowDropped;
+    }
+    void countExpired(std::uint64_t n) {
+        std::lock_guard<stall::TaggedMutex> g(mu);
+        st.expired += n;
     }
 
     void dropSegment(const Seg& s) {
@@ -753,25 +968,25 @@ struct Reporter::Impl {
         removeOrDefer(f);
     }
 
-    std::string currentSegmentName() const {
+    static std::string segmentName(const std::string& sid, int n) {
         char buf[64];
-        std::snprintf(buf, sizeof(buf), "journal-%s.%d.jsonl", sessionId.c_str(), segNo);
+        std::snprintf(buf, sizeof(buf), "journal-%s.%d.jsonl", sid.c_str(), n);
         return buf;
     }
 
     // The folder's three bounds (contract 3.9): 200 failure files, 4 MiB, 14 days. The OLDEST is dropped and counted.
-    void sweepBounds() {
-        const std::int64_t t = now();
+    void sweepBounds() {   // (the writer thread)
+        const std::int64_t t = nowLocked();
         std::vector<fs::path> fails = listFailFiles();
         for (const fs::path& f : fails) {
             const json w = json::parse(readAll(f), nullptr, false);
             const std::int64_t q = w.is_object() ? w.value("q", 0LL) : 0;
-            if (q > 0 && t - q > o.maxAgeSec) { ++st.expired; dropFailFile(f); }
+            if (q > 0 && t - q > o.maxAgeSec) { countExpired(1); dropFailFile(f); }
         }
         fails = listFailFiles();
         while (fails.size() > o.maxFailFiles) { dropFailFile(fails.front()); fails.erase(fails.begin()); }
         std::vector<Seg> segs = listSegments();
-        const std::string active = currentSegmentName();
+        const std::string active = activeSegment;
         for (const Seg& s : segs) {
             if (utf8Of(s.path.filename()) == active) { continue; }
             if (s.pos >= s.lines) {   // fully taken
@@ -779,7 +994,7 @@ struct Reporter::Impl {
                 removeOrDefer(posPathOf(s.path));
                 continue;
             }
-            if (s.ss > 0 && t - s.ss > o.maxAgeSec + 1) { st.expired += s.lines - s.pos; dropSegment(s); }
+            if (s.ss > 0 && t - s.ss > o.maxAgeSec + 1) { countExpired(s.lines - s.pos); dropSegment(s); }
         }
         segs = listSegments();
         auto folderBytes = [this]() {
@@ -809,54 +1024,87 @@ struct Reporter::Impl {
         }
     }
 
-    // ------------------------------------------------------------------ writing
-    bool writeFailFile(const json& env, std::int64_t atEpoch) {
+    // ------------------------------------------------------------------ writing (the writer thread)
+    bool writeFailFile(const std::string& text, std::int64_t atEpoch) {
         diskHook();   // (the test seam: the durable append of a failure, as slow as a disk can make it)
-        json w;
-        w["q"] = atEpoch;
-        w["deg"] = 0;
-        w["msg"] = env;
         // A NAME NOTHING HOLDS YET: two failures of one second must never share a file (the replace would overwrite the first); a taken name is drawn again.
         char name[96];
         std::error_code ec;
         for (int draw = 0; draw < 16; ++draw) {
             std::snprintf(name, sizeof(name), "fail-%012lld-%s.json", static_cast<long long>(atEpoch), randomHex(8).c_str());
+            fileCall();
             if (!fs::exists(dir / name, ec)) { break; }
         }
-        // The temporary file is not forced to the disk here: the replaced file is written and the disk thread forces it (this runs on the engine's thread, under `mu`).
-        const bool ok = writeAtomic(dir / name, dumpJson(w), 12, true, /*flushNow=*/false);
+        // The temporary file is not forced to the disk here: the replaced file is written and the disk thread forces it.
+        const bool ok = writeAtomic(dir / name, text, 12, true, /*flushNow=*/false);
         if (ok) { queueFlush(dir / name); }
         return ok;
     }
 
-    bool appendJournal(const json& env) {
-        if (!segReady) {
+    bool appendJournal(const WriteOp& op) {
+        if (!segReady || segSession != op.sessionId) {
             segNo = 0;
             segBytes = 0;
             segReady = true;
+            segSession = op.sessionId;
         }
-        if (segBytes >= o.segmentBytes) { ++segNo; segBytes = 0; sweepBounds(); }
-        const fs::path seg = dir / currentSegmentName();
+        bool rotated = false;
+        if (segBytes >= o.segmentBytes) { ++segNo; segBytes = 0; rotated = true; }
+        activeSegment = segmentName(op.sessionId, segNo);
+        if (rotated) { sweepBounds(); }
+        const fs::path seg = dir / activeSegment;
         std::string data;
         std::error_code ec;
+        fileCall();
         if (!fs::exists(seg, ec)) {
             json h;
             h["hdr"] = 1;
-            h["ss"] = sessionStart;
+            h["ss"] = op.sessionStart;
             data = dumpJson(h) + "\n";
         }
-        data += dumpJson(env) + "\n";
+        data += op.text + "\n";
         // In the system's hands when this returns (a killed process loses nothing); the disk thread forces it to the disk (contract 3.9, C2).
         const bool ok = appendDurable(seg, data, /*flush=*/false);
         if (ok) { segBytes += data.size(); queueFlush(seg); }
         return ok;
     }
 
-    // Takes a prepared message into the queue (the daily bound has already said yes).
+    void writeRow(const WriteOp& op) {
+        const bool isFail = op.kind == WriteOp::Kind::FailRow;
+        const bool ok = isFail ? writeFailFile(op.text, op.atEpoch) : appendJournal(op);
+        // "SOMETHING MAY BE QUEUED" IS SET AFTER THE FILE IS WRITTEN (review of fix/freezes, finding 4). It was set before: the batch thread clears the bit and then lists the
+        // folder, and a listing that ran between this store and the write found nothing and left the bit false with a failure report on disk - the next batch five minutes
+        // out, nothing sent until another event came. With the store after the write, every interleaving ends with the bit true or a listing that sees the file: the batch
+        // thread's clear is always BEFORE its listing, and this store is always AFTER the file exists.
+        if (ok) { maybeQueued.store(true, std::memory_order_release); }
+        {
+            std::lock_guard<stall::TaggedMutex> g(mu);
+            if (!ok) { ++st.guardRefused; }
+            else if (isFail) { ++st.failuresQueued; }
+            else { ++st.journalQueued; }
+            // A MESSAGE TO SEND AT ONCE is asked for here, when it is on disk: a pass that looked between its admission and this write found nothing to send.
+            if (ok && op.urgent) { urgent = true; nextBatchAt = 0; }
+        }
+        if (++appendsSinceSweep >= 64 || isFail) { appendsSinceSweep = 0; sweepBounds(); }
+    }
+
+    // Takes a prepared message into the queue (the daily bound has already said yes). Memory only, under `mu`: the writer writes it, in the order taken.
     void admit(Pending p, bool isFail) {
         // NO ANONYMOUS FORM from 0.99.115 (owner's decision of 2026-11-24; review 73 of lane 62): with Usage reporting off nothing is filed, whatever route led here (a held failure released at
         // a day's end, at the quit or at a start included). The journal never had one.
         if (id.installId.empty()) { return; }
+        // THE MEMORY BOUND (lane E27): a disk that does not keep up must not grow the queue in memory without end, and must not hold the caller. The NEWEST row is dropped and counted in its
+        // radio's `dropped`, which the next message of that radio that is taken carries.
+        if (backlogFull()) {
+            ++dropped[p.key];
+            ++st.backlogDropped;
+            if (!backlogSaid) {
+                backlogSaid = true;
+                diagWarnf("radio reports: the disk is not keeping up, so new report rows are being dropped (they are counted in the next report that is queued)");
+            }
+            return;
+        }
+        backlogSaid = false;
         // what the bound kept off the wire is said on THIS event of the same radio
         // (the keyless kinds that may carry `dropped` - contract 3.12 - take the count kept under the empty key: lines lost to the folder's bounds)
         const bool keylessCarries = p.key.empty() && (p.kind == "session_env" || p.kind == "session_end" || p.kind == "session_fault");
@@ -867,24 +1115,23 @@ struct Reporter::Impl {
                 it->second = 0;
             }
         }
-        json env = envelopeFor(p);
-        const std::string text = dumpJson(env);
-        bool ok = false;
+        const json env = envelopeFor(p);
+        WriteOp op;
+        op.kind = isFail ? WriteOp::Kind::FailRow : WriteOp::Kind::JournalRow;
         if (isFail) {
-            ok = writeFailFile(env, p.atEpoch);
-            if (ok) { ++st.failuresQueued; }
+            json w;
+            w["q"] = p.atEpoch;
+            w["deg"] = 0;
+            w["msg"] = env;
+            op.text = dumpJson(w);
         } else {
-            ok = appendJournal(env);
-            if (ok) { ++st.journalQueued; }
+            op.text = dumpJson(env);
         }
-        (void)text;
-        // "SOMETHING MAY BE QUEUED" IS SET AFTER THE FILE IS WRITTEN (review of fix/freezes, finding 4). It was set before: the batch thread clears the bit and then lists the
-        // folder, and a listing that ran between this store and the write found nothing and left the bit false with a failure report on disk - the next batch five minutes
-        // out, nothing sent until another event came. With the store after the write, every interleaving ends with the bit true or a listing that sees the file: the batch
-        // thread's clear is always BEFORE its listing, and this store is always AFTER the file exists.
-        if (ok) { maybeQueued.store(true, std::memory_order_release); }
-        if (!ok) { ++st.guardRefused; }
-        if (++appendsSinceSweep >= 64 || isFail) { appendsSinceSweep = 0; sweepBounds(); }
+        op.sessionId = sessionId;
+        op.sessionStart = sessionStart;
+        op.atEpoch = p.atEpoch;
+        op.urgent = p.urgent || isFail;
+        push(std::move(op));
     }
 
     void releaseHeld() {
@@ -1321,6 +1568,7 @@ struct Reporter::Impl {
             }
         }
         const bool sighting = ev.kind == "radio_found" && p.body.contains("binding") && p.body["binding"].is_string() && onTheBus(p.body["binding"].get<std::string>());
+        p.urgent = ev.urgent;
         if (ev.urgent) { urgent = true; nextBatchAt = 0; }
         if (ev.kind == "session_env") {
             // once a session and never bounded
@@ -1372,11 +1620,12 @@ struct Reporter::Impl {
 
 // ---------------------------------------------------------------------------
 
-Reporter::Reporter() : p_(std::make_shared<Impl>()) {}
+Reporter::Reporter() : p_(std::make_shared<Impl>()) { p_->selfRef = p_; }
 Reporter::~Reporter() { shutdown(); }
 
 void Reporter::configure(const Options& options) {
     shutdown();
+    {
     std::lock_guard<stall::TaggedMutex> lk(p_->mu);
     Impl& s = *p_;
     s.o = options;
@@ -1404,7 +1653,10 @@ void Reporter::configure(const Options& options) {
     s.lastStreamAt.clear();
     s.segNo = 0;
     s.segBytes = 0;
-    s.segReady = false;
+    s.segReady = false;   // (no writer runs here: shutdown() stopped it)
+    s.activeSegment.clear();
+    s.appendsSinceSweep = 0;
+    s.backlogSaid = false;
     s.envSent = false;
     s.firstSessionSent = 0;
     s.firstSessionLastAt = -1;
@@ -1418,6 +1670,7 @@ void Reporter::configure(const Options& options) {
     s.setSleepArmed(false);
     if (!s.on) { s.preFails.clear(); s.preEvents.clear(); return; }
     std::error_code ec;
+    fileCall();
     fs::create_directories(s.dir, ec);
     if (ec) { s.on = false; s.preFails.clear(); s.preEvents.clear(); return; }
     s.setSleepArmed(s.failuresAccepted());
@@ -1446,7 +1699,7 @@ void Reporter::configure(const Options& options) {
         // held from earlier in the same day by a run that ended without the quit flush (a crash): it is sent now, it is the last of its loop
         s.releaseHeld();
     }
-    s.sweepBounds();
+    s.pushKind(WriteOp::Kind::Sweep);
     // the state file is written when there is something new to say (a new day, a released message, no file yet): the start-up is on the frame path's side
     // of the first window, and a forced write to disk for nothing is a stall a loaded machine feels
     if (!hadState || dayLoaded != s.day || heldLoaded) { s.saveStateOrDelete(); }
@@ -1463,11 +1716,16 @@ void Reporter::configure(const Options& options) {
             else { s.eventLocked(pe[ei].ev, pe[ei].at); ++ei; }
         }
     }
+    }
+    // The start of a run, before the control thread runs: on a healthy disk everything queued above is written when this returns.
+    (void)p_->writerIdle(kConfigureWait);
 }
 
 bool Reporter::active() const { std::lock_guard<stall::TaggedMutex> lk(p_->mu); return p_->on; }
 
 void Reporter::setIdentity(const Identity& idn) {
+    const std::uint64_t before = p_->pushedNow();
+    {
     std::lock_guard<stall::TaggedMutex> lk(p_->mu);
     Impl& s = *p_;
     const bool hadId = !s.id.installId.empty();
@@ -1479,6 +1737,7 @@ void Reporter::setIdentity(const Identity& idn) {
         // none of them. The generation is raised AFTER the deletes have been requested and the rewrites made (review of fix/freezes part 3, F7): a batch that starts between the two
         // reads the old generation, lists nothing it can send (the id it reads under `mu` is already empty), and one that began earlier is stopped by the same id rule.
         s.setSleepArmed(false);
+        s.discardQueued();   // what was admitted and not yet written is never written
         s.purgeForOptOut();
         s.saveStateOrDelete();   // what the daily bound held is gone from state.json too (a rewrite that fails deletes the file)
         s.optOutGen.fetch_add(1, std::memory_order_acq_rel);
@@ -1486,7 +1745,7 @@ void Reporter::setIdentity(const Identity& idn) {
     if (!hadId && !idn.installId.empty()) {
         // THE ON EDGE: the same clearing runs again before anything is collected (belt and braces: a delete the OFF edge could not do is retried and done now), and the session of the ON period
         // begins at the ON: its own id, its own start, its numbering from the start (a report must not describe how long Usage reporting was off).
-        s.retryDeferred();
+        s.pushKind(WriteOp::Kind::RetryDeferred);
         s.purgeForOptOut();
         s.saveStateOrDelete();
         s.sessionId = randomHex(16);
@@ -1495,6 +1754,8 @@ void Reporter::setIdentity(const Identity& idn) {
         s.envSent = false;
         s.setSleepArmed(true);   // from empty: a sleep heard while the switch was off is not this period's
     }
+    }
+    if (const std::uint64_t after = p_->pushedNow(); after != before) { p_->settle(after); }
 }
 
 void Reporter::setLiveSend(bool on) {
@@ -1520,15 +1781,19 @@ bool Reporter::acceptsFailures() const {
     return !p_->configuredOnce || p_->failuresAccepted();
 }
 
-void Reporter::fileFailure(const FailureInput& in, const std::vector<std::string>& logRing) {
-    std::lock_guard<stall::TaggedMutex> lk(p_->mu);
-    Impl& s = *p_;
-    if (s.configuredOnce && !s.failuresAccepted()) { return; }   // Usage reporting is off: no report, nothing buffered, nothing written
-    if (!s.configuredOnce) {   // before the queue is opened (the start-up restore runs first): kept in memory and filed at configure
-        if (s.preFails.size() < 32) { s.preFails.push_back(Impl::PreFail{in, logRing, s.now(), s.preOrder++}); }
-        return;
+void Reporter::fileFailure(const FailureInput& in, const std::vector<std::string>& logRing, Settle settle) {
+    const std::uint64_t before = p_->pushedNow();
+    {
+        std::lock_guard<stall::TaggedMutex> lk(p_->mu);
+        Impl& s = *p_;
+        if (s.configuredOnce && !s.failuresAccepted()) { return; }   // Usage reporting is off: no report, nothing buffered, nothing written
+        if (!s.configuredOnce) {   // before the queue is opened (the start-up restore runs first): kept in memory and filed at configure
+            if (s.preFails.size() < 32) { s.preFails.push_back(Impl::PreFail{in, logRing, s.now(), s.preOrder++}); }
+            return;
+        }
+        s.fileFailureLocked(in, logRing, s.now());
     }
-    s.fileFailureLocked(in, logRing, s.now());
+    if (settle == Settle::Briefly) { if (const std::uint64_t after = p_->pushedNow(); after != before) { p_->settle(after); } }
 }
 
 void Reporter::countDropped(const std::string& radioKey, long long n) {
@@ -1539,19 +1804,23 @@ void Reporter::countDropped(const std::string& radioKey, long long n) {
     ++p_->st.boundDropped;
 }
 
-void Reporter::event(const Event& ev) {
+void Reporter::event(const Event& ev, Settle settle) {
     // A radio this copy has found or opened is remembered for the one thing that reads it: the window's message for one radio (core/radio_message.hpp), which
     // matches it against a keyed hash on this PC. Before the gate below, so a radio found before the reporter was configured counts. Nothing leaves the PC.
     if ((ev.kind == "radio_found" || ev.kind == "radio_open") && !ev.radio.key.empty()) {
         radiomessage::noteRadio(ev.radio.key, ev.radio.model, ev.radio.serial);
     }
-    std::lock_guard<stall::TaggedMutex> lk(p_->mu);
-    Impl& s = *p_;
-    if (!s.configuredOnce) {
-        if (s.preEvents.size() < 64) { s.preEvents.push_back(Impl::PreEvent{ev, s.now(), s.preOrder++}); }
-        return;
+    const std::uint64_t before = p_->pushedNow();
+    {
+        std::lock_guard<stall::TaggedMutex> lk(p_->mu);
+        Impl& s = *p_;
+        if (!s.configuredOnce) {
+            if (s.preEvents.size() < 64) { s.preEvents.push_back(Impl::PreEvent{ev, s.now(), s.preOrder++}); }
+            return;
+        }
+        s.eventLocked(ev, s.now());
     }
-    s.eventLocked(ev, s.now());
+    if (settle == Settle::Briefly) { if (const std::uint64_t after = p_->pushedNow(); after != before) { p_->settle(after); } }
 }
 
 void Reporter::notePowerEvent(cascade::core::sys::PowerEvent e) {
@@ -1561,13 +1830,19 @@ void Reporter::notePowerEvent(cascade::core::sys::PowerEvent e) {
 }
 
 void Reporter::noteRadioSeen(const std::string& radioKey) {
-    std::lock_guard<stall::TaggedMutex> lk(p_->mu);
-    p_->seenLocked(radioKey, p_->now());
+    const std::uint64_t before = p_->pushedNow();
+    {
+        std::lock_guard<stall::TaggedMutex> lk(p_->mu);
+        p_->seenLocked(radioKey, p_->now());
+    }
+    if (const std::uint64_t after = p_->pushedNow(); after != before) { p_->settle(after); }
 }
 
 std::int64_t Reporter::steadyNowMs() const { return p_->steadyNow(); }
 
 void Reporter::firstSession(const std::string& usageJson, const std::string& trigger) {
+    const std::uint64_t before = p_->pushedNow();
+    {
     std::lock_guard<stall::TaggedMutex> lk(p_->mu);
     Impl& s = *p_;
     if (!s.on || s.id.installId.empty() || s.id.launches != 1) { return; }
@@ -1593,9 +1868,12 @@ void Reporter::firstSession(const std::string& usageJson, const std::string& tri
     ++s.firstSessionSent;
     s.firstSessionLastAt = t;
     s.rollover();
+    p.urgent = trigger == "on-failure";
     s.admit(std::move(p), false);
     if (trigger == "on-failure") { s.urgent = true; s.nextBatchAt = 0; }
     s.saveState();
+    }
+    if (const std::uint64_t after = p_->pushedNow(); after != before) { p_->settle(after); }
 }
 
 void Reporter::setOpenRadios(const std::vector<std::string>& keys) {
@@ -1627,7 +1905,17 @@ void Reporter::setFileFaultHookForTest(std::function<bool(const char* op, const 
     g_fileFaultHook = std::move(hook);
 }
 
-bool Reporter::waitDiskIdleForTest(int maxMs) { return p_->disk->waitIdle(maxMs); }
+void Reporter::setFileCallHookForTest(std::function<void()> hook) {
+    std::lock_guard<std::mutex> lk(g_hookMu);
+    g_fileCallHook = std::move(hook);
+}
+
+bool Reporter::waitDiskIdleForTest(int maxMs) {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(maxMs);
+    if (!p_->writerIdle(std::chrono::milliseconds(maxMs))) { return false; }   // the writer first: what it writes is what the disk thread then forces
+    const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now()).count();
+    return p_->diskNow()->waitIdle(static_cast<int>(std::max<long long>(0, left)));
+}
 
 bool Reporter::writeAtomicForTest(const std::string& path, const std::string& data) { return writeAtomic(pathOf(path), data, 40); }
 
@@ -1649,26 +1937,42 @@ void Reporter::poll() {
     s.startBatchThread(p_);
 }
 
-int Reporter::runBatchNow() { return p_->runBatch(); }
+int Reporter::runBatchNow() {
+    (void)p_->writerIdle(kLookWait);   // (tests: what was admitted a moment ago is in the batch)
+    return p_->runBatch();
+}
 
 void Reporter::flushAtQuit(int maxMs) {
+    // ONE BOUND for the whole of it: the writer's last rows, then the last send. Quit is never delayed by a stuck disk or a stuck send.
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max(0, maxMs));
     {
         std::lock_guard<stall::TaggedMutex> lk(p_->mu);
         if (!p_->on) { return; }
-        p_->retryDeferred();   // a delete that failed earlier (an opt-out's) is tried once more before the process ends
+        p_->pushKind(WriteOp::Kind::RetryDeferred);   // a delete that failed earlier (an opt-out's) is tried once more before the process ends
         p_->releaseHeld();
         p_->saveState();
         p_->reapWorker();
+    }
+    if (!p_->writerIdle(std::chrono::milliseconds(std::max(0, maxMs)))) {
+        const std::size_t n = p_->rowsUnwritten();
+        {
+            std::lock_guard<stall::TaggedMutex> lk(p_->mu);
+            p_->st.quitUnwritten = n;
+        }
+        if (n > 0) { diagWarnf("radio reports: %zu report row(s) were not yet written when FoxSDR closed, because the disk did not answer within %d ms", n, maxMs); }
+    }
+    {
+        std::lock_guard<stall::TaggedMutex> lk(p_->mu);
         if (!p_->o.liveSend) { return; }
-        if (!p_->queueEmpty()) { p_->startBatchThread(p_); }
+        // (the bit, not a listing: the batch thread does the listing)
+        if (p_->maybeQueued.load(std::memory_order_acquire)) { p_->startBatchThread(p_); }
     }
     // A bounded wait for the last send: quit is never delayed by a stuck one. The transfer is abortable, so the cancel ends it at once; a thread that
     // still has not returned is left to finish on its own (it owns what it uses).
-    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max(0, maxMs));
     while (p_->running.load() && std::chrono::steady_clock::now() < until) { std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
     if (p_->running.load()) {
         p_->cancel->cancel();
-        const auto grace = std::chrono::steady_clock::now() + std::chrono::milliseconds(300);
+        const auto grace = std::chrono::steady_clock::now() + kBatchStopWait;
         while (p_->running.load() && std::chrono::steady_clock::now() < grace) { std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
     }
     if (p_->worker.joinable()) {
@@ -1678,17 +1982,29 @@ void Reporter::flushAtQuit(int maxMs) {
 
 void Reporter::shutdown() {
     Impl& s = *p_;
-    s.disk->stopThread();
+    s.stopWriter();
+    if (s.diskNow()->stopThread(kFlushStopWait)) {
+        std::lock_guard<std::mutex> lk(s.diskPtrMu);
+        s.disk = std::make_shared<Disk>();
+    }
     if (s.worker.joinable()) {
         s.cancel->cancel();
-        s.worker.join();
+        const auto grace = std::chrono::steady_clock::now() + kBatchStopWait;
+        while (s.running.load() && std::chrono::steady_clock::now() < grace) { std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
+        if (s.running.load()) { s.worker.detach(); s.running.store(false); } else { s.worker.join(); }
     }
 }
 
 Stats Reporter::stats() const {
-    std::lock_guard<stall::TaggedMutex> lk(p_->mu);
-    Stats st = p_->st;
-    if (p_->on) {
+    (void)p_->writerIdle(kLookWait);   // (tests and nothing on the pass: the counts of what was admitted a moment ago)
+    Stats st;
+    bool on = false;
+    {
+        std::lock_guard<stall::TaggedMutex> lk(p_->mu);
+        st = p_->st;
+        on = p_->on;
+    }
+    if (on) {   // the folder is listed WITHOUT `mu`
         st.failFilesOnDisk = p_->listFailFiles().size();
         std::size_t pending = 0;
         for (const Impl::Seg& g : p_->listSegments()) { pending += g.lines > g.pos ? g.lines - g.pos : 0; }
@@ -1735,6 +2051,7 @@ void noteRecovery(const std::string& driverKind, const std::string& args, const 
 }
 
 std::vector<std::string> readQueueFiles(const std::string& dir) {
+    (void)global().waitDiskIdleForTest(5000);   // (tests: what a driver's report queued a moment ago is written before the folder is read; those calls wait for nothing)
     std::vector<std::string> out;
     std::error_code ec;
     for (fs::directory_iterator it(pathOf(dir), ec), end; !ec && it != end; it.increment(ec)) {
