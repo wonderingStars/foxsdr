@@ -57,6 +57,8 @@ std::string refusalSentence(const std::string& code, const std::string& radioNam
     std::string s;
     if (code == "recording") {
         s = tr("%s is recording in the other FoxSDR window. Stop the recording there first, then try again.");
+    } else if (code == "transmit") {
+        s = tr("The other FoxSDR window has transmit open, so it kept %s. Close transmit there, then try again.");
     } else {
         s = tr("The other FoxSDR window would not let %s go.");
     }

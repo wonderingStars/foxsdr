@@ -446,6 +446,7 @@ std::int32_t PluginApiCore::queueCentreRetune(const std::string& key, double cen
     if (!attached()) { return CASCADE_TUNE_FAILED; }
     // The range test the legacy path always applied, as a positive test (NaN fails it).
     if (!(centreHz > 0.0 && centreHz < 1e12)) { return CASCADE_TUNE_OUT_OF_RANGE; }
+    if (outsideChangeRefused()) { return CASCADE_TUNE_DENIED; }   // transmit is open or armed (setOutsideChangeRefused)
     std::lock_guard<std::mutex> lk(mutex_);
     std::size_t index = clients_.size();
     for (const std::unique_ptr<PluginApiClient>& c : clients_) {
@@ -832,6 +833,10 @@ std::int32_t PluginApiCore::requestControl(PluginApiClient& c, const PluginContr
     }
     const std::uint32_t need = tune ? CASCADE_STATE_TUNE_GRANTED : CASCADE_STATE_SETTINGS_GRANTED;
     if ((grants & need) == 0u) { return CASCADE_API_DENIED; }
+    // TRANSMIT (lane E20B): while anything of transmit is open or armed, only what the plugin changes in the listening is taken - volume, mute - and a stop.
+    const bool listeningOnly = req.kind == PluginControl::Kind::Volume || req.kind == PluginControl::Kind::Muted ||
+                               (req.kind == PluginControl::Kind::Running && !req.flag);
+    if (!listeningOnly && outsideChangeRefused()) { return CASCADE_API_DENIED; }
 
     // The value, against the same bounds the web API applies (net/web_control).
     // NaN and infinity are a malformed ARGUMENT, not a value out of range: no

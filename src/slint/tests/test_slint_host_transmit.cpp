@@ -268,11 +268,36 @@ int main() {
         m = r.p.model();
         CHECK(!m.assistant_line.empty());                   // said for a hand too, armed for plugins or not
         EQ(m.armed_frequency_line, std::string());
+        // ANOTHER OUTSIDE PROGRAM SET IT (lane E20B): the page says which - a program's own name as it is, the web remote and a plugin in words
+        r.t.facts["fact.tx.assistant.hz"] = "";
+        r.t.facts["fact.tx.outside.hz"] = "435000000";
+        r.t.facts["fact.tx.outside.by"] = "CAT";
+        r.t.facts["fact.tx.plugin.armed"] = "1";
+        r.read();
+        m = r.p.model();
+        EQ(m.assistant_line, std::string("This transmit frequency was set by another program: CAT. Check it before you transmit."));
+        EQ(m.armed_frequency_line, std::string("It will transmit on 435.000000 MHz, set by another program: CAT."));
+        r.t.facts["fact.tx.outside.by"] = "web";
+        r.read();
+        EQ(r.p.model().assistant_line, std::string("This transmit frequency was set by another program: the web remote. Check it before you transmit."));
+        r.t.facts["fact.tx.outside.by"] = "remote";
+        r.read();
+        EQ(r.p.model().armed_frequency_line, std::string("It will transmit on 435.000000 MHz, set by another program: a remote session."));
+        r.t.facts["fact.tx.outside.by"] = "plugin:Satellite Tracker";
+        r.read();
+        EQ(r.p.model().assistant_line, std::string("This transmit frequency was set by another program: the plugin Satellite Tracker. Check it before you transmit."));
+        r.t.facts["fact.tx.outside.hz"] = "";
+        r.read();
+        m = r.p.model();
+        EQ(m.assistant_line, std::string());
+        EQ(m.armed_frequency_line, std::string("It will transmit on 435.000000 MHz."));
     }
     {
         // no radio open: nothing to say, whatever the table holds
         Rig r;
         r.t.facts["fact.tx.assistant.hz"] = "435000000";
+        r.t.facts["fact.tx.outside.hz"] = "435000000";
+        r.t.facts["fact.tx.outside.by"] = "CAT";
         r.read();
         EQ(r.p.model().assistant_line, std::string());
     }

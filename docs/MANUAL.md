@@ -1571,6 +1571,34 @@ is keyed, it cannot tune or change the mode either (it is told why, and nothing 
 before transmit was opened and the transmit frequency is still that one, the TRANSMIT page says the assistant set it
 (see [TRANSMITTING.md](TRANSMITTING.md)). It does not encrypt what it sends.
 
+### Outside programs while transmit is open
+
+The same rule holds for every other way a program can drive FoxSDR: the WebSocket program interface, the rtl_tcp server,
+CAT (the rigctl server, the TS-480 / FT-891 emulation, the CAT link in both directions), TCI, the web remote, a plugin
+with the tune or settings permission, and another FoxSDR window asking for the radio. **While the TRANSMIT page is open, a
+transmit radio is open or opening, the plugins are armed, remote transmit is allowed or anything is keyed, none of them
+can change the receiver:** no frequency, mode, bandwidth, squelch, sample rate, gain, antenna or radio, no start, scan,
+bookmark tune, plugin preset or permission, plugin install or removal, or device scan. They can still read, change what you
+hear or see (volume, mute, audio filters, display range), add or remove bookmarks, record, release a key and stop the
+receiver. So a logging program that sets the frequency over CAT, a satellite plugin correcting Doppler, or a program that
+steers the receiver over TCI stops steering it while transmit is open.
+
+The one exception is your own remote transmit: while **Allow remote transmit** is ticked, the web remote (the signed-in
+owner, never a listener) and a remote session that may transmit work as before, unless the plugins are armed or someone
+else holds the key.
+
+What each is told: the WebSocket interface and the MCP server an error saying why; rigctl `RPRT -9`; the CAT emulation and
+CAT link `E;` or `?;`; TCI, which has no error reply, the unchanged values; rtl_tcp, which has no reply at all, nothing
+(the refused retune is counted on **SYSTEM > Outputs**); the web page the reason; a plugin "denied"; the other FoxSDR
+window that the radio was not moved. If one of them tuned in the minute before transmit was opened and the transmit
+frequency is still that one, the TRANSMIT page says which one set it.
+
+A scan that the web remote or a remote session started before transmit opened is stopped when transmit opens, because it
+would otherwise go on moving the dial (a scan by your own consented remote goes on).
+
+Timed recordings, macros, your own scan, radio-follows-radio links and a USB or MIDI knob are your own instructions to
+FoxSDR rather than outside programs, and are not held back by this rule.
+
 **A KiwiSDR as a radio.** The engine can open a KiwiSDR receiver over the network as audio only, but no control in the
 window offers it, so it is not described further here.
 

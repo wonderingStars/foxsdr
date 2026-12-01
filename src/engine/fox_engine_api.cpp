@@ -39,6 +39,7 @@
 
 #include "core/app_commands.hpp"
 #include "core/tx_key_rules.hpp"
+#include "core/diag_log.hpp"
 #include "core/receiver_snapshot.hpp"
 #include "core/seqlock_box.hpp"
 #include "core/utf8_text.hpp"
@@ -437,6 +438,13 @@ constexpr std::uint32_t kTciProfile[] = {
     FOXAPI_OP_SET_BANDWIDTH, FOXAPI_OP_SET_SQUELCH,
 };
 
+// THE WEB PAGE'S LISTENERS (lane E20B): the five ops a listener's tuning fields turn into (net::listenerMayTune), on a session of their own so that the engine
+// can tell a listener from the owner when transmit is open.
+constexpr std::uint32_t kWebListenerProfile[] = {
+    FOXAPI_OP_SET_CENTRE, FOXAPI_OP_SET_VFO_OFFSET, FOXAPI_OP_SET_MODE, FOXAPI_OP_SET_BANDWIDTH, FOXAPI_OP_BOOKMARK_TUNE,
+};
+
+constexpr std::uint64_t kWebListenerProfileGrants = FOXAPI_GRANT_TUNE | FOXAPI_GRANT_SETTINGS;
 constexpr std::uint64_t kWebProfileGrants = FOXAPI_GRANT_TUNE | FOXAPI_GRANT_SETTINGS | FOXAPI_GRANT_TRANSMIT | FOXAPI_GRANT_AUDIO;
 constexpr std::uint64_t kCatProfileGrants = FOXAPI_GRANT_TUNE | FOXAPI_GRANT_SETTINGS;
 constexpr std::uint64_t kTciProfileGrants = FOXAPI_GRANT_TUNE | FOXAPI_GRANT_SETTINGS | FOXAPI_GRANT_AUDIO;
@@ -449,6 +457,7 @@ std::span<const std::uint32_t> internalProfileOps(InternalKind kind) {
         case InternalKind::Web: return std::span<const std::uint32_t>(kWebProfile);
         case InternalKind::Cat: return std::span<const std::uint32_t>(kCatProfile);
         case InternalKind::Tci: return std::span<const std::uint32_t>(kTciProfile);
+        case InternalKind::WebListener: return std::span<const std::uint32_t>(kWebListenerProfile);
         case InternalKind::Udp: break;   // no op at all
         case InternalKind::None: break;
     }
@@ -461,6 +470,7 @@ std::uint64_t internalProfileGrants(InternalKind kind) {
         case InternalKind::Cat: return kCatProfileGrants;
         case InternalKind::Tci: return kTciProfileGrants;
         case InternalKind::Udp: return kUdpProfileGrants;
+        case InternalKind::WebListener: return kWebListenerProfileGrants;
         case InternalKind::None: break;
     }
     return 0;
@@ -472,6 +482,7 @@ const char* internalKindName(InternalKind kind) {
         case InternalKind::Cat: return "cat";
         case InternalKind::Tci: return "tci";
         case InternalKind::Udp: return "udp";
+        case InternalKind::WebListener: return "weblistener";
         case InternalKind::None: break;
     }
     return "";
@@ -549,6 +560,7 @@ struct Pending {
     std::string longText;         // submit_text's text (API 0.3); empty for every other command
     InternalKind internal = InternalKind::None;  // the sender's internal kind (stage 5a): which tier, and whose profile a refusal names
     std::uint32_t radio = 1u;  // the radio the command is for (a radio-scoped op that passed validate): from 1, or FOXAPI_TARGET_ALL_RADIOS for RUN
+    std::uint64_t grants = 0;  // the sender's grants at the submit: whether a REMOTE sender may be the transmit operator (lane E20B)
 };
 
 // ---------------------------------------------------------------------------
@@ -645,7 +657,9 @@ public:
             if (status != nullptr) { *status = st; }
             return nullptr;
         };
-        if (kind != InternalKind::Web && kind != InternalKind::Cat && kind != InternalKind::Tci && kind != InternalKind::Udp) { return fail(FOXAPI_BAD_ARGUMENT); }
+        if (kind != InternalKind::Web && kind != InternalKind::Cat && kind != InternalKind::Tci && kind != InternalKind::Udp && kind != InternalKind::WebListener) {
+            return fail(FOXAPI_BAD_ARGUMENT);
+        }
         auto s = std::make_shared<ApiSession>();
         s->flags = FOXAPI_SESSION_REMOTE;
         s->grants = internalProfileGrants(kind) | FOXAPI_GRANT_VIEW;
@@ -1113,7 +1127,7 @@ public:
                     cradio = pick.radio;
                     if (pick.radio != FOXAPI_TARGET_ALL_RADIOS && engine_.receiverLive(pick.radio)) { cgen = engine_.receiverSourceGen(pick.radio); }
                 }
-                Pending p{c, 0, s->id, s->flags, refused, kind, false, cgen, s->principal, {}, s->internal, cradio};
+                Pending p{c, 0, s->id, s->flags, refused, kind, false, cgen, s->principal, {}, s->internal, cradio, s->grants};
                 if (longText != nullptr && refused == FOXAPI_OK) { p.longText = *longText; }
                 if (kind < 0) {
                     r.status = FOXAPI_OK;
@@ -1724,6 +1738,64 @@ private:
     };
 
     void txPass();
+    // --- outside programs and transmit (lane E20B, core/tx_program_guard.hpp) -----------------------------------------------------------------
+    // THE TRANSMIT OPERATOR'S OWN CONSENTED SESSION: the web page's own, or a REMOTE session a client opened, holding the TRANSMIT grant, while the desk's
+    // "Allow remote transmit" is given, no plugin window is armed and no other session holds the key. Never CAT, TCI or a web listener. The pass thread.
+    bool transmitOperator(InternalKind kind, std::uint64_t grants, std::uint64_t sessionId) const {
+        if (kind != InternalKind::None && kind != InternalKind::Web) { return false; }
+        if ((grants & FOXAPI_GRANT_TRANSMIT) == 0u || rules_.remoteArmedBy() == 0 || engine_.txArming_.armed()) { return false; }
+        return rules_.keyOwner() == 0 || rules_.keyOwner() == sessionId;
+    }
+    // A SCAN AN OUTSIDE PROGRAM STARTED GOES ON TUNING WITH NO FURTHER REQUEST TO REFUSE, and with SPLIT off the transmitter would follow it: while transmit is
+    // open it is stopped, unless the one who started it is the transmit operator (then it goes on until that ends). A scan anybody started since is not theirs.
+    // Asked on the pass before the transmitter is brought onto the dial, and before the scanner's own step.
+    struct OutsideScan {
+        bool on = false;
+        InternalKind kind = InternalKind::None;
+        std::uint64_t grants = 0;
+        std::uint64_t session = 0;
+        std::uint64_t startCount = 0;
+    };
+    OutsideScan outsideScan_;
+    void endOutsideScan() {
+        if (!outsideScan_.on) { return; }
+        if (outsideScan_.startCount != engine_.scanStartCount_ || !engine_.scanner_.active()) {
+            outsideScan_.on = false;
+            return;
+        }
+        if (engine_.outsideChangeRefusal()[0] == '\0' || transmitOperator(outsideScan_.kind, outsideScan_.grants, outsideScan_.session)) { return; }
+        outsideScan_.on = false;
+        FoxCommand stop = cascade::core::cmd::makeInt(FOXAPI_OP_SCANNER_RUN, 0);
+        stop.target = static_cast<std::uint32_t>(engine_.scannerSlot_) + 1u;
+        (void)engine_.applyCommand(stop);
+        cascade::core::diagLogf("scanner: a scan another program started was stopped because transmit is open");
+    }
+    // What a server's own thread reads (outsideRefusal) and what a plugin's call reads: said by every key drive, the last thing it does with the transmitter.
+    void publishOutsideGate() {
+        const bool open = engine_.outsideChangeRefusal()[0] != '\0';
+        consentGate_.store(rules_.remoteArmedBy() != 0 && !engine_.txArming_.armed(), std::memory_order_release);
+        outsideGate_.store(open ? kGateOpen : kGateClosed, std::memory_order_release);
+        if (engine_.pluginApi_) { engine_.pluginApi_->setOutsideChangeRefused(open); }
+    }
+    const char* outsideRefusal(const FoxSession* session) const {
+        const int gate = outsideGate_.load(std::memory_order_acquire);
+        if (gate == kGateUnknown) { return cascade::core::kTxOutsideUnknownRefusal; }
+        if (gate == kGateClosed) { return ""; }
+        if (session != nullptr) {
+            // (the fields read are fixed when the session is opened, and the caller's own session outlives its call)
+            const ApiSession* s = static_cast<const ApiSession*>(session);
+            if (s->internal == InternalKind::None && (s->flags & FOXAPI_SESSION_REMOTE) == 0u) { return ""; }   // the person at this computer
+            if ((s->internal == InternalKind::Web || s->internal == InternalKind::None) && (s->grants & FOXAPI_GRANT_TRANSMIT) != 0u &&
+                consentGate_.load(std::memory_order_acquire)) {
+                const std::uint64_t owner = keyOwner_.load(std::memory_order_relaxed);
+                if (owner == 0 || owner == s->id) { return ""; }
+            }
+        }
+        return cascade::core::kTxOutsideRefusal;
+    }
+    static constexpr int kGateUnknown = 0, kGateClosed = 1, kGateOpen = 2;
+    std::atomic<int> outsideGate_{kGateUnknown};
+    std::atomic<bool> consentGate_{false};
     void publishNodeSpectra();
     std::string keyStateText() const;
 
@@ -2167,6 +2239,21 @@ void ApiHostImpl::apply(const Pending& p) {
         finish();
         return;
     }
+    // TRANSMIT (lane E20B, core/tx_program_guard.hpp): a change from outside the person at the window - one of the engine's own server sessions, or a REMOTE
+    // session - is refused while anything of transmit is open, unless it comes from the transmit operator's own consented session. Asked HERE, on the thread
+    // that applies transmit's own commands, so nothing can open between the answer and the change. (SETTING_SET is the test hooks' alone: validate refuses it
+    // in the product.)
+    const bool outside = p.internal != InternalKind::None || (p.sessionFlags & FOXAPI_SESSION_REMOTE) != 0u;
+    if (outside && c.op != FOXAPI_OP_SETTING_SET && !cascade::core::txOutsideAllows(c) && !transmitOperator(p.internal, p.grants, p.sessionId)) {
+        const char* held = engine_.outsideChangeRefusal();
+        if (held[0] != '\0') {
+            r.status = FOXAPI_DENIED;
+            r.flags |= FOXAPI_RESULT_REFUSED;
+            copyText(r.message, held);
+            finish();
+            return;
+        }
+    }
     // A radio command asked of a radio that has gone since it was submitted
     // is not applied to the one there now (the local queue's rule,
     // Engine::drainLocalCommands).
@@ -2277,6 +2364,15 @@ void ApiHostImpl::apply(const Pending& p) {
     const FoxCommandResult applied = engine_.applyCommand(c, p.longText);
     engine_.commandFocus_ = 1u;
     engine_.commandFromRemote_ = false;
+    // A FREQUENCY AN OUTSIDE PROGRAM SET is remembered, so the TRANSMIT page can name it if transmit opens soon after (lane E20B).
+    if (outside && (applied.status == FOXAPI_OK || applied.status == FOXAPI_NO_CHANGE)) {
+        const char* who = p.internal == InternalKind::Cat ? "CAT" : p.internal == InternalKind::Tci ? "TCI" : p.internal == InternalKind::None ? "remote" : "web";
+        engine_.noteOutsideCommand(c, p.radio == FOXAPI_TARGET_ALL_RADIOS ? 1u : p.radio, who);
+    }
+    // A SCAN AN OUTSIDE PROGRAM STARTED is remembered with who started it: endOutsideScan() stops it if transmit opens while it still runs.
+    if (outside && applied.status == FOXAPI_OK && c.op == FOXAPI_OP_SCANNER_RUN && c.ival[0] != 0) {
+        outsideScan_ = OutsideScan{true, p.internal, p.grants, p.sessionId, engine_.scanStartCount_};
+    }
     r.status = applied.status;
     r.flags = applied.flags;
     r.applied[0] = applied.applied[0];
@@ -2648,7 +2744,7 @@ void ApiHostImpl::applyTail() {
         if (tailQueue_.empty()) { return; }
         tailWork_.swap(tailQueue_);
     }
-    for (const InternalKind kind : {InternalKind::Web, InternalKind::Cat, InternalKind::Tci, InternalKind::Udp}) {
+    for (const InternalKind kind : {InternalKind::Web, InternalKind::WebListener, InternalKind::Cat, InternalKind::Tci, InternalKind::Udp}) {
         for (const Pending& p : tailWork_) {
             if (p.internal == kind) { apply(p); }
         }
@@ -2708,6 +2804,7 @@ void ApiHostImpl::txPass() {
     // key-down, and the engine brings the transmitter onto the dial once a pass, at the END of it (pumpPublish) - after this tick. A batch that moves the dial and presses
     // the key (a web client's two messages in one tick, a script) would otherwise key the radio while the transmitter was still on the dial's previous place, and the freeze
     // would hold it there for the whole transmission: a carrier on a frequency nobody chose. A no-op unless the dial has moved; held, silently, once the radio is keyed.
+    endOutsideScan();   // (lane E20B: before the transmitter follows the dial)
     engine_.followTransmitFrequency();
     tx.tick();
     engine_.txPluginAfterTick();
@@ -2725,6 +2822,7 @@ void ApiHostImpl::txPass() {
         }
     }
     keyOwner_.store(rules_.keyOwner(), std::memory_order_relaxed);
+    publishOutsideGate();
     for (const std::string& why : rules_.takeUnkeyEvents()) {
         FoxEvent e{};
         e.kind = FOXAPI_EVENT_TX_UNKEYED;
@@ -3643,6 +3741,7 @@ void ApiHost::presetApplied(const std::string& moduleFile, std::uint32_t presetF
 void ApiHost::engineStopping() { impl_->engineStopping(); }
 std::uint64_t ApiHost::offPassKeyTouches() const { return impl_->offPassKeyTouches(); }
 ApiHost::TxFacts ApiHost::txFacts() const { return impl_->txFacts(); }
+const char* ApiHost::outsideRefusal(const FoxSession* s) const { return impl_->outsideRefusal(s); }
 void ApiHost::setLists(std::shared_ptr<const ApiListBlock> lists) { impl_->setLists(std::move(lists)); }
 void ApiHost::setPatchLive(std::shared_ptr<const ApiLiveBlock> live) { impl_->setPatchLive(std::move(live)); }
 void ApiHost::setAirbandLive(std::shared_ptr<const ApiAirbandBlock> live) { impl_->setAirbandLive(std::move(live)); }

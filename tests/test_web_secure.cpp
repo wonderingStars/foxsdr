@@ -120,6 +120,8 @@ public:
         s_->commands += static_cast<int>(c.size());
         return static_cast<int>(c.size());
     }
+    const char* changeRefusal(bool) override { return ""; }   // (transmit closed)
+    int submitListener(const std::vector<cascade::core::cmd::QueuedCommand>& c) override { return submit(c); }
     int pollResults(std::vector<FoxCommandResult>*) override { return 0; }
     bool readSpectrum(SpectrumSnapshot&) override { return false; }
     int readAudio(std::uint64_t* cursor, float* out, std::size_t cap, std::uint64_t*) override {

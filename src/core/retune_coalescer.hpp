@@ -62,6 +62,9 @@ public:
 
     bool hasPending() const { return hasPending_; }
 
+    // The value still waiting to be applied (it is where the radio is about to be), if one is.
+    std::optional<double> pendingHz() const { return hasPending_ ? std::optional<double>(pendingHz_) : std::nullopt; }
+
 private:
     double minIntervalMs_;
     // Far past, so the first request after construction always applies.

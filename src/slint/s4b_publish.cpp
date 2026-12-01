@@ -415,6 +415,8 @@ struct S4bPublisher::Impl {
         serverReadouts(v, tr("rtl_tcp"), "srv.rtltcp", rtlOn);
         if (rtlOn && factOn("srv.rtltcp.running")) {
             v.push_back(rReadout(tr("Retunes from the client"), fact("srv.rtltcp.tunes")));
+            // rtl_tcp has no reply of any kind: a retune refused (while transmit is open, or one the radio cannot tune) shows only here (lane E20B)
+            v.push_back(rReadout(tr("Retunes refused"), fact("srv.rtltcp.tunes_refused")));
             v.push_back(rReadout(tr("Commands not used"), fact("srv.rtltcp.ignored")));
         }
         if (fact("wirec.srv.rtltcp.all") == "1") { v.push_back(rNote(tr("Only the computers you list can connect. The rtl_tcp server has no password: anyone using one of those addresses can listen and retune the radio."), kWarn)); }

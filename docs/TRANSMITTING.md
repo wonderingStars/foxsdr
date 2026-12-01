@@ -56,18 +56,42 @@ implementation.
   release the key is the thing that has stopped.
 - **A fault releases it.** A board that stops answering unkeys rather than
   being retried.
-- **The AI assistant (the MCP server) cannot change what, where or whether
-  FoxSDR transmits.** It has no tool that keys, arms or changes a transmit
-  setting. While the TRANSMIT page is open, a transmit radio is open or
-  opening, the plugins are armed, remote transmit is allowed or anything is
-  keyed, its `tune` and `set_mode` are refused with a sentence saying why, for
-  every radio, and nothing changes; its reading tools go on working. While all
-  of that is closed it may tune, and the transmitter (SPLIT off) follows the
-  dial, so: if it tuned in the minute before the TRANSMIT page or a transmit
-  radio was opened (or remote transmit allowed) and the transmit frequency is
-  still that one, the page says the AI assistant set it. This is about the MCP
-  server only: the WebSocket program interface, the rtl_tcp server, CAT and TCI
-  are separate switches and are not held back by it.
+- **No outside program can change what, where or whether FoxSDR transmits.**
+  "Outside" is everything that is not you at the window: the AI assistant (the
+  MCP server), the WebSocket program interface, the rtl_tcp server, CAT (the
+  rigctl server, the TS-480 / FT-891 emulation and the CAT link, whether it
+  follows a rig or answers a logging program), TCI, the web remote, any other
+  remote session, a plugin that holds the tune or settings permission, and
+  another FoxSDR window asking for the radio. None of them can key or arm. While
+  the TRANSMIT page is open, a transmit radio is open or opening, the plugins
+  are armed, remote transmit is allowed or anything is keyed, every change they
+  ask of the receiver is refused, for every radio: frequency, mode, bandwidth,
+  squelch, sample rate, gain, automatic gain, antenna, which radio or source,
+  starting the receiver, the scanner, tuning to a bookmark, a plugin preset or
+  permission, installing or removing a plugin, and scanning for devices.
+  Nothing changes. Reading goes on working, and so does what only changes what
+  you hear or see (volume, mute, the audio filters and noise reduction, the
+  display range), adding or removing a bookmark, recording, and anything that
+  only makes transmit safer (releasing a key, stopping the receiver).
+  Each is told in its own words: the WebSocket interface and the MCP server get
+  an error that says why; rigctl answers `RPRT -9`; the CAT emulation and the
+  CAT link answer `E;` or `?;`; TCI has no error reply and goes on reporting the
+  unchanged values; rtl_tcp has no reply at all (the change is counted as
+  refused on SYSTEM > Outputs); the web page is answered with the reason; a
+  plugin is answered "denied"; the other FoxSDR window is told the radio was not
+  moved. **One exception, as before: the transmit operator's own remote.** While
+  you have ticked "Allow remote transmit", the web remote, and a remote session
+  that may transmit, work as they always did, unless the plugins are armed or
+  another hand holds the key. A web *listener* is never that operator.
+  A scan that the web remote or a remote session started before transmit opened
+  would go on moving the dial with nothing further to refuse, so it is stopped
+  when transmit opens (unless its starter is that transmit operator). A scan you
+  start yourself is left alone.
+- **A frequency an outside program set shortly before transmit opened is named.**
+  While all of that is closed they may tune, and the transmitter (SPLIT off)
+  follows the dial, so: if one of them tuned in the minute before the TRANSMIT
+  page or a transmit radio was opened (or remote transmit allowed) and the
+  transmit frequency is still that one, the page says which one set it.
 - **The spacebar is a PTT**, but only while the TRANSMIT page has focus — and
   it is rebindable in SYSTEM → Settings like every other key.
 

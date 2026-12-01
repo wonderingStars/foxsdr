@@ -14,7 +14,8 @@
 // WHO ASKED, AND TRANSMIT (lane E20, 2026-11-30). With SPLIT off the transmitter follows the receiver's dial until key-down, so a tune chooses the next transmit
 // frequency. The AI assistant's requests (the MCP server) are therefore refused while anything of transmit is open (core/tx_program_guard.hpp): the engine's pass
 // says so here (publishAssistantRefusal), the MCP server asks before it takes a request, and the pass asks again before it applies one. Each request carries its
-// asker. The WebSocket / SSE interface's requests say HubOrigin::Program and are NOT held back by this.
+// asker. THE WEBSOCKET / SSE INTERFACE'S REQUESTS (HubOrigin::Program) ARE HELD BACK THE SAME WAY (lane E20B, 2026-12-01): the engine's pass says the sentence
+// for it (publishProgramRefusal), the interface's server asks before it takes a request and answers an error with it, and the pass asks again before it applies.
 //
 // THREADS. publish*() and take*() are the engine's pass; every other member is called from client threads. One mutex, held for copies only.
 //
@@ -80,6 +81,8 @@ public:
     std::optional<std::string> takeMode(HubOrigin* from = nullptr);
     // Why the assistant may not change the receiver now ("" = it may). Said by every control pass; never said = refused.
     void publishAssistantRefusal(const std::string& why);
+    // The same for the other programs that ask through the hub (the WebSocket / SSE interface). Never said = refused.
+    void publishProgramRefusal(const std::string& why);
 
     // ---- client threads ----
     HubStatus status() const;
@@ -90,6 +93,7 @@ public:
     HubResult requestTune(double hz, HubOrigin from = HubOrigin::Assistant);
     HubResult requestMode(const std::string& modeName, HubOrigin from = HubOrigin::Assistant);
     std::string assistantRefusal() const;
+    std::string programRefusal() const;
 
     // for the tests: a clock for the rate limiter
     void setClock(Clock::time_point (*now)()) { now_ = now; }
@@ -116,6 +120,7 @@ private:
     std::optional<std::string> mode_;
     HubOrigin tuneFrom_ = HubOrigin::Assistant, modeFrom_ = HubOrigin::Assistant;
     std::string assistantRefusal_ = cascade::core::kTxProgramUnknownRefusal;
+    std::string programRefusal_ = cascade::core::kTxOutsideUnknownRefusal;
     double tokens_ = 20.0;
     Clock::time_point last_{};
     bool started_ = false;

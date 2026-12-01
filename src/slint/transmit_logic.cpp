@@ -153,6 +153,9 @@ Reading readTransmit(TableReader& t, const FoxReceiverState& st) {
     {
         const std::string hz = factOf(t, "fact.tx.assistant.hz");   // (lane E20)
         r.assistant_hz = hz.empty() ? 0.0 : std::atof(hz.c_str());
+        const std::string other = factOf(t, "fact.tx.outside.hz");   // (lane E20B)
+        r.outside_hz = other.empty() ? 0.0 : std::atof(other.c_str());
+        r.outside_by = factOf(t, "fact.tx.outside.by");
     }
     r.args = factOf(t, "fact.transmit.args");
     r.transmit_error = factOf(t, "fact.status.transmitError");
@@ -215,10 +218,17 @@ Model TransmitPage::model() const {
     m.frequency_enabled = r.have && r.split;
     m.split_enabled = r.have;
     if (!r.split) { m.following_note = tr("following the receiver"); }
-    // WHERE THE FIGURE CAME FROM (lane E20): the engine says when the AI assistant set it in the minute before transmit opened. With no radio there is nothing
-    // it will transmit on, so nothing is said.
+    // WHERE THE FIGURE CAME FROM (lanes E20, E20B): the engine says when the AI assistant, or another outside program, set it in the minute before transmit
+    // opened. With no radio there is nothing it will transmit on, so nothing is said.
     const bool assistantSet = r.have && r.assistant_hz > 0.0;
+    const bool outsideSet = r.have && !assistantSet && r.outside_hz > 0.0;
+    // Who, in the page's words: the programs' own names (CAT, TCI, WebSocket, rtl_tcp) are not translated.
+    std::string outsideName = r.outside_by;
+    if (r.outside_by == "web") { outsideName = tr("the web remote"); }
+    else if (r.outside_by == "remote") { outsideName = tr("a remote session"); }
+    else if (r.outside_by.rfind("plugin:", 0) == 0) { cascade::core::formatUtf8(outsideName, tr("the plugin %s"), r.outside_by.c_str() + 7); }
     if (assistantSet) { m.assistant_line = tr("This transmit frequency was set by the AI assistant. Check it before you transmit."); }
+    if (outsideSet) { cascade::core::formatUtf8(m.assistant_line, tr("This transmit frequency was set by another program: %s. Check it before you transmit."), outsideName.c_str()); }
     m.mode = r.mode;
     m.modes_enabled = r.have;
     // the power
@@ -261,11 +271,15 @@ Model TransmitPage::model() const {
         char left[16];
         cascade::gui::formatTxArmCountdown(left, sizeof(left), p.seconds_left);
         cascade::core::formatUtf8(m.armed_line, tr("ARMED: %s may key this transmitter, %s left."), p.name.c_str(), left);
-        // THE ARMED STATE SAYS THE FREQUENCY THAT WILL BE USED (the owner's decision B2 of 2026-11-30), and who set it when that was the assistant.
+        // THE ARMED STATE SAYS THE FREQUENCY THAT WILL BE USED (the owner's decision B2 of 2026-11-30), and who set it when that was an outside program.
         if (r.have) {
-            cascade::core::formatUtf8(m.armed_frequency_line,
-                                      assistantSet ? tr("It will transmit on %s MHz, set by the AI assistant.") : tr("It will transmit on %s MHz."),
-                                      m.frequency.c_str());
+            if (outsideSet) {
+                cascade::core::formatUtf8(m.armed_frequency_line, tr("It will transmit on %s MHz, set by another program: %s."), m.frequency.c_str(), outsideName.c_str());
+            } else {
+                cascade::core::formatUtf8(m.armed_frequency_line,
+                                          assistantSet ? tr("It will transmit on %s MHz, set by the AI assistant.") : tr("It will transmit on %s MHz."),
+                                          m.frequency.c_str());
+            }
         }
         if (!p.keyed.empty()) {
             m.plugin_on_air = true;

@@ -283,6 +283,22 @@ void testWebSocket() {
         c.sendBytes(lb.data(), lb.size());
         json b = waitType(c, pos, "bookmarks");
         CHECK(b.is_object() && b["items"].size() == 1 && b["items"][0].value("name", "") == "BBC R4" && b["items"][0].value("freq_hz", 0.0) == 93.5e6);
+        // TRANSMIT (lane E20B): a hub nobody has told refuses a change with the unknown sentence, and one told that transmit is open with that sentence; nothing is
+        // queued. Told "closed" (""), the changes below are taken.
+        {
+            const auto refusedWith = [&](const char* ask, const std::string& sentence) {
+                const std::string f = wsFrame(1, ask);
+                c.sendBytes(f.data(), f.size());
+                const json e = waitType(c, pos, "error");
+                CHECK(e.is_object() && e.value("error", "") == sentence);
+                CHECK(!hub.takeTune() && !hub.takeMode());
+            };
+            refusedWith(R"({"op":"tune","hz":145500000})", cascade::core::kTxOutsideUnknownRefusal);
+            refusedWith(R"({"op":"set_mode","mode":"usb"})", cascade::core::kTxOutsideUnknownRefusal);
+            hub.publishProgramRefusal(cascade::core::kTxOutsideRefusal);
+            refusedWith(R"({"op":"tune","hz":145500000})", cascade::core::kTxOutsideRefusal);
+            hub.publishProgramRefusal("");
+        }
         // tune and mode: validated, queued for the engine
         const std::string t1 = wsFrame(1, R"({"op":"tune","hz":145500000,"id":"a"})");
         c.sendBytes(t1.data(), t1.size());

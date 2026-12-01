@@ -421,12 +421,14 @@ void ApiServer::answerWs(Conn& c, const std::string& text) {
         reply({{"type", "decodes"}, {"items", std::move(items)}}, id);
     } else if (op == "tune") {
         if (!m.contains("hz") || !m["hz"].is_number()) { fail("hz is a number"); return; }
-        // (HubOrigin::Program: this interface is not the AI assistant's server; lane E20's transmit hold-back is the MCP server's alone.)
+        // TRANSMIT (lane E20B, core/tx_program_guard.hpp): refused while anything of transmit is open, and while nobody has said it is not.
+        if (const std::string held = hub_.programRefusal(); !held.empty()) { fail(held); return; }
         const HubResult r = hub_.requestTune(m["hz"].get<double>(), HubOrigin::Program);
         if (!r.ok) { fail(r.error); return; }
         reply({{"type", "ok"}, {"op", "tune"}}, id);
     } else if (op == "set_mode") {
         if (!m.contains("mode") || !m["mode"].is_string()) { fail("mode is a text"); return; }
+        if (const std::string held = hub_.programRefusal(); !held.empty()) { fail(held); return; }
         const HubResult r = hub_.requestMode(m["mode"].get<std::string>(), HubOrigin::Program);
         if (!r.ok) { fail(r.error); return; }
         reply({{"type", "ok"}, {"op", "set_mode"}}, id);

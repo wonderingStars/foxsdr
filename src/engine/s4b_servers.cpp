@@ -9,6 +9,7 @@
 
 #include "foxsdr_api.h"
 
+#include "core/diag_log.hpp"
 #include "engine/wire_c.hpp"
 #include "net/ws_frame.hpp"
 
@@ -281,13 +282,20 @@ void ServerSet::applyMcp(const Config& c) {
 void ServerSet::controlPass() {
     const bool on = api_ != nullptr || mcp_ != nullptr;
     // (With the servers off nothing keeps the answer up to date, so it is taken back: the next client is refused until a pass has asked again.)
-    if (!on) { feedLive_ = false; hub_.publishAssistantRefusal(cascade::core::kTxProgramUnknownRefusal); return; }
+    if (!on) {
+        feedLive_ = false;
+        hub_.publishAssistantRefusal(cascade::core::kTxProgramUnknownRefusal);
+        hub_.publishProgramRefusal(cascade::core::kTxOutsideUnknownRefusal);
+        return;
+    }
     const std::int64_t now = steadyMs();
     const int radio = cfg_.controlRadio;
-    // MAY THE AI ASSISTANT CHANGE THE RECEIVER (lane E20)? Asked every pass, said to the hub for the MCP server's threads, and used again below where a request
-    // is applied - this thread is the one that applies transmit's own commands, so nothing can open between that answer and the change.
+    // MAY THE AI ASSISTANT, OR ANOTHER PROGRAM, CHANGE THE RECEIVER (lanes E20, E20B)? Asked every pass, said to the hub for the servers' threads, and used
+    // again below where a request is applied - this thread is the one that applies transmit's own commands, so nothing can open between that answer and the change.
     const std::string assistantRefusal = hooks_.assistantRefusal ? hooks_.assistantRefusal() : std::string(cascade::core::kTxProgramUnknownRefusal);
+    const std::string heldPrograms = programRefusalNow();
     hub_.publishAssistantRefusal(assistantRefusal);
+    hub_.publishProgramRefusal(heldPrograms);
     if (now - lastStatusMs_ >= 250) {
         lastStatusMs_ = now;
         cascade::net::HubStatus st;
@@ -326,17 +334,19 @@ void ServerSet::controlPass() {
     if (const std::optional<double> hz = hub_.takeTune(&from)) {
         const bool assistant = from == cascade::net::HubOrigin::Assistant;
         // Accepted while transmit was closed and applied after it opened: refused here (it is dropped, not kept for later).
-        const std::string why = assistant && !assistantRefusal.empty() ? assistantRefusal
-                                : hooks_.tune                          ? hooks_.tune(radio, *hz)
-                                                                       : std::string("the engine gave no way to tune");
+        const std::string& held = assistant ? assistantRefusal : heldPrograms;
+        const std::string why = !held.empty()    ? held
+                                : hooks_.tune ? hooks_.tune(radio, *hz)
+                                              : std::string("the engine gave no way to tune");
         if (why.empty()) { controlTunes_.fetch_add(1, std::memory_order_relaxed); } else { controlTuneRefused_.fetch_add(1, std::memory_order_relaxed); }
         if (why.empty() && assistant && hooks_.assistantTuned) { hooks_.assistantTuned(radio, *hz); }
+        if (why.empty() && !assistant && hooks_.outsideTuned) { hooks_.outsideTuned(radio, *hz, "WebSocket"); }
     }
     if (const std::optional<std::string> mode = hub_.takeMode(&from)) {
-        const bool assistant = from == cascade::net::HubOrigin::Assistant;
-        const std::string why = assistant && !assistantRefusal.empty() ? assistantRefusal
-                                : hooks_.setMode                       ? hooks_.setMode(radio, *mode)
-                                                                       : std::string("the engine gave no way to set the mode");
+        const std::string& held = from == cascade::net::HubOrigin::Assistant ? assistantRefusal : heldPrograms;
+        const std::string why = !held.empty()       ? held
+                                : hooks_.setMode ? hooks_.setMode(radio, *mode)
+                                                 : std::string("the engine gave no way to set the mode");
         if (why.empty()) { controlModes_.fetch_add(1, std::memory_order_relaxed); } else { controlTuneRefused_.fetch_add(1, std::memory_order_relaxed); }
     }
 }
@@ -369,10 +379,22 @@ void ServerSet::pass() {
     const std::uint64_t w = rtlTuneWord_.exchange(0, std::memory_order_acquire);
     if ((w >> 63) != 0 && rtlRadio_ > 0 && hooks_.tune) {
         const double hz = static_cast<double>(w & 0xFFFFFFFFull);
-        const std::string why = (hz >= 1000.0 && hz <= 7.2e9) ? hooks_.tune(radio, hz) : std::string("that is not a frequency this receiver can tune");
+        // TRANSMIT (lane E20B): rtl_tcp has no reply of any kind, so a retune refused while transmit is open is only counted (the page's "refused" figure) and
+        // said once in the log. The radio does not move.
+        const std::string held = programRefusalNow();
+        const std::string why = !held.empty()                        ? held
+                                : (hz >= 1000.0 && hz <= 7.2e9) ? hooks_.tune(radio, hz)
+                                                                : std::string("that is not a frequency this receiver can tune");
         if (why.empty()) { rtlTunes_.fetch_add(1, std::memory_order_relaxed); }
         else { rtlTuneRefused_.fetch_add(1, std::memory_order_relaxed); }
+        if (why.empty() && hooks_.outsideTuned) { hooks_.outsideTuned(radio, hz, "rtl_tcp"); }
+        if (!held.empty() && !rtlHeldSaid_) { cascade::core::diagLogf("rtl_tcp: a retune was refused because transmit is open"); }
+        rtlHeldSaid_ = !held.empty();
     }
+}
+
+std::string ServerSet::programRefusalNow() const {
+    return hooks_.programRefusal ? hooks_.programRefusal() : std::string(cascade::core::kTxOutsideUnknownRefusal);
 }
 
 bool ServerSet::holdsIq(int radio) const {

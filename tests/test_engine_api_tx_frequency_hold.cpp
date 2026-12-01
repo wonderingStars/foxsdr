@@ -2,7 +2,8 @@
 // docs/engine-stage4.md 6.31; core/transmitter.hpp retuneHz).
 //
 // While the radio is keyed - by the PTT, the latch, the web remote's hold or a plugin's key - the frequency it transmits on is the one it had at key-down, and
-// it does not move until the key is up, whatever moves the RECEIVER: a scanner stepping, a plugin's tune, a web page's centre, the operator's own dial. The
+// it does not move until the key is up, whatever moves the RECEIVER: a scanner stepping, a web page's centre, the operator's own dial (a plugin's tune is now
+// refused while transmit is open, lane E20B). The
 // receiver stays free to tune. At key-up the transmitter follows the dial again. SPLIT is what it always was. (Before this, Engine::followTransmitFrequency
 // retuned the transmitter once a pass whatever the key was doing: a scanner or a plugin could walk a keyed carrier across the band - off the frequency the
 // operator keyed on, into somebody else's.) It is settled in ONE place, Transmitter::retuneHz, because that is the only place the sink's frequency changes:
@@ -364,10 +365,12 @@ void testEngineHoldsWhileKeyed() {
     expectHeld(r, heldHz, dialBefore, "SET_VFO_OFFSET");
     dialBefore = r.dial();
 
-    // a plugin's tune, with the TUNE grant
-    CHECK_EQ(Access::pluginTune(r.eng, "tuner-1.0.0-abi3-win-x64.dll", 104.0e6), static_cast<std::int32_t>(CASCADE_TUNE_OK));
+    // a plugin's tune, with the TUNE grant: since lane E20B refused outright while transmit is open (a plugin is an outside program), so the receiver does not
+    // move either, and the transmitter stays where it was
+    CHECK_EQ(Access::pluginTune(r.eng, "tuner-1.0.0-abi3-win-x64.dll", 104.0e6), static_cast<std::int32_t>(CASCADE_TUNE_DENIED));
     r.pass(4);
-    expectHeld(r, heldHz, dialBefore, "a plugin's request_tune");
+    CHECK(sameHz(r.dial(), dialBefore));
+    CHECK(sameHz(r.sink(), heldHz));
     dialBefore = r.dial();
 
     // a running scanner's steps: the receiver walks the range, the transmitter does not

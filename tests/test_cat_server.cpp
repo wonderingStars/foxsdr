@@ -82,6 +82,7 @@ struct Ledger {
     int applyAfterMs = 0;           // a ticket's result is ready this long after its submit
     bool refuseOpen = false;        // the engine will not give a session
     bool resultsHeld = false;       // pollResults returns nothing (an engine that is not applying)
+    const char* refusal = "";       // what changeRefusal answers ("" = a set may be taken)
     std::string nextLabel;
     std::vector<std::string> labels;
 } g_ledger;
@@ -96,6 +97,10 @@ public:
     bool readState(CatRadio& out) override {
         out = g_status;
         return true;
+    }
+    const char* changeRefusal() override {
+        std::lock_guard<std::mutex> lk(g_ledger.m);
+        return g_ledger.refusal;
     }
     int submit(const std::vector<FoxCommand>& commands) override {
         std::lock_guard<std::mutex> lk(g_ledger.m);
@@ -351,6 +356,47 @@ void testRoundTripOverARealSocket() {
     closeClient(c);
     server.stop();
     CHECK(!server.running());
+}
+
+// TRANSMIT (lane E20B): while the session says why it may not change the receiver, a set is answered RPRT -9 and nothing is handed over; reads are answered; and
+// once the session says "" again, sets are taken as before.
+void testASetIsRejectedWhileTransmitIsOpen() {
+    resetStatus();
+    resetLedger();
+    CatServer server;
+    server.setSessionOpener(opener());
+    std::string error;
+    const int port = startOnFreePort(server, error);
+    CHECK(port > 0);
+    if (port < 0) return;
+    SockT c = connectTo(port);
+    CHECK(c != INVALID_SOCKET);
+    if (c == INVALID_SOCKET) {
+        server.stop();
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lk(g_ledger.m);
+        g_ledger.refusal = "transmit is open";
+    }
+    CHECK(sendRaw(c, "F 145500000\n"));
+    CHECK(readLines(c, 1) == "RPRT -9\n");
+    CHECK(sendRaw(c, "M USB 2400\n"));
+    CHECK(readLines(c, 1) == "RPRT -9\n");
+    CHECK(sendRaw(c, "f\n"));
+    CHECK(readLines(c, 1) == "145000000\n");
+    CHECK(sendRaw(c, "T 1\n"));
+    CHECK(readLines(c, 1) == "RPRT -11\n");   // the transmit commands are answered as they always were
+    CHECK(takeSubmitted().empty());
+    {
+        std::lock_guard<std::mutex> lk(g_ledger.m);
+        g_ledger.refusal = "";
+    }
+    CHECK(sendRaw(c, "F 145500000\n"));
+    CHECK(readLines(c, 1) == "RPRT 0\n");
+    CHECK(takeSubmitted().size() == 1u);
+    closeClient(c);
+    server.stop();
 }
 
 void testCommandSplitAcrossSegmentsIsReassembled() {
@@ -1191,6 +1237,7 @@ int main() {
     testReconnectingForEverIsBounded();
     testRefusesToStartWithoutAProvider();
     testRoundTripOverARealSocket();
+    testASetIsRejectedWhileTransmitIsOpen();
     testCommandSplitAcrossSegmentsIsReassembled();
     testSeveralCommandsInOneSegment();
     testQuitClosesTheConnection();

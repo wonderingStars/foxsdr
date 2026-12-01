@@ -72,6 +72,12 @@ public:
         if (s_ == nullptr) { return false; }
         return cascade::net::handOverControl(*s_, r, &results_) == cascade::net::ControlHandOver::Handed;
     }
+    // The same for a LISTENER's POST (the shared-receiver listeners): the engine never treats it as the transmit operator's (lane E20B).
+    bool pushAsListener(const cascade::net::ControlRequest& r) {
+        std::lock_guard<std::mutex> lk(m_);
+        if (s_ == nullptr) { return false; }
+        return cascade::net::handOverControl(*s_, r, &results_, true) == cascade::net::ControlHandOver::Handed;
+    }
     // Pushes as a browser does - it polled its status, then pressed: a beat first, then the request.
     bool pushPolled(const cascade::net::ControlRequest& r) {
         beat();

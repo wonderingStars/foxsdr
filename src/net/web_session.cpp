@@ -3,11 +3,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "net/web_session.hpp"
 
+#include "core/tx_program_guard.hpp"
 #include "net/control_ops.hpp"
 
 namespace cascade::net {
 
-ControlHandOver handOverControl(WebSession& session, const ControlRequest& request, std::vector<FoxCommandResult>* results) {
+ControlHandOver handOverControl(WebSession& session, const ControlRequest& request, std::vector<FoxCommandResult>* results, bool listener, std::string* why) {
     // First: what the pass has answered since the last request. A session that is not read is answered BUSY past 256 outstanding commands,
     // and this is the one place that reads it for a browser that only ever posts.
     session.pollResults(results);
@@ -25,10 +26,25 @@ ControlHandOver handOverControl(WebSession& session, const ControlRequest& reque
     ctx.scanStopHz = have.scanStopHz;
     ctx.scanStepHz = have.scanStepHz;
 
-    const std::vector<cascade::core::cmd::QueuedCommand> commands = controlRequestToCommands(request, ctx);
-    if (!commands.empty()) { (void)session.submit(commands); }
+    std::vector<cascade::core::cmd::QueuedCommand> commands = controlRequestToCommands(request, ctx);
+    // TRANSMIT (lane E20B, core/tx_program_guard.hpp). While the engine says this browser may not change the receiver, a request that asks for any change is
+    // turned down WHOLE - nothing of it is half-made - except what only makes transmit safer, which is handed on whatever else came with it.
+    const char* refusal = session.changeRefusal(listener);
+    bool refused = false;
+    if (refusal[0] != '\0') {
+        std::vector<cascade::core::cmd::QueuedCommand> safer;
+        for (const cascade::core::cmd::QueuedCommand& q : commands) {
+            if (cascade::core::txOutsideMakesSafer(q.c)) { safer.push_back(q); }
+            if (!cascade::core::txOutsideAllows(q.c)) { refused = true; }
+        }
+        if (refused) {
+            if (why != nullptr) { *why = refusal; }
+            commands = std::move(safer);
+        }
+    }
+    if (!commands.empty()) { (void)(listener ? session.submitListener(commands) : session.submit(commands)); }
     session.pollResults(results);
-    return ControlHandOver::Handed;
+    return refused ? ControlHandOver::Refused : ControlHandOver::Handed;
 }
 
 }  // namespace cascade::net

@@ -664,6 +664,9 @@ void Engine::pumpWireC() {
             // THE AI ASSISTANT AND THE TRANSMITTER (lane E20): whether its changes may be made now, and what it tuned (the TRANSMIT page names it).
             h.assistantRefusal = [this]() { return std::string(assistantChangeRefusal()); };
             h.assistantTuned = [this](int radio, double hz) { noteAssistantTune(radio, hz); };
+            // THE WEBSOCKET INTERFACE AND rtl_tcp, the same two (lane E20B).
+            h.programRefusal = [this]() { return std::string(outsideChangeRefusal()); };
+            h.outsideTuned = [this](int radio, double hz, const char* who) { noteOutsideTune(static_cast<std::uint32_t>(radio), hz, who); };
             s.servers.setHooks(std::move(h));
             s.serversSig = s.servers.signature();   // the signature of the servers before any setting is applied: only a first pass that CHANGES it (a saved switch that starts a server) is news
         }
@@ -840,6 +843,8 @@ void Engine::pumpWireC() {
                 std::int32_t st = FOXAPI_OK;
                 return api().openInternalSession(InternalKind::Cat, "CAT emulation", &st);
             };
+            // TRANSMIT (lane E20B): asked on the client's thread before a set is taken, so the logging program is told "E;" / "?;" and not left believing it.
+            opener.changeRefusal = [this](FoxSession* session) { return api().outsideRefusal(session); };
             s.catEmu.configure(on, dialect, port, all, opener);
             ++wireCVersion_;
         }
@@ -872,6 +877,7 @@ void Engine::pumpWireC() {
                 std::int32_t st = FOXAPI_OK;
                 return api().openInternalSession(InternalKind::Cat, "CAT link", &st);
             };
+            seams.changeRefusal = [this](FoxSession* session) { return api().outsideRefusal(session); };   // (TRANSMIT, lane E20B: as the emulation above)
             s.catLink.configure(cfg, seams);
             ++wireCVersion_;
         }

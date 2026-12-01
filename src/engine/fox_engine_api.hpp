@@ -68,6 +68,7 @@ enum class InternalKind : int {
     Cat = 2,  // rigctld: tune, mode and passband, never the transmitter
     Tci = 3,  // the TCI server (net/tci_server): tune, mode, filter, squelch, run and stop, and the audio of any radio - never the transmitter
     Udp = 4,  // audio over the network (net/udp_audio): it may read one radio's audio and speak no op at all
+    WebListener = 5,  // the web page's LISTENERS (lane E20B): the tuning a listener may do; never the transmit operator's session, so held back while transmit is open
 };
 // The ops a kind's profile allows, and the grants besides VIEW it holds. The closure tests read these.
 std::span<const std::uint32_t> internalProfileOps(InternalKind kind);
@@ -112,6 +113,10 @@ public:
     // beyond the session limits - it counts against the 64 and the 16 REMOTE places like any other - or FOXAPI_BAD_ARGUMENT). Any
     // thread. The caller closes it with the table's close_session.
     FoxSession* openInternalSession(InternalKind kind, const std::string& label, std::int32_t* status = nullptr);
+    // TRANSMIT (lane E20B, core/tx_program_guard.hpp): why `s` may not change the receiver now, "" = it may - what the engine's pass said last, for a server's
+    // own thread to answer a client with BEFORE it takes a set (the pass asks again, live, as it applies). `s` null asks for a program with no consent at all (a
+    // web listener). Until a pass has said anything: the unknown refusal. Any thread; never waits for the pass, never allocates.
+    const char* outsideRefusal(const FoxSession* s) const;
     // The finished audio of ONE named radio (1..N) for an engine-internal session that serves several (the TCI server): mono, 48 kHz, float, from
     // `cursor` (0 = join live; the same ring and the same rules as the table's read_audio, which reads the session's focused radio). DENIED without the
     // AUDIO grant, NO_DEVICE for a radio that is not there, otherwise the frames written. Any thread; never waits for the pass.

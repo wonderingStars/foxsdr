@@ -4415,7 +4415,16 @@ void WebServer::Impl::installRoutes(httplib::Server& svr) {
             deny(res, "the receiver is not available to this server", 503);
             return;
         }
-        if (handOverControl(*session_, cr) != ControlHandOver::Handed) {
+        // TRANSMIT (lane E20B): while anything of transmit is open, a change from a page that is not the transmit operator's own consented session - a listener's
+        // always - is turned down with the reason (a key release in it is still handed on).
+        std::string heldFor;
+        const ControlHandOver handed = handOverControl(*session_, cr, nullptr, who.role == Role::Listener, &heldFor);
+        if (handed == ControlHandOver::Refused) {
+            room_.audit(AuditKind::RefusedOp, who.name, now());
+            deny(res, heldFor, 409);
+            return;
+        }
+        if (handed != ControlHandOver::Handed) {
             deny(res, "the receiver's state could not be read just now; try again", 503);
             return;
         }

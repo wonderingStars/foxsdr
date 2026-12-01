@@ -79,6 +79,9 @@ struct CatLinkSeams {
     // Both are called on the link's own thread. Defaults (empty): rigcat::openSerialByteStream and the Windows COM bridge.
     std::function<std::unique_ptr<cascade::source::rigcat::ByteStream>(const std::string& port, const cascade::source::rigcat::SerialSettings&, std::string& error)> openSerial;
     std::function<std::unique_ptr<cascade::core::rig::OmniRigRigPort>(int rig, std::string& error)> openOmniRig;
+    // TRANSMIT (lane E20B, core/tx_program_guard.hpp): why the link's session may not change the receiver now ("" = it may). While it says why, the rig followed
+    // is not followed (counted in `refused`) and the logging program being answered is told "?;" / "E;". Empty (no hook) = refused.
+    std::function<const char*(FoxSession*)> changeRefusal;
     std::chrono::milliseconds pollEvery{250};
 };
 

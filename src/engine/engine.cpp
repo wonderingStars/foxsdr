@@ -150,6 +150,8 @@ Engine::Engine(EngineHost& host)
     // a pointer to the other. Harmless with no plugin: nothing writes, and nothing reads unless a plugin's key is the only key down.
     transmitter_.setPluginLink(txLink_);
     pluginRunner_.setTxLink(txLink_);
+    // PLUGINS MAY CHANGE THE RECEIVER ONLY ONCE THE ENGINE HAS SAID TRANSMIT IS CLOSED (lane E20B): nobody has asked yet.
+    pluginApi_->setOutsideChangeRefused(true);
     // WHETHER THE RADIO IS KEYED, for the watchdog's worker-wedge reports (core/thread_beats.hpp, 6.27): a DSP thread that stops in the
     // middle of a transmission says so in its report. One relaxed atomic read of the transmitter's own flag, called from the watchdog's
     // thread; the monitor never keys or un-keys anything - the dead-man's handles are the transmitter's own. Taken away at the head of
@@ -5375,6 +5377,8 @@ void Engine::applyPluginTuneGrants() {
     // module, so such a grant reverts to its default of OFF and shows up as a
     // revocable row rather than quietly granting anything.
     for (const std::string& k : pluginTuneAllowed_) { pluginApi_->setTuneGranted(k, true); }
+    // TRANSMIT (lane E20B): and with them whether anything of transmit is open, live - a plugin may ask from inside its attach(), before the pass has said.
+    pluginApi_->setOutsideChangeRefused(outsideChangeRefusal()[0] != '\0');
 }
 
 void Engine::setPluginTuneAllowed(const std::string& pluginKey, bool allowed) {
@@ -5896,7 +5900,13 @@ void Engine::applyPluginApi() {
         // AIMED AT THE PLUGIN'S OWN RADIO (stage 6): a command a plugin queues moves the radio it runs on, never the focus of a session and never another radio.
         if (cascade::net::pluginControlToCommand(c, command)) {
             command.target = api.clientRadio(c.client);
-            (void)applyCommand(command);
+            // TRANSMIT (lane E20B, core/tx_program_guard.hpp): a plugin is an outside program. Asked again here, live: a change queued while transmit was closed
+            // and reaching this pass after it opened is dropped.
+            if (!cascade::core::txOutsideAllows(command) && outsideChangeRefusal()[0] != '\0') { continue; }
+            const FoxCommandResult applied = applyCommand(command);
+            if ((applied.status == FOXAPI_OK || applied.status == FOXAPI_NO_CHANGE) && isTuningCommandOfLock(command)) {
+                noteOutsideCommand(command, command.target, "plugin:" + api.clientName(c.client));
+            }
         }
     }
     // The legacy request_tune's queued retunes (pump move step P3): each retunes the SOURCE's centre, as the call always did,
@@ -5911,7 +5921,9 @@ void Engine::applyPluginApi() {
             if (!receiverLive(radio)) { continue; }
             RadioWork asked(*this, static_cast<std::size_t>(radio) - 1u);
             if (!(rx().pipeline_.activeSource().sampleRateHz() > 0.0)) { continue; }
+            if (outsideChangeRefusal()[0] != '\0') { continue; }   // TRANSMIT (lane E20B): as above
             retuneSourceHz(r.hz);
+            if (!rx().tuneLocked_) { noteOutsideTune(radio, r.hz + rx().pipeline_.vfoOffsetHz(), "plugin:" + api.clientName(r.client)); }
         }
     }
 
@@ -6577,9 +6589,9 @@ void Engine::followTransmitFrequency() {
     }
 }
 
-// --- the AI assistant and the transmitter (lane E20; core/tx_program_guard.hpp) --------------------------------------------------------
+// --- outside programs and the transmitter (lanes E20 and E20B; core/tx_program_guard.hpp) ----------------------------------------------
 
-const char* Engine::assistantChangeRefusal() {
+cascade::core::TxProgramState Engine::txProgramState() {
     const ApiHost::TxFacts key = api_->txFacts();
     cascade::core::TxProgramState s;
     s.pageOpen = transmitOpen_;
@@ -6588,33 +6600,51 @@ const char* Engine::assistantChangeRefusal() {
     s.pluginArmed = txArming_.armed();
     s.remoteAllowed = key.remoteArmed;
     s.keyed = key.owner != 0 || transmitter_.frequencyHeld() || transmitter_.pluginKeyRequested();
-    return cascade::core::txProgramRefusal(s);
+    return s;
 }
 
-void Engine::noteAssistantTune(int radio, double hz) {
+const char* Engine::assistantChangeRefusal() { return cascade::core::txProgramRefusal(txProgramState()); }
+
+const char* Engine::outsideChangeRefusal() { return cascade::core::txOutsideRefusal(txProgramState()); }
+
+void Engine::noteAssistantTune(int radio, double hz) { noteOutsideTune(static_cast<std::uint32_t>(radio), hz, std::string()); }
+
+void Engine::noteOutsideTune(std::uint32_t radio, double hz, const std::string& who) {
     assistantTune_.valid = true;
     assistantTune_.hz = hz;
-    assistantTune_.radio = static_cast<std::uint32_t>(radio);
+    assistantTune_.radio = radio;
     assistantTune_.atMs = static_cast<std::int64_t>(steadyNowMs());
+    assistantTune_.who = who;
 }
 
-// How close the transmit frequency must be to what the assistant asked for to be called its figure: a radio may settle a little way off a request. Any tuning
-// command that is not the assistant's takes the name away whatever the distance (applyCommand).
-static constexpr double kAssistantSameHz = 1000.0;
+void Engine::noteOutsideCommand(const FoxCommand& c, std::uint32_t radio, const std::string& who) {
+    if (!isTuningCommandOfLock(c) || !receiverLive(radio)) { return; }
+    const SlotScope tuned(this, static_cast<std::size_t>(radio) - 1u);
+    // WHERE THE DIAL IS GOING: a device's retune is paced, so the value waiting to be written is where it is about to be.
+    const std::optional<double> waiting = rx().retuneCoalescer_.pendingHz();
+    const double centre = waiting ? *waiting : rx().pipeline_.activeSource().centerFrequencyHz();
+    const double hz = c.op == FOXAPI_OP_SET_FREQUENCY ? c.num[0] : centre + rx().pipeline_.vfoOffsetHz();
+    noteOutsideTune(radio, hz, who);
+}
+
+// How close the transmit frequency must be to what was asked for to be called that asker's figure: a radio may settle a little way off a request. Any tuning
+// command from anyone else takes the name away whatever the distance (applyCommand).
+static constexpr double kOutsideSameHz = 1000.0;
 
 void Engine::pollAssistantTxNote() {
-    // Nothing of the assistant's to name - the ordinary case: the MCP server is off by default - costs this one test a pass. No new tune of its can be made
-    // while transmit is open, so there is no arm time to remember until there is a tune.
+    // Nothing of an outside program's to name - the ordinary case: every one of their servers is off by default - costs this one test a pass. No new tune of
+    // theirs can be made while transmit is open, so there is no arm time to remember until there is a tune.
     if (!assistantTune_.valid) {
         txOpenedAtMs_ = 0;
         assistantTxHz_ = 0.0;
+        outsideTxHz_ = 0.0;
         return;
     }
     const bool open = assistantChangeRefusal()[0] != '\0';
     if (!open) {
         txOpenedAtMs_ = 0;
     } else if (txOpenedAtMs_ == 0) {
-        txOpenedAtMs_ = static_cast<std::int64_t>(steadyNowMs());   // ARM TIME: the minute is counted back from here, and from here the assistant can tune no more
+        txOpenedAtMs_ = static_cast<std::int64_t>(steadyNowMs());   // ARM TIME: the minute is counted back from here, and from here outside programs tune no more
     }
     double named = 0.0;
     if (open && assistantTune_.valid && txOpenedAtMs_ - assistantTune_.atMs <= kAssistantTuneFreshMs && transmitter_.haveSink()) {
@@ -6622,10 +6652,13 @@ void Engine::pollAssistantTxNote() {
         if (assistantTune_.radio == static_cast<std::uint32_t>(slot + 1u)) {
             const SlotScope followed(this, slot);
             const double want = cascade::gui::txFrequencyHz(transmitSplit_, transmitSplitHz_, std::max(0.0, currentAbsoluteHz()));
-            if (std::fabs(want - assistantTune_.hz) < kAssistantSameHz) { named = want; }
+            if (std::fabs(want - assistantTune_.hz) < kOutsideSameHz) { named = want; }
         }
     }
-    assistantTxHz_ = named;
+    const bool assistant = assistantTune_.who.empty();
+    assistantTxHz_ = assistant ? named : 0.0;
+    outsideTxHz_ = assistant ? 0.0 : named;
+    if (outsideTxHz_ > 0.0 && outsideTxBy_ != assistantTune_.who) { outsideTxBy_ = assistantTune_.who; }   // (assigned only when it changes: no allocation a pass)
 }
 
 void Engine::removeBlockedPlugin(const std::string& fileName) {
@@ -8229,6 +8262,8 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
     // ANY OTHER TUNING COMMAND TAKES THE FREQUENCY BACK from the AI assistant, even one to the same figure (lane E20). The assistant's own tune comes through
     // here too, and is recorded again after it (engine/s4b_servers.cpp, noteAssistantTune).
     if (isTuningCommandOfLock(c) || c.op == FOXAPI_OP_TX_SET_FREQUENCY) { assistantTune_.valid = false; }
+    // WHOSE SCAN IS RUNNING (lane E20B): every start is counted, so a scan an outside program started stops being theirs the moment anybody starts one again.
+    if ((c.op == FOXAPI_OP_SCANNER_RUN && c.ival[0] != 0) || (c.op == FOXAPP_OP_SCANNER_LIST && c.ival[0] == 2)) { ++scanStartCount_; }
     // wire-a begin: settings a take that is open has frozen (core/record_lock.hpp)
     {
         std::string lockWhy;

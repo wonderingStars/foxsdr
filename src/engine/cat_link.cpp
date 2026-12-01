@@ -93,6 +93,9 @@ namespace {
 struct Bridge {
     const FoxEngineApi* t = nullptr;
     FoxSession* s = nullptr;
+    std::function<const char*(FoxSession*)> changeRefusal;
+    // Whether a set may be taken now (transmit closed). No hook: no.
+    bool held() const { return !changeRefusal || changeRefusal(s)[0] != '\0'; }
     ~Bridge() {
         if (t != nullptr && s != nullptr) { t->close_session(s); }
     }
@@ -119,14 +122,14 @@ struct Bridge {
     }
     // The centre moves so the heard frequency (centre plus the VFO's offset) becomes `hz`; the engine refuses a frequency the receiver cannot tune.
     bool setHeardFrequency(double hz) const {
-        if (!std::isfinite(hz) || hz <= 0.0) { return false; }
+        if (!std::isfinite(hz) || hz <= 0.0 || held()) { return false; }
         FoxReceiverState st;
         const double offset = read(st) ? st.vfoOffsetHz : 0.0;
         return submit(cascade::core::cmd::makeNum(FOXAPI_OP_SET_CENTRE, hz - offset));
     }
     bool setFoxMode(const std::string& name) const {
         const int i = foxModeIndex(name);
-        return i != 0 && submit(cascade::core::cmd::makeInt(FOXAPI_OP_SET_MODE, i));
+        return i != 0 && !held() && submit(cascade::core::cmd::makeInt(FOXAPI_OP_SET_MODE, i));
     }
     double heardHz() const {
         FoxReceiverState st;
@@ -289,6 +292,7 @@ void threadMain(std::shared_ptr<CatLink::Run> runp) {
     CatLink::Run& run = *runp;
     Bridge bridge;
     bridge.t = run.seams.table;
+    bridge.changeRefusal = run.seams.changeRefusal;
     if (run.seams.openSession) { bridge.s = run.seams.openSession(); }
     if (bridge.t == nullptr || bridge.s == nullptr) {
         run.setState("error", "the engine would not open a CAT session");

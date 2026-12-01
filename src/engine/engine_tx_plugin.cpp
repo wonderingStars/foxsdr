@@ -427,6 +427,9 @@ void Engine::buildApiListsTxPlugin(ApiListBlock& b) {
     put("tx.plugin.dataFlat", txDataFlat_ ? "1" : "0");
     // (lane E20; not a plugin's fact, but the same page's and LOCAL like the rest: the frequency it will transmit on, in whole hertz, when the AI assistant set it)
     put("tx.assistant.hz", assistantTxHz_ > 0.0 ? std::to_string(static_cast<long long>(std::llround(assistantTxHz_))) : std::string());
+    // (lane E20B: the same when another outside program set it, and which - "WebSocket", "rtl_tcp", "CAT", "TCI", "web", "remote" or "plugin:<name>")
+    put("tx.outside.hz", outsideTxHz_ > 0.0 ? std::to_string(static_cast<long long>(std::llround(outsideTxHz_))) : std::string());
+    put("tx.outside.by", outsideTxHz_ > 0.0 ? outsideTxBy_ : std::string());
     refreshApiPluginKeys();
     const std::vector<cc::LoadedPlugin>& plugins = pluginHost_.plugins();
     for (std::size_t i = 0; i < plugins.size() && i < apiPluginKeys_.size(); ++i) {
