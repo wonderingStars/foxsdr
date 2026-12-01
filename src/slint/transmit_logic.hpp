@@ -71,7 +71,8 @@ struct Reading {
     PluginReading plugin;
     double assistant_hz = 0.0;         // fact.tx.assistant.hz: the frequency it will transmit on, when the AI assistant set it (else 0)
     double outside_hz = 0.0;           // fact.tx.outside.hz: the same, when another outside program set it (lane E20B)
-    std::string outside_by;            // fact.tx.outside.by: "CAT", "TCI", "WebSocket", "rtl_tcp", "web", "remote" or "plugin:<name>"
+    std::string outside_by;            // fact.tx.outside.by: "CAT", "TCI", "WebSocket", "rtl_tcp", "web", "remote", "radio-server" or "plugin:<name>"
+    double dial_held_hz = 0.0, dial_moved_hz = 0.0;   // fact.tx.dial.held / .moved: the receiver moved with no command and the transmitter stayed (lane E20B)
     bool opening = false;             // fact.transmit.opening == "1" and no radio yet: the open's connect is under way (the answer comes on a later pass)
     bool have = false, on_air = false, latched = false, key_mine = false, remote_armed = false, faulted = false, split = false, monitor = false, mic_opening = false, has_range = false;
 };

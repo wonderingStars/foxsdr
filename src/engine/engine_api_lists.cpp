@@ -522,6 +522,10 @@ std::uint64_t Engine::apiListsFingerprint() {
     f.value(assistantTxHz_);   // fact.tx.assistant.hz
     f.value(outsideTxHz_);     // fact.tx.outside.hz and .by
     f.text(outsideTxBy_);      // (the member itself: no temporary a pass)
+    f.value(txDial_.held);     // fact.tx.dial.held and .moved
+    f.value(txDial_.held ? txDial_.goodHz : 0.0);
+    f.value(txDial_.held ? txDial_.movedHz : 0.0);
+    f.value(transmitSplit_);
     for (const std::string& g : pluginTransmitAllowed_) { f.text(g); }
     for (std::size_t i = 0; i < pluginHost_.plugins().size() && i < apiPluginKeys_.size(); ++i) {
         const cascade::core::LoadedPlugin& tp = pluginHost_.plugins()[i];

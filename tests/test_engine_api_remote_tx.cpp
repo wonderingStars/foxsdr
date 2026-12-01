@@ -15,6 +15,8 @@
 //   F  a route that cannot tell whether transmit is open refuses
 //   G  the list of routes is pinned against the source
 //   H  a scan an outside program started while transmit was closed ends when transmit opens (it would go on choosing the frequency with no request to refuse)
+//   I  the receiver's own server or driver moves the receiver, with no request to refuse (a SpyServer's synchronisation message): while transmit is open the
+//      transmitter follows only a dial that was asked for, in the nine states, and the person's own tune brings it across
 //
 // THE RADIOS ARE STAND-INS (a ledger transmit radio, a fake receive radio): nothing here keys a real transmitter or opens any device.
 //
@@ -43,7 +45,10 @@
 #include "engine_api_test_env.hpp"
 #include "engine_client.hpp"
 #include "foxsdr_api.h"
+#include "source/converter_view.hpp"
+#include "source/spyserver_source.hpp"
 #include "source/tx_sink.hpp"
+#include "spy_peer.hpp"
 
 namespace fs = std::filesystem;
 using cascade::engine::Engine;
@@ -67,7 +72,15 @@ public:
     double sampleRateHz() const override { return 480000.0; }
     bool setSampleRateHz(double) override { return true; }
     double centerFrequencyHz() const override { return hz_.load(); }
-    bool setCenterFrequencyHz(double hz) override { ++retunes; hz_.store(hz); return true; }
+    bool setCenterFrequencyHz(double hz) override {
+        ++retunes;
+        hz_.store(hz);
+        if (std::fabs(hz - 435.0e6) < 5000.0) { wentToServer.store(true); }
+        if (std::fabs(hz - 100.3e6) < 500.0e3) { wentToGenerator.store(true); }
+        return true;
+    }
+    std::atomic<bool> wentToServer{false};
+    std::atomic<bool> wentToGenerator{false};
     bool frequencyRangeHz(double& lo, double& hi) const override { lo = 1000.0; hi = 7.2e9; return true; }
     bool sampleRateRangeHz(double& lo, double& hi) const override { lo = 2.083e6; hi = 61.44e6; return true; }
     bool gainRangeDb(double& lo, double& hi) const override { lo = -89.75; hi = 0.0; return true; }
@@ -103,9 +116,38 @@ std::unique_ptr<cascade::source::IqSink> slowConnect(const std::string&, std::st
 }  // namespace
 
 namespace cascade::gui {
+// THE STAND-IN RADIO THAT MOVES BY ITSELF BETWEEN TWO READS of its centre. A server's message arrives on the network's thread: it can land between any two of
+// the engine's looks at the radio. Armed, it moves on the n-th read from now (that read already sees the new figure); idle, it is the ordinary fake radio.
+std::atomic<int> g_jumpAfterReads{-1};
+std::atomic<double> g_jumpToHz{0.0};
+std::atomic<bool> g_late{false};          // it takes a tune and answers later: nothing moves until the test lands it
+std::atomic<double> g_latePendingHz{0.0};
+class JumpyRadio final : public engine_api_test::FakeRadio {
+public:
+    using engine_api_test::FakeRadio::FakeRadio;
+    bool setCenterFrequencyHz(double hz) override {
+        if (g_late.load()) {
+            g_latePendingHz.store(hz);
+            return true;
+        }
+        return engine_api_test::FakeRadio::setCenterFrequencyHz(hz);
+    }
+    void land(double hz) { (void)engine_api_test::FakeRadio::setCenterFrequencyHz(hz); }
+    double centerFrequencyHz() const override {
+        if (g_jumpAfterReads.load() >= 0 && g_jumpAfterReads.fetch_sub(1) == 0) {
+            (void)const_cast<JumpyRadio*>(this)->engine_api_test::FakeRadio::setCenterFrequencyHz(g_jumpToHz.load());
+        }
+        return engine_api_test::FakeRadio::centerFrequencyHz();
+    }
+};
 struct AppWindowTestAccess {
+    // Every radio is the stand-in one, except the SpyServer: section I opens the real driver against the stand-in server (tests/spy_peer.cpp).
+    static std::unique_ptr<cascade::source::DeviceSource> radioFor(const std::string& kind) {
+        if (kind == "spyserver") { return std::make_unique<cascade::source::SpyServerSource>(); }
+        return std::make_unique<JumpyRadio>(kind);
+    }
     static void installFakeRadio() {
-        Engine::testHooks_.makeDevice = &engine_api_test::makeFakeRadio;
+        Engine::testHooks_.makeDevice = &radioFor;
         Engine::testHooks_.nativeScan = &engine_api_test::fakeNativeScan;
         Engine::testHooks_.soapyScan = &engine_api_test::noSoapyRadios;
     }
@@ -116,6 +158,7 @@ struct AppWindowTestAccess {
     static void useRadio(Engine& e) { e.txSinkForTest_ = &makeRadio; }
     static void useSlowConnect(Engine& e) { e.txOpenForTest_ = &slowConnect; }
     static bool pending(Engine& e) { return e.txOpenPending_; }
+    static bool opening(Engine& e) { return e.rx().deviceOpenPending_; }
     static bool haveSink(Engine& e) { return e.transmitter_.haveSink(); }
     static cascade::core::Transmitter& tx(Engine& e) { return e.transmitter_; }
     static std::string args(Engine& e) { return e.transmitArgs_; }
@@ -127,9 +170,24 @@ struct AppWindowTestAccess {
     static std::string rxArgs(Engine& e) { return e.rx().deviceArgs_; }
     static std::size_t tuneGrants(Engine& e) { return e.pluginTuneAllowed_.size(); }
     static cascade::engine::wirec::State& wirec(Engine& e) { return e.wireC(); }
+    // Section I, standing in for things that happen with no command: a source swapped in, and one of the engine's own jobs writing back the centre it just read.
+    static void dropToGenerator(Engine& e) {
+        e.rx().device_ = nullptr;
+        e.rx().soapyView_ = nullptr;
+        e.installSource(nullptr);
+    }
+    static void rewriteCentre(Engine& e) {
+        cascade::source::IqSource& src = e.rx().pipeline_.activeSource();
+        (void)src.setCenterFrequencyHz(src.centerFrequencyHz());
+    }
 };
 }  // namespace cascade::gui
 using Access = cascade::gui::AppWindowTestAccess;
+using cascade::gui::g_jumpAfterReads;
+using cascade::gui::g_jumpToHz;
+using cascade::gui::g_late;
+using cascade::gui::g_latePendingHz;
+using cascade::gui::JumpyRadio;
 
 namespace {
 
@@ -712,6 +770,562 @@ void testOutsideScanEndsAtArm() {
     closeTransmit(r);
 }
 
+// ---- I: the receiver's own server, or its driver, moves the receiver --------------------------------------------------------------------
+// NOTHING ARRIVES HERE TO BE REFUSED. A SpyServer's synchronisation message carries the centre its radio is on (an Aaronia server's stream packets carry it too and
+// SDRconnect pushes it): the receive dial moves for somebody else, and with SPLIT off the transmitter followed it. While transmit is open the transmitter
+// follows only a dial that was ASKED for.
+constexpr double kServerHz = 435.0e6, kServerAgainHz = 433.0e6, kHandHz = 146.0e6, kSplitHz = 146.1e6;
+
+std::string wholeHz(double hz) { return std::to_string(static_cast<long long>(std::llround(hz))); }
+
+bool waitDial(Rig& r, double hz, int passes = 900) {
+    for (int i = 0; i < passes && !sameHz(r.dial(), hz); ++i) { r.pass(); }
+    return sameHz(r.dial(), hz);
+}
+
+void useSpyServer(Rig& r, spy_peer::Peer& peer) {
+    const std::string id = peer.sourceId();
+    CHECK_EQ(r.status(cmd(FOXAPI_OP_SELECT_SOURCE, 0, 0, id.c_str())), FOXAPI_OK);
+    for (int i = 0; i < 900 && Access::sourceKind(r.eng) != "spyserver"; ++i) { r.pass(); }
+    CHECK_EQ(Access::sourceKind(r.eng), std::string("spyserver"));
+    r.pass(20);
+    CHECK_EQ(r.status(cmd(FOXAPI_OP_SET_FREQUENCY, kDialHz)), FOXAPI_OK);
+    CHECK(waitDial(r, kDialHz));
+    r.pass(20);   // the server's own answer to that tune is in
+}
+
+// The server says its radio is somewhere else. THE PREMISE, CHECKED: the move really reaches the engine's dial.
+void serverMoves(Rig& r, spy_peer::Peer& peer, double dialHz) {
+    peer.serverMovesTo(static_cast<std::uint32_t>(std::llround(dialHz - r.s->state().vfoOffsetHz)));
+    const bool arrived = waitDial(r, dialHz);
+    if (!arrived) {
+        std::printf("    (push not seen: dial %.1f centre %.1f offset %.1f source %s running %d)\n", r.dial(), r.s->state().centreHz, r.s->state().vfoOffsetHz,
+                    Access::sourceKind(r.eng).c_str(), (r.s->state().flags & FOXAPI_RX_RUNNING) != 0u ? 1 : 0);
+    }
+    CHECK(arrived);
+    r.pass(20);
+}
+
+// The transmitter, and what the page is told: both on `txHz`, and the held figure and the moved dial said.
+void expectHeld(Rig& r, const char* where, double txHz, double movedHz) {
+    const bool radio = Access::haveSink(r.eng);
+    const double radioHz = radio ? g_radio->centerFrequencyHz() : txHz;
+    const double says = r.s->state().txFrequencyHz;
+    if (!sameHz(radioHz, txHz) || !sameHz(says, txHz)) {
+        std::printf("    FAIL %s: the transmitter followed: radio %.1f Hz, page %.1f Hz, should be %.1f Hz (receive dial %.1f Hz)\n", where, radioHz, says, txHz, r.dial());
+    }
+    CHECK(sameHz(radioHz, txHz));
+    CHECK(sameHz(says, txHz));
+    CHECK_EQ(r.fact("tx.dial.held"), wholeHz(txHz));
+    CHECK_EQ(r.fact("tx.dial.moved"), wholeHz(movedHz));
+}
+void expectFollowing(Rig& r, double txHz) {
+    r.pass(6);
+    const double radioHz = Access::haveSink(r.eng) ? g_radio->centerFrequencyHz() : txHz;
+    if (!sameHz(radioHz, txHz) || !sameHz(r.s->state().txFrequencyHz, txHz)) {
+        std::printf("    FAIL the transmitter did not follow: radio %.1f Hz, page %.1f Hz, wanted %.1f Hz\n", radioHz, r.s->state().txFrequencyHz, txHz);
+    }
+    CHECK(sameHz(radioHz, txHz));
+    CHECK(sameHz(r.s->state().txFrequencyHz, txHz));
+    CHECK(r.fact("tx.dial.held").empty() && r.fact("tx.dial.moved").empty());
+}
+void personTunes(Rig& r, double hz) {
+    CHECK_EQ(r.status(cmd(FOXAPI_OP_SET_FREQUENCY, hz)), FOXAPI_OK);
+    CHECK(waitDial(r, hz));
+    expectFollowing(r, hz);
+}
+
+// WHAT COUNTS AS ASKED FOR, on the wrapper itself (source/converter_view.hpp): the radios that do not answer at once, so that the hold does not take an ordinary
+// tune of theirs for a move of their own.
+class SlowRadio final : public cascade::source::IqSource {
+public:
+    double on = 100.0e6;         // where it says it is
+    bool takes = true;           // what the next tune answers
+    bool atOnce = true;          // false: it does not move until a test says so
+    double settlesAt = 0.0;      // non-zero: it answers a tune with this figure instead
+    bool start() override { return true; }
+    void stop() override {}
+    bool running() const override { return false; }
+    bool selfPaced() const override { return false; }
+    double sampleRateHz() const override { return 2.4e6; }
+    bool setSampleRateHz(double) override { return true; }
+    double centerFrequencyHz() const override { return on; }
+    bool setCenterFrequencyHz(double hz) override {
+        if (takes && atOnce) { on = settlesAt != 0.0 ? settlesAt : hz; }
+        return takes;
+    }
+    std::size_t read(std::complex<float>*, std::size_t) override { return 0; }
+    bool faulted() const override { return false; }
+    const char* name() const override { return "slow"; }
+    const char* lastError() const override { return ""; }
+};
+
+void testWhatCountsAsAsked() {
+    std::printf("  I: what counts as asked for, for a radio that answers late, rounds, or refuses and moves anyway\n");
+    double from = 0.0;
+    const auto fresh = [](cascade::source::ConverterView& v, SlowRadio& radio) {
+        v.bind(&radio);
+        CHECK(v.lookAtCentre().onAsked);
+    };
+    {   // at once, and then it moves by itself and back
+        SlowRadio radio;
+        cascade::source::ConverterView v;
+        fresh(v, radio);
+        CHECK(v.setCenterFrequencyHz(145.0e6) && v.lookAtCentre().onAsked && !v.takeStray(from));
+        radio.on = 435.0e6;
+        CHECK(!v.lookAtCentre().onAsked);
+        CHECK(v.takeStray(from) && sameHz(from, 145.0e6));
+        radio.on = 100.0e6;   // not even back where it was before the tune: that was left behind
+        CHECK(!v.lookAtCentre().onAsked);
+    }
+    {   // late: where it was is allowed until the new figure is seen, and not after
+        SlowRadio radio;
+        cascade::source::ConverterView v;
+        fresh(v, radio);
+        radio.atOnce = false;
+        CHECK(v.setCenterFrequencyHz(145.0e6));
+        CHECK(v.lookAtCentre().onAsked && !v.takeStray(from));
+        radio.on = 145.0e6;
+        CHECK(v.lookAtCentre().onAsked && !v.takeStray(from));
+        radio.on = 100.0e6;
+        CHECK(!v.lookAtCentre().onAsked);
+    }
+    {   // the tune comes back with a figure far from the one asked (a server's message landed while it was being made): not that tune's answer
+        SlowRadio radio;
+        cascade::source::ConverterView v;
+        fresh(v, radio);
+        radio.settlesAt = 435.0e6;
+        CHECK(v.setCenterFrequencyHz(145.0e6));
+        CHECK(!v.lookAtCentre().onAsked);
+    }
+    {   // it answers with its own tuning step
+        SlowRadio radio;
+        cascade::source::ConverterView v;
+        fresh(v, radio);
+        radio.settlesAt = 145.000250e6;
+        CHECK(v.setCenterFrequencyHz(145.0e6) && v.lookAtCentre().onAsked && !v.takeStray(from));
+    }
+    {   // refused, and there later all the same: it is where it was asked to be
+        SlowRadio radio;
+        cascade::source::ConverterView v;
+        fresh(v, radio);
+        radio.takes = false;
+        CHECK(!v.setCenterFrequencyHz(145.0e6) && v.lookAtCentre().onAsked);
+        radio.on = 145.0e6;
+        CHECK(v.lookAtCentre().onAsked && !v.takeStray(from));
+    }
+    {   // it went by itself, and a late radio is then tuned: where it went is not let in as "where it was"
+        SlowRadio radio;
+        cascade::source::ConverterView v;
+        fresh(v, radio);
+        radio.on = 435.0e6;
+        radio.atOnce = false;
+        CHECK(v.setCenterFrequencyHz(145.0e6));
+        CHECK(!v.lookAtCentre().onAsked);
+        CHECK(v.takeStray(from) && sameHz(from, 100.0e6));
+        CHECK(!v.lookAtCentre().onAsked);
+    }
+    {   // a converter put in front moves the dial, not what the radio was told
+        SlowRadio radio;
+        cascade::source::ConverterView v;
+        fresh(v, radio);
+        CHECK(v.setCenterFrequencyHz(145.0e6));
+        cascade::core::ConverterSetting up{};
+        v.setConverter(up);
+        CHECK(v.lookAtCentre().onAsked && !v.takeStray(from));
+    }
+}
+
+struct SpyState {
+    const char* name;
+    bool routes;
+    bool split;
+    std::function<void(Rig&)> enter, leave;
+};
+
+void spySweep(const SpyState& state) {
+    std::printf("  I: the receiver's server moves: %s\n", state.name);
+    spy_peer::Peer peer;
+    CHECK(peer.start());
+    Rig r(state.routes);
+    useSpyServer(r, peer);
+    state.enter(r);
+    const bool keyed = r.keyed();
+    for (const double moved : {kServerHz, kServerAgainHz}) {
+        serverMoves(r, peer, moved);
+        if (state.split) {   // SPLIT on: the transmitter was never on the dial, and there is nothing to say yet
+            CHECK(sameHz(g_radio->centerFrequencyHz(), kSplitHz));
+            CHECK(r.fact("tx.dial.held").empty());
+        } else {
+            expectHeld(r, state.name, kDialHz, moved);
+        }
+        CHECK(r.keyed() == keyed);   // the move neither keyed nor unkeyed
+    }
+    state.leave(r);
+    r.pass(10);
+    CHECK(!r.keyed());
+    if (!Access::haveSink(r.eng)) {   // a radio opened now opens on what was asked for, not on where the server went
+        r.openRadio();
+        r.pass(6);
+    }
+    if (state.split) { CHECK_EQ(r.status(cmd(FOXAPI_OP_TX_SET_SPLIT, 0, 0)), FOXAPI_OK); }
+    r.pass(6);
+    expectHeld(r, state.name, kDialHz, kServerAgainHz);   // still, with the key up: the next transmission is where it was
+    // A NUDGE IS NOT A REQUEST FOR WHERE THE SERVER WENT
+    CHECK_EQ(r.status(cmd(FOXAPI_OP_SET_VFO_OFFSET, r.s->state().vfoOffsetHz + 1000.0)), FOXAPI_OK);
+    r.pass(10);
+    CHECK(sameHz(g_radio->centerFrequencyHz(), kDialHz));
+    CHECK(sameHz(r.s->state().txFrequencyHz, kDialHz));
+    CHECK_EQ(r.status(cmd(FOXAPI_OP_STEP_TUNE, 25000.0, 1)), FOXAPI_OK);   // a step retunes the centre, from where the server went: still no request for it
+    r.pass(30);
+    CHECK(sameHz(g_radio->centerFrequencyHz(), kDialHz));
+    CHECK(sameHz(r.s->state().txFrequencyHz, kDialHz));
+    // SPLIT SWITCHED ON NOW starts where the transmitter is: the receiver's dial the page sends with it is not a frequency anyone asked for
+    CHECK_EQ(r.status(cmd(FOXAPI_OP_TX_SET_SPLIT, r.dial(), 1)), FOXAPI_OK);
+    r.pass(10);
+    CHECK(sameHz(g_radio->centerFrequencyHz(), kDialHz));
+    CHECK_EQ(r.status(cmd(FOXAPI_OP_TX_SET_SPLIT, 0, 0)), FOXAPI_OK);
+    r.pass(10);
+    CHECK(sameHz(g_radio->centerFrequencyHz(), kDialHz));
+    // THE PERSON'S OWN FREQUENCY brings it across, and the dial is followed again
+    personTunes(r, kHandHz);
+    personTunes(r, kHandHz + 0.2e6);
+}
+
+void testServerMovesInEveryState() {
+    const auto nothing = [](Rig&) {};
+    spySweep({"the TRANSMIT page open, no radio", false, false,
+              [](Rig& r) { CHECK_EQ(r.status(cmd(FOXAPP_OP_SET_TRANSMIT_PAGE_OPEN, 0, 1)), FOXAPI_OK); }, nothing});
+    spySweep({"remote transmit allowed, no radio", false, false,
+              [](Rig& r) { CHECK_EQ(r.status(cmd(FOXAPI_OP_TX_REMOTE_ARM, 0, 1)), FOXAPI_OK); }, nothing});
+    spySweep({"a transmit radio still opening", false, false,
+              [](Rig& r) {
+                  g_connectRelease = false;
+                  Access::useSlowConnect(r.eng);
+                  (void)r.run(cmd(FOXAPI_OP_TX_OPEN, 0, 0, "ip:192.0.2.77"));
+                  CHECK(Access::pending(r.eng));
+              },
+              [](Rig& r) {
+                  CHECK(Access::pending(r.eng));   // (the premise held to the end)
+                  g_connectRelease = true;
+                  for (int i = 0; i < 200 && Access::pending(r.eng); ++i) { r.pass(2); }
+              }});
+    spySweep({"a transmit radio open, SPLIT off, not keyed", false, false, [](Rig& r) { r.openRadio(); }, nothing});
+    spySweep({"a transmit radio open, SPLIT on, not keyed", false, true,
+              [](Rig& r) {
+                  r.openRadio();
+                  CHECK_EQ(r.status(cmd(FOXAPI_OP_TX_SET_SPLIT, kSplitHz, 1)), FOXAPI_OK);
+                  r.pass(6);
+              },
+              nothing});
+    spySweep({"keyed by the local LATCH", false, false,
+              [](Rig& r) {
+                  r.openRadio();
+                  CHECK_EQ(r.status(cmd(FOXAPI_OP_TX_LATCH, 0, 1)), FOXAPI_OK);
+                  r.pass(6);
+                  CHECK(r.keyed() && Access::tx(r.eng).transmitting());
+              },
+              [](Rig& r) { CHECK_EQ(r.status(cmd(FOXAPI_OP_TX_LATCH, 0, 0)), FOXAPI_OK); }});
+    spySweep({"keyed by the local PTT", false, false,
+              [](Rig& r) {
+                  r.openRadio();
+                  r.alsoEachPass = [&r](int n) {
+                      if (n % 5 == 0) { holdPtt(*r.s); }
+                  };
+                  r.pass(20);
+                  CHECK(r.keyed() && Access::tx(r.eng).transmitting());
+              },
+              [](Rig& r) {
+                  r.alsoEachPass = {};
+                  (void)r.run(cmd(FOXAPI_OP_TX_PTT, 0, 0));
+              }});
+    {
+        std::unique_ptr<testing::Session> remote;
+        spySweep({"keyed by a remote session's PTT", false, false,
+                  [&remote](Rig& r) {
+                      remote = std::make_unique<testing::Session>(api(), r.eng.apiHandle(), FOXAPI_SESSION_REMOTE, kAllGrants, "s3cret");
+                      CHECK(remote->ok());
+                      r.openRadio();
+                      CHECK_EQ(r.status(cmd(FOXAPI_OP_TX_REMOTE_ARM, 0, 1)), FOXAPI_OK);
+                      testing::Session* who = remote.get();
+                      r.alsoEachPass = [who](int n) {
+                          who->beat();
+                          if (n % 5 == 0) { holdPtt(*who); }
+                      };
+                      r.pass(20);
+                      CHECK(r.keyed() && Access::tx(r.eng).remoteKeyed());
+                  },
+                  [&remote](Rig& r) {
+                      r.alsoEachPass = {};
+                      (void)r.run(cmd(FOXAPI_OP_TX_PTT, 0, 0), remote.get());
+                      remote.reset();   // (closed before the engine that owns it goes)
+                  }});
+    }
+    spySweep({"keyed by the web remote's PTT", true, false,
+              [](Rig& r) {
+                  r.openRadio();
+                  r.alsoEachPass = [&r](int) { r.routes->web().beat(); };
+                  CHECK_EQ(r.status(cmd(FOXAPI_OP_TX_REMOTE_ARM, 0, 1)), FOXAPI_OK);
+                  r.alsoEachPass = [&r](int n) {
+                      r.routes->web().beat();
+                      if (n % 5 == 0) {
+                          cascade::net::ControlRequest press;
+                          press.transmitPtt = true;
+                          (void)r.routes->web().pushPolled(press);
+                          (void)r.routes->web().take();
+                      }
+                  };
+                  r.pass(30);
+                  CHECK(r.keyed() && Access::tx(r.eng).remoteKeyed());
+              },
+              [](Rig& r) {
+                  r.alsoEachPass = [&r](int) { r.routes->web().beat(); };
+                  cascade::net::ControlRequest release;
+                  release.transmitPtt = false;
+                  (void)r.routes->web().pushPolled(release);
+                  (void)r.routes->web().take();
+                  for (int i = 0; i < 900 && r.keyed(); ++i) { r.pass(); }
+                  r.alsoEachPass = {};
+              }});
+}
+
+void testServerMoveControls() {
+    {
+        std::printf("  I: the server comes back to the held frequency: nothing is left to hold\n");
+        spy_peer::Peer peer;
+        CHECK(peer.start());
+        Rig r(false);
+        useSpyServer(r, peer);
+        r.openRadio();
+        serverMoves(r, peer, kServerHz);
+        expectHeld(r, "gone", kDialHz, kServerHz);
+        serverMoves(r, peer, kDialHz);
+        expectFollowing(r, kDialHz);
+        personTunes(r, kHandHz);
+    }
+    {
+        std::printf("  I: the person at the window is as before, on a SpyServer with transmit open\n");
+        spy_peer::Peer peer;
+        CHECK(peer.start());
+        Rig r(false);
+        useSpyServer(r, peer);
+        r.openRadio();
+        personTunes(r, kHandHz);
+        const double centre = r.s->state().centreHz + 2.0e6;
+        CHECK_EQ(r.status(cmd(FOXAPI_OP_SET_CENTRE, centre)), FOXAPI_OK);
+        CHECK(waitDial(r, centre + r.s->state().vfoOffsetHz));
+        expectFollowing(r, centre + r.s->state().vfoOffsetHz);
+        const double offset = r.s->state().vfoOffsetHz + 12500.0;
+        CHECK_EQ(r.status(cmd(FOXAPI_OP_SET_VFO_OFFSET, offset)), FOXAPI_OK);
+        expectFollowing(r, r.s->state().centreHz + offset);
+        // held, then the receiver is TUNED somewhere by the person: that centre was asked for
+        serverMoves(r, peer, kServerHz);
+        CHECK_EQ(r.status(cmd(FOXAPI_OP_SET_CENTRE, 144.0e6)), FOXAPI_OK);
+        CHECK(waitDial(r, 144.0e6 + r.s->state().vfoOffsetHz));
+        expectFollowing(r, 144.0e6 + r.s->state().vfoOffsetHz);
+    }
+    {
+        std::printf("  I: a consented remote operator's tune brings the transmitter across, as the person's does\n");
+        spy_peer::Peer peer;
+        CHECK(peer.start());
+        Rig r(false);
+        useSpyServer(r, peer);
+        r.openRadio();
+        testing::Session remote(api(), r.eng.apiHandle(), FOXAPI_SESSION_REMOTE, kAllGrants, "s3cret");
+        CHECK(remote.ok());
+        r.alsoEachPass = [&remote](int) { remote.beat(); };
+        CHECK_EQ(r.status(cmd(FOXAPI_OP_TX_REMOTE_ARM, 0, 1)), FOXAPI_OK);
+        serverMoves(r, peer, kServerHz);
+        expectHeld(r, "consented", kDialHz, kServerHz);
+        const testing::Outcome o = r.run(cmd(FOXAPI_OP_SET_FREQUENCY, kHandHz), &remote);
+        CHECK(o.landed && o.result.status == FOXAPI_OK);
+        CHECK(waitDial(r, kHandHz));
+        expectFollowing(r, kHandHz);
+        r.alsoEachPass = {};
+    }
+    {
+        std::printf("  I: moved while transmit was closed: it opens there, as after any outside tune, and the page is told who\n");
+        spy_peer::Peer peer;
+        CHECK(peer.start());
+        Rig r(false);
+        useSpyServer(r, peer);
+        serverMoves(r, peer, kServerHz);
+        CHECK(r.fact("tx.outside.hz").empty() && r.fact("tx.dial.held").empty());
+        r.openRadio();
+        r.pass(8);
+        CHECK(sameHz(g_radio->centerFrequencyHz(), kServerHz));
+        CHECK_EQ(r.fact("tx.outside.hz"), wholeHz(kServerHz));
+        CHECK_EQ(r.fact("tx.outside.by"), std::string("radio-server"));
+        CHECK(r.fact("tx.dial.held").empty());
+    }
+}
+
+// ANY SOURCE, not the SpyServer alone: the fake radio's own driver changes its centre behind the engine's back. No pass runs between the move and what follows it,
+// so these do not depend on timing.
+void testMoveBetweenAnyTwoReads() {
+    std::printf("  I: the radio moves between any two of the engine's reads of it, one read after another across several passes\n");
+    Rig r(false);
+    r.openRadio();
+    int jumped = 0, followed = 0;
+    for (int n = 0; n < 80; ++n) {
+        CHECK_EQ(r.status(cmd(FOXAPI_OP_SET_FREQUENCY, kDialHz)), FOXAPI_OK);   // the person's: whatever was held is released
+        CHECK(waitDial(r, kDialHz));
+        r.pass(4);
+        CHECK(sameHz(g_radio->centerFrequencyHz(), kDialHz));
+        g_radio->wentToServer.store(false);
+        g_jumpToHz.store(kServerHz - r.s->state().vfoOffsetHz);
+        g_jumpAfterReads.store(n);
+        for (int i = 0; i < 40 && g_jumpAfterReads.load() >= 0; ++i) { r.pass(); }
+        const bool did = g_jumpAfterReads.load() < 0;
+        g_jumpAfterReads.store(-1);
+        r.pass(6);
+        if (!did) { continue; }
+        ++jumped;
+        if (g_radio->wentToServer.load() || !sameHz(g_radio->centerFrequencyHz(), kDialHz)) {
+            if (followed++ < 6) { std::printf("    FAIL moved on read %d: the transmitter went there (now %.1f Hz)\n", n, g_radio->centerFrequencyHz()); }
+        }
+    }
+    CHECK(jumped >= 60);   // the premise: the moves really happened, at that many different reads
+    CHECK_EQ(followed, 0);
+}
+
+// A RADIO THAT ANSWERS LATE (a stream server that shows the new centre in a later packet, a driver whose call comes back first): the person's tune of it is still
+// theirs when it arrives, however many looks the engine takes in between - and what arrives instead, if it is not what was asked, is still a move.
+void testRadioThatAnswersLate() {
+    std::printf("  I: a radio that answers a tune late\n");
+    Rig r(false);
+    r.openRadio();
+    JumpyRadio* radio = dynamic_cast<JumpyRadio*>(Access::device(r.eng));
+    CHECK(radio != nullptr);
+    if (radio == nullptr) { return; }
+    const auto tuneLate = [&r](double hz) {
+        g_latePendingHz.store(0.0);
+        g_late.store(true);
+        CHECK_EQ(r.status(cmd(FOXAPI_OP_SET_FREQUENCY, hz)), FOXAPI_OK);
+        for (int i = 0; i < 300 && g_latePendingHz.load() == 0.0; ++i) { r.pass(); }
+        CHECK(g_latePendingHz.load() != 0.0);   // (the premise: the radio has the tune and has not moved)
+        r.pass(20);                             // many looks while it is still where it was
+        g_late.store(false);
+    };
+    tuneLate(kHandHz);
+    CHECK(sameHz(g_radio->centerFrequencyHz(), kDialHz));
+    CHECK(r.fact("tx.dial.held").empty());
+    radio->land(g_latePendingHz.load());
+    CHECK(waitDial(r, kHandHz));
+    expectFollowing(r, kHandHz);
+    tuneLate(kHandHz + 0.2e6);   // ...and it lands on its own tuning step
+    radio->land(g_latePendingHz.load() + 250.0);
+    CHECK(waitDial(r, kHandHz + 0.2e6 + 250.0));
+    expectFollowing(r, kHandHz + 0.2e6 + 250.0);
+    radio->land(radio->centerFrequencyHz() + 3000.0);   // a second move, nothing asked: the answer to the tune has been had
+    r.pass(20);
+    expectHeld(r, "a second move after a late answer", kHandHz + 0.2e6 + 250.0, r.dial());
+    personTunes(r, kHandHz);
+    tuneLate(kHandHz + 0.4e6);   // what arrives is nowhere near what was asked
+    radio->land(kServerHz - r.s->state().vfoOffsetHz);
+    CHECK(waitDial(r, kServerHz));
+    r.pass(20);
+    expectHeld(r, "a late radio that arrived somewhere else", kHandHz, kServerHz);
+    tuneLate(kHandHz + 0.6e6);   // THE PERSON TUNES IT WHILE HELD: nothing is followed until it answers, and then their frequency is
+    expectHeld(r, "a late radio not yet answered", kHandHz, r.dial());
+    radio->land(g_latePendingHz.load());
+    CHECK(waitDial(r, kHandHz + 0.6e6));
+    expectFollowing(r, kHandHz + 0.6e6);
+    personTunes(r, kHandHz);
+}
+
+// OPENING A RADIO CLOSES THE ONE THAT IS OPEN FIRST, and the built-in generator stands in until the new one answers. The person chose the new radio, not the
+// generator: the transmitter goes to neither the stand-in nor, if the open fails, anywhere at all.
+void testSwitchingRadios() {
+    {
+        std::printf("  I: the person changes radio with transmit open: theirs is followed, the generator standing in meanwhile is not\n");
+        spy_peer::Peer peer;
+        CHECK(peer.start());
+        Rig r(false);
+        r.openRadio();
+        g_radio->wentToGenerator.store(false);
+        const std::string id = peer.sourceId();
+        CHECK_EQ(r.status(cmd(FOXAPI_OP_SELECT_SOURCE, 0, 0, id.c_str())), FOXAPI_OK);
+        for (int i = 0; i < 900 && Access::sourceKind(r.eng) != "spyserver"; ++i) { r.pass(); }
+        CHECK_EQ(Access::sourceKind(r.eng), std::string("spyserver"));
+        r.pass(30);
+        CHECK(!g_radio->wentToGenerator.load());
+        expectFollowing(r, r.dial());
+        personTunes(r, kHandHz);
+    }
+    {
+        std::printf("  I: the person chooses a radio that does not open: the transmitter stays where it was\n");
+        Rig r(false);
+        r.openRadio();
+        g_radio->wentToGenerator.store(false);
+        (void)r.run(cmd(FOXAPI_OP_SELECT_SOURCE, 0, 0, "open-spyserver:spyserver=127.0.0.1:9,timeout=500"));   // nothing listens on port 9 here
+        for (int i = 0; i < 900 && (Access::opening(r.eng) || Access::sourceKind(r.eng) != "siggen"); ++i) { r.pass(); }
+        r.pass(60);
+        CHECK_EQ(Access::sourceKind(r.eng), std::string("siggen"));
+        CHECK(!sameHz(r.dial(), kDialHz));   // (the premise: the generator is what is left receiving)
+        CHECK(!g_radio->wentToGenerator.load());
+        expectHeld(r, "a radio that did not open", kDialHz, r.dial());
+        // ...and the choice ended with the open: a source swapped in afterwards with no command is nobody's choice
+        Access::dropToGenerator(r.eng);
+        r.pass(10);
+        expectHeld(r, "swapped after a radio that did not open", kDialHz, r.dial());
+        CHECK(!g_radio->wentToGenerator.load());
+        personTunes(r, kHandHz);
+    }
+}
+
+void testAnyDriverMove() {
+    {
+        std::printf("  I: a driver that moves its own centre, and a nudge in the very same pass\n");
+        Rig r(false);
+        r.openRadio();
+        CHECK(Access::device(r.eng)->setCenterFrequencyHz(kServerHz - r.s->state().vfoOffsetHz));
+        CHECK_EQ(r.status(cmd(FOXAPI_OP_SET_VFO_OFFSET, r.s->state().vfoOffsetHz + 1000.0)), FOXAPI_OK);
+        r.pass(10);
+        CHECK(sameHz(g_radio->centerFrequencyHz(), kDialHz));
+        CHECK_EQ(r.fact("tx.dial.held"), wholeHz(kDialHz));
+        personTunes(r, kHandHz);
+    }
+    {
+        std::printf("  I: the person's own frequency in the very pass of a move is theirs at once\n");
+        Rig r(false);
+        r.openRadio();
+        CHECK(Access::device(r.eng)->setCenterFrequencyHz(kServerHz - r.s->state().vfoOffsetHz));
+        personTunes(r, kHandHz);   // no pass has seen the move yet
+    }
+    {
+        std::printf("  I: one of the engine's own jobs writing back the centre it read does not make it asked for\n");
+        Rig r(false);
+        r.openRadio();
+        CHECK(Access::device(r.eng)->setCenterFrequencyHz(kServerHz - r.s->state().vfoOffsetHz));
+        Access::rewriteCentre(r.eng);   // before any pass has seen the move
+        r.pass(10);
+        expectHeld(r, "written back before a pass", kDialHz, kServerHz);
+        Access::rewriteCentre(r.eng);   // and after
+        r.pass(10);
+        expectHeld(r, "written back after a pass", kDialHz, kServerHz);
+        personTunes(r, kHandHz);
+    }
+    {
+        std::printf("  I: a receive source swapped with no command is a move too; the person choosing one is not\n");
+        spy_peer::Peer peer;
+        CHECK(peer.start());
+        Rig r(false);
+        r.openRadio();
+        Access::dropToGenerator(r.eng);
+        r.pass(10);
+        CHECK(!sameHz(r.dial(), kDialHz));   // (the premise: the generator is somewhere else)
+        expectHeld(r, "swapped", kDialHz, r.dial());
+        // the person chooses the SpyServer while transmit is open: its frequency is theirs, and followed
+        const std::string id = peer.sourceId();
+        CHECK_EQ(r.status(cmd(FOXAPI_OP_SELECT_SOURCE, 0, 0, id.c_str())), FOXAPI_OK);
+        for (int i = 0; i < 900 && Access::sourceKind(r.eng) != "spyserver"; ++i) { r.pass(); }
+        CHECK_EQ(Access::sourceKind(r.eng), std::string("spyserver"));
+        r.pass(20);
+        expectFollowing(r, r.dial());
+    }
+}
+
 // ---- G: THE LIST OF ROUTES, PINNED ----------------------------------------------------------------------------------------------------------
 // Every route by which a change can reach a radio without a click at the window, as the source has them today. A new caller of the engine's command path, a new
 // engine-side session, a new inbound socket or pipe, a new reader of the plugins' requests, or a new command in a server's profile FAILS HERE until somebody
@@ -769,6 +1383,24 @@ const Pinned kPluginQueues[] = {
     {"engine/engine_wire_c.cpp", 1, "a plugin's recorder requests: a recording changes no radio"},
 };
 
+// THE TRANSMIT FREQUENCY is worked out from the receive dial in these places alone, each by the dial the transmitter may follow (Engine::TxDial, section I). A
+// receive source that moves its own centre needs no entry to be held, whatever it is.
+const Pinned kTransmitFrequency[] = {
+    {"core/tx_frequency.hpp", 1, "the function itself"},
+    {"engine/engine.cpp", 3, "the follow, the figure the pages letter and the naming"},
+};
+// Route 14, THE RECEIVER'S OWN SERVER: where a driver takes a centre the other end sent, with no tune of ours. Read from the drivers on 2026-12-01.
+struct OwnMove {
+    const char* file;
+    const char* needle;
+    int count;
+};
+const OwnMove kOwnMoves[] = {
+    {"source/spyserver_source.cpp", "syncIqCenter.store(", 2},   // the synchronisation message, and our own tune
+    {"source/aaronia_source.cpp", "center.store(", 1},          // every stream packet that carries a frequency
+    {"source/sdrconnect_source.cpp", "props[e.property] =", 1},   // every property SDRconnect pushes, the centre among them
+};
+
 // The file's text with // comments dropped, so a comment that names a call is not counted as one.
 std::string codeOf(const fs::path& p) {
     std::ifstream f(p, std::ios::binary);
@@ -819,6 +1451,20 @@ void testRouteListPinned() {
     pinCalls("an engine-side session", kSessionOpeners, {"openInternalSession("}, false);
     pinCalls("an inbound socket or pipe", kListeners, {"listenTcp(", "::listen(", "::bind(", "bind_to_port(", "recvfrom(", "CreateNamedPipeW(", "tcpListen(", "udpBind(", "udpOpen("}, true);
     pinCalls("a reader of the plugins' requests", kPluginQueues, {"takeControls(", "takeCentreRetunes(", "takeRecorderRequests("}, false);
+    pinCalls("a transmit frequency worked out from the receive dial", kTransmitFrequency, {"txFrequencyHz("}, true);
+    for (const OwnMove& m : kOwnMoves) {
+        const std::string text = codeOf(fs::path(CASCADE_SOURCE_ROOT) / "src" / m.file);
+        int n = 0;
+        for (std::size_t at = text.find(m.needle); at != std::string::npos; at = text.find(m.needle, at + 1)) { ++n; }
+        if (n != m.count) { std::printf("    FAIL a driver's own move: src/%s has %d of '%s', the list says %d\n", m.file, n, m.needle, m.count); }
+        CHECK_EQ(n, m.count);
+    }
+    // Every tune of the receiver goes through the view that remembers what was asked: none goes round it
+    {
+        const std::string engine = codeOf(fs::path(CASCADE_SOURCE_ROOT) / "src" / "engine" / "engine.cpp");
+        CHECK(engine.find("rawSource().setCenterFrequencyHz") == std::string::npos);
+        CHECK(engine.find("txFrequencyHz(transmitSplit_, transmitSplitHz_, std::max(0.0, currentAbsoluteHz()))") == std::string::npos);
+    }
     // The servers' own sessions: what each can say at all, and how much of it is held while transmit is open. The sweep submits every held one.
     using cascade::engine::InternalKind;
     struct Profile {
@@ -854,7 +1500,7 @@ void testRouteListPinned() {
 
 }  // namespace
 
-// With no argument every section runs (what ctest does). An argument names sections by their letters, "A" to "G", for a run of those alone (e.g. "DF").
+// With no argument every section runs (what ctest does). An argument names sections by their letters, "A" to "I", for a run of those alone (e.g. "DF"). "W": section I's radio changes alone; "L": its late radio alone.
 int main(int argc, char** argv) {
     engine_api_test::hermetic("remote_tx");
     engine_api_test::setEnv("FOXSDR_REGIONAL_CATALOGUE_URL", "http://127.0.0.1:9/regional");   // (and the store's regional list: nothing leaves this computer)
@@ -880,5 +1526,16 @@ int main(int argc, char** argv) {
     if (wanted('D')) { testConsentedUnchanged(); }
     if (wanted('F')) { testFailClosed(); }
     if (wanted('H')) { testOutsideScanEndsAtArm(); }
+    if (only == "W") { testSwitchingRadios(); }
+    if (only == "L") { testRadioThatAnswersLate(); }
+    if (wanted('I')) {
+        testServerMovesInEveryState();
+        testServerMoveControls();
+        testAnyDriverMove();
+        testMoveBetweenAnyTwoReads();
+        testSwitchingRadios();
+        testRadioThatAnswersLate();
+        testWhatCountsAsAsked();
+    }
     return check::finish("test_engine_api_remote_tx");
 }

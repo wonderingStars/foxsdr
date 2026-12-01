@@ -978,6 +978,41 @@ private:
     double outsideTxHz_ = 0.0;        // the same when another outside program set it; else 0
     std::string outsideTxBy_;         // which, while outsideTxHz_ is not 0
     void pollAssistantTxNote();
+    // THE TRANSMITTER FOLLOWS ONLY A DIAL THAT WAS ASKED FOR (lane E20B). The receive dial also moves with no command at all - the receiver's own server or
+    // driver moves it (a SpyServer's synchronisation message), or another radio takes the receiver's place by itself. While transmit is open (armed, keyed or a
+    // page, radio or consent open: core::txProgramOpen) the transmitter then STAYS on the last dial that was asked for. It follows again when the dial comes
+    // back to it, when the radio comes back to what had been asked of it, or when the person at the window (or the transmit operator) tunes: a tune that sets
+    // the centre, or one that names the frequency. A nudge relative to where the radio went does not count. Closed, wherever the radio is counts, and the
+    // page is told if transmit opens soon after (who = "radio-server"). Watched every pass and before such a command; kept for the followed radio.
+    struct TxDial {
+        bool seen = false;
+        std::size_t slot = 0;
+        std::uint64_t binds = 0;
+        double goodHz = 0.0;       // the receive dial the transmitter follows: the last one that was asked for
+        double movedHz = 0.0;      // while held: where the receiver is instead
+        bool held = false;
+        bool askedKnown = false;
+        double askedRadioHz = 0.0;   // while held: what the radio had been asked for when it went
+        bool commandPending = false;   // a tune of the person's or the operator's since the hold began, not yet judged
+        std::uint64_t setsAtCommand = 0;
+        double commandHz = -1.0;       // the frequency it named; < 0 = it named none
+        std::int64_t pickedAtMs = 0;   // they chose a receive radio: the one that appears when its open is over is theirs
+        bool choosing = false;         // that command is running now: nothing is judged half way through it
+    };
+    TxDial txDial_;
+    static constexpr std::int64_t kTxDialPickFreshMs = 120000;   // (an open may take this long)
+    void watchTransmitDial();
+    void releaseTransmitDial(double dialHz, const cascade::source::ConverterView::CentreLook& look);   // follow it; under the followed radio's scope
+    double transmitDialHz();                   // the receive dial the transmitter goes by; under the followed radio's scope
+    bool sourceOpenPending();                  // a receive source is still opening for the radio in scope
+    struct TxDialCommand {
+        bool pick = false;
+        std::int64_t pickedWas = 0;
+        std::uint64_t sets = 0;
+    };
+    // Round every command of the person at the window or the transmit operator, on the thread that applies it.
+    TxDialCommand transmitDialBeforeCommand(const FoxCommand& c);
+    void transmitDialAfterCommand(const FoxCommand& c, std::uint32_t radio, const TxDialCommand& before, bool applied);
     // Moves decoded lines out of the runner into decoderLog_. Called from
     // drawUi unconditionally, because the runner's buffer is bounded and
     // draining only when the panel is visible would drop output silently.

@@ -87,6 +87,22 @@ implementation.
   would go on moving the dial with nothing further to refuse, so it is stopped
   when transmit opens (unless its starter is that transmit operator). A scan you
   start yourself is left alone.
+- **A receiver that moves by itself does not move the transmitter.** Some
+  receivers change frequency with nothing asked of FoxSDR: a SpyServer's, an
+  Aaronia server's or SDRconnect's frequency can be changed at the other end,
+  and a radio can drop out and be replaced by another source. While anything of
+  transmit is open (the same states as above), the transmitter (SPLIT off) goes
+  only by a receive frequency that was asked for. If the receiver goes somewhere
+  else by itself, the transmitter stays where it was, switching SPLIT on starts
+  from there, and the TRANSMIT page shows both figures ("The receiver moved on
+  its own to ... MHz. Transmit stays on ... MHz."). The key works as before, on
+  the frequency shown. It follows the receiver again when the receiver comes
+  back, or when you (or your own consented remote) type a frequency, click a
+  bookmark that retunes the radio, or tune the radio's centre. A step or a nudge
+  of the VFO does not count, because it is measured from where the receiver went.
+  Choosing a radio or source yourself is yours, and is followed. While transmit is
+  closed the receiver's own move counts like any other tune, and is named as "the
+  receiver's own server or driver" if transmit opens within a minute.
 - **A frequency an outside program set shortly before transmit opened is named.**
   While all of that is closed they may tune, and the transmitter (SPLIT off)
   follows the dial, so: if one of them tuned in the minute before the TRANSMIT

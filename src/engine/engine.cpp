@@ -5666,7 +5666,7 @@ void Engine::fillPublishedState(cascade::core::PublishedState& ps, const std::st
     // must not lie about. (docs/api-0.3-additions.md 8.1; docs/engine-stage4.md 6.31.)
     r.txFrequencyHz = transmitter_.frequencyHeld() && transmitter_.haveSink()
                           ? transmitter_.frequencyHz()
-                          : cascade::gui::txFrequencyHz(transmitSplit_, transmitSplitHz_, std::max(0.0, currentAbsoluteHz()));
+                          : cascade::gui::txFrequencyHz(transmitSplit_, transmitSplitHz_, std::max(0.0, txDial_.held ? txDial_.goodHz : transmitDialHz()));
     // THE SETTING, which is the board's readback once one is open
     // (TX_SET_POWER reads it back) - never the 0 dB (full power) a closed
     // transmitter's sink-less powerDb() answers.
@@ -6549,6 +6549,9 @@ void Engine::finishTransmitOpen(TransmitOpenResult r, const std::string& args) {
     followTransmitFrequency();
 }
 
+// (a radio that answers in whole hertz is on the frequency)
+static constexpr double kSameDialHz = 1.0;
+
 void Engine::closeTransmitRadio() {
     // setSink(nullptr) stops and destroys whatever is there, which silences
     // it: the driver's stop() and its destructor both do, and Transmitter
@@ -6560,11 +6563,12 @@ void Engine::closeTransmitRadio() {
 }
 
 void Engine::followTransmitFrequency() {
+    watchTransmitDial();   // (lane E20B: radio open or not - what one opens on is decided here too)
     if (!transmitter_.haveSink()) { return; }
     // THE RADIO THE TRANSMITTER FOLLOWS (stage 6): the Pluto's radio, else the first (transmitRadioSlot).
     const SlotScope followed(this, transmitRadioSlot());
     const double want = cascade::gui::txFrequencyHz(transmitSplit_, transmitSplitHz_,
-                                                    std::max(0.0, currentAbsoluteHz()));
+                                                    std::max(0.0, transmitDialHz()));
     // SAID EVERY PASS, WRITTEN ONLY WHEN IT HAS MOVED. This runs every frame and a Pluto's retune is a WRITE on a socket; writing the same number a
     // thousand times a second would saturate the control connection and leave nothing for the controls a hand is actually operating - and retuneHz() writes
     // nothing for a radio already there. It is told what is wanted every time all the same (lane E14, 2026-11-30): key-down is judged
@@ -6627,6 +6631,113 @@ void Engine::noteOutsideCommand(const FoxCommand& c, std::uint32_t radio, const 
     noteOutsideTune(radio, hz, who);
 }
 
+// --- the dial the transmitter may follow (lane E20B; engine.hpp TxDial) ------------------------------------------------------------
+
+void Engine::releaseTransmitDial(double dialHz, const cascade::source::ConverterView::CentreLook& look) {
+    txDial_.held = false;
+    txDial_.commandPending = false;
+    txDial_.goodHz = dialHz;
+    // Only a radio somewhere nobody asked for needs to be told that it counts now. One that is on what was asked is left alone: accepting its reading would
+    // forget a tune it has not answered yet.
+    if (!look.onAsked) { rx().pipeline_.receiveView().acceptCentre(look.radioHz); }
+}
+
+// THE FIGURE THE WATCH JUDGED, never a second read of the radio: a server's message can arrive between the two.
+double Engine::transmitDialHz() { return txDial_.seen && scopedSlot() == txDial_.slot ? txDial_.goodHz : currentAbsoluteHz(); }
+
+void Engine::watchTransmitDial() {
+    if (api_ == nullptr || txDial_.choosing) { return; }
+    const std::size_t slot = transmitRadioSlot();
+    const SlotScope followed(this, slot);
+    cascade::source::ConverterView& view = rx().pipeline_.receiveView();
+    TxDial& d = txDial_;
+    const cascade::source::ConverterView::CentreLook look = view.lookAtCentre();   // ONE look: everything below goes by it
+    const bool onAsked = look.onAsked;
+    double wentFromHz = 0.0;
+    const bool strayed = view.takeStray(wentFromHz) || !onAsked;
+    const double dial = std::max(0.0, look.airHz + rx().pipeline_.vfoOffsetHz());
+    const bool first = !d.seen;
+    const bool newRadio = d.seen && (slot != d.slot || view.binds() != d.binds);
+    d.seen = true;
+    d.slot = slot;
+    d.binds = view.binds();
+    // THE RADIO THEY CHOSE is the one in place when its open is over. Opening one closes the old one first, and the built-in generator stands in until the new
+    // one answers: nobody chose that, so while the open is pending the choice is kept and the stand-in is a move like any other. An open that is over and
+    // brought nothing new (it failed) ends the choice.
+    bool picked = false;
+    if (d.pickedAtMs != 0) {
+        const bool fresh = static_cast<std::int64_t>(steadyNowMs()) - d.pickedAtMs <= kTxDialPickFreshMs;
+        const bool opening = sourceOpenPending();
+        picked = fresh && newRadio && !opening;
+        if (picked || !fresh || (!newRadio && !opening)) { d.pickedAtMs = 0; }
+    }
+    if (!cascade::core::txProgramOpen(txProgramState())) {
+        // Transmit closed: wherever the radio is counts, as after any outside tune - and a move nobody asked for is remembered, so the page can name it.
+        if (!first && !newRadio && strayed && std::fabs(dial - d.goodHz) >= kSameDialHz) { noteOutsideTune(static_cast<std::uint32_t>(slot + 1u), dial, "radio-server"); }
+        releaseTransmitDial(dial, look);
+        return;
+    }
+    if (first || picked) {
+        releaseTransmitDial(dial, look);
+        return;
+    }
+    if (!d.held) {
+        if ((!newRadio && !strayed) || std::fabs(dial - d.goodHz) < kSameDialHz) {
+            releaseTransmitDial(dial, look);   // asked for, or no move at all
+            return;
+        }
+        d.held = true;
+        d.commandPending = false;
+        d.askedKnown = !newRadio;
+        d.askedRadioHz = wentFromHz;
+        cascade::core::diagLogf("transmit: the receiver's frequency moved with no command, so the transmitter was not moved");
+    } else if (newRadio) {
+        d.askedKnown = false;
+        d.commandPending = false;
+    }
+    d.movedHz = dial;
+    // WHAT ENDS A HOLD: the dial back where the transmitter is; the radio back on what had been asked of it; or a tune of the person's that either set the
+    // centre (the radio is on what it asked) or named the frequency the dial is now on. A paced retune is judged when it has landed.
+    if (std::fabs(dial - d.goodHz) < kSameDialHz || (d.askedKnown && view.sameCentre(look.radioHz, d.askedRadioHz))) {
+        releaseTransmitDial(dial, look);
+        return;
+    }
+    if (d.commandPending && !rx().retuneCoalescer_.pendingHz() && !view.awaitingAnswer()) {
+        d.commandPending = false;
+        if ((view.centreSets() != d.setsAtCommand && onAsked) || (d.commandHz >= 0.0 && std::fabs(dial - d.commandHz) < kSameDialHz)) { releaseTransmitDial(dial, look); }
+    }
+}
+
+Engine::TxDialCommand Engine::transmitDialBeforeCommand(const FoxCommand& c) {
+    watchTransmitDial();   // a move that came before this command is seen before it
+    TxDialCommand t;
+    t.pickedWas = txDial_.pickedAtMs;
+    {
+        const SlotScope followed(this, transmitRadioSlot());
+        t.sets = rx().pipeline_.receiveView().centreSets();
+    }
+    t.pick = c.op == FOXAPI_OP_SELECT_SOURCE || c.op == FOXAPI_OP_RADIO_ADD || c.op == FOXAPI_OP_RADIO_REMOVE || c.op == FOXAPP_OP_RECORDINGS_OPEN ||
+             c.op == FOXAPP_OP_RADIO_HANDOFF;
+    txDial_.choosing = t.pick;
+    return t;
+}
+
+void Engine::transmitDialAfterCommand(const FoxCommand& c, std::uint32_t radio, const TxDialCommand& before, bool applied) {
+    if (before.pick) {
+        txDial_.choosing = false;
+        txDial_.pickedAtMs = applied ? static_cast<std::int64_t>(steadyNowMs()) : before.pickedWas;
+    }
+    if (!applied) { return; }
+    // (a step or a nudge is measured from where the radio went by itself, so it is no request for a frequency there)
+    const bool relative = c.op == FOXAPI_OP_STEP_TUNE || c.op == FOXAPI_OP_SET_VFO_OFFSET || c.op == FOXAPP_OP_SET_VFO_OFFSET_FREE;
+    if (txDial_.held && !relative && isTuningCommandOfLock(c) && static_cast<std::size_t>(radio) == txDial_.slot + 1u) {
+        txDial_.commandPending = true;
+        txDial_.setsAtCommand = before.sets;
+        txDial_.commandHz = (c.op == FOXAPI_OP_SET_FREQUENCY || c.op == FOXAPP_OP_VFO_TO_ABSOLUTE) ? c.num[0] : -1.0;
+    }
+    watchTransmitDial();
+}
+
 // How close the transmit frequency must be to what was asked for to be called that asker's figure: a radio may settle a little way off a request. Any tuning
 // command from anyone else takes the name away whatever the distance (applyCommand).
 static constexpr double kOutsideSameHz = 1000.0;
@@ -6651,7 +6762,7 @@ void Engine::pollAssistantTxNote() {
         const std::size_t slot = transmitRadioSlot();
         if (assistantTune_.radio == static_cast<std::uint32_t>(slot + 1u)) {
             const SlotScope followed(this, slot);
-            const double want = cascade::gui::txFrequencyHz(transmitSplit_, transmitSplitHz_, std::max(0.0, currentAbsoluteHz()));
+            const double want = cascade::gui::txFrequencyHz(transmitSplit_, transmitSplitHz_, std::max(0.0, transmitDialHz()));
             if (std::fabs(want - assistantTune_.hz) < kOutsideSameHz) { named = want; }
         }
     }
@@ -8207,9 +8318,12 @@ void Engine::drainLocalCommands() {
             const std::uint64_t gen = (t >= 1u && t != FOXAPI_TARGET_ALL_RADIOS && receiverLive(t)) ? receiverSourceGen(t) : receivers_[0]->sourceGen_.load();
             if (lc.sourceGen != gen && isDeviceScoped(lc.q.c.op)) { continue; }
         }
+        const TxDialCommand dial = transmitDialBeforeCommand(lc.q.c);   // (lane E20B: the window's own queue is the person's hand)
         commandFromWindow_ = true;
-        (void)applyCommand(lc.q.c, lc.q.longText);
+        const FoxCommandResult done = applyCommand(lc.q.c, lc.q.longText);
         commandFromWindow_ = false;
+        transmitDialAfterCommand(lc.q.c, lc.q.c.target >= 1u && lc.q.c.target != FOXAPI_TARGET_ALL_RADIOS ? lc.q.c.target : 1u, dial,
+                                 done.status == FOXAPI_OK || done.status == FOXAPI_NO_CHANGE);
     }
 }
 
@@ -10099,7 +10213,9 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             // Going INTO split starts from the frequency the command carries
             // (the page sends the receiver's dial), so the first thing that
             // happens is never a jump; coming out follows the receiver again.
-            if (transmitSplit_) { transmitSplitHz_ = c.num[0]; }
+            // (While the transmitter is held the page's "receiver's dial" is somewhere the radio went by itself, this move or an earlier one: SPLIT starts where the
+            // transmitter is instead.)
+            if (transmitSplit_) { transmitSplitHz_ = txDial_.held ? txDial_.goodHz : c.num[0]; }
             followTransmitFrequency();
             return res;
         case FOXAPI_OP_TX_SET_POWER:

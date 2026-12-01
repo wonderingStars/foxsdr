@@ -1599,6 +1599,14 @@ would otherwise go on moving the dial (a scan by your own consented remote goes 
 Timed recordings, macros, your own scan, radio-follows-radio links and a USB or MIDI knob are your own instructions to
 FoxSDR rather than outside programs, and are not held back by this rule.
 
+**A receiver that moves by itself.** With a network receiver (a SpyServer, an Aaronia server, SDRconnect) the frequency
+can change at the other end with nothing asked of FoxSDR. While transmit is open, as above, the transmitter does not go
+with it: with SPLIT off it stays on the last frequency that was asked for, and the TRANSMIT page says where the receiver
+went and where transmit stayed. Type a frequency (or tune the radio's centre) to bring it across; a step or a nudge of
+the VFO does not. It also comes back by itself if the receiver returns. The same applies if the receive radio is
+replaced without you choosing it, for example after a dropped connection. If you use SPLIT, your transmit frequency was
+never following the receiver and nothing changes.
+
 **A KiwiSDR as a radio.** The engine can open a KiwiSDR receiver over the network as audio only, but no control in the
 window offers it, so it is not described further here.
 

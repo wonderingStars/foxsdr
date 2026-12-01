@@ -156,6 +156,9 @@ Reading readTransmit(TableReader& t, const FoxReceiverState& st) {
         const std::string other = factOf(t, "fact.tx.outside.hz");   // (lane E20B)
         r.outside_hz = other.empty() ? 0.0 : std::atof(other.c_str());
         r.outside_by = factOf(t, "fact.tx.outside.by");
+        const std::string stayed = factOf(t, "fact.tx.dial.held"), went = factOf(t, "fact.tx.dial.moved");
+        r.dial_held_hz = stayed.empty() ? 0.0 : std::atof(stayed.c_str());
+        r.dial_moved_hz = went.empty() ? 0.0 : std::atof(went.c_str());
     }
     r.args = factOf(t, "fact.transmit.args");
     r.transmit_error = factOf(t, "fact.status.transmitError");
@@ -217,7 +220,7 @@ Model TransmitPage::model() const {
     m.split = r.split;
     m.frequency_enabled = r.have && r.split;
     m.split_enabled = r.have;
-    if (!r.split) { m.following_note = tr("following the receiver"); }
+    if (!r.split && !(r.dial_held_hz > 0.0)) { m.following_note = tr("following the receiver"); }   // (held: it is not, and the line below says so)
     // WHERE THE FIGURE CAME FROM (lanes E20, E20B): the engine says when the AI assistant, or another outside program, set it in the minute before transmit
     // opened. With no radio there is nothing it will transmit on, so nothing is said.
     const bool assistantSet = r.have && r.assistant_hz > 0.0;
@@ -225,10 +228,18 @@ Model TransmitPage::model() const {
     // Who, in the page's words: the programs' own names (CAT, TCI, WebSocket, rtl_tcp) are not translated.
     std::string outsideName = r.outside_by;
     if (r.outside_by == "web") { outsideName = tr("the web remote"); }
+    else if (r.outside_by == "radio-server") { outsideName = tr("the receiver's own server or driver"); }
     else if (r.outside_by == "remote") { outsideName = tr("a remote session"); }
     else if (r.outside_by.rfind("plugin:", 0) == 0) { cascade::core::formatUtf8(outsideName, tr("the plugin %s"), r.outside_by.c_str() + 7); }
     if (assistantSet) { m.assistant_line = tr("This transmit frequency was set by the AI assistant. Check it before you transmit."); }
     if (outsideSet) { cascade::core::formatUtf8(m.assistant_line, tr("This transmit frequency was set by another program: %s. Check it before you transmit."), outsideName.c_str()); }
+    // THE RECEIVER MOVED BY ITSELF AND THE TRANSMITTER STAYED (lane E20B): said with both figures, because the dial no longer shows where it will transmit.
+    if (r.dial_held_hz > 0.0) {
+        char moved[32], stayed[32];
+        std::snprintf(moved, sizeof(moved), "%.6f", r.dial_moved_hz / 1.0e6);
+        std::snprintf(stayed, sizeof(stayed), "%.6f", r.dial_held_hz / 1.0e6);
+        cascade::core::formatUtf8(m.assistant_line, tr("The receiver moved on its own to %s MHz. Transmit stays on %s MHz. Type a frequency to move it."), moved, stayed);
+    }
     m.mode = r.mode;
     m.modes_enabled = r.have;
     // the power

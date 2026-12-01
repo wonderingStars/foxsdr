@@ -122,6 +122,8 @@ public:
         return helloVersion_;
     }
     std::atomic<int> hellos{0};
+    // >= 0: send, UNASKED, a synchronisation message with this I/Q centre (what a server does when its radio moves for somebody else; tests/spy_peer.cpp)
+    std::atomic<long long> pushCentreHz{-1};
 
 private:
     std::vector<std::uint8_t> info() const {
@@ -212,6 +214,10 @@ private:
         std::vector<std::uint8_t> in;
         int streamed = 0;
         while (run.load()) {
+            if (const long long moved = pushCentreHz.exchange(-1); moved >= 0) {
+                center_ = static_cast<std::uint32_t>(moved);
+                sendMsg(c, sp::kMsgClientSync, sp::kStreamStatus, syncBody());
+            }
             if (pollRead(c, streaming_ ? 1 : 20)) {
                 std::uint8_t tmp[512];
                 const int r = ::recv(c, reinterpret_cast<char*>(tmp), sizeof tmp, 0);

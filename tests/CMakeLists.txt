@@ -724,6 +724,10 @@ foreach(src ${CASCADE_TESTS})
     if(name STREQUAL "test_engine_api_mcp_tx")
         set_tests_properties(${name} PROPERTIES TIMEOUT 300)
     endif()
+    # The receiver's own server moving the receiver is one of the routes both sweeps hold: the SpyServer stand-in, as a peer (tests/spy_peer.cpp).
+    if(name STREQUAL "test_engine_api_remote_tx" OR name STREQUAL "test_engine_api_txplugin")
+        target_sources(${name} PRIVATE spy_peer.cpp)
+    endif()
     if(name STREQUAL "test_engine_api_remote_tx")
         # section G reads the source tree: the pinned list of routes that reach a radio without a click at the window
         target_compile_definitions(${name} PRIVATE CASCADE_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")

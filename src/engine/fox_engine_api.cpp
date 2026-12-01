@@ -2361,9 +2361,15 @@ void ApiHostImpl::apply(const Pending& p) {
     engine_.commandFromRemote_ = (p.sessionFlags & FOXAPI_SESSION_REMOTE) != 0u;
     // THE RADIO A COMMAND THAT NAMES NONE MEANS is the sending session's focus, resolved at the submit (p.radio; the first radio for a target of ALL).
     engine_.commandFocus_ = p.radio == FOXAPI_TARGET_ALL_RADIOS ? 1u : p.radio;
+    // THE PERSON AT THE WINDOW AND THE TRANSMIT OPERATOR are the ones whose tunes can bring a held transmitter across (lane E20B, Engine::TxDial).
+    const bool byHand = !outside || transmitOperator(p.internal, p.grants, p.sessionId);
+    const Engine::TxDialCommand dial = byHand ? engine_.transmitDialBeforeCommand(c) : Engine::TxDialCommand{};
     const FoxCommandResult applied = engine_.applyCommand(c, p.longText);
     engine_.commandFocus_ = 1u;
     engine_.commandFromRemote_ = false;
+    if (byHand) {
+        engine_.transmitDialAfterCommand(c, p.radio == FOXAPI_TARGET_ALL_RADIOS ? 1u : p.radio, dial, applied.status == FOXAPI_OK || applied.status == FOXAPI_NO_CHANGE);
+    }
     // A FREQUENCY AN OUTSIDE PROGRAM SET is remembered, so the TRANSMIT page can name it if transmit opens soon after (lane E20B).
     if (outside && (applied.status == FOXAPI_OK || applied.status == FOXAPI_NO_CHANGE)) {
         const char* who = p.internal == InternalKind::Cat ? "CAT" : p.internal == InternalKind::Tci ? "TCI" : p.internal == InternalKind::None ? "remote" : "web";

@@ -489,6 +489,8 @@ public:
     // or reads goes through here, which is what makes it the one translation
     // layer; the radio's own figure is rawSource()'s.
     cascade::source::IqSource& activeSource();
+    // The same view by its own type: the engine asks it whether the radio is still where it was asked to be (lane E20B).
+    cascade::source::ConverterView& receiveView() { return airView_; }
     const char* activeSourceName();
 
     // The source itself, speaking the RADIO's frequency. For the few readers
