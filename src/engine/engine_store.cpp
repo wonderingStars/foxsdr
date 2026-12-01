@@ -34,6 +34,7 @@
 #include <iterator>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "core/config.hpp"
@@ -873,7 +874,7 @@ void Engine::removeOrphanedPlugin(const std::string& fileName) {
 // THE TABLES (API 0.3 8.9, stub campaign B3: docs/api-0.3-additions.md 9.4)
 // ===========================================================================
 
-void Engine::buildApiListsStore(ApiListBlock& b) {
+void Engine::buildApiListsStore(ApiListBlock& b, const InstallView& installed) {
     auto fact = [&b](const std::string& key, std::string value, bool localOnly = false) {
         b.facts[key] = ApiListBlock::Fact{std::move(value), localOnly};
     };
@@ -910,13 +911,13 @@ void Engine::buildApiListsStore(ApiListBlock& b) {
         // HOW IT STANDS AGAINST WHAT IS INSTALLED, by id, source and version (PluginRepo::installStateFor): none, installed, update (the catalogue's
         // is newer than the newest installed), newer (an installed copy is newer than the catalogue's); the newest installed version; and the
         // module file of that copy (which joins the entry to PLUGINS: the file the entry itself would write is not on disk for an update).
-        const core::InstallState st = pluginInstallState(e);
+        const core::InstallState st = pluginInstallState(e, installed);
         fact(k + "installState", st.kind == core::InstallStateKind::Installed        ? "installed"
                                  : st.kind == core::InstallStateKind::UpdateAvailable ? "update"
                                  : st.kind == core::InstallStateKind::NewerInstalled  ? "newer"
                                                                                       : "none");
         fact(k + "installedVersion", st.installedVersion);
-        fact(k + "installedFile", installedModuleFile(e));
+        fact(k + "installedFile", installedModuleFile(e, installed));
     }
     // --- the pictures themselves
     for (const auto& [sha, st] : pictures_) {
@@ -998,6 +999,10 @@ void Engine::buildApiListsStore(ApiListBlock& b) {
     //                                   window's identity carries (a plugin that is ASLEEP has no instance to read it from, and its rail row
     //                                   and its Fitted modules double-click must name the window all the same). "" for a module with none.
     //     Present for every file the host holds a record of, so "none" is told from "no such file".
+    // THE CATALOGUE'S CATEGORY BY KEY, ONCE (lane E28): each fitted module used to build every entry's key to find its own. The first entry of a key wins.
+    std::unordered_map<std::string, const std::string*> categories;
+    categories.reserve(catalog_.size());
+    for (const core::PluginCatalogEntry& ce : catalog_) { categories.emplace(core::PluginRepo::catalogueKey(ce.source, ce.id), &ce.category); }
     for (const core::LoadedPlugin& p : pluginHost_.plugins()) {
         const std::string file = core::pluginKey(p);
         if (file.empty()) { continue; }
@@ -1007,12 +1012,7 @@ void Engine::buildApiListsStore(ApiListBlock& b) {
             const std::string key = ip.id.empty() ? std::string() : core::PluginRepo::catalogueKey(ip.source, ip.id);
             std::string category;
             if (!key.empty()) {
-                for (const core::PluginCatalogEntry& ce : catalog_) {
-                    if (core::PluginRepo::catalogueKey(ce.source, ce.id) == key) {
-                        category = ce.category;
-                        break;
-                    }
-                }
+                if (const auto found = categories.find(key); found != categories.end()) { category = *found->second; }
             }
             record = oneField(key) + "\t" + std::to_string(ip.abiVersion) + "\t" + std::to_string(ip.installedAtUnix) + "\t" + oneField(category);
             break;

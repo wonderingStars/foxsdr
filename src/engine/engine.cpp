@@ -4527,30 +4527,48 @@ std::vector<cascade::core::ScannedModule> Engine::scannedModules() const {
     return out;
 }
 
+Engine::InstallView Engine::installView() const {
+    InstallView v;
+    v.scanned = scannedModules();
+    v.recordFiles.reserve(pluginHost_.plugins().size());
+    for (const cascade::core::LoadedPlugin& lp : pluginHost_.plugins()) {
+        v.recordFiles.push_back(std::filesystem::path(lp.path).filename().string());
+    }
+    return v;
+}
+
 cascade::core::InstallState Engine::pluginInstallState(const cascade::core::PluginCatalogEntry& e) const {
-    return cascade::core::PluginRepo::installStateFor(e, pluginInventory_.plugins, scannedModules());
+    return pluginInstallState(e, installView());
+}
+
+cascade::core::InstallState Engine::pluginInstallState(const cascade::core::PluginCatalogEntry& e, const InstallView& view) const {
+    return cascade::core::PluginRepo::installStateFor(e, pluginInventory_.plugins, view.scanned);
 }
 
 std::string Engine::installedModuleFile(const cascade::core::PluginCatalogEntry& e) const {
+    return installedModuleFile(e, installView());
+}
+
+std::string Engine::installedModuleFile(const cascade::core::PluginCatalogEntry& e, const InstallView& view) const {
     // The newest scanned copy of this id from this source: an update's "from" copy is the record to report, not nothing (the file the NEW
     // entry would write has never been on disk).
-    std::string bestFile;
-    std::string bestVersion;
-    for (const cascade::core::ScannedModule& m : scannedModules()) {
+    const cascade::core::ScannedModule* best = nullptr;
+    for (const cascade::core::ScannedModule& m : view.scanned) {
         if (m.id != e.id || m.source != e.source) { continue; }
-        if (bestFile.empty() || cascade::core::PluginRepo::compareVersions(m.version, bestVersion) > 0) {
-            bestFile = m.file;
-            bestVersion = m.version;
-        }
+        if (best == nullptr || cascade::core::PluginRepo::compareVersions(m.version, best->version) > 0) { best = &m; }
     }
-    if (!bestFile.empty()) { return bestFile; }
-    const cascade::core::LoadedPlugin* lp = installedPluginRecord(e);
-    return lp != nullptr ? std::filesystem::path(lp->path).filename().string() : std::string();
+    if (best != nullptr && !best->file.empty()) { return best->file; }
+    const cascade::core::LoadedPlugin* lp = installedPluginRecord(e, view);
+    return lp != nullptr ? view.recordFiles[static_cast<std::size_t>(lp - pluginHost_.plugins().data())] : std::string();
 }
 
 bool Engine::catalogEntryInstalled(const cascade::core::PluginCatalogEntry& e) const {
+    return catalogEntryInstalled(e, installView());
+}
+
+bool Engine::catalogEntryInstalled(const cascade::core::PluginCatalogEntry& e, const InstallView& view) const {
     // BY PLUGIN ID AND VERSION (0.99.72), from the install records and the scan - see the declaration.
-    if (pluginInstallState(e).kind != cascade::core::InstallStateKind::NotInstalled) { return true; }
+    if (pluginInstallState(e, view).kind != cascade::core::InstallStateKind::NotInstalled) { return true; }
     const cascade::core::PluginPlatform* p = e.thisPlatform();
     if (p == nullptr) { return false; }
     // Compare the SANITISED name — the exact name install() would write — so
@@ -4560,8 +4578,7 @@ bool Engine::catalogEntryInstalled(const cascade::core::PluginCatalogEntry& e) c
     std::string want;
     std::string err;
     if (!cascade::core::PluginRepo::sanitiseFileName(p->file, want, err)) { return false; }
-    for (const cascade::core::LoadedPlugin& lp : pluginHost_.plugins()) {
-        const std::string have = std::filesystem::path(lp.path).filename().string();
+    for (const std::string& have : view.recordFiles) {
         if (equalsFileNameAscii(have, want)) { return true; }
     }
     // The manifest too. A RETIRED plugin has been renamed out of the scan, so
@@ -4577,6 +4594,10 @@ bool Engine::catalogEntryInstalled(const cascade::core::PluginCatalogEntry& e) c
 
 const cascade::core::LoadedPlugin* Engine::installedPluginRecord(
     const cascade::core::PluginCatalogEntry& e) const {
+    return installedPluginRecord(e, installView());
+}
+
+const cascade::core::LoadedPlugin* Engine::installedPluginRecord(const cascade::core::PluginCatalogEntry& e, const InstallView& view) const {
     const cascade::core::PluginPlatform* p = e.thisPlatform();
     if (p == nullptr) { return nullptr; }
     // The SAME sanitised-name comparison catalogEntryInstalled makes, and for
@@ -4587,9 +4608,9 @@ const cascade::core::LoadedPlugin* Engine::installedPluginRecord(
     if (!cascade::core::PluginRepo::sanitiseFileName(p->file, want, err)) {
         return nullptr;
     }
-    for (const cascade::core::LoadedPlugin& lp : pluginHost_.plugins()) {
-        const std::string have = std::filesystem::path(lp.path).filename().string();
-        if (equalsFileNameAscii(have, want)) { return &lp; }
+    const std::vector<cascade::core::LoadedPlugin>& records = pluginHost_.plugins();
+    for (std::size_t i = 0; i < records.size() && i < view.recordFiles.size(); ++i) {
+        if (equalsFileNameAscii(view.recordFiles[i], want)) { return &records[i]; }
     }
     // No manifest fallback here, deliberately - see the header. A retired
     // module is installed and has no record; answering with something else's
@@ -4603,6 +4624,10 @@ const cascade::core::LoadedPlugin* Engine::installedPluginRecord(
 // place that DRAWS one passes it through gui::trStoredReason(). The two that
 // carry a value are made from the formats that function recognises.
 std::string Engine::pluginInstallBlockedReason(int idx, bool acknowledged) const {
+    return pluginInstallBlockedReason(idx, acknowledged, installView());
+}
+
+std::string Engine::pluginInstallBlockedReason(int idx, bool acknowledged, const InstallView& view) const {
     if (idx < 0 || idx >= static_cast<int>(catalog_.size())) {
         return FOX_TR_NOOP("no plugin selected");
     }
@@ -4632,7 +4657,7 @@ std::string Engine::pluginInstallBlockedReason(int idx, bool acknowledged) const
     // run — and at worst code whose terms nobody can see. Either way the user
     // cannot have "seen the licence" if there is not one.
     if (e.licence.empty()) { return FOX_TR_NOOP("the catalogue entry declares no licence"); }
-    if (catalogEntryInstalled(e)) { return FOX_TR_NOOP("already installed"); }
+    if (catalogEntryInstalled(e, view)) { return FOX_TR_NOOP("already installed"); }
     // companion applications shelf: a companion whose program this copy cannot obtain has nothing to fit (the website copy: the catalogue publishes no program; the Store
     // copy: the package holds none). Said before the notice gate, so nobody ticks a notice for something that cannot be fitted. No promise of when.
     // (From the cache, memory only: this runs on the pass, and the file reads moved to the worker - core/companion_state_cache.hpp. A row the worker has not
@@ -4672,11 +4697,12 @@ void Engine::startAddAll(bool noticesAcknowledged, const std::string& acknowledg
     const std::vector<cascade::core::PluginUpdate> updates = plannedPluginUpdates();
     std::vector<AddAllRow> rows;
     rows.reserve(catalog_.size());
+    const InstallView view = installView();
     for (int i = 0; i < static_cast<int>(catalog_.size()); ++i) {
         const cascade::core::PluginCatalogEntry& e = catalog_[static_cast<std::size_t>(i)];
         AddAllRow r;
         r.name = e.name;
-        r.fitted = catalogEntryInstalled(e);
+        r.fitted = catalogEntryInstalled(e, view);
         const std::string key = cascade::core::PluginRepo::catalogueKey(e.source, e.id);
         for (const cascade::core::PluginUpdate& u : updates) {
             if (cascade::core::PluginRepo::catalogueKey(u.source, u.id) == key && !u.toVersion.empty()) { r.hasUpdate = true; }
@@ -4690,8 +4716,8 @@ void Engine::startAddAll(bool noticesAcknowledged, const std::string& acknowledg
         // an already fitted one was replaced by whatever the site had published since, with no fresh consent. Each is fitted from its own page (the notice, the
         // tick); this key does not touch them. (Deep review of engine/stage4, batch A; docs/engine-stage4.md 6.31.)
         r.thirdParty = !e.source.empty();
-        r.blockedReason = pluginInstallBlockedReason(i, !acknowledgedId.empty() && key == acknowledgedId);
-        r.blockedReasonIfAcknowledged = pluginInstallBlockedReason(i, true);
+        r.blockedReason = pluginInstallBlockedReason(i, !acknowledgedId.empty() && key == acknowledgedId, view);
+        r.blockedReasonIfAcknowledged = pluginInstallBlockedReason(i, true, view);
         rows.push_back(std::move(r));
     }
     AddAllCatalogue cat;
@@ -8068,12 +8094,15 @@ void Engine::fillStatusLists(cascade::net::RadioStatus& s, const std::string& fa
         c.licence = e.licence;
         c.summary = e.summary;
         c.legalNotice = e.legalNotice;
-        c.installed = catalogEntryInstalled(e);
+        // THE SAME ANSWERS THE LISTS CARRY, from the rebuild that ran earlier in this pass (catalogInstalledListed_): this status is filled on every pass, and
+        // asking both questions again here walked every fitted module twice a catalogue entry each time (lane E28).
+        const std::size_t at = static_cast<std::size_t>(i);
+        c.installed = at < catalogInstalledListed_.size() && catalogInstalledListed_[at] != 0u;
         // THE SAME predicate the desktop's Install button consults, asked as
         // "would this be installable if the notice were acknowledged" — so the
         // browser and the window can never disagree about what may be
         // installed, and the notice itself is still a separate, explicit act.
-        c.blockedReason = pluginInstallBlockedReason(i, /*acknowledged=*/true);
+        if (at < catalogBlockedListed_.size()) { c.blockedReason = catalogBlockedListed_[at]; }
         // The browser is told what the install request would be told (0.99.74): a site's plugin is fitted from the desktop store only, so its
         // key is greyed with the same reason (and the request is refused with it: applyCommand's STORE_INSTALL).
         if (!e.source.empty()) { c.blockedReason = kSitePluginDesktopOnly; }

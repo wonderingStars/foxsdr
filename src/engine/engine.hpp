@@ -3041,6 +3041,25 @@ private:
     // The module file of the NEWEST scanned copy of this entry's plugin (id and source), else the host record under the name this machine's
     // build would be written as, else "" - what joins the entry to PLUGINS (fact.store.<key>.installedFile).
     std::string installedModuleFile(const cascade::core::PluginCatalogEntry& e) const;
+    // WHAT THE INSTALL CHECKS READ OF THE FITTED MODULES, taken once for a whole list (lane E28). The one-entry forms above each walked every fitted module for
+    // themselves - building its path and searching the install records - so a list that asked about every catalogue entry walked the modules up to four times an
+    // entry, on the control thread, and the web status asked twice an entry on EVERY pass: with 112 modules and 140 entries a pass that had nothing to do took
+    // 29 ms on a fast PC (tests/test_publish_cost.cpp). A caller that asks about MANY entries takes one view and hands it to each. Good until the next rescan.
+    struct InstallView {
+        std::vector<cascade::core::ScannedModule> scanned;   // scannedModules()
+        std::vector<std::string> recordFiles;                // the file name of every host record, in the host's order
+    };
+    InstallView installView() const;
+    bool catalogEntryInstalled(const cascade::core::PluginCatalogEntry& e, const InstallView& view) const;
+    cascade::core::InstallState pluginInstallState(const cascade::core::PluginCatalogEntry& e, const InstallView& view) const;
+    std::string installedModuleFile(const cascade::core::PluginCatalogEntry& e, const InstallView& view) const;
+    const cascade::core::LoadedPlugin* installedPluginRecord(const cascade::core::PluginCatalogEntry& e, const InstallView& view) const;
+    std::string pluginInstallBlockedReason(int idx, bool acknowledged, const InstallView& view) const;
+    // WHAT THE LAST LIST REBUILD ANSWERED FOR EVERY CATALOGUE ENTRY, by the entry's index in catalog_: installed, and the install gate's reason with the notice
+    // taken as read. The web status is filled on every pass and reads these. Whatever can change an answer is in the list fingerprint, and the rebuild that
+    // rewrites them runs earlier in the same pass than the status is filled (publishReceiverState).
+    std::vector<std::uint8_t> catalogInstalledListed_;
+    std::vector<std::string> catalogBlockedListed_;
     // The HOST RECORD for a catalogue entry, or null when the host has none.
     //
     // Narrower than catalogEntryInstalled on purpose, and the difference is
@@ -3230,7 +3249,7 @@ private:
     static cascade::core::PluginFileRemover pluginRemoverFor();
 
     // The store's tables (engine_store.cpp): the facts and the pictures list, built with the lists block.
-    void buildApiListsStore(ApiListBlock& b);
+    void buildApiListsStore(ApiListBlock& b, const InstallView& installed);
 public:
     // Where a raised keyword alert is shown on the desktop (screen lane S4b: foxsdr-slint gives its real run the Windows notification, never a bounded run or a test; none by default).
     void setDesktopNotifier(std::shared_ptr<cascade::core::alerts::NotificationSink> sink);

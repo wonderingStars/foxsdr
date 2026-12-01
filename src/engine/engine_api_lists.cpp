@@ -18,6 +18,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <unordered_map>
 
 #include "core/i18n.hpp"
 #include "core/patch_draft.hpp"
@@ -1072,6 +1073,14 @@ void Engine::buildApiLists03(ApiListBlock& b) {
     // The update plans, once for the whole block (planUpdates walks the catalogue against the install records):
     // STORE_UPDATES, and each entry's updateReason below.
     const std::vector<cascade::core::PluginUpdate> updates = plannedPluginUpdates();
+    // BY KEY, ONCE (lane E28): each entry used to search the whole plan, building every plan's key again to compare it. The first plan of a key wins, as it did.
+    std::unordered_map<std::string, const std::string*> updateReasons;
+    updateReasons.reserve(updates.size());
+    for (const cascade::core::PluginUpdate& u : updates) { updateReasons.emplace(cascade::core::PluginRepo::catalogueKey(u.source, u.id), &u.reason); }
+    // WHAT THE INSTALL CHECKS READ OF THE FITTED MODULES, once for the block (engine.hpp, InstallView), and what they answered, kept for the web status.
+    const InstallView installed = installView();
+    catalogInstalledListed_.assign(catalog_.size(), 0u);
+    catalogBlockedListed_.assign(catalog_.size(), std::string());
     const std::vector<std::size_t> wireCOrder = wireCStoreOrder();   // wire-c: the list's order (key store.sort; the catalogue's own by default)
     for (const std::size_t wireCAt : wireCOrder) {   // wire-c (was: for (e : catalog_))
         const cascade::core::PluginCatalogEntry& e = catalog_[wireCAt];
@@ -1082,7 +1091,8 @@ void Engine::buildApiLists03(ApiListBlock& b) {
         ApiListBlock::StoreEntry se;
         se.id = key;
         se.name = e.name;
-        se.installed = catalogEntryInstalled(e);
+        se.installed = catalogEntryInstalled(e, installed);
+        catalogInstalledListed_[wireCAt] = se.installed ? 1u : 0u;
         se.compatible = e.compatible;
         // API 0.3 8.9: the entry's ABI, the size of the build for this machine (0: not stated or no build) and
         // whether there is one.
@@ -1134,21 +1144,17 @@ void Engine::buildApiLists03(ApiListBlock& b) {
         fact(k + "platforms", std::move(platforms));
         fact(k + "floor", e.minSupportedVersion);
         fact(k + "file", catalogueFileName(e));
-        std::string reason;
-        for (const cascade::core::PluginUpdate& u : updates) {
-            if (cascade::core::PluginRepo::catalogueKey(u.source, u.id) == key) {
-                reason = u.reason;
-                break;
-            }
-        }
-        fact(k + "updateReason", std::move(reason));
+        const auto reason = updateReasons.find(key);
+        fact(k + "updateReason", reason != updateReasons.end() ? *reason->second : std::string());
     }
     // The index the store reads: a URL, or a path on this machine (the header of the store window says a local
     // index.json is how it is exercised offline), so LOCAL. No id has a leaf-less key, so it cannot collide.
     fact("store.url", pluginCatalogueUrl_, true);
     for (int i = 0; i < static_cast<int>(catalog_.size()); ++i) {
         const cascade::core::PluginCatalogEntry& ce = catalog_[static_cast<std::size_t>(i)];
-        fact("store." + cascade::core::PluginRepo::catalogueKey(ce.source, ce.id) + ".blocked", pluginInstallBlockedReason(i, true));
+        std::string& blocked = catalogBlockedListed_[static_cast<std::size_t>(i)];
+        blocked = pluginInstallBlockedReason(i, true, installed);
+        fact("store." + cascade::core::PluginRepo::catalogueKey(ce.source, ce.id) + ".blocked", blocked);
     }
     for (const cascade::core::BlockedPlugin& x : pluginBlocked_) {
         b.storeBlocked.emplace_back(x.installed.file, x.message);
@@ -1164,7 +1170,7 @@ void Engine::buildApiLists03(ApiListBlock& b) {
         b.storeUpdates.emplace_back(cascade::core::PluginRepo::catalogueKey(u.source, u.id), u.fromVersion + " -> " + u.toVersion);
     }
     // The kept copy, the sites, the pictures, the old copies and each file's origin (engine_store.cpp).
-    buildApiListsStore(b);
+    buildApiListsStore(b, installed);
     // The Airband monitor's facts and the scanner's list mode (engine_airband.cpp).
     buildApiListsAirband(b);
     buildApiListsSquelch(b);
