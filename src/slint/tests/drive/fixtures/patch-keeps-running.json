@@ -1,0 +1,8 @@
+{
+ "telemetryEnabled": false,
+ "updateCheckEnabled": false,
+ "bandPlanOverlay": false,
+ "sourceKind": "siggen",
+ "mainView": "patch",
+ "volume": 0.0
+}

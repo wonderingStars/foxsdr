@@ -61,6 +61,11 @@ struct AppWindowTestAccess {
         Engine::testHooks_.nativeScan = on ? &engine_api_test::fakeNativeScan : nullptr;
         Engine::testHooks_.soapyScan = on ? &engine_api_test::noSoapyRadios : nullptr;
     }
+    // THE PLUGINS' FOLDER of the next engine (lane E38: a store update between two runs of a patch), a rescan of it now, and the patch's two flags.
+    static void installPluginDirHook(std::string (*dir)()) { Engine::testHooks_.pluginDir = dir; }
+    static void rescanPlugins(Engine& e) { e.rescanPlugins(); }
+    static bool patchRunning(Engine& e) { return e.patchRunning_; }
+    static bool patchPageOpen(Engine& e) { return e.patchPageOpen_; }
     static cascade::core::patch::PatchRadio* patchRadio(Engine& e, cascade::core::patch::NodeId node) {
         const auto it = e.patchRadios_.find(node);
         return it == e.patchRadios_.end() ? nullptr : it->second.get();

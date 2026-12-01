@@ -157,7 +157,7 @@ std::string sigInspector(const InspectorModel& m, const std::string& settingsSig
     g << r.device_items << r.device_index << r.device_label << r.looking << r.look_enabled << r.centre_text << r.centre_note << r.rate_items << r.rate_index << r.rate_label << r.rate_fixed
       << r.rate_fixed_text << r.lines;
     const InspectorDecoder& d = m.decoder;
-    g << d.plugin_items << d.plugin_index << d.plugin_label << d.feed_note << d.fed << d.shown_note << d.has_settings << d.settings_module << settingsSig;
+    g << d.plugin_items << d.plugin_index << d.plugin_label << d.needs_note << d.needs_key << d.feed_note << d.fed << d.shown_note << d.has_settings << d.settings_module << settingsSig;
     for (const InspectorMapSource& s : m.map_sources) { g << s.count << s.name; }
     g.sep();
     const InspectorSink& k = m.sink;
@@ -1002,6 +1002,8 @@ struct PatchPublisher::Impl {
         o.decoder.plugin_index = d.plugin_index;
         o.decoder.plugin_label = ss(d.plugin_label);
         o.decoder.feed_note = ss(d.feed_note);
+        o.decoder.needs_note = ss(d.needs_note);
+        o.decoder.needs_key = ss(d.needs_key);
         o.decoder.fed = model(strings(d.fed));
         o.decoder.shown_note = ss(d.shown_note);
         o.decoder.settings = fields;
@@ -1412,6 +1414,13 @@ void PatchPublisher::wire() {
             if (static_cast<int>(s.id) == id) {
                 kit_.editSetting(m->settingsFile, s, std::string(t));
                 return;
+    // THE STORE'S OWN GET ROUTE for the plugin this decoder needs (lane E38), as the Quick Start's GET: the store page opens searched for it.
+    ev.on_inspector_get_plugin([this, m] {
+        const std::string name = m->page.selectedNeededPlugin();
+        if (name.empty()) { return; }
+        pages_.openStorePage();
+        ui_.global<::ExtendEvents>().invoke_store_search(ss(name));
+    });
             }
         }
     });

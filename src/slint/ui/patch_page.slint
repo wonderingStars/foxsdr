@@ -99,7 +99,7 @@ export struct InspectorRadio {
     device-items: [SelectItem], device-index: int, device-label: string, looking: bool, look-enabled: bool, centre-text: string, centre-note: string,
     rate-items: [SelectItem], rate-index: int, rate-label: string, rate-fixed: bool, rate-fixed-text: string, lines: [FaceLine],
 }
-export struct InspectorDecoder { plugin-items: [SelectItem], plugin-index: int, plugin-label: string, feed-note: string, fed: [string], shown-note: string, settings: [SettingField], has-settings: bool }
+export struct InspectorDecoder { plugin-items: [SelectItem], plugin-index: int, plugin-label: string, needs-note: string, needs-key: string, feed-note: string, fed: [string], shown-note: string, settings: [SettingField], has-settings: bool }
 export struct InspectorMapSource { count: string, name: string }
 export struct InspectorSink { items: [SelectItem], index: int, label: string, lines: [FaceLine], files-note: string }
 export struct InspectorModel {
@@ -176,6 +176,7 @@ export global PatchEvents {
     callback inspector-squelch-on(bool);
     callback inspector-squelch(float);
     callback inspector-plugin(int);
+    callback inspector-get-plugin();
     callback inspector-setting(int, string);
     callback inspector-sink(int);
     callback inspector-size(int);                      // 0 Smaller, 1 Larger, 2 Default size
@@ -1643,6 +1644,7 @@ component PatchInspector inherits Rectangle {
     callback inspector-squelch-on(bool);
     callback inspector-squelch(float);
     callback inspector-plugin(int);
+    callback inspector-get-plugin();
     callback inspector-setting(int, string);
     callback inspector-sink(int);
     callback inspector-size(int);
@@ -1889,6 +1891,9 @@ component PatchInspector inherits Rectangle {
                         popup-min-w: 190px;
                         picked(i) => { root.inspector-plugin(i); }
                     }
+                    // A DECODER WHOSE PLUGIN IS NOT FITTED SAYS WHICH IT NEEDS, BY NAME, with the store's own route to it (lane E38)
+                    if root.model.decoder.needs-note != "" : Note { wrap-w: root.iw; text: root.model.decoder.needs-note; ink: Theme.chip-warn-fg; }
+                    if root.model.decoder.needs-key != "" : Key { label: root.model.decoder.needs-key; small: true; clicked => { root.inspector-get-plugin(); } }
                     if root.model.decoder.feed-note != "" : Note { wrap-w: root.iw; text: root.model.decoder.feed-note; }
                     for l in root.model.decoder.fed : Note { wrap-w: root.iw; text: l; ink: Theme.chip-warn-fg; }
                     if root.model.decoder.shown-note != "" : Note { wrap-w: root.iw; text: root.model.decoder.shown-note; }
@@ -2396,6 +2401,8 @@ export component PatchPage inherits Rectangle {
     inspector-squelch(a) => { PatchEvents.inspector-squelch(a); }
     callback inspector-plugin(int);
     inspector-plugin(a) => { PatchEvents.inspector-plugin(a); }
+    callback inspector-get-plugin();
+    inspector-get-plugin() => { PatchEvents.inspector-get-plugin(); }
     callback inspector-setting(int, string);
     inspector-setting(a, b) => { PatchEvents.inspector-setting(a, b); }
     callback inspector-sink(int);
@@ -2505,6 +2512,7 @@ export component PatchPage inherits Rectangle {
         inspector-squelch-on(a) => { root.inspector-squelch-on(a); }
         inspector-squelch(a) => { root.inspector-squelch(a); }
         inspector-plugin(a) => { root.inspector-plugin(a); }
+        inspector-get-plugin() => { root.inspector-get-plugin(); }
         inspector-setting(a, b) => { root.inspector-setting(a, b); }
         inspector-sink(a) => { root.inspector-sink(a); }
         inspector-size(a) => { root.inspector-size(a); }

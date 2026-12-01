@@ -27,6 +27,8 @@
 #include "core/patch_draft.hpp"
 #include "core/patch_devices.hpp"
 #include "core/patch_device_label.hpp"
+#include "core/patch_plugin_follow.hpp"
+#include "core/plugin_settings_follow.hpp"
 #include "core/rate_follow_status.hpp"
 #include "core/soundcard_panel.hpp"
 #include "source/iq_file_source.hpp"
@@ -1096,6 +1098,42 @@ void Engine::syncPatchGraphVersion() {
     while (patchGraphHistory_.size() > kPatchGraphHistory) { patchGraphHistory_.pop_front(); }
 }
 
+void Engine::followPatchPlugins() {
+    namespace pc = cascade::core::patch;
+    // THE LOADED MODULES, with the id the install record gives each file (as lane E22's settings follow: followPluginSettingNames). A module no record names has no id and stays tied to its file name.
+    std::vector<pc::FollowModule> modules;
+    for (const cascade::core::LoadedPlugin& lp : pluginHost_.plugins()) {
+        if (!lp.loaded) { continue; }
+        pc::FollowModule m;
+        m.key = cascade::core::pluginKey(lp);
+        m.name = lp.name;
+        for (const cascade::core::InstalledPlugin& ip : pluginInventory_.plugins) {
+            if (!ip.id.empty() && ip.file == m.key) {
+                m.id = cascade::core::pluginIdentityKey(ip.source, ip.id);
+                break;
+            }
+        }
+        modules.push_back(std::move(m));
+    }
+    const pc::FollowResult r = pc::followDecoderPlugins(patchGraph_, modules);
+    // (the id alone in the log: a plugin site's key carries its address)
+    const auto idOf = [](const std::string& key) { return key.substr(key.find_last_of(' ') + 1u); };
+    for (const pc::FollowMove& mv : r.moved) {
+        cascade::core::diagLogf("patch: decoder node %u follows its plugin: %s is not fitted any more, %s is the same plugin (%s%s)", static_cast<unsigned>(mv.node), mv.from.c_str(),
+                                mv.to.c_str(), idOf(mv.id).c_str(), mv.how == pc::FollowHow::ByFileName ? ", found by its file name" : "");
+        patchNeedLogged_.erase(std::to_string(mv.node) + "|" + mv.from);
+    }
+    std::set<std::string> still;
+    for (const pc::FollowMissing& ms : r.missing) {
+        const std::string tag = std::to_string(ms.node) + "|" + ms.key;
+        still.insert(tag);
+        if (!patchNeedLogged_.insert(tag).second) { continue; }
+        cascade::core::diagLogf("patch: decoder node %u needs the plugin \"%s\" (%s), which is not fitted - the rest of the patch runs", static_cast<unsigned>(ms.node), ms.name.c_str(),
+                                ms.key.c_str());
+    }
+    for (auto it = patchNeedLogged_.begin(); it != patchNeedLogged_.end();) { it = still.count(*it) != 0 ? std::next(it) : patchNeedLogged_.erase(it); }
+}
+
 void Engine::compilePatchPlan() {
     // EACH RADIO ITS OWN (0.99.17): every channel is measured against the radio it hangs off - the running device's
     // readback, or the node's settings before it opens.
@@ -1154,6 +1192,8 @@ void Engine::pumpPatch() {
     // The patch's own radios: taken, opened, closed and retuned to match the nodes, before anything is compiled.
     patchReconcile();
     // ONE COMPILE A PASS, so the marks, the lists and the inspector's words are the same answer.
+    // THE DECODERS' PLUGINS, by catalogue id (lane E38), before anything is compiled from the graph.
+    followPatchPlugins();
     compilePatchPlan();
     // THE SETS GO TO THE READER THREADS, built here because building them is allocation (a filter per channel, a
     // resampler, a second of ring and, since 0.99.15, create() on every plugin decoder in it): rebuilt ONLY when

@@ -284,6 +284,7 @@ struct InspectorDecoder {
     std::vector<SelectItem> plugin_items;
     int plugin_index = -1;
     std::string plugin_label, feed_note;
+    std::string needs_note, needs_key;   // lane E38: the plugin this decoder needs and is not fitted, and the key that opens the store for it
     std::vector<std::string> fed;
     std::string shown_note;
     // The plugin's settings form is the kit's: the module key and its fields as the kit read them (the publisher maps them to the form's rows).
@@ -677,6 +678,8 @@ public:
     void inspectorSquelchOn(bool on);
     void inspectorSquelch(float norm);
     void inspectorPlugin(int index);
+    std::string selectedNeededPlugin() const;   // the plugin the selected decoder needs and is not fitted ("" if none): what the store is searched for
+    std::string neededPluginName(const cascade::core::patch::Node& n) const;
     void inspectorSink(int index);
     void inspectorSize(int step);                                                  // 0 Smaller, 1 Larger, 2 Default size
     void inspectorRemove();

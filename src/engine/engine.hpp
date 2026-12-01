@@ -2396,6 +2396,10 @@ private:
     // its lines are shown in the Decoder output window.
     bool patchDecoderIsShown(cascade::core::patch::NodeId node) const;
 
+    // A DECODER COMPONENT FOLLOWS ITS PLUGIN'S CATALOGUE ID (lane E38, core/patch_plugin_follow.hpp): every pass that runs the patch step, before the plan is compiled, each Decoder node is
+    // settled against the loaded modules - a file that an update removed is replaced by the same plugin's file, a plugin that is not fitted is said once. Changes patchGraph_ (a version of its own).
+    void followPatchPlugins();
+    std::set<std::string> patchNeedLogged_;   // "node|key" of the decoders already said to need a plugin that is not fitted (said once, until it is fitted or the node changes)
     // --- the patch's own radios (0.99.17, app_window_patch_radios.cpp) --------
     // UP TO FIVE, EACH ITS OWN DEVICE. Every Radio node with a device chosen
     // runs a core::patch::PatchRadio while the page is open: its own device

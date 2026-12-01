@@ -983,6 +983,29 @@ if(TARGET test_engine_api_settings_follow)
         FIXTURE_FOLLOW_OLD="$<TARGET_FILE:settings_follow_fixture_old>"
         FIXTURE_FOLLOW_NEW="$<TARGET_FILE:settings_follow_fixture_new>")
 endif()
+# THE PATCH-FOLLOW FIXTURE (0.99.118, lane E38): one I/Q decoder source built twice, as the old and the new file of one plugin, so test_engine_api_patch_follow can
+# update a plugin under a saved patch.
+foreach(_fv IN ITEMS Old New)
+    string(TOLOWER "${_fv}" _fvl)
+    add_library(patch_follow_fixture_${_fvl} MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/patch_follow_plugin.cpp")
+    target_include_directories(patch_follow_fixture_${_fvl} PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+    if(_fv STREQUAL "Old")
+        set(_fver "1.0.0")
+    else()
+        set(_fver "2.0.0")
+    endif()
+    target_compile_definitions(patch_follow_fixture_${_fvl} PRIVATE PATCH_FOLLOW_VERSION="${_fver}")
+    set_target_properties(patch_follow_fixture_${_fvl} PROPERTIES
+        PREFIX ""
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_patch_follow_${_fvl}/$<CONFIG>"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_patch_follow_${_fvl}/$<CONFIG>")
+endforeach()
+if(TARGET test_engine_api_patch_follow)
+    add_dependencies(test_engine_api_patch_follow patch_follow_fixture_old patch_follow_fixture_new)
+    target_compile_definitions(test_engine_api_patch_follow PRIVATE
+        FIXTURE_PATCH_FOLLOW_OLD="$<TARGET_FILE:patch_follow_fixture_old>"
+        FIXTURE_PATCH_FOLLOW_NEW="$<TARGET_FILE:patch_follow_fixture_new>")
+endif()
 # THE GROUP-9 FIXTURE (window port group 9, API 0.3 section 8.8): a third real module that is NOT a
 # decoder - an in-chain audio processor with two command keys and a descriptor of its own (a version,
 # an author, a licence) - for the tests of the fitted-modules window's reads (test_engine_api_03 group

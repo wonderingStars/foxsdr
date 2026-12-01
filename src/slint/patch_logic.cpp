@@ -18,6 +18,7 @@
 #include "core/mp3_support.hpp"
 #include "core/patch_audio_rate.hpp"
 #include "core/patch_device_label.hpp"
+#include "core/patch_plugin_follow.hpp"
 #include "core/plugin_abi.h"
 #include "core/receiver_tables.hpp"
 #include "core/tune_control.hpp"
@@ -1506,6 +1507,8 @@ FaceModel PatchPage::faceOf(const pc::Node& n) const {
             }
             break;
         }
+            // A DECODER WHOSE PLUGIN IS NOT FITTED SAYS WHICH IT NEEDS ON ITS OWN FACE, so it is read without selecting the part (lane E38); rust, as a fault.
+            if (const std::string need = neededPluginName(n); !need.empty()) { f.lines.push_back({cc::formatText(tr("This decoder needs the plugin \"%s\", which is not fitted."), need.c_str()), 4}); }
     }
     return f;
 }
@@ -1706,6 +1709,12 @@ InspectorModel PatchPage::inspectorModel() const {
             }
             // Two whole sentences, not a phrase dropped into "%s input.".
             d.feed_note = feed == pc::PortType::Iq ? tr("I/Q - wire it from a channel, or from the radio for the whole band input.") : tr("Audio - wire it from a demodulator input.");
+            // A DECODER WHOSE PLUGIN IS NOT FITTED SAYS WHICH IT NEEDS, BY NAME (lane E38). The patch still runs where it can; this node is the one that cannot, and the store's own route to the plugin is one key away.
+            if (const std::string need = neededPluginName(n); !need.empty()) {
+                if (!n.pluginName.empty()) { d.plugin_label = need; }   // (a node with no recorded name shows the file it names, as ever)
+                d.needs_note = cc::formatText(tr("This decoder needs the plugin \"%s\", which is not fitted."), need.c_str());
+                d.needs_key = tr("Get it in the plugin store");
+            }
             // What the plan will actually hand it. A number, so amber.
             for (const pc::DecoderPlan& dp : lists_.plan.decoders) {
                 if (dp.node != n.id) { continue; }
@@ -1916,6 +1925,19 @@ void PatchPage::inspectorRate(int index) {
 
 void PatchPage::inspectorPlugin(int index) {
     pc::Node* n = selectedNode();
+// The name of the plugin a Decoder node needs when the engine has none fitted for it ("" when it is fitted, or no plugin was ever chosen): the name the node recorded, else its file's name up to the version.
+std::string PatchPage::neededPluginName(const pc::Node& n) const {
+    if (n.kind != pc::NodeKind::Decoder || n.plugin.empty()) { return std::string(); }
+    if (pc::findDecoder(lists_.parts, n.plugin) != pc::kNoDecoder) { return std::string(); }
+    std::string suffix;
+    return !n.pluginName.empty() ? n.pluginName : pc::detail::stemOfFile(pc::detail::stripImageSuffix(n.plugin, suffix));
+}
+
+std::string PatchPage::selectedNeededPlugin() const {
+    const pc::Node* sel = selectedNode();
+    return sel == nullptr ? std::string() : neededPluginName(*sel);
+}
+
     if (n == nullptr || n->kind != pc::NodeKind::Decoder || index < 0) { return; }
     const std::vector<SelectItem> items = pluginItemsOf(*n, lists_);
     if (static_cast<std::size_t>(index) >= items.size()) { return; }
