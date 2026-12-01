@@ -30,6 +30,7 @@
 #include "core/stall_context.hpp"
 #include "safe_text.hpp"
 #include <array>
+#include "first_frame_guard.hpp"
 #include "frame_meter.hpp"
 #include "gaps_logic.hpp"
 #include "gaps_win.hpp"
@@ -207,11 +208,22 @@ int main(int argc, char** argv) {
     // (test_slint_safe_text --raw), the backtrace is the single line "stack backtrace:" (no symbols), so it adds nothing to a
     // report. The panic line and its message already carry the location.
 
+    // THE START-UP GUARD (first_frame_guard.hpp): this program started as the guard of another copy of itself does nothing but wait - before
+    // the boot, so it takes no instance claim, reads no setting and arms nothing.
+    if (argc >= 2 && std::strcmp(argv[1], foxsdr::slintguard::kGuardArg) == 0) { return foxsdr::slintguard::runGuardMain(argc, argv); }
+    // ...and the mark the guard leaves on the one program it starts again, read and cleared before anything this program starts could inherit it.
+    const foxsdr::slintguard::Mark gfxMark = foxsdr::slintguard::takeMark();
+    foxsdr::slintguard::WindowStart windowStart(gfxMark);
+
     // EVERYTHING before the window: the console, the helper modes, the crash handlers, the instance claim, the argument parse, the tool
     // modes, the stderr capture, the console handler and the sentinel - in that order, in bootProcess (src/main.cpp). A helper, a tool
     // mode, a refused argument or a link handed to the instance already running ends the process here.
     const BootResult boot = bootProcess(ProcessKind::Host, argc, argv);
     if (boot.exit) { return boot.exitCode; }
+    if (gfxMark.present) {
+        cascade::core::diagLogf("window: started again by the start-up guard - process %lu ended with 0x%08lX before its window had appeared; this run draws with Skia's software renderer",
+                                gfxMark.firstPid, gfxMark.firstExit);
+    }
     BoundedRun bounded(boot.frames);
     // The settings file this run owns: boot's answer, whatever it is (see the header comment).
     const std::string configPath = boot.configPath;
@@ -328,17 +340,17 @@ int main(int argc, char** argv) {
         duties.start(s);
     }
 
-    auto ui = MainWindow::create();
-
     // THE INTERFACE LANGUAGE, as the ImGui window applies it (gui/app_window_language.cpp applyPendingLanguage): the stored `language`
     // setting - "auto" follows the operating system, anything else is a code from resources/lang - read from the interface's half the
     // engine serves (fact.config.interface; only when there is a settings file and it loaded, otherwise AppConfig's default, "auto"),
     // FOXSDR_LANGUAGE over it for this run only (a capture and test seam, never written back), and cascade::i18n::setLanguage's answer
-    // is the code in force. The words themselves are the .po files tools/slint-po.py makes from the same catalogues and the Slint
-    // compiler bundles (src/slint/CMakeLists.txt), chosen with select_bundled_translation, which Slint only allows once a component
-    // exists - hence here, before the first show(). English is the source text and has no .po: nothing is selected for it.
+    // is the code in force. It is chosen BEFORE the window is created, because the start-up guard is started before that and is given its
+    // one sentence in the person's language. The words of the screen are the .po files tools/slint-po.py makes from the same catalogues and
+    // the Slint compiler bundles (src/slint/CMakeLists.txt), chosen below with select_bundled_translation, which Slint only allows once a
+    // component exists. English is the source text and has no .po: nothing is selected for it.
     // FOXSDR_LANG_FILE (a translator's catalogue from disk) is NOT honoured: the bundle is compiled in, so a file read here could not
     // reach a single word on this window and the log line would claim a language the screen does not show.
+    std::string inForce;
     {
         std::string languageSetting = "auto";
         if (!configPath.empty() && restored.loaded) {
@@ -351,7 +363,20 @@ int main(int argc, char** argv) {
         if (const char* env = std::getenv("FOXSDR_LANGUAGE"); env != nullptr && env[0] != '\0') { languageSetting = env; }
         // A CJK language is drawable only where the machine has a face for it (docs 6.62): a saved Japanese on a machine with no Japanese face is kept but not applied, as the classic window does.
         cascade::i18n::setDrawablePredicate(&foxsdr::slintfonts::languageDrawable);
-        const std::string inForce = cascade::i18n::setLanguage(languageSetting);
+        inForce = cascade::i18n::setLanguage(languageSetting);
+    }
+
+    // THE START-UP GUARD, STARTED BEFORE THE WINDOW EXISTS (first_frame_guard.hpp): creating the window and drawing its first frames are where a
+    // graphics driver or a program hooked into it can end this process.
+    if (!bounded.skipsLoop() && foxsdr::slintguard::shouldGuard(bounded.bounded(), std::getenv(foxsdr::slintguard::kBoundedEnv), gfxMark.present) &&
+        !windowStart.arm(bounded.bounded(), foxsdr::slintguard::gaveUpSentence())) {
+        cascade::core::diagLogf("window: the start-up guard could not be started");
+    }
+    auto ui = [&] {
+        const foxsdr::slintguard::RendererChoice renderer(gfxMark.present);   // the one restart draws without the graphics card
+        return MainWindow::create();
+    }();
+    {
         const char* how = "english";
         if (inForce != "en") { how = foxsdr::slintsafe::selectBundledTranslation(inForce) ? "bundled" : "not bundled"; }
         std::fprintf(stderr, "foxsdr-slint: language %s (%s)\n", inForce.c_str(), how);
@@ -1430,6 +1455,10 @@ int main(int argc, char** argv) {
     int handoverAt = 0;   // FOXSDR_HANDOVER_AT=<tick>: a drive script chooses Legacy at that tick (window_handover.hpp, test seams)
     if (const char* e = std::getenv(cascade::core::handover::kAtEnv); e != nullptr) { handoverAt = std::atoi(e); }
     handoverHost.showNote(cascade::core::handover::noteSentence(boot.handover, cascade::core::handover::Window::New));   // started by a hand-over that could not open the other window
+    if (gfxMark.present) {   // started again by the start-up guard (first_frame_guard.hpp): the window says so, once, in the same sheet
+        handoverHost.showNotice(foxsdr::slintguard::noticeTitle(), foxsdr::slintguard::noticeSentence());
+        std::fprintf(stderr, "foxsdr-slint: window notice: %s\n", foxsdr::slintguard::noticeSentence().c_str());
+    }
     {
         using SR = foxsdr::slintlayouts::SaveResult;
         auto& lm = ui->global<LayoutsModel>();
@@ -4525,9 +4554,18 @@ int main(int argc, char** argv) {
         if (act.setPlace) { ui->window().set_position(slint::PhysicalPosition({startFit.x, startFit.y})); }
         if (act.setMaximised && !ui->window().is_maximized()) { ui->window().set_maximized(true); }
     };
+    // THE WINDOW HAS STARTED (first_frame_guard.hpp): said once, when the event loop has kept running long enough past the first frames
+    std::chrono::steady_clock::time_point loopBegan{};
+    long loopTicks = 0;
+    bool startSaid = false;
     // NOT A slint::Timer (host_tick.hpp): the body publishes, publishing destroys rows, and a row destroyed inside Slint's timer pass still has its own expired timer called.
     foxsdr::slinthost::HostTick tick;
     tick.start(std::chrono::milliseconds(33), [&] {
+        if (!startSaid && foxsdr::slintguard::windowHasStarted(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - loopBegan).count(), ++loopTicks)) {
+            windowStart.started();
+            startSaid = true;
+            if (bounded.bounded()) { std::fprintf(stderr, "foxsdr-slint: the window has started\n"); }
+        }
         const auto meterBegan = frameMeter ? frameMeter->tickStart() : foxsdr::slinthost::FrameMeter::Clock::time_point{};
         if (userActTick > 0 && bounded.ticks() + 1 == userActTick) {   // the test seam above: what the user does with the window, through the calls the title bar and the edges make
             if (userActKind == "move") { ui->invoke_title_drag(60.0f, 40.0f); }
@@ -4586,8 +4624,10 @@ int main(int argc, char** argv) {
         cascade::core::stall::registerThreadRole(cascade::core::stall::Role::Window);   // (what a freeze report says this thread is: core/stall_context.hpp)
         fitAtStart(false);   // user bug C: at once when the system window exists, else on the first ticks
         duties.windowUp();
+        loopBegan = std::chrono::steady_clock::now();
         slint::run_event_loop();
     }
+    windowStart.started();   // a loop that ended in order (or never had to run) is not a start-up fault, however short it was
 
     tick.stop();
     if (frameMeter) { std::fprintf(stderr, "foxsdr-slint: %s\n", frameMeter->summary().c_str()); }

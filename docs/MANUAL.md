@@ -2211,6 +2211,17 @@ holds the request, the code and that document to each other in both directions.
   software renderer (useful if a graphics driver crashes), `hardware` never does. The
   log's `window:` lines say which one drew the window. Details in
   [docs/DIAGNOSTICS.md](DIAGNOSTICS.md) ("When the graphics driver cannot be used").
+  The paragraph above is the Legacy window's; the new window has its own rule, next.
+- **If the new window (Windows) ends before it appears** - for example because the
+  graphics driver refuses to start - FoxSDR (0.99.118 and later) starts itself once
+  more and draws that window on the processor, without the graphics card. The window
+  looks the same and says in one sentence what happened; on a slow computer the picture
+  may not be as smooth. If that second start ends too, a message says so and FoxSDR
+  does not try again; the Legacy window may still work. Nothing is remembered: the next
+  start tries the graphics card again. The log line begins `window: started again by the
+  start-up guard`. While a window is starting, Task Manager shows a second
+  `foxsdr-slint.exe` with no window for a few seconds: that is the guard. Details in
+  [docs/DIAGNOSTICS.md](DIAGNOSTICS.md) ("When the new window's start fails").
 - A rotating log lives in `%LOCALAPPDATA%\FoxSDR\logs\foxsdr.log`. Since
   0.89.0 it records what the **radio driver** says as well as what FoxSDR
   does: SoapySDR's own log is bridged in (lines beginning `soapy:`), and in a

@@ -489,6 +489,19 @@ void testHost() {
         host.showNote("The Legacy window could not be started (Windows error 5). You are back in the new window.");
         CHECK(seen.shows == 1 && seen.last.goLabel.empty());
     }
+    // (f) A NOTICE WITH ITS OWN HEADING (0.99.118, the window started again by the start-up guard): the same sheet, one key, nothing to decide, nothing handed over
+    seen = Seen{};
+    g_calls.clear();
+    {
+        h::HandoverAtExit ex;
+        foxsdr::slinthost::HandoverHost host = make(ex);
+        host.showNotice("A heading", "One sentence.");
+        CHECK(seen.shows == 1 && seen.last.title == "A heading" && seen.last.text == "One sentence.");
+        CHECK(seen.last.goLabel.empty() && seen.last.stayLabel == "OK");
+        host.confirm();
+        CHECK(!host.chosen() && seen.hides == 1 && seen.quits == 0 && !ex.pending());
+    }
+    CHECK(g_calls.empty());
     h::setStarterForTest(nullptr);
 }
 

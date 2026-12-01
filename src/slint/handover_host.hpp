@@ -70,6 +70,15 @@ public:
     void showNote(const std::string& sentence) {
         if (!sentence.empty()) { show(sentence, ""); }
     }
+    // A notice with a heading of its own in the same sheet, one key and nothing to decide: both texts arrive already translated
+    // (first_frame_guard.hpp, the window that was started again without the graphics card).
+    void showNotice(const std::string& title, const std::string& text) {
+        Sheet s;
+        s.title = title;
+        s.text = text;
+        s.stayLabel = tr("OK");
+        hooks_.show(s);
+    }
     bool chosen() const { return chosen_; }
 
 private:
