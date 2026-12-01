@@ -1,0 +1,7 @@
+#! frames=200 bank=0 FOXSDR_FAKE_FIRST_SOUND_LINE=playing
+# FI4 (first impressions): where the first run's one line shows, in the real window. No radio is looked for or opened (a bounded run does FI4 only with
+# FOXSDR_FIRST_SOUND=1, which this script does not set): the line is put there by the bounded-run preview seam, and a picture is taken of it.
+10 state running == 1
++30 shot "fi4-first-sound-line.png"
++1 dump
++1 state running == 1

@@ -725,6 +725,17 @@ int main() {
         CHECK(readSource(r.t, r.s, r.o).stopped_line.rfind("Device stopped: No samples arrived for 3 seconds: the sender may have stopped\nReconnect it", 0) == 0);
         Rig ok = rtlOpen();
         CHECK(readSource(ok.t, ok.s, ok.o).stopped_line.empty());
+        // FI10: the publisher's plain-words hooks reach both lines; a rewritten reason already says what to do, so the reconnect advice is not put under it
+        {
+            auto keep = r.o;
+            r.o.plain_line = [](const std::string& s) { return "PLAIN(" + s + ")"; };
+            r.o.plain_stopped = [](const std::string& s) { return "WHAT TO DO (Details: " + s + ")"; };
+            const SourceModel p = readSource(r.t, r.s, r.o);
+            CHECK(p.error_line.rfind("PLAIN(", 0) == 0);
+            CHECK(p.stopped_line.rfind("Device stopped: WHAT TO DO (Details: ", 0) == 0);
+            CHECK(p.stopped_line.find("Reconnect it") == std::string::npos);
+            r.o = keep;
+        }
     }
 
     // ---- the chip and the variant helpers ----
@@ -1169,6 +1180,13 @@ int main() {
         CHECK(!at(readRadioSetup(r.t, r.s, r.o).keys, 0).enabled);
         r.o.setup_show_page = false;
         CHECK(at(readRadioSetup(r.t, r.s, r.o).lines, 0) == "This is what this computer shows about your radios:");
+        // FI8: whether a re-check worked comes FIRST, and not while the next check is still running
+        r.o.setup_verdict = {"Checked again: RTL-SDR is ready. Choose it in the Source section."};
+        rs = readRadioSetup(r.t, r.s, r.o);
+        CHECK(at(rs.lines, 0) == r.o.setup_verdict[0] && at(rs.lines, 1) == "This is what this computer shows about your radios:");
+        r.o.setup_checking = true;
+        CHECK(at(readRadioSetup(r.t, r.s, r.o).lines, 0) == "This is what this computer shows about your radios:");
+        r.o.setup_checking = false;
         CHECK(!readRadioSetup(r.t, r.s, ReadOptions{}).shown);
     }
 

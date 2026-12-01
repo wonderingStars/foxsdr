@@ -33,6 +33,7 @@
 #include "core/thread_beats.hpp"
 #include "core/utf8_text.hpp"
 #include "core/winusb_install.hpp"
+#include "core/plain_error.hpp"
 #include "gaps_win.hpp"
 #include "source/sdrplay_service.hpp"
 #include "source/sdrplay_source.hpp"
@@ -168,6 +169,8 @@ struct SignalPublisher::SetupState {
     };
     std::shared_ptr<Install> install;
     std::string installStatus;
+    rs::Findings shown;    // what the page showed last: what a re-check is compared with
+    rs::Recheck recheck;   // FI8: whether CHECK AGAIN or the install worked
 };
 
 struct SignalPublisher::ImportState {
@@ -255,6 +258,7 @@ void SignalPublisher::pollSetup() {
     if (s.install && s.install->done.load() && !s.install->consumed) {
         s.install->consumed = true;
         const wu::Result r = s.install->launchResult;
+        if (r.outcome != wu::Outcome::Installed && r.outcome != wu::Outcome::AlreadyWinUsb) { s.recheck.clear(); }   // nothing was changed: the outcome's own sentence says what happened
         s.installStatus = wu::resultSentence(r);
         cascade::core::diagLogf("radio setup: driver install %s - %s", wu::outcomeName(r.outcome), r.detail.c_str());
         wu::noteInstallOutcome(r);   // a one-click install that did not work is a radio that cannot be opened: one radio_fail
@@ -328,6 +332,8 @@ void SignalPublisher::pollSetup() {
     }
     if (!opts_.setup_shown) { return; }   // the automatic check only counts and reports; the page stays closed until the person opens it
     opts_.setup_show_page = f.showPage;
+    s.shown = f;
+    opts_.setup_verdict = s.recheck.sentences(f, s.probe.finished());
     for (const rs::Finding& x : f.items) {
         SetupFinding o;
         o.title = x.title;
@@ -1007,7 +1013,7 @@ void SignalPublisher::pollSdrPlay() {
         } else if (o.phase == SdrPlayRestartPhase::NotStarted) {
             cascade::core::diagWarnf("source: SDRplay API Service restart not started - error %lu", o.win32Error);
             cascade::core::radioreport::noteServiceFault("sdrplay", "servicerestart", cascade::core::formatText("Windows would not run the service restart (error %lu)", o.win32Error), false);
-            s.note = cascade::core::formatText(tr("Windows would not run the restart (error %lu)."), o.win32Error);
+            s.note = cascade::core::formatText(tr("Windows would not run the restart (error %lu). Restart \"SDRplay API Service\" in Windows Services, or restart the computer."), o.win32Error);
         } else {
             s.service = o.after;
             noteSdrPlayServiceStatus(o.after);
@@ -1016,8 +1022,8 @@ void SignalPublisher::pollSdrPlay() {
             const SdrPlayAfterRestart what = sdrPlayApplyServiceRestart(processSdrPlayApi(), running);
             if (what == SdrPlayAfterRestart::ServiceNotRunning) {
                 std::string note;
-                if (o.phase == SdrPlayRestartPhase::TimedOut) { note = tr("The restart did not finish within 45 seconds."); }
-                else if (o.phase == SdrPlayRestartPhase::Failed) { note = cascade::core::formatText(tr("The restart ended with exit code %lu."), o.exitCode); }
+                if (o.phase == SdrPlayRestartPhase::TimedOut) { note = tr("The restart did not finish within 45 seconds. Restart \"SDRplay API Service\" in Windows Services, or restart the computer."); }
+                else if (o.phase == SdrPlayRestartPhase::Failed) { note = cascade::core::formatText(tr("The SDRplay service did not restart (exit code %lu). Restart \"SDRplay API Service\" in Windows Services, or restart the computer."), o.exitCode); }
                 const std::string advice = sdrPlayServiceAdvice(o.after);
                 if (!advice.empty()) { note += (note.empty() ? "" : " ") + advice; }
                 s.note = note;
@@ -1077,6 +1083,8 @@ void SignalPublisher::publish(const FoxReceiverState& state) {
     forceRead_ = false;
     lastReadMs_ = nowMs;
     updateClocks();
+    opts_.plain_line = &cascade::core::plainerr::plainSourceLine;
+    opts_.plain_stopped = &cascade::core::plainerr::plainStoppedText;
     SignalModels m = readSignal(table_, state, opts_);
     last_ = m;
     haveModels_ = true;
@@ -1256,9 +1264,11 @@ void SignalPublisher::wire() {
     ev.on_setup_key([this](slint::SharedString id) {
         const std::string key(id);
         if (key == "check-again") {
+            setup_->recheck.begin(setup_->shown, setup_->probe.finished());
             if (setup_->fake.empty()) { send(opSetupCheckAgain()); }
             startProbe();
         } else if (key.rfind("install-driver:", 0) == 0) {
+            setup_->recheck.begin(setup_->shown, setup_->probe.finished());
             startInstall(key.substr(15));
         } else if (key == "dont-show") {
             opts_.setup_dont_show = !opts_.setup_dont_show;

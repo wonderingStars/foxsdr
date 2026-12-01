@@ -1533,7 +1533,7 @@ void Engine::applyAudioOpenResult() {
     if (!r.ok) {
         // Say so rather than failing silently — silent failure is the exact
         // bug this whole path exists to end. The next tick tries again.
-        rx().audioHealthNote_ = tr("audio output stopped and could not be reopened");
+        rx().audioHealthNote_ = tr("The sound stopped and FoxSDR could not start it again. Check that your speakers or headphones are connected, then choose them again under Sinks.");
         // The Sinks combo subscripts deviceIndex_ guarded only by "not empty",
         // so leaving a stale row against a shorter list is an out-of-bounds
         // read on the very next frame.

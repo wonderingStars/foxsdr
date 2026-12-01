@@ -419,7 +419,7 @@ int main() {
         CHECK(s.firstWith("sdrplay:service-note:") == "Restart cancelled.");
         // Windows would not run it.
         s = restartTo(app, src::SdrPlayRestartPhase::NotStarted, 0, 5, src::SdrPlayServiceState::Stopped);
-        CHECK(s.firstWith("sdrplay:service-note:") == "Windows would not run the restart (error 5).");
+        CHECK(s.firstWith("sdrplay:service-note:") == "Windows would not run the restart (error 5). Restart \"SDRplay API Service\" in Windows Services, or restart the computer.");
         // The 45 s limit, and where the service is left: its state in words after the sentence.
         s = restartTo(app, src::SdrPlayRestartPhase::TimedOut, 0, 0, src::SdrPlayServiceState::Stopped);
         {
@@ -431,7 +431,7 @@ int main() {
         s = restartTo(app, src::SdrPlayRestartPhase::Failed, 3, 0, src::SdrPlayServiceState::Stopped);
         {
             const std::string note = s.firstWith("sdrplay:service-note:");
-            CHECK(note.rfind("The restart ended with exit code 3.", 0) == 0);
+            CHECK(note.rfind("The SDRplay service did not restart (exit code 3).", 0) == 0);
             CHECK(note.find("The SDRplay API Service is stopped") != std::string::npos);
         }
         // The service is back and the driver's session is lost for good: FoxSDR has to be restarted, and the sentence says so.

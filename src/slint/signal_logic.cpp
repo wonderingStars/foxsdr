@@ -942,6 +942,7 @@ SourceModel readSource(TableReader& t, const FoxReceiverState& st, const ReadOpt
 
     // ---- the status lines under the controls ----
     m.error_line = factOf(t, "fact.status.sourceError");
+    if (o.plain_line != nullptr) { m.error_line = o.plain_line(m.error_line); }
     m.mismatch_note = factOf(t, "fact.status.tuneMismatchNote");
     if (faulted) {
         // THE WHOLE SENTENCE (fact.status.deviceFault), never the state's faultMessage, which is cut at 127 bytes.
@@ -952,10 +953,12 @@ SourceModel readSource(TableReader& t, const FoxReceiverState& st, const ReadOpt
             fault.erase(0, sizeof(kThreadPrefix) - 1);
             if (!fault.empty() && fault[0] >= 'a' && fault[0] <= 'z') { fault[0] = static_cast<char>(fault[0] - 'a' + 'A'); }
         }
-        m.stopped_line = cc::formatText(tr("Device stopped: %s"), fault.c_str());
+        const std::string shownFault = o.plain_stopped != nullptr ? o.plain_stopped(fault) : fault;
+        m.stopped_line = cc::formatText(tr("Device stopped: %s"), shownFault.c_str());
         // Not under a driver that has already said what to do (the SDRplay sentences that say "restart FoxSDR" or "restart the SDRplay API service"):
         // the same rule as the classic window's, core/source_fallback.hpp.
-        if (cascade::gui::reconnectAdviceApplies(fault)) {
+        // ...and not under the plain sentence either: it already says what to do.
+        if (shownFault == fault && cascade::gui::reconnectAdviceApplies(fault)) {
             m.stopped_line += "\n";
             m.stopped_line += tr("Reconnect it and pick the source again, or switch to the signal generator.");
         }
@@ -1361,6 +1364,10 @@ RadioSetupModel readRadioSetup(TableReader& t, const FoxReceiverState& st, const
     if (!m.shown) { return m; }
     m.title = tr("RADIO SETUP");
     if (o.setup_checking) { m.busy = tr("Checking this computer..."); }
+    // FI8: WHETHER IT WORKED comes first, where the page's headline is.
+    if (o.setup_have_answer && !o.setup_checking) {
+        for (const std::string& v : o.setup_verdict) { m.lines.push_back(v); }
+    }
     if (o.setup_have_answer) {
         m.lines.push_back(o.setup_show_page ? std::string(tr("FoxSDR found no radio it can use. This is what this computer shows, "
                                                               "and what to do about it:"))

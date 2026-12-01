@@ -423,7 +423,7 @@ void Engine::pollDiskJobs() {
                 if (r.ok) {
                     bookmarkImportNote_ = cc::formatText(tr("Exported %zu to %s"), r.count, r.shown.c_str());
                 } else {
-                    bookmarkImportNote_ = cc::formatText(tr("Could not write %s"), r.shown.c_str());
+                    bookmarkImportNote_ = cc::formatText(tr("Could not write %s. Check that the folder exists and the disk has free space."), r.shown.c_str());
                 }
             }
             exportLast_.ok = r.ok;

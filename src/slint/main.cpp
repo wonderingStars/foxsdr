@@ -28,6 +28,7 @@
 
 #include <algorithm>
 #include "core/stall_context.hpp"
+#include "core/plain_error.hpp"
 #include "safe_text.hpp"
 #include <array>
 #include "first_frame_guard.hpp"
@@ -74,6 +75,7 @@
 #include "engine/process_boot.hpp"
 #include "engine/window_service_options.hpp"
 #include "extend_publish.hpp"
+#include "first_sound_host.hpp"
 #include "host_duties.hpp"
 #include "host_logic.hpp"
 #include "input_script.hpp"
@@ -631,6 +633,12 @@ int main(int argc, char** argv) {
     bool followBandPlan = true;                // the engine's switch (fact.bandPlan.followMode), read when the lists move
     // (THE PICTURE FOLLOWS A RETUNE THAT LEAVES IT, core/view_follow.hpp, 2026-11-09: the radio's lastTunedHz and lastBandDragTick are its RadioView's.)
     int tickNo = 0;
+    // FI4, SOUND IN UNDER 30 SECONDS (core/first_sound.hpp): on a NEW profile with a radio, find it, open it, tune the strongest FM station and play it. Decided once, at
+    // the second tick, from what the engine says then. A bounded run does it only with FOXSDR_FIRST_SOUND=1; FOXSDR_FIRST_SOUND=0 switches it off in any run.
+    // FOXSDR_FAKE_FIRST_SOUND_LINE=playing|none (bounded runs only) shows one of its two lines where the result's line is shown, so a drive can see it without a radio.
+    std::unique_ptr<foxsdr::slintfirst::FirstSoundHost> firstSound;
+    std::unique_ptr<foxsdr::slintkit::LiveTable> firstSoundTable;
+    bool firstSoundDecided = false;
     int bankIndex = 0;
     if (const char* bankEnv = std::getenv("FOXSDR_SLINT_BANK")) { bankIndex = std::clamp(std::atoi(bankEnv), 0, 4); }   // a bounded run's self-capture: the bank to show
     // SIGNAL's Source, Radio and Sinks rows open (Audio filters and Recorder closed), as the ImGui window; TOOLS' Bookmarks, Scanner and Airband (rows 2, 3, 4); EXTEND's Web access and CAT (the contract: both open); SYSTEM's Display and Key bindings (the LOGICAL rows of
@@ -3341,7 +3349,7 @@ int main(int argc, char** argv) {
         if (tickNo % 8 == 1) {   // the generator standing in for a radio that did not open is shown as the window's own fault state: the FAIL lamp and the receiver chip (host_logic.cpp statusCards)
             std::string standIn, line;
             standInSentence.clear();
-            if (world.fact("fact.source.standin", standIn) && standIn == "1" && world.fact("fact.status.sourceError", line)) { standInSentence = line; }
+            if (world.fact("fact.source.standin", standIn) && standIn == "1" && world.fact("fact.status.sourceError", line)) { standInSentence = cascade::core::plainerr::plainSourceLine(line); }
         }
         ui->set_failed((state.flags & FOXAPI_RX_FAULTED) != 0 || !standInSentence.empty());
         ui->set_maximised(ui->window().is_maximized());
@@ -3404,6 +3412,38 @@ int main(int argc, char** argv) {
                 const std::string ch = cascade::core::airbandChannelName(state.tunedHz);
                 if (!ch.empty()) { ui->set_converter_text(ss(cascade::core::formatText(cascade::i18n::tr("Channel %s"), ch.c_str()))); }
             }
+            // FI4: the first run's own sound, and its one line where the counter says "via ..." (until the person tunes away from it)
+            if (!firstSoundDecided && tickNo >= 2) {
+                firstSoundDecided = true;
+                const char* opt = std::getenv("FOXSDR_FIRST_SOUND");
+                std::string keep;
+                world.fact("fact.source.keep", keep);
+                const bool newProfile = laneKFirstRun || (bounded.bounded() && !restored.loaded);
+                const bool radioOpen = (state.flags & (FOXAPI_RX_DEVICE_OPEN | FOXAPI_RX_DEVICE_OPENING)) != 0u;
+                if (!(opt != nullptr && opt[0] == '0') &&
+                    cascade::core::firstsound::shouldStart(newProfile, bounded.bounded(), opt != nullptr && opt[0] == '1', !keep.empty(), radioOpen)) {
+                    firstSoundTable = std::make_unique<foxsdr::slintkit::LiveTable>(api, session);
+                    foxsdr::slintfirst::FirstSoundHost::Io io;
+                    io.table = firstSoundTable.get();
+                    io.submit = [&](const FoxCommand& c) { submit(c); };
+                    io.spectrum = [&](std::uint64_t since, FoxSpectrumInfo& info, float* bins, std::uint32_t cap) { return api->read_spectrum(session, since, &info, bins, cap); };
+                    firstSound = std::make_unique<foxsdr::slintfirst::FirstSoundHost>(std::move(io), cascade::core::firstsound::fmBandFor(cascade::core::firstsound::systemCountry()));
+                    cascade::core::diagLogf("first sound: a new profile - looking for a radio and an FM station");
+                }
+            }
+            if (firstSound) {
+                firstSound->tick(state, static_cast<double>(nowMs()) / 1000.0);
+                if (!firstSound->line().empty()) {
+                    ui->set_converter_text(ss(firstSound->line()));
+                    ui->set_converter_warn(true);
+                }
+            }
+            if (bounded.bounded()) {
+                if (const char* preview = std::getenv("FOXSDR_FAKE_FIRST_SOUND_LINE"); preview != nullptr && *preview != '\0') {
+                    ui->set_converter_text(ss(std::string(cascade::i18n::tr(std::strcmp(preview, "none") == 0 ? cascade::core::firstsound::kNoStationEnglish : cascade::core::firstsound::kPlayingEnglish))));
+                    ui->set_converter_warn(true);
+                }
+            }
             if (helpAtTick > 0 && tickNo == helpAtTick) { ui->invoke_menu_activated(605); }
             for (const auto& ms : menuSeam) { if (tickNo == ms.first) { ui->invoke_menu_activated(ms.second); } }
             for (DropStep& ds : dropSeam) {
@@ -3441,6 +3481,7 @@ int main(int argc, char** argv) {
             std::string keep, srcError;   // WHY IT IS DEAD: no radio is open; when a saved radio did not open, the source error is the whole sentence (the Source section's own words)
             world.fact("fact.source.keep", keep);
             world.fact("fact.status.sourceError", srcError);
+            srcError = cascade::core::plainerr::plainSourceLine(srcError);
             ui->set_gain_tooltip(ss((state.flags & FOXAPI_RX_DEVICE_OPEN) ? std::string("This radio has no gain stage")
                                     : (!keep.empty() && !srcError.empty()) ? cascade::core::formatText(cascade::i18n::tr("No radio is open: %s"), srcError.c_str())
                                     : std::string(cascade::i18n::tr("No radio is open - choose one in the Source section"))));
