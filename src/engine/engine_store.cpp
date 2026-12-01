@@ -628,6 +628,7 @@ void Engine::pollPluginAsync() {
         // PUBLISHED BEFORE THE HOST IS TOLD: the host reads the status lines through the copy (statusText, OPEN 3), and a host told first read
         // the copy from before the fetch - a bounded run's report printed "entries=0" for a fetch that had failed
         // (tests/test_catalogue_error_report.cpp).
+        publishNoticeFacts();
         publishStatusText();
         host_->onCatalogueResult();
         // A bounded run's diagnostic (CASCADE_PLUGIN_TEST): the engine prints the catalogue and every entry's install-gate decision from its own
@@ -658,6 +659,7 @@ void Engine::pollPluginAsync() {
     if (installPending_ && installFuture_.valid() && installFuture_.wait_for(kNoWait) == std::future_status::ready) {
         PluginInstallResult r = installFuture_.get();
         installPending_ = false;
+        const std::string noticeKey = installBusyId_;
         installBusyName_.clear();
         installBusyId_.clear();
         // The point of the rescan: the file is on disk, but it is not a PLUGIN until the host has loaded and validated it - and if it fails
@@ -667,6 +669,8 @@ void Engine::pollPluginAsync() {
         // Run on the ONE failure that still changed the disk too: applyUpdate reports false with installedPath set when the new file installed
         // but the manifest could not be written.
         if (r.ok || !r.installedPath.empty()) { rescanPlugins(); }
+        // For the notices: what this press brought, told to the window once the whole run is over (below).
+        noticeRun_.push_back({noticeKey, r.installedPath.empty() ? std::string() : std::filesystem::path(r.installedPath).filename().string()});
         // The breadcrumb trail (core/event_trail.hpp): a plugin was fitted - installed or updated - by the person's own press. No name: which plugin is the plugin list's.
         if (r.ok) { cascade::core::trail::note(cascade::core::trail::Event::PlugFit); }
         if (r.ok) {
@@ -720,6 +724,12 @@ void Engine::pollPluginAsync() {
         if (!r.res.removed.empty()) { rescanPlugins(); }
     }
 
+    // THE RUN IS OVER - no transfer, no ADD ALL queue, no clean-up that would load the plugins again: the window is told what arrived, in one piece.
+    if (!noticeRun_.empty() && !installPending_ && !addAllRun_.active && !cleanupPending_) {
+        noticeBoard_.postBatch(std::move(noticeRun_));
+        noticeRun_.clear();
+    }
+
     // LAST, so a slot a catalogue fetch, an install or a clean-up has just freed goes to the next queued picture only when nothing else wants
     // it (pumpScreenshots).
     pumpScreenshots();
@@ -771,6 +781,37 @@ void Engine::pumpScreenshots() {
         r.ok = pluginRepo_.fetchScreenshot(dir, s, r.path, r.error);
         return r;
     });
+}
+
+void Engine::publishNoticeFacts() {
+    std::vector<cascade::core::InstalledNoticeFact> facts;
+    const std::vector<cascade::core::PluginCatalogEntry>* official = &catalog_;
+    if (catalog_.empty() && !pluginInventory_.plugins.empty()) {
+        if (!noticeKept_.has_value()) {
+            std::vector<cascade::core::PluginCatalogEntry> kept;
+            std::int64_t when = 0;
+            std::string why;
+            if (!cascade::core::PluginRepo::loadCachedIndex(pluginDir_, kept, when, why)) { kept.clear(); }
+            noticeKept_ = std::move(kept);
+        }
+        official = &*noticeKept_;
+    }
+    for (const cascade::core::InstalledPlugin& ip : pluginInventory_.plugins) {
+        if (ip.id.empty() || ip.file.empty() || ip.missingFromDisk) { continue; }
+        cascade::core::InstalledNoticeFact f;
+        f.file = ip.file;
+        f.catalogueKey = cascade::core::PluginRepo::catalogueKey(ip.source, ip.id);
+        f.name = ip.name;
+        f.site = ip.source;
+        for (const cascade::core::PluginCatalogEntry& e : *official) {
+            if (e.id != ip.id || e.source != ip.source) { continue; }
+            f.legalNotice = e.legalNotice;
+            if (!e.name.empty()) { f.name = e.name; }
+            break;
+        }
+        facts.push_back(std::move(f));
+    }
+    noticeBoard_.setInstalled(std::move(facts));
 }
 
 void Engine::forgetStalePictures() {

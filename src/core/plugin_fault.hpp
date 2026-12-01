@@ -74,8 +74,9 @@ enum class Entry : std::uint8_t {
     PresetCount,   // the preset table's count()
     PresetGet,     // the preset table's get()
     Unload,        // FreeLibrary and the module's DllMain(PROCESS_DETACH)
+    Notice,        // a notices table's get_state() and answer() (0.99.118)
 };
-inline constexpr std::size_t kEntryCount = 20;
+inline constexpr std::size_t kEntryCount = 21;
 
 struct EntrySpec {
     Entry entry;
@@ -120,6 +121,7 @@ inline constexpr EntrySpec kEntries[kEntryCount] = {
     {Entry::PresetGet, "preset-get", 5000, 1000, "one entry of a static table"},
     {Entry::Unload, "unload", 30000, 10000,
      "FreeLibrary and the module's DllMain(PROCESS_DETACH), which a plugin may use to join a thread it started"},
+    {Entry::Notice, "notice", 5000, 1000, "a read or a write of the plugin's own consent setting, through the host"},
 };
 
 inline constexpr const EntrySpec& specOf(Entry e) { return kEntries[static_cast<std::size_t>(e)]; }

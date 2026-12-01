@@ -3161,6 +3161,15 @@ private:
     // "<id>@<site label>" for a site's): the store draws FITTING... on that plugin's key and the outcome under that plugin's header only.
     std::string installBusyId_;
     std::string installResultId_;
+    // THE NOTICES' ENGINE HALF (CASCADE_CAP_NOTICES, 0.99.118; core/plugin_notices.hpp): what the catalogue and the install records say of each installed
+    // module, and the transfers a press brought. Read by the window through the plugin UI port and by NOTHING ELSE: no list, fact, report or log line carries it.
+    cascade::core::NoticeBoard noticeBoard_;
+    // The transfers of the run in flight: posted to the board as one batch when the whole run is over.
+    std::vector<cascade::core::NoticeArrival> noticeRun_;
+    // The kept copy of the official catalogue, read once (and only while no catalogue has been read this session) so that an installed plugin's legal notice is
+    // there without a fetch.
+    std::optional<std::vector<cascade::core::PluginCatalogEntry>> noticeKept_;
+    void publishNoticeFacts();
     // Why the last STORE_SITE was refused (English; "" after one that was not): the SITES panel's red line. LOCAL (it can carry the address).
     std::string siteError_;
 
@@ -3842,6 +3851,8 @@ public:
     // False (the default): the headless engine.
     void expectFrontEnd(bool on) { frontEndExpected_.store(on, std::memory_order_release); }
     cascade::core::PluginDirectiveLink& pluginDirectives() { return pluginLink_; }
+    // The notices' engine half, for the plugin UI port (thread-safe).
+    const cascade::core::NoticeBoard& noticeBoard() const { return noticeBoard_; }
     // The engine-owned API core the window builds its PluginUi over.
     const std::shared_ptr<cascade::core::PluginApiCore>& pluginApiShared() const { return pluginApi_; }
     // THE BOUND ON THE INTERFACE ACKNOWLEDGING A DIRECTIVE (the unload handshake): the pass waits at most this long for the

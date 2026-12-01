@@ -25,6 +25,8 @@ public:
     void applyNewestDirective() override {}
     void setFrontEnd(const PluginUiFrontEnd&) override {}
     void serveTiles(bool, bool, std::size_t, const WebTileSource&) override {}
+    const PluginNoticeFeed& noticeFeed() override { return notices_; }
+    bool answerNotice(const std::string&, const std::string&, bool) override { return false; }
     void release() override {}
     void disconnect() override {}
 
@@ -34,6 +36,7 @@ private:
     std::vector<HostPanel> panels_;
     std::vector<HostInstrument> instruments_;
     std::vector<std::string> names_;
+    PluginNoticeFeed notices_;
 };
 
 }  // namespace

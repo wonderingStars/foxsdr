@@ -341,6 +341,7 @@ const CapabilityName kCapabilityNames[] = {
     {"CASCADE_CAP_IMAGE_INPUT", CASCADE_CAP_IMAGE_INPUT},
     {"CASCADE_CAP_TRACK_PHOTO", CASCADE_CAP_TRACK_PHOTO},
     {"CASCADE_CAP_SETTING_CHOICES", CASCADE_CAP_SETTING_CHOICES},   // wire-c
+    {"CASCADE_CAP_NOTICES", CASCADE_CAP_NOTICES},   // 0.99.118
 };
 
 // Reads the shop-window fields of one catalogue entry into `e`. Never fails.

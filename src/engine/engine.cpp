@@ -4223,6 +4223,11 @@ void Engine::rescanPlugins() {
     // THE REPORT CONTEXT LISTS THE LOADED PLUGINS, and this function changes them on every path out of it - including the early return
     // below, taken after every plugin has been unloaded - so the block is rendered on the way out rather than at one of the exits (0.99.62).
     DiagContextOnExit refreshOnExit{*this};
+    // What the window's notices read of the installed modules follows the install records, on every way out too (0.99.118).
+    struct NoticeFactsOnExit {
+        Engine& engine;
+        ~NoticeFactsOnExit() { engine.publishNoticeFacts(); }
+    } noticeFactsOnExit{*this};
 
     // The plugin windows the user has OPEN ride through the rescan: their
     // identities are the plugin's name and its window's title, so a plugin
