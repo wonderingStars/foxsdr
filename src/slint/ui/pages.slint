@@ -131,6 +131,8 @@ export global KitEvents {
     callback page-fitted-cleanup(int);
     callback page-module-back(int);
     callback page-module-run(int);
+    callback page-module-open(int);        // lane E34: the one "Open" key of a module's page
+    callback page-map-open-plugin(int);    // lane E34: Open, from a map page that has no marker
     callback page-module-grant(int, int, bool);
     callback page-module-command(int, int);
     callback page-setup(int);            // "Set up what it needs" above a plugin's panel (setup_publish)
@@ -206,6 +208,8 @@ export struct DetailsModel {
 }
 
 export struct MapModel {
+    why-text: string,      // lane E34: the one line that says why no marker is on this page ("" while there is one); why-open-label: its Open key ("" = none)
+    why-open-label: string,
     card-shown: bool,      // a target is selected here: its details (and photo) show at the foot of the list column
     card: DetailsModel,
     base: image,
@@ -263,6 +267,7 @@ export struct FittedModel {
 }
 
 export struct ModuleModel {
+    open-shown: bool,        // lane E34: the plugin has a page of its own that is not this one (a table, picture, instrument or map) and is started
     file: string,
     name: string,
     maker-line: string,
@@ -409,6 +414,11 @@ component MapToolbar inherits Rectangle {
     bar := VerticalLayout {
     spacing: 4px;
     padding-left: 10px; padding-right: 10px; padding-top: 6px; padding-bottom: 6px;
+    // lane E34: while no marker is on this page, one line says why, and Open takes the person to the plugin's own page
+    if root.map.why-text != "" : HorizontalLayout { spacing: 8px; alignment: start;
+        Text { text: root.map.why-text; font-size: Theme.font-small; color: Theme.chip-warn-fg; vertical-alignment: center; overflow: elide; }
+        if root.map.why-open-label != "" : Key { label: root.map.why-open-label; small: true; min-w: 0px; tooltip: @tr("Opens this plugin's own page. Nothing is retuned or started."); clicked => { KitEvents.page-map-open-plugin(root.index); } }
+    }
     HorizontalLayout { spacing: 8px; alignment: start;
         Key { label: @tr("Fit"); small: true; min-w: 0px; tooltip: @tr("Centre and zoom on every target"); clicked => { root.fit(root.index); } }
         if root.map.satellite : Key { label: @tr("WHOLE WORLD"); small: true; min-w: 0px; tooltip: @tr("Back out until the whole planet is in the window."); clicked => { root.world(root.index); } }
@@ -574,6 +584,8 @@ export component PageBody inherits Rectangle {
     module-back(a) => { KitEvents.page-module-back(a); }
     callback module-run(int);
     module-run(a) => { KitEvents.page-module-run(a); }
+    callback module-open(int);
+    module-open(a) => { KitEvents.page-module-open(a); }
     callback module-grant(int, int, bool);           // page, kind (1 tune 2 settings 3 transmit), on
     module-grant(a, b, c) => { KitEvents.page-module-grant(a, b, c); }
     callback module-command(int, int);
@@ -721,7 +733,7 @@ export component PageBody inherits Rectangle {
             scan-clicked => { root.fitted-scan(root.index); } reset-windows-clicked => { root.fitted-reset-windows(root.index); } cleanup-clicked => { root.fitted-cleanup(root.index); ExtendEvents.store-cleanup(); } cleanup-answered(yes) => { ExtendEvents.store-cleanup-confirm(yes); } }
         // 7 a module's page
         if root.page.kind == 7 : ModulePage { vertical-stretch: 1; name: root.page.module.name; maker-line: root.page.module.maker-line; state-word: root.page.module.state-word;
-            state-lamp: root.page.module.lamp; offers-start: root.page.module.offers-start; run-shown: root.page.module.can-run; tx-hot: root.page.module.tx-hot;
+            state-lamp: root.page.module.lamp; offers-start: root.page.module.offers-start; run-shown: root.page.module.can-run; open-shown: root.page.module.open-shown; tx-hot: root.page.module.tx-hot;
             tune-shown: root.page.module.tune-shown; tune-on: root.page.module.tune-on; settings-shown: root.page.module.settings-shown; settings-on: root.page.module.settings-on;
             transmit-shown: root.page.module.transmit-shown; transmit-on: root.page.module.transmit-on; settings-note: root.page.module.settings-note; transmit-note: root.page.module.transmit-note;
             tx-state: root.page.module.tx-state; commands: root.page.module.commands; reach-lead: root.page.module.reach-lead; reach: root.page.module.reach; reach-note: root.page.module.reach-note;
@@ -729,7 +741,7 @@ export component PageBody inherits Rectangle {
             orphan: root.page.module.orphan; integrity: root.page.module.integrity; origin: root.page.module.origin; notice: root.page.module.notice; notice-err: root.page.module.notice-err;
             file-path: root.page.module.file-path; abi-text: root.page.module.abi-text; fitted-text: root.page.module.fitted-text; body: root.page.module.body;
             body-picked(k, i) => { ModuleBodyEvents.picked(k, i); } body-details(k, on) => { ModuleBodyEvents.details(k, on); }
-            back-clicked => { root.module-back(root.index); } run-clicked => { root.module-run(root.index); } tune-toggled(v) => { root.module-grant(root.index, 1, v); }
+            back-clicked => { root.module-back(root.index); } run-clicked => { root.module-run(root.index); } open-clicked => { root.module-open(root.index); } tune-toggled(v) => { root.module-grant(root.index, 1, v); }
             settings-toggled(v) => { root.module-grant(root.index, 2, v); } transmit-toggled(v) => { root.module-grant(root.index, 3, v); } command-pressed(i) => { root.module-command(root.index, i); }
             reenable-clicked => { root.module-reenable(root.index); } keep-toggled(v) => { root.module-keep(root.index, v); } }
         // 9 the Plugin store (extend_bank.slint): its gestures reach the host through ExtendEvents, not through this body's callbacks

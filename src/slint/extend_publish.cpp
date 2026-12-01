@@ -469,6 +469,7 @@ static std::string storeSig(const StoreModel& m, int pictureIndex, std::uint64_t
     sigAdd(s, m.cleanup_open); sigAdd(s, m.cleanup_title); sigAdd(s, m.cleanup_text); sigAdd(s, m.cleanup_yes); sigAdd(s, m.cleanup_no);
     sigAdd(s, m.busy); sigAdd(s, m.cancel_label); sigAdd(s, m.site_error); sigAdd(s, m.add_site_reason);
     const StorePluginPage& p = m.plugin;
+    sigAdd(s, p.module_file);
     sigAdd(s, p.shown); sigAdd(s, p.back_label); sigAdd(s, p.glyph); sigAdd(s, p.name); sigAdd(s, p.version); sigBadges(s, p.badges); sigAdd(s, p.origin);
     sigAdd(s, p.key_label); sigAdd(s, p.key_kind); sigAdd(s, p.key_enabled); sigAdd(s, p.report); sigAdd(s, static_cast<int>(p.report_tone));
     sigPage(s, p);
@@ -610,6 +611,7 @@ static std::string storeSig(const StoreModel& m, int pictureIndex, std::uint64_t
     g.report = ss(p.report);
     g.report_tone = tone(p.report_tone);
     g.body = mapBody(p, pictureIndex_);
+    g.module_file = ss(p.module_file);
     g.notice = ss(p.notice_shown ? p.notice : std::string());
     g.notice_ticked = p.notice_tick;
     o.plugin = std::move(g);

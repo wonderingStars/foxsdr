@@ -355,7 +355,10 @@ void everySentenceIsADrawers() {
                                 joinedSource("gui/app_window_patch_blueprints.cpp") + joinedSource("gui/app_window_patch_presets.cpp") + joinedSource("gui/patch_view.cpp") + joinedSource("gui/scope_view.cpp");   // (START and STOP are the dome's own word)
     static const std::regex literal(R"re(\btr\(\s*("(?:[^"\\]|\\.)*")\s*\))re");
     // screen lane M (row 6) adds six: the captions of the four parts the wiring second pass added, the refusal of a test source feeding a transmitting sink and the two parts' "not run yet" tooltip
-    const std::set<std::string> newKeys = {"\"%zu line\"", "\"%zu lines\"", "\"MIXER\"", "\"IF FILTER\"", "\"GENERATOR\"", "\"SCOPE\"", "\"a test source cannot feed anything that transmits\""};
+    // lane E34 adds the Patch page's Open key (the classic window has no such key), its Map's reasons and the plugin keys' note
+    const std::set<std::string> newKeys = {"\"%zu line\"", "\"%zu lines\"", "\"MIXER\"", "\"IF FILTER\"", "\"GENERATOR\"", "\"SCOPE\"", "\"a test source cannot feed anything that transmits\"",
+                                           "\"Open %s\"", "\"%s: its plugin is not fitted.\"", "\"%s has no map output.\"", "\"%s: %zu\"",
+                                           "\"What a key asks or shows appears on the plugin's own page: press Open to see it.\""};
     int seen = 0, missing = 0, news = 0;
     std::set<std::string> distinct;
     for (std::sregex_iterator it(mine.begin(), mine.end(), literal), end; it != end; ++it) {
@@ -3445,7 +3448,7 @@ void theDisplayAndMapFaces() {
     f.tickBump();
     EQ(lineTexts(nodeOf(f.page.canvasModel(), disp2).face.lines), std::string("[1:Wire the radio or a channel here to see its spectrum.]"));
 
-    // THE MAP: the sentence while nothing is wired; "no targets" once something is; the counts of its own sources' targets
+    // THE MAP (lane E34): a Map with no marker says WHY in one line; with markers it counts what is really on it, by the wired decoders' own names (not three fixed kinds).
     EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[1:Wire a decoder's map output here - ADS-B, AIS, APRS - up to 5.]"));
     pc::Graph g2 = g;
     const pc::NodeId adsb = g2.addNode(NodeKind::Decoder, "ADS-B", PortType::Iq, 400, 300);
@@ -3455,11 +3458,19 @@ void theDisplayAndMapFaces() {
     f.publish(g2);
     f.t.add(FOXAPI_LIST_PATCH_PARTS, 2, "ADS-B", "adsb.dll", 0, 0, 0, 1);
     f.tickBump();
-    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:no targets]"));
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:ADS-B has a map output but has given no position (0 lines decoded).]"));
+    // the count is the decoder node's own (its live row), in the singular for one
+    f.t.add(FOXAPI_LIST_PATCH_LIVE, adsb, "", "", 0, 1, 0, 4);
+    f.tickBump();
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:ADS-B has a map output but has given no position (1 line decoded).]"));
+    f.t.lists[FOXAPI_LIST_PATCH_LIVE].back().value[0] = 312;
+    f.tickBump();
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:ADS-B has a map output but has given no position (312 lines decoded).]"));
     f.page.setTracks({{"ADS-B", CASCADE_TRACK_AIRCRAFT}, {"ADS-B", CASCADE_TRACK_AIRCRAFT}, {"ADS-B", CASCADE_TRACK_VESSEL}, {"Other", CASCADE_TRACK_AIRCRAFT}});
-    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:2 aircraft  1 vessels  0 stations]"));
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:ADS-B: 3]"));
+    // any kind counts: a pager's station marker is a target of its decoder like any other
     f.page.setTracks({{"ADS-B", CASCADE_TRACK_STATION}, {"ADS-B", 99u}});
-    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:0 aircraft  0 vessels  1 stations  +]"));
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:ADS-B: 2]"));
 }
 
 // THE SPECTRUM SLICE AND ITS MARKS (patch_faces, ledger row 1924): what a Spectrum part shows, from the graph and the lists alone.
@@ -3882,6 +3893,96 @@ void theDecoderInspector() {
     CHECK(at(m.plugin_items, 0).id == "1" && at(m.plugin_items, 1).id == "2");
     EQ(m.plugin_index, 0);
     EQ(m.feed_note, std::string("I/Q - wire it from a channel, or from the radio for the whole band input."));
+}
+
+// LANE E34: THE ONE "OPEN" ON THE PATCH PAGE, THE PLUGIN'S OWN KEYS IN THE DECODER'S SIDE PANEL, AND A MAP THAT SAYS WHY IT IS EMPTY.
+void openAndTheMapsReasons() {
+    const Chain c = chain(true);
+    pc::Graph g = c.g;
+    const pc::NodeId mapn = g.addNode(NodeKind::Map, "Map", PortType::Track, 700, 20);
+    Fx f(g);
+    foxsdr::slintkit::KitLists kit;
+    foxsdr::slintkit::PluginRow row;
+    row.name = "ACARS";
+    row.file = "acars_1.dll";
+    row.loaded = true;
+    row.caps = CASCADE_CAP_DECODER | CASCADE_CAP_PANEL;
+    row.commands.push_back({1u, "Show positions", false});
+    row.commands.push_back({2u, "Only a row presses this", true});   // lane E22's flag: no plate of keys draws it
+    row.commands.push_back({3u, "Clear", false});
+    kit.rows.push_back(row);
+    f.page.setKit(&kit);
+    f.t.add(FOXAPI_LIST_PATCH_PARTS, 1, "ACARS", "acars_1.dll", 0, 1, 0, 0);   // a decoder with NO map output
+    f.tickBump();
+    f.select(c.decoder);
+    // A DECODER OF A FITTED PLUGIN carries the one Open key on its node and in its side panel
+    const CanvasModel cm0 = f.page.canvasModel();
+    const CanvasNode& node = nodeOf(cm0, c.decoder);
+    EQ(node.face.open_label, std::string("Open"));
+    EQ(node.face.open_name, std::string("Open ACARS"));
+    EQ(f.page.openModuleOf(c.decoder), std::string("acars_1.dll"));
+    InspectorDecoder d = f.page.inspectorModel().decoder;
+    EQ(d.open_label, std::string("Open"));
+    EQ(d.open_name, std::string("Open ACARS"));
+    // THE PLUGIN'S OWN KEYS: what its page draws as keys, the row-only one left out, in the order it added them
+    EQ(d.keys.size(), std::size_t{2});
+    EQ(at(d.keys, 0), std::string("Show positions"));
+    EQ(at(d.keys, 1), std::string("Clear"));
+    CHECK(!d.keys_note.empty());
+    // pressing the second key presses the plugin's third command (the plate's index, not the registered list's)
+    CHECK(f.page.inspectorKey(1) == std::make_pair(std::string("acars_1.dll"), 1));
+    CHECK(f.page.inspectorKey(2).first.empty() && f.page.inspectorKey(-1).first.empty());
+    // a stopped plugin offers its page's Open and no keys (START is on that page); a plugin that is not fitted offers neither
+    kit.rows[0].stopped = true;
+    d = f.page.inspectorModel().decoder;
+    CHECK(d.keys.empty() && !d.open_label.empty() && f.page.inspectorKey(0).first.empty());
+    kit.rows[0].stopped = false;
+    kit.rows.clear();
+    d = f.page.inspectorModel().decoder;
+    CHECK(d.open_label.empty() && d.keys.empty());
+    CHECK(nodeOf(f.page.canvasModel(), c.decoder).face.open_label.empty() && f.page.openModuleOf(c.decoder).empty());
+    kit.rows.push_back(row);
+    // a picture decoder's key loses its suffix: Open opens the module
+    nm(f.g(), c.decoder).plugin = "acars_1.dll#image";
+    EQ(f.page.openModuleOf(c.decoder), std::string("acars_1.dll"));
+    nm(f.g(), c.decoder).plugin = "acars_1.dll";
+
+    // THE MAP SAYS WHY. Nothing wired: the sentence. A decoder wired that has no map output: it is named, and there is no key.
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[1:Wire a decoder's map output here - ADS-B, AIS, APRS - up to 5.]"));
+    CHECK(nodeOf(f.page.canvasModel(), mapn).face.open_label.empty());
+    pc::Graph g2 = f.g();
+    g2.connect(c.decoder, 1, mapn, 0);
+    f.publish(g2);
+    f.tickBump();
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:ACARS has no map output.]"));
+    CHECK(nodeOf(f.page.canvasModel(), mapn).face.open_label.empty() && f.page.openModuleOf(mapn).empty());
+    // a wired decoder whose plugin is not in the parts bin: its node is named and the plugin is said not to be fitted
+    nm(f.g(), c.decoder).plugin = "gone_1.dll";
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:ACARS: its plugin is not fitted.]"));
+    nm(f.g(), c.decoder).plugin = "acars_1.dll";
+    // a decoder WITH a map output that has given no position: it is named, the lines it has decoded are counted, and Open is offered, opening that plugin
+    f.t.lists[FOXAPI_LIST_PATCH_PARTS].clear();
+    f.t.add(FOXAPI_LIST_PATCH_PARTS, 1, "ACARS", "acars_1.dll", 0, 1, 0, 1);
+    f.t.add(FOXAPI_LIST_PATCH_LIVE, c.decoder, "", "", 0, 312, 0, 4);
+    f.tickBump();
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:ACARS has a map output but has given no position (312 lines decoded).]"));
+    EQ(nodeOf(f.page.canvasModel(), mapn).face.open_label, std::string("Open"));
+    EQ(nodeOf(f.page.canvasModel(), mapn).face.open_name, std::string("Open ACARS"));
+    EQ(f.page.openModuleOf(mapn), std::string("acars_1.dll"));
+    // targets: the line counts what is really on it, by the wired plugin's own name, and the key goes
+    f.page.setTracks({{"ACARS", CASCADE_TRACK_STATION}});
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:ACARS: 1]"));
+    CHECK(nodeOf(f.page.canvasModel(), mapn).face.open_label.empty());
+    f.page.setTracks({});
+    // two decoders: the one that can act is the one named
+    const pc::NodeId second = f.g().addNode(NodeKind::Decoder, "Other", PortType::Audio, 660, 420);
+    nm(f.g(), second).plugin = "other_1.dll";
+    f.g().connect(c.demod, 0, second, 0);
+    f.g().connect(second, 1, mapn, 0);
+    f.t.add(FOXAPI_LIST_PATCH_PARTS, 2, "Other", "other_1.dll", 0, 1, 0, 0);
+    f.tickBump();
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:ACARS has a map output but has given no position (312 lines decoded).]"));
+    f.page.setKit(nullptr);
 }
 
 void theDecoderInspectorHoldsTheKitsForm() {
@@ -4696,6 +4797,7 @@ int main() {
     RUN(textOutQueuesAreBoundedAndForgotten);
     RUN(theDecoderFaceReadsLinesAndPicture);
     RUN(theDisplayAndMapFaces);
+    RUN(openAndTheMapsReasons);
     RUN(theSpectrumSliceAndItsMarks);
     RUN(theInspectorOfAnythingNamesTheNode);
     RUN(theRadioInspectorLists);

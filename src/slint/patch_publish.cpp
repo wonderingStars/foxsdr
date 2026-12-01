@@ -134,7 +134,7 @@ std::string sigBand(const PatchModel& m) {
 
 void sigFace(Sig& g, const FaceModel& f) {
     g << f.radio_switch << f.radio_switch_label << f.device_label << f.centre_text << f.centre_note << f.freq_text << f.mode_index << f.squelch_on << f.squelch_norm << f.squelch_text
-      << f.gate_shown << f.gate_text << f.gate_word << f.gate_lit << f.level_shown << f.level_norm << f.picture_id << f.have_picture << f.lines << f.lines_after;
+      << f.gate_shown << f.gate_text << f.gate_word << f.gate_lit << f.level_shown << f.level_norm << f.picture_id << f.have_picture << f.lines << f.lines_after << f.open_label << f.open_name;
 }
 
 std::string sigNode(const CanvasNode& n) {
@@ -157,7 +157,7 @@ std::string sigInspector(const InspectorModel& m, const std::string& settingsSig
     g << r.device_items << r.device_index << r.device_label << r.looking << r.look_enabled << r.centre_text << r.centre_note << r.rate_items << r.rate_index << r.rate_label << r.rate_fixed
       << r.rate_fixed_text << r.lines;
     const InspectorDecoder& d = m.decoder;
-    g << d.plugin_items << d.plugin_index << d.plugin_label << d.feed_note << d.fed << d.shown_note << d.has_settings << d.settings_module << settingsSig;
+    g << d.plugin_items << d.plugin_index << d.plugin_label << d.feed_note << d.fed << d.shown_note << d.has_settings << d.settings_module << settingsSig << d.module << d.open_label << d.open_name << d.keys << d.keys_note;
     for (const InspectorMapSource& s : m.map_sources) { g << s.count << s.name; }
     g.sep();
     const InspectorSink& k = m.sink;
@@ -197,6 +197,8 @@ std::string sigPresets(const PatchPresetsModel& m) {
     o.have_picture = f.have_picture;
     o.lines = model(faceLines(f.lines));
     o.lines_after = model(faceLines(f.lines_after));
+    o.open_label = ss(f.open_label);
+    o.open_name = ss(f.open_name);
     return o;
 }
 
@@ -680,6 +682,10 @@ struct PatchPublisher::Impl {
         }
         return it->second.get();
     }
+    bool isMap(int node) const {
+        const pc::Node* n = page.draft().graph().find(static_cast<pc::NodeId>(node));
+        return n != nullptr && n->kind == pc::NodeKind::Map;
+    }
     std::vector<cc::HostTrack> tracksOf(pc::NodeId node) const {
         return tracksOfSources(self.kit_.tracks(), pc::mapSources(page.draft().graph(), node, page.lists().parts));
     }
@@ -1006,6 +1012,10 @@ struct PatchPublisher::Impl {
         o.decoder.shown_note = ss(d.shown_note);
         o.decoder.settings = fields;
         o.decoder.has_settings = d.has_settings;
+        o.decoder.open_label = ss(d.open_label);
+        o.decoder.open_name = ss(d.open_name);
+        o.decoder.keys = model(strings(d.keys));
+        o.decoder.keys_note = ss(d.keys_note);
         o.map_wired = ss(m.map_wired);
         std::vector<::InspectorMapSource> sources;
         for (const InspectorMapSource& s : m.map_sources) { sources.push_back(::InspectorMapSource{ss(s.count), ss(s.name)}); }
@@ -1136,7 +1146,7 @@ void PatchPublisher::publish(const FoxReceiverState& state) {
     if (showing && m.page.draft().graph().count(pc::NodeKind::Map) > 0) {
         std::vector<MapTrack> tracks;
         tracks.reserve(kit_.tracks().size());
-        for (const cc::HostTrack& t : kit_.tracks()) { tracks.push_back(MapTrack{t.plugin, t.t.kind}); }
+        for (const cc::HostTrack& t : kit_.tracks()) { if (cc::trackPresentation(t.t).visible && cc::trackHasPosition(t.t)) { tracks.push_back(MapTrack{t.plugin, t.t.kind}); } }   // lane E34: what is really on a Map: a target it draws, with a position
         m.page.setTracks(std::move(tracks));
     }
     m.page.tick(m.table, state, m.sub, showing);
@@ -1418,6 +1428,13 @@ void PatchPublisher::wire() {
     ev.on_inspector_sink([&page](int index) { page.inspectorSink(index); });
     ev.on_inspector_size([&page](int step) { page.inspectorSize(step); });
     ev.on_inspector_remove([&page] { page.inspectorRemove(); });
+    // lane E34: the one "Open" over the patch (a window over the patch: the patch keeps running), and the plugin's own keys from the decoder's side panel
+    ev.on_face_open([this, m](int node) { pages_.openPlugin(m->page.openModuleOf(static_cast<pc::NodeId>(node)), true, m->isMap(node)); });
+    ev.on_inspector_open([this, m] { pages_.openPlugin(m->page.openModuleOf(m->page.selected()), true, false); });
+    ev.on_inspector_key([this, m](int index) {
+        const std::pair<std::string, int> k = m->page.inspectorKey(index);
+        if (!k.first.empty()) { pages_.pressPlateKey(k.first, k.second); }
+    });
 
     // ---- the presets page ----
     ev.on_presets_row([&page](int index) { page.presetsRow(index); });

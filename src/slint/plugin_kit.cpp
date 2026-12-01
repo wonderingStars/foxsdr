@@ -214,7 +214,8 @@ void PluginKit::tick(const FoxReceiverState& state, bool listSeqMoved, const std
     }
     if (state.decoderLinesTotal != linesSeenTotal_) {
         linesSeenTotal_ = state.decoderLinesTotal;
-        readDecoderLinesTail(table_, linesLastId_, lines_, kDecoderRing);
+        const std::size_t came = readDecoderLinesTail(table_, linesLastId_, lines_, kDecoderRing);
+        for (std::size_t i = lines_.size() - std::min(came, lines_.size()); i < lines_.size(); ++i) { ++linesBy_[lines_[i].plugin]; }
     }
     syncMapPages(pages_, port_->trackPluginNames(), lists_.rows);
     // the visible counts, the satellite stickiness and the coverage, from this poll's tracks

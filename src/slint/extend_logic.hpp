@@ -317,6 +317,7 @@ struct StorePluginPage {
     std::string key_reason;
     std::string progress;
     float progress_norm = 0.0f;
+    std::string module_file;   // lane E34: the fitted module this page is of ("" = not fitted); the window adds its state and keys from what it knows of that module
     std::string notice_heading, notice;    // "BEFORE YOU FIT IT" and the legal notice, verbatim, while the plugin is not fitted
     bool notice_shown = false;
     bool notice_tick = false;
@@ -456,6 +457,7 @@ enum class InstallKind { NotInstalled, Installed, UpdateAvailable, NewerInstalle
 struct StoreEntry {                         // PluginStoreModel's StoreModule + ModulePlate, the parts the page uses
     std::string id, name, version, maker, licence, blurb, summary, homepage, legal_notice, origin_note, file_name;
     std::string category, whats_new, published, sha256, platforms, floor_version;
+    std::string host_module;   // lane E34: the module file the host holds for it when it is fitted ("" otherwise): what the page's Open and Start / Stop act on
     // COMPANION APPLICATIONS SHELF (core/companion_programs.hpp): what the engine's facts say about a companion row; `companion` is false for every other entry
     bool companion = false;
     std::string companion_upstream, companion_licence, companion_why, companion_source, companion_hide, companion_program, companion_state;   // state: unavailable | package | download | installed | changed

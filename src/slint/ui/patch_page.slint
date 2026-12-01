@@ -77,6 +77,7 @@ export struct FaceModel {
     level-shown: bool, level-norm: float,                                                                                           // audio Sink: the level bar
     picture: image, have-picture: bool,                                                                                             // picture Decoder
     lines: [FaceLine], lines-after: [FaceLine],                                                                                     // every kind: the readouts under the controls; lines-after = under the level bar
+    open-label: string, open-name: string,                                                                                          // lane E34: the one "Open" key of a decoder of a fitted plugin and of a Map that names one ("" = none); open-name is what it is called ("Open Pager Probe")
 }
 export struct CanvasNode {
     id: int, kind: int, kind-caption: string, name: string, x: length, y: length, w: length, h: length, selected: bool, blocked: bool, fault: bool, active: bool,
@@ -99,7 +100,10 @@ export struct InspectorRadio {
     device-items: [SelectItem], device-index: int, device-label: string, looking: bool, look-enabled: bool, centre-text: string, centre-note: string,
     rate-items: [SelectItem], rate-index: int, rate-label: string, rate-fixed: bool, rate-fixed-text: string, lines: [FaceLine],
 }
-export struct InspectorDecoder { plugin-items: [SelectItem], plugin-index: int, plugin-label: string, feed-note: string, fed: [string], shown-note: string, settings: [SettingField], has-settings: bool }
+export struct InspectorDecoder {
+    plugin-items: [SelectItem], plugin-index: int, plugin-label: string, feed-note: string, fed: [string], shown-note: string, settings: [SettingField], has-settings: bool,
+    open-label: string, open-name: string, keys: [string], keys-note: string,   // lane E34: Open, and the plugin's own keys (its page's plate)
+}
 export struct InspectorMapSource { count: string, name: string }
 export struct InspectorSink { items: [SelectItem], index: int, label: string, lines: [FaceLine], files-note: string }
 export struct InspectorModel {
@@ -157,6 +161,9 @@ export global PatchEvents {
     callback face-mode(int, int);
     callback face-squelch-on(int, bool);
     callback face-squelch(int, float);
+    callback face-open(int);                           // lane E34: the Open key of a decoder node or of an empty Map (node id)
+    callback inspector-open();                         // ... and of the decoder's side panel
+    callback inspector-key(int);                       // ... a key of the decoder's plugin (the plate's index)
     callback face-map-panned(int, float, float);       // the Map face (node id): the picture dragged by dx, dy, fractions of its size
     callback face-map-zoomed(int, int, float, float);  // ... a wheel turned by notches (up positive) at fx, fy of the picture
     callback face-map-zoom-key(int, int);              // ... a zoom key: +1 in, -1 out
@@ -1380,9 +1387,9 @@ component CanvasNodeView inherits Rectangle {
         }
         if root.node.kind == 6 && root.live.have-map && root.face-shown : MapPane {
             x: 11 * root.u;
-            y: 24 * root.u + (map-head.preferred-height > 0px ? map-head.preferred-height + 3 * root.u : 0px);
+            y: 24 * root.u + (map-head.preferred-height > 0px ? map-head.preferred-height + 3 * root.u : 0px) + (root.node.face.open-label != "" ? Theme.key-xs-h + 3 * root.u : 0px);
             width: max(0px, root.width - 22 * root.u);
-            height: max(0px, root.height - 40 * root.u - (map-head.preferred-height > 0px ? map-head.preferred-height + 3 * root.u : 0px));
+            height: max(0px, root.height - 40 * root.u - (map-head.preferred-height > 0px ? map-head.preferred-height + 3 * root.u : 0px) - (root.node.face.open-label != "" ? Theme.key-xs-h + 3 * root.u : 0px));
             base: root.live.map-base;
             targets: root.live.map-targets;
             scale-text: root.live.map-scale-text;
@@ -1398,6 +1405,27 @@ component CanvasNodeView inherits Rectangle {
             zoomed(n, fx, fy) => { PatchEvents.face-map-zoomed(root.node.id, n, fx, fy); }
             zoom-key(d) => { PatchEvents.face-map-zoom-key(root.node.id, d); }
             hovered(i) => { PatchEvents.face-map-hovered(root.node.id, i); }
+        }
+        // lane E34: the Open key of a decoder of a fitted plugin, bottom left of the well; the Map's own sits under its sentence (below)
+        if root.node.kind == 3 && root.node.face.open-label != "" && root.zoom >= 0.6 && root.face-shown : Key {
+            x: 8 * root.u;
+            y: root.height - 18 * root.u - self.height;
+            width: self.preferred-width;
+            xs: true;
+            label: root.node.face.open-label;
+            accessible-label: root.node.face.open-name;
+            tooltip: @tr("Opens this plugin's own page over the patch. The patch keeps running; nothing is retuned.");
+            clicked => { PatchEvents.face-open(root.node.id); }
+        }
+        if root.node.kind == 6 && root.node.face.open-label != "" && root.face-shown : Key {
+            x: 11 * root.u;
+            y: 24 * root.u + (map-head.preferred-height > 0px ? map-head.preferred-height + 3 * root.u : 0px);
+            width: self.preferred-width;
+            xs: true;
+            label: root.node.face.open-label;
+            accessible-label: root.node.face.open-name;
+            tooltip: @tr("Opens this plugin's own page over the patch. The patch keeps running; nothing is retuned.");
+            clicked => { PatchEvents.face-open(root.node.id); }
         }
         // the grip: a right triangle with its legs along the bottom and right edges, accent-soft; fg while hot
         Path {
@@ -1889,6 +1917,24 @@ component PatchInspector inherits Rectangle {
                         popup-min-w: 190px;
                         picked(i) => { root.inspector-plugin(i); }
                     }
+                    // lane E34: Open, then the plugin's own keys: what its page draws, pressed from here
+                    if root.model.decoder.open-label != "" : Key {
+                        wide: true;
+                        small: true;
+                        min-width: 0px;
+                        label: root.model.decoder.open-label;
+                        accessible-label: root.model.decoder.open-name;
+                        tooltip: @tr("Opens this plugin's own page over the patch. The patch keeps running; nothing is retuned.");
+                        clicked => { PatchEvents.inspector-open(); }
+                    }
+                    for k[ki] in root.model.decoder.keys : Key {
+                        wide: true;
+                        small: true;
+                        min-width: 0px;
+                        label: k;
+                        clicked => { PatchEvents.inspector-key(ki); }
+                    }
+                    if root.model.decoder.keys-note != "" : Note { wrap-w: root.iw; text: root.model.decoder.keys-note; }
                     if root.model.decoder.feed-note != "" : Note { wrap-w: root.iw; text: root.model.decoder.feed-note; }
                     for l in root.model.decoder.fed : Note { wrap-w: root.iw; text: l; ink: Theme.chip-warn-fg; }
                     if root.model.decoder.shown-note != "" : Note { wrap-w: root.iw; text: root.model.decoder.shown-note; }

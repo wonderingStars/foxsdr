@@ -367,6 +367,31 @@ int fittedStateIndex(FittedState s) {
 
 bool fittedOffersStart(const PluginRow& m) { return m.stopped || m.asleep; }
 
+OpenTarget openTargetOf(const PluginRow& r, bool notTheMap) {
+    if (!r.loaded || r.stopped) { return OpenTarget::Module; }
+    if ((r.caps & CASCADE_CAP_PANEL) != 0u) { return OpenTarget::Panel; }
+    if ((r.caps & CASCADE_CAP_INSTRUMENT) != 0u) { return OpenTarget::Instrument; }
+    if ((r.caps & CASCADE_CAP_IMAGE_DECODER) != 0u) { return OpenTarget::Image; }
+    if ((r.caps & CASCADE_CAP_TRACK_SOURCE) != 0u && !notTheMap) { return OpenTarget::Map; }
+    return OpenTarget::Module;
+}
+
+PluginActions pluginActionsOf(const PluginRow* row) {
+    PluginActions a;
+    if (row == nullptr) { return a; }
+    a.shown = true;
+    if (!row->loaded) {
+        a.state = cascade::i18n::tr("Fitted, but the program refused this file");
+        return a;
+    }
+    a.can_run = true;
+    a.offers_start = fittedOffersStart(*row);
+    // idle (nothing is using it: it starts by itself when its page opens) is said as idle; only a module the person stopped is "stopped"
+    a.state = row->stopped ? cascade::i18n::tr("Fitted, stopped") : row->asleep ? cascade::i18n::tr("Fitted, idle") : cascade::i18n::tr("Fitted, started");
+    return a;
+}
+
+
 std::string fittedStateSentence(const PluginRow& m, bool receiverRunning) {
     switch (fittedState(m, receiverRunning)) {
         case FittedState::Refused: return m.error.empty() ? std::string(cascade::i18n::tr("The host refused this file and recorded no reason.")) : m.error;

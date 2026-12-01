@@ -175,7 +175,7 @@ component FittedRowLine inherits Rectangle {
     in property <string> stop-text: @tr("STOP");
     in property <string> start-text: @tr("START");
     in property <string> confirm-text: @tr("CONFIRM");
-    in property <string> show-text: @tr("SHOW");
+    in property <string> show-text: @tr("Open");
     in property <string> show-tooltip: @tr("Opens this module's window and brings it to the front. A module that is stopped is started first.");
     in property <string> no-page-tooltip: @tr("This module has no window of its own.");
     in property <string> remove-tooltip;
@@ -685,6 +685,8 @@ export component ModulePage inherits Rectangle {
     in property <LampState> state-lamp: LampState.off;
     in property <bool> run-shown;                     // the STOP / START key: only for a module the host loaded
     in property <bool> offers-start;                  // START (the module is stopped or idle) instead of STOP
+    in property <bool> open-shown;                    // lane E34: the one "Open" key: the plugin's own table, picture, instrument or map page (the module's page is this one)
+    in property <string> open-text: @tr("Open");
     // ---- the grants and the module's own keys ----
     in property <bool> tune-shown;
     in property <bool> tune-on;
@@ -731,6 +733,7 @@ export component ModulePage inherits Rectangle {
     in property <string> abi-key-text: @tr("PLUGIN ABI");
     callback back-clicked();
     callback run-clicked();
+    callback open-clicked();
     callback tune-toggled(bool);
     callback settings-toggled(bool);
     callback transmit-toggled(bool);
@@ -772,6 +775,13 @@ export component ModulePage inherits Rectangle {
                     label: root.back-text;
                     enabled: root.enabled;
                     clicked => { root.back-clicked(); }
+                }
+                if root.open-shown : Key {
+                    small: true;
+                    label: root.open-text;
+                    enabled: root.enabled;
+                    tooltip: @tr("Opens this plugin's own page. Nothing is retuned.");
+                    clicked => { root.open-clicked(); }
                 }
                 Rectangle { horizontal-stretch: 1; }
                 if root.state-word != "" : Lamp {

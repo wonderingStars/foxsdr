@@ -231,6 +231,9 @@ struct FaceModel {
     std::vector<FaceLine> lines, lines_after;
     // ---- host extras ----
     std::string centre_tooltip, freq_tooltip, squelch_tooltip;
+    // ---- lane E34: the one "Open" (kit_logic.hpp openTargetOf). A decoder node of a fitted plugin carries it; so does a Map that has a plugin to open (the reason it is empty names it). `open_label` is
+    // the key's words, `open_name` what it is called to a screen reader and to a drive script ("Open Pager Probe"); both empty: no key.
+    std::string open_label, open_name;
 };
 struct CanvasNode {
     int id = 0;
@@ -286,6 +289,11 @@ struct InspectorDecoder {
     std::string plugin_label, feed_note;
     std::vector<std::string> fed;
     std::string shown_note;
+    // lane E34: Open, and the plugin's own keys (the plate its page draws, a row-only command left out), listed here so a decoder wired into a patch can be switched without hunting for its page.
+    std::string module;                    // the fitted module's file ("" = the plugin is not fitted: no Open, no keys)
+    std::string open_label, open_name;
+    std::vector<std::string> keys;         // the plate's labels, in order: inspectorKey(i) presses the i-th
+    std::string keys_note;                 // where what a key asks or shows appears
     // The plugin's settings form is the kit's: the module key and its fields as the kit read them (the publisher maps them to the form's rows).
     std::string settings_module;
     std::vector<foxsdr::slintkit::SettingSpec> settings;
@@ -592,6 +600,20 @@ struct MapTrack {
     std::uint32_t kind = 0;                // CASCADE_TRACK_AIRCRAFT / VESSEL / STATION
 };
 
+// ---- WHY A MAP HAS NO MARKER (lane E34) ----
+// ONE place chooses the reason, so a new one is added in one place: a value here, a branch in PatchPage::mapReasonOf and its sentence in mapReasonSentence. (Lane E33's "its notice is waiting",
+// with a key that opens the notice, is the fourth: it goes between NoMapOutput and NoPositionYet.)
+enum class MapWhy { HasTargets, NothingWired, NotFitted, NoMapOutput, NoPositionYet };
+struct MapReason {
+    MapWhy why = MapWhy::NothingWired;
+    std::string plugin;                    // the plugin the sentence names (its display name; for NotFitted, the decoder node's own name)
+    std::string module;                    // its fitted module's file: what Open opens ("" = no key)
+    pc::NodeId node = pc::kNoNode;         // the decoder node the reason is about
+    std::size_t lines = 0;                 // NoPositionYet: how many lines that node has decoded
+    std::vector<std::pair<std::string, std::size_t>> counts;   // HasTargets: the targets of each wired plugin, by its own name, in wire order
+};
+std::string mapReasonSentence(const MapReason& r);   // the one line the Map shows (the counts, once there are targets)
+
 // ---- the page ----
 class PatchPage {
 public:
@@ -694,6 +716,13 @@ public:
     void presetsReplace(bool yes);
     void presetsDeleteConfirm(bool yes);
 
+    // ---- lane E34: Open and the plugin's keys ----
+    // The fitted module a node's Open key opens: a decoder node's plugin, or the plugin a Map says it is waiting for; "" when there is none (the key is not drawn).
+    std::string openModuleOf(pc::NodeId node) const;
+    MapReason mapReasonOf(const pc::Node& map) const;
+    // The i-th key of the selected decoder's plugin: the module and the plate index to press (module "" when there is none).
+    std::pair<std::string, int> inspectorKey(int index) const;
+
     // ---- what the publisher needs of the page ----
     PatchDraft& draft() { return draft_; }
     const PatchDraft& draft() const { return draft_; }
@@ -727,6 +756,8 @@ private:
     pc::Node* selectedNode();
     const pc::Node* selectedNode() const;
     FaceModel faceOf(const pc::Node& n) const;
+    std::string decoderModule(const pc::Node& n) const;
+    std::string pluginNameOf(const pc::Node& n) const;
     std::vector<FaceLine> radioLines(const pc::Node& n) const;
     void readingOf(const pc::Node& n, std::string& reading, int& tone, std::string& reading2) const;
     std::vector<pc::Blueprint> buildBlueprints(TableReader& table) const;

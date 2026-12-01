@@ -25,6 +25,8 @@
 #include <vector>
 
 #include "core/host_image.hpp"
+#include "core/i18n.hpp"
+#include "core/utf8_text.hpp"
 #include "core/plugin_abi.h"
 #include "core/plugin_ui_data.hpp"
 
@@ -145,6 +147,31 @@ struct ReachRow { std::string key, detail; bool outward = false; };
 std::vector<ReachRow> reachRows(std::uint32_t caps);                // one row per declared capability, in the ABI's order
 bool capsOfferKeepRunning(std::uint32_t caps);                       // a lifecycle and no standing duty
 std::string txPlateSentence(std::uint32_t txBits, bool armed);       // "", or the plate's sentence (transmit_page.hpp)
+
+// ---- THE ONE "OPEN" (lane E34): the same action wherever a FITTED plugin is shown (its store page, its Fitted modules row, a patch decoder node and that node's side panel, a Map that
+// is empty, a plugin's map page). It brings the plugin's own page to the front and does nothing else: no retune, no start, no notice accepted. Which page: the table page first (it is
+// where a pager plugin's switch is), then the instrument, then the picture, then the map. A module with none of those, a module that is stopped or refused (Open starts nothing: START
+// is on its page), and a press that came from an empty map of a plugin whose only page IS that map, all open the module's own page instead.
+enum class OpenTarget { Panel, Instrument, Image, Map, Module };
+OpenTarget openTargetOf(const PluginRow& r, bool notTheMap);
+
+// What a person can DO with a fitted plugin, as the head of its store page says it (before the description): its state and the one key that changes it. Not shown for a plugin that is
+// not fitted (`row` null).
+struct PluginActions {
+    bool shown = false;
+    std::string state;            // "Fitted, started" / "Fitted, stopped" / "Fitted, but the program refused this file"
+    bool can_run = false;         // a loaded module can be started and stopped
+    bool offers_start = false;    // stopped or idle: the key says START, else STOP
+};
+PluginActions pluginActionsOf(const PluginRow* row);
+
+// A plugin's map page with no marker: why, in one line (lane E34). `decoder`: the plugin also decodes, so the count of lines it has decoded is worth saying.
+inline std::string mapPageWhy(const std::string& plugin, bool decoder, std::size_t lines) {   // inline: the Patch page's Map says the same sentence and links no kit_logic.cpp
+    if (!decoder) { return cascade::core::formatText(cascade::i18n::tr("%s has given no position."), plugin.c_str()); }
+    return cascade::core::formatText(lines == 1 ? cascade::i18n::tr("%s has a map output but has given no position (%zu line decoded).")
+                                                 : cascade::i18n::tr("%s has a map output but has given no position (%zu lines decoded)."),
+                                     plugin.c_str(), lines);
+}
 
 // ---- the chip words of the DECODE bank's rows ----
 std::string imageChip(const cascade::core::HostImage* img, bool asleep);           // IDLE / WAIT / RX / IMG

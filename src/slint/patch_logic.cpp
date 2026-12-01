@@ -1472,27 +1472,12 @@ FaceModel PatchPage::faceOf(const pc::Node& n) const {
             break;
         }
         case pc::NodeKind::Map: {
-            // A MAP WITH NOTHING WIRED IS STILL A MAP: the sentence stays until a decoder is wired in.
-            const std::vector<std::string> sources = pc::mapSources(g, n.id, lists_.parts);
-            if (sources.empty()) {
-                f.lines.push_back(fl(cc::formatText(tr("Wire a decoder's map output here - ADS-B, AIS, APRS - up to %zu."), pc::kMapInputs), kToneMuted));
-                break;
-            }
-            std::size_t air = 0, sea = 0, fixed = 0, other = 0, total = 0;
-            for (const MapTrack& t : tracks_) {
-                if (std::find(sources.begin(), sources.end(), t.plugin) == sources.end()) { continue; }
-                ++total;
-                switch (t.kind) {
-                    case CASCADE_TRACK_AIRCRAFT: ++air; break;
-                    case CASCADE_TRACK_VESSEL: ++sea; break;
-                    case CASCADE_TRACK_STATION: ++fixed; break;
-                    default: ++other; break;
-                }
-            }
-            if (total == 0) {
-                f.lines.push_back(fl(tr("no targets"), kToneAmber));
-            } else {
-                f.lines.push_back(fl(cc::formatText(tr("%zu aircraft  %zu vessels  %zu stations%s"), air, sea, fixed, other > 0 ? "  +" : ""), kToneAmber));
+            // A MAP WITH NOTHING WIRED IS STILL A MAP: the sentence stays until a decoder is wired in. With something wired, ONE line says what is on it - or why nothing is (lane E34).
+            const MapReason why = mapReasonOf(n);
+            f.lines.push_back(fl(mapReasonSentence(why), why.why == MapWhy::NothingWired ? kToneMuted : kToneAmber));
+            if (!why.module.empty()) {
+                f.open_label = tr("Open");
+                f.open_name = cc::formatText(tr("Open %s"), why.plugin.c_str());
             }
             break;
         }
@@ -1503,6 +1488,11 @@ FaceModel PatchPage::faceOf(const pc::Node& n) const {
             if (live != nullptr && held != pictures_.end()) {
                 f.have_picture = true;
                 f.picture_id = held->second;
+            }
+            // lane E34: a decoder of a fitted plugin carries the one "Open" key
+            if (!decoderModule(n).empty()) {
+                f.open_label = tr("Open");
+                f.open_name = cc::formatText(tr("Open %s"), pluginNameOf(n).c_str());
             }
             break;
         }
@@ -1568,6 +1558,101 @@ std::vector<SelectItem> pluginItemsOf(const pc::Node& n, const PatchLists& lists
 }
 
 }  // namespace
+
+// ---- lane E34: Open, and why a Map is empty ----
+std::string PatchPage::decoderModule(const pc::Node& n) const {
+    if (n.kind != pc::NodeKind::Decoder || n.plugin.empty()) { return std::string(); }
+    std::string module = n.plugin;
+    const std::string suffix = pc::kImageKeySuffix;
+    if (module.size() > suffix.size() && endsWith(module, suffix)) { module.resize(module.size() - suffix.size()); }
+    if (kit_ != nullptr) {
+        for (const foxsdr::slintkit::PluginRow& r : kit_->rows) { if (r.file == module) { return module; } }
+        return std::string();
+    }
+    for (const pc::DecoderInfo& info : lists_.parts) { if (info.key == n.plugin) { return module; } }   // no kit (a stand-in): the parts bin knows what is fitted
+    return std::string();
+}
+
+std::string PatchPage::pluginNameOf(const pc::Node& n) const {
+    for (const pc::DecoderInfo& info : lists_.parts) { if (info.key == n.plugin) { return info.name; } }
+    return n.name;
+}
+
+MapReason PatchPage::mapReasonOf(const pc::Node& map) const {
+    const pc::Graph& g = draft_.graph();
+    MapReason r;
+    std::vector<const pc::Node*> wired;
+    for (const pc::Wire& w : g.wires()) {
+        if (w.to != map.id) { continue; }
+        const pc::Node* from = g.find(w.from);
+        if (from != nullptr && from->kind == pc::NodeKind::Decoder) { wired.push_back(from); }
+    }
+    if (wired.empty()) { r.why = MapWhy::NothingWired; return r; }
+    const std::vector<std::string> sources = pc::mapSources(g, map.id, lists_.parts);
+    std::size_t total = 0;
+    for (const std::string& s : sources) {
+        std::size_t count = 0;
+        for (const MapTrack& t : tracks_) { if (t.plugin == s) { ++count; } }
+        r.counts.emplace_back(s, count);
+        total += count;
+    }
+    if (total > 0) { r.why = MapWhy::HasTargets; return r; }
+    // nothing is on it: the first reason that is true, in the order a person can cure them
+    if (sources.empty()) {
+        for (const pc::Node* d : wired) {
+            if (pc::findDecoder(lists_.parts, d->plugin) == pc::kNoDecoder) { r.why = MapWhy::NotFitted; r.plugin = d->name; r.node = d->id; return r; }
+        }
+        r.why = MapWhy::NoMapOutput;
+        r.plugin = pluginNameOf(*wired.front());
+        r.node = wired.front()->id;
+        return r;
+    }
+    for (const pc::Node* d : wired) {
+        const std::size_t at = pc::findDecoder(lists_.parts, d->plugin);
+        if (at == pc::kNoDecoder || !lists_.parts[at].tracks) { continue; }
+        r.why = MapWhy::NoPositionYet;
+        r.plugin = lists_.parts[at].name;
+        r.node = d->id;
+        r.module = decoderModule(*d);
+        const LiveRow* live = liveRow(live_, 4, d->id);
+        r.lines = live != nullptr && live->v0 > 0.0 ? static_cast<std::size_t>(live->v0) : std::size_t{0};
+        return r;
+    }
+    r.why = MapWhy::NoMapOutput;
+    return r;
+}
+
+std::string mapReasonSentence(const MapReason& r) {
+    switch (r.why) {
+        case MapWhy::NothingWired: return cc::formatText(tr("Wire a decoder's map output here - ADS-B, AIS, APRS - up to %zu."), pc::kMapInputs);
+        case MapWhy::NotFitted: return cc::formatText(tr("%s: its plugin is not fitted."), r.plugin.c_str());
+        case MapWhy::NoMapOutput: return cc::formatText(tr("%s has no map output."), r.plugin.c_str());
+        case MapWhy::NoPositionYet: return foxsdr::slintkit::mapPageWhy(r.plugin, true, r.lines);
+        case MapWhy::HasTargets: break;
+    }
+    std::string out;
+    for (const auto& [name, count] : r.counts) { out += (out.empty() ? "" : "  ") + cc::formatText(tr("%s: %zu"), name.c_str(), count); }
+    return out;
+}
+
+std::string PatchPage::openModuleOf(pc::NodeId node) const {
+    const pc::Node* n = draft_.graph().find(node);
+    if (n == nullptr) { return std::string(); }
+    if (n->kind == pc::NodeKind::Decoder) { return decoderModule(*n); }
+    if (n->kind == pc::NodeKind::Map) { return mapReasonOf(*n).module; }
+    return std::string();
+}
+
+std::pair<std::string, int> PatchPage::inspectorKey(int index) const {
+    const pc::Node* n = selectedNode();
+    if (n == nullptr || n->kind != pc::NodeKind::Decoder || kit_ == nullptr || index < 0) { return {std::string(), -1}; }
+    const std::string module = decoderModule(*n);
+    for (const foxsdr::slintkit::PluginRow& r : kit_->rows) {
+        if (r.file != module || !r.loaded || r.stopped) { continue; }
+        if (static_cast<std::size_t>(index) < cascade::core::plateCommands(r.commands).size()) { return {module, index}; }
+    }
+    return {std::string(), -1};
+}
 
 InspectorModel PatchPage::inspectorModel() const {
     InspectorModel m;
@@ -1724,6 +1809,19 @@ InspectorModel PatchPage::inspectorModel() const {
                 break;
             }
             if (!pc::decoderIsShown(g, n.id)) { d.shown_note = tr("Wire its output to a Text out part to read what it decodes in the Decoder output window."); }
+            // lane E34: Open, and the plugin's own keys - what its page draws - so a decoder in a patch can be switched from here
+            d.module = decoderModule(n);
+            if (!d.module.empty()) {
+                d.open_label = tr("Open");
+                d.open_name = cc::formatText(tr("Open %s"), pluginNameOf(n).c_str());
+                if (kit_ != nullptr) {
+                    for (const foxsdr::slintkit::PluginRow& r : kit_->rows) {
+                        if (r.file != d.module || !r.loaded || r.stopped) { continue; }
+                        for (const cascade::core::HostCommand& c : cascade::core::plateCommands(r.commands)) { d.keys.push_back(c.label); }
+                    }
+                }
+                if (!d.keys.empty()) { d.keys_note = tr("What a key asks or shows appears on the plugin's own page: press Open to see it."); }
+            }
             // THE PLUGIN'S SETTINGS FORM, on the node that runs it: the kit's, for a module that is loaded and has settings.
             if (kit_ != nullptr) {
                 std::string modKey = n.plugin;
