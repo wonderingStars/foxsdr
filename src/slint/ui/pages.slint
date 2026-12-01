@@ -750,6 +750,27 @@ export component PageBody inherits Rectangle {
     }
 }
 
+// A SENTENCE OF A DRAWER THAT MAY WRAP, GIVEN ITS WIDTH BEFORE IT IS MEASURED (lane E29). A bare wrapping Text in a layout is counted as ONE line by the row round it and
+// then drawn as the lines it takes, so the foot of the drawer is pushed out of its row: up to 0.99.117, with two or more decoders running (the cost sentence takes three
+// lines), the last entry's "Mute audio while running" lay on "Target details". The drawer's other wrapped lines (preset-bar and receiver-control cards) are built this way.
+component DrawerSentence inherits Rectangle {
+    in property <string> sentence;
+    in property <length> size;
+    in property <int> weight: 400;
+    in property <color> ink;
+    height: words.preferred-height;
+    words := Text {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        text: root.sentence;
+        font-size: root.size;
+        font-weight: root.weight;
+        color: root.ink;
+        wrap: word-wrap;
+    }
+}
+
 // THE DECODE BANK (app_window.cpp 9569): the rows and the two drawers in the sections panel, from the host's models.
 export component DecodeBank inherits VerticalLayout {
     in property <[DecodeRow]> rows;
@@ -826,15 +847,15 @@ export component DecodeBank inherits VerticalLayout {
             clicked => { root.row-clicked(i); }
             // the "Turn on and off plugins" drawer
             if r.kind == 4 : VerticalLayout { spacing: 8px;
-                if root.decode-note != "" : Text { text: root.decode-note; font-size: Theme.font-small; color: Theme.muted; wrap: word-wrap; }
+                if root.decode-note != "" : DrawerSentence { sentence: root.decode-note; size: Theme.font-small; ink: Theme.muted; }
                 if root.output-key-label != "" : Key { label: root.output-key-label; small: true; wide: true; clicked => { root.output-clicked(); } }
                 if root.lines-text != "" : Text { text: root.lines-text; font-size: Theme.font-hint; color: Theme.dim; }
-                if root.tail-note != "" : Text { text: root.tail-note; font-size: Theme.font-hint; color: Theme.dim; wrap: word-wrap; }
-                if root.cost-note != "" : Text { text: root.cost-note; font-size: Theme.font-small; color: Theme.chip-warn-fg; wrap: word-wrap; }
+                if root.tail-note != "" : DrawerSentence { sentence: root.tail-note; size: Theme.font-hint; ink: Theme.dim; }
+                if root.cost-note != "" : DrawerSentence { sentence: root.cost-note; size: Theme.font-small; ink: Theme.chip-warn-fg; }
                 if root.stop-all-label != "" : Key { label: root.stop-all-label; wide: true; danger: true; tooltip: @tr("Stop every decoder that is being fed right now. Nothing is removed and nothing you already stopped is started; press a decoder's preset to start it again."); clicked => { root.stop-all(); } }
                 for e[ei] in root.entries : VerticalLayout { spacing: 6px;
                     if e.show-group : Caption { label: e.group; color: Theme.accent-soft; }
-                    Text { text: e.name; font-size: 13px; font-weight: Theme.weight-semibold; color: Theme.fg; wrap: word-wrap; }
+                    DrawerSentence { sentence: e.name; size: 13px; weight: Theme.weight-semibold; ink: Theme.fg; }
                     PresetBar { presets: e.presets; column: true; save-label: e.save-label; note: e.note;
                         pressed(i) => { root.entry-preset(ei, i); } forgot(i) => { root.entry-forgot(ei, i); } save-clicked => { root.entry-save(ei); } }
                     if e.decoder : RunKeys { offers-stop: e.offers-stop; idle: e.idle; mutes: e.mutes; mute-shown: true;
@@ -848,7 +869,7 @@ export component DecodeBank inherits VerticalLayout {
                     if e.has-settings : PluginSettingsForm { fields: e.fields;
                         committed(id, t) => { root.entry-setting-committed(ei, id, t); } toggled(id, v) => { root.entry-setting-toggled(ei, id, v); } browse-clicked(id) => { root.entry-browse(ei, id); } }
                 }
-                if root.empty-entries-text != "" : Text { text: root.empty-entries-text; font-size: Theme.font-small; color: Theme.muted; wrap: word-wrap; }
+                if root.empty-entries-text != "" : DrawerSentence { sentence: root.empty-entries-text; size: Theme.font-small; ink: Theme.muted; }
                 ReceiverControlCard { refusal: root.refusal; stale: root.stale; grant-toggled(i, v) => { root.grant-toggled(i, v); } }
             }
             // the "Target details" drawer
