@@ -1410,13 +1410,20 @@ int main() {
     // -----------------------------------------------------------------------
     {
         using cascade::gui::nativeOpenShouldFallBack;
-        // The exact text of RtlSdrSource::bringUpLocked's tuner-probe
-        // failure, spelled here as one string. If the driver's wording
-        // changes, THIS line goes red and the marker is updated with it.
-        const std::string real =
-            "no R820T or R828D tuner answered; this dongle's tuner is not one this "
-            "driver supports yet";
-        CHECK(nativeOpenShouldFallBack(real));
+        // The two sentences RtlSdrSource's bring-up fails with for a tuner it
+        // does not drive (core/rtl_tuner_case.hpp, which the driver takes them
+        // from; test_rtlsdr_tuner_id holds the driver to them). Each carries
+        // the marker in English, and the whole-sentence match is what a
+        // translated window falls back on.
+        namespace rt = cascade::core::rtltuner;
+        for (const rt::Case c : {rt::Case::NotIdentified, rt::Case::E4000NotDriven}) {
+            const std::string real = rt::english(c);
+            CHECK(real.find(cascade::gui::kTunerUnsupportedMarker) != std::string::npos);
+            CHECK(nativeOpenShouldFallBack(real));
+            CHECK(nativeOpenShouldFallBack(rt::sentence(c)));
+        }
+        // ...and a sentence carrying only the marker, as the engine tests' stand-in drivers write it.
+        CHECK(nativeOpenShouldFallBack("this dongle's tuner is not one this driver supports yet"));
 
         // Everything else is a real failure and must NOT be papered over by
         // silently opening a different driver: an unplugged dongle, a busy

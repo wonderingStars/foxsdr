@@ -22,6 +22,7 @@
 #include "core/plugin_abi.h"
 #include "core/wire_b_source_kinds.hpp"   // wire-b second pass: the table's keys are native kinds
 #include "core/plugin_ui_data.hpp"  // MutePreset (the data; the machinery, core/plugin_ui.hpp, is not the interface's - the fence)
+#include "core/rtl_tuner_case.hpp"  // the RTL-SDR driver's unsupported-tuner sentences, which the SoapySDR fallback is matched on
 #include "core/user_presets.hpp"
 #include "core/utf8_text.hpp"  // utf8Floor: joinMuteNamesInto cuts on a character
 // normalisedSerial lives with the driver that needs it, and the prefer-native
@@ -1708,20 +1709,20 @@ inline std::optional<cascade::source::NativeDeviceInfo> preferNativeFor(
 }
 
 // THE ONE MESSAGE THE NATIVE OPEN IS ALLOWED TO GIVE UP ON, and it is a real
-// dongle, not a hypothetical: an E4000 or FC0012/13 tuner. RtlSdrSource
-// supports the R820T and the R828D and says so in as many words when it meets
-// anything else. A user on one of those must not be left with a dead Source
-// section when the SoapySDR path they were already using works perfectly -
-// so the prefer-native open falls back to it, and says why.
+// dongle, not a hypothetical: one whose tuner chip the built-in driver does not
+// drive. RtlSdrSource says so in as many words when it meets one. A user on one
+// of those must not be left with a dead Source section when the SoapySDR path
+// they were already using works perfectly - so the prefer-native open falls
+// back to it, and says why.
 //
-// Matched on the distinctive middle of RtlSdrSource's own sentence rather
-// than the whole of it, because the whole of it is wrapped across two source
-// lines and a re-wrap must not silently turn the fallback off. A test pins
-// the two together.
+// Matched on the distinctive middle of RtlSdrSource's own sentence in English,
+// and on the whole sentence in the language in force (core/rtl_tuner_case.hpp,
+// where the sentences live). A test pins them together.
 inline constexpr const char* kTunerUnsupportedMarker = "tuner is not one this driver supports";
 
 inline bool nativeOpenShouldFallBack(const std::string& error) {
-    return error.find(kTunerUnsupportedMarker) != std::string::npos;
+    // The marker, or the driver's tuner sentences in the language in force (core/rtl_tuner_case.hpp): a translated sentence carries no English marker.
+    return error.find(kTunerUnsupportedMarker) != std::string::npos || cascade::core::rtltuner::saysAny(error);
 }
 
 // WHETHER A SoapySDR FALLBACK PROVABLY OPENED THE DONGLE THE NATIVE ROW NAMED,

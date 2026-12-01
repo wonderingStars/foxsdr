@@ -19,6 +19,8 @@
 #include "core/leak_on_purpose.hpp"
 #include "source/usb_stream_note.hpp"
 #include "core/ppm_correction.hpp"
+#include "core/rtl_tuner_case.hpp"
+#include "source/tuner_e4000.hpp"
 
 namespace cascade::source {
 namespace rre = ::cascade::core::radioreport;
@@ -1519,9 +1521,17 @@ bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, 
     TunerR82xx::Chip chip = TunerR82xx::Chip::R820T;
     std::uint8_t i2cAddr = kR820tI2cAddr;
     if (!TunerR82xx::detect(rtl, chip, i2cAddr)) {
+        // SAY WHAT IS THERE (core/rtl_tuner_case.hpp). Asked only now, so a dongle with an R82xx sees exactly the traffic it always did. The USB strings go
+        // to the log too: they are logged for every dongle that opens, and without them a dongle that does not is only a USB id.
+        const bool e4000 = probeE4000(rtl);
         rtl.setI2cRepeater(false);
-        setError("no R820T or R828D tuner answered; this dongle's tuner is not one this "
-                 "driver supports yet");
+        core::diagLogf("source: usb strings manufacturer \"%s\", product \"%s\"", manufacturer.c_str(), product.c_str());
+        if (e4000) {
+            core::diagLogf("source: tuner identified: Elonics E4000 (identifier register read at its own I2C address); the built-in driver does not drive it");
+        } else {
+            core::diagLogf("source: no tuner this driver can identify answered (asked for an R820T, an R828D and an E4000)");
+        }
+        setError(cascade::core::rtltuner::sentence(e4000 ? cascade::core::rtltuner::Case::E4000NotDriven : cascade::core::rtltuner::Case::NotIdentified));
         return false;
     }
 

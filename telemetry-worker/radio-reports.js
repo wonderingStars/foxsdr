@@ -231,6 +231,9 @@ function envelopeOf(msg, anonymous, radioKeyValue) {
   return out;
 }
 
+// The words a radio_fail's optional `tuner` may be (src/core/rtl_tuner_case.hpp, reportWord).
+const TUNER_WORDS = ['E4000', 'unidentified'];
+
 function validateRadioFail(msg, body, opts, anonymous) {
   for (const f of ['driver', 'model', 'serial', 'reason', 'reasonClass', 'trigger', 'attempt', 'diagOn', 'logLines', 'v', 'os', 'arch']) {
     if (body[f] === undefined) { return refuse('missing-field'); }
@@ -273,6 +276,9 @@ function validateRadioFail(msg, body, opts, anonymous) {
   for (const f of ['openMs', 'sampleRateSps', 'superseded', 'dropped']) {
     if (body[f] !== undefined) { out[f] = body[f]; }
   }
+  // The tuner chip of an RTL-SDR the application's own driver does not drive, from a fixed vocabulary. A value that is not on it is left out: an extra
+  // fact is never a reason to lose a failure report.
+  if (TUNER_WORDS.includes(body.tuner)) { out.tuner = body.tuner; }
   Object.assign(out, {
     diagOn: body.diagOn, logLines: body.logLines.slice(), v: body.v, ch: body.ch || '', uch: body.uch || '',
     os: body.os, arch: body.arch,

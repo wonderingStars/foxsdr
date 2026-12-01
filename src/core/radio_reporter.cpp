@@ -28,6 +28,7 @@
 #include "core/crash_upload.hpp"
 #include "core/diag_log.hpp"
 #include "core/health_events.hpp"
+#include "core/rtl_tuner_case.hpp"
 #include "core/telemetry.hpp"
 
 #if defined(_WIN32)
@@ -1199,6 +1200,9 @@ struct Reporter::Impl {
         if (!rid.library.empty()) { b["library"] = rid.library; }   // a SoapySDR radio: the vendor driver key ("SoapySDR uhd"), kept out of the model
         b["reason"] = scrubReason(in.reason, rid.serial, 400);
         b["reasonClass"] = p.cls;
+        // WHICH TUNER CHIP an RTL-SDR the built-in driver does not drive has ("E4000" / "unidentified", a fixed vocabulary read off the driver's own
+        // sentence); absent on every other failure. It rides this report's gate: nothing is built with Usage reporting off.
+        if (const char* tuner = cascade::core::rtltuner::reportWord(in.reason)) { b["tuner"] = tuner; }
         b["trigger"] = triggerWord(in.trigger);
         b["attempt"] = static_cast<long long>(std::clamp<long long>(++failAttempt[rid.key], 1, 10000));
         if (in.openMs >= 0) { b["openMs"] = std::min<long long>(in.openMs, 3600000); }
