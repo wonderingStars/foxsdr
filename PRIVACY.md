@@ -47,6 +47,10 @@ with the version running, and the service works out the rest from that. The
 notice is shown only while the update check is switched on and never to a copy
 installed from the Microsoft Store.
 
+When FoxSDR checks for an update, the answer from our website can switch off a
+feature in the program, for example the first-launch tour. It can only switch
+features off, and it sends nothing from your computer.
+
 **Nothing is downloaded or installed unless you press the button.** When you
 do, the installer is fetched over https and its SHA-256 is checked against the
 digest the server published *before* the file is given a name anything could
@@ -538,6 +542,7 @@ but the one sixty-second rule.
 | `plug_load.<class>` | A plugin was refused at load. Once a session for each kind. |
 | `rec_fail` | A recording could not be started: its file could not be opened. |
 | `setup.<kind>.<family>` | Since 0.99.107. What FoxSDR's first-run radio check found on this computer, one count for each radio it found on the USB bus (or one for none): whether the radio is usable, is on the wrong driver, is missing its vendor software, is set up but not listed by FoxSDR, or no radio was found at all. A check run again counts only a finding it has not already counted. Once a session for each finding. |
+| `tour.<count>` | Since 0.99.118. A count of the first-launch tour (the **Tour counts** table below). Once a session for each word. |
 | `slow.<scope>.<tier>` | Since 0.99.65. A frame of the window took 250 ms or more: one count for each such frame, under the part of the frame that took most of it and the tier it reached. Not once a session - how many is the question. |
 | `recovered.<what>` | Since 0.99.65. FoxSDR met a fault at the place the word names and carried on. |
 
@@ -649,6 +654,24 @@ A file in the plugins folder that is not a plugin at all is not counted.
 | `none` | no particular radio |
 
 The check itself - the USB listing it reads, the driver names and the ids it sees - stays on this computer and reaches only the page and the diagnostics log. What is counted is the two words above and nothing else: no device name, no driver name, no serial, no id.
+
+**Tour counts.** If you take the first-launch tour, FoxSDR counts that it was
+started, whether it was finished, and at which step it was skipped. It records
+nothing else about it.
+
+| Word | Counted when |
+|---|---|
+| `started` | the tour was started |
+| `finished` | the tour was finished |
+| `skip0` | the tour was skipped at the radio check |
+| `skip1` | the tour was skipped at step 1 |
+| `skip2` | the tour was skipped at step 2 |
+| `skip3` | the tour was skipped at step 3 |
+| `skip4` | the tour was skipped at step 4 |
+| `skip5` | the tour was skipped at step 5 |
+| `skip6` | the tour was skipped at step 6 |
+| `skip7` | the tour was skipped at step 7 |
+| `skip8` | the tour was skipped at step 8 |
 
 **Slow-frame scopes.** The parts of a frame, FoxSDR's own names for them, spelt as
 the application spells them. A scope's time is its own: time in a part opened

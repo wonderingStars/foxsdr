@@ -1698,6 +1698,25 @@ void testPrivacyListsEveryWordOfTheVocabulary() {
     same("Stages reached", code.stages);
     same("Setup kinds", code.setupKinds);
     same("Setup families", code.setupFamilies);
+    same("Tour counts", code.tour);
+    // THE TWO SENTENCES THE OWNER APPROVED (the first-launch tour, 0.99.118), word for word: the page wraps its lines, so the page is read with every line break turned into a space.
+    {
+        std::string flat;
+        for (char c : whole) {
+            if (c == '\r') { continue; }
+            flat += c == '\n' ? ' ' : c;
+        }
+        const char* const approved[] = {
+            "When FoxSDR checks for an update, the answer from our website can switch off a feature in the program, for example the first-launch tour. "
+            "It can only switch features off, and it sends nothing from your computer.",
+            "If you take the first-launch tour, FoxSDR counts that it was started, whether it was finished, and at which step it was skipped. "
+            "It records nothing else about it.",
+        };
+        for (const char* sentence : approved) {
+            if (flat.find(sentence) == std::string::npos) { std::printf("FAIL PRIVACY.md does not carry the approved sentence: %s\n", sentence); }
+            CHECK(flat.find(sentence) != std::string::npos);
+        }
+    }
     // `user-wait` is named in the page - as the one scope that is NOT counted - but is never a
     // word of the scopes table.
     CHECK(doc.find("`user-wait`") != std::string::npos);
