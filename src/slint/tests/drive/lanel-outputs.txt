@@ -21,6 +21,29 @@ state ll.fact.matrix.rows contains "\"follows\":1"
 state ll.fact.radio.1.iqout contains "\"running\":true"
 +1 click "Stop the I/Q output"
 +15 state ll.note.outputs contains "Stop the I/Q output: done"
+# lane E9: "Send over: ZeroMQ" from the window's own keys, and radio 2 takes radio 1's output as its source (FoxSDR to FoxSDR on 127.0.0.1; the
+# header carries the rate). "listeners":1 is the publisher's own count of subscribers it is sending to.
++1 click "ZeroMQ"
++2 click "Put a header before the samples"
++2 type "I/Q output port" "47233"
++1 key enter
++2 click "Start the I/Q output"
++20 state ll.fact.radio.1.iqout contains "\"framing\":\"zmq\""
+state ll.fact.radio.1.iqout contains "\"port\":47233"
++1 radio addsrc 3 open-rawiq:zmq://127.0.0.1:47233?hdr=1&timeout=20000
++60 state ll.fact.radio.3.source == rawiq
++30 state ll.fact.radio.1.iqout contains "\"listeners\":1"
++1 radio remove 3
++15 state workspace.radios == 2
++1 click "Stop the I/Q output"
++15 state ll.note.outputs contains "Stop the I/Q output: done"
+# and VITA 49: a source that listens on this computer only opens with no sender there yet
++1 radio addsrc 3 open-rawiq:vita49://127.0.0.1:47234?rate=240000&timeout=20000
++60 state ll.fact.radio.3.source == rawiq
++1 radio remove 3
++15 state workspace.radios == 2
++1 click "Put a header before the samples"
++2 click "TCP"
 # B17
 +1 click "Start the SBS output"
 +20 state ll.note.outputs contains "SBS output: done"

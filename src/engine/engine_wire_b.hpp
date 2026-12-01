@@ -91,6 +91,7 @@ struct WireBState {
         Sink sink;
         bool udp = false, header = false;
         int format = 1;
+        cascade::net::IqFraming framing = cascade::net::IqFraming::Raw;
         double rateHz = 0.0;
     };
     std::array<IqOutRadio, 8> iqOut;

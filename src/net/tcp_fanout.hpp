@@ -16,7 +16,8 @@
 //     like the web and CAT servers: these streams carry no authentication, so exposing them is a deliberate act. Only dotted-quad IPv4
 //     is accepted (no name lookup can stall start()).
 //   * HOSTILE PEERS. Whatever a client sends is read and thrown away (bounded per turn so a flood cannot starve the others); nothing a
-//     peer sends is ever parsed or echoed.
+//     peer sends is ever parsed or echoed. The ONE exception is an output that gives each client a SESSION (FanoutSession below: the
+//     ZeroMQ and WebSocket I/Q outputs, whose protocols need a handshake): the client's octets then go to the session, which bounds them.
 //   * CLEAN STOP. stop() raises a flag and joins the IO thread, which exits its loop within one poll (`pollMs`), closes every socket and
 //     returns. Measured in the tests, with clients attached and the producer still publishing; the project's shutdown budget is spent in
 //     whole seconds, this is milliseconds. No std::chrono wait constant is declared here on purpose: the waits are plain integer
@@ -32,6 +33,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <thread>
@@ -46,6 +48,26 @@ namespace cascade::net {
 inline constexpr int kDefaultPollMs = 2;
 inline constexpr int kFanoutMaxClientsCap = 64;
 
+// A per-client protocol on top of the fan-out, for outputs whose clients must shake hands before they may be sent anything. Every call is made on
+// the IO thread. What a session appends to `reply` is queued for its client in order, between whole records, never inside one.
+class FanoutSession {
+public:
+    enum class Verdict {
+        Keep,       // carry on
+        Closed,     // the client asked to end: what is queued is sent if it can be, then the connection closes (closedByPeer)
+        Refused,    // a broken or unwelcome client: the same, counted droppedProtocol
+    };
+    virtual ~FanoutSession() = default;
+    // The client has just connected.
+    virtual void open(std::vector<std::uint8_t>& reply) { (void)reply; }
+    // Octets the client sent, in any split.
+    virtual Verdict receive(const std::uint8_t* data, std::size_t n, std::vector<std::uint8_t>& reply) = 0;
+    // The handshake is over (until then FanoutConfig::handshakeMs runs).
+    virtual bool handshakeDone() const = 0;
+    // The client is to be sent records now.
+    virtual bool wantsRecords() const = 0;
+};
+
 struct FanoutConfig {
     std::string bindAddress = "127.0.0.1";  // dotted-quad IPv4
     bool allowAllInterfaces = false;        // must be true for 0.0.0.0
@@ -57,6 +79,9 @@ struct FanoutConfig {
     int pollMs = kDefaultPollMs;            // IO thread wake interval
     int socketSendBuffer = 0;               // SO_SNDBUF asked of each accepted socket (0 = the OS default)
     std::vector<std::uint8_t> greeting;     // sent first to every new client (may be empty)
+    int handshakeMs = 5000;                 // with a session: a client that has not finished its handshake this long after it connected is dropped (droppedProtocol)
+    bool dropRecordsWhenSlow = false;       // true: a record a client's queue cannot take is not queued for it and is counted (clientRecordsDropped) instead of disconnecting it; only for outputs whose records are whole messages
+    std::function<std::unique_ptr<FanoutSession>()> newSession;   // empty: no session, every client is sent every record from the moment it connects
     PeerAllow allowedPeers;                 // when not empty: only these client addresses are served; any other is closed before a byte is read or sent (refusedPeer)
 };
 
@@ -72,6 +97,9 @@ struct FanoutStats {
     std::uint64_t oversize = 0;           // records refused for being longer than maxMessage()
     std::uint64_t bytesSent = 0;
     std::uint64_t bytesIgnored = 0;       // bytes clients sent that were thrown away
+    std::uint64_t droppedProtocol = 0;    // with a session: disconnected for a broken, refused or unfinished handshake
+    std::uint64_t clientRecordsDropped = 0;  // with dropRecordsWhenSlow: records not queued for a client whose queue was full (the client stays)
+    int ready = 0;                        // clients that are being sent records now
     int clients = 0;                      // connected now
 };
 
@@ -104,6 +132,8 @@ private:
         std::vector<std::uint8_t> out;
         std::size_t off = 0;
         std::int64_t lastProgressMs = 0;
+        std::int64_t acceptedMs = 0;
+        std::unique_ptr<FanoutSession> session;
         std::size_t pending() const { return out.size() - off; }
     };
 
@@ -111,6 +141,7 @@ private:
     void dispatch(const std::uint8_t* data, std::size_t n);
     void acceptAll(std::int64_t nowMs);
     bool flush(Client& c, std::int64_t nowMs);  // false: the client is gone
+    void countReady();
     void drop(std::size_t index, std::atomic<std::uint64_t>& why);
 
     FanoutConfig cfg_;
@@ -124,8 +155,8 @@ private:
     std::vector<Client> clients_;  // IO thread only
 
     std::atomic<std::uint64_t> accepted_{0}, refusedPeer_{0}, refusedFull_{0}, droppedSlow_{0}, droppedStalled_{0}, closedByPeer_{0}, published_{0},
-        bytesSent_{0}, bytesIgnored_{0}, oversize_{0};
-    std::atomic<int> clientCount_{0};
+        bytesSent_{0}, bytesIgnored_{0}, oversize_{0}, droppedProtocol_{0}, clientRecordsDropped_{0};
+    std::atomic<int> clientCount_{0}, readyCount_{0};
 };
 
 }  // namespace cascade::net

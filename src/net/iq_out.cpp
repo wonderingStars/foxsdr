@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "net/iq_out.hpp"
 
+#include "net/iq_sessions.hpp"
+#include "net/zmtp.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -128,7 +131,12 @@ IqOutConfig IqOut::fix(const IqOutConfig& c) {
             o.chunkSamples = kIqDefaultTcpChunkSamples;
         }
     }
-    if (!o.udp && o.header && bps != 0) {
+    const bool messages = !o.udp && o.framing != IqFraming::Raw;
+    if (messages) {
+        o.tcp.newSession = o.framing == IqFraming::Zmtp ? &makeZmqPubSession : &makeWsServerSession;
+        o.tcp.dropRecordsWhenSlow = true;
+    }
+    if (!o.udp && !messages && o.header && bps != 0) {
         IqHeader h;
         h.format = o.format;
         h.sampleRateHz = o.sampleRateHz;
@@ -144,7 +152,7 @@ IqOutConfig IqOut::fix(const IqOutConfig& c) {
 IqOut::IqOut(const IqOutConfig& cfg) : cfg_(fix(cfg)), tcp_(cfg_.tcp), udp_(cfg_.udpCfg) {
     chunk_ = cfg_.chunkSamples;
     bps_ = iqBytesPerSample(cfg_.format);
-    scratch_.assign(kIqHeaderBytes + chunk_ * bps_, 0);
+    scratch_.assign(kIqFramePrefixBytes + kIqHeaderBytes + chunk_ * bps_, 0);
 }
 
 bool IqOut::start(std::string& error) {
@@ -160,7 +168,12 @@ bool IqOut::start(std::string& error) {
         error = "chunk size must be at least one sample";
         return false;
     }
-    const std::size_t msg = chunk_ * bps_ + ((cfg_.udp && cfg_.header) ? kIqHeaderBytes : 0);
+    const bool messages = cfg_.framing != IqFraming::Raw;
+    if (messages && cfg_.udp) {
+        error = "ZeroMQ and WebSocket run over TCP: choose TCP for them";
+        return false;
+    }
+    const std::size_t msg = chunk_ * bps_ + ((cfg_.header && (cfg_.udp || messages)) ? kIqHeaderBytes : 0) + (messages ? kIqFramePrefixBytes : 0);
     if (cfg_.udp) {
         if (msg > cfg_.udpCfg.maxDatagram) {
             error = "a chunk does not fit in one datagram; use fewer samples per chunk or a larger datagram size";
@@ -184,24 +197,33 @@ std::size_t IqOut::submit(const float* iq, std::size_t nComplex) noexcept {
     if (iq == nullptr || nComplex == 0) { return 0; }
     in_.fetch_add(nComplex, std::memory_order_relaxed);
     std::size_t queued = 0;
-    const bool udpHeader = cfg_.udp && cfg_.header;
-    const std::size_t off = udpHeader ? kIqHeaderBytes : 0;
+    const bool messages = !cfg_.udp && cfg_.framing != IqFraming::Raw;
+    const bool perMessageHeader = cfg_.header && (cfg_.udp || messages);
+    const std::size_t off = perMessageHeader ? kIqHeaderBytes : 0;
+    std::uint8_t* const body = scratch_.data() + kIqFramePrefixBytes;   // header (if any), then samples
     for (std::size_t done = 0; done < nComplex;) {
         const std::size_t n = std::min(chunk_, nComplex - done);
-        iqConvert(cfg_.format, iq + 2 * done, n, scratch_.data() + off);
+        iqConvert(cfg_.format, iq + 2 * done, n, body + off);
+        if (perMessageHeader) {
+            IqHeader h;
+            h.format = cfg_.format;
+            h.sampleRateHz = cfg_.sampleRateHz;
+            h.centreHz = cfg_.centreHz;
+            h.sequence = seq_++;
+            iqWriteHeader(h, body);
+        }
+        const std::size_t len = off + n * bps_;
         bool ok;
         if (cfg_.udp) {
-            if (udpHeader) {
-                IqHeader h;
-                h.format = cfg_.format;
-                h.sampleRateHz = cfg_.sampleRateHz;
-                h.centreHz = cfg_.centreHz;
-                h.sequence = seq_++;
-                iqWriteHeader(h, scratch_.data());
-            }
-            ok = udp_.send(scratch_.data(), off + n * bps_);
+            ok = udp_.send(body, len);
+        } else if (messages) {
+            // The frame header goes immediately in front of the message, in the room kept for it.
+            std::uint8_t prefix[kIqFramePrefixBytes];
+            const std::size_t pn = cfg_.framing == IqFraming::Zmtp ? zmtp::writeFrameHeader(0, len, prefix) : writeWsBinaryHeader(len, prefix);
+            std::memcpy(body - pn, prefix, pn);
+            ok = tcp_.publish(body - pn, pn + len);
         } else {
-            ok = tcp_.publish(scratch_.data(), n * bps_);
+            ok = tcp_.publish(body, len);
         }
         if (ok) {
             queued += n;

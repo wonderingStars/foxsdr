@@ -321,13 +321,16 @@ Built sweepHeatmapJson(const std::string& cols, const std::string& rows, int fre
     return good(j);
 }
 
-Built iqOutJson(int format, bool header, bool udp, const std::string& port) {
+Built iqOutJson(int format, bool header, int how, const std::string& port) {
+    const bool udp = how == 1;
     long long p = 0;
     std::string err;
     if (!integer(port, tr("Port"), udp ? 1 : 0, 65535, p, err)) { return bad(err); }
     static const char* const formats[3] = {"u8", "s16", "f32"};
     json j = {{"format", formats[std::clamp(format, 0, 2)]}, {"header", header}, {"udp", udp}, {"port", p}};
     if (udp) { j["dest"] = "127.0.0.1"; }
+    if (how == 2) { j["framing"] = "zmq"; }
+    if (how == 3) { j["framing"] = "ws"; }
     return good(j);
 }
 
@@ -544,6 +547,9 @@ std::string knownLabel(const std::string& k) {
     if (k == "lines_sent") { return tr("Lines sent"); }
     if (k == "tracks_seen") { return tr("Aircraft seen"); }
     if (k == "clients_accepted") { return tr("Programs connected"); }
+    if (k == "framing") { return tr("Framing"); }
+    if (k == "listeners") { return tr("Programs receiving now"); }
+    if (k == "messages_dropped") { return tr("Messages a slow program missed"); }
     if (k == "udp") { return tr("Sent by UDP"); }
     if (k == "format") { return tr("Sample format"); }
     if (k == "header") { return tr("Header before the samples"); }

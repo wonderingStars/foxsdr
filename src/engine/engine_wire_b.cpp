@@ -702,13 +702,15 @@ FoxCommandResult Engine::iqOutOp(const FoxCommand& c, const std::string& text, F
         if (p.is_discarded() || !p.is_object()) { return refusal(res, FOXAPI_BAD_ARGUMENT, "the parameters are not a JSON object"); }
     }
     wireb::detail::Params q(p);
-    std::string format = "u8", dest = "127.0.0.1";
+    std::string format = "u8", dest = "127.0.0.1", framing = "raw";
     bool header = false, udp = false;
     double port = 0.0;
-    if (!q.word("format", format) || !q.flag("header", header) || !q.flag("udp", udp) || !q.number("port", port, 0.0, 65535.0) || !q.word("dest", dest) || !q.finish()) {
+    if (!q.word("format", format) || !q.flag("header", header) || !q.flag("udp", udp) || !q.number("port", port, 0.0, 65535.0) || !q.word("dest", dest) || !q.word("framing", framing) || !q.finish()) {
         return refusal(res, FOXAPI_BAD_ARGUMENT, q.error);
     }
     if (format != "u8" && format != "s16" && format != "f32") { return refusal(res, FOXAPI_BAD_ARGUMENT, "\"format\" is u8, s16 or f32"); }
+    if (framing != "raw" && framing != "zmq" && framing != "ws") { return refusal(res, FOXAPI_BAD_ARGUMENT, "\"framing\" is raw, zmq or ws"); }
+    if (udp && framing != "raw") { return refusal(res, FOXAPI_BAD_ARGUMENT, "ZeroMQ and WebSocket run over TCP: \"udp\" goes with raw only"); }
     if (dest != "127.0.0.1") { return refusal(res, FOXAPI_BAD_ARGUMENT, "the destination is 127.0.0.1: another one is the owner's decision"); }
     if (udp && port < 1.0) { return refusal(res, FOXAPI_BAD_ARGUMENT, "UDP needs a port, 1 to 65535"); }
     cascade::core::PublishedState ps;
@@ -720,6 +722,7 @@ FoxCommandResult Engine::iqOutOp(const FoxCommand& c, const std::string& text, F
     cfg.sampleRateHz = static_cast<std::uint32_t>(std::llround(rate));
     cfg.centreHz = have ? ps.rx.centreHz : 0.0;
     cfg.udp = udp;
+    cfg.framing = framing == "zmq" ? cascade::net::IqFraming::Zmtp : framing == "ws" ? cascade::net::IqFraming::WebSocket : cascade::net::IqFraming::Raw;
     cfg.tcp.bindAddress = "127.0.0.1";
     cfg.tcp.allowAllInterfaces = false;
     cfg.tcp.port = static_cast<std::uint16_t>(udp ? 0 : port);
@@ -731,7 +734,7 @@ FoxCommandResult Engine::iqOutOp(const FoxCommand& c, const std::string& text, F
     if (!out->start(why)) { return refusal(res, FOXAPI_FAILED, why.empty() ? std::string("the output could not start") : why); }
     o.sink.target = out.get();
     o.out = std::move(out);
-    o.udp = udp; o.header = header; o.format = format == "u8" ? 1 : format == "s16" ? 2 : 3; o.rateHz = rate;
+    o.udp = udp; o.header = header; o.format = format == "u8" ? 1 : format == "s16" ? 2 : 3; o.rateHz = rate; o.framing = cfg.framing;
     rx().pipeline_.setIqSink(&o.sink);
     res.applied[0] = udp ? 0.0 : static_cast<double>(o.out->tcpPort());
     changed = true;
@@ -1332,6 +1335,9 @@ void Engine::wireBFacts(const std::function<void(const std::string&, const std::
         wireb::Json j = wireb::Json::object();
         j["running"] = true; j["udp"] = o.udp; j["port"] = o.udp ? 0 : o.out->tcpPort(); j["format"] = o.format == 1 ? "u8" : o.format == 2 ? "s16" : "f32"; j["header"] = o.header;
         j["rate_hz"] = o.rateHz; j["samples_in"] = s.samplesIn; j["samples_dropped"] = s.samplesDropped; j["clients_accepted"] = s.tcp.accepted;
+        j["framing"] = o.framing == cascade::net::IqFraming::Zmtp ? "zmq" : o.framing == cascade::net::IqFraming::WebSocket ? "ws" : "raw";
+        j["listeners"] = s.tcp.ready;                           // programs being sent samples now (UDP: 0, it has no listeners)
+        j["messages_dropped"] = s.tcp.clientRecordsDropped;     // zmq, ws: messages a slow program missed
         fact("radio." + std::to_string(i + 1) + ".iqout", j.dump(-1, ' ', false, wireb::Json::error_handler_t::replace));
     }
     if (wireB_->maskLoaded) {

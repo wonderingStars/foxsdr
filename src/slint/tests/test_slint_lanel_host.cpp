@@ -180,6 +180,11 @@ int main() {
         const json u = json::parse(iqOutJson(2, false, true, "5000").text);
         CHECK(u["udp"] == true && u["dest"] == "127.0.0.1" && u["format"] == "f32");   // never a wider destination
         CHECK(!iqOutJson(0, false, true, "0").ok && !iqOutJson(0, false, false, "65536").ok && !iqOutJson(0, false, false, "-1").ok);
+        CHECK(!i.contains("framing") && !u.contains("framing"));
+        const json z = json::parse(iqOutJson(2, false, 2, "0").text);   // lane E9: ZeroMQ and WebSocket, out
+        CHECK(z["framing"] == "zmq" && z["udp"] == false && z["port"] == 0 && !z.contains("dest"));
+        const json ws = json::parse(iqOutJson(1, true, 3, "5001").text);
+        CHECK(ws["framing"] == "ws" && ws["udp"] == false && ws["port"] == 5001 && ws["header"] == true && !ws.contains("dest"));
         CHECK(json::parse(sbsOutJson("30003").text)["port"] == 30003 && !sbsOutJson("70000").ok);
         const json tr = json::parse(tracksConfigJson(true, "21600").text);
         CHECK(tr["enabled"] == true && tr["retention_s"] == 21600 && !tracksConfigJson(true, "59").ok && !tracksConfigJson(true, "2592001").ok);

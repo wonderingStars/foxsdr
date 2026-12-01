@@ -101,6 +101,19 @@ json iqFact(Rig& r, int radio = 1) {
     return j.is_discarded() ? json() : j;
 }
 
+// The spectrum's strongest line (the DC bins apart) lies within `binTol` bins of `offsetHz` (240 kHz across the line).
+bool peakAt(const std::vector<float>& db, double offsetHz, int binTol) {
+    const int n = static_cast<int>(db.size());
+    if (n < 64) { return false; }
+    const int want = static_cast<int>(std::llround((offsetHz / 240000.0 + 0.5) * n));
+    int best = -1;
+    for (int i = 0; i < n; ++i) {
+        if (std::abs(i - n / 2) <= 2) { continue; }
+        if (best < 0 || db[static_cast<std::size_t>(i)] > db[static_cast<std::size_t>(best)]) { best = i; }
+    }
+    return best >= 0 && std::abs(best - want) <= binTol;
+}
+
 Sk connectTcp(std::uint16_t port) {
     startNetOnce();
     const Sk s = ::socket(AF_INET, SOCK_STREAM, 0);
@@ -275,6 +288,37 @@ int main() {
         CHECK(remote.ok());
         CHECK_EQ(sendText(r, FOXAPP_OP_IQ_OUT_START, 1, "{}", &remote).status(), FOXAPI_DENIED);
         CHECK(iqFact(r).is_null());
+    }
+    std::printf("I6: ZeroMQ and WebSocket framing through the operation\n");
+    {
+        for (const char* framing : {"zmq", "ws"}) {
+            const bool zmq = std::strcmp(framing, "zmq") == 0;
+            const auto o = sendText(r, FOXAPP_OP_IQ_OUT_START, 1, std::string("{\"format\":\"f32\",\"framing\":\"") + framing + "\"}");
+            CHECK_EQ(o.status(), FOXAPI_OK);
+            if (o.status() != FOXAPI_OK) { std::printf("  %s: %s\n", framing, o.result.message); continue; }
+            const auto p2 = static_cast<std::uint16_t>(o.result.applied[0]);
+            CHECK(p2 != 0);
+            CHECK(iqFact(r).is_object() && iqFact(r).value("framing", std::string()) == framing);
+            // radio 2 takes radio 1's own output: FoxSDR to FoxSDR, over this computer
+            const std::string at = std::string(framing) + "://127.0.0.1:" + std::to_string(p2) + "?rate=240000&fmt=f32&timeout=20000";
+            CHECK_EQ(r.add(2, "open-rawiq:" + at).status(), FOXAPI_OK);
+            CHECK(r.until([&] { return r.fact("radio.2.source") == "rawiq" && r.radio(2).sampleRateHz == 240000.0; }, 30000));
+            CHECK(r.until([&] { return peakAt(r.spectrum(2), 15000.0, 4); }, 20000));
+            CHECK(peakAt(r.spectrum(2), 15000.0, 4));
+            const json j = iqFact(r);
+            CHECK(j.is_object() && j.value("listeners", 0) == 1);
+            CHECK(j.is_object() && j.contains("messages_dropped"));
+            std::printf("  %s: radio 2 sees radio 1's 15 kHz tone; fact %s\n", framing, r.fact("radio.1.iqout").c_str());
+            CHECK_EQ(r.send(testing::cmd(FOXAPI_OP_RADIO_REMOVE, 0.0, 2)).status(), FOXAPI_OK);
+            r.pump(5);
+            CHECK_EQ(sendText(r, FOXAPP_OP_IQ_OUT_STOP, 1, "").status(), FOXAPI_OK);
+        }
+        CHECK_EQ(sendText(r, FOXAPP_OP_IQ_OUT_START, 1, "{\"framing\":\"zmq\",\"udp\":true,\"port\":9}").status(), FOXAPI_BAD_ARGUMENT);
+        CHECK_EQ(sendText(r, FOXAPP_OP_IQ_OUT_START, 1, "{\"framing\":\"tls\"}").status(), FOXAPI_BAD_ARGUMENT);
+        const auto raw = sendText(r, FOXAPP_OP_IQ_OUT_START, 1, "{\"framing\":\"raw\"}");
+        CHECK_EQ(raw.status(), FOXAPI_OK);
+        CHECK(iqFact(r).is_object() && iqFact(r).value("framing", std::string()) == "raw");
+        CHECK_EQ(sendText(r, FOXAPP_OP_IQ_OUT_STOP, 1, "").status(), FOXAPI_OK);
     }
     return check::finish("test_engine_api_wireb_iqout");
 }

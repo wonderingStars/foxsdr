@@ -160,6 +160,12 @@ bool FrameParser::next(Message& out) {
 
 void FrameParser::parse() {
     for (;;) {
+        if (skipBytes_ > 0) {   // a message being thrown away (skipOversize): its octets go by unstored
+            const std::size_t take = static_cast<std::size_t>(skipBytes_ < buf_.size() - pos_ ? skipBytes_ : buf_.size() - pos_);
+            pos_ += take;
+            skipBytes_ -= take;
+            if (skipBytes_ > 0) { return; }
+        }
         const std::size_t avail = buf_.size() - pos_;
         if (avail < 2) { return; }
         const std::uint8_t b0 = buf_[pos_], b1 = buf_[pos_ + 1];
@@ -184,6 +190,21 @@ void FrameParser::parse() {
         if (op > 2 && op < 8) { fail("a WebSocket frame with a reserved opcode"); return; }
         if (op > 10) { fail("a WebSocket frame with a reserved opcode"); return; }
         if (control && (!fin || len > 125)) { fail("a fragmented or oversized WebSocket control frame"); return; }
+        if (skipLimit_ != 0 && !control) {
+            const bool continues = op == kContinuation;
+            if (skippingMessage_ && !continues) { fail("a new WebSocket data frame inside a fragmented message"); return; }
+            const bool tooLong = len > maxMessage_ || (continues && fragmenting_ && len > maxMessage_ - frag_.size());
+            if (skippingMessage_ || (tooLong && (continues ? fragmenting_ : !fragmenting_))) {
+                if (len > skipLimit_) { fail("a WebSocket frame longer than the limit"); return; }
+                if (!skippingMessage_) { ++skippedCount_; }
+                skippingMessage_ = !fin;
+                fragmenting_ = false;
+                frag_.clear();
+                pos_ += hdr;
+                skipBytes_ = len;
+                continue;
+            }
+        }
         if (len > maxMessage_) { fail("a WebSocket frame longer than the limit"); return; }
         if (avail < hdr + len) { return; }
         std::vector<std::uint8_t> payload(buf_.begin() + static_cast<std::ptrdiff_t>(pos_ + hdr),

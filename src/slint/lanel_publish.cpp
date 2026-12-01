@@ -833,11 +833,14 @@ struct LaneLPublisher::Impl {
         v.push_back(rNote(tr("Sends the selected radio's raw I/Q to a program on this computer. It listens on this computer only.")));
         choiceD(v, "o.iq-format", tr("I/Q format"), {tr("8-bit unsigned"), tr("16-bit signed"), tr("32-bit float")}, 0);
         tickD(v, "o.iq-header", tr("Put a header before the samples"), false);
-        tickD(v, "o.iq-udp", tr("Use UDP instead of TCP"), false, tr("UDP sends to 127.0.0.1 only."));
+        choiceD(v, "o.iq-how", tr("Send over"), {"TCP", "UDP", "ZeroMQ", "WebSocket"}, 0);
+        if (pv("o.iq-how", 0) == 1) { v.push_back(rNote(tr("UDP sends to 127.0.0.1 only."))); }
+        if (pv("o.iq-how", 0) == 2) { v.push_back(rNote(tr("ZeroMQ: FoxSDR is a publisher. Connect a subscriber to tcp://127.0.0.1 and the port below (in GNU Radio: a ZMQ SUB Source)."))); }
+        if (pv("o.iq-how", 0) == 3) { v.push_back(rNote(tr("WebSocket: FoxSDR is a server at ws://127.0.0.1 and the port below, and sends binary messages. Web pages are refused."))); }
         field(v, "o.iq-port", tr("I/Q output port"), "0", tr("0 lets Windows choose (TCP only); UDP needs 1 to 65535"));
-        key(v, "o.iq-start", tr("Start the I/Q output"), [this] { sendBuilt(kOutputs, tr("Network I/Q out"), iqOutJson(pv("o.iq-format", 0), bv("o.iq-header", false), bv("o.iq-udp", false), dv("o.iq-port", "0")), FOXAPP_OP_IQ_OUT_START); });
+        key(v, "o.iq-start", tr("Start the I/Q output"), [this] { sendBuilt(kOutputs, tr("Network I/Q out"), iqOutJson(pv("o.iq-format", 0), bv("o.iq-header", false), pv("o.iq-how", 0), dv("o.iq-port", "0")), FOXAPP_OP_IQ_OUT_START); });
         key(v, "o.iq-stop", tr("Stop the I/Q output"), [this] { send(kOutputs, tr("Stop the I/Q output"), cmd(FOXAPP_OP_IQ_OUT_STOP)); });
-        factLines(v, selFact("iqout"), 9);
+        factLines(v, selFact("iqout"), 12);
 
         v.push_back(rHeading(tr("SBS output")));
         v.push_back(rNote(tr("Aircraft positions heard by the plugins, as SBS text lines for a map program on this computer. No call sign, squawk or label is sent.")));
