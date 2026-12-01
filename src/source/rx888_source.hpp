@@ -649,7 +649,7 @@ private:
     // Identity, read once at open under devMutex_.
     rx888::Model model_ = rx888::Model::None;
     std::uint16_t firmwareVersion_ = 0;
-    bool firmwareUploaded_ = false;
+    std::atomic<bool> firmwareUploaded_{false};   // (atomic: firmwareWasUploaded() is read on the engine's pass without devMutex_)
 
     // THE OPEN'S TRACE, under devMutex_. While open() runs (tracingOpen_) the
     // control helpers add one entry per request: which, how long its answer
