@@ -1,0 +1,79 @@
+#! frames=2100 size=1500x932 view=patch plugins=line-open-probe,pager-private-probe pluginsdir=fixture config=patch-table-profile.json patchdoc=patch-table.patch FOXSDR_SLINT_PATCH_RUN=1
+# patch-table (lane E32, docs/feature-records/patch-table.md): the Table part on the PATCH page, driven in the real window with the tree's own fixture decoders (tests/fixtures/pager_probe_plugin.cpp, built twice: an open one,
+# whose every third line is long enough to wrap, and a private one - CASCADE_FLAG_PRIVATE_DATA, as the pager plugins have it - that writes POCSAG-form pages). The seeded patch is a signal-generator radio, a Channel, a Demod and the two decoders;
+# no Table is seeded: it is placed with its part key, wired with real pointer drags (the two ports carry accessible names), started with the patch's own START, and read back from what its face was given (state patchface.t<k>.<what>).
+# The volume is 0 in the profile; the source is the generator; nothing is sent anywhere.
+20 state count.patchNodes == 5
+# 1 a Table from the component row: empty, and saying what to do
++1 click "Table"
++20 state patchface.t0.count == 1
+state patchface.t0.empty contains "Wire a decoder"
+state patchface.t0.rows == 0
++1 shot "patch-table-1-placed.png"
+# 2 both decoders are wired into it with real pointer drags, port to port (the two ports carry accessible names); a decoder wired only to a Table counts as shown
++1 drag "Open probe - text output" -1008 -122
++20 state patchface.t0.empty contains "Each decoded"
++1 drag "Private probe - text output" -1008 -252
++20 state patchface.t0.rows == 0
+# 3 the patch runs, on its own signal-generator radio: the decoders' lines arrive as rows, newest first; the long lines are wrapped inside their rows; the private decoder's pages are split into Address and Function
++1 click "START"
++60 state patchRunning == 1
++90 state patchface.t0.rows >= 12
+state patchface.t0.froms contains "Open probe"
+state patchface.t0.messages contains "SECRET page"
+state patchface.t0.fields == 1
+state patchface.t0.addresses contains 1234567
+state patchface.t0.functions contains 3
+state patchface.t0.newestfirst == 1
+state patchface.t0.sort == 0
++1 shot "patch-table-2-two-decoders.png"
+# 4 PAUSE holds the table still and counts what waits; RESUME puts it all in
++1 click "PAUSE"
++3 state patchface.t0.paused == 1
++45 state patchface.t0.waiting >= 5
+state patchface.t0.status contains "waiting"
++1 shot "patch-table-3-paused.png"
++1 click "RESUME"
++10 state patchface.t0.paused == 0
+state patchface.t0.waiting == 0
+state patchface.t0.rows >= 20
+# 5 a heading sorts; again it turns round; Address puts the rows that have one first; Time is newest first again
++1 click "From"
++10 state patchface.t0.sort == 1
+state patchface.t0.desc == 0
+state patchface.t0.froms contains "Open probe"
++1 shot "patch-table-4-sorted-from.png"
++1 click "From"
++10 state patchface.t0.desc == 1
+state patchface.t0.froms contains "Private probe"
++1 click "Address"
++10 state patchface.t0.sort == 2
+state patchface.t0.addresses contains 1234567
++1 shot "patch-table-5-sorted-address.png"
++1 click "Time"
++10 state patchface.t0.sort == 0
+state patchface.t0.desc == 1
+state patchface.t0.newestfirst == 1
+# 6 FIND keeps only the rows that hold the text
++1 type "Find" "SECRET"
++10 state patchface.t0.find == "SECRET"
+state patchface.t0.messages contains "SECRET page"
+state patchface.t0.status contains " of "
++1 shot "patch-table-6-find.png"
+# 7 a click on a row marks it (the first page the private decoder wrote, found by FIND, is the only row that says "SECRET page 0")
++1 type "Find" "SECRET page 0"
++10 state patchface.t0.rows == 1
++1 click "SECRET page 0"
++10 state patchface.t0.selected == "SECRET page 0"
++1 shot "patch-table-7-selected.png"
++1 key ctrl+a
++1 key backspace
++10 state patchface.t0.find == ""
+state patchface.t0.rows >= 20
+# 8 the Table is removed while the patch runs: the patch goes on
++1 press "Table - title bar"
++5 key delete
++20 state count.patchNodes == 5
+state patchRunning == 1
+state patchface.t0.count == 0
++1 shot "patch-table-8-removed.png"

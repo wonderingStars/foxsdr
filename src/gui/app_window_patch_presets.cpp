@@ -81,6 +81,7 @@ bool AppWindow::replacePatch(const std::string& text) {
     // Dropped with the graph it described; each is rebuilt as its node is drawn.
     patchSpectrumCache_.clear();
     patchTextOutLines_.clear();
+    patchTableFeed_.clear();
     patchScopes_.clear();
     patchScopeSeq_.clear();
     releasePatchPictureTextures();

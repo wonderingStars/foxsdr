@@ -2368,6 +2368,7 @@ private:
     struct PatchDecoderFace {
         std::string last;
         std::uint64_t lines = 0;
+        bool privateData = false;   // `last` is a private plugin's: a REMOTE session reads this face with no text
     };
     std::map<cascade::core::patch::NodeId, PatchDecoderFace> patchDecoderFaces_;
     // THE PATCH DECODERS' PICTURES (API 0.3 8.12, part 3): the newest picture of each picture-decoder node, kept until

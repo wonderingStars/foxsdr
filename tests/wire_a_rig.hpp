@@ -65,6 +65,9 @@ struct AppWindowTestAccess {
         const auto it = e.patchRadios_.find(node);
         return it == e.patchRadios_.end() ? nullptr : it->second.get();
     }
+    // THE PLUGINS FOLDER (set before the engine is made), and the status block a person copies out of the diagnostics, printed to stdout (test_engine_api_patch_table).
+    static void pluginDir(std::string (*dir)()) { Engine::testHooks_.pluginDir = dir; }
+    static void diagnostics(Engine& e) { e.reportPluginStatus({}, cascade::engine::PluginUiReport{}); }
 };
 }  // namespace cascade::gui
 

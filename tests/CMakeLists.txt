@@ -58,6 +58,13 @@ add_custom_target(wg3_plugins ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/src/slint/tests/drive/fixtures/wg3-plugins/${_wg3_installed}" "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins/installed.json"
     DEPENDS settings_ui_fixture
     COMMENT "wg3_plugins: the fixture plugins folder for the module-page drive")
+# THE TABLE DRIVE'S TWO DECODERS (lane E32; src/slint/tests/drive/patch-table.txt): the pager probe built twice (tests/fixtures/pager_probe_plugin.cpp, below), copied into the same folder under module names of their
+# own. Windows only: the script names the Windows file names, as the wg3 module does, and a platform without them skips it.
+if(WIN32)
+    add_custom_command(TARGET wg3_plugins POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:pager_probe_fixture_open>" "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins/line-open-probe-1.0.0-abi3-win-x64.dll"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:pager_probe_fixture_private>" "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins/pager-private-probe-1.0.0-abi3-win-x64.dll")
+endif()
 
 # THE FAULT PROBE (plugin containment P1, docs/engine-stage4.md 6.28): a REAL plugin module that misbehaves on demand - an access violation in
 # create / destroy / a poll, a C++ exception across the C boundary, a poll that does not return, a fault in DllMain or in the descriptor query -
@@ -982,6 +989,28 @@ if(TARGET test_engine_api_settings_follow)
     target_compile_definitions(test_engine_api_settings_follow PRIVATE
         FIXTURE_FOLLOW_OLD="$<TARGET_FILE:settings_follow_fixture_old>"
         FIXTURE_FOLLOW_NEW="$<TARGET_FILE:settings_follow_fixture_new>")
+endif()
+# THE PAGER PROBE (lane E32, the patch's Table part): a decoder that says a line every tenth of a second, built twice - one with CASCADE_FLAG_PRIVATE_DATA, as the pager plugins have it, and one
+# without - so test_engine_api_patch_table can follow where a running patch's decoder text goes.
+foreach(_pp IN ITEMS private open)
+    add_library(pager_probe_fixture_${_pp} MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/pager_probe_plugin.cpp")
+    target_include_directories(pager_probe_fixture_${_pp} PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+    if(_pp STREQUAL "private")
+        target_compile_definitions(pager_probe_fixture_${_pp} PRIVATE PAGER_PROBE_PRIVATE)
+    endif()
+    set_target_properties(pager_probe_fixture_${_pp} PROPERTIES
+        PREFIX ""
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_pager/$<CONFIG>"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_pager/$<CONFIG>")
+endforeach()
+if(WIN32)
+    add_dependencies(wg3_plugins pager_probe_fixture_private pager_probe_fixture_open)
+endif()
+if(TARGET test_engine_api_patch_table)
+    add_dependencies(test_engine_api_patch_table pager_probe_fixture_private pager_probe_fixture_open)
+    target_compile_definitions(test_engine_api_patch_table PRIVATE
+        FIXTURE_PAGER_PRIVATE="$<TARGET_FILE:pager_probe_fixture_private>"
+        FIXTURE_PAGER_OPEN="$<TARGET_FILE:pager_probe_fixture_open>")
 endif()
 # THE GROUP-9 FIXTURE (window port group 9, API 0.3 section 8.8): a third real module that is NOT a
 # decoder - an in-chain audio processor with two command keys and a descriptor of its own (a version,

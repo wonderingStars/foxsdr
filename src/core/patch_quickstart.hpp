@@ -811,7 +811,7 @@ inline bool removeWorkflow(Graph& g, FlowId flow) {
     std::vector<std::pair<NodeId, FlowId>> keep;
     for (const NodeId id : members) {
         const Node* n = g.find(id);
-        if (n->kind != NodeKind::Display && n->kind != NodeKind::Map) { continue; }
+        if (n->kind != NodeKind::Display && n->kind != NodeKind::Map && n->kind != NodeKind::Table) { continue; }
         for (const Wire& w : g.wires()) {
             if (w.to != id) { continue; }
             const Node* from = g.find(w.from);

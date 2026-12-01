@@ -5,6 +5,7 @@
 #include "patch_logic.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -282,6 +283,7 @@ const char* kindCaption(pc::NodeKind k) {
         case pc::NodeKind::IfFilter: return tr("IF FILTER");
         case pc::NodeKind::Generator: return tr("GENERATOR");
         case pc::NodeKind::Scope: return tr("SCOPE");
+        case pc::NodeKind::Table: return tr("TABLE");
     }
     return tr("NODE");
 }
@@ -319,7 +321,7 @@ struct PartSpec {
     pc::NodeKind kind;
     pc::PortType feed;
 };
-const PartSpec kParts[11] = {
+const PartSpec kParts[12] = {
     {FOX_TR_NOOP("Radio"), pc::NodeKind::Radio, pc::PortType::Iq},       {FOX_TR_NOOP("Channel"), pc::NodeKind::Channel, pc::PortType::Iq},
     {FOX_TR_NOOP("Demod"), pc::NodeKind::Demod, pc::PortType::Iq},       {FOX_TR_NOOP("Spectrum"), pc::NodeKind::Display, pc::PortType::Iq},
     {FOX_TR_NOOP("Speaker"), pc::NodeKind::Sink, pc::PortType::Audio},   {FOX_TR_NOOP("Text out"), pc::NodeKind::Sink, pc::PortType::Text},
@@ -327,15 +329,16 @@ const PartSpec kParts[11] = {
     // screen lane M (docs/multi-radio-records/screen-m.md, row 6): the four parts the wiring second pass added. Only the Mixer and the IF filter run; the plan says so of the other two.
     {FOX_TR_NOOP("Mixer"), pc::NodeKind::Mixer, pc::PortType::Audio},    {FOX_TR_NOOP("IF filter"), pc::NodeKind::IfFilter, pc::PortType::Iq},
     {FOX_TR_NOOP("Generator"), pc::NodeKind::Generator, pc::PortType::Iq}, {FOX_TR_NOOP("Scope"), pc::NodeKind::Scope, pc::PortType::Iq},
+    {FOX_TR_NOOP("Table"), pc::NodeKind::Table, pc::PortType::Text},   // lane E32: what the decoders said, as rows (appended: a part key's number is its place here)
 };
 }  // namespace
 
-std::string partLabelEnglish(int kind) { return kind >= 0 && kind < 11 ? std::string(kParts[kind].label) : std::string(); }
+std::string partLabelEnglish(int kind) { return kind >= 0 && kind < 12 ? std::string(kParts[kind].label) : std::string(); }
 
 // THE PARTS BIN OFFERS ONLY WHAT A PATCH RUNS (must-fix lane A, NB-D13): the Generator and the Scope are saved with a patch and drawn on its canvas, but this build does not run them, so the bin does not offer
 // them (a key whose tooltip admitted it did nothing useful). A patch saved with one keeps it. The rule is a function of the part's kind, held by test_slint_host_patch.
 bool partOffered(int kind) {
-    if (kind < 0 || kind >= 11) { return false; }
+    if (kind < 0 || kind >= 12) { return false; }
     return kParts[kind].kind != pc::NodeKind::Generator && kParts[kind].kind != pc::NodeKind::Scope;
 }
 
@@ -443,6 +446,101 @@ void SinkLines::dropGone(const pc::Graph& graph) {
     for (auto it = queues_.begin(); it != queues_.end();) {
         it = graph.find(it->first) == nullptr ? queues_.erase(it) : std::next(it);
     }
+}
+
+// =================================================================================================================================
+// THE TABLE PARTS (lane E32)
+// =================================================================================================================================
+
+void PatchPage::readTables(TableReader& table, std::uint64_t listSeq) {
+    const pc::Graph& g = draft_.graph();
+    const std::int32_t n = listSize(table, FOXAPI_LIST_DECODER_LINES);
+    if (n <= 0) { return; }
+    const auto rowAt = [&table](std::int32_t i, FoxListItem& it) {
+        it = FoxListItem{};
+        it.structSize = sizeof(it);
+        return table.readList(FOXAPI_LIST_DECODER_LINES, static_cast<std::uint32_t>(i), &it) > i;
+    };
+    if (g.count(pc::NodeKind::Table) == 0u) {
+        // No Table: what has been said so far is passed over, so a Table added later starts with what is said from then on.
+        FoxListItem newest{};
+        if (rowAt(n - 1, newest)) { table_feed_.skipTo(newest.id); }
+        return;
+    }
+    // Newest rows are at the end of the list: only those above the highest routed are taken. A list that moves while it is read can hand a row twice: ids only fall here, so it is taken once.
+    std::vector<pc::DecoderRowIn> fresh;
+    for (std::int32_t i = n - 1; i >= 0; --i) {
+        FoxListItem it{};
+        if (!rowAt(i, it)) { continue; }
+        if (it.id <= table_feed_.routedId()) { break; }
+        if (!fresh.empty() && it.id >= fresh.back().id) { continue; }
+        pc::DecoderRowIn r;
+        r.id = it.id;
+        r.node = static_cast<pc::NodeId>(it.value[0]);
+        r.part = static_cast<std::uint32_t>(it.value[2]);
+        r.spaces = static_cast<int>(it.value[3]);
+        r.name = it.name;
+        r.text = it.detail;
+        fresh.push_back(std::move(r));
+    }
+    if (fresh.empty()) { return; }
+    std::reverse(fresh.begin(), fresh.end());
+    readLists(table, listSeq, lists_);   // the plugins' names, which a receiver line is matched by (nothing is read while the lists have not moved)
+    const std::int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    table_feed_.take(fresh, g, lists_.parts, nowMs, pc::tableReceiverName());
+}
+
+pc::TableData* PatchPage::tableOf(int node) {
+    const pc::Node* n = draft_.graph().find(static_cast<pc::NodeId>(node));
+    return n != nullptr && n->kind == pc::NodeKind::Table ? &table_feed_.of(n->id) : nullptr;
+}
+
+void PatchPage::tableHeading(int node, int column) {
+    if (pc::TableData* t = tableOf(node); t != nullptr && column >= 0 && column < pc::kTableColumns) { t->pressHeading(static_cast<pc::TableColumn>(column)); }
+}
+void PatchPage::tableFind(int node, const std::string& text) {
+    if (pc::TableData* t = tableOf(node)) { t->setFind(text); }
+}
+void PatchPage::tablePause(int node) {
+    if (pc::TableData* t = tableOf(node)) { t->setPaused(!t->paused()); }
+}
+void PatchPage::tableRow(int node, int key) {
+    if (pc::TableData* t = tableOf(node); t != nullptr && key > 0) { t->select(static_cast<std::uint64_t>(key)); }
+}
+
+std::string PatchPage::tableSignature(int node) const {
+    const pc::TableData* t = table_feed_.find(static_cast<pc::NodeId>(node));
+    bool wired = false;
+    for (const pc::Wire& w : draft_.graph().wires()) { wired = wired || w.to == static_cast<pc::NodeId>(node); }
+    return std::to_string(node) + (wired ? "w" : "-") + std::to_string(t != nullptr ? t->revision() : 0u) + "/" + pc::tableFindHint();   // (a word of its own: a language switch rebuilds it)
+}
+
+PatchTableModel PatchPage::tableModel(int node) const {
+    PatchTableModel m;
+    static const pc::TableData kNone;
+    const pc::TableData* held = table_feed_.find(static_cast<pc::NodeId>(node));
+    const pc::TableData& t = held != nullptr ? *held : kNone;
+    m.has_fields = t.hasFields();
+    m.sort_column = static_cast<int>(t.sortColumn());
+    m.descending = t.descending();
+    m.paused = t.paused();
+    m.find = t.find();
+    m.find_hint = pc::tableFindHint();
+    m.find_tooltip = pc::tableFindTooltip();
+    m.pause_label = pc::tablePauseLabel(t);
+    m.pause_tooltip = pc::tablePauseTooltip();
+    m.heading_tooltip = pc::tableHeadingTooltip();
+    for (int c = 0; c < pc::kTableColumns; ++c) { m.headings.push_back(pc::tableHeadingText(static_cast<pc::TableColumn>(c))); }
+    const std::vector<const pc::TableRow*> view = t.view();
+    m.rows.reserve(view.size());
+    for (const pc::TableRow* r : view) {
+        m.rows.push_back({static_cast<int>(r->seq), r->time, r->from, r->address, r->function, r->message, r->seq == t.selected()});
+    }
+    m.status = pc::tableStatusText(t, view.size());
+    bool wired = false;
+    for (const pc::Wire& w : draft_.graph().wires()) { wired = wired || w.to == static_cast<pc::NodeId>(node); }
+    m.empty_text = pc::tableEmptyText(t, view.size(), wired);
+    return m;
 }
 
 // =================================================================================================================================
@@ -870,6 +968,7 @@ void PatchPage::tick(TableReader& table, const FoxReceiverState& state, Submitte
     restoreAndSeed(sub, state, showing);
     forgetGone(showing);
     if (showing) { sink_lines_.read(table, draft_.graph()); }
+    readTables(table, state.listSeq);
     draft_.commit(look_, sub);
     if (showing || pending_run_) { quickTick_(table, sub); }
     // THE DOCUMENT THE CONFIG KEEPS: the page's own graph, which holds every edit (the engine's may be a pass behind it), with the view.
@@ -947,6 +1046,7 @@ void PatchPage::forgetGone(bool showing) {
         centre_notes_.clear();
         pictures_.clear();
         sink_lines_.clear();
+        table_feed_.clear();
     }
     const pc::Graph& g = draft_.graph();
     for (auto it = centre_notes_.begin(); it != centre_notes_.end();) {
@@ -958,6 +1058,7 @@ void PatchPage::forgetGone(bool showing) {
         it = dead ? pictures_.erase(it) : std::next(it);
     }
     sink_lines_.dropGone(g);
+    table_feed_.dropGone(g);
     // A selection whose row has gone is forgotten rather than pointing at nothing.
     if (!preset_sel_.empty() && store_.find(preset_sel_) < 0) { preset_sel_.clear(); }
     if (preset_sel_previous_ && store_.previous().empty()) { preset_sel_previous_ = false; }
@@ -1005,7 +1106,7 @@ PatchModel PatchPage::bandModel() const {
     }
 
     // THE SEVEN FIXED PARTS. AT MOST FIVE RADIOS: the key goes grey at five and says why.
-    for (int i = 0; i < 11; ++i) {
+    for (int i = 0; i < 12; ++i) {
         if (!partOffered(i)) { continue; }   // the Generator and the Scope are not run by this build: not offered (their kind numbers stay 9 and 10 in a saved patch)
         PartKey k;
         k.label = tr(kParts[i].label);
@@ -1754,6 +1855,9 @@ InspectorModel PatchPage::inspectorModel() const {
         case pc::NodeKind::Display:
             m.help = tr("This node has nothing to set.");
             break;
+        case pc::NodeKind::Table:
+            m.help = pc::tableHelpText();
+            break;
     }
     return m;
 }
@@ -1763,7 +1867,7 @@ InspectorModel PatchPage::inspectorModel() const {
 // =================================================================================================================================
 
 void PatchPage::partPressed(int kind, Submitter& sub) {
-    if (kind < 0 || kind > 10) { return; }
+    if (kind < 0 || kind > 11) { return; }
     // A PRESS IS PLACED once the canvas has a size: a new node lands inside the canvas in view (newPartPosition), not at the world origin, which after any pan is off the screen.
     const pg::Vec2 at = pg::newPartPosition(canvas_.drawView(), canvas_.canvas_w, canvas_.canvas_h, nodes_placed_);
     pc::Graph& g = draft_.graph();
@@ -2164,6 +2268,7 @@ bool PatchPage::replacePatch(const std::string& text, Submitter& sub) {
     canvas_.reconcile(draft_);
     // A fresh graph numbers its nodes from 1 again, so anything remembered by node id would attach to whichever new node took the number. Dropped with the graph it described.
     sink_lines_.clear();
+    table_feed_.clear();
     pictures_.clear();
     centre_notes_.clear();
     forget_seen_ = draft_.forgetSerial();

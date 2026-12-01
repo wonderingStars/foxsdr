@@ -1498,7 +1498,7 @@ public:
         for (std::size_t i = first; i < log.size(); ++i) {
             const std::string_view text(log[i].text.c_str());
             const std::size_t count = cascade::core::decoderRowCount(text);
-            std::size_t from = 0;
+            std::size_t from = 0, ended = 0;
             for (std::size_t r = 0; r < count; ++r) {
                 const cascade::core::DecoderRow row = cascade::core::decoderRowAt(text, from, r == 0);
                 DecoderLine& d = decoderLines_[decoderLinesNext_ % kDecoderLines];
@@ -1506,6 +1506,9 @@ public:
                 d.node = log[i].node;
                 d.radio = log[i].radio;
                 d.priv = log[i].privateData;
+                d.part = static_cast<std::uint16_t>(r);
+                d.spaces = static_cast<std::uint16_t>(r == 0 ? 0u : std::min<std::size_t>(row.begin - ended, 0xFFFFu));
+                ended = row.begin + row.length;
                 copyText(d.plugin, log[i].plugin.c_str());
                 cascade::core::copyDecoderRow(d.text, text, row, r == 0, r + 1 == count && row.next < text.size());
                 ++decoderLinesNext_;
@@ -1847,6 +1850,8 @@ private:
         uint64_t node = 0;       // API 0.3 8.12: the patch decoder node the line came from, 0 = the receiver's own
         uint32_t radio = 0;      // the radio whose decoder said it (stage 7; DECODER_LINES value[1]), 0 = a patch decoder
         bool priv = false;       // the plugin set CASCADE_FLAG_PRIVATE_DATA (engine wiring W2): a REMOTE session reads the line with its text blank
+        std::uint16_t part = 0;   // this row's place in its line, 0 the first (DECODER_LINES value[2])
+        std::uint16_t spaces = 0; // the spaces between the row before and this one, which the row break swallows (value[3])
         char plugin[96] = {};
         char text[160] = {};
     };
@@ -3295,7 +3300,8 @@ int32_t ApiHostImpl::readList(const ApiSession* s, uint32_t list, uint32_t index
                 const auto& e = lv->entries[index];
                 it.id = e.node;
                 copyText(it.name, e.name.c_str());
-                copyText(it.detail, e.detail.c_str());
+                // A private plugin's newest line (a decoder's face) is blank for a REMOTE session, as its DECODER_LINES rows are.
+                if (!(e.priv && (s->flags & FOXAPI_SESSION_REMOTE) != 0u)) { copyText(it.detail, e.detail.c_str()); }
                 it.value[0] = e.v0;
                 it.value[1] = e.v1;
                 it.value[2] = static_cast<double>(e.kind);
@@ -3412,6 +3418,8 @@ int32_t ApiHostImpl::readList(const ApiSession* s, uint32_t list, uint32_t index
                 if (!(d.priv && (s->flags & FOXAPI_SESSION_REMOTE) != 0u)) { copyText(it.detail, d.text); }
                 it.value[0] = static_cast<double>(d.node);  // (API 0.3 8.12) the patch decoder node, 0 = the receiver's
                 it.value[1] = static_cast<double>(d.radio); // (stage 7) the radio whose decoder said it; 0 = a patch decoder's line
+                it.value[2] = static_cast<double>(d.part);    // a long line is served as rows: this row's place in it, 0 the first
+                it.value[3] = static_cast<double>(d.spaces);  // ...and the spaces between the row before and this one, so a reader can put the line back
             }
             break;
         }
