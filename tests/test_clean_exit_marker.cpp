@@ -80,6 +80,12 @@ Child startApp(const fs::path& cfg, int stallMs) {
     if (!::CreatePipe(&c.readEnd, &writeEnd, &sa, 0)) { return c; }
     ::SetHandleInformation(c.readEnd, HANDLE_FLAG_INHERIT, 0);
 
+    // THE SETTINGS THE PROGRAM WILL READ (lane E26): volume 0, Usage reporting and the update check off, the signal generator. With no file the
+    // application started on its defaults - volume 0.5 and both switches on.
+    if (!fs::exists(cfg)) {
+        std::ofstream seed(cfg, std::ios::binary);
+        seed << "{\n  \"volume\": 0,\n  \"sourceKind\": \"siggen\",\n  \"telemetryEnabled\": false,\n  \"updateCheckEnabled\": false\n}\n";
+    }
     ::SetEnvironmentVariableA("CASCADE_CONFIG_TEST", cfg.string().c_str());
     ::SetEnvironmentVariableA("CASCADE_DIAG_UNLOAD_STALL_MS",
                               stallMs > 0 ? std::to_string(stallMs).c_str() : nullptr);

@@ -54,6 +54,7 @@ void writeBytes(const fs::path& p, const std::string& bytes) {
 AppConfig seed(bool usageOn) {
     AppConfig c;
     c.volume = 0.0f;
+    c.updateCheckEnabled = false;   // (lane E26: part D starts the real engine on this file, which must say no update check)
     c.sourceKind = "siggen";
     c.centerHz = 145500000.0;
     c.telemetryEnabled = usageOn;
