@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -51,11 +52,20 @@ inline void dumpAllThreads(const char* why) {
         }
         ::CloseHandle(snapshot);
     }
-    for (const DWORD id : ids) {
+    // EVERY THREAD IS WALKED FIRST, NAMES COME AFTER: reading the PDB's names takes seconds on a loaded PC, and the stacks wanted are those of the stall.
+    struct Walked {
+        DWORD id = 0;
+        int count = 0;
+        DWORD64 frames[40] = {};
+    };
+    std::vector<Walked> walked(ids.size());  // (made before any thread is suspended: nothing is allocated while one is)
+    for (std::size_t t = 0; t < ids.size(); ++t) {
+        const DWORD id = ids[t];
+        walked[t].id = id;
         const HANDLE thread = ::OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, id);
         if (thread == nullptr) { continue; }
-        DWORD64 frames[40];
-        int count = 0;
+        DWORD64* const frames = walked[t].frames;
+        int& count = walked[t].count;
         if (::SuspendThread(thread) != static_cast<DWORD>(-1)) {
             CONTEXT context{};
             context.ContextFlags = CONTEXT_FULL;
@@ -80,8 +90,11 @@ inline void dumpAllThreads(const char* why) {
             (void)::ResumeThread(thread);
         }
         ::CloseHandle(thread);
-        std::printf("  thread %lu:\n", static_cast<unsigned long>(id));
-        for (int i = 0; i < count; ++i) {
+    }
+    for (const Walked& one : walked) {
+        const DWORD64* const frames = one.frames;
+        std::printf("  thread %lu:\n", static_cast<unsigned long>(one.id));
+        for (int i = 0; i < one.count; ++i) {
             char storage[sizeof(SYMBOL_INFO) + 512] = {};
             SYMBOL_INFO* const symbol = reinterpret_cast<SYMBOL_INFO*>(storage);
             symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
@@ -120,6 +133,8 @@ struct State {
     std::mutex mutex;
     std::vector<Entry> active;
     unsigned long long next = 0;
+    int dumping = 0;                  // dumps the watcher has begun and not finished
+    std::condition_variable dumped;   // ...told here
 };
 
 // Never destroyed: the watcher thread outlives main's statics.
@@ -137,11 +152,19 @@ inline State& state() {
                         if (!e.dumped && now >= e.deadline) {
                             e.dumped = true;
                             due = e.what;
+                            ++made->dumping;
                             break;
                         }
                     }
                 }
-                if (!due.empty()) { dumpAllThreads(due.c_str()); }
+                if (!due.empty()) {
+                    dumpAllThreads(due.c_str());
+                    {
+                        std::lock_guard<std::mutex> lk(made->mutex);
+                        --made->dumping;
+                    }
+                    made->dumped.notify_all();
+                }
             }
         }).detach();
         return made;
@@ -162,8 +185,10 @@ public:
     ~Watch() {
         detail::State& s = detail::state();
         {
-            std::lock_guard<std::mutex> lk(s.mutex);
+            // A dump begun is finished before the test goes on: a program that ends straight after the slow step would cut it off.
+            std::unique_lock<std::mutex> lk(s.mutex);
             s.active.erase(std::remove_if(s.active.begin(), s.active.end(), [this](const detail::Entry& e) { return e.id == id_; }), s.active.end());
+            s.dumped.wait(lk, [&s] { return s.dumping == 0; });
         }
         const long long took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began_).count();
         if (took >= limitMs_) { std::printf("    SLOW STEP: %s took %lld ms (watched for %lld ms)\n", what_, took, limitMs_); }

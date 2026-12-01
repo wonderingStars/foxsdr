@@ -72,6 +72,7 @@ std::atomic<src::SdrPlaySource*> g_source{nullptr};  // the engine's latest, for
 std::atomic<int> g_made{0};  // SDRplay sources constructed (a pointer cannot tell a new one: it may be built where the old one was)
 
 std::atomic<int> g_sdrOpenDelayMs{0};  // how long the next SDRplay open takes on its worker
+constexpr int kSwapHoldMs = 400;       // how long a call is held when a case switches radios while it is out
 
 // The gain writes the SDRplay driver was asked for: those it took (or sent and is still waiting on the service for) and those it refused.
 std::mutex g_gainMutex;
@@ -580,8 +581,9 @@ void sdrPlayAskedCases(AppWindow& app, fakesdrplay::FakeSdrPlayApi& fake, const 
     CHECK(settled(app, 12000));
     CHECK(std::fabs(Access::radioCentre(app) - kept) < 1.0);
 
-    // Another radio chosen with the retune still waiting: it is given the frequency asked for.
-    fake.delayUpdates(700);
+    // Another radio chosen with the retune still waiting: it is given the frequency asked for. (Held only just past the pass's 250 ms: a swap that finds the
+    // service not answered after the driver's one second gives the SDRplay session up, and every SDRplay case after it fails - seen once in 60 runs at 700 ms.)
+    fake.delayUpdates(kSwapHoldMs);
     CHECK(Access::onePassMs(app, gainDrag(stage, 1, -26.5)) < 1000);
     Access::retune(app, 108.4e6);
     fake.clearUpdateDelayOnceTaken();
@@ -640,7 +642,7 @@ void sdrPlayLateAutoGainCase(AppWindow& app, fakesdrplay::FakeSdrPlayApi& fake, 
 void sdrPlayLeftCases(AppWindow& app, fakesdrplay::FakeSdrPlayApi& fake, const std::string& stage) {
     std::printf("  a source chosen while a call is inside the SDRplay radio\n");
     CHECK(settled(app, 10000));
-    fake.delayUpdates(700);
+    fake.delayUpdates(kSwapHoldMs);  // (see sdrPlayAskedCases)
     CHECK(Access::onePassMs(app, gainDrag(stage, 2, -26.0)) < 1000);
     fake.clearUpdateDelayOnceTaken();
     CHECK(Access::laneBusy(app));
