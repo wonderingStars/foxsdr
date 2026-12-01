@@ -194,6 +194,21 @@ std::string trackSourceAbsenceNote(const ModuleCensus& c, const char* subject,
                 "window prints the host's own reason for refusing it, verbatim.");
         return s;
     }
+    if (c.live == 0 && c.idle > 0) {
+        // LANE E35: fitted, working, and nothing is using it: IDLE, which is not a fault. It begins when the person presses START or SHOW (or a preset of it).
+        if (c.idle == 1 && !c.idleName.empty()) {
+            cascade::core::formatUtf8(buf,
+                          tr("Nothing is publishing %s: \"%s\" is a track source and it is idle, not failed. "
+                             "Press its START or SHOW key on the Plugins page and it begins."),
+                          subject, c.idleName.c_str());
+        } else {
+            cascade::core::formatUtf8(buf,
+                          tr("Nothing is publishing %s: %d fitted track sources are idle, not failed. "
+                             "Press a plugin's START or SHOW key on the Plugins page and it begins."),
+                          subject, c.idle);
+        }
+        return buf;
+    }
     if (c.live > 0) {
         cascade::core::formatUtf8(buf,
                       tr("Nothing is publishing %s: a fitted track source did not start - "
