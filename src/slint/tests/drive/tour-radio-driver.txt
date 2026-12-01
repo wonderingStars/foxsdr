@@ -1,0 +1,11 @@
+#! frames=700 size=1600x900 FOXSDR_SLINT_TOUR=1 config=tour-profile.json manifest=tour-site-on.json FOXSDR_SLINT_TOUR_STATE=pending FOXSDR_SLINT_TOUR_RADIO=driver
+# tour-radio-driver (first-launch tour, LANE UI): an RTL-SDR that needs its driver: the radio check offers Radio setup (where the one-click install lives); the key ends the tour, counted as skipped at step 0, and the page opens by its normal route.
+2 state volume == 0
+15 state tour.phase == 1
++1 click "Show me around"
++12 state tour.radio == 3
++1 shot "tour-radio-driver.png"
++1 click "Open Radio setup"
++10 state tour.open == 0
+state tour.counts == "tour.started tour.skip0"
+expect "CHECK AGAIN" enabled equals "true"

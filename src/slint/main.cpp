@@ -122,6 +122,7 @@
 #include "knob_host.hpp"       // lane X, G5-16: the controllers
 #include "tester_host.hpp"    // lane X, WG2-1492: the tester usage recorder
 #include "lanex_help.hpp"
+#include "tour_publish.hpp"   // the first-launch tour (LANE UI): the welcome card, the radio check and eight stops
 #include "lanex_publish.hpp"   // lane X (docs/multi-radio-records/lane-x.md): the in-window help and the speed test
 #include "sysmenu_win.hpp"   // window gaps lane 1: the title rail's own system menu (ledger row 14)
 #include "window_guard.hpp"   // the outside-resize guard: a size asked from outside never exceeds the graphics limit
@@ -856,6 +857,7 @@ int main(int argc, char** argv) {
     std::unique_ptr<foxsdr::slints4::S4Publisher> s4p;            // screen lane S4
     std::unique_ptr<foxsdr::slints5::S5Publisher> s5p;            // screen lane S5
     std::unique_ptr<foxsdr::slintknobs::KnobHost> knobHost;       // lane X, G5-16: the controllers (declared before the publisher that points at it)
+    std::unique_ptr<foxsdr::slinttour::TourPublisher> tourp;   // the first-launch tour
     std::unique_ptr<foxsdr::slintlanex::LaneXPublisher> laneXp;   // lane X: the help sheet, the speed test
     std::array<int, 5> helpLastRow{-1, -1, -1, -1, -1};            // lane X: the section last clicked in each bank (the help opens at its topic)
     std::function<std::string(const std::string&, std::string&)> sysMenuState;   // window gaps lane 1: `state sysmenu.<asks|items>`
@@ -1268,6 +1270,7 @@ int main(int argc, char** argv) {
                 e.push_back(entry(MenuItemKind::Item, 602, "Key bindings", "F7"));
                 e.push_back(entry(MenuItemKind::Item, 603, "Save a screenshot", "Ctrl W"));
                 e.push_back(entry(MenuItemKind::Item, 610, cascade::i18n::tr("Help topics"), "Ctrl F1"));   // lane X: the help that opens in this window, with no network
+                if (tourp && tourp->entryAllowed()) { e.push_back(entry(MenuItemKind::Item, 611, cascade::i18n::tr("Take the tour"))); }   // the first-launch tour, by hand (not while the website has switched it off)
                 e.push_back(entry(MenuItemKind::Item, 605, "Help: the manual"));
                 e.push_back(entry(MenuItemKind::Item, 606, "Keyboard shortcuts", "Shift F1"));
                 e.push_back(entry(MenuItemKind::Item, 607, "Recordings..."));
@@ -1706,6 +1709,7 @@ int main(int argc, char** argv) {
             case 606: laneC.openShortcuts(foxsdr::slintsystem::keyTableFromConfig(duties.interfaceHalf().keyBindings)); break;   // U10
             case 607: laneC.openRecordings(); break;                                   // P11
             case 610: if (laneXp) { laneXp->openHelp(); } break;                       // lane X, G5-14
+            case 611: if (tourp) { tourp->startByHand(); } break;                      // the first-launch tour
             case 650: publisher.openSkyPage(); break;                                  // screen lane J, M8
             case 651: publisher.openAntennaPage(); break;                              // screen lane J, Q7a
             case 111: face = Face::Nixie; applyFace(); break;
@@ -2312,6 +2316,52 @@ int main(int argc, char** argv) {
         laneXp->wire();
         laneXp->loadKnobs();
     }
+    // ---- THE FIRST-LAUNCH TOUR (LANE UI; docs: prep/TOUR-DESIGN-2026-11-24.md): a layer over the window; it changes nothing but, on one key, the source ----
+    {
+        foxsdr::slinttour::TourPublisher::Env e;
+        e.ui = &*ui;
+        e.settingsDir = duties.about().configPath.empty() ? std::string() : std::filesystem::path(duties.about().configPath).parent_path().string();
+        e.bounded = boot.frames >= 0;
+        e.brandNewProfile = laneKFirstRun;
+        e.siteOn = [&] { return duties.featureAllowed("tour"); };   // OFF unless foxsdr.com's answer to this session's update check allows it (host_duties.hpp)
+        e.capture = [&]() {
+            foxsdr::slinttour::Saved s;
+            s.bank = bankIndex;
+            s.view = ui->get_view_index();
+            s.railFolded = ui->get_rail_folded();
+            for (const int row : openSections[0]) { if (row >= 0 && row < 10) { s.openSections |= 1u << row; } }
+            s.panelScroll = ui->get_panel_scroll_y();
+            return s;
+        };
+        e.restore = [&](const foxsdr::slinttour::RestoreStep& st) {
+            using K = foxsdr::slinttour::RestoreStep::Kind;
+            switch (st.kind) {
+                case K::View: ui->set_view_index(st.value); patchBank.setViewShown(st.value == 1); break;
+                case K::Bank: bankIndex = std::clamp(st.value, 0, 4); ui->set_bank_index(bankIndex); break;
+                case K::Rail: ui->set_rail_folded(st.value != 0); break;
+                case K::Sections: { std::set<int> rows; for (int i = 0; i < 10; ++i) { if (((static_cast<unsigned>(st.value) >> i) & 1u) != 0u) { rows.insert(i); } } openSections[0] = rows; break; }
+                case K::Scroll: ui->set_panel_scroll_y(static_cast<float>(st.value)); break;
+            }
+        };
+        // G2: the control of a stop is made visible by the routes the keys use. The PATCH view is never opened by the tour (leaving it stops a patch), and a person who is in it keeps it: stop 3 is left out then.
+        e.prepare = [&](int stop) -> bool {
+            const int view = ui->get_view_index();
+            switch (stop) {
+                case 1: bankIndex = 0; ui->set_bank_index(0); ui->set_rail_folded(false); openSections[0].insert(1); ui->set_panel_scroll_y(0.f); return true;
+                case 3: if (view == 1) { return false; } if (view != 0) { ui->set_view_index(0); patchBank.setViewShown(false); } return true;
+                case 5: bankIndex = 1; ui->set_bank_index(1); ui->set_rail_folded(false); return true;
+                default: return true;
+            }
+        };
+        e.radioFacts = [&]() {
+            const auto f = signalBank.tourFacts();
+            return foxsdr::slinttour::TourPublisher::RadioFacts{f.scanSent, f.busy, f.setupDone, f.deviceRows, f.rtlWrongDriver};
+        };
+        e.openRadioSetup = [&] { ui->global<SignalEvents>().invoke_source_setup(); };
+        e.selectGenerator = [&] { ui->global<SignalEvents>().invoke_source_device_selected(0); };   // the Source list's row 0, "Signal generator": the one thing the tour ever changes
+        tourp = std::make_unique<foxsdr::slinttour::TourPublisher>(std::move(e));
+        tourp->wire();
+    }
     // ---- SCREEN LANE S4b (docs/multi-radio-records/screen-s4b.md): the locked-out frequencies and the servers other programs connect to ----
     {
         foxsdr::slints4b::S4bPublisher::Env e;
@@ -2739,6 +2789,7 @@ int main(int argc, char** argv) {
                 }
             }
         }
+        if (tourp && tourp->entryAllowed()) { add("PAGE", cascade::i18n::tr("Take the tour"), "what FoxSDR can do", [&] { tourp->startByHand(); }); }   // the first-launch tour
         add("PAGE", "Request a feature", "send a request to the FoxSDR team", [&] { systemBank.openReport(0); });
         add("PAGE", "Report a bug / dislike", "send a report to the FoxSDR team", [&] { systemBank.openReport(1); });
         add("ABOUT", "About FoxSDR", "version, licences", [&] { ui->set_about_open(true); });
@@ -2826,6 +2877,7 @@ int main(int argc, char** argv) {
                 if (saved) { wsSaveSince = static_cast<long>(tickNo); }
             }
         }
+        else if (id == "escape" && tourp && tourp->active()) { tourp->escape(); }   // the tour is on top of everything: Esc closes it first, and only it
         else if (id == "escape" && scopeBank.radarOn() && !ui->get_editing() && !ui->get_about_open()) { scopeBank.leaveRadar(); }   // the radar scope's second way out (aw.cpp 13589): not while a field is being edited
         else if (id == "escape") {
             // ONE LAYER A PRESS (docs 6.61, key_dispatch.hpp escapeStep): the import dialog, then the Plugin store's plugin page (back to the grid), else the overlays
@@ -3401,6 +3453,7 @@ int main(int argc, char** argv) {
             if (laneS2p && !laneKOff && !laneS2Off) { laneS2p->tick(state, static_cast<long>(tickNo)); }   // screen lane S2 (the same switch leaves it out)
             if (s5p && !laneKOff) { s5p->tick(static_cast<long>(tickNo)); }   // screen lane S5
             if (laneXp) { laneXp->tick(static_cast<long>(tickNo)); }   // lane X: the speed test's progress
+            if (tourp) { tourp->tick(static_cast<long>(tickNo)); }   // the first-launch tour
             {   // lane X, WG2-1492: the tester usage recorder looks at the engine twice a second while a code is set
                 const cascade::core::AppConfig& half = duties.interfaceHalf();
                 testerDuty.setToken(!half.testerAppToken.empty() ? half.testerAppToken : half.testerToken, std::time(nullptr), monoSeconds());
@@ -4342,6 +4395,7 @@ int main(int argc, char** argv) {
         if (name.rfind("s4b.", 0) == 0) { return s4bp ? s4bp->readState(name.substr(4), out) : std::string("no lane S4b"); }
         if (name.rfind("s4.", 0) == 0) { return s4p ? s4p->readState(name.substr(3), out) : std::string("no lane S4"); }
         if (name.rfind("s3.", 0) == 0) { return laneS3p ? laneS3p->readState(name.substr(3), out) : std::string("no lane S3"); }
+        if (name.rfind("tour.", 0) == 0) { return tourp ? tourp->readState(name.substr(5), out) : std::string("no tour"); }
         if (name.rfind("lx.", 0) == 0) { return laneXp ? laneXp->readState(name.substr(3), out) : std::string("no lane X"); }
         if (name.rfind("lm.", 0) == 0) { return laneMp ? laneMp->readState(name.substr(3), out) : std::string("no lane M"); }
         if (name.rfind("s1.", 0) == 0) { return laneS1p ? laneS1p->readState(name.substr(3), out) : std::string("no lane S1"); }

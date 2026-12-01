@@ -87,6 +87,7 @@ endfunction()
 set(FOXSDR_LOGIC_TEST_ARGS_test_slint_house_rules "${FOXSDR_SLINT_UI_DIR}")
 set(FOXSDR_LOGIC_TEST_ARGS_test_slint_hc_palette "${FOXSDR_SLINT_UI_DIR}")
 set(FOXSDR_LOGIC_TEST_ARGS_test_slint_themes_four "${FOXSDR_SLINT_UI_DIR}")
+set(FOXSDR_LOGIC_TEST_ARGS_test_slint_tour_scan "${FOXSDR_SLINT_UI_DIR}")
 
 file(GLOB _foxsdr_slint_test_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/test_slint_*.cpp")
 foreach(src ${_foxsdr_slint_test_sources})
@@ -102,6 +103,10 @@ foreach(src ${_foxsdr_slint_test_sources})
         endif()
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../${unit}_compositor.cpp")
             list(APPEND _extra "${CMAKE_CURRENT_SOURCE_DIR}/../${unit}_compositor.cpp")
+        endif()
+        if(unit STREQUAL "tour")
+            # The first-launch tour's "a user with an existing profile never sees it" is asked of the REAL new-profile rule (core::sys::firstRunNeeded, the one main.cpp gives the tour).
+            list(APPEND _extra "${FOXSDR_REPO_ROOT}/src/core/sys_first_run.cpp")
         endif()
         if(unit STREQUAL "system" OR unit STREQUAL "keydispatch")
             # The keyboard's dispatch (docs 6.56, ../key_dispatch.cpp) stands on the SYSTEM bank's key table, so both tests build the SYSTEM bank's logic with it.
@@ -304,10 +309,16 @@ foreach(src ${_foxsdr_slint_test_sources})
         target_sources(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../scene3d.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../host_logic.cpp")
         target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.." "${FOXSDR_REPO_ROOT}/src" "${FOXSDR_REPO_ROOT}/third_party/foxsdr_api")
         target_link_libraries(${name} PRIVATE slint_i18n)
-    elseif(family STREQUAL "house_rules" OR family STREQUAL "hc_palette" OR family STREQUAL "themes_four")
+    elseif(family STREQUAL "house_rules" OR family STREQUAL "hc_palette" OR family STREQUAL "themes_four" OR family STREQUAL "tour_scan")
         foxsdr_slint_logic_test(${name})
     elseif(family STREQUAL "main_screen")
         foxsdr_slint_ui_test(${name} "${FOXSDR_SLINT_UI_DIR}/main.slint")
+        # The first-launch tour's eight anchors on the real window (design G4) are in the SAME program: two targets of one directory cannot both compile main.slint (each would own the
+        # generated main.h, and CMake refuses the second rule), and one compile of it is minutes enough. `test_slint_tour_main` is this program's second run.
+        target_sources(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tour_main_checks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../tour_publish.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../tour_logic.cpp")
+        target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
+        add_test(NAME test_slint_tour_main COMMAND ${name} --tour-anchors)
+        set_tests_properties(test_slint_tour_main PROPERTIES LABELS "slint")
     elseif(family STREQUAL "cjk")
         # The CJK glyphs of the window (docs 6.62): the specimen's one line of text rendered per character, once per language (the registered faces accumulate in a process, so each
         # language is its own run). The unit chooses the system faces exactly as main.cpp does (cjk_fonts.cpp over the classic's scripts.cpp and the stb_truetype probe).

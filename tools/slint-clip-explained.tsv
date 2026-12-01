@@ -5,8 +5,8 @@ keys.slint:204	ELIDE	a Key given less than its label asks for (an explicit width
 keys.slint:355	ELIDE	a RailKey caption longer than the 64 px rail: caption-elided puts the caption in the tip before the tooltip (test_slint_elided)	
 keys.slint:60	ELIDE	the receiver strip's antenna-power caption in its 120 px lane: the caption has a tip of its own (main.slint antenna-caption; NOT exercised by a hover test - it is the same TouchArea and TipTimer pair as the tested ones). The toolbar's Trace and Range captions hide themselves when squeezed (visible binding) and are not reported	120
 lamps.slint:220	ELIDE	a status chip's detail: a chip squeezed by a long language gives up its detail first (StatusChip, main.slint) and its tooltip is the whole detail (tooltip: c.detail, which predates this change)	
-sections.slint:189	ELIDE	a SelectKey value longer than its key: value-elided puts the value in the tip before the tooltip (test_slint_elided)	
-sections.slint:84	ELIDE	a section header name longer than the room before its chip: name-elided puts the name in the tip before the tooltip (test_slint_elided)	
+sections.slint:192	ELIDE	a SelectKey value longer than its key: value-elided puts the value in the tip before the tooltip (test_slint_elided)
+sections.slint:87	ELIDE	a section header name longer than the room before its chip: name-elided puts the name in the tip before the tooltip (test_slint_elided)	
 sliders.slint:243	ELIDE	a slider lane's caption squeezed by the lane's readout: caption-elided puts the caption in the slider's tip before the host's tooltip (not exercised by a hover test - the same TipTimer rule)	
 tools_bank.slint:313	ELIDE	a field's placeholder longer than the field: placeholder-elided puts the placeholder in the field's tip while the field is empty (not exercised by a hover test - the same TipTimer rule)	
 tooltip.slint:143	ELIDE	ElidedHint (the strip's hint lines, the counter plate's caption, the age axis, and the row labels of the SYSTEM, SIGNAL and EXTEND banks, which inherit it): the component's own tip says the whole text when it is elided (test_slint_elided)	

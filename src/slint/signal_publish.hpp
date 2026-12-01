@@ -73,6 +73,11 @@ public:
     // with FOXSDR_SETUP_AUTO=1 (the drives; with FOXSDR_FAKE_RADIO_SETUP the bus is not read). autoSetupStarted() is what the drive state "setup.autoChecked" reads.
     bool autoSetupStarted() const;
 
+    // THE FIRST-LAUNCH TOUR's RADIO CHECK reads these, and only reads (tour_logic.hpp RadioInputs): the start-up scan op has gone out, a scan or open is still in progress, the radio-setup probe
+    // holds an answer, how many device rows there are beyond the fixed ones (signal generator, I/Q file, sound card), and whether the probe saw an RTL-SDR bound to the wrong driver.
+    struct TourFacts { bool scanSent = false; bool busy = false; bool setupDone = false; int deviceRows = 0; bool rtlWrongDriver = false; };
+    TourFacts tourFacts();
+
     // A bounded run's self-capture (FOXSDR_SLINT_SETUP=1, FOXSDR_SLINT_IMPORT=1): raises the Radio-setup page / the import dialog. Never set in a release.
     void raiseSetupForCapture();
     void raiseImportForCapture();
@@ -153,6 +158,8 @@ private:
     bool forceRead_ = true;
     bool txPageOpen_ = false;
     bool bounded_ = false;
+    bool setupAnswered_ = false;           // the tour: the radio-setup probe has been assessed once
+    bool setupRtlWrongDriver_ = false;     // the tour: that assessment holds a wrong-driver finding for an RTL-SDR
     bool scanAsked_ = false;               // the window's one search for radios after start (scanOnStartDue)
     std::int64_t firstPublishMs_ = -1;
     std::optional<std::string> filePickSeam_, fileClipboardSeam_;   // the bounded run's seams (setBounded)
