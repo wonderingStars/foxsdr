@@ -1,0 +1,12 @@
+#! frames=620 size=1400x900 plugins=stripfix-talk pluginsdir=fixture open=module:stripfix-talk-1.0.0-abi3-win-x64.dll
+# strip-fed-decoding (lane E36): a TALK fixture decoder says one line for every half second of audio it is fed. The strip on its module page: asleep with START, then fed (and,
+# once it has said a line, "Fed for ..." with the plugin's own latest line under it). The sentence for a plugin that has decoded something carries no "Nothing decoded yet".
+120 state kit.plugins == 1
+state kit.strip contains "=asleep;"
++1 click "START"
++60 state decodersRunning >= 1
++90 state list.decoderLines.details contains "STRIPFIX heard"
+state kit.strip contains "=fed-decoding;"
+state kit.stripText contains "STRIPFIX heard"
+state kit.stripText contains "Fed for"
++1 shot "strip-fed-decoding.png"

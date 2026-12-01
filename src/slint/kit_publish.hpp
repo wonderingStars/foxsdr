@@ -29,6 +29,7 @@
 #include "mapj_state.hpp"
 #include "plugin_kit.hpp"
 #include "signatures.hpp"
+#include "strip_logic.hpp"
 
 namespace foxsdr::slintkit {
 
@@ -81,6 +82,9 @@ public:
     std::size_t pageCount() const { return pages_.size(); }
     std::size_t openMapPages() const;
     std::string pagesLine() const;   // "pages: output, APT image(torn)" for the bounded run
+    // THE STATUS STRIPS (lane E36), for the bounded run's `state kit.strip`: "strips: <page title>=<reason name>[ key <label>]; ..." over the pages that carry one
+    std::string stripsLine() const;
+    std::string stripTextsLine() const;   // the same pages' sentences (and each plugin's own latest line), for `state kit.stripText`
     std::string tilesNoteLine() const;   // user bug B: the note a map page shows while its tiles are missing ("" none), for the bounded run's `state kit.tilesNote`
     // A bounded run's self-capture (FOXSDR_SLINT_OPEN="output,fitted,panel:<name>,instrument:<name>|<title>,image:<name>,map:<name>,module:<file>"):
     // the pages named are opened on the first publish that knows the plugins, the last one named is shown. Never set in a release.
@@ -194,6 +198,13 @@ private:
     // models
     PageTab pageModel(const Page& p, const FoxReceiverState& state, std::string& sig);
     void fillPrelude(const Page& p, PageTab& t, std::string& sig);
+    // THE STATUS STRIP (lane E36): the plugin's feed state and why not, from what the program already knows (strip_logic.hpp); the key presses the same answer again, never the stale model
+    StripInput stripInputFor(const Page& p) const;
+    StripModel stripOf(const Page& p) const;
+    bool pluginHasOutput(const PluginRow& r) const;
+    void fillStrip(const Page& p, PageTab& t, std::string& sig);
+    void pressStripKey(const Page& p);
+    void trackFed(const FoxReceiverState& state);
     void fillOutput(PageTab& t, std::string& sig);
     void fillPicture(const Page& p, PageTab& t, std::string& sig);
     void fillPanel(const Page& p, PageTab& t, std::string& sig);
@@ -289,6 +300,7 @@ private:
     void mapJAct(int page, const std::string& op, const std::string& arg);
     FoxReceiverState state_{};
     std::int64_t nowMs_ = 0;
+    std::map<std::string, std::int64_t> fedSince_;      // lane E36: by module file, the tick (nowMs_) from which the window has seen it fed without a break; erased when it is not fed
     std::string envSpec_;
     bool envApplied_ = false;
 };

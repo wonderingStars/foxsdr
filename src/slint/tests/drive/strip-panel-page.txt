@@ -1,0 +1,7 @@
+#! frames=360 size=1400x900 plugins=stripfix-panel pluginsdir=fixture open=panel:StripPanel
+# strip-panel-page (lane E36): a PANEL page (kind 3) of a plugin that only has a panel. Its empty table says "Nothing to show." and the strip above says why that is not a fault:
+# the plugin takes no signal from the radio.
+120 state kit.plugins == 1
+state kit.strip contains "=no-signal;"
+state kit.stripText contains "takes no signal"
++1 shot "strip-panel-page.png"

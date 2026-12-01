@@ -403,6 +403,118 @@ void KitPublisher::fillPrelude(const Page& p, PageTab& t, std::string& sig) {
     sig += p.settingsOpen ? "o" : "c";
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------
+// THE STATUS STRIP (lane E36; strip_logic.hpp): one component on every page of one plugin, fed by one function.
+void KitPublisher::trackFed(const FoxReceiverState& state) {
+    const bool running = (state.flags & FOXAPI_RX_RUNNING) != 0u;
+    std::set<std::string> fedNow;
+    for (const PluginRow& r : kit_.lists().rows) {
+        if (r.loaded && r.decoder && r.fed && running && !r.stopped) { fedNow.insert(r.file); fedSince_.emplace(r.file, nowMs_); }
+    }
+    for (auto it = fedSince_.begin(); it != fedSince_.end();) { if (fedNow.count(it->first) == 0u) { it = fedSince_.erase(it); } else { ++it; } }
+}
+
+// "It has decoded something": a picture, a table row, an instrument reading or a map target. A plugin that has one of those channels also writes STATUS lines ("listening for a sync train"), so its lines
+// are not the answer - they ride the strip as the plugin's own latest line instead. A plugin whose only output is text is the other case: its lines are what it decodes.
+bool KitPublisher::pluginHasOutput(const PluginRow& r) const {
+    const cascade::core::HostImage* img = kit_.imageOf(r.name);
+    if (img != nullptr && img->width > 0u) { return true; }
+    for (const cascade::core::HostPanel& pn : kit_.panels()) { if (pn.plugin == r.name && !pn.rows.empty()) { return true; } }
+    for (const cascade::core::HostInstrument& in : kit_.instruments()) { if (in.plugin == r.name && (in.have || !in.rows.empty())) { return true; } }
+    for (const cascade::core::HostTrack& tr : kit_.tracks()) { if (tr.plugin == r.name) { return true; } }
+    constexpr std::uint32_t kOtherOutput = CASCADE_CAP_IMAGE_DECODER | CASCADE_CAP_PANEL | CASCADE_CAP_INSTRUMENT | CASCADE_CAP_TRACK_SOURCE;
+    if ((r.caps & kOtherOutput) == 0u) {
+        for (const DecoderLine& l : kit_.decoderLines()) { if (l.plugin == r.name) { return true; } }
+    }
+    return false;
+}
+
+StripInput KitPublisher::stripInputFor(const Page& p) const {
+    StripInput in;
+    const PluginRow* r = rowOf(p);
+    in.row = r;
+    if (r == nullptr) { return in; }
+    in.receiverRunning = (state_.flags & FOXAPI_RX_RUNNING) != 0u;
+    in.deviceOpen = (state_.flags & FOXAPI_RX_DEVICE_OPEN) != 0u;
+    in.deviceOpening = (state_.flags & FOXAPI_RX_DEVICE_OPENING) != 0u;
+    in.openRadioMask = radioMask_ != 0u ? radioMask_ : 1u;
+    const std::uint32_t listRadio = LiveTable::listRadio();
+    in.selectedRadio = listRadio >= 1u && listRadio <= 8u ? static_cast<int>(listRadio) : 1;
+    in.sampleRateHz = state_.sampleRateHz;
+    in.deviceRatesHz = kit_.lists().sampleRatesHz;
+    in.lastDenied = kit_.lists().lastDenied;
+    const auto since = fedSince_.find(r->file);
+    in.fedSeconds = since != fedSince_.end() ? static_cast<double>(nowMs_ - since->second) / 1000.0 : 0.0;
+    in.decoded = pluginHasOutput(*r);
+    const auto& ring = kit_.decoderLines();
+    for (auto it = ring.rbegin(); it != ring.rend(); ++it) { if (it->plugin == r->name) { in.latestLine = it->text; break; } }
+    return in;
+}
+
+// A module's own page (kind 7) already carries START / STOP and RE-ENABLE in its header, and a second key of the same name on one page is ambiguous to a person and to every script that presses "START":
+// there the strip says the same thing in words and leaves those two keys to the header. Every other page of a plugin has no such key, so its strip's key is the only one.
+StripModel KitPublisher::stripOf(const Page& p) const {
+    StripModel m = stripFor(stripInputFor(p));
+    if (p.kind == 7 && (m.action == StripAction::StartPlugin || m.action == StripAction::Reenable)) { m.keyLabel.clear(); m.action = StripAction::None; }
+    return m;
+}
+
+void KitPublisher::fillStrip(const Page& p, PageTab& t, std::string& sig) {
+    ::StatusStripModel s{};
+    const StripModel m = pageKindHasStrip(p.kind) ? stripOf(p) : StripModel{};
+    s.shown = m.shown;
+    s.text = ss(m.text);
+    s.detail = ss(m.detail);
+    s.key_label = ss(m.keyLabel);
+    s.tone = m.tone == StripTone::Good ? ::ChipTone::Good : m.tone == StripTone::Warn ? ::ChipTone::Warn : ::ChipTone::Neutral;
+    s.name = ss(m.name);
+    t.strip = s;
+    sig += "S" + m.name + "|" + m.text + "|" + m.detail + "|" + m.keyLabel;
+}
+
+// The key under the strip, pressed by the person. It recomputes the strip and does what ITS reason offers (an action that retunes or starts a radio is the key's own words).
+void KitPublisher::pressStripKey(const Page& p) {
+    const StripModel m = stripOf(p);
+    const PluginRow* r = rowOf(p);
+    if (!m.shown || r == nullptr) { return; }
+    switch (m.action) {
+        case StripAction::None: break;
+        case StripAction::StartPlugin: kit_.startStop(r->file, false); break;
+        case StripAction::Reenable: kit_.reenable(r->file); break;
+        case StripAction::AllowTune: kit_.setGrant(r->file, 1, true); break;
+        case StripAction::AllowSettings: kit_.setGrant(r->file, 2, true); break;
+        case StripAction::SetRate: kit_.submit(cascade::core::cmd::makeNum(FOXAPI_OP_SET_SAMPLE_RATE, m.rateHz)); break;
+        case StripAction::RunHere: kit_.setPluginRadio(r->file, m.radio, true); break;
+        case StripAction::StartReceiver: kit_.submit(cascade::core::cmd::makeInt(FOXAPI_OP_RUN, 1)); break;
+    }
+}
+
+// WHAT THE WINDOW HOLDS, not what this unit would compute now: the strips are read back from the published page models, so a page whose strip was never handed to the window shows "none" here.
+std::string KitPublisher::stripsLine() const {
+    std::string s = "strips:";
+    for (std::size_t i = 0; i < pages_.size() && i < pagesModel_->row_count(); ++i) {
+        const Page& p = pages_[i];
+        if (!pageKindHasStrip(p.kind)) { continue; }
+        const auto row = pagesModel_->row_data(i);
+        const bool shown = row && row->strip.shown;
+        const std::string key = row ? std::string(row->strip.key_label) : std::string();
+        s += " " + p.title + "=" + (shown ? std::string(row->strip.name) : std::string("none")) + (key.empty() ? std::string() : " key " + key) + ";";
+    }
+    return s;
+}
+
+std::string KitPublisher::stripTextsLine() const {
+    std::string s;
+    for (std::size_t i = 0; i < pages_.size() && i < pagesModel_->row_count(); ++i) {
+        const Page& p = pages_[i];
+        if (!pageKindHasStrip(p.kind)) { continue; }
+        const auto row = pagesModel_->row_data(i);
+        if (!row || !row->strip.shown) { continue; }
+        s += (s.empty() ? "" : " | ") + p.title + ": " + std::string(row->strip.text) + (std::string(row->strip.detail).empty() ? std::string() : " [" + std::string(row->strip.detail) + "]");
+    }
+    return s;
+}
+
 void KitPublisher::fillOutput(PageTab& t, std::string& sig) {
     std::vector<LogLine> lines;
     const auto& ring = kit_.decoderLines();
@@ -1273,6 +1385,7 @@ PageTab KitPublisher::pageModel(const Page& p, const FoxReceiverState& state, st
     }
     t.chip_tone = p.kind == 11 ? transmitChipTone_ : p.kind == 9 ? storeChipTone_ : chipIdle || std::string(t.chip) == "IDLE" || std::string(t.chip) == "WAIT" || std::string(t.chip).empty() ? ChipTone::Neutral : ChipTone::Good;   // the engine's own chip words (teleprinter, beacon, meter, weather) stay English
     sig += std::string(t.chip);
+    fillStrip(p, t, sig);   // lane E36: the status strip at the top of every page that belongs to one plugin
     globe_->fill(p.plugin, p.kind, state, t.globe, sig);   // the 3D view a plugin page offers beside its own (docs 6.65)
     return t;
 }
@@ -1587,6 +1700,7 @@ void KitPublisher::publish(const FoxReceiverState& state) {
     state_ = state;
     pollSave();
     nowMs_ = clockMs();
+    trackFed(state);   // lane E36: how long each decoder has been fed, for the status strip
     const KitEvents ev = kit_.takeEvents();
     for (const std::string& file : ev.presetApplied) {
         const PluginRow* r = rowByFile(kit_.lists().rows, file);
@@ -2137,6 +2251,7 @@ void KitPublisher::wire() {
             kit_.pressCommand(r->file, plate[static_cast<std::size_t>(c)].id);
         }
     });
+    ui_.global<::KitEvents>().on_page_strip_key([this, page](int i) { Page* p = page(i); if (p != nullptr) { pressStripKey(*p); } });   // lane E36: the person's press on the strip's key
     ui_.global<::KitEvents>().on_page_setup([this, page](int i) {
         Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr;
         if (offersSetup(r)) { setupSink_(r->file); }

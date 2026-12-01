@@ -34,6 +34,7 @@ import { GlobeModel, GlobeViewBar, GlobeBody } from "globe_views.slint";
 import { GpsRow, GpsRowView, SystemEvents } from "system_bank.slint";   // window gaps lane 4: the GPS row on the map pages
 import { Slider } from "sliders.slint";
 import { TipTimer } from "tooltip.slint";
+import { StatusStripModel, PluginStatusStrip } from "plugin_strip.slint";   // lane E36: the status strip at the top of every plugin page
 import { MapJModel, MapJBar, SkyModel, SkyPage, AntennaModel, AntennaPage } from "mapj.slint";   // screen lane J: the map's layers, replay and filter, the Sky and Antenna pages
 
 export { PresetKeyModel, SettingKind, SettingField, StaleGrant, StateChipModel, LineTone, LogLine, DetailLine, FittedRowModel, ReachRowModel,
@@ -134,6 +135,7 @@ export global KitEvents {
     callback page-module-grant(int, int, bool);
     callback page-module-command(int, int);
     callback page-setup(int);            // "Set up what it needs" above a plugin's panel (setup_publish)
+    callback page-strip-key(int);        // the key under the status strip (lane E36): the page index; the host presses what the strip's reason offers
     callback page-module-reenable(int);
     callback page-module-keep(int, bool);
     callback page-details-go(int);
@@ -304,6 +306,8 @@ export struct PageTab {
     torn: bool,
     tx: length, ty: length, tw: length, th: length,   // the torn window's place in the main window
     rolled: bool,
+    // THE STATUS STRIP (lane E36): whether the plugin is being fed and why not, above the preset bar of every page that belongs to one plugin (shown = false on the others)
+    strip: StatusStripModel,
     // the preset bar and the settings fold (every plugin page)
     presets: [PresetKeyModel],
     has-presets: bool,
@@ -596,6 +600,8 @@ export component PageBody inherits Rectangle {
     property <length> map-div-x;
 
     VerticalLayout { spacing: 0px;
+        // THE STATUS STRIP (lane E36): first on every page that belongs to one plugin, above the presets; the words under it ("Nothing to show.") stay and stop being the only words
+        if root.page.strip.shown : PluginStatusStrip { model: root.page.strip; key-clicked => { KitEvents.page-strip-key(root.index); } }
         if root.page.kind >= 1 && root.page.kind <= 5 : PagePrelude { page: root.page; index: root.index;
             preset-pressed(p, i) => { root.preset-pressed(p, i); } preset-forgot(p, i) => { root.preset-forgot(p, i); } save-clicked(p) => { root.save-clicked(p); }
             settings-toggled(p) => { root.settings-toggled(p); } setting-committed(p, id, t) => { root.setting-committed(p, id, t); }

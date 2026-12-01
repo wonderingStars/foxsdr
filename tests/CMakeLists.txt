@@ -59,6 +59,37 @@ add_custom_target(wg3_plugins ALL
     DEPENDS settings_ui_fixture
     COMMENT "wg3_plugins: the fixture plugins folder for the module-page drive")
 
+# THE STATUS STRIP'S FIXTURE PLUGINS (lane E36): one source (fixtures/strip_plugin.cpp) built five times - STRIP_VARIANT 1 RATE, 2 QUIET, 3 TALK, 4 TUNE, 5 PANEL - into the same
+# folder the module-page drive uses (wg3_plugins), under file names of their own (stripfix-<variant>-1.0.0-abi3-<os>-<arch>), so a script that says `pluginsdir=fixture plugins=stripfix-rate`
+# fits exactly that module. They are not in installed.json (an orphan module is what the strip's drive wants). Nothing is built from the plugins repository and nothing is fetched.
+if(WIN32)
+    set(_strip_suffix "-abi3-win-x64.dll")
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+    set(_strip_suffix "-abi3-linux-arm64.so")
+else()
+    set(_strip_suffix "-abi3-linux-x64.so")
+endif()
+set(_strip_copy_commands)
+foreach(_pair "1:rate" "2:quiet" "3:talk" "4:tune" "5:panel")
+    string(REPLACE ":" ";" _parts "${_pair}")
+    list(GET _parts 0 _vn)
+    list(GET _parts 1 _vname)
+    add_library(stripfix_${_vname} MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/strip_plugin.cpp")
+    target_include_directories(stripfix_${_vname} PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+    target_compile_definitions(stripfix_${_vname} PRIVATE STRIP_VARIANT=${_vn})
+    set_target_properties(stripfix_${_vname} PROPERTIES
+        PREFIX ""
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_strip/${_vname}/$<CONFIG>"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_strip/${_vname}/$<CONFIG>")
+    list(APPEND _strip_copy_commands
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:stripfix_${_vname}>" "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins/stripfix-${_vname}-1.0.0${_strip_suffix}")
+endforeach()
+add_custom_target(strip_plugins ALL
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins"
+    ${_strip_copy_commands}
+    DEPENDS stripfix_rate stripfix_quiet stripfix_talk stripfix_tune stripfix_panel
+    COMMENT "strip_plugins: the status strip's fixture modules beside the module-page drive's")
+
 # THE FAULT PROBE (plugin containment P1, docs/engine-stage4.md 6.28): a REAL plugin module that misbehaves on demand - an access violation in
 # create / destroy / a poll, a C++ exception across the C boundary, a poll that does not return, a fault in DllMain or in the descriptor query -
 # for the tests that stage the faults. IT CRASHES ON PURPOSE, so it is built into a directory of its own (fixture_fault/) and never staged
