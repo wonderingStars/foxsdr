@@ -47,10 +47,12 @@
 #include "core/serial_port.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <ctime>
+#include <initializer_list>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -415,17 +417,40 @@ std::string ConfigStore::defaultPath() {
     return (dir / "foxsdr" / "config.json").string();
 }
 
-bool ConfigStore::load(const std::string& path, AppConfig& out, std::string& error) {
-    // Defaults first: every early return below then already leaves `out` in
-    // a fully usable state, per the header contract.
-    out = AppConfig{};
-    error.clear();
+namespace {
+std::atomic<ConfigStore::SaveStepHook> gSaveStepHook{nullptr};
+std::atomic<ConfigStore::LookFaultHook> gLookFaultHook{nullptr};
+}  // namespace
 
-    std::error_code ec;
-    if (!fs::exists(fs::path(path), ec)) {
-        return true;  // first run: defaults, and nothing went wrong
+void ConfigStore::setSaveStepHookForTest(SaveStepHook hook) { gSaveStepHook.store(hook); }
+void ConfigStore::setLookFaultForTest(LookFaultHook hook) { gLookFaultHook.store(hook); }
+
+namespace {
+
+int ownPid() {
+#ifdef _WIN32
+    return _getpid();
+#else
+    return static_cast<int>(getpid());
+#endif
+}
+
+// `to` appears whole or not at all: the bytes of `from` go to a part file in the same folder, which is then renamed over `to`.
+bool copyWhole(const fs::path& from, const fs::path& to, std::error_code& ec) {
+    fs::path part = to;
+    part += "." + std::to_string(ownPid()) + ".tmp";
+    fs::copy_file(from, part, fs::copy_options::overwrite_existing, ec);
+    if (!ec) { fs::rename(part, to, ec); }
+    if (ec) {
+        std::error_code ignored;
+        fs::remove(part, ignored);
+        return false;
     }
+    return true;
+}
 
+// THE DOCUMENT AS load() READS IT, from `file` (the live file or a dated copy of it) for the settings at `path`.
+bool loadFrom(const std::string& file, const std::string& path, AppConfig& out, std::string& error) {
     // A directory must be rejected before it is read. Windows refuses to
     // open one at all; POSIX opens it happily and then THROWS on the first
     // read, which aborted the process rather than reporting a bad path.
@@ -436,19 +461,22 @@ bool ConfigStore::load(const std::string& path, AppConfig& out, std::string& err
     // markers.json and the band plans had the stream read this one was
     // spared, and ended the program on Linux).
     std::string text;
-    switch (readTextFile(path, text)) {
+    switch (readTextFile(file, text)) {
         case ReadResult::Ok:
             break;
         case ReadResult::IsDirectory:
-            error = "config: \"" + path + "\" is a directory, not a file";
+            error = "config: \"" + file + "\" is a directory, not a file";
             return false;
         case ReadResult::CannotOpen:
-            error = "config: cannot open \"" + path + "\" for reading";
+            error = "config: cannot open \"" + file + "\" for reading";
             return false;
         case ReadResult::ReadError:
-            error = "config: \"" + path + "\" could not be read";
+            error = "config: \"" + file + "\" could not be read";
             return false;
     }
+    // A dated copy is judged on its own text BEFORE the protected store is asked: the store's migration may rewrite the live file, and a copy that is not
+    // going to be used must not become it.
+    if (file != path && !ConfigStore::parse(text, file, out, error)) { return false; }
 
     // THE SECRETS (core/secret_vault.hpp, owner decision 16): the values the file holds empty are put back from the per-user protected
     // store before the document is read, and a value an older build left in the file as text is moved there (and the file rewritten).
@@ -458,7 +486,114 @@ bool ConfigStore::load(const std::string& path, AppConfig& out, std::string& err
         text = vault::mergeAfterRead(path, text, migrated, note);
         if (!note.empty()) { diagWarnf("settings: a saved secret could not be opened (%s): it reads as empty and has to be entered again", note.c_str()); }
     }
-    return parse(text, path, out, error);
+    return ConfigStore::parse(text, file, out, error);
+}
+
+}  // namespace
+
+bool ConfigStore::restoreFromCopy(const std::string& path, const std::string& copy, std::string& error) {
+    error.clear();
+    const fs::path target(path);
+    std::error_code ec;
+    if (fs::status(target, ec).type() != fs::file_type::not_found) {
+        error = "config: something is under the settings file's name already";
+        return false;
+    }
+    if (!fs::is_regular_file(fs::path(copy), ec)) {
+        error = "config: the dated copy is not there";
+        return false;
+    }
+    if (!copyWhole(fs::path(copy), target, ec)) {
+        error = "config: the dated copy could not be copied back: " + ec.message();
+        return false;
+    }
+    return true;
+}
+
+std::string ConfigStore::describeLeftovers(const std::string& path, const std::string& pluginDir, const std::string& logDir) {
+    if (path.empty()) { return std::string(); }
+    std::error_code ec;
+    if (fs::status(fs::path(path), ec).type() != fs::file_type::not_found) { return std::string(); }   // there, or it cannot be looked at
+    if (const LookFaultHook fault = gLookFaultHook.load(); fault != nullptr && fault(path)) { return std::string(); }
+    // Names only, and never a throw: this runs at the top of start-up.
+    auto filesWith = [](const std::string& dir, std::initializer_list<const char*> endings) {
+        std::size_t n = 0;
+        if (dir.empty()) { return n; }
+        std::error_code walk;
+        for (fs::directory_iterator it(fs::path(dir), walk), end; !walk && it != end; it.increment(walk)) {
+            std::error_code one;
+            if (!it->is_regular_file(one) || one) { continue; }
+            const fs::path::string_type ext = it->path().extension().native();
+            for (const char* e : endings) {
+                if (ext == fs::path(e).native()) { ++n; break; }
+            }
+        }
+        return n;
+    };
+    std::string found;
+    auto say = [&found](const char* what, std::size_t n) {
+        if (n == 0) { return; }
+        found += (found.empty() ? "" : ", ") + std::string(what) + ": " + std::to_string(n);
+    };
+    std::size_t copies = 0;
+    try { copies = backupsOf(path).size(); } catch (...) {}
+    say("dated settings copies", copies);
+    say("plugin files", filesWith(pluginDir, {".dll", ".so"}));
+    say("log files from earlier runs", filesWith(logDir, {".log"}));
+    return found;
+}
+
+bool ConfigStore::load(const std::string& path, AppConfig& out, std::string& error, LoadReport* report) {
+    // Defaults first: every early return below then already leaves `out` in
+    // a fully usable state, per the header contract.
+    out = AppConfig{};
+    error.clear();
+    if (report != nullptr) { *report = LoadReport{}; }
+
+    // IS IT THERE? Only "not found" may lead to a first run: any other failure to look (access refused, a drive or a redirected folder that did not
+    // answer) says nothing about the file, so the load has FAILED (0.99.118 - it used to read as a first run, and the defaults were then saved over it).
+    std::error_code ec;
+    fs::file_status st = fs::status(fs::path(path), ec);
+    if (const LookFaultHook fault = gLookFaultHook.load(); fault != nullptr && fault(path)) {
+        st = fs::file_status(fs::file_type::none);
+        ec = std::make_error_code(std::errc::permission_denied);
+    }
+    if (st.type() != fs::file_type::not_found) {
+        if (ec) {
+            if (report != nullptr) { report->cannotLook = true; }
+            error = "config: cannot tell whether \"" + path + "\" is there: " + ec.message();
+            return false;
+        }
+        return loadFrom(path, path, out, error);
+    }
+    if (path.empty()) { return true; }
+
+    // MISSING. A DATED COPY BESIDE IT MEANS THIS IS NOT A FIRST RUN: the newest copy that reads is the settings (0.99.118: an update must never arrive as
+    // a fresh install). The copies are the program's own (backupsOf: "<file>.<YYYYMMDD-HHMMSS>.bak"); a reset moves them away with the file.
+    const std::vector<std::string> copies = backupsOf(path);
+    int unreadable = 0;
+    for (auto it = copies.rbegin(); it != copies.rend(); ++it) {
+        std::string why;
+        if (loadFrom(*it, path, out, why)) {
+            // A dated copy is the file as it stood in the middle of a run, so its clean-exit marker says nothing about how the last run ended:
+            // no crash is invented out of it.
+            out.telemetryCleanExit = true;
+            if (report != nullptr) {
+                report->recoveredFrom = *it;
+                report->unreadableCopies = unreadable;
+            }
+            return true;
+        }
+        ++unreadable;
+    }
+    out = AppConfig{};
+    if (unreadable > 0) {
+        // Settings were here and none of them can be read, so neither can the Usage choice: nothing is sent, and the "off" is not the person's.
+        out.telemetryEnabled = false;
+        out.telemetryChoiceUnread = true;
+    }
+    if (report != nullptr) { report->unreadableCopies = unreadable; }
+    return true;  // first run (no copy at all), or no copy that reads: defaults, and nothing went wrong with a file that is there
 }
 
 // THE DOCUMENT HALF OF load() (shell retirement R5): everything load() does once it holds the text, so that a half of the
@@ -1258,6 +1393,8 @@ bool ConfigStore::parse(const std::string& text, const std::string& label, AppCo
     if (out.updateChannel != "beta") { out.updateChannel = "stable"; }
     getStringArray(j, "messagesSeen", out.messagesSeen);
     getBool(j, "telemetryEnabled", out.telemetryEnabled);
+    getBool(j, "telemetryChoiceUnread", out.telemetryChoiceUnread);
+    if (out.telemetryEnabled) { out.telemetryChoiceUnread = false; }   // a stored "on" is a choice
     getString(j, "telemetryInstallId", out.telemetryInstallId);
     getUint64(j, "telemetryLaunches", out.telemetryLaunches);
     getUint64(j, "telemetryCrashes", out.telemetryCrashes);
@@ -2131,6 +2268,7 @@ std::string ConfigStore::serialize(const AppConfig& cfg) {
     j["updateChannel"] = cfg.updateChannel;
     j["messagesSeen"] = cfg.messagesSeen;
     j["telemetryEnabled"] = cfg.telemetryEnabled;
+    j["telemetryChoiceUnread"] = cfg.telemetryChoiceUnread;
     j["telemetryInstallId"] = cfg.telemetryInstallId;
     j["telemetryLaunches"] = cfg.telemetryLaunches;
     j["telemetryCrashes"] = cfg.telemetryCrashes;
@@ -2235,19 +2373,25 @@ bool ConfigStore::writeFile(const std::string& path, const std::string& plainTex
     // the temp file's removal: a copy that cannot be made never refuses the save, and an unchanged text makes no copy at all
     // (the engine writes the whole document on every change, most of them a moving counter). Never for a file that is not
     // there yet, and never more than one copy a second - a second save within the second overwrites the same name.
-    const std::string backup = backupBeforeReplace(target, text);
+    std::string replaced;   // the text this write replaces ("" when there was none, or it is the same text)
+    const std::string backup = backupBeforeReplace(target, text, replaced);
+    if (const SaveStepHook hook = gSaveStepHook.load(); hook != nullptr) { hook(path); }
 
+    // THE LIVE NAME IS NEVER EMPTY: one rename replaces the old file with the new one. (Up to 0.99.117 the old file was first RENAMED to the dated
+    // copy, so between the two renames there was no settings file at all, and a run that ended there started fresh next time.)
     fs::rename(tmp, target, ec);
     if (ec) {
         // Target locked, permission lost, etc. The old config is untouched —
-        // that is the whole point — but the temp must not accumulate. A dated
-        // copy made a moment ago is the old config: it goes back under its name.
+        // that is the whole point — but the temp must not accumulate, and a
+        // dated copy of a file that was not replaced is not kept.
         std::error_code ignored;
         fs::remove(tmp, ignored);
-        if (!backup.empty()) { fs::rename(backup, target, ignored); }
+        if (!backup.empty()) { fs::remove(backup, ignored); }
         error = "config: atomic replace of \"" + path + "\" failed: " + ec.message();
         return false;
     }
+    if (!backup.empty()) { pruneBackups(path, backup); }
+    if (!replaced.empty()) { switchOffInBackups(path, replaced, text); }
     return true;
 }
 
@@ -2284,28 +2428,86 @@ std::vector<std::string> ConfigStore::backupsOf(const std::string& path) {
     return out;
 }
 
-std::string ConfigStore::backupBeforeReplace(const fs::path& target, const std::string& newText) {
+std::string ConfigStore::backupBeforeReplace(const fs::path& target, const std::string& newText, std::string& oldText) {
+    oldText.clear();
     std::error_code ec;
     if (!fs::is_regular_file(target, ec)) { return std::string(); }
     {
         std::ifstream old(target, std::ios::binary);
         if (!old) { return std::string(); }
-        std::string oldText((std::istreambuf_iterator<char>(old)), std::istreambuf_iterator<char>());
-        if (oldText == newText) { return std::string(); }
+        std::string had((std::istreambuf_iterator<char>(old)), std::istreambuf_iterator<char>());
+        if (had == newText) { return std::string(); }
+        oldText = std::move(had);
     }
-    // A RENAME, not a copy: the old file becomes the dated copy in one atomic step (so there is never a half-written copy),
-    // and a file another process holds open without delete sharing refuses the rename exactly as it refuses the replace
-    // that follows - nothing is left behind, which tests/test_config.cpp's atomicity block counts on.
+    // A COPY, NOT A RENAME (0.99.118): the live file stays under its name until the one rename that replaces it. The copy is made under a part
+    // name and renamed, so there is never a half-written one.
     const std::string copy = backupName(target.string(), std::time(nullptr));
-    fs::rename(target, copy, ec);
-    if (ec) { return std::string(); }
-    std::vector<std::string> have = backupsOf(target.string());
+    if (!copyWhole(target, fs::path(copy), ec)) { return std::string(); }
+    return copy;
+}
+
+void ConfigStore::pruneBackups(const std::string& path, const std::string& justMade) {
+    std::error_code ec;
+    std::vector<std::string> have = backupsOf(path);
     while (have.size() > kBackupsKept) {
-        if (have.front() == copy) { break; }   // never the one just made
+        if (have.front() == justMade) { break; }   // never the one just made
         fs::remove(have.front(), ec);
         have.erase(have.begin());
     }
-    return copy;
+}
+
+// A DATED COPY NEVER SAYS A DATA SWITCH IS ON AFTER THE LIVE FILE WAS SAVED WITH IT OFF. A copy can stand in for a missing file (load()), and the
+// newest one is the file as it was BEFORE the last change - which, after a switch-off, says "on". OFF SENDS NOTHING, so when a save turns a switch
+// off, every copy is turned off with it (the Usage switch takes the identifier and what waits under it, as the click itself does). Everything else
+// in a copy stays as it was.
+void ConfigStore::switchOffInBackups(const std::string& path, const std::string& oldText, const std::string& newText) {
+    const json before = json::parse(oldText, nullptr, false);
+    const json after = json::parse(newText, nullptr, false);
+    if (!before.is_object() || !after.is_object()) { return; }
+    auto isFalse = [](const json& j, const char* k) {
+        const auto it = j.find(k);
+        return it != j.end() && it->is_boolean() && !it->get<bool>();
+    };
+    std::vector<const char*> off;
+    for (const char* k : {"telemetryEnabled", "diagnosticsEnabled", "updateCheckEnabled"}) {
+        if (isFalse(after, k) && !isFalse(before, k)) { off.push_back(k); }
+    }
+    if (off.empty()) { return; }
+    for (const std::string& copy : backupsOf(path)) {
+        std::string text;
+        if (readTextFile(copy, text) != ReadResult::Ok) { continue; }
+        json j = json::parse(text, nullptr, false);
+        if (!j.is_object()) { continue; }
+        bool changed = false;
+        for (const char* k : off) {
+            if (isFalse(j, k)) { continue; }
+            j[k] = false;
+            changed = true;
+            if (std::string(k) == "telemetryEnabled") {
+                for (const char* held : {"telemetryInstallId", "telemetryPending", "testerUsageCurrent", "testerUsagePending"}) {
+                    if (j.contains(held)) { j[held] = ""; }
+                }
+            }
+        }
+        if (!changed) { continue; }
+        std::error_code ec;
+        fs::path part(copy);
+        part += "." + std::to_string(ownPid()) + ".tmp";
+        bool written = false;
+        {
+            std::ofstream f(part, std::ios::binary | std::ios::trunc);
+            f << j.dump(4, ' ', false, json::error_handler_t::replace) << "\n";
+            f.flush();
+            written = static_cast<bool>(f);
+        }
+        if (written) { fs::rename(part, copy, ec); }
+        if (!written || ec) {
+            // A copy that cannot be rewritten must not stay as a way to switch the reporting back on: it is removed.
+            std::error_code ignored;
+            fs::remove(part, ignored);
+            fs::remove(copy, ignored);
+        }
+    }
 }
 
 bool ConfigStore::save(const std::string& path, const AppConfig& cfg, std::string& error) {

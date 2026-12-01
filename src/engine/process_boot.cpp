@@ -38,6 +38,7 @@
 #include "core/linux_update.hpp"
 #include "core/linux_update_host.hpp"
 #include "core/package_identity.hpp"
+#include "core/plugin_host.hpp"
 #include "core/relaunch_marker.hpp"
 #include "core/window_handover.hpp"
 #include "core/sentinel.hpp"
@@ -405,10 +406,16 @@ void armDiagnostics(ProcessKind kind, int argc, char** argv, BootResult& boot) {
     // ...and the issue reports of faults met before this (0.99.100, core/issue_report.hpp): a watcher that did not start, a display
     // notification refused. Both programs (the host and the headless engine) come through here, so both file them.
     cascade::core::issue::filePendingIssueReports();
+    // A START THAT FINDS NO SETTINGS FILE, BUT FoxSDR'S OTHER FILES, NAMES ITSELF (0.99.118: updates that came back as a new install). Asked HERE, before
+    // this run opens its own log, so that a log found is an earlier run's. One line, counts and no path; nothing is sent.
+    const std::string leftovers = mayWrite ? cascade::core::ConfigStore::describeLeftovers(startupConfigPath(kind, argc, argv),
+                                                                                           cascade::core::PluginHost::userPluginDir(), cascade::core::diagLogDir())
+                                           : std::string();
     cascade::core::DiagLog::instance().configure(
         wanted ? cascade::core::diagLogDir() : std::string(), wanted);
     cascade::core::diagLogf("FoxSDR %s (%s) starting", cascade::versionString(),
                             cascade::gitCommit());
+    if (!leftovers.empty()) { cascade::core::diagWarnf("settings: no settings file at this start, but FoxSDR files are here: %s", leftovers.c_str()); }
     boot.mayWrite = mayWrite;
     boot.wanted = wanted;
 }

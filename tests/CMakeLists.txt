@@ -408,7 +408,7 @@ foreach(src ${CASCADE_TESTS})
         # The helper process and the stand-in drivers, built first; the test is handed the helper and the stand-ins' directory.
         add_dependencies(${name} ${CASCADE_EXTIO_HELPER_TARGET} ${CASCADE_EXTIO_STANDINS})
         add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:${CASCADE_EXTIO_HELPER_TARGET}>" "${CMAKE_CURRENT_BINARY_DIR}/fixture_extio/$<CONFIG>")
-    elseif(name STREQUAL "test_font_assets" OR name STREQUAL "test_web_users" OR name STREQUAL "test_web_tls" OR name STREQUAL "test_web_secure" OR name STREQUAL "test_installer_report" OR name STREQUAL "test_cat_surface" OR name STREQUAL "test_typed_number")
+    elseif(name STREQUAL "test_font_assets" OR name STREQUAL "test_web_users" OR name STREQUAL "test_web_tls" OR name STREQUAL "test_web_secure" OR name STREQUAL "test_installer_report" OR name STREQUAL "test_installer_userdata" OR name STREQUAL "test_cat_surface" OR name STREQUAL "test_typed_number")
         # Compares something compiled INTO the binary against the files it was
         # generated from - the typefaces against third_party/fonts - so it
         # needs the repository root on its command line.
@@ -856,7 +856,8 @@ foreach(_t IN ITEMS test_engine_main_version test_engine_main_args test_engine_m
                     test_engine_main_links_headless test_engine_main_config_roundtrip test_engine_main_clean_exit_marker
                     test_engine_main_damaged_config test_engine_main_second_instance_refused
                     test_engine_main_sigterm test_engine_main_sigterm_wedged test_engine_main_provision
-                    test_engine_main_password_not_in_argv test_tester_host_only test_engine_main_sentinel)
+                    test_engine_main_password_not_in_argv test_tester_host_only test_engine_main_sentinel
+                    test_engine_service_lost_settings)
     if(TARGET ${_t})
         add_dependencies(${_t} foxsdr-engine cascade)
     endif()

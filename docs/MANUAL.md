@@ -2284,17 +2284,23 @@ Add/Remove Programs.
 Your settings, the plugins you install and the caches and logs live in two
 folders in your profile: `%APPDATA%\foxsdr` and `%LOCALAPPDATA%\FoxSDR`.
 Recordings are not among them; they go to `Documents\SDR-recordings` and are
-never touched by setup. The installer offers **a clean install** ("Delete
-existing FoxSDR settings, plugins, caches and logs first", unchecked by
-default) for reinstalling over a profile that has gone wrong. The box starts
-unchecked on EVERY install, whatever you chose last time (setup remembers
-other choices, such as the desktop shortcut, but never this one), and a
-wipe happens only if you tick it on that page in that run. The
-uninstaller ASKS whether to remove those two folders, so leaving and
-upgrading are not the same thing. For a scripted install or removal:
-`/CLEANINSTALL=1` on setup, `/CLEANDATA=1` or `/KEEPDATA=1` on the
-uninstaller; an unattended uninstall keeps your data unless it is told
-otherwise, because that is the command an upgrade runs.
+never touched by setup. **Installing never deletes either folder.** There is
+no "clean install" box in the installer (it was removed in 0.99.118). For
+reinstalling over a profile that has gone wrong, run setup with
+`/CLEANINSTALL=1`: each of the two folders is renamed to a dated folder beside
+it (`foxsdr-removed-<date-time>` and `FoxSDR-removed-<date-time>`), FoxSDR
+starts fresh, and what you had stays on the disk until you delete it. The
+uninstaller ASKS whether to remove the two folders, so leaving and upgrading
+are not the same thing; it does not remove the dated "-removed-" folders. For a
+scripted removal: `/CLEANDATA=1` or `/KEEPDATA=1` on the uninstaller; an
+unattended uninstall keeps your data unless it is told otherwise, because that
+is the command an upgrade runs. Setup writes a log of every run to your
+`%TEMP%` folder.
+
+**If FoxSDR starts as if it were new.** When `config.json` is missing but one of
+its dated copies (`config.json.<date-time>.bak`) is beside it in
+`%APPDATA%\foxsdr`, FoxSDR loads the newest copy it can read and says so in its
+log.
 
 **The setup executable is not code-signed yet**, so Windows SmartScreen will
 show "Windows protected your PC". Choose **More info → Run anyway** if you are
@@ -2395,9 +2401,9 @@ may meet SmartScreen. These switches are accepted on its command line:
 | `/NORESTART` | Never restart Windows. The setup needs no restart (run). |
 | `/CURRENTUSER` | Install for the current user only, with no administrator prompt (run). Without it, or with `/ALLUSERS`, the setup asks for administrator rights and installs under Program Files. |
 | `/DIR="<folder>"` | The install folder. Quote it if it contains a space: an unquoted `C:\Program Files\FoxSDR` was seen installing into `C:\Program\`. |
-| `/TASKS="desktopicon"` | Chooses exactly the listed tasks. The script has two: `desktopicon` (the Desktop shortcut, on by default) and `cleaninstall` (off by default). In a silent install `cleaninstall` listed here (or in `/MERGETASKS`) is ignored and nothing is deleted: only `/CLEANINSTALL=1` deletes data unattended. |
+| `/TASKS="desktopicon"` | Chooses exactly the listed tasks. The script has one: `desktopicon` (the Desktop shortcut, on by default). |
 | `/LOG="<file>"` | Writes the setup's log (run). |
-| `/CLEANINSTALL=1` | FoxSDR's own switch: deletes your existing FoxSDR settings, plugins, caches and logs (`%APPDATA%\foxsdr` and `%LOCALAPPDATA%\FoxSDR`) **before** the files go down. Recordings are never touched. Write it with `=1`. It is the ONLY way a silent install deletes data: a `cleaninstall` task remembered from an earlier run, or given with `/TASKS` or `/MERGETASKS`, never does (up to 0.99.115 a remembered choice made every later update delete the data). |
+| `/CLEANINSTALL=1` | FoxSDR's own switch, and the only way to ask setup for a clean install: **before** the files go down, `%APPDATA%\foxsdr` and `%LOCALAPPDATA%\FoxSDR` (settings, plugins, caches and logs) are renamed to dated `-removed-` folders beside them. Nothing is deleted. A folder that cannot be renamed (a file open inside it) is left where it was. Recordings are never touched. Write it with `=1`. |
 
 An upgrade over an existing install keeps your settings. A silent install never starts the program afterwards. Close FoxSDR
 first: a running FoxSDR can stop an install. Before installing, the setup silently uninstalls a FoxSDR found in the other

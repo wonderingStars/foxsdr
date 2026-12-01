@@ -210,20 +210,18 @@ PrivilegesRequiredOverridesAllowed=commandline
   #define AppVersionNumeric AppVersion
 #endif
 VersionInfoVersion={#AppVersionNumeric}
+; A LOG OF EVERY RUN (0.99.118), in the TEMP folder of the user running Setup: what setup did to a profile can then be read after the fact.
+SetupLogging=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-; A CLEAN INSTALL, offered rather than assumed. An upgrade keeps the user's
-; settings, plugins and caches - that is what an upgrade is for - but a user
-; who is reinstalling BECAUSE something in that data is wrong has, until now,
-; had to find two folders in their profile by hand. Unchecked by default: it
-; throws away work (installed plugins, bookmarks, the receiver position), so
-; it is never the quiet default. Recordings are never in scope, here or in the
-; uninstaller: they are the user's captured signals, not the program's state.
-Name: "cleaninstall"; Description: "Delete existing FoxSDR settings, plugins, caches and logs first"; GroupDescription: "Clean install:"; Flags: unchecked
+; NO "DELETE MY DATA" TICK BOX (removed in 0.99.118). The wizard used to offer to delete the settings, plugins, caches and logs first. About one in five
+; in-app updates to 0.99.117 came back as a new install, and this was the only thing on the update path that removes both of a user's folders (up to
+; 0.99.115 a tick Setup had merely REMEMBERED did it on every later update). Only the explicit /CLEANINSTALL=1 switch asks for a clean install now, and
+; even that renames the folders instead of deleting them (see CurStepChanged).
 
 [Files]
 ; Core payload — the runtime binaries the build produces.
@@ -382,9 +380,9 @@ end;
 // A note on which profile: in an administrative install elevated with a
 // DIFFERENT account's credentials, Windows gives Setup that account's
 // profile, so these constants resolve to the elevating user's folders rather
-// than the ones the program actually used. The prompt therefore PRINTS the
-// two paths it is about to delete, so a user in that situation can see that
-// they are not theirs and answer No.
+// than the ones the program actually used. The uninstaller's prompt therefore
+// PRINTS the two paths it is about to delete, so a user in that situation can
+// see that they are not theirs and answer No.
 //
 // The /DATAROOTS= switch exists for the installer's own test: it moves both
 // roots under a scratch directory so an end-to-end install-and-uninstall run
@@ -414,11 +412,11 @@ end;
 
 // DelTree on a path built from a constant is a loaded gun: if a constant ever
 // expands to empty, '{userappdata}\foxsdr' becomes '\foxsdr' and the tree
-// removed is not the one intended. So every delete goes through here, and
-// here refuses anything whose last component is not the exact folder name
-// this installer created. A guard that can never fire in normal use is the
+// removed is not the one intended. So every delete AND every rename goes through
+// here, and here refuses anything whose last component is not the exact folder
+// name this installer created. A guard that can never fire in normal use is the
 // point: it is the one that matters when something else has gone wrong.
-function DeleteDataTree(const Dir: String; const ExpectedLeaf: String): Boolean;
+function IsDataTree(const Dir: String; const ExpectedLeaf: String): Boolean;
 var
   Trimmed: String;
 begin
@@ -436,6 +434,24 @@ begin
     Log('Data cleanup: refused "' + Dir + '" - too short to be a profile folder.');
     exit;
   end;
+  Result := True;
+end;
+
+function DataPathsSentence(): String;
+begin
+  Result := RoamingDataDir() + #13#10 + LocalDataDir();
+end;
+
+// ---- UNINSTALL ONLY: the one place data is deleted, and only on the user's answer (or /CLEANDATA=1) ----
+
+function DeleteDataTree(const Dir: String; const ExpectedLeaf: String): Boolean;
+var
+  Trimmed: String;
+begin
+  Result := False;
+  if not IsDataTree(Dir, ExpectedLeaf) then
+    exit;
+  Trimmed := RemoveBackslashUnlessRoot(Dir);
   if not DirExists(Trimmed) then begin
     Log('Data cleanup: nothing at "' + Trimmed + '".');
     Result := True;
@@ -448,8 +464,8 @@ begin
     Log('Data cleanup: could NOT remove "' + Trimmed + '" (a file may be in use).');
 end;
 
-// Both roots, in one place, so the install-time clean and the uninstall-time
-// clean cannot come to disagree about what "the user's data" means.
+// Both roots, in one place, so the two cannot come to disagree about what "the
+// user's data" means.
 function RemoveUserData(): Boolean;
 var
   RoamingOk: Boolean;
@@ -460,58 +476,70 @@ begin
   Result := RoamingOk and LocalOk;
 end;
 
-function DataPathsSentence(): String;
-begin
-  Result := RoamingDataDir() + #13#10 + LocalDataDir();
-end;
+// ---- INSTALL: NOTHING IS DELETED. A clean install RENAMES each folder to a dated one beside it (0.99.118) ----
+//
+// "<folder>-removed-<yyyymmdd-hhmmss>". The program never looks in such a folder, so it starts clean, and everything the user had is still on
+// the disk. A rename that fails (a file open somewhere inside) leaves the folder exactly where it was: there is no fall-back that deletes.
 
-// A REMEMBERED CLEAN INSTALL MUST NEVER WIPE (found 2026-11-25). Inno stores the
-// tasks a user chose in the uninstall key ("Inno Setup: Selected Tasks") and,
-// with UsePreviousTasks at its default of yes, pre-selects them on every later
-// install - a silent one included. A user who ticked "cleaninstall" ONCE
-// therefore had every later update wipe %APPDATA%\foxsdr and
-// %LOCALAPPDATA%\FoxSDR with nobody asking; that is how the 0.99.112 to
-// 0.99.115 auto-update took one PC's whole profile. UsePreviousTasks stays on
-// (the Desktop icon choice should still be remembered); only this task is
-// special-cased, because it is the only one that destroys data. The docs give
-// no per-task opt-out: "checkedonce" is the opposite direction (checked on a
-// first install), and /MERGETASKS is applied AFTER previous tasks are restored
-// so the script cannot tell a remembered choice from a typed one.
-//   - Interactive: the box is forced UNticked the first time the tasks page is
-//     shown, whatever the registry held; a wipe happens only if the user ticks
-//     it on that page in THIS run (and CleanTaskReset proves the page was shown).
-//   - Silent: /TASKS and /MERGETASKS cannot be told from a remembered choice, so
-//     they never wipe; /CLEANINSTALL=1 is the only unattended way to do it.
+function RemovedName(const Dir: String; const Stamp: String): String;
 var
-  CleanTaskReset: Boolean;
-
-procedure CurPageChanged(CurPageID: Integer);
+  N: Integer;
 begin
-  if (CurPageID = wpSelectTasks) and not CleanTaskReset then begin
-    CleanTaskReset := True;
-    WizardSelectTasks('!cleaninstall');
+  Result := Dir + '-removed-' + Stamp;
+  N := 2;
+  while (DirExists(Result) or FileExists(Result)) and (N < 100) do begin
+    Result := Dir + '-removed-' + Stamp + '-' + IntToStr(N);
+    N := N + 1;
   end;
 end;
 
+function SetDataTreeAside(const Dir: String; const ExpectedLeaf: String; const Stamp: String): Boolean;
+var
+  Trimmed, Target: String;
+begin
+  Result := False;
+  if not IsDataTree(Dir, ExpectedLeaf) then
+    exit;
+  Trimmed := RemoveBackslashUnlessRoot(Dir);
+  if not DirExists(Trimmed) then begin
+    Log('Clean install: nothing at "' + Trimmed + '".');
+    Result := True;
+    exit;
+  end;
+  Target := RemovedName(Trimmed, Stamp);
+  Result := RenameFile(Trimmed, Target);
+  if Result then
+    Log('Clean install: renamed "' + Trimmed + '" to "' + Target + '".')
+  else
+    Log('Clean install: could NOT rename "' + Trimmed + '" (a file may be in use); it is left where it was.');
+end;
+
+function SetUserDataAside(): Boolean;
+var
+  Stamp: String;
+  RoamingOk: Boolean;
+  LocalOk: Boolean;
+begin
+  Stamp := GetDateTimeString('yyyymmdd"-"hhnnss', #0, #0);
+  RoamingOk := SetDataTreeAside(RoamingDataDir(), 'foxsdr', Stamp);
+  LocalOk := SetDataTreeAside(LocalDataDir(), 'FoxSDR', Stamp);
+  Result := RoamingOk and LocalOk;
+end;
+
+// A CLEAN INSTALL IS ASKED FOR BY ONE THING ONLY: /CLEANINSTALL=1 on the command line (0.99.118). The application never passes it. No wizard
+// page, no remembered choice, no /TASKS or /MERGETASKS can ask for it.
 function CleanInstallWanted(): Boolean;
 begin
   Result := ExpandConstant('{param:cleaninstall|0}') = '1';
-  if (not Result) and (not WizardSilent()) and CleanTaskReset then
-    Result := WizardIsTaskSelected('cleaninstall');
 end;
 
-// NEVER LEAVE "cleaninstall" IN THE REMEMBERED TASKS. Setup writes the tasks of
-// this run into the uninstall key (value "Inno Setup: Selected Tasks", the same
-// value the next install pre-selects from). CleanInstallWanted already ignores a
-// remembered tick, but an older installer (0.99.115 and before, e.g. after a
-// rollback) would wipe on it, so the tick is removed from the stored list once
-// it has been written. The Inno documentation gives the installation order (the
-// Add/Remove Programs entry is created before the uninstaller is finalized) and
-// says ssPostInstall comes "just after the actual installation finishes" and
-// ssDone "just before Setup terminates after a successful install", but never
-// names this value or says which step first sees it, so the strip is tried at
-// both steps (it changes nothing the second time) and the setup log records what
-// each step found.
+// NEVER LEAVE "cleaninstall" IN THE REMEMBERED TASKS. Up to 0.99.117 the script had a task of that name, and Inno stores the tasks a user chose in
+// the uninstall key (value "Inno Setup: Selected Tasks", the value the next install pre-selects from). This script no longer has the task and
+// reads no task at all, but an OLDER installer run later (a roll-back to 0.99.115 or before) would wipe on a stored tick, so the name is removed
+// from the stored list. The Inno documentation gives the installation order (the Add/Remove Programs entry is created before the uninstaller is
+// finalized) and says ssPostInstall comes "just after the actual installation finishes" and ssDone "just before Setup terminates after a
+// successful install", but never names this value or says which step first sees it, so the strip is tried at both steps (it changes nothing the
+// second time) and the setup log records what each step found.
 procedure ForgetCleanTask(const StepName: String);
 var
   Key, Tasks, Cleaned: String;
@@ -543,16 +571,15 @@ begin
   if CurStep = ssDone then
     ForgetCleanTask('ssDone');
   // BEFORE the files go down, so the program never runs once against a
-  // half-cleared profile. /CLEANINSTALL does the same thing unattended, for a
-  // scripted reinstall.
+  // half-cleared profile.
   if CurStep <> ssInstall then
     exit;
   if CleanInstallWanted() then begin
-    Log('Clean install requested: removing the existing FoxSDR data.');
-    if not RemoveUserData() then
-      SuppressibleMsgBox('Some FoxSDR settings could not be removed, most likely because a file is ' +
-                         'still open. The installation will continue with what is left.' + #13#10#13#10 +
-                         DataPathsSentence(), mbInformation, MB_OK, IDOK);
+    Log('Clean install requested with /CLEANINSTALL=1: renaming the existing FoxSDR data out of the way.');
+    if not SetUserDataAside() then
+      SuppressibleMsgBox('Some FoxSDR data could not be moved out of the way, most likely because a file is ' +
+                         'still open. It has been left where it was and nothing was deleted. The installation ' +
+                         'will continue.' + #13#10#13#10 + DataPathsSentence(), mbInformation, MB_OK, IDOK);
   end;
 end;
 

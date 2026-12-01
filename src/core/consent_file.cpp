@@ -34,7 +34,7 @@ std::string dumpLikeSerialize(const json& j) { return j.dump(4, ' ', false, json
 
 const std::vector<std::string>& usageKeys() {
     static const std::vector<std::string> k = {
-        "telemetryEnabled",     "telemetryInstallId",   "telemetryLaunches",    "telemetryCrashes",    "telemetryExitsDied",
+        "telemetryEnabled",     "telemetryChoiceUnread", "telemetryInstallId",   "telemetryLaunches",    "telemetryCrashes",    "telemetryExitsDied",
         "telemetryExitsKilled", "telemetryExitsEnded",  "telemetryExitsUnknown", "telemetryFirstRun",  "telemetryFirstVersion",
         "telemetryPending"};
     return k;
@@ -93,6 +93,7 @@ std::string overlay(const std::string& text, const std::string& path, Role role)
         const std::string memoryId = mine.value("telemetryInstallId", std::string());
         const bool pendingStands = disk.telemetryEnabled && !disk.telemetryInstallId.empty() && disk.telemetryInstallId == memoryId;
         mine["telemetryEnabled"] = disk.telemetryEnabled;
+        mine["telemetryChoiceUnread"] = disk.telemetryChoiceUnread;
         mine["telemetryInstallId"] = disk.telemetryInstallId;
         lay(switchKeys());
         if (!pendingStands) { mine["telemetryPending"] = std::string(); }
@@ -117,11 +118,16 @@ bool mergeKeys(const std::string& path, const std::string& sourceText, const std
     std::lock_guard<std::mutex> lk(ioMutex());
     error.clear();
     std::error_code ec;
-    if (!fs::is_regular_file(fs::u8path(path), ec)) { return ConfigStore::writeFile(path, sourceText, error); }
     AppConfig disk;
-    if (!ConfigStore::load(path, disk, error)) {
+    ConfigStore::LoadReport report;
+    if (!ConfigStore::load(path, disk, error, &report)) {
         error = "the settings file could not be read, so the switch was not written into it: " + error;
         return false;
+    }
+    // Nothing there at all (and no dated copy standing in for it): the document is written whole. A file that is missing beside a copy is merged
+    // into the copy's settings, never replaced by a document of defaults.
+    if (report.recoveredFrom.empty() && fs::status(fs::u8path(path), ec).type() == fs::file_type::not_found) {
+        return ConfigStore::writeFile(path, sourceText, error);
     }
     json base = json::parse(ConfigStore::serialize(disk), nullptr, false);
     const json src = json::parse(sourceText, nullptr, false);

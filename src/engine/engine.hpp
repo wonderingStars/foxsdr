@@ -2086,6 +2086,9 @@ private:
     cascade::core::HeartbeatSender telemetryHeartbeat_;
     bool telemetryEnabled_ = false;
     std::string telemetryInstallId_;
+    // The stored Usage choice could not be read (core/config.hpp telemetryChoiceUnread): the switch is off, nothing is sent, and the save says so
+    // rather than recording an "off" the person did not choose. A click on the switch clears it.
+    bool telemetryChoiceUnread_ = false;
     std::string telemetryFirstRun_;      // see AppConfig::telemetryFirstRun
     std::string telemetryFirstVersion_;
     std::uint64_t telemetryLaunches_ = 0;
@@ -3730,6 +3733,8 @@ public:
     // engine, engine/engine_service.cpp).
     // `configDir`: where config.json lives (the usage record's ledgers and send marker sit beside it); empty = memory only.
     void telemetryStartup(const cascade::core::AppConfig& cfg, const std::string& configDir = std::string());
+    // The settings file was rejected, so telemetryStartup is not run and the stored Usage choice is unknown (0.99.118). Call before the first publishConfig.
+    void telemetryChoiceNotRead();
     // TWO RUNNING COPIES ON ONE PROFILE (0.99.115, brief 83; core/consent_file.hpp, engine_consent.cpp). The service calls this BEFORE telemetryStartup for a run with a settings file:
     // `holder` is whether this copy holds the settings lock. A copy that does not is the SECOND copy: it keeps both data families off for its whole run and never writes the consent fields
     // of the file; a click in it still reaches the file (as a merge) and the copy that holds the lock adopts it. A run without this call (a hermetic one) is as it always was.

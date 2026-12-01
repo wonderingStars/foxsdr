@@ -56,7 +56,7 @@ bool readFields(const std::string& path, Fields& out);
 enum class Role { Holder, Second };
 
 // `text` is the document an ordinary save is about to write (ConfigStore::serialize). Returns it with the disk's consent fields laid over it:
-//   Holder: telemetryEnabled, telemetryInstallId, diagnosticsEnabled, updateCheckEnabled come from the disk; telemetryPending is kept only when the disk says Usage is ON under the
+//   Holder: telemetryEnabled, telemetryChoiceUnread, telemetryInstallId, diagnosticsEnabled, updateCheckEnabled come from the disk; telemetryPending is kept only when the disk says Usage is ON under the
 //           same identifier the document carries, else it is emptied (OFF on disk wins, and a record built under an identifier a click deleted is never written back).
 //   Second: every usageKeys, switchKeys and testerKeys key comes from the disk.
 // A key the disk does not have is left as the document has it. A file that cannot be read leaves the document as it is.

@@ -90,7 +90,7 @@ const std::set<std::string>& engineWritten() {
         // the timed recordings (engine features lane A)
         "schedule",
         // Engine::telemetryJournal and the clean-exit flag
-        "telemetryEnabled", "telemetryInstallId", "telemetryFirstRun", "telemetryFirstVersion", "telemetryLaunches",
+        "telemetryEnabled", "telemetryChoiceUnread", "telemetryInstallId", "telemetryFirstRun", "telemetryFirstVersion", "telemetryLaunches",
         "telemetryCrashes", "telemetryExitsDied", "telemetryExitsKilled", "telemetryExitsEnded",
         "telemetryExitsUnknown", "telemetrySessionStarted", "telemetryCleanExit", "telemetryPending",
     };

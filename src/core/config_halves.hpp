@@ -240,6 +240,7 @@ struct ConfigFieldInfo {
     X(updateChannel,           Interface, false) \
     X(messagesSeen,            Interface, false) \
     X(telemetryEnabled,        Engine,    false) \
+    X(telemetryChoiceUnread,   Engine,    false) \
     X(telemetryInstallId,      Engine,    false) \
     X(telemetryLaunches,       Engine,    false) \
     X(telemetryCrashes,        Engine,    false) \
