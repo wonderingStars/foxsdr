@@ -284,8 +284,10 @@ add_dependencies(test_slint_drive_run foxsdr-slint)
 # A fixture plugins folder for scripts that say pluginsdir=fixture (window gaps 3, wg3-module-page): tests/CMakeLists.txt builds it from the settings
 # fixture plugin, so a fitted module's page is proved inside the gate and never from the user's own folder.
 target_compile_definitions(test_slint_drive_run PRIVATE FOXSDR_DRIVE_FIXTURE_PLUGINS_DIR="${CMAKE_BINARY_DIR}/tests/wg3_plugins")
+# pluginsdir=journey (lane E34): the stand-in decoders of the "Open this plugin" journeys, built by tests/CMakeLists.txt journey_plugins into a folder of their own
+target_compile_definitions(test_slint_drive_run PRIVATE FOXSDR_DRIVE_JOURNEY_PLUGINS_DIR="${CMAKE_BINARY_DIR}/tests/journey_plugins")
 if(NOT CMAKE_VERSION VERSION_LESS 3.0)
-    add_dependencies(test_slint_drive_run wg3_plugins)
+    add_dependencies(test_slint_drive_run wg3_plugins journey_plugins)
 endif()
 # Every gui test here requires the fixture gui_desktop (tests/CMakeLists.txt, "THE DESKTOP GUARD"): none starts on the visible desktop.
 add_test(NAME test_slint_drive_run COMMAND test_slint_drive_run)

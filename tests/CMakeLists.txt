@@ -244,6 +244,42 @@ set_target_properties(fax_picture_fixture PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_faxpicture/$<CONFIG>"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_faxpicture/$<CONFIG>")
 
+# THE "OPEN THIS PLUGIN" JOURNEYS (lane E34): one source built four times (fixtures/open_journey_plugin.cpp: a pager-shaped decoder with a map output and a switch of its own, an
+# aircraft decoder with a map output, a decoder with no map output, a text-only decoder) and, with the fax picture module above for a picture decoder, copied into a plugins folder of
+# their own (journey_plugins/, with its installed.json) that the new window's drive scripts fit with pluginsdir=journey. Nothing is fetched and the user's plugins are never read.
+set(_journey_outputs "")
+set(_journey_deps fax_picture_fixture)
+if(WIN32)
+    set(_journey_tag "abi3-win-x64.dll")
+    set(_journey_installed "installed.json")
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+    set(_journey_tag "abi3-linux-arm64.so")
+    set(_journey_installed "installed-linux-arm64.json")
+else()
+    set(_journey_tag "abi3-linux-x64.so")
+    set(_journey_installed "installed-linux-x64.json")
+endif()
+foreach(_variant pager plane nomap text)
+    string(TOUPPER "${_variant}" _variant_upper)
+    add_library(open_journey_${_variant}_fixture MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/open_journey_plugin.cpp")
+    target_include_directories(open_journey_${_variant}_fixture PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+    target_compile_definitions(open_journey_${_variant}_fixture PRIVATE OPEN_PROBE_${_variant_upper})
+    set_target_properties(open_journey_${_variant}_fixture PROPERTIES
+        PREFIX ""
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_openjourney/$<CONFIG>"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_openjourney/$<CONFIG>")
+    list(APPEND _journey_outputs
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:open_journey_${_variant}_fixture>" "${CMAKE_CURRENT_BINARY_DIR}/journey_plugins/${_variant}-probe-1.0.0-${_journey_tag}")
+    list(APPEND _journey_deps open_journey_${_variant}_fixture)
+endforeach()
+add_custom_target(journey_plugins ALL
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/journey_plugins"
+    ${_journey_outputs}
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:fax_picture_fixture>" "${CMAKE_CURRENT_BINARY_DIR}/journey_plugins/fax-probe-1.0.0-${_journey_tag}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/src/slint/tests/drive/fixtures/journey-plugins/${_journey_installed}" "${CMAKE_CURRENT_BINARY_DIR}/journey_plugins/installed.json"
+    DEPENDS ${_journey_deps}
+    COMMENT "journey_plugins: the fixture plugins folder for the Open-this-plugin journeys")
+
 # A REAL PLUGIN MODULE THAT DECLARES THE WRONG ABI, for test_health_paths: the
 # plugin host loads it as any plugin and refuses it, which is the "abi" word of
 # the anonymous failure count (core/health_events.hpp). Its own directory.

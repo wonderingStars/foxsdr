@@ -1,0 +1,15 @@
+#! frames=1100 view=patch size=1500x932 plugins=nomap-probe pluginsdir=journey config=tour-profile-no-update-check.json patchdoc=journey-nomap.patch FOXSDR_SLINT_PATCH_RUN=1
+# open-journey-nomap (lane E34): a decoder with NO map output wired to a Map. The Map names it and says so, in one line, and offers no key (there is nothing for a key to cure); the
+# decoder node's own Open still opens the plugin's table page over the patch.
+30 state count.patchNodes == 5
++1 state kit.plugins == 1
++1 click "Fit"
++3 click "START"
++60 state patchRunning == 1
++40 state patchface.m0.targets == 0
+state patchface.m0.sentence == "Nomap Probe has no map output."
++1 shot "oj-nomap-1-map.png"
++1 press "Open Nomap Probe"
++20 state pages contains "Nomap Probe table(torn)"
+state patchRunning == 1
++1 shot "oj-nomap-2-page.png"

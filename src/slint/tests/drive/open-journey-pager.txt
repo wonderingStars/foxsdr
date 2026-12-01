@@ -1,0 +1,48 @@
+#! frames=1500 view=patch size=1500x932 plugins=pager-probe pluginsdir=journey config=tour-profile-no-update-check.json patchdoc=journey-pager.patch FOXSDR_SLINT_PATCH_RUN=1
+# open-journey-pager (lane E34): the owner's journey of 1 Dec 2026, from a RUNNING patch with a decoder wired to a Map to the plugin's own switch, in TWO clicks each way.
+# THE PROGRAM BEFORE: the Map said "no targets", the decoder's side panel had no keys, and the switch sat on a tab ("Pager Probe settings") reached from the DECODE column - five clicks that
+# retuned the radio to the plugin's preset and stopped the patch (tests/drive: lane E34's report, section 2). A pager probe stands in for the pager plugin: it decodes lines all the time,
+# registers the switch "Show pager positions" as a command AND as a key row of its table, a row-only command, and a preset at 153.35 MHz that a window which retunes on Open would move.
+30 state count.patchNodes == 5
++1 state kit.plugins == 1
++1 click "Fit"
++3 click "START"
++60 state patchRunning == 1
++40 state tunedHz == 100300000
++60 state patchface.m0.targets == 0
+# (the key is called "Open Pager Probe" on the decoder node (#1), on the Map (#2) and in the side panel (#3))
+# THE MAP SAYS WHY, with a key that goes to the plugin: it names the plugin, says it has a map output, says how many lines it has decoded
+state patchface.m0.sentence contains "Pager Probe has a map output but has given no position ("
+state patchface.m0.sentence contains " lines decoded)."
+expect "Open Pager Probe"#2 enabled equals "true"
++1 shot "oj-1-map-says-why.png"
+# WAY 1, CLICK 1: the Map's own key. The plugin's page opens as a window OVER the patch: the patch is still running, nothing is retuned, the radio is not touched
++1 press "Open Pager Probe"#2
++20 state pages contains "Pager Probe settings(torn)"
+state patchRunning == 1
+state tunedHz == 100300000
+state patchface.m0.targets == 0
++1 shot "oj-2-page-over-the-patch.png"
+# WAY 1, CLICK 2: the switch, on the page
++1 press "Show pager positions"
++60 state patchface.m0.targets == 1
+state patchface.m0.sentence == "Pager Probe: 1"
+state patchRunning == 1
+state tunedHz == 100300000
++1 shot "oj-3-marker-on-the-map.png"
+# the page's own key puts it back (the row's words change with the plugin's state)
++1 press "Hide pager positions"
++60 state patchface.m0.targets == 0
+state patchface.m0.sentence contains "has given no position"
+# WAY 2, CLICK 1: select the decoder node: its side panel lists the plugin's own keys (the row-only command is not one of them) under Open
++1 press "DECODER"
++10 expect "Open Pager Probe"#3 enabled equals "true"
++1 shot "oj-4-decoder-side-panel.png"
+# WAY 2, CLICK 2: the plugin's own key, pressed from the patch (a KEY in the side panel: the page's row of the same words is only text, and has no "enabled")
++1 expect "Show pager positions" enabled equals "true"
++1 press "Show pager positions"
++60 state patchface.m0.targets == 1
+state patchRunning == 1
+state tunedHz == 100300000
++1 shot "oj-5-switched-from-the-side-panel.png"
++1 dump
