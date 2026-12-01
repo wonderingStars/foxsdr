@@ -4135,6 +4135,10 @@ next start would, then `TerminateProcess`es it: the file must still say `false`.
 A control run lets the same stall finish and requires `true`, so a change that
 simply stopped writing the marker fails as well.
 
+The marker is also written, at the same moment, on the run's own record beside the settings file,
+so a last save the disk does not take in time cannot lose it (see *The run's own record*, under *How
+the next start sorts an unclean exit*).
+
 The marker still precedes the GL and GLFW teardown, deliberately, and **a death
 in step 5 still counts as a clean exit**: the code says so in as many words and
 leaves it to the watchdog, stopped last as ever, to cover that stretch. (The
@@ -4892,8 +4896,52 @@ Which reports are the previous session's: those written between its start - the 
 journals it as `telemetrySessionStarted` in `config.json` - and this session's start (and five
 seconds' slack). An older build wrote no start, so its run is `unknown`. A report and a start are
 stamped in whole seconds, so a death and a restart inside **the same second** cannot be told
-apart; the sentinel's own report can also land a moment after a very fast restart. Both read as
-`unknown` or as the neighbouring session's ending, and are not corrected.
+apart and read as `unknown` or as the neighbouring session's ending. The sentinel's own report
+can also land a moment after a very fast restart: since the build that added the run's record
+(below), a first look that finds nothing is **taken once more five seconds later**
+(`kExitRecheckAfter`); a run quit before then keeps the first look's answer.
+
+#### The run's own record, and why an unknown exit is unknown
+
+**The fault it fixes.** The settings file's clean-exit marker reaches the disk only through the
+teardown's **last** save, which is queued behind the final-state save, and the two share one bound
+(`ConfigWriter::kSaveBound`, 1500 ms). A disk, an antivirus or a cloud-sync folder that held
+`config.json` longer lost the marker; the process then ended with code 0, the sentinel judged that
+clean and wrote nothing, and the next start counted a run its person had closed as `unknown`.
+
+**The record.** `config.json.run` beside the settings (`src/core/run_mark.hpp`): short lines, each
+carrying the run's start, appended and never rewritten, each write waited for at most 250 ms.
+`quit-asked` when a window's frame loop ends (or at the head of `EngineService::stop`); `clean` at
+the same moment as the settings' own marker - **after** the plugins are released, and no earlier;
+`save-bound` when the last settings save was abandoned; `quit-bound` when the quit's own limit ended
+the process; `session-ending` from `WM_ENDSESSION` (both windows). A start that finds the marker
+false and the record `clean` for that run's start treats the run as clean. **Nothing here makes a
+crash, a kill or a freeze before the clean mark look clean**; the record is not written earlier on
+purpose, because with Diagnostics off a fault later in the teardown would then go unseen.
+
+**A second copy** (one without the settings lock - a window started while another is still
+quitting is one) writes neither the record nor the marker and the run's start in `config.json`:
+its first save used to say "not ended" over the holder's "ended".
+
+**The quit is bounded in both windows.** Each host arms `ShutdownGuard` as its frame loop ends, and
+it stands down only when the engine's service has been destroyed (the destructors are part of the
+quit: on a busy disk one real run sat 21 s there, behind a save the disk had not taken). A quit that
+has not finished within `HangWatchdog::kShutdownThresholdMs` plus 5 s ends the process with exit
+code 3, after writing `quit-bound`. Before, the new window had no watchdog over its quit,
+and neither window ended one that would not finish. With Diagnostics on, the freeze report such a
+quit leaves makes the next start count it `died`, as any unrecovered freeze.
+
+**Why `unknown` is unknown.** Each `unknown` exit counted from this build is also in exactly one of
+eight lifetime counters (`telemetryExitsWhy` in `config.json`, sent as `exits_why_<id>`):
+`diag_off`, `old_build`, `no_evidence`, `unreadable`, `unclear_report`, `quit_unfinished` (the
+record says the quit had begun, and not that it finished), `quit_bound`, and `unread` (not looked at
+yet, or the run ended first). Over a verdict that is still unknown the record is read in this order:
+where the reports were read and said nothing and the record says `session-ending`, the exit is
+**`ended`** (Windows may end the sentinel before it writes); else `quit_bound`; else
+`quit_unfinished`; else the rule's own reason. With Diagnostics off the **class** never comes from
+the record. Held by `tests/test_exit_cause.cpp`, `tests/test_run_exit_cases.cpp` (one real service
+run a case, and the real headless program for the quit limit and a kill) and
+`tests/test_quit_record_windows.cpp` (both real windows).
 
 The count and the class move together at every instant: the unclean exit is counted as `unknown`
 at start-up, in the same breath as `crashes`, and the evidence - the report listing
