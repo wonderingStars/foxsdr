@@ -1,11 +1,11 @@
-#! frames=500 bank=1 plugins=all open=module:adsb-decoder-1.9.1-abi3-win-x64.dll size=1600x2600
+#! frames=500 bank=1 plugins=adsb-decoder@1.14.0 open=module:adsb-decoder-1.14.0-abi3-win-x64.dll size=1600x2600
 # plugin-adsb-decoder: ADS-B Aircraft Decoder (tick rows 480-498), docs 6.49 round three.
 # Caps: I/Q decoder + track source + host client (GRANT RECEIVER CONTROL key) + presets + locator.
 # START itself opens the map page (round two): the pages read-back right after START is the assertion for it. The bank row
 # "ADS-B map" (#1, the bank row) is a toggle: one click closes the open page, a second opens it again. The one preset key is
 # on the Decoders drawer (round two dump of the STDC run): "ADS-B  1090 MHz". START already applies that preset (auto preset), so
 # the press cannot prove a change of centre: the read-back holds the same value. No signal: no aircraft, no decode line.
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "ADS-B"
 state decodersRunning == 0
 +1 click "START"

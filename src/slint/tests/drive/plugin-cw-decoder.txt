@@ -1,8 +1,8 @@
-#! frames=500 bank=1 plugins=all open=module:cw-decoder-1.1.0-abi3-win-x64.dll size=1600x1600
+#! frames=500 bank=1 plugins=cw-decoder@1.3.0 open=module:cw-decoder-1.3.0-abi3-win-x64.dll size=1600x1600
 # plugin-cw-decoder: Morse (CW) Decoder (tick rows 669-677): the module page, START / STOP, Keep running, "< FITTED", then the
 # Decoder output page where the six presets are keys of the PresetBar.
 # No signal: asserted by state, not by decoded text. The preset frequencies are the labels'.
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "Morse (CW)"
 state pages contains "Morse (CW)"
 +1 expect "START" label equals "START"

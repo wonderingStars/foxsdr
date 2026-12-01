@@ -1,0 +1,4 @@
+#! frames=200 plugins=e30-no-such-module@9.9.9
+# THE RULE'S OWN PROOF (lane E30, drive_modules.hpp): a script whose declared module the named source does not hold is NOT RUN - never a pass, never a failure -
+# and the program is not started. Not under the glob of the drive scripts (it must never be "passed").
+10 dump

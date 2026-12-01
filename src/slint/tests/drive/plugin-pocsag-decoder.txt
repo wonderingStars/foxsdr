@@ -1,8 +1,8 @@
-#! frames=540 bank=1 plugins=all open=module:pocsag-decoder-1.0.5-abi3-win-x64.dll size=1600x1800
+#! frames=540 bank=1 plugins=pocsag-decoder@1.3.0 open=module:pocsag-decoder-1.3.0-abi3-win-x64.dll size=1600x1800
 # plugin-pocsag-decoder: the POCSAG Pager Decoder (tick rows 829-849): its module page (START, Keep running, GRANT RECEIVER CONTROL,
 # < FITTED), the "POCSAG settings" panel page, the six preset keys and the three setting checkboxes.
 # No signal is fed: only STATE changes are asserted (the run word, the grant, the open pages, the tuned frequency, the settings echo).
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "POCSAG"
 state list.pluginSettings.names contains "Numeric messages"
 +2 expect "START" enabled equals "true"

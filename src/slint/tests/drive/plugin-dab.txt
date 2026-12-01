@@ -1,11 +1,11 @@
-#! frames=500 bank=1 plugins=all open=module:dab-0.5.0-abi3-win-x64.dll size=1600x1600
+#! frames=500 bank=1 plugins=dab@0.7.2 open=module:dab-0.7.2-abi3-win-x64.dll size=1600x1600
 # plugin-dab: DAB / DAB+ Radio (tick rows 711-731): the module page (START / STOP, GRANT, Keep running, the two plate keys), the
 # picture page "DAB / DAB+ Radio image" with its "Plugin settings" fold (Service number, Station name, DAB+ decoder (ffmpeg) - labels from
 # the DLL's strings) and the ensemble panel "DAB ensemble". An I/Q decoder does not count in decodersRunning: the STOP key is the proof.
 # The two dumps are KEPT (still needed: the sixteen preset keys' labels and where they live).
 # START itself opens the plugin's windows: the pages read-back right after START is the assertion for the image and ensemble pages; its tab is then
 # SELECTED with click "<page>"#2 (#1 is the DECODE bank row, a toggle that would close it) - no row click is used.
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "DAB / DAB+ Radio"
 state pages contains "DAB / DAB+ Radio"
 +1 expect "START" label equals "START"
@@ -22,7 +22,7 @@ state pages contains "DAB / DAB+ Radio"
 +1 click "GRANT RECEIVER CONTROL"
 +15 expect "REVOKE RECEIVER CONTROL" enabled equals "true"
 +1 state list.pluginSettings.names contains "Service number"
-+1 state list.pluginCommands.details contains "dab-0.5.0"
++1 state list.pluginCommands.details contains "dab-0.7.2"
 +1 click "NEXT STATION"
 +3 click "PREVIOUS STATION"
 +5 state running == 1

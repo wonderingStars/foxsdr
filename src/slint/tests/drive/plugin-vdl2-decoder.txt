@@ -1,11 +1,11 @@
-#! frames=500 bank=1 plugins=all open=module:vdl2-decoder-0.1.0-abi3-win-x64.dll size=1600x2600
+#! frames=500 bank=1 plugins=vdl2-decoder@0.3.1 open=module:vdl2-decoder-0.3.1-abi3-win-x64.dll size=1600x2600
 # plugin-vdl2-decoder: VDL Mode 2 (tick rows 537-558), docs 6.49 round three.
 # Caps: I/Q decoder + track source + instrument + presets. START itself opens the map page and the printer page (round two): the
 # pages read-back after START asserts both. The bank rows "VDL2 printer" and "VDL Mode 2 (EXPERIMENTAL) map" (#1, the bank rows)
 # are toggles: each closed (pages line read back), then opened again. The 11 presets are DEVICE-CENTRE presets (read-back centreHz)
 # on the Decoders drawer (labels from the round-two STDC dump). The first (CSC 136.975) is the auto preset START applies, so it
 # is pressed LAST.
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "VDL Mode 2"
 state decodersRunning == 0
 +1 click "START"

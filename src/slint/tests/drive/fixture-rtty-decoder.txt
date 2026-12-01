@@ -1,4 +1,4 @@
-#! frames=700 bank=1 plugins=rtty-decoder open=module:rtty-decoder-1.2.0-abi3-win-x64.dll iqfile=rtty-decoder.wav centre=14080000 mode=LSB bandwidth=3000 size=1600x1600
+#! frames=700 bank=1 plugins=rtty-decoder@1.3.0 open=module:rtty-decoder-1.3.0-abi3-win-x64.dll iqfile=rtty-decoder.wav centre=14080000 mode=LSB bandwidth=3000 size=1600x1600
 # fixture-rtty-decoder (docs 6.50): "FOXSDR FIXTURE 1" in 45.45 Bd / 170 Hz Baudot RTTY, FSK on the lower sideband, played through the receiver.
 120 state kit.plugins == 1
 state deviceName contains rtty-decoder

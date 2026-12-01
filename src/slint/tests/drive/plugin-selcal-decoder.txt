@@ -1,4 +1,4 @@
-#! frames=500 bank=1 plugins=selcal-decoder open=module:selcal-decoder-1.0.0-abi3-win-x64.dll size=1600x2600
+#! frames=500 bank=1 plugins=selcal-decoder@1.1.1 open=module:selcal-decoder-1.1.1-abi3-win-x64.dll size=1600x2600
 # plugin-selcal-decoder: SELCAL Decoder (tick rows 573-584), docs 6.49 round three.
 # Caps: audio decoder + presets only: NO instrument, panel, picture or map row. Its ten preset keys (USB 2.7 kHz, tunedHz is the
 # read-back) are on the Decoder output page, whose tab is in the tab row (round-one dump). The labels are the ones that page listed

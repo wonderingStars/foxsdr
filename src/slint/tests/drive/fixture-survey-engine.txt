@@ -1,4 +1,4 @@
-#! frames=520 bank=1 plugins=survey-engine open=module:survey-engine-0.1.1-abi3-win-x64.dll iqfile=tones3.wav centre=145000000 mode=RAW bandwidth=480000 FOXSDR_SURVEY_DIR=C:\Users\steve\foxsdr-wt\engine-stage4\src\slint\tests\drive\fixtures\survey-engine-profile size=1600x1600
+#! frames=520 bank=1 plugins=survey-engine@0.2.2 open=module:survey-engine-0.2.2-abi3-win-x64.dll iqfile=tones3.wav centre=145000000 mode=RAW bandwidth=480000 FOXSDR_SURVEY_DIR=C:\Users\steve\foxsdr-wt\engine-stage4\src\slint\tests\drive\fixtures\survey-engine-profile size=1600x1600
 # fixture-survey-engine (docs 6.50): the three carriers of tones3.wav (-150 kHz, +50 kHz, +200 kHz from 145 MHz) over a faint noise floor.
 # The plugin keeps its configuration, survey.csv and labels in FOXSDR_SURVEY_DIR (its own override of %LOCALAPPDATA%\foxsdr\surveyengine):
 # fixtures/survey-engine-profile holds a survey.cfg with dwell_seconds = 2 (the default 20 s of wall clock would take 600 of the script's ticks) and sweep = no (the receiver stays on 145 MHz; stepping the band needs the plugin's tune grant, which was

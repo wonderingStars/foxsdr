@@ -1,4 +1,4 @@
-#! frames=500 bank=1 plugins=all open=module:navtex-dsc-decoder-1.0.0-abi3-win-x64.dll size=1600x1600
+#! frames=500 bank=1 plugins=navtex-dsc-decoder@1.2.0 open=module:navtex-dsc-decoder-1.2.0-abi3-win-x64.dll size=1600x1600
 # plugin-navtex-dsc-decoder: NAVTEX & DSC (marine) (tick rows 632-656), docs 6.49 round three.
 # Caps: audio decoder + track source + instrument + presets. START itself opens the map page and the printer page (round two): the
 # pages read-back after START asserts both. The bank rows "NAVTEX & DSC printer" and "NAVTEX & DSC map" (#1, the bank rows) are
@@ -6,7 +6,7 @@
 # presets (absolute, tunedHz; HF ones tune the USB dial 1.7 kHz below the carrier in the label, 518 kHz -> 516300 Hz) are looked for
 # on it, with the labels of the STDC run's Decoder output dump. One dump of that page is kept to confirm where the keys are (they
 # are not yet seen on the instrument page). The first preset (518 kHz) is the auto preset START applies, so it is pressed LAST.
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "NAVTEX"
 state decodersRunning == 0
 +1 click "START"

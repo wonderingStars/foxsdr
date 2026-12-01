@@ -1,4 +1,4 @@
-#! frames=400 bank=1 plugins=adsb-decoder open=antenna iqfile=adsb-decoder.wav centre=1090000000 mode=RAW bandwidth=2400000 size=1280x720
+#! frames=400 bank=1 plugins=adsb-decoder@1.14.0 open=antenna iqfile=adsb-decoder.wav centre=1090000000 mode=RAW bandwidth=2400000 size=1280x720
 # mapj-antenna (row Q7a): the antenna calculators; typed values are read back as the numbers they give.
 120 state kit.plugins == 1
 +10 state mapj.antennaRows >= 10

@@ -1,4 +1,4 @@
-#! frames=900 size=1400x1000 plugins=sid-monitor open=module:sid-monitor-0.1.1-abi3-win-x64.dll config=setup-walkthrough-profile.json platform=windows
+#! frames=900 size=1400x1000 plugins=sid-monitor@0.1.1 open=module:sid-monitor-0.1.1-abi3-win-x64.dll config=setup-walkthrough-profile.json platform=windows
 # setup-walkthrough-settings (docs/setup-walkthrough.md section 4): a SETTINGS guide, end to end through the real window and engine, with the PUBLISHED SID monitor
 # module (SKIP when the plugin folder does not hold it). The check FAILS on an untouched plugin and names what is missing; what is typed and ticked in the
 # walkthrough is saved through the engine into the plugin's own settings; the check then PASSES.

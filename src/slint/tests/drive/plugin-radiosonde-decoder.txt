@@ -1,9 +1,9 @@
-#! frames=500 bank=1 plugins=all open=module:radiosonde-decoder-0.1.0-abi3-win-x64.dll size=1600x1600
+#! frames=500 bank=1 plugins=radiosonde-decoder@0.3.4 open=module:radiosonde-decoder-0.3.4-abi3-win-x64.dll size=1600x1600
 # plugin-radiosonde-decoder: Radiosondes (radiosonde-decoder 0.1.0, EXPERIMENTAL, tick rows 1112-1120; an IQ DECODER + TRACK SOURCE), docs 6.49 round two.
 # Idle page: IDLE lamp, START, Keep running, < FITTED (no grant key). START is read back from the engine (decodersRunning) and from the page's
 # key turning into STOP. Windows: the plugin's map page ("Radiosondes (EXPERIMENTAL) map" row of the DECODE bank, which exists once the tracker
 # runs; the balloon markers and trails need a signal: the fixture run, 6.49 phase B) with the preset keys Preset 1-3 (rows 1118-1120). 
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "Radiosondes (EXPERIMENTAL)"
 +1 expect "START" enabled equals "true"
 +1 expect "Keep running" checked equals "false"

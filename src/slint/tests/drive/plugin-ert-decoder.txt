@@ -1,10 +1,10 @@
-#! frames=380 bank=1 plugins=all open=module:ert-decoder-1.0.0-abi3-win-x64.dll size=1600x1800
+#! frames=380 bank=1 plugins=ert-decoder@1.0.0 open=module:ert-decoder-1.0.0-abi3-win-x64.dll size=1600x1800
 # plugin-ert-decoder: the ERT Utility Meter Decoder (tick rows 868-882): its module page (START, Keep running, < FITTED), the "ERT meters"
 # instrument window (the MeterFace) and the two preset keys. The module page shows no grant keys (the plugin asks for none).
 # No signal is fed: only STATE changes are asserted (the run word, the open pages, the tuned frequency).
 # An I/Q decoder: START is read back through the STOP key and decodersRunning, which passed in the first run.
 # START itself retunes the receiver to the first preset (912.600 MHz), so the keys are clicked 2 then 1: every read-back is a change.
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "ERT"
 +2 expect "START" enabled equals "true"
 +1 click "START"

@@ -1,7 +1,7 @@
-#! frames=500 bank=1 plugins=all open=module:eas-decoder-1.0.0-abi3-win-x64.dll size=1600x1600
+#! frames=500 bank=1 plugins=eas-decoder@1.1.0 open=module:eas-decoder-1.1.0-abi3-win-x64.dll size=1600x1600
 # plugin-eas-decoder: EAS / SAME Alert Decoder (tick rows 737-741): the module page, START / STOP, Keep running, "< FITTED", then the
 # seven NOAA Weather Radio presets on the Decoder output page. No signal: no alert block, tone or end-of-message line.
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "EAS / SAME"
 state pages contains "EAS / SAME"
 +1 expect "START" label equals "START"

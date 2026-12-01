@@ -2963,7 +2963,7 @@ NOT DRIVABLE by reason: readout 827, other 265, needs a signal (no fixture) 120,
 | 1890 | PRESETS | button | DRIVEN+ASSERTED | patch-band | click PRESETS twice; state pages contains "PATCH PRESETS" after the first |
 | 1891 | Run readout | readout | NOT DRIVABLE | - | a readout, not a control |
 | 1892 | Part keys (7) | button | DRIVEN+ASSERTED | patch-band | click Channel, Demod, Spectrum, Speaker, Text out, Map, Radio; state count.patchNodes 2..8 after each |
-| 1893 | Decoders row | readout + buttons | DRIVEN+ASSERTED | patch-decoders.txt | plugins=all: expect "More decoders" (the fold key under the two rows the row is capped at, docs 6.52); click it, expect "Fewer decoders"; click, expect "More decoders" |
+| 1893 | Decoders row | readout + buttons | DRIVEN+ASSERTED | patch-decoders.txt | 41 modules declared (and patch-decoders-many.txt, the whole catalogue): expect "More decoders" (the fold key under the two rows the row is capped at, docs 6.52); click it, expect "Fewer decoders"; click, expect "More decoders" |
 | 1894 | No-decoder note | readout | NOT DRIVABLE | - | a readout, not a control |
 | 1895 | Blueprints | dropdown/combo (tall) | NOT DRIVABLE | - | no Blueprints key in the testing API's element tree (the dump lists none) |
 | 1896 | Blueprint note | readout | NOT DRIVABLE | - | a readout, not a control |

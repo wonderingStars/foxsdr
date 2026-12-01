@@ -1,4 +1,4 @@
-#! frames=1500 bank=1 sections=2:1 plugins=adsb-decoder open=module:adsb-decoder-1.9.1-abi3-win-x64.dll iqfile=adsb-decoder.wav centre=1090000000 mode=RAW bandwidth=2400000 size=1600x1600 FOXSDR_SLINT_TEST_FILTER=1
+#! frames=1500 bank=1 sections=2:1 plugins=adsb-decoder@1.14.0 open=module:adsb-decoder-1.14.0-abi3-win-x64.dll iqfile=adsb-decoder.wav centre=1090000000 mode=RAW bandwidth=2400000 size=1600x1600 FOXSDR_SLINT_TEST_FILTER=1
 # mapj-replay-filter (rows M3, the aircraft filter and the unit choice): the replay's transport, the filter's conditions and the unit key, read back as state mapj.*.
 120 state kit.plugins == 1
 +1 click "START"

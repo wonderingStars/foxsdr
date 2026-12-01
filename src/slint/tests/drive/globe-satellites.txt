@@ -1,4 +1,4 @@
-#! frames=700 bank=1 plugins=satellites open=module:satellites-1.1.2-abi3-win-x64.dll size=1600x1000
+#! frames=700 bank=1 plugins=satellites@1.4.0 open=module:satellites-1.4.0-abi3-win-x64.dll size=1600x1000
 # globe-satellites: THE SATELLITE TRACKING GLOBE (docs 6.65): the Satellites map page offers VIEW FLAT MAP / 3D GLOBE. The globe draws the satellites the plugin publishes (at their altitude,
 # true to scale up to 1 600 km, held there above it, coloured by orbit class), the ground tracks it predicts, the selected satellite's footprint, the receiver and the line to it, with the
 # night side shaded for the clock. The time scrubber and the pass timeline need predictions the plugin does not publish (docs 6.65 lists what they would need). The satellites deck

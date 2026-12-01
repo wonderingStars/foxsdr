@@ -1,8 +1,8 @@
-#! frames=300 bank=1 plugins=all open=module:example-decoder-2.0.0-abi3-win-x64.dll size=1600x1800
+#! frames=300 bank=1 plugins=example-decoder@2.0.0 open=module:example-decoder-2.0.0-abi3-win-x64.dll size=1600x1800
 # plugin-example-decoder: the Example RMS Reporter (tick rows 904-905): its module page (START, Keep running, < FITTED) and its row in the
 # DECODE bank's Decoders drawer. The plugin has no window, no preset and no setting, so the module page and the drawer entry are all it has.
 # No signal is fed: only STATE changes are asserted (the run word, the decoder list, the open pages).
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "Example RMS Reporter"
 +2 expect "START" enabled equals "true"
 +1 click "START"

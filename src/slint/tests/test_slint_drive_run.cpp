@@ -8,12 +8,14 @@
 //                 names the run (frames=, bank=, sections=, view=, open=, store= and any FOXSDR_* variable), the window plays it, and
 //                 the run must say every step ran and none failed.
 //
+// WHAT A SCRIPT NEEDS (drive_modules.hpp; docs/slint-drive-tests.md): its plugin modules, each with its version, are declared in its header
+// (plugins=<id>@<x.y.z>) and its window size in size=<w>x<h>. The runner provides exactly those or the run is NOT RUN with the reason.
+//
 // Isolated like every test that starts the application (tests/test_bookmark_tick_app.cpp): APPDATA and the rest point into a scratch folder
 // with this process's id in its name, CASCADE_CONFIG_TEST names the run's settings file, every network endpoint is a dead port. Runs on the
 // hidden desktop under the gui label (it opens a window).
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include <array>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -35,6 +37,7 @@
 #include <unistd.h>
 #endif
 
+#include "drive_modules.hpp"
 #include "test_check.hpp"
 
 namespace fs = std::filesystem;
@@ -88,28 +91,27 @@ std::string readFile(const fs::path& p) {
     return ss.str();
 }
 
-// The module files a script names that the plugin folder holds at another version, as the run found them: "<id>-<old version>-abi3-win-x64.dll" -> the folder's file, and "<id>-<old version>" -> "<id>-<new version>".
-// The text fixtures a run reads (the patch document, a settings seed, a seeded file) name modules the same way and are given the same renames.
-std::vector<std::pair<std::string, std::string>> g_moduleRenames;
-
-std::string applyModuleRenames(std::string text) {
-    for (const auto& [from, to] : g_moduleRenames) {
-        for (std::size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) { text.replace(at, from.size(), to); }
-    }
+// The scripts, and the text fixtures a run reads (the patch document, a settings seed, a seeded file), write a module file with the Windows tail; elsewhere
+// it is read with this platform's own (drive_modules::platformTail). The id and the version are never changed.
+std::string toPlatformModuleNames(std::string text) {
+    const std::string windows = "-abi3-win-x64.dll", here = drive_modules::platformTail();
+    if (here == windows) { return text; }
+    for (std::size_t at = text.find(windows); at != std::string::npos; at = text.find(windows, at + here.size())) { text.replace(at, windows.size(), here); }
     return text;
 }
 
 // The "#!" header lines of a script: key=value tokens. Known keys name the run; an upper-case key is an environment variable.
 struct Header {
     int frames = 240;
-    std::string plugins;   // "all", or a comma list of plugin ids (file-name prefixes), to fit from the user's plugin folder
+    std::vector<drive_modules::Module> modules;   // plugins=<id>@<x.y.z>[,...]: exactly these are fitted (drive_modules.hpp)
+    std::string declarationError;                 // a plugins= value that is not a declaration
     std::string iqfile;    // an I/Q WAV played as the receiver's source instead of the generator (docs 6.50: the fixture runs); a relative path is under tests/drive/fixtures
     std::string centre;    // the source's centre frequency in Hz (the tune at start), with iqfile
     std::string mode;      // the demodulation mode at start (NFM WFM AM DSB USB CW LSB RAW), with iqfile
     std::string bandwidth; // the passband in Hz at start, with iqfile
     std::string config;    // a JSON file used as the run's settings seed instead of the generator profile (docs 6.51: a real radio's profile); relative = under tests/drive/fixtures
     bool windowsOnly = false;   // platform=windows (see parseHeader)
-    bool fixturePlugins = false;   // pluginsdir=fixture: the plugins come from FOXSDR_DRIVE_FIXTURE_PLUGINS_DIR (built by the tests' CMake), never the user's folder
+    bool fixturePlugins = false;   // pluginsdir=fixture: the plugins come from FOXSDR_DRIVE_FIXTURE_PLUGINS_DIR (built by the tests' CMake), not the named source
     bool userRadios = false;  // radios=user: the user's own SoapySDR vendor modules stay reachable (docs 6.51) - a hardware run on a real radio
     bool updateCheck = false; // updatecheck=on: the generator profile's "Check for updates at startup" tick is ON (it is off otherwise: a bounded run asks nobody)
     std::vector<std::string> logContains;   // logcontains=<text, underscores for spaces>: the run's diagnostic log must hold the text afterwards (docs 6.63: "a refused open reaches the log")
@@ -121,33 +123,16 @@ struct Header {
     std::map<std::string, std::string> env;
 };
 
-// THE FOLDER A `plugins=` RUN COPIES ITS MODULES FROM (docs 6.49), and the one the module count is read from: the fixture folder the build made for pluginsdir=fixture, else
-// FOXSDR_DRIVE_PLUGINS_DIR, else the user's own folder (%LOCALAPPDATA%\FoxSDR\plugins). ONE RULE for the copy below and for the count (Windows and Linux alike).
+// THE NAMED SOURCE OF A RUN'S MODULES (drive_modules.hpp): the folder the build made for pluginsdir=fixture, else FOXSDR_DRIVE_PLUGINS_DIR, else NONE. The modules
+// installed on this machine are never a source: what a script sees must not depend on them.
 fs::path pluginsSourceFolder(bool fixturePlugins) {
 #ifdef FOXSDR_DRIVE_FIXTURE_PLUGINS_DIR
-    if (fixturePlugins) { return fs::path(FOXSDR_DRIVE_FIXTURE_PLUGINS_DIR); }   // the folder the build made (tests/CMakeLists.txt wg3_plugins), never the user's
+    if (fixturePlugins) { return fs::path(FOXSDR_DRIVE_FIXTURE_PLUGINS_DIR); }   // the folder the build made (tests/CMakeLists.txt wg3_plugins)
 #else
-    (void)fixturePlugins;
+    if (fixturePlugins) { return fs::path(); }
 #endif
     if (const char* o = std::getenv("FOXSDR_DRIVE_PLUGINS_DIR"); o != nullptr && *o != '\0') { return fs::path(o); }
-    if (const char* la = std::getenv("LOCALAPPDATA"); la != nullptr && *la != '\0') { return fs::path(la) / "FoxSDR" / "plugins"; }
     return fs::path();
-}
-
-// The module files of a plugin folder, the very ones the copy takes: .dll on Windows, .so elsewhere.
-int countPluginModules(const fs::path& folder) {
-#if defined(_WIN32)
-    const std::string ext = ".dll";
-#else
-    const std::string ext = ".so";
-#endif
-    int modules = 0;
-    std::error_code ec;
-    for (const auto& e : fs::directory_iterator(folder, ec)) {
-        const std::string n = e.path().filename().string();
-        if (n.size() > ext.size() && n.compare(n.size() - ext.size(), ext.size(), ext) == 0) { ++modules; }
-    }
-    return modules;
 }
 
 Header parseHeader(const std::string& script) {
@@ -172,7 +157,10 @@ Header parseHeader(const std::string& script) {
             else if (key == "size") { h.env["FOXSDR_SLINT_SIZE"] = value; }   // <w>x<h>: a taller window for a tall section body
             else if (key == "platform") { h.windowsOnly = (value == "windows"); }   // platform=windows: a script about a Windows-only feature (the SDRplay service restart behind a UAC prompt): off Windows it is a SKIP that says so
             else if (key == "pluginsdir") { h.fixturePlugins = (value == "fixture"); }   // window gaps 3: the plugins come from the folder the build made beside the tests
-            else if (key == "plugins") { h.plugins = value; }                 // all | <id>,<id>...: the plugins fitted for this run (docs 6.49)
+            else if (key == "plugins") {                                      // <id>@<x.y.z>[,...]: the modules this run needs; the line may be repeated
+                const std::string bad = drive_modules::parseDeclaration(value, h.modules);
+                if (!bad.empty() && h.declarationError.empty()) { h.declarationError = bad; }
+            }
             else if (key == "iqfile") { h.iqfile = value; }                   // the I/Q WAV source (docs 6.50)
             else if (key == "centre") { h.centre = value; }
             else if (key == "mode") { h.mode = value; }
@@ -275,123 +263,7 @@ int main(int argc, char** argv) {
         for (std::size_t at = script.find("C:/"); at != std::string::npos; at = script.find("C:/", at + driveRoot.size())) { script.replace(at, 3, driveRoot); }
     }
 #endif
-    // THE PLUGIN MODULES, ON EVERY PLATFORM (docs/multi-radio-records/linux-local.md section 11; Windows too since 2026-11-23). The scripts were written on 2026-11-09 against the modules of the owner's folder as they
-    // were then, "<id>-<version>-abi3-win-x64.dll": 82 of the 83 scripts that failed on 2026-11-23 named a version the folder no longer holds (the owner's plugins moved on: acars-decoder 1.0.0 to 1.1.2, adsb-decoder
-    // 1.9.1 to 1.13.0, ...), so `open=module:<file>` named a module page that cannot open and the page's START / STOP keys never existed. A plugin's version is the plugin's, not the window's, so each module name of the
-    // script, header and steps alike, is replaced by the module of that id in the folder when the named file is not there (the highest version if the folder holds more than one): the same plugin is fitted, opened and read
-    // back. A Linux build has "<id>-<version>-abi3-linux-<arch>.so" in the folder FOXSDR_DRIVE_PLUGINS_DIR names. A script that drives plugin modules with no plugin folder, or that names a module of an id the folder does
-    // not hold at all (a plugin the catalogue no longer carries, or one that is not installed), is a SKIP that says which, never a red for a file the machine does not have (the plugin binaries are built from a separate
-    // repository). The scripts that say pluginsdir=fixture take their module from the folder the build itself made (tests/CMakeLists.txt wg3_plugins, named for this platform there), and are mapped to it the same way.
-    if (script.find("-abi3-win-x64.dll") != std::string::npos || script.find("plugins=all") != std::string::npos) {
-        const bool fixtureScript = script.find("pluginsdir=fixture") != std::string::npos;
-        const fs::path pdFolder = pluginsSourceFolder(fixtureScript);
-        std::error_code pdEc;
-        if (pdFolder.empty() || !fs::is_directory(pdFolder, pdEc)) {
-            ++g_checksSkipped;
-            std::printf("SKIP (plugin folder): %s drives plugin modules and this machine has no plugin folder%s (set FOXSDR_DRIVE_PLUGINS_DIR to a folder of this platform's plugin modules)\n", tag.c_str(),
-                        pdFolder.empty() ? "" : (" at " + pdFolder.string()).c_str());
-            return testSummary("test_slint_drive_run");
-        }
-#if defined(_WIN32)
-        const std::string suffix = "-abi3-win-x64.dll";
-#elif defined(__aarch64__)
-        const std::string suffix = "-abi3-linux-arm64.so";
-#else
-        const std::string suffix = "-abi3-linux-x64.so";
-#endif
-        const std::regex winName("([A-Za-z0-9][A-Za-z0-9_-]*?)-[0-9]+\\.[0-9]+\\.[0-9]+-abi3-win-x64\\.dll");
-        // the version of "<id>-<a>.<b>.<c><suffix>" as three numbers, for the highest-version choice
-        const auto versionOf = [&suffix](const std::string& n, std::size_t idLen) {
-            std::array<long, 3> v{0, 0, 0};
-            std::string digits = n.substr(idLen + 1, n.size() - suffix.size() - idLen - 1);
-            int part = 0;
-            for (const char c : digits) {
-                if (c == '.') { if (++part > 2) { break; } continue; }
-                if (std::isdigit(static_cast<unsigned char>(c)) != 0) { v[static_cast<std::size_t>(part)] = v[static_cast<std::size_t>(part)] * 10 + (c - '0'); }
-            }
-            return v;
-        };
-        std::string mapped;
-        std::vector<std::string> absentIds;
-        std::vector<std::pair<std::string, std::string>> stemMap;   // "<id>-<old version>" -> "<id>-<new version>"
-        std::sregex_iterator it(script.begin(), script.end(), winName), end;
-        std::size_t last = 0;
-        for (; it != end; ++it) {
-            const std::string id = (*it)[1].str();
-            std::string found;
-            std::array<long, 3> best{-1, 0, 0};
-            const std::string named = it->str();
-#if defined(_WIN32)
-            const bool exact = fs::exists(pdFolder / named, pdEc);   // the very file the script names is there: nothing to map
-#else
-            const bool exact = false;
-#endif
-            if (exact) { found = named; }
-            else {
-                for (const auto& e : fs::directory_iterator(pdFolder, pdEc)) {
-                    const std::string n = e.path().filename().string();
-                    if (n.size() > id.size() + 1 + suffix.size() && n.compare(0, id.size() + 1, id + "-") == 0 && std::isdigit(static_cast<unsigned char>(n[id.size() + 1])) != 0 && n.compare(n.size() - suffix.size(), suffix.size(), suffix) == 0) {
-                        const std::array<long, 3> v = versionOf(n, id.size());
-                        if (found.empty() || v > best) { found = n; best = v; }
-                    }
-                }
-            }
-            if (found.empty()) { if (std::find(absentIds.begin(), absentIds.end(), id) == absentIds.end()) { absentIds.push_back(id); } }
-            mapped.append(script, last, static_cast<std::size_t>(it->position()) - last);
-            mapped += found.empty() ? named : found;
-            if (!found.empty() && found != named) {
-                // the module's version also appears without the platform tail ("dab-0.5.0" read back from a list): "<id>-<old version>" becomes "<id>-<new version>"
-                const std::string oldStem = named.substr(0, named.size() - std::string("-abi3-win-x64.dll").size());
-                const std::string newStem = found.substr(0, found.size() - suffix.size());
-                if (std::find_if(stemMap.begin(), stemMap.end(), [&](const auto& p) { return p.first == oldStem; }) == stemMap.end()) { stemMap.emplace_back(oldStem, newStem); }
-                if (std::find_if(g_moduleRenames.begin(), g_moduleRenames.end(), [&](const auto& p) { return p.first == named; }) == g_moduleRenames.end()) { g_moduleRenames.emplace_back(named, found); }
-            }
-            last = static_cast<std::size_t>(it->position() + it->length());
-        }
-        mapped.append(script, last, std::string::npos);
-        for (const auto& [oldStem, newStem] : stemMap) {
-            g_moduleRenames.emplace_back(oldStem, newStem);
-            for (std::size_t at = mapped.find(oldStem); at != std::string::npos; at = mapped.find(oldStem, at + newStem.size())) { mapped.replace(at, oldStem.size(), newStem); }
-        }
-        if (!absentIds.empty()) {
-            std::string ids;
-            for (const std::string& a : absentIds) { ids += (ids.empty() ? "" : ", ") + a; }
-            ++g_checksSkipped;
-            std::printf("SKIP (module absent): %s drives the plugin module(s) %s, which the plugin folder %s does not hold\n", tag.c_str(), ids.c_str(), pdFolder.string().c_str());
-            return testSummary("test_slint_drive_run");
-        }
-        script = mapped;
-    }
-    // THE MODULE COUNT, ON EVERY PLATFORM (one code path). plugins=all fits EVERY module of the folder, and the scripts count them ("state kit.plugins == 43": the 43 modules of the owner's
-    // folder when they were written). The folder now holds more (89 on the owner's machine on 2026-11-23, which made every plugins=all script fail on the count and none of the 86 really run), and a
-    // Linux folder holds as many as its own plugin build made. So the count in the script is the folder's: the expectation is the same - every module that was fitted is loaded - and the number is
-    // logged once per run, so a reader of the log sees what was asked.
-    if (script.find("plugins=all") != std::string::npos && script.find("kit.plugins == 43") != std::string::npos) {
-        const fs::path folder = pluginsSourceFolder(script.find("pluginsdir=fixture") != std::string::npos);
-        const int modules = folder.empty() ? 0 : countPluginModules(folder);
-        if (modules > 0) {
-            const std::string was = "kit.plugins == 43", now = "kit.plugins == " + std::to_string(modules);
-            for (std::size_t at = script.find(was); at != std::string::npos; at = script.find(was, at + now.size())) { script.replace(at, was.size(), now); }
-            std::printf("  plugins=all: %d module(s) in %s; the script's \"kit.plugins == 43\" is read as \"kit.plugins == %d\"\n", modules, folder.string().c_str(), modules);
-        } else {
-            std::printf("  plugins=all: no module found in '%s' (the script's count of 43 is left as written)\n", folder.string().c_str());
-        }
-    }
     Header h = parseHeader(script);
-    // THE WINDOW'S HEIGHT FOLLOWS THE KIT. The scripts' size= was chosen on 2026-11-09 so that every row of the DECODE bank's plugin list was inside the window with the 43 modules of that day; the list
-    // grows with the folder (89 modules on 2026-11-23), and a row below the window's bottom edge has no control to find ("no control labelled Survey Engine": the list's tail, from Satellites to Workbench).
-    // A plugins=all run therefore gets its height scaled by modules / 43 (at most 8192, the window's own limit); the width and every other part of the script are as written.
-    if (h.plugins == "all") {
-        const auto sizeIt = h.env.find("FOXSDR_SLINT_SIZE");
-        const fs::path folder = pluginsSourceFolder(h.fixturePlugins);
-        const int modules = folder.empty() ? 0 : countPluginModules(folder);
-        unsigned sw = 0, sh = 0;
-        if (sizeIt != h.env.end() && modules > 43 && std::sscanf(sizeIt->second.c_str(), "%ux%u", &sw, &sh) == 2 && sw > 0 && sh > 0) {
-            const unsigned scaled = std::min<unsigned>(8192u, static_cast<unsigned>((static_cast<unsigned long long>(sh) * static_cast<unsigned>(modules) + 42u) / 43u));
-            sizeIt->second = std::to_string(sw) + "x" + std::to_string(scaled);
-            std::printf("  plugins=all with %d modules: the window's height is scaled from %u to %u (the plugin list is taller than it was with 43)\n", modules, sh, scaled);
-        }
-    }
 #if !defined(_WIN32)
     if (h.windowsOnly) {
         ++g_checksSkipped;
@@ -406,48 +278,75 @@ int main(int argc, char** argv) {
         for (std::size_t at = script.find("{FIXTURES}"); at != std::string::npos; at = script.find("{FIXTURES}", at + fixtures.size())) { script.replace(at, 10, fixtures); }
     }
 
+    // WHAT THE SCRIPT NEEDS (drive_modules.hpp). A script that is wrong about what it needs FAILS (the script is broken, on every machine); a machine that
+    // cannot give it what it declares reports NOT RUN with the reason, and the program is not started.
+    {
+        if (!h.declarationError.empty()) {
+            std::printf("  %s: %s\n", tag.c_str(), h.declarationError.c_str());
+            CHECK(h.declarationError.empty());
+            return testSummary("test_slint_drive_run");
+        }
+        // every module file the run will read must be a declared one: the script, its settings seed, its patch document and its restart script
+        std::string named = drive_modules::withoutComments(script);
+        const char* fx = std::getenv("FOXSDR_DRIVE_FIXTURES_DIR");
+        const fs::path fixtures((fx != nullptr && *fx != '\0') ? fx : FOXSDR_DRIVE_FIXTURES_DIR);
+        for (const std::string& file : {h.config, h.patchdoc}) {
+            if (!file.empty()) { named += "\n" + readFile(fs::path(file).is_relative() ? fixtures / file : fs::path(file)); }
+        }
+        if (!h.restart.empty() && argc > 1) { named += "\n" + drive_modules::withoutComments(readFile(fs::path(argv[1]).parent_path() / "restart" / h.restart)); }
+        const std::vector<std::string> extra = drive_modules::undeclared(named, h.modules);
+        for (const std::string& e : extra) { std::printf("  %s names the module %s, which its header does not declare (plugins=<id>@<x.y.z>)\n", tag.c_str(), e.c_str()); }
+        if (!extra.empty()) {
+            CHECK(extra.empty());
+            return testSummary("test_slint_drive_run");
+        }
+        // a size the window refuses would leave the default size in its place without a word to the test
+        if (const auto sizeIt = h.env.find("FOXSDR_SLINT_SIZE"); sizeIt != h.env.end()) {
+            unsigned sw = 0, sh = 0;
+            const bool taken = std::sscanf(sizeIt->second.c_str(), "%ux%u", &sw, &sh) == 2 && sw >= 624 && sh >= 400 && sw <= 8192 && sh <= 8192;
+            if (!taken) {
+                std::printf("  %s: size=%s is not <w>x<h> within 624x400..8192x8192\n", tag.c_str(), sizeIt->second.c_str());
+                CHECK(taken);
+                return testSummary("test_slint_drive_run");
+            }
+        }
+        const std::string why = drive_modules::whyNotProvided(h.modules, pluginsSourceFolder(h.fixturePlugins));
+        if (!why.empty()) {
+            ++g_checksSkipped;
+            std::printf("NOT RUN (plugin modules): %s: %s\n", tag.c_str(), why.c_str());
+            return testSummary("test_slint_drive_run");
+        }
+        script = toPlatformModuleNames(script);
+    }
+
     const fs::path dir = fs::temp_directory_path() / ("foxsdr-slint-drive-" + tag + "-" + std::to_string(pid()));
     std::error_code ec;
     fs::remove_all(dir, ec);
     fs::create_directories(dir / "appdata", ec);
     fs::create_directories(dir / "local", ec);
-    // THE PLUGINS (docs 6.49): a run that says `plugins=` gets the DLLs copied from the user's own plugin folder (read-only; FOXSDR_DRIVE_PLUGINS_DIR
-    // names another) into the scratch profile's %LOCALAPPDATA%\foxsdr\plugins, with catalogue.json and installed.json beside them, BEFORE the
-    // variables are redirected - the host scans exactly that folder (core/plugin_host.cpp userPluginDir).
-    int pluginsCopied = 0;
-    if (!h.plugins.empty()) {
-        const fs::path from = pluginsSourceFolder(h.fixturePlugins);   // pluginsdir=fixture: the folder the build made, never the user's
+    // THE PLUGINS (docs 6.49): exactly the declared modules are copied from the named source (read only) into the scratch profile's
+    // %LOCALAPPDATA%\foxsdr\plugins BEFORE the variables are redirected - the host scans exactly that folder (core/plugin_host.cpp userPluginDir).
+    // A run that declares none has none, whatever the build tree's exe folder holds. The build's fixture folder carries its installed.json; a named
+    // source gives the modules and nothing else (an install record would be the machine's own).
+    {
         const fs::path to = dir / "local" / "foxsdr" / "plugins";
         fs::create_directories(to, ec);
-        std::vector<std::string> wanted;
-        if (h.plugins != "all") {
-            std::istringstream ids(h.plugins);
-            std::string id;
-            while (std::getline(ids, id, ',')) { if (!id.empty()) { wanted.push_back(id); } }
+        const fs::path from = pluginsSourceFolder(h.fixturePlugins);
+        for (const drive_modules::Module& m : h.modules) {
+            const std::string name = drive_modules::fileName(m);
+            std::error_code cec;
+            fs::copy_file(from / name, to / name, fs::copy_options::overwrite_existing, cec);
+            if (cec) { std::printf("  cannot copy %s from %s: %s\n", name.c_str(), from.string().c_str(), cec.message().c_str()); }
+            CHECK(!cec);
         }
-        for (const auto& e : fs::directory_iterator(from, ec)) {
-            const std::string name = e.path().filename().string();
-#if defined(_WIN32)
-            const bool dll = name.size() > 4 && name.compare(name.size() - 4, 4, ".dll") == 0;
-#else
-            const bool dll = name.size() > 3 && name.compare(name.size() - 3, 3, ".so") == 0;   // this platform's plugin module (the same name check as the .dll above)
-#endif
-            const bool meta = name == "catalogue.json" || name == "installed.json";
-            if (!dll && !meta) { continue; }
-            if (dll && !wanted.empty()) {
-                bool hit = false;
-                for (const auto& w : wanted) { if (name.rfind(w + "-", 0) == 0) { hit = true; } }
-                if (!hit) { continue; }
+        if (h.fixturePlugins) {
+            for (const char* meta : {"catalogue.json", "installed.json"}) {
+                std::error_code cec;
+                if (fs::is_regular_file(from / meta, cec)) { fs::copy_file(from / meta, to / meta, fs::copy_options::overwrite_existing, cec); }
             }
-            fs::copy_file(e.path(), to / name, fs::copy_options::overwrite_existing, ec);
-            if (!ec && dll) { ++pluginsCopied; }
         }
-        std::printf("  plugins: %d DLL(s) copied from %s\n", pluginsCopied, from.string().c_str());
+        if (!h.modules.empty()) { std::printf("  plugins: %d declared module(s) copied from %s\n", static_cast<int>(h.modules.size()), from.string().c_str()); }
         setEnv("CASCADE_PLUGIN_DIR_TEST", to.string());   // the host's folder for this run (core/plugin_host.cpp defaultPluginDir): a writable exe folder would win otherwise
-    } else {
-        // no plugins for this run, whatever the build tree's exe folder holds
-        fs::create_directories(dir / "local" / "foxsdr" / "plugins", ec);
-        setEnv("CASCADE_PLUGIN_DIR_TEST", (dir / "local" / "foxsdr" / "plugins").string());
     }
     // THE USER'S RADIOS (docs 6.51): SoapySDR's vendor modules are looked for under the USER'S folders (source/soapy_modules.cpp candidateVendorRoots:
     // %USERPROFILE%\radioconda\Library, %LOCALAPPDATA%\radioconda\Library, Program Files\PothosSDR, SOAPY_SDR_ROOT), and this run is about to
@@ -490,7 +389,7 @@ int main(int argc, char** argv) {
             const char* fx = std::getenv("FOXSDR_DRIVE_FIXTURES_DIR");
             from = (fx != nullptr && *fx != '\0') ? fs::path(fx) / from : fs::path(FOXSDR_DRIVE_FIXTURES_DIR) / from;
         }
-        const std::string text = applyModuleRenames(readFile(from));
+        const std::string text = toPlatformModuleNames(readFile(from));
         if (text.empty()) { std::printf("  the seed fixture %s is missing or empty\n", from.string().c_str()); }
         CHECK(!text.empty());
         fs::create_directories(into, ec);
@@ -508,7 +407,7 @@ int main(int argc, char** argv) {
             const char* fx = std::getenv("FOXSDR_DRIVE_FIXTURES_DIR");
             seed = (fx != nullptr && *fx != '\0') ? fs::path(fx) / seed : fs::path(FOXSDR_DRIVE_FIXTURES_DIR) / seed;
         }
-        const std::string text = applyModuleRenames(readFile(seed));
+        const std::string text = toPlatformModuleNames(readFile(seed));
         if (text.empty()) { std::printf("  the config seed %s is missing or empty\n", seed.string().c_str()); }
         CHECK(!text.empty());
         std::ofstream f(cfg, std::ios::binary | std::ios::trunc);
@@ -568,10 +467,10 @@ int main(int argc, char** argv) {
         }
         if (!h.patchdoc.empty() && !fs::exists(d)) { std::printf("  the patch document %s does not exist\n", d.string().c_str()); }
         CHECK(h.patchdoc.empty() || fs::exists(d));
-        if (!h.patchdoc.empty() && fs::exists(d) && !g_moduleRenames.empty()) {
-            // the document names the modules by file, as the script does: a copy in the scratch folder with the folder's versions
+        if (!h.patchdoc.empty() && fs::exists(d)) {
+            // the document names the modules by file, as the script does: off Windows, a copy in the scratch folder with this platform's tail
             const std::string before = readFile(d);
-            const std::string after = applyModuleRenames(before);
+            const std::string after = toPlatformModuleNames(before);
             if (after != before) {
                 const fs::path mapped = dir / ("patchdoc-" + d.filename().string());
                 std::ofstream pf(mapped, std::ios::binary | std::ios::trunc);
@@ -601,6 +500,18 @@ int main(int argc, char** argv) {
     const Run r = run("\"" + exe + "\" --frames " + std::to_string(h.frames) + " 2>&1");
     const std::string ticks = std::to_string(h.frames) + " of " + std::to_string(h.frames) + " ticks, exit 0";
     const bool finished = r.out.find(ticks) != std::string::npos;
+    // THE WINDOW'S SIZE IS PART OF WHAT THE SCRIPT DECLARES. The window says the size it has at its second tick; a desktop that gave it less than size= asked
+    // for cannot run this script (rows below the foot are not controls a script can find), so it is NOT RUN - whatever the steps said.
+    if (const auto sizeIt = h.env.find("FOXSDR_SLINT_SIZE"); sizeIt != h.env.end()) {
+        unsigned wantW = 0, wantH = 0, gotW = 0, gotH = 0;
+        const std::string said = "bounded run: window size now ";
+        const std::size_t at = r.out.find(said);
+        if (std::sscanf(sizeIt->second.c_str(), "%ux%u", &wantW, &wantH) == 2 && at != std::string::npos && std::sscanf(r.out.c_str() + at + said.size(), "%ux%u", &gotW, &gotH) == 2 && (gotW < wantW || gotH < wantH)) {
+            ++g_checksSkipped;
+            std::printf("NOT RUN (window size): %s needs a window of %ux%u and this desktop gave %ux%u\n", tag.c_str(), wantW, wantH, gotW, gotH);
+            return testSummary("test_slint_drive_run");
+        }
+    }
     std::string summary;
     {
         const std::size_t at = r.out.find("input script: ");

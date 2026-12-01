@@ -1,9 +1,9 @@
-#! frames=500 bank=1 plugins=all open=module:nrsc5-radio-dynamic-0.1.2-abi3-win-x64.dll size=1600x1600
+#! frames=500 bank=1 plugins=nrsc5-radio-dynamic@0.1.2 open=module:nrsc5-radio-dynamic-0.1.2-abi3-win-x64.dll size=1600x1600
 # plugin-nrsc5-radio-dynamic: IBOC Radio, nrsc5 library (tick rows 742-759): the module page (START / STOP, GRANT, Keep running, the eleven
 # plate keys), the picture page "IBOC Radio (nrsc5 library) image" with its "Plugin settings" fold (Programme 0-7 (HD1-HD8), Picture page,
 # Auto gain, nrsc5 library file - labels from the DLL's strings). The dump after the fold opens is KEPT as a guard and for the initial
 # state of the Auto gain box. No signal and no nrsc5 library: state, not a station.
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "IBOC Radio (nrsc5 library)"
 state pages contains "IBOC Radio (nrsc5 library)"
 +1 expect "START" label equals "START"

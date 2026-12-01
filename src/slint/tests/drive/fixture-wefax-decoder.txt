@@ -1,4 +1,4 @@
-#! frames=800 bank=1 plugins=wefax-decoder open=module:wefax-decoder-1.1.0-abi3-win-x64.dll iqfile=wefax-decoder.wav centre=3853100 mode=USB bandwidth=42000 size=1600x1600
+#! frames=800 bank=1 plugins=wefax-decoder@1.2.0 open=module:wefax-decoder-1.2.0-abi3-win-x64.dll iqfile=wefax-decoder.wav centre=3853100 mode=USB bandwidth=42000 size=1600x1600
 # fixture-wefax-decoder (docs 6.50): radiofax at 120 lpm, IOC 576: white lead-in, the 300 Hz start tone, 10 phasing lines, 12 picture lines of
 # 1810 pixels (eight grey bars), the 450 Hz stop tone. FM audio 1500 (black) - 2300 Hz (white) in USB, 3 kHz above the file's centre where the VFO
 # sits (header bandwidth 42000 leaves the VFO 3 kHz up and the receiver already tuned, so START applies no preset and moves nothing). The file

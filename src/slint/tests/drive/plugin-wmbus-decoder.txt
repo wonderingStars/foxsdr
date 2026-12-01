@@ -1,10 +1,10 @@
-#! frames=460 bank=1 plugins=all open=module:wmbus-decoder-0.1.0-abi3-win-x64.dll size=1600x1800
+#! frames=460 bank=1 plugins=wmbus-decoder@0.2.0 open=module:wmbus-decoder-0.2.0-abi3-win-x64.dll size=1600x1800
 # plugin-wmbus-decoder: the Wireless M-Bus Meter Decoder (tick rows 883-903): its module page (START, Keep running, GRANT RECEIVER CONTROL,
 # < FITTED), the "Wireless M-Bus meters" instrument window (the MeterFace), the three preset keys and the AES keys setting.
 # No signal is fed: only STATE changes are asserted (the run word, the grant, the open pages, the tuned frequency, the settings echo).
 # An I/Q decoder: START is read back through the STOP key and decodersRunning, which passed in the first run.
 # START itself retunes the receiver to the first preset (868.950 MHz), so the keys are clicked 2, 3, then 1: every read-back is a change.
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "Wireless M-Bus meters"
 state list.pluginSettings.names contains "AES keys"
 +2 expect "START" enabled equals "true"

@@ -1,9 +1,9 @@
-#! frames=500 bank=1 plugins=all open=module:radiosonde-decoder-0.1.0-abi3-win-x64.dll size=1600x1600
+#! frames=500 bank=1 plugins=radiosonde-decoder@0.3.4 open=module:radiosonde-decoder-0.3.4-abi3-win-x64.dll size=1600x1600
 # sonde-3d (docs 6.64, specs/THREED2.md section 1): the Radiosondes map page's VIEW MAP / 3D TRACK. There is NO radiosonde recording among the drive fixtures, so no balloon is ever heard here: this script
 # proves what an empty page does - the VIEW toggle on the page, the strip in 3D (ELEVATION, AZIMUTH, RESET VIEW, FOLLOW BALLOON greyed because nothing is heard), the honest empty state in the
 # picture's place, the map and its list back on MAP - and the camera. The track itself (the history of heard altitudes, the burst, the climb rate, the ascent / descent drawing, the ground trail,
 # the receiver) is held by test_slint_host_sonde3d against a synthetic flight (docs 6.64: UNVERIFIED on a live balloon).
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 +1 click "START"
 +40 expect "STOP" enabled equals "true"
 state pages contains "Radiosondes (EXPERIMENTAL) map"

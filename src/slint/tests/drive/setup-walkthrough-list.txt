@@ -1,4 +1,4 @@
-#! frames=700 size=1600x2200 bank=4 sections=4:22 plugins=dmr-monitor,freedv-rx,dab,screen-recorder config=setup-walkthrough-profile.json platform=windows
+#! frames=700 size=1600x2200 bank=4 sections=4:22 plugins=dmr-monitor@0.9.3,freedv-rx@0.1.1,dab@0.7.2,screen-recorder@0.1.0 config=setup-walkthrough-profile.json platform=windows
 # setup-walkthrough-list (docs/setup-walkthrough.md): Settings > Needed libraries lists the fitted plugins that have a guide, above the radios; one with two
 # needs (DAB) opens on the list of them (SKIP when the plugin folder does not hold the four modules).
 150 state setup.modules == 4
