@@ -10,7 +10,10 @@
 //   C  IT DOES NOT ASK THE DISK ABOUT PLUGIN FILES: the size a module is listed with is the one the scan measured (LoadedPlugin::fileBytes).
 //   D  IT WAITS ON NO LOCK THE DSP THREAD HOLDS WHILE IT IS INSIDE A PLUGIN: a real plugin runner whose decoder never returns.
 //   E  IT WAITS ON NO LOCK A HACKRF CONTROL TRANSFER HOLDS: the real HackRf driver over its fake USB, a gain write that never completes.
-//   F  A LONG SESSION'S ROWS (bookmarks, decoder lines, plugin marks), measured and printed.
+//   F  A LONG SESSION'S ROWS (5000 bookmarks), measured and printed.
+//   G  A SLOW PUBLISH SAYS WHICH PART OF IT WAS SLOW, AND WHETHER THE THREAD WAS RUNNING: the two field reports could not say whether the engine was busy,
+//      waiting, or not being run. One log line tells those apart.
+//   H  A STOP THAT FINDS THE CONTROL THREAD STILL IN A PASS SAYS WHICH STEP, HOW OLD THE PASS IS AND HOW MUCH OF IT THE THREAD RAN.
 //
 // No window, no sound, no radio: a hermetic engine.
 //
@@ -29,6 +32,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/diag_log.hpp"
 #include "engine/engine.hpp"
 #include "engine_api_test_env.hpp"
 #include "hackrf_fake_usb.hpp"
@@ -73,6 +77,7 @@ struct AppWindowTestAccess {
     static void settingsFolder(Engine& e, const std::string& folder) { e.wireCFolderForTest_ = folder; }
     static void publish(Engine& e) { (void)e.publishReceiverState(); }
     static std::shared_ptr<const cascade::engine::ApiListBlock> block(Engine& e) { return e.apiLists_; }
+    static void stopControlThread(Engine& e) { e.stopControlThread(); }
     static cascade::core::PluginRunner& runner(Engine& e) { return e.pluginRunner_; }
     static void addBookmarks(Engine& e, int n) {
         std::vector<cascade::core::Bookmark> many;
@@ -112,8 +117,22 @@ namespace {
 // A set of fitted plugins, a catalogue that lists them, and their install records.
 // ---------------------------------------------------------------------------
 std::atomic<long long> g_presetCalls{0};
+// G and H: the next preset call takes this long - asleep, or busy on the processor.
+std::atomic<int> g_slowPresetMs{0};
+std::atomic<bool> g_slowPresetBusy{false};
+std::atomic<int> g_insideSlowPreset{0};
 std::uint32_t presetCount() {
     g_presetCalls.fetch_add(1);
+    if (const int ms = g_slowPresetMs.exchange(0); ms > 0) {
+        g_insideSlowPreset.fetch_add(1);
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
+        if (g_slowPresetBusy.load()) {
+            volatile unsigned long long spin = 0;
+            while (std::chrono::steady_clock::now() < until) { spin = spin + 1u; }
+        } else {
+            std::this_thread::sleep_until(until);
+        }
+    }
     return 4u;
 }
 std::int32_t presetGet(std::uint32_t index, CascadePreset* out) {
@@ -261,6 +280,21 @@ private:
     std::atomic<bool> cancel_{false};
     std::thread t_;
 };
+
+// The lines of the log ring that hold `needle`, and the number after `after` in one (-1 when it is not there).
+std::vector<std::string> logLines(const std::string& needle) {
+    std::vector<std::string> out;
+    for (const std::string& line : cascade::core::DiagLog::instance().ringSnapshot()) {
+        if (line.find(needle) != std::string::npos) { out.push_back(line); }
+    }
+    return out;
+}
+long long numberAfter(const std::vector<std::string>& lines, const std::string& after) {
+    if (lines.empty()) { return -1; }
+    const std::size_t at = lines.back().find(after);
+    if (at == std::string::npos) { return -1; }
+    return std::atoll(lines.back().c_str() + at + after.size());
+}
 
 double timedPublishMs(cascade::engine::Engine& e) {
     const auto t0 = std::chrono::steady_clock::now();
@@ -522,6 +556,64 @@ int main() {
         Access::addBookmarks(e, 5000);
         row("28/35 settled, with 5000 bookmarks", settled(e));
         row("28/35 rebuild, with 5000 bookmarks", rebuilt(e));
+    }
+
+    // -----------------------------------------------------------------------
+    // G: a publish made slow in one of its parts, once asleep and once busy. (After a rescan of the same files the list block keeps its presets, so the first
+    // to ask the modules again is the web status.)
+    long long ranAsleep = 0;
+    for (const bool busy : {false, true}) {
+        fit(e, dir, 3, 3);
+        Access::publish(e);
+        Access::publish(e);
+        const std::size_t before = logLines("engine pass: publish, ").size();
+        g_slowPresetBusy.store(busy);
+        g_slowPresetMs.store(1300);
+        Access::countScan(e);   // a rescan: the presets are asked for again
+        Access::publish(e);
+        const std::vector<std::string> lines = logLines("engine pass: publish, ");
+        const long long took = numberAfter(lines, "publish, the web status took ");
+        const long long ran = numberAfter(lines, "of which it ran ");
+        std::printf("G: a publish held %s for 1300 ms in the web status: %zu new line(s), took %lld ms, ran %lld ms\n", busy ? "BUSY" : "ASLEEP",
+                    lines.size() - before, took, ran);
+        if (!lines.empty()) { std::printf("   %s\n", lines.back().c_str()); }
+        CHECK(lines.size() == before + 1u);
+        CHECK(took >= 1300);
+        // WHAT THE FIGURE TELLS APART is a thread that was busy from one that was not on a processor at all. How much of its time a busy thread gets is the
+        // machine's: 265 and 656 ms of 1300 were both measured here with other builds running, so the busy case is held against the asleep one, not against
+        // the length. (The same is true of a field report: near nothing is a wait or no processor; a part of the length is a processor shared.)
+        if (busy) {
+            CHECK(ran >= ranAsleep + 100);
+        } else {
+            ranAsleep = ran;
+            CHECK(ran >= 0 && ran <= 100);
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // H: the control thread is stopped while a pass of its own is held in publish.
+    {
+        fit(e, dir, 3, 3);
+        e.startControlThread();
+        g_insideSlowPreset.store(0);
+        g_slowPresetBusy.store(false);
+        CHECK(e.runOnPass([] {}));
+        e.postToPass([&e] {
+            g_slowPresetMs.store(4500);
+            Access::countScan(e);
+        });
+        for (int i = 0; i < 5000 && g_insideSlowPreset.load() == 0; ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); }
+        CHECK(g_insideSlowPreset.load() > 0);
+        Access::stopControlThread(e);
+        const std::vector<std::string> lines = logLines("engine: the pass it is in: ");
+        const long long old = numberAfter(lines, "step, ");
+        const long long ran = numberAfter(lines, "of which the thread ran ");
+        std::printf("H: stopped during a held publish: %zu line(s), pass %lld ms old, ran %lld ms\n", lines.size(), old, ran);
+        if (!lines.empty()) { std::printf("   %s\n", lines.back().c_str()); }
+        CHECK(lines.size() == 1u);
+        CHECK(!lines.empty() && lines.back().find("in: the publish step, ") != std::string::npos);
+        CHECK(old >= 3000);
+        CHECK(ran >= 0 && ran <= 500);
     }
 
     Access::records(e).clear();

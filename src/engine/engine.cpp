@@ -7888,6 +7888,10 @@ double Engine::publishReceiverState() {
     // THE ONE PUBLISH (engine stage 2). Two reads are made once and handed to
     // both halves: the fault sentence (a string copy under the pipeline's
     // lock) and the RDS snapshot (likewise).
+    // WHICH PART OF A SLOW PUBLISH (engine/slow_pass_step.hpp, lane E28): the pass's own line says "the publish step", and two field reports could not be taken
+    // further than that.
+    PassStepTimer part("publish, ", "");
+    part.next("the receiver state");
     const std::string faultMessage = rx().pipeline_.faultMessage();
     // (test.rds stands in for the decoder's snapshot in a hermetic engine.)
     const cascade::core::RdsSnapshot rds = testRdsOn_ ? testRds_ : rx().pipeline_.rdsSnapshot();
@@ -7899,11 +7903,14 @@ double Engine::publishReceiverState() {
     rx().apiFaultText_ = testFault_.empty() ? faultMessage : testFault_;
     // The engine API's lists, handed over BEFORE the state whose listSeq
     // says they changed.
+    part.next("the lists");
     ps.app.listsFingerprint = publishApiLists();
     lastListsFingerprint_ = ps.app.listsFingerprint;
+    part.next("the web status");
     std::shared_ptr<cascade::net::RadioStatus> lists = std::make_shared<cascade::net::RadioStatus>();
     std::vector<std::uint64_t> bookmarkIds;
     fillStatusLists(*lists, faultMessage, rds, bookmarkIds);
+    part.next("the snapshot");
     rx().receiverSnapshot_->publish(ps, std::move(lists), std::move(bookmarkIds));
     // (The spectrum the browser long-polls is the table's read_spectrum on the web server's session, filled by endPass - stage 5e; it was
     // the window's copy of what it drew until then.)
@@ -12702,6 +12709,18 @@ void Engine::stopControlThread() {
     if (!exited) {
         cascade::core::diagWarnf("engine: the control thread did not come back within %lld ms; waiting for its pass's own bounds",
                   static_cast<long long>(kControlJoinWait.count()));
+        // WHAT THAT PASS IS DOING (lane E28): a report of a stall that never ended holds one instant of it, taken at 5 s. Here, at the quit, is the one later
+        // look there is: the step, the pass's age, and how much of that age the thread was on a processor (near the age: busy; near nothing: waiting, or not run).
+        if (const std::int64_t beganNs = passStartNs_.load(); beganNs > 0) {
+            const std::int64_t nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            bool known = false;
+            const std::uint64_t cpuNs = cascade::core::threadCpuNsOf(controlThread_, &known);
+            const std::int64_t beganCpuNs = passStartCpuNs_.load();
+            const long long ranMs = (known && beganCpuNs >= 0) ? static_cast<long long>((static_cast<std::int64_t>(cpuNs) - beganCpuNs) / 1000000) : -1;
+            cascade::core::diagWarnf("engine: the pass it is in: the %s step, %lld ms old, of which the thread ran %lld ms (-1: not known)",
+                                     cascade::core::stall::passPhaseWord(cascade::core::stall::passPhase()), static_cast<long long>((nowNs - beganNs) / 1000000),
+                                     ranMs);
+        }
     }
     controlThread_.join();
     controlThreadId_.store(std::thread::id{});
@@ -12911,6 +12930,11 @@ void Engine::controlLoop(std::chrono::milliseconds period, std::chrono::millisec
             // The pass's start is stamped here, with the flags cleared, under the lock frameKick judges its gap under.
             passStart = SteadyClock::now();
             passStartNs_.store(std::chrono::duration_cast<std::chrono::nanoseconds>(passStart.time_since_epoch()).count(), std::memory_order_relaxed);
+            {
+                bool cpuKnown = false;
+                const std::uint64_t cpuNs = cascade::core::currentThreadCpuNs(&cpuKnown);
+                passStartCpuNs_.store(cpuKnown ? static_cast<std::int64_t>(cpuNs) : -1, std::memory_order_relaxed);
+            }
             controlWake_ = false;
             controlWakeNow_ = false;
             controlKick_ = false;

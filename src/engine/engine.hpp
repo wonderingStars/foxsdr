@@ -4171,6 +4171,9 @@ private:
     // The two spans, from ControlThreadOptions, are set by startControlThread before the thread exists.
     std::atomic<std::int64_t> lastKickNs_{0};
     std::atomic<std::int64_t> passStartNs_{0};
+    // The control thread's processor time at that moment, -1 where the platform cannot say: what a stop that finds the pass still running reads beside the
+    // pass's age (stopControlThread).
+    std::atomic<std::int64_t> passStartCpuNs_{-1};
     std::atomic<std::int64_t> kickGapNs_{0};
     std::atomic<std::int64_t> kickGraceNs_{0};
     bool stepPending_ = false;
