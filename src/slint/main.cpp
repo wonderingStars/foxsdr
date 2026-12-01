@@ -4392,8 +4392,9 @@ int main(int argc, char** argv) {
             else if (what == "pictures") { n = kit.images().size(); }
             else if (what == "lines") { n = kit.decoderLines().size(); }
             else if (what == "mapPages") { n = kit.mapPages().size(); }
+            else if (what == "tuneops") { n = kit.tuneOps(); }   // lane E35: the kit's ops that start, stop or retune (showing a page must add none)
             else if (what == "tilesNote") { out = publisher.tilesNoteLine(); return std::string(); }   // user bug B: the note over a map page while its tiles are missing ("" none); the `kit.` names were a closed list, so the line below never answered
-            else { return "kit.plugins|tracks|panels|instruments|pictures|lines|mapPages|tilesNote, not " + name; }
+            else { return "kit.plugins|tracks|panels|instruments|pictures|lines|mapPages|tuneops|tilesNote, not " + name; }
             out = std::to_string(n);
             return std::string();
         }

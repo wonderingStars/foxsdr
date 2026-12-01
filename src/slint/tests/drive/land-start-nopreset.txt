@@ -3,6 +3,8 @@
 # person lands on Decoder output filtered to this plugin, with its lines.
 120 state kit.plugins == 1
 state front == "receiver"
+state tunedHz == 100300000
+state kit.tuneops == 0
 +1 click "Plugins"
 +10 state pages contains "Fitted modules"
 +1 click "START"
@@ -10,6 +12,10 @@ state front == "receiver"
 state pages contains "Decoder output"
 state front == "Decoder output"
 state outputfilter == "Land NoPreset"
+# decision 5 (lane E35, E18's rule): landing on the page never retunes the radio (this plugin has no preset: START tunes nothing)
+state tunedHz == 100300000
+state running == 1
+state kit.tuneops == 1
 +90 state count.decoderLines >= 1
 state list.decoderLines.names contains "Land NoPreset"
 +1 shot "land-start-nopreset.png"

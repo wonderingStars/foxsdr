@@ -1,6 +1,7 @@
 // kit_publish.cpp - the plugin kit's publisher (kit_publish.hpp): the kit's state as the window's models, the window's gestures as the
 // kit's commands. SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "kit_publish.hpp"
+#include "land_logic.hpp"
 #include "safe_text.hpp"
 #include "tools_logic.hpp"
 #include "gui/module_census.hpp"
@@ -193,6 +194,7 @@ void KitPublisher::closePage(const std::string& id) {
     for (std::size_t i = 0; i < pages_.size(); ++i) {
         if (pages_[i].id != id) { continue; }
         pages_.erase(pages_.begin() + static_cast<std::ptrdiff_t>(i));
+        if (id == "output") { outputFilter_.clear(); }   // lane E35
         if (shown == static_cast<int>(i)) { ui_.set_view_index(0); }
         else if (shown > static_cast<int>(i)) { ui_.set_view_index(2 + shown); }   // the page before it keeps its place
         break;
@@ -261,8 +263,63 @@ void KitPublisher::openWindowsFor(const PluginRow& r, bool withOutput) {
         const std::string title = !r.instrumentTitle.empty() ? r.instrumentTitle : in != nullptr ? in->title : r.name;
         openPage("instrument:" + r.name + "|" + title, 4, r.name, r.file, title);
     }
-    if (withOutput && (r.caps & CASCADE_CAP_DECODER) != 0u && (r.caps & (CASCADE_CAP_TRACK_SOURCE | CASCADE_CAP_IMAGE_DECODER | CASCADE_CAP_PANEL)) == 0u) {
+    // LANE E35: the text page opens for a plugin that WRITES LINES (an audio decoder or a raw-signal one: before, only the audio bit counted, so an I/Q decoder's preset opened nothing) and
+    // has no map, picture or panel of its own, and for any such plugin whose preset ASKS for it (CASCADE_PRESET_SHOW_TEXT_OUTPUT, which this window used to drop).
+    if (withOutput && foxsdr::slintkit::presetOpensOutput(r.caps, openFlags_)) {
         openPage("output", 1, "", "", cascade::i18n::tr("Decoder output"));
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// LANE E35 - A PRESET OR START THE PERSON PRESSED LEAVES THEM ON THE PLUGIN'S OWN PAGE (land_logic.hpp).
+// An open page comes to the front; a torn-off one is unrolled and left where it is (not moved over other windows).
+void KitPublisher::frontPageById(const std::string& id) {
+    for (Page& p : pages_) {
+        if (p.id != id) { continue; }
+        if (p.torn) { p.rolled = false; } else { showPage(id); }
+        return;
+    }
+}
+
+// The Decoder output page, showing only this plugin's lines, in front.
+void KitPublisher::showOutputFor(const std::string& name) {
+    outputFilter_ = name;
+    openPage("output", 1, "", "", cascade::i18n::tr("Decoder output"));
+    frontPageById("output");
+}
+
+// The plugin's pages are opened (as a preset does) and its MAIN page is put in front: the first of its panel, instrument, picture and map pages (the Fitted modules SHOW key's order); a plugin
+// with none of them lands on the Decoder output filtered to it when it writes lines, else on its module page. NOTHING HERE TUNES OR STARTS ANYTHING: it only shows (lane E18's rule).
+void KitPublisher::landOn(const PluginRow& r, bool withOutput) {
+    if (!r.loaded || r.stopped) { return; }
+    openFlags_ = 0u;
+    openWindowsFor(r, withOutput);
+    switch (foxsdr::slintkit::landKindFor(r.caps)) {
+        case foxsdr::slintkit::LandKind::Panel: frontPageById("panel:" + r.name); break;
+        case foxsdr::slintkit::LandKind::Instrument: {
+            std::string id;
+            for (const Page& p : pages_) { if (p.id.rfind("instrument:" + r.name + "|", 0) == 0) { id = p.id; break; } }
+            if (!id.empty()) { frontPageById(id); }
+            break;
+        }
+        case foxsdr::slintkit::LandKind::Image: frontPageById("image:" + r.name); break;
+        case foxsdr::slintkit::LandKind::Map: frontPageById("map:" + r.name); break;
+        case foxsdr::slintkit::LandKind::Output: showOutputFor(r.name); break;
+        case foxsdr::slintkit::LandKind::Module: {
+            const std::string id = "module:" + r.file;
+            openPage(id, 7, r.name, r.file, r.caps != 0u ? r.name : r.file);
+            frontPageById(id);
+            break;
+        }
+    }
+}
+
+// Once a tick: a plugin whose preset or START the person pressed, and which the lists now show running, is landed on (once). A press the engine never answered is forgotten after a few seconds.
+void KitPublisher::processLanding() {
+    for (const std::string& file : land_.pending()) {
+        const PluginRow* r = rowByFile(kit_.lists().rows, file);
+        if (r == nullptr) { land_.drop(file); continue; }
+        if (land_.take(file, r->loaded && !r->stopped, nowMs_)) { const PluginRow row = *r; landOn(row, true); }
     }
 }
 
@@ -301,9 +358,7 @@ std::string KitPublisher::stripLine() const {
     return std::string();   // filled in by the strip itself (the commit that draws it)
 }
 
-std::string KitPublisher::outputFilterLine() const {
-    return std::string();   // filled in by the Decoder output filter (the commit that adds it)
-}
+std::string KitPublisher::outputFilterLine() const { return outputFilter_; }
 
 std::string KitPublisher::pagesLine() const {
     std::string s = "pages:";
@@ -423,16 +478,19 @@ void KitPublisher::fillPrelude(const Page& p, PageTab& t, std::string& sig) {
 void KitPublisher::fillOutput(PageTab& t, std::string& sig) {
     std::vector<LogLine> lines;
     const auto& ring = kit_.decoderLines();
-    for (const DecoderLine& l : ring) {
+    std::size_t shown = 0;
+    for (const DecoderLine* lp : foxsdr::slintkit::outputLines(ring, outputFilter_)) {   // lane E35: the page filtered to one plugin ("Open all" of its strip, or a preset or START that landed here)
+        const DecoderLine& l = *lp;
+        ++shown;
         LogLine x{};
         x.plugin = ss(l.plugin);
         x.text = ss(l.text);
         x.tone = l.tone == 1 ? LineTone::Warn : l.tone == 2 ? LineTone::Err : LineTone::Normal;
         lines.push_back(std::move(x));
     }
-    sig += "L" + n(ring.size()) + (ring.empty() ? "" : std::to_string(ring.back().id));
+    sig += "L" + n(ring.size()) + (ring.empty() ? "" : std::to_string(ring.back().id)) + "F" + outputFilter_ + n(shown);
     t.lines = model(std::move(lines));
-    t.count_text = ss(cascade::core::formatText(ring.size() == 1 ? cascade::i18n::tr("%d line") : cascade::i18n::tr("%d lines"), static_cast<int>(ring.size())));
+    t.count_text = ss(cascade::core::formatText(shown == 1 ? cascade::i18n::tr("%d line") : cascade::i18n::tr("%d lines"), static_cast<int>(shown)));
     std::vector<DecoderBar> bars;
     for (const PluginRow& r : kit_.lists().rows) {
         if (!r.loaded || r.stopped || r.presets.empty() || (r.caps & CASCADE_CAP_DECODER) == 0u) { continue; }
@@ -1608,8 +1666,14 @@ void KitPublisher::publish(const FoxReceiverState& state) {
     const KitEvents ev = kit_.takeEvents();
     for (const std::string& file : ev.presetApplied) {
         const PluginRow* r = rowByFile(kit_.lists().rows, file);
-        if (r != nullptr) { openWindowsFor(*r, true); }
+        if (r != nullptr) {
+            const auto fl = ev.presetFlags.find(file);
+            openFlags_ = fl != ev.presetFlags.end() ? fl->second : 0u;
+            openWindowsFor(*r, true);
+            openFlags_ = 0u;
+        }
     }
+    processLanding();
     if (ev.muteTuneAway && !kit_.lists().muteCauses.empty()) {
         muteNames_.clear(); muteKeys_.clear();
         for (const MuteCause& c : kit_.lists().muteCauses) { muteNames_.push_back(c.name); muteKeys_.push_back(c.key); }
@@ -1761,7 +1825,7 @@ void KitPublisher::wire() {
         kit_.setCatalogueUrl(t);
         return true;
     });
-    ui_.global<::KitEvents>().on_decode_output_clicked([this] { if (findPage("output") != nullptr) { closePage("output"); } else { openPage("output", 1, "", "", cascade::i18n::tr("Decoder output")); showPage("output"); } });
+    ui_.global<::KitEvents>().on_decode_output_clicked([this] { if (findPage("output") != nullptr) { closePage("output"); } else { outputFilter_.clear(); openPage("output", 1, "", "", cascade::i18n::tr("Decoder output")); showPage("output"); } });
     ui_.global<::KitEvents>().on_decode_stop_all([this] {
         std::vector<std::string> keys;
         const bool running = (state_.flags & FOXAPI_RX_RUNNING) != 0u;
@@ -1778,6 +1842,7 @@ void KitPublisher::wire() {
     ui_.global<::KitEvents>().on_decode_entry_preset([this, entryRow](int e, int i) {
         const PluginRow* r = entryRow(e);
         if (r == nullptr || i < 0 || i >= static_cast<int>(r->presets.size())) { return; }
+        land_.pressed(r->file, nowMs_);   // lane E35: the person's own press: they are left on the plugin's page
         kit_.applyPreset(r->file, r->presets[static_cast<std::size_t>(i)]);
     });
     ui_.global<::KitEvents>().on_decode_entry_forgot([this, entryRow](int e, int i) {
@@ -1802,7 +1867,7 @@ void KitPublisher::wire() {
         presetNoteFile_ = r->file;
         presetNote_ = cascade::core::formatText(cascade::i18n::tr("Saved %.4f MHz as a preset for %s"), state_.tunedHz / 1e6, r->name.c_str());
     });
-    ui_.global<::KitEvents>().on_decode_entry_run([this, entryRow](int e) { const PluginRow* r = entryRow(e); if (r != nullptr) { kit_.startStop(r->file, !r->stopped && !r->asleep); } });
+    ui_.global<::KitEvents>().on_decode_entry_run([this, entryRow](int e) { const PluginRow* r = entryRow(e); if (r != nullptr) { if (r->stopped || r->asleep) { land_.pressed(r->file, nowMs_); } kit_.startStop(r->file, !r->stopped && !r->asleep); } });
     ui_.global<::KitEvents>().on_decode_entry_runs_on([this, entryRow](int e, int radio) {
         const PluginRow* r = entryRow(e);
         if (r != nullptr && radio >= 1 && radio <= 8) { kit_.setPluginRadio(r->file, radio, !r->stopped); }   // a running plugin goes on running on its new radio; a stopped one stays stopped
@@ -1864,7 +1929,7 @@ void KitPublisher::wire() {
         p.torn = true;
         if (currentPage() == i) { ui_.set_view_index(0); }
     });
-    ui_.on_add_window_clicked([this] { openPage("output", 1, "", "", cascade::i18n::tr("Decoder output")); showPage("output"); });
+    ui_.on_add_window_clicked([this] { outputFilter_.clear(); openPage("output", 1, "", "", cascade::i18n::tr("Decoder output")); showPage("output"); });   // lane E35: "+ Window" shows every plugin's lines
     ui_.global<::KitEvents>().on_page_chrome_close([this](int i) { if (i >= 0 && i < static_cast<int>(pages_.size())) { closePage(pages_[static_cast<std::size_t>(i)].id); } });
     ui_.global<::KitEvents>().on_page_chrome_rollup([this](int i) { if (i >= 0 && i < static_cast<int>(pages_.size())) { pages_[static_cast<std::size_t>(i)].rolled = !pages_[static_cast<std::size_t>(i)].rolled; } });
     ui_.global<::KitEvents>().on_page_chrome_dock([this](int i) { if (i >= 0 && i < static_cast<int>(pages_.size())) { pages_[static_cast<std::size_t>(i)].torn = false; ui_.set_view_index(3 + i); } });
@@ -1898,7 +1963,7 @@ void KitPublisher::wire() {
     const auto page = [this](int i) -> Page* { return i >= 0 && i < static_cast<int>(pages_.size()) ? &pages_[static_cast<std::size_t>(i)] : nullptr; };
     ui_.global<::KitEvents>().on_page_preset_pressed([this, page](int i, int k) {
         Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr;
-        if (r != nullptr && k >= 0 && k < static_cast<int>(r->presets.size())) { kit_.applyPreset(r->file, r->presets[static_cast<std::size_t>(k)]); }
+        if (r != nullptr && k >= 0 && k < static_cast<int>(r->presets.size())) { land_.pressed(r->file, nowMs_); kit_.applyPreset(r->file, r->presets[static_cast<std::size_t>(k)]); }   // lane E35: the person's press lands them on the plugin's page
     });
     ui_.global<::KitEvents>().on_page_preset_forgot([this, page](int i, int k) {
         Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr;
@@ -1930,7 +1995,7 @@ void KitPublisher::wire() {
         for (const PluginRow& r : kit_.lists().rows) {
             if (!r.loaded || r.stopped || r.presets.empty() || (r.caps & CASCADE_CAP_DECODER) == 0u) { continue; }
             if (b++ != bar) { continue; }
-            if (k >= 0 && k < static_cast<int>(r.presets.size())) { kit_.applyPreset(r.file, r.presets[static_cast<std::size_t>(k)]); }
+            if (k >= 0 && k < static_cast<int>(r.presets.size())) { land_.pressed(r.file, nowMs_); kit_.applyPreset(r.file, r.presets[static_cast<std::size_t>(k)]); }   // lane E35
             return;
         }
     });
@@ -2114,14 +2179,15 @@ void KitPublisher::wire() {
         const PluginRow* r = fittedRow(i, row);
         if (r == nullptr) { return; }
         if (r->loaded && !r->stopped && (r->caps & (CASCADE_CAP_PANEL | CASCADE_CAP_IMAGE_DECODER | CASCADE_CAP_INSTRUMENT | CASCADE_CAP_TRACK_SOURCE)) != 0u) {
-            openWindowsFor(*r, false);
-            kit_.autoPreset(r->file);
+            const PluginRow row = *r;
+            kit_.autoPreset(row.file);
+            landOn(row, false);   // lane E35: the double click used to open the pages behind the Fitted modules page; now the person is left on the plugin's own
         } else {
             openPage("module:" + r->file, 7, r->name, r->file, r->caps != 0u ? r->name : r->file);
             showPage("module:" + r->file);
         }
     });
-    ui_.global<::KitEvents>().on_page_fitted_run([this, fittedRow](int i, int row) { const PluginRow* r = fittedRow(i, row); if (r != nullptr && r->loaded) { kit_.startStop(r->file, !fittedOffersStart(*r)); } });
+    ui_.global<::KitEvents>().on_page_fitted_run([this, fittedRow](int i, int row) { const PluginRow* r = fittedRow(i, row); if (r != nullptr && r->loaded) { if (fittedOffersStart(*r)) { land_.pressed(r->file, nowMs_); } kit_.startStop(r->file, !fittedOffersStart(*r)); } });
     ui_.global<::KitEvents>().on_page_fitted_show([this, fittedRow](int i, int row) {
         const PluginRow* r = fittedRow(i, row);
         if (r != nullptr) { showModule(*r); }
@@ -2142,7 +2208,7 @@ void KitPublisher::wire() {
     ui_.global<::KitEvents>().on_page_fitted_cleanup([](int) {});
     // a module's page
     ui_.global<::KitEvents>().on_page_module_back([this, page](int i) { Page* p = page(i); if (p == nullptr) { return; } const std::string id = p->id; openPage("fitted", 6, "", "", cascade::i18n::tr("Fitted modules")); showPage("fitted"); closePage(id); });
-    ui_.global<::KitEvents>().on_page_module_run([this, page](int i) { Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr; if (r != nullptr && r->loaded) { kit_.startStop(r->file, !fittedOffersStart(*r)); } });
+    ui_.global<::KitEvents>().on_page_module_run([this, page](int i) { Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr; if (r != nullptr && r->loaded) { if (fittedOffersStart(*r)) { land_.pressed(r->file, nowMs_); } kit_.startStop(r->file, !fittedOffersStart(*r)); } });
     ui_.global<::KitEvents>().on_page_module_grant([this, page](int i, int kind, bool on) { Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr; if (r != nullptr) { kit_.setGrant(r->file, kind, on); } });
     ui_.global<::KitEvents>().on_page_module_command([this, page](int i, int c) {
         Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr;

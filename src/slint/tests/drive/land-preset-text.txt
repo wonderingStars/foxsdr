@@ -10,6 +10,8 @@ state front == "receiver"
 state pages contains "Decoder output"
 state front == "Decoder output"
 state outputfilter == "Land Text"
+# the press is the only op that tunes: landing on the page added none
+state kit.tuneops == 1
 +90 state count.decoderLines >= 1
 state list.decoderLines.names contains "Land Text"
 +1 shot "land-preset-text.png"
