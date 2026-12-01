@@ -304,6 +304,27 @@ int main() {
               "20 state running == 1\n"
               "+30 expect \"No plugin is running\" label equals \"No plugin is running\"\n"));
 
+    // --- AT THE SMALLEST WINDOW the drag edges allow, the strip pushes nothing off it -------------------------------------------------------
+    // (the status bar is the bottom 28 px: its keys are inside the window and below 612, and the strip ends above it)
+    {
+        cascade::core::AppConfig c;
+        std::string err;
+        CHECK(cascade::core::ConfigStore::load(g_cfg.string(), c, err));
+        c.pluginRun = {{"page_probe_a", "always"}};
+        CHECK(cascade::core::ConfigStore::save(g_cfg.string(), c, err));
+    }
+    setEnv("FOXSDR_SLINT_SIZE", "1024x640");
+    std::printf("  [at 1024 x 640 the status bar is still whole]\n");
+    CHECK(run("smallest", "1",
+              "20 state running == 1\n"
+              "+30 expect \"Running plugins: 1\" label equals \"Running plugins: 1\"\n"
+              "+2 shot \"smallest.png\"\n"
+              "expect \"Report a bug / dislike\" bottom <= \"640\"\n"
+              "expect \"Report a bug / dislike\" top >= \"612\"\n"
+              "expect \"Stop all\" bottom <= \"612\"\n"
+              "expect \"Stop all\" right <= \"1024\"\n"));
+    keepShot("smallest.png");
+
     const int rc = testSummary("test_slint_noretune_run");
     if (rc == 0) {
         fs::remove_all(g_dir, ec);

@@ -660,7 +660,7 @@ export component MainWindow inherits Window {
             Rectangle { // SECTIONS PANEL (296, folds to 0)
                 width: root.rail-folded ? 0px : Theme.panel-w; clip: true; background: Theme.panel-alt;
                 animate width { duration: 160ms; easing: ease-out; }
-                VerticalLayout { spacing: 0px; width: Theme.panel-w;
+                VerticalLayout { spacing: 0px; width: Theme.panel-w; padding-bottom: root.running-h;   // (the running plugins' strip lies over this, lane E18)
                     Rectangle { height: 40px;
                         Rectangle { y: parent.height - Theme.hairline; height: Theme.hairline; width: parent.width; background: Theme.line; }
                         HorizontalLayout { padding-left: 12px; padding-right: 12px; alignment: space-between;
@@ -790,7 +790,7 @@ export component MainWindow inherits Window {
             }
 
             centre := VerticalLayout { // CENTRE
-                spacing: 0px; horizontal-stretch: 1;
+                spacing: 0px; horizontal-stretch: 1; padding-bottom: root.running-h;   // (the running plugins' strip lies over this, lane E18)
                 Rectangle { // tab row + spectrum toolbar (32; 64 when the toolbar drops to a second row)
                     height: Theme.tab-h + tbr.row2-h;
                     Rectangle { y: parent.height - Theme.hairline; height: Theme.hairline; width: parent.width; background: Theme.line; }
@@ -935,16 +935,6 @@ export component MainWindow inherits Window {
             }
         }
 
-        // ===================== THE RUNNING PLUGINS (lane E18) =====================
-        if root.running-strip-shown : RunningStrip {
-            height: root.running-h;
-            entries: root.running-plugins;
-            stop(f) => { root.running-stop(f); }
-            forget(f) => { root.running-forget(f); }
-            stop-all => { root.running-stop-all(); }
-            show-list => { root.running-list-open = true; }
-        }
-
         // ===================== STATUS BAR (28) =====================
         Rectangle {
             height: Theme.status-h; background: Theme.strip;
@@ -992,6 +982,17 @@ export component MainWindow inherits Window {
                 }
             }
         }
+    }
+    // ===================== THE RUNNING PLUGINS (lane E18) =====================
+    // Over the space the panel and the page columns leave at their foot (their padding-bottom), BESIDE the icon rail and not under it: the rail's keys need
+    // nearly the whole body of the smallest window (1024 x 640), so a row of its own across the window pushed the status bar off the bottom of it.
+    if root.running-strip-shown : RunningStrip {
+        x: Theme.rail-w; y: max(0px, root.height - Theme.status-h - root.running-h); width: max(0px, root.width - Theme.rail-w); height: root.running-h;
+        entries: root.running-plugins;
+        stop(f) => { root.running-stop(f); }
+        forget(f) => { root.running-forget(f); }
+        stop-all => { root.running-stop-all(); }
+        show-list => { root.running-list-open = true; }
     }
     }
 
