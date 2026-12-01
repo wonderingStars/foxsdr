@@ -1,0 +1,4 @@
+#! frames=10 config=silent-unparseable.json
+# NOT A DRIVE SCRIPT THAT PASSES (lane E24): its settings seed does not parse, so the program would run on its defaults at volume 0.5. The runner must refuse to
+# start it (ctest slint_drive_refused_loud_settings looks for the refusal and fails if a window painted).
+1 state volume == 0

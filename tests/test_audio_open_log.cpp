@@ -235,6 +235,8 @@ void checkTheNameCheckItself() {
 }  // namespace
 
 int main() {
+    // The line a REAL host API gets is the subject, so the null sound output (tests/silent_audio.hpp) is off. Nothing is written to any stream opened here.
+    foxsdrTestUsesRealSoundOutput("opens of real devices, read back from the log; nothing is written");
     checkTheNameCheckItself();
 
     DiagLog::instance().configure(std::string(), false);  // ring only; no file

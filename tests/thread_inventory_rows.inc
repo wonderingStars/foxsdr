@@ -179,6 +179,8 @@ const Row kRows[] = {
     {"src/source/soapy_source.cpp", 2, 1, 0, 0, "",
      "SoapySDR's abandonable vendor calls and their reaps: each is bounded by kVendorCallWait / kControlLockWait and counted (Recovered::VendorCall)"},
     {"src/source/soundcard_source.cpp", 1, 0, 0, 0, "", R_DRIVER},
+    {"src/sink/null_output.hpp", 1, 0, 0, 0, "",
+     "the null sound output's clock (lane E24; only while FOXSDR_CI_NULL_AUDIO=1, which the tests set and a person's session does not): it stands where the sound driver's own callback thread stands, which carries no heartbeat either; it sleeps 5 ms at a time, checks its stop flag on every pass and is joined by AudioOut::close - NOT COVERED by a heartbeat (nothing waits on it)"},
     {"src/usb/bounded_walk.hpp", 1, 0, 0, 0, "",
      "the bounded USB walk's worker: abandoned past its own bound by design, the walk being a call that may never return - NOT COVERED by this batch (a known gap)"},
     {"src/slint/kit_publish.cpp", 0, 1, 0, 0, "",

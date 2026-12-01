@@ -554,6 +554,9 @@ void checkNoWaitRequestReturnsAtOnce() {
 }  // namespace
 
 int main() {
+    // checkRealOpenerOnAWorkerThread() asks whether PortAudio opens a device from a worker thread, so the null sound output (tests/silent_audio.hpp) is off.
+    // The pipeline it opens is never started: nothing is written to the stream.
+    foxsdrTestUsesRealSoundOutput("the real opener on a worker thread; nothing is written to the stream");
     checkBlockingOpenDoesNotStallTheFrameLoop();
     checkFastOpenFinishesInTheRequestingFrame();
     checkBoundedWaitIsBracketed();

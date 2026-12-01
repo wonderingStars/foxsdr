@@ -112,6 +112,9 @@ void printOpenFailureDiagnostics(double sampleRateHz) {
 }  // namespace
 
 int main() {
+    // THE REAL CALLBACK IS THE SUBJECT, so the null sound output (tests/silent_audio.hpp) is off here. Nothing but zeros is ever written to a stream that is open.
+    foxsdrTestUsesRealSoundOutput("the real default device, to which only zeros are written");
+
     // --- pullBlock: exact volume scaling and FIFO order, headless -----------
     {
         AudioOut ao;

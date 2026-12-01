@@ -13,6 +13,10 @@
 #include <cmath>
 #include <cstdio>
 
+// NO TEST MAKES A SOUND (silent_audio.hpp): including this header switches the test, and every program it starts, to
+// the null sound output before main() runs.
+#include "silent_audio.hpp"
+
 // ATOMIC, because a CHECK is called from worker threads as well as from main()
 // (a fake driver's callback, a launcher the code under test runs on its own
 // thread), and two plain `++g_checksRun` on two threads are a data race. Found by

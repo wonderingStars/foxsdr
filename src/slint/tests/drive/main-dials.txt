@@ -1,6 +1,8 @@
 #! frames=200 bank=0 sections=0:2
 # main-dials: the VOLUME and SQUELCH sliders and the SQUELCH AUTO key (the GAIN lane needs a radio: see COVERAGE-main.md)
-10 state volume > 0.45
+# Every drive run starts at volume 0 (tests/silent_run.hpp, lane E24), so the dial is read there and then turned up and down; nothing is heard at any
+# setting, because the runner also switches the program's sound output to the null one.
+10 state volume == 0
 +1 slider "VOLUME" 0.25
 +15 state volume > 0.15
 state volume < 0.35

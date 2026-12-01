@@ -156,6 +156,8 @@ void writeFails() {
 }  // namespace
 
 int main() {
+    // The real ALSA path is what this test measures; its "device" is the file-over-null PCM useDevice() writes, so nothing is heard.
+    foxsdrTestUsesRealSoundOutput("ALSA, into a PCM this test defines: a file over a null sink");
     g_dir = fs::temp_directory_path() / ("foxsdr-toneout-" + std::to_string(static_cast<long long>(std::chrono::steady_clock::now().time_since_epoch().count())));
     fs::create_directories(g_dir);
     tones();
@@ -165,9 +167,43 @@ int main() {
     fs::remove_all(g_dir, ec);
     return testSummary("test_slint_host_toneout");
 }
+#elif defined(_WIN32)
+#include "lanek_audio.hpp"
+
+#include <string>
+
+// On Windows the tone's device is the waveOut mapper and the spoken readout is SAPI on the default output, which no test opens. What IS tested is that, with the
+// null-sound switch on (every test has it: tests/silent_audio.hpp), neither of them reaches the sound system (lane E24). Neither is fed or asked to speak until it
+// has said that it is the stand-in, so this is silent even when it fails.
+int main() {
+    foxsdr::slintlanek::ToneOut t;
+    CHECK(t.start());
+    CHECK(t.running());
+    CHECK(t.nullOutput());
+    if (t.nullOutput()) {
+        cascade::core::access::ToneParams p;
+        p.audible = true;
+        p.freqHz = 1000.0f;
+        p.amplitude = 0.3f;
+        for (int i = 0; i < 5; ++i) { t.feed(p); }
+        CHECK(t.running());
+        CHECK(t.lastError().empty());
+    }
+    t.stop();
+    CHECK(!t.running());
+    CHECK(!t.nullOutput());
+    const auto speaker = foxsdr::slintlanek::makeDeviceSpeaker();
+    CHECK(speaker != nullptr);
+    if (speaker != nullptr) {
+        std::printf("the speaker under the switch: %s\n", speaker->name().c_str());
+        CHECK(speaker->name() != "sapi-default-output");
+        if (speaker->name() != "sapi-default-output") { CHECK(speaker->speak("one hundred megahertz", true)); }
+    }
+    return testSummary("test_slint_host_toneout");
+}
 #else
 int main() {
-    std::printf("the Windows tone output is the waveOut mapper; no test opens it\n");
+    std::printf("no tone output on this platform\n");
     return testSummary("test_slint_host_toneout");
 }
 #endif

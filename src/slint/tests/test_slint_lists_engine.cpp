@@ -34,6 +34,7 @@
 #include "engine_client.hpp"
 #include "foxsdr_api.h"
 #include "host_logic.hpp"
+#include "silent_audio.hpp"   // the engine built here opens no sound device, run by ctest or by hand
 
 namespace fs = std::filesystem;
 using cascade::engine::Engine;

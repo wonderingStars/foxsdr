@@ -12,6 +12,11 @@
 // with this process's id in its name, CASCADE_CONFIG_TEST names the run's settings file, every network endpoint is a dead port. Runs on the
 // hidden desktop under the gui label (it opens a window).
 //
+// SILENT (lane E24, tests/silent_run.hpp): every run has the null sound output switched on AFTER the header's own
+// variables, its settings file is rewritten to volume 0 before each start (the seed's, the runner's own, and the one the
+// first run saved for restart=), a file that cannot be made silent stops the run before the program starts, and a run
+// whose log shows a real sound output opened fails.
+//
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <array>
 #include <cctype>
@@ -35,6 +40,7 @@
 #include <unistd.h>
 #endif
 
+#include "silent_run.hpp"
 #include "test_check.hpp"
 
 namespace fs = std::filesystem;
@@ -97,6 +103,24 @@ std::string applyModuleRenames(std::string text) {
         for (std::size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) { text.replace(at, from.size(), to); }
     }
     return text;
+}
+
+// THE LAST THING BEFORE THE PROGRAM IS STARTED (lane E24): the switch on, whatever the script's header set, and the
+// settings file the program will read silent. False: the run is refused and the program is not started.
+bool readyToStartSilently() {
+    setEnv(foxsdr_test_audio::kNullAudioEnv, "1");
+    const char* cfg = std::getenv("CASCADE_CONFIG_TEST");
+    std::string why;
+    if (silent_run::silenceSettingsFile(fs::path(cfg != nullptr ? cfg : ""), why)) { return true; }
+    std::printf("  REFUSED to start the program, its settings would not be silent: %s\n", why.c_str());
+    return false;
+}
+
+// And the first thing after it: its own output and log must not name a real sound output.
+void checkNothingRealWasOpened(const std::string& output, const fs::path& diagDir) {
+    const std::vector<std::string> opened = silent_run::realSoundOpens(output, diagDir);
+    for (const std::string& line : opened) { std::printf("  A REAL SOUND OUTPUT WAS OPENED: %s\n", line.c_str()); }
+    CHECK(opened.empty());
 }
 
 // The "#!" header lines of a script: key=value tokens. Known keys name the run; an upper-case key is an environment variable.
@@ -206,6 +230,7 @@ const char* kBuiltIn =
     "10 dump\n"
     "state running == 1\n"
     "state deviceName == \"Signal generator\"\n"
+    "state volume == 0\n"   // the silent settings file is the one the program read (lane E24)
     "state count.bookmarks == 0\n"
     "20 click \"Stop the receiver (Ctrl+F2)\"\n"
     "+15 state running == 0\n"
@@ -595,6 +620,11 @@ int main(int argc, char** argv) {
         setEnv("FOXSDR_FAKE_UPDATE_MANIFEST", h.manifest.empty() ? std::string() : m.string());
     }
 
+    if (!readyToStartSilently()) {
+        CHECK(false);
+        return testSummary("test_slint_drive_run");
+    }
+
     // The window under test; FOXSDR_DRIVE_EXE names another build of it for this run (docs 6.62: the clip sweep runs the probe build, whose Text elements report an overflow).
     std::string exe = FOXSDR_SLINT_EXE;
     if (const char* other = std::getenv("FOXSDR_DRIVE_EXE"); other != nullptr && *other != '\0') { exe = other; }
@@ -658,7 +688,13 @@ int main(int argc, char** argv) {
             f << script2;
         }
         for (const auto& [k, v] : h2.env) { setEnv(k.c_str(), v); }
+        // the file the first run SAVED (a script may have turned the volume up) is silenced again
+        if (!readyToStartSilently()) {
+            CHECK(false);
+            return testSummary("test_slint_drive_run");
+        }
         const Run r2 = run("\"" + exe + "\" --frames " + std::to_string(h2.frames) + " 2>&1");
+        checkNothingRealWasOpened(r2.out, {});   // the log folder is read once, below, for both starts
         const bool finished2 = r2.out.find(std::to_string(h2.frames) + " of " + std::to_string(h2.frames) + " ticks, exit 0") != std::string::npos;
         std::string summary2;
         for (std::size_t at = r2.out.find("input script: "); at != std::string::npos; at = r2.out.find("input script: ", at + 1)) {
@@ -679,6 +715,7 @@ int main(int argc, char** argv) {
             while (std::getline(lines, line)) { if (line.find("input script line ") != std::string::npos) { std::printf("  %s\n", line.c_str()); } }
         }
     }
+    checkNothingRealWasOpened(r.out, dir / "diag");
     if (tag == "builtin") {
         CHECK(r.out.find("input script line 3: dump -> ok") != std::string::npos);
         CHECK(r.out.find("labelled controls") != std::string::npos);

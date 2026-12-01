@@ -341,6 +341,13 @@ foreach(src ${CASCADE_TESTS})
         target_link_libraries(${name} PRIVATE cascade_engine)
     endif()
     target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    # NO TEST MAKES A SOUND (silent_audio.hpp): forced into every test executable, so that one with its own harness (the engine-API ports, which
+    # build a real engine) opens no sound device when it is run by hand, not only under ctest.
+    if(MSVC)
+        target_compile_options(${name} PRIVATE "/FI${CMAKE_CURRENT_SOURCE_DIR}/silent_audio.hpp")
+    else()
+        target_compile_options(${name} PRIVATE "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/silent_audio.hpp")
+    endif()
     # SCREEN LANE S5 (docs/multi-radio-records/screen-s5-sources.md): this test drives the Source section's rows (src/slint/s5_rows.cpp, pure: no Slint) against the real engine.
     if(name STREQUAL "test_engine_api_s5" OR name STREQUAL "test_engine_api_s5b")
         target_sources(${name} PRIVATE "${CMAKE_SOURCE_DIR}/src/slint/s5_logic.cpp" "${CMAKE_SOURCE_DIR}/src/slint/s5_rows.cpp" "${CMAKE_SOURCE_DIR}/src/slint/s5b_logic.cpp" "${CMAKE_SOURCE_DIR}/src/slint/s5b_rows.cpp" "${CMAKE_SOURCE_DIR}/src/slint/lanel_logic.cpp" "${CMAKE_SOURCE_DIR}/src/slint/lanek_logic.cpp")
@@ -812,6 +819,11 @@ if(NOT CASCADE_SANITIZE_ENABLED)
             endif()
         endif()
     endforeach()
+endif()
+
+# NO TEST MAKES A SOUND (tests/test_silent_audio.cpp): it reads the settings guard's JSON (tests/silent_run.hpp).
+if(TARGET test_silent_audio)
+    target_link_libraries(test_silent_audio PRIVATE cascade_json)
 endif()
 
 # TESTS THAT RUN THE APPLICATION ITSELF (CASCADE_APP_BINDIR/cascade.exe, or

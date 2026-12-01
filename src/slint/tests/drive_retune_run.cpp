@@ -31,6 +31,7 @@
 #endif
 
 #include "core/config.hpp"
+#include "silent_run.hpp"
 #include "test_check.hpp"
 
 namespace fs = std::filesystem;
@@ -97,11 +98,16 @@ Probe once(const std::string& tag, const std::string& probe) {
     {
         std::ofstream f(cfg, std::ios::binary | std::ios::trunc);
         f << "{ \"telemetryEnabled\": false, \"updateCheckEnabled\": false, \"sourceKind\": \"siggen\", \"mainView\": \"receiver\", "
-             "\"bandPlanOverlay\": false, \"bandPlanSelection\": \"uk\", \"mode\": \"USB\", \"centerHz\": "
+             "\"bandPlanOverlay\": false, \"bandPlanSelection\": \"uk\", \"mode\": \"USB\", \"volume\": 0, \"centerHz\": "
           << static_cast<long long>(kCentreHz) << ", \"sampleRateHz\": " << static_cast<long long>(kRateHz) << ", \"vfoOffsetHz\": 0 }\n";
     }
     setEnv("CASCADE_CONFIG_TEST", cfg.string());
     setEnv("FOXSDR_SLINT_RETUNE_PROBE", probe);
+    std::string silentWhy;
+    if (!silent_run::silenceSettingsFile(cfg, silentWhy)) {
+        std::printf("  REFUSED to start the program, its settings would not be silent: %s\n", silentWhy.c_str());
+        return p;
+    }
     const std::string out = run("\"" FOXSDR_SLINT_EXE "\" --frames 100 2>&1");
     const std::size_t at = out.find("retune probe picture=");
     if (at == std::string::npos) {
@@ -168,6 +174,10 @@ int main() {
         CHECK(p.follow == 0);
         CHECK(p.savedMode.empty() || p.savedMode == "USB");
     }
+
+    // the programs' own logs, wherever in the scratch profile they wrote them: no real sound output was opened
+    for (const std::string& line : silent_run::realSoundOpens("", g_dir)) { std::printf("  A REAL SOUND OUTPUT WAS OPENED: %s\n", line.c_str()); }
+    CHECK(silent_run::realSoundOpens("", g_dir).empty());
 
     const int rc = testSummary("test_slint_retune_run");
     if (rc == 0) {

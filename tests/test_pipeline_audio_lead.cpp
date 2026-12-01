@@ -8,8 +8,8 @@
 // deepened buffer back down to 160 ms within a minute or two - the whole feature
 // undone with nothing red.
 //
-// THE MEASUREMENT. A real pipeline on the built-in generator plays to this
-// machine's real output at the default 120 ms lead. Once the sink is playing, its
+// THE MEASUREMENT. A real pipeline on the built-in generator plays to the sink's
+// output at the default 120 ms lead. Once the sink is playing, its
 // lead is raised to 960 ms WHILE IT PLAYS (the same call the window's once-a-minute
 // poll makes), which moves the target to 1000 ms while the ring holds about 160 ms.
 // The matcher's correction is then pinned at its +5000 ppm cap within a second or two
@@ -17,18 +17,20 @@
 // ring is exactly where the matcher wants it and the correction stays near zero - a
 // difference of thousands of ppm, not a timing margin.
 //
-// An output that never plays is a SKIP, printed, never a pass. GitHub's ALSA
-// `null` device can even prime briefly, then stop draining: both Linux jobs
-// saw +3/+4 ppm instead of +5000 ppm. The workflow names that fixture
-// explicitly, so this real-speaker integration test skips on that fixture.
+// IT PLAYS TO THE NULL OUTPUT (tests/silent_audio.hpp, sink/null_output.hpp),
+// which takes the audio at the stream's rate and throws it away. Until lane E24
+// this played the generator aloud, at full volume, on whoever ran the tests, and
+// where the build service set FOXSDR_CI_NULL_AUDIO the test skipped itself
+// (GitHub's ALSA `null` device primes and then stops draining: +3/+4 ppm instead
+// of +5000). What is under test is the pipeline's half, and the null output
+// drains by the clock on every machine. An output that never plays is still a
+// SKIP, printed, never a pass.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/pipeline.hpp"
 
 #include <chrono>
 #include <cstdio>
-#include <cstdlib>
-#include <string_view>
 #include <thread>
 
 #include "sink/audio_out.hpp"
@@ -40,19 +42,13 @@ using std::chrono::seconds;
 using std::chrono::steady_clock;
 
 int main() {
-    const char* nullAudio = std::getenv("FOXSDR_CI_NULL_AUDIO");
-    if (nullAudio != nullptr && std::string_view(nullAudio) == "1") {
-        std::printf("SKIP the pipeline's target: CI uses ALSA null, which cannot sustain playback\n");
-        ++g_checksSkipped;
-        return testSummary("test_pipeline_audio_lead");
-    }
-
     Pipeline::Config cfg;
     cfg.sampleRateHz = 1000000.0;
     cfg.fftSize = 1024;
     cfg.audioEnabled = true;
     Pipeline p(cfg);
     cascade::sink::AudioOut& out = p.audio();
+    CHECK(out.openedHostApi() == "null output");   // nothing here is played aloud
     if (!out.everOpened()) {
         std::printf("SKIP the pipeline's target: no output device on this machine\n");
         ++g_checksSkipped;

@@ -43,6 +43,7 @@
 
 #include "core/config.hpp"
 #include "core/config_halves.hpp"
+#include "silent_run.hpp"
 #include "test_check.hpp"
 
 namespace fs = std::filesystem;
@@ -139,7 +140,7 @@ AppConfig seedConfig() {
     c.mainView = "receiver";
     c.interfaceScale = "100";
     c.uiTheme = "night";
-    c.volume = 0.37f;
+    c.volume = 0.0f;   // SILENT (silent_run.hpp), and still away from the default (0.5): a lost volume shows
     c.stereoEnabled = true;
     c.centerHz = 100000000.0;
     c.bandwidthHz = 150000.0;
@@ -323,12 +324,19 @@ int main() {
         writeFile(bookmarksPath, bookmarks.dump(4, ' ', false, json::error_handler_t::replace) + "\n");
         writeFile(markersPath, markers.dump(4, ' ', false, json::error_handler_t::replace) + "\n");
         setEnv("CASCADE_CONFIG_TEST", cfg.string());
+        std::string silentWhy;
+        const bool silent = silent_run::settingsTextIsSilent(seedText, silentWhy);
+        if (!silent) { std::printf("  REFUSED to start the program, its settings would not be silent: %s\n", silentWhy.c_str()); }
+        CHECK(silent);
+        if (!silent) { continue; }
         const fs::path scriptPath = dir / "input.txt";
         if (!c.script.empty()) { writeFile(scriptPath, c.script); }
         setEnv("FOXSDR_INPUT_SCRIPT", c.script.empty() ? std::string() : scriptPath.string());
         for (const auto& [k, v] : c.env) { setEnv(k.c_str(), v); }
         const Run r = run("\"" + c.exe + "\" --frames 150 2>&1");
         for (const auto& [k, v] : c.env) { setEnv(k.c_str(), ""); }
+        for (const std::string& line : silent_run::realSoundOpens(r.out, dir / "diag")) { std::printf("  A REAL SOUND OUTPUT WAS OPENED: %s\n", line.c_str()); }
+        CHECK(silent_run::realSoundOpens(r.out, dir / "diag").empty());
         const bool finished = r.out.find("150 of 150") != std::string::npos || r.exitCode == 0;
         CHECK(r.exitCode == 0);
         if (r.exitCode != 0 || !finished) { std::printf("  exit %d\n--- the run's output ---\n%s\n--- end ---\n", r.exitCode, r.out.c_str()); }

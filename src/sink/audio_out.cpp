@@ -7,6 +7,8 @@
 
 #include "core/diag_log.hpp"
 #include "core/health_events.hpp"
+#include "sink/audio_silence.hpp"
+#include "sink/null_output.hpp"
 #include "sink/pa_init.hpp"
 
 #include <algorithm>
@@ -190,6 +192,45 @@ bool AudioOut::openLocked(int deviceIndex, double sampleRateHz, int channels, Op
     // nothing is open yet.
     closeLocked();
 
+    // THE SWITCH THAT SENDS SOUND NOWHERE (sink/audio_silence.hpp): no PortAudio
+    // stream is opened at all.
+    if (nullAudioRequested()) {
+        // A device asked for by NUMBER must still be one PortAudio lists with
+        // enough channels, so that what is refused with sound is refused
+        // without. "The default" needs no device: a machine with no sound card
+        // has a null output too.
+        const PaDeviceIndex wanted = (deviceIndex < 0)
+                                         ? Pa_GetDefaultOutputDevice()
+                                         : static_cast<PaDeviceIndex>(deviceIndex);
+        const PaDeviceInfo* device = (wanted >= 0 && wanted < Pa_GetDeviceCount())
+                                         ? Pa_GetDeviceInfo(wanted)
+                                         : nullptr;
+        if (deviceIndex >= 0 && (device == nullptr || device->maxOutputChannels < channels)) {
+            return refuse("no such output device", SoundReason::NoDevice);
+        }
+        drainRing();
+        everOpened_ = true;
+        openedRequested_ = deviceIndex;
+        // The device's name is remembered as it would be (recoveryDeviceIndex
+        // pairs a number with it); like every device name it is never logged.
+        openedName_ = (device != nullptr && device->name != nullptr) ? std::string(device->name)
+                                                                     : std::string();
+        channels_ = channels;   // before the thread: pullBlock() reads it
+        openedHostApi_ = kNullAudioApi;
+        running_ = true;
+        null_ = std::make_unique<NullOutput>(&AudioOut::pullBlock, this, sampleRateHz, channels);
+        char opened[256];
+        std::snprintf(opened, sizeof(opened),
+                      "audio: output opened - %s, %d channel%s, %.0f S/s, %s, latency 0 ms "
+                      "(%s=1: no sound device is opened and nothing is heard)",
+                      kNullAudioApi, channels, channels == 1 ? "" : "s", sampleRateHz,
+                      deviceIndex < 0 ? "system default" : "a chosen device", kNullAudioEnv);
+        note.line = opened;
+        note.warn = false;
+        lastRefusal_.clear();
+        return true;
+    }
+
     const PaDeviceIndex dev = (deviceIndex < 0)
                                   ? Pa_GetDefaultOutputDevice()
                                   : static_cast<PaDeviceIndex>(deviceIndex);
@@ -218,13 +259,7 @@ bool AudioOut::openLocked(int deviceIndex, double sampleRateHz, int channels, Op
                       SoundReason::Format, healthApi);
     }
 
-    // Drain anything left from a previous session so a reopen starts silent
-    // instead of replaying stale audio. Safe single-threaded consumption:
-    // no callback exists yet, so this thread is the only reader. Bounded by
-    // the ring's fill level, which cannot grow here (no producer is active
-    // during open()).
-    float scratch[256];
-    while (ring_.read(scratch, sizeof(scratch) / sizeof(scratch[0])) != 0) {}
+    drainRing();
 
     PaStreamParameters out{};
     out.device = dev;
@@ -318,7 +353,27 @@ void AudioOut::close() {
     closeLocked();
 }
 
+void AudioOut::drainRing() {
+    // Drain anything left from a previous session so a reopen starts silent
+    // instead of replaying stale audio. Safe single-threaded consumption:
+    // no callback exists yet, so this thread is the only reader. Bounded by
+    // the ring's fill level, which cannot grow here (no producer is active
+    // during open()).
+    float scratch[256];
+    while (ring_.read(scratch, sizeof(scratch) / sizeof(scratch[0])) != 0) {}
+}
+
 void AudioOut::closeLocked() {
+    if (null_ != nullptr) {
+        null_->stop();
+        // What a run with no speaker can still say about sound: how much a device would have been given, and how loud.
+        cascade::core::diagLogf(
+            "audio: null output closed - %llu frames taken and thrown away, peak %.3f of full scale",
+            static_cast<unsigned long long>(null_->framesTaken()), static_cast<double>(null_->peak()));
+        null_.reset();
+        running_ = false;
+        return;
+    }
     if (stream_ == nullptr) { return; }  // idempotent / close-without-open
     // Abort rather than Stop: Stop would block until the device drains its
     // queued buffers (tens of ms of already-heard audio); the stop button
@@ -385,6 +440,7 @@ bool AudioOut::streamAlive() const {
     // alive - nothing needs doing about it, because something already is.
     std::unique_lock<std::mutex> lk(apiMutex_, std::try_to_lock);
     if (!lk.owns_lock()) { return true; }
+    if (null_ != nullptr) { return true; }   // the null output never dies under the program
     if (stream_ == nullptr) { return false; }
     // The same rule for a PortAudio initialisation or termination in progress on another thread (a second sound user starting while
     // this pass asks): not a dead stream, and not a call to make now - sink/pa_init.hpp, "THE COUNT'S READERS".

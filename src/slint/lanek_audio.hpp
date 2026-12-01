@@ -6,6 +6,7 @@
 //
 // Neither is ever opened in a bounded run or a test (the publisher's `bounded`), and neither is a radio: a screen reader or a tone is the user's own choice, off until switched on.
 // NOBODY HAS LISTENED to either (docs/multi-radio-records/screen-k.md): they are written from the Windows documentation and proven only up to the call that opens the device.
+// With FOXSDR_CI_NULL_AUDIO=1 (sink/audio_silence.hpp) neither reaches the sound system: the tone starts with no device, and the speaker is the recording stand-in.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #pragma once
@@ -28,6 +29,8 @@ public:
     bool start();
     void stop();
     bool running() const;
+    // True while running with no device at all: the null-sound switch is on (sink/audio_silence.hpp).
+    bool nullOutput() const;
     // Refills any finished block with the tone for `params` (call once a tick while running).
     void feed(const cascade::core::access::ToneParams& params);
     const std::string& lastError() const;

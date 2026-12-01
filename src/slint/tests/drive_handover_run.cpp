@@ -35,6 +35,7 @@
 
 #include "core/config.hpp"
 #include "core/window_handover.hpp"
+#include "silent_run.hpp"
 #include "test_check.hpp"
 
 namespace fs = std::filesystem;
@@ -93,7 +94,7 @@ void writeConfig(double centreHz) {
     fs::create_directories(g_cfg.parent_path());
     std::ofstream f(g_cfg, std::ios::binary | std::ios::trunc);
     f << "{ \"telemetryEnabled\": false, \"updateCheckEnabled\": false, \"sourceKind\": \"siggen\", \"mainView\": \"receiver\", "
-         "\"bandPlanOverlay\": false, \"bandPlanSelection\": \"uk\", \"mode\": \"USB\", \"centerHz\": "
+         "\"bandPlanOverlay\": false, \"bandPlanSelection\": \"uk\", \"mode\": \"USB\", \"volume\": 0, \"centerHz\": "
       << static_cast<long long>(centreHz) << ", \"sampleRateHz\": 2000000, \"vfoOffsetHz\": 0 }\n";
 }
 
@@ -102,6 +103,11 @@ void fresh(double centreHz = 7100000.0) {
     std::error_code ec;
     fs::remove(h::choicePath(g_cfg.string()), ec);
     writeConfig(centreHz);
+    std::string silentWhy;
+    if (!silent_run::silenceSettingsFile(g_cfg, silentWhy)) {
+        std::printf("  REFUSED: the settings would not be silent: %s\n", silentWhy.c_str());
+        std::exit(1);   // before any program is started
+    }
     for (const char* k : {h::kRecordEnv, h::kAtEnv, h::kChildArgsEnv, h::kChildLogEnv, h::kFromEnv, "FOXSDR_SLINT_RETUNE_PROBE", "FOXSDR_SLINT_MENU"}) { setEnv(k, ""); }
     setEnv(h::kLegacyExeEnv, FOXSDR_LEGACY_EXE);
     setEnv(h::kNewExeEnv, FOXSDR_SLINT_EXE);
@@ -299,6 +305,10 @@ int main() {
         CHECK(count(out, "config applied") == 1);
         CHECK(h::readChoice(g_cfg.string()) == h::Window::New);
     }
+
+    // both windows' own logs and the second window's captured output, all under the scratch folder: no real sound output was opened
+    for (const std::string& line : silent_run::realSoundOpens("", g_dir)) { std::printf("  A REAL SOUND OUTPUT WAS OPENED: %s\n", line.c_str()); }
+    CHECK(silent_run::realSoundOpens("", g_dir).empty());
 
     const int rc = testSummary("test_slint_handover_run");
     if (rc == 0) {
