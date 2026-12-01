@@ -251,6 +251,7 @@ AppConfig seeded() {
     c.waterfallRangeMode = "manual";
     c.patchPresets = {{"Airband", patchText(1.0f)}, {"Marine", patchText(2.0f)}};
     c.patchPresetPrevious = patchText(4.0f);   // the "previous" slot holds a patch document, not a name
+    c.patchTemplates = {{"My planes", patchText(5.0f)}};   // Quick Start's My templates: the window's, which the engine must keep
     c.railCollapsed = true;
     c.statusCollapsed = true;
     c.displayOpen = true;

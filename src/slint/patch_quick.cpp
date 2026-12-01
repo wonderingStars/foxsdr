@@ -667,7 +667,7 @@ QuickModel PatchPage::quickModel() const {
     m.search = quick_search_;
     m.note = quick_note_;
     m.note_good = quick_note_good_;
-    if (!quick_have_catalogue_) { m.store_hint = tr("Plugins you do not have yet are listed here once the plugin store has been read."); }
+    if (!quick_have_catalogue_) { m.store_hint = tr("Plugins that are not fitted are listed here once the plugin store has been read."); }
     cc::formatUtf8(m.place_label, tr("PLACE %zu"), quick_ticked_.size());
     m.place_enabled = !quick_ticked_.empty();
 
@@ -724,7 +724,7 @@ QuickModel PatchPage::quickModel() const {
         m.cards.push_back(std::move(c));
     }
     if (m.cards.empty()) {
-        m.empty_text = quick_cards_.empty() ? tr("No template yet: fit a decoder plugin from the plugin store.") : tr("No template matches.");
+        m.empty_text = quick_cards_.empty() ? tr("There is no template: fit a decoder plugin from the plugin store.") : tr("No template matches.");
     }
 
     // --- the workflows ---------------------------------------------------------------------------------------------------------------------------------
@@ -746,7 +746,7 @@ QuickModel PatchPage::quickModel() const {
         row.remove_label = quick_remove_asked_ == row.id ? tr("REMOVE?") : tr("REMOVE");
         m.flows.push_back(std::move(row));
     }
-    m.flows_empty_text = tr("No workflow yet. Place a template and it appears here.");
+    m.flows_empty_text = tr("There is no workflow. Place a template and it appears here.");
     return m;
 }
 

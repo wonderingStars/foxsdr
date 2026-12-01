@@ -727,35 +727,46 @@ bool ConfigStore::parse(const std::string& text, const std::string& label, AppCo
     // line in the log rather than taking the rest of the config - or the rest
     // of the list - with it. Every other rule is sanitisePatchPresets', below.
     std::vector<std::size_t> patchPresetPositions;
-    std::vector<std::size_t> patchTemplatePositions;
-    // MY TEMPLATES (the patch page's Quick Start) are the same shape of list as the presets, read by the same rules.
-    const auto readPatchList = [&j](const char* key, const char* what, std::vector<PatchPreset>& into, std::vector<std::size_t>& positions) {
-        const auto it = j.find(key);
+    {
+        const auto it = j.find("patchPresets");
         if (it != j.end() && !it->is_array()) {
-            diagLogf("config: %s is not a list - ignored", key);
+            diagLogf("config: patchPresets is not a list - ignored");
         } else if (it != j.end()) {
             std::vector<PatchPreset> presets;
             std::size_t index = 0;
             for (const auto& e : *it) {
                 const std::size_t at = index++;
                 if (!e.is_object()) {
-                    diagLogf("config: %s %zu dropped - not an object", what, at);
+                    diagLogf("config: patch preset %zu dropped - not an object", at);
                     continue;
                 }
                 const auto n = e.find("name");
                 const auto t = e.find("text");
                 if (n == e.end() || !n->is_string() || t == e.end() || !t->is_string()) {
-                    diagLogf("config: %s %zu dropped - no string name and text", what, at);
+                    diagLogf("config: patch preset %zu dropped - no string name and text", at);
                     continue;
                 }
                 presets.push_back(PatchPreset{n->get<std::string>(), t->get<std::string>()});
-                positions.push_back(at);
+                patchPresetPositions.push_back(at);
             }
-            into = std::move(presets);
+            out.patchPresets = std::move(presets);
         }
-    };
-    readPatchList("patchPresets", "patch preset", out.patchPresets, patchPresetPositions);
-    readPatchList("patchTemplates", "patch template", out.patchTemplates, patchTemplatePositions);
+    }
+    // MY TEMPLATES (the patch page's Quick Start), the same shape of list under the same rules. An entry that is not a name and a text goes through as an
+    // empty one, which sanitisePatchPresets below drops with its own line in the log, so nothing is dropped unsaid.
+    std::vector<std::size_t> patchTemplatePositions;
+    if (const auto it = j.find("patchTemplates"); it != j.end() && it->is_array()) {
+        std::vector<PatchPreset> templates;
+        for (const auto& e : *it) {
+            PatchPreset p;
+            if (e.is_object() && e.contains("name") && e["name"].is_string() && e.contains("text") && e["text"].is_string()) {
+                p = PatchPreset{e["name"].get<std::string>(), e["text"].get<std::string>()};
+            }
+            patchTemplatePositions.push_back(templates.size());
+            templates.push_back(std::move(p));
+        }
+        out.patchTemplates = std::move(templates);
+    }
     getString(j, "patchPresetPrevious", out.patchPresetPrevious);
     // The main view: one of the two faces the window has, or the patch view
     // (the default) for anything else - never a name nothing draws.
