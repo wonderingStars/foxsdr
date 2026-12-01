@@ -1,0 +1,16 @@
+#! frames=330 bank=0 sections=0:1 size=1600x1400 restart=e39-advisory-fold-2.txt
+# e39-advisory-fold (lane E39, 0.99.118; a tester's first day: "the advisory in the SOURCE panel takes a lot of room, I want to fold it with the same > and V marks"): after a Refresh that finds no radio the
+# Advisories card is up in full; its head row folds it to ONE line (the Source key moves up by the card's height), the fold is saved by the advisory's signature (cfg.sourceAdvisoryFolded) and a second click opens it again.
+30 click "Refresh"
++90 expect "Refresh" top > "450"
+state cfg.sourceAdvisoryFolded == ""
++1 click "Advisories"
++15 expect "Refresh" top < "330"
+state cfg.sourceAdvisoryFolded != ""
++1 shot "e39-1-advisory-folded.png"
++1 click "Advisories"
++15 expect "Refresh" top > "450"
+state cfg.sourceAdvisoryFolded == ""
++1 shot "e39-1-advisory-open.png"
++1 click "Advisories"
++15 expect "Refresh" top < "330"

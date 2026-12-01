@@ -146,6 +146,7 @@ struct ConfigFieldInfo {
     X(tunerDisplayStyle,       Interface, false) \
     X(meterStyleVolume,        Interface, false) \
     X(meterStyleRate,          Interface, false) \
+    X(sourceAdvisoryFolded,    Interface, false) \
     X(uiTheme,                 Interface, false) \
     X(counterScale,            Interface, false) \
     X(counterSwitches,         Interface, false) \

@@ -283,7 +283,24 @@ void testTheInstallDriverTracker() {
 
 }  // namespace
 
+// E39: the advisory's headline and signature
+void sectionAdvisoryFold() {
+    CHECK(advisoryHeadline("No radio hardware found") == "No radio hardware found");
+    CHECK(advisoryHeadline("No radio hardware found\nFoxSDR reaches radios") == "No radio hardware found...");
+    CHECK(advisoryHeadline("one two three four five six seven eight nine ten") == "one two three four five six seven eight...");
+    CHECK(advisoryHeadline("  spaced   out  words  ") == "spaced out words" || advisoryHeadline("  spaced   out  words  ") == "spaced   out  words");
+    CHECK(advisoryHeadline("").empty());
+    const std::vector<std::string> texts{"first paragraph", "second"};
+    const std::string a = advisorySignature(Tone::Warn, texts);
+    CHECK(a.size() == 16u && a == advisorySignature(Tone::Warn, texts));
+    CHECK(a != advisorySignature(Tone::Neutral, texts));                          // more serious = another signature: a fold is not kept across it
+    CHECK(a != advisorySignature(Tone::Warn, {"first paragraph", "second!"}));    // another text, another signature
+    CHECK(a != advisorySignature(Tone::Warn, {"first paragraph"}));
+    CHECK(advisorySignature(Tone::Warn, {"ab", "c"}) != advisorySignature(Tone::Warn, {"a", "bc"}));   // the paragraph boundary counts
+}
+
 int main() {
+    sectionAdvisoryFold();
     testTheInstallDriverTracker();
     testTheInstallDriverKey();
     // ---- an RTL-SDR that is open ----
@@ -349,6 +366,7 @@ int main() {
         opening.t.facts["fact.source.opening"] = "NESDR SMArt v5";
         const SourceModel mo = readSource(opening.t, opening.s, opening.o);
         CHECK(!mo.bias_enabled && mo.opening && !mo.refresh_enabled && mo.busy_line == "Opening NESDR SMArt v5..." && has(mo.advisory, "Opening NESDR SMArt v5..."));
+        CHECK(mo.advisory_count >= 1 && mo.advisory_sig.empty() && has(mo.advisory_line, "advisor") && has(mo.advisory_line, "Opening NESDR SMArt v5..."));   // E39: the transient line is never folded
         // a network-USRP tick, a status line, a tune mismatch
         Rig status = rtlOpen();
         status.s.sourceFlags = FOXAPI_SRC_NETWORK_USRPS;
@@ -663,6 +681,10 @@ int main() {
         const SourceModel mn = readSource(n.t, n.s, n.o);
         CHECK(has(mn.advisory, "No radio hardware found") && has(mn.advisory, "FoxSDR reaches radios through SoapySDR vendor modules") && has(mn.advisory, "No vendor modules are loaded. Install PothosSDR"));
         CHECK(has(mn.advisory, "RTL-SDR dongle? Windows also needs a WinUSB driver bound to it."));
+        // E39: the card folds to ONE line (a tester: it takes a lot of room): the count and the first words of the most serious paragraph, its tone kept; the signature names it
+        CHECK(mn.advisory_count == 1 && mn.advisory_tone == Tone::Warn && mn.advisory_line == "1 advisory: No radio hardware found...");
+        CHECK(mn.advisory_sig.size() == 16u && mn.advisory_sig.find_first_not_of("0123456789abcdef") == std::string::npos && !mn.advisory_folded);
+        CHECK(readSource(n.t, n.s, n.o).advisory_sig == mn.advisory_sig);   // the same advisory, the same signature
         n.t.add(FOXAPI_LIST_SCAN_EVIDENCE, 0, "PothosSDR", "C:\\Program Files\\PothosSDR", 0, 1);
         n.t.add(FOXAPI_LIST_SCAN_EVIDENCE, 0, "", "C:\\Program Files\\PothosSDR\\lib\\SoapySDR\\modules0.8", 0, 2);
         n.t.add(FOXAPI_LIST_SCAN_EVIDENCE, 0, "", "rtlsdrSupport.dll", 0, 3);

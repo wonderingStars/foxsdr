@@ -971,6 +971,12 @@ bool ConfigStore::parse(const std::string& text, const std::string& label, AppCo
         out.meterStyleRate != "led" && out.meterStyleRate != "peak") {
         out.meterStyleRate = "classic";
     }
+    // E39: the folded advisory's signature: at most 64 characters of hex digits, else "not folded" (the file is user-editable; a stray value would only unfold the card).
+    getString(j, "sourceAdvisoryFolded", out.sourceAdvisoryFolded);
+    if (out.sourceAdvisoryFolded.size() > 64 ||
+        out.sourceAdvisoryFolded.find_first_not_of("0123456789abcdef") != std::string::npos) {
+        out.sourceAdvisoryFolded.clear();
+    }
     // THE INTERFACE THEME, on the same rule: one of the six foxsdr-ui/1 preset
     // names, anything else today's bench. The names are MIRRORED from
     // gui/theme.cpp's preset table (core must not depend on gui);
@@ -2026,6 +2032,7 @@ std::string ConfigStore::serialize(const AppConfig& cfg) {
     j["tunerDisplayStyle"] = cfg.tunerDisplayStyle;
     j["meterStyleVolume"] = cfg.meterStyleVolume;
     j["meterStyleRate"] = cfg.meterStyleRate;
+    j["sourceAdvisoryFolded"] = cfg.sourceAdvisoryFolded;
     j["uiTheme"] = cfg.uiTheme;
     j["counterScale"] = cfg.counterScale;
     j["counterSwitches"] = cfg.counterSwitches;

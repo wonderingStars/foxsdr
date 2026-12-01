@@ -253,6 +253,7 @@ AppConfig populated() {
     c.meterStyleVolume = "led";
     c.meterStyleRate = "needle";
     c.uiTheme = "night";
+    c.sourceAdvisoryFolded = "00ff00ff00ff00ff";   // E39
     c.counterScale = 2;
     c.counterSwitches = false;
     c.readingsScale = 1.5f;

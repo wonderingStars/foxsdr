@@ -469,6 +469,12 @@ int main(int argc, char** argv) {
     // THE SIGNAL BANK'S BODIES (signal_publish.hpp): the Source, Radio, Audio filters, Sinks, Transmit, Recorder and Frequency correction models, the Radio-setup
     // page and the import dialog, published from signal_logic's reads once a tick (after the kit's) and wired to the engine's ops.
     foxsdr::slintsignal::SignalPublisher signalBank(*ui, kit, api, session);
+    // E39: the folded advisory is remembered in the interface half (sourceAdvisoryFolded)
+    signalBank.setAdvisoryFoldStore([&duties] { return duties.interfaceHalf().sourceAdvisoryFolded; },
+                                    [&duties](const std::string& sig) {
+                                        cascade::core::AppConfig half = duties.interfaceHalf();
+                                        if (half.sourceAdvisoryFolded != sig) { half.sourceAdvisoryFolded = sig; (void)duties.saveInterfaceHalf(half); }
+                                    });
     if (std::getenv("FOXSDR_SLINT_SDRPLAY_TEST") != nullptr && bounded.bounded()) {   // slint-gaps.md item 9: the key is shown as if the driver had trouble, and a stand-in takes the place of the elevated restart (nothing is ever asked of Windows)
         signalBank.forceSdrPlayKeyForTest("SDRplayAPIService");
         signalBank.setSdrPlayLauncherForTest(nullptr);
