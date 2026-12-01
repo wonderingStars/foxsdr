@@ -60,6 +60,13 @@ Merging master's 0.99.100 into the engine branch (docs/engine-merge-0.99.100.md)
 
 **The companion-program words (engine fixes 7)**: `recovered.companioncrash`, `recovered.companionstall`, `recovered.companionbreak` and `recovered.companiongaveup` (a program a plugin runs beside FoxSDR ended, stopped answering, lost its link, or was given up on; plugin_abi.h `report_fault`). The Worker file in this tree lists them, and NOTHING WAS DEPLOYED. The app sends them only while `kCompanionFaultReportsOn` in `src/core/companion_fault.hpp` is true, and it is false: deploy this Worker first, confirm it accepts the four words, then flip that one constant in the release that should send them.
 
+**The update-step words (0.99.118): DEPLOY THIS WORKER BEFORE 0.99.118 SHIPS.** One new event, `upd_step.<step>`, with six words: `shown`,
+`download`, `verified`, `install`, `notnow`, `off` (a newer version was offered on screen; Download was pressed; a download matched its checksum;
+Install was pressed; "Not now" was pressed; the Updates tick is off). Each is counted once a session, behind Usage reporting and Diagnostics like
+every other count. Counts only: no version, file name or time. A Worker that does not know the words drops them and still answers 2xx, so the
+application forgets them. `worker.test.mjs` shows the 0.99.95 Worker doing that. The site's `health_vocabulary.json` needs the same entry, or its
+admin pages drop the words. (Nothing was deployed by the change that adds the words.)
+
 **The early-warning words are the same case again** (field-early-warning): `recovered.devlatch` (an SDRplay
 stream failure latched the source) and `recovered.softgl` (the window is drawn by the software OpenGL
 renderer) are new words of the `recovered` family, so **this Worker is deployed before the application that

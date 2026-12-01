@@ -268,6 +268,11 @@ public:
     // THE RADIO IS KEYED NOW (read afresh, not from the last frame): an update is never installed over a transmission (lane E14, 2026-11-30).
     virtual bool transmitting() = 0;
 
+    // THE SYSTEM'S OWN BROWSER, for a platform with no installer (Linux): the update card's key opens FoxSDR's site, as the classic window's key does
+    // (gui/app_window_updates.cpp, shellOpen(kHomepageUrl)). https only. False: it could not be asked. Default: nothing is opened, so a world made for a test
+    // never starts a browser.
+    virtual bool openAddress(const std::string& url) { (void)url; return false; }
+
     // FoxSDR's own update setup, still running (core/update_setup.hpp): the ids of its processes, and the request to bring its window to the front (false: it could not be).
     // Defaults: none is running, so a world made for a test never sees the machine's real processes.
     virtual std::vector<unsigned long> updateSetupRunning() { return {}; }
@@ -405,6 +410,7 @@ private:
     UpdateStage stageWithoutSetup() const;
     bool refusedWhileKeyed();   // true, with the reason on the card, when the radio is keyed now
     void refreshCard();
+    bool offerOnCard();   // the card on screen offers a newer version (not just a withdrawn notice): what the update-step counts are about
     void handBackSettings();
     bool sendHeldHalf();
 
@@ -474,6 +480,11 @@ public:
     // own, because the real one would start an installer.
     using InstallerLauncher = std::function<bool(const std::string& path)>;
     void setInstallerLauncher(InstallerLauncher launcher) { launcher_ = std::move(launcher); }
+    // TEST SEAM: what opens an address in the system's browser. The default is the shell on Windows and the desktop's own opener elsewhere (desk_logic.cpp:
+    // xdg-open, no shell); a test sets its own, because the real one would start a browser. openAddress passes it https addresses only.
+    using AddressOpener = std::function<bool(const std::string& url)>;
+    void setAddressOpener(AddressOpener opener) { opener_ = std::move(opener); }
+    bool openAddress(const std::string& url) override;
     // The main window's handle (an HWND as a pointer), which Windows' Store dialogs need as their owner (core/store_update.hpp). The host sets it; without one the Store is asked ownerless.
     void setOwnerWindowProvider(std::function<void*()> provider) { ownerWindow_ = std::move(provider); }
     // THE FOLDER THIS RUN MAY WRITE DIAGNOSTICS IN ("" = none: a bounded run). The Diagnostics switch moves the log file and the sentinel only where there is one (brief 83, review 4 D3).
@@ -529,6 +540,7 @@ private:
     cascade::core::AbandonableTask<cascade::core::StoreUpdateCheck> storeCheck_;
     cascade::core::AbandonableTask<cascade::core::StoreInstallOutcome> storeInstall_;
     InstallerLauncher launcher_;
+    AddressOpener opener_;
     std::function<void*()> ownerWindow_;
     std::string diagnosticsDir_;
     cascade::core::FeatureRequestSender feature_;

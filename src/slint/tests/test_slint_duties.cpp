@@ -10,6 +10,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "host_duties.hpp"
+#include "desk_logic.hpp"
 #include "test_check.hpp"
 
 #include <algorithm>
@@ -28,7 +29,9 @@
 #include "core/breadcrumb.hpp"
 #include "core/config_halves.hpp"
 #include "core/diag_log.hpp"
+#include "core/health_events.hpp"
 #include "core/sentinel.hpp"
+#include "core/telemetry.hpp"
 #include "core/config_lock.hpp"
 #include "engine/engine_service.hpp"
 #include "engine/fox_engine_api.hpp"
@@ -167,6 +170,12 @@ struct FakeWorld final : DutyWorld {
         downloadReady = false;
         out = downloadOutcome;
         return true;
+    }
+    // The system's browser: recorded, never started.
+    bool openAddressOk = true;
+    bool openAddress(const std::string& url) override {
+        calls.push_back("openAddress:" + url);
+        return openAddressOk;
     }
     bool storeSeam() override { return storeSeamOn; }
     void storeCheckStart() override { calls.push_back("storeCheckStart"); }
@@ -563,6 +572,271 @@ int main() {
         c = updateCardFor(plain);
         CHECK(c.shown && !c.withdrawn && c.headline == "Important update: FoxSDR 9.9.9");
     }
+
+    // ---- A PLATFORM WITH NO INSTALLER (Linux): the card's key OPENS the site, as the classic window's does (0.99.118) ----
+    // Until then the key said "Open foxsdr.com" and the press only wrote a log line: "this window opens no browser yet".
+    {
+        const std::string opened = "openAddress:https://foxsdr.com";
+        FakeWorld w;
+        HostDuties d(w, [] {});
+        w.facts["fact.config.interface"] = interfaceDoc(true, true);
+        DutyStart s = interactive();
+        s.installerHere = false;
+        d.start(s);
+        w.checkOutcome.ok = true;
+        w.checkOutcome.info = newerInfo();
+        w.checkReady = true;
+        d.poll({});
+        CHECK(d.card().shown && d.card().primary == "Open foxsdr.com");
+        CHECK(countOf(w.calls, opened) == 0);   // nothing opens until the person asks
+        d.updatePrimaryClicked();
+        CHECK(countOf(w.calls, opened) == 1);
+        CHECK(countOf(w.calls, "downloadStart:9.9.9") == 0);   // the answer's installer is a Windows one: never fetched here
+        CHECK(!anyContains(w.said, "opens no browser yet"));
+        CHECK(d.card().shown && d.card().primary == "Open foxsdr.com");   // the card stays, and the key works again
+        d.updatePrimaryClicked();
+        CHECK(countOf(w.calls, opened) == 2);
+        d.updateDismissed();
+        d.updatePrimaryClicked();   // a card that has been put away has no key
+        CHECK(countOf(w.calls, opened) == 2);
+
+        // a desktop with nothing to open it with: said in the log, with the address, so it can still be typed
+        FakeWorld bare;
+        bare.openAddressOk = false;
+        HostDuties e(bare, [] {});
+        bare.facts["fact.config.interface"] = interfaceDoc(true, true);
+        e.start(s);
+        bare.checkOutcome = w.checkOutcome;
+        bare.checkReady = true;
+        e.poll({});
+        e.updatePrimaryClicked();
+        CHECK(countOf(bare.calls, opened) == 1);
+        CHECK(anyContains(bare.said, "could not be opened") && anyContains(bare.said, "https://foxsdr.com"));
+
+        // a bounded run opens nothing (the rule SystemPublisher::openUrl follows)
+        FakeWorld run;
+        run.seam = true;   // the canned answer: the one way a bounded run asks
+        HostDuties f(run, [] {});
+        run.facts["fact.config.interface"] = interfaceDoc(true, true);
+        DutyStart b = bounded(50);
+        b.installerHere = false;
+        f.start(b);
+        run.checkOutcome = w.checkOutcome;
+        run.checkReady = true;
+        f.poll({});
+        CHECK(f.card().shown);
+        f.updatePrimaryClicked();
+        CHECK(countOf(run.calls, opened) == 0);
+        // not just "bounded run": the settings lock's own line at the start already says those words
+        CHECK(anyContains(run.said, "not opening https://foxsdr.com"));
+
+        // a withdrawn copy with nothing good to offer has no key, so a stray press opens nothing
+        FakeWorld recall;
+        HostDuties g(recall, [] {});
+        recall.facts["fact.config.interface"] = interfaceDoc(true, true);
+        g.start(s);
+        recall.checkOutcome.ok = true;
+        recall.checkOutcome.info = newerInfo();
+        recall.checkOutcome.info.newer = false;
+        recall.checkOutcome.info.runningWithdrawn = true;
+        recall.checkReady = true;
+        g.poll({});
+        CHECK(g.card().shown && g.card().primary.empty());
+        g.updatePrimaryClicked();
+        CHECK(countOf(recall.calls, opened) == 0);
+
+        // Windows is unchanged: there the key downloads, and no browser is asked for
+        FakeWorld win;
+        HostDuties h(win, [] {});
+        win.facts["fact.config.interface"] = interfaceDoc(true, true);
+        h.start(interactive());
+        win.checkOutcome = w.checkOutcome;
+        win.checkReady = true;
+        h.poll({});
+        h.updatePrimaryClicked();
+        CHECK(countOf(win.calls, "downloadStart:9.9.9") == 1);
+        CHECK(countOf(win.calls, opened) == 0);
+    }
+
+    // ---- WHICH STEPS OF AN UPDATE HAPPENED (0.99.118): counted by the new window's own duties into the real ledger, behind both switches ----
+    {
+        namespace health = cascade::core::health;
+        auto ledger = health::globalLedger();
+        const std::string id = core::newInstallId();
+        // The three switch states a person can be in, and the one that never had reporting on.
+        enum class Gate { BothOn, UsageOff, DiagnosticsOff };
+        const auto arm = [&](Gate gate) {
+            ledger->reset();
+            if (gate == Gate::UsageOff) {
+                ledger->disarm();
+                return;
+            }
+            ledger->arm("", id, false);   // memory only: no file
+            ledger->setAllowed(gate == Gate::BothOn);
+        };
+        const auto offer = [](FakeWorld& w, HostDuties& d, const DutyStart& s, bool updatesTick = true) {
+            w.facts["fact.config.interface"] = interfaceDoc(true, updatesTick);
+            d.start(s);
+            w.checkOutcome.ok = true;
+            w.checkOutcome.info = newerInfo();
+            w.checkReady = updatesTick;
+            d.poll({});
+        };
+        // download, then install: the two presses, on a Windows copy
+        const auto walk = [&](core::health::Counts& afterOffer, core::health::Counts& afterDownload, core::health::Counts& afterInstall) {
+            FakeWorld w;
+            HostDuties d(w, [] {});
+            offer(w, d, interactive());
+            afterOffer = ledger->counts();
+            d.updatePrimaryClicked();   // Download
+            afterDownload = ledger->counts();
+            w.downloadReady = true;
+            w.downloadOutcome.ok = true;
+            w.downloadOutcome.path = "C:\\t\\foxsdr-setup-9.9.9.exe";
+            d.poll({});
+            d.updatePrimaryClicked();   // Install now and restart
+            afterInstall = ledger->counts();
+            CHECK(countOf(w.calls, "installerStart:C:\\t\\foxsdr-setup-9.9.9.exe") == 1);   // the flow itself is the same whatever the switches say
+        };
+        core::health::Counts a, b, c;
+        arm(Gate::BothOn);
+        walk(a, b, c);
+        CHECK((a == core::health::Counts{{"upd_step.shown", 1}}));
+        CHECK((b == core::health::Counts{{"upd_step.shown", 1}, {"upd_step.download", 1}}));
+        CHECK((c == core::health::Counts{{"upd_step.shown", 1}, {"upd_step.download", 1}, {"upd_step.install", 1}}));   // "verified" is core::downloadUpdate's
+
+        // USAGE REPORTING OFF: nothing at all, and nothing a record could carry
+        arm(Gate::UsageOff);
+        walk(a, b, c);
+        CHECK(a.empty() && b.empty() && c.empty());
+        CHECK(ledger->encoded().empty() && ledger->priorCounts().empty());
+        // DIAGNOSTICS OFF: the same
+        arm(Gate::DiagnosticsOff);
+        walk(a, b, c);
+        CHECK(a.empty() && b.empty() && c.empty());
+        CHECK(ledger->encoded().empty());
+
+        // NOT NOW on an offer
+        for (const Gate gate : {Gate::BothOn, Gate::UsageOff, Gate::DiagnosticsOff}) {
+            arm(gate);
+            FakeWorld w;
+            HostDuties d(w, [] {});
+            offer(w, d, interactive());
+            d.updateDismissed();
+            CHECK((ledger->counts() == (gate == Gate::BothOn ? core::health::Counts{{"upd_step.shown", 1}, {"upd_step.notnow", 1}} : core::health::Counts{})));
+        }
+
+        // NO OFFER, NO STEP: a copy that is up to date, and a withdrawn copy with nothing to offer - its "Not now" puts a notice away, not an update
+        arm(Gate::BothOn);
+        {
+            FakeWorld w;
+            HostDuties d(w, [] {});
+            w.facts["fact.config.interface"] = interfaceDoc(true, true);
+            d.start(interactive());
+            w.checkOutcome.ok = true;
+            w.checkOutcome.info = newerInfo();
+            w.checkOutcome.info.newer = false;
+            w.checkOutcome.info.runningWithdrawn = true;
+            w.checkReady = true;
+            d.poll({});
+            CHECK(d.card().shown);
+            d.updatePrimaryClicked();
+            d.updateDismissed();
+        }
+        CHECK(ledger->counts().empty());
+
+        // THE UPDATES TICK IS OFF: said at the start, and when it is switched off during a session; never while it is on
+        for (const Gate gate : {Gate::BothOn, Gate::UsageOff, Gate::DiagnosticsOff}) {
+            arm(gate);
+            FakeWorld w;
+            HostDuties d(w, [] {});
+            offer(w, d, interactive(), false);
+            CHECK((ledger->counts() == (gate == Gate::BothOn ? core::health::Counts{{"upd_step.off", 1}} : core::health::Counts{})));
+        }
+        arm(Gate::BothOn);
+        {
+            FakeWorld w;
+            HostDuties d(w, [] {});
+            offer(w, d, interactive());
+            CHECK(ledger->counts().count("upd_step.off") == 0);
+            core::AppConfig half = d.interfaceHalf();
+            half.updateCheckEnabled = false;
+            (void)d.saveInterfaceHalf(half);
+            d.updateSettingChanged();
+            CHECK((ledger->counts() == core::health::Counts{{"upd_step.shown", 1}, {"upd_step.off", 1}}));
+        }
+
+        // LINUX: the key that opens the download page is that copy's Download press
+        arm(Gate::BothOn);
+        {
+            FakeWorld w;
+            HostDuties d(w, [] {});
+            DutyStart s = interactive();
+            s.installerHere = false;
+            offer(w, d, s);
+            d.updatePrimaryClicked();
+            CHECK((ledger->counts() == core::health::Counts{{"upd_step.shown", 1}, {"upd_step.download", 1}}));
+        }
+
+        // A STORE COPY: its banner, its Install key, its Not now
+        arm(Gate::BothOn);
+        {
+            FakeWorld w;
+            w.packaged = true;
+            HostDuties d(w, [] {});
+            w.facts["fact.config.interface"] = interfaceDoc(true, true);
+            d.start(interactive());
+            w.storeCheckReady = true;
+            w.storeCheckOutcome.ok = true;
+            w.storeCheckOutcome.updates = 1;
+            d.poll({});
+            CHECK((ledger->counts() == core::health::Counts{{"upd_step.shown", 1}}));
+            d.updatePrimaryClicked();
+            CHECK(countOf(w.calls, "storeInstallStart") == 1);
+            d.updateDismissed();
+            CHECK((ledger->counts() == core::health::Counts{{"upd_step.shown", 1}, {"upd_step.install", 1}, {"upd_step.notnow", 1}}));
+        }
+        ledger->reset();
+    }
+
+    // ---- the real world's opener: https only, through the seam (no test starts a browser) ----
+    {
+        LiveWorld live(nullptr, nullptr);
+        Lines handed;
+        live.setAddressOpener([&](const std::string& url) {
+            handed.push_back(url);
+            return true;
+        });
+        CHECK(live.openAddress("https://foxsdr.com"));
+        CHECK(!live.openAddress("http://foxsdr.com"));
+        CHECK(!live.openAddress("file:///etc/passwd"));
+        CHECK(!live.openAddress("https://foxsdr.com/a b"));
+        CHECK(!live.openAddress(""));
+        CHECK((handed == Lines{"https://foxsdr.com"}));
+        live.setAddressOpener([](const std::string&) { return false; });
+        CHECK(!live.openAddress("https://foxsdr.com"));   // the opener's refusal is passed on
+    }
+#if !defined(_WIN32)
+    // ---- THE DEFAULT OFF WINDOWS is the desktop's own opener, started with an argument array (a stand-in runner: nothing is run) ----
+    {
+        const fs::path bin = scratchDir() / "opener-bin";
+        writeFile(bin / "xdg-open", "#!/bin/sh\nexit 0\n");
+        fs::permissions(bin / "xdg-open", fs::perms::owner_exec | fs::perms::owner_read, fs::perm_options::add);
+        std::vector<Lines> ran;
+        foxsdr::slintdesk::setRunner([&](const foxsdr::slintdesk::Command& c, std::string&) {
+            ran.push_back(c.argv);
+            return true;
+        });
+        foxsdr::slintdesk::setPathOverride(bin.string());
+        LiveWorld live(nullptr, nullptr);
+        CHECK(live.openAddress("https://foxsdr.com"));
+        CHECK(ran.size() == 1 && (ran[0] == Lines{(bin / "xdg-open").string(), "https://foxsdr.com"}));
+        foxsdr::slintdesk::setPathOverride((scratchDir() / "empty-bin").string());
+        CHECK(!live.openAddress("https://foxsdr.com"));   // no xdg-open: false, so the duties say so
+        foxsdr::slintdesk::setRunner({});
+        foxsdr::slintdesk::clearPathOverride();
+    }
+#endif
 
     // ---- an interactive start ----
     {

@@ -220,7 +220,7 @@ add_subdirectory(tests)
 # registered HERE, against the engine library, and not in tests/CMakeLists.txt, whose glob registers only the tests that need
 # nothing but the Slint SDK (it skips test_slint_duties.cpp by name: there is no duties specimen sheet). It also reads main.cpp's
 # text, to hold the order of the host's calls (the same way tests/test_engine_service_order.cpp holds src/main.cpp's).
-add_executable(test_slint_duties tests/test_slint_duties.cpp host_duties.cpp)
+add_executable(test_slint_duties tests/test_slint_duties.cpp host_duties.cpp desk_logic.cpp)   # desk_logic: the system's opener (openAddress)
 target_compile_features(test_slint_duties PRIVATE cxx_std_20)
 target_link_libraries(test_slint_duties PRIVATE cascade_engine)
 target_include_directories(test_slint_duties PRIVATE

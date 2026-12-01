@@ -3843,6 +3843,21 @@ the configuration file (`railCollapsed`, `statusCollapsed`), and a launch that
 starts with a panel folded writes no line, because nothing was pressed: read the
 file for that. Nothing else is logged and no figure is attached.
 
+### Which steps of an update happened (0.99.118)
+
+`upd_step.<step>` in the usage record's `health` string, once a session each, only with Usage reporting and Diagnostics on. The four `upd_*` words
+say what failed; these say how far an update got. Each has its sites listed in `tests/test_health_paths.cpp`
+(`testEachUpdateStepIsCountedOnlyWhereItHappens`).
+
+| Step | Counted when |
+|---|---|
+| `shown` | A newer version was offered on screen (a Store copy: the Store's banner). A withdrawn-version notice with nothing to offer is not one. |
+| `download` | Download was pressed. On Linux, which has no installer, the key that opens foxsdr.com. |
+| `verified` | A download finished and matched its published checksum (`core::downloadUpdate`, both windows). |
+| `install` | Install was pressed. For a Store copy, "Install from the Microsoft Store". |
+| `notnow` | "Not now" was pressed on an offer. |
+| `off` | The Updates tick was off at the start, or was switched off. |
+
 ## A worker that stops answers for itself: the per-thread watchdog
 
 The hang watchdog watched one thread, the window's frame loop. Every other thread this product runs - the DSP thread, the source

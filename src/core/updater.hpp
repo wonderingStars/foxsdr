@@ -156,8 +156,27 @@ bool wellFormedMessageId(const std::string& id);
 // ONE ENTRY AT A TIME, bounded in number, lines and bytes, and never a reason to refuse
 // the manifest. They are parsed whether or not the version offered is newer. (They ride the
 // same answer, so a manifest refused for its download fields carries no messages either.)
+//
+// A VERSION PER PLATFORM (`versions`, 0.99.118). The top-level version, url, sha256 and size describe the WINDOWS installer, and are all that any copy up to
+// 0.99.117 reads - so a Linux copy was told that a release with no Linux build was newer than what it ran. The answer may now carry
+// "versions": {"windows": "0.99.118", "linux": "0.99.116"}. NOTHING NEW IS SENT: the copy compares its own platform's. `platform` is this build's unless a test
+// says otherwise.
+//   * No `versions`, or one that is not an object: exactly as before, on every platform.
+//   * Windows: `versions` is not read at all - the top-level fields are the installer it would download.
+//   * Elsewhere: the version offered is the platform's own. It has no installer in this answer, so url, sha256 and size are left empty; only the release notes up
+//     to that version are kept (and `critical` comes from those). A `versions` with no well-formed entry for this platform offers NOTHING: it never falls back to
+//     the Windows version.
+enum class UpdatePlatform { Windows, Linux };
+constexpr UpdatePlatform thisUpdatePlatform() {
+#if defined(_WIN32)
+    return UpdatePlatform::Windows;
+#else
+    return UpdatePlatform::Linux;   // the only other build there is
+#endif
+}
 bool parseUpdateManifest(const std::string& json, const std::string& currentVersion,
-                         UpdateInfo& out, std::string& error);
+                         UpdateInfo& out, std::string& error,
+                         UpdatePlatform platform = thisUpdatePlatform());
 
 // Asks the server. Blocking, so call it off the UI thread; every failure is
 // reported through `error` and never thrown.

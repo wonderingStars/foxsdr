@@ -576,6 +576,140 @@ void testAHostileOrMalformedWithdrawnListIsKeptOneEntryAtATimeAndBounded() {
 }
 
 
+// ---- A VERSION PER PLATFORM (0.99.118) ------------------------------------------------------------------------------------------------------
+// The top-level fields are the Windows installer's. Until now every copy compared that version with its own, so a Linux copy was told that a release with no Linux
+// build was newer than what it ran. `versions` is the per-platform list; nothing new is sent to get it.
+
+// The site's answer for a day when Windows has moved on to 0.99.118 and the newest Linux build is 0.99.116. `versionsMember` is spliced in verbatim ("" = the
+// answer as the site sends it today).
+std::string platformAnswer(const std::string& versionsMember, const std::string& extra = std::string()) {
+    return std::string("{\"ok\":true,\"version\":\"0.99.118\",") +
+           "\"url\":\"https://foxsdr.com/download/foxsdr-setup-0.99.118.exe\"," +
+           "\"sha256\":\"" + kSha + "\",\"size\":30000000,\"newer\":true,\"critical\":true," +
+           "\"notes\":[{\"version\":\"0.99.118\",\"date\":\"d\",\"critical\":true,\"notes\":[\"windows only fix\"]}," +
+           "{\"version\":\"0.99.117\",\"date\":\"d\",\"notes\":[\"also windows only\"]}," +
+           "{\"version\":\"0.99.116\",\"date\":\"d\",\"notes\":[\"the linux build's own line\"]}]," +
+           "\"messages\":[{\"id\":\"abc12345\",\"date\":\"d\",\"lines\":[\"hello\"]}]" +
+           (versionsMember.empty() ? std::string() : ",\"versions\":" + versionsMember) + extra + "}";
+}
+constexpr const char* kBothPlatforms = "{\"windows\":\"0.99.118\",\"linux\":\"0.99.116\"}";
+
+std::vector<std::string> noteVersions(const UpdateInfo& info) {
+    std::vector<std::string> v;
+    for (const auto& n : info.notes) { v.push_back(n.version); }
+    return v;
+}
+
+bool sameOffer(const UpdateInfo& a, const UpdateInfo& b) {
+    return a.newer == b.newer && a.critical == b.critical && a.version == b.version && a.url == b.url && a.sha256 == b.sha256 && a.sizeBytes == b.sizeBytes &&
+           noteVersions(a) == noteVersions(b) && a.offerWithdrawn == b.offerWithdrawn && a.runningWithdrawn == b.runningWithdrawn && idsOf(a) == idsOf(b);
+}
+
+void testALinuxCopyIsNotToldOfAWindowsOnlyRelease() {
+    using cascade::core::UpdatePlatform;
+    UpdateInfo info;
+    std::string err;
+    // on the newest Linux build: nothing is newer, whatever Windows has
+    CHECK(cascade::core::parseUpdateManifest(platformAnswer(kBothPlatforms), "0.99.116", info, err, UpdatePlatform::Linux));
+    CHECK(!info.newer);
+    CHECK(!info.critical);
+    CHECK(info.version == "0.99.116");
+    CHECK(info.url.empty() && info.sha256.empty() && info.sizeBytes == 0);   // the answer holds no Linux installer
+    CHECK((idsOf(info) == std::vector<std::string>{"abc12345"}));            // the team's message still arrives
+
+    // behind the newest Linux build: told of THAT one, with its notes and none of the Windows-only ones
+    CHECK(cascade::core::parseUpdateManifest(platformAnswer(kBothPlatforms), "0.99.115", info, err, UpdatePlatform::Linux));
+    CHECK(info.newer);
+    CHECK(info.version == "0.99.116");
+    CHECK((noteVersions(info) == std::vector<std::string>{"0.99.116"}));
+    CHECK(!info.critical);   // the critical line belongs to a release this copy is not offered
+    CHECK(info.url.empty() && info.sha256.empty() && info.sizeBytes == 0);
+    std::string path;
+    std::string derr;
+    CHECK(!cascade::core::downloadUpdate(info, path, derr));   // and nothing can be downloaded from it
+    CHECK(path.empty());
+
+    // a critical line inside what IS offered still counts
+    CHECK(cascade::core::parseUpdateManifest(platformAnswer("{\"linux\":\"0.99.118\"}"), "0.99.115", info, err, UpdatePlatform::Linux));
+    CHECK(info.newer && info.critical && info.version == "0.99.118");
+    CHECK((noteVersions(info) == std::vector<std::string>{"0.99.118", "0.99.117", "0.99.116"}));
+
+    // a Linux build ahead of the Windows one is offered too
+    CHECK(cascade::core::parseUpdateManifest(platformAnswer("{\"windows\":\"0.99.118\",\"linux\":\"0.99.120\"}"), "0.99.118", info, err, UpdatePlatform::Linux));
+    CHECK(info.newer && info.version == "0.99.120");
+}
+
+void testWindowsReadsOnlyTheTopLevelFields() {
+    using cascade::core::UpdatePlatform;
+    UpdateInfo today;
+    UpdateInfo info;
+    std::string err;
+    CHECK(cascade::core::parseUpdateManifest(platformAnswer(""), "0.99.117", today, err, UpdatePlatform::Windows));
+    CHECK(today.newer && today.version == "0.99.118" && !today.url.empty() && today.sizeBytes == 30000000u);
+    // the new member, in any shape, changes nothing on Windows - a wrong "windows" entry included
+    for (const char* member : {kBothPlatforms, "{\"linux\":\"0.99.116\"}", "{}", "{\"windows\":\"0.99.1\",\"linux\":\"0.99.116\"}", "{\"windows\":5}", "null",
+                               "[]", "\"0.99.1\""}) {
+        CHECK(cascade::core::parseUpdateManifest(platformAnswer(member), "0.99.117", info, err, UpdatePlatform::Windows));
+        CHECK(sameOffer(info, today));
+    }
+    // and this build's default platform is the one it was compiled for
+#if defined(_WIN32)
+    CHECK(cascade::core::thisUpdatePlatform() == UpdatePlatform::Windows);
+#else
+    CHECK(cascade::core::thisUpdatePlatform() == UpdatePlatform::Linux);
+#endif
+}
+
+void testTodaysAnswerIsReadAsBeforeOnLinux() {
+    using cascade::core::UpdatePlatform;
+    UpdateInfo windows;
+    UpdateInfo linux_;
+    std::string err;
+    // no `versions`, or one that is not an object: both platforms see the same thing, as every copy does today
+    for (const char* member : {"", "null", "[]", "\"0.99.116\"", "7", "true"}) {
+        CHECK(cascade::core::parseUpdateManifest(platformAnswer(member), "0.99.116", windows, err, UpdatePlatform::Windows));
+        CHECK(cascade::core::parseUpdateManifest(platformAnswer(member), "0.99.116", linux_, err, UpdatePlatform::Linux));
+        CHECK(linux_.newer && linux_.version == "0.99.118");
+        CHECK(sameOffer(linux_, windows));
+    }
+}
+
+void testAVersionsListWithNothingUsableForThisPlatformOffersNothing() {
+    using cascade::core::UpdatePlatform;
+    UpdateInfo info;
+    std::string err;
+    // an object that has no good entry for Linux says there is nothing for Linux: never the Windows version instead
+    for (const char* member : {"{}", "{\"windows\":\"0.99.118\"}", "{\"linux\":\"\"}", "{\"linux\":null}", "{\"linux\":99}", "{\"linux\":\"..\"}",
+                               "{\"linux\":\"0.99.x\"}", "{\"linux\":\"0.99.116 \"}", "{\"linux\":\"../../evil\"}", "{\"Linux\":\"0.99.120\"}"}) {
+        CHECK(cascade::core::parseUpdateManifest(platformAnswer(member), "0.99.100", info, err, UpdatePlatform::Linux));
+        CHECK(!info.newer);
+        CHECK(!info.critical);
+        CHECK(info.url.empty() && info.sha256.empty());
+        CHECK(info.notes.empty());
+        CHECK((idsOf(info) == std::vector<std::string>{"abc12345"}));
+    }
+    // the refusals of the top-level fields are what they were, on Linux too
+    std::string bad = platformAnswer(kBothPlatforms);
+    bad.replace(bad.find("https://foxsdr.com/"), std::string("https://foxsdr.com/").size(), "https://other.example/");
+    CHECK(!cascade::core::parseUpdateManifest(bad, "0.99.100", info, err, UpdatePlatform::Linux));
+    CHECK(!info.newer);
+}
+
+void testTheKillSwitchAppliesToThePlatformsOwnVersion() {
+    using cascade::core::UpdatePlatform;
+    UpdateInfo info;
+    std::string err;
+    // the Linux build offered has been withdrawn: not offered
+    CHECK(cascade::core::parseUpdateManifest(platformAnswer(kBothPlatforms, ",\"withdrawn\":[\"0.99.116\"]"), "0.99.115", info, err, UpdatePlatform::Linux));
+    CHECK(info.offerWithdrawn && !info.newer);
+    // a withdrawn WINDOWS release does not take the Linux one away
+    CHECK(cascade::core::parseUpdateManifest(platformAnswer(kBothPlatforms, ",\"withdrawn\":[\"0.99.118\"]"), "0.99.115", info, err, UpdatePlatform::Linux));
+    CHECK(!info.offerWithdrawn && info.newer && info.version == "0.99.116");
+    // the running version withdrawn is still said, with or without anything for this platform
+    CHECK(cascade::core::parseUpdateManifest(platformAnswer("{}", ",\"withdrawn\":[\"0.99.115\"]"), "0.99.115", info, err, UpdatePlatform::Linux));
+    CHECK(info.runningWithdrawn && !info.newer);
+}
+
 void testDownloadRefusesWithoutAnUpdate() {
     // downloadUpdate is public, so it re-checks rather than trusting that its
     // caller went through parseUpdateManifest.
@@ -1158,6 +1292,11 @@ int main() {
     testAWithdrawnVersionIsNotOfferedWhateverTheServerSays();
     testTheRunningVersionBeingWithdrawnIsKnownFromTheListOrTheFlag();
     testAHostileOrMalformedWithdrawnListIsKeptOneEntryAtATimeAndBounded();
+    testALinuxCopyIsNotToldOfAWindowsOnlyRelease();
+    testWindowsReadsOnlyTheTopLevelFields();
+    testTodaysAnswerIsReadAsBeforeOnLinux();
+    testAVersionsListWithNothingUsableForThisPlatformOffersNothing();
+    testTheKillSwitchAppliesToThePlatformsOwnVersion();
     testDownloadHonoursACancelFlag();
     testACheckThatFinishesIsHandedOver();
     testAStalledCheckDoesNotHoldTeardown();

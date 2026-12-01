@@ -174,6 +174,11 @@ const Words& loadWords() {
     static const Words w = {"abi", "retired", "load"};
     return w;
 }
+// Which steps of an update happened (UpdateStep, the enum's order).
+const Words& updStepWordList() {
+    static const Words w = {"shown", "download", "verified", "install", "notnow", "off"};
+    return w;
+}
 // The radio-setup check's finding kinds (core/radio_setup.hpp kindName()) and the
 // families it names (its kFamily* constants), "none" for a finding about no radio.
 const Words& setupKindWords() {
@@ -215,6 +220,8 @@ const std::vector<VocabularyEntry>& vocabulary() {
         // 0.99.107: before `slow` and `recovered`, which stay last so a full record
         // loses them first. Once a session for each finding.
         {"setup", {setupKindWords(), setupFamilyWords()}, true},
+        // 0.99.118: which steps of an update happened, once a session each. After `setup` and before the two families below, for the same reason.
+        {"upd_step", {updStepWordList()}, true},
         // 0.99.65: LAST in the written order, so a record an older
         // Worker reads has every earlier token where it always was.
         {"slow", {scopeWordList(), tierWordList()}, false},
@@ -573,6 +580,11 @@ std::string tokenUpdateCheck() { return "upd_check"; }
 std::string tokenUpdateDownload() { return "upd_dl"; }
 std::string tokenUpdateVerify() { return "upd_verify"; }
 std::string tokenUpdateRun() { return "upd_run"; }
+const std::vector<std::string>& updateStepWords() { return updStepWordList(); }
+std::string tokenUpdateStep(UpdateStep s) {
+    const std::size_t i = static_cast<std::size_t>(s);
+    return i < kUpdateStepCount ? build("upd_step", updStepWordList()[i]) : std::string();
+}
 std::string tokenPluginCatalogue() { return "plug_cat"; }
 std::string tokenPluginInstall(InstallClass c) {
     return build("plug_inst", installWords()[static_cast<std::size_t>(c)]);
@@ -1153,6 +1165,10 @@ void noteUpdateCheckFailed() { note(tokenUpdateCheck()); }
 void noteUpdateDownloadFailed() { note(tokenUpdateDownload()); }
 void noteUpdateVerifyFailed() { note(tokenUpdateVerify()); }
 void noteUpdateRunFailed() { note(tokenUpdateRun()); }
+void noteUpdateStep(UpdateStep s) {
+    const std::string token = tokenUpdateStep(s);
+    if (!token.empty()) { note(token); }
+}
 void notePluginCatalogueFailed() { note(tokenPluginCatalogue()); }
 void notePluginInstallFailed(InstallClass c) { note(tokenPluginInstall(c)); }
 void notePluginLoadRefused(LoadClass c) { note(tokenPluginLoad(c)); }

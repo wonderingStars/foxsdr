@@ -1249,6 +1249,56 @@ void testTheRealApplicationCountsKeepsAndClears() {
 }
 
 // ---------------------------------------------------------------------------
+// WHICH STEPS OF AN UPDATE HAPPENED (0.99.118), in the real program: a newer version offered by a canned answer, and the Updates tick off - each with both
+// switches on, with Usage reporting off, and with Diagnostics off. With either switch off no step reaches the ledger's file or the settings file.
+// ---------------------------------------------------------------------------
+void testTheRealApplicationCountsUpdateStepsBehindBothSwitches() {
+    const std::string id = cascade::core::newInstallId();
+    const fs::path answer = scratchDir("app-upd-answer") / "manifest.json";
+    std::ofstream(answer, std::ios::binary)
+        << "{\"version\":\"999.0.0\",\"url\":\"https://foxsdr.com/download/foxsdr-setup-999.0.0.exe\",\"sha256\":\"" << std::string(64, 'a') << "\"}";
+    setEnv("FOXSDR_FAKE_UPDATE_MANIFEST", u8(answer).c_str());
+    struct Case {
+        const char* tag;
+        bool reporting, diagnostics, updatesTick;
+    };
+    for (const Case& k : {Case{"upd-on", true, true, true}, Case{"upd-tick-off", true, true, false}, Case{"upd-usage-off", false, true, true},
+                          Case{"upd-usage-off-tick-off", false, true, false}, Case{"upd-diag-off", true, false, true},
+                          Case{"upd-diag-off-tick-off", true, false, false}}) {
+        const fs::path dir = scratchDir(k.tag);
+        const fs::path config = dir / "config.json";
+        writeConfig(config, id, k.reporting, k.diagnostics);
+        {
+            cascade::core::AppConfig cfg;
+            std::string err;
+            CHECK(cascade::core::ConfigStore::load(config.string(), cfg, err));
+            cfg.updateCheckEnabled = k.updatesTick;
+            CHECK(cascade::core::ConfigStore::writeFile(config.string(), cascade::core::ConfigStore::serialize(cfg), err));
+        }
+        AppRun run;
+        run.frames = 120;
+        runApp(config, run);
+        const std::string file = HealthLedger::pathIn(u8(dir));
+        Counts onDisk;
+        if (fs::exists(file)) { CHECK(HealthLedger::parseFileText(readFile(file), id, onDisk)); }
+        Counts steps;
+        for (const auto& kv : onDisk) {
+            if (kv.first.rfind("upd_step.", 0) == 0) { steps.insert(kv); }
+        }
+        std::printf("health: %s: the real application counted these update steps: \"%s\"\n", k.tag, health::encode(steps).c_str());
+        if (k.reporting && k.diagnostics) {
+            CHECK((steps == (k.updatesTick ? Counts{{"upd_step.shown", 1}} : Counts{{"upd_step.off", 1}})));
+        } else {
+            CHECK(steps.empty());
+            CHECK(readFile(file).find("upd_step") == std::string::npos);
+            CHECK(readFile(config).find("upd_step") == std::string::npos);
+        }
+        if (!k.reporting) { CHECK(!fs::exists(file)); }
+    }
+    setEnv("FOXSDR_FAKE_UPDATE_MANIFEST", nullptr);
+}
+
+// ---------------------------------------------------------------------------
 // WHAT THE PROGRAM RECOVERED FROM (0.99.65), counted where the window decides it. Each word is
 // driven through its real trigger where one can be made here and through the nearest seam where
 // not; the header of each block says which.
@@ -1699,6 +1749,7 @@ int main() {
     testAnInstallerThatCannotBeStartedIsCounted();
     testPluginsBlockedBeforeLoadAreCounted();
     testTheRealApplicationCountsKeepsAndClears();
+    testTheRealApplicationCountsUpdateStepsBehindBothSwitches();
     testRecoveriesAreCountedWhereTheWindowMeetsThem();
     testASlowFrameOfTheRealWindowEndsInTheLedgerFile();
     testTheTrailFollowsTheWindow();

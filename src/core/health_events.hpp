@@ -22,6 +22,8 @@
 //     upd_check / upd_dl / upd_verify / upd_run
 //                                 update: check, download, verification,
 //                                 starting the installer
+//     upd_step.<step>             update: which steps happened (UpdateStep, 0.99.118;
+//                                 once a session each)
 //     plug_cat                    the plugin catalogue could not be fetched
 //     plug_inst.<class>           a plugin install failed (net, hash, write...)
 //     plug_load.<class>           a plugin was refused at load
@@ -255,6 +257,21 @@ std::string tokenUpdateCheck();
 std::string tokenUpdateDownload();
 std::string tokenUpdateVerify();
 std::string tokenUpdateRun();
+
+// WHICH STEPS OF AN UPDATE HAPPENED (0.99.118). The four words above say what failed; until now nothing said how far anyone got, so nobody could see where
+// updates stop. Counted once a session each, behind the same two switches as every count here (Usage reporting AND Diagnostics). Counts only: no version, no
+// file name, no time.
+//   shown      a newer version was offered on screen (the update card or its mark on the folded rail; the classic window's banner)
+//   download   Download was pressed - where there is no installer (Linux), the key that opens the download page
+//   verified   a download finished and matched its published checksum (core::downloadUpdate)
+//   install    Install was pressed (for a Store copy, "Install from the Microsoft Store")
+//   notnow     "Not now" was pressed on an offer
+//   off        the Updates tick was off, at the start or because it was switched off
+enum class UpdateStep : std::uint8_t { Shown, Download, Verified, Install, NotNow, Off };
+inline constexpr std::size_t kUpdateStepCount = 6;
+const std::vector<std::string>& updateStepWords();
+std::string tokenUpdateStep(UpdateStep s);
+
 std::string tokenPluginCatalogue();
 std::string tokenPluginInstall(InstallClass c);
 std::string tokenPluginLoad(LoadClass c);
@@ -488,6 +505,7 @@ void noteUpdateCheckFailed();
 void noteUpdateDownloadFailed();
 void noteUpdateVerifyFailed();
 void noteUpdateRunFailed();
+void noteUpdateStep(UpdateStep s);
 void notePluginCatalogueFailed();
 void notePluginInstallFailed(InstallClass c);
 void notePluginLoadRefused(LoadClass c);

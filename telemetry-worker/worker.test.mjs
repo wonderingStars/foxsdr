@@ -1625,3 +1625,39 @@ readerTest('a funnel the service cannot answer says unknown, never zero', async 
     server.close();
   }
 });
+
+// ---- Which steps of an update happened (0.99.118) ------------------------------
+//
+// upd_step.<step>: six fixed words in the same `health` string. The same order of
+// deployment as every new word: this Worker BEFORE the application that sends them.
+
+const STEPS = 'upd_step.shown=1,upd_step.download=1,upd_step.verified=1,upd_step.install=1,upd_step.notnow=1,upd_step.off=1';
+
+test('the six update steps are stored in the written order, after the failures and before slow frames, and change no sum', async () => {
+  const sent = `slow.rail.250ms=1,${STEPS.split(',').reverse().join(',')},upd_dl=2,setup.usable.rtlsdr=1`;
+  const p = (await post({ ...newRecord(), v: '0.99.118', stalls: 0, health: sent })).usage[0];
+  assert.equal(p.blobs[11], '1');
+  assert.equal(p.blobs[12], `upd_dl=2,setup.usable.rtlsdr=1,${STEPS},slow.rail.250ms=1`);
+  assert.deepEqual(p.doubles.slice(5, 9), [0, 0, 0, 0]);   // no radio or sound sum moves
+  assert.deepEqual(p.doubles.slice(9, 12), [1, 0, 0]);
+  assert.equal(p.blobs.length, 15);
+  assert.equal(p.doubles.length, 16);
+});
+
+test('an update step is only one of the six words: no version, file name or time can ride in one', async () => {
+  const sent = 'upd_step.offered=1,upd_step.0.99.118=1,upd_step.shown.x=1,upd_step.foxsdr-setup-0.99.118.exe=1,upd_step=1,upd_step.Shown=1,upd_step.shown=1';
+  const p = (await post({ ...newRecord(), v: '0.99.118', stalls: 0, health: sent })).usage[0];
+  assert.equal(p.blobs[12], 'upd_step.shown=1');
+});
+
+test('0.99.118 CLIENT (update steps) -> OLD WORKER: a 204, the steps dropped and the rest read; the NEW Worker keeps them', async () => {
+  // WHY THIS WORKER IS DEPLOYED BEFORE 0.99.118 SHIPS: a Worker that does not know a word drops it and still answers 2xx, and the application then forgets
+  // the count. The Worker as 0.99.95 shipped it stands for every Worker that predates the words.
+  const was = (await import('./test-fixtures/worker-0.99.95.js')).default;
+  const sent = `upd_dl=1,${STEPS}`;
+  const old = await postTo(was, { ...newRecord(), v: '0.99.118', stalls: 0, health: sent });
+  assert.equal(old.status, 204);
+  assert.equal(old.usage[0].blobs[12], 'upd_dl=1');
+  const now = await post({ ...newRecord(), v: '0.99.118', stalls: 0, health: sent });
+  assert.equal(now.usage[0].blobs[12], sent);
+});

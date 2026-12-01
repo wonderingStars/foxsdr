@@ -138,7 +138,8 @@ void testEveryTokenIsLegalAndNothingElseIs() {
     // engine fixes 7: four more recovered words (companioncrash, companionstall, companionbreak, companiongaveup: a plugin's companion program failed) = 44.
     // engine fixes 8: the radio-open reason "control" adds one fail token per driver word (14) = 234.
     // the RTL-SDR re-open change: four more recovered words (streamback, streamfail, usbreopen, usbreopenfail: the OUTCOME of a native radio's recovery) = 48.
-    CHECK(all.size() == 7 + 234 + 48 + 54 + 48);
+    // 0.99.118: the six update steps (upd_step.<step>).
+    CHECK(all.size() == 7 + 234 + 48 + 54 + 48 + 6);
     std::set<std::string> unique(all.begin(), all.end());
     CHECK(unique.size() == all.size());
     for (const std::string& t : all) {
@@ -681,6 +682,73 @@ void testTheGlobalLedgerIsWhatTheHelpersCountInto() {
     CHECK(health::sumOf(g->counts(), "radio_fail") == 2);
     CHECK(health::sumOf(g->counts(), "radio_open") == 1);
     CHECK(health::sumOf(g->counts(), "radio") == 0);   // a prefix of a name is not an event
+    g->reset();
+}
+
+// ---------------------------------------------------------------------------
+// WHICH STEPS OF AN UPDATE HAPPENED (0.99.118): six fixed words, once a session each, behind both switches.
+// ---------------------------------------------------------------------------
+void testUpdateStepsAreSixWordsOnceASessionBehindBothSwitches() {
+    const std::vector<std::string> words = {"shown", "download", "verified", "install", "notnow", "off"};
+    CHECK(health::updateStepWords() == words);
+    CHECK(health::kUpdateStepCount == words.size());
+    Counts every;
+    for (std::size_t i = 0; i < words.size(); ++i) {
+        const std::string token = health::tokenUpdateStep(static_cast<health::UpdateStep>(i));
+        CHECK(token == "upd_step." + words[i]);
+        CHECK(health::validToken(token));
+        every["upd_step." + words[i]] = 1;
+    }
+    for (const char* bad : {"upd_step", "upd_step.", "upd_step.Shown", "upd_step.offered", "upd_step.shown.x", "upd_step.0.99.118", "upd_step.setup.exe"}) {
+        if (health::validToken(bad)) { std::printf("FAIL %s is a legal token\n", bad); }
+        CHECK(!health::validToken(bad));
+    }
+    // Written after the setup findings and before the slow frames, so a record that cannot hold everything keeps what older readers had first.
+    CHECK(health::encode({{"slow.rail.250ms", 1}, {"upd_step.off", 1}, {"upd_step.shown", 1}, {"upd_dl", 1}, {"setup.usable.rtlsdr", 1}}) ==
+          "upd_dl=1,setup.usable.rtlsdr=1,upd_step.shown=1,upd_step.off=1,slow.rail.250ms=1");
+
+    const auto everyStep = [] {
+        for (std::size_t i = 0; i < health::kUpdateStepCount; ++i) { health::noteUpdateStep(static_cast<health::UpdateStep>(i)); }
+    };
+    auto g = health::globalLedger();
+    const fs::path dir = scratch("updsteps");
+    const std::string file = HealthLedger::pathIn(u8(dir));
+    const std::string id = cascade::core::newInstallId();
+
+    // BOTH SWITCHES ON: counted, and each only once however often it happens in a session.
+    g->reset();
+    g->arm(file, id, false);
+    everyStep();
+    everyStep();
+    CHECK(g->counts() == every);
+    CHECK(g->encoded() == "upd_step.shown=1,upd_step.download=1,upd_step.verified=1,upd_step.install=1,upd_step.notnow=1,upd_step.off=1");
+    CHECK(g->flush());
+    CHECK(readFile(file).find("upd_step.install=1") != std::string::npos);
+
+    // USAGE REPORTING SWITCHED OFF: what was kept is forgotten, the file goes, and nothing more is counted.
+    g->disarm();
+    everyStep();
+    CHECK(g->counts().empty());
+    CHECK(g->encoded().empty());
+    CHECK(waitGone(file));
+
+    // USAGE REPORTING OFF AT THE START: steps met before the settings were read are held, then dropped.
+    g->reset();
+    everyStep();
+    g->disarm();
+    CHECK(g->counts().empty());
+    CHECK(g->encoded().empty());
+    CHECK(!fs::exists(file));
+
+    // DIAGNOSTICS OFF (the second switch), reporting on: nothing is counted, so no record can carry a step.
+    g->reset();
+    g->arm(file, id, false);
+    g->setAllowed(false);
+    everyStep();
+    CHECK(g->counts().empty());
+    CHECK(g->encoded().empty());
+    CHECK(g->flush());
+    CHECK(!fs::exists(file));
     g->reset();
 }
 
@@ -1766,5 +1834,6 @@ int main() {
     testAStageIsNotCountedWithReportingOrDiagnosticsOff();
     testASessionIsWorkingAfterSixtySecondsOfSamplesWithOutput();
     testSetupFindingsAreTwoWordsAndNothingElse();
+    testUpdateStepsAreSixWordsOnceASessionBehindBothSwitches();
     return testSummary("test_health_events");
 }
