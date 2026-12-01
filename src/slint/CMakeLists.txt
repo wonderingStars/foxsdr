@@ -285,8 +285,10 @@ add_dependencies(test_slint_drive_run foxsdr-slint)
 # fixture plugin, so a fitted module's page is proved inside the gate and never from the user's own folder.
 target_compile_definitions(test_slint_drive_run PRIVATE FOXSDR_DRIVE_FIXTURE_PLUGINS_DIR="${CMAKE_BINARY_DIR}/tests/wg3_plugins")
 if(NOT CMAKE_VERSION VERSION_LESS 3.0)
-    add_dependencies(test_slint_drive_run wg3_plugins)
+    add_dependencies(test_slint_drive_run wg3_plugins land_plugins)
 endif()
+# LANE E35: the five plugins of the "a preset or START lands on the plugin's page" scripts (pluginsdir=land; tests/CMakeLists.txt land_plugins).
+target_compile_definitions(test_slint_drive_run PRIVATE FOXSDR_DRIVE_LAND_PLUGINS_DIR="${CMAKE_BINARY_DIR}/tests/land_plugins")
 # Every gui test here requires the fixture gui_desktop (tests/CMakeLists.txt, "THE DESKTOP GUARD"): none starts on the visible desktop.
 add_test(NAME test_slint_drive_run COMMAND test_slint_drive_run)
 set_tests_properties(test_slint_drive_run PROPERTIES LABELS "gui;drive" FIXTURES_REQUIRED gui_desktop TIMEOUT 300)

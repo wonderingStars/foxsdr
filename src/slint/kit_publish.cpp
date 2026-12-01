@@ -288,6 +288,23 @@ std::string KitPublisher::globeState(const std::string& what) const {
     return "globe.propagation|ft8|goes|solar|satellites|status, not globe." + what;
 }
 
+// LANE E35 (test seams of the bounded run): what is in front, what its strip says, what the Decoder output is filtered to.
+std::string KitPublisher::frontLine() const {
+    const int v = ui_.get_view_index();
+    if (v == 0) { return "receiver"; }
+    if (v == 1) { return "patch"; }
+    if (v >= 3 && v - 3 < static_cast<int>(pages_.size())) { return pages_[static_cast<std::size_t>(v - 3)].title; }
+    return "view " + std::to_string(v);
+}
+
+std::string KitPublisher::stripLine() const {
+    return std::string();   // filled in by the strip itself (the commit that draws it)
+}
+
+std::string KitPublisher::outputFilterLine() const {
+    return std::string();   // filled in by the Decoder output filter (the commit that adds it)
+}
+
 std::string KitPublisher::pagesLine() const {
     std::string s = "pages:";
     for (const Page& p : pages_) { s += " " + p.title + (p.torn ? "(torn)" : ""); }
@@ -1382,7 +1399,8 @@ void KitPublisher::publishDecodeBank(const FoxReceiverState& state) {
         const std::string why = cascade::gui::trackSourceAbsenceNote(foxsdr::slinttools::trackCensus(k.rows), cascade::i18n::tr("target positions"),
                                                                        cascade::i18n::tr("A tracker plugin reports the positions a map draws - install one from the plugin store above."));
         add(10, "mapnote", "", "", ChipTone::Neutral, LampState::Off, false, false, true, "", why, ChipTone::Neutral);
-    }
+        mapNote_ = why;
+    } else { mapNote_.clear(); }
     const char* kRowTip = cascade::i18n::tr("Opens this plugin's window. Nothing opens it for you; close it from its key and it stays closed - opening it also tunes and starts the decoder, just like its preset.");
     for (const PluginRow& r : k.rows) {
         if (!r.loaded || r.stopped) { continue; }

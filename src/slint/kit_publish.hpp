@@ -80,6 +80,10 @@ public:
     // The count of open pages (for the bounded run's evidence).
     std::size_t pageCount() const { return pages_.size(); }
     std::size_t openMapPages() const;
+    std::string frontLine() const;   // lane E35: the title of what is in front ("receiver", "patch", or the page's title), for the bounded run's `state front`
+    std::string stripLine() const;   // lane E35: the lines the front page shows of its own plugin, joined by " | " ("" none), for `state strip`
+    std::string mapNoteLine() const { return mapNote_; }   // lane E35: why the DECODE bank has no map ("" = it has one), for `state mapnote`
+    std::string outputFilterLine() const;   // lane E35: the plugin the Decoder output page is filtered to ("" = every plugin), for `state outputfilter`
     std::string pagesLine() const;   // "pages: output, APT image(torn)" for the bounded run
     std::string tilesNoteLine() const;   // user bug B: the note a map page shows while its tiles are missing ("" none), for the bounded run's `state kit.tilesNote`
     // A bounded run's self-capture (FOXSDR_SLINT_OPEN="output,fitted,panel:<name>,instrument:<name>|<title>,image:<name>,map:<name>,module:<file>"):
@@ -187,6 +191,7 @@ private:
     void showPage(const std::string& id);
     void openWindowsFor(const PluginRow& r, bool withOutput);
     void showModule(const PluginRow& r);               // the Fitted modules SHOW key
+    std::string mapNote_;                              // the DECODE bank's "why there is no map" sentence of the last publish
     std::set<std::string> showPending_;                // SHOW pressed on a stopped module, by file
     void syncOpenSet();
     int currentPage() const;

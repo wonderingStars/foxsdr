@@ -4627,6 +4627,10 @@ int main(int argc, char** argv) {
         if (name == "bank") { out = std::to_string(ui->get_bank_index()); return std::string(); }
         if (name == "view") { out = std::to_string(ui->get_view_index()); return std::string(); }
         if (name == "pages") { out = publisher.pagesLine(); return std::string(); }
+        if (name == "front") { out = publisher.frontLine(); return std::string(); }               // lane E35: what is in front
+        if (name == "strip") { out = publisher.stripLine(); return std::string(); }               // lane E35: the front page's strip of its plugin's lines
+        if (name == "mapnote") { out = publisher.mapNoteLine(); return std::string(); }             // lane E35: the DECODE bank's sentence about why it has no map
+        if (name == "outputfilter") { out = publisher.outputFilterLine(); return std::string(); }   // lane E35: the plugin the Decoder output is filtered to
         if (name == "tick") { out = std::to_string(bounded.ticks() + 1); return std::string(); }
         return "no state named " + name;
     };
