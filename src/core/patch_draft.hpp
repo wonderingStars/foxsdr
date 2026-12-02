@@ -227,10 +227,13 @@ inline Graph rebaseDraft(const Graph& base, const Graph& draft, const Graph& now
     for (const Workflow& b : base.flows()) {
         if (draft.findFlow(b.id) == nullptr) { out.dropFlow(b.id); }
     }
+    // (review R3, core-1 8) THE PAGE'S NEW WORKFLOWS WHOSE NUMBER THE ENGINE ALREADY USES FOR ANOTHER ONE: workflow numbers are counted up from the highest in use, so the page and the
+    // engine can each make "the next one" meanwhile. Such a workflow is not added, and no part of the page's is put in the engine's namesake.
+    std::vector<FlowId> refusedFlows;
     for (const Workflow& d : draft.flows()) {
         const Workflow* b = base.findFlow(d.id);
         if (b == nullptr) {
-            out.addFlowAs(d.id, d.name, d.on);
+            if (!out.addFlowAs(d.id, d.name, d.on)) { refusedFlows.push_back(d.id); }
             continue;
         }
         Workflow* o = out.mutableFlow(d.id);
@@ -238,6 +241,11 @@ inline Graph rebaseDraft(const Graph& base, const Graph& draft, const Graph& now
         if (d.name != b->name) { o->name = d.name; }
         if (d.on != b->on) { o->on = d.on; }
     }
+    // A workflow a part may be put in: none, or one `out` has that is not a refused namesake. (An id no workflow has must never be carried by a part: it is the one thing that would
+    // make a later new workflow, numbered from the highest in use, silently take that part in.)
+    const auto flowUsable = [&out, &refusedFlows](FlowId f) {
+        return f == kNoFlow || (out.findFlow(f) != nullptr && std::find(refusedFlows.begin(), refusedFlows.end(), f) == refusedFlows.end());
+    };
     for (const Node& d : draft.nodes()) {
         const Node* b = base.find(d.id);
         if (b == nullptr) { continue; }  // added: below
@@ -267,13 +275,16 @@ inline Graph rebaseDraft(const Graph& base, const Graph& draft, const Graph& now
         if (d.on != b->on) { o->on = d.on; }
         if (d.bypass != b->bypass) { o->bypass = d.bypass; }          // wire-a second pass
         if (d.settings != b->settings) { o->settings = d.settings; }
-        if (d.flow != b->flow && (d.flow == kNoFlow || out.findFlow(d.flow) != nullptr)) { o->flow = d.flow; }
+        if (d.flow != b->flow && flowUsable(d.flow)) { o->flow = d.flow; }
     }
     for (const Node& d : draft.nodes()) {
         if (base.find(d.id) != nullptr) { continue; }
         const NodeId made = out.addNodeAs(d.id, d.kind, d.name, detail::feedOf(d), d.x, d.y);
         if (made == kNoNode) { continue; }  // the id is taken, or a sixth radio: the engine's graph stands
-        if (Node* o = out.mutableNode(made)) { *o = d; }
+        if (Node* o = out.mutableNode(made)) {
+            *o = d;
+            if (!flowUsable(o->flow)) { o->flow = kNoFlow; }   // the engine forgot that workflow (or has another under its number) since the page's copy was made
+        }
     }
     for (const Wire& w : base.wires()) {
         if (!detail::hasWire(draft, w)) { out.disconnect(w); }
