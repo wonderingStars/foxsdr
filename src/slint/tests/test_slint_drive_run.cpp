@@ -129,6 +129,7 @@ struct Header {
     int frames = 240;
     std::vector<drive_modules::Module> modules;   // plugins=<id>@<x.y.z>[,...]: exactly these are fitted (drive_modules.hpp)
     std::string declarationError;                 // a plugins= value that is not a declaration
+    std::vector<std::string> absent;              // absent=<id>@<x.y.z>[,...] as "<id> <x.y.z>": modules the script NAMES on purpose and does not fit (tools/slint_drive_declarations.py)
     std::string iqfile;    // an I/Q WAV played as the receiver's source instead of the generator (docs 6.50: the fixture runs); a relative path is under tests/drive/fixtures
     std::string centre;    // the source's centre frequency in Hz (the tune at start), with iqfile
     std::string mode;      // the demodulation mode at start (NFM WFM AM DSB USB CW LSB RAW), with iqfile
@@ -193,6 +194,14 @@ Header parseHeader(const std::string& script) {
             else if (key == "size") { h.env["FOXSDR_SLINT_SIZE"] = value; }   // <w>x<h>: a taller window for a tall section body
             else if (key == "platform") { h.windowsOnly = (value == "windows"); }   // platform=windows: a script about a Windows-only feature (the SDRplay service restart behind a UAC prompt): off Windows it is a SKIP that says so
             else if (key == "pluginsdir") { h.fixturePlugins = (value == "fixture" || value == "journey"); g_journeyPlugins = (value == "journey"); h.landPlugins = (value == "land"); }   // window gaps 3: the plugins come from the folder the build made beside the tests
+            else if (key == "absent") {                                       // <id>@<x.y.z>[,...]: named by the script, deliberately not fitted
+                std::istringstream parts(value);
+                std::string one;
+                while (std::getline(parts, one, ',')) {
+                    const std::size_t at = one.find('@');
+                    if (at != std::string::npos) { h.absent.push_back(one.substr(0, at) + " " + one.substr(at + 1)); }
+                }
+            }
             else if (key == "plugins") {                                      // <id>@<x.y.z>[,...]: the modules this run needs; the line may be repeated
                 const std::string bad = drive_modules::parseDeclaration(value, h.modules);
                 if (!bad.empty() && h.declarationError.empty()) { h.declarationError = bad; }
@@ -338,7 +347,8 @@ int main(int argc, char** argv) {
             if (!file.empty()) { named += "\n" + readFile(fs::path(file).is_relative() ? fixtures / file : fs::path(file)); }
         }
         if (!h.restart.empty() && argc > 1) { named += "\n" + drive_modules::withoutComments(readFile(fs::path(argv[1]).parent_path() / "restart" / h.restart)); }
-        const std::vector<std::string> extra = drive_modules::undeclared(named, h.modules);
+        std::vector<std::string> extra = drive_modules::undeclared(named, h.modules);
+        extra.erase(std::remove_if(extra.begin(), extra.end(), [&h](const std::string& e) { return std::find(h.absent.begin(), h.absent.end(), e) != h.absent.end(); }), extra.end());
         for (const std::string& e : extra) { std::printf("  %s names the module %s, which its header does not declare (plugins=<id>@<x.y.z>)\n", tag.c_str(), e.c_str()); }
         if (!extra.empty()) {
             CHECK(extra.empty());
