@@ -290,7 +290,7 @@ int main(int argc, char** argv) {
     // repository). The scripts that say pluginsdir=fixture take their module from the folder the build itself made (tests/CMakeLists.txt wg3_plugins, named for this platform there), and are mapped to it the same way.
     if (script.find("-abi3-win-x64.dll") != std::string::npos || script.find("plugins=all") != std::string::npos) {
         const bool fixtureScript = script.find("pluginsdir=fixture") != std::string::npos;
-        const fs::path pdFolder = pluginsSourceFolder(fixtureScript);
+        const fs::path pdFolder = pluginsSourceFolder(fixtureScript, script.find("pluginsdir=land") != std::string::npos);   // lane E35: pluginsdir=land names its own folder
         std::error_code pdEc;
         if (pdFolder.empty() || !fs::is_directory(pdFolder, pdEc)) {
             ++g_checksSkipped;

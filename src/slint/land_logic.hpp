@@ -35,6 +35,11 @@ bool writesLines(std::uint32_t caps);               // an audio decoder or a raw
 LandKind landKindFor(std::uint32_t caps);
 bool presetOpensOutput(std::uint32_t caps, std::uint32_t presetFlags);
 
+// A person who presses a preset or START on a page that is ALREADY the plugin's own is left where they are: its module page (START, Keep running), its panel, instrument, picture or map,
+// or the Decoder output filtered to it. `pageKind` is the page in front (PageTab kinds: 1 Decoder output, 2 picture, 3 panel, 4 instrument, 5 map, 7 a module's page; 0 = none, the
+// receiver or another tab), `pageFile` its module file ("" for the shared pages).
+bool frontIsPluginsOwn(int pageKind, const std::string& pageFile, const std::string& outputFilter, const std::string& file, const std::string& name);
+
 // The Decoder output page's lines: every plugin's when `filter` is empty, else only that plugin's (a preset or START that landed on the page, or "Open all" of a plugin's strip).
 std::vector<const DecoderLine*> outputLines(const std::deque<DecoderLine>& ring, const std::string& filter);
 

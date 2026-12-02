@@ -319,8 +319,19 @@ void KitPublisher::processLanding() {
     for (const std::string& file : land_.pending()) {
         const PluginRow* r = rowByFile(kit_.lists().rows, file);
         if (r == nullptr) { land_.drop(file); continue; }
-        if (land_.take(file, r->loaded && !r->stopped, nowMs_)) { const PluginRow row = *r; landOn(row, true); }
+        if (!land_.take(file, r->loaded && !r->stopped, nowMs_)) { continue; }
+        const PluginRow row = *r;
+        if (frontIsOwn(row)) { continue; }   // the person pressed it ON the plugin's own page (its module page, its panel...): they stay there, and nothing else is opened or moved (what a preset event opens it still opens)
+        landOn(row, true);
     }
+}
+
+// Is what is in front already a page of this plugin's own (land_logic.hpp frontIsPluginsOwn)?
+bool KitPublisher::frontIsOwn(const PluginRow& r) const {
+    const int v = ui_.get_view_index();
+    if (v < 3 || v - 3 >= static_cast<int>(pages_.size())) { return false; }
+    const Page& p = pages_[static_cast<std::size_t>(v - 3)];
+    return foxsdr::slintkit::frontIsPluginsOwn(p.kind, p.file, outputFilter_, r.file, r.name);
 }
 
 const PluginRow* KitPublisher::rowOf(const Page& p) const {

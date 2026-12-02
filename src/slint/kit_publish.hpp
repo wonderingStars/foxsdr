@@ -204,6 +204,7 @@ private:
     void showOutputFor(const std::string& name);       // the Decoder output page, filtered to one plugin, in front
     void frontPageById(const std::string& id);         // an open page to the front (a torn-off one is unrolled, not moved over other windows)
     void processLanding();                             // once a tick: the pressed plugins that now run are landed on
+    bool frontIsOwn(const PluginRow& r) const;         // what is in front is already a page of this plugin's own: a press there leaves the person where they are
     std::set<std::string> showPending_;                // SHOW pressed on a stopped module, by file
     void syncOpenSet();
     int currentPage() const;

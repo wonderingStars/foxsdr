@@ -53,6 +53,24 @@ void outputRule() {
     CHECK(!presetOpensOutput(0u, CASCADE_PRESET_SHOW_TEXT_OUTPUT));
 }
 
+void staysPut() {
+    // already on the plugin's own page: a press there leaves the person where they are (before this, START on a module page moved them to Decoder output)
+    CHECK(frontIsPluginsOwn(7, "a.dll", "", "a.dll", "A"));      // its module page
+    CHECK(frontIsPluginsOwn(3, "a.dll", "", "a.dll", "A"));      // its panel
+    CHECK(frontIsPluginsOwn(4, "a.dll", "", "a.dll", "A"));      // its instrument
+    CHECK(frontIsPluginsOwn(2, "a.dll", "", "a.dll", "A"));      // its picture
+    CHECK(frontIsPluginsOwn(5, "a.dll", "", "a.dll", "A"));      // its map
+    CHECK(frontIsPluginsOwn(1, "", "A", "a.dll", "A"));          // Decoder output filtered to it
+    // somebody else's page, the shared pages and no page: not its own
+    CHECK(!frontIsPluginsOwn(7, "b.dll", "", "a.dll", "A"));
+    CHECK(!frontIsPluginsOwn(3, "b.dll", "", "a.dll", "A"));
+    CHECK(!frontIsPluginsOwn(1, "", "", "a.dll", "A"));          // Decoder output showing everyone
+    CHECK(!frontIsPluginsOwn(1, "", "B", "a.dll", "A"));         // filtered to another plugin
+    CHECK(!frontIsPluginsOwn(6, "", "", "a.dll", "A"));          // Fitted modules
+    CHECK(!frontIsPluginsOwn(0, "", "", "a.dll", "A"));          // the receiver
+    CHECK(!frontIsPluginsOwn(7, "", "", "", "A"));               // no file: nothing can match
+}
+
 void output() {
     std::deque<DecoderLine> ring;
     CHECK(outputLines(ring, "").empty());
@@ -127,6 +145,7 @@ void ledger() {
 int main() {
     kinds();
     outputRule();
+    staysPut();
     output();
     strip();
     ledger();

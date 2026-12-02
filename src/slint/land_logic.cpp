@@ -32,6 +32,12 @@ bool presetOpensOutput(std::uint32_t caps, std::uint32_t presetFlags) {
     return writesLines(caps) && (!hasOwnPageForOutput(caps) || (presetFlags & CASCADE_PRESET_SHOW_TEXT_OUTPUT) != 0u);
 }
 
+bool frontIsPluginsOwn(int pageKind, const std::string& pageFile, const std::string& outputFilter, const std::string& file, const std::string& name) {
+    if (pageKind == 1) { return !outputFilter.empty() && outputFilter == name; }
+    if (pageKind == 2 || pageKind == 3 || pageKind == 4 || pageKind == 5 || pageKind == 7) { return !file.empty() && pageFile == file; }
+    return false;
+}
+
 std::vector<const DecoderLine*> outputLines(const std::deque<DecoderLine>& ring, const std::string& filter) {
     std::vector<const DecoderLine*> out;
     for (const DecoderLine& l : ring) {
