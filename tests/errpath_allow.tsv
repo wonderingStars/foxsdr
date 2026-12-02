@@ -696,6 +696,7 @@ src/core/power_log.hpp::sendUdp::errassign::send failed	PENDING:O-outputs	output
 src/core/power_log.hpp::targetOk::errassign::control characters in the target	ALLOW	configuration / request validation text (no failure of a device or output)	seed
 src/core/power_log.hpp::targetOk::errassign::disabled	ALLOW	configuration / request validation text (no failure of a device or output)	seed
 src/core/power_log.hpp::targetOk::errassign::no host or port	ALLOW	configuration / request validation text (no failure of a device or output)	seed
+src/core/radio_op_lane.cpp::RadioOpLane::launch::swallow::catch	ALLOW	the question "was the driver still waiting for its own answer?" is a read-only look made after the call returned; if it throws the call is treated as not pending (an ordinary refusal), and the driver call's own throw was already reported where it happened (review of 0.99.118, core-2 finding 4)	lane O3 step 5a (lane R1 added the catch; it did not run the gate)
 src/core/radio_setup.cpp::noteFindings::swallow::catch	ALLOW	reporter-itself	mustfix-b
 src/core/radioinfo_udp.hpp::parseRadioInfoInner::errassign::a flag is not true or false	ALLOW	configuration / request validation text (no failure of a device or output)	seed
 src/core/radioinfo_udp.hpp::parseRadioInfoInner::errassign::a frequency is not a number of # hz units within range	ALLOW	configuration / request validation text (no failure of a device or output)	seed
