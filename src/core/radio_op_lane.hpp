@@ -159,6 +159,7 @@ private:
         std::condition_variable cv;
         bool returned = false;
         bool ok = false;
+        bool unanswered = false;  // the WORKER saw the call return with the driver still waiting for its own answer (Op::pending): set before `returned`
         std::shared_ptr<void> keepAlive;
         std::function<void(bool)> orphaned;
     };

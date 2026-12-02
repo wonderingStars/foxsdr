@@ -331,6 +331,37 @@ void testTheDriversOwnLateAnswer() {
     CHECK(s.refusals == 1);
 }
 
+// R1 (review of 0.99.118, core-2 finding 4): A LATE ANSWER THAT ARRIVES BETWEEN TWO PASSES. The SDRplay driver returns from a call before the service has answered it
+// (the call is "pending") and the answer comes a moment later. The lane noted that only if the OWNER saw pending() true; an answer that landed between the worker's return
+// and the owner's first look was never seen pending, and a change the radio applied was reported as refused ("the radio refused the gain"). The WORKER now says whether the
+// call returned unanswered, in the flight record, and the owner uses that.
+void testALateAnswerBetweenTwoPasses() {
+    std::printf("  a late answer that lands before the owner looks: the driver's own word, not a refusal\n");
+    for (const bool lateOk : {true, false}) {
+        auto d = std::make_shared<Driver>();
+        Screen s;
+        auto go = std::make_shared<std::atomic<bool>>(false);
+        auto pending = std::make_shared<std::atomic<bool>>(true);
+        RadioOpLane lane;
+        RadioOpLane::Op op = gainOp(d, s, 20);
+        op.work = [go] {
+            while (!go->load()) { std::this_thread::sleep_for(Ms(1)); }
+            return false;  // "not answered yet"
+        };
+        op.pending = [pending] { return pending->load(); };
+        op.lateResult = [lateOk] { return lateOk; };
+        CHECK(!lane.submit(std::move(op), Ms(0)));
+        go->store(true);
+        const auto t0 = std::chrono::steady_clock::now();
+        while (lane.describe().find("returned 1") == std::string::npos && msSince(t0) < 3000) { std::this_thread::sleep_for(Ms(1)); }
+        CHECK(lane.describe().find("returned 1") != std::string::npos);
+        pending->store(false);  // the service answered after the worker returned, before the owner looked
+        CHECK(drain(lane));
+        CHECK(s.dones == 1);
+        CHECK(s.refusals == (lateOk ? 0 : 1));
+    }
+}
+
 void testTwoSlowRadiosEachHaveTheirOwnBanner() {
     std::printf("  two radios slow at once\n");
     auto a = std::make_shared<Driver>();
@@ -851,6 +882,7 @@ int main() {
     testCancelOfAChangeTheRadioThenRefuses();
     testABannerReturnsIfNewWorkWaitsBehindACancelledCall();
     testTheDriversOwnLateAnswer();
+    testALateAnswerBetweenTwoPasses();
     testTwoSlowRadiosEachHaveTheirOwnBanner();
     testAbandonKeepsTheRadioAliveUntilTheCallReturns();
     testRestartAndAReportForAnAbandonedCall();

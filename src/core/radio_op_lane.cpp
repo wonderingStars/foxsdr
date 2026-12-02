@@ -34,7 +34,7 @@ void RadioOpLane::launch(std::function<bool()> work) {
     std::shared_ptr<Flight> flight = std::make_shared<Flight>();
     running_->flight = flight;
     running_->sawPending = false;
-    auto body = [flight, work = std::move(work), tag = running_->op.tag, what = running_->op.what,
+    auto body = [flight, work = std::move(work), pending = running_->op.pending, tag = running_->op.tag, what = running_->op.what,
                  context = running_->undoing ? running_->op.undoContext : running_->op.context]() mutable {
         // (said again for the whole of this thread: the driver call, the report of a throw and the last word)
         const radioreport::CallerContextScope asHandedOver(context);
@@ -46,12 +46,22 @@ void RadioOpLane::launch(std::function<bool()> work) {
         } catch (...) {
             radioreport::noteControlRefused(nullptr, tag.c_str(), radioreport::Control::Other, "the driver threw during a " + what);
         }
+        // WHETHER THE DRIVER WAS STILL WAITING FOR ITS OWN ANSWER when the call returned, said here and now: an answer that lands before the owner's first look must not be
+        // taken for a refusal (review of 0.99.118, core-2 finding 4). The radio is still alive (the flight holds it, or the lane's owner does).
+        bool unanswered = false;
+        if (!ok && pending) {
+            try {
+                unanswered = pending();
+            } catch (...) {
+            }
+        }
         work = nullptr;  // before the radio it may point into is released
         std::shared_ptr<void> drop;
         std::function<void(bool)> lastWord;
         {
             std::lock_guard<std::mutex> lk(flight->m);
             flight->ok = ok;
+            flight->unanswered = unanswered;
             flight->returned = true;
             drop = std::move(flight->keepAlive);
             lastWord = std::move(flight->orphaned);  // set only by an abandon() that found the call still out
@@ -89,6 +99,7 @@ bool RadioOpLane::finishIfAnswered(std::chrono::milliseconds wait) {
             }
             if (!r.flight->returned) { return false; }
             ok = r.flight->ok;
+            if (r.flight->unanswered) { r.sawPending = true; }  // (the worker saw it pending, whether or not the owner did)
         }
         // (An undo's late answer is waited for too: the call after it would be refused while it is out.)
         if (r.op.pending) {
