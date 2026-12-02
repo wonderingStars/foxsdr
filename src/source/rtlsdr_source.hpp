@@ -398,6 +398,10 @@ public:
         };
         std::mutex wantedMutex;
         Wanted wanted;
+        // THE LAST GAINS THE RADIO REALLY READ BACK (tenths of a dB; 0 the aggregate, 1 to 3 the stages), for a readback that cannot take the device lock (drivers
+        // finding 6 of the 0.99.118 review): the answer then is what the radio last had, not a zero or the open's default. Written under the device lock, read without it.
+        std::atomic<int> lastGainTenthDb[4] = {};
+        std::atomic<bool> lastGainValid{false};
         std::atomic<unsigned> wantedGen{0};   // bumped with every change of `wanted`, so a re-open can tell a setting arrived while it ran
         std::string tunerNameCached;          // (under wantedMutex) for the readouts that must answer while the tuner object is gone
         bool blogV4Cached = false;
