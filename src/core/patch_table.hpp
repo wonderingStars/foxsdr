@@ -184,9 +184,12 @@ inline TableRow tableRowFrom(std::string_view from, std::string_view line, std::
 // A LINE THE ENGINE SERVED AS SEVERAL ROWS, put together again (core/decoder_wrap.hpp). DECODER_LINES value[2] is the row's place in its line (0 the first) and value[3] the number of
 // spaces that stood between the row before and this one (the row break swallows them). A further row's text is indented by two spaces, which are not the decoder's.
 // =================================================================================================================================
+// THE COUNT IS CLAMPED (review R3, core-1 9): it arrives from the engine, which for a remote session is another program, and the line grew by exactly that many spaces - one append
+// of up to two thousand million bytes. The engine cuts a line into rows of at most kDecoderRowBytes (159, core/decoder_wrap.hpp), so no honest gap between two rows is wider.
+inline constexpr int kMaxSpacesBetweenRows = 159;
 inline void appendTableContinuation(std::string& line, std::string_view rowText, int spacesBetween) {
     if (rowText.size() >= 2 && rowText[0] == ' ' && rowText[1] == ' ') { rowText.remove_prefix(2); }
-    line.append(static_cast<std::size_t>(spacesBetween > 0 ? spacesBetween : 0), ' ');
+    line.append(static_cast<std::size_t>(spacesBetween > 0 ? (spacesBetween < kMaxSpacesBetweenRows ? spacesBetween : kMaxSpacesBetweenRows) : 0), ' ');
     line.append(rowText);
 }
 

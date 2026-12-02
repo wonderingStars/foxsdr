@@ -9,6 +9,7 @@
 //   R7  at most kTableMaxRows rows are held, waiting ones included: the oldest goes and is counted
 //   R8  a line the engine served as several rows is put together as the decoder wrote it
 //   R9  (review R3, core-1 7) digit-only cells mixed with text sort as one consistent order: numbers first, as numbers, then the text
+//   R10 (review R3, core-1 9) the spaces a remote engine says stood between two rows are clamped to a row's width: one append is never more than that
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/patch_table.hpp"
@@ -343,6 +344,20 @@ void mixedCellsAreOneOrder() {
     CHECK(shown(t) == "b|1a|10|9|2");
 }
 
+void spacesBetweenRowsAreClamped() {
+    // R10
+    std::string line = "first";
+    appendTableContinuation(line, "  second", 100000);   // RED today: 100000 spaces appended (a remote engine could say two thousand million)
+    CHECK(line.size() <= std::string("first").size() + 159u + std::string("second").size());
+    CHECK(line.compare(0, 5, "first") == 0 && line.compare(line.size() - 6, 6, "second") == 0);
+    std::string few = "a";
+    appendTableContinuation(few, "  b", 3);
+    CHECK(few == "a   b");                                // an honest count is kept
+    std::string none = "a";
+    appendTableContinuation(none, "  b", -5);
+    CHECK(none == "ab");
+}
+
 }  // namespace
 
 int main() {
@@ -356,5 +371,6 @@ int main() {
     selecting();
     rejoin();
     mixedCellsAreOneOrder();
+    spacesBetweenRowsAreClamped();
     return testSummary("test_patch_table");
 }
