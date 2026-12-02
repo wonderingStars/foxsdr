@@ -927,6 +927,40 @@ void testTwoQuickTunesOnTheLane() {
     expectFollowing(r, kHandHz + 0.6e6);   // it landed on what they asked: theirs, so it is followed
 }
 
+// LANE E44 (review tx-safety finding 3): THE PERSON'S OWN VFO KEYS END A HOLD. The transmitter is held because the radio moved by itself; the person then swaps to the other
+// VFO, or selects it, and the receiver goes to that frequency - which is theirs, and the transmitter comes with it.
+void testVfoKeysEndTheHold() {
+    std::printf("  V: the person's VFO swap and select bring a held transmitter across");
+    std::printf("%c", 10);
+    Rig r(false);
+    r.openRadio();
+    const double offset = r.s->state().vfoOffsetHz;
+    personTunes(r, kHandHz);
+    JumpyRadio* radio = dynamic_cast<JumpyRadio*>(Access::device(r.eng));
+    CHECK(radio != nullptr);
+    if (radio == nullptr) { return; }
+    double hold = kHandHz;   // where the transmitter is
+    for (int round = 0; round < 2; ++round) {
+        const double other = kHandHz + (round == 0 ? 0.8e6 : 1.0e6);   // the other VFO (B) is somewhere else, set by hand; A stays the one in use
+        FoxCommand store = cmd(FOXAPP_OP_VFO_STORE, other, 1);
+        store.ival[1] = 1;   // a mode (1-based)
+        store.num[1] = 12500.0;
+        store.num[2] = 0.0;
+        CHECK_EQ(r.status(store), FOXAPI_OK);
+        radio->land(kServerHz - offset);   // the radio goes by itself
+        CHECK(waitDial(r, kServerHz));
+        r.pass(20);
+        expectHeld(r, "the radio moved by itself", hold, kServerHz);
+        // the person's swap (round 0) or select of B (round 1): the receiver goes to the other VFO's frequency
+        const FoxCommand key = round == 0 ? cmd(FOXAPP_OP_VFO_SWAP) : cmd(FOXAPP_OP_VFO_SELECT, 0, 1);
+        CHECK_EQ(r.status(key), FOXAPI_OK);
+        CHECK(waitDial(r, other));
+        r.pass(30);
+        expectFollowing(r, other);
+        hold = other;
+    }
+}
+
 // WHAT COUNTS AS ASKED FOR, on the wrapper itself (source/converter_view.hpp): the radios that do not answer at once, so that the hold does not take an ordinary
 // tune of theirs for a move of their own.
 class SlowRadio final : public cascade::source::IqSource {
@@ -1771,7 +1805,7 @@ int main(int argc, char** argv) {
     if (only == "W") { testSwitchingRadios(); }
     if (only == "N") { testNewRadioFirstLook(); }
     if (only == "L") { testRadioThatAnswersLate(); }
-    if (only == "Q") { testTwoQuickTunesOnTheLane(); testWhatCountsAsAsked(); }
+    if (only == "Q") { testTwoQuickTunesOnTheLane(); testVfoKeysEndTheHold(); testWhatCountsAsAsked(); }
     if (wanted('I')) {
         testServerMovesInEveryState();
         testServerMoveControls();
@@ -1781,6 +1815,7 @@ int main(int argc, char** argv) {
         testNewRadioFirstLook();
         testRadioThatAnswersLate();
         testTwoQuickTunesOnTheLane();
+        testVfoKeysEndTheHold();
         testWhatCountsAsAsked();
     }
     return check::finish("test_engine_api_remote_tx");

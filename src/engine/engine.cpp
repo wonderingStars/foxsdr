@@ -6913,7 +6913,11 @@ void Engine::transmitDialAfterCommand(const FoxCommand& c, std::uint32_t radio, 
     if (!applied) { return; }
     // (a step or a nudge is measured from where the radio went by itself, so it is no request for a frequency there)
     const bool relative = c.op == FOXAPI_OP_STEP_TUNE || c.op == FOXAPI_OP_SET_VFO_OFFSET || c.op == FOXAPP_OP_SET_VFO_OFFSET_FREE;
-    if (txDial_.held && !relative && isTuningCommandOfLock(c) && static_cast<std::size_t>(radio) == txDial_.slot + 1u) {
+    // THE PERSON'S OWN VFO KEYS TUNE THE RECEIVER TOO (lane E44, review tx-safety finding 3): swapping to or selecting the other VFO, and going back from a retune, set the
+    // centre as a tune does but are not in the lock's list (they are refused by their own lock checks), so a hold they should end stood: the receiver went to the VFO and the
+    // transmitter stayed on the old frequency.
+    const bool tunesTheCentre = isTuningCommandOfLock(c) || c.op == FOXAPP_OP_VFO_SWAP || c.op == FOXAPP_OP_VFO_SELECT || c.op == FOXAPP_OP_RETUNE_UNDO;
+    if (txDial_.held && !relative && tunesTheCentre && static_cast<std::size_t>(radio) == txDial_.slot + 1u) {
         txDial_.commandPending = true;
         txDial_.setsAtCommand = before.sets;
         txDial_.commandHz = (c.op == FOXAPI_OP_SET_FREQUENCY || c.op == FOXAPP_OP_VFO_TO_ABSOLUTE) ? c.num[0] : -1.0;
