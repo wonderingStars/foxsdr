@@ -92,6 +92,11 @@ inline constexpr std::size_t kAltObservationsPerTrack = 256;
 // and a few predicted tracks and footprints beside them), so every target that has a trail gets it. When a plugin reaches it the map says so (kit_publish_mapj.cpp).
 inline constexpr std::uint32_t kMaxPathsPerPlugin = 4096;
 
+// AND A TOTAL FOR THEIR POINTS (review R3, core-2 5). The per-path bound (kMaxPathPoints, 20000) times the path count above would let one plugin make the host copy 4096 x 20000
+// points, over a gigabyte, in a single poll (and a failed allocation there was not caught). The old worst case, 64 paths of 20000 points (about 20 MB), is the budget: a plugin's
+// paths are copied in the order it lists them until the points are spent, and the rest of that poll's paths are not read. A real trail is tens to a few hundred points.
+inline constexpr std::size_t kMaxPathPointsPerPlugin = 64u * 20000u;
+
 // AND THE AGGREGATE, which the per-track bound alone does not state: the store
 // holds one ring per LIVE track, and kMaxTracksPerPlugin is 4000, so a single
 // plugin saturating its own cap costs 4000 x 256 x 24 bytes, about 24 MB. That

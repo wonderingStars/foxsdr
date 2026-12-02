@@ -1767,9 +1767,11 @@ void PluginUi::poll() {
         if (np <= 0) { continue; }
         const std::uint32_t pcount =
             std::min(static_cast<std::uint32_t>(np), kMaxPathsPerPlugin);
+        std::size_t pointBudget = kMaxPathPointsPerPlugin;   // review R3 (core-2 5): the points this plugin may have copied in this poll, all its paths together
         for (std::uint32_t i = 0; i < pcount; ++i) {
             const CascadePath& p = pathScratch_[i];
             if (p.points == nullptr || p.count == 0u) { continue; }
+            if (std::min(p.count, kMaxPathPoints) > pointBudget) { break; }   // spent: this path and the rest of its paths are not read (never a trail cut short)
             HostPath hp;
             hp.id = bounded(p.id, CASCADE_TRACK_ID_CHARS);
             hp.plugin = ti.name;
@@ -1783,6 +1785,7 @@ void PluginUi::poll() {
             if (!fault::copyFromPlugin(ti.slot, fault::Entry::PollPaths, hp.points.data(), p.points, n2 * sizeof(CascadePathPoint))) {
                 break;   // switched off by the read: the rest of its paths are not read
             }
+            pointBudget -= n2;
             paths_.push_back(std::move(hp));
         }
     }
