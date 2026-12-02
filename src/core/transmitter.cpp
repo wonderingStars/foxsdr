@@ -295,6 +295,8 @@ double Transmitter::powerDb() const {
     return sink_ != nullptr ? sink_->gainDb() : 0.0;
 }
 
+void Transmitter::setRetuneRetryMsForTest(int ms) { retuneRetryMs_.store(ms); }
+
 Transmitter::Retune Transmitter::retuneHz(double hz) {
     std::lock_guard<std::mutex> lk(stateMutex_);
     if (sink_ == nullptr) { return Retune::Failed; }
@@ -309,8 +311,19 @@ Transmitter::Retune Transmitter::retuneHz(double hz) {
     // ALREADY THERE: nothing is written. This is the once-a-pass caller's guard against writing one number to a Pluto's socket a thousand times a second.
     // NOT AFTER A FAILED RETUNE: what a board is on after a write that failed is not known from what the driver remembers (a reply can be lost after the write
     // was taken), so the frequency is written again and only a success clears the failure.
+    // NOT THE SAME FREQUENCY AGAIN, STRAIGHT AFTER IT FAILED (lane E44, review core-2 finding 2). The engine says what is wanted once a pass; a radio that has stopped
+    // answering (a Pluto whose socket does not fail fast: every write can wait the driver's whole reply time on the control thread) would be written to on every pass until the
+    // person closed it, and closing is itself a command that waits for a pass. A different frequency is written at once; the same one again after kRetuneRetryMs. The failure
+    // stands meanwhile (retuneFailed_ is untouched, so no key is allowed, and the error is kept): only the write is skipped.
+    const auto now = std::chrono::steady_clock::now();
+    if (retuneFailed_ && std::fabs(hz - retuneFailedHz_) < kOnFrequencyHz && now - retuneFailedAt_ < std::chrono::milliseconds(retuneRetryMs_.load())) {
+        setError(retuneError_.c_str());   // (the driver's own reason, as every failed write said it: a key refused meanwhile has put its own sentence over it)
+        return Retune::Failed;
+    }
     if (retuneFailed_ || !onFrequencyLocked(hz)) {
         if (!sink_->setCenterFrequencyHz(hz)) {
+            retuneFailedHz_ = hz;
+            retuneFailedAt_ = now;
             retuneFailed_ = true;
             offFrequencyStanding_ = true;
             retuneError_.assign(sink_->lastError());
