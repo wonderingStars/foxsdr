@@ -1,0 +1,5 @@
+// The sheet tests/test_slint_vehicle.cpp renders: THE REAL MAIN WINDOW, re-exported under a name of its own (the build compiles one header per entry file, and
+// main.slint's is test_slint_main_screen's). Vehicle mode is a layer of that window, so its test must have the desk underneath it.
+import { MainWindow, VehicleModel } from "../main.slint";
+import { Theme, NightWatch } from "../theme.slint";
+export { MainWindow, VehicleModel, Theme, NightWatch }

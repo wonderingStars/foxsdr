@@ -2333,7 +2333,11 @@ void ApiHostImpl::apply(const Pending& p) {
         // the transmitter that is being opened. A key DOWN request is refused as busy; PTT 0 / LATCH 0 (the safer direction) and the consent switch go through as ever.
         const bool keyDownWhileOpening = on && c.op != FOXAPI_OP_TX_REMOTE_ARM && engine_.txOpenPending_;
         cascade::core::TxKeyAnswer a;
-        if (keyDownWhileOpening) {
+        if (on && engine_.receiveOnly_) {
+            // VEHICLE MODE (FOXAPP_OP_RECEIVE_ONLY): no way of keying, and no consent to a remote one, while the hold is on. The safer direction goes through.
+            a.status = FOXAPI_DENIED;
+            a.message = "held to receive only: nothing may key";
+        } else if (keyDownWhileOpening) {
             a.status = FOXAPI_BUSY;
             a.message = "the transmitter is still opening";
         } else {
@@ -2363,6 +2367,12 @@ void ApiHostImpl::apply(const Pending& p) {
         // THE ARMING WINDOW IS A SESSION'S (stub campaign B13): it is opened for the sender, kept alive by the sender and lost with the sender - so it is applied HERE, where the
         // sender is known, and applyCommand refuses it. The key follows at the end of this pass (txPass), which reads the window the engine holds.
         const bool remote = (p.sessionFlags & FOXAPI_SESSION_REMOTE) != 0u;
+        if (engine_.receiveOnly_ && c.ival[0] > 0) {   // vehicle mode: no plugin's arming window opens (closing one, and the page's "still here", go through)
+            r.status = FOXAPI_DENIED;
+            copyText(r.message, "not armed: held to receive only");
+            finish();
+            return;
+        }
         const FoxCommandResult a = engine_.txPluginArmOp(p.sessionId, remote, fate == SessionFate::kOpen, c);
         r.status = a.status;
         r.flags = a.flags;

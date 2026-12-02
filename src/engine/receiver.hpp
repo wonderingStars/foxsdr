@@ -140,6 +140,9 @@ std::string closedLabel;
 // that finishDeviceOpen, which sees only the answer, knows whether a failure should arm the next try; an answer the user has moved on from
 // drops it with the rest.
 bool savedRadioRetry = false;
+// THIS OPEN WAS ASKED FOR BY A PROGRAM, NOT A PERSON (FOXAPP_OP_UNATTENDED_SELECT, vehicle mode's receive watchdog): the number of the try, from 1; 0 for every
+// other open. A failure raises no hand-over question, and from the second try it is counted and not reported again.
+int unattendedAttempt = 0;
 // THE FLAG THAT ABANDONS THIS OPEN (an rtl_tcp connect or header wait looks at it), shared with Receiver::openCancel_; and whether the open
 // ended because it was raised - a cancelled open is not a radio that failed, and files no report.
 std::shared_ptr<std::atomic<bool>> openCancel;

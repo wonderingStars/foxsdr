@@ -719,6 +719,16 @@
 #define FOXAPP_RADIO_SLOW_CANCEL           2
 #define FOXAPP_RADIO_SLOW_RESTART_SERVICE  3
 #define FOXAPP_RADIO_SLOW_SERVICE_RESTARTED 4
+// VEHICLE MODE (CV1c). Like every FOXAPP_OP_* both are refused to a REMOTE session, and no engine-internal profile (web, CAT, MCP) names either.
+//   RECEIVE_ONLY (SETTINGS): ival[0] 0 / 1; anything else is OUT_OF_RANGE. 1 HOLDS THE ENGINE TO RECEIVE: every key opens at once (a PTT, a latch, a remote PTT, a plugin's
+//     key and its arming window), and until a 0 every way of keying is refused DENIED - TX_PTT 1, TX_LATCH 1, TX_REMOTE_ARM 1, TX_PLUGIN_ARM above 0 - and so is TX_OPEN.
+//     The safer commands (PTT 0, LATCH 0, TX_CLOSE, ARM 0) go through as ever. Never saved: a new engine starts with the hold off. Read back as fact.receiveOnly "0" / "1".
+//     A failed radio open raises no hand-over question while it is on. NO_CHANGE: the hold is that already.
+//   UNATTENDED_SELECT (SETTINGS, radio-scoped as SELECT_SOURCE is): SELECT_SOURCE made by a program and not by a person - vehicle mode's receive watchdog. text: the
+//     source id; ival[0]: the try's number, from 1 (below 1 is OUT_OF_RANGE). It answers as SELECT_SOURCE does. A failed open raises no hand-over question, and from the
+//     second try of a series it is counted and not reported again (the first try's report is the incident's).
+#define FOXAPP_OP_RECEIVE_ONLY           0x8B40u /* ival[0]: 0/1 */
+#define FOXAPP_OP_UNATTENDED_SELECT      0x8B41u /* text: a source id; ival[0]: the try, from 1 */
 // FOXAPP_OP_SOUND_CARD_FORM's ival[1], the FIELD MASK (API 0.3 8.10): which fields the command carries. 0 (and
 // ALL) is the whole form. With a mask, the fields not named keep the engine's own values.
 #define FOXAPP_SOUND_CARD_FIELD_DEVICE   1  /* text: device and host API */

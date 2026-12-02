@@ -72,6 +72,9 @@ list(APPEND foxsdr_slint_sources s4_logic.cpp s4_publish.cpp)
 list(APPEND foxsdr_slint_sources s5_logic.cpp s5_rows.cpp s5_publish.cpp s5b_logic.cpp s5b_rows.cpp)
 # SCREEN LANE S3 (docs/multi-radio-records/screen-s3-recplay.md): recording and playback controls (lanes3_logic: pure; lanes3_publish: the LaneS3 global)
 list(APPEND foxsdr_slint_sources lanes3_logic.cpp lanes3_publish.cpp)
+# VEHICLE MODE (CV1c): the rules (vehicle_logic: pure), the engine's side of it (vehicle_drive: the C table alone), the screen (vehicle_publish: the VehicleModel global,
+# ui/vehicle.slint) and the "start with Windows" entry (vehicle_win)
+list(APPEND foxsdr_slint_sources vehicle_logic.cpp vehicle_drive.cpp vehicle_publish.cpp vehicle_win.cpp)
 # LANE X (docs/multi-radio-records/lane-x.md): the in-window help (lanex_help: the topics and the search, pure), the DSP speed test (lanex_bench: the job, pure), lanex_publish: the LaneX global; ui/lane_x.slint
 # THE FIRST-LAUNCH TOUR (LANE UI, prep/TOUR-DESIGN-2026-11-24.md): tour_logic (the rules, pure), tour_publish (the Tour global); ui/tour.slint, ui/tour_anchor.slint
 list(APPEND foxsdr_slint_sources tour_logic.cpp tour_publish.cpp)
@@ -119,6 +122,7 @@ target_include_directories(foxsdr-slint PRIVATE
     "${CMAKE_SOURCE_DIR}/third_party/foxsdr_api"
     "${CMAKE_SOURCE_DIR}/third_party/glfw/deps"     # stb_image_write for the screenshot key
     "${CMAKE_SOURCE_DIR}/third_party/imgui")        # HEADER ONLY: gui/scope_view.hpp (the radar scope's pure maths, docs 6.57) includes gui/aircraft_icons.hpp which includes imgui.h; nothing of ImGui is linked
+target_include_directories(foxsdr-slint SYSTEM PRIVATE "${CMAKE_SOURCE_DIR}/third_party/nlohmann_json/include")   # vehicle_logic.cpp reads vehicle.json
 # The CJK face probe (docs 6.62) is the classic window's own stb_truetype reader, which includes the vendored header by its bare name.
 set_source_files_properties("${CMAKE_SOURCE_DIR}/src/gui/font_probe.cpp" PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/third_party/imgui")
 # Fonts and icons are compiled INTO the executable (the SDK default would embed a path on this machine).

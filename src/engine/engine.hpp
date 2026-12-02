@@ -952,6 +952,11 @@ private:
     void abandonTransmitOpen();
     std::future<TransmitOpenResult> txOpenFuture_;
     bool txOpenPending_ = false;
+    // VEHICLE MODE'S RECEIVE-ONLY HOLD (FOXAPP_OP_RECEIVE_ONLY, CV1c). Engaging it ends every key; while true every way of keying is refused - the table's key and
+    // arming branches (fox_engine_api.cpp) and TX_OPEN - so the rules the key drive writes from can grant none. Never saved. The control pass's thread only.
+    bool receiveOnly_ = false;
+    // THE TRY NUMBER OF AN UNATTENDED SELECT BEING APPLIED (FOXAPP_OP_UNATTENDED_SELECT), 0 otherwise; the open it launches carries it (DeviceOpenResult).
+    int unattendedAttempt_ = 0;
     std::string txOpenArgs_;                              // the address the pending open was asked for
     std::shared_ptr<std::atomic<bool>> txOpenAbandon_;    // raised when the answer is no longer wanted
     // Abandoned opens whose worker has not ended yet (shared with their reapers). TX_OPEN is refused while any is outstanding. PUBLISHED: fact.transmit.opening says

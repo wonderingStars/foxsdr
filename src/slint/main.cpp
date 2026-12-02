@@ -84,6 +84,8 @@
 #include "bandplan_slint.hpp"
 #include "gui/ui_scale.hpp"
 #include "kit_publish.hpp"
+#include "vehicle_publish.hpp"   // vehicle mode (CV1c)
+#include "vehicle_win.hpp"
 #include "cjk_register.hpp"
 #include "patch_publish.hpp"
 #include "radio_view.hpp"
@@ -1309,6 +1311,7 @@ int main(int argc, char** argv) {
                 for (int m = 0; m < 8; ++m) { e.push_back(entry(MenuItemKind::Radio, 701 + m, modeName(demodOfIndex(m)), "", modeIndex(state.demodMode) == m)); }
                 break;
             case MenuKind::App:   // the top-level menu: About FoxSDR holds the AboutSlint widget the licence requires
+                e.push_back(entry(MenuItemKind::Item, 660, cascade::i18n::tr("Vehicle mode...")));   // CV1c
                 e.push_back(entry(MenuItemKind::Item, 601, "About FoxSDR..."));
                 e.push_back(entry(MenuItemKind::Item, 602, "Key bindings", "F7"));
                 e.push_back(entry(MenuItemKind::Item, 603, "Save a screenshot", "Ctrl W"));
@@ -1380,6 +1383,29 @@ int main(int argc, char** argv) {
         if (hint <= 0.0f) { hint = foxsdr::slintgaps::windowDpiScale(); }
         return scaleFollower.plan(choice, cur, workW, workH, kMinWindowW, kMinWindowH, hint);
     };
+    // VEHICLE MODE (CV1c, vehicle_publish.hpp). A bounded run keeps its "start with Windows" entry in memory: no test and no drive ever writes the registry.
+    std::unique_ptr<foxsdr::slintvehicle::Autostart> vehicleAutostart;
+    if (bounded.bounded()) { vehicleAutostart = std::make_unique<foxsdr::slintvehicle::MemoryAutostart>(); }
+    else { vehicleAutostart = foxsdr::slintvehicle::makeRunKeyAutostart(); }
+    bool vehicleWasMaximised = false;
+    foxsdr::slintvehicle::Env vehicleEnv;
+    vehicleEnv.api = api;
+    vehicleEnv.session = session;
+    vehicleEnv.kit = &kit;
+    vehicleEnv.configPath = configPath;
+    vehicleEnv.version = cascade::versionString();
+    vehicleEnv.exePath = foxsdr::slintvehicle::executablePath();
+    vehicleEnv.storeCopy = world.inPackage();
+    vehicleEnv.autostart = vehicleAutostart.get();
+    vehicleEnv.fullscreen = [&](bool on) {
+        windowUserTouched = true;   // the start-time fit lets go of the window
+        if (on) { vehicleWasMaximised = ui->window().is_maximized(); }
+        ui->window().set_fullscreen(on);
+        if (!on && vehicleWasMaximised) { ui->window().set_maximized(true); }
+    };
+    foxsdr::slintvehicle::Publisher vehicle(*ui, std::move(vehicleEnv));
+    vehicle.wire();
+    bool lookVehicleNight = false;
     foxsdr::slintlook::EdgeDrag edgeDrag;       // the drag of a window edge: the size from the press and the pointer's place (drive fixes 7; look_logic.hpp)
     bool edgeDragBySystem = false;              // this drag follows the system's pointer (gaps_win.hpp systemPointer), not the edge's own moves
     std::string lookTheme, lookStyle;
@@ -1389,17 +1415,19 @@ int main(int argc, char** argv) {
     const auto applyLook = [&] {
         const cascade::core::AppConfig& half = duties.interfaceHalf();
         const bool hcNow = wsMemory.saved().highContrast || winHc;
-        if (!lookStarted || half.uiTheme != lookTheme || half.tunerDisplayStyle != lookStyle || hcNow != lookHc) {
-            const bool themeMoved = !lookStarted || half.uiTheme != lookTheme || hcNow != lookHc;
+        const bool vehicleNight = vehicle.night();   // vehicle mode's red night colours go over every other choice while the mode is on
+        if (!lookStarted || half.uiTheme != lookTheme || half.tunerDisplayStyle != lookStyle || hcNow != lookHc || vehicleNight != lookVehicleNight) {
+            const bool themeMoved = !lookStarted || half.uiTheme != lookTheme || hcNow != lookHc || vehicleNight != lookVehicleNight;
+            lookVehicleNight = vehicleNight;
             lookHc = hcNow;
             lookStarted = true;
             lookTheme = half.uiTheme;
             lookStyle = half.tunerDisplayStyle;
             if (themeMoved) {
-                const foxsdr::slintlook::SkinId id = hcNow ? foxsdr::slintlook::SkinId::HighContrast : foxsdr::slintlook::skinOfTheme(half.uiTheme);
+                const foxsdr::slintlook::SkinId id = vehicleNight ? foxsdr::slintlook::SkinId::NightWatch : hcNow ? foxsdr::slintlook::SkinId::HighContrast : foxsdr::slintlook::skinOfTheme(half.uiTheme);
                 ui->global<Theme>().set_skin(skinValueOf(foxsdr::slintlook::skinName(id)));
                 skinNow = foxsdr::slintlook::skinName(id);
-                if (laneKp) { laneKp->restyle(); }   // lane K: the palette and the reduced effects go over the new base
+                if (laneKp && !vehicleNight) { laneKp->restyle(); }   // lane K: the palette and the reduced effects go over the new base (never over vehicle mode's red)
                 std::fprintf(stderr, "foxsdr-slint: look: theme '%s' is drawn in the %s skin\n", half.uiTheme.c_str(), foxsdr::slintlook::skinName(id));
             }
             const foxsdr::slintlook::CounterFace cf = foxsdr::slintlook::faceOfStyle(half.tunerDisplayStyle);
@@ -1781,6 +1809,7 @@ int main(int argc, char** argv) {
             case 404: ui->global<ToolsEvents>().invoke_markers_copy(); break;
             case 406: submit(op(FOXAPP_OP_MARKER_CLEAR)); break;
             case 601: ui->set_about_open(true); break;
+            case 660: vehicle.request(false); break;   // vehicle mode (CV1c): the notice first, where today's text has not been ticked
             case 602: bankIndex = 4; ui->set_bank_index(4); openSections[4].insert(5); break;
             case 603: ui->invoke_shortcut(ss("screenshot")); break;
             case 604: slint::quit_event_loop(); break;
@@ -2889,6 +2918,7 @@ int main(int argc, char** argv) {
     };
     ui->on_shortcut([&](slint::SharedString idS) {
         const std::string id(idS);
+        if (vehicle.shortcut(id)) { return; }   // vehicle mode: its own STOP / START, the sound keys; nothing else works what its screen covers
         if (id == "startStop") { FoxCommand c = op(FOXAPI_OP_RUN); c.ival[0] = (state.flags & FOXAPI_RX_RUNNING) ? 0 : 1; submit(c); }
         else if (id == "mute") { FoxCommand c = op(FOXAPI_OP_SET_MUTED); c.ival[0] = (state.flags & FOXAPI_RX_MUTED) ? 0 : 1; submit(c); }
         else if (id == "volumeUp") { setVolume(state.volume + 0.05); }
@@ -3870,6 +3900,9 @@ int main(int argc, char** argv) {
         // THE PLUGIN KIT'S DUTIES (plugin_kit.hpp): the directive, the poll, the pictures, the lists when they moved, the front end's facts,
         // the browser's tiles, the track-info lines, the plugin-use table, the events and the tickets - then its pages (kit_publish.cpp).
         kit.tick(state, listMoved, face == Face::Nixie ? "nixie" : face == Face::Drum ? "neon" : "plain");
+        // VEHICLE MODE: after the kit (its targets are this tick's). --vehicle is the "start with Windows" start: asked for once the window is up and ticking.
+        if (boot.vehicle && tickNo == 3) { vehicle.request(true); }
+        vehicle.tick(state, monoSeconds());
         extendBank.publish(state);   // before the kit's pages: the store page of kind 9 is built from the model this hands over
         for (const FoxCommandResult& r2 : kit.takeUnclaimedResults()) { refusalPopup.onAnswer(r2); patchBank.onAnswer(r2); transmitBank.onAnswer(r2); deckOnAnswer(r2); if (laneLp) { laneLp->onAnswer(r2); } if (laneMp) { laneMp->onAnswer(r2); } if (laneS1p) { laneS1p->onAnswer(r2); } if (laneS2p) { laneS2p->onAnswer(r2); } if (s4p) { s4p->onAnswer(r2); } if (s5p) { s5p->onAnswer(r2); } if (laneS3p) { laneS3p->onAnswer(r2); } }   // an answer the kit's own poll took first: the draft waits for it
         patchBank.publish(state);    // before the kit's pages too: the Patch presets page of kind 10 is built from the model this hands over

@@ -2168,13 +2168,15 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
         // fails for another reason is a new fact and is reported at once; the tries between are counted in `attempt` and shown by the journal, not sent.
         // A NETWORK SERVER'S SERIES NEVER REPORTS AGAIN: its start-up restore filed the one failure of the incident, and a series that
         // ends in giving up is the same incident (2026-11-23 review: reports per incident were 2 where they had been 1).
-        const bool midSeries = retryBusyAgain && (r.kind == "rtltcp" || rx().savedRadioRetryAttempts_ < 4);
+        // AN UNATTENDED SERIES (vehicle mode's watchdog, which never gives up) reports its first failure; the tries after it are counted, not sent.
+        const bool midSeries = (retryBusyAgain && (r.kind == "rtltcp" || rx().savedRadioRetryAttempts_ < 4)) || r.unattendedAttempt > 1;
         reportFailedOpen(r.kind, r.args, why,
                          r.recovery ? cascade::core::radioreport::Trigger::AutoReopen
                                     : (r.savedRadioRetry ? cascade::core::radioreport::Trigger::SavedRetry : cascade::core::radioreport::Trigger::UserPick),
                          /*superseded=*/false, r.requestRateHz, r.openMs, midSeries);
         // FIELD FIX A2: a radio the USER picked (not a try of the retry series, not the automatic reopen) that is busy: is the holder another FoxSDR window? (once per failed open)
-        if (whyReason == cascade::core::health::RadioReason::Busy && !r.savedRadioRetry && !r.recovery) { offerHandoff(r.kind, r.args, r.requestRateHz, r.row); }
+        // (nor for a program's own try, nor at all in vehicle mode: that screen asks nothing)
+        if (whyReason == cascade::core::health::RadioReason::Busy && !r.savedRadioRetry && !r.recovery && r.unattendedAttempt == 0 && !receiveOnly_) { offerHandoff(r.kind, r.args, r.requestRateHz, r.row); }
         if (r.recovery) { journalRecovery(r.kind, r.args, "gave-up", "reopen", why, r.openMs); }
         if (r.recovery) {
             // THE ONE AUTOMATIC REOPEN DID NOT TAKE. The dead radio was
@@ -2414,6 +2416,7 @@ void Engine::launchDeviceOpen(DeviceOpenResult r, const std::string& busyLabel) 
     }
     rx().pendingClosedRadio_ = r.closedRadio;
     rx().pendingClosedLabel_ = r.closedLabel;
+    if (unattendedAttempt_ > 0) { r.unattendedAttempt = unattendedAttempt_; }
     // THE OPEN BEGINS (the journal): written to disk BEFORE the driver is called, so an open that hangs or takes the process down leaves a start and no
     // result. An automatic reopen after a driver fault is a recovery that starts, not a new open.
     if (r.recovery) {
@@ -7429,7 +7432,7 @@ bool Engine::selectSourceById(const std::string& id) {
     rx().sourceError_ = "no scanned device matches those arguments; rescan and try again";
     // THE RADIO IS GONE SINCE THE LAST SCAN (unplugged, or never listed): an open that did not happen, filed like one that failed
     reportFailedOpen(kind, args, "the radio is not listed by the last scan: it may have been unplugged since", cascade::core::radioreport::Trigger::UserPick, /*superseded=*/false,
-                     0.0, -1);
+                     0.0, -1, /*seriesRetry=*/unattendedAttempt_ > 1);   // (vehicle mode's watchdog asking again and again: one report, the rest counted)
     return false;
 }
 
@@ -10338,8 +10341,40 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             patchAllOff();
             return res;
 
+        // --- vehicle mode (CV1c): receive only, and the watchdog's own reopen ------------------------
+        case FOXAPP_OP_RECEIVE_ONLY: {
+            if (c.ival[0] != 0 && c.ival[0] != 1) { return refuse(FOXAPI_OUT_OF_RANGE, "receive only is 0 off or 1 on"); }
+            const bool hold = c.ival[0] == 1;
+            res.applied[0] = hold ? 1.0 : 0.0;
+            if (hold == receiveOnly_) { return refuse(FOXAPI_NO_CHANGE, "receive only is that already"); }
+            receiveOnly_ = hold;
+            if (hold) {
+                // EVERY KEY UP NOW: the rules end theirs and the plugin's window closes (endKeyFromEngine), and the transmitter's own levels are dropped here as well,
+                // so nothing waits for the end of the pass.
+                api_->endKeyFromEngine("the engine is held to receive only");
+                transmitter_.setLatched(false);
+                transmitter_.setPttHeld(false);
+                transmitter_.setPluginKey(false);
+                transmitter_.releaseRemote("the engine is held to receive only");
+            }
+            return res;
+        }
+        case FOXAPP_OP_UNATTENDED_SELECT: {
+            if (c.ival[0] < 1) { return refuse(FOXAPI_OUT_OF_RANGE, "the try is numbered from 1"); }
+            // SELECT_SOURCE, with its refusals and its answer, marked so that the open it launches asks nobody anything.
+            FoxCommand select = c;
+            select.op = FOXAPI_OP_SELECT_SOURCE;
+            select.ival[0] = 0;
+            unattendedAttempt_ = static_cast<int>(std::min<std::int64_t>(c.ival[0], 1000000));
+            FoxCommandResult done = applyCommand(select, longText);
+            unattendedAttempt_ = 0;
+            done.op = c.op;
+            return done;
+        }
+
         // --- the transmitter (the local key is not a command in stage 1) --------------
         case FOXAPI_OP_TX_OPEN:
+            if (receiveOnly_) { return refuse(FOXAPI_DENIED, "held to receive only: nothing may key"); }
             // AN ADDRESS OR NOTHING (round 3 fix): an empty id used to keep
             // whatever transmitArgs_ held and open THAT, so clearing the
             // Transmit box and pressing Open opened the previous board - one

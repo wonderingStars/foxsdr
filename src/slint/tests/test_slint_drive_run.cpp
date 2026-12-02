@@ -141,6 +141,7 @@ struct Header {
     std::string patchdoc;     // patchdoc=<file>: a patch document (core/patch_io.hpp) the PATCH page restores in place of the profile's saved patch (FOXSDR_SLINT_PATCH_DOC, a bounded run's seam); relative = under tests/drive/fixtures (docs/multi-radio-records/patch-faces.md)
     std::vector<std::string> rootFiles;  // rootfile=<name>:<fixture>: the same, into the profile folder itself (beside config.json)
     std::vector<std::string> appFiles;   // appfile=<name>:<fixture>: the fixture is copied to <profile>/appdata/foxsdr/<name> before the run (window gaps: markers.json, a bookmarks file, a team-message answer)
+    std::string args;         // args=<argument>: handed to the window after --frames
     std::string restart;      // restart=<file under tests/drive/restart>: after the run the SAME scratch profile (the settings file the first run wrote, the engine's own saved radios) is started again with this script (docs/multi-radio-records/screen-s6.md: "quit, start again")
     std::map<std::string, std::string> env;
 };
@@ -205,6 +206,7 @@ Header parseHeader(const std::string& script) {
             else if (key == "radios") { h.userRadios = (value == "user"); }   // the user's SoapySDR modules (docs 6.51: a hardware run)
             else if (key == "updatecheck") { h.updateCheck = (value == "on"); }   // the Updates tick on (docs 6.63: the kill switch's notice)
             else if (key == "restart") { h.restart = value; }
+            else if (key == "args") { h.args = value; }                       // one more argument for the window ("--vehicle": the start-with-Windows start, CV1c)
             else if (key == "patchdoc") { h.patchdoc = value; }
             else if (key == "rootfile") { h.rootFiles.push_back(value); }
             else if (key == "appfile") { h.appFiles.push_back(value); }              // a seeded file of the profile (window gaps)
@@ -628,7 +630,7 @@ int main(int argc, char** argv) {
     // The window under test; FOXSDR_DRIVE_EXE names another build of it for this run (docs 6.62: the clip sweep runs the probe build, whose Text elements report an overflow).
     std::string exe = FOXSDR_SLINT_EXE;
     if (const char* other = std::getenv("FOXSDR_DRIVE_EXE"); other != nullptr && *other != '\0') { exe = other; }
-    const Run r = run("\"" + exe + "\" --frames " + std::to_string(h.frames) + " 2>&1");
+    const Run r = run("\"" + exe + "\" --frames " + std::to_string(h.frames) + (h.args.empty() ? std::string() : " " + h.args) + " 2>&1");
     const std::string ticks = std::to_string(h.frames) + " of " + std::to_string(h.frames) + " ticks, exit 0";
     const bool finished = r.out.find(ticks) != std::string::npos;
     std::string summary;
@@ -693,7 +695,7 @@ int main(int argc, char** argv) {
             CHECK(false);
             return testSummary("test_slint_drive_run");
         }
-        const Run r2 = run("\"" + exe + "\" --frames " + std::to_string(h2.frames) + " 2>&1");
+        const Run r2 = run("\"" + exe + "\" --frames " + std::to_string(h2.frames) + (h2.args.empty() ? std::string() : " " + h2.args) + " 2>&1");
         checkNothingRealWasOpened(r2.out, {});   // the log folder is read once, below, for both starts
         const bool finished2 = r2.out.find(std::to_string(h2.frames) + " of " + std::to_string(h2.frames) + " ticks, exit 0") != std::string::npos;
         std::string summary2;

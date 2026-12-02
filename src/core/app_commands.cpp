@@ -296,6 +296,8 @@ constexpr OpEntry kOps[] = {
     {FOXAPP_OP_ADIF_EXPORT, "APP_ADIF_EXPORT", true},
     {FOXAPP_OP_PLUGIN_OPEN_CONFIRM, "APP_PLUGIN_OPEN_CONFIRM", true},
     // wire-c end
+    {FOXAPP_OP_RECEIVE_ONLY, "APP_RECEIVE_ONLY", true},             // vehicle mode (CV1c)
+    {FOXAPP_OP_UNATTENDED_SELECT, "APP_UNATTENDED_SELECT", true},
 };
 
 constexpr std::size_t kOpCount = sizeof(kOps) / sizeof(kOps[0]);

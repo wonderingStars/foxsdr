@@ -389,10 +389,16 @@ foreach(src ${CASCADE_TESTS})
         target_sources(${name} PRIVATE "${CMAKE_SOURCE_DIR}/src/slint/s5_logic.cpp" "${CMAKE_SOURCE_DIR}/src/slint/s5_rows.cpp" "${CMAKE_SOURCE_DIR}/src/slint/s5b_logic.cpp" "${CMAKE_SOURCE_DIR}/src/slint/s5b_rows.cpp" "${CMAKE_SOURCE_DIR}/src/slint/lanel_logic.cpp" "${CMAKE_SOURCE_DIR}/src/slint/lanek_logic.cpp")
         target_include_directories(${name} PRIVATE "${CMAKE_SOURCE_DIR}/src/slint")
     endif()
+    # VEHICLE MODE (CV1c): the window's driver of the mode (src/slint/vehicle_drive.cpp and the rules it stands on; no Slint) against the real engine.
+    if(name STREQUAL "test_vehicle_watchdog")
+        target_sources(${name} PRIVATE "${CMAKE_SOURCE_DIR}/src/slint/vehicle_drive.cpp" "${CMAKE_SOURCE_DIR}/src/slint/vehicle_logic.cpp")
+        target_include_directories(${name} PRIVATE "${CMAKE_SOURCE_DIR}/src/slint")
+        target_include_directories(${name} SYSTEM PRIVATE "${CMAKE_SOURCE_DIR}/third_party/nlohmann_json/include")
+    endif()
     # The engine-API conformance ports (engine-stage4.md) use the reference
     # tests' own harness (check.hpp, engine_client.hpp), vendored beside the
     # mock engine they were written against.
-    if(name MATCHES "^test_engine_api_")
+    if(name MATCHES "^test_engine_api_" OR name STREQUAL "test_vehicle_watchdog")
         target_include_directories(${name} PRIVATE
             "${CMAKE_SOURCE_DIR}/third_party/foxsdr_api/reference/tests")
     endif()

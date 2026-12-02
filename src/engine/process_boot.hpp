@@ -93,6 +93,9 @@ struct BootResult {
     // (Windows; a bounded run's FOXSDR_TEST_SAFE_KEY=1 stands in for the key). Every plugin is refused for this run and the crash-loop records are neither
     // read as news nor changed: the manual escape hatch for when the breaker itself is the question.
     bool safePlugins = false;
+    // --vehicle (Host only; CV1c): this start is the "start with Windows" one: the window enters vehicle mode at its first tick (the notice is asked first when today's
+    // text has not been accepted). The ImGui window accepts the flag and has no vehicle mode.
+    bool vehicle = false;
     bool mayWrite = false;         // this run may put diagnostics on disk (a real session)
 
     // --- boot's own bookkeeping, public so a test can read what boot decided ---
