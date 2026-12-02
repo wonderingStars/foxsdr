@@ -196,6 +196,33 @@ int main() {
     }
 
 #if defined(_WIN32)
+    // ---- (review core-1 finding 6) A NAME IN THE FOLDER THAT CANNOT BE READ AS TEXT must not throw out of the listing, and so out of load() at start-up ----
+    // (a file name with a lone surrogate is legal on Windows; path::string() throws on it)
+    {
+        const fs::path oddDir = root / "oddname";
+        fs::create_directories(oddDir, ec);
+        const std::string op = (oddDir / "config.json").string();
+        AppConfig a;
+        a.volume = 0.125f;
+        writeAll(ConfigStore::backupName(op, 1700000000), ConfigStore::serialize(a));
+        std::wstring odd = (oddDir / "config.json.").wstring();
+        odd.push_back(static_cast<wchar_t>(0xD800));   // a lone high surrogate: not valid UTF-16, so not convertible
+        HANDLE h = CreateFileW(odd.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        CHECK(h != INVALID_HANDLE_VALUE);
+        if (h != INVALID_HANDLE_VALUE) { CloseHandle(h); }
+        bool threw = false;
+        std::vector<std::string> have;
+        try { have = ConfigStore::backupsOf(op); } catch (...) { threw = true; }
+        CHECK(!threw);
+        CHECK(have.size() == 1);   // the real copy is still listed
+        threw = false;
+        AppConfig out;
+        try { CHECK(ConfigStore::load(op, out, err)); } catch (...) { threw = true; }
+        CHECK(!threw);
+        CHECK(out.volume == 0.125f);   // and a recovery still finds it
+        DeleteFileW(odd.c_str());
+    }
+
     // ---- a locked target: the save fails as before, the file is byte-intact, no copy appears ----
     {
         const fs::path lockDir = root / "locked";
