@@ -161,17 +161,20 @@ bool RadioOpLane::submit(Op op, std::chrono::milliseconds inlineBudget) {
     op.undoContext = op.context;
     poll();
     if (running_ != nullptr) {
-        for (Op& q : queue_) {
-            if (q.key == op.key) {
+        for (auto it = queue_.begin(); it != queue_.end(); ++it) {
+            if (it->key == op.key) {
                 // The newest value wins; what to go back to is still what the
                 // radio had before the first of them.
-                std::function<void()> undo = std::move(q.undo);
-                std::function<void()> undone = std::move(q.undone);
-                const radioreport::CallerContext undoContext = q.undoContext;
-                q = std::move(op);
-                if (undo || undone) { q.undoContext = undoContext; }
-                if (undo) { q.undo = std::move(undo); }
-                if (undone) { q.undone = std::move(undone); }
+                std::function<void()> undo = std::move(it->undo);
+                std::function<void()> undone = std::move(it->undone);
+                const radioreport::CallerContext undoContext = it->undoContext;
+                // AND IT TAKES THE NEWEST PLACE, not the older change's (review of 0.99.118, drivers finding 5): "gain 10, automatic gain on, gain 20" sent while a call
+                // is in flight must end on the gain, the last thing the user did, not on the automatic gain that was queued between the two.
+                queue_.erase(it);
+                if (undo || undone) { op.undoContext = undoContext; }
+                if (undo) { op.undo = std::move(undo); }
+                if (undone) { op.undone = std::move(undone); }
+                queue_.push_back(std::move(op));
                 return false;
             }
         }

@@ -362,6 +362,42 @@ void testALateAnswerBetweenTwoPasses() {
     }
 }
 
+// R1 (review of 0.99.118, drivers finding 5): COALESCING KEEPS THE ORDER THE USER MADE THE CHANGES IN. A change queued behind a call in flight replaced an older queued
+// change with its key, but took the OLDER one's place in the queue: "gain 10, automatic gain on, gain 20" sent while a call was in flight ran gain 20, then automatic gain
+// on, and ended on automatic gain although the last thing the user did was set a gain. The newest value now goes to the back.
+void testCoalescingKeepsTheOrderOfTheChanges() {
+    std::printf("  coalescing: the newest value takes the newest place in the queue\n");
+    auto d = std::make_shared<Driver>();
+    Screen s;
+    std::mutex m;
+    std::vector<std::string> order;
+    const auto named = [&](const std::string& key, const std::string& what) {
+        RadioOpLane::Op op;
+        op.key = key;
+        op.what = what;
+        op.work = [&m, &order, what] {
+            std::lock_guard<std::mutex> lk(m);
+            order.push_back(what);
+            return true;
+        };
+        return op;
+    };
+    d->open = false;
+    RadioOpLane lane;
+    RadioOpLane::Op first = gainOp(d, s, 5, Ms(3000), "tune");  // in flight, held at the gate
+    CHECK(!lane.submit(std::move(first), Ms(1)));
+    CHECK(!lane.submit(named("gain", "gain 10")));
+    CHECK(!lane.submit(named("agc", "agc on")));
+    CHECK(!lane.submit(named("gain", "gain 20")));
+    CHECK(lane.queued() == 2);  // (the two gains are one)
+    openGate(*d, 1);
+    CHECK(drain(lane));
+    std::string seq;
+    for (const std::string& o : order) { seq += "[" + o + "]"; }
+    std::printf("    the radio was sent: %s\n", seq.c_str());
+    CHECK(seq == "[agc on][gain 20]");
+}
+
 void testTwoSlowRadiosEachHaveTheirOwnBanner() {
     std::printf("  two radios slow at once\n");
     auto a = std::make_shared<Driver>();
@@ -883,6 +919,7 @@ int main() {
     testABannerReturnsIfNewWorkWaitsBehindACancelledCall();
     testTheDriversOwnLateAnswer();
     testALateAnswerBetweenTwoPasses();
+    testCoalescingKeepsTheOrderOfTheChanges();
     testTwoSlowRadiosEachHaveTheirOwnBanner();
     testAbandonKeepsTheRadioAliveUntilTheCallReturns();
     testRestartAndAReportForAnAbandonedCall();
