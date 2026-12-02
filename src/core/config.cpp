@@ -2593,7 +2593,38 @@ std::string ConfigStore::backupBeforeReplace(const fs::path& target, const std::
     }
     // A COPY, NOT A RENAME (0.99.118): the live file stays under its name until the one rename that replaces it. The copy is made under a part
     // name and renamed, so there is never a half-written one.
-    const std::string copy = backupName(target.string(), std::time(nullptr));
+    std::string copy = backupName(target.string(), std::time(nullptr));
+    // THE NAMES CARRY LOCAL TIME AND ARE WHAT ORDERS THE COPIES (review core-1 finding 4): after the clock or the time zone moved back, a copy named from "now"
+    // would sort older than copies that already exist - pruned first, and passed over by a recovery that wants the newest. A copy made now is never named
+    // earlier than the newest one there is: it takes the second after it.
+    try {
+        const std::vector<std::string> have = backupsOf(target.string());
+        if (!have.empty() && have.back() > copy) {
+            const std::string& newest = have.back();
+            const std::string stem = newest.substr(0, newest.size() - 4 - 15);
+            std::tm t{};
+            const std::string s = newest.substr(newest.size() - 4 - 15, 15);   // "YYYYMMDD-HHMMSS"
+            t.tm_year = std::atoi(s.substr(0, 4).c_str()) - 1900;
+            t.tm_mon = std::atoi(s.substr(4, 2).c_str()) - 1;
+            t.tm_mday = std::atoi(s.substr(6, 2).c_str());
+            t.tm_hour = std::atoi(s.substr(9, 2).c_str());
+            t.tm_min = std::atoi(s.substr(11, 2).c_str());
+            t.tm_sec = std::atoi(s.substr(13, 2).c_str());
+            // plain calendar arithmetic on the digits (as if they were UTC): no zone is consulted, so no zone change can reorder them
+#ifdef _WIN32
+            std::time_t next = _mkgmtime(&t) + 1;
+            std::tm u{};
+            gmtime_s(&u, &next);
+#else
+            std::time_t next = timegm(&t) + 1;
+            std::tm u{};
+            gmtime_r(&next, &u);
+#endif
+            char stamp[32];
+            std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &u);
+            copy = stem + stamp + ".bak";
+        }
+    } catch (...) {}
     if (!copyWhole(target, fs::path(copy), ec)) { return std::string(); }
     return copy;
 }

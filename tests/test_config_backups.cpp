@@ -154,6 +154,47 @@ int main() {
         CHECK(readAll(root / "config.json.old.bak") == "a user's own copy");
     }
 
+    // ---- (review core-1 finding 4) THE CLOCK, OR THE TIME ZONE, WENT BACK: the names carry local time, and a copy made now must still be the newest ----
+    // (recovery and pruning both go by the name: a copy named from an earlier hour than the newest existing one would be pruned first and passed over
+    // by a recovery, which would bring back an OLDER file than the one the person had)
+    {
+        const fs::path clockDir = root / "clockback";
+        fs::create_directories(clockDir, ec);
+        const std::string cp = (clockDir / "config.json").string();
+        AppConfig a;
+        a.volume = 0.25f;
+        CHECK(ConfigStore::save(cp, a, err));   // the first write makes no copy
+        AppConfig future;
+        future.volume = 0.9f;
+        writeAll(clockDir / "config.json.20991231-235958.bak", ConfigStore::serialize(future));   // a copy stamped later than any save now
+        AppConfig b;
+        b.volume = 0.5f;
+        CHECK(ConfigStore::save(cp, b, err));   // copies a
+        auto have = ConfigStore::backupsOf(cp);
+        CHECK(have.size() == 2);
+        if (have.size() == 2) {
+            AppConfig got;
+            CHECK(ConfigStore::load(have.back(), got, err));
+            CHECK(got.volume == 0.25f);   // the newest listed is the copy just made
+            CHECK(fs::path(have.back()).filename().string() == "config.json.20991231-235959.bak");
+        }
+        AppConfig c;
+        c.volume = 0.75f;
+        CHECK(ConfigStore::save(cp, c, err));   // copies b, in the same second: still newest
+        have = ConfigStore::backupsOf(cp);
+        CHECK(have.size() == 3);
+        if (!have.empty()) {
+            AppConfig got;
+            CHECK(ConfigStore::load(have.back(), got, err));
+            CHECK(got.volume == 0.5f);
+        }
+        // the file is deleted: the recovery brings back what was last saved before the live file, not the stale "future" copy's content
+        fs::remove(cp, ec);
+        AppConfig recovered;
+        CHECK(ConfigStore::load(cp, recovered, err));
+        CHECK(recovered.volume == 0.5f);
+    }
+
 #if defined(_WIN32)
     // ---- a locked target: the save fails as before, the file is byte-intact, no copy appears ----
     {
