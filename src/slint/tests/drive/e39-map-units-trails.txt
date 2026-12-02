@@ -3,6 +3,7 @@
 # rings follow SYSTEM > Display / the map's Units key (Imperial here), and the trail style has a third choice, Altitude ribbon (mapTrailStyle 2), that colours each aircraft's trail by the altitude it had there;
 # the parked aircraft have a marker and no trail, so a trail is drawn for every aircraft that has moved (state kit.paths).
 120 state kit.plugins == 1
++5 click "START"
 +60 state decodersRunning >= 1
 +300 state kit.tracks >= 8
 state kit.paths >= 6
