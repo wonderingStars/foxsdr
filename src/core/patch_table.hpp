@@ -197,9 +197,14 @@ namespace table_detail {
 
 inline char lowerAscii(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
 // -1, 0, 1: capital letters do not matter; two runs of digits are compared as numbers, so address 9 comes before address 10.
+// ONE ORDERING (review R3, core-1 7): a cell of only digits comes BEFORE any cell that is not, and each kind is ordered within itself (numbers as numbers, text as text). Comparing
+// numbers only when BOTH cells were digits made "9" < "10" (numbers), "10" < "1a" (text) and "1a" < "9" (text) a cycle, which std::stable_sort must not be given (rows out of
+// order, and an assertion in a debug build).
 inline int compareText(std::string_view a, std::string_view b) {
-    const bool numbers = !a.empty() && !b.empty() && digitsAtFront(a) == a.size() && digitsAtFront(b) == b.size();
-    if (numbers) {
+    const bool aNumber = !a.empty() && digitsAtFront(a) == a.size();
+    const bool bNumber = !b.empty() && digitsAtFront(b) == b.size();
+    if (aNumber != bNumber) { return aNumber ? -1 : 1; }
+    if (aNumber) {
         while (a.size() > 1 && a[0] == '0') { a.remove_prefix(1); }
         while (b.size() > 1 && b[0] == '0') { b.remove_prefix(1); }
         if (a.size() != b.size()) { return a.size() < b.size() ? -1 : 1; }

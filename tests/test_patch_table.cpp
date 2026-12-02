@@ -8,6 +8,7 @@
 //   R6  PAUSE holds the table still, counts what waits, and RESUME loses nothing
 //   R7  at most kTableMaxRows rows are held, waiting ones included: the oldest goes and is counted
 //   R8  a line the engine served as several rows is put together as the decoder wrote it
+//   R9  (review R3, core-1 7) digit-only cells mixed with text sort as one consistent order: numbers first, as numbers, then the text
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/patch_table.hpp"
@@ -312,6 +313,36 @@ void rejoin() {
     roundTrip(utf);                                                 // never inside a character
 }
 
+void mixedCellsAreOneOrder() {
+    // R9. "9" < "10" as numbers, "10" < "1a" as text and "1a" < "9" as text is a cycle: the sort was not an ordering.
+    using cascade::core::patch::table_detail::compareText;
+    CHECK(compareText("9", "10") < 0);
+    CHECK(compareText("10", "1a") < 0);
+    CHECK(compareText("9", "1a") < 0);    // RED today: "1a" < "9" (text), which closes the cycle 9 < 10 < 1a < 9
+    CHECK(compareText("1a", "9") > 0);
+    CHECK(compareText("b", "2") > 0);     // text after digits
+    CHECK(compareText("2", "b") < 0);
+    CHECK(compareText("007", "7") == 0);
+    CHECK(compareText("ab", "AB") == 0);
+    // transitivity over every triple of a mixed set (a strict weak ordering, which std::stable_sort needs)
+    const char* cells[] = {"9", "10", "1a", "b", "2", "A1", "100", "1", "a", "11b"};
+    for (const char* x : cells) {
+        for (const char* y : cells) {
+            CHECK(compareText(x, y) == -compareText(y, x));
+            for (const char* z : cells) {
+                if (compareText(x, y) < 0 && compareText(y, z) < 0) { CHECK(compareText(x, z) < 0); }
+            }
+        }
+    }
+    // and through the table: ascending, then turned round
+    TableData t;
+    for (const char* c : {"10", "1a", "9", "b", "2"}) { add(t, "x", c, 1); }
+    t.pressHeading(TableColumn::Message);
+    CHECK(shown(t) == "2|9|10|1a|b");
+    t.pressHeading(TableColumn::Message);
+    CHECK(shown(t) == "b|1a|10|9|2");
+}
+
 }  // namespace
 
 int main() {
@@ -324,5 +355,6 @@ int main() {
     capped();
     selecting();
     rejoin();
+    mixedCellsAreOneOrder();
     return testSummary("test_patch_table");
 }
