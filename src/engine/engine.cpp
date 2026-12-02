@@ -2417,6 +2417,7 @@ void Engine::launchDeviceOpen(DeviceOpenResult r, const std::string& busyLabel) 
     }
     rx().pendingClosedRadio_ = r.closedRadio;
     rx().pendingClosedLabel_ = r.closedLabel;
+    rx().pendingKeepCenterHz_ = r.keepCenterHz;
     if (unattendedAttempt_ > 0) { r.unattendedAttempt = unattendedAttempt_; }
     // THE OPEN BEGINS (the journal): written to disk BEFORE the driver is called, so an open that hangs or takes the process down leaves a start and no
     // result. An automatic reopen after a driver fault is a recovery that starts, not a new open.

@@ -215,6 +215,7 @@ struct Receiver {
     // still pending carries the radio the user had before both: a failed second open must still remember it for the exit save (0.99.36).
     cascade::gui::RememberedSource pendingClosedRadio_;
     std::string pendingClosedLabel_;
+    std::optional<double> pendingKeepCenterHz_;   // the air frequency the PENDING open carries across (DeviceOpenResult::keepCenterHz): what a cancel of it reopens the radio before it on
     bool deviceOpenPending_ = false;
     bool pendingOpenIsNetwork_ = false;               // the pending open is an rtl_tcp server's (it listens for the cancel flag)
     std::shared_ptr<std::atomic<bool>> openCancel_;   // the pending open's cancel flag (see DeviceOpenResult::openCancel)

@@ -1146,7 +1146,8 @@ private:
     static std::chrono::milliseconds slowOpenLimit();
     void beginSlowOpenClock(const std::string& kind);
     void fileSlowReport(const std::string& driverKey, const std::string& what, long long waitedMs, cascade::core::RadioOpLane::Choice choice);
-    void reopenRemembered(const cascade::gui::RememberedSource& m, const std::string& label);
+    // `keepCenterHz`: the air frequency to come back on, read BEFORE the radio was closed (after it the generator is what answers).
+    void reopenRemembered(const cascade::gui::RememberedSource& m, const std::string& label, std::optional<double> keepCenterHz);
     // Compares what applyRetuneNow asked for against what the source actually
     // landed on (SoapySDR devices coerce; the generator and IQ file never
     // do) and, past kTuneMismatchToleranceHz, sets tuneMismatchNote_ (shown

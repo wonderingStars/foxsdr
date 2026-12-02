@@ -72,6 +72,7 @@ std::atomic<src::SdrPlaySource*> g_source{nullptr};  // the engine's latest, for
 std::atomic<int> g_made{0};  // SDRplay sources constructed (a pointer cannot tell a new one: it may be built where the old one was)
 
 std::atomic<int> g_sdrOpenDelayMs{0};  // how long the next SDRplay open takes on its worker
+std::atomic<bool> g_sdrOpenFails{false};  // R1 (engine finding 6): the next SDRplay open is refused
 constexpr int kSwapHoldMs = 400;       // how long a call is held when a case switches radios while it is out
 
 // The gain writes the SDRplay driver was asked for: those it took (or sent and is still waiting on the service for) and those it refused.
@@ -82,6 +83,7 @@ class SlowOpenSdrPlay final : public src::SdrPlaySource {
 public:
     bool open(const std::string& args) override {
         if (const int delay = g_sdrOpenDelayMs.load(); delay > 0) { std::this_thread::sleep_for(Ms(delay)); }
+        if (g_sdrOpenFails.load()) { return false; }
         return src::SdrPlaySource::open(args);
     }
     bool setGainDb(const std::string& name, double db) override {
@@ -283,6 +285,7 @@ struct AppWindowTestAccess {
     static bool banner(AppWindow& a, int radio, Slow& out) {
         return passseam::read<bool>(eng(a), [&] { return eng(a).slowRadioOf(static_cast<std::size_t>(radio - 1), out); });
     }
+    static std::string restoreKeepKind(AppWindow& a) { return passseam::read<std::string>(eng(a), [&] { return eng(a).rx().restoreKeep_.kind; }); }
     static bool laneBusy(AppWindow& a) { return passseam::read<bool>(eng(a), [&] { return eng(a).rx().radioOps_.busy(); }); }
     static bool laneBusySlot(AppWindow& a, int radio) {
         return passseam::read<bool>(eng(a), [&] {
@@ -516,6 +519,9 @@ void sdrPlayCases(AppWindow& app, fakesdrplay::FakeSdrPlayApi& fake, const std::
     // --- restart the service: recorded, then the radio is opened again -----------------------------------------------------------------------------
     std::printf("  restart the service, then reopen\n");
     {
+        // (R1, engine finding 6: the radio is on 145 MHz when its service is restarted and comes back on it, not on the generator's frequency)
+        Access::retune(app, 145.0e6);
+        CHECK(settled(app, 10000));
         fake.delayUpdates(5000);
         const auto t0 = std::chrono::steady_clock::now();
         CHECK(Access::onePassMs(app, gainDrag(stage, 1, -33.0)) < 1000);
@@ -533,6 +539,7 @@ void sdrPlayCases(AppWindow& app, fakesdrplay::FakeSdrPlayApi& fake, const std::
         CHECK(reopened);
         CHECK(g_made.load() == madeBefore + 1);
         CHECK(Access::deviceArgs(app) == kArgs);
+        CHECK(std::fabs(Access::radioCentre(app) - 145.0e6) < 1.0);
     }
 }
 
@@ -797,6 +804,11 @@ void openCases(AppWindow& app) {
     Access::chooseGenerator(app);
     Access::choose(app, kArgs);  // the RSPduo is the radio open "before"
     CHECK(Access::waitOpen(app));
+    // R1 (review of 0.99.118, engine finding 6): the radio is on 145 MHz when the slow open of the other one is cancelled; it comes back on 145 MHz, not on the
+    // generator's frequency (the reopen read the carried centre after the radio had been closed).
+    Access::retune(app, 145.0e6);
+    CHECK(settled(app, 10000));
+    CHECK(std::fabs(Access::radioCentre(app) - 145.0e6) < 1.0);
     engine_api_test::fakeRadioOpenDelayMs().store(2500);
     t0 = std::chrono::steady_clock::now();
     Access::choose(app, engine_api_test::kFakeRadioArgs);
@@ -809,8 +821,27 @@ void openCases(AppWindow& app) {
     engine_api_test::fakeRadioOpenDelayMs().store(0);
     CHECK(Access::waitOpen(app));
     CHECK(Access::deviceArgs(app) == kArgs);
+    std::printf("    the radio came back on %.3f MHz\n", Access::radioCentre(app) / 1.0e6);
+    CHECK(std::fabs(Access::radioCentre(app) - 145.0e6) < 1.0);
     pumpFor(app, 3000);  // the abandoned open comes back and is closed
     CHECK(Access::deviceArgs(app) == kArgs);
+
+    // THE REOPEN FAILS: the radio that was open before is still the one remembered for the next start (the exit save must not name the generator).
+    std::printf("  a slow open cancelled and the radio before it will not reopen: it is still the one remembered\n");
+    engine_api_test::fakeRadioOpenDelayMs().store(2500);
+    t0 = std::chrono::steady_clock::now();
+    Access::choose(app, engine_api_test::kFakeRadioArgs);
+    CHECK(waitBanner(app, t0, 1500, s, at));
+    g_sdrOpenFails.store(true);
+    CHECK(choice(app, 1, FOXAPP_RADIO_SLOW_CANCEL, s.serial) == FOXAPI_OK);
+    engine_api_test::fakeRadioOpenDelayMs().store(0);
+    CHECK(pumpUntil(app, [&] { return !Access::opening(app); }, 10000));
+    CHECK(!Access::hasDevice(app, 1));
+    const std::string kept = Access::restoreKeepKind(app);
+    std::printf("    the radio remembered for the next start: \"%s\"\n", kept.c_str());
+    CHECK(kept == "sdrplay");
+    g_sdrOpenFails.store(false);
+    pumpFor(app, 3000);  // (the abandoned open comes back and is closed)
     Access::openLimit(0);
 }
 
