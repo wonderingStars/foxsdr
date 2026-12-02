@@ -11,6 +11,8 @@
 //
 //   E  a rejected settings file: nothing is sent, and the "off" written into the new file is marked as not the person's choice, until a click.
 //   F  the file gone and no dated copy readable: the same.
+//   H  (review core-1 finding 2) the way out when a saved value stops FoxSDR from starting: a file named start-fresh beside config.json sets the
+//      settings file and its dated copies aside, in a folder beside them, before anything is loaded; the start is then a first run.
 //   D  the real foxsdr-engine over such a profile writes the line naming what it found, and the line saying what it loaded, into its log.
 //
 // HERMETIC: every per-user folder is a scratch tree, the telemetry endpoint is a closed local port, volume 0. The real settings file is never named.
@@ -95,6 +97,7 @@ void testRecovered(const fs::path& work, bool usageOn) {
         CHECK(r.loaded);
         CHECK(!r.damaged);
         CHECK(!r.lastRunUnclean);   // nothing says how the last run ended: no crash is invented
+        CHECK(r.restoredFrom == kCopyName);   // (review core-1 finding 2) the window says so, once, and offers a fresh start
         // PUT BACK AT ONCE, before any save of this run
         CHECK(fs::is_regular_file(live));
         CHECK(logHas("config.json was missing"));
@@ -289,6 +292,50 @@ void testRejectedFile(const fs::path& work) {
     checkMarked(live2);
 }
 
+// H: THE START-FRESH FILE. A person whose saved value stops the program from starting cannot reach any screen: a file named start-fresh beside the
+// settings sets config.json and the dated copies aside (moved, not deleted), and this start is a first run.
+void testStartFreshFile(const fs::path& work) {
+    std::printf("  H: a start-fresh file beside the settings sets the file and its copies aside\n");
+    const fs::path dir = work / "h";
+    fs::create_directories(dir);
+    const fs::path live = dir / "config.json";
+    writeBytes(live, ConfigStore::serialize(seed(true)));
+    writeBytes(dir / kCopyName, ConfigStore::serialize(seed(true)));
+    writeBytes(dir / "config.json.20261127-090000.bak", ConfigStore::serialize(seed(true)));
+    writeBytes(dir / "start-fresh", "");
+    writeBytes(dir / "bookmarks.json", "[]");   // not a settings file of this kind: stays
+    {
+        ServiceOptions o;
+        o.configPath = live.string();
+        EngineService svc(o);
+        std::string sentence;
+        CHECK(svc.acquireConfig(sentence));
+        const EngineService::Restored r = svc.restore();
+        CHECK(r.loaded);
+        CHECK(r.restoredFrom.empty());   // nothing was brought back from a copy
+        CHECK(svc.engine().configSnapshot().telemetryInstallId != std::string(kId));   // a first run: a new identifier, not the old one
+        CHECK(logHas("start-fresh"));
+        svc.stop();
+    }
+    CHECK(!fs::exists(dir / "start-fresh"));   // used once
+    CHECK(fs::exists(dir / "bookmarks.json"));
+    int folders = 0;
+    int moved = 0;
+    std::error_code ec;
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        if (!it->is_directory() || it->path().filename().string().rfind("fresh-start-", 0) != 0) { continue; }
+        ++folders;
+        for (const auto& f : fs::directory_iterator(it->path())) {
+            const std::string n = f.path().filename().string();
+            if (n == "config.json" || n == kCopyName || n == "config.json.20261127-090000.bak") { ++moved; }
+        }
+    }
+    CHECK(folders == 1);
+    CHECK(moved == 3);   // the settings and BOTH copies, kept
+    CHECK(!fs::exists(dir / kCopyName));   // the old copies are not beside the live file any more
+    cascade::core::marker::resetForTest();
+}
+
 }  // namespace
 
 int main() {
@@ -304,6 +351,7 @@ int main() {
     testRecovered(work, false);
     testCannotLook(work);
     testRejectedFile(work);
+    testStartFreshFile(work);
     testTheProgramSaysSo(root, home);
 
     std::error_code ec;

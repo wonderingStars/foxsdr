@@ -221,8 +221,18 @@ EngineService::Restored EngineService::restore() {
         cascade::core::AppConfig cfg;
         std::string err;
         cascade::core::ConfigStore::LoadReport report;
+        // THE WAY OUT (review core-1 finding 2): a start-fresh file beside the settings sets them and their dated copies aside before anything is read.
+        // Only the copy that holds the settings lock does it.
+        if (!engine_.consentSecondCopy()) {
+            const cascade::core::ConfigStore::FreshStart fresh = cascade::core::ConfigStore::takeFreshStartMarker(options_.configPath);
+            if (fresh.markerFound) {
+                cascade::core::diagWarnf("settings: the start-fresh file was found: %d settings file(s) set aside in %s%s, starting fresh", fresh.moved,
+                                         fresh.folder.empty() ? "(nothing to set aside)" : fresh.folder.c_str(),
+                                         fresh.failed ? " (some could not be moved, the file is left for the next start)" : "");
+            }
+        }
         const bool loaded = cascade::core::ConfigStore::load(options_.configPath, cfg, err, &report);
-        if (loaded) { noteRecovery(report); }
+        if (loaded) { out.restoredFrom = noteRecovery(report); }
         if (loaded) {
             // THE START-UP STATE, then the receiver's half from it (the window's applyConfig, in its order).
             const cascade::core::AppConfig startup = cascade::core::startupState(cfg);
@@ -280,14 +290,14 @@ void EngineService::announce(const Restored& restored) {
 
 // THE SETTINGS FILE WAS MISSING AND A DATED COPY STOOD IN (0.99.118). The copy is put back under the live name AT ONCE, before anything can write:
 // a later step that found no file would write a fresh one over what was just recovered. Said in one line, with file names and no path.
-void EngineService::noteRecovery(const cascade::core::ConfigStore::LoadReport& report) {
+std::string EngineService::noteRecovery(const cascade::core::ConfigStore::LoadReport& report) {
     const std::string name = settingsFileNameOf(options_.configPath);
     if (report.recoveredFrom.empty()) {
         if (report.unreadableCopies > 0) {
             cascade::core::diagWarnf("settings: %s was missing and none of the %d dated copies beside it could be read: starting on defaults",
                                      name.c_str(), report.unreadableCopies);
         }
-        return;
+        return std::string();
     }
     std::string why;
     const bool second = engine_.consentSecondCopy();   // a copy without the lock writes nothing of the holder's
@@ -296,6 +306,7 @@ void EngineService::noteRecovery(const cascade::core::ConfigStore::LoadReport& r
     cascade::core::diagWarnf("settings: %s was missing; loaded the newest readable dated copy beside it, %s (%s; newer unreadable: %d)",
                              name.c_str(), settingsFileNameOf(report.recoveredFrom).c_str(), back ? "put back" : "not put back",
                              report.unreadableCopies);
+    return back ? settingsFileNameOf(report.recoveredFrom) : std::string();   // a copy that was not put back is nothing the person can start fresh from
 }
 
 // THE FILE STAYS AS IT IS: this run's writer writes nothing, and the handled fault is counted. One place for both reasons.

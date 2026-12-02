@@ -1743,6 +1743,19 @@ public:
     // copy itself stays. The live file appears whole or not at all.
     static bool restoreFromCopy(const std::string& path, const std::string& copy, std::string& error);
 
+    // THE WAY OUT WHEN A SAVED VALUE STOPS THE PROGRAM FROM STARTING (review core-1 finding 2). A missing settings file now brings the newest dated copy back,
+    // so deleting config.json by hand is no longer a fresh start; a person who cannot reach any screen creates an empty file named start-fresh beside
+    // config.json instead. At the next start (before anything is loaded) that file is removed and the settings file and every dated copy are MOVED, not
+    // deleted, into a folder "fresh-start-<YYYYMMDD-HHMMSS>" (UTC) beside them: the start is then a first run. Nothing else in the folder is touched.
+    struct FreshStart {
+        bool markerFound = false;   // the start-fresh file was there
+        int moved = 0;              // files set aside (the settings file and the dated copies)
+        bool failed = false;        // something could not be moved: the marker is left, and what could not move stays where it was
+        std::string folder;         // the folder's name (no path)
+    };
+    static std::string freshStartMarker(const std::string& path);
+    static FreshStart takeFreshStartMarker(const std::string& path);
+
     // THE START THAT SHOULD NAME ITSELF (0.99.118). When there is NO settings file at `path` but FoxSDR has plainly run here before - dated copies of it,
     // plugin files in `pluginDir`, log files in `logDir` - this says which were found, with counts and no path: "dated settings copies: 2, plugin files:
     // 12, log files from earlier runs: 3". "" when the file is there (or cannot be looked at), or when none of the three is. It reads names only, writes

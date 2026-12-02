@@ -536,6 +536,47 @@ bool ConfigStore::restoreFromCopy(const std::string& path, const std::string& co
     return true;
 }
 
+std::string ConfigStore::freshStartMarker(const std::string& path) {
+    const fs::path dir = fs::path(path).parent_path();
+    return ((dir.empty() ? fs::path(".") : dir) / "start-fresh").string();
+}
+
+ConfigStore::FreshStart ConfigStore::takeFreshStartMarker(const std::string& path) {
+    FreshStart r;
+    if (path.empty()) { return r; }
+    std::error_code ec;
+    const fs::path marker(freshStartMarker(path));
+    if (!fs::is_regular_file(marker, ec)) { return r; }
+    r.markerFound = true;
+    std::vector<fs::path> files;
+    if (fs::is_regular_file(fs::path(path), ec)) { files.emplace_back(path); }
+    try {
+        for (const std::string& copy : backupsOf(path)) { files.emplace_back(copy); }
+    } catch (...) {}
+    if (!files.empty()) {
+        std::time_t now = std::time(nullptr);
+        std::tm t{};
+#ifdef _WIN32
+        gmtime_s(&t, &now);
+#else
+        gmtime_r(&now, &t);
+#endif
+        char stamp[32];
+        std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &t);
+        const fs::path dest = marker.parent_path() / (std::string("fresh-start-") + stamp);
+        fs::create_directories(dest, ec);
+        if (ec) { r.failed = true; return r; }
+        r.folder = dest.filename().string();
+        for (const fs::path& f : files) {
+            fs::rename(f, dest / f.filename(), ec);
+            if (ec) { r.failed = true; } else { ++r.moved; }
+        }
+    }
+    // The marker goes only when everything it asked for is done: a file held open elsewhere leaves it, and the next start asks again.
+    if (!r.failed) { fs::remove(marker, ec); }
+    return r;
+}
+
 std::string ConfigStore::describeLeftovers(const std::string& path, const std::string& pluginDir, const std::string& logDir) {
     if (path.empty()) { return std::string(); }
     std::error_code ec;
