@@ -30,7 +30,7 @@ bool serveStoreFixtures(const std::string& folder) {
         }
         std::ifstream in(root / fs::path(std::u8string(rest.begin(), rest.end())), std::ios::binary);
         if (!in) {
-            error = "HTTP 404";
+            error = "the server returned HTTP 404";
             return false;
         }
         const std::string body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
