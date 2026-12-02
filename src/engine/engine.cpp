@@ -6761,6 +6761,16 @@ void Engine::noteOutsideTune(std::uint32_t radio, double hz, const std::string& 
     assistantTune_.who = who;
 }
 
+void Engine::noteOutsideScanEnd(const std::string& who) {
+    const std::uint32_t radio = static_cast<std::uint32_t>(scannerSlot_) + 1u;
+    // (A tune of the person's since the scan started has taken the name away - applyCommand - and what the scan left is then not named: it may be where they tuned.)
+    if (!assistantTune_.valid || !receiverLive(radio)) { return; }
+    const SlotScope scanned(this, scannerSlot_);
+    const std::optional<double> waiting = rx().retuneCoalescer_.pendingHz();
+    const double centre = waiting ? *waiting : rx().pipeline_.activeSource().centerFrequencyHz();
+    noteOutsideTune(radio, centre + rx().pipeline_.vfoOffsetHz(), who);
+}
+
 void Engine::noteOutsideCommand(const FoxCommand& c, std::uint32_t radio, const std::string& who) {
     if (!isTuningCommandOfLock(c) || !receiverLive(radio)) { return; }
     const SlotScope tuned(this, static_cast<std::size_t>(radio) - 1u);

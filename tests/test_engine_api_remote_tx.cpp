@@ -749,7 +749,7 @@ void testOutsideScanEndsAtArm() {
         const double from = r.dial();
         return r.routes->until([&] { return !sameHz(r.dial(), from); }, ms);
     };
-    const auto expectEnded = [&](const char* who) {
+    const auto expectEnded = [&](const char* who, const char* by) {
         r.openRadio();
         r.routes->passes(10);
         const bool ended = !scanning();
@@ -759,6 +759,15 @@ void testOutsideScanEndsAtArm() {
         CHECK(ended);
         CHECK(still && sameHz(r.dial(), at));
         CHECK(sameHz(g_radio->centerFrequencyHz(), r.dial()));
+        // THE PAGE NAMES WHO SET THE FREQUENCY THE SCAN STOPPED ON (lane E44, review tx-safety finding 2): the scan's own steps were never noted, only the dial at the moment
+        // it started, so the transmit frequency it left was far from the one noted and the page named nothing.
+        const std::string stoppedOn = std::to_string(static_cast<long long>(std::llround(at)));
+        if (r.fact("tx.outside.hz") != stoppedOn || r.fact("tx.outside.by") != by) {
+            std::printf("    FAIL the page does not name who set the frequency a scan %s started stopped on: hz \"%s\" (dial %s), by \"%s\"\n", who, r.fact("tx.outside.hz").c_str(),
+                        stoppedOn.c_str(), r.fact("tx.outside.by").c_str());
+        }
+        CHECK_EQ(r.fact("tx.outside.hz"), stoppedOn);
+        CHECK_EQ(r.fact("tx.outside.by"), std::string(by));
         closeTransmit(r);
     };
     cascade::net::ControlRequest scan;
@@ -769,14 +778,14 @@ void testOutsideScanEndsAtArm() {
     handTunes(r, kDialHz);
     CHECK(r.routes->web().pushPolled(scan));
     CHECK(dialMoves(4000) && scanning());   // the premise
-    expectEnded("the web remote");
+    expectEnded("the web remote", "web");
     handTunes(r, kDialHz);
     FoxCommand run = cmd(FOXAPI_OP_SCANNER_RUN, 430.0e6, 1);
     run.num[1] = 440.0e6;
     run.num[2] = 100.0e3;
     CHECK_EQ(r.run(run, &r.routes->remote()).status(), FOXAPI_OK);
     CHECK(dialMoves(4000) && scanning());
-    expectEnded("a remote session");
+    expectEnded("a remote session", "remote");
     // THE PERSON'S OWN SCAN is left as it always was
     handTunes(r, kDialHz);
     CHECK_EQ(r.status(run), FOXAPI_OK);

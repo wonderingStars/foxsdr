@@ -1775,9 +1775,16 @@ private:
         std::uint64_t startCount = 0;
     };
     OutsideScan outsideScan_;
+    // (the name the page gives it, as applyOutside's note of an outside tune)
+    const char* outsideScanStarter() const {
+        return outsideScan_.kind == InternalKind::Cat ? "CAT" : outsideScan_.kind == InternalKind::Tci ? "TCI" : outsideScan_.kind == InternalKind::None ? "remote" : "web";
+    }
     void endOutsideScan() {
         if (!outsideScan_.on) { return; }
         if (outsideScan_.startCount != engine_.scanStartCount_ || !engine_.scanner_.active()) {
+            // ENDED BY ITSELF (the scan ran its range out, or was stopped by someone), or replaced by another start: if it is still the outside program's own, the frequency it
+            // left is theirs and is noted with their name (lane E44).
+            if (outsideScan_.startCount == engine_.scanStartCount_) { engine_.noteOutsideScanEnd(outsideScanStarter()); }
             outsideScan_.on = false;
             return;
         }
@@ -1786,6 +1793,7 @@ private:
         FoxCommand stop = cascade::core::cmd::makeInt(FOXAPI_OP_SCANNER_RUN, 0);
         stop.target = static_cast<std::uint32_t>(engine_.scannerSlot_) + 1u;
         (void)engine_.applyCommand(stop);
+        engine_.noteOutsideScanEnd(outsideScanStarter());   // (lane E44: where it stopped is the outside program's frequency, and the page says so)
         cascade::core::diagLogf("scanner: a scan another program started was stopped because transmit is open");
     }
     // What a server's own thread reads (outsideRefusal) and what a plugin's call reads: said by every key drive, the last thing it does with the transmitter.

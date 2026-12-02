@@ -986,6 +986,9 @@ private:
     void noteOutsideTune(std::uint32_t radio, double hz, const std::string& who);
     // A command from outside that was applied: noted with where the dial is going when it is one that moves a frequency.
     void noteOutsideCommand(const FoxCommand& c, std::uint32_t radio, const std::string& who);
+    // WHERE A SCAN AN OUTSIDE PROGRAM STARTED STOPPED (lane E44): its own steps are never noted, so the frequency it leaves is noted when it ends - by the engine at arm time or
+    // by itself - with the starter's name, and the TRANSMIT page can say who set it.
+    void noteOutsideScanEnd(const std::string& who);
     // WHERE THE TRANSMIT FREQUENCY CAME FROM. The last tune of an outside program's that the engine made, until any other tuning command replaces it. When
     // transmit goes from closed to open ("arm time") within kAssistantTuneFreshMs of it, and the transmit frequency is still that one, it is named: the
     // assistant's in assistantTxHz_ (fact.tx.assistant.hz), anyone else's in outsideTxHz_ and outsideTxBy_ (fact.tx.outside.hz, fact.tx.outside.by); the
