@@ -593,7 +593,7 @@ bool ConfigStore::load(const std::string& path, AppConfig& out, std::string& err
         return loadFrom(path, path, out, error);
     }
     if (path.empty()) { return true; }
-    if (false && !nearestFolderAnswers(fs::path(path))) {
+    if (!nearestFolderAnswers(fs::path(path))) {
         if (report != nullptr) { report->cannotLook = true; }
         error = "config: cannot tell whether \"" + path + "\" is there: the folder it would be in does not answer";
         return false;
