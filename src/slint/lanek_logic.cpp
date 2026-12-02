@@ -48,6 +48,34 @@ void placeNote(std::vector<Row>& rows, const std::string& text, int tone) {
     rows.push_back(rNote(text, tone));
 }
 
+std::string datedCopyWhen(const std::string& copyName) {
+    // "<file>.<YYYYMMDD-HHMMSS>.bak": the stamp is the 15 characters before ".bak"
+    if (copyName.size() < 4 + 15 + 1 || copyName.compare(copyName.size() - 4, 4, ".bak") != 0) { return std::string(); }
+    const std::string s = copyName.substr(copyName.size() - 4 - 15, 15);
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        const bool digit = s[i] >= '0' && s[i] <= '9';
+        if (i == 8 ? s[i] != '-' : !digit) { return std::string(); }
+    }
+    return s.substr(0, 4) + "-" + s.substr(4, 2) + "-" + s.substr(6, 2) + " " + s.substr(9, 2) + ":" + s.substr(11, 2);
+}
+
+std::vector<Row> restoredSheetRows(const std::string& copyName, std::string& title) {
+    title = cascade::i18n::tr("Your settings were restored");
+    std::vector<Row> v;
+    const std::string when = datedCopyWhen(copyName);
+    if (when.empty()) {
+        v.push_back(rNote(cascade::i18n::tr("FoxSDR could not find its settings file, so it put back your settings from the newest copy it had kept.")));
+    } else {
+        char line[512];
+        std::snprintf(line, sizeof(line), cascade::i18n::tr("FoxSDR could not find its settings file, so it put back your settings from the copy it kept on %s."), when.c_str());
+        v.push_back(rNote(line));
+    }
+    v.push_back(rNote(cascade::i18n::tr("Nothing has been lost. If you meant to start fresh, choose Start fresh instead: FoxSDR sets your settings, bookmarks and their copies aside (they are not deleted) and closes, and starts as new the next time.")));
+    v.push_back(rKey("sheet-keep", cascade::i18n::tr("Keep these settings"), true, "", true));
+    v.push_back(rKey("sheet-fresh", cascade::i18n::tr("Start fresh instead")));
+    return v;
+}
+
 Row rNote(const std::string& text, int tone) { Row r; r.kind = kNote; r.label = text; r.tone = tone; return r; }
 Row rUnproven() { return rNote(cascade::i18n::tr("Not yet proved on a real radio."), kWarn); }
 Row rKey(const std::string& id, const std::string& label, bool enabled, const std::string& tip, bool on) { Row r; r.kind = kKey; r.id = id; r.label = label; r.enabled = enabled; r.note = tip; r.on = on; return r; }

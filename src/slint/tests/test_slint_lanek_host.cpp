@@ -326,6 +326,39 @@ void stamp() {
     CHECK(cascade::core::sys::isBackupFileName(cascade::core::sys::backupFileName(s)));   // the models accept it
 }
 
+// THE "YOUR SETTINGS WERE RESTORED" SHEET (review core-1 finding 2): what it says, when, and the two ways out of it.
+void restoredSheet() {
+    CHECK(datedCopyWhen("config.json.20261126-101500.bak") == "2026-11-26 10:15");
+    CHECK(datedCopyWhen("config.json.20271231-235959.bak") == "2027-12-31 23:59");
+    CHECK(datedCopyWhen("config.json").empty());
+    CHECK(datedCopyWhen("config.json.2026112-101500.bak").empty());     // not the shape of a stamp
+    CHECK(datedCopyWhen("config.json.20261126x101500.bak").empty());
+    CHECK(datedCopyWhen("").empty());
+    std::string title;
+    const std::vector<Row> v = restoredSheetRows("config.json.20261126-101500.bak", title);
+    CHECK(!title.empty());
+    bool keep = false, fresh = false, sentenceHasDate = false, hasPath = false;
+    for (const Row& r : v) {
+        if (r.kind == kKey && r.id == "sheet-keep" && r.enabled) { keep = true; }
+        if (r.kind == kKey && r.id == "sheet-fresh" && r.enabled) { fresh = true; }
+        if (r.kind == kNote && r.label.find("2026-11-26 10:15") != std::string::npos) { sentenceHasDate = true; }
+        if (r.label.find("config.json") != std::string::npos || r.label.find(std::string(1, char(92))) != std::string::npos || r.label.find('/') != std::string::npos) { hasPath = true; }
+    }
+    CHECK(keep);
+    CHECK(fresh);
+    CHECK(sentenceHasDate);
+    CHECK(!hasPath);   // a file name and a folder are not for the screen: only the date
+    // a name with no stamp still says it, without a date
+    std::string t2;
+    const std::vector<Row> w = restoredSheetRows("config.json.bak", t2);
+    CHECK(!t2.empty() && !w.empty());
+    bool both = false;
+    int keys = 0;
+    for (const Row& r : w) { if (r.kind == kKey) { ++keys; } }
+    both = keys == 2;
+    CHECK(both);
+}
+
 }  // namespace
 
 int main() {
@@ -340,6 +373,7 @@ int main() {
     profiles();
     reset();
     stamp();
+    restoredSheet();
     fs::remove_all(g_base, ec);
     return testSummary("test_slint_lanek_host");
 }
