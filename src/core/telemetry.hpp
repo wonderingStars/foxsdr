@@ -350,6 +350,8 @@ public:
 
     // Forgets the number and rewrites the file empty, STAYING armed (a Diagnostics edge: 0.99.115, brief 79). Nothing counted before it is ever reported.
     void forget();
+    // The same for the engine's control thread (lane E27): the number is forgotten at once, and the file is rewritten on a thread of its own, which owns the ledger while it runs.
+    static void forgetOffThread(const std::shared_ptr<StallLedger>& ledger);
 
     bool armed() const { return armed_.load(std::memory_order_acquire); }
 
@@ -372,6 +374,8 @@ public:
     static std::string pathIn(const std::string& configDir);
     // Removes `path`, ignoring every error.
     static void removeFile(const std::string& path);
+    // TEST SEAM: A SLOW DISK. Called before the ledger's file is written or removed, under the ledger's I/O lock, on whichever thread does it. Empty (the default) in the product.
+    static void setFileHookForTest(std::function<void()> hook);
 
 private:
     struct Target {

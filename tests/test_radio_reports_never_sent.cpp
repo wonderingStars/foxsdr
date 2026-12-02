@@ -358,6 +358,7 @@ int main() {
     int forbidden = 0;
     int messages = 0;
     std::vector<std::string> allBodies;
+    CHECK(rep.waitDiskIdleForTest(10000) && rep2.waitDiskIdleForTest(10000));   // every row is written before the files are scanned: a row still in memory would pass the scan unseen
     for (const std::string& file : rr::readQueueFiles(rep.dir())) { allBodies.push_back(file); }
     for (const std::string& file : rr::readQueueFiles(rep2.dir())) { allBodies.push_back(file); }
     for (const std::string& file : rr::readQueueFiles(rr::global().dir())) { allBodies.push_back(file); }

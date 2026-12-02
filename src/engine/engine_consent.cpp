@@ -3,10 +3,11 @@
 // WHAT THE ENGINE DOES, by role:
 //
 //   THE COPY THAT HOLDS THE SETTINGS LOCK (holder)
-//     - looks at the file a few times a second (consentPoll: its time and size, then the fields only when those moved) and when the disk disagrees with what it holds it ADOPTS the disk, at
-//       once: a Usage switch the disk says is OFF runs the same OFF edge as a click in this copy (usageSwitchEdge), an ON is adopted from empty under the identifier the disk holds; the
+//     - looks at the file a few times a second (consentPoll asks the watch's reader thread, and takes the answer on a later pass: the control thread touches no file, lane E27) and when the
+//       disk disagrees with what it holds it ADOPTS the disk, at once: a Usage switch the disk says is OFF runs the same OFF edge as a click in this copy (usageSwitchEdge), an ON is adopted from empty under the identifier the disk holds; the
 //       Diagnostics and update-check switches follow the disk the same way, and the windows are told through fact.consent.generation (they own the sentinel, the log, the sweep).
-//     - is asked before EVERY send (core/consent_file.hpp setSendHook): a report whose switch the disk says is OFF is refused whatever the memory says, and the next pass adopts.
+//     - is asked before EVERY send (core/consent_file.hpp setSendHook): a report whose switch the disk says is OFF is refused whatever the memory says, and the next pass adopts. FAIL CLOSED: the
+//       sender waits, on its own thread and bounded, for a look that started after it asked; without one in time the send is refused. A slow disk never turns OFF into ON.
 //     - writes the consent fields only as the writer's overlay (the disk's own values) and as a merge on a click.
 //   THE COPY WITHOUT THE LOCK (second copy)
 //     - keeps both data families off for its whole run: no identifier, no ledgers, no journal or queue, no beat, no failure report, and the interface's half it serves says Diagnostics and the
@@ -37,6 +38,10 @@ namespace consent = cascade::core::consent;
 
 namespace {
 constexpr double kConsentPollS = 0.5;       // the holder's look at the file (its time and size: one stat)
+// How long a SENDER, on its own thread, waits for a look before it is refused.
+constexpr std::chrono::milliseconds kConsentSendWait{2000};
+// How long a second copy's click waits ON THE CONTROL THREAD for a look, to be able to answer "already on / off". Without one the click is simply written.
+constexpr std::chrono::milliseconds kConsentClickWait{25};
 constexpr int kVerifyLooks = 2;             // a second copy re-checks its own click this many times ...
 constexpr double kVerifyEveryS = 1.5;       // ... this far apart
 bool startsWith(const std::string& s, const std::string& prefix) { return !prefix.empty() && s.compare(0, prefix.size(), prefix) == 0; }
@@ -46,8 +51,12 @@ void Engine::setConsentGuard(const std::string& configPath, bool holder) {
     consentPath_ = configPath;
     consentHolder_ = holder;
     consentGuarded_ = !configPath.empty();
+    if (consentWatch_) { consentWatch_->abandonWaits(); }
+    consent::clearSendHook(this);   // before the watch goes: no sender is inside the hook when this returns
     consentWatch_.reset();
-    consent::clearSendHook(this);
+    consentTicket_ = 0;
+    consentSeenChange_ = 0;
+    consentLookNow_ = false;
     if (!consentGuarded_) { return; }
     consentWatch_ = std::make_unique<consent::Watch>(configPath);
     if (holder) {
@@ -64,9 +73,19 @@ bool Engine::consentAllowsSend(const std::string& url) {
     // (the beta tester's session report is the window's, and the window follows the Usage fact: this file names no tester destination - the host-only rule, tests/test_tester_host_only.cpp)
     const bool usage = !crash && startsWith(url, cascade::core::telemetryEndpoint());
     if (!crash && !usage) { return true; }
-    consent::Fields f;
-    consentWatch_->read(f);
-    if (!f.ok) { return true; }   // the file cannot be read now: what this copy holds stands
+    consent::Watch::Look look;
+    if (!consentWatch_->wait(consentWatch_->request(false), look, kConsentSendWait) || look.failed) {
+        // NOT ANSWERED IN TIME IS OFF, AND SO IS A LOOK THAT FAILED: nothing is sent while the settings file does not answer, whatever an earlier look said.
+        if (!consentSlowSaid_.exchange(true)) {
+            cascade::core::diagWarnf("settings: the settings file did not answer within %d ms (or the look at it failed), so a report was not sent; nothing is sent until it answers",
+                                     static_cast<int>(kConsentSendWait.count()));
+        }
+        consentDirty_.store(true);
+        return false;
+    }
+    consentSlowSaid_.store(false);
+    const consent::Fields& f = look.fields;
+    if (!f.ok) { return true; }   // the file answered and could not be read: what this copy holds stands
     const bool ok = crash ? f.diagnostics : (f.usageEnabled && !f.installId.empty());
     if (!ok) { consentDirty_.store(true); }   // the next pass adopts the OFF at once
     return ok;
@@ -89,26 +108,49 @@ void Engine::consentFillUsageFamily(cascade::core::AppConfig& c) const {
 
 // A click's write, on a worker (no disk on the control thread). `source` carries the new values; only `keys` are written into the file. The counter lets the pass tell a write in flight from
 // a file that disagrees with this copy (it must not adopt the disk back over its own click).
+void Engine::consentStartMerges() {
+    const std::shared_ptr<ConsentMerges> merges = consentMerges_;
+    std::lock_guard<std::mutex> lk(merges->m);
+    if (merges->working || merges->waiting.empty()) { return; }
+    const std::string path = consentPath_;
+    auto counter = consentWrites_;
+    try {
+        std::thread([path, merges, counter]() {
+            for (;;) {
+                ConsentMerge next;
+                {
+                    std::lock_guard<std::mutex> g(merges->m);
+                    if (merges->waiting.empty()) {
+                        merges->working = false;
+                        return;
+                    }
+                    next = std::move(merges->waiting.front());
+                    merges->waiting.erase(merges->waiting.begin());
+                }
+                std::string error;
+                if (!consent::mergeKeys(path, next.document, next.keys, error)) {
+                    cascade::core::diagWarnf("settings: a switch could not be written into the settings file (%s)", error.c_str());
+                    cascade::core::health::noteRecovered(cascade::core::health::Recovered::CfgSave);
+                }
+                counter->fetch_sub(1);
+            }
+        }).detach();
+        merges->working = true;   // (the worker takes this lock before it looks)
+    } catch (...) {
+        // no thread: the writes stay waiting and counted, and the next pass tries again
+    }
+}
+
 void Engine::consentMergeAsync(const cascade::core::AppConfig& source, const std::vector<std::string>& keys, bool verifyAfter) {
     if (!consentGuarded_) { return; }
     const std::string document = cascade::core::ConfigStore::serialize(source);
-    const std::string path = consentPath_;
-    auto counter = consentWrites_;
-    counter->fetch_add(1);
-    try {
-        std::thread([path, document, keys, counter]() {
-            std::string error;
-            if (!consent::mergeKeys(path, document, keys, error)) {
-                cascade::core::diagWarnf("settings: a switch could not be written into the settings file (%s)", error.c_str());
-                cascade::core::health::noteRecovered(cascade::core::health::Recovered::CfgSave);
-            }
-            counter->fetch_sub(1);
-        }).detach();
-    } catch (...) {
-        counter->fetch_sub(1);
-        std::string error;
-        (void)consent::mergeKeys(path, document, keys, error);
+    consentWriteSeq_.fetch_add(1);   // a look asked for before this click says nothing about what comes after it
+    consentWrites_->fetch_add(1);
+    {
+        std::lock_guard<std::mutex> lk(consentMerges_->m);
+        consentMerges_->waiting.push_back(ConsentMerge{document, keys});
     }
+    consentStartMerges();
     if (verifyAfter) {
         consentVerify_.left = kVerifyLooks;
         consentVerify_.nextS = clockS() + kVerifyEveryS;
@@ -127,6 +169,7 @@ void Engine::consentStartWrites() {
 }
 
 void Engine::consentFlush(int boundMs) {
+    consentStartMerges();
     const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(boundMs);
     while (consentWrites_->load() > 0 && std::chrono::steady_clock::now() < end) { std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
 }
@@ -167,10 +210,12 @@ void Engine::usageSwitchEdge(bool on, const std::string& idFromDisk, bool fromDi
 
 // A click on the Usage switch in a copy without the lock: written into the file for the holder to adopt, and nothing else - this copy keeps both families off.
 FoxCommandResult Engine::secondCopyUsageClick(bool on, FoxCommandResult res) {
-    consent::Fields f;
-    if (consentWatch_) { consentWatch_->read(f, /*force=*/true); }
-    const bool diskOn = f.ok && f.usageEnabled && !f.installId.empty();
-    if (on == diskOn) {
+    consent::Watch::Look look;
+    bool answered = false;
+    if (consentWatch_) { answered = consentWatch_->wait(consentWatch_->request(/*force=*/true), look, kConsentClickWait) && !look.failed; }
+    const bool diskOn = look.fields.ok && look.fields.usageEnabled && !look.fields.installId.empty();
+    // "Already on / off" is said only on an answer from now. Without one the click is written: a click is never dropped on an old look.
+    if (answered && on == diskOn) {
         res.status = FOXAPI_NO_CHANGE;
         res.flags |= FOXAPI_RESULT_REFUSED;
         std::snprintf(res.message, sizeof(res.message), "%s", on ? "usage reporting is already on" : "usage reporting is already off");
@@ -207,52 +252,43 @@ void Engine::consentAdoptSwitches(const consent::Fields& f) {
     if (diagMoved || updateMoved) { consentGen_.fetch_add(1); }
 }
 
-void Engine::consentPoll(bool force) {
-    if (!consentGuarded_ || !consentWatch_) { return; }
-    const double now = clockS();
-    const bool dirty = consentDirty_.exchange(false);
-    // A MINTED IDENTIFIER THAT IS NOT IN THE FILE YET (consentStartWrites has not run: a run that has not started) is not "OFF on the disk".
-    if (consentHolder_ && consentMintPending_) { return; }
-    if (!consentHolder_) {
-        // The copy without the lock: only the re-check of a click of its own, a few times.
-        if (consentVerify_.left > 0 && now >= consentVerify_.nextS && consentWrites_->load() == 0) {
-            consentVerify_.left -= 1;
-            consentVerify_.nextS = now + kVerifyEveryS;
-            consent::Fields f;
-            consentWatch_->read(f, /*force=*/true);
-            const nlohmann::json want = nlohmann::json::parse(consentVerify_.document, nullptr, false);
-            bool lost = false;
-            if (want.is_object() && f.ok) {
-                for (const std::string& k : consentVerify_.keys) {
-                    if (k == "telemetryEnabled") {
-                        const bool wantOn = want.value("telemetryEnabled", false) && !want.value("telemetryInstallId", std::string()).empty();
-                        lost = lost || (wantOn != (f.usageEnabled && !f.installId.empty()));
-                    } else if (k == "diagnosticsEnabled") {
-                        lost = lost || (want.value("diagnosticsEnabled", true) != f.diagnostics);
-                    } else if (k == "updateCheckEnabled") {
-                        lost = lost || (want.value("updateCheckEnabled", true) != f.updateCheck);
-                    }
-                }
-            }
-            if (lost) {
-                std::vector<std::string> keys = consentVerify_.keys;
-                cascade::core::AppConfig c;
-                std::string error;
-                (void)cascade::core::ConfigStore::parse(consentVerify_.document, "consent", c, error);
-                consentMergeAsync(c, keys, /*verifyAfter=*/false);
-                consentVerify_.left = 0;
+void Engine::consentAsk(bool force) {
+    consentAskedAtWrite_ = consentWriteSeq_.load();
+    consentAskedWhileWriting_ = consentWrites_->load() > 0;
+    consentAskedForced_ = force;
+    consentTicket_ = consentWatch_->request(force);
+}
+
+bool Engine::consentLookStillGood() const {
+    return !consentAskedWhileWriting_ && consentWrites_->load() == 0 && consentAskedAtWrite_ == consentWriteSeq_.load();
+}
+
+void Engine::consentVerifyAgainst(const consent::Fields& f) {
+    const nlohmann::json want = nlohmann::json::parse(consentVerify_.document, nullptr, false);
+    bool lost = false;
+    if (want.is_object() && f.ok) {
+        for (const std::string& k : consentVerify_.keys) {
+            if (k == "telemetryEnabled") {
+                const bool wantOn = want.value("telemetryEnabled", false) && !want.value("telemetryInstallId", std::string()).empty();
+                lost = lost || (wantOn != (f.usageEnabled && !f.installId.empty()));
+            } else if (k == "diagnosticsEnabled") {
+                lost = lost || (want.value("diagnosticsEnabled", true) != f.diagnostics);
+            } else if (k == "updateCheckEnabled") {
+                lost = lost || (want.value("updateCheckEnabled", true) != f.updateCheck);
             }
         }
-        return;
     }
-    if (!force && !dirty && consentLastPollS_ >= 0.0 && now - consentLastPollS_ < kConsentPollS) { return; }
-    consentLastPollS_ = now;
-    // A click of this copy is still being written: the file is allowed to disagree with the memory until it lands (the disk must not be adopted back over the click).
-    if (consentWrites_->load() > 0) { consentLookAgain_ = true; return; }
-    consent::Fields f;
-    const bool fresh = consentWatch_->read(f, force || dirty);
-    if (!fresh && !force && !dirty && !consentLookAgain_) { return; }
-    consentLookAgain_ = false;
+    if (lost) {
+        std::vector<std::string> keys = consentVerify_.keys;
+        cascade::core::AppConfig c;
+        std::string error;
+        (void)cascade::core::ConfigStore::parse(consentVerify_.document, "consent", c, error);
+        consentMergeAsync(c, keys, /*verifyAfter=*/false);
+        consentVerify_.left = 0;
+    }
+}
+
+void Engine::consentAdopt(const consent::Fields& f) {
     if (!f.ok) { return; }
     // USAGE: OFF on the disk wins at once; an ON the disk holds that this copy does not is adopted from empty.
     const bool diskOn = f.usageEnabled && !f.installId.empty();
@@ -265,6 +301,54 @@ void Engine::consentPoll(bool force) {
         usageSwitchEdge(true, f.installId, /*fromDisk=*/true);
     }
     consentAdoptSwitches(f);
+}
+
+void Engine::consentPoll(bool force) {
+    if (!consentGuarded_ || !consentWatch_) { return; }
+    consentStartMerges();
+    const double now = clockS();
+    if (consentDirty_.exchange(false)) { consentLookNow_ = true; }
+    // A MINTED IDENTIFIER THAT IS NOT IN THE FILE YET (consentStartWrites has not run: a run that has not started) is not "OFF on the disk".
+    if (consentHolder_ && consentMintPending_) { return; }
+    // NOTHING HERE TOUCHES THE FILE (lane E27): a look is asked for, and its answer taken on a later pass.
+    if (!consentHolder_) {
+        // The copy without the lock: only the re-check of a click of its own, a few times.
+        if (consentTicket_ != 0) {
+            consent::Watch::Look look;
+            if (!consentWatch_->answer(consentTicket_, look)) { return; }
+            consentTicket_ = 0;
+            if (consentLookStillGood()) { consentVerifyAgainst(look.fields); }
+            return;
+        }
+        if (consentVerify_.left > 0 && now >= consentVerify_.nextS && consentWrites_->load() == 0) {
+            consentVerify_.left -= 1;
+            consentVerify_.nextS = now + kVerifyEveryS;
+            consentAsk(/*force=*/true);
+        }
+        return;
+    }
+    if (consentTicket_ != 0) {
+        consent::Watch::Look look;
+        if (!consentWatch_->answer(consentTicket_, look)) { return; }   // one look out at a time; a disk that does not answer costs the pass nothing
+        consentTicket_ = 0;
+        if (!consentLookStillGood()) {
+            // A click of this copy was being written: the file is allowed to disagree with the memory until it lands (the disk must not be adopted back over the click).
+            consentLookAgain_ = true;
+        } else {
+            const bool moved = look.change != consentSeenChange_;
+            consentSeenChange_ = look.change;
+            if (moved || consentAskedForced_ || consentLookAgain_) {
+                consentLookAgain_ = false;
+                consentAdopt(look.fields);
+            }
+        }
+    }
+    if (!force && !consentLookNow_ && consentLastPollS_ >= 0.0 && now - consentLastPollS_ < kConsentPollS) { return; }
+    consentLastPollS_ = now;
+    if (consentWrites_->load() > 0) { consentLookAgain_ = true; return; }
+    const bool forced = force || consentLookNow_;
+    consentLookNow_ = false;
+    consentAsk(forced);
 }
 
 bool Engine::consentFact(const std::string& key, std::string& value) const {

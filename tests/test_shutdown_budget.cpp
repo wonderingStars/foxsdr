@@ -1337,6 +1337,31 @@ const KnownWait kKnownWaits[] = {
      "turn (six at most, one per feature - the frequency list's import joined in 0.99.65), "
      "still after the watchdog has stopped"},
 
+    // THE RADIO REPORTS' WRITER AND THE SETTINGS FILE'S READER (lane E27: no file work on the engine's control thread). None of these adds to what the budgeted stretch can wait.
+    {"src/core/radio_reporter.cpp", "kBatchStopWait", 0,
+     "the cancelled send's short grace: in Reporter::flushAtQuit it is the same 300 ms that function always spent after its bound, which lane E27 gave a name (the bound itself, "
+     "flushAtQuit(1500) at Engine::radioReportsQuit, now covers the writer's last rows AND the last send together, as it covered the send alone). Neither that 1500 nor this grace was "
+     "ever in the sum below: a gap this lane found and did not change (REPORT-E27). Its other use, Reporter::shutdown(), is the reporter's destructor or configure(), outside the stretch"},
+    {"src/core/radio_reporter.cpp", "kWriterStopWait", 0,
+     "Reporter::stopWriter(): the writer thread's bound at the end of a run, after which a thread still inside a file call is detached. Spent in Reporter::shutdown(): from the "
+     "process-wide reporter's destructor (static destruction, after run() has returned) or at the head of configure() (a start). Not on the budgeted stretch"},
+    {"src/core/radio_reporter.cpp", "kFlushStopWait", 0,
+     "Reporter::shutdown()'s bound on the flush thread inside a force-to-disk, then detached (before lane E27 it was joined without a bound). Spent where kWriterStopWait is"},
+    {"src/core/radio_reporter.cpp", "kConfigureWait", 0,
+     "Reporter::configure() waiting for what it queued, at the START of a run before the control thread runs (the engine's restore): never on the shutdown path"},
+    {"src/core/radio_reporter.cpp", "kLookWait", 0,
+     "stats() and runBatchNow() waiting for the writer so that a test sees what it just admitted: no product code calls either"},
+    {"src/core/consent_file.cpp", "kReaderStopWait", 0,
+     "consent::Watch's destructor: the reader thread's bound, then detached. Spent from ~Engine (and from setConsentGuard at a start), after run()'s budgeted stretch has ended"},
+    {"src/core/consent_file.cpp", "kMergeFirstPause", 0,
+     "the first pause between tries of a click's write that met a reader of the settings file (consent::mergeKeys, up to about 1.3 s of pauses in all), on the click's own writer thread. The "
+     "teardown's wait for that thread is Engine::consentFlush, bounded as it was before this lane and unchanged by it"},
+    {"src/engine/engine_consent.cpp", "kConsentSendWait", 0,
+     "how long a SENDER waits, on its own thread, for a look at the settings file before it is refused. Not a wait of the teardown's own thread: Engine::~Engine abandons the waits "
+     "(Watch::abandonWaits) before it takes the hook down, and flushAtQuit's own bound covers a send it started"},
+    {"src/engine/engine_consent.cpp", "kConsentClickWait", 0,
+     "how long a second copy's click waits for a look, inside the command on the pass, to be able to say 'already on / off'. A command's bound, not a teardown's: no teardown step asks it"},
+
     // THE BOOKMARK LIST AND THE MARKERS (0.99.64, core/background_saver.hpp): two more
     // ConfigWriters in all but name. Their last request is drained at exit within the
     // SAME deadline ConfigWriter::kSaveBound already charges (AppWindow::run() takes

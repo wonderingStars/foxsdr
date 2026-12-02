@@ -162,8 +162,8 @@ Back-off: 1 minute, 5 minutes, 1 hour, then every 6 hours; a queued message is d
 
 ### 2.3 Sender rules
 
-1. Queue first, send second (section 3.9 for the queue's shape). The message is written to disk before any network call, so a crash or a
-   quit does not lose it; whatever is left is sent at the next start (C2).
+1. Queue first, send second (section 3.9 for the queue's shape). The message is written to disk before any network call (the sender reads the
+   files), so a crash or a quit after the write does not lose it; whatever is left is sent at the next start (C2; 3.9 says when the write is).
 2. Not gated by Diagnostics. Gated by an endpoint being configured and, from 0.99.115, by Usage reporting being ON (an install id exists;
    decision 12 reversed, 1.2): with it off nothing is built, queued or sent, and a message queued before the switch went off is deleted
    unsent. (0.99.109 to 0.99.114: not gated by Usage reporting; without an id it was the anonymous form of 1.2.)
@@ -340,10 +340,16 @@ Sent once per session, at the start (queued with the first events; a retry is th
 
 ### 3.9 Sending: the on-disk queue, the batches, the daily bound
 
-* THE QUEUE (C2). Events are APPENDED to a file on disk as they happen, written to the operating system before any call that could crash or
-  hang (so a killed process loses nothing), and forced to the disk right after by the reporter's own thread (a power loss or a crashed system
-  can lose only what that thread had not yet forced; no engine thread ever waits for the disk to confirm a flush: field freeze 2026-11-25,
-  a 5.4 s stall of the control thread), and sent from there; whatever was not sent is sent at the next start. It is a folder `radio-reports` BESIDE
+* THE QUEUE (C2). A message is taken into the queue in memory by the thread that makes it and APPENDED to a file on disk by ONE WRITER THREAD of
+  the reporter's, in the order taken: no caller makes a file call (after 0.99.117, where the engine's control thread stood 28 s in the append).
+  While the disk keeps up, the caller waits for its own row, at most 25 ms, so the row is the operating system's before a call that could crash or
+  hang, and a killed process loses nothing. A DISK THAT DOES NOT KEEP UP changes that: the caller waits once, not again until the writer has caught
+  up, and a program that dies meanwhile loses the rows not yet written. A call made on a radio driver's thread (a fault, a stream trouble, a
+  refused setting) never waits. What waits in memory is bounded at 512 messages and 1 MiB; past either bound the NEWEST is not taken and is
+  counted in the next message's `dropped` of its radio. At quit the writer and the last send share one bounded wait, and rows the disk had not
+  taken by then are counted and said in the log. What is written is forced to the disk right after by a further thread of the reporter's (a
+  power loss or a crashed system can lose only what that thread had not yet forced; nobody waits for the disk to confirm a flush: field freeze
+  2026-11-25, a 5.4 s stall of the control thread). Messages are sent from the files; whatever was not sent is sent at the next start. It is a folder `radio-reports` BESIDE
   `config.json` (not the crash folder, which is empty when Diagnostics is off). A `radio_fail` is its own file (it may need the degraded
   resend of 2.2); journal events are lines of an append-only segment file per session (`journal-<sessionId>.jsonl`, each line a complete
   message with its `seq`, rotated at 256 KiB) with a cursor file of how many lines have been taken (`.pos`, written after each accepted

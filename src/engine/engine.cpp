@@ -281,6 +281,7 @@ void Engine::frameKick() {
 // specific needs doing, and detaching is the only safe choice. Proven with
 // tests/test_engine_fallback_teardown.cpp (a throwing constructor seam).
 Engine::~Engine() {
+    if (consentWatch_) { consentWatch_->abandonWaits(); }   // (a sender waiting for the settings file lets go of the hook at once)
     cascade::core::consent::clearSendHook(this);   // two copies (brief 83)
     consentFlush(1500);
     stopHandoffServer();   // field fix A2: the pipe's thread is joined before anything it could ask about goes
@@ -10851,7 +10852,7 @@ void Engine::diagnosticsFamilyEdge(bool on, bool atStart) {
     healthLedger_->setAllowed(on);
     if (atStart) { return; }
     switchEdges_.fetch_add(1);   // the save at once (brief 80): the interface's half already holds the new switch (applyInterfaceConfig copied it first)
-    stallLedger_->forget();
+    cascade::core::StallLedger::forgetOffThread(stallLedger_);   // (its file is rewritten off this thread: this runs on the pass, lane E27)
     healthLedger_->forget();
     cascade::core::issue::discardPendingIssueReports();
     cascade::core::trail::clear();

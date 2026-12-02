@@ -583,7 +583,9 @@ void HeartbeatSender::poll(double now) {
     const Transport transport = transport_;
     thread_ = std::thread([url, json, done, transport]() {
         try {
-            if (transport) { (void)transport(url, json); } else { (void)postJson(url, json); }
+            // THE SAME QUESTION AS EVERY OTHER SEND (postObserverVetoes, which asks the settings file): since lane E27 the pass no longer waits for its look at the file, so the beat asks for
+            // itself, on this thread, before it leaves.
+            if (transport) { (void)transport(url, json); } else if (!postObserverVetoes(url)) { (void)postJson(url, json); }
         } catch (...) {
             // Silent by design, same as the reporter.
         }
@@ -597,7 +599,9 @@ void HeartbeatSender::poll(double now) {
     const Transport transport = transport_;
     thread_ = std::thread([url, json, done, transport]() {
         try {
-            if (transport) { (void)transport(url, json); } else { (void)postJson(url, json); }
+            // THE SAME QUESTION AS EVERY OTHER SEND (postObserverVetoes, which asks the settings file): since lane E27 the pass no longer waits for its look at the file, so the beat asks for
+            // itself, on this thread, before it leaves.
+            if (transport) { (void)transport(url, json); } else if (!postObserverVetoes(url)) { (void)postJson(url, json); }
         } catch (...) {
             // Silent by design, same as the reporter.
         }
@@ -751,6 +755,16 @@ std::string StallLedger::pathIn(const std::string& configDir) {
     return configDir + "/" + kFileName;
 }
 
+namespace {
+std::mutex g_stallHookMu;
+std::function<void()> g_stallFileHook;   // TEST SEAM (StallLedger::setFileHookForTest)
+}  // namespace
+
+void StallLedger::setFileHookForTest(std::function<void()> hook) {
+    std::lock_guard<std::mutex> lk(g_stallHookMu);
+    g_stallFileHook = std::move(hook);
+}
+
 void StallLedger::removeFile(const std::string& path) {
     if (path.empty()) { return; }
     std::error_code ec;
@@ -811,6 +825,17 @@ void StallLedger::forget() {
     persist();   // a count of nothing is no file at all (persist removes it)
 }
 
+void StallLedger::forgetOffThread(const std::shared_ptr<StallLedger>& ledger) {
+    if (ledger == nullptr || !ledger->armed_.load(std::memory_order_acquire)) { return; }
+    ledger->count_.store(0, std::memory_order_relaxed);
+    try {
+        // persist() writes the number as it is when it gets the I/O lock, so a stall noted meanwhile is not lost and an older number never lands on a newer one
+        std::thread([ledger]() { ledger->persist(); }).detach();
+    } catch (...) {
+        // no thread: the old number stays in the file until the next stall or edge writes it (never a file call on this thread)
+    }
+}
+
 std::uint64_t StallLedger::count() const {
     return armed_.load(std::memory_order_acquire) ? count_.load(std::memory_order_relaxed) : 0;
 }
@@ -845,6 +870,11 @@ void StallLedger::persist() {
     // never overwrite it.
     std::lock_guard<std::mutex> io(ioMutex_);
     if (!armed_.load(std::memory_order_acquire)) { return; }  // switched off meanwhile
+    {
+        std::function<void()> hook;
+        { std::lock_guard<std::mutex> lk(g_stallHookMu); hook = g_stallFileHook; }
+        if (hook) { hook(); }
+    }
     const std::uint64_t n = count_.load(std::memory_order_relaxed);
     const std::filesystem::path file = utf8Path(t->path);
     if (n == 0) {
