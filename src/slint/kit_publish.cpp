@@ -268,6 +268,7 @@ void KitPublisher::pickModule(const std::string& name) {
     const std::string id = "module:" + row.file;
     openPage(id, 7, row.name, row.file, row.caps != 0u ? row.name : row.file);
     if (Page* page = findPage(id); page != nullptr && page->torn) { page->rolled = false; } else { showPage(id); }
+}
 
 // THE ONE "OPEN" (lane E34). Off the Patch page it is the SHOW key's own rule (showModule: every page the module declares, its main one in front); from the Patch page, and from an empty Map,
 // ONE page opens. The engine runs a patch only while its page shows, so over the patch the page is a torn-off window and the view stays where it is.
