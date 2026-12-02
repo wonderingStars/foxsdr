@@ -6,7 +6,7 @@
 //
 // A SEPARATE COMPONENT, drawn under the page body and nothing else (the status strip of lane E36 sits at the TOP of the page; this one is the foot).
 //
-//   lines       the newest few lines of this plugin, oldest first (the host decides how many); with none, `empty-text` (dim) says it has not spoken yet
+//   lines       the newest few lines of this plugin, oldest first (the host decides how many); with none, `empty-text` (dim) says there are none
 //   open-all    the key's press: the host opens the Decoder output page filtered to this plugin
 //   name        the plugin's name, for the heading and the key's accessible label
 import { Theme } from "theme.slint";
@@ -16,7 +16,7 @@ import { LineTone, LogLine } from "output.slint";
 export component PluginLinesStrip inherits Rectangle {
     in property <[LogLine]> lines;
     in property <string> name;
-    in property <string> empty-text: @tr("Nothing said yet.");
+    in property <string> empty-text: @tr("No lines from this plugin.");
     callback open-all();
 
     height: col.preferred-height;

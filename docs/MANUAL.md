@@ -490,6 +490,21 @@ strip of its frame showed - "a partial vertical bar" - where the lines should ha
 by its top rail to put it beside the radio or on another screen; **RESET WINDOW SIZES** in the
 Fitted modules window brings it back.
 
+**Where a preset or START leaves you** (0.99.118). Press a plugin's preset key, or its **START**, and
+you are left on that plugin's own page, not on the receiver with a new tab behind it. Its own page
+is the first of its panel, instrument, picture and map pages (the one its **SHOW** key chooses). A
+decoder with none of those lands you on **Decoder output**, showing only that plugin's lines (the
+**Show all** key at the top of that page gives you every plugin's again), and a plugin that has
+neither a page nor lines lands you on its module page. Under a plugin's own page sit the last few
+lines it has written, with **Open all** to see all of them on Decoder output. A raw-signal (I/Q)
+decoder's lines are shown like an audio decoder's, and a preset that asks for the shared Decoder
+output window beside the plugin's own (POCSAG's, M17's and FT8's do) gets it, as it does in the
+classic window. This is only ever for a key you pressed: a plugin started by a saved session, by a
+schedule, by a patch or by another plugin brings no page to the front, and showing a page never
+retunes the radio or starts one. A page you tore off is unrolled where it is, not moved over your
+other windows. A map plugin that is merely idle is called **idle** and the note says what to press,
+never "failed".
+
 **A row in a plugin's panel can be a key** (0.99.77). Where a plugin lists things to choose between -
 the IBOC Radio plugin's programmes HD1 to HD8, say - press the row to choose it, rather than going
 into the plugin's settings to type the number: the row lights under the pointer, and the plugin gets
