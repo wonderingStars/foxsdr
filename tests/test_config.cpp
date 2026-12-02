@@ -870,6 +870,60 @@ void testSettingsFileGone(const fs::path& root) {
         const std::string laid = cascade::core::consent::overlay(ConfigStore::serialize(stale), live, cascade::core::consent::Role::Holder);
         CHECK(laid.find("\"telemetryChoiceUnread\": false") != std::string::npos);
     }
+
+    // M. (review core-1 finding 1) A SETTINGS FOLDER THAT DOES NOT ANSWER IS NOT A FIRST RUN. The look at the file says "not found" for a missing
+    // PARENT as well (a drive that is not connected, a network folder that did not answer), so a first run is only called when the nearest folder
+    // that does exist can be listed.
+    {
+        const fs::path d = folder("gone_m");
+        // (1) the nearest existing ancestor is a FILE, not a folder: nothing can be listed there, so nothing can be said about the settings
+        writeBytesTo(d / "blocker.txt", "x");
+        {
+            const std::string live = (d / "blocker.txt" / "sub" / "config.json").string();
+            AppConfig out = junkConfig();
+            ConfigStore::LoadReport rep;
+            CHECK(!ConfigStore::load(live, out, err, &rep));
+            CHECK(!err.empty());
+            CHECK(rep.cannotLook);
+            checkEqual(out, AppConfig{});
+        }
+        // (2) a folder that is not there, under one that is: a real first run (the program makes the folder when it first saves)
+        {
+            const std::string live = (d / "never" / "made" / "config.json").string();
+            AppConfig out = junkConfig();
+            ConfigStore::LoadReport rep;
+            CHECK(ConfigStore::load(live, out, err, &rep));
+            CHECK(err.empty());
+            CHECK(!rep.cannotLook);
+            checkEqual(out, AppConfig{});
+        }
+        // (3) a file name alone is the working directory: it answers
+        {
+            AppConfig out = junkConfig();
+            ConfigStore::LoadReport rep;
+            CHECK(ConfigStore::load("r4_no_such_settings_file_here.json", out, err, &rep));
+            CHECK(!rep.cannotLook);
+        }
+#ifdef _WIN32
+        // (4) a drive letter that is not there (a mapped home drive or a removable drive that is not connected)
+        {
+            const DWORD drives = GetLogicalDrives();
+            char letter = 0;
+            for (char c = 'Z'; c >= 'D'; --c) {
+                if ((drives & (1u << (c - 'A'))) == 0) { letter = c; break; }
+            }
+            CHECK(letter != 0);
+            if (letter != 0) {
+                const std::string live = std::string(1, letter) + ":\\FoxSDR-r4-gone\\config.json";
+                AppConfig out = junkConfig();
+                ConfigStore::LoadReport rep;
+                CHECK(!ConfigStore::load(live, out, err, &rep));
+                CHECK(rep.cannotLook);
+                checkEqual(out, AppConfig{});
+            }
+        }
+#endif
+    }
 }
 
 }  // namespace

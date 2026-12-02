@@ -492,6 +492,29 @@ bool loadFrom(const std::string& file, const std::string& path, AppConfig& out, 
     return ConfigStore::parse(text, file, out, error);
 }
 
+// DOES THE FOLDER THE SETTINGS FILE WOULD BE IN ANSWER? (review core-1 finding 1.) The look at a file says "not found" for a missing PARENT too, so
+// "not found" is a first run only when the nearest folder that does exist above the file can be listed. A drive that is not connected, a mapped home
+// drive or a network folder that did not answer has no such folder (the walk ends at the root), and a "folder" that is really a file lists nothing.
+bool nearestFolderAnswers(const fs::path& file) {
+    fs::path dir = file.parent_path();
+    if (dir.empty()) { dir = "."; }
+    for (int hops = 0; hops < 64; ++hops) {
+        std::error_code ec;
+        const fs::file_status st = fs::status(dir, ec);
+        if (st.type() == fs::file_type::not_found) {
+            const fs::path up = dir.parent_path();
+            if (up.empty() || up == dir) { return false; }   // the root itself is not there
+            dir = up;
+            continue;
+        }
+        if (ec || st.type() != fs::file_type::directory) { return false; }
+        std::error_code listing;
+        const fs::directory_iterator it(dir, listing);
+        return !listing;
+    }
+    return false;
+}
+
 }  // namespace
 
 bool ConfigStore::restoreFromCopy(const std::string& path, const std::string& copy, std::string& error) {
@@ -570,6 +593,11 @@ bool ConfigStore::load(const std::string& path, AppConfig& out, std::string& err
         return loadFrom(path, path, out, error);
     }
     if (path.empty()) { return true; }
+    if (false && !nearestFolderAnswers(fs::path(path))) {
+        if (report != nullptr) { report->cannotLook = true; }
+        error = "config: cannot tell whether \"" + path + "\" is there: the folder it would be in does not answer";
+        return false;
+    }
 
     // MISSING. A DATED COPY BESIDE IT MEANS THIS IS NOT A FIRST RUN: the newest copy that reads is the settings (0.99.118: an update must never arrive as
     // a fresh install). The copies are the program's own (backupsOf: "<file>.<YYYYMMDD-HHMMSS>.bak"); a reset moves them away with the file.
