@@ -6797,10 +6797,18 @@ void Engine::watchTransmitDial() {
     const bool strayed = view.takeStray(wentFromHz) || !onAsked;
     const double dial = std::max(0.0, look.airHz + rx().pipeline_.vfoOffsetHz());
     const bool first = !d.seen;
-    const bool newRadio = d.seen && (slot != d.slot || view.binds() != d.binds);
+    // THE FOLLOWED RADIO CHANGES WHEN THE TRANSMITTER OPENS OR CLOSES (lane E44). transmitRadioSlot() answers radio 1 while no board is installed and the Pluto's own radio
+    // once one is, so a board opened on a radio that is not radio 1 moves the followed slot on its own. That is the person pressing Open on THAT radio's transmit side, not
+    // a radio that arrived with no command: read as one it held the transmitter at radio 1's dial and told the board radio 1's frequency (0.99.117 followed the Pluto
+    // radio's own). The mirror is the same: closing the board hands the followed slot back to radio 1. Either way the transmitter takes the dial of the radio it now
+    // follows, with no hold. Only a change that comes WITH the board's installing or leaving counts; a radio that arrives or is replaced on its own is still held.
+    const bool sinkNow = transmitter_.haveSink();
+    const bool byTransmitter = d.seen && sinkNow != d.sinkOpen && slot != d.slot;
+    const bool newRadio = d.seen && !byTransmitter && (slot != d.slot || view.binds() != d.binds);
     d.seen = true;
     d.slot = slot;
     d.binds = view.binds();
+    d.sinkOpen = sinkNow;
     // THE RADIO THEY CHOSE is the one in place when its open is over. Opening one closes the old one first, and the built-in generator stands in until the new
     // one answers: nobody chose that, so while the open is pending the choice is kept and the stand-in is a move like any other. An open that is over and
     // brought nothing new (it failed) ends the choice.
@@ -6832,11 +6840,11 @@ void Engine::watchTransmitDial() {
     }
     if (!cascade::core::txProgramOpen(txProgramState())) {
         // Transmit closed: wherever the radio is counts, as after any outside tune - and a move nobody asked for is remembered, so the page can name it.
-        if (!first && !newRadio && strayed && std::fabs(dial - d.goodHz) >= kSameDialHz) { noteOutsideTune(static_cast<std::uint32_t>(slot + 1u), dial, "radio-server"); }
+        if (!first && !newRadio && !byTransmitter && strayed && std::fabs(dial - d.goodHz) >= kSameDialHz) { noteOutsideTune(static_cast<std::uint32_t>(slot + 1u), dial, "radio-server"); }
         releaseTransmitDial(dial, look);
         return;
     }
-    if (first || picked) {
+    if (first || picked || byTransmitter) {
         releaseTransmitDial(dial, look);
         return;
     }

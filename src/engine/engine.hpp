@@ -1015,6 +1015,7 @@ private:
         bool seen = false;
         std::size_t slot = 0;
         std::uint64_t binds = 0;
+        bool sinkOpen = false;     // a transmit board was installed at the last look (lane E44): the followed radio changes with it (transmitRadioSlot), and that is not a radio arriving
         double goodHz = 0.0;       // the receive dial the transmitter follows: the last one that was asked for
         double movedHz = 0.0;      // while held: where the receiver is instead
         bool held = false;

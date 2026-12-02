@@ -704,6 +704,12 @@ void testCSavedWithTheirRealKind() {
 
 // ---- D -----------------------------------------------------------------------------------------------------------------------------------------
 
+// The transmit oscillator the fake board was last written (the receive one is altvoltage0): what the transmitter was really told.
+double txLoHz(Pluto& p) {
+    const std::string v = p.d.attr("ad9361-phy/out/altvoltage1/frequency");
+    return v.empty() ? 0.0 : std::strtod(v.c_str(), nullptr);
+}
+
 void testDPlutoAsRadioTwoAndTheTransmitter() {
     std::printf("D: a Pluto as radio 2 opens, and the transmitter follows it\n");
     Pluto pluto;
@@ -729,6 +735,10 @@ void testDPlutoAsRadioTwoAndTheTransmitter() {
         CHECK_EQ(again.status(), FOXAPI_BUSY);
         CHECK(std::string(again.result.message).find("Radio 2") != std::string::npos);
     }
+    // two different dials, both inside the board's transmit range (325 MHz up: a figure below it is refused by the board, and the frequency check would see nothing)
+    CHECK_EQ(r.send(r.aimed(FOXAPI_OP_SET_FREQUENCY, 1, 350.5e6)).status(), FOXAPI_OK);
+    CHECK_EQ(r.send(r.aimed(FOXAPI_OP_SET_FREQUENCY, 2, 433.0e6)).status(), FOXAPI_OK);
+    CHECK(r.until([&] { return std::fabs(r.radio(2).tunedHz - 433.0e6) < 1.0 && std::fabs(r.radio(1).tunedHz - 350.5e6) < 1.0; }, 10000));
     // THE TRANSMITTER: opened with no address of its own it takes the Pluto's (radio 2's, not radio 1's generator), and follows radio 2
     CHECK_EQ(Access::transmitSlot(r.eng), static_cast<std::size_t>(0));   // (no transmitter open yet: the rule's first answer)
     CHECK_EQ(r.send(r.aimed(FOXAPI_OP_TX_OPEN, 1, 0.0, 0, pluto.uriArgs().c_str())).status(), FOXAPI_OK);
@@ -737,10 +747,81 @@ void testDPlutoAsRadioTwoAndTheTransmitter() {
     CHECK_EQ(Access::transmitSlot(r.eng), static_cast<std::size_t>(1));
     r.pump(5);
     CHECK_EQ(r.fact("transmit.radio"), std::string("2"));
+    // ...AND IT IS ON RADIO 2's FREQUENCY: the board was told the Pluto's own dial (the first look after the transmitter opened used to read the change of followed radio
+    // as a radio that arrived with no command and hold the transmitter at radio 1's dial: lane E44)
+    CHECK(r.until([&] { return std::fabs(txLoHz(pluto) - r.radio(2).tunedHz) < 1.0; }, 5000));
+    CHECK(std::fabs(txLoHz(pluto) - r.radio(2).tunedHz) < 1.0);
+    CHECK(std::fabs(txLoHz(pluto) - r.radio(1).tunedHz) > 1000.0);
+    CHECK(r.fact("tx.dial.held").empty());
     // a radio's stop ends the key only when that radio is the transmitter's: removing radio 2 gives the transmitter back to radio 1
     CHECK_EQ(r.send(r.aimed(FOXAPI_OP_RADIO_REMOVE, 1, 0.0, 2)).status(), FOXAPI_OK);
     r.pump(5);
     CHECK_EQ(r.fact("transmit.radio"), std::string("1"));
+}
+
+// LANE E44 (the API review's finding 1): opening the transmitter on a radio that is NOT radio 1 puts it on THAT radio's frequency. Until a transmitter is open the rule
+// follows radio 1; the moment the board is installed it follows the Pluto's radio, and the watch read that change of followed radio as a radio that arrived with no command:
+// it held the transmitter at radio 1's dial, so the board was told radio 1's frequency and a key would have radiated there. RADIO 1 is on 350.5 MHz, RADIO 2 the Pluto on
+// 433 MHz, SPLIT off.
+void testD3TransmitterOpensOnTheOtherRadiosFrequency() {
+    std::printf("D3: the transmitter opened on radio 2 is on radio 2's frequency, not radio 1's\n");
+    Pluto pluto;
+    CHECK(pluto.start());
+    Rig r;
+    CHECK_EQ(r.send(r.aimed(FOXAPI_OP_SET_FREQUENCY, 1, 350.5e6)).status(), FOXAPI_OK);
+    CHECK_EQ(r.add(2, "open-pluto:" + pluto.uriArgs()).status(), FOXAPI_OK);
+    CHECK(r.until([&] { return r.fact("radio.2.source") == "pluto"; }, 30000));
+    CHECK_EQ(r.send(r.aimed(FOXAPI_OP_SET_FREQUENCY, 2, 433.0e6)).status(), FOXAPI_OK);
+    CHECK(r.until([&] { return std::fabs(r.radio(2).tunedHz - 433.0e6) < 1.0 && std::fabs(r.radio(1).tunedHz - 350.5e6) < 1.0; }, 10000));
+    CHECK(std::fabs(r.radio(1).tunedHz - 350.5e6) < 1.0);
+    CHECK(std::fabs(r.radio(2).tunedHz - 433.0e6) < 1.0);
+    // the person opens the TRANSMIT page and presses Open
+    CHECK_EQ(r.send(r.aimed(FOXAPP_OP_SET_TRANSMIT_PAGE_OPEN, 0, 0.0, 1)).status(), FOXAPI_OK);
+    CHECK_EQ(r.send(r.aimed(FOXAPI_OP_TX_OPEN, 1, 0.0, 0, pluto.uriArgs().c_str())).status(), FOXAPI_OK);
+    CHECK(r.until([&] { return Access::transmitSlot(r.eng) == static_cast<std::size_t>(1); }));
+    r.pump(20);
+    CHECK_EQ(r.fact("transmit.radio"), std::string("2"));
+    std::printf("  the board's transmit LO: %.1f Hz (radio 1 %.1f, radio 2 %.1f)\n", txLoHz(pluto), r.radio(1).tunedHz, r.radio(2).tunedHz);
+    CHECK(std::fabs(txLoHz(pluto) - 433.0e6) < 1.0);          // radio 2's dial
+    CHECK(std::fabs(txLoHz(pluto) - 350.5e6) > 1000.0);       // never radio 1's
+    CHECK(r.fact("tx.dial.held").empty());                    // and nothing is held: the receiver did not "move on its own"
+    CHECK(r.fact("tx.dial.moved").empty());
+    // the transmitter keeps following radio 2 afterwards (a tune of the person's on radio 2 is followed as it always was)
+    CHECK_EQ(r.send(r.aimed(FOXAPI_OP_SET_FREQUENCY, 2, 434.0e6)).status(), FOXAPI_OK);
+    CHECK(r.until([&] { return std::fabs(txLoHz(pluto) - 434.0e6) < 1.0; }, 10000));
+    CHECK(std::fabs(txLoHz(pluto) - 434.0e6) < 1.0);
+    // MIRROR: the transmitter is closed with its page still open - the followed radio goes back to radio 1, which is no radio arriving with no command either.
+    CHECK_EQ(r.send(r.aimed(FOXAPI_OP_TX_CLOSE, 1)).status(), FOXAPI_OK);
+    r.pump(20);
+    CHECK_EQ(r.fact("transmit.radio"), std::string("1"));
+    CHECK(r.fact("tx.dial.held").empty());
+    // ...and opened again it is on radio 2's frequency as it is NOW (radio 2 moved while it was closed), not on what either radio was before
+    CHECK_EQ(r.send(r.aimed(FOXAPI_OP_SET_FREQUENCY, 2, 435.5e6)).status(), FOXAPI_OK);
+    CHECK(r.until([&] { return std::fabs(r.radio(2).tunedHz - 435.5e6) < 1.0; }, 10000));
+    CHECK_EQ(r.send(r.aimed(FOXAPI_OP_TX_OPEN, 1, 0.0, 0, pluto.uriArgs().c_str())).status(), FOXAPI_OK);
+    CHECK(r.until([&] { return Access::transmitSlot(r.eng) == static_cast<std::size_t>(1); }));
+    CHECK(r.until([&] { return std::fabs(txLoHz(pluto) - 435.5e6) < 1.0; }, 5000));
+    CHECK(std::fabs(txLoHz(pluto) - 435.5e6) < 1.0);
+    CHECK(r.fact("tx.dial.held").empty());
+}
+
+// SPLIT ON: the transmit frequency is the person's own; opening on radio 2 must not disturb it.
+void testD3SplitStaysWhereItWas() {
+    std::printf("D3b: SPLIT on, the transmitter opened on radio 2 is on the split frequency\n");
+    Pluto pluto;
+    CHECK(pluto.start());
+    Rig r;
+    CHECK_EQ(r.send(r.aimed(FOXAPI_OP_SET_FREQUENCY, 1, 350.5e6)).status(), FOXAPI_OK);
+    CHECK_EQ(r.add(2, "open-pluto:" + pluto.uriArgs()).status(), FOXAPI_OK);
+    CHECK(r.until([&] { return r.fact("radio.2.source") == "pluto"; }, 30000));
+    CHECK_EQ(r.send(r.aimed(FOXAPI_OP_SET_FREQUENCY, 2, 433.0e6)).status(), FOXAPI_OK);
+    CHECK(r.until([&] { return std::fabs(r.radio(2).tunedHz - 433.0e6) < 1.0; }, 10000));
+    CHECK_EQ(r.send(r.aimed(FOXAPI_OP_TX_SET_SPLIT, 1, 438.25e6, 1)).status(), FOXAPI_OK);
+    CHECK_EQ(r.send(r.aimed(FOXAPI_OP_TX_OPEN, 1, 0.0, 0, pluto.uriArgs().c_str())).status(), FOXAPI_OK);
+    CHECK(r.until([&] { return Access::transmitSlot(r.eng) == static_cast<std::size_t>(1); }));
+    r.pump(20);
+    CHECK(r.until([&] { return std::fabs(txLoHz(pluto) - 438.25e6) < 1.0; }, 5000));
+    CHECK(std::fabs(txLoHz(pluto) - 438.25e6) < 1.0);
 }
 
 void testDPlutoSurvivesARestart() {
@@ -802,6 +883,8 @@ int main(int argc, char** argv) {
     testB2OffsetTuning();
     testCSavedWithTheirRealKind();
     testDPlutoAsRadioTwoAndTheTransmitter();
+    testD3TransmitterOpensOnTheOtherRadiosFrequency();
+    testD3SplitStaysWhereItWas();
     testDPlutoSurvivesARestart();
     testESoundCardStaysRefused();
     return check::finish("test_engine_api_source_kinds");
