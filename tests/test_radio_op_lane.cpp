@@ -13,6 +13,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -450,6 +451,36 @@ void testADriverThatThrowsOnTheWorker() {
     CHECK(s.undones == undones + 1);  // the screen is still told what the radio has
 }
 
+// R1 (review of 0.99.118, engine finding 10): A WORKER THREAD THAT CANNOT BE CREATED. launch() constructed a std::thread per driver call with no catch: when the
+// constructor threw (the process short of threads or memory) the exception left submit() and the flight never "returned", so the lane stayed busy for good and every
+// later setting for that radio was queued and never sent. The change is a refusal (done(false), nothing was sent), and the lane is free for the next one.
+void testAThreadThatCannotBeCreated() {
+    std::printf("  a worker thread that cannot be created: a refusal, and the lane is not left busy\n");
+    auto d = std::make_shared<Driver>();
+    Screen s;
+    RadioOpLane lane;
+    lane.setSpawnForTest([](std::function<void()>) { throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again)); });
+    bool threw = false;
+    bool answered = false;
+    try {
+        answered = lane.submit(gainOp(d, s, 20));
+    } catch (...) {
+        threw = true;
+    }
+    CHECK(!threw);
+    CHECK(answered);
+    CHECK(!lane.busy());
+    CHECK(s.dones == 1);
+    CHECK(s.refusals == 1);
+    CHECK(d->calls.load() == 0);  // nothing was sent to the radio
+    // (the rest of a change is not started either)
+    lane.setSpawnForTest(nullptr);
+    CHECK(lane.submit(gainOp(d, s, 30)));
+    CHECK(s.dones == 2);
+    CHECK(s.refusals == 1);
+    CHECK(d->value.load() == 30);
+}
+
 void testTheLastWordWhenDoneWillNeverRun() {
     std::printf("  the last word: said once when done() will never run, never when it does\n");
     for (const int how : {0, 1, 2, 3}) {  // 0 done runs; 1 abandoned in flight; 2 abandoned answered-but-unpolled; 3 cancelled and refused
@@ -824,6 +855,7 @@ int main() {
     testAbandonKeepsTheRadioAliveUntilTheCallReturns();
     testRestartAndAReportForAnAbandonedCall();
     testADriverThatThrowsOnTheWorker();
+    testAThreadThatCannotBeCreated();
     testTheLastWordWhenDoneWillNeverRun();
     testTheCallersScopesGoWithTheCall();
     testTheRestOfAChangeFollowsEachAnswer();

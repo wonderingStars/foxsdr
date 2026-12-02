@@ -59,7 +59,20 @@ void RadioOpLane::launch(std::function<bool()> work) {
         flight->cv.notify_all();
         if (lastWord) { lastWord(ok); }  // (while `drop` still holds the radio)
     };
-    std::thread(std::move(body)).detach();
+    // A WORKER THAT CANNOT BE STARTED (the process is short of threads or memory; review of 0.99.118, engine finding 10): the call was never made, so the change is a
+    // refusal and the flight is over. Without this the exception left submit() and the flight never returned: the lane stayed busy for good, and every later setting of
+    // the radio was queued and never sent.
+    try {
+        if (spawn_) {
+            spawn_(std::move(body));
+        } else {
+            std::thread(std::move(body)).detach();
+        }
+    } catch (...) {
+        std::lock_guard<std::mutex> lk(flight->m);
+        flight->ok = false;
+        flight->returned = true;
+    }
 }
 
 bool RadioOpLane::finishIfAnswered(std::chrono::milliseconds wait) {

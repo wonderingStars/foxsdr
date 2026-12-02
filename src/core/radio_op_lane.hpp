@@ -111,6 +111,8 @@ public:
     RadioOpLane& operator=(const RadioOpLane&) = delete;
 
     void setClockForTest(std::function<Clock::time_point()> now) { now_ = std::move(now); }
+    // TESTS: what starts a worker (default: a detached std::thread). A test makes it throw, as a process short of threads or memory does.
+    void setSpawnForTest(std::function<void(std::function<void()>)> spawn) { spawn_ = std::move(spawn); }
 
     // True when the call finished (and done() has run) before this returned.
     bool submit(Op op, std::chrono::milliseconds inlineBudget = kInlineBudget);
@@ -185,6 +187,7 @@ private:
     void startNext();
 
     std::function<Clock::time_point()> now_;
+    std::function<void(std::function<void()>)> spawn_;
     std::unique_ptr<Running> running_;
     std::deque<Op> queue_;
     std::deque<Report> reports_;
