@@ -15,7 +15,7 @@ version exists. The whole request is:
 
     GET /api/update?v=0.55.0
 
-That is the entire payload: the version running. No identifier of any kind is
+That is the entire payload: the version running, plus `&channel=beta` if your copy is set to beta updates. No identifier of any kind is
 sent, no cookie is stored, and the answer is not cached anywhere that could be
 correlated with a later request. It is a separate thing from the usage report
 and shares no state with it.
@@ -130,7 +130,9 @@ exactly as many.
 - The application makes two other network requests, both part of fetching the
   plugin catalogue: to GitHub (raw.githubusercontent.com) for the public list,
   the first time you open the plugin store window in a session and whenever
-  you press **CHECK NOW** in it — nothing is fetched at startup — and, since
+  you press **CHECK NOW** in it, whenever you press Install or Update (unless
+  the list was read in the last 30 seconds), and once more if a download then
+  fails — nothing is fetched at startup — and, since
   FoxSDR 0.99.47, to foxsdr.com for a short regional list of plugins offered
   only in some countries. A plugin on that list downloads from foxsdr.com
   instead of GitHub. foxsdr.com decides what to answer from the two-letter
@@ -271,10 +273,12 @@ log, scrubbed the same way; the FoxSDR version, install channel and update
 channel; the operating system and build and the processor architecture; and the
 seconds since FoxSDR started.
 
+If an RTL-SDR will not open because FoxSDR does not drive its tuner chip, the failure report also says which: "E4000" or "unidentified".
+
 **With Usage reporting off** no report about a radio is made or sent. (FoxSDR
 0.99.109 to 0.99.114 sent one that carried **no install identifier, no session
 identifier and no sequence number**, only a random number made for that one
-message; the server still accepts that form from those versions. From 0.99.115
+message; the website still answers those versions but no longer keeps any radio report, radio journal entry or running-radio notice they send. From 0.99.115
 FoxSDR does not send it.) As with every report, the network necessarily shows
 your address to the server; the server does not read, log or store it.
 
@@ -286,7 +290,7 @@ frequency correction in ppm, bias tee, antenna port name, direct sampling,
 decimation, and **the band the radio was in by name, such as "fm-broadcast" -
 never the frequency**), once a minute how the radio's stream is doing (samples
 per second achieved, samples dropped, buffer fill, USB errors), each recovery,
-and how and why the radio closed - and, once a session, a description of the
+and how and why the radio closed; when a radio stops other than at your request, whether the computer had slept while it was open (or in the 60 seconds before), and how many seconds after waking it stopped; if the same radio is seen again within two minutes of a close you did not ask for, how many seconds that took; and, when a setting is refused as outside what the radio can do, what asked for it (a typed figure, the band list, the scanner, a bookmark, a plugin preset or a restore of your settings), never the value - and, once a session, a description of the
 machine around it: processor model (without its clock speed), thread count,
 memory, graphics adapter and driver version, the USB host controllers' product
 names, the audio system in use, how many displays and each one's scaling. The
@@ -294,6 +298,8 @@ journal and that description carry your install identifier. The first launch
 of an install also sends a **first-session record** (the same anonymous counts
 as the usage report, about a minute in and again when something fails) so that
 people who run FoxSDR once are counted.
+
+If an SDRplay radio is slow to answer, FoxSDR's report says which operation it was, how long it waited in milliseconds, and whether you kept waiting, cancelled or restarted the SDRplay service.
 
 Turning **Usage reporting** off stops the journal, the machine description, the
 first-session record, the still-running beat, the usage report and the radio
@@ -533,6 +539,7 @@ but the one sixty-second rule.
 | `upd_dl` | An update download did not complete. |
 | `upd_verify` | An update downloaded and did not match its published checksum, and was discarded. |
 | `upd_run` | The installer could not be started, or the Microsoft Store's install request failed. |
+| `upd_step.<step>` | Since 0.99.118. Which update steps happened: `shown` (a newer version was offered on screen), `download` (Download was pressed), `verified` (a download matched its published checksum), `install` (Install was pressed), `notnow` ("Not now" was pressed), `off` (the Updates tick is off). Once a session for each step. |
 | `plug_cat` | The plugin catalogue could not be fetched or read. The public catalogue only: a plugin site (since 0.99.74) that cannot be reached is not counted. |
 | `plug_inst.<class>` | A plugin install failed. The public catalogue's plugins only: a failed install of a plugin from a plugin site is not counted. |
 | `plug_load.<class>` | A plugin was refused at load. Once a session for each kind. |
@@ -540,6 +547,8 @@ but the one sixty-second rule.
 | `setup.<kind>.<family>` | Since 0.99.107. What FoxSDR's first-run radio check found on this computer, one count for each radio it found on the USB bus (or one for none): whether the radio is usable, is on the wrong driver, is missing its vendor software, is set up but not listed by FoxSDR, or no radio was found at all. A check run again counts only a finding it has not already counted. Once a session for each finding. |
 | `slow.<scope>.<tier>` | Since 0.99.65. A frame of the window took 250 ms or more: one count for each such frame, under the part of the frame that took most of it and the tier it reached. Not once a session - how many is the question. |
 | `recovered.<what>` | Since 0.99.65. FoxSDR met a fault at the place the word names and carried on. |
+
+When Usage reporting and Diagnostics are on, FoxSDR also counts which update steps happened, such as a newer version being shown or Download being pressed. These are counts only.
 
 **Drivers.** The kind of radio driver, the same word the diagnostics already use.
 A name FoxSDR does not know is `other`.
@@ -1497,6 +1506,8 @@ what any particular one DOES with it.
   declared name, a reason from a fixed list and a number of minutes, **never a
   frequency**. Those lines are scrubbed like every other log line when a bundle
   or a report is put together.
+- Aircraft Info, and the ADS-B decoder from 1.13.0 unless you untick Online aircraft info + photos in its settings (it is ticked when you install it), send an aircraft's six-character ICAO address to foxsdr.com and, when foxsdr.com does not know it or cannot be reached, to api.adsbdb.com. When you open an aircraft's details, the ADS-B decoder also asks api.planespotters.net for a photo and fetches the picture from the address it returns. Each service asked sees your internet address and which aircraft was asked about.
+- A plugin can mark what it decodes as private; the pager decoders do. FoxSDR then keeps those decoded lines off its web page and out of remote sessions, wherever the decoder runs. Before FoxSDR 0.99.118 that did not hold for a decoder in the patch.
 - **FoxSDR's own reporting (above) never carries it.** The usage, crash,
   feature and bug reports have no field for it and never will; this section
   is only about what a plugin's OWN code may read and do, through the
