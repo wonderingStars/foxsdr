@@ -1339,7 +1339,7 @@ struct Pinned {
 
 // The engine's command path (Engine::applyCommand), src/ without the windows (gui/ is the person's own window).
 const Pinned kCommandCallers[] = {
-    {"engine/engine.cpp", 4, "OUTSIDE: a plugin's queued control (held in applyPluginApi). OWN: the window's local queue; the function itself and its all-radios loop"},
+    {"engine/engine.cpp", 5, "OUTSIDE: a plugin's queued control (held in applyPluginApi). OWN: the window's local queue; the function itself and its all-radios loop; FOXAPP_OP_UNATTENDED_SELECT's own SELECT_SOURCE (vehicle mode's receive watchdog: an app op that is LOCAL only, in no outside profile and not on the allow-list, so no outside program reaches it - test_engine_api_receive_only, onlyThisMachineSetsIt)"},
     {"engine/engine_macros.cpp", 1, "OWN: a macro the person ran"},
     {"engine/engine_radio_saved.cpp", 3, "OWN: the saved radios put back at start"},
     {"engine/engine_radios.cpp", 1, "OWN: closing a radio the person removes stops it"},

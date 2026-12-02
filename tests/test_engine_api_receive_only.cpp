@@ -157,6 +157,10 @@ void onlyThisMachineSetsIt() {
     CHECK(waitFact(s, "1"));
     CHECK_EQ(hold(s, 2), FOXAPI_OUT_OF_RANGE);
     CHECK(waitFact(s, "1"));
+    // THE WATCHDOG'S OWN SELECT is the same: a REMOTE session (the web page's is one) cannot send it. It is why the route list of test_engine_api_remote_tx (G) counts the
+    // engine's own call of SELECT_SOURCE inside it as the person's own and not an outside route (lane O2: this proof stands behind that row).
+    CHECK_EQ(remote.run(cmd(FOXAPP_OP_UNATTENDED_SELECT, 0, 1, "siggen")).status(), FOXAPI_DENIED);
+    CHECK_EQ(s.run(cmd(FOXAPP_OP_UNATTENDED_SELECT, 0, 1, "siggen")).status(), FOXAPI_OK);
 }
 
 void anUnattendedSelectAnswersAsSelectDoes() {
