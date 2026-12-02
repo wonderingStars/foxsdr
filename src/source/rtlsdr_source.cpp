@@ -2007,6 +2007,10 @@ bool RtlSdrSource::setSampleRateHz(double hz) {
     } else {
         setError(rre::noteControlRefusedText(this, "rtlsdr", rre::Control::Rate, "the radio refused that sample rate: " + link_->rtl->lastError()) + notAnsweringWords(*link_));
     }
+    // THE RESTART IS ITS OWN OPERATION (review of 0.99.118, drivers finding 2). A transfer in the rate change that timed out makes the chip object refuse every
+    // later transfer of THIS operation without reaching USB, resetBuffer() included; a bus that answers again a moment later would then be condemned below
+    // for a restart that was never tried. The words of the rate change's own refusal are already taken above; the restart gets one try of its own.
+    if (wasStreaming && link_->rtl) { link_->rtl->beginOperation(); }
     if (wasStreaming && !startStreamLocked()) {
         // A STREAM THAT WILL NOT COME BACK IS A FAULT, not merely a failed
         // call. The reader thread wakes to a closed pipe and leaves; without

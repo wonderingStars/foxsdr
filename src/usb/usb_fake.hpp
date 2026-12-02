@@ -176,6 +176,9 @@ public:
     // for at least that long TIMES OUT (-1, the transport's own words), is not recorded and never reaches the register model. Settable from any thread; clear it
     // (0) and the next transfer is answered at once, as a bus that recovers.
     std::atomic<int> controlHoldMs{0};
+    // How many transfers the hold applies to: -1 (the default) every transfer while controlHoldMs is above zero; N > 0 only the next N, after which the bus
+    // answers again by itself (a hub hiccup that passes: one stalled transfer, then a healthy bus).
+    std::atomic<int> controlHoldTransfers{-1};
     std::atomic<int> controlTimeouts{0};
     // When true and bulkQueue is empty, readBulk() serves a paced endless stream instead of timing out (a streaming dongle).
     std::atomic<bool> bulkEndless{false};
@@ -208,6 +211,9 @@ public:
     bool heldPastBound(unsigned timeoutMs) {
         const int hold = controlHoldMs.load();
         if (hold <= 0) { return false; }
+        const int left = controlHoldTransfers.load();
+        if (left == 0) { return false; }
+        if (left > 0) { controlHoldTransfers.store(left - 1); }
         const unsigned waitMs = static_cast<unsigned>(hold) < timeoutMs ? static_cast<unsigned>(hold) : timeoutMs;
         std::this_thread::sleep_for(std::chrono::milliseconds(waitMs));
         if (static_cast<unsigned>(hold) < timeoutMs) { return false; }
