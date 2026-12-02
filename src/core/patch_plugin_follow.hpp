@@ -117,6 +117,12 @@ inline FollowResult followDecoderPlugins(Graph& g, const std::vector<FollowModul
         // 1. the file name is loaded: the key wins.
         if (const FollowModule* m = detail::byKey(modules, base)) {
             bool changed = false;
+            // A MODULE NO INSTALL RECORD NAMES (copied in by hand) has no id, and the node must say so (review R3, engine 9): left alone, the node kept the id and name of the plugin it was
+            // pointed at BEFORE, and the day this module was not loaded rule 2 below moved the node back to that plugin, silently, with only a log line.
+            if (m->id.empty()) {
+                if (!n->pluginId.empty()) { n->pluginId.clear(); changed = true; }
+                if (!n->pluginName.empty()) { n->pluginName.clear(); changed = true; }
+            }
             if (!m->id.empty() && m->id.size() <= kMaxPluginIdBytes && n->pluginId != m->id) { n->pluginId = m->id; changed = true; }
             if (!m->id.empty() && !m->name.empty() && m->name.size() <= kMaxPluginNameBytes && n->pluginName != m->name) { n->pluginName = m->name; changed = true; }
             out.tagged = out.tagged || changed;

@@ -184,9 +184,12 @@ inline TableRow tableRowFrom(std::string_view from, std::string_view line, std::
 // A LINE THE ENGINE SERVED AS SEVERAL ROWS, put together again (core/decoder_wrap.hpp). DECODER_LINES value[2] is the row's place in its line (0 the first) and value[3] the number of
 // spaces that stood between the row before and this one (the row break swallows them). A further row's text is indented by two spaces, which are not the decoder's.
 // =================================================================================================================================
+// THE COUNT IS CLAMPED (review R3, core-1 9): it arrives from the engine, which for a remote session is another program, and the line grew by exactly that many spaces - one append
+// of up to two thousand million bytes. The engine cuts a line into rows of at most kDecoderRowBytes (159, core/decoder_wrap.hpp), so no honest gap between two rows is wider.
+inline constexpr int kMaxSpacesBetweenRows = 159;
 inline void appendTableContinuation(std::string& line, std::string_view rowText, int spacesBetween) {
     if (rowText.size() >= 2 && rowText[0] == ' ' && rowText[1] == ' ') { rowText.remove_prefix(2); }
-    line.append(static_cast<std::size_t>(spacesBetween > 0 ? spacesBetween : 0), ' ');
+    line.append(static_cast<std::size_t>(spacesBetween > 0 ? (spacesBetween < kMaxSpacesBetweenRows ? spacesBetween : kMaxSpacesBetweenRows) : 0), ' ');
     line.append(rowText);
 }
 
@@ -197,9 +200,14 @@ namespace table_detail {
 
 inline char lowerAscii(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
 // -1, 0, 1: capital letters do not matter; two runs of digits are compared as numbers, so address 9 comes before address 10.
+// ONE ORDERING (review R3, core-1 7): a cell of only digits comes BEFORE any cell that is not, and each kind is ordered within itself (numbers as numbers, text as text). Comparing
+// numbers only when BOTH cells were digits made "9" < "10" (numbers), "10" < "1a" (text) and "1a" < "9" (text) a cycle, which std::stable_sort must not be given (rows out of
+// order, and an assertion in a debug build).
 inline int compareText(std::string_view a, std::string_view b) {
-    const bool numbers = !a.empty() && !b.empty() && digitsAtFront(a) == a.size() && digitsAtFront(b) == b.size();
-    if (numbers) {
+    const bool aNumber = !a.empty() && digitsAtFront(a) == a.size();
+    const bool bNumber = !b.empty() && digitsAtFront(b) == b.size();
+    if (aNumber != bNumber) { return aNumber ? -1 : 1; }
+    if (aNumber) {
         while (a.size() > 1 && a[0] == '0') { a.remove_prefix(1); }
         while (b.size() > 1 && b[0] == '0') { b.remove_prefix(1); }
         if (a.size() != b.size()) { return a.size() < b.size() ? -1 : 1; }

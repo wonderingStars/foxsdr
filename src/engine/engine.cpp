@@ -9594,6 +9594,18 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                         res.applied[0] = static_cast<double>(who.kind);
                         res.applied[1] = static_cast<double>(who.number);
                         return refuse(FOXAPI_BUSY, ("in use by " + holder.describe()).c_str());
+                    } else if (scopedSlot() == 0u && patchRunning_ && patchKeepRunning_ && !patchRadios_.empty()) {
+                        // ANY OTHER DEVICE FOR THE FIRST RADIO WHILE A KEPT PATCH RUNS (review R3, engine 3). No part names this radio, so the ledger has no holder - but the running patch takes
+                        // whatever device the first radio holds on its next pass (the loan, engine_patch_radios.cpp), so the radio would open, be taken away a pass later, and the Source would fall
+                        // back to the generator with only a log line (and STOP would hand the receiver the radio it had picked, not the one the patch lent). The same answer as for a radio a
+                        // part names: "the running patch", which the window turns into "Stop the patch to use it here?". Nothing is opened, counted or reported: the radio never failed.
+                        const cascade::core::patch::NodeId part = patchRadios_.begin()->first;
+                        const cascade::core::patch::Node* partNode = patchGraph_.find(part);
+                        rx().sourceError_ = cascade::core::refusal::sourceSentence(cascade::core::refusal::kHolderPatchRunning, static_cast<int>(part), partNode != nullptr ? partNode->name : std::string());
+                        cascade::core::diagLogf("source: choosing a %s radio was refused: the running patch has the first radio", kind.c_str());
+                        res.applied[0] = static_cast<double>(cascade::core::refusal::kHolderPatchRunning);
+                        res.applied[1] = static_cast<double>(part);
+                        return refuse(FOXAPI_BUSY, "in use by the running patch");
                     }
                 }
             }

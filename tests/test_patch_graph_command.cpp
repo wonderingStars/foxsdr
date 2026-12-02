@@ -298,6 +298,49 @@ int main() {
         }
     }
 
+    // --- 3b. the rebase and the workflows (review R3, core-1 8) -------------------
+    {
+        const auto flowsHold = [](const pc::Graph& g) {
+            for (const pc::Node& n : g.nodes()) {
+                if (n.flow != pc::kNoFlow && g.findFlow(n.flow) == nullptr) { return false; }
+            }
+            return true;
+        };
+        // (a) the page ADDED a part to a workflow the engine has since forgotten: the part must not carry an id no workflow has.
+        {
+            pc::NodeId radio = 0, chan = 0, demod = 0, sink = 0;
+            pc::Graph base = buildPatch(radio, chan, demod, sink);
+            const pc::FlowId f = base.addFlow("pagers");
+            CHECK(base.setFlow(demod, f));
+            pc::Graph draft = base;
+            const pc::NodeId added = draft.addNode(pc::NodeKind::Display, "Scope", pc::PortType::Iq, 3.0f, 4.0f);
+            CHECK(draft.setFlow(added, f));
+            pc::Graph now = base;
+            CHECK(now.dropFlow(f));
+            const pc::Graph out = pc::rebaseDraft(base, draft, now);
+            CHECK(out.find(added) != nullptr);
+            CHECK(flowsHold(out));   // RED today: the added part carries the forgotten workflow's id
+            CHECK(out.find(added) != nullptr && out.find(added)->flow == pc::kNoFlow);
+        }
+        // (b) the page made a NEW workflow and the engine made another under the same number meanwhile: the page's part must not join the engine's.
+        {
+            pc::NodeId radio = 0, chan = 0, demod = 0, sink = 0;
+            const pc::Graph base = buildPatch(radio, chan, demod, sink);
+            pc::Graph draft = base;
+            const pc::FlowId mine = draft.addFlow("mine");
+            CHECK(draft.setFlow(chan, mine));
+            pc::Graph now = base;
+            const pc::FlowId theirs = now.addFlow("the engine's");
+            CHECK(theirs == mine);   // the ids are reused: both sides counted up from none
+            CHECK(now.setFlow(demod, theirs));
+            const pc::Graph out = pc::rebaseDraft(base, draft, now);
+            CHECK(flowsHold(out));
+            CHECK(out.findFlow(theirs) != nullptr && out.findFlow(theirs)->name == "the engine's");
+            CHECK(out.find(demod) != nullptr && out.find(demod)->flow == theirs);   // the engine's own member stays
+            CHECK(out.find(chan) != nullptr && out.find(chan)->flow == pc::kNoFlow);   // RED today: the page's part joined the engine's workflow
+        }
+    }
+
     // --- 4. addNodeAs ----------------------------------------------------------
     {
         pc::Graph g;
