@@ -171,6 +171,15 @@ public:
     int failControlAfter = -1;
     int controlCalls = 0;
 
+    // A HUNG BUS (lane E43): while this is above zero every control transfer, in or out, takes that many milliseconds, as a transfer to a dongle that has stopped
+    // answering does. It honours the timeout the caller passed the way the WinUSB transport does: the wait ends at the caller's bound, and a transfer that is held
+    // for at least that long TIMES OUT (-1, the transport's own words), is not recorded and never reaches the register model. Settable from any thread; clear it
+    // (0) and the next transfer is answered at once, as a bus that recovers.
+    std::atomic<int> controlHoldMs{0};
+    std::atomic<int> controlTimeouts{0};
+    // When true and bulkQueue is empty, readBulk() serves a paced endless stream instead of timing out (a streaming dongle).
+    std::atomic<bool> bulkEndless{false};
+
     // A TRANSIENT REFUSAL: consulted for every OUT transfer after it is
     // recorded, and true fails that one transfer (-1) as a STALL does, with
     // the register model untouched. This is how an RTL2832U whose tuner did
@@ -195,10 +204,23 @@ public:
 
     // --- UsbDevice ----------------------------------------------------------
 
+    // controlHoldMs: waits as a hung bus would, up to the caller's bound; true when the transfer timed out.
+    bool heldPastBound(unsigned timeoutMs) {
+        const int hold = controlHoldMs.load();
+        if (hold <= 0) { return false; }
+        const unsigned waitMs = static_cast<unsigned>(hold) < timeoutMs ? static_cast<unsigned>(hold) : timeoutMs;
+        std::this_thread::sleep_for(std::chrono::milliseconds(waitMs));
+        if (static_cast<unsigned>(hold) < timeoutMs) { return false; }
+        ++controlTimeouts;
+        lastError_ = "a control transfer did not answer within its timeout";
+        return true;
+    }
+
     int controlOut(std::uint8_t requestType, std::uint8_t request, std::uint16_t value,
                    std::uint16_t index, const std::uint8_t* data, std::size_t len,
-                   unsigned) override {
+                   unsigned timeoutMs) override {
         ++controlCalls;
+        if (heldPastBound(timeoutMs)) { return -1; }
         FakeControl c;
         c.out = true;
         c.requestType = requestType;
@@ -240,8 +262,9 @@ public:
     }
 
     int controlIn(std::uint8_t requestType, std::uint8_t request, std::uint16_t value,
-                  std::uint16_t index, std::uint8_t* data, std::size_t len, unsigned) override {
+                  std::uint16_t index, std::uint8_t* data, std::size_t len, unsigned timeoutMs) override {
         ++controlCalls;
+        if (heldPastBound(timeoutMs)) { return -1; }
         const bool descriptor = isGetDescriptor(requestType, request);
         if (descriptor && len > kDescriptorRequestCeiling) {
             // The device's answer, byte for byte: nothing written, nothing
@@ -368,6 +391,13 @@ public:
         // turns a driver's perfectly correct retry loop into a hot spin that
         // only exists in tests. Capped well under the caller's timeout so a
         // test never waits on this.
+        if (bulkQueue.empty() && bulkEndless.load()) {
+            // A STREAM THAT NEVER RUNS DRY (lane E43): a full buffer of mid-scale samples every 4 ms, about what a dongle at 2 MS/s delivers.
+            std::this_thread::sleep_for(std::chrono::milliseconds(4));
+            const std::size_t n = cap < 16384 ? cap : 16384;
+            for (std::size_t i = 0; i < n; ++i) { dst[i] = 0x80; }
+            return static_cast<int>(n);
+        }
         if (bulkQueue.empty()) {
             const unsigned nap = timeoutMs < 5u ? timeoutMs : 5u;
             if (nap > 0) { std::this_thread::sleep_for(std::chrono::milliseconds(nap)); }

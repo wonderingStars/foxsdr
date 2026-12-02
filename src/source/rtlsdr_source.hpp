@@ -399,6 +399,9 @@ public:
         std::atomic<unsigned> wantedGen{0};   // bumped with every change of `wanted`, so a re-open can tell a setting arrived while it ran
         std::string tunerNameCached;          // (under wantedMutex) for the readouts that must answer while the tuner object is gone
         bool blogV4Cached = false;
+        double tuneLoCached = 0.0;            // (likewise) the tuner's own tuning range, before the direct-sampling rule
+        double tuneHiCached = 0.0;
+        bool tuneRangeCached = false;
         bool directSupportedCached = true;    // (likewise) whether direct sampling is offered beside this tuner
         std::vector<GainInfo> gainsCached;    // (likewise) the open tuner's gain list; empty with no radio open
         // WHICH RADIO THIS IS, as the open found it (under wantedMutex): where it sits, and what the bring-up read from it. A re-open compares what it finds

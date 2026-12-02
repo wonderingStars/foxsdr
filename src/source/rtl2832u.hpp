@@ -246,6 +246,15 @@ public:
     };
     void setTrace(ControlTrace* trace) { trace_ = trace; }
 
+    // ONE OPERATION COSTS AT MOST ONE TIMEOUT (lane E43). Every transfer is bounded by the control timeout, but one operation is many transfers (a gain
+    // change is about twenty register writes inside two repeater brackets): on a bus that has stopped answering, each of them waited out its own timeout and a
+    // single gain change held the caller for ten seconds. Once a transfer has TIMED OUT (it ran for the whole bound and failed), the rest of that operation's
+    // transfers fail at once without calling the transport. The caller marks where an operation begins with beginOperation(): the next operation tries the
+    // bus afresh, so a dongle that answers again is usable again, at the cost of one timeout per operation while it does not. Callers hold the device lock.
+    void beginOperation() { opTimedOut_ = false; }
+    // True from a transfer that timed out until the next beginOperation().
+    bool operationTimedOut() const { return opTimedOut_; }
+
 private:
     bool stopped() const {
         if (keepGoing_ != nullptr && !keepGoing_->load(std::memory_order_relaxed)) { return true; }
@@ -263,6 +272,8 @@ private:
     int ctlIn(std::uint8_t requestType, std::uint8_t request, std::uint16_t value, std::uint16_t index, std::uint8_t* data, std::size_t len);
     const std::atomic<bool>* keepGoing_ = nullptr;
     void note(const char* what);
+    // After a transfer that failed: did it run the whole bound (a timeout, not a refusal)? Then the rest of the operation is not tried.
+    void noteIfTimedOut(std::chrono::steady_clock::time_point began);
     // One tuner transfer with the bounded retry described above.
     bool i2cTransfer(bool out, std::uint8_t slave, std::uint8_t* data, std::uint8_t len);
     // The string index the device descriptor names at `offset` (14
@@ -279,6 +290,7 @@ private:
     std::string lastError_;
     bool failed_ = false;
     int i2cRecovered_ = 0;
+    bool opTimedOut_ = false;
 };
 
 }  // namespace cascade::source

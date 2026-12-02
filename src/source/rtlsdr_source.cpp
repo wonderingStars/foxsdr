@@ -283,7 +283,31 @@ std::unique_lock<std::timed_mutex> controlLock(RtlSdrSource::Link& link) {
     std::unique_lock<std::timed_mutex> lk(link.mutex, kDeviceLockWait);
     link.controlWaiters.fetch_sub(1, std::memory_order_relaxed);
     if (lk.owns_lock() && link.reopening.load(std::memory_order_acquire)) { lk.unlock(); }   // the re-open began while this call waited
+    // A CONTROL CALL IS ONE OPERATION to the chip object (E43): a bus that did not answer the call before this one does not shorten this one's try, and costs
+    // it at most one timeout (Rtl2832u::beginOperation).
+    if (lk.owns_lock() && link.rtl) { link.rtl->beginOperation(); }
     return lk;
+}
+
+// A READBACK'S TURN AT THE DEVICE (E43): the same lock, but a short wait. A caller that only wants to know what the radio has (the engine's control thread,
+// before it hands a change to the radio's lane) must not wait out a control call that is stuck in a USB transfer: past the wait the readback answers from what
+// the driver last knew (the wanted state and the caches taken at open), exactly as it already did while the radio was being re-opened. Long enough for the
+// reader's bulk read (kBulkReadTimeout) to finish and a healthy control call to be done with the device.
+constexpr std::chrono::milliseconds kReadbackWait{50};
+
+std::unique_lock<std::timed_mutex> readbackLock(RtlSdrSource::Link& link) {
+    if (link.reopening.load(std::memory_order_acquire)) { return std::unique_lock<std::timed_mutex>(link.mutex, std::defer_lock); }
+    link.controlWaiters.fetch_add(1, std::memory_order_relaxed);
+    std::unique_lock<std::timed_mutex> lk(link.mutex, kReadbackWait);
+    link.controlWaiters.fetch_sub(1, std::memory_order_relaxed);
+    if (lk.owns_lock() && link.reopening.load(std::memory_order_acquire)) { lk.unlock(); }
+    return lk;
+}
+
+// WHAT THE PERSON IS TOLD when an operation ended because the dongle's USB transfer did not answer (E43), added to the refusal's own words.
+std::string notAnsweringWords(const RtlSdrSource::Link& link) {
+    if (!link.rtl || !link.rtl->operationTimedOut()) { return std::string(); }
+    return " - the radio did not answer over USB (if this stays, unplug it and plug it in again)";
 }
 
 std::int64_t steadyNowNs() {
@@ -322,6 +346,7 @@ Rearm rearmStream(RtlSdrSource::Link& link, std::string& why) {
     }
     link.transport->endBulkStream();
     link.rtl->clearError();
+    link.rtl->beginOperation();
     if (!link.rtl->resetBuffer()) {
         // The TRANSPORT's text, not the chip object's: Rtl2832u keeps only the first error since its last clear, the transport keeps the last one, and
         // the last one is the call that just failed.
@@ -1614,6 +1639,8 @@ bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, 
         link.tunerNameCached = tuner.name();
         link.blogV4Cached = tuner.blogV4();
         link.directSupportedCached = tuner.supportsDirectSampling();
+        tuner.tuneRangeHz(link.tuneLoCached, link.tuneHiCached);
+        link.tuneRangeCached = true;
         link.gainsCached = gainListOf(tuner);
     }
 
@@ -1978,7 +2005,7 @@ bool RtlSdrSource::setSampleRateHz(double hz) {
         sampleRateHz_.store(st.rateHz, std::memory_order_relaxed);
         rememberWanted(*link_, [&st](Link::Wanted& w) { w.rateHz = st.rateHz; });
     } else {
-        setError(rre::noteControlRefusedText(this, "rtlsdr", rre::Control::Rate, "the radio refused that sample rate: " + link_->rtl->lastError()));
+        setError(rre::noteControlRefusedText(this, "rtlsdr", rre::Control::Rate, "the radio refused that sample rate: " + link_->rtl->lastError()) + notAnsweringWords(*link_));
     }
     if (wasStreaming && !startStreamLocked()) {
         // A STREAM THAT WILL NOT COME BACK IS A FAULT, not merely a failed
@@ -2111,7 +2138,7 @@ bool RtlSdrSource::setCenterFrequencyHz(double hz) {
     }
     if (!retuneLocked(hz)) {
         setError(rre::noteControlRefusedText(this, "rtlsdr", rre::Control::Frequency, "the radio would not tune there: " + link_->tuner->lastError() + " [" +
-                 link_->rtl->lastError() + "]"));
+                 link_->rtl->lastError() + "]") + notAnsweringWords(*link_));
         return false;
     }
     rememberWanted(*link_, [hz](Link::Wanted& w) { w.freqHz = hz; });
@@ -2176,8 +2203,8 @@ bool RtlSdrSource::directSamplingSupported() const {
 }
 
 int RtlSdrSource::directSamplingMode() const {
-    std::unique_lock<std::timed_mutex> lk = controlLock(*link_);
-    if (!lk.owns_lock() && link_->reopening.load(std::memory_order_acquire)) {
+    std::unique_lock<std::timed_mutex> lk = readbackLock(*link_);
+    if (!lk.owns_lock()) {
         const int c = wantedCopy(*link_).directChoice;
         return c == 2 ? 1 : (c == 3 ? 2 : 0);
     }
@@ -2230,14 +2257,26 @@ bool RtlSdrSource::rangeLocked(double& loHz, double& hiHz) const {
 }
 
 bool RtlSdrSource::frequencyRangeHz(double& loHz, double& hiHz) const {
-    std::unique_lock<std::timed_mutex> lk = controlLock(*link_);
-    if (!lk.owns_lock()) { return false; }
+    std::unique_lock<std::timed_mutex> lk = readbackLock(*link_);
+    if (!lk.owns_lock()) {
+        // A control call holds the device (or the radio is being re-opened): the range the tuner reported at open, with the direct-sampling rule applied again.
+        std::lock_guard<std::mutex> wlk(link_->wantedMutex);
+        if (!link_->tuneRangeCached) { return false; }
+        loHz = link_->tuneLoCached;
+        hiHz = link_->tuneHiCached;
+        const int c = directChoice_.load(std::memory_order_relaxed);
+        if ((c == 2 || c == 3) && link_->directSupportedCached) {
+            loHz = kDirectLoHz;
+            hiHz = kDirectHiHz;
+        }
+        return true;
+    }
     return rangeLocked(loHz, hiHz);
 }
 
 std::string RtlSdrSource::tunerName() const {
-    std::unique_lock<std::timed_mutex> lk = controlLock(*link_);
-    if (!lk.owns_lock() && link_->reopening.load(std::memory_order_acquire)) {
+    std::unique_lock<std::timed_mutex> lk = readbackLock(*link_);
+    if (!lk.owns_lock()) {
         std::lock_guard<std::mutex> wlk(link_->wantedMutex);
         return link_->tunerNameCached;
     }
@@ -2322,15 +2361,15 @@ bool RtlSdrSource::setGainDb(const std::string& name, double db) {
         remember(true);
         if (wasAuto) { rememberWanted(*link_, [](Link::Wanted& w) { w.autoGainSet = true; w.autoGain = false; }); }
     }
-    if (!ok) { setError(rre::noteControlRefusedText(this, "rtlsdr", rre::Control::Gain, "the tuner refused that gain: " + link_->tuner->lastError())); }
+    if (!ok) { setError(rre::noteControlRefusedText(this, "rtlsdr", rre::Control::Gain, "the tuner refused that gain: " + link_->tuner->lastError()) + notAnsweringWords(*link_)); }
     return ok;
 }
 
 double RtlSdrSource::gainDb(const std::string& name) const {
     const int index = gainIndexOf(cachedGainList(*link_), name);
-    std::unique_lock<std::timed_mutex> lk = controlLock(*link_);
-    if (!lk.owns_lock() && link_->reopening.load(std::memory_order_acquire)) {
-        // THE RADIO IS BEING REOPENED: answer with what it will be put back to, not with a closed radio's zero (a panel that read zero would write it back).
+    std::unique_lock<std::timed_mutex> lk = readbackLock(*link_);
+    if (!lk.owns_lock()) {
+        // THE RADIO IS BEING REOPENED, OR A CONTROL CALL IS STUCK IN IT: answer with what it will be put back to / was last set to, not with a zero (a panel that read zero would write it back).
         const Link::Wanted w = wantedCopy(*link_);
         if (index == 0) { return (w.gainSet && !w.gainByStage ? w.aggregateTenthDb : kDefaultGainTenthDb) / 10.0; }
         const int s = index - 1;
@@ -2361,21 +2400,21 @@ bool RtlSdrSource::setAutoGain(bool on) {
     }
     const bool ok = chipAutoGain(*link_, on);
     if (ok) { rememberWanted(*link_, [on](Link::Wanted& w) { w.autoGainSet = true; w.autoGain = on; }); }
-    if (!ok) { setError(rre::noteControlRefusedText(this, "rtlsdr", rre::Control::AutoGain, "the tuner refused the gain mode: " + link_->tuner->lastError())); }
+    if (!ok) { setError(rre::noteControlRefusedText(this, "rtlsdr", rre::Control::AutoGain, "the tuner refused the gain mode: " + link_->tuner->lastError()) + notAnsweringWords(*link_)); }
     return ok;
 }
 
 bool RtlSdrSource::autoGain() const {
-    std::unique_lock<std::timed_mutex> lk = controlLock(*link_);
-    if (!lk.owns_lock() && link_->reopening.load(std::memory_order_acquire)) { return wantedCopy(*link_).autoGain; }
+    std::unique_lock<std::timed_mutex> lk = readbackLock(*link_);
+    if (!lk.owns_lock()) { return wantedCopy(*link_).autoGain; }
     return lk.owns_lock() && link_->tuner && link_->tuner->autoGain();
 }
 
 // --- antennas ---------------------------------------------------------------
 
 std::vector<std::string> RtlSdrSource::antennas() const {
-    std::unique_lock<std::timed_mutex> lk = controlLock(*link_);
-    if (!lk.owns_lock() && link_->reopening.load(std::memory_order_acquire)) {
+    std::unique_lock<std::timed_mutex> lk = readbackLock(*link_);
+    if (!lk.owns_lock()) {
         std::lock_guard<std::mutex> wlk(link_->wantedMutex);
         if (link_->blogV4Cached) { return {"RX", "HF"}; }
         return {"RX"};
@@ -2385,9 +2424,9 @@ std::vector<std::string> RtlSdrSource::antennas() const {
 }
 
 std::string RtlSdrSource::antenna() const {
-    std::unique_lock<std::timed_mutex> lk = controlLock(*link_);
+    std::unique_lock<std::timed_mutex> lk = readbackLock(*link_);
     bool v4 = lk.owns_lock() && link_->tuner && link_->tuner->blogV4();
-    if (!lk.owns_lock() && link_->reopening.load(std::memory_order_acquire)) {
+    if (!lk.owns_lock()) {
         std::lock_guard<std::mutex> wlk(link_->wantedMutex);
         v4 = link_->blogV4Cached;
     }
