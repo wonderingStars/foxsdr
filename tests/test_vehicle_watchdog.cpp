@@ -15,6 +15,7 @@
 #include <functional>
 #include <string>
 #include <thread>
+#include <utility>
 
 #include "check.hpp"
 #include "engine_client.hpp"
@@ -186,8 +187,66 @@ void nothingAboutTheNoticeIsLoggedOrQueued() {
 
 }  // namespace
 
+// REVIEW R3 (engine 7): the engine files a failed-open report only for try number 1 of an unattended series (the tries after it are counted, not sent). For a radio that
+// faulted but is still installed the watchdog's try 1 is a plain START, so its first REOPEN carried number 2 and a vehicle whose reopens all fail filed no failed-open report at
+// all. The REOPEN orders are numbered from 1 now; the pure watchdog is driven by hand, no engine.
+void theFirstReopenOfAFaultedRadioIsTryOne() {
+    using foxsdr::slintvehicle::Order;
+    using foxsdr::slintvehicle::RadioLook;
+    using foxsdr::slintvehicle::ReceiveWatchdog;
+    using foxsdr::slintvehicle::Step;
+    const auto reopens = [](bool lost) {
+        ReceiveWatchdog w;
+        w.want("rtlsdr:serial=00000001");
+        RadioLook good;
+        good.running = true;
+        good.deviceOpen = true;
+        good.sourceId = "rtlsdr:serial=00000001";
+        double t = 0.0;
+        (void)w.look(good, t);                    // healthy once: the radio is the one to hold to
+        RadioLook bad;
+        bad.running = false;
+        bad.faulted = !lost;                      // faulted but still installed, or gone from the bus
+        bad.deviceOpen = !lost;
+        bad.sourceId = good.sourceId;
+        std::vector<Order> reopen;
+        std::vector<Step> steps;
+        for (int i = 0; i < 12; ++i) {
+            t += 100.0;                           // far past every delay: each look is due
+            const Order o = w.look(bad, t);
+            if (o.step != Step::None) { steps.push_back(o.step); }
+            if (o.step == Step::Reopen) { reopen.push_back(o); }
+        }
+        return std::make_pair(reopen, steps);
+    };
+    // a faulted radio that is still installed: Start, then Reopen, Rescan, Reopen...
+    {
+        const auto [reopen, steps] = reopens(false);
+        CHECK(steps.size() >= 4u);
+        CHECK(steps[0] == Step::Start);
+        CHECK(steps[1] == Step::Reopen);
+        CHECK(reopen.size() >= 2u);
+        if (reopen.size() >= 2u) {
+            CHECK_EQ(reopen[0].attempt, 1);       // RED today: 2
+            CHECK_EQ(reopen[1].attempt, 2);
+            CHECK(reopen[0].sourceId == "rtlsdr:serial=00000001");
+        }
+    }
+    // a radio gone from the bus: the first order is a Reopen, as it always was
+    {
+        const auto [reopen, steps] = reopens(true);
+        CHECK(steps[0] == Step::Reopen);
+        CHECK(reopen.size() >= 2u);
+        if (reopen.size() >= 2u) {
+            CHECK_EQ(reopen[0].attempt, 1);
+            CHECK_EQ(reopen[1].attempt, 2);
+        }
+    }
+}
+
 int main() {
     engine_api_test::hermetic("vehicle_watchdog");
+    theFirstReopenOfAFaultedRadioIsTryOne();
     theWatchdogRestartsReceive();
     nothingKeysInTheMode();
     nothingAboutTheNoticeIsLoggedOrQueued();

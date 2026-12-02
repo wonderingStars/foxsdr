@@ -198,6 +198,68 @@ bool waitTicking(Transmitter& tx, Fn fn, std::chrono::milliseconds bound) {
 
 int main() {
     // =====================================================================
+    // 0. A FAILED RETUNE IS NOT WRITTEN AGAIN ON EVERY PASS (lane E44)
+    // =====================================================================
+    {
+        class RefusingTune final : public RecordingSink {
+        public:
+            using RecordingSink::RecordingSink;
+            bool setCenterFrequencyHz(double hz) override {
+                ++tunes;
+                if (takesMs.load() > 0) { std::this_thread::sleep_for(std::chrono::milliseconds(takesMs.load())); }
+                if (refuse) { return false; }
+                return RecordingSink::setCenterFrequencyHz(hz);
+            }
+            std::atomic<int> tunes{0};
+            std::atomic<bool> refuse{true};
+            std::atomic<int> takesMs{0};
+        };
+        Transmitter tx;
+        auto owned = std::make_unique<RefusingTune>(480000.0);
+        RefusingTune* sink = owned.get();
+        tx.setSink(std::move(owned));
+        tx.setRetuneRetryMsForTest(150);
+        CHECK(tx.retuneHz(145.0e6 + 500.0) == Transmitter::Retune::Failed);   // the first failure is written, and is a failure
+        CHECK(sink->tunes.load() == 1);
+        for (int i = 0; i < 1000; ++i) { CHECK(tx.retuneHz(145.0e6 + 500.0) == Transmitter::Retune::Failed); }   // the engine's every pass: nothing more is written
+        CHECK(sink->tunes.load() == 1);
+        CHECK(tx.retuneHz(146.0e6) == Transmitter::Retune::Failed);   // another frequency is written at once
+        CHECK(sink->tunes.load() == 2);
+        for (int i = 0; i < 1000; ++i) { (void)tx.retuneHz(146.0e6); }
+        CHECK(sink->tunes.load() == 2);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));   // the back-off is over: the same frequency is tried again, once
+        CHECK(tx.retuneHz(146.0e6) == Transmitter::Retune::Failed);
+        CHECK(sink->tunes.load() == 3);
+        for (int i = 0; i < 1000; ++i) { (void)tx.retuneHz(146.0e6); }
+        CHECK(sink->tunes.load() == 3);
+        // it clears by itself: the radio takes it at the next try, and the next key is not refused for it
+        sink->refuse = false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        CHECK(tx.retuneHz(146.0e6) == Transmitter::Retune::Done);
+        CHECK(sink->tunes.load() == 4);
+        CHECK(tx.retuneHz(146.0e6) == Transmitter::Retune::Done);   // (already there: nothing is written)
+        CHECK(sink->tunes.load() == 4);
+        // a failure of the default back-off is not retried inside a pass either
+        sink->refuse = true;
+        tx.setRetuneRetryMsForTest(Transmitter::kRetuneRetryMs);
+        CHECK(tx.retuneHz(147.0e6) == Transmitter::Retune::Failed);
+        const int before = sink->tunes.load();
+        for (int i = 0; i < 100; ++i) { (void)tx.retuneHz(147.0e6); }
+        CHECK(sink->tunes.load() == before);
+        // A BOARD THAT MAKES THE CONTROL THREAD WAIT FOR ITS FAILURE is not asked again for five times as long as the wait took
+        sink->takesMs = 80;
+        tx.setRetuneRetryMsForTest(10);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        CHECK(tx.retuneHz(148.0e6) == Transmitter::Retune::Failed);   // (written: a new frequency; it took 80 ms)
+        const int slow = sink->tunes.load();
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));   // more than the retry figure, less than five times the wait
+        CHECK(tx.retuneHz(148.0e6) == Transmitter::Retune::Failed);
+        CHECK(sink->tunes.load() == slow);
+        std::this_thread::sleep_for(std::chrono::milliseconds(350));
+        CHECK(tx.retuneHz(148.0e6) == Transmitter::Retune::Failed);
+        CHECK(sink->tunes.load() == slow + 1);
+    }
+    // =====================================================================
     // 1. THE INPUT TABLE, and which way an unknown index falls
     // =====================================================================
     {

@@ -586,6 +586,10 @@ const KnownWait kKnownWaits[] = {
      "the wait for the RTL-SDR's device lock, spent once in stop() after the reader join. "
      "The middle 750 ms of the 2000 ms RTL-SDR column, which is spent INSTEAD OF "
      "SoapySource's kControlLockWait + kVendorCallWait, not as well as them"},
+    {"src/source/rtlsdr_source.cpp", "kReadbackWait", 0,
+     "how long a READBACK (gainDb, antenna, the tuning range...) waits for the device lock before it answers from what the driver last knew (E43). Spent by "
+     "the engine's control thread before it hands a change to the radio's lane; never by stop(), close or the quit path, which take the lock with "
+     "kDeviceLockWait"},
     {"src/source/rtlsdr_source.cpp", "kControlTimeout", 0,
      "the RTL2832U's per-control-transfer bound. Spent inside a call that already holds the "
      "device lock, so it is covered by kDeviceLockWait rather than added to it"},

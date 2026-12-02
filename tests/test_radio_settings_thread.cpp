@@ -1,4 +1,5 @@
-// CF3 NARROWED (0.99.118): ONLY AN SDRPLAY SOURCE'S SETTINGS LEAVE THE ENGINE CONTROL THREAD.
+// CF3 NARROWED (0.99.118): ONLY AN SDRPLAY SOURCE'S (AND, SINCE LANE E43, AN RTL-SDR'S) SETTINGS LEAVE THE ENGINE CONTROL THREAD.
+// (The "not an SDRplay" radio below is the generic fake listed as a HackRF: the RTL-SDR's own case is tests/test_rtlsdr_gain_hang.cpp.)
 //
 // The first CF3 build moved EVERY driver's setting calls onto a worker per radio. About thirty drivers were never checked for a setter on one thread beside a
 // readback or a stop on another, so for 0.99.118 one named choice per source decides (Engine::settingsMayRunOffControlThread): SDRplay yes, everything else no.
@@ -93,9 +94,12 @@ std::unique_ptr<src::DeviceSource> makeRadio(const std::string& kind) {
     return s;
 }
 
+// THE GENERIC FAKE STANDS FOR "A RADIO THAT IS NOT AN SDRPLAY AND NOT AN RTL-SDR": since lane E43 an RTL-SDR's settings leave the control thread too (a hung USB
+// transfer froze the program, field report 2 Dec 2026; tests/test_rtlsdr_gain_hang.cpp holds that), so the fake is listed under another driver's name.
+constexpr const char* kStaysKind = "hackrf";
+
 std::vector<src::NativeDeviceInfo> scan() {
-    return {{"sdrplay", "SDRplay RSPduo", kArgs},
-            {engine_api_test::kFakeRadioDriver, "Mock RTL-SDR (serial 00000001)", engine_api_test::kFakeRadioArgs}};
+    return {{"sdrplay", "SDRplay RSPduo", kArgs}, {kStaysKind, "Mock radio (serial 00000001)", engine_api_test::kFakeRadioArgs}};
 }
 
 void setEnv(const char* name, const std::string& value) {
@@ -506,7 +510,7 @@ int main() {
     {
         th::TestWindow app;
         otherDriver(app);
-        patchRadio(app, "not an SDRplay", pc::makeDeviceKey(engine_api_test::kFakeRadioDriver, engine_api_test::kFakeRadioArgs));
+        patchRadio(app, "not an SDRplay", pc::makeDeviceKey(kStaysKind, engine_api_test::kFakeRadioArgs));
         sdrPlay(app, fake);
         Access::installWorkerHold(&holdWorker);
         sdrPlaySwapBeforeTheRetuneRuns(app);

@@ -36,6 +36,8 @@ public:
     virtual bool sharesDemodCrystal() const { return true; }
     // The range the chip itself tunes.
     virtual void tuneRangeHz(double& loHz, double& hiHz) const = 0;
+    // A gap strictly inside that range the chip cannot tune (the E4000's, 975 to 1300 MHz); false when it has none.
+    virtual bool tuneGapHz(double& loHz, double& hiHz) const { (void)loHz; (void)hiHz; return false; }
     // Whether the demodulator's direct-sampling input is offered beside this tuner.
     virtual bool supportsDirectSampling() const { return false; }
 

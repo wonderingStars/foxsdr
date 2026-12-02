@@ -13,6 +13,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -330,6 +331,73 @@ void testTheDriversOwnLateAnswer() {
     CHECK(s.refusals == 1);
 }
 
+// R1 (review of 0.99.118, core-2 finding 4): A LATE ANSWER THAT ARRIVES BETWEEN TWO PASSES. The SDRplay driver returns from a call before the service has answered it
+// (the call is "pending") and the answer comes a moment later. The lane noted that only if the OWNER saw pending() true; an answer that landed between the worker's return
+// and the owner's first look was never seen pending, and a change the radio applied was reported as refused ("the radio refused the gain"). The WORKER now says whether the
+// call returned unanswered, in the flight record, and the owner uses that.
+void testALateAnswerBetweenTwoPasses() {
+    std::printf("  a late answer that lands before the owner looks: the driver's own word, not a refusal\n");
+    for (const bool lateOk : {true, false}) {
+        auto d = std::make_shared<Driver>();
+        Screen s;
+        auto go = std::make_shared<std::atomic<bool>>(false);
+        auto pending = std::make_shared<std::atomic<bool>>(true);
+        RadioOpLane lane;
+        RadioOpLane::Op op = gainOp(d, s, 20);
+        op.work = [go] {
+            while (!go->load()) { std::this_thread::sleep_for(Ms(1)); }
+            return false;  // "not answered yet"
+        };
+        op.pending = [pending] { return pending->load(); };
+        op.lateResult = [lateOk] { return lateOk; };
+        CHECK(!lane.submit(std::move(op), Ms(0)));
+        go->store(true);
+        const auto t0 = std::chrono::steady_clock::now();
+        while (lane.describe().find("returned 1") == std::string::npos && msSince(t0) < 3000) { std::this_thread::sleep_for(Ms(1)); }
+        CHECK(lane.describe().find("returned 1") != std::string::npos);
+        pending->store(false);  // the service answered after the worker returned, before the owner looked
+        CHECK(drain(lane));
+        CHECK(s.dones == 1);
+        CHECK(s.refusals == (lateOk ? 0 : 1));
+    }
+}
+
+// R1 (review of 0.99.118, drivers finding 5): COALESCING KEEPS THE ORDER THE USER MADE THE CHANGES IN. A change queued behind a call in flight replaced an older queued
+// change with its key, but took the OLDER one's place in the queue: "gain 10, automatic gain on, gain 20" sent while a call was in flight ran gain 20, then automatic gain
+// on, and ended on automatic gain although the last thing the user did was set a gain. The newest value now goes to the back.
+void testCoalescingKeepsTheOrderOfTheChanges() {
+    std::printf("  coalescing: the newest value takes the newest place in the queue\n");
+    auto d = std::make_shared<Driver>();
+    Screen s;
+    std::mutex m;
+    std::vector<std::string> order;
+    const auto named = [&](const std::string& key, const std::string& what) {
+        RadioOpLane::Op op;
+        op.key = key;
+        op.what = what;
+        op.work = [&m, &order, what] {
+            std::lock_guard<std::mutex> lk(m);
+            order.push_back(what);
+            return true;
+        };
+        return op;
+    };
+    d->open = false;
+    RadioOpLane lane;
+    RadioOpLane::Op first = gainOp(d, s, 5, Ms(3000), "tune");  // in flight, held at the gate
+    CHECK(!lane.submit(std::move(first), Ms(1)));
+    CHECK(!lane.submit(named("gain", "gain 10")));
+    CHECK(!lane.submit(named("agc", "agc on")));
+    CHECK(!lane.submit(named("gain", "gain 20")));
+    CHECK(lane.queued() == 2);  // (the two gains are one)
+    openGate(*d, 1);
+    CHECK(drain(lane));
+    std::string seq;
+    for (const std::string& o : order) { seq += "[" + o + "]"; }
+    std::printf("    the radio was sent: %s\n", seq.c_str());
+    CHECK(seq == "[agc on][gain 20]");
+}
+
 void testTwoSlowRadiosEachHaveTheirOwnBanner() {
     std::printf("  two radios slow at once\n");
     auto a = std::make_shared<Driver>();
@@ -448,6 +516,36 @@ void testADriverThatThrowsOnTheWorker() {
     openGate(*d, 1);
     CHECK(drain(lane));
     CHECK(s.undones == undones + 1);  // the screen is still told what the radio has
+}
+
+// R1 (review of 0.99.118, engine finding 10): A WORKER THREAD THAT CANNOT BE CREATED. launch() constructed a std::thread per driver call with no catch: when the
+// constructor threw (the process short of threads or memory) the exception left submit() and the flight never "returned", so the lane stayed busy for good and every
+// later setting for that radio was queued and never sent. The change is a refusal (done(false), nothing was sent), and the lane is free for the next one.
+void testAThreadThatCannotBeCreated() {
+    std::printf("  a worker thread that cannot be created: a refusal, and the lane is not left busy\n");
+    auto d = std::make_shared<Driver>();
+    Screen s;
+    RadioOpLane lane;
+    lane.setSpawnForTest([](std::function<void()>) { throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again)); });
+    bool threw = false;
+    bool answered = false;
+    try {
+        answered = lane.submit(gainOp(d, s, 20));
+    } catch (...) {
+        threw = true;
+    }
+    CHECK(!threw);
+    CHECK(answered);
+    CHECK(!lane.busy());
+    CHECK(s.dones == 1);
+    CHECK(s.refusals == 1);
+    CHECK(d->calls.load() == 0);  // nothing was sent to the radio
+    // (the rest of a change is not started either)
+    lane.setSpawnForTest(nullptr);
+    CHECK(lane.submit(gainOp(d, s, 30)));
+    CHECK(s.dones == 2);
+    CHECK(s.refusals == 1);
+    CHECK(d->value.load() == 30);
 }
 
 void testTheLastWordWhenDoneWillNeverRun() {
@@ -820,10 +918,13 @@ int main() {
     testCancelOfAChangeTheRadioThenRefuses();
     testABannerReturnsIfNewWorkWaitsBehindACancelledCall();
     testTheDriversOwnLateAnswer();
+    testALateAnswerBetweenTwoPasses();
+    testCoalescingKeepsTheOrderOfTheChanges();
     testTwoSlowRadiosEachHaveTheirOwnBanner();
     testAbandonKeepsTheRadioAliveUntilTheCallReturns();
     testRestartAndAReportForAnAbandonedCall();
     testADriverThatThrowsOnTheWorker();
+    testAThreadThatCannotBeCreated();
     testTheLastWordWhenDoneWillNeverRun();
     testTheCallersScopesGoWithTheCall();
     testTheRestOfAChangeFollowsEachAnswer();

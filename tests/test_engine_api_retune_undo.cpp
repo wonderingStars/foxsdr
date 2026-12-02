@@ -12,6 +12,7 @@
 //   G8  a move that is no command (the scanner's step, a plugin's own tune request) clears it
 //   G9  an open recording's lock holds GO BACK as it holds a typed retune, and keeps the offer
 //   G10 on a radio (not the generator) a retune the pacing HOLDS BACK is waited for: the offer survives it, and GO BACK restores
+//   G11 a retune the radio answers LATE (its lane, 700 ms) keeps its way back, and GO BACK restores
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <chrono>
@@ -45,6 +46,8 @@ struct AppWindowTestAccess {
         Engine::testHooks_.nativeScan = &engine_api_test::fakeNativeScan;
         Engine::testHooks_.soapyScan = &engine_api_test::noSoapyRadios;
     }
+    // R1 (review of 0.99.118, engine finding 8): the fake radio's settings leave the control thread as an RTL-SDR's and an SDRplay's do.
+    static void fakeRadioOffControlThread(bool on) { Engine::testHooks_.alsoOffControlThread = on ? engine_api_test::kFakeRadioDriver : nullptr; }
     static bool retuneHeld(Engine& e) { return e.receivers_[0]->retuneCoalescer_.hasPending(); }
 };
 }  // namespace cascade::gui
@@ -332,6 +335,56 @@ void testAHeldRetune() {
     CHECK(r.atTheTunedState());
 }
 
+// R1 (review of 0.99.118, engine finding 8): the radio answers the preset's tune LATE. On an RTL-SDR or an SDRplay the tune runs on the radio's lane and the
+// control thread waits at most 250 ms for it, so the radio's readback is the OLD centre for a while. The offer read the readback: "after" was taken at the old
+// centre and the offer was forgotten when the radio arrived, so "Go back" showed for a moment and went, or never showed. Here every tune takes 700 ms.
+void testALateAnsweredRetune() {
+    std::printf("G11: a retune the radio answers late keeps its way back\n");
+    Access::installFakeRadio();
+    Access::fakeRadioOffControlThread(true);
+    {
+        Rig r;
+        CHECK_EQ(r.status(FOXAPI_OP_SCAN_DEVICES), FOXAPI_OK);
+        bool selected = false;
+        for (int i = 0; i < 500 && !selected; ++i) {
+            selected = r.status(FOXAPI_OP_SELECT_SOURCE, 0.0, 0, engine_api_test::kFakeRadioId) == FOXAPI_OK;
+            if (!selected) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+        }
+        CHECK(selected);
+        for (int i = 0; i < 500 && (r.state().flags & FOXAPI_RX_DEVICE_OPEN) == 0u; ++i) {
+            r.pass(1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        CHECK((r.state().flags & FOXAPI_RX_DEVICE_OPEN) != 0u);
+        r.tune();
+        for (int i = 0; i < 20; ++i) {
+            r.pass(1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        CHECK(r.atTheTunedState());
+        engine_api_test::fakeRadioGainDelayMs().store(700);
+        CHECK_EQ(r.pressPreset("Page Probe B"), FOXAPI_OK);
+        // Passes before the radio answers, at it and long after it.
+        std::string seen;
+        for (int i = 0; i < 150; ++i) {
+            r.pass(1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            if (i % 30 == 0) { seen += "[" + r.offered() + "]"; }
+        }
+        std::printf("    the offer over 1.5 s: %s; radio at %.0f Hz\n", seen.c_str(), r.state().tunedHz);
+        CHECK(std::fabs(r.state().tunedHz - 446.0e6) < 1.0);   // the radio did answer
+        CHECK_EQ(r.offered(), std::string("Page Probe B"));
+        engine_api_test::fakeRadioGainDelayMs().store(0);
+        CHECK_EQ(r.goBack(), FOXAPI_OK);
+        for (int i = 0; i < 60; ++i) {
+            r.pass(1);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        CHECK(r.atTheTunedState());
+    }
+    Access::fakeRadioOffControlThread(false);
+}
+
 void testAMoveThatIsNoCommand() {
     std::printf("G8: a move that is no command clears the offer\n");
     Rig r;
@@ -377,5 +430,6 @@ int main() {
     testAMoveThatIsNoCommand();
     testARecordingsLock();
     testAHeldRetune();
+    testALateAnsweredRetune();
     return check::finish("test_engine_api_retune_undo");
 }

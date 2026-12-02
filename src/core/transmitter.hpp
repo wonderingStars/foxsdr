@@ -331,6 +331,14 @@ public:
     static constexpr double kOnFrequencyHz = 1.0;
     static const char* offFrequencyReason();   // translated; the refusal's one sentence
     Retune retuneHz(double hz);
+    // AFTER A FAILED WRITE THE SAME FREQUENCY IS NOT WRITTEN AGAIN FOR A WHILE (lane E44, review core-2 finding 2). The engine says what is wanted once a pass, on the
+    // control thread, and a radio that fails to answer (a Pluto that hangs: each write can wait the driver's whole reply time) was written to on every pass. A different
+    // frequency is written at once, and the same one again once this long has passed since the failure - at least kRetuneRetryMs, and five times as long as the failed
+    // write itself took (a board that makes the control thread wait its whole reply time for a failure is not asked again for ten times that; one that refuses at once is
+    // asked again within a tenth of a second, so a radio that recovers is keyed again at once). Until then the answer is Failed, with the error kept, and the key stays
+    // refused (retuneFailed_ is untouched). The figure is also a test seam.
+    static constexpr int kRetuneRetryMs = 100;
+    void setRetuneRetryMsForTest(int ms);
     // As above, for a caller that only asks "did it move": true is Done.
     bool setFrequencyHz(double hz);
     // Whether the frequency is held now: the radio is keyed (tail included). Cheap; any thread.
@@ -503,6 +511,10 @@ public:
     // Asleep, or a cut the control pass has not taken yet. Any thread.
     bool sleeping() const;
     static const char* sleepReason();   // translated
+    // The two other reasons the transmitter ends a carrier ITSELF (lane E44): a microphone that stopped delivering, and a power change the radio refused while keyed. The
+    // engine ends the key rules' hold for these, as for the sleep, with "the hand must let go first" - by these sentences (fox_engine_api.cpp, txPass).
+    static const char* micStoppedReason();    // translated
+    static const char* powerRefusedReason();  // translated
 
     // --- what happened -------------------------------------------------------
 
@@ -577,6 +589,10 @@ private:
     double wantedHz_ = 0.0;
     bool wantedKnown_ = false;
     bool retuneFailed_ = false;
+    double retuneFailedHz_ = 0.0;   // what that failed write was for
+    std::chrono::steady_clock::time_point retuneFailedAt_{};
+    std::chrono::milliseconds retuneFailedTook_{0};   // how long that failed write took
+    std::atomic<int> retuneRetryMs_{kRetuneRetryMs};
     bool offFrequencyStanding_ = false;
     std::string retuneError_;
 

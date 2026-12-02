@@ -2350,6 +2350,25 @@ bool SdrPlaySource::boundedVendorCallLocked(const char* what, std::function<abi:
 
 // --- streaming ------------------------------------------------------------
 
+// THE LATE ANSWER OF A CONTROL, or of the START's sdrplay_api_Init (review of 0.99.118, drivers finding 4). Defined here, ahead of startStreamingLocked, which hands
+// an Init that missed the caller's wait to it instead of giving the radio up at once; the machinery below it is described at "the late answer".
+struct SdrPlaySource::LateControl {
+    std::future<ControlAnswer> answer;
+    std::string what;
+    abi::ReasonForUpdateT reason = abi::Update_None;
+    abi::ReasonForUpdateExt1T ext1 = abi::Update_Ext1_None;
+    std::int64_t issuedNs = 0;
+    const abi::Api* table = nullptr;
+    // The setter's BlockRollback, handed over by undoRefusedLocked: applied
+    // on a late REFUSAL, discarded on a late success or a give-up.
+    std::function<void()> undo;
+    // AN Init (what == "start"): its answer starts the stream (finishInitLocked) instead of syncing a parameter block, and a give-up also strands the Link,
+    // because a stream Init starts late calls into it.
+    bool isInit = false;
+    bool supersededFault = false;
+    std::string supersededWhat;
+};
+
 bool SdrPlaySource::startStreamingLocked() {
     const abi::Api& a = api();
     link_->accepting.store(true, std::memory_order_relaxed);
@@ -2430,27 +2449,41 @@ bool SdrPlaySource::startStreamingLocked() {
     // ON A WORKER, WITH THE CALLER'S WAIT BOUNDED (CF3): see kStartWait. The
     // worker owns what it touches - the callbacks' table and the Link, which an
     // abandoned Init (or a stream it starts late) may go on using for ever.
-    auto initResult = std::make_shared<std::promise<abi::ErrT>>();
-    std::future<abi::ErrT> initDone = initResult->get_future();
+    auto initResult = std::make_shared<std::promise<ControlAnswer>>();
+    std::future<ControlAnswer> initDone = initResult->get_future();
     auto callbacks = std::make_shared<abi::CallbackFnsT>(cbs);
+    const std::int64_t initIssuedNs = steadyNowNsForControl();
     std::thread initWorker([table = &a, initResult, callbacks, link = link_, dev = device_.dev]() {
-        initResult->set_value(table->Init(dev, callbacks.get(), link.get()));
+        ControlAnswer answer;
+        answer.err = table->Init(dev, callbacks.get(), link.get());
+        answer.returnedNs = steadyNowNsForControl();
+        initResult->set_value(answer);
     });
     if (initDone.wait_for(std::chrono::milliseconds(startWaitMs_.load())) != std::future_status::ready) {
+        // AN Init THAT IS SLOW IS NOT AN Init THAT IS LOST (review of 0.99.118, drivers finding 4). The caller's wait is bounded so that the control thread is
+        // never held for ever; the RADIO is not given up for it. The worker is left to answer, as a late control is (kControlGrace, counted from the call):
+        // the pipeline's own read() collects the answer, and the radio then runs. Only a grace that runs out, or a stop() that cancels it, gives the radio
+        // up as before (strands the Link, marks the session lost), because only then is a thread of ours parked in the vendor library for good.
         initWorker.detach();
-        link_->accepting.store(false, std::memory_order_relaxed);
-        strandLink(link_);  // a stream Init starts late calls into it: never freed
-        controlAbandoned_ = true;
-        markSessionLost(a, "a worker was abandoned inside sdrplay_api_Init");
-        noteFaultOn(*link_, "start", sdrPlaySessionLostSentence());
-        setError(std::string("SDRplay Init was not answered: ") + sdrPlaySessionLostSentence());
-        core::diagWarnf("source: SDRplay start abandoned - the service did not answer within %lld ms; the radio is released",
-                        static_cast<long long>(startWaitMs_.load()));
-        rre::noteVendorCallFault(this, "sdrplay", "init", "Init was not answered in time", false);
+        auto late = std::make_shared<LateControl>();
+        late->answer = std::move(initDone);
+        late->what = "start";
+        late->issuedNs = initIssuedNs;
+        late->table = &a;
+        late->isInit = true;
+        late->supersededFault = supersededFault;
+        late->supersededWhat = supersededWhat;
+        beginLateControlLocked(late);
         return false;
     }
     initWorker.join();
-    const abi::ErrT err = initDone.get();
+    const ControlAnswer initAnswer = initDone.get();
+    return finishInitLocked(initAnswer.err, supersededFault, supersededWhat);
+}
+
+// WHAT FOLLOWS AN Init'S ANSWER, whether it came inside the caller's wait or late (review of 0.99.118, drivers finding 4).
+bool SdrPlaySource::finishInitLocked(abi::ErrT err, bool supersededFault, const std::string& supersededWhat) {
+    const abi::Api& a = api();
     if (err != abi::Success) {
         link_->accepting.store(false, std::memory_order_relaxed);
         link_->dev = nullptr;
@@ -2712,6 +2745,15 @@ bool SdrPlaySource::start() {
         setError("no SDRplay device is open");
         return false;
     }
+    // A START WHOSE Init IS STILL UNANSWERED (review of 0.99.118, drivers finding 4): collected if it has come, and otherwise not repeated (a second Init would
+    // queue behind the first); the radio is neither faulted nor lost while the grace for its answer runs.
+    if (lateControl_ && lateControl_->isInit) {
+        reapLateControlLocked();
+        if (lateControl_) {
+            setError(std::string("start not confirmed yet: ") + sdrPlayControlPendingSentence());
+            return false;
+        }
+    }
     if (initialised_) { return true; }
     // A START AFTER THE SERVICE STOPPED ANSWERING NEVER ENTERS Init (0.99.32).
     //
@@ -2813,18 +2855,6 @@ std::size_t SdrPlaySource::read(std::complex<float>* dst, std::size_t n) {
 
 // --- the late answer (kControlGrace, 0.99.50) -----------------------------
 
-struct SdrPlaySource::LateControl {
-    std::future<ControlAnswer> answer;
-    std::string what;
-    abi::ReasonForUpdateT reason = abi::Update_None;
-    abi::ReasonForUpdateExt1T ext1 = abi::Update_Ext1_None;
-    std::int64_t issuedNs = 0;
-    const abi::Api* table = nullptr;
-    // The setter's BlockRollback, handed over by undoRefusedLocked: applied
-    // on a late REFUSAL, discarded on a late success or a give-up.
-    std::function<void()> undo;
-};
-
 void SdrPlaySource::beginLateControlLocked(std::shared_ptr<LateControl> late) {
     // controlAbandoned_ is what keeps every other call of ours out of the DLL
     // while the worker is in it: every setter, start(), the teardown and the
@@ -2842,12 +2872,14 @@ void SdrPlaySource::beginLateControlLocked(std::shared_ptr<LateControl> late) {
         ++table->controlsInFlight;
     }
     const long long grace = controlGraceMs_.load(std::memory_order_relaxed);
+    const bool isInit = lateControl_ && lateControl_->isInit;
+    const long long waited = isInit ? startWaitMs_.load() : static_cast<long long>(kControlWait.count());
     setError(what + " not confirmed yet: " + sdrPlayControlPendingSentence());
-    if (grace > kControlWait.count()) {
+    if (grace > waited) {
         core::diagWarnf(
             "source: SDRplay %s not answered within %lld ms - waiting up to %lld ms in all for "
             "the service; other controls are held until it answers",
-            what.c_str(), static_cast<long long>(kControlWait.count()), grace);
+            what.c_str(), waited, grace);
     }
     // THE ONE FACT THE 0.99.46 REPORT COULD NOT SETTLE, recorded where it
     // happens: whether an ADC overload was waiting to be acknowledged behind
@@ -2885,10 +2917,18 @@ void SdrPlaySource::giveUpLateControlLocked(const char* why) {
     lateControlGraceRanOut_ = false;
     const abi::Api* table = lateControl_->table;
     const std::string what = lateControl_->what;
+    const bool isInit = lateControl_->isInit;
     // controlAbandoned_ STAYS true: the worker is in the DLL for good as far
     // as this process is concerned, and everything the file header says about
     // an abandoned control now applies.
     endLateControlLocked();
+    if (isInit) {
+        // AN Init ABANDONED: nothing has told the service to stop calling us and a stream it starts late calls into the Link, so the Link is stranded and
+        // accepts nothing, as the first version of this give-up did at the caller's wait.
+        link_->accepting.store(false, std::memory_order_relaxed);
+        strandLink(link_);
+        why = graceRanOut ? "a worker was abandoned inside sdrplay_api_Init" : "the radio was stopped while sdrplay_api_Init was still unanswered";
+    }
     if (table != nullptr) { markSessionLost(*table, why); }
     const long long grace =
         std::max<long long>(controlGraceMs_.load(std::memory_order_relaxed), kControlWait.count());
@@ -2903,6 +2943,14 @@ void SdrPlaySource::giveUpLateControlLocked(const char* why) {
             "source: SDRplay %s still unanswered when the radio was stopped - it is given up; the "
             "radio is released",
             what.c_str());
+    }
+    if (isInit) {
+        setError(std::string("SDRplay Init was not answered: ") + sdrPlayControlHungSentence());
+        core::diagLogf(
+            "source: SDRplay controls are refused for this device from here - a worker is still "
+            "inside sdrplay_api_Init");
+        rre::noteVendorCallFault(this, "sdrplay", "init", "Init was not answered in time", false);
+        return;
     }
     core::diagLogf(
         "source: SDRplay controls are refused for this device from here - a worker is still "
@@ -2934,6 +2982,9 @@ void SdrPlaySource::reapLateControlLocked() {
     const abi::ReasonForUpdateT reason = late.reason;
     const abi::ReasonForUpdateExt1T ext1 = late.ext1;
     std::function<void()> undo = std::move(late.undo);
+    const bool isInit = late.isInit;
+    const bool initSupersededFault = late.supersededFault;
+    const std::string initSupersededWhat = late.supersededWhat;
     const long long lateMs = (answer.returnedNs > late.issuedNs)
                                  ? static_cast<long long>((answer.returnedNs - late.issuedNs) / 1000000)
                                  : 0LL;
@@ -2944,6 +2995,16 @@ void SdrPlaySource::reapLateControlLocked() {
     core::health::raiseRecovered(core::health::Recovered::LateCall);
     core::diagWarnf("source: SDRplay %s answered after %lld ms - %s", what.c_str(), lateMs,
                     errText(a, answer.err).c_str());
+
+    if (isInit) {
+        // THE START'S OWN Init: the radio runs from here (or says why it does not), exactly as when the answer came inside the caller's wait.
+        const bool started = finishInitLocked(answer.err, initSupersededFault, initSupersededWhat);
+        if (started) {
+            std::lock_guard<std::mutex> ek(link_->errorMutex);
+            if (!link_->faulted) { link_->lastError.clear(); }   // "not confirmed yet" is over
+        }
+        return;
+    }
 
     if (answer.err == abi::Success) {
         syncMirrorsAfterLateSuccessLocked(reason, ext1);

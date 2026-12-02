@@ -63,6 +63,13 @@ Row rReadout(const std::string& label, const std::string& value);
 Row rSlider(const std::string& id, const std::string& label, float level, const std::string& readout, bool enabled = true, const std::string& tip = "");
 Row rBar(const std::string& label, float level, const std::string& value);
 
+// THE "YOUR SETTINGS WERE RESTORED" SHEET (review core-1 finding 2). FoxSDR found no settings file, and put back the newest dated copy beside it. `copyName` is
+// that copy's file name ("config.json.20261126-101500.bak"). datedCopyWhen: "2026-11-26 10:15" (the local time in the name), "" when the name has no stamp.
+// restoredSheetRows: the title, one sentence saying what happened and when, and two keys - "sheet-keep" (the sheet is put away) and "sheet-fresh" (the
+// host opens the reset sheet, which sets the settings and their copies aside and closes FoxSDR).
+std::string datedCopyWhen(const std::string& copyName);
+std::vector<Row> restoredSheetRows(const std::string& copyName, std::string& title);
+
 // A short signature of a list of rows, to publish only what changed.
 std::string signatureOf(const std::vector<Row>& rows);
 

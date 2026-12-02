@@ -27,7 +27,9 @@ namespace rre = cascade::core::radioreport;
 
 bool Engine::settingsMayRunOffControlThread(const std::string& sourceKind) {
     if (testHooks_.alsoOffControlThread != nullptr && sourceKind == testHooks_.alsoOffControlThread) { return true; }
-    return sourceKind == "sdrplay";
+    // "rtlsdr" (E43): a hung USB transfer to the dongle held the control thread for seconds in a gain write (field freeze, 0.99.117). Its driver serialises every
+    // call under one device lock and keeps its own wanted-state, so its setters were already safe to call from a thread other than the reader's.
+    return sourceKind == "sdrplay" || sourceKind == "rtlsdr";
 }
 
 bool Engine::radioCall(RadioCall c) {
@@ -306,7 +308,7 @@ void Engine::fileSlowReport(const std::string& driverKey, const std::string& wha
 }
 
 // Opens a radio the engine remembers (the one an open the user cancelled had closed; the one whose service the user restarted).
-void Engine::reopenRemembered(const cascade::gui::RememberedSource& m, const std::string& label) {
+void Engine::reopenRemembered(const cascade::gui::RememberedSource& m, const std::string& label, std::optional<double> keepCenterHz) {
     if (!m.valid() || m.kind == "file" || m.kind == "soundcard" || m.kind == "siggen") { return; }
     DeviceOpenResult req;
     req.kind = m.kind;
@@ -318,7 +320,11 @@ void Engine::reopenRemembered(const cascade::gui::RememberedSource& m, const std
             if (nativeDevices_[i].args == req.args) { req.row = kNativeRowBase + static_cast<int>(i); }
         }
     }
-    req.keepCenterHz = carriedAirCentre();
+    // THE FREQUENCY IT HAD, read by the caller before the radio was closed (here the generator is what answers), and the radio itself as the one the next start remembers if
+    // this reopen fails too (review of 0.99.118, engine finding 6): otherwise restoreKeep_ stays empty and the exit save names the generator.
+    req.keepCenterHz = keepCenterHz;
+    req.closedRadio = m;
+    req.closedLabel = label;
     launchDeviceOpen(std::move(req), label);
 }
 
@@ -329,6 +335,7 @@ std::int32_t Engine::radioSlowChoice(int choice, std::uint64_t serial) {
         const cascade::gui::RememberedSource again = rx().slowRestartRadio_;
         const std::string label = rx().slowRestartLabel_;
         rx().slowRestartRadio_ = cascade::gui::RememberedSource{};
+        const std::optional<double> keepCenterHz = rx().deviceOpenPending_ ? rx().pendingKeepCenterHz_ : carriedAirCentre();   // (before the close below)
         if (rx().deviceOpenPending_) { retirePendingOpen(); }
         if (rx().device_ != nullptr) {
             cascade::core::diagLogf("source: closing %s to open it again after the service restart", rx().deviceModel_.c_str());
@@ -342,7 +349,7 @@ std::int32_t Engine::radioSlowChoice(int choice, std::uint64_t serial) {
             applyConverterForSource();
             followInputRate();
         }
-        reopenRemembered(again, label);
+        reopenRemembered(again, label, keepCenterHz);
         return FOXAPI_OK;
     }
     SlowRadio s;
@@ -366,11 +373,12 @@ std::int32_t Engine::radioSlowChoice(int choice, std::uint64_t serial) {
                 rx().openChoice_ = Choice::Cancelled;
                 const cascade::gui::RememberedSource before = rx().pendingClosedRadio_;
                 const std::string label = rx().pendingClosedLabel_;
+                const std::optional<double> keepCenterHz = rx().pendingKeepCenterHz_;   // what the cancelled open was carrying: the radio before it was on this
                 cascade::core::diagLogf("source: the open the user cancelled is set aside");
                 retirePendingOpen();
                 pollRadioOps();  // (the cancelled open's report, before the clock is used again)
                 // THE LAST GOOD SETTING of an open is the radio that was open before it.
-                reopenRemembered(before, label);
+                reopenRemembered(before, label, keepCenterHz);
             }
             return FOXAPI_OK;
         case FOXAPP_RADIO_SLOW_RESTART_SERVICE: {

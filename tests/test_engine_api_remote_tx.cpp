@@ -28,11 +28,13 @@
 #include <cmath>
 #include <complex>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <map>
 #include <memory>
+#include <random>
 #include <string>
 #include <thread>
 
@@ -122,6 +124,19 @@ std::atomic<int> g_jumpAfterReads{-1};
 std::atomic<double> g_jumpToHz{0.0};
 std::atomic<bool> g_late{false};          // it takes a tune and answers later: nothing moves until the test lands it
 std::atomic<double> g_latePendingHz{0.0};
+// LANE E42: A SERVER'S OLD MESSAGE LANDING RIGHT AFTER A TUNE. A SpyServer source stores the figure it was asked for the moment it sends the tune and then takes whatever
+// synchronisation message arrives next (src/source/spyserver_source.cpp: setCenterFrequencyHz stores, Session::handle overwrites); the messages the server sent while the
+// open was still going on carry the centre it had BEFORE the tune. Armed (g_staleOnTune), the first tune this radio takes reads back as asked - the tune's own readback,
+// the one noteTold takes - and the very next read, on that thread, finds g_staleHz instead: a stale message that landed before the engine's next look. Deterministic: no
+// thread, no timing.
+std::atomic<bool> g_staleOnTune{false};
+std::atomic<double> g_staleHz{0.0};
+// LANE E44: A DRIVER WHOSE CALL HAS TAKEN THE TUNE BUT HAS NOT RETURNED. Armed (g_holdAfterTune), setCenterFrequencyHz stores the new centre - the radio reads it from now on -
+// and then does not return until the test lets it go (g_inDriver says it is in there). The engine's lane call is still in flight, so nothing has been answered, recorded or
+// collected yet: deterministic, no sleep standing in for a slow radio.
+std::atomic<bool> g_holdAfterTune{false};
+std::atomic<bool> g_inDriver{false};
+std::atomic<bool> g_spyAsFake{false};   // the kind "spyserver" is this stand-in radio, not the real driver (the stale and late figures are the stand-in's to give)
 class JumpyRadio final : public engine_api_test::FakeRadio {
 public:
     using engine_api_test::FakeRadio::FakeRadio;
@@ -130,20 +145,42 @@ public:
             g_latePendingHz.store(hz);
             return true;
         }
-        return engine_api_test::FakeRadio::setCenterFrequencyHz(hz);
+        const bool ok = engine_api_test::FakeRadio::setCenterFrequencyHz(hz);
+        if (ok && g_holdAfterTune.load()) {
+            g_inDriver.store(true);
+            for (int i = 0; i < 6000 && g_holdAfterTune.load(); ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
+            g_inDriver.store(false);
+        }
+        if (ok && g_staleOnTune.load()) {
+            tunedOn_ = std::this_thread::get_id();
+            staleStep_.store(1);
+        }
+        return ok;
     }
     void land(double hz) { (void)engine_api_test::FakeRadio::setCenterFrequencyHz(hz); }
     double centerFrequencyHz() const override {
         if (g_jumpAfterReads.load() >= 0 && g_jumpAfterReads.fetch_sub(1) == 0) {
             (void)const_cast<JumpyRadio*>(this)->engine_api_test::FakeRadio::setCenterFrequencyHz(g_jumpToHz.load());
         }
+        if (const int step = staleStep_.load(); step != 0 && std::this_thread::get_id() == tunedOn_) {
+            if (step == 1) {
+                staleStep_.store(2);   // the tune's own readback: what was asked
+            } else {
+                staleStep_.store(0);   // the stale message lands: this read, and every one after, sees it
+                (void)const_cast<JumpyRadio*>(this)->engine_api_test::FakeRadio::setCenterFrequencyHz(g_staleHz.load());
+            }
+        }
         return engine_api_test::FakeRadio::centerFrequencyHz();
     }
+
+private:
+    mutable std::atomic<int> staleStep_{0};
+    std::thread::id tunedOn_;
 };
 struct AppWindowTestAccess {
     // Every radio is the stand-in one, except the SpyServer: section I opens the real driver against the stand-in server (tests/spy_peer.cpp).
     static std::unique_ptr<cascade::source::DeviceSource> radioFor(const std::string& kind) {
-        if (kind == "spyserver") { return std::make_unique<cascade::source::SpyServerSource>(); }
+        if (kind == "spyserver" && !g_spyAsFake.load()) { return std::make_unique<cascade::source::SpyServerSource>(); }
         return std::make_unique<JumpyRadio>(kind);
     }
     static void installFakeRadio() {
@@ -183,10 +220,15 @@ struct AppWindowTestAccess {
 };
 }  // namespace cascade::gui
 using Access = cascade::gui::AppWindowTestAccess;
+using cascade::gui::g_holdAfterTune;
+using cascade::gui::g_inDriver;
 using cascade::gui::g_jumpAfterReads;
 using cascade::gui::g_jumpToHz;
 using cascade::gui::g_late;
 using cascade::gui::g_latePendingHz;
+using cascade::gui::g_spyAsFake;
+using cascade::gui::g_staleHz;
+using cascade::gui::g_staleOnTune;
 using cascade::gui::JumpyRadio;
 
 namespace {
@@ -707,7 +749,7 @@ void testOutsideScanEndsAtArm() {
         const double from = r.dial();
         return r.routes->until([&] { return !sameHz(r.dial(), from); }, ms);
     };
-    const auto expectEnded = [&](const char* who) {
+    const auto expectEnded = [&](const char* who, const char* by) {
         r.openRadio();
         r.routes->passes(10);
         const bool ended = !scanning();
@@ -717,6 +759,15 @@ void testOutsideScanEndsAtArm() {
         CHECK(ended);
         CHECK(still && sameHz(r.dial(), at));
         CHECK(sameHz(g_radio->centerFrequencyHz(), r.dial()));
+        // THE PAGE NAMES WHO SET THE FREQUENCY THE SCAN STOPPED ON (lane E44, review tx-safety finding 2): the scan's own steps were never noted, only the dial at the moment
+        // it started, so the transmit frequency it left was far from the one noted and the page named nothing.
+        const std::string stoppedOn = std::to_string(static_cast<long long>(std::llround(at)));
+        if (r.fact("tx.outside.hz") != stoppedOn || r.fact("tx.outside.by") != by) {
+            std::printf("    FAIL the page does not name who set the frequency a scan %s started stopped on: hz \"%s\" (dial %s), by \"%s\"\n", who, r.fact("tx.outside.hz").c_str(),
+                        stoppedOn.c_str(), r.fact("tx.outside.by").c_str());
+        }
+        CHECK_EQ(r.fact("tx.outside.hz"), stoppedOn);
+        CHECK_EQ(r.fact("tx.outside.by"), std::string(by));
         closeTransmit(r);
     };
     cascade::net::ControlRequest scan;
@@ -727,14 +778,14 @@ void testOutsideScanEndsAtArm() {
     handTunes(r, kDialHz);
     CHECK(r.routes->web().pushPolled(scan));
     CHECK(dialMoves(4000) && scanning());   // the premise
-    expectEnded("the web remote");
+    expectEnded("the web remote", "web");
     handTunes(r, kDialHz);
     FoxCommand run = cmd(FOXAPI_OP_SCANNER_RUN, 430.0e6, 1);
     run.num[1] = 440.0e6;
     run.num[2] = 100.0e3;
     CHECK_EQ(r.run(run, &r.routes->remote()).status(), FOXAPI_OK);
     CHECK(dialMoves(4000) && scanning());
-    expectEnded("a remote session");
+    expectEnded("a remote session", "remote");
     // THE PERSON'S OWN SCAN is left as it always was
     handTunes(r, kDialHz);
     CHECK_EQ(r.status(run), FOXAPI_OK);
@@ -835,6 +886,81 @@ void personTunes(Rig& r, double hz) {
     expectFollowing(r, hz);
 }
 
+// LANE E44 (the API review of the engine, finding 5): TWO QUICK TUNES ON A RADIO WHOSE CALLS ARE ON A LANE (an RTL-SDR, an SDRplay). The view kept one "asked" figure for a tune
+// handed to the lane, so a second tune queued behind a slow first one replaced it, and the radio showing the first frequency was read as moving by itself: the transmitter
+// was held on the old frequency while both of the person's tunes landed elsewhere. A person's tune on a held transmitter was judged before the lane had answered it.
+void testTwoQuickTunesOnTheLane() {
+    std::printf("  Q: two quick tunes on a radio whose calls are on the lane, and a tune of the person's while the lane is still on it\n");
+    Rig r(false);
+    r.openRadio();
+    const double offset = r.s->state().vfoOffsetHz;
+    personTunes(r, kHandHz);
+    // the first tune is taken by the driver, which does not return; the second is queued behind it on the lane
+    g_holdAfterTune.store(true);
+    CHECK_EQ(r.status(cmd(FOXAPI_OP_SET_FREQUENCY, kHandHz + 0.2e6)), FOXAPI_OK);
+    for (int i = 0; i < 400 && !g_inDriver.load(); ++i) { r.pass(); }
+    CHECK(g_inDriver.load());   // (the premise: the radio has taken the first tune and shows it, and the call is still in flight)
+    CHECK(sameHz(Access::device(r.eng)->centerFrequencyHz(), kHandHz + 0.2e6 - offset));
+    CHECK_EQ(r.status(cmd(FOXAPI_OP_SET_FREQUENCY, kHandHz + 0.4e6)), FOXAPI_OK);
+    r.pass(30);   // many looks while the radio shows the first frequency and the second is waiting
+    g_holdAfterTune.store(false);
+    CHECK(waitDial(r, kHandHz + 0.4e6));
+    r.pass(30);
+    expectFollowing(r, kHandHz + 0.4e6);
+    personTunes(r, kHandHz);
+    // THE PERSON TUNES A HELD TRANSMITTER WHILE THE LANE IS STILL ON THE TUNE: it is theirs when it lands
+    JumpyRadio* radio = dynamic_cast<JumpyRadio*>(Access::device(r.eng));
+    CHECK(radio != nullptr);
+    if (radio == nullptr) { return; }
+    radio->land(kServerHz - offset);   // the radio goes by itself
+    CHECK(waitDial(r, kServerHz));
+    r.pass(20);
+    expectHeld(r, "the radio moved by itself", kHandHz, kServerHz);
+    // ...a slow driver: the tune is on the lane and the radio has not moved (the driver takes its time over the call)
+    engine_api_test::fakeRadioDelayCalls(1500);
+    CHECK_EQ(r.status(cmd(FOXAPI_OP_SET_FREQUENCY, kHandHz + 0.6e6)), FOXAPI_OK);
+    r.pass(30);   // the lane's call is still in flight: nothing is followed yet
+    expectHeld(r, "a tune of the person's still on the lane", kHandHz, kServerHz);
+    engine_api_test::fakeRadioClearDelayOnceTaken();
+    CHECK(waitDial(r, kHandHz + 0.6e6));
+    r.pass(30);
+    expectFollowing(r, kHandHz + 0.6e6);   // it landed on what they asked: theirs, so it is followed
+}
+
+// LANE E44 (review tx-safety finding 3): THE PERSON'S OWN VFO KEYS END A HOLD. The transmitter is held because the radio moved by itself; the person then swaps to the other
+// VFO, or selects it, and the receiver goes to that frequency - which is theirs, and the transmitter comes with it.
+void testVfoKeysEndTheHold() {
+    std::printf("  V: the person's VFO swap and select bring a held transmitter across");
+    std::printf("%c", 10);
+    Rig r(false);
+    r.openRadio();
+    const double offset = r.s->state().vfoOffsetHz;
+    personTunes(r, kHandHz);
+    JumpyRadio* radio = dynamic_cast<JumpyRadio*>(Access::device(r.eng));
+    CHECK(radio != nullptr);
+    if (radio == nullptr) { return; }
+    double hold = kHandHz;   // where the transmitter is
+    for (int round = 0; round < 2; ++round) {
+        const double other = kHandHz + (round == 0 ? 0.8e6 : 1.0e6);   // the other VFO (B) is somewhere else, set by hand; A stays the one in use
+        FoxCommand store = cmd(FOXAPP_OP_VFO_STORE, other, 1);
+        store.ival[1] = 1;   // a mode (1-based)
+        store.num[1] = 12500.0;
+        store.num[2] = 0.0;
+        CHECK_EQ(r.status(store), FOXAPI_OK);
+        radio->land(kServerHz - offset);   // the radio goes by itself
+        CHECK(waitDial(r, kServerHz));
+        r.pass(20);
+        expectHeld(r, "the radio moved by itself", hold, kServerHz);
+        // the person's swap (round 0) or select of B (round 1): the receiver goes to the other VFO's frequency
+        const FoxCommand key = round == 0 ? cmd(FOXAPP_OP_VFO_SWAP) : cmd(FOXAPP_OP_VFO_SELECT, 0, 1);
+        CHECK_EQ(r.status(key), FOXAPI_OK);
+        CHECK(waitDial(r, other));
+        r.pass(30);
+        expectFollowing(r, other);
+        hold = other;
+    }
+}
+
 // WHAT COUNTS AS ASKED FOR, on the wrapper itself (source/converter_view.hpp): the radios that do not answer at once, so that the hold does not take an ordinary
 // tune of theirs for a move of their own.
 class SlowRadio final : public cascade::source::IqSource {
@@ -923,6 +1049,45 @@ void testWhatCountsAsAsked() {
         CHECK(v.setCenterFrequencyHz(145.0e6));
         CHECK(!v.lookAtCentre().onAsked);
         CHECK(v.takeStray(from) && sameHz(from, 100.0e6));
+        CHECK(!v.lookAtCentre().onAsked);
+    }
+    {   // LANE E44: two tunes handed to the lane before the first is answered: the radio showing the first is on a frequency asked for, and so is the second after it
+        SlowRadio radio;
+        cascade::source::ConverterView v;
+        fresh(v, radio);
+        const cascade::source::ConverterView::TunePlan first = v.planTune(145.0e6);
+        v.noteAsking(first);
+        const cascade::source::ConverterView::TunePlan second = v.planTune(146.0e6);
+        v.noteAsking(second);
+        radio.on = 145.0e6;   // the first tune is the one the driver is making
+        CHECK(v.lookAtCentre().onAsked && !v.takeStray(from));
+        v.finishTune(first, true);   // its answer is collected: the second is still on the lane
+        CHECK(v.lookAtCentre().onAsked && !v.takeStray(from));
+        radio.on = 146.0e6;
+        CHECK(v.lookAtCentre().onAsked && !v.takeStray(from));
+        v.finishTune(second, true);
+        CHECK(v.lookAtCentre().onAsked && !v.takeStray(from));   // and the second tune's own answer is no stray either
+        radio.on = 145.0e6;   // a figure nobody asked for now (both were answered, nothing is on the lane): a move
+        CHECK(!v.lookAtCentre().onAsked);
+    }
+    {   // a tune the lane merged away (a newer one replaced it while it waited) is never answered: once the lane is empty it is not asked for
+        SlowRadio radio;
+        cascade::source::ConverterView v;
+        fresh(v, radio);
+        const cascade::source::ConverterView::TunePlan a = v.planTune(145.0e6);
+        v.noteAsking(a);
+        const cascade::source::ConverterView::TunePlan merged = v.planTune(146.0e6);
+        v.noteAsking(merged);
+        const cascade::source::ConverterView::TunePlan c = v.planTune(147.0e6);
+        v.noteAsking(c);
+        radio.on = 146.0e6;
+        CHECK(v.lookAtCentre().onAsked && !v.takeStray(from));   // (still on its way, as far as anyone knows)
+        radio.on = 145.0e6;
+        v.finishTune(a, true);
+        radio.on = 147.0e6;
+        v.finishTune(c, true);
+        v.forgetLane();
+        radio.on = 146.0e6;
         CHECK(!v.lookAtCentre().onAsked);
     }
     {   // a converter put in front moves the dial, not what the radio was told
@@ -1274,6 +1439,117 @@ void testSwitchingRadios() {
     }
 }
 
+// LANE E42: WHAT THE RADIO THE PERSON CHOSE SHOWS AT ITS FIRST LOOK. When the open is over the engine carries the old dial across to the new radio (a tune), and the
+// transmitter follows the new radio once it is in place. The first look can find the radio anywhere: on a stale message of its server's (the centre it had before the
+// tune), or still on its start-up figure because it has not answered the tune yet. Neither is the dial the person asked for, and neither may take the transmitter: it
+// stays where it was, and says so, until the radio is on what was asked. Found in the integration lane's suite run (section I failed once under load: the transmitter
+// went to the SpyServer's start-up figure 100.0 MHz + the 300 kHz offset and stayed there). The radio here is the stand-in of g_spyAsFake, so that each figure is
+// given on purpose, at the points the interleavings of lane E42's report (REPORT-E42.md) name, not left to the thread that reads a socket.
+// THE WAITS ARE RANDOM: how many passes run between the choice and the look, and how long the open is held, differ from run to run (the seed is printed, and
+// FOXSDR_E42_SEED sets it), because every figure the test asserts is true whatever the timing - that is what is being tested.
+void testNewRadioFirstLook() {
+    unsigned seed = static_cast<unsigned>(std::chrono::steady_clock::now().time_since_epoch().count());
+    if (const char* given = std::getenv("FOXSDR_E42_SEED")) { seed = static_cast<unsigned>(std::strtoul(given, nullptr, 10)); }
+    std::printf("    (seed %u)\n", seed);
+    std::mt19937 rng(seed);
+    const auto some = [&rng](int lo, int hi) { return lo + static_cast<int>(rng() % static_cast<unsigned>(hi - lo + 1)); };
+    struct Reset {
+        ~Reset() {
+            g_spyAsFake.store(false);
+            g_staleOnTune.store(false);
+            g_late.store(false);
+            engine_api_test::fakeRadioOpenDelayMs().store(0);
+        }
+    } reset;
+    g_spyAsFake.store(true);
+    const std::string id = "open-spyserver:spyserver=127.0.0.1:9";   // (nothing is dialled: the radio is the stand-in)
+    const auto choose = [&id](Rig& r) {
+        CHECK_EQ(r.status(cmd(FOXAPI_OP_SELECT_SOURCE, 0, 0, id.c_str())), FOXAPI_OK);
+        for (int i = 0; i < 900 && Access::sourceKind(r.eng) != "spyserver"; ++i) { r.pass(); }
+        CHECK_EQ(Access::sourceKind(r.eng), std::string("spyserver"));
+    };
+    {
+        std::printf("  I: the radio the person chose shows a stale figure at its first look: the transmitter is not taken there, and follows once the radio is on what was asked\n");
+        Rig r(false);
+        r.openRadio();
+        g_staleHz.store(100.0e6);   // (a SpyServer's start-up centre)
+        g_staleOnTune.store(true);
+        choose(r);
+        g_staleOnTune.store(false);
+        JumpyRadio* radio = dynamic_cast<JumpyRadio*>(Access::device(r.eng));
+        CHECK(radio != nullptr);
+        r.pass(some(1, 80));
+        CHECK(!sameHz(r.dial(), kDialHz));   // (the premise: the receiver does show the stale figure)
+        CHECK(sameHz(g_radio->centerFrequencyHz(), kDialHz));   // THE POINT: the transmitter is where it was, not on the stale figure
+        expectHeld(r, "a stale first reading", kDialHz, r.dial());
+        if (radio == nullptr) { return; }
+        radio->land(kDialHz - r.s->state().vfoOffsetHz);   // the server's answer to the carried-across tune
+        CHECK(waitDial(r, kDialHz));
+        expectFollowing(r, kDialHz);
+        personTunes(r, kHandHz);
+    }
+    {
+        std::printf("  I: ...and the radio is replaced before it settled: nobody chose the next one, the transmitter is not taken to it\n");
+        Rig r(false);
+        r.openRadio();
+        g_radio->wentToGenerator.store(false);
+        g_staleHz.store(100.0e6);
+        g_staleOnTune.store(true);
+        choose(r);
+        g_staleOnTune.store(false);
+        r.pass(some(1, 40));
+        CHECK(sameHz(g_radio->centerFrequencyHz(), kDialHz));
+        Access::dropToGenerator(r.eng);   // a source swapped in with no command
+        r.pass(some(1, 40));
+        CHECK(!sameHz(r.dial(), kDialHz));
+        CHECK(!g_radio->wentToGenerator.load());
+        expectHeld(r, "replaced before it settled", kDialHz, r.dial());
+        personTunes(r, kHandHz);
+    }
+    {
+        std::printf("  I: the radio the person chose has not answered the tune it was given: the transmitter is not taken to its start-up figure\n");
+        Rig r(false);
+        r.openRadio();
+        g_late.store(true);
+        g_latePendingHz.store(0.0);
+        choose(r);
+        JumpyRadio* radio = dynamic_cast<JumpyRadio*>(Access::device(r.eng));
+        CHECK(radio != nullptr);
+        r.pass(some(1, 80));
+        CHECK(g_latePendingHz.load() != 0.0);   // (the premise: the radio has the carried-across tune and has not moved)
+        CHECK(!sameHz(r.dial(), kDialHz));
+        CHECK(sameHz(g_radio->centerFrequencyHz(), kDialHz));
+        expectHeld(r, "a radio that has not answered", kDialHz, r.dial());
+        if (radio == nullptr) { return; }
+        g_late.store(false);
+        radio->land(g_latePendingHz.load());
+        CHECK(waitDial(r, kDialHz));
+        expectFollowing(r, kDialHz);
+        personTunes(r, kHandHz);
+    }
+    {
+        std::printf("  I: the open is held a while, the generator stands in: no pass in that time takes the transmitter to it, and the radio's own figure is followed after\n");
+        Rig r(false);
+        r.openRadio();
+        g_radio->wentToGenerator.store(false);
+        engine_api_test::fakeRadioOpenDelayMs().store(some(150, 700));   // (the open takes this long on its worker)
+        CHECK_EQ(r.status(cmd(FOXAPI_OP_SELECT_SOURCE, 0, 0, id.c_str())), FOXAPI_OK);
+        int opening = 0;
+        for (int i = 0; i < 900 && Access::sourceKind(r.eng) != "spyserver"; ++i) {
+            r.pass();
+            if (Access::opening(r.eng)) { ++opening; }
+        }
+        CHECK(opening > 10);   // (the premise: many passes with the open still on its way and the generator in place)
+        CHECK(!g_radio->wentToGenerator.load());
+        CHECK(sameHz(g_radio->centerFrequencyHz(), kDialHz));
+        engine_api_test::fakeRadioOpenDelayMs().store(0);
+        r.pass(30);
+        CHECK(!g_radio->wentToGenerator.load());
+        expectFollowing(r, kDialHz);   // (carried across, answered at once)
+        personTunes(r, kHandHz);
+    }
+}
+
 void testAnyDriverMove() {
     {
         std::printf("  I: a driver that moves its own centre, and a nudge in the very same pass\n");
@@ -1500,7 +1776,7 @@ void testRouteListPinned() {
 
 }  // namespace
 
-// With no argument every section runs (what ctest does). An argument names sections by their letters, "A" to "I", for a run of those alone (e.g. "DF"). "W": section I's radio changes alone; "L": its late radio alone.
+// With no argument every section runs (what ctest does). An argument names sections by their letters, "A" to "I", for a run of those alone (e.g. "DF"). "W": section I's radio changes alone; "N": its new radio's first look alone; "L": its late radio alone.
 int main(int argc, char** argv) {
     engine_api_test::hermetic("remote_tx");
     engine_api_test::setEnv("FOXSDR_REGIONAL_CATALOGUE_URL", "http://127.0.0.1:9/regional");   // (and the store's regional list: nothing leaves this computer)
@@ -1527,14 +1803,19 @@ int main(int argc, char** argv) {
     if (wanted('F')) { testFailClosed(); }
     if (wanted('H')) { testOutsideScanEndsAtArm(); }
     if (only == "W") { testSwitchingRadios(); }
+    if (only == "N") { testNewRadioFirstLook(); }
     if (only == "L") { testRadioThatAnswersLate(); }
+    if (only == "Q") { testTwoQuickTunesOnTheLane(); testVfoKeysEndTheHold(); testWhatCountsAsAsked(); }
     if (wanted('I')) {
         testServerMovesInEveryState();
         testServerMoveControls();
         testAnyDriverMove();
         testMoveBetweenAnyTwoReads();
         testSwitchingRadios();
+        testNewRadioFirstLook();
         testRadioThatAnswersLate();
+        testTwoQuickTunesOnTheLane();
+        testVfoKeysEndTheHold();
         testWhatCountsAsAsked();
     }
     return check::finish("test_engine_api_remote_tx");

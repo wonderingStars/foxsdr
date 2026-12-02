@@ -106,7 +106,7 @@ slint::Color colorOf(const acc::Rgb& c) { return slint::Color::from_rgb_uint8(c.
 
 const int kKeepChoices[4] = {5, 10, 20, 50};
 
-enum class SheetKind { None, Wizard, ImportConfirm, SwitchConfirm, ResetConfirm, UndoConfirm, Closing, Gradient, Cursors };
+enum class SheetKind { None, Wizard, ImportConfirm, SwitchConfirm, ResetConfirm, UndoConfirm, Closing, Gradient, Cursors, Restored };
 
 std::string trimmed(const std::string& s) {
     std::size_t a = 0, b = s.size();
@@ -150,6 +150,7 @@ struct LaneKPublisher::Impl {
     // the first-run setup
     std::optional<sys::FirstRunWizard> wizard;
     bool wizardAsked = false;
+    bool restoredAsked = false;   // the settings were put back from a dated copy at this start: said once, with a way to start fresh instead (review core-1 finding 2)
 
     // performance
     sys::ResourceMeter meter{sys::realResourceSources()};
@@ -597,6 +598,7 @@ struct LaneKPublisher::Impl {
                 v.push_back(rKey("sheet-dismiss", tr("Cancel")));
                 break;
             }
+            case SheetKind::Restored: v = restoredSheetRows(env.restoredFrom, title); break;
             case SheetKind::Gradient: gradRows(v, title); width = 520; break;
             case SheetKind::Cursors: cursorRows(v, title); width = 560; break;
             case SheetKind::Closing: {
@@ -811,6 +813,7 @@ LaneKPublisher::LaneKPublisher(Env env) : p_(std::make_unique<Impl>(std::move(en
     I.avgTau = I.rec.getNum("spec.avgtau", 1.0, 0.05, 10.0);
     I.detector = static_cast<int>(I.rec.getInt("spec.detector", 0, 0, 6));
     if (I.env.firstRun || std::getenv("FOXSDR_SLINT_FIRSTRUN") != nullptr) { I.wizardAsked = true; }
+    if (!I.env.restoredFrom.empty()) { I.restoredAsked = true; }
     I.hover.configure({});
 }
 
@@ -1060,6 +1063,13 @@ void LaneKPublisher::Impl::actSheet(const std::string& id, const std::string& te
         if (sheet != SheetKind::Closing) { sheet = SheetKind::None; }
         return;
     }
+    if (id == "sheet-keep") { if (sheet == SheetKind::Restored) { sheet = SheetKind::None; } return; }
+    if (id == "sheet-fresh") {
+        // "Start fresh instead": the same set-aside as Reset everything (the settings, bookmarks and every dated copy are MOVED into a reset folder, and
+        // "Undo the reset" brings them back), confirmed on the reset sheet; FoxSDR closes to finish it.
+        if (sheet == SheetKind::Restored && keeper) { resetOpts = {}; sheet = SheetKind::ResetConfirm; }
+        return;
+    }
     if (id == "sheet-reset-plugins") { resetOpts.includePlugins = text == "1"; return; }
     if (id == "sheet-reset-logs") { resetOpts.includeLogs = text == "1"; return; }
     if (id == "sheet-go") {
@@ -1131,6 +1141,8 @@ void LaneKPublisher::tick(const FoxReceiverState& state, long tickNo) {
     auto& g = I.env.ui->global<LaneK>();
 
     if (I.wizardAsked && I.sheet == SheetKind::None && tickNo > 5) { I.wizardAsked = false; I.openWizard(); }
+    // SAID ONCE: the settings file was missing and the newest dated copy was put back (the first-run setup, if it is due, goes first)
+    if (I.restoredAsked && !I.wizardAsked && I.sheet == SheetKind::None && tickNo > 5) { I.restoredAsked = false; I.sheet = SheetKind::Restored; I.lastAction = "restored-shown"; }
 
     // performance: once a second, and only when somebody can use it (a mode other than Off needs the policy; the readouts need it too)
     I.samplePerf(nowMs);

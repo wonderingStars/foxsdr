@@ -986,6 +986,9 @@ private:
     void noteOutsideTune(std::uint32_t radio, double hz, const std::string& who);
     // A command from outside that was applied: noted with where the dial is going when it is one that moves a frequency.
     void noteOutsideCommand(const FoxCommand& c, std::uint32_t radio, const std::string& who);
+    // WHERE A SCAN AN OUTSIDE PROGRAM STARTED STOPPED (lane E44): its own steps are never noted, so the frequency it leaves is noted when it ends - by the engine at arm time or
+    // by itself - with the starter's name, and the TRANSMIT page can say who set it.
+    void noteOutsideScanEnd(const std::string& who);
     // WHERE THE TRANSMIT FREQUENCY CAME FROM. The last tune of an outside program's that the engine made, until any other tuning command replaces it. When
     // transmit goes from closed to open ("arm time") within kAssistantTuneFreshMs of it, and the transmit frequency is still that one, it is named: the
     // assistant's in assistantTxHz_ (fact.tx.assistant.hz), anyone else's in outsideTxHz_ and outsideTxBy_ (fact.tx.outside.hz, fact.tx.outside.by); the
@@ -1015,6 +1018,7 @@ private:
         bool seen = false;
         std::size_t slot = 0;
         std::uint64_t binds = 0;
+        bool sinkOpen = false;     // a transmit board was installed at the last look (lane E44): the followed radio changes with it (transmitRadioSlot), and that is not a radio arriving
         double goodHz = 0.0;       // the receive dial the transmitter follows: the last one that was asked for
         double movedHz = 0.0;      // while held: where the receiver is instead
         bool held = false;
@@ -1024,6 +1028,8 @@ private:
         std::uint64_t setsAtCommand = 0;
         double commandHz = -1.0;       // the frequency it named; < 0 = it named none
         std::int64_t pickedAtMs = 0;   // they chose a receive radio: the one that appears when its open is over is theirs
+        bool pickLanded = false;       // ...and it is in place, but has not yet shown a frequency that was asked of it (lane E42): the pick waits for that, the transmitter stays put
+        std::uint64_t pickBinds = 0;   // the radio that landed (view.binds()): a different one after it is nobody's choice
         bool choosing = false;         // that command is running now: nothing is judged half way through it
     };
     TxDial txDial_;
@@ -1130,6 +1136,8 @@ private:
     };
     bool radioCall(RadioCall c);  // true when `done` has already run
     void pollRadioOps();          // the scoped radio's lane and its slow open, once a pass
+    // What follows a crystal correction sent to the radio on its lane (engine_ppm.cpp).
+    void ppmApplyAnswered(bool ok, double ppm, const std::string& err, bool atInstall);
     // THE BANNER (CF3): what slot `slot`'s radio is slow at, if anything; the user's answer, for the scoped radio.
     struct SlowRadio {
         bool open = false;
@@ -1144,7 +1152,8 @@ private:
     static std::chrono::milliseconds slowOpenLimit();
     void beginSlowOpenClock(const std::string& kind);
     void fileSlowReport(const std::string& driverKey, const std::string& what, long long waitedMs, cascade::core::RadioOpLane::Choice choice);
-    void reopenRemembered(const cascade::gui::RememberedSource& m, const std::string& label);
+    // `keepCenterHz`: the air frequency to come back on, read BEFORE the radio was closed (after it the generator is what answers).
+    void reopenRemembered(const cascade::gui::RememberedSource& m, const std::string& label, std::optional<double> keepCenterHz);
     // Compares what applyRetuneNow asked for against what the source actually
     // landed on (SoapySDR devices coerce; the generator and IQ file never
     // do) and, past kTuneMismatchToleranceHz, sets tuneMismatchNote_ (shown
@@ -3633,6 +3642,7 @@ private:
     double airbandRateHz_ = 0.0;
     double airbandCentreHz_ = 0.0;                          // the readback after the last block tune
     bool airbandTuned_ = false;                             // a block has been tuned this session
+    bool airbandTunePending_ = false;                       // a block's tune is still with the radio's lane: the block is built when it answers
     const void* airbandSourceDevice_ = nullptr;             // the radio the blocks were cut for...
     std::string airbandSourceKind_;                         // ...and its kind: a different one means cut them again
     std::uint64_t airbandBlocksSeen_ = 0;
@@ -3844,6 +3854,7 @@ private:
     int airbandStart();
     void airbandStop(const std::string& why);
     void airbandTuneBlock(std::size_t index);
+    void airbandBuildBlock();   // the block airbandBlock_, once the radio has answered its tune
     // Once a pass, after the scanner's: the monitor's whole life (the hand-back, the rules that stop it, the squelch reports, the heard time,
     // the scan between blocks).
     void airbandFrame();

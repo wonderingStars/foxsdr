@@ -31,9 +31,11 @@ bool Engine::sameTune(const TunedState& a, const TunedState& b) {
 
 Engine::TunedState Engine::tunedStateNow() {
     TunedState s;
-    // A tune the pacing is still holding back is where the radio IS GOING, which is what the user asked for.
+    // A tune the pacing is still holding back is where the radio IS GOING, which is what the user asked for. So is one still with the radio's lane (an RTL-SDR's or an
+    // SDRplay's: the control thread waits only RadioOpLane::kInlineBudget for it): the readback is the OLD centre until the radio answers, which is what askedCentreHz()
+    // is for (review of 0.99.118, engine finding 8).
     const std::optional<double> held = rx().retuneCoalescer_.pending();
-    s.centreHz = held ? *held : rx().pipeline_.activeSource().centerFrequencyHz();
+    s.centreHz = held ? *held : askedCentreHz();
     s.offsetHz = rx().pipeline_.vfoOffsetHz();
     s.mode = rx().modeIndex_;
     s.bandwidthHz = rx().vfoBandwidthHz_;
@@ -79,7 +81,7 @@ void Engine::pollRetuneOffer() {
     }
     const RadioWork work(*this, retuneOffer_.slot);
     if (!retuneOffer_.settled) {
-        if (rx().retuneCoalescer_.hasPending()) { return; }
+        if (rx().retuneCoalescer_.hasPending() || rx().radioOps_.holds("frequency")) { return; }   // (a tune still with the radio's lane is waited for as well)
         retuneOffer_.after = tunedStateNow();
         retuneOffer_.settled = true;
         if (sameTune(retuneOffer_.before, retuneOffer_.after)) { forgetRetuneOffer(); }   // (a tune the radio refused: nothing to go back from)

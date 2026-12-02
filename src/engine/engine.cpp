@@ -2259,13 +2259,14 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
              ++i) {
             for (std::size_t g = 0; g < rx().deviceGainNames_.size(); ++g) {
                 if (rx().deviceGainNames_[g] != r.recoveryGainNames[i]) { continue; }
-                if (r.dev->setGainDb(rx().deviceGainNames_[g],
+                if (!r.dev->lastCallDidNotAnswer() &&
+                    r.dev->setGainDb(rx().deviceGainNames_[g],
                                      static_cast<double>(r.recoveryGainsDb[i]))) {
                     rx().deviceGainsDb_[g] = r.recoveryGainsDb[i];
                 }
             }
         }
-        if (r.recoveryAgc && rx().deviceAgcSupported_ && r.dev->setAutoGain(true)) {
+        if (r.recoveryAgc && rx().deviceAgcSupported_ && !r.dev->lastCallDidNotAnswer() && r.dev->setAutoGain(true)) {
             rx().deviceAgc_ = true;
             // ...and written down for this radio again (0.99.73): it was on, and
             // the memory should say so even if nothing wrote it earlier.
@@ -2417,6 +2418,7 @@ void Engine::launchDeviceOpen(DeviceOpenResult r, const std::string& busyLabel) 
     }
     rx().pendingClosedRadio_ = r.closedRadio;
     rx().pendingClosedLabel_ = r.closedLabel;
+    rx().pendingKeepCenterHz_ = r.keepCenterHz;
     if (unattendedAttempt_ > 0) { r.unattendedAttempt = unattendedAttempt_; }
     // THE OPEN BEGINS (the journal): written to disk BEFORE the driver is called, so an open that hangs or takes the process down leaves a start and no
     // result. An automatic reopen after a driver fault is a recovery that starts, not a new open.
@@ -3600,7 +3602,9 @@ void Engine::adoptDeviceMirrors(cascade::source::DeviceSource& dev, const std::s
         rx().deviceAgcSupported_ = true;
         rx().deviceAgc_ = dev.autoGain();
     } else {
-        rx().deviceAgcSupported_ = dev.autoGainSupported() && dev.setAutoGain(false);
+        // (A RADIO THAT HAS JUST NOT ANSWERED is not written to again here: lastCallDidNotAnswer, drivers finding 1 of the 0.99.118 review. The box still says what
+        // the driver supports.)
+        rx().deviceAgcSupported_ = dev.autoGainSupported() && (dev.lastCallDidNotAnswer() || dev.setAutoGain(false));
         rx().deviceAgc_ = false;
     }
 
@@ -3682,7 +3686,9 @@ void Engine::adoptDeviceMirrors(cascade::source::DeviceSource& dev, const std::s
     if (restoreRemembered && cascade::gui::asAirspy(&dev) == nullptr) {
         const auto mem = autoGainMemory_.find(cascade::core::biasTeeRadioKey(dev.driverKey(), args));
         if (mem != autoGainMemory_.end() && mem->second) {
-            if (rx().deviceAgcSupported_ && dev.setAutoGain(true)) {
+            if (dev.lastCallDidNotAnswer()) {
+                cascade::core::diagLogf("source: auto gain remembered on, not put back: the radio did not answer");
+            } else if (rx().deviceAgcSupported_ && dev.setAutoGain(true)) {
                 rx().deviceAgc_ = true;
             } else {
                 cascade::core::diagWarnf("source: auto gain remembered on but the radio refused it");
@@ -6761,6 +6767,16 @@ void Engine::noteOutsideTune(std::uint32_t radio, double hz, const std::string& 
     assistantTune_.who = who;
 }
 
+void Engine::noteOutsideScanEnd(const std::string& who) {
+    const std::uint32_t radio = static_cast<std::uint32_t>(scannerSlot_) + 1u;
+    // (A tune of the person's since the scan started has taken the name away - applyCommand - and what the scan left is then not named: it may be where they tuned.)
+    if (!assistantTune_.valid || !receiverLive(radio)) { return; }
+    const SlotScope scanned(this, scannerSlot_);
+    const std::optional<double> waiting = rx().retuneCoalescer_.pendingHz();
+    const double centre = waiting ? *waiting : rx().pipeline_.activeSource().centerFrequencyHz();
+    noteOutsideTune(radio, centre + rx().pipeline_.vfoOffsetHz(), who);
+}
+
 void Engine::noteOutsideCommand(const FoxCommand& c, std::uint32_t radio, const std::string& who) {
     if (!isTuningCommandOfLock(c) || !receiverLive(radio)) { return; }
     const SlotScope tuned(this, static_cast<std::size_t>(radio) - 1u);
@@ -6791,33 +6807,63 @@ void Engine::watchTransmitDial() {
     const SlotScope followed(this, slot);
     cascade::source::ConverterView& view = rx().pipeline_.receiveView();
     TxDial& d = txDial_;
+    // EVERY TUNE STILL ON THE RADIO'S LANE COUNTS AS ASKED (lane E44, converter_view.hpp noteAsking); with nothing on the lane no tune is on its way, and one the lane merged
+    // away (a newer tune replaced it while it waited) is never answered, so the record of what is on the lane is emptied before the look.
+    if (!rx().radioOps_.busy()) { view.forgetLane(); }
     const cascade::source::ConverterView::CentreLook look = view.lookAtCentre();   // ONE look: everything below goes by it
     const bool onAsked = look.onAsked;
     double wentFromHz = 0.0;
     const bool strayed = view.takeStray(wentFromHz) || !onAsked;
     const double dial = std::max(0.0, look.airHz + rx().pipeline_.vfoOffsetHz());
     const bool first = !d.seen;
-    const bool newRadio = d.seen && (slot != d.slot || view.binds() != d.binds);
+    // THE FOLLOWED RADIO CHANGES WHEN THE TRANSMITTER OPENS OR CLOSES (lane E44). transmitRadioSlot() answers radio 1 while no board is installed and the Pluto's own radio
+    // once one is, so a board opened on a radio that is not radio 1 moves the followed slot on its own. That is the person pressing Open on THAT radio's transmit side, not
+    // a radio that arrived with no command: read as one it held the transmitter at radio 1's dial and told the board radio 1's frequency (0.99.117 followed the Pluto
+    // radio's own). The mirror is the same: closing the board hands the followed slot back to radio 1. Either way the transmitter takes the dial of the radio it now
+    // follows, with no hold. Only a change that comes WITH the board's installing or leaving counts; a radio that arrives or is replaced on its own is still held.
+    const bool sinkNow = transmitter_.haveSink();
+    const bool byTransmitter = d.seen && sinkNow != d.sinkOpen && slot != d.slot;
+    const bool newRadio = d.seen && !byTransmitter && (slot != d.slot || view.binds() != d.binds);
     d.seen = true;
     d.slot = slot;
     d.binds = view.binds();
+    d.sinkOpen = sinkNow;
     // THE RADIO THEY CHOSE is the one in place when its open is over. Opening one closes the old one first, and the built-in generator stands in until the new
     // one answers: nobody chose that, so while the open is pending the choice is kept and the stand-in is a move like any other. An open that is over and
     // brought nothing new (it failed) ends the choice.
+    // ...AND ITS DIAL IS TAKEN ONLY WHEN IT SHOWS A FREQUENCY THAT WAS ASKED OF IT (lane E42). The engine carries the old dial across to the new radio when the open
+    // is over, and the first look can find that radio anywhere else: on a stale message of its server's (a SpyServer's start-up centre, which a message sent
+    // before the tune puts back over the figure the tune stored: seen in the integration lane's suite run, the transmitter went to 100.0 MHz + the offset and
+    // stayed there), or still on its start-up figure because it has not answered the tune yet. Taking that figure as the person's dial took the transmitter there,
+    // and accepted it as asked, so the radio's real answer then read as a move. The choice stays open instead (pickLanded), the transmitter stays where it was,
+    // held and said so (the page's "moved on its own" line, tx.dial.held), until the radio is on what was asked. A radio that is replaced again before that was
+    // chosen by nobody, so the choice ends with it; and kTxDialPickFreshMs still ends a choice that waits for ever (the hold stands: a typed frequency ends it).
     bool picked = false;
     if (d.pickedAtMs != 0) {
         const bool fresh = static_cast<std::int64_t>(steadyNowMs()) - d.pickedAtMs <= kTxDialPickFreshMs;
         const bool opening = sourceOpenPending();
-        picked = fresh && newRadio && !opening;
-        if (picked || !fresh || (!newRadio && !opening)) { d.pickedAtMs = 0; }
+        if (d.pickLanded && view.binds() != d.pickBinds) {
+            d.pickedAtMs = 0;   // another radio came in with no command of theirs: it is not the one they chose
+            d.pickLanded = false;
+        } else {
+            if (fresh && newRadio && !opening) {
+                d.pickLanded = true;
+                d.pickBinds = view.binds();
+            }
+            picked = fresh && d.pickLanded && !opening && look.onAsked && !view.awaitingAnswer();
+            if (picked || !fresh || (!newRadio && !opening && !d.pickLanded)) {
+                d.pickedAtMs = 0;
+                d.pickLanded = false;
+            }
+        }
     }
     if (!cascade::core::txProgramOpen(txProgramState())) {
         // Transmit closed: wherever the radio is counts, as after any outside tune - and a move nobody asked for is remembered, so the page can name it.
-        if (!first && !newRadio && strayed && std::fabs(dial - d.goodHz) >= kSameDialHz) { noteOutsideTune(static_cast<std::uint32_t>(slot + 1u), dial, "radio-server"); }
+        if (!first && !newRadio && !byTransmitter && strayed && std::fabs(dial - d.goodHz) >= kSameDialHz) { noteOutsideTune(static_cast<std::uint32_t>(slot + 1u), dial, "radio-server"); }
         releaseTransmitDial(dial, look);
         return;
     }
-    if (first || picked) {
+    if (first || picked || byTransmitter) {
         releaseTransmitDial(dial, look);
         return;
     }
@@ -6842,7 +6888,9 @@ void Engine::watchTransmitDial() {
         releaseTransmitDial(dial, look);
         return;
     }
-    if (d.commandPending && !rx().retuneCoalescer_.pendingHz() && !view.awaitingAnswer()) {
+    // ...AND NOT WHILE THE LANE STILL HOLDS A FREQUENCY CALL (lane E44): the person's tune is handed to the radio's lane and the radio has not answered it yet, so the
+    // judgement below would find the dial where it was and drop the tune as one that changed nothing. It is judged once the lane's call is over.
+    if (d.commandPending && !rx().retuneCoalescer_.pendingHz() && !view.awaitingAnswer() && !rx().radioOps_.holds("frequency")) {
         d.commandPending = false;
         if ((view.centreSets() != d.setsAtCommand && onAsked) || (d.commandHz >= 0.0 && std::fabs(dial - d.commandHz) < kSameDialHz)) { releaseTransmitDial(dial, look); }
     }
@@ -6866,11 +6914,16 @@ void Engine::transmitDialAfterCommand(const FoxCommand& c, std::uint32_t radio, 
     if (before.pick) {
         txDial_.choosing = false;
         txDial_.pickedAtMs = applied ? static_cast<std::int64_t>(steadyNowMs()) : before.pickedWas;
+        if (applied) { txDial_.pickLanded = false; }   // a new choice: nothing has landed for it yet
     }
     if (!applied) { return; }
     // (a step or a nudge is measured from where the radio went by itself, so it is no request for a frequency there)
     const bool relative = c.op == FOXAPI_OP_STEP_TUNE || c.op == FOXAPI_OP_SET_VFO_OFFSET || c.op == FOXAPP_OP_SET_VFO_OFFSET_FREE;
-    if (txDial_.held && !relative && isTuningCommandOfLock(c) && static_cast<std::size_t>(radio) == txDial_.slot + 1u) {
+    // THE PERSON'S OWN VFO KEYS TUNE THE RECEIVER TOO (lane E44, review tx-safety finding 3): swapping to or selecting the other VFO, and going back from a retune, set the
+    // centre as a tune does but are not in the lock's list (they are refused by their own lock checks), so a hold they should end stood: the receiver went to the VFO and the
+    // transmitter stayed on the old frequency.
+    const bool tunesTheCentre = isTuningCommandOfLock(c) || c.op == FOXAPP_OP_VFO_SWAP || c.op == FOXAPP_OP_VFO_SELECT || c.op == FOXAPP_OP_RETUNE_UNDO;
+    if (txDial_.held && !relative && tunesTheCentre && static_cast<std::size_t>(radio) == txDial_.slot + 1u) {
         txDial_.commandPending = true;
         txDial_.setsAtCommand = before.sets;
         txDial_.commandHz = (c.op == FOXAPI_OP_SET_FREQUENCY || c.op == FOXAPP_OP_VFO_TO_ABSOLUTE) ? c.num[0] : -1.0;
@@ -7970,11 +8023,18 @@ void Engine::noteTuneRefused(double requestHz, bool isPluginPreset) {
     // converter on, the sentence is the converter's, in air terms; without
     // one, air and radio are the same number and the plain sentence speaks.
     const cascade::core::ConverterSetting conv = rx().pipeline_.converter();
-    const std::string note =
+    // A GAP IN THE RANGE (the E4000's, drivers finding 3 of the 0.99.118 review) is a fact about the radio like an out-of-range request, said the same way.
+    double gapLoHz = 0.0;
+    double gapHiHz = 0.0;
+    const bool hasGap = rx().device_ != nullptr && rx().device_->frequencyGapHz(gapLoHz, gapHiHz);
+    std::string note =
         cascade::core::converterActive(conv)
             ? converterTuneNote(requestHz, /*refused=*/true, 0.0, isPluginPreset)
             : cascade::gui::tuneRefusedMessage(requestHz, hasRange, rangeLoHz, rangeHiHz,
                                                isPluginPreset);
+    if (note.empty() && !cascade::core::converterActive(conv)) {
+        note = cascade::gui::tuneGapMessage(requestHz, hasGap, gapLoHz, gapHiHz, isPluginPreset);
+    }
     if (note.empty()) { return; }
     rx().tuneMismatchNote_ = note;
     if (requestHz == lastRefusedRequestHz_) { return; }
@@ -7984,16 +8044,18 @@ void Engine::noteTuneRefused(double requestHz, bool isPluginPreset) {
     // range" diagnoses the refusal as well as the number did. Judged at the
     // RADIO, which is where the range is.
     const double radioHz = cascade::core::radioFromAir(conv, requestHz);
+    const bool inGap = hasGap && radioHz > gapLoHz && radioHz < gapHiHz;
     const char* where = !cascade::core::airReachable(conv, requestHz)
                             ? "(beyond what the converter can deliver)"
                         : !hasRange             ? "(it publishes no range)"
                         : radioHz < rangeLoHz   ? "below its range"
                         : radioHz > rangeHiHz   ? "above its range"
+                        : inGap                 ? "inside a gap in its range"
                                                 : "inside its range";
     // THE RADIO REFUSED A TUNE it was asked for: said to the owner as a refusal of the frequency (the BAND is the only thing a refusal carries, never the number) unless the
     // driver already said it at the place it noticed. A request outside the range the radio publishes is the user's own value, with its own class.
     // (a source that is not a radio, the generator or a file, has no device_ and nothing to say: the all-ones mark reads as "already said")
-    const bool outsideRange = hasRange && (radioHz < rangeLoHz || radioHz > rangeHiHz);
+    const bool outsideRange = (hasRange && (radioHz < rangeLoHz || radioHz > rangeHiHz)) || inGap;
     rre::noteRefusalIfSilentSince(rx().device_ != nullptr ? g_tuneRefusalMark : ~std::uint64_t{0}, rx().device_, rx().sourceKind_.c_str(), rre::Control::Frequency,
                                   outsideRange ? "outside the range this radio can do" : "the radio refused the tune", outsideRange);
     // A sound card is not named (its name() carries the card's own name).
@@ -9559,6 +9621,18 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                         res.applied[0] = static_cast<double>(who.kind);
                         res.applied[1] = static_cast<double>(who.number);
                         return refuse(FOXAPI_BUSY, ("in use by " + holder.describe()).c_str());
+                    } else if (scopedSlot() == 0u && patchRunning_ && patchKeepRunning_ && !patchRadios_.empty()) {
+                        // ANY OTHER DEVICE FOR THE FIRST RADIO WHILE A KEPT PATCH RUNS (review R3, engine 3). No part names this radio, so the ledger has no holder - but the running patch takes
+                        // whatever device the first radio holds on its next pass (the loan, engine_patch_radios.cpp), so the radio would open, be taken away a pass later, and the Source would fall
+                        // back to the generator with only a log line (and STOP would hand the receiver the radio it had picked, not the one the patch lent). The same answer as for a radio a
+                        // part names: "the running patch", which the window turns into "Stop the patch to use it here?". Nothing is opened, counted or reported: the radio never failed.
+                        const cascade::core::patch::NodeId part = patchRadios_.begin()->first;
+                        const cascade::core::patch::Node* partNode = patchGraph_.find(part);
+                        rx().sourceError_ = cascade::core::refusal::sourceSentence(cascade::core::refusal::kHolderPatchRunning, static_cast<int>(part), partNode != nullptr ? partNode->name : std::string());
+                        cascade::core::diagLogf("source: choosing a %s radio was refused: the running patch has the first radio", kind.c_str());
+                        res.applied[0] = static_cast<double>(cascade::core::refusal::kHolderPatchRunning);
+                        res.applied[1] = static_cast<double>(part);
+                        return refuse(FOXAPI_BUSY, "in use by the running patch");
                     }
                 }
             }
@@ -11192,7 +11266,17 @@ void Engine::telemetryStartup(const cascade::core::AppConfig& cfgGiven, const st
 void Engine::telemetryChoiceNotRead() {
     // Nothing else changes: the switch is off as it is built, no identifier exists, so nothing can be sent. Only what the save SAYS about that "off".
     telemetryChoiceUnread_ = !telemetryEnabled_;
-    cascade::core::diagWarnf("usage reporting: the stored usage-reporting choice could not be read, so nothing is sent; this is not recorded as switched off by you");
+    // THE OTHER TWO DATA SWITCHES ARE OFF UNTIL THEY CAN BE READ TOO (review core-1 finding 3): Diagnostics (no report, no crash upload) and the update check
+    // (nothing is asked of the update server). The interface's half is served to the window this way, and what the window starts from is the same, so the
+    // start makes no "click" of it. The person switches either on again by choice.
+    {
+        std::lock_guard<std::mutex> lk(interfaceHalfMutex_);
+        interfaceCfg_.diagnosticsEnabled = false;
+        interfaceCfg_.updateCheckEnabled = false;
+        windowDiagLast_ = false;
+        windowUpdateLast_ = false;
+    }
+    cascade::core::diagWarnf("usage reporting: the stored usage-reporting choice could not be read, so nothing is sent; this is not recorded as switched off by you. Diagnostics and the update check are off until you switch them on");
 }
 
 void Engine::telemetryJournal(cascade::core::AppConfig& cfg) {

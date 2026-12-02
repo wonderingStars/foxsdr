@@ -601,6 +601,25 @@ int main() {
         CHECK(cascade::core::kMaxPathsPerPlugin >= 500u);
     }
 
+    // --- review R3 (core-2 5): the points a plugin may put on screen in one poll have a TOTAL bound, not only a per-path one ---
+    {
+        // RED WHEN: kMaxPathsPerPlugin paths of kMaxPathPoints points each are all copied (4096 x 20000 points, over a gigabyte in one poll).
+        resetAll();
+        const CascadeTrackSourceApi api = makeTrackApi(true);
+        g_tr.manyPaths = 200;
+        g_tr.pathPts.assign(20000, CascadePathPoint{10.0, 20.0});
+        LoadedPlugin p = plug("ADS-B");
+        p.trackSource = &api;
+        PluginUi ui;
+        ui.rebuild({p});
+        ui.poll();
+        std::size_t total = 0;
+        for (const auto& hp : ui.paths()) { total += hp.points.size(); }
+        CHECK(total <= cascade::core::kMaxPathPointsPerPlugin);
+        CHECK(total > 0u);                    // some trails are still drawn
+        CHECK(ui.paths().size() < 200u);      // and the plugin's later paths are the ones cut, not a part of every one
+    }
+
     // --- E39: what the altitude ribbon asks of the host: one altitudeNear per trail vertex, 500 aircraft x 48 vertices (the figure goes to the log) ---
     {
         resetAll();

@@ -187,6 +187,9 @@ public:
         // Loaded: the clean-exit marker of the LAST run was false - the window's trigger to offer a crash report (AppWindow::diagnosticsStartup). The
         // engine counts the same observation as a crash; it does not publish it, and the snapshot's marker is this run's (false while it runs).
         bool lastRunUnclean = false;
+        // The settings file was missing and the newest readable dated copy beside it was put back under the live name (0.99.118): that copy's FILE NAME
+        // (no path), "" when nothing was restored. The window says so once, with a way to start fresh instead (review core-1 finding 2).
+        std::string restoredFrom;
         // Damaged and the file could not be kept aside: nothing may be saved over it, by anyone. The service's own writer is told; a host that
         // keeps a writer of its own (the window, until R8 gives the keeper to the service) must tell that one.
         bool writesForbidden = false;
@@ -258,7 +261,7 @@ private:
     void phase(cascade::core::breadcrumb::Phase p) const;
     double nowS() const;
     void setAsideDamaged();
-    void noteRecovery(const cascade::core::ConfigStore::LoadReport& report);
+    std::string noteRecovery(const cascade::core::ConfigStore::LoadReport& report);   // the copy's file name when one was put back, else ""
     void leaveUnseenAlone();
     void keepUnwritten(const char* why);
     void saveNow();

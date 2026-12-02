@@ -433,6 +433,7 @@ int Engine::airbandStart() {
     airbandSourceDevice_ = rx().device_;
     airbandSourceKind_ = rx().sourceKind_;
     airbandTuned_ = false;
+    airbandTunePending_ = false;
     // A FRESH SESSION STARTS FROM BLOCK 0 WITH A FRESH CLOCK. Carried over from the last session, the block index could be past the end of the new
     // plan and the watchdog's clock long expired: the watchdog then republished a block that does not exist on every pass, the scanner never
     // ticked, and LISTEN played nothing for good (review, 2026-10-01).
@@ -471,6 +472,7 @@ void Engine::airbandStop(const std::string& why) {
         return;
     }
     airbandListening_ = false;
+    airbandTunePending_ = false;
     airbandScanner_.stop();
     rx().pipeline_.patchRunner().clear();
     airbandFlushHeard();
@@ -491,6 +493,21 @@ void Engine::airbandTuneBlock(std::size_t index) {
     // Applied NOW rather than through the retune coalescer: the readback below is the centre the strips are offset from, and a deferred tune
     // would make it the previous block's.
     applyRetuneNow(blk.centreHz, false);
+    // A TUNE STILL WITH THE RADIO'S LANE (an RTL-SDR's or an SDRplay's: the control thread waits only RadioOpLane::kInlineBudget for it) has not moved the radio yet: the
+    // readback below would be the PREVIOUS block's centre, and the monitor would stop itself ("could not tune", "was retuned") on the first slow retune (review of 0.99.118,
+    // engine finding 2). The block is built when the radio has answered (airbandFrame calls airbandBuildBlock), from where it landed.
+    if (rx().radioOps_.holds("frequency")) {
+        airbandTunePending_ = true;
+        return;
+    }
+    airbandBuildBlock();
+}
+
+// THE BLOCK airbandBlock_ ON THE AIR, once the radio is where it was tuned to (airbandTuneBlock, or airbandFrame when a slow tune has answered).
+void Engine::airbandBuildBlock() {
+    airbandTunePending_ = false;
+    if (airbandBlock_ >= airbandBlocks_.size()) { return; }
+    const cc::AirbandBlock& blk = airbandBlocks_[airbandBlock_];
     airbandCentreHz_ = rx().pipeline_.activeSource().centerFrequencyHz();
     airbandTuned_ = true;
     // WHERE IT LANDED, NOT WHERE IT WAS ASKED: a radio that refused the tune, coerced it (a B200 asked for 7 MHz answered 30.8), or has no tuner at
@@ -614,9 +631,15 @@ void Engine::airbandFrame() {
         airbandStop(tr("Stopped: the receiver stopped."));
         return;
     }
+    // A BLOCK'S TUNE STILL WITH THE RADIO'S LANE: nothing is judged until it has answered; then the block is built from where the radio landed.
+    if (airbandTunePending_) {
+        if (!rx().radioOps_.holds("frequency")) { airbandBuildBlock(); }
+        return;
+    }
     // USER WINS, as with the scanner: a centre the monitor did not tune to is the user's hand on the dial, and the strips' offsets no longer mean
-    // anything. (airbandTuned_ is false until the first block is tuned: with several blocks that waits for the scanner's first tick.)
-    if (airbandTuned_ && std::fabs(rx().pipeline_.activeSource().centerFrequencyHz() - airbandCentreHz_) > 1.0) {
+    // anything. (airbandTuned_ is false until the first block is tuned: with several blocks that waits for the scanner's first tick.) The ASKED centre, not the
+    // readback: a hand's tune still with the radio's lane is a hand on the dial at once (CF3).
+    if (airbandTuned_ && std::fabs(askedCentreHz() - airbandCentreHz_) > 1.0) {
         airbandStop(tr("Stopped: the receiver was retuned."));
         return;
     }

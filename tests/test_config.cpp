@@ -870,6 +870,109 @@ void testSettingsFileGone(const fs::path& root) {
         const std::string laid = cascade::core::consent::overlay(ConfigStore::serialize(stale), live, cascade::core::consent::Role::Holder);
         CHECK(laid.find("\"telemetryChoiceUnread\": false") != std::string::npos);
     }
+
+    // O. (review core-1 finding 5) A COPY STANDS IN FOR A FILE THAT IS GONE, and is the file as it was BEFORE the last change: a switch the person just turned
+    // off may still read "on" in it. The ones that put a service on the network, hand a plugin the tuner or the transmitter, or put power on an antenna port
+    // come back at their safe value; every other setting is the copy's.
+    {
+        const fs::path d = folder("gone_o");
+        AppConfig seed = lostSeed(kLostId, 0.25f);
+        seed.webEnabled = true;
+        seed.pluginTuneAllowed = {"tuner-1.0.0.dll"};
+        seed.pluginTransmitAllowed = {"winlink-1.0.0.dll"};
+        seed.biasTee["soapy|driver=rtlsdr,serial=00000001"] = true;
+        seedCopy(d, "config.json.20261126-101500.bak", seed);
+        const std::string live = (d / "config.json").string();
+        AppConfig out;
+        ConfigStore::LoadReport rep;
+        CHECK(ConfigStore::load(live, out, err, &rep));
+        CHECK(!rep.recoveredFrom.empty());
+        CHECK(!out.webEnabled);
+        CHECK(out.pluginTuneAllowed.empty());
+        CHECK(out.pluginTransmitAllowed.empty());
+        CHECK(out.biasTee.empty());
+        CHECK(out.volume == 0.25f);               // the rest is the copy's
+        CHECK(out.telemetryInstallId == kLostId);
+        // the same settings in the live file itself are the person's, and are read as they are
+        writeBytesTo(d / "config.json", ConfigStore::serialize(seed));
+        AppConfig direct;
+        CHECK(ConfigStore::load(live, direct, err));
+        CHECK(direct.webEnabled);
+        CHECK(direct.pluginTransmitAllowed.size() == 1);
+    }
+
+    // N. (review core-1 finding 3) WHEN THE SETTINGS WERE HERE AND NONE CAN BE READ, no data switch reads as "on": Diagnostics and the update check are
+    // off until read, like Usage. A real first run (nothing there at all) keeps the defaults.
+    {
+        const fs::path d = folder("gone_n");
+        seedCopy(d, "config.json.20261126-101500.bak", AppConfig{});
+        writeBytesTo(d / "config.json.20261126-101500.bak", "{ cut");
+        AppConfig out = junkConfig();
+        ConfigStore::LoadReport rep;
+        CHECK(ConfigStore::load((d / "config.json").string(), out, err, &rep));
+        CHECK(rep.unreadableCopies == 1);
+        CHECK(out.telemetryChoiceUnread && !out.telemetryEnabled);
+        CHECK(!out.diagnosticsEnabled);
+        CHECK(!out.updateCheckEnabled);
+        const fs::path e = folder("gone_n_first");
+        AppConfig first = junkConfig();
+        CHECK(ConfigStore::load((e / "config.json").string(), first, err));
+        CHECK(first.diagnosticsEnabled && first.updateCheckEnabled);
+    }
+
+    // M. (review core-1 finding 1) A SETTINGS FOLDER THAT DOES NOT ANSWER IS NOT A FIRST RUN. The look at the file says "not found" for a missing
+    // PARENT as well (a drive that is not connected, a network folder that did not answer), so a first run is only called when the nearest folder
+    // that does exist can be listed.
+    {
+        const fs::path d = folder("gone_m");
+        // (1) the nearest existing ancestor is a FILE, not a folder: nothing can be listed there, so nothing can be said about the settings
+        writeBytesTo(d / "blocker.txt", "x");
+        {
+            const std::string live = (d / "blocker.txt" / "sub" / "config.json").string();
+            AppConfig out = junkConfig();
+            ConfigStore::LoadReport rep;
+            CHECK(!ConfigStore::load(live, out, err, &rep));
+            CHECK(!err.empty());
+            CHECK(rep.cannotLook);
+            checkEqual(out, AppConfig{});
+        }
+        // (2) a folder that is not there, under one that is: a real first run (the program makes the folder when it first saves)
+        {
+            const std::string live = (d / "never" / "made" / "config.json").string();
+            AppConfig out = junkConfig();
+            ConfigStore::LoadReport rep;
+            CHECK(ConfigStore::load(live, out, err, &rep));
+            CHECK(err.empty());
+            CHECK(!rep.cannotLook);
+            checkEqual(out, AppConfig{});
+        }
+        // (3) a file name alone is the working directory: it answers
+        {
+            AppConfig out = junkConfig();
+            ConfigStore::LoadReport rep;
+            CHECK(ConfigStore::load("r4_no_such_settings_file_here.json", out, err, &rep));
+            CHECK(!rep.cannotLook);
+        }
+#ifdef _WIN32
+        // (4) a drive letter that is not there (a mapped home drive or a removable drive that is not connected)
+        {
+            const DWORD drives = GetLogicalDrives();
+            char letter = 0;
+            for (char c = 'Z'; c >= 'D'; --c) {
+                if ((drives & (1u << (c - 'A'))) == 0) { letter = c; break; }
+            }
+            CHECK(letter != 0);
+            if (letter != 0) {
+                const std::string live = std::string(1, letter) + ":\\FoxSDR-r4-gone\\config.json";
+                AppConfig out = junkConfig();
+                ConfigStore::LoadReport rep;
+                CHECK(!ConfigStore::load(live, out, err, &rep));
+                CHECK(rep.cannotLook);
+                checkEqual(out, AppConfig{});
+            }
+        }
+#endif
+    }
 }
 
 }  // namespace
