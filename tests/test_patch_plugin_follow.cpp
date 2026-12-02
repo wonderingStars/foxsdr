@@ -146,6 +146,25 @@ int main() {
         decoderNode(h, "hand-copied-2.dll");
         CHECK(pc::followDecoderPlugins(h, kFitted).missing.size() == 1u);
     }
+    // U9 (review R3, engine 9): a decoder node pointed at a module no install record names (copied in by hand) must not keep the PREVIOUS plugin's id and name, or
+    // the day that module is not loaded rule 2 silently moves the node back to the previous plugin.
+    {
+        pc::Graph g;
+        const pc::NodeId d = decoderNode(g, "hand-copied.dll", "pocsag-decoder", "POCSAG");
+        const pc::FollowResult r = pc::followDecoderPlugins(g, kFitted);
+        CHECK(r.moved.empty() && r.missing.empty());
+        CHECK(r.tagged);                                     // a change to say nothing about
+        CHECK(g.find(d)->pluginId.empty());                  // RED today: still "pocsag-decoder"
+        CHECK(g.find(d)->pluginName.empty());
+        CHECK(g.find(d)->plugin == "hand-copied.dll");
+        CHECK(!pc::followDecoderPlugins(g, kFitted).tagged);   // settled
+        // the sideloaded module is removed: the node does NOT go to POCSAG, it is missing, and says what it needs by its file's name
+        const std::vector<pc::FollowModule> withoutIt = {kFitted[0], kFitted[1], kFitted[2]};
+        const pc::FollowResult gone = pc::followDecoderPlugins(g, withoutIt);
+        CHECK(gone.moved.empty());
+        CHECK(gone.missing.size() == 1u);
+        CHECK(g.find(d)->plugin == "hand-copied.dll");
+    }
     // U8: saved, read back; a patch with no ids is written as it always was.
     {
         pc::Graph plain;
