@@ -492,6 +492,29 @@ bool loadFrom(const std::string& file, const std::string& path, AppConfig& out, 
     return ConfigStore::parse(text, file, out, error);
 }
 
+// DOES THE FOLDER THE SETTINGS FILE WOULD BE IN ANSWER? (review core-1 finding 1.) The look at a file says "not found" for a missing PARENT too, so
+// "not found" is a first run only when the nearest folder that does exist above the file can be listed. A drive that is not connected, a mapped home
+// drive or a network folder that did not answer has no such folder (the walk ends at the root), and a "folder" that is really a file lists nothing.
+bool nearestFolderAnswers(const fs::path& file) {
+    fs::path dir = file.parent_path();
+    if (dir.empty()) { dir = "."; }
+    for (int hops = 0; hops < 64; ++hops) {
+        std::error_code ec;
+        const fs::file_status st = fs::status(dir, ec);
+        if (st.type() == fs::file_type::not_found) {
+            const fs::path up = dir.parent_path();
+            if (up.empty() || up == dir) { return false; }   // the root itself is not there
+            dir = up;
+            continue;
+        }
+        if (ec || st.type() != fs::file_type::directory) { return false; }
+        std::error_code listing;
+        const fs::directory_iterator it(dir, listing);
+        return !listing;
+    }
+    return false;
+}
+
 }  // namespace
 
 bool ConfigStore::restoreFromCopy(const std::string& path, const std::string& copy, std::string& error) {
@@ -511,6 +534,47 @@ bool ConfigStore::restoreFromCopy(const std::string& path, const std::string& co
         return false;
     }
     return true;
+}
+
+std::string ConfigStore::freshStartMarker(const std::string& path) {
+    const fs::path dir = fs::path(path).parent_path();
+    return ((dir.empty() ? fs::path(".") : dir) / "start-fresh").string();
+}
+
+ConfigStore::FreshStart ConfigStore::takeFreshStartMarker(const std::string& path) {
+    FreshStart r;
+    if (path.empty()) { return r; }
+    std::error_code ec;
+    const fs::path marker(freshStartMarker(path));
+    if (!fs::is_regular_file(marker, ec)) { return r; }
+    r.markerFound = true;
+    std::vector<fs::path> files;
+    if (fs::is_regular_file(fs::path(path), ec)) { files.emplace_back(path); }
+    try {
+        for (const std::string& copy : backupsOf(path)) { files.emplace_back(copy); }
+    } catch (...) {}
+    if (!files.empty()) {
+        std::time_t now = std::time(nullptr);
+        std::tm t{};
+#ifdef _WIN32
+        gmtime_s(&t, &now);
+#else
+        gmtime_r(&now, &t);
+#endif
+        char stamp[32];
+        std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &t);
+        const fs::path dest = marker.parent_path() / (std::string("fresh-start-") + stamp);
+        fs::create_directories(dest, ec);
+        if (ec) { r.failed = true; return r; }
+        r.folder = dest.filename().string();
+        for (const fs::path& f : files) {
+            fs::rename(f, dest / f.filename(), ec);
+            if (ec) { r.failed = true; } else { ++r.moved; }
+        }
+    }
+    // The marker goes only when everything it asked for is done: a file held open elsewhere leaves it, and the next start asks again.
+    if (!r.failed) { fs::remove(marker, ec); }
+    return r;
 }
 
 std::string ConfigStore::describeLeftovers(const std::string& path, const std::string& pluginDir, const std::string& logDir) {
@@ -570,6 +634,11 @@ bool ConfigStore::load(const std::string& path, AppConfig& out, std::string& err
         return loadFrom(path, path, out, error);
     }
     if (path.empty()) { return true; }
+    if (!nearestFolderAnswers(fs::path(path))) {
+        if (report != nullptr) { report->cannotLook = true; }
+        error = "config: the folder for \"" + path + "\" does not answer, so it cannot be told whether the file is there";
+        return false;
+    }
 
     // MISSING. A DATED COPY BESIDE IT MEANS THIS IS NOT A FIRST RUN: the newest copy that reads is the settings (0.99.118: an update must never arrive as
     // a fresh install). The copies are the program's own (backupsOf: "<file>.<YYYYMMDD-HHMMSS>.bak"); a reset moves them away with the file.
@@ -581,6 +650,13 @@ bool ConfigStore::load(const std::string& path, AppConfig& out, std::string& err
             // A dated copy is the file as it stood in the middle of a run, so its clean-exit marker says nothing about how the last run ended:
             // no crash is invented out of it.
             out.telemetryCleanExit = true;
+            // The copy is the file as it was BEFORE the last change, so a switch just turned off may read "on" in it (review core-1 finding 5). The ones
+            // with a hazard come back at their safe value, and the person switches them on again by choice: the web server, a plugin's tuner and
+            // transmitter grants, and the bias tee (power on an antenna port). Everything else is the copy's.
+            out.webEnabled = false;
+            out.pluginTuneAllowed.clear();
+            out.pluginTransmitAllowed.clear();
+            out.biasTee.clear();
             if (report != nullptr) {
                 report->recoveredFrom = *it;
                 report->unreadableCopies = unreadable;
@@ -594,6 +670,9 @@ bool ConfigStore::load(const std::string& path, AppConfig& out, std::string& err
         // Settings were here and none of them can be read, so neither can the Usage choice: nothing is sent, and the "off" is not the person's.
         out.telemetryEnabled = false;
         out.telemetryChoiceUnread = true;
+        // ... and so cannot the other two data switches (review core-1 finding 3): off until read, never on by default.
+        out.diagnosticsEnabled = false;
+        out.updateCheckEnabled = false;
     }
     if (report != nullptr) { report->unreadableCopies = unreadable; }
     return true;  // first run (no copy at all), or no copy that reads: defaults, and nothing went wrong with a file that is there
@@ -2493,16 +2572,22 @@ std::vector<std::string> ConfigStore::backupsOf(const std::string& path) {
     const std::string stem = target.filename().string() + ".";
     std::error_code ec;
     const fs::path dir = target.parent_path().empty() ? fs::path(".") : target.parent_path();
-    for (const auto& e : fs::directory_iterator(dir, ec)) {
-        const std::string name = e.path().filename().string();
-        // "<file>.<15-char stamp>.bak": the stamp is digits and one dash, so a user's own "config.json.old.bak" is not ours
-        if (name.size() != stem.size() + 15 + 4 || name.rfind(stem, 0) != 0 || name.compare(name.size() - 4, 4, ".bak") != 0) { continue; }
-        bool stampOk = true;
-        for (std::size_t i = stem.size(); i < stem.size() + 15; ++i) {
-            const char c = name[i];
-            if (!(std::isdigit(static_cast<unsigned char>(c)) || (i == stem.size() + 8 && c == '-'))) { stampOk = false; }
+    // NEVER THROWS (review core-1 finding 6): it is called at the top of start-up, from load() and from the consent merge's worker. The walk steps with an
+    // error code, and one entry whose name cannot be read as text (a lone surrogate in a Windows file name makes path::string() throw) is skipped, not the folder.
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        try {
+            const std::string name = it->path().filename().string();
+            // "<file>.<15-char stamp>.bak": the stamp is digits and one dash, so a user's own "config.json.old.bak" is not ours
+            if (name.size() != stem.size() + 15 + 4 || name.rfind(stem, 0) != 0 || name.compare(name.size() - 4, 4, ".bak") != 0) { continue; }
+            bool stampOk = true;
+            for (std::size_t i = stem.size(); i < stem.size() + 15; ++i) {
+                const char c = name[i];
+                if (!(std::isdigit(static_cast<unsigned char>(c)) || (i == stem.size() + 8 && c == '-'))) { stampOk = false; }
+            }
+            if (stampOk) { out.push_back(it->path().string()); }
+        } catch (...) {
+            continue;
         }
-        if (stampOk) { out.push_back(e.path().string()); }
     }
     std::sort(out.begin(), out.end());   // the stamp sorts oldest first
     return out;
@@ -2521,7 +2606,38 @@ std::string ConfigStore::backupBeforeReplace(const fs::path& target, const std::
     }
     // A COPY, NOT A RENAME (0.99.118): the live file stays under its name until the one rename that replaces it. The copy is made under a part
     // name and renamed, so there is never a half-written one.
-    const std::string copy = backupName(target.string(), std::time(nullptr));
+    std::string copy = backupName(target.string(), std::time(nullptr));
+    // THE NAMES CARRY LOCAL TIME AND ARE WHAT ORDERS THE COPIES (review core-1 finding 4): after the clock or the time zone moved back, a copy named from "now"
+    // would sort older than copies that already exist - pruned first, and passed over by a recovery that wants the newest. A copy made now is never named
+    // earlier than the newest one there is: it takes the second after it.
+    try {
+        const std::vector<std::string> have = backupsOf(target.string());
+        if (!have.empty() && have.back() > copy) {
+            const std::string& newest = have.back();
+            const std::string stem = newest.substr(0, newest.size() - 4 - 15);
+            std::tm t{};
+            const std::string s = newest.substr(newest.size() - 4 - 15, 15);   // "YYYYMMDD-HHMMSS"
+            t.tm_year = std::atoi(s.substr(0, 4).c_str()) - 1900;
+            t.tm_mon = std::atoi(s.substr(4, 2).c_str()) - 1;
+            t.tm_mday = std::atoi(s.substr(6, 2).c_str());
+            t.tm_hour = std::atoi(s.substr(9, 2).c_str());
+            t.tm_min = std::atoi(s.substr(11, 2).c_str());
+            t.tm_sec = std::atoi(s.substr(13, 2).c_str());
+            // plain calendar arithmetic on the digits (as if they were UTC): no zone is consulted, so no zone change can reorder them
+#ifdef _WIN32
+            std::time_t next = _mkgmtime(&t) + 1;
+            std::tm u{};
+            gmtime_s(&u, &next);
+#else
+            std::time_t next = timegm(&t) + 1;
+            std::tm u{};
+            gmtime_r(&next, &u);
+#endif
+            char stamp[32];
+            std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &u);
+            copy = stem + stamp + ".bak";
+        }
+    } catch (...) {}
     if (!copyWhole(target, fs::path(copy), ec)) { return std::string(); }
     return copy;
 }

@@ -2108,6 +2108,7 @@ int main(int argc, char** argv) {
         e.version = cascade::versionString();
         e.bounded = bounded.bounded();
         e.firstRun = laneKFirstRun;
+        e.restoredFrom = restored.restoredFrom;   // the settings came back from a dated copy: the window says so once (review core-1 finding 2)
         e.submit = [&](const FoxCommand& c, std::uint32_t radio) { submit(c, radio); };
         e.nowMs = [] { return static_cast<double>(nowMs()); };
         e.unixNow = [] { return static_cast<std::int64_t>(std::time(nullptr)); };

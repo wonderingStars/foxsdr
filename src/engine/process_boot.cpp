@@ -166,9 +166,11 @@ bool storedDiagnosticsEnabled(ProcessKind kind, int argc, char** argv) {
     if (path.empty()) { return cascade::core::AppConfig{}.diagnosticsEnabled; }
     cascade::core::AppConfig cfg;
     std::string err;
-    // Missing or corrupt file: ConfigStore::load leaves the defaults in place,
-    // which is on. A user who has never chosen has not opted out.
-    cascade::core::ConfigStore::load(path, cfg, err);
+    // A MISSING file is a first run: the defaults stand, which is on (a user who has never chosen has not opted out). A file that is THERE and cannot
+    // be read (corrupt, cut short, another schema, a folder that does not answer) says nothing about the choice, so Diagnostics is off until it can be
+    // read (review core-1 finding 3). ConfigStore::load answers false for those; a missing file with only unreadable dated copies answers true with the
+    // switch already off.
+    if (!cascade::core::ConfigStore::load(path, cfg, err)) { return false; }
     return cfg.diagnosticsEnabled;
 }
 

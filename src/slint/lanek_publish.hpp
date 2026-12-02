@@ -49,6 +49,7 @@ public:
         std::string version;
         bool bounded = false;
         bool firstRun = false;                    // a new profile: the setup opens at the first tick
+        std::string restoredFrom;                 // the dated copy (file name) the settings were put back from at this start, "" = none: the "restored" sheet opens once (review core-1 finding 2)
         std::function<void(const FoxCommand&, std::uint32_t radio)> submit;
         std::function<double()> nowMs;            // a steady clock
         std::function<std::int64_t()> unixNow;
