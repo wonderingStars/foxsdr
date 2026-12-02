@@ -4,10 +4,11 @@
 60 state kit.plugins == 1
 # the plugin is idle until its page opens; opening its table row wakes it, and its map row appears in the bank
 +1 click "Pager Probe settings"
-+40 state pages contains "Pager Probe map"
+# (lane E35: the page that opens is the plugin's own table page, and only that one; its map page is opened from the bank row, which is there once the plugin has woken)
++40 expect "Pager Probe map" enabled equals "true"
 # close the table page, so that Open has something to bring back
 +1 click "Close Pager Probe settings"
-+10 click "Pager Probe map"#2
++10 click "Pager Probe map"
 +20 state pages == "pages: Pager Probe map"
 expect "Open" enabled equals "true"
 +1 shot "oj-mappage-1.png"

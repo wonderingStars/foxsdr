@@ -36,25 +36,25 @@ state decodersRunning >= 1
 +5 state pages contains "Fitted modules"
 +1 click "HFDL Shannon 5547 kHz"
 +10 state tunedHz == 5547000
-+1 click "HFDL Reykjavik 8977 kHz"
++1 click "HFDL Reykjavik 8977 kHz"#1
 +10 state tunedHz == 8977000
-+1 click "HFDL Riverhead 8912 kHz"
++1 click "HFDL Riverhead 8912 kHz"#1
 +10 state tunedHz == 8912000
-+1 click "HFDL Canarias 8948 kHz"
++1 click "HFDL Canarias 8948 kHz"#1
 +10 state tunedHz == 8948000
-+1 click "HFDL Al Muharraq 8885 kHz"
++1 click "HFDL Al Muharraq 8885 kHz"#1
 +10 state tunedHz == 8885000
-+1 click "HFDL Johannesburg 8834 kHz"
++1 click "HFDL Johannesburg 8834 kHz"#1
 +10 state tunedHz == 8834000
-+1 click "HFDL Hat Yai 8825 kHz"
++1 click "HFDL Hat Yai 8825 kHz"#1
 +10 state tunedHz == 8825000
-+1 click "HFDL Agana 8927 kHz"
++1 click "HFDL Agana 8927 kHz"#1
 +10 state tunedHz == 8927000
-+1 click "HFDL Auckland 8921 kHz"
++1 click "HFDL Auckland 8921 kHz"#1
 +10 state tunedHz == 8921000
-+1 click "HFDL Molokai 8936 kHz"
++1 click "HFDL Molokai 8936 kHz"#1
 +10 state tunedHz == 8936000
-+1 click "HFDL San Francisco 8927 kHz"
++1 click "HFDL San Francisco 8927 kHz"#1
 +10 state tunedHz == 8927000
-+1 click "HFDL Shannon 8942 kHz"
++1 click "HFDL Shannon 8942 kHz"#1
 +10 state tunedHz == 8942000

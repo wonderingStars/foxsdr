@@ -36,23 +36,23 @@ state decodersRunning >= 1
 +5 state pages contains "Fitted modules"
 +1 click "VDL2 136.725 MHz (Europe, ARINC)"
 +10 state centreHz == 136725000
-+1 click "VDL2 136.775 MHz (Europe, SITA)"
++1 click "VDL2 136.775 MHz (Europe, SITA)"#1
 +10 state centreHz == 136775000
-+1 click "VDL2 136.825 MHz (Europe, ARINC)"
++1 click "VDL2 136.825 MHz (Europe, ARINC)"#1
 +10 state centreHz == 136825000
-+1 click "VDL2 136.875 MHz (Europe, SITA)"
++1 click "VDL2 136.875 MHz (Europe, SITA)"#1
 +10 state centreHz == 136875000
-+1 click "VDL2 136.675 MHz (Europe, ARINC)"
++1 click "VDL2 136.675 MHz (Europe, ARINC)"#1
 +10 state centreHz == 136675000
-+1 click "VDL2 136.700 MHz (N America, ARINC)"
++1 click "VDL2 136.700 MHz (N America, ARINC)"#1
 +10 state centreHz == 136700000
-+1 click "VDL2 136.800 MHz (N America, SITA)"
++1 click "VDL2 136.800 MHz (N America, SITA)"#1
 +10 state centreHz == 136800000
-+1 click "VDL2 136.650 MHz (N America, ARINC)"
++1 click "VDL2 136.650 MHz (N America, ARINC)"#1
 +10 state centreHz == 136650000
-+1 click "VDL2 136.100 MHz (N America, ARINC)"
++1 click "VDL2 136.100 MHz (N America, ARINC)"#1
 +10 state centreHz == 136100000
-+1 click "VDL2 all 12 channels 136.700-136.975"
++1 click "VDL2 all 12 channels 136.700-136.975"#1
 +10 state centreHz == 136837500
-+1 click "VDL2 CSC 136.975 MHz (worldwide)"
++1 click "VDL2 CSC 136.975 MHz (worldwide)"#1
 +10 state centreHz == 136975000
