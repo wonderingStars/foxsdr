@@ -828,7 +828,8 @@ export component ModulePage inherits Rectangle {
                 }
             }
             // THE NOTICES, right under the name: where somebody who was not told at the button looks first
-            NoticesBlock { rows: root.notices; wrap-w: max(0px, min(root.width, 672px) - 32px - 10px); }
+            // (drawn only when there is a notice: an empty block would still take its slot of the column's spacing, 8 px on every module page)
+            if root.notices.length > 0 : NoticesBlock { rows: root.notices; wrap-w: max(0px, min(root.width, 672px) - 32px - 10px); }
             if root.has-grants : GrantKeys {
                 tune-shown: root.tune-shown;
                 tune-on: root.tune-on;
