@@ -103,6 +103,35 @@ void nothingKeysWhileItIsOn() {
     CHECK((s.state().flags & FOXAPI_RX_TX_AVAILABLE) == 0u);
 }
 
+// THE KEY ROUTES OF THE TRANSMIT BRANCHES merged beside vehicle mode (lane O2: E14 "every key route", E20B's consented remote - the web page's PTT and a REMOTE
+// session are the same engine route): a REMOTE session that was KEYED when the hold came is let go in that pass, and is refused the next time it asks, with the
+// desk's consent still given. Without the hold, the same sequence keys (the proof that this route keys at all).
+void aKeyedRemoteIsLetGoAndNotKeyedAgain() {
+    engine_api_test::SerialEngine e(api(), kOptions);
+    testing::Session s(api(), e.raw(), FOXAPI_SESSION_LOCAL, kAllGrants);
+    testing::Session remote(api(), e.raw(), FOXAPI_SESSION_REMOTE, kAllGrants, "t");
+    CHECK(remote.ok());
+    CHECK_EQ(s.run(cmd(FOXAPI_OP_TX_OPEN, 0, 0, "test:tx:dummy")).status(), FOXAPI_OK);
+    s.beat();
+    CHECK_EQ(s.run(cmd(FOXAPI_OP_TX_REMOTE_ARM, 0, 1)).status(), FOXAPI_OK);   // the desk's consent
+    remote.beat();
+    s.beat();
+    CHECK_EQ(remote.run(cmd(FOXAPI_OP_TX_PTT, 0, 1)).status(), FOXAPI_OK);      // PROOF: this route keys
+    CHECK(waitKeyed(s, true));
+
+    CHECK_EQ(hold(s, 1), FOXAPI_OK);
+    CHECK(waitKeyed(s, false));
+    for (int i = 0; i < 5; ++i) {
+        remote.beat();
+        s.beat();
+        const auto o = remote.run(cmd(FOXAPI_OP_TX_PTT, 0, 1));
+        CHECK_EQ(o.status(), FOXAPI_DENIED);
+        CHECK(std::strstr(o.result.message, "receive only") != nullptr);
+        CHECK(!keyed(s));
+    }
+    CHECK_EQ(hold(s, 0), FOXAPI_OK);
+}
+
 void liftedItKeysAgain() {
     engine_api_test::SerialEngine e(api(), kOptions);
     testing::Session s(api(), e.raw(), FOXAPI_SESSION_LOCAL, kAllGrants);
@@ -145,6 +174,7 @@ int main() {
     engine_api_test::hermetic("receive_only");
     theHoldOpensEveryKeyAtOnce();
     nothingKeysWhileItIsOn();
+    aKeyedRemoteIsLetGoAndNotKeyedAgain();
     liftedItKeysAgain();
     onlyThisMachineSetsIt();
     anUnattendedSelectAnswersAsSelectDoes();

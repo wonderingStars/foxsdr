@@ -1702,6 +1702,37 @@ void testQuarantineUnkeys() {
     CHECK(cc::fault::release(cc::fault::slotFor(kFile)));
 }
 
+// ---- Q: vehicle mode (lane E12) beside the plugin's key (lanes E14, E20B) ------------------------------------------------------------------
+// FOXAPP_OP_RECEIVE_ONLY holds the engine to receive: a plugin that is KEYED when it comes is let go in that pass and its window closed, no ARM opens a window while it
+// lasts (the page's own press included, and the module asking is not enough), and when it is lifted nothing keys by itself - a NEW window does. Added by lane O2's merge.
+void testReceiveOnly() {
+    std::printf("  Q: held to receive only (vehicle mode): a keyed plugin is let go and its window closed, none opens until the hold is lifted\n");
+    Rig r;
+    CHECK(r.key());   // PROOF that the route keys at all
+    CHECK(r.keyed());
+    CHECK_EQ(r.send(op(FOXAPP_OP_RECEIVE_ONLY, 1)).status(), FOXAPI_OK);
+    CHECK(r.until([&] { return !r.keyed(); }, 5000));
+    CHECK(r.until([&] { return !r.onAir(); }, 5000));
+    CHECK(!r.armed());
+    const testing::Outcome arm = r.send(op(FOXAPP_OP_TX_PLUGIN_ARM, 5));
+    CHECK_EQ(arm.status(), FOXAPI_DENIED);
+    CHECK(std::strstr(arm.result.message, "receive only") != nullptr);
+    r.press(5);   // the page's own press, as it sends it
+    r.setFlag(true);   // and the module asks
+    r.framesFor(600);
+    CHECK(!r.armed());
+    CHECK(!r.keyed());
+    CHECK(!r.onAir());
+    const int starts = r.radio()->starts.load();
+    CHECK_EQ(r.send(op(FOXAPP_OP_RECEIVE_ONLY, 0)).status(), FOXAPI_OK);
+    r.framesFor(400);
+    CHECK(!r.keyed());   // lifting it keys nothing by itself
+    r.press(5);
+    CHECK(r.armed());
+    CHECK(r.until([&] { return r.keyed(); }, 5000));
+    CHECK_EQ(r.radio()->starts.load(), starts + 1);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1745,6 +1776,7 @@ int main(int argc, char** argv) {
     testAssistant();
     testOutsidePrograms();
     testReceiverServerMoves();
+    testReceiveOnly();
 
     fs::remove_all(g_scratch, ec);
     return check::finish("test_engine_api_txplugin");
