@@ -4458,8 +4458,9 @@ int main(int argc, char** argv) {
             else if (what == "stripText") { out = publisher.stripTextsLine(); return std::string(); }
             else if (what == "strip") { out = publisher.stripsLine(); return std::string(); }   // lane E36: the status strips of the open plugin pages
             else if (what == "paths") { n = kit.paths().size(); }   // E39: the trails (paths) the plugins hold: a map shows a trail for each target that has one
+            else if (what == "tuneops") { n = kit.tuneOps(); }   // lane E35: the kit's ops that start, stop or retune (showing a page must add none)
             else if (what == "tilesNote") { out = publisher.tilesNoteLine(); return std::string(); }   // user bug B: the note over a map page while its tiles are missing ("" none); the `kit.` names were a closed list, so the line below never answered
-            else { return "kit.plugins|tracks|panels|instruments|pictures|lines|mapPages|tilesNote|strip|stripText, not " + name; }
+            else { return "kit.plugins|tracks|panels|instruments|pictures|lines|mapPages|tuneops|tilesNote|strip|stripText, not " + name; }
             out = std::to_string(n);
             return std::string();
         }
@@ -4693,6 +4694,10 @@ int main(int argc, char** argv) {
         if (name == "bank") { out = std::to_string(ui->get_bank_index()); return std::string(); }
         if (name == "view") { out = std::to_string(ui->get_view_index()); return std::string(); }
         if (name == "pages") { out = publisher.pagesLine(); return std::string(); }
+        if (name == "front") { out = publisher.frontLine(); return std::string(); }               // lane E35: what is in front
+        if (name == "strip") { out = publisher.stripLine(); return std::string(); }               // lane E35: the front page's strip of its plugin's lines
+        if (name == "mapnote") { out = publisher.mapNoteLine(); return std::string(); }             // lane E35: the DECODE bank's sentence about why it has no map
+        if (name == "outputfilter") { out = publisher.outputFilterLine(); return std::string(); }   // lane E35: the plugin the Decoder output is filtered to
         if (name == "tick") { out = std::to_string(bounded.ticks() + 1); return std::string(); }
         return "no state named " + name;
     };

@@ -29,6 +29,7 @@
 #include "mapj_state.hpp"
 #include "notices_publish.hpp"
 #include "plugin_kit.hpp"
+#include "land_logic.hpp"
 #include "signatures.hpp"
 #include "strip_logic.hpp"
 
@@ -94,6 +95,12 @@ public:
     // A bounded run's self-capture (FOXSDR_SLINT_OPEN="output,fitted,panel:<name>,instrument:<name>|<title>,image:<name>,map:<name>,module:<file>"):
     // the pages named are opened on the first publish that knows the plugins, the last one named is shown. Never set in a release.
     void openFromEnv(const std::string& spec);
+    // LANE E35 - the bounded run's read-only states: what is in front ("receiver", "patch", or the page's title), the lines the front page shows of its own plugin (joined by " | "),
+    // the plugin the Decoder output is filtered to ("" = every plugin), and the DECODE bank's sentence about why it has no map ("" = it has one).
+    std::string frontLine() const;
+    std::string stripLine() const;
+    std::string outputFilterLine() const;
+    std::string mapNoteLine() const { return mapNote_; }
 
     // SCREEN LANE J (docs/multi-radio-records/screen-j.md): the Sky page (kind 12, id "sky") and the Antenna page (kind 13, id "antenna"), and the seams a wiring lane fills.
     void openSkyPage();
@@ -205,6 +212,17 @@ private:
     void showPage(const std::string& id);
     void openWindowsFor(const PluginRow& r, bool withOutput);
     void showModule(const PluginRow& r);               // the Fitted modules SHOW key
+    std::string mapNote_;                              // the DECODE bank's "why there is no map" sentence of the last publish
+    // LANE E35: A PRESET OR START THE PERSON PRESSED LEAVES THEM ON THE PLUGIN'S OWN PAGE (land_logic.hpp). Only a press of the person's is entered in the ledger (the preset keys, the START
+    // keys); a plugin started by a saved session, a schedule, a patch or another plugin never is, so nothing is brought to the front for it.
+    foxsdr::slintkit::LandLedger land_;
+    std::uint32_t openFlags_ = 0u;                     // the CASCADE_PRESET_* flags of the preset openWindowsFor is opening the windows of (0 for any other caller)
+    std::string outputFilter_;                         // the plugin the Decoder output page shows alone ("" = every plugin)
+    void landOn(const PluginRow& r, bool withOutput);  // open the plugin's pages and leave the person on its main one
+    void showOutputFor(const std::string& name);       // the Decoder output page, filtered to one plugin, in front
+    void frontPageById(const std::string& id);         // an open page to the front (a torn-off one is unrolled, not moved over other windows)
+    void processLanding();                             // once a tick: the pressed plugins that now run are landed on
+    bool frontIsOwn(const PluginRow& r) const;         // what is in front is already a page of this plugin's own: a press there leaves the person where they are
     std::set<std::string> showPending_;                // SHOW pressed on a stopped module, by file
     void syncOpenSet();
     int currentPage() const;
@@ -220,6 +238,8 @@ private:
     void pressStripKey(const Page& p);
     void trackFed(const FoxReceiverState& state);
     void fillOutput(PageTab& t, std::string& sig);
+    bool linesStripOf(const Page& p, std::vector<DecoderLine>& out, std::string& name) const;   // lane E35: the page's own plugin's newest lines
+    void fillLinesStrip(const Page& p, PageTab& t, std::string& sig);
     void fillPicture(const Page& p, PageTab& t, std::string& sig);
     void fillPanel(const Page& p, PageTab& t, std::string& sig);
     void fillInstrument(const Page& p, PageTab& t, std::string& sig);

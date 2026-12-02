@@ -1,0 +1,21 @@
+#! frames=420 bank=1 plugins=land-nopreset pluginsdir=land config=tour-profile-no-update-check.json size=1400x1500
+# land-start-nopreset (lane E35, fault H3): a text decoder with NO preset and no page of its own. START (on the Fitted modules page, since the Decoders drawer lists only plugins with presets) is the person's only key. Before E35 START opened nothing; now the
+# person lands on Decoder output filtered to this plugin, with its lines.
+120 state kit.plugins == 1
+state front == "receiver"
+state tunedHz == 100300000
+state kit.tuneops == 0
++1 click "Plugins"
++10 state pages contains "Fitted modules"
++1 click "START"
++60 state decodersRunning >= 1
+state pages contains "Decoder output"
+state front == "Decoder output"
+state outputfilter == "Land NoPreset"
+# decision 5 (lane E35, E18's rule): landing on the page never retunes the radio (this plugin has no preset: START tunes nothing)
+state tunedHz == 100300000
+state running == 1
+state kit.tuneops == 1
++90 state count.decoderLines >= 1
+state list.decoderLines.names contains "Land NoPreset"
++1 shot "land-start-nopreset.png"

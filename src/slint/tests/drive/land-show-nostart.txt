@@ -1,0 +1,20 @@
+#! frames=300 bank=1 plugins=land-nostart pluginsdir=land config=tour-profile-no-update-check.json size=1400x1500
+# land-show-nostart (lane E35): a plugin with NO START and NO preset (a panel and nothing else). Its way in is its SHOW key on the Fitted modules page; it lands on its own
+# panel. (A guard: this already worked before E35; E35 moved the landing into one shared function, and this keeps it so.)
+120 state kit.plugins == 1
+state front == "receiver"
+state tunedHz == 100300000
+state running == 1
+state workspace.radios == 1
+state kit.tuneops == 0
++1 click "Plugins"
++10 state pages contains "Fitted modules"
++1 click "SHOW"
++20 state pages contains "Land NoStart Panel"
+state front == "Land NoStart Panel"
+# decision 5 (lane E35, E18's rule): showing a page never retunes the radio and never starts or stops one
+state tunedHz == 100300000
+state running == 1
+state workspace.radios == 1
+state kit.tuneops == 0
++1 shot "land-show-nostart.png"

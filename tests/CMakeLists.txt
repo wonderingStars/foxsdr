@@ -129,6 +129,32 @@ add_custom_target(strip_plugins ALL
     DEPENDS stripfix_rate stripfix_quiet stripfix_talk stripfix_tune stripfix_panel
     COMMENT "strip_plugins: the status strip's fixture modules beside the module-page drive's")
 
+# LANE E35: FIVE SMALL PLUGINS, ONE OF EACH KIND, for the drive scripts that say pluginsdir=land (a preset or START lands the person on the plugin's own page with
+# its latest lines beside it): tests/fixtures/land_probe_plugin.cpp built five times, LAND_VARIANT 1..5 (text decoder, raw-signal decoder, text decoder with a map,
+# text decoder with no preset, panel with nothing to start). They sit in a folder of their own, named as catalogue modules are (<id>-<version>-abi3-<os>-<arch>).
+if(WIN32)
+    set(_land_suffix "abi3-win-x64.dll")
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+    set(_land_suffix "abi3-linux-arm64.so")
+else()
+    set(_land_suffix "abi3-linux-x64.so")
+endif()
+set(_land_ids land-text land-iq land-map land-nopreset land-nostart)
+set(_land_copy_commands COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/land_plugins")
+set(_land_targets "")
+set(_land_n 0)
+foreach(_land_id ${_land_ids})
+    math(EXPR _land_n "${_land_n} + 1")
+    set(_land_target "land_probe_${_land_n}")
+    add_library(${_land_target} MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/land_probe_plugin.cpp")
+    target_include_directories(${_land_target} PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+    target_compile_definitions(${_land_target} PRIVATE LAND_VARIANT=${_land_n})
+    set_target_properties(${_land_target} PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_land/${_land_id}/$<CONFIG>" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_land/${_land_id}/$<CONFIG>")
+    list(APPEND _land_copy_commands COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${_land_target}>" "${CMAKE_CURRENT_BINARY_DIR}/land_plugins/${_land_id}-1.0.0-${_land_suffix}")
+    list(APPEND _land_targets ${_land_target})
+endforeach()
+add_custom_target(land_plugins ALL ${_land_copy_commands} DEPENDS ${_land_targets} COMMENT "land_plugins: the five plugins of lane E35's drive scripts")
+
 # THE FAULT PROBE (plugin containment P1, docs/engine-stage4.md 6.28): a REAL plugin module that misbehaves on demand - an access violation in
 # create / destroy / a poll, a C++ exception across the C boundary, a poll that does not return, a fault in DllMain or in the descriptor query -
 # for the tests that stage the faults. IT CRASHES ON PURPOSE, so it is built into a directory of its own (fixture_fault/) and never staged

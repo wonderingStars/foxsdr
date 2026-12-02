@@ -209,7 +209,8 @@ std::string positionError(const std::string& latText, const std::string& lonText
 cascade::gui::ModuleCensus trackCensus(const std::vector<foxsdr::slintkit::PluginRow>& rows) {
     cascade::gui::ModuleCensus c;
     for (const foxsdr::slintkit::PluginRow& r : rows) {
-        cascade::gui::countModule(c, r.name, r.loaded, r.caps, r.loaded && (r.caps & CASCADE_CAP_TRACK_SOURCE) != 0u, r.stopped, CASCADE_CAP_TRACK_SOURCE);
+        // r.asleep = the plugin is fitted and idle (nothing is using it): counted apart, so the map's empty note says IDLE and what to press, never "failed" (lane E35)
+        cascade::gui::countModule(c, r.name, r.loaded, r.caps, r.loaded && (r.caps & CASCADE_CAP_TRACK_SOURCE) != 0u, r.stopped, CASCADE_CAP_TRACK_SOURCE, r.asleep);
     }
     return c;
 }

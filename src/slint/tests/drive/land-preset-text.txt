@@ -1,0 +1,17 @@
+#! frames=420 bank=1 plugins=land-text pluginsdir=land config=tour-profile-no-update-check.json size=1400x1500
+# land-preset-text (lane E35, faults H1): a text decoder (audio, no page of its own) with one preset. The person opens the Decoder drawer and presses the preset: the
+# receiver tunes (the press is theirs), and the person is LEFT ON the Decoder output page, filtered to this plugin, with its lines in it. Before E35 the page opened
+# behind the receiver and the person was left looking at the spectrum.
+120 state kit.plugins == 1
+state front == "receiver"
++1 click "Turn on and off plugins"
++5 click "Land Text 100.5 MHz"
++40 state tunedHz == 100500000
+state pages contains "Decoder output"
+state front == "Decoder output"
+state outputfilter == "Land Text"
+# the press is the only op that tunes: landing on the page added none
+state kit.tuneops == 1
++90 state count.decoderLines >= 1
+state list.decoderLines.names contains "Land Text"
++1 shot "land-preset-text.png"

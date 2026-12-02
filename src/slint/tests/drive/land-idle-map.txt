@@ -1,0 +1,4 @@
+#! frames=300 bank=1 plugins=land-map pluginsdir=land config=tour-profile-no-update-check.json size=1400x1500
+# land-idle-map (lane E35, the "idle shown as failed" fault): a map plugin that is merely asleep (nothing started it) is called IDLE, with what to press, and never failed.
+120 state kit.plugins == 1
+state mapnote contains "idle"

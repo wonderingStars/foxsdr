@@ -109,6 +109,7 @@ struct Header {
     std::string bandwidth; // the passband in Hz at start, with iqfile
     std::string config;    // a JSON file used as the run's settings seed instead of the generator profile (docs 6.51: a real radio's profile); relative = under tests/drive/fixtures
     bool windowsOnly = false;   // platform=windows (see parseHeader)
+    bool landPlugins = false;      // pluginsdir=land (lane E35): the five small plugins of tests/fixtures/land_probe_plugin.cpp, from FOXSDR_DRIVE_LAND_PLUGINS_DIR
     bool fixturePlugins = false;   // pluginsdir=fixture: the plugins come from FOXSDR_DRIVE_FIXTURE_PLUGINS_DIR (built by the tests' CMake), never the user's folder
     bool userRadios = false;  // radios=user: the user's own SoapySDR vendor modules stay reachable (docs 6.51) - a hardware run on a real radio
     bool updateCheck = false; // updatecheck=on: the generator profile's "Check for updates at startup" tick is ON (it is off otherwise: a bounded run asks nobody)
@@ -125,7 +126,12 @@ struct Header {
 // FOXSDR_DRIVE_PLUGINS_DIR, else the user's own folder (%LOCALAPPDATA%\FoxSDR\plugins). ONE RULE for the copy below and for the count (Windows and Linux alike).
 bool g_journeyPlugins = false;   // pluginsdir=journey (lane E34): the fixture folder is the journeys' own (tests/CMakeLists.txt journey_plugins)
 
-fs::path pluginsSourceFolder(bool fixturePlugins) {
+fs::path pluginsSourceFolder(bool fixturePlugins, bool landPlugins = false) {
+#ifdef FOXSDR_DRIVE_LAND_PLUGINS_DIR
+    if (landPlugins) { return fs::path(FOXSDR_DRIVE_LAND_PLUGINS_DIR); }   // lane E35: the folder the build made (tests/CMakeLists.txt land_plugins)
+#else
+    (void)landPlugins;
+#endif
 #ifdef FOXSDR_DRIVE_JOURNEY_PLUGINS_DIR
     if (fixturePlugins && g_journeyPlugins) { return fs::path(FOXSDR_DRIVE_JOURNEY_PLUGINS_DIR); }
 #endif
@@ -176,7 +182,7 @@ Header parseHeader(const std::string& script) {
             else if (key == "testradios") { h.env["FOXSDR_SLINT_TEST_RADIOS"] = value; }   // 2..8 made-up radios for the radio workspace (docs/multi-radio-records/screen-s3.md); a test-only seam of a bounded run
             else if (key == "size") { h.env["FOXSDR_SLINT_SIZE"] = value; }   // <w>x<h>: a taller window for a tall section body
             else if (key == "platform") { h.windowsOnly = (value == "windows"); }   // platform=windows: a script about a Windows-only feature (the SDRplay service restart behind a UAC prompt): off Windows it is a SKIP that says so
-            else if (key == "pluginsdir") { h.fixturePlugins = (value == "fixture" || value == "journey"); g_journeyPlugins = (value == "journey"); }   // window gaps 3: the plugins come from the folder the build made beside the tests
+            else if (key == "pluginsdir") { h.fixturePlugins = (value == "fixture" || value == "journey"); g_journeyPlugins = (value == "journey"); h.landPlugins = (value == "land"); }   // window gaps 3: the plugins come from the folder the build made beside the tests
             else if (key == "plugins") { h.plugins = value; }                 // all | <id>,<id>...: the plugins fitted for this run (docs 6.49)
             else if (key == "iqfile") { h.iqfile = value; }                   // the I/Q WAV source (docs 6.50)
             else if (key == "centre") { h.centre = value; }
@@ -296,7 +302,7 @@ int main(int argc, char** argv) {
     if (script.find("-abi3-win-x64.dll") != std::string::npos || script.find("plugins=all") != std::string::npos) {
         const bool fixtureScript = script.find("pluginsdir=fixture") != std::string::npos || script.find("pluginsdir=journey") != std::string::npos;
         g_journeyPlugins = script.find("pluginsdir=journey") != std::string::npos;   // (the header is parsed later: this check needs the journeys' folder already)
-        const fs::path pdFolder = pluginsSourceFolder(fixtureScript);
+        const fs::path pdFolder = pluginsSourceFolder(fixtureScript, script.find("pluginsdir=land") != std::string::npos);   // lane E35: pluginsdir=land names its own folder
         std::error_code pdEc;
         if (pdFolder.empty() || !fs::is_directory(pdFolder, pdEc)) {
             ++g_checksSkipped;
@@ -428,7 +434,7 @@ int main(int argc, char** argv) {
     // variables are redirected - the host scans exactly that folder (core/plugin_host.cpp userPluginDir).
     int pluginsCopied = 0;
     if (!h.plugins.empty()) {
-        const fs::path from = pluginsSourceFolder(h.fixturePlugins);   // pluginsdir=fixture: the folder the build made, never the user's
+        const fs::path from = pluginsSourceFolder(h.fixturePlugins, h.landPlugins);   // pluginsdir=fixture: the folder the build made, never the user's
         const fs::path to = dir / "local" / "foxsdr" / "plugins";
         fs::create_directories(to, ec);
         std::vector<std::string> wanted;

@@ -531,6 +531,43 @@ int main() {
         CHECK(!contains(s, kRemedySentinel));
         CHECK(!mentionsInstalling(s));
     }
+    // LANE E35: A TRACK SOURCE THAT IS MERELY IDLE (nothing has started it) was reported as "the module itself failed" - the live sentence - or, once the census counted it apart, as
+    // "no fitted module publishes tracks of any kind". It is idle, and the person is told what to press. Never "failed", never an invitation to install.
+    {
+        ModuleCensus c;
+        c.idle = 1;
+        c.idleName = "Some Map";
+        const std::string s = trackSourceAbsenceNote(c, "target positions", kRemedySentinel);
+        CHECK(contains(s, "Nothing is publishing target positions"));
+        CHECK(contains(s, "\"Some Map\" is a track source and it is idle, not failed"));
+        CHECK(contains(s, "START"));
+        CHECK(contains(s, "SHOW"));
+        CHECK(!contains(s, "did not start"));
+        CHECK(!contains(s, "the module itself failed"));
+        CHECK(!contains(s, "No fitted module publishes tracks of any kind"));
+        CHECK(!contains(s, kRemedySentinel));
+        CHECK(!mentionsInstalling(s));
+    }
+    {
+        ModuleCensus c;
+        c.idle = 3;
+        const std::string s = trackSourceAbsenceNote(c, "target positions", kRemedySentinel);
+        CHECK(contains(s, "3 fitted track sources are idle, not failed"));
+        CHECK(contains(s, "START"));
+        CHECK(!contains(s, "the module itself failed"));
+    }
+    {
+        // the user's own stop and a refusal still outrank idle (the order is the design); a source that really did not start (live) outranks it too: only that one is called failed
+        ModuleCensus c;
+        c.idle = 1; c.idleName = "Idle one"; c.stopped = 1; c.stoppedName = "Stopped one";
+        CHECK(contains(trackSourceAbsenceNote(c, "target positions", kRemedySentinel), "you stopped it"));
+        ModuleCensus d;
+        d.idle = 1; d.idleName = "Idle one"; d.refused = 1; d.refusedName = "Refused one";
+        CHECK(contains(trackSourceAbsenceNote(d, "target positions", kRemedySentinel), "the host refused it"));
+        ModuleCensus e;
+        e.idle = 1; e.idleName = "Idle one"; e.live = 1;
+        CHECK(contains(trackSourceAbsenceNote(e, "target positions", kRemedySentinel), "a fitted track source did not start"));
+    }
     {
         const ModuleCensus c;
         const std::string s = trackSourceAbsenceNote(c, "aircraft positions", kRemedySentinel);
