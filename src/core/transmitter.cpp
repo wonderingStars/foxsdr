@@ -316,14 +316,15 @@ Transmitter::Retune Transmitter::retuneHz(double hz) {
     // person closed it, and closing is itself a command that waits for a pass. A different frequency is written at once; the same one again after kRetuneRetryMs. The failure
     // stands meanwhile (retuneFailed_ is untouched, so no key is allowed, and the error is kept): only the write is skipped.
     const auto now = std::chrono::steady_clock::now();
-    if (retuneFailed_ && std::fabs(hz - retuneFailedHz_) < kOnFrequencyHz && now - retuneFailedAt_ < std::chrono::milliseconds(retuneRetryMs_.load())) {
+    if (retuneFailed_ && std::fabs(hz - retuneFailedHz_) < kOnFrequencyHz && now - retuneFailedAt_ < std::max(std::chrono::milliseconds(retuneRetryMs_.load()), retuneFailedTook_ * 5)) {
         setError(retuneError_.c_str());   // (the driver's own reason, as every failed write said it: a key refused meanwhile has put its own sentence over it)
         return Retune::Failed;
     }
     if (retuneFailed_ || !onFrequencyLocked(hz)) {
         if (!sink_->setCenterFrequencyHz(hz)) {
             retuneFailedHz_ = hz;
-            retuneFailedAt_ = now;
+            retuneFailedAt_ = std::chrono::steady_clock::now();
+            retuneFailedTook_ = std::chrono::duration_cast<std::chrono::milliseconds>(retuneFailedAt_ - now);
             retuneFailed_ = true;
             offFrequencyStanding_ = true;
             retuneError_.assign(sink_->lastError());

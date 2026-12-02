@@ -206,11 +206,13 @@ int main() {
             using RecordingSink::RecordingSink;
             bool setCenterFrequencyHz(double hz) override {
                 ++tunes;
+                if (takesMs.load() > 0) { std::this_thread::sleep_for(std::chrono::milliseconds(takesMs.load())); }
                 if (refuse) { return false; }
                 return RecordingSink::setCenterFrequencyHz(hz);
             }
             std::atomic<int> tunes{0};
             std::atomic<bool> refuse{true};
+            std::atomic<int> takesMs{0};
         };
         Transmitter tx;
         auto owned = std::make_unique<RefusingTune>(480000.0);
@@ -244,6 +246,18 @@ int main() {
         const int before = sink->tunes.load();
         for (int i = 0; i < 100; ++i) { (void)tx.retuneHz(147.0e6); }
         CHECK(sink->tunes.load() == before);
+        // A BOARD THAT MAKES THE CONTROL THREAD WAIT FOR ITS FAILURE is not asked again for five times as long as the wait took
+        sink->takesMs = 80;
+        tx.setRetuneRetryMsForTest(10);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        CHECK(tx.retuneHz(148.0e6) == Transmitter::Retune::Failed);   // (written: a new frequency; it took 80 ms)
+        const int slow = sink->tunes.load();
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));   // more than the retry figure, less than five times the wait
+        CHECK(tx.retuneHz(148.0e6) == Transmitter::Retune::Failed);
+        CHECK(sink->tunes.load() == slow);
+        std::this_thread::sleep_for(std::chrono::milliseconds(350));
+        CHECK(tx.retuneHz(148.0e6) == Transmitter::Retune::Failed);
+        CHECK(sink->tunes.load() == slow + 1);
     }
     // =====================================================================
     // 1. THE INPUT TABLE, and which way an unknown index falls

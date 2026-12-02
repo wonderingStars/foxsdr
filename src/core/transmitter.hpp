@@ -333,9 +333,11 @@ public:
     Retune retuneHz(double hz);
     // AFTER A FAILED WRITE THE SAME FREQUENCY IS NOT WRITTEN AGAIN FOR A WHILE (lane E44, review core-2 finding 2). The engine says what is wanted once a pass, on the
     // control thread, and a radio that fails to answer (a Pluto that hangs: each write can wait the driver's whole reply time) was written to on every pass. A different
-    // frequency is written at once, and the same one again once this long has passed since the failure; until then the answer is Failed, with the error kept, and the
-    // key stays refused (retuneFailed_ is untouched). A test seam as much as a figure: the default is kRetuneRetryMs.
-    static constexpr int kRetuneRetryMs = 3000;
+    // frequency is written at once, and the same one again once this long has passed since the failure - at least kRetuneRetryMs, and five times as long as the failed
+    // write itself took (a board that makes the control thread wait its whole reply time for a failure is not asked again for ten times that; one that refuses at once is
+    // asked again within a tenth of a second, so a radio that recovers is keyed again at once). Until then the answer is Failed, with the error kept, and the key stays
+    // refused (retuneFailed_ is untouched). The figure is also a test seam.
+    static constexpr int kRetuneRetryMs = 100;
     void setRetuneRetryMsForTest(int ms);
     // As above, for a caller that only asks "did it move": true is Done.
     bool setFrequencyHz(double hz);
@@ -589,6 +591,7 @@ private:
     bool retuneFailed_ = false;
     double retuneFailedHz_ = 0.0;   // what that failed write was for
     std::chrono::steady_clock::time_point retuneFailedAt_{};
+    std::chrono::milliseconds retuneFailedTook_{0};   // how long that failed write took
     std::atomic<int> retuneRetryMs_{kRetuneRetryMs};
     bool offFrequencyStanding_ = false;
     std::string retuneError_;
