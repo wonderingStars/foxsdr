@@ -1277,7 +1277,7 @@ in capital words in a fixed small type that is not translated.
 
 **Tuning aids.** Right-click the counter for the **Counter face** (Nixie tubes, Neon, Plain), **Show tuner switches**,
 **Copy frequency**, **Paste frequency**, **Lock the tuning step** (every digit and the wheel then step by the Tune step),
-**Delta lock** (click-to-tune keeps the VFO offset and moves the centre) and **Remember the width of each mode**, all off.
+**Delta lock** (click-to-tune keeps the VFO offset and moves the centre) all off. (The width of each mode is always remembered since 0.99.118; there is no tick for it.)
 **Enlarge figures**, **Normal size** and **Enlarge every reading** are in the same menu and are saved but do not yet make
 anything larger. A **padlock** key above the counter, left of the RCVR lamp, locks the frequency of the selected radio:
 the counter, wheel, click-to-tune, slider, bookmarks, scanner and presets sent from this window are refused and the
