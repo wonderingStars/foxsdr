@@ -1,0 +1,7 @@
+#! frames=200 bank=0 sections=0:1 size=1600x1400
+# e39-advisory-fold, the second start on the same scratch profile: the fold was remembered. The same advisory (same signature) comes back folded - the card is one line, the signature is still saved.
+30 state cfg.sourceAdvisoryFolded != ""
++1 click "Refresh"
++90 expect "Refresh" top < "330"
+state cfg.sourceAdvisoryFolded != ""
++1 shot "e39-1-advisory-remembered.png"

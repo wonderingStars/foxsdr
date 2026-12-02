@@ -136,6 +136,7 @@
         "rateHz": 48000.0,
         "swapIq": false
     },
+    "sourceAdvisoryFolded": "",
     "sourceKind": "siggen",
     "spectrumAverageMs": 1000,
     "spectrumTraceMode": "normal",

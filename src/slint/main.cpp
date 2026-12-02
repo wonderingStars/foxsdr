@@ -478,6 +478,12 @@ int main(int argc, char** argv) {
     // THE SIGNAL BANK'S BODIES (signal_publish.hpp): the Source, Radio, Audio filters, Sinks, Transmit, Recorder and Frequency correction models, the Radio-setup
     // page and the import dialog, published from signal_logic's reads once a tick (after the kit's) and wired to the engine's ops.
     foxsdr::slintsignal::SignalPublisher signalBank(*ui, kit, api, session);
+    // E39: the folded advisory is remembered in the interface half (sourceAdvisoryFolded)
+    signalBank.setAdvisoryFoldStore([&duties] { return duties.interfaceHalf().sourceAdvisoryFolded; },
+                                    [&duties](const std::string& sig) {
+                                        cascade::core::AppConfig half = duties.interfaceHalf();
+                                        if (half.sourceAdvisoryFolded != sig) { half.sourceAdvisoryFolded = sig; (void)duties.saveInterfaceHalf(half); }
+                                    });
     if (std::getenv("FOXSDR_SLINT_SDRPLAY_TEST") != nullptr && bounded.bounded()) {   // slint-gaps.md item 9: the key is shown as if the driver had trouble, and a stand-in takes the place of the elevated restart (nothing is ever asked of Windows)
         signalBank.forceSdrPlayKeyForTest("SDRplayAPIService");
         signalBank.setSdrPlayLauncherForTest(nullptr);
@@ -4451,6 +4457,7 @@ int main(int argc, char** argv) {
             else if (what == "mapPages") { n = kit.mapPages().size(); }
             else if (what == "stripText") { out = publisher.stripTextsLine(); return std::string(); }
             else if (what == "strip") { out = publisher.stripsLine(); return std::string(); }   // lane E36: the status strips of the open plugin pages
+            else if (what == "paths") { n = kit.paths().size(); }   // E39: the trails (paths) the plugins hold: a map shows a trail for each target that has one
             else if (what == "tilesNote") { out = publisher.tilesNoteLine(); return std::string(); }   // user bug B: the note over a map page while its tiles are missing ("" none); the `kit.` names were a closed list, so the line below never answered
             else { return "kit.plugins|tracks|panels|instruments|pictures|lines|mapPages|tilesNote|strip|stripText, not " + name; }
             out = std::to_string(n);

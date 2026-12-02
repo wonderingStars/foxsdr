@@ -31,6 +31,8 @@ struct MapJSurface {
     std::string altMinText, altMaxText, altMinError, altMaxError;   // what was typed (echoed back, with the error beside it)
     int hiddenByFilter = 0;
     int cellCount = 0, gridLevel = 0, labelCount = 0, lineCount = 0;   // what the last compose was handed (the drive scripts read them)
+    int pathsDrawn = 0;    // E39: how many paths of the plugin the last compose was handed
+    int ribbonTrails = 0;  // E39: how many trails the last compose coloured by altitude
 };
 
 struct MapJShared {

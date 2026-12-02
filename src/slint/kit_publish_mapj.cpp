@@ -12,14 +12,18 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <limits>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "core/geo_math.hpp"
 #include "core/i18n.hpp"
 #include "core/locator.hpp"
+#include "core/plugin_ui.hpp"   // kMaxPathsPerPlugin
 #include "core/plugin_ui_data.hpp"
 #include "core/utf8_text.hpp"
+#include "gui/track_metrics.hpp"   // the altitude bands the ribbon legend names
 
 namespace foxsdr::slintkit {
 
@@ -228,8 +232,15 @@ std::string KitPublisher::drawMapLayers(MapSurface& s, MapPage* pg, bool trailsO
     mj::MapJSurface& j = s.j;
     const double now = nowUnix();
     std::vector<slintmap::Trail> lines, closed, open;
+    // E39, THE ALTITUDE RIBBON (the Display trail style 2): the owners of this plugin's trails, looked up once rather than once per path
+    const bool ribbon = trailsOn && look_.trailStyle == slintmap::TrailStyle::AltitudeRibbon;
+    std::unordered_map<std::string, const cascade::core::HostTrack*> owners;
+    if (ribbon) { for (const cascade::core::HostTrack& tr : kit_.tracks()) { if (tr.plugin == plugin) { owners.emplace(std::string(tr.t.id), &tr); } } }
+    int ribbonTrails = 0;
+    std::size_t pathsOfPlugin = 0;
     for (const cascade::core::HostPath& path : kit_.paths()) {
         if (path.plugin != plugin) { continue; }
+        ++pathsOfPlugin;
         std::vector<std::pair<double, double>> pts;
         for (const CascadePathPoint& pt : path.points) { pts.emplace_back(pt.latDeg, pt.lonDeg); }
         if (mj::isAprsPath(path.id, path.kind)) {
@@ -248,12 +259,27 @@ std::string KitPublisher::drawMapLayers(MapSurface& s, MapPage* pg, bool trailsO
             closed.push_back(std::move(trl));
         } else {
             if (!trailsOn) { continue; }
+            if (ribbon) {   // an aircraft's trail, coloured by the altitude the host observed at each vertex; an emergency keeps the colour that must never be mistaken for a band (the classic's rule)
+                const auto own = owners.find(path.id);
+                if (own != owners.end() && mj::altitudeRibbonApplies(static_cast<int>(own->second->t.kind)) && (own->second->t.flags & CASCADE_TRACK_FLAG_EMERGENCY) == 0u) {
+                    std::vector<double> alts(trl.points.size(), std::numeric_limits<double>::quiet_NaN());
+                    bool any = false;
+                    for (std::size_t i = 0; i < trl.points.size(); ++i) {
+                        double a = 0.0;
+                        if (kit_.altitudeNear(plugin, path.id, trl.points[i].first, trl.points[i].second, a)) { alts[i] = a; any = true; }
+                    }
+                    if (any) { trl.segRgba = mj::altitudeRibbonColours(alts, trl.rgba); ++ribbonTrails; }
+                }
+            }
             open.push_back(std::move(trl));
         }
     }
     std::vector<slintmap::Cell> cells;
     std::string status;
     const auto note = [&](const std::string& t) { status += status.empty() ? t : "  |  " + t; };
+    j.ribbonTrails = ribbonTrails;
+    j.pathsDrawn = static_cast<int>(pathsOfPlugin);
+    if (const std::string limit = mj::trailLimitNote(pathsOfPlugin, cascade::core::kMaxPathsPerPlugin, trFn()); !limit.empty()) { note(limit); }   // the plugin has more trails than the host reads: say so
     if (j.layers.get(mj::Layer::AdsbHeat) && j.coverage) {
         const auto heat = j.coverage->heat(now);
         cells = mj::heatCells(heat, j.coverage->config().cellDeg);
@@ -394,6 +420,14 @@ void KitPublisher::fillMapJModel(MapSurface& s, MapPage* pg, const std::string& 
     // the legend rows the layers add, after the altitude rows
     std::vector<::LegendRow> legend;
     if (m.legend) { for (std::size_t i = 0; i < m.legend->row_count(); ++i) { if (const auto row = m.legend->row_data(i)) { legend.push_back(*row); } } }
+    if (j.ribbonTrails > 0) {   // E39: the altitude ribbon needs its key; the markers' own key (Altitude colours) already has one when it is up
+        bool has = false;
+        for (const ::LegendRow& r : legend) { if (r.heading && std::string(r.label) == tr("ALTITUDE - kft")) { has = true; } }
+        if (!has) {
+            legend.push_back({ss(tr("ALTITUDE - kft")), slint::Color::from_argb_uint8(0, 0, 0, 0), true});
+            for (int b = cascade::gui::kAltBandCount - 1; b >= 0; --b) { const auto& st = cascade::gui::altBandStyle(b); legend.push_back({ss(st.label), slint::Color::from_argb_uint8(255, st.r, st.g, st.b), false}); }
+        }
+    }
     for (const mj::LegendEntry& e : mj::layerLegend(j.layers, !mj_.locatorMarks.empty())) { legend.push_back({ss(tr(e.label)), colourOf(e.rgba)}); }
     m.legend = model(std::move(legend));
     m.attribution = ss(mj::creditLine(std::string(m.attribution), j.layers, trFn()));
@@ -615,6 +649,8 @@ std::string KitPublisher::mapJState(const std::string& what) const {
     if (what == "grid") { return std::to_string(j.gridLevel); }
     if (what == "labels") { return std::to_string(j.labelCount); }
     if (what == "lines") { return std::to_string(j.lineCount); }
+    if (what == "ribbonTrails") { return std::to_string(j.ribbonTrails); }   // E39: trails coloured by altitude in the last compose
+    if (what == "pathsDrawn") { return std::to_string(j.pathsDrawn); }         // E39: the plugin's paths the last compose was handed
     if (what == "hidden") { return std::to_string(j.hiddenByFilter); }
     if (what == "units") { return mj::unitChoiceName(j.units); }
     if (what == "replay") { return j.replay.active ? (j.replay.playing ? "playing" : "paused") : "live"; }

@@ -159,6 +159,12 @@ struct SourceModel {
     std::string ppm_radio_line, ppm_text, ppm_note, ppm_refusal;
     std::string error_line, mismatch_note, advisory;
     Tone advisory_tone = Tone::Neutral;
+    // E39: THE ADVISORY CARD FOLDS (a tester found it took a lot of room). `advisory_count` paragraphs; `advisory_line` is the one folded line ("3 advisories: No radio hardware found"):
+    // the count and the first words of the most serious paragraph; `advisory_sig` identifies the advisory by tone and text, without the transient "Opening X..." / "Scanning..." line
+    // ("" when nothing but that line is up: it is never folded); `advisory_folded` is set by the host from the saved signature, never by this read.
+    int advisory_count = 0;
+    std::string advisory_line, advisory_sig;
+    bool advisory_folded = false;
     std::string stopped_line;
     int variant = 0;   // 0 none, 1 I/Q file, 2 Pluto, 3 rtl_tcp, 4 sound card, 5 Airspy, 6 radio extras (device options), 7 converter in force
     // the variant cards
@@ -390,6 +396,10 @@ struct ReadOptions {
 };
 
 // ---- the read: lists and facts through the seam, the state as the engine published it ----
+// E39: the signature of an advisory: 16 lower-case hex digits (FNV-1a 64) of its tone and its texts. A change of text or of tone (Neutral -> Warn) changes it.
+std::string advisorySignature(Tone tone, const std::vector<std::string>& texts);
+// E39: the first `words` words of the first line of a paragraph, with "..." when there is more.
+std::string advisoryHeadline(const std::string& text, std::size_t words = 8);
 SourceModel readSource(TableReader& table, const FoxReceiverState& state, const ReadOptions& options);
 RadioExtrasModel readRadioExtras(const FoxReceiverState& state);
 AudioFiltersModel readAudioFilters(const FoxReceiverState& state);

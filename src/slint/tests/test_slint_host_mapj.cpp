@@ -12,6 +12,7 @@
 // Map data here is generated; no real call sign, position of a person or address.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "mapj_logic.hpp"
+#include "gui/track_metrics.hpp"
 #include "test_check.hpp"
 
 #include <algorithm>
@@ -23,6 +24,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -605,6 +607,66 @@ void sectionUnits() {
     }
 }
 
+// E39: the line the map says when a plugin reaches the host's limit of trails
+void sectionTrailLimit() {
+    const std::function<std::string(const std::string&)> same = [](const std::string& k) { return k; };
+    // silent below the limit, one sentence at it
+    CHECK(trailLimitNote(120, 4096, same).empty() && trailLimitNote(4095, 4096, same).empty() && trailLimitNote(5, 0, same).empty());
+    CHECK(trailLimitNote(4096, 4096, same) == "Trail limit reached: only the first 4096 trails of this plugin are drawn");
+}
+
+// E39 (a tester's first day on 0.99.117): under Units = Imperial the coverage ring still said "best 18 km".
+void sectionCoverageUnits() {
+    using accessns::UnitSystem;
+    const std::function<std::string(const std::string&)> same = [](const std::string& k) { return k; };
+    const std::string metric = coverageStatusText(UnitSystem::Metric, 30, 72, 18.4, same);
+    CHECK(metric == "30 of 72 bearings, best 18 km");   // unchanged: its translations stand
+    CHECK(coverageStatusText(UnitSystem::Automatic, 30, 72, 18.4, same) == metric);
+    const std::string imp = coverageStatusText(UnitSystem::Imperial, 30, 72, 18.4, same);
+    CHECK(imp.find("km") == std::string::npos);
+    CHECK(imp.find("mi") != std::string::npos);
+    CHECK(imp.find("30 of 72 bearings") == 0);
+    const std::string avi = coverageStatusText(UnitSystem::Aviation, 30, 72, 18.52, same);
+    CHECK(avi.find("km") == std::string::npos && avi.find("nmi") != std::string::npos);
+    const std::string naut = coverageStatusText(UnitSystem::Nautical, 30, 72, 18.52, same);
+    CHECK(naut.find("km") == std::string::npos && naut.find("nmi") != std::string::npos);
+    // the rings step in the unit choice's own unit
+    CHECK(ringUnitMetres(UnitSystem::Imperial) == 1609.344 && ringUnitMetres(UnitSystem::Aviation) == 1852.0 && ringUnitMetres(UnitSystem::Nautical) == 1852.0
+          && ringUnitMetres(UnitSystem::Metric) == 1000.0 && ringUnitMetres(UnitSystem::Automatic) == 1000.0);
+    // the satellites deck's sentence says the same distance
+    const std::string note = coverageNoteText(UnitSystem::Imperial, 30, 72, 18.4, same);
+    CHECK(note.find(" km") == std::string::npos && note.find("furthest ") != std::string::npos && note.find(" mi") != std::string::npos);
+    CHECK(coverageNoteText(UnitSystem::Metric, 30, 72, 18.4, same).find("furthest 18 km.") != std::string::npos);
+    // a translation is applied to the sentence, not the figure
+    const std::function<std::string(const std::string&)> up = [](const std::string& k) { return k == "%d of %d bearings, best %s" ? std::string("%d de %d, mejor %s") : k; };
+    CHECK(coverageStatusText(UnitSystem::Imperial, 3, 72, 10.0, up).find("3 de 72, mejor ") == 0);
+}
+
+// E39: the altitude ribbon's colours
+void sectionAltitudeRibbon() {
+    CHECK(altitudeRibbonApplies(kKindAircraft) && !altitudeRibbonApplies(kKindVessel) && !altitudeRibbonApplies(kKindStation) && !altitudeRibbonApplies(kKindSatellite) && !altitudeRibbonApplies(kKindUnknown));
+    const std::uint32_t plain = 0x3a8fc0c8u;
+    const double nan = std::nan("");
+    // a climb: 300 m, 1500 m, 4000 m, 9000 m, 11000 m (about 1 kft, 5 kft, 13 kft, 30 kft, 36 kft)
+    const std::vector<double> climb{300.0, 1500.0, 4000.0, 9000.0, 11000.0};
+    const std::vector<std::uint32_t> c = altitudeRibbonColours(climb, plain);
+    CHECK(c.size() == climb.size() && c[0] == 0u);
+    for (std::size_t i = 1; i < c.size(); ++i) {
+        const auto& band = cascade::gui::altBandStyle(cascade::gui::altitudeBandIndex(0.5 * (climb[i - 1] + climb[i])));
+        CHECK(c[i] == ((static_cast<std::uint32_t>(band.r) << 24) | (static_cast<std::uint32_t>(band.g) << 16) | (static_cast<std::uint32_t>(band.b) << 8) | 0xc8u));   // the trail's own alpha
+    }
+    CHECK(c[1] != c[4] && c[1] != c[3]);                     // different heights, different colours
+    // a gap is the plain colour on both its sides, and the rest is still coloured
+    const std::vector<double> gap{300.0, nan, 4000.0, 9000.0};
+    const std::vector<std::uint32_t> g = altitudeRibbonColours(gap, plain);
+    CHECK(g[1] == plain && g[2] == plain && g[3] != plain);
+    // no altitude anywhere: all plain; empty in, empty out; one vertex has no segment
+    for (std::uint32_t v : altitudeRibbonColours({nan, nan, nan}, plain)) { (void)v; }
+    CHECK(altitudeRibbonColours({nan, nan}, plain)[1] == plain);
+    CHECK(altitudeRibbonColours({}, plain).empty() && altitudeRibbonColours({500.0}, plain).size() == 1u);
+    CHECK(altitudeRibbonColours({std::numeric_limits<double>::infinity(), 500.0}, plain)[1] == plain);
+}
+
 void sectionSky() {
     // a generated place and time: the Sun at the equator on the equinox noon at longitude 0 is nearly overhead
     const double equinoxNoon = 1710936000.0;      // 2024-03-20 12:00:00 UTC, within a few minutes of the equinox
@@ -835,6 +897,9 @@ int main() {
     sectionReplay();
     sectionFilter();
     sectionUnits();
+    sectionTrailLimit();
+    sectionCoverageUnits();
+    sectionAltitudeRibbon();
     sectionSky();
     sectionAntenna();
     sectionCost();

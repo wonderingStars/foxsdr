@@ -203,6 +203,7 @@ AppConfig seeded() {
     c.meterStyleVolume = "led";
     c.meterStyleRate = "needle";
     c.uiTheme = "night";
+    c.sourceAdvisoryFolded = "00ff00ff00ff00ff";   // E39: the folded advisory's signature
     c.counterScale = 2;
     c.counterSwitches = false;
     c.readingsScale = 1.5f;

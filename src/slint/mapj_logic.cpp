@@ -11,6 +11,7 @@
 #include <limits>
 
 #include "core/antenna_calc.hpp"
+#include "gui/track_metrics.hpp"
 #include "core/geo_math.hpp"
 #include "core/i18n.hpp"
 #include "core/locator.hpp"
@@ -537,6 +538,49 @@ ScaleBar scaleBar(access::UnitSystem sys, double metresPerPixel, double paneWidt
         out.frac = nice * u.m / (metresPerPixel * paneWidthPx);
         out.text = fmt("%.0f ", nice) + u.sym;
         return out;
+    }
+    return out;
+}
+
+std::string trailLimitNote(std::size_t pathsFromPlugin, std::size_t limit, const std::function<std::string(const std::string&)>& tr) {
+    if (limit == 0 || pathsFromPlugin < limit) { return std::string(); }
+    return cascade::core::formatText(tr("Trail limit reached: only the first %zu trails of this plugin are drawn").c_str(), limit);
+}
+
+double ringUnitMetres(access::UnitSystem sys) {
+    switch (sys) {
+        case access::UnitSystem::Imperial: return 1609.344;
+        case access::UnitSystem::Aviation:
+        case access::UnitSystem::Nautical: return 1852.0;
+        default: return 1000.0;
+    }
+}
+
+std::string coverageStatusText(access::UnitSystem sys, int filledBuckets, int totalBuckets, double peakKm, const std::function<std::string(const std::string&)>& tr) {
+    if (sys == access::UnitSystem::Automatic || sys == access::UnitSystem::Metric) {   // the sentence as it has always been, so its translations stand
+        return cascade::core::formatText(tr("%d of %d bearings, best %.0f km").c_str(), filledBuckets, totalBuckets, peakKm);
+    }
+    return cascade::core::formatText(tr("%d of %d bearings, best %s").c_str(), filledBuckets, totalBuckets, distanceText(sys, kKindAircraft, peakKm * 1000.0).c_str());
+}
+
+std::string coverageNoteText(access::UnitSystem sys, int filledBuckets, int totalBuckets, double peakKm, const std::function<std::string(const std::string&)>& tr) {
+    if (sys == access::UnitSystem::Automatic || sys == access::UnitSystem::Metric) {
+        return cascade::core::formatText(tr("%d of %d bearings reached, furthest %.0f km. Plotted positions, computed or received. RESET clears the ring and starts again.").c_str(), filledBuckets, totalBuckets, peakKm);
+    }
+    return cascade::core::formatText(tr("%d of %d bearings reached, furthest %s. Plotted positions, computed or received. RESET clears the ring and starts again.").c_str(), filledBuckets, totalBuckets,
+                                     distanceText(sys, kKindAircraft, peakKm * 1000.0).c_str());
+}
+
+bool altitudeRibbonApplies(int trackKind) { return trackKind == kKindAircraft; }
+
+std::vector<std::uint32_t> altitudeRibbonColours(const std::vector<double>& altM, std::uint32_t plainRgba) {
+    std::vector<std::uint32_t> out(altM.size(), plainRgba);
+    if (!out.empty()) { out[0] = 0u; }
+    for (std::size_t i = 1; i < altM.size(); ++i) {
+        const double a = altM[i - 1], b = altM[i];
+        if (!std::isfinite(a) || !std::isfinite(b)) { continue; }
+        const auto& band = cascade::gui::altBandStyle(cascade::gui::altitudeBandIndex(0.5 * (a + b)));
+        out[i] = (static_cast<std::uint32_t>(band.r) << 24) | (static_cast<std::uint32_t>(band.g) << 16) | (static_cast<std::uint32_t>(band.b) << 8) | (plainRgba & 0xffu);
     }
     return out;
 }

@@ -233,7 +233,7 @@ export struct MapModel {
     coverage-on: bool,
     trails-on: bool,
     alt-colours: bool,
-    trail-style: int,      // 0 Line, 1 Ribbon (mapTrailStyle)
+    trail-style: int,      // 0 Line, 1 Ribbon, 2 Altitude ribbon (mapTrailStyle)
     on-screen-only: bool,
     coverage-status: string,
     coverage-empty: bool,
@@ -443,8 +443,9 @@ component MapToolbar inherits Rectangle {
         Checkbox { label: @tr("Altitude colours"); checked: root.map.alt-colours; enabled: root.map.trails-on; tooltip: root.map.trails-on ? @tr("Colour each part of a trail by the altitude observed there.") : @tr("Turn Trails on to colour them by altitude."); toggled(v) => { root.alt-colours(root.index, v); } }
         SegGroup { small: true;   // the classic's Line / Ribbon combo, as two keys; greyed with the trails, as there
             HorizontalLayout { spacing: 2px;
-                SegKey { small: true; label: @tr("Line"); on: root.map.trail-style != 1 && (!root.map.satellite || root.map.trails-on); enabled: root.map.trails-on || root.map.satellite; tooltip: @tr("Line draws a solid trail. Ribbon draws a translucent\nband, easier to follow over a detailed map, at the cost of\ncovering more of what is underneath."); clicked => { if (root.map.satellite && !root.map.trails-on) { root.trails(root.index, true); } root.trail-style(root.index, 0); } }
+                SegKey { small: true; label: @tr("Line"); on: root.map.trail-style != 1 && root.map.trail-style != 2 && (!root.map.satellite || root.map.trails-on); enabled: root.map.trails-on || root.map.satellite; tooltip: @tr("Line draws a solid trail. Ribbon draws a translucent\nband, easier to follow over a detailed map, at the cost of\ncovering more of what is underneath."); clicked => { if (root.map.satellite && !root.map.trails-on) { root.trails(root.index, true); } root.trail-style(root.index, 0); } }
                 SegKey { small: true; label: @tr("Ribbon"); on: root.map.trail-style == 1 && (!root.map.satellite || root.map.trails-on); enabled: root.map.trails-on || root.map.satellite; tooltip: @tr("Line draws a solid trail. Ribbon draws a translucent\nband, easier to follow over a detailed map, at the cost of\ncovering more of what is underneath."); clicked => { if (root.map.satellite && !root.map.trails-on) { root.trails(root.index, true); } root.trail-style(root.index, 1); } }
+                SegKey { small: true; label: @tr("Altitude ribbon"); on: root.map.trail-style == 2 && !root.map.satellite; enabled: root.map.trails-on && !root.map.satellite; tooltip: @tr("Altitude ribbon colours each part of an aircraft's trail by the altitude it had there, on the same scale as the key at the right."); clicked => { root.trail-style(root.index, 2); } }
                 if root.map.satellite : SegKey { small: true; label: @tr("Off"); on: !root.map.trails-on; tooltip: @tr("Draw targets only: no trails, ground tracks or footprints."); clicked => { root.trails(root.index, false); } }   // the deck's third trail style, the same flag the Trails tick throws
             }
         }

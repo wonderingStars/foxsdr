@@ -2919,6 +2919,7 @@ int main() {
                 // right-clicking the meter, which saves nothing itself.
                 {"meterStyleVolume", [](AppConfig& c) { c.meterStyleVolume = "led"; }},
                 {"meterStyleRate", [](AppConfig& c) { c.meterStyleRate = "peak"; }},
+                {"sourceAdvisoryFolded", [](AppConfig& c) { c.sourceAdvisoryFolded = "0123456789abcdef"; }},   // E39
                 // Bookmark spectrum markers and their stacking (0.99.54):
                 // both switched in the Bookmarks section, which saves
                 // nothing itself.
@@ -3001,6 +3002,29 @@ int main() {
             CHECK(std::string(cascade::gui::meterStyleName(
                       cascade::gui::meterStyleFromName(out.meterStyleRate))) == name);
         }
+
+        // E39: THE TRAIL STYLE 2 (the altitude ribbon) LOADS; 3 and negatives are a line; THE FOLDED ADVISORY'S SIGNATURE keeps only 0-9a-f up to 64 characters.
+        for (const int style : {0, 1, 2}) {
+            CHECK(writeText(path, "{\"mapTrailStyle\":" + std::to_string(style) + "}\n"));
+            CHECK(ConfigStore::load(path, out, err));
+            CHECK(out.mapTrailStyle == style);
+        }
+        for (const int style : {3, -1, 99}) {
+            CHECK(writeText(path, "{\"mapTrailStyle\":" + std::to_string(style) + "}\n"));
+            CHECK(ConfigStore::load(path, out, err));
+            CHECK(out.mapTrailStyle == 0);
+        }
+        CHECK(writeText(path, "{\"sourceAdvisoryFolded\":\"0123456789abcdef\"}\n"));
+        CHECK(ConfigStore::load(path, out, err));
+        CHECK(out.sourceAdvisoryFolded == "0123456789abcdef");
+        for (const char* bad : {"\"XYZ\"", "\"0123456789ABCDEF\"", "7", "null", "[\"ab\"]"}) {
+            CHECK(writeText(path, std::string("{\"sourceAdvisoryFolded\":") + bad + "}\n"));
+            CHECK(ConfigStore::load(path, out, err));
+            CHECK(out.sourceAdvisoryFolded.empty());
+        }
+        CHECK(writeText(path, "{\"sourceAdvisoryFolded\":\"" + std::string(65, 'a') + "\"}\n"));
+        CHECK(ConfigStore::load(path, out, err));
+        CHECK(out.sourceAdvisoryFolded.empty());
 
         // AN UNKNOWN NAME IS THE DEFAULT, NOT A REFUSAL AND NOT A GAP - the
         // tunerDisplayStyle rule, for both fields. Wrong TYPE too - getString

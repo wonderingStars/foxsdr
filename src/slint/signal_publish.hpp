@@ -42,6 +42,8 @@ public:
     void publish(const FoxReceiverState& state);
     // The radio the window's controls follow (1 to 8): the Source list's selected row is read from that radio's own facts (drive fixes 2, item 3).
     void setSelectedRadio(int radio);
+    // E39: where the folded advisory's signature is kept (the interface half's sourceAdvisoryFolded): a reader and a writer, both null in the tests that need none.
+    void setAdvisoryFoldStore(std::function<std::string()> get, std::function<void(const std::string&)> set) { advisoryFoldGet_ = std::move(get); advisoryFoldSet_ = std::move(set); }
 
     // The chip a SIGNAL PATH row of bank 0 shows, from the host's models (rows 1 Source, 3 Audio filters, 4 Sinks, 5 Transmit, 6 Recorder, 7 Frequency
     // correction); `valid` is false for the other rows and before the first publish.
@@ -146,6 +148,8 @@ private:
     FoxSession* session_;
     foxsdr::slintkit::LiveTable table_;
     foxsdr::slinthost::Signatures sigs_;
+    std::function<std::string()> advisoryFoldGet_;
+    std::function<void(const std::string&)> advisoryFoldSet_;
 
     ReadOptions opts_;
     SignalModels last_;
