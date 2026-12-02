@@ -13,7 +13,9 @@
 //   K4  a window that does not say keeps the old rule: leaving the view stops the patch;
 //   K5  the receiver choosing the radio the running patch holds is refused as "the running patch" (kHolderPatchRunning), nothing is opened, and the patch runs on;
 //   K6  LISTEN needs the receiver's radio, so with a patch running it says why and starts nothing (it used to stop the patch);
-//   K7  QUIT with the patch running and another page shown closes the radio.
+//   K7  QUIT with the patch running and another page shown closes the radio;
+//   K8  (review R3-3) the receiver choosing a DIFFERENT radio that no part names, while the patch runs, is refused as "the running patch" too (it used to open, be taken away a pass later and
+//       fall back to the generator with only a log line).
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <chrono>
@@ -60,6 +62,11 @@ struct AppWindowTestAccess {
         n->on = on;
         return id;
     }
+    static std::vector<cascade::source::NativeDeviceInfo> twoRadioScan() {
+        return {{engine_api_test::kFakeRadioDriver, "Mock RTL-SDR (serial 00000001)", engine_api_test::kFakeRadioArgs},
+                {engine_api_test::kFakeRadioDriver, "Mock RTL-SDR (serial 00000002)", "serial=00000002"}};
+    }
+    static void installTwoRadioScan() { Engine::testHooks_.nativeScan = &twoRadioScan; }
     static bool patchRunning(const Engine& e) { return e.patchRunning_; }
     static bool patchPageOpen(const Engine& e) { return e.patchPageOpen_; }
     static std::size_t patchRadiosOpen(const Engine& e) { return e.patchRadios_.size(); }
@@ -320,6 +327,37 @@ void testQuitWithThePatchRunning() {
     CHECK_EQ(engine_api_test::fakeRadioLive().load(), 0);   // no radio left open
 }
 
+// K8 -------------------------------------------------------------------------------------------------------------------------------------------------------
+void testTheReceiverAsksForAnotherRadioWhilePatchRuns() {
+    std::printf("K8: the receiver chooses a radio no part names while the patch runs\n");
+    Direct d;
+    Access::installTwoRadioScan();
+    testing::Session s(api(), d.eng.apiHandle(), FOXAPI_SESSION_LOCAL, kLocalGrants);
+    CHECK(s.ok());
+    const std::uint32_t part = startedPatch(d, s, true);
+    CHECK_EQ(pumped(d.eng, s, viewOp(false, true)).status(), FOXAPI_OK);
+    passes(d.eng, 3);
+    // the scan now lists the second radio too
+    CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPI_OP_SCAN_DEVICES)).status(), FOXAPI_OK);
+    passes(d.eng, 20);
+    const int opensBefore = engine_api_test::fakeRadioOpens().load();
+    const testing::Outcome o = pumped(d.eng, s, testing::cmd(FOXAPI_OP_SELECT_SOURCE, 0, 0, "rtlsdr:serial=00000002"));
+    CHECK(o.landed);
+    CHECK_EQ(o.result.status, static_cast<int32_t>(FOXAPI_BUSY));   // RED today: FOXAPI_OK, the radio opens and is taken away a pass later
+    CHECK_EQ(static_cast<int>(o.result.applied[0]), cascade::core::refusal::kHolderPatchRunning);
+    CHECK_EQ(static_cast<int>(o.result.applied[1]), static_cast<int>(part));
+    passes(d.eng, 10);
+    CHECK(Access::patchRunning(d.eng));
+    CHECK(!radio1Open(s));
+    CHECK_EQ(engine_api_test::fakeRadioOpens().load(), opensBefore);   // nothing was opened
+    CHECK(fact(s, "status.sourceError").find("running patch") != std::string::npos);
+    // After STOP the receiver is handed the radio the patch lent (not the one refused), and may then choose the other.
+    CHECK_EQ(pumped(d.eng, s, patchRun(false)).status(), FOXAPI_OK);
+    CHECK(passUntil(d.eng, [&] { return radio1Open(s) && Access::patchRadiosOpen(d.eng) == 0u && !Access::patchMainKept(d.eng); }));
+    const testing::Outcome o2 = pumped(d.eng, s, testing::cmd(FOXAPI_OP_SELECT_SOURCE, 0, 0, "rtlsdr:serial=00000002"));
+    CHECK_EQ(o2.result.status, static_cast<int32_t>(FOXAPI_OK));
+}
+
 }  // namespace
 
 int main() {
@@ -331,6 +369,7 @@ int main() {
     testTheReceiverAsksForTheRadioThePatchHolds();
     testListenWithAPatchRunning();
     testQuitWithThePatchRunning();
+    testTheReceiverAsksForAnotherRadioWhilePatchRuns();
     std::error_code ec;
     fs::remove_all(g_scratch, ec);
     return check::finish("test_engine_api_patch_keeps_running");
