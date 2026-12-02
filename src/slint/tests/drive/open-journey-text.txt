@@ -1,0 +1,14 @@
+#! frames=1100 view=patch size=1500x932 plugins=text-probe pluginsdir=journey config=tour-profile-no-update-check.json patchdoc=journey-text.patch FOXSDR_SLINT_PATCH_RUN=1
+# open-journey-text (lane E34): a TEXT decoder wired to a "Text out". Its node says how many lines it has decoded, Text out shows them, and the decoder has no page of its own, so Open
+# opens its module's page (the one place that holds its state and its START / STOP). The side panel has no keys to list: it has none.
+30 state count.patchNodes == 5
++1 state kit.plugins == 1
++1 click "Fit"
++3 click "START"
++60 state patchRunning == 1
++60 state decoderLinesTotal >= 1
++1 shot "oj-text-1-text-out.png"
++1 press "Open Text Probe"
++20 state pages contains "Text Probe(torn)"
+state patchRunning == 1
++1 shot "oj-text-2-module-page.png"

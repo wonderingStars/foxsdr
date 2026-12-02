@@ -94,6 +94,15 @@ public:
     // the state the drive scripts read ("mapj.layers", "mapj.replay", "mapj.filter", "mapj.units", "mapj.cells", "mapj.grid", "mapj.antenna", "mapj.sky"): "" for what is not known
     std::string mapJState(const std::string& what) const;
 
+    // THE ONE "OPEN" (lane E34, kit_logic.hpp openTargetOf): brings a fitted plugin's own page to the front, from wherever the plugin is shown; it retunes nothing, starts nothing and accepts
+    // nothing. `overPatch`: the press came from the Patch page, which the engine runs only while it shows - so the plugin's page opens as a window over it (torn off), never as a tab that
+    // would take the view and stop the patch. `notTheMap`: the press came from a map that is empty, so the plugin's map is not the page wanted.
+    void openPlugin(const std::string& file, bool overPatch, bool notTheMap = false);
+    // One key of a fitted plugin's plate (the keys its own page draws, a row-only command left out), pressed from anywhere: what pressing it on the plugin's page does.
+    void pressPlateKey(const std::string& file, int index);
+    // The plate's key labels for a loaded, started plugin (what pressPlateKey's index counts), empty otherwise.
+    std::vector<std::string> plateKeysOf(const std::string& file) const;
+
     // THE PLUGIN STORE PAGE (kind 9, id "store"; docs 6.42). The KIT OWNS THE PAGE - its PageTab, its place in the tab row, its tear-off, the DECODE bank's row that opens
     // it - and the EXTEND publisher (extend_publish.*) owns what the page SHOWS: it computes the whole ::StoreModel from extend_logic's read and hands it over here
     // (setStoreModel), reads whether the page is up (storeView) so it reads the store's lists only while someone can see them, and hands over the DECODE row's chip

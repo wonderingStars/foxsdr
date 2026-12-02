@@ -357,6 +357,19 @@ privilege FoxSDR has, and the page says so beside the list. Esc, or **< BROWSE**
 the list. An install's result - "Installed ... to ..." or the reason it failed, word for word -
 is shown under the key of the plugin it concerns.
 
+**The page of a plugin you have fitted starts with what you can do with it** (0.99.118): under
+its name, before the description, its state - "Fitted, started", "Fitted, stopped" (you stopped
+it) or "Fitted, idle" (nothing is using it; it starts when its page opens) - and two keys.
+**Open** brings the plugin's own page to the front: its table when it has one, else its
+instrument, its picture or its map, else the module's own page; it starts nothing, retunes
+nothing and accepts nothing. **START** or **STOP** does what its name says. The description
+follows, whole. **Open** is the same key, with the same name, everywhere a fitted plugin is shown:
+on this page, on its row in **Fitted modules** (where it used to be called SHOW), on the
+module's own page, on a decoder in the patch and in that decoder's panel, and on a map that is
+empty (see **The patch view**). A plugin that is stopped, or whose file the program refused,
+has no page of its own to show, so **Open** brings the module's page, which says why and has
+**START**.
+
 **UPDATES (n)** lists what the catalogue offers that you are behind on: the plugin, "1.8.0 to
 1.8.1", the first line of what is new, and an **UPDATE** key; **UPDATE ALL** at the top right
 does them one after another. An update that succeeds takes the older copy of that plugin with
@@ -1067,7 +1080,24 @@ A connection that cannot carry what a port produces is refused while it is
 being drawn, and says why. A node that cannot run gets a rust edge and the
 reason in words — nothing feeds it, no frequency, outside the band the radio is
 receiving, plugin not installed, the plugin needs a faster rate than its source
-has, or another radio already uses that device. Nodes close from the key in
+has, or another radio already uses that device.
+
+**Open, a decoder's own keys, and a Map that says why it is empty** (0.99.118). A decoder of a
+fitted plugin carries an **Open** key at the foot of its node, and the panel on the right, when
+you select the node, starts with the same **Open** and then lists the plugin's own keys - the
+ones its page draws, such as "Show pager and P25 positions" - so a plugin's switch can be
+pressed from the patch without hunting for its page. A key only does what it does on the
+plugin's page; what it asks or shows (a notice, say) appears on that page, so press **Open**
+to see it. **Open** brings the plugin's page up as a window *over* the patch, not as a tab:
+the patch runs only while this view shows, so a tab would stop it. Nothing is retuned and
+nothing is started. A **Map** with no marker says why in one line - nothing is wired to it;
+the decoder wired to it has no map output (it is named); its plugin is not fitted; or the
+decoder has a map output but has given no position ("Pager Probe has a map output but has
+given no position (312 lines decoded)"), which comes with **Open** for that plugin. Once
+there are markers the line counts them by the name of the decoder that gave each ("ADS-B: 3
+AIS: 1"). A plugin's own map page in the main window says the same when it is empty.
+
+Nodes close from the key in
 their title bar and resize from the grip in their bottom-right corner. A part
 that hangs over the edge of the canvas keeps drawing, cut off at the edge. The
 patch, with every radio's switch, is saved with the rest of the settings.

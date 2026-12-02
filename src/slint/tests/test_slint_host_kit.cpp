@@ -15,6 +15,8 @@ using namespace foxsdr::slintkit;
 
 namespace {
 
+#define EQ(a, b) do { ++g_checksRun; if (!((a) == (b))) { ++g_checksFailed; std::printf("FAIL %s:%d  %s == %s\n      got: %s\n", __FILE__, __LINE__, #a, #b, std::string(a).c_str()); } } while (0)
+
 // A table of lists and facts a test fills in. Every list entry is a FoxListItem as read_list would fill it.
 class StubTable : public TableReader {
 public:
@@ -588,6 +590,65 @@ int main() {
             notDec.decoder = false;
             CHECK(!runsOnFor(notDec, 0xFFu).shown());
         }
+    }
+
+    // ---- THE ONE "OPEN" (lane E34): which page of a fitted plugin it brings to the front: the table page, then the instrument, then the picture, then the map; the module's own page when there is
+    // none of those, when the module is stopped or refused (Open starts nothing: START is on that page), or when the only page is the map and the press came from a map that is empty ----
+    {
+        PluginRow r;
+        r.loaded = true;
+        r.caps = CASCADE_CAP_DECODER | CASCADE_CAP_TRACK_SOURCE | CASCADE_CAP_PANEL;
+        CHECK(openTargetOf(r, false) == OpenTarget::Panel && openTargetOf(r, true) == OpenTarget::Panel);
+        r.caps = CASCADE_CAP_INSTRUMENT | CASCADE_CAP_IMAGE_DECODER | CASCADE_CAP_TRACK_SOURCE;
+        CHECK(openTargetOf(r, false) == OpenTarget::Instrument);
+        r.caps = CASCADE_CAP_IMAGE_DECODER | CASCADE_CAP_TRACK_SOURCE;
+        CHECK(openTargetOf(r, false) == OpenTarget::Image);
+        r.caps = CASCADE_CAP_IQ_DECODER | CASCADE_CAP_TRACK_SOURCE;
+        CHECK(openTargetOf(r, false) == OpenTarget::Map);
+        CHECK(openTargetOf(r, true) == OpenTarget::Module);
+        r.caps = CASCADE_CAP_DECODER;
+        CHECK(openTargetOf(r, false) == OpenTarget::Module);
+        r.caps = CASCADE_CAP_PANEL;
+        r.asleep = true;   // idle: its pages open (opening one is what wakes it)
+        CHECK(openTargetOf(r, false) == OpenTarget::Panel);
+        r.asleep = false;
+        r.stopped = true;
+        CHECK(openTargetOf(r, false) == OpenTarget::Module);
+        r.stopped = false;
+        r.loaded = false;
+        CHECK(openTargetOf(r, false) == OpenTarget::Module);
+    }
+    // ---- what a person can DO with a fitted plugin, as its store page's head says it: nothing for a plugin that is not fitted ----
+    {
+        CHECK(!pluginActionsOf(nullptr).shown);
+        PluginRow r;
+        r.loaded = true;
+        r.caps = CASCADE_CAP_DECODER;
+        PluginActions a = pluginActionsOf(&r);
+        CHECK(a.shown && a.can_run && !a.offers_start);
+        EQ(a.state, std::string("Fitted, started"));
+        r.stopped = true;
+        a = pluginActionsOf(&r);
+        CHECK(a.shown && a.can_run && a.offers_start);
+        EQ(a.state, std::string("Fitted, stopped"));
+        r.stopped = false;
+        r.stopped = false;
+        r.asleep = true;
+        a = pluginActionsOf(&r);
+        CHECK(a.offers_start);
+        EQ(a.state, std::string("Fitted, idle"));
+        r.asleep = false;
+        r.loaded = false;
+        a = pluginActionsOf(&r);
+        CHECK(a.shown && !a.can_run);
+        EQ(a.state, std::string("Fitted, but the program refused this file"));
+    }
+    // ---- a plugin's map page with no marker says why, in one line ----
+    {
+        EQ(mapPageWhy("Pager Probe", true, 312), std::string("Pager Probe has a map output but has given no position (312 lines decoded)."));
+        EQ(mapPageWhy("Pager Probe", true, 1), std::string("Pager Probe has a map output but has given no position (1 line decoded)."));
+        EQ(mapPageWhy("Pager Probe", true, 0), std::string("Pager Probe has a map output but has given no position (0 lines decoded)."));
+        EQ(mapPageWhy("Satellite Tracker", false, 0), std::string("Satellite Tracker has given no position."));
     }
 
     return testSummary("test_slint_host_kit");

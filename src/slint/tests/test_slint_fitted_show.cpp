@@ -46,7 +46,7 @@ int main() {
     render(ui, 1200, 400); settle(milliseconds(30)); render(ui, 1200, 400);
     using Role = slint::language::AccessibleRole;
     std::vector<slint::testing::ElementHandle> keys;
-    for (const auto& e : slint::testing::ElementHandle::find_by_accessible_label(ui, "SHOW")) { if (e.accessible_role() != Role::Text) { keys.push_back(e); } }
+    for (const auto& e : slint::testing::ElementHandle::find_by_accessible_label(ui, "Open")) { if (e.accessible_role() != Role::Text) { keys.push_back(e); } }
     CHECKV(keys.size() == 3, "%zu SHOW keys, wanted 3", keys.size());
     if (keys.size() == 3) {
         const auto clickKey = [&](int i) { const auto p = keys[static_cast<std::size_t>(i)].absolute_position(); const auto s = keys[static_cast<std::size_t>(i)].size(); click(win, p.x + s.width / 2, p.y + s.height / 2); settle(milliseconds(20)); };

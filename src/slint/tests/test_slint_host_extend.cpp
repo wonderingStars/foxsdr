@@ -1173,6 +1173,15 @@ void storePluginPage() {
     for (const PageFact& x : m.plugin.facts) { fk.push_back(x.key); }
     CHECK(fk.size() >= 12 && at(fk, 10) == "ON THIS MACHINE" && at(fk, 11) == "FILE");
     CHECK(at(m.plugin.facts, 6).value == "Audio decoder, A window of its own" && at(m.plugin.facts, 10).value == "fitted and started" && at(m.plugin.facts, 11).value == "ais-1.0.0.dll");
+    // lane E34: the page of a FITTED plugin names the module the window knows, so its head can offer Open and Start/Stop; the page of one that is not fitted names none
+    CHECK(m.plugin.module_file == "ais-1.0.0.dll");
+    {
+        StoreDraft keep = o.store;
+        o.store.page_id = "linuxonly";
+        const StoreModel unfitted = storeModel(fitted, o);
+        CHECK(unfitted.plugin.shown && unfitted.plugin.module_file.empty());
+        o.store = keep;
+    }
     // the update page: both versions, the key waits for a transfer
     o.store.page_id = "wefax";
     m = storeModel(fitted, o);

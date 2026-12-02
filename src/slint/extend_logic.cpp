@@ -981,6 +981,7 @@ StoreEntry entryOf(const CatRow& r) {
     e.installed_version = r.installedVersion;
     e.fitted = r.installed;
     if (r.haveHost) {
+        e.host_module = r.hostFile;
         e.file_name = r.hostFile;
         e.loaded = r.hostLoaded;
         e.have_capabilities = r.hostLoaded;
@@ -1549,6 +1550,7 @@ StoreModel readStore(TableReader& t, const ReadOptions& o) {
         }
         fillBody(p, e, d.details_open, true);
         p.shown = true;
+        p.module_file = e.host_module;
         p.notice_shown = !e.legal_notice.empty() && e.install == InstallKind::NotInstalled;
         if (p.notice_shown) { p.notice = e.legal_notice; }
         p.notice_tick = d.notice_tick;

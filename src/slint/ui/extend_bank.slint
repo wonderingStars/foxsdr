@@ -63,6 +63,8 @@ export struct StorePluginPage {
     key-label: string, key-kind: int, key-enabled: bool, report: string, report-tone: ChipTone,
     body: PluginBodyModel,                             // CHANGED (window gaps 3): the catalogue body - the strip of pictures with a caption each, what it does, what's new, what it may do, DETAILS as a grid
     notice: string, notice-ticked: bool,               // ADDED: the maker's legal notice (the amber BEFORE YOU FIT IT box, "" none) and its tick; GET stays greyed until it is ticked
+    module-file: string,                               // lane E34: the fitted module this page is of ("" = not fitted); the host fills the rest from what it knows of that module
+    fitted: bool, state-text: string, open-label: string, run-label: string, run-shown: bool,   // what a person can DO with it: its state, Open, Start / Stop - shown before the description
 }
 
 export struct StoreModel {
@@ -112,6 +114,8 @@ export global ExtendEvents {
     callback store-cleanup-confirm(bool);              // true: Remove N files, false: Keep them
     callback store-plugin-back();
     callback store-plugin-key();
+    callback store-plugin-open();                      // lane E34: Open the fitted plugin this page is of (the kit's one Open)
+    callback store-plugin-run();                       // ... and Start / Stop it
     callback store-plugin-details(bool);               // the wanted state of the facts grid
     callback store-picture(int);                       // the screenshot index the strip should show
     callback store-cancel();                           // ADDED: CANCEL, the running transfer
@@ -1242,6 +1246,10 @@ export component StorePage inherits Rectangle {
     store-plugin-back() => { ExtendEvents.store-plugin-back(); }
     callback store-plugin-key();
     store-plugin-key() => { ExtendEvents.store-plugin-key(); }
+    callback store-plugin-open();
+    store-plugin-open() => { ExtendEvents.store-plugin-open(); }
+    callback store-plugin-run();
+    store-plugin-run() => { ExtendEvents.store-plugin-run(); }
     callback store-plugin-details(bool);
     store-plugin-details(a) => { ExtendEvents.store-plugin-details(a); }
     callback store-picture(int);
@@ -1557,6 +1565,36 @@ export component StorePage inherits Rectangle {
                             width: root.pw - 38px;
                             wrap-w: root.pw - 38px;
                             text: root.model.plugin.version != "" && root.model.plugin.origin != "" ? root.model.plugin.version + "  \u{b7}  " + root.model.plugin.origin : root.model.plugin.version + root.model.plugin.origin;
+                        }
+                    }
+                    // lane E34: what a person can DO with a fitted plugin comes first - its state, Open, Start / Stop - and the description follows
+                    if root.model.plugin.fitted : HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Rectangle {
+                            width: state-t.preferred-width;
+                            height: Theme.key-sm-h;
+                            state-t := Text {
+                                x: 0px;
+                                width: self.preferred-width;
+                                height: parent.height;
+                                text: root.model.plugin.state-text;
+                                color: Theme.fg-soft;
+                                font-family: Theme.font-ui;
+                                font-size: Theme.font-small;
+                                vertical-alignment: center;
+                            }
+                        }
+                        if root.model.plugin.open-label != "" : Key {
+                            small: true;
+                            label: root.model.plugin.open-label;
+                            tooltip: @tr("Opens this plugin's own page. Nothing is retuned or started.");
+                            clicked => { root.store-plugin-open(); }
+                        }
+                        if root.model.plugin.run-shown : Key {
+                            small: true;
+                            label: root.model.plugin.run-label;
+                            clicked => { root.store-plugin-run(); }
                         }
                     }
                     if root.model.plugin.badges.length > 0 : BadgeFlow { badges: root.model.plugin.badges; }

@@ -123,7 +123,12 @@ struct Header {
 
 // THE FOLDER A `plugins=` RUN COPIES ITS MODULES FROM (docs 6.49), and the one the module count is read from: the fixture folder the build made for pluginsdir=fixture, else
 // FOXSDR_DRIVE_PLUGINS_DIR, else the user's own folder (%LOCALAPPDATA%\FoxSDR\plugins). ONE RULE for the copy below and for the count (Windows and Linux alike).
+bool g_journeyPlugins = false;   // pluginsdir=journey (lane E34): the fixture folder is the journeys' own (tests/CMakeLists.txt journey_plugins)
+
 fs::path pluginsSourceFolder(bool fixturePlugins) {
+#ifdef FOXSDR_DRIVE_JOURNEY_PLUGINS_DIR
+    if (fixturePlugins && g_journeyPlugins) { return fs::path(FOXSDR_DRIVE_JOURNEY_PLUGINS_DIR); }
+#endif
 #ifdef FOXSDR_DRIVE_FIXTURE_PLUGINS_DIR
     if (fixturePlugins) { return fs::path(FOXSDR_DRIVE_FIXTURE_PLUGINS_DIR); }   // the folder the build made (tests/CMakeLists.txt wg3_plugins), never the user's
 #else
@@ -171,7 +176,7 @@ Header parseHeader(const std::string& script) {
             else if (key == "testradios") { h.env["FOXSDR_SLINT_TEST_RADIOS"] = value; }   // 2..8 made-up radios for the radio workspace (docs/multi-radio-records/screen-s3.md); a test-only seam of a bounded run
             else if (key == "size") { h.env["FOXSDR_SLINT_SIZE"] = value; }   // <w>x<h>: a taller window for a tall section body
             else if (key == "platform") { h.windowsOnly = (value == "windows"); }   // platform=windows: a script about a Windows-only feature (the SDRplay service restart behind a UAC prompt): off Windows it is a SKIP that says so
-            else if (key == "pluginsdir") { h.fixturePlugins = (value == "fixture"); }   // window gaps 3: the plugins come from the folder the build made beside the tests
+            else if (key == "pluginsdir") { h.fixturePlugins = (value == "fixture" || value == "journey"); g_journeyPlugins = (value == "journey"); }   // window gaps 3: the plugins come from the folder the build made beside the tests
             else if (key == "plugins") { h.plugins = value; }                 // all | <id>,<id>...: the plugins fitted for this run (docs 6.49)
             else if (key == "iqfile") { h.iqfile = value; }                   // the I/Q WAV source (docs 6.50)
             else if (key == "centre") { h.centre = value; }
@@ -283,7 +288,8 @@ int main(int argc, char** argv) {
     // not hold at all (a plugin the catalogue no longer carries, or one that is not installed), is a SKIP that says which, never a red for a file the machine does not have (the plugin binaries are built from a separate
     // repository). The scripts that say pluginsdir=fixture take their module from the folder the build itself made (tests/CMakeLists.txt wg3_plugins, named for this platform there), and are mapped to it the same way.
     if (script.find("-abi3-win-x64.dll") != std::string::npos || script.find("plugins=all") != std::string::npos) {
-        const bool fixtureScript = script.find("pluginsdir=fixture") != std::string::npos;
+        const bool fixtureScript = script.find("pluginsdir=fixture") != std::string::npos || script.find("pluginsdir=journey") != std::string::npos;
+        g_journeyPlugins = script.find("pluginsdir=journey") != std::string::npos;   // (the header is parsed later: this check needs the journeys' folder already)
         const fs::path pdFolder = pluginsSourceFolder(fixtureScript);
         std::error_code pdEc;
         if (pdFolder.empty() || !fs::is_directory(pdFolder, pdEc)) {

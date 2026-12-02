@@ -247,6 +247,59 @@ void KitPublisher::showModule(const PluginRow& r) {
     }
 }
 
+// THE ONE "OPEN" (lane E34). Off the Patch page it is the SHOW key's own rule (showModule: every page the module declares, its main one in front); from the Patch page, and from an empty Map,
+// ONE page opens. The engine runs a patch only while its page shows, so over the patch the page is a torn-off window and the view stays where it is.
+void KitPublisher::openPlugin(const std::string& file, bool overPatch, bool notTheMap) {
+    const PluginRow* found = rowByFile(kit_.lists().rows, file);
+    if (found == nullptr) { return; }
+    const PluginRow r = *found;
+    const OpenTarget target = openTargetOf(r, notTheMap);
+    if (!overPatch && !notTheMap && target != OpenTarget::Module) { showModule(r); return; }
+    std::string id;
+    switch (target) {
+        case OpenTarget::Panel: {
+            const cascade::core::HostPanel* panel = kit_.panelOf(r.name, std::string());
+            id = "panel:" + r.name;
+            openPage(id, 3, r.name, r.file, !r.panelTitle.empty() ? r.panelTitle : panel != nullptr ? panel->title : r.name);
+            break;
+        }
+        case OpenTarget::Instrument: {
+            const cascade::core::HostInstrument* in = kit_.instrumentOf(r.name, std::string());
+            const std::string title = !r.instrumentTitle.empty() ? r.instrumentTitle : in != nullptr ? in->title : r.name;
+            id = "instrument:" + r.name + "|" + title;
+            openPage(id, 4, r.name, r.file, title);
+            break;
+        }
+        case OpenTarget::Image: id = "image:" + r.name; openPage(id, 2, r.name, r.file, imageTitle(r.name)); break;
+        case OpenTarget::Map: id = "map:" + r.name; openPage(id, 5, r.name, r.file, mapTitle(r.name)); break;
+        case OpenTarget::Module: id = "module:" + r.file; openPage(id, 7, r.name, r.file, r.caps != 0u ? r.name : r.file); break;
+    }
+    Page* p = findPage(id);
+    if (p == nullptr) { return; }
+    // over the patch the page is a window; a plugin's table can be long (a notice, a list of rows), so it opens tall enough to show a long notice's last row; the person can resize it
+    if (overPatch) { if (!p->torn) { p->tw = 760.f; p->th = 660.f; } p->torn = true; p->rolled = false; }
+    else if (p->torn) { p->rolled = false; }
+    else { showPage(id); }
+}
+
+std::vector<std::string> KitPublisher::plateKeysOf(const std::string& file) const {
+    std::vector<std::string> out;
+    const PluginRow* r = rowByFile(kit_.lists().rows, file);
+    if (r == nullptr || !r->loaded || r->stopped) { return out; }
+    for (const auto& c : cascade::core::plateCommands(r->commands)) { out.push_back(c.label); }
+    return out;
+}
+
+void KitPublisher::pressPlateKey(const std::string& file, int index) {
+    const PluginRow* r = rowByFile(kit_.lists().rows, file);
+    if (r == nullptr || !r->loaded || r->stopped) { return; }
+    const std::vector<cascade::core::HostCommand> plate = cascade::core::plateCommands(r->commands);
+    if (index < 0 || index >= static_cast<int>(plate.size())) { return; }
+    // the Solar System View's ROTATE / TILT / ZOOM keys drive the 3D camera while the 3D view is on (docs 6.65): the plugin is not sent them then
+    if (globe_->takeCommand(r->name, plate[static_cast<std::size_t>(index)].label)) { return; }
+    kit_.pressCommand(r->file, plate[static_cast<std::size_t>(index)].id);
+}
+
 void KitPublisher::openWindowsFor(const PluginRow& r, bool withOutput) {
     if (!r.loaded || r.stopped) { return; }
     if ((r.caps & CASCADE_CAP_TRACK_SOURCE) != 0u) { openPage("map:" + r.name, 5, r.name, r.file, mapTitle(r.name)); }
@@ -804,6 +857,14 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
     m.sort_label = ss(cascade::gui::trackSortKeyName(cascade::gui::trackSortKeyForMenuIndex(s.sortKey)));
     m.sort_ascending = s.sortAscending;
     m.rx_known = home;
+    // lane E34: no marker on this page: one line says why, with Open to the plugin's own page (the page itself is not the one wanted)
+    if (placed == 0u) {
+        const PluginRow* wr = rowOf(p);
+        const bool decoder = wr != nullptr && (wr->caps & (CASCADE_CAP_DECODER | CASCADE_CAP_IQ_DECODER)) != 0u;
+        m.why_text = ss(mapPageWhy(p.plugin, decoder, kit_.decoderLineCount(p.plugin)));
+        m.why_open_label = ss(wr != nullptr ? cascade::i18n::tr("Open") : "");
+        sig += "W" + std::string(m.why_text);
+    }
     if (!m.satellite) m.rx_text = ss(home ? "RX " + fmt("%.4f", state.rxLatDeg) + " " + fmt("%.4f", state.rxLonDeg) : std::string(cascade::i18n::tr("no receiver position: Set RX here, then click the map")));
     sig += std::string(m.count_text) + std::string(m.following) + std::string(m.coverage_status) + (s.pickArmed ? "P" : "") + s.hoverText + std::string(m.scale_text) + std::string(m.attribution);
     sig += std::string(m.follow_ask_text) + std::string(m.list_footnote);
@@ -918,6 +979,7 @@ void KitPublisher::fillModule(const Page& p, PageTab& t, const FoxReceiverState&
     m.lamp = lampOfState(st);
     m.offers_start = fittedOffersStart(*r);
     m.can_run = r->loaded;
+    m.open_shown = r->loaded && !r->stopped && openTargetOf(*r, false) != OpenTarget::Module;   // lane E34: the one Open, where there is a page of its own to open
     m.tune_shown = r->loaded && (r->caps & CASCADE_CAP_HOST_CLIENT) != 0u;
     m.tune_on = r->tuneAllowed;
     m.settings_shown = r->loaded && r->askedSettings;
@@ -1086,6 +1148,19 @@ void KitPublisher::fillDetails(PageTab& t, const FoxReceiverState& state, std::s
 // differs from the one before).
 void KitPublisher::fillStore(PageTab& t, std::string& sig) {
     t.store = storeModel_;
+    // lane E34: the head of a FITTED plugin's page says what a person can do - its state, Open, Start / Stop - before the description; the module is the one the window already knows
+    if (storeModel_.plugin.shown && storeModel_.plugin.module_file.size() > 0) {
+        const PluginRow* r = rowByFile(kit_.lists().rows, std::string(storeModel_.plugin.module_file));
+        const PluginActions a = pluginActionsOf(r);
+        ::StorePluginPage p = t.store.plugin;
+        p.fitted = a.shown;
+        p.state_text = ss(a.state);
+        p.open_label = ss(a.shown ? cascade::i18n::tr("Open") : "");
+        p.run_shown = a.can_run;
+        p.run_label = ss(a.offers_start ? cascade::i18n::tr("START") : cascade::i18n::tr("STOP"));
+        t.store.plugin = p;
+        sig += "F" + a.state + (a.can_run ? "r" : "") + (a.offers_start ? "s" : "");
+    }
     t.chip = ss(storeChip_.empty() ? std::string(cascade::i18n::tr("IDLE")) : storeChip_);
     sig += "S" + std::to_string(storeRevision_);
 }
@@ -2124,6 +2199,14 @@ void KitPublisher::wire() {
     ui_.global<::KitEvents>().on_page_fitted_cleanup([](int) {});
     // a module's page
     ui_.global<::KitEvents>().on_page_module_back([this, page](int i) { Page* p = page(i); if (p == nullptr) { return; } const std::string id = p->id; openPage("fitted", 6, "", "", cascade::i18n::tr("Fitted modules")); showPage("fitted"); closePage(id); });
+    ui_.global<::KitEvents>().on_page_map_open_plugin([this, page](int i) { Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr; if (r != nullptr) { openPlugin(r->file, false, true); } });
+    ui_.global<::KitEvents>().on_page_module_open([this, page](int i) { Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr; if (r != nullptr) { openPlugin(r->file, false); } });
+    // lane E34: the store page of a fitted plugin: Open, and Start / Stop (the module page's own rule)
+    ui_.global<::ExtendEvents>().on_store_plugin_open([this] { openPlugin(std::string(storeModel_.plugin.module_file), false); });
+    ui_.global<::ExtendEvents>().on_store_plugin_run([this] {
+        const PluginRow* r = rowByFile(kit_.lists().rows, std::string(storeModel_.plugin.module_file));
+        if (r != nullptr && r->loaded) { kit_.startStop(r->file, !fittedOffersStart(*r)); }
+    });
     ui_.global<::KitEvents>().on_page_module_run([this, page](int i) { Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr; if (r != nullptr && r->loaded) { kit_.startStop(r->file, !fittedOffersStart(*r)); } });
     ui_.global<::KitEvents>().on_page_module_grant([this, page](int i, int kind, bool on) { Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr; if (r != nullptr) { kit_.setGrant(r->file, kind, on); } });
     ui_.global<::KitEvents>().on_page_module_command([this, page](int i, int c) {
@@ -2132,9 +2215,7 @@ void KitPublisher::wire() {
         // the host's setup key sits after the keys DRAWN (fillModule above): the plate's, not every registered command; none are drawn for a stopped module
         if (offersSetup(r) && c == (r->stopped ? 0 : static_cast<int>(plate.size()))) { setupSink_(r->file); return; }
         if (r != nullptr && c >= 0 && c < static_cast<int>(plate.size())) {
-            // the Solar System View's ROTATE / TILT / ZOOM keys drive the 3D camera while the 3D view is on (docs 6.65): the plugin is not sent them then
-            if (globe_->takeCommand(r->name, plate[static_cast<std::size_t>(c)].label)) { return; }
-            kit_.pressCommand(r->file, plate[static_cast<std::size_t>(c)].id);
+            pressPlateKey(r->file, c);
         }
     });
     ui_.global<::KitEvents>().on_page_setup([this, page](int i) {

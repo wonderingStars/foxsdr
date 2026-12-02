@@ -128,6 +128,8 @@ public:
     const cascade::core::HostPanel* panelOf(const std::string& plugin, const std::string& title) const;
     const cascade::core::HostInstrument* instrumentOf(const std::string& plugin, const std::string& title) const;
     const std::deque<DecoderLine>& decoderLines() const { return lines_; }
+    // lane E34: how many lines a plugin has decoded since this window started reading them (by its display name): what a map page with no marker says
+    std::size_t decoderLineCount(const std::string& plugin) const { const auto it = linesBy_.find(plugin); return it == linesBy_.end() ? 0u : it->second; }
     std::uint64_t decoderLinesRead() const { return linesSeenTotal_; }
     void clearDecoderLines() { lines_.clear(); }
     std::vector<MapPage>& mapPages() { return pages_; }
@@ -200,6 +202,7 @@ private:
     std::vector<cascade::core::HostImage> images_;
     KitLists lists_;
     std::deque<DecoderLine> lines_;
+    std::map<std::string, std::size_t> linesBy_;   // decoderLineCount
     std::uint64_t linesLastId_ = 0, linesSeenTotal_ = 0;
     bool rereadLists_ = false;   // a settings edit was answered (tick re-reads the lists once)
     std::vector<MapPage> pages_;
