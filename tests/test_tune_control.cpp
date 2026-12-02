@@ -49,6 +49,7 @@ using cascade::gui::kTuneMismatchToleranceHz;
 using cascade::gui::presetVfoOffsetHz;
 using cascade::gui::stepDigit;
 using cascade::gui::tuneMismatchMessage;
+using cascade::gui::tuneGapMessage;
 using cascade::gui::tuneRefusedMessage;
 using cascade::gui::kDeckCoreW;
 using cascade::gui::kDeckMinWindowW;
@@ -151,6 +152,23 @@ int main() {
         const std::string preset = tuneRefusedMessage(3.853e6, true, 24.0e6, 1766.0e6, true);
         CHECK(preset.find("This preset needs a receiver that covers that band.") !=
               std::string::npos);
+    }
+
+    // --- tuneGapMessage: a tune into a gap of the radio's range (E4000, 975 to 1300 MHz; drivers finding 3 of the 0.99.118 review) ---------------------
+    {
+        // 1090 MHz (ADS-B) is inside the published range 64 to 1700 MHz, so tuneRefusedMessage says nothing, and that was the silence this closes.
+        CHECK(tuneRefusedMessage(1090.0e6, true, 64.0e6, 1700.0e6, false).empty());
+        const std::string gap = tuneGapMessage(1090.0e6, true, 975.0e6, 1300.0e6, false);
+        CHECK(gap == "This radio cannot tune to 1.090 GHz - it stayed where it was. Its tuner has a gap from 975.000 MHz to 1.300 GHz.");
+        CHECK(tuneGapMessage(1090.0e6, true, 975.0e6, 1300.0e6, true).find("This preset needs a receiver that covers that band.") != std::string::npos);
+        // The edges are the tuner's own, outside the gap nothing is said, and no gap means no sentence.
+        CHECK(tuneGapMessage(975.0e6, true, 975.0e6, 1300.0e6, false).empty());
+        CHECK(tuneGapMessage(1300.0e6, true, 975.0e6, 1300.0e6, false).empty());
+        CHECK(!tuneGapMessage(975.0e6 + 1.0, true, 975.0e6, 1300.0e6, false).empty());
+        CHECK(!tuneGapMessage(1300.0e6 - 1.0, true, 975.0e6, 1300.0e6, false).empty());
+        CHECK(tuneGapMessage(433.92e6, true, 975.0e6, 1300.0e6, false).empty());
+        CHECK(tuneGapMessage(1090.0e6, false, 0.0, 0.0, false).empty());
+        CHECK(tuneGapMessage(1090.0e6, true, 1300.0e6, 975.0e6, false).empty());   // upside down is no gap
     }
 
     // --- tuneMismatchMessage: within tolerance ---------------------------------

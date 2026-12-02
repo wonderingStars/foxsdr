@@ -153,6 +153,15 @@ public:
     // The tuning range the driver will accept; false when unknown.
     virtual bool frequencyRangeHz(double& loHz, double& hiHz) const = 0;
 
+    // A GAP INSIDE THAT RANGE the hardware cannot tune (the Elonics E4000 has none between 975 and 1300 MHz), strictly between loHz and hiHz; false when
+    // there is none, which is every driver but the RTL-SDR's with that tuner. The engine uses it to say why a tune into the gap did not move the dial.
+    virtual bool frequencyGapHz(double& loHz, double& hiHz) const { (void)loHz; (void)hiHz; return false; }
+
+    // TRUE WHEN THE LAST CALL INTO THE RADIO ENDED BECAUSE THE RADIO DID NOT ANSWER (a USB transfer timed out), and no call has been made since. The engine asks it
+    // before each optional write it makes itself when a radio opens, so that a radio which has just stopped answering costs the control thread one time-out and not one
+    // per remembered setting (drivers finding 1 of the 0.99.118 review). False for every driver that does not say.
+    virtual bool lastCallDidNotAnswer() const { return false; }
+
     // Dead means the hardware is gone or the driver has given up on it:
     // faulted() is true, nothing further is sent to the device, and the
     // owner's remedy is to reopen (or replug). faultedWhile() names the

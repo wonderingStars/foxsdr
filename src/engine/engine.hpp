@@ -1132,6 +1132,8 @@ private:
     };
     bool radioCall(RadioCall c);  // true when `done` has already run
     void pollRadioOps();          // the scoped radio's lane and its slow open, once a pass
+    // What follows a crystal correction sent to the radio on its lane (engine_ppm.cpp).
+    void ppmApplyAnswered(bool ok, double ppm, const std::string& err, bool atInstall);
     // THE BANNER (CF3): what slot `slot`'s radio is slow at, if anything; the user's answer, for the scoped radio.
     struct SlowRadio {
         bool open = false;

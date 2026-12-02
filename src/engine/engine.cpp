@@ -2259,13 +2259,14 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
              ++i) {
             for (std::size_t g = 0; g < rx().deviceGainNames_.size(); ++g) {
                 if (rx().deviceGainNames_[g] != r.recoveryGainNames[i]) { continue; }
-                if (r.dev->setGainDb(rx().deviceGainNames_[g],
+                if (!r.dev->lastCallDidNotAnswer() &&
+                    r.dev->setGainDb(rx().deviceGainNames_[g],
                                      static_cast<double>(r.recoveryGainsDb[i]))) {
                     rx().deviceGainsDb_[g] = r.recoveryGainsDb[i];
                 }
             }
         }
-        if (r.recoveryAgc && rx().deviceAgcSupported_ && r.dev->setAutoGain(true)) {
+        if (r.recoveryAgc && rx().deviceAgcSupported_ && !r.dev->lastCallDidNotAnswer() && r.dev->setAutoGain(true)) {
             rx().deviceAgc_ = true;
             // ...and written down for this radio again (0.99.73): it was on, and
             // the memory should say so even if nothing wrote it earlier.
@@ -3601,7 +3602,9 @@ void Engine::adoptDeviceMirrors(cascade::source::DeviceSource& dev, const std::s
         rx().deviceAgcSupported_ = true;
         rx().deviceAgc_ = dev.autoGain();
     } else {
-        rx().deviceAgcSupported_ = dev.autoGainSupported() && dev.setAutoGain(false);
+        // (A RADIO THAT HAS JUST NOT ANSWERED is not written to again here: lastCallDidNotAnswer, drivers finding 1 of the 0.99.118 review. The box still says what
+        // the driver supports.)
+        rx().deviceAgcSupported_ = dev.autoGainSupported() && (dev.lastCallDidNotAnswer() || dev.setAutoGain(false));
         rx().deviceAgc_ = false;
     }
 
@@ -3683,7 +3686,9 @@ void Engine::adoptDeviceMirrors(cascade::source::DeviceSource& dev, const std::s
     if (restoreRemembered && cascade::gui::asAirspy(&dev) == nullptr) {
         const auto mem = autoGainMemory_.find(cascade::core::biasTeeRadioKey(dev.driverKey(), args));
         if (mem != autoGainMemory_.end() && mem->second) {
-            if (rx().deviceAgcSupported_ && dev.setAutoGain(true)) {
+            if (dev.lastCallDidNotAnswer()) {
+                cascade::core::diagLogf("source: auto gain remembered on, not put back: the radio did not answer");
+            } else if (rx().deviceAgcSupported_ && dev.setAutoGain(true)) {
                 rx().deviceAgc_ = true;
             } else {
                 cascade::core::diagWarnf("source: auto gain remembered on but the radio refused it");
@@ -7991,11 +7996,18 @@ void Engine::noteTuneRefused(double requestHz, bool isPluginPreset) {
     // converter on, the sentence is the converter's, in air terms; without
     // one, air and radio are the same number and the plain sentence speaks.
     const cascade::core::ConverterSetting conv = rx().pipeline_.converter();
-    const std::string note =
+    // A GAP IN THE RANGE (the E4000's, drivers finding 3 of the 0.99.118 review) is a fact about the radio like an out-of-range request, said the same way.
+    double gapLoHz = 0.0;
+    double gapHiHz = 0.0;
+    const bool hasGap = rx().device_ != nullptr && rx().device_->frequencyGapHz(gapLoHz, gapHiHz);
+    std::string note =
         cascade::core::converterActive(conv)
             ? converterTuneNote(requestHz, /*refused=*/true, 0.0, isPluginPreset)
             : cascade::gui::tuneRefusedMessage(requestHz, hasRange, rangeLoHz, rangeHiHz,
                                                isPluginPreset);
+    if (note.empty() && !cascade::core::converterActive(conv)) {
+        note = cascade::gui::tuneGapMessage(requestHz, hasGap, gapLoHz, gapHiHz, isPluginPreset);
+    }
     if (note.empty()) { return; }
     rx().tuneMismatchNote_ = note;
     if (requestHz == lastRefusedRequestHz_) { return; }
@@ -8005,16 +8017,18 @@ void Engine::noteTuneRefused(double requestHz, bool isPluginPreset) {
     // range" diagnoses the refusal as well as the number did. Judged at the
     // RADIO, which is where the range is.
     const double radioHz = cascade::core::radioFromAir(conv, requestHz);
+    const bool inGap = hasGap && radioHz > gapLoHz && radioHz < gapHiHz;
     const char* where = !cascade::core::airReachable(conv, requestHz)
                             ? "(beyond what the converter can deliver)"
                         : !hasRange             ? "(it publishes no range)"
                         : radioHz < rangeLoHz   ? "below its range"
                         : radioHz > rangeHiHz   ? "above its range"
+                        : inGap                 ? "inside a gap in its range"
                                                 : "inside its range";
     // THE RADIO REFUSED A TUNE it was asked for: said to the owner as a refusal of the frequency (the BAND is the only thing a refusal carries, never the number) unless the
     // driver already said it at the place it noticed. A request outside the range the radio publishes is the user's own value, with its own class.
     // (a source that is not a radio, the generator or a file, has no device_ and nothing to say: the all-ones mark reads as "already said")
-    const bool outsideRange = hasRange && (radioHz < rangeLoHz || radioHz > rangeHiHz);
+    const bool outsideRange = (hasRange && (radioHz < rangeLoHz || radioHz > rangeHiHz)) || inGap;
     rre::noteRefusalIfSilentSince(rx().device_ != nullptr ? g_tuneRefusalMark : ~std::uint64_t{0}, rx().device_, rx().sourceKind_.c_str(), rre::Control::Frequency,
                                   outsideRange ? "outside the range this radio can do" : "the radio refused the tune", outsideRange);
     // A sound card is not named (its name() carries the card's own name).

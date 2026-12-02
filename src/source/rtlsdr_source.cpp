@@ -515,6 +515,14 @@ std::vector<GainInfo> cachedGainList(RtlSdrSource::Link& link) {
     return out;
 }
 
+// Takes the gains the tuner holds now as the last real readback (the caller holds the device lock; no USB transfer is made: the tuner keeps what it wrote).
+void noteGainReadback(RtlSdrSource::Link& link) {
+    if (!link.tuner) { return; }
+    link.lastGainTenthDb[0].store(link.tuner->aggregateGainTenthDb(), std::memory_order_relaxed);
+    for (int s = 0; s < kTunerStageSlots; ++s) { link.lastGainTenthDb[s + 1].store(link.tuner->slotGainTenthDb(s), std::memory_order_relaxed); }
+    link.lastGainValid.store(true, std::memory_order_release);
+}
+
 // Where `name` sits in a gain list: 0 the aggregate, 1 to 3 the stages, -1 for a name the radio does not have.
 int gainIndexOf(const std::vector<GainInfo>& list, const std::string& name) {
     for (std::size_t i = 0; i < list.size(); ++i) {
@@ -2007,6 +2015,10 @@ bool RtlSdrSource::setSampleRateHz(double hz) {
     } else {
         setError(rre::noteControlRefusedText(this, "rtlsdr", rre::Control::Rate, "the radio refused that sample rate: " + link_->rtl->lastError()) + notAnsweringWords(*link_));
     }
+    // THE RESTART IS ITS OWN OPERATION (review of 0.99.118, drivers finding 2). A transfer in the rate change that timed out makes the chip object refuse every
+    // later transfer of THIS operation without reaching USB, resetBuffer() included; a bus that answers again a moment later would then be condemned below
+    // for a restart that was never tried. The words of the rate change's own refusal are already taken above; the restart gets one try of its own.
+    if (wasStreaming && link_->rtl) { link_->rtl->beginOperation(); }
     if (wasStreaming && !startStreamLocked()) {
         // A STREAM THAT WILL NOT COME BACK IS A FAULT, not merely a failed
         // call. The reader thread wakes to a closed pipe and leaves; without
@@ -2133,6 +2145,18 @@ bool RtlSdrSource::setCenterFrequencyHz(double hz) {
                       "this radio tunes %.3f - %.3f MHz; %.3f MHz is outside that", lo / 1e6,
                       hi / 1e6, hz / 1e6);
         rre::noteControlRefused(this, "rtlsdr", rre::Control::Frequency, "outside the range this radio can tune", /*userRange=*/true);
+        setError(buf);
+        return false;
+    }
+    // A GAP IN THE RANGE is the same kind of refusal (review of 0.99.118, drivers finding 3): the person's value is outside what this radio can tune, the radio was
+    // never asked, and it is reported as the person's own out-of-range value, not as the radio's refusal. The words carry no frequency.
+    double gapLo = 0.0;
+    double gapHi = 0.0;
+    if (link_->tuner->tuneGapHz(gapLo, gapHi) && hz > gapLo && hz < gapHi) {
+        char buf[200];
+        std::snprintf(buf, sizeof(buf), "the %s tuner in this radio cannot tune between %.0f and %.0f MHz: it has a gap between its upper two ranges", link_->tuner->name(),
+                      gapLo / 1e6, gapHi / 1e6);
+        rre::noteControlRefused(this, "rtlsdr", rre::Control::Frequency, "inside the gap in the range this radio can tune", /*userRange=*/true);
         setError(buf);
         return false;
     }
@@ -2274,6 +2298,20 @@ bool RtlSdrSource::frequencyRangeHz(double& loHz, double& hiHz) const {
     return rangeLocked(loHz, hiHz);
 }
 
+bool RtlSdrSource::lastCallDidNotAnswer() const {
+    std::unique_lock<std::timed_mutex> lk = readbackLock(*link_);
+    // (the lock is not ours: a control call is in the device now, which is itself the sign of a radio that is slow, but not a fact this answers)
+    return lk.owns_lock() && link_->rtl != nullptr && link_->rtl->operationTimedOut();
+}
+
+bool RtlSdrSource::frequencyGapHz(double& loHz, double& hiHz) const {
+    std::unique_lock<std::timed_mutex> lk = readbackLock(*link_);
+    if (!lk.owns_lock() || !link_->tuner) { return false; }
+    const int c = directChoice_.load(std::memory_order_relaxed);
+    if ((c == 2 || c == 3) && link_->directSupportedCached) { return false; }   // direct sampling's own range has no gap
+    return link_->tuner->tuneGapHz(loHz, hiHz);
+}
+
 std::string RtlSdrSource::tunerName() const {
     std::unique_lock<std::timed_mutex> lk = readbackLock(*link_);
     if (!lk.owns_lock()) {
@@ -2297,6 +2335,7 @@ bool RtlSdrSource::setGainDb(const std::string& name, double db) {
     auto remember = [this, slot, tenths, aggregateLo, aggregateHi](bool measured) {
         // A stage gain is remembered with the OTHER stages as they stand (read off the tuner under the lock), so putting it back reproduces the whole ladder.
         int stageNow[3] = {tenths, tenths, tenths};
+        if (measured && link_->tuner) { noteGainReadback(*link_); }   // what the radio now really has, for a readback that cannot take the lock
         if (measured && slot > 0 && link_->tuner) {
             for (int s = 0; s < kTunerStageSlots; ++s) { stageNow[s] = link_->tuner->slotGainTenthDb(s); }
         }
@@ -2370,12 +2409,20 @@ double RtlSdrSource::gainDb(const std::string& name) const {
     std::unique_lock<std::timed_mutex> lk = readbackLock(*link_);
     if (!lk.owns_lock()) {
         // THE RADIO IS BEING REOPENED, OR A CONTROL CALL IS STUCK IN IT: answer with what it will be put back to / was last set to, not with a zero (a panel that read zero would write it back).
+        // WHAT WAS ASKED FOR AND IS ON ITS WAY wins; otherwise what the radio LAST REALLY HAD (drivers finding 6 of the 0.99.118 review), and only with no readback ever
+        // taken the open's default (0 for a stage): a zero here was written back by a panel, and the aggregate jumped to the default after a stage was set.
         const Link::Wanted w = wantedCopy(*link_);
-        if (index == 0) { return (w.gainSet && !w.gainByStage ? w.aggregateTenthDb : kDefaultGainTenthDb) / 10.0; }
+        const bool real = index >= 0 && index <= kTunerStageSlots && link_->lastGainValid.load(std::memory_order_acquire);
+        if (index == 0) {
+            if (w.gainSet && !w.gainByStage) { return w.aggregateTenthDb / 10.0; }
+            return (real ? link_->lastGainTenthDb[0].load(std::memory_order_relaxed) : kDefaultGainTenthDb) / 10.0;
+        }
         const int s = index - 1;
-        return (s >= 0 && w.stageSet[s]) ? w.stageTenthDb[s] / 10.0 : 0.0;
+        if (s >= 0 && w.stageSet[s]) { return w.stageTenthDb[s] / 10.0; }
+        return real ? link_->lastGainTenthDb[index].load(std::memory_order_relaxed) / 10.0 : 0.0;
     }
     if (!lk.owns_lock() || !link_->tuner || index < 0) { return 0.0; }
+    noteGainReadback(*link_);
     return (index == 0 ? link_->tuner->aggregateGainTenthDb() : link_->tuner->slotGainTenthDb(index - 1)) / 10.0;
 }
 

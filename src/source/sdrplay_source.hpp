@@ -1207,6 +1207,8 @@ private:
     // rfChanged/fsChanged.
     void ackOverloadLocked(sdrplay_abi::TunerSelectT tuner);
     bool startStreamingLocked();
+    // What follows sdrplay_api_Init's answer, whether it came inside start()'s wait or late (drivers finding 4 of the 0.99.118 review).
+    bool finishInitLocked(sdrplay_abi::ErrT err, bool supersededFault, const std::string& supersededWhat);
     void stopStreamingLocked();
     // Release and re-select the same device on the other tuner, restoring the
     // parameters we had. The only way to move an RSPduo's tuner while stopped.

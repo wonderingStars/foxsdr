@@ -14,9 +14,12 @@
 
 #include "core/diag_log.hpp"
 #include "core/ppm_correction.hpp"
+#include "core/radio_events.hpp"
 #include "core/utf8_text.hpp"
 
 namespace cascade::engine {
+
+namespace rre = cascade::core::radioreport;
 
 namespace cc = cascade::core;
 
@@ -53,6 +56,18 @@ void Engine::applyPpmForSource() {
     if (method == cc::PpmMethod::InRadio) {
         // The driver retunes to its own centre with the new reference
         // (RtlSdrSource, SoapySource), so the frequency it reports holds.
+        // ON THE RADIO'S LANE for a source whose settings may leave this thread (drivers finding 1 of the 0.99.118 review): the call takes the device lock and can
+        // cost a USB time-out on a dongle that has stopped answering, and a value refused as "busy" is not stored as applied. The result is said from `done`.
+        if (radioLeavesControlThread()) {
+            RadioCall rc;
+            rc.key = "ppm";
+            rc.what = "frequency correction";
+            rc.control = static_cast<int>(rre::Control::Ppm);
+            rc.call = [ppm](cascade::source::DeviceSource& d) { return d.setFrequencyCorrectionPpm(ppm); };
+            rc.done = [this, ppm](bool ok, const std::string& err, bool) { ppmApplyAnswered(ok, ppm, err, /*atInstall=*/true); };
+            (void)radioCall(std::move(rc));
+            return;
+        }
         cascade::source::IqSource& raw = rx().pipeline_.rawSource();
         if (raw.setFrequencyCorrectionPpm(ppm)) {
             ppmRadioApplied_ = ppm;
@@ -122,6 +137,20 @@ double Engine::ppmPreTellHz(const std::string& kind, const std::string& args, bo
     return told;
 }
 
+// WHAT THE ENGINE DOES WITH THE ANSWER of a crystal correction sent to the radio on its lane (the same words as the direct call's, which a source that does not leave
+// the control thread still makes inline).
+void Engine::ppmApplyAnswered(bool ok, double ppm, const std::string& err, bool atInstall) {
+    if (ok) {
+        ppmRadioApplied_ = ppm;
+        if (!atInstall) { ppmError_.clear(); }
+        cascade::core::diagLogf("source: frequency correction %s ppm %s in the radio (%s)", cc::ppmText(ppm).c_str(), atInstall ? "applied" : "now", rx().sourceKind_.c_str());
+        return;
+    }
+    ppmError_ = err;
+    cascade::core::diagLogf("source: the %s did not take its frequency correction (%s)", rx().sourceKind_.c_str(), ppmError_.c_str());
+    cascade::core::health::noteRecovered(cascade::core::health::Recovered::PpmRefused);
+}
+
 void Engine::changePpm(bool on, double ppm) {
     const std::string key = ppmRadioKeyNow();
     const double before = ppmForKey(key);
@@ -140,6 +169,16 @@ void Engine::changePpm(bool on, double ppm) {
     const cc::PpmMethod method = ppmMethodNow();
     if (method == cc::PpmMethod::NotApplicable) { return; }
     if (method == cc::PpmMethod::InRadio) {
+        if (radioLeavesControlThread()) {   // on the radio's lane (see applyPpmForSource)
+            RadioCall rc;
+            rc.key = "ppm";
+            rc.what = "frequency correction";
+            rc.control = static_cast<int>(rre::Control::Ppm);
+            rc.call = [after](cascade::source::DeviceSource& d) { return d.setFrequencyCorrectionPpm(after); };
+            rc.done = [this, after](bool ok, const std::string& err, bool) { ppmApplyAnswered(ok, after, err, /*atInstall=*/false); };
+            (void)radioCall(std::move(rc));
+            return;
+        }
         cascade::source::IqSource& raw = rx().pipeline_.rawSource();
         if (raw.setFrequencyCorrectionPpm(after)) {
             ppmRadioApplied_ = after;

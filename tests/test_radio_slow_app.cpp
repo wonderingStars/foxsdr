@@ -955,6 +955,9 @@ int main() {
             s->setApiForTest(&own.table);
             CHECK(s->open(kArgs));
             s->setStartWaitForTest(Ms(300));
+            // An Init that misses the caller's wait is now given the late-answer grace before the radio is given up (drivers finding 4 of the 0.99.118 review,
+            // test_sdrplay_slow_init holds that half); a grace no longer than the wait gives it up at once, which is the case this one is about.
+            s->setControlGraceForTest(Ms(200));
             own.initDelayMs.store(1500);
             const auto t0 = std::chrono::steady_clock::now();
             const bool started = s->start();
