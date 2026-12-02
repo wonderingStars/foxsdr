@@ -635,7 +635,7 @@ radio's sample rate and says so; *the receiver is stopped* (**Start the receiver
 radio and says so); *nothing is using it, so it is asleep* (**START**); *the radio is still opening*;
 *no radio is open*; a sentence the plugin's runner recorded (it failed to start, it declares nothing
 to be fed); *it takes no signal from the radio*, which is not a fault. When the plugin is being fed
-the strip says for how long, then the plugin's own latest line, and "Nothing decoded yet" until it has
+the strip says for how long, then the plugin's own latest line, and "Nothing has been decoded" until it has
 put a picture, a row, an instrument reading or a map target on its page (a plugin whose only output
 is text counts its lines). A plugin that is fed and silent after it asked to move the receiver and
 was refused, or asked to change the radio's settings and was not allowed, says so with **Allow it

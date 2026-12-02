@@ -141,7 +141,7 @@ void fPermissionSettings(const StripInput&, StripModel& m) {
 
 bool aFedSilent(const StripInput& in) { return isFed(in) && !in.decoded; }
 void fFedSilent(const StripInput& in, StripModel& m) {
-    m.text = cascade::core::formatText(cascade::i18n::tr("Fed for %s. Nothing decoded yet."), stripDuration(in.fedSeconds).c_str());
+    m.text = cascade::core::formatText(cascade::i18n::tr("Fed for %s. Nothing has been decoded."), stripDuration(in.fedSeconds).c_str());
     m.tone = StripTone::Neutral;
 }
 

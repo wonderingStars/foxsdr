@@ -3,7 +3,7 @@
 //   2  each reason, from the inputs that make it
 //   3  the order when two apply: the one the person can act on comes first
 //   4  the keys: what each one does, that a key which retunes or starts a radio says so, and that none is offered when the program cannot take the action
-//   5  fed: how long, the plugin's own line, "Nothing decoded yet"; a private-data plugin shows state and never content
+//   5  fed: how long, the plugin's own line, "Nothing has been decoded"; a private-data plugin shows state and never content
 //   6  EVERY page kind that exists has a row in the page-kind table (a kind added to kit_publish.cpp's pageModel without a row fails here)
 //   7  the engine's reason number and wanted rate reach the strip through the DECODERS list
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
@@ -94,7 +94,7 @@ int main(int argc, char** argv) {
         m = stripFor(in);
         CHECK(m.reason == StripReason::FedSilent);
         CHECK(m.text.find("3 min 12 s") != std::string::npos);
-        CHECK(m.text.find("Nothing decoded yet") != std::string::npos);
+        CHECK(m.text.find("Nothing has been decoded") != std::string::npos);
         CHECK(m.keyLabel.empty());
 
         PluginRow gone;   // no row at all: the strip is not shown

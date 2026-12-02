@@ -42,7 +42,7 @@ std::string stateText(const cc::HostNotice& n) {
         case cc::NoticeStateKind::Declined: return n.date.empty() ? std::string(tr("Declined")) : cc::formatText(tr("Declined on %s"), n.date.c_str());
         case cc::NoticeStateKind::Unknown: break;
     }
-    return tr("The plugin cannot say yet whether this has been answered.");
+    return tr("The plugin has not said whether this has been answered.");
 }
 
 // A declared notice as a row: the box while it is not accepted (never ticked), the way back while it is, and nothing to press while the plugin cannot say.
@@ -292,7 +292,7 @@ void Flow::showStale() {
     s.open = true;
     s.step = 1;
     s.title = tr("Plugin list");
-    s.intro = stale_->line + " " + tr("Go on with the list you have, or stop and try again later. Nothing has been fetched.");
+    s.intro = stale_->line + " " + tr("Go on with the list you have, or stop and try again another time. Nothing has been fetched.");
     s.primary = tr("Go on with this list");
     s.secondary = tr("Stop");
     sheet_ = std::move(s);
@@ -322,7 +322,7 @@ void Flow::rebuild() {
                 const bool dismissed = dismissed_.count(key) != 0 && n.state == cc::NoticeStateKind::Unanswered;
                 if (dismissed) {
                     r.canTick = false;
-                    r.note = tr("Not now: it stays off. You can answer it later under Notices on the plugin's page.");
+                    r.note = tr("Not now: it stays off. You can answer it at any time under Notices on the plugin's page.");
                 } else {
                     unanswered = true;
                     r.canNotNow = n.state == cc::NoticeStateKind::Unanswered;
@@ -349,7 +349,7 @@ void Flow::rebuild() {
     s.open = true;
     s.step = 2;
     s.title = tr("Notices");
-    s.intro = tr("Each of these stays off until you accept its notice. Nothing is ticked for you, and you can answer later under Notices on the plugin's page.");
+    s.intro = tr("Each of these stays off until you accept its notice. Nothing is ticked for you, and you can answer at any time under Notices on the plugin's page.");
     s.primary = tr("Close");
     sheet_ = std::move(s);
 }
