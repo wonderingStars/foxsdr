@@ -1202,11 +1202,25 @@ scanner does not use them yet, and the window says so. Below the bookmark list, 
 (both stored only), which the bookmark file and its export do not carry. **Store into a memory** and the eight keys M1 to
 M8 keep and recall a frequency, mode and width. These fields are kept in `lanec.json` beside the settings file.
 
+**The Source advisory.** Under SIGNAL > Source the **Advisories** card (no radio found, an SDRplay driver missing, a radio held by a
+patch and the like) folds to one line with the same > and V mark as the sections: click its head row. The folded line says how
+many advisories there are and the first words of the most serious one, and keeps the card's colour. The fold is remembered; a
+different advisory, or the same one turning more serious, shows in full again.
+
+**The meters.** SYSTEM > Display holds the two dials, SAMPLE RATE and VOLUME, between **High contrast** and **Colour map**. They
+are shown there and nowhere else in the window. Right-click a dial to choose Classic, Analogue needle, LED ladder or Peak meter.
+
 **Pages.** The decoder output bar has **Copy**, which puts every held line on the clipboard. A plugin's picture zooms with
 the wheel from 1x to 16x about the pointer, pans by dragging and has a **Fit** key while zoomed. **Save as BMP** writes into
 a `pictures` folder beside the settings file, not into the recordings folder, and greys while it writes. A map page has
-**Trails** and **Altitude colours** ticks and a **Line** or **Ribbon** choice (with **Trail width** and **Trail style** also
-under SYSTEM > Display). A plugin's setting that names a file has **BROWSE FILES** beside it. Dropping a `.wav` on the window
+**Trails** and **Altitude colours** ticks and a **Line**, **Ribbon** or **Altitude ribbon** choice (with **Trail width** and
+**Trail style** also under SYSTEM > Display). **Altitude ribbon** colours each part of an aircraft's trail by the altitude it had
+there, on the same scale as the altitude key at the right of the map; a part whose altitude was not observed keeps the plain
+colour, and only aircraft (balloons included) are coloured this way. The map's **Units** key (Automatic, Metric, Imperial,
+Aviation, Nautical) decides the distances the map prints - the target list, the scale bar, the coverage line ("best 10 mi") and
+the spacing of the range rings, which then fall on round miles or nautical miles; Automatic and Metric print kilometres, and
+Automatic keeps an aircraft's altitude in feet and its speed in knots. When a plugin has more trails than the window reads
+(4096), the page says so in one line. A plugin's setting that names a file has **BROWSE FILES** beside it. Dropping a `.wav` on the window
 opens it as the I/Q file, dropping an `.xml` or `.csv` imports it as a frequency list, and any other file is answered with
 "That file is neither a recording nor a frequency list." (A real drag from Windows has not been tried.) **SYSTEM >
 Diagnostics > Copy diagnostics** puts the diagnostics bundle on the clipboard. When the SDRplay driver has trouble reaching
