@@ -1357,6 +1357,13 @@ void TileCompositor::setLayers(bool coastline, bool graticule) {
     impl_->dirty = true;
 }
 
+void TileCompositor::setRingUnitMetres(double metres) {
+    if (!std::isfinite(metres) || !(metres > 0.0)) { metres = 1000.0; }
+    if (metres == impl_->ringUnitM) { return; }
+    impl_->ringUnitM = metres;
+    impl_->dirty = true;
+}
+
 void TileCompositor::setHome(bool has, double latDeg, double lonDeg) {
     if (has && !finite2(latDeg, lonDeg)) { has = false; }       // a home that is not a place is no home
     if (!has) {
@@ -1378,13 +1385,6 @@ void TileCompositor::setCoverage(const std::vector<double>& kmPerBucket) {
         if (km > 0.0) { any = true; }
     }
     if (!any) { clean.clear(); }                                    // nothing in any wedge is the overlay off
-void TileCompositor::setRingUnitMetres(double metres) {
-    if (!std::isfinite(metres) || !(metres > 0.0)) { metres = 1000.0; }
-    if (metres == impl_->ringUnitM) { return; }
-    impl_->ringUnitM = metres;
-    impl_->dirty = true;
-}
-
     if (clean == impl_->coverage) { return; }
     impl_->coverage = std::move(clean);
     impl_->dirty = true;

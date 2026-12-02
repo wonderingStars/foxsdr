@@ -607,8 +607,6 @@ void sectionUnits() {
     }
 }
 
-void sectionSky() {
-    // a generated place and time: the Sun at the equator on the equinox noon at longitude 0 is nearly overhead
 // E39: the line the map says when a plugin reaches the host's limit of trails
 void sectionTrailLimit() {
     const std::function<std::string(const std::string&)> same = [](const std::string& k) { return k; };
@@ -642,6 +640,8 @@ void sectionCoverageUnits() {
     // a translation is applied to the sentence, not the figure
     const std::function<std::string(const std::string&)> up = [](const std::string& k) { return k == "%d of %d bearings, best %s" ? std::string("%d de %d, mejor %s") : k; };
     CHECK(coverageStatusText(UnitSystem::Imperial, 3, 72, 10.0, up).find("3 de 72, mejor ") == 0);
+}
+
 // E39: the altitude ribbon's colours
 void sectionAltitudeRibbon() {
     CHECK(altitudeRibbonApplies(kKindAircraft) && !altitudeRibbonApplies(kKindVessel) && !altitudeRibbonApplies(kKindStation) && !altitudeRibbonApplies(kKindSatellite) && !altitudeRibbonApplies(kKindUnknown));
@@ -667,8 +667,8 @@ void sectionAltitudeRibbon() {
     CHECK(altitudeRibbonColours({std::numeric_limits<double>::infinity(), 500.0}, plain)[1] == plain);
 }
 
-}
-
+void sectionSky() {
+    // a generated place and time: the Sun at the equator on the equinox noon at longitude 0 is nearly overhead
     const double equinoxNoon = 1710936000.0;      // 2024-03-20 12:00:00 UTC, within a few minutes of the equinox
     const auto rows = skyRows(0.0, 0.0, equinoxNoon);
     CHECK(rows.size() == 7u);
@@ -897,12 +897,12 @@ int main() {
     sectionReplay();
     sectionFilter();
     sectionUnits();
+    sectionTrailLimit();
+    sectionCoverageUnits();
+    sectionAltitudeRibbon();
     sectionSky();
     sectionAntenna();
-    sectionAltitudeRibbon();
     sectionCost();
     sectionAbi();
     return testSummary("test_slint_host_mapj");
 }
-    sectionTrailLimit();
-    sectionCoverageUnits();

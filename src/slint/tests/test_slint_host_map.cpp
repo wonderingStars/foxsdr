@@ -1754,15 +1754,15 @@ int main() {
     sectionAntimeridian();
     sectionGraticule();
     sectionRings();
+    sectionRingUnit();
     sectionTiles();
     sectionProjection();
     sectionDirty();
     sectionWedges();
     sectionTrails();
-    sectionTrailLook();
     sectionAltitudeRibbon();
+    sectionTrailLook();
     sectionFigures();
     sectionTileFailure();
     return testSummary("test_slint_host_map");
 }
-    sectionRingUnit();

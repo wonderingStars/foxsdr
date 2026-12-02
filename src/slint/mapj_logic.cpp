@@ -542,7 +542,6 @@ ScaleBar scaleBar(access::UnitSystem sys, double metresPerPixel, double paneWidt
     return out;
 }
 
-// ------------------------------------------------------------------------------------------------------------------------
 std::string trailLimitNote(std::size_t pathsFromPlugin, std::size_t limit, const std::function<std::string(const std::string&)>& tr) {
     if (limit == 0 || pathsFromPlugin < limit) { return std::string(); }
     return cascade::core::formatText(tr("Trail limit reached: only the first %zu trails of this plugin are drawn").c_str(), limit);
@@ -571,6 +570,7 @@ std::string coverageNoteText(access::UnitSystem sys, int filledBuckets, int tota
     return cascade::core::formatText(tr("%d of %d bearings reached, furthest %s. Plotted positions, computed or received. RESET clears the ring and starts again.").c_str(), filledBuckets, totalBuckets,
                                      distanceText(sys, kKindAircraft, peakKm * 1000.0).c_str());
 }
+
 bool altitudeRibbonApplies(int trackKind) { return trackKind == kKindAircraft; }
 
 std::vector<std::uint32_t> altitudeRibbonColours(const std::vector<double>& altM, std::uint32_t plainRgba) {
@@ -585,7 +585,7 @@ std::vector<std::uint32_t> altitudeRibbonColours(const std::vector<double>& altM
     return out;
 }
 
-
+// ------------------------------------------------------------------------------------------------------------------------
 // the sky
 // ------------------------------------------------------------------------------------------------------------------------
 std::vector<SkyRow> skyRows(double latDeg, double lonDeg, double unixSec) {

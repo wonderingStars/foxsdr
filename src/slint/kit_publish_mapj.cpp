@@ -20,9 +20,9 @@
 #include "core/geo_math.hpp"
 #include "core/i18n.hpp"
 #include "core/locator.hpp"
+#include "core/plugin_ui.hpp"   // kMaxPathsPerPlugin
 #include "core/plugin_ui_data.hpp"
 #include "core/utf8_text.hpp"
-#include "core/plugin_ui.hpp"   // kMaxPathsPerPlugin
 #include "gui/track_metrics.hpp"   // the altitude bands the ribbon legend names
 
 namespace foxsdr::slintkit {
@@ -237,18 +237,18 @@ std::string KitPublisher::drawMapLayers(MapSurface& s, MapPage* pg, bool trailsO
     std::unordered_map<std::string, const cascade::core::HostTrack*> owners;
     if (ribbon) { for (const cascade::core::HostTrack& tr : kit_.tracks()) { if (tr.plugin == plugin) { owners.emplace(std::string(tr.t.id), &tr); } } }
     int ribbonTrails = 0;
+    std::size_t pathsOfPlugin = 0;
     for (const cascade::core::HostPath& path : kit_.paths()) {
         if (path.plugin != plugin) { continue; }
+        ++pathsOfPlugin;
         std::vector<std::pair<double, double>> pts;
         for (const CascadePathPoint& pt : path.points) { pts.emplace_back(pt.latDeg, pt.lonDeg); }
         if (mj::isAprsPath(path.id, path.kind)) {
             if (j.layers.get(mj::Layer::AprsPaths)) { lines.push_back(mj::aprsPathTrail(pts)); }
             continue;
         }
-    std::size_t pathsOfPlugin = 0;
         slintmap::Trail trl;
         trl.points = std::move(pts);
-        ++pathsOfPlugin;
         const bool isClosed = mj::isClosedPath(path.flags);
         trl.closed = isClosed;
         trl.dashed = (path.flags & CASCADE_PATH_FLAG_DASHED) != 0u;
@@ -278,6 +278,8 @@ std::string KitPublisher::drawMapLayers(MapSurface& s, MapPage* pg, bool trailsO
     std::string status;
     const auto note = [&](const std::string& t) { status += status.empty() ? t : "  |  " + t; };
     j.ribbonTrails = ribbonTrails;
+    j.pathsDrawn = static_cast<int>(pathsOfPlugin);
+    if (const std::string limit = mj::trailLimitNote(pathsOfPlugin, cascade::core::kMaxPathsPerPlugin, trFn()); !limit.empty()) { note(limit); }   // the plugin has more trails than the host reads: say so
     if (j.layers.get(mj::Layer::AdsbHeat) && j.coverage) {
         const auto heat = j.coverage->heat(now);
         cells = mj::heatCells(heat, j.coverage->config().cellDeg);
@@ -299,8 +301,6 @@ std::string KitPublisher::drawMapLayers(MapSurface& s, MapPage* pg, bool trailsO
         note(lc.empty() ? tr("No GPS fix") : cascade::core::formatText(tr("%zu level cells").c_str(), lc.size()));
     }
     int grid = 0;
-    j.pathsDrawn = static_cast<int>(pathsOfPlugin);
-    if (const std::string limit = mj::trailLimitNote(pathsOfPlugin, cascade::core::kMaxPathsPerPlugin, trFn()); !limit.empty()) { note(limit); }   // the plugin has more trails than the host reads: say so
     labels.clear();
     if (j.layers.get(mj::Layer::Locators) && pg != nullptr) {
         grid = mj::gridLevelFor(pg->spanDeg);
@@ -650,6 +650,7 @@ std::string KitPublisher::mapJState(const std::string& what) const {
     if (what == "labels") { return std::to_string(j.labelCount); }
     if (what == "lines") { return std::to_string(j.lineCount); }
     if (what == "ribbonTrails") { return std::to_string(j.ribbonTrails); }   // E39: trails coloured by altitude in the last compose
+    if (what == "pathsDrawn") { return std::to_string(j.pathsDrawn); }         // E39: the plugin's paths the last compose was handed
     if (what == "hidden") { return std::to_string(j.hiddenByFilter); }
     if (what == "units") { return mj::unitChoiceName(j.units); }
     if (what == "replay") { return j.replay.active ? (j.replay.playing ? "playing" : "paused") : "live"; }
@@ -665,4 +666,3 @@ std::string KitPublisher::mapJState(const std::string& what) const {
 }
 
 }  // namespace foxsdr::slintkit
-    if (what == "pathsDrawn") { return std::to_string(j.pathsDrawn); }         // E39: the plugin's paths the last compose was handed

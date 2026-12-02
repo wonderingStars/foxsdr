@@ -107,12 +107,12 @@ public:
     void clearTiles();
     void setLayers(bool coastline, bool graticule);
     void setHome(bool has, double latDeg, double lonDeg);
-    // 72 buckets of 5 degrees of bearing, km each (0 = nothing in that wedge); empty = the overlay is off.
-    void setCoverage(const std::vector<double>& kmPerBucket);
-    void setTrails(const std::vector<Trail>& trails);
     // E39: the unit the range rings are spaced in, in metres (1000 = kilometres, the default; 1609.344 = statute miles; 1852 = nautical miles), so under Units = Imperial the rings
     // fall on 25, 50, 100 miles and not on 40, 80, 160 km. Not a finite number above zero = the default.
     void setRingUnitMetres(double metres);
+    // 72 buckets of 5 degrees of bearing, km each (0 = nothing in that wedge); empty = the overlay is off.
+    void setCoverage(const std::vector<double>& kmPerBucket);
+    void setTrails(const std::vector<Trail>& trails);
     // LANE J: boxes washed under the graticule, rings and trails, most of kMaxCells of them (the rest are not drawn); a cell whose edges are not numbers is dropped.
     void setCells(const std::vector<Cell>& cells);
     // LANE J: the Maidenhead grid lines: 0 off, 1 fields (20 x 10 degrees), 2 squares (2 x 1), 3 subsquares (5 x 2.5 minutes). A level whose lines would be closer than

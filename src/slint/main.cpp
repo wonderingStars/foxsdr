@@ -4398,13 +4398,13 @@ int main(int argc, char** argv) {
             else if (what == "pictures") { n = kit.images().size(); }
             else if (what == "lines") { n = kit.decoderLines().size(); }
             else if (what == "mapPages") { n = kit.mapPages().size(); }
+            else if (what == "paths") { n = kit.paths().size(); }   // E39: the trails (paths) the plugins hold: a map shows a trail for each target that has one
             else if (what == "tilesNote") { out = publisher.tilesNoteLine(); return std::string(); }   // user bug B: the note over a map page while its tiles are missing ("" none); the `kit.` names were a closed list, so the line below never answered
             else { return "kit.plugins|tracks|panels|instruments|pictures|lines|mapPages|tilesNote, not " + name; }
             out = std::to_string(n);
             return std::string();
         }
         // globe.<propagation|ft8|goes|solar|satellites|status>: the 3D views' state (globe_publish.hpp stateText, docs 6.65)
-            else if (what == "paths") { n = kit.paths().size(); }   // E39: the trails (paths) the plugins hold: a map shows a trail for each target that has one
         if (name.rfind("globe.", 0) == 0) { out = publisher.globeState(name.substr(6)); return std::string(); }
         // mapj.<what>: screen lane J's state (kit_publish_mapj.cpp mapJState: layers, cells, grid, labels, lines, hidden, units, replay, replaySpeed, replayPos, recorded, filter, conditions, antennaRows, antennaError, skyRows)
         if (name.rfind("mapj.", 0) == 0) { out = publisher.mapJState(name.substr(5)); return std::string(); }

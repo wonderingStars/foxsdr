@@ -3003,7 +3003,6 @@ int main() {
                       cascade::gui::meterStyleFromName(out.meterStyleRate))) == name);
         }
 
-        // AN UNKNOWN NAME IS THE DEFAULT, NOT A REFUSAL AND NOT A GAP - the
         // E39: THE TRAIL STYLE 2 (the altitude ribbon) LOADS; 3 and negatives are a line; THE FOLDED ADVISORY'S SIGNATURE keeps only 0-9a-f up to 64 characters.
         for (const int style : {0, 1, 2}) {
             CHECK(writeText(path, "{\"mapTrailStyle\":" + std::to_string(style) + "}\n"));
@@ -3014,6 +3013,7 @@ int main() {
             CHECK(writeText(path, "{\"mapTrailStyle\":" + std::to_string(style) + "}\n"));
             CHECK(ConfigStore::load(path, out, err));
             CHECK(out.mapTrailStyle == 0);
+        }
         CHECK(writeText(path, "{\"sourceAdvisoryFolded\":\"0123456789abcdef\"}\n"));
         CHECK(ConfigStore::load(path, out, err));
         CHECK(out.sourceAdvisoryFolded == "0123456789abcdef");
@@ -3026,7 +3026,7 @@ int main() {
         CHECK(ConfigStore::load(path, out, err));
         CHECK(out.sourceAdvisoryFolded.empty());
 
-        }
+        // AN UNKNOWN NAME IS THE DEFAULT, NOT A REFUSAL AND NOT A GAP - the
         // tunerDisplayStyle rule, for both fields. Wrong TYPE too - getString
         // leaves the default for a non-string, and the clamp must not turn
         // that into something else.
