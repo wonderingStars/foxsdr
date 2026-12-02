@@ -413,6 +413,10 @@ void recordPlugin(AppWindow& a) {
     api.setLiveSet({kPluginKey});
     api.setSettingsGranted(kPluginKey, true);
     api.setTuneGranted(kPluginKey, true);
+    // TRANSMIT IS CLOSED in this window, as the engine's key drive says on every pass (engine.cpp, setOutsideChangeRefused): an engine starts its plugin core
+    // REFUSING a change of the receiver until its first pass has said so (lane E20B, fail closed), and this test publishes without driving. The asks below are
+    // the answers that depend on the snapshot (a radio open, the gain stage and its range), so they are asked of a core that is not refusing.
+    api.setOutsideChangeRefused(false);
 
     CascadeReceiverState st{};
     st.structSize = sizeof(st);
@@ -488,6 +492,19 @@ void recordPlugin(AppWindow& a) {
         std::snprintf(b, sizeof(b), "plugin ask %s rc=%d", q.what, api.requestControl(c, pc));
         g_out.push_back(b);
     }
+    // WHILE ANYTHING OF TRANSMIT IS OPEN OR ARMED (lane E20B; tests/test_engine_api_txplugin.cpp has the real states): a change of the receiver is DENIED at the
+    // call, and what only listens (volume) is not. One line each, so that the golden holds the answer too.
+    api.setOutsideChangeRefused(true);
+    for (const Ask& q : {asks[0], asks[6], asks[5]}) {
+        cascade::core::PluginControl pc;
+        pc.kind = q.kind;
+        pc.value = q.value;
+        pc.flag = q.flag;
+        std::snprintf(pc.gainName, sizeof(pc.gainName), "%s", q.gain);
+        std::snprintf(b, sizeof(b), "plugin ask %s while transmit is open rc=%d", q.what, api.requestControl(c, pc));
+        g_out.push_back(b);
+    }
+    api.setOutsideChangeRefused(false);
     std::vector<cascade::core::PluginControl> drained;
     api.takeControls(drained);
 }

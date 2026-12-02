@@ -1478,8 +1478,10 @@ void walkingOnePluginFlags() {
     for (int b = 0; b < 32; ++b) {
         const std::uint32_t bit = 1u << b;
         // The flags this host sets in EVERY state for every client, with no capability or grant behind them (master 0.99.75-0.99.81).
+        // (0.99.118, lane E22: CASCADE_STATE_SELECTED_ROWS is the same kind of bit - "this host draws a CASCADE_ROW_FLAG_SELECTED row in the selected look" is a
+        // capability of the program, not of a state, as docs/PLUGIN-API.md says; plugin_api.cpp sets it beside ROW_KEYS and IMAGE_INPUT.)
         std::uint32_t want = CASCADE_STATE_LISTS_UNPLACED_TRACKS | CASCADE_STATE_HOLDS_ESTIMATED_TRACKS | CASCADE_STATE_ROW_KEYS |
-                             CASCADE_STATE_IMAGE_INPUT;
+                             CASCADE_STATE_IMAGE_INPUT | CASCADE_STATE_SELECTED_ROWS;
         for (const Want& w : map) {
             if (w.bit == bit) { want |= w.want; }
         }
