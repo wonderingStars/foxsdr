@@ -84,7 +84,7 @@ const std::set<std::string>& engineWritten() {
         "transmitOpen", "transmitMode", "transmitInput", "transmitPowerDb", "transmitSplit", "transmitSplitHz",
         "transmitToneHz", "transmitMonitor", "transmitArgs", "rxPositionSet", "rxLatDeg", "rxLonDeg",
         "pluginCatalogueUrl", "pluginLastUpdateCheck", "pluginTuneAllowed", "pluginSettingsAllowed", "pluginTransmitAllowed",
-        "pluginSettings", "pluginsStopped", "pluginRun", "pluginSites", "closedWindows", "pluginMuteOverride", "userPresets",
+        "pluginSettings", "pluginSettingsNames", "pluginsStopped", "pluginRun", "pluginSites", "closedWindows", "pluginMuteOverride", "userPresets",
         // radios 2 to 8 and each plugin's radio (multi-radio engine, stages 5 and 6)
         "radios", "pluginRadio",
         // the timed recordings (engine features lane A)
@@ -271,6 +271,7 @@ AppConfig seeded() {
     c.pluginStoreWidth = 800;
     c.pluginStoreHeight = 600;
     c.pluginRun["Radar Sweep"] = "always";   // (the engine's since stub batch B2 - how a plugin runs; asserted back below, as seeded)
+    c.pluginSettingsNames = {{"radar-sweep", {"Radar Sweep Old", "Radar Sweep"}}};   // (the engine's since lane E22: the names a catalogue id's settings have been filed under; asserted back below, as seeded)
     c.pluginTransmitAllowed = {"Radar Sweep"};   // (the engine's since stub batch B13 - the TRANSMIT grant, saved with the other two; the arming window is never in the file)
     c.messagesSeen = {"msg-0099", "msg-0100"};
     c.testerToken = "0123456789abcdef0123456789abcdef";   // 32 hex: the loader discards anything else
@@ -451,6 +452,9 @@ int main() {
     // HOW EACH PLUGIN RUNS is the engine's since stub batch B2 (it is no longer a field nobody writes, so the saturation check above skips it
     // - this is what holds it instead): a pinned plugin that is not even fitted here keeps its pin, as seeded, run after run.
     CHECK(afterFirst["pluginRun"].is_object() && afterFirst["pluginRun"]["Radar Sweep"] == "always" && afterFirst["pluginRun"].size() == 1);
+    // THE NAMES A PLUGIN'S SETTINGS HAVE BEEN FILED UNDER (lane E22) are the engine's too: a history for an id nothing here is fitted for comes back as seeded, in order.
+    CHECK(afterFirst["pluginSettingsNames"].is_object() && afterFirst["pluginSettingsNames"].size() == 1 &&
+          afterFirst["pluginSettingsNames"]["radar-sweep"] == json::array({"Radar Sweep Old", "Radar Sweep"}));
     // THE PLUGIN SITES are the engine's since stub batch B3 (the store's list of other people's indexes; the engine restores it, reads each
     // site's kept copy and writes the list back): the seeded address comes back as seeded, in order, run after run - and with no kept copy
     // and no network the run reads nothing of it.
@@ -493,6 +497,7 @@ int main() {
         const Check c2 = compareNonEngine(afterFirst, afterSecond, "second run");
         CHECK(c2.differing == 0);
         CHECK(afterSecond["pluginRun"] == afterFirst["pluginRun"]);
+        CHECK(afterSecond["pluginSettingsNames"] == afterFirst["pluginSettingsNames"]);
         CHECK(afterSecond["agcMode"] == 4 && afterSecond["agcFixedGainDb"] == -7.5 && afterSecond["nbEnabled"] == true && afterSecond["nbThresholdDb"] == 22.5);
         CHECK(afterSecond["toneSquelchKind"] == 2 && afterSecond["toneSquelchHz"] == 162.2 && afterSecond["toneSquelchCode"] == 754 && afterSecond["toneSquelchPolarity"] == 2 && afterSecond["toneRemove"] == true);
         CHECK(afterSecond["meterUnits"] == 2 && afterSecond.contains("smeterCal") && afterSecond["smeterCal"] == afterFirst["smeterCal"]);
