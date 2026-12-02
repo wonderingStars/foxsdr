@@ -154,7 +154,7 @@ says when to read again.
 | `PATCH_PROBLEMS` (28) | what the plan found wrong. `id`: node; `name`: the problem's code, a decimal (the table is in section 8.12; 5 and 14 are advisory); `detail`: what the page says |
 | `PATCH_PARTS` (29) | the decoder parts a graph may use. `name`; `detail`: key; `value[0]`: the port type it is fed (0 I/Q, 1 audio, 2 text, 3 control, 4 track); `value[1]`: the rate it needs, Hz; `value[2]`: 1 when the module also has a track source (8.12) |
 | `RECORDINGS` (30) | the recorders' takes (current or last), then the patch's files. `name`: file; `detail`: path (LOCAL sessions only); `value[0]`: 1 I/Q, 2 audio, 3 patch; `value[1]`: bytes, **read live** (a growing file moves this without moving `listSeq`); `value[2]`: rate Hz; `value[3]`: the take's length in **seconds**, **read live** like `value[1]` (a take that is running moves it without moving `listSeq`; section 8.2); `ACTIVE` recording; `FULL` at its size limit; `STALLED` writes failing (FULL wins when both) |
-| `DECODER_LINES` (31) | the decoder-output backlog, oldest first, at most 500. `id`: line number (1 = the first line since the engine started); `name`: plugin; `detail`: the line (cut to 159 bytes); `value[0]`: the patch decoder node that said it, 0 for the receiver's own decoders (8.12). **A line does not move `listSeq`** (8.7): watch `decoderLinesTotal` (the state's measurement) and read the lines above the last `id` you hold |
+| `DECODER_LINES` (31) | the decoder-output backlog, oldest first, at most 500. `id`: line number (1 = the first line since the engine started); `name`: plugin; `detail`: the line (cut to 159 bytes); `value[0]`: the patch decoder node that said it, 0 for the receiver's own decoders (8.12); `value[1]`: the radio (stage 7); `value[2]`: a line longer than `detail` holds is served as rows, indented by two spaces after the first - this row's place in its line, 0 the first; `value[3]`: the spaces that stood between the row before and this one, which the break swallows, so that `previous + value[3] spaces + this row without its indent` is the line again (E32). A REMOTE session reads a private plugin's line with `detail` blank. **A line does not move `listSeq`** (8.7): watch `decoderLinesTotal` (the state's measurement) and read the lines above the last `id` you hold |
 | `STORE_BLOCKED` (32) | installed plugins the store's policy refuses to load. `name`: file; `detail`: why |
 | `STORE_UPDATES` (33) | the updates the store would install. `name`: catalogue id; `detail`: "from -> to" |
 | `BAND_PLANS` (34) | the plans `SET_BAND_PLAN` takes. `name`; `detail`: id; `ACTIVE` |
@@ -1289,6 +1289,12 @@ and its decoders return. Nothing starts a patch by itself: opening the view runs
   sends 0 once (the standard window sends it when it shows the receiver face and once at start-up when its saved
   configuration says so). The op is idempotent and never refused for its value; a REMOTE session is `DENIED` as every
   `FOXAPP_OP_*`.
+- **`ival[1]` = 1: "this interface shows a running patch wherever the person is" (0.99.118, additive; an older engine ignores it, an older interface sends 0).** An interface with a
+  status-bar chip that opens the patch view and a STOP says so in the same op. For it the engine does NOT stop a running patch when the flag clears: the pass's patch step goes on while the patch
+  runs (a plugin update, a STOP, a radio's fault are handled as with the view showing), and the patch stops at `FOXAPI_OP_PATCH_RUN` 0 / `PATCH_ALL_OFF`, or when the engine is shut. For such an interface a
+  refused `SELECT_SOURCE` / `RADIO_ADD` for a radio the RUNNING patch holds answers `FOXAPI_BUSY` with `applied[0]` = 4 (`kHolderPatchRunning`, `applied[1]` the Radio part's node id) so that the interface
+  can ask "stop the patch to use it here?"; the airband monitor (`FOXAPP_OP_AIRBAND`) does not start while the patch runs and puts the reason in `fact.airband.note`. An interface that sends 0
+  keeps the rule above exactly (leaving the view stops the patch; the refusal says kind 2).
 - **What an interface can now rely on.** The patch lists, the plan, the node spectra and the `running` bit move with the
   pass whether or not any window draws; a graph edit is applied at the head of the pass and the radios' sets are built
   from it in the same pass, so a `SET_GRAPH` and the sets it caused are one pass apart at most. With the flag clear the
@@ -2024,6 +2030,21 @@ transfer is already in progress"); the picture queue waits behind a read, a down
 **The entry's key.** `CATALOGUE`'s `detail` and every `fact.store.<…>` use the entry's CATALOGUE KEY: the plain id for an official plugin (so every name that existed
 before sites is unchanged) and `<id>@<site label>` for a plugin from a site the user added (the label is the site's host, or a local file's name). `STORE_UPDATES`
 names the same key. `FOXAPI_OP_STORE_INSTALL` and `FOXAPP_OP_STORE_UPDATE` take it; a bare id of a site's plugin names nothing to a LOCAL session.
+
+**The newest version on a press (0.99.118).** `FOXAPI_OP_STORE_INSTALL`, `FOXAPP_OP_STORE_UPDATE`, `FOXAPP_OP_STORE_ADD_ALL` and `FOXAPI_OP_STORE_UPDATE_ALL` used to fit
+what the catalogue *last read* named - after a publish since that read, the older version, or an HTTP 404 for a file the server had already taken away. Now a
+press **first reads the catalogue again** (the request `FOXAPI_OP_STORE_FETCH` makes) and fits what that fresh list names: the newest version, never an intermediate one.
+(The op is answered as before; the read and the fit follow on the engine's passes.) Rules, all in `Engine::beginPress` / `continuePress` / `armRetry`
+(`engine_store.cpp`):
+  * *Nothing updates itself.* The only requests are the person's press, and the one retry below. A list read less than 30 s ago (the window's own read just before its
+    notices sheet; a CHECK AGAIN) is not read again.
+  * *A read that fails fits nothing.* `fact.status.installError` says so in one line - "The plugin list could not be read again (<why>). The list in hand was read <age>.
+    Press the same key again to go on with it, or leave it to stop." - and the **same press again** (within ten minutes) goes on with the list in hand. An op may also
+    say it up front: `num[0] != 0` is "go on with the list in hand" (the new window's "Go on with this list" key).
+  * *A download that answers 404, or whose checksum does not match the row,* reads the catalogue once more and tries the row it has then; a list that still names the same
+    build (same address, same checksum) is reported as the failure it is, and the build is not downloaded twice. Inside an ADD ALL / UPDATE ALL run the run waits for the
+    read and goes on with that plugin's new row.
+  * `fact.store.readSeq` (LOCAL) counts the reads that have ended, whatever they said: what the new window's press waits on.
 
 **Ops** (all `APP` ops, **LOCAL sessions only**, grant ADMIN, none on the web profile's closure of 38, each in `kOps` and covered by test_apply_command):
 

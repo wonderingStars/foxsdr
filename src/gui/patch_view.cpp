@@ -58,6 +58,7 @@ const char* kindCaption(NodeKind k) {
         case NodeKind::Display: return tr("DISPLAY");
         case NodeKind::Sink: return tr("SINK");
         case NodeKind::Map: return tr("MAP");
+        case NodeKind::Table: return tr("TABLE");
     }
     return tr("NODE");
 }

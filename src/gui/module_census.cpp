@@ -63,6 +63,7 @@ bool moduleProvides(const LoadedPlugin& p, std::uint32_t capMask) {
         // Fields the host draws for the user (0.99.43).
         {CASCADE_CAP_SETTINGS_UI, p.settingsUi},
         {CASCADE_CAP_SETTING_CHOICES, p.settingChoices},   // wire-c
+        {CASCADE_CAP_NOTICES, p.noticesApi},   // notices the host shows (0.99.118)
         // Audio to transmit (host API level 2, 0.99.74). Rides on a decoder instance like
         // the audio-out table, and for the same reason needs its own line.
         {CASCADE_CAP_TX_AUDIO, p.txAudio},
@@ -193,6 +194,21 @@ std::string trackSourceAbsenceNote(const ModuleCensus& c, const char* subject,
         s += tr(" It is fitted already, so there is nothing to fetch: the Fitted modules "
                 "window prints the host's own reason for refusing it, verbatim.");
         return s;
+    }
+    if (c.live == 0 && c.idle > 0) {
+        // LANE E35: fitted, working, and nothing is using it: IDLE, which is not a fault. It begins when the person presses START or SHOW (or a preset of it).
+        if (c.idle == 1 && !c.idleName.empty()) {
+            cascade::core::formatUtf8(buf,
+                          tr("Nothing is publishing %s: \"%s\" is a track source and it is idle, not failed. "
+                             "Press its START or SHOW key on the Plugins page and it begins."),
+                          subject, c.idleName.c_str());
+        } else {
+            cascade::core::formatUtf8(buf,
+                          tr("Nothing is publishing %s: %d fitted track sources are idle, not failed. "
+                             "Press a plugin's START or SHOW key on the Plugins page and it begins."),
+                          subject, c.idle);
+        }
+        return buf;
     }
     if (c.live > 0) {
         cascade::core::formatUtf8(buf,

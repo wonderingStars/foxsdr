@@ -135,6 +135,7 @@ struct Header {
     std::string bandwidth; // the passband in Hz at start, with iqfile
     std::string config;    // a JSON file used as the run's settings seed instead of the generator profile (docs 6.51: a real radio's profile); relative = under tests/drive/fixtures
     bool windowsOnly = false;   // platform=windows (see parseHeader)
+    bool landPlugins = false;      // pluginsdir=land (lane E35): the five small plugins of tests/fixtures/land_probe_plugin.cpp, from FOXSDR_DRIVE_LAND_PLUGINS_DIR
     bool fixturePlugins = false;   // pluginsdir=fixture: the plugins come from FOXSDR_DRIVE_FIXTURE_PLUGINS_DIR (built by the tests' CMake), not the named source
     bool userRadios = false;  // radios=user: the user's own SoapySDR vendor modules stay reachable (docs 6.51) - a hardware run on a real radio
     bool updateCheck = false; // updatecheck=on: the generator profile's "Check for updates at startup" tick is ON (it is off otherwise: a bounded run asks nobody)
@@ -150,7 +151,17 @@ struct Header {
 
 // THE NAMED SOURCE OF A RUN'S MODULES (drive_modules.hpp): the folder the build made for pluginsdir=fixture, else FOXSDR_DRIVE_PLUGINS_DIR, else NONE. The modules
 // installed on this machine are never a source: what a script sees must not depend on them.
-fs::path pluginsSourceFolder(bool fixturePlugins) {
+bool g_journeyPlugins = false;   // pluginsdir=journey (lane E34): the fixture folder is the journeys' own (tests/CMakeLists.txt journey_plugins)
+
+fs::path pluginsSourceFolder(bool fixturePlugins, bool landPlugins = false) {
+#ifdef FOXSDR_DRIVE_LAND_PLUGINS_DIR
+    if (landPlugins) { return fs::path(FOXSDR_DRIVE_LAND_PLUGINS_DIR); }   // lane E35: the folder the build made (tests/CMakeLists.txt land_plugins)
+#else
+    (void)landPlugins;
+#endif
+#ifdef FOXSDR_DRIVE_JOURNEY_PLUGINS_DIR
+    if (fixturePlugins && g_journeyPlugins) { return fs::path(FOXSDR_DRIVE_JOURNEY_PLUGINS_DIR); }
+#endif
 #ifdef FOXSDR_DRIVE_FIXTURE_PLUGINS_DIR
     if (fixturePlugins) { return fs::path(FOXSDR_DRIVE_FIXTURE_PLUGINS_DIR); }   // the folder the build made (tests/CMakeLists.txt wg3_plugins)
 #else
@@ -181,7 +192,7 @@ Header parseHeader(const std::string& script) {
             else if (key == "testradios") { h.env["FOXSDR_SLINT_TEST_RADIOS"] = value; }   // 2..8 made-up radios for the radio workspace (docs/multi-radio-records/screen-s3.md); a test-only seam of a bounded run
             else if (key == "size") { h.env["FOXSDR_SLINT_SIZE"] = value; }   // <w>x<h>: a taller window for a tall section body
             else if (key == "platform") { h.windowsOnly = (value == "windows"); }   // platform=windows: a script about a Windows-only feature (the SDRplay service restart behind a UAC prompt): off Windows it is a SKIP that says so
-            else if (key == "pluginsdir") { h.fixturePlugins = (value == "fixture"); }   // window gaps 3: the plugins come from the folder the build made beside the tests
+            else if (key == "pluginsdir") { h.fixturePlugins = (value == "fixture" || value == "journey"); g_journeyPlugins = (value == "journey"); h.landPlugins = (value == "land"); }   // window gaps 3: the plugins come from the folder the build made beside the tests
             else if (key == "plugins") {                                      // <id>@<x.y.z>[,...]: the modules this run needs; the line may be repeated
                 const std::string bad = drive_modules::parseDeclaration(value, h.modules);
                 if (!bad.empty() && h.declarationError.empty()) { h.declarationError = bad; }
@@ -203,6 +214,12 @@ Header parseHeader(const std::string& script) {
                 std::string text = value;
                 std::replace(text.begin(), text.end(), '_', ' ');
                 h.logContains.push_back(text);
+            }
+            else if (key == "FOXSDR_STORE_FIXTURES" && value == "{notices-store}") {
+                // the plugin store of the notices scripts: the folder the build made (tests/CMakeLists.txt notices_store), served as https://fixtures.invalid/ (core/store_fixtures.hpp)
+#ifdef FOXSDR_DRIVE_NOTICES_STORE_DIR
+                h.env[key] = FOXSDR_DRIVE_NOTICES_STORE_DIR;
+#endif
             }
             else if (key.rfind("FOXSDR_", 0) == 0 || key.rfind("CASCADE_", 0) == 0) {
                 // a value that starts "fixtures/" names a file under tests/drive/fixtures (a local catalogue for FOXSDR_SLINT_STORE_LOCAL, window gaps 3)
@@ -337,7 +354,7 @@ int main(int argc, char** argv) {
                 return testSummary("test_slint_drive_run");
             }
         }
-        const std::string why = drive_modules::whyNotProvided(h.modules, pluginsSourceFolder(h.fixturePlugins));
+        const std::string why = drive_modules::whyNotProvided(h.modules, pluginsSourceFolder(h.fixturePlugins, h.landPlugins));
         if (!why.empty()) {
             ++g_checksSkipped;
             std::printf("NOT RUN (plugin modules): %s: %s\n", tag.c_str(), why.c_str());
@@ -358,7 +375,7 @@ int main(int argc, char** argv) {
     {
         const fs::path to = dir / "local" / "foxsdr" / "plugins";
         fs::create_directories(to, ec);
-        const fs::path from = pluginsSourceFolder(h.fixturePlugins);
+        const fs::path from = pluginsSourceFolder(h.fixturePlugins, h.landPlugins);
         for (const drive_modules::Module& m : h.modules) {
             const std::string name = drive_modules::fileName(m);
             std::error_code cec;
@@ -366,7 +383,7 @@ int main(int argc, char** argv) {
             if (cec) { std::printf("  cannot copy %s from %s: %s\n", name.c_str(), from.string().c_str(), cec.message().c_str()); }
             CHECK(!cec);
         }
-        if (h.fixturePlugins) {
+        if (h.fixturePlugins || h.landPlugins) {
             for (const char* meta : {"catalogue.json", "installed.json"}) {
                 std::error_code cec;
                 if (fs::is_regular_file(from / meta, cec)) { fs::copy_file(from / meta, to / meta, fs::copy_options::overwrite_existing, cec); }

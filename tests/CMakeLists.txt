@@ -38,6 +38,38 @@ set_target_properties(settings_ui_fixture PROPERTIES
     PREFIX ""
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_plugins/$<CONFIG>"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_plugins/$<CONFIG>")
+# THE NOTICES FIXTURE (CASCADE_CAP_NOTICES, 0.99.118): one source, several builds - the declared name, the version and the words of the waiting notice - for
+# test_engine_api_notices and the new window's notices drives. Beside it the settings fixture built against the 0.99.117 header
+# (tests/fixtures/abi_0_99_117/plugin_abi.h, `git show v0.99.117:src/core/plugin_abi.h`): the older plugin that must load as it always did.
+function(cascade_notices_fixture target name version words)
+    add_library(${target} MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/notices_plugin.cpp")
+    target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+    target_compile_definitions(${target} PRIVATE NOTICES_FIXTURE_NAME="${name}" NOTICES_FIXTURE_VERSION="${version}" NOTICES_FIXTURE_WORDS="${words}")
+    set_target_properties(${target} PROPERTIES
+        PREFIX ""
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_notices/$<CONFIG>"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_notices/$<CONFIG>")
+endfunction()
+cascade_notices_fixture(notices_fixture_v1 "Notice Fixture" "1.0.0" "ZZNOTICE first words.")
+cascade_notices_fixture(notices_fixture_v11 "Notice Fixture" "1.1.0" "ZZNOTICE first words.")
+cascade_notices_fixture(notices_fixture_v2 "Notice Fixture" "2.0.0" "ZZNOTICE second words, changed.")
+cascade_notices_fixture(notices_fixture_two "Notice Fixture Two" "1.0.0" "ZZNOTICE the second plugin.")
+cascade_notices_fixture(notices_fixture_two_v11 "Notice Fixture Two" "1.1.0" "ZZNOTICE the second plugin.")
+add_library(settings_ui_fixture_0117 MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/settings_ui_plugin.cpp")
+target_include_directories(settings_ui_fixture_0117 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/abi_0_99_117")
+set_target_properties(settings_ui_fixture_0117 PROPERTIES
+    PREFIX ""
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_notices/$<CONFIG>"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_notices/$<CONFIG>")
+
+# The catalogues of the notices drive scripts, made from those modules: two versions of a fixture plugin store, served to a bounded run as https://fixtures.invalid/.
+add_custom_target(notices_store ALL
+    COMMAND ${CMAKE_COMMAND} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/notices_store -DV1=$<TARGET_FILE:notices_fixture_v1> -DV2=$<TARGET_FILE:notices_fixture_v2>
+            -DTWO=$<TARGET_FILE:notices_fixture_two> -DPLAIN=$<TARGET_FILE:settings_ui_fixture>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/make_notices_store.cmake
+    DEPENDS notices_fixture_v1 notices_fixture_v2 notices_fixture_two settings_ui_fixture ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/make_notices_store.cmake
+    COMMENT "notices_store: the fixture plugin store for the notices drive scripts")
+
 # A FITTED MODULE for the new window's drive scripts (window gaps 3): the settings fixture copied under the file name of a catalogued plugin
 # (aprs-decoder-1.0.3) beside an installed.json naming it, in a folder of its own, so a script that says pluginsdir=fixture fits it and the user's real
 # plugins folder is never read. Nothing is built from the plugins repository and nothing is fetched.
@@ -64,6 +96,70 @@ add_custom_target(wg3_plugins ALL
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:programme_audio_fixture>" "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins/programme-audio-1.0.0${_wg3_tail}"
     DEPENDS settings_ui_fixture programme_audio_fixture
     COMMENT "wg3_plugins: the fixture plugins folder for the module-page drive")
+# THE TABLE DRIVE'S TWO DECODERS (lane E32; src/slint/tests/drive/patch-table.txt): the pager probe built twice (tests/fixtures/pager_probe_plugin.cpp, below), copied into the same folder under module names of their
+# own. Windows only: the script names the Windows file names, as the wg3 module does, and a platform without them skips it.
+if(WIN32)
+    add_custom_command(TARGET wg3_plugins POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:pager_probe_fixture_open>" "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins/line-open-probe-1.0.0-abi3-win-x64.dll"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:pager_probe_fixture_private>" "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins/pager-private-probe-1.0.0-abi3-win-x64.dll")
+endif()
+
+# THE STATUS STRIP'S FIXTURE PLUGINS (lane E36): one source (fixtures/strip_plugin.cpp) built five times - STRIP_VARIANT 1 RATE, 2 QUIET, 3 TALK, 4 TUNE, 5 PANEL - into the same
+# folder the module-page drive uses (wg3_plugins), under file names of their own (stripfix-<variant>-1.0.0-abi3-<os>-<arch>), so a script that says `pluginsdir=fixture plugins=stripfix-rate`
+# fits exactly that module. They are not in installed.json (an orphan module is what the strip's drive wants). Nothing is built from the plugins repository and nothing is fetched.
+if(WIN32)
+    set(_strip_suffix "-abi3-win-x64.dll")
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+    set(_strip_suffix "-abi3-linux-arm64.so")
+else()
+    set(_strip_suffix "-abi3-linux-x64.so")
+endif()
+set(_strip_copy_commands)
+foreach(_pair "1:rate" "2:quiet" "3:talk" "4:tune" "5:panel")
+    string(REPLACE ":" ";" _parts "${_pair}")
+    list(GET _parts 0 _vn)
+    list(GET _parts 1 _vname)
+    add_library(stripfix_${_vname} MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/strip_plugin.cpp")
+    target_include_directories(stripfix_${_vname} PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+    target_compile_definitions(stripfix_${_vname} PRIVATE STRIP_VARIANT=${_vn})
+    set_target_properties(stripfix_${_vname} PROPERTIES
+        PREFIX ""
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_strip/${_vname}/$<CONFIG>"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_strip/${_vname}/$<CONFIG>")
+    list(APPEND _strip_copy_commands
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:stripfix_${_vname}>" "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins/stripfix-${_vname}-1.0.0${_strip_suffix}")
+endforeach()
+add_custom_target(strip_plugins ALL
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins"
+    ${_strip_copy_commands}
+    DEPENDS stripfix_rate stripfix_quiet stripfix_talk stripfix_tune stripfix_panel
+    COMMENT "strip_plugins: the status strip's fixture modules beside the module-page drive's")
+
+# LANE E35: FIVE SMALL PLUGINS, ONE OF EACH KIND, for the drive scripts that say pluginsdir=land (a preset or START lands the person on the plugin's own page with
+# its latest lines beside it): tests/fixtures/land_probe_plugin.cpp built five times, LAND_VARIANT 1..5 (text decoder, raw-signal decoder, text decoder with a map,
+# text decoder with no preset, panel with nothing to start). They sit in a folder of their own, named as catalogue modules are (<id>-<version>-abi3-<os>-<arch>).
+if(WIN32)
+    set(_land_suffix "abi3-win-x64.dll")
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+    set(_land_suffix "abi3-linux-arm64.so")
+else()
+    set(_land_suffix "abi3-linux-x64.so")
+endif()
+set(_land_ids land-text land-iq land-map land-nopreset land-nostart)
+set(_land_copy_commands COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/land_plugins")
+set(_land_targets "")
+set(_land_n 0)
+foreach(_land_id ${_land_ids})
+    math(EXPR _land_n "${_land_n} + 1")
+    set(_land_target "land_probe_${_land_n}")
+    add_library(${_land_target} MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/land_probe_plugin.cpp")
+    target_include_directories(${_land_target} PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+    target_compile_definitions(${_land_target} PRIVATE LAND_VARIANT=${_land_n})
+    set_target_properties(${_land_target} PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_land/${_land_id}/$<CONFIG>" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_land/${_land_id}/$<CONFIG>")
+    list(APPEND _land_copy_commands COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${_land_target}>" "${CMAKE_CURRENT_BINARY_DIR}/land_plugins/${_land_id}-1.0.0-${_land_suffix}")
+    list(APPEND _land_targets ${_land_target})
+endforeach()
+add_custom_target(land_plugins ALL ${_land_copy_commands} DEPENDS ${_land_targets} COMMENT "land_plugins: the five plugins of lane E35's drive scripts")
 
 # THE FAULT PROBE (plugin containment P1, docs/engine-stage4.md 6.28): a REAL plugin module that misbehaves on demand - an access violation in
 # create / destroy / a poll, a C++ exception across the C boundary, a poll that does not return, a fault in DllMain or in the descriptor query -
@@ -275,6 +371,42 @@ set_target_properties(fax_picture_fixture PROPERTIES
     PREFIX ""
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_faxpicture/$<CONFIG>"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_faxpicture/$<CONFIG>")
+
+# THE "OPEN THIS PLUGIN" JOURNEYS (lane E34): one source built four times (fixtures/open_journey_plugin.cpp: a pager-shaped decoder with a map output and a switch of its own, an
+# aircraft decoder with a map output, a decoder with no map output, a text-only decoder) and, with the fax picture module above for a picture decoder, copied into a plugins folder of
+# their own (journey_plugins/, with its installed.json) that the new window's drive scripts fit with pluginsdir=journey. Nothing is fetched and the user's plugins are never read.
+set(_journey_outputs "")
+set(_journey_deps fax_picture_fixture)
+if(WIN32)
+    set(_journey_tag "abi3-win-x64.dll")
+    set(_journey_installed "installed.json")
+elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+    set(_journey_tag "abi3-linux-arm64.so")
+    set(_journey_installed "installed-linux-arm64.json")
+else()
+    set(_journey_tag "abi3-linux-x64.so")
+    set(_journey_installed "installed-linux-x64.json")
+endif()
+foreach(_variant pager plane nomap text)
+    string(TOUPPER "${_variant}" _variant_upper)
+    add_library(open_journey_${_variant}_fixture MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/open_journey_plugin.cpp")
+    target_include_directories(open_journey_${_variant}_fixture PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+    target_compile_definitions(open_journey_${_variant}_fixture PRIVATE OPEN_PROBE_${_variant_upper})
+    set_target_properties(open_journey_${_variant}_fixture PROPERTIES
+        PREFIX ""
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_openjourney/$<CONFIG>"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_openjourney/$<CONFIG>")
+    list(APPEND _journey_outputs
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:open_journey_${_variant}_fixture>" "${CMAKE_CURRENT_BINARY_DIR}/journey_plugins/${_variant}-probe-1.0.0-${_journey_tag}")
+    list(APPEND _journey_deps open_journey_${_variant}_fixture)
+endforeach()
+add_custom_target(journey_plugins ALL
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/journey_plugins"
+    ${_journey_outputs}
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:fax_picture_fixture>" "${CMAKE_CURRENT_BINARY_DIR}/journey_plugins/fax-probe-1.0.0-${_journey_tag}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_SOURCE_DIR}/src/slint/tests/drive/fixtures/journey-plugins/${_journey_installed}" "${CMAKE_CURRENT_BINARY_DIR}/journey_plugins/installed.json"
+    DEPENDS ${_journey_deps}
+    COMMENT "journey_plugins: the fixture plugins folder for the Open-this-plugin journeys")
 
 # A REAL PLUGIN MODULE THAT DECLARES THE WRONG ABI, for test_health_paths: the
 # plugin host loads it as any plugin and refuses it, which is the "abi" word of
@@ -788,6 +920,9 @@ foreach(src ${CASCADE_TESTS})
         # some forty engines built one after another, with real network waits: about a minute alone, past 120 s beside other builds (2026-11-30)
         set_tests_properties(${name} PROPERTIES TIMEOUT 300)
     endif()
+    if(name STREQUAL "test_engine_api_notices" OR name STREQUAL "test_engine_api_store_latest")
+        set_tests_properties(${name} PROPERTIES TIMEOUT 300)   # a dozen engines, real modules, store runs
+    endif()
     # Every MCP tool with every argument shape, in every transmit state, at the server's own rate of calls (lane E20, mcp_tx_sweep.hpp): paced, so long.
     if(name STREQUAL "test_engine_api_mcp_tx")
         set_tests_properties(${name} PROPERTIES TIMEOUT 300)
@@ -1058,6 +1193,72 @@ if(TARGET test_engine_api_settings_follow)
     target_compile_definitions(test_engine_api_settings_follow PRIVATE
         FIXTURE_FOLLOW_OLD="$<TARGET_FILE:settings_follow_fixture_old>"
         FIXTURE_FOLLOW_NEW="$<TARGET_FILE:settings_follow_fixture_new>")
+endif()
+# THE PAGER PROBE (lane E32, the patch's Table part): a decoder that says a line every tenth of a second, built twice - one with CASCADE_FLAG_PRIVATE_DATA, as the pager plugins have it, and one
+# without - so test_engine_api_patch_table can follow where a running patch's decoder text goes.
+foreach(_pp IN ITEMS private open)
+    add_library(pager_probe_fixture_${_pp} MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/pager_probe_plugin.cpp")
+    target_include_directories(pager_probe_fixture_${_pp} PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+    if(_pp STREQUAL "private")
+        target_compile_definitions(pager_probe_fixture_${_pp} PRIVATE PAGER_PROBE_PRIVATE)
+    endif()
+    set_target_properties(pager_probe_fixture_${_pp} PROPERTIES
+        PREFIX ""
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_pager/$<CONFIG>"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_pager/$<CONFIG>")
+endforeach()
+if(WIN32)
+    add_dependencies(wg3_plugins pager_probe_fixture_private pager_probe_fixture_open)
+endif()
+if(TARGET test_engine_api_patch_table)
+    add_dependencies(test_engine_api_patch_table pager_probe_fixture_private pager_probe_fixture_open)
+    target_compile_definitions(test_engine_api_patch_table PRIVATE
+        FIXTURE_PAGER_PRIVATE="$<TARGET_FILE:pager_probe_fixture_private>"
+        FIXTURE_PAGER_OPEN="$<TARGET_FILE:pager_probe_fixture_open>")
+endif()
+# THE PATCH-FOLLOW FIXTURE (0.99.118, lane E38): one I/Q decoder source built twice, as the old and the new file of one plugin, so test_engine_api_patch_follow can
+# update a plugin under a saved patch.
+foreach(_fv IN ITEMS Old New)
+    string(TOLOWER "${_fv}" _fvl)
+    add_library(patch_follow_fixture_${_fvl} MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/patch_follow_plugin.cpp")
+    target_include_directories(patch_follow_fixture_${_fvl} PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+    if(_fv STREQUAL "Old")
+        set(_fver "1.0.0")
+    else()
+        set(_fver "2.0.0")
+    endif()
+    target_compile_definitions(patch_follow_fixture_${_fvl} PRIVATE PATCH_FOLLOW_VERSION="${_fver}")
+    set_target_properties(patch_follow_fixture_${_fvl} PROPERTIES
+        PREFIX ""
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_patch_follow_${_fvl}/$<CONFIG>"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_patch_follow_${_fvl}/$<CONFIG>")
+endforeach()
+if(TARGET test_engine_api_patch_follow)
+    add_dependencies(test_engine_api_patch_follow patch_follow_fixture_old patch_follow_fixture_new)
+    target_compile_definitions(test_engine_api_patch_follow PRIVATE
+        FIXTURE_PATCH_FOLLOW_OLD="$<TARGET_FILE:patch_follow_fixture_old>"
+        FIXTURE_PATCH_FOLLOW_NEW="$<TARGET_FILE:patch_follow_fixture_new>")
+endif()
+if(TARGET test_engine_api_notices)
+    add_dependencies(test_engine_api_notices notices_fixture_v1 notices_fixture_v11 notices_fixture_v2 notices_fixture_two settings_ui_fixture settings_ui_fixture_0117)
+    target_compile_definitions(test_engine_api_notices PRIVATE
+        FIXTURE_NOTICES_V1="$<TARGET_FILE:notices_fixture_v1>"
+        FIXTURE_NOTICES_V11="$<TARGET_FILE:notices_fixture_v11>"
+        FIXTURE_NOTICES_V2="$<TARGET_FILE:notices_fixture_v2>"
+        FIXTURE_NOTICES_TWO="$<TARGET_FILE:notices_fixture_two>"
+        FIXTURE_PLAIN_NOW="$<TARGET_FILE:settings_ui_fixture>"
+        FIXTURE_PLAIN_0117="$<TARGET_FILE:settings_ui_fixture_0117>"
+        NOTICES_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
+endif()
+# THE NEWEST VERSION ON A PRESS (0.99.118, lane E33): the same fixture modules in the versions a catalogue moves through.
+if(TARGET test_engine_api_store_latest)
+    add_dependencies(test_engine_api_store_latest notices_fixture_v1 notices_fixture_v11 notices_fixture_v2 notices_fixture_two notices_fixture_two_v11)
+    target_compile_definitions(test_engine_api_store_latest PRIVATE
+        FIXTURE_NOTICES_V1="$<TARGET_FILE:notices_fixture_v1>"
+        FIXTURE_NOTICES_V11="$<TARGET_FILE:notices_fixture_v11>"
+        FIXTURE_NOTICES_V2="$<TARGET_FILE:notices_fixture_v2>"
+        FIXTURE_NOTICES_TWO="$<TARGET_FILE:notices_fixture_two>"
+        FIXTURE_NOTICES_TWO_V11="$<TARGET_FILE:notices_fixture_two_v11>")
 endif()
 # THE GROUP-9 FIXTURE (window port group 9, API 0.3 section 8.8): a third real module that is NOT a
 # decoder - an in-chain audio processor with two command keys and a descriptor of its own (a version,

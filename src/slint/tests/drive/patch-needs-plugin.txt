@@ -1,0 +1,8 @@
+#! frames=600 view=patch size=1500x900 patchdoc=patch-needs-plugin.patch config=patch-keeps-running.json logcontains=patch:_decoder_node_1_needs_the_plugin
+# patch-needs-plugin (lane E38): A DECODER COMPONENT WHOSE PLUGIN IS NOT FITTED SAYS WHICH PLUGIN IT NEEDS, BY NAME. The seeded patch is one decoder part that names a plugin FILE of an older
+# version ("pocsag-decoder-1.2.0-...dll", the file an update removes) and holds the catalogue id and name (the `pid` line); no plugin is fitted in this run. Before 0.99.118 the part said nothing
+# but the file name and "This patch cannot run." (lane P21's reproduction, row 10). Now the engine says so in its log (the header's logcontains), and the part's inspector names the plugin and
+# offers the store's own route to it (proved in tests/test_slint_host_patch: the scripted input cannot select a part that is already on the canvas). The part's own face says it too, in rust.
+10 state count.patchNodes == 1
++1 click "Fit"
++10 shot "patch-needs-plugin-1-fitted.png"

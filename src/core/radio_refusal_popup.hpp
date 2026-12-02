@@ -30,6 +30,14 @@ inline bool isPatchPartRefusal(const FoxCommandResult& r, int& part) {
     return true;
 }
 
+// The same answer when the patch is RUNNING and the window shows a running patch wherever the person is (lane E38): the engine says kHolderPatchRunning, and the person is asked.
+inline bool isPatchRunningRefusal(const FoxCommandResult& r, int& part) {
+    if ((r.op != FOXAPI_OP_SELECT_SOURCE && r.op != FOXAPI_OP_RADIO_ADD) || r.status != FOXAPI_BUSY || (r.flags & FOXAPI_RESULT_REFUSED) == 0u) { return false; }
+    if (static_cast<int>(r.applied[0]) != kHolderPatchRunning) { return false; }
+    part = static_cast<int>(r.applied[1]);
+    return true;
+}
+
 // The popup's words. The window supplies the radio's screen label (the row it clicked) and the Radio part's caption as the Patch page shows it (see partCaptionFor). TWO WHOLE-SENTENCE KEYS, never a
 // fragment glued in front of a sentence: with a label, "<label> is set as ..."; without one, the Source line's own sentence (a language may order the words as it must in each).
 struct Popup {
@@ -49,6 +57,21 @@ inline Popup popupFor(const std::string& radioLabel, const std::string& partCapt
     return p;
 }
 
+// THE QUESTION FOR A RUNNING PATCH (lane E38): one sentence, two keys. "Stop the patch" is the window's own STOP (the radio the patch lent goes back to the receiver by the engine's own
+// hand-back); "Keep it running" only puts the sheet away. Never decided without the person.
+inline Popup popupForRunning(const std::string& radioLabel, const std::string& partCaption) {
+    Popup p;
+    p.title = i18n::tr("Radio in use");
+    if (radioLabel.empty()) {
+        p.text = formatText(i18n::tr("The running patch is using this radio (the part \"%s\"). Stop the patch to use it here?"), partCaptionFor(partCaption).c_str());
+    } else {
+        p.text = formatText(i18n::tr("The running patch is using %s (the part \"%s\"). Stop the patch to use it here?"), radioLabel.c_str(), partCaptionFor(partCaption).c_str());
+    }
+    p.goLabel = i18n::tr("Stop the patch");
+    p.stayLabel = i18n::tr("Keep it running");
+    return p;
+}
+
 // THE POPUP'S STATE, one per window. A window tells it which tickets it submitted for a radio choice (noteSubmitted, with the label of the row it clicked) and hands it
 // every answer its own session polls (onAnswer). Only an answer to a ticket THIS window noted, that is a patch-part refusal, opens the popup: an answer to another
 // session's command never arrives here, and an answer to any ticket not noted (a script, a remote client) is not this person's click. One popup per refused click.
@@ -60,6 +83,7 @@ public:
         std::function<void()> hide;                      // put it away
         std::function<void()> openPatchPage;             // the window's own route to the Patch page
         std::function<std::string(int part)> partCaption;   // the caption the Patch page shows on that part (looked up by the part's node id in the window's own draft); empty when it cannot say
+        std::function<void()> stopPatch;                 // (lane E38) the window's own STOP of the running patch; a window that has none never gets the running-patch question
     };
     explicit RefusalPopup(Hooks hooks) : hooks_(std::move(hooks)) {}
 
@@ -75,9 +99,19 @@ public:
         const std::string label = it->second;
         asked_.erase(it);
         int part = 0;
+        if (isPatchRunningRefusal(r, part)) {
+            if (!hooks_.stopPatch || (hooks_.mayShow && !hooks_.mayShow())) { return true; }
+            open_ = true;
+            running_ = true;
+            part_ = part;
+            ++shown_;
+            if (hooks_.show) { hooks_.show(popupForRunning(label, hooks_.partCaption ? hooks_.partCaption(part) : std::string())); }
+            return true;
+        }
         if (!isPatchPartRefusal(r, part)) { return true; }
         if (hooks_.mayShow && !hooks_.mayShow()) { return true; }
         open_ = true;
+        running_ = false;
         part_ = part;
         ++shown_;
         if (hooks_.show) { hooks_.show(popupFor(label, hooks_.partCaption ? hooks_.partCaption(part) : std::string())); }
@@ -86,7 +120,12 @@ public:
     // The popup's two keys. "Open the Patch page" shows the page and closes the popup; "Close" only closes it. Neither changes the patch, the part or who holds the radio.
     void goToPatchPage() {
         if (!open_) { return; }
+        const bool stop = running_;
         close();
+        if (stop) {
+            if (hooks_.stopPatch) { hooks_.stopPatch(); }   // the running-patch question's first key: STOP (lane E38)
+            return;
+        }
         if (hooks_.openPatchPage) { hooks_.openPatchPage(); }
     }
     void dismiss() {
@@ -106,6 +145,7 @@ private:
     Hooks hooks_;
     std::map<std::uint64_t, std::string> asked_;
     bool open_ = false;
+    bool running_ = false;   // the open popup is the running-patch question
     int part_ = 0;
     int shown_ = 0;
 };

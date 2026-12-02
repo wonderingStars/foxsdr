@@ -695,7 +695,8 @@ std::uint64_t l1SettingsSeq(void* ctx) {
 void fillLevel1(HostCtx& c) {
     CascadeHostApi& t = c.api;
     t.apiLevel = CASCADE_HOST_API_LEVEL;
-    t.knownCapabilities = CASCADE_CAP_ALL_KNOWN;
+    // (CASCADE_CAP_NOTICES is added by the caller only where the window shows notices: PluginUi::setShowsNotices.)
+    t.knownCapabilities = CASCADE_CAP_ALL_KNOWN & ~static_cast<std::uint32_t>(CASCADE_CAP_NOTICES);
     t.hostName = "FoxSDR";
     t.hostVersion = cascade::versionString();
     t.get_state = &l1GetState;
@@ -751,8 +752,157 @@ std::size_t attachedHostBridgeCount() {
     return n;
 }
 
+void PluginUi::setShowsNotices(bool shows) {
+    showsNotices_ = shows;
+    // THE TABLES ALREADY HANDED OUT SAY IT TOO: a plugin reads knownCapabilities off the table it kept.
+    for (const std::unique_ptr<HostCtx>& c : ctxStore()) {
+        if (c == nullptr || c->self != this) { continue; }
+        if (shows) {
+            c->api.knownCapabilities |= CASCADE_CAP_NOTICES;
+        } else {
+            c->api.knownCapabilities &= ~static_cast<std::uint32_t>(CASCADE_CAP_NOTICES);
+        }
+    }
+}
+
+namespace {
+
+// WHAT A NOTICES TABLE IS HANDED (CascadeNoticeHost): the module's own settings by its declared name, the time and the version - and nothing else, because the
+// user has not answered yet. It lives for one call; no liveness gate is asked, because a sleeping or a stopped module has a record to read and write too.
+struct NoticeCtx {
+    PluginApiCore* core = nullptr;
+    const std::string* name = nullptr;
+};
+
+std::int32_t noticeSettingsGet(void* ctx, const char* key, char* buf, std::size_t cap) {
+    try {
+        const auto* c = static_cast<const NoticeCtx*>(ctx);
+        if (c == nullptr || (buf == nullptr && cap != 0)) { return CASCADE_API_BAD_ARGUMENT; }
+        std::string value;
+        const std::int32_t r = c->core->settingsUiGet(*c->name, key, value);
+        if (r != CASCADE_API_OK) { return r; }
+        if (cap > 0) {
+            std::size_t n = std::min(value.size(), cap - 1);
+            while (n > 0 && n < value.size() && (static_cast<unsigned char>(value[n]) & 0xC0u) == 0x80u) { --n; }   // (never half a character)
+            std::memcpy(buf, value.data(), n);
+            buf[n] = '\0';
+        }
+        return static_cast<std::int32_t>(value.size());
+    } catch (...) {
+        raiseHostFault();
+        return CASCADE_API_FAILED;
+    }
+}
+
+// The write advances the plugin's settings_seq, which is how an instance that is running hears of an answer.
+std::int32_t noticeSettingsSet(void* ctx, const char* key, const char* value) {
+    try {
+        const auto* c = static_cast<const NoticeCtx*>(ctx);
+        if (c == nullptr) { return CASCADE_API_BAD_ARGUMENT; }
+        return c->core->settingsUiSet(*c->name, key, value);
+    } catch (...) {
+        raiseHostFault();
+        return CASCADE_API_FAILED;
+    }
+}
+
+std::int64_t noticeUnixTimeMs(void*) {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+CascadeNoticeHost noticeHost(NoticeCtx& ctx) {
+    CascadeNoticeHost h{};
+    h.structSize = static_cast<std::uint32_t>(sizeof(CascadeNoticeHost));
+    h.ctx = &ctx;
+    h.settings_get = &noticeSettingsGet;
+    h.settings_set = &noticeSettingsSet;
+    h.unix_time_ms = &noticeUnixTimeMs;
+    h.hostVersion = cascade::versionString();
+    return h;
+}
+
+// A date as the contract has it, "YYYY-MM-DD", or nothing: what a module wrote is shown in the host's own sentence, so only a date gets there.
+std::string noticeDate(const char (&field)[CASCADE_NOTICE_DATE_CHARS]) {
+    for (std::size_t i = 0; i < 10; ++i) {
+        const char c = field[i];
+        const bool ok = (i == 4 || i == 7) ? c == '-' : (c >= '0' && c <= '9');
+        if (!ok) { return std::string(); }
+    }
+    return field[10] == '\0' ? std::string(field, 10) : std::string();
+}
+
+}  // namespace
+
+void PluginUi::askNotices() {
+    std::vector<HostNoticeModule> next;
+    next.reserve(noticeSources_.size());
+    for (const NoticeSource& src : noticeSources_) {
+        HostNoticeModule module;
+        module.file = src.key;
+        module.name = src.name;
+        NoticeCtx ctx{api_.get(), &src.name};
+        const CascadeNoticeHost host = noticeHost(ctx);
+        for (const PluginNoticeSpec& spec : src.specs) {
+            HostNotice n;
+            n.id = spec.id;
+            n.title = spec.title;
+            n.body = spec.body;
+            n.tickLabel = spec.tickLabel;
+            CascadeNoticeState st{};
+            st.structSize = static_cast<std::uint32_t>(sizeof(CascadeNoticeState));
+            if (calls::noticeState(src.slot, src.api, &host, spec.id.c_str(), &st) == CASCADE_API_OK && st.state <= CASCADE_NOTICE_DECLINED) {
+                n.state = static_cast<NoticeStateKind>(static_cast<int>(st.state));
+                if (n.state != NoticeStateKind::Unanswered) { n.date = noticeDate(st.date); }
+            }
+            module.notices.push_back(std::move(n));
+        }
+        next.push_back(std::move(module));
+    }
+    if (next != noticeModules_) {
+        noticeModules_ = std::move(next);
+        ++noticeRevision_;
+    }
+}
+
+const std::vector<HostNoticeModule>& PluginUi::noticeModules(std::int64_t nowMs) {
+    if (noticesStale_ || nowMs - noticesAskedMs_ >= kNoticeRefreshMs) {
+        noticesStale_ = false;
+        noticesAskedMs_ = nowMs;
+        askNotices();
+    }
+    return noticeModules_;
+}
+
+bool PluginUi::answerNotice(const std::string& file, const std::string& id, bool accept) {
+    for (const NoticeSource& src : noticeSources_) {
+        if (src.key != file) { continue; }
+        for (const PluginNoticeSpec& spec : src.specs) {
+            if (spec.id != id) { continue; }
+            NoticeCtx ctx{api_.get(), &src.name};
+            const CascadeNoticeHost host = noticeHost(ctx);
+            const std::int32_t r = calls::noticeAnswer(src.slot, src.api, &host, spec.id.c_str(),
+                                                       accept ? CASCADE_NOTICE_ANSWER_ACCEPT : CASCADE_NOTICE_ANSWER_WITHDRAW);
+            noticesStale_ = true;
+            return r == CASCADE_API_OK;
+        }
+    }
+    return false;
+}
+
 void PluginUi::rebuild(const std::vector<LoadedPlugin>& plugins) {
     destroyInstances();
+
+    // THE NOTICES OF EVERY LOADED MODULE, asleep and stopped ones too: they are read through the module's static table, so nothing is created for them.
+    for (const LoadedPlugin& lp : plugins) {
+        if (!lp.loaded) { continue; }
+        const std::string key = tuneKey(lp);
+        if (key.empty()) { continue; }
+        noticeFiles_.push_back(key);
+        if (lp.noticesApi == nullptr || lp.notices.empty()) { continue; }
+        noticeSources_.push_back(NoticeSource{lp.noticesApi, fault::slotFor(key), key, lp.name, lp.notices});
+    }
+    if (!noticeFiles_.empty()) { ++noticeRevision_; }
+    noticesStale_ = true;
 
     // WHICH PLUGINS THE LEVEL-1 API ANSWERS FOR, decided BEFORE any attach():
     // a plugin that reads its settings or the receiver from inside attach()
@@ -1036,6 +1186,7 @@ void PluginUi::buildPluginLocked(const LoadedPlugin& lp) {
                 owned->client = &api_->client(key, lp.name, lp.capabilities);
             }
             fillLevel1(*owned);
+            if (showsNotices_) { owned->api.knownCapabilities |= CASCADE_CAP_NOTICES; }
             bridge = owned.get();
             ctxStore().push_back(std::move(owned));
         }
@@ -1520,6 +1671,14 @@ void PluginUi::destroyInstances() {
     // brought the same plugin back would inherit a history recorded by a
     // different instance - possibly a different VERSION of the module.
     altTrails_.clear();
+    // The notices tables point into the modules as the instances do: gone with them (rebuild() reads them again).
+    noticeSources_.clear();
+    if (!noticeModules_.empty() || !noticeFiles_.empty()) {
+        noticeModules_.clear();
+        noticeFiles_.clear();
+        ++noticeRevision_;
+    }
+    noticesStale_ = true;
 }
 
 namespace {

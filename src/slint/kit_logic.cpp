@@ -164,6 +164,8 @@ void readKitLists(TableReader& t, KitLists& c, const ReadOptions& o) {
             r.fed = (it.flags & FOXAPI_ITEM_FED) != 0u;
             r.mutes = (it.flags & FOXAPI_ITEM_MUTES) != 0u;
             r.idle = it.detail;
+            r.wantRateHz = it.value[1] > 0.0 ? it.value[1] : 0.0;
+            r.idleKind = it.value[2] >= 0.0 && it.value[2] < 16.0 ? static_cast<int>(it.value[2]) : 0;
             break;
         }
     }
@@ -211,6 +213,13 @@ void readKitLists(TableReader& t, KitLists& c, const ReadOptions& o) {
                 break;
             }
         }
+    }
+
+    c.sampleRatesHz.clear();
+    const std::int32_t rates = size(FOXAPI_LIST_SAMPLE_RATES);
+    for (std::int32_t i = 0; i < rates; ++i) {
+        if (!get(FOXAPI_LIST_SAMPLE_RATES, i)) { break; }
+        if (it.value[0] > 0.0) { c.sampleRatesHz.push_back(it.value[0]); }
     }
 
     c.muteCauses.clear();
@@ -380,6 +389,31 @@ std::vector<RunningPlugin> runningPlugins(const std::vector<PluginRow>& rows) {
 bool anyPluginCanRun(const std::vector<PluginRow>& rows) {
     return std::any_of(rows.begin(), rows.end(), [](const PluginRow& r) { return r.loaded && cascade::core::pluginCapsHaveLifecycle(r.caps); });
 }
+
+OpenTarget openTargetOf(const PluginRow& r, bool notTheMap) {
+    if (!r.loaded || r.stopped) { return OpenTarget::Module; }
+    if ((r.caps & CASCADE_CAP_PANEL) != 0u) { return OpenTarget::Panel; }
+    if ((r.caps & CASCADE_CAP_INSTRUMENT) != 0u) { return OpenTarget::Instrument; }
+    if ((r.caps & CASCADE_CAP_IMAGE_DECODER) != 0u) { return OpenTarget::Image; }
+    if ((r.caps & CASCADE_CAP_TRACK_SOURCE) != 0u && !notTheMap) { return OpenTarget::Map; }
+    return OpenTarget::Module;
+}
+
+PluginActions pluginActionsOf(const PluginRow* row) {
+    PluginActions a;
+    if (row == nullptr) { return a; }
+    a.shown = true;
+    if (!row->loaded) {
+        a.state = cascade::i18n::tr("Fitted, but the program refused this file");
+        return a;
+    }
+    a.can_run = true;
+    a.offers_start = fittedOffersStart(*row);
+    // idle (nothing is using it: it starts by itself when its page opens) is said as idle; only a module the person stopped is "stopped"
+    a.state = row->stopped ? cascade::i18n::tr("Fitted, stopped") : row->asleep ? cascade::i18n::tr("Fitted, idle") : cascade::i18n::tr("Fitted, started");
+    return a;
+}
+
 
 std::string fittedStateSentence(const PluginRow& m, bool receiverRunning) {
     switch (fittedState(m, receiverRunning)) {

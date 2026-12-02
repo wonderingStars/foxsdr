@@ -109,6 +109,7 @@
 
 #include "core/app_commands.hpp"
 #include "kit_logic.hpp"
+#include "notices_logic.hpp"
 #include "signal_logic.hpp"
 
 namespace foxsdr::slintextend {
@@ -317,6 +318,7 @@ struct StorePluginPage {
     std::string key_reason;
     std::string progress;
     float progress_norm = 0.0f;
+    std::string module_file;   // lane E34: the fitted module this page is of ("" = not fitted); the window adds its state and keys from what it knows of that module
     std::string notice_heading, notice;    // "BEFORE YOU FIT IT" and the legal notice, verbatim, while the plugin is not fitted
     bool notice_shown = false;
     bool notice_tick = false;
@@ -393,9 +395,17 @@ struct StoreModel {
     std::string source_url;                // fact.store.url (the kit's catalogue box)
     bool have_catalogue = false;           // CATALOGUE is not empty
     bool read_this_session = false;        // fact.store.readThisSession: a list read THIS session (what the first open asks)
+    // What a press of Install / Update waits on after it asks for the catalogue again (0.99.118, notices_publish.cpp): how many reads have ENDED, whether the last
+    // one failed and why, and when the list in hand was read. Read in the rail tier, so they are there with the store page closed.
+    std::uint64_t read_seq = 0;            // fact.store.readSeq
+    bool refresh_failed = false;           // fact.store.refreshFailed
+    std::string source_error;              // fact.status.catalogError (LOCAL: it can carry the address; shown on this screen only)
+    std::int64_t read_time = 0;            // fact.store.cacheTime
+    int press_transfer_kind = 0;           // the transfer in flight: 0 none, 1 the catalogue, 2 a download (read with the store page closed too)
     bool picture_busy = false;             // a picture is queued or in flight: the one transfer slot is held
     int busy_kind = 0;                     // 1 the catalogue, 2 a download
     std::vector<std::string> ids;          // every catalogue key listed
+    std::vector<foxsdr::slintnotices::PlanRow> notice_rows;   // for the notices sheet: each entry's notice and what Get Everything / Update All would fetch
     std::vector<std::string> site_urls;    // the sites as configured
     std::uint64_t catalogue_hash = 0;      // what the catalogue is (the consents' edge)
     bool hash_valid = false;
@@ -456,6 +466,7 @@ enum class InstallKind { NotInstalled, Installed, UpdateAvailable, NewerInstalle
 struct StoreEntry {                         // PluginStoreModel's StoreModule + ModulePlate, the parts the page uses
     std::string id, name, version, maker, licence, blurb, summary, homepage, legal_notice, origin_note, file_name;
     std::string category, whats_new, published, sha256, platforms, floor_version;
+    std::string host_module;   // lane E34: the module file the host holds for it when it is fitted ("" otherwise): what the page's Open and Start / Stop act on
     // COMPANION APPLICATIONS SHELF (core/companion_programs.hpp): what the engine's facts say about a companion row; `companion` is false for every other entry
     bool companion = false;
     std::string companion_upstream, companion_licence, companion_why, companion_source, companion_hide, companion_program, companion_state;   // state: unavailable | package | download | installed | changed

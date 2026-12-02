@@ -267,7 +267,8 @@ extern "C" {
 #define CASCADE_CAP_IMAGE_INPUT 0x00008000u /* optional input for a plugin's primary image */
 #define CASCADE_CAP_TRACK_PHOTO 0x00010000u /* a target's photo, on the track-info handle */
 #define CASCADE_CAP_SETTING_CHOICES 0x00020000u /* named options for settings-form fields (wiring lane C, 0.99.109) - see "Named choices" below the settings form */
-#define CASCADE_CAP_ALL_KNOWN 0x0003FFFFu /* OR of every bit THIS host knows */
+#define CASCADE_CAP_NOTICES 0x00040000u /* notices the HOST shows and passes the user's answer back for (0.99.118) - see "Notices" below the named choices */
+#define CASCADE_CAP_ALL_KNOWN 0x0007FFFFu /* OR of every bit THIS host knows */
 
 /*
  * A FLAG, NOT A CAPABILITY: CASCADE_FLAG_PRIVATE_DATA (bit 31, host 0.99.109; engine wiring W2).
@@ -1880,7 +1881,9 @@ typedef struct CascadeHostApi {
 
     /* CASCADE_HOST_API_LEVEL of the host that filled this table. */
     uint32_t apiLevel;
-    /* The host's CASCADE_CAP_ALL_KNOWN: capability bits it will use. */
+    /* The host's CASCADE_CAP_ALL_KNOWN: capability bits it will use. The one exception is CASCADE_CAP_NOTICES (0.99.118): that bit is
+     * set only by a window that actually shows a plugin's notices, so a plugin that wants its notice shown by the host tests it, and
+     * otherwise keeps showing its own notice in its page (see "DOES THIS HOST SHOW NOTICES?" below). */
     uint32_t knownCapabilities;
     /* "FoxSDR" and its version ("0.99.31"). Static, NUL-terminated. For
      * diagnostics and messages - never branch on them; branch on
@@ -2257,6 +2260,100 @@ typedef struct CascadeSettingChoicesApi {
     /* `count` entries, static storage, non-NULL, valid for as long as the module is loaded. */
     const CascadeSettingChoice *choices;
 } CascadeSettingChoicesApi;
+
+/*
+ * ==========================================================================
+ * NOTICES (CASCADE_CAP_NOTICES, 0.99.118) - something the user must read, and may accept, before a feature is switched on.
+ * ==========================================================================
+ *
+ * Until this bit a plugin that needed such an answer (a pager decoder before it shows positions) had to draw the notice inside its own page, where a user who
+ * had just updated it did not know to look. A plugin now DECLARES its notices; the host shows each one that is waiting for an answer as soon as the plugin has
+ * been installed or updated from the plugin store, and lists all of them afterwards under "Notices" on the plugin's page, where each can be accepted later or
+ * withdrawn.
+ *
+ * THE PLUGIN KEEPS ITS OWN CONSENT. The host stores nothing about a notice: it asks get_state() what the plugin's record says and it passes the user's answer to
+ * answer(), which records it as the plugin sees fit (for example, in its own settings: a fingerprint of the words, the date and the host's version). A plugin whose
+ * words change reports UNANSWERED again and is asked again. NOTHING IS ACCEPTED FOR THE USER: the host never calls answer() with ACCEPT except when the user has
+ * ticked that notice's own box, and "Not now" calls nothing.
+ *
+ * NOTHING HERE LEAVES THE PC. The host shows notices in its own windows on this computer only; a remote session (the web page, a control program) can neither see
+ * nor answer one, and no report, log line or web page carries a notice's id, words, state or date.
+ *
+ * MODULE-LEVEL FUNCTIONS, NO INSTANCE. Like the preset and settings tables, this describes the PLUGIN, not a running copy of it: get_state() and answer() may be
+ * called when nothing has been created and attach() has never run - the plugin may be asleep or stopped. So they must work from the module's own static state and
+ * the CascadeNoticeHost they are handed, and MUST NOT start a thread, open a device or a socket, or do any radio or network work: the user has not answered yet.
+ * They are called on the thread that creates and polls the plugin's panel, never on the thread that decodes; a plugin whose decoding thread reads the consent must
+ * make that read safe itself. Return promptly.
+ *
+ * A RUNNING PLUGIN HEARS OF AN ANSWER the way it hears of an edited setting: a settings value the host writes on its behalf through the CascadeNoticeHost advances
+ * CascadeHostApi::settings_seq.
+ *
+ * DOES THIS HOST SHOW NOTICES? In attach(), test (host->knownCapabilities & CASCADE_CAP_NOTICES) after CASCADE_HOST_COVERS(host, knownCapabilities). The bit is set
+ * only by a host that shows them: an older FoxSDR, a headless engine and the Legacy window leave it clear, and there the plugin must go on showing its notice inside
+ * its own page, as before. (An older host ignores this capability altogether, so declaring it costs nothing there.)
+ */
+#define CASCADE_MAX_NOTICES 8u             /* per plugin */
+#define CASCADE_NOTICE_ID_CHARS 32         /* an id is 1..31 bytes of [A-Za-z0-9._-] */
+#define CASCADE_NOTICE_TITLE_BYTES 128u    /* a title, with its terminator */
+#define CASCADE_NOTICE_TICK_BYTES 256u     /* the tick's sentence, with its terminator */
+#define CASCADE_NOTICE_BODY_BYTES 8192u    /* the notice's words, with the terminator */
+#define CASCADE_NOTICE_DATE_CHARS 16       /* "YYYY-MM-DD" and its terminator */
+
+/* CascadeNoticeState::state. */
+#define CASCADE_NOTICE_UNANSWERED 0u /* waiting: the host shows it at install and update time */
+#define CASCADE_NOTICE_ACCEPTED 1u
+#define CASCADE_NOTICE_DECLINED 2u   /* answered no, or withdrawn - the plugin's own choice of words for it; not shown again at update */
+
+/* CascadeNoticesApi::answer. */
+#define CASCADE_NOTICE_ANSWER_ACCEPT 1u   /* the user ticked this notice's box */
+#define CASCADE_NOTICE_ANSWER_WITHDRAW 2u /* the user took the acceptance back */
+
+/*
+ * What get_state() and answer() may ask of the host: this plugin's own settings, the time and the host's version - nothing that can move the receiver, make a
+ * sound or reach the network. It is NOT CascadeHostApi and it is valid only for the length of the call: do not keep the pointer. The functions have the contract
+ * of the CascadeHostApi members of the same name (settings_set with NULL deletes the key).
+ */
+typedef struct CascadeNoticeHost {
+    uint32_t structSize; /* sizeof(CascadeNoticeHost) as the HOST compiled it */
+    void *ctx;           /* pass it back unchanged */
+    int32_t (*settings_get)(void *ctx, const char *key, char *buf, size_t cap);
+    int32_t (*settings_set)(void *ctx, const char *key, const char *value);
+    int64_t (*unix_time_ms)(void *ctx);
+    const char *hostVersion; /* "0.99.118" */
+} CascadeNoticeHost;
+
+/* One notice. The strings are static, UTF-8 and valid for as long as the module is loaded; they are shown as they are, never translated. */
+typedef struct CascadeNoticeSpec {
+    /* sizeof(CascadeNoticeSpec) as the PLUGIN compiled it. An entry of another size is skipped. */
+    uint32_t structSize;
+    /* Stable across versions: the host passes it to get_state() and answer(). 1..31 bytes of [A-Za-z0-9._-], unique within the plugin. */
+    char id[CASCADE_NOTICE_ID_CHARS];
+    const char *title;     /* one line, under CASCADE_NOTICE_TITLE_BYTES */
+    const char *body;      /* plain text; '\n' separates paragraphs; under CASCADE_NOTICE_BODY_BYTES */
+    const char *tickLabel; /* the words beside the tick box, e.g. "I understand and accept this."; one line, under CASCADE_NOTICE_TICK_BYTES */
+} CascadeNoticeSpec;
+
+typedef struct CascadeNoticeState {
+    uint32_t structSize; /* set by the HOST to sizeof(CascadeNoticeState) as it compiled it */
+    uint32_t state;      /* CASCADE_NOTICE_UNANSWERED / _ACCEPTED / _DECLINED */
+    /* The day of the answer, "YYYY-MM-DD", NUL-terminated; "" when unanswered or not kept. */
+    char date[CASCADE_NOTICE_DATE_CHARS];
+} CascadeNoticeState;
+
+typedef struct CascadeNoticesApi {
+    /* sizeof(CascadeNoticesApi) as the PLUGIN compiled it. Checked. */
+    uint32_t structSize;
+    /* Number of entries at `notices`, 1..CASCADE_MAX_NOTICES. */
+    uint32_t count;
+    /* `count` entries, static storage, non-NULL. */
+    const CascadeNoticeSpec *notices;
+    /* What the plugin's own record says about notice `id`. CASCADE_API_OK with *out filled; any other code means "cannot tell now" (a refused settings read, for
+     * one), and the host then neither asks about the notice nor offers a tick for it until a later call answers. NEVER report an acceptance you cannot read. */
+    int32_t (*get_state)(const CascadeNoticeHost *host, const char *id, CascadeNoticeState *out);
+    /* The user's answer, CASCADE_NOTICE_ANSWER_*. Record it and answer CASCADE_API_OK, or a negative CASCADE_API_* code when it could not be recorded - the host
+     * then shows the notice as it was. An answer that cannot be kept must not be taken. */
+    int32_t (*answer)(const CascadeNoticeHost *host, const char *id, uint32_t answer);
+} CascadeNoticesApi;
 
 /*
  * ==========================================================================
@@ -2883,6 +2980,11 @@ static inline const CascadeTrackPhotoApi *cascade_plugin_track_photo(
 static inline const CascadeSettingChoicesApi *cascade_plugin_setting_choices(
     const CascadePluginDesc *desc) {
     return (const CascadeSettingChoicesApi *)cascade_plugin_capability(desc, CASCADE_CAP_SETTING_CHOICES);
+}
+
+static inline const CascadeNoticesApi *cascade_plugin_notices(
+    const CascadePluginDesc *desc) {
+    return (const CascadeNoticesApi *)cascade_plugin_capability(desc, CASCADE_CAP_NOTICES);
 }
 
 static inline const CascadePresetApi *cascade_plugin_preset(

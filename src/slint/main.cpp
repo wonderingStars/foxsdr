@@ -75,6 +75,8 @@
 #include "engine/process_boot.hpp"
 #include "engine/window_service_options.hpp"
 #include "extend_publish.hpp"
+#include "notices_publish.hpp"   // plugins' notices: the sheet at Install / Update and the Notices headings
+#include "core/store_fixtures.hpp"   // a bounded run's plugin store served from a folder
 #include "first_sound_host.hpp"
 #include "host_duties.hpp"
 #include "host_logic.hpp"
@@ -317,6 +319,13 @@ int main(int argc, char** argv) {
     // THE PLUGIN KIT'S PORT, attached on this thread after the restore and BEFORE the start (src/main.cpp: the engine replays its current
     // directive to a late attach, and a control thread already running would race it). Without the extension the kit stands on a null port
     // and the window has no plugin windows, as the ImGui window has none then.
+    // A DRIVE SCRIPT'S PLUGIN STORE (core/store_fixtures.hpp), a bounded run only: FOXSDR_STORE_FIXTURES=<folder> serves https://fixtures.invalid/ from the folder
+    // and fails every other address, before the engine starts and can ask for anything. A real session never reads the variable.
+    bool fixtureStore = false;
+    if (const char* e = std::getenv("FOXSDR_STORE_FIXTURES"); e != nullptr && e[0] != '\0' && bounded.bounded()) {
+        fixtureStore = cascade::core::serveStoreFixtures(e);
+        std::fprintf(stderr, "foxsdr-slint: the plugin store %s\n", fixtureStore ? "is served from a fixture folder; every other address fails" : "fixture folder is not there");
+    }
     foxsdr::slintkit::PluginKit kit({api, handle, session, configPath});
     const bool kitAttached = kit.attach();
     if (!kitAttached) { std::fprintf(stderr, "foxsdr-slint: no plugin UI extension - no plugin windows in this session\n"); }
@@ -477,6 +486,12 @@ int main(int argc, char** argv) {
     // THE SIGNAL BANK'S BODIES (signal_publish.hpp): the Source, Radio, Audio filters, Sinks, Transmit, Recorder and Frequency correction models, the Radio-setup
     // page and the import dialog, published from signal_logic's reads once a tick (after the kit's) and wired to the engine's ops.
     foxsdr::slintsignal::SignalPublisher signalBank(*ui, kit, api, session);
+    // E39: the folded advisory is remembered in the interface half (sourceAdvisoryFolded)
+    signalBank.setAdvisoryFoldStore([&duties] { return duties.interfaceHalf().sourceAdvisoryFolded; },
+                                    [&duties](const std::string& sig) {
+                                        cascade::core::AppConfig half = duties.interfaceHalf();
+                                        if (half.sourceAdvisoryFolded != sig) { half.sourceAdvisoryFolded = sig; (void)duties.saveInterfaceHalf(half); }
+                                    });
     if (std::getenv("FOXSDR_SLINT_SDRPLAY_TEST") != nullptr && bounded.bounded()) {   // slint-gaps.md item 9: the key is shown as if the driver had trouble, and a stand-in takes the place of the elevated restart (nothing is ever asked of Windows)
         signalBank.forceSdrPlayKeyForTest("SDRplayAPIService");
         signalBank.setSdrPlayLauncherForTest(nullptr);
@@ -813,6 +828,16 @@ int main(int argc, char** argv) {
     // FOXSDR_SLINT_STORE_PAGE=<catalogue id> opens the page on that plugin once the catalogue lists it (the page only: nothing is asked of the network).
     foxsdr::slintextend::ExtendPublisher extendBank(*ui, kit, publisher, api, session, bounded.bounded());
     extendBank.wire();
+    // PLUGINS' NOTICES (docs/PLUGIN-API.md "Notices"): one sheet when Install or Update is pressed, a "Notices" heading on each plugin's page, and the search
+    // box's rows. The store's presses and a retired module's UPDATE go past it; it reads and answers through the kit's local port.
+    foxsdr::slintnotices::NoticesPublisher notices(*ui, kit);
+    notices.wire();
+    notices.setPlanSource([&extendBank] { return extendBank.noticePlan(); });
+    // THE NEWEST VERSION ON A PRESS: a press asks for the catalogue again first, and its sheet is built from what that read made.
+    notices.setListSource([&extendBank] { return extendBank.listState(); }, [&extendBank] { return extendBank.askForCatalogue(); });
+    extendBank.setNotices(&notices);
+    publisher.setNotices(&notices);
+    if (fixtureStore) { extendBank.allowFixtureStore(); }
     if (storePageEnv != nullptr && storePageEnv[0] != '\0') { extendBank.openStorePageForCapture(storePageEnv); }
     if (const char* e = std::getenv("FOXSDR_SLINT_STORE_LOCAL"); e != nullptr && e[0] != '\0') { extendBank.useLocalCatalogueForCapture(e); }
     // FOXSDR_SLINT_EXTEND_PROBE=<file>;<file>... also runs each file through the store's picture decode (the worker, its words and the strip's mapping)
@@ -1574,7 +1599,8 @@ int main(int argc, char** argv) {
          },
          [&] { if (handoverSheet.released(foxsdr::slinthost::HandoverSheet::Who::Refusal)) { ui->global<Handover>().set_open(false); } },
          [&] { ui->set_view_index(1); patchBank.setViewShown(true); },   // the PATCH tab's own route (view_selected)
-         [&](int part) { return patchBank.partCaption(part); }});        // the caption the Patch page shows on that part
+         [&](int part) { return patchBank.partCaption(part); },          // the caption the Patch page shows on that part
+         [&] { patchBank.stopPatch(); }});                                // lane E38: the running-patch question's "Stop the patch"
     signalBank.setChoiceNoted([&](std::uint64_t ticket, const std::string& label) { refusalPopup.noteSubmitted(ticket, label); });
     handoverSheet.setUsers({[&] { radioMoveHost.confirm(); }, [&] { radioMoveHost.cancel(); },
                             [&] { handoverHost.confirm(); }, [&] { handoverHost.cancel(); },
@@ -2724,7 +2750,12 @@ int main(int argc, char** argv) {
             removeConfirm = 0;
         });
         wm.on_remove_cancelled([&] { removeConfirm = 0; });
-        ui->on_status_clicked([&](int i) { if (i >= 0 && i < static_cast<int>(chipRadios.size())) { selectRadio(chipRadios[static_cast<std::size_t>(i)]); } });
+        ui->on_status_clicked([&](int i) {
+            if (i < 0 || i >= static_cast<int>(chipRadios.size())) { return; }
+            if (chipRadios[static_cast<std::size_t>(i)] < 0) { ui->set_view_index(1); patchBank.setViewShown(true); return; }   // the PATCH RUNNING chip: the patch page, by the PATCH tab's own route
+            selectRadio(chipRadios[static_cast<std::size_t>(i)]);
+        });
+        ui->on_patch_stop_clicked([&] { patchBank.stopPatch(); });
     }
     // ---- STAGE S5: Link tuning, Start together and the saved layout (docs/multi-radio-records/screen-s5.md) ----
     {
@@ -2815,6 +2846,17 @@ int main(int argc, char** argv) {
         for (int m = 0; m < 8; ++m) { add("MODE", std::string("Mode ") + modeName(demodOfIndex(m)), "demodulation", [=] { setMode(demodOfIndex(m)); }); }
         for (const auto& bm : lists.bookmarks) { const auto id = bm.id; add("BOOKMARK", bm.name, fmtMHz(bm.hz), [=] { FoxCommand c = op(FOXAPI_OP_BOOKMARK_TUNE); c.ival[0] = static_cast<int64_t>(id); submit(c); }); }
         for (const auto& pl : lists.pluginNames) { add("PLUGIN", pl, "fitted module", [=, &bankIndex, &publisher] { bankIndex = 1; ui->set_bank_index(1); publisher.pickModule(pl); }); }   // the DECODE bank beside it, and the module shown (lane E29)
+        // PLUGINS' NOTICES (0.99.118): each one is found by the word "notice" and by its title, and opens its plugin's page, where the Notices heading is. Only
+        // for typed text: the box's first list is not the place for them.
+        if (!q.empty()) {
+            for (const foxsdr::slintnotices::SearchRow& r : notices.searchRows()) {
+                add("NOTICE", r.title, r.detail, [&publisher, &bankIndex, &ui, file = r.file] {
+                    bankIndex = 1;
+                    ui->set_bank_index(1);
+                    (void)publisher.openModulePage(file);
+                });
+            }
+        }
         const char* settings[] = {"Display", "Key bindings", "Updates", "Language", "Diagnostics", "Usage reporting", "Serial ports"};
         // the contract's logical rows of bank 4, in the order of `settings`: Display 0, Key bindings 5, Updates 3, Language 1, Diagnostics 6, Usage reporting 7, Serial ports 4
         static const int kRowOf[7] = {0, 5, 3, 1, 6, 7, 4};
@@ -3763,6 +3805,18 @@ int main(int argc, char** argv) {
         std::string cardSig;
         // STAGE S4: with several radios the bar starts with one chip per open radio (a click selects it); today's chips follow
         chipRadios.clear();
+        // A RUNNING PATCH IS VISIBLE WHEREVER THE PERSON IS (lane E38): the engine keeps a running patch when another page is shown, so the bar's first chip says it is running, on which radios,
+        // and a click opens the patch page; the bar's Stop key stops it.
+        const bool patchAway = patchBank.patchRunning() && ui->get_view_index() != 1;
+        ui->set_patch_stop_shown(patchAway);
+        if (patchAway) {
+            std::string who;
+            for (const std::string& l : patchBank.runningRadioLabels()) { who += (who.empty() ? "" : ", ") + l; }
+            chipRadios.push_back(-1);
+            cardSig += "patch|" + who + ";";
+            cards.push_back({ss(cascade::i18n::tr("PATCH RUNNING")), ss(who), ss(cascade::i18n::tr("Click to open the patch page.")), ChipTone::Good, LampState::Green, true,
+                             std::make_shared<slint::VectorModel<slint::SharedString>>(std::vector<slint::SharedString>{})});
+        }
         if (workspace.radioCount() > 1) {
             // With more than four radios, or in a window narrower than 1500 px, the chip is the radio's tag and its lamp only (the status bar has no room for the state words beside today's chips and its two
             // keys); the state word and the figures are its detail lines, which a click on a chip opens
@@ -3903,6 +3957,7 @@ int main(int argc, char** argv) {
         // VEHICLE MODE: after the kit (its targets are this tick's). --vehicle is the "start with Windows" start: asked for once the window is up and ticking.
         if (boot.vehicle && tickNo == 3) { vehicle.request(true); }
         vehicle.tick(state, monoSeconds());
+        notices.tick(static_cast<std::int64_t>(nowMs()));   // after the kit's directive: the modules a transfer brought are in place
         extendBank.publish(state);   // before the kit's pages: the store page of kind 9 is built from the model this hands over
         for (const FoxCommandResult& r2 : kit.takeUnclaimedResults()) { refusalPopup.onAnswer(r2); patchBank.onAnswer(r2); transmitBank.onAnswer(r2); deckOnAnswer(r2); if (laneLp) { laneLp->onAnswer(r2); } if (laneMp) { laneMp->onAnswer(r2); } if (laneS1p) { laneS1p->onAnswer(r2); } if (laneS2p) { laneS2p->onAnswer(r2); } if (s4p) { s4p->onAnswer(r2); } if (s5p) { s5p->onAnswer(r2); } if (laneS3p) { laneS3p->onAnswer(r2); } }   // an answer the kit's own poll took first: the draft waits for it
         patchBank.publish(state);    // before the kit's pages too: the Patch presets page of kind 10 is built from the model this hands over
@@ -4352,6 +4407,14 @@ int main(int argc, char** argv) {
             }
             return "no Plugin store row in the DECODE bank";
         }
+        if (name.rfind("notices.", 0) == 0) {   // the notices sheet and a page's Notices heading (0.99.118)
+            if (!notices.stateOf(name, out)) { return "notices.<open|step|sheet|heading.<file or catalogue key>>, not " + name; }
+            return std::string();
+        }
+        if (name == "plugins.folder") {   // what is in the run's plugin folder, by file name: how a script proves that Cancel installed nothing
+            out = cascade::core::pluginFolderFiles();
+            return std::string();
+        }
         if (name.rfind("store.", 0) == 0) {   // window gaps 3: the store page's strip, facts and notice, a fitted module's body, the DECODE row's chip, the clean-up foot
             if (!extendBank.stateOf(name.substr(6), out)) { return "store.<pictureIndex|frames|reach|facts|notice|noticeTick|keyEnabled|whatItDoes|chip|chipLit|cleanupLabel|cleanupOpen|cleanupReport|module.<key>.<frames|index|details|whatItDoes|facts|catalogued>>, not " + name; }
             return std::string();
@@ -4457,8 +4520,12 @@ int main(int argc, char** argv) {
             else if (what == "pictures") { n = kit.images().size(); }
             else if (what == "lines") { n = kit.decoderLines().size(); }
             else if (what == "mapPages") { n = kit.mapPages().size(); }
+            else if (what == "stripText") { out = publisher.stripTextsLine(); return std::string(); }
+            else if (what == "strip") { out = publisher.stripsLine(); return std::string(); }   // lane E36: the status strips of the open plugin pages
+            else if (what == "paths") { n = kit.paths().size(); }   // E39: the trails (paths) the plugins hold: a map shows a trail for each target that has one
+            else if (what == "tuneops") { n = kit.tuneOps(); }   // lane E35: the kit's ops that start, stop or retune (showing a page must add none)
             else if (what == "tilesNote") { out = publisher.tilesNoteLine(); return std::string(); }   // user bug B: the note over a map page while its tiles are missing ("" none); the `kit.` names were a closed list, so the line below never answered
-            else { return "kit.plugins|tracks|panels|instruments|pictures|lines|mapPages|tilesNote, not " + name; }
+            else { return "kit.plugins|tracks|panels|instruments|pictures|lines|mapPages|tuneops|tilesNote|strip|stripText, not " + name; }
             out = std::to_string(n);
             return std::string();
         }
@@ -4692,6 +4759,10 @@ int main(int argc, char** argv) {
         if (name == "bank") { out = std::to_string(ui->get_bank_index()); return std::string(); }
         if (name == "view") { out = std::to_string(ui->get_view_index()); return std::string(); }
         if (name == "pages") { out = publisher.pagesLine(); return std::string(); }
+        if (name == "front") { out = publisher.frontLine(); return std::string(); }               // lane E35: what is in front
+        if (name == "strip") { out = publisher.stripLine(); return std::string(); }               // lane E35: the front page's strip of its plugin's lines
+        if (name == "mapnote") { out = publisher.mapNoteLine(); return std::string(); }             // lane E35: the DECODE bank's sentence about why it has no map
+        if (name == "outputfilter") { out = publisher.outputFilterLine(); return std::string(); }   // lane E35: the plugin the Decoder output is filtered to
         if (name == "tick") { out = std::to_string(bounded.ticks() + 1); return std::string(); }
         return "no state named " + name;
     };

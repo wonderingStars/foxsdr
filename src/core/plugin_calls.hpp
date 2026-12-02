@@ -157,6 +157,21 @@ inline void forgetPhoto(Slot* s, const CascadeTrackPhotoApi* api, void* handle, 
     (void)fault::call(s, Entry::ReleaseInfo, [&] { api->forget_photo(handle, id); });
 }
 
+// ---- the notices (0.99.118) --------------------------------------------------------------------------------------------------------
+// A notices table's two calls. A fault or a plugin switched off answers CASCADE_API_FAILED: the notice is then "cannot tell", never an answer.
+
+inline std::int32_t noticeState(Slot* s, const CascadeNoticesApi* api, const CascadeNoticeHost* host, const char* id, CascadeNoticeState* out) noexcept {
+    std::int32_t r = CASCADE_API_FAILED;
+    const Outcome o = fault::call(s, Entry::Notice, [&] { r = api->get_state(host, id, out); });
+    return o == Outcome::Ran ? r : CASCADE_API_FAILED;
+}
+
+inline std::int32_t noticeAnswer(Slot* s, const CascadeNoticesApi* api, const CascadeNoticeHost* host, const char* id, std::uint32_t answer) noexcept {
+    std::int32_t r = CASCADE_API_FAILED;
+    const Outcome o = fault::call(s, Entry::Notice, [&] { r = api->answer(host, id, answer); });
+    return o == Outcome::Ran ? r : CASCADE_API_FAILED;
+}
+
 // ---- the small ones ----------------------------------------------------------------------------------------------------------------
 
 inline void attach(Slot* s, const CascadeHostClientApi* api, const CascadeHostApi* host) noexcept {

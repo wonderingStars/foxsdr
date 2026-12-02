@@ -4239,6 +4239,11 @@ void Engine::rescanPlugins() {
     // THE REPORT CONTEXT LISTS THE LOADED PLUGINS, and this function changes them on every path out of it - including the early return
     // below, taken after every plugin has been unloaded - so the block is rendered on the way out rather than at one of the exits (0.99.62).
     DiagContextOnExit refreshOnExit{*this};
+    // What the window's notices read of the installed modules follows the install records, on every way out too (0.99.118).
+    struct NoticeFactsOnExit {
+        Engine& engine;
+        ~NoticeFactsOnExit() { engine.publishNoticeFacts(); }
+    } noticeFactsOnExit{*this};
 
     // The plugin windows the user has OPEN ride through the rescan: their
     // identities are the plugin's name and its window's title, so a plugin
@@ -4812,6 +4817,23 @@ void Engine::pumpAddAll() {
         const cascade::core::PluginCatalogEntry& e = catalog_[static_cast<std::size_t>(idx)];
         addAllRun_.currentName = e.name;
 
+        // A DOWNLOAD THAT FAILED WITH A 404 OR A CHECKSUM THAT DID NOT MATCH was tried again after a fresh read (armRetry). If that read still names the very
+        // same build, trying it again would only fail the same way: it is the failure, with the words the download gave.
+        const auto rf = retryFacts_.find(id);
+        if (rf != retryFacts_.end()) {
+            const cascade::core::PluginPlatform* np = e.thisPlatform();
+            const bool sameBuild = np != nullptr && np->url == rf->second.url && np->sha256 == rf->second.sha;
+            const std::string origError = rf->second.error;
+            retryFacts_.erase(rf);
+            if (sameBuild) {
+                ++addAllRun_.failed;
+                addAllRun_.failures.emplace_back(e.name, origError);
+                noticeRun_.push_back({id, std::string()});   // (the failed transfer is still this run's arrival, with no file)
+                cascade::core::diagLogf("plugin store: add all - %s FAILED: %s", e.name.c_str(), origError.c_str());
+                continue;
+            }
+        }
+
         if (wantUpdate) {
             const std::vector<cascade::core::PluginUpdate> plans = plannedPluginUpdates();
             bool started = false;
@@ -5174,6 +5196,7 @@ void Engine::rebuildPatchCatalogue() {
             info.feed = cascade::core::patch::PortType::Audio;
             info.requiredRateHz = static_cast<double>(p.decoder->requiredRateHz);
             info.tracks = p.trackSource != nullptr;   // it can put targets on a map
+            info.privateData = (p.capabilities & CASCADE_FLAG_PRIVATE_DATA) != 0u;   // its lines and its face are marked
             patchCatalogue_.push_back(info);
             cascade::core::patch::PluginApis a;
             a.audio = p.decoder;
@@ -5186,6 +5209,7 @@ void Engine::rebuildPatchCatalogue() {
             info.feed = cascade::core::patch::PortType::Iq;
             info.requiredRateHz = p.iqDecoder->requiredRateHz;
             info.tracks = p.trackSource != nullptr;   // it can put targets on a map
+            info.privateData = (p.capabilities & CASCADE_FLAG_PRIVATE_DATA) != 0u;   // its lines and its face are marked
             patchCatalogue_.push_back(info);
             cascade::core::patch::PluginApis a;
             a.iq = p.iqDecoder;
@@ -5203,6 +5227,7 @@ void Engine::rebuildPatchCatalogue() {
             info.requiredRateHz = p.imageDecoder->requiredRateHz;
             info.image = true;
             info.tracks = p.trackSource != nullptr;   // it can put targets on a map
+            info.privateData = (p.capabilities & CASCADE_FLAG_PRIVATE_DATA) != 0u;   // its lines and its face are marked
             patchCatalogue_.push_back(info);
             cascade::core::patch::PluginApis a;
             a.image = p.imageDecoder;
@@ -6516,6 +6541,7 @@ void Engine::pumpDecoderOutput() {
         {
             PatchDecoderFace& face = patchDecoderFaces_[pl.node];
             face.last = pl.text;
+            face.privateData = pl.privateData;   // set with the line it describes
             ++face.lines;
         }
         if (patchFirstLineLogged_.insert(pl.node).second) {
@@ -6533,6 +6559,9 @@ void Engine::pumpDecoderOutput() {
         if (!patchDecoderIsShown(pl.node)) { continue; }
         cascade::core::DecodedLine l;
         l.node = pl.node;   // (API 0.3 8.12: DECODER_LINES value[0] - which patch decoder said it)
+        // A PRIVATE PLUGIN'S LINE IS MARKED HERE TOO. It carries the NODE's name, so the loop above (which asks by the plugin's name) never saw it: until this
+        // mark was added, a pager decoder on the patch reached the web page, a remote session and the copied diagnostics.
+        l.privateData = pl.privateData;
         l.plugin = std::move(pl.source);
         l.text = std::move(pl.text);
         appendDecoderLine(std::move(l));
@@ -9465,6 +9494,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             // stops the patch when it goes - the window's frame drives none
             // of it.
             patchPageOpen_ = on;
+            patchKeepRunning_ = c.ival[1] != 0;   // (lane E38) this window shows a running patch wherever the person is, so leaving the view does not stop it
             return res;
         case FOXAPP_OP_PATCH_LIST_RECORDINGS:
             // THE RADIO'S RECORDINGS, listed on the engine's own pass (API 0.3 8.12): the Radio part's device list
@@ -9513,7 +9543,10 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                         // Source section's error line, in both windows and for remote clients, in the neighbouring branches' own way (a sentence through tr() written to sourceError_, which the
                         // next accepted choice clears like any other); one log line per refusal; and the answer carries WHO holds the radio as data (applied[0] kind, applied[1] number), so a
                         // window can offer more without reading a sentence. NOTHING here counts a failed open, files a report or raises the hand-off question: the radio never failed to open.
-                        const RefusalHolder who = refusalHolderOf(holder);
+                        RefusalHolder who = refusalHolderOf(holder);
+                        // THE PATCH IS RUNNING and the window that is asking shows it wherever the person is (lane E38): the answer is "the running patch", which the window turns into one question
+                        // ("Stop the patch to use it here?") with two keys. Not for a window that does not say: it keeps the old sentence.
+                        if (who.kind == cascade::core::refusal::kHolderPatchPart && patchRunning_ && patchKeepRunning_) { who.kind = cascade::core::refusal::kHolderPatchRunning; }
                         const std::string args = text.substr(colon + 1);
                         const DeviceHolder owner = holder.owner();   // (an open still in flight is named as whoever asked for it)
                         const cascade::core::patch::Node* holdingPart = owner.kind == DeviceHolder::Kind::PatchNode ? patchGraph_.find(static_cast<cascade::core::patch::NodeId>(owner.id)) : nullptr;   // named by its caption: what the Patch page shows
@@ -10305,7 +10338,14 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                     installError_ = blocked;
                     return refuse(FOXAPI_DENIED, "the install was refused");
                 }
-                startInstall(ce);
+                // THE NEWEST VERSION (0.99.118): the press reads the catalogue first and fits what the fresh list names (beginPress). num[0] != 0: go on with
+                // the list in hand.
+                PressRun run;
+                run.kind = PressRun::Kind::Install;
+                run.key = cascade::core::PluginRepo::catalogueKey(ce.source, ce.id);
+                run.acknowledged = on;
+                run.listInHand = c.num[0] != 0.0;
+                (void)beginPress(std::move(run));
                 return res;
             }
             // English, as every reason in installError_ is; the pages
@@ -10319,7 +10359,12 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             // planUpdates' entries point INTO catalog_.
             for (const cascade::core::PluginUpdate& u : plannedPluginUpdates()) {
                 if (cascade::core::PluginRepo::catalogueKey(u.source, u.id) != text) { continue; }
-                startUpdate(u);
+                // THE NEWEST VERSION (0.99.118): read first, then the update the fresh list plans (beginPress).
+                PressRun run;
+                run.kind = PressRun::Kind::Update;
+                run.key = text;
+                run.listInHand = c.num[0] != 0.0;
+                (void)beginPress(std::move(run));
                 return res;
             }
             return refuse(FOXAPI_NOT_FOUND, "no update planned for that plugin");
@@ -10387,14 +10432,28 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             pluginRepo_.cancel();
             return res;
         case FOXAPI_OP_STORE_UPDATE_ALL:
-            // The API's form: no per-module tick to carry.
-            startAddAll(on);
+            // The API's form: no per-module tick to carry. (0.99.118: read the catalogue first, then plan from the fresh list - beginPress.)
+            {
+                PressRun run;
+                run.kind = PressRun::Kind::AddAll;
+                run.acknowledged = on;
+                run.listInHand = c.num[0] != 0.0;
+                (void)beginPress(std::move(run));
+            }
             return res;
         case FOXAPP_OP_STORE_ADD_ALL:
             // The store window's key: the ADD ALL tick, and the one module
             // whose own notice tick is on (OPEN 5).
-            // ival[1] 1 (stub campaign B4): the UPDATE ALL key - the same queue, updates only.
-            startAddAll(on, text, c.ival[1] != 0);
+            // ival[1] 1 (stub campaign B4): the UPDATE ALL key - the same queue, updates only. (0.99.118: read first - beginPress.)
+            {
+                PressRun run;
+                run.kind = PressRun::Kind::AddAll;
+                run.acknowledged = on;
+                run.ackId = text;
+                run.updatesOnly = c.ival[1] != 0;
+                run.listInHand = c.num[0] != 0.0;
+                (void)beginPress(std::move(run));
+            }
             return res;
 
         // --- the patch page ---------------------------------------------------------------------

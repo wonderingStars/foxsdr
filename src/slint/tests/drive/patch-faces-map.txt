@@ -12,7 +12,7 @@
 state patchface.m0.targets >= 1
 state patchface.m0.ids contains 4D2025
 state patchface.m0.fitted == 1
-state patchface.m0.sentence contains "1 aircraft"
+state patchface.m0.sentence contains "ADS-B: 1"
 state patchface.m0.lat > 51
 state patchface.m0.lat < 52
 state patchface.m0.moved == 1

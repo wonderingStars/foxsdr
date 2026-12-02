@@ -1,0 +1,17 @@
+#! frames=520 size=1400x900 plugins=stripfix-quiet pluginsdir=fixture open=module:stripfix-quiet-1.0.0-abi3-win-x64.dll
+# strip-fed-silent (lane E36): the status strip at the top of a plugin's page, on the module page of a QUIET fixture decoder (it takes audio and says nothing):
+#   1 nothing is using it, so it is ASLEEP: the strip says so (a module's own page leaves START to its header: the strip says it in words only);
+#   2 START pressed: the plugin is fed and has decoded nothing - "Fed for ... Nothing decoded yet.", no key;
+#   3 the receiver stopped (no radio is open here, only the generator): "No radio is open and the receiver is stopped ...", no key.
+# The fixture module is built by tests/CMakeLists.txt (strip_plugins); nothing is read from the user's plugin folder.
+120 state kit.plugins == 1
+state kit.strip contains "=asleep;"
++1 shot "strip-asleep.png"
++1 click "START"
++60 state decodersRunning >= 1
+state kit.strip contains "=fed-silent;"
+state kit.stripText contains "Nothing decoded yet"
++1 shot "strip-fed-silent.png"
++1 click "Stop the receiver (Ctrl+F2)"
++30 state kit.strip contains "=no-radio;"
++1 shot "strip-no-radio.png"

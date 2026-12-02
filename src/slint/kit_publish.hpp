@@ -28,8 +28,11 @@
 #include "look_logic.hpp"
 #include "map_compositor.hpp"
 #include "mapj_state.hpp"
+#include "notices_publish.hpp"
 #include "plugin_kit.hpp"
+#include "land_logic.hpp"
 #include "signatures.hpp"
+#include "strip_logic.hpp"
 
 namespace foxsdr::slintkit {
 
@@ -64,6 +67,10 @@ public:
     void setFilePickSeam(const std::string& path) { filePickSeam_ = path; }
     // the plugin setup walkthrough (docs/setup-walkthrough.md): with a sink set, a module that has a guide gets "Set up what it needs" above its panel and among its page's keys
     void setSetupSink(std::function<void(const std::string&)> f) { setupSink_ = std::move(f); }
+    // PLUGINS' NOTICES (0.99.118; notices_publish.hpp): the "Notices" heading of a module's page, and the notices sheet before a retired module's UPDATE.
+    void setNotices(foxsdr::slintnotices::NoticesPublisher* notices) { notices_ = notices; }
+    // Opens and shows the page of the module `file` (the search box's notice rows). False: no such module is fitted.
+    bool openModulePage(const std::string& file);
     bool offersSetup(const PluginRow* r) const;
     // slint-gaps.md item 4, a bounded run only (FOXSDR_SLINT_SAVE_DELAY_MS): the picture save's worker waits this long, so the Saving... state can be seen; and the note of the page that saved last
     void setSaveDelayForTest(int ms) { saveDelayMs_ = ms; }
@@ -93,10 +100,19 @@ public:
     std::string pagesLine() const;   // "pages: output, APT image(torn)" for the bounded run
     // The search box's PLUGIN row (lane E29): shows that module - what its SHOW key does, or its module page when it has no page of its own. Never retunes.
     void pickModule(const std::string& name);
+    // THE STATUS STRIPS (lane E36), for the bounded run's `state kit.strip`: "strips: <page title>=<reason name>[ key <label>]; ..." over the pages that carry one
+    std::string stripsLine() const;
+    std::string stripTextsLine() const;   // the same pages' sentences (and each plugin's own latest line), for `state kit.stripText`
     std::string tilesNoteLine() const;   // user bug B: the note a map page shows while its tiles are missing ("" none), for the bounded run's `state kit.tilesNote`
     // A bounded run's self-capture (FOXSDR_SLINT_OPEN="output,fitted,panel:<name>,instrument:<name>|<title>,image:<name>,map:<name>,module:<file>"):
     // the pages named are opened on the first publish that knows the plugins, the last one named is shown. Never set in a release.
     void openFromEnv(const std::string& spec);
+    // LANE E35 - the bounded run's read-only states: what is in front ("receiver", "patch", or the page's title), the lines the front page shows of its own plugin (joined by " | "),
+    // the plugin the Decoder output is filtered to ("" = every plugin), and the DECODE bank's sentence about why it has no map ("" = it has one).
+    std::string frontLine() const;
+    std::string stripLine() const;
+    std::string outputFilterLine() const;
+    std::string mapNoteLine() const { return mapNote_; }
 
     // SCREEN LANE J (docs/multi-radio-records/screen-j.md): the Sky page (kind 12, id "sky") and the Antenna page (kind 13, id "antenna"), and the seams a wiring lane fills.
     void openSkyPage();
@@ -105,6 +121,15 @@ public:
     const foxsdr::slintmapj::MapJShared& mapJ() const { return mj_; }
     // the state the drive scripts read ("mapj.layers", "mapj.replay", "mapj.filter", "mapj.units", "mapj.cells", "mapj.grid", "mapj.antenna", "mapj.sky"): "" for what is not known
     std::string mapJState(const std::string& what) const;
+
+    // THE ONE "OPEN" (lane E34, kit_logic.hpp openTargetOf): brings a fitted plugin's own page to the front, from wherever the plugin is shown; it retunes nothing, starts nothing and accepts
+    // nothing. `overPatch`: the press came from the Patch page, which the engine runs only while it shows - so the plugin's page opens as a window over it (torn off), never as a tab that
+    // would take the view and stop the patch. `notTheMap`: the press came from a map that is empty, so the plugin's map is not the page wanted.
+    void openPlugin(const std::string& file, bool overPatch, bool notTheMap = false);
+    // One key of a fitted plugin's plate (the keys its own page draws, a row-only command left out), pressed from anywhere: what pressing it on the plugin's page does.
+    void pressPlateKey(const std::string& file, int index);
+    // The plate's key labels for a loaded, started plugin (what pressPlateKey's index counts), empty otherwise.
+    std::vector<std::string> plateKeysOf(const std::string& file) const;
 
     // THE PLUGIN STORE PAGE (kind 9, id "store"; docs 6.42). The KIT OWNS THE PAGE - its PageTab, its place in the tab row, its tear-off, the DECODE bank's row that opens
     // it - and the EXTEND publisher (extend_publish.*) owns what the page SHOWS: it computes the whole ::StoreModel from extend_logic's read and hands it over here
@@ -201,6 +226,17 @@ private:
     void showPage(const std::string& id);
     void openWindowsFor(const PluginRow& r, bool withOutput);
     void showModule(const PluginRow& r);               // the Fitted modules SHOW key
+    std::string mapNote_;                              // the DECODE bank's "why there is no map" sentence of the last publish
+    // LANE E35: A PRESET OR START THE PERSON PRESSED LEAVES THEM ON THE PLUGIN'S OWN PAGE (land_logic.hpp). Only a press of the person's is entered in the ledger (the preset keys, the START
+    // keys); a plugin started by a saved session, a schedule, a patch or another plugin never is, so nothing is brought to the front for it.
+    foxsdr::slintkit::LandLedger land_;
+    std::uint32_t openFlags_ = 0u;                     // the CASCADE_PRESET_* flags of the preset openWindowsFor is opening the windows of (0 for any other caller)
+    std::string outputFilter_;                         // the plugin the Decoder output page shows alone ("" = every plugin)
+    void landOn(const PluginRow& r, bool withOutput);  // open the plugin's pages and leave the person on its main one
+    void showOutputFor(const std::string& name);       // the Decoder output page, filtered to one plugin, in front
+    void frontPageById(const std::string& id);         // an open page to the front (a torn-off one is unrolled, not moved over other windows)
+    void processLanding();                             // once a tick: the pressed plugins that now run are landed on
+    bool frontIsOwn(const PluginRow& r) const;         // what is in front is already a page of this plugin's own: a press there leaves the person where they are
     std::set<std::string> showPending_;                // SHOW pressed on a stopped module, by file
     void syncOpenSet();
     int currentPage() const;
@@ -208,7 +244,16 @@ private:
     // models
     PageTab pageModel(const Page& p, const FoxReceiverState& state, std::string& sig);
     void fillPrelude(const Page& p, PageTab& t, std::string& sig);
+    // THE STATUS STRIP (lane E36): the plugin's feed state and why not, from what the program already knows (strip_logic.hpp); the key presses the same answer again, never the stale model
+    StripInput stripInputFor(const Page& p) const;
+    StripModel stripOf(const Page& p) const;
+    bool pluginHasOutput(const PluginRow& r) const;
+    void fillStrip(const Page& p, PageTab& t, std::string& sig);
+    void pressStripKey(const Page& p);
+    void trackFed(const FoxReceiverState& state);
     void fillOutput(PageTab& t, std::string& sig);
+    bool linesStripOf(const Page& p, std::vector<DecoderLine>& out, std::string& name) const;   // lane E35: the page's own plugin's newest lines
+    void fillLinesStrip(const Page& p, PageTab& t, std::string& sig);
     void fillPicture(const Page& p, PageTab& t, std::string& sig);
     void fillPanel(const Page& p, PageTab& t, std::string& sig);
     void fillInstrument(const Page& p, PageTab& t, std::string& sig);
@@ -240,6 +285,7 @@ private:
     std::function<void(const std::string&)> listColumnsSink_;
     std::optional<std::string> filePickSeam_;
     std::function<void(const std::string&)> setupSink_;
+    foxsdr::slintnotices::NoticesPublisher* notices_ = nullptr;
     std::future<std::string> saveJob_;                // item 4: the picture being written on a worker (one at a time); its sentence is the page's note when it is back
     std::string savePlugin_;
     int saveDelayMs_ = 0;
@@ -307,6 +353,7 @@ private:
     void mapJAct(int page, const std::string& op, const std::string& arg);
     FoxReceiverState state_{};
     std::int64_t nowMs_ = 0;
+    std::map<std::string, std::int64_t> fedSince_;      // lane E36: by module file, the tick (nowMs_) from which the window has seen it fed without a break; erased when it is not fed
     std::string envSpec_;
     bool envApplied_ = false;
 };

@@ -1,0 +1,17 @@
+#! frames=520 bank=1 plugins=land-text,land-nopreset pluginsdir=land config=land-profile-always.json size=1400x1500
+# land-negative-others (lane E35, decision 4: never steal the view for something the person did not just do). Land NoPreset is set to ALWAYS RUN in the saved settings, so it
+# starts by itself when the program starts, as a saved session does: nothing comes to the front for it. Only a press by the person lands them: the preset of Land Text does, on
+# Decoder output filtered to Land Text. Back on the receiver, Land NoPreset keeps running and writing; it brings nothing to the front and does not change the filter.
+120 state kit.plugins == 2
++30 state decodersRunning >= 1
+state front == "receiver"
++1 click "Turn on and off plugins"
++5 click "Land Text 100.5 MHz"
++40 state front == "Decoder output"
+state outputfilter == "Land Text"
++1 click "RECEIVER"
++5 state front == "receiver"
++150 state list.decoderLines.names contains "Land NoPreset"
+state front == "receiver"
+state outputfilter == "Land Text"
++1 shot "land-negative-others.png"

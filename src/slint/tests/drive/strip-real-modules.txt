@@ -1,0 +1,45 @@
+#! frames=1500 size=2400x1000 plugins=apt-decoder,adsb-decoder,pocsag-decoder,vor-decoder,cw-decoder open=module:apt-decoder-1.0.0-abi3-win-x64.dll,module:adsb-decoder-1.9.1-abi3-win-x64.dll,module:pocsag-decoder-1.0.5-abi3-win-x64.dll,module:vor-decoder-1.0.1-abi3-win-x64.dll,module:cw-decoder-1.1.0-abi3-win-x64.dll
+# strip-real-modules (lane E36): five REAL published modules of different kinds, loaded from files (FOXSDR_DRIVE_PLUGINS_DIR; the run reads a copy of the published modules, never the user's folder) into the
+# run's scratch profile: NOAA APT (a picture decoder), ADS-B (a map), POCSAG (a panel and an instrument), VOR (an instrument) and Morse CW (a text decoder with no page of its own but its module page).
+# ADS-B mutes the sound while it runs, so the window asks what to do about it: "Keep it running" answers (the question is the program's own, not the strip's).
+# START on each module's page wakes it and opens its pages; the status strip is then on every one of the nine pages that belong to one plugin - five module pages, the picture,
+# the map, the panel and the instrument - and each is saved as a picture. Modules of other versions are mapped by the runner to what the folder holds.
+# The generator feeds them all; nothing decodes a real signal here, so most strips say "Fed for ... Nothing decoded yet" (POCSAG's panel already holds rows of its own).
+120 state kit.plugins == 5
++1 click "NOAA APT"
++3 click "START"
++20 click "ADS-B"
++3 click "START"
++20 click "POCSAG"
++3 click "START"
++20 click "VOR"
++3 click "START"
++20 click "Morse (CW)"
++3 click "START"
++20 click "Keep it running"
++40 state kit.strip contains "Morse (CW)=fed"
++1 shot "real-module-cw.png"
++1 click "NOAA APT"
++10 state kit.strip contains "NOAA APT=fed"
++1 shot "real-module-apt.png"
++1 click "NOAA APT image"
++10 state kit.strip contains "NOAA APT image=fed"
++1 shot "real-picture-apt.png"
++1 click "ADS-B"
++10 state kit.strip contains "ADS-B=fed"
++1 shot "real-module-adsb.png"
++1 click "ADS-B map"
++10 state kit.strip contains "ADS-B map=fed"
++1 shot "real-map-adsb.png"
++1 click "POCSAG"
++10 state kit.strip contains "POCSAG=fed"
++1 shot "real-module-pocsag.png"
++1 click "POCSAG settings"
++10 state kit.strip contains "POCSAG settings=fed"
++1 shot "real-panel-pocsag.png"
++1 click "VOR"
++10 state kit.strip contains "VOR=fed"
++1 shot "real-module-vor.png"
++1 click "VOR course indicator"
++10 state kit.strip contains "VOR course indicator=fed"
++1 shot "real-instrument-vor.png"

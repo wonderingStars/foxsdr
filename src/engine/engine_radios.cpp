@@ -147,7 +147,8 @@ FoxCommandResult Engine::radioAddOp(const FoxCommand& c, const std::string& text
     if (!claim.granted()) {
         // A refusal for a held device carries who holds it as data (core/radio_refusal.hpp: applied[0] kind, applied[1] number); the words stay as the ledger wrote them.
         if (claim.verdict == DeviceLedger::Verdict::Held) {
-            const RefusalHolder who = refusalHolderOf(claim.holder);
+            RefusalHolder who = refusalHolderOf(claim.holder);
+            if (who.kind == cascade::core::refusal::kHolderPatchPart && patchRunning_ && patchKeepRunning_) { who.kind = cascade::core::refusal::kHolderPatchRunning; }   // (lane E38, as SELECT_SOURCE)
             res.applied[0] = static_cast<double>(who.kind);
             res.applied[1] = static_cast<double>(who.number);
         }

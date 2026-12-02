@@ -33,7 +33,7 @@ class PluginUiPortImpl final : public cascade::core::PluginUiPort {
 public:
     // Attaches (Engine::attachPluginUi) - see its comment for what that does and the thread it must be called on. Use attachPluginUiPort:
     // the attach can be refused.
-    PluginUiPortImpl(Engine& engine, Steps steps);
+    PluginUiPortImpl(Engine& engine, Steps steps, bool showsNotices = false);
     ~PluginUiPortImpl() override;
 
     const std::vector<cascade::core::HostTrack>& tracks() const override;
@@ -50,6 +50,8 @@ public:
     void serveTiles(bool clearFirst, bool serve, std::size_t maxTiles, const cascade::core::WebTileSource& source) override;
     void release() override;
     void disconnect() override;
+    const cascade::core::PluginNoticeFeed& noticeFeed() override;
+    bool answerNotice(const std::string& file, const std::string& id, bool accept) override;
 
     // (the tests', through rawPluginUi)
     cascade::core::PluginUi& ui() { return ui_; }
@@ -67,6 +69,10 @@ private:
     Engine& engine_;
     Steps steps_;
     cascade::core::PluginUi ui_;
+    // The notices as last handed out, and the two revisions it was built from (the plugin UI's and the engine's board's).
+    cascade::core::PluginNoticeFeed noticeFeed_;
+    std::uint64_t noticeUiSeen_ = 0;
+    std::uint64_t noticeBoardSeen_ = 0;
     cascade::core::PluginDirectiveLink& directives_;
     bool connected_ = false;
     std::thread::id guiThread_;
@@ -74,7 +80,7 @@ private:
 };
 
 // Builds the port for an interface on the CALLING thread, or null when another port is attached.
-std::unique_ptr<cascade::core::PluginUiPort> attachPluginUiPort(Engine& engine, cascade::core::PluginUiPort::Steps steps);
+std::unique_ptr<cascade::core::PluginUiPort> attachPluginUiPort(Engine& engine, cascade::core::PluginUiPort::Steps steps, bool showsNotices = false);
 
 // The plugin UI inside a port, for the tests (they drive grants and injected tracks through it): the port must be the engine's.
 cascade::core::PluginUi& rawPluginUi(cascade::core::PluginUiPort& port);

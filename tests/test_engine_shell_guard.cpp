@@ -70,7 +70,7 @@ namespace {
 // why. They only went down: the door's budgets (kShellMethodsBudget 41 at the survey, kHostMethodsBudget 3, kFeedMethodsBudget 12, kCallSitesBudget 67,
 // kAllowedEngineHeadersBudget 13) are ZERO and are held as the tombstone rows below, not as constants.
 // ----------------------------------------------------------------------------------------------------------------------------------
-constexpr int kPortMethodsBudget = 14;    // PluginUiPort's pure virtuals (the destructor apart): the seven host accessors (tracks, unplacedTracks, paths, panels, instruments, trackPluginNames, altitudeNear), poll, pollImages, applyNewestDirective, setFrontEnd, serveTiles, release, disconnect. 14 at R4: HostPluginFeed's 12 minus `report` (the plugin half of the status report rides setFrontEnd once) plus setFrontEnd (was the door's setFrontEndFacts), serveTiles (was the door's serveWebTiles) and release (the window's own shutdown release)
+constexpr int kPortMethodsBudget = 16;    // 16 since 2026-12-01: noticeFeed and answerNotice (a plugin's notices, CASCADE_CAP_NOTICES - they cross the local port so that no remote session can see or answer one). Was 14: PluginUiPort's pure virtuals (the destructor apart): the seven host accessors (tracks, unplacedTracks, paths, panels, instruments, trackPluginNames, altitudeNear), poll, pollImages, applyNewestDirective, setFrontEnd, serveTiles, release, disconnect. 14 at R4: HostPluginFeed's 12 minus `report` (the plugin half of the status report rides setFrontEnd once) plus setFrontEnd (was the door's setFrontEndFacts), serveTiles (was the door's serveWebTiles) and release (the window's own shutdown release)
 constexpr int kPortCallSitesBudget = 15;  // `ui_->x` in src/gui: 15 at R4 - the 13 sites `pluginFeed_->x` had, minus `report` (run: 1) plus setFrontEnd (handFrontEndFacts: 1), serveTiles (pumpWebTiles: 1) and release (run: 1); the extension's own call, `get_local_extension`, is a table call (attachPluginUi) and is held by checkThePort
 constexpr int kExtensionIdsBudget = 1;    // FOXAPI_EXT_* in the vendored header: FOXAPI_EXT_PLUGIN_UI only. A second in-process extension is a decision (it reaches the engine's process by C++ objects), not a thing that happens
 // THE DOOR'S ROWS, AT THEIR EPITAPH (shell retirement R10, 2026-10-29): what the window may call on the engine by `engine_.x` is NOTHING and the allow list of engine/ headers is
@@ -577,9 +577,13 @@ void checkSurface(const fs::path& root, const Surface& s, const std::vector<Call
     for (const Call& c : calls) {
         if (c.object == "ui_") { portCalled.insert(c.method); }
     }
+    // (0.99.118) THE TWO CALLS ONLY THE NEW WINDOW MAKES: the plugin's notices cross this port because it is a LOCAL session's (no remote session can open it), and the Legacy
+    // window does not show notices. The new window calls them from src/slint/plugin_kit.hpp, which is read here so that "nobody calls it" still fails.
+    const std::string newWindowCalls = readFile(root / "src" / "slint" / "plugin_kit.hpp");
     for (const std::string& n : po) {
-        if (portCalled.count(n) == 0) { std::printf("FAIL: PluginUiPort::%s is declared and the window never calls it - retire it\n", n.c_str()); }
-        CHECK(portCalled.count(n) != 0);
+        const bool newWindowOnly = (n == "noticeFeed" || n == "answerNotice") && newWindowCalls.find("port_->" + n + "(") != std::string::npos;
+        if (portCalled.count(n) == 0 && !newWindowOnly) { std::printf("FAIL: PluginUiPort::%s is declared and the window never calls it - retire it\n", n.c_str()); }
+        CHECK(portCalled.count(n) != 0 || newWindowOnly);
     }
     for (const Call& c : calls) {
         if (c.object == "ui_" && po.count(c.method) == 0) {
@@ -1392,7 +1396,8 @@ void checkThePort(const fs::path& root, const std::set<std::string>& deny, const
     // 1. the header is data and pure virtuals, and includes nothing denied
     int badInc = 0;
     for (const std::string& inc : includesOf(surface.portText)) {
-        const bool ok = inc == "foxsdr_api.h" || inc == "core/host_image.hpp" || inc == "core/plugin_abi.h" || inc == "core/plugin_ui_data.hpp";
+        const bool ok = inc == "foxsdr_api.h" || inc == "core/host_image.hpp" || inc == "core/plugin_abi.h" || inc == "core/plugin_ui_data.hpp" ||
+                        inc == "core/plugin_notices.hpp";   // (0.99.118: a plugin's notices as data - core/plugin_notices.hpp is data and one thread-safe board, no engine)
         if (!ok || deny.count(inc) != 0) {
             ++badInc;
             std::printf("FAIL: core/plugin_ui_port.hpp includes \"%s\" - the port's header takes the plugin ABI, the data headers and the vendored header only\n",

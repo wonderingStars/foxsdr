@@ -65,10 +65,9 @@ state patchface.s0.peakfrac < 0.67
 +40 state patchface.s0.framesdelta == 0
 +1 state patchface.s1.framesdelta >= 0
 +30 state patchface.s1.framesdelta == 0
-# AND BACK: the engine stopped the patch when the page went (its pass runs the patch only while the page is showing), so it is started again, and the faces take frames again
+# AND BACK (lane E38, 0.99.118): the patch was KEPT while the page was away - this window tells the engine it shows a running patch wherever the person is (a chip and a Stop patch key in the status bar) - so it is still running, nothing is started again, and the faces take frames again
 +1 click "PATCH"
-+5 state patchRunning == 0
-+1 click "START"
++5 state patchRunning == 1
 +60 state patchRunning == 1
 +30 state patchface.s0.framesdelta > 3
 +1 state patchface.s0.live == 1

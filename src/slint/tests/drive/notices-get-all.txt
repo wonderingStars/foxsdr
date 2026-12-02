@@ -1,0 +1,18 @@
+#! frames=1500 size=1500x1100 bank=1 config=notices-profile.json FOXSDR_STORE_FIXTURES={notices-store}
+# notices-get-all (lane E33): GET EVERYTHING with its tick: ONE sheet, only for the plugins that have a legal notice (Notice Fixture; the other two have none); Continue fits all
+# three; the second step lists the notices waiting in each module that declares one (Notice Fixture and Notice Fixture Two; Settings Form Fixture declares none and is not on it).
+10 state running == 1
++1 click "Plugin store"
++120 state plugins.folder == "-"
++1 click "I accept the 1 legal notice on its plugin's page"
++10 click "GET EVERYTHING"
++60 state notices.open == 1
+state notices.step == 1
+state notices.sheet == "Notice Fixture[legal,];"
+shot "notices-get-all-1-legal-sheet.png"
++1 click "Continue"
++250 state notices.step == 2
+state notices.sheet == "Notice Fixture[zzn-positions Not answered [tick] [not-now],];Notice Fixture Two[zzn-positions Not answered [tick] [not-now],];"
+# Settings Form Fixture declares no notice: it is fitted and has no section
+state plugins.folder contains "plain-fixture-1.0.0"
+shot "notices-get-all-2-waiting.png"

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -89,6 +90,44 @@ bool parseWholeNumber(const std::string& text, double& out) {
     out = v;
     return true;
 }
+
+}  // namespace (E39: the two functions below are declared in signal_logic.hpp)
+
+std::string advisorySignature(Tone tone, const std::vector<std::string>& texts) {
+    std::uint64_t h = 1469598103934665603ULL;
+    const auto feed = [&h](unsigned char c) { h ^= c; h *= 1099511628211ULL; };
+    feed(static_cast<unsigned char>('0' + static_cast<int>(tone)));
+    for (const std::string& t : texts) {
+        feed('\n');
+        for (const unsigned char c : t) { feed(c); }
+    }
+    char buf[17];
+    std::snprintf(buf, sizeof(buf), "%016llx", static_cast<unsigned long long>(h));
+    return buf;
+}
+
+std::string advisoryHeadline(const std::string& text, std::size_t words) {
+    const auto blank = [](char c) { return c == ' ' || c == '\t' || c == '\r'; };
+    const std::size_t eol = text.find('\n');
+    const std::string first = eol == std::string::npos ? text : text.substr(0, eol);
+    std::size_t start = 0;
+    while (start < first.size() && blank(first[start])) { ++start; }
+    std::size_t pos = start, taken = 0, end = start;
+    while (pos < first.size() && taken < words) {
+        while (pos < first.size() && blank(first[pos])) { ++pos; }
+        if (pos >= first.size()) { break; }
+        while (pos < first.size() && !blank(first[pos])) { ++pos; }
+        end = pos;
+        ++taken;
+    }
+    std::string out = first.substr(start, end - start);
+    std::size_t rest = end;
+    while (rest < first.size() && blank(first[rest])) { ++rest; }
+    if (rest < first.size() || eol != std::string::npos) { out += "..."; }
+    return out;
+}
+
+namespace {
 
 std::string joinLines(const std::vector<std::string>& v) {
     std::string out;
@@ -1061,6 +1100,25 @@ SourceModel readSource(TableReader& t, const FoxReceiverState& st, const ReadOpt
         }
         m.advisory = joinLines(texts);
         m.advisory_tone = anyWarn ? Tone::Warn : Tone::Neutral;
+        // E39: the folded one-liner and the signature the fold is remembered by
+        int count = 0;
+        const Para* head = nullptr;
+        for (const Para& p : paras) {
+            if (p.text.empty()) { continue; }
+            ++count;
+            if (head == nullptr || (p.warn && !head->warn)) { head = &p; }
+        }
+        m.advisory_count = count;
+        if (head != nullptr) {
+            m.advisory_line = cc::formatText(count == 1 ? tr("%d advisory: %s") : tr("%d advisories: %s"), count, advisoryHeadline(head->text).c_str());
+        }
+        std::vector<std::string> steady;   // the transient "Opening X..." / "Scanning..." paragraph is not part of what a person folds
+        for (const Para& p : paras) { if (!p.text.empty() && p.text != m.busy_line) { steady.push_back(p.text); } }
+        if (!steady.empty()) {
+            bool steadyWarn = false;
+            for (const Para& p : paras) { steadyWarn = steadyWarn || (p.warn && !p.text.empty() && p.text != m.busy_line); }
+            m.advisory_sig = advisorySignature(steadyWarn ? Tone::Warn : Tone::Neutral, steady);
+        }
     }
 
     // ---- the variant cards ----

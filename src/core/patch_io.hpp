@@ -83,6 +83,12 @@ inline constexpr int kPatchFormat = 6;
 inline constexpr int kPatchFormatNodes = 7;
 // A workflow's line:  flow <id> <on 0|1> <count> <node id>... <name to end of line>
 inline constexpr const char* kFlowWord = "flow";
+// A decoder's plugin by catalogue id (lane E38): `pid <node id> <id token> <name token>`, one line per Decoder node that has one, after everything else. A line of its
+// own and not a field of the node line, because a field would shift every later one and an older FoxSDR would read the patch wrongly; an older FoxSDR skips a line it does
+// not know, so it still has the node's file name (the hint) and every part and wire. Both tokens are encodePluginKey's.
+inline constexpr const char* kPluginIdWord = "pid";
+inline constexpr std::size_t kMaxPluginIdBytes = 512;
+inline constexpr std::size_t kMaxPluginNameBytes = 256;
 
 // The largest size a loaded node may claim. A hand-edited or corrupt file can
 // say anything, and a node 10^9 units wide covers the whole canvas and every
@@ -191,7 +197,9 @@ inline std::string serialise(const Graph& g, float panX, float panY, float zoom)
     std::ostringstream o;
     o << std::setprecision(kF);
     bool v7 = false;
-    for (const Node& n : g.nodes()) { v7 = v7 || n.bypass || !n.settings.empty() || n.kind > NodeKind::Map; }
+    // (A Table does NOT need format 7: its line is a format 6 line. A build older than format 7 reads a format 7 line's two extra words into the NAME, so a patch is only
+    // written as 7 when something in it cannot be said otherwise.)
+    for (const Node& n : g.nodes()) { v7 = v7 || n.bypass || !n.settings.empty() || (n.kind > NodeKind::Map && n.kind != NodeKind::Table); }
     o << kPatchMagic << ' ' << (v7 ? kPatchFormatNodes : kPatchFormat) << '\n';
     o << "view " << panX << ' ' << panY << ' ' << zoom << '\n';
     for (const Node& n : g.nodes()) {
@@ -229,6 +237,10 @@ inline std::string serialise(const Graph& g, float panX, float panY, float zoom)
         }
         o << ' ' << sanitiseName(f.name) << '\n';
     }
+    for (const Node& n : g.nodes()) {
+        if (n.kind != NodeKind::Decoder || n.pluginId.empty()) { continue; }
+        o << kPluginIdWord << ' ' << n.id << ' ' << encodePluginKey(n.pluginId) << ' ' << encodePluginKey(n.pluginName) << '\n';
+    }
     return o.str();
 }
 
@@ -256,6 +268,7 @@ inline LoadResult parse(const std::string& text, Ids ids = Ids::Remap) {
     // File id -> the id the graph actually handed out.
     std::map<NodeId, NodeId> remap;
     std::vector<std::string> flowLines;
+    std::vector<std::string> idLines;
 
     while (std::getline(in, line)) {
         std::istringstream s(line);
@@ -281,7 +294,7 @@ inline LoadResult parse(const std::string& text, Ids ids = Ids::Remap) {
                 ++r.dropped;
                 continue;
             }
-            if (kind > static_cast<unsigned>(NodeKind::Scope) ||
+            if (kind > static_cast<unsigned>(NodeKind::Table) ||   // the last kind this build knows
                 feed > static_cast<unsigned>(PortType::Track) ||
                 (ids == Ids::Keep && fileId > std::numeric_limits<NodeId>::max())) {
                 ++r.dropped;
@@ -424,8 +437,31 @@ inline LoadResult parse(const std::string& text, Ids ids = Ids::Remap) {
             continue;
         }
 
+        if (what == kPluginIdWord) {
+            idLines.push_back(line);     // applied once every node is in
+            continue;
+        }
+
         // Anything else belongs to a format this build does not know. Skipped,
         // not counted: it is not a dropped item, it is a line from the future.
+    }
+    for (const std::string& idLine : idLines) {
+        std::istringstream s(idLine);
+        std::string what, idToken, nameToken, id, name;
+        unsigned long node = 0;
+        if (!(s >> what >> node >> idToken >> nameToken) || !decodePluginKey(idToken, id) || !decodePluginKey(nameToken, name) || id.empty() ||
+            id.size() > kMaxPluginIdBytes || name.size() > kMaxPluginNameBytes) {
+            ++r.dropped;
+            continue;
+        }
+        const auto at = remap.find(static_cast<NodeId>(node));
+        Node* n = at == remap.end() ? nullptr : r.graph.mutableNode(at->second);
+        if (n == nullptr || n->kind != NodeKind::Decoder) {
+            ++r.dropped;
+            continue;
+        }
+        n->pluginId = id;
+        n->pluginName = name;
     }
     for (const std::string& flowLine : flowLines) {
         std::istringstream s(flowLine);

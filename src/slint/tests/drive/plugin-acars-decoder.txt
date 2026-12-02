@@ -37,13 +37,13 @@ state decodersRunning >= 1
 +5 state pages contains "Fitted modules"
 +1 click "ACARS  131.725 MHz (Europe)"
 +10 state tunedHz == 131725000
-+1 click "ACARS  131.525 MHz (Europe)"
++1 click "ACARS  131.525 MHz (Europe)"#1
 +10 state tunedHz == 131525000
-+1 click "ACARS  130.025 MHz (USA 2nd)"
++1 click "ACARS  130.025 MHz (USA 2nd)"#1
 +10 state tunedHz == 130025000
-+1 click "ACARS  131.450 MHz (Japan)"
++1 click "ACARS  131.450 MHz (Japan)"#1
 +10 state tunedHz == 131450000
-+1 click "ACARS  131.475 MHz (Air Canada)"
++1 click "ACARS  131.475 MHz (Air Canada)"#1
 +10 state tunedHz == 131475000
-+1 click "ACARS  131.550 MHz (N America)"
++1 click "ACARS  131.550 MHz (N America)"#1
 +10 state tunedHz == 131550000

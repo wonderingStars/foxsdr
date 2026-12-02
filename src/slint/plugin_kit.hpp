@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -89,6 +90,7 @@ private:
 // A plugin's preset was applied (the engine's event): which windows to open is decided by the publisher, which knows the pages.
 struct KitEvents {
     std::vector<std::string> presetApplied;    // module files, in order
+    std::map<std::string, std::uint32_t> presetFlags;   // the CASCADE_PRESET_* flags of each (the event's value[0]); one of them, SHOW_TEXT_OUTPUT, asks for the Decoder output page too (lane E35)
     bool muteTuneAway = false;                 // the "Sound is muted" question is to be asked
     std::vector<std::string> notices;          // the basemap's and the track-info plugin's status lines, for the log
 };
@@ -128,6 +130,8 @@ public:
     const cascade::core::HostPanel* panelOf(const std::string& plugin, const std::string& title) const;
     const cascade::core::HostInstrument* instrumentOf(const std::string& plugin, const std::string& title) const;
     const std::deque<DecoderLine>& decoderLines() const { return lines_; }
+    // lane E34: how many lines a plugin has decoded since this window started reading them (by its display name): what a map page with no marker says
+    std::size_t decoderLineCount(const std::string& plugin) const { const auto it = linesBy_.find(plugin); return it == linesBy_.end() ? 0u : it->second; }
     std::uint64_t decoderLinesRead() const { return linesSeenTotal_; }
     void clearDecoderLines() { lines_.clear(); }
     std::vector<MapPage>& mapPages() { return pages_; }
@@ -150,6 +154,9 @@ public:
     void markInstrumentSeen(const std::string& key, std::uint32_t seq);
 
     // ---- commands, each one submit through the table (the ticket, 0 when the session refused it) ----
+    // LANE E35 (a bounded run's read-back, `state kit.tuneops`): how many of the kit's own ops START, STOP or RETUNE something (a start or stop of a plugin or the receiver, a preset, a
+    // frequency): showing or fronting a page must never add one.
+    std::size_t tuneOps() const { return tuneOps_; }
     std::uint64_t submit(const cascade::core::cmd::QueuedCommand& q);
     std::uint64_t submit(const FoxCommand& c) { return submit(cascade::core::cmd::QueuedCommand{c, std::string()}); }
     void startStop(const std::string& file, bool stop);
@@ -165,7 +172,10 @@ public:
     void reenable(const std::string& file);
     void rescan();
     void removeBlocked(const std::string& file);
-    void updateBlocked(const std::string& catalogueId);
+    void updateBlocked(const std::string& catalogueId, bool listInHand = false);   // listInHand: num[0] 1, the person chose to go on with a list that could not be read again
+    // PLUGINS' NOTICES (0.99.118): the port's feed (good until the next call) and the user's own answer passed to the module (true: it recorded it).
+    const cascade::core::PluginNoticeFeed& noticeFeed() { return port_->noticeFeed(); }
+    bool answerNotice(const std::string& file, const std::string& id, bool accept) { return port_->answerNotice(file, id, accept); }
     void imagePress(const std::string& plugin, int x, int y);
     void keepMuteRunning();                                            // the question's "Keep it running"
     void setCatalogueUrl(const std::string& url);
@@ -199,6 +209,8 @@ private:
     std::vector<cascade::core::HostImage> images_;
     KitLists lists_;
     std::deque<DecoderLine> lines_;
+    std::map<std::string, std::size_t> linesBy_;   // decoderLineCount
+    std::size_t tuneOps_ = 0;     // lane E35: see tuneOps()
     std::uint64_t linesLastId_ = 0, linesSeenTotal_ = 0;
     bool rereadLists_ = false;   // a settings edit was answered (tick re-reads the lists once)
     std::vector<MapPage> pages_;

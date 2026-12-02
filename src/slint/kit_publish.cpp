@@ -1,6 +1,7 @@
 // kit_publish.cpp - the plugin kit's publisher (kit_publish.hpp): the kit's state as the window's models, the window's gestures as the
 // kit's commands. SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "kit_publish.hpp"
+#include "land_logic.hpp"
 #include "safe_text.hpp"
 #include "tools_logic.hpp"
 #include "gui/module_census.hpp"
@@ -194,6 +195,7 @@ void KitPublisher::closePage(const std::string& id) {
     for (std::size_t i = 0; i < pages_.size(); ++i) {
         if (pages_[i].id != id) { continue; }
         pages_.erase(pages_.begin() + static_cast<std::ptrdiff_t>(i));
+        if (id == "output") { outputFilter_.clear(); }   // lane E35
         if (shown == static_cast<int>(i)) { ui_.set_view_index(0); }
         else if (shown > static_cast<int>(i)) { ui_.set_view_index(2 + shown); }   // the page before it keeps its place
         break;
@@ -266,6 +268,58 @@ void KitPublisher::pickModule(const std::string& name) {
     const std::string id = "module:" + row.file;
     openPage(id, 7, row.name, row.file, row.caps != 0u ? row.name : row.file);
     if (Page* page = findPage(id); page != nullptr && page->torn) { page->rolled = false; } else { showPage(id); }
+
+// THE ONE "OPEN" (lane E34). Off the Patch page it is the SHOW key's own rule (showModule: every page the module declares, its main one in front); from the Patch page, and from an empty Map,
+// ONE page opens. The engine runs a patch only while its page shows, so over the patch the page is a torn-off window and the view stays where it is.
+void KitPublisher::openPlugin(const std::string& file, bool overPatch, bool notTheMap) {
+    const PluginRow* found = rowByFile(kit_.lists().rows, file);
+    if (found == nullptr) { return; }
+    const PluginRow r = *found;
+    const OpenTarget target = openTargetOf(r, notTheMap);
+    if (!overPatch && !notTheMap && target != OpenTarget::Module) { showModule(r); return; }
+    std::string id;
+    switch (target) {
+        case OpenTarget::Panel: {
+            const cascade::core::HostPanel* panel = kit_.panelOf(r.name, std::string());
+            id = "panel:" + r.name;
+            openPage(id, 3, r.name, r.file, !r.panelTitle.empty() ? r.panelTitle : panel != nullptr ? panel->title : r.name);
+            break;
+        }
+        case OpenTarget::Instrument: {
+            const cascade::core::HostInstrument* in = kit_.instrumentOf(r.name, std::string());
+            const std::string title = !r.instrumentTitle.empty() ? r.instrumentTitle : in != nullptr ? in->title : r.name;
+            id = "instrument:" + r.name + "|" + title;
+            openPage(id, 4, r.name, r.file, title);
+            break;
+        }
+        case OpenTarget::Image: id = "image:" + r.name; openPage(id, 2, r.name, r.file, imageTitle(r.name)); break;
+        case OpenTarget::Map: id = "map:" + r.name; openPage(id, 5, r.name, r.file, mapTitle(r.name)); break;
+        case OpenTarget::Module: id = "module:" + r.file; openPage(id, 7, r.name, r.file, r.caps != 0u ? r.name : r.file); break;
+    }
+    Page* p = findPage(id);
+    if (p == nullptr) { return; }
+    // over the patch the page is a window; a plugin's table can be long (a notice, a list of rows), so it opens tall enough to show a long notice's last row; the person can resize it
+    if (overPatch) { if (!p->torn) { p->tw = 760.f; p->th = 660.f; } p->torn = true; p->rolled = false; }
+    else if (p->torn) { p->rolled = false; }
+    else { showPage(id); }
+}
+
+std::vector<std::string> KitPublisher::plateKeysOf(const std::string& file) const {
+    std::vector<std::string> out;
+    const PluginRow* r = rowByFile(kit_.lists().rows, file);
+    if (r == nullptr || !r->loaded || r->stopped) { return out; }
+    for (const auto& c : cascade::core::plateCommands(r->commands)) { out.push_back(c.label); }
+    return out;
+}
+
+void KitPublisher::pressPlateKey(const std::string& file, int index) {
+    const PluginRow* r = rowByFile(kit_.lists().rows, file);
+    if (r == nullptr || !r->loaded || r->stopped) { return; }
+    const std::vector<cascade::core::HostCommand> plate = cascade::core::plateCommands(r->commands);
+    if (index < 0 || index >= static_cast<int>(plate.size())) { return; }
+    // the Solar System View's ROTATE / TILT / ZOOM keys drive the 3D camera while the 3D view is on (docs 6.65): the plugin is not sent them then
+    if (globe_->takeCommand(r->name, plate[static_cast<std::size_t>(index)].label)) { return; }
+    kit_.pressCommand(r->file, plate[static_cast<std::size_t>(index)].id);
 }
 
 void KitPublisher::openWindowsFor(const PluginRow& r, bool withOutput) {
@@ -282,9 +336,75 @@ void KitPublisher::openWindowsFor(const PluginRow& r, bool withOutput) {
         const std::string title = !r.instrumentTitle.empty() ? r.instrumentTitle : in != nullptr ? in->title : r.name;
         openPage("instrument:" + r.name + "|" + title, 4, r.name, r.file, title);
     }
-    if (withOutput && (r.caps & CASCADE_CAP_DECODER) != 0u && (r.caps & (CASCADE_CAP_TRACK_SOURCE | CASCADE_CAP_IMAGE_DECODER | CASCADE_CAP_PANEL)) == 0u) {
+    // LANE E35: the text page opens for a plugin that WRITES LINES (an audio decoder or a raw-signal one: before, only the audio bit counted, so an I/Q decoder's preset opened nothing) and
+    // has no map, picture or panel of its own, and for any such plugin whose preset ASKS for it (CASCADE_PRESET_SHOW_TEXT_OUTPUT, which this window used to drop).
+    if (withOutput && foxsdr::slintkit::presetOpensOutput(r.caps, openFlags_)) {
         openPage("output", 1, "", "", cascade::i18n::tr("Decoder output"));
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// LANE E35 - A PRESET OR START THE PERSON PRESSED LEAVES THEM ON THE PLUGIN'S OWN PAGE (land_logic.hpp).
+// An open page comes to the front; a torn-off one is unrolled and left where it is (not moved over other windows).
+void KitPublisher::frontPageById(const std::string& id) {
+    for (Page& p : pages_) {
+        if (p.id != id) { continue; }
+        if (p.torn) { p.rolled = false; } else { showPage(id); }
+        return;
+    }
+}
+
+// The Decoder output page, showing only this plugin's lines, in front.
+void KitPublisher::showOutputFor(const std::string& name) {
+    outputFilter_ = name;
+    openPage("output", 1, "", "", cascade::i18n::tr("Decoder output"));
+    frontPageById("output");
+}
+
+// The plugin's pages are opened (as a preset does) and its MAIN page is put in front: the first of its panel, instrument, picture and map pages (the Fitted modules SHOW key's order); a plugin
+// with none of them lands on the Decoder output filtered to it when it writes lines, else on its module page. NOTHING HERE TUNES OR STARTS ANYTHING: it only shows (lane E18's rule).
+void KitPublisher::landOn(const PluginRow& r, bool withOutput) {
+    if (!r.loaded || r.stopped) { return; }
+    openFlags_ = 0u;
+    openWindowsFor(r, withOutput);
+    switch (foxsdr::slintkit::landKindFor(r.caps)) {
+        case foxsdr::slintkit::LandKind::Panel: frontPageById("panel:" + r.name); break;
+        case foxsdr::slintkit::LandKind::Instrument: {
+            std::string id;
+            for (const Page& p : pages_) { if (p.id.rfind("instrument:" + r.name + "|", 0) == 0) { id = p.id; break; } }
+            if (!id.empty()) { frontPageById(id); }
+            break;
+        }
+        case foxsdr::slintkit::LandKind::Image: frontPageById("image:" + r.name); break;
+        case foxsdr::slintkit::LandKind::Map: frontPageById("map:" + r.name); break;
+        case foxsdr::slintkit::LandKind::Output: showOutputFor(r.name); break;
+        case foxsdr::slintkit::LandKind::Module: {
+            const std::string id = "module:" + r.file;
+            openPage(id, 7, r.name, r.file, r.caps != 0u ? r.name : r.file);
+            frontPageById(id);
+            break;
+        }
+    }
+}
+
+// Once a tick: a plugin whose preset or START the person pressed, and which the lists now show running, is landed on (once). A press the engine never answered is forgotten after a few seconds.
+void KitPublisher::processLanding() {
+    for (const std::string& file : land_.pending()) {
+        const PluginRow* r = rowByFile(kit_.lists().rows, file);
+        if (r == nullptr) { land_.drop(file); continue; }
+        if (!land_.take(file, r->loaded && !r->stopped, nowMs_)) { continue; }
+        const PluginRow row = *r;
+        if (frontIsOwn(row)) { continue; }   // the person pressed it ON the plugin's own page (its module page, its panel...): they stay there, and nothing else is opened or moved (what a preset event opens it still opens)
+        landOn(row, true);
+    }
+}
+
+// Is what is in front already a page of this plugin's own (land_logic.hpp frontIsPluginsOwn)?
+bool KitPublisher::frontIsOwn(const PluginRow& r) const {
+    const int v = ui_.get_view_index();
+    if (v < 3 || v - 3 >= static_cast<int>(pages_.size())) { return false; }
+    const Page& p = pages_[static_cast<std::size_t>(v - 3)];
+    return foxsdr::slintkit::frontIsPluginsOwn(p.kind, p.file, outputFilter_, r.file, r.name);
 }
 
 const PluginRow* KitPublisher::rowOf(const Page& p) const {
@@ -308,6 +428,28 @@ std::string KitPublisher::globeState(const std::string& what) const {
     for (const auto& n : names) { if (what == n.first) { return globe_->stateText(n.second); } }
     return "globe.propagation|ft8|goes|solar|satellites|status, not globe." + what;
 }
+
+// LANE E35 (test seams of the bounded run): what is in front, what its strip says, what the Decoder output is filtered to.
+std::string KitPublisher::frontLine() const {
+    const int v = ui_.get_view_index();
+    if (v == 0) { return "receiver"; }
+    if (v == 1) { return "patch"; }
+    if (v >= 3 && v - 3 < static_cast<int>(pages_.size())) { return pages_[static_cast<std::size_t>(v - 3)].title; }
+    return "view " + std::to_string(v);
+}
+
+std::string KitPublisher::stripLine() const {
+    const int v = ui_.get_view_index();
+    if (v < 3 || v - 3 >= static_cast<int>(pages_.size())) { return std::string(); }
+    std::vector<DecoderLine> got;
+    std::string name;
+    if (!linesStripOf(pages_[static_cast<std::size_t>(v - 3)], got, name)) { return std::string(); }
+    std::string s;
+    for (const DecoderLine& l : got) { s += (s.empty() ? "" : " | ") + l.text; }
+    return s;
+}
+
+std::string KitPublisher::outputFilterLine() const { return outputFilter_; }
 
 std::string KitPublisher::pagesLine() const {
     std::string s = "pages:";
@@ -424,19 +566,134 @@ void KitPublisher::fillPrelude(const Page& p, PageTab& t, std::string& sig) {
     sig += p.settingsOpen ? "o" : "c";
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------
+// THE STATUS STRIP (lane E36; strip_logic.hpp): one component on every page of one plugin, fed by one function.
+void KitPublisher::trackFed(const FoxReceiverState& state) {
+    const bool running = (state.flags & FOXAPI_RX_RUNNING) != 0u;
+    std::set<std::string> fedNow;
+    for (const PluginRow& r : kit_.lists().rows) {
+        if (r.loaded && r.decoder && r.fed && running && !r.stopped) { fedNow.insert(r.file); fedSince_.emplace(r.file, nowMs_); }
+    }
+    for (auto it = fedSince_.begin(); it != fedSince_.end();) { if (fedNow.count(it->first) == 0u) { it = fedSince_.erase(it); } else { ++it; } }
+}
+
+// "It has decoded something": a picture, a table row, an instrument reading or a map target. A plugin that has one of those channels also writes STATUS lines ("listening for a sync train"), so its lines
+// are not the answer - they ride the strip as the plugin's own latest line instead. A plugin whose only output is text is the other case: its lines are what it decodes.
+bool KitPublisher::pluginHasOutput(const PluginRow& r) const {
+    const cascade::core::HostImage* img = kit_.imageOf(r.name);
+    if (img != nullptr && img->width > 0u) { return true; }
+    for (const cascade::core::HostPanel& pn : kit_.panels()) { if (pn.plugin == r.name && !pn.rows.empty()) { return true; } }
+    for (const cascade::core::HostInstrument& in : kit_.instruments()) { if (in.plugin == r.name && (in.have || !in.rows.empty())) { return true; } }
+    for (const cascade::core::HostTrack& tr : kit_.tracks()) { if (tr.plugin == r.name) { return true; } }
+    constexpr std::uint32_t kOtherOutput = CASCADE_CAP_IMAGE_DECODER | CASCADE_CAP_PANEL | CASCADE_CAP_INSTRUMENT | CASCADE_CAP_TRACK_SOURCE;
+    if ((r.caps & kOtherOutput) == 0u) {
+        for (const DecoderLine& l : kit_.decoderLines()) { if (l.plugin == r.name) { return true; } }
+    }
+    return false;
+}
+
+StripInput KitPublisher::stripInputFor(const Page& p) const {
+    StripInput in;
+    const PluginRow* r = rowOf(p);
+    in.row = r;
+    if (r == nullptr) { return in; }
+    in.receiverRunning = (state_.flags & FOXAPI_RX_RUNNING) != 0u;
+    in.deviceOpen = (state_.flags & FOXAPI_RX_DEVICE_OPEN) != 0u;
+    in.deviceOpening = (state_.flags & FOXAPI_RX_DEVICE_OPENING) != 0u;
+    in.openRadioMask = radioMask_ != 0u ? radioMask_ : 1u;
+    const std::uint32_t listRadio = LiveTable::listRadio();
+    in.selectedRadio = listRadio >= 1u && listRadio <= 8u ? static_cast<int>(listRadio) : 1;
+    in.sampleRateHz = state_.sampleRateHz;
+    in.deviceRatesHz = kit_.lists().sampleRatesHz;
+    in.lastDenied = kit_.lists().lastDenied;
+    const auto since = fedSince_.find(r->file);
+    in.fedSeconds = since != fedSince_.end() ? static_cast<double>(nowMs_ - since->second) / 1000.0 : 0.0;
+    in.decoded = pluginHasOutput(*r);
+    const auto& ring = kit_.decoderLines();
+    for (auto it = ring.rbegin(); it != ring.rend(); ++it) { if (it->plugin == r->name) { in.latestLine = it->text; break; } }
+    return in;
+}
+
+// A module's own page (kind 7) already carries START / STOP and RE-ENABLE in its header, and a second key of the same name on one page is ambiguous to a person and to every script that presses "START":
+// there the strip says the same thing in words and leaves those two keys to the header. Every other page of a plugin has no such key, so its strip's key is the only one.
+StripModel KitPublisher::stripOf(const Page& p) const {
+    StripModel m = stripFor(stripInputFor(p));
+    if (p.kind == 7 && (m.action == StripAction::StartPlugin || m.action == StripAction::Reenable)) { m.keyLabel.clear(); m.action = StripAction::None; }
+    return m;
+}
+
+void KitPublisher::fillStrip(const Page& p, PageTab& t, std::string& sig) {
+    ::StatusStripModel s{};
+    const StripModel m = pageKindHasStrip(p.kind) ? stripOf(p) : StripModel{};
+    s.shown = m.shown;
+    s.text = ss(m.text);
+    s.detail = ss(m.detail);
+    s.key_label = ss(m.keyLabel);
+    s.tone = m.tone == StripTone::Good ? ::ChipTone::Good : m.tone == StripTone::Warn ? ::ChipTone::Warn : ::ChipTone::Neutral;
+    s.name = ss(m.name);
+    t.strip = s;
+    sig += "S" + m.name + "|" + m.text + "|" + m.detail + "|" + m.keyLabel;
+}
+
+// The key under the strip, pressed by the person. It recomputes the strip and does what ITS reason offers (an action that retunes or starts a radio is the key's own words).
+void KitPublisher::pressStripKey(const Page& p) {
+    const StripModel m = stripOf(p);
+    const PluginRow* r = rowOf(p);
+    if (!m.shown || r == nullptr) { return; }
+    switch (m.action) {
+        case StripAction::None: break;
+        case StripAction::StartPlugin: kit_.startStop(r->file, false); break;
+        case StripAction::Reenable: kit_.reenable(r->file); break;
+        case StripAction::AllowTune: kit_.setGrant(r->file, 1, true); break;
+        case StripAction::AllowSettings: kit_.setGrant(r->file, 2, true); break;
+        case StripAction::SetRate: kit_.submit(cascade::core::cmd::makeNum(FOXAPI_OP_SET_SAMPLE_RATE, m.rateHz)); break;
+        case StripAction::RunHere: kit_.setPluginRadio(r->file, m.radio, true); break;
+        case StripAction::StartReceiver: kit_.submit(cascade::core::cmd::makeInt(FOXAPI_OP_RUN, 1)); break;
+    }
+}
+
+// WHAT THE WINDOW HOLDS, not what this unit would compute now: the strips are read back from the published page models, so a page whose strip was never handed to the window shows "none" here.
+std::string KitPublisher::stripsLine() const {
+    std::string s = "strips:";
+    for (std::size_t i = 0; i < pages_.size() && i < pagesModel_->row_count(); ++i) {
+        const Page& p = pages_[i];
+        if (!pageKindHasStrip(p.kind)) { continue; }
+        const auto row = pagesModel_->row_data(i);
+        const bool shown = row && row->strip.shown;
+        const std::string key = row ? std::string(row->strip.key_label) : std::string();
+        s += " " + p.title + "=" + (shown ? std::string(row->strip.name) : std::string("none")) + (key.empty() ? std::string() : " key " + key) + ";";
+    }
+    return s;
+}
+
+std::string KitPublisher::stripTextsLine() const {
+    std::string s;
+    for (std::size_t i = 0; i < pages_.size() && i < pagesModel_->row_count(); ++i) {
+        const Page& p = pages_[i];
+        if (!pageKindHasStrip(p.kind)) { continue; }
+        const auto row = pagesModel_->row_data(i);
+        if (!row || !row->strip.shown) { continue; }
+        s += (s.empty() ? "" : " | ") + p.title + ": " + std::string(row->strip.text) + (std::string(row->strip.detail).empty() ? std::string() : " [" + std::string(row->strip.detail) + "]");
+    }
+    return s;
+}
+
 void KitPublisher::fillOutput(PageTab& t, std::string& sig) {
     std::vector<LogLine> lines;
     const auto& ring = kit_.decoderLines();
-    for (const DecoderLine& l : ring) {
+    std::size_t shown = 0;
+    for (const DecoderLine* lp : foxsdr::slintkit::outputLines(ring, outputFilter_)) {   // lane E35: the page filtered to one plugin ("Open all" of its strip, or a preset or START that landed here)
+        const DecoderLine& l = *lp;
+        ++shown;
         LogLine x{};
         x.plugin = ss(l.plugin);
         x.text = ss(l.text);
         x.tone = l.tone == 1 ? LineTone::Warn : l.tone == 2 ? LineTone::Err : LineTone::Normal;
         lines.push_back(std::move(x));
     }
-    sig += "L" + n(ring.size()) + (ring.empty() ? "" : std::to_string(ring.back().id));
+    sig += "L" + n(ring.size()) + (ring.empty() ? "" : std::to_string(ring.back().id)) + "F" + outputFilter_ + n(shown);
     t.lines = model(std::move(lines));
-    t.count_text = ss(cascade::core::formatText(ring.size() == 1 ? cascade::i18n::tr("%d line") : cascade::i18n::tr("%d lines"), static_cast<int>(ring.size())));
+    t.count_text = ss(cascade::core::formatText(shown == 1 ? cascade::i18n::tr("%d line") : cascade::i18n::tr("%d lines"), static_cast<int>(shown)));
     std::vector<DecoderBar> bars;
     for (const PluginRow& r : kit_.lists().rows) {
         if (!r.loaded || r.stopped || r.presets.empty() || (r.caps & CASCADE_CAP_DECODER) == 0u) { continue; }
@@ -447,6 +704,34 @@ void KitPublisher::fillOutput(PageTab& t, std::string& sig) {
         bars.push_back(std::move(b));
     }
     t.bars = model(std::move(bars));
+}
+
+// LANE E35: the page's own plugin's newest lines (kinds 2 to 5, for a plugin that writes lines): the strip under its page. Empty strip + shown = it has not spoken yet.
+bool KitPublisher::linesStripOf(const Page& p, std::vector<DecoderLine>& out, std::string& name) const {
+    if (p.kind < 2 || p.kind > 5) { return false; }
+    const PluginRow* r = rowOf(p);
+    if (r == nullptr || !foxsdr::slintkit::writesLines(r->caps)) { return false; }
+    name = r->name;
+    out = foxsdr::slintkit::lastLinesOf(kit_.decoderLines(), r->name, 3);
+    return true;
+}
+
+void KitPublisher::fillLinesStrip(const Page& p, PageTab& t, std::string& sig) {
+    std::vector<DecoderLine> got;
+    std::string name;
+    std::vector<LogLine> lines;
+    t.lines_strip_shown = linesStripOf(p, got, name);
+    for (const DecoderLine& l : got) {
+        LogLine x{};
+        x.plugin = ss(l.plugin);
+        x.text = ss(l.text);
+        x.tone = l.tone == 1 ? LineTone::Warn : l.tone == 2 ? LineTone::Err : LineTone::Normal;
+        lines.push_back(std::move(x));
+        sig += std::to_string(l.id) + ",";
+    }
+    sig += t.lines_strip_shown ? "Y" : "n";
+    t.lines_strip = model(std::move(lines));
+    t.lines_strip_name = ss(name);
 }
 
 void KitPublisher::fillPicture(const Page& p, PageTab& t, std::string& sig) {
@@ -603,6 +888,7 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
         s.comp.setLayers(true, true);   // user bug B: the coastline is the picture until one tile of the basemap is painted for this view (the compositor draws it only while no tile is), and again when every tile of a view is missing
         s.comp.setTrailLook(look_.trailWidthPx, look_.iconPx, look_.trailStyle);   // the Display settings: trail width (to the wingspan) and style
         s.comp.setHome(home, state.rxLatDeg, state.rxLonDeg);
+        s.comp.setRingUnitMetres(foxsdr::slintmapj::ringUnitMetres(s.j.units));   // E39: the rings fall on round miles / nautical miles under those choices
         if (s.coverageOn && home) {
             std::vector<double> km(static_cast<std::size_t>(cascade::gui::CoverageMap::kBuckets), 0.0);
             for (int b = 0; b < cascade::gui::CoverageMap::kBuckets; ++b) { km[static_cast<std::size_t>(b)] = kit_.coverage().maxKm(b); }
@@ -855,8 +1141,8 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
                                              : T("No position set. DISTANCE, BEARING and the coverage overlay on this window stay blank until one is - none of them can be computed without it. A plugin that predicts passes keeps its observer position separately, in its own configuration."))});
             notes.push_back({ss(""), ss(!home ? T("Coverage measures distances from the receiver, so it needs a position first. Set one with Set RX here.")
                                        : kit_.coverage().empty() ? T("Nothing plotted. The ring records how far out a target has been PLOTTED on each of 72 bearings - from every plugin, and from computed positions as well as received ones.")
-                                       : cascade::core::formatText(cascade::i18n::tr("%d of %d bearings reached, furthest %.0f km. Plotted positions, computed or received. RESET clears the ring and starts again."),
-                                                                   static_cast<int>(kit_.coverage().filledBuckets()), static_cast<int>(cascade::gui::CoverageMap::kBuckets), kit_.coverage().peakKm()))});
+                                       : foxsdr::slintmapj::coverageNoteText(s.j.units, static_cast<int>(kit_.coverage().filledBuckets()), static_cast<int>(cascade::gui::CoverageMap::kBuckets), kit_.coverage().peakKm(),
+                                                                             [](const std::string& k) { return std::string(cascade::i18n::tr(k.c_str())); }))});   // E39: the unit choice
             if (!pg->selectedId.empty()) {   // a target is picked: what the deck cannot say about it, and why
                 notes.push_back({ss(T("NEXT PASSES - THIS TARGET")), ss(T("A pass prediction needs the orbit itself. A track source reports a position, not the elements it came from, so these cannot be computed here - a receiver position alone would not be enough."))});
                 notes.push_back({ss(""), ss(T("INCLINATION, ORBITAL PERIOD and the age of the element set are not part of what a track source reports, so nothing here can show them - and no receiver position will change that."))});
@@ -893,14 +1179,23 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
     m.coverage_on = s.coverageOn;
     m.trails_on = s.trailsOn;
     m.alt_colours = s.altColours;
-    m.trail_style = look_.trailStyle == slintmap::TrailStyle::Ribbon ? 1 : 0;   // item 5: the keys show the saved style (the interface half's mapTrailStyle, handed in as the look)
+    m.trail_style = static_cast<int>(look_.trailStyle);   // 0 line, 1 ribbon, 2 altitude ribbon (E39)   // item 5: the keys show the saved style (the interface half's mapTrailStyle, handed in as the look)
     m.on_screen_only = s.onScreenOnly;
     m.coverage_empty = kit_.coverage().empty();
     m.coverage_status = ss(!home ? std::string(cascade::i18n::tr("set the RX position to measure coverage")) : kit_.coverage().empty() ? std::string(cascade::i18n::tr("nothing heard"))
-                           : cascade::core::formatText(cascade::i18n::tr("%d of %d bearings, best %.0f km"), static_cast<int>(kit_.coverage().filledBuckets()), static_cast<int>(cascade::gui::CoverageMap::kBuckets), kit_.coverage().peakKm()));
+                           : foxsdr::slintmapj::coverageStatusText(s.j.units, static_cast<int>(kit_.coverage().filledBuckets()), static_cast<int>(cascade::gui::CoverageMap::kBuckets), kit_.coverage().peakKm(),
+                                                                   [](const std::string& k) { return std::string(cascade::i18n::tr(k.c_str())); }));   // E39: the unit choice (a tester set Imperial and read "best 18 km")
     m.sort_label = ss(cascade::gui::trackSortKeyName(cascade::gui::trackSortKeyForMenuIndex(s.sortKey)));
     m.sort_ascending = s.sortAscending;
     m.rx_known = home;
+    // lane E34: no marker on this page: one line says why, with Open to the plugin's own page (the page itself is not the one wanted)
+    if (placed == 0u) {
+        const PluginRow* wr = rowOf(p);
+        const bool decoder = wr != nullptr && (wr->caps & (CASCADE_CAP_DECODER | CASCADE_CAP_IQ_DECODER)) != 0u;
+        m.why_text = ss(mapPageWhy(p.plugin, decoder, kit_.decoderLineCount(p.plugin)));
+        m.why_open_label = ss(wr != nullptr ? cascade::i18n::tr("Open") : "");
+        sig += "W" + std::string(m.why_text);
+    }
     if (!m.satellite) m.rx_text = ss(home ? "RX " + fmt("%.4f", state.rxLatDeg) + " " + fmt("%.4f", state.rxLonDeg) : std::string(cascade::i18n::tr("no receiver position: Set RX here, then click the map")));
     sig += std::string(m.count_text) + std::string(m.following) + std::string(m.coverage_status) + (s.pickArmed ? "P" : "") + s.hoverText + std::string(m.scale_text) + std::string(m.attribution);
     sig += std::string(m.follow_ask_text) + std::string(m.list_footnote);
@@ -995,6 +1290,14 @@ void KitPublisher::fillFitted(PageTab& t, const FoxReceiverState& state, std::st
     t.fitted = f;
 }
 
+bool KitPublisher::openModulePage(const std::string& file) {
+    const PluginRow* r = rowByFile(kit_.lists().rows, file);
+    if (r == nullptr) { return false; }
+    openPage("module:" + r->file, 7, r->name, r->file, r->caps != 0u ? r->name : r->file);
+    showPage("module:" + r->file);
+    return true;
+}
+
 void KitPublisher::fillModule(const Page& p, PageTab& t, const FoxReceiverState& state, std::string& sig) {
     const PluginRow* r = rowByFile(kit_.lists().rows, p.file);
     ModuleModel m{};
@@ -1015,6 +1318,7 @@ void KitPublisher::fillModule(const Page& p, PageTab& t, const FoxReceiverState&
     m.lamp = lampOfState(st);
     m.offers_start = fittedOffersStart(*r);
     m.can_run = r->loaded;
+    m.open_shown = r->loaded && !r->stopped && openTargetOf(*r, false) != OpenTarget::Module;   // lane E34: the one Open, where there is a page of its own to open
     m.tune_shown = r->loaded && (r->caps & CASCADE_CAP_HOST_CLIENT) != 0u;
     m.tune_on = r->tuneAllowed;
     m.settings_shown = r->loaded && r->askedSettings;
@@ -1062,6 +1366,9 @@ void KitPublisher::fillModule(const Page& p, PageTab& t, const FoxReceiverState&
         if (body != moduleBodies_.end()) { m.body = body->second; sig += "B" + moduleBodiesSig_; }
     }
     sig += std::string(m.state_word) + std::string(m.sentence) + std::string(m.tx_state) + std::string(m.notice) + std::to_string(r->tuneAllowed) + std::to_string(r->settingsAllowed) + std::to_string(r->txBits) + std::to_string(r->runMode) + std::to_string(r->commands.size());
+    // THE "NOTICES" HEADING (0.99.118): the legal notice and every notice the module declares, with where each stands. Its words are in the page's signature,
+    // so an answer redraws the page.
+    if (notices_ != nullptr) { m.notices = notices_->headingModel(p.file, sig); }
     t.module = m;
 }
 
@@ -1183,6 +1490,19 @@ void KitPublisher::fillDetails(PageTab& t, const FoxReceiverState& state, std::s
 // differs from the one before).
 void KitPublisher::fillStore(PageTab& t, std::string& sig) {
     t.store = storeModel_;
+    // lane E34: the head of a FITTED plugin's page says what a person can do - its state, Open, Start / Stop - before the description; the module is the one the window already knows
+    if (storeModel_.plugin.shown && storeModel_.plugin.module_file.size() > 0) {
+        const PluginRow* r = rowByFile(kit_.lists().rows, std::string(storeModel_.plugin.module_file));
+        const PluginActions a = pluginActionsOf(r);
+        ::StorePluginPage p = t.store.plugin;
+        p.fitted = a.shown;
+        p.state_text = ss(a.state);
+        p.open_label = ss(a.shown ? cascade::i18n::tr("Open") : "");
+        p.run_shown = a.can_run;
+        p.run_label = ss(a.offers_start ? cascade::i18n::tr("START") : cascade::i18n::tr("STOP"));
+        t.store.plugin = p;
+        sig += "F" + a.state + (a.can_run ? "r" : "") + (a.offers_start ? "s" : "");
+    }
     t.chip = ss(storeChip_.empty() ? std::string(cascade::i18n::tr("IDLE")) : storeChip_);
     sig += "S" + std::to_string(storeRevision_);
 }
@@ -1352,6 +1672,8 @@ PageTab KitPublisher::pageModel(const Page& p, const FoxReceiverState& state, st
     sig = p.id + (p.torn ? "T" : "") + fmt("%.0f", p.tx) + fmt("%.0f", p.ty) + fmt("%.0f", p.tw) + fmt("%.0f", p.th) + (p.rolled ? "r" : "") + (p.follow ? "f" : "");
     const PluginRow* r = rowOf(p);
     bool chipIdle = false;   // the chip says IDLE or WAIT (decided from the state: the words themselves are translated)
+    t.filter_name = ss(p.kind == 1 ? outputFilter_ : std::string());   // lane E35
+    if (p.kind >= 2 && p.kind <= 5) { fillLinesStrip(p, t, sig); }          // lane E35: the plugin's last lines under its page
     switch (p.kind) {
         case 1: fillOutput(t, sig); break;
         case 2: { fillPrelude(p, t, sig); fillPicture(p, t, sig); const auto* img = kit_.imageOf(p.plugin); chipIdle = img == nullptr || img->width == 0u; t.chip = ss(imageChip(img, r != nullptr && r->asleep)); } break;
@@ -1370,6 +1692,7 @@ PageTab KitPublisher::pageModel(const Page& p, const FoxReceiverState& state, st
     }
     t.chip_tone = p.kind == 11 ? transmitChipTone_ : p.kind == 9 ? storeChipTone_ : chipIdle || std::string(t.chip) == "IDLE" || std::string(t.chip) == "WAIT" || std::string(t.chip).empty() ? ChipTone::Neutral : ChipTone::Good;   // the engine's own chip words (teleprinter, beacon, meter, weather) stay English
     sig += std::string(t.chip);
+    fillStrip(p, t, sig);   // lane E36: the status strip at the top of every page that belongs to one plugin
     globe_->fill(p.plugin, p.kind, state, t.globe, sig);   // the 3D view a plugin page offers beside its own (docs 6.65)
     return t;
 }
@@ -1382,6 +1705,7 @@ void keepPageModels(const PageTab& old, PageTab& t) {
     t.presets = reuseModelFrom(old.presets, t.presets);
     t.fields = reuseModelFrom(old.fields, t.fields);
     t.lines = reuseModelFrom(old.lines, t.lines);
+    t.lines_strip = reuseModelFrom(old.lines_strip, t.lines_strip);
     t.bars = reuseModelFrom(old.bars, t.bars);
     t.columns = reuseModelFrom(old.columns, t.columns);
     t.rows = reuseModelFrom(old.rows, t.rows);
@@ -1498,7 +1822,8 @@ void KitPublisher::publishDecodeBank(const FoxReceiverState& state) {
         const std::string why = cascade::gui::trackSourceAbsenceNote(foxsdr::slinttools::trackCensus(k.rows), cascade::i18n::tr("target positions"),
                                                                        cascade::i18n::tr("A tracker plugin reports the positions a map draws - install one from the plugin store above."));
         add(10, "mapnote", "", "", ChipTone::Neutral, LampState::Off, false, false, true, "", why, ChipTone::Neutral);
-    }
+        mapNote_ = why;
+    } else { mapNote_.clear(); }
     const char* kRowTip = cascade::i18n::tr("Opens this plugin's window. Nothing opens it for you; close it from its key and it stays closed - opening it also starts the decoder. It does not retune the radio: use one of the plugin's preset keys for that.");
     for (const PluginRow& r : k.rows) {
         if (!r.loaded || r.stopped) { continue; }
@@ -1703,11 +2028,18 @@ void KitPublisher::publish(const FoxReceiverState& state) {
     state_ = state;
     pollSave();
     nowMs_ = clockMs();
+    trackFed(state);   // lane E36: how long each decoder has been fed, for the status strip
     const KitEvents ev = kit_.takeEvents();
     for (const std::string& file : ev.presetApplied) {
         const PluginRow* r = rowByFile(kit_.lists().rows, file);
-        if (r != nullptr) { openWindowsFor(*r, true); }
+        if (r != nullptr) {
+            const auto fl = ev.presetFlags.find(file);
+            openFlags_ = fl != ev.presetFlags.end() ? fl->second : 0u;
+            openWindowsFor(*r, true);
+            openFlags_ = 0u;
+        }
     }
+    processLanding();
     if (ev.muteTuneAway && !kit_.lists().muteCauses.empty()) {
         muteNames_.clear(); muteKeys_.clear();
         for (const MuteCause& c : kit_.lists().muteCauses) { muteNames_.push_back(c.name); muteKeys_.push_back(c.key); }
@@ -1834,7 +2166,15 @@ void KitPublisher::wire() {
         if (!rowOpt) { return; }
         const DecodeRow r = *rowOpt;
         if (r.kind != 2) { return; }
-        for (const BlockedRow& b : kit_.lists().blocked) { if (b.file == std::string(r.id) && !b.id.empty()) { kit_.updateBlocked(b.id); } }
+        for (const BlockedRow& b : kit_.lists().blocked) {
+            if (b.file != std::string(r.id) || b.id.empty()) { continue; }
+            // An UPDATE button like the store's: the same notices sheet first (0.99.118).
+            if (notices_ != nullptr) {
+                notices_->pressBlockedUpdate(b.id, [this, id = b.id](bool listInHand) { kit_.updateBlocked(id, listInHand); });
+            } else {
+                kit_.updateBlocked(b.id);
+            }
+        }
     });
     ui_.global<::KitEvents>().on_decode_row_key2([this](int i) {
         auto rows = ui_.get_decode_rows();
@@ -1859,7 +2199,7 @@ void KitPublisher::wire() {
         kit_.setCatalogueUrl(t);
         return true;
     });
-    ui_.global<::KitEvents>().on_decode_output_clicked([this] { if (findPage("output") != nullptr) { closePage("output"); } else { openPage("output", 1, "", "", cascade::i18n::tr("Decoder output")); showPage("output"); } });
+    ui_.global<::KitEvents>().on_decode_output_clicked([this] { if (findPage("output") != nullptr) { closePage("output"); } else { outputFilter_.clear(); openPage("output", 1, "", "", cascade::i18n::tr("Decoder output")); showPage("output"); } });
     ui_.global<::KitEvents>().on_decode_stop_all([this] {
         std::vector<std::string> keys;
         const bool running = (state_.flags & FOXAPI_RX_RUNNING) != 0u;
@@ -1876,6 +2216,7 @@ void KitPublisher::wire() {
     ui_.global<::KitEvents>().on_decode_entry_preset([this, entryRow](int e, int i) {
         const PluginRow* r = entryRow(e);
         if (r == nullptr || i < 0 || i >= static_cast<int>(r->presets.size())) { return; }
+        land_.pressed(r->file, nowMs_);   // lane E35: the person's own press: they are left on the plugin's page
         kit_.applyPreset(r->file, r->presets[static_cast<std::size_t>(i)]);
     });
     ui_.global<::KitEvents>().on_decode_entry_forgot([this, entryRow](int e, int i) {
@@ -1900,7 +2241,7 @@ void KitPublisher::wire() {
         presetNoteFile_ = r->file;
         presetNote_ = cascade::core::formatText(cascade::i18n::tr("Saved %.4f MHz as a preset for %s"), state_.tunedHz / 1e6, r->name.c_str());
     });
-    ui_.global<::KitEvents>().on_decode_entry_run([this, entryRow](int e) { const PluginRow* r = entryRow(e); if (r != nullptr) { kit_.startStop(r->file, !r->stopped && !r->asleep); } });
+    ui_.global<::KitEvents>().on_decode_entry_run([this, entryRow](int e) { const PluginRow* r = entryRow(e); if (r != nullptr) { if (r->stopped || r->asleep) { land_.pressed(r->file, nowMs_); } kit_.startStop(r->file, !r->stopped && !r->asleep); } });
     ui_.global<::KitEvents>().on_decode_entry_runs_on([this, entryRow](int e, int radio) {
         const PluginRow* r = entryRow(e);
         if (r != nullptr && radio >= 1 && radio <= 8) { kit_.setPluginRadio(r->file, radio, !r->stopped); }   // a running plugin goes on running on its new radio; a stopped one stays stopped
@@ -1971,7 +2312,7 @@ void KitPublisher::wire() {
         p.torn = true;
         if (currentPage() == i) { ui_.set_view_index(0); }
     });
-    ui_.on_add_window_clicked([this] { openPage("output", 1, "", "", cascade::i18n::tr("Decoder output")); showPage("output"); });
+    ui_.on_add_window_clicked([this] { outputFilter_.clear(); openPage("output", 1, "", "", cascade::i18n::tr("Decoder output")); showPage("output"); });   // lane E35: "+ Window" shows every plugin's lines
     ui_.global<::KitEvents>().on_page_chrome_close([this](int i) { if (i >= 0 && i < static_cast<int>(pages_.size())) { closePage(pages_[static_cast<std::size_t>(i)].id); } });
     ui_.global<::KitEvents>().on_page_chrome_rollup([this](int i) { if (i >= 0 && i < static_cast<int>(pages_.size())) { pages_[static_cast<std::size_t>(i)].rolled = !pages_[static_cast<std::size_t>(i)].rolled; } });
     ui_.global<::KitEvents>().on_page_chrome_dock([this](int i) { if (i >= 0 && i < static_cast<int>(pages_.size())) { pages_[static_cast<std::size_t>(i)].torn = false; ui_.set_view_index(3 + i); } });
@@ -2005,7 +2346,7 @@ void KitPublisher::wire() {
     const auto page = [this](int i) -> Page* { return i >= 0 && i < static_cast<int>(pages_.size()) ? &pages_[static_cast<std::size_t>(i)] : nullptr; };
     ui_.global<::KitEvents>().on_page_preset_pressed([this, page](int i, int k) {
         Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr;
-        if (r != nullptr && k >= 0 && k < static_cast<int>(r->presets.size())) { kit_.applyPreset(r->file, r->presets[static_cast<std::size_t>(k)]); }
+        if (r != nullptr && k >= 0 && k < static_cast<int>(r->presets.size())) { land_.pressed(r->file, nowMs_); kit_.applyPreset(r->file, r->presets[static_cast<std::size_t>(k)]); }   // lane E35: the person's press lands them on the plugin's page
     });
     ui_.global<::KitEvents>().on_page_preset_forgot([this, page](int i, int k) {
         Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr;
@@ -2020,6 +2361,11 @@ void KitPublisher::wire() {
         p->saveNote.clear();
         kit_.forgetPreset(r->file, r->presets[static_cast<std::size_t>(k)]);
     });
+    ui_.global<::KitEvents>().on_page_strip_open([this, page](int i) {   // lane E35: "Open all" of a plugin's strip
+        Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr;
+        if (r != nullptr) { const std::string name = r->name; showOutputFor(name); }
+    });
+    ui_.global<::KitEvents>().on_page_output_show_all([this](int) { outputFilter_.clear(); });   // lane E35: "Show all" of a filtered Decoder output
     ui_.global<::KitEvents>().on_page_save_clicked([this, page](int i) { Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr; if (r != nullptr) { kit_.savePreset(r->file); } });
     ui_.global<::KitEvents>().on_page_settings_toggled([page](int i) { if (Page* p = page(i)) { p->settingsOpen = !p->settingsOpen; } });
     ui_.global<::KitEvents>().on_page_setting_committed([this, page, settingOf](int i, int id, slint::SharedString text) {
@@ -2031,13 +2377,13 @@ void KitPublisher::wire() {
         if (s != nullptr) { kit_.editSetting(r->file, *s, on ? "1" : ""); }
     });
     ui_.global<::KitEvents>().on_page_browse_clicked([this, page](int i, int id) { Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr; if (r != nullptr) { browseSetting(r->file, id); } });
-    ui_.global<::KitEvents>().on_page_map_trail_style([this](int, int style) { if (trailStyleSink_) { trailStyleSink_(style == 1 ? 1 : 0); } look_.trailStyle = style == 1 ? slintmap::TrailStyle::Ribbon : slintmap::TrailStyle::Line; });
+    ui_.global<::KitEvents>().on_page_map_trail_style([this](int, int style) { const int saved = style == 1 || style == 2 ? style : 0; if (trailStyleSink_) { trailStyleSink_(saved); } look_.trailStyle = saved == 1 ? slintmap::TrailStyle::Ribbon : saved == 2 ? slintmap::TrailStyle::AltitudeRibbon : slintmap::TrailStyle::Line; });
     ui_.global<::KitEvents>().on_page_bar_preset_pressed([this](int, int bar, int k) {
         int b = 0;
         for (const PluginRow& r : kit_.lists().rows) {
             if (!r.loaded || r.stopped || r.presets.empty() || (r.caps & CASCADE_CAP_DECODER) == 0u) { continue; }
             if (b++ != bar) { continue; }
-            if (k >= 0 && k < static_cast<int>(r.presets.size())) { kit_.applyPreset(r.file, r.presets[static_cast<std::size_t>(k)]); }
+            if (k >= 0 && k < static_cast<int>(r.presets.size())) { land_.pressed(r.file, nowMs_); kit_.applyPreset(r.file, r.presets[static_cast<std::size_t>(k)]); }   // lane E35
             return;
         }
     });
@@ -2221,13 +2567,14 @@ void KitPublisher::wire() {
         const PluginRow* r = fittedRow(i, row);
         if (r == nullptr) { return; }
         if (r->loaded && !r->stopped && (r->caps & (CASCADE_CAP_PANEL | CASCADE_CAP_IMAGE_DECODER | CASCADE_CAP_INSTRUMENT | CASCADE_CAP_TRACK_SOURCE)) != 0u) {
-            openWindowsFor(*r, false);   // (the pages open; the radio stays where it is - lane E18)
+            const PluginRow row = *r;
+            landOn(row, false);   // lane E35 (and no autoPreset: the pages open, the radio stays where it is - lane E18): the double click used to open the pages behind the Fitted modules page; now the person is left on the plugin's own
         } else {
             openPage("module:" + r->file, 7, r->name, r->file, r->caps != 0u ? r->name : r->file);
             showPage("module:" + r->file);
         }
     });
-    ui_.global<::KitEvents>().on_page_fitted_run([this, fittedRow](int i, int row) { const PluginRow* r = fittedRow(i, row); if (r != nullptr && r->loaded) { kit_.startStop(r->file, !fittedOffersStart(*r)); } });
+    ui_.global<::KitEvents>().on_page_fitted_run([this, fittedRow](int i, int row) { const PluginRow* r = fittedRow(i, row); if (r != nullptr && r->loaded) { if (fittedOffersStart(*r)) { land_.pressed(r->file, nowMs_); } kit_.startStop(r->file, !fittedOffersStart(*r)); } });
     ui_.global<::KitEvents>().on_page_fitted_show([this, fittedRow](int i, int row) {
         const PluginRow* r = fittedRow(i, row);
         if (r != nullptr) { showModule(*r); }
@@ -2248,7 +2595,15 @@ void KitPublisher::wire() {
     ui_.global<::KitEvents>().on_page_fitted_cleanup([](int) {});
     // a module's page
     ui_.global<::KitEvents>().on_page_module_back([this, page](int i) { Page* p = page(i); if (p == nullptr) { return; } const std::string id = p->id; openPage("fitted", 6, "", "", cascade::i18n::tr("Fitted modules")); showPage("fitted"); closePage(id); });
-    ui_.global<::KitEvents>().on_page_module_run([this, page](int i) { Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr; if (r != nullptr && r->loaded) { kit_.startStop(r->file, !fittedOffersStart(*r)); } });
+    ui_.global<::KitEvents>().on_page_map_open_plugin([this, page](int i) { Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr; if (r != nullptr) { openPlugin(r->file, false, true); } });
+    ui_.global<::KitEvents>().on_page_module_open([this, page](int i) { Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr; if (r != nullptr) { openPlugin(r->file, false); } });
+    // lane E34: the store page of a fitted plugin: Open, and Start / Stop (the module page's own rule)
+    ui_.global<::ExtendEvents>().on_store_plugin_open([this] { openPlugin(std::string(storeModel_.plugin.module_file), false); });
+    ui_.global<::ExtendEvents>().on_store_plugin_run([this] {
+        const PluginRow* r = rowByFile(kit_.lists().rows, std::string(storeModel_.plugin.module_file));
+        if (r != nullptr && r->loaded) { kit_.startStop(r->file, !fittedOffersStart(*r)); }
+    });
+    ui_.global<::KitEvents>().on_page_module_run([this, page](int i) { Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr; if (r != nullptr && r->loaded) { if (fittedOffersStart(*r)) { land_.pressed(r->file, nowMs_); } kit_.startStop(r->file, !fittedOffersStart(*r)); } });
     ui_.global<::KitEvents>().on_page_module_grant([this, page](int i, int kind, bool on) { Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr; if (r != nullptr) { kit_.setGrant(r->file, kind, on); } });
     ui_.global<::KitEvents>().on_page_module_command([this, page](int i, int c) {
         Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr;
@@ -2256,11 +2611,10 @@ void KitPublisher::wire() {
         // the host's setup key sits after the keys DRAWN (fillModule above): the plate's, not every registered command; none are drawn for a stopped module
         if (offersSetup(r) && c == (r->stopped ? 0 : static_cast<int>(plate.size()))) { setupSink_(r->file); return; }
         if (r != nullptr && c >= 0 && c < static_cast<int>(plate.size())) {
-            // the Solar System View's ROTATE / TILT / ZOOM keys drive the 3D camera while the 3D view is on (docs 6.65): the plugin is not sent them then
-            if (globe_->takeCommand(r->name, plate[static_cast<std::size_t>(c)].label)) { return; }
-            kit_.pressCommand(r->file, plate[static_cast<std::size_t>(c)].id);
+            pressPlateKey(r->file, c);
         }
     });
+    ui_.global<::KitEvents>().on_page_strip_key([this, page](int i) { Page* p = page(i); if (p != nullptr) { pressStripKey(*p); } });   // lane E36: the person's press on the strip's key
     ui_.global<::KitEvents>().on_page_setup([this, page](int i) {
         Page* p = page(i); const PluginRow* r = p != nullptr ? rowOf(*p) : nullptr;
         if (offersSetup(r)) { setupSink_(r->file); }

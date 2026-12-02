@@ -161,6 +161,7 @@ bool PluginKit::attach() {
     attach.steps.before = [this](const cascade::core::PluginDirectiveFacts& d) { directiveBefore(d); };
     attach.steps.after = [this](const cascade::core::PluginDirectiveFacts& d) { directiveAfter(d); };
     void* out = nullptr;
+    attach.showsNotices = true;   // this window draws the notices sheet and the Notices headings (notices_publish.cpp)
     const std::int32_t rc = env_.api->get_local_extension(env_.engine, FOXAPI_EXT_PLUGIN_UI, &attach, &out);
     if (rc != FOXAPI_OK || out == nullptr) {
         cascade::core::diagWarnf("slint kit: the engine refused the plugin UI extension (%d) - there are no plugin windows", static_cast<int>(rc));
@@ -214,7 +215,8 @@ void PluginKit::tick(const FoxReceiverState& state, bool listSeqMoved, const std
     }
     if (state.decoderLinesTotal != linesSeenTotal_) {
         linesSeenTotal_ = state.decoderLinesTotal;
-        readDecoderLinesTail(table_, linesLastId_, lines_, kDecoderRing);
+        const std::size_t came = readDecoderLinesTail(table_, linesLastId_, lines_, kDecoderRing);
+        for (std::size_t i = lines_.size() - std::min(came, lines_.size()); i < lines_.size(); ++i) { ++linesBy_[lines_[i].plugin]; }
     }
     syncMapPages(pages_, port_->trackPluginNames(), lists_.rows);
     // the visible counts, the satellite stickiness and the coverage, from this poll's tracks
@@ -351,7 +353,10 @@ void PluginKit::pollEvents() {
     for (auto& e : ev) { e.structSize = sizeof(e); }
     const std::int32_t got = env_.api->poll_events(env_.session, ev, 16);
     for (std::int32_t i = 0; i < got; ++i) {
-        if (ev[i].kind == FOXAPI_EVENT_PRESET_APPLIED) { events_.presetApplied.emplace_back(ev[i].text); }
+        if (ev[i].kind == FOXAPI_EVENT_PRESET_APPLIED) {
+            events_.presetApplied.emplace_back(ev[i].text);
+            events_.presetFlags[ev[i].text] = ev[i].value[0] > 0.0 ? static_cast<std::uint32_t>(ev[i].value[0]) : 0u;   // the preset's own request for the text page (lane E35: the new window used to drop it)
+        }
         else if (ev[i].kind == FOXAPI_EVENT_MUTE_TUNE_AWAY) { events_.muteTuneAway = true; }
     }
 }
@@ -409,6 +414,11 @@ const cascade::core::HostInstrument* PluginKit::instrumentOf(const std::string& 
 std::uint64_t PluginKit::submit(const cascade::core::cmd::QueuedCommand& q) {
     FoxCommand c = q.c;
     c.structSize = sizeof(c);
+    switch (c.op) {   // lane E35: the ops that start, stop or retune, counted (tuneOps)
+        case FOXAPI_OP_RUN: case FOXAPI_OP_SET_FREQUENCY: case FOXAPI_OP_DECODER_START: case FOXAPI_OP_DECODER_STOP: case FOXAPI_OP_DECODER_STOP_ALL:
+        case FOXAPI_OP_PLUGIN_PRESET: case FOXAPP_OP_USER_PRESET_APPLY: case FOXAPP_OP_PLUGIN_AUTO_PRESET: case FOXAPP_OP_PLUGIN_RUN_MODE: ++tuneOps_; break;
+        default: break;
+    }
     FoxSubmitResult r{};
     r.structSize = sizeof(r);
     std::int32_t rc;
@@ -453,7 +463,9 @@ void PluginKit::setRunMode(const std::string& file, int mode) { submit(cascade::
 void PluginKit::reenable(const std::string& file) { submit(cascade::core::cmd::makeText(FOXAPP_OP_PLUGIN_REENABLE, file)); }
 void PluginKit::rescan() { submit(cascade::core::cmd::make(FOXAPI_OP_PLUGIN_RESCAN)); }
 void PluginKit::removeBlocked(const std::string& file) { submit(cascade::core::cmd::makeText(FOXAPP_OP_STORE_REMOVE_BLOCKED, file)); }
-void PluginKit::updateBlocked(const std::string& catalogueId) { submit(cascade::core::cmd::makeText(FOXAPP_OP_STORE_UPDATE, catalogueId)); }
+void PluginKit::updateBlocked(const std::string& catalogueId, bool listInHand) {
+    submit(cascade::core::cmd::makeText(FOXAPP_OP_STORE_UPDATE, catalogueId, 0, 0, listInHand ? 1.0 : 0.0));   // (num[0] 1: the person chose to go on with the list in hand)
+}
 void PluginKit::imagePress(const std::string& plugin, int x, int y) {
     if (x < 0 || y < 0) { return; }
     submit(cascade::core::cmd::makeText(FOXAPP_OP_IMAGE_PRESS, plugin, x, y));

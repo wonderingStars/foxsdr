@@ -6,6 +6,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "engine/plugin_ui_port.hpp"
 
+#include <chrono>
 #include <utility>
 
 #include "core/diag_log.hpp"
@@ -19,7 +20,7 @@ namespace cascade::engine {
 
 namespace cc = cascade::core;
 
-PluginUiPortImpl::PluginUiPortImpl(Engine& engine, Steps steps)
+PluginUiPortImpl::PluginUiPortImpl(Engine& engine, Steps steps, bool showsNotices)
     : engine_(engine),
       steps_(std::move(steps)),
       ui_(engine.pluginApiShared()),
@@ -29,6 +30,8 @@ PluginUiPortImpl::PluginUiPortImpl(Engine& engine, Steps steps)
     // head to apply while its control thread does (Engine::setPluginUiApplier). Installed through attachPluginUi, which also lets go of what
     // the engine's own plugin UI built before there was anyone to build it for and posts the current state, so a window that arrives after
     // the first scan misses no instrument.
+    // (Before the attach, whose replay builds the first host tables.)
+    ui_.setShowsNotices(showsNotices);
     connected_ = engine_.attachPluginUi([this](const cc::PluginDirective& d) { apply(d); });
 }
 
@@ -131,6 +134,29 @@ void PluginUiPortImpl::serveTiles(bool clearFirst, bool serve, std::size_t maxTi
     }
 }
 
+const cc::PluginNoticeFeed& PluginUiPortImpl::noticeFeed() {
+    touch();
+    const std::int64_t nowMs =
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    // (Asking is what refreshes the states, no more often than PluginUi::kNoticeRefreshMs.)
+    const std::vector<cc::HostNoticeModule>& modules = ui_.noticeModules(nowMs);
+    const std::uint64_t board = engine_.noticeBoard().revision();
+    if (ui_.noticeRevision() != noticeUiSeen_ || board != noticeBoardSeen_) {
+        noticeUiSeen_ = ui_.noticeRevision();
+        noticeBoardSeen_ = board;
+        noticeFeed_.modules = modules;
+        noticeFeed_.loadedFiles = ui_.noticeFiles();
+        noticeFeed_.store = engine_.noticeBoard().view();
+        ++noticeFeed_.revision;
+    }
+    return noticeFeed_;
+}
+
+bool PluginUiPortImpl::answerNotice(const std::string& file, const std::string& id, bool accept) {
+    touch();
+    return ui_.answerNotice(file, id, accept);
+}
+
 void PluginUiPortImpl::release() {
     touch();
     // The release directive the engine posts before it unmaps, applied by the interface itself, now: the window's step (fold the map pages),
@@ -164,8 +190,8 @@ void PluginUiPortImpl::apply(const cc::PluginDirective& d) {
     if (steps_.after) { steps_.after(f); }
 }
 
-std::unique_ptr<cc::PluginUiPort> attachPluginUiPort(Engine& engine, cc::PluginUiPort::Steps steps) {
-    auto port = std::make_unique<PluginUiPortImpl>(engine, std::move(steps));
+std::unique_ptr<cc::PluginUiPort> attachPluginUiPort(Engine& engine, cc::PluginUiPort::Steps steps, bool showsNotices) {
+    auto port = std::make_unique<PluginUiPortImpl>(engine, std::move(steps), showsNotices);
     if (!port->attached()) { return nullptr; }
     return port;
 }

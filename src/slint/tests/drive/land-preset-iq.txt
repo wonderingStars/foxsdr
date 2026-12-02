@@ -1,0 +1,14 @@
+#! frames=420 bank=1 plugins=land-iq pluginsdir=land config=tour-profile-no-update-check.json size=1400x1500
+# land-preset-iq (lane E35, faults H2 + H1): a RAW-SIGNAL decoder (I/Q only, no audio-decoder bit) with one preset. Before E35 its preset opened nothing at all; its lines
+# went to a page nobody opened. Now the person lands on Decoder output filtered to it, and its lines are there.
+120 state kit.plugins == 1
+state front == "receiver"
++1 click "Turn on and off plugins"
++5 click "Land IQ 100.5 MHz"
++40 state tunedHz == 100500000
+state pages contains "Decoder output"
+state front == "Decoder output"
+state outputfilter == "Land IQ"
++90 state count.decoderLines >= 1
+state list.decoderLines.names contains "Land IQ"
++1 shot "land-preset-iq.png"

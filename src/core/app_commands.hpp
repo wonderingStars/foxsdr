@@ -286,7 +286,7 @@
 #define FOXAPP_OP_USER_PRESET_FORGET_AT  0x8702u /* text: plugin key; ival[0]: ordinal among that plugin's user presets */
 #define FOXAPP_OP_PLUGIN_AUTO_PRESET     0x8703u /* text: plugin key; ival[0]: 0 it was started, 1 its window was opened */
 #define FOXAPP_OP_DECODER_STOP_LIST      0x8704u /* text (or long text): plugin keys, one per line; ival[0]: 1 = and end the mute they caused */
-#define FOXAPP_OP_STORE_UPDATE           0x8705u /* text: catalogue id of an installed plugin to update */
+#define FOXAPP_OP_STORE_UPDATE           0x8705u /* text: catalogue id of an installed plugin to update; num[0] != 0 (0.99.118): go on with the list in hand - a press otherwise reads the catalogue again first and fits the newest version (also STORE_INSTALL, STORE_UPDATE_ALL, STORE_ADD_ALL) */
 #define FOXAPP_OP_STORE_REMOVE_BLOCKED   0x8706u /* text: file name of a plugin the catalogue policy blocked */
 // HOW A FITTED PLUGIN RUNS (stub campaign B2, 0.99.73; docs/api-0.3-additions.md 9.3), both LOCAL sessions only.
 //   PLUGIN_RUN_MODE (SETTINGS): text: the plugin's module file name (or its id); ival[0]: 0 AUTO (runs while something uses it), 1 ALWAYS
@@ -605,7 +605,7 @@
 // tick (every maker's notice acknowledged), and text, the catalogue id of
 // the ONE module whose own notice tick is on (the store's selected row), or
 // empty. FOXAPI_OP_STORE_UPDATE_ALL is the same with no per-module tick.
-#define FOXAPP_OP_STORE_ADD_ALL          0x841Eu /* ival[0]: 0/1 every notice acknowledged; text: the one module id acknowledged by its own tick */
+#define FOXAPP_OP_STORE_ADD_ALL          0x841Eu /* ival[0]: 0/1 every notice acknowledged; text: the one module id acknowledged by its own tick; ival[1] 1 updates only; num[0] != 0: go on with the list in hand (see STORE_UPDATE) */
 // A PANEL WAS OPENED (engine stage 4, window port group 3): the anonymous
 // usage report lists which of the window's pages were used this run, and the
 // window used to hand each page's name to the engine from its own frame, every

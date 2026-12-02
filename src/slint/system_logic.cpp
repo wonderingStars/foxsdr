@@ -281,7 +281,8 @@ DisplayModel readDisplay(TableReader& t, const cc::AppConfig& iface, const FoxRe
     // reads anything else as a line). It was applied by the Slint map since 6.44 but had no control; it sits under Trail width, where the width is.
     m.trail_styles.push_back(SelectItem{std::string(tr("Line")), "line"});
     m.trail_styles.push_back(SelectItem{std::string(tr("Ribbon")), "ribbon"});
-    m.trail_style_index = iface.mapTrailStyle == 1 ? 1 : 0;
+    m.trail_styles.push_back(SelectItem{std::string(tr("Altitude ribbon")), "altitude-ribbon"});   // E39: each part of an aircraft's trail coloured by its altitude there
+    m.trail_style_index = iface.mapTrailStyle == 1 ? 1 : iface.mapTrailStyle == 2 ? 2 : 0;
     m.scale_tooltip = std::string(tr("Makes the whole bench bigger, fonts and controls together. "
                         "Auto follows this monitor's own Windows display scaling; a "
                         "fixed percentage overrides it. Ctrl+= / Ctrl+- step through "
@@ -1446,7 +1447,7 @@ Effect applyDisplayBandPlan(const cc::AppConfig& cur, bool on) {
     return saved(on != cur.bandPlanOverlay, half);
 }
 Effect applyDisplayTrailStyle(const cc::AppConfig& cur, int index) {
-    if (index < 0 || index > 1) { return {}; }
+    if (index < 0 || index > 2) { return {}; }   // 0 line, 1 ribbon, 2 altitude ribbon (E39)
     cc::AppConfig half = cur;
     half.mapTrailStyle = index;
     return saved(half.mapTrailStyle != cur.mapTrailStyle, half);

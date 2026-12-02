@@ -1,0 +1,4 @@
+foxsdr-patch 6
+view 0 0 1
+node 2 3 0 400 40 216 108 0 0 pocsag-decoder-1.2.0-abi3-win-x64.dll - 0 0 0 1 POCSAG
+pid 2 pocsag-decoder POCSAG

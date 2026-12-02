@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "gui/app_window.hpp"
+#include "core/patch_table_words.hpp"
 #include "core/cat_scope.hpp"
 #include "core/config_halves.hpp"
 #include "core/file_read.hpp"
@@ -11945,6 +11946,11 @@ void AppWindow::drawPatchFaces(float originX, float originY, float width, float 
                 ImGui::PopTextWrapPos();
                 break;
             }
+            case pc::NodeKind::Table: {
+                // THE TABLE (lane E32): what the decoders wired into it said, a row a message.
+                drawPatchTableFace(n, faceW, s1.y, drawZoom);
+                break;
+            }
             case pc::NodeKind::Display: {
                 // A LIVE SPECTRUM AND WATERFALL of whatever feeds it, cut out of
                 // the same wideband frame the main waterfall draws, so the two
@@ -13004,6 +13010,8 @@ void AppWindow::drawPatchView() {
              cascade::core::patch::PortType::Text},
             {FOX_TR_NOOP("Map"), cascade::core::patch::NodeKind::Map,
              cascade::core::patch::PortType::Track},
+            {FOX_TR_NOOP("Table"), cascade::core::patch::NodeKind::Table,
+             cascade::core::patch::PortType::Text},
         };
 
         // A PRESS IS REMEMBERED HERE AND PLACED BELOW, once the canvas this
@@ -13298,6 +13306,12 @@ void AppWindow::drawPatchView() {
                         break;
                     case cascade::core::patch::NodeKind::Map:
                         drawPatchMapInspector(*sel);
+                        break;
+                    case cascade::core::patch::NodeKind::Table:
+                        ImGui::Spacing();
+                        ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::vec(cascade::gui::theme::kInkMuted));
+                        ImGui::TextWrapped("%s", cascade::core::patch::tableHelpText());
+                        ImGui::PopStyleColor();
                         break;
                     case cascade::core::patch::NodeKind::Sink:
                         if (!sel->inputs.empty() &&
@@ -17376,6 +17390,7 @@ void AppWindow::refreshUiState() {
     (void)decoderLines();
     // ...and, with it, the lines the patch's Text outs show (the draft's wires decide which).
     routePatchSinkLines();
+    routePatchTableRows();   // ...and the rows of its Tables
     // ...and the receiver's position, followed (window port group 14, part a): the typed fields, the map pages' and
     // the Patch Map parts' home, the scope and the coverage, when the state shows the position moved.
     // The GPS reader's entry first (window port group 14, part b): a fix landing is a cue the follow's coverage note uses.
@@ -17880,6 +17895,8 @@ const AppWindow::DecoderLineCache& AppWindow::decoderLines() {
         row.plugin = it.name;
         row.text = it.detail;
         row.node = static_cast<std::uint64_t>(it.value[0]);
+        row.part = static_cast<std::uint32_t>(it.value[2]);
+        row.spaces = static_cast<int>(it.value[3]);
         c.fresh.push_back(std::move(row));
     }
     if (c.fresh.empty()) { return c; }
@@ -21736,6 +21753,7 @@ cascade::core::AppConfig AppWindow::applyWindowHalf(const cascade::core::AppConf
     setSpectrumAverageMs(static_cast<double>(cfg.spectrumAverageMs));
     view3d_ = cfg.view3d;   // the Slint window's 3D views' remembered view and camera (docs 6.64): this window does not use it, and keeps it for the file
     screenLook_ = cfg.screenLook;   // ...and its spectrum and waterfall choices, the same way
+    sourceAdvisoryFolded_ = cfg.sourceAdvisoryFolded;   // ...and the folded Source advisory's signature (E39), kept for the file
     restoreDisplayRange(cfg);
     radioSetupDontShow_ = cfg.radioSetupDontShow;   // the RADIO SETUP page's "Don't show this again" tick (stub campaign B8)
     // Told at once, so the engine's FIRST pass already knows (it starts "showing"): a window that opens on the receiver
@@ -21974,6 +21992,7 @@ void AppWindow::buildInterfaceHalf(cascade::core::AppConfig& cfg, bool bookkeepi
     cfg.spectrumAverageMs = static_cast<int>(std::lround(spectrumAverageMs_));
     cfg.view3d = view3d_;
     cfg.screenLook = screenLook_;
+    cfg.sourceAdvisoryFolded = sourceAdvisoryFolded_;
     cfg.dbMin = displayRange_.manualPair().floorDb;
     cfg.dbMax = displayRange_.manualPair().ceilingDb;
     cfg.waterfallRangeMode = cascade::core::rangeModeName(displayRange_.mode());

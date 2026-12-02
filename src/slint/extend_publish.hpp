@@ -77,8 +77,25 @@ public:
     // False: the name is not one of these.
     bool stateOf(const std::string& what, std::string& out) const;
     std::size_t commandsSent() const { return sent_; }
+    // PLUGINS' NOTICES (0.99.118; notices_publish.hpp): every press that fetches modules goes past `notices` first, and a fitted plugin's store page carries
+    // its "Notices" heading.
+    void setNotices(foxsdr::slintnotices::NoticesPublisher* notices) { notices_ = notices; }
+    // The store as last read, for what a held press would fetch now.
+    std::vector<foxsdr::slintnotices::PlanRow> noticePlan() const { return last_.store.notice_rows; }
+    // A bounded run whose every transfer is served from a fixture folder (core/store_fixtures.hpp): the store's own commands are then sent.
+    void allowFixtureStore() { fixtureStore_ = true; }
+    // THE NEWEST VERSION ON A PRESS (0.99.118): what the notices host waits on after it asks for the catalogue again - how many reads have ended, whether the last failed
+    // and why, how old the list in hand is - and the ask itself (CHECK AGAIN's own op).
+    foxsdr::slintnotices::ListState listState();   // (a read that ended while the store page's rows are older asks for the page to be read again)
+    bool askForCatalogue();   // false: nothing was sent (a bounded run that sends no store op)
 
 private:
+    // what the last read said of the catalogue read, with the store page open or not
+    std::uint64_t railSeq_ = 0;
+    int railTransfer_ = 0;
+    bool railFailed_ = false;
+    std::string railError_;
+    std::int64_t railTime_ = 0;
     struct Lists;
     struct Pictures;
     struct Pending;
@@ -86,6 +103,9 @@ private:
 
     // ---- commands and effects ----
     std::uint64_t send(const Command& c);
+    // PLUGINS' NOTICES (0.99.118): true when the effect is a press that fetches modules and the notices host has taken it (it sends now, or on Continue).
+    bool heldForNotices(const Effect& e);
+    foxsdr::slintnotices::NoticesPublisher* notices_ = nullptr;
     void exec(Effect e, const char* what);
     void applyLocal(const Effect& e);
     double nowS() const;
@@ -111,6 +131,7 @@ private:
     const FoxEngineApi* api_;
     FoxSession* session_;
     bool bounded_;
+    bool fixtureStore_ = false;
     foxsdr::slintkit::LiveTable table_;
 
     ReadOptions opts_;                         // the drafts (web, cat, store) and the asks pending

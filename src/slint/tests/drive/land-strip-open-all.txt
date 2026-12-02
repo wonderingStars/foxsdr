@@ -1,0 +1,17 @@
+#! frames=520 bank=1 plugins=land-map pluginsdir=land config=tour-profile-no-update-check.json size=1400x1500
+# land-strip-open-all (lane E35, decision 3): the strip of a plugin's last lines under its own page has "Open all", which opens the Decoder output page showing only that plugin
+# (it is already open here, beside the map, because the preset asked for it: the filter is set and it comes to the front); that page's "Show all" key gives every plugin's lines back.
+120 state kit.plugins == 1
++1 click "Turn on and off plugins"
++5 click "Land Map 100.5 MHz"
++60 state front == "Land Map map"
+state outputfilter == ""
++90 state strip contains "Land Map: heard"
++1 click "Open all"
++10 state front == "Decoder output"
+state outputfilter == "Land Map"
++1 shot "land-strip-open-all-filtered.png"
++1 click "Show all"
++10 state outputfilter == ""
+state front == "Decoder output"
++1 shot "land-strip-open-all-shown.png"

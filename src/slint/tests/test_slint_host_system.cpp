@@ -278,7 +278,7 @@ void displayReads() {
     CHECK(!m.tuner_switches && m.enlarge_readings);
     CHECK(m.icon_px == 64.f && m.icon_text == "64 px" && m.trail_px == 9.f && m.trail_text == "9 px" && m.trail_max == 57.f && m.trail_min == 1.f);
     // the trail style (docs 6.52): Line / Ribbon, the saved ribbon ticked
-    CHECK(m.trail_styles.size() == 2 && at(m.trail_styles, 0).label == "Line" && at(m.trail_styles, 0).id == "line" && at(m.trail_styles, 1).label == "Ribbon" && at(m.trail_styles, 1).id == "ribbon" && m.trail_style_index == 1);
+    CHECK(m.trail_styles.size() == 3 && at(m.trail_styles, 2).label == "Altitude ribbon" && at(m.trail_styles, 2).id == "altitude-ribbon" && at(m.trail_styles, 0).label == "Line" && at(m.trail_styles, 0).id == "line" && at(m.trail_styles, 1).label == "Ribbon" && at(m.trail_styles, 1).id == "ribbon" && m.trail_style_index == 1);
     CHECK(m.band_plan && m.band_options_shown);
     CHECK(m.band_sizes.size() == 3 && at(m.band_sizes, 0).label == "Small" && at(m.band_sizes, 2).label == "Large" && m.band_size_index == 2);
     CHECK(m.band_colours.size() == 3 && at(m.band_colours, 0).label == "Classic" && at(m.band_colours, 1).label == "Vivid" && at(m.band_colours, 2).label == "Mono" && m.band_colour_index == 2);
@@ -330,7 +330,12 @@ void displayReads() {
     const DisplayModel md = readDisplay(none, odd, stateWith(-110, 0), o);
     CHECK(md.scale_index == 0 && md.theme_index == 0 && md.freq_display_index == 0 && md.band_size_index == 0 && md.band_colour_index == 0);
     CHECK(md.icon_px == 96.f && md.trail_px == 1.f && !md.range_manual && md.figures_index == 0 && md.tuner_switches && !md.enlarge_readings);
-    CHECK(md.trail_style_index == 0);   // anything but 1 is a line (config.cpp reads it so too)
+    CHECK(md.trail_style_index == 0);   // anything but 1 and 2 is a line (config.cpp reads it so too)
+    odd.mapTrailStyle = 2;
+    CHECK(readDisplay(none, odd, stateWith(-110, 0), o).trail_style_index == 2);   // E39: the altitude ribbon is shown as chosen
+    odd.mapTrailStyle = 3;
+    CHECK(readDisplay(none, odd, stateWith(-110, 0), o).trail_style_index == 0);
+    odd.mapTrailStyle = 0;
 
     // the pure helpers
     CHECK(scaleIndexOf("auto") == 0 && scaleIndexOf("100") == 1 && scaleIndexOf("250") == 6 && scaleIndexOf("") == 0 && scaleIndexOf("99") == 0);
@@ -1097,7 +1102,11 @@ void displayEffects() {
     const int otherStyle = c.mapTrailStyle == 1 ? 0 : 1;
     e = applyDisplayTrailStyle(c, otherStyle);
     CHECK(e.save && e.half.mapTrailStyle == otherStyle && changedFields(c, e.half) == Names{"mapTrailStyle"});
-    CHECK(applyDisplayTrailStyle(c, c.mapTrailStyle).empty() && applyDisplayTrailStyle(c, 2).empty() && applyDisplayTrailStyle(c, -1).empty());
+    CHECK(applyDisplayTrailStyle(c, c.mapTrailStyle).empty() && applyDisplayTrailStyle(c, 3).empty() && applyDisplayTrailStyle(c, -1).empty());
+    // E39: the altitude ribbon is choice 2, saved as mapTrailStyle 2, and read back as index 2
+    e = applyDisplayTrailStyle(c, 2);
+    CHECK(c.mapTrailStyle == 2 || (e.save && e.half.mapTrailStyle == 2 && changedFields(c, e.half) == Names{"mapTrailStyle"}));
+
 
     // the Region picker is an op, and nothing for the plan already in force
     StubTable t = plansTable();

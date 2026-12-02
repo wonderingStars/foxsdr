@@ -687,6 +687,11 @@ struct AppConfig {
     std::string meterStyleVolume = "classic";
     std::string meterStyleRate = "classic";
 
+    // E39: THE SOURCE PANEL'S ADVISORY, FOLDED. A tester at 0.99.117 found the advisory card in SIGNAL > Source took a lot of room. The person folds it to one line with
+    // the same > / V mark as every other fold; this holds the SIGNATURE (a 16-digit hex hash of its tone and text) of the advisory they folded, "" = not folded. A different
+    // advisory, or one that turns more serious, has a different signature and so shows in full again - a warning never seen is never hidden. Interface half.
+    std::string sourceAdvisoryFolded;
+
     // --- the interface theme (2026-09-25) ------------------------------------
     // WHICH OF THE SIX LOOKS the application wears: "today" (the bench as it
     // has been), "classic-xl", "night", "glass", "daylight" or "field" - the

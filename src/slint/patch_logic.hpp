@@ -58,6 +58,8 @@
 #include "core/patch_plan.hpp"
 #include "core/patch_presets.hpp"
 #include "core/patch_quickstart.hpp"
+#include "core/patch_table_feed.hpp"
+#include "core/patch_table_words.hpp"
 #include "gui/patch_view_math.hpp"
 #include "kit_logic.hpp"
 #include "signal_logic.hpp"
@@ -231,6 +233,9 @@ struct FaceModel {
     std::vector<FaceLine> lines, lines_after;
     // ---- host extras ----
     std::string centre_tooltip, freq_tooltip, squelch_tooltip;
+    // ---- lane E34: the one "Open" (kit_logic.hpp openTargetOf). A decoder node of a fitted plugin carries it; so does a Map that has a plugin to open (the reason it is empty names it). `open_label` is
+    // the key's words, `open_name` what it is called to a screen reader and to a drive script ("Open Pager Probe"); both empty: no key.
+    std::string open_label, open_name;
 };
 struct CanvasNode {
     int id = 0;
@@ -243,6 +248,23 @@ struct CanvasNode {
     int reading_tone = 0;
     std::string reading2;
     FaceModel face;
+};
+// ---- THE TABLE PART'S FACE (lane E32; core/patch_table.hpp has every rule). Built only when it has moved (tableSignature): a table may hold thousands of rows. ----
+struct TableRowModel {
+    int key = 0;                           // the row's number in its table: what a press names
+    std::string time, from, address, function, message;
+    bool selected = false;
+};
+struct PatchTableModel {
+    bool has_fields = false;               // the Address and Function columns are drawn only while a row held has something in them
+    int sort_column = 0;                   // TableColumn: 0 Time, 1 From, 2 Address, 3 Function, 4 Message
+    bool descending = true;
+    bool paused = false;
+    std::string find, find_hint, find_tooltip, pause_label, pause_tooltip, heading_tooltip;
+    std::string status;                    // the counts: rows, waiting, dropped
+    std::string empty_text;                // why no row is drawn ("" while rows are)
+    std::vector<std::string> headings;     // the five, in TableColumn order
+    std::vector<TableRowModel> rows;       // in the order they are drawn
 };
 struct CanvasWire {
     std::string path;                      // "M x y C x y x y x y" in canvas-local pixels
@@ -284,8 +306,14 @@ struct InspectorDecoder {
     std::vector<SelectItem> plugin_items;
     int plugin_index = -1;
     std::string plugin_label, feed_note;
+    std::string needs_note, needs_key;   // lane E38: the plugin this decoder needs and is not fitted, and the key that opens the store for it
     std::vector<std::string> fed;
     std::string shown_note;
+    // lane E34: Open, and the plugin's own keys (the plate its page draws, a row-only command left out), listed here so a decoder wired into a patch can be switched without hunting for its page.
+    std::string module;                    // the fitted module's file ("" = the plugin is not fitted: no Open, no keys)
+    std::string open_label, open_name;
+    std::vector<std::string> keys;         // the plate's labels, in order: inspectorKey(i) presses the i-th
+    std::string keys_note;                 // where what a key asks or shows appears
     // The plugin's settings form is the kit's: the module key and its fields as the kit read them (the publisher maps them to the form's rows).
     std::string settings_module;
     std::vector<foxsdr::slintkit::SettingSpec> settings;
@@ -592,6 +620,20 @@ struct MapTrack {
     std::uint32_t kind = 0;                // CASCADE_TRACK_AIRCRAFT / VESSEL / STATION
 };
 
+// ---- WHY A MAP HAS NO MARKER (lane E34) ----
+// ONE place chooses the reason, so a new one is added in one place: a value here, a branch in PatchPage::mapReasonOf and its sentence in mapReasonSentence. (Lane E33's "its notice is waiting",
+// with a key that opens the notice, is the fourth: it goes between NoMapOutput and NoPositionYet.)
+enum class MapWhy { HasTargets, NothingWired, NotFitted, NoMapOutput, NoPositionYet };
+struct MapReason {
+    MapWhy why = MapWhy::NothingWired;
+    std::string plugin;                    // the plugin the sentence names (its display name; for NotFitted, the decoder node's own name)
+    std::string module;                    // its fitted module's file: what Open opens ("" = no key)
+    pc::NodeId node = pc::kNoNode;         // the decoder node the reason is about
+    std::size_t lines = 0;                 // NoPositionYet: how many lines that node has decoded
+    std::vector<std::pair<std::string, std::size_t>> counts;   // HasTargets: the targets of each wired plugin, by its own name, in wire order
+};
+std::string mapReasonSentence(const MapReason& r);   // the one line the Map shows (the counts, once there are targets)
+
 // ---- the page ----
 class PatchPage {
 public:
@@ -664,6 +706,16 @@ public:
     void faceSquelchOn(int node, bool on);
     void faceSquelch(int node, float norm);
 
+    // ---- a Table part's face (E32) ----
+    PatchTableModel tableModel(int node) const;
+    // Everything tableModel(node) depends on, cheaply: the face is built again only when this moves.
+    std::string tableSignature(int node) const;
+    void tableHeading(int node, int column);
+    void tableFind(int node, const std::string& text);
+    void tablePause(int node);
+    void tableRow(int node, int key);
+    const pc::TableFeed& tables() const { return table_feed_; }
+
     // ---- the inspector ----
     void inspectorFold() { folded_ = !folded_; }
     void inspectorName(const std::string& text);
@@ -677,6 +729,10 @@ public:
     void inspectorSquelchOn(bool on);
     void inspectorSquelch(float norm);
     void inspectorPlugin(int index);
+    std::vector<std::string> runningRadioLabels() const;   // the labels of the radios the patch has switched on (the status-bar chip)
+    bool patchRunning() const { return (flags_ & FOXAPI_RX_PATCH_RUNNING) != 0u; }
+    std::string selectedNeededPlugin() const;   // the plugin the selected decoder needs and is not fitted ("" if none): what the store is searched for
+    std::string neededPluginName(const cascade::core::patch::Node& n) const;
     void inspectorSink(int index);
     void inspectorSize(int step);                                                  // 0 Smaller, 1 Larger, 2 Default size
     void inspectorRemove();
@@ -693,6 +749,13 @@ public:
     void presetsCancel();
     void presetsReplace(bool yes);
     void presetsDeleteConfirm(bool yes);
+
+    // ---- lane E34: Open and the plugin's keys ----
+    // The fitted module a node's Open key opens: a decoder node's plugin, or the plugin a Map says it is waiting for; "" when there is none (the key is not drawn).
+    std::string openModuleOf(pc::NodeId node) const;
+    MapReason mapReasonOf(const pc::Node& map) const;
+    // The i-th key of the selected decoder's plugin: the module and the plate index to press (module "" when there is none).
+    std::pair<std::string, int> inspectorKey(int index) const;
 
     // ---- what the publisher needs of the page ----
     PatchDraft& draft() { return draft_; }
@@ -718,6 +781,10 @@ public:
 private:
     void restoreAndSeed(Submitter& sub, const FoxReceiverState& state, bool showing);
     void forgetGone(bool showing);
+    // The decoder lines not yet routed, into every Table's rows. EVERY TICK, whether or not the page shows: rows keep arriving while the user is elsewhere.
+    void readTables(TableReader& table, std::uint64_t listSeq);
+    pc::TableFeed table_feed_;
+    pc::TableData* tableOf(int node);      // null for a node that is not a Table
     bool setRadioCentre(pc::Node& n, double airHz);
     void persistPresets();
     bool replacePatch(const std::string& text, Submitter& sub);
@@ -727,6 +794,8 @@ private:
     pc::Node* selectedNode();
     const pc::Node* selectedNode() const;
     FaceModel faceOf(const pc::Node& n) const;
+    std::string decoderModule(const pc::Node& n) const;
+    std::string pluginNameOf(const pc::Node& n) const;
     std::vector<FaceLine> radioLines(const pc::Node& n) const;
     void readingOf(const pc::Node& n, std::string& reading, int& tone, std::string& reading2) const;
     std::vector<pc::Blueprint> buildBlueprints(TableReader& table) const;

@@ -1,0 +1,18 @@
+#! frames=1200 size=1500x1100 bank=1 config=notices-profile.json FOXSDR_STORE_FIXTURES={notices-store}
+# notices-not-now (lane E33): "Not now" on the second step of the sheet sends nothing to the plugin - the notice stays unanswered (the plugin's own state, read back from the
+# heading), its box is no longer offered on the sheet, and the plugin's page offers it again. Closing the sheet never accepts anything either.
+10 state running == 1
++1 click "Plugin store"
++60 state plugins.folder == "-"
++1 click "GET"#1
++30 click "I have read the maker's notice"
++10 click "GET"
++90 state notices.open == 1
++1 click "Continue"
++200 state notices.step == 2
+state notices.sheet == "Notice Fixture[zzn-positions Not answered [tick] [not-now],];"
++1 click "Not now"
++10 state notices.open == 0
+# the plugin was told nothing: it still says "not answered", and the page offers the box again
+state notices.heading.notice-fixture contains "zzn-positions Not answered [tick]"
+shot "notices-not-now-2-heading.png"

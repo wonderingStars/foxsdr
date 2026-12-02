@@ -90,6 +90,7 @@ set(FOXSDR_LOGIC_TEST_ARGS_test_slint_themes_four "${FOXSDR_SLINT_UI_DIR}")
 set(FOXSDR_LOGIC_TEST_ARGS_test_slint_tour_scan "${FOXSDR_SLINT_UI_DIR}")
 # Vehicle mode (CV1c): its test also scans the sources, to hold that nothing about the notice is reported or logged.
 set(FOXSDR_LOGIC_TEST_ARGS_test_slint_host_vehicle "${FOXSDR_REPO_ROOT}/src")
+set(FOXSDR_LOGIC_TEST_ARGS_test_slint_host_strip "${FOXSDR_SLINT_UI_DIR}")   # lane E36: the page kinds the publisher builds are read from ../kit_publish.cpp beside the ui folder
 
 file(GLOB _foxsdr_slint_test_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/test_slint_*.cpp")
 foreach(src ${_foxsdr_slint_test_sources})
@@ -146,6 +147,10 @@ foreach(src ${_foxsdr_slint_test_sources})
                 "${FOXSDR_REPO_ROOT}/src/core/file_read.cpp"
                 "${FOXSDR_REPO_ROOT}/src/gui/module_census.cpp"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools_core_stubs.cpp")
+        endif()
+        if(unit STREQUAL "notices")
+            # Plugins' notices (../notices_logic.cpp): pure; the site sentence of a legal notice names the site as the store does (plugin_repo_data).
+            list(APPEND _extra "${FOXSDR_REPO_ROOT}/src/core/plugin_repo_data.cpp")
         endif()
         if(unit STREQUAL "extend")
             # The EXTEND bank's logic (phase 3, bank 4) quotes the core's pure units rather than copying them: the grants of the SIGNAL family's commands, the site-address validator and
@@ -236,6 +241,10 @@ foreach(src ${_foxsdr_slint_test_sources})
         if(unit STREQUAL "kit" OR unit STREQUAL "patchfaces")
             # kit_logic.cpp names which plugins have something to start (the running-plugins strip, lane E18) by the engine's own rule: core/plugin_run.cpp, over the run id of core/user_presets.cpp.
             list(APPEND _extra "${FOXSDR_REPO_ROOT}/src/core/plugin_run.cpp" "${FOXSDR_REPO_ROOT}/src/core/user_presets.cpp")
+        endif()
+        if(unit STREQUAL "strip")
+            # THE PLUGIN STATUS STRIP (lane E36): ../strip_logic.cpp (found above) over the kit's row and list reader.
+            list(APPEND _extra "${CMAKE_CURRENT_SOURCE_DIR}/../kit_logic.cpp")
         endif()
         if(unit STREQUAL "perf3d")
             # the frame time of every 3D view (docs 6.64) runs every view's painter

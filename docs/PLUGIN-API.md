@@ -34,7 +34,8 @@ plugin would, and its test drives the real module against a fake host.
 16. [A minimal plugin](#a-minimal-plugin)
 17. [What the host does not offer](#what-the-host-does-not-offer)
 18. [When a plugin misbehaves](#when-a-plugin-misbehaves)
-19. [Checklist before you ship](#checklist-before-you-ship)
+19. [Notices (0.99.118)](#notices-0-99-118)
+20. [Checklist before you ship](#checklist-before-you-ship)
 
 What FoxSDR 0.99.118 added, in one table: [Added in 0.99.118](#added-in-099118).
 
@@ -51,6 +52,9 @@ behaves as it did.
 | `CascadeHostApi::panel_columns_changed(ctx)` | new member, after `report_fault` | `CASCADE_HOST_HAS(host, panel_columns_changed)` | has no such member; keeps the headings `columns()` gave first |
 | `CascadeHostApi::set_command_flags(ctx, id, flags)` | new member, after `panel_columns_changed` | `CASCADE_HOST_HAS(host, set_command_flags)` | has no such member; every command is a key on the module page |
 | `CASCADE_COMMAND_FLAG_ROW_ONLY` (command flag) | `0x00000001` | as above | - |
+| `CASCADE_CAP_NOTICES` (capability bit) | `0x00040000` | `host->knownCapabilities & CASCADE_CAP_NOTICES` - set **only** by a window that shows notices | ignores the bit (ABI 3: unknown bits are ignored), so the plugin loads; the host never shows its notices, and `knownCapabilities` lacks the bit, so the plugin keeps showing its own |
+| `CascadeNoticesApi`, `CascadeNoticeSpec`, `CascadeNoticeState`, `CascadeNoticeHost` (types) | new, [Notices](#notices-0-99-118) | - | never read |
+| `CASCADE_CAP_ALL_KNOWN` | `0x0003FFFF` became `0x0007FFFF` | - | the older value |
 
 Two things changed in what the host does, with nothing new to call:
 
@@ -964,6 +968,59 @@ every value to the configuration file, with dated backup copies). A plugin that 
 
 Settings of the PASSWORD kind travel the same configuration file as any other setting: whether they are protected at rest there is not decided
 (owner decision pending) and this flag does not change it.
+
+## Notices (0.99.118)
+
+A plugin that needs the user to read something, and accept it, before a feature turns on (the pager plugins before they show positions) **declares the notice**
+(`CASCADE_CAP_NOTICES`, 0x00040000) and lets the host show it. The host shows every notice that is waiting **when the plugin is installed or updated from the
+plugin store** - one sheet for the whole press, one section per plugin - and afterwards lists all of a plugin's notices, with where each stands, under a
+**Notices** heading on the plugin's page, where a notice can still be accepted or withdrawn. The search box finds them by the word "notice" and by their titles.
+
+**The plugin stays the keeper of its own consent.** The host stores nothing about a notice: `get_state` asks your record where it stands, and `answer` hands you
+the user's answer to record as you do today (POCSAG keeps a fingerprint of the words, the date and the FoxSDR version in its own settings, and asks again when
+the words change). Nothing is accepted for the user: the host calls `answer(ACCEPT)` only when the user has ticked **that** notice's own box, and "Not now" calls
+nothing. Nothing about a notice - its id, its words, its state, your fingerprint - leaves the computer: the sheet and the heading are the program's own windows
+on this PC, a remote session (the web page, a control program) cannot see or answer one, and no report, log line or web page carries one.
+
+```c
+typedef struct CascadeNoticeSpec {            /* one per notice; static storage, valid while the module is loaded */
+    uint32_t    structSize;                   /* sizeof(CascadeNoticeSpec) */
+    char        id[CASCADE_NOTICE_ID_CHARS];  /* stable across versions; 1..31 bytes of [A-Za-z0-9._-]; unique in the plugin */
+    const char *title;                        /* one line, under 128 bytes */
+    const char *body;                         /* plain text, '\n' between paragraphs, under 8192 bytes */
+    const char *tickLabel;                    /* the words beside the tick box ("I understand and accept this."), one line, under 256 bytes */
+} CascadeNoticeSpec;
+
+typedef struct CascadeNoticesApi {
+    uint32_t structSize;                      /* sizeof(CascadeNoticesApi) */
+    uint32_t count;                           /* 1..CASCADE_MAX_NOTICES (8) */
+    const CascadeNoticeSpec *notices;
+    int32_t (*get_state)(const CascadeNoticeHost *host, const char *id, CascadeNoticeState *out);  /* UNANSWERED | ACCEPTED | DECLINED, and the day */
+    int32_t (*answer)(const CascadeNoticeHost *host, const char *id, uint32_t answer);              /* CASCADE_NOTICE_ANSWER_ACCEPT | _WITHDRAW */
+} CascadeNoticesApi;
+```
+
+| Rule | Why |
+| --- | --- |
+| `get_state` and `answer` are **module-level**: no `create()`, no `attach()`, no instance. The plugin may be asleep or stopped. | The notice has to be shown at install time, before the user has answered anything - and nothing of the plugin's radio or network code may start for that. |
+| They are handed a `CascadeNoticeHost`: your own settings (`settings_get`, `settings_set`, as the host table's), `unix_time_ms` and `hostVersion`. Nothing else, and not valid after the call returns. | The same reason: there is no receiver, no marker and no command to reach. |
+| They run on the thread that polls your panel, **not** the decoding thread. If the decoding thread reads your consent, make that read safe yourself. | As for every table that is not the signal path. |
+| `get_state` returns `CASCADE_API_OK`, or says "cannot tell". **Never report an acceptance you could not read.** A refused read is not an answer. | The host then offers no tick for that notice until you can say. |
+| `answer` records the answer and returns `CASCADE_API_OK`, or a negative code and records nothing. An answer you cannot keep is not taken. | The host then shows the notice as it was and says so. |
+| A settings value written through the `CascadeNoticeHost` advances `settings_seq`, as an edit through the host's own form does. | A running instance finds out the way it finds out about every other host-side edit: it re-reads when `settings_seq` moves. |
+| Changed words are a new question: report `UNANSWERED` again. The host shows it again at the next install or update. | The fingerprint is yours; the host never compares text. |
+
+**Does this host show notices?** In `attach()`, test `CASCADE_HOST_COVERS(host, knownCapabilities) && (host->knownCapabilities & CASCADE_CAP_NOTICES)`. The bit is
+set only by a window that really shows notices; a FoxSDR older than 0.99.118, a headless engine and the Legacy (classic) window leave it clear, and there
+**your plugin must go on showing its notice inside its own page**, exactly as it does today. (A host that does not know the capability ignores it, so declaring it
+costs nothing there.) A plugin built against an older header declares nothing, and gets only its catalogue **legal notice** shown at install and update - the one
+the catalogue carries for it - which the Notices heading lists first.
+
+A malformed table - no entries, more than 8, a null list or a null function - refuses the module with its reason; an entry of another size, with a bad or repeated
+id, or with a title, tick or body that is empty, too long, several lines (title, tick) or not UTF-8, is skipped.
+
+The step-by-step move of a plugin's notice to this call, with the pager plugins' `page_positions.h` as the example, is in
+[plugin-notices-howto.md](plugin-notices-howto.md).
 
 ## Checklist before you ship
 

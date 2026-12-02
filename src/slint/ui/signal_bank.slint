@@ -46,6 +46,8 @@ export struct SourceModel {
     bias-shown: bool, bias-on: bool, bias-enabled: bool,
     ppm-on: bool, ppm-radio-line: string, ppm-text: string, ppm-note: string, ppm-refusal: string,
     error-line: string, mismatch-note: string, advisory: string, advisory-tone: ChipTone, stopped-line: string,
+    advisory-count: int, advisory-line: string, advisory-folded: bool,   // E39: the advisory card folds to one line ("3 advisories: No radio hardware found..."); the host remembers it
+
     stopped-advice: string,                            // ADDED: the dim "Reconnect it and pick the source again..." line under the red one
     card-can-open: bool,                               // ADDED (docs 6.61): a sound card is chosen, so the card's Open key answers; false = greyed
     variant: int,                                      // 0 none, 1 I/Q file, 2 Pluto, 3 rtl_tcp, 4 sound card, 5 Airspy, 6 radio extras, 7 converter
@@ -106,6 +108,7 @@ export struct ImportDialogModel { shown: bool, path: string, error: string, kind
 
 // EVERY GESTURE OF THE BODIES, as one global the host wires (ui->global<SignalEvents>().on_...). Index arguments are positions in the model's lists.
 export global SignalEvents {
+    callback advisory-fold-toggled();   // E39: the advisory card's > / V mark
     callback source-device-selected(int);
     callback source-refresh();
     callback source-usrps(bool);
@@ -650,6 +653,70 @@ component VariantCard inherits Rectangle {
     }
 }
 
+// E39: THE ADVISORY CARD, FOLDABLE. A tester found the card took a lot of room under SIGNAL > Source. Its head row is the fold's own key, with the same > (folded) and V (open)
+// marks as the sections' rows; folded it is ONE line in the card's own tone ("3 advisories: No radio hardware found..." - amber stays amber), open it is the card as it was. The host
+// remembers the fold by the advisory's signature and unfolds it for a different or more serious advisory (signal_publish.cpp).
+component AdvisoryCard inherits Rectangle {
+    in property <CardTone> tone: CardTone.neutral;
+    in property <ChipTone> note-tone: ChipTone.neutral;
+    in property <string> text;
+    in property <string> line;
+    in property <bool> folded;
+    property <string> heading: @tr("Advisories");
+    callback toggled();
+
+    height: inner.preferred-height;
+    min-width: 0px;
+    border-radius: Theme.radius-panel;
+    border-width: Theme.hairline;
+    background: root.tone == CardTone.warn ? Theme.card-warn : root.tone == CardTone.err ? Theme.card-err : Theme.card;
+    border-color: root.tone == CardTone.warn ? Theme.card-warn-line : root.tone == CardTone.err ? Theme.card-err-line : Theme.line-strong;
+    inner := VerticalLayout {
+        padding-left: 8px + Theme.hairline;
+        padding-right: 8px + Theme.hairline;
+        padding-top: 6px + Theme.hairline;
+        padding-bottom: 6px + Theme.hairline;
+        spacing: 4px;
+        head := Rectangle {
+            height: 16px;
+            min-width: 0px;
+            accessible-role: button;
+            accessible-label: @tr("Advisories");
+            accessible-expandable: true;
+            accessible-expanded: !root.folded;
+            accessible-action-default => { root.toggled(); }
+            Image {
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                width: 14px;
+                height: 14px;
+                image-fit: contain;
+                source: root.folded ? @image-url("icons/chevron-right.svg") : @image-url("icons/chevron-down.svg");
+                colorize: root.note-tone == ChipTone.err ? Theme.chip-err-fg : Theme.accent-soft;
+            }
+            Text {
+                x: 20px;
+                width: max(0px, parent.width - 20px);
+                height: parent.height;
+                min-width: 0px;
+                overflow: elide;
+                text: root.folded ? root.line : root.heading.to-uppercase();
+                color: root.note-tone == ChipTone.err ? Theme.chip-err-fg : Theme.accent-soft;
+                font-family: Theme.font-ui;
+                font-size: root.folded ? Theme.font-small : Theme.font-cap;
+                font-weight: Theme.weight-semibold;
+                letter-spacing: root.folded ? 0px : 1px;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { root.toggled(); }
+            }
+        }
+        if !root.folded : Note { text: root.text; tone: root.note-tone; }
+    }
+}
+
 // ================================================ Frequency correction ================================================
 
 export component FrequencyCorrectionBody inherits VerticalLayout {
@@ -828,10 +895,13 @@ export component SourceBody inherits VerticalLayout {
         Key { label: root.model.sdrplay-key-label != "" ? root.model.sdrplay-key-label : @tr("RESTART SDRPLAY SERVICE"); xs: true; min-w: 0px; enabled: root.model.sdrplay-key-enabled; clicked => { root.sdrplay-restart(); } }
     }
     if root.model.sdrplay-key-shown && root.model.sdrplay-line != "" : Note { text: root.model.sdrplay-line; tone: root.model.sdrplay-key-enabled ? ChipTone.warn : ChipTone.neutral; }
-    if root.model.advisory != "" : VariantCard {
-        tag: @tr("Advisories");
+    if root.model.advisory != "" : AdvisoryCard {
         tone: root.model.advisory-tone == ChipTone.warn ? CardTone.warn : root.model.advisory-tone == ChipTone.err ? CardTone.err : CardTone.neutral;
-        Note { text: root.model.advisory; tone: root.model.advisory-tone; }
+        note-tone: root.model.advisory-tone;
+        text: root.model.advisory;
+        line: root.model.advisory-line;
+        folded: root.model.advisory-folded;
+        toggled => { SignalEvents.advisory-fold-toggled(); }
     }
 
     // ---- the source, Refresh, the network USRPs, RADIO SETUP ----

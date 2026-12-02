@@ -125,7 +125,19 @@ char g_headings[CASCADE_PANEL_MAX_COLUMNS][CASCADE_PANEL_CELL_CHARS];
 char g_text[256];
 CascadePreset g_preset;
 
+// The notices table needs no instance and no handle: what the host lends it is enough.
+const CascadeNoticeHost g_noticeHost = {static_cast<std::uint32_t>(sizeof(CascadeNoticeHost)), nullptr, nullptr, nullptr, nullptr, "test"};
+
 const Row kRows[] = {
+    // ---- the notices
+    {"notice/state", fault::Entry::Notice, none,
+     [](Ctx& c) {
+         CascadeNoticeState st{};
+         st.structSize = sizeof(st);
+         (void)calls::noticeState(c.s, c.lp->noticesApi, &g_noticeHost, "hostile", &st);
+     }},
+    {"notice/answer", fault::Entry::Notice, none,
+     [](Ctx& c) { (void)calls::noticeAnswer(c.s, c.lp->noticesApi, &g_noticeHost, "hostile", CASCADE_NOTICE_ANSWER_WITHDRAW); }},
     // ---- create, through each capability that has one
     {"create/decoder", fault::Entry::Create, none, [](Ctx& c) { c.h = calls::create(c.s, c.lp->decoder, 48000u); }},
     {"create/image", fault::Entry::Create, none, [](Ctx& c) { c.h = calls::create(c.s, c.lp->imageDecoder, 0.0, 0.0); }},
@@ -441,7 +453,7 @@ void testMatrix(Matrix& m) {
     CHECK(m.lp != nullptr && m.lp->loaded);
     if (m.lp == nullptr || !m.lp->loaded) { return; }
     CHECK(m.lp->decoder && m.lp->imageDecoder && m.lp->imageInput && m.lp->trackSource && m.lp->panel && m.lp->instrument && m.lp->basemap &&
-          m.lp->trackInfo && m.lp->hostClient && m.lp->preset);
+          m.lp->trackInfo && m.lp->hostClient && m.lp->preset && m.lp->noticesApi);
 
     // every Entry the guard knows (but Load and Unload, which section C holds) is in the table at least once
     for (std::size_t e = 0; e < fault::kEntryCount; ++e) {

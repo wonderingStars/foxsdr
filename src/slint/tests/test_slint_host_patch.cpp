@@ -355,7 +355,11 @@ void everySentenceIsADrawers() {
                                 joinedSource("gui/app_window_patch_blueprints.cpp") + joinedSource("gui/app_window_patch_presets.cpp") + joinedSource("gui/patch_view.cpp") + joinedSource("gui/scope_view.cpp");   // (START and STOP are the dome's own word)
     static const std::regex literal(R"re(\btr\(\s*("(?:[^"\\]|\\.)*")\s*\))re");
     // screen lane M (row 6) adds six: the captions of the four parts the wiring second pass added, the refusal of a test source feeding a transmitting sink and the two parts' "not run yet" tooltip
-    const std::set<std::string> newKeys = {"\"%zu line\"", "\"%zu lines\"", "\"MIXER\"", "\"IF FILTER\"", "\"GENERATOR\"", "\"SCOPE\"", "\"a test source cannot feed anything that transmits\""};
+    // lane E34 adds the Patch page's Open key (the classic window has no such key), its Map's reasons and the plugin keys' note
+    const std::set<std::string> newKeys = {"\"%zu line\"", "\"%zu lines\"", "\"MIXER\"", "\"IF FILTER\"", "\"GENERATOR\"", "\"SCOPE\"", "\"a test source cannot feed anything that transmits\"",
+                                           "\"This decoder needs the plugin \\\"%s\\\", which is not fitted.\"", "\"Get it in the plugin store\"",   // lane E38: the missing plugin's note and its key
+                                           "\"Open %s\"", "\"%s: its plugin is not fitted.\"", "\"%s has no map output.\"", "\"%s: %zu\"",
+                                           "\"What a key asks or shows appears on the plugin's own page: press Open to see it.\""};
     int seen = 0, missing = 0, news = 0;
     std::set<std::string> distinct;
     for (std::sregex_iterator it(mine.begin(), mine.end(), literal), end; it != end; ++it) {
@@ -676,7 +680,8 @@ void smallRules() {
     EQ(partLabelEnglish(8), std::string("IF filter"));
     EQ(partLabelEnglish(9), std::string("Generator"));
     EQ(partLabelEnglish(10), std::string("Scope"));
-    EQ(partLabelEnglish(11), std::string(""));
+    EQ(partLabelEnglish(11), std::string("Table"));   // lane E32
+    EQ(partLabelEnglish(12), std::string(""));
     EQ(partLabelEnglish(-1), std::string(""));
     // the converter's name
     cc::ConverterSetting s;
@@ -741,6 +746,8 @@ void opsAreTheWindows() {
     CHECK(c.valid && fc(c).op == 0x8421u && fc(c).ival[0] == 1);
     c = opViewShown(false);
     CHECK(c.valid && fc(c).op == 0x8421u && fc(c).ival[0] == 0);
+    // THIS WINDOW SHOWS A RUNNING PATCH WHEREVER THE PERSON IS (lane E38): both words say so, so the engine keeps the patch when the view is left
+    CHECK(fc(opViewShown(true)).ival[1] == 1 && fc(opViewShown(false)).ival[1] == 1);
     // a picture: whole when width * height * bytes-per-pixel is the bytes got
     CHECK(pictureWhole(CASCADE_IMAGE_RGB24, 10, 4, 120));
     CHECK(!pictureWhole(CASCADE_IMAGE_RGB24, 10, 4, 119));
@@ -2104,7 +2111,11 @@ void thePartKeys() {
     const PatchModel m = f.page.bandModel();
     // must-fix lane A (NB-D13): the bin offers the seven fixed parts and the two the wiring second pass added that a patch RUNS (Mixer, IF filter); the Generator and the Scope are saved with a patch and
     // drawn on its canvas but this build does not run them, so no key is offered for them (BEFORE: eleven keys, the last two with a tooltip that admitted it; AFTER: nine, no such tooltip)
-    EQ(m.parts.size(), std::size_t{9});
+    // lane E32 added a tenth, the Table: appended after them, its kind number 11
+    EQ(m.parts.size(), std::size_t{10});
+    EQ(at(m.parts, 9).label, std::string("Table"));
+    EQ(at(m.parts, 9).kind, 11);
+    CHECK(at(m.parts, 9).enabled && at(m.parts, 9).tooltip.empty());
     const char* labels[9] = {"Radio", "Channel", "Demod", "Spectrum", "Speaker", "Text out", "Map", "Mixer", "IF filter"};
     for (std::size_t i = 0; i < 9; ++i) {
         EQ(at(m.parts, i).label, std::string(labels[i]));
@@ -2115,7 +2126,8 @@ void thePartKeys() {
     for (const PartKey& k : m.parts) { CHECK(k.label != "Generator" && k.label != "Scope" && k.kind != 9 && k.kind != 10); }
     // the rule is a function of the kind
     for (int kind = 0; kind < 9; ++kind) { CHECK(partOffered(kind)); }
-    CHECK(!partOffered(9) && !partOffered(10) && !partOffered(-1) && !partOffered(11));
+    CHECK(!partOffered(9) && !partOffered(10) && !partOffered(-1) && !partOffered(12));
+    CHECK(partOffered(11));
     // AT MOST FIVE RADIOS: the Radio key goes dim at five and still says why
     pc::Graph g = chain().g;
     for (int i = 0; i < 3; ++i) { g.addNode(NodeKind::Radio, "More", PortType::Iq, 0, 0); }
@@ -2144,9 +2156,9 @@ void theNewPartKeysPlaceNodes() {
         const pc::Node& n = lastNode(f.g());
         CHECK(n.kind == kinds[k] && n.name == names[k]);
     }
-    // a press outside the eleven places nothing
+    // a press outside the twelve places nothing
     const std::size_t all = f.g().nodes().size();
-    f.page.partPressed(11, f.sub);
+    f.page.partPressed(12, f.sub);
     EQ(f.g().nodes().size(), all);
     // each new node is drawn with its own caption, not the generic NODE
     const CanvasModel c = f.page.canvasModel();
@@ -3334,6 +3346,114 @@ void textOutQueuesAreBoundedAndForgotten() {
     CHECK(f.page.sinkLines().queues().count(c.textOut) == 1u);
 }
 
+// THE TABLE PART (lane E32). The row rules are core/patch_table.hpp's own (tests/test_patch_table.cpp); here: what the page reads, when, and what its face is given.
+std::string tableCells(const PatchTableModel& m) {
+    std::string s;
+    for (const TableRowModel& r : m.rows) { s += "[" + r.from + "/" + r.address + "/" + r.message + (r.selected ? "*" : "") + "]"; }
+    return s;
+}
+
+void theTableFace() {
+    Chain c = chain(true);
+    const pc::NodeId table = c.g.addNode(NodeKind::Table, "Table", PortType::Text, 960, 500);
+    Fx f(c.g);
+    fillPlan(f.t, c);
+    f.tickBump();
+    PatchTableModel m = f.page.tableModel(static_cast<int>(table));
+    EQ(m.empty_text, std::string("Wire a decoder's text output here - one or several."));
+    EQ(m.status, std::string("0 rows"));
+    EQ(m.headings.size(), std::size_t{5});
+    CHECK(!m.has_fields && m.rows.empty() && !m.paused && m.descending && m.sort_column == 0);
+    EQ(m.pause_label, std::string("PAUSE"));
+    // nothing is said on the face itself: the table draws its own sentences
+    CHECK(nodeOf(f.page.canvasModel(), table).face.lines.empty());
+    EQ(nodeOf(f.page.canvasModel(), table).kind_caption, std::string("TABLE"));
+    CHECK(f.g().connect(c.decoder, 0, table, 0) == pc::Connect::Ok);
+    f.tickBump();
+    EQ(f.page.tableModel(static_cast<int>(table)).empty_text, std::string("Each decoded message appears here as a row."));
+    // ROWS ARRIVE WHILE THE PAGE IS NOT SHOWING: the engine's list is read every tick
+    const std::string before = f.page.tableSignature(static_cast<int>(table));
+    f.t.add(FOXAPI_LIST_DECODER_LINES, 1, "ACARS", "POCSAG 1200 addr=1234567 func=3 alpha: FIRST", 0, static_cast<double>(c.decoder));
+    f.t.add(FOXAPI_LIST_DECODER_LINES, 2, "ACARS", "plain second", 0, static_cast<double>(c.decoder));
+    f.t.add(FOXAPI_LIST_DECODER_LINES, 3, "ACARS", "from the receiver", 0, 0);   // node 0: the receiver's own copy of the wired plugin
+    f.tickBump(false);
+    CHECK(f.page.tableSignature(static_cast<int>(table)) != before);
+    m = f.page.tableModel(static_cast<int>(table));
+    EQ(tableCells(m), std::string("[ACARS (receiver)//from the receiver][ACARS//plain second][ACARS/1234567/FIRST]"));
+    CHECK(m.has_fields);
+    CHECK(m.empty_text.empty());
+    EQ(m.status, std::string("3 rows"));
+    CHECK(m.rows.size() == 3u && m.rows[0].time.size() == 8u);
+    // a heading, FIND, a row, PAUSE: each moves the signature, and the face follows
+    std::string sig = f.page.tableSignature(static_cast<int>(table));
+    const auto moved = [&] {
+        const std::string now = f.page.tableSignature(static_cast<int>(table));
+        const bool did = now != sig;
+        sig = now;
+        return did;
+    };
+    f.page.tableHeading(static_cast<int>(table), 4);
+    CHECK(moved());
+    m = f.page.tableModel(static_cast<int>(table));
+    CHECK(m.sort_column == 4 && !m.descending);
+    EQ(tableCells(m), std::string("[ACARS/1234567/FIRST][ACARS (receiver)//from the receiver][ACARS//plain second]"));
+    f.page.tableHeading(static_cast<int>(table), 0);
+    f.page.tableHeading(static_cast<int>(table), 9);     // no such column: nothing
+    f.page.tableFind(static_cast<int>(table), "second");
+    CHECK(moved());
+    m = f.page.tableModel(static_cast<int>(table));
+    EQ(tableCells(m), std::string("[ACARS//plain second]"));
+    EQ(m.status, std::string("1 of 3 rows"));
+    EQ(m.find, std::string("second"));
+    f.page.tableFind(static_cast<int>(table), "zzz");
+    EQ(f.page.tableModel(static_cast<int>(table)).empty_text, std::string("No row holds that text."));
+    f.page.tableFind(static_cast<int>(table), "");
+    m = f.page.tableModel(static_cast<int>(table));
+    f.page.tableRow(static_cast<int>(table), m.rows.size() == 3u ? m.rows[2].key : 0);
+    CHECK(moved());
+    EQ(tableCells(f.page.tableModel(static_cast<int>(table))), std::string("[ACARS (receiver)//from the receiver][ACARS//plain second][ACARS/1234567/FIRST*]"));
+    f.page.tablePause(static_cast<int>(table));
+    CHECK(moved());
+    f.t.add(FOXAPI_LIST_DECODER_LINES, 4, "ACARS", "while paused", 0, static_cast<double>(c.decoder));
+    f.tickBump();
+    CHECK(moved());
+    m = f.page.tableModel(static_cast<int>(table));
+    CHECK(m.paused && m.rows.size() == 3u);
+    EQ(m.pause_label, std::string("RESUME"));
+    EQ(m.status, std::string("3 rows  \xC2\xB7  1 waiting"));
+    f.page.tablePause(static_cast<int>(table));
+    m = f.page.tableModel(static_cast<int>(table));
+    CHECK(!m.paused && m.rows.size() == 4u && !m.rows.empty() && m.rows[0].message == "while paused");
+    // A PRIVATE LINE AS A REMOTE SESSION READS IT (blank) is no row
+    f.t.add(FOXAPI_LIST_DECODER_LINES, 5, "ACARS", "", 0, static_cast<double>(c.decoder));
+    f.tickBump();
+    EQ(f.page.tableModel(static_cast<int>(table)).rows.size(), std::size_t{4});
+    // THE INSPECTOR says what the part is and that nothing is saved
+    f.select(table);
+    CHECK(f.page.inspectorModel().help.find("Its rows are not saved.") != std::string::npos);
+    // THE PART KEY places one, wired into by nothing
+    f.page.partPressed(11, f.sub);
+    const pc::Node& made = lastNode(f.g());
+    CHECK(made.kind == NodeKind::Table && made.name == "Table" && made.inputs.size() == 1u && made.inputs[0] == PortType::Text && made.outputs.empty());
+    // a gesture at a node that is not a table does nothing; a removed table takes its rows with it
+    f.page.tablePause(static_cast<int>(c.decoder));
+    CHECK(f.page.tables().find(c.decoder) == nullptr);
+    f.g().removeNode(table);
+    f.tickBump();
+    CHECK(f.page.tables().find(table) == nullptr);
+    // A TABLE ADDED LATER starts with what is said from then on
+    Fx later(chain(true).g);
+    fillPlan(later.t, c);
+    later.t.add(FOXAPI_LIST_DECODER_LINES, 1, "ACARS", "said before there was a table", 0, static_cast<double>(c.decoder));
+    later.tickBump();
+    const pc::NodeId added = later.g().addNode(NodeKind::Table, "Table", PortType::Text, 960, 500);
+    CHECK(later.g().connect(c.decoder, 0, added, 0) == pc::Connect::Ok);
+    later.tickBump();
+    later.t.add(FOXAPI_LIST_DECODER_LINES, 2, "ACARS", "said after", 0, static_cast<double>(c.decoder));
+    later.tickBump();
+    EQ(tableCells(later.page.tableModel(static_cast<int>(added))), std::string("[ACARS//said after]"));
+}
+
 void theDecoderFaceReadsLinesAndPicture() {
     const Chain c = chain(true);
     Fx f(c.g);
@@ -3445,7 +3565,7 @@ void theDisplayAndMapFaces() {
     f.tickBump();
     EQ(lineTexts(nodeOf(f.page.canvasModel(), disp2).face.lines), std::string("[1:Wire the radio or a channel here to see its spectrum.]"));
 
-    // THE MAP: the sentence while nothing is wired; "no targets" once something is; the counts of its own sources' targets
+    // THE MAP (lane E34): a Map with no marker says WHY in one line; with markers it counts what is really on it, by the wired decoders' own names (not three fixed kinds).
     EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[1:Wire a decoder's map output here - ADS-B, AIS, APRS - up to 5.]"));
     pc::Graph g2 = g;
     const pc::NodeId adsb = g2.addNode(NodeKind::Decoder, "ADS-B", PortType::Iq, 400, 300);
@@ -3455,11 +3575,19 @@ void theDisplayAndMapFaces() {
     f.publish(g2);
     f.t.add(FOXAPI_LIST_PATCH_PARTS, 2, "ADS-B", "adsb.dll", 0, 0, 0, 1);
     f.tickBump();
-    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:no targets]"));
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:ADS-B has a map output but has given no position (0 lines decoded).]"));
+    // the count is the decoder node's own (its live row), in the singular for one
+    f.t.add(FOXAPI_LIST_PATCH_LIVE, adsb, "", "", 0, 1, 0, 4);
+    f.tickBump();
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:ADS-B has a map output but has given no position (1 line decoded).]"));
+    f.t.lists[FOXAPI_LIST_PATCH_LIVE].back().value[0] = 312;
+    f.tickBump();
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:ADS-B has a map output but has given no position (312 lines decoded).]"));
     f.page.setTracks({{"ADS-B", CASCADE_TRACK_AIRCRAFT}, {"ADS-B", CASCADE_TRACK_AIRCRAFT}, {"ADS-B", CASCADE_TRACK_VESSEL}, {"Other", CASCADE_TRACK_AIRCRAFT}});
-    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:2 aircraft  1 vessels  0 stations]"));
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:ADS-B: 3]"));
+    // any kind counts: a pager's station marker is a target of its decoder like any other
     f.page.setTracks({{"ADS-B", CASCADE_TRACK_STATION}, {"ADS-B", 99u}});
-    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:0 aircraft  0 vessels  1 stations  +]"));
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:ADS-B: 2]"));
 }
 
 // THE SPECTRUM SLICE AND ITS MARKS (patch_faces, ledger row 1924): what a Spectrum part shows, from the graph and the lists alone.
@@ -3745,6 +3873,28 @@ void theChannelDemodSinkAndMapInspectors() {
     EQ(m.gate_text, std::string("-70 dB"));
     EQ(m.gate_word, std::string("open"));
 
+    // DECODER (lane E38): fitted, it says nothing; a plugin that is not fitted is named, with the key to the store
+    f.select(adsb);
+    m = f.page.inspectorModel();
+    EQ(m.decoder.needs_note, std::string(""));
+    EQ(m.decoder.needs_key, std::string(""));
+    EQ(f.page.selectedNeededPlugin(), std::string(""));
+    nm(f.g(), adsb).plugin = "gone-adsb-1.2.0-abi3-win-x64.dll";
+    m = f.page.inspectorModel();
+    EQ(f.page.selectedNeededPlugin(), std::string("gone-adsb"));   // no name recorded: the file's, up to its version
+    EQ(m.decoder.needs_note, std::string("This decoder needs the plugin \"gone-adsb\", which is not fitted."));
+    EQ(m.decoder.needs_key, std::string("Get it in the plugin store"));
+    EQ(m.decoder.plugin_label, std::string("gone-adsb-1.2.0-abi3-win-x64.dll"));   // no name recorded: the file it names, as ever
+    // ...and on its own face, in rust, so it is read without selecting the part
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), adsb).face.lines), std::string("[4:This decoder needs the plugin \"gone-adsb\", which is not fitted.]"));
+    nm(f.g(), adsb).pluginName = "ADS-B";
+    EQ(f.page.inspectorModel().decoder.plugin_label, std::string("ADS-B"));
+    EQ(f.page.selectedNeededPlugin(), std::string("ADS-B"));
+    EQ(f.page.inspectorModel().decoder.needs_note, std::string("This decoder needs the plugin \"ADS-B\", which is not fitted."));
+    nm(f.g(), adsb).plugin = "adsb.dll";   // fitted again
+    EQ(f.page.inspectorModel().decoder.needs_note, std::string(""));
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), adsb).face.lines), std::string(""));
+
     // MAP
     f.select(mapn);
     m = f.page.inspectorModel();
@@ -3882,6 +4032,96 @@ void theDecoderInspector() {
     CHECK(at(m.plugin_items, 0).id == "1" && at(m.plugin_items, 1).id == "2");
     EQ(m.plugin_index, 0);
     EQ(m.feed_note, std::string("I/Q - wire it from a channel, or from the radio for the whole band input."));
+}
+
+// LANE E34: THE ONE "OPEN" ON THE PATCH PAGE, THE PLUGIN'S OWN KEYS IN THE DECODER'S SIDE PANEL, AND A MAP THAT SAYS WHY IT IS EMPTY.
+void openAndTheMapsReasons() {
+    const Chain c = chain(true);
+    pc::Graph g = c.g;
+    const pc::NodeId mapn = g.addNode(NodeKind::Map, "Map", PortType::Track, 700, 20);
+    Fx f(g);
+    foxsdr::slintkit::KitLists kit;
+    foxsdr::slintkit::PluginRow row;
+    row.name = "ACARS";
+    row.file = "acars_1.dll";
+    row.loaded = true;
+    row.caps = CASCADE_CAP_DECODER | CASCADE_CAP_PANEL;
+    row.commands.push_back({1u, "Show positions", false});
+    row.commands.push_back({2u, "Only a row presses this", true});   // lane E22's flag: no plate of keys draws it
+    row.commands.push_back({3u, "Clear", false});
+    kit.rows.push_back(row);
+    f.page.setKit(&kit);
+    f.t.add(FOXAPI_LIST_PATCH_PARTS, 1, "ACARS", "acars_1.dll", 0, 1, 0, 0);   // a decoder with NO map output
+    f.tickBump();
+    f.select(c.decoder);
+    // A DECODER OF A FITTED PLUGIN carries the one Open key on its node and in its side panel
+    const CanvasModel cm0 = f.page.canvasModel();
+    const CanvasNode& node = nodeOf(cm0, c.decoder);
+    EQ(node.face.open_label, std::string("Open"));
+    EQ(node.face.open_name, std::string("Open ACARS"));
+    EQ(f.page.openModuleOf(c.decoder), std::string("acars_1.dll"));
+    InspectorDecoder d = f.page.inspectorModel().decoder;
+    EQ(d.open_label, std::string("Open"));
+    EQ(d.open_name, std::string("Open ACARS"));
+    // THE PLUGIN'S OWN KEYS: what its page draws as keys, the row-only one left out, in the order it added them
+    EQ(d.keys.size(), std::size_t{2});
+    EQ(at(d.keys, 0), std::string("Show positions"));
+    EQ(at(d.keys, 1), std::string("Clear"));
+    CHECK(!d.keys_note.empty());
+    // pressing the second key presses the plugin's third command (the plate's index, not the registered list's)
+    CHECK(f.page.inspectorKey(1) == std::make_pair(std::string("acars_1.dll"), 1));
+    CHECK(f.page.inspectorKey(2).first.empty() && f.page.inspectorKey(-1).first.empty());
+    // a stopped plugin offers its page's Open and no keys (START is on that page); a plugin that is not fitted offers neither
+    kit.rows[0].stopped = true;
+    d = f.page.inspectorModel().decoder;
+    CHECK(d.keys.empty() && !d.open_label.empty() && f.page.inspectorKey(0).first.empty());
+    kit.rows[0].stopped = false;
+    kit.rows.clear();
+    d = f.page.inspectorModel().decoder;
+    CHECK(d.open_label.empty() && d.keys.empty());
+    CHECK(nodeOf(f.page.canvasModel(), c.decoder).face.open_label.empty() && f.page.openModuleOf(c.decoder).empty());
+    kit.rows.push_back(row);
+    // a picture decoder's key loses its suffix: Open opens the module
+    nm(f.g(), c.decoder).plugin = "acars_1.dll#image";
+    EQ(f.page.openModuleOf(c.decoder), std::string("acars_1.dll"));
+    nm(f.g(), c.decoder).plugin = "acars_1.dll";
+
+    // THE MAP SAYS WHY. Nothing wired: the sentence. A decoder wired that has no map output: it is named, and there is no key.
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[1:Wire a decoder's map output here - ADS-B, AIS, APRS - up to 5.]"));
+    CHECK(nodeOf(f.page.canvasModel(), mapn).face.open_label.empty());
+    pc::Graph g2 = f.g();
+    g2.connect(c.decoder, 1, mapn, 0);
+    f.publish(g2);
+    f.tickBump();
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:ACARS has no map output.]"));
+    CHECK(nodeOf(f.page.canvasModel(), mapn).face.open_label.empty() && f.page.openModuleOf(mapn).empty());
+    // a wired decoder whose plugin is not in the parts bin: its node is named and the plugin is said not to be fitted
+    nm(f.g(), c.decoder).plugin = "gone_1.dll";
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:ACARS: its plugin is not fitted.]"));
+    nm(f.g(), c.decoder).plugin = "acars_1.dll";
+    // a decoder WITH a map output that has given no position: it is named, the lines it has decoded are counted, and Open is offered, opening that plugin
+    f.t.lists[FOXAPI_LIST_PATCH_PARTS].clear();
+    f.t.add(FOXAPI_LIST_PATCH_PARTS, 1, "ACARS", "acars_1.dll", 0, 1, 0, 1);
+    f.t.add(FOXAPI_LIST_PATCH_LIVE, c.decoder, "", "", 0, 312, 0, 4);
+    f.tickBump();
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:ACARS has a map output but has given no position (312 lines decoded).]"));
+    EQ(nodeOf(f.page.canvasModel(), mapn).face.open_label, std::string("Open"));
+    EQ(nodeOf(f.page.canvasModel(), mapn).face.open_name, std::string("Open ACARS"));
+    EQ(f.page.openModuleOf(mapn), std::string("acars_1.dll"));
+    // targets: the line counts what is really on it, by the wired plugin's own name, and the key goes
+    f.page.setTracks({{"ACARS", CASCADE_TRACK_STATION}});
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:ACARS: 1]"));
+    CHECK(nodeOf(f.page.canvasModel(), mapn).face.open_label.empty());
+    f.page.setTracks({});
+    // two decoders: the one that can act is the one named
+    const pc::NodeId second = f.g().addNode(NodeKind::Decoder, "Other", PortType::Audio, 660, 420);
+    nm(f.g(), second).plugin = "other_1.dll";
+    f.g().connect(c.demod, 0, second, 0);
+    f.g().connect(second, 1, mapn, 0);
+    f.t.add(FOXAPI_LIST_PATCH_PARTS, 2, "Other", "other_1.dll", 0, 1, 0, 0);
+    f.tickBump();
+    EQ(lineTexts(nodeOf(f.page.canvasModel(), mapn).face.lines), std::string("[2:ACARS has a map output but has given no position (312 lines decoded).]"));
+    f.page.setKit(nullptr);
 }
 
 void theDecoderInspectorHoldsTheKitsForm() {
@@ -4694,8 +4934,10 @@ int main() {
     RUN(theSpeakerFace);
     RUN(theTextOutFace);
     RUN(textOutQueuesAreBoundedAndForgotten);
+    RUN(theTableFace);
     RUN(theDecoderFaceReadsLinesAndPicture);
     RUN(theDisplayAndMapFaces);
+    RUN(openAndTheMapsReasons);
     RUN(theSpectrumSliceAndItsMarks);
     RUN(theInspectorOfAnythingNamesTheNode);
     RUN(theRadioInspectorLists);

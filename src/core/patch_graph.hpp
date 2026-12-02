@@ -74,6 +74,8 @@ enum class NodeKind : std::uint8_t {
     IfFilter,   // Iq in, Iq out: a band-pass / notch on the I/Q before the channels (dsp/if_filter.hpp)
     Generator,  // Iq out: the internal test source of the RECEIVE chain (dsp/siggen_model.hpp). It has NO transmit path and is refused on every transmit sink
     Scope,      // consumes Audio or Iq: a triggered picture (dsp/scope_model.hpp)
+    // (appended at the END, for the reason above: an older build drops a number it does not know and keeps the rest of the patch)
+    Table,      // what the decoders wired into it said, as rows to sort and search (core/patch_table.hpp): one Text input that takes many, no output
 };
 
 // wire-a second pass: how many audio inputs a Mixer node has.
@@ -188,6 +190,14 @@ struct Node {
     double freqHz = 0.0;
     int mode = 0;
     std::string plugin;
+    //   Decoder  pluginId / pluginName   (0.99.118, lane E38) WHICH plugin the node means, as the catalogue says: the install record's id (with the
+    //                    plugin site's address for a site's module - core::pluginIdentityKey) and the plugin's display name when it was last seen. The
+    //                    file name above is a HINT: it carries the version, so an update removes the file the node names, and the node follows the id to
+    //                    the file that is fitted now (core/patch_plugin_follow.hpp). Both empty for a plugin no install record names (a module copied in
+    //                    by hand): such a node is tied to its file name, as it always was. Saved as a `pid` line of its own (patch_io.hpp), which an
+    //                    older FoxSDR skips.
+    std::string pluginId;
+    std::string pluginName;
     std::string device;
     double rateHz = 0.0;
     //   Demod    squelch/squelchDb  (0.99.18) whether this demodulator's
@@ -300,6 +310,9 @@ inline void portsFor(NodeKind kind, PortType feed, std::vector<PortType>& in,
         case NodeKind::Scope:
             in.push_back(feed == PortType::Iq ? PortType::Iq : PortType::Audio);
             break;
+        case NodeKind::Table:
+            in.push_back(PortType::Text);   // Text fans in (connect()), so one input takes every decoder
+            break;
     }
 }
 
@@ -327,6 +340,7 @@ inline void defaultNodeSize(NodeKind kind, float& w, float& h) {
         case NodeKind::IfFilter: w = 232.0f; h = 116.0f; return;
         case NodeKind::Generator: w = 232.0f; h = 124.0f; return;
         case NodeKind::Scope: w = 300.0f; h = 188.0f; return;
+        case NodeKind::Table: w = 620.0f; h = 360.0f; return;
     }
     w = 216.0f;
     h = 108.0f;
@@ -663,7 +677,7 @@ private:
         };
         if (std::none_of(in.nodes_.begin(), in.nodes_.end(), stopped)) { return in; }
         const auto isView = [](const Node& n) {
-            return n.kind == NodeKind::Display || n.kind == NodeKind::Map || n.kind == NodeKind::Scope ||
+            return n.kind == NodeKind::Display || n.kind == NodeKind::Map || n.kind == NodeKind::Scope || n.kind == NodeKind::Table ||
                    (n.kind == NodeKind::Sink && !n.inputs.empty() && n.inputs[0] == PortType::Text);
         };
         std::vector<NodeId> gone;

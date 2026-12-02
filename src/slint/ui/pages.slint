@@ -22,7 +22,9 @@ import { Card, CardTone } from "cards.slint";
 import { PresetKeyModel, PresetBar, PlateKeys } from "presets.slint";
 import { SettingKind, SettingField, PluginSettingsForm, GrantKeys, ReceiverControlCard, StaleGrant, StateChipModel, StateChips, RunKeys } from "forms.slint";
 import { LineTone, LogLine, LogView, PicturePane, DetailLine, TargetDetails } from "output.slint";
+import { PluginLinesStrip } from "plugin_lines.slint";   // lane E35: a plugin's last lines, under its own page
 import { FittedRowModel, FittedModules, ReachRowModel, ModulePage } from "fitted.slint";
+import { NoticeRowModel } from "notices.slint";
 import { InstrumentState, InstrumentFace } from "instruments.slint";
 import { MapTarget, LegendRow, MapPane } from "map.slint";
 import { StoreModel, StorePage, ExtendEvents } from "extend_bank.slint";
@@ -34,6 +36,7 @@ import { GlobeModel, GlobeViewBar, GlobeBody } from "globe_views.slint";
 import { GpsRow, GpsRowView, SystemEvents } from "system_bank.slint";   // window gaps lane 4: the GPS row on the map pages
 import { Slider } from "sliders.slint";
 import { TipTimer } from "tooltip.slint";
+import { StatusStripModel, PluginStatusStrip } from "plugin_strip.slint";   // lane E36: the status strip at the top of every plugin page
 import { MapJModel, MapJBar, MapJEvents, SkyModel, SkyPage, AntennaModel, AntennaPage } from "mapj.slint";   // screen lane J: the map's layers, replay and filter, the Sky and Antenna pages
 
 export { PresetKeyModel, SettingKind, SettingField, StaleGrant, StateChipModel, LineTone, LogLine, DetailLine, FittedRowModel, ReachRowModel,
@@ -88,6 +91,8 @@ export global KitEvents {
     callback page-bar-preset-pressed(int, int, int);
     callback page-bar-save-clicked(int, int);
     callback page-log-clear(int);
+    callback page-strip-open(int);                       // lane E35: "Open all" of a plugin's strip: the Decoder output filtered to that plugin
+    callback page-output-show-all(int);                  // lane E35: "Show all" of a filtered Decoder output
     callback page-log-copy(int);                         // screen lane C, W16c: the decoder text to the clipboard
     callback page-log-follow(int, bool);
     callback page-picture-pressed(int, int, int);
@@ -131,9 +136,12 @@ export global KitEvents {
     callback page-fitted-cleanup(int);
     callback page-module-back(int);
     callback page-module-run(int);
+    callback page-module-open(int);        // lane E34: the one "Open" key of a module's page
+    callback page-map-open-plugin(int);    // lane E34: Open, from a map page that has no marker
     callback page-module-grant(int, int, bool);
     callback page-module-command(int, int);
     callback page-setup(int);            // "Set up what it needs" above a plugin's panel (setup_publish)
+    callback page-strip-key(int);        // the key under the status strip (lane E36): the page index; the host presses what the strip's reason offers
     callback page-module-reenable(int);
     callback page-module-keep(int, bool);
     callback page-details-go(int);
@@ -216,6 +224,8 @@ export struct MapColumnChoice {
 }
 
 export struct MapModel {
+    why-text: string,      // lane E34: the one line that says why no marker is on this page ("" while there is one); why-open-label: its Open key ("" = none)
+    why-open-label: string,
     card-shown: bool,      // a target is selected here: its details (and photo) show at the foot of the list column
     card: DetailsModel,
     base: image,
@@ -240,7 +250,7 @@ export struct MapModel {
     coverage-on: bool,
     trails-on: bool,
     alt-colours: bool,
-    trail-style: int,      // 0 Line, 1 Ribbon (mapTrailStyle)
+    trail-style: int,      // 0 Line, 1 Ribbon, 2 Altitude ribbon (mapTrailStyle)
     on-screen-only: bool,
     coverage-status: string,
     coverage-empty: bool,
@@ -277,6 +287,7 @@ export struct FittedModel {
 }
 
 export struct ModuleModel {
+    open-shown: bool,        // lane E34: the plugin has a page of its own that is not this one (a table, picture, instrument or map) and is started
     file: string,
     name: string,
     maker-line: string,
@@ -301,6 +312,7 @@ export struct ModuleModel {
     origin: string,
     notice: string,
     notice-err: bool,
+    notices: [NoticeRowModel],     // the "Notices" heading (0.99.118; notices.slint)
     file-path: string,
     abi-text: string,
     fitted-text: string,
@@ -318,6 +330,8 @@ export struct PageTab {
     torn: bool,
     tx: length, ty: length, tw: length, th: length,   // the torn window's place in the main window
     rolled: bool,
+    // THE STATUS STRIP (lane E36): whether the plugin is being fed and why not, above the preset bar of every page that belongs to one plugin (shown = false on the others)
+    strip: StatusStripModel,
     // the preset bar and the settings fold (every plugin page)
     presets: [PresetKeyModel],
     has-presets: bool,
@@ -326,9 +340,14 @@ export struct PageTab {
     settings-open: bool,
     // 1 Decoder output
     lines: [LogLine],
+    filter-name: string,      // lane E35: the plugin the Decoder output shows alone, "" = every plugin
     count-text: string,
     follow: bool,
     bars: [DecoderBar],
+    // lane E35: the newest few lines of the page's own plugin, drawn under its picture, panel, instrument or map (kinds 2 to 5)
+    lines-strip: [LogLine],
+    lines-strip-name: string,
+    lines-strip-shown: bool,
     // 2 picture
     picture: image,
     have: bool,
@@ -423,6 +442,11 @@ component MapToolbar inherits Rectangle {
     bar := VerticalLayout {
     spacing: 4px;
     padding-left: 10px; padding-right: 10px; padding-top: 6px; padding-bottom: 6px;
+    // lane E34: while no marker is on this page, one line says why, and Open takes the person to the plugin's own page
+    if root.map.why-text != "" : HorizontalLayout { spacing: 8px; alignment: start;
+        Text { text: root.map.why-text; font-size: Theme.font-small; color: Theme.chip-warn-fg; vertical-alignment: center; overflow: elide; }
+        if root.map.why-open-label != "" : Key { label: root.map.why-open-label; small: true; min-w: 0px; tooltip: @tr("Opens this plugin's own page. Nothing is retuned or started."); clicked => { KitEvents.page-map-open-plugin(root.index); } }
+    }
     HorizontalLayout { spacing: 8px; alignment: start;
         Key { label: @tr("Fit"); small: true; min-w: 0px; tooltip: @tr("Centre and zoom on every target"); clicked => { root.fit(root.index); } }
         if root.map.satellite : Key { label: @tr("WHOLE WORLD"); small: true; min-w: 0px; tooltip: @tr("Back out until the whole planet is in the window."); clicked => { root.world(root.index); } }
@@ -441,8 +465,9 @@ component MapToolbar inherits Rectangle {
         Checkbox { label: @tr("Altitude colours"); checked: root.map.alt-colours; enabled: root.map.trails-on; tooltip: root.map.trails-on ? @tr("Colour each part of a trail by the altitude observed there.") : @tr("Turn Trails on to colour them by altitude."); toggled(v) => { root.alt-colours(root.index, v); } }
         SegGroup { small: true;   // the classic's Line / Ribbon combo, as two keys; greyed with the trails, as there
             HorizontalLayout { spacing: 2px;
-                SegKey { small: true; label: @tr("Line"); on: root.map.trail-style != 1 && (!root.map.satellite || root.map.trails-on); enabled: root.map.trails-on || root.map.satellite; tooltip: @tr("Line draws a solid trail. Ribbon draws a translucent\nband, easier to follow over a detailed map, at the cost of\ncovering more of what is underneath."); clicked => { if (root.map.satellite && !root.map.trails-on) { root.trails(root.index, true); } root.trail-style(root.index, 0); } }
+                SegKey { small: true; label: @tr("Line"); on: root.map.trail-style != 1 && root.map.trail-style != 2 && (!root.map.satellite || root.map.trails-on); enabled: root.map.trails-on || root.map.satellite; tooltip: @tr("Line draws a solid trail. Ribbon draws a translucent\nband, easier to follow over a detailed map, at the cost of\ncovering more of what is underneath."); clicked => { if (root.map.satellite && !root.map.trails-on) { root.trails(root.index, true); } root.trail-style(root.index, 0); } }
                 SegKey { small: true; label: @tr("Ribbon"); on: root.map.trail-style == 1 && (!root.map.satellite || root.map.trails-on); enabled: root.map.trails-on || root.map.satellite; tooltip: @tr("Line draws a solid trail. Ribbon draws a translucent\nband, easier to follow over a detailed map, at the cost of\ncovering more of what is underneath."); clicked => { if (root.map.satellite && !root.map.trails-on) { root.trails(root.index, true); } root.trail-style(root.index, 1); } }
+                SegKey { small: true; label: @tr("Altitude ribbon"); on: root.map.trail-style == 2 && !root.map.satellite; enabled: root.map.trails-on && !root.map.satellite; tooltip: @tr("Altitude ribbon colours each part of an aircraft's trail by the altitude it had there, on the same scale as the key at the right."); clicked => { root.trail-style(root.index, 2); } }
                 if root.map.satellite : SegKey { small: true; label: @tr("Off"); on: !root.map.trails-on; tooltip: @tr("Draw targets only: no trails, ground tracks or footprints."); clicked => { root.trails(root.index, false); } }   // the deck's third trail style, the same flag the Trails tick throws
             }
         }
@@ -588,6 +613,8 @@ export component PageBody inherits Rectangle {
     module-back(a) => { KitEvents.page-module-back(a); }
     callback module-run(int);
     module-run(a) => { KitEvents.page-module-run(a); }
+    callback module-open(int);
+    module-open(a) => { KitEvents.page-module-open(a); }
     callback module-grant(int, int, bool);           // page, kind (1 tune 2 settings 3 transmit), on
     module-grant(a, b, c) => { KitEvents.page-module-grant(a, b, c); }
     callback module-command(int, int);
@@ -610,6 +637,8 @@ export component PageBody inherits Rectangle {
     property <length> map-div-x;
 
     VerticalLayout { spacing: 0px;
+        // THE STATUS STRIP (lane E36): first on every page that belongs to one plugin, above the presets; the words under it ("Nothing to show.") stay and stop being the only words
+        if root.page.strip.shown : PluginStatusStrip { model: root.page.strip; key-clicked => { KitEvents.page-strip-key(root.index); } }
         if root.page.kind >= 1 && root.page.kind <= 5 : PagePrelude { page: root.page; index: root.index;
             preset-pressed(p, i) => { root.preset-pressed(p, i); } preset-forgot(p, i) => { root.preset-forgot(p, i); } save-clicked(p) => { root.save-clicked(p); }
             settings-toggled(p) => { root.settings-toggled(p); } setting-committed(p, id, t) => { root.setting-committed(p, id, t); }
@@ -642,6 +671,11 @@ export component PageBody inherits Rectangle {
                         PresetBar { presets: b.presets; save-label: @tr("+ Save"); pressed(i) => { root.bar-preset-pressed(root.index, bi, i); } save-clicked => { root.bar-save-clicked(root.index, bi); } }
                     }
                 }
+            }
+            if root.page.filter-name != "" : HorizontalLayout { spacing: 8px; padding-left: 10px; padding-right: 10px; padding-top: 4px; padding-bottom: 4px;
+                Text { text: @tr("Showing only {}", root.page.filter-name); font-size: Theme.font-small; color: Theme.fg-soft; vertical-alignment: center; overflow: elide; }
+                Key { label: @tr("Show all"); small: true; min-w: 0px; tooltip: @tr("Show every plugin's lines again"); clicked => { KitEvents.page-output-show-all(root.index); } }
+                Rectangle { horizontal-stretch: 1; }
             }
             LogView { vertical-stretch: 1; lines: root.page.lines; follow: root.page.follow; count-text: root.page.count-text; empty-text: @tr("Listening...");
                 clear-clicked => { root.log-clear(root.index); } copy-clicked => { root.log-copy(root.index); } follow-toggled(v) => { root.log-follow(root.index, v); } }
@@ -754,15 +788,15 @@ export component PageBody inherits Rectangle {
             scan-clicked => { root.fitted-scan(root.index); } reset-windows-clicked => { root.fitted-reset-windows(root.index); } cleanup-clicked => { root.fitted-cleanup(root.index); ExtendEvents.store-cleanup(); } cleanup-answered(yes) => { ExtendEvents.store-cleanup-confirm(yes); } }
         // 7 a module's page
         if root.page.kind == 7 : ModulePage { vertical-stretch: 1; name: root.page.module.name; maker-line: root.page.module.maker-line; state-word: root.page.module.state-word;
-            state-lamp: root.page.module.lamp; offers-start: root.page.module.offers-start; run-shown: root.page.module.can-run; tx-hot: root.page.module.tx-hot;
+            state-lamp: root.page.module.lamp; offers-start: root.page.module.offers-start; run-shown: root.page.module.can-run; open-shown: root.page.module.open-shown; tx-hot: root.page.module.tx-hot;
             tune-shown: root.page.module.tune-shown; tune-on: root.page.module.tune-on; settings-shown: root.page.module.settings-shown; settings-on: root.page.module.settings-on;
             transmit-shown: root.page.module.transmit-shown; transmit-on: root.page.module.transmit-on; settings-note: root.page.module.settings-note; transmit-note: root.page.module.transmit-note;
             tx-state: root.page.module.tx-state; commands: root.page.module.commands; reach-lead: root.page.module.reach-lead; reach: root.page.module.reach; reach-note: root.page.module.reach-note;
             sentence: root.page.module.sentence; refused: root.page.module.refused; fault: root.page.module.fault; keep-shown: root.page.module.keep-shown; keep-running: root.page.module.keep-running;
-            orphan: root.page.module.orphan; integrity: root.page.module.integrity; origin: root.page.module.origin; notice: root.page.module.notice; notice-err: root.page.module.notice-err;
+            orphan: root.page.module.orphan; integrity: root.page.module.integrity; origin: root.page.module.origin; notice: root.page.module.notice; notice-err: root.page.module.notice-err; notices: root.page.module.notices;
             file-path: root.page.module.file-path; abi-text: root.page.module.abi-text; fitted-text: root.page.module.fitted-text; body: root.page.module.body;
             body-picked(k, i) => { ModuleBodyEvents.picked(k, i); } body-details(k, on) => { ModuleBodyEvents.details(k, on); }
-            back-clicked => { root.module-back(root.index); } run-clicked => { root.module-run(root.index); } tune-toggled(v) => { root.module-grant(root.index, 1, v); }
+            back-clicked => { root.module-back(root.index); } run-clicked => { root.module-run(root.index); } open-clicked => { root.module-open(root.index); } tune-toggled(v) => { root.module-grant(root.index, 1, v); }
             settings-toggled(v) => { root.module-grant(root.index, 2, v); } transmit-toggled(v) => { root.module-grant(root.index, 3, v); } command-pressed(i) => { root.module-command(root.index, i); }
             reenable-clicked => { root.module-reenable(root.index); } keep-toggled(v) => { root.module-keep(root.index, v); } }
         // 9 the Plugin store (extend_bank.slint): its gestures reach the host through ExtendEvents, not through this body's callbacks
@@ -780,6 +814,9 @@ export component PageBody inherits Rectangle {
                 empty-hint: root.page.details.empty-hint; can-go: root.page.details.can-go; following: root.page.details.following; show-close: true; photo: root.page.details.photo; photo-ready: root.page.details.photo-ready; photo-fetching: root.page.details.photo-fetching; photo-credit: root.page.details.photo-credit; photo-clicked => { KitEvents.details-photo-clicked(); }
                 go-clicked => { root.details-go(root.index); } follow-clicked => { root.details-follow(root.index); } close-clicked => { root.details-close(root.index); } }
         }
+        // LANE E35: what the page's own plugin has last said, under its page (kinds 2 to 5); "Open all" opens the Decoder output filtered to it. A component of its own: the status strip at the top of the page is another lane's.
+        if root.page.lines-strip-shown && root.page.kind >= 2 && root.page.kind <= 5 && !root.page.globe.active : PluginLinesStrip { lines: root.page.lines-strip; name: root.page.lines-strip-name;
+            open-all => { KitEvents.page-strip-open(root.index); } }
     }
 }
 

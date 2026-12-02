@@ -734,6 +734,9 @@ void SignalPublisher::updateClocks() {
     o.mismatch_note = ss(m.mismatch_note);
     o.advisory = ss(m.advisory);
     o.advisory_tone = tone(m.advisory_tone);
+    o.advisory_count = m.advisory_count;
+    o.advisory_line = ss(m.advisory_line);
+    o.advisory_folded = m.advisory_folded;
     std::string stopped, advice;
     splitFirstLine(m.stopped_line, stopped, advice);
     o.stopped_line = ss(stopped);
@@ -1138,13 +1141,15 @@ void SignalPublisher::publish(const FoxReceiverState& state) {
     opts_.plain_line = &cascade::core::plainerr::plainSourceLine;
     opts_.plain_stopped = &cascade::core::plainerr::plainStoppedText;
     SignalModels m = readSignal(table_, state, opts_);
+    // E39: the advisory card is folded when the saved signature is this advisory's (a different or more serious advisory has another signature, so it shows in full)
+    m.source.advisory_folded = advisoryFoldGet_ && !m.source.advisory_sig.empty() && advisoryFoldGet_() == m.source.advisory_sig;
     last_ = m;
     haveModels_ = true;
     if (sigs_.changed("source", cat(m.source.device_label, m.source.devices, m.source.device_index, m.source.refresh_enabled, m.source.look_for_usrps, m.source.setup_key_label,
                                     m.source.rate_text, m.source.rates, m.source.actual_rate, m.source.antenna_text, m.source.antennas, m.source.single_port,
                                     m.source.auto_gain, m.source.auto_gain_shown, m.source.agc_note, m.source.stages, m.source.bias_shown, m.source.bias_on,
                                     m.source.bias_enabled, m.source.ppm_on, m.source.ppm_radio_line, m.source.ppm_text, m.source.ppm_note, m.source.ppm_refusal,
-                                    m.source.error_line, m.source.mismatch_note, m.source.advisory, m.source.advisory_tone, m.source.stopped_line, m.source.variant,
+                                    m.source.error_line, m.source.mismatch_note, m.source.advisory, m.source.advisory_tone, m.source.advisory_line, m.source.advisory_folded, m.source.stopped_line, m.source.variant,
                                     m.source.iq_path, m.source.iq_note, m.source.pluto_address, m.source.pluto_help, m.source.rtltcp_address, m.source.rtltcp_help, m.source.opening,
                                     m.source.card_busy, m.source.card_none, m.source.cards, m.source.card_index, m.source.card_format_index, m.source.card_channel_index,
                                     m.source.card_swap_iq, m.source.card_centre_mhz, m.source.card_rates, m.source.card_rate_index, m.source.card_receives, m.source.card_can_open,
@@ -1216,6 +1221,13 @@ void SignalPublisher::wire() {
     auto&& ev = ui_.global<::SignalEvents>();
     // The Browse key is drawn only where there is a file dialog to open - the system's on Windows, zenity or kdialog on Linux, the bounded run's seam - never a key that does nothing.
     opts_.iq_browse_offered = filePickSeam_.has_value() || cascade::core::filePickAvailable();
+    // E39: the advisory card's fold key: folds the advisory now up (its signature is saved), or unfolds it (the saved signature is cleared)
+    ev.on_advisory_fold_toggled([this] {
+        const std::string& sig = last_.source.advisory_sig;
+        if (!advisoryFoldGet_ || !advisoryFoldSet_ || sig.empty()) { return; }
+        advisoryFoldSet_(advisoryFoldGet_() == sig ? std::string() : sig);
+        forceRead_ = true;
+    });
     // ---- Source ----
     ev.on_source_device_selected([this](int i) {
         clickedRowLabel_ = (i >= 0 && static_cast<std::size_t>(i) < last_.source.devices.size()) ? last_.source.devices[static_cast<std::size_t>(i)].label : std::string();

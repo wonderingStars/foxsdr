@@ -28,7 +28,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/SlintDll.cmake")
 # /ENTRY:mainCRTStartup; the terminal comes back for --version, the tool modes and the bounded runs through the same bootProcess
 # and its AttachConsole (core/console_owner.hpp), so a harness that reads pipes (ctest, Git Bash, release.ps1) sees every line.
 # The icon resource is the one file cascade.exe embeds, so Explorer, the shortcuts and Add/Remove Programs show the fox.
-set(foxsdr_slint_sources main.cpp host_logic.cpp host_duties.cpp kit_logic.cpp plugin_kit.cpp kit_publish.cpp map_compositor.cpp signal_logic.cpp signal_publish.cpp system_logic.cpp system_publish.cpp key_dispatch.cpp look_logic.cpp cjk_fonts.cpp tools_logic.cpp tools_publish.cpp extend_logic.cpp extend_publish.cpp first_sound_host.cpp patch_logic.cpp patch_quick.cpp patch_publish.cpp patch_faces.cpp transmit_logic.cpp transmit_publish.cpp scope_logic.cpp scope_compositor.cpp scope_publish.cpp radar_logic.cpp radar_compositor.cpp scene3d.cpp view3d_prefs.cpp waterfall3d_logic.cpp waterfall3d_compositor.cpp radar3d_logic.cpp radar3d_compositor.cpp tunnel3d_logic.cpp tunnel3d_compositor.cpp survey3d_logic.cpp survey3d_compositor.cpp sonde3d_logic.cpp sonde3d_compositor.cpp view3d_publish.cpp input_script.cpp
+set(foxsdr_slint_sources main.cpp host_logic.cpp host_duties.cpp kit_logic.cpp land_logic.cpp plugin_kit.cpp kit_publish.cpp map_compositor.cpp signal_logic.cpp signal_publish.cpp system_logic.cpp system_publish.cpp key_dispatch.cpp look_logic.cpp cjk_fonts.cpp tools_logic.cpp tools_publish.cpp extend_logic.cpp extend_publish.cpp notices_logic.cpp notices_publish.cpp first_sound_host.cpp patch_logic.cpp patch_quick.cpp patch_publish.cpp patch_faces.cpp transmit_logic.cpp transmit_publish.cpp scope_logic.cpp scope_compositor.cpp scope_publish.cpp radar_logic.cpp radar_compositor.cpp scene3d.cpp view3d_prefs.cpp waterfall3d_logic.cpp waterfall3d_compositor.cpp radar3d_logic.cpp radar3d_compositor.cpp tunnel3d_logic.cpp tunnel3d_compositor.cpp survey3d_logic.cpp survey3d_compositor.cpp sonde3d_logic.cpp sonde3d_compositor.cpp view3d_publish.cpp input_script.cpp
     "${CMAKE_SOURCE_DIR}/src/gui/track_info_cache.cpp"
     "${CMAKE_SOURCE_DIR}/src/gui/transmit_page.cpp"
     "${CMAKE_SOURCE_DIR}/src/gui/track_photo_cache.cpp"
@@ -54,6 +54,8 @@ list(APPEND foxsdr_slint_sources desk_logic.cpp gaps_logic.cpp gaps_win.cpp diag
 list(APPEND foxsdr_slint_sources lanec_logic.cpp lanec_publish.cpp)
 # SCREEN LANE J (docs/multi-radio-records/screen-j.md): the map page's layers, replay, filter and units, the Sky and Antenna pages (mapj_logic: pure; kit_publish_mapj: KitPublisher members; ui/mapj.slint)
 list(APPEND foxsdr_slint_sources mapj_logic.cpp kit_publish_mapj.cpp)
+# LANE E36: the plugin status strip (strip_logic: pure; ui/plugin_strip.slint draws it at the top of every plugin page)
+list(APPEND foxsdr_slint_sources strip_logic.cpp)
 # SCREEN LANE K (docs/multi-radio-records/screen-k.md): the rows lane K adds to the SYSTEM bank, the sheets, the Matrix (lanek_logic: pure; lanek_publish: the LaneK and LaneKMatrix globals)
 list(APPEND foxsdr_slint_sources lanek_logic.cpp lanek_spectrum.cpp lanek_audio.cpp lanek_publish.cpp)
 # SCREEN LANE L (docs/multi-radio-records/screen-l.md): eleven more SYSTEM sections over the wiring lanes' operations and facts (lanel_logic: pure; lanel_publish: the LaneL global)
@@ -286,12 +288,21 @@ else()
     target_compile_definitions(test_slint_drive_run PRIVATE FOXSDR_DRIVE_PYTHON="python3")
 endif()
 add_dependencies(test_slint_drive_run foxsdr-slint)
+# THE PLUGIN STORE OF THE NOTICES SCRIPTS (tests/fixtures/make_notices_store.cmake, made by tests/CMakeLists.txt notices_store): a header's FOXSDR_STORE_FIXTURES={notices-store}
+target_compile_definitions(test_slint_drive_run PRIVATE FOXSDR_DRIVE_NOTICES_STORE_DIR="${CMAKE_BINARY_DIR}/tests/notices_store")
+if(TARGET notices_store)
+    add_dependencies(test_slint_drive_run notices_store)
+endif()
 # A fixture plugins folder for scripts that say pluginsdir=fixture (window gaps 3, wg3-module-page): tests/CMakeLists.txt builds it from the settings
 # fixture plugin, so a fitted module's page is proved inside the gate and never from the user's own folder.
 target_compile_definitions(test_slint_drive_run PRIVATE FOXSDR_DRIVE_FIXTURE_PLUGINS_DIR="${CMAKE_BINARY_DIR}/tests/wg3_plugins")
+# pluginsdir=journey (lane E34): the stand-in decoders of the "Open this plugin" journeys, built by tests/CMakeLists.txt journey_plugins into a folder of their own
+target_compile_definitions(test_slint_drive_run PRIVATE FOXSDR_DRIVE_JOURNEY_PLUGINS_DIR="${CMAKE_BINARY_DIR}/tests/journey_plugins")
 if(NOT CMAKE_VERSION VERSION_LESS 3.0)
-    add_dependencies(test_slint_drive_run wg3_plugins)
+    add_dependencies(test_slint_drive_run wg3_plugins journey_plugins strip_plugins land_plugins)
 endif()
+# LANE E35: the five plugins of the "a preset or START lands on the plugin's page" scripts (pluginsdir=land; tests/CMakeLists.txt land_plugins).
+target_compile_definitions(test_slint_drive_run PRIVATE FOXSDR_DRIVE_LAND_PLUGINS_DIR="${CMAKE_BINARY_DIR}/tests/land_plugins")
 # Every gui test here requires the fixture gui_desktop (tests/CMakeLists.txt, "THE DESKTOP GUARD"): none starts on the visible desktop.
 add_test(NAME test_slint_drive_run COMMAND test_slint_drive_run)
 set_tests_properties(test_slint_drive_run PROPERTIES LABELS "gui;drive" FIXTURES_REQUIRED gui_desktop TIMEOUT 300)

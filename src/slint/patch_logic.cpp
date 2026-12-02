@@ -5,6 +5,7 @@
 #include "patch_logic.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -18,6 +19,7 @@
 #include "core/mp3_support.hpp"
 #include "core/patch_audio_rate.hpp"
 #include "core/patch_device_label.hpp"
+#include "core/patch_plugin_follow.hpp"
 #include "core/plugin_abi.h"
 #include "core/receiver_tables.hpp"
 #include "core/tune_control.hpp"
@@ -282,6 +284,7 @@ const char* kindCaption(pc::NodeKind k) {
         case pc::NodeKind::IfFilter: return tr("IF FILTER");
         case pc::NodeKind::Generator: return tr("GENERATOR");
         case pc::NodeKind::Scope: return tr("SCOPE");
+        case pc::NodeKind::Table: return tr("TABLE");
     }
     return tr("NODE");
 }
@@ -319,7 +322,7 @@ struct PartSpec {
     pc::NodeKind kind;
     pc::PortType feed;
 };
-const PartSpec kParts[11] = {
+const PartSpec kParts[12] = {
     {FOX_TR_NOOP("Radio"), pc::NodeKind::Radio, pc::PortType::Iq},       {FOX_TR_NOOP("Channel"), pc::NodeKind::Channel, pc::PortType::Iq},
     {FOX_TR_NOOP("Demod"), pc::NodeKind::Demod, pc::PortType::Iq},       {FOX_TR_NOOP("Spectrum"), pc::NodeKind::Display, pc::PortType::Iq},
     {FOX_TR_NOOP("Speaker"), pc::NodeKind::Sink, pc::PortType::Audio},   {FOX_TR_NOOP("Text out"), pc::NodeKind::Sink, pc::PortType::Text},
@@ -327,15 +330,16 @@ const PartSpec kParts[11] = {
     // screen lane M (docs/multi-radio-records/screen-m.md, row 6): the four parts the wiring second pass added. Only the Mixer and the IF filter run; the plan says so of the other two.
     {FOX_TR_NOOP("Mixer"), pc::NodeKind::Mixer, pc::PortType::Audio},    {FOX_TR_NOOP("IF filter"), pc::NodeKind::IfFilter, pc::PortType::Iq},
     {FOX_TR_NOOP("Generator"), pc::NodeKind::Generator, pc::PortType::Iq}, {FOX_TR_NOOP("Scope"), pc::NodeKind::Scope, pc::PortType::Iq},
+    {FOX_TR_NOOP("Table"), pc::NodeKind::Table, pc::PortType::Text},   // lane E32: what the decoders said, as rows (appended: a part key's number is its place here)
 };
 }  // namespace
 
-std::string partLabelEnglish(int kind) { return kind >= 0 && kind < 11 ? std::string(kParts[kind].label) : std::string(); }
+std::string partLabelEnglish(int kind) { return kind >= 0 && kind < 12 ? std::string(kParts[kind].label) : std::string(); }
 
 // THE PARTS BIN OFFERS ONLY WHAT A PATCH RUNS (must-fix lane A, NB-D13): the Generator and the Scope are saved with a patch and drawn on its canvas, but this build does not run them, so the bin does not offer
 // them (a key whose tooltip admitted it did nothing useful). A patch saved with one keeps it. The rule is a function of the part's kind, held by test_slint_host_patch.
 bool partOffered(int kind) {
-    if (kind < 0 || kind >= 11) { return false; }
+    if (kind < 0 || kind >= 12) { return false; }
     return kParts[kind].kind != pc::NodeKind::Generator && kParts[kind].kind != pc::NodeKind::Scope;
 }
 
@@ -385,7 +389,9 @@ std::vector<Command> opLook(std::uint32_t sourceFlags) {
     if ((sourceFlags & FOXAPI_SRC_SCAN_PENDING) != 0u) { return {}; }
     return {make(cmd::make(FOXAPP_OP_PATCH_LOOK_FOR_RADIOS)), make(cmd::make(FOXAPI_OP_SCAN_DEVICES)), make(cmd::make(FOXAPP_OP_PATCH_LIST_RECORDINGS))};
 }
-Command opViewShown(bool shown) { return make(cmd::makeInt(FOXAPP_OP_SET_PATCH_PAGE_OPEN, shown ? 1 : 0)); }
+// ival[1] = 1 (lane E38): this window shows a running patch wherever the person is (a status-bar chip that opens the page, and a Stop on it), so the engine may keep the patch running when
+// the view is left. A window that says 0 (or nothing) gets the old rule: leaving the view stops the patch.
+Command opViewShown(bool shown) { return make(cmd::makeInt(FOXAPP_OP_SET_PATCH_PAGE_OPEN, shown ? 1 : 0, 1)); }
 
 std::vector<PictureWant> picturesWanted(const pc::Graph& draft, const std::vector<LiveRow>& live, const std::map<pc::NodeId, std::uint64_t>& held) {
     std::vector<PictureWant> out;
@@ -443,6 +449,101 @@ void SinkLines::dropGone(const pc::Graph& graph) {
     for (auto it = queues_.begin(); it != queues_.end();) {
         it = graph.find(it->first) == nullptr ? queues_.erase(it) : std::next(it);
     }
+}
+
+// =================================================================================================================================
+// THE TABLE PARTS (lane E32)
+// =================================================================================================================================
+
+void PatchPage::readTables(TableReader& table, std::uint64_t listSeq) {
+    const pc::Graph& g = draft_.graph();
+    const std::int32_t n = listSize(table, FOXAPI_LIST_DECODER_LINES);
+    if (n <= 0) { return; }
+    const auto rowAt = [&table](std::int32_t i, FoxListItem& it) {
+        it = FoxListItem{};
+        it.structSize = sizeof(it);
+        return table.readList(FOXAPI_LIST_DECODER_LINES, static_cast<std::uint32_t>(i), &it) > i;
+    };
+    if (g.count(pc::NodeKind::Table) == 0u) {
+        // No Table: what has been said so far is passed over, so a Table added later starts with what is said from then on.
+        FoxListItem newest{};
+        if (rowAt(n - 1, newest)) { table_feed_.skipTo(newest.id); }
+        return;
+    }
+    // Newest rows are at the end of the list: only those above the highest routed are taken. A list that moves while it is read can hand a row twice: ids only fall here, so it is taken once.
+    std::vector<pc::DecoderRowIn> fresh;
+    for (std::int32_t i = n - 1; i >= 0; --i) {
+        FoxListItem it{};
+        if (!rowAt(i, it)) { continue; }
+        if (it.id <= table_feed_.routedId()) { break; }
+        if (!fresh.empty() && it.id >= fresh.back().id) { continue; }
+        pc::DecoderRowIn r;
+        r.id = it.id;
+        r.node = static_cast<pc::NodeId>(it.value[0]);
+        r.part = static_cast<std::uint32_t>(it.value[2]);
+        r.spaces = static_cast<int>(it.value[3]);
+        r.name = it.name;
+        r.text = it.detail;
+        fresh.push_back(std::move(r));
+    }
+    if (fresh.empty()) { return; }
+    std::reverse(fresh.begin(), fresh.end());
+    readLists(table, listSeq, lists_);   // the plugins' names, which a receiver line is matched by (nothing is read while the lists have not moved)
+    const std::int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    table_feed_.take(fresh, g, lists_.parts, nowMs, pc::tableReceiverName());
+}
+
+pc::TableData* PatchPage::tableOf(int node) {
+    const pc::Node* n = draft_.graph().find(static_cast<pc::NodeId>(node));
+    return n != nullptr && n->kind == pc::NodeKind::Table ? &table_feed_.of(n->id) : nullptr;
+}
+
+void PatchPage::tableHeading(int node, int column) {
+    if (pc::TableData* t = tableOf(node); t != nullptr && column >= 0 && column < pc::kTableColumns) { t->pressHeading(static_cast<pc::TableColumn>(column)); }
+}
+void PatchPage::tableFind(int node, const std::string& text) {
+    if (pc::TableData* t = tableOf(node)) { t->setFind(text); }
+}
+void PatchPage::tablePause(int node) {
+    if (pc::TableData* t = tableOf(node)) { t->setPaused(!t->paused()); }
+}
+void PatchPage::tableRow(int node, int key) {
+    if (pc::TableData* t = tableOf(node); t != nullptr && key > 0) { t->select(static_cast<std::uint64_t>(key)); }
+}
+
+std::string PatchPage::tableSignature(int node) const {
+    const pc::TableData* t = table_feed_.find(static_cast<pc::NodeId>(node));
+    bool wired = false;
+    for (const pc::Wire& w : draft_.graph().wires()) { wired = wired || w.to == static_cast<pc::NodeId>(node); }
+    return std::to_string(node) + (wired ? "w" : "-") + std::to_string(t != nullptr ? t->revision() : 0u) + "/" + pc::tableFindHint();   // (a word of its own: a language switch rebuilds it)
+}
+
+PatchTableModel PatchPage::tableModel(int node) const {
+    PatchTableModel m;
+    static const pc::TableData kNone;
+    const pc::TableData* held = table_feed_.find(static_cast<pc::NodeId>(node));
+    const pc::TableData& t = held != nullptr ? *held : kNone;
+    m.has_fields = t.hasFields();
+    m.sort_column = static_cast<int>(t.sortColumn());
+    m.descending = t.descending();
+    m.paused = t.paused();
+    m.find = t.find();
+    m.find_hint = pc::tableFindHint();
+    m.find_tooltip = pc::tableFindTooltip();
+    m.pause_label = pc::tablePauseLabel(t);
+    m.pause_tooltip = pc::tablePauseTooltip();
+    m.heading_tooltip = pc::tableHeadingTooltip();
+    for (int c = 0; c < pc::kTableColumns; ++c) { m.headings.push_back(pc::tableHeadingText(static_cast<pc::TableColumn>(c))); }
+    const std::vector<const pc::TableRow*> view = t.view();
+    m.rows.reserve(view.size());
+    for (const pc::TableRow* r : view) {
+        m.rows.push_back({static_cast<int>(r->seq), r->time, r->from, r->address, r->function, r->message, r->seq == t.selected()});
+    }
+    m.status = pc::tableStatusText(t, view.size());
+    bool wired = false;
+    for (const pc::Wire& w : draft_.graph().wires()) { wired = wired || w.to == static_cast<pc::NodeId>(node); }
+    m.empty_text = pc::tableEmptyText(t, view.size(), wired);
+    return m;
 }
 
 // =================================================================================================================================
@@ -870,6 +971,7 @@ void PatchPage::tick(TableReader& table, const FoxReceiverState& state, Submitte
     restoreAndSeed(sub, state, showing);
     forgetGone(showing);
     if (showing) { sink_lines_.read(table, draft_.graph()); }
+    readTables(table, state.listSeq);
     draft_.commit(look_, sub);
     if (showing || pending_run_) { quickTick_(table, sub); }
     // THE DOCUMENT THE CONFIG KEEPS: the page's own graph, which holds every edit (the engine's may be a pass behind it), with the view.
@@ -947,6 +1049,7 @@ void PatchPage::forgetGone(bool showing) {
         centre_notes_.clear();
         pictures_.clear();
         sink_lines_.clear();
+        table_feed_.clear();
     }
     const pc::Graph& g = draft_.graph();
     for (auto it = centre_notes_.begin(); it != centre_notes_.end();) {
@@ -958,6 +1061,7 @@ void PatchPage::forgetGone(bool showing) {
         it = dead ? pictures_.erase(it) : std::next(it);
     }
     sink_lines_.dropGone(g);
+    table_feed_.dropGone(g);
     // A selection whose row has gone is forgotten rather than pointing at nothing.
     if (!preset_sel_.empty() && store_.find(preset_sel_) < 0) { preset_sel_.clear(); }
     if (preset_sel_previous_ && store_.previous().empty()) { preset_sel_previous_ = false; }
@@ -1005,7 +1109,7 @@ PatchModel PatchPage::bandModel() const {
     }
 
     // THE SEVEN FIXED PARTS. AT MOST FIVE RADIOS: the key goes grey at five and says why.
-    for (int i = 0; i < 11; ++i) {
+    for (int i = 0; i < 12; ++i) {
         if (!partOffered(i)) { continue; }   // the Generator and the Scope are not run by this build: not offered (their kind numbers stay 9 and 10 in a saved patch)
         PartKey k;
         k.label = tr(kParts[i].label);
@@ -1472,27 +1576,12 @@ FaceModel PatchPage::faceOf(const pc::Node& n) const {
             break;
         }
         case pc::NodeKind::Map: {
-            // A MAP WITH NOTHING WIRED IS STILL A MAP: the sentence stays until a decoder is wired in.
-            const std::vector<std::string> sources = pc::mapSources(g, n.id, lists_.parts);
-            if (sources.empty()) {
-                f.lines.push_back(fl(cc::formatText(tr("Wire a decoder's map output here - ADS-B, AIS, APRS - up to %zu."), pc::kMapInputs), kToneMuted));
-                break;
-            }
-            std::size_t air = 0, sea = 0, fixed = 0, other = 0, total = 0;
-            for (const MapTrack& t : tracks_) {
-                if (std::find(sources.begin(), sources.end(), t.plugin) == sources.end()) { continue; }
-                ++total;
-                switch (t.kind) {
-                    case CASCADE_TRACK_AIRCRAFT: ++air; break;
-                    case CASCADE_TRACK_VESSEL: ++sea; break;
-                    case CASCADE_TRACK_STATION: ++fixed; break;
-                    default: ++other; break;
-                }
-            }
-            if (total == 0) {
-                f.lines.push_back(fl(tr("no targets"), kToneAmber));
-            } else {
-                f.lines.push_back(fl(cc::formatText(tr("%zu aircraft  %zu vessels  %zu stations%s"), air, sea, fixed, other > 0 ? "  +" : ""), kToneAmber));
+            // A MAP WITH NOTHING WIRED IS STILL A MAP: the sentence stays until a decoder is wired in. With something wired, ONE line says what is on it - or why nothing is (lane E34).
+            const MapReason why = mapReasonOf(n);
+            f.lines.push_back(fl(mapReasonSentence(why), why.why == MapWhy::NothingWired ? kToneMuted : kToneAmber));
+            if (!why.module.empty()) {
+                f.open_label = tr("Open");
+                f.open_name = cc::formatText(tr("Open %s"), why.plugin.c_str());
             }
             break;
         }
@@ -1503,6 +1592,13 @@ FaceModel PatchPage::faceOf(const pc::Node& n) const {
             if (live != nullptr && held != pictures_.end()) {
                 f.have_picture = true;
                 f.picture_id = held->second;
+            }
+            // A DECODER WHOSE PLUGIN IS NOT FITTED SAYS WHICH IT NEEDS ON ITS OWN FACE, so it is read without selecting the part (lane E38); rust, as a fault.
+            if (const std::string need = neededPluginName(n); !need.empty()) { f.lines.push_back({cc::formatText(tr("This decoder needs the plugin \"%s\", which is not fitted."), need.c_str()), 4}); }
+            // lane E34: a decoder of a fitted plugin carries the one "Open" key
+            if (!decoderModule(n).empty()) {
+                f.open_label = tr("Open");
+                f.open_name = cc::formatText(tr("Open %s"), pluginNameOf(n).c_str());
             }
             break;
         }
@@ -1568,6 +1664,101 @@ std::vector<SelectItem> pluginItemsOf(const pc::Node& n, const PatchLists& lists
 }
 
 }  // namespace
+
+// ---- lane E34: Open, and why a Map is empty ----
+std::string PatchPage::decoderModule(const pc::Node& n) const {
+    if (n.kind != pc::NodeKind::Decoder || n.plugin.empty()) { return std::string(); }
+    std::string module = n.plugin;
+    const std::string suffix = pc::kImageKeySuffix;
+    if (module.size() > suffix.size() && endsWith(module, suffix)) { module.resize(module.size() - suffix.size()); }
+    if (kit_ != nullptr) {
+        for (const foxsdr::slintkit::PluginRow& r : kit_->rows) { if (r.file == module) { return module; } }
+        return std::string();
+    }
+    for (const pc::DecoderInfo& info : lists_.parts) { if (info.key == n.plugin) { return module; } }   // no kit (a stand-in): the parts bin knows what is fitted
+    return std::string();
+}
+
+std::string PatchPage::pluginNameOf(const pc::Node& n) const {
+    for (const pc::DecoderInfo& info : lists_.parts) { if (info.key == n.plugin) { return info.name; } }
+    return n.name;
+}
+
+MapReason PatchPage::mapReasonOf(const pc::Node& map) const {
+    const pc::Graph& g = draft_.graph();
+    MapReason r;
+    std::vector<const pc::Node*> wired;
+    for (const pc::Wire& w : g.wires()) {
+        if (w.to != map.id) { continue; }
+        const pc::Node* from = g.find(w.from);
+        if (from != nullptr && from->kind == pc::NodeKind::Decoder) { wired.push_back(from); }
+    }
+    if (wired.empty()) { r.why = MapWhy::NothingWired; return r; }
+    const std::vector<std::string> sources = pc::mapSources(g, map.id, lists_.parts);
+    std::size_t total = 0;
+    for (const std::string& s : sources) {
+        std::size_t count = 0;
+        for (const MapTrack& t : tracks_) { if (t.plugin == s) { ++count; } }
+        r.counts.emplace_back(s, count);
+        total += count;
+    }
+    if (total > 0) { r.why = MapWhy::HasTargets; return r; }
+    // nothing is on it: the first reason that is true, in the order a person can cure them
+    if (sources.empty()) {
+        for (const pc::Node* d : wired) {
+            if (pc::findDecoder(lists_.parts, d->plugin) == pc::kNoDecoder) { r.why = MapWhy::NotFitted; r.plugin = d->name; r.node = d->id; return r; }
+        }
+        r.why = MapWhy::NoMapOutput;
+        r.plugin = pluginNameOf(*wired.front());
+        r.node = wired.front()->id;
+        return r;
+    }
+    for (const pc::Node* d : wired) {
+        const std::size_t at = pc::findDecoder(lists_.parts, d->plugin);
+        if (at == pc::kNoDecoder || !lists_.parts[at].tracks) { continue; }
+        r.why = MapWhy::NoPositionYet;
+        r.plugin = lists_.parts[at].name;
+        r.node = d->id;
+        r.module = decoderModule(*d);
+        const LiveRow* live = liveRow(live_, 4, d->id);
+        r.lines = live != nullptr && live->v0 > 0.0 ? static_cast<std::size_t>(live->v0) : std::size_t{0};
+        return r;
+    }
+    r.why = MapWhy::NoMapOutput;
+    return r;
+}
+
+std::string mapReasonSentence(const MapReason& r) {
+    switch (r.why) {
+        case MapWhy::NothingWired: return cc::formatText(tr("Wire a decoder's map output here - ADS-B, AIS, APRS - up to %zu."), pc::kMapInputs);
+        case MapWhy::NotFitted: return cc::formatText(tr("%s: its plugin is not fitted."), r.plugin.c_str());
+        case MapWhy::NoMapOutput: return cc::formatText(tr("%s has no map output."), r.plugin.c_str());
+        case MapWhy::NoPositionYet: return foxsdr::slintkit::mapPageWhy(r.plugin, true, r.lines);
+        case MapWhy::HasTargets: break;
+    }
+    std::string out;
+    for (const auto& [name, count] : r.counts) { out += (out.empty() ? "" : "  ") + cc::formatText(tr("%s: %zu"), name.c_str(), count); }
+    return out;
+}
+
+std::string PatchPage::openModuleOf(pc::NodeId node) const {
+    const pc::Node* n = draft_.graph().find(node);
+    if (n == nullptr) { return std::string(); }
+    if (n->kind == pc::NodeKind::Decoder) { return decoderModule(*n); }
+    if (n->kind == pc::NodeKind::Map) { return mapReasonOf(*n).module; }
+    return std::string();
+}
+
+std::pair<std::string, int> PatchPage::inspectorKey(int index) const {
+    const pc::Node* n = selectedNode();
+    if (n == nullptr || n->kind != pc::NodeKind::Decoder || kit_ == nullptr || index < 0) { return {std::string(), -1}; }
+    const std::string module = decoderModule(*n);
+    for (const foxsdr::slintkit::PluginRow& r : kit_->rows) {
+        if (r.file != module || !r.loaded || r.stopped) { continue; }
+        if (static_cast<std::size_t>(index) < cascade::core::plateCommands(r.commands).size()) { return {module, index}; }
+    }
+    return {std::string(), -1};
+}
 
 InspectorModel PatchPage::inspectorModel() const {
     InspectorModel m;
@@ -1704,6 +1895,12 @@ InspectorModel PatchPage::inspectorModel() const {
                     break;
                 }
             }
+            // A DECODER WHOSE PLUGIN IS NOT FITTED SAYS WHICH IT NEEDS, BY NAME (lane E38). The patch still runs where it can; this node is the one that cannot, and the store's own route to the plugin is one key away.
+            if (const std::string need = neededPluginName(n); !need.empty()) {
+                if (!n.pluginName.empty()) { d.plugin_label = need; }   // (a node with no recorded name shows the file it names, as ever)
+                d.needs_note = cc::formatText(tr("This decoder needs the plugin \"%s\", which is not fitted."), need.c_str());
+                d.needs_key = tr("Get it in the plugin store");
+            }
             // Two whole sentences, not a phrase dropped into "%s input.".
             d.feed_note = feed == pc::PortType::Iq ? tr("I/Q - wire it from a channel, or from the radio for the whole band input.") : tr("Audio - wire it from a demodulator input.");
             // What the plan will actually hand it. A number, so amber.
@@ -1724,6 +1921,19 @@ InspectorModel PatchPage::inspectorModel() const {
                 break;
             }
             if (!pc::decoderIsShown(g, n.id)) { d.shown_note = tr("Wire its output to a Text out part to read what it decodes in the Decoder output window."); }
+            // lane E34: Open, and the plugin's own keys - what its page draws - so a decoder in a patch can be switched from here
+            d.module = decoderModule(n);
+            if (!d.module.empty()) {
+                d.open_label = tr("Open");
+                d.open_name = cc::formatText(tr("Open %s"), pluginNameOf(n).c_str());
+                if (kit_ != nullptr) {
+                    for (const foxsdr::slintkit::PluginRow& r : kit_->rows) {
+                        if (r.file != d.module || !r.loaded || r.stopped) { continue; }
+                        for (const cascade::core::HostCommand& c : cascade::core::plateCommands(r.commands)) { d.keys.push_back(c.label); }
+                    }
+                }
+                if (!d.keys.empty()) { d.keys_note = tr("What a key asks or shows appears on the plugin's own page: press Open to see it."); }
+            }
             // THE PLUGIN'S SETTINGS FORM, on the node that runs it: the kit's, for a module that is loaded and has settings.
             if (kit_ != nullptr) {
                 std::string modKey = n.plugin;
@@ -1754,6 +1964,9 @@ InspectorModel PatchPage::inspectorModel() const {
         case pc::NodeKind::Display:
             m.help = tr("This node has nothing to set.");
             break;
+        case pc::NodeKind::Table:
+            m.help = pc::tableHelpText();
+            break;
     }
     return m;
 }
@@ -1763,7 +1976,7 @@ InspectorModel PatchPage::inspectorModel() const {
 // =================================================================================================================================
 
 void PatchPage::partPressed(int kind, Submitter& sub) {
-    if (kind < 0 || kind > 10) { return; }
+    if (kind < 0 || kind > 11) { return; }
     // A PRESS IS PLACED once the canvas has a size: a new node lands inside the canvas in view (newPartPosition), not at the world origin, which after any pan is off the screen.
     const pg::Vec2 at = pg::newPartPosition(canvas_.drawView(), canvas_.canvas_w, canvas_.canvas_h, nodes_placed_);
     pc::Graph& g = draft_.graph();
@@ -1912,6 +2125,28 @@ void PatchPage::inspectorRate(int index) {
     if (n == nullptr || n->kind != pc::NodeKind::Radio || index < 0 || index >= kRateCount || pc::deviceSetsItsOwnRate(n->device)) { return; }
     n->rateHz = kRates[index];
     draft_.dirty = true;
+}
+
+// The name of the plugin a Decoder node needs when the engine has none fitted for it ("" when it is fitted, or no plugin was ever chosen): the name the node recorded, else its file's name up to the version.
+std::string PatchPage::neededPluginName(const pc::Node& n) const {
+    if (n.kind != pc::NodeKind::Decoder || n.plugin.empty()) { return std::string(); }
+    if (pc::findDecoder(lists_.parts, n.plugin) != pc::kNoDecoder) { return std::string(); }
+    std::string suffix;
+    return !n.pluginName.empty() ? n.pluginName : pc::detail::stemOfFile(pc::detail::stripImageSuffix(n.plugin, suffix));
+}
+// THE RADIOS A RUNNING PATCH HAS OPEN, by the labels the page shows for them (the status-bar chip names them).
+std::vector<std::string> PatchPage::runningRadioLabels() const {
+    std::vector<std::string> out;
+    for (const pc::Node& n : draft_.graph().nodes()) {
+        if (n.kind != pc::NodeKind::Radio || !n.on || n.device.empty()) { continue; }
+        out.push_back(pc::deviceLabelFor(lists_.devices, n.device));
+    }
+    return out;
+}
+
+std::string PatchPage::selectedNeededPlugin() const {
+    const pc::Node* sel = selectedNode();
+    return sel == nullptr ? std::string() : neededPluginName(*sel);
 }
 
 void PatchPage::inspectorPlugin(int index) {
@@ -2164,6 +2399,7 @@ bool PatchPage::replacePatch(const std::string& text, Submitter& sub) {
     canvas_.reconcile(draft_);
     // A fresh graph numbers its nodes from 1 again, so anything remembered by node id would attach to whichever new node took the number. Dropped with the graph it described.
     sink_lines_.clear();
+    table_feed_.clear();
     pictures_.clear();
     centre_notes_.clear();
     forget_seen_ = draft_.forgetSerial();

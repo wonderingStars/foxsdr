@@ -193,7 +193,7 @@ inline bool graphsEqual(const Graph& a, const Graph& b) {
         if (x.id != y.id || x.kind != y.kind || x.inputs != y.inputs || x.outputs != y.outputs ||
             x.name != y.name || !detail::sameValue(x.x, y.x) || !detail::sameValue(x.y, y.y) ||
             !detail::sameValue(x.w, y.w) || !detail::sameValue(x.h, y.h) ||
-            !detail::sameValue(x.freqHz, y.freqHz) || x.mode != y.mode || x.plugin != y.plugin ||
+            !detail::sameValue(x.freqHz, y.freqHz) || x.mode != y.mode || x.plugin != y.plugin || x.pluginId != y.pluginId || x.pluginName != y.pluginName ||
             x.device != y.device || !detail::sameValue(x.rateHz, y.rateHz) || x.squelch != y.squelch ||
             !detail::sameValue(x.squelchDb, y.squelchDb) || x.on != y.on ||
             x.centreChosen != y.centreChosen || x.bypass != y.bypass || x.settings != y.settings || x.flow != y.flow) {
@@ -258,6 +258,8 @@ inline Graph rebaseDraft(const Graph& base, const Graph& draft, const Graph& now
         }
         if (d.mode != b->mode) { o->mode = d.mode; }
         if (d.plugin != b->plugin) { o->plugin = d.plugin; }
+        if (d.pluginId != b->pluginId) { o->pluginId = d.pluginId; }
+        if (d.pluginName != b->pluginName) { o->pluginName = d.pluginName; }
         if (d.device != b->device) { o->device = d.device; }
         if (!detail::sameValue(d.rateHz, b->rateHz)) { o->rateHz = d.rateHz; }
         if (d.squelch != b->squelch) { o->squelch = d.squelch; }

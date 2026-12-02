@@ -1,0 +1,24 @@
+#! frames=900 size=1400x1500 bank=1 plugins=pager-probe pluginsdir=journey config=tour-profile-no-update-check.json open=store FOXSDR_SLINT_STORE_PAGE=pager-probe FOXSDR_SLINT_STORE_LOCAL=fixtures/open-journey-index.json
+# open-journey-store (lane E34): the store page of a FITTED plugin starts with what a person can DO - its state, Open, Start / Stop - and the description follows, whole. Open brings the plugin's
+# own page to the front and starts nothing; Stop stops the plugin and the state says so; with it stopped, Open shows the module's own page (where START is), and does not start it.
+120 state kit.plugins == 1
+state pages contains "PLUGIN STORE"
+state store.whatItDoes contains "They are off until you press Show pager positions and accept the notice."
+expect "Open" enabled equals "true"
++1 shot "oj-store-1-fitted-head.png"
++1 click "Open"
++20 state pages contains "Pager Probe settings"
+state tunedHz == 100300000
++1 shot "oj-store-2-opened.png"
+# back to the store page, then stop the plugin from its head
++1 click "PLUGIN STORE"
++10 expect "STOP" enabled equals "true"
++1 click "STOP"
++20 state workspace.plugin.pager-probe.stopped == 1
+expect "START" enabled equals "true"
++1 shot "oj-store-3-stopped.png"
+# Open on a stopped plugin starts nothing: it shows the module's own page, and the plugin stays stopped
++1 click "Open"
++20 state workspace.plugin.pager-probe.stopped == 1
+state pages contains "Pager Probe map Pager Probe"
++1 shot "oj-store-4-stopped-open.png"

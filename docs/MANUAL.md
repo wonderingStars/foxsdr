@@ -359,6 +359,19 @@ privilege FoxSDR has, and the page says so beside the list. Esc, or **< BROWSE**
 the list. An install's result - "Installed ... to ..." or the reason it failed, word for word -
 is shown under the key of the plugin it concerns.
 
+**The page of a plugin you have fitted starts with what you can do with it** (0.99.118): under
+its name, before the description, its state - "Fitted, started", "Fitted, stopped" (you stopped
+it) or "Fitted, idle" (nothing is using it; it starts when its page opens) - and two keys.
+**Open** brings the plugin's own page to the front: its table when it has one, else its
+instrument, its picture or its map, else the module's own page; it starts nothing, retunes
+nothing and accepts nothing. **START** or **STOP** does what its name says. The description
+follows, whole. **Open** is the same key, with the same name, everywhere a fitted plugin is shown:
+on this page, on its row in **Fitted modules** (where it used to be called SHOW), on the
+module's own page, on a decoder in the patch and in that decoder's panel, and on a map that is
+empty (see **The patch view**). A plugin that is stopped, or whose file the program refused,
+has no page of its own to show, so **Open** brings the module's page, which says why and has
+**START**.
+
 **UPDATES (n)** lists what the catalogue offers that you are behind on: the plugin, "1.8.0 to
 1.8.1", the first line of what is new, and an **UPDATE** key; **UPDATE ALL** at the top right
 does them one after another. An update that succeeds takes the older copy of that plugin with
@@ -492,6 +505,21 @@ strip of its frame showed - "a partial vertical bar" - where the lines should ha
 by its top rail to put it beside the radio or on another screen; **RESET WINDOW SIZES** in the
 Fitted modules window brings it back.
 
+**Where a preset or START leaves you** (0.99.118). Press a plugin's preset key, or its **START**, and
+you are left on that plugin's own page, not on the receiver with a new tab behind it. Its own page
+is the first of its panel, instrument, picture and map pages (the one its **SHOW** key chooses). A
+decoder with none of those lands you on **Decoder output**, showing only that plugin's lines (the
+**Show all** key at the top of that page gives you every plugin's again), and a plugin that has
+neither a page nor lines lands you on its module page. Under a plugin's own page sit the last few
+lines it has written, with **Open all** to see all of them on Decoder output. A raw-signal (I/Q)
+decoder's lines are shown like an audio decoder's, and a preset that asks for the shared Decoder
+output window beside the plugin's own (POCSAG's, M17's and FT8's do) gets it, as it does in the
+classic window. This is only ever for a key you pressed: a plugin started by a saved session, by a
+schedule, by a patch or by another plugin brings no page to the front, and showing a page never
+retunes the radio or starts one. A page you tore off is unrolled where it is, not moved over your
+other windows. A map plugin that is merely idle is called **idle** and the note says what to press,
+never "failed".
+
 **A row in a plugin's panel can be a key** (0.99.77). Where a plugin lists things to choose between -
 the IBOC Radio plugin's programmes HD1 to HD8, say - press the row to choose it, rather than going
 into the plugin's settings to type the number: the row lights under the pointer, and the plugin gets
@@ -592,6 +620,31 @@ is waiting for. The log records both changes: `plugin: <name> woke - <what start
 If you upgrade from a release that ran every plugin all the time, every plugin becomes AUTO (those
 you had stopped stay stopped, now remembered by id) — so a decoder that used to collect data with
 nothing on the screen stops doing that until you tick **Keep running** for it.
+
+**The status strip.** The first line of every plugin's own page - its picture, its table, its
+instrument, its map and its module page - says whether the plugin is being fed and, when it is not,
+why not, in the program's own words, so an empty page is never the only thing you are told.
+"Nothing to show." and "Waiting for the first image..." are still there; they are now under a line
+that says what the page is waiting for. The strip reads, in this order of priority (the first that
+is true is the one shown, and the ones you can do something about come before the ones you cannot):
+*the file was refused*; *you stopped it* (the page's **START** key); *the program switched it off after
+a fault* (**Re-enable**); *it runs on another radio than the one you are looking at* (**Run it on
+radio n**); *it needs a sample rate the radio is not producing* - the program's own sentence, and,
+only when the radio can make that rate, **Set the radio to 2.4 MS/s**, a key that changes the
+radio's sample rate and says so; *the receiver is stopped* (**Start the receiver**, which starts the
+radio and says so); *nothing is using it, so it is asleep* (**START**); *the radio is still opening*;
+*no radio is open*; a sentence the plugin's runner recorded (it failed to start, it declares nothing
+to be fed); *it takes no signal from the radio*, which is not a fault. When the plugin is being fed
+the strip says for how long, then the plugin's own latest line, and "Nothing decoded yet" until it has
+put a picture, a row, an instrument reading or a map target on its page (a plugin whose only output
+is text counts its lines). A plugin that is fed and silent after it asked to move the receiver and
+was refused, or asked to change the radio's settings and was not allowed, says so with **Allow it
+to move the receiver** or **Allow it to change the radio's settings**. No key is ever pressed for
+you: the key is yours, and it says what it does. A module's own page already has **START** and
+**Re-enable** in its header, so there the strip says the same in words and leaves the key to the
+header. A plugin that handles private data (it says so in its descriptor) shows the state and the
+time, never its own line. The Decoder output page, Fitted modules, the store and the other pages that
+are not one plugin's carry no strip.
 
 **Stop and start.** In the Fitted modules window every loaded module's row
 carries a **STOP** key, and a stopped or an idle one carries **START** (which pins
@@ -1061,6 +1114,7 @@ itself, operated on its own face.
 | **Speaker** | Where the demodulated channel wired to it goes: a **WAV file** (the default), an **MP3 file**, **the speakers**, or any other sound output - chosen in the panel on the right. Files go in the recordings folder, one per speaker, named after it. |
 | **Spectrum** | A live trace and waterfall: of the whole capture (every channel marked and named) when wired to the Radio, of one channel when wired to that channel. Right-click its waterfall for the [marker menu](#markers-on-the-waterfall), its trace for [peak hold and average](#peak-hold-and-average-on-the-spectrum); both menus end with the [display range](#the-range-of-the-spectrum-and-the-waterfall): Automatic (the part fits its window to the signal) or your own floor and ceiling. |
 | **Text out** | A log of the lines from every decoder wired to it. |
+| **Table** | What the decoders wired to it said, **one row for each message**, newest first, with the time this PC received it and which decoder said it. Wire any number of decoders to its one input (a POCSAG decoder and an APRS one, say); it also shows what the main receiver's own copy of a wired plugin says, marked "(receiver)". A POCSAG page is split into **Address** and **Function** and its text; a line from any other decoder is one **Message**, whole - the columns appear only while a row has something to put in them. **Press a heading** to sort by that column and again to turn it round (rows with nothing in the column come last); **Find** keeps only the rows that hold what you type; **PAUSE** holds the rows still while new ones wait (the count says how many) and **RESUME** puts them in; **click a row** to mark it. A long message wraps inside its row, the headings stay in view while the rows scroll, and the part resizes from its grip like the others. It keeps the newest 5,000 rows (the status line counts any it let go) and nothing it shows is written to a file or sent anywhere. A private decoder's rows (the pager plugins say their data is private) are shown here, on this PC, and still never reach the web page, a remote session, a copied diagnostics report or another plugin. Adding, wiring or removing a Table does not interrupt a running patch. A copy of FoxSDR older than 0.99.118 that opens a patch with a Table in it leaves the Table out and keeps everything else. |
 | **Map** | Aircraft, ships and stations from up to five decoders on one live map - each decoder's map output wired to one of its five inputs, so ADS-B from one radio and AIS from another share it. The same map, basemap and target details as the map pages; with a map imagery plugin fitted, its attribution is lettered under the chart, as on the map pages. |
 | **Decoders** | One part per installed decoder plugin, by name. An I/Q decoder wired to a Channel is fed *that channel*, tuned, so several decoders on several frequencies run off one radio at once; wired to the Radio it gets the whole capture. An audio decoder goes behind a Demod. Picture decoders (APT, WEFAX, SSTV) are parts too and show their picture on the node. |
 
@@ -1068,7 +1122,24 @@ A connection that cannot carry what a port produces is refused while it is
 being drawn, and says why. A node that cannot run gets a rust edge and the
 reason in words — nothing feeds it, no frequency, outside the band the radio is
 receiving, plugin not installed, the plugin needs a faster rate than its source
-has, or another radio already uses that device. Nodes close from the key in
+has, or another radio already uses that device.
+
+**Open, a decoder's own keys, and a Map that says why it is empty** (0.99.118). A decoder of a
+fitted plugin carries an **Open** key at the foot of its node, and the panel on the right, when
+you select the node, starts with the same **Open** and then lists the plugin's own keys - the
+ones its page draws, such as "Show pager and P25 positions" - so a plugin's switch can be
+pressed from the patch without hunting for its page. A key only does what it does on the
+plugin's page; what it asks or shows (a notice, say) appears on that page, so press **Open**
+to see it. **Open** brings the plugin's page up as a window *over* the patch, not as a tab:
+the patch runs only while this view shows, so a tab would stop it. Nothing is retuned and
+nothing is started. A **Map** with no marker says why in one line - nothing is wired to it;
+the decoder wired to it has no map output (it is named); its plugin is not fitted; or the
+decoder has a map output but has given no position ("Pager Probe has a map output but has
+given no position (312 lines decoded)"), which comes with **Open** for that plugin. Once
+there are markers the line counts them by the name of the decoder that gave each ("ADS-B: 3
+AIS: 1"). A plugin's own map page in the main window says the same when it is empty.
+
+Nodes close from the key in
 their title bar and resize from the grip in their bottom-right corner. A part
 that hangs over the edge of the canvas keeps drawing, cut off at the edge. The
 patch, with every radio's switch, is saved with the rest of the settings.
@@ -1078,10 +1149,31 @@ panel's, at the top of the page, so nothing needs the main panel. START opens
 every radio that is switched on (all of them, if none is) and hands the
 receiver's own radio to the patch - the receiver switches to the signal
 generator, its decoders stand down and the Source list greys its radios out.
-STOP, the large red **ALL OFF** (which also switches every radio off), or
-switching to the receiver view stops every patch radio, finishes every file and
-gives the receiver its radio and decoders back. Showing the patch view starts
-nothing. MP3
+STOP or the large red **ALL OFF** (which also switches every radio off) stops
+every patch radio, finishes every file and gives the receiver its radio and
+decoders back. Showing the patch view starts nothing.
+
+**A running patch keeps running when you look at another page** (0.99.118, the
+new window). While it runs and another page is shown, the first chip of the
+status bar says **PATCH RUNNING** with the radios it has open; a click on it
+opens the patch page, and the bar's **Stop patch** key stops it from wherever you
+are. The receiver stays on the signal generator while the patch has its radio, as
+before. Choosing that radio as the receiver's source, meanwhile, is not done
+silently: the window asks "The running patch is using this radio. Stop the patch
+to use it here?" with **Stop the patch** and **Keep it running**. LISTEN, which
+also needs the receiver's radio, says so and does not start while a patch runs.
+Quitting stops the patch. (The Legacy window still stops the patch when you
+switch to the receiver view.)
+
+**A decoder in a patch follows its plugin, not its file name** (0.99.118). A
+decoder part remembers the plugin's catalogue id and name as well as the file it
+ran from, so updating the plugin in the store does not leave a saved patch pointing
+at a file that is gone: the part uses the plugin's new file when the patch is
+loaded or started (the log says so in one line), and does the same if the plugin is
+updated while the patch runs. A decoder whose plugin is not fitted at all says
+which plugin it needs by name, with a key that opens the plugin store for it; the
+rest of the patch runs. An older FoxSDR reads the same patch file and keeps the file
+name. MP3
 uses Windows' own encoder; on Linux the MP3 choice is unavailable and WAV is
 written instead. A decoder module that can decode straight from the radio's I/Q
 is offered only that way - its audio variant, which needs a demodulator in
@@ -1204,11 +1296,25 @@ scanner does not use them yet, and the window says so. Below the bookmark list, 
 (both stored only), which the bookmark file and its export do not carry. **Store into a memory** and the eight keys M1 to
 M8 keep and recall a frequency, mode and width. These fields are kept in `lanec.json` beside the settings file.
 
+**The Source advisory.** Under SIGNAL > Source the **Advisories** card (no radio found, an SDRplay driver missing, a radio held by a
+patch and the like) folds to one line with the same > and V mark as the sections: click its head row. The folded line says how
+many advisories there are and the first words of the most serious one, and keeps the card's colour. The fold is remembered; a
+different advisory, or the same one turning more serious, shows in full again.
+
+**The meters.** SYSTEM > Display holds the two dials, SAMPLE RATE and VOLUME, between **High contrast** and **Colour map**. They
+are shown there and nowhere else in the window. Right-click a dial to choose Classic, Analogue needle, LED ladder or Peak meter.
+
 **Pages.** The decoder output bar has **Copy**, which puts every held line on the clipboard. A plugin's picture zooms with
 the wheel from 1x to 16x about the pointer, pans by dragging and has a **Fit** key while zoomed. **Save as BMP** writes into
 a `pictures` folder beside the settings file, not into the recordings folder, and greys while it writes. A map page has
-**Trails** and **Altitude colours** ticks and a **Line** or **Ribbon** choice (with **Trail width** and **Trail style** also
-under SYSTEM > Display). A plugin's setting that names a file has **BROWSE FILES** beside it. Dropping a `.wav` on the window
+**Trails** and **Altitude colours** ticks and a **Line**, **Ribbon** or **Altitude ribbon** choice (with **Trail width** and
+**Trail style** also under SYSTEM > Display). **Altitude ribbon** colours each part of an aircraft's trail by the altitude it had
+there, on the same scale as the altitude key at the right of the map; a part whose altitude was not observed keeps the plain
+colour, and only aircraft (balloons included) are coloured this way. The map's **Units** key (Automatic, Metric, Imperial,
+Aviation, Nautical) decides the distances the map prints - the target list, the scale bar, the coverage line ("best 10 mi") and
+the spacing of the range rings, which then fall on round miles or nautical miles; Automatic and Metric print kilometres, and
+Automatic keeps an aircraft's altitude in feet and its speed in knots. When a plugin has more trails than the window reads
+(4096), the page says so in one line. A plugin's setting that names a file has **BROWSE FILES** beside it. Dropping a `.wav` on the window
 opens it as the I/Q file, dropping an `.xml` or `.csv` imports it as a frequency list, and any other file is answered with
 "That file is neither a recording nor a frequency list." (A real drag from Windows has not been tried.) **SYSTEM >
 Diagnostics > Copy diagnostics** puts the diagnostics bundle on the clipboard. When the SDRplay driver has trouble reaching

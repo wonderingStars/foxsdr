@@ -125,6 +125,9 @@ struct DecoderInfo {
     // Whether the module ALSO has a track source (CASCADE_CAP_TRACK_SOURCE) -
     // aircraft, ships, stations it can put on a Map part (0.99.18).
     bool tracks = false;
+    // The module sets CASCADE_FLAG_PRIVATE_DATA: what this part says is marked private from the moment it is built, so the web page, a remote
+    // session and the copied diagnostics leave it out (docs/PLUGIN-API.md "Private data").
+    bool privateData = false;
 };
 
 inline constexpr const char* kImageKeySuffix = "#image";
@@ -760,7 +763,7 @@ inline Plan compile(const Graph& g, const std::vector<RadioInfo>& radios,
     };
     for (const Node& n : g.nodes()) {
         const bool runs = (n.kind == NodeKind::IfFilter && ifFilterRuns(n.id)) || (n.kind == NodeKind::Mixer && mixerRuns(n.id));
-        if (n.kind > NodeKind::Map && !runs) { plan.problems.push_back({n.id, Problem::NodeNotRun}); }
+        if (n.kind > NodeKind::Map && n.kind != NodeKind::Table && !runs) { plan.problems.push_back({n.id, Problem::NodeNotRun}); }   // (a Table runs, like a Text out: it is a view)
     }
     const bool blocked = std::any_of(plan.problems.begin(), plan.problems.end(),
                                      [](const NodeProblem& p) { return !isAdvisory(p.problem); });
@@ -768,7 +771,7 @@ inline Plan compile(const Graph& g, const std::vector<RadioInfo>& radios,
     // Saying otherwise would put a green light on an empty canvas.
     const bool anySink = std::any_of(g.nodes().begin(), g.nodes().end(), [](const Node& n) {
         return n.kind == NodeKind::Sink || n.kind == NodeKind::Display ||
-               n.kind == NodeKind::Map;
+               n.kind == NodeKind::Map || n.kind == NodeKind::Table;
     });
     plan.runnable = !blocked && anySink;
     return plan;
@@ -806,14 +809,14 @@ inline std::vector<std::string> mapSources(const Graph& g, NodeId map,
     return out;
 }
 
-// True when the decoder node's Text output reaches a Text sink - the only way its lines are shown in the Decoder output
-// window. A pure function of the graph: the engine decides what to show with it, and the Patch page says "wire it to a
-// Text out" with it from its own draft (window port group 13).
+// True when the decoder node's Text output reaches a Text sink or a Table - the only ways its lines are shown (a Text out,
+// a Table, and the Decoder output window). A pure function of the graph: the engine decides what to show with it, and the
+// Patch page says "wire it to a Text out" with it from its own draft (window port group 13).
 inline bool decoderIsShown(const Graph& g, NodeId node) {
     for (const Wire& w : g.wires()) {
         if (w.from != node) { continue; }
         const Node* dst = g.find(w.to);
-        if (dst != nullptr && dst->kind == NodeKind::Sink && !dst->inputs.empty() && dst->inputs[0] == PortType::Text) {
+        if (dst != nullptr && (dst->kind == NodeKind::Table || (dst->kind == NodeKind::Sink && !dst->inputs.empty() && dst->inputs[0] == PortType::Text))) {
             return true;
         }
     }

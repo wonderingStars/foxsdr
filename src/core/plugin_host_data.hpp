@@ -18,6 +18,7 @@
 
 #include "core/plugin_abi.h"
 #include "core/plugin_fault.hpp"
+#include "core/plugin_notices.hpp"
 
 namespace cascade::core {
 
@@ -148,6 +149,10 @@ enum class PluginRejection {
     SettingChoicesBadTable,  // choices NULL, or count 0 or above CASCADE_MAX_SETTING_CHOICE_LISTS
     // --- plugin containment P1, load-time validation (docs/engine-stage4.md 6.28) ----------------------------------------------
     DuplicateCapabilityTable,    // two entries claim one declared capability: which table is the plugin's?
+    // --- CASCADE_CAP_NOTICES (0.99.118) ----------------------------------------
+    MissingNoticesApi,
+    NoticesStructSizeMismatch,
+    NoticesBadTable,  // notices NULL, count 0 or above CASCADE_MAX_NOTICES, or get_state / answer NULL
 };
 
 // The whole compatibility decision, as a pure function of the descriptor, so
@@ -219,6 +224,10 @@ struct LoadedPlugin {
     const CascadeSettingsUiApi* settingsUi = nullptr;
     // CASCADE_CAP_SETTING_CHOICES (wiring lane C, 0.99.109): the named options of some of settingsUi's fields. Static, like settingsUi.
     const CascadeSettingChoicesApi* settingChoices = nullptr;
+    // CASCADE_CAP_NOTICES (0.99.118): the notices the host shows for this module (core/plugin_notices.hpp). `noticesApi` points into the image like every
+    // table here; `notices` is the declared table COPIED at load, under the load's guard. Both are empty for a module that declares none.
+    const CascadeNoticesApi* noticesApi = nullptr;
+    std::vector<PluginNoticeSpec> notices;
     const CascadeBasemapApi* basemap = nullptr;            // CASCADE_CAP_BASEMAP
     const CascadeTrackInfoApi* trackInfo = nullptr;        // CASCADE_CAP_TRACK_INFO
     // CASCADE_CAP_TRACK_PHOTO (0.99.98). No create/destroy: called on the

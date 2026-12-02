@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <set>
@@ -134,7 +135,7 @@ std::string sigBand(const PatchModel& m) {
 
 void sigFace(Sig& g, const FaceModel& f) {
     g << f.radio_switch << f.radio_switch_label << f.device_label << f.centre_text << f.centre_note << f.freq_text << f.mode_index << f.squelch_on << f.squelch_norm << f.squelch_text
-      << f.gate_shown << f.gate_text << f.gate_word << f.gate_lit << f.level_shown << f.level_norm << f.picture_id << f.have_picture << f.lines << f.lines_after;
+      << f.gate_shown << f.gate_text << f.gate_word << f.gate_lit << f.level_shown << f.level_norm << f.picture_id << f.have_picture << f.lines << f.lines_after << f.open_label << f.open_name;
 }
 
 std::string sigNode(const CanvasNode& n) {
@@ -157,7 +158,7 @@ std::string sigInspector(const InspectorModel& m, const std::string& settingsSig
     g << r.device_items << r.device_index << r.device_label << r.looking << r.look_enabled << r.centre_text << r.centre_note << r.rate_items << r.rate_index << r.rate_label << r.rate_fixed
       << r.rate_fixed_text << r.lines;
     const InspectorDecoder& d = m.decoder;
-    g << d.plugin_items << d.plugin_index << d.plugin_label << d.feed_note << d.fed << d.shown_note << d.has_settings << d.settings_module << settingsSig;
+    g << d.plugin_items << d.plugin_index << d.plugin_label << d.needs_note << d.needs_key << d.feed_note << d.fed << d.shown_note << d.has_settings << d.settings_module << settingsSig << d.module << d.open_label << d.open_name << d.keys << d.keys_note;
     for (const InspectorMapSource& s : m.map_sources) { g << s.count << s.name; }
     g.sep();
     const InspectorSink& k = m.sink;
@@ -197,6 +198,8 @@ std::string sigPresets(const PatchPresetsModel& m) {
     o.have_picture = f.have_picture;
     o.lines = model(faceLines(f.lines));
     o.lines_after = model(faceLines(f.lines_after));
+    o.open_label = ss(f.open_label);
+    o.open_name = ss(f.open_name);
     return o;
 }
 
@@ -538,6 +541,9 @@ struct PatchPublisher::Impl {
         for (auto it = pictures.begin(); it != pictures.end();) {
             it = page.draft().graph().find(it->first) == nullptr ? pictures.erase(it) : std::next(it);
         }
+        for (auto it = tableRows.begin(); it != tableRows.end();) {   // ...and a Table part's rows
+            it = page.draft().graph().find(it->first) == nullptr ? tableRows.erase(it) : std::next(it);
+        }
     }
 
     // ---- the plugin settings form of a decoder node: the kit's rows, updated in place ----
@@ -579,6 +585,51 @@ struct PatchPublisher::Impl {
     std::map<pc::NodeId, SpecFace> specs;
     std::map<pc::NodeId, RadioFrame> radioFrames;
     std::map<pc::NodeId, std::unique_ptr<MapFace>> maps;
+    // A TABLE PART'S ROWS AS THE WINDOW HOLDS THEM (lane E32), one model to a part, KEPT: new rows are put in at their place and the rest are left alone, so a table scrolled by the user does
+    // not jump when a message arrives.
+    struct TableRowsHeld {
+        std::shared_ptr<slint::VectorModel<::PTableRow>> model = std::make_shared<slint::VectorModel<::PTableRow>>();
+        std::vector<std::pair<int, bool>> shown;   // each row's number and whether it is drawn selected, as the model holds them
+    };
+    std::map<pc::NodeId, TableRowsHeld> tableRows;
+    std::shared_ptr<slint::Model<::PTableRow>> syncTableRows(pc::NodeId node, const std::vector<TableRowModel>& now) {
+        TableRowsHeld& h = tableRows[node];
+        const auto row = [](const TableRowModel& r) { return ::PTableRow{r.key, ss(r.time), ss(r.from), ss(r.address), ss(r.function), ss(r.message), r.selected}; };
+        // The common case: some new rows in front of the ones held (newest first), the oldest perhaps gone from the end.
+        std::size_t front = 0;
+        bool slid = false;
+        if (!h.shown.empty()) {
+            while (front < now.size() && now[front].key != h.shown.front().first) { ++front; }
+            slid = front < now.size();
+            for (std::size_t i = front; slid && i < now.size(); ++i) { slid = i - front < h.shown.size() && now[i].key == h.shown[i - front].first; }
+        }
+        if (slid) {
+            for (std::size_t i = front; i-- > 0;) {
+                h.model->insert(0, row(now[i]));
+                h.shown.insert(h.shown.begin(), {now[i].key, now[i].selected});
+            }
+            while (h.shown.size() > now.size()) {
+                h.model->erase(h.shown.size() - 1u);
+                h.shown.pop_back();
+            }
+            for (std::size_t i = 0; i < now.size(); ++i) {
+                if (h.shown[i].second != now[i].selected) {
+                    h.model->set_row_data(i, row(now[i]));
+                    h.shown[i].second = now[i].selected;
+                }
+            }
+        } else {   // a new order, a new FIND: the whole list
+            std::vector<::PTableRow> all;
+            all.reserve(now.size());
+            h.shown.clear();
+            for (const TableRowModel& r : now) {
+                all.push_back(row(r));
+                h.shown.push_back({r.key, r.selected});
+            }
+            h.model->set_vector(std::move(all));
+        }
+        return h.model;
+    }
     std::shared_ptr<slint::VectorModel<::FaceLive>> lives = std::make_shared<slint::VectorModel<::FaceLive>>();
     std::vector<std::string> liveSigs;
     std::vector<float> frameScratch = std::vector<float>(16384);
@@ -679,6 +730,10 @@ struct PatchPublisher::Impl {
             it = maps.emplace(node, std::make_unique<MapFace>()).first;
         }
         return it->second.get();
+    }
+    bool isMap(int node) const {
+        const pc::Node* n = page.draft().graph().find(static_cast<pc::NodeId>(node));
+        return n != nullptr && n->kind == pc::NodeKind::Map;
     }
     std::vector<cc::HostTrack> tracksOf(pc::NodeId node) const {
         return tracksOfSources(self.kit_.tracks(), pc::mapSources(page.draft().graph(), node, page.lists().parts));
@@ -803,6 +858,8 @@ struct PatchPublisher::Impl {
             if (it == specs.end()) { return std::string(); }
             g << "S" << it->second.live << static_cast<long long>(it->second.revision);
             for (const SpectrumMarker& m : it->second.markers) { g << m.pos << m.label; }
+        } else if (n.kind == static_cast<int>(pc::NodeKind::Table)) {
+            return "T" + page.tableSignature(n.id);
         } else if (n.kind == static_cast<int>(pc::NodeKind::Map)) {
             const auto it = maps.find(static_cast<pc::NodeId>(n.id));
             if (it == maps.end()) { return std::string(); }
@@ -853,6 +910,25 @@ struct PatchPublisher::Impl {
                 o.map_hover = ss(mf.hover);
                 o.map_tiles_note = ss(mf.tilesNote);
             }
+        }
+        if (n.kind == static_cast<int>(pc::NodeKind::Table)) {
+            const PatchTableModel t = page.tableModel(n.id);
+            o.have_table = true;
+            ::PTable& pt = o.table;
+            pt.headings = model(strings(t.headings));
+            pt.rows = syncTableRows(static_cast<pc::NodeId>(n.id), t.rows);
+            pt.has_fields = t.has_fields;
+            pt.sort_column = t.sort_column;
+            pt.descending = t.descending;
+            pt.paused = t.paused;
+            pt.find = ss(t.find);
+            pt.find_hint = ss(t.find_hint);
+            pt.find_tooltip = ss(t.find_tooltip);
+            pt.pause_label = ss(t.pause_label);
+            pt.pause_tooltip = ss(t.pause_tooltip);
+            pt.heading_tooltip = ss(t.heading_tooltip);
+            pt.status = ss(t.status);
+            pt.empty_text = ss(t.empty_text);
         }
         o.markers = model(std::move(markers));
         o.map_targets = model(std::move(targets));
@@ -1002,10 +1078,16 @@ struct PatchPublisher::Impl {
         o.decoder.plugin_index = d.plugin_index;
         o.decoder.plugin_label = ss(d.plugin_label);
         o.decoder.feed_note = ss(d.feed_note);
+        o.decoder.needs_note = ss(d.needs_note);
+        o.decoder.needs_key = ss(d.needs_key);
         o.decoder.fed = model(strings(d.fed));
         o.decoder.shown_note = ss(d.shown_note);
         o.decoder.settings = fields;
         o.decoder.has_settings = d.has_settings;
+        o.decoder.open_label = ss(d.open_label);
+        o.decoder.open_name = ss(d.open_name);
+        o.decoder.keys = model(strings(d.keys));
+        o.decoder.keys_note = ss(d.keys_note);
         o.map_wired = ss(m.map_wired);
         std::vector<::InspectorMapSource> sources;
         for (const InspectorMapSource& s : m.map_sources) { sources.push_back(::InspectorMapSource{ss(s.count), ss(s.name)}); }
@@ -1109,6 +1191,13 @@ PatchPublisher::PatchPublisher(MainWindow& ui, foxsdr::slintkit::PluginKit& kit,
 PatchPublisher::~PatchPublisher() = default;
 
 void PatchPublisher::setViewShown(bool shown) { impl_->page.setViewShown(shown); }
+bool PatchPublisher::patchRunning() const { return impl_->page.patchRunning(); }
+std::vector<std::string> PatchPublisher::runningRadioLabels() const { return impl_->page.runningRadioLabels(); }
+// STOP, from anywhere (the status bar's key, lane E38): the page's own RUN press, sent only while the patch runs so a second press can never START it.
+void PatchPublisher::stopPatch() {
+    Impl& m = *impl_;
+    if (m.page.patchRunning()) { (void)m.send(m.page.runClicked()); }
+}
 
 void PatchPublisher::onAnswer(const FoxCommandResult& r) {
     Impl& m = *impl_;
@@ -1136,7 +1225,7 @@ void PatchPublisher::publish(const FoxReceiverState& state) {
     if (showing && m.page.draft().graph().count(pc::NodeKind::Map) > 0) {
         std::vector<MapTrack> tracks;
         tracks.reserve(kit_.tracks().size());
-        for (const cc::HostTrack& t : kit_.tracks()) { tracks.push_back(MapTrack{t.plugin, t.t.kind}); }
+        for (const cc::HostTrack& t : kit_.tracks()) { if (cc::trackPresentation(t.t).visible && cc::trackHasPosition(t.t)) { tracks.push_back(MapTrack{t.plugin, t.t.kind}); } }   // lane E34: what is really on a Map: a target it draws, with a position
         m.page.setTracks(std::move(tracks));
     }
     m.page.tick(m.table, state, m.sub, showing);
@@ -1162,6 +1251,62 @@ std::string PatchPublisher::partCaption(int nodeId) const {
 
 std::string PatchPublisher::faceState(const std::string& name, std::string& out) const {
     const Impl& m = *impl_;
+    // patchface.t<k>.<what>: the k-th Table part, as its face is given it (lane E32)
+    if (name.size() >= 4 && name[0] == 't') {
+        const std::size_t dot = name.find('.');
+        if (dot == std::string::npos || dot < 2) { return "patchface.t<k>.<what>, not patchface." + name; }
+        const std::size_t k = static_cast<std::size_t>(std::atoi(name.substr(1, dot - 1).c_str()));
+        const std::string what = name.substr(dot + 1);
+        const pc::Node* node = nullptr;
+        std::size_t seen = 0;
+        for (const pc::Node& n : m.page.draft().graph().nodes()) {
+            if (n.kind != pc::NodeKind::Table) { continue; }
+            if (seen++ == k) { node = &n; break; }
+        }
+        if (what == "count") {
+            out = std::to_string(m.page.draft().graph().count(pc::NodeKind::Table));
+            return std::string();
+        }
+        if (node == nullptr) { return "no Table part number " + std::to_string(k); }
+        const PatchTableModel t = m.page.tableModel(static_cast<int>(node->id));
+        const pc::TableData* held = m.page.tables().find(node->id);
+        // the cells of the first eight rows as drawn, top first
+        const auto top = [&t](const std::function<std::string(const TableRowModel&)>& cell) {
+            std::string joined;
+            for (std::size_t i = 0; i < t.rows.size() && i < 8u; ++i) { joined += (i == 0 ? "" : " | ") + cell(t.rows[i]); }
+            return joined;
+        };
+        if (what == "id") { out = std::to_string(static_cast<long long>(node->id)); }
+        else if (what == "rows") { out = std::to_string(t.rows.size()); }
+        else if (what == "held") { out = std::to_string(held != nullptr ? held->size() : 0u); }
+        else if (what == "waiting") { out = std::to_string(held != nullptr ? held->waiting() : 0u); }
+        else if (what == "dropped") { out = std::to_string(held != nullptr ? held->dropped() : 0u); }
+        else if (what == "paused") { out = t.paused ? "1" : "0"; }
+        else if (what == "sort") { out = std::to_string(t.sort_column); }
+        else if (what == "desc") { out = t.descending ? "1" : "0"; }
+        else if (what == "fields") { out = t.has_fields ? "1" : "0"; }
+        else if (what == "find") { out = t.find; }
+        else if (what == "status") { out = t.status; }
+        else if (what == "empty") { out = t.empty_text; }
+        else if (what == "messages") { out = top([](const TableRowModel& r) { return r.message; }); }
+        else if (what == "froms") { out = top([](const TableRowModel& r) { return r.from; }); }
+        else if (what == "addresses") { out = top([](const TableRowModel& r) { return r.address; }); }
+        else if (what == "functions") { out = top([](const TableRowModel& r) { return r.function; }); }
+        else if (what == "first") { out = t.rows.empty() ? std::string() : t.rows.front().message; }
+        else if (what == "selected") {
+            out.clear();
+            for (const TableRowModel& r : t.rows) {
+                if (r.selected) { out = r.message; }
+            }
+        }
+        else if (what == "newestfirst") {   // 1 when the drawn rows' arrival numbers fall from the top down (what "newest first" means)
+            bool falls = true;
+            for (std::size_t i = 1; i < t.rows.size(); ++i) { falls = falls && t.rows[i - 1].key > t.rows[i].key; }
+            out = falls ? "1" : "0";
+        }
+        else { return "patchface.t<k>.<count|id|rows|held|waiting|dropped|paused|sort|desc|fields|find|status|empty|messages|froms|addresses|functions|first|selected|newestfirst>, not " + name; }
+        return std::string();
+    }
     if (name.size() < 4 || (name[0] != 's' && name[0] != 'm')) { return "patchface.<s|m><k>.<what>, not patchface." + name; }
     const std::size_t dot = name.find('.');
     if (dot == std::string::npos || dot < 2) { return "patchface.<s|m><k>.<what>, not patchface." + name; }
@@ -1354,6 +1499,11 @@ void PatchPublisher::wire() {
     ev.on_face_squelch_on([&page](int node, bool on) { page.faceSquelchOn(node, on); });
     ev.on_face_squelch([&page](int node, float norm) { page.faceSquelch(node, norm); });
     // the Map face (docs/multi-radio-records/patch-faces.md): the view moves as the map pages' does
+    // the Table face (lane E32): every press asks the page, and the next tick draws what it made of it
+    ev.on_face_table_heading([&page](int node, int column) { page.tableHeading(node, column); });
+    ev.on_face_table_find([&page](int node, slint::SharedString t) { page.tableFind(node, std::string(t)); });
+    ev.on_face_table_pause([&page](int node) { page.tablePause(node); });
+    ev.on_face_table_row([&page](int node, int key) { page.tableRow(node, key); });
     ev.on_face_map_resized([m](int node, float w, float h) {
         if (Impl::MapFace* mf = m->mapFor(node, true)) {
             mf->w = static_cast<int>(std::clamp(w, 0.0f, 2400.0f));
@@ -1405,6 +1555,13 @@ void PatchPublisher::wire() {
     ev.on_inspector_squelch_on([&page](bool on) { page.inspectorSquelchOn(on); });
     ev.on_inspector_squelch([&page](float norm) { page.inspectorSquelch(norm); });
     ev.on_inspector_plugin([&page](int index) { page.inspectorPlugin(index); });
+    // THE STORE'S OWN GET ROUTE for the plugin this decoder needs (lane E38), as the Quick Start's GET: the store page opens searched for it.
+    ev.on_inspector_get_plugin([this, m] {
+        const std::string name = m->page.selectedNeededPlugin();
+        if (name.empty()) { return; }
+        pages_.openStorePage();
+        ui_.global<::ExtendEvents>().invoke_store_search(ss(name));
+    });
     // The plugin's settings form is the kit's: the edit goes through the kit's own commit for the module the form shows (the answer lands in the kit's edits by its ticket).
     ev.on_inspector_setting([this, m](int id, slint::SharedString t) {
         if (m->settingsFile.empty()) { return; }
@@ -1418,6 +1575,13 @@ void PatchPublisher::wire() {
     ev.on_inspector_sink([&page](int index) { page.inspectorSink(index); });
     ev.on_inspector_size([&page](int step) { page.inspectorSize(step); });
     ev.on_inspector_remove([&page] { page.inspectorRemove(); });
+    // lane E34: the one "Open" over the patch (a window over the patch: the patch keeps running), and the plugin's own keys from the decoder's side panel
+    ev.on_face_open([this, m](int node) { pages_.openPlugin(m->page.openModuleOf(static_cast<pc::NodeId>(node)), true, m->isMap(node)); });
+    ev.on_inspector_open([this, m] { pages_.openPlugin(m->page.openModuleOf(m->page.selected()), true, false); });
+    ev.on_inspector_key([this, m](int index) {
+        const std::pair<std::string, int> k = m->page.inspectorKey(index);
+        if (!k.first.empty()) { pages_.pressPlateKey(k.first, k.second); }
+    });
 
     // ---- the presets page ----
     ev.on_presets_row([&page](int index) { page.presetsRow(index); });

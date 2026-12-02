@@ -1,0 +1,14 @@
+#! frames=720 size=1400x900 plugins=stripfix-tune pluginsdir=fixture open=module:stripfix-tune-1.0.0-abi3-win-x64.dll
+# strip-permission (lane E36): a TUNE fixture decoder asks the host to move the receiver once a second and is not allowed to. The plugin is fed and silent, so the strip says it was refused and
+# offers "Allow it to move the receiver" - never pressed by the program. The press is the person's (this script's): the grant is given, the plugin's next request is honoured (the receiver goes
+# to 99.5 MHz centre) and the strip goes back to "Fed for ...".
+120 state kit.plugins == 1
++1 click "START"
++90 state kit.strip contains "=permission-tune key Allow it to move the receiver;"
+state kit.stripText contains "asked to move the receiver and was refused"
+state tunedHz > 100200000
++1 shot "strip-permission.png"
++1 click "Allow it to move the receiver"
++90 state kit.strip contains "=fed-silent;"
+state tunedHz < 100000000
++1 shot "strip-permission-allowed.png"

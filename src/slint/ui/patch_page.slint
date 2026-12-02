@@ -42,6 +42,8 @@ import { TipTimer, PopupTipTimer, PopupTipLayer } from "tooltip.slint";
 import { SelectItem } from "signal_bank.slint";
 import { SettingField, PluginSettingsForm } from "forms.slint";
 import { MapTarget, MapPane } from "map.slint";
+import { ScrollThumb } from "table.slint";
+import { ListView } from "std-widgets.slint";
 
 // A line of a face or of an inspector's readout: tone 0 plain (fg-soft), 1 muted (dim), 2 amber (a number or a note), 3 phosphor (what the radio received), 4 rust (a fault).
 export struct FaceLine { text: string, tone: int }
@@ -77,6 +79,7 @@ export struct FaceModel {
     level-shown: bool, level-norm: float,                                                                                           // audio Sink: the level bar
     picture: image, have-picture: bool,                                                                                             // picture Decoder
     lines: [FaceLine], lines-after: [FaceLine],                                                                                     // every kind: the readouts under the controls; lines-after = under the level bar
+    open-label: string, open-name: string,                                                                                          // lane E34: the one "Open" key of a decoder of a fitted plugin and of a Map that names one ("" = none); open-name is what it is called ("Open Pager Probe")
 }
 export struct CanvasNode {
     id: int, kind: int, kind-caption: string, name: string, x: length, y: length, w: length, h: length, selected: bool, blocked: bool, fault: bool, active: bool,
@@ -88,9 +91,16 @@ export struct Refusal { shown: bool, text: string, x: length, y: length }       
 // `nodes` (the pictures change every frame, the node rows do not: a frame sets one of these rows and leaves the node's own row alone). A Spectrum row carries the trace (painted over a
 // transparent ground) and the waterfall, both painted by the host, and the marks over them (pos 0..1 across the face, a planned channel's name); a Map row carries what MapPane places.
 export struct FaceMarker { pos: float, label: string }
+// A TABLE PART'S FACE (lane E32; core/patch_table.hpp): what the decoders wired into it said, one message a row. The host sends the rows already found and sorted.
+export struct PTableRow { key: int, time: string, from: string, address: string, function: string, message: string, selected: bool }
+export struct PTable {
+    headings: [string], rows: [PTableRow], has-fields: bool, sort-column: int, descending: bool, paused: bool,        // headings in the order Time, From, Address, Function, Message
+    find: string, find-hint: string, find-tooltip: string, pause-label: string, pause-tooltip: string, heading-tooltip: string, status: string, empty-text: string,
+}
 export struct FaceLive {
     have-spectrum: bool, trace: image, waterfall: image, markers: [FaceMarker],
     have-map: bool, map-base: image, map-targets: [MapTarget], map-scale-text: string, map-scale-frac: float, map-attribution: string, map-zoom-in: bool, map-zoom-out: bool, map-hover: string, map-tiles-note: string,
+    have-table: bool, table: PTable,
 }
 export struct CanvasModel { zoom: float, faces-live: bool, grid-step: length, grid-ox: length, grid-oy: length, nodes: [CanvasNode], wires: [CanvasWire], ghost: string, refusal: Refusal, keys-shown: bool, lives: [FaceLive] }
 
@@ -99,7 +109,11 @@ export struct InspectorRadio {
     device-items: [SelectItem], device-index: int, device-label: string, looking: bool, look-enabled: bool, centre-text: string, centre-note: string,
     rate-items: [SelectItem], rate-index: int, rate-label: string, rate-fixed: bool, rate-fixed-text: string, lines: [FaceLine],
 }
-export struct InspectorDecoder { plugin-items: [SelectItem], plugin-index: int, plugin-label: string, feed-note: string, fed: [string], shown-note: string, settings: [SettingField], has-settings: bool }
+export struct InspectorDecoder {
+    plugin-items: [SelectItem], plugin-index: int, plugin-label: string, needs-note: string, needs-key: string,   // lane E38: the plugin this decoder needs and is not fitted, and the key to the store
+    feed-note: string, fed: [string], shown-note: string, settings: [SettingField], has-settings: bool,
+    open-label: string, open-name: string, keys: [string], keys-note: string,   // lane E34: Open, and the plugin's own keys (its page's plate)
+}
 export struct InspectorMapSource { count: string, name: string }
 export struct InspectorSink { items: [SelectItem], index: int, label: string, lines: [FaceLine], files-note: string }
 export struct InspectorModel {
@@ -157,11 +171,18 @@ export global PatchEvents {
     callback face-mode(int, int);
     callback face-squelch-on(int, bool);
     callback face-squelch(int, float);
+    callback face-open(int);                           // lane E34: the Open key of a decoder node or of an empty Map (node id)
+    callback inspector-open();                         // ... and of the decoder's side panel
+    callback inspector-key(int);                       // ... a key of the decoder's plugin (the plate's index)
     callback face-map-panned(int, float, float);       // the Map face (node id): the picture dragged by dx, dy, fractions of its size
     callback face-map-zoomed(int, int, float, float);  // ... a wheel turned by notches (up positive) at fx, fy of the picture
     callback face-map-zoom-key(int, int);              // ... a zoom key: +1 in, -1 out
     callback face-map-resized(int, length, length);    // ... the picture's own size in pixels (the first one comes with the face)
     callback face-map-hovered(int, int);               // ... the target under the pointer, -1 none
+    callback face-table-heading(int, int);             // a Table face (node id): a heading pressed (0 Time, 1 From, 2 Address, 3 Function, 4 Message)
+    callback face-table-find(int, string);             // ... FIND's text, as it is typed
+    callback face-table-pause(int);                    // ... PAUSE or RESUME
+    callback face-table-row(int, int);                 // ... a row pressed (its number): selected, or let go when it was
     callback inspector-map-fit();                      // the Map inspector's Fit to targets
     callback inspector-map-whole();                    // ... and Whole world
     callback inspector-fold();
@@ -176,6 +197,7 @@ export global PatchEvents {
     callback inspector-squelch-on(bool);
     callback inspector-squelch(float);
     callback inspector-plugin(int);
+    callback inspector-get-plugin();
     callback inspector-setting(int, string);
     callback inspector-sink(int);
     callback inspector-size(int);                      // 0 Smaller, 1 Larger, 2 Default size
@@ -891,7 +913,15 @@ component PatchBand inherits Rectangle {
             avail: root.avail;
             pad: 2 * Theme.key-pad;
             // screen lane M (row 6): nine keys when the host publishes them (the Generator and the Scope are not offered: this build does not run them), the original seven for a model that holds only those
-            items: root.model.parts.length > 8 ? [
+            items: root.model.parts.length > 9 ? [
+                { label: root.model.parts[0].label, index: 0, tooltip: "" }, { label: root.model.parts[1].label, index: 1, tooltip: "" },
+                { label: root.model.parts[2].label, index: 2, tooltip: "" }, { label: root.model.parts[3].label, index: 3, tooltip: "" },
+                { label: root.model.parts[4].label, index: 4, tooltip: "" }, { label: root.model.parts[5].label, index: 5, tooltip: "" },
+                { label: root.model.parts[6].label, index: 6, tooltip: "" }, { label: root.model.parts[7].label, index: 7, tooltip: "" },
+                { label: root.model.parts[8].label, index: 8, tooltip: "" },
+                // lane E32: the Table
+                { label: root.model.parts[9].label, index: 9, tooltip: "" },
+            ] : root.model.parts.length > 8 ? [
                 { label: root.model.parts[0].label, index: 0, tooltip: "" }, { label: root.model.parts[1].label, index: 1, tooltip: "" },
                 { label: root.model.parts[2].label, index: 2, tooltip: "" }, { label: root.model.parts[3].label, index: 3, tooltip: "" },
                 { label: root.model.parts[4].label, index: 4, tooltip: "" }, { label: root.model.parts[5].label, index: 5, tooltip: "" },
@@ -1275,6 +1305,171 @@ component SpectrumFace inherits Rectangle {
     }
 }
 
+// ONE HEADING OF A TABLE FACE: the column's name, an arrow while the table is sorted by it, and the whole cell a key.
+component PTableHead inherits Rectangle {
+    in property <string> label;
+    in property <bool> sorted;
+    in property <bool> descending;
+    in property <length> font-size;
+    in property <float> zoom;
+    callback pressed();
+    property <length> u: 1px * root.zoom;
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.pressed(); }
+    background: touch.has-hover ? Theme.table-selected : transparent;
+    name := Text {
+        x: 4 * root.u;
+        y: 0px;
+        width: min(self.preferred-width, max(0px, root.width - 4 * root.u - (root.sorted ? 11 * root.u : 0px)));
+        height: parent.height;
+        text: root.label;
+        color: root.sorted ? Theme.fg : Theme.muted;
+        font-family: Theme.font-ui;
+        font-size: root.font-size;
+        font-weight: Theme.weight-semibold;
+        vertical-alignment: center;
+        overflow: elide;
+        accessible-role: none;
+    }
+    // the arrow: up = smallest first (oldest, A first), down = the other way round
+    if root.sorted : Path {
+        x: name.x + name.width + 3 * root.u;
+        y: (parent.height - self.height) / 2;
+        width: 7 * root.u;
+        height: 5 * root.u;
+        viewbox-width: 7;
+        viewbox-height: 5;
+        commands: root.descending ? "M 0 0 L 7 0 L 3.5 5 Z" : "M 0 5 L 7 5 L 3.5 0 Z";
+        fill: Theme.fg;
+    }
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.pressed(); }
+    }
+}
+
+// THE TABLE FACE (lane E32): FIND, PAUSE and the counts; the headings, which stay put; the rows, which scroll, a long message wrapped inside its row. The rows are a std-widgets
+// ListView, so only the rows in view are made (a table holds up to 5,000). The selected row has the kit table's own selected look (table.slint). Every press asks the host.
+component PatchTableFace inherits Rectangle {
+    in property <PTable> table;
+    in property <float> zoom;
+    callback heading(int);
+    callback find(string);
+    callback pause();
+    callback row-pressed(int);
+    property <length> u: 1px * root.zoom;
+    property <length> fs: Theme.font-small * 0.92 * root.zoom;
+    property <length> time-w: 58 * root.u;
+    property <length> from-w: 104 * root.u;
+    property <length> addr-w: root.table.has-fields ? 58 * root.u : 0px;
+    property <length> fn-w: root.table.has-fields ? 60 * root.u : 0px;
+    property <length> thumb-w: 10px;
+    property <length> msg-x: root.time-w + root.from-w + root.addr-w + root.fn-w;
+    property <length> msg-w: max(40px, root.width - root.msg-x - root.thumb-w);
+    property <length> head-y: Theme.field-h + 4px;
+    property <length> head-h: max(14px, 18 * root.u);
+    property <length> body-y: root.head-y + root.head-h;
+    clip: true;
+
+    find-box := LineInput {
+        x: 0px;
+        y: 0px;
+        width: min(190px, root.width * 0.42);
+        value: root.table.find;
+        placeholder: root.table.find-hint;
+        name: root.table.find-hint;
+        tooltip: root.table.find-tooltip;
+        font-size: root.fs;
+        edited(t) => { root.find(t); }
+    }
+    pause-key := Key {
+        x: find-box.width + 6px;
+        y: (Theme.field-h - Theme.key-sm-h) / 2;
+        width: self.preferred-width;
+        small: true;
+        min-w: 0px;
+        label: root.table.pause-label;
+        on: root.table.paused;
+        tooltip: root.table.pause-tooltip;
+        clicked => { root.pause(); }
+    }
+    Text {
+        x: pause-key.x + pause-key.width + 8px;
+        y: 0px;
+        width: max(0px, root.width - self.x);
+        height: Theme.field-h;
+        text: root.table.status;
+        color: root.table.paused ? Theme.chip-warn-fg : Theme.dim;
+        font-family: Theme.font-ui;
+        font-size: root.fs;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Rectangle {
+        x: 0px;
+        y: root.head-y;
+        width: root.width;
+        height: root.head-h;
+        background: Theme.strip;
+        PTableHead { x: 0px; width: root.time-w; height: root.head-h; zoom: root.zoom; font-size: root.fs; label: root.table.headings[0]; sorted: root.table.sort-column == 0; descending: root.table.descending; pressed => { root.heading(0); } }
+        PTableHead { x: root.time-w; width: root.from-w; height: root.head-h; zoom: root.zoom; font-size: root.fs; label: root.table.headings[1]; sorted: root.table.sort-column == 1; descending: root.table.descending; pressed => { root.heading(1); } }
+        if root.table.has-fields : PTableHead { x: root.time-w + root.from-w; width: root.addr-w; height: root.head-h; zoom: root.zoom; font-size: root.fs; label: root.table.headings[2]; sorted: root.table.sort-column == 2; descending: root.table.descending; pressed => { root.heading(2); } }
+        if root.table.has-fields : PTableHead { x: root.time-w + root.from-w + root.addr-w; width: root.fn-w; height: root.head-h; zoom: root.zoom; font-size: root.fs; label: root.table.headings[3]; sorted: root.table.sort-column == 3; descending: root.table.descending; pressed => { root.heading(3); } }
+        PTableHead { x: root.msg-x; width: max(0px, root.width - root.msg-x); height: root.head-h; zoom: root.zoom; font-size: root.fs; label: root.table.headings[4]; sorted: root.table.sort-column == 4; descending: root.table.descending; pressed => { root.heading(4); } }
+        Rectangle { x: 0px; y: parent.height - Theme.hairline; width: parent.width; height: Theme.hairline; background: Theme.line-strong; }
+    }
+
+    body := ListView {
+        x: 0px;
+        y: root.body-y;
+        width: root.width;
+        height: max(0px, root.height - root.body-y);
+        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+        for row[r] in root.table.rows : rowbox := Rectangle {
+            property <color> ink: row.selected ? Theme.accent-soft : Theme.fg;
+            property <color> side: row.selected ? Theme.accent-soft : Theme.fg-soft;
+            width: body.visible-width;
+            height: max(16 * root.u, said.preferred-height + 5 * root.u);
+            background: row.selected ? Theme.table-selected : transparent;
+            accessible-role: list-item;
+            accessible-label: row.message;
+            accessible-item-selected: row.selected;
+            accessible-action-default => { root.row-pressed(row.key); }
+            Text { x: 4 * root.u; y: 2 * root.u; width: max(0px, root.time-w - 6 * root.u); text: row.time; color: rowbox.side; font-family: Theme.font-mono; font-size: root.fs; overflow: elide; accessible-role: none; }
+            Text { x: root.time-w + 4 * root.u; y: 2 * root.u; width: max(0px, root.from-w - 6 * root.u); text: row.from; color: rowbox.side; font-family: Theme.font-ui; font-size: root.fs; overflow: elide; accessible-role: none; }
+            if root.table.has-fields : Text { x: root.time-w + root.from-w + 4 * root.u; y: 2 * root.u; width: max(0px, root.addr-w - 6 * root.u); text: row.address; color: rowbox.side; font-family: Theme.font-mono; font-size: root.fs; overflow: elide; accessible-role: none; }
+            if root.table.has-fields : Text { x: root.time-w + root.from-w + root.addr-w + 4 * root.u; y: 2 * root.u; width: max(0px, root.fn-w - 6 * root.u); text: row.function; color: rowbox.side; font-family: Theme.font-mono; font-size: root.fs; overflow: elide; accessible-role: none; }
+            said := Text { x: root.msg-x + 4 * root.u; y: 2 * root.u; width: max(0px, root.msg-w - 6 * root.u); text: row.message; wrap: word-wrap; color: rowbox.ink; font-family: Theme.font-ui; font-size: root.fs; accessible-role: none; }
+            Rectangle { x: 0px; y: parent.height - Theme.hairline; width: parent.width; height: Theme.hairline; background: Theme.line; }
+            TouchArea { clicked => { root.row-pressed(row.key); } }
+        }
+    }
+    if body.content-height > body.visible-height + 0.5px : ScrollThumb {
+        x: 0px;
+        y: root.body-y;
+        width: root.width;
+        height: max(0px, root.height - root.body-y);
+        content-height: body.content-height;
+        visible-height: body.visible-height;
+        content-y: body.content-y;
+        scrolled(y) => { body.content-y = y; }
+    }
+    if root.table.empty-text != "" : Text {
+        x: 4 * root.u;
+        y: root.body-y + 5 * root.u;
+        width: max(0px, root.width - 8 * root.u);
+        text: root.table.empty-text;
+        wrap: word-wrap;
+        color: Theme.dim;
+        font-family: Theme.font-ui;
+        font-size: root.fs;
+    }
+}
+
 // One node: its plate, header, close key, grip, well, readings, face and ports, all by the model's x / y / w / h and z (the host sends pixels; the zoom scales the
 // header, the strokes and the face's text). LATER NODES ARE ON TOP: the canvas draws them in model order and their opaque plates cover earlier faces.
 component CanvasNodeView inherits Rectangle {
@@ -1439,9 +1634,9 @@ component CanvasNodeView inherits Rectangle {
         }
         if root.node.kind == 6 && root.live.have-map && root.face-shown : MapPane {
             x: 11 * root.u;
-            y: 24 * root.u + (map-head.preferred-height > 0px ? map-head.preferred-height + 3 * root.u : 0px);
+            y: 24 * root.u + (map-head.preferred-height > 0px ? map-head.preferred-height + 3 * root.u : 0px) + (root.node.face.open-label != "" ? Theme.key-xs-h + 3 * root.u : 0px);
             width: max(0px, root.width - 22 * root.u);
-            height: max(0px, root.height - 40 * root.u - (map-head.preferred-height > 0px ? map-head.preferred-height + 3 * root.u : 0px));
+            height: max(0px, root.height - 40 * root.u - (map-head.preferred-height > 0px ? map-head.preferred-height + 3 * root.u : 0px) - (root.node.face.open-label != "" ? Theme.key-xs-h + 3 * root.u : 0px));
             base: root.live.map-base;
             targets: root.live.map-targets;
             scale-text: root.live.map-scale-text;
@@ -1457,6 +1652,40 @@ component CanvasNodeView inherits Rectangle {
             zoomed(n, fx, fy) => { PatchEvents.face-map-zoomed(root.node.id, n, fx, fy); }
             zoom-key(d) => { PatchEvents.face-map-zoom-key(root.node.id, d); }
             hovered(i) => { PatchEvents.face-map-hovered(root.node.id, i); }
+        }
+        // a Table part's rows (lane E32), over the face's own area: resized with the part, as a Map's chart is
+        if root.node.kind == 11 && root.live.have-table && root.face-shown : PatchTableFace {
+            x: 11 * root.u;
+            y: 24 * root.u;
+            width: max(0px, root.width - 22 * root.u);
+            height: max(0px, root.height - 40 * root.u);
+            table: root.live.table;
+            zoom: root.zoom;
+            heading(c) => { PatchEvents.face-table-heading(root.node.id, c); }
+            find(t) => { PatchEvents.face-table-find(root.node.id, t); }
+            pause => { PatchEvents.face-table-pause(root.node.id); }
+            row-pressed(k) => { PatchEvents.face-table-row(root.node.id, k); }
+        }
+        // lane E34: the Open key of a decoder of a fitted plugin, bottom left of the well; the Map's own sits under its sentence (below)
+        if root.node.kind == 3 && root.node.face.open-label != "" && root.zoom >= 0.6 && root.face-shown : Key {
+            x: 8 * root.u;
+            y: root.height - 18 * root.u - self.height;
+            width: self.preferred-width;
+            xs: true;
+            label: root.node.face.open-label;
+            accessible-label: root.node.face.open-name;
+            tooltip: @tr("Opens this plugin's own page over the patch. The patch keeps running; nothing is retuned.");
+            clicked => { PatchEvents.face-open(root.node.id); }
+        }
+        if root.node.kind == 6 && root.node.face.open-label != "" && root.face-shown : Key {
+            x: 11 * root.u;
+            y: 24 * root.u + (map-head.preferred-height > 0px ? map-head.preferred-height + 3 * root.u : 0px);
+            width: self.preferred-width;
+            xs: true;
+            label: root.node.face.open-label;
+            accessible-label: root.node.face.open-name;
+            tooltip: @tr("Opens this plugin's own page over the patch. The patch keeps running; nothing is retuned.");
+            clicked => { PatchEvents.face-open(root.node.id); }
         }
         // the grip: a right triangle with its legs along the bottom and right edges, accent-soft; fg while hot
         Path {
@@ -1479,6 +1708,33 @@ component CanvasNodeView inherits Rectangle {
         border-radius: Theme.radius-panel;
         border-width: root.node.selected || root.node.blocked ? 2px : 1px;
         border-color: root.node.blocked ? Theme.lamp-red : root.node.selected ? Theme.fg : Theme.line-strong;
+    }
+    // THE TWO PORTS A TABLE IS WIRED BETWEEN, named for the scripted input (a drive wires them with a real pointer drag from one named port to the other): a decoder's text output
+    // and a Table's input. Nothing is drawn; the pointer passes through to the canvas.
+    if root.node.kind == 3 && root.node.outputs.length > 0 : Rectangle {
+        x: root.node.outputs[0].x - root.node.x - 6 * root.u;
+        y: root.node.outputs[0].y - root.node.y - 6 * root.u;
+        width: 12 * root.u;
+        height: 12 * root.u;
+        accessible-role: text;
+        accessible-label: @tr("{} - text output", root.node.name);
+    }
+    // ...and a Table's title bar, so that a script can press it to select the part (a pointer click on the real title bar; nothing is drawn)
+    if root.node.kind == 11 : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: max(0px, root.close-x - 4 * root.u);
+        height: 22 * root.u;
+        accessible-role: button;
+        accessible-label: @tr("{} - title bar", root.node.name);
+    }
+    if root.node.kind == 11 && root.node.inputs.length > 0 : Rectangle {
+        x: root.node.inputs[0].x - root.node.x - 6 * root.u;
+        y: root.node.inputs[0].y - root.node.y - 6 * root.u;
+        width: 12 * root.u;
+        height: 12 * root.u;
+        accessible-role: text;
+        accessible-label: @tr("{} - input", root.node.name);
     }
     // the ports: radius 4z at each dot, with a 1 px ring of `line`, on top of the plate's edge
     for p in root.node.inputs : Rectangle {
@@ -1702,6 +1958,7 @@ component PatchInspector inherits Rectangle {
     callback inspector-squelch-on(bool);
     callback inspector-squelch(float);
     callback inspector-plugin(int);
+    callback inspector-get-plugin();
     callback inspector-setting(int, string);
     callback inspector-sink(int);
     callback inspector-size(int);
@@ -1948,6 +2205,27 @@ component PatchInspector inherits Rectangle {
                         popup-min-w: 190px;
                         picked(i) => { root.inspector-plugin(i); }
                     }
+                    // A DECODER WHOSE PLUGIN IS NOT FITTED SAYS WHICH IT NEEDS, BY NAME, with the store's own route to it (lane E38)
+                    if root.model.decoder.needs-note != "" : Note { wrap-w: root.iw; text: root.model.decoder.needs-note; ink: Theme.chip-warn-fg; }
+                    if root.model.decoder.needs-key != "" : Key { label: root.model.decoder.needs-key; small: true; clicked => { root.inspector-get-plugin(); } }
+                    // lane E34: Open, then the plugin's own keys: what its page draws, pressed from here
+                    if root.model.decoder.open-label != "" : Key {
+                        wide: true;
+                        small: true;
+                        min-width: 0px;
+                        label: root.model.decoder.open-label;
+                        accessible-label: root.model.decoder.open-name;
+                        tooltip: @tr("Opens this plugin's own page over the patch. The patch keeps running; nothing is retuned.");
+                        clicked => { PatchEvents.inspector-open(); }
+                    }
+                    for k[ki] in root.model.decoder.keys : Key {
+                        wide: true;
+                        small: true;
+                        min-width: 0px;
+                        label: k;
+                        clicked => { PatchEvents.inspector-key(ki); }
+                    }
+                    if root.model.decoder.keys-note != "" : Note { wrap-w: root.iw; text: root.model.decoder.keys-note; }
                     if root.model.decoder.feed-note != "" : Note { wrap-w: root.iw; text: root.model.decoder.feed-note; }
                     for l in root.model.decoder.fed : Note { wrap-w: root.iw; text: l; ink: Theme.chip-warn-fg; }
                     if root.model.decoder.shown-note != "" : Note { wrap-w: root.iw; text: root.model.decoder.shown-note; }
@@ -2455,6 +2733,8 @@ export component PatchPage inherits Rectangle {
     inspector-squelch(a) => { PatchEvents.inspector-squelch(a); }
     callback inspector-plugin(int);
     inspector-plugin(a) => { PatchEvents.inspector-plugin(a); }
+    callback inspector-get-plugin();
+    inspector-get-plugin() => { PatchEvents.inspector-get-plugin(); }
     callback inspector-setting(int, string);
     inspector-setting(a, b) => { PatchEvents.inspector-setting(a, b); }
     callback inspector-sink(int);
@@ -2565,6 +2845,7 @@ export component PatchPage inherits Rectangle {
         inspector-squelch-on(a) => { root.inspector-squelch-on(a); }
         inspector-squelch(a) => { root.inspector-squelch(a); }
         inspector-plugin(a) => { root.inspector-plugin(a); }
+        inspector-get-plugin() => { root.inspector-get-plugin(); }
         inspector-setting(a, b) => { root.inspector-setting(a, b); }
         inspector-sink(a) => { root.inspector-sink(a); }
         inspector-size(a) => { root.inspector-size(a); }

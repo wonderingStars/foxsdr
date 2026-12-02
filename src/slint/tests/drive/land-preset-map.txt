@@ -1,0 +1,16 @@
+#! frames=420 bank=1 plugins=land-map pluginsdir=land config=tour-profile-no-update-check.json size=1400x1500
+# land-preset-map (lane E35, faults H1 + H7): a text decoder that is also a TRACK SOURCE (a map page of its own), whose preset asks for the text page beside the map
+# (CASCADE_PRESET_SHOW_TEXT_OUTPUT). The person lands on the MAP page; the Decoder output page is opened beside it (the new window dropped that request before E35);
+# and the plugin's last lines are shown on the map page itself.
+120 state kit.plugins == 1
+state front == "receiver"
++1 click "Turn on and off plugins"
++5 click "Land Map 100.5 MHz"
++40 state tunedHz == 100500000
+state pages contains "Land Map map"
+state pages contains "Decoder output"
+state front == "Land Map map"
++90 state count.decoderLines >= 1
+# the strip under the map page holds the plugin's NEWEST lines (it says one about every sixty polls, so by now it is past "listening")
+state strip contains "Land Map: heard"
++1 shot "land-preset-map.png"

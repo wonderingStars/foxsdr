@@ -981,6 +981,7 @@ StoreEntry entryOf(const CatRow& r) {
     e.installed_version = r.installedVersion;
     e.fitted = r.installed;
     if (r.haveHost) {
+        e.host_module = r.hostFile;
         e.file_name = r.hostFile;
         e.loaded = r.hostLoaded;
         e.have_capabilities = r.hostLoaded;
@@ -1224,6 +1225,14 @@ StoreModel readStore(TableReader& t, const ReadOptions& o) {
     m.site_error = d.site_error;
     m.bulk_tick = d.bulk_tick;
     m.updates_label = cc::formatText(tr("UPDATES (%zu)"), static_cast<std::size_t>(0));
+    // WHAT A PRESS WAITS ON after it asks for the catalogue again (0.99.118), read whether or not the store page is open: a few facts and one list.
+    m.read_seq = static_cast<std::uint64_t>(std::strtoull(factOf(t, "fact.store.readSeq").c_str(), nullptr, 10));
+    m.refresh_failed = flagOf(t, "fact.store.refreshFailed");
+    m.source_error = factOf(t, "fact.status.catalogError");
+    m.read_time = std::strtoll(factOf(t, "fact.store.cacheTime").c_str(), nullptr, 10);
+    eachItem(t, FOXAPI_LIST_STORE_ACTIVITY, [&](int, const FoxListItem& it) {
+        if (it.id == 1u) { m.press_transfer_kind = static_cast<int>(it.value[1]); }
+    });
     if (!o.read_store) {
         // the store page is not open: the model holds its draft, and what the Fitted modules page's foot needs - the old copies and the question
         bool busyNow = false;
@@ -1407,6 +1416,26 @@ StoreModel readStore(TableReader& t, const ReadOptions& o) {
     // THE TICK BELONGS TO ONE MODULE, the one whose page is open.
     for (StoreEntry& e : entries) { setBlockedReason(e, d.notice_tick && e.id == d.page_id); }
     for (const StoreEntry& e : entries) { m.ids.push_back(e.id); }
+    // FOR THE NOTICES SHEET (notices_logic.hpp): each entry's notice as its page shows it, and what Get Everything and Update All would fetch, by the engine's
+    // own rule over the same rows. Read on every page of the store, so that a press from any of them can be judged.
+    {
+        // (Planned as the press will be sent - with its tick on: a press of GET EVERYTHING is made with the tick on, and the tick may have been cleared by the time the
+        // sheet is judged - a catalogue read that came in between clears it. A key that is dead without the tick cannot be pressed without it.)
+        const cascade::engine::AddAllRule run = planAddAll(entries, m.have_catalogue, !sourceStatus.empty(), !sourceError.empty(), transfer, true);
+        m.notice_rows.reserve(entries.size());
+        for (const StoreEntry& e : entries) {
+            foxsdr::slintnotices::PlanRow r;
+            r.key = e.id;
+            r.name = e.name;
+            r.legal = e.legal_notice;
+            m.notice_rows.push_back(std::move(r));
+        }
+        for (const int i : run.install) { m.notice_rows[static_cast<std::size_t>(i)].inGetAll = true; }
+        for (const int i : run.update) {
+            m.notice_rows[static_cast<std::size_t>(i)].inGetAll = true;
+            m.notice_rows[static_cast<std::size_t>(i)].inUpdateAll = true;
+        }
+    }
 
     // ---- the page bookkeeping: an id, so a refresh cannot swap the plugin under it ----
     int pageIdx = -1;
@@ -1549,6 +1578,7 @@ StoreModel readStore(TableReader& t, const ReadOptions& o) {
         }
         fillBody(p, e, d.details_open, true);
         p.shown = true;
+        p.module_file = e.host_module;
         p.notice_shown = !e.legal_notice.empty() && e.install == InstallKind::NotInstalled;
         if (p.notice_shown) { p.notice = e.legal_notice; }
         p.notice_tick = d.notice_tick;
