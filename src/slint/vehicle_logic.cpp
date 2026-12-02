@@ -174,7 +174,13 @@ Order ReceiveWatchdog::orderFor(bool radioLost, const RadioLook&) {
     } else {
         o.step = Step::Start;
     }
-    if (o.step == Step::Reopen) { o.sourceId = radioId_; }
+    if (o.step == Step::Reopen) {
+        o.sourceId = radioId_;
+        // THE REOPENS ARE NUMBERED FROM 1 (review R3, engine 7). The engine files a failed-open report only for try number 1 of an unattended series and counts the rest; numbered by
+        // the watchdog's own order count, the first reopen of a faulted radio that is still installed (after the plain Start) was number 2, so a vehicle whose every reopen failed
+        // filed no report at all. Reopens fall on the odd `opening` counts (1, 3, 5, ...), the Rescans between them.
+        o.attempt = (opening + 1) / 2;
+    }
     return o;
 }
 
