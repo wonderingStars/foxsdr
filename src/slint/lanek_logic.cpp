@@ -14,6 +14,7 @@
 
 #include "core/i18n.hpp"
 #include "core/sys_hash.hpp"
+#include "core/utf8_text.hpp"
 #include "core/write_fence.hpp"
 
 namespace foxsdr::slintlanek {
@@ -66,8 +67,8 @@ std::vector<Row> restoredSheetRows(const std::string& copyName, std::string& tit
     if (when.empty()) {
         v.push_back(rNote(cascade::i18n::tr("FoxSDR could not find its settings file, so it put back your settings from the newest copy it had kept.")));
     } else {
-        char line[512];
-        std::snprintf(line, sizeof(line), cascade::i18n::tr("FoxSDR could not find its settings file, so it put back your settings from the copy it kept on %s."), when.c_str());
+        std::string line;   // a std::string, never a fixed buffer (test_i18n)
+        cascade::core::formatUtf8(line, cascade::i18n::tr("FoxSDR could not find its settings file, so it put back your settings from the copy it kept on %s."), when.c_str());
         v.push_back(rNote(line));
     }
     v.push_back(rNote(cascade::i18n::tr("Nothing has been lost. If you meant to start fresh, choose Start fresh instead: FoxSDR sets your settings, bookmarks and their copies aside (they are not deleted) and closes, and starts as new the next time.")));
