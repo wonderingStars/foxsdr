@@ -1024,6 +1024,8 @@ private:
         std::uint64_t setsAtCommand = 0;
         double commandHz = -1.0;       // the frequency it named; < 0 = it named none
         std::int64_t pickedAtMs = 0;   // they chose a receive radio: the one that appears when its open is over is theirs
+        bool pickLanded = false;       // ...and it is in place, but has not yet shown a frequency that was asked of it (lane E42): the pick waits for that, the transmitter stays put
+        std::uint64_t pickBinds = 0;   // the radio that landed (view.binds()): a different one after it is nobody's choice
         bool choosing = false;         // that command is running now: nothing is judged half way through it
     };
     TxDial txDial_;

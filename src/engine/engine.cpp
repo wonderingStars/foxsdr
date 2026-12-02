@@ -6804,12 +6804,31 @@ void Engine::watchTransmitDial() {
     // THE RADIO THEY CHOSE is the one in place when its open is over. Opening one closes the old one first, and the built-in generator stands in until the new
     // one answers: nobody chose that, so while the open is pending the choice is kept and the stand-in is a move like any other. An open that is over and
     // brought nothing new (it failed) ends the choice.
+    // ...AND ITS DIAL IS TAKEN ONLY WHEN IT SHOWS A FREQUENCY THAT WAS ASKED OF IT (lane E42). The engine carries the old dial across to the new radio when the open
+    // is over, and the first look can find that radio anywhere else: on a stale message of its server's (a SpyServer's start-up centre, which a message sent
+    // before the tune puts back over the figure the tune stored: seen in the integration lane's suite run, the transmitter went to 100.0 MHz + the offset and
+    // stayed there), or still on its start-up figure because it has not answered the tune yet. Taking that figure as the person's dial took the transmitter there,
+    // and accepted it as asked, so the radio's real answer then read as a move. The choice stays open instead (pickLanded), the transmitter stays where it was,
+    // held and said so (the page's "moved on its own" line, tx.dial.held), until the radio is on what was asked. A radio that is replaced again before that was
+    // chosen by nobody, so the choice ends with it; and kTxDialPickFreshMs still ends a choice that waits for ever (the hold stands: a typed frequency ends it).
     bool picked = false;
     if (d.pickedAtMs != 0) {
         const bool fresh = static_cast<std::int64_t>(steadyNowMs()) - d.pickedAtMs <= kTxDialPickFreshMs;
         const bool opening = sourceOpenPending();
-        picked = fresh && newRadio && !opening;
-        if (picked || !fresh || (!newRadio && !opening)) { d.pickedAtMs = 0; }
+        if (d.pickLanded && view.binds() != d.pickBinds) {
+            d.pickedAtMs = 0;   // another radio came in with no command of theirs: it is not the one they chose
+            d.pickLanded = false;
+        } else {
+            if (fresh && newRadio && !opening) {
+                d.pickLanded = true;
+                d.pickBinds = view.binds();
+            }
+            picked = fresh && d.pickLanded && !opening && look.onAsked && !view.awaitingAnswer();
+            if (picked || !fresh || (!newRadio && !opening && !d.pickLanded)) {
+                d.pickedAtMs = 0;
+                d.pickLanded = false;
+            }
+        }
     }
     if (!cascade::core::txProgramOpen(txProgramState())) {
         // Transmit closed: wherever the radio is counts, as after any outside tune - and a move nobody asked for is remembered, so the page can name it.
@@ -6866,6 +6885,7 @@ void Engine::transmitDialAfterCommand(const FoxCommand& c, std::uint32_t radio, 
     if (before.pick) {
         txDial_.choosing = false;
         txDial_.pickedAtMs = applied ? static_cast<std::int64_t>(steadyNowMs()) : before.pickedWas;
+        if (applied) { txDial_.pickLanded = false; }   // a new choice: nothing has landed for it yet
     }
     if (!applied) { return; }
     // (a step or a nudge is measured from where the radio went by itself, so it is no request for a frequency there)
