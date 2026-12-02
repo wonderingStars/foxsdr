@@ -650,6 +650,13 @@ bool ConfigStore::load(const std::string& path, AppConfig& out, std::string& err
             // A dated copy is the file as it stood in the middle of a run, so its clean-exit marker says nothing about how the last run ended:
             // no crash is invented out of it.
             out.telemetryCleanExit = true;
+            // The copy is the file as it was BEFORE the last change, so a switch just turned off may read "on" in it (review core-1 finding 5). The ones
+            // with a hazard come back at their safe value, and the person switches them on again by choice: the web server, a plugin's tuner and
+            // transmitter grants, and the bias tee (power on an antenna port). Everything else is the copy's.
+            out.webEnabled = false;
+            out.pluginTuneAllowed.clear();
+            out.pluginTransmitAllowed.clear();
+            out.biasTee.clear();
             if (report != nullptr) {
                 report->recoveredFrom = *it;
                 report->unreadableCopies = unreadable;
