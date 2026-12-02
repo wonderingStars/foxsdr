@@ -460,6 +460,11 @@ LoadedPlugin loadOne(const fs::path& p, const PluginHost::LoadGate& gate) {
             }
         }
         // wire-c end
+        // THE NOTICES ARE COPIED HERE, UNDER THIS GUARD, for the reason the settings form is read here: the specs and the words they point at are the plugin's
+        // memory, and the host shows them long after the load (0.99.118).
+        rec.noticesApi = (desc->capabilities & CASCADE_CAP_NOTICES) != 0u ? cascade_plugin_notices(desc) : nullptr;
+        if (rec.noticesApi != nullptr && rec.noticesApi->structSize != static_cast<std::uint32_t>(sizeof(CascadeNoticesApi))) { rec.noticesApi = nullptr; }
+        rec.notices = noticeSpecsFrom(rec.noticesApi);
         rec.basemap = (desc->capabilities & CASCADE_CAP_BASEMAP) != 0u
                           ? static_cast<const CascadeBasemapApi*>(
                                 findCapabilityTable(desc, CASCADE_CAP_BASEMAP))
@@ -941,6 +946,17 @@ PluginRejection validatePluginDesc(const CascadePluginDesc* desc) {
     }
     // wire-c end
 
+    // NOTICES (0.99.118): the host shows them and passes the answer back. Checked like the settings form - the table here, its entries one by one when they are
+    // copied (core/plugin_notices.cpp) - and, like it, not counted toward `usable`: a notice is not, on its own, doing anything for the user.
+    if ((desc->capabilities & CASCADE_CAP_NOTICES) != 0u) {
+        const auto* n = cascade_plugin_notices(desc);
+        if (n == nullptr) { return PluginRejection::MissingNoticesApi; }
+        if (n->structSize != static_cast<uint32_t>(sizeof(CascadeNoticesApi))) { return PluginRejection::NoticesStructSizeMismatch; }
+        if (n->notices == nullptr || n->count == 0u || n->count > CASCADE_MAX_NOTICES || n->get_state == nullptr || n->answer == nullptr) {
+            return PluginRejection::NoticesBadTable;
+        }
+    }
+
     if ((desc->capabilities & CASCADE_CAP_BASEMAP) != 0u) {
         const void* raw = findCapabilityTable(desc, CASCADE_CAP_BASEMAP);
         if (raw == nullptr) {
@@ -1061,6 +1077,12 @@ const char* pluginRejectionMessage(PluginRejection r) {
             return "named-choices table size does not match this host's";
         case PluginRejection::SettingChoicesBadTable:
             return "named-choices table has no entries, too many, or a null entry list";
+        case PluginRejection::MissingNoticesApi:
+            return "declares CASCADE_CAP_NOTICES but supplies no table";
+        case PluginRejection::NoticesStructSizeMismatch:
+            return "notices table size does not match this host's";
+        case PluginRejection::NoticesBadTable:
+            return "notices table has no entries, too many, a null entry list or a null function pointer";
         case PluginRejection::TrackPhotoNeedsTrackInfo:
             return "track photos require CASCADE_CAP_TRACK_INFO, whose instance they use";
         case PluginRejection::ImageDecoderStructSizeMismatch:
@@ -1545,6 +1567,8 @@ std::size_t resolveDuplicatePlugins(std::vector<LoadedPlugin>& records) {
         r.preset = nullptr;
         r.settingsUi = nullptr;
         r.settingChoices = nullptr;   // wire-c
+        r.noticesApi = nullptr;
+        r.notices.clear();
         r.basemap = nullptr;
         r.trackInfo = nullptr;
         r.trackPhoto = nullptr;

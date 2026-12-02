@@ -22,6 +22,7 @@
 //   D  no catalogue: refused, and the reason is the window's own sentence
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -65,6 +66,8 @@ struct AppWindowTestAccess {
             e.catalog_.push_back(c);
         }
         e.catalogStatus_ = "3 plugins";
+        e.haveReadOk_ = true;   // (0.99.118: a press reads the catalogue first unless the list was read a moment ago - this one stands for a list just read)
+        e.lastReadOk_ = std::chrono::steady_clock::now();
     }
     static void noCatalogue(Engine& e) {
         e.catalog_.clear();
@@ -118,6 +121,8 @@ struct AppWindowTestAccess {
         record("plain", "", "0.9.0");
         record("site-fitted", site.c_str(), "1.0.0");
         e.catalogStatus_ = "4 plugins";
+        e.haveReadOk_ = true;   // (0.99.118: see the first scenario)
+        e.lastReadOk_ = std::chrono::steady_clock::now();
     }
     static std::vector<std::string> runIds(Engine& e) { return e.addAllRun_.active ? e.addAllRun_.ids : std::vector<std::string>{}; }
     static void stop(Engine& e) {

@@ -27,7 +27,7 @@ import { KitEvents, DecodeRow, PluginEntry, RunsOnKey, DecoderBar, PageTab, MapM
 import { MenuItemKind, MenuEntry, Menu } from "menus.slint";
 import { SignalEvents, SelectItem, GainStage, OptionRow, SourceModel, RadioExtrasModel, AudioFiltersModel, SinksModel, TransmitModel, RecorderModel,
          RadioSetupModel, UnboundRow, SetupKey, ImportDialogModel, SourceBody, FrequencyCorrectionBody, RadioExtras, AudioFiltersBody, SinksBody,
-         RecorderBody, RadioSetupSheet, ImportDialog } from "signal_bank.slint";
+         RecorderBody, RadioSetupSheet, ImportDialog, SheetFrame } from "signal_bank.slint";
 import { SystemEvents, SpectrumLook, DisplayModel, LanguageModel, UpdatesModel, GpsRow, SerialPortsModel, KeyRow, KeyGroup, KeyBindingsModel, DiagnosticsModel,
          UsageModel, TesterModel, ReportPageModel, DisplayBody, LanguageBody, UpdatesBody, SerialPortsBody, KeyBindingsBody, DiagnosticsBody,
          UsageBody, TesterBody, ReportSheet, KRow, KPanel, LaneK, LaneL, LaneM } from "system_bank.slint";
@@ -78,6 +78,8 @@ export { Theme, Skin, Workbench, NightWatch, GlassCockpit, DaylightLab, FieldRad
          ScopeEvents, DemodModel, MpxMarkItem, RadarTargetItem, RadarLabelItem, RadarLineItem, RadarContactItem, RadarOptionItem, RadarScopeModel }
 export { TxChoice, TransmitPageModel, TransmitEvents }
 export { Gaps1, FaultCard }   // window gaps lane 1: the start-up questions and fault cards (gaps1_publish)
+import { Notices, NoticeSheetBody } from "notices.slint";   // plugins' notices: the sheet at Install / Update (notices_publish)
+export { Notices }
 import { SetupGuide, SetupGuideBody } from "setup_guide.slint";   // the plugin setup walkthrough (docs/setup-walkthrough.md; setup_publish)
 export { SetupGuide }
 export { View3D, Scene3DLabel, SurveyRankRow, SondeLegendRow }   // the 3D views' state and their labels (docs 6.64): the host's view3d_publish sets the global and answers its callbacks
@@ -220,7 +222,7 @@ export component MainWindow inherits Window {
     out property <bool> modal-busy: root.mute-question-open || Handover.open || Gaps1.diag-open || Gaps1.link-open || LayoutsModel.open
         || (WorkspaceModel.add-open && WorkspaceModel.can-add) || WorkspaceModel.remove-confirm > 0 || root.radio-setup.shown || root.import-dialog.shown
         || SdrPlayDialogState.model.shown || root.report-page.shown || root.markers-model.shown || root.bias-question-open || root.about-open
-        || LaneC.shortcuts-open || LaneC.recordings-open || LaneK.sheet-open || LaneKMatrix.open || LaneX.help-open || SetupGuide.open || Tour.open;
+        || LaneC.shortcuts-open || LaneC.recordings-open || LaneK.sheet-open || LaneKMatrix.open || LaneX.help-open || Notices.open || SetupGuide.open || Tour.open;
     out property <bool> radio-message-visible: root.radio-message-shown && !root.modal-busy;
     in property <bool> update-shown; in property <string> update-headline; in property <bool> update-critical; in property <[string]> update-notes;
     in property <bool> update-withdrawn;     // docs 6.63: the running version was withdrawn (the kill switch): the card is amber and says so
@@ -1132,6 +1134,11 @@ export component MainWindow inherits Window {
             Key { label: @tr("Open folder"); clicked => { LaneC.act("rec-folder", ""); } }   // not-translated: the host's action id
             Key { label: @tr("Close"); on: true; clicked => { LaneC.recordings-open = false; } }
         }
+    }
+    // PLUGINS' NOTICES (docs/PLUGIN-API.md "Notices"): one sheet for every plugin an Install or Update concerns. Closing it any way - Esc, the backdrop, the close key -
+    // is Cancel before the fetch and "leave them unanswered" after it: neither ever accepts anything
+    if Notices.open : SheetFrame { title: Notices.title; sheet-w: 600px; dismissed => { Notices.act(Notices.step == 1 ? "cancel" : "close", "", ""); }   // not-translated: the host's action ids
+        NoticeSheetBody { wrap-w: min(600px, root.width - 24px) - 28px; max-list-h: max(120px, min(460px, root.height - 200px)); }
     }
     // THE PLUGIN SETUP WALKTHROUGH (docs/setup-walkthrough.md): what a plugin needs from the user, where to get it, where it goes, and a check
     if SetupGuide.open : Sheet { title: SetupGuide.title; sheet-w: 560px; dismissed => { SetupGuide.act("close", ""); }   // not-translated: the host's action id

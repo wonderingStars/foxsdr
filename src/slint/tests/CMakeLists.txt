@@ -146,6 +146,10 @@ foreach(src ${_foxsdr_slint_test_sources})
                 "${FOXSDR_REPO_ROOT}/src/gui/module_census.cpp"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools_core_stubs.cpp")
         endif()
+        if(unit STREQUAL "notices")
+            # Plugins' notices (../notices_logic.cpp): pure; the site sentence of a legal notice names the site as the store does (plugin_repo_data).
+            list(APPEND _extra "${FOXSDR_REPO_ROOT}/src/core/plugin_repo_data.cpp")
+        endif()
         if(unit STREQUAL "extend")
             # The EXTEND bank's logic (phase 3, bank 4) quotes the core's pure units rather than copying them: the grants of the SIGNAL family's commands, the site-address validator and
             # labels (plugin_repo_data), the store's reasons (plugin_store_reasons: trStoredReason), with the add-all rule (add_all_plan.hpp), the first-open rule (store_first_open.hpp)

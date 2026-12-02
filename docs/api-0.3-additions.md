@@ -2031,6 +2031,21 @@ transfer is already in progress"); the picture queue waits behind a read, a down
 before sites is unchanged) and `<id>@<site label>` for a plugin from a site the user added (the label is the site's host, or a local file's name). `STORE_UPDATES`
 names the same key. `FOXAPI_OP_STORE_INSTALL` and `FOXAPP_OP_STORE_UPDATE` take it; a bare id of a site's plugin names nothing to a LOCAL session.
 
+**The newest version on a press (0.99.118).** `FOXAPI_OP_STORE_INSTALL`, `FOXAPP_OP_STORE_UPDATE`, `FOXAPP_OP_STORE_ADD_ALL` and `FOXAPI_OP_STORE_UPDATE_ALL` used to fit
+what the catalogue *last read* named - after a publish since that read, the older version, or an HTTP 404 for a file the server had already taken away. Now a
+press **first reads the catalogue again** (the request `FOXAPI_OP_STORE_FETCH` makes) and fits what that fresh list names: the newest version, never an intermediate one.
+(The op is answered as before; the read and the fit follow on the engine's passes.) Rules, all in `Engine::beginPress` / `continuePress` / `armRetry`
+(`engine_store.cpp`):
+  * *Nothing updates itself.* The only requests are the person's press, and the one retry below. A list read less than 30 s ago (the window's own read just before its
+    notices sheet; a CHECK AGAIN) is not read again.
+  * *A read that fails fits nothing.* `fact.status.installError` says so in one line - "The plugin list could not be read again (<why>). The list in hand was read <age>.
+    Press the same key again to go on with it, or leave it to stop." - and the **same press again** (within ten minutes) goes on with the list in hand. An op may also
+    say it up front: `num[0] != 0` is "go on with the list in hand" (the new window's "Go on with this list" key).
+  * *A download that answers 404, or whose checksum does not match the row,* reads the catalogue once more and tries the row it has then; a list that still names the same
+    build (same address, same checksum) is reported as the failure it is, and the build is not downloaded twice. Inside an ADD ALL / UPDATE ALL run the run waits for the
+    read and goes on with that plugin's new row.
+  * `fact.store.readSeq` (LOCAL) counts the reads that have ended, whatever they said: what the new window's press waits on.
+
 **Ops** (all `APP` ops, **LOCAL sessions only**, grant ADMIN, none on the web profile's closure of 38, each in `kOps` and covered by test_apply_command):
 
   * `FOXAPP_OP_STORE_SITE` (0x8709): `text`: the site's address as typed (it is normalised and re-checked here by the one validator,

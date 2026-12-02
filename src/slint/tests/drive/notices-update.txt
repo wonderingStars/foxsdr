@@ -1,0 +1,35 @@
+#! frames=1800 size=1500x1100 bank=1 config=notices-profile.json FOXSDR_STORE_FIXTURES={notices-store}
+# notices-update (lane E33): UPDATE on a fitted plugin whose catalogue has moved to a version that CHANGES the words of a notice it had accepted: the sheet's first step shows the
+# legal notice, Continue fits the new version, and the second step asks again (the plugin keeps the consent and reports it unanswered once the words changed); ticking it
+# makes the plugin say accepted on today's date. The catalogue is switched to the second fixture set by typing its address, as a person would.
+10 state running == 1
++1 click "Plugin store"
++60 state plugins.folder == "-"
++1 click "GET"#1
++30 click "I have read the maker's notice"
++10 click "GET"
++90 click "Continue"
++200 state notices.step == 2
++1 click "ZZNOTICE I understand and accept this."#2
++20 state notices.heading.notice-fixture contains "zzn-positions Accepted on"
++1 click "Close"#3
++10 state notices.open == 0
++5 type "Catalogue" "https://fixtures.invalid/v2/index.json"
++1 key enter
++10 click "CHECK AGAIN"
++60 state store.chip == "1 UPD"
++1 click "UPDATE"
++90 state notices.open == 1
+state notices.step == 1
+state notices.sheet == "Notice Fixture[legal,];"
+shot "notices-update-1-legal-sheet.png"
++1 click "Continue"
++200 state notices.step == 2
+state plugins.folder contains "notice-fixture-2.0.0"
+state notices.sheet == "Notice Fixture[zzn-positions Not answered [tick] [not-now],];"
+shot "notices-update-2-waiting-again.png"
++1 click "ZZNOTICE I understand and accept this."#2
++20 state notices.heading.notice-fixture contains "zzn-positions Accepted on"
+shot "notices-update-3-accepted.png"
++1 click "Close"#3
++10 state notices.open == 0

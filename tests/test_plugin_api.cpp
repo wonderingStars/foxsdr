@@ -258,7 +258,8 @@ void testDiscovery() {
     // The table IS its version: structSize is the host's own sizeof.
     CHECK(h->structSize == sizeof(CascadeHostApi));
     CHECK(h->apiLevel == CASCADE_HOST_API_LEVEL);
-    CHECK(h->knownCapabilities == CASCADE_CAP_ALL_KNOWN);
+    // Every bit this host uses - but NOTICES (0.99.118) only where a window that shows them says so (PluginUi::setShowsNotices); this one is not.
+    CHECK(h->knownCapabilities == (CASCADE_CAP_ALL_KNOWN & ~static_cast<std::uint32_t>(CASCADE_CAP_NOTICES)));
     CHECK((h->knownCapabilities & CASCADE_CAP_AUDIO_PROCESSOR) != 0u);
     CHECK(h->hostName != nullptr && std::strcmp(h->hostName, "FoxSDR") == 0);
     CHECK(h->hostVersion != nullptr && h->hostVersion[0] != '\0');

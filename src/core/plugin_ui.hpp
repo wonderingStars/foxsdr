@@ -554,6 +554,27 @@ public:
     // Per-frame. Refreshes tracks, paths and panel rows from the plugins.
     void poll();
 
+    // --- Notices (CASCADE_CAP_NOTICES, 0.99.118; plugin_abi.h "Notices") ---------
+    //
+    // The loaded modules that declare notices, each notice with what the module's own record says of it. NOTHING IS CREATED OR ATTACHED to ask: a module that is
+    // asleep or stopped is listed and asked like any other, through the narrow CascadeNoticeHost (its own settings, the time, the version - nothing else). Held
+    // from rebuild() until the next release, which is the lifetime of every other pointer into a module. The states are asked again after a rebuild, after an
+    // answer, and otherwise no more often than every kNoticeRefreshMs.
+    static constexpr std::int64_t kNoticeRefreshMs = 500;
+    const std::vector<HostNoticeModule>& noticeModules(std::int64_t nowMs);
+    // Moves whenever noticeModules() or noticeFiles() has changed.
+    std::uint64_t noticeRevision() const { return noticeRevision_; }
+    // Every loaded module of the last rebuild(), by file name, with notices or without; empty after a release. How a reader knows the modules a transfer
+    // brought are in place.
+    const std::vector<std::string>& noticeFiles() const { return noticeFiles_; }
+    // THE USER'S ANSWER, passed to the module: accept (the user ticked that notice's box) or withdraw. True when the module recorded it. Only ever called from a
+    // control the user pressed - nothing in the host answers a notice on its own.
+    bool answerNotice(const std::string& file, const std::string& id, bool accept);
+
+    // WHETHER THE WINDOW THAT HOSTS THE PLUGIN UI SHOWS NOTICES: sets CASCADE_CAP_NOTICES in the host table's knownCapabilities, for the tables already handed out
+    // and every later one. Off by default - a headless engine and a window with no notices leave a plugin showing its notice in its own page.
+    void setShowsNotices(bool shows);
+
     // The targets the map can draw: every one has a position. Everything that
     // draws, fits, follows, hit-tests, plots coverage or serialises a position
     // reads THIS, so a target without one cannot reach it.
@@ -751,6 +772,24 @@ private:
     std::vector<HostTrack> unplaced_;
     std::vector<HostPath> paths_;
     std::vector<HostPanel> panels_;
+
+    // THE NOTICES (0.99.118): what each loaded module declared and the table it is asked through - filled by rebuild(), emptied with the instances, so no
+    // pointer into a module outlives a release - and what the modules last said.
+    struct NoticeSource {
+        const CascadeNoticesApi* api = nullptr;
+        fault::Slot* slot = nullptr;
+        std::string key;   // the module file name
+        std::string name;  // the declared name: what its settings are kept under
+        std::vector<PluginNoticeSpec> specs;
+    };
+    std::vector<NoticeSource> noticeSources_;
+    std::vector<std::string> noticeFiles_;
+    std::vector<HostNoticeModule> noticeModules_;
+    std::uint64_t noticeRevision_ = 0;
+    bool noticesStale_ = true;
+    std::int64_t noticesAskedMs_ = 0;
+    bool showsNotices_ = false;
+    void askNotices();
 
     // GUARDED, because a plugin does not only call these from the GUI thread.
     // The ABI documents the host table for the GUI thread, but Satellites

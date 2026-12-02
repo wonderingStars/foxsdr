@@ -23,6 +23,7 @@ import { PresetKeyModel, PresetBar, PlateKeys } from "presets.slint";
 import { SettingKind, SettingField, PluginSettingsForm, GrantKeys, ReceiverControlCard, StaleGrant, StateChipModel, StateChips, RunKeys } from "forms.slint";
 import { LineTone, LogLine, LogView, PicturePane, DetailLine, TargetDetails } from "output.slint";
 import { FittedRowModel, FittedModules, ReachRowModel, ModulePage } from "fitted.slint";
+import { NoticeRowModel } from "notices.slint";
 import { InstrumentState, InstrumentFace } from "instruments.slint";
 import { MapTarget, LegendRow, MapPane } from "map.slint";
 import { StoreModel, StorePage, ExtendEvents } from "extend_bank.slint";
@@ -294,6 +295,7 @@ export struct ModuleModel {
     origin: string,
     notice: string,
     notice-err: bool,
+    notices: [NoticeRowModel],     // the "Notices" heading (0.99.118; notices.slint)
     file-path: string,
     abi-text: string,
     fitted-text: string,
@@ -744,7 +746,7 @@ export component PageBody inherits Rectangle {
             transmit-shown: root.page.module.transmit-shown; transmit-on: root.page.module.transmit-on; settings-note: root.page.module.settings-note; transmit-note: root.page.module.transmit-note;
             tx-state: root.page.module.tx-state; commands: root.page.module.commands; reach-lead: root.page.module.reach-lead; reach: root.page.module.reach; reach-note: root.page.module.reach-note;
             sentence: root.page.module.sentence; refused: root.page.module.refused; fault: root.page.module.fault; keep-shown: root.page.module.keep-shown; keep-running: root.page.module.keep-running;
-            orphan: root.page.module.orphan; integrity: root.page.module.integrity; origin: root.page.module.origin; notice: root.page.module.notice; notice-err: root.page.module.notice-err;
+            orphan: root.page.module.orphan; integrity: root.page.module.integrity; origin: root.page.module.origin; notice: root.page.module.notice; notice-err: root.page.module.notice-err; notices: root.page.module.notices;
             file-path: root.page.module.file-path; abi-text: root.page.module.abi-text; fitted-text: root.page.module.fitted-text; body: root.page.module.body;
             body-picked(k, i) => { ModuleBodyEvents.picked(k, i); } body-details(k, on) => { ModuleBodyEvents.details(k, on); }
             back-clicked => { root.module-back(root.index); } run-clicked => { root.module-run(root.index); } open-clicked => { root.module-open(root.index); } tune-toggled(v) => { root.module-grant(root.index, 1, v); }

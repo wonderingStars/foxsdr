@@ -785,6 +785,19 @@ int32_t presetGet(uint32_t index, CascadePreset* out) {
 }
 const CascadePresetApi kPreset = {static_cast<uint32_t>(sizeof(CascadePresetApi)), &presetCount, &presetGet};
 
+// ---- the notices (0.99.118) -------------------------------------------------------------------------------------------------------------
+int32_t noticeStateOf(const CascadeNoticeHost*, const char*, CascadeNoticeState* out) {
+    misbehave("notice");
+    out->state = CASCADE_NOTICE_UNANSWERED;
+    return CASCADE_API_OK;
+}
+int32_t noticeAnswerOf(const CascadeNoticeHost*, const char*, uint32_t) {
+    misbehave("notice");
+    return CASCADE_API_OK;
+}
+const CascadeNoticeSpec kNoticeSpec[1] = {{static_cast<uint32_t>(sizeof(CascadeNoticeSpec)), "hostile", "Hostile notice", "Words.", "Tick"}};
+const CascadeNoticesApi kNoticesTable = {static_cast<uint32_t>(sizeof(CascadeNoticesApi)), 1u, kNoticeSpec, &noticeStateOf, &noticeAnswerOf};
+
 // ---- the descriptor ---------------------------------------------------------------------------------------------------------------------
 CascadeCapabilityEntry kCapabilities[] = {
     {CASCADE_CAP_DECODER, static_cast<uint32_t>(sizeof(CascadeDecoderApi)), &kDecoder},
@@ -797,12 +810,13 @@ CascadeCapabilityEntry kCapabilities[] = {
     {CASCADE_CAP_TRACK_INFO, static_cast<uint32_t>(sizeof(CascadeTrackInfoApi)), &kInfo},
     {CASCADE_CAP_HOST_CLIENT, static_cast<uint32_t>(sizeof(CascadeHostClientApi)), &kHostClient},
     {CASCADE_CAP_PRESET, static_cast<uint32_t>(sizeof(CascadePresetApi)), &kPreset},
+    {CASCADE_CAP_NOTICES, static_cast<uint32_t>(sizeof(CascadeNoticesApi)), &kNoticesTable},
 };
 constexpr std::size_t kCapabilityCount = sizeof(kCapabilities) / sizeof(kCapabilities[0]);
 
 constexpr std::uint32_t kAllCaps = CASCADE_CAP_DECODER | CASCADE_CAP_IMAGE_DECODER | CASCADE_CAP_IMAGE_INPUT | CASCADE_CAP_TRACK_SOURCE |
                                    CASCADE_CAP_PANEL | CASCADE_CAP_INSTRUMENT | CASCADE_CAP_BASEMAP | CASCADE_CAP_TRACK_INFO |
-                                   CASCADE_CAP_HOST_CLIENT | CASCADE_CAP_PRESET;
+                                   CASCADE_CAP_HOST_CLIENT | CASCADE_CAP_PRESET | CASCADE_CAP_NOTICES;
 
 // NOT const: the declared NAME is made from the module's own file name the first time the host asks (so a test that copies this one module
 // under several names gets several plugins the host does not take for old copies of one another), and the corrupt descriptors below are

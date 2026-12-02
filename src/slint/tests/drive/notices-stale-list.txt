@@ -1,0 +1,24 @@
+#! frames=1200 size=1500x1100 bank=1 config=notices-profile.json FOXSDR_STORE_FIXTURES={notices-store}
+# notices-stale-list (lane E33, "the newest version on a press"): a press of GET first asks for the catalogue again. When that read FAILS (the address now names a catalogue
+# that is not there: HTTP 404) nothing is fetched; one sheet says so, with how old the list in hand is, and the person chooses: "Stop" fetches nothing, "Go on with this list"
+# fits what the list in hand names. Settings Form Fixture has no notice of any kind, so no notices sheet follows.
+10 state running == 1
++1 click "Plugin store"
++60 state plugins.folder == "-"
++5 type "Catalogue" "https://fixtures.invalid/v9/index.json"
++1 key enter
++10 click "GET"#3
++60 state notices.open == 1
+state notices.step == 1
+state notices.sheet == "-"
+state plugins.folder == "-"
+shot "notices-stale-list-1-sheet.png"
++1 click "Stop"
++20 state notices.open == 0
+state plugins.folder == "-"
++5 click "GET"#3
++60 state notices.open == 1
++1 click "Go on with this list"
++100 state plugins.folder contains "plain-fixture-1.0.0"
+state notices.open == 0
+shot "notices-stale-list-2-fitted.png"

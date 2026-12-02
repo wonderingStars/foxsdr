@@ -38,6 +38,38 @@ set_target_properties(settings_ui_fixture PROPERTIES
     PREFIX ""
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_plugins/$<CONFIG>"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_plugins/$<CONFIG>")
+# THE NOTICES FIXTURE (CASCADE_CAP_NOTICES, 0.99.118): one source, several builds - the declared name, the version and the words of the waiting notice - for
+# test_engine_api_notices and the new window's notices drives. Beside it the settings fixture built against the 0.99.117 header
+# (tests/fixtures/abi_0_99_117/plugin_abi.h, `git show v0.99.117:src/core/plugin_abi.h`): the older plugin that must load as it always did.
+function(cascade_notices_fixture target name version words)
+    add_library(${target} MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/notices_plugin.cpp")
+    target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+    target_compile_definitions(${target} PRIVATE NOTICES_FIXTURE_NAME="${name}" NOTICES_FIXTURE_VERSION="${version}" NOTICES_FIXTURE_WORDS="${words}")
+    set_target_properties(${target} PROPERTIES
+        PREFIX ""
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_notices/$<CONFIG>"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_notices/$<CONFIG>")
+endfunction()
+cascade_notices_fixture(notices_fixture_v1 "Notice Fixture" "1.0.0" "ZZNOTICE first words.")
+cascade_notices_fixture(notices_fixture_v11 "Notice Fixture" "1.1.0" "ZZNOTICE first words.")
+cascade_notices_fixture(notices_fixture_v2 "Notice Fixture" "2.0.0" "ZZNOTICE second words, changed.")
+cascade_notices_fixture(notices_fixture_two "Notice Fixture Two" "1.0.0" "ZZNOTICE the second plugin.")
+cascade_notices_fixture(notices_fixture_two_v11 "Notice Fixture Two" "1.1.0" "ZZNOTICE the second plugin.")
+add_library(settings_ui_fixture_0117 MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/settings_ui_plugin.cpp")
+target_include_directories(settings_ui_fixture_0117 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/abi_0_99_117")
+set_target_properties(settings_ui_fixture_0117 PROPERTIES
+    PREFIX ""
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_notices/$<CONFIG>"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_notices/$<CONFIG>")
+
+# The catalogues of the notices drive scripts, made from those modules: two versions of a fixture plugin store, served to a bounded run as https://fixtures.invalid/.
+add_custom_target(notices_store ALL
+    COMMAND ${CMAKE_COMMAND} -DOUT=${CMAKE_CURRENT_BINARY_DIR}/notices_store -DV1=$<TARGET_FILE:notices_fixture_v1> -DV2=$<TARGET_FILE:notices_fixture_v2>
+            -DTWO=$<TARGET_FILE:notices_fixture_two> -DPLAIN=$<TARGET_FILE:settings_ui_fixture>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/make_notices_store.cmake
+    DEPENDS notices_fixture_v1 notices_fixture_v2 notices_fixture_two settings_ui_fixture ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/make_notices_store.cmake
+    COMMENT "notices_store: the fixture plugin store for the notices drive scripts")
+
 # A FITTED MODULE for the new window's drive scripts (window gaps 3): the settings fixture copied under the file name of a catalogued plugin
 # (aprs-decoder-1.0.3) beside an installed.json naming it, in a folder of its own, so a script that says pluginsdir=fixture fits it and the user's real
 # plugins folder is never read. Nothing is built from the plugins repository and nothing is fetched.
@@ -812,6 +844,9 @@ foreach(src ${CASCADE_TESTS})
         # some forty engines built one after another, with real network waits: about a minute alone, past 120 s beside other builds (2026-11-30)
         set_tests_properties(${name} PROPERTIES TIMEOUT 300)
     endif()
+    if(name STREQUAL "test_engine_api_notices" OR name STREQUAL "test_engine_api_store_latest")
+        set_tests_properties(${name} PROPERTIES TIMEOUT 300)   # a dozen engines, real modules, store runs
+    endif()
     # Every MCP tool with every argument shape, in every transmit state, at the server's own rate of calls (lane E20, mcp_tx_sweep.hpp): paced, so long.
     if(name STREQUAL "test_engine_api_mcp_tx" OR name STREQUAL "test_engine_api_txplugin")
         set_tests_properties(${name} PROPERTIES TIMEOUT 300)
@@ -1101,6 +1136,27 @@ if(TARGET test_engine_api_patch_follow)
     target_compile_definitions(test_engine_api_patch_follow PRIVATE
         FIXTURE_PATCH_FOLLOW_OLD="$<TARGET_FILE:patch_follow_fixture_old>"
         FIXTURE_PATCH_FOLLOW_NEW="$<TARGET_FILE:patch_follow_fixture_new>")
+endif()
+if(TARGET test_engine_api_notices)
+    add_dependencies(test_engine_api_notices notices_fixture_v1 notices_fixture_v11 notices_fixture_v2 notices_fixture_two settings_ui_fixture settings_ui_fixture_0117)
+    target_compile_definitions(test_engine_api_notices PRIVATE
+        FIXTURE_NOTICES_V1="$<TARGET_FILE:notices_fixture_v1>"
+        FIXTURE_NOTICES_V11="$<TARGET_FILE:notices_fixture_v11>"
+        FIXTURE_NOTICES_V2="$<TARGET_FILE:notices_fixture_v2>"
+        FIXTURE_NOTICES_TWO="$<TARGET_FILE:notices_fixture_two>"
+        FIXTURE_PLAIN_NOW="$<TARGET_FILE:settings_ui_fixture>"
+        FIXTURE_PLAIN_0117="$<TARGET_FILE:settings_ui_fixture_0117>"
+        NOTICES_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
+endif()
+# THE NEWEST VERSION ON A PRESS (0.99.118, lane E33): the same fixture modules in the versions a catalogue moves through.
+if(TARGET test_engine_api_store_latest)
+    add_dependencies(test_engine_api_store_latest notices_fixture_v1 notices_fixture_v11 notices_fixture_v2 notices_fixture_two notices_fixture_two_v11)
+    target_compile_definitions(test_engine_api_store_latest PRIVATE
+        FIXTURE_NOTICES_V1="$<TARGET_FILE:notices_fixture_v1>"
+        FIXTURE_NOTICES_V11="$<TARGET_FILE:notices_fixture_v11>"
+        FIXTURE_NOTICES_V2="$<TARGET_FILE:notices_fixture_v2>"
+        FIXTURE_NOTICES_TWO="$<TARGET_FILE:notices_fixture_two>"
+        FIXTURE_NOTICES_TWO_V11="$<TARGET_FILE:notices_fixture_two_v11>")
 endif()
 # THE GROUP-9 FIXTURE (window port group 9, API 0.3 section 8.8): a third real module that is NOT a
 # decoder - an in-chain audio processor with two command keys and a descriptor of its own (a version,

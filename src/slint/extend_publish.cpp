@@ -192,7 +192,10 @@ void ExtendPublisher::say(const std::string& line) const { std::fprintf(stderr, 
 std::uint64_t ExtendPublisher::send(const Command& c) {
     forceRead_ = true;
     if (!c.valid) { return 0u; }
-    if (bounded_) {
+    const std::uint32_t op = c.q.c.op;
+    const bool storeOp = op == FOXAPI_OP_STORE_FETCH || op == FOXAPI_OP_STORE_INSTALL || op == FOXAPP_OP_STORE_UPDATE || op == FOXAPP_OP_STORE_ADD_ALL ||
+                         op == FOXAPI_OP_STORE_CANCEL;
+    if (bounded_ && !(fixtureStore_ && storeOp)) {
         ++withheld_;
         if (pending_->withheldLogged.insert(c.q.c.op).second) {
             cc::diagLogf("extend: bounded run - op 0x%04x not sent", static_cast<unsigned>(c.q.c.op));
@@ -224,11 +227,50 @@ void ExtendPublisher::applyLocal(const Effect& e) {
     }
 }
 
+foxsdr::slintnotices::ListState ExtendPublisher::listState() {
+    foxsdr::slintnotices::ListState s;
+    s.readSeq = railSeq_;
+    s.planSeq = last_.store.read_seq;
+    if (haveStore_ && s.planSeq != s.readSeq) { storeForce_ = true; }   // the rows the sheet is built from are older than the read: read the page again
+    s.transfer = railTransfer_;
+    s.failed = railFailed_;
+    s.error = railError_;
+    s.readTime = railTime_;
+    return s;
+}
+
+bool ExtendPublisher::askForCatalogue() {
+    Command c;
+    c.q.c = cc::cmd::make(FOXAPI_OP_STORE_FETCH);
+    c.grant = foxsdr::slintsignal::grantFor(c.q.c.op);
+    c.valid = true;
+    return send(c) != 0u;
+}
+
+bool ExtendPublisher::heldForNotices(const Effect& e) {
+    if (notices_ == nullptr || e.commands.size() != 1 || e.local != Local::None) { return false; }
+    const Command& c = e.commands.front();
+    const std::string text = cc::cmd::textOf(c.q.c, c.q.longText);
+    const auto press = foxsdr::slintnotices::pressOf(c.q.c, text);
+    if (!press.has_value()) { return false; }
+    // THE NEWEST VERSION ON A PRESS: the press asks for the catalogue again first (a bounded run that sends no store op keeps the old, immediate behaviour). The press itself
+    // is sent as it was drawn, or - when the person chose to go on with a list that could not be read again - with num[0] = 1, "the list in hand".
+    const bool askFirst = !bounded_ || fixtureStore_;
+    notices_->holdPress(*press, [this, c](bool listInHand) {
+        Command sendIt = c;
+        if (listInHand) { sendIt.q.c.num[0] = 1.0; }
+        (void)send(sendIt);
+    }, askFirst);
+    return true;
+}
+
 // What the window does with an Effect: the commands in order (an ask kept against the ticket of each), then the draft it carries; and a password does not outlive the send.
 void ExtendPublisher::exec(Effect e, const char* what) {
     (void)what;
     forceRead_ = true;
     if (e.empty()) { return; }
+    // A PRESS THAT FETCHES MODULES goes to the notices host, which sends it at once or after Continue on its sheet (0.99.118).
+    if (heldForNotices(e)) { return; }
     for (const Command& c : e.commands) {
         const std::uint64_t ticket = send(c);
         if (ticket != 0u && e.ask.kind == AskKind::ServerConfig) {
@@ -614,6 +656,10 @@ static std::string storeSig(const StoreModel& m, int pictureIndex, std::uint64_t
     g.module_file = ss(p.module_file);
     g.notice = ss(p.notice_shown ? p.notice : std::string());
     g.notice_ticked = p.notice_tick;
+    if (notices_ != nullptr && p.shown) {
+        std::string unused;
+        g.notices = notices_->headingModelForKey(p.id, unused);   // (no rows while the plugin is not fitted: the amber box above is its notice then)
+    }
     o.plugin = std::move(g);
     return o;
 }
@@ -676,6 +722,11 @@ void ExtendPublisher::publish(const FoxReceiverState& state) {
 
     const ReadOptions options = buildOptions(state, readStore);
     ExtendModels m = readExtend(table_, state, options);
+    railSeq_ = m.store.read_seq;
+    railTransfer_ = m.store.press_transfer_kind;
+    railFailed_ = m.store.refresh_failed;
+    railError_ = m.store.source_error;
+    railTime_ = m.store.read_time;
     last_.web = m.web;
     last_.cat = m.cat;
     last_.chips = m.chips;
@@ -755,7 +806,8 @@ void ExtendPublisher::publish(const FoxReceiverState& state) {
             storeForce_ = true;
         }
         // hand the page its model, when its content moved
-        const std::string sig = storeSig(last_.store, pictureIndex_, pictures_->revision);
+        std::string sig = storeSig(last_.store, pictureIndex_, pictures_->revision);
+        if (notices_ != nullptr && last_.store.plugin.shown) { (void)notices_->headingModelForKey(last_.store.plugin.id, sig); }
         if (!lastSet_->haveStoreSet || sig != lastSet_->storeSig) {
             lastSet_->haveStoreSet = true;
             lastSet_->storeSig = sig;

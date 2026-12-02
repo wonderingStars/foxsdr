@@ -691,7 +691,7 @@ public:
             case FOXAPI_EXT_PLUGIN_UI: {
                 if (args->structSize < sizeof(cascade::core::PluginUiAttach)) { return FOXAPI_BAD_ARGUMENT; }
                 const auto* attach = static_cast<const cascade::core::PluginUiAttach*>(args);
-                std::unique_ptr<cascade::core::PluginUiPort> port = attachPluginUiPort(engine_, attach->steps);
+                std::unique_ptr<cascade::core::PluginUiPort> port = attachPluginUiPort(engine_, attach->steps, attach->showsNotices);
                 if (port == nullptr) { return FOXAPI_BUSY; }
                 *out = port.release();
                 return FOXAPI_OK;

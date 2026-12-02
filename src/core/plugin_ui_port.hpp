@@ -36,6 +36,7 @@
 
 #include "core/host_image.hpp"
 #include "core/plugin_abi.h"
+#include "core/plugin_notices.hpp"
 #include "core/plugin_ui_data.hpp"
 #include "foxsdr_api.h"
 
@@ -175,6 +176,12 @@ public:
     // (the page asks again). `source` is the window's GL-class basemap client: this is called on the interface's thread, and the tripwire
     // counts a call from any other.
     virtual void serveTiles(bool clearFirst, bool serve, std::size_t maxTiles, const WebTileSource& source) = 0;
+
+    // --- the plugins' notices (CASCADE_CAP_NOTICES, 0.99.118; core/plugin_notices.hpp) ---
+    // They cross here and nowhere else: this port is a LOCAL session's, so a remote one can neither see nor answer a notice. The feed is held by the port and
+    // good until the next call; its revision moves when it changes. answerNotice passes the user's own press to the module and says whether it was recorded.
+    virtual const PluginNoticeFeed& noticeFeed() = 0;
+    virtual bool answerNotice(const std::string& file, const std::string& id, bool accept) = 0;
     // THE INTERFACE'S OWN RELEASE of everything borrowed from the modules: the same directive the engine posts before it unmaps, applied now
     // on this thread - the `before` step (fold the map pages), the plugin UI emptied (every instance destroyed), the `after` step (detach the
     // basemap and the track-info client, GL current). The window calls it before it hands the engine its shutdown release; the engine's
@@ -190,6 +197,8 @@ public:
 // attached). The engine answers FOXAPI_BUSY while another port is attached.
 struct PluginUiAttach : FoxLocalExtensionArgs {
     PluginUiPort::Steps steps;
+    // The window shows plugins' notices (it draws noticeFeed() and passes answers back): only then are plugins told the host does (plugin_abi.h "Notices").
+    bool showsNotices = false;
 };
 
 // A port that does nothing and holds nothing: what a window holds when the engine cannot serve the extension (an engine without

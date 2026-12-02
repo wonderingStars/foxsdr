@@ -75,6 +75,8 @@
 #include "engine/process_boot.hpp"
 #include "engine/window_service_options.hpp"
 #include "extend_publish.hpp"
+#include "notices_publish.hpp"   // plugins' notices: the sheet at Install / Update and the Notices headings
+#include "core/store_fixtures.hpp"   // a bounded run's plugin store served from a folder
 #include "first_sound_host.hpp"
 #include "host_duties.hpp"
 #include "host_logic.hpp"
@@ -315,6 +317,13 @@ int main(int argc, char** argv) {
     // THE PLUGIN KIT'S PORT, attached on this thread after the restore and BEFORE the start (src/main.cpp: the engine replays its current
     // directive to a late attach, and a control thread already running would race it). Without the extension the kit stands on a null port
     // and the window has no plugin windows, as the ImGui window has none then.
+    // A DRIVE SCRIPT'S PLUGIN STORE (core/store_fixtures.hpp), a bounded run only: FOXSDR_STORE_FIXTURES=<folder> serves https://fixtures.invalid/ from the folder
+    // and fails every other address, before the engine starts and can ask for anything. A real session never reads the variable.
+    bool fixtureStore = false;
+    if (const char* e = std::getenv("FOXSDR_STORE_FIXTURES"); e != nullptr && e[0] != '\0' && bounded.bounded()) {
+        fixtureStore = cascade::core::serveStoreFixtures(e);
+        std::fprintf(stderr, "foxsdr-slint: the plugin store %s\n", fixtureStore ? "is served from a fixture folder; every other address fails" : "fixture folder is not there");
+    }
     foxsdr::slintkit::PluginKit kit({api, handle, session, configPath});
     const bool kitAttached = kit.attach();
     if (!kitAttached) { std::fprintf(stderr, "foxsdr-slint: no plugin UI extension - no plugin windows in this session\n"); }
@@ -805,6 +814,16 @@ int main(int argc, char** argv) {
     // FOXSDR_SLINT_STORE_PAGE=<catalogue id> opens the page on that plugin once the catalogue lists it (the page only: nothing is asked of the network).
     foxsdr::slintextend::ExtendPublisher extendBank(*ui, kit, publisher, api, session, bounded.bounded());
     extendBank.wire();
+    // PLUGINS' NOTICES (docs/PLUGIN-API.md "Notices"): one sheet when Install or Update is pressed, a "Notices" heading on each plugin's page, and the search
+    // box's rows. The store's presses and a retired module's UPDATE go past it; it reads and answers through the kit's local port.
+    foxsdr::slintnotices::NoticesPublisher notices(*ui, kit);
+    notices.wire();
+    notices.setPlanSource([&extendBank] { return extendBank.noticePlan(); });
+    // THE NEWEST VERSION ON A PRESS: a press asks for the catalogue again first, and its sheet is built from what that read made.
+    notices.setListSource([&extendBank] { return extendBank.listState(); }, [&extendBank] { return extendBank.askForCatalogue(); });
+    extendBank.setNotices(&notices);
+    publisher.setNotices(&notices);
+    if (fixtureStore) { extendBank.allowFixtureStore(); }
     if (storePageEnv != nullptr && storePageEnv[0] != '\0') { extendBank.openStorePageForCapture(storePageEnv); }
     if (const char* e = std::getenv("FOXSDR_SLINT_STORE_LOCAL"); e != nullptr && e[0] != '\0') { extendBank.useLocalCatalogueForCapture(e); }
     // FOXSDR_SLINT_EXTEND_PROBE=<file>;<file>... also runs each file through the store's picture decode (the worker, its words and the strip's mapping)
@@ -2787,6 +2806,17 @@ int main(int argc, char** argv) {
         for (int m = 0; m < 8; ++m) { add("MODE", std::string("Mode ") + modeName(demodOfIndex(m)), "demodulation", [=] { setMode(demodOfIndex(m)); }); }
         for (const auto& bm : lists.bookmarks) { const auto id = bm.id; add("BOOKMARK", bm.name, fmtMHz(bm.hz), [=] { FoxCommand c = op(FOXAPI_OP_BOOKMARK_TUNE); c.ival[0] = static_cast<int64_t>(id); submit(c); }); }
         for (const auto& pl : lists.pluginNames) { add("PLUGIN", pl, "fitted module", [=, &bankIndex] { bankIndex = 1; ui->set_bank_index(1); }); }
+        // PLUGINS' NOTICES (0.99.118): each one is found by the word "notice" and by its title, and opens its plugin's page, where the Notices heading is. Only
+        // for typed text: the box's first list is not the place for them.
+        if (!q.empty()) {
+            for (const foxsdr::slintnotices::SearchRow& r : notices.searchRows()) {
+                add("NOTICE", r.title, r.detail, [&publisher, &bankIndex, &ui, file = r.file] {
+                    bankIndex = 1;
+                    ui->set_bank_index(1);
+                    (void)publisher.openModulePage(file);
+                });
+            }
+        }
         const char* settings[] = {"Display", "Key bindings", "Updates", "Language", "Diagnostics", "Usage reporting", "Serial ports"};
         // the contract's logical rows of bank 4, in the order of `settings`: Display 0, Key bindings 5, Updates 3, Language 1, Diagnostics 6, Usage reporting 7, Serial ports 4
         static const int kRowOf[7] = {0, 5, 3, 1, 6, 7, 4};
@@ -3878,6 +3908,7 @@ int main(int argc, char** argv) {
         // THE PLUGIN KIT'S DUTIES (plugin_kit.hpp): the directive, the poll, the pictures, the lists when they moved, the front end's facts,
         // the browser's tiles, the track-info lines, the plugin-use table, the events and the tickets - then its pages (kit_publish.cpp).
         kit.tick(state, listMoved, face == Face::Nixie ? "nixie" : face == Face::Drum ? "neon" : "plain");
+        notices.tick(static_cast<std::int64_t>(nowMs()));   // after the kit's directive: the modules a transfer brought are in place
         extendBank.publish(state);   // before the kit's pages: the store page of kind 9 is built from the model this hands over
         for (const FoxCommandResult& r2 : kit.takeUnclaimedResults()) { refusalPopup.onAnswer(r2); patchBank.onAnswer(r2); transmitBank.onAnswer(r2); deckOnAnswer(r2); if (laneLp) { laneLp->onAnswer(r2); } if (laneMp) { laneMp->onAnswer(r2); } if (laneS1p) { laneS1p->onAnswer(r2); } if (laneS2p) { laneS2p->onAnswer(r2); } if (s4p) { s4p->onAnswer(r2); } if (s5p) { s5p->onAnswer(r2); } if (laneS3p) { laneS3p->onAnswer(r2); } }   // an answer the kit's own poll took first: the draft waits for it
         patchBank.publish(state);    // before the kit's pages too: the Patch presets page of kind 10 is built from the model this hands over
@@ -4304,6 +4335,14 @@ int main(int argc, char** argv) {
                 }
             }
             return "no Plugin store row in the DECODE bank";
+        }
+        if (name.rfind("notices.", 0) == 0) {   // the notices sheet and a page's Notices heading (0.99.118)
+            if (!notices.stateOf(name, out)) { return "notices.<open|step|sheet|heading.<file or catalogue key>>, not " + name; }
+            return std::string();
+        }
+        if (name == "plugins.folder") {   // what is in the run's plugin folder, by file name: how a script proves that Cancel installed nothing
+            out = cascade::core::pluginFolderFiles();
+            return std::string();
         }
         if (name.rfind("store.", 0) == 0) {   // window gaps 3: the store page's strip, facts and notice, a fitted module's body, the DECODE row's chip, the clean-up foot
             if (!extendBank.stateOf(name.substr(6), out)) { return "store.<pictureIndex|frames|reach|facts|notice|noticeTick|keyEnabled|whatItDoes|chip|chipLit|cleanupLabel|cleanupOpen|cleanupReport|module.<key>.<frames|index|details|whatItDoes|facts|catalogued>>, not " + name; }

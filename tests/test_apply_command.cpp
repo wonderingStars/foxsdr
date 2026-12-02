@@ -778,6 +778,9 @@ struct AppWindowTestAccess {
         wr(a, [&] {
             th::engine(a).catalog_.clear();
             th::engine(a).catalog_.push_back(e);
+            // (0.99.118: a press reads the catalogue first unless the list was read a moment ago - this one stands for a list just read)
+            th::engine(a).haveReadOk_ = true;
+            th::engine(a).lastReadOk_ = std::chrono::steady_clock::now();
         });
     }
     static bool addAllActive(AppWindow& a) { return rd(a, [&] { return th::engine(a).addAllRun_.active; }); }
