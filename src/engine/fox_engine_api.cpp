@@ -2851,8 +2851,11 @@ void ApiHostImpl::txPass() {
             const std::string err = tx.lastError();
             why = err.empty() ? std::string("the transmitter stopped on its own") : "the radio would not key: " + err;
         }
-        // (A key the sleep took, or one pressed into it, is not one a still-held PTT may resume.)
-        if (tx.sleeping() || why == cascade::core::Transmitter::sleepReason()) {
+        // (A key the sleep took, or one pressed into it, is not one a still-held PTT may resume.) NOR IS ONE THE TRANSMITTER ENDED BECAUSE THE MICROPHONE WENT SILENT OR THE
+        // RADIO REFUSED A POWER CHANGE (lane E44): the window sends TX_PTT 1 on every frame while the key is down, so a plain endKey let the next frame press it again and the
+        // carrier came back - cut hard, keyed, cut, for as long as the hand stayed down - at the old power. The PTT stays refused until that session lets go.
+        if (tx.sleeping() || why == cascade::core::Transmitter::sleepReason() || why == cascade::core::Transmitter::micStoppedReason() ||
+            why == cascade::core::Transmitter::powerRefusedReason()) {
             rules_.endKeyNeedingRelease(why, now);
         } else {
             rules_.endKey(why, now);

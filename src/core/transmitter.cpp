@@ -274,7 +274,7 @@ void Transmitter::setPowerDb(double db) {
     // power, which is what the page reads back, and start() has its own say at the next key-down.
     if (transmitting_.load(std::memory_order_relaxed)) {
         diagWarnf("tx: power refused while keyed - releasing the key");
-        cutCarrierLocked(cascade::i18n::tr("the radio refused the power setting, so the key was released"));
+        cutCarrierLocked(powerRefusedReason());
     }
 }
 
@@ -493,6 +493,10 @@ bool Transmitter::transmitting() const {
 }
 
 const char* Transmitter::sleepReason() { return cascade::i18n::tr("the PC went to sleep, so transmitting stopped"); }
+
+const char* Transmitter::micStoppedReason() { return cascade::i18n::tr("the microphone stopped, so the key was released"); }
+
+const char* Transmitter::powerRefusedReason() { return cascade::i18n::tr("the radio refused the power setting, so the key was released"); }
 
 void Transmitter::cutForSleep() {
     // THE FLAGS FIRST, then the lock: a key-down that is under way holds stateMutex_, so either it sees these and refuses, or it finishes and the cut below
@@ -1073,7 +1077,7 @@ void Transmitter::threadBody() {
                 } else if (now - micHeardAt >= kMicSilentWait.count()) {
                     {
                         std::lock_guard<std::mutex> elk(errorMutex_);
-                        autoUnkeyReason_ = cascade::i18n::tr("the microphone stopped, so the key was released");
+                        autoUnkeyReason_ = micStoppedReason();
                     }
                     diagWarnf("tx: no audio from the microphone in %lld ms - releasing the key", static_cast<long long>(now - micHeardAt));
                     break;

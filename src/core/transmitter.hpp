@@ -503,6 +503,10 @@ public:
     // Asleep, or a cut the control pass has not taken yet. Any thread.
     bool sleeping() const;
     static const char* sleepReason();   // translated
+    // The two other reasons the transmitter ends a carrier ITSELF (lane E44): a microphone that stopped delivering, and a power change the radio refused while keyed. The
+    // engine ends the key rules' hold for these, as for the sleep, with "the hand must let go first" - by these sentences (fox_engine_api.cpp, txPass).
+    static const char* micStoppedReason();    // translated
+    static const char* powerRefusedReason();  // translated
 
     // --- what happened -------------------------------------------------------
 

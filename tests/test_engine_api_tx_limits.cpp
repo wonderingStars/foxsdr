@@ -269,6 +269,27 @@ void testRefusedPowerWhileKeyed() {
         CHECK(g_radio->samples.load() == sent);   // nothing more went out
         // ...and the power it shows is what the radio is on, not what was asked for
         CHECK(r.s->state().txPowerDb == -40.0);
+        // A HELD PTT DOES NOT KEY AGAIN (lane E44, review core-2 finding 3): the window sends TX_PTT 1 every frame while the key is down, and the carrier the transmitter
+        // ended itself must stay ended until the hand has let go - not come back a frame later at the old power.
+        if (k.op == FOXAPI_OP_TX_PTT) {
+            const int startsBefore = g_radio->starts.load();
+            g_radio->refuseGain = false;
+            for (int i = 0; i < 10; ++i) {
+                (void)r.run(cmd(FOXAPI_OP_TX_PTT, 0, 1));
+                r.pass(2);
+            }
+            if (r.keyed() || g_radio->starts.load() != startsBefore) { std::printf("    FAIL a held PTT keyed again after the radio refused the power change\n"); }
+            CHECK(!r.keyed());
+            CHECK_EQ(g_radio->starts.load(), startsBefore);
+            // let go and press again: keyed
+            (void)r.run(cmd(FOXAPI_OP_TX_PTT, 0, 0));
+            r.pass(2);
+            CHECK_EQ(r.run(cmd(FOXAPI_OP_TX_PTT, 0, 1)).status(), FOXAPI_OK);
+            r.pass(3);
+            CHECK(r.keyed());
+            (void)r.run(cmd(FOXAPI_OP_TX_PTT, 0, 0));
+            continue;
+        }
     }
     // NOT KEYED, a refused power change is no transmission to end: nothing to unkey, and the next key works
     Rig r;
@@ -432,6 +453,7 @@ void testLostMicrophone() {
         const std::string why = r.tx.lastAutoUnkeyReason();
         if (why.find("microphone") == std::string::npos) { std::printf("    FAIL %s: the reason is \"%s\"\n", cascade::dsp::txModeName(mode), why.c_str()); }
         CHECK(why.find("the microphone stopped") != std::string::npos);
+        CHECK_EQ(why, std::string(cascade::core::Transmitter::micStoppedReason()));   // (the engine ends this one with the hand-must-let-go rule by this sentence)
         const unsigned long long sent = r.radio->samples.load();
         sleepMs(100);
         CHECK(r.radio->samples.load() == sent);
