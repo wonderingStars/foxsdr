@@ -1,4 +1,4 @@
-#! frames=520 size=2000x1000 plugins=stripfix-panel pluginsdir=fixture open=module:stripfix-panel-1.0.0-abi3-win-x64.dll,panel:StripPanel
+#! frames=520 size=2000x1000 plugins=stripfix-panel@1.0.0 pluginsdir=fixture open=module:stripfix-panel-1.0.0-abi3-win-x64.dll,panel:StripPanel
 # strip-key-on-page (lane E36): on a plugin's own PANEL page (not its module page) the strip's key is the only START there is. The plugin is stopped from its module page; its panel page's
 # strip says "Stopped" and offers START; the press is the person's (this script's) and the plugin runs again.
 120 state kit.plugins == 1

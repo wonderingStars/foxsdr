@@ -1,4 +1,4 @@
-#! frames=1100 view=patch size=1500x932 plugins=nomap-probe pluginsdir=journey config=tour-profile-no-update-check.json patchdoc=journey-nomap.patch FOXSDR_SLINT_PATCH_RUN=1
+#! frames=1100 view=patch size=1500x932 plugins=nomap-probe@1.0.0 pluginsdir=journey config=tour-profile-no-update-check.json patchdoc=journey-nomap.patch FOXSDR_SLINT_PATCH_RUN=1
 # open-journey-nomap (lane E34): a decoder with NO map output wired to a Map. The Map names it and says so, in one line, and offers no key (there is nothing for a key to cure); the
 # decoder node's own Open still opens the plugin's table page over the patch.
 30 state count.patchNodes == 5

@@ -1,4 +1,4 @@
-#! frames=420 bank=1 plugins=land-nopreset pluginsdir=land open=module:land-nopreset-1.0.0-abi3-win-x64.dll config=tour-profile-no-update-check.json size=1400x1500
+#! frames=420 bank=1 plugins=land-nopreset@1.0.0 pluginsdir=land open=module:land-nopreset-1.0.0-abi3-win-x64.dll config=tour-profile-no-update-check.json size=1400x1500
 # land-start-on-own-page (lane E35): START pressed ON the plugin's own module page leaves the person on that page (its START turns to STOP and its Keep running tick shows there);
 # only a press made somewhere else (the receiver, the Fitted modules list, the drawer) lands them on the plugin's page. The existing plugin-* scripts rely on this.
 120 state kit.plugins == 1

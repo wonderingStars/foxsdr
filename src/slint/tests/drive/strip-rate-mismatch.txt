@@ -1,4 +1,4 @@
-#! frames=520 size=1400x900 plugins=stripfix-rate pluginsdir=fixture open=module:stripfix-rate-1.0.0-abi3-win-x64.dll
+#! frames=520 size=1400x900 plugins=stripfix-rate@1.0.0 pluginsdir=fixture open=module:stripfix-rate-1.0.0-abi3-win-x64.dll
 # strip-rate-mismatch (lane E36): a RATE fixture needs an I/Q stream of exactly 3.2 MS/s and the receiver (the signal generator here) does not produce it. The program's own sentence
 # ("... needs raw I/Q at 3.2 MS/s or more; the radio's 2 MS/s is too low, so it is not being fed.", core/plugin_runner.cpp slowRadioSentence) is on the plugin's page, under the strip's own words for it. The
 # generator offers no sample rates, so the strip offers NO "Set the radio to 3.2 MS/s" key: a key the radio cannot take is never drawn (the key itself is proved in test_slint_host_strip).

@@ -1,4 +1,4 @@
-#! frames=300 bank=1 plugins=land-nopreset pluginsdir=land config=land-profile-always.json size=1400x1500
+#! frames=300 bank=1 plugins=land-nopreset@1.0.0 pluginsdir=land config=land-profile-always.json size=1400x1500
 # land-negative-restore (lane E35, decision 4): a plugin started by a saved session at launch (pluginRun ALWAYS in the settings, as a session saved with "keep running" ticked) writes
 # lines and runs, and the person is left on the receiver: nothing comes to the front, and no page is shown for it.
 120 state kit.plugins == 1

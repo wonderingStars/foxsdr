@@ -1,4 +1,4 @@
-#! frames=520 bank=1 plugins=land-map pluginsdir=land config=tour-profile-no-update-check.json size=1400x1500
+#! frames=520 bank=1 plugins=land-map@1.0.0 pluginsdir=land config=tour-profile-no-update-check.json size=1400x1500
 # land-strip-open-all (lane E35, decision 3): the strip of a plugin's last lines under its own page has "Open all", which opens the Decoder output page showing only that plugin
 # (it is already open here, beside the map, because the preset asked for it: the filter is set and it comes to the front); that page's "Show all" key gives every plugin's lines back.
 120 state kit.plugins == 1

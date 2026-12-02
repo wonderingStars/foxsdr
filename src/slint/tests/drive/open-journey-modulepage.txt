@@ -1,4 +1,4 @@
-#! frames=600 size=1400x1000 plugins=pager-probe pluginsdir=journey config=tour-profile-no-update-check.json open=module:pager-probe-1.0.0-abi3-win-x64.dll
+#! frames=600 size=1400x1000 plugins=pager-probe@1.0.0 pluginsdir=journey config=tour-profile-no-update-check.json open=module:pager-probe-1.0.0-abi3-win-x64.dll
 # open-journey-modulepage (lane E34): the module's own page (Fitted modules > a row) has the one Open key, which brings the plugin's table page to the front. Nothing is retuned.
 60 state kit.plugins == 1
 +30 state pages contains "Pager Probe"

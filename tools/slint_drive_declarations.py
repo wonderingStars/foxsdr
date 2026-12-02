@@ -68,13 +68,25 @@ def check_script(name, text, extra_texts):
             if m.group(1) in declared and declared[m.group(1)] != m.group(2):
                 bad.append(f"{name}: {m.group(1)} is declared at two versions")
             declared[m.group(1)] = m.group(2)
+    # `absent=<id>@<x.y.z>`: a module the script names on purpose and does NOT fit (a patch document that holds a decoder whose plugin file an update removed: the
+    # test is that the window says which plugin it needs). Named, so that the rule that every named module is declared still holds; not fitted, so it is not in `declared`.
+    absent = {}
+    for value in header_values(text, "absent"):
+        for entry in value.split(","):
+            m = DECLARATION.match(entry)
+            if not m:
+                bad.append(f'{name}: absent entry "{entry}" is not <id>@<x.y.z>')
+                continue
+            if m.group(1) in declared:
+                bad.append(f"{name}: {m.group(1)} is both declared and absent")
+            absent[m.group(1)] = m.group(2)
     steps = steps_only(text)
     # open=module:<file> sits in the header line, which steps_only drops: it is a module the script drives too
     named = [("the header", t) for t in header_values(text, "open")]
     named += [("a step", steps)] + [(what, t if what != "its restart script" else steps_only(t)) for what, t in extra_texts]
     for what, t in named:
         for mid, ver in sorted(set(MODULE_FILE.findall(t))):
-            if declared.get(mid) != ver:
+            if declared.get(mid) != ver and absent.get(mid) != ver:
                 bad.append(f"{name}: {what} names the module {mid} {ver}, which the header does not declare (plugins={mid}@{ver})")
     all_steps = steps + "\n" + "\n".join(steps_only(t) for what, t in extra_texts if what == "its restart script")
     for n in sorted(set(re.findall(r"\bstate\s+kit\.plugins\s*==\s*(\d+)", all_steps))):
@@ -118,6 +130,10 @@ def selftest():
         ("count", "#! plugins=a@1.0.0\n10 state kit.plugins == 43\n", [], 1),
         ("none declared", "10 state kit.plugins >= 1\n", [], 1),
         ("numbered setting", "#! plugins=a@1.0.0\n10 state fact.plugin.setting.26 contains x\n", [], 1),
+        ("absent on purpose", "#! absent=a@1.0.0\n", [("its patch document", '"a-1.0.0-abi3-win-x64.dll"')], 0),
+        ("absent at another version", "#! absent=a@1.0.0\n", [("its patch document", '"a-1.2.0-abi3-win-x64.dll"')], 1),
+        ("absent and declared", "#! plugins=a@1.0.0 absent=a@1.0.0\n", [], 1),
+        ("absent without a version", "#! absent=a\n", [], 1),
     ]
     failed = 0
     for label, text, extra, want in cases:

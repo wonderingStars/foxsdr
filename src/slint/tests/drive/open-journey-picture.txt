@@ -1,4 +1,4 @@
-#! frames=1100 view=patch size=1500x932 plugins=fax-probe pluginsdir=journey config=tour-profile-no-update-check.json patchdoc=journey-picture.patch FOXSDR_SLINT_PATCH_RUN=1
+#! frames=1100 view=patch size=1500x932 plugins=fax-probe@1.0.0 pluginsdir=journey config=tour-profile-no-update-check.json patchdoc=journey-picture.patch FOXSDR_SLINT_PATCH_RUN=1
 # open-journey-picture (lane E34): a PICTURE decoder. Its node shows its picture, and Open brings the plugin's own page (its recorder, with the picture and its memory) over the patch.
 30 state count.patchNodes == 4
 +1 state kit.plugins == 1

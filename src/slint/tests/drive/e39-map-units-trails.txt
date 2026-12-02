@@ -1,4 +1,4 @@
-#! frames=1000 bank=1 sections=2:1 plugins=adsb-decoder open=module:adsb-decoder-1.9.1-abi3-win-x64.dll iqfile=e39-fleet.wav centre=1090000000 mode=RAW bandwidth=2400000 size=1600x1300
+#! frames=1000 bank=1 sections=2:1 plugins=adsb-decoder@1.9.1 open=module:adsb-decoder-1.9.1-abi3-win-x64.dll iqfile=e39-fleet.wav centre=1090000000 mode=RAW bandwidth=2400000 size=1600x1300
 # e39-map-units-trails (lane E39, 0.99.118; a tester near a large airport): the map page on a GENERATED fleet (make_e39-fleet.py: ten aircraft, two parked) - the coverage ring and the range
 # rings follow SYSTEM > Display / the map's Units key (Imperial here), and the trail style has a third choice, Altitude ribbon (mapTrailStyle 2), that colours each aircraft's trail by the altitude it had there;
 # the parked aircraft have a marker and no trail, so a trail is drawn for every aircraft that has moved (state kit.paths).

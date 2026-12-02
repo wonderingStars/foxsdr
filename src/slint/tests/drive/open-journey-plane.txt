@@ -1,4 +1,4 @@
-#! frames=1100 view=patch size=1500x932 plugins=plane-probe pluginsdir=journey config=tour-profile-no-update-check.json patchdoc=journey-plane.patch FOXSDR_SLINT_PATCH_RUN=1
+#! frames=1100 view=patch size=1500x932 plugins=plane-probe@1.0.0 pluginsdir=journey config=tour-profile-no-update-check.json patchdoc=journey-plane.patch FOXSDR_SLINT_PATCH_RUN=1
 # open-journey-plane (lane E34): an AIRCRAFT decoder wired to a Map. It places an aircraft as soon as it is fed, so the Map counts it under the decoder's own name (not "1 aircraft")
 # and the decoder node's Open key brings the plugin's page over the patch (its only page is its map).
 30 state count.patchNodes == 3

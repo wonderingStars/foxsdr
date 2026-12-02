@@ -1,4 +1,4 @@
-#! frames=620 size=1400x900 plugins=stripfix-quiet pluginsdir=fixture open=module:stripfix-quiet-1.0.0-abi3-win-x64.dll
+#! frames=620 size=1400x900 plugins=stripfix-quiet@1.0.0 pluginsdir=fixture open=module:stripfix-quiet-1.0.0-abi3-win-x64.dll
 # strip-stopped (lane E36): the person stops a running plugin from its page; the strip says it is stopped in words (the module page's own START is in its header); pressed, the plugin is fed again.
 120 state kit.plugins == 1
 +1 click "START"

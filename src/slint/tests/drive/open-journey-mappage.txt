@@ -1,4 +1,4 @@
-#! frames=700 size=1400x1000 bank=1 plugins=pager-probe pluginsdir=journey config=tour-profile-no-update-check.json
+#! frames=700 size=1400x1000 bank=1 plugins=pager-probe@1.0.0 pluginsdir=journey config=tour-profile-no-update-check.json
 # open-journey-mappage (lane E34): a plugin's own map page in the main window, with no marker on it, says why in one line and has Open, which takes the person to the plugin's own table
 # page (not back to this map: the map is the page that is empty). Nothing is retuned.
 60 state kit.plugins == 1

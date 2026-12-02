@@ -1,4 +1,4 @@
-#! frames=1500 view=patch size=1500x932 plugins=pager-probe pluginsdir=journey config=tour-profile-no-update-check.json patchdoc=journey-pager.patch FOXSDR_SLINT_PATCH_RUN=1
+#! frames=1500 view=patch size=1500x932 plugins=pager-probe@1.0.0 pluginsdir=journey config=tour-profile-no-update-check.json patchdoc=journey-pager.patch FOXSDR_SLINT_PATCH_RUN=1
 # open-journey-pager (lane E34): the owner's journey of 1 Dec 2026, from a RUNNING patch with a decoder wired to a Map to the plugin's own switch, in TWO clicks each way.
 # THE PROGRAM BEFORE: the Map said "no targets", the decoder's side panel had no keys, and the switch sat on a tab ("Pager Probe settings") reached from the DECODE column - five clicks that
 # retuned the radio to the plugin's preset and stopped the patch (tests/drive: lane E34's report, section 2). A pager probe stands in for the pager plugin: it decodes lines all the time,

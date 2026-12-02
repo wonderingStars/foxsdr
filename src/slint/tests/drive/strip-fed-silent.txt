@@ -1,4 +1,4 @@
-#! frames=520 size=1400x900 plugins=stripfix-quiet pluginsdir=fixture open=module:stripfix-quiet-1.0.0-abi3-win-x64.dll
+#! frames=520 size=1400x900 plugins=stripfix-quiet@1.0.0 pluginsdir=fixture open=module:stripfix-quiet-1.0.0-abi3-win-x64.dll
 # strip-fed-silent (lane E36): the status strip at the top of a plugin's page, on the module page of a QUIET fixture decoder (it takes audio and says nothing):
 #   1 nothing is using it, so it is ASLEEP: the strip says so (a module's own page leaves START to its header: the strip says it in words only);
 #   2 START pressed: the plugin is fed and has decoded nothing - "Fed for ... Nothing decoded yet.", no key;

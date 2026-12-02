@@ -1,4 +1,4 @@
-#! frames=300 bank=1 plugins=land-nostart pluginsdir=land config=tour-profile-no-update-check.json size=1400x1500
+#! frames=300 bank=1 plugins=land-nostart@1.0.0 pluginsdir=land config=tour-profile-no-update-check.json size=1400x1500
 # land-show-nostart (lane E35): a plugin with NO START and NO preset (a panel and nothing else). Its way in is its SHOW key on the Fitted modules page; it lands on its own
 # panel. (A guard: this already worked before E35; E35 moved the landing into one shared function, and this keeps it so.)
 120 state kit.plugins == 1

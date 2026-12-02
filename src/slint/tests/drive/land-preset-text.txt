@@ -1,4 +1,4 @@
-#! frames=420 bank=1 plugins=land-text pluginsdir=land config=tour-profile-no-update-check.json size=1400x1500
+#! frames=420 bank=1 plugins=land-text@1.0.0 pluginsdir=land config=tour-profile-no-update-check.json size=1400x1500
 # land-preset-text (lane E35, faults H1): a text decoder (audio, no page of its own) with one preset. The person opens the Decoder drawer and presses the preset: the
 # receiver tunes (the press is theirs), and the person is LEFT ON the Decoder output page, filtered to this plugin, with its lines in it. Before E35 the page opened
 # behind the receiver and the person was left looking at the spectrum.

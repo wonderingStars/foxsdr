@@ -1,4 +1,4 @@
-#! frames=2100 size=1500x932 view=patch plugins=line-open-probe,pager-private-probe pluginsdir=fixture config=patch-table-profile.json patchdoc=patch-table.patch FOXSDR_SLINT_PATCH_RUN=1
+#! frames=2100 size=1500x932 view=patch plugins=line-open-probe@1.0.0,pager-private-probe@1.0.0 pluginsdir=fixture config=patch-table-profile.json patchdoc=patch-table.patch FOXSDR_SLINT_PATCH_RUN=1
 # patch-table (lane E32, docs/feature-records/patch-table.md): the Table part on the PATCH page, driven in the real window with the tree's own fixture decoders (tests/fixtures/pager_probe_plugin.cpp, built twice: an open one,
 # whose every third line is long enough to wrap, and a private one - CASCADE_FLAG_PRIVATE_DATA, as the pager plugins have it - that writes POCSAG-form pages). The seeded patch is a signal-generator radio, a Channel, a Demod and the two decoders;
 # no Table is seeded: it is placed with its part key, wired with real pointer drags (the two ports carry accessible names), started with the patch's own START, and read back from what its face was given (state patchface.t<k>.<what>).
