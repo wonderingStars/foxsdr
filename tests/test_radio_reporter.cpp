@@ -912,6 +912,9 @@ int main(int argc, char** argv) {
             r.advance(1);
             r.rep.event(rec);
         }
+        // THE FILE WORK IS ONE WRITER THREAD'S since lane E27 (fix/file-work-off-control-thread): event() admits the row and the thread writes it, so the files are read
+        // once it has caught up (REPORT-E27's merge note: a test that reads the queue files straight after a report must wait first).
+        CHECK(r.rep.waitDiskIdleForTest(30000));
         CHECK(filesIn(r.rep.dir(), "journal-").size() >= 2);   // rotated
         std::uintmax_t total = 0;
         for (const fs::path& f : filesIn(r.rep.dir(), "journal-")) { total += fs::file_size(f); }
