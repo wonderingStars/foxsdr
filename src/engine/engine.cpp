@@ -6767,6 +6767,16 @@ void Engine::noteOutsideTune(std::uint32_t radio, double hz, const std::string& 
     assistantTune_.who = who;
 }
 
+void Engine::noteOutsideScanEnd(const std::string& who) {
+    const std::uint32_t radio = static_cast<std::uint32_t>(scannerSlot_) + 1u;
+    // (A tune of the person's since the scan started has taken the name away - applyCommand - and what the scan left is then not named: it may be where they tuned.)
+    if (!assistantTune_.valid || !receiverLive(radio)) { return; }
+    const SlotScope scanned(this, scannerSlot_);
+    const std::optional<double> waiting = rx().retuneCoalescer_.pendingHz();
+    const double centre = waiting ? *waiting : rx().pipeline_.activeSource().centerFrequencyHz();
+    noteOutsideTune(radio, centre + rx().pipeline_.vfoOffsetHz(), who);
+}
+
 void Engine::noteOutsideCommand(const FoxCommand& c, std::uint32_t radio, const std::string& who) {
     if (!isTuningCommandOfLock(c) || !receiverLive(radio)) { return; }
     const SlotScope tuned(this, static_cast<std::size_t>(radio) - 1u);
@@ -6797,16 +6807,27 @@ void Engine::watchTransmitDial() {
     const SlotScope followed(this, slot);
     cascade::source::ConverterView& view = rx().pipeline_.receiveView();
     TxDial& d = txDial_;
+    // EVERY TUNE STILL ON THE RADIO'S LANE COUNTS AS ASKED (lane E44, converter_view.hpp noteAsking); with nothing on the lane no tune is on its way, and one the lane merged
+    // away (a newer tune replaced it while it waited) is never answered, so the record of what is on the lane is emptied before the look.
+    if (!rx().radioOps_.busy()) { view.forgetLane(); }
     const cascade::source::ConverterView::CentreLook look = view.lookAtCentre();   // ONE look: everything below goes by it
     const bool onAsked = look.onAsked;
     double wentFromHz = 0.0;
     const bool strayed = view.takeStray(wentFromHz) || !onAsked;
     const double dial = std::max(0.0, look.airHz + rx().pipeline_.vfoOffsetHz());
     const bool first = !d.seen;
-    const bool newRadio = d.seen && (slot != d.slot || view.binds() != d.binds);
+    // THE FOLLOWED RADIO CHANGES WHEN THE TRANSMITTER OPENS OR CLOSES (lane E44). transmitRadioSlot() answers radio 1 while no board is installed and the Pluto's own radio
+    // once one is, so a board opened on a radio that is not radio 1 moves the followed slot on its own. That is the person pressing Open on THAT radio's transmit side, not
+    // a radio that arrived with no command: read as one it held the transmitter at radio 1's dial and told the board radio 1's frequency (0.99.117 followed the Pluto
+    // radio's own). The mirror is the same: closing the board hands the followed slot back to radio 1. Either way the transmitter takes the dial of the radio it now
+    // follows, with no hold. Only a change that comes WITH the board's installing or leaving counts; a radio that arrives or is replaced on its own is still held.
+    const bool sinkNow = transmitter_.haveSink();
+    const bool byTransmitter = d.seen && sinkNow != d.sinkOpen && slot != d.slot;
+    const bool newRadio = d.seen && !byTransmitter && (slot != d.slot || view.binds() != d.binds);
     d.seen = true;
     d.slot = slot;
     d.binds = view.binds();
+    d.sinkOpen = sinkNow;
     // THE RADIO THEY CHOSE is the one in place when its open is over. Opening one closes the old one first, and the built-in generator stands in until the new
     // one answers: nobody chose that, so while the open is pending the choice is kept and the stand-in is a move like any other. An open that is over and
     // brought nothing new (it failed) ends the choice.
@@ -6838,11 +6859,11 @@ void Engine::watchTransmitDial() {
     }
     if (!cascade::core::txProgramOpen(txProgramState())) {
         // Transmit closed: wherever the radio is counts, as after any outside tune - and a move nobody asked for is remembered, so the page can name it.
-        if (!first && !newRadio && strayed && std::fabs(dial - d.goodHz) >= kSameDialHz) { noteOutsideTune(static_cast<std::uint32_t>(slot + 1u), dial, "radio-server"); }
+        if (!first && !newRadio && !byTransmitter && strayed && std::fabs(dial - d.goodHz) >= kSameDialHz) { noteOutsideTune(static_cast<std::uint32_t>(slot + 1u), dial, "radio-server"); }
         releaseTransmitDial(dial, look);
         return;
     }
-    if (first || picked) {
+    if (first || picked || byTransmitter) {
         releaseTransmitDial(dial, look);
         return;
     }
@@ -6867,7 +6888,9 @@ void Engine::watchTransmitDial() {
         releaseTransmitDial(dial, look);
         return;
     }
-    if (d.commandPending && !rx().retuneCoalescer_.pendingHz() && !view.awaitingAnswer()) {
+    // ...AND NOT WHILE THE LANE STILL HOLDS A FREQUENCY CALL (lane E44): the person's tune is handed to the radio's lane and the radio has not answered it yet, so the
+    // judgement below would find the dial where it was and drop the tune as one that changed nothing. It is judged once the lane's call is over.
+    if (d.commandPending && !rx().retuneCoalescer_.pendingHz() && !view.awaitingAnswer() && !rx().radioOps_.holds("frequency")) {
         d.commandPending = false;
         if ((view.centreSets() != d.setsAtCommand && onAsked) || (d.commandHz >= 0.0 && std::fabs(dial - d.commandHz) < kSameDialHz)) { releaseTransmitDial(dial, look); }
     }
@@ -6896,7 +6919,11 @@ void Engine::transmitDialAfterCommand(const FoxCommand& c, std::uint32_t radio, 
     if (!applied) { return; }
     // (a step or a nudge is measured from where the radio went by itself, so it is no request for a frequency there)
     const bool relative = c.op == FOXAPI_OP_STEP_TUNE || c.op == FOXAPI_OP_SET_VFO_OFFSET || c.op == FOXAPP_OP_SET_VFO_OFFSET_FREE;
-    if (txDial_.held && !relative && isTuningCommandOfLock(c) && static_cast<std::size_t>(radio) == txDial_.slot + 1u) {
+    // THE PERSON'S OWN VFO KEYS TUNE THE RECEIVER TOO (lane E44, review tx-safety finding 3): swapping to or selecting the other VFO, and going back from a retune, set the
+    // centre as a tune does but are not in the lock's list (they are refused by their own lock checks), so a hold they should end stood: the receiver went to the VFO and the
+    // transmitter stayed on the old frequency.
+    const bool tunesTheCentre = isTuningCommandOfLock(c) || c.op == FOXAPP_OP_VFO_SWAP || c.op == FOXAPP_OP_VFO_SELECT || c.op == FOXAPP_OP_RETUNE_UNDO;
+    if (txDial_.held && !relative && tunesTheCentre && static_cast<std::size_t>(radio) == txDial_.slot + 1u) {
         txDial_.commandPending = true;
         txDial_.setsAtCommand = before.sets;
         txDial_.commandHz = (c.op == FOXAPI_OP_SET_FREQUENCY || c.op == FOXAPP_OP_VFO_TO_ABSOLUTE) ? c.num[0] : -1.0;

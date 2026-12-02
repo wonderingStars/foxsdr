@@ -274,7 +274,7 @@ void Transmitter::setPowerDb(double db) {
     // power, which is what the page reads back, and start() has its own say at the next key-down.
     if (transmitting_.load(std::memory_order_relaxed)) {
         diagWarnf("tx: power refused while keyed - releasing the key");
-        cutCarrierLocked(cascade::i18n::tr("the radio refused the power setting, so the key was released"));
+        cutCarrierLocked(powerRefusedReason());
     }
 }
 
@@ -295,6 +295,8 @@ double Transmitter::powerDb() const {
     return sink_ != nullptr ? sink_->gainDb() : 0.0;
 }
 
+void Transmitter::setRetuneRetryMsForTest(int ms) { retuneRetryMs_.store(ms); }
+
 Transmitter::Retune Transmitter::retuneHz(double hz) {
     std::lock_guard<std::mutex> lk(stateMutex_);
     if (sink_ == nullptr) { return Retune::Failed; }
@@ -309,8 +311,20 @@ Transmitter::Retune Transmitter::retuneHz(double hz) {
     // ALREADY THERE: nothing is written. This is the once-a-pass caller's guard against writing one number to a Pluto's socket a thousand times a second.
     // NOT AFTER A FAILED RETUNE: what a board is on after a write that failed is not known from what the driver remembers (a reply can be lost after the write
     // was taken), so the frequency is written again and only a success clears the failure.
+    // NOT THE SAME FREQUENCY AGAIN, STRAIGHT AFTER IT FAILED (lane E44, review core-2 finding 2). The engine says what is wanted once a pass; a radio that has stopped
+    // answering (a Pluto whose socket does not fail fast: every write can wait the driver's whole reply time on the control thread) would be written to on every pass until the
+    // person closed it, and closing is itself a command that waits for a pass. A different frequency is written at once; the same one again after kRetuneRetryMs. The failure
+    // stands meanwhile (retuneFailed_ is untouched, so no key is allowed, and the error is kept): only the write is skipped.
+    const auto now = std::chrono::steady_clock::now();
+    if (retuneFailed_ && std::fabs(hz - retuneFailedHz_) < kOnFrequencyHz && now - retuneFailedAt_ < std::max(std::chrono::milliseconds(retuneRetryMs_.load()), retuneFailedTook_ * 5)) {
+        setError(retuneError_.c_str());   // (the driver's own reason, as every failed write said it: a key refused meanwhile has put its own sentence over it)
+        return Retune::Failed;
+    }
     if (retuneFailed_ || !onFrequencyLocked(hz)) {
         if (!sink_->setCenterFrequencyHz(hz)) {
+            retuneFailedHz_ = hz;
+            retuneFailedAt_ = std::chrono::steady_clock::now();
+            retuneFailedTook_ = std::chrono::duration_cast<std::chrono::milliseconds>(retuneFailedAt_ - now);
             retuneFailed_ = true;
             offFrequencyStanding_ = true;
             retuneError_.assign(sink_->lastError());
@@ -493,6 +507,10 @@ bool Transmitter::transmitting() const {
 }
 
 const char* Transmitter::sleepReason() { return cascade::i18n::tr("the PC went to sleep, so transmitting stopped"); }
+
+const char* Transmitter::micStoppedReason() { return cascade::i18n::tr("the microphone stopped, so the key was released"); }
+
+const char* Transmitter::powerRefusedReason() { return cascade::i18n::tr("the radio refused the power setting, so the key was released"); }
 
 void Transmitter::cutForSleep() {
     // THE FLAGS FIRST, then the lock: a key-down that is under way holds stateMutex_, so either it sees these and refuses, or it finishes and the cut below
@@ -1073,7 +1091,7 @@ void Transmitter::threadBody() {
                 } else if (now - micHeardAt >= kMicSilentWait.count()) {
                     {
                         std::lock_guard<std::mutex> elk(errorMutex_);
-                        autoUnkeyReason_ = cascade::i18n::tr("the microphone stopped, so the key was released");
+                        autoUnkeyReason_ = micStoppedReason();
                     }
                     diagWarnf("tx: no audio from the microphone in %lld ms - releasing the key", static_cast<long long>(now - micHeardAt));
                     break;
