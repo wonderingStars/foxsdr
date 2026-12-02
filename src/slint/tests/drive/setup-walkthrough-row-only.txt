@@ -1,0 +1,15 @@
+#! frames=900 size=1400x1000 plugins=sid-monitor@0.1.1 pluginsdir=fixture open=module:sid-monitor-0.1.1-abi3-win-x64.dll config=setup-walkthrough-profile.json platform=windows
+# setup-walkthrough-row-only (docs/setup-walkthrough.md; lane O1's proof of the merge of the walkthrough with the plugin host, made a test by lane O2). A RUNNING module whose
+# page draws ONE plugin key and has ANOTHER command that only a row presses (the settings-follow fixture, copied under the SID monitor's file name so that it has a setup
+# guide: tests/CMakeLists.txt, wg3_plugins). The host's "Set up what it needs" key sits after the keys DRAWN, not after every command the module registered: counted over
+# all of them it is a key that does nothing on a module with a row-only command. Pressing the plugin's own key must not open the guide; the setup key must.
+150 state setup.modules == 1
++1 click "START"
++60 expect "Plate key" enabled equals "true"
++1 click "Plate key"
++10 state setup.open == "0"
++1 click "Set up what it needs"
++10 state setup.open == "1"
+state setup.plugin == "sid-monitor"
++3 click "Close guide"
++5 state setup.open == "0"

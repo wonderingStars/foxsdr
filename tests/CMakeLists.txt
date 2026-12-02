@@ -1033,6 +1033,15 @@ foreach(_fv IN ITEMS Old New)
         LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_follow/$<CONFIG>"
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_follow/$<CONFIG>")
 endforeach()
+# A MODULE WITH A ROW-ONLY COMMAND, FITTED INTO THE WINDOW (lane O2; src/slint/tests/drive/setup-walkthrough-row-only.txt): the settings-follow fixture (a plate key and a key
+# only a row presses) copied under the file name of the SID monitor, which has a setup guide, into the wg3 fixture folder. The setup key sits after the keys DRAWN,
+# and a registered command that is row-only is not drawn: the key's index must count the drawn ones. Windows only: the guide table holds the Windows rules only.
+if(WIN32)
+    add_custom_command(TARGET wg3_plugins POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:settings_follow_fixture_new>" "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins/sid-monitor-0.1.1-abi3-win-x64.dll"
+        COMMENT "wg3_plugins: the row-only fixture under the SID monitor's file name")
+    add_dependencies(wg3_plugins settings_follow_fixture_new)
+endif()
 if(TARGET test_engine_api_settings_follow)
     add_dependencies(test_engine_api_settings_follow settings_follow_fixture_old settings_follow_fixture_new)
     target_compile_definitions(test_engine_api_settings_follow PRIVATE
