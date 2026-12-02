@@ -1,4 +1,4 @@
-#! frames=800 bank=1 plugins=cw-decoder open=module:cw-decoder-1.1.0-abi3-win-x64.dll iqfile=cw-decoder.wav centre=14060000 mode=CW bandwidth=500 size=1600x1600
+#! frames=800 bank=1 plugins=cw-decoder@1.3.0 open=module:cw-decoder-1.3.0-abi3-win-x64.dll iqfile=cw-decoder.wav centre=14060000 mode=CW bandwidth=500 size=1600x1600
 # lanec-log-copy (docs/multi-radio-records/screen-c.md, row W16c): the Decoder output page's Copy key puts every decoded line on the clipboard (a bounded run keeps its own clipboard: state lanec.logcopy reads what would have been copied).
 # The fixture is the CW decoder's "CQ CQ DE FOXSDR" (fixture-cw-decoder).
 120 state kit.plugins == 1

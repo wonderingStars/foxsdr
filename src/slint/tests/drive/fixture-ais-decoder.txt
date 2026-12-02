@@ -1,4 +1,4 @@
-#! frames=600 bank=1 plugins=ais-decoder open=module:ais-decoder-1.0.2-abi3-win-x64.dll iqfile=ais-decoder.wav centre=162000000 mode=RAW bandwidth=192000 size=1600x1600
+#! frames=600 bank=1 plugins=ais-decoder@1.2.0 open=module:ais-decoder-1.2.0-abi3-win-x64.dll iqfile=ais-decoder.wav centre=162000000 mode=RAW bandwidth=192000 size=1600x1600
 # fixture-ais-decoder: an AIS type 1 position report (MMSI 235000001, 51.5074 N 0.1278 W) on AIS 1 from make_ais-decoder.py.
 120 state kit.plugins == 1
 state deviceName contains ais-decoder

@@ -1,4 +1,4 @@
-#! frames=900 bank=1 sections=2:1 plugins=adsb-decoder open=module:adsb-decoder-1.9.1-abi3-win-x64.dll iqfile=adsb-decoder.wav centre=1090000000 mode=RAW bandwidth=2400000 size=1600x1600
+#! frames=900 bank=1 sections=2:1 plugins=adsb-decoder@1.14.1 open=module:adsb-decoder-1.14.1-abi3-win-x64.dll iqfile=adsb-decoder.wav centre=1090000000 mode=RAW bandwidth=2400000 size=1600x1600
 # radar-3d (docs 6.64, specs/THREED.md section 2): the radar scope's VIEW PPI / 3D AIRSPACE. On the synthetic ADS-B recording (ICAO 4D2025, FOXSDR1, 35000 ft, about 13 NM from the receiver) the scope's
 # bar gets a VIEW toggle: "3D AIRSPACE" swaps the plan-position tube for the airspace (range rings and the antenna on the ground, the aircraft at its altitude with its callsign and flight level),
 # keeping the gauges, the LCD panel and the deck; in its strip TILT (the camera's elevation, 26 degrees), ALTITUDE SCALE x1 / x2 / x4 and RESET VIEW; the well takes drag, wheel, the arrow keys.

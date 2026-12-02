@@ -1,4 +1,4 @@
-#! frames=450 bank=1 plugins=workbench open=module:workbench-0.2.0-abi3-win-x64.dll iqfile=workbench.wav centre=162475000 mode=RAW bandwidth=240000 size=1600x1600
+#! frames=450 bank=1 plugins=workbench@0.3.0 open=module:workbench-0.3.0-abi3-win-x64.dll iqfile=workbench.wav centre=162475000 mode=RAW bandwidth=240000 size=1600x1600
 # fixture-workbench (docs 6.50): one NOAA weather channel (WX-3, 162.450 MHz, 62 kHz above the 162.388 MHz centre the NOAA preset lands on) carrying a 1 kHz FM note.
 120 state kit.plugins == 1
 state deviceName contains workbench

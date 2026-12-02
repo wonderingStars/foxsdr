@@ -1,4 +1,4 @@
-#! frames=1100 bank=1 sections=2:1 plugins=adsb-decoder open=module:adsb-decoder-1.9.1-abi3-win-x64.dll iqfile=adsb-decoder.wav centre=1090000000 mode=RAW bandwidth=2400000 size=1600x1000 restart=map-list-columns-2.txt
+#! frames=1100 bank=1 sections=2:1 plugins=adsb-decoder@1.14.1 open=module:adsb-decoder-1.14.1-abi3-win-x64.dll iqfile=adsb-decoder.wav centre=1090000000 mode=RAW bandwidth=2400000 size=1600x1000 restart=map-list-columns-2.txt
 # map-list-columns (0.99.118; the owner 2026-12-01: "on the ADS-B airplane plugin we need it so you can customize the columns"): the map page's target list
 # gets a Columns key. Its menu ticks each column (Callsign and ID cannot be unticked), moves it up or down, and resets to the default; every change is saved
 # at once in the interface half's mapListColumns (core/track_list_columns.hpp). This run: the default list, Altitude and Speed ticked, Note unticked, Speed

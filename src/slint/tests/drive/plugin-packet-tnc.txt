@@ -1,9 +1,9 @@
-#! frames=520 bank=1 plugins=all open=module:packet-tnc-0.1.0-abi3-win-x64.dll size=1600x1800
+#! frames=520 bank=1 plugins=packet-tnc@0.2.2 open=module:packet-tnc-0.2.2-abi3-win-x64.dll size=1600x1800
 # plugin-packet-tnc: the Packet TNC (KISS) (tick rows 947-967): its module page (START, Keep running, GRANT RECEIVER CONTROL, the plate keys
 # RESTART SERVER / DROP TX QUEUE, GRANT TRANSMIT once the plugin has asked, < FITTED), the "Packet TNC (KISS)" panel page, the two preset keys
 # and the six settings. The KISS server listens on 127.0.0.1 only (the bind address is typed back as 127.0.0.1, never 0.0.0.0); nothing is
 # transmitted (no transmitter in the run, ARM FOR PLUGINS stays closed). No signal is fed: only STATE changes are asserted.
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "Packet TNC (KISS)"
 state list.pluginSettings.names contains "KISS TCP port"
 +2 expect "START" enabled equals "true"

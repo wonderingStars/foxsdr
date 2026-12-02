@@ -108,6 +108,7 @@ const char* verbName(Verb v) {
         case Verb::Shot: return "shot";
         case Verb::Dump: return "dump";
         case Verb::Radio: return "radio";
+        case Verb::TabTo: return "tabto";
     }
     return "?";
 }
@@ -212,6 +213,13 @@ Script parseInputScript(const std::string& text) {
             if (!isNumber(a, dx) || !isNumber(b, dy) || (dx == 0.0 && dy == 0.0) || std::fabs(dx) > 5000.0 || std::fabs(dy) > 5000.0) { bad("drag takes the offset right and down in pixels, not both 0: \"" + a + "\" \"" + b + "\""); continue; }
             st.number = dx;
             st.number2 = dy;
+        } else if (verb == "tabto") {
+            st.verb = Verb::TabTo;
+            if (!c.quoted(st.label) || st.label.empty()) { bad("tabto takes a quoted label"); continue; }
+            double v = 0;
+            const std::string num = c.word();
+            if (!isNumber(num, v) || v < 1.0 || v > 1000.0 || v != std::floor(v)) { bad("tabto takes the most Tab presses, 1..1000: \"" + num + "\""); continue; }
+            st.number = v;
         } else if (verb == "choose") {
             st.verb = Verb::Choose;
             if (!c.quoted(st.label) || st.label.empty()) { bad("choose takes a quoted label"); continue; }
@@ -295,7 +303,7 @@ Script parseInputScript(const std::string& text) {
         if (ok && !c.atEnd()) { bad("trailing words after the " + verb); continue; }
         int index = 1;
         std::string probe = st.label;
-        if ((st.verb == Verb::Click || st.verb == Verb::Press || st.verb == Verb::Type || st.verb == Verb::Slider || st.verb == Verb::Drag || st.verb == Verb::Choose || st.verb == Verb::Expect) && !splitLabelIndex(probe, index)) {
+        if ((st.verb == Verb::Click || st.verb == Verb::Press || st.verb == Verb::Type || st.verb == Verb::Slider || st.verb == Verb::Drag || st.verb == Verb::Choose || st.verb == Verb::Expect || st.verb == Verb::TabTo) && !splitLabelIndex(probe, index)) {
             bad("a label's #index counts from 1: \"" + st.label + "\"");
             continue;
         }
@@ -332,7 +340,7 @@ Driver::Driver(Script script, DriveTarget& target) : script_(std::move(script)),
 
 void Driver::tick(long tick, const std::function<void(const std::string&)>& say) {
     lastTick_ = std::max(lastTick_, tick);
-    while (next_ < script_.steps.size() && script_.steps[next_].tick <= tick) {
+    while (next_ < script_.steps.size() && script_.steps[next_].tick + delay_ <= tick) {
         const Step& st = script_.steps[next_];
         std::string head = "input script line " + std::to_string(st.line) + ": " + verbName(st.verb);
         std::string why;
@@ -342,6 +350,18 @@ void Driver::tick(long tick, const std::function<void(const std::string&)>& say)
         if (st.verb == Verb::Choose && !opened_) {
             why = target_.open(st.label);
             if (why.empty()) { opened_ = true; return; }
+        }
+        // A tabto takes a tick per Tab: the panel scrolls to the focused control in the frame between. It ends when the control is on screen (the reader finds only
+        // what is not clipped away) or after its most presses; the steps after it keep their distance from the tick it ended on.
+        std::string tabWhy;
+        if (st.verb == Verb::TabTo) {
+            std::string at;
+            tabWhy = target_.read(st.label, "top", at);
+            if (!tabWhy.empty() && tabs_ < static_cast<long>(st.number)) {
+                tabWhy = target_.key("tab");
+                if (tabWhy.empty()) { ++tabs_; return; }
+            }
+            delay_ = std::max(delay_, tick - st.tick);
         }
         ++next_;
         switch (st.verb) {
@@ -360,6 +380,14 @@ void Driver::tick(long tick, const std::function<void(const std::string&)>& say)
                     if (!why.empty()) { why = "after opening \"" + st.label + "\": " + why; }
                 }
                 break;
+            case Verb::TabTo: {
+                head += " \"" + st.label + "\" " + std::to_string(static_cast<long>(st.number));
+                const std::string presses = std::to_string(tabs_) + " Tab presses";
+                tabs_ = 0;
+                if (!tabWhy.empty()) { why = "not on screen after " + presses + ": " + tabWhy; }
+                else { say(head + " -> ok"); say("input script line " + std::to_string(st.line) + ": tabto: on screen after " + presses); continue; }
+                break;
+            }
             case Verb::Expect:
                 head += " \"" + st.label + "\" " + st.what + " " + st.compare + " \"" + st.text + "\"";
                 why = target_.read(st.label, st.what, got);

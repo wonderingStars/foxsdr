@@ -549,7 +549,7 @@ component Scroller inherits Rectangle {
     out property <length> scrolled: -fl.content-y;
     clip: true;
     changed reset => { fl.content-y = 0px; }
-    function scroll-to(y: length) {
+    public function scroll-to(y: length) {
         fl.content-y = max(-max(0px, root.content-height - root.height), min(0px, y));
     }
     fl := Flickable {
@@ -692,7 +692,8 @@ component FlowBlock inherits Rectangle {
 
 // A FlowRow: the keys of `items` placed left to right from their estimated widths (characters * cw + pad), wrapping under themselves. `lead` = a caption stands before
 // the first key (the first key then wraps like any other, from `first-x`); without it the first key goes at x 0. It draws nothing: the caller places a Key at
-// x-of(i), r-of(i) * (key height + gap) with w-of(i). Rows are counted from 0; `last-row` is the row of the last key. At most 64 keys are placed.
+// x-of(i), r-of(i) * (key height + gap) with w-of(i). Rows are counted from 0; `last-row` is the row of the last key. One placer places 64 keys, from
+// items[offset]; LongFlow (below) chains four for a list that can be longer.
 component FlowPlacer inherits Rectangle {
     in property <[DecoderKey]> items;
     in property <length> avail;
@@ -701,18 +702,19 @@ component FlowPlacer inherits Rectangle {
     in property <length> pad: 20px;
     in property <bool> lead;
     in property <length> first-x: 0px;
+    in property <int> offset: 0;                       // the first item this placer places
     out property <int> last-row: b7.cr-out;
     width: 0px;
     height: 0px;
 
-    b0 := FlowBlock { items: root.items; base: 0; avail: root.avail; gap: root.gap; cw: root.cw; pad: root.pad; cx-in: root.lead ? root.first-x - root.gap : -root.gap; cr-in: 0; }
-    b1 := FlowBlock { items: root.items; base: 8; avail: root.avail; gap: root.gap; cw: root.cw; pad: root.pad; cx-in: b0.cx-out; cr-in: b0.cr-out; }
-    b2 := FlowBlock { items: root.items; base: 16; avail: root.avail; gap: root.gap; cw: root.cw; pad: root.pad; cx-in: b1.cx-out; cr-in: b1.cr-out; }
-    b3 := FlowBlock { items: root.items; base: 24; avail: root.avail; gap: root.gap; cw: root.cw; pad: root.pad; cx-in: b2.cx-out; cr-in: b2.cr-out; }
-    b4 := FlowBlock { items: root.items; base: 32; avail: root.avail; gap: root.gap; cw: root.cw; pad: root.pad; cx-in: b3.cx-out; cr-in: b3.cr-out; }
-    b5 := FlowBlock { items: root.items; base: 40; avail: root.avail; gap: root.gap; cw: root.cw; pad: root.pad; cx-in: b4.cx-out; cr-in: b4.cr-out; }
-    b6 := FlowBlock { items: root.items; base: 48; avail: root.avail; gap: root.gap; cw: root.cw; pad: root.pad; cx-in: b5.cx-out; cr-in: b5.cr-out; }
-    b7 := FlowBlock { items: root.items; base: 56; avail: root.avail; gap: root.gap; cw: root.cw; pad: root.pad; cx-in: b6.cx-out; cr-in: b6.cr-out; }
+    b0 := FlowBlock { items: root.items; base: root.offset + 0; avail: root.avail; gap: root.gap; cw: root.cw; pad: root.pad; cx-in: root.lead ? root.first-x - root.gap : -root.gap; cr-in: 0; }
+    b1 := FlowBlock { items: root.items; base: root.offset + 8; avail: root.avail; gap: root.gap; cw: root.cw; pad: root.pad; cx-in: b0.cx-out; cr-in: b0.cr-out; }
+    b2 := FlowBlock { items: root.items; base: root.offset + 16; avail: root.avail; gap: root.gap; cw: root.cw; pad: root.pad; cx-in: b1.cx-out; cr-in: b1.cr-out; }
+    b3 := FlowBlock { items: root.items; base: root.offset + 24; avail: root.avail; gap: root.gap; cw: root.cw; pad: root.pad; cx-in: b2.cx-out; cr-in: b2.cr-out; }
+    b4 := FlowBlock { items: root.items; base: root.offset + 32; avail: root.avail; gap: root.gap; cw: root.cw; pad: root.pad; cx-in: b3.cx-out; cr-in: b3.cr-out; }
+    b5 := FlowBlock { items: root.items; base: root.offset + 40; avail: root.avail; gap: root.gap; cw: root.cw; pad: root.pad; cx-in: b4.cx-out; cr-in: b4.cr-out; }
+    b6 := FlowBlock { items: root.items; base: root.offset + 48; avail: root.avail; gap: root.gap; cw: root.cw; pad: root.pad; cx-in: b5.cx-out; cr-in: b5.cr-out; }
+    b7 := FlowBlock { items: root.items; base: root.offset + 56; avail: root.avail; gap: root.gap; cw: root.cw; pad: root.pad; cx-in: b6.cx-out; cr-in: b6.cr-out; }
     pure public function x-of(i: int) -> length {
         return i < 8 ? b0.x-of(i - 0) : i < 16 ? b1.x-of(i - 8) : i < 24 ? b2.x-of(i - 16) : i < 32 ? b3.x-of(i - 24) : i < 40 ? b4.x-of(i - 32) : i < 48 ? b5.x-of(i - 40) : i < 56 ? b6.x-of(i - 48) : i < 64 ? b7.x-of(i - 56) : 0px;
     }
@@ -725,6 +727,39 @@ component FlowPlacer inherits Rectangle {
         return i < 8 ? b0.r-of(i - 0) : i < 16 ? b1.r-of(i - 8) : i < 24 ? b2.r-of(i - 16) : i < 32 ? b3.r-of(i - 24) : i < 40 ? b4.r-of(i - 32) : i < 48 ? b5.r-of(i - 40) : i < 56 ? b6.r-of(i - 48) : i < 64 ? b7.r-of(i - 56) : 0;
     }
 
+}
+
+// Four FlowPlacers, 256 keys: the decoder keys of the band, one per decoder the fitted modules offer - the published catalogue alone gives 106 (112 modules,
+// 2026-12-01), which one FlowPlacer's 64 places could not hold: keys 65 and on were never drawn. Each placer lays its own 64 out and starts a new row under the
+// one before it: chaining them into one run of lines is a dependency the Slint compiler cannot follow (it overflowed its stack, slint-cpp 1.18.1).
+component LongFlow inherits Rectangle {
+    in property <[DecoderKey]> items;
+    in property <length> avail;
+    in property <length> pad: 20px;
+    in property <bool> lead;
+    in property <length> first-x: 0px;
+    out property <int> capacity: 256;
+    // the row each later placer's first row is
+    property <int> row1: p0.last-row + 1;
+    property <int> row2: root.row1 + p1.last-row + 1;
+    property <int> row3: root.row2 + p2.last-row + 1;
+    out property <int> last-row: root.items.length <= 64 ? p0.last-row : root.items.length <= 128 ? root.row2 - 1 : root.items.length <= 192 ? root.row3 - 1 : root.row3 + p3.last-row;
+    width: 0px;
+    height: 0px;
+
+    p0 := FlowPlacer { items: root.items; avail: root.avail; pad: root.pad; lead: root.lead; first-x: root.first-x; }
+    p1 := FlowPlacer { items: root.items; avail: root.avail; pad: root.pad; offset: 64; }
+    p2 := FlowPlacer { items: root.items; avail: root.avail; pad: root.pad; offset: 128; }
+    p3 := FlowPlacer { items: root.items; avail: root.avail; pad: root.pad; offset: 192; }
+    pure public function x-of(i: int) -> length {
+        return i < 64 ? p0.x-of(i) : i < 128 ? p1.x-of(i - 64) : i < 192 ? p2.x-of(i - 128) : p3.x-of(i - 192);
+    }
+    pure public function w-of(i: int) -> length {
+        return i < 64 ? p0.w-of(i) : i < 128 ? p1.w-of(i - 64) : i < 192 ? p2.w-of(i - 128) : p3.w-of(i - 192);
+    }
+    pure public function r-of(i: int) -> int {
+        return i < 64 ? p0.r-of(i) : i < 128 ? root.row1 + p1.r-of(i - 64) : i < 192 ? root.row2 + p2.r-of(i - 128) : root.row3 + p3.r-of(i - 192);
+    }
 }
 
 
@@ -769,8 +804,16 @@ component PatchBand inherits Rectangle {
     property <int> all-decoder-rows: root.model.decoders.length == 0 ? 1 : dec-flow.last-row + 1;
     property <bool> dec-overflow: root.all-decoder-rows > 2;
     out property <int> decoder-rows: root.model.decoders.length == 0 ? 1 : root.decoders-expanded ? root.all-decoder-rows + 1 : min(root.all-decoder-rows, 2) + (root.dec-overflow ? 1 : 0);
+    // THE UNFOLDED KEYS NEVER PUSH THE FOLD KEY OFF THE PAGE: the page gives the band at most `room-h`; the rows that fit in it (never fewer than three) show,
+    // and the others come with the wheel, a drag of the thumb, or the keyboard's focus. When they all fit, nothing scrolls and the band is as tall as its rows.
+    in property <length> room-h: 100000px;
+    property <length> dec-row: Theme.key-xs-h + 4px;
+    property <length> below-keys-h: (root.dec-overflow ? root.dec-row : 0px) + (root.model.blueprints-shown ? 6px + Theme.key-sm-h : 0px) + (root.model.blueprint-note != "" ? 6px + bnote.height : 0px) + 8px;
+    property <int> rows-that-fit: floor((root.room-h - root.decoders-y - root.below-keys-h + 4px) / root.dec-row);
+    property <int> view-rows: root.decoders-expanded ? min(root.all-decoder-rows, max(3, root.rows-that-fit)) : min(root.all-decoder-rows, 2);
+    property <length> dec-view-h: root.view-rows * root.dec-row - 4px;
     property <length> no-dec-h: root.model.decoders.length == 0 ? nodec.height : 0px;
-    property <length> decoders-h: root.model.decoders.length == 0 ? max(Theme.key-xs-h, root.no-dec-h) : root.decoder-rows * Theme.key-xs-h + (root.decoder-rows - 1) * 4px;
+    property <length> decoders-h: root.model.decoders.length == 0 ? max(Theme.key-xs-h, root.no-dec-h) : root.dec-view-h + (root.dec-overflow ? root.dec-row : 0px);
     out property <length> blueprints-y: root.model.blueprints-shown ? root.decoders-y + root.decoders-h + 6px : -1px;
     out property <length> blueprint-note-y: (root.model.blueprints-shown ? root.blueprints-y + Theme.key-sm-h : root.decoders-y + root.decoders-h) + 6px;
     property <length> bottom: root.model.blueprint-note != "" ? root.blueprint-note-y + bnote.height : root.model.blueprints-shown ? root.blueprints-y + Theme.key-sm-h : root.decoders-y + root.decoders-h;
@@ -882,30 +925,46 @@ component PatchBand inherits Rectangle {
             height: Theme.key-xs-h;
             label: @tr("Decoders");
         }
-        dec-flow := FlowPlacer {
+        dec-flow := LongFlow {
             avail: root.avail;
             pad: 20px;
             lead: true;
             first-x: dcap.width + 6px;
             items: root.model.decoders;
         }
-        for d[i] in root.model.decoders : Key {
-            visible: i < 64 && (root.decoders-expanded || dec-flow.r-of(i) < 2);
-            x: root.x0 + dec-flow.x-of(i);
-            y: root.decoders-y + dec-flow.r-of(i) * (Theme.key-xs-h + 4px);
-            width: dec-flow.w-of(i);
-            min-width: 0px;
-            xs: true;
-            min-w: 0px;
-            label: d.label;
-            tooltip: d.tooltip;
-            clicked => { root.decoder-pressed(d.index); }
+        // the keys, in a body that scrolls when the unfolded rows are more than the page can show (3 px above and below them for the focus ring)
+        dscroll := Scroller {
+            x: 0px;
+            y: root.decoders-y - 3px;
+            width: root.left-width;
+            height: root.model.decoders.length == 0 ? 0px : root.dec-view-h + 6px;
+            content-height: (root.decoders-expanded ? root.all-decoder-rows * root.dec-row - 4px : root.dec-view-h) + 6px;
+            reset: root.decoders-expanded;
+            for d[i] in root.model.decoders : Key {
+                visible: i < dec-flow.capacity && (root.decoders-expanded || dec-flow.r-of(i) < 2);
+                x: root.x0 + dec-flow.x-of(i);
+                y: 3px + dec-flow.r-of(i) * root.dec-row;
+                width: dec-flow.w-of(i);
+                min-width: 0px;
+                xs: true;
+                min-w: 0px;
+                label: d.label;
+                tooltip: d.tooltip;
+                clicked => { root.decoder-pressed(d.index); }
+                // the keyboard's focus brings its key into view
+                changed has-focus => {
+                    if (self.has-focus) {
+                        if (self.y - 3px < dscroll.scrolled) { dscroll.scroll-to(3px - self.y); }
+                        else if (self.y + self.height + 3px > dscroll.scrolled + dscroll.height) { dscroll.scroll-to(dscroll.height - self.y - self.height - 3px); }
+                    }
+                }
+            }
         }
-        // the fold key of the capped decoder rows: under the two rows while folded, under them all while unfolded
+        // the fold key of the capped decoder rows: under the two rows while folded, under the rows in view while unfolded
         dmore := Key {
             visible: root.dec-overflow;
             x: root.x0;
-            y: root.decoders-y + (root.decoders-expanded ? root.all-decoder-rows : 2) * (Theme.key-xs-h + 4px);
+            y: root.decoders-y + root.view-rows * root.dec-row;
             width: min(self.preferred-width, root.avail);
             min-width: 0px;
             xs: true;
@@ -2447,6 +2506,7 @@ export component PatchPage inherits Rectangle {
         y: 0px;
         width: root.width;
         height: root.band-height;
+        room-h: max(0px, root.height - 48px);   // a strip of canvas stays under the unfolded decoder keys
         model: root.model;
         run-clicked => { root.run-clicked(); }
         all-off-clicked => { root.all-off-clicked(); }

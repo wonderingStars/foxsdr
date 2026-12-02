@@ -1,4 +1,4 @@
-#! frames=800 bank=1 plugins=vor-decoder open=module:vor-decoder-1.0.1-abi3-win-x64.dll iqfile=vor-decoder.wav centre=113000000 mode=AM bandwidth=22000 size=1600x1600
+#! frames=800 bank=1 plugins=vor-decoder@1.2.0 open=module:vor-decoder-1.2.0-abi3-win-x64.dll iqfile=vor-decoder.wav centre=113000000 mode=AM bandwidth=22000 size=1600x1600
 # fixture-vor-decoder: a VOR composite (radial 090, ident FOX) from make_vor-decoder.py, AM at 113.000 MHz, 22 kHz wide.
 120 state kit.plugins == 1
 state deviceName contains vor-decoder

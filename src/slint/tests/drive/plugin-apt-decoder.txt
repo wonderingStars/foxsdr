@@ -1,9 +1,9 @@
-#! frames=500 bank=1 plugins=all open=module:apt-decoder-1.0.0-abi3-win-x64.dll size=1600x1600
+#! frames=500 bank=1 plugins=apt-decoder@1.2.0 open=module:apt-decoder-1.2.0-abi3-win-x64.dll size=1600x1600
 # plugin-apt-decoder: NOAA Weather Pictures (apt-decoder 1.0.0, tick rows 1035-1042; an IMAGE DECODER), docs 6.49 round two.
 # Idle page: IDLE lamp, START, Keep running, < FITTED (no grant key). START is read back from the engine (decodersRunning) and from the
 # page's key turning into STOP. The picture page ("NOAA APT image" bank row) carries the preset keys (Preset 1-3, rows 1036-1038) and the
 # picture; no signal is fed, so no picture arrives (the fixture run, 6.49 phase B).
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "NOAA APT"
 +1 expect "START" enabled equals "true"
 +1 expect "Keep running" checked equals "false"

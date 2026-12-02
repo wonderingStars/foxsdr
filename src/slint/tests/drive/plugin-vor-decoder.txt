@@ -1,10 +1,10 @@
-#! frames=500 bank=1 plugins=all open=module:vor-decoder-1.0.1-abi3-win-x64.dll size=1600x1600
+#! frames=500 bank=1 plugins=vor-decoder@1.2.0 open=module:vor-decoder-1.2.0-abi3-win-x64.dll size=1600x1600
 # plugin-vor-decoder: VOR Navigation Decoder (tick rows 585-596), docs 6.49 round three (unchanged: 22 of 22 ran in round two).
 # Caps: audio decoder + instrument (the "VOR course indicator" bank row, a NavBearingFace) + 2 presets (AM 25 kHz, so tunedHz).
 # Round one: the preset steps ran on the instrument page. The first preset (113.000) is the auto preset START applies, so 108.000 is
 # pressed first and 113.000 after it. The face has one control, the slider "OBS course" (value "090" before and after a press at 0.5
 # in the round-one dump: the knob does not map a track press to a course), so it is DRIVEN with no read-back; no dump needed.
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "VOR"
 state decodersRunning == 0
 +1 click "START"

@@ -1,7 +1,7 @@
-#! frames=500 bank=1 plugins=all open=module:dmr-monitor-0.1.1-abi3-win-x64.dll size=1600x1600
+#! frames=500 bank=1 plugins=dmr-monitor@0.9.3 open=module:dmr-monitor-0.9.3-abi3-win-x64.dll size=1600x1600
 # plugin-dmr-monitor: DMR Monitor, data only (tick rows 783-786): the module page, START / STOP, Keep running, "< FITTED", then the
 # one preset on the Decoder output page. No signal: no hello line, no group or private call line.
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 # dmr-monitor 0.2.0 (foxsdr-plugins-dev b2f073d, 2026-11-11: D-STAR header) is called "DMR and D-STAR Monitor (...)", not "DMR Monitor"
 state list.plugins.names contains "DMR and D-STAR Monitor"
 state pages contains "DMR and D-STAR Monitor"

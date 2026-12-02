@@ -1,10 +1,10 @@
-#! frames=540 bank=1 plugins=all open=module:demod-analyzer-0.1.0-abi3-win-x64.dll size=1600x1800
+#! frames=540 bank=1 plugins=demod-analyzer@0.3.1 open=module:demod-analyzer-0.3.1-abi3-win-x64.dll size=1600x1800
 # plugin-demod-analyzer: the Demod Analyzer (tick rows 917-946): its module page (START, Keep running, GRANT RECEIVER CONTROL, the four plate
 # keys ANALYSE NOW / HOLD (RUN LIVE) / PRINT BITS / EXPORT, < FITTED), the "Demod Analyzer image" picture page, the "Demod Analyzer" panel
 # page and the 16 settings of its form. EXPORT writes under the scratch profile's LOCALAPPDATA (the plugin's dataDir), or says "nothing to
 # export yet". The settings are typed with test values (a file name that does not exist, a symbol rate, a sync word): nothing leaves the process.
 # No signal is fed: only STATE changes are asserted (the run word, the grant, the open pages, the settings echo), not an analysis.
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "Demod Analyzer"
 state list.pluginSettings.names contains "Roll-off"
 +2 expect "START" enabled equals "true"

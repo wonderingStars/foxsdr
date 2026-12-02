@@ -1,4 +1,4 @@
-#! frames=700 bank=1 plugins=adsb-decoder open=module:adsb-decoder-1.9.1-abi3-win-x64.dll iqfile=adsb-decoder.wav centre=1090000000 mode=RAW bandwidth=2400000 size=1600x1600
+#! frames=700 bank=1 plugins=adsb-decoder@1.14.1 open=module:adsb-decoder-1.14.1-abi3-win-x64.dll iqfile=adsb-decoder.wav centre=1090000000 mode=RAW bandwidth=2400000 size=1600x1600
 # map-bar (window gaps lane 4, rows 368, 1714, 1731 and the audit's U2 to U4): what the map page's bar carries that the classic's has: the GPS receiver row (the same row the Radar section draws), the trail
 # width slider (the same setting as SYSTEM > Display's Trail width, read back as the saved setting) and the "Distance and bearing need the RX position above." footnote under the list while no position is set.
 120 state kit.plugins == 1

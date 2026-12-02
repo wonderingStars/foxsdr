@@ -1,0 +1,4 @@
+#! frames=200 size=1600x2600
+# THE RULE'S OWN PROOF (lane E30): a desktop that gives the window less than the script's size= is NOT RUN, whatever the steps say. The program is a stand-in
+# (short-window.bat, FOXSDR_DRIVE_EXE) that says it got less and ends as a failed run would: no desktop of this project's gives a short window to try it with.
+10 dump

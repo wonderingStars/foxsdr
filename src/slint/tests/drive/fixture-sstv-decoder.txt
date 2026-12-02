@@ -1,4 +1,4 @@
-#! frames=620 bank=1 plugins=sstv-decoder open=module:sstv-decoder-1.0.0-abi3-win-x64.dll iqfile=sstv-decoder.wav centre=14230000 mode=USB bandwidth=42000 size=1600x1600
+#! frames=620 bank=1 plugins=sstv-decoder@1.3.2 open=module:sstv-decoder-1.3.2-abi3-win-x64.dll iqfile=sstv-decoder.wav centre=14230000 mode=USB bandwidth=42000 size=1600x1600
 # fixture-sstv-decoder (docs 6.50): Martin M1 (VIS 44), 40 lines of a colour-bar picture: FM tones 1500-2300 Hz with 1200 Hz sync, USB, the audio
 # 3 kHz above the file's centre where the VFO sits (header bandwidth 42000 leaves the VFO 3 kHz up and the receiver already tuned, so START
 # leaves it alone). The file leads with 7 s of silence so the header arrives after START.

@@ -1,10 +1,10 @@
-#! frames=360 bank=1 plugins=all open=module:workbench-0.2.0-abi3-win-x64.dll size=1600x1800
+#! frames=360 bank=1 plugins=workbench@0.3.0 open=module:workbench-0.3.0-abi3-win-x64.dll size=1600x1800
 # plugin-workbench: the Decoder Workbench (tick rows 906-916): its module page (START, Keep running, < FITTED), the "Decoder workbench" panel
 # window and its one-per-band preset keys. The module page shows no grant keys (the plugin asks for none).
 # No signal is fed: only STATE changes are asserted (the run word, the open pages, the centre frequency). An I/Q decoder: START is read back
 # through the STOP key and decodersRunning, which passed in the first run. START itself retunes to the ACARS band (130.7875 MHz) and mutes.
 # The NOAA key's label "NOAA weather  all 7 channels at once" is confirmed by the fixture run (fixture-workbench.txt); the ACARS key's is not.
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "WORKBENCH"
 +2 expect "START" enabled equals "true"
 +1 click "START"

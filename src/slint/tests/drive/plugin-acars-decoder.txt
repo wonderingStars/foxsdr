@@ -1,18 +1,20 @@
-#! frames=500 bank=1 plugins=all open=module:acars-decoder-1.0.0-abi3-win-x64.dll size=1600x2600
+#! frames=500 bank=1 plugins=acars-decoder@1.2.0 open=module:acars-decoder-1.2.0-abi3-win-x64.dll size=1600x2600
 # plugin-acars-decoder: ACARS Aircraft Datalink Decoder (tick rows 518-536), docs 6.49 round three.
-# Caps: audio decoder + instrument (the "ACARS printer" bank row, a TeleprinterFace) + presets. No track source (no map row).
-# START itself opens the printer page and the Decoder output page (round two): the pages read-back after START asserts them. The
-# bank row "ACARS printer" (#1) is a toggle: closed (pages line read back), then open again. Presets (AM 25 kHz, audio decoder:
+# Caps (ACARS 1.2.0): audio decoder + track source (the "ACARS map" bank row; the module's page list has had it since the version that gained a map, checked in the
+# window 2026-12-01) + instrument (the "ACARS printer" bank row, a TeleprinterFace) + presets. START opens the map page and the printer page: a decoder with a map
+# does not open Decoder output by itself (slint/kit_publish.cpp, the same as HFDL). The bank rows (#1) are toggles: each closed (pages line read back), then
+# opened again. Presets (AM 25 kHz, audio decoder:
 # the VFO goes there, tunedHz is the read-back) are pressed on the Decoders drawer, whose labels the round-two STDC dump listed.
 # The first preset (131.550) is the auto preset START applies, so it is pressed LAST.
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "ACARS"
 state decodersRunning == 0
 +1 click "START"
 +40 state decodersRunning >= 1
 expect "STOP" label equals "STOP"
 state pages contains "ACARS printer"
-state pages contains "Decoder output"
+state pages contains "ACARS map"
+state kit.mapPages >= 1
 +5 expect "Keep running" checked equals "true"
 +1 click "Keep running"
 +5 expect "Keep running" checked equals "false"
@@ -22,7 +24,11 @@ state decodersRunning >= 1
 +1 click "< FITTED"
 +5 state pages contains "Fitted modules"
 +1 click "ACARS printer"#1
-+10 state pages == "pages: Decoder output Fitted modules"
++10 state pages == "pages: ACARS map Fitted modules"
++1 click "ACARS map"#1
++10 state pages == "pages: Fitted modules"
++1 click "ACARS map"#1
++10 state pages contains "ACARS map"
 +1 click "ACARS printer"#1
 +10 state pages contains "ACARS printer"
 +20 state kit.instruments >= 1

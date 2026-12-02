@@ -1,9 +1,9 @@
-#! frames=500 bank=1 plugins=all open=module:lrpt-decoder-0.1.0-abi3-win-x64.dll size=1600x1600
+#! frames=500 bank=1 plugins=lrpt-decoder@0.4.1 open=module:lrpt-decoder-0.4.1-abi3-win-x64.dll size=1600x1600
 # plugin-lrpt-decoder: Meteor-M LRPT Weather Pictures (lrpt-decoder 0.1.0, EXPERIMENTAL, tick rows 1043-1050; an IMAGE DECODER), docs 6.49 round two.
 # Idle page: IDLE lamp, START, Keep running, < FITTED (no grant key). START is read back from the engine (decodersRunning) and from the
 # page's key turning into STOP. The picture page ("Meteor-M LRPT (EXPERIMENTAL) image" bank row) carries the preset keys (Preset 1-2, rows
 # 1044-1045); no signal is fed, so no picture arrives (the fixture run, 6.49 phase B).
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "Meteor-M LRPT (EXPERIMENTAL)"
 +1 expect "START" enabled equals "true"
 +1 expect "Keep running" checked equals "false"

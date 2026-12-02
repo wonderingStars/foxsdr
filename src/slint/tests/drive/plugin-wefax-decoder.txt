@@ -1,4 +1,4 @@
-#! frames=560 bank=1 plugins=wefax-decoder open=module:wefax-decoder-1.1.0-abi3-win-x64.dll size=1600x1600
+#! frames=560 bank=1 plugins=wefax-decoder@1.2.0 open=module:wefax-decoder-1.2.0-abi3-win-x64.dll size=1600x1600
 # plugin-wefax-decoder: WEFAX Weather Fax Decoder (wefax-decoder 1.1.0, tick rows 1085-1111; an IMAGE DECODER + INSTRUMENT (FAX) + PANEL), docs 6.49 round two.
 # Idle page: IDLE lamp, START, GRANT RECEIVER CONTROL, Keep running, < FITTED. START is read back from the engine (decodersRunning) and from
 # the page's key turning into STOP. Windows from the DECODE bank: "WEFAX image" (picture + settings fold + preset keys), "UK & European WEFAX
@@ -22,7 +22,7 @@ state pages contains "UK & European WEFAX Stations to Monitor"
 state decodersRunning >= 1
 +1 dump
 # ---- after the dump: the module page's own keys ----
-+1 state list.pluginSettings.details contains wefax-decoder-1.1.0-abi3-win-x64.dll
++1 state list.pluginSettings.details contains wefax-decoder-1.2.0-abi3-win-x64.dll
 +1 state kit.panels >= 1
 +1 state kit.instruments >= 1
 # ---- the module page's plate keys (the plugin's wording, "Commands" box): plugin commands, nothing in the engine reads their effect back ----

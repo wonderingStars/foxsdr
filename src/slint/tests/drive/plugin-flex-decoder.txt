@@ -1,9 +1,9 @@
-#! frames=440 bank=1 plugins=all open=module:flex-decoder-1.0.0-abi3-win-x64.dll size=1600x1800
+#! frames=440 bank=1 plugins=flex-decoder@1.2.0 open=module:flex-decoder-1.2.0-abi3-win-x64.dll size=1600x1800
 # plugin-flex-decoder: the FLEX Pager Decoder (tick rows 850-867): its module page (START, Keep running, < FITTED), the "FLEX pager"
 # instrument window (the PagerFace) and the four preset keys. The module page shows no grant keys (the plugin asks for none).
 # No signal is fed: only STATE changes are asserted (the run word, the open pages, the tuned frequency).
 # START itself retunes the receiver to the first preset (931.9375 MHz), so the keys are clicked 2, 3, 4, then 1: every read-back is a change.
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "FLEX"
 +2 expect "START" enabled equals "true"
 +1 click "START"

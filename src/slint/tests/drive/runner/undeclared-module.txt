@@ -1,0 +1,3 @@
+#! frames=200
+# THE RULE'S OWN PROOF (lane E30): a script that drives a module it does not declare is a broken script: it FAILS before the program starts.
+10 click "e30-undeclared-1.0.0-abi3-win-x64.dll"

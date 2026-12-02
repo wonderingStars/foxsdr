@@ -1,4 +1,4 @@
-#! frames=800 bank=1 plugins=eas-decoder open=module:eas-decoder-1.0.0-abi3-win-x64.dll iqfile=eas-decoder.wav centre=162400000 mode=NFM bandwidth=16000 size=1600x1600
+#! frames=800 bank=1 plugins=eas-decoder@1.1.0 open=module:eas-decoder-1.1.0-abi3-win-x64.dll iqfile=eas-decoder.wav centre=162400000 mode=NFM bandwidth=16000 size=1600x1600
 # fixture-eas-decoder (docs 6.50): a SAME Required Weekly Test (ZCZC-WXR-RWT-048113-048121+0030-2311832-KXYZ/NWS-, three copies then NNNN), AFSK 520.83 Bd, FM on the carrier, played through NFM.
 120 state kit.plugins == 1
 state deviceName contains eas-decoder

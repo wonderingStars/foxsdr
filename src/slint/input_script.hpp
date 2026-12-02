@@ -26,6 +26,9 @@
 //   slider "<label>" <0..1>             a slider: a pointer press at that fraction of its track
 //   scroll "<label>" <pixels>           a wheel scroll at the control's centre: positive shows what is BELOW (the content moves up),
 //                                       negative what is above - a section body taller than the window is reached this way
+//   tabto "<label>" <max>               Tab is pressed once a tick until the control is on screen, at most <max> times (1..1000): a panel scrolls to the control that has
+//                                       the keyboard's focus, so a control below the window's foot comes on screen when the focus reaches it. The steps after it wait,
+//                                       and keep their distance in ticks from its end (lane E30)
 //   choose "<label>" "<item>"           a dropdown: the key is pressed on the step's tick and the item row with that label on the NEXT
 //                                       tick (a popup's rows exist only after a frame); the steps after it wait for the pick
 //   wait <ms>                           not a step: the next step is ceil(ms / 33) ticks later than the step before it
@@ -57,7 +60,7 @@
 
 namespace foxsdr::slintdrive {
 
-enum class Verb { Click, Press, Type, Key, Slider, Scroll, Drag, Choose, Expect, State, Shot, Dump, Radio };
+enum class Verb { Click, Press, Type, Key, Slider, Scroll, Drag, Choose, Expect, State, Shot, Dump, Radio, TabTo };
 
 const char* verbName(Verb v);
 
@@ -140,6 +143,8 @@ private:
     DriveTarget& target_;
     std::size_t next_ = 0;
     bool opened_ = false;   // the choose at next_ has opened its key; the pick is due on the next tick
+    long tabs_ = 0;         // the Tab presses of the tabto at next_
+    long delay_ = 0;        // the ticks the finished tabto steps took beyond their own: every later step is due that much later
     long lastTick_ = 0;
     int failed_ = 0;
 };

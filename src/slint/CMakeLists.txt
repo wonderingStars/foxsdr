@@ -304,9 +304,41 @@ file(GLOB _foxsdr_slint_drive_scripts CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_
 foreach(_script ${_foxsdr_slint_drive_scripts})
     get_filename_component(_drive_name "${_script}" NAME_WE)
     add_test(NAME slint_drive_${_drive_name} COMMAND test_slint_drive_run "${_script}")
-    # a script that names a plugin module the machine's plugin folder does not hold is a SKIP the runner prints (test_slint_drive_run.cpp), shown by ctest as Skipped, never as a pass
-    set_tests_properties(slint_drive_${_drive_name} PROPERTIES LABELS "gui;drive" FIXTURES_REQUIRED gui_desktop TIMEOUT 600 SKIP_REGULAR_EXPRESSION "SKIP \\((linux|plugin folder|module absent)\\)")
+    # a script whose declared modules (or window size) the run cannot be given is NOT RUN with the reason the runner prints (tests/drive_modules.hpp), shown by ctest
+    # as Skipped, never as a pass; so is a Windows-only script on Linux
+    set_tests_properties(slint_drive_${_drive_name} PROPERTIES LABELS "gui;drive" FIXTURES_REQUIRED gui_desktop TIMEOUT 600 SKIP_REGULAR_EXPRESSION "NOT RUN \\(;SKIP \\(linux\\)")
 endforeach()
+# THE RULE'S OWN PROOF (lane E30; the scripts are under drive/runner/ so that the glob above never registers them as ones that must pass): a declared module the
+# named source does not hold, and a run with no source named, are NOT RUN; a script that drives a module it does not declare, or says "all", fails. In none of the
+# four is the program started - "frames painted" or a step count in the output fails the proof.
+function(foxsdr_drive_rule_proof _name _script _source _expect)
+    add_test(NAME slint_drive_rule_${_name} COMMAND test_slint_drive_run "${CMAKE_CURRENT_SOURCE_DIR}/tests/drive/runner/${_script}.txt")
+    set_tests_properties(slint_drive_rule_${_name} PROPERTIES LABELS "gui;drive" FIXTURES_REQUIRED gui_desktop TIMEOUT 120
+        ENVIRONMENT "FOXSDR_DRIVE_PLUGINS_DIR=${_source}"
+        PASS_REGULAR_EXPRESSION "${_expect}" FAIL_REGULAR_EXPRESSION "frames painted;input script: ")
+endfunction()
+foxsdr_drive_rule_proof(missing_module missing-module "${CMAKE_BINARY_DIR}/tests/wg3_plugins" "NOT RUN \\(plugin modules\\): missing-module: the source .* does not hold e30-no-such-module 9\\.9\\.9")
+foxsdr_drive_rule_proof(no_source missing-module "" "NOT RUN \\(plugin modules\\): missing-module: .* no module source is named")
+foxsdr_drive_rule_proof(undeclared undeclared-module "" "undeclared-module names the module e30-undeclared 1\\.0\\.0, which its header does not declare")
+foxsdr_drive_rule_proof(all_refused all-is-no-declaration "" "plugins entry .all. is not <id>@<x\\.y\\.z>")
+if(WIN32)   # the stand-in window is a batch file
+    foxsdr_drive_rule_proof(window_short short-window "" "NOT RUN \\(window size\\): short-window needs a window of 1600x2600 and this desktop gave 1600x1040")
+    set_property(TEST slint_drive_rule_window_short APPEND PROPERTY ENVIRONMENT "FOXSDR_DRIVE_EXE=${CMAKE_CURRENT_SOURCE_DIR}/tests/drive/runner/short-window.bat")
+endif()
+
+# EVERY DRIVE SCRIPT DECLARES WHAT IT NEEDS (tools/slint_drive_declarations.py): no "all", no bare id, no module file the header does not declare, no module
+# count that is not the declared one, no setting read by its number among all plugins. The second test proves that each of those rules refuses a script.
+if(Python3_Interpreter_FOUND)
+    add_test(NAME slint_drive_declarations COMMAND Python3::Interpreter -I "${CMAKE_SOURCE_DIR}/tools/slint_drive_declarations.py" --check)
+    add_test(NAME slint_drive_declarations_selftest COMMAND Python3::Interpreter -I "${CMAKE_SOURCE_DIR}/tools/slint_drive_declarations.py" --selftest)
+    set_tests_properties(slint_drive_declarations slint_drive_declarations_selftest PROPERTIES LABELS "headless;slint" TIMEOUT 60)
+    # THE SOURCE FOLDER'S GATHERER (tools/slint_drive_modules.py): a declared module a later publish removed from the catalogue comes back from its history
+    find_package(Git QUIET)
+    if(Git_FOUND)
+        add_test(NAME slint_drive_modules_selftest COMMAND Python3::Interpreter -I "${CMAKE_SOURCE_DIR}/tools/slint_drive_modules.py" --selftest)
+        set_tests_properties(slint_drive_modules_selftest PROPERTIES LABELS "headless;slint" TIMEOUT 60)
+    endif()
+endif()
 
 # THE COVERAGE LEDGER (tools/slint_drive_ledger.py, docs 6.47): every row of docs/slint-port-tick.md classified from tests/drive/coverage.tsv
 # into docs/slint-drive-coverage.md; the check fails when the committed ledger is stale or a control row is unclassified - no silent gaps.

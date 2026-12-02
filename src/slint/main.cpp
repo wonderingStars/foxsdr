@@ -4029,6 +4029,27 @@ int main(int argc, char** argv) {
             if (what == "names" || what == "details" || what == "values") { out = joined; return std::string(); }
             return "list.<list>.count|names|details|values, not " + name;
         }
+        // pluginSetting.<catalogue id>.<key>: one plugin setting as the engine holds it, found by its module and its key (lane E30). The table's own fact.plugin.setting.<n>
+        // counts across every fitted module's settings, so its number moves when another module is fitted: no script addresses a setting by it.
+        if (name.rfind("pluginSetting.", 0) == 0) {
+            const std::string rest = name.substr(14);
+            const std::size_t dot = rest.find('.');
+            if (dot == std::string::npos || dot == 0u) { return "pluginSetting.<catalogue id>.<key>, not " + name; }
+            const std::string head = rest.substr(0, dot) + "-", key = rest.substr(dot + 1);
+            bool found = false;
+            std::string value;
+            readList(FOXAPI_LIST_PLUGIN_SETTINGS, [&](const FoxListItem& it) {
+                const std::string file = it.detail;
+                if (found || file.size() <= head.size() || file.compare(0, head.size(), head) != 0 || file[head.size()] < '0' || file[head.size()] > '9') { return; }
+                const std::string fact = "fact.plugin.setting." + std::to_string(static_cast<long long>(it.id));
+                std::string spec;
+                if (!world.fact((fact + ".spec").c_str(), spec) || spec.substr(0, spec.find('\x1F')) != key) { return; }
+                found = world.fact(fact.c_str(), value);
+            });
+            if (!found) { return "no setting " + key + " of a fitted module " + rest.substr(0, dot); }
+            out = value;
+            return std::string();
+        }
         // update.<shown|headline|note|primary|withdrawn>: the update card as the duties made it (docs 6.63: the kill switch's notice is read back through these)
         if (name.rfind("update.", 0) == 0) {
             const UpdateCardModel& card = duties.card();

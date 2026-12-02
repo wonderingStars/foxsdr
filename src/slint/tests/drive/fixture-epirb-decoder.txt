@@ -1,4 +1,4 @@
-#! frames=500 bank=1 plugins=epirb-decoder open=module:epirb-decoder-1.0.0-abi3-win-x64.dll iqfile=epirb-decoder.wav centre=406025000 mode=RAW bandwidth=200000 size=1600x1600
+#! frames=500 bank=1 plugins=epirb-decoder@1.2.0 open=module:epirb-decoder-1.2.0-abi3-win-x64.dll iqfile=epirb-decoder.wav centre=406025000 mode=RAW bandwidth=200000 size=1600x1600
 # fixture-epirb-decoder: a 406 MHz long-message burst (UK 232, EPIRB serial location, 53.55556 N 1.71444 W) on channel B, from make_epirb-decoder.py. I/Q decoder: the receiver's tune does not matter.
 120 state kit.plugins == 1
 state deviceName contains epirb-decoder

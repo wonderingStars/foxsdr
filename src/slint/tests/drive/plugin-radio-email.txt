@@ -1,11 +1,11 @@
-#! frames=540 bank=1 plugins=all open=module:radio-email-0.1.0-abi3-win-x64.dll size=1600x1800
+#! frames=540 bank=1 plugins=radio-email@0.2.1 open=module:radio-email-0.2.1-abi3-win-x64.dll size=1600x1800
 # plugin-radio-email: the Radio Email, Winlink-compatible (tick rows 968-993): its module page (START, Keep running, GRANT RECEIVER CONTROL,
 # the nine plate keys, < FITTED), the "Radio Email" panel page and the 11 settings of its form.
 # NOT DRIVEN, on purpose: CONNECT (it dials the gateway: the network is withheld in a bounded run, and a login is the owner's) and the
 # "Winlink password (write-only)" box (a credential: no script types one). The gateway host is typed as 127.0.0.1 and the auto-check as 0
 # (a non-zero value would make the plugin dial out by itself). QUEUE MESSAGE and the mailbox keys act on the plugin's own local store.
 # No signal is fed: only STATE changes are asserted (the run word, the grant, the open pages, the settings echo).
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "Radio Email (Winlink-compatible)"
 state list.pluginSettings.names contains "Gateway host"
 +2 expect "START" enabled equals "true"

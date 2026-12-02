@@ -1,11 +1,11 @@
-#! frames=580 bank=1 plugins=all open=module:propagation-tools-0.1.0-abi3-win-x64.dll size=1600x1600
+#! frames=580 bank=1 plugins=propagation-tools@0.3.0 open=module:propagation-tools-0.3.0-abi3-win-x64.dll size=1600x1600
 # plugin-propagation-tools: Propagation Tools (propagation-tools 0.1.0, EXPERIMENTAL, tick rows 1154-1188; an IMAGE DECODER + PANEL, asks for
 # receiver control), docs 6.49 round two. Idle page: IDLE lamp, START, GRANT RECEIVER CONTROL, Keep running, < FITTED. START is read back from
 # the engine (decodersRunning) and from the page's key turning into STOP. The plugin's own plate keys (NEXT PAGE, PREV PAGE, REFRESH, NEXT HOUR,
 # PREV HOUR, rows 1160-1164) appear on the module page once it runs: the round-one dump gave their real wording, the same as the
 # inventory's. Windows: "Propagation Tools image" (picture, settings fold with the 13 fields rows 1174-1186, beacon preset keys row 1187) and
 # "Propagation Tools" (the panel). The settings fold is "Plugin settings" (groupbox #1, fold key #2).
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "Propagation Tools"
 +1 expect "START" enabled equals "true"
 +1 expect "GRANT RECEIVER CONTROL" enabled equals "true"
@@ -16,7 +16,7 @@ state list.plugins.names contains "Propagation Tools"
 state pages contains "Propagation Tools image"
 state decodersRunning >= 1
 # ---- the plate keys, then the module page's own keys ----
-+1 state list.pluginSettings.details contains propagation-tools-0.1.0-abi3-win-x64.dll
++1 state list.pluginSettings.details contains propagation-tools-0.3.0-abi3-win-x64.dll
 +1 state kit.panels >= 1
 +1 state kit.pictures >= 1
 +1 click "NEXT PAGE"

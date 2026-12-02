@@ -1,11 +1,11 @@
-#! frames=500 bank=1 plugins=all open=module:ft8-decoder-1.1.1-abi3-win-x64.dll size=1600x1600
+#! frames=500 bank=1 plugins=ft8-decoder@1.5.0 open=module:ft8-decoder-1.5.0-abi3-win-x64.dll size=1600x1600
 # plugin-ft8-decoder: FT8 Decoder (tick rows 697-710): the module page (START / STOP, GRANT, Keep running), the panel page
 # "FT8 - PSK Reporter" with its "Plugin settings" fold (Callsign, Locator, Report to PSK Reporter - labels from the DLL's strings), then
 # the thirteen presets on the Decoder output page. The dump after the fold opens is KEPT as a guard and for the initial state of the
 # Report box. No signal: state, not decodes.
 # START itself opens the plugin's windows: the pages read-back right after START is the assertion for FT8 - PSK Reporter; its tab is then
 # SELECTED with click "<page>"#2 (#1 is the DECODE bank row, a toggle that would close it) - no row click is used.
-120 state kit.plugins == 43
+120 state kit.plugins == 1
 state list.plugins.names contains "FT8"
 state pages contains "FT8"
 +1 expect "START" label equals "START"

@@ -1,4 +1,4 @@
-#! frames=700 bank=1 plugins=goes open=module:goes-0.2.0-abi3-win-x64.dll size=1600x1000
+#! frames=700 bank=1 plugins=goes@0.3.1 open=module:goes-0.3.1-abi3-win-x64.dll size=1600x1000
 # globe-goes: THE GOES DISK (docs 6.65): the GOES HRIT / LRIT picture page offers VIEW FLAT / 3D GLOBE. The globe is seen from the spacecraft's longitude (GOES-East 75.2 W, GOES-West
 # 137.0 W: the operator says which sent the picture, both HRIT presets share 1694.1 MHz), the received picture draped on the sphere through the fixed-grid navigation, a dashed disk edge,
 # the sub-satellite point, the receiver. No signal is fed here, so there is no picture: the globe says so. SPACECRAFT, the look angle from the receiver, the camera by the keyboard.
