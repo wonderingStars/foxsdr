@@ -1146,7 +1146,8 @@ private:
     static std::chrono::milliseconds slowOpenLimit();
     void beginSlowOpenClock(const std::string& kind);
     void fileSlowReport(const std::string& driverKey, const std::string& what, long long waitedMs, cascade::core::RadioOpLane::Choice choice);
-    void reopenRemembered(const cascade::gui::RememberedSource& m, const std::string& label);
+    // `keepCenterHz`: the air frequency to come back on, read BEFORE the radio was closed (after it the generator is what answers).
+    void reopenRemembered(const cascade::gui::RememberedSource& m, const std::string& label, std::optional<double> keepCenterHz);
     // Compares what applyRetuneNow asked for against what the source actually
     // landed on (SoapySDR devices coerce; the generator and IQ file never
     // do) and, past kTuneMismatchToleranceHz, sets tuneMismatchNote_ (shown
@@ -3635,6 +3636,7 @@ private:
     double airbandRateHz_ = 0.0;
     double airbandCentreHz_ = 0.0;                          // the readback after the last block tune
     bool airbandTuned_ = false;                             // a block has been tuned this session
+    bool airbandTunePending_ = false;                       // a block's tune is still with the radio's lane: the block is built when it answers
     const void* airbandSourceDevice_ = nullptr;             // the radio the blocks were cut for...
     std::string airbandSourceKind_;                         // ...and its kind: a different one means cut them again
     std::uint64_t airbandBlocksSeen_ = 0;
@@ -3846,6 +3848,7 @@ private:
     int airbandStart();
     void airbandStop(const std::string& why);
     void airbandTuneBlock(std::size_t index);
+    void airbandBuildBlock();   // the block airbandBlock_, once the radio has answered its tune
     // Once a pass, after the scanner's: the monitor's whole life (the hand-back, the rules that stop it, the squelch reports, the heard time,
     // the scan between blocks).
     void airbandFrame();

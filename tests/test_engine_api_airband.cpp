@@ -81,6 +81,8 @@ struct AppWindowTestAccess {
         Engine::testHooks_.nativeScan = &engine_api_test::fakeNativeScan;
         Engine::testHooks_.soapyScan = &engine_api_test::noSoapyRadios;
     }
+    // R1 (review of 0.99.118, engine finding 2): the fake radio's settings leave the control thread as an RTL-SDR's and an SDRplay's do.
+    static void fakeRadioOffControlThread(bool on) { Engine::testHooks_.alsoOffControlThread = on ? engine_api_test::kFakeRadioDriver : nullptr; }
     static void removeFakeRadio() {
         Engine::testHooks_.makeDevice = nullptr;
         Engine::testHooks_.nativeScan = nullptr;
@@ -552,6 +554,60 @@ void testOneChannelPerFrequency() {
     CHECK_EQ(pumped(d.eng, s, listenOp("")).status(), FOXAPI_NO_CHANGE);
     CHECK(!listening(s));
     s.run(testing::cmd(FOXAPI_OP_RUN, 0, 0));
+}
+
+// ---- B4: a tune the radio answers late (R1, review of 0.99.118, engine finding 2) --------------------------------------------------------------
+
+// An RTL-SDR's and an SDRplay's tune runs on the radio's lane and the control thread waits at most 250 ms for it. The monitor read the centre back on the next
+// line, so a tune answered later gave it the PREVIOUS centre: it stopped itself ("the radio could not tune to where the ticked frequencies are", or "the receiver
+// was retuned"), an unattended monitor on the first slow retune. The fake radio takes 700 ms over every tune here, and nothing may stop the monitor.
+void testSlowRetune() {
+    Access::installFakeRadio();
+    Access::fakeRadioOffControlThread(true);
+    for (const bool twoBlocks : {false, true}) {
+        Direct d;
+        testing::Session s(api(), d.eng.apiHandle(), FOXAPI_SESSION_LOCAL, kLocalGrants);
+        CHECK(s.ok());
+        if (twoBlocks) {
+            Access::seed(d.eng, {bm("Tower", 118.1e6, "AM", 10000.0, true), bm("Approach", 125.0e6, "AM", 10000.0, true)});
+        } else {
+            Access::seed(d.eng, twoRows());
+        }
+        passes(d.eng, 2);
+        CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPI_OP_SCAN_DEVICES)).status(), FOXAPI_OK);
+        CHECK(passUntil(d.eng, [&] {
+            for (int32_t i = 0; i < count(s, FOXAPI_LIST_DEVICES); ++i) {
+                if (std::string(item(s, FOXAPI_LIST_DEVICES, static_cast<std::uint32_t>(i)).detail) == engine_api_test::kFakeRadioId) { return true; }
+            }
+            return false;
+        }));
+        CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPI_OP_SELECT_SOURCE, 0, 0, engine_api_test::kFakeRadioId)).status(), FOXAPI_OK);
+        CHECK(passUntil(d.eng, [&] { return (s.state().flags & FOXAPI_RX_DEVICE_OPEN) != 0u; }));
+        receiverView(d, s);
+        engine_api_test::fakeRadioGainDelayMs().store(700);
+        CHECK_EQ(pumped(d.eng, s, listenOp("")).status(), FOXAPI_OK);
+        bool stopped = false;
+        const double wantCentre = twoBlocks ? 125.0e6 : 120.0e6;
+        const bool landed = passUntil(d.eng, [&] {
+            if (!listening(s)) {
+                stopped = true;
+                return true;
+            }
+            return std::fabs(s.state().centreHz - wantCentre) < 10000.0 && count(s, FOXAPI_LIST_AIRBAND_CHANNELS) > 0 &&
+                   (!twoBlocks || fact(s, "airband.block").rfind("Block 2 of 2", 0) == 0);
+        }, 20000);
+        std::printf("B4 (%s): landed %d, stopped %d, centre %.3f MHz, line \"%s\"\n", twoBlocks ? "two blocks" : "one block", landed ? 1 : 0, stopped ? 1 : 0,
+                    s.state().centreHz / 1e6, fact(s, "airband.block").c_str());
+        CHECK(!stopped);
+        CHECK(landed);
+        passes(d.eng, 5);
+        CHECK(listening(s));
+        engine_api_test::fakeRadioGainDelayMs().store(0);
+        CHECK_EQ(pumped(d.eng, s, stopOp()).status(), FOXAPI_OK);
+        s.run(testing::cmd(FOXAPI_OP_RUN, 0, 0));
+    }
+    Access::fakeRadioOffControlThread(false);
+    Access::removeFakeRadio();
 }
 
 // ---- C1: the hand-back -------------------------------------------------------------------------------------------------------------------
@@ -1098,6 +1154,7 @@ int main() {
     testAddRows();
     testListenAndStop();
     testBlockPlan();
+    testSlowRetune();
     testOneChannelPerFrequency();
     testHandBack();
     testHandBackOfALentRadio();

@@ -34,7 +34,7 @@ void RadioOpLane::launch(std::function<bool()> work) {
     std::shared_ptr<Flight> flight = std::make_shared<Flight>();
     running_->flight = flight;
     running_->sawPending = false;
-    auto body = [flight, work = std::move(work), tag = running_->op.tag, what = running_->op.what,
+    auto body = [flight, work = std::move(work), pending = running_->op.pending, tag = running_->op.tag, what = running_->op.what,
                  context = running_->undoing ? running_->op.undoContext : running_->op.context]() mutable {
         // (said again for the whole of this thread: the driver call, the report of a throw and the last word)
         const radioreport::CallerContextScope asHandedOver(context);
@@ -46,12 +46,22 @@ void RadioOpLane::launch(std::function<bool()> work) {
         } catch (...) {
             radioreport::noteControlRefused(nullptr, tag.c_str(), radioreport::Control::Other, "the driver threw during a " + what);
         }
+        // WHETHER THE DRIVER WAS STILL WAITING FOR ITS OWN ANSWER when the call returned, said here and now: an answer that lands before the owner's first look must not be
+        // taken for a refusal (review of 0.99.118, core-2 finding 4). The radio is still alive (the flight holds it, or the lane's owner does).
+        bool unanswered = false;
+        if (!ok && pending) {
+            try {
+                unanswered = pending();
+            } catch (...) {
+            }
+        }
         work = nullptr;  // before the radio it may point into is released
         std::shared_ptr<void> drop;
         std::function<void(bool)> lastWord;
         {
             std::lock_guard<std::mutex> lk(flight->m);
             flight->ok = ok;
+            flight->unanswered = unanswered;
             flight->returned = true;
             drop = std::move(flight->keepAlive);
             lastWord = std::move(flight->orphaned);  // set only by an abandon() that found the call still out
@@ -59,7 +69,20 @@ void RadioOpLane::launch(std::function<bool()> work) {
         flight->cv.notify_all();
         if (lastWord) { lastWord(ok); }  // (while `drop` still holds the radio)
     };
-    std::thread(std::move(body)).detach();
+    // A WORKER THAT CANNOT BE STARTED (the process is short of threads or memory; review of 0.99.118, engine finding 10): the call was never made, so the change is a
+    // refusal and the flight is over. Without this the exception left submit() and the flight never returned: the lane stayed busy for good, and every later setting of
+    // the radio was queued and never sent.
+    try {
+        if (spawn_) {
+            spawn_(std::move(body));
+        } else {
+            std::thread(std::move(body)).detach();
+        }
+    } catch (...) {
+        std::lock_guard<std::mutex> lk(flight->m);
+        flight->ok = false;
+        flight->returned = true;
+    }
 }
 
 bool RadioOpLane::finishIfAnswered(std::chrono::milliseconds wait) {
@@ -76,6 +99,7 @@ bool RadioOpLane::finishIfAnswered(std::chrono::milliseconds wait) {
             }
             if (!r.flight->returned) { return false; }
             ok = r.flight->ok;
+            if (r.flight->unanswered) { r.sawPending = true; }  // (the worker saw it pending, whether or not the owner did)
         }
         // (An undo's late answer is waited for too: the call after it would be refused while it is out.)
         if (r.op.pending) {
@@ -137,17 +161,20 @@ bool RadioOpLane::submit(Op op, std::chrono::milliseconds inlineBudget) {
     op.undoContext = op.context;
     poll();
     if (running_ != nullptr) {
-        for (Op& q : queue_) {
-            if (q.key == op.key) {
+        for (auto it = queue_.begin(); it != queue_.end(); ++it) {
+            if (it->key == op.key) {
                 // The newest value wins; what to go back to is still what the
                 // radio had before the first of them.
-                std::function<void()> undo = std::move(q.undo);
-                std::function<void()> undone = std::move(q.undone);
-                const radioreport::CallerContext undoContext = q.undoContext;
-                q = std::move(op);
-                if (undo || undone) { q.undoContext = undoContext; }
-                if (undo) { q.undo = std::move(undo); }
-                if (undone) { q.undone = std::move(undone); }
+                std::function<void()> undo = std::move(it->undo);
+                std::function<void()> undone = std::move(it->undone);
+                const radioreport::CallerContext undoContext = it->undoContext;
+                // AND IT TAKES THE NEWEST PLACE, not the older change's (review of 0.99.118, drivers finding 5): "gain 10, automatic gain on, gain 20" sent while a call
+                // is in flight must end on the gain, the last thing the user did, not on the automatic gain that was queued between the two.
+                queue_.erase(it);
+                if (undo || undone) { op.undoContext = undoContext; }
+                if (undo) { op.undo = std::move(undo); }
+                if (undone) { op.undone = std::move(undone); }
+                queue_.push_back(std::move(op));
                 return false;
             }
         }
