@@ -11212,7 +11212,17 @@ void Engine::telemetryStartup(const cascade::core::AppConfig& cfgGiven, const st
 void Engine::telemetryChoiceNotRead() {
     // Nothing else changes: the switch is off as it is built, no identifier exists, so nothing can be sent. Only what the save SAYS about that "off".
     telemetryChoiceUnread_ = !telemetryEnabled_;
-    cascade::core::diagWarnf("usage reporting: the stored usage-reporting choice could not be read, so nothing is sent; this is not recorded as switched off by you");
+    // THE OTHER TWO DATA SWITCHES ARE OFF UNTIL THEY CAN BE READ TOO (review core-1 finding 3): Diagnostics (no report, no crash upload) and the update check
+    // (nothing is asked of the update server). The interface's half is served to the window this way, and what the window starts from is the same, so the
+    // start makes no "click" of it. The person switches either on again by choice.
+    {
+        std::lock_guard<std::mutex> lk(interfaceHalfMutex_);
+        interfaceCfg_.diagnosticsEnabled = false;
+        interfaceCfg_.updateCheckEnabled = false;
+        windowDiagLast_ = false;
+        windowUpdateLast_ = false;
+    }
+    cascade::core::diagWarnf("usage reporting: the stored usage-reporting choice could not be read, so nothing is sent; this is not recorded as switched off by you. Diagnostics and the update check are off until you switch them on");
 }
 
 void Engine::telemetryJournal(cascade::core::AppConfig& cfg) {

@@ -871,6 +871,25 @@ void testSettingsFileGone(const fs::path& root) {
         CHECK(laid.find("\"telemetryChoiceUnread\": false") != std::string::npos);
     }
 
+    // N. (review core-1 finding 3) WHEN THE SETTINGS WERE HERE AND NONE CAN BE READ, no data switch reads as "on": Diagnostics and the update check are
+    // off until read, like Usage. A real first run (nothing there at all) keeps the defaults.
+    {
+        const fs::path d = folder("gone_n");
+        seedCopy(d, "config.json.20261126-101500.bak", AppConfig{});
+        writeBytesTo(d / "config.json.20261126-101500.bak", "{ cut");
+        AppConfig out = junkConfig();
+        ConfigStore::LoadReport rep;
+        CHECK(ConfigStore::load((d / "config.json").string(), out, err, &rep));
+        CHECK(rep.unreadableCopies == 1);
+        CHECK(out.telemetryChoiceUnread && !out.telemetryEnabled);
+        CHECK(!out.diagnosticsEnabled);
+        CHECK(!out.updateCheckEnabled);
+        const fs::path e = folder("gone_n_first");
+        AppConfig first = junkConfig();
+        CHECK(ConfigStore::load((e / "config.json").string(), first, err));
+        CHECK(first.diagnosticsEnabled && first.updateCheckEnabled);
+    }
+
     // M. (review core-1 finding 1) A SETTINGS FOLDER THAT DOES NOT ANSWER IS NOT A FIRST RUN. The look at the file says "not found" for a missing
     // PARENT as well (a drive that is not connected, a network folder that did not answer), so a first run is only called when the nearest folder
     // that does exist can be listed.

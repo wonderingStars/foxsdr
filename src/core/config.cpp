@@ -663,6 +663,9 @@ bool ConfigStore::load(const std::string& path, AppConfig& out, std::string& err
         // Settings were here and none of them can be read, so neither can the Usage choice: nothing is sent, and the "off" is not the person's.
         out.telemetryEnabled = false;
         out.telemetryChoiceUnread = true;
+        // ... and so cannot the other two data switches (review core-1 finding 3): off until read, never on by default.
+        out.diagnosticsEnabled = false;
+        out.updateCheckEnabled = false;
     }
     if (report != nullptr) { report->unreadableCopies = unreadable; }
     return true;  // first run (no copy at all), or no copy that reads: defaults, and nothing went wrong with a file that is there

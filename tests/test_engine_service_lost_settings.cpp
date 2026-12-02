@@ -242,8 +242,12 @@ void testRejectedFile(const fs::path& work) {
     const std::string whole = ConfigStore::serialize(seed(true));
     writeBytes(live, whole.substr(0, whole.size() / 2));   // cut off mid-write
     bool loaded = true;
-    AppConfig held = oneRun(live, &loaded);
+    // (review core-1 finding 3) the other two data switches are off until they can be read too: Diagnostics and the update check
+    std::string diag = "?", upd = "?";
+    AppConfig held = oneRun(live, &loaded, [&](EngineService& svc) { (void)svc.engine().consentFact("diagnostics", diag); (void)svc.engine().consentFact("updateCheck", upd); });
     CHECK(!loaded);
+    CHECK(diag == "0");
+    CHECK(upd == "0");
     CHECK(!held.telemetryEnabled);
     CHECK(held.telemetryInstallId.empty());
     CHECK(countStarting(dir, "config.json.bad-") == 1);
@@ -285,8 +289,11 @@ void testRejectedFile(const fs::path& work) {
     fs::create_directories(dir2);
     const fs::path live2 = dir2 / "config.json";
     writeBytes(dir2 / kCopyName, "{ cut");
-    held = oneRun(live2, &loaded);
+    diag = upd = "?";
+    held = oneRun(live2, &loaded, [&](EngineService& svc) { (void)svc.engine().consentFact("diagnostics", diag); (void)svc.engine().consentFact("updateCheck", upd); });
     CHECK(loaded);
+    CHECK(diag == "0");
+    CHECK(upd == "0");
     CHECK(!held.telemetryEnabled);
     CHECK(held.telemetryInstallId.empty());
     checkMarked(live2);

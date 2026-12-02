@@ -252,6 +252,7 @@ EngineService::Restored EngineService::restore() {
             if (report.cannotLook) { leaveUnseenAlone(); } else { setAsideDamaged(); }
             // The stored Usage choice was not read: nothing is sent, and the new file must not say the person switched it off.
             engine_.telemetryChoiceNotRead();
+            diagnosticsEnabled_ = false;   // (review core-1 finding 3) the hang-report folder follows the switch, and it cannot be read
             out.damaged = true;
             out.error = err;
             out.writesForbidden = writer_.writesForbidden();
