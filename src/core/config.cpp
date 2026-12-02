@@ -636,7 +636,7 @@ bool ConfigStore::load(const std::string& path, AppConfig& out, std::string& err
     if (path.empty()) { return true; }
     if (!nearestFolderAnswers(fs::path(path))) {
         if (report != nullptr) { report->cannotLook = true; }
-        error = "config: cannot tell whether \"" + path + "\" is there: the folder it would be in does not answer";
+        error = "config: the folder for \"" + path + "\" does not answer, so it cannot be told whether the file is there";
         return false;
     }
 
@@ -2574,23 +2574,20 @@ std::vector<std::string> ConfigStore::backupsOf(const std::string& path) {
     const fs::path dir = target.parent_path().empty() ? fs::path(".") : target.parent_path();
     // NEVER THROWS (review core-1 finding 6): it is called at the top of start-up, from load() and from the consent merge's worker. The walk steps with an
     // error code, and one entry whose name cannot be read as text (a lone surrogate in a Windows file name makes path::string() throw) is skipped, not the folder.
-    try {
-        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
-            try {
-                const std::string name = it->path().filename().string();
-                // "<file>.<15-char stamp>.bak": the stamp is digits and one dash, so a user's own "config.json.old.bak" is not ours
-                if (name.size() != stem.size() + 15 + 4 || name.rfind(stem, 0) != 0 || name.compare(name.size() - 4, 4, ".bak") != 0) { continue; }
-                bool stampOk = true;
-                for (std::size_t i = stem.size(); i < stem.size() + 15; ++i) {
-                    const char c = name[i];
-                    if (!(std::isdigit(static_cast<unsigned char>(c)) || (i == stem.size() + 8 && c == '-'))) { stampOk = false; }
-                }
-                if (stampOk) { out.push_back(it->path().string()); }
-            } catch (...) {
-                continue;
+    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        try {
+            const std::string name = it->path().filename().string();
+            // "<file>.<15-char stamp>.bak": the stamp is digits and one dash, so a user's own "config.json.old.bak" is not ours
+            if (name.size() != stem.size() + 15 + 4 || name.rfind(stem, 0) != 0 || name.compare(name.size() - 4, 4, ".bak") != 0) { continue; }
+            bool stampOk = true;
+            for (std::size_t i = stem.size(); i < stem.size() + 15; ++i) {
+                const char c = name[i];
+                if (!(std::isdigit(static_cast<unsigned char>(c)) || (i == stem.size() + 8 && c == '-'))) { stampOk = false; }
             }
+            if (stampOk) { out.push_back(it->path().string()); }
+        } catch (...) {
+            continue;
         }
-    } catch (...) {
     }
     std::sort(out.begin(), out.end());   // the stamp sorts oldest first
     return out;
