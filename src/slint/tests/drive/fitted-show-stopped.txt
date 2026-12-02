@@ -9,11 +9,15 @@ state workspace.plugin.aprs-decoder.stopped == 0
 # the module is idle (nothing uses it), so its row offers START; once it runs the row offers STOP, and STOP is the user's own stop. (The receiver's key on the
 # strip is "Stop the receiver (Ctrl+F2)", so these two names are the row's.)
 +1 click "START"
-+15 click "STOP"
+# (lane E35: a START from the row lands on the plugin's own page, so the Fitted modules tab is pressed to get back to the row; that page stays open after the stop and is closed here,
+# so that only the row's key can bring it back. The row's SHOW key reads "Open" since lane E34: the same key, the same showModule.)
++15 click "Fitted modules"
++10 click "STOP"
 +15 state workspace.plugin.aprs-decoder.stopped == 1
 expect "START" enabled equals "true"
-state pages == "pages: Fitted modules"
-+1 click "SHOW"
++3 click "Close Settings Fixture Panel"
++5 state pages == "pages: Fitted modules"
++1 click "Open"
 +30 state workspace.plugin.aprs-decoder.stopped == 0
 state pages contains "Settings Fixture Panel"
 state running == 1
