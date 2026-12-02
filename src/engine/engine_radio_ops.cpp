@@ -27,7 +27,9 @@ namespace rre = cascade::core::radioreport;
 
 bool Engine::settingsMayRunOffControlThread(const std::string& sourceKind) {
     if (testHooks_.alsoOffControlThread != nullptr && sourceKind == testHooks_.alsoOffControlThread) { return true; }
-    return sourceKind == "sdrplay";
+    // "rtlsdr" (E43): a hung USB transfer to the dongle held the control thread for seconds in a gain write (field freeze, 0.99.117). Its driver serialises every
+    // call under one device lock and keeps its own wanted-state, so its setters were already safe to call from a thread other than the reader's.
+    return sourceKind == "sdrplay" || sourceKind == "rtlsdr";
 }
 
 bool Engine::radioCall(RadioCall c) {
