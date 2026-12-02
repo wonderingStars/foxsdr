@@ -10,7 +10,8 @@
 //   D  a lost packet is counted from the 4-bit counter, a repeat and another stream are dropped, garbage is dropped and counted, never fatal;
 //   E  with no rate typed, the rate and centre come from the context packet, a later change of rate ends the stream with a sentence, and with
 //      no context packet the open fails with a sentence;
-//   F  real datagrams on 127.0.0.1 from a second sender; silence declares the radio lost; closing is quick.
+//   F  real datagrams on 127.0.0.1 from a second sender; silence declares the radio lost; closing is quick;
+//   G  with no sid= typed and two streams on the port, the stream of the context packet the rate came from is the one played, not the first data heard.
 // Loopback sockets only.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
@@ -438,6 +439,28 @@ void testContext() {
     }
 }
 
+void testTwoStreamsNoSid() {
+    std::printf("G: no sid= typed, two streams on one port: the stream of the context packet is the one played (drivers finding 7 of the 0.99.118 review)\n");
+    auto link = std::make_shared<Datagrams>();
+    link->push(rateAndFreqContext(1920000.0, 100123456.5));   // stream 0x1234's context: the rate the source opens at
+    RawIqNetSource src;
+    CHECK(src.openWithTransportForTest("vita49://127.0.0.1:4991?timeout=3000", link));
+    if (!src.isOpen()) { std::printf("   %s\n", src.lastError()); return; }
+    CHECK(src.start());
+    // stream 0x9999's data arrives FIRST: it must not be taken as the stream just because it was heard first
+    Opt other;
+    other.sid = 0x9999;
+    other.count = 0;
+    link->push(packet(other, s16body({{7, 7}})));
+    Opt mine;
+    mine.sid = 0x1234;
+    mine.count = 0;
+    link->push(packet(mine, s16body({{1, 1}})));
+    CHECK((drain(src, 1, 4000) == std::vector<std::complex<float>>{w16(1, 1)}));
+    CHECK(waitFor([&] { return src.strayDatagrams() >= 1; }, 3000));   // the other stream's packet was dropped and counted
+    CHECK(!src.faulted());
+}
+
 void testRealSockets() {
     std::printf("F: real datagrams on 127.0.0.1\n");
     std::uint16_t port = 0;
@@ -496,6 +519,7 @@ int main() {
     testSamples();
     testLossAndGarbage();
     testContext();
+    testTwoStreamsNoSid();
     testRealSockets();
     return testSummary("test_vita49_source");
 }

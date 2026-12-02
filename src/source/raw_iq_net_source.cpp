@@ -488,6 +488,12 @@ bool RawIqNetSource::openImpl(const std::string& args, std::shared_ptr<iiod::Tra
                 have = true;
                 rate = k.sampleRateHz;
                 r->contextRateHz = k.sampleRateHz;
+                // THE STREAM THIS RATE BELONGS TO is the stream that is played (drivers finding 7 of the 0.99.118 review): with no sid= typed, the first DATA heard used to
+                // be taken, which on a port two streams share was whichever sent first, at the other stream's rate. A context packet with no stream id names none.
+                if (!spec.haveStreamId && k.hasStreamId) {
+                    r->haveSid = true;
+                    r->sid = k.streamId;
+                }
                 if (k.hasRfHz) {
                     centre = k.rfHz;
                     contextCentre = true;
