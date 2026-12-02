@@ -4410,8 +4410,10 @@ int main(int argc, char** argv) {
             else if (what == "pictures") { n = kit.images().size(); }
             else if (what == "lines") { n = kit.decoderLines().size(); }
             else if (what == "mapPages") { n = kit.mapPages().size(); }
+            else if (what == "stripText") { out = publisher.stripTextsLine(); return std::string(); }
+            else if (what == "strip") { out = publisher.stripsLine(); return std::string(); }   // lane E36: the status strips of the open plugin pages
             else if (what == "tilesNote") { out = publisher.tilesNoteLine(); return std::string(); }   // user bug B: the note over a map page while its tiles are missing ("" none); the `kit.` names were a closed list, so the line below never answered
-            else { return "kit.plugins|tracks|panels|instruments|pictures|lines|mapPages|tilesNote, not " + name; }
+            else { return "kit.plugins|tracks|panels|instruments|pictures|lines|mapPages|tilesNote|strip|stripText, not " + name; }
             out = std::to_string(n);
             return std::string();
         }

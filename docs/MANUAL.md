@@ -604,6 +604,31 @@ If you upgrade from a release that ran every plugin all the time, every plugin b
 you had stopped stay stopped, now remembered by id) — so a decoder that used to collect data with
 nothing on the screen stops doing that until you tick **Keep running** for it.
 
+**The status strip.** The first line of every plugin's own page - its picture, its table, its
+instrument, its map and its module page - says whether the plugin is being fed and, when it is not,
+why not, in the program's own words, so an empty page is never the only thing you are told.
+"Nothing to show." and "Waiting for the first image..." are still there; they are now under a line
+that says what the page is waiting for. The strip reads, in this order of priority (the first that
+is true is the one shown, and the ones you can do something about come before the ones you cannot):
+*the file was refused*; *you stopped it* (the page's **START** key); *the program switched it off after
+a fault* (**Re-enable**); *it runs on another radio than the one you are looking at* (**Run it on
+radio n**); *it needs a sample rate the radio is not producing* - the program's own sentence, and,
+only when the radio can make that rate, **Set the radio to 2.4 MS/s**, a key that changes the
+radio's sample rate and says so; *the receiver is stopped* (**Start the receiver**, which starts the
+radio and says so); *nothing is using it, so it is asleep* (**START**); *the radio is still opening*;
+*no radio is open*; a sentence the plugin's runner recorded (it failed to start, it declares nothing
+to be fed); *it takes no signal from the radio*, which is not a fault. When the plugin is being fed
+the strip says for how long, then the plugin's own latest line, and "Nothing decoded yet" until it has
+put a picture, a row, an instrument reading or a map target on its page (a plugin whose only output
+is text counts its lines). A plugin that is fed and silent after it asked to move the receiver and
+was refused, or asked to change the radio's settings and was not allowed, says so with **Allow it
+to move the receiver** or **Allow it to change the radio's settings**. No key is ever pressed for
+you: the key is yours, and it says what it does. A module's own page already has **START** and
+**Re-enable** in its header, so there the strip says the same in words and leaves the key to the
+header. A plugin that handles private data (it says so in its descriptor) shows the state and the
+time, never its own line. The Decoder output page, Fitted modules, the store and the other pages that
+are not one plugin's carry no strip.
+
 **Stop and start.** In the Fitted modules window every loaded module's row
 carries a **STOP** key, and a stopped or an idle one carries **START** (which pins
 it: it sets ALWAYS); the module's

@@ -54,6 +54,8 @@ list(APPEND foxsdr_slint_sources desk_logic.cpp gaps_logic.cpp gaps_win.cpp diag
 list(APPEND foxsdr_slint_sources lanec_logic.cpp lanec_publish.cpp)
 # SCREEN LANE J (docs/multi-radio-records/screen-j.md): the map page's layers, replay, filter and units, the Sky and Antenna pages (mapj_logic: pure; kit_publish_mapj: KitPublisher members; ui/mapj.slint)
 list(APPEND foxsdr_slint_sources mapj_logic.cpp kit_publish_mapj.cpp)
+# LANE E36: the plugin status strip (strip_logic: pure; ui/plugin_strip.slint draws it at the top of every plugin page)
+list(APPEND foxsdr_slint_sources strip_logic.cpp)
 # SCREEN LANE K (docs/multi-radio-records/screen-k.md): the rows lane K adds to the SYSTEM bank, the sheets, the Matrix (lanek_logic: pure; lanek_publish: the LaneK and LaneKMatrix globals)
 list(APPEND foxsdr_slint_sources lanek_logic.cpp lanek_spectrum.cpp lanek_audio.cpp lanek_publish.cpp)
 # SCREEN LANE L (docs/multi-radio-records/screen-l.md): eleven more SYSTEM sections over the wiring lanes' operations and facts (lanel_logic: pure; lanel_publish: the LaneL global)
@@ -287,7 +289,7 @@ target_compile_definitions(test_slint_drive_run PRIVATE FOXSDR_DRIVE_FIXTURE_PLU
 # pluginsdir=journey (lane E34): the stand-in decoders of the "Open this plugin" journeys, built by tests/CMakeLists.txt journey_plugins into a folder of their own
 target_compile_definitions(test_slint_drive_run PRIVATE FOXSDR_DRIVE_JOURNEY_PLUGINS_DIR="${CMAKE_BINARY_DIR}/tests/journey_plugins")
 if(NOT CMAKE_VERSION VERSION_LESS 3.0)
-    add_dependencies(test_slint_drive_run wg3_plugins journey_plugins)
+    add_dependencies(test_slint_drive_run wg3_plugins journey_plugins strip_plugins)
 endif()
 # Every gui test here requires the fixture gui_desktop (tests/CMakeLists.txt, "THE DESKTOP GUARD"): none starts on the visible desktop.
 add_test(NAME test_slint_drive_run COMMAND test_slint_drive_run)
