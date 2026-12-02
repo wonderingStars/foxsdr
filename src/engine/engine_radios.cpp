@@ -256,6 +256,10 @@ void Engine::removeReceiverSlot(std::size_t slot) {
         reapPendingDeviceOpen();
         rx().device_ = nullptr;
         rx().soapyView_ = nullptr;
+        // A DRIVER CALL STILL INSIDE THIS RADIO (CF3; review of 0.99.118, engine finding 1): a setting on the radio's lane has a worker holding the radio. The Receiver's
+        // destruction below would free the device under that worker (the lane's own destructor abandons with no keep-alive). So the radio goes to the lane, as a source
+        // change and the quit do (installSource, shutdownStop): the lane releases it on the worker when the call returns, and this thread does not wait for it.
+        if (rx().radioOps_.busy()) { installSource(nullptr); }
         rx().pipeline_.audio().close();
     }
     if (scannerSlot_ == slot && scanner_.active()) { scanner_.stop(); }

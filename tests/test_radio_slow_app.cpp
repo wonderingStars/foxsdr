@@ -284,6 +284,12 @@ struct AppWindowTestAccess {
         return passseam::read<bool>(eng(a), [&] { return eng(a).slowRadioOf(static_cast<std::size_t>(radio - 1), out); });
     }
     static bool laneBusy(AppWindow& a) { return passseam::read<bool>(eng(a), [&] { return eng(a).rx().radioOps_.busy(); }); }
+    static bool laneBusySlot(AppWindow& a, int radio) {
+        return passseam::read<bool>(eng(a), [&] {
+            const auto& r = eng(a).receivers_[static_cast<std::size_t>(radio - 1)];
+            return r != nullptr && r->radioOps_.busy();
+        });
+    }
     static void retune(AppWindow& a, double hz) {
         const stallwatch::Watch watch("a pass (a retune)", kPassLimitMs);
         passseam::on(eng(a), [&] { eng(a).applyRetuneNow(hz); });
@@ -863,6 +869,32 @@ void twoRadios(AppWindow& app, fakesdrplay::FakeSdrPlayApi& fake) {
     pumpFor(app, 3000);
 }
 
+// R1 (review of 0.99.118, engine finding 1 and core-2 finding 1, HIGH): A RADIO REMOVED WHILE A DRIVER CALL IS STILL INSIDE IT. Radio 2 to 8 are removed by destroying the
+// Receiver, and its pipeline frees the device; the worker holding the setting call then returned into freed memory. The radio must go to the lane, which releases it
+// when the call returns (as a source change and the quit already do), and the removal must not wait for the call.
+void removedWhileACallIsInside(AppWindow& app) {
+    std::printf("  a radio removed while a call is inside it: not destroyed under the call\n");
+    CHECK(Access::hasDevice(app, 2));
+    CHECK(pumpUntil(app, [&] { return !Access::laneBusySlot(app, 2); }, 12000));
+    const int liveBefore = engine_api_test::fakeRadioLive().load();
+    engine_api_test::fakeRadioDelayCalls(1500);
+    cmd::QueuedCommand gain = cmd::makeText(FOXAPI_OP_SET_GAIN, "TUNER", 0, 0, 7.0);
+    gain.c.target = 2;
+    CHECK(Access::onePassMs(app, {gain}) < 1000);
+    engine_api_test::fakeRadioClearDelayOnceTaken();
+    CHECK(Access::laneBusySlot(app, 2));
+    const auto t0 = std::chrono::steady_clock::now();
+    const FoxCommandResult removed = Access::apply(app, cmd::makeInt(FOXAPI_OP_RADIO_REMOVE, 2));
+    const long long took = msSince(t0);
+    std::printf("    the removal took %lld ms; radios open: %d then %d\n", took, liveBefore, engine_api_test::fakeRadioLive().load());
+    CHECK(removed.status == FOXAPI_OK);
+    CHECK(took < 1000);
+    CHECK(!Access::hasDevice(app, 2));
+    CHECK(engine_api_test::fakeRadioLive().load() == liveBefore);  // not destroyed under the call
+    pumpFor(app, 2500);
+    CHECK(engine_api_test::fakeRadioLive().load() == liveBefore - 1);  // released when it came back
+}
+
 }  // namespace
 
 int main() {
@@ -978,6 +1010,7 @@ int main() {
         sdrPlayOpenCase(app);
         Access::chooseGenerator(app);
         twoRadios(app, fake);
+        removedWhileACallIsInside(app);
 
         std::printf("  quit while a call is inside a radio\n");
         Access::choose(app, engine_api_test::kFakeRadioArgs);
