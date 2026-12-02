@@ -183,7 +183,9 @@ int main() {
     for (const char* url : {"FOXSDR_TELEMETRY_URL", "FOXSDR_CRASH_URL", "FOXSDR_UPDATE_URL", "FOXSDR_REPORTS_URL", "FOXSDR_FEATURE_URL", "FOXSDR_PROBLEM_URL"}) {
         setEnv(url, "http://127.0.0.1:9/");
     }
-    setEnv("FOXSDR_SLINT_SIZE", "1600x1200");
+    // (1600x1500, was 1600x1200: the plugins drawer's rows are as tall as their sentences since lane E29's DrawerSentence, so the third plugin's page key lay below a
+    // 1200-high window's foot, where the scripted input finds no control; the smallest window is looked at separately below)
+    setEnv("FOXSDR_SLINT_SIZE", "1600x1500");
     setEnv("CASCADE_DECODE_TEST", "1");   // a bounded run keeps the receiver stopped unless asked (engine/window_service_options.cpp)
     g_cfg = g_dir / "config.json";
     {
