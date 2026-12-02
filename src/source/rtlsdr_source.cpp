@@ -2140,6 +2140,18 @@ bool RtlSdrSource::setCenterFrequencyHz(double hz) {
         setError(buf);
         return false;
     }
+    // A GAP IN THE RANGE is the same kind of refusal (review of 0.99.118, drivers finding 3): the person's value is outside what this radio can tune, the radio was
+    // never asked, and it is reported as the person's own out-of-range value, not as the radio's refusal. The words carry no frequency.
+    double gapLo = 0.0;
+    double gapHi = 0.0;
+    if (link_->tuner->tuneGapHz(gapLo, gapHi) && hz > gapLo && hz < gapHi) {
+        char buf[200];
+        std::snprintf(buf, sizeof(buf), "the %s tuner in this radio cannot tune between %.0f and %.0f MHz: it has a gap between its upper two ranges", link_->tuner->name(),
+                      gapLo / 1e6, gapHi / 1e6);
+        rre::noteControlRefused(this, "rtlsdr", rre::Control::Frequency, "inside the gap in the range this radio can tune", /*userRange=*/true);
+        setError(buf);
+        return false;
+    }
     if (!retuneLocked(hz)) {
         setError(rre::noteControlRefusedText(this, "rtlsdr", rre::Control::Frequency, "the radio would not tune there: " + link_->tuner->lastError() + " [" +
                  link_->rtl->lastError() + "]") + notAnsweringWords(*link_));
@@ -2276,6 +2288,14 @@ bool RtlSdrSource::frequencyRangeHz(double& loHz, double& hiHz) const {
         return true;
     }
     return rangeLocked(loHz, hiHz);
+}
+
+bool RtlSdrSource::frequencyGapHz(double& loHz, double& hiHz) const {
+    std::unique_lock<std::timed_mutex> lk = readbackLock(*link_);
+    if (!lk.owns_lock() || !link_->tuner) { return false; }
+    const int c = directChoice_.load(std::memory_order_relaxed);
+    if ((c == 2 || c == 3) && link_->directSupportedCached) { return false; }   // direct sampling's own range has no gap
+    return link_->tuner->tuneGapHz(loHz, hiHz);
 }
 
 std::string RtlSdrSource::tunerName() const {

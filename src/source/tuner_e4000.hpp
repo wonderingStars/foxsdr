@@ -33,6 +33,10 @@ constexpr std::uint8_t kE4000IdReg = 0x02;        // register map: "Master3, Elo
 constexpr std::uint8_t kE4000IdValue = 0x40;      // its default, 0100 0000
 constexpr std::uint32_t kE4000MinHz = 64000000;   // "64MHz to 1700MHz Input Frequency Range"
 constexpr std::uint32_t kE4000MaxHz = 1700000000;
+// THE GAP between the upper two ranges: with the single-phase dividers 4 (to 975 MHz, VCO 3900) and 2 (from 1300 MHz, VCO 2600) no oscillator can be made strictly
+// between them (TunerE4000::pllFor; test_rtlsdr_e4000 case G walks the whole range and finds exactly this).
+constexpr std::uint32_t kE4000GapLoHz = 975000000;
+constexpr std::uint32_t kE4000GapHiHz = 1300000000;
 // Three-phase mixing is "for VHF operation and not for UHF or L band" (section 1.7). Below this it is on.
 constexpr std::uint32_t kE4000ThreePhaseBelowHz = 350000000;
 
@@ -61,6 +65,11 @@ public:
     void tuneRangeHz(double& loHz, double& hiHz) const override {
         loHz = kE4000MinHz;
         hiHz = kE4000MaxHz;
+    }
+    bool tuneGapHz(double& loHz, double& hiHz) const override {
+        loHz = kE4000GapLoHz;
+        hiHz = kE4000GapHiHz;
+        return true;
     }
 
     // The demodulator stays as initBaseband() leaves it: zero-IF input on, down-converter at 0 Hz.

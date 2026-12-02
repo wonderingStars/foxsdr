@@ -153,6 +153,21 @@ inline std::string tuneRefusedMessage(double requestHz, bool hasRange, double ra
     return msg;
 }
 
+// --- A tune the radio REFUSED because it falls in a GAP of its range (review of 0.99.118, drivers finding 3) ---------------------------------------------
+//
+// tuneRefusedMessage above says nothing for a refusal inside the published range, because that is a busy driver. A radio that publishes a GAP (the Elonics E4000 has
+// none between 975 and 1300 MHz: DeviceSource::frequencyGapHz) is the exception: a request strictly inside the gap is a fact about the radio, and the dial stayed.
+inline std::string tuneGapMessage(double requestHz, bool hasGap, double gapLoHz, double gapHiHz, bool isPluginPreset) {
+    if (!hasGap || !(gapHiHz > gapLoHz)) { return {}; }
+    if (!(requestHz > gapLoHz && requestHz < gapHiHz)) { return {}; }   // the edges are tunable
+    std::string msg = "This radio cannot tune to " + detail::formatTuneFreq(requestHz) + " - it stayed where it was. Its tuner has a gap from " +
+                      detail::formatTuneFreq(gapLoHz) + " to " + detail::formatTuneFreq(gapHiHz) + ".";
+    if (isPluginPreset) {
+        msg += " This preset needs a receiver that covers that band.";
+    }
+    return msg;
+}
+
 // --- A frequency offered to a list, not tuned (0.99.66) --------------------
 //
 // The Airband section's add row takes a frequency the radio will be asked for
