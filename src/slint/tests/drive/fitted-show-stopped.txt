@@ -1,0 +1,20 @@
+#! frames=420 size=1400x1500 bank=1 plugins=aprs-decoder@1.0.3 pluginsdir=fixture config=tour-profile-no-update-check.json
+# fitted-show-stopped (lane E29): the SHOW key of the Fitted modules page on a module the user STOPPED. The kit's own rule (kit_publish.cpp showModule): "SHOW starts it
+# first and shows the pages when the engine says it runs". Up to 0.99.117 the key sent STOP instead: the module stayed stopped and no page came. IN THE GATE: pluginsdir=fixture
+# fits the settings fixture plugin (a panel, "Settings Fixture Panel"); the user's own plugin folder is never read. The settings seed says volume 0, Usage and the update check off.
+120 state kit.plugins == 1
++1 click "Plugins"
++10 state pages contains "Fitted modules"
+state workspace.plugin.aprs-decoder.stopped == 0
+# the module is idle (nothing uses it), so its row offers START; once it runs the row offers STOP, and STOP is the user's own stop. (The receiver's key on the
+# strip is "Stop the receiver (Ctrl+F2)", so these two names are the row's.)
++1 click "START"
++15 click "STOP"
++15 state workspace.plugin.aprs-decoder.stopped == 1
+expect "START" enabled equals "true"
+state pages == "pages: Fitted modules"
++1 click "SHOW"
++30 state workspace.plugin.aprs-decoder.stopped == 0
+state pages contains "Settings Fixture Panel"
+state running == 1
++1 shot "fitted-show-stopped.png"

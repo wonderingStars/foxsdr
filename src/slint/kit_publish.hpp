@@ -91,6 +91,8 @@ public:
     std::size_t pageCount() const { return pages_.size(); }
     std::size_t openMapPages() const;
     std::string pagesLine() const;   // "pages: output, APT image(torn)" for the bounded run
+    // The search box's PLUGIN row (lane E29): shows that module - what its SHOW key does, or its module page when it has no page of its own. Never retunes.
+    void pickModule(const std::string& name);
     std::string tilesNoteLine() const;   // user bug B: the note a map page shows while its tiles are missing ("" none), for the bounded run's `state kit.tilesNote`
     // A bounded run's self-capture (FOXSDR_SLINT_OPEN="output,fitted,panel:<name>,instrument:<name>|<title>,image:<name>,map:<name>,module:<file>"):
     // the pages named are opened on the first publish that knows the plugins, the last one named is shown. Never set in a release.

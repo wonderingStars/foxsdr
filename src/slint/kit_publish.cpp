@@ -235,7 +235,7 @@ void KitPublisher::syncOpenSet() {
 // (not moved in front of other torn windows). A STOPPED module cannot have pages (openWindowsFor refuses it), so SHOW starts it first and shows the pages when the engine says it runs.
 void KitPublisher::showModule(const PluginRow& r) {
     if (!r.loaded || (r.caps & (CASCADE_CAP_PANEL | CASCADE_CAP_IMAGE_DECODER | CASCADE_CAP_INSTRUMENT | CASCADE_CAP_TRACK_SOURCE)) == 0u) { return; }
-    if (r.stopped) { kit_.startStop(r.file, true); showPending_.insert(r.file); return; }
+    if (r.stopped) { kit_.startStop(r.file, false); showPending_.insert(r.file); return; }   // (the second argument is STOP: false starts it)
     openWindowsFor(r, false);
     const std::string ids[] = {"panel:" + r.name, "instrument:" + r.name + "|", "image:" + r.name, "map:" + r.name};
     for (const std::string& id : ids) {
@@ -246,6 +246,26 @@ void KitPublisher::showModule(const PluginRow& r) {
             }
         }
     }
+}
+
+// THE SEARCH BOX'S PLUGIN ROW (lane E29): picking a plugin ALWAYS SHOWS IT. A module with a page of its own gets what its SHOW key does (above: a stopped one is started
+// first); any other one - a decoder with nothing to draw, a module the host refused - gets its own module page, the one a double click on its Fitted modules row opens.
+// Nothing here retunes the radio. `name` is the row's name in the engine's plugin list; of two modules of one name the loaded one is meant. Up to 0.99.117 the row only
+// switched the control strip to the DECODE bank.
+void KitPublisher::pickModule(const std::string& name) {
+    const PluginRow* found = nullptr;
+    for (const PluginRow& r : kit_.lists().rows) {
+        if (r.name == name && (found == nullptr || (!found->loaded && r.loaded))) { found = &r; }
+    }
+    if (found == nullptr) { return; }
+    const PluginRow row = *found;
+    if (row.loaded && (row.caps & (CASCADE_CAP_PANEL | CASCADE_CAP_IMAGE_DECODER | CASCADE_CAP_INSTRUMENT | CASCADE_CAP_TRACK_SOURCE)) != 0u) {
+        showModule(row);
+        return;
+    }
+    const std::string id = "module:" + row.file;
+    openPage(id, 7, row.name, row.file, row.caps != 0u ? row.name : row.file);
+    if (Page* page = findPage(id); page != nullptr && page->torn) { page->rolled = false; } else { showPage(id); }
 }
 
 void KitPublisher::openWindowsFor(const PluginRow& r, bool withOutput) {

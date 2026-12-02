@@ -57,6 +57,7 @@
 #define CASCADE_GUI_CONFIG_WRITER_HPP
 
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <future>
 #include <string>
@@ -64,6 +65,7 @@
 #include <utility>
 
 #include "core/thread_beats.hpp"
+#include "core/write_fence.hpp"
 
 namespace cascade::gui {
 
@@ -125,13 +127,17 @@ public:
     void requestAsync(std::string path, std::string text) {
         // A writer told not to write writes nothing - and does not pretend it did (lastOk()).
         if (forbidden_) { return; }
+        // THE WRITE'S TICKET IS TAKEN HERE, when it is asked for (core/write_fence.hpp): a write that is left behind keeps it however late its
+        // worker gets to the file, so it cannot land on what has replaced the file since.
+        const std::uint64_t asked = cascade::core::writefence::ticket();
         if (inFlight()) {
             queuedPath_ = std::move(path);
             queuedText_ = std::move(text);
+            queuedAsked_ = asked;
             hasQueued_ = true;
             return;
         }
-        start(std::move(path), std::move(text));
+        start(std::move(path), std::move(text), asked);
     }
 
     // THIS WRITER MUST NOT WRITE (0.99.65). The file it saves is DAMAGED - it failed to load - and
@@ -156,7 +162,7 @@ public:
         collect();
         if (hasQueued_) {
             hasQueued_ = false;
-            start(std::move(queuedPath_), std::move(queuedText_));
+            start(std::move(queuedPath_), std::move(queuedText_), queuedAsked_);
         }
         return true;
     }
@@ -201,7 +207,7 @@ public:
             collect();
             if (hasQueued_) {
                 hasQueued_ = false;
-                start(std::move(queuedPath_), std::move(queuedText_));
+                start(std::move(queuedPath_), std::move(queuedText_), queuedAsked_);
                 continue;
             }
         }
@@ -214,10 +220,11 @@ private:
         std::string error;
     };
 
-    void start(std::string path, std::string text) {
+    void start(std::string path, std::string text, std::uint64_t asked) {
         Writer w = writer_;
         future_ = std::async(std::launch::async,
-                              [w, path = std::move(path), text = std::move(text)]() mutable -> Outcome {
+                              [w, asked, path = std::move(path), text = std::move(text)]() mutable -> Outcome {
+                                  const cascade::core::writefence::AskedAt ticket(asked);
                                   // THE HEARTBEAT (core/thread_beats.hpp, 6.27): the settings write is the thread's life; a
                                   // profile folder on a share that has gone away is named by the Disk kind's budget.
                                   cascade::core::beats::Registration beat(cascade::core::beats::kThreadConfigWrite);
@@ -251,6 +258,7 @@ private:
     std::future<Outcome> future_;
     std::string queuedPath_;
     std::string queuedText_;
+    std::uint64_t queuedAsked_ = 0;
     bool hasQueued_ = false;
     bool forbidden_ = false;
     bool lastOk_ = false;

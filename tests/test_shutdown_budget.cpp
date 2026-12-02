@@ -1263,6 +1263,12 @@ const KnownWait kKnownWaits[] = {
      "session that reaches this at all already had its one deliberate chance, at "
      "kSaveBound above"},
 
+    // A SAVE LEFT BEHIND MAY NOT LAND ON A NEWER WRITE (lane E29, core/write_fence.hpp).
+    {"src/core/write_fence.hpp", "kRenameWait", 0,
+     "shutOutEarlierWrites()'s bound, asked only by the window's settings keeper when it applies a pending import, switch or reset "
+     "(SettingsKeeper::apply, from finishAtExit): after service.stop() and duties.closed(), the teardown's last phase - outside the "
+     "budgeted stretch. Spent only while a rename that a save left behind is still inside the filesystem; zero otherwise"},
+
     // THE BETA-TESTER LINK-REQUEST POLL (field report "hang ntdll.dll @
     // __std_fs_get_stats", 0.99.59). Its once-a-second exists() on the config
     // directory ran on the GUI thread and froze it; gui/link_request_poll.hpp

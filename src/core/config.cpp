@@ -23,6 +23,7 @@
 #include "core/telemetry.hpp"
 #include "core/tester_usage.hpp"
 #include "core/write_fault.hpp"
+#include "core/write_fence.hpp"
 // validAudioBufferSetting(): the four buffers the sink has (0.99.73).
 #include "sink/audio_out.hpp"
 // clampScopeRangeNm(), the demod scope's clamps and railBankFromIndex(): the
@@ -2360,13 +2361,24 @@ std::string ConfigStore::serialize(const AppConfig& cfg) {
 bool ConfigStore::writeFile(const std::string& path, const std::string& plainText,
                              std::string& error) {
     error.clear();
+    // WHEN THIS WRITE WAS ASKED FOR (core/write_fence.hpp): a save the disk made wait may not land on what has replaced the file since.
+    const std::uint64_t asked = writefence::thisWrite();
+    const auto shutOut = [&error]() {
+        diagLogf("config: a late save was not made - the file has been replaced by a newer write since the save was asked for");
+        error = "config: this save was left behind, and a newer write has replaced the file since";
+        return false;
+    };
     // THE SECRETS LEAVE THE TEXT (core/secret_vault.hpp): they go to the per-user protected store beside the file; when the store refuses, the
     // value stays in the file (nothing is lost) and the refusal is reported.
     std::string text;
     {
         std::string why;
         bool kept = false;
-        text = vault::splitForWrite(path, plainText, why, kept);
+        {   // (the protected store is a file of the settings file's own: the same fence)
+            const writefence::Landing landing(fs::path(path), asked);
+            if (!landing.allowed()) { return shutOut(); }
+            text = vault::splitForWrite(path, plainText, why, kept);
+        }
         if (kept) { diagWarnf("settings: the protected store could not take a secret (%s): it stays in the settings file", why.c_str());
             health::noteRecovered(health::Recovered::CfgSave); }
     }
@@ -2431,7 +2443,16 @@ bool ConfigStore::writeFile(const std::string& path, const std::string& plainTex
 
     // THE LIVE NAME IS NEVER EMPTY: one rename replaces the old file with the new one. (Up to 0.99.117 the old file was first RENAMED to the dated
     // copy, so between the two renames there was no settings file at all, and a run that ended there started fresh next time.)
-    fs::rename(tmp, target, ec);
+    {
+        const writefence::Landing landing(target, asked);   // held across the rename: a newer write waits for it, or it is never made
+        if (!landing.allowed()) {
+            std::error_code ignored;
+            fs::remove(tmp, ignored);
+            if (!backup.empty()) { fs::remove(backup, ignored); }
+            return shutOut();
+        }
+        fs::rename(tmp, target, ec);
+    }
     if (ec) {
         // Target locked, permission lost, etc. The old config is untouched —
         // that is the whole point — but the temp must not accumulate, and a

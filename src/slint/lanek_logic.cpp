@@ -14,6 +14,7 @@
 
 #include "core/i18n.hpp"
 #include "core/sys_hash.hpp"
+#include "core/write_fence.hpp"
 
 namespace foxsdr::slintlanek {
 
@@ -375,26 +376,49 @@ SyncReport SettingsKeeper::sync(const fs::path& shared, std::map<std::string, st
     return r;
 }
 
+namespace {
+// THE ENGINE'S LAST SAVES MAY STILL BE OUT: one the disk did not answer in time was abandoned, and its rename happens whenever the disk comes back (core/write_fence.hpp).
+// Before files are replaced here, every write asked for until now is shut out of them - and a rename already inside the filesystem finishes first, so what is planned next
+// reads it. When it does not finish in the bound nothing is changed and the reason is given.
+bool shutOutEarlierSaves(const std::vector<fs::path>& paths, std::string& detail) {
+    if (cascade::core::writefence::shutOutEarlierWrites(paths)) { return true; }
+    detail = "an earlier save is still being written, so nothing was changed";
+    return false;
+}
+std::vector<fs::path> filesIn(const fs::path& folder, const sys::ImportResult& staged) {
+    std::vector<fs::path> out;
+    for (const sys::BundleFile& f : staged.files) { out.push_back(folder / f.name); }
+    return out;
+}
+}  // namespace
+
 bool SettingsKeeper::apply(const Pending& p, std::string& detail) const {
     detail.clear();
     switch (p.op) {
         case Op::None: return true;
         case Op::Import: {
+            if (!shutOutEarlierSaves(filesIn(d_.settings, p.staged), detail)) { return false; }
             const sys::ImportPlan now = sys::planImport(p.staged, d_.settings);
             return sys::commitImport(p.staged, d_.settings, now.confirmToken, p.stamp, detail);
         }
         case Op::Switch: {
             sys::SwitchPlan sw = sys::planSwitch(d_.profiles, p.profile, d_.settings);
             if (!sw.error.empty()) { detail = sw.error; return false; }
+            if (!shutOutEarlierSaves(filesIn(d_.settings, sw.staged), detail)) { return false; }
+            sw = sys::planSwitch(d_.profiles, p.profile, d_.settings);   // again: a rename the wait let finish is part of what is merged
+            if (!sw.error.empty()) { detail = sw.error; return false; }
             return sys::applySwitch(sw, d_.settings, sw.plan.confirmToken, p.stamp, detail);
         }
         case Op::Reset: {
+            if (!shutOutEarlierSaves({d_.settings}, detail)) { return false; }
             const sys::ResetPlan now = sys::planReset(d_.settings, d_.data, p.reset);
             if (!now.error.empty()) { detail = now.error; return false; }
             if (now.items.size() < 1) { return true; }
             return sys::executeReset(d_.settings, d_.data, p.reset, now.confirmToken, p.stamp, detail);
         }
-        case Op::UndoReset: return sys::undoReset(d_.settings, d_.data, p.undoStamp, detail);
+        case Op::UndoReset:
+            if (!shutOutEarlierSaves({d_.settings}, detail)) { return false; }
+            return sys::undoReset(d_.settings, d_.data, p.undoStamp, detail);
     }
     return false;
 }

@@ -1,0 +1,115 @@
+#! frames=900 size=1600x1200 bank=0 plugins=aprs-decoder@1.0.3,programme-audio@1.0.0 pluginsdir=fixture config=tour-profile-no-update-check.json
+# palette-plugin-row (lane E29, item 6; the owner's screen recording): picking a PLUGIN row of the search box (Ctrl K) always shows that plugin. It does what the SHOW key of the plugin's
+# row on the Fitted modules page does (a stopped module is started first); a module with no page of its own gets its module page. Up to 0.99.117 the row only switched the control strip to
+# the DECODE bank - with that bank already showing, a click did nothing at all. It never retunes the radio. IN THE GATE: pluginsdir=fixture fits two fixture modules (aprs-decoder is the
+# settings fixture, with the panel "Settings Fixture Panel"; programme-audio has no page of its own); the user's own plugin folder is never read. view = the page in front (3 = the first).
+120 state kit.plugins == 2
+state bank == 0
+state view == 0
+state pages == "pages:"
+state tunedHz == 100300000
+# (a) a RUNNING module with a page of its own: its page opens and is in front
++1 key ctrl+k
++3 key ctrl+a
+# (typed a key at a time, over whatever the box still holds: it has the focus, and a pointer click into it would close it)
++5 key s
++1 key e
++1 key t
++1 key t
++1 key i
++1 key n
++1 key g
++1 key s
++1 key space
++1 key f
++1 key o
++1 key r
++1 key m
++4 state palette.titles contains "Settings Form Fixture"
++1 click "PLUGIN Settings Form Fixture fitted module"
++3 key escape
++20 state pages == "pages: Settings Fixture Panel"
+state view == 3
+state bank == 1
+state tunedHz == 100300000
+# (b) a module with NO page of its own, picked while the DECODE bank is already showing: its module page opens in front
++1 key ctrl+k
++3 key ctrl+a
+# (typed a key at a time, over whatever the box still holds: it has the focus, and a pointer click into it would close it)
++5 key p
++1 key r
++1 key o
++1 key g
++1 key r
++1 key a
++1 key m
++1 key m
++1 key e
++1 key space
++1 key a
++1 key u
++1 key d
++1 key i
++1 key o
++4 state palette.titles contains "Programme Audio Fixture"
++1 click "PLUGIN Programme Audio Fixture fitted module"
++3 key escape
++20 state pages == "pages: Settings Fixture Panel Programme Audio Fixture"
+state view == 4
+state tunedHz == 100300000
+# a page that is open already comes back to the front, and stays one tab
++1 key ctrl+k
++3 key ctrl+a
+# (typed a key at a time, over whatever the box still holds: it has the focus, and a pointer click into it would close it)
++5 key s
++1 key e
++1 key t
++1 key t
++1 key i
++1 key n
++1 key g
++1 key s
++1 key space
++1 key f
++1 key o
++1 key r
++1 key m
++4 click "PLUGIN Settings Form Fixture fitted module"
++3 key escape
++20 state pages == "pages: Settings Fixture Panel Programme Audio Fixture"
+state view == 3
+# (c) a STOPPED module: stop it from the Fitted modules page, then pick it - it starts, and its page comes to the front once it runs
++1 click "Plugins"
++15 state pages contains "Fitted modules"
++1 click "STOP"
++20 state workspace.plugin.aprs-decoder.stopped == 1
+# a stop leaves an open page where it is: it is CLOSED here, so that only the pick can bring it back
++1 click "Close Settings Fixture Panel"
++10 state pages == "pages: Programme Audio Fixture Fitted modules"
+state view == 4
++1 dump
++1 key ctrl+k
++3 key ctrl+a
+# (typed a key at a time, over whatever the box still holds: it has the focus, and a pointer click into it would close it)
++5 key s
++1 key e
++1 key t
++1 key t
++1 key i
++1 key n
++1 key g
++1 key s
++1 key space
++1 key f
++1 key o
++1 key r
++1 key m
++4 click "PLUGIN Settings Form Fixture fitted module"
++3 key escape
++40 state workspace.plugin.aprs-decoder.stopped == 0
+state pages == "pages: Programme Audio Fixture Fitted modules Settings Fixture Panel"
+state view == 5
++1 dump
+state tunedHz == 100300000
+state running == 1
++1 shot "palette-plugin-row.png"
