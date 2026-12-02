@@ -9,7 +9,7 @@ state workspace.radios == 1
 state kit.tuneops == 0
 +1 click "Plugins"
 +10 state pages contains "Fitted modules"
-+1 click "SHOW"
++1 click "Open"
 +20 state pages contains "Land NoStart Panel"
 state front == "Land NoStart Panel"
 # decision 5 (lane E35, E18's rule): showing a page never retunes the radio and never starts or stops one
