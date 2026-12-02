@@ -269,8 +269,8 @@ inline void biasTeeAfterOpen(BiasTeePanel& p, cascade::source::DeviceSource& dev
     if (!p.present) { return; }
     const int recalled = biasTeeRecalled(p, dev.driverKey(), args);
     if (auto* rtl = dynamic_cast<cascade::source::RtlSdrSource*>(&dev)) {
-        switch (rtlBiasTeeAtOpen(recalled < 0 ? std::string() : args, recalled == 1, args,
-                                 rtl->eepromValid())) {
+        switch (dev.lastCallDidNotAnswer() ? RtlBiasTeeAtOpen::LeaveAsOpened   // a radio that has just not answered is not written to again
+                                           : rtlBiasTeeAtOpen(recalled < 0 ? std::string() : args, recalled == 1, args, rtl->eepromValid())) {
             case RtlBiasTeeAtOpen::ApplyOn: rtl->setBiasT(true); break;
             case RtlBiasTeeAtOpen::ApplyOff: rtl->setBiasT(false); break;
             case RtlBiasTeeAtOpen::LeaveAsOpened: break;

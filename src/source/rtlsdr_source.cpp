@@ -2290,6 +2290,12 @@ bool RtlSdrSource::frequencyRangeHz(double& loHz, double& hiHz) const {
     return rangeLocked(loHz, hiHz);
 }
 
+bool RtlSdrSource::lastCallDidNotAnswer() const {
+    std::unique_lock<std::timed_mutex> lk = readbackLock(*link_);
+    // (the lock is not ours: a control call is in the device now, which is itself the sign of a radio that is slow, but not a fact this answers)
+    return lk.owns_lock() && link_->rtl != nullptr && link_->rtl->operationTimedOut();
+}
+
 bool RtlSdrSource::frequencyGapHz(double& loHz, double& hiHz) const {
     std::unique_lock<std::timed_mutex> lk = readbackLock(*link_);
     if (!lk.owns_lock() || !link_->tuner) { return false; }

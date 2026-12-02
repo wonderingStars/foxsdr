@@ -265,6 +265,10 @@ void Engine::restoreManualGain(cascade::source::DeviceSource& dev, const std::st
         if (i < rx().deviceGainRanges_.size() && rx().deviceGainRanges_[i].maxDb > rx().deviceGainRanges_[i].minDb) {
             db = std::min(std::max(db, rx().deviceGainRanges_[i].minDb), rx().deviceGainRanges_[i].maxDb);
         }
+        if (dev.lastCallDidNotAnswer()) {   // the radio has just not answered: the rest are not tried (drivers finding 1 of the 0.99.118 review)
+            cascade::core::diagLogf("source: manual gain not put back: the radio did not answer");
+            break;
+        }
         if (!dev.setGainDb(stage, db)) { continue; }
         const double took = dev.gainDb(stage);
         if (i < rx().deviceGainsDb_.size()) { rx().deviceGainsDb_[i] = static_cast<float>(took); }

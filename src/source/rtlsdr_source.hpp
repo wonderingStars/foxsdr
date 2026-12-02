@@ -192,6 +192,7 @@ public:
     std::vector<double> supportedSampleRatesHz() const override;
     bool frequencyRangeHz(double& loHz, double& hiHz) const override;
     bool frequencyGapHz(double& loHz, double& hiHz) const override;
+    bool lastCallDidNotAnswer() const override;
 
     bool deviceDead() const override;
     std::string faultedWhile() const override;

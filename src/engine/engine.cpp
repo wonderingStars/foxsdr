@@ -2259,13 +2259,14 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
              ++i) {
             for (std::size_t g = 0; g < rx().deviceGainNames_.size(); ++g) {
                 if (rx().deviceGainNames_[g] != r.recoveryGainNames[i]) { continue; }
-                if (r.dev->setGainDb(rx().deviceGainNames_[g],
+                if (!r.dev->lastCallDidNotAnswer() &&
+                    r.dev->setGainDb(rx().deviceGainNames_[g],
                                      static_cast<double>(r.recoveryGainsDb[i]))) {
                     rx().deviceGainsDb_[g] = r.recoveryGainsDb[i];
                 }
             }
         }
-        if (r.recoveryAgc && rx().deviceAgcSupported_ && r.dev->setAutoGain(true)) {
+        if (r.recoveryAgc && rx().deviceAgcSupported_ && !r.dev->lastCallDidNotAnswer() && r.dev->setAutoGain(true)) {
             rx().deviceAgc_ = true;
             // ...and written down for this radio again (0.99.73): it was on, and
             // the memory should say so even if nothing wrote it earlier.
@@ -3600,7 +3601,9 @@ void Engine::adoptDeviceMirrors(cascade::source::DeviceSource& dev, const std::s
         rx().deviceAgcSupported_ = true;
         rx().deviceAgc_ = dev.autoGain();
     } else {
-        rx().deviceAgcSupported_ = dev.autoGainSupported() && dev.setAutoGain(false);
+        // (A RADIO THAT HAS JUST NOT ANSWERED is not written to again here: lastCallDidNotAnswer, drivers finding 1 of the 0.99.118 review. The box still says what
+        // the driver supports.)
+        rx().deviceAgcSupported_ = dev.autoGainSupported() && (dev.lastCallDidNotAnswer() || dev.setAutoGain(false));
         rx().deviceAgc_ = false;
     }
 
@@ -3682,7 +3685,9 @@ void Engine::adoptDeviceMirrors(cascade::source::DeviceSource& dev, const std::s
     if (restoreRemembered && cascade::gui::asAirspy(&dev) == nullptr) {
         const auto mem = autoGainMemory_.find(cascade::core::biasTeeRadioKey(dev.driverKey(), args));
         if (mem != autoGainMemory_.end() && mem->second) {
-            if (rx().deviceAgcSupported_ && dev.setAutoGain(true)) {
+            if (dev.lastCallDidNotAnswer()) {
+                cascade::core::diagLogf("source: auto gain remembered on, not put back: the radio did not answer");
+            } else if (rx().deviceAgcSupported_ && dev.setAutoGain(true)) {
                 rx().deviceAgc_ = true;
             } else {
                 cascade::core::diagWarnf("source: auto gain remembered on but the radio refused it");
