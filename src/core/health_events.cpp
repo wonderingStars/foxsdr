@@ -22,6 +22,7 @@
 #include "core/frame_timing.hpp"
 #include "core/i18n.hpp"
 #include "core/rtl_open_case.hpp"
+#include "core/rtl_tuner_case.hpp"
 #include "core/issue_report.hpp"
 #include "core/telemetry.hpp"
 
@@ -434,6 +435,10 @@ const TranslatedSentence kTranslated[] = {
     {cascade::core::rtlopen::kWrongDriverEnglish, RadioReason::Bind},
     {cascade::core::rtlopen::kNotPluggedEnglish, RadioReason::Absent},
     {cascade::core::rtlopen::kCannotTellEnglish, RadioReason::Other},
+    // THE RTL-SDR'S UNSUPPORTED-TUNER SENTENCES (core/rtl_tuner_case.hpp): "other", the class the one sentence they replace was always filed under. They name
+    // programs to run, so a keyword test (or a translation of one) must not move them to another class.
+    {cascade::core::rtltuner::kNotIdentifiedEnglish, RadioReason::Other},
+    {cascade::core::rtltuner::kE4000LeftToFallbackEnglish, RadioReason::Other},
 };
 
 }  // namespace

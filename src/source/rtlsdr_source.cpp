@@ -19,6 +19,8 @@
 #include "core/leak_on_purpose.hpp"
 #include "source/usb_stream_note.hpp"
 #include "core/ppm_correction.hpp"
+#include "core/rtl_tuner_case.hpp"
+#include "source/tuner_e4000.hpp"   // probeE4000 and TunerE4000
 
 namespace cascade::source {
 namespace rre = ::cascade::core::radioreport;
@@ -111,12 +113,7 @@ constexpr double kDefaultFreqHz = 100000000.0;
 // wide span; zero is deaf. 29.7 dB is about the middle of the ladder.
 constexpr int kDefaultGainTenthDb = 297;
 
-// The tuning limits this driver advertises, per tuner. The R82xx's own
-// specification is 24 - 1766 MHz; a Blog V4 reaches down to 500 kHz through
-// its upconverter.
-constexpr double kR82xxLoHz = 24000000.0;
-constexpr double kR82xxHiHz = 1766000000.0;
-constexpr double kBlogV4LoHz = 500000.0;
+// The tuning limits this driver advertises are each tuner's own (RtlTuner::tuneRangeHz).
 
 // Below this a non-V4 R82xx dongle has nothing to tune with, and the driver
 // switches the demodulator to direct sampling instead. Anything it hears
@@ -361,6 +358,9 @@ struct BringUp {
     std::string tunerName;
     std::string manufacturer;
     std::string product;
+    // IN: true when the caller has another route to this radio should the driver refuse it (DeviceSource::setHasFallbackRoute): a tuner whose support has not
+    // been proved on hardware is then left to that route. A re-open leaves it false: the radio it brings back is one this driver was already driving.
+    bool leaveUnprovenTuner = false;
 };
 
 int ifBandwidthForRate(int userHz, double rateHz) { return userHz > 0 ? userHz : static_cast<int>(rateHz); }
@@ -380,9 +380,8 @@ bool retuneChip(RtlSdrSource::Link& link, double hz, int choice);
 
 bool rangeFor(const RtlSdrSource::Link& link, int directChoice, double& loHz, double& hiHz) {
     if (!link.tuner) { return false; }
-    loHz = link.tuner->blogV4() ? kBlogV4LoHz : kR82xxLoHz;
-    hiHz = kR82xxHiHz;
-    if ((directChoice == 2 || directChoice == 3) && !link.tuner->blogV4()) {
+    link.tuner->tuneRangeHz(loHz, hiHz);
+    if ((directChoice == 2 || directChoice == 3) && link.tuner->supportsDirectSampling()) {
         loHz = RtlSdrSource::kDirectLoHz;   // a forced direct-sampling radio hears the HF band the tuner cannot (R11)
         hiHz = RtlSdrSource::kDirectHiHz;
     }
@@ -437,9 +436,7 @@ bool chipIfBandwidth(RtlSdrSource::Link& link, int hz, ChipState& st) {
 bool chipPpm(RtlSdrSource::Link& link, int ppm, ChipState& st) {
     if (!link.rtl->setFreqCorrectionPpm(ppm)) { return false; }
     // The tuner's PLL reference is the same crystal on every dongle but a standard R828D.
-    if (!(link.tuner->chip() == TunerR82xx::Chip::R828D && !link.tuner->blogV4())) {
-        link.tuner->setXtalHz(link.rtl->correctedXtalHz());
-    }
+    if (link.tuner->sharesDemodCrystal()) { link.tuner->setXtalHz(link.rtl->correctedXtalHz()); }
     return retuneChip(link, st.centerHz, st.directChoice);
 }
 
@@ -455,25 +452,69 @@ bool chipDirect(RtlSdrSource::Link& link, int choice, ChipState& st) {
     return true;
 }
 
+// The gains a tuner offers, as the panel lists them: the aggregate first, then its three stages in slot order.
+std::vector<GainInfo> gainListOf(const RtlTuner& tuner) {
+    std::vector<GainInfo> out;
+    int lo = 0;
+    int hi = 0;
+    tuner.gainRangeTenthDb(lo, hi);
+    out.push_back({"TUNER", lo / 10.0, hi / 10.0, 0.1});
+    for (int slot = 0; slot < kTunerStageSlots; ++slot) {
+        tuner.slotRangeTenthDb(slot, lo, hi);
+        out.push_back({tuner.stageName(slot), lo / 10.0, hi / 10.0, 0.1});
+    }
+    return out;
+}
+
+// THE SAME LIST WITHOUT A TUNER OBJECT: the open tuner's, as the bring-up cached it, so the setters and readbacks still know the names while a re-open has the
+// chip closed. With no radio open it is the R82xx's, which is what a closed source has always listed.
+std::vector<GainInfo> cachedGainList(RtlSdrSource::Link& link) {
+    {
+        std::lock_guard<std::mutex> lk(link.wantedMutex);
+        if (!link.gainsCached.empty()) { return link.gainsCached; }
+    }
+    std::vector<GainInfo> out;
+    int lo = 0;
+    int hi = 0;
+    TunerR82xx::aggregateRangeTenthDb(lo, hi);
+    out.push_back({"TUNER", lo / 10.0, hi / 10.0, 0.1});
+    const std::pair<const char*, TunerR82xx::Stage> stages[] = {
+        {"LNA", TunerR82xx::Stage::Lna},
+        {"MIXER", TunerR82xx::Stage::Mixer},
+        {"VGA", TunerR82xx::Stage::Vga},
+    };
+    for (const auto& s : stages) {
+        TunerR82xx::stageRangeTenthDb(s.second, lo, hi);
+        out.push_back({s.first, lo / 10.0, hi / 10.0, 0.1});
+    }
+    return out;
+}
+
+// Where `name` sits in a gain list: 0 the aggregate, 1 to 3 the stages, -1 for a name the radio does not have.
+int gainIndexOf(const std::vector<GainInfo>& list, const std::string& name) {
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        if (list[i].name == name) { return static_cast<int>(i); }
+    }
+    return -1;
+}
+
 // One gain: "TUNER" (the aggregate) or a stage. `known` is false for a name this radio does not have.
 bool chipGain(RtlSdrSource::Link& link, const std::string& name, int tenths, bool& known) {
     known = true;
+    const int index = gainIndexOf(gainListOf(*link.tuner), name);
     link.rtl->setI2cRepeater(true);
     bool ok = false;
-    if (name == "TUNER") {
+    if (index == 0) {
         int lo = 0;
         int hi = 0;
-        TunerR82xx::aggregateRangeTenthDb(lo, hi);
+        link.tuner->gainRangeTenthDb(lo, hi);
         // OUT OF RANGE IS CLAMPED, not refused - the DeviceSource contract.
         ok = link.tuner->setAggregateGainTenthDb(std::min(std::max(tenths, lo), hi));
-    } else if (name == "LNA" || name == "MIXER" || name == "VGA") {
-        const TunerR82xx::Stage stage = (name == "LNA")     ? TunerR82xx::Stage::Lna
-                                        : (name == "MIXER") ? TunerR82xx::Stage::Mixer
-                                                            : TunerR82xx::Stage::Vga;
+    } else if (index > 0) {
         // A STAGE WRITTEN BY HAND LEAVES AUTOMATIC GAIN (user bug A, 2026-11-23): the part's LNA and mixer loops would overwrite the index within milliseconds, so a stage write under automatic
         // gain did nothing and nothing said so. The aggregate setter above does the same through setAggregateGainTenthDb (it takes both off their loops and clears the tuner's flag).
         ok = link.tuner->autoGain() ? link.tuner->setAutoGain(false) : true;
-        ok = ok && link.tuner->setStageIndex(stage, TunerR82xx::nearestStageIndex(stage, tenths));
+        ok = ok && link.tuner->setSlotGainTenthDb(index - 1, tenths);
     } else {
         known = false;
     }
@@ -488,6 +529,8 @@ bool chipGain(RtlSdrSource::Link& link, const std::string& name, int tenths, boo
 }
 
 bool chipAutoGain(RtlSdrSource::Link& link, bool on) {
+    // A tuner with no automatic gain refuses in its own words, and the demodulator's AGC is not switched on beside it.
+    if (on && !link.tuner->autoGainSupported()) { return link.tuner->setAutoGain(true); }
     link.rtl->setI2cRepeater(true);
     const bool ok = link.tuner->setAutoGain(on);
     link.rtl->setI2cRepeater(false);
@@ -761,9 +804,8 @@ Reopen reopenDevice(RtlSdrSource::Link& link, std::string& why, bool& biasWithhe
         if (w.gainSet && !(w.autoGainSet && w.autoGain)) {
             bool known = true;
             if (w.gainByStage) {
-                static const char* const kNames[3] = {"LNA", "MIXER", "VGA"};
-                for (int s2 = 0; s2 < 3; ++s2) {
-                    if (w.stageSet[s2] && !chipGain(link, kNames[s2], w.stageTenthDb[s2], known)) { return "the tuner would not take its gain back"; }
+                for (int s2 = 0; s2 < kTunerStageSlots; ++s2) {
+                    if (w.stageSet[s2] && !chipGain(link, link.tuner->stageName(s2), w.stageTenthDb[s2], known)) { return "the tuner would not take its gain back"; }
                 }
             } else if (!chipGain(link, "TUNER", w.aggregateTenthDb, known)) {
                 return "the tuner would not take its gain back";
@@ -1518,10 +1560,20 @@ bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, 
     }
     TunerR82xx::Chip chip = TunerR82xx::Chip::R820T;
     std::uint8_t i2cAddr = kR820tI2cAddr;
-    if (!TunerR82xx::detect(rtl, chip, i2cAddr)) {
+    const bool r82xx = TunerR82xx::detect(rtl, chip, i2cAddr);
+    // The E4000 is asked only when neither R82xx answered, so a dongle with an R82xx sees exactly the traffic it always did.
+    const bool e4000 = !r82xx && probeE4000(rtl);
+    if (!r82xx && (!e4000 || out.leaveUnprovenTuner)) {
+        // SAY WHAT IS THERE (core/rtl_tuner_case.hpp). The USB strings go to the log too: they are logged for every dongle that opens, and without them a
+        // dongle that does not is only a USB id.
         rtl.setI2cRepeater(false);
-        setError("no R820T or R828D tuner answered; this dongle's tuner is not one this "
-                 "driver supports yet");
+        core::diagLogf("source: usb strings manufacturer \"%s\", product \"%s\"", manufacturer.c_str(), product.c_str());
+        if (e4000) {
+            core::diagLogf("source: tuner identified: Elonics E4000; left to the other route to this radio, as FoxSDR's E4000 support is untested on hardware");
+        } else {
+            core::diagLogf("source: no tuner this driver can identify answered (asked for an R820T, an R828D and an E4000)");
+        }
+        setError(cascade::core::rtltuner::sentence(e4000 ? cascade::core::rtltuner::Case::E4000LeftToFallback : cascade::core::rtltuner::Case::NotIdentified));
         return false;
     }
 
@@ -1531,9 +1583,11 @@ bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, 
     cfg.blogV4 = blogV4;
     // A standard R828D clocks its tuner from its own 16 MHz crystal; a Blog
     // V4 shares the demodulator's 28.8 MHz one. Getting this wrong tunes to
-    // the wrong frequency by nearly a factor of two.
+    // the wrong frequency by nearly a factor of two. An E4000 is taken to
+    // share the demodulator's too (tuner_e4000.hpp: an assumption).
     cfg.xtalHz =
-        (chip == TunerR82xx::Chip::R828D && !blogV4) ? kR828dXtalHz : rtl.correctedXtalHz();
+        (r82xx && chip == TunerR82xx::Chip::R828D && !blogV4) ? kR828dXtalHz : rtl.correctedXtalHz();
+    const char* chipWord = r82xx ? TunerR82xx::chipName(chip) : "E4000";
     // THE IDENTITY, IN THE LOG, because it is the one thing a field report of
     // "the tuner will not lock" cannot be diagnosed without. A Blog V4 is
     // recognised by these two strings and by nothing else, and getting that
@@ -1542,29 +1596,30 @@ bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, 
     // descriptor read gave nothing, not that the dongle is anonymous.
     core::diagLogf("source: usb strings manufacturer \"%s\", product \"%s\"%s; tuner %s from a "
                    "%.4f MHz reference",
-                   manufacturer.c_str(), product.c_str(), blogV4 ? " - an RTL-SDR Blog V4" : "",
-                   TunerR82xx::chipName(chip), static_cast<double>(cfg.xtalHz) / 1e6);
-    link.tuner = std::make_unique<TunerR82xx>(rtl, cfg);
-    TunerR82xx& tuner = *link.tuner;
+                   manufacturer.c_str(), product.c_str(), (r82xx && blogV4) ? " - an RTL-SDR Blog V4" : "",
+                   chipWord, static_cast<double>(cfg.xtalHz) / 1e6);
+    if (r82xx) {
+        link.tuner = std::make_unique<TunerR82xx>(rtl, cfg);
+    } else {
+        rtl.clearError();   // the two addresses that did not answer are not part of anything that fails later
+        core::diagLogf("source: the E4000 is driven by FoxSDR's own support, which has not been tried on a real dongle; no automatic gain, nothing between 975 and 1300 MHz");
+        link.tuner = std::make_unique<TunerE4000>(rtl, cfg.xtalHz);
+    }
+    RtlTuner& tuner = *link.tuner;
     out.tunerName = tuner.name();
     out.manufacturer = manufacturer;
     out.product = product;
     {
         std::lock_guard<std::mutex> wlk(link.wantedMutex);
         link.tunerNameCached = tuner.name();
-        link.blogV4Cached = blogV4;
+        link.blogV4Cached = tuner.blogV4();
+        link.directSupportedCached = tuner.supportsDirectSampling();
+        link.gainsCached = gainListOf(tuner);
     }
 
-    // THE R82xx IS NOT A ZERO-IF TUNER. It delivers a 3.57 MHz intermediate
-    // frequency, so the demodulator's zero-IF input is switched off, one ADC
-    // is used, the down-converter is pointed at the IF, and the spectrum
-    // inversion the mixing introduces is undone.
-    bool ok = true;
-    ok = rtl.demodWriteReg(1, 0xb1, 0x1a, 1) && ok;
-    ok = rtl.demodWriteReg(0, 0x08, 0x4d, 1) && ok;
-    ok = rtl.setIfFreqHz(kR82xxIfFreqHz) && ok;
-    ok = rtl.demodWriteReg(1, 0x15, 0x01, 1) && ok;
-    if (!ok) {
+    // THE DEMODULATOR'S FRONT END IS THE TUNER'S BUSINESS: a low IF for the
+    // R82xx, I and Q at 0 Hz for the E4000.
+    if (!tuner.configureDemod(rtl)) {
         rtl.setI2cRepeater(false);
         setError("the demodulator would not accept its intermediate-frequency settings");
         return false;
@@ -1631,11 +1686,13 @@ bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, 
 
 bool RtlSdrSource::bringUpLocked() {
     BringUp out;
+    out.leaveUnprovenTuner = hasFallbackRoute_.load(std::memory_order_relaxed);
     const bool ok = bringUpChip(*link_, ifBandwidthHz_.load(std::memory_order_relaxed), directChoice_.load(std::memory_order_relaxed), out);
     if (!ok) {
         setError(out.error);
         return false;
     }
+    autoGainSupported_.store(link_->tuner->autoGainSupported(), std::memory_order_relaxed);
     {
         // WHAT THIS RADIO IS, as read from the device (the path, location and serial are put beside it by open()): a re-open compares against it.
         std::lock_guard<std::mutex> wlk(link_->wantedMutex);
@@ -1693,6 +1750,11 @@ void RtlSdrSource::teardownLocked() noexcept {
     link_->biasTee.store(false, std::memory_order_relaxed);
     eepromValid_.store(false, std::memory_order_relaxed);
     biasTForced_.store(false, std::memory_order_relaxed);
+    autoGainSupported_.store(true, std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> wlk(link_->wantedMutex);
+        link_->gainsCached.clear();
+    }
     std::lock_guard<std::mutex> lk(link_->errorMutex);
     link_->name = "RTL-SDR: (no device)";
 }
@@ -1937,7 +1999,7 @@ bool retuneChip(RtlSdrSource::Link& link, double hz, int choice) {
     if (!link.rtl || !link.tuner) { return false; }
     if (!(hz > 0.0)) { return false; }
     Rtl2832u& rtl = *link.rtl;
-    TunerR82xx& tuner = *link.tuner;
+    RtlTuner& tuner = *link.tuner;
     const std::uint32_t target = static_cast<std::uint32_t>(hz + 0.5);
 
     // DIRECT SAMPLING, and only where it is the right answer. A Blog V4 has
@@ -1946,7 +2008,8 @@ bool retuneChip(RtlSdrSource::Link& link, double hz, int choice) {
     // which is what the usual direct-sampling modification wires an antenna
     // to.
     // The mode wanted: the user's choice (R11) over the automatic rule. 0 off, 1 the I branch, 2 the Q branch.
-    const int wantMode = tuner.blogV4() ? 0 : (choice == 1 ? 0 : (choice == 2 ? 1 : (choice == 3 ? 2 : (hz < kDirectSamplingBelowHz ? 2 : 0))));
+    // (A tuner beside which direct sampling is not offered - a Blog V4, an E4000 - is never left.)
+    const int wantMode = !tuner.supportsDirectSampling() ? 0 : (choice == 1 ? 0 : (choice == 2 ? 1 : (choice == 3 ? 2 : (hz < kDirectSamplingBelowHz ? 2 : 0))));
     const bool wantDirect = wantMode != 0;
     const bool isDirect = rtl.directSampling() != 0;
     if (wantDirect && isDirect && rtl.directSampling() != wantMode) {
@@ -1965,10 +2028,7 @@ bool retuneChip(RtlSdrSource::Link& link, double hz, int choice) {
             tuner.init();
             rtl.setI2cRepeater(false);
             rtl.setDirectSampling(0);
-            rtl.demodWriteReg(1, 0xb1, 0x1a, 1);
-            rtl.demodWriteReg(0, 0x08, 0x4d, 1);
-            rtl.setIfFreqHz(tuner.ifFreqHz());
-            rtl.demodWriteReg(1, 0x15, 0x01, 1);
+            tuner.configureDemod(rtl);
         }
     }
 
@@ -2102,26 +2162,17 @@ bool RtlSdrSource::setIfBandwidthHz(int hz) {
 
 std::uint32_t RtlSdrSource::rtlTcpTunerCode() const {
     std::unique_lock<std::timed_mutex> lk = controlLock(*link_);
-    if (!lk.owns_lock() || !link_->tuner) { return 0; }
-    switch (link_->tuner->chip()) {
-        case TunerR82xx::Chip::R820T: return 5;
-        case TunerR82xx::Chip::R828D: return 6;
-    }
-    return 0;
+    return (lk.owns_lock() && link_->tuner) ? link_->tuner->rtlTcpCode() : 0;
 }
 
 std::uint32_t RtlSdrSource::tunerGainSteps() const {
     std::unique_lock<std::timed_mutex> lk = controlLock(*link_);
-    if (!lk.owns_lock() || !link_->tuner) { return 0; }
-    // THE NUMBER AN rtl_tcp SERVER REPORTS FOR AN R820T OR R828D: 29 (the vendor library's gain table for these tuners; `rtl_test -t` on the real R820T of the 2026-11-17 check
-    // listed 29 values, 0.0 to 49.6 dB). The driver's own aggregate ladder (TunerR82xx::aggregateLadderTenthDb) has 30 rungs because it also counts its own starting point, so it is not what a
-    // client that sizes a gain list by this number expects.
-    return 29;
+    return (lk.owns_lock() && link_->tuner) ? link_->tuner->gainStepCount() : 0;
 }
 
 bool RtlSdrSource::directSamplingSupported() const {
     std::unique_lock<std::timed_mutex> lk = controlLock(*link_);
-    return lk.owns_lock() && link_->tuner && !link_->tuner->blogV4();
+    return lk.owns_lock() && link_->tuner && link_->tuner->supportsDirectSampling();
 }
 
 int RtlSdrSource::directSamplingMode() const {
@@ -2137,13 +2188,13 @@ bool RtlSdrSource::setDirectSamplingChoice(int choice) {
     if (choice < 0 || choice > 3) { return false; }
     std::unique_lock<std::timed_mutex> lk = controlLock(*link_);
     if (!lk.owns_lock()) {
-        // the radio is being reopened: kept, and put on with the rest (a Blog V4 never leaves its tuner, so it is refused here as it is on an open radio)
-        bool v4 = false;
+        // the radio is being reopened: kept, and put on with the rest (a radio that never leaves its tuner is refused here as it is on an open one)
+        bool offered = true;
         {
             std::lock_guard<std::mutex> wlk(link_->wantedMutex);
-            v4 = link_->blogV4Cached;
+            offered = link_->directSupportedCached;
         }
-        if (choice != 0 && v4 && link_->reopening.load(std::memory_order_acquire)) { return false; }
+        if (choice != 0 && !offered && link_->reopening.load(std::memory_order_acquire)) { return false; }
         if (deferWhileReopening(*link_, [choice](Link::Wanted& w) { w.directChoice = choice; w.directChoiceSet = true; })) {
             directChoice_.store(choice, std::memory_order_relaxed);
             return true;
@@ -2162,6 +2213,10 @@ bool RtlSdrSource::setDirectSamplingChoice(int choice) {
         setError("this radio has an upconverter for HF and never leaves its tuner: direct sampling is not for it");
         return false;
     }
+    if (choice != 0 && !link_->tuner->supportsDirectSampling()) {
+        setError("FoxSDR does not offer direct sampling beside this radio's tuner");
+        return false;
+    }
     directChoice_.store(choice, std::memory_order_relaxed);
     rememberWanted(*link_, [choice](Link::Wanted& w) { w.directChoice = choice; w.directChoiceSet = true; });
     // Where the radio is now, put through the rule again: forced on, it goes direct (when that is inside the first Nyquist zone); off or automatic, back to the tuner.
@@ -2171,15 +2226,7 @@ bool RtlSdrSource::setDirectSamplingChoice(int choice) {
 }
 
 bool RtlSdrSource::rangeLocked(double& loHz, double& hiHz) const {
-    if (!link_->tuner) { return false; }
-    loHz = link_->tuner->blogV4() ? kBlogV4LoHz : kR82xxLoHz;
-    hiHz = kR82xxHiHz;
-    const int choice = directChoice_.load(std::memory_order_relaxed);
-    if ((choice == 2 || choice == 3) && !link_->tuner->blogV4()) {
-        loHz = kDirectLoHz;   // a forced direct-sampling radio hears the HF band the tuner cannot (R11)
-        hiHz = kDirectHiHz;
-    }
-    return true;
+    return rangeFor(*link_, directChoice_.load(std::memory_order_relaxed), loHz, hiHz);
 }
 
 bool RtlSdrSource::frequencyRangeHz(double& loHz, double& hiHz) const {
@@ -2198,43 +2245,27 @@ std::string RtlSdrSource::tunerName() const {
     return link_->tuner->name();
 }
 
-std::vector<GainInfo> RtlSdrSource::gains() const {
-    std::vector<GainInfo> out;
-    int lo = 0;
-    int hi = 0;
-    TunerR82xx::aggregateRangeTenthDb(lo, hi);
-    out.push_back({"TUNER", lo / 10.0, hi / 10.0, 0.1});
-    const std::pair<const char*, TunerR82xx::Stage> stages[] = {
-        {"LNA", TunerR82xx::Stage::Lna},
-        {"MIXER", TunerR82xx::Stage::Mixer},
-        {"VGA", TunerR82xx::Stage::Vga},
-    };
-    for (const auto& s : stages) {
-        TunerR82xx::stageRangeTenthDb(s.second, lo, hi);
-        out.push_back({s.first, lo / 10.0, hi / 10.0, 0.1});
-    }
-    return out;
-}
+std::vector<GainInfo> RtlSdrSource::gains() const { return cachedGainList(*link_); }
 
 bool RtlSdrSource::setGainDb(const std::string& name, double db) {
     const int tenths = static_cast<int>(std::lround(db * 10.0));
     // Which entry of Link::Wanted a gain name is: 0 aggregate, 1 to 3 the stages; -1 for a name this radio does not have.
-    const int slot = name == "TUNER" ? 0 : name == "LNA" ? 1 : name == "MIXER" ? 2 : name == "VGA" ? 3 : -1;
-    auto remember = [this, slot, tenths](bool measured) {
+    // Read off the cached list BEFORE any lock the lambdas below run under (wantedMutex is not recursive).
+    const std::vector<GainInfo> list = cachedGainList(*link_);
+    const int slot = gainIndexOf(list, name);
+    const int aggregateLo = static_cast<int>(std::lround(list.front().minDb * 10.0));
+    const int aggregateHi = static_cast<int>(std::lround(list.front().maxDb * 10.0));
+    auto remember = [this, slot, tenths, aggregateLo, aggregateHi](bool measured) {
         // A stage gain is remembered with the OTHER stages as they stand (read off the tuner under the lock), so putting it back reproduces the whole ladder.
         int stageNow[3] = {tenths, tenths, tenths};
         if (measured && slot > 0 && link_->tuner) {
-            const TunerR82xx::Stage stages[3] = {TunerR82xx::Stage::Lna, TunerR82xx::Stage::Mixer, TunerR82xx::Stage::Vga};
-            for (int s = 0; s < 3; ++s) { stageNow[s] = TunerR82xx::stageGainTenthDb(stages[s], link_->tuner->stageIndex(stages[s])); }
+            for (int s = 0; s < kTunerStageSlots; ++s) { stageNow[s] = link_->tuner->slotGainTenthDb(s); }
         }
-        rememberWanted(*link_, [slot, tenths, measured, stageNow](Link::Wanted& w) {
+        rememberWanted(*link_, [slot, tenths, measured, stageNow, aggregateLo, aggregateHi](Link::Wanted& w) {
             w.gainSet = true;
             if (slot == 0) {
-                int lo = 0;
-                int hi = 0;
-                TunerR82xx::aggregateRangeTenthDb(lo, hi);
                 w.gainByStage = false;
-                w.aggregateTenthDb = std::min(std::max(tenths, lo), hi);
+                w.aggregateTenthDb = std::min(std::max(tenths, aggregateLo), aggregateHi);
             } else {
                 w.gainByStage = true;
                 if (measured) {
@@ -2251,15 +2282,12 @@ bool RtlSdrSource::setGainDb(const std::string& name, double db) {
     };
     std::unique_lock<std::timed_mutex> lk = controlLock(*link_);
     if (!lk.owns_lock()) {
-        if (slot >= 0 && deferWhileReopening(*link_, [slot, tenths](Link::Wanted& w) {   // the radio is being reopened: kept, and put on with the rest
+        if (slot >= 0 && deferWhileReopening(*link_, [slot, tenths, aggregateLo, aggregateHi](Link::Wanted& w) {   // the radio is being reopened: kept, and put on with the rest
                 w.gainSet = true;
                 if (w.autoGain) { w.autoGainSet = true; w.autoGain = false; }   // a manual write ends automatic gain here too (review A2): else the re-open put automatic gain back and skipped this gain (applyWanted)
                 if (slot == 0) {
-                    int lo = 0;
-                    int hi = 0;
-                    TunerR82xx::aggregateRangeTenthDb(lo, hi);
                     w.gainByStage = false;
-                    w.aggregateTenthDb = std::min(std::max(tenths, lo), hi);
+                    w.aggregateTenthDb = std::min(std::max(tenths, aggregateLo), aggregateHi);
                 } else {
                     w.gainByStage = true;
                     w.stageTenthDb[slot - 1] = tenths;
@@ -2299,39 +2327,24 @@ bool RtlSdrSource::setGainDb(const std::string& name, double db) {
 }
 
 double RtlSdrSource::gainDb(const std::string& name) const {
+    const int index = gainIndexOf(cachedGainList(*link_), name);
     std::unique_lock<std::timed_mutex> lk = controlLock(*link_);
     if (!lk.owns_lock() && link_->reopening.load(std::memory_order_acquire)) {
         // THE RADIO IS BEING REOPENED: answer with what it will be put back to, not with a closed radio's zero (a panel that read zero would write it back).
         const Link::Wanted w = wantedCopy(*link_);
-        if (name == "TUNER") { return (w.gainSet && !w.gainByStage ? w.aggregateTenthDb : kDefaultGainTenthDb) / 10.0; }
-        const int s = name == "LNA" ? 0 : name == "MIXER" ? 1 : name == "VGA" ? 2 : -1;
+        if (index == 0) { return (w.gainSet && !w.gainByStage ? w.aggregateTenthDb : kDefaultGainTenthDb) / 10.0; }
+        const int s = index - 1;
         return (s >= 0 && w.stageSet[s]) ? w.stageTenthDb[s] / 10.0 : 0.0;
     }
-    if (!lk.owns_lock() || !link_->tuner) { return 0.0; }
-    const TunerR82xx& tuner = *link_->tuner;
-    if (name == "TUNER") { return tuner.aggregateGainTenthDb() / 10.0; }
-    if (name == "LNA") {
-        return TunerR82xx::stageGainTenthDb(TunerR82xx::Stage::Lna,
-                                            tuner.stageIndex(TunerR82xx::Stage::Lna)) /
-               10.0;
-    }
-    if (name == "MIXER") {
-        return TunerR82xx::stageGainTenthDb(TunerR82xx::Stage::Mixer,
-                                            tuner.stageIndex(TunerR82xx::Stage::Mixer)) /
-               10.0;
-    }
-    if (name == "VGA") {
-        return TunerR82xx::stageGainTenthDb(TunerR82xx::Stage::Vga,
-                                            tuner.stageIndex(TunerR82xx::Stage::Vga)) /
-               10.0;
-    }
-    return 0.0;
+    if (!lk.owns_lock() || !link_->tuner || index < 0) { return 0.0; }
+    return (index == 0 ? link_->tuner->aggregateGainTenthDb() : link_->tuner->slotGainTenthDb(index - 1)) / 10.0;
 }
 
 bool RtlSdrSource::setAutoGain(bool on) {
     std::unique_lock<std::timed_mutex> lk = controlLock(*link_);
     if (!lk.owns_lock()) {
-        if (deferWhileReopening(*link_, [on](Link::Wanted& w) { w.autoGainSet = true; w.autoGain = on; })) { return true; }   // the radio is being reopened: kept, and put on with the rest
+        // A radio with no automatic gain never takes one into a re-open (which would then fail to put it back); it is refused below like on an open radio.
+        if ((!on || autoGainSupported()) && deferWhileReopening(*link_, [on](Link::Wanted& w) { w.autoGainSet = true; w.autoGain = on; })) { return true; }   // the radio is being reopened: kept, and put on with the rest
         lk = retakeAfterReopen(*link_);
         if (!lk.owns_lock()) {
             setError("the radio is busy; try again");
@@ -2457,7 +2470,7 @@ bool RtlSdrSource::setFreqCorrectionPpm(int ppm) {
     }
     ppm_.store(ppm, std::memory_order_relaxed);
     rememberWanted(*link_, [ppm](Link::Wanted& w) { w.ppm = ppm; w.ppmSet = true; });
-    if (!(link_->tuner->chip() == TunerR82xx::Chip::R828D && !link_->tuner->blogV4())) {
+    if (link_->tuner->sharesDemodCrystal()) {
         link_->tuner->setXtalHz(link_->rtl->correctedXtalHz());
     }
     const bool ok = retuneChip(*link_, st.centerHz, st.directChoice);

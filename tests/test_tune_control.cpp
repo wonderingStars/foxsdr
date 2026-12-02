@@ -1401,8 +1401,8 @@ int main() {
     // THE ONE ERROR THE PREFER-NATIVE OPEN FALLS BACK ON, pinned to the
     // sentence RtlSdrSource actually produces.
     //
-    // A dongle with an E4000 or FC0012/13 tuner is not one the native driver
-    // supports, and a user on one was reaching it perfectly well through
+    // A dongle whose tuner the native driver cannot identify (or an E4000 with
+    // a SoapySDR route) is not one it opens, and a user was reaching it through
     // SoapySDR before 0.91.0. The fallback is what stops the prefer-native
     // rule taking their radio away - and it is matched on a SUBSTRING of the
     // driver's message, so this check is what stops a re-wording from
@@ -1410,13 +1410,20 @@ int main() {
     // -----------------------------------------------------------------------
     {
         using cascade::gui::nativeOpenShouldFallBack;
-        // The exact text of RtlSdrSource::bringUpLocked's tuner-probe
-        // failure, spelled here as one string. If the driver's wording
-        // changes, THIS line goes red and the marker is updated with it.
-        const std::string real =
-            "no R820T or R828D tuner answered; this dongle's tuner is not one this "
-            "driver supports yet";
-        CHECK(nativeOpenShouldFallBack(real));
+        // The two sentences RtlSdrSource's bring-up fails with for a tuner it
+        // does not drive (core/rtl_tuner_case.hpp, which the driver takes them
+        // from; test_rtlsdr_tuner_id holds the driver to them): matched whole,
+        // in English and in the language in force. The one for a tuner nobody
+        // could name also carries the marker.
+        namespace rt = cascade::core::rtltuner;
+        for (const rt::Case c : {rt::Case::NotIdentified, rt::Case::E4000LeftToFallback}) {
+            const std::string real = rt::english(c);
+            CHECK(nativeOpenShouldFallBack(real));
+            CHECK(nativeOpenShouldFallBack(rt::sentence(c)));
+        }
+        CHECK(std::string(rt::english(rt::Case::NotIdentified)).find(cascade::gui::kTunerUnsupportedMarker) != std::string::npos);
+        // ...and a sentence carrying only the marker, as the engine tests' stand-in drivers write it.
+        CHECK(nativeOpenShouldFallBack("this dongle's tuner is not one this driver supports yet"));
 
         // Everything else is a real failure and must NOT be papered over by
         // silently opening a different driver: an unplugged dongle, a busy

@@ -133,8 +133,24 @@ describe code this product can be held responsible for.
   this line is where that decision is recorded. See `gui::preferNativeFor`.
 - `source: the native rtlsdr driver refused the saved radio (...); opening it
   through SoapySDR instead` - a warning, and the one case the rule above backs
-  out of: an E4000 or FC0012/13 tuner, which the native driver does not
-  support. The radio still opens, the way it always did.
+  out of: a tuner the native driver cannot identify, or an E4000, whose native
+  support is untested and is left to a SoapySDR route where there is one. The
+  radio still opens, the way it always did.
+- THE TUNER, WHEN IT IS NOT AN R82xx (`RtlSdrSource`; both lines below follow a
+  `source: usb strings manufacturer "...", product "..."` line, written for these
+  dongles too):
+    - `source: tuner identified: Elonics E4000; left to the other route to this
+      radio, ...` - the E4000 answered and there is a SoapySDR route.
+    - `source: no tuner this driver can identify answered (asked for an R820T, an
+      R828D and an E4000)` - none of the three answered. Which chip it is, the
+      driver cannot say.
+    - `source: the E4000 is driven by FoxSDR's own support, which has not been
+      tried on a real dongle; ...` - the E4000 answered and FoxSDR is driving it.
+      A report from such a radio that hears nothing is the first evidence there
+      will be: look for the "PLL did not lock" line, which says the assumed
+      28.8 MHz tuner clock is wrong for that board.
+  The two failure sentences also put `tuner: "E4000"` or `"unidentified"` in the
+  radio failure report (docs/radio-reports-contract.md 2.1).
 - `source: the RTL-SDR reader thread did not exit within its bound; it is
   abandoned and the radio is condemned` - a warning, and the native
   counterpart of SoapySource's abandonment. The remedy is the same one and is

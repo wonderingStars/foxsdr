@@ -60,9 +60,10 @@ If you were already using any of those six through SoapySDR, FoxSDR
 will open it natively from now on WITHOUT being asked and will say so in
 its log ("opening ... natively"). That covers SoapyMiri (driver=miri)
 and SoapySDDC (driver=sddc) as well as the four obvious ones. Nothing
-needs changing and nothing is lost: a dongle with an E4000 or FC0012/13
-tuner, which the native driver does not support, falls back to the
-SoapySDR path exactly as before and says why.
+needs changing and nothing is lost: an RTL-SDR whose tuner the native
+driver cannot identify (an FC0012 or FC0013, say), and one with an E4000,
+whose native support has not been tried on hardware, fall back to the
+SoapySDR path exactly as before and say why.
 
 SDRPLAY: THE VENDOR API, AND NOTHING ELSE
 --------------------------------------------------------

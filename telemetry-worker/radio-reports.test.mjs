@@ -153,6 +153,20 @@ test('the contract names the same drivers and reason classes as the failure voca
   assert.deepEqual(rr.REASON_CLASSES.slice(rf.qualifiers[1].length), ['transfer', 'tuner']);
 });
 
+test('a failure report forwards the tuner word, and leaves out any other value without losing the report', async () => {
+  const fx = loadFixtures().find((f) => f.request.kind === 'radio_fail' && f.expect !== 'refuse' && f.expect !== 'drop' && f.status === 204);
+  const cases = [['E4000', 'E4000'], ['unidentified', 'unidentified'], ['FC0012', undefined], ['e4000', undefined], ['x'.repeat(60), undefined],
+    [4000, undefined], [undefined, undefined]];
+  for (const [given, kept] of cases) {
+    const req = JSON.parse(JSON.stringify(fx.request));
+    if (given !== undefined) { req.body.tuner = given; }
+    const r = await send(null, JSON.stringify(req));
+    assert.equal(r.status, 204, `tuner ${String(given)}: ${r.text}`);
+    assert.equal(r.forwarded.length, 1, `tuner ${String(given)}: not forwarded`);
+    assert.equal(JSON.parse(r.forwarded[0].init.body).body.tuner, kept, `tuner ${String(given)}`);
+  }
+});
+
 // ---- one usage row is one launch ----------------------------------------------------------------------------------------
 
 function firstSessionText(over = {}) {
