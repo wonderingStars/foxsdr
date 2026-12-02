@@ -46,6 +46,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "core/freq_converter.hpp"
 #include "core/ppm_correction.hpp"
@@ -63,6 +64,7 @@ public:
         known_ = false;   // a new radio: wherever it is now is its starting point (read on the first look, not here)
         strayed_ = false;
         awaiting_ = false;
+        lane_.clear();
         ++binds_;
     }
     IqSource* inner() const { return inner_; }
@@ -114,6 +116,8 @@ public:
         double radioHz = 0.0;    // the radio frequency wanted
         double toldHz = 0.0;     // what the radio is to be told
         double wasHz = 0.0;      // what the radio read when this was planned (lane E20B: the judgement of whether it was on a frequency asked for)
+        bool wasOn = true;       // ...and whether that was a frequency asked for AT THAT MOMENT (lane E44: judged when it is planned, not when its answer is collected - by then an
+                                 // earlier tune of the same radio may have landed and the figure the radio read when this was planned is no longer the one on record)
         std::uint64_t binds = 0; // the radio this view was over then: a plan made for another radio records nothing here
     };
     TunePlan planTune(double airHz) const {
@@ -122,6 +126,7 @@ public:
         plan.reachable = cascade::core::airReachable(conv_, airHz);
         if (!plan.reachable) { return plan; }
         plan.wasHz = inner_ != nullptr ? inner_->centerFrequencyHz() : 0.0;
+        plan.wasOn = !known_ || onAsked(plan.wasHz);
         plan.radioHz = cascade::core::radioFromAir(conv_, airHz);
         plan.corrected = ppm_ != 0.0;
         plan.toldHz = plan.corrected ? cascade::core::ppmRequestHz(plan.radioHz, ppm_) : plan.radioHz;
@@ -141,7 +146,7 @@ public:
         error_.clear();
         // WHAT THE RADIO WAS ASKED TO BE ON (lane E20B, below): recorded here, after the call, for the tune made through this view and for the one made on an SDRplay
         // radio's worker alike - one place, so that a tune of the person's own is never mistaken for the radio moving by itself.
-        if (inner_ != nullptr && plan.binds == binds_) { noteTold(plan.toldHz, plan.wasHz, ok); }
+        if (inner_ != nullptr && plan.binds == binds_) { noteTold(plan.toldHz, plan.wasHz, ok, plan.wasOn); }
         // A REFUSED tune leaves the radio where the last one put it, and the
         // memo of that one still describes it.
         if (ok && plan.corrected) { memo_ = cascade::core::PpmMemo{true, plan.radioHz, plan.toldHz}; }
@@ -154,7 +159,13 @@ public:
         if (inner_ == nullptr || !plan.reachable || plan.binds != binds_) { return; }
         if (!known_) { accept(plan.wasHz); }
         tried_ = plan.toldHz;   // (whether the radio had strayed before this tune is judged with its answer, in noteTold, from the same plan)
+        // EVERY TUNE STILL ON THE LANE COUNTS AS ASKED (lane E44), not only the last: a second tune queued behind a slow first one replaced `tried_`, and the radio then
+        // showing the first frequency was on nothing asked - read as the radio moving by itself, which holds the transmitter. Each is dropped when its own answer is
+        // recorded (finishTune), and all of them when the lane has nothing left (forgetLane: a tune the lane merged away is never answered).
+        if (lane_.size() >= kLaneMax) { lane_.erase(lane_.begin()); }
+        lane_.push_back(plan.toldHz);
     }
+    void forgetLane() { lane_.clear(); }   // the radio's lane is empty: no tune is still on its way
 
     bool setCenterFrequencyHz(double airHz) override {
         if (inner_ == nullptr) { return false; }
@@ -246,7 +257,13 @@ private:
     static constexpr double kSettleHz = 10.0e3;
     // (a radio that answers in whole hertz is where it was asked to be)
     static bool same(double a, double b) { return std::fabs(a - b) < 1.0; }
-    bool onAsked(double hz) const { return same(hz, asked_) || same(hz, answered_) || same(hz, tried_) || same(hz, before_); }
+    bool onAsked(double hz) const {
+        if (same(hz, asked_) || same(hz, answered_) || same(hz, tried_) || same(hz, before_)) { return true; }
+        for (const double t : lane_) {
+            if (same(hz, t)) { return true; }
+        }
+        return false;
+    }
     void accept(double hz) {
         asked_ = answered_ = tried_ = before_ = hz;
         known_ = true;
@@ -258,9 +275,14 @@ private:
         strayed_ = true;
     }
     // The radio was told `radioHz` (it read `was` just before): what that makes of the record. (Was `tell`, around the call; the call is now the plan's own.)
-    void noteTold(double radioHz, double was, bool ok) {
+    void noteTold(double radioHz, double was, bool ok, bool wasOn) {
         if (!known_) { accept(was); }
-        const bool wasOn = onAsked(was);
+        for (auto it = lane_.begin(); it != lane_.end(); ++it) {   // (this tune's own answer is in: it is no longer on the lane)
+            if (same(*it, radioHz)) {
+                lane_.erase(it);
+                break;
+            }
+        }
         if (!wasOn) { stray(); }
         tried_ = radioHz;
         if (ok) {
@@ -276,6 +298,8 @@ private:
     }
 
     bool known_ = false, strayed_ = false, awaiting_ = false;
+    static constexpr std::size_t kLaneMax = 16;
+    std::vector<double> lane_;   // what was handed to the radio's lane and not yet answered (noteAsking)
     double asked_ = 0.0, answered_ = 0.0, tried_ = 0.0, before_ = 0.0, from_ = 0.0, strayedFrom_ = 0.0;
     std::uint64_t sets_ = 0, binds_ = 0;
     IqSource* inner_ = nullptr;

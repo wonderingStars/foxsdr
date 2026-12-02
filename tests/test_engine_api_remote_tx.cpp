@@ -131,6 +131,11 @@ std::atomic<double> g_latePendingHz{0.0};
 // thread, no timing.
 std::atomic<bool> g_staleOnTune{false};
 std::atomic<double> g_staleHz{0.0};
+// LANE E44: A DRIVER WHOSE CALL HAS TAKEN THE TUNE BUT HAS NOT RETURNED. Armed (g_holdAfterTune), setCenterFrequencyHz stores the new centre - the radio reads it from now on -
+// and then does not return until the test lets it go (g_inDriver says it is in there). The engine's lane call is still in flight, so nothing has been answered, recorded or
+// collected yet: deterministic, no sleep standing in for a slow radio.
+std::atomic<bool> g_holdAfterTune{false};
+std::atomic<bool> g_inDriver{false};
 std::atomic<bool> g_spyAsFake{false};   // the kind "spyserver" is this stand-in radio, not the real driver (the stale and late figures are the stand-in's to give)
 class JumpyRadio final : public engine_api_test::FakeRadio {
 public:
@@ -141,6 +146,11 @@ public:
             return true;
         }
         const bool ok = engine_api_test::FakeRadio::setCenterFrequencyHz(hz);
+        if (ok && g_holdAfterTune.load()) {
+            g_inDriver.store(true);
+            for (int i = 0; i < 6000 && g_holdAfterTune.load(); ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
+            g_inDriver.store(false);
+        }
         if (ok && g_staleOnTune.load()) {
             tunedOn_ = std::this_thread::get_id();
             staleStep_.store(1);
@@ -210,6 +220,8 @@ struct AppWindowTestAccess {
 };
 }  // namespace cascade::gui
 using Access = cascade::gui::AppWindowTestAccess;
+using cascade::gui::g_holdAfterTune;
+using cascade::gui::g_inDriver;
 using cascade::gui::g_jumpAfterReads;
 using cascade::gui::g_jumpToHz;
 using cascade::gui::g_late;
@@ -865,6 +877,47 @@ void personTunes(Rig& r, double hz) {
     expectFollowing(r, hz);
 }
 
+// LANE E44 (the API review of the engine, finding 5): TWO QUICK TUNES ON A RADIO WHOSE CALLS ARE ON A LANE (an RTL-SDR, an SDRplay). The view kept one "asked" figure for a tune
+// handed to the lane, so a second tune queued behind a slow first one replaced it, and the radio showing the first frequency was read as moving by itself: the transmitter
+// was held on the old frequency while both of the person's tunes landed elsewhere. A person's tune on a held transmitter was judged before the lane had answered it.
+void testTwoQuickTunesOnTheLane() {
+    std::printf("  Q: two quick tunes on a radio whose calls are on the lane, and a tune of the person's while the lane is still on it\n");
+    Rig r(false);
+    r.openRadio();
+    const double offset = r.s->state().vfoOffsetHz;
+    personTunes(r, kHandHz);
+    // the first tune is taken by the driver, which does not return; the second is queued behind it on the lane
+    g_holdAfterTune.store(true);
+    CHECK_EQ(r.status(cmd(FOXAPI_OP_SET_FREQUENCY, kHandHz + 0.2e6)), FOXAPI_OK);
+    for (int i = 0; i < 400 && !g_inDriver.load(); ++i) { r.pass(); }
+    CHECK(g_inDriver.load());   // (the premise: the radio has taken the first tune and shows it, and the call is still in flight)
+    CHECK(sameHz(Access::device(r.eng)->centerFrequencyHz(), kHandHz + 0.2e6 - offset));
+    CHECK_EQ(r.status(cmd(FOXAPI_OP_SET_FREQUENCY, kHandHz + 0.4e6)), FOXAPI_OK);
+    r.pass(30);   // many looks while the radio shows the first frequency and the second is waiting
+    g_holdAfterTune.store(false);
+    CHECK(waitDial(r, kHandHz + 0.4e6));
+    r.pass(30);
+    expectFollowing(r, kHandHz + 0.4e6);
+    personTunes(r, kHandHz);
+    // THE PERSON TUNES A HELD TRANSMITTER WHILE THE LANE IS STILL ON THE TUNE: it is theirs when it lands
+    JumpyRadio* radio = dynamic_cast<JumpyRadio*>(Access::device(r.eng));
+    CHECK(radio != nullptr);
+    if (radio == nullptr) { return; }
+    radio->land(kServerHz - offset);   // the radio goes by itself
+    CHECK(waitDial(r, kServerHz));
+    r.pass(20);
+    expectHeld(r, "the radio moved by itself", kHandHz, kServerHz);
+    // ...a slow driver: the tune is on the lane and the radio has not moved (the driver takes its time over the call)
+    engine_api_test::fakeRadioDelayCalls(1500);
+    CHECK_EQ(r.status(cmd(FOXAPI_OP_SET_FREQUENCY, kHandHz + 0.6e6)), FOXAPI_OK);
+    r.pass(30);   // the lane's call is still in flight: nothing is followed yet
+    expectHeld(r, "a tune of the person's still on the lane", kHandHz, kServerHz);
+    engine_api_test::fakeRadioClearDelayOnceTaken();
+    CHECK(waitDial(r, kHandHz + 0.6e6));
+    r.pass(30);
+    expectFollowing(r, kHandHz + 0.6e6);   // it landed on what they asked: theirs, so it is followed
+}
+
 // WHAT COUNTS AS ASKED FOR, on the wrapper itself (source/converter_view.hpp): the radios that do not answer at once, so that the hold does not take an ordinary
 // tune of theirs for a move of their own.
 class SlowRadio final : public cascade::source::IqSource {
@@ -953,6 +1006,45 @@ void testWhatCountsAsAsked() {
         CHECK(v.setCenterFrequencyHz(145.0e6));
         CHECK(!v.lookAtCentre().onAsked);
         CHECK(v.takeStray(from) && sameHz(from, 100.0e6));
+        CHECK(!v.lookAtCentre().onAsked);
+    }
+    {   // LANE E44: two tunes handed to the lane before the first is answered: the radio showing the first is on a frequency asked for, and so is the second after it
+        SlowRadio radio;
+        cascade::source::ConverterView v;
+        fresh(v, radio);
+        const cascade::source::ConverterView::TunePlan first = v.planTune(145.0e6);
+        v.noteAsking(first);
+        const cascade::source::ConverterView::TunePlan second = v.planTune(146.0e6);
+        v.noteAsking(second);
+        radio.on = 145.0e6;   // the first tune is the one the driver is making
+        CHECK(v.lookAtCentre().onAsked && !v.takeStray(from));
+        v.finishTune(first, true);   // its answer is collected: the second is still on the lane
+        CHECK(v.lookAtCentre().onAsked && !v.takeStray(from));
+        radio.on = 146.0e6;
+        CHECK(v.lookAtCentre().onAsked && !v.takeStray(from));
+        v.finishTune(second, true);
+        CHECK(v.lookAtCentre().onAsked && !v.takeStray(from));   // and the second tune's own answer is no stray either
+        radio.on = 145.0e6;   // a figure nobody asked for now (both were answered, nothing is on the lane): a move
+        CHECK(!v.lookAtCentre().onAsked);
+    }
+    {   // a tune the lane merged away (a newer one replaced it while it waited) is never answered: once the lane is empty it is not asked for
+        SlowRadio radio;
+        cascade::source::ConverterView v;
+        fresh(v, radio);
+        const cascade::source::ConverterView::TunePlan a = v.planTune(145.0e6);
+        v.noteAsking(a);
+        const cascade::source::ConverterView::TunePlan merged = v.planTune(146.0e6);
+        v.noteAsking(merged);
+        const cascade::source::ConverterView::TunePlan c = v.planTune(147.0e6);
+        v.noteAsking(c);
+        radio.on = 146.0e6;
+        CHECK(v.lookAtCentre().onAsked && !v.takeStray(from));   // (still on its way, as far as anyone knows)
+        radio.on = 145.0e6;
+        v.finishTune(a, true);
+        radio.on = 147.0e6;
+        v.finishTune(c, true);
+        v.forgetLane();
+        radio.on = 146.0e6;
         CHECK(!v.lookAtCentre().onAsked);
     }
     {   // a converter put in front moves the dial, not what the radio was told
@@ -1670,6 +1762,7 @@ int main(int argc, char** argv) {
     if (only == "W") { testSwitchingRadios(); }
     if (only == "N") { testNewRadioFirstLook(); }
     if (only == "L") { testRadioThatAnswersLate(); }
+    if (only == "Q") { testTwoQuickTunesOnTheLane(); testWhatCountsAsAsked(); }
     if (wanted('I')) {
         testServerMovesInEveryState();
         testServerMoveControls();
@@ -1678,6 +1771,7 @@ int main(int argc, char** argv) {
         testSwitchingRadios();
         testNewRadioFirstLook();
         testRadioThatAnswersLate();
+        testTwoQuickTunesOnTheLane();
         testWhatCountsAsAsked();
     }
     return check::finish("test_engine_api_remote_tx");

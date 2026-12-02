@@ -6791,6 +6791,9 @@ void Engine::watchTransmitDial() {
     const SlotScope followed(this, slot);
     cascade::source::ConverterView& view = rx().pipeline_.receiveView();
     TxDial& d = txDial_;
+    // EVERY TUNE STILL ON THE RADIO'S LANE COUNTS AS ASKED (lane E44, converter_view.hpp noteAsking); with nothing on the lane no tune is on its way, and one the lane merged
+    // away (a newer tune replaced it while it waited) is never answered, so the record of what is on the lane is emptied before the look.
+    if (!rx().radioOps_.busy()) { view.forgetLane(); }
     const cascade::source::ConverterView::CentreLook look = view.lookAtCentre();   // ONE look: everything below goes by it
     const bool onAsked = look.onAsked;
     double wentFromHz = 0.0;
@@ -6869,7 +6872,9 @@ void Engine::watchTransmitDial() {
         releaseTransmitDial(dial, look);
         return;
     }
-    if (d.commandPending && !rx().retuneCoalescer_.pendingHz() && !view.awaitingAnswer()) {
+    // ...AND NOT WHILE THE LANE STILL HOLDS A FREQUENCY CALL (lane E44): the person's tune is handed to the radio's lane and the radio has not answered it yet, so the
+    // judgement below would find the dial where it was and drop the tune as one that changed nothing. It is judged once the lane's call is over.
+    if (d.commandPending && !rx().retuneCoalescer_.pendingHz() && !view.awaitingAnswer() && !rx().radioOps_.holds("frequency")) {
         d.commandPending = false;
         if ((view.centreSets() != d.setsAtCommand && onAsked) || (d.commandHz >= 0.0 && std::fabs(dial - d.commandHz) < kSameDialHz)) { releaseTransmitDial(dial, look); }
     }
