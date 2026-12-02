@@ -34,6 +34,7 @@
 
 #include <cstdint>
 #include <string>
+#include <thread>
 
 namespace cascade::core {
 
@@ -90,5 +91,9 @@ private:
 // accounting (Pipeline::dspCpuNs, 2026-11-23): busy wall time against CPU time is what separates "the chain is too heavy for this machine"
 // from "the thread was not scheduled". No allocation, no lock.
 std::uint64_t currentThreadCpuNs(bool* ok);
+
+// ANOTHER thread's, by the same two clocks: `thread` must be running and joinable. False in `*ok` where the platform cannot say. For a thread that has
+// not come back (the engine's control thread at a stop, lane E28): what it ran of the pass it is still in.
+std::uint64_t threadCpuNsOf(std::thread& thread, bool* ok);
 
 }  // namespace cascade::core

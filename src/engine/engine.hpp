@@ -364,6 +364,9 @@ private:
     void stopPluginEverywhere(const std::string& moduleKey);
     std::string playingPluginKeyAnywhere() const;
     std::vector<cascade::core::DecoderStatus> allDecoderStatus() const;
+    // The publish's two: the rows and their number as publish can have them without waiting on a module (PluginRunner::publishStatus), and the number is of
+    // those rows. The list fingerprint hashes runnersStatusGeneration(), which is the publish one.
+    std::vector<cascade::core::DecoderStatus> publishDecoderStatus() const;
     std::uint64_t runnersStatusGeneration() const;
     // The pictures of every runner in one accumulator (the image feed's poll): exactly the first runner's own with no other radio.
     void pollAllImages(std::vector<cascade::core::HostImage>& out);
@@ -672,6 +675,14 @@ private:
     // muteStates_ and the long comment on rebuildMuteStates for why.
     std::vector<cascade::gui::IndexedPreset> validatedPresets(
         const cascade::core::LoadedPlugin& p) const;
+    // validatedPresets for every fitted module, by its index in the host's records, ASKED OF THE MODULES ONCE for a set of them and kept (lane E28). The web
+    // status is filled on every control pass and asked every module each time - 560 calls into third-party code a pass with 112 modules fitted, against the
+    // rule above. Asked again when the set changes, after a rescan, and when the guard switches a module off or a person switches it on again. The control
+    // thread's, like the pass.
+    const std::vector<std::vector<cascade::gui::IndexedPreset>>& fittedPresets();
+    std::vector<std::vector<cascade::gui::IndexedPreset>> fittedPresets_;
+    std::uint64_t fittedPresetsKey_[3] = {0, 0, 0};   // the paths' hash, the rescans, the guard's switches
+    bool fittedPresetsKnown_ = false;
     // Grants or revokes one plugin, updating both the live grant (the API core's, since the pump move's step P3) and the
     // persisted list. One function so the two can never disagree: a grant that
     // took effect but was not saved would come back revoked next launch.
@@ -3226,6 +3237,25 @@ private:
     // The module file of the NEWEST scanned copy of this entry's plugin (id and source), else the host record under the name this machine's
     // build would be written as, else "" - what joins the entry to PLUGINS (fact.store.<key>.installedFile).
     std::string installedModuleFile(const cascade::core::PluginCatalogEntry& e) const;
+    // WHAT THE INSTALL CHECKS READ OF THE FITTED MODULES, taken once for a whole list (lane E28). The one-entry forms above each walked every fitted module for
+    // themselves - building its path and searching the install records - so a list that asked about every catalogue entry walked the modules up to four times an
+    // entry, on the control thread, and the web status asked twice an entry on EVERY pass: with 112 modules and 140 entries a pass that had nothing to do took
+    // 29 ms on a fast PC (tests/test_publish_cost.cpp). A caller that asks about MANY entries takes one view and hands it to each. Good until the next rescan.
+    struct InstallView {
+        std::vector<cascade::core::ScannedModule> scanned;   // scannedModules()
+        std::vector<std::string> recordFiles;                // the file name of every host record, in the host's order
+    };
+    InstallView installView() const;
+    bool catalogEntryInstalled(const cascade::core::PluginCatalogEntry& e, const InstallView& view) const;
+    cascade::core::InstallState pluginInstallState(const cascade::core::PluginCatalogEntry& e, const InstallView& view) const;
+    std::string installedModuleFile(const cascade::core::PluginCatalogEntry& e, const InstallView& view) const;
+    const cascade::core::LoadedPlugin* installedPluginRecord(const cascade::core::PluginCatalogEntry& e, const InstallView& view) const;
+    std::string pluginInstallBlockedReason(int idx, bool acknowledged, const InstallView& view) const;
+    // WHAT THE LAST LIST REBUILD ANSWERED FOR EVERY CATALOGUE ENTRY, by the entry's index in catalog_: installed, and the install gate's reason with the notice
+    // taken as read. The web status is filled on every pass and reads these. Whatever can change an answer is in the list fingerprint, and the rebuild that
+    // rewrites them runs earlier in the same pass than the status is filled (publishReceiverState).
+    std::vector<std::uint8_t> catalogInstalledListed_;
+    std::vector<std::string> catalogBlockedListed_;
     // The HOST RECORD for a catalogue entry, or null when the host has none.
     //
     // Narrower than catalogEntryInstalled on purpose, and the difference is
@@ -3415,7 +3445,7 @@ private:
     static cascade::core::PluginFileRemover pluginRemoverFor();
 
     // The store's tables (engine_store.cpp): the facts and the pictures list, built with the lists block.
-    void buildApiListsStore(ApiListBlock& b);
+    void buildApiListsStore(ApiListBlock& b, const InstallView& installed);
 public:
     // Where a raised keyword alert is shown on the desktop (screen lane S4b: foxsdr-slint gives its real run the Windows notification, never a bounded run or a test; none by default).
     void setDesktopNotifier(std::shared_ptr<cascade::core::alerts::NotificationSink> sink);
@@ -4329,6 +4359,9 @@ private:
     // The two spans, from ControlThreadOptions, are set by startControlThread before the thread exists.
     std::atomic<std::int64_t> lastKickNs_{0};
     std::atomic<std::int64_t> passStartNs_{0};
+    // The control thread's processor time at that moment, -1 where the platform cannot say: what a stop that finds the pass still running reads beside the
+    // pass's age (stopControlThread).
+    std::atomic<std::int64_t> passStartCpuNs_{-1};
     std::atomic<std::int64_t> kickGapNs_{0};
     std::atomic<std::int64_t> kickGraceNs_{0};
     bool stepPending_ = false;

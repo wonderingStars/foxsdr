@@ -215,9 +215,19 @@ std::vector<cc::DecoderStatus> Engine::allDecoderStatus() const {
     return out;
 }
 
+std::vector<cc::DecoderStatus> Engine::publishDecoderStatus() const {
+    std::vector<cc::DecoderStatus> out = pluginRunner_.publishStatus();
+    for (std::size_t slot = 1; slot < kMaxReceivers; ++slot) {
+        if (!radioRunners_[slot]) { continue; }
+        std::vector<cc::DecoderStatus> more = radioRunners_[slot]->publishStatus();
+        out.insert(out.end(), std::make_move_iterator(more.begin()), std::make_move_iterator(more.end()));
+    }
+    return out;
+}
+
 std::uint64_t Engine::runnersStatusGeneration() const {
     std::uint64_t sum = 0;
-    forEachRunner([&](const cc::PluginRunner& r) { sum += r.statusGeneration(); });
+    forEachRunner([&](const cc::PluginRunner& r) { sum += r.publishStatusGeneration(); });
     return sum;
 }
 

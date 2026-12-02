@@ -4539,30 +4539,48 @@ std::vector<cascade::core::ScannedModule> Engine::scannedModules() const {
     return out;
 }
 
+Engine::InstallView Engine::installView() const {
+    InstallView v;
+    v.scanned = scannedModules();
+    v.recordFiles.reserve(pluginHost_.plugins().size());
+    for (const cascade::core::LoadedPlugin& lp : pluginHost_.plugins()) {
+        v.recordFiles.push_back(std::filesystem::path(lp.path).filename().string());
+    }
+    return v;
+}
+
 cascade::core::InstallState Engine::pluginInstallState(const cascade::core::PluginCatalogEntry& e) const {
-    return cascade::core::PluginRepo::installStateFor(e, pluginInventory_.plugins, scannedModules());
+    return pluginInstallState(e, installView());
+}
+
+cascade::core::InstallState Engine::pluginInstallState(const cascade::core::PluginCatalogEntry& e, const InstallView& view) const {
+    return cascade::core::PluginRepo::installStateFor(e, pluginInventory_.plugins, view.scanned);
 }
 
 std::string Engine::installedModuleFile(const cascade::core::PluginCatalogEntry& e) const {
+    return installedModuleFile(e, installView());
+}
+
+std::string Engine::installedModuleFile(const cascade::core::PluginCatalogEntry& e, const InstallView& view) const {
     // The newest scanned copy of this id from this source: an update's "from" copy is the record to report, not nothing (the file the NEW
     // entry would write has never been on disk).
-    std::string bestFile;
-    std::string bestVersion;
-    for (const cascade::core::ScannedModule& m : scannedModules()) {
+    const cascade::core::ScannedModule* best = nullptr;
+    for (const cascade::core::ScannedModule& m : view.scanned) {
         if (m.id != e.id || m.source != e.source) { continue; }
-        if (bestFile.empty() || cascade::core::PluginRepo::compareVersions(m.version, bestVersion) > 0) {
-            bestFile = m.file;
-            bestVersion = m.version;
-        }
+        if (best == nullptr || cascade::core::PluginRepo::compareVersions(m.version, best->version) > 0) { best = &m; }
     }
-    if (!bestFile.empty()) { return bestFile; }
-    const cascade::core::LoadedPlugin* lp = installedPluginRecord(e);
-    return lp != nullptr ? std::filesystem::path(lp->path).filename().string() : std::string();
+    if (best != nullptr && !best->file.empty()) { return best->file; }
+    const cascade::core::LoadedPlugin* lp = installedPluginRecord(e, view);
+    return lp != nullptr ? view.recordFiles[static_cast<std::size_t>(lp - pluginHost_.plugins().data())] : std::string();
 }
 
 bool Engine::catalogEntryInstalled(const cascade::core::PluginCatalogEntry& e) const {
+    return catalogEntryInstalled(e, installView());
+}
+
+bool Engine::catalogEntryInstalled(const cascade::core::PluginCatalogEntry& e, const InstallView& view) const {
     // BY PLUGIN ID AND VERSION (0.99.72), from the install records and the scan - see the declaration.
-    if (pluginInstallState(e).kind != cascade::core::InstallStateKind::NotInstalled) { return true; }
+    if (pluginInstallState(e, view).kind != cascade::core::InstallStateKind::NotInstalled) { return true; }
     const cascade::core::PluginPlatform* p = e.thisPlatform();
     if (p == nullptr) { return false; }
     // Compare the SANITISED name — the exact name install() would write — so
@@ -4572,8 +4590,7 @@ bool Engine::catalogEntryInstalled(const cascade::core::PluginCatalogEntry& e) c
     std::string want;
     std::string err;
     if (!cascade::core::PluginRepo::sanitiseFileName(p->file, want, err)) { return false; }
-    for (const cascade::core::LoadedPlugin& lp : pluginHost_.plugins()) {
-        const std::string have = std::filesystem::path(lp.path).filename().string();
+    for (const std::string& have : view.recordFiles) {
         if (equalsFileNameAscii(have, want)) { return true; }
     }
     // The manifest too. A RETIRED plugin has been renamed out of the scan, so
@@ -4589,6 +4606,10 @@ bool Engine::catalogEntryInstalled(const cascade::core::PluginCatalogEntry& e) c
 
 const cascade::core::LoadedPlugin* Engine::installedPluginRecord(
     const cascade::core::PluginCatalogEntry& e) const {
+    return installedPluginRecord(e, installView());
+}
+
+const cascade::core::LoadedPlugin* Engine::installedPluginRecord(const cascade::core::PluginCatalogEntry& e, const InstallView& view) const {
     const cascade::core::PluginPlatform* p = e.thisPlatform();
     if (p == nullptr) { return nullptr; }
     // The SAME sanitised-name comparison catalogEntryInstalled makes, and for
@@ -4599,9 +4620,9 @@ const cascade::core::LoadedPlugin* Engine::installedPluginRecord(
     if (!cascade::core::PluginRepo::sanitiseFileName(p->file, want, err)) {
         return nullptr;
     }
-    for (const cascade::core::LoadedPlugin& lp : pluginHost_.plugins()) {
-        const std::string have = std::filesystem::path(lp.path).filename().string();
-        if (equalsFileNameAscii(have, want)) { return &lp; }
+    const std::vector<cascade::core::LoadedPlugin>& records = pluginHost_.plugins();
+    for (std::size_t i = 0; i < records.size() && i < view.recordFiles.size(); ++i) {
+        if (equalsFileNameAscii(view.recordFiles[i], want)) { return &records[i]; }
     }
     // No manifest fallback here, deliberately - see the header. A retired
     // module is installed and has no record; answering with something else's
@@ -4615,6 +4636,10 @@ const cascade::core::LoadedPlugin* Engine::installedPluginRecord(
 // place that DRAWS one passes it through gui::trStoredReason(). The two that
 // carry a value are made from the formats that function recognises.
 std::string Engine::pluginInstallBlockedReason(int idx, bool acknowledged) const {
+    return pluginInstallBlockedReason(idx, acknowledged, installView());
+}
+
+std::string Engine::pluginInstallBlockedReason(int idx, bool acknowledged, const InstallView& view) const {
     if (idx < 0 || idx >= static_cast<int>(catalog_.size())) {
         return FOX_TR_NOOP("no plugin selected");
     }
@@ -4644,7 +4669,7 @@ std::string Engine::pluginInstallBlockedReason(int idx, bool acknowledged) const
     // run — and at worst code whose terms nobody can see. Either way the user
     // cannot have "seen the licence" if there is not one.
     if (e.licence.empty()) { return FOX_TR_NOOP("the catalogue entry declares no licence"); }
-    if (catalogEntryInstalled(e)) { return FOX_TR_NOOP("already installed"); }
+    if (catalogEntryInstalled(e, view)) { return FOX_TR_NOOP("already installed"); }
     // companion applications shelf: a companion whose program this copy cannot obtain has nothing to fit (the website copy: the catalogue publishes no program; the Store
     // copy: the package holds none). Said before the notice gate, so nobody ticks a notice for something that cannot be fitted. No promise of when.
     // (From the cache, memory only: this runs on the pass, and the file reads moved to the worker - core/companion_state_cache.hpp. A row the worker has not
@@ -4684,11 +4709,12 @@ void Engine::startAddAll(bool noticesAcknowledged, const std::string& acknowledg
     const std::vector<cascade::core::PluginUpdate> updates = plannedPluginUpdates();
     std::vector<AddAllRow> rows;
     rows.reserve(catalog_.size());
+    const InstallView view = installView();
     for (int i = 0; i < static_cast<int>(catalog_.size()); ++i) {
         const cascade::core::PluginCatalogEntry& e = catalog_[static_cast<std::size_t>(i)];
         AddAllRow r;
         r.name = e.name;
-        r.fitted = catalogEntryInstalled(e);
+        r.fitted = catalogEntryInstalled(e, view);
         const std::string key = cascade::core::PluginRepo::catalogueKey(e.source, e.id);
         for (const cascade::core::PluginUpdate& u : updates) {
             if (cascade::core::PluginRepo::catalogueKey(u.source, u.id) == key && !u.toVersion.empty()) { r.hasUpdate = true; }
@@ -4702,8 +4728,8 @@ void Engine::startAddAll(bool noticesAcknowledged, const std::string& acknowledg
         // an already fitted one was replaced by whatever the site had published since, with no fresh consent. Each is fitted from its own page (the notice, the
         // tick); this key does not touch them. (Deep review of engine/stage4, batch A; docs/engine-stage4.md 6.31.)
         r.thirdParty = !e.source.empty();
-        r.blockedReason = pluginInstallBlockedReason(i, !acknowledgedId.empty() && key == acknowledgedId);
-        r.blockedReasonIfAcknowledged = pluginInstallBlockedReason(i, true);
+        r.blockedReason = pluginInstallBlockedReason(i, !acknowledgedId.empty() && key == acknowledgedId, view);
+        r.blockedReasonIfAcknowledged = pluginInstallBlockedReason(i, true, view);
         rows.push_back(std::move(r));
     }
     AddAllCatalogue cat;
@@ -5209,6 +5235,20 @@ std::vector<cascade::gui::IndexedPreset> Engine::validatedPresets(
     return out;
 }
 
+const std::vector<std::vector<cascade::gui::IndexedPreset>>& Engine::fittedPresets() {
+    const std::vector<cascade::core::LoadedPlugin>& records = pluginHost_.plugins();
+    if (!fittedPresetsKnown_ || fittedPresets_.size() != records.size() || fittedPresetsKey_[0] != apiPluginPathsHash_ || fittedPresetsKey_[1] != pluginScans_ ||
+        fittedPresetsKey_[2] != pluginFaultGen_) {
+        fittedPresetsKey_[0] = apiPluginPathsHash_;
+        fittedPresetsKey_[1] = pluginScans_;
+        fittedPresetsKey_[2] = pluginFaultGen_;
+        fittedPresets_.assign(records.size(), {});
+        for (std::size_t i = 0; i < records.size(); ++i) { fittedPresets_[i] = validatedPresets(records[i]); }
+        fittedPresetsKnown_ = true;
+    }
+    return fittedPresets_;
+}
+
 std::vector<cascade::core::UserPreset> Engine::userPresetsForPlugin(
     const cascade::core::LoadedPlugin& p) const {
     return cascade::core::userPresetsFor(
@@ -5515,14 +5555,14 @@ void Engine::fillPublishedState(cascade::core::PublishedState& ps, const std::st
     // THE SCOPED RADIO'S RUNNER (stage 6): the decoders of the radio this state is the state of. The first radio's keys land in feedingKeysScratch_ as always; another radio's
     // in a scratch of its own, so the lists - which want the keys fed on ANY radio - are built from feedingKeysAll_ (made here, only when there is more than one runner).
     std::vector<std::string>& feedingKeys = scopedSlot() == 0u ? feedingKeysScratch_ : feedingKeysExtraScratch_;
-    runner().feedSnapshot(runnerActive, feedingKeys);
+    runner().publishFeedSnapshot(runnerActive, feedingKeys);   // (publish waits on no module: plugin_runner.hpp)
     if (scopedSlot() == 0u && anyExtraRunner()) {
         feedingKeysAll_ = feedingKeysScratch_;
         for (std::size_t slot = 1; slot < kMaxReceivers; ++slot) {
             if (!radioRunners_[slot]) { continue; }
             std::size_t n = 0;
             std::vector<std::string> more;
-            radioRunners_[slot]->feedSnapshot(n, more);
+            radioRunners_[slot]->publishFeedSnapshot(n, more);
             for (std::string& k : more) {
                 if (std::find(feedingKeysAll_.begin(), feedingKeysAll_.end(), k) == feedingKeysAll_.end()) { feedingKeysAll_.push_back(std::move(k)); }
             }
@@ -5860,7 +5900,7 @@ void Engine::fillPublishedState(cascade::core::PublishedState& ps, const std::st
     // acquisition of the runner's lock (it was two, audioGaps() and
     // audioGapFrames(); the name is the third read, and the status text's own
     // publish still asks for it separately).
-    const bool pluginPlaying = runner().audioPathSnapshot(
+    const bool pluginPlaying = runner().publishAudioPathSnapshot(
         e.audioPluginGaps, e.audioPluginGapFrames, r.audioPlayingPlugin, sizeof(r.audioPlayingPlugin));
     r.audioPluginGaps = e.audioPluginGaps;
     r.audioPluginGapFrames = e.audioPluginGapFrames;
@@ -8085,6 +8125,10 @@ double Engine::publishReceiverState() {
     // THE ONE PUBLISH (engine stage 2). Two reads are made once and handed to
     // both halves: the fault sentence (a string copy under the pipeline's
     // lock) and the RDS snapshot (likewise).
+    // WHICH PART OF A SLOW PUBLISH (engine/slow_pass_step.hpp, lane E28): the pass's own line says "the publish step", and two field reports could not be taken
+    // further than that.
+    PassStepTimer part("publish, ", "");
+    part.next("the receiver state");
     const std::string faultMessage = rx().pipeline_.faultMessage();
     // (test.rds stands in for the decoder's snapshot in a hermetic engine.)
     const cascade::core::RdsSnapshot rds = testRdsOn_ ? testRds_ : rx().pipeline_.rdsSnapshot();
@@ -8096,11 +8140,14 @@ double Engine::publishReceiverState() {
     rx().apiFaultText_ = testFault_.empty() ? faultMessage : testFault_;
     // The engine API's lists, handed over BEFORE the state whose listSeq
     // says they changed.
+    part.next("the lists");
     ps.app.listsFingerprint = publishApiLists();
     lastListsFingerprint_ = ps.app.listsFingerprint;
+    part.next("the web status");
     std::shared_ptr<cascade::net::RadioStatus> lists = std::make_shared<cascade::net::RadioStatus>();
     std::vector<std::uint64_t> bookmarkIds;
     fillStatusLists(*lists, faultMessage, rds, bookmarkIds);
+    part.next("the snapshot");
     rx().receiverSnapshot_->publish(ps, std::move(lists), std::move(bookmarkIds));
     // (The spectrum the browser long-polls is the table's read_spectrum on the web server's session, filled by endPass - stage 5e; it was
     // the window's copy of what it drew until then.)
@@ -8184,7 +8231,7 @@ void Engine::fillStatusLists(cascade::net::RadioStatus& s, const std::string& fa
     // coming out of this radio. Empty is the ordinary case: the demodulated
     // audio is playing and the two gap counters (figures) have nothing to
     // report.
-    s.audioSource = runner().playingPlugin();
+    s.audioSource = runner().publishPlayingPlugin();
     s.recordDir = recordDir_;
     s.recordError = rx().recordError_;
     s.recordNotice = rx().recordNotice_;
@@ -8253,7 +8300,10 @@ void Engine::fillStatusLists(cascade::net::RadioStatus& s, const std::string& fa
 
     s.basemap.attribution = frontEndFacts().basemap.attribution;   // handed over (OPEN 4)
 
+    const std::vector<std::vector<cascade::gui::IndexedPreset>>& presets = fittedPresets();   // (kept: no module is called on the pass)
+    std::size_t record = 0;
     for (const cascade::core::LoadedPlugin& p : pluginHost_.plugins()) {
+        const std::size_t at = record++;
         cascade::net::RadioStatus::Plugin w;
         w.name = p.name;
         w.version = p.version;
@@ -8280,7 +8330,7 @@ void Engine::fillStatusLists(cascade::net::RadioStatus& s, const std::string& fa
         // and a list this long is not a menu, and each frequency positively
         // tested so a value that is not a frequency (NaN included) never
         // reaches the browser or, through it, a driver.
-        for (const cascade::gui::IndexedPreset& ip : validatedPresets(p)) {
+        for (const cascade::gui::IndexedPreset& ip : presets[at]) {
             const CascadePreset& ps = ip.preset;
             cascade::net::RadioStatus::Plugin::Preset wp;
             wp.label = cascade::gui::presetLabel(ps.label, p.name);
@@ -8305,12 +8355,22 @@ void Engine::fillStatusLists(cascade::net::RadioStatus& s, const std::string& fa
         c.licence = e.licence;
         c.summary = e.summary;
         c.legalNotice = e.legalNotice;
-        c.installed = catalogEntryInstalled(e);
+        // THE COMPANION SHELF IS STILL LOOKED AT EVERY PASS (core/companion_state_cache.hpp): its worker reads the companion files again only while somebody
+        // has looked in the last minute, and the install gate asked from here used to be that somebody. Without this look a companion fitted or removed outside
+        // FoxSDR would go unnoticed after a quiet minute (tests/test_publish_cost.cpp, I). Memory only; the answer comes with the rebuild its change causes.
+        if (e.companion.present && e.source.empty()) {
+            cascade::core::companion::State seen{};
+            (void)companionStates_.lookup(e.id, seen);
+        }
+        // THE SAME ANSWERS THE LISTS CARRY, from the rebuild that ran earlier in this pass (catalogInstalledListed_): this status is filled on every pass, and
+        // asking both questions again here walked every fitted module twice a catalogue entry each time (lane E28).
+        const std::size_t at = static_cast<std::size_t>(i);
+        c.installed = at < catalogInstalledListed_.size() && catalogInstalledListed_[at] != 0u;
         // THE SAME predicate the desktop's Install button consults, asked as
         // "would this be installable if the notice were acknowledged" — so the
         // browser and the window can never disagree about what may be
         // installed, and the notice itself is still a separate, explicit act.
-        c.blockedReason = pluginInstallBlockedReason(i, /*acknowledged=*/true);
+        if (at < catalogBlockedListed_.size()) { c.blockedReason = catalogBlockedListed_[at]; }
         // The browser is told what the install request would be told (0.99.74): a site's plugin is fitted from the desktop store only, so its
         // key is greyed with the same reason (and the request is refused with it: applyCommand's STORE_INSTALL).
         if (!e.source.empty()) { c.blockedReason = kSitePluginDesktopOnly; }
@@ -13029,6 +13089,18 @@ void Engine::stopControlThread() {
     if (!exited) {
         cascade::core::diagWarnf("engine: the control thread did not come back within %lld ms; waiting for its pass's own bounds",
                   static_cast<long long>(kControlJoinWait.count()));
+        // WHAT THAT PASS IS DOING (lane E28): a report of a stall that never ended holds one instant of it, taken at 5 s. Here, at the quit, is the one later
+        // look there is: the step, the pass's age, and how much of that age the thread was on a processor (near the age: busy; near nothing: waiting, or not run).
+        if (const std::int64_t beganNs = passStartNs_.load(); beganNs > 0) {
+            const std::int64_t nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            bool known = false;
+            const std::uint64_t cpuNs = cascade::core::threadCpuNsOf(controlThread_, &known);
+            const std::int64_t beganCpuNs = passStartCpuNs_.load();
+            const long long ranMs = (known && beganCpuNs >= 0) ? static_cast<long long>((static_cast<std::int64_t>(cpuNs) - beganCpuNs) / 1000000) : -1;
+            cascade::core::diagWarnf("engine: the pass it is in: the %s step, %lld ms old, of which the thread ran %lld ms (-1: not known)",
+                                     cascade::core::stall::passPhaseWord(cascade::core::stall::passPhase()), static_cast<long long>((nowNs - beganNs) / 1000000),
+                                     ranMs);
+        }
     }
     controlThread_.join();
     controlThreadId_.store(std::thread::id{});
@@ -13238,6 +13310,11 @@ void Engine::controlLoop(std::chrono::milliseconds period, std::chrono::millisec
             // The pass's start is stamped here, with the flags cleared, under the lock frameKick judges its gap under.
             passStart = SteadyClock::now();
             passStartNs_.store(std::chrono::duration_cast<std::chrono::nanoseconds>(passStart.time_since_epoch()).count(), std::memory_order_relaxed);
+            {
+                bool cpuKnown = false;
+                const std::uint64_t cpuNs = cascade::core::currentThreadCpuNs(&cpuKnown);
+                passStartCpuNs_.store(cpuKnown ? static_cast<std::int64_t>(cpuNs) : -1, std::memory_order_relaxed);
+            }
             controlWake_ = false;
             controlWakeNow_ = false;
             controlKick_ = false;

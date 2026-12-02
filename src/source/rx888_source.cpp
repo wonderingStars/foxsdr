@@ -1061,8 +1061,10 @@ std::uint16_t Rx888Source::firmwareVersion() const {
 }
 
 bool Rx888Source::firmwareWasUploaded() const {
-    std::lock_guard<std::mutex> lk(devMutex_);
-    return firmwareUploaded_;
+    // No devMutex_ (lane E28): every list rebuild asks this, for the bias tee's "may remember" (core/bias_tee.hpp), on the engine's control thread, and
+    // devMutex_ is held across the radio's control transfers - a gain in flight on another thread stopped the rebuild for as long as it took
+    // (tests/test_publish_drivers.cpp). Written by open() alone, so an atomic answers it.
+    return firmwareUploaded_.load(std::memory_order_acquire);
 }
 
 // --- streaming ------------------------------------------------------------

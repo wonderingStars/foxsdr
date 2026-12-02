@@ -1260,6 +1260,8 @@ void PluginRunner::removePluginLocked(const std::string& key,
             moved[i] = kept.size();
             kept.push_back(std::move(status_[i]));
         }
+        // (the counter moves with EVERY write of the rows: publishStatus() keeps its copy until it does)
+        if (kept.size() != status_.size()) { statusGen_.fetch_add(1, std::memory_order_release); }
         status_ = std::move(kept);
         const auto follow = [&moved, kGone](std::size_t idx) {
             return idx < moved.size() && moved[idx] != kGone ? moved[idx] : idx;
@@ -1739,6 +1741,10 @@ PluginRunner::TxPluginState PluginRunner::txState(const std::string& pluginKey) 
 std::uint32_t PluginRunner::txBits(const std::string& pluginKey) const {
     if (pluginKey.empty()) { return 0u; }
     std::lock_guard<stall::TaggedMutex> lock(mutex_);
+    return txBitsLocked(pluginKey);
+}
+
+std::uint32_t PluginRunner::txBitsLocked(const std::string& pluginKey) const {
     std::uint32_t bits = 0u;
     if (std::find(txAsked_.begin(), txAsked_.end(), pluginKey) != txAsked_.end()) { bits |= kTxAsked; }
     for (std::size_t i = 0; i < txInstances_.size(); ++i) {
@@ -2203,6 +2209,10 @@ std::size_t PluginRunner::activeCount() const {
 
 void PluginRunner::feedSnapshot(std::size_t& active, std::vector<std::string>& feedingKeys) const {
     std::lock_guard<stall::TaggedMutex> lock(mutex_);
+    feedSnapshotLocked(active, feedingKeys);
+}
+
+void PluginRunner::feedSnapshotLocked(std::size_t& active, std::vector<std::string>& feedingKeys) const {
     // activeCount()'s count, inline (it takes the same lock).
     std::size_t n = 0;
     for (const Instance& i : instances_) {
@@ -2231,6 +2241,120 @@ void PluginRunner::feedSnapshot(std::size_t& active, std::vector<std::string>& f
         ++k;
     }
     feedingKeys.resize(k);
+}
+
+// ---------------------------------------------------------------------------
+// The publish reads (plugin_runner.hpp, lane E28): mutex_ within kPublishWait, else what was read last.
+// ---------------------------------------------------------------------------
+
+bool PluginRunner::lockForPublish(std::unique_lock<stall::TaggedMutex>& lock) const {
+    if (lock.try_lock()) { return true; }
+    // TRIED AGAIN AT ONCE, NOT SLEPT: between two blocks the DSP thread holds nothing for microseconds, which a thread asleep for a millisecond misses.
+    const auto until = std::chrono::steady_clock::now() + kPublishWait;
+    do {
+        std::this_thread::yield();
+        if (lock.try_lock()) { return true; }
+    } while (std::chrono::steady_clock::now() < until);
+    return false;
+}
+
+void PluginRunner::publishFeedSnapshot(std::size_t& active, std::vector<std::string>& feedingKeys) const {
+    std::unique_lock<stall::TaggedMutex> lock(mutex_, std::defer_lock);
+    const bool fresh = lockForPublish(lock);
+    const std::lock_guard<std::mutex> kept(publishMutex_);
+    if (fresh) {
+        feedSnapshotLocked(publishKept_.active, publishKept_.feeding);
+        lock.unlock();
+    }
+    active = publishKept_.active;
+    // In place, as feedSnapshot writes them: a steady set allocates nothing.
+    const std::size_t n = publishKept_.feeding.size();
+    for (std::size_t i = 0; i < n; ++i) {
+        if (i < feedingKeys.size()) {
+            feedingKeys[i].assign(publishKept_.feeding[i]);
+        } else {
+            feedingKeys.push_back(publishKept_.feeding[i]);
+        }
+    }
+    feedingKeys.resize(n);
+}
+
+bool PluginRunner::publishAudioPathSnapshot(std::uint64_t& gaps, std::uint64_t& gapFrames, char* playing, std::size_t cap) const {
+    std::unique_lock<stall::TaggedMutex> lock(mutex_, std::defer_lock);
+    const bool fresh = lockForPublish(lock);
+    const std::lock_guard<std::mutex> kept(publishMutex_);
+    if (fresh) {
+        publishKept_.gaps = audioGaps_;
+        publishKept_.gapFrames = audioGapFrames_;
+        publishKept_.playing = playing_ != kNoAudio;
+        if (publishKept_.playing) {
+            publishKept_.audioName.assign(audioInstances_[playing_].name);
+        } else {
+            publishKept_.audioName.clear();
+        }
+        lock.unlock();
+    }
+    gaps = publishKept_.gaps;
+    gapFrames = publishKept_.gapFrames;
+    if (playing != nullptr && cap > 0) {
+        const std::size_t k = std::min(publishKept_.audioName.size(), cap - 1);
+        std::memcpy(playing, publishKept_.audioName.data(), k);
+        playing[k] = '\0';
+        playing[utf8Floor(playing, k)] = '\0';
+    }
+    return publishKept_.playing;
+}
+
+std::string PluginRunner::publishPlayingPlugin() const {
+    std::unique_lock<stall::TaggedMutex> lock(mutex_, std::defer_lock);
+    const bool fresh = lockForPublish(lock);
+    const std::lock_guard<std::mutex> kept(publishMutex_);
+    if (fresh) {
+        if (playing_ != kNoAudio) {
+            publishKept_.playingName.assign(audioInstances_[playing_].name);
+        } else {
+            publishKept_.playingName.clear();
+        }
+        lock.unlock();
+    }
+    return publishKept_.playingName;
+}
+
+std::uint32_t PluginRunner::publishTxBits(const std::string& pluginKey) const {
+    if (pluginKey.empty()) { return 0u; }
+    std::unique_lock<stall::TaggedMutex> lock(mutex_, std::defer_lock);
+    const bool fresh = lockForPublish(lock);
+    const std::lock_guard<std::mutex> kept(publishMutex_);
+    if (fresh) {
+        const std::uint32_t bits = txBitsLocked(pluginKey);
+        lock.unlock();
+        publishKept_.txBits[pluginKey] = bits;   // (allocates the first time a key is asked and never again)
+        return bits;
+    }
+    const auto found = publishKept_.txBits.find(pluginKey);
+    return found != publishKept_.txBits.end() ? found->second : 0u;
+}
+
+std::uint64_t PluginRunner::publishStatusGeneration() const {
+    {
+        const std::lock_guard<std::mutex> kept(publishMutex_);
+        if (publishKept_.statusGen == statusGen_.load(std::memory_order_acquire)) { return publishKept_.statusGen; }
+    }
+    // The rows moved: take them now if the lock allows, so the number answered and the rows publishStatus() answers with are the same read.
+    std::unique_lock<stall::TaggedMutex> lock(mutex_, std::defer_lock);
+    const bool fresh = lockForPublish(lock);
+    const std::lock_guard<std::mutex> kept(publishMutex_);
+    if (fresh) {
+        publishKept_.status = status_;
+        publishKept_.statusGen = statusGen_.load(std::memory_order_acquire);
+    }
+    return publishKept_.statusGen;
+}
+
+std::vector<DecoderStatus> PluginRunner::publishStatus() const {
+    (void)publishStatusGeneration();
+    const std::lock_guard<std::mutex> kept(publishMutex_);
+    return publishKept_.status;
 }
 
 }  // namespace cascade::core

@@ -406,7 +406,7 @@ void Engine::txPluginAfterTick() {
 // --- the facts ---------------------------------------------------------------------------------------------------------------------
 
 std::uint32_t Engine::txPluginBitsOf(const std::string& moduleFile) const {
-    std::uint32_t bits = pluginRunner_.txBits(moduleFile);
+    std::uint32_t bits = pluginRunner_.publishTxBits(moduleFile);   // (asked by the list fingerprint and the list block: publish, which waits on no module)
     if (listHas(pluginTransmitAllowed_, moduleFile)) { bits |= FOXAPP_TXBIT_GRANTED; }
     if (transmitter_.pluginKeyed() && !txKeyedKey_.empty() && txKeyedKey_ == moduleFile) { bits |= FOXAPP_TXBIT_ON_AIR; }
     return bits;

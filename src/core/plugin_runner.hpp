@@ -48,6 +48,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <memory>
 #include <mutex>
 
@@ -507,6 +508,21 @@ public:
     // nothing. Keys come out in status order, unique, never empty.
     void feedSnapshot(std::size_t& active, std::vector<std::string>& feedingKeys) const;
 
+    // THE ENGINE'S PUBLISH READS, WHICH WAIT ON NO MODULE (lane E28). mutex_ is held on the DSP thread across every module's process() - for as long as the
+    // slowest module takes, which one field minute put at 2.3 s for one block - and publish took it three times a control pass and more with the readers above,
+    // so the engine stopped for as long as a module did (tests/test_publish_cost.cpp, D: 4 s of a decoder that did not return was 4 s of publish). Each of these
+    // waits at most kPublishWait for the lock and otherwise answers with what it read the last time it had it. With the lock free the answer is the plain
+    // reader's. Publish's alone: a caller that must see what a rebuild has just done uses the plain readers. Other pass steps (drainText) still wait.
+    static constexpr std::chrono::milliseconds kPublishWait{2};
+    void publishFeedSnapshot(std::size_t& active, std::vector<std::string>& feedingKeys) const;   // feedSnapshot
+    bool publishAudioPathSnapshot(std::uint64_t& gaps, std::uint64_t& gapFrames, char* playing, std::size_t cap) const;   // audioPathSnapshot
+    std::string publishPlayingPlugin() const;                                                    // playingPlugin
+    std::uint32_t publishTxBits(const std::string& pluginKey) const;                              // txBits
+    std::vector<DecoderStatus> publishStatus() const;                                            // the rows publishStatusGeneration() last answered for, or newer
+    // statusGeneration() OF THE ROWS publishStatus() WILL ANSWER WITH, for the list fingerprint: hashing the live counter beside rows that could not be read
+    // would build a block from the old rows under the new number, and nothing would ever build it again. Takes the new rows when the lock allows.
+    std::uint64_t publishStatusGeneration() const;
+
     // A counter that moves whenever the status rows do (a rebuild, a clear, an instance that failed): so a
     // reader that wants "did any module's idle sentence change?" every pass - the engine's list fingerprint,
     // API 0.3 8.8 - asks one atomic and not status(), which copies every row with its strings. Any thread.
@@ -862,6 +878,26 @@ private:
 
     std::atomic<std::uint32_t> radio_{1};
     mutable stall::TaggedMutex mutex_{"plugin-runner"};   // tagged: a freeze report names who holds it (core/stall_context.hpp)
+    // mutex_ for a publish read: true when taken within kPublishWait.
+    bool lockForPublish(std::unique_lock<stall::TaggedMutex>& lock) const;
+    void feedSnapshotLocked(std::size_t& active, std::vector<std::string>& feedingKeys) const;
+    std::uint32_t txBitsLocked(const std::string& pluginKey) const;
+    // WHAT THE PUBLISH READS ANSWERED LAST, under publishMutex_ - which is only ever held to copy these, never while waiting for mutex_. Taken after mutex_
+    // where both are held. The strings keep their room, so a settled pass allocates nothing.
+    struct PublishKept {
+        std::size_t active = 0;
+        std::vector<std::string> feeding;
+        std::uint64_t gaps = 0;
+        std::uint64_t gapFrames = 0;
+        bool playing = false;
+        std::string audioName;     // audioPathSnapshot's
+        std::string playingName;   // playingPlugin's
+        std::map<std::string, std::uint32_t> txBits;
+        std::vector<DecoderStatus> status;
+        std::uint64_t statusGen = 0;
+    };
+    mutable std::mutex publishMutex_;
+    mutable PublishKept publishKept_;
     // The keys whose create() is running right now, outside the lock (see Stage). Under mutex_. A key here is not started a second time and is not built by a
     // rebuild(); the thread that builds it publishes it, or builds it again when the rates changed meanwhile.
     std::vector<std::string> starting_;

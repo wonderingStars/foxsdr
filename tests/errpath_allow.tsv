@@ -1104,6 +1104,7 @@ src/engine/engine.cpp::Engine::startAudioRecording::errassign::err	ALLOW	result 
 src/engine/engine.cpp::Engine::startControlThread::warn::engine pass no highresolution timer here falling back to a %	ALLOW	environment note; frame-timing already counts slow frames	seed
 src/engine/engine.cpp::Engine::startIqRecording::errassign::err	ALLOW	result text of an engine operation shown to the user	seed
 src/engine/engine.cpp::Engine::stopControlThread::warn::engine the control thread did not come back within % ms wait	PENDING:unsure	UNSURE: exit-time wait; is the thread-beat watchdog (ThreadWedge) armed at stop? read engine.cpp:11340	seed
+src/engine/engine.cpp::Engine::stopControlThread::warn::engine the pass it is in the % step % ms old of which the th	ALLOW	the figures beside the stop's own warning above it (step, pass age, processor time); the stall itself is filed by the control watchdog	2026-12-01
 src/engine/engine.cpp::drainDeviceOpen::swallow::catch	ALLOW	teardown-time catch-all of a future/thread	seed
 src/engine/engine.cpp::drainSoapyScan::swallow::catch	ALLOW	teardown-time catch-all of a future/thread	seed
 src/engine/engine_airspy.cpp::Engine::changeAutoGain::errassign::err	ALLOW	engine result text shown to the user; the driver reports its own refusal on the worker (unchanged by CF3)	2026-11-30
