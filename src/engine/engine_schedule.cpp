@@ -264,6 +264,9 @@ std::int32_t Engine::applyScheduleOp(const FoxCommand& c, const std::string& tex
 std::string Engine::scheduleRefusal(const sched::Entry& e, std::size_t slot) {
     const std::string who = describeRadio(e.radio);
     if (!receiverLive(static_cast<std::uint32_t>(e.radio))) { return who + " is not open"; }
+    // THE FIRST RADIO LENT TO A RUNNING PATCH (review R3, engine 4): the receiver is on the built-in signal generator and still "running", so everything below would pass and the entry
+    // would record the generator's test signal for the whole slot and show as recorded. Since lane E38 the patch is kept running on every page, so this is no longer cured by leaving the view.
+    if (slot == 0u && patchMainKeep_.valid) { return who + " is lent to the running patch (stop the patch for a timed recording to use it)"; }
     RadioWork w(*this, slot);
     cascade::core::PublishedState p;
     if (!rx().receiverSnapshot_->read(p)) { return who + " could not be read just now"; }

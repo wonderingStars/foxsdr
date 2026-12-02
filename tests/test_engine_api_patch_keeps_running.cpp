@@ -15,7 +15,8 @@
 //   K6  LISTEN needs the receiver's radio, so with a patch running it says why and starts nothing (it used to stop the patch);
 //   K7  QUIT with the patch running and another page shown closes the radio;
 //   K8  (review R3-3) the receiver choosing a DIFFERENT radio that no part names, while the patch runs, is refused as "the running patch" too (it used to open, be taken away a pass later and
-//       fall back to the generator with only a log line).
+//       fall back to the generator with only a log line);
+//   K9  (review R3-4) a timed recording on radio 1 while the patch has radio 1 on the generator is refused in words and records nothing (it used to record the generator's test signal).
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <chrono>
@@ -358,6 +359,50 @@ void testTheReceiverAsksForAnotherRadioWhilePatchRuns() {
     CHECK_EQ(o2.result.status, static_cast<int32_t>(FOXAPI_OK));
 }
 
+// K9 -------------------------------------------------------------------------------------------------------------------------------------------------------
+std::string scheduleEntryFact(testing::Session& s, int id) { return fact(s, ("schedule.entry." + std::to_string(id)).c_str()); }
+
+void testTimedRecordingWhilePatchHoldsRadio1() {
+    std::printf("K9: a timed recording on radio 1 while the patch has radio 1\n");
+    constexpr std::int64_t T0 = 1790000000;
+    Direct d;
+    constexpr std::uint64_t kAll = FOXAPI_GRANT_VIEW | FOXAPI_GRANT_TUNE | FOXAPI_GRANT_SETTINGS | FOXAPI_GRANT_TRANSMIT | FOXAPI_GRANT_ADMIN | FOXAPI_GRANT_AUDIO | FOXAPI_GRANT_IQ;
+    testing::Session s(api(), d.eng.apiHandle(), FOXAPI_SESSION_LOCAL, kAll);
+    CHECK(s.ok());
+    startedPatch(d, s, true);
+    CHECK_EQ(pumped(d.eng, s, viewOp(false, true)).status(), FOXAPI_OK);
+    passes(d.eng, 3);
+    CHECK(Access::patchMainKept(d.eng));
+    // radio 1 is RUNNING (on the generator the patch left it): the person had it listening, and it is what a timed recording would find
+    CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPI_OP_RUN, 0, 1)).status(), FOXAPI_OK);
+    passes(d.eng, 3);
+    CHECK((s.state().flags & FOXAPI_RX_RUNNING) != 0u);
+    // the schedule clock, then one entry due at T0 + 10 on radio 1 (recordAudio)
+    FoxCommand clk = testing::cmd(FOXAPI_OP_SETTING_SET);
+    std::snprintf(clk.text, sizeof(clk.text), "test.scheduleClock=%lld", static_cast<long long>(T0 * 1000));
+    CHECK_EQ(pumped(d.eng, s, clk).status(), FOXAPI_OK);
+    const std::string body = "{\"name\":\"test\",\"radio\":1,\"startUnix\":" + std::to_string(T0 + 10) + ",\"lengthS\":30,\"repeat\":\"once\",\"recordAudio\":true}";
+    FoxCommand add{};
+    add.structSize = sizeof(add);
+    add.op = FOXAPP_OP_SCHEDULE_SET;
+    add.ival[0] = 0;
+    FoxSubmitResult sr{};
+    sr.structSize = sizeof(sr);
+    CHECK(api()->submit_text(s.raw(), &add, body.data(), static_cast<uint32_t>(body.size()), &sr) >= 0);
+    passes(d.eng, 5);
+    FoxCommand due = testing::cmd(FOXAPI_OP_SETTING_SET);
+    std::snprintf(due.text, sizeof(due.text), "test.scheduleClock=%lld", static_cast<long long>((T0 + 10) * 1000));
+    CHECK_EQ(pumped(d.eng, s, due).status(), FOXAPI_OK);
+    passes(d.eng, 10);
+    const std::string e1 = scheduleEntryFact(s, 1);
+    std::printf("K9 entry: %s\n", e1.c_str());
+    CHECK(e1.find("\"state\":\"refused\"") != std::string::npos);   // RED today: "starting" - it records the signal generator
+    CHECK(e1.find("patch") != std::string::npos);                     // and says why, in words
+    CHECK_EQ(fact(s, "schedule.active"), std::string("0"));
+    CHECK((s.state().flags & FOXAPI_RX_RECORDING_AUDIO) == 0u);
+    CHECK(Access::patchRunning(d.eng));
+}
+
 }  // namespace
 
 int main() {
@@ -370,6 +415,7 @@ int main() {
     testListenWithAPatchRunning();
     testQuitWithThePatchRunning();
     testTheReceiverAsksForAnotherRadioWhilePatchRuns();
+    testTimedRecordingWhilePatchHoldsRadio1();
     std::error_code ec;
     fs::remove_all(g_scratch, ec);
     return check::finish("test_engine_api_patch_keeps_running");
