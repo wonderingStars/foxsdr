@@ -543,6 +543,72 @@ void testCost() {
     CHECK(us < 500.0);
 }
 
+// THE INSTALL SITES THE CONVERTER STEP DOES NOT FOLLOW. A call of installSource( in `text` (a src/engine file; the definition and a mention in a comment are not
+// calls) is "followed" when applyConverterForSource(); comes within 2600 characters after it. `seen` counts every call site, followed or not.
+//
+// ONE EXCEPTION, and it is exactly this: the literal detach `installSource(nullptr);` inside Engine::removeReceiverSlot. That function takes a radio (2 to 8) OUT of the
+// engine: it hands a radio that still has a driver call inside it to its lane (review R1, e6a1adc6) and destroys the Receiver ten lines later. There is no source left to
+// apply a converter or a crystal correction to, and applyConverterForSource() there would run on the receiver being destroyed (rx() is that slot inside RadioWork) and
+// render the report context from it; the context is of the focus radio, which a removal does not change, and the 1 Hz pass renders it again anyway. Every other detach
+// (the shutdown's, a source swap's, the engine's own) is still held to the step, and so is any install of a source inside that function.
+std::vector<std::size_t> installSitesWithoutConverterStep(const std::string& text, std::size_t& seen) {
+    // the body of Engine::removeReceiverSlot, ended by the first "}" in column 0 (LF or CRLF line ends)
+    std::size_t exemptFrom = text.find("void Engine::removeReceiverSlot(");
+    std::size_t exemptTo = std::string::npos;
+    if (exemptFrom != std::string::npos) {
+        exemptTo = text.find("\n}", exemptFrom);
+        if (exemptTo == std::string::npos) { exemptTo = text.size(); }
+    }
+    std::vector<std::size_t> missing;
+    const std::string call = "installSource(";
+    const std::string literalDetach = "installSource(nullptr);";
+    for (std::size_t at = text.find(call); at != std::string::npos; at = text.find(call, at + 1)) {
+        // The definition, and any mention in a comment, are not call sites.
+        const std::size_t lineStart = text.rfind('\n', at) + 1;
+        const std::string before = text.substr(lineStart, at - lineStart);
+        if (before.find("Engine::") != std::string::npos || before.find("//") != std::string::npos) { continue; }
+        ++seen;
+        const std::size_t followed = text.find("applyConverterForSource();", at);
+        if (followed != std::string::npos && followed - at < 2600) { continue; }
+        const bool isLiteralDetach = text.compare(at, literalDetach.size(), literalDetach) == 0;
+        if (isLiteralDetach && exemptFrom != std::string::npos && at > exemptFrom && at < exemptTo) { continue; }
+        missing.push_back(at);
+    }
+    return missing;
+}
+
+// The scan above, held to its own rule on made-up text: it must still catch a source that is installed without the converter step (anywhere, the removal function
+// included) and a detach outside the removal function, and let pass only the one literal detach inside it.
+void testInstallScanRule() {
+    std::printf("the install-site scan keeps its rule (made-up source files)\n");
+    const std::string followedOk =
+        "void Engine::a() {\n    installSource(std::move(s));\n    applyConverterForSource();\n}\n";
+    const std::string installNoStep =
+        "void Engine::a() {\n    installSource(std::move(s));\n    other();\n}\n";
+    const std::string detachNoStepElsewhere =
+        "void Engine::a() {\n    installSource(nullptr);\n    other();\n}\n";
+    const std::string removalDetach =
+        "void Engine::removeReceiverSlot(std::size_t slot) {\n    if (busy) { installSource(nullptr); }\n    dead.reset();\n}\n"
+        "void Engine::b() {\n    other();\n}\n";
+    const std::string removalInstallNonNull =
+        "void Engine::removeReceiverSlot(std::size_t slot) {\n    if (busy) { installSource(std::move(s)); }\n    dead.reset();\n}\n";
+    const std::string detachAfterRemoval =
+        "void Engine::removeReceiverSlot(std::size_t slot) {\n    dead.reset();\n}\n"
+        "void Engine::b() {\n    installSource(nullptr);\n    other();\n}\n";
+    const std::string detachCrlf =
+        "void Engine::removeReceiverSlot(std::size_t slot) {\r\n    if (busy) { installSource(nullptr); }\r\n}\r\n"
+        "void Engine::b() {\r\n    installSource(nullptr);\r\n}\r\n";
+    std::size_t seen = 0;
+    CHECK(installSitesWithoutConverterStep(followedOk, seen).empty());
+    CHECK((seen) == 1u);
+    CHECK((installSitesWithoutConverterStep(installNoStep, seen).size()) == 1u);          // a non-null install without the step is caught
+    CHECK((installSitesWithoutConverterStep(detachNoStepElsewhere, seen).size()) == 1u);  // a detach elsewhere is caught
+    CHECK(installSitesWithoutConverterStep(removalDetach, seen).empty());                 // the one literal detach in the removal function passes
+    CHECK((installSitesWithoutConverterStep(removalInstallNonNull, seen).size()) == 1u);  // a non-null install in that function is caught
+    CHECK((installSitesWithoutConverterStep(detachAfterRemoval, seen).size()) == 1u);     // a detach after the function's end is caught
+    CHECK((installSitesWithoutConverterStep(detachCrlf, seen).size()) == 1u);             // CRLF line ends: only the detach in b() is caught
+}
+
 void testStructure() {
     std::printf("the writers funnel through one function each\n");
     // (The writers are the ENGINE's since the extraction: src/engine holds what app_window*.cpp did, file for file - engine.cpp,
@@ -561,24 +627,10 @@ void testStructure() {
     for (const fs::directory_entry& e : fs::directory_iterator(src)) {
         if (e.path().extension() != ".cpp") { continue; }
         const std::string text = readText(e.path());
-        const std::string call = "installSource(";
-        for (std::size_t at = text.find(call); at != std::string::npos;
-             at = text.find(call, at + 1)) {
-            // The definition, and any mention in a comment, are not call sites.
-            const std::size_t lineStart = text.rfind('\n', at) + 1;
-            const std::string before = text.substr(lineStart, at - lineStart);
-            if (before.find("Engine::") != std::string::npos ||
-                before.find("//") != std::string::npos) {
-                continue;
-            }
-            ++installSites;
-            const std::size_t followed = text.find("applyConverterForSource();", at);
-            const bool closeBy = followed != std::string::npos && followed - at < 2600;
-            if (!closeBy) {
-                std::printf("  installSource() not followed by applyConverterForSource(): %s offset %zu\n",
-                            e.path().filename().string().c_str(), at);
-            }
-            CHECK(closeBy);
+        for (const std::size_t at : installSitesWithoutConverterStep(text, installSites)) {
+            std::printf("  installSource() not followed by applyConverterForSource(): %s offset %zu\n",
+                        e.path().filename().string().c_str(), at);
+            CHECK(false);
         }
     }
     std::printf("  %zu installSource() call sites\n", installSites);
@@ -638,6 +690,7 @@ int main() {
     Access::installHooks();
     testEvents();
     testCost();
+    testInstallScanRule();
     testStructure();
     return testSummary("test_diag_context_app");
 }
