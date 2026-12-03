@@ -281,6 +281,7 @@ void testOnlyTheListedTestsTakeTheSwitchOff() {
         "tests/test_audio_open_log.cpp",                 // the line a real host API gets; nothing is written
         "tests/test_audio_out.cpp",                      // the real callback; only zeros are written
         "tests/test_health_paths.cpp",                   // one open for the real host API to refuse; nothing is written
+        "tests/test_pass_control.cpp",                   // a MUTED real stream: this process's own audio session is muted before any stream exists, a stream of zeros proves the mute holds, and the endpoint's peak meter must read 0 with the generator running, else the null output stays (tests/session_mute_probe.hpp)
         "tests/test_silent_audio.cpp",                   // this file: the switch off; nothing is written
     };
     const fs::path root = fs::path(__FILE__).parent_path().parent_path();

@@ -67,6 +67,8 @@
 #include "engine/pass_stats.hpp"
 #include "gui/display_power.hpp"
 #include "test_check.hpp"
+#include "session_mute_probe.hpp"   // VARIANT C scratch
+#include "sink/audio_out.hpp"
 
 using cascade::engine::ControlThreadOptions;
 using cascade::engine::Engine;
@@ -1489,6 +1491,62 @@ int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::printf("test_pass_control\n");
     isolate();
+#if defined(_WIN32)
+    // VARIANT C (release lane REL, scratch): a MUTED real sound stream. Nothing may be audible, so: (1) the process's own audio session is muted BEFORE any stream exists and read back;
+    // (2) a real stream of ZEROS is opened and the session list shows the mute holds for the stream's own session; (3) only then the generator (non-zero samples) runs in a short
+    // engine while the endpoint's peak meter is read; any reading above 0 stops the file before the timing cases. Any failed step keeps the null sound output.
+    bool variantC = false;
+    if (std::getenv("PASS_CONTROL_NO_VARIANT_C") == nullptr) {
+        if (!sessmute::muteOwnSession()) {
+            std::printf("VARIANT C NOT USED: %s; the null sound output stays\n", sessmute::P().why.c_str());
+        } else {
+            sessmute::printEndpointMute();
+            (void)sessmute::listSessions("before any stream", true);
+            if (std::getenv("PASS_CONTROL_SESSIONS_ONLY") != nullptr) {
+                std::printf("(sessions only: no stream was opened)\n");
+                sessmute::restoreAndRelease();
+                return 0;
+            }
+            foxsdrTestUsesRealSoundOutput("VARIANT C probe: a real stream of zeros; this process's own session is muted");
+            int ownMute = -2;
+            {
+                cascade::sink::AudioOut ao;
+                const bool opened = ao.open(-1, 48000.0, 2);
+                std::printf("probe stream (zeros): open %d\n", opened ? 1 : 0);
+                ::Sleep(400);
+                ownMute = sessmute::listSessions("zero probe stream open", true);
+                sessmute::printOwnMute("zero probe");
+                (void)sessmute::endpointPeaks("zero probe, other sounds only", 5, 100);
+                ao.close();
+            }
+            if (ownMute != 1) {
+                std::printf("VARIANT C NOT USED: the muted session is not the stream's session (own session mute %d); the null sound output stays\n", ownMute);
+                foxsdr_test_audio::setNullAudioEnv("1");
+                sessmute::restoreAndRelease();
+            } else {
+                float worst = 0.0f;
+                {
+                    Engine e;
+                    e.initialise();
+                    e.startControlThread(opts(16, 2));
+                    ::Sleep(600);
+                    sessmute::printOwnMute("generator running");
+                    (void)sessmute::listSessions("generator running", true);
+                    worst = sessmute::endpointPeaks("generator running, session muted", 10, 100);
+                    e.stopControlThread();
+                }
+                if (worst > 0.0f) {
+                    std::printf("VARIANT C STOPPED: the endpoint's peak meter reads %.6f with this process playing: not proved silent; the timing cases are NOT run\n", static_cast<double>(worst));
+                    sessmute::restoreAndRelease();
+                    return 3;
+                }
+                variantC = true;
+                std::printf("VARIANT C: proved silent (endpoint peak 0 over one second with the generator running into the muted session); the timing cases follow\n");
+            }
+        }
+        if (!variantC) { foxsdr_test_audio::setNullAudioEnv("1"); }
+    }
+#endif
     // PASS_CONTROL_ONLY=K1 (or K1,K2 ...) runs just those K cases: the flake protocol loops one case a hundred times, not the whole 50 s file.
     if (const char* only = std::getenv("PASS_CONTROL_ONLY"); only != nullptr && only[0] != 0) {
         const std::string want = std::string(",") + only + ",";
@@ -1528,5 +1586,12 @@ int main() {
     testWatchdog();
     std::error_code ec;
     std::filesystem::remove_all(g_scratch, ec);
+#if defined(_WIN32)
+    if (variantC) {
+        sessmute::printOwnMute("end of the run");
+        (void)sessmute::listSessions("end of the run", true);
+        sessmute::restoreAndRelease();   // every engine is gone: no stream is open, so unmuting cannot sound
+    }
+#endif
     return testSummary("test_pass_control");
 }
