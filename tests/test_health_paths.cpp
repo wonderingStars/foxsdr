@@ -302,7 +302,9 @@ void testRecoveriesAreCountedOnlyWhereTheSurveySaysAndNeverOnASignalThread() {
         // saved recording, the catalogues, the damaged files and the takes are the ENGINE's), so each is counted where it happens now. FileKept has three
         // sites for master's one shared function: the bookmarks and the markers in engine.cpp, the settings in the engine service.
         {"GainRefused", "src/engine/engine.cpp", 1},
-        {"PpmRefused", "src/engine/engine_ppm.cpp", 2},
+        // THREE sites, each a different place a refusal is met: the install-time call made inline, the change made inline, and (review R2 finding 1, fa9b2554) the ANSWER of a correction sent on the radio's
+        // lane (Engine::ppmApplyAnswered, for both the install and the change). A call goes either inline or to the lane and returns after it, so one refusal is counted once.
+        {"PpmRefused", "src/engine/engine_ppm.cpp", 3},
         {"IqFileGone", "src/engine/engine.cpp", 1}, {"IqFileGone", "src/engine/engine_radio_saved.cpp", 1}, {"IqFileGone", "src/engine/engine_disk_work.cpp", 1}, {"IqFileGone", "src/engine/engine_patch_radios.cpp", 1},   // (stage 7: a saved second radio's file that is gone)
         {"CatalogueBad", "src/engine/engine_store.cpp", 2},
         {"CatStop", "src/net/cat_server.cpp", 1},
