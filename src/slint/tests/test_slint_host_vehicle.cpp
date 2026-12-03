@@ -170,7 +170,10 @@ void restartsAfterAFault() {
     const Order second = w.look(faultedRadio(), 17.0);
     CHECK(second.step == Step::Reopen);
     CHECK(second.sourceId == "rtlsdr:serial=0001");
-    CHECK_EQ(second.attempt, 2);
+    // the reopens are numbered from 1 (review R3, engine 7, a23bd377: the plain Start above is the watchdog's own try 1 and the engine files a failed-open
+    // report only for try 1 of a series, so the FIRST REOPEN carries 1); the watchdog has given two orders in all
+    CHECK_EQ(second.attempt, 1);
+    CHECK_EQ(w.attempts(), 2);
 }
 
 void neverGivesUp() {
@@ -200,10 +203,13 @@ void aHealthySpellStartsTheCountAgain() {
     (void)w.look(faultedRadio(), 3.0);                                        // try 1
     (void)w.look(healthyRadio(), 4.0);
     (void)w.look(healthyRadio(), 30.0);
-    // a fault inside the healthy window is the same trouble: try 2 comes next
+    // a fault inside the healthy window is the same trouble: the second order comes next. It is the first REOPEN, so it carries 1 (review R3, engine 7, a23bd377);
+    // that the count was NOT started again is shown by the step (a fresh count begins with a plain Start, below) and by the orders given so far
     (void)w.look(faultedRadio(), 31.0);
     const Order again = w.look(faultedRadio(), 37.0);
-    CHECK_EQ(again.attempt, 2);
+    CHECK(again.step == Step::Reopen);
+    CHECK_EQ(again.attempt, 1);
+    CHECK_EQ(w.attempts(), 2);
     (void)w.look(healthyRadio(), 38.0);
     (void)w.look(healthyRadio(), 99.0);                                       // 61 s of health
     CHECK_EQ(w.attempts(), 0);
