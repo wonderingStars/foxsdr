@@ -198,7 +198,14 @@ struct AppWindowTestAccess {
     }
     // The radio refuses a retune with the sink's current text: that text is
     // now the Transmitter's last error.
-    static void provokeError(cascade::engine::Engine& e) { (void)e.transmitter_.setFrequencyHz(100.0e6); }
+    // EVERY CALL ASKS A DIFFERENT FREQUENCY (100 MHz plus a kilohertz a call): since lane E44 (review core-2 finding 2, 25ff308b / 2f6fe856) the SAME frequency asked again
+    // straight after a failed write is not written again for max(100 ms, five times that write), and the error the first failure kept is said instead - so a test that
+    // changes what the radio says between two asks of one frequency would read the first text. A different frequency is written at once, as the rule states.
+    static void provokeError(cascade::engine::Engine& e) {
+        static int calls = 0;
+        ++calls;
+        (void)e.transmitter_.setFrequencyHz(100.0e6 + 1.0e3 * static_cast<double>(calls % 1000));
+    }
     static std::string sinkName(cascade::engine::Engine& e) { return e.pipeline_.audio().openedDeviceName(); }
     static void refreshSink(cascade::engine::Engine& e, std::string& lastGood) {
         e.pipeline_.audio().refreshOpenedDeviceName(lastGood);
