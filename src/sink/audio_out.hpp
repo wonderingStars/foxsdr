@@ -480,6 +480,16 @@ inline constexpr int kAudioLeadStepsMs[4] = {120, 240, 480, 960};
 inline constexpr int kAudioLeadStarvedPerMinute = 3;
 inline constexpr int kAudioLeadQuietMinutesToStepDown = 15;
 
+// WHICH RAISE IS A FAULT REPORT (0.99.118, field group 25B7DE2F: 497 reports, 96 of 100 kept bodies were only the first step, 120 to 240 ms, and
+// about half had under 0.1% ring loss). The first rung is the program doing its job: three starved callbacks in a minute, a deeper buffer, and the
+// machine then ran - the log line and the usage count say so, and the Sinks notice tells the person. A report is filed when the buffer is raised TO
+// kAudioLeadReportFromMs or more (a step after the first: the deeper buffer did not stop it, or the machine fell behind again and again), or when the
+// ring lost a hearable share of the radio's samples around the step (`ringLossWorthAReport`: that is a loss the person heard, whatever rung it is).
+inline constexpr int kAudioLeadReportFromMs = 480;
+constexpr bool audioLeadRaiseWorthAReport(int toMs, bool ringLossWorthAReport) {
+    return toMs >= kAudioLeadReportFromMs || ringLossWorthAReport;
+}
+
 // Milliseconds <-> frames at the sink's 48 kHz rate (Pipeline::kAudioRateHz).
 constexpr std::size_t audioLeadFrames(int ms) { return static_cast<std::size_t>(ms) * 48u; }
 constexpr int audioLeadMs(std::size_t frames) { return static_cast<int>(frames / 48u); }

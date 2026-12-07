@@ -2986,7 +2986,8 @@ void Pipeline::processAudioBlock(const std::complex<float>* in, std::size_t n) {
     // layout, so this is a reinterpretation and not a copy.
     if (PluginRunner* runner = pluginRunner_.load(std::memory_order_acquire)) {
         dspBeat(kPhPluginIq);
-        runner->processIq(reinterpret_cast<const float*>(in), n);
+        // The ring's backlog and size, so the runner can stop spending the block's time on decoders when this thread is behind (processIq).
+        runner->processIq(reinterpret_cast<const float*>(in), n, ring_->size(), ring_->capacity());
         // A PLUGIN'S TRANSMIT AUDIO (CASCADE_CAP_TX_AUDIO), once per block and BEFORE any
         // of the early returns below: whether the plugin wants the transmitter, and - only
         // while the host has keyed it for that plugin - its next stretch of audio for the

@@ -49,6 +49,8 @@
 #endif
 
 #include "core/config.hpp"
+#include "core/crash_handler.hpp"
+#include "core/issue_report.hpp"
 #include "core/diag_log.hpp"
 #include "core/health_events.hpp"
 #include "core/patch_audio.hpp"
@@ -135,6 +137,19 @@ int logLinesWith(const std::string& text) {
     int n = 0;
     for (const std::string& line : cascade::core::DiagLog::instance().ringSnapshot()) {
         if (line.find(text) != std::string::npos) { ++n; }
+    }
+    return n;
+}
+
+// THE FEED ROW: how many `audiolead` issue reports are on disk in `dir` (the write is a worker's: wait for it first).
+int audioleadReports(const fs::path& dir) {
+    (void)cascade::core::issue::waitForWritesForTest(3000);
+    int n = 0;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(dir, ec)) {
+        const std::string name = e.path().filename().string();
+        if (name.rfind("issue-", 0) != 0) { continue; }
+        if (readFile(e.path()).find("reason: issue: audiolead - ") != std::string::npos) { ++n; }
     }
     return n;
 }
@@ -291,6 +306,15 @@ const char* kRaisedTo240By3 =
 int main() {
     isolate();
 
+    // THE POLICY AS A TABLE: which raise is worth a feed report (sink::audioLeadRaiseWorthAReport).
+    {
+        using cascade::sink::audioLeadRaiseWorthAReport;
+        CHECK(!audioLeadRaiseWorthAReport(240, false));   // the first rung alone: handled, nothing more to say
+        CHECK(audioLeadRaiseWorthAReport(240, true));     // ...unless the ring lost a hearable share meanwhile
+        CHECK(audioLeadRaiseWorthAReport(480, false));    // a second step: the deeper buffer did not stop it
+        CHECK(audioLeadRaiseWorthAReport(960, false));    // the deepest
+    }
+
     // A manual tune must give an AUTO audio-output decoder an independent wake
     // signal before it has an instance to report as the playing plugin.
     // (RESTORED from master, stub campaign B2: the plugin run modes are the ENGINE's now - Engine::pluginUseOf / updatePluginLifecycle -
@@ -320,6 +344,20 @@ int main() {
     auto ledger = health::globalLedger();
     ledger->reset();
     ledger->arm(ledgerFile, installId, false);
+
+    // CAPTURE ON, so a raise that files the `audiolead` report writes a file this test can count (core/issue_report.hpp: capture off files nothing).
+    const fs::path reports = g_scratch / "reports";
+    fs::create_directories(reports, ec);
+    {
+        cascade::core::CrashHandlerConfig on;
+        on.crashDir = reports.string();
+        on.enabled = true;
+        on.minidump = false;
+        on.exitAfterReport = false;
+        cascade::core::installCrashHandlers(on);
+        CHECK(!cascade::core::activeCrashDir().empty());
+        cascade::core::issue::resetIssueReportsForTest();
+    }
 
     {
         th::TestWindow app;
@@ -357,6 +395,9 @@ int main() {
         CHECK(logLinesWith("audio: buffer raised to 240 ms after 3 starved callbacks in a minute") == 1);
         // THE HEALTH COUNT, once a session, in the ledger.
         CHECK(countOf(ledger->counts(), "recovered.audiolead") == 1);
+        // THE FIRST STEP ALONE IS NOT A FAULT REPORT (0.99.118 fix, field group 25B7DE2F: 96 of 100 kept reports were only this step, and about half of
+        // them had under 0.1% ring loss): the program deepened its buffer and the machine then ran. The count above and the log line stand.
+        CHECK(audioleadReports(reports) == 0);
         // THE CONFIG: AUTOMATIC stays AUTOMATIC. A raise is the session's, not a choice
         // the person made - saving 240 would turn a machine that fell behind once into a
         // machine that is told it asked for 240 ms for good.
@@ -375,6 +416,8 @@ int main() {
         CHECK(logLinesWith("audio: buffer raised to 480 ms after 5 starved callbacks in a minute") == 1);
         CHECK(countOf(ledger->counts(), "recovered.audiolead") == 1);   // once a session
         CHECK(Access::config(app).audioBufferAutoMs == 480);            // the latest depth is the one kept
+        // THE SECOND STEP - the machine fell behind again at the deeper buffer - IS the report, once.
+        CHECK(audioleadReports(reports) == 1);
 
         // --- 5. A QUIET MINUTE OR TWO DOES NOTHING (the way down needs fifteen, 6b) -----
         Access::closeMinute(app);

@@ -530,6 +530,8 @@ void noteSlowFrame(int frameScope, int tier);
 // counts. Both are no-ops until the ledger is armed (the raise is simply drained
 // into a ledger that ignores it).
 void noteRecovered(Recovered r);
+// The same count in the usage ledger, WITHOUT the fault report: for a recovery that is worth counting but not worth a row on the feed (the first rung of the audio buffer).
+void noteRecoveredCountOnly(Recovered r);
 void raiseRecovered(Recovered r);
 void drainRecovered();
 // Tests only: the words raised and not yet drained, one bit per word (bit i = word i of Recovered), and the reset of that set.
