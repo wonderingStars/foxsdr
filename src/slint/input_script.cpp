@@ -351,6 +351,14 @@ void Driver::tick(long tick, const std::function<void(const std::string&)>& say)
             why = target_.open(st.label);
             if (why.empty()) { opened_ = true; return; }
         }
+        // The row may be further down a long list: while the target can turn the list, the pick is tried again on the next tick.
+        std::string pickWhy;
+        if (st.verb == Verb::Choose && opened_) {
+            pickWhy = target_.pick(st.text);
+            if (!pickWhy.empty() && scrolls_ < kChooseScrolls && target_.scrollList(st.label, st.text)) { ++scrolls_; return; }
+            if (scrolls_ > 0) { delay_ = std::max(delay_, tick - st.tick - 1); }
+            scrolls_ = 0;
+        }
         // A tabto takes a tick per Tab: the panel scrolls to the focused control in the frame between. It ends when the control is on screen (the reader finds only
         // what is not clipped away) or after its most presses; the steps after it keep their distance from the tick it ended on.
         std::string tabWhy;
@@ -376,7 +384,7 @@ void Driver::tick(long tick, const std::function<void(const std::string&)>& say)
                 head += " \"" + st.label + "\" \"" + st.text + "\"";
                 if (opened_) {
                     opened_ = false;
-                    why = target_.pick(st.text);
+                    why = pickWhy;
                     if (!why.empty()) { why = "after opening \"" + st.label + "\": " + why; }
                 }
                 break;
