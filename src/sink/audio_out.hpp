@@ -79,6 +79,36 @@ bool openRequestUsable(double sampleRateHz, int channels);
 // than a number that overflows the host API's frame count.
 double usableSuggestedLatency(double deviceDefaultLowLatencySec);
 
+// abortAnswerAllowsClose: whether Pa_CloseStream may follow, given what
+// Pa_AbortStream answered (a PaError). Yes when the abort took, and yes for
+// paStreamIsStopped: PortAudio gives that, without trying to abort, when the
+// host says the stream has already stopped - a WASAPI stream whose thread ended
+// by itself. Every other answer is an abort that did not take, and such a stream
+// is left open (see closeLocked, crash 62DCA).
+bool abortAnswerAllowsClose(int portAudioError);
+
+// refusalMayBeOurOwnStream: true when the new device may have been refused only
+// because the stream that is still playing holds it, so letting that stream go
+// and asking again can work. That is ALSA, where a hardware device takes one
+// stream at a time (paDeviceUnavailable). The Windows host APIs open a second
+// shared stream on a device that is playing; "unavailable" there is somebody
+// else's hold, and the playing stream stays. `hostApiType` is a PaHostApiTypeId.
+bool refusalMayBeOurOwnStream(int portAudioError, int hostApiType);
+
+// TEST SEAM: the five calls open() and close() make on a stream, so a test can
+// have a device refuse, fail to start or fail to abort, which no real sound
+// system does on demand. The product installs none and calls PortAudio.
+// `stream` is whatever open() handed out; `paOutputParameters` points to the
+// PaStreamParameters PortAudio would have been given. The int answers are
+// PaError values (isActive: 1 while the callback is being called).
+struct AudioStreamCalls {
+    int (*open)(void** stream, const void* paOutputParameters, double sampleRateHz);
+    int (*start)(void* stream);
+    int (*abort)(void* stream);
+    int (*close)(void* stream);
+    int (*isActive)(void* stream);
+};
+
 class AudioOut {
 public:
     // Calls Pa_Initialize(). PortAudio itself refcounts paired
@@ -100,10 +130,17 @@ public:
 
     // Opens deviceIndex (-1 = system default output) as a float32 callback
     // stream at sampleRateHz with `channels` channels (1 = mono, 2 =
-    // interleaved stereo; anything else is refused) and starts it. An
-    // already-open stream is closed first, so open() doubles as "switch
-    // device / rate / layout". Returns false on any PortAudio failure,
-    // leaving the object closed.
+    // interleaved stereo; anything else is refused) and starts it. open()
+    // doubles as "switch device / rate / layout".
+    //
+    // A REFUSAL LEAVES THE PLAYING STREAM PLAYING (0.99.119). The new stream is
+    // opened first; the old one is ended only once that has worked, and the new
+    // one is started after that - never two started streams (one ring, one
+    // reader). The exceptions: a stream that has already stopped by itself is
+    // closed first (there is nothing to keep); ALSA's "device unavailable"
+    // closes ours and asks again (refusalMayBeOurOwnStream); and a new stream
+    // that opens but will not START leaves the object closed, the old one being
+    // gone by then. After a false answer streamAlive() says which it was.
     //
     // The default argument keeps the original two-argument mono call site
     // (and its tests) behaving exactly as before.
@@ -185,6 +222,14 @@ public:
     // (0 when that refusal was not PortAudio's: no such device, an unusable request). Numbers only - the device is never named.
     unsigned takeRefusedOpens() { return refusedOpens_.exchange(0u); }
     int lastOpenErrorCode() const { return lastOpenError_.load(); }
+    // Whether the last open() that finished was refused, and the host API of that refusal as the closed list knows it (None when no device was
+    // reached). For the line a refused pick writes (audioRefusedPickLine).
+    bool lastOpenRefused() const { return lastRefused_.load(); }
+    cascade::core::health::AudioApi lastRefusedApi() const { return lastRefusedApi_.load(); }
+
+    // TEST SEAM (AudioStreamCalls above). Set before the first open that is to use it, never changed while a stream is open, and the table
+    // outlives this object. While one is set no sound device is opened, the null-output switch included.
+    void setStreamCallsForTest(const AudioStreamCalls* calls) { testCalls_ = calls; }
 
     // Channel layout of the most recent SUCCESSFUL open (1 until one
     // succeeds). Deliberately retained across close(): it describes how the
@@ -329,8 +374,10 @@ public:
 
 private:
     // The body of close(), for the paths that already hold apiMutex_ (open()
-    // closes the previous stream before it opens the next one).
+    // ends the previous stream once the next one has opened).
     void closeLocked();
+    // Pa_IsStreamActive == 1 for stream_, which is not null.
+    bool streamActiveLocked() const;
     // Throws away what is still queued; only while no callback exists.
     void drainRing();
 
@@ -416,7 +463,17 @@ private:
     std::chrono::steady_clock::time_point lastRefusalSaid_{};
     std::atomic<unsigned> refusedOpens_{0};   // every refusal, said or not; taken by takeRefusedOpens()
     std::atomic<int> lastOpenError_{0};       // PortAudio's error number of the last refusal, 0 when it was not one
+    std::atomic<bool> lastRefused_{false};    // see lastOpenRefused()
+    std::atomic<cascade::core::health::AudioApi> lastRefusedApi_{cascade::core::health::AudioApi::None};
+    const AudioStreamCalls* testCalls_ = nullptr;
 };
+
+// THE LINE FOR A PICK THE DEVICE REFUSED WHILE THE OLD OUTPUT PLAYED ON (Engine::applyAudioOpenResult, 0.99.119): the host API as a word of the
+// closed list and PortAudio's error number (0 when the refusal was not PortAudio's). No device name, no message text.
+inline std::string audioRefusedPickLine(cascade::core::health::AudioApi api, int errorCode) {
+    return std::string("audio: the chosen output was refused (host API ") + cascade::core::health::audioApiWord(api) + ", error " +
+           std::to_string(errorCode) + "); the previous output keeps playing";
+}
 
 // THE AUDIO WATCHDOG'S LINE when it has brought the sound back (Engine::applyAudioOpenResult): the host API as a word of the closed list
 // (core/health_events.hpp audioApiWord: mme, wasapi, dsound, wdmks, asio, alsa, ...), how many opens were refused before one worked, and the PortAudio

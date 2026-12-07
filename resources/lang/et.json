@@ -4181,6 +4181,7 @@
   "That preset is not a patch this version can read.": "See eelsäte pole patch, mida see versioon lugeda oskab.",
   "That profile cannot be used: %s": "Seda profiili ei saa kasutada: %s",
   "That site is already in the list.": "See sait on juba loendis.",
+  "That sound output would not start, so FoxSDR is still playing through the one you had before.": "See heliväljund ei käivitunud, seega mängib FoxSDR endiselt varasema väljundi kaudu.",
   "That time does not exist here: the clocks skip it that day.": "Seda kellaaega siin ei ole: kellad jätavad selle sel päeval vahele.",
   "The %s filter is wider than the %s the sound card receives; narrow it to tune.": "%s filter on laiem kui %s, mida helikaart vastu võtab; häälestamiseks kitsendage seda.",
   "The 40 hexadecimal digits Windows shows for the certificate": "40 kuueteistkümnendsüsteemi numbrit, mida Windows sertifikaadi kohta näitab",

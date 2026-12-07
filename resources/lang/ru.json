@@ -4181,6 +4181,7 @@
   "That preset is not a patch this version can read.": "Этот пресет не является патчем, который может прочитать эта версия.",
   "That profile cannot be used: %s": "Этот профиль нельзя использовать: %s",
   "That site is already in the list.": "Этот сайт уже в списке.",
+  "That sound output would not start, so FoxSDR is still playing through the one you had before.": "Этот звуковой выход не запустился, поэтому FoxSDR по-прежнему воспроизводит звук через прежний.",
   "That time does not exist here: the clocks skip it that day.": "Такого времени здесь нет: в этот день часы его пропускают.",
   "The %s filter is wider than the %s the sound card receives; narrow it to tune.": "Фильтр %s шире, чем %s, которые принимает звуковая карта; сузьте его, чтобы настроиться.",
   "The 40 hexadecimal digits Windows shows for the certificate": "40 шестнадцатеричных цифр, которые Windows показывает для сертификата",

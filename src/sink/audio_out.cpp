@@ -4,6 +4,9 @@
 #include "sink/audio_out.hpp"
 
 #include <portaudio.h>
+#ifdef _WIN32
+#include <pa_win_wasapi.h>
+#endif
 
 #include "core/diag_log.hpp"
 #include "core/health_events.hpp"
@@ -81,6 +84,14 @@ double usableSuggestedLatency(double deviceDefaultLowLatencySec) {
     return deviceDefaultLowLatencySec;
 }
 
+bool abortAnswerAllowsClose(int portAudioError) {
+    return portAudioError == paNoError || portAudioError == paStreamIsStopped;
+}
+
+bool refusalMayBeOurOwnStream(int portAudioError, int hostApiType) {
+    return portAudioError == paDeviceUnavailable && hostApiType == static_cast<int>(paALSA);
+}
+
 AudioOut::AudioOut() : ring_(kRingCapacity) {
     // Through the one shared, locked initialiser (sink/pa_init.hpp):
     // PortAudio's own count of Initialize/Terminate pairs is a plain int.
@@ -131,6 +142,7 @@ bool AudioOut::open(int deviceIndex, double sampleRateHz, int channels) {
         std::lock_guard<std::mutex> lk(apiMutex_);
         ok = openLocked(deviceIndex, sampleRateHz, channels, note);
         if (ok) { opens_.fetch_add(1, std::memory_order_relaxed); }
+        lastRefused_.store(!ok);
     }
     // SAID AFTER THE LOCK IS RELEASED (see OpenNote). One line per attempt that
     // has something new to say, success or refusal. Until this existed NO line
@@ -167,6 +179,7 @@ bool AudioOut::openLocked(int deviceIndex, double sampleRateHz, int channels, Op
                       cascade::core::health::AudioApi api = cascade::core::health::AudioApi::None, int portAudioCode = 0) {
         refusedOpens_.fetch_add(1u);          // for the watchdog's recovery line (audioRecoveryLine): counted whether it is said or not
         lastOpenError_.store(portAudioCode);
+        lastRefusedApi_.store(api);
         note.failed = true;
         note.reason = reason;
         note.api = api;
@@ -189,14 +202,14 @@ bool AudioOut::openLocked(int deviceIndex, double sampleRateHz, int channels, Op
         return refuse("the request itself was unusable (a rate or a channel count)",
                       SoundReason::Format);
     }
-    // Re-open semantics: switching device or rate through open() closes the
-    // old stream first. closeLocked() is idempotent, so this is safe when
-    // nothing is open yet.
-    closeLocked();
+    // NOTHING IS CLOSED UNTIL THE NEW DEVICE HAS BEEN ASKED (0.99.119). Closing
+    // first meant that a device which refused left silence, the audio watchdog
+    // re-opened the old one a second later and reported a stop the program had
+    // made itself (13 of 64 field reports).
 
     // THE SWITCH THAT SENDS SOUND NOWHERE (sink/audio_silence.hpp): no PortAudio
     // stream is opened at all.
-    if (nullAudioRequested()) {
+    if (testCalls_ == nullptr && nullAudioRequested()) {
         // A device asked for by NUMBER must still be one PortAudio lists with
         // enough channels, so that what is refused with sound is refused
         // without. "The default" needs no device: a machine with no sound card
@@ -210,6 +223,7 @@ bool AudioOut::openLocked(int deviceIndex, double sampleRateHz, int channels, Op
         if (deviceIndex >= 0 && (device == nullptr || device->maxOutputChannels < channels)) {
             return refuse("no such output device", SoundReason::NoDevice);
         }
+        closeLocked();
         drainRing();
         everOpened_ = true;
         openedRequested_ = deviceIndex;
@@ -261,8 +275,6 @@ bool AudioOut::openLocked(int deviceIndex, double sampleRateHz, int channels, Op
                       SoundReason::Format, healthApi);
     }
 
-    drainRing();
-
     PaStreamParameters out{};
     out.device = dev;
     // 1 = the mono demod chain; 2 = interleaved L,R from the stereo FM path.
@@ -275,44 +287,96 @@ bool AudioOut::openLocked(int deviceIndex, double sampleRateHz, int channels, Op
     // host API would turn into a frame count by overflow.
     out.suggestedLatency = usableSuggestedLatency(info->defaultLowOutputLatency);
     out.hostApiSpecificStreamInfo = nullptr;
+#ifdef _WIN32
+    // SHARED-MODE WASAPI TAKES ONLY THE DEVICE'S OWN FORMAT RATE unless it is
+    // told to convert: a speaker set to 44.1 or 96 kHz refused our 48 kHz with
+    // "Invalid sample rate" (pa_win_wasapi.c, paWinWasapiAutoConvert: Windows
+    // does the conversion). It lives until the open below has returned.
+    PaWasapiStreamInfo wasapi{};
+    if (api != nullptr && api->type == paWASAPI) {
+        wasapi.size = sizeof(PaWasapiStreamInfo);
+        wasapi.hostApiType = paWASAPI;
+        wasapi.version = 1;
+        wasapi.flags = paWinWasapiAutoConvert;
+        out.hostApiSpecificStreamInfo = &wasapi;
+    }
+#endif
+
+    // A STREAM THAT HAS STOPPED BY ITSELF HAS NOTHING TO KEEP, and its device
+    // may be the one about to be opened again (the watchdog's re-open).
+    if (stream_ != nullptr && !streamActiveLocked()) { closeLocked(); }
 
     PaStream* stream = nullptr;
-    {
+    // WHY a refusal is worded from PortAudio's own error text: it is the
+    // difference between "the device is in use" and "the format is not
+    // supported", which is what the next question would be. A host-API
+    // fault carries the operating system's own sentence as well.
+    auto portAudioWhy = [&](PaError err) {
+        std::string why = apiName + " refused the stream: " + Pa_GetErrorText(err);
+        if (err == paUnanticipatedHostError) {
+            const PaHostErrorInfo* h = Pa_GetLastHostErrorInfo();
+            if (h != nullptr && h->errorText != nullptr && h->errorText[0] != '\0') {
+                why += " (";
+                why += h->errorText;
+                why += ")";
+            }
+        }
+        return why;
+    };
+    // Opens, and does not start: no callback exists for this stream yet, so the
+    // one that is playing remains the ring's only reader.
+    auto openNew = [&]() -> PaError {
         // PortAudio's list of open streams has no lock of its own, and a
         // sound card can be opening or closing on another thread (see
         // sink/pa_init.hpp). NoWait: this open is sometimes on the GUI
         // thread (the patch page's speaker, the Pipeline constructor).
         PaStreamListGuard listGuard(PaStreamListGuard::NoWait);
+        if (testCalls_ != nullptr) {
+            void* made = nullptr;
+            const int answer = testCalls_->open(&made, &out, sampleRateHz);
+            stream = static_cast<PaStream*>(made);
+            return static_cast<PaError>(answer);
+        }
         // paNoFlag keeps PortAudio's default out-of-range clipping enabled: a
         // demod transient beyond ±1.0 gets clamped instead of wrapping into
         // full-scale noise on some host APIs.
-        // WHY a refusal is worded from PortAudio's own error text: it is the
-        // difference between "the device is in use" and "the format is not
-        // supported", which is what the next question would be. A host-API
-        // fault carries the operating system's own sentence as well.
-        auto portAudioWhy = [&](PaError err) {
-            std::string why = apiName + " refused the stream: " + Pa_GetErrorText(err);
-            if (err == paUnanticipatedHostError) {
-                const PaHostErrorInfo* h = Pa_GetLastHostErrorInfo();
-                if (h != nullptr && h->errorText != nullptr && h->errorText[0] != '\0') {
-                    why += " (";
-                    why += h->errorText;
-                    why += ")";
-                }
+        return Pa_OpenStream(&stream, nullptr, &out, sampleRateHz, paFramesPerBufferUnspecified,
+                             paNoFlag, &paOutCallback, this);
+    };
+    PaError openErr = openNew();
+    if (stream_ != nullptr && api != nullptr &&
+        refusalMayBeOurOwnStream(static_cast<int>(openErr), static_cast<int>(api->type))) {
+        closeLocked();
+        openErr = openNew();
+    }
+    if (openErr != paNoError) {
+        return refuse(portAudioWhy(openErr), soundReasonFor(openErr), healthApi, static_cast<int>(openErr));
+    }
+
+    // THE SWAP. The old stream ends before the new one starts.
+    closeLocked();
+    drainRing();
+    // The layout is set BEFORE the start: the callback reads it on its first
+    // block. A stream that will not start puts it back.
+    const int channelsBefore = channels_.load(std::memory_order_relaxed);
+    channels_ = channels;
+    PaError startErr = paNoError;
+    if (testCalls_ != nullptr) {
+        startErr = static_cast<PaError>(testCalls_->start(stream));
+    } else {
+        startErr = Pa_StartStream(stream);
+    }
+    if (startErr != paNoError) {
+        {
+            PaStreamListGuard failGuard(PaStreamListGuard::NoWait);
+            if (testCalls_ != nullptr) {
+                testCalls_->close(stream);
+            } else {
+                Pa_CloseStream(stream);
             }
-            return why;
-        };
-        const PaError openErr =
-            Pa_OpenStream(&stream, nullptr, &out, sampleRateHz, paFramesPerBufferUnspecified,
-                          paNoFlag, &paOutCallback, this);
-        if (openErr != paNoError) {
-            return refuse(portAudioWhy(openErr), soundReasonFor(openErr), healthApi, static_cast<int>(openErr));
         }
-        const PaError startErr = Pa_StartStream(stream);
-        if (startErr != paNoError) {
-            Pa_CloseStream(stream);
-            return refuse(portAudioWhy(startErr), soundReasonFor(startErr), healthApi, static_cast<int>(startErr));
-        }
+        channels_ = channelsBefore;
+        return refuse(portAudioWhy(startErr), soundReasonFor(startErr), healthApi, static_cast<int>(startErr));
     }
     stream_ = stream;
     running_ = true;
@@ -323,11 +387,10 @@ bool AudioOut::openLocked(int deviceIndex, double sampleRateHz, int channels, Op
     everOpened_ = true;
     openedRequested_ = deviceIndex;
     openedName_ = info->name != nullptr ? std::string(info->name) : std::string();
-    // Only a SUCCESSFUL open changes the layout: a refused stereo open must
-    // leave the previous (working) layout description in place, because the
-    // caller's fallback path re-opens mono and the producer reads channels()
-    // to decide what to push.
-    channels_ = channels;
+    // (channels_ was set before the start above. Only a SUCCESSFUL open changes
+    // the layout: a refused stereo open leaves the previous, working layout in
+    // place, because the caller's fallback path re-opens mono and the producer
+    // reads channels() to decide what to push.)
     openedHostApi_ = apiName;
 
     // THE LINE THAT ANSWERS "was an output opened at all": the host API, the
@@ -335,7 +398,8 @@ bool AudioOut::openLocked(int deviceIndex, double sampleRateHz, int channels, Op
     // device, and the latency PortAudio actually granted (a hint rounded up to
     // what the host API can honour). A success also ends a run of refusals, so
     // the next refusal after it is a new fact and is said.
-    const PaStreamInfo* si = Pa_GetStreamInfo(stream);
+    const PaStreamInfo* si = nullptr;
+    if (testCalls_ == nullptr) { si = Pa_GetStreamInfo(stream); }
     char latency[32] = "";
     if (si != nullptr) {
         std::snprintf(latency, sizeof(latency), ", latency %.0f ms", si->outputLatency * 1000.0);
@@ -381,8 +445,13 @@ void AudioOut::closeLocked() {
     // queued buffers (tens of ms of already-heard audio); the stop button
     // should cut output immediately. Any samples still in the ring are
     // discarded by the next open()'s drain.
-    const PaError abortErr = Pa_AbortStream(static_cast<PaStream*>(stream_));
-    if (abortErr != paNoError) {
+    PaError abortErr = paNoError;
+    if (testCalls_ != nullptr) {
+        abortErr = static_cast<PaError>(testCalls_->abort(stream_));
+    } else {
+        abortErr = Pa_AbortStream(static_cast<PaStream*>(stream_));
+    }
+    if (!abortAnswerAllowsClose(abortErr)) {
         // THE ABORT DID NOT TAKE, SO DO NOT CLOSE (crash 62DCA, 0.99.81,
         // 2026-10-25: an exit-time access violation in ucrtbase called only
         // from wdmaud.drv - the WMME driver completing a buffer - with no
@@ -410,7 +479,11 @@ void AudioOut::closeLocked() {
         // card may be opening or closing on another thread. NoWait, like the
         // open: ~AudioOut runs on the GUI thread at exit.
         PaStreamListGuard closeGuard(PaStreamListGuard::NoWait);
-        Pa_CloseStream(static_cast<PaStream*>(stream_));
+        if (testCalls_ != nullptr) {
+            testCalls_->close(stream_);
+        } else {
+            Pa_CloseStream(static_cast<PaStream*>(stream_));
+        }
     }
     stream_ = nullptr;
     running_ = false;
@@ -448,12 +521,17 @@ bool AudioOut::streamAlive() const {
     // this pass asks): not a dead stream, and not a call to make now - sink/pa_init.hpp, "THE COUNT'S READERS".
     const PaCountReadGuard countGuard;
     if (!countGuard.held()) { return true; }
+    return streamActiveLocked();
+}
+
+bool AudioOut::streamActiveLocked() const {
     // Pa_IsStreamActive: 1 = the callback is being called, 0 = stopped, and a
     // negative PaError when the host API cannot answer at all — which is what
     // a vanished device tends to produce. Only 1 means the user is hearing
     // anything, so every other answer is treated as dead. Cheap enough to
     // call at a polling rate: it reads stream state, it does not touch the
     // device.
+    if (testCalls_ != nullptr) { return testCalls_->isActive(stream_) == 1; }
     return Pa_IsStreamActive(static_cast<PaStream*>(stream_)) == 1;
 }
 

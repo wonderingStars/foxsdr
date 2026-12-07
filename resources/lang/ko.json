@@ -4181,6 +4181,7 @@
   "That preset is not a patch this version can read.": "그 프리셋은 이 버전이 읽을 수 있는 패치가 아닙니다.",
   "That profile cannot be used: %s": "해당 프로필을 사용할 수 없습니다: %s",
   "That site is already in the list.": "그 사이트는 이미 목록에 있습니다.",
+  "That sound output would not start, so FoxSDR is still playing through the one you had before.": "해당 소리 출력을 시작할 수 없어 FoxSDR이 이전 출력으로 계속 재생하고 있습니다.",
   "That time does not exist here: the clocks skip it that day.": "이 시각은 이곳에 존재하지 않습니다. 그날은 시계가 이 시각을 건너뜁니다.",
   "The %s filter is wider than the %s the sound card receives; narrow it to tune.": "%s 필터가 사운드 카드가 수신하는 %s보다 넓습니다. 동조하려면 좁히십시오.",
   "The 40 hexadecimal digits Windows shows for the certificate": "Windows가 인증서에 표시하는 16진수 40자리",

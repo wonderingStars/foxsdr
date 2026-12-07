@@ -4181,6 +4181,7 @@
   "That preset is not a patch this version can read.": "Esse preset não é um patch que esta versão consiga ler.",
   "That profile cannot be used: %s": "Esse perfil não pode ser usado: %s",
   "That site is already in the list.": "Esse site já está na lista.",
+  "That sound output would not start, so FoxSDR is still playing through the one you had before.": "Essa saída de som não pôde ser iniciada, então o FoxSDR continua reproduzindo pela que você usava antes.",
   "That time does not exist here: the clocks skip it that day.": "Este horário não existe aqui: os relógios o pulam nesse dia.",
   "The %s filter is wider than the %s the sound card receives; narrow it to tune.": "O filtro de %s é mais largo que os %s que a placa de som recebe; estreite-o para sintonizar.",
   "The 40 hexadecimal digits Windows shows for the certificate": "Os 40 dígitos hexadecimais que o Windows mostra para o certificado",

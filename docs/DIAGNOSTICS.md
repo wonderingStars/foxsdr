@@ -2826,6 +2826,12 @@ lock is the one every query `try_lock`s on):
   error. The wording avoids "range" and "offset" on purpose: the log scrub masks
   the digits of any line that sounds like tuning, and the counts here are what a
   reader needs.
+- `audio: the chosen output was refused (host API <word>, error <number>); the
+  previous output keeps playing` (0.99.119) — the person picked an output that
+  refused, and the one that was playing was left alone (before 0.99.119 it had
+  already been closed, and the watchdog's re-open filed an `audio` report). The
+  host API word is from a closed list; the number is PortAudio's error code, 0
+  when the refusal was not PortAudio's. No `audio` report follows.
 - **A repeated refusal is written once, then at most once a minute.** The audio
   watchdog retries a dead stream every second and the ring holds 256 lines, so a
   line per retry would push the whole session out of a report in about four

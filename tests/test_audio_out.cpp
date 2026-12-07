@@ -40,6 +40,7 @@
 #include <thread>
 #include <vector>
 
+#include "audio_stream_stand_in.hpp"
 #include "test_check.hpp"
 
 using cascade::sink::AudioDevice;
@@ -950,11 +951,12 @@ int main() {
     // --- A STREAM THAT WOULD NOT ABORT IS NOT CLOSED (0.99.102, crash 62DCA) -----
     // An exit-time access violation in ucrtbase called only from wdmaud.drv - the
     // WMME driver completing a buffer into a WAVEHDR Pa_CloseStream had already
-    // freed, the one app-adjacent window the analysis found. The guard cannot be
-    // driven here (nothing makes a real device's abort fail on demand), so this
-    // holds the code to it, the way the minute tests hold their call sites: in
-    // closeLocked, Pa_AbortStream's result is kept, compared to paNoError, and
-    // the function returns before any Pa_CloseStream when it is not.
+    // freed, the one app-adjacent window the analysis found. No real device's
+    // abort can be made to fail on demand (the stand-in's can, further down), so
+    // this holds the real call to it, the way the minute tests hold their call
+    // sites: in closeLocked, Pa_AbortStream's result is kept, judged by
+    // abortAnswerAllowsClose, and the function returns before any Pa_CloseStream
+    // when the answer is no.
     {
         std::ifstream in(std::string(CASCADE_SOURCE_DIR) + "/src/sink/audio_out.cpp", std::ios::binary);
         const std::string src((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
@@ -965,16 +967,221 @@ int main() {
         if (fn != std::string::npos && end != std::string::npos) {
             const std::string body = src.substr(fn, end - fn);
             const std::size_t kept = body.find("= Pa_AbortStream(");
-            // The exact guard, not a fragment: `if (false && abortErr != paNoError)`
-            // keeps every fragment and guards nothing (the break-it check that
-            // found this scan too loose).
-            const std::size_t judged = body.find("if (abortErr != paNoError) {");
+            // The exact guard, not a fragment: `if (false && ...)` keeps every
+            // fragment and guards nothing (the break-it check that found this
+            // scan too loose).
+            const std::size_t judged = body.find("if (!abortAnswerAllowsClose(abortErr)) {");
             const std::size_t bail = body.find("return;", judged);
             const std::size_t close = body.find("Pa_CloseStream(");
             CHECK(kept != std::string::npos);
             CHECK(judged != std::string::npos && judged > kept);
             CHECK(bail != std::string::npos && close != std::string::npos && bail < close);
         }
+    }
+
+    // -----------------------------------------------------------------------
+    // A REFUSED PICK MUST NOT STOP THE SOUND THAT WAS PLAYING (0.99.119).
+    //
+    // THE FIELD: 13 of 64 `audio` reports were a device the person picked, which
+    // refused. open() had closed the working stream before it looked at the new
+    // device, so the refusal left silence, and the watchdog then "restarted" the
+    // old device and reported it.
+    //
+    // Everything from here on opens no sound device: the null output first, then
+    // the stand-in stream calls (audio_stream_stand_in.hpp).
+    // -----------------------------------------------------------------------
+    foxsdr_test_audio::setNullAudioEnv("1");
+    {
+        AudioOut ao;
+        CHECK(ao.open(-1, 48000.0, 2));
+        CHECK(!ao.open(99999, 48000.0, 2));  // no such device
+        CHECK(ao.running());
+        CHECK(ao.streamAlive());
+        CHECK(ao.channels() == 2);
+        CHECK(ao.openedDeviceRequested() == -1);  // still the output that was open
+        CHECK(ao.lastOpenRefused());
+        CHECK(!ao.open(-1, -48000.0, 2));  // an unusable request changes nothing either
+        CHECK(ao.streamAlive());
+        CHECK(ao.open(-1, 48000.0, 1));
+        CHECK(!ao.lastOpenRefused());
+    }
+
+    // --- F4: which answers of an abort allow the close ------------------------
+    {
+        using cascade::sink::abortAnswerAllowsClose;
+        CHECK(abortAnswerAllowsClose(paNoError));
+        // PortAudio gives this, without trying to abort, when the host says the
+        // stream has already stopped - a WASAPI stream whose thread ended by
+        // itself. Taking it for a failed abort leaked the stream.
+        CHECK(abortAnswerAllowsClose(paStreamIsStopped));
+        CHECK(!abortAnswerAllowsClose(paUnanticipatedHostError));
+        CHECK(!abortAnswerAllowsClose(paTimedOut));
+        CHECK(!abortAnswerAllowsClose(paInternalError));
+    }
+
+    // --- When our own stream can be what makes the new device busy ------------
+    {
+        using cascade::sink::refusalMayBeOurOwnStream;
+        CHECK(refusalMayBeOurOwnStream(paDeviceUnavailable, paALSA));
+        CHECK(!refusalMayBeOurOwnStream(paDeviceUnavailable, paWASAPI));
+        CHECK(!refusalMayBeOurOwnStream(paDeviceUnavailable, paMME));
+        CHECK(!refusalMayBeOurOwnStream(paInvalidSampleRate, paALSA));
+    }
+
+    // --- The real open path, against the stand-in -----------------------------
+    {
+        AudioOut probe;
+        if (probe.listOutputDevices().empty() || Pa_GetDefaultOutputDevice() == paNoDevice) {
+            std::printf("SKIP the stand-in stream tests: no output device is listed on this machine\n");
+            return testSummary("test_audio_out");
+        }
+    }
+
+    // The device refuses at Pa_OpenStream (the field's "Invalid sample rate").
+    {
+        standin::reset();
+        AudioOut ao;
+        ao.setStreamCallsForTest(&standin::table);
+        CHECK(ao.open(-1, 48000.0, 2));
+        const std::string first = std::to_string(standin::streams.size());
+        standin::calls.clear();
+        standin::refuseOpens = 1;
+        CHECK(!ao.open(-1, 48000.0, 2));
+        CHECK(standin::calls == std::vector<std::string>{"open refused"});  // the playing stream was not touched
+        CHECK(ao.running());
+        CHECK(ao.streamAlive());
+        CHECK(ao.channels() == 2);
+        CHECK(ao.lastOpenRefused());
+        CHECK(ao.lastOpenErrorCode() == paInvalidSampleRate);
+        CHECK(standin::at("close " + first) == -1);
+    }
+
+    // A device that opens: the new stream is opened first, the old one ended,
+    // and only then the new one started - never two started streams.
+    {
+        standin::reset();
+        AudioOut ao;
+        ao.setStreamCallsForTest(&standin::table);
+        CHECK(ao.open(-1, 48000.0, 1));
+        const std::string first = std::to_string(standin::streams.size());
+        standin::calls.clear();
+        standin::watched = &ao;
+        CHECK(ao.open(-1, 48000.0, 2));
+        standin::watched = nullptr;
+        const std::string second = std::to_string(standin::streams.size());
+        CHECK(standin::calls == (std::vector<std::string>{"open " + second, "abort " + first, "close " + first, "start " + second}));
+        CHECK(standin::mostStartedAtOnce == 1);
+        CHECK(standin::channelsAtStart == 2);  // the new callback must not read the old layout
+        CHECK(ao.streamAlive());
+        CHECK(ao.channels() == 2);
+    }
+
+    // It opens and will not start: nothing is playing (the watchdog's case), and
+    // the layout stays that of the last stream that ran.
+    {
+        standin::reset();
+        AudioOut ao;
+        ao.setStreamCallsForTest(&standin::table);
+        CHECK(ao.open(-1, 48000.0, 2));
+        standin::calls.clear();
+        standin::startAnswer = paUnanticipatedHostError;
+        CHECK(!ao.open(-1, 48000.0, 1));
+        const std::string second = std::to_string(standin::streams.size());
+        CHECK(standin::at("close " + second) >= 0);
+        CHECK(!ao.running());
+        CHECK(!ao.streamAlive());
+        CHECK(ao.channels() == 2);
+    }
+
+    // A stream that has already died has nothing to keep: it goes first.
+    {
+        standin::reset();
+        AudioOut ao;
+        ao.setStreamCallsForTest(&standin::table);
+        CHECK(ao.open(-1, 48000.0, 2));
+        standin::Stream* old = standin::streams.back();
+        old->dead = true;
+        CHECK(!ao.streamAlive());
+        standin::calls.clear();
+        standin::refuseOpens = 1;
+        CHECK(!ao.open(-1, 48000.0, 2));
+        const std::string first = std::to_string(old->id);
+        // ...and F4: the abort answered paStreamIsStopped and the stream was still closed.
+        CHECK(standin::calls == (std::vector<std::string>{"abort " + first, "close " + first, "open refused"}));
+        CHECK(!ao.running());
+    }
+
+    // An abort that really failed still leaves the stream unclosed (crash 62DCA).
+    {
+        standin::reset();
+        AudioOut ao;
+        ao.setStreamCallsForTest(&standin::table);
+        CHECK(ao.open(-1, 48000.0, 2));
+        const std::string first = std::to_string(standin::streams.size());
+        standin::abortAnswer = paUnanticipatedHostError;
+        ao.close();
+        CHECK(standin::at("abort " + first) >= 0);
+        CHECK(standin::at("close " + first) == -1);
+        CHECK(!ao.running());
+    }
+
+    // "Device unavailable" from a Windows host API is somebody else's hold: the
+    // playing stream stays.
+    {
+        standin::reset();
+        AudioOut ao;
+        ao.setStreamCallsForTest(&standin::table);
+        CHECK(ao.open(-1, 48000.0, 2));
+        const PaHostApiInfo* api = Pa_GetHostApiInfo(Pa_GetDeviceInfo(Pa_GetDefaultOutputDevice())->hostApi);
+        if (api != nullptr && api->type != paALSA) {
+            standin::calls.clear();
+            standin::openAnswer = paDeviceUnavailable;
+            standin::refuseOpens = 1;
+            CHECK(!ao.open(-1, 48000.0, 2));
+            CHECK(standin::calls == std::vector<std::string>{"open refused"});
+            CHECK(ao.streamAlive());
+        } else {
+            // ALSA: our own stream may be the hold, so it is let go and the open asked again.
+            const std::string first = std::to_string(standin::streams.size());
+            standin::calls.clear();
+            standin::openAnswer = paDeviceUnavailable;
+            standin::refuseOpens = 1;
+            CHECK(ao.open(-1, 48000.0, 2));
+            CHECK(standin::at("open refused") == 0);
+            CHECK(standin::at("close " + first) >= 0);
+            CHECK(ao.streamAlive());
+        }
+    }
+
+    // --- F1b: a WASAPI output is asked to convert the rate itself -------------
+    // Shared-mode WASAPI refuses 48000 on a 44.1 or 96 kHz device unless it is
+    // given paWinWasapiAutoConvert (pa_win_wasapi.c). No other host API is
+    // handed a WASAPI structure.
+    {
+        standin::reset();
+        AudioOut ao;
+        ao.setStreamCallsForTest(&standin::table);
+        int wasapiSeen = 0;
+        for (const AudioDevice& d : ao.listOutputDevices()) {
+            const PaDeviceInfo* info = Pa_GetDeviceInfo(d.index);
+            const PaHostApiInfo* api = info != nullptr ? Pa_GetHostApiInfo(info->hostApi) : nullptr;
+            if (api == nullptr || info->maxOutputChannels < 1) { continue; }
+            CHECK(ao.open(d.index, 48000.0, 1));
+            if (api->type == paWASAPI) {
+                ++wasapiSeen;
+                CHECK(standin::lastHadHostInfo);
+#ifdef _WIN32
+                CHECK(standin::lastWasapi.size == sizeof(PaWasapiStreamInfo));
+                CHECK(standin::lastWasapi.hostApiType == paWASAPI);
+                CHECK(standin::lastWasapi.version == 1u);
+                CHECK(standin::lastWasapi.flags == static_cast<unsigned long>(paWinWasapiAutoConvert));
+#endif
+            } else {
+                CHECK(!standin::lastHadHostInfo);
+            }
+        }
+        if (wasapiSeen == 0) { std::printf("SKIP the WASAPI structure: no WASAPI output on this machine\n"); }
+        std::printf("stand-in: %d WASAPI output(s) checked for the rate conversion flag\n", wasapiSeen);
     }
 
     return testSummary("test_audio_out");

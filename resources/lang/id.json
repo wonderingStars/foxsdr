@@ -4181,6 +4181,7 @@
   "That preset is not a patch this version can read.": "Preset itu bukan patch yang dapat dibaca versi ini.",
   "That profile cannot be used: %s": "Profil itu tidak dapat digunakan: %s",
   "That site is already in the list.": "Situs itu sudah ada dalam daftar.",
+  "That sound output would not start, so FoxSDR is still playing through the one you had before.": "Keluaran suara itu tidak dapat dimulai, jadi FoxSDR masih memutar melalui keluaran yang Anda pakai sebelumnya.",
   "That time does not exist here: the clocks skip it that day.": "Waktu itu tidak ada di sini: jam melewatinya pada hari itu.",
   "The %s filter is wider than the %s the sound card receives; narrow it to tune.": "Filter %s lebih lebar daripada %s yang diterima kartu suara; persempit untuk menyetel.",
   "The 40 hexadecimal digits Windows shows for the certificate": "40 digit heksadesimal yang ditampilkan Windows untuk sertifikat",

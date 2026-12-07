@@ -34,6 +34,15 @@ int main() {
         CHECK(line.find("host API ") != std::string::npos);
     }
 
+    // THE REFUSED PICK'S LINE (0.99.119): the same rule - a word of the closed list and a number, and what became of the sound.
+    {
+        using cascade::core::health::AudioApi;
+        CHECK(cascade::sink::audioRefusedPickLine(AudioApi::Wasapi, -9997) ==
+              "audio: the chosen output was refused (host API wasapi, error -9997); the previous output keeps playing");
+        CHECK(cascade::sink::audioRefusedPickLine(AudioApi::None, 0) ==
+              "audio: the chosen output was refused (host API none, error 0); the previous output keeps playing");
+    }
+
     // The counters: every refused open is counted (the sound output is the null one under the test harness; a device that cannot exist is refused the same
     // way on every machine), the count is taken and starts again, and a refusal that is not PortAudio's carries no error number.
     {

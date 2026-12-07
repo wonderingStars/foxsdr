@@ -4181,6 +4181,7 @@
   "That preset is not a patch this version can read.": "Presetarea nu este un patch pe care această versiune îl poate citi.",
   "That profile cannot be used: %s": "Acel profil nu poate fi folosit: %s",
   "That site is already in the list.": "Acel site este deja în listă.",
+  "That sound output would not start, so FoxSDR is still playing through the one you had before.": "Acea ieșire de sunet nu a pornit, așa că FoxSDR redă în continuare prin cea pe care o aveați înainte.",
   "That time does not exist here: the clocks skip it that day.": "Această oră nu există aici: ceasurile o sar în acea zi.",
   "The %s filter is wider than the %s the sound card receives; narrow it to tune.": "Filtrul de %s este mai lat decât cei %s pe care îi recepționează placa de sunet; îngustați-l pentru a acorda.",
   "The 40 hexadecimal digits Windows shows for the certificate": "Cele 40 de cifre hexazecimale pe care le afișează Windows pentru certificat",

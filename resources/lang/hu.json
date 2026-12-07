@@ -4181,6 +4181,7 @@
   "That preset is not a patch this version can read.": "Ez a preset nem olyan patch, amelyet ez a verzió be tud olvasni.",
   "That profile cannot be used: %s": "Ez a profil nem használható: %s",
   "That site is already in the list.": "Ez a webhely már szerepel a listán.",
+  "That sound output would not start, so FoxSDR is still playing through the one you had before.": "Ez a hangkimenet nem indult el, ezért a FoxSDR továbbra is az előzőn keresztül játssza le a hangot.",
   "That time does not exist here: the clocks skip it that day.": "Ez az időpont itt nem létezik: azon a napon az órák átugorják.",
   "The %s filter is wider than the %s the sound card receives; narrow it to tune.": "A %s szűrő szélesebb, mint a hangkártya által vett %s; a hangoláshoz szűkítse.",
   "The 40 hexadecimal digits Windows shows for the certificate": "Az a 40 hexadecimális számjegy, amelyet a Windows a tanúsítványhoz mutat",

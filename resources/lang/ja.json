@@ -4181,6 +4181,7 @@
   "That preset is not a patch this version can read.": "そのプリセットは、このバージョンで読めるパッチではありません。",
   "That profile cannot be used: %s": "そのプロファイルは使用できません: %s",
   "That site is already in the list.": "そのサイトはすでに一覧にあります。",
+  "That sound output would not start, so FoxSDR is still playing through the one you had before.": "その音声出力は開始できなかったため、FoxSDR は以前の出力で再生を続けています。",
   "That time does not exist here: the clocks skip it that day.": "この時刻はここには存在しません。その日は時計がこの時刻を飛ばします。",
   "The %s filter is wider than the %s the sound card receives; narrow it to tune.": "%s のフィルターはサウンドカードが受信する %s より広いため、同調するには狭めてください。",
   "The 40 hexadecimal digits Windows shows for the certificate": "Windows が証明書に表示する 40 桁の 16 進数",

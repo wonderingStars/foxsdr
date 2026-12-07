@@ -4181,6 +4181,7 @@
   "That preset is not a patch this version can read.": "Die preset is geen patch die deze versie kan lezen.",
   "That profile cannot be used: %s": "Dat profiel kan niet worden gebruikt: %s",
   "That site is already in the list.": "Die site staat al in de lijst.",
+  "That sound output would not start, so FoxSDR is still playing through the one you had before.": "Die geluidsuitgang wilde niet starten, dus FoxSDR speelt nog steeds af via de vorige.",
   "That time does not exist here: the clocks skip it that day.": "Die tijd bestaat hier niet: de klok slaat hem die dag over.",
   "The %s filter is wider than the %s the sound card receives; narrow it to tune.": "Het filter van %s is breder dan de %s die de geluidskaart ontvangt; maak het smaller om af te stemmen.",
   "The 40 hexadecimal digits Windows shows for the certificate": "De 40 hexadecimale cijfers die Windows voor het certificaat toont",

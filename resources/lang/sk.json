@@ -4181,6 +4181,7 @@
   "That preset is not a patch this version can read.": "Táto predvoľba nie je patch, ktorý táto verzia dokáže prečítať.",
   "That profile cannot be used: %s": "Tento profil sa nedá použiť: %s",
   "That site is already in the list.": "Tento web už v zozname je.",
+  "That sound output would not start, so FoxSDR is still playing through the one you had before.": "Tento zvukový výstup sa nepodarilo spustiť, takže FoxSDR naďalej prehráva cez ten, ktorý ste mali predtým.",
   "That time does not exist here: the clocks skip it that day.": "Tento čas tu neexistuje: hodiny ho v ten deň preskočia.",
   "The %s filter is wider than the %s the sound card receives; narrow it to tune.": "Filter %s je širší ako %s, ktoré zvuková karta prijíma; na ladenie ho zúžte.",
   "The 40 hexadecimal digits Windows shows for the certificate": "40 hexadecimálnych číslic, ktoré Windows zobrazuje pre certifikát",

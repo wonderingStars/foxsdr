@@ -4181,6 +4181,7 @@
   "That preset is not a patch this version can read.": "Bu ön ayar, bu sürümün okuyabildiği bir patch değil.",
   "That profile cannot be used: %s": "Bu profil kullanılamaz: %s",
   "That site is already in the list.": "Bu site zaten listede.",
+  "That sound output would not start, so FoxSDR is still playing through the one you had before.": "Bu ses çıkışı başlatılamadı, bu yüzden FoxSDR önceki çıkıştan çalmaya devam ediyor.",
   "That time does not exist here: the clocks skip it that day.": "Bu saat burada yok: o gün saatler onu atlıyor.",
   "The %s filter is wider than the %s the sound card receives; narrow it to tune.": "%s filtre, ses kartının aldığı %s aralığından daha geniş; ayarlamak için daraltın.",
   "The 40 hexadecimal digits Windows shows for the certificate": "Windows'un sertifika için gösterdiği 40 onaltılık basamak",

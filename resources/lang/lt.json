@@ -4181,6 +4181,7 @@
   "That preset is not a patch this version can read.": "Šis šablonas nėra komutacija, kurią ši versija gali perskaityti.",
   "That profile cannot be used: %s": "Šio profilio naudoti negalima: %s",
   "That site is already in the list.": "Ta svetainė jau sąraše.",
+  "That sound output would not start, so FoxSDR is still playing through the one you had before.": "To garso išvesties įrenginio paleisti nepavyko, todėl FoxSDR toliau groja per ankstesnįjį.",
   "That time does not exist here: the clocks skip it that day.": "Tokio laiko čia nėra: tą dieną laikrodžiai jį peršoka.",
   "The %s filter is wider than the %s the sound card receives; narrow it to tune.": "%s filtras platesnis nei garso plokštės priimami %s; norėdami derinti, jį susiaurinkite.",
   "The 40 hexadecimal digits Windows shows for the certificate": "40 šešioliktainių skaitmenų, kuriuos Windows rodo sertifikatui",
