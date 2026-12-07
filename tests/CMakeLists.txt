@@ -481,7 +481,7 @@ if(WIN32)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_late/$<CONFIG>")
 endif()
 
-# A DLL NAMED LIKE AN INTEL OPENGL DRIVER (ig11icd64.dll), for test_crash_capture: the same faulting export as late_fault_fixture, in a folder of its own, so that a
+# A DLL NAMED LIKE AN INTEL OPENGL DRIVER (ig11icd64.dll), for test_crash_capture and test_gfx_freeze_marker: the same faulting export as late_fault_fixture, in a folder of its own, so that a
 # fault inside it is a fault in "a graphics driver" to the crash handler (the graphics-fault marker, 0.99.118). Windows only.
 if(WIN32)
     add_library(fake_gfx_driver_fixture MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/late_fault_dll.cpp")
@@ -918,8 +918,8 @@ foreach(src ${CASCADE_TESTS})
         # Loads the late fixture by full path after arming its handlers.
         add_dependencies(${name} late_fault_fixture)
         add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:late_fault_fixture>")
-    elseif(name STREQUAL "test_crash_capture" AND TARGET fake_gfx_driver_fixture)
-        # The stand-in graphics driver (ig11icd64.dll), loaded by a child that then faults inside it: the graphics-fault marker.
+    elseif((name STREQUAL "test_crash_capture" OR name STREQUAL "test_gfx_freeze_marker") AND TARGET fake_gfx_driver_fixture)
+        # The stand-in graphics driver (ig11icd64.dll): the graphics-fault marker, left by a fault inside it or by a window thread frozen inside it.
         add_dependencies(${name} fake_gfx_driver_fixture)
         add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:fake_gfx_driver_fixture>")
     else()

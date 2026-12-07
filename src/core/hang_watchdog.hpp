@@ -208,6 +208,7 @@
 #include <string>
 #include <thread>
 
+#include "core/relaunch_marker.hpp"
 #include "core/thread_beats.hpp"
 
 namespace cascade::core {
@@ -471,6 +472,14 @@ public:
     void setRole(Role r) { role_.store(static_cast<std::uint8_t>(r), std::memory_order_relaxed); }
     Role role() const { return static_cast<Role>(role_.load(std::memory_order_relaxed)); }
     static const char* roleWord(Role r);   // "window" | "control" | "shutdown"
+
+    // A FREEZE IN THE GRAPHICS DRIVER IS REMEMBERED, as a crash in it is (core/relaunch_marker.hpp, the graphics-fault marker): `path` is the marker
+    // file; empty (the default) means none is ever written. Only the window's watchdog writes it (Role::Window), when the stalled thread's top frame is
+    // in a graphics-card vendor's driver (isGraphicsDriverModule; a WAIT with the driver beneath it is a display stall and not this), with diagnostics
+    // on or off. A freeze that ENDS is not proof against the driver (a starved PC looks the same), and the watchdog cannot know at the time whether it
+    // will: so the file is written at once - a kill or a death leaves it - and put back as it was if the window comes back, except from the second such
+    // freeze of the session on, which stays. Set before start(), on the thread that calls it.
+    void setGraphicsFaultMarkerPath(const std::string& path) { gfxMarkerPath_ = path; }
 
     bool running() const;
 
@@ -777,6 +786,12 @@ private:
     // for a GUI thread that owns no window. Ends the user-paced and modal-loop
     // excuses, which are for a person holding a loop that is still turning.
     bool guiWindowHung() const;
+    // Where the GUI thread is executing now: one register, read with it suspended. False elsewhere than Windows x64.
+    bool guiThreadInstruction(std::uintptr_t& out) const;
+    // setGraphicsFaultMarkerPath(): the stall now being reported began at the beat `beatJudged` (written if it is in a graphics driver), and the stall
+    // has ended (a first one is put back). The watchdog thread's, and stop()'s after the join.
+    void noteDriverFreeze(double beatJudged);
+    void settleDriverFreeze();
 
     std::thread thread_;
     std::atomic<bool> stop_{false};
@@ -823,6 +838,10 @@ private:
     // setSentinelHeartbeat: whether heartbeat() is also the breadcrumb's. Set by the owner before start(), and not reset by it.
     std::atomic<bool> sentinelBeat_{true};
     std::atomic<std::uint8_t> role_{0};
+    std::string gfxMarkerPath_;          // setGraphicsFaultMarkerPath: written before start() only
+    unsigned gfxFreezes_ = 0;            // driver freezes seen since start()
+    bool gfxProvisional_ = false;        // the marker on disk is the first one's, to be put back if that stall ends
+    GraphicsFaultMarker gfxBefore_;      // what was there before it
     // When the stall that was reported began (steady-clock milliseconds), so that the recovery can write how long it lasted into the file that was written for it.
     std::atomic<double> reportedStallStartMs_{0.0};
     // NOT reset by start(), unlike everything above it: see pausesTaken().
@@ -901,8 +920,9 @@ private:
 };
 
 // Is `name` (a module's file name) a graphics-card vendor's own driver: the display-stack list the freeze classifier uses (isDisplayPresentationStall),
-// less the Windows-owned names (opengl32, gdi32, dxgi, d3d*) and Mesa's software renderer. The crash handler asks it of a faulting module (a crash in
-// the driver is remembered: core/relaunch_marker.hpp, graphics-fault marker). Pure byte compares: no allocation, no lock, callable from a fault handler.
+// less the Windows-owned names (opengl32, gdi32, dxgi, d3d*) and Mesa's software renderer. The crash handler asks it of a faulting module, and the
+// window's watchdog of a frozen thread's top frame (both are remembered: core/relaunch_marker.hpp, graphics-fault marker). Pure byte compares: no
+// allocation, no lock, callable from a fault handler.
 bool isGraphicsDriverModule(const char* name);
 
 }  // namespace cascade::core

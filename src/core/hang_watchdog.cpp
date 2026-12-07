@@ -517,6 +517,8 @@ void HangWatchdog::start(const std::string& reportDir, unsigned thresholdMs) {
     startupPassesLeft_.store(0, std::memory_order_relaxed);
     startupDeadlineMs_.store(0.0, std::memory_order_relaxed);
     skipGap_.store(true, std::memory_order_relaxed);
+    gfxFreezes_ = 0;
+    gfxProvisional_ = false;
     stop_.store(false, std::memory_order_relaxed);
     {
         std::lock_guard<std::mutex> lk(pathMutex_);
@@ -604,6 +606,8 @@ void HangWatchdog::stop() {
     stopCv_.notify_all();
     if (thread_.joinable()) { thread_.join(); }
     running_.store(false, std::memory_order_release);
+    // The frame loop that calls this is running: a stall the watchdog did not see end has ended.
+    settleDriverFreeze();
 }
 
 void HangWatchdog::setReportDir(const std::string& reportDir) {
@@ -963,12 +967,20 @@ bool HangWatchdog::guiThreadIsPumping() const {
             return isMessagePumpModule(stalledModuleForTest_.c_str());
         }
     }
+    std::uintptr_t rip = 0;
+    if (!guiThreadInstruction(rip)) { return false; }
+    // The module lookup walks the table start() snapshotted, which takes no lock.
+    DiagModule m;
+    std::uintptr_t off = 0;
+    if (!resolveAddress(rip, m, off)) { return false; }
+    return isMessagePumpModule(m.name);
+}
+
+bool HangWatchdog::guiThreadInstruction(std::uintptr_t& out) const {
 #if defined(_WIN32) && defined(_M_X64)
     // ONE REGISTER, READ THE WAY THE CAPTURE READS IT: suspend, GetThreadContext,
     // resume, and nothing else while the thread is stopped - no allocation and
-    // no loader call, for the reasons captureAllThreads spells out. The module
-    // lookup afterwards walks the table start() snapshotted, which takes no
-    // lock either.
+    // no loader call, for the reasons captureAllThreads spells out.
     const DWORD tid = guiThreadId_.load(std::memory_order_relaxed);
     if (tid == 0) { return false; }
     HANDLE h = ::OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION,
@@ -983,13 +995,55 @@ bool HangWatchdog::guiThreadIsPumping() const {
     }
     ::CloseHandle(h);
     if (!haveCtx) { return false; }
-    DiagModule m;
-    std::uintptr_t off = 0;
-    if (!resolveAddress(static_cast<std::uintptr_t>(ctx.Rip), m, off)) { return false; }
-    return isMessagePumpModule(m.name);
+    out = static_cast<std::uintptr_t>(ctx.Rip);
+    return true;
 #else
+    (void)out;
     return false;
 #endif
+}
+
+// See setGraphicsFaultMarkerPath(). No thread is suspended while the file is read or written, nothing here takes a lock the frame loop uses, and nothing is
+// logged (the next start's line says the fault is remembered: graphicsStartLine, with no file name in it).
+void HangWatchdog::noteDriverFreeze(double beatJudged) {
+#if defined(_WIN32) && defined(_M_X64)
+    if (gfxMarkerPath_.empty() || role() != Role::Window) { return; }
+    std::uintptr_t rip = 0;
+    if (!guiThreadInstruction(rip)) { return; }
+    if (lastBeatMs_.load(std::memory_order_relaxed) != beatJudged) { return; }   // it has come back: this is not where it stood
+    DiagModule m;
+    std::uintptr_t off = 0;
+    // describeModuleContaining: a driver is mapped when the GL context is made, which may be after the module table was taken.
+    if (!describeModuleContaining(rip, m, off) || !isGraphicsDriverModule(m.name)) { return; }
+    // The driver's PE time stamp, from its mapped header, so that a driver update clears the marker as it clears the crash handler's.
+    unsigned char head[4096] = {};
+    DriverIdentity id;
+    if (copyStackBytes(head, reinterpret_cast<const void*>(m.base), sizeof(head))) { id = parseDriverImage(head, sizeof(head)); }
+    const GraphicsFaultMarker before = readGraphicsFaultMarker(gfxMarkerPath_);
+    ++gfxFreezes_;
+    GraphicsFaultMarker mark;
+    mark.present = true;
+    mark.module = m.name;
+    // The second also counts the first, which was taken out of the file when it ended; every later one finds the ones before it there.
+    mark.count = before.count + (gfxFreezes_ == 2 ? 2u : 1u);
+    mark.stamp = id.stamp;
+    mark.imageSize = static_cast<unsigned long>(m.size);
+    if (!writeGraphicsFaultMarker(gfxMarkerPath_, mark)) { return; }
+    gfxProvisional_ = gfxFreezes_ == 1;
+    gfxBefore_ = before;
+#else
+    (void)beatJudged;
+#endif
+}
+
+void HangWatchdog::settleDriverFreeze() {
+    if (!gfxProvisional_) { return; }
+    gfxProvisional_ = false;
+    if (gfxBefore_.present) {
+        writeGraphicsFaultMarker(gfxMarkerPath_, gfxBefore_);
+    } else {
+        clearGraphicsFaultMarker(gfxMarkerPath_);
+    }
 }
 
 bool HangWatchdog::guiWindowHung() const {
@@ -1182,6 +1236,7 @@ void HangWatchdog::threadMain() {
             pumpExcusedSinceMs = 0.0;
             if (reported_.exchange(false, std::memory_order_relaxed)) {
                 wakePending_.store(false, std::memory_order_release);
+                settleDriverFreeze();   // (before the report's outcome is written)
                 DiagLog::instance().writef("warn", "%s thread recovered after a stall", role() == Role::Control ? "control" : "gui");
                 // THE OUTCOME (freeze diagnosis section 7): how long the stall lasted, appended to the file that was written for it. The report on disk said "pending" until now;
                 // a report with no such section is one whose process ended while it was stalled, and the uploader sends it as `not recovered`.
@@ -1245,6 +1300,8 @@ void HangWatchdog::threadMain() {
             std::lock_guard<std::mutex> lk(pathMutex_);
             outcomePath_.clear();
         }
+        // A FREEZE IN THE GRAPHICS DRIVER is remembered first: before the report, and whether or not one may be written.
+        noteDriverFreeze(beatJudged);
         // Read HERE, every poll, rather than captured at start(): the user can
         // untick Settings > Diagnostics at any point in the session and "off"
         // has to mean off from that moment, not from the next launch.

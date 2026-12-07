@@ -1564,6 +1564,9 @@ int AppWindow::run(int frames) {
     // one ledger, core::globalStallLedger: the engine's usage journal reads it.)
     watchdog_.setDisplayStallSink([ledger = cascade::core::globalStallLedger()] { ledger->note(); });
     watchdog_.setForceDisplayStallForTest(forceDisplayStall);
+    // A FREEZE IN THE GRAPHICS DRIVER IS REMEMBERED like a crash in it (HangWatchdog::setGraphicsFaultMarkerPath): in a session that may write (it was
+    // handed a reports folder), whatever the Diagnostics switch says, as the crash handler's marker is.
+    watchdog_.setGraphicsFaultMarkerPath(diagCrashDir_.empty() ? std::string() : cascade::core::graphicsFaultMarkerPath());
     watchdog_.start(diagnosticsEnabled_ ? diagCrashDir_ : std::string());
     // THE FIRST FRAMES GET THEIR OWN BUDGET (HangWatchdog::beginStartup; 89e251e9). The call was lost from here between 0.99.104 and 0.99.105, so from
     // 0.99.105 on the first frame (shader compile, font texture, a software renderer) was judged against the 5 s steady threshold: two field freeze
