@@ -31,8 +31,10 @@
 // (docs/DIAGNOSTICS.md, "What Windows gives a process when the session ends"); the
 // window's WM_ENDSESSION covers those.
 //
-// Windows only. Elsewhere installing is a no-op that returns false and nothing is
-// ever requested.
+// The handler is Windows'. Elsewhere installing is a no-op that returns false, and
+// consoleCloseRequested() answers for the stop signals instead (SIGINT, SIGTERM,
+// SIGHUP: core/stop_signal.hpp, armed by boot's step 14), so both windows' frame
+// loops end the same way on every platform.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #ifndef CASCADE_CORE_CONSOLE_CLOSE_HPP
@@ -49,8 +51,9 @@ inline constexpr unsigned kConsoleCloseWaitMs = 4500;
 // the operating system refused it, or on a platform with no console events.
 bool installConsoleCloseHandler();
 
-// True once a console event has asked the session to end. The frame loop polls
-// it beside the window's own close flag, every frame; it never resets.
+// True once a console event (Windows) or a stop signal (elsewhere) has asked the
+// session to end. The frame loop polls it beside the window's own close flag,
+// every frame; it never resets.
 bool consoleCloseRequested();
 
 }  // namespace cascade::core

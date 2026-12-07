@@ -326,18 +326,24 @@ int main(int argc, char** argv) {
         if (!ok) { std::printf("  %s: no 'kind != ProcessKind::Host' guard that returns before %s\n", g.name, g.effect); }
         CHECK(ok);
     }
-    // 7d: the stop signals are the ENGINE's (the Host's stop is the window's close, step 11), so the gate is the other way
-    // round - a guard on `kind != ProcessKind::Engine` that returns before the first effect - and the step is the LAST of
-    // the sequence, after the sentinel, so the exit recorder step 13 arms is already beneath them when they compose with it
-    // (core/stop_signal.hpp). It installs nothing but the stop signals, and boot never reaches for the handlers by hand.
+    // THE STOP SIGNALS ARE BOTH PROGRAMS' (the Engine's since 7d, the Host's since 0.99.119: on Linux a window that armed
+    // none was ended on the spot by Ctrl+C or a closed terminal and recorded as "killed"). The one guard is the Host's
+    // bounded run outside the sentinel seam - step 11's own condition - and it returns before the first effect. The step
+    // is the LAST of the sequence, after the sentinel, so the exit recorder step 13 arms is already beneath them when
+    // they compose with it (core/stop_signal.hpp). It installs nothing but the stop signals, and boot never reaches for
+    // the handlers by hand.
     {
         const std::string code = slice(boot.blank, stopSignals);
-        const std::size_t guard = findIn(code, "kind != ProcessKind::Engine");
+        const std::size_t guard = findIn(code, "host && boot.frames >= 0 && !boot.sentinelTest");
         const std::size_t effect = findIn(code, "installStopSignals(");
         const bool ok = guard != std::string::npos && effect != std::string::npos && guard < effect &&
                         findIn(code.substr(guard, effect - guard), "return") != std::string::npos;
-        if (!ok) { std::printf("  armStopSignals: no 'kind != ProcessKind::Engine' guard that returns before installStopSignals(\n"); }
+        if (!ok) { std::printf("  armStopSignals: no guard for the Host's bounded run that returns before installStopSignals(\n"); }
         CHECK(ok);
+        // ...and no guard shuts a whole kind out.
+        const bool shutOut = findIn(code, "kind != ProcessKind::") != std::string::npos;
+        if (shutOut) { std::printf("  armStopSignals: a guard on the kind alone leaves one program without stop signals\n"); }
+        CHECK(!shutOut);
         CHECK(countOf(boot.blank, "installStopSignals(") == 1);
         const std::string seqView = slice(boot.blank, seq);
         const std::size_t sentinelAt = findIn(seqView, "armSentinel(");
@@ -422,8 +428,8 @@ int main(int argc, char** argv) {
         CHECK(findIn(boot.blank, "ConfigLock") == std::string::npos);
         CHECK(findIn(boot.blank, "acquire(") == std::string::npos);
     }
-    // The sequence passes the kind to exactly the eight steps that take it: the five gated ones (7d's stop signals the
-    // fifth) and the three whose inputs it decides.
+    // The sequence passes the kind to exactly the eight steps that take it: the four gated ones, the stop signals, and
+    // the three whose inputs it decides.
     for (const char* gated : {"armDiagnostics(kind", "claimInstance(kind", "activateLink(kind", "parseFlags(kind",
                               "wireConfig(kind", "captureStderr(kind", "installConsoleHandler(kind", "armStopSignals(kind"}) {
         CHECK(findIn(seqCode, gated) != std::string::npos);

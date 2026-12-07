@@ -466,15 +466,15 @@ private:
         // it, as a real walk adds it, unless the hook listed one).
         void (*nativeScanDetail)(NativeScanResult& out);
         // The slow-open banner's limit in milliseconds, for a test that cannot wait ten seconds; 0 is the product's (RadioOpLane::kOpenLimit).
-        int openSlowLimitMs = 0;
+        int openSlowLimitMs;
         // A SECOND source kind that settingsMayRunOffControlThread answers yes for: the tests of the lane and the banner with a fake of another driver. Never set in the
         // product, where SDRplay is the only one.
-        const char* alsoOffControlThread = nullptr;
+        const char* alsoOffControlThread;
         // Called on a radio's lane, before the driver call of a setting sent there: a test holds the worker back to act in the instants before it. Never set in the
         // product.
-        void (*radioWorkStarting)() = nullptr;
+        void (*radioWorkStarting)();
         // Stands in for the SDRplay half of a native listing (source::enumerateSdrPlay); with nativeScan set, its rows are added to that list.
-        std::vector<cascade::source::NativeDeviceInfo> (*sdrPlayList)() = nullptr;
+        std::vector<cascade::source::NativeDeviceInfo> (*sdrPlayList)();
         // Stands in for the four diagnostics a scan that found nothing reads (API 0.3 8.10). Set together with
         // soapyScan or alone; with soapyScan set and this null the engine reads NONE of them (a hermetic engine
         // never calls into the runtime).
