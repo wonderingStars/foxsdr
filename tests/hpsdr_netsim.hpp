@@ -4,6 +4,11 @@
 // frames carrying one tone. It proves FoxSDR's code is consistent with that text, not that a real Hermes-Lite 2 behaves so: UNVERIFIED on hardware.
 // Header only; binds to the address it is given (127.0.0.1 in the tests).
 //
+// WHO GETS THE ANSWER (lane HL1, 0.99.119; read from the Hermes-Lite 2 gateware, softerhardware/Hermes-Lite2 commit 10da726e, rtl/ethernet/network.v and
+// rtl/usopenhpsdr1.v - facts only, no code taken): while the radio streams to one program, a request another program sends to port 1024 is answered to the
+// STREAM's address, not to the asker, so the second program hears nothing; its Start changes nothing; a Stop from anyone stops the stream. This stand-in does
+// the same. The other cases (Hold, mute, stop after a time) are shapes a program must survive, not claims about a real radio.
+//
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #pragma once
 
@@ -32,7 +37,12 @@ struct SimConfig {
     std::uint8_t gatewareMinor = 2;
     bool answers = true;           // false: reads and counts, never answers (a radio that stopped answering)
     double toneHz = 9000.0;        // the tone in the baseband I/Q it streams
+    std::size_t replyBytes = 60;   // less: a board whose discovery reply carries no Hermes-Lite 2 extension
 };
+
+// Why the stand-in does not serve THIS program: nobody else (None), another program holds it the Hermes-Lite 2 way and this one hears nothing (Silent), or the
+// reply reaches this program with the "sending" status and no data ever does (SaysSending).
+enum class Hold { None, Silent, SaysSending };
 
 class NetSim {
 public:
@@ -72,12 +82,17 @@ public:
     bool streaming() const { return streaming_.load(); }
     void setAnswers(bool on) { answers_.store(on); }
     void setStatus(std::uint8_t s) { status_.store(s); }  // 2 not sending, 3 sending
+    void setHold(Hold h) { hold_.store(static_cast<int>(h)); }
+    void setHoldAfter(int answered) { holdAfter_.store(answered); }   // answer this many discovery requests, then Hold::Silent (found while free, taken since)
+    void setMute(bool on) { mute_.store(on); }                       // answers discovery, counts Start, never sends I/Q
+    void setStopAfterMs(int ms) { stopAfterMs_.store(ms); }          // streams this long after a Start, then nothing (0 = no limit)
+    int settingsFrames() const { return settings_.load(); }          // endpoint-2 packets received
     // A reply built the way the wiki table lays it out; `len` < 60 gives a short (malformed) one.
     Bytes reply(std::size_t len = 60) const {
         Bytes r(60, 0);
         r[0] = 0xEF;
         r[1] = 0xFE;
-        r[2] = streaming_.load() ? 3 : status_.load();
+        r[2] = (streaming_.load() || hold_.load() != 0) ? 3 : status_.load();
         const std::uint8_t mac[6] = {0x00, 0x1c, 0xc0, 0xa2, 0x13, cfg_.macLast};
         for (int i = 0; i < 6; ++i) { r[static_cast<std::size_t>(3 + i)] = mac[i]; }
         r[0x09] = cfg_.gatewareMajor;
@@ -111,20 +126,27 @@ private:
             const int n = ::recvfrom(s_, reinterpret_cast<char*>(buf), sizeof(buf), 0, reinterpret_cast<sockaddr*>(&from), &fl);
             if (n <= 0) { continue; }
             if (n == 63 && buf[0] == 0xEF && buf[1] == 0xFE && buf[2] == 0x02) {
-                ++discoveries_;
-                if (cfg_.answers && answers_.load()) {
-                    const Bytes r = reply();
-                    ::sendto(s_, reinterpret_cast<const char*>(r.data()), static_cast<int>(r.size()), 0, reinterpret_cast<sockaddr*>(&from), sizeof(from));
+                const int nth = ++discoveries_;
+                if (holdAfter_.load() >= 0 && nth > holdAfter_.load()) { hold_.store(static_cast<int>(Hold::Silent)); }
+                if (cfg_.answers && answers_.load() && hold_.load() != static_cast<int>(Hold::Silent)) {
+                    const Bytes r = reply(cfg_.replyBytes);
+                    sockaddr_in to = from;
+                    if (streaming_.load()) { std::lock_guard<std::mutex> lk(hm_); to = holder_; }   // a running radio answers port 1024 to its stream's address
+                    ::sendto(s_, reinterpret_cast<const char*>(r.data()), static_cast<int>(r.size()), 0, reinterpret_cast<sockaddr*>(&to), sizeof(to));
                 }
             } else if (n == 64 && buf[0] == 0xEF && buf[1] == 0xFE && buf[2] == 0x04) {
                 if ((buf[3] & 1) != 0) {
                     ++starts_;
-                    startStream(from);
+                    // A Start while it already runs, or while another program holds it, changes nothing.
+                    if (!streaming_.load() && hold_.load() == 0 && !mute_.load()) { startStream(from); }
                 } else {
                     ++stops_;
                     stopStream();
+                    holdAfter_.store(-1);
+                    hold_.store(0);   // a Stop from anyone stops the radio, the holder's stream included
                 }
             } else if (n == 1032 && buf[0] == 0xEF && buf[1] == 0xFE && buf[2] == 0x01 && buf[3] == 0x02) {
+                ++settings_;
                 for (int fi = 0; fi < 2; ++fi) {
                     const std::uint8_t* f = &buf[8 + 512 * fi];
                     if (f[0] != 0x7F || f[1] != 0x7F || f[2] != 0x7F) { continue; }
@@ -136,6 +158,7 @@ private:
     }
     void startStream(const sockaddr_in& to) {
         stopStream();
+        { std::lock_guard<std::mutex> lk(hm_); holder_ = to; }
         streamRun_.store(true);
         streaming_.store(true);
         stream_ = std::thread([this, to] {
@@ -143,7 +166,10 @@ private:
             double phase = 0.0;
             int rot = 0;
             auto next = std::chrono::steady_clock::now();
+            const auto began = next;
             while (streamRun_.load()) {
+                const int limit = stopAfterMs_.load();
+                if (limit > 0 && std::chrono::steady_clock::now() - began >= std::chrono::milliseconds(limit)) { break; }
                 const int bits = speedBits_.load();
                 const int rate = bits == 3 ? 384000 : bits == 2 ? 192000 : bits == 1 ? 96000 : 48000;
                 const double dphi = 2.0 * 3.14159265358979323846 * cfg_.toneHz / rate;
@@ -172,6 +198,7 @@ private:
                 next += std::chrono::microseconds(static_cast<long long>(126.0 * 1e6 / rate));
                 std::this_thread::sleep_until(next);
             }
+            if (streamRun_.load()) { streaming_.store(false); }   // ended by stopafter: the radio is free again, as one whose stream the watchdog ended
         });
     }
     void stopStream() {
@@ -187,6 +214,10 @@ private:
     std::atomic<bool> run_{false}, streamRun_{false}, streaming_{false}, answers_{true};
     std::atomic<int> discoveries_{0}, starts_{0}, stops_{0}, mox_{0}, speedBits_{2};
     std::atomic<std::uint8_t> status_{2};
+    std::atomic<int> hold_{0}, holdAfter_{-1}, stopAfterMs_{0}, settings_{0};
+    std::atomic<bool> mute_{false};
+    sockaddr_in holder_{};
+    std::mutex hm_;
     std::thread th_, stream_;
     std::mutex sm_;
 };

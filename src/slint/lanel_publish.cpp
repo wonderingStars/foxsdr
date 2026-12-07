@@ -20,6 +20,7 @@
 
 #include "core/app_commands.hpp"
 #include "core/i18n.hpp"
+#include "core/plain_error.hpp"
 #include "core/utf8_text.hpp"
 #include "lanek_logic.hpp"
 #include "lanel_logic.hpp"
@@ -113,6 +114,19 @@ struct LaneLPublisher::Impl {
     std::array<std::vector<Row>, kSecCount> lastRows;   // what each section's model holds now (a republish of the same shape changes the rows that differ and keeps the controls: drive fixes 2, item 2)
     long sent = 0, refused = 0, answered = 0;
     bool dirty = true;
+    // A KEY THAT OPENS A RADIO IS FOLLOWED TO THE END OF THE OPEN (lane HL1). The engine's "yes" to SELECT_SOURCE / RADIO_ADD means the open has STARTED, and the line
+    // under the key said "done" while the signal generator went on running. One is followed at a time: the newest key's.
+    struct Follow {
+        std::uint64_t ticket = 0;      // the command still unanswered; 0 once the engine has said yes
+        bool on = false;
+        Sec sec = kSources;
+        std::string what, message;
+        int radio = 0;                 // 1-based
+        std::string seqBefore;         // that radio's openSeq when the key was pressed
+        long waited = 0;               // ticks since the engine's yes
+        std::string doneLine, doneSeq; // set once the line says "done" for an openHPSDR radio: it is watched for a later stop
+    };
+    Follow follow;
     long lastRebuildTick = -100;
     std::string armedClear;                       // the id of a destructive key pressed once ("press again")
     std::string lastMeasure, lastBits;            // which result the Measurement section shows
@@ -128,6 +142,52 @@ struct LaneLPublisher::Impl {
     std::string dv(const std::string& id, const std::string& def = std::string()) const { const auto it = draft.find(id); return it == draft.end() ? def : it->second; }
     int pv(const std::string& id, int def) const { const auto it = draft.find(id); return it == draft.end() ? def : std::atoi(it->second.c_str()); }
     bool bv(const std::string& id, bool def) const { const auto it = draft.find(id); return it == draft.end() ? def : it->second == "1"; }
+
+    // the key just pressed (send) opens a radio: radio 0 = the one the add makes
+    void followOpen(const std::string& what, int radio, const std::string& seqBefore) {
+        follow = Follow{};
+        if (pending.empty()) { return; }
+        follow.ticket = pending.rbegin()->first;
+        follow.on = true;
+        follow.what = what;
+        follow.radio = radio;
+        follow.seqBefore = seqBefore;
+    }
+
+    void followTick() {
+        if (!follow.on || follow.ticket != 0) { return; }
+        const auto f = [this](const char* tail) { return fact("radio." + std::to_string(follow.radio) + "." + tail); };
+        const std::string seq = f("openSeq"), state = f("state");
+        if (!follow.doneLine.empty()) {
+            const std::string stopped = f("fault");
+            const LateFault step = lateFaultStep(noteText[follow.sec] == follow.doneLine, seq == follow.doneSeq, f("source"), stopped);
+            if (step == LateFault::Say) { setNote(follow.sec, follow.what + ": " + cascade::core::plainerr::plainStoppedText(stopped), kErr); }
+            follow.on = step == LateFault::Wait;
+            return;
+        }
+        const bool ended = !seq.empty() && seq != follow.seqBefore;
+        if (!ended) {
+            if (state == "opening") { follow.waited = 0; return; }
+            if (++follow.waited < 45) { return; }   // about 1.5 s with nothing opening: nothing was opened (the radio asked for is open already)
+        }
+        const std::string why = ended ? f("openError") : std::string();
+        const std::string fault = f("fault");
+        if (!why.empty()) {
+            setNote(follow.sec, follow.what + ": " + cascade::core::plainerr::plainSourceLine(why), kErr);
+        } else if (!fault.empty()) {
+            setNote(follow.sec, follow.what + ": " + cascade::core::plainerr::plainStoppedText(fault), kErr);
+        } else if (ended && state == "running" && f("data") != "1") {
+            return;   // open, and nothing heard from it so far: still "opening" until samples come or the fault does
+        } else {
+            setNote(follow.sec, follow.what + ": " + tr("done") + (follow.message.empty() ? std::string() : " (" + follow.message + ")"), kGood);
+            if (ended && f("source") == "hpsdr1") {   // it may still stop: the line says so then
+                follow.doneLine = noteText[follow.sec];
+                follow.doneSeq = seq;
+                return;
+            }
+        }
+        follow.on = false;
+    }
 
     // ---------------------------------------------------------------- the one place a command leaves
     void setNote(Sec s, const std::string& t, int tone) { noteText[s] = t; noteTone[s] = tone; dirty = true; }
@@ -175,6 +235,20 @@ struct LaneLPublisher::Impl {
         const auto pd = pendingDraft.find(r.ticket);
         if (pd != pendingDraft.end()) { if (r.status == FOXAPI_OK || r.status == FOXAPI_NO_CHANGE) { draft.erase(pd->second); } pendingDraft.erase(pd); }
         const std::string msg = trim(r.message);
+        if (follow.on && r.ticket == follow.ticket) {
+            follow.ticket = 0;
+            if (r.status == FOXAPI_OK) {
+                if (follow.radio == 0) { follow.radio = static_cast<int>(r.applied[0]); }
+                follow.message = msg;
+                follow.on = follow.radio >= 1;
+                if (follow.on) {
+                    setNote(s, what + ": " + tr("opening..."), kDim);
+                    return;
+                }
+            } else {
+                follow.on = false;
+            }
+        }
         if (r.status == FOXAPI_OK) { setNote(s, what + ": " + (wasAsync ? tr("started") : tr("done")) + (msg.empty() ? std::string() : " (" + msg + ")"), kGood); }   // a marker or pack file operation only STARTED a job: the job's fact says how it ended
         else if (r.status == FOXAPI_NO_CHANGE) { setNote(s, what + ": " + refusalText(r.status, msg), kDim); }
         else { ++refused; setNote(s, what + ": " + refusalText(r.status, msg), kErr); }
@@ -784,12 +858,19 @@ struct LaneLPublisher::Impl {
         key(v, "n.add", tr("Add this as another radio"), [this, realKind] {
             const Built bb = openRadioId(realKind(pv("n.kind", 0)), dv("n.args"));
             if (!bb.ok) { refuseHere(kSources, tr("Add this as another radio"), bb.err); return; }
-            Cmd c = cmd(FOXAPI_OP_RADIO_ADD, 0, bb.text); c.i1 = 0; send(kSources, tr("Add this as another radio"), c);
+            Cmd c = cmd(FOXAPI_OP_RADIO_ADD, 0, bb.text); c.i1 = 0;
+            const long before = sent - refused;
+            send(kSources, tr("Add this as another radio"), c);
+            if (sent - refused > before) { followOpen(tr("Add this as another radio"), 0, "0"); }
         }, b.ok, tr("Opens a new radio on that source: it connects to the address you typed."));
         key(v, "n.use", tr("Use for the selected radio"), [this, realKind] {
             const Built bb = openRadioId(realKind(pv("n.kind", 0)), dv("n.args"));
             if (!bb.ok) { refuseHere(kSources, tr("Use for the selected radio"), bb.err); return; }
+            const int radio = sel();
+            const std::string seqBefore = fact("radio." + std::to_string(radio) + ".openSeq");
+            const long before = sent - refused;
             send(kSources, tr("Use for the selected radio"), cmd(FOXAPI_OP_SELECT_SOURCE, 0, bb.text));
+            if (sent - refused > before) { followOpen(tr("Use for the selected radio"), radio, seqBefore); }
         }, b.ok, tr("Switches the selected radio to that source: it connects to the address you typed."));
         if (realKind(pv("n.kind", 0)) == 12) {
             v.push_back(slk::rUnproven());   // decision 61: the Fobos SDR was proved against a stand-in library only
@@ -1160,6 +1241,7 @@ void LaneLPublisher::wire() {
 }
 
 void LaneLPublisher::tick(long tickNo) {
+    p_->followTick();
     // about twice a second the rows are read again from the facts (a few get_setting calls per section); at once after any action or answer
     if (p_->dirty || tickNo - p_->lastRebuildTick >= 15) {
         p_->lastRebuildTick = tickNo;

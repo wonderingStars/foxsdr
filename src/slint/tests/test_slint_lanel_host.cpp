@@ -333,5 +333,14 @@ int main() {
         }
         CHECK(parseNeeded("not json").empty() && parseNeeded("{}").empty() && parseNeeded("[1,2,{\"name\":\"x\"}]").empty());   // a row with no id is dropped
     }
+    // (lane HL1) after a key said "done" for an openHPSDR radio, a radio that then stops is said on that same line; anything else that took the line or the radio ends the watch
+    {
+        CHECK(lateFaultStep(true, true, "hpsdr1", "") == LateFault::Wait);
+        CHECK(lateFaultStep(true, true, "hpsdr1", "stopped sending") == LateFault::Say);
+        CHECK(lateFaultStep(false, true, "hpsdr1", "stopped sending") == LateFault::End);   // another key's answer is on the line now
+        CHECK(lateFaultStep(true, false, "hpsdr1", "stopped sending") == LateFault::End);   // a later open: that fault is not this key's
+        CHECK(lateFaultStep(true, true, "siggen", "stopped sending") == LateFault::End);    // the radio was changed
+        CHECK(lateFaultStep(true, true, "rtlsdr", "") == LateFault::End);                   // only openHPSDR protocol 1 is watched
+    }
     return testSummary("test_slint_lanel_host");
 }

@@ -736,6 +736,7 @@ int main(int argc, char** argv) {
     double menuHz = 0; int menuMarkerNear = -1;
     OutputRate outputRate;
     std::string standInSentence;   // the receiver's error line while the signal generator stands in for a radio that did not open ("" otherwise): hw-findings item 4; read a few times a second
+    std::string faultSentence;   // (lane HL1) a stopped HPSDR stream's sentence, for the status bar
     double hoverX = -1, hoverY = -1;
     std::vector<PaletteAction> paletteActions;
     std::string statusLineBand;
@@ -3572,6 +3573,8 @@ int main(int argc, char** argv) {
         if (tickNo % 8 == 1) {   // the generator standing in for a radio that did not open is shown as the window's own fault state: the FAIL lamp and the receiver chip (host_logic.cpp statusCards)
             std::string standIn, line;
             standInSentence.clear();
+            faultSentence.clear();
+            if (world.fact("fact.status.deviceFault", line) && cascade::core::plainerr::isHpsdrSentence(line)) { faultSentence = cascade::core::plainerr::plainStoppedText(line); }   // (lane HL1)
             if (world.fact("fact.source.standin", standIn) && standIn == "1" && world.fact("fact.status.sourceError", line)) { standInSentence = cascade::core::plainerr::plainSourceLine(line); }
         }
         ui->set_failed((state.flags & FOXAPI_RX_FAULTED) != 0 || !standInSentence.empty());
@@ -3861,6 +3864,7 @@ int main(int argc, char** argv) {
         x.outputMeasured = outputRate.measured(); x.outputRate = outputRate.perSecond(); x.outputMeanS = outputRate.meanSeconds();
         x.recorderValue = lists.recorderValue; x.recorderDetail = lists.recorderDetail;
         x.standInSentence = standInSentence;
+        x.faultSentence = faultSentence;
         std::vector<StatusCard> cards;
         std::string cardSig;
         // STAGE S4: with several radios the bar starts with one chip per open radio (a click selects it); today's chips follow

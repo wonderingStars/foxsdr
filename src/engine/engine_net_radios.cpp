@@ -114,6 +114,20 @@ void Engine::pollNetworkRadioSearch() {
     if (netRadioFuture_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) { return; }
     hp::SearchOutcome out = netRadioFuture_.get();
     netRadioPending_ = false;
+    // A RADIO THIS PROGRAM HAS OPEN DOES NOT ANSWER ITS OWN SEARCH (lane HL1): a streaming Hermes-Lite 2 sends the reply to its stream's address, not to the search's
+    // socket. It is still there, so its row is kept as it was.
+    for (const hp::NetworkRadio& before : netRadios_) {
+        const std::string mac = before.reply.macText();
+        if (std::any_of(out.radios.begin(), out.radios.end(), [&mac](const hp::NetworkRadio& r) { return r.reply.macText() == mac; })) { continue; }
+        for (const auto& rcv : receivers_) {
+            if (!rcv || rcv->sourceKind_ != kNetworkRadioDriverKey || rcv->device_ == nullptr || rcv->pipeline_.faulted()) { continue; }
+            const auto* h = dynamic_cast<const cascade::source::Hpsdr1Source*>(rcv->device_);
+            if (h != nullptr && h->device().reply.macText() == mac) {
+                out.radios.push_back(before);
+                break;
+            }
+        }
+    }
     if (!out.problem.empty() && out.radios.empty()) { cascade::core::diagLogf("source: the network radio search could not use a socket (%s)", out.problem.c_str()); }
     // Compare as the rows will read, so a search that finds the same radios again does not redo the list.
     const auto key = [](const std::vector<hp::NetworkRadio>& v) {

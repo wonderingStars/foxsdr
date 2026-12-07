@@ -37,6 +37,7 @@
 #include "core/minute_events.hpp"
 #include "core/noise_floor_tracker.hpp"
 #include "core/pipeline.hpp"
+#include "core/plain_error.hpp"
 #include "core/radio_events.hpp"
 #include "core/receiver_snapshot.hpp"
 #include "core/stall_context.hpp"
@@ -276,6 +277,11 @@ struct Receiver {
     std::atomic<std::uint64_t> sourceGen_{0};
     std::uint64_t deviceOpenReqGen_ = 0;
     std::string sourceError_;   // red text under the Source controls; "" = none
+    // HOW THE LAST OPEN OF A SOURCE ENDED (lane HL1; fact.radio.<n>.openSeq / openError / data): counted when an open on the worker ends, either way, and when the
+    // arguments were refused before one began, so a screen that pressed a key can wait for the answer instead of calling the command's "yes" a success.
+    std::uint64_t openSeq_ = 0;
+    std::string openError_;              // why it did not open; "" = it did
+    std::uint64_t openedSamples_ = 0;    // the pipeline's count of samples read when the source was installed: more since then = the radio is sending
     // THE RADIO THE PANEL DRIVES, whatever kind it is. Non-owning view of the
     // DeviceSource installed in the pipeline (the pipeline owns it via
     // setSource); null whenever the active source is the generator or a file,
@@ -359,6 +365,15 @@ struct Receiver {
     // "siggen"|"file"|"soapy"|"rtlsdr"|"hackrf"|"airspy"|"airspyhf"|
     // "sdrplay"|"mirisdr"|"rx888"|"pluto"|"soundcard"
     std::string sourceKind_ = "siggen";
+    // THE WHOLE SENTENCE of a stream that has stopped, "" while it has not (lane HL1). An HPSDR radio's sentence is written for the person, so the pipeline's own
+    // "source thread: " is taken off it.
+    std::string faultSentence() const { return pipeline_.faulted() ? withoutThreadWords(pipeline_.faultMessage()) : std::string(); }
+    std::string withoutThreadWords(std::string s) const {
+        static const std::string kFrom = "source thread: ";
+        // by what the sentence IS, not by what is selected now: the fault outlives a change of source until the receiver is started again
+        if (s.rfind(kFrom, 0) == 0 && cascade::core::plainerr::isHpsdrSentence(s.substr(kFrom.size()))) { s.erase(0, kFrom.size()); }
+        return s;
+    }
     // THE SAVED RADIO A RESTORE COULD NOT OPEN, held so the exit save can
     // write it back instead of the generator that stood in for it. Set only
     // by the startup restore's failure path and cleared the moment the user

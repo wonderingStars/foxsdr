@@ -718,4 +718,9 @@ void neededRows(const NeededRow& r, const std::string& draftPath, std::vector<Ro
     }
 }
 
+LateFault lateFaultStep(bool lineStillDone, bool sameOpen, const std::string& source, const std::string& fault) {
+    if (!lineStillDone || !sameOpen || source != "hpsdr1") { return LateFault::End; }
+    return fault.empty() ? LateFault::Wait : LateFault::Say;
+}
+
 }  // namespace foxsdr::slintlanel

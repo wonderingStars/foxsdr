@@ -492,13 +492,15 @@ std::vector<StatusCardModel> statusCards(const FoxReceiverState& s, const HostEx
         const std::string ppm = x.havePpm ? "PPM " + locNum(x.ppm, 1, "%.1f") : std::string();
         c.detail = joinDot({s.deviceName, ant, gain, ppm, fmtRate(s.sampleRateHz)});
         if (!faulted && running && !x.standInSentence.empty()) { c.detail = x.standInSentence; }   // the one line beside the chip says why (which radio did not open, and that the generator runs)
+        if (faulted && !x.faultSentence.empty()) { c.detail = x.faultSentence; }
         c.lines = {s.deviceName};
         if (!x.antenna.empty()) { c.lines.push_back(cascade::core::formatText(cascade::i18n::tr("ANTENNA %s"), x.antenna.c_str())); }
         // x.gainText is compared with the English "AUTO" (and main.cpp compares gainText() with "N/A"): those two words stay English upstream
         if (!x.gainText.empty()) { c.lines.push_back(x.gainText == "AUTO" ? std::string(cascade::i18n::tr("GAIN AUTO")) : cascade::core::formatText(cascade::i18n::tr("GAIN %s"), x.gainText.c_str())); }
         if (x.havePpm) { c.lines.push_back(ppm); }
         c.lines.push_back(fmtRate(s.sampleRateHz));
-        if (faulted && s.faultMessage[0] != '\0') { c.lines.push_back(s.faultMessage); }
+        if (faulted && !x.faultSentence.empty()) { c.lines.push_back(x.faultSentence); }
+        else if (faulted && s.faultMessage[0] != '\0') { c.lines.push_back(s.faultMessage); }
         if (!faulted && !x.standInSentence.empty()) { c.lines.push_back(x.standInSentence); }   // the engine's own sentence: which radio, why, and that the generator is running
         cards.push_back(c);
     }

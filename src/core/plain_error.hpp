@@ -41,6 +41,11 @@ std::string plainSourceLine(const std::string& line);
 // The reason on the "Device stopped" card (fact.status.deviceFault), the same rule: "<what to do> (Details: <reason>)", or the reason unchanged.
 std::string plainStoppedText(const std::string& reason);
 
+// True when `text` is one of the HPSDR sentences (core/hpsdr_words.hpp), which are written for the person and shown whole (lane HL1).
+bool isHpsdrSentence(const std::string& text);
+// True when `line` is the "<radio> did not open: ..." sentence of an HPSDR radio, the generator running in its place.
+bool isHpsdrStandIn(const std::string& line);
+
 }  // namespace cascade::core::plainerr
 
 #endif  // CASCADE_CORE_PLAIN_ERROR_HPP

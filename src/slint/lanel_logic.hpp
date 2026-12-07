@@ -84,6 +84,10 @@ std::pair<std::string, std::string> plainFactLine(const std::string& key, const 
 // The word of an engine status for a refusal line: "Refused", "Nothing changed", "Not found", ... plus the engine's own sentence when there is one.
 std::string refusalText(int status, const std::string& engineMessage);
 bool statusIsRefusal(int status);   // not OK and not NO_CHANGE
+// After a radio-opening key said "done" for an openHPSDR radio, what a later look does: keep watching, stop watching (the line or the radio is someone else's now),
+// or say on that line that the radio stopped (lane HL1).
+enum class LateFault { Wait, End, Say };
+LateFault lateFaultStep(bool lineStillDone, bool sameOpen, const std::string& source, const std::string& fault);
 
 // ============================================================ needed libraries (section C) ============================================================
 struct NeededRow {

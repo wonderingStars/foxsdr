@@ -2160,6 +2160,8 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
     // cancelled open that forgot it let the exit save write the generator over a radio that worked.
     if (r.cancelled && !r.dev) {
         cascade::core::diagLogf("source: the open of the rtl_tcp server was cancelled");
+        rx().openError_ = cascade::core::hpsdrwords::kCancelled;
+        ++rx().openSeq_;
         if (rx().device_ == nullptr && rx().sourceKind_ == "siggen") {
             if (!rx().restoreKeep_.valid()) {
                 rx().restoreKeep_ = cascade::gui::rememberAfterFailedSwitch(rx().restoreKeep_, r.closedRadio);
@@ -2301,7 +2303,7 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
             if (!r.recovery) {
                 // Which radio, why, and where the receiver is now - on the
                 // screen, under the combo, where the reason already went.
-                const std::string wanted = rx().deviceBusyLabel_.empty() ? model : rx().deviceBusyLabel_;
+                const std::string wanted = cascade::gui::notOpenedName(r.kind, rx().deviceBusyLabel_.empty() ? model : rx().deviceBusyLabel_);
                 rx().sourceError_ = cascade::gui::radioNotOpenedSentence(wanted, why);
             }
             cascade::core::diagWarnf(
@@ -2319,6 +2321,8 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
             sourceSel_ != kSoundCardRow) {
             sourceSel_ = rx().restoreKeep_.valid() ? -1 : 0;
         }
+        rx().openError_ = why;
+        ++rx().openSeq_;
         return;
     }
     // THE SAVED RADIO IS OPEN AFTER ALL: the restore's "did not open" sentence is no longer true (an added radio's refusal says the same).
@@ -2402,6 +2406,11 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
     ++rx().sourceGen_;  // this install is itself a source change
     installSource(std::move(r.dev));
     rx().sourceKind_ = r.kind;
+    // "Choose the radio again", which is what an HPSDR fault's sentence says, has to be enough: a faulted receiver is started on the radio just opened.
+    if (r.kind == "hpsdr1" && rx().pipeline_.faulted()) { startReceiver(); }
+    rx().openedSamples_ = rx().pipeline_.sourceSamplesRead();
+    rx().openError_.clear();
+    ++rx().openSeq_;
     adoptKiwiRadio();   // (a KiwiSDR receiver: RAW demodulator, the mode becomes the receiver's, offset 0)
     // A RADIO OPENED - the denominator of the failures above - and the watch for
     // its samples to arrive (0.99.64, core/health_events.hpp).
@@ -8462,7 +8471,7 @@ double Engine::publishReceiverState() {
     fillPublishedState(ps, faultMessage, rds);
     // The fault sentence the list block carries whole (API 0.3 8.10): the one the state's faultMessage cut. Assigned
     // into a string that keeps its room, so a settled pass allocates nothing.
-    rx().apiFaultText_ = testFault_.empty() ? faultMessage : testFault_;
+    rx().apiFaultText_ = testFault_.empty() ? rx().withoutThreadWords(faultMessage) : testFault_;
     // The engine API's lists, handed over BEFORE the state whose listSeq
     // says they changed.
     part.next("the lists");
@@ -12305,7 +12314,7 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
             if (!waitMayCure) { armSavedRadioArrival(failedReason); }
             // Which radio, why, and where the receiver is - the driver's own
             // reason is kept verbatim inside the sentence (0.99.36).
-            rx().sourceError_ = cascade::gui::radioNotOpenedSentence(label, rx().sourceError_);
+            rx().sourceError_ = cascade::gui::radioNotOpenedSentence(cascade::gui::notOpenedName(kind, label), rx().sourceError_);
             // NOTHING IS TICKED IN THE DROPDOWN. -1 is the same "the live
             // source is not one of these rows" the Refresh path uses; the
             // preview names the saved radio instead, so the generator is
@@ -13305,7 +13314,7 @@ void Engine::publishStatusText() {
     t.addAllSummary = addAllSummary_;
     t.addAllFailed = addAllFailed_;
     // 8.10: the fault sentence whole (the pipeline's only while it is faulted - a healthy pass takes no lock).
-    t.deviceFault = !testFault_.empty() ? testFault_ : (rx().pipeline_.faulted() ? rx().pipeline_.faultMessage() : std::string());
+    t.deviceFault = !testFault_.empty() ? testFault_ : rx().faultSentence();
     std::lock_guard<std::mutex> lk(statusTextMutex_);
     statusText_ = std::move(t);
 }

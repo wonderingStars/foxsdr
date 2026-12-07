@@ -9,7 +9,9 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "core/hpsdr_words.hpp"
 #include "core/radio_events.hpp"
+#include "core/utf8_text.hpp"
 
 namespace cascade::source {
 namespace rre = ::cascade::core::radioreport;
@@ -24,6 +26,10 @@ constexpr int kRefreshMs = 100;
 constexpr double kHl2MaxHz = 38400000.0;  // the Hermes-Lite 2 wiki: ADC 76.8 MHz, "0 Hz to 38.4 MHz (76.8/2)"
 constexpr int kHl2DefaultLnaDb = 20;      // the Hermes-compatible default of +20 dB, so a fresh start behaves like one
 constexpr double kRedPitayaMaxHz = 61440000.0;  // Pavel Demin's Red Pitaya page: "from 0 Hz to 61.44 MHz"
+// Where a radio just opened sits until it is tuned (the 40 m amateur band, inside every profile's range). It was 0 Hz: a Hermes-Lite 2 opened from a receiver on
+// 100 MHz refuses that frequency, and was left receiving nothing.
+constexpr double kOpenedHz = 7100000.0;
+namespace words = ::cascade::core::hpsdrwords;
 
 }  // namespace
 
@@ -50,6 +56,8 @@ struct Hpsdr1Source::Rx {
     hl2::Telemetry latest;  // merged over addresses 0, 1 and 2 (Hermes-Lite 2 profile)
     int silentTicks = 0;
     int silentLimit = 10;
+    std::atomic<bool> gotData{false};   // I/Q has arrived since the last Start: which of the two silences this one is
+    std::string what, ip;               // "Hermes Lite 2", "192.168.1.20": set before the reader starts, for the sentence
     std::chrono::steady_clock::time_point nextRefresh{};
     std::vector<std::uint8_t> buf = std::vector<std::uint8_t>(4096);
     std::vector<std::vector<std::complex<float>>> perRx;
@@ -87,7 +95,8 @@ struct Hpsdr1Source::Rx {
                 if (!link.streaming.load(std::memory_order_relaxed)) {
                     silentTicks = 0;
                 } else if (++silentTicks >= silentLimit) {
-                    link.fault("the HPSDR radio stopped sending", "no data arrived");
+                    const int seconds = (silentLimit * kPollMs + 999) / 1000;
+                    link.faultSaying("the HPSDR radio stopped sending", cascade::core::formatText(gotData.load() ? words::kStopped : words::kNoData, what.c_str(), ip.c_str(), seconds));
                     return false;
                 } else if (std::chrono::steady_clock::now() >= nextRefresh) {
                     nextRefresh = std::chrono::steady_clock::now() + std::chrono::milliseconds(kRefreshMs);
@@ -146,7 +155,10 @@ struct Hpsdr1Source::Rx {
                     }
                 }
             }
-            if (!perRx.empty() && !perRx[0].empty()) { link.pushSamples(perRx[0].data(), perRx[0].size()); }
+            if (!perRx.empty() && !perRx[0].empty()) {
+                gotData.store(true, std::memory_order_relaxed);
+                link.pushSamples(perRx[0].data(), perRx[0].size());
+            }
         }
         return true;
     }
@@ -165,7 +177,7 @@ const HpsdrDevice* chooseDiscovered(const std::vector<HpsdrDevice>& found, bool 
     }
     if (chosen == nullptr) {
         if (searching && found.empty()) {
-            why = "no HPSDR radio answered on this network. Check that the radio is switched on and on the same network, and that no other program (Thetis, for example) is using it; or type its address";
+            why = words::kNoAnswerSearch;
         } else {
             why = found.empty() ? "no HPSDR radio answered the discovery request"
                                 : "no HPSDR radio with that MAC address answered (" + std::to_string(found.size()) + " other(s) did)";
@@ -176,7 +188,7 @@ const HpsdrDevice* chooseDiscovered(const std::vector<HpsdrDevice>& found, bool 
         // More than one answered and nothing says which: list them (board and address) and let the user type the address of the one wanted.
         std::string list;
         for (const HpsdrDevice& d : found) { list += (list.empty() ? "" : "; ") + std::string(hp::boardName(d.reply.boardId)) + " at " + d.ip; }
-        why = std::to_string(found.size()) + " HPSDR radios answered: " + list + ". Type the address of the one you want";
+        why = cascade::core::formatText(words::kSeveral, static_cast<int>(found.size()), list.c_str());
         return nullptr;
     }
     return chosen;
@@ -226,6 +238,18 @@ bool Hpsdr1Source::open(const std::string& args) {
     std::string wantMac = argValue(args, "mac");
     for (char& c : wantMac) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
 
+    // TAKE-OVER, only when typed (takeover=1). A radio another program holds can only be had by stopping its stream - a Hermes-Lite 2 takes a Stop from anybody and,
+    // while it runs, does not even answer us - so with an address typed the Stop goes first.
+    const bool takeover = argValue(args, "takeover") == "1";
+    const auto sendStopTo = [](const std::string& to, std::uint16_t toPort) {
+        std::string why;
+        std::unique_ptr<UdpTransport> t = UdpTransport::bindLocal("0.0.0.0", 0, std::chrono::milliseconds(kPollMs), why);
+        if (!t || !t->connectTo(to, toPort)) { return; }
+        const std::vector<std::uint8_t> stopCmd = hp::buildStartStop(hp::kStopAll);
+        t->sendAll(stopCmd.data(), stopCmd.size());
+    };
+    if (takeover && !addr.empty()) { sendStopTo(host, port); }
+
     // No address typed: the search is ONE broadcast on this PC's own network (a 63-byte request, nothing leaves the network), asked for by the user's own
     // press, and bounded by the discovery window; this runs on the device-open worker, never on the screen or control thread.
     const bool searching = addr.empty();
@@ -250,8 +274,20 @@ bool Hpsdr1Source::open(const std::string& args) {
     }
     if (!searched && !discoverHpsdr(host, port, std::chrono::milliseconds(timeoutMs_), found, err)) { setError(err); return false; }
     const HpsdrDevice* chosen = chooseDiscovered(found, searching, wantMac, err);
-    if (chosen == nullptr) { setError(err); return false; }
+    if (chosen == nullptr) {
+        if (!searching && found.empty()) { err = cascade::core::formatText(words::kNoAnswerAt, host.c_str()); }
+        setError(err);
+        return false;
+    }
     dev_ = *chosen;
+    // THE RADIO SAYS IT IS SENDING TO SOMEBODY: not ours to interrupt unless the person typed takeover=1.
+    if (dev_.reply.sending) {
+        if (!takeover) {
+            setError(cascade::core::formatText(words::kInUse, hp::radioFamilyName(dev_.reply).c_str(), dev_.ip.c_str()));
+            return false;
+        }
+        sendStopTo(dev_.ip, dev_.port);
+    }
     hl2Info_ = hl2::Info{};
     if (!profileTyped && dev_.reply.boardId == hl2::kBoardId && hl2::parseDiscovery(dev_.reply.raw.data(), dev_.reply.rawSize).valid) {
         profile_ = Hpsdr1Profile::HermesLite2;   // Board_ID 0x06 is the Hermes-Lite 2 (its project's protocol page, "Protocol"): the HL2 profile follows from the radio's own reply
@@ -260,9 +296,7 @@ bool Hpsdr1Source::open(const std::string& args) {
     if (profile_ == Hpsdr1Profile::HermesLite2) {
         hl2Info_ = hl2::parseDiscovery(dev_.reply.raw.data(), dev_.reply.rawSize);
         if (!hl2Info_.valid) {
-            setError(dev_.reply.boardId == hl2::kBoardId
-                         ? "this Hermes-Lite 2 sent a discovery reply too short to carry its extension (60 bytes expected)"
-                         : "the radio that answered is not a Hermes-Lite 2 (it says board " + std::string(hp::boardName(dev_.reply.boardId)) + ")");
+            setError(dev_.reply.boardId == hl2::kBoardId ? std::string(words::kTooShort) : cascade::core::formatText(words::kNotHl2, hp::radioFamilyName(dev_.reply).c_str()));
             return false;
         }
     }
@@ -282,8 +316,11 @@ bool Hpsdr1Source::open(const std::string& args) {
         rx->hl2.store(true);
     }
     rx->silentLimit = std::max(3, timeoutMs_ / kPollMs);
+    rx->what = hp::radioFamilyName(dev_.reply);
+    rx->ip = dev_.ip;
+    rx->cmd.rxHz[0] = static_cast<std::uint32_t>(kOpenedHz);
     rx_ = rx;
-    freqHz_ = 0.0;
+    freqHz_ = kOpenedHz;
     if (!beginReader([rx](NetLink& l) { return rx->pump(l); }, [rx]() { rx->udp->shutdown(); }, rx)) {
         rx_.reset();
         udp_.reset();
@@ -294,11 +331,15 @@ bool Hpsdr1Source::open(const std::string& args) {
     return true;
 }
 
+// A Hermes-Lite 2 that has gone silent on us is sent no Stop: it takes a Stop from anyone, so if another program stopped it and started it again, ours would end THEIR
+// stream. If the stream is still ours (a firewall dropping it), the radio's own watchdog ends it once our packets cease - unless the watchdog was switched off.
+bool Hpsdr1Source::leaveItRunning() const { return faulted() && profile_ == Hpsdr1Profile::HermesLite2 && !hl2WatchdogOff_; }
+
 void Hpsdr1Source::closeDevice() {
     std::lock_guard<std::mutex> lk(mutex_);
     if (!rx_ && !isOpen()) { endReader(); return; }
     const std::string keep = lastError();
-    if (udp_ && active_) {
+    if (udp_ && active_ && !leaveItRunning()) {
         const std::vector<std::uint8_t> stopCmd =
             hp::buildStartStop(profile_ == Hpsdr1Profile::HermesLite2 ? hl2::stopCommand(hl2WatchdogOff_) : hp::kStopAll);
         udp_->sendAll(stopCmd.data(), stopCmd.size());  // best effort
@@ -321,6 +362,7 @@ bool Hpsdr1Source::start() {
     {
         std::lock_guard<std::mutex> tl(rx_->trackMutex);
         rx_->tracker.reset();
+        rx_->gotData.store(false);
         rx_->armed = false;
         rx_->armDeadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(150);
     }
@@ -348,7 +390,7 @@ bool Hpsdr1Source::start() {
 void Hpsdr1Source::stop() {
     std::lock_guard<std::mutex> lk(mutex_);
     stopKeeping();
-    if (active_ && udp_) {
+    if (active_ && udp_ && !leaveItRunning()) {
         const std::vector<std::uint8_t> cmd =
             hp::buildStartStop(profile_ == Hpsdr1Profile::HermesLite2 ? hl2::stopCommand(hl2WatchdogOff_) : hp::kStopAll);
         udp_->sendAll(cmd.data(), cmd.size());
