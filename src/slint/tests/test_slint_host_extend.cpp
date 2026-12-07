@@ -255,6 +255,8 @@ void everySentenceIsADrawers() {
     // THE SENTENCES OF THE COMPANION APPLICATIONS SHELF (companions-shelf lane, 2026-11-16) have no Legacy drawer: the shelf exists only in the new window, so there is no
     // old sentence to mirror. They are listed here, whole, so the rule still holds for every other sentence (a new sentence outside this list still fails the test).
     static const char* const kNewInTheNewWindow[] = {
+        "%zu plugin update available", "%zu plugin updates available",
+        "Counted from the plugin list saved on this computer on %s. Opens the plugin store.",
         "COMPANION APPLICATION", "COMPANION APPLICATIONS", "WHAT IT DECODES", "UPSTREAM PROJECT", "PROGRAM LICENCE", "WHY IT IS A SEPARATE PROGRAM", "IDENTIFIERS", "SOURCE CODE", "PROGRAM",
         "INCLUDED IN THIS COPY", "DOWNLOADS WHEN FITTED", "PROGRAM INSTALLED", "PROGRAM CHANGED", "NOT AVAILABLE",
         "Separate open-source programs that FoxSDR starts and shows the output of. Each one is under its own licence, not FoxSDR's. Open an entry to read why it is a separate program, where its source is and what it cannot hide.",
@@ -1600,6 +1602,24 @@ void updatesLabelFromStart() {
     CHECK(readStore(t, open).updates_label == "UPDATES (1)");                      // the open page's own list (one update planned) wins over the fact
 }
 
+// THE STATUS BAR'S NOTE (lane G): from the two published facts; none without the fact, with 0 or a non-number, or once the store page has been opened in this run.
+void updatesNoteFromFacts() {
+    StubTable t = storeTable();
+    CHECK(readUpdatesNote(t, false).text.empty());                                       // no fact
+    t.facts["fact.store.updatesAvailable"] = "0";
+    CHECK(readUpdatesNote(t, false).text.empty());                                       // nothing waiting
+    t.facts["fact.store.updatesAvailable"] = "many";
+    CHECK(readUpdatesNote(t, false).text.empty());                                       // not a number
+    t.facts["fact.store.updatesAvailable"] = "1";
+    t.facts["fact.store.updatesAsOf"] = "1762167600";
+    UpdatesNote one = readUpdatesNote(t, false);
+    CHECK(one.text == "1 plugin update available");                                      // the singular form
+    CHECK(one.tip.find("2025-11-03") != std::string::npos && one.tip.find("Opens the plugin store") != std::string::npos);
+    t.facts["fact.store.updatesAvailable"] = "3";
+    CHECK(readUpdatesNote(t, false).text == "3 plugin updates available");               // the plural form
+    CHECK(readUpdatesNote(t, true).text.empty());                                        // the store has been opened: its own count takes over
+}
+
 void notReadWhileClosed() {
     StubTable t = storeTable();
     ReadOptions o;
@@ -1871,6 +1891,7 @@ int main() {
     consentEdges();
     notReadWhileClosed();
     updatesLabelFromStart();
+    updatesNoteFromFacts();
     readsAreStable();
     return testSummary("test_slint_host_extend");
 }

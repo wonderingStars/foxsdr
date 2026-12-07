@@ -239,6 +239,8 @@ export component MainWindow inherits Window {
     in-out property <bool> bias-question-open;      // "Turn on the bias tee?" sheet
     in property <string> bias-question-text;
     in property <string> muted-by;                   // "" = no banner
+    in property <string> updates-note;                // "" = no note: "N plugin updates available", counted at start from the plugin list already on disk (lane G)
+    in property <string> updates-note-tip;           // its key's tip: the date of that list, and what the key does
     in property <string> retuned-for;                // "" = no line: what the radio was last retuned for by itself (fact.retune.what, lane E18)
     // THE RUNNING PLUGINS (lane E18; ui/running_strip.slint): on every page while a plugin that can be started is fitted; the sheet is the same list, one a row
     in property <bool> running-strip-shown;
@@ -418,6 +420,7 @@ export component MainWindow inherits Window {
     callback bias-tee-clicked;                       // on -> off at once; off -> on opens the question
     callback bias-tee-confirmed;
     callback stop-muting-plugin;
+    callback open-updates-store;                     // the updates note's key: the same thing the DECODE row's store key does
     callback retune-go-back;                         // FOXAPP_OP_RETUNE_UNDO
     callback running-stop(string);                   // the module file: stop it
     callback running-forget(string);                 // the module file: do not start it again next time (its run state goes back to AUTO)
@@ -1042,6 +1045,7 @@ export component MainWindow inherits Window {
                             if root.retuned-for != "" : StatusNote { text: @tr("Retuned for {}", root.retuned-for); key-label: @tr("Go back"); tone: CardTone.neutral;
                                 key-tooltip: @tr("Puts back the frequency, the mode and the passband from before");
                                 key-clicked => { root.retune-go-back(); } }
+                            if root.updates-note != "" : StatusNote { text: root.updates-note; key-label: @tr("Open"); key-tooltip: root.updates-note-tip; tone: CardTone.neutral; key-clicked => { root.open-updates-store(); } }
                         }
                     }
                     Rectangle { min-width: status-keys.preferred-width; preferred-width: status-keys.preferred-width; max-width: status-keys.preferred-width;

@@ -170,21 +170,25 @@ int runStatusNoteChecks() {
     auto ui = MainWindow::create();
     dress(ui);
     ui->set_pages(modelOf(std::vector<PageTab>{makeMapPage()}));
-    int stops = 0, backs = 0, zoomOut = 0;
+    int stops = 0, backs = 0, zoomOut = 0, opens = 0;
     ui->on_stop_muting_plugin([&] { ++stops; });
     ui->on_retune_go_back([&] { ++backs; });
+    ui->on_open_updates_store([&] { ++opens; });
     ui->global<KitEvents>().on_page_map_zoom_key([&](int, int d) { if (d < 0) { ++zoomOut; } });
     const char* picDir = std::getenv("FOXSDR_D1_PICTURES");
 
-    struct State { const char* name; std::string muted; std::string retuned; };
+    struct State { const char* name; std::string muted; std::string retuned; std::string updates = ""; };
     const std::vector<State> states = {
         {"muted", "APRS decoder", ""},
         {"retuned", "", "Page Probe C"},
         {"both", "APRS decoder", "Page Probe C"},
         {"long", kLongMuted, ""},
         {"long-both", kLongMuted, "Page Probe C"},
+        {"updates", "", "", "3 plugin updates available"},   // lane G: the third note
+        {"all-three", "APRS decoder", "Page Probe C", "3 plugin updates available"},
+        {"long-all-three", kLongMuted, "Page Probe C", "3 plugin updates available"},
     };
-    const auto setState = [&](const State* s) { ui->set_muted_by(ss(s ? s->muted : "")); ui->set_retuned_for(ss(s ? s->retuned : "")); };
+    const auto setState = [&](const State* s) { ui->set_muted_by(ss(s ? s->muted : "")); ui->set_retuned_for(ss(s ? s->retuned : "")); ui->set_updates_note(ss(s ? s->updates : "")); ui->set_updates_note_tip(ss(s && !s->updates.empty() ? "Counted from the plugin list saved on this computer on 2026-12-05. Opens the plugin store." : "")); };
 
     struct Size { std::uint32_t w, h; };
     const Size sizes[] = {{1024, 640}, {1280, 720}, {1920, 1080}};
@@ -223,7 +227,7 @@ int runStatusNoteChecks() {
                 const Frame f = renderAt();
                 int dy = -1, dx = -1;
                 CHECKV(sameAbove(base, f, H - 28, &dy, &dx), "%ux%u %s with '%s': the page above the status bar changed (first difference at x %d y %d)", sz.w, sz.h, pg.name, st.name, dx, dy);
-                if (picDir && (std::string(st.name) == "both" || std::string(st.name) == "long-both")) { f.savePng(std::string(picDir) + "/" + std::to_string(sz.w) + "-" + pg.name + "-" + st.name + ".png"); }
+                if (picDir && (std::string(st.name) == "both" || std::string(st.name) == "long-both" || std::string(st.name) == "all-three")) { f.savePng(std::string(picDir) + "/" + std::to_string(sz.w) + "-" + pg.name + "-" + st.name + ".png"); }
             }
         }
 
@@ -239,11 +243,13 @@ int runStatusNoteChecks() {
         for (const State& st : states) {
             setState(&st);
             renderAt();
-            const bool hasMuted = !st.muted.empty(), hasRetuned = !st.retuned.empty();
+            const bool hasMuted = !st.muted.empty(), hasRetuned = !st.retuned.empty(), hasUpdates = !st.updates.empty();
             const auto stop = keyBox(ui, "Stop plugin");
             const auto back = keyBox(ui, "Go back");
+            const auto openKey = keyBox(ui, "Open");
             CHECKV(hasMuted == stop.has_value(), "%ux%u '%s': Stop plugin key present=%d wanted %d", sz.w, sz.h, st.name, stop ? 1 : 0, hasMuted ? 1 : 0);
             CHECKV(hasRetuned == back.has_value(), "%ux%u '%s': Go back key present=%d wanted %d", sz.w, sz.h, st.name, back ? 1 : 0, hasRetuned ? 1 : 0);
+            CHECKV(hasUpdates == openKey.has_value(), "%ux%u '%s': the updates note's Open key present=%d wanted %d", sz.w, sz.h, st.name, openKey ? 1 : 0, hasUpdates ? 1 : 0);
             const auto inBar = [&](const char* what, const std::optional<Box>& b) {
                 if (!b) { return; }
                 CHECKV(b->x0 >= 0.f && b->x1 <= static_cast<float>(W) + 0.01f && b->y0 >= static_cast<float>(H - 28) - 0.01f && b->y1 <= static_cast<float>(H) + 0.01f && b->w() >= 20.f,
@@ -251,6 +257,7 @@ int runStatusNoteChecks() {
             };
             inBar("Stop plugin", stop);
             inBar("Go back", back);
+            inBar("Open", openKey);
             const auto req = keyBox(ui, "Request a feature");
             const auto rep = keyBox(ui, "Report a bug / dislike");
             const auto clk = keyBox(ui, "Clock");
@@ -259,18 +266,22 @@ int runStatusNoteChecks() {
                 CHECKV(std::fabs(rep->x0 - repBase->x0) < 0.5f && std::fabs(rep->x1 - repBase->x1) < 0.5f && std::fabs(clk->x0 - clockBase->x0) < 0.5f && std::fabs(req->x0 - reqBase->x0) < 0.5f,
                        "%ux%u '%s': the bar's own keys moved (Report x %.0f was %.0f, clock x %.0f was %.0f)", sz.w, sz.h, st.name, rep->x0, repBase->x0, clk->x0, clockBase->x0);
                 CHECKV(rep->x1 <= static_cast<float>(W) + 0.01f && clk->x1 <= static_cast<float>(W) + 0.01f, "%ux%u '%s': the Report key or the clock runs off the window (%.0f, %.0f)", sz.w, sz.h, st.name, rep->x1, clk->x1);
-                for (const auto* n : {&stop, &back}) {
+                for (const auto* n : {&stop, &back, &openKey}) {
                     if (!*n) { continue; }
                     CHECKV(!(*n)->hits(*req) && !(*n)->hits(*rep) && !(*n)->hits(*clk), "%ux%u '%s': a note key lies on one of the bar's own keys", sz.w, sz.h, st.name);
                 }
                 if (stop && back) { CHECKV(!stop->hits(*back), "%ux%u '%s': the two note keys lie on each other", sz.w, sz.h, st.name); }
+                if (openKey && stop) { CHECKV(!openKey->hits(*stop), "%ux%u '%s': the updates key lies on the Stop plugin key", sz.w, sz.h, st.name); }
+                if (openKey && back) { CHECKV(!openKey->hits(*back), "%ux%u '%s': the updates key lies on the Go back key", sz.w, sz.h, st.name); }
             }
             // clickable: a real click at the centre of each key reaches its callback, once
             if (stop) { stops = 0; click(ui->window(), stop->cx(), stop->cy()); CHECKV(stops == 1, "%ux%u '%s': a click on Stop plugin gave %d calls", sz.w, sz.h, st.name, stops); }
+            if (openKey) { opens = 0; click(ui->window(), openKey->cx(), openKey->cy()); CHECKV(opens == 1, "%ux%u '%s': a click on Open (the updates note) gave %d calls", sz.w, sz.h, st.name, opens); }
             if (back) { backs = 0; click(ui->window(), back->cx(), back->cy()); CHECKV(backs == 1, "%ux%u '%s': a click on Go back gave %d calls", sz.w, sz.h, st.name, backs); }
             // the sentences are named for the accessibility tree whole, whatever the room
             if (hasMuted) { CHECKV(textBox(ui, mutedSentence(st.muted)).has_value(), "%ux%u '%s': the muted sentence is not in the accessibility tree", sz.w, sz.h, st.name); }
             if (hasRetuned) { CHECKV(textBox(ui, retunedSentence(st.retuned)).has_value(), "%ux%u '%s': the retuned sentence is not in the accessibility tree", sz.w, sz.h, st.name); }
+            if (hasUpdates) { CHECKV(textBox(ui, st.updates).has_value(), "%ux%u '%s': the updates sentence is not in the accessibility tree", sz.w, sz.h, st.name); }
             // (d) the long sentence is cut short where the room is short
             if (st.muted == kLongMuted) {
                 const auto t = textBox(ui, mutedSentence(st.muted));
@@ -286,7 +297,7 @@ int runStatusNoteChecks() {
         // ---- (a) the map's zoom-out key is hit by a click at its own place with a muting plugin on ----
         ui->set_bank_index(0);
         ui->set_view_index(3);
-        for (const State* st : {static_cast<const State*>(nullptr), &states[0], &states[2], &states[4]}) {
+        for (const State* st : {static_cast<const State*>(nullptr), &states[0], &states[2], &states[4], &states[5], &states[6], &states[7]}) {
             setState(st);
             renderAt();
             const auto z = keyBox(ui, "Zoom out");

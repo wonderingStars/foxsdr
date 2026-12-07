@@ -2224,4 +2224,18 @@ Effect applyStorePicturesTop(const StoreModel& m) {
     return {};
 }
 
+UpdatesNote readUpdatesNote(TableReader& t, bool storeOpened) {
+    UpdatesNote n;
+    if (storeOpened) { return n; }
+    const std::string raw = factOf(t, "fact.store.updatesAvailable");
+    if (raw.empty() || raw.find_first_not_of("0123456789") != std::string::npos) { return n; }
+    const std::size_t count = static_cast<std::size_t>(std::strtoull(raw.c_str(), nullptr, 10));
+    if (count == 0) { return n; }
+    // ONE FORM FOR ONE AND ONE FOR MANY, two catalogue strings, the way the tree counts everything else (the store's "%zu plugin in the catalogue" / "%zu plugins ...")
+    n.text = cc::formatText(count == 1 ? tr("%zu plugin update available") : tr("%zu plugin updates available"), count);
+    const std::int64_t asOf = std::strtoll(factOf(t, "fact.store.updatesAsOf").c_str(), nullptr, 10);
+    n.tip = cc::formatText(tr("Counted from the plugin list saved on this computer on %s. Opens the plugin store."), dateText(asOf).c_str());
+    return n;
+}
+
 }  // namespace foxsdr::slintextend
