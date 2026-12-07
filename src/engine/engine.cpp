@@ -4348,7 +4348,7 @@ void Engine::rescanPlugins() {
     std::string invError;
     // A corrupt or absent manifest is an ordinary state and its own kind of
     // fail-open: nothing is recorded, so nothing is retired.
-    (void)cascade::core::PluginRepo::loadInventory(pluginDir_, pluginInventory_, invError);
+    (void)cascade::core::PluginRepo::loadInventory(pluginDir_, pluginInventory_, invError, &inventoryHashes_);
     // WHAT RECONCILIATION FOUND, one line each - above all a file whose bytes
     // are not the ones sha256-verified at install, which is a manual overwrite
     // or something worse. The fitted modules plate says it too
@@ -4795,7 +4795,11 @@ void Engine::startAddAll(bool noticesAcknowledged, const std::string& acknowledg
 }
 
 void Engine::pumpAddAll() {
-    if (!addAllRun_.active) { return; }
+    if (!addAllRun_.active) {
+        // A run that is gone with a rescan still owed (cleared from outside, a test's reset): the files it wrote are loaded now, once.
+        if (rescanAfterAddAll_) { rescanAfterRun(); }
+        return;
+    }
     // A transfer is in flight, or a catalogue fetch is: wait. Nothing here
     // cancels anything - CANCEL is the user's key and it stops the transfer,
     // which this queue then records as a failure and carries on past.
@@ -4873,7 +4877,9 @@ void Engine::pumpAddAll() {
         if (installPending_) { return; }
     }
 
-    // --- the queue is empty: say what happened ------------------------------
+    // --- the queue is empty: ONE rescan for everything the run wrote, then say what happened ---------------
+    rescanAfterRun();
+
     //
     // TWICE, FROM THE SAME FACTS: in English for the log, and in the language
     // in force for the panel. The count is one format string, and each

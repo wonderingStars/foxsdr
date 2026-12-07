@@ -849,7 +849,19 @@ void Engine::pollPluginAsync() {
         //
         // Run on the ONE failure that still changed the disk too: applyUpdate reports false with installedPath set when the new file installed
         // but the manifest could not be written.
-        if (r.ok || !r.installedPath.empty()) { rescanPlugins(); }
+        //
+        // INSIDE AN ADD ALL / UPDATE ALL RUN THE RESCAN WAITS FOR THE END OF THE RUN (0.99.118): every rescan unloads every module, reads every installed file
+        // again and loads every module again, on this thread, so a run of seventy installs was seventy of them - minutes of load in the field reports of 5 and 6
+        // December. Nothing in the queue needs the previous install loaded (it plans by id, from the records, and an id appears once); pumpAddAll does the one
+        // rescan when the queue ends. A single press, not a run, rescans at once as before.
+        const bool fitted = r.ok || !r.installedPath.empty();
+        if (fitted) {
+            if (addAllRun_.active) {
+                rescanAfterAddAll_ = true;
+            } else {
+                rescanPlugins();
+            }
+        }
         // A DOWNLOAD THAT ANSWERED 404, OR WHOSE CHECKSUM DID NOT MATCH THE ROW, is not yet a failure: the list it was made from may be a publish behind. The
         // catalogue is read once more and the run goes on with the row it has then (continuePress / pumpAddAll); only what still fails is reported.
         const bool retrying = !r.ok && r.installedPath.empty() && armRetry(r.error, noticeKey);
@@ -867,7 +879,14 @@ void Engine::pollPluginAsync() {
             // THE COPY IT REPLACED GOES NOW (0.99.49 beta feedback), once the rescan above has loaded the new one and turned the old one off -
             // or, still in use, at the next start. Its sentence is joined to this line when the worker finishes. An UPDATE only: a plain install
             // beside a side-loaded older copy leaves that copy for the clean-up key, which asks first.
-            if (r.isUpdate) { cleanUpAfterUpdate(r.installedPath); }
+            if (r.isUpdate) {
+                // (in a run, once the run's one rescan has loaded the new files: rescanAfterRun)
+                if (addAllRun_.active) {
+                    updatedInRun_.push_back(std::filesystem::path(r.installedPath).filename().string());
+                } else {
+                    cleanUpAfterUpdate(r.installedPath);
+                }
+            }
             if (!r.recordError.empty()) {
                 // Honest partial state: verified bytes are installed, but the plugin is unmanaged until a later install or catalogue fetch repairs
                 // the record - and an unmanaged plugin is never retired, which is the fail-open rule doing its job.
@@ -1057,6 +1076,19 @@ void Engine::cleanUpAfterUpdate(const std::string& installedPath) {
     startCleanUp(cascade::core::supersededBy(pluginOldCopies_, file), true);
 }
 
+void Engine::rescanAfterRun() {
+    rescanAfterAddAll_ = false;
+    rescanPlugins();
+    // THE COPIES THE RUN'S UPDATES REPLACED go now, as a single update's do: found by the scan that has just loaded the new files, one clean-up for all.
+    std::vector<cascade::core::SupersededPlugin> old;
+    for (const std::string& file : updatedInRun_) {
+        std::vector<cascade::core::SupersededPlugin> mine = cascade::core::supersededBy(pluginOldCopies_, file);
+        old.insert(old.end(), std::make_move_iterator(mine.begin()), std::make_move_iterator(mine.end()));
+    }
+    updatedInRun_.clear();
+    startCleanUp(std::move(old), true);
+}
+
 void Engine::processPendingPluginRemovals() {
     const cascade::core::PluginCleanupResult res = cascade::core::processPendingRemovals(pluginDir_, pluginHost_.plugins(), pluginInventory_.plugins,
                                                                                          pluginRemoverFor());
@@ -1163,6 +1195,12 @@ void Engine::buildApiListsStore(ApiListBlock& b, const InstallView& installed) {
     fact("store.readThisSession", catalogueReadThisSession() ? "1" : "0");
     fact("store.refreshFailed", catalogueRefreshFailed_ ? "1" : "0");
     fact("store.cacheTime", std::to_string(catalogueReadTime_));
+    // THE UPDATES THE CATALOGUE COPY IN HAND OFFERS (0.99.118), counted from the copy and the install records - no request is made for it: the count
+    // is of the list that is already here (the kept copy at start, a read of this session after one), dated by that copy. No copy, no fact.
+    if (!catalog_.empty()) {
+        fact("store.updatesAvailable", std::to_string(b.storeUpdates.size()));
+        fact("store.updatesAsOf", std::to_string(catalogueReadTime_));
+    }
     fact("store.readSeq", std::to_string(catalogueReads_), true);
     fact("store.busyKey", installBusyId_);
     fact("store.resultKey", installResultId_);

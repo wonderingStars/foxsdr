@@ -3838,5 +3838,73 @@ int main() {
         }
     }
 
+    // ---------------------------------------------------------------------
+    // A RESCAN DOES NOT READ AGAIN WHAT HAS NOT CHANGED (0.99.118, fix lane A1; field logs: the inventory step of a rescan cost 1.2 to 17.6 s of the
+    // control thread, all of it re-hashing every installed plugin file). With the memory passed in, a file with the same path, size and last-write
+    // time keeps its answer; a file that differs in either is hashed again - and the verdict on it is the new bytes'.
+    // ---------------------------------------------------------------------
+    {
+        const fs::path d = tmpDir("inventory_hash_memory");
+        fs::create_directories(d);
+        const std::string dir = d.string();
+        std::vector<InstalledPlugin> recs;
+        for (const char* stem : {"memo_a", "memo_b", "memo_c"}) {
+            writeText(d / mod(stem), std::string("the bytes of ") + stem);
+            std::string sha, herr;
+            CHECK(PluginRepo::sha256File((d / mod(stem)).string(), sha, herr));
+            InstalledPlugin r = installedRec(stem, "1.0.0", CASCADE_PLUGIN_ABI_VERSION, mod(stem));
+            r.sha256 = sha;
+            recs.push_back(r);
+        }
+        std::string err;
+        CHECK(PluginRepo::saveManifest(dir, recs, {}, err));
+
+        PluginRepo::InventoryHashCache memory;
+        PluginInventory first;
+        CHECK(PluginRepo::loadInventory(dir, first, err, &memory));
+        CHECK(memory.hashed == 3u);                 // the first scan reads every file once
+        PluginInventory second;
+        CHECK(PluginRepo::loadInventory(dir, second, err, &memory));
+        CHECK(memory.hashed == 3u);                 // the second reads none
+        CHECK(second.plugins.size() == 3u);
+        for (const InstalledPlugin& p : second.plugins) { CHECK(!p.digestMismatch); }
+
+        // One file is replaced by different bytes of the SAME length, and its time moves on: it alone is read again, and the verdict is the new bytes'.
+        writeText(d / mod("memo_b"), "the bytes of memo_X");
+        std::error_code tec;
+        fs::last_write_time(d / mod("memo_b"), fs::last_write_time(d / mod("memo_b"), tec) + std::chrono::seconds(30), tec);
+        CHECK(!tec);
+        PluginInventory third;
+        CHECK(PluginRepo::loadInventory(dir, third, err, &memory));
+        CHECK(memory.hashed == 4u);
+        CHECK(third.plugins.size() == 3u);
+        if (third.plugins.size() == 3u) {
+            CHECK(!third.plugins[0].digestMismatch);
+            CHECK(third.plugins[1].digestMismatch);
+            CHECK(!third.plugins[2].digestMismatch);
+        }
+        // ...and then it is remembered again: nothing more is read.
+        PluginInventory fourth;
+        CHECK(PluginRepo::loadInventory(dir, fourth, err, &memory));
+        CHECK(memory.hashed == 4u);
+        CHECK(fourth.plugins.size() == 3u && fourth.plugins[1].digestMismatch);
+
+        // A file of a different SIZE is read again whatever its time says.
+        writeText(d / mod("memo_c"), "the bytes of memo_c, and more of them");
+        std::string sha, herr;
+        CHECK(PluginRepo::sha256File((d / mod("memo_c")).string(), sha, herr));
+        PluginInventory fifth;
+        CHECK(PluginRepo::loadInventory(dir, fifth, err, &memory));
+        CHECK(memory.hashed == 5u);
+
+        // Without the memory (every existing caller) nothing is remembered and every file is read: the old behaviour.
+        PluginRepo::InventoryHashCache none;
+        PluginInventory plain;
+        CHECK(PluginRepo::loadInventory(dir, plain, err));
+        CHECK(none.hashed == 0u && none.entries.empty());
+        std::error_code ec;
+        fs::remove_all(d, ec);
+    }
+
     return testSummary("test_plugin_repo");
 }
