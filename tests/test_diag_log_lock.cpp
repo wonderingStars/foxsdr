@@ -25,9 +25,10 @@
 //
 //   1. ringSnapshot(), fileEnabled(), filePath() and copyRingRaw() never wait for a
 //      file write, and a line parked inside the file I/O is ALREADY in the ring.
-//   2. Nothing about what reaches the file changes: every line is still flushed
-//      when write() returns, and a caller of write() still waits for the disk, as
-//      before.
+//   2. (0.99.118: CHANGED, deliberately.) Every line is still flushed, but by the file's
+//      own writer thread: a caller of write() no longer waits for the disk. A reader
+//      of the file asks DiagLog::flushFile() for the queue to be empty first.
+//      tests/test_file_work_off_pass.cpp D1-D3 hold the new promise.
 //   3. THE FILE'S LINE ORDER is the order in which the callers reached the file's
 //      lock. For one thread that is the order it logged in. For two threads that
 //      race it can differ from the ring's order (the ring took them in the order
@@ -187,7 +188,7 @@ void checkTheReadersAreNotBehindAParkedWrite() {
     CHECK(std::strstr(raw, "before the park") != nullptr);
 
     // A second thread logs while the first is parked: its line reaches the ring at
-    // once (it then waits for the file, as a caller always has).
+    // once, and since 0.99.118 it RETURNS at once too (the file's own thread is the one that waits for the disk).
     std::atomic<bool> otherReturned{false};
     std::thread other([&] {
         diagLogf("OTHER while parked");
@@ -208,7 +209,7 @@ void checkTheReadersAreNotBehindAParkedWrite() {
     });
     const bool otherInRing = waitFor([&] { return otherSeen.load(); }, 1500);
     CHECK(otherInRing);
-    CHECK(!otherReturned.load());  // still waiting for the file: callers wait, as today
+    CHECK(waitFor([&] { return otherReturned.load(); }, 1500));  // 0.99.118: a caller no longer waits behind a parked write (RED before: it was still waiting here)
 
     // Open the gate BEFORE any future goes out of scope: a snapshot that WAS stuck
     // (the old code) can then finish and be joined.
@@ -228,6 +229,7 @@ void checkTheReadersAreNotBehindAParkedWrite() {
     if (stateDone) { CHECK(state.get()); }
 
     // Nothing about the file changed: both lines reached it, once, whole.
+    CHECK(log.flushFile(20000));
     DiagLog::setFileHookForTest(nullptr);
     g_park.store(false);
     const std::string text = readAll(fs::path(log.filePath()));
@@ -309,7 +311,7 @@ void checkTheFileHoldsEveryLineOnceAndEachThreadsInOrder() {
     DiagLog& log = DiagLog::instance();
     freshLog("order");
     constexpr int kThreads = 6;
-    constexpr int kLines = 250;
+    constexpr int kLines = 150;   // 0.99.118: 6 x 150 stays inside the file queue (1024 lines); a burst past it is DROPPED by design (counted), which this test is not about
     std::atomic<int> go{0};
     std::vector<std::thread> ts;
     for (int t = 0; t < kThreads; ++t) {
@@ -320,6 +322,7 @@ void checkTheFileHoldsEveryLineOnceAndEachThreadsInOrder() {
     }
     go.store(1);
     for (std::thread& th : ts) { th.join(); }
+    CHECK(log.flushFile(60000));
 
     const std::string text = readAll(fs::path(log.filePath()));
     std::istringstream is(text);

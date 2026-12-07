@@ -6,6 +6,13 @@
 //   A  the reporter's calls the engine and the drivers make: each returns within 50 ms with every file call taking two seconds, and what was admitted is on disk afterwards, in the order admitted
 //   B  a real EngineService with its own control thread: with both slow disks no pass is longer than the pass budget, through a report event, the consent polls and the Usage switch's two edges;
 //      the same for a second copy (the one without the settings lock) and its click
+//   D  (0.99.118 fix lane B, cause 4: freeze report DiagLog::write, a once-a-minute log line that waited 6.4 s for the disk) the log file is written by a thread of its own:
+//      D1 with every file write taking two seconds, each log call returns within the call budget, and after the disk lets go the file holds every line, once, in order;
+//      D2 with the disk stuck and thousands of lines logged, no call waits, the lines that did not fit are counted and ONE line in the file says how many, and the newest
+//         lines are the ones kept; D3 nothing is lost to a crash or a freeze report: the ring has every line at once, the no-wait writer returns at once, and the fault path's
+//         bounded wait (waitForFileWrites) ends when the writer has caught up (or at its bound) and the file then holds what the report held
+//   E  (0.99.118 fix lane B, cause 5: 13 "settings could not be saved" reports at uptime 0-25 s) a settings save refused ONCE files no issue - the keeper's own retry
+//      cured most of them; refused twice in a row it does, once a session; a success in between starts the count again; and the log line names the system's code
 //   C  FAIL CLOSED: while the disk is slow or does not answer, a switch another copy turned OFF still refuses every send within the send's bound, nothing is allowed on an old look, and a look
 //      that read the file before this copy's own click never turns that click back
 //
@@ -17,9 +24,11 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -32,8 +41,10 @@
 #include "core/config.hpp"
 #include "core/config_lock.hpp"
 #include "core/consent_file.hpp"
+#include "core/config_writer.hpp"
 #include "core/crash_upload.hpp"
 #include "core/diag_log.hpp"
+#include "core/health_events.hpp"
 #include "core/radio_report.hpp"
 #include "core/radio_reporter.hpp"
 #include "core/telemetry.hpp"
@@ -41,6 +52,16 @@
 #include "engine/fox_engine_api.hpp"
 #include "engine_main_proc.hpp"
 #include "test_check.hpp"
+
+namespace cascade::engine {
+// The keeper's writer, driven by hand (the few calls tests/service_keeper_access.hpp makes for the window tests, without the window's host).
+struct EngineServiceTestAccess {
+    static void bindWriter(EngineService& s, cascade::gui::ConfigWriter::Writer w) { s.writer_.bind(std::move(w)); }
+    static unsigned completed(EngineService& s) { return s.writer_.completed(); }
+    static void pollWriter(EngineService& s) { s.pollWriter(); }
+    static void requestSave(EngineService& s, const cascade::core::AppConfig& cfg) { s.requestSave(cfg); }
+};
+}  // namespace cascade::engine
 
 namespace emt = engine_main_test;
 namespace fs = std::filesystem;
@@ -859,6 +880,221 @@ void heartbeatAsksTheDisk() {
     CHECK(askedOn != std::this_thread::get_id());
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+// D. THE LOG FILE'S WRITER. The disk is slow through DiagLog's own seam (setFileHookForTest: called from inside the append, where a slow disk holds a write).
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+std::atomic<int> g_logSlowMs{0};          // each file append sleeps this long (0: not at all)
+std::atomic<bool> g_logStuck{false};      // each file append waits here until released
+std::atomic<int> g_logAppends{0};
+void slowLogDisk(const char*, std::size_t) {
+    g_logAppends.fetch_add(1);
+    const int ms = g_logSlowMs.load();
+    if (ms > 0) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+    while (g_logStuck.load()) { std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
+}
+
+struct LogCase {
+    fs::path dir;
+    explicit LogCase(const char* tag) {
+        dir = tempBase() / (std::string("fwop_log_") + tag + "_" + std::to_string(Clock::now().time_since_epoch().count()));
+        fs::create_directories(dir);
+        cascade::core::DiagLog& log = cascade::core::DiagLog::instance();
+        log.resetForTest();
+        log.configure(dir.string(), true);
+        CHECK(log.fileEnabled());
+        g_logSlowMs = 0;
+        g_logStuck = false;
+        g_logAppends = 0;
+        cascade::core::DiagLog::setFileHookForTest(&slowLogDisk);
+    }
+    ~LogCase() {
+        g_logStuck = false;
+        g_logSlowMs = 0;
+        cascade::core::DiagLog& log = cascade::core::DiagLog::instance();
+        (void)log.flushFile(30000);
+        cascade::core::DiagLog::setFileHookForTest(nullptr);
+        log.resetForTest();
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+    }
+    std::string text() const {
+        std::ifstream in(cascade::core::DiagLog::instance().filePath(), std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    }
+};
+
+// The numbers N of the lines "<stamp> info <tag> N" in `text`, in file order.
+std::vector<int> logNumbers(const std::string& text, const char* tag) {
+    std::vector<int> out;
+    const std::string key = std::string(" info ") + tag + " ";
+    std::size_t at = 0;
+    while ((at = text.find(key, at)) != std::string::npos) {
+        out.push_back(std::atoi(text.c_str() + at + key.size()));
+        at += key.size();
+    }
+    return out;
+}
+
+void logWriterSlowDisk() {
+    std::printf("  D1: every file append takes %d ms: no log call waits for it, and the file ends up whole and in order\n", slowMs());
+    LogCase c("d1");
+    g_logSlowMs = slowMs();
+    constexpr int kLines = 20;
+    long long worst = 0;
+    const auto t0 = Clock::now();
+    for (int i = 0; i < kLines; ++i) {
+        const auto a = Clock::now();
+        cascade::core::diagLogf("D1 %d", i);
+        worst = std::max<long long>(worst, std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - a).count());
+    }
+    const long long total = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count();
+    std::printf("      %d calls: slowest %lld ms, all %lld ms (the disk alone would take %d ms)\n", kLines, worst, total, kLines * slowMs());
+    CHECK(worst < kCallBudgetMs);   // RED before the fix: every call waited for the disk, about two seconds each
+    CHECK(total < kLines * kCallBudgetMs);
+    g_logSlowMs = 0;   // the disk recovers
+    CHECK(cascade::core::DiagLog::instance().flushFile(60000));
+    const std::vector<int> got = logNumbers(c.text(), "D1");
+    CHECK(static_cast<int>(got.size()) == kLines);
+    bool inOrder = static_cast<int>(got.size()) == kLines;
+    for (int i = 0; inOrder && i < kLines; ++i) { inOrder = got[static_cast<std::size_t>(i)] == i; }
+    CHECK(inOrder);
+    CHECK(cascade::core::DiagLog::instance().droppedFileLines() == 0u);
+}
+
+void logWriterQueueFull() {
+    std::printf("  D2: the disk is stuck and thousands of lines are logged: no call waits, the overflow is counted, one line says how many\n");
+    LogCase c("d2");
+    cascade::core::DiagLog& log = cascade::core::DiagLog::instance();
+    const std::uint64_t droppedBefore = log.droppedFileLines();
+    g_logStuck = true;
+    constexpr int kLines = 3000;
+    const auto t0 = Clock::now();
+    for (int i = 0; i < kLines; ++i) { cascade::core::diagLogf("D2 %d", i); }
+    const long long total = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count();
+    std::printf("      %d calls with the disk stuck: %lld ms in all\n", kLines, total);
+    CHECK(total < 3000);   // (a caller that waited would still be on the first line)
+    const std::uint64_t dropped = log.droppedFileLines() - droppedBefore;
+    CHECK(dropped >= static_cast<std::uint64_t>(kLines - cascade::core::DiagLog::kFileQueueLines - 2));
+    CHECK(dropped <= static_cast<std::uint64_t>(kLines - cascade::core::DiagLog::kFileQueueLines + 2));
+    // the ring is never short: the last lines are in it whatever the file did
+    const std::vector<std::string> ring = log.ringSnapshot();
+    CHECK(!ring.empty() && ring.back().find("D2 2999") != std::string::npos);
+    g_logStuck = false;   // the disk lets go
+    CHECK(log.flushFile(60000));
+    const std::string text = c.text();
+    const std::vector<int> got = logNumbers(text, "D2");
+    CHECK(static_cast<int>(got.size()) + static_cast<int>(dropped) == kLines);
+    bool ascending = true;
+    for (std::size_t i = 1; i < got.size(); ++i) { ascending = ascending && got[i] > got[i - 1]; }
+    CHECK(ascending);
+    CHECK(!got.empty() && got.back() == kLines - 1);   // the NEWEST lines are the ones kept
+    CHECK(!got.empty() && got.front() == 0);           // (the one the writer already held when the disk stuck)
+    // ONE line says how many
+    const std::string note = " log lines were not written to the file";
+    std::size_t notes = 0;
+    std::size_t at = 0;
+    while ((at = text.find(note, at)) != std::string::npos) { ++notes; at += note.size(); }
+    CHECK(notes == 1u);
+    const std::size_t n = text.find(note);
+    if (n != std::string::npos) {
+        std::size_t b = n;
+        while (b > 0 && text[b - 1] != ' ') { --b; }
+        CHECK(static_cast<std::uint64_t>(std::strtoull(text.c_str() + b, nullptr, 10)) == dropped);
+    }
+}
+
+void logWriterFaultPath() {
+    std::printf("  D3: a crash or a freeze report loses no line: the ring has it at once, the no-wait writer does not wait, the fault path's wait is bounded and ends when the file has caught up\n");
+    LogCase c("d3");
+    cascade::core::DiagLog& log = cascade::core::DiagLog::instance();
+    g_logStuck = true;
+    cascade::core::diagLogf("D3 first");
+    for (int i = 0; i < 50; ++i) { cascade::core::diagLogf("D3 %d", i); }
+    // the watchdog's own line, while the file's writer is stuck inside a write: returns at once
+    const auto a = Clock::now();
+    log.writeWithoutWaitingForFile("warn", "D3 watchdog line");
+    CHECK(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - a).count() < kCallBudgetMs);
+    // the crash path's reader (no lock, no allocation) has every line, though none of them is in the file yet
+    char raw[16 * 1024];
+    const std::size_t used = log.copyRingRaw(raw, sizeof raw);
+    CHECK(used > 0u);
+    CHECK(std::strstr(raw, "D3 first") != nullptr);
+    CHECK(std::strstr(raw, "D3 49") != nullptr);
+    CHECK(std::strstr(raw, "D3 watchdog line") != nullptr);
+    // the fault path's wait is BOUNDED: with the disk stuck it gives up at its bound, it does not hang
+    const auto w = Clock::now();
+    log.waitForFileWrites(300);
+    const long long waited = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - w).count();
+    CHECK(waited >= 250);
+    CHECK(waited < 3000);
+    // the disk lets go: the same wait now ends as soon as the writer has caught up, and the file holds what the report held
+    std::thread release([] { std::this_thread::sleep_for(std::chrono::milliseconds(200)); g_logStuck = false; });
+    const auto w2 = Clock::now();
+    log.waitForFileWrites(20000);
+    const long long caught = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - w2).count();
+    release.join();
+    CHECK(caught < 10000);
+    const std::string text = c.text();   // (no flushFile: the fault path's wait alone made the file complete)
+    CHECK(text.find("D3 first") != std::string::npos);
+    CHECK(text.find("D3 49") != std::string::npos);
+    CHECK(text.find("D3 watchdog line") != std::string::npos);
+}
+
+// E. ONE REFUSED SAVE IS NOT AN ISSUE; TWO IN A ROW ARE.
+void cfgSaveFiling() {
+    std::printf("  E: a settings save refused once files no issue, refused twice does, and the log names the system's code\n");
+    using KA = cascade::engine::EngineServiceTestAccess;
+    namespace health = cascade::core::health;
+    const fs::path dir = tempBase() / ("fwop_e_" + std::to_string(Clock::now().time_since_epoch().count()));
+    fs::create_directories(dir);
+    ServiceOptions o;
+    o.configPath = (dir / "config.json").string();
+    EngineService svc(o);
+    auto count = [] {
+        for (const auto& kv : health::globalLedger()->counts()) {
+            if (kv.first == "recovered.cfgsave") { return kv.second; }
+        }
+        return 0u;
+    };
+    auto logHas = [](const char* needle) {
+        for (const std::string& line : cascade::core::DiagLog::instance().ringSnapshot()) {
+            if (line.find(needle) != std::string::npos) { return true; }
+        }
+        return false;
+    };
+    // One save, through the real service's writer, made to be refused (as the operating system refuses a replace: a sharing violation) or to succeed.
+    auto save = [&](bool accepted) {
+        KA::bindWriter(svc, [accepted](const std::string&, const std::string&, std::string& error) {
+            if (!accepted) { error = "config: atomic replace of \"x\" failed (code 32): the process cannot access the file because it is being used by another process"; }
+            return accepted;
+        });
+        const unsigned before = KA::completed(svc);
+        KA::requestSave(svc, AppConfig{});
+        const auto t0 = Clock::now();
+        while (KA::completed(svc) == before) {
+            KA::pollWriter(svc);
+            if (Clock::now() - t0 > std::chrono::seconds(20)) { return false; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        return true;
+    };
+    health::globalLedger()->reset();
+    health::globalLedger()->arm("", cascade::core::newInstallId(), false);
+    CHECK(save(false));
+    CHECK(count() == 0u);   // RED before the fix: the first refusal was filed at once
+    CHECK(logHas("config: the settings could not be saved (the settings file is held by another program or could not be replaced, code 32)"));
+    CHECK(save(true));      // the next try went through: nothing was ever filed, and the run of failures starts again
+    CHECK(save(false));
+    CHECK(count() == 0u);
+    CHECK(save(false));     // refused twice in a row: the hold is not letting go
+    CHECK(count() == 1u);
+    CHECK(save(false));
+    CHECK(count() == 1u);   // once a session, however long it lasts
+    health::globalLedger()->reset();
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
 }  // namespace
 
 int main() {
@@ -886,5 +1122,9 @@ int main() {
     run("C6", &clicksAreWrittenInOrder);
     run("C7", &lookThatFailsRefuses);
     run("C3", &heartbeatAsksTheDisk);
+    run("E", &cfgSaveFiling);
+    run("D1", &logWriterSlowDisk);
+    run("D2", &logWriterQueueFull);
+    run("D3", &logWriterFaultPath);
     return testSummary("test_file_work_off_pass");
 }

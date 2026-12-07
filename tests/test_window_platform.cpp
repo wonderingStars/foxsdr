@@ -445,10 +445,12 @@ int main() {
         const std::vector<std::string> both = {"wayland", "x11"};
         const std::string first = environmentLine("3.4.0", both, ":0", nullptr, "x11");
         cascade::core::diagLogf("%s", first.c_str());
-        // Read with the log still open and nothing closed or flushed by this test.
+        // Read with the log still open and nothing closed by this test (0.99.118: the log's own thread writes the file, so the reader waits for its queue to be empty).
+        CHECK(log.flushFile(10000));
         const std::string afterFirst = readFile(dir / "foxsdr.log");
         CHECK(contains(afterFirst, first));
         cascade::core::diagLogf("%s", glfwErrorLine(65544, "X11: Failed to open display :0").c_str());
+        CHECK(log.flushFile(10000));
         const std::string afterSecond = readFile(dir / "foxsdr.log");
         CHECK(contains(afterSecond, "window: GLFW error 65544: X11: Failed to open display (name not logged)"));
         CHECK(afterSecond.find(first) < afterSecond.find("GLFW error 65544"));

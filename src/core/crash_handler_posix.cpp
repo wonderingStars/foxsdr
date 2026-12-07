@@ -527,6 +527,8 @@ void writeReport(const char* reason, unsigned long code, std::uintptr_t faultAdd
 
 void finish(unsigned long exitCode) {
     if (!g_exitAfterReport) { return; }
+    // THE LOG FILE'S WRITER MAY STILL HOLD LINES (0.99.118): see crash_handler.cpp's finish().
+    DiagLog::instance().waitForFileWrites(500);
     const int status = static_cast<int>(exitCode == 0 ? 1u : (exitCode & 0x7Fu ? exitCode & 0x7Fu : 1u));
     // HOW THIS PROCESS ENDS, for the sentinel (0.99.78, core/exit_record.hpp): _exit() runs no
     // exit hook, so the status is written down here.
