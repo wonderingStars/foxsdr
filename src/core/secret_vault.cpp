@@ -3,16 +3,20 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/secret_vault.hpp"
 
+#include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
 #include <map>
 #include <mutex>
 #include <set>
 #include <system_error>
+#include <thread>
+
+#include "core/file_read.hpp"
 
 #ifndef _WIN32
 #include <fcntl.h>
@@ -67,18 +71,26 @@ bool bytesOf(const std::string& hex, std::string& out) {
     return true;
 }
 
+// The replace of a file written here is tried this many times, the first pause this long, doubling: 30 + 60 + 120 = 210 ms of pauses at the most. Shorter than the
+// settings writer's own (config.cpp, 1260 ms) because a save makes BOTH replaces one after the other, and the two together stay inside the 1500 ms the quit waits
+// for a save (ConfigWriter::kSaveBound).
+constexpr int kVaultReplaceTries = 4;
+constexpr std::chrono::milliseconds kVaultReplaceFirstPause{30};
+
+std::atomic<ReplaceStepHook> g_replaceStepHook{nullptr};
+
 // A name that is not a regular file reads as empty. (libstdc++ opens a folder happily and THROWS std::ios_base::failure from the first read: a person's folder squatting on
-// "config.json.secrets" ended the program on Linux, where MSVC's stream just fails to open it.)
-std::string slurp(const fs::path& p) {
+// "config.json.secrets" ended the program on Linux, where MSVC's stream just fails to open it.) The file is read through readTextFile (core/file_read.hpp), which
+// opens with delete sharing, so this reader never refuses a replace. `refused` is set when a regular file IS there and could not be read: its bytes are not known.
+std::string slurp(const fs::path& p, bool* refused = nullptr) {
     std::error_code ec;
     if (!fs::is_regular_file(p, ec)) { return std::string(); }
-    std::ifstream f(p, std::ios::binary);
-    if (!f) { return std::string(); }
-    try {
-        return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
-    } catch (const std::ios_base::failure&) {
-        return std::string();   // unreadable half way: the same as no copy
+    std::string text;
+    if (readTextFile(p, text) != ReadResult::Ok) {
+        if (refused != nullptr) { *refused = true; }
+        return std::string();
     }
+    return text;
 }
 
 // Temp file in the same folder, then a rename over the target (the way the settings writer does it). `priv`: the file is CREATED readable by its owner only (L10, security
@@ -111,9 +123,17 @@ bool writeAtomic(const fs::path& target, const std::string& text, bool priv = fa
         f.flush();
         if (!f) { return false; }
     }
+    if (const ReplaceStepHook hook = g_replaceStepHook.load(); hook != nullptr) { hook(tmp, target); }
+    // ONE RENAME OVER THE TARGET, TRIED AGAIN WHILE SOMETHING HOLDS IT (the settings writer's two functions, config.cpp writeFile): the old file is whole until the
+    // rename succeeds, and stays so when it never does. The settings writer calls this inside its write fence: a newer write waits at most the pauses above for it,
+    // well inside the fence's own bound.
     std::error_code ec;
-    fs::rename(tmp, target, ec);
-    if (ec) { fs::remove(tmp, ec); return false; }
+    for (int attempt = 0;; ++attempt) {
+        replaceFile(tmp, target, ec);
+        if (!ec || attempt >= kVaultReplaceTries - 1 || !replaceMayClear(ec)) { break; }
+        std::this_thread::sleep_for(kVaultReplaceFirstPause * (1 << attempt));
+    }
+    if (ec) { std::error_code rm; fs::remove(tmp, rm); return false; }
     return true;
 }
 
@@ -126,8 +146,9 @@ void tightenPermissions(const fs::path& p) {
 #endif
 }
 
-json readSidecar(const std::string& settingsPath) {
-    const std::string text = slurp(sidecarPath(settingsPath));
+// `refused`: see slurp. A copy that could not be read is NOT an empty copy, and the callers must not write one over it.
+json readSidecar(const std::string& settingsPath, bool* refused) {
+    const std::string text = slurp(sidecarPath(settingsPath), refused);
     if (text.empty()) { return json::object(); }
     const json j = json::parse(text, nullptr, false);
     if (j.is_discarded() || !j.is_object() || !j.contains("items") || !j["items"].is_object()) { return json::object(); }
@@ -238,6 +259,8 @@ void forgetDeclaredPluginSecretsForTest() {
 
 std::string sidecarPath(const std::string& settingsPath) { return settingsPath + ".secrets"; }
 
+void setReplaceStepHookForTest(ReplaceStepHook hook) { g_replaceStepHook.store(hook); }
+
 bool hasProtectedStore() {
 #ifdef _WIN32
     return true;
@@ -334,7 +357,8 @@ std::string splitForWrite(const std::string& settingsPath, const std::string& te
     if (j.is_discarded() || !j.is_object()) { return text; }
     std::vector<Slot> slots = slotsOf(j);
     if (slots.empty()) { return text; }   // nothing of ours in this document
-    json items = readSidecar(settingsPath);
+    bool refused = false;
+    json items = readSidecar(settingsPath, &refused);
     const json before = items;
     bool changedDoc = false;
     std::set<std::string> present;
@@ -363,7 +387,8 @@ std::string splitForWrite(const std::string& settingsPath, const std::string& te
     for (auto it = items.begin(); it != items.end();) {
         if (it.key().rfind("pluginSettings\x1f", 0) == 0 && present.count(it.key()) == 0) { it = items.erase(it); } else { ++it; }
     }
-    if (items != before && !writeSidecar(settingsPath, items)) {
+    // A copy that could not be read is left alone: `items` was built without what it holds, and the replace's own retry could otherwise outlast the hold and land.
+    if (items != before && (refused || !writeSidecar(settingsPath, items))) {
         why = "the protected copy could not be written beside the settings file";
         kept = true;
         return text;      // nothing was taken out of the text
@@ -376,7 +401,8 @@ std::string mergeAfterRead(const std::string& settingsPath, const std::string& t
     note.clear();
     json j = json::parse(text, nullptr, false);
     if (j.is_discarded() || !j.is_object()) { return text; }
-    json items = readSidecar(settingsPath);
+    bool refused = false;
+    json items = readSidecar(settingsPath, &refused);
     std::vector<Slot> slots = slotsOf(j);
     clearUnreadableAt(settingsPath);   // this read decides afresh which items cannot be opened
     if (slots.empty() && items.empty()) { return text; }
@@ -420,7 +446,7 @@ std::string mergeAfterRead(const std::string& settingsPath, const std::string& t
     }
     if (fileHadPlain) {
         // The file is rewritten without the plain values, once, and the older copies are scrubbed.
-        bool ok = changedItems ? writeSidecar(settingsPath, items) : true;
+        bool ok = changedItems ? (!refused && writeSidecar(settingsPath, items)) : true;   // (as in splitForWrite)
         if (ok) {
             json stripped = json::parse(text, nullptr, false);
             for (Slot& sl : slotsOf(stripped)) {

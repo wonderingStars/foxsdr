@@ -2450,19 +2450,6 @@ namespace {
 // The replace of the settings file is tried this many times (see writeFile), the first pause this long, doubling.
 constexpr int kReplaceTries = 7;
 constexpr std::chrono::milliseconds kReplaceFirstPause{20};
-
-// Whether a refused rename may clear by itself: a hold by another handle (Windows: ERROR_ACCESS_DENIED 5, ERROR_SHARING_VIOLATION 32, ERROR_LOCK_VIOLATION 33,
-// ERROR_USER_MAPPED_FILE 1224). Anything else (a missing folder, a full disk) is not going to change in a second.
-bool replaceMayClear(const std::error_code& ec) {
-#ifdef _WIN32
-    if (ec.category() != std::system_category()) { return false; }
-    const int v = ec.value();
-    return v == 5 || v == 32 || v == 33 || v == 1224;
-#else
-    (void)ec;
-    return false;
-#endif
-}
 }  // namespace
 
 bool ConfigStore::writeFile(const std::string& path, const std::string& plainText,

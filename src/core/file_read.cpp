@@ -91,6 +91,17 @@ void replaceFile(const fs::path& from, const fs::path& to, std::error_code& ec) 
     fs::rename(from, to, ec);
 }
 
+bool replaceMayClear(const std::error_code& ec) noexcept {
+#ifdef _WIN32
+    if (ec.category() != std::system_category()) { return false; }
+    const int v = ec.value();
+    return v == 5 || v == 32 || v == 33 || v == 1224;
+#else
+    (void)ec;
+    return false;
+#endif
+}
+
 ReadResult readTextFile(const fs::path& path, std::string& text) {
     text.clear();
     try {

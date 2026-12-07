@@ -53,6 +53,10 @@ inline ReadResult readTextFile(const char* path, std::string& text) {
 // again. Where the call is not supported (an old Windows, a file system without it) and elsewhere, it is std::filesystem::rename. Never throws.
 void replaceFile(const std::filesystem::path& from, const std::filesystem::path& to, std::error_code& ec) noexcept;
 
+// Whether a replaceFile refused with `ec` may succeed if tried again: a hold by another handle (Windows: ERROR_ACCESS_DENIED 5, ERROR_SHARING_VIOLATION 32,
+// ERROR_LOCK_VIOLATION 33, ERROR_USER_MAPPED_FILE 1224). Anything else (a missing folder, a full disk) is not going to change in a second. Never elsewhere.
+bool replaceMayClear(const std::error_code& ec) noexcept;
+
 // Tests only: a path this returns true for is read as a buffer that throws, as a failing disk's
 // is. Pass nullptr to remove it.
 using ReadFaultHook = bool (*)(const std::string& path);

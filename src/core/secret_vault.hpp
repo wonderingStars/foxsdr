@@ -27,9 +27,14 @@
 // stand-in, not the person's act). Only a new non-empty value for the item replaces it. A guard that depends on such an item (the web
 // password) fails CLOSED: the web server refuses to start without a password rather than start open (see ServerHost::reconcileWeb).
 //
+// SOMEBODY ELSE HAS THE FILE OPEN (0.99.119). The sidecar is read with readTextFile and replaced with replaceFile (core/file_read.hpp), as the settings file is: this
+// program's own readers never refuse a replace, and a holder that does is waited out for at most 210 ms of pauses. A replace that stays refused leaves the old
+// sidecar whole, and a sidecar that could not be read is never written over.
+//
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #pragma once
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -79,5 +84,10 @@ void forget(const std::string& settingsPath);
 
 // Removes every secret key's value from every dated ".bak" copy of `settingsPath` (they are whole copies of older files).
 int scrubBackups(const std::string& settingsPath);
+
+// Tests only (null in every shipped build): called when a temporary file is written and closed, before the first try to rename it over `target`, which is the
+// state a run that ended there would leave on disk. Pass nullptr to remove it.
+using ReplaceStepHook = void (*)(const std::filesystem::path& tmp, const std::filesystem::path& target);
+void setReplaceStepHookForTest(ReplaceStepHook hook);
 
 }  // namespace cascade::core::vault
