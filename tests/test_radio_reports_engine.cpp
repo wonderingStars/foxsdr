@@ -50,6 +50,7 @@
 #include "pass_seam.hpp"
 #include "source/device_source.hpp"
 #include "source/rtl_tcp_source.hpp"
+#include "source/sdrplay_source.hpp"
 #include "stall_watch.hpp"
 #include "test_check.hpp"
 #include "usb/usb_device.hpp"
@@ -303,6 +304,16 @@ struct AppWindowTestAccess {
     static void selectNative(AppWindow& a, int i) { passseam::on(th::engine(a), [&] { th::engine(a).selectSource(cascade::engine::kNativeRowBase + i); }); }
     static void staleTheOpen(AppWindow& a) { passseam::on(th::engine(a), [&] { ++th::engine(a).rx().sourceGen_; }); }
     static void scanNative(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).scanNative(); }); }
+    // 0.99.119: the whole of a walk's answer - the rows AND the radios present but not on WinUSB (testHooks_.nativeScanDetail wins over nativeScan).
+    static inline std::vector<cascade::source::NativeDeviceInfo> walkRows;
+    static inline std::vector<cascade::usb::UsbDeviceInfo> walkUnbound;
+    static void fakeWalk(cascade::engine::Engine::NativeScanResult& out) {
+        out.devices = walkRows;
+        out.unbound = walkUnbound;
+        for (const cascade::source::NativeDeviceInfo& d : walkRows) { out.sdrPlayRowsFound = out.sdrPlayRowsFound || d.driver == "sdrplay"; }
+    }
+    static void installWalk(bool on) { cascade::engine::Engine::testHooks_.nativeScanDetail = on ? &fakeWalk : nullptr; }
+    static std::vector<cascade::usb::UsbDeviceInfo> unboundList(AppWindow& a) { return passseam::read<std::vector<cascade::usb::UsbDeviceInfo>>(th::engine(a), [&] { return th::engine(a).nativeUnbound_; }); }
     static std::vector<cascade::source::NativeDeviceInfo> nativeRows(AppWindow& a) { return passseam::read<std::vector<cascade::source::NativeDeviceInfo>>(th::engine(a), [&] { return th::engine(a).nativeDevices_; }); }
     // F2 (0.99.118): a radio the local-network search found, as that search would have left it (its answer, its address), then the walk lists it.
     static void foundOnNetwork(AppWindow& a, const std::string& ip, std::uint8_t board) {
@@ -1378,6 +1389,77 @@ static __declspec(noinline) void phantomFoundTest() {
     CHECK(other == 1);   // a radio only SoapySDR lists is still said
 }
 
+// H1 (0.99.119): a working SDRplay RSP on SDRplay's own driver was listed as "plugged in but not bound to WinUSB" (three RSP ids are also the Mirics driver's), both
+// windows told its owner to replace that driver with Zadig, and the journal said wrong-driver. An SDRplay id is never in that list; the radio setup check and the
+// Source section's SDRplay note say what to install. Any other radio on the wrong driver is listed and journalled as before.
+// Break-it: drop withoutSdrPlayRadios() from scanNative's hooked walk in engine.cpp and the three RSP cases are listed and journalled again.
+static __declspec(noinline) void sdrPlayRadioIsNotUnboundTest() {
+    std::printf("  an SDRplay RSP that is not on WinUSB is not listed as unbound and not journalled wrong-driver\n");
+    const auto dev = [](std::uint16_t vid, std::uint16_t pid) {
+        cascade::usb::UsbDeviceInfo u;
+        u.vid = vid;
+        u.pid = pid;
+        return u;
+    };
+    struct Case {
+        const char* what;
+        std::uint16_t pid;
+        const char* usbId;
+        bool apiRow;       // the SDRplay API lists a radio in the same scan
+        bool apiPresent;   // the SDRplay software is on the PC
+    };
+    const Case cases[] = {{"an RSP1 the SDRplay API lists in the same scan", 0x2500, "1df7:2500", true, true},
+                          {"an RSP1A, no API row, the SDRplay software installed", 0x3000, "1df7:3000", false, true},
+                          {"an RSP2, nothing of SDRplay's on the PC", 0x3010, "1df7:3010", false, false}};
+    resetFake();
+    th::TestWindow app;
+    Rig rig("rspunbound");
+    rig.start();
+    Access::installWalk(true);
+    for (const Case& c : cases) {
+        std::printf("    %s\n", c.what);
+        cascade::source::setSdrPlayApiPresentForTest(c.apiPresent);
+        Access::walkRows.clear();
+        if (c.apiRow) { Access::walkRows.push_back({"sdrplay", "SDRplay RSP1", "serial=2305012345"}); }
+        Access::walkUnbound = {dev(0x1df7, c.pid)};
+        Access::scanNative(app);
+        CHECK(Access::unboundList(app).empty());
+    }
+    // THE REAL CASE IS NOT SILENCED: an RTL-SDR on the DVB-T driver, and a Mirics television stick (its own id, nothing of SDRplay's), beside an RSP.
+    Access::walkRows.clear();
+    Access::walkUnbound = {dev(0x0bda, 0x2838), dev(0x1df7, 0x2500), dev(0x2040, 0xd300)};
+    Access::scanNative(app);
+    const std::vector<cascade::usb::UsbDeviceInfo> left = Access::unboundList(app);
+    CHECK(left.size() == 2u);
+    if (left.size() == 2u) {
+        CHECK(left[0].vid == 0x0bda && left[0].pid == 0x2838);
+        CHECK(left[1].vid == 0x2040 && left[1].pid == 0xd300);
+    }
+    Access::installWalk(false);
+    cascade::source::setSdrPlayApiPresentForTest(std::nullopt);
+    int rsp = 0, rtl = 0, stick = 0;
+    for (const json& f : ofKind(queued(rig.qdir()), "radio_found")) {
+        if (f["body"]["binding"] != "wrong-driver") { continue; }
+        const std::string id = f["body"].value("usbId", std::string());
+        if (id.rfind("1df7:", 0) == 0) { ++rsp; }
+        if (id == "0bda:2838") { ++rtl; }
+        if (id == "2040:d300") { ++stick; }
+    }
+    std::printf("wrong-driver events: SDRplay ids %d, the RTL-SDR %d, the television stick %d\n", rsp, rtl, stick);
+    CHECK(rsp == 0);
+    CHECK(rtl == 1);
+    CHECK(stick == 1);
+}
+
+// THE REAL WALK CANNOT HAVE A RADIO PUT ON ITS BUS (it asks Windows), so its one line is pinned as text, the way test_hydrasdr_app pins the registrations no device
+// hook reaches: without it the hooked walk above would still pass while a user's scan listed the RSP again.
+static __declspec(noinline) void realWalkLeavesSdrPlayOutPin() {
+    std::ifstream in(fs::path(CASCADE_SOURCE_DIR) / "src/engine/engine.cpp", std::ios::binary);
+    const std::string engine((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(!engine.empty());
+    CHECK(engine.find("nativeUnbound_ = withoutSdrPlayRadios(cascade::usb::enumerateUnbound(ids));") != std::string::npos);
+}
+
 // F2 (0.99.118): a radio found by the local-network search is NOT a radio_found event: its row carries the radio's ADDRESS, which a report never holds.
 // Break-it: drop the isNetworkRadioRow skips in engine_radio_reports.cpp and the radio is journalled under its address.
 static __declspec(noinline) void networkRowNotReportedTest() {
@@ -2266,6 +2348,8 @@ int main(int argc, char** argv) {
     }
 
     phantomFoundTest();
+    sdrPlayRadioIsNotUnboundTest();
+    realWalkLeavesSdrPlayOutPin();
     networkRowNotReportedTest();
     journalMinuteRulesTest();
     runningSecondsResetAtBothOpensTest();

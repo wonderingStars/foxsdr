@@ -263,6 +263,30 @@ void testRspWithNoApi() {
     CHECK(f.showPage);
 }
 
+// 0.99.119: the scan's "not bound to WinUSB" list leaves every SDRplay id to this check, so this check must have the one right instruction for each id the Mirics
+// driver also matches - never Zadig, which would replace SDRplay's driver.
+void testRspIdsAreNeverSentToZadig() {
+    for (const std::uint16_t pid : {std::uint16_t{0x2500}, std::uint16_t{0x3000}, std::uint16_t{0x3010}}) {
+        Inventory none = machine();  // nothing of SDRplay's, and Windows has no driver for it
+        none.usb.push_back(node(0x1df7, pid, "USB\\VID_1DF7\\A", -1, "", "", 28));
+        const Findings f = rs::assess(none);
+        CHECK(f.items.size() == 1);
+        CHECK(f.items[0].kind == Kind::VendorMissing);
+        CHECK(contains(f.items[0].install, "SDRplay API"));
+        CHECK(!contains(f.items[0].install, "Zadig"));
+
+        Inventory installed = none;  // the software is there and the radio still has no driver
+        installed.sdrplay.dllFound = true;
+        installed.sdrplay.servicePresent = true;
+        installed.sdrplay.serviceRunning = true;
+        const Findings g = rs::assess(installed);
+        CHECK(g.items.size() == 1);
+        CHECK(g.items[0].kind == Kind::WrongDriver);
+        CHECK(contains(g.items[0].install, "SDRplay API"));
+        CHECK(!contains(g.items[0].install, "Zadig"));
+    }
+}
+
 void testRspWithTheApiButTheServiceStopped() {
     Inventory inv = machine();
     addRsp(inv, /*dll*/ true, /*running*/ false, /*present*/ true);
@@ -816,6 +840,7 @@ int main() {
     testRtlOnWinUsbWithTheIrInterfaceInTrouble();
     testRtlBoundCorrectlyButNotListed();
     testRspWithNoApi();
+    testRspIdsAreNeverSentToZadig();
     testRspWithTheApiButTheServiceStopped();
     testUsrpWithUhdAndListedIsUsable();
     testUsrpWithoutUhd();
