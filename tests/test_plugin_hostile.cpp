@@ -455,10 +455,12 @@ void testMatrix(Matrix& m) {
     CHECK(m.lp->decoder && m.lp->imageDecoder && m.lp->imageInput && m.lp->trackSource && m.lp->panel && m.lp->instrument && m.lp->basemap &&
           m.lp->trackInfo && m.lp->hostClient && m.lp->preset && m.lp->noticesApi);
 
-    // every Entry the guard knows (but Load and Unload, which section C holds) is in the table at least once
+    // every Entry the guard knows (but Load and Unload, which section C holds, and Process, which is no guarded call: it names the
+    // calls a decoder's own thread makes, and test_plugin_workers and test_plugin_workers_threads hold a throw and a call that does
+    // not return there) is in the table at least once
     for (std::size_t e = 0; e < fault::kEntryCount; ++e) {
         const fault::Entry entry = static_cast<fault::Entry>(e);
-        if (entry == fault::Entry::Load || entry == fault::Entry::Unload) { continue; }
+        if (entry == fault::Entry::Load || entry == fault::Entry::Unload || entry == fault::Entry::Process) { continue; }
         bool seen = false;
         for (const Row& r : kRows) { seen = seen || r.entry == entry; }
         if (!seen) { std::printf("FAIL no row for entry %s\n", fault::entryWord(entry)); }

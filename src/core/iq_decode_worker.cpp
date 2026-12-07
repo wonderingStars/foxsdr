@@ -219,7 +219,7 @@ bool DecodeWorker::settle(std::chrono::steady_clock::time_point deadline) {
             nudged_ = true;
         }
         wake_.notify_all();
-        std::this_thread::sleep_for(std::chrono::microseconds(200));
+        std::this_thread::yield();   // (not a sleep: a short one lasts a whole timer tick on Windows, and a test waits here per block)
     };
     const auto queued = [this] {
         for (const std::shared_ptr<DecodeLane>& lane : lanes_) {
