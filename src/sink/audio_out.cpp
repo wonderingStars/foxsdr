@@ -164,7 +164,9 @@ bool AudioOut::openLocked(int deviceIndex, double sampleRateHz, int channels, Op
     // sounds like it is about tuning has its numbers masked by the log scrub
     // (core::scrubUploadLine), which would blank the very counts a reader needs.
     auto refuse = [&](const std::string& why, cascade::core::health::SoundReason reason,
-                      cascade::core::health::AudioApi api = cascade::core::health::AudioApi::None) {
+                      cascade::core::health::AudioApi api = cascade::core::health::AudioApi::None, int portAudioCode = 0) {
+        refusedOpens_.fetch_add(1u);          // for the watchdog's recovery line (audioRecoveryLine): counted whether it is said or not
+        lastOpenError_.store(portAudioCode);
         note.failed = true;
         note.reason = reason;
         note.api = api;
@@ -304,12 +306,12 @@ bool AudioOut::openLocked(int deviceIndex, double sampleRateHz, int channels, Op
             Pa_OpenStream(&stream, nullptr, &out, sampleRateHz, paFramesPerBufferUnspecified,
                           paNoFlag, &paOutCallback, this);
         if (openErr != paNoError) {
-            return refuse(portAudioWhy(openErr), soundReasonFor(openErr), healthApi);
+            return refuse(portAudioWhy(openErr), soundReasonFor(openErr), healthApi, static_cast<int>(openErr));
         }
         const PaError startErr = Pa_StartStream(stream);
         if (startErr != paNoError) {
             Pa_CloseStream(stream);
-            return refuse(portAudioWhy(startErr), soundReasonFor(startErr), healthApi);
+            return refuse(portAudioWhy(startErr), soundReasonFor(startErr), healthApi, static_cast<int>(startErr));
         }
     }
     stream_ = stream;

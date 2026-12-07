@@ -96,9 +96,13 @@ void fillAsTheSheet(const slint::ComponentHandle<MainWindow>& ui) {
 }  // namespace
 
 int runTourAnchorChecks();   // tour_main_checks.cpp: the first-launch tour's eight anchors on this same window (the ctest test_slint_tour_main)
+int runStatusNoteChecks();    // main_notes_checks.cpp: the status bar's two notes (the ctest test_slint_main_notes)
+int runStripChecks();         // main_notes_checks.cpp: the receiver strip with several radios (the ctest test_slint_main_strip)
 
 int main(int argc, char** argv) {
     if (argc > 1 && std::string(argv[1]) == "--tour-anchors") { return runTourAnchorChecks(); }
+    if (argc > 1 && std::string(argv[1]) == "--notes") { return runStatusNoteChecks(); }
+    if (argc > 1 && std::string(argv[1]) == "--strip") { return runStripChecks(); }
     installHeadlessPlatform();
     auto ui = MainWindow::create();
     fillAsTheSheet(ui);

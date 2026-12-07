@@ -34,31 +34,47 @@
 //               configure(). It is held across I/O, which is the point of it.
 //
 // write() copies the line into the ring under ringMutex_, RELEASES it, and then
-// takes fileMutex_ for the append. This used to be one mutex held across both, so
-// a write waiting on a slow disk held the freeze report's log section
-// (ringSnapshot()) and the panel's per-frame questions behind it; now it holds
-// nothing but the file. What did NOT change: every line is flushed before write()
-// returns, and a caller of write() still waits for the disk (there is no queue and
-// no writer thread - see docs/DIAGNOSTICS.md, "The window does no disk work", for
-// why options B and C of the audit were not taken).
+// hands the line to the file's WRITER (below).
 //
-// WHAT THE FILE'S LINE ORDER MEANS. It is the order in which callers reached
-// fileMutex_. For one thread that is the order it logged in. For two threads that
-// race it can differ from the ring's order, which is the order they reached
-// ringMutex_: a line already in the ring may reach the file after a line that
-// entered the ring later. What holds either way: every line is whole (a write is
-// one fwrite under the file lock), none is lost, none is duplicated, and each
-// thread's own lines are in the order it wrote them. Lines carry their time, so a
-// reader that wants the cross-thread order sorts by it.
+// THE FILE IS WRITTEN BY A THREAD OF ITS OWN (0.99.118; docs/DIAGNOSTICS.md, "The
+// window does no disk work", options B and C of the audit, taken now). Until
+// 0.99.117 every line was written and flushed on the CALLER's thread, under
+// fileMutex_: a once-a-minute log line on the window thread waited 6.4 s for a
+// disk (freeze report, DiagLog::write), and so could the engine's control thread.
+// Now write() puts the line in the ring and in a bounded queue (kFileQueueLines
+// lines) and returns; ONE writer thread takes the lines in order, appends and
+// flushes each (the flush per line stays - on the writer), and does the rotation.
+//   * A caller never waits for the disk. When the disk is so slow that the queue
+//     is full the OLDEST queued line is dropped and counted, and the writer says
+//     how many, once, in the file and in the ring ("N log lines were not written
+//     to the file"). The ring is never short of a line: it is filled first.
+//   * NOTHING IS LOST AT A CRASH OR A FREEZE REPORT: both read the ring (copyRingRaw,
+//     ringSnapshot), which has every line the moment write() returns. The file
+//     catches up within microseconds on a healthy disk; flushFile() waits for it,
+//     the normal exit and configure() call it, and the crash handler and the
+//     shutdown guard call waitForFileWrites() (atomics only) before they end the
+//     process, so the file holds what the report holds.
+//   * A reader of the file straight after logging calls flushFile() first.
+//
+// WHAT THE FILE'S LINE ORDER MEANS. It is the order in which callers reached the
+// queue. For one thread that is the order it logged in. For two threads that race
+// it can differ from the ring's order, which is the order they reached ringMutex_:
+// a line already in the ring may reach the file after a line that entered the ring
+// later. What holds either way: every line is whole, none is lost (but for the
+// counted drop above), none is duplicated, and each thread's own lines are in the
+// order it wrote them. Lines carry their time, so a reader that wants the
+// cross-thread order sorts by it.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #ifndef CASCADE_CORE_DIAG_LOG_HPP
 #define CASCADE_CORE_DIAG_LOG_HPP
 
 #include <atomic>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -128,8 +144,22 @@ public:
     void write(const char* level, const char* msg);
 
     // The same line for a caller that must not wait behind the file: the freeze watchdog, while it writes a report about a thread that may be the one stuck inside a
-    // write to a slow disk. The ring takes the line at once, as in write(); the file takes it only if its lock is free, and is skipped otherwise.
+    // write to a slow disk. Since 0.99.118 write() itself never waits for the disk, so this is the same call; it is kept for the callers that name the rule.
     void writeWithoutWaitingForFile(const char* level, const char* msg);
+
+    // THE FILE'S QUEUE. Lines handed to the writer and not yet on disk wait in a bounded queue of this many lines (192 bytes each: about 200 KiB, taken when the file is first turned on).
+    static constexpr int kFileQueueLines = 1024;
+
+    // Waits until every line queued so far has been written (or dropped), at most `maxMs` milliseconds. True when the queue is empty and the writer is idle; false when the
+    // wait ran out (a slow or stuck disk). Never called from a path that must not wait: it is for a reader of the file, the normal exit and configure().
+    bool flushFile(int maxMs);
+
+    // THE FAULT PATH'S VERSION: no lock, no allocation, no CRT formatting; sleeps in 1 ms steps for at most `maxMs` milliseconds until the writer has taken every line queued up
+    // to the call. For the crash handler and the shutdown guard, just before they end the process, so the file holds what the report holds. Returns at once when nothing is queued.
+    void waitForFileWrites(unsigned maxMs) const noexcept;
+
+    // How many lines were dropped from the queue (never written to the file) since the process started: tests, and the line that says so.
+    std::uint64_t droppedFileLines() const { return dropped_.load(std::memory_order_relaxed); }
 
     // printf-style. Anything longer than kLineBytes-1 is TRUNCATED rather
     // than allocated for: a log line is a diagnostic, not a data channel.
@@ -182,8 +212,15 @@ private:
 
     void appendToFileLocked(const char* line, std::size_t len);
     void rotateIfNeededLocked(std::size_t incoming);
-    // write()'s two halves in one place: the line is formatted and put in the ring, then in the file - waiting for the file's lock, or only taking it if it is free.
+    // write()'s two halves in one place: the line is formatted and put in the ring, then handed to the file's writer.
     void writeLine(const char* level, const char* msg, bool waitForFile);
+    void pushRing(const char* line, std::size_t len);
+    // The file's writer: started (once) by configure() when the file is turned on, never joined (the log is leaked on purpose).
+    void startWriterLocked();
+    void writerMain();
+    // False when the writer is not running (its thread could not be made): the caller then writes the line itself, as it did before 0.99.118.
+    bool enqueueForFile(const char* line, std::size_t len);
+    void writeDroppedNote(std::uint64_t n);
 
     // The ring's lock and the file's lock (see "TWO LOCKS" above). Lock order,
     // where both are needed (configure, resetForTest): fileMutex_ first, then
@@ -204,6 +241,25 @@ private:
     // their file work is done.
     std::atomic<bool> fileEnabledFlag_{false};
     std::string publishedPath_;
+
+    // THE QUEUE FOR THE FILE'S WRITER. queueMutex_ is a leaf lock held for a memcpy and never across I/O or another lock: a caller waits at most for another caller's memcpy.
+    struct QueuedLine {
+        std::uint16_t len = 0;
+        char text[kLineBytes] = {};
+    };
+    std::mutex queueMutex_;
+    std::condition_variable queueCv_;   // the writer waits here for a line
+    std::condition_variable idleCv_;    // flushFile() waits here for an empty queue and an idle writer
+    std::unique_ptr<QueuedLine[]> queue_;
+    int qHead_ = 0;
+    int qCount_ = 0;
+    bool writing_ = false;              // the writer holds a line it has taken off the queue and not yet appended
+    bool writerStarted_ = false;
+    std::uint64_t dropPending_ = 0;     // dropped since the last note
+    std::atomic<std::uint64_t> dropped_{0};
+    // Lines accepted into the queue, and lines the writer has finished with (appended, or dropped, or discarded by a reset): atomics, so waitForFileWrites reads them with no lock.
+    std::atomic<std::uint64_t> queued_{0};
+    std::atomic<std::uint64_t> done_{0};
 
     // ATOMIC because copyRingRaw reads them WITHOUT the lock (see the header
     // comment). Plain ints here would be a data race in the letter as well as

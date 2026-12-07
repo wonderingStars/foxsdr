@@ -233,7 +233,7 @@ int main(int argc, char** argv) {
     // mode, a refused argument or a link handed to the instance already running ends the process here.
     const BootResult boot = bootProcess(ProcessKind::Host, argc, argv);
     if (boot.exit) { return boot.exitCode; }
-    if (gfxMark.present) {
+    if (gfxMark.present && !gfxMark.remembered) {   // (a remembered start was not a restart: first_frame_guard says why on stderr)
         cascade::core::diagLogf("window: started again by the start-up guard - process %lu ended with 0x%08lX before its window had appeared; this run draws with Skia's software renderer",
                                 gfxMark.firstPid, gfxMark.firstExit);
     }
@@ -1613,9 +1613,9 @@ int main(int argc, char** argv) {
     int handoverAt = 0;   // FOXSDR_HANDOVER_AT=<tick>: a drive script chooses Legacy at that tick (window_handover.hpp, test seams)
     if (const char* e = std::getenv(cascade::core::handover::kAtEnv); e != nullptr) { handoverAt = std::atoi(e); }
     handoverHost.showNote(cascade::core::handover::noteSentence(boot.handover, cascade::core::handover::Window::New));   // started by a hand-over that could not open the other window
-    if (gfxMark.present) {   // started again by the start-up guard (first_frame_guard.hpp): the window says so, once, in the same sheet
-        handoverHost.showNotice(foxsdr::slintguard::noticeTitle(), foxsdr::slintguard::noticeSentence());
-        std::fprintf(stderr, "foxsdr-slint: window notice: %s\n", foxsdr::slintguard::noticeSentence().c_str());
+    if (gfxMark.present && (!gfxMark.remembered || gfxMark.noticeDue)) {   // started again by the start-up guard, or on the software renderer because a graphics driver faulted last time (first_frame_guard.hpp): the window says so, once, in the same sheet
+        handoverHost.showNotice(foxsdr::slintguard::noticeTitle(gfxMark), foxsdr::slintguard::noticeSentence(gfxMark));
+        std::fprintf(stderr, "foxsdr-slint: window notice: %s\n", foxsdr::slintguard::noticeSentence(gfxMark).c_str());
     }
     {
         using SR = foxsdr::slintlayouts::SaveResult;
@@ -3229,10 +3229,11 @@ int main(int argc, char** argv) {
                 }
                 rv.secondsPerRow = wantLps > 0.0 ? 1.0 / wantLps : (fps > 0 ? 1.0 / fps : 0.0);
             }
-            if (selectedRadio) {   // the 3D surface's history: one row of levels a frame, of THIS frequency window (a zoom, a pan or a retune starts it again)
+            {   // the 3D surface's history: one row of levels a frame, of THIS frequency window (a zoom, a pan or a retune starts it again)
                 const auto q = [](double x) { return static_cast<std::uint64_t>(static_cast<std::int64_t>(std::llround(x))); };
                 const std::uint64_t windowKey = q(cur.centreHz) * 1000003ull ^ q(cur.spanHz) * 998244353ull ^ q(info.centreHz) * 31ull ^ q(info.spanHz) ^ (static_cast<std::uint64_t>(info.binCount) << 40);
-                view3dBank.pushWaterfallFrame(t, sub, subN, windowKey);
+                if (selectedRadio) { view3dBank.pushWaterfallFrame(t, sub, subN, windowKey); }   // the single view's: the selected radio's
+                view3dBank.pushPaneFrame(rv.slot, t, sub, subN, windowKey);                      // this radio's own pane surface (nothing happens unless its pane is on screen)
             }
             std::memcpy(rv.wells.waterfallMemory(), rv.wells.picture.data(), sizeof(Rgba) * px.wfW * px.wfH);
             // the figures around the wells
@@ -3923,6 +3924,7 @@ int main(int argc, char** argv) {
             workspace.restorePictures(radios.selected);
             layoutOnePlot.w = std::max(60, static_cast<int>(ui->get_one_plot_w()));
             layoutOnePlot.h = std::max(30, static_cast<int>(ui->get_one_plot_h()));
+            view3dBank.paneScreen({});   // layout One has no panes: every pane's 3D surface is freed (the choices are kept)
             paneTick(selected(), layoutOnePlot, true);
             ++paneTicks[static_cast<std::size_t>(radios.selected)];
             publishPicture(selected());
@@ -3932,6 +3934,7 @@ int main(int argc, char** argv) {
             const auto splits = wm.get_splits();
             std::array<bool, kMaxRadios> onScreen{};
             for (const PaneCell& c : workspace.cells(winW, winH)) { if (c.occupied) { onScreen[static_cast<std::size_t>(c.slot)] = true; } }
+            view3dBank.paneScreen(onScreen);   // the panes' 3D surfaces: made for a pane that appeared, freed for a pane that left
             for (const int slot : workspace.slotsToTick(winW, winH)) {
                 RadioView& rv = radios.at(slot);
                 if (slot == radios.selected) { rv.state = state; }
@@ -3963,6 +3966,19 @@ int main(int argc, char** argv) {
                     ctx.linkTip = ls == LinkState::CouldNotFollow ? couldNotFollowTip(slot + 1, fmtMHz(rv.state.tunedHz)) : paneLinkTip(ls == LinkState::Linked);
                 }
                 workspacePublisher.publishPane(rv, ctx);
+                {   // this pane's 3D surface, from THIS radio's window, range and state
+                    foxsdr::slintview3d::PaneFrame pf;
+                    pf.running = (rv.state.flags & FOXAPI_RX_RUNNING) != 0;
+                    pf.dbMin = rv.state.dbMin;
+                    pf.dbMax = rv.state.dbMax;
+                    pf.centreHz = rv.fig.view.centreHz;
+                    pf.spanHz = rv.fig.view.spanHz;
+                    pf.tunedHz = rv.state.tunedHz;
+                    pf.nowMs = nowMs();
+                    pf.captionAge = cascade::i18n::tr("Age (s)");
+                    for (const auto& m : lists.markers) { pf.markers.push_back({m.hz, "M" + std::to_string(m.id) + " " + fmtNum(m.hz / 1e6, 3) + " MHz"}); }
+                    view3dBank.publishPane(slot, pf, ui->get_view_index() == 0);
+                }
             }
         }
         const ViewWindow v = selected().fig.view;   // the window the figures were laid out for (before this tick's frame moved the baseband)

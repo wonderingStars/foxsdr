@@ -900,6 +900,11 @@ private:
     HangWatchdog& w_;
 };
 
+// Is `name` (a module's file name) a graphics-card vendor's own driver: the display-stack list the freeze classifier uses (isDisplayPresentationStall),
+// less the Windows-owned names (opengl32, gdi32, dxgi, d3d*) and Mesa's software renderer. The crash handler asks it of a faulting module (a crash in
+// the driver is remembered: core/relaunch_marker.hpp, graphics-fault marker). Pure byte compares: no allocation, no lock, callable from a fault handler.
+bool isGraphicsDriverModule(const char* name);
+
 }  // namespace cascade::core
 
 #endif  // CASCADE_CORE_HANG_WATCHDOG_HPP

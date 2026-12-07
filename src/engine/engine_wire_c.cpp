@@ -516,7 +516,9 @@ void Engine::pumpWireC() {
     wc::Power& p = s.power();
     if (!s.powerStarted) {
         s.powerStarted = true;
-        p.sampleOnce();   // the first reading is made HERE, once, so the counters and handles the sampler's first query opens are in place before the engine's next pass reports its own (diagnostic bundles compare them)
+        // NO READING IS MADE HERE (0.99.118, freeze report GpuCounter::read: the first PDH "GPU Engine" counter took 30 s on a PC short of memory, on THIS thread, with
+        // the window not yet drawn). The sampler's own first pass (Power::loop) takes the first reading on its thread, a few microseconds after it starts; until it has, the
+        // perf.* facts are "" (not available), which every reader already treats as "no reading yet".
         p.startSampler();
         // THE PC GOING TO SLEEP UNKEYS FIRST (lane E14, 2026-11-30). On the operating system's own callback thread, before the notice is answered; the rest
         // (the key rules) is the pass's (ApiHostImpl::txPass). The watcher is part of wireC_, which goes before transmitter_ does.

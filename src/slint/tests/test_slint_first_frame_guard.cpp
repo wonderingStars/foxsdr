@@ -6,6 +6,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -17,6 +18,7 @@
 #include <windows.h>
 #endif
 
+#include "core/relaunch_marker.hpp"
 #include "first_frame_guard.hpp"
 #include "test_check.hpp"
 
@@ -119,6 +121,65 @@ int main() {
             const RendererChoice c(false);
             CHECK(::GetEnvironmentVariableA("SLINT_BACKEND", nullptr, 0) == 0);   // an ordinary start chooses nothing
         }
+    }
+#endif
+
+    // ---- A GRAPHICS-DRIVER CRASH REMEMBERED (fix lane E, cause 4): the next start is the restarted one, from the marker ------------------------------------
+#if defined(_WIN32)
+    {
+        namespace fs = std::filesystem;
+        const char* tmp = std::getenv("TEMP");
+        const fs::path dir = fs::path(tmp != nullptr && *tmp != '\0' ? tmp : ".") / ("foxsdr-gfxmark-" + std::to_string(::GetCurrentProcessId()));
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir, ec);
+        _putenv_s("FOXSDR_DIAG_DIR", dir.string().c_str());
+        _putenv_s("FOXSDR_GL", "");
+        const std::string path = cascade::core::graphicsFaultMarkerPath();
+        const auto seed = [&](const std::string& text) { std::ofstream(path, std::ios::binary | std::ios::trunc) << text; };
+        const auto slurp = [&] { std::ifstream in(path, std::ios::binary); return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>()); };
+        const std::string gone = "module: zzfakegfxicd64.dll\ncount: 1\nstamp: 0x11111111\nsize: 0x00002000\nnotice: pending\n";   // a module in no System32
+
+        // No marker: an ordinary start.
+        CHECK(!takeMark().present);
+        // A marker: the start is the software one, with no guard of its own (present, no event), the notice due once, and that written down at once.
+        seed(gone);
+        {
+            const Mark m = takeMark();
+            CHECK(m.present && m.remembered && m.noticeDue && m.module == "zzfakegfxicd64.dll" && m.startedEvent == 0 && m.firstPid == 0);
+            CHECK(!shouldGuard(false, nullptr, m.present));                    // no guard on this start
+            CHECK(decide(ended(0xC0000005ul, false, /*restart*/ m.present)) == Verdict::GiveUp);   // and a start that dies still ends in a give-up, never a loop
+            CHECK(noticeTitle(m) == "FoxSDR is drawing without your graphics card");
+            CHECK(noticeSentence(m).find("zzfakegfxicd64.dll") != std::string::npos && noticeSentence(m).find("FOXSDR_GL=hardware") != std::string::npos);
+            CHECK(slurp().find("notice: shown") != std::string::npos);
+        }
+        // The next start: still software, the notice not due again.
+        {
+            const Mark m = takeMark();
+            CHECK(m.present && m.remembered && !m.noticeDue);
+        }
+        // The person's switch clears it and the graphics card is used.
+        _putenv_s("FOXSDR_GL", "hardware");
+        CHECK(!takeMark().present);
+        CHECK(slurp().empty());
+        _putenv_s("FOXSDR_GL", "");
+        // A driver update clears it: kernel32.dll stands in for a driver that is on this machine, with another stamp than the marker holds.
+        seed("module: kernel32.dll\ncount: 2\nstamp: 0x00000001\nsize: 0x00001000\nnotice: pending\n");
+        CHECK(!takeMark().present);
+        CHECK(slurp().empty());
+        // The guard's own restart mark is not changed by any of it, and an ordinary mark's sentence is the old one.
+        {
+            ::SetEnvironmentVariableA(kMarkEnv, "77:c0000005:0");
+            _putenv_s(kMarkEnv, "77:c0000005:0");
+            seed(gone);
+            const Mark m = takeMark();
+            CHECK(m.present && !m.remembered && m.firstPid == 77);
+            CHECK(noticeSentence(m) == noticeSentence());
+            CHECK(slurp().find("notice: pending") != std::string::npos);   // the guard's restart does not spend the notice
+            cascade::core::clearGraphicsFaultMarker(path);
+        }
+        _putenv_s("FOXSDR_DIAG_DIR", "");
+        if (g_checksFailed == 0) { fs::remove_all(dir, ec); }
     }
 #endif
 

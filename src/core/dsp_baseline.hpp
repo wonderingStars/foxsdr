@@ -92,4 +92,19 @@ inline std::string dspBaselineText(double rateHz, std::size_t blockSamples, std:
     return line;
 }
 
+// THE BASELINE ACTED ON (0.99.118; field groups 5A76C1 and 25B7DE: `headroom` under 1 in 26 of 81 ringdrop reports, logged and never used). The DSP chain
+// ALONE - everything but the plugin decoders, whose cost is the plugins' and is shed by PluginRunner::processIq when the ring backs up - costs more than
+// the block lasts: this computer cannot keep up with this sample rate, whatever else runs. Under kDspChainTooHeavyHeadroom (1.0: the figures are a 5 s
+// mean of the busy time, and a mean over the block's duration is a thread that falls behind) the engine says so, once per rate, on the device panel's line and in the log. `blocks`, `busyNs` and `pluginNs` are over
+// the window; false with no block or no figures.
+constexpr double kDspChainTooHeavyHeadroom = 1.0;
+inline bool dspChainTooHeavy(double rateHz, std::size_t blockSamples, std::uint64_t blocks, std::uint64_t busyNs, std::uint64_t pluginNs) {
+    if (blocks == 0 || busyNs == 0 || !(rateHz > 0.0) || blockSamples == 0) { return false; }
+    const std::uint64_t chainNs = busyNs > pluginNs ? busyNs - pluginNs : 0;
+    if (chainNs == 0) { return false; }
+    const double budgetUs = 1.0e6 * static_cast<double>(blockSamples) / rateHz;
+    const double chainUs = static_cast<double>(chainNs) / 1000.0 / static_cast<double>(blocks);
+    return budgetUs / chainUs < kDspChainTooHeavyHeadroom;
+}
+
 }  // namespace cascade::core

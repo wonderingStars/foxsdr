@@ -394,6 +394,10 @@ endif()
 # the object format.
 if(MSVC)
     set_source_files_properties(src/gui/app_window.cpp PROPERTIES COMPILE_OPTIONS "/bigobj")
+    # src/engine/engine.cpp reached the same limit when the 0.99.118 fix lanes were merged: each lane
+    # alone compiled, the three that add to this file together (plugin rescans, the DSP minute and
+    # baseline, the audio recovery line) did not ("error C1128" on the merged tree, 7 Dec 2026).
+    set_source_files_properties(src/engine/engine.cpp PROPERTIES COMPILE_OPTIONS "/bigobj")
 endif()
 
 add_library(cascade_engine STATIC

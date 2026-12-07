@@ -508,8 +508,10 @@ void EngineService::pollWriter() {
         std::fprintf(stderr, "%s: %s\n", options_.label.c_str(), writer_.lastError().c_str());
         noteWrite(false, writer_.lastError());
         // THE SETTINGS FILE COULD NOT BE WRITTEN (a read-only profile, a full disk, a file another program holds)
-        // and the service carries on with what it has: counted, once a session.
-        cascade::core::health::noteRecovered(cascade::core::health::Recovered::CfgSave);
+        // and the service carries on with what it has: counted, once a session - but only when the keeper's own retry has failed too (0.99.118: 13
+        // reports at uptime 0-25 s were first failures that the next try, a few seconds later, cured). The writer has already tried the replace for
+        // about a second (core/config.cpp), so a second refused SAVE in a row is a hold that is not letting go.
+        if (failures_ >= 2) { cascade::core::health::noteRecovered(cascade::core::health::Recovered::CfgSave); }
     }
 }
 
@@ -525,17 +527,24 @@ void EngineService::noteWrite(bool ok, const std::string& error) {
     failureFresh_ = true;  // the next look gives it the clock
     if (!failureLogged_) {
         failureLogged_ = true;
-        const char* cause = "the write failed";
+        std::string cause = "the write failed";
         if (error.find("cannot create temp file") != std::string::npos) {
             cause = "the settings folder would not take a new file";
         } else if (error.find("atomic replace") != std::string::npos) {
             cause = "the settings file is held by another program or could not be replaced";
+            // THE SYSTEM'S CODE (a number: which kind of hold it was) is kept in the line, which is what the issue report carries
+            const std::size_t at = error.find("(code ");
+            if (at != std::string::npos) {
+                std::size_t end = at + 6;
+                while (end < error.size() && error[end] >= '0' && error[end] <= '9') { ++end; }
+                if (end > at + 6) { cause += ", code " + error.substr(at + 6, end - at - 6); }
+            }
         } else if (error.find("write to temp file") != std::string::npos) {
             cause = "the write failed part way";
         } else if (error.find("cannot create directory") != std::string::npos) {
             cause = "the settings folder could not be made";
         }
-        cascade::core::diagWarnf("config: the settings could not be saved (%s); trying again, with a longer wait each time", cause);
+        cascade::core::diagWarnf("config: the settings could not be saved (%s); trying again, with a longer wait each time", cause.c_str());
     }
 }
 

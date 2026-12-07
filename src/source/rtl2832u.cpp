@@ -86,6 +86,16 @@ void Rtl2832u::noteIfTimedOut(std::chrono::steady_clock::time_point began) {
     if (std::chrono::steady_clock::now() - began + std::chrono::milliseconds(25) >= std::chrono::milliseconds(controlTimeoutMs_)) { opTimedOut_ = true; }
 }
 
+void Rtl2832u::noteResult(int r, std::chrono::steady_clock::time_point began) {
+    opMovedData_ = true;
+    if (r >= 0) {
+        opRefusedAtOnce_ = false;   // a later transfer of the same operation made good (the tuner's own second attempt)
+        return;
+    }
+    noteIfTimedOut(began);
+    if (!opTimedOut_) { opRefusedAtOnce_ = true; }
+}
+
 // The only two places a transfer reaches the transport, so the keep-going token (rtl2832u.hpp) is honoured by every one.
 int Rtl2832u::ctlOut(std::uint8_t requestType, std::uint8_t request, std::uint16_t value, std::uint16_t index, const std::uint8_t* data, std::size_t len) {
     if (stopped()) { return -1; }
@@ -94,7 +104,7 @@ int Rtl2832u::ctlOut(std::uint8_t requestType, std::uint8_t request, std::uint16
     const Traced traced(trace_);
     const auto began = std::chrono::steady_clock::now();
     const int r = dev_.controlOut(requestType, request, value, index, data, len, controlTimeoutMs_);
-    if (r < 0) { noteIfTimedOut(began); }
+    noteResult(r, began);
     return r;
 }
 
@@ -105,7 +115,7 @@ int Rtl2832u::ctlIn(std::uint8_t requestType, std::uint8_t request, std::uint16_
     const Traced traced(trace_);
     const auto began = std::chrono::steady_clock::now();
     const int r = dev_.controlIn(requestType, request, value, index, data, len, controlTimeoutMs_);
-    if (r < 0) { noteIfTimedOut(began); }
+    noteResult(r, began);
     return r;
 }
 

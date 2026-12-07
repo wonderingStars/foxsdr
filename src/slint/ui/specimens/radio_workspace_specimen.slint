@@ -8,12 +8,12 @@
 // (probe-mask): bit 0 GAIN, 1 SQL, 2 VOL, 3 RATE, 4 BIAS, 5 the decoder chip. The test sets `probe-data` (a decoder running or not) and `probe-width`, and holds the order in which a narrow pane gives figures up.
 import { Theme, Skin, Workbench, NightWatch } from "../theme.slint";
 import { RadioWorkspace, WorkspaceBar, WorkspaceModel, WorkspaceCell } from "../workspace.slint";
-import { RadioPane, RadioPaneData } from "../radio_pane.slint";
+import { RadioPane, RadioPaneData, PaneWf3d } from "../radio_pane.slint";
 import { AxisTick, DbTick, BandSegment, BookmarkMark, PluginMark, UserMarker } from "../spectrum.slint";
 import { AgeTick } from "../waterfall.slint";
 import { TipLayer } from "../tooltip.slint";
 export { Theme, Skin, Workbench, NightWatch, WorkspaceModel, WorkspaceCell }
-export { RadioPaneData, AxisTick, DbTick, BandSegment, BookmarkMark, PluginMark, UserMarker, AgeTick }
+export { RadioPaneData, PaneWf3d, AxisTick, DbTick, BandSegment, BookmarkMark, PluginMark, UserMarker, AgeTick }
 
 component Probe inherits RadioPane {
     visible: false;

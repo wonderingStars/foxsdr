@@ -481,6 +481,17 @@ if(WIN32)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_late/$<CONFIG>")
 endif()
 
+# A DLL NAMED LIKE AN INTEL OPENGL DRIVER (ig11icd64.dll), for test_crash_capture: the same faulting export as late_fault_fixture, in a folder of its own, so that a
+# fault inside it is a fault in "a graphics driver" to the crash handler (the graphics-fault marker, 0.99.118). Windows only.
+if(WIN32)
+    add_library(fake_gfx_driver_fixture MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/late_fault_dll.cpp")
+    set_target_properties(fake_gfx_driver_fixture PROPERTIES
+        PREFIX ""
+        OUTPUT_NAME "ig11icd64"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_gfx_driver/$<CONFIG>"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_gfx_driver/$<CONFIG>")
+endif()
+
 # A STAND-IN FOR A RUNNING UPDATE SETUP (tests/fixtures/update_setup_fixture.cpp): it only stays running, and shows one window when given a title.
 # test_fetch_place and test_update_setup copy it to a setup's file name. It links nothing of FoxSDR's, so a copy in an empty folder needs no DLL
 # beside it. Windows only, as the cases are.
@@ -907,6 +918,10 @@ foreach(src ${CASCADE_TESTS})
         # Loads the late fixture by full path after arming its handlers.
         add_dependencies(${name} late_fault_fixture)
         add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:late_fault_fixture>")
+    elseif(name STREQUAL "test_crash_capture" AND TARGET fake_gfx_driver_fixture)
+        # The stand-in graphics driver (ig11icd64.dll), loaded by a child that then faults inside it: the graphics-fault marker.
+        add_dependencies(${name} fake_gfx_driver_fixture)
+        add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:fake_gfx_driver_fixture>")
     else()
         add_test(NAME ${name} COMMAND ${name})
     endif()
@@ -920,7 +935,7 @@ foreach(src ${CASCADE_TESTS})
         # some forty engines built one after another, with real network waits: about a minute alone, past 120 s beside other builds (2026-11-30)
         set_tests_properties(${name} PROPERTIES TIMEOUT 300)
     endif()
-    if(name STREQUAL "test_engine_api_notices" OR name STREQUAL "test_engine_api_store_latest")
+    if(name STREQUAL "test_engine_api_notices" OR name STREQUAL "test_engine_api_store_latest" OR name STREQUAL "test_engine_api_store_rescans")
         set_tests_properties(${name} PROPERTIES TIMEOUT 300)   # a dozen engines, real modules, store runs
     endif()
     # Every MCP tool with every argument shape, in every transmit state, at the server's own rate of calls (lane E20, mcp_tx_sweep.hpp): paced, so long.
@@ -1254,6 +1269,16 @@ endif()
 if(TARGET test_engine_api_store_latest)
     add_dependencies(test_engine_api_store_latest notices_fixture_v1 notices_fixture_v11 notices_fixture_v2 notices_fixture_two notices_fixture_two_v11)
     target_compile_definitions(test_engine_api_store_latest PRIVATE
+        FIXTURE_NOTICES_V1="$<TARGET_FILE:notices_fixture_v1>"
+        FIXTURE_NOTICES_V11="$<TARGET_FILE:notices_fixture_v11>"
+        FIXTURE_NOTICES_V2="$<TARGET_FILE:notices_fixture_v2>"
+        FIXTURE_NOTICES_TWO="$<TARGET_FILE:notices_fixture_two>"
+        FIXTURE_NOTICES_TWO_V11="$<TARGET_FILE:notices_fixture_two_v11>")
+endif()
+# ONE RESCAN PER STORE RUN (0.99.118, fix lane A1): the same fixture modules as the newest-version test.
+if(TARGET test_engine_api_store_rescans)
+    add_dependencies(test_engine_api_store_rescans notices_fixture_v1 notices_fixture_v11 notices_fixture_v2 notices_fixture_two notices_fixture_two_v11)
+    target_compile_definitions(test_engine_api_store_rescans PRIVATE
         FIXTURE_NOTICES_V1="$<TARGET_FILE:notices_fixture_v1>"
         FIXTURE_NOTICES_V11="$<TARGET_FILE:notices_fixture_v11>"
         FIXTURE_NOTICES_V2="$<TARGET_FILE:notices_fixture_v2>"

@@ -40,11 +40,13 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/plugin_host.hpp"
+#include "core/plugin_module_check.hpp"
 
 #include "core/leak_on_purpose.hpp"
 #include "core/plugin_run.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -53,6 +55,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <new>
 #include <string>
 #include <utility>
 #include <vector>
@@ -66,6 +69,24 @@
 #endif
 
 #include "test_check.hpp"
+
+// THE ALLOCATION-FAILURE SEAM (the tree's other tests replace operator new the same way: test_publish_cost, test_engine_publish_alloc): while armed with a
+// size, the FIRST allocation of that many bytes (to 64 more: MSVC pads a large vector's block for alignment) throws std::bad_alloc, once. Armed for one call only, with a size no other allocation of the call
+// has, so the failure falls on the one allocation meant (the vector that holds a plugin file).
+namespace {
+std::atomic<std::size_t> g_failAllocOfSize{0};
+}
+void* operator new(std::size_t n) {
+    std::size_t armed = g_failAllocOfSize.load(std::memory_order_relaxed);
+    if (armed != 0 && n >= armed && n <= armed + 64 && g_failAllocOfSize.compare_exchange_strong(armed, 0)) { throw std::bad_alloc(); }
+    if (void* p = std::malloc(n != 0 ? n : 1)) { return p; }
+    throw std::bad_alloc();
+}
+void* operator new[](std::size_t n) { return ::operator new(n); }
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete[](void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
 
 namespace fs = std::filesystem;
 
@@ -752,6 +773,50 @@ void testScanGarbageModule() {
         CHECK(rec.decoder == nullptr);
         std::printf("  garbage module reason: %s\n", rec.error.c_str());
     }
+
+    std::error_code ec;
+    fs::remove_all(d, ec);
+}
+
+// A PC OUT OF MEMORY ON ONE PLUGIN FILE (field report, 5 Dec 2026: std::bad_alloc from checkModuleFile on the control thread, nothing to catch it, the
+// program ended). The file's bytes are held in a vector to be judged; when that allocation fails the plugin is not loadable - with the reason - and the
+// scan goes on with every other file.
+void testScanSurvivesOutOfMemoryOnOneFile() {
+    const fs::path d = tmpDir("oom");
+    const std::string junk(5000, 'j');          // (5000: a size nothing else in the scan allocates)
+    writeFile(d / mod("bigone"), junk.data(), junk.size());
+    const char other[] = "another file that is not a portable executable";
+    writeFile(d / mod("smallone"), other, sizeof(other) - 1);
+
+    // the check on its own
+    g_failAllocOfSize = 5000;
+    const cascade::core::ModuleCheck c = cascade::core::checkModuleFile((d / mod("bigone")).string());
+    g_failAllocOfSize = 0;
+    CHECK(c.verdict == cascade::core::ModuleVerdict::Unreadable);
+    CHECK(contains(c.detail, "not enough memory"));
+
+    // and through the scan: both files are recorded, the one that could not be checked says why, the other is judged as always
+    PluginHost host;
+    g_failAllocOfSize = 5000;
+    host.scan(d.string());
+    g_failAllocOfSize = 0;
+    CHECK(host.plugins().size() == 2);
+    int refusedForMemory = 0;
+    for (const LoadedPlugin& rec : host.plugins()) {
+        CHECK(!rec.loaded);
+        CHECK(!rec.error.empty());
+        if (contains(rec.error, "not enough memory")) {
+            ++refusedForMemory;
+            CHECK(contains(rec.path, mod("bigone").c_str()));
+        } else {
+            CHECK(contains(rec.path, mod("smallone").c_str()));
+        }
+    }
+    CHECK(refusedForMemory == 1);
+
+    // with memory back the same file is judged as a file again (nothing was remembered against it)
+    host.scan(d.string());
+    for (const LoadedPlugin& rec : host.plugins()) { CHECK(!contains(rec.error, "not enough memory")); }
 
     std::error_code ec;
     fs::remove_all(d, ec);
@@ -2400,6 +2465,7 @@ int main() {
     testScanMissingDirectory();
     testScanEmptyDirectory();
     testScanGarbageModule();
+    testScanSurvivesOutOfMemoryOnOneFile();
     testScanRecordsFileSize();
     testScanRealModuleWithoutEntryPoint();
     testDeterministicOrder();

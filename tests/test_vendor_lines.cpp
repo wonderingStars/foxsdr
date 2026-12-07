@@ -220,7 +220,8 @@ int main(int argc, char** argv) {
         // and it is not the pipe.
         CHECK(cascade::core::originalStderrHandle() != ::GetStdHandle(STD_ERROR_HANDLE));
 
-        // The file got the same lines the ring did.
+        // The file got the same lines the ring did (0.99.118: once the log's writer has caught up).
+        CHECK(log.flushFile(10000));
         const std::string file = readFile(dir / "foxsdr.log");
         CHECK(file.find("vendor: rtlsdr_read_async: dev_lost") != std::string::npos);
         CHECK(file.find("vendor: usb bulk transfer failed") != std::string::npos);

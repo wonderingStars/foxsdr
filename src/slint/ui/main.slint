@@ -40,7 +40,7 @@ import { Checkbox } from "fields.slint";
 import { LaneS4b } from "s4b_bank.slint";   // screen lane S4b (docs/multi-radio-records/screen-s4b.md)
 import { LaneS4 } from "s4_bank.slint";   // screen lane S4 (docs/multi-radio-records/screen-s4-wave8.md): the scanner's saved hits, the outputs and the alerts
 import { LaneC, LCQuick, LCShortcut, LCRecording } from "tools_bank.slint";   // screen lane C (docs/multi-radio-records/screen-c.md): its one global and the row structs
-import { Card, Banner, CardTone } from "cards.slint";
+import { Card, CardTone } from "cards.slint";
 import { RunningStrip, RunningList, RunningEntry } from "running_strip.slint";
 export { RunningEntry }   // lane E18: the running plugins' rows (kit_publish.cpp)
 import { SlowRadioBanners, SlowRadioRow } from "slow_radio.slint";
@@ -93,8 +93,8 @@ import { GlobeEvents, GlobeModel, GlobeControl, GlobeChipModel } from "globe_vie
 import { WorkspaceModel, WorkspaceCell, WorkspaceBar, RadioWorkspace, AddRadioCard, StripRadio, MasterLamp, MixRow, AddChoice } from "workspace.slint";
 import { RadioStripBlock, AudioMixBlock, RadioTag, KTile, LaneKMatrix } from "radio_strip.slint";
 export { StripRadio, MasterLamp, MixRow, AddChoice }
-import { RadioPaneData } from "radio_pane.slint";
-export { WorkspaceModel, WorkspaceCell, RadioPaneData }   // the radio workspace (docs/multi-radio-records/screen-s3.md): the host publishes its model and answers its callbacks
+import { RadioPaneData, PaneWf3d } from "radio_pane.slint";
+export { WorkspaceModel, WorkspaceCell, RadioPaneData, PaneWf3d }   // the radio workspace (docs/multi-radio-records/screen-s3.md): the host publishes its model and answers its callbacks
 export { GlobeEvents, GlobeModel, GlobeControl, GlobeChipModel }
 export { LaneC, LCQuick, LCShortcut, LCRecording }   // screen lane C: the host (lanec_publish.cpp) sets the global and answers its act(id, text)
 import { MapJEvents, LayerRow, ReplayModel, FilterModel, MapJModel, PolarDot, SkyModel, AntennaModel } from "mapj.slint";   // screen lane J (docs/multi-radio-records/screen-j.md): the map's layers, replay and filter, the Sky and Antenna pages
@@ -154,6 +154,37 @@ component Sheet inherits Rectangle {
         if root.closable : Key { x: parent.width - 38px; y: 8px; width: 28px; height: 24px; icon-only: true; flat: true; icon: @image-url("icons/close.svg"); icon-size: 12px;
             tooltip: @tr("Close"); accessible-label: @tr("Close"); clicked => { root.dismissed(); } }
     }
+}
+
+// A NOTE IN THE STATUS BAR: one sentence and the key that answers it ("Sound muted by ..." / "Stop plugin", "Retuned for ..." / "Go back"), in the tone's ground. It asks for its sentence and its key; when
+// the bar has less, the sentence is cut short with an ellipsis (the whole of it is the tip while it is cut, and the accessible label always), down to the key alone.
+component StatusNote inherits Rectangle {
+    in property <string> text;
+    in property <string> key-label;
+    in property <string> key-tooltip;
+    in property <CardTone> tone: CardTone.warn;
+    callback key-clicked();
+    property <bool> shortened: words.preferred-width > words.width + 0.5px;
+    height: 26px;
+    min-width: note-key.preferred-width + 8px + 2px + 6px;
+    preferred-width: words.preferred-width + note-key.preferred-width + 8px + 2px + 6px;
+    background: root.tone == CardTone.warn ? Theme.card-warn : Theme.card;
+    border-width: Theme.hairline;
+    border-color: root.tone == CardTone.warn ? Theme.card-warn-line : Theme.line-strong;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.text;
+    area := TouchArea { width: parent.width; height: parent.height; }
+    HorizontalLayout {
+        padding-left: 8px; padding-right: 2px; spacing: 6px;
+        words := Text {
+            text: root.text; color: Theme.fg; font-family: Theme.font-ui; font-size: Theme.font-small;
+            vertical-alignment: center; overflow: elide; min-width: 0px; horizontal-stretch: 1; accessible-role: none;
+        }
+        VerticalLayout { alignment: center;
+            note-key := Key { label: root.key-label; small: true; min-w: 0px; tooltip: root.key-tooltip; clicked => { root.key-clicked(); } }
+        }
+    }
+    TipTimer { x: 0px; y: 0px; hovered: area.has-hover && root.shortened; text: root.text; anchor-h: root.height; }
 }
 
 export component MainWindow inherits Window {
@@ -543,9 +574,12 @@ export component MainWindow inherits Window {
                 // row two. Nothing is hidden: every control is in the window at every width from 1024 px. The blocks are placed here by hand (a layout
                 // cannot wrap); the x of a block is the sum of the widths before it, as the layout's was.
                 property <length> gap: 29px;   // 14 + the 1 px line + 14, between blocks
-                property <bool> radio-on: WorkspaceModel.radio-count > 1 && !root.compact-strip;   // STAGE S4: the radios' own block, only from 1760 px (then the strip is one row)
+                property <length> need-one: 32px + 4 * self.gap + stopb.preferred-width + freqb.preferred-width + modeb.preferred-width + 396px + 120px;   // 120: the antenna-power block's own width (its hint elides); WITHOUT the radios' block
+                // STAGE S4: the radios' own block, only from 1760 px AND only while the strip still holds ONE row with it: the block is 262 px and a gap wider than the strip without it, and the fit rule
+                // (need-one) did not count it, so with two or more radios in a window 1760 px to about 2100 px wide the lanes fell under their 396 px and the volume lane slid under the BIAS TEE block
+                // (user report, 0.99.117). Where the block does not fit the radios' selector, STOP keys and MASTER lamps live in the workspace bar, as they do in a compact window (`radios-in-strip` below).
+                out property <bool> radio-on: WorkspaceModel.radio-count > 1 && !root.compact-strip && self.width >= self.need-one + 262px + self.gap;
                 property <length> radio-w: self.radio-on ? 262px + self.gap : 0px;
-                property <length> need-one: 32px + 4 * self.gap + stopb.preferred-width + freqb.preferred-width + modeb.preferred-width + 396px + 120px;   // 120: the antenna-power block's own width (its hint elides)
                 out property <bool> two-rows: self.width < self.need-one;
                 out property <length> row2-h: self.two-rows ? max(stopb.preferred-height, biasb.preferred-height) + 8px : 0px;
                 property <length> x-stop: 16px + self.radio-w;
@@ -558,7 +592,7 @@ export component MainWindow inherits Window {
                 property <length> row2-pad: 8px;
 
                     // STAGE S4: with more than one radio open the strip starts with the radios' own block (docs/multi-radio-records/screen-s4.md); with one radio it is not there and the strip is as it was
-                    if self.radio-on : RadioStripBlock { x: 16px; y: 0px; height: Theme.strip-h; }
+                    if self.radio-on : RadioStripBlock { x: 16px; y: 0px; width: 262px; height: Theme.strip-h; }   // its own 262 px: outside a layout a block takes the width of its parent, whatever its max-width
                     if self.radio-on : VLine { x: 16px + 262px + 14px; y: (Theme.strip-h - 72px) / 2; }
 
                     stopb := HorizontalLayout { // STOP + the four MASTER lamps
@@ -894,9 +928,9 @@ export component MainWindow inherits Window {
                     // layout puts the grid of panes where the spectrum and waterfall are. With ONE radio there is no bar, ws-bar-h is 0 and this view is exactly what it was.
                     // STAGE S5: the bar wraps its groups onto as many 30 px rows as the width asks (WorkspaceModel.bar-h, written by the bar), and in a compact window it is on EVERY tab (the radios' selector,
                     // STOP keys and MASTER lamps live in it there), so the PATCH, SCOPE and plugin views start below it too.
-                    private property <bool> ws-bar-on: WorkspaceModel.radio-count > 1 && (root.view-index == 0 || root.compact-strip);
+                    private property <bool> ws-bar-on: WorkspaceModel.radio-count > 1 && (root.view-index == 0 || !sb.radio-on);   // the radios' groups are in the bar on every tab whenever the strip has no room for their block
                     private property <length> ws-bar-h: self.ws-bar-on ? WorkspaceModel.bar-h : 0px;
-                    if self.ws-bar-on : WorkspaceBar { x: 0; y: 0; width: parent.width; compact: root.compact-strip; receiver: root.view-index == 0; }
+                    if self.ws-bar-on : WorkspaceBar { x: 0; y: 0; width: parent.width; compact: !sb.radio-on; receiver: root.view-index == 0; }
                     if root.view-index == 0 && WorkspaceModel.shown-layout > 0 : RadioWorkspace { x: 0; y: parent.ws-bar-h; width: parent.width; height: max(0px, parent.height - parent.ws-bar-h); }
                     if root.view-index == 0 : TourAnchor { stop: 3; x: 0px; y: parent.ws-bar-h; width: parent.width; height: max(0px, parent.height - parent.ws-bar-h); }   // the first-launch tour: the spectrum and the waterfall, whichever layout draws them
                     if root.view-index == 0 && WorkspaceModel.shown-layout == 0 : Rectangle {   // the wells are placed, not laid out: a layout here fed its 120 px minimum to the window's own size
@@ -981,12 +1015,15 @@ export component MainWindow inherits Window {
             // THE ROW HOLDS ITS WIDTH (6.38.3): a layout's minimum width travels up through every parent that has no width of its own,
             // and the status bar asks for more than the window when the catalogue's words are longer than the English ones (French, German).
             // A Rectangle with a width of its own stops that climb (tests/test_slint_constraints.cpp), and clips what still does not fit.
-            Rectangle { x: 0; y: 0; width: parent.width; height: parent.height; clip: true;
+            sbar := Rectangle { x: 0; y: 0; width: parent.width; height: parent.height; clip: true;
+                property <length> notes-w: max(0px, min(notes-row.preferred-width, self.width - 4px - status-keys.preferred-width));
                 HorizontalLayout { padding-left: 4px; spacing: 0px;
                     // THE KEYS KEEP THEIR WORDS, THE CHIPS GIVE WAY (lane S1, the S6 leftover: "Report a bug / dislike" ran past the window's edge at 1280 in 15 languages when several radios were open, and
                     // at 800 the keys were pushed out by chips that cannot shrink below their lamp, key and value). The chips live in an area of their own that takes what the keys leave and clips there; a
                     // chip whose cell does not fit in that area is not drawn (it would be a clipped half chip), and the first chip always is. The keys are a group with the width of their words.
-                    chips-area := Rectangle { horizontal-stretch: 1; min-width: 0px; clip: true;
+                    // THE TWO NOTES ("Sound muted by ...", "Retuned for ...") sit between the chips and the keys, and the chips give way to them first: the chips area takes what the notes and the keys leave.
+                    // A note that does not fit is cut short with an ellipsis, down to just its key (its sentence stays in its tip and in its accessible label), so the keys and the clock never move.
+                    chips-area := Rectangle { width: max(0px, sbar.width - 4px - sbar.notes-w - status-keys.preferred-width); clip: true;
                         HorizontalLayout { padding-left: 0px; spacing: 0px; alignment: start;
                             for c[i] in root.status : Rectangle {   // a chip may be squeezed down to its lamp, key and value; its detail elides first (docs 6.62)
                                 min-width: chip.min-content-width; preferred-width: chip.content-width; max-width: chip.content-width;
@@ -999,6 +1036,14 @@ export component MainWindow inherits Window {
                                     clicked => { root.status-clicked(i); }
                                 }
                             }
+                        }
+                    }
+                    Rectangle { width: sbar.notes-w; clip: true;   // the notes: room for what they ask for, never more than the chips and the keys leave
+                        notes-row := HorizontalLayout { x: 0px; width: parent.width; spacing: 6px; alignment: end;
+                            if root.muted-by != "" : StatusNote { text: @tr("Sound muted by {}", root.muted-by); key-label: @tr("Stop plugin"); tone: CardTone.warn; key-clicked => { root.stop-muting-plugin(); } }
+                            if root.retuned-for != "" : StatusNote { text: @tr("Retuned for {}", root.retuned-for); key-label: @tr("Go back"); tone: CardTone.neutral;
+                                key-tooltip: @tr("Puts back the frequency, the mode and the passband from before");
+                                key-clicked => { root.retune-go-back(); } }
                         }
                     }
                     Rectangle { min-width: status-keys.preferred-width; preferred-width: status-keys.preferred-width; max-width: status-keys.preferred-width;
@@ -1256,24 +1301,12 @@ export component MainWindow inherits Window {
     // THE POINTER LEDGER (window-gaps-2, row 1457): one line across the top of the window while its tick is on; it takes no clicks
     PointerLedgerStrip { x: 0px; y: 0px; width: root.width; }
     // ===================== the tip layer: LAST, so a tooltip draws over the pages, the torn-off windows and the sheets =====================
-    // the sound-muted banner (Workbench IA 7): a slim bar over the bottom of the page area, ABOVE the status bar. It used to sit in the layout under the strip, so the whole page jumped by its
-    // height every time a plugin muted or let go, and a click aimed at the old place landed on the wrong control (drive fixes 3, item 10). It takes no room now: nothing moves.
-    if root.muted-by != "" : Banner {
-        x: Theme.rail-w; y: max(0px, root.height - Theme.status-h - root.running-h - 28px); width: max(0px, root.width - Theme.rail-w);
-        text: @tr("Sound muted by {}", root.muted-by); key-label: @tr("Stop plugin"); tone: CardTone.warn; key-clicked => { root.stop-muting-plugin(); }
-    }
-    // RETUNED FOR X (lane E18): after the radio was retuned by itself - a preset key, a START, a mode key, the band plan's mode - one plain line with the way back,
-    // in the muted bar's place (above it when both are there). It goes when the user tunes by hand. It takes no room: nothing moves.
-    if root.retuned-for != "" : Banner {
-        x: Theme.rail-w; y: max(0px, root.height - Theme.status-h - root.running-h - (root.muted-by != "" ? 56px : 28px)); width: max(0px, root.width - Theme.rail-w);
-        text: @tr("Retuned for {}", root.retuned-for); key-label: @tr("Go back"); tone: CardTone.neutral;
-        key-tooltip: @tr("Puts back the frequency, the mode and the passband from before");
-        key-clicked => { root.retune-go-back(); }
-    }
-    // CF3: a radio that is slow to respond says so over the bottom of the page area, above the status bar, above the running plugins' strip (lane E18) and above the
-    // muted bar and the "Retuned for" line (28 px each) when they are there. It takes no room.
+    // THE SOUND-MUTED AND RETUNED-FOR NOTES are in the status bar (StatusNote, beside its keys): they used to be bars drawn over the bottom of the page area, which hid the bottom 28 px of every page
+    // (the map's zoom-out key could not be clicked) - and they had been overlays so that the page did not jump by their height when a plugin muted (drive fixes 3, item 10). In the status bar, whose
+    // height is fixed, they cover nothing and move nothing.
+    // CF3: a radio that is slow to respond says so over the bottom of the page area, above the status bar and above the running plugins' strip (lane E18). It takes no room.
     if root.slow-radios.length > 0 : SlowRadioBanners {
-        x: Theme.rail-w; y: max(0px, root.height - Theme.status-h - root.running-h - self.height - (root.muted-by != "" ? 28px : 0px) - (root.retuned-for != "" ? 28px : 0px)); width: max(0px, root.width - Theme.rail-w);
+        x: Theme.rail-w; y: max(0px, root.height - Theme.status-h - root.running-h - self.height); width: max(0px, root.width - Theme.rail-w);
         rows: root.slow-radios;
         choose(radio, what, serial) => { root.slow-radio-choice(radio, what, serial); }
     }

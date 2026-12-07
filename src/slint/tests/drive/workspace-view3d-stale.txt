@@ -1,0 +1,20 @@
+#! frames=900 testradios=4 size=1600x900
+# workspace-view3d-stale (0.99.118 fix D2 follow-up): the 3D publisher keeps its own copy of the interface half's view3d text. A layout saved, or the workspace changed, AFTER it loaded
+# used to be overwritten with the older copy by the next 3D save (a pane's 2D / 3D key, a single-view camera move). Both entries must survive those saves.
+10 state workspace.radios == 4
++1 choose "Layouts" "Manage layouts..."
++5 state layouts.open == 1
++1 type "Layout name" "Stale test"
++1 click "Save the current layout"
++3 state layouts.count == 1
++1 state workspace.savedview contains "layouts:n=Stale test"
+# the workspace changes (2 x 2), and its memory is written a moment later
++1 click "2 x 2"
++12 state workspace.shown == 2
++30 state workspace.savedview contains "workspace:"
+# the pane's 3D key saves the 3D text: both entries are still there after it
++1 click "Radio 2: 3D SURFACE"
++10 state view3d.pane.2.on == 1
++30 state cfg.view3d contains "wfpanes:"
+state cfg.view3d contains "layouts:n=Stale test"
+state cfg.view3d contains "workspace:"

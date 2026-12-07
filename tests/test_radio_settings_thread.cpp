@@ -12,8 +12,10 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -98,8 +100,15 @@ std::unique_ptr<src::DeviceSource> makeRadio(const std::string& kind) {
 // transfer froze the program, field report 2 Dec 2026; tests/test_rtlsdr_gain_hang.cpp holds that), so the fake is listed under another driver's name.
 constexpr const char* kStaysKind = "hackrf";
 
+// 0.99.118 fix lane C: THE GENERIC FAKE AGAIN, listed as a Soapy radio (a MSi2500 through SoapyMiri froze the pass, field report 0E98DE15, 0.99.116): a Soapy
+// radio's settings leave the control thread too. A different serial, so the pick is told apart from the "stays" one.
+constexpr const char* kSoapyKind = "soapy";
+const std::string kSoapyArgs = "serial=00000009";
+
 std::vector<src::NativeDeviceInfo> scan() {
-    return {{"sdrplay", "SDRplay RSPduo", kArgs}, {kStaysKind, "Mock radio (serial 00000001)", engine_api_test::kFakeRadioArgs}};
+    return {{"sdrplay", "SDRplay RSPduo", kArgs},
+            {kStaysKind, "Mock radio (serial 00000001)", engine_api_test::kFakeRadioArgs},
+            {kSoapyKind, "Mock Soapy radio (serial 00000009)", kSoapyArgs}};
 }
 
 void setEnv(const char* name, const std::string& value) {
@@ -247,6 +256,18 @@ struct AppWindowTestAccess {
                 if (r != now) { return r; }
             }
             return now;
+        });
+    }
+    // What the radio itself holds for a gain stage, and what the engine shows for it.
+    static double radioGain(AppWindow& a, const std::string& stage) {
+        return passseam::read<double>(eng(a), [&] { return eng(a).rx().device_ == nullptr ? std::nan("") : eng(a).rx().device_->gainDb(stage); });
+    }
+    static double shownGain(AppWindow& a, const std::string& stage) {
+        return passseam::read<double>(eng(a), [&] {
+            for (std::size_t i = 0; i < eng(a).rx().deviceGainNames_.size(); ++i) {
+                if (eng(a).rx().deviceGainNames_[i] == stage) { return static_cast<double>(eng(a).rx().deviceGainsDb_[i]); }
+            }
+            return std::nan("");
         });
     }
     static std::string antennaName(AppWindow& a) {
@@ -400,6 +421,41 @@ void otherDriver(AppWindow& app) {
     Access::chooseGenerator(app);
 }
 
+// A SOAPY RADIO'S GAIN BURST (field report 0E98DE15). Eight gain commands arrive in one pass and the driver takes 1.2 s over each: on the control thread
+// that is about 10 s of one pass (the watchdog's 5 s); off it the pass is the queueing only, and the last value wins.
+void soapyDriver(AppWindow& app) {
+    std::printf("  a Soapy radio: a burst of slow gain commands does not hold the pass, and the last one lands\n");
+    Access::choose(app, kSoapyArgs);
+    CHECK(Access::waitOpen(app));
+    std::this_thread::sleep_for(Ms(100));
+    CHECK(Access::settle(app, 10000));
+
+    const Seen one = Access::command(app, cmd::makeText(FOXAPI_OP_SET_GAIN, "TUNER", 0, 0, 10.0));
+    say("one gain command", one);
+    CHECK(one.offControl("setGainDb"));  // off the control thread, whatever the driver takes
+
+    CHECK(Access::settle(app, 10000));
+    engine_api_test::fakeRadioGainDelayMs().store(1200);
+    long long longest = 0;
+    const Seen all = Access::watch(app, [&](cascade::engine::Engine& e, Seen&) {
+        for (int i = 0; i < 8; ++i) {
+            const auto c0 = std::chrono::steady_clock::now();
+            const cmd::QueuedCommand q = cmd::makeText(FOXAPI_OP_SET_GAIN, "TUNER", 0, 0, 12.0 + i);
+            (void)e.applyCommand(q.c, q.longText);
+            longest = std::max(longest, msSince(c0));
+        }
+    });
+    engine_api_test::fakeRadioGainDelayMs().store(0);
+    std::printf("    8 gain commands, each held 1200 ms: the pass took %lld ms, the longest command %lld ms\n", all.ms, longest);
+    CHECK(all.ms < 400);
+    CHECK(longest < 400);
+    CHECK(Access::settle(app, 30000));
+    // What the radio really has, and what the screen shows: the last command's value.
+    CHECK(std::fabs(Access::radioGain(app, "TUNER") - 19.0) < 0.05);
+    CHECK(std::fabs(Access::shownGain(app, "TUNER") - 19.0) < 0.05);
+    Access::chooseGenerator(app);
+}
+
 void sdrPlay(AppWindow& app, fakesdrplay::FakeSdrPlayApi& fake) {
     std::printf("  an SDRplay radio: the settings leave the control thread, and the pass does not wait\n");
     Access::choose(app, kArgs);
@@ -510,6 +566,7 @@ int main() {
     {
         th::TestWindow app;
         otherDriver(app);
+        soapyDriver(app);
         patchRadio(app, "not an SDRplay", pc::makeDeviceKey(kStaysKind, engine_api_test::kFakeRadioArgs));
         sdrPlay(app, fake);
         Access::installWorkerHold(&holdWorker);

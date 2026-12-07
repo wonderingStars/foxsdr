@@ -1,0 +1,89 @@
+// FoxSDR Slint front end - THE RADIO PANE'S 3D SURFACE (0.99.118 fix: "in side by side and 2 x 2 there is no switch and no 3D"): the same 2D / 3D SURFACE choice the single view's waterfall has, for ONE pane,
+// drawn from that pane's own radio (the host, panewf3d_logic.hpp, keeps one history, one camera and one picture per pane).
+//
+//   PaneWf3dToggle   the two keys "2D" and "3D SURFACE" - on the pane's 2D waterfall (top left, where the single view has them) and in the surface's own strip
+//   PaneWf3dView     the surface in place of the pane's 2D waterfall: a 26 px strip (the keys, HISTORY DEPTH 30 / 60 / 120 s, RESET VIEW), the well over it
+//
+// Every control names its radio in its accessible label ("Radio 2: 3D SURFACE"), as every other control of a pane does, so two panes never share a label. The well takes the same keys as the
+// single view's (the arrows turn it by 5 degrees, + and - zoom, Home resets) once it has focus - the pane the pointer last pressed in.
+// NOTHING HERE OWNS A TIMER: a pane is made and destroyed with its page, and a callback of a timer that outlived its element crashed Slint 1.18.1 (docs, the 0.99.114 crash).
+// Everything the pane shows arrives in ONE `PaneWf3d`, the element of the host's model, by radio slot; the camera is kept by the host, so a pane made again (a layout switch) has it back.
+import { Theme } from "theme.slint";
+import { SegGroup, SegKey, Key } from "keys.slint";
+import { Scene3DWell, Scene3DLabel } from "scene3d.slint";
+
+export struct PaneWf3d {
+    on: bool,                        // the 3D SURFACE is showing in this pane (the 2D waterfall is the default)
+    picture: image,
+    labels: [Scene3DLabel],
+    empty: string,                   // the honest empty state's words while there is nothing to draw
+    azimuth: float,                  // the camera the host keeps for this pane
+    elevation: float,
+    zoom: float,
+    depth: int,                      // HISTORY DEPTH: 0 30 s, 1 60 s, 2 120 s
+}
+
+export component PaneWf3dToggle inherits SegGroup {
+    in property <string> prefix;                       // "Radio 2": the front of each key's accessible label
+    in property <bool> three-d;
+    callback selected(bool);                           // true = the 3D SURFACE was asked for
+    small: true;
+    SegKey { label: "2D"; small: true; min-w: 0px; on: !root.three-d; accessible-label: root.prefix + ": 2D"; clicked => { root.selected(false); } }
+    SegKey { label: @tr("3D SURFACE"); small: true; min-w: 0px; on: root.three-d; accessible-label: root.prefix + ": " + @tr("3D SURFACE"); clicked => { root.selected(true); } }
+}
+
+export component PaneWf3dView inherits Rectangle {
+    in property <PaneWf3d> st;
+    in property <string> prefix;                       // "Radio 2"
+    in property <string> well-label;                   // "Radio 2 waterfall": the well takes the 2D waterfall's name (the 2D one is not drawn while this is)
+    out property <int> pixel-w: well.pixel-w;          // the well's size in logical pixels, for the host to render at
+    out property <int> pixel-h: well.pixel-h;
+    in-out property <float> az: root.st.azimuth;       // the well's two-way camera (a drag replaces the binding; the host has the value through camera-moved)
+    in-out property <float> el: root.st.elevation;
+    in-out property <float> zm: root.st.zoom;
+    callback view-selected(bool);
+    callback depth-selected(int);
+    callback camera-moved(float, float, float);        // azimuth, elevation, zoom after any change of the camera by the pointer or a key
+    callback reset-view();                             // the camera went back to its defaults
+    callback size-changed(int, int);                   // the well's size, when it changes
+    init => { root.size-changed(well.pixel-w, well.pixel-h); }
+    changed pixel-w => { root.size-changed(root.pixel-w, root.pixel-h); }
+    changed pixel-h => { root.size-changed(root.pixel-w, root.pixel-h); }
+
+    background: Theme.well-deep;
+    clip: true;
+
+    // the strip: the keys at the left, RESET VIEW at the right; the depth keys give way in a narrow pane (the choice is kept)
+    Rectangle {
+        x: 0px; y: 0px; width: root.width; height: 26px;
+        background: Theme.strip;
+        HorizontalLayout {
+            padding-left: 6px; padding-right: 6px; spacing: 8px;
+            alignment: start;
+            VerticalLayout { alignment: center; PaneWf3dToggle { prefix: root.prefix; three-d: true; selected(on) => { root.view-selected(on); } } }
+            if root.width >= 330px : VerticalLayout { alignment: center;
+                SegGroup { small: true;
+                    SegKey { label: "30 s"; small: true; min-w: 0px; on: root.st.depth == 0; accessible-label: root.prefix + ": 30 s"; clicked => { root.depth-selected(0); } }
+                    SegKey { label: "60 s"; small: true; min-w: 0px; on: root.st.depth == 1; accessible-label: root.prefix + ": 60 s"; clicked => { root.depth-selected(1); } }
+                    SegKey { label: "120 s"; small: true; min-w: 0px; on: root.st.depth == 2; accessible-label: root.prefix + ": 120 s"; clicked => { root.depth-selected(2); } }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            VerticalLayout { alignment: center; Key { label: @tr("RESET VIEW"); small: true; accessible-label: root.prefix + ": " + @tr("RESET VIEW"); clicked => { well.reset(); } } }
+        }
+        Rectangle { y: parent.height - Theme.hairline; width: parent.width; height: Theme.hairline; background: Theme.line; }
+    }
+    well := Scene3DWell {
+        x: 0px; y: 26px; width: root.width; height: max(0px, root.height - 26px);
+        picture: root.st.picture;
+        labels: root.st.labels;
+        empty-text: root.st.empty;
+        label: root.well-label;
+        show-hint: root.width >= 420px;
+        azimuth <=> root.az;
+        elevation <=> root.el;
+        zoom <=> root.zm;
+        camera-moved => { root.camera-moved(root.az, root.el, root.zm); }
+        reset-view => { root.reset-view(); }
+    }
+}

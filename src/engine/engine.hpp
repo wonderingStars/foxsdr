@@ -3231,6 +3231,13 @@ private:
         std::size_t total = 0;
     };
     AddAllRun addAllRun_;
+    // ONE RESCAN FOR THE WHOLE RUN (0.99.118): an install that finishes inside an ADD ALL / UPDATE ALL run does not rescan; this notes that one is owed,
+    // and pumpAddAll does it once when the queue ends (or finds the run gone). `updatedInRun_` holds the files the run's updates wrote: the copies
+    // they replaced are cleared after that rescan, which is when they are known (cleanUpAfterUpdate).
+    bool rescanAfterAddAll_ = false;
+    std::vector<std::string> updatedInRun_;
+    // WHAT A RESCAN REMEMBERS OF THE LAST (core/plugin_repo.hpp InventoryHashCache): the control thread's, like pluginScans_.
+    cascade::core::PluginRepo::InventoryHashCache inventoryHashes_;
     // Builds the queue from the store's own plan and starts it. Re-plans from
     // live state rather than trusting the plan the key was drawn from.
     // ADD ALL, planned HERE (core/add_all_plan.hpp, docs/engine-stage3.md
@@ -3238,6 +3245,8 @@ private:
     // module whose own notice tick is on in the store window (empty: none).
     // `updatesOnly` is the store window's UPDATE ALL key (0.99.72): the same queue with nothing to fetch in it (stub campaign B4;
     // FOXAPP_OP_STORE_ADD_ALL's ival[1]).
+    // The one rescan a run owes, and the clean-up of the copies its updates replaced (pumpAddAll).
+    void rescanAfterRun();
     void startAddAll(bool noticesAcknowledged, const std::string& acknowledgedId = {}, bool updatesOnly = false);
     // Starts the next module in the queue when the slot is free, and writes
     // the summary when the queue empties. Called once per frame, after

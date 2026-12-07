@@ -57,6 +57,7 @@ std::atomic<std::int64_t> g_skewMs{0};
 std::atomic<bool> g_frozen{false};
 std::atomic<std::int64_t> g_frozenAtMs{0};
 std::atomic<std::uint64_t> g_wedgesFound{0};
+std::atomic<const char*> g_lastWedgedName{nullptr};   // the inventory's name of the last wedged thread (string literals: they live for ever)
 std::atomic<unsigned> g_budgetOverride[kKindCount] = {};
 std::atomic<void (*)()> g_beatGapProbe{nullptr};   // setBeatGapProbeForTest
 // When rearm() last ran, on clockMs(): the moment from which every call in flight counts its own time (CallScope::elapsedMs). The machine stopped, and a
@@ -374,6 +375,7 @@ PollResult Registry::poll() {
                 s.reported = true;
                 s.episodeStartMs = since;
                 out.wedged.push_back(makeFinding(s, stalled, budget, w));
+                g_lastWedgedName.store(s.spec->name, std::memory_order_release);
                 g_wedgesFound.fetch_add(1, std::memory_order_relaxed);
             }
         } else if (s.reported) {
@@ -508,6 +510,8 @@ int Registry::keyedNow() {
 }
 
 std::uint64_t Registry::wedgesFound() { return g_wedgesFound.load(std::memory_order_relaxed); }
+
+const char* Registry::lastWedgedName() { return g_lastWedgedName.load(std::memory_order_acquire); }
 
 void Registry::setBudgetOverrideForTest(Kind k, unsigned ms) {
     g_budgetOverride[static_cast<std::size_t>(k)].store(ms, std::memory_order_relaxed);

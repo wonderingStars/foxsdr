@@ -27,6 +27,7 @@
 #include <thread>
 
 #include "core/diag_log.hpp"
+#include "core/dsp_baseline.hpp"
 #include "core/machine_state.hpp"
 #include "core/minute_events.hpp"
 #include "core/pipeline.hpp"
@@ -627,6 +628,30 @@ int main() {
         CHECK(scrubUploadLine(typical) == typical);
         const std::string typicalB = std::string(kStamp) + "dsp minute: busy_ms=3012 cpu_ms=41 blocks=1536 longest_gap_ms=2982 gap_phase=audio-lock";
         CHECK(scrubUploadLine(typicalB) == typicalB);
+    }
+
+    // --- 7. THE BASELINE IS ACTED ON (0.99.118): the chain ALONE over a block's duration is "this computer cannot keep up" ------------
+    // (field groups 5A76C1 and 25B7DE: `headroom` under 1 in 26 of 81 ringdrop reports, logged and never used). The figures are the field ones: a
+    // signal generator at 2 MS/s on a 2-core PC, block 1024 samples = 512 us, cost 550 us.
+    {
+        using cascade::core::dspChainTooHeavy;
+        const double rate = 2.0e6;
+        const std::size_t block = 1024;   // 512 us at 2 MS/s
+        const std::uint64_t blocks = 1000;
+        const auto busyFor = [&](double costUs) { return static_cast<std::uint64_t>(costUs * 1000.0 * static_cast<double>(blocks)); };
+        CHECK(dspChainTooHeavy(rate, block, blocks, busyFor(550.0), 0));        // the field case: 512 / 550 = 0.93
+        CHECK(!dspChainTooHeavy(rate, block, blocks, busyFor(300.0), 0));       // headroom 1.7: fine
+        CHECK(!dspChainTooHeavy(rate, block, blocks, busyFor(500.0), 0));       // 1.02: just inside
+        CHECK(dspChainTooHeavy(rate, block, blocks, busyFor(520.0), 0));        // 0.98: just over
+        // THE PLUGINS' TIME IS NOT THE CHAIN'S: 4 ms a block of plugin-iq on a 100 us chain is the plugins' to shed, not "this computer is too slow".
+        CHECK(!dspChainTooHeavy(rate, block, blocks, busyFor(4100.0), busyFor(4000.0)));
+        CHECK(dspChainTooHeavy(rate, block, blocks, busyFor(4600.0), busyFor(4000.0)));   // a 600 us chain is
+        // no figures, no verdict
+        CHECK(!dspChainTooHeavy(rate, block, 0, busyFor(550.0), 0));
+        CHECK(!dspChainTooHeavy(rate, block, blocks, 0, 0));
+        CHECK(!dspChainTooHeavy(0.0, block, blocks, busyFor(550.0), 0));
+        CHECK(!dspChainTooHeavy(rate, 0, blocks, busyFor(550.0), 0));
+        CHECK(!dspChainTooHeavy(rate, block, blocks, busyFor(100.0), busyFor(100.0)));    // all plugin: no chain time
     }
 
     return testSummary("test_ringdrop_measure");

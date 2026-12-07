@@ -606,7 +606,11 @@ void Engine::airbandFrame() {
             return;
         }
         // The patch has let go of the radio AND the receiver has it open again (the hand-back reopens it on a worker).
-        if (!patchWasOpen_ && !rx().deviceOpenPending_) { airbandStart(); }
+        // BETWEEN THE TWO there is a window the open flag does not cover: the patch's own open of that radio was still in flight when it was stopped, so the hand-back waits for the
+        // detached thread to return (patchHandBackWaits_; patchHandBackWhenFree starts the reopen on a later pass). The patch is no longer open, the reopen is not yet
+        // pending, and the receiver is still on the generator: a monitor started now listens on the generator until the reopen lands and throws it off (review of the release
+        // lane, C1b). So the wait covers that window too.
+        if (!patchWasOpen_ && !patchHandBackWaits_ && !rx().deviceOpenPending_) { airbandStart(); }
         return;
     }
     if (!airbandListening_) { return; }

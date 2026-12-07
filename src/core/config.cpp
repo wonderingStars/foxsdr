@@ -52,6 +52,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <ctime>
@@ -60,6 +61,7 @@
 #include <fstream>
 #include <iterator>
 #include <set>
+#include <thread>
 
 #include <nlohmann/json.hpp>
 
@@ -2444,6 +2446,25 @@ std::string ConfigStore::serialize(const AppConfig& cfg) {
     return j.dump(4, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";
 }
 
+namespace {
+// The replace of the settings file is tried this many times (see writeFile), the first pause this long, doubling.
+constexpr int kReplaceTries = 7;
+constexpr std::chrono::milliseconds kReplaceFirstPause{20};
+
+// Whether a refused rename may clear by itself: a hold by another handle (Windows: ERROR_ACCESS_DENIED 5, ERROR_SHARING_VIOLATION 32, ERROR_LOCK_VIOLATION 33,
+// ERROR_USER_MAPPED_FILE 1224). Anything else (a missing folder, a full disk) is not going to change in a second.
+bool replaceMayClear(const std::error_code& ec) {
+#ifdef _WIN32
+    if (ec.category() != std::system_category()) { return false; }
+    const int v = ec.value();
+    return v == 5 || v == 32 || v == 33 || v == 1224;
+#else
+    (void)ec;
+    return false;
+#endif
+}
+}  // namespace
+
 bool ConfigStore::writeFile(const std::string& path, const std::string& plainText,
                              std::string& error) {
     error.clear();
@@ -2529,15 +2550,26 @@ bool ConfigStore::writeFile(const std::string& path, const std::string& plainTex
 
     // THE LIVE NAME IS NEVER EMPTY: one rename replaces the old file with the new one. (Up to 0.99.117 the old file was first RENAMED to the dated
     // copy, so between the two renames there was no settings file at all, and a run that ended there started fresh next time.)
-    {
-        const writefence::Landing landing(target, asked);   // held across the rename: a newer write waits for it, or it is never made
-        if (!landing.allowed()) {
-            std::error_code ignored;
-            fs::remove(tmp, ignored);
-            if (!backup.empty()) { fs::remove(backup, ignored); }
-            return shutOut();
+    //
+    // A REFUSED REPLACE IS TRIED AGAIN (0.99.118, 13 reports of "the settings could not be saved" at uptime 0-25 s): on Windows the rename fails with
+    // access denied or a sharing violation while anything has the file open without delete sharing - a reader, a scanner, a sync client, a second copy of
+    // the program. Those holds last milliseconds, so the rename is tried up to kReplaceTries times, the pauses doubling from 20 ms (about 1.3 s at the most;
+    // the callers are a worker thread, the quit and the start-up, and the old file is untouched throughout). The fence's landing is held for ONE try, never
+    // across a pause, so a newer write is not kept waiting behind the sleeps. The error names the system's code (a number), which says which kind of hold it was.
+    for (int attempt = 0;; ++attempt) {
+        {
+            const writefence::Landing landing(target, asked);   // held across the rename: a newer write waits for it, or it is never made
+            if (!landing.allowed()) {
+                std::error_code ignored;
+                fs::remove(tmp, ignored);
+                if (!backup.empty()) { fs::remove(backup, ignored); }
+                return shutOut();
+            }
+            ec.clear();
+            replaceFile(tmp, target, ec);   // (core/file_read.hpp: a rename that a reader holding the file open with delete sharing does not refuse)
         }
-        fs::rename(tmp, target, ec);
+        if (!ec || attempt >= kReplaceTries - 1 || !replaceMayClear(ec)) { break; }
+        std::this_thread::sleep_for(kReplaceFirstPause * (1 << attempt));
     }
     if (ec) {
         // Target locked, permission lost, etc. The old config is untouched —
@@ -2546,7 +2578,7 @@ bool ConfigStore::writeFile(const std::string& path, const std::string& plainTex
         std::error_code ignored;
         fs::remove(tmp, ignored);
         if (!backup.empty()) { fs::remove(backup, ignored); }
-        error = "config: atomic replace of \"" + path + "\" failed: " + ec.message();
+        error = "config: atomic replace of \"" + path + "\" failed (code " + std::to_string(ec.value()) + "): " + ec.message();
         return false;
     }
     if (!backup.empty()) { pruneBackups(path, backup); }

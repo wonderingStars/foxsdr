@@ -889,11 +889,23 @@ void Engine::closeAudioMinute(std::size_t ringFramesNow) {
     // callback is never involved. A raise is counted once a session as
     // `recovered.audiolead`, so the effect of the release can be measured; the
     // way back down is not a recovery and counts nothing.
-    const auto sayRaised = [](int toMs, std::uint64_t starvedCount, const char* who) {
+    // WHETHER THE RAISE IS A FAULT REPORT (sink::audioLeadRaiseWorthAReport): the first rung alone is not, unless the radio's ring lost a hearable
+    // share since the DSP minute's mark (the same floor as the `ringdrop` report). The usage count is every raise either way.
+    const bool ringLoss = [&] {
+        const std::uint64_t droppedNow = rx().pipeline_.ringDroppedSamples();
+        const std::uint64_t readNow = rx().pipeline_.sourceSamplesRead();
+        return cascade::core::ringDropWorthAReport(droppedNow >= rx().dspDroppedAtMinute_ ? droppedNow - rx().dspDroppedAtMinute_ : 0,
+                                                   readNow >= rx().dspReadAtMinute_ ? readNow - rx().dspReadAtMinute_ : 0);
+    }();
+    const auto sayRaised = [](int toMs, std::uint64_t starvedCount, const char* who, bool ringLossNow) {
         const int shown = static_cast<int>(std::min<std::uint64_t>(starvedCount, 1000000u));
         cascade::core::diagLogf("audio: buffer raised to %d ms after %d starved callbacks in a minute%s",
                                 toMs, shown, who);
-        cascade::core::health::noteRecovered(cascade::core::health::Recovered::AudioLead);
+        if (cascade::sink::audioLeadRaiseWorthAReport(toMs, ringLossNow)) {
+            cascade::core::health::noteRecovered(cascade::core::health::Recovered::AudioLead);
+        } else {
+            cascade::core::health::noteRecoveredCountOnly(cascade::core::health::Recovered::AudioLead);
+        }
         return shown;
     };
     const int leadMs = cascade::sink::audioLeadMs(out.leadFrames());
@@ -930,7 +942,7 @@ void Engine::closeAudioMinute(std::size_t ringFramesNow) {
             out.setLeadFrames(cascade::sink::audioLeadFrames(nextMs));
             rx().audioLeadNote_ = AudioLeadNote::kRaised;
             rx().audioLeadNoteMs_ = nextMs;
-            rx().audioLeadNoteCount_ = sayRaised(nextMs, starvedBeyondStops, "");
+            rx().audioLeadNoteCount_ = sayRaised(nextMs, starvedBeyondStops, "", ringLoss);
             rx().audioLeadQuietMinutes_ = 0;   // whatever run there was ended in a raise
             // REMEMBERED FOR THE NEXT LAUNCH: a computer that fell behind this often is slow every time,
             // and starting at 120 ms again costs the same bad minutes at every start. Only the
@@ -988,7 +1000,7 @@ void Engine::closeAudioMinute(std::size_t ringFramesNow) {
         const int speakerNext = cascade::sink::nextAudioLead(minute, speakerMs, audioBufferMs_);
         if (speakerNext > speakerMs) {
             dest->setLeadMs(speakerNext);
-            (void)sayRaised(speakerNext, minute, " (patch speaker)");
+            (void)sayRaised(speakerNext, minute, " (patch speaker)", false);
             patchQuietMinutes_[node] = 0;
         } else {
             // The same way back down, on the speaker's own run. A dest cannot
@@ -1080,6 +1092,12 @@ void Engine::pollDspMinute() {
     }
 }
 
+// THE PLAIN NOTICE for a computer whose chain alone cannot keep up (0.99.118). A tr() key: the catalogues carry it, and dspTooHeavyNotice() is what
+// is written to sourceError_ and what is compared with later.
+static std::string dspTooHeavyNotice() {
+    return tr("This computer cannot keep up with the sample rate in use, so the sound will break up. If you can, choose a lower sample rate.");
+}
+
 // THE BASELINE (2026-11-23, core/dsp_baseline.hpp, docs/DIAGNOSTICS.md "Where the time goes"): once per session, 15 s after the first drain, and again
 // 15 s after the input rate changes, one line saying how much margin this machine has at this rate - the mean time a block took over the last
 // 5 s against the time the block lasts, and where it went - whether or not the session ever drops. The marks are taken at 10 s, so the figures
@@ -1099,6 +1117,8 @@ void Engine::pollDspBaseline(double now) {
         rx().baselineStage_ = 1;
         rx().baselineMarkAtS_ = now + kMarkAfterS;
         rx().baselineDueS_ = now + kSayAfterS;
+        // THE NOTICE BELOW WAS ABOUT THE OLD RATE: the next baseline judges this one, and says it again if it is still too much.
+        if (rx().sourceError_ == dspTooHeavyNotice()) { rx().sourceError_.clear(); }
     }
     if (rx().baselineStage_ == 1 && now >= rx().baselineMarkAtS_) {
         rx().baselineBusyMark_ = rx().pipeline_.dspBusyNs();
@@ -1132,6 +1152,19 @@ void Engine::pollDspBaseline(double now) {
     const std::string text = cascade::core::dspBaselineText(rate, rx().pipeline_.dspBlockSamples(), blocks, busy,
                                                            cascade::core::dspTopPhasesText(phaseNs, names, cascade::core::Pipeline::kDspPhases));
     cascade::core::diagLogf("%s%s", text.c_str(), radioTag.c_str());
+    // THE BASELINE ACTED ON (core/dsp_baseline.hpp dspChainTooHeavy): the chain alone is more than a block's duration. Said in the log, and on the
+    // device panel's line when nothing else is on it (a device error is the more urgent line and stays; the next rate change clears this one).
+    std::uint64_t pluginNs = 0;
+    for (unsigned i = 1; i < cascade::core::Pipeline::kDspPhases; ++i) {
+        if (std::strcmp(names[i], "plugin-iq") == 0) { pluginNs = phaseNs[i]; }
+    }
+    if (cascade::core::dspChainTooHeavy(rate, rx().pipeline_.dspBlockSamples(), blocks, busy, pluginNs)) {
+        cascade::core::diagLogf("dsp: this computer cannot keep up with %.3f MS/s: the chain alone costs more than a block lasts, so samples will be dropped%s", rate / 1.0e6,
+                                radioTag.c_str());
+        // ONLY FOR A SOURCE THAT HAS A RATE TO CHOOSE (a radio: self-paced). The built-in generator's rate is fixed and a recording's is its own, so "choose a
+        // lower sample rate" would be advice with nothing to act on (the 2026-11-23 review of the removed "not keeping up" note); they are only logged.
+        if (rx().sourceError_.empty() && rx().pipeline_.activeSource().selfPaced()) { rx().sourceError_ = dspTooHeavyNotice(); }
+    }
 }
 
 bool Engine::digestClockStarted(double now) {
@@ -1259,6 +1292,9 @@ void Engine::closeDspMinute() {
         rx().dspPhaseAtMinute_[i] = phaseNow[i];
         phaseNames[i] = cascade::core::Pipeline::dspPhaseName(i);
     }
+    // THE I/Q DECODERS' TIME (0.99.118): which plugins the DSP thread spent the minute's `plugin-iq` phase in, by id and milliseconds, the three
+    // largest. Taken every minute, whether or not anything was lost, so a bad minute's figures are its own (the runner's totals start again here).
+    const std::string pluginCostText = runner().takeIqCostText(3);
     // THE PROCESS'S PAGE FAULTS THIS MINUTE (a difference) for the loss minute's memory line below; the mark moves every minute.
     unsigned long long faultsMinute = 0, workingSetMb = 0;
     bool memoryKnown = false;
@@ -1309,6 +1345,17 @@ void Engine::closeDspMinute() {
         const std::string phases = cascade::core::dspPhaseMsText(phaseNs, phaseNames, kPhases,
                                                                  cascade::core::kDspLineTextBudget - 21u - cascade::core::kDspRadioTagBudget);
         cascade::core::diagLogf("dsp minute: phase_ms=%s%s", phases.empty() ? "none" : phases.c_str(), radioTag.c_str());
+        // AND WHICH PLUGINS (plugin ids and milliseconds only): whether one heavy decoder or many light ones made `plugin-iq` the big phase. Cut at a comma
+        // so the line fits the log's width like the one above.
+        if (!pluginCostText.empty()) {
+            std::string text = pluginCostText;
+            const std::size_t room = cascade::core::kDspLineTextBudget - 23u - cascade::core::kDspRadioTagBudget;
+            if (text.size() > room) {
+                const std::size_t comma = text.rfind(',', room);
+                text.resize(comma == std::string::npos ? room : comma);
+            }
+            cascade::core::diagLogf("dsp minute: plugin_ms=%s%s", text.c_str(), radioTag.c_str());
+        }
     }
     // THE PROCESS'S MEMORY in the minute: page faults (a machine that is paging shows thousands), its working set in MB and the system's load.
     {
@@ -1577,6 +1624,13 @@ void Engine::applyAudioOpenResult() {
         return;
     }
     ++rx().audioRecoveries_;
+    // WHICH KIND OF STOP IT WAS, in the log the `audio` report carries (0.99.118, fix week, cause 10): the report is a fixed sentence and the 64 field reports could
+    // not be told apart - a device that was renumbered, a rate the device refused, no memory. The host API as a word of a closed list, how many opens were
+    // refused before this one worked, and PortAudio's error number of the last refusal. Numbers and fixed words only; never a device name.
+    {
+        cascade::sink::AudioOut& out = rx().pipeline_.audio();
+        cascade::core::diagLogf("%s", cascade::sink::audioRecoveryLine(out.openedHostApi(), out.takeRefusedOpens(), out.lastOpenErrorCode()).c_str());
+    }
     // THE OUTPUT STOPPED AND CAME BACK ON ITS OWN: counted once a session (the watchdog checks once a second, so a device that flaps would
     // otherwise count every flap; audioRecoveries_ above is the number the Sinks panel shows).
     cascade::core::health::noteRecovered(cascade::core::health::Recovered::Audio);
@@ -4356,7 +4410,7 @@ void Engine::rescanPlugins() {
     std::string invError;
     // A corrupt or absent manifest is an ordinary state and its own kind of
     // fail-open: nothing is recorded, so nothing is retired.
-    (void)cascade::core::PluginRepo::loadInventory(pluginDir_, pluginInventory_, invError);
+    (void)cascade::core::PluginRepo::loadInventory(pluginDir_, pluginInventory_, invError, &inventoryHashes_);
     // WHAT RECONCILIATION FOUND, one line each - above all a file whose bytes
     // are not the ones sha256-verified at install, which is a manual overwrite
     // or something worse. The fitted modules plate says it too
@@ -4803,7 +4857,11 @@ void Engine::startAddAll(bool noticesAcknowledged, const std::string& acknowledg
 }
 
 void Engine::pumpAddAll() {
-    if (!addAllRun_.active) { return; }
+    if (!addAllRun_.active) {
+        // A run that is gone with a rescan still owed (cleared from outside, a test's reset): the files it wrote are loaded now, once.
+        if (rescanAfterAddAll_) { rescanAfterRun(); }
+        return;
+    }
     // A transfer is in flight, or a catalogue fetch is: wait. Nothing here
     // cancels anything - CANCEL is the user's key and it stops the transfer,
     // which this queue then records as a failure and carries on past.
@@ -4881,7 +4939,9 @@ void Engine::pumpAddAll() {
         if (installPending_) { return; }
     }
 
-    // --- the queue is empty: say what happened ------------------------------
+    // --- the queue is empty: ONE rescan for everything the run wrote, then say what happened ---------------
+    rescanAfterRun();
+
     //
     // TWICE, FROM THE SAME FACTS: in English for the log, and in the language
     // in force for the panel. The count is one format string, and each
