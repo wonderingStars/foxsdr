@@ -347,7 +347,18 @@ void testRecoveriesAreCountedOnlyWhereTheSurveySaysAndNeverOnASignalThread() {
     // The words the poll both counts AND files, with no direct use anywhere (RingDrop is counted by the poll too, but filed by the DSP minute
     // - so it is in the table above; the 0.99.102 change). The eight: three of master's, the per-thread watchdog's and the plugin containment's four.
     const std::set<std::string> watched = {"SrcThread", "VendorCall", "DspExc", "ThreadWedge", "PluginFault", "PluginQuarantine", "PluginWedge", "PluginOveruse"};
-    CHECK(words.size() + watched.size() == health::kRecoveredCount);
+    // THE NAMED WORD (0.99.119): `pluginload` is the word of the issue report that names a plugin. It is raised inside the vocabulary's own file (reportPluginWouldNotLoad, never
+    // counted), and that function has exactly one caller, the engine's.
+    const std::set<std::string> named = {"PluginLoad"};
+    {
+        const std::string engine = stripComments(window);
+        const std::size_t at = engine.find("health::reportPluginWouldNotLoad(");
+        CHECK(at != std::string::npos && engine.find("reportPluginWouldNotLoad(", at + 32) == std::string::npos);
+        const std::string vocabulary = stripComments(readFile(root / "src" / "core" / "health_events.cpp"));
+        const std::size_t use = vocabulary.find("Recovered::PluginLoad");
+        CHECK(use != std::string::npos && vocabulary.find("Recovered::PluginLoad", use + 1) == std::string::npos);
+    }
+    CHECK(words.size() + watched.size() + named.size() == health::kRecoveredCount);
     // scan the whole tree for uses outside the vocabulary's own files
     std::map<std::string, std::map<std::string, int>> found;   // word -> file -> count
     for (const auto& e : fs::recursive_directory_iterator(root / "src")) {

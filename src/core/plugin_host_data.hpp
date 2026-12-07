@@ -192,6 +192,10 @@ struct LoadedPlugin {
     // see differently when something outside the folder changes). A refusal with a verdict is deterministic, so a rescan that found
     // nothing else changed does not need to be repeated for its sake (Engine::rescanPlugins).
     std::string verdict;
+    // WHY IT WOULD NOT LOAD, as one word of a closed list, set exactly where the refusal is counted as a failed load (health::notePluginLoadRefused): a
+    // moduleVerdictWord, or "load-fault", "os-refused", "query-fault", "bad-descriptor". Empty for a loaded module, for a refusal the host chose (switched off,
+    // safe mode, faulted last session, a duplicate) and for a stray library with no plugin entry point. What the named issue report says (0.99.119).
+    std::string loadFailure;
     // The module file (pluginKey) of the copy that is running INSTEAD of
     // this one, when resolveDuplicatePlugins turned this one off as another
     // copy of the same plugin; empty otherwise. What core/plugin_cleanup.hpp

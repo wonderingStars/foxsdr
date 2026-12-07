@@ -563,6 +563,56 @@ int main() {
         }
     }
 
+    // --- THE NAMED REPORT (0.99.119): a plugin that would not load, said by catalogue id, version and reason word -------
+    {
+        issue::resetIssueReportsForTest();
+        const fs::path sub = dir / "named";
+        fs::create_directories(sub, ec);
+        CrashHandlerConfig on;
+        on.crashDir = sub.string();
+        on.enabled = true;
+        on.minidump = false;
+        on.exitAfterReport = false;
+        installCrashHandlers(on);
+        diagLogf("plugin: NOT loaded secret-file-name.dll (a line a named report must not carry)");
+        // What is not plain words files nothing: a path, a line break, nothing, too much.
+        for (const std::string& bad : {std::string("a/b 1.0 truncated"), std::string("a\\b 1.0 truncated"), std::string("c: 1.0"),
+                                       std::string("a\n1.0"), std::string(), std::string(issue::kMaxAboutBytes + 1, 'a')}) {
+            CHECK(issue::fileNamedIssueReportOffThread(Recovered::PluginLoad, bad).empty());
+        }
+        CHECK(issueFiles(sub).empty());
+        const std::string about = "pocsag-decoder 1.0.2 truncated";
+        CHECK(!issue::fileNamedIssueReportOffThread(Recovered::PluginLoad, about).empty());
+        CHECK(issue::fileNamedIssueReportOffThread(Recovered::PluginLoad, about).empty());   // once a session
+        std::vector<fs::path> files = issueFiles(sub);
+        CHECK(files.size() == 1u);
+        if (files.size() == 1u) {
+            const std::string text = readFile(files[0]);
+            CHECK(text.find("\nreason: " + issue::issueReason(Recovered::PluginLoad) + " (" + about + ")\n") != std::string::npos);
+            CHECK(text.find("\nsignature: " + issue::issueSignature(Recovered::PluginLoad, about.c_str()) + "\n") != std::string::npos);
+            CHECK(text.find("--- log (last 0 of ") != std::string::npos);
+            CHECK(text.find("secret-file-name") == std::string::npos);
+            const std::vector<std::string>& declared = issueReportFieldNames();
+            CHECK(headerFields(text) == std::set<std::string>(declared.begin(), declared.end()));
+        }
+        // The sender lets this one go only while Usage reporting is on; no other report is held so.
+        CHECK(issue::reasonNeedsUsageReporting(issue::issueReason(Recovered::PluginLoad) + " (" + about + ")"));
+        CHECK(!issue::reasonNeedsUsageReporting(issue::issueReason(Recovered::RingDrop)));
+        // Other plugins are their own reports, up to the session's cap.
+        for (unsigned i = 1; i < issue::kMaxNamedReports; ++i) {
+            CHECK(!issue::fileNamedIssueReportOffThread(Recovered::PluginLoad, "other" + std::to_string(i) + " 1.0 truncated").empty());
+        }
+        CHECK(issue::fileNamedIssueReportOffThread(Recovered::PluginLoad, "one-too-many 1.0 truncated").empty());
+        CHECK(issueFiles(sub).size() == issue::kMaxNamedReports);
+        // Capture off: nothing, and nothing kept for later.
+        issue::resetIssueReportsForTest();
+        setCrashCaptureEnabled(false, false);
+        CHECK(issue::fileNamedIssueReportOffThread(Recovered::PluginLoad, "later 1.0 truncated").empty());
+        setCrashCaptureEnabled(true, false);
+        issue::filePendingIssueReports();
+        CHECK(issueFiles(sub).size() == issue::kMaxNamedReports);
+    }
+
     fs::remove_all(dir, ec);
     return testSummary("test_issue_report");
 }

@@ -81,6 +81,20 @@ std::string fileIssueReport(health::Recovered word);
 // after the bound is abandoned and touches nothing that is destroyed at exit.
 std::string fileIssueReportOffThread(health::Recovered word);
 
+// A REPORT THAT NAMES WHAT FAILED (0.99.119): the word and `about`, a few public words the program put together - for `pluginload`, the plugin's catalogue id, its
+// version and a reason word of the loader's closed list. `about` may hold letters, digits, space, '.', '_', '+' and '-' only (so no path can be in it) and at most
+// kMaxAboutBytes; anything else files nothing. The reason line is issueReason(word) with " (<about>)", the signature is issueSignature(word, about), and the report
+// carries NO log lines: the log names plugin files and carries what plugins write. Once per (word, about) a session, and at most kMaxNamedReports a session so
+// that a folder of broken plugins cannot spend the uploader's five a day, which a crash report needs. Same consent (activeCrashDir) and off-thread write as
+// fileIssueReportOffThread; nothing is kept for later when capture is off.
+inline constexpr std::size_t kMaxAboutBytes = 120;
+inline constexpr unsigned kMaxNamedReports = 3;
+std::string fileNamedIssueReportOffThread(health::Recovered word, const std::string& about);
+
+// True for a report that may leave this machine only while Usage reporting is on as well as Diagnostics: it names an installed plugin. Asked by the sender
+// (core/crash_upload.cpp), so a report written before Usage was switched off is not sent after.
+bool reasonNeedsUsageReporting(const std::string& reason);
+
 // THE BOUNDED FLUSH (review of fix/freezes, finding 3b): waits until every queued write has finished or `boundMs` has passed, whichever is first; true when none is out. The
 // bound is ONE deadline for the process (the first call that finds a write out sets it; every call waits only until that instant), so the teardown pays at most kShutdownFlushWait
 // however many places ask.

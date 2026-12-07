@@ -1027,7 +1027,7 @@ void testRecoveredWordsAndCap() {
                                             "takeheader", "sentinelgone", "displaywatch", "devlatch", "softgl",
                                             "pluginfault", "pluginquarantine", "pluginwedge", "pluginoveruse", "threadwedge",
                                             "companioncrash", "companionstall", "companionbreak", "companiongaveup",
-                                            "streamback", "streamfail", "usbreopen", "usbreopenfail"};
+                                            "streamback", "streamfail", "usbreopen", "usbreopenfail", "pluginload"};
     CHECK(health::recoveredWords() == words);
     CHECK(health::kRecoveredCount == words.size());
     for (std::size_t i = 0; i < words.size(); ++i) {
@@ -1049,7 +1049,7 @@ void testRecoveredWordsAndCap() {
                                         "readerleak", "closeleak", "linkstranded", "streamrestart",
                                         "tunerretry", "latecall", "scanlimit", "usbstuck", "iqfilegone",
                                         "cataloguebad", "filekept", "sentinelgone", "displaywatch", "devlatch", "softgl", "pluginoveruse",
-                                        "streamback", "streamfail", "usbreopen", "usbreopenfail"};
+                                        "streamback", "streamfail", "usbreopen", "usbreopenfail", "pluginload"};
     for (std::size_t i = 0; i < words.size(); ++i) {
         CHECK(health::recoveredOncePerSession(static_cast<health::Recovered>(i)) == (once.count(words[i]) == 1));
     }

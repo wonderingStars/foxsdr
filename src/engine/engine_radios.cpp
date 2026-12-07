@@ -253,6 +253,7 @@ void Engine::removeReceiverSlot(std::size_t slot) {
         stop.target = static_cast<std::uint32_t>(slot) + 1u;
         (void)applyCommand(stop);
         endTakes(true, true, "the radio was removed", true);
+        settleRadioSamples(rx());   // this radio's samples watch goes with it: counted if they arrived
         reapPendingDeviceOpen();
         rx().device_ = nullptr;
         rx().soapyView_ = nullptr;
