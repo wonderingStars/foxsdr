@@ -30,7 +30,10 @@
 //                                       the keyboard's focus, so a control below the window's foot comes on screen when the focus reaches it. The steps after it wait,
 //                                       and keep their distance in ticks from its end (lane E30)
 //   choose "<label>" "<item>"           a dropdown: the key is pressed on the step's tick and the item row with that label on the NEXT
-//                                       tick (a popup's rows exist only after a frame); the steps after it wait for the pick
+//                                       tick (a popup's rows exist only after a frame); the steps after it wait for the pick. A ROW FURTHER DOWN
+//                                       a long list is not on screen, and the reader finds only what is on screen: the list is turned with the
+//                                       wheel, a tick at a time, until the row is there or the list stops moving (at most kChooseScrolls turns),
+//                                       and the steps after it keep their distance from the tick the row was picked on
 //   wait <ms>                           not a step: the next step is ceil(ms / 33) ticks later than the step before it
 //   expect "<label>" <what> <cmp> "<text>"   <what>: value | label | checked | enabled (checked and enabled read "true" / "false");
 //                                       <cmp>: equals | contains. A POSITION OR SIZE (lane S1): <what> left | top | right | bottom | width | height, in the window's pixels
@@ -106,6 +109,9 @@ public:
     virtual std::string drag(const std::string& label, double dx, double dy) { (void)label; (void)dx; (void)dy; return "this target cannot drag"; }
     virtual std::string open(const std::string& label) = 0;   // a dropdown key: its default action opens the popup
     virtual std::string pick(const std::string& item) = 0;    // the popup row with that label, the tick after
+    // The row `pick` did not find may be further down the opened list: turns that list one step and answers true, or false when there is
+    // nothing left to turn to (the pick's refusal then stands). A target that cannot turn a list answers false.
+    virtual bool scrollList(const std::string& openedLabel, const std::string& item) { (void)openedLabel; (void)item; return false; }
     virtual std::string read(const std::string& label, const std::string& what, std::string& out) = 0;
     virtual std::string state(const std::string& name, std::string& out) = 0;
     virtual std::string shot(const std::string& file) = 0;
@@ -127,6 +133,9 @@ struct DriveReport {
 // cmp: == != < > <= >= contains equals (equals is ==).
 bool compareValues(const std::string& got, const std::string& cmp, const std::string& want);
 
+// The most times one `choose` turns its list: a bound for a list that never stops changing. At six rows a turn it reaches past 1000 rows.
+constexpr long kChooseScrolls = 200;
+
 class Driver {
 public:
     Driver(Script script, DriveTarget& target);
@@ -144,7 +153,8 @@ private:
     std::size_t next_ = 0;
     bool opened_ = false;   // the choose at next_ has opened its key; the pick is due on the next tick
     long tabs_ = 0;         // the Tab presses of the tabto at next_
-    long delay_ = 0;        // the ticks the finished tabto steps took beyond their own: every later step is due that much later
+    long scrolls_ = 0;      // the list turns of the choose at next_
+    long delay_ = 0;        // the ticks the finished tabto and choose steps took beyond their own: every later step is due that much later
     long lastTick_ = 0;
     int failed_ = 0;
 };

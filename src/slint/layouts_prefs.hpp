@@ -1,7 +1,8 @@
 // layouts_prefs.hpp - ONE-CLICK LAYOUTS (docs/multi-radio-records/screen-s1.md, lane S1 item 2; design D:/foxsdr-build/prep/pre-release-features-design.md section 12).
 //
 // A LAYOUT is the arrangement of the window: the bank and which of its sections are open, whether the rail is folded, the tab (RECEIVER / PATCH / SCOPE), the split between the spectrum and the
-// waterfall, the radio workspace's layout (One / Side by side / 2 x 2) with Link, the radio that is selected, the 3D waterfall, and - only when the user ticked "Include tuning" - the frequency and mode.
+// waterfall, the radio workspace's layout (One / Side by side / 2 x 2) with Link, the radio that is selected, the 3D waterfall (the single view's, and which of the eight radio panes show their own
+// 3D surface), and - only when the user ticked "Include tuning" - the frequency and mode.
 // A LAYOUT NEVER starts or stops a radio, a recording or a decoder, and never changes a frequency unless it carries one.
 //
 // WITH SEVERAL RADIOS a layout captures the workspace layout (One / Side by side / 2 x 2), Link and which radio is selected; it does not capture which radios are open, their sources, their
@@ -37,6 +38,7 @@ struct Layout {
     int workspace = 0;               // 0 One, 1 Side by side, 2 Four
     bool link = false;
     bool wf3d = false;
+    int wf3dPanes = -1;              // bit i = the pane of radio i + 1 shows its 3D surface; -1 = not recorded (the stock layouts, and one saved before this was): the panes are left alone
     int selected = 0;                // radio 1..8, 0 = leave the selection alone
     bool tuning = false;             // "Include tuning"
     std::int64_t tuneHz = 0;
@@ -79,7 +81,7 @@ private:
 
 // THE ORDER A LAYOUT IS PUT BACK IN. The bank before its sections (the sections are the bank's), the tab before the split (a split is the receiver tab's), the workspace layout before the
 // selection (a selection is a radio of the page that layout shows), the tuning last. The host performs the steps in this order and nothing else.
-enum class Step { Bank, Sections, Rail, View, Split, Workspace, Link, Selection, Wf3d, Tuning };
+enum class Step { Bank, Sections, Rail, View, Split, Workspace, Link, Selection, Wf3d, Wf3dPanes, Tuning };
 std::vector<Step> stepsOf(const Layout& l);
 
 // WHAT THE WINDOW IS NOW, and what a layout may do to it. `Window` is the host's reads; `Actions` is the ONLY thing a layout can reach: there is no member that starts or stops a radio, a recording or a
@@ -93,6 +95,7 @@ struct Window {
     int workspace = 0;
     bool link = false;
     bool wf3d = false;
+    int wf3dPanes = 0;                // bit i = the pane of radio i + 1 shows its 3D surface
     int selected = 1;                 // the selected radio, 1-based
     std::uint32_t openRadios = 1;     // bit i = radio i + 1 is open
     std::int64_t tunedHz = 0;
@@ -109,6 +112,7 @@ struct Actions {
     std::function<void(bool)> setLink;
     std::function<void(int radio)> selectRadio;
     std::function<void(bool)> setWf3d;
+    std::function<void(int mask)> setWf3dPanes;   // every pane at once, as Layout::wf3dPanes
     std::function<void(std::int64_t hz)> tune;
     std::function<void(int mode)> setMode;
 };

@@ -141,6 +141,7 @@ struct Header {
     bool userRadios = false;  // radios=user: the user's own SoapySDR vendor modules stay reachable (docs 6.51) - a hardware run on a real radio
     bool updateCheck = false; // updatecheck=on: the generator profile's "Check for updates at startup" tick is ON (it is off otherwise: a bounded run asks nobody)
     std::vector<std::string> logContains;   // logcontains=<text, underscores for spaces>: the run's diagnostic log must hold the text afterwards (docs 6.63: "a refused open reaches the log")
+    std::vector<std::string> logAbsent;     // logabsent=<text, underscores for spaces>: neither the diagnostic log nor the run's output may hold it (a warning an orderly run must not write)
     std::string manifest;     // manifest=<file>: foxsdr.com's answer, canned (FOXSDR_FAKE_UPDATE_MANIFEST, core/updater.hpp); relative = under tests/drive/fixtures (docs 6.63)
     std::string patchdoc;     // patchdoc=<file>: a patch document (core/patch_io.hpp) the PATCH page restores in place of the profile's saved patch (FOXSDR_SLINT_PATCH_DOC, a bounded run's seam); relative = under tests/drive/fixtures (docs/multi-radio-records/patch-faces.md)
     std::vector<std::string> rootFiles;  // rootfile=<name>:<fixture>: the same, into the profile folder itself (beside config.json)
@@ -223,6 +224,11 @@ Header parseHeader(const std::string& script) {
                 std::string text = value;
                 std::replace(text.begin(), text.end(), '_', ' ');
                 h.logContains.push_back(text);
+            }
+            else if (key == "logabsent") {                                        // a line the run must NOT have written
+                std::string text = value;
+                std::replace(text.begin(), text.end(), '_', ' ');
+                h.logAbsent.push_back(text);
             }
             else if (key == "FOXSDR_STORE_FIXTURES" && value == "{notices-store}") {
                 // the plugin store of the notices scripts: the folder the build made (tests/CMakeLists.txt notices_store), served as https://fixtures.invalid/ (core/store_fixtures.hpp)
@@ -601,6 +607,16 @@ int main(int argc, char** argv) {
         }
         if (!found) { std::printf("  the run's log does not hold \"%s\"\n", want.c_str()); }
         CHECK(found);
+    }
+    for (const std::string& unwanted : h.logAbsent) {
+        bool found = r.out.find(unwanted) != std::string::npos;
+        std::error_code lec;
+        for (const auto& entry : fs::recursive_directory_iterator(dir / "diag", fs::directory_options::skip_permission_denied, lec)) {
+            if (!entry.is_regular_file(lec)) { continue; }
+            if (readFile(entry.path()).find(unwanted) != std::string::npos) { found = true; break; }
+        }
+        if (found) { std::printf("  the run wrote \"%s\"\n", unwanted.c_str()); }
+        CHECK(!found);
     }
     // FOXSDR_DRIVE_VERBOSE=1 prints the whole run (a script author reads its `dump` from here); a failed run prints it anyway.
     const char* verbose = std::getenv("FOXSDR_DRIVE_VERBOSE");

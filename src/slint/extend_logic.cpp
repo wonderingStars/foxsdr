@@ -1737,6 +1737,11 @@ ExtendModels readExtend(TableReader& t, const FoxReceiverState& state, const Rea
 // =================================================================================================================================
 // THE CONSENTS
 
+void pressAsksCatalogue(ConsentWatch& w, std::uint64_t readSeq) {
+    w.press_read = true;
+    w.press_read_seq = readSeq;
+}
+
 ConsentEdge watchConsents(ConsentWatch& w, const StoreModel& m) {
     ConsentEdge edge;
     // THE RUN'S RESULT LINE ARRIVING is the run having ended, however briefly the run itself was on the table.
@@ -1745,7 +1750,9 @@ ConsentEdge watchConsents(ConsentWatch& w, const StoreModel& m) {
         if (!w.last_add_all_summary.empty()) { edge.clear_bulk_tick = true; }
     }
     // A catalogue fetch began: whatever was ticked was for the catalogue that is going. A run ended: the tick was for that run, which took the notices it covered.
-    if (m.busy && m.busy_kind == 1) {
+    // Not the fetch a press asked for before its notices (pressAsksCatalogue): until it has finished, the hash below is what says whether the ground moved.
+    if (w.press_read && m.read_seq != w.press_read_seq) { w.press_read = false; }
+    if (m.busy && m.busy_kind == 1 && !w.press_read) {
         edge.clear_notice_tick = true;
         edge.clear_bulk_tick = true;
     }

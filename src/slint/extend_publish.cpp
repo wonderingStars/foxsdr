@@ -244,7 +244,9 @@ bool ExtendPublisher::askForCatalogue() {
     c.q.c = cc::cmd::make(FOXAPI_OP_STORE_FETCH);
     c.grant = foxsdr::slintsignal::grantFor(c.q.c.op);
     c.valid = true;
-    return send(c) != 0u;
+    if (send(c) == 0u) { return false; }
+    pressAsksCatalogue(consents_, railSeq_);   // this read is the press's own: the ticks stay unless what it brings is different
+    return true;
 }
 
 bool ExtendPublisher::heldForNotices(const Effect& e) {

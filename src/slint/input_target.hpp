@@ -202,8 +202,22 @@ public:
         return std::string();
     }
 
-    // A dropdown's key: its default action is popup.show() (sections.slint SelectKey, which every bank's DropKey wraps).
-    std::string open(const std::string& labelSpec) override { return click(labelSpec); }
+    // A dropdown's key: its default action is popup.show() (sections.slint SelectKey, which every bank's DropKey wraps). Where the key is
+    // is noted before the click: a long list opens under it, and that is where `scrollList` turns the wheel.
+    std::string open(const std::string& labelSpec) override {
+        keyKnown_ = false;
+        listSeen_.clear();
+        listStill_ = 0;
+        std::optional<slint::testing::ElementHandle> e;
+        if (find(labelSpec, e).empty()) {
+            const auto pos = e->absolute_position();
+            const auto size = e->size();
+            keyKnown_ = size.width > 0 && size.height > 0;
+            keyX_ = pos.x + size.width / 2;
+            keyBottom_ = pos.y + size.height;
+        }
+        return click(labelSpec);
+    }
 
     // The popup's row, the tick after: the visitor walks the active popups, so the row is found by its label once the frame between the two
     // ticks has instantiated it (the same tick found nothing, docs 6.47). It is INVOKED, not pointer-clicked: a PopupWindow is its own item
@@ -213,9 +227,45 @@ public:
         std::optional<slint::testing::ElementHandle> row;
         std::string why = find(item, row);
         if (!why.empty()) { return why; }
+        // A plain Text is not a row: it has no action, and a closed dropdown key shows its value as one ("2.000 MS/s"), so invoking it
+        // would report a pick that changed nothing.
+        if (row->accessible_role() == slint::language::AccessibleRole::Text) { return "no control labelled \"" + item + "\""; }
         if (const auto enabled = row->accessible_enabled(); enabled.has_value() && !*enabled) { return "item \"" + item + "\" is disabled"; }
         row->invoke_accessible_default_action();
         return std::string();
+    }
+
+    // The rows of a long list that are off screen are not in what the reader walks (it lists only what is not clipped away), so a row far
+    // down is brought into view: a wheel turn just under the key that opened the list, which is inside the popup whether the popup opened
+    // below the key or was moved up to fit the window. A popup opens at its top, so only downwards. False when the row is there already
+    // (the pick's refusal is then about something else) or when three turns in a row changed nothing (the end of the list, or no list).
+    bool scrollList(const std::string& openedLabel, const std::string& item) override {
+        (void)openedLabel;
+        if (!keyKnown_) { return false; }
+        std::string label = item;
+        int index = 1;
+        if (!splitLabelIndex(label, index)) { return false; }
+        int rows = 0;
+        for (const auto& e : slint::testing::ElementHandle::find_by_accessible_label(ui_, label)) {
+            if (e.accessible_role() != slint::language::AccessibleRole::Text) { ++rows; }
+        }
+        if (rows >= index) { return false; }   // (two rows with one label is the script's mistake, said by the pick: turning on would lose that sentence)
+        std::string seen;
+        slint::testing::ElementHandle::visit_elements(ui_, [&](const slint::testing::ElementHandle& e) {
+            if (e.accessible_role() != slint::language::AccessibleRole::ListItem && e.accessible_role() != slint::language::AccessibleRole::Button) { return; }
+            const auto label = e.accessible_label();
+            if (!label.has_value()) { return; }
+            seen += std::string(*label) + "@" + std::to_string(static_cast<int>(e.absolute_position().y)) + ";";
+        });
+        listStill_ = seen == listSeen_ ? listStill_ + 1 : 0;
+        listSeen_ = std::move(seen);
+        if (listStill_ >= 3) { return false; }
+        const float sf = std::max(0.5f, ui_->window().scale_factor());
+        const float foot = static_cast<float>(ui_->window().size().height) / sf - 10.f;
+        const slint::LogicalPosition at({keyX_, std::min(keyBottom_ + 40.f, foot)});
+        ui_->window().dispatch_pointer_move_event(at);
+        ui_->window().dispatch_pointer_scroll_event(at, 0.f, -156.f);   // six rows of Theme.menu-item-h
+        return true;
     }
 
     std::string read(const std::string& labelSpec, const std::string& what, std::string& out) override {
@@ -360,6 +410,12 @@ private:
     ShotWriter shot_;
     RadioHook radio_;
     RadioSourceHook radioSource_;
+    // the dropdown the last `choose` opened: where its key is, and what its list showed at the last wheel turn
+    bool keyKnown_ = false;
+    float keyX_ = 0;
+    float keyBottom_ = 0;
+    std::string listSeen_;
+    int listStill_ = 0;
 };
 
 }  // namespace foxsdr::slintdrive

@@ -303,6 +303,40 @@ int main() {
         CHECK(d.report().failed == 1);
         CHECK(anySaid("after opening \"Mode\": no control labelled \"Nope\""));
     }
+    // A ROW FURTHER DOWN A LONG LIST (0.99.119): the list is turned a tick at a time until the row is there, the steps after it keep their distance from the pick, and a
+    // list that never stops turning is given up after kChooseScrolls turns
+    {
+        struct LongList : FakeTarget {
+            int turns = 0;
+            int showsAfter = 3;
+            std::string pick(const std::string& item) override {
+                const std::string r = FakeTarget::pick(item);
+                return turns >= showsAfter ? r : "no control labelled \"" + item + "\"";
+            }
+            bool scrollList(const std::string& openedLabel, const std::string& item) override { calls.push_back("turn " + openedLabel + " for " + item); ++turns; return true; }
+        };
+        const Script s = parseInputScript("1 choose \"Rate\" \"R250\"\n+3 click \"B\"\n");
+        CHECK(s.errors.empty());
+        LongList t;
+        Driver d(s, t);
+        said.clear();
+        for (long k = 1; k <= 4; ++k) { d.tick(k, say); }
+        CHECK(t.turns == 3 && d.report().ran == 0);
+        d.tick(5, say);
+        CHECK(d.report().ran == 1 && d.report().failed == 0);
+        CHECK(anySaid("line 1: choose \"Rate\" \"R250\" -> ok"));
+        d.tick(6, say);
+        CHECK(d.report().ran == 1);                                        // "+3" after a pick due on tick 2 that happened on tick 5: due on tick 7
+        d.tick(7, say);
+        CHECK(d.report().ran == 2 && d.allRun());
+        LongList never;
+        never.showsAfter = 100000;
+        Driver e(s, never);
+        said.clear();
+        for (long k = 1; k <= kChooseScrolls + 20; ++k) { e.tick(k, say); }
+        CHECK(never.turns == kChooseScrolls && e.report().failed == 1 && e.report().ran == 2);
+        CHECK(anySaid("after opening \"Rate\": no control labelled \"R250\""));
+    }
     // a single character is a key of its own (typed into whatever has the focus); two are not
     {
         const Script s = parseInputScript("1 key a\nkey 7\nkey ab\nkey f\n");

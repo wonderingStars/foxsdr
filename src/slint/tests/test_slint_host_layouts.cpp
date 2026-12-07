@@ -175,6 +175,7 @@ struct Fake {
         a.setLink = [this](bool l) { calls.push_back(l ? "link-on" : "link-off"); };
         a.selectRadio = [this](int r) { calls.push_back("select" + std::to_string(r)); };
         a.setWf3d = [this](bool o) { calls.push_back(o ? "wf3d-on" : "wf3d-off"); };
+        a.setWf3dPanes = [this](int m) { calls.push_back("panes" + std::to_string(m)); };
         a.tune = [this](std::int64_t hz) { calls.push_back("tune" + std::to_string(hz)); };
         a.setMode = [this](int m) { calls.push_back("mode" + std::to_string(m)); };
         return a;
@@ -266,6 +267,91 @@ void captureWindow() {
     CHECK(f.at("bank4") == 0 && f.at("sections4:5") == 1 && f.at("rail-fold") >= 0 && f.at("split70") >= 0 && f.at("workspace2") >= 0 && f.at("link-on") >= 0);
 }
 
+bool setsPanes(const Fake& f) {
+    return std::any_of(f.calls.begin(), f.calls.end(), [](const std::string& c) { return c.rfind("panes", 0) == 0; });
+}
+
+// EACH RADIO PANE'S OWN 2D / 3D CHOICE (0.99.119: a one-click layout forgot it)
+void paneChoices() {
+    // saved as the window has it, "all flat" included, and put back only where it differs
+    Window w = windowNow();
+    w.wf3dPanes = 0b10010;
+    LayoutBook book;
+    book.load("");
+    CHECK(book.save("Panes", capture(w, false)) == SaveResult::Saved);
+    w.wf3dPanes = 0;
+    CHECK(book.save("Flat", capture(w, false)) == SaveResult::Saved);
+    LayoutBook again;
+    again.load(book.text(""));
+    CHECK(again.user().size() == 2);
+    CHECK(again.find("Panes")->wf3dPanes == 0b10010 && again.find("Flat")->wf3dPanes == 0);
+    Window now = windowNow();
+    now.wf3dPanes = 0b00101;
+    Fake f;
+    CHECK(apply(*again.find("Panes"), now, f.actions()) == 0 && f.at("panes18") >= 0);
+    Fake g;
+    CHECK(apply(*again.find("Flat"), now, g.actions()) == 0 && g.at("panes0") >= 0);
+    now.wf3dPanes = 0b10010;
+    Fake same;
+    CHECK(apply(*again.find("Panes"), now, same.actions()) == 0 && !setsPanes(same));
+    // the panes come after the workspace layout, like the single view's 3D choice
+    const std::vector<Step> s = stepsOf(*again.find("Panes"));
+    CHECK(std::find(s.begin(), s.end(), Step::Workspace) < std::find(s.begin(), s.end(), Step::Wf3dPanes));
+    // a layout saved before this (no q=) and the stock layouts say nothing about the panes: they are left as they are
+    LayoutBook old;
+    old.load("layouts:n=Old,b=1,w=2,d=1");
+    CHECK(old.user().size() == 1 && old.user()[0].wf3dPanes == -1);
+    Fake h;
+    CHECK(apply(old.user()[0], now, h.actions()) == 0 && !setsPanes(h));
+    CHECK(body(old.user()).find("q=") == std::string::npos);   // and writing it again does not invent a choice
+    for (const Layout& b : builtins()) {
+        Fake k;
+        (void)apply(b, now, k.actions());
+        CHECK(!setsPanes(k));
+    }
+    // a hand-edited value is held to the eight panes; a word is not a value
+    CHECK(parse("n=W,q=999").front().wf3dPanes == 255);
+    CHECK(parse("n=W,q=-3").front().wf3dPanes == 0);
+    CHECK(parse("n=W,q=all").front().wf3dPanes == -1);
+}
+
+// NOTHING IS LOST AT THE LONGEST: a layouts entry over its limit is dropped whole, and an interface-half text over 2048 bytes is dropped whole (core/config.cpp), so the twelve
+// longest layouts beside every other entry at its longest must stay inside both.
+void longestFile() {
+    foxsdr::slintview3d::ViewPrefs p;
+    foxsdr::slintview3d::ViewState view;
+    view.on = true;
+    view.azimuth = -179.99f;
+    view.elevation = 88.99f;
+    view.zoom = 4.99f;
+    view.opt = {15, 15, 15, 15};
+    const char* const views[] = {"waterfall", "radar", "tunnel", "survey", "sonde", "propagation", "ft8", "goes", "solar", "satellites"};
+    for (const char* v : views) { p.set(v, view); }
+    p.setRaw(foxsdr::slintview3d::kRawPanes, "55555555");
+    foxsdr::slinthost::SavedWorkspace ws;
+    ws.layout = 2; ws.page = 7; ws.selected = 8; ws.linkOn = true; ws.excluded = 255; ws.dotStyle = 1; ws.locked = 255; ws.highContrast = true;
+    ws.splits.fill(0.9f);
+    p.setRaw(foxsdr::slintview3d::kRawWorkspace, foxsdr::slinthost::workspaceBody(ws));
+
+    LayoutBook book;
+    book.load("");
+    for (std::size_t i = 0; i < kMaxUserLayouts; ++i) {
+        Layout l;
+        l.bank = 4; l.sections = 0x3FF; l.railFolded = true; l.view = 2; l.splitPct = 90; l.workspace = 2; l.link = true; l.wf3d = true; l.wf3dPanes = 255; l.selected = 8;
+        l.tuning = true; l.tuneHz = 20000000000LL; l.mode = 7;
+        CHECK(book.save(std::string(kMaxNameBytes, static_cast<char>('a' + i)), l) == SaveResult::Saved);
+    }
+    CHECK(body(book.user()).size() == 1091);
+    const std::string full = book.text(p.serialize());
+    CHECK(full.size() <= 2048);
+    LayoutBook again;
+    again.load(full);
+    CHECK(again.user().size() == kMaxUserLayouts);
+    CHECK(again.user() == book.user());
+    const foxsdr::slintview3d::ViewPrefs back = foxsdr::slintview3d::ViewPrefs::parse(full);
+    CHECK(!back.raw(foxsdr::slintview3d::kRawWorkspace).empty() && !back.raw(foxsdr::slintview3d::kRawPanes).empty());
+}
+
 }  // namespace
 
 int main() {
@@ -278,5 +364,7 @@ int main() {
     std::printf("oldAndNewFiles\n"); oldAndNewFiles();
     std::printf("order\n"); order();
     std::printf("apply\n"); applyOrder(); applyDegrades(); captureWindow();
+    std::printf("paneChoices\n"); paneChoices();
+    std::printf("longestFile\n"); longestFile();
     return testSummary("test_slint_host_layouts");
 }

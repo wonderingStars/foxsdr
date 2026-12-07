@@ -143,9 +143,13 @@ PluginKit::PluginKit(const Env& env) : env_(env), table_(env.api, env.session), 
 }
 
 PluginKit::~PluginKit() {
-    // The port's destructor disconnects; the basemap and track-info clients are detached first, on this thread, so nothing points into a module.
+    // The basemap and track-info clients are detached first, on this thread, so nothing points into a module; then the engine is told to stop using this
+    // window's applier, and only then does the port go (a port destroyed while connected warns: its owner's fault). Here and not in release(): the engine
+    // is stopped by then on an orderly exit, and a port let go before the stop would have the engine drive its own plugin UI again during the shutdown
+    // (app_window.cpp closeWindow says the same). Every way out of main() passes through here.
     basemap_.detach();
     trackInfo_.detach();
+    port_->disconnect();
     port_.reset();
 }
 

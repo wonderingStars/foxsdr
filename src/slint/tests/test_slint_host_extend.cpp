@@ -1584,6 +1584,39 @@ void consentEdges() {
     CHECK(!watchConsents(w, storeModel(t, off)).any());
 }
 
+// THE CATALOGUE READ A PRESS ASKS FOR (0.99.119: "I have read the maker's notice" was cleared by GET itself, so after the sheet's Cancel the box was empty and GET greyed,
+// whenever a store read happened to see the fetch running)
+void consentKeptOverThePressesOwnRead() {
+    ConsentWatch w;
+    StubTable t = storeTable();
+    ReadOptions o;
+    t.facts["fact.store.readSeq"] = "4";
+    CHECK(!watchConsents(w, storeModel(t, o)).any());
+    pressAsksCatalogue(w, 4);
+    t.add(FOXAPI_LIST_STORE_ACTIVITY, 1, "", "", kActive, 0.0, 1);
+    CHECK(!watchConsents(w, storeModel(t, o)).any());   // the press's own fetch, seen running
+    CHECK(!watchConsents(w, storeModel(t, o)).any());   // and seen again
+    t.lists[FOXAPI_LIST_STORE_ACTIVITY].clear();
+    t.facts["fact.store.readSeq"] = "5";
+    CHECK(!watchConsents(w, storeModel(t, o)).any());   // it finished with the same catalogue
+    // the next fetch is nobody's press: it clears, as before
+    t.add(FOXAPI_LIST_STORE_ACTIVITY, 1, "", "", kActive, 0.0, 1);
+    ConsentEdge e = watchConsents(w, storeModel(t, o));
+    CHECK(e.clear_notice_tick && e.clear_bulk_tick);
+    t.lists[FOXAPI_LIST_STORE_ACTIVITY].clear();
+    t.facts["fact.store.readSeq"] = "6";
+    CHECK(!watchConsents(w, storeModel(t, o)).any());
+    // a press's read that brings back a different notice still clears: the tick was for the old words
+    pressAsksCatalogue(w, 6);
+    t.add(FOXAPI_LIST_STORE_ACTIVITY, 1, "", "", kActive, 0.0, 1);
+    CHECK(!watchConsents(w, storeModel(t, o)).any());
+    t.lists[FOXAPI_LIST_STORE_ACTIVITY].clear();
+    t.facts["fact.store.readSeq"] = "7";
+    t.facts["fact.store.pager.legal"] = "Another notice.";
+    e = watchConsents(w, storeModel(t, o));
+    CHECK(e.clear_notice_tick && e.clear_bulk_tick);
+}
+
 // THE UPDATE COUNT FROM START (0.99.118, lane G): with the store page closed the label shows the count the engine published from the catalogue copy on disk
 // (fact.store.updatesAvailable); no such fact is today's label; the page open shows the live count of its own list, whatever the fact says.
 void updatesLabelFromStart() {
@@ -1889,6 +1922,7 @@ int main() {
     railChip();
     storeEffects();
     consentEdges();
+    consentKeptOverThePressesOwnRead();
     notReadWhileClosed();
     updatesLabelFromStart();
     updatesNoteFromFacts();
