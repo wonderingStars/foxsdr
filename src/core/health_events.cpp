@@ -89,6 +89,7 @@ constexpr RecoveredInfo kRecovered[kRecoveredCount] = {
     {"streamfail", true},      // the radio is closed; one is the story
     {"usbreopen", true},       // a bus that drops a radio drops it again
     {"usbreopenfail", true},
+    {"pluginload", true},      // never counted: the word of the named issue report (reportPluginWouldNotLoad)
 };
 
 // The frame timer's own names for the scopes, but for `user-wait`.
@@ -1275,6 +1276,10 @@ void noteRecovered(Recovered r) {
 void noteRecoveredCountOnly(Recovered r) {
     const std::string token = tokenRecovered(r);
     if (!token.empty()) { note(token); }
+}
+
+void reportPluginWouldNotLoad(const std::string& about) {
+    (void)issue::fileNamedIssueReportOffThread(Recovered::PluginLoad, about);
 }
 
 namespace {

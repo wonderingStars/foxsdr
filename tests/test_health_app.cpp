@@ -43,8 +43,10 @@
 #endif
 
 #include "core/config.hpp"
+#include "core/crash_handler.hpp"
 #include "core/event_trail.hpp"
 #include "core/health_events.hpp"
+#include "core/issue_report.hpp"
 #include "core/patch_io.hpp"
 #include "core/plugin_host.hpp"
 #include "core/plugin_repo.hpp"
@@ -73,12 +75,14 @@ namespace {
 struct Script {
     // The real RTL-SDR driver, asked for a serial that is not there: its refusal is the driver's own.
     std::atomic<bool> realRtl{false};
+    // The fake radio opens and starts and never hands over a sample.
+    std::atomic<bool> mute{false};
 };
 Script g_script;
 
 class FakeRadio final : public cascade::source::DeviceSource {
 public:
-    explicit FakeRadio(std::string kind) : kind_(std::move(kind)) {}
+    explicit FakeRadio(std::string kind) : kind_(std::move(kind)), mute_(g_script.mute.load()) {}
     bool start() override {
         abort_ = false;
         return true;
@@ -98,7 +102,7 @@ public:
     }
     std::size_t read(std::complex<float>* dst, std::size_t n) override {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        if (abort_) { return 0; }
+        if (abort_ || mute_) { return 0; }
         for (std::size_t i = 0; i < n; ++i) { dst[i] = {0.0f, 0.0f}; }
         return n;
     }
@@ -131,6 +135,7 @@ public:
 
 private:
     std::string kind_;
+    const bool mute_;   // as g_script.mute stood when this radio was made
     std::atomic<bool> abort_{true};
     double rate_ = 2.4e6;
     double centre_ = 100.0e6;
@@ -322,6 +327,9 @@ void isolate() {
     }
     setEnv("FOXSDR_TELEMETRY_URL", "http://127.0.0.1:9");
     setEnv("FOXSDR_UPDATE_URL", "http://127.0.0.1:9/api/update");   // refused before any socket
+    // THIS PROCESS'S OWN PLUGIN FOLDER. The folder beside the executable is shared by this test and its stepped run, and the plugin cases put modules that
+    // will not load into it: run together, one counted the other's.
+    setEnv("CASCADE_PLUGIN_DIR_TEST", (g_scratch / "plugins").string().c_str());
     // The Soapy scan's child is the real application, beside this test.
     const std::string helper = std::string(CASCADE_APP_BINDIR) +
 #if defined(_WIN32)
@@ -456,6 +464,45 @@ struct AppWindowTestAccess {
         return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).healthWatching_; });
     }
     static void poll(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).healthPoll(); }); }
+    // Waits for the radio in `slot` to have made several new spectrum pictures, with its own cursor and WITHOUT a healthPoll.
+    static bool framesFlow(AppWindow& a, std::size_t slot = 0) {
+        cascade::core::SpectrumFrame f;
+        const auto look = [&] {
+            return passseam::read<std::uint64_t>(th::engine(a), [&] {
+                (void)th::engine(a).receivers_[slot]->pipeline_.getLatestFrame(f);
+                return static_cast<std::uint64_t>(f.seq);
+            });
+        };
+        const std::uint64_t first = look();
+        const auto t0 = std::chrono::steady_clock::now();
+        while (look() < first + 3) {
+            if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(20)) { return false; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return true;
+    }
+    static void generator(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).selectSource(0); }); }
+    static void command(AppWindow& a, std::uint32_t op, int value, std::uint32_t radio) {
+        passseam::on(th::engine(a), [&] {
+            FoxCommand c = cascade::core::cmd::makeInt(op, value);
+            c.target = radio;
+            (void)th::engine(a).applyCommand(c);
+        });
+    }
+    // Whether the patch radio of `id` has made a spectrum, asked of the radio itself.
+    static bool patchPictured(AppWindow& a, cascade::core::patch::NodeId id) {
+        const auto t0 = std::chrono::steady_clock::now();
+        while (!passseam::read<bool>(th::engine(a), [&] {
+            const auto it = th::engine(a).patchRadios_.find(id);
+            std::vector<float> db;
+            std::uint64_t seq = 0;
+            return it != th::engine(a).patchRadios_.end() && it->second->spectrum(db, seq);
+        })) {
+            if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(20)) { return false; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return true;
+    }
     static void start(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).startReceiver(); }); }
     static void stop(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).stopReceiver("test_health_app"); }); }
     static void setMode(AppWindow& a, int index) { passseam::on(th::engine(a), [&] { th::engine(a).setModeIndex(index); }); }
@@ -671,6 +718,72 @@ void testSamplesFlowedIsCountedOnceTheRadioDelivers() {
 }
 
 // ---------------------------------------------------------------------------
+// EVERY OPEN IS COUNTED ON ONE SIDE OR THE OTHER (0.99.119): `radio_open` - `radio_data` is read as "opened, samples never arrived", so a radio that delivered and was
+// then replaced or removed before the poll looked must still be counted, and one that never delivered must not be counted by what came after it.
+// ---------------------------------------------------------------------------
+void testEveryOpenIsCountedOnOneSide() {
+    const std::string argsB = "serial=0000000B";
+    const std::string argsC = "serial=0000000C";
+    // Three radios in quick succession, each delivering, and no look between them.
+    {
+        auto g = fresh();
+        setNative({{"rtlsdr", "RTL-SDR A", kArgs}, {"rtlsdr", "RTL-SDR B", argsB}, {"rtlsdr", "RTL-SDR C", argsC}});
+        th::TestWindow app;
+        CHECK(Access::selectNative(app, kArgs));
+        Access::start(app);
+        CHECK(Access::framesFlow(app));
+        CHECK(Access::selectNative(app, argsB));
+        CHECK(Access::framesFlow(app));
+        CHECK(Access::selectNative(app, argsC));
+        CHECK(Access::framesFlow(app));
+        Access::poll(app);
+        Access::stop(app);
+        EXPECT_COUNTS(g, (Counts{{"radio_open.rtlsdr", 3}, {"radio_data.rtlsdr", 3}}));
+    }
+    // A radio that never delivers, replaced by the generator: the generator's pictures are not its samples.
+    {
+        auto g = fresh();
+        setNative({{"rtlsdr", "RTL-SDR A", kArgs}});
+        th::TestWindow app;
+        g_script.mute = true;
+        CHECK(Access::selectNative(app, kArgs));
+        g_script.mute = false;
+        // (the generator has a tone: the output is turned right down and silenced before anything plays)
+        Access::audio(app).setVolume(0.0f);
+        Access::audio(app).setSilenced(true);
+        Access::start(app);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        Access::audio(app).close();
+        Access::generator(app);
+        CHECK(Access::framesFlow(app));
+        Access::poll(app);
+        Access::stop(app);
+        EXPECT_COUNTS(g, (Counts{{"radio_open.rtlsdr", 1}}));
+        CHECK(!Access::watching(app));
+    }
+    // A saved radio 2: its own watch, on its own pipeline - and counted when it is removed before a look.
+    cascade::core::AppConfig cfg;
+    cascade::core::SavedRadio second;
+    second.number = 2;
+    second.sourceKind = "rtlsdr";
+    second.args = kArgs;
+    second.sampleRateHz = 2.4e6;
+    second.running = true;
+    cfg.radios.push_back(second);
+    for (const bool removedBeforeTheLook : {false, true}) {
+        auto g = fresh();
+        setNative({{"rtlsdr", "RTL-SDR A", kArgs}});
+        th::TestWindow app;
+        Access::restore(app, cfg);
+        Access::command(app, FOXAPI_OP_RUN, 1, 2);
+        CHECK(Access::framesFlow(app, 1));
+        if (removedBeforeTheLook) { Access::command(app, FOXAPI_OP_RADIO_REMOVE, 2, 1); }
+        Access::poll(app);
+        EXPECT_COUNTS(g, (Counts{{"radio_open.rtlsdr", 1}, {"radio_data.rtlsdr", 1}}));
+    }
+}
+
+// ---------------------------------------------------------------------------
 // HOW FAR THE SESSION GOT (health::Milestone), read off the real window.
 // ---------------------------------------------------------------------------
 void testTheWindowCountsTheStagesItReaches() {
@@ -787,7 +900,30 @@ void testThePatchPagesRadiosAreCounted() {
         const auto id = Access::addRadioNode(app, device);
         CHECK(Access::patchUntilSettled(app, id));
         EXPECT_COUNTS(g, (Counts{{"radio_open.rtlsdr", 1}}));
+        // Its samples arrive and the poll sees them.
+        CHECK(Access::patchPictured(app, id));
+        Access::poll(app);
+        EXPECT_COUNTS(g, (Counts{{"radio_open.rtlsdr", 1}, {"radio_data.rtlsdr", 1}}));
         Access::stopPatch(app);
+        EXPECT_COUNTS(g, (Counts{{"radio_open.rtlsdr", 1}, {"radio_data.rtlsdr", 1}}));
+    }
+    // Stopped before any poll: counted by what it had delivered, one way or the other.
+    for (const bool mute : {false, true}) {
+        auto g = fresh();
+        g_script.mute = mute;
+        setNative({{"rtlsdr", "RTL-SDR A", kArgs}});
+        th::TestWindow app;
+        const auto id = Access::addRadioNode(app, device);
+        CHECK(Access::patchUntilSettled(app, id));
+        g_script.mute = false;
+        if (mute) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        } else {
+            CHECK(Access::patchPictured(app, id));
+        }
+        Access::stopPatch(app);
+        Access::poll(app);
+        EXPECT_COUNTS(g, (mute ? Counts{{"radio_open.rtlsdr", 1}} : Counts{{"radio_open.rtlsdr", 1}, {"radio_data.rtlsdr", 1}}));
     }
 }
 
@@ -1056,6 +1192,167 @@ void testPluginsBlockedBeforeLoadAreCounted() {
     CHECK(countOf(g->counts(), "plug_load.retired") == 1);
     CHECK(countOf(g->counts(), "plug_load.abi") == 1);
     g->reset();
+    fs::remove_all(dir, ec);
+}
+
+// ---------------------------------------------------------------------------
+// A PLUGIN THAT WOULD NOT LOAD IS NAMED (0.99.119): one issue report a plugin, with its catalogue id, version and a reason word - for the official catalogue's
+// plugins only, behind BOTH switches (Usage and Diagnostics), once a session, with no path, file name or log line in it.
+// ---------------------------------------------------------------------------
+std::vector<std::string> pluginReports(const fs::path& dir) {
+    (void)cascade::core::issue::waitForWritesForTest(3000);
+    std::vector<std::string> out;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(dir, ec)) {
+        const std::string name = e.path().filename().string();
+        if (name.rfind("issue-", 0) != 0 || e.path().extension() != ".txt") { continue; }
+        const std::string text = readFile(e.path());
+        if (text.find("pluginload") != std::string::npos) { out.push_back(text); }
+    }
+    return out;
+}
+
+std::size_t reportsSaying(const std::vector<std::string>& reports, const std::string& needle) {
+    std::size_t n = 0;
+    for (const std::string& r : reports) { n += r.find(needle) != std::string::npos ? 1u : 0u; }
+    return n;
+}
+
+void testAPluginThatWillNotLoadIsNamedOnce() {
+    namespace issue = cascade::core::issue;
+    const fs::path dir = cascade::core::PluginHost::defaultPluginDir();
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    const std::string ext =
+#if defined(_WIN32)
+        ".dll";
+#else
+        ".so";
+#endif
+    std::vector<cascade::core::InstalledPlugin> plugins;
+    std::vector<cascade::core::CachedPolicy> policies;
+    auto add = [&](const std::string& id, std::uint32_t abi, const std::string& floor, const std::string& source, bool recorded) {
+        const std::string file = id + ext;
+        const std::string bytes = "not a module, only a file: " + id;
+        {
+            std::ofstream out(dir / file, std::ios::binary);
+            out << bytes;
+        }
+        if (!recorded) { return; }
+        cascade::core::InstalledPlugin p;
+        p.id = id;
+        p.name = id;
+        p.version = "1.0.0";
+        p.file = file;
+        p.abiVersion = abi;
+        p.source = source;
+        std::string err;
+        CHECK(cascade::core::PluginRepo::sha256Hex(bytes.data(), bytes.size(), p.sha256, err));
+        plugins.push_back(p);
+        cascade::core::CachedPolicy c;
+        c.id = id;
+        c.known = true;
+        c.minSupportedVersion = floor;
+        c.catalogueVersion = "2.0.0";
+        c.abiVersion = static_cast<std::uint32_t>(CASCADE_PLUGIN_ABI_VERSION);
+        policies.push_back(c);
+    };
+    auto writeFolder = [&] {
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir, ec);
+        plugins.clear();
+        policies.clear();
+        const auto abi = static_cast<std::uint32_t>(CASCADE_PLUGIN_ABI_VERSION);
+        add("namedbroken", abi, "", "", true);          // not a module at all
+        add("namedretired", abi, "2.0.0", "", true);    // below the catalogue's floor
+        add("namedabi", abi + 5u, "", "", true);        // built for another ABI
+        add("namedsite", abi, "", "https://example.invalid/catalogue.json", true);   // a plugin site's: its id is not public
+        add("namedstray", abi, "", "", false);          // no install record: no catalogue id to say
+        std::string err;
+        CHECK(cascade::core::PluginRepo::saveManifest(dir.string(), plugins, policies, err));
+    };
+
+    const fs::path reports = g_scratch / "plugin-reports";
+    fs::remove_all(reports, ec);
+    fs::create_directories(reports, ec);
+    cascade::core::CrashHandlerConfig on;
+    on.crashDir = reports.string();
+    on.enabled = true;
+    on.minidump = false;
+    on.exitAfterReport = false;
+    cascade::core::installCrashHandlers(on);
+    auto clearReports = [&] {
+        (void)issue::waitForWritesForTest(3000);
+        issue::resetIssueReportsForTest();
+        for (const auto& e : fs::directory_iterator(reports, ec)) { fs::remove(e.path(), ec); }
+    };
+    // The start's reading of the two switches, on the pass as the service's restore makes it.
+    auto readSwitches = [](th::TestWindow& a, bool reporting) {
+        cascade::core::AppConfig cfg;
+        cfg.telemetryEnabled = reporting;
+        cfg.telemetryInstallId = reporting ? cascade::core::newInstallId() : std::string();
+        cfg.diagnosticsEnabled = true;
+        passseam::on(th::engine(a), [&] { th::engine(a).telemetryStartup(cfg); });
+    };
+
+    // ON: three official plugins would not load - one report each, and a rescan adds none.
+    {
+        auto g = fresh();
+        th::TestWindow app;
+        readSwitches(app, true);
+        writeFolder();
+        clearReports();
+        Access::rescan(app);
+        Access::rescan(app);
+        const std::vector<std::string> got = pluginReports(reports);
+        std::printf("health: %zu report(s) name a plugin that would not load\n", got.size());
+        CHECK(got.size() == 3u);
+        CHECK(reportsSaying(got, "(namedbroken 1.0.0 not-a-module)") == 1u);
+        CHECK(reportsSaying(got, "(namedretired 1.0.0 retired)") == 1u);
+        CHECK(reportsSaying(got, "(namedabi 1.0.0 wrong-abi)") == 1u);
+        CHECK(reportsSaying(got, "namedsite") == 0u);
+        CHECK(reportsSaying(got, "namedstray") == 0u);
+        for (const std::string& r : got) {
+            CHECK(r.find("namedbroken" + ext) == std::string::npos);   // no file name
+            CHECK(r.find(dir.string()) == std::string::npos);          // no path
+        }
+    }
+    // BEFORE THE SWITCH HAS BEEN READ (the first scan runs in the config restore): held, then said if it is ON.
+    {
+        auto g = fresh();
+        th::TestWindow app;
+        writeFolder();
+        clearReports();
+        Access::rescan(app);
+        CHECK(pluginReports(reports).empty());
+        readSwitches(app, true);
+        CHECK(pluginReports(reports).size() == 3u);
+    }
+    // USAGE OFF sends nothing: not what was held, not what a later scan meets.
+    {
+        auto g = fresh();
+        th::TestWindow app;
+        writeFolder();
+        clearReports();
+        Access::rescan(app);
+        readSwitches(app, false);
+        Access::rescan(app);
+        CHECK(pluginReports(reports).empty());
+    }
+    // DIAGNOSTICS OFF: no report of any kind is written.
+    {
+        auto g = fresh();
+        th::TestWindow app;
+        readSwitches(app, true);
+        writeFolder();
+        clearReports();
+        cascade::core::setCrashCaptureEnabled(false, false);
+        Access::rescan(app);
+        CHECK(pluginReports(reports).empty());
+    }
+    cascade::core::setCrashCaptureEnabled(false, false);
+    clearReports();
     fs::remove_all(dir, ec);
 }
 
@@ -1740,6 +2037,7 @@ int main() {
     Access::installHooks();
     testTheSourceListsOpenCountsFailureAndSuccess();
     testSamplesFlowedIsCountedOnceTheRadioDelivers();
+    testEveryOpenIsCountedOnOneSide();
     testTheWindowCountsTheStagesItReaches();
     testTheRestoreOfTheSavedRadioIsCounted();
     testThePatchPagesRadiosAreCounted();
@@ -1750,6 +2048,7 @@ int main() {
     testAnUpdateCheckThatFailsIsCounted();
     testAnInstallerThatCannotBeStartedIsCounted();
     testPluginsBlockedBeforeLoadAreCounted();
+    testAPluginThatWillNotLoadIsNamedOnce();
     testTheRealApplicationCountsKeepsAndClears();
     testTheRealApplicationCountsUpdateStepsBehindBothSwitches();
     testRecoveriesAreCountedWhereTheWindowMeetsThem();

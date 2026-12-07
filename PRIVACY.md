@@ -747,6 +747,7 @@ by itself, so a count of 1 means "this session had it".
 | `streamfail` | a radio's sample stream stopped and restarting it did not bring it back; the radio was closed. Once a session. |
 | `usbreopen` | a radio stopped answering on USB, FoxSDR closed and reopened it, and samples flowed again. Once a session. |
 | `usbreopenfail` | a radio stopped answering on USB and reopening it did not bring it back; the radio was closed. Once a session. |
+| `pluginload` | a plugin from FoxSDR's own catalogue would not load. Not counted under this word (`plug_load` counts it): with usage reporting and Diagnostics both on, a problem report names the plugin's catalogue id, its version and why (one fixed word), with no log lines, at most three plugins a session. Once a session. |
 
 **Stages reached.** One word each, in the order a session reaches them. `launched` is
 counted by every session that measures the stages, so a record's `reached.launched` is
@@ -1015,6 +1016,9 @@ so each also files an issue report, once a session, with a fixed sentence that n
 plugin and no thread. Which plugin or which thread it was is in the crash or freeze
 report the same fault writes (`blamed-plugin`, `thread`), never in the issue report's
 header; its log lines are the same few lines every other report ends with.
+
+If a plugin from FoxSDR's catalogue will not load, and Usage reporting and Diagnostics are both on, FoxSDR sends a problem report naming that plugin's catalogue id, its version and one fixed word saying why.
+That report's reason line also carries those three, its signature is made from them, and it has no log lines.
 
 **A freeze report:**
 
