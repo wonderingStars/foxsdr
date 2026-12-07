@@ -26,6 +26,7 @@
 
 #include "core/config.hpp"
 #include "fm_fixture_radio.hpp"
+#include "gui/app_window.hpp"   // named here so tests/CMakeLists.txt links the window's library (it reads a test's own include lines)
 #include "test_check.hpp"
 #include "test_host.hpp"
 

@@ -334,8 +334,7 @@ int main() {
     std::printf("      generator: first finished audio samples %.2f s after the engine started\n", d.firstFramesS);
     CHECK(d.firstFramesS >= 0.0 && d.firstFramesS < 30.0);
 
-    std::printf("E  the person chooses the signal generator first
-");
+    std::printf("E  the person chooses the signal generator first\n");
     g_air = {{98.8e6, 0.20}};
     Run e = firstRun(true, 0.0, true);
     print("chosen", e);

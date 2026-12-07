@@ -366,7 +366,7 @@ void testAChoiceOfSourceEndsIt() {
     // chosen before any radio is listed; the radio appears afterwards and is left alone
     Radio r;
     r.listedFromStart = false;
-    r.listedAtS = 3.0;
+    r.listedAtS = 1000.0 + 3.0;   // (the fake radio's clock is the controller's, which starts at 1000; the meddling hook's starts at 0)
     fsn::Controller c;
     drive(c, r, 40.0, [&](Radio& radio, double t) {
         if (t > 1.0 && radio.picks == 0) { radio.picks = 1; }
