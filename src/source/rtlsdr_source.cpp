@@ -73,6 +73,9 @@ constexpr std::chrono::milliseconds kReadPollBudget{20};
 // measured against the fake, ten in two hundred waited out kDeviceLockWait
 // and were refused as "busy" on a radio that was working.
 constexpr std::chrono::milliseconds kReaderStandAside{1};
+// How long a rate change waits for the reader to restart the stream (see restartStreamOnReader). A reader between two bulk reads answers within one of them;
+// this is for one that is busy with a recovery of its own, and past it the rate change starts the stream itself.
+constexpr std::chrono::milliseconds kRestartHandoverWait{5000};
 
 // ---------------------------------------------------------------------------
 
@@ -387,6 +390,59 @@ bool transportSaysGone(const std::string& text) {
 // only caller of readBulk, so nothing is inside the ring endBulkStream frees). The order is startStreamLocked's: the endpoint FIFO reset, then the
 // pipe (which resets the pipe itself first). False with `why` when the device would not take it - which is how a dongle that really left says so.
 //
+// THE STREAM'S START, over the link: the endpoint FIFO reset and then the pipe. Empty when it is up, otherwise the words of what refused. The device lock is
+// the caller's.
+//
+// THE FIFO RESET must be the last thing before the pipe opens. The endpoint FIFO holds whatever the demodulator produced since the last stream; reading it
+// would deliver a buffer that begins halfway through an I/Q pair, and every sample after it would have I and Q swapped.
+std::string openStreamLocked(RtlSdrSource::Link& link) {
+    if (!link.rtl->resetBuffer()) { return "the radio would not reset its endpoint before streaming"; }
+    if (!link.transport->beginBulkStream(kBulkEndpoint, kBulkBufferBytes, kBulkBufferCount)) {
+        return "the radio's bulk endpoint would not start: " + link.transport->lastError();
+    }
+    reportStreamNote(*link.transport, link.owner, "rtlsdr");
+    return {};
+}
+
+// A STREAM THE RATE CHANGE STOPPED IS STARTED AGAIN BY THE READER (see Link::restartWanted): this thread may be one that ends as soon as the change is done,
+// and Windows would then cancel the reads it had queued. Asks, lets go of the device lock `lk`, and waits for the answer. Empty when there is nothing to fault:
+// the stream is up, a stop() wants it down, or a re-open of the radio is starting it. With no reader there is nobody to hand it to and it is started here.
+std::string restartStreamOnReader(RtlSdrSource::Link& link, std::unique_lock<std::timed_mutex>& lk) {
+    if (!link.transport || !link.rtl) { return "no radio open"; }
+    if (!link.readerAlive.load(std::memory_order_acquire) || !link.readerRun.load(std::memory_order_relaxed)) { return openStreamLocked(link); }
+    {
+        std::lock_guard<std::mutex> elk(link.errorMutex);
+        link.restartError.clear();
+    }
+    link.restartWanted.store(true, std::memory_order_release);
+    lk.unlock();
+    const auto deadline = std::chrono::steady_clock::now() + kRestartHandoverWait;
+    while (link.restartWanted.load(std::memory_order_acquire) && link.readerAlive.load(std::memory_order_acquire) && link.readerRun.load(std::memory_order_relaxed) &&
+           !link.reopening.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(kReaderStandAside);
+    }
+    auto answer = [&link] {
+        std::lock_guard<std::mutex> elk(link.errorMutex);
+        return link.restartError;
+    };
+    if (!link.restartWanted.load(std::memory_order_acquire)) { return answer(); }
+    if (!link.readerRun.load(std::memory_order_relaxed) || link.reopening.load(std::memory_order_acquire)) {
+        link.restartWanted.store(false, std::memory_order_release);
+        return {};
+    }
+    // The reader has gone, or is too long in something else.
+    lk = controlLock(link);
+    if (!lk.owns_lock()) { return {}; }   // the request stays: the reader takes it when it comes round
+    if (!link.restartWanted.load(std::memory_order_acquire)) { return answer(); }
+    link.restartWanted.store(false, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> elk(link.errorMutex);
+        if (link.deviceDead) { return link.lastError; }
+    }
+    if (!link.transport || !link.rtl) { return "no radio open"; }
+    return link.transport->streaming() ? std::string() : openStreamLocked(link);
+}
+
 // THREE ANSWERS, not two (diagnosis 2026-11-23, defect D1): losing the race for the device lock to a control call is not a failed re-arm and must not
 // condemn the radio - it is "try again", and the caller neither spends a re-arm nor faults. Every failure keeps the Windows error of the call that failed
 // (defect D2: the control write's error used to be dropped).
@@ -1059,6 +1115,22 @@ void readerLoop(std::shared_ptr<RtlSdrSource::Link> link) {
                 continue;
             }
             if (!link->readerRun.load(std::memory_order_relaxed)) { break; }
+            // A RATE CHANGE STOPPED THE STREAM AND ASKS FOR IT BACK (restartStreamOnReader): started here, on the thread that stays for as long as the stream does.
+            // Looked at before the test below, which takes a stopped stream for the end of this thread. Already up when a recovery of ours brought it back first.
+            if (link->restartWanted.load(std::memory_order_relaxed)) {
+                std::string why;
+                if (link->transport && link->rtl && !link->transport->streaming()) {
+                    link->rtl->beginOperation();
+                    why = openStreamLocked(*link);
+                }
+                {
+                    std::lock_guard<std::mutex> elk(link->errorMutex);
+                    link->restartError = why;
+                }
+                link->restartWanted.store(false, std::memory_order_release);
+                if (!why.empty()) { break; }   // the pipe is closed and the rate change latches the fault
+                continue;
+            }
             if (!link->transport || !link->transport->streaming()) { break; }
             // Under the same lock a rate change bumps it under, so these
             // bytes belong to exactly the generation noted here.
@@ -1910,20 +1982,11 @@ void RtlSdrSource::closeDevice() {
 
 bool RtlSdrSource::startStreamLocked() {
     if (!link_->transport || !link_->rtl) { return false; }
-    // THE FIFO RESET, and it must be the last thing before the pipe opens.
-    // The endpoint FIFO holds whatever the demodulator produced since the
-    // last stream; reading it would deliver a buffer that begins halfway
-    // through an I/Q pair, and every sample after it would have I and Q
-    // swapped.
-    if (!link_->rtl->resetBuffer()) {
-        setError("the radio would not reset its endpoint before streaming");
+    const std::string why = openStreamLocked(*link_);
+    if (!why.empty()) {
+        setError(why);
         return false;
     }
-    if (!link_->transport->beginBulkStream(kBulkEndpoint, kBulkBufferBytes, kBulkBufferCount)) {
-        setError("the radio's bulk endpoint would not start: " + link_->transport->lastError());
-        return false;
-    }
-    reportStreamNote(*link_->transport, link_->owner, "rtlsdr");
     return true;
 }
 
@@ -1949,6 +2012,7 @@ bool RtlSdrSource::start() {
             setError("this radio has faulted; reopen it");
             return false;
         }
+        link_->restartWanted.store(false, std::memory_order_relaxed);   // an unanswered request from an earlier stream is not this one's
         if (!startStreamLocked()) {
             // A START THAT FAILS ON A DEAD HANDLE IS A FAULT, not only a refusal (decision S3): latched with the words startStreamLocked set, so the window shows them
             // and picking the radio again opens it afresh. (Before this a refused start() left the radio neither working nor marked dead, and the pick did nothing.)
@@ -1968,8 +2032,10 @@ bool RtlSdrSource::start() {
     // BOUNDED join; std::thread offers none.
     auto exited = std::make_shared<std::promise<void>>();
     readerExit_ = exited->get_future();
+    link_->readerAlive.store(true, std::memory_order_release);
     reader_ = std::thread([link = link_, exited] {
         readerLoop(link);
+        link->readerAlive.store(false, std::memory_order_release);
         exited->set_value();
     });
     return true;
@@ -2099,8 +2165,11 @@ bool RtlSdrSource::setSampleRateHz(double hz) {
     // and a bulk stream running across that reset delivers a buffer that is
     // half one rate and half the other. The reader thread is meanwhile parked
     // on this very lock, so nothing else is inside the device.
-    const bool wasStreaming = link_->transport && link_->transport->streaming();
-    if (wasStreaming) { stopStreamLocked(); }
+    const bool wasStreaming = link_->transport && (link_->transport->streaming() || link_->restartWanted.load(std::memory_order_relaxed));
+    if (wasStreaming) {
+        link_->restartWanted.store(false, std::memory_order_relaxed);   // a request still pending is taken over by this change
+        stopStreamLocked();
+    }
 
     ChipState st = makeChipState(sampleRateHz_.load(std::memory_order_relaxed), centerFrequencyHz_.load(std::memory_order_relaxed),
                                  ifBandwidthHz_.load(std::memory_order_relaxed), directChoice_.load(std::memory_order_relaxed));
@@ -2117,14 +2186,20 @@ bool RtlSdrSource::setSampleRateHz(double hz) {
     // later transfer of THIS operation without reaching USB, resetBuffer() included; a bus that answers again a moment later would then be condemned below
     // for a restart that was never tried. The words of the rate change's own refusal are already taken above; the restart gets one try of its own.
     if (wasStreaming && link_->rtl) { link_->rtl->beginOperation(); }
-    if (wasStreaming && !startStreamLocked()) {
-        // A STREAM THAT WILL NOT COME BACK IS A FAULT, not merely a failed
-        // call. The reader thread wakes to a closed pipe and leaves; without
-        // this the source would say running() and not faulted() while
-        // delivering nothing, and faulted() is the one thing the pipeline's
-        // source loop polls.
-        noteFault(*link_, lastError(), "restarting the stream after a rate change");
-        ok = false;
+    if (wasStreaming) {
+        const std::string why = restartStreamOnReader(*link_, lk);
+        if (!why.empty()) {
+            // A STREAM THAT WILL NOT COME BACK IS A FAULT, not merely a failed
+            // call. The reader thread leaves on a closed pipe; without this the
+            // source would say running() and not faulted() while delivering
+            // nothing, and faulted() is the one thing the pipeline's source
+            // loop polls. (A reader that gave up first has already said why.)
+            if (!deviceDead()) {
+                setError(why);
+                noteFault(*link_, lastError(), "restarting the stream after a rate change");
+            }
+            ok = false;
+        }
     }
     return ok;
 }
