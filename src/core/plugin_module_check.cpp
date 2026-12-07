@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <new>
 #include <vector>
 
 #include "core/plugin_abi.h"
@@ -354,10 +355,17 @@ ModuleCheck checkModuleFile(const std::string& path) {
     if (!in) { return verdict(ModuleVerdict::Unreadable, "the file could not be opened"); }
     const std::streamoff size = in.tellg();
     if (size < 0 || static_cast<std::uint64_t>(size) > kMaxModuleBytes) { return verdict(ModuleVerdict::Unreadable, "the file is larger than any plugin"); }
-    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
-    in.seekg(0);
-    if (size > 0 && !in.read(reinterpret_cast<char*>(bytes.data()), size)) { return verdict(ModuleVerdict::Unreadable, "the file could not be read"); }
-    return checkModuleBytes(bytes.data(), bytes.size());
+    // THE WHOLE FILE IS HELD IN MEMORY to be judged, so a PC that has run out of memory (or of commit) fails HERE: a field report of 5 December 2026
+    // was a std::bad_alloc from this vector, thrown on the engine's control thread with nothing to catch it, and the program ended. One plugin that
+    // cannot be checked is a plugin that is not loaded - with the reason - not a reason to take the program down; the rescan carries on with the rest.
+    try {
+        std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
+        in.seekg(0);
+        if (size > 0 && !in.read(reinterpret_cast<char*>(bytes.data()), size)) { return verdict(ModuleVerdict::Unreadable, "the file could not be read"); }
+        return checkModuleBytes(bytes.data(), bytes.size());
+    } catch (const std::bad_alloc&) {
+        return verdict(ModuleVerdict::Unreadable, "there was not enough memory to check this file");
+    }
 }
 
 }  // namespace cascade::core
