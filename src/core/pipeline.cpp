@@ -27,6 +27,7 @@
 #include "core/plugin_runner.hpp"
 #include "core/thread_beats.hpp"
 #include "core/thread_priority.hpp"
+#include "source/deep_probe.hpp"   // DEEP-1 instrumentation (branch deep/b200-overflow only)
 #include "dsp/limiter.hpp"
 
 #include <algorithm>
@@ -2795,7 +2796,13 @@ void Pipeline::sourceThreadBody(double chainRateHz,
                 // pays nothing; 1 ms is a tenth of the 10 ms chunk period, so
                 // even a source that meters data out in small bursts cannot
                 // be starved by it.
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                // DEEP-1: with a FOXSDR_DEEP_* variable set the same back-off is taken through the probe, which measures what was really slept
+                // (and, with FOXSDR_DEEP_HIRES=1, makes it a real 1 ms). Without one this line is the released code, untouched.
+                if (cascade::source::deep::config().active) {
+                    cascade::source::deep::backoff1ms();
+                } else {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
             }
         }
         return;

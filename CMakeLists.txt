@@ -861,6 +861,8 @@ if(WIN32)
     # ...and the RTL-SDR re-open on a real dongle (receive only, 98.0 MHz; makes the handle invalid three times and times the recovery): a tool, not a test, not shipped.
     add_executable(rtl_reopen_hw EXCLUDE_FROM_ALL tools/rtl_reopen_hw/main.cpp)
     target_link_libraries(rtl_reopen_hw PRIVATE cascade_engine psapi)
+    # DEEP-1 (branch deep/b200-overflow only): busy threads that are not plugins, for experiment P6 v. A tool, not a test, not shipped.
+    add_executable(deep_cpu_load EXCLUDE_FROM_ALL tools/deep_b200/cpu_load.cpp)
 endif()
 
 # nb_real_noise - measures the noise blanker on a REAL I/Q recording of power-line impulse noise through the real Vfo, and

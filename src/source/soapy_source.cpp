@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "source/soapy_source.hpp"
+#include "source/deep_probe.hpp"   // DEEP-1 instrumentation (branch deep/b200-overflow only)
 
 #include "core/diag_log.hpp"
 #include "usb/usb_device.hpp"
@@ -992,6 +993,7 @@ std::vector<SoapyDeviceInfo> SoapySource::enumerateInProcessEach(
             try {
                 // What SoapySDR::Device::enumerate() does first (its one-shot
                 // automaticLoadModules); loadModules() skips what is loaded.
+                deep::registerFakeIfAsked();
                 SoapySDR::loadModules();
                 runModulesLoadedHook();
                 // ONE THREAD PER DRIVER, all at once, in the registry's order -
@@ -1065,6 +1067,7 @@ std::vector<std::string> SoapySource::driverNames() {
     std::vector<std::string> out;
     const bool completed = guardedVendorCall([&out]() noexcept {
         try {
+            deep::registerFakeIfAsked();
             SoapySDR::loadModules();
             for (const auto& entry : SoapySDR::Registry::listFindFunctions()) {
                 if (!entry.first.empty()) { out.push_back(entry.first); }
@@ -1127,6 +1130,7 @@ std::vector<SoapyDeviceInfo> SoapySource::enumerateInProcess(const std::string& 
                 // and the probe. Device::enumerate() would load them itself
                 // (its one-shot automaticLoadModules), and loadModules()
                 // skips what is already loaded.
+                deep::registerFakeIfAsked();
                 SoapySDR::loadModules();
                 runModulesLoadedHook();
                 if (w->driver->empty()) {
@@ -1308,6 +1312,9 @@ bool SoapySource::open(const std::string& args) {
     const bool completed = guardedVendorCall([&o]() noexcept {
         SoapySource* s = o.self;
         try {
+            deep::registerFakeIfAsked();
+            // DEEP-1: FOXSDR_DEEP_UHD_ARGS is appended to a driver=uhd open (num_recv_frames=64), nothing else is touched.
+            if (const deep::Config& dc = deep::config(); !dc.uhdArgs.empty() && o.makeArgs.find("driver=uhd") != std::string::npos) { o.makeArgs += "," + dc.uhdArgs; }
             s->link_->dev = SoapySDR::Device::make(o.makeArgs);
             if (s->link_->dev == nullptr) {
                 // make() normally throws on failure, but a null return is
@@ -1323,8 +1330,11 @@ bool SoapySource::open(const std::string& args) {
             // CF32 everywhere: the DSP chain is complex<float>, and every Soapy
             // module provides CF32 via the built-in converter registry even
             // when the wire format is CS16/CS8, so no per-driver format logic.
+            // DEEP-1: FOXSDR_DEEP_WIRE names the format on the wire (sc12); empty = the driver's own, as released.
+            SoapySDR::Kwargs deepStreamArgs;
+            if (const deep::Config& dc = deep::config(); !dc.wire.empty()) { deepStreamArgs["WIRE"] = dc.wire; }
             s->link_->stream = s->link_->dev->setupStream(SOAPY_SDR_RX, SOAPY_SDR_CF32,
-                                              std::vector<std::size_t>{kChannel});
+                                              std::vector<std::size_t>{kChannel}, deepStreamArgs);
             if (s->link_->stream == nullptr) {
                 o.result = Open::Result::NullStream;
                 return;
@@ -2233,7 +2243,9 @@ bool SoapySource::recreateStreamLocked(std::string& why) {
                 } catch (...) {
                 }
             }
-            j.newStream = j.link->dev->setupStream(SOAPY_SDR_RX, SOAPY_SDR_CF32, std::vector<std::size_t>{kChannel});
+            SoapySDR::Kwargs deepStreamArgs;   // DEEP-1: the same WIRE argument as the open
+            if (const deep::Config& dc = deep::config(); !dc.wire.empty()) { deepStreamArgs["WIRE"] = dc.wire; }
+            j.newStream = j.link->dev->setupStream(SOAPY_SDR_RX, SOAPY_SDR_CF32, std::vector<std::size_t>{kChannel}, deepStreamArgs);
             if (j.newStream == nullptr) { j.ret = -1; }
         } catch (const std::exception& e) {
             j.threw = true;
@@ -2482,8 +2494,14 @@ std::size_t SoapySource::read(std::complex<float>* dst, std::size_t n) {
         bool held = false;
         ~RestartFlag() { if (held) { flag.store(false, std::memory_order_relaxed); } }
     } restartFlag{restarting_};
+    // DEEP-1: the reader's trace (off unless a FOXSDR_DEEP_* variable is set). The one pause of FOXSDR_DEEP_STALL_* is taken here, outside the lock.
+    const deep::Config& deepCfg = deep::config();
+    const std::int64_t deepStalledNs = deepCfg.active ? deep::maybeStall() : 0;
+    const std::int64_t deepStartNs = deepCfg.active ? deep::nowNs() : 0;
     std::unique_lock<std::timed_mutex> devLk(link_->mutex, kControlLockWait);
+    const std::int64_t deepLockNs = deepCfg.active ? deep::nowNs() - deepStartNs : 0;
     if (!devLk.owns_lock()) {
+        if (deepCfg.active) { deep::noteRead(deepStartNs, deepLockNs, 0, deep::kLockTimeout, 0, deepStalledNs); }
         return 0;
     }
     if (link_->dev == nullptr || link_->stream == nullptr) {
@@ -2533,8 +2551,22 @@ std::size_t SoapySource::read(std::complex<float>* dst, std::size_t n) {
     int flags = 0;
     long long timeNs = 0;
     try {
-        const int ret = link_->dev->readStream(link_->stream, buffs, n, flags, timeNs,
-                                               kReadTimeoutUs);
+        // DEEP-1: each attempt is one line of the trace. FOXSDR_DEEP_RETRY=1 is the proposed fix 1: an OVERFLOW answer is followed by another
+        // readStream AT ONCE (at most 3 in a row), each still counted by noteRead, instead of a return into the pipeline's back-off.
+        int ret = 0;
+        for (int deepAttempt = 0;; ++deepAttempt) {
+            const std::int64_t deepIn = deepCfg.active ? deep::nowNs() : 0;
+            ret = link_->dev->readStream(link_->stream, buffs, n, flags, timeNs, kReadTimeoutUs);
+            if (deepCfg.active) {
+                const std::int64_t deepOut = deep::nowNs();
+                deep::noteRead(deepAttempt == 0 ? deepStartNs : deepIn, deepAttempt == 0 ? deepLockNs : 0, deepOut - deepIn, ret, deepAttempt, deepAttempt == 0 ? deepStalledNs : 0);
+            }
+            if (deepCfg.retry && ret == SOAPY_SDR_OVERFLOW && deepAttempt < 3) {
+                noteRead(ret, 0u);
+                continue;
+            }
+            break;
+        }
         // THE COUNT IS THE MODULE'S WORD, AND IT IS BOUNDED BY OURS. The buffer
         // holds n samples and SoapySDR's contract is that the answer is at most
         // n. A module that answers more has already written past the end of
