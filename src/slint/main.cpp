@@ -5088,7 +5088,8 @@ int main(int argc, char** argv) {
                   "; decode rows=" + std::to_string(ui->get_decode_rows() ? ui->get_decode_rows()->row_count() : std::size_t{0});
     }
     // The kit's own release of everything borrowed from the modules (the basemap and track-info tables, every instance) on this thread,
-    // before the service's stop unmaps them (app_window.cpp 2339: release and disconnect precede stop()).
+    // before the service's stop unmaps them. The port stays connected over the stop; ~PluginKit disconnects it (app_window.cpp closeWindow: a disconnect
+    // before the stop would hand the plugin UI back to the engine in the middle of the shutdown).
     kit.release();
     service.stop();
     duties.closed();
