@@ -3030,11 +3030,24 @@ The host's picture of a balloon is its TRACK (the current latitude, longitude, a
 | 3095 | TIME SCRUBBER with a play key | slider | DEFERRED | the host's record starts when it began listening, not at the launch; a scrubber over it is a feature of its own |
 | 3096 | LAUNCH marker | overlay/marker | DEFERRED | the first position heard is not a launch unless the balloon was on the ground, which the host cannot know; the receiver's own position is drawn as RX |
 
+### Each radio pane's own 3D SURFACE (0.99.118 fix D2: Side by side and 2 x 2; rows 3101 and up)
+
+| # | Control | Type | Status | Note |
+|---|---|---|---|---|
+| 3101 | Radio N: 3D SURFACE (a pane) | key (segment) | PRESENT | PaneWf3dToggle on every pane's 2D waterfall -> WorkspaceModel.wf3d-view-selected(radio, true); that pane's surface is drawn from its own radio's history |
+| 3102 | Two panes on 3D at once | behaviour | PRESENT | each pane has its own history, scene and picture (PaneWf3dBank); another pane stays 2D |
+| 3103 | Radio N: 30 s / 60 s / 120 s (a pane's HISTORY DEPTH) | key (segment) | PRESENT | per pane; remembered per radio slot |
+| 3104 | A pane's well: drag, wheel and keys | gesture | PRESENT | the single view's Scene3DWell, camera per pane (arrows 5 degrees, + and -, Home) |
+| 3105 | A pane that leaves the screen | behaviour | PRESENT | its history and picture are freed; its choice is kept and is back when it returns; saved as wfpanes in the view3d text |
+| 3106 | Radio N: 2D (a pane) | key (segment) | PRESENT | the pane's 2D waterfall comes back |
+| 3107 | Drag and wheel in a pane's well | gesture | PRESENT | the same well component as the single view |
+| 3108 | A pane's radio stopped, removed or added | behaviour | PRESENT | a stopped radio keeps its pane; a removed radio frees its history; a radio added later starts empty |
+
 # Counts (the whole file: phase 1, phase 2 and the SIGNAL, SYSTEM, TOOLS and EXTEND banks of phase 3)
 
 | Status | Rows |
 |---|---|
-| PRESENT | 1644 |
+| PRESENT | 1652 |
 | RELOCATED | 198 |
 | DEFERRED | 136 |
 | TODO (unclassified) | 0 |

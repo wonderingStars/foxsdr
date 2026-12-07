@@ -11,11 +11,11 @@ is unclassified.
 
 | rows | DRIVEN+ASSERTED | DRIVEN | NOT DRIVABLE | UNCLASSIFIED |
 |---|---|---|---|---|
-| 2393 | 815 | 118 | 1460 | 0 |
+| 2401 | 824 | 116 | 1461 | 0 |
 
-Of the 1566 rows that are controls (the 827 readout-like rows left out): 815 asserted, 118 driven without a read-back, 633 not drivable.
+Of the 1574 rows that are controls (the 827 readout-like rows left out): 824 asserted, 116 driven without a read-back, 634 not drivable.
 
-NOT DRIVABLE by reason: readout 827, other 265, needs a signal (no fixture) 120, relocated 86, withheld in a bounded run 70, needs hardware 32, no label in the element tree 25, not installed 21, deferred 9, needs a file 3, no plugin fitted 2.
+NOT DRIVABLE by reason: readout 827, other 266, needs a signal (no fixture) 120, relocated 86, withheld in a bounded run 70, needs hardware 32, no label in the element tree 25, not installed 21, deferred 9, needs a file 3, no plugin fitted 2.
 
 ## Per section
 
@@ -124,7 +124,7 @@ NOT DRIVABLE by reason: readout 827, other 265, needs a signal (no fixture) 120,
 | Plugins: satellites, weather and maps — NOAA Weather Pictures (APT) (apt-decoder 1.0.0) | 8 | 5 | 0 | 3 | 3 | 0 |
 | Plugins: satellites, weather and maps — Meteor-M LRPT Weather Pictures (lrpt-decoder 0.1.0, EXPERIMENTAL) | 8 | 2 | 0 | 6 | 6 | 0 |
 | Plugins: satellites, weather and maps — GOES Weather Satellites (HRIT / LRIT) (goes 0.2.0) | 34 | 3 | 0 | 31 | 29 | 0 |
-| Plugins: satellites, weather and maps — WEFAX Weather Fax Decoder (wefax-decoder 1.1.0) | 27 | 6 | 6 | 15 | 14 | 0 |
+| Plugins: satellites, weather and maps — WEFAX Weather Fax Decoder (wefax-decoder 1.1.0) | 27 | 8 | 4 | 15 | 14 | 0 |
 | Plugins: satellites, weather and maps — Radiosondes (radiosonde-decoder 0.1.0, EXPERIMENTAL) | 9 | 3 | 0 | 6 | 6 | 0 |
 | Plugins: satellites, weather and maps — 433 MHz Weather Sensor Decoder (weather-decoder 1.0.0) | 11 | 0 | 0 | 11 | 10 | 0 |
 | Plugins: satellites, weather and maps — Map Imagery (OpenStreetMap) (openmaptiles-basemap 1.1.2) | 6 | 0 | 0 | 6 | 2 | 0 |
@@ -199,7 +199,7 @@ NOT DRIVABLE by reason: readout 827, other 265, needs a signal (no fixture) 120,
 | Patch — Patch presets (page, 440 x 460; opened with PRESETS, only while the patch view is showing) | 13 | 7 | 3 | 3 | 1 | 0 |
 | SIGNAL bank — Source: the I/Q file row's file dialog, paste and log (rows added after the 0.99.104 inventory; docs 6.63) | 5 | 5 | 0 | 0 | 0 | 0 |
 | SYSTEM bank — Updates: the kill switch's withdrawn notice (rows added after the 0.99.104 inventory; docs 6.63) | 5 | 3 | 0 | 2 | 2 | 0 |
-| 3D views (lane A, docs 6.64) - rows added after the 0.99.104 inventory, from the design package's specs/THREED.md and THREED2.md (rows 3001 and up are this lane's; the 3D views of the other lane take another range) | 96 | 49 | 0 | 47 | 35 | 0 |
+| 3D views (lane A, docs 6.64) - rows added after the 0.99.104 inventory, from the design package's specs/THREED.md and THREED2.md (rows 3001 and up are this lane's; the 3D views of the other lane take another range) | 104 | 56 | 0 | 48 | 35 | 0 |
 | 3D globe views (lane B, docs 6.65) - rows added after the 0.99.104 inventory, from the design package's specs/THREED.md section 3, THREED2.md sections 2, 3 and 5 and SATVIEW.md (rows 4001 and up are this lane's; the box views of the other lane are 3001 and up) | 107 | 71 | 9 | 27 | 18 | 0 |
 | SIGNAL bank - Audio filters: the AGC choice and the noise blanker (multi-radio lane C; rows 4400 and up are this lane's, docs/multi-radio-records/agc-nb-wiring.md) | 22 | 19 | 3 | 0 | 0 | 0 |
 | Lane S1 (docs/multi-radio-records/screen-s1.md; rows 4500 and up are this lane's) | 23 | 20 | 0 | 3 | 0 | 0 |
@@ -1827,8 +1827,8 @@ NOT DRIVABLE by reason: readout 827, other 265, needs a signal (no fixture) 120,
 | 1094 | Memory column 1 | column | NOT DRIVABLE | - | a readout, not a control |
 | 1095 | Memory column 2 | column | NOT DRIVABLE | - | a readout, not a control |
 | 1096 | Log events | message list | NOT DRIVABLE | - | a readout, not a control |
-| 1097 | START NOW | panel row (pressable key) + plate key | DRIVEN | plugin-wefax-decoder.txt | click "START NOW" on the module page's "Commands" plate key (the plugin's wording), clicked while WEFAX runs; a plugin command whose effect is the plugin's own memory row or picture, which nothing in the engine reads back without a signal |
-| 1098 | STOP NOW | panel row (pressable key) + plate key | DRIVEN | plugin-wefax-decoder.txt | click "STOP NOW" on the module page's "Commands" plate key (the plugin's wording), clicked while WEFAX runs; a plugin command whose effect is the plugin's own memory row or picture, which nothing in the engine reads back without a signal |
+| 1097 | START NOW | panel row (pressable key) + plate key | DRIVEN+ASSERTED | plugin-wefax-readback.txt | click "START NOW" and the plugin's own line "WEFAX: started by hand" is read back from the decoder output (wefax-decoder 1.2.0) |
+| 1098 | STOP NOW | panel row (pressable key) + plate key | DRIVEN+ASSERTED | plugin-wefax-readback.txt | click "STOP NOW" and the plugin's own line "WEFAX: stopped" is read back from the decoder output (wefax-decoder 1.2.0) |
 | 1099 | SLANT -10 ppm | panel row (key) | DRIVEN | plugin-wefax-decoder.txt | click "SLANT -10 PPM" on the module page's "Commands" plate key (the plugin's wording), clicked while WEFAX runs; a plugin command whose effect is the plugin's own memory row or picture, which nothing in the engine reads back without a signal |
 | 1100 | SLANT +10 ppm | panel row (key) | DRIVEN | plugin-wefax-decoder.txt | click "SLANT +10 PPM" on the module page's "Commands" plate key (the plugin's wording), clicked while WEFAX runs; a plugin command whose effect is the plugin's own memory row or picture, which nothing in the engine reads back without a signal |
 | 1101 | SET LEFT EDGE | panel row (key) + plate key | DRIVEN | plugin-wefax-decoder.txt | click "SET LEFT EDGE" on the module page's "Commands" plate key (the plugin's wording), clicked while WEFAX runs; a plugin command whose effect is the plugin's own memory row or picture, which nothing in the engine reads back without a signal |
@@ -3180,6 +3180,14 @@ NOT DRIVABLE by reason: readout 827, other 265, needs a signal (no fixture) 120,
 | 3094 | PREDICTED LANDING chip | readout | NOT DRIVABLE | - | a readout, not a control |
 | 3095 | TIME SCRUBBER with a play key | slider | NOT DRIVABLE | - | deferred: the host's record starts when it began listening, not at the launch; a scrubber over it is a feature of its own |
 | 3096 | LAUNCH marker | overlay/marker | NOT DRIVABLE | - | a readout, not a control |
+| 3101 | Radio N: 3D SURFACE (a pane) | key (segment) | DRIVEN+ASSERTED | workspace-pane-3d.txt | click "Radio 2: 3D SURFACE" in the 2 x 2 layout; state view3d.pane.2.on 0 -> 1, renders >= 1, data == 1; the other panes stay 2D (renders == 0) |
+| 3102 | Two panes on 3D at once | behaviour | DRIVEN+ASSERTED | workspace-pane-3d.txt | click "Radio 3: 3D SURFACE" while radio 2 is on 3D: two panes on 3D at once, each from its own radio's history |
+| 3103 | Radio N: 30 s / 60 s / 120 s (a pane's HISTORY DEPTH) | key (segment) | DRIVEN+ASSERTED | workspace-pane-3d.txt | click "Radio 2: 120 s"; state view3d.pane.2.depth == 2 and pane 3's depth stays 1 |
+| 3104 | A pane's well: drag, wheel and keys | gesture | DRIVEN+ASSERTED | workspace-pane-3d.txt | press "Radio 3 waterfall"; key left; state view3d.pane.3.azimuth moves and pane 2's does not |
+| 3105 | A pane that leaves the screen | behaviour | DRIVEN+ASSERTED | workspace-pane-3d.txt | Side by side then One then 2 x 2: histories of panes that left the screen are freed (live == 0, rows == 0), each pane's choice is kept; cfg.view3d contains wfpanes: |
+| 3106 | Radio N: 2D (a pane) | key (segment) | DRIVEN+ASSERTED | workspace-pane-3d.txt | click "Radio 2: 2D"; state view3d.pane.2.on 1 -> 0 |
+| 3107 | Drag and wheel in a pane's well | gesture | NOT DRIVABLE | - | the scripted input has no drag verb and no wheel-notch count on the well; the pane's well is the same Scene3DWell the single view uses (test_slint_scene3d_well.cpp), and test_slint_radio_workspace.cpp presses a key in the pane's well |
+| 3108 | A pane's radio stopped, removed or added | behaviour | DRIVEN+ASSERTED | workspace-pane-3d-live.txt | live generator radios 2 and 3 (two tones) on 3D at once, each with data and triangles from its own history; a radio stopped keeps its pane; a radio removed while its pane is on 3D frees its history (live 0, rows 0) and a radio added in the slot starts empty |
 
 ### 3D globe views (lane B, docs 6.65) - rows added after the 0.99.104 inventory, from the design package's specs/THREED.md section 3, THREED2.md sections 2, 3 and 5 and SATVIEW.md (rows 4001 and up are this lane's; the box views of the other lane are 3001 and up)
 
