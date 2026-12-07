@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "engine/wire_b_sources.hpp"
 
+#include <cstdlib>
+#include <cstring>
 #include <optional>
 
 #include "core/diag_log.hpp"
@@ -147,6 +149,15 @@ void Engine::openWireBSourceAt(const wireb::SourceKind& kind, const std::string&
     req.args = args;
     req.row = sourceSel_;
     req.requestRateHz = kind.requestRateHz;
+    // lane F2 (0.99.118): a "rate=<Hz>" the arguments carry (the local-network setup screen's sample rate) is the rate this open asks for. Left out, the table's default
+    // (192000 for hpsdr1) would be applied after the open and undo the radio's own rate option.
+    if (std::strcmp(kind.key, "hpsdr1") == 0) {
+        const std::size_t at = args.find(",rate=");
+        if (at != std::string::npos) {
+            const double v = std::atof(args.c_str() + at + 6);
+            if (v > 0.0) { req.requestRateHz = v; }
+        }
+    }
     req.keepCenterHz = keepCenterHz;
     cascade::core::diagLogf("source: opening a %s source", kind.key);
     launchDeviceOpen(std::move(req), std::string(kind.name));

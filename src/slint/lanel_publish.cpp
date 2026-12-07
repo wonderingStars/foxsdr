@@ -760,6 +760,9 @@ struct LaneLPublisher::Impl {
     // ================================================================ B. NETWORK AND VENDOR RADIOS
     void buildSources(std::vector<Row>& v) {
         v.push_back(rNote(tr("Network and vendor radios that are not in the radio list. Nothing connects until you press one of the keys below. The address and arguments are described in the radio's own section of the manual.")));
+        // The local-network radio search (lane F2 of 0.99.118, docs/MANUAL.md "Finding a Hermes Lite automatically"): on by default; off sends nothing at all.
+        settingTick(v, kSources, "s.net-search", tr("Look for network radios (Hermes Lite, openHPSDR) on my local network"), "net.hpsdr_search", true,
+                    tr("Each time the radios are looked for, one small message is sent to the local networks this computer is on, and an openHPSDR radio that answers is added to the list. Off: nothing is sent. A radio you type the address of still works."));
         // A radio that needs the maker's own library is in the list only once that library has been found (the row of Needed libraries says so after "Check again").
         const std::vector<std::string>& allKinds = sourceKinds();
         const std::vector<NeededRow> need = parseNeeded(fact("needed.libs"));

@@ -1,0 +1,34 @@
+// net_radio_setup.slint - THE SETUP SCREEN OF A RADIO FOUND ON THE LOCAL NETWORK (lane F2 of 0.99.118; net_radio_setup_publish.cpp): the global the host fills and the
+// body of its sheet. The rows are lane K's row panel (system_bank.slint KPanel), the keys are the setup walkthrough's own (setup_guide.slint). Labels arrive translated;
+// the few words this file draws itself are @tr.
+//
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import { Theme } from "theme.slint";
+import { Key } from "keys.slint";
+import { KRow, KPanel } from "system_bank.slint";
+
+export global NetRadioSetup {
+    in-out property <bool> open;
+    in property <string> title;
+    in property <[KRow]> rows;
+    callback act(string, string);            // "open", "cancel", or a row's id
+}
+
+export component NetRadioSetupBody inherits VerticalLayout {
+    spacing: 10px;
+    scroller := Flickable {
+        height: min(460px, rows-panel.preferred-height);
+        viewport-height: rows-panel.preferred-height;
+        rows-panel := KPanel {
+            width: scroller.width - 8px;
+            rows: NetRadioSetup.rows;
+            act(id, t) => { NetRadioSetup.act(id, t); }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        Rectangle { horizontal-stretch: 1; }
+        Key { label: @tr("Cancel"); clicked => { NetRadioSetup.act("cancel", ""); } }   // not-translated: the host's action id
+        Key { label: @tr("Open"); on: true; clicked => { NetRadioSetup.act("open", ""); } }   // not-translated: the host's action id
+    }
+}

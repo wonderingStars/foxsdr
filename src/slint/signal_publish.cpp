@@ -1231,7 +1231,10 @@ void SignalPublisher::wire() {
     // ---- Source ----
     ev.on_source_device_selected([this](int i) {
         clickedRowLabel_ = (i >= 0 && static_cast<std::size_t>(i) < last_.source.devices.size()) ? last_.source.devices[static_cast<std::size_t>(i)].label : std::string();
-        send(opDeviceSelected(table_, last_.source, i));
+        const Command picked = opDeviceSelected(table_, last_.source, i);
+        // a radio found by the local-network search opens its setup screen (what it said about itself, the rate); the screen's Open sends the SELECT_SOURCE
+        if (picked.valid && networkSetup_ && networkSetup_(textOfCommand(picked))) { clickedRowLabel_.clear(); return; }
+        send(picked);
         clickedRowLabel_.clear();
     });
     ev.on_source_refresh([this] { if (last_.source.refresh_enabled) { send(opRefresh()); } });

@@ -303,6 +303,18 @@ struct AppWindowTestAccess {
     static void selectNative(AppWindow& a, int i) { passseam::on(th::engine(a), [&] { th::engine(a).selectSource(cascade::engine::kNativeRowBase + i); }); }
     static void staleTheOpen(AppWindow& a) { passseam::on(th::engine(a), [&] { ++th::engine(a).rx().sourceGen_; }); }
     static void scanNative(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).scanNative(); }); }
+    static std::vector<cascade::source::NativeDeviceInfo> nativeRows(AppWindow& a) { return passseam::read<std::vector<cascade::source::NativeDeviceInfo>>(th::engine(a), [&] { return th::engine(a).nativeDevices_; }); }
+    // F2 (0.99.118): a radio the local-network search found, as that search would have left it (its answer, its address), then the walk lists it.
+    static void foundOnNetwork(AppWindow& a, const std::string& ip, std::uint8_t board) {
+        passseam::on(th::engine(a), [&] {
+            cascade::source::hpsdr::NetworkRadio r;
+            r.ip = ip;
+            r.reply.boardId = board;
+            r.reply.mac = {0x00, 0x1c, 0xc0, 0xa2, 0x13, 0x77};
+            th::engine(a).netRadios_.push_back(r);
+            th::engine(a).scanNative();
+        });
+    }
     static bool scanBoth(AppWindow& a) {
         passseam::on(th::engine(a), [&] {
             th::engine(a).scanNative();
@@ -1366,6 +1378,32 @@ static __declspec(noinline) void phantomFoundTest() {
     CHECK(other == 1);   // a radio only SoapySDR lists is still said
 }
 
+// F2 (0.99.118): a radio found by the local-network search is NOT a radio_found event: its row carries the radio's ADDRESS, which a report never holds.
+// Break-it: drop the isNetworkRadioRow skips in engine_radio_reports.cpp and the radio is journalled under its address.
+static __declspec(noinline) void networkRowNotReportedTest() {
+    std::printf("  a radio found on the local network is not journalled (no address leaves the machine)\n");
+    resetFake();
+    th::TestWindow app;
+    Rig rig("netfound");
+    rig.start();
+    Access::scanBoth(app);
+    const std::size_t afterFirst = ofKind(queued(rig.qdir()), "radio_found").size();   // what a scan of the fake bus says
+    const std::uint64_t refusedBefore = rr::global().stats().guardRefused;   // (the reporter's own guard also refuses an event that carries an address: a second wall that the skip must not lean on)
+    Access::foundOnNetwork(app, "192.168.7.44", 6);   // the same scan again, now with the network radio in the list
+    bool sawRow = false;
+    for (const cascade::source::NativeDeviceInfo& d : Access::nativeRows(app)) {
+        if (d.driver == "hpsdr1" && d.label.find("192.168.7.44") != std::string::npos) { sawRow = true; }
+    }
+    CHECK(sawRow);   // (it IS in the list the user sees)
+    const std::size_t afterSecond = ofKind(queued(rig.qdir()), "radio_found").size();
+    std::printf("radio_found events: %zu after the first scan, %zu after the second (the network radio adds none)\n", afterFirst, afterSecond);
+    CHECK(afterFirst >= 1 && afterSecond == 2 * afterFirst);
+    CHECK(rr::global().stats().guardRefused == refusedBefore);   // the event was never even offered to the reporter
+    bool anywhere = false;
+    for (const json& f : queued(rig.qdir())) { if (f.dump().find("192.168.7.44") != std::string::npos) { anywhere = true; } }
+    CHECK(!anywhere);
+}
+
 // THE FIRST STREAM WINDOW OF A RADIO HAS ONE ORIGIN FOR ITS FIGURES AND ITS LENGTH (review of 70d16f00, finding 4). The digest minute now begins at the
 // first drain, not at the radio's open, so the minute's read count covers 60 s while the radio is older than that; the window used to be measured from the
 // open and understated the rate (75 s for 60 s of samples = 80%). A radio opened 75 s ago whose minute began 60 s ago, at a known 2.4 MS/s, says 2.4 MS/s.
@@ -2228,6 +2266,7 @@ int main(int argc, char** argv) {
     }
 
     phantomFoundTest();
+    networkRowNotReportedTest();
     journalMinuteRulesTest();
     runningSecondsResetAtBothOpensTest();
     firstWindowRateTest();

@@ -23,6 +23,7 @@ Back to the [README](../README.md).
 - [Browser access](#browser-access)
 - [HTTPS and listeners](#https-and-listeners)
 - [Network features and what they send in the clear](#network-features-and-what-they-send-in-the-clear)
+- [Finding a Hermes Lite automatically](#finding-a-hermes-lite-automatically)
 - [How it looks](#how-it-looks)
 - [The satellites map](#the-satellites-map)
 - [Privacy](#privacy)
@@ -1647,6 +1648,7 @@ audio ports have none.
 | **Audio over the network (UDP)** | The audio of one radio as raw 48 kHz, 16-bit, mono datagrams to **one** host and port, with nothing read back. Whoever can see the path to that address can listen. | Off; sent to 127.0.0.1, port 7355, radio 1 | **No control in the window.** Settings file only: see below. |
 | **rtl_tcp radio** (a client) | FoxSDR connects out to an rtl_tcp server you name and sends it tuning and gain commands; the server returns raw 8-bit I/Q. Both directions are plain TCP with no password. | Nothing is contacted until you press **Open** | Source list entry **rtl_tcp**, box **rtl_tcp host and port** (port 1234 if left out). |
 | **ADALM-Pluto radio** (a client) | FoxSDR connects out to the Pluto's own service on port 30431 over the network. Control and I/Q travel in the clear. | Nothing is contacted until you press **Open** | Source list entry **ADALM-Pluto (network)**, box **Pluto address**, for example `ip:192.168.2.1`. |
+| **Looking for network radios** (Hermes Lite and other openHPSDR radios; [Finding a Hermes Lite automatically](#finding-a-hermes-lite-automatically)) | One small UDP message of 63 bytes, the openHPSDR discovery request (three fixed bytes and zeros: nothing about you or this computer in it), is broadcast to port 1024 of each local network this computer is on, each time FoxSDR looks for radios (when it starts, and on **Look for radios again**). It does not go to the internet and no server of ours is involved. A radio that answers tells whoever is listening its address, its hardware address, its board type and its firmware version, in the clear. Nothing else is exchanged until you open that radio. | **On**; at most one message a network, each search | **SYSTEM > Network radios**: untick **Look for network radios (Hermes Lite, openHPSDR) on my local network** and nothing is sent. A radio whose address you type still works. |
 
 **Switching on a server in the settings file (TCI and UDP audio).** These two have no switch on any screen. They are keys in
 `%APPDATA%\foxsdr\config.json`, read when FoxSDR starts; edit the file with FoxSDR closed, because the program writes the
@@ -1721,6 +1723,10 @@ window offers it, so it is not described further here.
 **Plugins have their own network connections.** The host gives a plugin no network access; a plugin that needs one opens
 its own socket and encrypts nothing unless its page says so. Read a plugin's page before you switch one of
 its network outputs on.
+
+## Finding a Hermes Lite automatically
+
+Each time FoxSDR looks for radios (when it starts, and on **Look for radios again**) it also looks for openHPSDR radios, such as the Hermes Lite 2, on the networks this computer is on: it sends one 63-byte UDP message to port 1024 of each wired or Wi-Fi network that has a private address (VPN and other tunnel adapters are skipped, so a VPN does not take the message away) and waits less than a second for answers, off to one side, so a USB radio is never held up. A radio that answers is added to the list of radios, named from its own reply and the address it answered from, for example **Hermes Lite 2 (at 192.168.1.20)**, and picking it opens a setup screen that shows what the radio said about itself (its address, its board and firmware version, and whether another program is using it) and lets you choose the sample rate before you press **Open**. FoxSDR only receives with it: nothing is sent to the radio's transmitter. This has not yet been tried by us on a real Hermes Lite 2; please send a report if it does not work. A radio that does not answer is simply not listed, and nothing is said. The search is **on** by default; to stop it, untick **Look for network radios (Hermes Lite, openHPSDR) on my local network** under **SYSTEM > Network radios**, and the message is then never sent (a radio whose address you type still opens). The message goes to your own network only, not to the internet and not to us.
 
 ## How it looks
 

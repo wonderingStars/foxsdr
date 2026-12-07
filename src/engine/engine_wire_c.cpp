@@ -23,6 +23,7 @@
 #include "core/version.hpp"
 #include "core/diag_log.hpp"
 #include "engine/engine.hpp"
+#include "engine/net_radio_rows.hpp"
 #include "core/plugin_repo_helper.hpp"   // wire-c
 #include "core/safe_file_io.hpp"
 #include "core/store_sort.hpp"
@@ -251,6 +252,7 @@ void Engine::wireCFacts(const std::function<void(const std::string&, const std::
     s.settings().each([&fact](const std::string& key, const std::string& value) { fact("wirec." + key, value); });
     fact("wirec.version", std::to_string(wireCVersion()));
     fact("wirec.error", s.settings().error());
+    fact("net.radios", networkRadiosFactText(netRadios_));   // lane F2: what the setup screen for a radio found on the local network shows (engine/net_radio_rows.hpp)
     // POWER AND RESOURCES (wire_c_power.hpp). "" is "not available" - a reading that could not be made is never shown as 0.
     // WHAT PLUGINS ASKED THE USER TO OPEN (plugin_abi.h request_open_url / request_open_library_folder): "<module file> US <plugin name> US url|folder US <address, or the library folder's path>".
     // The screen draws one button per row, showing the address; the press is PLUGIN_OPEN_CONFIRM. Nothing opens before it.
@@ -406,6 +408,7 @@ bool Engine::wireCRecordingBusy() const {
 // once, the same two steps the hot-plug notice takes. It does NOT close and reopen a radio that is open and healthy: whether that is wanted is not settled.
 void Engine::wireCResumeAction() {
     scanNative();
+    startNetworkRadioSearch();   // lane F2: the radios are looked for on the local network too, unless the person switched that off
     scanSoapy();
     if (rx().savedRadioRetryBusy_) {
         rx().savedRadioRetryAttempts_ = 0;

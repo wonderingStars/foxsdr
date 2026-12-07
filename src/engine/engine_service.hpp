@@ -112,6 +112,11 @@ struct ServiceOptions {
     // start() arms the usage heartbeat, right after the receiver is started and before anything else, as the window's run() does for an
     // interactive run. False: a service on the desktop's install id would double-count one machine, and every bounded run stays hermetic.
     bool heartbeat = false;
+    // LANE F2 (0.99.118): the engine may send ONE openHPSDR discovery datagram per local network when radios are looked for (Engine::setNetworkRadioSearchAllowed),
+    // unless the person has switched "Look for network radios" off. True for a real session only; false for a bounded run, a test and the headless engine.
+    bool networkRadioSearch = false;
+    // Bounded runs only (FOXSDR_NET_RADIO_TARGET): "127.0.0.1:port", where the search's datagram goes instead of the local networks.
+    std::string networkRadioTarget;
     // WHICH WINDOW THIS RUN IS (wave 8, contract 3.11): "new" (the Slint window) or "legacy" (the old window), said by the host that builds the options. The usage
     // record and the radio journal carry it as `window`; empty (a headless engine, a test) says nothing.
     std::string windowKind;

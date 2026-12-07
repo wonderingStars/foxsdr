@@ -102,6 +102,7 @@ const Row kRows[] = {
      "the radio hand-off's two one-shot helpers (find which FoxSDR window holds a busy radio, bounded by kSearchBudgetMs; ask that window to let it go, bounded by kReleaseWaitMs): each is detached, ends by itself and only writes its answer under the hand-off mutex for the frame loop to poll - NOT COVERED by this batch (a known gap); the bound is the watch"},
     {"src/engine/engine_disk_work.cpp", 2, 0, 0, 0, "",
      "letGo: a detached close of a replaced I/Q file source (a file-system call kept off the pass), and the same close for a file whose radio was removed while it opened (multi-radio stage 7); one-shot, no loop - NOT COVERED by this batch (a known gap)"},
+    {"src/engine/engine_net_radios.cpp", 0, 1, 1, 1, "kThreadDeviceScan", ""},   // the local-network radio search (hpsdr_netsearch): one worker per search, bounded by its own wait and a cancel flag, registered as a scan
     {"src/engine/engine_patch_radios.cpp", 1, 2, 2, 2, "kThreadPatchOpen", R_REAP},
     {"src/engine/engine_radio_reports.cpp", 0, 1, 0, 0, "",
      "reads the machine's description (registry, SetupAPI, the monitors' scaling) once a session for the session_env event, off the pass; it ends by itself and has no loop to beat in - NOT COVERED by this batch (a known gap)"},
