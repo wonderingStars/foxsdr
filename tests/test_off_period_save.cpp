@@ -104,7 +104,10 @@ int main() {
     CHECK(svc.start(why));
     const std::uint64_t savesAtStart = svc.savesRequested();
     CHECK(savesAtStart == 1);
-    CHECK(tickUntil(svc, 5000, [&] { return enabledOnDisk(cfg); }));
+    // THE START SAVE IS ASYNCHRONOUS (EngineService::requestSave -> ConfigWriter::requestAsync) and the seed file above already says "enabled", so "enabled on
+    // disk" alone is true before the save has landed (seen on the 0.99.118 fix build: the save landed 25-50 ms after this point, and the three reads
+    // below saw the seed file). The wait is for the save itself, known by the pending usage record only a save of an ON period writes.
+    CHECK(tickUntil(svc, 5000, [&] { return enabledOnDisk(cfg) && !pendingOnDisk(cfg).empty(); }));
     const std::string firstId = idOnDisk(cfg);
     CHECK(!firstId.empty());
     // an ON period's file carries the pending usage record (what a crash would leave for the next start to send)

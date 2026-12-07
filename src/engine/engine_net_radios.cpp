@@ -66,7 +66,7 @@ std::string networkRadiosFactText(const std::vector<hp::NetworkRadio>& radios) {
         o["inUse"] = r.reply.sending;
         a.push_back(std::move(o));
     }
-    return a.dump();
+    return a.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);   // (house rule, tests/test_json_dump_policy: a reply's bytes are a radio's, never trusted to be UTF-8)
 }
 
 std::string networkRadioLabel(const hp::NetworkRadio& r) { return hp::radioFamilyName(r.reply) + " (at " + r.ip + ")"; }
