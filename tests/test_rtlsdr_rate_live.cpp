@@ -173,8 +173,25 @@ void aRealFaultOnTheRadio() {
         while (std::chrono::steady_clock::now() < until) { total += static_cast<long long>(src.read(buf.data(), buf.size())); }
         return total;
     };
-    std::thread([&] { CHECK(src.setSampleRateHz(1024000.0)); }).join();   // a change first: it loses nothing
-    CHECK(pull(1000) > 100000);
+    // Changes first, each from a thread that then ends (as the radio's lane does it): samples keep coming at the new rate in the second after each one.
+    for (const double hz : {2048000.0, 2400000.0, 1024000.0, 2048000.0, 2400000.0, 1024000.0}) {
+        std::thread([&] { CHECK(src.setSampleRateHz(hz)); }).join();
+        long long got = 0;
+        long long longestGapMs = 0;
+        const auto begin = std::chrono::steady_clock::now();
+        auto last = begin;
+        while (std::chrono::steady_clock::now() - begin < std::chrono::seconds(1)) {
+            const long long n = static_cast<long long>(src.read(buf.data(), buf.size()));
+            const auto now = std::chrono::steady_clock::now();
+            const long long gap = std::chrono::duration_cast<std::chrono::milliseconds>(now - last).count();
+            if (gap > longestGapMs) { longestGapMs = gap; }
+            if (n > 0) { last = now; }
+            got += n;
+        }
+        std::printf("      %.0f S/s: %lld samples in the second after the change, longest gap %lld ms\n", hz, got, longestGapMs);
+        CHECK(got > static_cast<long long>(hz * 0.85));
+        CHECK(longestGapMs < 500);
+    }
     CHECK(logLines("the RTL-SDR stream stopped") == 0);
     CHECK(raw->invalidateForTest());
     const long long after = pull(8000);
