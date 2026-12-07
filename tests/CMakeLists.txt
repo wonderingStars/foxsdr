@@ -1577,6 +1577,10 @@ endif()
 if(TEST test_deck_knobs_app)
     set_tests_properties(test_deck_knobs_app PROPERTIES TIMEOUT 600)
 endif()
+# FIRST SOUND IN THE OLD WINDOW: two runs of the window, each held to 60 frames a second for 25 s (first sound is a matter of seconds, not frames).
+if(TEST test_first_sound_app)
+    set_tests_properties(test_first_sound_app PROPERTIES TIMEOUT 240)
+endif()
 # The TRANSMIT-grant plate test starts the real cascade eight times (the Fitted modules
 # window with a real plugin module pinned to run and the receiver running, 1013 frames
 # in all): 19 to 37 s on this desktop (about 4 s of each run is start-up, shutdown and its
@@ -2097,6 +2101,7 @@ set(CASCADE_GUI_TESTS
     test_console_owner_app
     test_crash_upload
     test_deck_knobs_app
+    test_first_sound_app
     test_decoder_settings_fold_app
     test_decoder_window_app
     test_diag_hang

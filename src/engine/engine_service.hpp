@@ -184,6 +184,9 @@ public:
     // 2. THE RESTORE.
     struct Restored {
         bool loaded = false;    // the file was read (a missing file is a first run: defaults, loaded)
+        // THIS IS A NEW PROFILE (0.99.119): no settings file, no dated copy of one and no first-run mark when the program started. Both windows' first-run
+        // behaviour keys off this; `loaded` is true then too and cannot say it. Decided before anything of this run can have written the file.
+        bool newProfile = false;
         bool damaged = false;   // the file failed to load: kept aside (or left alone, writes forbidden)
         std::string error;      // the loader's sentence when damaged; a refused built-in source when hermetic
         // --- WHAT A WINDOW HOST NEEDS OF THE RESTORE (shell retirement R7) -------------------------------------------------------------------

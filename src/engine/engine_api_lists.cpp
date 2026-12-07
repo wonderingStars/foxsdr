@@ -236,6 +236,7 @@ std::uint64_t Engine::apiListsFingerprint() {
         f.value(pr.pipeline_.amDetectorLocked());
         f.value(static_cast<long long>(std::lround(pr.pipeline_.amDetectorOffsetHz() / 10.0)));
     }
+    f.value(static_cast<long long>(sourcePicks_));
     f.value(hotplugVersion_);   // the hot-plug counts (engine_hotplug.cpp)
     f.value(handoffVersion_);   // the radio hand-off question (engine_handoff.cpp)
     f.value(wireCVersion());   // wire-c: the settings of wiring lane C (engine_wire_c.cpp)
@@ -1837,6 +1838,7 @@ void Engine::buildApiListsSource(ApiListBlock& b) {
     // The combo's own row, the kind of radio kept for the config, the radio being opened.
     fact("source.row", std::to_string(sourceSel_));
     fact("source.keep", rx().restoreKeep_.kind);
+    fact("source.picks", std::to_string(sourcePicks_), true);
     fact("source.searchProblem", soapySearchProblem_);   // "" or the sentence for an install whose radio-search helper program is missing (hw-findings item 6)
     fact("source.standin", cascade::gui::generatorStandsIn(rx().sourceKind_, rx().sourceError_) ? "1" : "0");   // the generator stands in for a radio that did not open (hw-findings item 4)
     // WHAT THE ERROR LINE CAN BE FIXED WITH, as a word: "rtl-driver" while the line says an RTL-SDR is plugged in on the wrong Windows driver (core/rtl_open_case.hpp), else "".

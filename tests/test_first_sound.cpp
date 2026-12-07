@@ -57,13 +57,14 @@ struct Radio {
     double rate = 2048000.0, centre = 100.0e6, tuned = 100.0e6;
     int opensLeft = -1;
     std::uint64_t seq = 0;
+    std::uint64_t picks = 0;     // sources chosen since the engine started (fact.source.picks), ours among them
     std::vector<float> bins;
     std::vector<std::string> log;
 
     void apply(const fsn::Action& a) {
         switch (a.op) {
             case fsn::Op::ScanDevices: log.push_back("scan"); break;
-            case fsn::Op::OpenRadio: log.push_back("open " + a.text); opening = true; opensLeft = openTicks; break;
+            case fsn::Op::OpenRadio: log.push_back("open " + a.text); ++picks; opening = true; opensLeft = openTicks; break;
             case fsn::Op::SetRate: log.push_back("rate " + std::to_string(static_cast<long long>(a.hz))); if (refuses.count(a.hz) == 0) { rate = a.hz; } break;
             case fsn::Op::Run: running = true; log.push_back("run"); break;
             case fsn::Op::SetModeWfm: wfm = true; log.push_back("wfm"); break;
@@ -85,6 +86,7 @@ struct Radio {
         v.wfm = wfm;
         v.sampleRateHz = rate;
         v.centreHz = centre;
+        v.sourcePicks = picks;
         if (open) { v.rates = offered; }
         bins = frame(centre, rate, air, 2048, static_cast<unsigned>(++seq));
         v.frameSeq = seq;
@@ -358,15 +360,113 @@ void testAStoppedReceiverIsStartedAndSlowStepsStayInBudget() {
     CHECK(t - 1000.0 < 25.0);
 }
 
-// THE WINDOW STARTS IT FOR A NEW PROFILE ONLY, by the rule tested above. The window itself is not run on a new profile here: it would open whatever radio is plugged in.
-void testTheWindowAsksTheRule(const std::string& root) {
-    std::ifstream in(root + "/src/slint/main.cpp", std::ios::binary);
-    const std::string main((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    CHECK(!main.empty());
-    CHECK(main.find("const bool newProfile = laneKFirstRun || (bounded.bounded() && !restored.loaded);") != std::string::npos);
-    CHECK(main.find("cascade::core::firstsound::shouldStart(newProfile, bounded.bounded(), opt != nullptr && opt[0] == '1', !keep.empty(), radioOpen)") != std::string::npos);
-    CHECK(main.find("firstSound->tick(state,") != std::string::npos);
-    CHECK(main.find("ui->set_converter_text(ss(firstSound->line()));") != std::string::npos);
+// A SOURCE THE PERSON CHOOSES ENDS IT, whatever they chose (0.99.119): the signal generator picked again and a file leave no radio open, so the open flags never showed it
+// and the radio was opened over the choice a moment later.
+void testAChoiceOfSourceEndsIt() {
+    // chosen before any radio is listed; the radio appears afterwards and is left alone
+    Radio r;
+    r.listedFromStart = false;
+    r.listedAtS = 3.0;
+    fsn::Controller c;
+    drive(c, r, 40.0, [&](Radio& radio, double t) {
+        if (t > 1.0 && radio.picks == 0) { radio.picks = 1; }
+    });
+    CHECK(c.result() == fsn::Result::UserTookOver);
+    CHECK(!logged(r, "open "));
+    CHECK(c.line().empty());
+    // chosen while our open is on its way: the second choice is theirs
+    Radio r2;
+    r2.openTicks = 90;
+    fsn::Controller c2;
+    drive(c2, r2, 40.0, [&](Radio& radio, double t) {
+        if (t > 1.0 && radio.picks == 1) { radio.picks = 2; }
+    });
+    CHECK(c2.result() == fsn::Result::UserTookOver);
+    CHECK(!logged(r2, "rate "));
+    // chosen during the look
+    Radio r3;
+    r3.air = {{95.8e6, -48.0, 80000.0}};
+    fsn::Controller c3;
+    drive(c3, r3, 40.0, [&](Radio& radio, double t) {
+        if (t > 2.0 && radio.picks == 1) { radio.picks = 2; }
+    });
+    CHECK(c3.result() == fsn::Result::UserTookOver);
+    CHECK(!logged(r3, "tune"));
+    // our own open, counted once, is nobody taking over
+    Radio r4;
+    r4.air = {{95.8e6, -48.0, 80000.0}};
+    fsn::Controller c4;
+    drive(c4, r4);
+    CHECK(r4.picks == 1);
+    CHECK(c4.result() == fsn::Result::Playing);
+}
+
+// THE ONE DECISION BOTH WINDOWS ASK (0.99.119).
+void testWhereItRuns() {
+    fsn::Startup person;   // a person's first run of an installed program
+    person.newProfile = true;
+    person.settingsLoaded = true;
+    CHECK(fsn::runsHere(person));
+    fsn::Startup s = person;
+    s.newProfile = false;   // they have settings
+    CHECK(!fsn::runsHere(s));
+    s = person;
+    s.savedRadioKept = true;
+    CHECK(!fsn::runsHere(s));
+    s = person;
+    s.radioOpen = true;
+    CHECK(!fsn::runsHere(s));
+    s = person;
+    s.optIn = "0";   // switched off
+    CHECK(!fsn::runsHere(s));
+    // a bounded run and a test or drive run only when they ask: nothing a test starts may open the desk's radios or make a sound
+    s = person;
+    s.bounded = true;
+    CHECK(!fsn::runsHere(s));
+    s.optIn = "1";
+    CHECK(fsn::runsHere(s));
+    s = person;
+    s.testRun = true;
+    CHECK(!fsn::runsHere(s));
+    s.optIn = "1";
+    CHECK(fsn::runsHere(s));
+    // a bounded run with no settings file at all (hermetic) counts as new when it asks, as before
+    fsn::Startup hermetic;
+    hermetic.bounded = true;
+    CHECK(!fsn::runsHere(hermetic));
+    hermetic.optIn = "1";
+    CHECK(fsn::runsHere(hermetic));
+    // a window run (not bounded) whose settings did not load (damaged) is not new
+    fsn::Startup damaged;
+    CHECK(!fsn::runsHere(damaged));
+    // asking never overrides a saved profile
+    s = person;
+    s.newProfile = false;
+    s.bounded = true;
+    s.optIn = "1";
+    CHECK(!fsn::runsHere(s));
+}
+
+// BOTH WINDOWS START IT BY THAT ONE DECISION and through the one adapter. The windows are not run on a person's new profile here: they would open whatever radio is plugged in
+// (tests/test_first_sound_app.cpp runs the old window on a fixture radio; src/slint/tests/test_slint_first_sound.cpp runs the adapter on one).
+void testBothWindowsUseTheOne(const std::string& root) {
+    const auto text = [&](const char* rel) {
+        std::ifstream in(root + "/" + rel, std::ios::binary);
+        const std::string t((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        CHECK(!t.empty());
+        return t;
+    };
+    const std::string slintMain = text("src/slint/main.cpp");
+    const std::string classic = text("src/gui/app_window.cpp");
+    for (const std::string* w : {&slintMain, &classic}) {
+        CHECK(w->find("cascade::core::firstsound::startFirstSound(") != std::string::npos);
+        CHECK(w->find("firstsound::shouldStart(") == std::string::npos);   // neither window decides for itself
+    }
+    CHECK(slintMain.find("start.newProfile = restored.newProfile;") != std::string::npos);
+    CHECK(slintMain.find("firstSound->tick(state,") != std::string::npos);
+    CHECK(slintMain.find("ui->set_converter_text(ss(firstSound->line()));") != std::string::npos);
+    CHECK(classic.find("firstSound_->tick(uiState_,") != std::string::npos);
+    CHECK(text("src/main.cpp").find("host.newProfile = restored.newProfile;") != std::string::npos);
 }
 
 }  // namespace
@@ -383,8 +483,10 @@ int main(int argc, char** argv) {
     testAFailedOpenIsLeftToTheProgramsOwnWords();
     testASlowOpenIsWaitedFor();
     testThePersonWins();
+    testAChoiceOfSourceEndsIt();
+    testWhereItRuns();
     testAStoppedReceiverIsStartedAndSlowStepsStayInBudget();
     CHECK(argc > 1);
-    if (argc > 1) { testTheWindowAsksTheRule(argv[1]); }
+    if (argc > 1) { testBothWindowsUseTheOne(argv[1]); }
     return testSummary("test_first_sound");
 }

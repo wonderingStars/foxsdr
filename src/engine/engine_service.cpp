@@ -24,6 +24,7 @@
 #include "core/diag_log.hpp"
 #include "core/health_events.hpp"
 #include "core/receiver_tables.hpp"
+#include "core/sys_first_run.hpp"
 #include "core/thread_beats.hpp"
 #include "source/soundcard_source.hpp"
 
@@ -245,6 +246,8 @@ EngineService::Restored EngineService::restore() {
             out.iqFilePath = cfg.iqFilePath;
             engine_.telemetryStartup(cfg, settingsDirOf(options_.configPath));
             out.loaded = true;
+            // (A second copy writes nothing of the holder's and cannot tell whether the holder has saved: never a new profile.)
+            out.newProfile = report.firstRun && !engine_.consentSecondCopy() && cascade::core::sys::firstRunNeeded(std::filesystem::path(settingsDirOf(options_.configPath)));
             out.readback = engine_.configReadback();
         } else {
             std::fprintf(stderr, "%s: %s\n", options_.label.c_str(), err.c_str());

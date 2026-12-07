@@ -9,7 +9,8 @@
 // other reason, or a radio already open (shouldStart()). And it lets go the moment the person takes over: a radio they open, close or tune themself ends it.
 //
 // THE CONTROLLER IS PURE. It is handed what the window can see (View) and answers with the commands a person's own keys would send (Action). No engine, no clock, no
-// thread, so tests/test_first_sound.cpp drives every path with plain values; src/slint/first_sound_host.cpp is the one place it meets the engine's command table.
+// thread, so tests/test_first_sound.cpp drives every path with plain values; core/first_sound_host.cpp is the one place it meets the engine's command table, and both
+// windows use it (0.99.119: the old window has the same first run as the new one).
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #ifndef CASCADE_CORE_FIRST_SOUND_HPP
@@ -32,6 +33,18 @@ inline constexpr char kNoStationEnglish[] = FOX_TR_NOOP("No FM station was found
 // Whether to run at all. `firstRun`: no settings file was loaded and no first-run marker exists (a new profile). `bounded`: a bounded (scripted, tested) run, which
 // does it only when `optedIn` (FOXSDR_FIRST_SOUND=1). `savedRadioKept`: the engine remembers a radio (fact.source.keep). `radioOpen`: a radio is open already.
 bool shouldStart(bool firstRun, bool bounded, bool optedIn, bool savedRadioKept, bool radioOpen);
+
+// WHAT A WINDOW KNOWS ABOUT ITS START. Both windows fill this and neither decides anything itself.
+struct Startup {
+    bool newProfile = false;       // EngineService::Restored::newProfile: no settings file, no copy of one and no first-run mark when the program started
+    bool settingsLoaded = false;   // false in a hermetic run (no settings file named) and for a damaged file
+    bool bounded = false;          // a --frames run
+    bool testRun = false;          // not a person's own profile (core/report_send_guard.hpp): a test or a drive, which must never open the desk's radios
+    const char* optIn = nullptr;   // FOXSDR_FIRST_SOUND as the environment has it: "1" asks for it in a bounded or test run, "0" switches it off
+    bool savedRadioKept = false;
+    bool radioOpen = false;
+};
+bool runsHere(const Startup& s);
 
 // --- where FM broadcast is ---------------------------------------------------------
 struct Band {
@@ -74,6 +87,7 @@ struct View {
     double sampleRateHz = 0.0;
     double centreHz = 0.0;
     std::vector<double> rates;       // what the open radio offers
+    std::uint64_t sourcePicks = 0;   // sources chosen since the engine started (fact.source.picks); our own open is one of them once sent
     // the newest spectrum frame (null bins: none newer than the last one seen)
     std::uint64_t frameSeq = 0;
     double frameCentreHz = 0.0;
@@ -130,6 +144,7 @@ private:
     double elapsed_ = 0.0;
     double phaseS_ = 0.0;
     bool askedScan_ = false;
+    bool openAsked_ = false;
     bool sawOpening_ = false;
     std::vector<double> rates_;
     std::size_t rateIndex_ = 0;

@@ -1,20 +1,22 @@
 // first_sound_host.cpp - see first_sound_host.hpp.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#include "first_sound_host.hpp"
+#include "core/first_sound_host.hpp"
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <utility>
 
+#include "core/app_commands.hpp"
 #include "core/diag_log.hpp"
 #include "core/engine_vocab.hpp"
+#include "core/report_send_guard.hpp"
 
-namespace foxsdr::slintfirst {
+namespace cascade::core::firstsound {
 
-namespace fsn = cascade::core::firstsound;
-
-FirstSoundHost::FirstSoundHost(Io io, fsn::Band band) : io_(std::move(io)), controller_(band), bins_(4096) {}
+FirstSoundHost::FirstSoundHost(Io io, Band band) : io_(std::move(io)), controller_(band), bins_(4096) {}
 
 // The first listed radio that hears FM, an RTL-SDR before the others. The whole SELECT_SOURCE text is the row's fact (the list's detail is cut at 159 bytes).
 std::string FirstSoundHost::firstRadioId() {
@@ -22,45 +24,46 @@ std::string FirstSoundHost::firstRadioId() {
     for (std::uint32_t i = static_cast<std::uint32_t>(cascade::core::kNativeRowBase);; ++i) {
         FoxListItem item{};
         item.structSize = sizeof(item);
-        if (io_.table->readList(FOXAPI_LIST_DEVICES, i, &item) <= static_cast<std::int32_t>(i)) { break; }
+        if (io_.readList(FOXAPI_LIST_DEVICES, i, &item) <= static_cast<std::int32_t>(i)) { break; }
         const char* colon = std::strchr(item.detail, ':');
         if (colon == nullptr) { continue; }
         const std::string driver(item.detail, static_cast<std::size_t>(colon - item.detail));
-        if (!fsn::hearsFmBroadcast(driver)) { continue; }
+        if (!hearsFmBroadcast(driver)) { continue; }
         std::string id;
-        if (!io_.table->fact("fact.source.id." + std::to_string(item.id), id) || id.empty()) { continue; }
+        if (!io_.fact("fact.source.id." + std::to_string(item.id), id) || id.empty()) { continue; }
         if (driver == "rtlsdr") { return id; }
         if (chosen.empty()) { chosen = id; }
     }
     return chosen;
 }
 
-void FirstSoundHost::send(const fsn::Action& a) {
+void FirstSoundHost::send(const Action& a) {
     FoxCommand c{};
     c.structSize = sizeof(c);
     switch (a.op) {
-        case fsn::Op::ScanDevices: c.op = FOXAPI_OP_SCAN_DEVICES; break;
-        case fsn::Op::OpenRadio:
+        // THE NATIVE WALK ONLY: it opens nothing and never runs the SoapySDR vendor search, and only a native radio is ever chosen here.
+        case Op::ScanDevices: c.op = FOXAPP_OP_SCAN_NATIVE_ONLY; break;
+        case Op::OpenRadio:
             c.op = FOXAPI_OP_SELECT_SOURCE;
             std::snprintf(c.text, sizeof(c.text), "%s", a.text.c_str());
             break;
-        case fsn::Op::SetRate:
+        case Op::SetRate:
             c.op = FOXAPI_OP_SET_SAMPLE_RATE;
             c.num[0] = a.hz;
             break;
-        case fsn::Op::Run:
+        case Op::Run:
             c.op = FOXAPI_OP_RUN;
             c.ival[0] = 1;
             break;
-        case fsn::Op::SetModeWfm:
+        case Op::SetModeWfm:
             c.op = FOXAPI_OP_SET_MODE;
             c.ival[0] = FOXAPI_DEMOD_WFM;
             break;
-        case fsn::Op::SetCentre:
+        case Op::SetCentre:
             c.op = FOXAPI_OP_SET_CENTRE;
             c.num[0] = a.hz;
             break;
-        case fsn::Op::Tune:
+        case Op::Tune:
             c.op = FOXAPI_OP_SET_FREQUENCY;
             c.num[0] = a.hz;
             break;
@@ -78,7 +81,7 @@ void FirstSoundHost::tick(const FoxReceiverState& st, double nowS) {
         }
         return;
     }
-    fsn::View v;
+    View v;
     v.nowS = nowS;
     v.deviceOpen = (st.flags & FOXAPI_RX_DEVICE_OPEN) != 0u;
     v.opening = (st.flags & FOXAPI_RX_DEVICE_OPENING) != 0u;
@@ -86,6 +89,8 @@ void FirstSoundHost::tick(const FoxReceiverState& st, double nowS) {
     v.wfm = st.demodMode == FOXAPI_DEMOD_WFM;
     v.sampleRateHz = st.sampleRateHz;
     v.centreHz = st.centreHz;
+    std::string picks;
+    if (io_.fact("fact.source.picks", picks)) { v.sourcePicks = std::strtoull(picks.c_str(), nullptr, 10); }
     if (!v.deviceOpen && !v.opening) {
         if (radioId_.empty() && nowS - radioLookS_ > 0.2) {   // the list is walked five times a second at most
             radioLookS_ = nowS;
@@ -97,7 +102,7 @@ void FirstSoundHost::tick(const FoxReceiverState& st, double nowS) {
         for (std::uint32_t i = 0;; ++i) {
             FoxListItem item{};
             item.structSize = sizeof(item);
-            if (io_.table->readList(FOXAPI_LIST_SAMPLE_RATES, i, &item) <= static_cast<std::int32_t>(i)) { break; }
+            if (io_.readList(FOXAPI_LIST_SAMPLE_RATES, i, &item) <= static_cast<std::int32_t>(i)) { break; }
             v.rates.push_back(item.value[0]);
         }
         FoxSpectrumInfo info{};
@@ -111,13 +116,24 @@ void FirstSoundHost::tick(const FoxReceiverState& st, double nowS) {
             v.binCount = info.copied;
         }
     }
-    for (const fsn::Action& a : controller_.tick(v)) { send(a); }
+    for (const Action& a : controller_.tick(v)) { send(a); }
     if (controller_.finished()) {
         ended_ = true;
         endedS_ = nowS;
         line_ = controller_.line();
-        cascade::core::diagLogf("first sound: %s after %.1f s", fsn::resultName(controller_.result()), controller_.elapsedS());
+        cascade::core::diagLogf("first sound: %s after %.1f s", resultName(controller_.result()), controller_.elapsedS());
     }
 }
 
-}  // namespace foxsdr::slintfirst
+std::unique_ptr<FirstSoundHost> startFirstSound(Startup start, const std::string& configPath, FirstSoundHost::Io io) {
+    const std::size_t cut = configPath.find_last_of("/\\");
+    const std::string folder = cut == std::string::npos ? std::string() : configPath.substr(0, cut);
+    // (the address is only what the guard asks about: nothing is sent from here)
+    start.testRun = !cascade::core::radioreport::outsideSendRefusal("https://foxsdr.com/", folder).empty();
+    start.optIn = std::getenv("FOXSDR_FIRST_SOUND");
+    if (!runsHere(start)) { return nullptr; }
+    cascade::core::diagLogf("first sound: a new profile - looking for a radio and an FM station");
+    return std::make_unique<FirstSoundHost>(std::move(io), fmBandFor(systemCountry()));
+}
+
+}  // namespace cascade::core::firstsound

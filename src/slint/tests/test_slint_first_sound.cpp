@@ -1,5 +1,5 @@
 // test_slint_first_sound.cpp - SOUND ON A FIRST RUN, end to end (FI4, core/first_sound.hpp), on the REAL engine: its device list, its open, its sample rate and tune
-// commands, its pipeline, its spectrum and its demodulator, driven by the window's own adapter (../first_sound_host.cpp) through the C API, as a window does it.
+// commands, its pipeline, its spectrum and its demodulator, driven by the adapter both windows use (core/first_sound_host.cpp) through the C API, as a window does it.
 //
 // THE RADIO IS A FIXTURE: a made-up RTL-SDR (through Engine::testHooks_, so no test touches the desk's radios) that really makes FM broadcast stations - three
 // frequency-modulated carriers at their own places in the band, plus noise - at whatever centre and rate it is set to, paced in real time. The engine's spectrum is
@@ -10,6 +10,7 @@
 //   B  a radio that refuses 2.048 MS/s ends at 2.4 MS/s and still plays
 //   C  no station on the air: the plain sentence
 //   D  no radio at all: nothing is touched, nothing is said, the signal generator goes on; the time from start to audio on the generator is printed
+//   E  the person chooses the signal generator before any radio is listed: the radio is left alone (the engine's own count of choices, fact.source.picks)
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <algorithm>
@@ -35,11 +36,12 @@
 
 #include "check.hpp"
 #include "core/first_sound.hpp"
+#include "core/first_sound_host.hpp"
 #include "engine/engine.hpp"
 #include "engine/fox_engine_api.hpp"
 #include "engine_api_fake_radio.hpp"
 #include "engine_client.hpp"
-#include "first_sound_host.hpp"
+#include "fm_fixture_radio.hpp"
 #include "foxsdr_api.h"
 #include "kit_logic.hpp"
 #include "source/device_source.hpp"
@@ -48,122 +50,12 @@ namespace fs = std::filesystem;
 namespace fsn = cascade::core::firstsound;
 using cascade::engine::Engine;
 
+using fmfixture::g_air;
+using fmfixture::g_refuse2048;
+using fmfixture::makeFm;
+
 namespace {
 
-// --- the air ------------------------------------------------------------------------
-struct Station {
-    double hz;
-    double amplitude;
-};
-std::vector<Station> g_air;
-std::atomic<bool> g_refuse2048{false};
-
-// A made-up RTL-SDR that makes real FM: each station within the capture is a carrier frequency-modulated by a 1 kHz tone, 75 kHz deviation.
-class FmRadio final : public cascade::source::DeviceSource {
-public:
-    bool start() override {
-        abort_ = false;
-        t0_ = std::chrono::steady_clock::now();
-        made_ = 0.0;
-        return true;
-    }
-    void stop() override { abort_ = true; }
-    bool running() const override { return !abort_; }
-    bool selfPaced() const override { return true; }
-    double sampleRateHz() const override { return rate_; }
-    bool setSampleRateHz(double hz) override {
-        if (g_refuse2048.load() && std::fabs(hz - 2048000.0) < 1.0) {
-            error_ = "the radio refused that sample rate";
-            return false;
-        }
-        rate_ = hz;
-        t0_ = std::chrono::steady_clock::now();
-        made_ = 0.0;
-        return true;
-    }
-    double centerFrequencyHz() const override { return centre_; }
-    bool setCenterFrequencyHz(double hz) override {
-        centre_ = hz;
-        return true;
-    }
-    std::size_t read(std::complex<float>* dst, std::size_t n) override {
-        if (abort_) { return 0; }
-        // paced: never ahead of the clock by more than this block
-        made_ += static_cast<double>(n);
-        const auto due = t0_ + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(made_ / rate_));
-        std::this_thread::sleep_until(due);
-        const double rate = rate_, centre = centre_;
-        for (std::size_t i = 0; i < n; ++i) {
-            noise_ = noise_ * 1664525u + 1013904223u;
-            const float ni = static_cast<float>(static_cast<int>((noise_ >> 16) & 0xFFu) - 128) * 2.0e-5f;
-            const float nq = static_cast<float>(static_cast<int>((noise_ >> 8) & 0xFFu) - 128) * 2.0e-5f;
-            dst[i] = {ni, nq};
-        }
-        for (std::size_t s = 0; s < g_air.size() && s < kMax; ++s) {
-            const double off = g_air[s].hz - centre;
-            if (std::fabs(off) >= 0.5 * rate - 80000.0) { continue; }
-            double phase = phase_[s], tone = tone_[s];
-            const float a = static_cast<float>(g_air[s].amplitude);
-            const double step = 2.0 * kPi * off / rate, toneStep = 2.0 * kPi * 1000.0 / rate, deviation = 2.0 * kPi * 75000.0 / rate;
-            for (std::size_t i = 0; i < n; ++i) {
-                dst[i] += std::complex<float>(a * static_cast<float>(std::cos(phase)), a * static_cast<float>(std::sin(phase)));
-                phase += step + deviation * std::sin(tone);
-                tone += toneStep;
-                if (phase > kPi) { phase -= 2.0 * kPi; } else if (phase < -kPi) { phase += 2.0 * kPi; }
-                if (tone > kPi) { tone -= 2.0 * kPi; }
-            }
-            phase_[s] = phase;
-            tone_[s] = tone;
-        }
-        return n;
-    }
-    const char* name() const override { return "Mock RTL-SDR (serial 00000001)"; }
-    const char* lastError() const override { return error_.c_str(); }
-    const char* driverKey() const override { return "rtlsdr"; }
-    bool open(const std::string&) override {
-        std::this_thread::sleep_for(std::chrono::milliseconds(600));   // about what a real RTL-SDR's open takes
-        open_ = true;
-        return true;
-    }
-    void closeDevice() override { open_ = false; }
-    bool isOpen() const override { return open_; }
-    std::vector<cascade::source::GainInfo> gains() const override { return {}; }
-    bool setGainDb(const std::string&, double) override { return false; }
-    double gainDb(const std::string&) const override { return 0.0; }
-    bool autoGainSupported() const override { return true; }
-    bool setAutoGain(bool) override { return true; }
-    bool autoGain() const override { return true; }
-    std::vector<std::string> antennas() const override { return {"RX"}; }
-    bool setAntenna(const std::string&) override { return true; }
-    std::string antenna() const override { return "RX"; }
-    std::vector<double> supportedSampleRatesHz() const override { return {250000.0, 1024000.0, 1800000.0, 2048000.0, 2400000.0, 3200000.0}; }
-    bool frequencyRangeHz(double& lo, double& hi) const override {
-        lo = 24.0e6;
-        hi = 1766.0e6;
-        return true;
-    }
-    bool deviceDead() const override { return false; }
-    std::string faultedWhile() const override { return {}; }
-
-private:
-    static constexpr double kPi = 3.14159265358979323846;
-    static constexpr std::size_t kMax = 4;
-    std::atomic<bool> abort_{true};
-    std::atomic<double> rate_{2400000.0};
-    std::atomic<double> centre_{100.0e6};
-    std::chrono::steady_clock::time_point t0_{};
-    double made_ = 0.0;
-    double phase_[kMax] = {};
-    double tone_[kMax] = {};
-    std::uint32_t noise_ = 22222u;
-    std::string error_;
-    bool open_ = false;
-};
-
-std::unique_ptr<cascade::source::DeviceSource> makeFm(const std::string& kind) {
-    if (kind != "rtlsdr") { return nullptr; }
-    return std::make_unique<FmRadio>();
-}
 std::vector<cascade::source::NativeDeviceInfo> oneRadio() { return engine_api_test::fakeNativeScan(); }
 std::vector<cascade::source::NativeDeviceInfo> noRadio() { return {}; }
 
@@ -292,7 +184,7 @@ struct Run {
 
 // One first run: a new engine (the start is time zero, as a window's opening is), the window's adapter ticked 30 times a second. `thenTuneHz` > 0: after the
 // answer the person tunes there, and what is left of the line is kept.
-Run firstRun(bool withRadio, double thenTuneHz = 0.0) {
+Run firstRun(bool withRadio, double thenTuneHz = 0.0, bool picksGeneratorFirst = false) {
     cascade::gui::AppWindowTestAccess::install(withRadio);
     const auto t0 = std::chrono::steady_clock::now();
     const auto since = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count(); };
@@ -304,8 +196,9 @@ Run firstRun(bool withRadio, double thenTuneHz = 0.0) {
     CHECK(s.ok());
     Table table(api(), s.raw());
     Run out;
-    foxsdr::slintfirst::FirstSoundHost::Io io;
-    io.table = &table;
+    fsn::FirstSoundHost::Io io;
+    io.readList = [&](std::uint32_t list, std::uint32_t index, FoxListItem* item) { return table.readList(list, index, item); };
+    io.fact = [&](const std::string& key, std::string& value) { return table.fact(key, value); };
     io.submit = [&](const FoxCommand& c) {
         FoxSubmitResult r{};
         r.structSize = sizeof(r);
@@ -315,13 +208,21 @@ Run firstRun(bool withRadio, double thenTuneHz = 0.0) {
         (void)api()->submit(s.raw(), &c, 1, &r);
     };
     io.spectrum = [&](std::uint64_t since_, FoxSpectrumInfo& info, float* bins, std::uint32_t cap) { return api()->read_spectrum(s.raw(), since_, &info, bins, cap); };
-    foxsdr::slintfirst::FirstSoundHost host(io, fsn::Band{});
+    fsn::FirstSoundHost host(io, fsn::Band{});
     // the window starts the receiver as it opens
     {
         FoxCommand run = testing::cmd(FOXAPI_OP_RUN, 0.0, 1);
         FoxSubmitResult r{};
         r.structSize = sizeof(r);
         (void)api()->submit(s.raw(), &run, 1, &r);
+    }
+    if (picksGeneratorFirst) {
+        FoxCommand pick = testing::cmd(FOXAPI_OP_SELECT_SOURCE, 0.0);
+        std::snprintf(pick.text, sizeof(pick.text), "siggen");
+        FoxSubmitResult r{};
+        r.structSize = sizeof(r);
+        (void)api()->submit(s.raw(), &pick, 1, &r);
+        eng.controlPass();
     }
     std::uint64_t cursor = 0;
     out.readyS = since();
@@ -432,6 +333,16 @@ int main() {
     // timed for it is the first finished audio samples, and the level is printed, not judged.
     std::printf("      generator: first finished audio samples %.2f s after the engine started\n", d.firstFramesS);
     CHECK(d.firstFramesS >= 0.0 && d.firstFramesS < 30.0);
+
+    std::printf("E  the person chooses the signal generator first
+");
+    g_air = {{98.8e6, 0.20}};
+    Run e = firstRun(true, 0.0, true);
+    print("chosen", e);
+    CHECK(e.result == fsn::Result::UserTookOver);
+    CHECK(e.openAskedS < 0.0);   // no radio was asked for
+    CHECK((e.state.flags & FOXAPI_RX_DEVICE_OPEN) == 0u);
+    CHECK(e.line.empty());
 
     return check::finish("test_slint_first_sound");
 }

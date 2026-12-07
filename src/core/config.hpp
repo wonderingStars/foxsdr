@@ -1729,6 +1729,9 @@ public:
         std::string recoveredFrom;
         // Dated copies that were passed over on the way because they could not be read as settings.
         int unreadableCopies = 0;
+        // THE FILE IS NOT THERE AND NO COPY OF IT EVER WAS (true is returned, `out` is the defaults). A "true" from load() alone does not say this: a first run
+        // loads too (0.99.119 - the new window's first-run screens waited for a failed load and never came).
+        bool firstRun = false;
     };
 
     // Semantics documented in the header comment above. `out` is always

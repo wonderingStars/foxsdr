@@ -24,6 +24,12 @@ bool shouldStart(bool firstRun, bool bounded, bool optedIn, bool savedRadioKept,
     return !bounded || optedIn;
 }
 
+bool runsHere(const Startup& s) {
+    if (s.optIn != nullptr && s.optIn[0] == '0') { return false; }
+    const bool firstRun = s.newProfile || (s.bounded && !s.settingsLoaded);
+    return shouldStart(firstRun, s.bounded || s.testRun, s.optIn != nullptr && s.optIn[0] == '1', s.savedRadioKept, s.radioOpen);
+}
+
 Band fmBandFor(std::string_view isoCountry) {
     if (isoCountry.size() == 2 && (isoCountry[0] == 'J' || isoCountry[0] == 'j') && (isoCountry[1] == 'P' || isoCountry[1] == 'p')) {
         return Band{76.0e6, 95.0e6};
@@ -210,12 +216,19 @@ std::vector<Action> Controller::tick(const View& v) {
         phase_ = p;
         phaseS_ = v.nowS;
     };
+    // A CHOICE OF A SOURCE IS THE PERSON'S HAND (0.99.119): the signal generator picked again, a file or a sound card leaves no radio open, so the flags below never
+    // showed it. The one choice that is ours is our own open.
+    if (v.sourcePicks > (openAsked_ ? 1u : 0u)) {
+        end(Result::UserTookOver, v);
+        return out;
+    }
     switch (phase_) {
         case Phase::Find:
             if (v.deviceOpen || v.opening) {   // a radio we did not ask for: the person's, or the program's own
                 end(Result::UserTookOver, v);
             } else if (!v.radioId.empty()) {
                 out.push_back({Op::OpenRadio, 0.0, v.radioId});
+                openAsked_ = true;
                 enter(Phase::Open);
             } else if (v.nowS - startS_ >= kRadioWaitS) {
                 end(Result::NoRadio, v);

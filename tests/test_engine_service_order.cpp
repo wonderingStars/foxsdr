@@ -632,7 +632,7 @@ int checkHostMain(const std::string& hostBlank, bool say) {
              "the bounded run's hooks are built only when boot.frames >= 0, from the service's engine and the measurement, and handed over in WindowHost before the window exists");
     }
     // What the restore found reaches the window by main (the window reads no file): every field of WindowHost is filled from the restore, none dropped.
-    for (const char* field : {"host.configLoaded = restored.loaded;",
+    for (const char* field : {"host.configLoaded = restored.loaded;", "host.newProfile = restored.newProfile;",
                               "host.lastRunUnclean = restored.lastRunUnclean;", "host.sourceKind = restored.sourceKind;",
                               "host.iqFilePath = restored.iqFilePath;", "host.api = ", "host.handle = ", "host.configPath = "}) {
         need(body.find(field) != std::string::npos, field);

@@ -646,6 +646,9 @@ AppWindow::AppWindow(const WindowHost& host)
     // pause across the wait - and a pass part that really hangs is the control thread's own watchdog's to report. What only this window can do for a
     // measurement is built once, here, when the host handed a hook that wants it.
     bounded_ = host.bounded;
+    firstSoundStart_.newProfile = host.newProfile;
+    firstSoundStart_.settingsLoaded = host.configLoaded;
+    firstSoundStart_.bounded = static_cast<bool>(host.bounded.stepPass);
     if (bounded_.onFrame) {
         boundedClient_.startReceiver = [this] { uiSubmit(cascade::core::cmd::makeInt(FOXAPI_OP_RUN, 1)); };
         boundedClient_.setMode = [this](const char* mode) {
@@ -3502,6 +3505,7 @@ void AppWindow::drawUi() {
     // per-session: TX_KEY_MINE, TX_LATCH_RELEASE_FIRST).
     refreshUiState();
     actOnUiAnswers();
+    firstSoundTick();   // (after the look: it reads the state and the facts this frame took)
     // (THE WEB SPECTRUM was copied to the server from here until stage 5e. The page reads the table's read_spectrum on its own session now,
     // so it neither waits for this look nor stops when the window does: a hidden or minimised window frames nothing and the page goes on.)
     // THE CRASH SWEEP, once, on the first look that can answer whose install id it carries (the facts are the engine's
@@ -6486,6 +6490,28 @@ void AppWindow::drawFrequencyReadout(float plateX, float plateY, float scale) {
     }
 }
 
+// FIRST SOUND in the old window (0.99.119): the same decision, the same adapter and the same two sentences as the new window (core/first_sound_host.hpp). The search for
+// radios it asks for is the only one this window makes at start-up, and only here, on a new profile.
+void AppWindow::firstSoundTick() {
+    if (firstSoundFrames_ >= 0) {
+        if (uiSession_ == nullptr || ++firstSoundFrames_ < 3) { return; }
+        firstSoundFrames_ = -1;
+        std::string keep;
+        (void)readFactText("fact.source.keep", keep);
+        firstSoundStart_.savedRadioKept = !keep.empty();
+        firstSoundStart_.radioOpen = (uiState_.flags & (FOXAPI_RX_DEVICE_OPEN | FOXAPI_RX_DEVICE_OPENING)) != 0u;
+        cascade::core::firstsound::FirstSoundHost::Io io;
+        io.readList = [this](std::uint32_t list, std::uint32_t index, FoxListItem* out) { return engineApi_->read_list(uiSession_, list, index, out); };
+        io.fact = [this](const std::string& key, std::string& out) { return readFactText(key.c_str(), out); };
+        io.submit = [this](const FoxCommand& c) { uiSubmit(c); };
+        io.spectrum = [this](std::uint64_t since, FoxSpectrumInfo& info, float* bins, std::uint32_t cap) { return engineApi_->read_spectrum(uiSession_, since, &info, bins, cap); };
+        firstSound_ = cascade::core::firstsound::startFirstSound(firstSoundStart_, configPath_, std::move(io));
+    }
+    if (firstSound_) {
+        firstSound_->tick(uiState_, std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    }
+}
+
 void AppWindow::drawMenuColumn() {
     // THE RAIL IS A PLATE, not a column of headers. addBenchPlate lays the
     // ground, the bevel, the engraved title and the rule under it, and hands
@@ -6515,8 +6541,13 @@ void AppWindow::drawMenuColumn() {
     // must be on screen too, or the two would read as a disagreement.
     const std::string converterLine = converterStatusLine();
     const float footerLines = converterLine.empty() ? 2.0f : 3.0f;
+    // FIRST SOUND'S ONE LINE, wrapped, under the rest: it is two lines or three in the column's width, in every language.
+    const std::string firstSoundLine = firstSound_ ? firstSound_->line() : std::string();
+    const float firstSoundWrap = colSize.x - kPlatePad * 2.0f;
+    const float firstSoundHeight = firstSoundLine.empty() ? 0.0f
+        : ImGui::CalcTextSize(firstSoundLine.c_str(), nullptr, false, firstSoundWrap).y + ImGui::GetStyle().ItemSpacing.y;
     const float footerHeight = footerLines * ImGui::GetTextLineHeightWithSpacing() +
-                               ImGui::GetStyle().ItemSpacing.y + 4.0f;
+                               ImGui::GetStyle().ItemSpacing.y + 4.0f + firstSoundHeight;
     ImGui::SetCursorScreenPos(ImVec2(colTL.x + kPlatePad, bodyTop));
     // Transparent, so the plate's own ground carries the whole rail: the
     // theme's ChildBg is a 55% well tint, and a second one laid inside the
@@ -6654,6 +6685,14 @@ void AppWindow::drawMenuColumn() {
         const std::string line = fits ? converterLine : converterStatusLine(true);
         ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::warning());
         ImGui::TextUnformatted(line.c_str());
+        ImGui::PopStyleColor();
+    }
+    if (!firstSoundLine.empty()) {
+        cascade::gui::census::note("firstsound:line");
+        ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::warning());
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + firstSoundWrap);
+        ImGui::TextUnformatted(firstSoundLine.c_str());
+        ImGui::PopTextWrapPos();
         ImGui::PopStyleColor();
     }
 }

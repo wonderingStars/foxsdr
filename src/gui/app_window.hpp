@@ -37,6 +37,7 @@ struct GLFWwindow;
 #include "core/app_commands.hpp"
 #include "core/band_plan.hpp"
 #include "core/config.hpp"
+#include "core/first_sound_host.hpp"
 #include "core/diag_history.hpp"
 #include "core/freq_import.hpp"
 #include "core/freq_markers.hpp"
@@ -661,6 +662,7 @@ struct WindowHost {
     // saves to this path, debounced, and at the end), so it needs the path and is told how the restore went.
     std::string configPath;
     bool configLoaded = false;       // the file was read (a missing file is a first run: loaded); false - damaged, or hermetic: nothing to apply
+    bool newProfile = false;         // EngineService::Restored::newProfile: nothing of a person's was here (first sound, core/first_sound.hpp)
     bool lastRunUnclean = false;     // the file said the last run never wrote its clean-exit marker (the window's crash-report offer)
     std::string sourceKind;          // the saved source, as the file named it: the I/Q path box starts from `iqFilePath` when this is "file"
     std::string iqFilePath;
@@ -3641,6 +3643,12 @@ private:
     // The engine the session is on (the handle the table's engine-level calls take: get_local_extension). Set where the session is opened.
     FoxEngine* uiEngine_ = nullptr;
     FoxReceiverState uiState_{};     // read once a frame, after the publish
+    // FIRST SOUND (core/first_sound.hpp), the new window's own first run (0.99.119): on a new profile with a radio, the strongest FM station, and one line saying so at
+    // the foot of the rail. Decided once, a couple of frames in, when the engine has published; core/first_sound_host.hpp decides, as for the new window.
+    cascade::core::firstsound::Startup firstSoundStart_;
+    std::unique_ptr<cascade::core::firstsound::FirstSoundHost> firstSound_;
+    int firstSoundFrames_ = 0;       // -1 once decided
+    void firstSoundTick();
     bool transmitLatchPressed_ = false;  // this frame
     int transmitArmRequest_ = -1;        // this frame: -1 none, 0 withdraw, 1 consent
     cascade::gui::TxKeyMemory transmitKey_;  // between frames (gui/transmit_page.hpp)
