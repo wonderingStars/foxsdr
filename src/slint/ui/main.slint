@@ -251,6 +251,7 @@ export component MainWindow inherits Window {
     property <length> running-h: root.running-strip-shown ? 28px : 0px;
     in property <[SlowRadioRow]> slow-radios;       // "The <radio> is slow to respond." (CF3), one row per slow radio
     callback slow-radio-choice(int, int, int);      // radio, 1 keep waiting / 2 cancel / 3 restart the service, the banner's serial
+    property <length> slow-h: root.slow-radios.length * 32px;   // the slow-radio strip's height: 32 px a row (slow_radio.slint), nothing with no row; the panel and the page columns leave it at their foot
     // rail + sections panel
     // the first-launch tour: the sections panel's scroll (the tour scrolls the Source row into view and puts it back) and the panel's visible rectangle (what a row inside it can show)
     in-out property <length> panel-scroll-y;
@@ -735,7 +736,7 @@ export component MainWindow inherits Window {
             Rectangle { // SECTIONS PANEL (296, folds to 0)
                 width: root.rail-folded ? 0px : Theme.panel-w; clip: true; background: Theme.panel-alt;
                 animate width { duration: 160ms; easing: ease-out; }
-                VerticalLayout { spacing: 0px; width: Theme.panel-w; padding-bottom: root.running-h;   // (the running plugins' strip lies over this, lane E18)
+                VerticalLayout { spacing: 0px; width: Theme.panel-w; padding-bottom: root.running-h + root.slow-h;   // (the running plugins' strip, lane E18, and the slow-radio strip above it stand here)
                     Rectangle { height: 40px;
                         Rectangle { y: parent.height - Theme.hairline; height: Theme.hairline; width: parent.width; background: Theme.line; }
                         HorizontalLayout { padding-left: 12px; padding-right: 12px; alignment: space-between;
@@ -865,7 +866,7 @@ export component MainWindow inherits Window {
             }
 
             centre := VerticalLayout { // CENTRE
-                spacing: 0px; horizontal-stretch: 1; padding-bottom: root.running-h;   // (the running plugins' strip lies over this, lane E18)
+                spacing: 0px; horizontal-stretch: 1; padding-bottom: root.running-h + root.slow-h;   // (the running plugins' strip, lane E18, and the slow-radio strip above it stand here)
                 Rectangle { // tab row + spectrum toolbar (32; 64 when the toolbar drops to a second row)
                     height: Theme.tab-h + tbr.row2-h;
                     Rectangle { y: parent.height - Theme.hairline; height: Theme.hairline; width: parent.width; background: Theme.line; }
@@ -1082,6 +1083,15 @@ export component MainWindow inherits Window {
         forget(f) => { root.running-forget(f); }
         stop-all => { root.running-stop-all(); }
         show-list => { root.running-list-open = true; }
+    }
+    // ===================== THE SLOW-RADIO STRIP (CF3) =====================
+    // "The <radio> is slow to respond.", one row per slow radio, PART OF THE LAYOUT (owner, 7 Dec 2026: "a permanent strip, which costs 32 pixels per row on every page"): above the running plugins' strip
+    // and the status bar, in the room the panel and the page columns leave for it (their padding-bottom), so the page above is shorter by 32 px a row and nothing is covered. With no row it takes no height.
+    // Like the running plugins' strip it lies UNDER the torn-off windows, the menus and the sheets declared below.
+    if root.slow-radios.length > 0 : SlowRadioBanners {
+        x: Theme.rail-w; y: max(0px, root.height - Theme.status-h - root.running-h - root.slow-h); width: max(0px, root.width - Theme.rail-w);
+        rows: root.slow-radios;
+        choose(radio, what, serial) => { root.slow-radio-choice(radio, what, serial); }
     }
     }
 
@@ -1308,12 +1318,6 @@ export component MainWindow inherits Window {
     // THE SOUND-MUTED AND RETUNED-FOR NOTES are in the status bar (StatusNote, beside its keys): they used to be bars drawn over the bottom of the page area, which hid the bottom 28 px of every page
     // (the map's zoom-out key could not be clicked) - and they had been overlays so that the page did not jump by their height when a plugin muted (drive fixes 3, item 10). In the status bar, whose
     // height is fixed, they cover nothing and move nothing.
-    // CF3: a radio that is slow to respond says so over the bottom of the page area, above the status bar and above the running plugins' strip (lane E18). It takes no room.
-    if root.slow-radios.length > 0 : SlowRadioBanners {
-        x: Theme.rail-w; y: max(0px, root.height - Theme.status-h - root.running-h - self.height); width: max(0px, root.width - Theme.rail-w);
-        rows: root.slow-radios;
-        choose(radio, what, serial) => { root.slow-radio-choice(radio, what, serial); }
-    }
     TipLayer { x: 0px; y: 0px; win-w: root.width; win-h: root.height; }
     // VEHICLE MODE (CV1c, ui/vehicle.slint): over everything the window draws - every page, sheet, card and tip - so nothing under it can be pressed and nothing asks a
     // question on top of it. The notice comes first and has its own tick.

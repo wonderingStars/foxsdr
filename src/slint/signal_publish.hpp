@@ -135,6 +135,7 @@ private:
     // CF3, the slow-radio banner: its rows from the engine's facts, every tick; the user's answer to one.
     void publishSlowRadios();
     void slowRadioChosen(int radio, int choice, int serial);
+    int slowSeam_ = 0;   // a bounded run's made-up slow rows (FOXSDR_SLINT_TEST_SLOW, setBounded); 0 = the engine's facts
     std::vector<foxsdr::slintslow::Row> slowRows_;
     std::vector<bool> slowRestarting_;
     foxsdr::slintslow::RestartFollowUp slowRestart_;

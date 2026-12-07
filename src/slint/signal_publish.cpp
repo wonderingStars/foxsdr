@@ -568,6 +568,10 @@ void SignalPublisher::setBounded(bool bounded) {
     { const char* a = std::getenv("FOXSDR_SETUP_AUTO"); setup_->autoWanted = a != nullptr && a[0] == '1'; }
     if (const char* pick = std::getenv("FOXSDR_FILE_PICK"); pick != nullptr) { filePickSeam_ = std::string(pick); }
     if (const char* clip = std::getenv("FOXSDR_FILE_CLIPBOARD"); clip != nullptr) { fileClipboardSeam_ = std::string(clip); }
+    // TEST ONLY: FOXSDR_SLINT_TEST_SLOW=<1..8> shows that many slow-radio rows from made-up facts (slow_radio.hpp), so a bounded run can show and shoot the strip: only an SDRplay radio raises a real one.
+    // Its restart key gets the stand-in, so a bounded run with made-up rows can never raise a Windows prompt.
+    if (const char* slow = std::getenv("FOXSDR_SLINT_TEST_SLOW"); slow != nullptr) { slowSeam_ = std::clamp(std::atoi(slow), 0, 8); }
+    if (slowSeam_ > 0) { setSdrPlayLauncherForTest(nullptr); }
 }
 
 // OPEN ON THE I/Q FILE ROW (the classic's AppWindow::openIqFile, docs 6.63). The box is cleaned (Explorer's "Copy as path" quotes and a pasted line's trailing space come off) and
@@ -1081,7 +1085,9 @@ void SignalPublisher::pollSdrPlay() {
 }
 
 void SignalPublisher::publishSlowRadios() {
-    std::vector<foxsdr::slintslow::Row> rows = foxsdr::slintslow::readRows([this](const std::string& key, std::string& out) { return table_.fact(key, out); });
+    std::vector<foxsdr::slintslow::Row> rows = foxsdr::slintslow::readRows([this](const std::string& key, std::string& out) {
+        return slowSeam_ > 0 ? foxsdr::slintslow::madeUpFact(slowSeam_, key, out) : table_.fact(key, out);
+    });
     std::vector<bool> restarting;
     restarting.reserve(rows.size());
     for (const auto& r : rows) { restarting.push_back(r.sdrplay && sdr_ && sdr_->restart.running()); }
