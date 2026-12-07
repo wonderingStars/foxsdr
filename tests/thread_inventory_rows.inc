@@ -186,6 +186,8 @@ const Row kRows[] = {
      "the null sound output's clock (lane E24; only while FOXSDR_CI_NULL_AUDIO=1, which the tests set and a person's session does not): it stands where the sound driver's own callback thread stands, which carries no heartbeat either; it sleeps 5 ms at a time, checks its stop flag on every pass and is joined by AudioOut::close - NOT COVERED by a heartbeat (nothing waits on it)"},
     {"src/usb/bounded_walk.hpp", 1, 0, 0, 0, "",
      "the bounded USB walk's worker: abandoned past its own bound by design, the walk being a call that may never return - NOT COVERED by this batch (a known gap)"},
+    {"src/usb/winusb_device.cpp", 1, 0, 0, 0, "",
+     "lookUpUsbHostPlace: one detached thread per transport open, which asks the Windows configuration manager which USB controller the radio hangs from (read-only queries, at most sixteen steps up the device tree) and ends. It owns what it reads (a copy of the interface path) and shares only its ticket; nothing waits for it, neither the open nor the report row, which leaves the numbers out when no answer is there yet. It has no heartbeat on purpose: there is no loop to beat in, and a query that never returned would cost three report fields, which the hang watchdog must not file as a hang (it would leave one blocked thread for each open made after that)"},
     {"src/slint/kit_publish.cpp", 0, 1, 0, 0, "",
      "the Slint plugin pages' Save as BMP: one write of a picture the user asked for, run so the window does not touch the disk (docs/multi-radio-records/slint-gaps.md item 4); the window polls its answer each tick and the key is greyed while it runs, so there is no loop to beat in - NOT COVERED by this batch"},
     {"src/slint/setup_publish.cpp", 1, 0, 0, 0, "",
