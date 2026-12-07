@@ -10,7 +10,17 @@ Where a statement could only be tested with test signals or a stand-in, and not 
 
 ## Fixes from the fault feed of 7 December
 
-These fixes answer the faults and reports pulled from the feed on 7 December. Each was made by a failing-first test, a check that the test fails when the fix is removed, and the suites of the area it touches. **None was reviewed by anyone, and none was tried on a real radio**; where something is still not fixed or not shown, the bullet says so.
+These fixes answer the faults and reports pulled from the feed on 7 December. Each was made by a failing-first test, a check that the test fails when the fix is removed, and the suites of the area it touches. **None was reviewed by anyone.** The merged build was then run once on a real Ettus B200 with real signals (see "Tried on a real radio" below); what that run did not reach is still shown only by tests. Where something is still not fixed or not shown, the bullet says so.
+
+### Tried on a real radio (Ettus B200, real signals, receive only)
+One run of the merged build on 7 December, on one computer, with the null sound output (so nothing here says how the sound was heard).
+- **FM broadcast at 2 MS/s:** stereo pilot locked, no overflow in 60 seconds, clean exit, in both the Slint window and the classic window.
+- **Frequency and gain changes while receiving** (the SoapySDR settings change): 105 of 105 steps took effect and read back, no stall. Sample-rate changes were not driven.
+- **ADS-B at 1090 MHz:** 12,645 frames from 23 aircraft in 133 seconds, no overflow.
+- **2D / 3D SURFACE per pane:** the pane showing the real radio switched to 3D and back while the other pane stayed 2D; a saved layout and the per-pane choice came back after a restart. The second pane was a made-up radio, because one B200 cannot be opened twice.
+- **Settings saved while receiving** came back after a restart, and the log was complete at exit.
+- **Thirteen decoder plugins at once at 8 MS/s (far more than the computer can serve):** the build before these fixes dropped nine tenths of the radio's samples and filed two fault reports; this build dropped none of the samples it was given, in three runs of two minutes. **The sound still broke up in bursts in two of those three runs** (71 and 91 starved sound callbacks): in those bursts the radio's own driver reported overflows, so the samples never reached FoxSDR. This B200 is on a USB 2 link, where 8 MS/s is at the edge, and 0.99.117 showed the same kind of burst with no plugin running. Why the bursts happen is not found.
+- **Not reached on the radio:** the muted / retuned status-bar notes, the plugin-update count, one reload for GET EVERYTHING while sound plays, the "cannot keep up" notice. **No such radio here:** RTL-SDR, SDRplay, Hermes Lite 2, an Intel graphics driver that crashes, a slow disk, anything on HF.
 
 ### Freezes and stalls
 - **Start no longer waits for the graphics-card list**, so a slow graphics driver cannot delay the first moment after start.
@@ -196,7 +206,7 @@ Two changes were built and tested but are **not in this release**, because they 
 - There was no real-mouse drive of every screen. The new-window drives need plugins installed; several drives fail without them and are not shown to pass with them.
 - **Linux and Raspberry Pi files are not part of this release.** Where the notes mention Linux, the change was not built or run there.
 - The translations are machine translations; no speaker has read them.
-- **The fixes in "Fixes from the fault feed of 7 December" were not reviewed by anyone, not even by the machine review above.** Each was proved by a failing-first test (except where its bullet says it was written with its code), a check that the test fails again when the fix is removed, and the suites of the area it touches; not every suite of the program was run for every lane. The Hermes Lite network search and its setup screen were tried against a stand-in radio only, and the remembered graphics-driver crash against a fake driver only; neither was tried on the real thing. Nothing in this section was tried on a real radio.
+- **The fixes in "Fixes from the fault feed of 7 December" were not reviewed by anyone, not even by the machine review above.** Each was proved by a failing-first test (except where its bullet says it was written with its code), a check that the test fails again when the fix is removed, and the suites of the area it touches; not every suite of the program was run for every lane. The Hermes Lite network search and its setup screen were tried against a stand-in radio only, and the remembered graphics-driver crash against a fake driver only; neither was tried on the real thing. The merged build was run once on a real Ettus B200 (receive only, null sound output); what that run showed and did not reach is listed under "Tried on a real radio".
 
 ---
 
