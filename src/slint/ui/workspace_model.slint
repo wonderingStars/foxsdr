@@ -2,7 +2,7 @@
 // screen reads and reports through. It is its own file so the strip's block (radio_strip.slint) and the workspace's bar (workspace.slint, which carries the block in a compact window) can both
 // import it without importing each other. workspace.slint re-exports everything here, so a file that imports it from there still can.
 import { Theme } from "theme.slint";   // (the house rule: every file of the window imports the Theme; this one draws nothing and uses none of it)
-import { RadioPaneData } from "radio_pane.slint";
+import { RadioPaneData, PaneWf3d } from "radio_pane.slint";
 
 export struct WorkspaceCell {
     occupied: bool,                  // a radio is open in this slot
@@ -59,6 +59,7 @@ export global WorkspaceModel {
     in property <int> radio-count: 1;                // the radios the engine has; the bar and the grid exist only above one
     in property <int> selected-radio: 1;             // 1-based: the radio the strip, the panels and the banks show
     in property <[WorkspaceCell]> cells;             // by radio slot, 8 rows (slot 0 is radio 1)
+    in property <[PaneWf3d]> wf3d;                   // by radio slot, 8 rows: each pane's 3D SURFACE (the 2D waterfall while a row's `on` is false). A slot with no row is 2D.
     in property <[string]> page-labels;              // "Radios 1-4", "Radios 5-8": more than one entry offers the page keys
     in property <[string]> page-tips;
     in property <string> notice;                     // the small-window sentence, "" when the layout is shown
@@ -103,6 +104,11 @@ export global WorkspaceModel {
     in-out property <length> cell-w;
     in-out property <length> cell-h;
     // ---- what the user asked ----
+    callback wf3d-view-selected(int, bool);          // radio (1-based), true = 3D SURFACE: the pane's own 2D / 3D choice
+    callback wf3d-depth-selected(int, int);          // radio, HISTORY DEPTH 0 30 s, 1 60 s, 2 120 s
+    callback wf3d-camera(int, float, float, float);  // radio, azimuth, elevation, zoom
+    callback wf3d-reset(int);                        // radio
+    callback wf3d-size(int, int, int);               // radio, the surface well's size in logical pixels
     callback layout-selected(int);                   // 0 One, 1 Side by side, 2 Four
     callback page-selected(int);
     callback select-requested(int);                  // radio (1-based)

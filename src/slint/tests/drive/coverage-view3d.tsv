@@ -52,3 +52,11 @@
 3085	ASSERTED	sonde-3d.txt	press "Balloon track"; key left, +, 0; state view3d.sonde.azimuth, zoom
 3088	NOT_DRIVABLE	-	needs a heard balloon (no radiosonde recording among the fixtures); the script reads back that the key is greyed (expect "FOLLOW BALLOON" enabled false) while none is heard
 3093	ASSERTED	sonde-3d.txt	state cfg.view3d contains sonde:on=1 and sonde:on=0 after the way back
+3101	ASSERTED	workspace-pane-3d.txt	click "Radio 2: 3D SURFACE" in the 2 x 2 layout; state view3d.pane.2.on 0 -> 1, renders >= 1, data == 1; the other panes stay 2D (renders == 0)
+3102	ASSERTED	workspace-pane-3d.txt	click "Radio 3: 3D SURFACE" while radio 2 is on 3D: two panes on 3D at once, each from its own radio's history
+3103	ASSERTED	workspace-pane-3d.txt	click "Radio 2: 120 s"; state view3d.pane.2.depth == 2 and pane 3's depth stays 1
+3104	ASSERTED	workspace-pane-3d.txt	press "Radio 3 waterfall"; key left; state view3d.pane.3.azimuth moves and pane 2's does not
+3105	ASSERTED	workspace-pane-3d.txt	Side by side then One then 2 x 2: histories of panes that left the screen are freed (live == 0, rows == 0), each pane's choice is kept; cfg.view3d contains wfpanes:
+3106	ASSERTED	workspace-pane-3d.txt	click "Radio 2: 2D"; state view3d.pane.2.on 1 -> 0
+3107	NOT_DRIVABLE	-	the scripted input has no drag verb and no wheel-notch count on the well; the pane's well is the same Scene3DWell the single view uses (test_slint_scene3d_well.cpp), and test_slint_radio_workspace.cpp presses a key in the pane's well
+3108	ASSERTED	workspace-pane-3d-live.txt	live generator radios 2 and 3 (two tones) on 3D at once, each with data and triangles from its own history; a radio stopped keeps its pane; a radio removed while its pane is on 3D frees its history (live 0, rows 0) and a radio added in the slot starts empty

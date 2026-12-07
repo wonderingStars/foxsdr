@@ -333,6 +333,7 @@ export component RadioWorkspace inherits Rectangle {
             selected: slot + 1 == WorkspaceModel.selected-radio;
             ribbon-size: WorkspaceModel.ribbon-size;
             split-ratio: WorkspaceModel.splits[slot];
+            wf3d: WorkspaceModel.wf3d[slot];
             // A right-click's position comes from the pane relative to the pane; the host gets it in the window's own coordinates.
             select-requested(r) => { WorkspaceModel.select-requested(r); }
             stop-clicked(r) => { WorkspaceModel.stop-clicked(r); }
@@ -354,6 +355,11 @@ export component RadioWorkspace inherits Rectangle {
             split-changed(r, v) => { WorkspaceModel.splits[r - 1] = v; }
             link-clicked(r) => { WorkspaceModel.pane-link-clicked(r); }
             close-clicked(r) => { WorkspaceModel.remove-requested(r); }
+            wf3d-view-selected(r, on) => { WorkspaceModel.wf3d-view-selected(r, on); }
+            wf3d-depth-selected(r, d) => { WorkspaceModel.wf3d-depth-selected(r, d); }
+            wf3d-camera(r, a, e, z) => { WorkspaceModel.wf3d-camera(r, a, e, z); }
+            wf3d-reset(r) => { WorkspaceModel.wf3d-reset(r); }
+            wf3d-size(r, w, h) => { WorkspaceModel.wf3d-size(r, w, h); }
         }
         if slot >= root.first && slot < root.first + root.psize && !cell.occupied : EmptySlot {
             width: parent.width;

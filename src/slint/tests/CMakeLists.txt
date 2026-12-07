@@ -252,6 +252,10 @@ foreach(src ${_foxsdr_slint_test_sources})
                 list(APPEND _extra "${CMAKE_CURRENT_SOURCE_DIR}/../${_v}3d_logic.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../${_v}3d_compositor.cpp")
             endforeach()
         endif()
+        if(unit STREQUAL "panewf3d")
+            # THE RADIO PANES' 3D SURFACE (0.99.118 fix, ../panewf3d_logic.cpp found above) runs the waterfall surface's logic and painter, once per pane
+            list(APPEND _extra "${CMAKE_CURRENT_SOURCE_DIR}/../waterfall3d_logic.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../waterfall3d_compositor.cpp")
+        endif()
         if(unit MATCHES "3d$")
             # THE 3D VIEWS (docs 6.64): test_slint_host_<view>3d.cpp and test_slint_host_view3d.cpp compile the shared renderer and the remembered-view text with the view's own
             # <view>3d_logic.cpp / <view>3d_compositor.cpp (found above). The renderer's ramps quote host_logic's heat(), which is already in the list.
