@@ -8,6 +8,52 @@ Where a statement could only be tested with test signals or a stand-in, and not 
 
 ---
 
+## Fixes from the fault feed of 7 December
+
+These fixes answer the faults and reports pulled from the feed on 7 December. Each was made by a failing-first test, a check that the test fails when the fix is removed, and the suites of the area it touches. **None was reviewed by anyone, and none was tried on a real radio**; where something is still not fixed or not shown, the bullet says so.
+
+### Freezes and stalls
+- **Start no longer waits for the graphics-card list**, so a slow graphics driver cannot delay the first moment after start.
+- **A slow or stuck disk can no longer freeze the program while it writes its log file.** If the disk cannot keep up, the oldest log lines are skipped and the log says how many. Only simulated slow disks were used; a real one was not.
+- **The GPS reader no longer holds a lock while it writes its log lines.**
+- **Not done:** the plugin I/Q decoders still run on the DSP thread. Moving them to worker threads was judged larger than this release and was not started (see "Sound").
+
+### Sound
+- **Samples from the radio are no longer dropped because plugin decoders are slow.** When the radio's sample queue is more than half full, the plugin I/Q decoders share a quarter of the time a block lasts, a decoder that does not fit is skipped for that block, and the log says which decoder missed how many milliseconds (`iq-shed`). With the queue below half full nothing changes. A test with five slow decoders lost 89.4% of the radio's samples before and 0.00% after. This keeps the radio's samples at the cost of a slow decoder missing some of the stream; it does not make that decoder faster. Tried with stand-in decoders and the published plugins' test, not with a real radio.
+- **A single first step of the audio buffer (120 to 240 ms) on a computer that then runs cleanly is no longer sent as a fault report.** The buffer itself behaves as before; a report is filed from the 480 ms step on, or when the same minute also lost samples from the radio.
+- **A computer that cannot keep up with the sample rate now says so.** When the receive chain alone takes longer than a block lasts, the log says so for every source, and for a real radio the device panel's error line says "This computer cannot keep up with the sample rate in use, so the sound will break up. If you can, choose a lower sample rate." (only when that line is empty; it goes when the rate changes). The built-in generator and recordings get the log line only. New sentence, machine-translated.
+- **The log now says which plugin decoders used the most time** in a minute with lost samples (`dsp minute: plugin_ms=`; plugin names and milliseconds only).
+- **A restart of the sound output by the watchdog now writes a log line** with the host API word, how many opens were refused and the last error number (no device name). Only log text; the cause of those restarts is not changed.
+
+### The screen
+- **The "Sound muted by ..." and "Retuned for ..." messages now sit in the status bar** instead of covering the bottom of the page, so the map's zoom-out key and the last lines of each page can be reached. Tried on test pictures with made-up data; not in the real program window.
+- **With two or more radios open on a wide window the volume slider no longer hides under the BIAS TEE key.** The radios' selector moves to the bar above the view when the top strip is too narrow. German and French widths at 1024 pixels were not measured.
+- **The waterfall's 2D / 3D SURFACE choice works in every pane of Side by side and 2 x 2**, each pane with its own switch, history depth and camera, remembered per radio. A real mouse drag in a pane, a restart that reads the choice back, and a German window at 1024 pixels were not tried.
+- **The number of plugin updates is known from start** (counted from the plugin list already stored on the computer; nothing is fetched). The EXTEND page's "UPDATES (N)" label shows it from the first frame, and a status-bar note "N plugin update(s) available" shows it while the store page has not been opened. Three new sentences, machine-translated. These were written together with their tests, so there was no failing-first run, and no break-it run.
+- **Not fixed:** the "slow radio" banner still covers part of the page; it needs a design decision. **Not reproduced and not changed:** WEFAX START NOW "cannot be switched on" and the plugin mute box "does not work" were both tried on the published WEFAX 1.2.0 and worked; read-back tests were added and no defect was found.
+
+### Radios
+- **SoapySDR radios (for example Mirics dongles): changing the gain no longer freezes the window while the driver is slow.** Fake driver only.
+- **SDRplay:** an overload no longer writes one log line per event; you get the first, then a summary line at most every five seconds. Fake driver only.
+- **RTL-SDR: the "cannot change frequency" fault seen on some AMD computers is NOT fixed.** Only its wording and a diagnostic line changed: when the radio keeps refusing settings while it sends samples FoxSDR now says so and writes one log line about the first refusal, and when the radio drops off the USB port it suggests another port without a hub. Nothing was tried on a real radio; the next feed will show whether refusals continue.
+- **HPSDR / Hermes Lite 2 network radios are found on your own network.** Each time FoxSDR looks for radios it sends one small 63-byte message to each local network (never to the internet), lists an openHPSDR radio that answers, and a setup screen shows what the radio said and opens it. A Hermes Lite 2 is recognised by itself. The switch "Look for network radios (Hermes Lite, openHPSDR) on my local network" in SYSTEM > Network radios turns the search off; nothing is then sent, and a radio whose address you type still opens. Leaving the address empty searches through each network's own adapter, so a VPN as the default route does not block it, and a chosen rate such as 96 kHz now reaches the radio. **Receive only. Everything was tried against a stand-in radio written from the protocol text; it was never tried on a real Hermes Lite 2 or any real openHPSDR radio, and whether the broadcast reaches a radio on a computer with several adapters is unverified.** The headless engine does not search, and the older (classic) window has no switch tick. The manual and hardware guide describe it. New sentences, machine-translated.
+
+### Crash and fault reports
+- **A crash in the graphics driver is remembered.** The next start uses the software renderer from the start and says so once in a notice, and the file `graphics-fault.txt` records it; it clears when the driver changes, with `FOXSDR_GL=hardware`, or when you delete the file. The log names the count but not the driver's file name. Tried with a fake driver and a seeded file; **a real graphics-driver crash and a real driver update were not tried.** New sentences, machine-translated.
+- **The log says why the software renderer is in use** (a short fixed code).
+- **Reports of an abort are no longer all grouped as one.** Aborts were all signed by the same runtime frame; the reporter's and the runtime's frames are now skipped, so different aborts get different signatures.
+- **Reports of a stuck background job now say which job it was**, so different stuck jobs are no longer lumped together. The site's list of known groups is not updated, so until it is, reports with the new signatures are kept at the three-per-group cap.
+- **Saving settings no longer fails when another program or a second copy of FoxSDR is reading the settings file at that moment:** the save is retried briefly, and a problem report is made only if it keeps failing. The log line for a failed save now carries the system's error number. Tried with a simulated hold, not a real antivirus. **Not done:** the same trouble in the protected-settings (vault) file, one report in the feed, is not changed.
+
+### Plugins
+- **GET EVERYTHING / UPDATE ALL reload the plugins once at the end**, not after every plugin, which stops the long freezes some people saw. Starting a reload no longer re-reads plugin files that have not changed. A full run of the real window was not made, and the timing on a slow-disk or scanner computer was not measured.
+- **A plugin file that cannot be checked because the computer is out of memory is listed as not loaded, with the reason, instead of ending the program.**
+
+### The Airband monitor
+- **The Airband monitor no longer starts while the radio hand-back is still waiting.** After a patch that held the radio was stopped while its own open was still under way, the monitor could say it was listening while the receiver was still on the signal generator. It now starts one hand-back later in that one case (commit 3163be46).
+
+---
+
 ## What is fixed
 
 ### Transmitting: things you can no longer do by accident
@@ -150,6 +196,7 @@ Two changes were built and tested but are **not in this release**, because they 
 - There was no real-mouse drive of every screen. The new-window drives need plugins installed; several drives fail without them and are not shown to pass with them.
 - **Linux and Raspberry Pi files are not part of this release.** Where the notes mention Linux, the change was not built or run there.
 - The translations are machine translations; no speaker has read them.
+- **The fixes in "Fixes from the fault feed of 7 December" were not reviewed by anyone, not even by the machine review above.** Each was proved by a failing-first test (except where its bullet says it was written with its code), a check that the test fails again when the fix is removed, and the suites of the area it touches; not every suite of the program was run for every lane. The Hermes Lite network search and its setup screen were tried against a stand-in radio only, and the remembered graphics-driver crash against a fake driver only; neither was tried on the real thing. Nothing in this section was tried on a real radio.
 
 ---
 

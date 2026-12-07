@@ -2708,6 +2708,8 @@ and translation were wrong. Neither ships in this release. The design that was r
 correct, are described in the review (`D:/foxsdr-build/prep/REVIEW-ringdrop-shed-2026-11-23.md`, sections 1, 2, 3 and 8) for
 a later release. The spectrum path is as it was before the measurement was added; only the accounting touches it.
 
+**Since 0.99.118 a narrower note exists** (it answers the review's objections to the removed one): the trigger is the baseline (the receive chain without the plugin decoders costs more than a block lasts), it is written for a real radio only (the generator's and a recording's rates cannot be chosen), only on an empty device-panel line, it is translated, and it is cleared when the rate changes. Under queue pressure the plugin decoders, not the display, are what is shed: see `iq-shed` below.
+
 **The demod performance pass (2026-11-23): what changed in the DSP and what did not.** The receive chain's per-block cost fell by
 making four things cheaper; three of them give the same bits as before and one does not.
 
@@ -3006,7 +3008,7 @@ the fill to a fixed 160 ms. A deeper lead alone would have been bled back down t
   "Audio buffer raised to 240 ms: this computer fell behind 5 times in the last
   minute." once on the **AUDIO - UNDERRUNS** card and under the setting in the Sinks
   rail, and is counted as the health word `recovered.audiolead` (once a session;
-  PRIVACY.md). The starvation digest above it (`audio: N starved callbacks in the last
+  PRIVACY.md). **From 0.99.118 the first step (to 240 ms) is counted for the usage token only and files no issue report**; the report is filed from the 480 ms step on, or when the same minute also lost samples from the radio. The starvation digest above it (`audio: N starved callbacks in the last
   minute ...`) is unchanged, and still written first.
 - `/api/status` gains **`audioLeadMs`**, the lead in force in milliseconds, beside
   `audioRingMs` and `audioRingCapacityMs`.
@@ -3905,6 +3907,24 @@ say what failed; these say how far an update got. Each has its sites listed in `
 | `install` | Install was pressed. For a Store copy, "Install from the Microsoft Store". |
 | `notnow` | "Not now" was pressed on an offer. |
 | `off` | The Updates tick was off at the start, or was switched off. |
+
+### Log lines added by the 0.99.118 fix lanes (7 December)
+
+One plain sentence each. None carries a device name, a serial number or an address; the numbers are counts, milliseconds and error numbers.
+
+- `iq-shed: <plugin> was not handed N ms of the stream: the DSP thread was behind, so the radio's own samples were kept` - while the radio's sample queue was at least half full, this plugin I/Q decoder was skipped for blocks totalling N ms so the radio's samples were not dropped; at most four decoders are named, then `iq-shed: and N more decoders missed some of the stream for the same reason`.
+- `dsp minute: plugin_ms=<id>:<ms>,...` - in a minute with lost samples, the three plugin decoders that used the most time on the DSP thread, as plugin ids and milliseconds.
+- `dsp: this computer cannot keep up with X MS/s: the chain alone costs more than a block lasts, so samples will be dropped` - written once per rate when the baseline's headroom is below 1 for the receive chain without the plugin decoders; for a real radio the Source section's error line also says so in plain words when it is empty.
+- `warn N log lines were not written to the file: the disk could not keep up` - the log's writer thread was behind and skipped the oldest lines rather than hold the program.
+- `config: the settings could not be saved (... code N); trying again ...` and `config: atomic replace of "<path>" failed (code N): <message>` - the settings file was held by another program; N is the system's error number, and the save is retried before anything is reported.
+- `source: RTL-SDR first refused control write of this open - bulk reads in flight: yes|no; samples arriving: yes|no; <transport words>` - the first time a control write was refused in this open of an RTL-SDR, and whether samples were still arriving.
+- `source: SDRplay ADC OVERLOAD continues - N more overload events in the last S s` - the folded form of an SDRplay overload: the first event has its own line, later ones are summed at most every five seconds.
+- `window: the software renderer is in use because the first start could not use the graphics driver (<code>)` - the reason, as one of five fixed codes, that the window started on the processor.
+- `window: a fault in the graphics driver (N time(s)) is remembered; the software renderer is used from the start` - the remembered graphics-driver crash (graphics-fault.txt) was found at start. The driver's file name is not written to the log (commit 78d61efd); it stays in the local file and the on-screen notice.
+- `audio: the output was restarted by the watchdog - host API <word>, no open was refused` (or `, N opens were refused, the last with error code C`) - the sound output was reopened by the watchdog; the host API word is from a closed list and no device name is written.
+- `source: looking for network radios (openHPSDR) on N local network(s)` - the search for HPSDR / Hermes Lite radios sent its one small message to N local networks; it is not written when the switch in SYSTEM > Network radios is off.
+
+The audio buffer's first step (to 240 ms) is still logged as `audio: buffer raised to ...` but, from 0.99.118, it is counted for the usage token only; the issue report `audiolead` is filed from the 480 ms step on, or when the same minute also lost samples from the radio.
 
 ## A worker that stops answers for itself: the per-thread watchdog
 
