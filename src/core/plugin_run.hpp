@@ -123,10 +123,31 @@ enum class PluginLifeStep {
 //   STOPPED  never runs: a plugin found running is put down.
 //   ALWAYS   runs from the first frame; its clock is kept current, so un-pinning it starts the
 //            30 seconds from the last frame it was pinned.
-//   AUTO     wakes on the first frame it is wanted (a wake is never delayed), and goes dormant
-//            only once `dormantAfterMs` has passed since it was last wanted.
+//   AUTO     wakes on the first frame it is wanted (this function never delays a wake: see
+//            stepPluginLifePaced), and goes dormant only once `dormantAfterMs` has passed since
+//            it was last wanted.
 PluginLifeStep stepPluginLife(PluginRun mode, bool wanted, std::int64_t nowMs,
                               std::int64_t dormantAfterMs, PluginLife& life);
+
+// A HERD WAKES A FEW AT A TIME (0.99.119). The radar scope wants every track source at once, and
+// reports showed 14 and 26 decoders woken in one pass, each then fed on the DSP thread. A wake
+// that can wait is one of at most this many in a pass; the rest follow on later passes.
+inline constexpr std::size_t kPluginPacedWakesPerPass = 2;
+
+// True when everything that wants the plugin is a signal that wants MANY plugins at once - the
+// radar scope, a map page. Any other signal (its window shown, a patch node, the speakers, ...)
+// makes the wake immediate.
+bool pluginWakeCanWait(const PluginUse& u);
+
+// stepPluginLife with the pass's allowance. `wakesLeft` starts a pass at
+// kPluginPacedWakesPerPass and is shared by all that pass's plugins, asked in load order. An AUTO
+// plugin that is asleep and whose wake can wait takes one; with none left it is left exactly as
+// it was (None) and is asked again next pass. Everything else is stepPluginLife's own answer.
+// NOBODY IS STARVED: a plugin takes from the allowance once and then runs until it has been
+// unused for the whole dormant interval, so one that stays wanted is awake within
+// ceil(N / kPluginPacedWakesPerPass) passes, N being the plugins fitted.
+PluginLifeStep stepPluginLifePaced(PluginRun mode, bool wanted, bool wakeCanWait, std::int64_t nowMs,
+                                   std::int64_t dormantAfterMs, PluginLife& life, std::size_t& wakesLeft);
 
 }  // namespace cascade::core
 
