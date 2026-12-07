@@ -58,6 +58,10 @@ export const KIND_SPECS = {
       { name: 'openMs', type: 'int', lo: 0, hi: 3600000 },
       { name: 'sampleRateSps', type: 'int', lo: 0, hi: 1000000000 },
       { name: 'band', type: 'enum', list: 'bands' },
+      // the USB host controller the radio hangs from (PCI vendor:device), the hubs between, and the port: numbers only (3.3)
+      { name: 'usbHostId', type: 'str', lo: 9, hi: 9, re: '^[0-9a-f]{4}:[0-9a-f]{4}$' },
+      { name: 'usbHubs', type: 'int', lo: 0, hi: 15 },
+      { name: 'usbPort', type: 'int', lo: 1, hi: 255 },
     ],
   },
   // The settings applied to an open radio (or one the radio refused).

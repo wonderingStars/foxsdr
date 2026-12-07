@@ -459,6 +459,20 @@ test('sleptSec, from and radio_back are forwarded to the site as the application
   }
 });
 
+test('radio_open takes the USB controller numbers, forwards them, and refuses anything that is not a number in range', () => {
+  const base = JSON.parse(requestText(fixtureOf('radio_open')));
+  const withBody = (over) => ({ ...base, body: { ...base.body, ...over } });
+  const good = rr.validateRadioMessage(withBody({ usbHostId: '1022:43ee', usbHubs: 0, usbPort: 3 }), { scrubModel: (s) => s });
+  assert.equal(good.ok, true);
+  assert.deepEqual([good.canonical.body.usbHostId, good.canonical.body.usbHubs, good.canonical.body.usbPort], ['1022:43ee', 0, 3]);
+  const none = rr.validateRadioMessage(base, { scrubModel: (s) => s });
+  assert.equal(none.ok, true);
+  for (const k of ['usbHostId', 'usbHubs', 'usbPort']) { assert.equal(k in none.canonical.body, false); }
+  for (const bad of [{ usbHostId: 'AMD USB 3.1' }, { usbHostId: 'PCI\\VEN_1022' }, { usbHostId: '1022:43EE0' }, { usbHubs: 16 }, { usbHubs: -1 }, { usbPort: 0 }, { usbPort: '3' }]) {
+    assert.deepEqual([rr.validateRadioMessage(withBody(bad), { scrubModel: (s) => s }).ok, JSON.stringify(bad)], [false, JSON.stringify(bad)]);
+  }
+});
+
 test('every journal kind refuses every forbidden field name, at the top and inside the body (and the Worker sends nothing on)', async () => {
   const one = JSON.parse(requestText(fixtureOf('radio_open')));
   one.body.fileName = 'x';
