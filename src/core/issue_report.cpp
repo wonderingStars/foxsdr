@@ -12,6 +12,7 @@
 #include <fstream>
 #include <functional>
 #include <mutex>
+#include <set>
 #include <thread>
 #include <string>
 #include <system_error>
@@ -153,6 +154,8 @@ constexpr const char* kSentences[health::kRecoveredCount] = {
     "a radio stopped answering on USB, FoxSDR closed and reopened it, and samples flowed again",
     // UsbReopenFail
     "a radio stopped answering on USB and reopening it did not bring it back; the radio was closed",
+    // PluginLoad
+    "a plugin would not load, and FoxSDR carried on without it",
 };
 static_assert(sizeof(kSentences) / sizeof(kSentences[0]) == health::kRecoveredCount,
               "every recovered-from word has an issue sentence");
@@ -242,15 +245,16 @@ std::string issueSignature(Recovered word, const char* detail) {
     return signatureOfKey(std::string("issue|") + health::recoveredWord(word) + "|" + detail);
 }
 
-std::string renderIssueReport(Recovered word) {
+namespace {
+// The one shape of a report. `withLog` is false only for a named report (fileNamedIssueReportOffThread): the section is there, with no line in it.
+std::string composeReport(const std::string& reason, const std::string& signature, bool withLog) {
     std::string out;
     out.reserve(16384);
     // THE HEADER: the fields issueReportFieldNames() declares and PRIVACY.md lists, and
     // no others. No `code` (nothing faulted), no `address`, no `thread`.
     out += "kind: issue\n";
-    out += "reason: " + issueReason(word) + "\n";
-    // THE THREAD-WEDGE REPORT'S SIGNATURE CARRIES THE STUCK THREAD'S NAME (0.99.118: one word grouped every thread's wedge into one issue, so a "fixed" mark on it meant nothing).
-    out += "signature: " + (std::string(health::recoveredWord(word)) == "threadwedge" ? issueSignature(word, wedgedThreadName()) : issueSignature(word)) + "\n";
+    out += "reason: " + reason + "\n";
+    out += "signature: " + signature + "\n";
     // THE CONTEXT, the same bytes a crash or freeze report carries, and the window's
     // last-known state beside it, as the freeze report has it.
     out += "--- context ---\n";
@@ -264,7 +268,7 @@ std::string renderIssueReport(Recovered word) {
     out += "uptime-sec: " + std::to_string(static_cast<unsigned long long>(processUptimeSec())) + "\n";
     // THE LOG, which is what a report of a handled fault is for: the lines before it say
     // what the driver said.
-    const std::vector<std::string> ring = DiagLog::instance().ringSnapshotFor(DiagLog::ReportFamily::Diagnostics);
+    const std::vector<std::string> ring = withLog ? DiagLog::instance().ringSnapshotFor(DiagLog::ReportFamily::Diagnostics) : std::vector<std::string>();
     out += "--- log (last " + std::to_string(ring.size()) + " of " +
            std::to_string(static_cast<unsigned long long>(DiagLog::instance().linesWritten())) +
            " lines) ---\n";
@@ -273,6 +277,13 @@ std::string renderIssueReport(Recovered word) {
         out += '\n';
     }
     return out;
+}
+}  // namespace
+
+std::string renderIssueReport(Recovered word) {
+    // THE THREAD-WEDGE REPORT'S SIGNATURE CARRIES THE STUCK THREAD'S NAME (0.99.118: one word grouped every thread's wedge into one issue, so a "fixed" mark on it meant nothing).
+    const std::string signature = std::string(health::recoveredWord(word)) == "threadwedge" ? issueSignature(word, wedgedThreadName()) : issueSignature(word);
+    return composeReport(issueReason(word), signature, /*withLog=*/true);
 }
 
 // THE OFF-THREAD WRITER'S STATE. Writes still out (the test seam waits on it, and so does the shutdown's bounded flush) and the test's slow-disk hook.
@@ -330,6 +341,35 @@ static bool writeReportFile(const std::string& path, const std::string& text) {
         return false;
     }
     return true;
+}
+
+static std::string newReportPath(const std::string& dir) {
+    return dir + "/issue-" + stamp() + "-" + std::to_string(processId()) + "-" + std::to_string(g_seq.fetch_add(1u) + 1u) + ".txt";
+}
+
+// THE FILE CALLS ARE A WORKER'S (freeze FA0B39E3: the control pass sat in an ofstream). The gates, the path and the text are the caller's and cost no disk; the
+// worker opens, writes, logs and counts, or gives the once-a-session claim back, as the synchronous branch does. Returns `path`, or empty if no worker started.
+static std::string writeOffThread(const std::string& path, const std::string& text, Recovered word, const std::function<void()>& giveBack) {
+    g_writesOut.fetch_add(1u, std::memory_order_acq_rel);
+    try {
+        std::thread([path, text, word, giveBack]() {
+            cascade::core::beats::Registration beat(cascade::core::beats::kThreadDiskJob);
+            beat.beat("disk");
+            callDiskHook();
+            if (writeReportFile(path, text)) {
+                diagLogf("issue report written - %s (recovered.%s)", path.c_str(), health::recoveredWord(word));
+                g_newlyFiled.fetch_add(1u, std::memory_order_acq_rel);
+            } else {
+                giveBack();
+            }
+            g_writesOut.fetch_sub(1u, std::memory_order_acq_rel);
+        }).detach();
+    } catch (...) {
+        g_writesOut.fetch_sub(1u, std::memory_order_acq_rel);
+        giveBack();
+        return std::string();
+    }
+    return path;
 }
 
 static std::string fileImpl(Recovered word, bool offThread);
@@ -394,35 +434,11 @@ static std::string fileImpl(Recovered word, bool offThread) {
     // threads meeting one word file one report, and it is GIVEN BACK if the file does not get written: a reports folder that is briefly unwritable (a full disk,
     // a sync client's lock, a scanner) used to cost the word for the rest of the session, so the same fault met a minute later - folder recovered - was never
     // reported, against the rule that every handled fault is.
-    const auto giveBack = [&] { g_filed.fetch_and(~bit, std::memory_order_acq_rel); };
+    const auto giveBack = [bit] { g_filed.fetch_and(~bit, std::memory_order_acq_rel); };   // (by value: the worker keeps its own copy)
 
-    const std::string path = dir + "/issue-" + stamp() + "-" + std::to_string(processId()) + "-" +
-                             std::to_string(g_seq.fetch_add(1u) + 1u) + ".txt";
+    const std::string path = newReportPath(dir);
     const std::string text = renderIssueReport(word);
-    if (offThread) {
-        // THE FILE CALLS ARE A WORKER'S (freeze FA0B39E3: the control pass sat in the ofstream below). The gates, the path and the text are the caller's and
-        // cost no disk; the worker opens, writes, logs and counts, or gives the once-a-session bit back, as the synchronous branch does.
-        g_writesOut.fetch_add(1u, std::memory_order_acq_rel);
-        try {
-            std::thread([path, text, word, bit]() {
-                cascade::core::beats::Registration beat(cascade::core::beats::kThreadDiskJob);
-                beat.beat("disk");
-                callDiskHook();
-                if (writeReportFile(path, text)) {
-                    diagLogf("issue report written - %s (recovered.%s)", path.c_str(), health::recoveredWord(word));
-                    g_newlyFiled.fetch_add(1u, std::memory_order_acq_rel);
-                } else {
-                    g_filed.fetch_and(~bit, std::memory_order_acq_rel);
-                }
-                g_writesOut.fetch_sub(1u, std::memory_order_acq_rel);
-            }).detach();
-        } catch (...) {
-            g_writesOut.fetch_sub(1u, std::memory_order_acq_rel);
-            giveBack();
-            return std::string();
-        }
-        return path;
-    }
+    if (offThread) { return writeOffThread(path, text, word, giveBack); }
     if (!writeReportFile(path, text)) {
         giveBack();
         return std::string();
@@ -430,6 +446,48 @@ static std::string fileImpl(Recovered word, bool offThread) {
     diagLogf("issue report written - %s (recovered.%s)", path.c_str(), health::recoveredWord(word));
     g_newlyFiled.fetch_add(1u, std::memory_order_acq_rel);
     return path;
+}
+
+namespace {
+// The (word, about) pairs filed this process. Leaked on purpose, as HookBox is: a writer that gives its pair back may run after main() has returned.
+struct NamedBox {
+    std::mutex mu;
+    std::set<std::string> filed;
+};
+NamedBox& namedBox() {
+    static NamedBox* const b = cascade::core::leakOnPurpose(new NamedBox());
+    return *b;
+}
+bool aboutIsPlain(const std::string& about) {
+    if (about.empty() || about.size() > kMaxAboutBytes) { return false; }
+    for (const char c : about) {
+        const bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '.' || c == '_' || c == '+' || c == '-';
+        if (!ok) { return false; }
+    }
+    return true;
+}
+}  // namespace
+
+bool reasonNeedsUsageReporting(const std::string& reason) {
+    return reason.rfind(std::string(kIssueReasonPrefix) + "pluginload - ", 0) == 0;
+}
+
+std::string fileNamedIssueReportOffThread(Recovered word, const std::string& about) {
+    if (static_cast<std::size_t>(word) >= health::kRecoveredCount || !aboutIsPlain(about)) { return std::string(); }
+    const std::string dir = activeCrashDir();
+    if (dir.empty()) { return std::string(); }
+    const std::string key = std::string(health::recoveredWord(word)) + "|" + about;
+    {
+        std::lock_guard<std::mutex> lk(namedBox().mu);
+        if (namedBox().filed.size() >= kMaxNamedReports || !namedBox().filed.insert(key).second) { return std::string(); }
+    }
+    // (given back, as the word's bit is, when the file does not get written)
+    const auto giveBack = [key] {
+        std::lock_guard<std::mutex> lk(namedBox().mu);
+        namedBox().filed.erase(key);
+    };
+    const std::string text = composeReport(issueReason(word) + " (" + about + ")", issueSignature(word, about.c_str()), /*withLog=*/false);
+    return writeOffThread(newReportPath(dir), text, word, giveBack);
 }
 
 unsigned takeNewlyFiled() { return g_newlyFiled.exchange(0u, std::memory_order_acq_rel); }
@@ -458,6 +516,8 @@ void resetIssueReportsForTest() {
     g_pending.store(0ull, std::memory_order_release);
     g_decided.store(false, std::memory_order_release);
     g_newlyFiled.store(0u, std::memory_order_release);
+    std::lock_guard<std::mutex> lk(namedBox().mu);
+    namedBox().filed.clear();
 }
 
 }  // namespace cascade::core::issue

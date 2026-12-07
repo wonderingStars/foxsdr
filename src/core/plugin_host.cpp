@@ -331,6 +331,7 @@ LoadedPlugin loadOne(const fs::path& p, const PluginHost::LoadGate& gate) {
             // (A library that exports no plugin entry point is a stray file in the folder, not a failed load: it was never counted - the mapping
             // used to find that out - and the byte check that finds it first must not start to.)
             if (c.verdict != ModuleVerdict::NoExports && c.verdict != ModuleVerdict::NoEntry) {
+                rec.loadFailure = moduleVerdictWord(c.verdict);
                 health::notePluginLoadRefused(c.verdict == ModuleVerdict::WrongAbi ? health::LoadClass::Abi : health::LoadClass::Load);
             }
             return rec;
@@ -348,12 +349,14 @@ LoadedPlugin loadOne(const fs::path& p, const PluginHost::LoadGate& gate) {
     if (mapped != fault::Outcome::Ran) {
         marker::clear(leaf);
         refuse(ModuleVerdict::Corrupt, "Not loaded: its start-up code faulted while the module was being mapped, so it was not loaded.");
+        rec.loadFailure = "load-fault";
         health::notePluginLoadRefused(health::LoadClass::Load);
         return rec;
     }
     if (mod == kNoModule) {
         marker::clear(leaf);
         rec.error = "cannot be loaded as a module: " + osError;
+        rec.loadFailure = "os-refused";
         health::notePluginLoadRefused(health::LoadClass::Load);
         return rec;
     }
@@ -378,6 +381,7 @@ LoadedPlugin loadOne(const fs::path& p, const PluginHost::LoadGate& gate) {
         // (safeQuery turned the plugin's fault into this refusal itself; the containment still has to hear of it.)
         if (queryRan == fault::Outcome::Ran) { fault::noteFault(slot, fault::Entry::Load, 0); }
         rec.error = queryError.empty() ? std::string("cascade_plugin_query faulted - the plugin is faulty and was not loaded") : queryError;
+        rec.loadFailure = "query-fault";
         health::notePluginLoadRefused(health::LoadClass::Load);
         releaseModule(slot, mod);
         marker::clear(leaf);
@@ -493,6 +497,7 @@ LoadedPlugin loadOne(const fs::path& p, const PluginHost::LoadGate& gate) {
         rec = LoadedPlugin{};
         rec.path = p.string();
         refuse(ModuleVerdict::Corrupt, "Not loaded: its descriptor points at memory that cannot be read, so the module is damaged or was not built for this program.");
+        rec.loadFailure = "corrupt";
         health::notePluginLoadRefused(health::LoadClass::Load);
         releaseModule(slot, mod);
         marker::clear(leaf);
@@ -504,11 +509,10 @@ LoadedPlugin loadOne(const fs::path& p, const PluginHost::LoadGate& gate) {
         // descriptor that says so, a descriptor of another size, and - the common
         // one, what every plugin built for an OLDER host answers - a query that
         // returns null for a host version it does not know.
-        health::notePluginLoadRefused((why == PluginRejection::AbiVersionMismatch ||
-                                       why == PluginRejection::NullDescriptor ||
-                                       why == PluginRejection::DescStructSizeMismatch)
-                                          ? health::LoadClass::Abi
-                                          : health::LoadClass::Load);
+        const bool otherAbi = why == PluginRejection::AbiVersionMismatch || why == PluginRejection::NullDescriptor ||
+                              why == PluginRejection::DescStructSizeMismatch;
+        rec.loadFailure = otherAbi ? "wrong-abi" : "bad-descriptor";
+        health::notePluginLoadRefused(otherAbi ? health::LoadClass::Abi : health::LoadClass::Load);
         // A refused plugin does not get to stay in the address space: its
         // DllMain already ran, but leaving it mapped would also leave its
         // static initialisers, threads and hooks alive for no benefit.

@@ -2941,6 +2941,13 @@ private:
     // loadInventory, so nothing ever plans against a quarantined file.
     cascade::core::PluginInventory pluginInventory_;
     std::vector<cascade::core::BlockedPlugin> pluginBlocked_;
+    // PLUGINS THAT WOULD NOT LOAD, WAITING TO BE NAMED (0.99.119): "<catalogue id> <version> <reason word>" for the official catalogue's plugins only (a plugin
+    // site's ids are not public). The first scan runs before the Usage switch has been read, so they wait for telemetryStartup (usageChoiceRead_); with Usage
+    // off they are dropped, never kept for a later ON.
+    std::vector<std::string> pluginsNotLoaded_;
+    bool usageChoiceRead_ = false;
+    void holdPluginsThatWouldNotLoad();      // the scan's refusals and the blocked ones, then the report below
+    void reportPluginsThatWouldNotLoad();
     // Why enforcement could not be completed (red, above the list). Empty in
     // the normal case, which is every case where nothing is retired.
     std::string pluginEnforceError_;

@@ -4484,6 +4484,7 @@ void Engine::rescanPlugins() {
                                      p.error.empty() ? "no reason given" : p.error.c_str());
         }
     }
+    holdPluginsThatWouldNotLoad();
     // The module table has just changed - new code is mapped, and a fault
     // inside it would otherwise resolve to "?" with a bare address.
     cascade::core::refreshModuleTable();
@@ -4509,6 +4510,38 @@ void Engine::rescanPlugins() {
     }
     pluginScanSig_ = std::move(scanSig);
     pluginScanSigValid_ = scanSigOk && pluginEnforceError_.empty() && !refused;
+}
+
+// WHICH PLUGIN, WHICH VERSION, WHY (0.99.119): the ledger counts a refused plugin by class only. A file with no install record has no catalogue id and is the
+// person's own: it is not named.
+void Engine::holdPluginsThatWouldNotLoad() {
+    const auto hold = [this](const cascade::core::InstalledPlugin& ip, const std::string& why) {
+        if (!ip.source.empty() || ip.id.empty()) { return; }
+        const std::string about = ip.id + " " + ip.version + " " + why;
+        if (std::find(pluginsNotLoaded_.begin(), pluginsNotLoaded_.end(), about) == pluginsNotLoaded_.end()) { pluginsNotLoaded_.push_back(about); }
+    };
+    for (const cascade::core::BlockedPlugin& b : pluginBlocked_) {
+        hold(b.installed, b.reason == cascade::core::PluginBlockReason::AbiMismatch ? "wrong-abi" : "retired");
+    }
+    for (const cascade::core::LoadedPlugin& p : pluginHost_.plugins()) {
+        if (p.loadFailure.empty()) { continue; }
+        const std::string file = std::filesystem::path(p.path).filename().string();
+        for (const cascade::core::InstalledPlugin& ip : pluginInventory_.plugins) {
+            if (ip.file == file) {
+                hold(ip, p.loadFailure);
+                break;
+            }
+        }
+    }
+    reportPluginsThatWouldNotLoad();
+}
+
+void Engine::reportPluginsThatWouldNotLoad() {
+    if (!usageChoiceRead_) { return; }
+    std::vector<std::string> held;
+    held.swap(pluginsNotLoaded_);
+    if (!telemetryEnabled_) { return; }   // rule R: Usage off sends nothing
+    for (const std::string& about : held) { cascade::core::health::reportPluginWouldNotLoad(about); }
 }
 
 void Engine::followPluginSettingNames() {
@@ -11329,6 +11362,9 @@ void Engine::telemetryStartup(const cascade::core::AppConfig& cfgGiven, const st
     // The same write removes an id a file still held with the switch OFF (brief H1): the ordinary save lays the disk's id over the document, so without this merge the id would stay in the file.
     const bool offWithIdOnDisk = !telemetryEnabled_ && !cfg.telemetryInstallId.empty();
     if ((mintedHere || offWithIdOnDisk) && consentGuarded_ && consentHolder_) { consentMintPending_ = true; }
+    // THE PLUGINS THE FIRST SCAN COULD NOT LOAD (it ran in the config restore, before this) are named now that the Usage switch is known.
+    usageChoiceRead_ = true;
+    reportPluginsThatWouldNotLoad();
     // Heartbeats are NOT armed here: this runs for bounded --frames runs too,
     // and arming them for those put ctest's throwaway install ids on the live
     // endpoint. run() arms them, interactive runs only, beside the update

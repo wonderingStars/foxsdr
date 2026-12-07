@@ -43,8 +43,10 @@
 #endif
 
 #include "core/config.hpp"
+#include "core/crash_handler.hpp"
 #include "core/event_trail.hpp"
 #include "core/health_events.hpp"
+#include "core/issue_report.hpp"
 #include "core/patch_io.hpp"
 #include "core/plugin_host.hpp"
 #include "core/plugin_repo.hpp"
@@ -325,6 +327,9 @@ void isolate() {
     }
     setEnv("FOXSDR_TELEMETRY_URL", "http://127.0.0.1:9");
     setEnv("FOXSDR_UPDATE_URL", "http://127.0.0.1:9/api/update");   // refused before any socket
+    // THIS PROCESS'S OWN PLUGIN FOLDER. The folder beside the executable is shared by this test and its stepped run, and the plugin cases put modules that
+    // will not load into it: run together, one counted the other's.
+    setEnv("CASCADE_PLUGIN_DIR_TEST", (g_scratch / "plugins").string().c_str());
     // The Soapy scan's child is the real application, beside this test.
     const std::string helper = std::string(CASCADE_APP_BINDIR) +
 #if defined(_WIN32)
@@ -1191,6 +1196,167 @@ void testPluginsBlockedBeforeLoadAreCounted() {
 }
 
 // ---------------------------------------------------------------------------
+// A PLUGIN THAT WOULD NOT LOAD IS NAMED (0.99.119): one issue report a plugin, with its catalogue id, version and a reason word - for the official catalogue's
+// plugins only, behind BOTH switches (Usage and Diagnostics), once a session, with no path, file name or log line in it.
+// ---------------------------------------------------------------------------
+std::vector<std::string> pluginReports(const fs::path& dir) {
+    (void)cascade::core::issue::waitForWritesForTest(3000);
+    std::vector<std::string> out;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(dir, ec)) {
+        const std::string name = e.path().filename().string();
+        if (name.rfind("issue-", 0) != 0 || e.path().extension() != ".txt") { continue; }
+        const std::string text = readFile(e.path());
+        if (text.find("pluginload") != std::string::npos) { out.push_back(text); }
+    }
+    return out;
+}
+
+std::size_t reportsSaying(const std::vector<std::string>& reports, const std::string& needle) {
+    std::size_t n = 0;
+    for (const std::string& r : reports) { n += r.find(needle) != std::string::npos ? 1u : 0u; }
+    return n;
+}
+
+void testAPluginThatWillNotLoadIsNamedOnce() {
+    namespace issue = cascade::core::issue;
+    const fs::path dir = cascade::core::PluginHost::defaultPluginDir();
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    const std::string ext =
+#if defined(_WIN32)
+        ".dll";
+#else
+        ".so";
+#endif
+    std::vector<cascade::core::InstalledPlugin> plugins;
+    std::vector<cascade::core::CachedPolicy> policies;
+    auto add = [&](const std::string& id, std::uint32_t abi, const std::string& floor, const std::string& source, bool recorded) {
+        const std::string file = id + ext;
+        const std::string bytes = "not a module, only a file: " + id;
+        {
+            std::ofstream out(dir / file, std::ios::binary);
+            out << bytes;
+        }
+        if (!recorded) { return; }
+        cascade::core::InstalledPlugin p;
+        p.id = id;
+        p.name = id;
+        p.version = "1.0.0";
+        p.file = file;
+        p.abiVersion = abi;
+        p.source = source;
+        std::string err;
+        CHECK(cascade::core::PluginRepo::sha256Hex(bytes.data(), bytes.size(), p.sha256, err));
+        plugins.push_back(p);
+        cascade::core::CachedPolicy c;
+        c.id = id;
+        c.known = true;
+        c.minSupportedVersion = floor;
+        c.catalogueVersion = "2.0.0";
+        c.abiVersion = static_cast<std::uint32_t>(CASCADE_PLUGIN_ABI_VERSION);
+        policies.push_back(c);
+    };
+    auto writeFolder = [&] {
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir, ec);
+        plugins.clear();
+        policies.clear();
+        const auto abi = static_cast<std::uint32_t>(CASCADE_PLUGIN_ABI_VERSION);
+        add("namedbroken", abi, "", "", true);          // not a module at all
+        add("namedretired", abi, "2.0.0", "", true);    // below the catalogue's floor
+        add("namedabi", abi + 5u, "", "", true);        // built for another ABI
+        add("namedsite", abi, "", "https://example.invalid/catalogue.json", true);   // a plugin site's: its id is not public
+        add("namedstray", abi, "", "", false);          // no install record: no catalogue id to say
+        std::string err;
+        CHECK(cascade::core::PluginRepo::saveManifest(dir.string(), plugins, policies, err));
+    };
+
+    const fs::path reports = g_scratch / "plugin-reports";
+    fs::remove_all(reports, ec);
+    fs::create_directories(reports, ec);
+    cascade::core::CrashHandlerConfig on;
+    on.crashDir = reports.string();
+    on.enabled = true;
+    on.minidump = false;
+    on.exitAfterReport = false;
+    cascade::core::installCrashHandlers(on);
+    auto clearReports = [&] {
+        (void)issue::waitForWritesForTest(3000);
+        issue::resetIssueReportsForTest();
+        for (const auto& e : fs::directory_iterator(reports, ec)) { fs::remove(e.path(), ec); }
+    };
+    // The start's reading of the two switches, on the pass as the service's restore makes it.
+    auto readSwitches = [](th::TestWindow& a, bool reporting) {
+        cascade::core::AppConfig cfg;
+        cfg.telemetryEnabled = reporting;
+        cfg.telemetryInstallId = reporting ? cascade::core::newInstallId() : std::string();
+        cfg.diagnosticsEnabled = true;
+        passseam::on(th::engine(a), [&] { th::engine(a).telemetryStartup(cfg); });
+    };
+
+    // ON: three official plugins would not load - one report each, and a rescan adds none.
+    {
+        auto g = fresh();
+        th::TestWindow app;
+        readSwitches(app, true);
+        writeFolder();
+        clearReports();
+        Access::rescan(app);
+        Access::rescan(app);
+        const std::vector<std::string> got = pluginReports(reports);
+        std::printf("health: %zu report(s) name a plugin that would not load\n", got.size());
+        CHECK(got.size() == 3u);
+        CHECK(reportsSaying(got, "(namedbroken 1.0.0 not-a-module)") == 1u);
+        CHECK(reportsSaying(got, "(namedretired 1.0.0 retired)") == 1u);
+        CHECK(reportsSaying(got, "(namedabi 1.0.0 wrong-abi)") == 1u);
+        CHECK(reportsSaying(got, "namedsite") == 0u);
+        CHECK(reportsSaying(got, "namedstray") == 0u);
+        for (const std::string& r : got) {
+            CHECK(r.find("namedbroken" + ext) == std::string::npos);   // no file name
+            CHECK(r.find(dir.string()) == std::string::npos);          // no path
+        }
+    }
+    // BEFORE THE SWITCH HAS BEEN READ (the first scan runs in the config restore): held, then said if it is ON.
+    {
+        auto g = fresh();
+        th::TestWindow app;
+        writeFolder();
+        clearReports();
+        Access::rescan(app);
+        CHECK(pluginReports(reports).empty());
+        readSwitches(app, true);
+        CHECK(pluginReports(reports).size() == 3u);
+    }
+    // USAGE OFF sends nothing: not what was held, not what a later scan meets.
+    {
+        auto g = fresh();
+        th::TestWindow app;
+        writeFolder();
+        clearReports();
+        Access::rescan(app);
+        readSwitches(app, false);
+        Access::rescan(app);
+        CHECK(pluginReports(reports).empty());
+    }
+    // DIAGNOSTICS OFF: no report of any kind is written.
+    {
+        auto g = fresh();
+        th::TestWindow app;
+        readSwitches(app, true);
+        writeFolder();
+        clearReports();
+        cascade::core::setCrashCaptureEnabled(false, false);
+        Access::rescan(app);
+        CHECK(pluginReports(reports).empty());
+    }
+    cascade::core::setCrashCaptureEnabled(false, false);
+    clearReports();
+    fs::remove_all(dir, ec);
+}
+
+// ---------------------------------------------------------------------------
 // THE REAL BINARY: arms the ledger, journals it, keeps it, clears it, and
 // does not lose a failure to a process that is ended.
 // ---------------------------------------------------------------------------
@@ -1882,6 +2048,7 @@ int main() {
     testAnUpdateCheckThatFailsIsCounted();
     testAnInstallerThatCannotBeStartedIsCounted();
     testPluginsBlockedBeforeLoadAreCounted();
+    testAPluginThatWillNotLoadIsNamedOnce();
     testTheRealApplicationCountsKeepsAndClears();
     testTheRealApplicationCountsUpdateStepsBehindBothSwitches();
     testRecoveriesAreCountedWhereTheWindowMeetsThem();

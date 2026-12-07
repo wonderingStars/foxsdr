@@ -139,7 +139,8 @@ void testEveryTokenIsLegalAndNothingElseIs() {
     // engine fixes 8: the radio-open reason "control" adds one fail token per driver word (14) = 234.
     // the RTL-SDR re-open change: four more recovered words (streamback, streamfail, usbreopen, usbreopenfail: the OUTCOME of a native radio's recovery) = 48.
     // 0.99.118: the six update steps (upd_step.<step>).
-    CHECK(all.size() == 7 + 234 + 48 + 54 + 48 + 6);
+    // 0.99.119: the word of the named plugin report (pluginload; never counted, but a word of the vocabulary) = 49.
+    CHECK(all.size() == 7 + 234 + 48 + 54 + 49 + 6);
     std::set<std::string> unique(all.begin(), all.end());
     CHECK(unique.size() == all.size());
     for (const std::string& t : all) {
@@ -1027,7 +1028,7 @@ void testRecoveredWordsAndCap() {
                                             "takeheader", "sentinelgone", "displaywatch", "devlatch", "softgl",
                                             "pluginfault", "pluginquarantine", "pluginwedge", "pluginoveruse", "threadwedge",
                                             "companioncrash", "companionstall", "companionbreak", "companiongaveup",
-                                            "streamback", "streamfail", "usbreopen", "usbreopenfail"};
+                                            "streamback", "streamfail", "usbreopen", "usbreopenfail", "pluginload"};
     CHECK(health::recoveredWords() == words);
     CHECK(health::kRecoveredCount == words.size());
     for (std::size_t i = 0; i < words.size(); ++i) {
@@ -1049,7 +1050,7 @@ void testRecoveredWordsAndCap() {
                                         "readerleak", "closeleak", "linkstranded", "streamrestart",
                                         "tunerretry", "latecall", "scanlimit", "usbstuck", "iqfilegone",
                                         "cataloguebad", "filekept", "sentinelgone", "displaywatch", "devlatch", "softgl", "pluginoveruse",
-                                        "streamback", "streamfail", "usbreopen", "usbreopenfail"};
+                                        "streamback", "streamfail", "usbreopen", "usbreopenfail", "pluginload"};
     for (std::size_t i = 0; i < words.size(); ++i) {
         CHECK(health::recoveredOncePerSession(static_cast<health::Recovered>(i)) == (once.count(words[i]) == 1));
     }
