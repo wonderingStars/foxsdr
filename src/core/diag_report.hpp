@@ -156,6 +156,10 @@ bool describeModuleContaining(std::uintptr_t addr, DiagModule& out, std::uintptr
 // call again.
 void prepareModuleAdoption();
 
+// A module of the C/C++ runtime or of Windows itself, by file name: a frame in one of these is "how the program was ended", not "what ended it". Shared by
+// the crash handler (which frame names an abort) and the exit record (which frame asked for the exit). Allocates nothing.
+bool isRuntimeModule(const char* name);
+
 // The CodeView build id of a PE ON DISK - the same value refreshModuleTable
 // reads out of the mapped image. This is what tools/archive-symbols.ps1 keys
 // the archive by, and what a test uses to prove a report could be symbolised.

@@ -12,7 +12,8 @@
 // exited: the mapping outlives the process for as long as the watcher holds it.
 //
 // WHAT IT HOLDS, and the rule that keeps it small: ENUMERATED OR NUMERIC VALUES
-// ONLY. A phase (a closed list, below), a few bits that say what else was going
+// ONLY (with one exception since 0.99.119, on Windows and outside the Block: the
+// FILE NAME of the module that asked the process to end - ExitCaller, below). A phase (a closed list, below), a few bits that say what else was going
 // on, a frame count, four clock readings and (0.99.78, Linux) how the process ended -
 // one small number, below. Never a string - so never a name,
 // a path, a frequency, a radio or an address, and a reader cannot be made to
@@ -176,6 +177,48 @@ static_assert(std::atomic_ref<std::uint64_t>::is_always_lock_free &&
                   std::atomic_ref<std::uint32_t>::is_always_lock_free,
               "the hot path must be lock-free");
 
+// WHO ASKED THE PROCESS TO END (0.99.119, Windows; core/exit_record.hpp). The Windows watcher is told the exit CODE by the system, and a code of 0 from a
+// program that was still drawing says nothing about who ended it. So the application writes down, as it ends, that an exit call of its own ran and from which
+// module: this second record, which Windows maps straight AFTER the Block (Page, below) so that the Block and everything Linux does with it stay as they are.
+// It is the one string in the page, and it is a MODULE'S FILE NAME - never a folder - which the watcher prints only after checking it is a plain file name
+// (osCrashModuleNameOk). Empty means the module could not be named.
+enum class ExitCall : std::uint32_t {
+    None = 0,
+    CExit = 1,        // the C runtime ran the application's exit hook: exit(), or a return from main
+    ExitProcess = 2,  // Windows told the executable the process is detaching, and no exit hook had run: ExitProcess
+};
+enum class ExitThread : std::uint32_t {
+    Unknown = 0,
+    Main = 1,   // the thread that armed the recording: main(), which in both windows is the window's thread
+    Other = 2,
+};
+constexpr std::size_t kExitModuleChars = 64;  // DiagModule::name
+
+//   offset  size  field
+//     0      4    call      an ExitCall; written LAST, with release, and only once
+//     4      4    thread    an ExitThread
+//     8      4    armed     1 when this process records its exit calls, so that an empty record means something
+//    12      4    reserved  zero
+//    16      8    offset    the caller's distance into the module, 0 when it could not be named
+//    24     64    module    the caller's module FILE NAME, empty when it could not be named
+struct ExitCaller {
+    std::uint32_t call;
+    std::uint32_t thread;
+    std::uint32_t armed;
+    std::uint32_t reserved;
+    std::uint64_t offset;
+    char module[kExitModuleChars];
+};
+static_assert(sizeof(ExitCaller) == 88 && offsetof(ExitCaller, offset) == 16 && offsetof(ExitCaller, module) == 24,
+              "the exit caller's layout is a contract with the watcher");
+
+// What the Windows application maps and its watcher reads.
+struct Page {
+    Block crumb;
+    ExitCaller caller;
+};
+static_assert(offsetof(Page, crumb) == 0 && offsetof(Page, caller) == 64, "the block stays first");
+
 // A steady clock the two processes share: the same clock gives the same reading
 // in every process on a machine (QueryPerformanceCounter on Windows,
 // CLOCK_MONOTONIC on Linux), which is what lets the watcher say how long ago a
@@ -215,6 +258,9 @@ struct KeptPhase {
 };
 static_assert(sizeof(KeptPhase) == 24 && offsetof(KeptPhase, sessionStarted) == 16, "the kept page is a file's layout");
 inline std::atomic<KeptPhase*> g_kept{nullptr};
+
+inline std::atomic<ExitCaller*> g_caller{nullptr};
+inline std::atomic<bool> g_exitArmed{false};
 
 // Takes a ZEROED block (the operating system hands out zeroed pages) and makes it
 // this process's breadcrumb, in phase Starting. Replaces any block attached
@@ -297,6 +343,42 @@ inline void noteExit(ExitHow how, std::uint32_t value) noexcept {
         .store((static_cast<std::uint32_t>(how) << 16) | (value & 0xFFFFu), std::memory_order_relaxed);
 }
 
+// Where the exit caller goes (the second half of Page); nullptr detaches. And "this process records its exit calls", said by installExitRecording. Either
+// may come first.
+inline void attachExitCaller(ExitCaller* c) noexcept {
+    if (c != nullptr && g_exitArmed.load(std::memory_order_acquire)) { detail::at(c->armed).store(1u, std::memory_order_relaxed); }
+    g_caller.store(c, std::memory_order_release);
+}
+inline void noteExitRecordingArmed() noexcept {
+    g_exitArmed.store(true, std::memory_order_release);
+    if (ExitCaller* c = g_caller.load(std::memory_order_acquire)) { detail::at(c->armed).store(1u, std::memory_order_relaxed); }
+}
+
+// IS THERE ANYTHING TO WRITE? Not with no page, not with Diagnostics off (off means off), not once a record is there (the first hook to see the exit is the
+// one that saw the caller), and not once the shutdown has reached its last stage: that is the ordinary quit, which ends in an exit like any other, for which the
+// watcher writes nothing and on which the hooks must cost nothing.
+inline bool exitCallerWanted() noexcept {
+    ExitCaller* c = g_caller.load(std::memory_order_acquire);
+    Block* b = g_block.load(std::memory_order_relaxed);
+    if (c == nullptr || b == nullptr) { return false; }
+    if ((detail::at(b->flags).load(std::memory_order_relaxed) & kFlagReportsOff) != 0u) { return false; }
+    if (detail::at(b->phase).load(std::memory_order_relaxed) >= static_cast<std::uint32_t>(Phase::ShutdownClosingWindow)) { return false; }
+    return detail::at(c->call).load(std::memory_order_relaxed) == static_cast<std::uint32_t>(ExitCall::None);
+}
+
+// WRITES DOWN WHO ASKED. Plain stores into a page that already exists - no allocation, no lock, no call into the C library - because one of the two callers
+// runs while the loader is taking the process apart. `module` may be nullptr or empty for "could not be named".
+inline void noteExitCaller(ExitCall call, ExitThread thread, const char* module, std::uint64_t offset) noexcept {
+    if (!exitCallerWanted()) { return; }
+    ExitCaller* c = g_caller.load(std::memory_order_acquire);
+    std::size_t i = 0;
+    for (; module != nullptr && module[i] != '\0' && i + 1 < kExitModuleChars; ++i) { c->module[i] = module[i]; }
+    c->module[i] = '\0';
+    detail::at(c->offset).store(i != 0 ? offset : 0u, std::memory_order_relaxed);
+    detail::at(c->thread).store(static_cast<std::uint32_t>(thread), std::memory_order_relaxed);
+    detail::at(c->call).store(static_cast<std::uint32_t>(call), std::memory_order_release);
+}
+
 // WHICH PART OF THE FRAME the GUI thread has just entered (core/frame_timing.hpp
 // calls this at every change of scope, with FrameScope + 1). A number from a
 // closed list, like the phase: a death or a freeze with no stack can then still
@@ -359,6 +441,12 @@ struct Snapshot {
     std::uint32_t frameScope = 0;  // core::FrameScope + 1 as written; 0 for none
     ExitHow exitHow = ExitHow::None;  // what the process wrote down about its ending
     std::uint32_t exitValue = 0;      // the status or the signal number, with exitHow
+    // The exit caller (0.99.119, Windows): filled by readExitCaller; nothing when the page has none.
+    bool exitArmed = false;           // the process was recording its exit calls
+    ExitCall exitCall = ExitCall::None;
+    ExitThread exitThread = ExitThread::Unknown;
+    std::uint64_t exitOffset = 0;
+    char exitModule[kExitModuleChars] = {};  // always terminated; NOT yet checked to be a plain file name
 };
 
 inline Snapshot read(const Block* b) noexcept {
@@ -393,6 +481,20 @@ inline Snapshot read(const Block* b) noexcept {
         s.exitValue = value;
     }
     return s;
+}
+
+// The second half of the Windows page, into a snapshot taken by read(). A value that is not one of the closed ones is "nothing".
+inline void readExitCaller(const ExitCaller* c, Snapshot& s) noexcept {
+    if (c == nullptr || !s.valid) { return; }
+    auto& m = *const_cast<ExitCaller*>(c);
+    s.exitArmed = detail::at(m.armed).load(std::memory_order_relaxed) == 1u;
+    const std::uint32_t call = detail::at(m.call).load(std::memory_order_acquire);
+    if (call != static_cast<std::uint32_t>(ExitCall::CExit) && call != static_cast<std::uint32_t>(ExitCall::ExitProcess)) { return; }
+    s.exitCall = static_cast<ExitCall>(call);
+    const std::uint32_t thread = detail::at(m.thread).load(std::memory_order_relaxed);
+    s.exitThread = thread <= static_cast<std::uint32_t>(ExitThread::Other) ? static_cast<ExitThread>(thread) : ExitThread::Unknown;
+    s.exitOffset = detail::at(m.offset).load(std::memory_order_relaxed);
+    for (std::size_t i = 0; i + 1 < kExitModuleChars && m.module[i] != '\0'; ++i) { s.exitModule[i] = m.module[i]; }
 }
 
 // A scope guard for an Activity that is raised for the length of a call.

@@ -4379,8 +4379,10 @@ that stage reached - the same fact the unclean-exit counter reads, per process.
 `src/core/breadcrumb.hpp`. 64 bytes, one cache line, natural alignment, plain
 integers accessed through `std::atomic_ref`. **Only enumerated or numeric values;
 no string of any kind**, so it cannot hold a name, a path, a frequency or an
-address - the 8 reserved bytes are asserted zero after every writer has run, and
-the layout is pinned offset by offset in `tests/test_sentinel.cpp`.
+address - the reserved bytes are asserted zero after every writer has run, and
+the layout is pinned offset by offset in `tests/test_sentinel.cpp`. (Since 0.99.119 the
+Windows application maps a second record straight after these 64 bytes, which holds
+the one string there is: see *Who ended it* below.)
 
 | Offset | Size | Field | Meaning |
 |---|---|---|---|
@@ -4394,7 +4396,8 @@ the layout is pinned offset by offset in `tests/test_sentinel.cpp`.
 | 44 | 4 | `activity` | bits: `1` a radio is being opened, `2` plugins are being (re)loaded, `4` a person is holding the frame loop (a window drag or resize, an open menu) |
 | 48 | 4 | `flags` | bits: `1` Windows said the session is ending, `2` reports are off |
 | 52 | 4 | `frameScope` | which part of the frame the GUI thread is in: `core::FrameScope` + 1, `0` before any frame |
-| 56 | 8 | reserved | zero |
+| 56 | 4 | `exitRecord` | Linux: how the process ended, as it wrote it down itself (0.99.78, *Platforms*) |
+| 60 | 4 | reserved | zero |
 
 The phases are stages the code **really has**, set at the line that begins each
 (`main()`, `AppWindow::run`): 1 *starting* (main, before the application object),
@@ -4687,6 +4690,58 @@ ended*, below): then they are that module's file name and the distance into it.
   `reliabilityReasonSurvived` should *not* treat these as survived (they end the
   process). The site's `Survived()` test looks for `(contained` and for ` - enumeration
   child, `; neither string occurs in a sentinel reason.
+
+### Who ended it: the exit record (0.99.119, Windows)
+
+Field reports of 0.99.117 and 0.99.118 read *"exit code 0 before the shutdown had
+finished; phase running"*: a program that was drawing and then gone, with no fault code
+and no report of its own. The exit code cannot say whether something inside it called
+`exit()`, called `ExitProcess()`, or whether it was ended with `TerminateProcess`. The
+engine's own source has no `exit()` on the window's path, so a prebuilt library inside a
+plugin or driver is the suspect, and the application now writes down who asked.
+
+**Two hooks** (`src/core/exit_record.cpp`), armed with the sentinel
+(`engine/process_boot.cpp`, step 13):
+
+| Ending | What sees it | The report says |
+|---|---|---|
+| `exit()` or a return from `main` in the executable | an `atexit` hook | `exit()` was called from `cascade.exe+0x...` |
+| `exit()` in a DLL that shares the C runtime (`/MD`) | the same hook: an executable's `atexit` is in `ucrtbase`'s process-wide table | `exit()` was called from `<dll>+0x...` |
+| `exit()` in a DLL with its **own** copy of the C runtime (`/MT`, **which every published plugin is**) | not the hook; a TLS callback in the executable, told the process is detaching | `ExitProcess` was called from `<dll>+0x...`, *"directly or by that module's own copy of the C runtime's exit"* |
+| `ExitProcess()` anywhere | the TLS callback | the same |
+| `TerminateProcess` (another program, Task Manager, or from inside) | nothing: Windows tells nobody | **no exit record** |
+
+The caller is the first frame of the stack that is not the C runtime's or Windows' own
+(`isRuntimeModule`, shared with the crash handler), named by `describeModuleContaining`,
+which takes neither the loader lock nor the heap lock - the TLS callback runs under the
+loader lock after every other thread has been ended, so it does no allocation, no logging
+and no file access, only stores into the page. The first record stays. For a `/MT`
+module the offset is inside that module's copy of the runtime (the file name is the
+point). A module whose name cannot be read, or is not a plain ASCII file name, is
+**an unknown module**.
+
+**Where it is kept.** `breadcrumb::ExitCaller`, 88 bytes mapped straight after the
+block (`breadcrumb::Page`; Linux maps the block alone, as before): how, which thread (the
+main thread, which draws the window, or another), the offset, the module's **file name,
+never a folder**, and a mark that this process was recording, without which an empty
+record would mean nothing.
+
+**Nothing is written** with Diagnostics off, or once the shutdown has reached *closing the
+window*: the ordinary quit ends in an exit like any other, the watcher writes nothing for
+it, and the hooks stop at a few loads there. Measured, 15 pairs of stand-in quits with the
+hooks and without: the medians differ by under a millisecond, within the spread.
+
+**In the report** it is one line, `sentinel: exit record: ...`, the **last line of the log
+section** - written only for an exit code that is not a crash code, reached before the
+shutdown had finished (the oldest log line makes room when the section is full). It is
+not part of `reason:` or of the signature: the site reads the reason as a closed sentence,
+and two endings that differ only in the module belong to one group. A log line is
+uploaded as it is, so the site shows it without a change of its own.
+
+**What it does not change, and one thing it shows.** The class, what is uploaded, the
+signature and the "Unclean exits" counts are as before. An `exit(1)` or `exit(3)` from
+inside is therefore still classed *ended from outside* and kept on the machine, although
+the record now proves it was not.
 
 ### Where in the process it ended: Windows' own crash record (0.99.66)
 
@@ -5484,7 +5539,10 @@ Diagnostics switched on mid-session). Since 0.99.78 `tests/test_sentinel.cpp` al
 Linux ending (section 14: the exit record in the page and what the reader refuses, the tagged code,
 the words, the decision for a Linux ending, the closed vocabulary's width, and the chain from the
 page to the report), `tests/test_exit_cause.cpp` the previous-session classes it gives,
-`tests/test_window_platform.cpp` and `tests/test_window_platform_app.cpp` the `window:` lines. **Not
+`tests/test_window_platform.cpp` and `tests/test_window_platform_app.cpp` the `window:` lines. Since
+0.99.119 `tests/test_win_exit_record.cpp` holds the Windows exit record against real processes and two
+DLLs (`/MD` and `/MT`): each ending in the table of *Who ended it*, a folder with a space and letters
+outside ASCII, reports off, a full log section, and the cost on a clean quit. **Not
 exercised by any test:** a real log off or
 shutdown; a real Task Manager *End task* (the exit code was measured with `taskkill /F`, not
 with it); a shutdown that wedges for the full 27 s; the Store package; Linux.

@@ -313,6 +313,37 @@ std::string sentinelExitWords(bool exitKnown, unsigned long code, bool exitRecor
     return "unknown exit code";
 }
 
+std::string sentinelExitRecordLine(const breadcrumb::Snapshot& b, bool exitKnown, unsigned long code) {
+    if (!b.valid || !b.exitArmed || !exitKnown || (b.flags & breadcrumb::kFlagReportsOff) != 0) { return std::string(); }
+    // A crash code speaks for itself (and a tagged POSIX ending has its own words); after the shutdown's last stage the hooks write nothing, so an empty record
+    // there would not mean anything.
+    breadcrumb::ExitHow how = breadcrumb::ExitHow::None;
+    std::uint32_t value = 0;
+    if (sentinelPosixExitFromCode(code, how, value) || isCrashLikeExitCode(code)) { return std::string(); }
+    if (b.phase >= breadcrumb::Phase::ShutdownClosingWindow) { return std::string(); }
+    std::string line = kSentinelExitRecordLead;
+    if (b.exitCall == breadcrumb::ExitCall::None) {
+        line += "no exit record: the process was ended by TerminateProcess (by another program, or from inside without an exit call)";
+        return line;
+    }
+    const bool cExit = b.exitCall == breadcrumb::ExitCall::CExit;
+    line += std::string("the program ended itself: ") + (cExit ? "exit()" : "ExitProcess") + " was called from ";
+    // A plain file name or nothing: whatever the page holds, no folder and no text can reach the report.
+    const std::string module = b.exitModule;
+    if (osCrashModuleNameOk(module) && module != "unknown-image") {
+        char off[24] = {};
+        std::snprintf(off, sizeof(off), "+0x%llX", static_cast<unsigned long long>(b.exitOffset));
+        line += module + off;
+    } else {
+        line += "an unknown module";
+    }
+    if (b.exitThread == breadcrumb::ExitThread::Main) { line += " on the main (window) thread"; }
+    if (b.exitThread == breadcrumb::ExitThread::Other) { line += " on another thread"; }
+    // A module with its own copy of the C runtime (every published plugin) runs nothing of the application's from exit(): it arrives as ExitProcess.
+    if (!cExit) { line += ", directly or by that module's own copy of the C runtime's exit"; }
+    return line;
+}
+
 // ---------------------------------------------------------------------------
 // The decision
 // ---------------------------------------------------------------------------
@@ -392,6 +423,7 @@ SentinelVerdict decideSentinel(const SentinelFacts& f) {
     }
 
     v.cls = c;
+    v.exitRecord = sentinelExitRecordLine(b, f.exitKnown, f.exitCode);
     // THE APPLICATION SAID IT COULD NOT CREATE ITS WINDOW (kFlagWindowFailed) and the code is the
     // one its `return 1` makes: the report says so, and the group is its own, apart from an exit
     // code 1 that nothing explains (a kill, or an ending the application did not record).
@@ -507,12 +539,18 @@ std::string renderSentinelReport(const SentinelVerdict& v, const SentinelReportI
     out += "--- process ---\n";
     if (info.uptimeSec >= 0) { out += "uptime-sec: " + std::to_string(info.uptimeSec) + "\n"; }
     out += "fault-thread-own: unknown\n";
-    out += "--- log (last " + std::to_string(info.logLines.size()) + " of " +
-           std::to_string(info.logTotalLines) + " lines) ---\n";
-    for (const std::string& line : info.logLines) {
-        out += line;
+    // The exit record is the LAST line of the log section, where the upload and the site keep their lines; the section never grows past what the report reader
+    // takes, so the oldest line makes room for it.
+    const std::size_t extra = v.exitRecord.empty() ? 0u : 1u;
+    const std::size_t room = static_cast<std::size_t>(DiagLog::kRingLines) - extra;
+    const std::size_t from = info.logLines.size() > room ? info.logLines.size() - room : 0u;
+    out += "--- log (last " + std::to_string(info.logLines.size() - from + extra) + " of " +
+           std::to_string(info.logTotalLines + extra) + " lines) ---\n";
+    for (std::size_t i = from; i < info.logLines.size(); ++i) {
+        out += info.logLines[i];
         out += "\n";
     }
+    if (extra != 0u) { out += v.exitRecord + "\n"; }
     return out;
 }
 

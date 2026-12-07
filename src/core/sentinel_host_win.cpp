@@ -77,7 +77,7 @@ struct Host {
     SentinelOptions opts;
     bool configured = false;
     HANDLE mapping = nullptr;
-    breadcrumb::Block* view = nullptr;
+    breadcrumb::Page* view = nullptr;
     HANDLE proc = nullptr;
     unsigned long pid = 0;
     bool endedLogged = false;
@@ -92,16 +92,17 @@ bool ensureBlock() {
     // Pagefile-backed, UNNAMED, zero-filled by the system: see the header's
     // "NO NAME, NO COLLISION".
     HANDLE m = ::CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
-                                    static_cast<DWORD>(sizeof(breadcrumb::Block)), nullptr);
+                                    static_cast<DWORD>(sizeof(breadcrumb::Page)), nullptr);
     if (m == nullptr) { return false; }
-    void* v = ::MapViewOfFile(m, FILE_MAP_WRITE, 0, 0, sizeof(breadcrumb::Block));
+    void* v = ::MapViewOfFile(m, FILE_MAP_WRITE, 0, 0, sizeof(breadcrumb::Page));
     if (v == nullptr) {
         ::CloseHandle(m);
         return false;
     }
     g.mapping = m;
-    g.view = static_cast<breadcrumb::Block*>(v);
-    breadcrumb::attach(g.view);
+    g.view = static_cast<breadcrumb::Page*>(v);
+    breadcrumb::attach(&g.view->crumb);
+    breadcrumb::attachExitCaller(&g.view->caller);
     return true;
 }
 
@@ -332,7 +333,7 @@ int runSentinelMain(int argc, char** argv) {
     }
     if (app == nullptr || map == nullptr || appPid == 0) { return 2; }
 
-    void* view = ::MapViewOfFile(map, FILE_MAP_READ, 0, 0, sizeof(breadcrumb::Block));
+    const auto* view = static_cast<const breadcrumb::Page*>(::MapViewOfFile(map, FILE_MAP_READ, 0, 0, sizeof(breadcrumb::Page)));
 
     // THE WAIT, and the only one this process makes: it blocks on the application's
     // process handle and uses no CPU until the application ends. It is not bounded
@@ -374,7 +375,9 @@ int runSentinelMain(int argc, char** argv) {
     // What the operating system itself says: "Nonzero if the current session is
     // shutting down" (GetSystemMetrics, SM_SHUTTINGDOWN).
     end.osSessionEnding = ::GetSystemMetrics(SM_SHUTTINGDOWN) != 0;
-    end.crumb = breadcrumb::read(static_cast<const breadcrumb::Block*>(view));
+    end.crumb = breadcrumb::read(view != nullptr ? &view->crumb : nullptr);
+    // ...and, when the process recorded it, who inside it asked for this ending (0.99.119).
+    breadcrumb::readExitCaller(view != nullptr ? &view->caller : nullptr, end.crumb);
     end.crashDir = crashDir;
     end.logDir = logDir;
     (void)finishSentinelWatch(end);

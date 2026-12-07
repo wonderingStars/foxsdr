@@ -1148,9 +1148,10 @@ void armSentinel(const BootResult& boot) {
             cascade::core::SentinelOptions so;
             so.crashDir = cascade::core::diagCrashDir();
             so.logDir = cascade::core::diagLogDir();
-            // HOW THIS PROCESS ENDS, written down for the watcher (0.99.78, core/exit_record.hpp):
-            // a Linux watcher is this process's child and cannot ask the kernel. A no-op where
-            // the watcher reads the exit code from the operating system (Windows).
+            // HOW THIS PROCESS ENDS, written down for the watcher (core/exit_record.hpp): on Linux
+            // (0.99.78) the status or signal, because a watcher that is this process's child cannot
+            // ask the kernel; on Windows (0.99.119) who inside the process called exit() or
+            // ExitProcess, because the exit code alone does not say.
             cascade::core::installExitRecording();
             cascade::core::sentinelConfigure(so);
             cascade::core::sentinelSetEnabled(wanted);
