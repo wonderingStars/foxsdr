@@ -193,6 +193,8 @@ void testPayloadContainsOnlyTheAgreedFields() {
     r.session.panels = {"map", "decoded"};
     r.session.plugins = {"ADS-B 1.0.0", "Aircraft Info 1.0.0"};
     r.session.sdrModel = sanitiseDevice("driver=uhd, product=B200, serial=EDR04ZDB2");
+    // Only after a run that did not close properly (0.99.119); set here so the inventory below holds it.
+    r.exitPhase = "shutdown-plugins";
 
     const nlohmann::json j = nlohmann::json::parse(r.toJson());
 
@@ -202,7 +204,7 @@ void testPayloadContainsOnlyTheAgreedFields() {
     const std::set<std::string> allowed = {
         "id", "v", "os", "arch", "launches", "crashes", "exits_died", "exits_killed", "exits_ended",
         "exits_unknown", "stalls", "health", "ch", "uch", "first", "fv", "sessionSec", "sdr", "radios_max",
-        "modes", "panels", "plugins"};
+        "modes", "panels", "plugins", "exit_phase"};
     std::set<std::string> actual;
     for (auto it = j.begin(); it != j.end(); ++it) { actual.insert(it.key()); }
     CHECK(actual == allowed);
@@ -282,6 +284,7 @@ const std::map<std::string, std::string>& usageFieldLabels() {
         {"exits_killed", "Unclean exits: killed"},
         {"exits_ended", "Unclean exits: ended by the system"},
         {"exits_unknown", "Unclean exits: unknown"},
+        {"exit_phase", "How far it had got"},
         {"stalls", "Display stalls"},
         {"health", "Failure counts"},
         {"sessionSec", "Session length"},
@@ -324,6 +327,7 @@ void testPrivacyDocumentsEveryUsagePayloadField() {
     TelemetryReport r;
     r.installId = newInstallId();
     r.appVersion = "0.48.0";
+    r.exitPhase = "shutdown-plugins";   // a conditional field is still a field the document must name
     const nlohmann::json j = nlohmann::json::parse(r.toJson());
 
     std::set<std::string> payloadKeys;

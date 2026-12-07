@@ -1021,6 +1021,7 @@ int main(int argc, char** argv) {
         const std::vector<std::string> all = triggers(queued(r.rep.dir()));
         CHECK(all.size() == 7);
         CHECK(std::count(all.begin(), all.end(), std::string("at-quit")) == 1);
+        keep(queued(r.rep.dir()));                          // the Worker's own validator reads it, with the rest
         // A second launch sends none; Usage reporting off (no install id) sends none.
         Rig r2("atquit2");
         Reporter::Options o2 = r2.options();
