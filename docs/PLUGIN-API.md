@@ -155,8 +155,8 @@ messages; branch on `CASCADE_HOST_HAS` and `apiLevel`, never on the version text
 ## Threads
 
 Every level-1 function may be called from **any thread** - your own worker, the
-GUI thread (inside `poll_rows`, `poll_tracks`, `poll_state`), or the real-time
-DSP thread inside `process()` - with **one exception**: `settings_get` and
+GUI thread (inside `poll_rows`, `poll_tracks`, `poll_state`), or a real-time
+thread inside `process()` - with **one exception**: `settings_get` and
 `settings_set` refuse the real-time thread with `CASCADE_API_WRONG_THREAD`,
 because they copy up to 4 KB and may allocate.
 
@@ -198,7 +198,17 @@ capability's `create` of the same rebuild, and may be repeated with the same poi
 unmaps your module while any of them is alive: it has the interface thread destroy them all, and
 unmaps only after that thread says it has - or, if the interface is not running frames, not at all.
 A host with no interface creates and destroys them from its control thread and never polls them.
-Decoders are unchanged: `create`/`destroy` on the control thread, `process` on the real-time thread.
+Decoders: `create`/`destroy` on the control thread, `process` on a real-time thread.
+
+**Which real-time thread (host 0.99.119).** A plugin's I/Q decoder, with the picture decoder and
+speaker output that ride on that I/Q input, has a real-time thread of its own, one per plugin and per
+radio. It calls `process`, `retune`, `poll_text`, `active` and `pull` there; `poll_image` and `press`
+come from the thread that shows the picture, never while the other is inside your plugin. So the rule
+is the one it always was: one call at a time into an instance. The host queues a short stretch of the
+stream for that thread (about 200 ms; more at narrow rates). A decoder that cannot keep up is not
+handed the blocks that do not fit, and when the radio is retuned the blocks still queued are discarded
+before `retune`. The rules of the real-time thread hold on it. A plugin that also takes audio, or
+transmits, keeps all of these calls on the DSP thread, as before.
 
 **After unload.** A call made through a table the host has shut down - the
 plugin was stopped, its module is being unloaded, the application is exiting -
@@ -852,7 +862,9 @@ The host does not trust a plugin's code to be right, and a plugin that is wrong 
   RE-ENABLE key. Nothing of yours is called again until they press it. (On Linux and macOS a fault in your code is a signal, which cannot be
   resumed from: the call is made unguarded there and a fault ends the process - the crash-loop rule below is what limits the damage.)
 - **`process()`, the audio-out and transmit-audio `pull()`/`active()` and `retune()` are NOT guarded.** They run once per block on the signal
-  path; a fault there ends the process with a report that names your plugin.
+  path; a fault there ends the process with a report that names your plugin. (On an I/Q decoder's own thread, since 0.99.119, a C++
+  exception from them switches the plugin off instead; and a `process()` that does not come back within a few seconds of the decoder being
+  stopped switches it off, its thread left behind.)
 - **A call that takes too long is named.** Each guarded call has a budget (the table is `kEntries` in `src/core/plugin_fault.hpp`, with the
   argument for each: thirty seconds for `create` and `destroy`, ten for `attach` and `poll_image`, five for the other polls, twenty for a
   tile or a lookup, sixty for the load).

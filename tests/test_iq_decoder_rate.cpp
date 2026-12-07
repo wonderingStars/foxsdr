@@ -715,6 +715,8 @@ void cost() {
 }  // namespace
 
 int main() {
+    // This file's checks are made the moment processIq()/retune() return: the decoders' own threads are waited for there (0.99.119).
+    cascade::core::PluginRunner::setIqSettleForTest(true);
     filterFigures();
     widebandSignal();
     fasterRadioFeedsTheDecoder();

@@ -29,6 +29,12 @@
 // and by taking the same lock in rebuild() that the DSP thread takes, so a
 // rescan cannot destroy a handle that process() is inside.
 //
+// SINCE 0.99.119 AN I/Q DECODER HAS A THREAD OF ITS OWN (core/iq_decode_worker.hpp).
+// processIq() queues the block and returns; that thread makes every real-time call
+// into the plugin's I/Q handles, and the GUI's poll_image/press take that thread's
+// lock. It is joined before a handle is destroyed. A plugin that also takes audio or
+// transmits is not moved: its handles stay on the DSP thread as above.
+//
 // The lock on the audio path is deliberate and is the honest trade. A
 // lock-free handoff would be nicer, but rebuild() happens on a user action
 // (a rescan, an install) perhaps once a minute, holds the lock only to swap a
@@ -57,6 +63,7 @@
 #include <vector>
 
 #include "core/host_image.hpp"
+#include "core/iq_decode_worker.hpp"
 #include "core/iq_rate_feed.hpp"
 #include "core/plugin_abi.h"
 #include "core/plugin_fault.hpp"
@@ -278,8 +285,12 @@ public:
     // the VFO's narrow channel would throw away the band it needs (ADS-B alone
     // wants 2 MHz of it).
     //
+    // EACH PLUGIN'S I/Q DECODERS RUN ON A THREAD OF ITS OWN (0.99.119, core/iq_decode_worker.hpp): what this call does for them is copy the
+    // block into their queues. A queue that is full costs that plugin the block, counted in shedFrames like the ones below. Still called
+    // here, inline: the decoders of a plugin that also takes audio, or whose transmit audio rides on an I/Q decoder.
+    //
     // WHEN THE DSP THREAD IS BEHIND (0.99.118; field groups 5A76C1 and 25B7DE: `plugin-iq` was the largest phase in 59 of 90 ringdrop reports,
-    // with 32 plugins fitted). The decoders run HERE, one after another, so a pile of awake decoders is a block that takes longer than the radio's
+    // with 32 plugins fitted). The INLINE decoders run HERE, one after another, so a pile of awake decoders is a block that takes longer than the radio's
     // samples take to arrive, the ring overflows and the radio's samples are lost for EVERYTHING - the spectrum, the sound, every other decoder.
     // `backlogFrames` is what the radio's ring holds unread and `ringFrames` its capacity (the pipeline passes both; 0 = not known, never behind).
     // At or past kShedBacklogPercent of the ring the decoders may spend only kShedSharePercent of the block's own duration, in rotation (the
@@ -292,6 +303,15 @@ public:
     static constexpr std::int64_t kShedSharePercent = 25;
     // TESTS ONLY: switches the behaviour above off, so a test can show the fault it ends.
     static void setShedEnabledForTest(bool on);
+    // TESTS ONLY. Off: every I/Q decoder is called inline, as before 0.99.119 (for plugins started from then on).
+    static void setIqWorkersEnabledForTest(bool on);
+    // TESTS ONLY. On: processIq() and retune() return only when the decoders' threads have caught up and their text is in.
+    static void setIqSettleForTest(bool on);
+    // TESTS ONLY. Waits for the decoders' threads to have taken everything queued. false: one did not in `timeoutMs`.
+    bool settleIqWorkersForTest(int timeoutMs);
+    // How long stopping waits for the decoders' threads before it leaves one behind (kIqStopWaitMs; tests shorten it).
+    static constexpr unsigned kIqStopWaitMs = 3000;
+    static void setIqStopWaitMsForTest(unsigned ms);
 
     // THE DSP THREAD'S TIME PER I/Q DECODER (the `dsp minute` log line): up to `max` plugins that took the most time in process() since the last call,
     // as "<id>:<ms>" joined by commas, largest first; empty when none took a millisecond or the runner's lock was busy (never waits for it). The
@@ -301,16 +321,16 @@ public:
     // The receiver moved; effective from the next process call. Cheap and safe to
     // call when nothing has changed.
     //
-    // NEVER WAITS FOR THE RUNNER'S LOCK. The DSP thread holds it across every I/Q
-    // decoder's process(), and with thirty decoders on a machine that cannot keep up
-    // it is inside nearly all of the time; std::mutex is not fair, so a caller that
+    // NEVER WAITS FOR THE RUNNER'S LOCK. The DSP thread holds it across every decoder
+    // call it makes itself (before 0.99.119 every I/Q decoder's process(): with thirty
+    // of them on a machine that cannot keep up it was inside nearly all of the time); std::mutex is not fair, so a caller that
     // waited could lose the race for seconds (the GUI thread did, in
     // Pipeline::resetRds, on the very next line of AppWindow::applyRetuneNow). So:
     // retune() TRIES the lock. Got it: apply now, exactly as before. Did not: leave
     // the centre in pendingCentreHz_ (the newest call overwrites the older, so the
     // last tune wins) and return; the DSP thread applies it under the lock at the top
-    // of its next processIq() - which is where the ABI says retune() is called from
-    // (the DSP thread, serialised with process(), plugin_abi.h) - and
+    // of its next processIq() - from there the new centre reaches each decoder on the
+    // thread that calls its process() (plugin_abi.h: serialised with it) - and
     // startPlugin() applies it before it creates, so no instance is ever created
     // against a centre older than the last tune.
     //
@@ -636,6 +656,10 @@ private:
         std::uint64_t lastNs = 0;   // what its latest process() call cost: the credit it needs to run again while shedding
         std::uint64_t shedFrames = 0;
         std::uint64_t shedReported = 0;
+        // The plugin's own thread and this handle's queue on it (core/iq_decode_worker.hpp); both null for a decoder called inline.
+        // Held by pointer: instances move between vectors while the thread runs.
+        std::shared_ptr<DecodeLane> lane;
+        std::shared_ptr<DecodeWorker> worker;
     };
 
     // An image decoder takes EITHER stream (SSTV wants demodulated audio, LRPT
@@ -665,6 +689,8 @@ private:
         // instance and not of the call that reported it, so an image decoder
         // whose poll_text gives up stops being asked for pictures too.
         bool failed = false;
+        std::shared_ptr<DecodeLane> lane;      // as IqInstance (I/Q-input only)
+        std::shared_ptr<DecodeWorker> worker;
     };
 
     // ONE PLUGIN'S CLAIM ON THE SPEAKERS, riding on a decoder instance.
@@ -707,6 +733,9 @@ private:
         std::vector<float> inL, inR;
         std::vector<float> fifoL, fifoR;
         std::size_t fifoHead = 0;
+        // Set when the borrowed handle is served by the plugin's own thread: active() and pull() are made there, and what they gave is
+        // read from this lane.
+        std::shared_ptr<DecodeLane> lane;
     };
 
     // ONE PLUGIN'S TRANSMIT CLAIM, riding on a decoder instance exactly as an
@@ -819,6 +848,19 @@ private:
     void removePluginLocked(const std::string& key, std::unique_lock<stall::TaggedMutex>& lock);
     void pollLocked();
     void pollIqLocked();
+    // processIq's body (the whole of it, but for the tests' wait).
+    void processIqNow(const float* interleaved, std::size_t frames, std::size_t backlogFrames, std::size_t ringFrames);
+    // Lock held. Gives the stage's I/Q-fed instances their thread and queues, plugin by plugin (publishLocked).
+    void startWorkersLocked(Stage& s);
+    // Lock held. What the decoders' threads have to say: their text, and the ones that have failed.
+    void collectWorkersLocked();
+    // NO LOCK HELD. Ends the threads of instances that are about to be destroyed, waiting kIqStopWaitMs for all of them together.
+    // Returns the ones that did not end: their handles must not be destroyed.
+    static std::vector<const DecodeWorker*> stopWorkers(const std::vector<IqInstance>& iq, const std::vector<ImageInstance>& image);
+    // One image instance's poll_image(), the guarded copy and release_image(), into `out`; `width`/`height` follow a picture taken.
+    // false: the decoder has failed for good. The caller keeps the handle's other calls out (the lock, or the worker held).
+    static bool takePicture(fault::Slot* slot, const CascadeImageDecoderApi* api, void* handle, HostImage& out, std::uint32_t& width,
+                            std::uint32_t& height);
     // Lock held, DSP thread. Hands each conversion's finished samples to the live instances that read it; `block` marks this call, so a
     // conversion that several instances share is drained once. No more than `budget` converted samples per conversion per call.
     // `gate` is the block's shedding gate (processIq) or null when the ring is not backlogged.

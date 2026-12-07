@@ -54,6 +54,7 @@ const Row kRows[] = {
     {"src/core/patch_audio.cpp", 5, 0, 1, 1, "kThreadDiskJob",
      "the other two spawns: the orphaned file's close (a one-line detached helper) and the MP3 destination's writer loop (Mp3Dest::work) - NOT COVERED by this batch (a known gap) And (0.99.119) a patch sound device's one-shot open and close, each detached and ending with its one driver call, which nothing waits for - NOT COVERED"},
     {"src/core/patch_radio.cpp", 1, 0, 1, 1, "kThreadPatchSource", ""},
+    {"src/core/iq_decode_worker.cpp", 1, 0, 1, 1, "kThreadDecoder", ""},
     {"src/core/pipeline.cpp", 4, 0, 2, 4, "kThreadDsp,kThreadSource", ""},
     {"src/core/power_log.hpp", 1, 0, 0, 0, "",
      "the power logger's one writer worker (the only thread that does file I/O or the Influx / webhook sends, each send bounded by its own timeout, stop() joins it): the pass thread only queues - NOT COVERED by this batch (feat/signal-blocks-2; the engine does not start it yet)"},
