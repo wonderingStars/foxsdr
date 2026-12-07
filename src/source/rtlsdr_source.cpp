@@ -309,29 +309,61 @@ std::unique_lock<std::timed_mutex> readbackLock(RtlSdrSource::Link& link) {
     return lk;
 }
 
+// Samples have come off the stream in the last three seconds and the reader is running.
+bool samplesArriving(const RtlSdrSource::Link& link) {
+    const std::int64_t lastNs = link.lastSamplesNs.load(std::memory_order_relaxed);
+    return lastNs != 0 && steadyNowNs() - lastNs < 3'000'000'000LL && link.readerRun.load(std::memory_order_relaxed);
+}
+
+// THE FIRST REFUSAL OF AN OPEN writes ONE log line saying whether bulk reads were in flight and whether samples were still arriving, so the next report can tell
+// "control fails with the stream running" from "control fails with it stopped" (the rate writes that fail are made with the reads already stopped). `transport` is the
+// transport's own words, Windows error included; the line is short so a log line's width does not cut them off. False when this open has written it already.
+// Callers hold the device lock.
+bool writeFirstRefusalLine(RtlSdrSource::Link& link, const std::string& transport) {
+    if (link.firstRefusalLogged.exchange(true, std::memory_order_relaxed)) { return false; }
+    const bool inFlight = link.transport && link.transport->streaming();
+    core::diagWarnf("source: RTL-SDR first refused control write of this open - bulk reads in flight: %s; samples arriving: %s; %s",
+                    link.stoppedForChange ? "no (stopped)" : (inFlight ? "yes" : "no"), samplesArriving(link) ? "yes" : "no", transport.c_str());
+    return true;
+}
+
+// The same refusal as the chip object saw it (Rtl2832u::setRefusalReport), with a second line saying which request it was and what a read and a second try did.
+// Numbers and closed-list words only. Written even when the second try got through and the person's change succeeded.
+void reportFirstRefusal(RtlSdrSource::Link& link, const Rtl2832u::RefusedWrite& r) {
+    if (!writeFirstRefusalLine(link, r.said)) { return; }
+    char request[48];
+    if (r.block == RtlBlock::Demod) {
+        std::snprintf(request, sizeof(request), "demod page %u reg 0x%02X", static_cast<unsigned>(r.page), static_cast<unsigned>(r.addr));
+    } else if (r.block == RtlBlock::I2c) {
+        std::snprintf(request, sizeof(request), "I2C address 0x%02X", static_cast<unsigned>(r.addr));
+    } else {
+        std::snprintf(request, sizeof(request), "%s block reg 0x%04X", r.block == RtlBlock::Usb ? "usb" : (r.block == RtlBlock::Sys ? "system" : "other"),
+                      static_cast<unsigned>(r.addr));
+    }
+    // WHETHER THE PIPE RESET AT THE LAST STREAM START WENT OUT (the WinUSB transport's own account of that start; usbfs and a start never made say nothing).
+    const std::string account = link.transport ? link.transport->streamAccount() : std::string();
+    const char* reset = account.find("pipe reset: ok") != std::string::npos ? "ok" : (account.find("pipe reset: refused") != std::string::npos ? "refused" : "unknown");
+    core::diagLogf("source: RTL-SDR refusal detail - %s; took %lld ms; since previous %lld ms; read after: %s; second try: %s; stream-start pipe reset: %s",
+                   request, r.tookMs, r.sincePreviousMs, r.readAfter < 0 ? "not sent" : (r.readAfter != 0 ? "ok" : "failed"),
+                   r.secondTry < 0 ? "not made" : (r.secondTry != 0 ? "accepted" : "refused"), reset);
+}
+
 // WHAT THE PERSON IS TOLD when an operation ended because the dongle's USB transfer did not answer (E43), added to the refusal's own words.
 //
 // LANE C, 0.99.118 (a NESDR SMArt v5 whose every control write was refused with Windows error 31 while the stream delivered perfectly; 1,337 refusals from 26
 // installs): the words are said for a write that TIMED OUT, as before, and now also when the write was refused at once two operations in a row while samples are
 // still flowing - the radio is answering on the stream and not on control, which is "did not answer over USB" to the person. One refused write alone says what it said
-// before. `streamWas` is 1 when the caller stopped the stream for this change itself (the rate), else -1 and the transport is asked.
-// The first refusal of an open also writes ONE log line saying whether bulk reads were in flight and whether samples were still arriving, so the next report can tell
-// "control fails with the stream running" from "control fails with it stopped" (the rate writes that fail are made with the reads already stopped).
+// before. A refused operation in which no write was refused (a read that failed) still writes the first-refusal line from here.
 // Callers hold the device lock (the chip object is read).
-std::string notAnsweringWords(RtlSdrSource::Link& link, int streamWas = -1) {
+std::string notAnsweringWords(RtlSdrSource::Link& link) {
     if (!link.rtl) { return std::string(); }
-    const std::int64_t lastNs = link.lastSamplesNs.load(std::memory_order_relaxed);
-    const bool delivering = lastNs != 0 && steadyNowNs() - lastNs < 3'000'000'000LL && link.readerRun.load(std::memory_order_relaxed);
-    if (!link.firstRefusalLogged.exchange(true, std::memory_order_relaxed)) {
-        const bool inFlight = streamWas < 0 && link.transport && link.transport->streaming();
-        // (The transport's own words are the part in the last brackets, "a control transfer failed (Windows error 31)": the line is short so a log line's width does not cut them off.)
+    if (!link.firstRefusalLogged.load(std::memory_order_relaxed)) {
+        // (The transport's own words are the part in the last brackets, "a control transfer failed (Windows error 31)".)
         const std::string& said = link.rtl->lastError();
         const std::size_t open = said.rfind(" (");
-        const std::string transport = open != std::string::npos && said.back() == ')' ? said.substr(open + 2, said.size() - open - 3) : said;
-        core::diagWarnf("source: RTL-SDR first refused control write of this open - bulk reads in flight: %s; samples arriving: %s; %s",
-                        streamWas == 1 ? "no (stopped for this change)" : (inFlight ? "yes" : "no"), delivering ? "yes" : "no", transport.c_str());
+        writeFirstRefusalLine(link, open != std::string::npos && said.back() == ')' ? said.substr(open + 2, said.size() - open - 3) : said);
     }
-    if (link.rtl->operationTimedOut() || (delivering && link.rtl->refusedOperationsInARow() >= 2)) {
+    if (link.rtl->operationTimedOut() || (samplesArriving(link) && link.rtl->refusedOperationsInARow() >= 2)) {
         return " - the radio did not answer over USB (if this stays, unplug it and plug it in again)";
     }
     return std::string();
@@ -732,9 +764,13 @@ Reopen reopenDevice(RtlSdrSource::Link& link, std::string& why, bool& biasWithhe
         bool present = false;
         std::string err;
         beat(link);
+        const std::int64_t handleAtNs = steadyNowNs();
         fresh = link.reopen(err, present);
         beat(link);
-        if (fresh) { break; }
+        if (fresh) {
+            link.handleOpenMs.store(static_cast<int>((steadyNowNs() - handleAtNs) / 1000000), std::memory_order_relaxed);
+            break;
+        }
         everPresent = everPresent || present;
         ambiguous = (err == kRadioAmbiguousError);
         // "IN USE" IS NOT AN INSTANT FAULT (decision S9): the other holder may be gone a moment later, or our own device may reappear under another candidate. The
@@ -1500,7 +1536,9 @@ bool RtlSdrSource::openOver(const std::string& args, const RtlBusView& bus) {
     }
 
     std::string error;
+    const std::int64_t handleAtNs = steadyNowNs();
     std::unique_ptr<usb::UsbDevice> transport = usb::openWinUsb(pick->path, error);
+    link_->handleOpenMs.store(static_cast<int>((steadyNowNs() - handleAtNs) / 1000000), std::memory_order_relaxed);
     if (!transport) {
         setError(error.empty() ? std::string("the radio would not open") : error);
         return false;
@@ -1593,6 +1631,16 @@ namespace {
 bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, BringUp& out, const bool* teeForced) {
     Rtl2832u& rtl = *link.rtl;
     auto setError = [&out](std::string msg) { out.error = std::move(msg); };
+    // THE MILLISECONDS OF EACH STEP, for the one line at the end: on the computers where a streaming dongle later refuses writes, the open is about half a
+    // second longer, and nothing said which step.
+    const int handleMs = link.handleOpenMs.exchange(-1, std::memory_order_relaxed);
+    auto mark = std::chrono::steady_clock::now();
+    const auto lap = [&mark] {
+        const auto now = std::chrono::steady_clock::now();
+        const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - mark).count();
+        mark = now;
+        return ms;
+    };
 
     // A write that costs nothing and proves the device is answering before
     // the long initialisation sequence starts. A dongle unplugged since
@@ -1602,10 +1650,12 @@ bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, 
         setError("the radio did not answer its first register write");
         return false;
     }
+    const long long writeMs = lap();
     if (!rtl.initBaseband()) {
         setError("the demodulator would not initialise: " + rtl.lastError());
         return false;
     }
+    const long long baseMs = lap();
 
     // WHO MADE IT. The only thing that distinguishes an RTL-SDR Blog V4 from
     // any other R828D dongle is its USB manufacturer and product strings, and
@@ -1614,6 +1664,7 @@ bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, 
     const std::string manufacturer = rtl.manufacturer();
     const std::string product = rtl.product();
     const bool blogV4 = (manufacturer == "RTLSDRBlog" && product == "Blog V4");
+    const long long stringsMs = lap();
 
     if (!rtl.setI2cRepeater(true)) {
         setError("the demodulator's I2C repeater would not switch on");
@@ -1648,6 +1699,8 @@ bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, 
     // share the demodulator's too (tuner_e4000.hpp: an assumption).
     cfg.xtalHz =
         (r82xx && chip == TunerR82xx::Chip::R828D && !blogV4) ? kR828dXtalHz : rtl.correctedXtalHz();
+    const long long probeMs = lap();
+    rtl.clearError();   // the addresses that did not answer are not part of anything that fails later
     const char* chipWord = r82xx ? TunerR82xx::chipName(chip) : "E4000";
     // THE IDENTITY, IN THE LOG, because it is the one thing a field report of
     // "the tuner will not lock" cannot be diagnosed without. A Blog V4 is
@@ -1662,7 +1715,6 @@ bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, 
     if (r82xx) {
         link.tuner = std::make_unique<TunerR82xx>(rtl, cfg);
     } else {
-        rtl.clearError();   // the two addresses that did not answer are not part of anything that fails later
         core::diagLogf("source: the E4000 is driven by FoxSDR's own support, which has not been tried on a real dongle; no automatic gain, nothing between 975 and 1300 MHz");
         link.tuner = std::make_unique<TunerE4000>(rtl, cfg.xtalHz);
     }
@@ -1695,6 +1747,7 @@ bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, 
         return false;
     }
     rtl.setI2cRepeater(false);
+    const long long tunerMs = lap();
 
     // THE BIAS TEE, off unless this dongle is wired to force it on. Byte 7
     // bit 1 of the configuration EEPROM clear means the manufacturer tied the
@@ -1713,8 +1766,9 @@ bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, 
     // a dongle with no EEPROM never gets one back.
     std::uint8_t eeprom[8] = {0};
     bool forceBiasTee = false;
-    const bool eepromValid =
-        rtl.readEeprom(eeprom, 0, sizeof(eeprom)) && eeprom[0] == 0x28 && eeprom[1] == 0x32;
+    const bool eepromRead = rtl.readEeprom(eeprom, 0, sizeof(eeprom));
+    const bool eepromValid = eepromRead && eeprom[0] == 0x28 && eeprom[1] == 0x32;
+    const long long eepromMs = lap();
     if (eepromValid) { forceBiasTee = (eeprom[7] & 0x02) == 0; }
     out.eepromValid = eepromValid;
     out.biasForced = forceBiasTee;
@@ -1724,6 +1778,7 @@ bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, 
     const bool tee = (forceBiasTee && teeForced != nullptr) ? *teeForced : forceBiasTee;
     const bool wrote = rtl.setBiasTee(tee);
     link.biasTee.store(wrote ? tee : false, std::memory_order_relaxed);
+    const long long biasMs = lap();
 
     // A rate, a gain and a frequency, so the panel is not looking at a dead
     // device the moment it opens.
@@ -1733,16 +1788,27 @@ bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, 
         return false;
     }
     out.rateHz = actual;
+    const long long rateMs = lap();
     rtl.setI2cRepeater(true);
-    tuner.setBandwidthHz(ifBandwidthForRate(ifBandwidthHz, actual));
-    tuner.setAggregateGainTenthDb(kDefaultGainTenthDb);
+    const bool widthOk = tuner.setBandwidthHz(ifBandwidthForRate(ifBandwidthHz, actual));
+    const bool gainOk = tuner.setAggregateGainTenthDb(kDefaultGainTenthDb);
     rtl.setI2cRepeater(false);
-    rtl.setIfFreqHz(tuner.ifFreqHz());
+    const bool ifOk = rtl.setIfFreqHz(tuner.ifFreqHz());
+    const long long filterMs = lap();
 
     if (!retuneChip(link, kDefaultFreqHz, directChoice)) {
         setError("the tuner would not accept its default frequency");
         return false;
     }
+    const long long tuneMs = lap();
+    // ONE LINE PER OPEN: each step's milliseconds, and y or n for each step whose failure the bring-up lets pass. "handle=-": no handle was opened here.
+    const auto yn = [](bool ok) { return ok ? "y" : "n"; };
+    core::diagLogf("source: RTL-SDR open ms: handle=%s write=%lld base=%lld strings=%lld/%s probe=%lld tuner=%lld eeprom=%lld/%s bias=%lld/%s rate=%lld "
+                   "bw,gain,if=%lld/%s,%s,%s tune=%lld",
+                   handleMs < 0 ? "-" : std::to_string(handleMs).c_str(), writeMs, baseMs, stringsMs, yn(!manufacturer.empty() && !product.empty()), probeMs,
+                   tunerMs, eepromMs, yn(eepromRead), biasMs, yn(wrote), rateMs, filterMs, yn(widthOk), yn(gainOk), yn(ifOk), tuneMs);
+    // FROM HERE a refused write is news (the probes above are refused on purpose).
+    rtl.setRefusalReport([&link](const Rtl2832u::RefusedWrite& r) { reportFirstRefusal(link, r); });
     return true;
 }
 }  // namespace
@@ -1782,6 +1848,8 @@ void RtlSdrSource::teardownLocked() noexcept {
         return;
     }
     stopStreamLocked();
+    // Powering down a radio that may already be gone: its refusals are not news (the first-refusal line is for a radio in use).
+    if (link_->rtl) { link_->rtl->setRefusalReport({}); }
     // The count the per-retune warning no longer prints. Emitted here so that
     // "it would not lock" and "it would not lock 47 times" are distinguishable
     // in a log, which is the whole point of counting instead of repeating.
@@ -2036,13 +2104,15 @@ bool RtlSdrSource::setSampleRateHz(double hz) {
 
     ChipState st = makeChipState(sampleRateHz_.load(std::memory_order_relaxed), centerFrequencyHz_.load(std::memory_order_relaxed),
                                  ifBandwidthHz_.load(std::memory_order_relaxed), directChoice_.load(std::memory_order_relaxed));
+    link_->stoppedForChange = wasStreaming;
     bool ok = chipRate(*link_, best, st);
     if (ok) {
         sampleRateHz_.store(st.rateHz, std::memory_order_relaxed);
         rememberWanted(*link_, [&st](Link::Wanted& w) { w.rateHz = st.rateHz; });
     } else {
-        setError(rre::noteControlRefusedText(this, "rtlsdr", rre::Control::Rate, "the radio refused that sample rate: " + link_->rtl->lastError()) + notAnsweringWords(*link_, wasStreaming ? 1 : -1));
+        setError(rre::noteControlRefusedText(this, "rtlsdr", rre::Control::Rate, "the radio refused that sample rate: " + link_->rtl->lastError()) + notAnsweringWords(*link_));
     }
+    link_->stoppedForChange = false;
     // THE RESTART IS ITS OWN OPERATION (review of 0.99.118, drivers finding 2). A transfer in the rate change that timed out makes the chip object refuse every
     // later transfer of THIS operation without reaching USB, resetBuffer() included; a bus that answers again a moment later would then be condemned below
     // for a restart that was never tried. The words of the rate change's own refusal are already taken above; the restart gets one try of its own.
@@ -2430,6 +2500,11 @@ bool RtlSdrSource::setGainDb(const std::string& name, double db) {
     }
     if (!ok) { setError(rre::noteControlRefusedText(this, "rtlsdr", rre::Control::Gain, "the tuner refused that gain: " + link_->tuner->lastError()) + notAnsweringWords(*link_)); }
     return ok;
+}
+
+int RtlSdrSource::demodRecoveredForTest() const {
+    std::unique_lock<std::timed_mutex> lk = readbackLock(*link_);
+    return lk.owns_lock() && link_->rtl ? link_->rtl->demodRecovered() : -1;
 }
 
 double RtlSdrSource::gainDb(const std::string& name) const {

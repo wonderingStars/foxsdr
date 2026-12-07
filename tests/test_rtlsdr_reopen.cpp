@@ -1654,6 +1654,9 @@ int main() {
             while (Clock::now() < until) { std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
             released->store(true);
         };
+        // From an empty ring: it holds 256 lines, so over a whole run an older matching line falls out whenever anything new is written, and the count
+        // went DOWN (seen when each open gained a line).
+        cascade::core::DiagLog::instance().resetForTest();
         const int failedBefore = logCount("failed while reading samples");
         Opened o;
         auto f0 = goodFake();

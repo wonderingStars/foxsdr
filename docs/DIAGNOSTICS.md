@@ -3926,6 +3926,14 @@ One plain sentence each. None carries a device name, a serial number or an addre
 
 The audio buffer's first step (to 240 ms) is still logged as `audio: buffer raised to ...` but, from 0.99.118, it is counted for the usage token only; the issue report `audiolead` is filed from the 480 ms step on, or when the same minute also lost samples from the radio.
 
+### Log lines added for 0.99.119: an RTL-SDR that refuses control writes
+
+Numbers and fixed words only. Since 0.99.119 a demodulator register write that is refused at once is followed by a demodulator read and sent once more; a write that timed out is not.
+
+- `source: RTL-SDR open ms: handle=N write=N base=N strings=N/y probe=N tuner=N eeprom=N/y bias=N/y rate=N bw,gain,if=N/y,y,y tune=N` - once per open (and re-open): the milliseconds of each bring-up step, and `y` or `n` for each step whose failure the open lets pass. `handle=-` when no USB handle was opened for it.
+- `source: RTL-SDR refusal detail - <request>; took N ms; since previous N ms; read after: ok|failed|not sent; second try: accepted|refused|not made; stream-start pipe reset: ok|refused|unknown` - follows the `first refused control write` line. `<request>` is `demod page P reg 0xRR`, `I2C address 0xAA` or `<block> block reg 0xRRRR`. Both lines are now written even when the second try succeeded, and `bulk reads in flight` reads `no (stopped)` for a rate change.
+- `source: RTL-SDR demodulator write refused, accepted after a read (N so far)` - once per open, at the first write the second try got through; it raises the recovery `tunerretry`.
+
 ## A worker that stops answers for itself: the per-thread watchdog
 
 The hang watchdog watched one thread, the window's frame loop. Every other thread this product runs - the DSP thread, the source

@@ -351,6 +351,10 @@ public:
         return static_cast<int>(len);
     }
 
+    // What the WinUSB transport says it did around the last stream start ("pipe reset: ok"); empty, as usbfs says nothing.
+    std::string streamAccountText;
+    std::string streamAccount() override { return streamAccountText; }
+
     bool beginBulkStream(std::uint8_t endpoint, std::size_t bufferBytes,
                          std::size_t bufferCount) override {
         // The real transport's own rule, enforced here too: a test that

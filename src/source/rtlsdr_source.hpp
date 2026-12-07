@@ -320,6 +320,8 @@ public:
     bool invalidateTransportForTest();
     // Tests only: true while a re-open is taking settings (the radio is closed or being brought up and the setters hand their changes to it).
     bool reopeningForTest() const { return link_->reopening.load(std::memory_order_acquire); }
+    // Tests only: demodulator writes the chip refused and accepted on the second try since this handle was opened; -1 when the radio cannot be asked.
+    int demodRecoveredForTest() const;
     // How many re-opens this open has done (tests, the bench tool).
     int reopenCount() const { return link_->reopensThisOpen.load(std::memory_order_relaxed); }
 
@@ -355,6 +357,8 @@ public:
         // write (lane C, 0.99.118: control writes refused at once while the stream delivers; see notAnsweringWords).
         std::atomic<std::int64_t> lastSamplesNs{0};
         std::atomic<bool> firstRefusalLogged{false};
+        bool stoppedForChange = false;          // (under `mutex`) a rate change has stopped the stream for itself: what the first-refusal line says about bulk reads
+        std::atomic<int> handleOpenMs{-1};      // how long opening the handle took, taken by the next bring-up's line; -1 when no handle was opened
         // THE DIAGNOSTIC CLOCKS of the "stream stopped" line (2026-11-25): the control-transfer trace (Rtl2832u::setTrace) and when this handle was opened
         // (steady-clock nanoseconds, 0 = not yet). Timestamps only; written with relaxed atomics, never under the device lock.
         Rtl2832u::ControlTrace controlTrace;
