@@ -1018,6 +1018,7 @@ report the same fault writes (`blamed-plugin`, `thread`), never in the issue rep
 header; its log lines are the same few lines every other report ends with.
 
 If a plugin from FoxSDR's catalogue will not load, and Usage reporting and Diagnostics are both on, FoxSDR sends a problem report naming that plugin's catalogue id, its version and one fixed word saying why.
+That report's reason line also carries those three, its signature is made from them, and it has no log lines.
 
 **A freeze report:**
 
