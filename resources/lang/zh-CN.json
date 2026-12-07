@@ -2108,7 +2108,7 @@
   "Leave channel mode": "退出信道模式",
   "Leave it there": "留在那里",
   "Leave radar scope": "离开雷达显示器",
-  "Leave the address empty to search this network: FoxSDR sends one request to your own network and lists the HPSDR radios that answer, or uses the only one. A Hermes-Lite 2 is recognised by itself. Receive only. This has not been tried on a real radio yet.": "Leave the address empty to search this network: FoxSDR sends one request to your own network and lists the HPSDR radios that answer, or uses the only one. A Hermes-Lite 2 is recognised by itself. Receive only. This has not been tried on a real radio yet.",
+  "Leave the address empty to search this network: FoxSDR sends one request to your own network and lists the HPSDR radios that answer, or uses the only one. A Hermes-Lite 2 is recognised by itself. Receive only. Not tried by us on a real radio.": "Leave the address empty to search this network: FoxSDR sends one request to your own network and lists the HPSDR radios that answer, or uses the only one. A Hermes-Lite 2 is recognised by itself. Receive only. Not tried by us on a real radio.",
   "Leave the mode": "退出此模式",
   "Lebanon": "黎巴嫩",
   "Left": "左",

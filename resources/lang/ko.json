@@ -2108,7 +2108,7 @@
   "Leave channel mode": "채널 모드 종료",
   "Leave it there": "그대로 두기",
   "Leave radar scope": "레이더 스코프 나가기",
-  "Leave the address empty to search this network: FoxSDR sends one request to your own network and lists the HPSDR radios that answer, or uses the only one. A Hermes-Lite 2 is recognised by itself. Receive only. This has not been tried on a real radio yet.": "Leave the address empty to search this network: FoxSDR sends one request to your own network and lists the HPSDR radios that answer, or uses the only one. A Hermes-Lite 2 is recognised by itself. Receive only. This has not been tried on a real radio yet.",
+  "Leave the address empty to search this network: FoxSDR sends one request to your own network and lists the HPSDR radios that answer, or uses the only one. A Hermes-Lite 2 is recognised by itself. Receive only. Not tried by us on a real radio.": "Leave the address empty to search this network: FoxSDR sends one request to your own network and lists the HPSDR radios that answer, or uses the only one. A Hermes-Lite 2 is recognised by itself. Receive only. Not tried by us on a real radio.",
   "Leave the mode": "모드 나가기",
   "Lebanon": "레바논",
   "Left": "왼쪽",
