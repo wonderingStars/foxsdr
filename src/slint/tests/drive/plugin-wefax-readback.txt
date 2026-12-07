@@ -1,0 +1,30 @@
+#! frames=900 bank=1 plugins=wefax-decoder@1.2.0 open=module:wefax-decoder-1.2.0-abi3-win-x64.dll size=1600x1800
+# plugin-wefax-readback (lane F, 0.99.118 fix release; user reports of 29 Oct and 5 Nov: WEFAX "Start now" and the other keys "can no longer be switched on", and "the mute function inside plugins does not work"):
+# the keys of plugin-wefax-decoder.txt are only CLICKED there; this script READS BACK the effect from the REAL published module (wefax-decoder 1.2.0), so a key that does nothing is red.
+#   START NOW  -> the plugin's own line "WEFAX: started by hand" reaches the decoder output
+#   STOP NOW   -> "WEFAX: stopped" (by hand while printing, "listening again" otherwise)
+#   the Decoders drawer's "Mute audio while running" box -> the engine's mute list names the running plugin, and un-ticking empties it again
+# No signal is fed (the generator runs): the plugin takes its commands in process(), which the generator drives.
+120 state kit.plugins == 1
++1 click "START"
++40 expect "STOP" enabled equals "true"
+state decodersRunning >= 1
+# the module page's plate keys: the page START opened is the one that holds them (see plugin-wefax-decoder.txt)
++1 click "START NOW"
++40 state list.decoderLines.details contains "WEFAX: started by hand"
++1 click "STOP NOW"
++40 state list.decoderLines.details contains "WEFAX: stopped"
+# the mute box in the Decoders drawer: off by default for this plugin, on after a click, off again after a second
++1 click "< FITTED"
++5 state pages contains "Fitted modules"
++1 click "Turn on and off plugins"
++5 state pages contains "Fitted modules"
++2 expect "Mute audio while running" checked equals "false"
++1 state list.muteCauses.count == 0
++1 click "Mute audio while running"
++10 expect "Mute audio while running" checked equals "true"
++20 state list.muteCauses.count == 1
+state list.muteCauses.names contains "WEFAX"
++1 click "Mute audio while running"
++10 expect "Mute audio while running" checked equals "false"
++20 state list.muteCauses.count == 0

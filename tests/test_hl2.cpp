@@ -408,7 +408,7 @@ void testRefusals() {
         Radio radio;
         CHECK(radio.start());
         Hpsdr1Source s;
-        CHECK(!s.open(radio.args("watchdog=off")) && std::string(s.lastError()).find("hl2 profile") != std::string::npos);
+        CHECK(!s.open(radio.args("profile=generic,watchdog=off")) && std::string(s.lastError()).find("hl2 profile") != std::string::npos);   // (a typed profile; with none, a Hermes-Lite 2 reply chooses hl2 itself: see testAutoProfile)
         CHECK(!s.open(radio.args("profile=hl2,watchdog=maybe")) && std::string(s.lastError()).find("on or off") != std::string::npos);
         CHECK(!s.open(radio.args("profile=nope")) && std::string(s.lastError()).find("hl2") != std::string::npos);
         radio.stop();
@@ -417,7 +417,7 @@ void testRefusals() {
         Radio radio;
         CHECK(radio.start());
         Hpsdr1Source s;
-        CHECK(s.open(radio.args("")) && s.profile() == Hpsdr1Profile::Generic && !s.hl2Info().valid);
+        CHECK(s.open(radio.args("profile=generic")) && s.profile() == Hpsdr1Profile::Generic && !s.hl2Info().valid);   // typed: the override of what the board id would choose
         CHECK(s.gains().size() == 1 && s.gains()[0].name == "Attenuator");
         CHECK(s.setGainDb("Attenuator", 10.0));
         CHECK(s.start());
@@ -431,6 +431,119 @@ void testRefusals() {
         s.closeDevice();
         radio.stop();
     }
+}
+
+// The profile follows from the radio's own discovery reply (Board_ID 0x06 = Hermes-Lite 2, the project's protocol page); a typed profile= wins.
+void testAutoProfile() {
+    {   // a Hermes-Lite 2 reply and no profile typed: the hl2 profile, with its extension read and its LNA control
+        Radio radio;
+        CHECK(radio.start());
+        Hpsdr1Source s;
+        CHECK(s.open(radio.args("")));
+        CHECK(s.profile() == Hpsdr1Profile::HermesLite2 && s.hl2Info().valid && s.hl2Info().gatewareMajor == 73);
+        CHECK(s.gains().size() == 1 && s.gains()[0].name == "LNA gain");
+        s.closeDevice();
+        CHECK(s.open(radio.args("watchdog=off")) && s.profile() == Hpsdr1Profile::HermesLite2);   // an hl2-only option is accepted once the radio says it is one
+        s.closeDevice();
+        radio.stop();
+    }
+    {   // another board: generic, as before
+        Radio radio(0x01);
+        CHECK(radio.start());
+        Hpsdr1Source s;
+        CHECK(s.open(radio.args("")) && s.profile() == Hpsdr1Profile::Generic && !s.hl2Info().valid);
+        s.closeDevice();
+        CHECK(!s.open(radio.args("watchdog=off")) && std::string(s.lastError()).find("hl2 profile") != std::string::npos);
+        radio.stop();
+    }
+    {   // a board-6 reply with no extension (too short to read): opens as generic, no refusal
+        Radio radio(0x06, 20);
+        CHECK(radio.start());
+        Hpsdr1Source s;
+        CHECK(s.open(radio.args("")) && s.profile() == Hpsdr1Profile::Generic);
+        s.closeDevice();
+        radio.stop();
+    }
+    {   // the typed profile always wins
+        Radio radio;
+        CHECK(radio.start());
+        Hpsdr1Source s;
+        CHECK(s.open(radio.args("profile=generic")) && s.profile() == Hpsdr1Profile::Generic);
+        s.closeDevice();
+        CHECK(s.open(radio.args("profile=redpitaya")) && s.profile() == Hpsdr1Profile::RedPitaya);
+        s.closeDevice();
+        CHECK(s.open(radio.args("profile=hl2")) && s.profile() == Hpsdr1Profile::HermesLite2);
+        s.closeDevice();
+        radio.stop();
+    }
+}
+
+// The reply parser on replies written out from the specification (Metis: EF FE, status, MAC, code version, Board_ID, zeros; the Hermes-Lite 2 page: Board_ID 0x06 at
+// offset 0x0A), and the choice among the radios that answered a search.
+void testDiscoveryParse() {
+    using cascade::source::HpsdrDevice;
+    const Bytes h = hl2Reply(0x02);
+    hp::DiscoveryReply r;
+    CHECK(hp::parseDiscoveryReply(h.data(), h.size(), r) && r.boardId == 0x06 && !r.sending && r.macText() == "00:1c:c0:a2:13:77" && r.rawSize == 60);
+    const Bytes hermes = hl2Reply(0x03, 0x01);
+    CHECK(hp::parseDiscoveryReply(hermes.data(), hermes.size(), r) && r.boardId == 0x01 && r.sending);
+    CHECK(std::string(hp::boardName(0x06)).find("Lite") != std::string::npos);
+    // malformed: too short for the fields, wrong magic, wrong status
+    CHECK(!hp::parseDiscoveryReply(h.data(), 10, r));
+    Bytes bad = h; bad[0] = 0x00;
+    CHECK(!hp::parseDiscoveryReply(bad.data(), bad.size(), r));
+    bad = h; bad[2] = 0x07;
+    CHECK(!hp::parseDiscoveryReply(bad.data(), bad.size(), r));
+
+    const auto make = [](std::uint8_t board, std::uint8_t macLast, const char* ip) {
+        HpsdrDevice d;
+        d.ip = ip;
+        const Bytes b = hl2Reply(0x02, board);
+        hp::parseDiscoveryReply(b.data(), b.size(), d.reply);
+        d.reply.mac[5] = macLast;
+        return d;
+    };
+    std::string why;
+    {   // no answer: a plain sentence that says what to check
+        std::vector<HpsdrDevice> none;
+        CHECK(cascade::source::chooseDiscovered(none, true, "", why) == nullptr);
+        CHECK(why.find("no HPSDR radio answered on this network") != std::string::npos && why.find("type its address") != std::string::npos);
+        CHECK(cascade::source::chooseDiscovered(none, false, "", why) == nullptr && why.find("discovery request") != std::string::npos);
+    }
+    {   // one answer is used
+        std::vector<HpsdrDevice> one{make(0x06, 1, "192.0.2.10")};
+        CHECK(cascade::source::chooseDiscovered(one, true, "", why) == &one[0]);
+    }
+    {   // two answer and the user typed no address: both are listed, none is chosen
+        std::vector<HpsdrDevice> two{make(0x06, 1, "192.0.2.10"), make(0x01, 2, "192.0.2.11")};
+        CHECK(cascade::source::chooseDiscovered(two, true, "", why) == nullptr);
+        CHECK(why.find("2 HPSDR radios answered") != std::string::npos && why.find("192.0.2.10") != std::string::npos && why.find("192.0.2.11") != std::string::npos &&
+              why.find("Lite") != std::string::npos && why.find("Type the address") != std::string::npos);
+        CHECK(cascade::source::chooseDiscovered(two, true, two[1].reply.macText(), why) == &two[1]);   // mac= still chooses
+        CHECK(cascade::source::chooseDiscovered(two, false, "", why) == &two[0]);                       // a typed address keeps the old rule
+        CHECK(cascade::source::chooseDiscovered(two, true, "aa:aa:aa:aa:aa:aa", why) == nullptr && why.find("MAC") != std::string::npos);
+    }
+}
+
+// The reusable search, against a stand-in on loopback (a unicast "search"; the broadcast form is the same call with the default host).
+void testFindRadios() {
+    Radio radio;
+    CHECK(radio.start());
+    std::vector<cascade::source::HpsdrFound> out;
+    std::string err;
+    const std::string a = radio.args();   // "hpsdr1=127.0.0.1:<port>"
+    const std::uint16_t port = static_cast<std::uint16_t>(std::stoi(a.substr(a.rfind(':') + 1)));
+    CHECK(cascade::source::findHpsdrRadios(std::chrono::milliseconds(500), out, err, "127.0.0.1", port));
+    CHECK(out.size() == 1);
+    if (out.size() == 1) {
+        CHECK(out[0].ip == "127.0.0.1" && out[0].port == port && out[0].boardId == 0x06 && out[0].board == "Hermes_Lite" && out[0].mac == "00:1c:c0:a2:13:77");
+        CHECK(out[0].firmwareVersion == 73 && out[0].statusByte == 0x02 && !out[0].inUse);   // the stand-in's "code version" byte (offset 9) is 73
+    }
+    radio.streaming.store(true);   // a radio already sending to someone answers with status 0x03
+    CHECK(cascade::source::findHpsdrRadios(std::chrono::milliseconds(500), out, err, "127.0.0.1", port) && out.size() == 1 && out[0].statusByte == 0x03 && out[0].inUse);
+    radio.streaming.store(false);
+    CHECK(cascade::source::findHpsdrRadios(std::chrono::milliseconds(200), out, err, "127.0.0.1", 9) && out.empty());   // nothing there: an empty list, not an error
+    radio.stop();
 }
 
 void testNothingForbiddenIsSent() {
@@ -482,6 +595,9 @@ int main() {
     testHl2Source();
     testWatchdogOff();
     testRefusals();
+    testAutoProfile();
+    testDiscoveryParse();
+    testFindRadios();
     testNothingForbiddenIsSent();
     testCycles();
     return testSummary("test_hl2");

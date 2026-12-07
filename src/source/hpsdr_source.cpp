@@ -64,6 +64,25 @@ std::string HpsdrDevice::name() const {
            std::to_string(static_cast<int>(reply.codeVersion)) + ")";
 }
 
+bool findHpsdrRadios(std::chrono::milliseconds window, std::vector<HpsdrFound>& out, std::string& error, const std::string& host, std::uint16_t port) {
+    out.clear();
+    std::vector<HpsdrDevice> found;
+    if (!discoverHpsdr(host, port, window, found, error)) { return false; }
+    for (const HpsdrDevice& d : found) {
+        HpsdrFound f;
+        f.ip = d.ip;
+        f.port = d.port;
+        f.boardId = d.reply.boardId;
+        f.board = hp::boardName(d.reply.boardId);
+        f.firmwareVersion = d.reply.codeVersion;
+        f.statusByte = d.reply.sending ? 0x03 : 0x02;
+        f.inUse = d.reply.sending;
+        f.mac = d.reply.macText();
+        out.push_back(f);
+    }
+    return true;
+}
+
 bool discoverHpsdr(const std::string& host, std::uint16_t port, std::chrono::milliseconds window,
                    std::vector<HpsdrDevice>& found, std::string& error) {
     found.clear();

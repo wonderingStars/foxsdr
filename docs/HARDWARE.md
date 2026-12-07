@@ -719,6 +719,62 @@ description came from libiio's daemon under its LGPL-2.1 licence; the notice is
 in `installer/THIRD-PARTY-LICENSES.txt`, and nothing of libiio is linked or
 shipped.
 
+## HPSDR protocol 1 radios, including the Hermes-Lite 2 (RECEIVE ONLY, NOT YET TRIED ON REAL HARDWARE)
+
+FoxSDR has its own network client for **openHPSDR protocol 1**, the protocol of
+Hermes, ANAN-style boards, the Red Pitaya SDR receiver and the **Hermes-Lite 2**.
+It is a plain UDP conversation with the radio on port 1024: nothing is installed,
+no SoapySDR module and no driver.
+
+**Be clear about what this is.** It receives. It never transmits: the keying bit
+(MOX) is never set and no transmit audio or drive level is ever sent, and a test
+against a stand-in radio checks exactly that. It opens **one receiver** at 48, 96
+or 192 kHz (a Hermes-Lite 2 also 384 kHz). **No Hermes-Lite 2, Hermes or Red Pitaya
+has been available to try this on**: everything described here was proved only
+against a stand-in radio written from the protocol documents (the Metis "How it
+works" guide, the openHPSDR USB protocol document and the Hermes-Lite 2 project's
+"Protocol" page). Whether it works with your radio is not known. If you try it,
+please tell us what happened.
+
+**FoxSDR does not include Thetis, PowerSDR or any other HPSDR program, and does
+not talk to them.** It talks to the radio itself, so close such a program first:
+whether a Hermes-Lite 2 serves two programs at once has not been checked.
+
+**Where it is.** Press **SYSTEM** (F5) on the left rail of the window, open the fold **Network radios** (below **Sweep**), and in its **Source** list choose **HPSDR protocol 1 (including Hermes-Lite 2)**. The box is **Address and arguments**; the keys are **Add this as another radio** and **Use for the selected radio**. Nothing connects until you press one of the two keys.
+
+**Finding the radio.** Choose **HPSDR protocol 1 (including Hermes-Lite 2)** and
+either:
+
+* **leave the address empty** and press **Add this as another radio** (or **Use
+  for the selected radio**). FoxSDR sends **one** discovery request, a 63-byte
+  UDP broadcast, to your own network (255.255.255.255, port 1024) and waits up to
+  two seconds for answers. Only radios on the same network segment can answer;
+  nothing leaves your network. If exactly one radio answers it is used. If more
+  than one answers, FoxSDR opens none and lists them (the board and its address);
+  type the address of the one you want. If none answers you get a plain message
+  saying so: check that the radio is switched on and on the same network, and that
+  no other program is using it. On a PC with several network adapters (a VPN, a virtual machine)
+  the broadcast may leave by an adapter that does not reach the radio, and then
+  you should type the address; or
+* **type its address**, for example `192.168.1.20` (port 1024 is assumed; add
+  `:port` for another). The request then goes to that address only.
+
+**The Hermes-Lite 2 profile is chosen by itself.** A Hermes-Lite 2 announces
+itself in its discovery reply (Board_ID 6, with the extended 60-byte reply), and
+FoxSDR then uses the Hermes-Lite 2 profile: the direct **LNA gain** control
+(-12 to +48 dB, +20 dB at start), the radio's gateware version and its status
+words (overload, temperature, power and current as raw counts). Any other board
+gets the generic profile with an attenuator of 0 to 31 dB. You can still force a
+profile by typing options after the address, separated by commas, for example
+`192.168.1.20,profile=hl2` or `profile=generic`: **a typed `profile=` always wins**.
+The other options are `rate=` (48000, 96000, 192000 or 384000), `timeout=`
+(the discovery wait in milliseconds, 100 to 60000), `mac=` (choose among several
+that answered) and, for the Hermes-Lite 2 only, `watchdog=off`.
+
+**What is not there.** Transmit; receivers 2 to 12 of a Hermes-Lite 2; the wide-band
+(spectrum) stream; anything that writes to the radio's own settings, memory or
+firmware. Controlling Thetis, or being controlled by it, is not part of FoxSDR.
+
 ## The rtl_tcp network source
 
 **rtl_tcp** is the small server that ships with the RTL-SDR software: it holds

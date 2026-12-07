@@ -157,6 +157,30 @@ struct Hpsdr1Source::Rx {
 
 Hpsdr1Source::~Hpsdr1Source() { closeDevice(); }
 
+const HpsdrDevice* chooseDiscovered(const std::vector<HpsdrDevice>& found, bool searching, const std::string& wantMac, std::string& why) {
+    const HpsdrDevice* chosen = nullptr;
+    for (const HpsdrDevice& d : found) {
+        if (wantMac.empty() || d.reply.macText() == wantMac) { chosen = &d; break; }
+    }
+    if (chosen == nullptr) {
+        if (searching && found.empty()) {
+            why = "no HPSDR radio answered on this network. Check that the radio is switched on and on the same network, and that no other program (Thetis, for example) is using it; or type its address";
+        } else {
+            why = found.empty() ? "no HPSDR radio answered the discovery request"
+                                : "no HPSDR radio with that MAC address answered (" + std::to_string(found.size()) + " other(s) did)";
+        }
+        return nullptr;
+    }
+    if (searching && wantMac.empty() && found.size() > 1) {
+        // More than one answered and nothing says which: list them (board and address) and let the user type the address of the one wanted.
+        std::string list;
+        for (const HpsdrDevice& d : found) { list += (list.empty() ? "" : "; ") + std::string(hp::boardName(d.reply.boardId)) + " at " + d.ip; }
+        why = std::to_string(found.size()) + " HPSDR radios answered: " + list + ". Type the address of the one you want";
+        return nullptr;
+    }
+    return chosen;
+}
+
 bool Hpsdr1Source::open(const std::string& args) {
     closeDevice();
     std::lock_guard<std::mutex> lk(mutex_);
@@ -173,6 +197,7 @@ bool Hpsdr1Source::open(const std::string& args) {
         timeoutMs_ = static_cast<int>(v);
     }
     const std::string prof = argValue(args, "profile");
+    const bool profileTyped = !prof.empty();   // a typed profile= always wins; without one the radio's own board id chooses (below)
     profile_ = Hpsdr1Profile::Generic;
     if (prof == "redpitaya") { profile_ = Hpsdr1Profile::RedPitaya; }
     else if (prof == "hl2") { profile_ = Hpsdr1Profile::HermesLite2; }
@@ -180,7 +205,7 @@ bool Hpsdr1Source::open(const std::string& args) {
     hl2WatchdogOff_ = false;
     const std::string wd = argValue(args, "watchdog");
     if (!wd.empty()) {
-        if (profile_ != Hpsdr1Profile::HermesLite2) { setError("watchdog= belongs to the hl2 profile"); return false; }
+        if (profileTyped && profile_ != Hpsdr1Profile::HermesLite2) { setError("watchdog= belongs to the hl2 profile"); return false; }
         if (wd != "on" && wd != "off") { setError("watchdog is on or off"); return false; }
         hl2WatchdogOff_ = wd == "off";
     }
@@ -200,19 +225,19 @@ bool Hpsdr1Source::open(const std::string& args) {
     std::string wantMac = argValue(args, "mac");
     for (char& c : wantMac) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
 
+    // No address typed: the search is ONE broadcast on this PC's own network (a 63-byte request, nothing leaves the network), asked for by the user's own
+    // press, and bounded by the discovery window; this runs on the device-open worker, never on the screen or control thread.
+    const bool searching = addr.empty();
     std::vector<HpsdrDevice> found;
     if (!discoverHpsdr(host, port, std::chrono::milliseconds(timeoutMs_), found, err)) { setError(err); return false; }
-    const HpsdrDevice* chosen = nullptr;
-    for (const HpsdrDevice& d : found) {
-        if (wantMac.empty() || d.reply.macText() == wantMac) { chosen = &d; break; }
-    }
-    if (chosen == nullptr) {
-        setError(found.empty() ? "no HPSDR radio answered the discovery request"
-                               : "no HPSDR radio with that MAC address answered (" + std::to_string(found.size()) + " other(s) did)");
-        return false;
-    }
+    const HpsdrDevice* chosen = chooseDiscovered(found, searching, wantMac, err);
+    if (chosen == nullptr) { setError(err); return false; }
     dev_ = *chosen;
     hl2Info_ = hl2::Info{};
+    if (!profileTyped && dev_.reply.boardId == hl2::kBoardId && hl2::parseDiscovery(dev_.reply.raw.data(), dev_.reply.rawSize).valid) {
+        profile_ = Hpsdr1Profile::HermesLite2;   // Board_ID 0x06 is the Hermes-Lite 2 (its project's protocol page, "Protocol"): the HL2 profile follows from the radio's own reply
+    }
+    if (!argValue(args, "watchdog").empty() && profile_ != Hpsdr1Profile::HermesLite2) { setError("watchdog= belongs to the hl2 profile"); return false; }
     if (profile_ == Hpsdr1Profile::HermesLite2) {
         hl2Info_ = hl2::parseDiscovery(dev_.reply.raw.data(), dev_.reply.rawSize);
         if (!hl2Info_.valid) {
