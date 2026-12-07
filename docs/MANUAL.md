@@ -54,6 +54,7 @@ are still moving. What is in the current build:
   and no vendor module at all - its address is typed rather than discovered,
   because a network cannot be walked. A remote RTL-SDR is reached the same way
   through an **rtl_tcp** server (see [The rtl_tcp network source](HARDWARE.md#the-rtl_tcp-network-source)).
+  An **openHPSDR protocol 1** network radio - a **Hermes-Lite 2**, a Hermes or a Red Pitaya - can be received over the network too, with no extra software: **receive only**, found by leaving the address empty or typed as its IP address, and **not yet tried on real hardware** (see [HPSDR protocol 1 radios](HARDWARE.md#hpsdr-protocol-1-radios-including-the-hermes-lite-2-receive-only-not-yet-tried-on-real-hardware)). FoxSDR does not include or control Thetis or other HPSDR programs.
   Anything else -
   a USRP, a LimeSDR - through SoapySDR as before.
   Antenna, sample-rate and per-stage gain selection on all of them,
@@ -1647,6 +1648,7 @@ audio ports have none.
 | **Audio over the network (UDP)** | The audio of one radio as raw 48 kHz, 16-bit, mono datagrams to **one** host and port, with nothing read back. Whoever can see the path to that address can listen. | Off; sent to 127.0.0.1, port 7355, radio 1 | **No control in the window.** Settings file only: see below. |
 | **rtl_tcp radio** (a client) | FoxSDR connects out to an rtl_tcp server you name and sends it tuning and gain commands; the server returns raw 8-bit I/Q. Both directions are plain TCP with no password. | Nothing is contacted until you press **Open** | Source list entry **rtl_tcp**, box **rtl_tcp host and port** (port 1234 if left out). |
 | **ADALM-Pluto radio** (a client) | FoxSDR connects out to the Pluto's own service on port 30431 over the network. Control and I/Q travel in the clear. | Nothing is contacted until you press **Open** | Source list entry **ADALM-Pluto (network)**, box **Pluto address**, for example `ip:192.168.2.1`. |
+| **HPSDR protocol 1 radio** (a client: Hermes-Lite 2, Hermes, Red Pitaya; receive only) | FoxSDR sends UDP datagrams to the radio on port 1024: a 63-byte discovery request, start and stop commands, and tuning, rate and gain settings; the radio returns raw I/Q. With the address left empty the discovery request is **one broadcast on your own network** (255.255.255.255, port 1024) and nothing is sent beyond it. Nothing is encrypted and the radio has no password. Nothing is ever sent to key the transmitter. | Nothing is sent until you press **Add this as another radio** or **Use for the selected radio** | **SYSTEM** (F5) > fold **Network radios**, Source **HPSDR protocol 1 (including Hermes-Lite 2)**, box **Address and arguments** (empty = search this network). |
 
 **Switching on a server in the settings file (TCI and UDP audio).** These two have no switch on any screen. They are keys in
 `%APPDATA%\foxsdr\config.json`, read when FoxSDR starts; edit the file with FoxSDR closed, because the program writes the

@@ -2104,6 +2104,7 @@
   "Leave channel mode": "Surt del mode de canal",
   "Leave it there": "Deixa-la allà",
   "Leave radar scope": "Surt de la pantalla de radar",
+  "Leave the address empty to search this network: FoxSDR sends one request to your own network and lists the HPSDR radios that answer, or uses the only one. A Hermes-Lite 2 is recognised by itself. Receive only. This has not been tried on a real radio yet.": "Leave the address empty to search this network: FoxSDR sends one request to your own network and lists the HPSDR radios that answer, or uses the only one. A Hermes-Lite 2 is recognised by itself. Receive only. This has not been tried on a real radio yet.",
   "Leave the mode": "Surt del mode",
   "Lebanon": "Líban",
   "Left": "Esquerre",

@@ -2104,6 +2104,7 @@
   "Leave channel mode": "Kanalmodus verlassen",
   "Leave it there": "Dort lassen",
   "Leave radar scope": "Radarschirm verlassen",
+  "Leave the address empty to search this network: FoxSDR sends one request to your own network and lists the HPSDR radios that answer, or uses the only one. A Hermes-Lite 2 is recognised by itself. Receive only. This has not been tried on a real radio yet.": "Lassen Sie die Adresse leer, um dieses Netzwerk zu durchsuchen: FoxSDR sendet eine Anfrage in Ihr eigenes Netzwerk und listet die HPSDR-Funkgeräte auf, die antworten, oder nimmt das einzige. Ein Hermes-Lite 2 wird von selbst erkannt. Nur Empfang. Das wurde noch nicht an einem echten Funkgerät ausprobiert.",
   "Leave the mode": "Modus verlassen",
   "Lebanon": "Libanon",
   "Left": "Links",

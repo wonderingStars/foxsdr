@@ -792,6 +792,9 @@ struct LaneLPublisher::Impl {
             v.push_back(slk::rUnproven());   // decision 61: the Fobos SDR was proved against a stand-in library only
             v.push_back(rNote(tr("The Fobos SDR is opened through the maker's own library, which you install yourself: FoxSDR does not include it and does not download it. It is in the list because that library was found. FoxSDR only receives with it: it never writes firmware to the radio, resets it or changes its output pins. In the arguments, lib= names the library file or its folder, serial= or index= picks a board, rate= asks for a sample rate, and count=pairs is for a library whose stream length counts complex samples. This radio's code has been tried only against a stand-in library, never on a real Fobos SDR.")));
         }
+        if (realKind(pv("n.kind", 0)) == 1) {
+            v.push_back(rNote(tr("Leave the address empty to search this network: FoxSDR sends one request to your own network and lists the HPSDR radios that answer, or uses the only one. A Hermes-Lite 2 is recognised by itself. Receive only. This has not been tried on a real radio yet.")));
+        }
         if (realKind(pv("n.kind", 0)) == 11) {
             v.push_back(rNote(tr("The SDR-IQ needs FTDI's D2XX driver (ftd2xx.dll). Install it from FTDI's web site, ftdichip.com (FoxSDR does not include it and does not download it), plug the SDR-IQ in, then choose it. The arguments are sdriq=<serial> (empty = the first one) and timeout=<ms>.")));
         }

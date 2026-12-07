@@ -51,6 +51,23 @@ struct HpsdrDevice {
 bool discoverHpsdr(const std::string& host, std::uint16_t port, std::chrono::milliseconds window,
                    std::vector<HpsdrDevice>& found, std::string& error);
 
+// THE REUSABLE SEARCH (for the radio search and setup screen): what one radio said in discovery, as plain fields.
+struct HpsdrFound {
+    std::string ip;                 // the datagram's source
+    std::uint16_t port = hpsdr::kDevicePort;
+    std::uint8_t boardId = 0;       // 0x00 Metis, 0x01 Hermes, 0x06 Hermes-Lite 2 ...
+    std::string board;              // hpsdr::boardName(boardId)
+    std::uint8_t firmwareVersion = 0;  // the reply's "Code Version" byte
+    std::uint8_t statusByte = 0;    // the reply's Status byte: 0x02 = idle, 0x03 = already sending data to someone (in use)
+    bool inUse = false;             // statusByte == 0x03
+    std::string mac;                // "aa:bb:cc:dd:ee:ff"
+};
+// discoverHpsdr, reduced to HpsdrFound rows. host "255.255.255.255" (the default) is one broadcast on this PC's own network; `window` bounds the wait
+// (the call blocks that long: call it from a worker thread, never the screen or control thread). False with `error` only when the socket could not be used;
+// an empty list is a successful search that found nothing.
+bool findHpsdrRadios(std::chrono::milliseconds window, std::vector<HpsdrFound>& out, std::string& error,
+                     const std::string& host = "255.255.255.255", std::uint16_t port = hpsdr::kDevicePort);
+
 // What turns the 1024 bytes of a data packet (two 512-byte frames) into samples. Optional: with none set the
 // source uses the built-in protocol-1 decoder (hpsdr_frame.hpp) and sends its own control frames; a decoder
 // set here replaces both (the source then sends nothing but discovery, start and stop - the plumbing tests).
