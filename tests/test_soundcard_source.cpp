@@ -2830,8 +2830,11 @@ void testStreamListGuardModes() {
     std::printf("stream list: %zu guard(s) - %d NoWait in the audio output/input, %d waiting in the sound "
                 "card, %d misplaced; %d Pa_CloseStream call(s), %d unguarded\n",
                 guards.size(), noWaitSink, waitCard, misplaced, closeSites, closeUnguarded);
-    // audio_out and audio_in: one guard for the open, one for the close, each.
-    CHECK(noWaitSink == 4);
+    // audio_out and audio_in: one guard for the open, one for the close, each -
+    // and one more in audio_out since 0.99.119: a new stream that will not start
+    // is closed AFTER the old stream's close (which takes its own guard), so that
+    // close cannot share the open's guard.
+    CHECK(noWaitSink == 5);
     CHECK(waitCard >= 3);
     CHECK(misplaced == 0);
     CHECK(closesPerFile["src/sink/audio_out.cpp"] == 2);

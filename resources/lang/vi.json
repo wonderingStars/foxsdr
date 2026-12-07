@@ -4181,6 +4181,7 @@
   "That preset is not a patch this version can read.": "Mục cài sẵn đó không phải bảng nối mà phiên bản này đọc được.",
   "That profile cannot be used: %s": "Không thể dùng hồ sơ đó: %s",
   "That site is already in the list.": "Trang web đó đã có trong danh sách.",
+  "That sound output would not start, so FoxSDR is still playing through the one you had before.": "Không khởi động được đầu ra âm thanh đó, nên FoxSDR vẫn phát qua đầu ra bạn dùng trước đó.",
   "That time does not exist here: the clocks skip it that day.": "Thời điểm đó không tồn tại ở đây: đồng hồ bỏ qua nó vào ngày đó.",
   "The %s filter is wider than the %s the sound card receives; narrow it to tune.": "Bộ lọc %s rộng hơn %s mà card âm thanh thu được; hãy thu hẹp nó để dò.",
   "The 40 hexadecimal digits Windows shows for the certificate": "40 chữ số thập lục phân mà Windows hiển thị cho chứng chỉ",

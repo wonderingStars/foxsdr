@@ -4181,6 +4181,7 @@
   "That preset is not a patch this version can read.": "Šis priekšiestatījums nav shēma, ko šī versija var nolasīt.",
   "That profile cannot be used: %s": "Šo profilu nevar izmantot: %s",
   "That site is already in the list.": "Šī vietne jau ir sarakstā.",
+  "That sound output would not start, so FoxSDR is still playing through the one you had before.": "Šo skaņas izvadi neizdevās palaist, tāpēc FoxSDR joprojām atskaņo caur iepriekšējo.",
   "That time does not exist here: the clocks skip it that day.": "Šāda laika šeit nav: pulksteņi to šajā dienā izlaiž.",
   "The %s filter is wider than the %s the sound card receives; narrow it to tune.": "%s filtrs ir platāks par %s, ko skaņas karte uztver; lai noskaņotu, sašauriniet to.",
   "The 40 hexadecimal digits Windows shows for the certificate": "40 heksadecimāli cipari, ko Windows rāda sertifikātam",

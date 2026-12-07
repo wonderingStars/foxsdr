@@ -554,6 +554,8 @@ constexpr double kScanUserTuneEpsHz = 0.5;
 // The note is stored TRANSLATED (the Sinks panel draws audioHealthNote_ as it
 // stands), so it is written and compared through tr() in both places.
 const char* const kAudioBusyNote = FOX_TR_NOOP("audio device busy - still opening");
+// ...and what it says when the picked device refused and the sound carried on where it was. Taken down by the next pick that works.
+const char* const kAudioRefusedPickNote = FOX_TR_NOOP("That sound output would not start, so FoxSDR is still playing through the one you had before.");
 // Monotonic milliseconds for the retune coalescer — steady_clock, because a
 // wall-clock step (NTP, DST) must never stall or flood the tune pacing.
 double steadyNowMs() {
@@ -1581,7 +1583,11 @@ void Engine::applyAudioOpenResult() {
     // chosen against.
     devices_ = rx().pipeline_.audio().listOutputDevices();
 
-    if (!r.ok) {
+    // A PICK THE DEVICE REFUSED WHILE THE OLD OUTPUT PLAYED ON (0.99.119): nothing stopped, so nothing is restarted and no `audio` report follows.
+    cascade::sink::AudioOut& sink = rx().pipeline_.audio();
+    const bool keptOld = !r.ok && r.tag != kAudioOpenByWatchdog && sink.lastOpenRefused() && sink.running() && sink.streamAlive();
+
+    if (!r.ok && !keptOld) {
         // Say so rather than failing silently — silent failure is the exact
         // bug this whole path exists to end. The next tick tries again.
         rx().audioHealthNote_ = tr("The sound stopped and FoxSDR could not start it again. Check that your speakers or headphones are connected, then choose them again under Sinks.");
@@ -1597,13 +1603,15 @@ void Engine::applyAudioOpenResult() {
 
     // Keep the Sinks combo honest about what is actually open. Without this
     // the panel would name the old device while audio came out of another.
+    // After a refused pick that is the output that was already playing.
+    const int shownDevice = keptOld ? sink.openedDeviceRequested() : r.deviceIndex;
     for (int i = 0; i < static_cast<int>(devices_.size()); ++i) {
-        if (devices_[static_cast<std::size_t>(i)].index == r.deviceIndex) {
+        if (devices_[static_cast<std::size_t>(i)].index == shownDevice) {
             deviceIndex_ = i;
             break;
         }
     }
-    if (r.deviceIndex < 0) {
+    if (shownDevice < 0) {
         for (int i = 0; i < static_cast<int>(devices_.size()); ++i) {
             if (devices_[static_cast<std::size_t>(i)].isDefault) { deviceIndex_ = i; }
         }
@@ -1614,13 +1622,21 @@ void Engine::applyAudioOpenResult() {
     // out-of-bounds, so the same clamp closes it here too.
     deviceIndex_ = cascade::sink::clampDeviceRow(deviceIndex_, devices_);
 
+    if (keptOld) {
+        cascade::core::diagLogf("%s", cascade::sink::audioRefusedPickLine(sink.lastRefusedApi(), sink.lastOpenErrorCode()).c_str());
+        (void)sink.takeRefusedOpens();   // these were the pick's: a later watchdog line counts its own
+        rx().audioHealthNote_ = tr(kAudioRefusedPickNote);
+        return;
+    }
     if (r.tag != kAudioOpenByWatchdog) {
         // The user picked this device themselves and can see the result. Only
-        // the "still opening" line this request may have put up is taken down:
+        // the "still opening" or "would not start" line of a pick is taken down:
         // a recovery note from earlier in the session is the watchdog's, and
         // stays, because "audio stopped and came back on its own" is the thing
         // a user would otherwise report as a fault in their radio.
-        if (rx().audioHealthNote_ == tr(kAudioBusyNote)) { rx().audioHealthNote_.clear(); }
+        if (rx().audioHealthNote_ == tr(kAudioBusyNote) || rx().audioHealthNote_ == tr(kAudioRefusedPickNote)) {
+            rx().audioHealthNote_.clear();
+        }
         return;
     }
     ++rx().audioRecoveries_;

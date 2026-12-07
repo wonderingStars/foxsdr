@@ -4181,6 +4181,7 @@
   "That preset is not a patch this version can read.": "Taj predložak nije patch koji ova verzija može pročitati.",
   "That profile cannot be used: %s": "Taj se profil ne može koristiti: %s",
   "That site is already in the list.": "To web-mjesto već je na popisu.",
+  "That sound output would not start, so FoxSDR is still playing through the one you had before.": "Taj se zvučni izlaz nije mogao pokrenuti pa FoxSDR i dalje reproducira preko prethodnog.",
   "That time does not exist here: the clocks skip it that day.": "To vrijeme ovdje ne postoji: satovi ga tog dana preskaču.",
   "The %s filter is wider than the %s the sound card receives; narrow it to tune.": "Filtar od %s širi je od %s koje zvučna kartica prima; suzite ga za ugađanje.",
   "The 40 hexadecimal digits Windows shows for the certificate": "40 heksadecimalnih znamenki koje Windows prikazuje za certifikat",

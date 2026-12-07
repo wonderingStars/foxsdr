@@ -4181,6 +4181,7 @@
   "That preset is not a patch this version can read.": "Αυτή η προεπιλογή δεν είναι patch που μπορεί να διαβάσει αυτή η έκδοση.",
   "That profile cannot be used: %s": "Αυτό το προφίλ δεν μπορεί να χρησιμοποιηθεί: %s",
   "That site is already in the list.": "Αυτός ο ιστότοπος υπάρχει ήδη στη λίστα.",
+  "That sound output would not start, so FoxSDR is still playing through the one you had before.": "Αυτή η έξοδος ήχου δεν ξεκίνησε, γι' αυτό το FoxSDR συνεχίζει την αναπαραγωγή από εκείνη που είχατε πριν.",
   "That time does not exist here: the clocks skip it that day.": "Αυτή η ώρα δεν υπάρχει εδώ: τα ρολόγια την προσπερνούν εκείνη την ημέρα.",
   "The %s filter is wider than the %s the sound card receives; narrow it to tune.": "Το φίλτρο των %s είναι ευρύτερο από τα %s που λαμβάνει η κάρτα ήχου· στενέψτε το για να συντονίσετε.",
   "The 40 hexadecimal digits Windows shows for the certificate": "Τα 40 δεκαεξαδικά ψηφία που εμφανίζουν τα Windows για το πιστοποιητικό",

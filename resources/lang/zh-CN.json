@@ -4181,6 +4181,7 @@
   "That preset is not a patch this version can read.": "该预设不是此版本能读取的配线图。",
   "That profile cannot be used: %s": "无法使用该配置文件：%s",
   "That site is already in the list.": "该站点已在列表中。",
+  "That sound output would not start, so FoxSDR is still playing through the one you had before.": "该声音输出无法启动，因此 FoxSDR 仍通过您之前使用的输出播放。",
   "That time does not exist here: the clocks skip it that day.": "此处不存在该时间：当天时钟会跳过它。",
   "The %s filter is wider than the %s the sound card receives; narrow it to tune.": "%s 滤波器比声卡接收的 %s 更宽；请收窄后再调谐。",
   "The 40 hexadecimal digits Windows shows for the certificate": "Windows 为证书显示的 40 位十六进制数字",

@@ -888,7 +888,8 @@ public:
     // thread reads the resulting layout under audioMutex_ to decide whether
     // to push interleaved frames or a mono downmix, and going through the
     // sink directly would leave that mirror stale. Returns false only when
-    // both attempts fail (the sink is then closed and write() simply drops).
+    // both attempts fail (an output that was playing keeps playing,
+    // AudioOut::open; with none, write() simply drops).
     //
     // BLOCKING, and on some machines for a very long time: on Windows this
     // reaches waveOutOpen, which has no timeout and held one field session's
@@ -912,10 +913,13 @@ public:
 
     // Mirrors the sink's current channel layout for the DSP thread. Called
     // from the GUI thread when an asynchronous open completes; `ok` false
-    // means the open failed and the layout falls back to mono, exactly as the
+    // means the open failed: the layout stays that of the stream still playing
+    // if there is one, and falls back to mono if there is none, exactly as the
     // synchronous path does. One atomic store - no lock, so it cannot queue the
     // frame that collects the open behind a DSP block.
     void publishAudioChannels(bool ok);
+    // What was last published (1 or 2).
+    int publishedAudioChannels() const { return audioChannels_.load(std::memory_order_relaxed); }
 
     // --- Runtime input-rate follow (rate-follow) ------------------------------
     // Rebuilds the rate-dependent DSP chain for a new input sample rate. The

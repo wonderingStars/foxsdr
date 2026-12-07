@@ -364,8 +364,8 @@ int main() {
     {
         if (ao.open(-1, 48000.0, 1)) {
             const std::size_t before = outputLines().size();
-            CHECK(!ao.open(1 << 20, 48000.0, 1));  // a refusal closes the stream first
-            CHECK(ao.open(-1, 48000.0, 1));        // and this is the recovery
+            CHECK(!ao.open(1 << 20, 48000.0, 1));  // a refusal, said (the stream it found open keeps playing)
+            CHECK(ao.open(-1, 48000.0, 1));        // and the next success is said again
             const std::vector<std::string> lines = outputLines();
             CHECK(lines.size() >= before + 1u);
             if (!lines.empty()) { CHECK(contains(lines.back(), "audio: output opened")); }

@@ -88,10 +88,11 @@ int main() {
         CHECK(poll.find("rx().audioProbeBackoff_.onProbeDead()") != std::string::npos);
         CHECK(poll.find("rx().audioProbeBackoff_.onAlive()") != std::string::npos);   // a stream found alive
 
-        // THE RESET ON SUCCESS: in applyAudioOpenResult, after the failure return, so only a re-open that worked resets it.
+        // THE RESET ON SUCCESS: in applyAudioOpenResult, after the failure return, so only a re-open that worked resets it - or a refused pick that
+        // left the old stream playing (0.99.119), which is a stream found alive.
         const std::string apply = bodyOf(eng, "void Engine::applyAudioOpenResult()");
         CHECK(!apply.empty());
-        const std::size_t failed = apply.find("if (!r.ok)");
+        const std::size_t failed = apply.find("if (!r.ok && !keptOld)");
         const std::size_t reset = apply.find("rx().audioProbeBackoff_.onAlive()");
         CHECK(failed != std::string::npos && reset != std::string::npos && reset > failed);
         CHECK(apply.find("audioProbeBackoff_.onProbeDead()") == std::string::npos);

@@ -4181,6 +4181,7 @@
   "That preset is not a patch this version can read.": "Aquest predefinit no és un patch que aquesta versió pugui llegir.",
   "That profile cannot be used: %s": "Aquest perfil no es pot utilitzar: %s",
   "That site is already in the list.": "Aquest lloc ja és a la llista.",
+  "That sound output would not start, so FoxSDR is still playing through the one you had before.": "Aquesta sortida de so no s'ha pogut iniciar, de manera que FoxSDR continua reproduint per la que teníeu abans.",
   "That time does not exist here: the clocks skip it that day.": "Aquesta hora no existeix aquí: els rellotges se la salten aquell dia.",
   "The %s filter is wider than the %s the sound card receives; narrow it to tune.": "El filtre de %s és més ample que els %s que rep la targeta de so; estreteu-lo per sintonitzar.",
   "The 40 hexadecimal digits Windows shows for the certificate": "Els 40 dígits hexadecimals que Windows mostra per al certificat",

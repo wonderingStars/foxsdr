@@ -4181,6 +4181,7 @@
   "That preset is not a patch this version can read.": "Esiasetus ei ole patch, jota tämä versio osaa lukea.",
   "That profile cannot be used: %s": "Profiilia ei voi käyttää: %s",
   "That site is already in the list.": "Tämä sivusto on jo luettelossa.",
+  "That sound output would not start, so FoxSDR is still playing through the one you had before.": "Tämä äänilähtö ei käynnistynyt, joten FoxSDR toistaa edelleen aiemman lähdön kautta.",
   "That time does not exist here: the clocks skip it that day.": "Tätä kellonaikaa ei ole täällä: kellot ohittavat sen sinä päivänä.",
   "The %s filter is wider than the %s the sound card receives; narrow it to tune.": "%s suodatin on leveämpi kuin äänikortin vastaanottama %s; kavenna sitä virittääksesi.",
   "The 40 hexadecimal digits Windows shows for the certificate": "40 heksadesimaalinumeroa, jotka Windows näyttää varmenteelle",
