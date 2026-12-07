@@ -847,7 +847,9 @@ bool isKernelWaitModule(const char* name) {
 //
 // A name that is not here is simply not evidence of a display stall, and the
 // report stays a hang - which is the safe direction to be wrong in.
-bool isDisplayModule(const char* name) {
+// The names Windows owns (and the system OpenGL front end, which Mesa's software renderer also answers to). Shared by isDisplayModule and by
+// isGraphicsDriverModule (a crash in one of these is not evidence against the vendor's driver).
+bool isWindowsGraphicsModule(const char* name) {
     static const char* const kExact[] = {
         "opengl32.dll", "glu32.dll",  "dxgi.dll",    "dxcore.dll", "gdi32.dll",
         "gdi32full.dll", "dwmapi.dll", "d3d9.dll",   "d3d11.dll",  "d3d12.dll",
@@ -856,6 +858,11 @@ bool isDisplayModule(const char* name) {
     for (const char* e : kExact) {
         if (equalsNoCase(name, e)) { return true; }
     }
+    return false;
+}
+
+bool isDisplayModule(const char* name) {
+    if (isWindowsGraphicsModule(name)) { return true; }
     static const char* const kPrefixes[] = {
         // AMD (atio6axx.dll is the module the 0.96.3 report named).
         "atio", "atig", "aticfx", "amdxc", "amdihk", "amdvlk", "amdxn",
@@ -883,6 +890,12 @@ bool isDisplayModule(const char* name) {
 }
 
 }  // namespace
+
+// A graphics-card vendor's own driver module: isDisplayModule's list without the Windows-owned names, and without Mesa's software renderer
+// (libgallium_wgl.dll), which is what a crash on the software path would name. Plain byte compares, allocation-free: the crash handler calls it.
+bool isGraphicsDriverModule(const char* name) {
+    return isDisplayModule(name) && !isWindowsGraphicsModule(name) && !startsWithNoCase(name, "libgallium");
+}
 
 bool HangWatchdog::isDisplayPresentationStall(const char* const* frameModules, int count) {
     if (frameModules == nullptr || count <= 0) { return false; }

@@ -481,6 +481,17 @@ if(WIN32)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_late/$<CONFIG>")
 endif()
 
+# A DLL NAMED LIKE AN INTEL OPENGL DRIVER (ig11icd64.dll), for test_crash_capture: the same faulting export as late_fault_fixture, in a folder of its own, so that a
+# fault inside it is a fault in "a graphics driver" to the crash handler (the graphics-fault marker, 0.99.118). Windows only.
+if(WIN32)
+    add_library(fake_gfx_driver_fixture MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/late_fault_dll.cpp")
+    set_target_properties(fake_gfx_driver_fixture PROPERTIES
+        PREFIX ""
+        OUTPUT_NAME "ig11icd64"
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_gfx_driver/$<CONFIG>"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_gfx_driver/$<CONFIG>")
+endif()
+
 # A STAND-IN FOR A RUNNING UPDATE SETUP (tests/fixtures/update_setup_fixture.cpp): it only stays running, and shows one window when given a title.
 # test_fetch_place and test_update_setup copy it to a setup's file name. It links nothing of FoxSDR's, so a copy in an empty folder needs no DLL
 # beside it. Windows only, as the cases are.
@@ -907,6 +918,10 @@ foreach(src ${CASCADE_TESTS})
         # Loads the late fixture by full path after arming its handlers.
         add_dependencies(${name} late_fault_fixture)
         add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:late_fault_fixture>")
+    elseif(name STREQUAL "test_crash_capture" AND TARGET fake_gfx_driver_fixture)
+        # The stand-in graphics driver (ig11icd64.dll), loaded by a child that then faults inside it: the graphics-fault marker.
+        add_dependencies(${name} fake_gfx_driver_fixture)
+        add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:fake_gfx_driver_fixture>")
     else()
         add_test(NAME ${name} COMMAND ${name})
     endif()

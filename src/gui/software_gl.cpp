@@ -28,6 +28,7 @@ namespace cascade::gui::softgl {
 namespace {
 
 std::atomic<bool> g_loaded{false};
+std::atomic<int> g_relaunchReason{static_cast<int>(cascade::core::SoftwareGlReason::Unknown)};
 
 // <folder of cascade.exe>\softgl, or empty when the executable's own path cannot be read.
 std::filesystem::path folder() {
@@ -103,6 +104,8 @@ LoadResult load() {
     return r;
 }
 
+void setRelaunchReason(cascade::core::SoftwareGlReason reason) { g_relaunchReason.store(static_cast<int>(reason)); }
+
 RelaunchResult relaunchAndWait() {
     RelaunchResult r;
     std::vector<wchar_t> exe(32768);
@@ -117,6 +120,16 @@ RelaunchResult relaunchAndWait() {
     ::SetEnvironmentVariableW(L"FOXSDR_GL", L"software");
     const std::wstring parent = std::to_wstring(::GetCurrentProcessId());
     ::SetEnvironmentVariableW(L"FOXSDR_SOFTGL_RELAUNCH", parent.c_str());  // == core::kSoftwareGlRelaunchEnv
+    {
+        // The reason, a word of the fixed list (core::softwareGlReasonCode); nothing at all when there is none. == core::kSoftwareGlReasonEnv.
+        const auto reason = static_cast<cascade::core::SoftwareGlReason>(g_relaunchReason.load());
+        if (reason == cascade::core::SoftwareGlReason::Unknown) {
+            ::SetEnvironmentVariableW(L"FOXSDR_SOFTGL_WHY", nullptr);
+        } else {
+            const std::string code = cascade::core::softwareGlReasonCode(reason);
+            ::SetEnvironmentVariableW(L"FOXSDR_SOFTGL_WHY", std::wstring(code.begin(), code.end()).c_str());
+        }
+    }
 
     // REDIRECTED STANDARD HANDLES ARE PASSED ON, AND NOTHING ELSE. A pipe or a file (a test, a
     // script) is handed to the second process explicitly; a console is not a handle to pass - the
@@ -192,6 +205,7 @@ void tellUserRelaunchFailed(unsigned long error, int frames) {
 bool present() { return false; }
 bool loaded() { return false; }
 LoadResult load() { return LoadResult{}; }
+void setRelaunchReason(cascade::core::SoftwareGlReason) {}
 RelaunchResult relaunchAndWait() { return RelaunchResult{}; }
 void tellUserRelaunchFailed(unsigned long, int) {}
 #endif

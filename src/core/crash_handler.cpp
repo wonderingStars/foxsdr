@@ -43,8 +43,10 @@
 
 #include "core/diag_log.hpp"
 #include "core/diag_report.hpp"
+#include "core/hang_watchdog.hpp"
 #include "core/plugin_fault.hpp"
 #include "core/plugin_marker.hpp"
+#include "core/relaunch_marker.hpp"
 #include "core/event_trail.hpp"
 #include "core/ubsan_exempt.hpp"
 
@@ -92,6 +94,11 @@ bool g_enabled = false;
 bool g_minidump = false;
 bool g_exitAfterReport = false;
 long g_reportSeq = 0;
+
+// THE GRAPHICS-FAULT MARKER's path and the count already in it, both prepared on the healthy path (installCrashHandlers); empty path = no marker is
+// written (a tool or a helper process, not a real session). See noteGraphicsDriverFault.
+char g_gfxMarkerPath[kPathBytes] = {};
+unsigned long g_gfxMarkerPrevCount = 0;
 
 // The ring copy. 48 KiB in BSS rather than on a stack that may have just
 // overflowed. Safe to be static because the fault path (acquireFaultPath)
@@ -702,7 +709,10 @@ void writeMinidump(EXCEPTION_POINTERS* ep, const char* txtPath) {
 //      which is how this fault reached the unguarded call in the first place.
 //      A caller that supplies EXCEPTION_POINTERS is asking for THAT stack, and
 //      gets no frames rather than somebody else's.
-int captureFramesGuarded(EXCEPTION_POINTERS* ep, bool mayWalkCurrentThread) {
+// `skipReporterFrames`: frames to leave out of the walk of the CURRENT thread (no exception context): the reporter's own - this function, writeReport and
+// the handler that called it (three) - so that a walk made for an abort, a terminate, a pure call or a bad parameter starts at the CRT's call and not at the
+// crash reporter (field: 3 abort reports that all named captureFramesGuarded whatever aborted). The three are __declspec(noinline) so the count holds.
+__declspec(noinline) int captureFramesGuarded(EXCEPTION_POINTERS* ep, bool mayWalkCurrentThread, int skipReporterFrames = 0) {
     __try {
         int n = 0;
         if (ep != nullptr) {
@@ -725,7 +735,7 @@ int captureFramesGuarded(EXCEPTION_POINTERS* ep, bool mayWalkCurrentThread) {
         // answer - provided there is enough of it left to ask the question.
         if (!stackHeadroomIsSafe()) { return 0; }
         n = static_cast<int>(
-            ::RtlCaptureStackBackTrace(0, static_cast<ULONG>(kMaxFrames),
+            ::RtlCaptureStackBackTrace(static_cast<ULONG>(skipReporterFrames), static_cast<ULONG>(kMaxFrames),
                                        reinterpret_cast<PVOID*>(g_frames), nullptr));
         return n;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
@@ -735,6 +745,27 @@ int captureFramesGuarded(EXCEPTION_POINTERS* ep, bool mayWalkCurrentThread) {
         // in for it.
         return 0;
     }
+}
+
+// The reporter's own frames at the top of a walk of the calling thread: captureFramesGuarded, writeReport, and the handler (onTerminate, onAbortSignal,
+// onPureCall, onInvalidParameter) that called it. All three are never inlined (__declspec(noinline); the handlers are called through a pointer).
+constexpr int kReporterFrames = 3;
+
+// The C/C++ runtime's and the system's own modules: a frame in one of these is "how the program was ended", not "what ended it".
+bool isRuntimeModule(const char* name) {
+    if (name == nullptr) { return false; }
+    static const char* const kPrefixes[] = {"ucrtbase", "vcruntime", "msvcp", "msvcr", "concrt", "ntdll", "kernelbase", "kernel32", "api-ms-"};
+    for (const char* p : kPrefixes) {
+        std::size_t i = 0;
+        for (; p[i] != '\0'; ++i) {
+            char c = name[i];
+            if (c == '\0') { break; }
+            if (c >= 'A' && c <= 'Z') { c = static_cast<char>(c - 'A' + 'a'); }
+            if (c != p[i]) { break; }
+        }
+        if (p[i] == '\0') { return true; }
+    }
+    return false;
 }
 
 // WHAT A CHILD PROCESS'S ABSORBED FAULT ADDS TO A REPORT, and what it takes
@@ -753,8 +784,8 @@ struct ChildFault {
 
 // The whole report, written incrementally so a deadlock in the unwinder still
 // leaves the identifying half on disk. See the file header.
-void writeReport(const char* reason, unsigned long code, std::uintptr_t faultAddr,
-                 EXCEPTION_POINTERS* ep, const ChildFault* child = nullptr) {
+__declspec(noinline) void writeReport(const char* reason, unsigned long code, std::uintptr_t faultAddr,
+                                      EXCEPTION_POINTERS* ep, const ChildFault* child = nullptr) {
     if (!g_enabled || g_crashDir[0] == '\0') { return; }
 
     const long seq = ::InterlockedIncrement(&g_reportSeq);
@@ -773,9 +804,34 @@ void writeReport(const char* reason, unsigned long code, std::uintptr_t faultAdd
     // A no-op for an address the table already covers, and for address 0.
     adoptModuleContaining(faultAddr);
 
+    // WHICH FRAME NAMES AN ABORT (field: three abort reports that all read "captureFramesGuarded", whatever aborted). The four endings that arrive with no
+    // exception context - std::terminate, a pure call, a bad CRT parameter and abort() - are reported from inside the handler the CRT called, so the
+    // address the handler can see (its own return address) is in the C runtime and the first frames of a walk are the reporter's own. The walk is made
+    // HERE, before the header, skipping the reporter's three frames; the signature, the `address:` line and the head of the stack section then name the
+    // first frame that is not the C/C++ runtime's (ucrtbase, vcruntime, msvcp, ntdll, kernel): the code that aborted. Every abort cause therefore has
+    // its own group, and one cause is one group on every Windows build (the runtime's offsets differ per build, the program's do not). When no such
+    // frame is found the address is the handler's, as before.
+    int preWalked = -1;
+    std::uintptr_t namedAddr = faultAddr;
+    if (ep == nullptr && child == nullptr && code >= 0xE0000003ul && code <= 0xE0000006ul) {
+        preWalked = captureFramesGuarded(nullptr, true, kReporterFrames);
+        for (int i = 0; i < preWalked; ++i) { adoptModuleContaining(static_cast<std::uintptr_t>(g_frames[i])); }
+        int pick = -1;
+        for (int i = 0; i < preWalked && pick < 0; ++i) {
+            DiagModule m;
+            std::uintptr_t off = 0;
+            if (resolveAddress(static_cast<std::uintptr_t>(g_frames[i]), m, off) && !isRuntimeModule(m.name)) { pick = i; }
+        }
+        if (pick >= 0) {
+            for (int i = pick; i < preWalked; ++i) { g_frames[i - pick] = g_frames[i]; }
+            preWalked -= pick;
+            namedAddr = static_cast<std::uintptr_t>(g_frames[0]);
+        }
+    }
+
     DiagModule fm;
     std::uintptr_t foff = 0;
-    const bool resolved = resolveAddress(faultAddr, fm, foff);
+    const bool resolved = resolveAddress(namedAddr, fm, foff);
     char sig[17];
     const char* sigModule = resolved ? fm.name : "?";
     // A fault in no module at all hashes the process's own tag when it has one
@@ -802,7 +858,7 @@ void writeReport(const char* reason, unsigned long code, std::uintptr_t faultAdd
     e.str("\ncode: 0x");
     e.hex(code, 8);
     e.str("\naddress: ");
-    e.addr(faultAddr);
+    e.addr(namedAddr);
     e.str("\nsignature: ");
     e.str(sig);
     e.str("\nthread: ");
@@ -819,7 +875,7 @@ void writeReport(const char* reason, unsigned long code, std::uintptr_t faultAdd
     // reason string, the child's exit code and the attempt number are the whole
     // of what this process knows, and they are worth more than a stack of the
     // observer.
-    const int nFrames = (child != nullptr) ? 0 : captureFramesGuarded(ep, true);
+    const int nFrames = (child != nullptr) ? 0 : (preWalked >= 0 ? preWalked : captureFramesGuarded(ep, true));
     // The same naming for every frame the walk found: a late-mapped DLL is
     // usually the top of the stack, not its only appearance.
     for (int i = 0; i < nFrames; ++i) {
@@ -1049,6 +1105,47 @@ void enterFatal(const char* what, unsigned long code, std::uintptr_t addr) {
     handlerCannotRun(entry == FaultPathEntry::SameThread, what, code, addr);
 }
 
+// THE GRAPHICS-FAULT MARKER (core/relaunch_marker.hpp): when the faulting module is a graphics-card vendor's driver, a five-line file is left in the
+// per-machine folder, so that the next start draws without the graphics card. Written on the fault path, so: no allocation, no lock, no CRT stream -
+// the text is formatted by hand into a stack buffer and written with one CreateFile/WriteFile (the same calls the report's fallback uses), and the
+// module's time stamp is read from its mapped header under __try. The path and the count already in the file were prepared on the healthy path
+// (installCrashHandlers). Written whether or not diagnostics reporting is on: it is the program's own memory of what its machine cannot do, it holds
+// a module's file name, a count and two numbers, and it is never sent.
+void noteGraphicsDriverFault(std::uintptr_t addr) {
+    if (g_gfxMarkerPath[0] == '\0') { return; }
+    DiagModule fm;
+    std::uintptr_t off = 0;
+    if (!resolveAddress(addr, fm, off) || !isGraphicsDriverModule(fm.name)) { return; }
+    unsigned long stamp = 0;
+    __try {
+        const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(fm.base);
+        if (dos->e_magic == IMAGE_DOS_SIGNATURE) {
+            const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(fm.base + static_cast<std::uintptr_t>(dos->e_lfanew));
+            if (nt->Signature == IMAGE_NT_SIGNATURE) { stamp = nt->FileHeader.TimeDateStamp; }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        stamp = 0;
+    }
+    char text[256];
+    Emit e;
+    e.buf = text;
+    e.cap = sizeof(text);
+    e.str("module: ");
+    e.str(fm.name);
+    e.str("\ncount: ");
+    e.dec(g_gfxMarkerPrevCount + 1);
+    e.str("\nstamp: 0x");
+    e.hex(stamp, 8);
+    e.str("\nsize: 0x");
+    e.hex(static_cast<unsigned long long>(fm.size), 8);
+    e.str("\nnotice: pending\n");
+    const HANDLE h = ::CreateFileA(g_gfxMarkerPath, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) { return; }
+    DWORD written = 0;
+    ::WriteFile(h, text, static_cast<DWORD>(e.len), &written, nullptr);
+    ::CloseHandle(h);
+}
+
 LONG WINAPI sehFilter(EXCEPTION_POINTERS* ep) {
     const unsigned long code =
         (ep != nullptr && ep->ExceptionRecord != nullptr)
@@ -1068,6 +1165,7 @@ LONG WINAPI sehFilter(EXCEPTION_POINTERS* ep) {
         default: break;
     }
     enterFatal(reason, code, addr);
+    noteGraphicsDriverFault(addr);
     faultLine(reason, code, addr);
     stderrAttribution(code, addr);
     writeReport(reason, code, addr, ep);
@@ -1164,6 +1262,18 @@ void installCrashHandlers(const CrashHandlerConfig& cfg) {
     // every install, like the rest of the configuration.
     copyPrintable(g_reasonSuffix, kReasonSuffixBytes, cfg.reasonSuffix);
     copyPrintable(g_unresolvedTag, kSignatureTagBytes, cfg.unresolvedSignatureTag);
+
+    // THE GRAPHICS-FAULT MARKER's path and its count so far, for noteGraphicsDriverFault: only for a real session (the caller hands a reports folder
+    // to a session that may write; a tool or a helper process hands none). Healthy path: this allocates and reads a file.
+    g_gfxMarkerPath[0] = '\0';
+    g_gfxMarkerPrevCount = 0;
+    if (!cfg.crashDir.empty()) {
+        const std::string markerPath = graphicsFaultMarkerPath();
+        if (!markerPath.empty() && markerPath.size() < kPathBytes) {
+            std::memcpy(g_gfxMarkerPath, markerPath.c_str(), markerPath.size() + 1);
+            g_gfxMarkerPrevCount = readGraphicsFaultMarker(markerPath).count;
+        }
+    }
 
     // REMEMBERED EVEN WHEN DISABLED, and NOT created: a session that starts
     // with diagnostics switched off must leave no directory behind, but the

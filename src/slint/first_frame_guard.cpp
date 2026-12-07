@@ -20,6 +20,7 @@
 #endif
 
 #include "core/i18n.hpp"
+#include "core/relaunch_marker.hpp"
 #include "core/sentinel.hpp"
 
 namespace foxsdr::slintguard {
@@ -70,22 +71,58 @@ Mark parseMark(const std::string& value) {
     return m;
 }
 
-Mark takeMark() {
-    const char* v = std::getenv(kMarkEnv);
-    if (v == nullptr || *v == '\0') { return Mark{}; }
-    const Mark m = parseMark(v);
+namespace {
+
+// THE REMEMBERED GRAPHICS-DRIVER FAULT (core/relaunch_marker.hpp): when the last run died inside a graphics card's driver, this start is the restarted one
+// from the first frame. Windows only: the marker is written by the Windows crash handler.
+void rememberedGraphicsFault(Mark& m) {
 #if defined(_WIN32)
-    ::SetEnvironmentVariableA(kMarkEnv, nullptr);   // removed from both copies of the environment
-    _putenv_s(kMarkEnv, "");
+    const std::string path = cascade::core::graphicsFaultMarkerPath();
+    if (path.empty()) { return; }
+    const cascade::core::GraphicsFaultMarker g = cascade::core::readGraphicsFaultMarker(path);
+    if (!g.present) { return; }
+    cascade::core::GlChoice choice = cascade::core::GlChoice::Unset;   // FOXSDR_GL, the setting the classic window's start-up reads, is honoured the same way
+    if (const char* gl = std::getenv("FOXSDR_GL")) {
+        if (_stricmp(gl, "hardware") == 0) { choice = cascade::core::GlChoice::Hardware; }
+        if (_stricmp(gl, "software") == 0) { choice = cascade::core::GlChoice::Software; }
+    }
+    const cascade::core::GraphicsStartDecision d = cascade::core::decideGraphicsStart(g, cascade::core::readDriverIdentity(g.module), choice);
+    if (const std::string line = cascade::core::graphicsStartLine(d, g); !line.empty()) { std::fprintf(stderr, "foxsdr-slint: %s\n", line.c_str()); }
+    if (d.clearMarker) { cascade::core::clearGraphicsFaultMarker(path); }
+    if (!d.software) { return; }
+    m.present = true;   // the restarted program's start: Skia's software renderer, and no guard of its own
+    m.remembered = true;
+    m.module = g.module;
+    m.noticeDue = d.showNotice;
+    if (d.showNotice) { cascade::core::writeGraphicsFaultMarker(path, cascade::core::withNoticeShown(g)); }   // told once: written before it is shown
 #else
-    ::unsetenv(kMarkEnv);
+    (void)m;
 #endif
+}
+
+}  // namespace
+
+Mark takeMark() {
+    Mark m;
+    const char* v = std::getenv(kMarkEnv);
+    if (v != nullptr && *v != '\0') {
+        m = parseMark(v);
+#if defined(_WIN32)
+        ::SetEnvironmentVariableA(kMarkEnv, nullptr);   // removed from both copies of the environment
+        _putenv_s(kMarkEnv, "");
+#else
+        ::unsetenv(kMarkEnv);
+#endif
+    }
+    if (!m.present) { rememberedGraphicsFault(m); }
     return m;
 }
 
 // ---- the words ---------------------------------------------------------------------------------------------------------------------------
 
 std::string noticeTitle() { return tr("FoxSDR started again"); }
+std::string noticeTitle(const Mark& m) { return m.remembered ? cascade::core::graphicsNoticeTitle() : noticeTitle(); }
+std::string noticeSentence(const Mark& m) { return m.remembered ? cascade::core::graphicsNoticeText(m.module) : noticeSentence(); }
 std::string noticeSentence() { return tr("FoxSDR stopped before its window appeared, so it started again without using the graphics card."); }
 std::string gaveUpSentence() {
     return tr("FoxSDR stopped again before its window appeared, even without using the graphics card, so it has not tried again.");

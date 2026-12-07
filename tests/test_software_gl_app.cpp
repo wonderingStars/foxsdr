@@ -17,6 +17,14 @@
 //   software    FOXSDR_GL=software: llvmpipe from the start, in one process.
 //   driver      nothing set: the graphics driver is asked first, and on a machine whose driver
 //               works nothing about the software renderer happens at all.
+//   remembered  (0.99.118, fix lane E, cause 4) a graphics-fault marker in the per-machine folder, as the
+//               crash handler leaves it after a crash inside a graphics driver: the next start is on
+//               llvmpipe from the first frame, tells the person once and writes that down; the start
+//               after says nothing and is still on llvmpipe; FOXSDR_GL=hardware clears it and uses the
+//               graphics card; a marker whose driver is no longer the one on disk is cleared.
+//
+// UNVERIFIED on a real Intel graphics driver: no driver is crashed here (a stand-in DLL named like one is
+// faulted in tests/test_crash_capture.cpp); the window's start on the marker is real.
 //
 // Every run points FOXSDR_DIAG_DIR, CASCADE_CONFIG_TEST, APPDATA and LOCALAPPDATA at a scratch
 // tree: the user's configuration, log and plugins are never touched. Each is a bounded
@@ -80,9 +88,11 @@ struct Run {
     DWORD code = 0xDEAD0001ul;
     std::string log;  // the diagnostics log both processes wrote
     std::string out;  // standard output and error, as the process that was started was given them
+    std::string marker;  // graphics-fault.txt in the per-machine folder after the run (empty: no such file)
 };
 
-Run runApp(const char* tag, const std::vector<std::pair<const char*, const char*>>& env) {
+// `seedMarker`: the text of a graphics-fault marker (core/relaunch_marker.hpp) to leave in the per-machine folder before the start.
+Run runApp(const char* tag, const std::vector<std::pair<const char*, const char*>>& env, const std::string& seedMarker = std::string()) {
     Run r;
     const char* tmp = std::getenv("TEMP");
     const fs::path base = (tmp != nullptr && *tmp != '\0') ? fs::path(tmp) : fs::path(".");
@@ -96,6 +106,7 @@ Run runApp(const char* tag, const std::vector<std::pair<const char*, const char*
         cfg << "{ \"telemetryEnabled\": false, \"updateCheckEnabled\": false, \"sourceKind\": \"siggen\", "
                "\"volume\": 0.0, \"uiTheme\": \"today\", \"interfaceScale\": \"100\" }\n";
     }
+    if (!seedMarker.empty()) { std::ofstream(dir / "graphics-fault.txt", std::ios::binary | std::ios::trunc) << seedMarker; }
     for (const char* v : kRunVars) { ::SetEnvironmentVariableA(v, nullptr); }
     ::SetEnvironmentVariableA("FOXSDR_DIAG_DIR", dir.string().c_str());
     ::SetEnvironmentVariableA("CASCADE_CONFIG_TEST", (dir / "config.json").string().c_str());
@@ -136,6 +147,7 @@ Run runApp(const char* tag, const std::vector<std::pair<const char*, const char*
     ::CloseHandle(pi.hProcess);
     r.log = readFile(dir / "logs" / "foxsdr.log");
     r.out = readFile(outPath);
+    r.marker = readFile(dir / "graphics-fault.txt");
     std::printf("%s: exit %lu, %zu bytes of log\n", tag, static_cast<unsigned long>(r.code), r.log.size());
     if (g_checksFailed == 0) { fs::remove_all(dir, ec); }
     return r;
@@ -170,6 +182,8 @@ int main() {
                               " window: the second FoxSDR process ended with exit code 0"}));
         CHECK(count(r.log, " window: handing over") == 1);
         CHECK(!contains(r.log, "error dialog"));
+        // cause 9: the second process says WHY the first one handed over, one word of a fixed list (GLFW 65543 = version-unavailable)
+        CHECK(count(r.log, " window: the software renderer is in use because the first start could not use the graphics driver (version-unavailable)") == 1);
         // the second process's own output, through the handle the first was given
         CHECK(contains(r.out, "cascade: rendered 3 frames"));
     }
@@ -190,6 +204,7 @@ int main() {
         // the first process never showed its window, and nothing was built on the old context
         CHECK(count(r.log, " window: window shown") == 1);
         CHECK(count(r.log, "fonts: ") == 1);
+        CHECK(count(r.log, " window: the software renderer is in use because the first start could not use the graphics driver (old-opengl)") == 1);
         CHECK(contains(r.out, "cascade: rendered 3 frames"));
     }
 
@@ -197,11 +212,48 @@ int main() {
     {
         const Run r = runApp("software", {{"FOXSDR_GL", "software"}});
         CHECK(r.started && r.code == 0);
+        CHECK(!contains(r.log, "the software renderer is in use because the first start"));   // no hand-over, no reason
         CHECK(inOrder(r.log, {" window: FOXSDR_GL=software; the software renderer is used from the start",
                               " window: software renderer loaded from softgl (GALLIUM_DRIVER=llvmpipe)",
                               " window: GLFW initialised", kLlvmpipe, " window: window shown"}));
         CHECK(!contains(r.log, "handing over") && !contains(r.log, "started again by process"));
         CHECK(contains(r.out, "cascade: rendered 3 frames"));
+    }
+
+    // remembered (cause 4). A module that is not on this machine ("zz..." is in no System32), so the marker cannot be shown to be out of date.
+    {
+        const std::string marker = "module: zzfakegfxicd64.dll\ncount: 1\nstamp: 0x11111111\nsize: 0x00002000\nnotice: pending\n";
+        // First start after the crash: software from the first frame, ONE process (no refused window, no hand-over), the person told, and that written down.
+        const Run first = runApp("remembered", {}, marker);
+        CHECK(first.started && first.code == 0);
+        CHECK(inOrder(first.log, {" window: a fault in the graphics driver (zzfakegfxicd64.dll, 1 time) is remembered; the software renderer is used from the start",
+                                  " window: software renderer loaded from softgl (GALLIUM_DRIVER=llvmpipe)",
+                                  " window: the person is told, once, that the graphics card is not used because its driver (zzfakegfxicd64.dll) faulted before",
+                                  " window: notice dialog suppressed for a flagged run", " window: GLFW initialised", kLlvmpipe, " window: window shown"}));
+        CHECK(!contains(first.log, "handing over") && !contains(first.log, "started again by process"));
+        CHECK(contains(first.out, "FOXSDR_GL=hardware") && contains(first.out, "graphics-fault.txt"));   // the words, on standard error as well
+        CHECK(contains(first.marker, "module: zzfakegfxicd64.dll") && contains(first.marker, "notice: shown"));
+        CHECK(contains(first.out, "cascade: rendered 3 frames"));
+        // The start after that: still the software renderer, and NOT told again.
+        const Run second = runApp("remembered-2", {}, first.marker);
+        CHECK(second.started && second.code == 0);
+        CHECK(contains(second.log, " window: a fault in the graphics driver (zzfakegfxicd64.dll, 1 time) is remembered"));
+        CHECK(contains(second.log, kLlvmpipe));
+        CHECK(!contains(second.log, "the person is told") && !contains(second.out, "FOXSDR_GL=hardware"));
+        CHECK(second.marker == first.marker);   // still there: it clears by a driver update or the person's switch, not by time
+        // THE PERSON'S SWITCH: FOXSDR_GL=hardware uses the graphics card and clears the marker.
+        const Run hw = runApp("remembered-hardware", {{"FOXSDR_GL", "hardware"}}, marker);
+        CHECK(hw.started && hw.code == 0);
+        CHECK(contains(hw.log, " window: FOXSDR_GL=hardware clears the remembered graphics driver fault; the graphics card is used"));
+        CHECK(!contains(hw.log, "llvmpipe") && !contains(hw.log, "software renderer loaded"));
+        CHECK(hw.marker.empty());
+        // A DRIVER UPDATE: the marker names a module that IS on this machine (kernel32.dll stands in for a driver) with another time stamp: cleared.
+        const Run upd = runApp("remembered-updated", {}, "module: kernel32.dll\ncount: 3\nstamp: 0x00000001\nsize: 0x00001000\nnotice: shown\n");
+        CHECK(upd.started && upd.code == 0);
+        CHECK(contains(upd.log, " window: the graphics driver module kernel32.dll is not the one that faulted; the remembered fault is cleared and the graphics card is tried again"));
+        CHECK(!contains(upd.log, "llvmpipe") && !contains(upd.log, "software renderer loaded"));
+        CHECK(upd.marker.empty());
+        // No marker: nothing about it in the log (the "driver" run below also holds this).
     }
 
     // driver: nothing set - the graphics driver is asked first. On a machine whose driver works

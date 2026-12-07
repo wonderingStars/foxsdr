@@ -17,9 +17,14 @@
 //   - THAT ONE ENDS FIRST TOO: the guard shows one message (a bounded run prints it) and ends. There is no third start. Only a program without
 //     the mark starts a guard, and a guard starts the program at most once, so no chain of restarts can form.
 //
-// WHAT IT DOES NOT DO. A start that HANGS is not touched (nothing ended). Nothing is remembered: the next start tries the graphics card again.
-// It sends nothing and writes no file; the crash and watcher reports of the failed start are made as they always were, under the Diagnostics
-// switch. Windows only: elsewhere arm() does nothing.
+// WHAT IT DOES NOT DO. A start that HANGS is not touched (nothing ended). The restart itself is not remembered: the next start tries the graphics
+// card again. It sends nothing and writes no file; the crash and watcher reports of the failed start are made as they always were, under the
+// Diagnostics switch. Windows only: elsewhere arm() does nothing.
+//
+// REMEMBERED (0.99.118, fix lane E, cause 4): a crash INSIDE a graphics driver after the window was up - which this guard cannot see, and which no
+// restart can undo - leaves the graphics-fault marker (core/relaunch_marker.hpp; the crash handler writes it). takeMark() reads it: the next start is
+// treated like the restarted one (Skia's software renderer, no guard, the notice) with `remembered` set, and the notice is said once. FOXSDR_GL=hardware
+// clears the marker; a graphics driver that is no longer the build that faulted clears it.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #pragma once
@@ -61,6 +66,10 @@ struct Mark {
     unsigned long firstPid = 0;
     unsigned long firstExit = 0;
     std::uintptr_t startedEvent = 0;   // 0: none
+    // The graphics-fault marker is what put this start on the software renderer (present is then true, with no first pid and no event).
+    bool remembered = false;
+    bool noticeDue = false;            // remembered, and the person has not been told yet (takeMark has already written that down)
+    std::string module;                // the driver module's file name, for the notice
 };
 Mark parseMark(const std::string& value);
 // Once, at the start of main(): reads the mark and clears it, so that nothing this program starts carries it.
@@ -69,6 +78,8 @@ Mark takeMark();
 // ---- the words the person reads (tr() keys) -------------------------------------------------------------------------------------------
 std::string noticeTitle();
 std::string noticeSentence();   // in the restarted window
+std::string noticeTitle(const Mark& m);      // the restarted window's, or the remembered driver fault's (core::graphicsNoticeTitle)
+std::string noticeSentence(const Mark& m);
 std::string gaveUpSentence();   // the guard's message when the restart ended too
 
 // ---- the window's side -----------------------------------------------------------------------------------------------------------------

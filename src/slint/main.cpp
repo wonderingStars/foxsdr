@@ -232,7 +232,7 @@ int main(int argc, char** argv) {
     // mode, a refused argument or a link handed to the instance already running ends the process here.
     const BootResult boot = bootProcess(ProcessKind::Host, argc, argv);
     if (boot.exit) { return boot.exitCode; }
-    if (gfxMark.present) {
+    if (gfxMark.present && !gfxMark.remembered) {   // (a remembered start was not a restart: first_frame_guard says why on stderr)
         cascade::core::diagLogf("window: started again by the start-up guard - process %lu ended with 0x%08lX before its window had appeared; this run draws with Skia's software renderer",
                                 gfxMark.firstPid, gfxMark.firstExit);
     }
@@ -1611,9 +1611,9 @@ int main(int argc, char** argv) {
     int handoverAt = 0;   // FOXSDR_HANDOVER_AT=<tick>: a drive script chooses Legacy at that tick (window_handover.hpp, test seams)
     if (const char* e = std::getenv(cascade::core::handover::kAtEnv); e != nullptr) { handoverAt = std::atoi(e); }
     handoverHost.showNote(cascade::core::handover::noteSentence(boot.handover, cascade::core::handover::Window::New));   // started by a hand-over that could not open the other window
-    if (gfxMark.present) {   // started again by the start-up guard (first_frame_guard.hpp): the window says so, once, in the same sheet
-        handoverHost.showNotice(foxsdr::slintguard::noticeTitle(), foxsdr::slintguard::noticeSentence());
-        std::fprintf(stderr, "foxsdr-slint: window notice: %s\n", foxsdr::slintguard::noticeSentence().c_str());
+    if (gfxMark.present && (!gfxMark.remembered || gfxMark.noticeDue)) {   // started again by the start-up guard, or on the software renderer because a graphics driver faulted last time (first_frame_guard.hpp): the window says so, once, in the same sheet
+        handoverHost.showNotice(foxsdr::slintguard::noticeTitle(gfxMark), foxsdr::slintguard::noticeSentence(gfxMark));
+        std::fprintf(stderr, "foxsdr-slint: window notice: %s\n", foxsdr::slintguard::noticeSentence(gfxMark).c_str());
     }
     {
         using SR = foxsdr::slintlayouts::SaveResult;
