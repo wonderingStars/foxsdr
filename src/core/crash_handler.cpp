@@ -751,23 +751,6 @@ __declspec(noinline) int captureFramesGuarded(EXCEPTION_POINTERS* ep, bool mayWa
 // onPureCall, onInvalidParameter) that called it. All three are never inlined (__declspec(noinline); the handlers are called through a pointer).
 constexpr int kReporterFrames = 3;
 
-// The C/C++ runtime's and the system's own modules: a frame in one of these is "how the program was ended", not "what ended it".
-bool isRuntimeModule(const char* name) {
-    if (name == nullptr) { return false; }
-    static const char* const kPrefixes[] = {"ucrtbase", "vcruntime", "msvcp", "msvcr", "concrt", "ntdll", "kernelbase", "kernel32", "api-ms-"};
-    for (const char* p : kPrefixes) {
-        std::size_t i = 0;
-        for (; p[i] != '\0'; ++i) {
-            char c = name[i];
-            if (c == '\0') { break; }
-            if (c >= 'A' && c <= 'Z') { c = static_cast<char>(c - 'A' + 'a'); }
-            if (c != p[i]) { break; }
-        }
-        if (p[i] == '\0') { return true; }
-    }
-    return false;
-}
-
 // WHAT A CHILD PROCESS'S ABSORBED FAULT ADDS TO A REPORT, and what it takes
 // away. Present (non-null) only on the reportAbsorbedChildFault path: the fault
 // happened in ANOTHER PROCESS, so this one has no frames to offer and no

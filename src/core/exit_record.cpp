@@ -75,6 +75,90 @@ void installExitRecording() {
 
 }  // namespace cascade::core
 
+#elif defined(_WIN32)
+
+#include <windows.h>
+
+#include <atomic>
+#include <cstdint>
+#include <cstdlib>
+
+#include "core/breadcrumb.hpp"
+#include "core/diag_report.hpp"
+
+namespace cascade::core {
+
+namespace {
+
+std::atomic<bool> g_installed{false};
+std::atomic<DWORD> g_mainThread{0};
+
+// WHO CALLED, written into the page. Both hooks run on the thread that is ending the process, with the caller still on its stack: our own frame(s), then the
+// frames of whatever runs the hook (ucrtbase for exit(); ntdll and kernel32 for ExitProcess), then the code that asked. So the caller is the first frame
+// past the runtime's. Under the loader lock with every other thread gone (the detach hook), so: no heap, no lock of ours, no log, no file - a stack capture,
+// describeModuleContaining (which takes neither the loader's lock nor the heap's) and stores into a page that already exists.
+__declspec(noinline) void recordExit(breadcrumb::ExitCall call) noexcept {
+    if (!g_installed.load(std::memory_order_acquire) || !breadcrumb::exitCallerWanted()) { return; }
+    DiagModule m;
+    std::uintptr_t offset = 0;
+    bool named = false;
+    __try {
+        void* frames[48];
+        const USHORT n = ::RtlCaptureStackBackTrace(0, 48, frames, nullptr);
+        bool pastOwn = false;
+        for (USHORT i = 0; i < n; ++i) {
+            const bool known = describeModuleContaining(reinterpret_cast<std::uintptr_t>(frames[i]), m, offset);
+            const bool runtime = known && isRuntimeModule(m.name);
+            if (runtime) {
+                pastOwn = true;
+                continue;
+            }
+            if (!pastOwn) { continue; }
+            named = known;
+            break;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        named = false;  // the call is still written down: only the caller could not be read
+    }
+    const breadcrumb::ExitThread thread = ::GetCurrentThreadId() == g_mainThread.load(std::memory_order_relaxed)
+                                              ? breadcrumb::ExitThread::Main
+                                              : breadcrumb::ExitThread::Other;
+    breadcrumb::noteExitCaller(call, thread, named ? m.name : nullptr, static_cast<std::uint64_t>(offset));
+}
+
+// exit(), and a return from main. An EXECUTABLE's atexit goes into ucrtbase's process-wide table, so this also runs for an exit() called from a DLL that shares
+// that runtime. A module with its own copy of the C runtime does not reach it; the detach callback below sees that one.
+void onCExit() { recordExit(breadcrumb::ExitCall::CExit); }
+
+// ExitProcess, by whoever calls it: Windows tells the executable's TLS callbacks the process is detaching. TerminateProcess tells nobody, which is what makes
+// an empty record mean something.
+void NTAPI onProcessDetach(PVOID, DWORD reason, PVOID) {
+    if (reason == DLL_PROCESS_DETACH) { recordExit(breadcrumb::ExitCall::ExitProcess); }
+}
+
+}  // namespace
+
+}  // namespace cascade::core
+
+// The TLS callback, in the section the loader walks. /INCLUDE keeps both the directory and the entry when the linker drops unreferenced data (/OPT:REF).
+#pragma comment(linker, "/INCLUDE:_tls_used")
+#pragma comment(linker, "/INCLUDE:cascadeExitRecordTls")
+#pragma section(".CRT$XLF", long, read)
+extern "C" __declspec(allocate(".CRT$XLF")) const PIMAGE_TLS_CALLBACK cascadeExitRecordTls = &cascade::core::onProcessDetach;
+
+namespace cascade::core {
+
+void installExitRecording() {
+    if (g_installed.load(std::memory_order_acquire)) { return; }
+    g_mainThread.store(::GetCurrentThreadId(), std::memory_order_relaxed);
+    prepareModuleAdoption();  // the healthy-path half of naming a module mapped later
+    (void)std::atexit(&onCExit);  // were it refused, the detach callback still sees the exit
+    g_installed.store(true, std::memory_order_release);
+    breadcrumb::noteExitRecordingArmed();
+}
+
+}  // namespace cascade::core
+
 #else
 
 namespace cascade::core {

@@ -1129,8 +1129,10 @@ it last drew one, which part of drawing the window is under way (a number for
 one of the nineteen words listed under `frame-scope` above), whether the window
 is being dragged or resized or a menu is open, and whether Windows has said the
 session is closing. **The page
-has no room for text, so it can never hold a name, a path, a frequency or an
-address.** When FoxSDR ends, the sentinel writes ONE report in the same folder
+has no room for text, with one exception since 0.99.119, on Windows: the file
+name of a module that asked FoxSDR to end (*Who ended it*, below). It can never
+hold a folder, a path, a frequency, a network address or anything you typed.**
+When FoxSDR ends, the sentinel writes ONE report in the same folder
 and format as the others - and none at all when FoxSDR ended normally, or already
 wrote a report of this ending itself. The sentinel sends nothing: its report is
 sent, like every other, at the next start, under the same switch and the same
@@ -1154,7 +1156,7 @@ sentinel report carries exactly these lines and no others:
 | `foreign-modules` | `NahimicOSD.dll, RTSSHooks64.dll`, or `(not recorded)` | Since 0.99.69: the same list of **file names** as the line of that name in the first table of this page - the other programs' components that were loaded into FoxSDR; never a folder or a version; a file name can say that a piece of software is installed on your computer, so it is stated here - but rebuilt from FoxSDR's own log, because the sentinel reads none of FoxSDR's memory: it takes the `modules:` line and the `module arrived:` lines FoxSDR wrote to its log file (from the whole of that session, not only the last 256 lines) and re-checks every name. `(not recorded)` when the log has neither - Diagnostics was switched on part-way through the session, or the log has been rotated past them. |
 | `uptime-sec` | `2731` | How many seconds FoxSDR had been running. |
 | `fault-thread-own` | `unknown` | Always `unknown`: the sentinel sees no stack. |
-| the log | the last 256 lines | The end of this session's log, read back from the log file - the same lines a crash report carries from memory, scrubbed by exactly the same rule when it is uploaded. When two copies of FoxSDR run at once they share one log file, so the tail is the end of that shared file. |
+| the log | the last 256 lines | The end of this session's log, read back from the log file - the same lines a crash report carries from memory, scrubbed by exactly the same rule when it is uploaded. On Windows since 0.99.119 its last line can be the exit record (*Who ended it*, below), which the sentinel writes itself. When two copies of FoxSDR run at once they share one log file, so the tail is the end of that shared file. |
 
 Which endings are **sent** and which are **kept on your machine**, by the
 sentence the `reason` begins with:
@@ -1166,6 +1168,23 @@ sentence the `reason` begins with:
 | `startup` | `sentinel: ended before the first frame` | sent |
 | `outside` | `sentinel: ended from outside, window was drawing` | kept here |
 | `session` | `sentinel: ended as the session closed` | kept here |
+
+**Who ended it (since 0.99.119, Windows only).** When something inside FoxSDR's
+process ends it with an ordinary `exit` or `ExitProcess` call - FoxSDR itself, or a
+plugin, a driver or any other component loaded into it - FoxSDR notes which of the
+two calls it was, **the file name of the module that made it (never its folder) and
+the distance into that file**, and whether it was the thread that draws the window.
+If that happens before FoxSDR's own close has got as far as closing the window,
+and the exit code is not a crash code, the sentinel's report ends its log with one
+line saying so, for example
+`sentinel: exit record: the program ended itself: ExitProcess was called from some_plugin.dll+0x104B on another thread, directly or by that module's own copy of the C runtime's exit`,
+or saying that there was no exit record. That line is sent with the log when the
+report is one that is sent (the table above), under the same switch and limits. A
+file name can say that a piece of software is installed on your computer, so it is
+stated here; it is the same kind of name the module list, the frames and the
+`foreign-modules` line already carry. A name that is not a plain file name is
+written as `an unknown module`. Nothing is noted with Diagnostics off, or at the
+end of an ordinary close.
 
 **Windows' own record of a crash (since 0.99.66, Windows only).** When FoxSDR ends
 with a Windows crash code that nothing inside it could report - the first two

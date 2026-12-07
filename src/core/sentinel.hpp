@@ -174,6 +174,15 @@ inline constexpr const char* kSentinelWindowFailedLead = "the application ended 
 // was being torn down, say - is what it says.
 bool sentinelWindowFailed(const breadcrumb::Snapshot& crumb, bool exitKnown, unsigned long code);
 
+// WHO ENDED IT (0.99.119, Windows; core/exit_record.hpp): the line a report carries for an ending with a code that is not a fault, reached before the
+// shutdown had finished - that the program ended itself, by which call, from which module and thread, or that there is no exit record, which is what
+// TerminateProcess leaves. Empty for every other ending, for a process that was not recording its exit calls (Linux has its own record), and with reports off.
+//
+// IT IS A LINE OF THE REPORT'S LOG SECTION, THE LAST ONE, AND NOT PART OF THE REASON: the reason is a closed sentence the site reads exactly (an extra word
+// there and it reads the class alone), and the signature that groups reports must not change with the module. A log line travels in the upload as it is.
+inline constexpr const char* kSentinelExitRecordLead = "sentinel: exit record: ";
+std::string sentinelExitRecordLine(const breadcrumb::Snapshot& crumb, bool exitKnown, unsigned long code);
+
 // ---------------------------------------------------------------------------
 // HOW A POSIX PROCESS ENDED, carried through the platform-neutral `code` (0.99.78).
 //
@@ -223,6 +232,7 @@ struct SentinelVerdict {
     std::string signatureTag;   // hashed with the code: "sentinel:<class>:<phase>[:<scope>]"
     std::int64_t silentMs = -1; // how long the heartbeat had been silent; -1 unknown
     PhaseLabel phase{"unknown", "unknown"};
+    std::string exitRecord;     // sentinelExitRecordLine, or empty; the last line of the report's log section
     bool write() const { return cls != SentinelClass::None; }
     bool upload() const { return sentinelClassUploads(cls); }
 };

@@ -22,7 +22,9 @@ if(NOT WIN32)
         test_engine_api_hotplug
         # The hand-off holder is a second process started with CreateProcessA and ended with TerminateProcess (PROCESS_INFORMATION, GetModuleFileNameA,
         # GetCurrentProcessId, __declspec(noinline)): arm64 run 45272697461 stopped on exactly these. A POSIX holder (fork/exec, kill, getpid) is a rewrite.
-        test_radio_reports_engine)
+        test_radio_reports_engine
+        # The Windows exit record (core/exit_record.hpp, 0.99.119): exit(), ExitProcess() and TerminateProcess() of real processes, with DLLs loaded.
+        test_win_exit_record)
     foreach(_t ${CASCADE_WINDOWS_ONLY_TESTS})
         list(REMOVE_ITEM CASCADE_TESTS "${CMAKE_CURRENT_SOURCE_DIR}/${_t}.cpp")
     endforeach()
@@ -481,6 +483,23 @@ if(WIN32)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_late/$<CONFIG>")
 endif()
 
+# THE DLLs THAT END THE PROCESS (tests/fixtures/exit_probe_dll.cpp, 0.99.119), for test_win_exit_record: exit() and ExitProcess() called from a module that
+# is not the application, built with the C runtime shared (/MD) and linked in (/MT, as every published plugin is - a plugin's exit() is its own copy's). And
+# the same code as a real plugin that calls exit(0) a while after it is loaded, for the end-to-end run; it is never copied anywhere by the build. Windows only.
+if(WIN32)
+    foreach(_crt md mt plugin)
+        add_library(exit_probe_${_crt} MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/exit_probe_dll.cpp")
+        set_target_properties(exit_probe_${_crt} PROPERTIES
+            PREFIX ""
+            LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_exit/$<CONFIG>"
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_exit/$<CONFIG>")
+    endforeach()
+    set_property(TARGET exit_probe_md PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+    set_property(TARGET exit_probe_mt exit_probe_plugin PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
+    target_compile_definitions(exit_probe_plugin PRIVATE CASCADE_EXIT_PROBE_PLUGIN)
+    target_include_directories(exit_probe_plugin PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+endif()
+
 # A DLL NAMED LIKE AN INTEL OPENGL DRIVER (ig11icd64.dll), for test_crash_capture and test_gfx_freeze_marker: the same faulting export as late_fault_fixture, in a folder of its own, so that a
 # fault inside it is a fault in "a graphics driver" to the crash handler (the graphics-fault marker, 0.99.118). Windows only.
 if(WIN32)
@@ -914,6 +933,9 @@ foreach(src ${CASCADE_TESTS})
         # Run as a "running update setup" under the setup's own file name (see the fixture above).
         add_dependencies(${name} update_setup_fixture)
         add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:update_setup_fixture>")
+    elseif(name STREQUAL "test_win_exit_record" AND TARGET exit_probe_md)
+        add_dependencies(${name} exit_probe_md exit_probe_mt)
+        add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:exit_probe_md>" "$<TARGET_FILE:exit_probe_mt>")
     elseif(name STREQUAL "test_crash_late_module" AND TARGET late_fault_fixture)
         # Loads the late fixture by full path after arming its handlers.
         add_dependencies(${name} late_fault_fixture)

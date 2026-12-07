@@ -339,6 +339,23 @@ bool leafNameFromSectionName(const SectionNameBuffer& sb, char* dst, std::size_t
 
 }  // namespace
 
+// The C/C++ runtime's and the system's own modules: a frame in one of these is "how the program was ended", not "what ended it".
+bool isRuntimeModule(const char* name) {
+    if (name == nullptr) { return false; }
+    static const char* const kPrefixes[] = {"ucrtbase", "vcruntime", "msvcp", "msvcr", "concrt", "ntdll", "kernelbase", "kernel32", "api-ms-"};
+    for (const char* p : kPrefixes) {
+        std::size_t i = 0;
+        for (; p[i] != '\0'; ++i) {
+            char c = name[i];
+            if (c == '\0') { break; }
+            if (c >= 'A' && c <= 'Z') { c = static_cast<char>(c - 'A' + 'a'); }
+            if (c != p[i]) { break; }
+        }
+        if (p[i] == '\0') { return true; }
+    }
+    return false;
+}
+
 void prepareModuleAdoption() {
 #if defined(_WIN32)
     const HMODULE ntdll = ::GetModuleHandleW(L"ntdll.dll");
