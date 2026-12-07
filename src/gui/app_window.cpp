@@ -779,12 +779,11 @@ void tellUserWindowFailed(const char* what, int frames, bool softwareTried) {
 
 // THE PERSON IS TOLD, ONCE, that FoxSDR starts without the graphics card because the driver faulted last time (core/relaunch_marker.hpp, the graphics-fault
 // marker). The marker is written back as "told" FIRST, so that a program that dies while the box is up does not say it again; a bounded run logs the line and
-// shows no box (errorDialogAllowed). The log line holds the driver module's file name and nothing else of the machine.
+// shows no box (errorDialogAllowed). The log line names no module (the log travels with reports); the file name is in the local marker and the on-screen notice only.
 void tellUserGraphicsFaultRemembered(const std::string& markerPath, const cascade::core::GraphicsFaultMarker& marker, int frames) {
     namespace wp = cascade::gui::windowplatform;
     cascade::core::writeGraphicsFaultMarker(markerPath, cascade::core::withNoticeShown(marker));
-    cascade::core::diagLogf("window: the person is told, once, that the graphics card is not used because its driver (%s) faulted before",
-                            marker.module.c_str());
+    cascade::core::diagLogf("window: the person is told, once, that the graphics card is not used because its driver faulted before");
     const std::string text = cascade::core::graphicsNoticeText(marker.module);
     std::fprintf(stderr, "cascade: %s\n%s\n", cascade::core::graphicsNoticeTitle().c_str(), text.c_str());
     if (!wp::errorDialogAllowed(frames)) {

@@ -226,10 +226,11 @@ int main() {
         // First start after the crash: software from the first frame, ONE process (no refused window, no hand-over), the person told, and that written down.
         const Run first = runApp("remembered", {}, marker);
         CHECK(first.started && first.code == 0);
-        CHECK(inOrder(first.log, {" window: a fault in the graphics driver (zzfakegfxicd64.dll, 1 time) is remembered; the software renderer is used from the start",
+        CHECK(inOrder(first.log, {" window: a fault in the graphics driver (1 time) is remembered; the software renderer is used from the start",
                                   " window: software renderer loaded from softgl (GALLIUM_DRIVER=llvmpipe)",
-                                  " window: the person is told, once, that the graphics card is not used because its driver (zzfakegfxicd64.dll) faulted before",
+                                  " window: the person is told, once, that the graphics card is not used because its driver faulted before",
                                   " window: notice dialog suppressed for a flagged run", " window: GLFW initialised", kLlvmpipe, " window: window shown"}));
+        CHECK(!contains(first.log, "zzfakegfxicd64"));   // THE LOG TRAVELS WITH REPORTS: no module file name in it (the marker and the notice have it)
         CHECK(!contains(first.log, "handing over") && !contains(first.log, "started again by process"));
         CHECK(contains(first.out, "FOXSDR_GL=hardware") && contains(first.out, "graphics-fault.txt"));   // the words, on standard error as well
         CHECK(contains(first.marker, "module: zzfakegfxicd64.dll") && contains(first.marker, "notice: shown"));
@@ -237,8 +238,9 @@ int main() {
         // The start after that: still the software renderer, and NOT told again.
         const Run second = runApp("remembered-2", {}, first.marker);
         CHECK(second.started && second.code == 0);
-        CHECK(contains(second.log, " window: a fault in the graphics driver (zzfakegfxicd64.dll, 1 time) is remembered"));
+        CHECK(contains(second.log, " window: a fault in the graphics driver (1 time) is remembered"));
         CHECK(contains(second.log, kLlvmpipe));
+        CHECK(!contains(second.log, "zzfakegfxicd64"));
         CHECK(!contains(second.log, "the person is told") && !contains(second.out, "FOXSDR_GL=hardware"));
         CHECK(second.marker == first.marker);   // still there: it clears by a driver update or the person's switch, not by time
         // THE PERSON'S SWITCH: FOXSDR_GL=hardware uses the graphics card and clears the marker.
@@ -250,7 +252,7 @@ int main() {
         // A DRIVER UPDATE: the marker names a module that IS on this machine (kernel32.dll stands in for a driver) with another time stamp: cleared.
         const Run upd = runApp("remembered-updated", {}, "module: kernel32.dll\ncount: 3\nstamp: 0x00000001\nsize: 0x00001000\nnotice: shown\n");
         CHECK(upd.started && upd.code == 0);
-        CHECK(contains(upd.log, " window: the graphics driver module kernel32.dll is not the one that faulted; the remembered fault is cleared and the graphics card is tried again"));
+        CHECK(contains(upd.log, " window: the graphics driver is not the one that faulted; the remembered fault is cleared and the graphics card is tried again"));
         CHECK(!contains(upd.log, "llvmpipe") && !contains(upd.log, "software renderer loaded"));
         CHECK(upd.marker.empty());
         // No marker: nothing about it in the log (the "driver" run below also holds this).
