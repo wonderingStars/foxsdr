@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstdint>
+#include <array>
 #include <functional>
 #include <memory>
 #include <string>
@@ -24,6 +25,7 @@
 #include "sonde3d_logic.hpp"
 #include "survey3d_logic.hpp"
 #include "tunnel3d_logic.hpp"
+#include "panewf3d_logic.hpp"
 #include "waterfall3d_compositor.hpp"
 
 namespace foxsdr::slintview3d {
@@ -52,6 +54,14 @@ public:
     void pushWaterfallFrame(std::int64_t tMs, const float* bins, std::size_t n, std::uint64_t windowKey);
     // The tick: read the cameras and choices back, repaint what is on screen and changed, save what was changed and has settled.
     void publish(const Wf3dContext& wf);
+    // THE RADIO PANES' 3D SURFACE (the multi-radio layouts, fix release 0.99.118; panewf3d_logic.hpp): each pane on screen can show its own radio's waterfall as the surface, chosen by the
+    // pane's own 2D / 3D keys. The host says which slots have a pane on screen (the history, scene and picture of every other slot are freed at once), feeds each radio's frames, and
+    // publishes each pane once a tick; the choices, cameras and wells' sizes come back through the WorkspaceModel's callbacks, which wire() answers.
+    void paneScreen(const std::array<bool, kPaneSlots>& onScreen);
+    void pushPaneFrame(int slot, std::int64_t tMs, const float* bins, std::size_t n, std::uint64_t windowKey);
+    // `visible`: the RECEIVER tab is the page on screen (a surface is not repainted behind another tab).
+    void publishPane(int slot, const PaneFrame& frame, bool visible);
+
     // The radar scope's 3D AIRSPACE (the SCOPE tab): what the scope plots this tick (ScopePublisher::radar3dFeed). Repainted only while the scope is up with a position and the 3D view is chosen.
     void publishRadar(const Radar3dFeed& feed, std::int64_t nowMs);
     // The demod scope's 3D TUNNEL (the DEMOD SCOPE window on a baseband input): the newest I/Q samples (ScopePublisher::tunnel3dFeed). Repainted only while the window is open on I/Q or VECTOR

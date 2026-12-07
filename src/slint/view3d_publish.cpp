@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "core/config.hpp"
@@ -119,6 +120,21 @@ struct View3DPublisher::Impl {
     bool splitTaken = false;
     int renderW = 0, renderH = 0;
     int appliedShading = -1;
+
+    // ---- the radio panes' 3D surfaces (panewf3d_logic.hpp): one bank of per-slot histories and cameras, one picture buffer and one model row per slot ----
+    PaneWf3dBank paneBank;
+    struct PaneRt {
+        scene3d::SceneSurface surface;
+        PaneWf3d row;
+        bool rowSet = false;
+        std::size_t renders = 0, labelCount = 0;
+        bool hasData = false;
+        int w = 0, h = 0;
+        double worstMs = 0.0;   // the slowest paint of this slot since the program started (the bank forgets it with the history)
+    };
+    std::array<PaneRt, kPaneSlots> paneRt;
+    std::shared_ptr<slint::VectorModel<PaneWf3d>> paneModel;
+    std::int64_t paneLastNowMs = 0;
 
     // ---- the radar scope's 3D airspace ----
     ViewState radar = radarDefaults();
@@ -412,6 +428,7 @@ struct View3DPublisher::Impl {
         tunnel.opt[1] = std::clamp(tunnel.opt[1], 0, 1);
         survey = prefs.get(kViewSurvey, surveyDefaults());
         sonde = prefs.get(kViewSonde, sondeDefaults());
+        paneBank.setChoices(decodePaneChoices(prefs.raw(kRawPanes)));   // each radio pane's own 2D / 3D choice, by slot
     }
 
     void apply() {
@@ -448,6 +465,49 @@ struct View3DPublisher::Impl {
         g.set_sonde_elevation(sonde.elevation);
         g.set_sonde_zoom(sonde.zoom);
         sondeSig.clear();
+        // the radio panes: eight rows by slot, each with its remembered choice and a default camera
+        std::vector<PaneWf3d> rows;
+        for (int i = 0; i < kPaneSlots; ++i) {
+            PaneRt& p = paneRt[static_cast<std::size_t>(i)];
+            fillPaneRow(i);
+            rows.push_back(p.row);
+            p.rowSet = true;
+        }
+        paneModel = std::make_shared<slint::VectorModel<PaneWf3d>>(std::move(rows));
+        ui.global<WorkspaceModel>().set_wf3d(paneModel);
+    }
+
+    // The pane row of `slot` as the bank says it is now (the picture, labels and words are the ones last painted and are not touched).
+    void fillPaneRow(int slot) {
+        PaneRt& p = paneRt[static_cast<std::size_t>(slot)];
+        const PaneChoice c = paneBank.choice(slot);
+        const scene3d::Camera cam = paneBank.camera(slot);
+        if (!p.rowSet) {
+            p.row.picture = slint::Image();
+            p.row.labels = std::make_shared<slint::VectorModel<Scene3DLabel>>();
+            p.row.empty = slint::SharedString();
+        }
+        p.row.on = c.on;
+        p.row.azimuth = cam.azimuthDeg;
+        p.row.elevation = cam.elevationDeg;
+        p.row.zoom = cam.zoom;
+        p.row.depth = c.depth;
+    }
+    void setPaneRow(int slot) {
+        if (paneModel == nullptr) { return; }
+        paneModel->set_row_data(static_cast<std::size_t>(slot), paneRt[static_cast<std::size_t>(slot)].row);
+    }
+    // A pane left the screen (its radio removed, the layout back to One, a page turned): the picture, the labels and the buffers go with its history.
+    void releasePane(int slot) {
+        PaneRt& p = paneRt[static_cast<std::size_t>(slot)];
+        p.surface = scene3d::SceneSurface();
+        p.row.picture = slint::Image();
+        p.row.labels = std::make_shared<slint::VectorModel<Scene3DLabel>>();
+        p.row.empty = slint::SharedString();
+        p.hasData = false;
+        p.labelCount = 0;
+        fillPaneRow(slot);
+        setPaneRow(slot);
     }
 
     // THE SAVE: the text of every view, when it changed, into the interface half (a bounded run keeps it in the host's copy, which `state cfg.view3d` reads, and writes no file:
@@ -458,6 +518,7 @@ struct View3DPublisher::Impl {
         prefs.set(kViewTunnel, tunnel);
         prefs.set(kViewSurvey, survey);
         prefs.set(kViewSonde, sonde);
+        prefs.setRaw(kRawPanes, encodePaneChoices(paneBank.choices()));
         const std::string text = prefs.serialize();
         if (text == savedText) { return; }
         savedText = text;
@@ -596,6 +657,51 @@ struct View3DPublisher::Impl {
         for (const scene3d::Label3D& l : res.labels) { labels.push_back({l.x, l.y, ss(l.text), colourOf(l.rgba), l.align, l.kind}); }
         g.set_radar_labels(std::make_shared<slint::VectorModel<Scene3DLabel>>(std::move(labels)));
         g.set_radar_empty(ss(feed.emptyText));
+    }
+
+    // THE PANES' SURFACES, once a tick for each pane on screen: the row follows the bank (choice, depth, camera), and while the pane is on 3D and something it is made of moved, the picture is repainted
+    // from THIS slot's history, window and range into THIS slot's buffer. A pane on 2D, or a window that is not on the RECEIVER tab, costs nothing.
+    void panePublish(int slot, const PaneFrame& f, bool visible) {
+        if (slot < 0 || slot >= kPaneSlots || !paneBank.live(slot)) { return; }
+        paneLastNowMs = f.nowMs;
+        PaneRt& p = paneRt[static_cast<std::size_t>(slot)];
+        bool changed = false;
+        {   // the row follows the bank
+            const PaneChoice c = paneBank.choice(slot);
+            const scene3d::Camera cam = paneBank.camera(slot);
+            if (p.row.on != c.on || p.row.depth != c.depth || p.row.azimuth != cam.azimuthDeg || p.row.elevation != cam.elevationDeg || p.row.zoom != cam.zoom) {
+                fillPaneRow(slot);
+                changed = true;
+            }
+        }
+        if (visible) {
+            const auto res = paneBank.paintIfChanged(slot, f, [&](int w, int h) { p.w = w; p.h = h; return p.surface.begin(w, h); });
+            if (res) {
+                p.row.picture = p.surface.image();
+                p.surface.flip();
+                ++p.renders;
+                p.worstMs = std::max(p.worstMs, paneBank.worstPaintMs(slot));
+                p.hasData = res->hasData;
+                p.labelCount = res->labels.size();
+                std::vector<Scene3DLabel> labels;
+                labels.reserve(res->labels.size());
+                for (const scene3d::Label3D& l : res->labels) { labels.push_back({l.x, l.y, ss(l.text), colourOf(l.rgba), l.align, l.kind}); }
+                p.row.labels = std::make_shared<slint::VectorModel<Scene3DLabel>>(std::move(labels));
+                p.row.empty = ss(!res->hasData && !f.running ? std::string(cascade::i18n::tr("No spectrum: its radio is not running.")) : std::string());
+                changed = true;
+            }
+        }
+        if (changed) { setPaneRow(slot); }
+    }
+
+    // THE PANES ON SCREEN: a slot that left is freed (history, scene, buffers, picture).
+    void paneScreen(const std::array<bool, kPaneSlots>& mask) {
+        std::array<bool, kPaneSlots> was{};
+        for (int i = 0; i < kPaneSlots; ++i) { was[static_cast<std::size_t>(i)] = paneBank.live(i); }
+        paneBank.onScreen(mask);
+        for (int i = 0; i < kPaneSlots; ++i) {
+            if (was[static_cast<std::size_t>(i)] && !paneBank.live(i)) { releasePane(i); }
+        }
     }
 
     void waterfall(const Wf3dContext& ctx) {
@@ -799,6 +905,50 @@ void View3DPublisher::wire() {
         i.radarSig.clear();
         i.save();
     });
+    // THE RADIO PANES' OWN CHOICES (the WorkspaceModel's wf3d callbacks, each naming its radio, 1-based): the choice and the depth are remembered per slot like the single view's, the camera and the well's
+    // size are the pane's own. The row is set at once so the key the user pressed is lit in the same frame.
+    const auto& wm = ui_.global<WorkspaceModel>();
+    wm.on_wf3d_view_selected([this](int radio, bool on) {
+        Impl& i = *impl_;
+        const int slot = radio - 1;
+        if (slot < 0 || slot >= kPaneSlots) { return; }
+        PaneChoice c = i.paneBank.choice(slot);
+        c.on = on;
+        i.paneBank.setChoice(slot, c);
+        i.fillPaneRow(slot);
+        i.setPaneRow(slot);
+        i.save();
+    });
+    wm.on_wf3d_depth_selected([this](int radio, int depth) {
+        Impl& i = *impl_;
+        const int slot = radio - 1;
+        if (slot < 0 || slot >= kPaneSlots) { return; }
+        PaneChoice c = i.paneBank.choice(slot);
+        c.depth = std::clamp(depth, 0, 2);
+        i.paneBank.setChoice(slot, c);
+        i.fillPaneRow(slot);
+        i.setPaneRow(slot);
+        i.save();
+    });
+    wm.on_wf3d_camera([this](int radio, float az, float el, float zm) {
+        const int slot = radio - 1;
+        if (slot < 0 || slot >= kPaneSlots) { return; }
+        scene3d::Camera c;
+        c.azimuthDeg = az;
+        c.elevationDeg = el;
+        c.zoom = zm;
+        impl_->paneBank.setCamera(slot, c);   // kept while the program runs (a layout switch keeps it); not saved
+    });
+    wm.on_wf3d_reset([this](int radio) {
+        const int slot = radio - 1;
+        if (slot < 0 || slot >= kPaneSlots) { return; }
+        impl_->paneBank.resetCamera(slot);
+    });
+    wm.on_wf3d_size([this](int radio, int w, int h) {
+        const int slot = radio - 1;
+        if (slot < 0 || slot >= kPaneSlots) { return; }
+        impl_->paneBank.setWellSize(slot, w, h);
+    });
     g.on_wf_reset_view([this] {
         Impl& i = *impl_;
         const ViewState d = waterfallDefaults();
@@ -816,6 +966,9 @@ void View3DPublisher::pushWaterfallFrame(std::int64_t tMs, const float* bins, st
 }
 
 void View3DPublisher::publish(const Wf3dContext& wf) { impl_->waterfall(wf); }
+void View3DPublisher::paneScreen(const std::array<bool, kPaneSlots>& onScreen) { impl_->paneScreen(onScreen); }
+void View3DPublisher::pushPaneFrame(int slot, std::int64_t tMs, const float* bins, std::size_t n, std::uint64_t windowKey) { impl_->paneBank.push(slot, tMs, bins, n, windowKey); }
+void View3DPublisher::publishPane(int slot, const PaneFrame& frame, bool visible) { impl_->panePublish(slot, frame, visible); }
 void View3DPublisher::setRadarPickHook(std::function<void(const std::string& id)> hook) { impl_->radarPickHook = std::move(hook); }
 void View3DPublisher::publishRadar(const Radar3dFeed& feed, std::int64_t nowMs) { impl_->radarPublish(feed, nowMs); }
 void View3DPublisher::publishTunnel(const TunnelFeed& feed, std::int64_t nowMs) { impl_->tunnelPublish(feed, nowMs); }
@@ -833,6 +986,34 @@ std::string View3DPublisher::readState(const std::string& what, std::string& out
     const Impl& m = *impl_;
     char b[64];
     const auto num = [&](double v) { std::snprintf(b, sizeof(b), "%.2f", v); out = b; return std::string(); };
+    if (what == "pane.count") { out = std::to_string(m.paneBank.liveCount()); return std::string(); }   // the panes alive (on screen) now
+    if (what.rfind("pane.", 0) == 0) {   // pane.<radio 1-8>.<what>: a radio pane's own 3D surface (the multi-radio layouts)
+        const std::size_t dot = what.find('.', 5);
+        const int radio = dot == std::string::npos ? 0 : std::atoi(what.substr(5, dot - 5).c_str());
+        if (radio < 1 || radio > kPaneSlots) { return "view3d.pane.<1-8>.on|live|depth|azimuth|elevation|zoom|renders|triangles|pixels|labels|rows|realrows|data|w|h|bytes|worstms, or view3d.pane.count, not view3d." + what; }
+        const int slot = radio - 1;
+        const std::string k = what.substr(dot + 1);
+        const PaneWf3dBank& pb = m.paneBank;
+        const Impl::PaneRt& rt = m.paneRt[static_cast<std::size_t>(slot)];
+        if (k == "on") { out = pb.choice(slot).on ? "1" : "0"; return std::string(); }
+        if (k == "live") { out = pb.live(slot) ? "1" : "0"; return std::string(); }
+        if (k == "depth") { out = std::to_string(pb.choice(slot).depth); return std::string(); }
+        if (k == "azimuth") { return num(pb.camera(slot).azimuthDeg); }
+        if (k == "elevation") { return num(pb.camera(slot).elevationDeg); }
+        if (k == "zoom") { return num(pb.camera(slot).zoom); }
+        if (k == "renders") { out = std::to_string(rt.renders); return std::string(); }
+        if (k == "triangles") { out = std::to_string(pb.lastTriangles(slot)); return std::string(); }
+        if (k == "pixels") { out = std::to_string(pb.lastPixels(slot)); return std::string(); }
+        if (k == "labels") { out = std::to_string(rt.labelCount); return std::string(); }
+        if (k == "rows") { out = std::to_string(pb.historyRows(slot)); return std::string(); }
+        if (k == "realrows") { out = std::to_string(pb.lastRealRows(slot)); return std::string(); }
+        if (k == "data") { out = rt.hasData ? "1" : "0"; return std::string(); }
+        if (k == "w") { out = std::to_string(rt.w); return std::string(); }
+        if (k == "h") { out = std::to_string(rt.h); return std::string(); }
+        if (k == "worstms") { return num(rt.worstMs); }
+        if (k == "bytes") { out = std::to_string(pb.bytesHeld(slot)); return std::string(); }
+        return "view3d.pane.<1-8>.on|live|depth|azimuth|elevation|zoom|renders|triangles|pixels|labels|rows|realrows|data|w|h|bytes|worstms, or view3d.pane.count, not view3d." + what;
+    }
     if (what == "wf.on") { out = m.wf.on ? "1" : "0"; return std::string(); }
     if (what == "wf.azimuth") { return num(m.wf.azimuth); }
     if (what == "wf.elevation") { return num(m.wf.elevation); }
@@ -906,7 +1087,7 @@ std::string View3DPublisher::readState(const std::string& what, std::string& out
     if (what == "radar.picks") { out = std::to_string(m.radarPicks.size()); return std::string(); }
     if (what == "radar.w") { out = std::to_string(m.radarW); return std::string(); }
     if (what == "radar.h") { out = std::to_string(m.radarH); return std::string(); }
-    return "view3d.wf.on|azimuth|elevation|zoom|depth|shading|renders|triangles|pixels|labels|span|realrows|rows|data|w|h, or view3d.radar.on|azimuth|tilt|zoom|scale|renders|aircraft|onground|trails|pixels|labels|tags|w|h, or view3d.tunnel.on|azimuth|elevation|zoom|depth|depthms|colour|renders|points|pixels|labels|w|h, or view3d.survey.on|azimuth|elevation|zoom|renders|channels|triangles|pixels|ranked|labels|first|w|h, or view3d.sonde.on|azimuth|elevation|zoom|renders|balloons|samples|ascent|descent|burst|pixels|labels|id|w|h, not view3d." + what;
+    return "view3d.wf.on|azimuth|elevation|zoom|depth|shading|renders|triangles|pixels|labels|span|realrows|rows|data|w|h, or view3d.pane.<1-8>.on|live|depth|azimuth|elevation|zoom|renders|triangles|pixels|labels|rows|realrows|data|w|h|bytes|worstms, or view3d.pane.count, or view3d.radar.on|azimuth|tilt|zoom|scale|renders|aircraft|onground|trails|pixels|labels|tags|w|h, or view3d.tunnel.on|azimuth|elevation|zoom|depth|depthms|colour|renders|points|pixels|labels|w|h, or view3d.survey.on|azimuth|elevation|zoom|renders|channels|triangles|pixels|ranked|labels|first|w|h, or view3d.sonde.on|azimuth|elevation|zoom|renders|balloons|samples|ascent|descent|burst|pixels|labels|id|w|h, not view3d." + what;
 }
 
 std::string View3DPublisher::summaryLine() const {
@@ -914,7 +1095,19 @@ std::string View3DPublisher::summaryLine() const {
     char b[1500];
     std::snprintf(b, sizeof(b), "view3d: waterfall on=%d, %zu renders, last %.2f ms, worst %.2f ms, %zu triangles, %zu rows kept, %zu saves, %d buffer detaches; radar on=%d, %zu renders, last %.2f ms, worst %.2f ms, %zu aircraft (%zu without altitude), %zu trail segments, %d buffer detaches; tunnel on=%d, %zu renders, last %.2f ms, worst %.2f ms, %zu points, %d buffer detaches; survey on=%d, %zu renders, last %.2f ms, worst %.2f ms, %zu channels, %zu triangles, %d buffer detaches; sonde on=%d, %zu renders, last %.2f ms, worst %.2f ms, %zu balloons, %zu samples, %d buffer detaches", m.wf.on ? 1 : 0, m.renders, m.lastRenderMs,
                   m.worstRenderMs, m.lastTriangles, m.history.size(), m.saves, m.surface.detaches(), m.radar.on ? 1 : 0, m.radarRenders, m.radarLastMs, m.radarWorstMs, m.radarAircraft, m.radarOnGround, m.radarTrailSegs, m.radarSurface.detaches(), m.tunnel.on ? 1 : 0, m.tunnelRenders, m.tunnelLastMs, m.tunnelWorstMs, m.tunnelPoints, m.tunnelSurface.detaches(), m.survey.on ? 1 : 0, m.surveyRenders, m.surveyLastMs, m.surveyWorstMs, m.surveyChannels, m.surveyTriangles, m.surveySurface.detaches(), m.sonde.on ? 1 : 0, m.sondeRenders, m.sondeLastMs, m.sondeWorstMs, m.sondeBalloons, m.sondeSamples, m.sondeSurface.detaches());
-    return b;
+    // the radio panes' surfaces: how many paints, the worst one, the buffer detaches, and what the live panes hold (panewf3d_logic.hpp)
+    std::size_t paneRenders = 0, paneBytes = 0;
+    double paneWorst = 0.0;
+    int paneDetaches = 0;
+    for (int i = 0; i < kPaneSlots; ++i) {
+        paneRenders += m.paneRt[static_cast<std::size_t>(i)].renders;
+        paneWorst = std::max(paneWorst, m.paneRt[static_cast<std::size_t>(i)].worstMs);
+        paneBytes += m.paneBank.bytesHeld(i);
+        paneDetaches += m.paneRt[static_cast<std::size_t>(i)].surface.detaches();
+    }
+    char p[200];
+    std::snprintf(p, sizeof(p), "; panes live=%zu, %zu renders, worst %.2f ms, %.2f MB held, %d buffer detaches", m.paneBank.liveCount(), paneRenders, paneWorst, static_cast<double>(paneBytes) / 1048576.0, paneDetaches);
+    return std::string(b) + p;
 }
 
 }  // namespace foxsdr::slintview3d

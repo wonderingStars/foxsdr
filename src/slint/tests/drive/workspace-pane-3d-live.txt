@@ -1,0 +1,48 @@
+#! frames=1000 size=1600x900
+# workspace-pane-3d-live (0.99.118 fix): the panes' own 3D SURFACE with LIVE radios - radios 2 and 3 are generator radios opened through the engine's real RADIO_ADD, each with its own tone
+# (+60 kHz and -90 kHz from the centre), so their spectra differ. Radio 2 and radio 3 go to 3D; each surface is drawn (data, triangles) from its own radio. A radio that STOPS keeps its pane
+# and its surface; a radio that is REMOVED while its pane is on 3D takes its history with it (live 0, rows 0) and the other pane is untouched; a radio added in that slot again starts with an
+# empty history and its own choice (3D) kept.
+10 state workspace.radios == 1
++1 radio add 2 60000
++1 radio add 3 -90000
++30 state workspace.radios == 3
++1 click "2 x 2"
++12 state workspace.shown == 2
+state view3d.pane.count == 3
++1 click "Radio 2: 3D SURFACE"
++1 click "Radio 3: 3D SURFACE"
++100 state view3d.pane.2.data == 1
+state view3d.pane.3.data == 1
+state view3d.pane.2.triangles > 100
+state view3d.pane.3.triangles > 100
+state view3d.pane.1.renders == 0
+state view3d.pane.2.rows > 40
+state view3d.pane.3.rows > 40
++1 shot "pane-3d-live-two.png"
+# a radio stops: its pane stays up and keeps drawing from what it has
++1 click "Stop Radio 2"
++20 state running == 1
+state view3d.pane.2.live == 1
+state view3d.pane.2.on == 1
+state view3d.pane.3.renders > 5
++1 click "Start Radio 2"
++20 state view3d.pane.2.live == 1
+# radio 3 is removed while its pane is on 3D
++1 radio remove 3
++25 state workspace.radios == 2
+state view3d.pane.3.live == 0
+state view3d.pane.3.rows == 0
+state view3d.pane.3.on == 1
+state view3d.pane.2.live == 1
+state view3d.pane.2.data == 1
+state view3d.pane.count == 2
+# a radio comes back in slot 3 with another tone: an empty history, the choice kept, its own surface
++1 radio add 3 150000
++25 state workspace.radios == 3
+state view3d.pane.3.live == 1
+state view3d.pane.3.rows < 40
+state view3d.pane.3.on == 1
++100 state view3d.pane.3.data == 1
+state view3d.pane.3.triangles > 100
++1 shot "pane-3d-live-readded.png"

@@ -53,6 +53,8 @@ private:
 
 // The names of the entries kept verbatim.
 inline constexpr const char* kRawWorkspace = "workspace";
+// The radio panes' own 3D SURFACE choices (panewf3d_logic.hpp, fix release 0.99.118): one character per radio slot, eight in all.
+inline constexpr const char* kRawPanes = "wfpanes";
 // The one-click layouts (layouts_prefs.hpp, lane S1): the user's own, up to twelve, a few dozen bytes each - so this entry may be longer than the workspace's 256 bytes.
 inline constexpr const char* kRawLayouts = "layouts";
 inline constexpr std::size_t kRawLayoutsLimit = 1024;   // twelve layouts of at most 82 bytes and their separators: 995

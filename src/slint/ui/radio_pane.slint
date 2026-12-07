@@ -5,7 +5,7 @@
 //   readout row   28 px   GAIN, SQL, VOL, RATE, BIAS, the decoder chip, then the peak and SPAN at the right (they left the spectrum's own 76 px header); a narrow pane drops figures in a fixed order, below
 //   spectrum      the compact SpectrumView (its header is not drawn; the ribbon and its names are the only thing above the plot)
 //   splitter      6 px    resizes spectrum against waterfall inside this pane
-//   waterfall     the WaterfallView without its strength key (the key is the receiver view's)
+//   waterfall     the WaterfallView without its strength key (the key is the receiver view's); or, when the pane's 3D SURFACE is chosen, the surface of THIS radio (pane_wf3d.slint, 0.99.118)
 //
 // THE HEADER'S OVERFLOW RULE (design 3.5, answer 9): the frequency never gives way; the device name elides first (the full name is its tip); below `caption-min-width`
 // the four lamps lose their captions and keep them in the tooltip (the caption-less Lamp), so the row still fits at about 480 px.
@@ -25,6 +25,8 @@ import { Splitter } from "tabs.slint";
 import { ElidedHint } from "tooltip.slint";
 import { SpectrumView, AxisTick, DbTick, BandSegment, BookmarkMark, PluginMark, MarkTab, UserMarker, TraceMode, AirbandChannel } from "spectrum.slint";
 import { WaterfallView, AgeTick } from "waterfall.slint";
+import { PaneWf3d, PaneWf3dToggle, PaneWf3dView } from "pane_wf3d.slint";
+export { PaneWf3d }
 
 export struct RadioPaneData {
     radio: int,                      // the radio's number, 1-based: R1 is 1. Names the tag and colours the pane by position
@@ -141,6 +143,7 @@ export component RadioPane inherits Rectangle {
     in property <string> bias-caption: @tr("BIAS");
     in property <string> peak-caption: @tr("PEAK IN PASSBAND");
     in-out property <float> split-ratio: 0.45;         // the spectrum's share of the body under the readout row
+    in property <PaneWf3d> wf3d;                       // this pane's 3D SURFACE (the host's model by radio slot: WorkspaceModel.wf3d); `on` false is the 2D waterfall, the default
     out property <color> tint: Theme.radio-colour(root.data.radio);
     out property <bool> captions-shown: root.width >= root.caption-min-width;
 
@@ -164,6 +167,11 @@ export component RadioPane inherits Rectangle {
     callback link-clicked(int);                        // radio: the link key (stage S5): takes the radio out of the group or puts it back
     callback close-clicked(int);                       // radio: the close key (stage S4): the host removes the radio, asking first when it runs or records
     callback split-changed(int, float);                // radio, the spectrum's new share: the workspace keeps it for the radio (a pane is made again when its page comes back)
+    callback wf3d-view-selected(int, bool);            // radio, true = 3D SURFACE: the 2D / 3D choice of THIS pane
+    callback wf3d-depth-selected(int, int);            // radio, HISTORY DEPTH 0 30 s, 1 60 s, 2 120 s
+    callback wf3d-camera(int, float, float, float);    // radio, azimuth, elevation, zoom: the pane's camera moved
+    callback wf3d-reset(int);                          // radio: RESET VIEW
+    callback wf3d-size(int, int, int);                 // radio, the surface well's size in logical pixels
 
     private property <length> header-h: 30px;
     // THE READOUT ROW holds what fits, and loses figures in this order, the first named going first: PEAK, BIAS, RATE, VOL, SQL, the decoder chip, GAIN. SPAN is pinned at the right and never goes.
@@ -421,7 +429,7 @@ export component RadioPane inherits Rectangle {
         accessible-label: root.data.resize-label;
         moved(dy) => { root.split-ratio = max(0.1, min(0.9, root.split-ratio + dy / max(1px, root.body-h - Theme.splitter-h))); root.split-changed(root.data.radio, root.split-ratio); }
     }
-    waterfall := WaterfallView {
+    if !root.wf3d.on : waterfall := WaterfallView {
         x: 0px;
         y: root.header-h + root.readout-h + root.spec-h + Theme.splitter-h;
         width: root.width;
@@ -455,6 +463,35 @@ export component RadioPane inherits Rectangle {
         right-clicked(x, px, py) => { root.waterfall-menu-requested(root.data.radio, x, px, py + root.header-h + root.readout-h + root.spec-h + Theme.splitter-h); }
         wheel(x, n, shift) => { root.waterfall-wheel(root.data.radio, x, n, shift); }
         marker-hovered(i) => { root.marker-hovered(root.data.radio, i); }
+    }
+
+    // ---- THE 3D SURFACE of this pane's radio (0.99.118): the key on the 2D waterfall's top left, as the single view has it; the surface takes the waterfall's place and carries the keys in its own strip ----
+    if !root.wf3d.on : Rectangle {
+        x: 8px;
+        y: root.header-h + root.readout-h + root.spec-h + Theme.splitter-h + 8px;
+        width: wf3d-toggle.width + 8px;
+        height: wf3d-toggle.height + 6px;
+        background: Theme.wf-key-bg; border-width: Theme.hairline; border-color: Theme.line; border-radius: Theme.radius-panel;
+        wf3d-toggle := PaneWf3dToggle {
+            x: 4px; y: 3px;
+            prefix: root.data.prefix;
+            three-d: false;
+            selected(on) => { root.wf3d-view-selected(root.data.radio, on); }
+        }
+    }
+    if root.wf3d.on : PaneWf3dView {
+        x: 0px;
+        y: root.header-h + root.readout-h + root.spec-h + Theme.splitter-h;
+        width: root.width;
+        height: max(0px, root.body-h - root.spec-h - Theme.splitter-h);
+        st: root.wf3d;
+        prefix: root.data.prefix;
+        well-label: root.data.waterfall-label;
+        view-selected(on) => { root.wf3d-view-selected(root.data.radio, on); }
+        depth-selected(d) => { root.wf3d-depth-selected(root.data.radio, d); }
+        camera-moved(a, e, z) => { root.wf3d-camera(root.data.radio, a, e, z); }
+        reset-view => { root.wf3d-reset(root.data.radio); }
+        size-changed(w, h) => { root.wf3d-size(root.data.radio, w, h); }
     }
 
     // ---- the selection outline: 2 px in the radio's colour over the pane, taking no input; an unselected pane has a hairline ----

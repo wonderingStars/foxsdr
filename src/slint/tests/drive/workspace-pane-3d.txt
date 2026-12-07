@@ -1,0 +1,93 @@
+#! frames=900 testradios=4 size=1600x900
+# workspace-pane-3d (0.99.118 fix: "in side by side and 2 x 2 there is no switch and no 3D"): every pane of a multi-pane layout carries the single view's two keys, "2D" and "3D SURFACE", named
+# after its radio ("Radio 2: 3D SURFACE"). The choice is the pane's own: radio 2 on 3D and radio 3 on 3D at the same time while radios 1 and 4 stay 2D, each surface drawn from ITS radio's history
+# (the test seam's made-up radios each have their own tone). A pane that leaves the screen frees its history (state view3d.pane.<n>.live), its choice is kept and is back when it returns, and the
+# choices are remembered in the interface half's view3d setting ("wfpanes:", state cfg.view3d). The single view's own 2D / 3D choice is not touched by any of this.
+10 state workspace.radios == 4
+state view3d.pane.count == 0
++1 click "2 x 2"
++12 state workspace.shown == 2
+state view3d.pane.count == 4
++1 expect "Radio 1: 2D" checked equals "true"
++1 expect "Radio 2: 3D SURFACE" checked equals "false"
++1 expect "Radio 4: 3D SURFACE" checked equals "false"
+state view3d.pane.2.on == 0
+# the history of every pane on screen is collected whatever it shows: the surface has something to draw the moment it is asked for
++10 state view3d.pane.2.rows > 3
+state view3d.pane.3.rows > 3
+state view3d.pane.2.renders == 0
++1 click "Radio 2: 3D SURFACE"
++10 state view3d.pane.2.on == 1
+state view3d.pane.2.renders >= 1
+state view3d.pane.2.data == 1
+state view3d.pane.2.w > 200
+state view3d.pane.2.h > 40
++1 expect "Radio 2: 3D SURFACE" checked equals "true"
++1 expect "Radio 2: 2D" checked equals "false"
+state view3d.pane.1.on == 0
+state view3d.pane.1.renders == 0
+state view3d.pane.3.renders == 0
+state view3d.wf.on == 0
++1 click "Radio 3: 3D SURFACE"
++25 state view3d.pane.3.on == 1
+state view3d.pane.3.renders >= 1
+state view3d.pane.3.data == 1
+state view3d.pane.2.renders >= 1
+state view3d.pane.4.renders == 0
+# (the grid has a row every few seconds at a well this short, so the surface has triangles once the history is a few seconds long)
++90 state view3d.pane.2.triangles > 100
+state view3d.pane.3.triangles > 100
+state view3d.pane.2.pixels > 3000
+state view3d.pane.2.labels >= 10
++1 shot "workspace-pane-3d-two.png"
+# HISTORY DEPTH is the pane's own
+state view3d.pane.2.depth == 1
++1 click "Radio 2: 120 s"
++4 state view3d.pane.2.depth == 2
+state view3d.pane.3.depth == 1
+# the well takes the keys once pressed, addressed to its own pane: the arrow turns radio 3's camera only
++1 press "Radio 3 waterfall"
++12 key left
++3 state view3d.pane.3.azimuth > -57
+state view3d.pane.3.azimuth < -50
+state view3d.pane.2.azimuth > -59
+state view3d.pane.2.azimuth < -57
++1 click "Radio 4: 3D SURFACE"
++12 state view3d.pane.4.on == 1
+state view3d.pane.4.data == 1
++1 shot "workspace-pane-3d-three.png"
++1 state cfg.view3d contains "wfpanes:"
+# the choices are remembered per slot: radio 1 2D, 2 on 3D at 120 s, 3 on 3D, 4 on 3D
+state cfg.view3d contains "wfpanes:15"
+# side by side shows radios 1 and 2: radios 3 and 4 have no pane, so their histories are freed and their choices kept
++1 click "Side by side"
++12 state workspace.shown == 1
+state view3d.pane.count == 2
+state view3d.pane.3.live == 0
+state view3d.pane.3.rows == 0
+state view3d.pane.4.live == 0
+state view3d.pane.3.on == 1
+state view3d.pane.2.on == 1
++1 expect "Radio 2: 3D SURFACE" checked equals "true"
++1 expect "Radio 1: 3D SURFACE" checked equals "false"
++1 shot "workspace-pane-3d-side.png"
++1 click "One"
++12 state workspace.shown == 0
+state view3d.pane.count == 0
+state view3d.pane.2.live == 0
+state view3d.pane.2.rows == 0
+state view3d.pane.2.on == 1
+state view3d.wf.on == 0
+# back to 2 x 2: the choices are back, the histories start again, and radio 3's surface is its own again
++1 click "2 x 2"
++14 state workspace.shown == 2
+state view3d.pane.count == 4
+state view3d.pane.3.on == 1
+state view3d.pane.3.depth == 1
+state view3d.pane.2.depth == 2
++25 state view3d.pane.3.data == 1
+state view3d.pane.2.data == 1
+state view3d.pane.1.renders == 0
++1 click "Radio 2: 2D"
++4 state view3d.pane.2.on == 0
+state view3d.pane.3.on == 1

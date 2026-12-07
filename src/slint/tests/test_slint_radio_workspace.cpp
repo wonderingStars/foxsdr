@@ -500,5 +500,83 @@ int main() {
     }
     ui->global<Theme>().set_skin(workbench);
 
+    // ---- 0.99.118: EACH PANE'S OWN 2D / 3D SURFACE ("in side by side and 2 x 2 there is no switch and no 3D"). Every pane carries the single view's two keys, named after its radio; a pane on 3D shows
+    // the picture the host made for ITS radio (here a flat colour a radio: orange, green) while the other panes stay 2D (the blue waterfall picture); the choice, the depth, the camera and the well's
+    // size all come back naming the radio; the choice survives a layout switch (the host keeps it). Fake data, no host: a stand-in answers the callbacks as the host does. ----
+    {
+        g.set_layout(2); g.set_shown_layout(2); g.set_page(0); g.set_selected_radio(1);
+        g.set_cells(std::make_shared<slint::VectorModel<WorkspaceCell>>(makeCells(4)));
+        std::vector<PaneWf3d> rows(8);
+        for (PaneWf3d& r : rows) {
+            r.on = false;
+            r.picture = solid(32, 16, 255, 128, 0);
+            r.labels = std::make_shared<slint::VectorModel<Scene3DLabel>>();
+            r.empty = ss("");
+            r.azimuth = -58.0f; r.elevation = 32.0f; r.zoom = 1.0f; r.depth = 1;
+        }
+        rows[2].picture = solid(32, 16, 0, 255, 0);   // radio 3's surface is green, radio 2's orange
+        auto wfModel = std::make_shared<slint::VectorModel<PaneWf3d>>(rows);
+        g.set_wf3d(wfModel);
+        int wfRadio = 0, wfValue = -1, wfEvents = 0, sizeRadio = 0, sizeW = 0, sizeH = 0;
+        std::string wfEvent;
+        float camAz = 0, camEl = 0, camZm = 0;
+        g.on_wf3d_view_selected([&](int r, bool on) { wfEvent = "view"; wfRadio = r; wfValue = on ? 1 : 0; ++wfEvents; rows[static_cast<std::size_t>(r - 1)].on = on; wfModel->set_row_data(static_cast<std::size_t>(r - 1), rows[static_cast<std::size_t>(r - 1)]); });
+        g.on_wf3d_depth_selected([&](int r, int d) { wfEvent = "depth"; wfRadio = r; wfValue = d; ++wfEvents; rows[static_cast<std::size_t>(r - 1)].depth = d; wfModel->set_row_data(static_cast<std::size_t>(r - 1), rows[static_cast<std::size_t>(r - 1)]); });
+        g.on_wf3d_camera([&](int r, float a, float e, float z) { wfEvent = "camera"; wfRadio = r; camAz = a; camEl = e; camZm = z; ++wfEvents; });
+        g.on_wf3d_reset([&](int r) { wfEvent = "reset"; wfRadio = r; ++wfEvents; });
+        g.on_wf3d_size([&](int r, int w, int h) { sizeRadio = r; sizeW = w; sizeH = h; });
+        Frame f = render(ui, W, H);
+        const int cw = (W - 6) / 2, ch = (H - BAR - 6) / 2;
+        const int px[4] = {0, cw + 6, 0, cw + 6};
+        const int py[4] = {BAR, BAR, BAR + ch + 6, BAR + ch + 6};
+        const Rgb blue{0, 0, 255}, orange{255, 128, 0}, green{0, 255, 0};
+        const auto wellColour = [&](const Frame& fr, int pane) { return fr.at(px[pane] + cw / 2, py[pane] + ch - 40); };   // in the waterfall's area, under the strip and over the foot
+        for (int n = 1; n <= 4; ++n) {
+            const auto k3 = findOne("Radio " + std::to_string(n) + ": 3D SURFACE");
+            const auto k2 = findOne("Radio " + std::to_string(n) + ": 2D");
+            CHECKV(k3.has_value() && k2.has_value(), "Radio %d has the 2D / 3D SURFACE keys", n);
+            if (k3 && k2) { CHECKV(!k3->accessible_checked().value_or(true) && k2->accessible_checked().value_or(false), "Radio %d starts on 2D", n); }
+            CHECKV(nearColour(wellColour(f, n - 1), blue, 30), "Radio %d starts on its 2D waterfall (%s)", n, hex(wellColour(f, n - 1)).c_str());
+        }
+        // radio 2 to 3D: the key names its radio, the pane shows its surface, the others stay 2D
+        if (const auto k = findOne("Radio 2: 3D SURFACE")) { clickCentre(*k); }
+        CHECKV(wfEvent == "view" && wfRadio == 2 && wfValue == 1, "a click on Radio 2's 3D SURFACE gave '%s' radio %d value %d", wfEvent.c_str(), wfRadio, wfValue);
+        f = render(ui, W, H);
+        CHECKV(nearColour(wellColour(f, 1), orange, 30), "pane 2 shows its own surface (%s)", hex(wellColour(f, 1)).c_str());
+        CHECKV(nearColour(wellColour(f, 0), blue, 30) && nearColour(wellColour(f, 2), blue, 30) && nearColour(wellColour(f, 3), blue, 30), "the other panes stay on their 2D waterfalls");
+        CHECKV(findOne("Radio 2: 3D SURFACE") && findOne("Radio 2: 3D SURFACE")->accessible_checked().value_or(false), "Radio 2's 3D SURFACE key is now on");
+        CHECKV(sizeRadio == 2 && sizeW > 200 && sizeH > 40, "the surface well reports its size for radio 2: %d x %d (radio %d)", sizeW, sizeH, sizeRadio);
+        // radio 3 to 3D as well, at the same time: a different picture (its own), radio 2's is untouched
+        if (const auto k = findOne("Radio 3: 3D SURFACE")) { clickCentre(*k); }
+        f = render(ui, W, H);
+        CHECKV(wfRadio == 3 && nearColour(wellColour(f, 2), green, 30) && nearColour(wellColour(f, 1), orange, 30), "two panes on 3D at once, each with its own radio's picture (%s, %s)", hex(wellColour(f, 1)).c_str(), hex(wellColour(f, 2)).c_str());
+        CHECKV(nearColour(wellColour(f, 0), blue, 30) && nearColour(wellColour(f, 3), blue, 30), "panes 1 and 4 are still 2D");
+        // HISTORY DEPTH of pane 2 names its radio
+        if (const auto k = findOne("Radio 2: 120 s")) { clickCentre(*k); }
+        CHECKV(wfEvent == "depth" && wfRadio == 2 && wfValue == 2, "Radio 2's 120 s gave '%s' radio %d value %d", wfEvent.c_str(), wfRadio, wfValue);
+        f = render(ui, W, H);
+        CHECKV(findOne("Radio 2: 120 s") && findOne("Radio 2: 120 s")->accessible_checked().value_or(false) && findOne("Radio 3: 60 s")->accessible_checked().value_or(false), "the depth is per pane");
+        // the keyboard: the well takes a press and the arrow keys, addressed to its own radio
+        click(win, static_cast<float>(px[1] + cw / 2), static_cast<float>(py[1] + ch - 40));
+        settle(milliseconds(20));
+        wfEvent.clear(); wfRadio = 0;
+        keyTap(win, u8"\uF702");   // left arrow
+        settle(milliseconds(20));
+        CHECKV(wfEvent == "camera" && wfRadio == 2 && camAz > -58.0f + 4.0f && camAz < -58.0f + 6.0f, "the left arrow in pane 2's well turns pane 2's camera by 5 degrees: '%s' radio %d azimuth %.1f", wfEvent.c_str(), wfRadio, static_cast<double>(camAz));
+        if (const auto k = findOne("Radio 2: RESET VIEW")) { clickCentre(*k); }
+        CHECKV(wfEvent == "reset" && wfRadio == 2, "RESET VIEW names its radio: '%s' %d", wfEvent.c_str(), wfRadio);
+        // a layout switch keeps each pane's choice (the host keeps it): side by side shows radios 1 and 2 - radio 2 still on 3D
+        g.set_layout(1); g.set_shown_layout(1); g.set_page(0);
+        f = render(ui, W, H);
+        CHECKV(findOne("Radio 2: 3D SURFACE") && findOne("Radio 2: 3D SURFACE")->accessible_checked().value_or(false) && findOne("Radio 1: 3D SURFACE") && !findOne("Radio 1: 3D SURFACE")->accessible_checked().value_or(true), "side by side: pane 2 on 3D, pane 1 on 2D");
+        CHECKV(nearColour(f.at(3 * (W - 6) / 4 + 6, H - 60), orange, 30) && nearColour(f.at((W - 6) / 4, H - 60), blue, 30), "side by side: the right pane draws radio 2's surface, the left its 2D waterfall (%s, %s)", hex(f.at(3 * (W - 6) / 4 + 6, H - 60)).c_str(), hex(f.at((W - 6) / 4, H - 60)).c_str());
+        // 2D again
+        if (const auto k = findOne("Radio 2: 2D")) { clickCentre(*k); }
+        f = render(ui, W, H);
+        CHECKV(wfEvent == "view" && wfRadio == 2 && wfValue == 0 && nearColour(f.at(3 * (W - 6) / 4 + 6, H - 60), blue, 30), "the 2D key puts pane 2 back on its waterfall (%s)", hex(f.at(3 * (W - 6) / 4 + 6, H - 60)).c_str());
+        g.set_layout(2); g.set_shown_layout(2);
+        render(ui, W, H);
+    }
+
     return testSummary("test_slint_radio_workspace");
 }

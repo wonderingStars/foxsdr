@@ -53,7 +53,7 @@ bool goodName(const std::string& n) {
     return std::all_of(n.begin(), n.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'; });
 }
 
-bool isRawName(const std::string& n) { return n == kRawWorkspace || n == kRawLayouts; }
+bool isRawName(const std::string& n) { return n == kRawWorkspace || n == kRawLayouts || n == kRawPanes; }
 std::size_t rawLimit(const std::string& n) { return n == kRawLayouts ? kRawLayoutsLimit : 256; }
 
 std::string fmtF(float v) {
