@@ -166,6 +166,16 @@ void Engine::journalOpenStart(const std::string& kind, const std::string& args, 
     rr::global().event(ev);
 }
 
+void Engine::journalOpenCounted(const std::string& kind, const std::string& args) {
+    if (!physicalKind(kind)) { return; }
+    rr::Event ev;
+    ev.kind = "radio_open";
+    ev.radio = kind == "soundcard" ? rr::soundCardIdentity() : rr::identify(kind, args, kind == "soapy" ? std::string() : nativeLabelFor(kind, args));
+    ev.word = "start";
+    ev.countOnly = true;
+    rr::global().event(ev);
+}
+
 void Engine::journalOpenOk(const std::string& kind, const std::string& args, rr::Trigger trigger, double requestRateHz, long long openMs) {
     if (!physicalKind(kind)) { return; }
     // WHILE USAGE REPORTING IS OFF nothing is collected for a later report (0.99.115, brief 79): no slot is opened, no flag raised. (acceptsFailures: on, or not yet decided.)

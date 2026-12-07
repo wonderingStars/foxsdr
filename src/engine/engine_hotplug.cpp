@@ -4,8 +4,10 @@
 // classes the engine enumerates, parses each path to a vendor id, a product id and a class (the serial number is dropped the moment it is read), and coalesces a re-plug's burst of events into ONE
 // callback after a quiet period. This file owns one watcher per engine and acts on that callback on the control pass:
 //   * the native device list is scanned again (it opens nothing) and the SoapySDR scan is asked for through its own gate (it defers while a radio is open and says so once);
-//   * when something ARRIVED and a saved radio is waiting out a busy retry (Engine::pollSavedRadioRetry), the retry is brought forward to this pass with its attempts reset: a radio that was busy or
-//     not there a moment ago is tried the moment a device appears;
+//   * when something ARRIVED and a saved radio is waiting out a busy retry (Engine::pollSavedRadioRetry), the retry is brought forward to this pass with its attempts reset: a radio that was busy
+//     a moment ago is tried the moment a device appears;
+//   * when something ARRIVED and a radio's saved device was NOT PLUGGED IN at start-up (Engine::armSavedRadioArrival), the arrival is marked: pollSavedRadioRetry opens that device, once, when the
+//     lists show it (every radio's, 1 to 8);
 //   * the facts fact.hotplug.on, .bursts, .arrivals, .removals count what happened (counts only: no name, no serial, no path is kept, logged or reported).
 // WHAT IS NOT: a radio that is open and is pulled out is still found dead by its driver, as before, and is not re-opened by this file (the descriptor of a radio that died is not kept anywhere
 // the retry could use it: an owner decision, listed in docs/multi-radio-records/engine-serial-a.md).
@@ -58,6 +60,11 @@ void Engine::pumpHotplug() {
         // a device appeared while a saved radio is waiting: try it now (the retry's own rules - the same radio kinds, the cap on attempts - still apply)
         rx().savedRadioRetryAttempts_ = 0;
         rx().savedRadioRetryLastFailSec_ = -1.0e9;
+    }
+    if (arrived > 0) {
+        for (const std::unique_ptr<Receiver>& r : receivers_) {
+            if (r && r->savedRadioAwaited_) { r->savedRadioArrived_ = true; }
+        }
     }
 }
 

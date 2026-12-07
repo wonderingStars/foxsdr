@@ -85,6 +85,7 @@ std::atomic<bool> g_refuseAsRange{false};        // ...and its own report of a r
 std::atomic<bool> g_coerceRate{false};           // the fake radio takes a rate and runs at another one
 
 std::atomic<bool> g_realTcp{false};   // the "rtltcp" kind is the REAL RtlTcpSource (against a local listener), not the scripted fake
+std::atomic<int> g_soapyFailures{0};  // fail this many more SoapySDR opens, as a radio that is not there
 
 class FakeRadio final : public cascade::source::DeviceSource {
 public:
@@ -171,9 +172,17 @@ public:
     bool setCenterFrequencyHz(double hz) override { return inner_.setCenterFrequencyHz(hz); }
     std::size_t read(std::complex<float>* dst, std::size_t n) override { return inner_.read(dst, n); }
     const char* name() const override { return "Fake soapy radio"; }
-    const char* lastError() const override { return ""; }
+    const char* lastError() const override { return error_; }
     const char* driverKey() const override { return "soapy"; }
-    bool open(const std::string&) override { open_ = true; return true; }
+    bool open(const std::string&) override {
+        if (g_soapyFailures.load() > 0) {
+            --g_soapyFailures;
+            error_ = "SoapySDR::Device::make() no match";
+            return false;
+        }
+        open_ = true;
+        return true;
+    }
     void closeDevice() override { open_ = false; }
     bool isOpen() const override { return open_; }
     std::vector<cascade::source::GainInfo> gains() const override { return {}; }
@@ -193,6 +202,7 @@ public:
 private:
     FakeRadio inner_;
     bool open_ = false;
+    const char* error_ = "";
 };
 
 std::unique_ptr<cascade::source::DeviceSource> makeFake(const std::string& kind) {
@@ -264,6 +274,7 @@ struct AppWindowTestAccess {
         return true;
     }
     static bool deviceOpen(AppWindow& a) { return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).device_ != nullptr; }); }
+    static void selectFileRow(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).selectSource(1); }); }
     static void selectGenerator(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).selectSource(0); }); }
     static int attempts(AppWindow& a) { return passseam::read<int>(th::engine(a), [&] { return th::engine(a).savedRadioRetryAttempts_; }); }
     static void usbArrives(AppWindow& a) {
@@ -437,6 +448,10 @@ struct AppWindowTestAccess {
         });
     }
     static bool retryArmed(AppWindow& a) { return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).savedRadioRetryBusy_; }); }
+    // A PATCH or the AIRBAND MONITOR holding the radios, as far as the saved radio is concerned
+    static void setPatchRunning(AppWindow& a, bool on) { passseam::on(th::engine(a), [&] { th::engine(a).patchRunning_ = on; }); }
+    static void setAirbandListening(AppWindow& a, bool on) { passseam::on(th::engine(a), [&] { th::engine(a).airbandListening_ = on; }); }
+    static bool savedKept(AppWindow& a) { return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).restoreKeep_.valid(); }); }
     static void answer(AppWindow& a, bool move) {
         auto q = cascade::core::cmd::make(FOXAPP_OP_RADIO_HANDOFF);
         q.ival[0] = move ? 1 : 0;
@@ -642,6 +657,7 @@ void resetFake() {
     g_netFault = false;
     g_refuseAsRange = false;
     g_coerceRate = false;
+    g_soapyFailures = 0;
     cascade::core::DiagLog::instance().resetForTest();
     setNative({{"rtlsdr", "Generic RTL2832U", kArgs}});
 }
@@ -838,6 +854,7 @@ void handoffScenarios(std::vector<json>& everything) {
 }
 
 // FIELD FIX A3 scenarios
+bool everyStartHasItsResult(const std::vector<json>& q);   // (below)
 void seriesScenarios(std::vector<json>& everything) {
     auto keep = [&everything](const std::vector<json>& m) { everything.insert(everything.end(), m.begin(), m.end()); };
     // --- FIELD FIX A3: a series of busy retries that ends in giving up reports its first failure and its last, and the last one's attempt is the real ordinal ---
@@ -874,7 +891,8 @@ void seriesScenarios(std::vector<json>& everything) {
         }
         std::size_t starts = 0;
         for (const json& o : ofKind(q, "radio_open")) { if (o["body"]["phase"] == "start") { ++starts; } }
-        CHECK(starts == 5);   // the journal still shows every try
+        CHECK(starts == 2);   // the restore's and the last try's, the two that have a result to go with them (0.99.119)
+        CHECK(everyStartHasItsResult(q));
         keep(q);
     }
 
@@ -901,6 +919,365 @@ void seriesScenarios(std::vector<json>& everything) {
         CHECK(fails.size() != 2 || (fails[1]["body"]["trigger"] == "saved-retry" && fails[1]["body"]["reasonClass"] != "busy"));
     }
 
+}
+
+// ---------------------------------------------------------------------------
+// EVERY JOURNALLED START HAS ITS RESULT (0.99.119). The site pairs a radio_open start with the radio_open ok, or the radio_fail, of the same radio
+// and the same `attempt`; a start with neither is shown as "an open started and never reported a result".
+// ---------------------------------------------------------------------------
+
+using OpenKey = std::pair<std::string, long long>;   // radio, attempt
+
+std::multiset<OpenKey> startsOf(const std::vector<json>& q) {
+    std::multiset<OpenKey> out;
+    for (const json& m : ofKind(q, "radio_open")) {
+        if (m["body"]["phase"] == "start") { out.insert({m.value("radioKey", std::string()), m["body"]["attempt"].get<long long>()}); }
+    }
+    return out;
+}
+
+std::multiset<OpenKey> resultsOf(const std::vector<json>& q) {
+    std::multiset<OpenKey> out;
+    for (const json& m : ofKind(q, "radio_open")) {
+        if (m["body"]["phase"] == "ok") { out.insert({m.value("radioKey", std::string()), m["body"]["attempt"].get<long long>()}); }
+    }
+    for (const json& m : ofKind(q, "radio_fail")) { out.insert({m.value("radioKey", std::string()), m["body"]["attempt"].get<long long>()}); }
+    return out;
+}
+
+bool everyStartHasItsResult(const std::vector<json>& q) {
+    const std::multiset<OpenKey> starts = startsOf(q);
+    const std::multiset<OpenKey> results = resultsOf(q);
+    const bool all = std::includes(results.begin(), results.end(), starts.begin(), starts.end());
+    if (!all) {
+        for (const OpenKey& k : starts) { std::printf("    start  %s attempt %lld\n", k.first.c_str(), k.second); }
+        for (const OpenKey& k : results) { std::printf("    result %s attempt %lld\n", k.first.c_str(), k.second); }
+    }
+    return all;
+}
+
+void pollAt(cascade::gui::AppWindow& app, double t) {
+    Access::clock(app, t);
+    Access::poll(app);
+    CHECK(Access::settle(app));
+}
+
+void retryJournalScenarios(std::vector<json>& everything) {
+    auto keep = [&everything](const std::vector<json>& m) { everything.insert(everything.end(), m.begin(), m.end()); };
+    {
+        std::printf("  journal: a busy radio tried three times, the third opening it: every start has its result\n");
+        resetFake();
+        g_failures = 3;   // the restore and two tries
+        g_failText = cascade::usb::kInUseError;
+        th::TestWindow app;
+        Rig rig("pairbusy");
+        rig.start();
+        Access::clock(app, 0.0);
+        Access::restore(app, savedRadio());
+        pollAt(app, 2.0);
+        pollAt(app, 6.0);
+        CHECK(everyStartHasItsResult(queued(rig.qdir())));   // the series cut off here (a quit, a pick) leaves nothing unanswered
+        pollAt(app, 14.0);
+        CHECK(Access::deviceOpen(app));
+        CHECK(Access::sourceError(app).empty());   // the restore's "did not open" no longer stands
+        const std::vector<json> q = queued(rig.qdir());
+        CHECK(everyStartHasItsResult(q));
+        CHECK(startsOf(q).size() == 2);   // the restore's, and the try that opened it
+        CHECK(resultsOf(q).size() == 2);
+        keep(q);
+    }
+    {
+        std::printf("  journal: a try that the user's own choice overtook: its start and its result\n");
+        resetFake();
+        g_failures = 2;
+        g_failText = cascade::usb::kInUseError;
+        th::TestWindow app;
+        Rig rig("pairstale");
+        rig.start();
+        Access::clock(app, 0.0);
+        Access::restore(app, savedRadio());
+        Access::clock(app, 2.0);
+        Access::poll(app);
+        Access::staleTheOpen(app);
+        CHECK(Access::settle(app));
+        const std::vector<json> q = queued(rig.qdir());
+        CHECK(everyStartHasItsResult(q));
+        CHECK(startsOf(q).size() == 2);
+        keep(q);
+    }
+    {
+        std::printf("  journal: a try whose native driver leaves the tuner to SoapySDR: the native start has the native failure\n");
+        resetFake();
+        g_failures = 1;
+        g_failText = cascade::usb::kInUseError;
+        th::TestWindow app;
+        Rig rig("pairfallback");
+        rig.start();
+        cascade::core::AppConfig cfg = savedRadio();
+        cfg.sourceKind = "soapy";
+        cfg.soapyArgs = "driver=rtlsdr, serial=00000001";
+        cfg.nativeArgs.clear();
+        Access::clock(app, 0.0);
+        Access::restore(app, cfg);
+        g_failures = 1;
+        g_failText = "this dongle's tuner is not one this driver supports yet";
+        pollAt(app, 2.0);
+        CHECK(Access::deviceOpen(app));
+        const std::vector<json> q = queued(rig.qdir());
+        CHECK(everyStartHasItsResult(q));
+        CHECK(startsOf(q).size() == 2);   // the restore's, and the native try's with its failure
+        keep(q);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// A SAVED RADIO PLUGGED IN AFTER THE START (0.99.119)
+// ---------------------------------------------------------------------------
+
+const char* const kNotThere = "no RTL-SDR with serial 00000001 is present";
+
+// The restore of a saved radio that is not on the bus.
+void restoreUnplugged(cascade::gui::AppWindow& app) {
+    setNative({});
+    g_failures = 1;
+    g_failText = kNotThere;
+    Access::clock(app, 0.0);
+    Access::restore(app, savedRadio());
+    CHECK(g_opens == 1);
+    CHECK(!Access::deviceOpen(app));
+}
+
+void plugInAndPass(cascade::gui::AppWindow& app, const std::string& args = kArgs) {
+    setNative({{"rtlsdr", "Generic RTL2832U", args}});
+    Access::usbArrives(app);
+    Access::poll(app);
+    CHECK(Access::settle(app));
+}
+
+void savedRadioArrivalScenarios(std::vector<json>& everything) {
+    auto keep = [&everything](const std::vector<json>& m) { everything.insert(everything.end(), m.begin(), m.end()); };
+    {
+        std::printf("  plugged in later: opened once, with the journal's start and result\n");
+        resetFake();
+        th::TestWindow app;
+        Rig rig("arrive");
+        rig.start();
+        restoreUnplugged(app);
+        Access::usbArrives(app);   // something else arrived: the saved radio is still not listed
+        Access::poll(app);
+        CHECK(Access::settle(app));
+        CHECK(g_opens == 1);
+        plugInAndPass(app);
+        CHECK(g_opens == 2);
+        CHECK(Access::deviceOpen(app));
+        CHECK(!Access::savedKept(app));
+        CHECK(Access::sourceError(app).empty());
+        const std::vector<json> q = queued(rig.qdir());
+        CHECK(everyStartHasItsResult(q));
+        CHECK(startsOf(q).size() == 2);
+        std::size_t oks = 0;
+        for (const json& o : ofKind(q, "radio_open")) { if (o["body"]["phase"] == "ok" && o["body"]["trigger"] == "saved-retry") { ++oks; } }
+        CHECK(oks == 1);
+        CHECK(ofKind(q, "radio_fail").size() == 1);   // the restore's own, and no other
+        plugInAndPass(app);   // a later arrival opens nothing more
+        CHECK(g_opens == 2);
+        keep(q);
+    }
+    {
+        std::printf("  another radio arrives: it is not opened; the saved one still is when it comes\n");
+        resetFake();
+        th::TestWindow app;
+        restoreUnplugged(app);
+        plugInAndPass(app, "serial=00000002");
+        CHECK(g_opens == 1);
+        CHECK(!Access::deviceOpen(app));
+        plugInAndPass(app);
+        CHECK(g_opens == 2);
+        CHECK(Access::deviceOpen(app));
+    }
+    {
+        std::printf("  listed again with no USB arrival: nothing is opened\n");
+        resetFake();
+        th::TestWindow app;
+        restoreUnplugged(app);
+        setNative({{"rtlsdr", "Generic RTL2832U", kArgs}});
+        Access::scanNative(app);
+        Access::poll(app);
+        CHECK(Access::settle(app));
+        CHECK(g_opens == 1);
+    }
+    {
+        std::printf("  the person picked a source first: the arrival opens nothing\n");
+        resetFake();
+        th::TestWindow app;
+        restoreUnplugged(app);
+        Access::selectGenerator(app);
+        plugInAndPass(app);
+        CHECK(g_opens == 1);
+        CHECK(!Access::deviceOpen(app));
+    }
+    {
+        std::printf("  the person picked the I/Q file row (nothing opened there so far): still the person's pick\n");
+        resetFake();
+        th::TestWindow app;
+        restoreUnplugged(app);
+        Access::selectFileRow(app);
+        CHECK(Access::savedKept(app));   // the radio is still the one to remember at exit
+        plugInAndPass(app);
+        CHECK(g_opens == 1);
+        CHECK(!Access::deviceOpen(app));
+    }
+    {
+        std::printf("  the person opened a server by its address, and it failed: still the person's pick\n");
+        resetFake();
+        th::TestWindow app;
+        restoreUnplugged(app);
+        g_failures = 1;
+        g_failText = "nothing is listening there";
+        Access::openTcp(app, "127.0.0.1:1234");
+        CHECK(Access::settle(app));
+        const int before = g_opens.load();
+        plugInAndPass(app);
+        CHECK(g_opens.load() == before);
+        CHECK(!Access::deviceOpen(app));
+    }
+    {
+        std::printf("  a running Patch holds the radios: not opened under it, opened when it has gone\n");
+        resetFake();
+        th::TestWindow app;
+        restoreUnplugged(app);
+        Access::setPatchRunning(app, true);
+        plugInAndPass(app);
+        CHECK(g_opens == 1);
+        Access::setPatchRunning(app, false);
+        Access::poll(app);
+        CHECK(Access::settle(app));
+        CHECK(g_opens == 2);
+        CHECK(Access::deviceOpen(app));
+    }
+    {
+        std::printf("  the Airband monitor has the receiver: not opened under it\n");
+        resetFake();
+        th::TestWindow app;
+        restoreUnplugged(app);
+        Access::setAirbandListening(app, true);
+        plugInAndPass(app);
+        CHECK(g_opens == 1);
+        Access::setAirbandListening(app, false);
+        Access::poll(app);
+        CHECK(Access::settle(app));
+        CHECK(g_opens == 2);
+    }
+    {
+        std::printf("  a busy saved radio is not tried under a Patch or the Airband monitor, and is when they have gone\n");
+        resetFake();
+        th::TestWindow app;
+        g_failures = 1;
+        g_failText = cascade::usb::kInUseError;
+        Access::clock(app, 0.0);
+        Access::restore(app, savedRadio());
+        CHECK(g_opens == 1);
+        Access::setPatchRunning(app, true);
+        pollAt(app, 2.0);
+        CHECK(g_opens == 1);
+        Access::setPatchRunning(app, false);
+        Access::setAirbandListening(app, true);
+        pollAt(app, 3.0);
+        CHECK(g_opens == 1);
+        Access::setAirbandListening(app, false);
+        pollAt(app, 4.0);
+        CHECK(g_opens == 2);
+        CHECK(Access::deviceOpen(app));
+    }
+    {
+        std::printf("  the open on arrival fails for another reason: reported, and not tried again\n");
+        resetFake();
+        th::TestWindow app;
+        Rig rig("arrivefail");
+        rig.start();
+        restoreUnplugged(app);
+        g_failures = 5;
+        g_failText = kD3;
+        plugInAndPass(app);
+        CHECK(g_opens == 2);
+        plugInAndPass(app);
+        Access::clock(app, 100000.0);
+        Access::poll(app);
+        CHECK(Access::settle(app));
+        CHECK(g_opens == 2);
+        const std::vector<json> q = queued(rig.qdir());
+        CHECK(everyStartHasItsResult(q));
+        CHECK(ofKind(q, "radio_fail").size() == 2);
+        keep(q);
+    }
+    {
+        std::printf("  busy when it arrives: reported, then waited out like a busy restore\n");
+        resetFake();
+        th::TestWindow app;
+        Rig rig("arrivebusy");
+        rig.start();
+        restoreUnplugged(app);
+        g_failures = 1;
+        g_failText = cascade::usb::kInUseError;
+        plugInAndPass(app);
+        CHECK(g_opens == 2);
+        CHECK(Access::retryArmed(app));
+        CHECK(Access::attempts(app) == 0);
+        CHECK(ofKind(queued(rig.qdir()), "radio_fail").size() == 2);   // not there, then busy: two facts
+        pollAt(app, 2.0);
+        CHECK(Access::deviceOpen(app));
+        CHECK(everyStartHasItsResult(queued(rig.qdir())));
+        keep(queued(rig.qdir()));
+    }
+    {
+        std::printf("  a restore that failed for another reason waits for no arrival\n");
+        resetFake();
+        th::TestWindow app;
+        setNative({});
+        g_failures = 1;
+        g_failText = kD3;
+        Access::restore(app, savedRadio());
+        plugInAndPass(app);
+        CHECK(g_opens == 1);
+    }
+    {
+        std::printf("  an added radio's saved device (the restore radios 2 to 8 use) is opened on arrival too\n");
+        resetFake();
+        th::TestWindow app;
+        setNative({});
+        g_failures = 1;
+        g_failText = kNotThere;
+        Access::restoreExtra(app);
+        CHECK(g_opens == 1);
+        plugInAndPass(app);
+        CHECK(g_opens == 2);
+        CHECK(Access::deviceOpen(app));
+    }
+    {
+        std::printf("  a saved SoapySDR radio: another serial is left alone, its own is opened\n");
+        resetFake();
+        g_soapyList.clear();
+        setNative({});
+        g_soapyFailures = 1;
+        th::TestWindow app;
+        cascade::core::AppConfig cfg = savedRadio();
+        cfg.sourceKind = "soapy";
+        cfg.soapyArgs = "driver=uhd, serial=30AA0001";
+        cfg.nativeArgs.clear();
+        Access::restore(app, cfg);
+        CHECK(!Access::deviceOpen(app));
+        g_soapyList = {{"B200", "driver=uhd, serial=30AA0002"}};
+        Access::usbArrives(app);
+        Access::poll(app);
+        CHECK(Access::settle(app));
+        CHECK(!Access::deviceOpen(app));
+        g_soapyList = {{"B200", "driver=uhd, serial=30AA0001"}};
+        Access::usbArrives(app);
+        Access::poll(app);
+        CHECK(Access::settle(app));
+        CHECK(Access::deviceOpen(app));
+        g_soapyList.clear();
+    }
 }
 
 
@@ -1948,6 +2325,13 @@ int main(int argc, char** argv) {
         startupRestoreTimingScenario();
         return testSummary("test_radio_reports_engine (the start-up restore alone)");
     }
+    // The saved radio's scenarios alone: FOXSDR_RRE_ONLY=savedradio.
+    if (const char* only = std::getenv("FOXSDR_RRE_ONLY"); only != nullptr && std::string(only) == "savedradio") {
+        std::vector<json> mine;
+        retryJournalScenarios(mine);
+        savedRadioArrivalScenarios(mine);
+        return testSummary("test_radio_reports_engine (savedradio only)");
+    }
     // The lane's own scenario alone, for a quick look (the whole file takes about a minute): FOXSDR_RRE_ONLY=slowdisk.
     if (const char* only = std::getenv("FOXSDR_RRE_ONLY"); only != nullptr && std::string(only) == "slowdisk") {
         slowDiskUnderTheEngineTest();
@@ -1978,7 +2362,8 @@ int main(int argc, char** argv) {
         const std::vector<json> fails = ofKind(q, "radio_fail");
         // FIELD FIX A3 (2026-11-19): three failures, ONE report. A busy-again retry in the middle of a series is the same incident as the start-up
         // restore's report (the 42958e install sent five reports in thirty seconds for one held dongle); the series' LAST failure is reported (below)
-        // and so is a different reason. The retries are still in the journal (radio_open start) and still counted in `attempt`.
+        // and so is a different reason. The retries are counted in `attempt`; their journal start is not written (0.99.119: a start whose result is not sent
+        // reads on the site as an open that never came back).
         CHECK(fails.size() == 1);
         std::set<std::string> triggers;
         long long maxAttempt = 0;
@@ -1999,11 +2384,11 @@ int main(int argc, char** argv) {
         CHECK(maxAttempt == 1);
         // the serial is its own field and nowhere in the sentence
         for (const json& f : fails) { CHECK(f["body"]["reason"].get<std::string>().find("00000001") == std::string::npos); }
-        // the journal: an open that began (on disk before the call), and nothing "ok" yet
+        // the journal: the restore's open that began (on disk before the call), and nothing "ok" yet; the two busy-again tries wrote nothing
         const std::vector<json> opens = ofKind(q, "radio_open");
-        CHECK(opens.size() >= 3);
+        CHECK(opens.size() == 1);
         for (const json& o : opens) { CHECK(o["body"]["phase"] == "start"); }
-        CHECK(opens.front()["body"]["trigger"] == "startup-restore");
+        CHECK(!opens.empty() && opens.front()["body"]["trigger"] == "startup-restore");
         // the third retry finds it free
         t += 8.0;
         Access::clock(app, t);
@@ -2027,6 +2412,8 @@ int main(int argc, char** argv) {
 
     handoffScenarios(everything);   // (a function of its own: main's frame was at the stack's limit)
     seriesScenarios(everything);
+    retryJournalScenarios(everything);
+    savedRadioArrivalScenarios(everything);
     rtlTcpScenarios();
     doublePressScenarios();
     cancelKeepsRadioScenario();
