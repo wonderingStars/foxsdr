@@ -348,7 +348,7 @@ foreach(src ${_foxsdr_slint_test_sources})
         # LANE D1 (0.99.118 fixes): the status bar's two notes ("Sound muted by", "Retuned for") and the receiver strip with several radios, on the real window, in this same program
         # (main.slint can be compiled once here). The strip run reads the German and French words, so the program bundles those two catalogues under its own name
         # (tools/slint-po.py, as src/slint/CMakeLists.txt does for the product) and the element debug info is on (the checks find the blocks by their ids and the keys by their labels).
-        target_sources(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/main_notes_checks.cpp")
+        target_sources(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/main_notes_checks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/main_slow_checks.cpp")   # and the slow-radio strip (--slow, 0.99.119)
         find_package(Python3 QUIET COMPONENTS Interpreter)
         if(Python3_Interpreter_FOUND)
             set(_d1_lang_dir "${CMAKE_CURRENT_BINARY_DIR}/d1-lang")
@@ -371,7 +371,8 @@ foreach(src ${_foxsdr_slint_test_sources})
         endif()
         add_test(NAME test_slint_main_notes COMMAND ${name} --notes)
         add_test(NAME test_slint_main_strip COMMAND ${name} --strip)
-        set_tests_properties(test_slint_main_notes test_slint_main_strip PROPERTIES LABELS "slint" TIMEOUT 600)
+        add_test(NAME test_slint_main_slow COMMAND ${name} --slow)
+        set_tests_properties(test_slint_main_notes test_slint_main_strip test_slint_main_slow PROPERTIES LABELS "slint" TIMEOUT 600)
     elseif(family STREQUAL "cjk")
         # The CJK glyphs of the window (docs 6.62): the specimen's one line of text rendered per character, once per language (the registered faces accumulate in a process, so each
         # language is its own run). The unit chooses the system faces exactly as main.cpp does (cjk_fonts.cpp over the classic's scripts.cpp and the stb_truetype probe).

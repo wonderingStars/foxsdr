@@ -48,6 +48,17 @@ inline std::vector<Row> readRows(const std::function<bool(const std::string&, st
     return rows;
 }
 
+// TEST ONLY (a bounded run's FOXSDR_SLINT_TEST_SLOW=<n>, signal_publish.cpp): the facts of n made-up slow radios, in the table's own form, so the rows are read
+// by readRows as real ones are. Radio 1 is an SDRplay radio (it has the restart key), the others are not. An answer to one finds no banner in the engine and does nothing.
+inline bool madeUpFact(int n, const std::string& key, std::string& out) {
+    for (int r = 1; r <= n; ++r) {
+        const std::string pre = "fact.radio." + std::to_string(r) + ".";
+        if (key == pre + "slow") { out = std::to_string(r) + (r == 1 ? ";1;0" : ";0;0"); return true; }
+        if (key == pre + "slowName") { out = r == 1 ? std::string("SDRplay RSPduo") : "Radio " + std::to_string(r); return true; }
+    }
+    return false;
+}
+
 // choice: FOXAPP_RADIO_SLOW_*.
 inline cascade::core::cmd::QueuedCommand answer(int radio, int choice, std::uint64_t serial) {
     cascade::core::cmd::QueuedCommand q;

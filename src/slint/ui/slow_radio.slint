@@ -23,7 +23,7 @@ export component SlowRadioBanners inherits Rectangle {
         border-color: Theme.card-warn-line;
         accessible-role: AccessibleRole.text;
         accessible-label: words.text;
-        TouchArea { width: parent.width; height: parent.height; }   // a click on the bar never falls through to the page under it
+        TouchArea { width: parent.width; height: parent.height; }   // the bar takes its own clicks: none reaches whatever is placed under it
         HorizontalLayout {
             padding-left: 10px + Theme.hairline;
             padding-right: 6px + Theme.hairline;
