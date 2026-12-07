@@ -864,7 +864,42 @@ bool PluginRunner::isFeeding(const std::string& pluginKey) const {
     return false;
 }
 
-void PluginRunner::processIq(const float* interleaved, std::size_t frames) {
+namespace {
+std::atomic<bool> g_shedEnabled{true};
+using ShedClock = std::chrono::steady_clock;
+inline std::uint64_t nsSince(ShedClock::time_point t0) {
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(ShedClock::now() - t0).count());
+}
+}  // namespace
+
+void PluginRunner::setShedEnabledForTest(bool on) { g_shedEnabled.store(on, std::memory_order_relaxed); }
+
+// ONE BLOCK'S SHEDDING GATE (see processIq in the header). `on` is false when the ring is not backlogged: nothing below then refuses anything.
+//
+// A CREDIT, NOT A PER-BLOCK CAP, because one decoder can cost more than a whole block (a DAB-class decoder at 2.4 MS/s costs about twice the block's
+// duration on a PC that holds the rest of the chain in a quarter of it): every shedding block adds `allowNs` to the credit, a decoder runs only when
+// the credit covers what it cost the last time it ran, and what it costs is taken off. So the decoders together spend kShedSharePercent of real time
+// however they are made up, a heavy one runs every few blocks instead of every one, and the DSP thread's time per block averages inside its budget. The
+// credit is capped (a long quiet run does not store up a burst) and its debt is capped (a stall in one call is not charged for ever). A decoder that
+// is refused for lack of credit RESERVES the credit it needs, so the light ones behind it cannot spend it before it has saved up.
+struct PluginRunner::ShedGate {
+    bool on = false;
+    std::int64_t* credit = nullptr;   // the runner's shedCreditNs_
+    std::int64_t cap = 0;
+    std::int64_t reserve = 0;         // what the first decoder refused this block needs
+    std::size_t firstShed = static_cast<std::size_t>(-1);   // the rotation index of the first decoder refused this block
+    // True when a decoder that cost `need` last time may run now.
+    bool refuses(std::int64_t need) const { return on && *credit < need + reserve; }
+    void refused(std::int64_t need, std::size_t k) {
+        if (firstShed == static_cast<std::size_t>(-1)) { firstShed = k; reserve = need; }
+    }
+    void charge(std::uint64_t tookNs) {
+        if (!on) { return; }
+        *credit = std::max(*credit - static_cast<std::int64_t>(tookNs), -cap);
+    }
+};
+
+void PluginRunner::processIq(const float* interleaved, std::size_t frames, std::size_t backlogFrames, std::size_t ringFrames) {
     const CurrentRadioScope radioScope(radio());
     const stall::SiteScope lockSite("process-iq");   // (what a freeze report says this thread held the runner's lock for)
     if (interleaved == nullptr || frames == 0) { return; }
@@ -896,35 +931,84 @@ void PluginRunner::processIq(const float* interleaved, std::size_t frames) {
         const double made = static_cast<double>(frames) * feed.outRateHz() / feed.inRateHz();
         budget = std::max(budget, std::max(4 * kIqDeliverChunk, 2 * static_cast<std::size_t>(made)));
     };
-    for (IqInstance& i : iqInstances_) {
-        if (i.failed || fault::isQuarantined(i.slot)) { continue; }
-        if (i.feed) {
-            toConverter(*i.feed);
-        } else {
-            i.api->process(i.handle, interleaved, frames);
-        }
-        fedAny = true;
+    // THE GATE: on only when the radio's ring is backlogged by kShedBacklogPercent or more (and the rate is known, so the block's duration is).
+    ShedGate gate;
+    gate.on = g_shedEnabled.load(std::memory_order_relaxed) && ringFrames != 0 && iqRateHz_ > 0.0 &&
+              backlogFrames * 100u >= ringFrames * kShedBacklogPercent;
+    if (gate.on) {
+        const double blockNs = 1.0e9 * static_cast<double>(frames) / iqRateHz_;
+        const std::int64_t allowNs = static_cast<std::int64_t>(blockNs * static_cast<double>(kShedSharePercent) / 100.0);
+        gate.credit = &shedCreditNs_;
+        gate.cap = 16 * allowNs;
+        shedCreditNs_ = std::min(shedCreditNs_ + allowNs, gate.cap);
+    } else {
+        shedCreditNs_ = 0;   // (a later backlog starts from nothing)
     }
-    for (ImageInstance& i : imageInstances_) {
-        if (i.failed || i.inputKind != CASCADE_INPUT_IQ || fault::isQuarantined(i.slot)) { continue; }
-        if (i.feed) {
-            toConverter(*i.feed);
-        } else {
+    const std::size_t nIq = iqInstances_.size();
+    const std::size_t nAll = nIq + imageInstances_.size();
+    // Not backlogged: the order it always was. Backlogged: the rotation starts where the last shedding block stopped.
+    const std::size_t start = gate.on && nAll != 0 ? shedStart_ % nAll : 0;
+    for (std::size_t step = 0; step < nAll; ++step) {
+        const std::size_t k = (start + step) % nAll;
+        const auto feedOne = [&](auto& i) {
+            if (i.failed || fault::isQuarantined(i.slot)) { return; }
+            if (i.feed) {
+                toConverter(*i.feed);
+                fedAny = true;
+                return;
+            }
+            const std::int64_t need = static_cast<std::int64_t>(i.lastNs);
+            if (gate.refuses(need)) {
+                i.shedFrames += frames;
+                gate.refused(need, k);
+                fedAny = true;   // (it was due this block: what it was not handed is counted above)
+                return;
+            }
+            const auto t0 = ShedClock::now();
             i.api->process(i.handle, interleaved, frames);
+            const std::uint64_t took = nsSince(t0);
+            i.costNs += took;
+            i.lastNs = took;
+            gate.charge(took);
+            fedAny = true;
+        };
+        if (k < nIq) {
+            feedOne(iqInstances_[k]);
+        } else if (imageInstances_[k - nIq].inputKind == CASCADE_INPUT_IQ) {
+            feedOne(imageInstances_[k - nIq]);
         }
-        fedAny = true;
     }
     if (fedAny) { iqFed_ += frames; }
-    if (budget != 0) { deliverIqLocked(block, budget); }
+    if (budget != 0) { deliverIqLocked(block, budget, gate.on ? &gate : nullptr); }
+    // The next shedding block starts with the first decoder this one had to refuse, so the same ones are not refused every time.
+    if (gate.on && gate.firstShed != static_cast<std::size_t>(-1)) { shedStart_ = gate.firstShed; }
     pollIqLocked();
     pollImageTextLocked(CASCADE_INPUT_IQ);
 }
 
-void PluginRunner::deliverIqLocked(std::uint64_t block, std::size_t budget) {
+void PluginRunner::deliverIqLocked(std::uint64_t block, std::size_t budget, ShedGate* gate) {
     if (iqDeliverBuf_.empty()) { return; }
     const auto live = [](const auto& i) { return i.feed != nullptr && !i.failed && !fault::isQuarantined(i.slot); };
-    const auto drain = [&](IqRateFeed& feed) {
+    // A SHED CONVERSION IS LEFT UNDRAINED THIS BLOCK, not dropped: its converter's ring holds what it made (and drops, counted by the converter, what it
+    // cannot hold), and the next block drains it - the decoder is late, not short.
+    const auto drain = [&](IqRateFeed& feed, std::size_t k) {
         if (feed.pullStamp == block) { return; }
+        if (gate != nullptr) {
+            // What the first decoder on this conversion cost the last time it was drained.
+            std::int64_t need = 0;
+            for (const IqInstance& i : iqInstances_) {
+                if (i.feed.get() == &feed) { need = static_cast<std::int64_t>(i.lastNs); break; }
+            }
+            if (need == 0) {
+                for (const ImageInstance& i : imageInstances_) {
+                    if (i.feed.get() == &feed) { need = static_cast<std::int64_t>(i.lastNs); break; }
+                }
+            }
+            if (gate->refuses(need)) {
+                gate->refused(need, k);
+                return;
+            }
+        }
         feed.pullStamp = block;
         std::size_t left = budget;
         while (left != 0) {
@@ -934,18 +1018,37 @@ void PluginRunner::deliverIqLocked(std::uint64_t block, std::size_t budget) {
             // std::complex<float> is laid out as float[2]: this is the ABI's interleaved I,Q,I,Q.
             const float* converted = reinterpret_cast<const float*>(iqDeliverBuf_.data());
             for (IqInstance& i : iqInstances_) {
-                if (live(i) && i.feed.get() == &feed) { i.api->process(i.handle, converted, n); }
+                if (live(i) && i.feed.get() == &feed) {
+                    const auto t0 = ShedClock::now();
+                    i.api->process(i.handle, converted, n);
+                    const std::uint64_t took = nsSince(t0);
+                    i.costNs += took;
+                    i.lastNs = took;
+                    if (gate != nullptr) { gate->charge(took); }
+                }
             }
             for (ImageInstance& i : imageInstances_) {
-                if (live(i) && i.feed.get() == &feed) { i.api->process(i.handle, converted, n); }
+                if (live(i) && i.feed.get() == &feed) {
+                    const auto t0 = ShedClock::now();
+                    i.api->process(i.handle, converted, n);
+                    const std::uint64_t took = nsSince(t0);
+                    i.costNs += took;
+                    i.lastNs = took;
+                    if (gate != nullptr) { gate->charge(took); }
+                }
             }
         }
     };
-    for (IqInstance& i : iqInstances_) {
-        if (live(i)) { drain(*i.feed); }
-    }
-    for (ImageInstance& i : imageInstances_) {
-        if (live(i)) { drain(*i.feed); }
+    const std::size_t nIq = iqInstances_.size();
+    const std::size_t nAll = nIq + imageInstances_.size();
+    const std::size_t start = gate != nullptr && nAll != 0 ? shedStart_ % nAll : 0;
+    for (std::size_t step = 0; step < nAll; ++step) {
+        const std::size_t k = (start + step) % nAll;
+        if (k < nIq) {
+            if (live(iqInstances_[k])) { drain(*iqInstances_[k].feed, k); }
+        } else if (live(imageInstances_[k - nIq])) {
+            drain(*imageInstances_[k - nIq].feed, k);
+        }
     }
 }
 
@@ -1822,6 +1925,7 @@ void PluginRunner::pollAudioDiagnostics() {
         std::uint64_t frames = 0;
     };
     std::vector<IqLoss> iqLosses;
+    std::vector<std::pair<std::string, double>> shedLosses;   // decoder name, milliseconds of stream it was not handed
     {
         std::lock_guard<stall::TaggedMutex> lock(mutex_);
         const auto at = std::chrono::steady_clock::now();
@@ -1837,6 +1941,16 @@ void PluginRunner::pollAudioDiagnostics() {
             };
             for (const IqInstance& i : iqInstances_) { note(i.feed); }
             for (const ImageInstance& i : imageInstances_) { note(i.feed); }
+            // THE DECODERS THE DSP THREAD HAD NO TIME FOR (processIq's shedding): each one that missed blocks since the last time, in milliseconds
+            // of the radio's stream.
+            const auto noteShed = [&](auto& i) {
+                if (i.shedFrames <= i.shedReported || iqRateHz_ <= 0.0) { return; }
+                shedLosses.push_back({i.name, 1000.0 * static_cast<double>(i.shedFrames - i.shedReported) / iqRateHz_});
+                i.shedReported = i.shedFrames;
+                iqDigestAt_ = at;
+            };
+            for (IqInstance& i : iqInstances_) { noteShed(i); }
+            for (ImageInstance& i : imageInstances_) { noteShed(i); }
         }
         events = audioEvents_;
         count = audioEventCount_;
@@ -1851,6 +1965,15 @@ void PluginRunner::pollAudioDiagnostics() {
         diagLogf("iq-convert: the %s to %s conversion could not keep up: %llu samples were not converted, so the decoders it feeds "
                  "missed them (the radio's own samples were not affected)",
                  msps(l.inHz).c_str(), msps(l.outHz).c_str(), static_cast<unsigned long long>(l.frames));
+    }
+
+    // At most four decoders by name, then a count: a machine this far behind has many.
+    for (std::size_t k = 0; k < shedLosses.size() && k < 4u; ++k) {
+        diagLogf("iq-shed: %.60s was not handed %.0f ms of the stream: the DSP thread was behind, so the radio's own samples were kept",
+                 shedLosses[k].first.c_str(), shedLosses[k].second);
+    }
+    if (shedLosses.size() > 4u) {
+        diagLogf("iq-shed: and %zu more decoders missed some of the stream for the same reason", shedLosses.size() - 4u);
     }
 
     for (std::size_t i = 0; i < count; ++i) {
@@ -2246,6 +2369,44 @@ void PluginRunner::feedSnapshotLocked(std::size_t& active, std::vector<std::stri
 // ---------------------------------------------------------------------------
 // The publish reads (plugin_runner.hpp, lane E28): mutex_ within kPublishWait, else what was read last.
 // ---------------------------------------------------------------------------
+
+std::uint64_t PluginRunner::iqShedFrames() const {
+    std::lock_guard<stall::TaggedMutex> lock(mutex_);
+    std::uint64_t n = 0;
+    for (const IqInstance& i : iqInstances_) { n += i.shedFrames; }
+    for (const ImageInstance& i : imageInstances_) { n += i.shedFrames; }
+    return n;
+}
+
+std::string PluginRunner::takeIqCostText(std::size_t max) {
+    std::unique_lock<stall::TaggedMutex> lock(mutex_, std::defer_lock);
+    if (!lockForPublish(lock)) { return std::string(); }
+    struct Row {
+        std::string id;
+        std::uint64_t ns;
+    };
+    std::vector<Row> rows;
+    const auto take = [&](auto& i) {
+        if (i.costNs != 0) {
+            std::string id = pluginRunId(i.key);
+            if (id.empty()) { id = i.name; }
+            rows.push_back({std::move(id), i.costNs});
+        }
+        i.costNs = 0;
+    };
+    for (IqInstance& i : iqInstances_) { take(i); }
+    for (ImageInstance& i : imageInstances_) { take(i); }
+    lock.unlock();
+    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.ns > b.ns; });
+    std::string text;
+    for (std::size_t k = 0; k < rows.size() && k < max; ++k) {
+        const std::uint64_t ms = rows[k].ns / 1000000u;
+        if (ms == 0) { break; }
+        if (!text.empty()) { text += ','; }
+        text += rows[k].id + ":" + std::to_string(ms);
+    }
+    return text;
+}
 
 bool PluginRunner::lockForPublish(std::unique_lock<stall::TaggedMutex>& lock) const {
     if (lock.try_lock()) { return true; }

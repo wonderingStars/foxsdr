@@ -277,7 +277,26 @@ public:
     // channel. An I/Q decoder does its own tuning and filtering; handing it
     // the VFO's narrow channel would throw away the band it needs (ADS-B alone
     // wants 2 MHz of it).
-    void processIq(const float* interleaved, std::size_t frames);
+    //
+    // WHEN THE DSP THREAD IS BEHIND (0.99.118; field groups 5A76C1 and 25B7DE: `plugin-iq` was the largest phase in 59 of 90 ringdrop reports,
+    // with 32 plugins fitted). The decoders run HERE, one after another, so a pile of awake decoders is a block that takes longer than the radio's
+    // samples take to arrive, the ring overflows and the radio's samples are lost for EVERYTHING - the spectrum, the sound, every other decoder.
+    // `backlogFrames` is what the radio's ring holds unread and `ringFrames` its capacity (the pipeline passes both; 0 = not known, never behind).
+    // At or past kShedBacklogPercent of the ring the decoders may spend only kShedSharePercent of the block's own duration, in rotation (the
+    // first one that missed its turn goes first next block), and a decoder that is not fed a block is COUNTED (shedFrames, said in the log by
+    // pollAudioDiagnostics) rather than the radio's samples being lost. A decoder that sits behind a conversion is not fed later instead, and what
+    // its conversion cannot hold is dropped and counted there as before. With the ring not backlogged this does nothing at all: every decoder is
+    // handed every block, in the order it always was.
+    void processIq(const float* interleaved, std::size_t frames, std::size_t backlogFrames = 0, std::size_t ringFrames = 0);
+    static constexpr std::size_t kShedBacklogPercent = 50;
+    static constexpr std::int64_t kShedSharePercent = 25;
+    // TESTS ONLY: switches the behaviour above off, so a test can show the fault it ends.
+    static void setShedEnabledForTest(bool on);
+
+    // THE DSP THREAD'S TIME PER I/Q DECODER (the `dsp minute` log line): up to `max` plugins that took the most time in process() since the last call,
+    // as "<id>:<ms>" joined by commas, largest first; empty when none took a millisecond or the runner's lock was busy (never waits for it). The
+    // totals start again at each call. Plugin ids and milliseconds only.
+    std::string takeIqCostText(std::size_t max);
 
     // The receiver moved; effective from the next process call. Cheap and safe to
     // call when nothing has changed.
@@ -611,6 +630,12 @@ private:
         bool failed = false;
         // The rate conversion this instance is fed through; null when it takes the device's own rate.
         std::shared_ptr<IqRateFeed> feed;
+        // THE DSP THREAD'S TIME IN THIS INSTANCE'S process() since takeIqCostText() last said, and the frames it was NOT handed because the DSP
+        // thread was behind (processIq): counted, never silent. shedReported is what the log digest has already said.
+        std::uint64_t costNs = 0;
+        std::uint64_t lastNs = 0;   // what its latest process() call cost: the credit it needs to run again while shedding
+        std::uint64_t shedFrames = 0;
+        std::uint64_t shedReported = 0;
     };
 
     // An image decoder takes EITHER stream (SSTV wants demodulated audio, LRPT
@@ -631,6 +656,10 @@ private:
         std::uint32_t inputKind = CASCADE_INPUT_AUDIO;
         AudioResample resample;  // audio-input image decoders only
         std::shared_ptr<IqRateFeed> feed;  // I/Q-input image decoders only, as IqInstance::feed
+        std::uint64_t costNs = 0;        // as IqInstance (I/Q-input only)
+        std::uint64_t lastNs = 0;
+        std::uint64_t shedFrames = 0;
+        std::uint64_t shedReported = 0;
         std::size_t statusIndex = 0;
         // ONE FLAG FOR BOTH POLLS. A permanent failure is a property of the
         // instance and not of the call that reported it, so an image decoder
@@ -792,7 +821,9 @@ private:
     void pollIqLocked();
     // Lock held, DSP thread. Hands each conversion's finished samples to the live instances that read it; `block` marks this call, so a
     // conversion that several instances share is drained once. No more than `budget` converted samples per conversion per call.
-    void deliverIqLocked(std::uint64_t block, std::size_t budget);
+    // `gate` is the block's shedding gate (processIq) or null when the ring is not backlogged.
+    struct ShedGate;
+    void deliverIqLocked(std::uint64_t block, std::size_t budget, ShedGate* gate = nullptr);
     // Lock held. The conversion already running at these rates, or null.
     std::shared_ptr<IqRateFeed> findFeedLocked(double inRateHz, double outRateHz) const;
     // Lock held. Calls fn(IqRateFeed&) once for each distinct conversion that an instance reads.
@@ -817,6 +848,13 @@ private:
     std::uint64_t iqBlock_ = 0;
     // The log digest of samples conversions dropped (pollAudioDiagnostics; GUI thread).
     std::chrono::steady_clock::time_point iqDigestAt_{};
+    // Where the next shedding block starts its rotation (an index across iqInstances_ then imageInstances_).
+    std::size_t shedStart_ = 0;
+    std::int64_t shedCreditNs_ = 0;   // the decoders' time credit while the ring is backlogged (ShedGate)
+    // (public, tests and the log) frames not handed to decoders since the runner was made, summed over its instances.
+public:
+    std::uint64_t iqShedFrames() const;
+private:
     // Status text from the image decoders fed by `inputKind`, into the same
     // line queue as everything else: an image decoder reports its progress and
     // its failures as text, and a second log for it would only hide them.

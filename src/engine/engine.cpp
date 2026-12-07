@@ -1270,6 +1270,9 @@ void Engine::closeDspMinute() {
         rx().dspPhaseAtMinute_[i] = phaseNow[i];
         phaseNames[i] = cascade::core::Pipeline::dspPhaseName(i);
     }
+    // THE I/Q DECODERS' TIME (0.99.118): which plugins the DSP thread spent the minute's `plugin-iq` phase in, by id and milliseconds, the three
+    // largest. Taken every minute, whether or not anything was lost, so a bad minute's figures are its own (the runner's totals start again here).
+    const std::string pluginCostText = runner().takeIqCostText(3);
     // THE PROCESS'S PAGE FAULTS THIS MINUTE (a difference) for the loss minute's memory line below; the mark moves every minute.
     unsigned long long faultsMinute = 0, workingSetMb = 0;
     bool memoryKnown = false;
@@ -1320,6 +1323,17 @@ void Engine::closeDspMinute() {
         const std::string phases = cascade::core::dspPhaseMsText(phaseNs, phaseNames, kPhases,
                                                                  cascade::core::kDspLineTextBudget - 21u - cascade::core::kDspRadioTagBudget);
         cascade::core::diagLogf("dsp minute: phase_ms=%s%s", phases.empty() ? "none" : phases.c_str(), radioTag.c_str());
+        // AND WHICH PLUGINS (plugin ids and milliseconds only): whether one heavy decoder or many light ones made `plugin-iq` the big phase. Cut at a comma
+        // so the line fits the log's width like the one above.
+        if (!pluginCostText.empty()) {
+            std::string text = pluginCostText;
+            const std::size_t room = cascade::core::kDspLineTextBudget - 23u - cascade::core::kDspRadioTagBudget;
+            if (text.size() > room) {
+                const std::size_t comma = text.rfind(',', room);
+                text.resize(comma == std::string::npos ? room : comma);
+            }
+            cascade::core::diagLogf("dsp minute: plugin_ms=%s%s", text.c_str(), radioTag.c_str());
+        }
     }
     // THE PROCESS'S MEMORY in the minute: page faults (a machine that is paging shows thousands), its working set in MB and the system's load.
     {
