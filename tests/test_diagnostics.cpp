@@ -391,6 +391,7 @@ int main() {
         CHECK(!log.filePath().empty());
 
         log.write("info", "first line on disk");
+        CHECK(log.flushFile(10000));   // (0.99.118: the file is written by the log's own thread; a reader of it asks for the queue to be empty first)
         CHECK(fs::exists(fs::path(log.filePath())));
         CHECK(readFile(fs::path(log.filePath())).find("first line on disk") !=
               std::string::npos);
@@ -399,7 +400,11 @@ int main() {
         // is predictable rather than a function of the loop counter's width.
         const std::string pad(150, 'x');
         const std::size_t needed = DiagLog::kRotateBytes / 150u + 64u;
-        for (std::size_t i = 0; i < needed; ++i) { log.writef("info", "%s", pad.c_str()); }
+        for (std::size_t i = 0; i < needed; ++i) {
+            log.writef("info", "%s", pad.c_str());
+            if (i % 500u == 499u) { CHECK(log.flushFile(60000)); }   // 0.99.118: paced, so the queue (1024 lines) never drops a line this test counts
+        }
+        CHECK(log.flushFile(60000));
 
         const fs::path rotated = dir / "foxsdr.1.log";
         CHECK(fs::exists(rotated));
@@ -417,8 +422,12 @@ int main() {
         // it only appears from the THIRD rotation onwards: the first two leave
         // three files either way.
         for (int rotation = 0; rotation < 2; ++rotation) {
-            for (std::size_t i = 0; i < needed; ++i) { log.writef("info", "%s", pad.c_str()); }
+            for (std::size_t i = 0; i < needed; ++i) {
+            log.writef("info", "%s", pad.c_str());
+            if (i % 500u == 499u) { CHECK(log.flushFile(60000)); }   // 0.99.118: paced, so the queue (1024 lines) never drops a line this test counts
         }
+        }
+        CHECK(log.flushFile(60000));
         int logFiles = 0;
         std::error_code cec;
         for (const auto& e : fs::directory_iterator(dir, cec)) {

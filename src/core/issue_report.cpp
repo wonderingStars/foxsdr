@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -29,6 +30,7 @@
 #include "core/diag_log.hpp"
 #include "core/diag_report.hpp"
 #include "core/leak_on_purpose.hpp"
+#include "core/thread_beats.hpp"
 #include "core/thread_beats.hpp"
 
 namespace cascade::core::issue {
@@ -205,10 +207,9 @@ std::string issueReason(Recovered word) {
     return std::string(kIssueReasonPrefix) + w + " - " + issueSentence(word);
 }
 
-std::string issueSignature(Recovered word) {
-    // FNV-1a, 64 bits, over "issue|<word>": a fixed function of a fixed word. Sixteen
-    // upper-case hex digits, the width the crash and freeze signatures have.
-    const std::string key = std::string("issue|") + health::recoveredWord(word);
+namespace {
+// FNV-1a, 64 bits, over `key`: a fixed function of fixed words. Sixteen upper-case hex digits, the width the crash and freeze signatures have.
+std::string signatureOfKey(const std::string& key) {
     std::uint64_t h = 1469598103934665603ull;
     for (unsigned char c : key) {
         h ^= c;
@@ -223,6 +224,24 @@ std::string issueSignature(Recovered word) {
     return out;
 }
 
+// The name of the thread whose wedge was found last, when it is one of the inventory's (a word the program wrote, never anything from the machine); nullptr otherwise.
+const char* wedgedThreadName() {
+    const char* name = beats::Registry::lastWedgedName();
+    if (name == nullptr) { return nullptr; }
+    for (const beats::ThreadSpec* spec : beats::kAllThreads) {
+        if (std::strcmp(spec->name, name) == 0) { return spec->name; }
+    }
+    return nullptr;
+}
+}  // namespace
+
+std::string issueSignature(Recovered word) { return signatureOfKey(std::string("issue|") + health::recoveredWord(word)); }
+
+std::string issueSignature(Recovered word, const char* detail) {
+    if (detail == nullptr || detail[0] == '\0') { return issueSignature(word); }
+    return signatureOfKey(std::string("issue|") + health::recoveredWord(word) + "|" + detail);
+}
+
 std::string renderIssueReport(Recovered word) {
     std::string out;
     out.reserve(16384);
@@ -230,7 +249,8 @@ std::string renderIssueReport(Recovered word) {
     // no others. No `code` (nothing faulted), no `address`, no `thread`.
     out += "kind: issue\n";
     out += "reason: " + issueReason(word) + "\n";
-    out += "signature: " + issueSignature(word) + "\n";
+    // THE THREAD-WEDGE REPORT'S SIGNATURE CARRIES THE STUCK THREAD'S NAME (0.99.118: one word grouped every thread's wedge into one issue, so a "fixed" mark on it meant nothing).
+    out += "signature: " + (std::string(health::recoveredWord(word)) == "threadwedge" ? issueSignature(word, wedgedThreadName()) : issueSignature(word)) + "\n";
     // THE CONTEXT, the same bytes a crash or freeze report carries, and the window's
     // last-known state beside it, as the freeze report has it.
     out += "--- context ---\n";

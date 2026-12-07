@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "core/breadcrumb.hpp"
+#include "core/diag_log.hpp"
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -44,6 +45,9 @@ ShutdownGuard::ShutdownGuard(Options options) : options_(std::move(options)) {}
 ShutdownGuard::~ShutdownGuard() { disarm(); }
 
 void ShutdownGuard::endProcess(int exitCode) {
+    // THE LOG FILE'S WRITER MAY STILL HOLD LINES (0.99.118: the file is written by a thread of its own, and the lines that say what the shutdown was stuck in are the last ones
+    // logged): a bounded wait on atomics, so the file holds them before the process is ended.
+    cascade::core::DiagLog::instance().waitForFileWrites(500);
 #if defined(_WIN32)
     // Not ExitProcess: it runs every module's detach routine, and the wedge may be inside one of those.
     ::TerminateProcess(::GetCurrentProcess(), static_cast<UINT>(exitCode));

@@ -25,6 +25,7 @@
 
 #include <filesystem>
 #include <istream>
+#include <system_error>
 #include <string>
 
 namespace cascade::core {
@@ -43,6 +44,14 @@ inline ReadResult readTextFile(const std::string& path, std::string& text) {
 inline ReadResult readTextFile(const char* path, std::string& text) {
     return readTextFile(std::filesystem::path(path), text);
 }
+
+// REPLACES `to` WITH `from` (a rename over an existing file), so that a reader that has `to` open does not refuse it. On Windows the ordinary rename
+// (MoveFileEx, which std::filesystem::rename calls) is refused with "access denied" while ANY handle to the target is open, FILE_SHARE_DELETE or not
+// (measured 2026-12-07: MoveFileEx refuses; ReplaceFile and a rename with POSIX semantics succeed when the other handle shares delete, and all of them are
+// refused when it does not). So this makes the rename with POSIX semantics (SetFileInformationByHandle, FileRenameInfoEx): atomic, and the reader keeps the old
+// file's bytes. A holder that does not share delete (a scanner, a second program) still refuses it, with the system's error code in `ec`, for the caller to try
+// again. Where the call is not supported (an old Windows, a file system without it) and elsewhere, it is std::filesystem::rename. Never throws.
+void replaceFile(const std::filesystem::path& from, const std::filesystem::path& to, std::error_code& ec) noexcept;
 
 // Tests only: a path this returns true for is read as a buffer that throws, as a failing disk's
 // is. Pass nullptr to remove it.

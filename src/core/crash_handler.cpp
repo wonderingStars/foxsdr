@@ -938,6 +938,9 @@ void writeReport(const char* reason, unsigned long code, std::uintptr_t faultAdd
 
 void finish(unsigned long exitCode) {
     if (!g_exitAfterReport) { return; }
+    // THE LOG FILE'S WRITER MAY STILL HOLD LINES (0.99.118: the file is written by a thread of its own; the report above already carries every line, from the ring). A bounded wait
+    // on atomics alone, so the file holds what the report holds; a writer that is stuck on a disk costs this half second and no more.
+    DiagLog::instance().waitForFileWrites(500);
     // TerminateProcess, not exit(): a CRT exit from a broken process runs
     // atexit handlers and static destructors over state that has already
     // failed once.

@@ -8,11 +8,15 @@
 //       streak, calm ones turn it off, perf.mode on / off overrides; the policy switches are published
 //   K3  wake from sleep: a resume event after the settle time makes the engine look again (fact.sys.resume.count moves once); a suspend cancels a pending one; with
 //       sys.resume_reopen off the count stays where it was
+//   K4  (0.99.118, freeze report GpuCounter::read) the FIRST reading of the resource meter is the sampler's, never the control thread's: a GPU counter that takes
+//       seconds to open (a PC short of memory: 30 s on one) holds the sampler thread only; the first pass returns at once, and the facts arrive when the sampler does
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <atomic>
 #include <chrono>
+#include <memory>
 #include <thread>
+#include <vector>
 
 #include "wire_c_rig.hpp"
 
@@ -162,6 +166,47 @@ void testResources(const fs::path& dir) {
     CHECK(waitFor(r, [&] { return r.fact("perf.reduced") == "0"; }, 8000));
 }
 
+// K4. A GPU counter that is slow to answer, and who calls it.
+void testFirstSampleNotOnControlThread(const fs::path& dir) {
+    struct Slow {
+        std::atomic<int> calls{0};
+        std::atomic<bool> firstOnCaller{false};
+        std::thread::id caller;
+        std::atomic<int> sleepMs{0};
+        sys::ResourceSources sources() {
+            sys::ResourceSources s;
+            s.processCpu = [n = std::make_shared<std::int64_t>(0)](std::uint64_t& t, unsigned& cpus) { cpus = 4; *n += 100; t = static_cast<std::uint64_t>(*n) * 10000ull * 4ull / 10ull; return true; };
+            s.workingSet = [](std::uint64_t& b) { b = 123ull * 1024ull * 1024ull; return true; };
+            s.systemMemory = [](sys::SystemMemory& m) { m.loadPercent = 40.0; m.totalBytes = 16ull << 30; m.availableBytes = 8ull << 30; return true; };
+            s.gpuInstances = [this](std::vector<sys::GpuInstance>&) {
+                if (calls.fetch_add(1) == 0 && std::this_thread::get_id() == caller) { firstOnCaller = true; }
+                const int ms = sleepMs.load();
+                if (ms > 0) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+                return false;
+            };
+            s.nowMs = [n = std::make_shared<std::int64_t>(0)]() -> std::int64_t { return *n += 100; };
+            s.processId = []() -> std::uint32_t { return 1; };
+            return s;
+        }
+    };
+    Slow slow;
+    slow.caller = std::this_thread::get_id();   // the thread that builds the Rig runs its first pass
+    slow.sleepMs = 1500;
+    const auto t0 = std::chrono::steady_clock::now();
+    Rig r(dir, [&slow](cascade::engine::wirec::State& s) {
+        s.powerSeams.sources = slow.sources();
+        s.powerSeams.samplePeriodMs = 20;
+        s.powerSeams.registerResumeWithOs = false;
+    });
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    CHECK(!slow.firstOnCaller.load());   // the first reading was not made on the control thread
+    CHECK(ms < 1200);                    // and the first pass did not wait for it
+    // the sampler thread still delivers the first facts, once the slow counter has answered
+    CHECK(waitFor(r, [&] { return r.fact("perf.memory_mb") == "100"; }, 8000));
+    CHECK(slow.calls.load() >= 1);
+    slow.sleepMs = 0;
+}
+
 void testResume(const fs::path& dir) {
     FakeOs os;
     Rig r(dir, [&os](cascade::engine::wirec::State& s) {
@@ -199,7 +244,7 @@ int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     const fs::path root = scratch("power");
     int n = 0;
-    for (auto fn : {testKeepAwake, testKeepAwakeRefused, testResources, testResume}) {
+    for (auto fn : {testKeepAwake, testKeepAwakeRefused, testResources, testFirstSampleNotOnControlThread, testResume}) {
         const fs::path d = root / std::to_string(n++);
         std::error_code ec;
         fs::create_directories(d, ec);

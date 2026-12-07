@@ -32,6 +32,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/config.hpp"
 #include "core/consent_file.hpp"
+#include "core/file_read.hpp"
 #include "core/smeter_cal.hpp"
 
 #include <limits>  // the manual gain memory's non-finite stages
@@ -75,7 +76,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <chrono>
 #include <string>
+#include <thread>
 
 #ifdef _WIN32
 #include <process.h>
@@ -552,6 +555,98 @@ void seeSaveStep(const std::string& live) {
     g_hookCopies = ConfigStore::backupsOf(live).size();
 }
 bool lookAlwaysFails(const std::string&) { return true; }
+
+
+// ---- A REPLACE THAT A READER OR A SCANNER REFUSES (0.99.118 fix lane B, cause 5; 13 real "settings could not be saved" reports at uptime 0-25 s) ----
+// The replace of config.json failed once and was reported once whenever anything held the file open without delete sharing (the old reader of ConfigStore::load did).
+// Readers open it so a replace can proceed; the replace itself is tried again, bounded; the error text carries the operating system's code.
+#ifdef _WIN32
+std::string g_probeTo;     // the file being read when the hook runs
+std::string g_probeErr;    // what a save of it said while the reader had it open
+bool g_probeSaved = false;
+bool g_probeRan = false;
+bool saveWhileOpen(const std::string& path) {
+    if (path != g_probeTo) { return false; }
+    g_probeRan = true;
+    AppConfig next;
+    next.volume = 0.75f;
+    g_probeSaved = ConfigStore::save(g_probeTo, next, g_probeErr);   // the file is OPEN here, as it is for the whole of a read
+    return false;   // (no read fault)
+}
+
+void testReplaceWhileHeld(const fs::path& root) {
+    const fs::path d = root / "replace_held";
+    fs::create_directories(d);
+    const std::string live = (d / "config.json").string();
+    std::string err;
+
+    // A. THE READER NEVER REFUSES A SAVE: while readTextFile has the settings file open (the consent reader's look, a second copy's start-up), a save of it goes through
+    // at once - the reader opens with delete sharing, and the save replaces the file with POSIX semantics (a plain MoveFileEx is refused "access denied" even then:
+    // measured). The reader keeps the old bytes, the file holds the new ones.
+    {
+        const AppConfig old = lostSeed(kLostId, 0.25f);
+        CHECK(ConfigStore::save(live, old, err));
+        g_probeTo = live;
+        g_probeRan = false;
+        g_probeSaved = false;
+        g_probeErr.clear();
+        cascade::core::setReadFaultHookForTest(&saveWhileOpen);
+        std::string text;
+        const cascade::core::ReadResult r = cascade::core::readTextFile(live, text);
+        cascade::core::setReadFaultHookForTest(nullptr);
+        CHECK(g_probeRan);
+        CHECK(r == cascade::core::ReadResult::Ok);
+        if (!g_probeSaved) { std::printf("  save while read: %s\n", g_probeErr.c_str()); }
+        CHECK(g_probeSaved);   // RED before the fix: refused (access denied) - the reader had no delete sharing
+        AppConfig out;
+        CHECK(ConfigStore::load(live, out, err));
+        CHECK(out.volume == 0.75f);
+        CHECK(text.find("0.25") != std::string::npos);   // (what the reader held is the file it opened)
+    }
+
+    // B. A HOLDER THAT LETS GO WITHIN A SECOND DOES NOT COST THE SAVE (a scanner, a second copy's reader): the save is tried again.
+    {
+        AppConfig first = lostSeed(kLostId, 0.25f);
+        CHECK(ConfigStore::save(live, first, err));
+        HANDLE h = CreateFileA(live.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        CHECK(h != INVALID_HANDLE_VALUE);
+        std::thread letGo([h] { std::this_thread::sleep_for(std::chrono::milliseconds(150)); CloseHandle(h); });
+        AppConfig second = lostSeed(kLostId, 0.75f);
+        err.clear();
+        const auto t0 = std::chrono::steady_clock::now();
+        const bool ok = ConfigStore::save(live, second, err);   // RED before the fix: refused at once
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        letGo.join();
+        CHECK(ok);
+        CHECK(err.empty());
+        CHECK(ms < 1500);
+        AppConfig out;
+        CHECK(ConfigStore::load(live, out, err));
+        CHECK(out.volume == 0.75f);
+    }
+
+    // C. A FILE HELD FOR GOOD (no sharing at all) ENDS IN A REFUSED SAVE AFTER A BOUNDED WAIT, THE OLD FILE UNTOUCHED, AND THE ERROR NAMES THE SYSTEM'S CODE.
+    {
+        const std::string before = bytesIn(live);
+        HANDLE h = CreateFileA(live.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        CHECK(h != INVALID_HANDLE_VALUE);
+        AppConfig third = lostSeed(kLostId, 0.5f);
+        err.clear();
+        const auto t0 = std::chrono::steady_clock::now();
+        const bool ok = ConfigStore::save(live, third, err);
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        CloseHandle(h);
+        CHECK(!ok);
+        CHECK(err.find("atomic replace") != std::string::npos);
+        const std::size_t at = err.find("(code ");
+        CHECK(at != std::string::npos);
+        CHECK(at != std::string::npos && at + 6 < err.size() && err[at + 6] >= '0' && err[at + 6] <= '9');
+        CHECK(ms >= 800);    // the tries were made ...
+        CHECK(ms < 6000);    // ... and they are bounded
+        CHECK(bytesIn(live) == before);
+    }
+}
+#endif
 
 void testSettingsFileGone(const fs::path& root) {
     std::string err;
@@ -5916,6 +6011,9 @@ int main() {
     }
 
     testSettingsFileGone(g_root);
+#ifdef _WIN32
+    testReplaceWhileHeld(g_root);
+#endif
 
     const int rc = testSummary("test_config");
     if (rc == 0) {

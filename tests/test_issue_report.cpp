@@ -47,6 +47,7 @@
 #include "core/diag_report.hpp"
 #include "core/exit_cause.hpp"
 #include "core/health_events.hpp"
+#include "core/thread_beats.hpp"
 #include "test_check.hpp"
 
 namespace fs = std::filesystem;
@@ -135,6 +136,35 @@ int main() {
         CHECK(sigs.size() == health::kRecoveredCount);
         // ...and the same word always has the same signature: one row on the feed, for ever.
         CHECK(issue::issueSignature(Recovered::Viewport) == issue::issueSignature(Recovered::Viewport));
+    }
+
+    // --- THE THREAD-WEDGE ISSUE CARRIES THE STUCK THREAD'S NAME IN ITS SIGNATURE (0.99.118) ----------
+    {
+        auto sigOf = [](const std::string& report) {
+            const std::string key = "signature: ";
+            const std::size_t at = report.find(key);
+            return at == std::string::npos ? std::string() : report.substr(at + key.size(), 16);
+        };
+        auto& reg = beats::Registry::instance();
+        reg.freezeClockForTest(true);
+        std::string sigs[2];
+        const beats::ThreadSpec* specs[2] = {&beats::kThreadDsp, &beats::kThreadDeviceScan};
+        for (int i = 0; i < 2; ++i) {
+            beats::Registration r(*specs[i]);
+            r.beat("work");
+            reg.advanceClockForTest(beats::budgetMs(specs[i]->kind));
+            CHECK(!reg.poll().wedged.empty());
+            sigs[i] = sigOf(issue::renderIssueReport(Recovered::ThreadWedge));
+            CHECK(hexUpper16(sigs[i]));
+            CHECK(sigs[i] == issue::issueSignature(Recovered::ThreadWedge, specs[i]->name));
+        }
+        reg.freezeClockForTest(false);
+        CHECK(sigs[0] != sigs[1]);                                               // two threads, two issues
+        CHECK(sigs[0] != issue::issueSignature(Recovered::ThreadWedge));         // and neither is the bare word's
+        CHECK(issue::issueSignature(Recovered::ThreadWedge, nullptr) == issue::issueSignature(Recovered::ThreadWedge));
+        CHECK(issue::issueSignature(Recovered::ThreadWedge, "") == issue::issueSignature(Recovered::ThreadWedge));
+        // every other word keeps its own signature, whatever thread wedged last
+        CHECK(sigOf(issue::renderIssueReport(Recovered::Viewport)) == issue::issueSignature(Recovered::Viewport));
     }
 
     // --- OFF: nothing is written -------------------------------------------------------------
@@ -308,7 +338,8 @@ int main() {
                 const std::string text = readFile(f);
                 if (text.find("\nreason: " + issue::issueReason(c.word) + "\n") != std::string::npos) {
                     found = true;
-                    CHECK(text.find("\nsignature: " + issue::issueSignature(c.word) + "\n") != std::string::npos);
+                    // (0.99.118: the thread-wedge report signature carries the name of the thread whose wedge was found last, when there has been one.)
+                    CHECK(text.find("\nsignature: " + issue::issueSignature(c.word, c.word == Recovered::ThreadWedge ? beats::Registry::lastWedgedName() : nullptr) + "\n") != std::string::npos);
                     // The sentence is fixed and names no plugin and no thread: nothing of the machine is in the header.
                     CHECK(text.rfind("kind: issue\n", 0) == 0);
                 }

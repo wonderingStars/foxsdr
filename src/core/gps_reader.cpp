@@ -173,23 +173,32 @@ void GpsReader::run(std::shared_ptr<Shared> sh, std::unique_ptr<ByteSource> sour
             // name the port themselves, so that prefix is taken back off.
             const std::string prefix = opts.port + ": ";
             if (error.compare(0, prefix.size(), prefix) == 0) { error.erase(0, prefix.size()); }
-            std::lock_guard<std::mutex> lock(sh->mutex);
-            sh->status.elapsedS = secondsSince(sh->startedAt);
-            if (sh->stopping.load()) {
-                // The open failed BECAUSE stop() cancelled it (or the user
-                // stopped while the driver was still deciding): that is a
-                // stop, not a fault, and the status must not say "could not
-                // be opened" about a port nobody was allowed to finish
-                // opening.
-                diagLogf("gps: stopped by user while opening %s (%.1f s)", portForLog.c_str(),
-                         sh->status.elapsedS);
-                sh->status.state = State::Idle;
+            // THE LOG LINE IS WRITTEN AFTER THE LOCK IS LET GO (0.99.118): the control pass takes this mutex (takeFix), so a log call under it made the pass wait for the log.
+            bool stoppedByUser = false;
+            double elapsedS = 0.0;
+            {
+                std::lock_guard<std::mutex> lock(sh->mutex);
+                sh->status.elapsedS = secondsSince(sh->startedAt);
+                elapsedS = sh->status.elapsedS;
+                if (sh->stopping.load()) {
+                    // The open failed BECAUSE stop() cancelled it (or the user
+                    // stopped while the driver was still deciding): that is a
+                    // stop, not a fault, and the status must not say "could not
+                    // be opened" about a port nobody was allowed to finish
+                    // opening.
+                    stoppedByUser = true;
+                    sh->status.state = State::Idle;
+                } else {
+                    sh->status.error = "could not be opened: " + error;
+                    sh->status.state = State::Failed;
+                }
+                sh->running = false;
+            }
+            if (stoppedByUser) {
+                diagLogf("gps: stopped by user while opening %s (%.1f s)", portForLog.c_str(), elapsedS);
             } else {
                 diagWarnf("gps: %s could not be opened: %s", portForLog.c_str(), error.c_str());
-                sh->status.error = "could not be opened: " + error;
-                sh->status.state = State::Failed;
             }
-            sh->running = false;
             return;
         }
     }
@@ -270,40 +279,53 @@ void GpsReader::run(std::shared_ptr<Shared> sh, std::unique_ptr<ByteSource> sour
     // assert the order.
     source.reset();
 
-    std::lock_guard<std::mutex> lock(sh->mutex);
-    Status& status = sh->status;
-    status.elapsedS = secondsSince(sh->startedAt);
-    status.error = error;
-    status.state = terminal;
-    if (terminal == State::Fixed) {
-        status.fix = accepted;
-        sh->fixPending = true;
+    // WHAT THE CLOSING LINES NEED IS COPIED UNDER THE LOCK AND WRITTEN AFTER IT (0.99.118): the control pass takes this mutex (takeFix), so a log call under it made the pass
+    // wait for the log.
+    NmeaSummary s;
+    double elapsedS = 0.0;
+    int satellites = 0;
+    double hdop = 0.0;
+    unsigned long long overlongDropped = 0;
+    {
+        std::lock_guard<std::mutex> lock(sh->mutex);
+        Status& status = sh->status;
+        status.elapsedS = secondsSince(sh->startedAt);
+        status.error = error;
+        status.state = terminal;
+        if (terminal == State::Fixed) {
+            status.fix = accepted;
+            sh->fixPending = true;
+        }
+        sh->running = false;
+        s = status.nmea;
+        elapsedS = status.elapsedS;
+        satellites = status.satellites;
+        hdop = status.hdop;
+        overlongDropped = static_cast<unsigned long long>(status.overlongDropped);
     }
-    sh->running = false;
 
     // Counts, names and durations only. NEVER the fix, never a sentence: this
     // log rides inside uploaded crash reports (see the header).
-    const NmeaSummary& s = status.nmea;
     switch (terminal) {
         case State::Fixed:
             diagLogf("gps: fix after %llu sentences in %.1f s (%d satellites, HDOP %.1f)",
-                     static_cast<unsigned long long>(s.sentences), status.elapsedS,
-                     status.satellites, status.hdop);
+                     static_cast<unsigned long long>(s.sentences), elapsedS,
+                     satellites, hdop);
             break;
         case State::TimedOut:
             diagLogf("gps: no fix within %.0f s (%llu sentences, %llu checksum failures, "
                      "%llu overlong)",
                      opts.timeoutS, static_cast<unsigned long long>(s.sentences),
                      static_cast<unsigned long long>(s.checksumFailures),
-                     static_cast<unsigned long long>(status.overlongDropped));
+                     overlongDropped);
             break;
         case State::Failed:
             diagWarnf("gps: %s %s after %.1f s (%llu sentences)", portForLog.c_str(),
-                      error.c_str(), status.elapsedS,
+                      error.c_str(), elapsedS,
                       static_cast<unsigned long long>(s.sentences));
             break;
         case State::Idle:
-            diagLogf("gps: stopped by user after %.1f s", status.elapsedS);
+            diagLogf("gps: stopped by user after %.1f s", elapsedS);
             break;
         case State::Listening:
             break;

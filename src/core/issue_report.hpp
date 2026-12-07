@@ -58,6 +58,11 @@ std::string issueReason(health::Recovered word);
 // so one issue is one row on the feed whatever the version, machine or time.
 std::string issueSignature(health::Recovered word);
 
+// THE SAME, WITH A DETAIL (0.99.118): the word and one more fixed word, hashed over "issue|<word>|<detail>". Only the thread-wedge report has one: the inventory's own
+// name of the stuck thread ("dsp", "device-scan"; core/thread_beats.hpp), so a wedge of one thread is a different issue from a wedge of another. Never a number, a path
+// or anything from the machine. An empty or null detail gives the word's own signature.
+std::string issueSignature(health::Recovered word, const char* detail);
+
 // The whole report text as it would be filed now: the header (issueReportFieldNames in
 // core/diag_report.hpp), the application context, the process block and the recent log.
 std::string renderIssueReport(health::Recovered word);

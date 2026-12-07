@@ -1327,7 +1327,9 @@ void testRecoveriesAreCountedWhereTheWindowMeetsThem() {
         CHECK(Access::save(app, true));
         CHECK(countOf(g->counts(), "recovered.cfgsave") == 0);
         CHECK(Access::save(app, false));
-        CHECK(countOf(g->counts(), "recovered.cfgsave") == 1);
+        CHECK(countOf(g->counts(), "recovered.cfgsave") == 0);   // 0.99.118: ONE refused save is not yet a fault (13 reports at uptime 0-25 s were first failures the next try cured)
+        CHECK(Access::save(app, false));
+        CHECK(countOf(g->counts(), "recovered.cfgsave") == 1);   // the keeper's own retry was refused too
         CHECK(Access::save(app, false));
         CHECK(countOf(g->counts(), "recovered.cfgsave") == 1);   // the debounce retries by itself: once
     }

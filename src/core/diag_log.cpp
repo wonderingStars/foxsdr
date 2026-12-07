@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/diag_log.hpp"
 #include "core/radio_report.hpp"
+#include "core/thread_beats.hpp"
 #include "core/utf8_text.hpp"
 
 #include <algorithm>
@@ -115,7 +116,15 @@ DiagLog& DiagLog::instance() {
     return *log;
 }
 
+namespace {
+// How long configure() waits for lines already queued to reach the file it is about to close, and how long the normal exit waits for the writer.
+constexpr int kConfigureDrainMs = 1500;
+constexpr int kExitDrainMs = 2000;
+}  // namespace
+
 void DiagLog::configure(const std::string& dir, bool enabled) {
+    // THE LINES ALREADY LOGGED GO TO THE FILE THEY WERE LOGGED FOR (bounded: a disk that does not answer does not hold the caller for ever).
+    (void)flushFile(kConfigureDrainMs);
     // The file's lock for all of it, held across the I/O: a configure that finds a
     // write in flight waits for it, as it always did. The ring's lock is taken only
     // at the end, for the two facts the panel reads (see publish()).
@@ -161,7 +170,113 @@ void DiagLog::configure(const std::string& dir, bool enabled) {
     const auto sz = std::filesystem::file_size(std::filesystem::path(path_), sec);
     fileBytes_ = sec ? 0u : static_cast<std::size_t>(sz);
     enabled_ = true;
+    startWriterLocked();   // (before the flag is published: a line that finds the file on finds its writer)
     publish();
+}
+
+void DiagLog::startWriterLocked() {
+    std::lock_guard<std::mutex> qk(queueMutex_);
+    if (writerStarted_) { return; }
+    try {
+        queue_.reset(new QueuedLine[kFileQueueLines]);
+        std::thread([this] { writerMain(); }).detach();
+        writerStarted_ = true;
+    } catch (...) {
+        queue_.reset();   // no writer: writeLine() writes the line itself, as before 0.99.118
+        return;
+    }
+    // THE NORMAL EXIT: lines still queued reach the file before the process ends (the crash handler and the shutdown guard call waitForFileWrites themselves).
+    static const bool registered = [] { return std::atexit([] { (void)DiagLog::instance().flushFile(kExitDrainMs); }) == 0; }();
+    (void)registered;
+}
+
+bool DiagLog::flushFile(int maxMs) {
+    std::unique_lock<std::mutex> qk(queueMutex_);
+    if (!writerStarted_) { return true; }
+    return idleCv_.wait_for(qk, std::chrono::milliseconds(maxMs > 0 ? maxMs : 0), [this] { return qCount_ == 0 && !writing_; });
+}
+
+void DiagLog::waitForFileWrites(unsigned maxMs) const noexcept {
+    try {
+        const std::uint64_t target = queued_.load(std::memory_order_acquire);
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(maxMs);
+        while (done_.load(std::memory_order_acquire) < target) {
+            if (std::chrono::steady_clock::now() >= until) { return; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    } catch (...) {
+    }
+}
+
+bool DiagLog::enqueueForFile(const char* line, std::size_t len) {
+    {
+        std::lock_guard<std::mutex> qk(queueMutex_);
+        if (!writerStarted_ || !queue_) { return false; }
+        if (qCount_ >= kFileQueueLines) {
+            // FULL: the disk is far behind. The OLDEST queued line goes (the newest are what a reader needs), counted, and the writer says how many.
+            qHead_ = (qHead_ + 1) % kFileQueueLines;
+            --qCount_;
+            ++dropPending_;
+            dropped_.fetch_add(1, std::memory_order_relaxed);
+            done_.fetch_add(1, std::memory_order_release);
+        }
+        QueuedLine& q = queue_[(qHead_ + qCount_) % kFileQueueLines];
+        q.len = static_cast<std::uint16_t>(len);
+        std::memcpy(q.text, line, len);
+        q.text[len] = '\0';
+        ++qCount_;
+        queued_.fetch_add(1, std::memory_order_release);
+    }
+    queueCv_.notify_one();
+    return true;
+}
+
+void DiagLog::writeDroppedNote(std::uint64_t n) {
+    char line[kLineBytes];
+    const int sn = formatStamp(line, sizeof(line));
+    const std::size_t at = (sn > 0) ? static_cast<std::size_t>(sn) : 0u;
+    const int w = std::snprintf(line + at, sizeof(line) - at, " warn %llu log lines were not written to the file: the disk could not keep up",
+                                static_cast<unsigned long long>(n));
+    std::size_t len = at + ((w > 0) ? static_cast<std::size_t>(w) : 0u);
+    if (len > static_cast<std::size_t>(kLineBytes) - 1u) { len = static_cast<std::size_t>(kLineBytes) - 1u; }
+    line[len] = '\0';
+    pushRing(line, len);
+    std::lock_guard<stall::TaggedMutex> fk(fileMutex_);
+    appendToFileLocked(line, len);
+}
+
+void DiagLog::writerMain() {
+    char line[kLineBytes];
+    for (;;) {
+        std::size_t len = 0;
+        std::uint64_t dropNote = 0;
+        {
+            std::unique_lock<std::mutex> qk(queueMutex_);
+            queueCv_.wait(qk, [this] { return qCount_ > 0; });
+            const QueuedLine& q = queue_[qHead_];
+            len = q.len;
+            std::memcpy(line, q.text, len + 1);
+            qHead_ = (qHead_ + 1) % kFileQueueLines;
+            --qCount_;
+            dropNote = dropPending_;
+            dropPending_ = 0;
+            writing_ = true;
+        }
+        {
+            // THE HEARTBEAT (core/thread_beats.hpp): one registration a line, as the consent reader has one a look; a write that blocks on the disk is named by the watchdog.
+            beats::Registration beat(beats::kThreadDiskJob);
+            beat.beat("log");
+            if (dropNote > 0) { writeDroppedNote(dropNote); }
+            std::lock_guard<stall::TaggedMutex> fk(fileMutex_);
+            appendToFileLocked(line, len);
+        }
+        done_.fetch_add(1, std::memory_order_release);
+        {
+            std::lock_guard<std::mutex> qk(queueMutex_);
+            writing_ = false;
+            if (qCount_ == 0) { idleCv_.notify_all(); }
+        }
+    }
 }
 
 bool DiagLog::fileEnabled() const {
@@ -209,24 +324,16 @@ void DiagLog::writeLine(const char* level, const char* msg, bool waitForFile) {
     }
     utf8ReplaceInvalidInPlace(line, len);
 
-    {
-        // THE RING FIRST, under its own lock, released before the file is touched:
-        // a freeze report's ringSnapshot() and the panel's questions never wait
-        // behind a write that is waiting on a disk, and the line being written is
-        // already in the ring when the file stage begins.
-        std::lock_guard<std::mutex> rk(ringMutex_);
-        const int slot = next_.load(std::memory_order_relaxed);
-        std::memcpy(ring_[slot], line, len + 1);
-        // RELEASE on both: copyRingRaw reads them with no lock at all, and the
-        // line bytes above must be visible before the index that points at them.
-        next_.store((slot + 1) % kRingLines, std::memory_order_release);
-        written_.fetch_add(1, std::memory_order_release);
-    }
-    // THEN THE FILE, under the file's lock - which a slow disk holds, and which
-    // the caller still waits for, exactly as before. A file that is off is not
-    // even locked for: fileEnabledFlag_ says so without the lock, and
-    // appendToFileLocked looks again under it.
+    // THE RING FIRST, under its own lock, released before the file is touched:
+    // a freeze report's ringSnapshot() and the panel's questions never wait
+    // behind a write that is waiting on a disk, and the line being written is
+    // already in the ring when the file stage begins.
+    pushRing(line, len);
+    // THEN THE FILE'S QUEUE: the caller does not wait for the disk (the writer thread does the fwrite and the flush). A file that is off is not even queued for:
+    // fileEnabledFlag_ says so without a lock, and the writer looks again under the file's lock.
     if (!fileEnabledFlag_.load(std::memory_order_acquire)) { return; }
+    if (enqueueForFile(line, len)) { return; }
+    // No writer thread could be made: the line is written here, as it was before 0.99.118.
     std::unique_lock<stall::TaggedMutex> fk(fileMutex_, std::defer_lock);
     if (waitForFile) {
         fk.lock();
@@ -234,6 +341,16 @@ void DiagLog::writeLine(const char* level, const char* msg, bool waitForFile) {
         return;
     }
     appendToFileLocked(line, len);
+}
+
+void DiagLog::pushRing(const char* line, std::size_t len) {
+    std::lock_guard<std::mutex> rk(ringMutex_);
+    const int slot = next_.load(std::memory_order_relaxed);
+    std::memcpy(ring_[slot], line, len + 1);
+    // RELEASE on both: copyRingRaw reads them with no lock at all, and the
+    // line bytes above must be visible before the index that points at them.
+    next_.store((slot + 1) % kRingLines, std::memory_order_release);
+    written_.fetch_add(1, std::memory_order_release);
 }
 
 void DiagLog::writef(const char* level, const char* fmt, ...) {
@@ -341,6 +458,14 @@ void DiagLog::resetForTest() {
     g_floorUsage.store(0, std::memory_order_relaxed);
     g_floorDiag.store(0, std::memory_order_relaxed);
     std::memset(ring_, 0, sizeof(ring_));
+    {   // what was queued for the file that was just forgotten is forgotten with it (a line the writer has already taken finds the file off and is dropped there)
+        std::lock_guard<std::mutex> qk(queueMutex_);
+        done_.fetch_add(static_cast<std::uint64_t>(qCount_), std::memory_order_release);
+        qHead_ = 0;
+        qCount_ = 0;
+        dropPending_ = 0;
+        idleCv_.notify_all();
+    }
 }
 
 namespace {

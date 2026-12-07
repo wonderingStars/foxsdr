@@ -1365,6 +1365,9 @@ const KnownWait kKnownWaits[] = {
     {"src/core/consent_file.cpp", "kMergeFirstPause", 0,
      "the first pause between tries of a click's write that met a reader of the settings file (consent::mergeKeys, up to about 1.3 s of pauses in all), on the click's own writer thread. The "
      "teardown's wait for that thread is Engine::consentFlush, bounded as it was before this lane and unchanged by it"},
+    {"src/core/config.cpp", "kReplaceFirstPause", 0,
+     "the first pause between tries of a settings save whose atomic replace met a reader of the file (ConfigStore::writeFile, 7 tries, about 1.3 s of pauses in all), on the save's own writer thread. "
+     "The teardown never waits longer for that thread than ConfigWriter::finishOrAbandon()'s kSaveBound (above), which abandons it: the tries add nothing to the budget"},
     {"src/engine/engine_consent.cpp", "kConsentSendWait", 0,
      "how long a SENDER waits, on its own thread, for a look at the settings file before it is refused. Not a wait of the teardown's own thread: Engine::~Engine abandons the waits "
      "(Watch::abandonWaits) before it takes the hook down, and flushAtQuit's own bound covers a send it started"},
