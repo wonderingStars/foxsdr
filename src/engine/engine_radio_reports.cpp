@@ -47,6 +47,15 @@ void sendOpenOk(const rr::RadioIdentity& rid, rr::Trigger trigger, double reques
     if (openMs >= 0) { ev.set("openMs", openMs); }
     if (requestRateHz > 0.0) { ev.set("sampleRateSps", rateSps(requestRateHz)); }
     if (centreHz > 0.0) { ev.set("band", rr::bandName(centreHz)); }
+    // THE USB CONTROLLER the radio hangs from (contract 3.3, usb/usb_host_place.hpp): numbers only, and no field at all when they are not known. This row is
+    // behind the Usage switch like every other: the callers' early return, and the reporter's own gate.
+    if (const auto* d = dynamic_cast<const cascade::source::DeviceSource*>(dev)) {
+        const cascade::usb::UsbHostPlace place = d->usbHostPlace();
+        if (place.known()) {
+            ev.set("usbHostId", cascade::usb::hostIdText(place)).set("usbHubs", place.hubs);
+            if (place.port >= 0) { ev.set("usbPort", place.port); }
+        }
+    }
     // the firmware the radio itself reported at open (the Airspy HF+ is the one driver that hands it over; nothing is probed for the others)
     if (const auto* hf = dynamic_cast<const cascade::source::AirspyHfSource*>(dev)) {
         const std::string fw = rr::versionText(hf->firmwareVersion());

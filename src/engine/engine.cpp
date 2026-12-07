@@ -2592,6 +2592,7 @@ void Engine::launchDeviceOpen(DeviceOpenResult r, const std::string& busyLabel) 
         // A DRIVER IS TOLD THERE IS ANOTHER ROUTE before it opens: the native RTL-SDR driver leaves an E4000, which it has not proved on hardware, to the
         // SoapySDR the person chose (DeviceSource::setHasFallbackRoute).
         dev->setHasFallbackRoute(!r.fallbackSoapyArgs.empty());
+        (void)cascade::usb::takeOpenedPlace();   // nothing left over from an earlier open on this thread (usb_host_place.hpp)
         if (!dev->open(r.args)) {
             r.cancelled = r.openCancel && r.openCancel->load();
             r.error = dev->lastError();
@@ -2640,6 +2641,8 @@ void Engine::launchDeviceOpen(DeviceOpenResult r, const std::string& busyLabel) 
                 return std::move(r);  // r.dev stays null: the GUI thread reports it
             }
         }
+        // which USB controller this radio hangs from, for its report row (after a fallback to SoapySDR it is still the same radio on the same port)
+        dev->setUsbHostTicket(cascade::usb::takeOpenedPlace());
         // AN AIRSPY's REMEMBERED STATE FIRST (0.99.41): its decimation decides
         // which rates the request below is matched against.
         if (r.airspyAtOpen.has_value()) {
@@ -3970,10 +3973,12 @@ std::unique_ptr<cascade::source::DeviceSource> Engine::openDeviceSync(
         }
     }
     dev->setHasFallbackRoute(hasFallbackRoute);
+    (void)cascade::usb::takeOpenedPlace();   // nothing left over from an earlier open on this thread (usb_host_place.hpp)
     if (!dev->open(args)) {
         rx().sourceError_ = dev->lastError();
         return nullptr;
     }
+    dev->setUsbHostTicket(cascade::usb::takeOpenedPlace());
     // AN AIRSPY's REMEMBERED STATE before the rate, as the worker open does
     // (see DeviceOpenResult::airspyAtOpen for why the order matters).
     if (cascade::source::AirspySource* air = cascade::gui::asAirspy(dev.get())) {

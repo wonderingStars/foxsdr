@@ -235,6 +235,9 @@ that hangs or crashes the process leaves a start with no result) and when it suc
 | `openMs` | integer | 0 to 3,600,000 | no | `910` | how long the open took (with `ok`) |
 | `sampleRateSps` | integer | 0 to 1,000,000,000 | no | `768000` | the rate asked for |
 | `band` | string | a NAME from `lf mf hf vhf-low fm-broadcast air-band vhf-high uhf l-band shf other` | no | `fm-broadcast` | the band the radio was tuned within. NEVER a frequency: a number is refused (`bad-field`). THE EDGES are the application's (`radioreport::bandName()`), and a site that says "FM broadcast" says the same: `lf` below 300 kHz, `mf` to 3 MHz, `hf` to 30 MHz, `vhf-low` to 87.5 MHz, `fm-broadcast` to 108 MHz, `air-band` to 137 MHz, `vhf-high` to 300 MHz, `uhf` to 1 GHz, `l-band` to 2 GHz, `shf` above that; `other` for a frequency that is not positive |
+| `usbHostId` | string | `^[0-9a-f]{4}:[0-9a-f]{4}$` | no | `1022:43ee` | with `ok`: the PCI vendor and device numbers of the USB host controller the radio hangs from. Numbers only, never a name, a path or an instance id. Absent when the radio is not on the application's own USB transport (a network radio, a vendor library, SoapySDR) and when the query fails or has not answered when the row is built |
+| `usbHubs` | integer | 0 to 15 | no | `1` | with `usbHostId`: the hubs between the controller's root hub and the radio |
+| `usbPort` | integer | 1 to 255 | no | `3` | with `usbHostId`: the port of that hub (or of the root hub) the radio is in. Windows only, as are the two above |
 
 ### 3.4 `radio_settings`: the settings applied
 

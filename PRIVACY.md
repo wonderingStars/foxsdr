@@ -285,7 +285,9 @@ your address to the server; the server does not read, log or store it.
 **With Usage reporting on** (the default) FoxSDR also keeps a **radio journal**:
 every event in the life of every radio - a radio FoxSDR saw (including one it
 cannot open because no usable driver is bound to it), each open and what it
-asked for, the settings applied (sample rate, bandwidth, gain mode and value,
+asked for, on Windows which USB controller the radio is plugged into (the maker
+and model numbers of that part of your computer), how many hubs are between them
+and which port it is in, the settings applied (sample rate, bandwidth, gain mode and value,
 frequency correction in ppm, bias tee, antenna port name, direct sampling,
 decimation, and **the band the radio was in by name, such as "fm-broadcast" -
 never the frequency**), once a minute how the radio's stream is doing (samples

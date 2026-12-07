@@ -90,6 +90,7 @@ std::atomic<bool> g_coerceRate{false};           // the fake radio takes a rate 
 
 std::atomic<bool> g_realTcp{false};   // the "rtltcp" kind is the REAL RtlTcpSource (against a local listener), not the scripted fake
 std::atomic<int> g_soapyFailures{0};  // fail this many more SoapySDR opens, as a radio that is not there
+cascade::usb::UsbHostPlace g_usbPlace;   // what the fake radio's "transport" leaves at open, as openWinUsb does; unknown = a radio with no USB numbers
 
 class FakeRadio final : public cascade::source::DeviceSource {
 public:
@@ -130,6 +131,11 @@ public:
         }
         open_ = true;
         g_lastFake = this;
+        if (g_usbPlace.known()) {
+            auto ticket = std::make_shared<cascade::usb::HostPlaceTicket>();
+            ticket->answer(g_usbPlace);
+            cascade::usb::noteOpenedPlace(ticket);
+        }
         return true;
     }
     void closeDevice() override { open_ = false; }
@@ -713,6 +719,7 @@ void resetFake() {
     g_refuseAsRange = false;
     g_coerceRate = false;
     g_soapyFailures = 0;
+    g_usbPlace = cascade::usb::UsbHostPlace{};
     cascade::core::DiagLog::instance().resetForTest();
     setNative({{"rtlsdr", "Generic RTL2832U", kArgs}});
 }
@@ -2341,6 +2348,66 @@ static void journalMinuteRulesTest() {
     CHECK(Access::accRead(app) == 1300);
 }
 
+// THE USB CONTROLLER NUMBERS (0.99.119): in the radio_open ok row when they are known, no field at all when they are not, nothing with Usage reporting off.
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void usbControllerNumbersTest() {
+    std::printf("  radio_open carries the USB controller's numbers: present when known, absent when not, nothing while Usage reporting is off\n");
+    const auto okRows = [](const std::vector<json>& all) {
+        std::vector<json> v;
+        for (const json& o : ofKind(all, "radio_open")) { if (o["body"]["phase"] == "ok") { v.push_back(o["body"]); } }
+        return v;
+    };
+    {
+        resetFake();
+        g_usbPlace = {0x1022, 0x43EE, 1, 3};
+        th::TestWindow app;
+        Rig rig("usbplace");
+        rig.start();
+        Access::restore(app, savedRadio());
+        const std::vector<json> ok = okRows(queued(rig.qdir()));
+        CHECK(ok.size() == 1);
+        if (!ok.empty()) {
+            CHECK(ok[0].value("usbHostId", std::string()) == "1022:43ee");
+            CHECK(ok[0].value("usbHubs", -1) == 1);
+            CHECK(ok[0].value("usbPort", -1) == 3);
+        }
+        for (const json& o : ofKind(queued(rig.qdir()), "radio_open")) {
+            if (o["body"]["phase"] == "start") { CHECK(!o["body"].contains("usbHostId")); }
+        }
+        CHECK(validateWithWorker(queued(rig.qdir())) <= 0);   // the Worker's validator refuses no row for the new fields (-1: no node here)
+    }
+    {
+        resetFake();   // the numbers are unknown: a query that failed, or a radio that is not on this application's USB transport
+        th::TestWindow app;
+        Rig rig("usbnone");
+        rig.start();
+        Access::restore(app, savedRadio());
+        const std::vector<json> ok = okRows(queued(rig.qdir()));
+        CHECK(ok.size() == 1);
+        if (!ok.empty()) {
+            CHECK(!ok[0].contains("usbHostId"));
+            CHECK(!ok[0].contains("usbHubs"));
+            CHECK(!ok[0].contains("usbPort"));
+        }
+    }
+    {
+        resetFake();   // known numbers, Usage reporting OFF: nothing is queued and nothing posted, and nothing from the OFF period follows the switch to ON
+        g_usbPlace = {0x1022, 0x43EE, 0, 3};
+        th::TestWindow app;
+        Rig rig("usboff");
+        rig.start(/*usageOn=*/false);
+        Access::restore(app, savedRadio());
+        CHECK(Access::deviceOpen(app));
+        CHECK(queued(rig.qdir()).empty());
+        Access::consent(app, 1);
+        CHECK(okRows(queued(rig.qdir())).empty());
+        std::lock_guard<std::mutex> lk(rig.mu);
+        CHECK(rig.bodies.empty());
+    }
+}
+
 // S4, both places a slot becomes open: the open that said so (journalOpenOk, via the saved-radio restore) and the pass that noticed a radio nobody said.
 #if defined(_MSC_VER)
 __declspec(noinline)
@@ -3041,6 +3108,7 @@ int main(int argc, char** argv) {
     networkRowNotReportedTest();
     journalMinuteRulesTest();
     runningSecondsResetAtBothOpensTest();
+    usbControllerNumbersTest();
     firstWindowRateTest();
     slowDiskUnderTheEngineTest();
 

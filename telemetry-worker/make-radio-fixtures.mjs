@@ -59,6 +59,8 @@ valid('valid-radio-open-start', 'an open began',
   env('radio_open', 6, 5, { ...base, phase: 'start', trigger: 'startup-restore', attempt: 1, sampleRateSps: 768000, band: 'fm-broadcast' }));
 valid('valid-radio-open-ok', 'an open succeeded, with how long it took',
   env('radio_open', 7, 6, { ...base, phase: 'ok', trigger: 'startup-restore', attempt: 1, openMs: 910, sampleRateSps: 768000, band: 'fm-broadcast' }));
+valid('valid-radio-open-ok-usb', 'an open succeeded, with the USB host controller the radio hangs from (numbers only)',
+  env('radio_open', 7, 6, { ...base, phase: 'ok', trigger: 'user-pick', attempt: 1, openMs: 910, usbHostId: '1022:43ee', usbHubs: 1, usbPort: 3 }));
 valid('valid-radio-settings-full', 'every setting the host applies after an open',
   env('radio_settings', 8, 7, { ...base, why: 'open', sampleRateSps: 768000, bandwidth: 600000, gainMode: 'manual', gainDb: 12.5, ppm: -1.5, biasTee: false, antenna: 'RX2', directSampling: 'off', decimation: 4, band: 'fm-broadcast' }));
 valid('valid-radio-settings-refused', 'a setting the radio refused (the G3 control-refused path)',
