@@ -3086,6 +3086,15 @@ serving the web page): nothing there could ever report a window, so AUTO is trea
 pinned - today's behaviour - and `plugin run:` says `idle=0`. A START press and a preset press set ALWAYS; the tune that opening a
 window does for you does not; STOP sets STOPPED.
 
+**A herd wakes two a pass** (0.99.119, `core::stepPluginLifePaced`). The radar scope
+wants every track source at once. A wake that only the radar scope or a map page asks
+for is one of at most two in a pass, taken in load order; the rest follow on later
+passes, so their `woke` lines are spread over several passes. A plugin wanted by
+anything else (its window, a patch node, the speakers, a browser, ...), a pinned one and
+every plugin of a window-less host wake at once. A plugin that stays wanted is awake
+within half as many passes as there are plugins fitted. This spreads the start only:
+once awake, the same decoders cost the DSP thread the same.
+
 **Two log lines**, one per transition of an AUTO plugin:
 
 - `plugin: <name> woke - <signal>` - `<signal>` is `window open`, `map page open`,

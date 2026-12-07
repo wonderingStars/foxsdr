@@ -612,7 +612,8 @@ open and is in use as long as it is fitted. **Coverage accumulation, the web sna
 look-ups do not keep a plugin running** — a plugin you want collecting coverage with its map closed,
 or answering a browser that arrives later, wants the **Keep running** tick. A window you have open,
 a map page you have open or a patch that is running starts its plugin at once, so nothing you are
-looking at stops. Opening a plugin's window from its row on the rail starts it (a dormant plugin's
+looking at stops. When the radar scope or the map pages ask for many trackers at once, they start two
+at a time, a moment apart. Opening a plugin's window from its row on the rail starts it (a dormant plugin's
 rows are still there, reading **IDLE**), and closing the window lets it go dormant after the 30
 seconds. A dormant plugin reads **IDLE** in the Fitted modules window and on the rail's DECODERS
 section — not as a fault: it is never counted as "not being fed", and the module page says what it

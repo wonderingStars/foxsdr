@@ -22,7 +22,8 @@
 // reads what a pass published and its command is applied by the NEXT pass). Nothing else may be late: commands are applied at the head
 // of the pass (pumpFrameBegin), the lifecycle runs in the same pass's plugin phase, and the wake creates the instance there - the runner's
 // startPlugin takes the rate and centre of the last rebuild/retune and the DSP thread feeds it from the next block it delivers. So the
-// first block after the pass that applied the signal is the plugin's first block (tests/test_engine_api_03.cpp, group N).
+// first block after the pass that applied the signal is the plugin's first block (tests/test_engine_api_03.cpp, group N). THE ONE
+// EXCEPTION (0.99.119): wakes that only the radar scope or a map page asks for are made two a pass (core::stepPluginLifePaced).
 //
 // A WINDOW-LESS HOST RUNS EVERY PLUGIN (owner decision, 2026-10-26): with no front end installed (no applier: the headless engine, a Pi
 // serving the web page) nothing could ever report a window, so AUTO would mean "never wake" and the decoders of a service would be
@@ -446,6 +447,9 @@ void Engine::updatePluginLifecycle() {
         PluginLifeStep step;
     };
     std::vector<Change> changes;  // (empty on the settled pass: nothing allocates)
+    // A HERD WAKES A FEW AT A TIME (0.99.119): this pass's allowance for the wakes that only the radar scope or a map page asks for, taken
+    // in load order. A window-less host's wakes never wait (there AUTO is pinned).
+    std::size_t pacedWakesLeft = cascade::core::kPluginPacedWakesPerPass;
     for (std::size_t i = 0; i < plugins.size() && i < apiPluginKeys_.size(); ++i) {
         const cascade::core::LoadedPlugin& p = plugins[i];
         if (!p.loaded || !cascade::core::pluginCapsHaveLifecycle(p.capabilities)) { continue; }
@@ -455,8 +459,9 @@ void Engine::updatePluginLifecycle() {
         const PluginRun mode = pluginRunModeById(id);
         const PluginUse use = pluginUseOfKeyed(p, key, id, playingKey, sessions);
         PluginLife& life = pluginLife_[id];
-        const PluginLifeStep step =
-            cascade::core::stepPluginLife(mode, windowless || cascade::core::pluginWanted(use), nowMs, pluginDormantAfterMs_, life);
+        const PluginLifeStep step = cascade::core::stepPluginLifePaced(mode, windowless || cascade::core::pluginWanted(use),
+                                                                       !windowless && cascade::core::pluginWakeCanWait(use), nowMs,
+                                                                       pluginDormantAfterMs_, life, pacedWakesLeft);
         if (step == PluginLifeStep::None) { continue; }
         // A WAKE OR A SLEEP IS LOGGED when the signal made it: a plugin pinned to ALWAYS is started by the user's own press, which has its
         // own line, and has no signal to name.
