@@ -179,6 +179,13 @@ public:
     // asks about a Windows audio fault.
     std::string openedHostApi() const;
 
+    // WHY THE OUTPUT STOPPED, for the log line the audio watchdog writes when it brings the sound back (audioRecoveryLine below; the 0.99.118 fix week,
+    // cause 10: the `audio` report said "the sound output stopped" and nothing of which kind of stop it was). takeRefusedOpens(): how many opens were
+    // refused since this was last asked, and the count starts again from zero; lastOpenErrorCode(): the PortAudio error number of the last refusal
+    // (0 when that refusal was not PortAudio's: no such device, an unusable request). Numbers only - the device is never named.
+    unsigned takeRefusedOpens() { return refusedOpens_.exchange(0u); }
+    int lastOpenErrorCode() const { return lastOpenError_.load(); }
+
     // Channel layout of the most recent SUCCESSFUL open (1 until one
     // succeeds). Deliberately retained across close(): it describes how the
     // ring's contents are laid out, and the ring outlives the stream.
@@ -407,7 +414,24 @@ private:
     // is the first one after a success. Guarded by apiMutex_.
     std::string lastRefusal_;
     std::chrono::steady_clock::time_point lastRefusalSaid_{};
+    std::atomic<unsigned> refusedOpens_{0};   // every refusal, said or not; taken by takeRefusedOpens()
+    std::atomic<int> lastOpenError_{0};       // PortAudio's error number of the last refusal, 0 when it was not one
 };
+
+// THE AUDIO WATCHDOG'S LINE when it has brought the sound back (Engine::applyAudioOpenResult): the host API as a word of the closed list
+// (core/health_events.hpp audioApiWord: mme, wasapi, dsound, wdmks, asio, alsa, ...), how many opens were refused before one worked, and the PortAudio
+// error number of the last refusal. No device name, no message text - a device's name can carry a person's name.
+inline std::string audioRecoveryLine(const std::string& hostApiName, unsigned refusedOpens, int lastErrorCode) {
+    std::string line = std::string("audio: the output was restarted by the watchdog - host API ") +
+                       cascade::core::health::audioApiWord(cascade::core::health::audioApiFromName(hostApiName));
+    if (refusedOpens == 0) {
+        line += ", no open was refused";
+    } else {
+        line += ", " + std::to_string(refusedOpens) + (refusedOpens == 1 ? " open was refused" : " opens were refused") + ", the last with error code " +
+                std::to_string(lastErrorCode);
+    }
+    return line;
+}
 
 // Which device a recovery reopen should target, given what the last
 // successful open asked for and what is present now. Returns a PortAudio

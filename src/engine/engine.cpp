@@ -1576,6 +1576,13 @@ void Engine::applyAudioOpenResult() {
         return;
     }
     ++rx().audioRecoveries_;
+    // WHICH KIND OF STOP IT WAS, in the log the `audio` report carries (0.99.118, fix week, cause 10): the report is a fixed sentence and the 64 field reports could
+    // not be told apart - a device that was renumbered, a rate the device refused, no memory. The host API as a word of a closed list, how many opens were
+    // refused before this one worked, and PortAudio's error number of the last refusal. Numbers and fixed words only; never a device name.
+    {
+        cascade::sink::AudioOut& out = rx().pipeline_.audio();
+        cascade::core::diagLogf("%s", cascade::sink::audioRecoveryLine(out.openedHostApi(), out.takeRefusedOpens(), out.lastOpenErrorCode()).c_str());
+    }
     // THE OUTPUT STOPPED AND CAME BACK ON ITS OWN: counted once a session (the watchdog checks once a second, so a device that flaps would
     // otherwise count every flap; audioRecoveries_ above is the number the Sinks panel shows).
     cascade::core::health::noteRecovered(cascade::core::health::Recovered::Audio);
