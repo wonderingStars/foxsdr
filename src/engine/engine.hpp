@@ -1774,9 +1774,18 @@ private:
     // savedRadioRetryBusy_; when savedRadioRetryDue says so (2, 4, 8 and 16 s after the last failure) the saved radio is opened again through the
     // ordinary asynchronous path, flagged savedRadioRetry. Every pass with nothing armed takes the first return.
     void pollSavedRadioRetry();
-    // Stops the retries: the user chose something else, so the saved radio is no longer what the session is waiting for. restoreKeep_ itself is
-    // left for the exit save to read.
-    void cancelSavedRadioRetry() { rx().savedRadioRetryBusy_ = false; }
+    // Stops the retries, and the wait for a saved radio that is not plugged in: the user chose something else, so the saved radio is no longer what the
+    // session is waiting for. restoreKeep_ itself is left for the exit save to read.
+    void cancelSavedRadioRetry() {
+        rx().savedRadioRetryBusy_ = false;
+        rx().savedRadioAwaited_ = false;
+    }
+    // A SAVED RADIO THAT WAS NOT PLUGGED IN AT START-UP. The restores call armSavedRadioArrival with the reason class of their failure; a USB arrival
+    // (pumpHotplug) marks it; pollSavedRadioRetry opens it, once, when the lists show THAT radio and nothing else has the radios.
+    void armSavedRadioArrival(cascade::core::health::RadioReason why);
+    bool savedRadioListed() const;    // restoreKeep_'s radio is among the usable rows of the lists as they stand
+    bool savedRadioHeldOff() const;   // a Patch holds the radios, or the Airband monitor has the receiver: no saved radio is opened under either
+    void launchSavedRadioOpen(bool arrival, bool startHeld);   // the open both of the above and the busy retry make, from restoreKeep_
     // The pending open is an rtl_tcp server's (the only open that listens for a cancel): raise its flag, wait up to ~400 ms for the worker to
     // return, apply the answer (a cancelled open files nothing). False when nothing cancellable is pending; the caller then still refuses to pick.
     bool cancelPendingNetworkOpen();
@@ -2402,6 +2411,7 @@ private:
     void reportFailedOpen(const std::string& kind, const std::string& args, const std::string& reason, cascade::core::radioreport::Trigger trigger,
                           bool superseded, double requestRateHz, long long openMs, bool seriesRetry = false);
     void journalOpenStart(const std::string& kind, const std::string& args, cascade::core::radioreport::Trigger trigger, double requestRateHz);
+    void journalOpenCounted(const std::string& kind, const std::string& args);   // a start that is not sent: only its ordinal (Event::countOnly)
     void journalOpenOk(const std::string& kind, const std::string& args, cascade::core::radioreport::Trigger trigger, double requestRateHz, long long openMs);
     // A Patch radio node's open that worked: the same "ok" event, for a radio that no receiver slot holds. `dev` is the radio, `airCentreHz` where it is tuned.
     void journalPatchOpenOk(const std::string& kind, const std::string& args, double requestRateHz, long long openMs, double airCentreHz,

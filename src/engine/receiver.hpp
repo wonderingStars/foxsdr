@@ -140,6 +140,12 @@ std::string closedLabel;
 // that finishDeviceOpen, which sees only the answer, knows whether a failure should arm the next try; an answer the user has moved on from
 // drops it with the rest.
 bool savedRadioRetry = false;
+// ...AND THIS ONE IS THE OPEN OF A SAVED RADIO THAT HAS JUST BEEN PLUGGED IN (it was not there at start-up). It is a new incident, not a try of the
+// busy series: its failure is reported and counted as the start-up restore's is, and a busy one starts the series from the beginning.
+bool savedArrival = false;
+// THE JOURNAL'S "open start" OF THIS TRY HAS NOT BEEN WRITTEN: its busy-again failure would not be sent, and a start with no result reads on the
+// site as an open that never came back. Written by finishDeviceOpen in front of the result when there is one to send.
+bool startHeld = false;
 // THIS OPEN WAS ASKED FOR BY A PROGRAM, NOT A PERSON (FOXAPP_OP_UNATTENDED_SELECT, vehicle mode's receive watchdog): the number of the try, from 1; 0 for every
 // other open. A failure raises no hand-over question, and from the second try it is counted and not reported again.
 int unattendedAttempt = 0;
@@ -193,6 +199,11 @@ struct Receiver {
     int savedRadioRetryAttempts_ = 0;
     double savedRadioRetryLastFailSec_ = -1.0;
     bool savedRadioRetryBusy_ = false;
+    // --- A saved radio that was NOT PLUGGED IN at start-up (engine/engine.cpp, armSavedRadioArrival) ---
+    // Awaited: the restore found it not there, and nothing has been picked since. Arrived: a USB device has arrived since. With both, the pass opens
+    // the radio once, when the lists show it; a pick of any source, or the open itself, ends the wait for the session.
+    bool savedRadioAwaited_ = false;
+    bool savedRadioArrived_ = false;
     // TESTS ONLY (tests/test_saved_radio_retry_app.cpp): when it is not negative the retry reads THIS as the time, so a test places the stamps and
     // the polls at exact seconds, as master's test did with ImGui's clock. Never set in the product.
     double savedRadioRetryClockS_ = -1.0;

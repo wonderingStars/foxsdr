@@ -1476,6 +1476,7 @@ struct Reporter::Impl {
     void eventLocked(const Event& ev, std::int64_t t) {
     if (!on || id.installId.empty()) { return; }
         if (!inList(kindsOfJournal(), ev.kind)) { ++st.guardRefused; return; }
+        if (ev.countOnly) { ++openAttempt[ev.radio.key]; return; }   // a start inside a retry series that is not sent: only the ordinal moves
         const bool radioKind = ev.kind != "session_env" && ev.kind != "session_end" && ev.kind != "session_fault";
         if (ev.kind == "session_env") {
             if (envSent) { return; }

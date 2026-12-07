@@ -98,6 +98,9 @@ struct Event {
     std::vector<std::pair<std::string, FieldValue>> fields;
     bool urgent = false;               // send at once: an unclean close, a recovery that gave up
     long long atSec = -1;              // seconds since the session started, or -1 for "now"
+    // A radio_open START THAT IS NOT SENT (a try inside a retry series whose failure is not sent either): the radio's open ordinal moves, nothing is
+    // queued. The pair of FailureInput::countOnly, so that a later start and a later failure of one try still carry the same `attempt`.
+    bool countOnly = false;
 
     Event& set(const std::string& name, const std::string& v) { fields.emplace_back(name, FieldValue(v)); return *this; }
     Event& set(const std::string& name, const char* v) { fields.emplace_back(name, FieldValue(std::string(v))); return *this; }

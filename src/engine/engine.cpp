@@ -114,6 +114,7 @@ struct FellBackNative {
     double requestRateHz = 0.0;
     bool recovery = false, savedRetry = false;
     long long openMs = -1;
+    bool startHeld = false;   // the native try's journal start was not written (DeviceOpenResult::startHeld)
 };
 std::mutex g_fellBackMutex;
 std::vector<FellBackNative> g_fellBack;
@@ -2147,6 +2148,7 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
             fell.swap(g_fellBack);
         }
         for (const FellBackNative& f : fell) {
+            if (f.startHeld) { journalOpenStart(f.kind, f.args, cascade::core::radioreport::Trigger::SavedRetry, f.requestRateHz); }
             reportFailedOpen(f.kind, f.args, f.error.empty() ? std::string("device open failed") : f.error,
                              f.recovery ? cascade::core::radioreport::Trigger::AutoReopen
                                         : (f.savedRetry ? cascade::core::radioreport::Trigger::SavedRetry : cascade::core::radioreport::Trigger::UserPick),
@@ -2182,6 +2184,7 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
     if (!asyncOpenStillWanted(rx().deviceOpenReqGen_, rx().sourceGen_)) {
         // A FAILED OPEN THE USER HAD MOVED ON FROM IS STILL A FAILED OPEN (radio reports, D4): the radio did not open and the owner is told, with
         // `superseded` set so the report says nothing was shown to the person.
+        if (r.startHeld) { journalOpenStart(r.kind, r.args, cascade::core::radioreport::Trigger::SavedRetry, r.requestRateHz); }   // there is a result to say
         if (!r.dev) {
             reportFailedOpen(r.kind, r.args, r.error.empty() ? std::string("device open failed") : r.error,
                              r.recovery ? cascade::core::radioreport::Trigger::AutoReopen
@@ -2235,22 +2238,32 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
         // core/health_events.hpp): the driver kind and one of eight reason
         // classes read off what the driver said - and nothing of what it said.
         // Not for a result the user had already moved on from (returned above).
-        if (!retryBusyAgain) { cascade::core::health::noteRadioFail(r.kind, why); }
+        // (A saved radio that has just been plugged in and is busy is a new fact, not a try of the series: counted and reported, as the restore's is.)
+        const bool seriesBusyAgain = retryBusyAgain && !r.savedArrival;
+        if (!seriesBusyAgain) { cascade::core::health::noteRadioFail(r.kind, why); }
         // THE RADIO THAT WOULD NOT OPEN, AS ITS OWN REPORT (radio reports, D4): every failed open, whatever the Diagnostics switch says - EXCEPT a busy-again
         // try in the middle of the saved radio's retry series (FIELD FIX A3, 2026-11-19: one held dongle sent five reports in thirty seconds, from each of four
         // copies). The series' first failure was reported by the start-up restore, its last (the fourth retry, "giving up") is reported here, and a retry that
-        // fails for another reason is a new fact and is reported at once; the tries between are counted in `attempt` and shown by the journal, not sent.
+        // fails for another reason is a new fact and is reported at once; the tries between are counted in `attempt` and not sent - nor is their journal
+        // start (startHeld): a start whose result never comes reads on the site as an open that never reported back.
         // A NETWORK SERVER'S SERIES NEVER REPORTS AGAIN: its start-up restore filed the one failure of the incident, and a series that
         // ends in giving up is the same incident (2026-11-23 review: reports per incident were 2 where they had been 1).
         // AN UNATTENDED SERIES (vehicle mode's watchdog, which never gives up) reports its first failure; the tries after it are counted, not sent.
-        const bool midSeries = (retryBusyAgain && (r.kind == "rtltcp" || rx().savedRadioRetryAttempts_ < 4)) || r.unattendedAttempt > 1;
+        const bool midSeries = (seriesBusyAgain && (r.kind == "rtltcp" || rx().savedRadioRetryAttempts_ < 4)) || r.unattendedAttempt > 1;
+        if (r.startHeld) {
+            if (midSeries) {
+                journalOpenCounted(r.kind, r.args);
+            } else {
+                journalOpenStart(r.kind, r.args, cascade::core::radioreport::Trigger::SavedRetry, r.requestRateHz);
+            }
+        }
         reportFailedOpen(r.kind, r.args, why,
                          r.recovery ? cascade::core::radioreport::Trigger::AutoReopen
                                     : (r.savedRadioRetry ? cascade::core::radioreport::Trigger::SavedRetry : cascade::core::radioreport::Trigger::UserPick),
                          /*superseded=*/false, r.requestRateHz, r.openMs, midSeries);
         // FIELD FIX A2: a radio the USER picked (not a try of the retry series, not the automatic reopen) that is busy: is the holder another FoxSDR window? (once per failed open)
         // (nor for a program's own try, nor at all in vehicle mode: that screen asks nothing)
-        if (whyReason == cascade::core::health::RadioReason::Busy && !r.savedRadioRetry && !r.recovery && r.unattendedAttempt == 0 && !receiveOnly_) { offerHandoff(r.kind, r.args, r.requestRateHz, r.row); }
+        if (whyReason == cascade::core::health::RadioReason::Busy && (!r.savedRadioRetry || r.savedArrival) && !r.recovery && r.unattendedAttempt == 0 && !receiveOnly_) { offerHandoff(r.kind, r.args, r.requestRateHz, r.row); }
         if (r.recovery) { journalRecovery(r.kind, r.args, "gave-up", "reopen", why, r.openMs); }
         if (r.recovery) {
             // THE ONE AUTOMATIC REOPEN DID NOT TAKE. The dead radio was
@@ -2307,6 +2320,11 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
             sourceSel_ = rx().restoreKeep_.valid() ? -1 : 0;
         }
         return;
+    }
+    // THE SAVED RADIO IS OPEN AFTER ALL: the restore's "did not open" sentence is no longer true (an added radio's refusal says the same).
+    if (r.savedRadioRetry) {
+        rx().sourceError_.clear();
+        rx().refusal_.clear();
     }
     // A non-fatal rate refusal still carries its reason.
     if (!r.error.empty()) { rx().sourceError_ = r.error; }
@@ -2371,7 +2389,7 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
     // not take, and the saved radio is still the best thing to try next time.)
     rx().restoreKeep_ = cascade::gui::RememberedSource{};
     rx().restoreKeepLabel_.clear();
-    if (r.savedRadioRetry) {
+    if (r.savedRadioRetry && !r.savedArrival) {
         // THE SAVED RADIO CAME FREE (0.99.92): said once, with the model and never the args, like every other source line.
         cascade::core::diagLogf("source: the saved radio came free - %s opened on attempt %d",
                                 (r.kind == "soapy"
@@ -2454,6 +2472,7 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
 
     // THE JOURNAL: this radio is open (and how it was asked for), what was applied to it, and - when it was the automatic reopen - that the recovery worked.
     if (r.kind != "siggen" && r.kind != "file") {
+        if (r.startHeld) { journalOpenStart(r.kind, r.args, cascade::core::radioreport::Trigger::SavedRetry, r.requestRateHz); }
         journalOpenOk(r.kind, r.args,
                       r.recovery ? cascade::core::radioreport::Trigger::AutoReopen
                                  : (r.savedRadioRetry ? cascade::core::radioreport::Trigger::SavedRetry : cascade::core::radioreport::Trigger::UserPick),
@@ -2494,10 +2513,13 @@ void Engine::launchDeviceOpen(DeviceOpenResult r, const std::string& busyLabel) 
     rx().pendingKeepCenterHz_ = r.keepCenterHz;
     if (unattendedAttempt_ > 0) { r.unattendedAttempt = unattendedAttempt_; }
     // THE OPEN BEGINS (the journal): written to disk BEFORE the driver is called, so an open that hangs or takes the process down leaves a start and no
-    // result. An automatic reopen after a driver fault is a recovery that starts, not a new open.
+    // result. An automatic reopen after a driver fault is a recovery that starts, not a new open. A try whose busy-again failure would not be sent
+    // writes its start later, with its result (startHeld; finishDeviceOpen).
+    // ANY OPEN BUT THE SAVED RADIO'S OWN ends the wait for it: something else was asked for (an address typed and opened does not go through selectSource's cancel).
+    if (!r.savedRadioRetry) { rx().savedRadioAwaited_ = false; }
     if (r.recovery) {
         journalRecovery(r.kind, r.args, "start", "reopen", "", -1);
-    } else {
+    } else if (!r.startHeld) {
         journalOpenStart(r.kind, r.args, r.savedRadioRetry ? cascade::core::radioreport::Trigger::SavedRetry : cascade::core::radioreport::Trigger::UserPick, r.requestRateHz);
     }
     rx().deviceBusyLabel_ = busyLabel;
@@ -2600,8 +2622,9 @@ void Engine::launchDeviceOpen(DeviceOpenResult r, const std::string& busyLabel) 
                     {
                         // the native driver's own failure, with its sentence, for the GUI thread to file (finishDeviceOpen)
                         std::lock_guard<std::mutex> lk(g_fellBackMutex);
-                        if (g_fellBack.size() < 16) { g_fellBack.push_back(FellBackNative{r.kind, r.args, r.error, r.requestRateHz, r.recovery, r.savedRadioRetry, r.openMs}); }
+                        if (g_fellBack.size() < 16) { g_fellBack.push_back(FellBackNative{r.kind, r.args, r.error, r.requestRateHz, r.recovery, r.savedRadioRetry, r.openMs, r.startHeld}); }
                     }
+                    r.startHeld = false;   // the held start was the native radio's, and goes with the native radio's failure above
                     r.kind = "soapy";
                     r.args = r.fallbackSoapyArgs;
                     r.error.clear();
@@ -2681,12 +2704,61 @@ void Engine::pollSoapyRecovery() {
     reopenAfterDriverFault();
 }
 
+void Engine::armSavedRadioArrival(cascade::core::health::RadioReason why) {
+    // NOT THERE: "absent", or the "bind" sentence of a driver that cannot tell the two apart ("no HackRF found (is it plugged in, and bound to
+    // WinUSB?)"). A radio that is there on the wrong driver is not among the usable rows, so an arrival opens nothing for it.
+    if (why != cascade::core::health::RadioReason::Absent && why != cascade::core::health::RadioReason::Bind) { return; }
+    // A RADIO THAT PLUGS IN: not an I/Q file or a sound card, and not a network address (its row is always listed; rtl_tcp has the timed tries).
+    const std::string& kind = rx().restoreKeep_.kind;
+    if (kind != "soapy" && !isNativeSourceKind(kind)) { return; }
+    if (kind == kPlutoDriverKey || kind == kRtlTcpDriverKey) { return; }
+    if (savedRadioListed()) { return; }   // it IS there: what failed is not an absence
+    rx().savedRadioAwaited_ = true;
+    rx().savedRadioArrived_ = false;
+    cascade::core::diagLogf("source: the saved radio will be opened when it is plugged in");
+}
+
+bool Engine::savedRadioListed() const {
+    const cascade::gui::RememberedSource& keep = rx().restoreKeep_;
+    if (keep.kind == "soapy") {
+        // The restore's own rule first: a dongle this product drives itself, by the saved serial. Then the SoapySDR row: the same arguments, or the
+        // same driver and the same serial.
+        if (cascade::gui::preferNativeFor("soapy", keep.soapyArgs, nativeDevices_)) { return true; }
+        const std::string driver = cascade::source::argValue(keep.soapyArgs, "driver");
+        const std::string serial = cascade::source::argValue(keep.soapyArgs, "serial");
+        for (const cascade::source::SoapyDeviceInfo& d : soapyDevices_) {
+            if (d.args == keep.soapyArgs) { return true; }
+            if (!serial.empty() && cascade::source::argValue(d.args, "serial") == serial && cascade::source::argValue(d.args, "driver") == driver) { return true; }
+        }
+        return false;
+    }
+    for (const cascade::source::NativeDeviceInfo& d : nativeDevices_) {
+        if (d.driver == keep.kind && d.args == keep.nativeArgs) { return true; }
+    }
+    return false;
+}
+
+bool Engine::savedRadioHeldOff() const {
+    return patchRunning_ || patchHandBackWaits_ || patchMainKeep_.valid || !patchRadios_.empty() || !patchRadioPending_.empty() ||
+           airbandListening_ || airbandStartPending_;
+}
+
 void Engine::pollSavedRadioRetry() {
+    // A SAVED RADIO THAT WAS NOT PLUGGED IN, and a USB device has arrived since: opened once, when the lists show it (armSavedRadioArrival).
+    if (rx().savedRadioAwaited_ && rx().savedRadioArrived_ && rx().device_ == nullptr && rx().sourceKind_ == "siggen" && !rx().deviceOpenPending_ &&
+        !soapyScanPending_ && !savedRadioHeldOff() && savedRadioListed()) {
+        rx().savedRadioAwaited_ = false;     // once a session
+        rx().savedRadioRetryAttempts_ = 0;   // a radio that then answers "busy" is waited out from the beginning
+        cascade::core::diagLogf("source: the saved radio has been plugged in - opening it");
+        launchSavedRadioOpen(/*arrival=*/true, /*startHeld=*/false);
+        return;
+    }
     // Two loads on every pass that matters: nothing armed (every bounded run, and every session whose saved radio opened or failed any way
     // but BUSY) takes the first return.
     if (!rx().savedRadioRetryBusy_) { return; }
     // A RADIO KIND ONLY: the remembered source can also be an I/Q file or a sound card, which are not what this waits for.
     if (!rx().restoreKeep_.valid() || rx().restoreKeep_.kind == "file" || rx().restoreKeep_.kind == "soundcard" || rx().restoreKeep_.kind == "siggen") { return; }
+    if (savedRadioHeldOff()) { return; }   // the series waits: a Patch or the Airband monitor has the radios
     const double now = retryClockS();
     if (!cascade::gui::savedRadioRetryDue(rx().restoreKeep_.valid(), rx().savedRadioRetryBusy_, rx().savedRadioRetryAttempts_, rx().device_ != nullptr,
                                           rx().deviceOpenPending_, soapyScanPending_, now, rx().savedRadioRetryLastFailSec_)) {
@@ -2697,7 +2769,12 @@ void Engine::pollSavedRadioRetry() {
     ++rx().savedRadioRetryAttempts_;
     rx().savedRadioRetryLastFailSec_ = now;
     cascade::core::diagLogf("source: trying the saved radio again (attempt %d of 4)", rx().savedRadioRetryAttempts_);
+    // THE JOURNAL'S START WAITS FOR THE ANSWER when a busy-again answer would not be sent (finishDeviceOpen's midSeries rule: every try of an
+    // rtl_tcp series, and the first three of a radio's).
+    launchSavedRadioOpen(/*arrival=*/false, /*startHeld=*/rx().restoreKeep_.kind == "rtltcp" || rx().savedRadioRetryAttempts_ < 4);
+}
 
+void Engine::launchSavedRadioOpen(bool arrival, bool startHeld) {
     // THE REQUEST THE SOURCE LIST WOULD HAVE MADE for this radio (selectSource), and the restore's own prefer-native rule: a config that says
     // SoapySDR for a dongle this product drives itself opens natively, falling back to the Soapy args only if the native driver refuses the tuner.
     DeviceOpenResult req;
@@ -2725,6 +2802,10 @@ void Engine::pollSavedRadioRetry() {
     // The generator has been running since start-up and carries the saved frequency (applyConfig set it), so it is what the radio is told.
     req.keepCenterHz = carriedAirCentre();
     req.savedRadioRetry = true;
+    req.savedArrival = arrival;
+    req.startHeld = startHeld;
+    // AN ADDED RADIO'S CLAIM ON THE DEVICE went when its restore failed (pumpExtraReceivers); it is on the ledger's books again from this open.
+    if (scopedSlot() != 0u) { rx().claimedKey_ = cascade::core::patch::makeDeviceKey(req.kind, req.args); }
     launchDeviceOpen(std::move(req), rx().restoreKeepLabel_);
 }
 
@@ -12115,6 +12196,8 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
                                : "source: the saved rtl_tcp server did not answer - trying it again in 2, 4, 8 and 16 s");
                 if (failedBusy) { offerHandoff(kind, args, cfg.sampleRateHz, -1); }   // FIELD FIX A2: is the holder another FoxSDR window? (the answer cancels these retries)
             }
+            // NOT PLUGGED IN is not waited out by a timer: the radio is opened when it arrives (armSavedRadioArrival).
+            if (!waitMayCure) { armSavedRadioArrival(failedReason); }
             // Which radio, why, and where the receiver is - the driver's own
             // reason is kept verbatim inside the sentence (0.99.36).
             rx().sourceError_ = cascade::gui::radioNotOpenedSentence(label, rx().sourceError_);
