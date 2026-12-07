@@ -29,6 +29,7 @@
 #include "core/crash_upload.hpp"
 #include "core/diag_log.hpp"
 #include "core/health_events.hpp"
+#include "core/i18n.hpp"
 #include "core/rtl_tuner_case.hpp"
 #include "core/telemetry.hpp"
 #include "core/thread_beats.hpp"
@@ -389,7 +390,9 @@ const char* triggerWord(Trigger t) {
 
 Event& Event::text(const std::string& name, const std::string& raw, std::size_t maxChars) {
     std::string serial = radio.serial;
-    fields.emplace_back(name, FieldValue(scrubText(raw, serial, maxChars)));
+    // a `reason` is a sentence built for the screen, in the window's language: it leaves in English (radio_fail does the same). Done BEFORE the scrub and
+    // the cut, which would leave part of a translation that no longer matches.
+    fields.emplace_back(name, FieldValue(scrubText(name == "reason" ? cascade::i18n::englishOf(raw) : raw, serial, maxChars)));
     return *this;
 }
 
@@ -1445,7 +1448,8 @@ struct Reporter::Impl {
         b["model"] = rid.model;
         b["serial"] = rid.serial;
         if (!rid.library.empty()) { b["library"] = rid.library; }   // a SoapySDR radio: the vendor driver key ("SoapySDR uhd"), kept out of the model
-        b["reason"] = scrubReason(in.reason, rid.serial, 400);
+        // IN ENGLISH WHATEVER LANGUAGE THE WINDOW IS IN: the sentence was built for the screen, and the site reads each language as a new reason.
+        b["reason"] = scrubReason(cascade::i18n::englishOf(in.reason), rid.serial, 400);
         b["reasonClass"] = p.cls;
         // WHICH TUNER CHIP an RTL-SDR the built-in driver does not drive has ("E4000" / "unidentified", a fixed vocabulary read off the driver's own
         // sentence); absent on every other failure. It rides this report's gate: nothing is built with Usage reporting off.

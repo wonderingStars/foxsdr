@@ -91,6 +91,13 @@ const char* tr(const char* english);
 // before "##" is looked up.
 const char* trId(const char* label);
 
+// THE ENGLISH OF A SENTENCE THAT WAS BUILT WITH tr() IN THE LANGUAGE IN FORCE, for what leaves the machine: a report carries English whatever
+// language the window shows. `text` may be one translated sentence, a translated format with its values filled in, or a longer sentence with
+// translated parts inside it; every part found in the active catalogue is put back into English and everything else is left as it is. A part
+// shorter than 16 bytes of translated text is only recognised when it is the whole of `text` (short words occur by chance). With English in
+// force `text` comes back unchanged. Safe on any thread.
+std::string englishOf(const std::string& text);
+
 // The hemisphere letter after a latitude (N/S) or a longitude (E/W), in the
 // language in force: "W" is "O" in Spanish, Portuguese, French and Italian,
 // "E" is "O" in German, and Polish keeps N/S/E/W (its own W would mean east).

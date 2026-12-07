@@ -354,6 +354,7 @@ void Engine::patchReconcile() {
         const pc::NodeId id = it->first;
         PatchRadioOpen r = it->second.get();
         const std::string as = patchRadioPendingAs_[id];
+        const std::string openedKey = patchRadioPendingKey_[id];   // what the worker was opening (the node may name something else by now)
         it = patchRadioPending_.erase(it);
         patchRadioPendingAs_.erase(id);
         patchRadioPendingKey_.erase(id);
@@ -362,6 +363,15 @@ void Engine::patchReconcile() {
             // The node went, was changed or switched off while the device
             // opened, or the patch stopped: this device is not wanted any
             // more. Dropping r closes it.
+            // THE JOURNAL ALREADY SAID THIS OPEN STARTED, so it says how it ended, as for a receiver's open the user moved on from (finishDeviceOpen).
+            // A recording is not a radio: both calls file nothing for it.
+            const double askedRate = n != nullptr ? radioRate(*n) : 0.0;
+            if (!r.src) {
+                reportFailedOpen(pc::deviceDriver(openedKey), pc::deviceArgs(openedKey), r.error.empty() ? std::string("the device would not open") : r.error,
+                                 cascade::core::radioreport::Trigger::PatchRadio, /*superseded=*/true, askedRate, r.openMs);
+            } else {
+                journalOpenSuperseded(pc::deviceDriver(openedKey), pc::deviceArgs(openedKey), cascade::core::radioreport::Trigger::PatchRadio, askedRate, r.openMs);
+            }
             continue;
         }
         if (!r.src) {
@@ -377,7 +387,7 @@ void Engine::patchReconcile() {
             // ...and as its own report (radio reports, D4): the driver key and arguments of the node's device key, the reason as the open gave it. (A
             // recording or the generator is not a physical radio: reportFailedOpen files nothing for them.)
             reportFailedOpen(pc::deviceDriver(n->device), pc::deviceArgs(n->device), patchRadioError_[id], cascade::core::radioreport::Trigger::PatchRadio,
-                             /*superseded=*/false, radioRate(*n), -1);
+                             /*superseded=*/false, radioRate(*n), r.openMs);
             if (pc::isIqFileKey(n->device)) {
                 // The NODE, never the file's name: a path is the user's data, and the
                 // reason a recording would not open can carry it.
@@ -397,6 +407,7 @@ void Engine::patchReconcile() {
                 mn->rateHz = r.src->sampleRateHz();
             }
         }
+        const cascade::source::IqSource* const opened = r.src.get();   // (the radio below owns it; the journal's "ok" asks it for its firmware)
         // the radio's drivers say what happens to it (a refused setting, a stalled stream) through this object: announce which radio it is
         if (const std::string pk = pc::deviceDriver(n->device); pk != "file" && pk != "siggen") {
             const std::string pa = pc::deviceArgs(n->device);
@@ -420,9 +431,11 @@ void Engine::patchReconcile() {
                                      static_cast<unsigned>(id), err.c_str());
             // opened and then would not start: the same failure of a radio as one that would not open, filed the same way
             reportFailedOpen(pc::deviceDriver(n->device), pc::deviceArgs(n->device), err, cascade::core::radioreport::Trigger::PatchRadio,
-                             /*superseded=*/false, radioRate(*n), -1);
+                             /*superseded=*/false, radioRate(*n), r.openMs);
             continue;
         }
+        // THE OPEN WORKED AND THE STREAM STARTED: the journal's "ok", as a receiver's open writes it.
+        journalPatchOpenOk(pc::deviceDriver(n->device), pc::deviceArgs(n->device), radioRate(*n), r.openMs, radio->centreHz(), opened);
         if (!r.error.empty()) { patchRadioError_[id] = r.error; } else { patchRadioError_.erase(id); }
         patchRadioFailedAs_.erase(id);
         cascade::core::diagLogf("patch: radio node %u running %s at %.0f S/s",
@@ -637,6 +650,9 @@ void Engine::patchReconcile() {
         // This radio's crystal correction, read HERE for the same reason: the
         // worker applies it before the first tune (0 = none, nothing sent).
         const double ppm = ppmForPatchDevice(n->device);
+        // THE JOURNAL'S "OPEN STARTED", on disk before the driver is called, as for a receiver's open. The radio is named by the node's own device
+        // key, as its other events are.
+        journalOpenStart(driver, pc::deviceArgs(n->device), cascade::core::radioreport::Trigger::PatchRadio, rate);
         patchRadioPending_[id] = std::async(std::launch::async, [driver, args, label, rate,
                                                                  centre = radioCentre, ppm]() {
             cascade::core::beats::Registration beat(cascade::core::beats::kThreadPatchOpen);
@@ -665,10 +681,9 @@ void Engine::patchReconcile() {
                 return r;
             }
             const bool opened = dev->open(args);
-            cascade::core::diagLogf(
-                "patch: %s open took %.0f ms", driver.c_str(),
-                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - openT0)
-                    .count());
+            const double tookMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - openT0).count();
+            r.openMs = static_cast<long long>(tookMs);
+            cascade::core::diagLogf("patch: %s open took %.0f ms", driver.c_str(), tookMs);
             if (!opened) {
                 const char* why = dev->lastError();
                 r.error = (why != nullptr && *why != '\0')

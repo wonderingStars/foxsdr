@@ -2359,7 +2359,26 @@ private:
     std::array<RadioJournalSlot, kMaxReceivers> radioJournal_;
     // Seconds the pipeline was RUNNING in this minute (sampled by the pass), so a silent stream the user stopped inside the minute still counts.
     // On the heap: the Engine sits on a test's stack, and growing it by this much overflowed test_radio_reports_engine (0xC00000FD).
-    struct RadioRun { double runningSec = 0.0, lastPassS = 0.0; };
+    struct RadioRun {
+        double runningSec = 0.0, lastPassS = 0.0;
+        // THE RATE THE STREAM WINDOW NOW BEING SUMMED RAN AT, looked at by every pass and at each minute's close. A window the rate changed in
+        // holds samples of both rates and can be judged against neither, so it is not said (field data 2026-12-07: windows reported "under 90% of
+        // the rate asked for" that had lost nothing, because they were compared with the rate chosen after them).
+        double windowRateHz = 0.0;
+        bool rateChanged = false;
+        void noteRate(double hz) {
+            if (!(hz > 0.0)) { return; }
+            if (!(windowRateHz > 0.0)) {
+                windowRateHz = hz;
+            } else if (hz - windowRateHz > 0.5 || windowRateHz - hz > 0.5) {
+                rateChanged = true;
+            }
+        }
+        void newWindow(double hz) {
+            windowRateHz = hz > 0.0 ? hz : 0.0;
+            rateChanged = false;
+        }
+    };
     std::unique_ptr<std::array<RadioRun, kMaxReceivers>> radioRun_ = std::make_unique<std::array<RadioRun, kMaxReceivers>>();
     bool radioEnvSent_ = false;
     std::future<cascade::core::SessionEnv> radioEnvFuture_;   // the machine is read on a worker, once
@@ -2381,6 +2400,9 @@ private:
                           bool superseded, double requestRateHz, long long openMs, bool seriesRetry = false);
     void journalOpenStart(const std::string& kind, const std::string& args, cascade::core::radioreport::Trigger trigger, double requestRateHz);
     void journalOpenOk(const std::string& kind, const std::string& args, cascade::core::radioreport::Trigger trigger, double requestRateHz, long long openMs);
+    // A Patch radio node's open that worked: the same "ok" event, for a radio that no receiver slot holds. `dev` is the radio, `airCentreHz` where it is tuned.
+    void journalPatchOpenOk(const std::string& kind, const std::string& args, double requestRateHz, long long openMs, double airCentreHz,
+                            const cascade::source::IqSource* dev);
     void journalSettingsAtOpen(const std::string& kind, const std::string& args);
     void journalOpenSuperseded(const std::string& kind, const std::string& args, cascade::core::radioreport::Trigger trigger, double requestRateHz, long long openMs);
     void journalCloseEvent(const RadioJournalSlot& j, const char* cause, double now);   // one radio_close for the radio a slot held
@@ -2647,6 +2669,7 @@ private:
         double radioPpm = 0.0;
         double softwarePpm = 0.0;
         cascade::core::PpmMemo ppmMemo{};
+        long long openMs = -1;   // how long the hardware open took, for the radio journal (-1: not a hardware open)
     };
     std::map<cascade::core::patch::NodeId, std::future<PatchRadioOpen>> patchRadioPending_;
     std::map<cascade::core::patch::NodeId, std::string> patchRadioPendingAs_;

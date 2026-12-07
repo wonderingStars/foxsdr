@@ -401,6 +401,122 @@ const char* tr(const char* english) {
     return it != c->strings.end() ? it->second.c_str() : english;
 }
 
+namespace {
+
+// "%%" prints one percent sign.
+std::string unescapePercent(std::string s) {
+    for (std::size_t at = s.find("%%"); at != std::string::npos; at = s.find("%%", at + 1)) { s.erase(at, 1); }
+    return s;
+}
+
+// The literal text of a format string around its conversions: one more piece than there are conversions.
+std::vector<std::string> literalPieces(const std::string& format, const std::vector<std::string>& specs) {
+    std::vector<std::string> pieces;
+    std::size_t from = 0;
+    for (const std::string& spec : specs) {
+        const std::size_t at = format.find(spec, from);
+        if (at == std::string::npos) { return {}; }
+        pieces.push_back(unescapePercent(format.substr(from, at - from)));
+        from = at + spec.size();
+    }
+    pieces.push_back(unescapePercent(format.substr(from)));
+    return pieces;
+}
+
+// Where a translated format, filled in, sits in `text`: [from, to), and what stood where each conversion was. A conversion at either end of the
+// format takes the rest of the text on that side.
+bool findFilledIn(const std::string& text, const std::vector<std::string>& pieces, std::size_t& from, std::size_t& to,
+                  std::vector<std::string>& values) {
+    from = pieces.front().empty() ? 0 : text.find(pieces.front());
+    if (from == std::string::npos) { return false; }
+    std::size_t at = from + pieces.front().size();
+    values.clear();
+    for (std::size_t i = 1; i < pieces.size(); ++i) {
+        const std::string& piece = pieces[i];
+        const bool last = i + 1 == pieces.size();
+        std::size_t hit = std::string::npos;
+        if (piece.empty()) {
+            if (!last) { return false; }   // two conversions with nothing between them cannot be told apart
+            hit = text.size();
+        } else if (last && text.size() >= at + piece.size() && text.compare(text.size() - piece.size(), piece.size(), piece) == 0) {
+            hit = text.size() - piece.size();   // the sentence ends the text: a value holding the same characters is not cut short
+        } else {
+            hit = text.find(piece, at);
+        }
+        if (hit == std::string::npos) { return false; }
+        values.push_back(text.substr(at, hit - at));
+        at = hit + piece.size();
+    }
+    to = at;
+    return true;
+}
+
+}  // namespace
+
+std::string englishOf(const std::string& text) {
+    const Catalogue* c = gActive.load(std::memory_order_acquire);
+    if (c == nullptr || text.empty()) { return text; }
+    constexpr std::size_t kShortestPart = 16;   // bytes of translated literal text
+
+    struct Part {
+        std::size_t weight = 0;                  // bytes of literal text: the longest is put back first
+        const std::string* english = nullptr;
+        std::vector<std::string> pieces;         // the translation around its conversions (one piece: no conversion)
+    };
+    const std::string* whole = nullptr;
+    std::vector<Part> parts;
+    for (const auto& [english, translated] : c->strings) {
+        if (english == translated) { continue; }
+        if (translated == text) {
+            if (whole == nullptr || english < *whole) { whole = &english; }
+            continue;
+        }
+        Part part;
+        part.english = &english;
+        if (translated.find('%') == std::string::npos) {
+            if (translated.size() < kShortestPart || text.find(translated) == std::string::npos) { continue; }
+            part.weight = translated.size();
+            part.pieces = {translated};
+        } else {
+            const std::vector<std::string> specs = formatSpecs(translated.c_str());
+            part.pieces = specs.empty() ? std::vector<std::string>{translated} : literalPieces(translated, specs);
+            std::size_t longest = 0;
+            for (const std::string& piece : part.pieces) {
+                part.weight += piece.size();
+                longest = std::max(longest, piece.size());
+            }
+            if (part.weight < kShortestPart) { continue; }
+            const auto longestPiece = std::find_if(part.pieces.begin(), part.pieces.end(), [longest](const std::string& p) { return p.size() == longest; });
+            if (longestPiece == part.pieces.end() || text.find(*longestPiece) == std::string::npos) { continue; }
+        }
+        parts.push_back(std::move(part));
+    }
+    if (whole != nullptr) { return *whole; }
+    std::sort(parts.begin(), parts.end(), [](const Part& a, const Part& b) { return a.weight != b.weight ? a.weight > b.weight : *a.english < *b.english; });
+
+    std::string out = text;
+    for (const Part& part : parts) {
+        if (part.pieces.size() == 1) {
+            const std::string& translated = part.pieces.front();
+            for (std::size_t at = out.find(translated); at != std::string::npos; at = out.find(translated, at + part.english->size())) {
+                out.replace(at, translated.size(), *part.english);
+            }
+            continue;
+        }
+        std::size_t from = 0, to = 0;
+        std::vector<std::string> values;
+        if (!findFilledIn(out, part.pieces, from, to, values)) { continue; }
+        const std::vector<std::string> specs = formatSpecs(part.english->c_str());
+        if (specs.size() != values.size()) { continue; }
+        const std::vector<std::string> pieces = literalPieces(*part.english, specs);
+        if (pieces.size() != values.size() + 1) { continue; }
+        std::string filled = pieces.front();
+        for (std::size_t i = 0; i < values.size(); ++i) { filled += values[i] + pieces[i + 1]; }
+        out.replace(from, to - from, filled);
+    }
+    return out;
+}
+
 const char* trId(const char* label) {
     if (label == nullptr) { return nullptr; }
     Catalogue* c = gActive.load(std::memory_order_acquire);
