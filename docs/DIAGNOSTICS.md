@@ -5160,6 +5160,12 @@ signal handler may call it):
 | `SIGHUP`, `SIGINT`, `SIGQUIT`, `SIGTERM`, `SIGPIPE` | `installExitRecording()` (`exit_record.cpp`): a handler that records the number, restores the default disposition (`SA_RESETHAND`) and raises the signal again, so the process ends exactly as before - only for a signal whose disposition was the default; one that was ignored or handled is left alone |
 | `SIGKILL` (OOM killer, `kill -9`), `_exit()` elsewhere | **nobody can**: the record is empty, and the report says which sources were asked |
 
+**The window programs take the three stop signals as their own close** (0.99.119; `core/stop_signal.hpp`, armed by boot
+after the recorder). Until then Ctrl+C, a closed terminal or a `kill` ended a window on the spot and the next start recorded
+`killed`. The first `SIGINT` or `SIGTERM`, and every `SIGHUP`, now only asks: the frame loop ends and the ordinary shutdown
+runs, so the record is `exit status 0`. A second `SIGINT` or `SIGTERM` is handed to the recorder and ends the process as
+before. `SIGKILL`, `SIGQUIT` and `SIGPIPE` are unchanged.
+
 The last write wins (an `exit()` after which a destructor faults is a signal). The record is
 carried through the platform-neutral `code` as a tagged value, `0x5058` + `01` (exit) or `02`
 (signal) + the status or signal number (`kPosixExitTag`; `0x50580103` is `exit(3)`,

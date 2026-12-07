@@ -5,18 +5,19 @@
 
 #if defined(_WIN32)
 #include <windows.h>
+#else
+#include "core/stop_signal.hpp"
+#endif
 
 #include "core/diag_log.hpp"
-#endif
 
 namespace cascade::core {
 
 namespace {
 
-std::atomic<bool> g_requested{false};
-
 #if defined(_WIN32)
 
+std::atomic<bool> g_requested{false};
 std::atomic<bool> g_installed{false};
 
 // Runs on a thread the system creates for the event (HandlerRoutine: "the system
@@ -62,6 +63,17 @@ bool installConsoleCloseHandler() {
 #endif
 }
 
-bool consoleCloseRequested() { return g_requested.load(std::memory_order_acquire); }
+bool consoleCloseRequested() {
+#if defined(_WIN32)
+    return g_requested.load(std::memory_order_acquire);
+#else
+    // NO CONSOLE EVENTS HERE: what ends a program from its terminal or its desktop is a stop signal (core/stop_signal.hpp, armed by boot).
+    // The signal handler may only set a flag, so the report's line is written by the first poll that sees it.
+    if (!stopSignalRequested()) { return false; }
+    static std::atomic<bool> said{false};
+    if (!said.exchange(true)) { diagLogf("stop: %s - closing the window", stopSignalName()); }
+    return true;
+#endif
+}
 
 }  // namespace cascade::core

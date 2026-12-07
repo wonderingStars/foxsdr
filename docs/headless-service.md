@@ -131,13 +131,14 @@ plugins released, **the clean-exit marker written last of all**, the last save w
 A signal-driven stop is a clean exit: the next start counts no crash. A kill (`SIGKILL`, End task, the out-of-memory killer)
 is not a stop: the marker stays false and the next start counts the crash.
 
-**A second signal ends the process at once** (Linux). The first one only asks; a later one is handed back to whatever was
-there before the engine (the exit recorder's handler when a sentinel is armed, else the default), so an operator who asks twice
-is never held by a stop that will not finish. A signal that was ignored when the engine started (`nohup`) stays ignored. On
+**A second `SIGINT` or `SIGTERM` ends the process at once** (Linux). The first one only asks; the second is handed back to
+whatever was there before the engine (the exit recorder's handler when a sentinel is armed, else the default), so an operator
+who asks twice is never held by a stop that will not finish. `SIGHUP` never counts as asking twice: a closing terminal sends
+it twice by itself (the kernel and the shell). A signal that was ignored when the engine started (`nohup`) stays ignored. On
 Windows a second Ctrl+C does nothing more; the budget below is what ends a wedged stop.
 
 A signal that arrives while the engine is still restoring its settings (before the receiver is up) is held and acted on at the
-first wait, a few seconds at most; a second one ends the process.
+first wait, a few seconds at most; a second `SIGINT` or `SIGTERM` ends the process.
 
 ## The stop is bounded
 

@@ -18,6 +18,11 @@
 //   S6. a signal that was IGNORED before the install stays ignored: nothing is requested, nothing ends.
 //   S7. a handler somebody else had installed gets the second signal (and the child goes on): composition is not
 //       limited to the recorder.
+//   S8. SIGHUP twice does NOT escalate: a closing terminal sends it twice by itself (the kernel to the foreground group,
+//       and an interactive bash to its jobs). The child lives, and its ordinary exit is what is recorded.
+//   S9. SIGTERM then SIGHUP does not escalate either.
+//   S10. a SIGHUP does not use up the first ask: SIGHUP, SIGTERM leave it running, and only the SIGINT after them ends it.
+//   S11. the windows' own poll (core::consoleCloseRequested, what both frame loops read) answers a stop signal.
 //
 // POSIX ONLY. On Windows the stop path is the console handler of core/console_close.hpp (held by
 // tests/test_engine_main_sigterm.cpp with a real Ctrl+Break), and this prints that it did not run. UNVERIFIED on Windows by
@@ -46,7 +51,7 @@ int main() {
     CHECK(cascade::core::installStopSignals());  // idempotent
     CHECK(!cascade::core::stopSignalRequested());
     ++g_checksSkipped;
-    std::printf("SKIP (windows): the POSIX signal composition cases S1-S7 (SIGTERM/SIGINT/SIGHUP, the exit recorder) - "
+    std::printf("SKIP (windows): the POSIX signal composition cases S1-S11 (SIGTERM/SIGINT/SIGHUP, the exit recorder) - "
                 "run them on Linux\n");
     return testSummary("test_stop_signal");
 }
@@ -64,6 +69,7 @@ int main() {
 #include <string>
 
 #include "core/breadcrumb.hpp"
+#include "core/console_close.hpp"
 #include "core/exit_record.hpp"
 #include "core/stop_signal.hpp"
 
@@ -236,6 +242,61 @@ int main() {
             if (g_custom.load() != 1) { return 12; }
             return cascade::core::stopSignalRequested() ? 0 : 13;     // and the child is still here
         });
+        CHECK(o.exited && o.status == 0);
+    }
+
+    // S8. SIGHUP twice, beneath the recorder: not an escalation.
+    {
+        const Outcome o = runChild([](volatile int*) {
+            cascade::core::installExitRecording();
+            if (!cascade::core::installStopSignals()) { return 10; }
+            ::raise(SIGHUP);
+            ::raise(SIGHUP);
+            return cascade::core::stopSignalNumber() == SIGHUP ? 0 : 12;
+        });
+        std::printf("  S8: exited %d status %d, signalled %d (%d)\n", o.exited, o.status, o.signalled, o.signal);
+        CHECK(o.exited && o.status == 0);
+#if defined(__GLIBC__)
+        CHECK(o.record.exitHow == bc::ExitHow::Exited && o.record.exitValue == 0);
+#endif
+    }
+
+    // S9. SIGTERM then SIGHUP.
+    {
+        const Outcome o = runChild([](volatile int*) {
+            cascade::core::installExitRecording();
+            if (!cascade::core::installStopSignals()) { return 10; }
+            ::raise(SIGTERM);
+            ::raise(SIGHUP);
+            return cascade::core::stopSignalNumber() == SIGTERM ? 0 : 12;
+        });
+        std::printf("  S9: exited %d status %d, signalled %d (%d)\n", o.exited, o.status, o.signalled, o.signal);
+        CHECK(o.exited && o.status == 0);
+    }
+
+    // S10. SIGHUP, SIGTERM, then SIGINT: it is the SIGINT that ends it (the second ask), not the SIGTERM.
+    {
+        const Outcome o = runChild([](volatile int*) {
+            if (!cascade::core::installStopSignals()) { return 10; }
+            ::raise(SIGHUP);
+            ::raise(SIGTERM);
+            ::raise(SIGINT);
+            return 99;
+        });
+        std::printf("  S10: signalled %d (%d), exited %d status %d\n", o.signalled, o.signal, o.exited, o.status);
+        CHECK(o.signalled && o.signal == SIGINT);
+    }
+
+    // S11. what the windows' frame loops poll.
+    {
+        const Outcome o = runChild([](volatile int*) {
+            if (!cascade::core::installStopSignals()) { return 10; }
+            if (cascade::core::consoleCloseRequested()) { return 11; }
+            ::raise(SIGINT);
+            if (!cascade::core::consoleCloseRequested()) { return 13; }
+            return cascade::core::consoleCloseRequested() ? 0 : 14;  // it never resets
+        });
+        std::printf("  S11: exited %d status %d\n", o.exited, o.status);
         CHECK(o.exited && o.status == 0);
     }
 

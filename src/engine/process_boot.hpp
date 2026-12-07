@@ -29,8 +29,9 @@
 //     its journal; the capture exists for "a window nobody was reading");
 //   * whether it installs the console-close handler (Host only, step 11; the
 //     Engine's is the signal path, next);
-//   * the signal path itself (Engine only, step 14, stage 7d: SIGTERM, SIGINT and
-//     SIGHUP on Linux, the same console handler on Windows - core/stop_signal.hpp);
+//   * which runs arm the signal path (step 14: SIGTERM, SIGINT and SIGHUP on Linux,
+//     the same console handler on Windows - core/stop_signal.hpp): every Engine
+//     run (stage 7d); a Host only on the runs step 11 answers (since 0.99.119);
 // and, added by 7b with the Engine's main, three more - the ones the Engine's
 // hermetic rule is made of (an Engine stores nothing until stage 7c wires its
 // config, and a service is not a user session):

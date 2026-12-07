@@ -41,8 +41,10 @@ constexpr int kCount = static_cast<int>(sizeof(kSignals) / sizeof(kSignals[0]));
 static_assert(std::atomic<int>::is_always_lock_free, "the handler's flag must be lock-free to be async-signal-safe");
 
 std::atomic<bool> g_installed{false};
-// The signal that asked first; 0 until one has. The handler's only write on the first signal.
+// The signal that asked first; 0 until one has.
 std::atomic<int> g_first{0};
+// How many SIGINT and SIGTERM have arrived. SIGHUP is not counted: see onStopSignal.
+std::atomic<int> g_asks{0};
 // What each signal's disposition was before this installed (the exit recorder's handler, the default, ...). Written
 // before the handler exists, read only by it.
 struct sigaction g_previous[kCount];
@@ -54,14 +56,17 @@ int indexOf(int sig) {
     return -1;
 }
 
-// Async-signal-safe: an atomic store, sigaction and raise, and errno put back.
+// Async-signal-safe: atomic stores, sigaction and raise, and errno put back.
 void onStopSignal(int sig, siginfo_t* /*info*/, void* /*context*/) {
     const int savedErrno = errno;
     int none = 0;
-    if (!g_first.compare_exchange_strong(none, sig, std::memory_order_acq_rel)) {
-        // NOT THE FIRST: whoever asked twice means it. Hand the signal back to what was there before this handler (the
-        // recorder's, the default, anybody's): put that disposition back and raise the signal again. It is blocked
-        // while this runs, so it is delivered when the handler returns - to the previous disposition.
+    g_first.compare_exchange_strong(none, sig, std::memory_order_acq_rel);
+    // A HANG-UP IS NEVER "ASKED AGAIN": a terminal that closes delivers it twice by itself (the kernel to the
+    // foreground group, and an interactive bash to each of its jobs), and nobody can close a terminal twice.
+    if (sig != SIGHUP && g_asks.fetch_add(1, std::memory_order_acq_rel) > 0) {
+        // THE SECOND SIGINT OR SIGTERM: whoever asked twice means it. Hand the signal back to what was there before
+        // this handler (the recorder's, the default, anybody's): put that disposition back and raise the signal again.
+        // It is blocked while this runs, so it is delivered when the handler returns - to the previous disposition.
         const int i = indexOf(sig);
         if (i >= 0) { ::sigaction(sig, &g_previous[i], nullptr); }
         ::raise(sig);
