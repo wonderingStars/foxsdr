@@ -35,6 +35,8 @@
 #include <utility>
 #include <vector>
 
+#include "core/relaunch_marker.hpp"
+
 namespace cascade::gui::windowplatform {
 
 // The log keeps 191 characters of a line, 18 of which are its own stamp and level
@@ -412,6 +414,25 @@ inline std::string softwareSkipLine(SoftwareSkip why) {
 // The line that announces the second attempt. `cause` is what the driver did, in a few words.
 inline std::string softwareRetryLine(const std::string& cause) {
     return detail::cap("window: " + cause + "; starting again with the software renderer in softgl");
+}
+
+// The fixed-list reason (core/relaunch_marker.hpp) the first process hands to the second, from GLFW's error code. Anything off the three is Unknown.
+inline cascade::core::SoftwareGlReason softwareReasonForGlfwError(int code) {
+    switch (code) {
+        case kApiUnavailable: return cascade::core::SoftwareGlReason::ApiUnavailable;
+        case kVersionUnavailable: return cascade::core::SoftwareGlReason::VersionUnavailable;
+        case kFormatUnavailable: return cascade::core::SoftwareGlReason::FormatUnavailable;
+        default: break;
+    }
+    return cascade::core::SoftwareGlReason::Unknown;
+}
+
+// What FOXSDR_GL asked for, as the remembered-driver-fault rule (core/relaunch_marker.hpp) reads it: only a valid software or hardware word counts.
+inline cascade::core::GlChoice glChoiceOf(const GlRequest& r) {
+    if (!r.valid) { return cascade::core::GlChoice::Unset; }
+    if (r.mode == GlMode::Software) { return cascade::core::GlChoice::Software; }
+    if (r.mode == GlMode::Hardware) { return cascade::core::GlChoice::Hardware; }
+    return cascade::core::GlChoice::Unset;
 }
 
 // The cause for a refused window, from GLFW's error code.

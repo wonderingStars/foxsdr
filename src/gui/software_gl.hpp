@@ -75,6 +75,10 @@ struct RelaunchResult {
     unsigned long exitCode = 1;  // the second process's, when started
 };
 
+// WHY the first process is handing over, as a word of a fixed list (core/relaunch_marker.hpp, SoftwareGlReason): set before relaunchAndWait and passed to the second
+// process in FOXSDR_SOFTGL_WHY, which logs it (cause 9: the `softgl` report was written by a process that never knew why it exists). Unknown passes nothing.
+void setRelaunchReason(cascade::core::SoftwareGlReason reason);
+
 // Starts this executable again with FOXSDR_GL=software and kRelaunchEnv set, the same command line
 // and the same redirected standard handles (a console is shared anyway), and waits for it to end.
 // Windows only; elsewhere it starts nothing.

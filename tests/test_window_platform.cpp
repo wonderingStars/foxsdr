@@ -461,5 +461,167 @@ int main() {
         if (g_checksFailed == 0) { fs::remove_all(dir, ec); }
     }
 
+    // =======================================================================
+    // 8. A GRAPHICS-DRIVER CRASH IS REMEMBERED (0.99.118, fix lane E, cause 4)
+    //    The rule that decides the next start, from the marker the crash handler left (core/relaunch_marker.hpp). The marker's writing from a real
+    //    fault is tests/test_crash_capture.cpp's; the real window's start on it is test_software_gl_app.cpp's.
+    // =======================================================================
+    {
+        using namespace cascade::core;
+        GraphicsFaultMarker m;
+        m.present = true;
+        m.module = "ig11icd64.dll";
+        m.count = 2;
+        m.stamp = 0x65F1A2B3ul;
+        m.imageSize = 0x00A3F000ul;
+        DriverIdentity same;
+        same.found = true;
+        same.stamp = m.stamp;
+        same.imageSize = m.imageSize;
+
+        // No marker: nothing changes, whatever the driver or the setting.
+        {
+            const GraphicsStartDecision d = decideGraphicsStart(GraphicsFaultMarker{}, same, GlChoice::Unset);
+            CHECK(d.rule == GraphicsStartRule::NotRemembered && !d.software && !d.clearMarker && !d.showNotice);
+        }
+        // A remembered crash, the same driver on disk: the next start is the software renderer, and the person is told.
+        {
+            const GraphicsStartDecision d = decideGraphicsStart(m, same, GlChoice::Unset);
+            CHECK(d.rule == GraphicsStartRule::Remembered && d.software && !d.clearMarker && d.showNotice);
+        }
+        // ONCE: when the marker says the person has been told, the start is still software and nothing is said.
+        {
+            const GraphicsStartDecision d = decideGraphicsStart(withNoticeShown(m), same, GlChoice::Unset);
+            CHECK(d.rule == GraphicsStartRule::Remembered && d.software && !d.showNotice);
+        }
+        // A driver that cannot be read (not in System32) cannot be shown to have changed: the marker stands. So does a marker whose stamp was not kept.
+        {
+            const GraphicsStartDecision d = decideGraphicsStart(m, DriverIdentity{}, GlChoice::Unset);
+            CHECK(d.rule == GraphicsStartRule::Remembered && d.software && !d.clearMarker);
+            GraphicsFaultMarker noStamp = m;
+            noStamp.stamp = 0;
+            CHECK(decideGraphicsStart(noStamp, same, GlChoice::Unset).software);
+            DriverIdentity other = same;
+            other.stamp = 0x11111111ul;
+            CHECK(decideGraphicsStart(noStamp, other, GlChoice::Unset).software);
+        }
+        // A DRIVER UPDATE CLEARS IT: the module on disk has another time stamp, or another size. The graphics card is tried again, nothing is said.
+        {
+            DriverIdentity newer = same;
+            newer.stamp = 0x66000000ul;
+            const GraphicsStartDecision d = decideGraphicsStart(m, newer, GlChoice::Unset);
+            CHECK(d.rule == GraphicsStartRule::DriverChanged && !d.software && d.clearMarker && !d.showNotice);
+            DriverIdentity bigger = same;
+            bigger.imageSize = m.imageSize + 0x1000;
+            const GraphicsStartDecision d2 = decideGraphicsStart(m, bigger, GlChoice::Unset);
+            CHECK(d2.rule == GraphicsStartRule::DriverChanged && !d2.software && d2.clearMarker);
+        }
+        // THE PERSON'S OWN SWITCH: FOXSDR_GL=hardware uses the graphics card and clears the marker (even with an unchanged driver); =software is software
+        // anyway and leaves the marker as it is.
+        {
+            const GraphicsStartDecision d = decideGraphicsStart(m, same, GlChoice::Hardware);
+            CHECK(d.rule == GraphicsStartRule::ChoseHardware && !d.software && d.clearMarker && !d.showNotice);
+            const GraphicsStartDecision s = decideGraphicsStart(m, same, GlChoice::Software);
+            CHECK(s.rule == GraphicsStartRule::ChoseSoftware && !s.software && !s.clearMarker && !s.showNotice);
+        }
+        // FOXSDR_GL through the window's parser: only a valid software or hardware word counts.
+        CHECK(glChoiceOf(parseGlRequest(nullptr)) == GlChoice::Unset);
+        CHECK(glChoiceOf(parseGlRequest("auto")) == GlChoice::Unset);
+        CHECK(glChoiceOf(parseGlRequest("nonsense")) == GlChoice::Unset);
+        CHECK(glChoiceOf(parseGlRequest("Hardware")) == GlChoice::Hardware);
+        CHECK(glChoiceOf(parseGlRequest("software")) == GlChoice::Software);
+
+        // The marker's text: five lines, read back whole; a module that is not a plain file name is no marker (no path, nothing a person could be in).
+        const std::string text = renderGraphicsFaultMarker(m);
+        CHECK(text == "module: ig11icd64.dll\ncount: 2\nstamp: 0x65F1A2B3\nsize: 0x00A3F000\nnotice: pending\n");
+        const GraphicsFaultMarker back = parseGraphicsFaultMarker(text);
+        CHECK(back.present && back.module == m.module && back.count == 2 && back.stamp == m.stamp && back.imageSize == m.imageSize && !back.noticeShown);
+        CHECK(parseGraphicsFaultMarker(renderGraphicsFaultMarker(withNoticeShown(m))).noticeShown);
+        CHECK(!parseGraphicsFaultMarker("").present);
+        CHECK(!parseGraphicsFaultMarker("count: 3\n").present);
+        for (const char* bad : {"module: C:\\Windows\\System32\\x.dll\n", "module: ..\\x.dll\n", "module: a/b.dll\n", "module: x.exe\n", "module: .dll\n",
+                                "module: has space.dll\n", "module: \n"}) {
+            CHECK(!parseGraphicsFaultMarker(bad).present);
+        }
+        CHECK(parseGraphicsFaultMarker("module: ig9icd64.dll\ncount: zzz\nstamp: 0x1FFFFFFFFF\n").count == 0);
+        CHECK(parseGraphicsFaultMarker("module: ig9icd64.dll\r\ncount: 7\r\n").count == 7);
+
+        // The driver on disk: the pure half reads a PE header; the Windows half finds a real system module and refuses a path.
+        {
+            std::vector<unsigned char> pe(512, 0);
+            pe[0] = 'M'; pe[1] = 'Z';
+            pe[0x3C] = 0x80;   // e_lfanew
+            unsigned char* h = pe.data() + 0x80;
+            h[0] = 'P'; h[1] = 'E';
+            h[8] = 0x78; h[9] = 0x56; h[10] = 0x34; h[11] = 0x12;                    // TimeDateStamp 0x12345678
+            h[24 + 56] = 0x00; h[24 + 57] = 0x30; h[24 + 58] = 0x01; h[24 + 59] = 0;   // SizeOfImage 0x00013000
+            const DriverIdentity id = parseDriverImage(pe.data(), pe.size());
+            CHECK(id.found && id.stamp == 0x12345678ul && id.imageSize == 0x13000ul);
+            CHECK(!parseDriverImage(pe.data(), 0x60).found);
+            pe[0] = 'X';
+            CHECK(!parseDriverImage(pe.data(), pe.size()).found);
+            CHECK(!parseDriverImage(nullptr, 0).found);
+        }
+#if defined(_WIN32)
+        {
+            const DriverIdentity k = readDriverIdentity("kernel32.dll");
+            CHECK(k.found && k.stamp != 0 && k.imageSize != 0);
+            CHECK(!readDriverIdentity("no-such-graphics-driver-icd64.dll").found);
+            CHECK(!readDriverIdentity("..\\kernel32.dll").found);
+            CHECK(!readDriverIdentity("C:\\Windows\\System32\\kernel32.dll").found);
+        }
+#endif
+
+        // The notice: plain words, the module's file name, how to switch back, and no path of the machine.
+        const std::string notice = graphicsNoticeText("ig11icd64.dll");
+        CHECK(contains(notice, "ig11icd64.dll"));
+        CHECK(contains(notice, "FOXSDR_GL=hardware"));
+        CHECK(contains(notice, kGraphicsFaultMarkerName));
+        CHECK(contains(notice, "shown once"));
+        CHECK(!graphicsNoticeTitle().empty());
+
+        // The log line: fixed words, the module's file name and the count.
+        const GraphicsStartDecision remembered = decideGraphicsStart(m, same, GlChoice::Unset);
+        CHECK(graphicsStartLine(remembered, m).rfind("window: a fault in the graphics driver (ig11icd64.dll, 2 times) is remembered", 0) == 0);
+        CHECK(graphicsStartLine(decideGraphicsStart(m, same, GlChoice::Software), m).empty());
+        CHECK(graphicsStartLine(GraphicsStartDecision{}, m).empty());
+    }
+
+    // =======================================================================
+    // 9. WHY THE FIRST PROCESS HANDED OVER, as a word of a fixed list (0.99.118, fix lane E, cause 9)
+    //    The `softgl` report is written by the second process, which never saw the first one's cause line. The reason crosses in an environment
+    //    variable; only the list's own words are taken, and nothing from the driver can be a word of it.
+    // =======================================================================
+    {
+        using namespace cascade::core;
+        CHECK(softwareReasonForGlfwError(kApiUnavailable) == SoftwareGlReason::ApiUnavailable);
+        CHECK(softwareReasonForGlfwError(kVersionUnavailable) == SoftwareGlReason::VersionUnavailable);
+        CHECK(softwareReasonForGlfwError(kFormatUnavailable) == SoftwareGlReason::FormatUnavailable);
+        CHECK(softwareReasonForGlfwError(65544) == SoftwareGlReason::Unknown);
+        CHECK(softwareReasonForGlfwError(0) == SoftwareGlReason::Unknown);
+        for (const SoftwareGlReason r : {SoftwareGlReason::ApiUnavailable, SoftwareGlReason::VersionUnavailable, SoftwareGlReason::FormatUnavailable,
+                                         SoftwareGlReason::OldOpenGl}) {
+            CHECK(parseSoftwareGlReason(softwareGlReasonCode(r)) == r);
+        }
+        CHECK(std::strcmp(softwareGlReasonCode(SoftwareGlReason::OldOpenGl), "old-opengl") == 0);
+        CHECK(parseSoftwareGlReason(nullptr) == SoftwareGlReason::Unknown);
+        CHECK(parseSoftwareGlReason("") == SoftwareGlReason::Unknown);
+        CHECK(parseSoftwareGlReason("NVIDIA 610.88 Wrapper") == SoftwareGlReason::Unknown);   // free text, however it got here, is no reason
+        CHECK(parseSoftwareGlReason("api-unavailable ") == SoftwareGlReason::Unknown);
+#if defined(_WIN32)
+        // The second process takes the mark and the reason together, and clears both.
+        _putenv_s(kSoftwareGlRelaunchEnv, "4242");
+        _putenv_s(kSoftwareGlReasonEnv, "old-opengl");
+        std::string parent;
+        CHECK(takeSoftwareGlRelaunchMarker(parent) && parent == "4242");
+        CHECK(softwareGlRelaunchReason() == SoftwareGlReason::OldOpenGl);
+        CHECK(std::getenv(kSoftwareGlReasonEnv) == nullptr || std::getenv(kSoftwareGlReasonEnv)[0] == '\0');
+        _putenv_s(kSoftwareGlRelaunchEnv, "4243");
+        _putenv_s(kSoftwareGlReasonEnv, "Intel(R) HD Graphics 620 failed");
+        CHECK(takeSoftwareGlRelaunchMarker(parent));
+        CHECK(softwareGlRelaunchReason() == SoftwareGlReason::Unknown);
+#endif
+    }
+
     return testSummary("test_window_platform");
 }

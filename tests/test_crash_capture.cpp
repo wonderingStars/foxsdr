@@ -35,6 +35,7 @@
 #include "core/diag_log.hpp"
 #include "core/diag_report.hpp"
 #include "core/event_trail.hpp"
+#include "core/relaunch_marker.hpp"
 #include "test_check.hpp"
 
 #if defined(_WIN32)
@@ -87,11 +88,12 @@ std::vector<fs::path> filesIn(const fs::path& dir) {
 // Runs this binary as `--fault <kind> <dir> <enabled>` and returns its exit
 // code. A child that is still alive after the deadline is killed and reported
 // as such, so a handler that hangs fails the suite instead of stalling it.
-unsigned long runFaultChild(int kind, const fs::path& dir, bool enabled, bool& timedOut) {
+unsigned long runFaultChild(int kind, const fs::path& dir, bool enabled, bool& timedOut, const std::string& extra = std::string()) {
     timedOut = false;
 #if defined(_WIN32)
     std::string cmd = "\"" + selfExePath() + "\" --fault " + std::to_string(kind) + " \"" +
                       dir.string() + "\" " + (enabled ? "1" : "0");
+    if (!extra.empty()) { cmd += " \"" + extra + "\""; }
     std::vector<char> mutableCmd(cmd.begin(), cmd.end());
     mutableCmd.push_back('\0');
 
@@ -175,7 +177,37 @@ unsigned long runFaultChild(int kind, const fs::path& dir, bool enabled, bool& t
 // time it faults - a context block and a few log lines - so the assertions
 // about report CONTENT are assertions about the real pipeline, not about a
 // synthetic string.
-int faultChild(int kind, const std::string& dir, bool enabled) {
+// ---- fault kinds of this test's own (the library's TestFaultKind has four) ----------------------------------------------------------------
+// 100, 101: std::abort() called from a named function of this executable (two different functions: two different causes).
+// 110: an access violation inside a DLL that is named like an Intel graphics driver (ig11icd64.dll), loaded after the handlers are armed.
+constexpr int kAbortFromA = 100;
+constexpr int kAbortFromB = 101;
+constexpr int kDriverFault = 110;
+
+// Never inlined, never folded together (the bodies differ): the report must name THESE functions, not the crash reporter's frames and not the C
+// runtime's abort.
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void abortFromNamedFunctionA(volatile int* sink) {
+    *sink = 1;
+    std::abort();
+}
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void abortFromNamedFunctionB(volatile int* sink) {
+    *sink = 2;
+    *sink += 3;
+    std::abort();
+}
+
+#if defined(_WIN32)
+// This executable's own image base, for turning a function's address into the module+offset form a report prints.
+std::uintptr_t ownImageBase() { return reinterpret_cast<std::uintptr_t>(::GetModuleHandleW(nullptr)); }
+#endif
+
+int faultChild(int kind, const std::string& dir, bool enabled, const std::string& extra = std::string()) {
 #if defined(_WIN32)
     // No Windows Error Reporting dialog: an unattended run must not sit on a
     // modal box waiting for a click.
@@ -217,8 +249,68 @@ int faultChild(int kind, const std::string& dir, bool enabled) {
     cfg.exitAfterReport = true;
     installCrashHandlers(cfg);
 
+#if defined(_WIN32)
+    if (kind == kAbortFromA || kind == kAbortFromB) {
+        // Where the function the report must name is, as an offset in this image, for the parent to compare (beside the report folder, never in it).
+        const std::uintptr_t fn = kind == kAbortFromA ? reinterpret_cast<std::uintptr_t>(&abortFromNamedFunctionA)
+                                                      : reinterpret_cast<std::uintptr_t>(&abortFromNamedFunctionB);
+        std::ofstream(dir + ".expect") << std::hex << (fn - ownImageBase()) << "\n";
+        volatile int sink = 0;
+        if (kind == kAbortFromA) { abortFromNamedFunctionA(&sink); } else { abortFromNamedFunctionB(&sink); }
+        return 7;
+    }
+    if (kind == kDriverFault) {
+        const HMODULE dll = ::LoadLibraryA(extra.c_str());
+        if (dll == nullptr) { return 8; }
+        using Fault = void (*)();
+        const Fault fault = reinterpret_cast<Fault>(reinterpret_cast<void*>(::GetProcAddress(dll, "lateFixtureFault")));
+        if (fault == nullptr) { return 9; }
+        fault();
+        return 7;
+    }
+#else
+    (void)extra;
+#endif
     raiseTestFault(static_cast<TestFaultKind>(kind));
     return 7;  // never reached; a 7 exit code means the fault did not happen
+}
+
+// The value of a header line "key: value" (before the first "---" marker); empty when absent.
+std::string headerValue(const std::string& text, const std::string& key) {
+    const std::string needle = key + ": ";
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        const std::size_t eol = text.find('\n', pos);
+        const std::size_t end = (eol == std::string::npos) ? text.size() : eol;
+        std::string line = text.substr(pos, end - pos);
+        if (line.compare(0, 3, "---") == 0) { break; }
+        if (!line.empty() && line.back() == '\r') { line.pop_back(); }
+        if (line.compare(0, needle.size(), needle) == 0) { return line.substr(needle.size()); }
+        pos = end + 1;
+    }
+    return std::string();
+}
+
+// "name.exe+0x1A2B" -> module "name.exe", offset 0x1A2B; false for anything else (a bare address).
+bool splitModuleOffset(const std::string& s, std::string& module, unsigned long long& offset) {
+    const std::size_t plus = s.find("+0x");
+    if (plus == std::string::npos) { return false; }
+    module = s.substr(0, plus);
+    offset = std::strtoull(s.c_str() + plus + 3, nullptr, 16);
+    return true;
+}
+
+// The first frame line of the stack section ("  name.exe+0x1A2B"), trimmed.
+std::string firstStackFrame(const std::string& text) {
+    const std::size_t at = text.find("--- stack");
+    if (at == std::string::npos) { return std::string(); }
+    const std::size_t eol = text.find('\n', at);
+    if (eol == std::string::npos) { return std::string(); }
+    const std::size_t end = text.find('\n', eol + 1);
+    std::string line = text.substr(eol + 1, end == std::string::npos ? std::string::npos : end - eol - 1);
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) { line.pop_back(); }
+    while (!line.empty() && line.front() == ' ') { line.erase(line.begin()); }
+    return line;
 }
 
 struct CaughtReport {
@@ -376,8 +468,10 @@ void checkReportContent(const CaughtReport& r, const char* what) {
 
 int main(int argc, char** argv) {
     if (argc >= 5 && std::strcmp(argv[1], "--fault") == 0) {
-        return faultChild(std::atoi(argv[2]), argv[3], std::atoi(argv[4]) != 0);
+        return faultChild(std::atoi(argv[2]), argv[3], std::atoi(argv[4]) != 0, argc >= 6 ? argv[5] : "");
     }
+    // The parent's one argument (Windows): the full path of the stand-in graphics driver DLL (tests/CMakeLists.txt).
+    const std::string fakeDriverDll = argc >= 2 ? argv[1] : std::string();
 
     // runFaultChild() re-executes this binary with `--fault` and reads back
     // what installCrashHandlers()'s filters wrote - core/crash_handler.cpp's
@@ -424,6 +518,134 @@ int main(int argc, char** argv) {
         CHECK(r.text.find("invalid parameter") != std::string::npos);
     }
 
+#if defined(_WIN32)
+    // --- An abort is named after the code that aborted, not after the reporter (fix lane E, cause 6) -----------------------------------------
+    // Three field reports all read "captureFramesGuarded", because the walk began inside the reporter and the signature used the C runtime's abort
+    // address. The child aborts from a NAMED function of this executable: the report's address line, its signature and the first frame of its stack must
+    // name that function (a return address inside it), two different functions must be two different groups, and the same one the same group.
+    {
+        const auto abortReport = [](int kind, const char* tag, std::uintptr_t& fnOffset) {
+            CaughtReport r = catchOne(kind, tag);
+            std::ifstream in(scratchDir(tag).string() + ".expect");
+            unsigned long long fn = 0;
+            in >> std::hex >> fn;
+            fnOffset = static_cast<std::uintptr_t>(fn);
+            return r;
+        };
+        std::uintptr_t fnA = 0, fnB = 0, fnA2 = 0;
+        const CaughtReport a = abortReport(kAbortFromA, "abortA", fnA);
+        const CaughtReport b = abortReport(kAbortFromB, "abortB", fnB);
+        const CaughtReport a2 = abortReport(kAbortFromA, "abortA2", fnA2);
+        for (const CaughtReport* r : {&a, &b, &a2}) {
+            CHECK(!r->timedOut);
+            CHECK(r->wroteExactlyOne);
+            CHECK(r->exitCode != 7u);
+            CHECK(r->text.find("abort (std::terminate on a thread with no handler, or a direct abort)") != std::string::npos);
+        }
+        CHECK(fnA != 0 && fnB != 0 && fnA != fnB);
+        const auto within = [](const CaughtReport& r, std::uintptr_t fn) {
+            std::string module;
+            unsigned long long off = 0;
+            const std::string address = headerValue(r.text, "address");
+            std::printf("abort address: %s (function at +0x%llx)\n", address.c_str(), static_cast<unsigned long long>(fn));
+            return splitModuleOffset(address, module, off) && module == "test_crash_capture.exe" && off >= fn && off < fn + 0x80;
+        };
+        CHECK(within(a, fnA));
+        CHECK(within(b, fnB));
+        CHECK(within(a2, fnA2));
+        // The stack section starts at the same frame, not at the reporter or the runtime.
+        CHECK(firstStackFrame(a.text) == headerValue(a.text, "address"));
+        CHECK(firstStackFrame(b.text) == headerValue(b.text, "address"));
+        // Groups: A and B are different causes; A twice is one cause.
+        const std::string sigA = headerValue(a.text, "signature");
+        const std::string sigB = headerValue(b.text, "signature");
+        const std::string sigA2 = headerValue(a2.text, "signature");
+        CHECK(sigA.size() == 16 && sigB.size() == 16);
+        CHECK(sigA != sigB);
+        CHECK(sigA == sigA2);
+        std::printf("abort signatures: A %s, B %s, A again %s\n", sigA.c_str(), sigB.c_str(), sigA2.c_str());
+    }
+
+    // --- A crash in a graphics driver is remembered; a crash anywhere else is not (fix lane E, cause 4) --------------------------------------
+    // The child loads a DLL named like an Intel OpenGL driver (ig11icd64.dll, the stand-in in tests/CMakeLists.txt) after the handlers are armed and
+    // faults inside it. The handler leaves graphics-fault.txt in the per-machine folder (FOXSDR_DIAG_DIR here): the module's file name, a count, the
+    // module's PE stamp and image size. A second such crash raises the count. An access violation in this executable leaves nothing. And the marker is
+    // written with diagnostics switched OFF too (it is the program's own memory, not a report).
+    if (!fakeDriverDll.empty()) {
+        const fs::path diagDir = scratchDir("gfxdiag");
+        std::error_code ec;
+        fs::remove_all(diagDir, ec);
+        fs::create_directories(diagDir, ec);
+#if defined(_WIN32)
+        _putenv_s("FOXSDR_DIAG_DIR", diagDir.string().c_str());
+#endif
+        const std::string markerPath = cascade::core::graphicsFaultMarkerPath();
+        CHECK(!markerPath.empty());
+        CHECK(fs::path(markerPath).parent_path() == diagDir);
+
+        // (1) A fault in this executable: no marker.
+        {
+            const CaughtReport r = catchOne(0, "gfx-other");
+            CHECK(r.wroteExactlyOne);
+            CHECK(!fs::exists(markerPath));
+        }
+        // (2) A fault in the stand-in driver: the marker, with the module's name.
+        {
+            const fs::path dir = scratchDir("gfx-driver");
+            fs::remove_all(dir, ec);
+            fs::create_directories(dir, ec);
+            bool timedOut = false;
+            const unsigned long code = runFaultChild(kDriverFault, dir, true, timedOut, fakeDriverDll);
+            CHECK(!timedOut);
+            CHECK(code != 0 && code != 7u && code != 8u && code != 9u);
+            CHECK(fs::exists(markerPath));
+            const cascade::core::GraphicsFaultMarker m = cascade::core::readGraphicsFaultMarker(markerPath);
+            std::printf("graphics marker: module=%s count=%lu stamp=0x%08lX size=0x%08lX notice=%s\n", m.module.c_str(), m.count, m.stamp,
+                        m.imageSize, m.noticeShown ? "shown" : "pending");
+            CHECK(m.present);
+            CHECK(m.module == "ig11icd64.dll");
+            CHECK(m.count == 1);
+            CHECK(m.stamp != 0);
+            CHECK(m.imageSize != 0);
+            CHECK(!m.noticeShown);
+            // The text the handler wrote by hand is the text the program renders: nothing else is in the file, and no path.
+            const std::string raw = readFile(markerPath);
+            CHECK(raw == cascade::core::renderGraphicsFaultMarker(m));
+            CHECK(raw.find(':') != std::string::npos && raw.find('\\') == std::string::npos && raw.find('/') == std::string::npos);
+        }
+        // (3) The same again: the count goes up, and a person already told is told again (a new crash is a new fact).
+        {
+            cascade::core::GraphicsFaultMarker told = cascade::core::readGraphicsFaultMarker(markerPath);
+            CHECK(cascade::core::writeGraphicsFaultMarker(markerPath, cascade::core::withNoticeShown(told)));
+            const fs::path dir = scratchDir("gfx-driver2");
+            fs::remove_all(dir, ec);
+            fs::create_directories(dir, ec);
+            bool timedOut = false;
+            (void)runFaultChild(kDriverFault, dir, true, timedOut, fakeDriverDll);
+            const cascade::core::GraphicsFaultMarker m = cascade::core::readGraphicsFaultMarker(markerPath);
+            CHECK(m.count == 2);
+            CHECK(!m.noticeShown);
+        }
+        // (4) Diagnostics OFF: no report and no folder - and the marker is still left.
+        {
+            cascade::core::clearGraphicsFaultMarker(markerPath);
+            CHECK(!fs::exists(markerPath));
+            const fs::path dir = scratchDir("gfx-off");
+            fs::remove_all(dir, ec);
+            bool timedOut = false;
+            (void)runFaultChild(kDriverFault, dir, false, timedOut, fakeDriverDll);
+            CHECK(!fs::exists(dir));
+            CHECK(cascade::core::readGraphicsFaultMarker(markerPath).module == "ig11icd64.dll");
+        }
+#if defined(_WIN32)
+        _putenv_s("FOXSDR_DIAG_DIR", "");
+#endif
+        if (g_checksFailed == 0) {
+            for (const char* tag : {"gfxdiag", "gfx-other", "gfx-driver", "gfx-driver2", "gfx-off"}) { fs::remove_all(scratchDir(tag), ec); }
+        }
+    }
+#endif
+
     // --- Off means off ------------------------------------------------------
     //
     // The same fault, with capture disabled, must leave NOTHING behind. Not an
@@ -444,8 +666,9 @@ int main(int argc, char** argv) {
     // still be read.
     if (g_checksFailed == 0) {
         std::error_code ec;
-        for (const char* tag : {"av", "terminate", "purecall", "invalidparam", "disabled"}) {
+        for (const char* tag : {"av", "terminate", "purecall", "invalidparam", "disabled", "abortA", "abortB", "abortA2"}) {
             fs::remove_all(scratchDir(tag), ec);
+            fs::remove(scratchDir(tag).string() + ".expect", ec);
         }
     }
     return testSummary("test_crash_capture");

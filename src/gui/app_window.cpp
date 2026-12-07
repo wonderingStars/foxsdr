@@ -777,6 +777,25 @@ void tellUserWindowFailed(const char* what, int frames, bool softwareTried) {
 #endif
 }
 
+// THE PERSON IS TOLD, ONCE, that FoxSDR starts without the graphics card because the driver faulted last time (core/relaunch_marker.hpp, the graphics-fault
+// marker). The marker is written back as "told" FIRST, so that a program that dies while the box is up does not say it again; a bounded run logs the line and
+// shows no box (errorDialogAllowed). The log line holds the driver module's file name and nothing else of the machine.
+void tellUserGraphicsFaultRemembered(const std::string& markerPath, const cascade::core::GraphicsFaultMarker& marker, int frames) {
+    namespace wp = cascade::gui::windowplatform;
+    cascade::core::writeGraphicsFaultMarker(markerPath, cascade::core::withNoticeShown(marker));
+    cascade::core::diagLogf("window: the person is told, once, that the graphics card is not used because its driver (%s) faulted before",
+                            marker.module.c_str());
+    const std::string text = cascade::core::graphicsNoticeText(marker.module);
+    std::fprintf(stderr, "cascade: %s\n%s\n", cascade::core::graphicsNoticeTitle().c_str(), text.c_str());
+    if (!wp::errorDialogAllowed(frames)) {
+        cascade::core::diagLogf("window: notice dialog suppressed for a flagged run");
+        return;
+    }
+#if defined(_WIN32)
+    ::MessageBoxA(nullptr, text.c_str(), cascade::core::graphicsNoticeTitle().c_str(), MB_OK | MB_ICONINFORMATION);
+#endif
+}
+
 // LOADS THE SOFTWARE RENDERER (gui/software_gl.hpp) and says what became of it. True when this
 // process now draws with it.
 bool useSoftwareRenderer() {
@@ -918,16 +937,41 @@ int AppWindow::run(int frames) {
     }
     const wp::TestWindowFail testFail =
         frames >= 0 ? wp::parseTestWindowFail(std::getenv("FOXSDR_TEST_WINDOW_FAIL")) : wp::TestWindowFail::None;
+    // A DRIVER FAULT REMEMBERED (0.99.118, fix lane E, cause 4; core/relaunch_marker.hpp): when the crash handler saw the last run die inside a graphics
+    // card's driver it left a marker, and this start draws with the software renderer from the first frame instead of asking that driver again - the
+    // fallback above only fires when the window cannot be made, and these crashes came minutes into a session. FOXSDR_GL=hardware clears the marker and
+    // uses the graphics card; FOXSDR_GL=software is software anyway; a graphics driver that is no longer the build that faulted clears it too.
+    wp::GlMode glMode = glRequest.mode;
+    cascade::core::GraphicsFaultMarker gfxMarker;
+    const std::string gfxMarkerPath = kWindowsGl ? cascade::core::graphicsFaultMarkerPath() : std::string();
+    bool gfxNoticeDue = false;
+    if (kWindowsGl && !gfxMarkerPath.empty()) {
+        gfxMarker = cascade::core::readGraphicsFaultMarker(gfxMarkerPath);
+        if (gfxMarker.present) {
+            const cascade::core::GraphicsStartDecision d = cascade::core::decideGraphicsStart(
+                gfxMarker, cascade::core::readDriverIdentity(gfxMarker.module), wp::glChoiceOf(glRequest));
+            if (const std::string line = cascade::core::graphicsStartLine(d, gfxMarker); !line.empty()) {
+                cascade::core::diagLogf("%s", line.c_str());
+            }
+            if (d.clearMarker) { cascade::core::clearGraphicsFaultMarker(gfxMarkerPath); }
+            if (d.software) {
+                glMode = wp::GlMode::Software;
+                gfxNoticeDue = d.showNotice;
+            }
+        }
+    }
     bool softwareTried = false;
-    if (kWindowsGl && glRequest.valid && glRequest.mode == wp::GlMode::Software) {
+    if (kWindowsGl && glMode == wp::GlMode::Software) {
         softwareTried = true;
-        useSoftwareRenderer();  // on failure the graphics driver is asked, as without the variable
+        // On failure the graphics driver is asked, as without the variable (and the person is not told a software renderer is in use).
+        if (useSoftwareRenderer() && gfxNoticeDue) { tellUserGraphicsFaultRemembered(gfxMarkerPath, gfxMarker, frames); }
     }
     // WHEN THE GRAPHICS DRIVER CANNOT BE USED, AND THIS RUN MAY HAVE THE SOFTWARE RENDERER: run()
     // returns and main() starts FoxSDR again with FOXSDR_GL=software once this application object
     // is gone (gui/software_gl.hpp says why it cannot be done in this process).
-    auto handOffToSoftwareRenderer = [this]() {
+    auto handOffToSoftwareRenderer = [this](cascade::core::SoftwareGlReason why) {
         relaunchWithSoftwareGl_ = true;
+        cascade::gui::softgl::setRelaunchReason(why);   // a word of a fixed list, for the second process's log (cause 9)
         cascade::core::diagLogf("window: handing over to a second FoxSDR process with the software renderer");
         return 0;
     };
@@ -976,8 +1020,8 @@ int AppWindow::run(int frames) {
             "window: glfwCreateWindow failed; the GLFW error line before this, if there is one, says why");
         glfwTerminate();
         if (wp::glfwErrorMeansNoDriver(code) &&
-            softwareRelaunchWanted(glRequest.mode, wp::noDriverCause(code), softwareTried)) {
-            return handOffToSoftwareRenderer();
+            softwareRelaunchWanted(glMode, wp::noDriverCause(code), softwareTried)) {
+            return handOffToSoftwareRenderer(wp::softwareReasonForGlfwError(code));
         }
         cascade::core::breadcrumb::noteWindowFailed();  // see the glfwInit failure above
         tellUserWindowFailed("glfwCreateWindow failed", frames, softwareTried);
@@ -1004,8 +1048,8 @@ int AppWindow::run(int frames) {
         glfwDestroyWindow(window);
         mainWindow_ = window = nullptr;
         glfwTerminate();
-        if (softwareRelaunchWanted(glRequest.mode, wp::oldDriverCause(glVersion), softwareTried)) {
-            return handOffToSoftwareRenderer();
+        if (softwareRelaunchWanted(glMode, wp::oldDriverCause(glVersion), softwareTried)) {
+            return handOffToSoftwareRenderer(cascade::core::SoftwareGlReason::OldOpenGl);
         }
         cascade::core::breadcrumb::noteWindowFailed();
         tellUserWindowFailed("the OpenGL driver is older than 3.0", frames, softwareTried);
@@ -1017,6 +1061,12 @@ int AppWindow::run(int frames) {
     // decided (core/health_events.hpp), so this early place is safe.
     if (cascade::gui::softgl::loaded()) {
         cascade::core::health::noteRecovered(cascade::core::health::Recovered::SoftGl);
+        // WHY, when the first process handed over (cause 9): one word of a fixed list, in the log the report carries - the report itself is the same
+        // fixed sentence it always was. Nothing from the driver is in it.
+        if (const auto why = cascade::core::softwareGlRelaunchReason(); why != cascade::core::SoftwareGlReason::Unknown) {
+            cascade::core::diagLogf("window: the software renderer is in use because the first start could not use the graphics driver (%s)",
+                                    cascade::core::softwareGlReasonCode(why));
+        }
     }
     // THE INTERFACE SCALE'S "auto": the monitor this window is about to open
     // on, read BEFORE anything below is sized against it - GLFW already
