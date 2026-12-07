@@ -9345,6 +9345,61 @@ void testTheWindowGoes() {
     CHECK_EQ(feed(w.eng, 0.5f).size(), 1u);
 }
 
+// N8: A HERD WAKES TWO A PASS (0.99.119). Three track sources (the group-14 fixture under three names), the radar scope showing: the
+// scope wants all of them at once, and the engine starts two in the pass that applies the report and the third in the next. One whose
+// window is also shown does not queue behind them.
+void testAHerdWakesTwoAPass() {
+    World world;
+    const std::string kB = std::filesystem::path(FIXTURE_GROUP14B_PLUGIN).filename().string();
+    const std::string kC = std::filesystem::path(FIXTURE_GROUP14C_PLUGIN).filename().string();
+    for (const char* src : {FIXTURE_GROUP14B_PLUGIN, FIXTURE_GROUP14C_PLUGIN}) {
+        std::error_code ec;
+        const std::filesystem::path p(src);
+        std::filesystem::copy_file(p, world.dir / p.filename(), std::filesystem::copy_options::overwrite_existing, ec);
+        CHECK(!ec);
+    }
+    const char* const kNameB = "Group Fourteen Tracks B";
+    const char* const kNameC = "Group Fourteen Tracks C";
+    {
+        Windowed w;
+        testing::Session s(api(), w.eng.apiHandle(), FOXAPI_SESSION_LOCAL, kAllGrants);
+        CHECK(s.ok());
+        passes(w.eng, 3);
+        CHECK_EQ(runWord(s, kTracksName), 4);
+        CHECK_EQ(runWord(s, kNameB), 4);
+        CHECK_EQ(runWord(s, kNameC), 4);
+
+        // the radar scope (bit 4), all three, applied by one pass: the first two in load order
+        submitThenOnePass(w.eng, s, useCmd(kTracks + "\t4\n" + kB + "\t4\n" + kC + "\t4\n"));
+        w.ui.poll();
+        std::printf("N8: after the first pass: words %d %d %d, %zu track source(s) running\n", runWord(s, kTracksName), runWord(s, kNameB),
+                    runWord(s, kNameC), w.ui.trackPluginNames().size());
+        CHECK_EQ(runWord(s, kTracksName), 0);
+        CHECK_EQ(runWord(s, kNameB), 0);
+        CHECK_EQ(runWord(s, kNameC), 4);
+        CHECK_EQ(w.ui.trackPluginNames().size(), 2u);
+        CHECK_EQ(logged("plugin: Group Fourteen Tracks C woke - radar scope showing"), 0u);
+
+        // ...and the third in the next, with nothing new reported
+        w.eng.controlPass();
+        w.ui.poll();
+        CHECK_EQ(runWord(s, kNameC), 0);
+        CHECK_EQ(w.ui.trackPluginNames().size(), 3u);
+        CHECK_EQ(logged("plugin: Group Fourteen Tracks C woke - radar scope showing"), 1u);
+    }
+    {
+        // THE SAME THREE, the last one's window shown too (bits 1 + 4): it does not wait its turn
+        Windowed w;
+        testing::Session s(api(), w.eng.apiHandle(), FOXAPI_SESSION_LOCAL, kAllGrants);
+        CHECK(s.ok());
+        passes(w.eng, 3);
+        submitThenOnePass(w.eng, s, useCmd(kTracks + "\t4\n" + kB + "\t4\n" + kC + "\t5\n"));
+        CHECK_EQ(runWord(s, kTracksName), 0);
+        CHECK_EQ(runWord(s, kNameB), 0);
+        CHECK_EQ(runWord(s, kNameC), 0);
+    }
+}
+
 }  // namespace gn
 
 void testPluginRunsOnlyWhileUsed() {
@@ -9355,6 +9410,7 @@ void testPluginRunsOnlyWhileUsed() {
     gn::testStandingDuty();
     gn::testConfig();
     gn::testTheWindowGoes();
+    gn::testAHerdWakesTwoAPass();
 }
 
 // SHELL RETIREMENT R2 (docs/api-0.3-additions.md 9.13, docs/engine-stage4.md 6.25): the two test ops that took the place of the door's bounded-run seams

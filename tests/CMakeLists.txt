@@ -1374,13 +1374,22 @@ target_include_directories(fixture_group14_plugin_b PRIVATE "${CMAKE_SOURCE_DIR}
 target_compile_definitions(fixture_group14_plugin_b PRIVATE FIXTURE_NAME="Group Fourteen Tracks B" FIXTURE_PREFIX="G14B")
 # (window port group 14, part e: test_plugin_status_report fits four of these fixtures to hold the bounded-run status report the
 # engine prints, line by line.)
-foreach(_t IN ITEMS test_plugin_window test_plugin_status_report)
+foreach(_t IN ITEMS test_plugin_window test_plugin_status_report test_engine_api_03)
     if(TARGET ${_t})
         add_dependencies(${_t} fixture_group14_plugin_b)
         target_compile_definitions(${_t} PRIVATE
             FIXTURE_GROUP14B_PLUGIN="$<TARGET_FILE:fixture_group14_plugin_b>")
     endif()
 endforeach()
+# ...and a THIRD, for the engine's test that a herd of track sources wakes two a pass (test_engine_api_03 group N8, 0.99.119).
+add_library(fixture_group14_plugin_c SHARED fixture_group14_plugin.cpp)
+target_include_directories(fixture_group14_plugin_c PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_compile_definitions(fixture_group14_plugin_c PRIVATE FIXTURE_NAME="Group Fourteen Tracks C" FIXTURE_PREFIX="G14C")
+if(TARGET test_engine_api_03)
+    add_dependencies(test_engine_api_03 fixture_group14_plugin_c)
+    target_compile_definitions(test_engine_api_03 PRIVATE
+        FIXTURE_GROUP14C_PLUGIN="$<TARGET_FILE:fixture_group14_plugin_c>")
+endif()
 # THE PAGE PROBES (above) FOR THE ENGINE'S OWN TESTS of "Retuned for X, go back" and the passband per mode (lane E18); each copies them into a folder of its own.
 foreach(_t IN ITEMS test_engine_api_retune_undo test_engine_api_mode_passband)
     if(TARGET ${_t})

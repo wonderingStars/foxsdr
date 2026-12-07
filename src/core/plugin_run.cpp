@@ -142,4 +142,21 @@ PluginLifeStep stepPluginLife(PluginRun mode, bool wanted, std::int64_t nowMs,
     return PluginLifeStep::None;
 }
 
+bool pluginWakeCanWait(const PluginUse& u) {
+    if (!u.mapPage && !u.radarScope) { return false; }
+    PluginUse rest = u;
+    rest.mapPage = false;
+    rest.radarScope = false;
+    return !pluginWanted(rest);
+}
+
+PluginLifeStep stepPluginLifePaced(PluginRun mode, bool wanted, bool wakeCanWait, std::int64_t nowMs,
+                                   std::int64_t dormantAfterMs, PluginLife& life, std::size_t& wakesLeft) {
+    if (mode == PluginRun::Auto && wanted && wakeCanWait && !life.running) {
+        if (wakesLeft == 0) { return PluginLifeStep::None; }
+        --wakesLeft;
+    }
+    return stepPluginLife(mode, wanted, nowMs, dormantAfterMs, life);
+}
+
 }  // namespace cascade::core

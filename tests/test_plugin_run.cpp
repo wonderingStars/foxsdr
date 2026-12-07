@@ -252,5 +252,122 @@ int main() {
         CHECK(!pluginCapsStandingDuty(0u));
     }
 
+    // --- A HERD WAKES TWO A PASS (0.99.119) -----------------------------------------------------
+    // The radar scope wants every track source at once: 26 plugins used to be woken in one pass.
+    {
+        // WHICH WAKES CAN WAIT: the ones wanted by the radar scope or a map page and by nothing else.
+        CHECK(!pluginWakeCanWait(PluginUse{}));
+        for (const SignalRow& row : kSignals) {
+            const bool herd = std::string(row.name) == "radarScope" || std::string(row.name) == "mapPage";
+            PluginUse alone;
+            row.set(alone);
+            std::printf("  can wait: %s alone\n", row.name);
+            CHECK(pluginWakeCanWait(alone) == herd);
+            // ...and beside the radar scope, any signal that is not a herd signal makes it immediate
+            PluginUse beside;
+            beside.radarScope = true;
+            row.set(beside);
+            CHECK(pluginWakeCanWait(beside) == herd);
+        }
+        PluginUse both;
+        both.radarScope = true;
+        both.mapPage = true;
+        CHECK(pluginWakeCanWait(both));
+        static_assert(kPluginPacedWakesPerPass == 2u, "two a pass");
+    }
+
+    // One pass over `lives` in load order, as the engine makes it: the plugins that woke in it.
+    const auto onePass = [](std::vector<PluginLife>& lives, const std::vector<PluginUse>& uses, std::int64_t nowMs) {
+        std::vector<std::size_t> woke;
+        std::size_t left = kPluginPacedWakesPerPass;
+        for (std::size_t i = 0; i < lives.size(); ++i) {
+            if (stepPluginLifePaced(PluginRun::Auto, pluginWanted(uses[i]), pluginWakeCanWait(uses[i]), nowMs, k30s, lives[i], left) ==
+                PluginLifeStep::Wake) {
+                woke.push_back(i);
+            }
+        }
+        return woke;
+    };
+    PluginUse scope;
+    scope.radarScope = true;
+    PluginUse windowAndScope = scope;
+    windowAndScope.window = true;
+
+    {
+        // 26 track sources and the radar scope: two a pass, in load order, all of them after thirteen passes
+        std::vector<PluginLife> lives(26);
+        const std::vector<PluginUse> uses(26, scope);
+        std::vector<std::size_t> order;
+        for (int pass = 0; pass < 13; ++pass) {
+            const std::vector<std::size_t> woke = onePass(lives, uses, 1000 + 16 * pass);
+            CHECK(woke.size() == 2u);
+            order.insert(order.end(), woke.begin(), woke.end());
+        }
+        CHECK(order.size() == 26u);
+        for (std::size_t i = 0; i < order.size(); ++i) { CHECK(order[i] == i); }   // stable
+        for (const PluginLife& l : lives) { CHECK(l.running); }
+        CHECK(onePass(lives, uses, 2000).empty());   // settled
+    }
+    {
+        // A PLUGIN THE USER OPENED IS NOT BEHIND THE QUEUE: last in load order, its window shown, 26 others waiting
+        std::vector<PluginLife> lives(27);
+        std::vector<PluginUse> uses(27, scope);
+        uses[26] = windowAndScope;
+        const std::vector<std::size_t> woke = onePass(lives, uses, 1000);
+        CHECK(woke.size() == 3u);   // two from the queue, and the one that does not queue
+        CHECK(lives[0].running);
+        CHECK(lives[1].running);
+        CHECK(!lives[2].running);
+        CHECK(lives[26].running);
+    }
+    {
+        // A PLUGIN LEFT WAITING IS UNTOUCHED, and one whose want goes while it waits is never woken
+        std::vector<PluginLife> lives(4);
+        std::vector<PluginUse> uses(4, scope);
+        CHECK(onePass(lives, uses, 1000).size() == 2u);
+        CHECK(!lives[2].running);
+        CHECK(lives[2].lastWantedMs == 0);
+        uses[2] = PluginUse{};
+        uses[3] = PluginUse{};
+        CHECK(onePass(lives, uses, 1016).empty());
+        CHECK(!lives[2].running);
+    }
+    {
+        // NO PLUGIN IS STARVED: it is awake within ceil(N / 2) passes of being wanted, N the plugins fitted, even when the
+        // ones ahead of it in load order become wanted a few at a time while it waits.
+        constexpr std::size_t kN = 26;
+        std::vector<PluginLife> lives(kN);
+        std::vector<PluginUse> uses(kN);
+        uses[kN - 1] = scope;
+        std::size_t passes = 0;
+        while (!lives[kN - 1].running && passes < 2 * kN) {
+            for (std::size_t i = 0; i < 3 * (passes + 1) && i < kN; ++i) { uses[i] = scope; }
+            (void)onePass(lives, uses, 1000 + 16 * static_cast<std::int64_t>(passes));
+            ++passes;
+        }
+        CHECK(passes <= (kN + 1) / 2);
+    }
+    {
+        // The allowance is only for a wake that can wait: ALWAYS, STOPPED and a sleep are as they were with none left
+        std::size_t none = 0;
+        PluginLife pinned;
+        CHECK(stepPluginLifePaced(PluginRun::Always, true, true, 10, k30s, pinned, none) == PluginLifeStep::Wake);
+        PluginLife stopped;
+        stopped.running = true;
+        CHECK(stepPluginLifePaced(PluginRun::Stopped, true, true, 20, k30s, stopped, none) == PluginLifeStep::Sleep);
+        PluginLife idle;
+        idle.running = true;
+        idle.lastWantedMs = 0;
+        CHECK(stepPluginLifePaced(PluginRun::Auto, false, false, k30s, k30s, idle, none) == PluginLifeStep::Sleep);
+        // a running plugin that is still wanted takes nothing from the allowance
+        PluginLife running;
+        running.running = true;
+        std::size_t two = 2;
+        CHECK(stepPluginLifePaced(PluginRun::Auto, true, true, 30, k30s, running, two) == PluginLifeStep::None);
+        CHECK(two == 2u);
+        CHECK(running.lastWantedMs == 30);
+        CHECK(none == 0u);
+    }
+
     return testSummary("test_plugin_run");
 }
