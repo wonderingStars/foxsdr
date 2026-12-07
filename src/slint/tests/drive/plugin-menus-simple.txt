@@ -1,0 +1,33 @@
+#! frames=900 size=1600x1200 bank=1 plugins=aprs-decoder@1.0.3,programme-audio@1.0.0 pluginsdir=fixture config=plugin-menus-simple.json
+# plugin-menus-simple (0.99.119): Simple mode's screens. The list has a row per plugin; a click on a name opens that plugin's one page (nothing is started or tuned by it);
+# the page's tabs are the plugin's sections; Get plugins goes to the store.
+120 state kit.plugins == 2
+state kit.menus == "simple"
+state pages == "pages:"
+state tunedHz == 100300000
+state kit.list contains "Settings Form Fixture="
++1 click "Settings Form Fixture"
++10 state front == "Settings Form Fixture[Table]"
+state tunedHz == 100300000
++1 shot "plugin-menus-simple-table.png"
++1 click "Settings Form Fixture: Settings"
++10 state front == "Settings Form Fixture[Settings]"
++1 shot "plugin-menus-simple-settings.png"
++1 click "Settings Form Fixture: About"
++10 state front == "Settings Form Fixture[About]"
+expect "Remove" enabled equals "true"
++1 shot "plugin-menus-simple-about.png"
++1 click "Get plugins"
++10 state front == "PLUGIN STORE"
+state pages == "pages: Settings Form Fixture[About] PLUGIN STORE"
+# Ctrl+K offers the switch too
++1 key ctrl+k
++3 key ctrl+a
++3 key e
++1 key x
++1 key p
++1 key e
++1 key r
++1 key t
++4 state palette.titles contains "Plugin menus: Expert"
++3 key escape

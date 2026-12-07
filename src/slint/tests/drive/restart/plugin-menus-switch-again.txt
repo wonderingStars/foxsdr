@@ -1,0 +1,5 @@
+#! frames=240
+# the second start of plugin-menus-switch: the mode the person left (Simple) is the mode that comes up
+120 state kit.menus == "simple"
+expect "Plugin menus: Simple" checked equals "true"
+state kit.list contains "Land Text="

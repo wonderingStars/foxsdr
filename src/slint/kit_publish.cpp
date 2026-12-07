@@ -172,11 +172,22 @@ KitPublisher::~KitPublisher() = default;
 
 KitPublisher::Page* KitPublisher::findPage(const std::string& id) {
     for (Page& p : pages_) { if (p.id == id) { return &p; } }
+    if (simpleMenus_) {   // a window of a plugin is a tab of its one page
+        const WindowRef w = parseWindowId(id, kit_.lists().rows);
+        if (w.ok && !w.pluginPage) {
+            const std::string own = pluginPageId(w.file);
+            for (Page& p : pages_) { if (p.id == own) { return &p; } }
+        }
+    }
     return nullptr;
 }
 
 KitPublisher::Page& KitPublisher::openPage(const std::string& id, int kind, const std::string& plugin, const std::string& file, const std::string& title) {
     if (Page* p = findPage(id)) { return *p; }
+    if (simpleMenus_) {   // opening never changes the tab a plugin's page is on: showPage / frontPageById do
+        const WindowRef w = parseWindowId(id, kit_.lists().rows);
+        if (w.ok && !w.pluginPage) { if (Page* own = pluginPage(w.file)) { return *own; } }
+    }
     Page p;
     p.id = id;
     p.kind = kind;
@@ -203,7 +214,8 @@ void KitPublisher::closePage(const std::string& id) {
     syncOpenSet();
 }
 
-void KitPublisher::showPage(const std::string& id) {
+void KitPublisher::showPage(const std::string& wanted) {
+    const std::string id = aim(wanted);
     for (std::size_t i = 0; i < pages_.size(); ++i) {
         if (pages_[i].id == id) { if (!pages_[i].torn) { ui_.set_view_index(3 + static_cast<int>(i)); } return; }
     }
@@ -221,7 +233,19 @@ void KitPublisher::syncOpenSet() {
     open.mapPages.clear();
     open.decoderOutput = false;
     for (const Page& p : pages_) {
-        if (p.kind == 1) { open.decoderOutput = true; }
+        if (p.simple) {   // a plugin's one page counts as every window of its own that the plugin has: whichever tab is up, it stays awake as its windows keep it
+            if (p.kind == 1) { open.decoderOutput = true; }
+            const PluginRow* r = rowByFile(kit_.lists().rows, p.file);
+            if (r == nullptr) { continue; }
+            if ((r->caps & CASCADE_CAP_IMAGE_DECODER) != 0u) { open.windows.insert(windowKey("image", r->name)); }
+            if ((r->caps & CASCADE_CAP_PANEL) != 0u) { open.windows.insert(windowKey("panel", r->name)); }
+            if ((r->caps & CASCADE_CAP_INSTRUMENT) != 0u) {
+                const cascade::core::HostInstrument* in = kit_.instrumentOf(r->name, std::string());
+                open.windows.insert(windowKey("instrument", r->name, !r->instrumentTitle.empty() ? r->instrumentTitle : in != nullptr ? in->title : r->name));
+            }
+            if ((r->caps & CASCADE_CAP_TRACK_SOURCE) != 0u) { open.mapPages.insert(r->name); }
+        }
+        else if (p.kind == 1) { open.decoderOutput = true; }
         else if (p.kind == 2) { open.windows.insert(windowKey("image", p.plugin)); }
         else if (p.kind == 3) { open.windows.insert(windowKey("panel", p.plugin)); }
         else if (p.kind == 4) { open.windows.insert(windowKey("instrument", p.plugin, p.title)); }
@@ -238,6 +262,7 @@ void KitPublisher::syncOpenSet() {
 void KitPublisher::showModule(const PluginRow& r) {
     if (!r.loaded || (r.caps & (CASCADE_CAP_PANEL | CASCADE_CAP_IMAGE_DECODER | CASCADE_CAP_INSTRUMENT | CASCADE_CAP_TRACK_SOURCE)) == 0u) { return; }
     if (r.stopped) { kit_.startStop(r.file, false); showPending_.insert(r.file); return; }   // (the second argument is STOP: false starts it)
+    if (simpleMenus_) { openSimple(r.file, defaultSection(r, hasSettingsFor(r))); return; }
     openWindowsFor(r, false);
     const std::string ids[] = {"panel:" + r.name, "instrument:" + r.name + "|", "image:" + r.name, "map:" + r.name};
     for (const std::string& id : ids) {
@@ -265,6 +290,7 @@ void KitPublisher::pickModule(const std::string& name) {
         showModule(row);
         return;
     }
+    if (simpleMenus_) { openSimple(row.file, defaultSection(row, hasSettingsFor(row))); return; }
     const std::string id = "module:" + row.file;
     openPage(id, 7, row.name, row.file, row.caps != 0u ? row.name : row.file);
     if (Page* page = findPage(id); page != nullptr && page->torn) { page->rolled = false; } else { showPage(id); }
@@ -278,6 +304,24 @@ void KitPublisher::openPlugin(const std::string& file, bool overPatch, bool notT
     const PluginRow r = *found;
     const OpenTarget target = openTargetOf(r, notTheMap);
     if (!overPatch && !notTheMap && target != OpenTarget::Module) { showModule(r); return; }
+    if (simpleMenus_) {
+        Section s = Section::About;
+        switch (target) {
+            case OpenTarget::Panel: s = Section::Table; break;
+            case OpenTarget::Instrument: s = Section::Instrument; break;
+            case OpenTarget::Image: s = Section::Picture; break;
+            case OpenTarget::Map: s = Section::Map; break;
+            case OpenTarget::Module: s = r.loaded ? defaultSection(r, hasSettingsFor(r)) : Section::About; if (notTheMap && s == Section::Map) { s = Section::About; } break;
+        }
+        Page* own = pluginPage(r.file);
+        if (own == nullptr) { return; }
+        selectSection(*own, s);
+        syncOpenSet();
+        if (overPatch) { if (!own->torn) { own->tw = 760.f; own->th = 660.f; } own->torn = true; own->rolled = false; }
+        else if (own->torn) { own->rolled = false; }
+        else { const std::string page = own->id; showPage(page); }
+        return;
+    }
     std::string id;
     switch (target) {
         case OpenTarget::Panel: {
@@ -325,6 +369,11 @@ void KitPublisher::pressPlateKey(const std::string& file, int index) {
 
 void KitPublisher::openWindowsFor(const PluginRow& r, bool withOutput) {
     if (!r.loaded || r.stopped) { return; }
+    if (simpleMenus_) {   // the same cases open something; what opens is the plugin's one page, whose tabs they are
+        constexpr std::uint32_t kOwnWindows = CASCADE_CAP_PANEL | CASCADE_CAP_IMAGE_DECODER | CASCADE_CAP_INSTRUMENT | CASCADE_CAP_TRACK_SOURCE;
+        if ((r.caps & kOwnWindows) != 0u || (withOutput && foxsdr::slintkit::presetOpensOutput(r.caps, openFlags_))) { pluginPage(r.file); }
+        return;
+    }
     if ((r.caps & CASCADE_CAP_TRACK_SOURCE) != 0u) { openPage("map:" + r.name, 5, r.name, r.file, mapTitle(r.name)); }
     if ((r.caps & CASCADE_CAP_IMAGE_DECODER) != 0u) { openPage("image:" + r.name, 2, r.name, r.file, imageTitle(r.name)); }
     if ((r.caps & CASCADE_CAP_PANEL) != 0u) {
@@ -347,7 +396,8 @@ void KitPublisher::openWindowsFor(const PluginRow& r, bool withOutput) {
 // ---------------------------------------------------------------------------------------------------------------------------------
 // LANE E35 - A PRESET OR START THE PERSON PRESSED LEAVES THEM ON THE PLUGIN'S OWN PAGE (land_logic.hpp).
 // An open page comes to the front; a torn-off one is unrolled and left where it is (not moved over other windows).
-void KitPublisher::frontPageById(const std::string& id) {
+void KitPublisher::frontPageById(const std::string& wanted) {
+    const std::string id = aim(wanted);
     for (Page& p : pages_) {
         if (p.id != id) { continue; }
         if (p.torn) { p.rolled = false; } else { showPage(id); }
@@ -357,6 +407,10 @@ void KitPublisher::frontPageById(const std::string& id) {
 
 // The Decoder output page, showing only this plugin's lines, in front.
 void KitPublisher::showOutputFor(const std::string& name) {
+    if (simpleMenus_) {
+        const PluginRow* r = rowByName(kit_.lists().rows, name);
+        if (r != nullptr && r->loaded) { const std::string file = r->file; openSimple(file, Section::Output); return; }
+    }
     outputFilter_ = name;
     openPage("output", 1, "", "", cascade::i18n::tr("Decoder output"));
     frontPageById("output");
@@ -366,6 +420,7 @@ void KitPublisher::showOutputFor(const std::string& name) {
 // with none of them lands on the Decoder output filtered to it when it writes lines, else on its module page. NOTHING HERE TUNES OR STARTS ANYTHING: it only shows (lane E18's rule).
 void KitPublisher::landOn(const PluginRow& r, bool withOutput) {
     if (!r.loaded || r.stopped) { return; }
+    if (simpleMenus_) { openSimple(r.file, defaultSection(r, hasSettingsFor(r))); return; }
     openFlags_ = 0u;
     openWindowsFor(r, withOutput);
     switch (foxsdr::slintkit::landKindFor(r.caps)) {
@@ -405,6 +460,7 @@ bool KitPublisher::frontIsOwn(const PluginRow& r) const {
     const int v = ui_.get_view_index();
     if (v < 3 || v - 3 >= static_cast<int>(pages_.size())) { return false; }
     const Page& p = pages_[static_cast<std::size_t>(v - 3)];
+    if (p.simple) { return p.file == r.file; }
     return foxsdr::slintkit::frontIsPluginsOwn(p.kind, p.file, outputFilter_, r.file, r.name);
 }
 
@@ -435,7 +491,7 @@ std::string KitPublisher::frontLine() const {
     const int v = ui_.get_view_index();
     if (v == 0) { return "receiver"; }
     if (v == 1) { return "patch"; }
-    if (v >= 3 && v - 3 < static_cast<int>(pages_.size())) { return pages_[static_cast<std::size_t>(v - 3)].title; }
+    if (v >= 3 && v - 3 < static_cast<int>(pages_.size())) { return pageWord(pages_[static_cast<std::size_t>(v - 3)]); }
     return "view " + std::to_string(v);
 }
 
@@ -454,7 +510,7 @@ std::string KitPublisher::outputFilterLine() const { return outputFilter_; }
 
 std::string KitPublisher::pagesLine() const {
     std::string s = "pages:";
-    for (const Page& p : pages_) { s += " " + p.title + (p.torn ? "(torn)" : ""); }
+    for (const Page& p : pages_) { s += " " + pageWord(p) + (p.torn ? "(torn)" : ""); }
     return s;
 }
 
@@ -619,13 +675,16 @@ StripInput KitPublisher::stripInputFor(const Page& p) const {
 // there the strip says the same thing in words and leaves those two keys to the header. Every other page of a plugin has no such key, so its strip's key is the only one.
 StripModel KitPublisher::stripOf(const Page& p) const {
     StripModel m = stripFor(stripInputFor(p));
-    if (p.kind == 7 && (m.action == StripAction::StartPlugin || m.action == StripAction::Reenable)) { m.keyLabel.clear(); m.action = StripAction::None; }
+    // a Simple page has Start / Stop in its header on every tab, and Re-enable on its About tab
+    const bool headed = p.simple ? m.action == StripAction::StartPlugin || (m.action == StripAction::Reenable && p.kind == 7)
+                                 : p.kind == 7 && (m.action == StripAction::StartPlugin || m.action == StripAction::Reenable);
+    if (headed) { m.keyLabel.clear(); m.action = StripAction::None; }
     return m;
 }
 
 void KitPublisher::fillStrip(const Page& p, PageTab& t, std::string& sig) {
     ::StatusStripModel s{};
-    const StripModel m = pageKindHasStrip(p.kind) ? stripOf(p) : StripModel{};
+    const StripModel m = p.simple || pageKindHasStrip(p.kind) ? stripOf(p) : StripModel{};
     s.shown = m.shown;
     s.text = ss(m.text);
     s.detail = ss(m.detail);
@@ -658,11 +717,11 @@ std::string KitPublisher::stripsLine() const {
     std::string s = "strips:";
     for (std::size_t i = 0; i < pages_.size() && i < pagesModel_->row_count(); ++i) {
         const Page& p = pages_[i];
-        if (!pageKindHasStrip(p.kind)) { continue; }
+        if (!p.simple && !pageKindHasStrip(p.kind)) { continue; }
         const auto row = pagesModel_->row_data(i);
         const bool shown = row && row->strip.shown;
         const std::string key = row ? std::string(row->strip.key_label) : std::string();
-        s += " " + p.title + "=" + (shown ? std::string(row->strip.name) : std::string("none")) + (key.empty() ? std::string() : " key " + key) + ";";
+        s += " " + pageWord(p) + "=" + (shown ? std::string(row->strip.name) : std::string("none")) + (key.empty() ? std::string() : " key " + key) + ";";
     }
     return s;
 }
@@ -671,7 +730,7 @@ std::string KitPublisher::stripTextsLine() const {
     std::string s;
     for (std::size_t i = 0; i < pages_.size() && i < pagesModel_->row_count(); ++i) {
         const Page& p = pages_[i];
-        if (!pageKindHasStrip(p.kind)) { continue; }
+        if (!p.simple && !pageKindHasStrip(p.kind)) { continue; }
         const auto row = pagesModel_->row_data(i);
         if (!row || !row->strip.shown) { continue; }
         s += (s.empty() ? "" : " | ") + p.title + ": " + std::string(row->strip.text) + (std::string(row->strip.detail).empty() ? std::string() : " [" + std::string(row->strip.detail) + "]");
@@ -679,11 +738,11 @@ std::string KitPublisher::stripTextsLine() const {
     return s;
 }
 
-void KitPublisher::fillOutput(PageTab& t, std::string& sig) {
+void KitPublisher::fillOutput(PageTab& t, const std::string& filter, bool withBars, std::string& sig) {
     std::vector<LogLine> lines;
     const auto& ring = kit_.decoderLines();
     std::size_t shown = 0;
-    for (const DecoderLine* lp : foxsdr::slintkit::outputLines(ring, outputFilter_)) {   // lane E35: the page filtered to one plugin ("Open all" of its strip, or a preset or START that landed here)
+    for (const DecoderLine* lp : foxsdr::slintkit::outputLines(ring, filter)) {   // lane E35: the page filtered to one plugin ("Open all" of its strip, or a preset or START that landed here)
         const DecoderLine& l = *lp;
         ++shown;
         LogLine x{};
@@ -692,11 +751,12 @@ void KitPublisher::fillOutput(PageTab& t, std::string& sig) {
         x.tone = l.tone == 1 ? LineTone::Warn : l.tone == 2 ? LineTone::Err : LineTone::Normal;
         lines.push_back(std::move(x));
     }
-    sig += "L" + n(ring.size()) + (ring.empty() ? "" : std::to_string(ring.back().id)) + "F" + outputFilter_ + n(shown);
+    sig += "L" + n(ring.size()) + (ring.empty() ? "" : std::to_string(ring.back().id)) + "F" + filter + n(shown);
     t.lines = model(std::move(lines));
     t.count_text = ss(cascade::core::formatText(shown == 1 ? cascade::i18n::tr("%d line") : cascade::i18n::tr("%d lines"), static_cast<int>(shown)));
     std::vector<DecoderBar> bars;
     for (const PluginRow& r : kit_.lists().rows) {
+        if (!withBars) { break; }   // a Simple page's Output tab is one plugin's: its presets are over the tabs
         if (!r.loaded || r.stopped || r.presets.empty() || (r.caps & CASCADE_CAP_DECODER) == 0u) { continue; }
         DecoderBar b{};
         b.name = ss(r.name);
@@ -709,7 +769,7 @@ void KitPublisher::fillOutput(PageTab& t, std::string& sig) {
 
 // LANE E35: the page's own plugin's newest lines (kinds 2 to 5, for a plugin that writes lines): the strip under its page. Empty strip + shown = it has not spoken yet.
 bool KitPublisher::linesStripOf(const Page& p, std::vector<DecoderLine>& out, std::string& name) const {
-    if (p.kind < 2 || p.kind > 5) { return false; }
+    if (p.simple || p.kind < 2 || p.kind > 5) { return false; }   // a Simple page has an Output tab instead
     const PluginRow* r = rowOf(p);
     if (r == nullptr || !foxsdr::slintkit::writesLines(r->caps)) { return false; }
     name = r->name;
@@ -1657,6 +1717,8 @@ PageTab KitPublisher::pageModel(const Page& p, const FoxReceiverState& state, st
     t.fitted.chips = model(std::vector<StateChipModel>{});
     t.module.commands = model(std::vector<slint::SharedString>{});
     t.module.reach = model(std::vector<ReachRowModel>{});
+    t.head.sections = model(std::vector<slint::SharedString>{});
+    t.runs_on = model(std::vector<::RunsOnKey>{});
     t.details.lines = model(std::vector<DetailLine>{});
     t.store = blankStoreModel();
     t.patch_presets = blankPatchPresetsModel();
@@ -1673,10 +1735,10 @@ PageTab KitPublisher::pageModel(const Page& p, const FoxReceiverState& state, st
     sig = p.id + (p.torn ? "T" : "") + fmt("%.0f", p.tx) + fmt("%.0f", p.ty) + fmt("%.0f", p.tw) + fmt("%.0f", p.th) + (p.rolled ? "r" : "") + (p.follow ? "f" : "");
     const PluginRow* r = rowOf(p);
     bool chipIdle = false;   // the chip says IDLE or WAIT (decided from the state: the words themselves are translated)
-    t.filter_name = ss(p.kind == 1 ? outputFilter_ : std::string());   // lane E35
+    t.filter_name = ss(p.kind == 1 && !p.simple ? outputFilter_ : std::string());   // lane E35
     if (p.kind >= 2 && p.kind <= 5) { fillLinesStrip(p, t, sig); }          // lane E35: the plugin's last lines under its page
     switch (p.kind) {
-        case 1: fillOutput(t, sig); break;
+        case 1: fillOutput(t, p.simple ? p.plugin : outputFilter_, !p.simple, sig); break;
         case 2: { fillPrelude(p, t, sig); fillPicture(p, t, sig); const auto* img = kit_.imageOf(p.plugin); chipIdle = img == nullptr || img->width == 0u; t.chip = ss(imageChip(img, r != nullptr && r->asleep)); } break;
         case 3: { fillPrelude(p, t, sig); fillPanel(p, t, sig); const auto* panel = kit_.panelOf(p.plugin, p.title); chipIdle = panel == nullptr; t.chip = ss(panelChip(panel)); } break;
         case 4: { fillPrelude(p, t, sig); fillInstrument(p, t, sig); const auto* in = kit_.instrumentOf(p.plugin, p.title); chipIdle = in == nullptr || !in->have; t.chip = ss(instrumentChip(in, false)); } break;
@@ -1693,8 +1755,9 @@ PageTab KitPublisher::pageModel(const Page& p, const FoxReceiverState& state, st
     }
     t.chip_tone = p.kind == 11 ? transmitChipTone_ : p.kind == 9 ? storeChipTone_ : chipIdle || std::string(t.chip) == "IDLE" || std::string(t.chip) == "WAIT" || std::string(t.chip).empty() ? ChipTone::Neutral : ChipTone::Good;   // the engine's own chip words (teleprinter, beacon, meter, weather) stay English
     sig += std::string(t.chip);
+    if (p.simple) { fillSimple(p, t, state, sig); }   // the plugin's one page: its header and tabs, and what Settings and About show
     fillStrip(p, t, sig);   // lane E36: the status strip at the top of every page that belongs to one plugin
-    globe_->fill(p.plugin, p.kind, state, t.globe, sig);   // the 3D view a plugin page offers beside its own (docs 6.65)
+    globe_->fill(p.plugin, t.kind, state, t.globe, sig);   // the 3D view a plugin page offers beside its own (docs 6.65)
     return t;
 }
 
@@ -1704,6 +1767,8 @@ namespace {
 void keepPageModels(const PageTab& old, PageTab& t) {
     using foxsdr::slinthost::reuseModelFrom;
     t.presets = reuseModelFrom(old.presets, t.presets);
+    t.head.sections = reuseModelFrom(old.head.sections, t.head.sections);
+    t.runs_on = reuseModelFrom(old.runs_on, t.runs_on);
     t.fields = reuseModelFrom(old.fields, t.fields);
     t.lines = reuseModelFrom(old.lines, t.lines);
     t.lines_strip = reuseModelFrom(old.lines_strip, t.lines_strip);
@@ -1782,6 +1847,8 @@ void KitPublisher::publishDecodeBank(const FoxReceiverState& state) {
     std::string sig;
     const auto add = [&](int kind, const std::string& id, const std::string& name, const std::string& chip, ChipTone tone, LampState dot, bool showDot, bool open, bool enabled, const std::string& tip,
                          const std::string& note = std::string(), ChipTone noteTone = ChipTone::Neutral, const std::string& key = std::string(), const std::string& key2 = std::string()) {
+        // Simple keeps the cards that say something is wrong; "Your plugins" is the rest of the panel
+        if (simpleMenus_ && !(kind == 2 || (kind == 10 && (id == "urlrefused" || id == "enforce")))) { return; }
         DecodeRow r{};
         r.kind = kind; r.id = ss(id); r.name = ss(name); r.chip = ss(chip); r.tone = tone; r.dot = dot; r.show_dot = showDot; r.open = open; r.enabled = enabled; r.tooltip = ss(tip);
         r.note = ss(note); r.note_tone = noteTone; r.key_label = ss(key); r.key2_label = ss(key2);
@@ -1855,7 +1922,7 @@ void KitPublisher::publishDecodeBank(const FoxReceiverState& state) {
         const bool open = findPage("instrument:" + in.plugin + "|" + in.title) != nullptr;
         add(9, in.plugin + "|" + in.title, cascade::core::formatText(cascade::i18n::tr("%s (DEMO)"), in.title.c_str()), instrumentChip(&in, false), ChipTone::Warn, open ? LampState::Green : LampState::Off, true, open, true, kRowTip);
     }
-    if (sigs_.changed("decode-rows", sig)) { ui_.set_decode_rows(model(std::move(rows))); }
+    if (sigs_.changed("decode-rows", (simpleMenus_ ? "S" : "E") + sig)) { ui_.set_decode_rows(model(std::move(rows))); }
 
     // the "Turn on and off plugins" drawer's entries and notes
     std::vector<PluginEntry> entries;
@@ -1919,12 +1986,17 @@ void KitPublisher::publishDecodeBank(const FoxReceiverState& state) {
     if (decoders == 0) { decodeNote = cascade::i18n::tr("No fitted module carries a decoder of any kind, so there is nothing here to decode with. The Plugin store row above is where one is fitted from."); }
     else if (!running) { decodeNote = cascade::i18n::tr("Nothing is decoding: the receiver is stopped."); }
     else if (!anyRunning) { decodeNote = cascade::i18n::tr("No decoder is running."); }
+    if (simpleMenus_) {
+        decodeNote = decoders == 0 ? std::string() : !running ? std::string(cascade::i18n::tr("Nothing is decoding: the receiver is stopped.")) : !anyRunning ? std::string(cascade::i18n::tr("No plugin is running.")) : std::string();
+    }
     ui_.set_decode_note(ss(decodeNote));
     const bool outputOffered = !kit_.decoderLines().empty() || anyRunning || anyTextIdle;
     ui_.set_output_key_label(ss(!outputOffered ? "" : findPage("output") != nullptr ? cascade::i18n::tr("Hide decoder output") : cascade::i18n::tr("Show decoder output")));
     ui_.set_lines_text(ss(state.decoderLinesTotal > 0 ? cascade::core::formatText(state.decoderLinesTotal == 1 ? cascade::i18n::tr("%llu line decoded") : cascade::i18n::tr("%llu lines decoded"), static_cast<unsigned long long>(state.decoderLinesTotal)) : std::string()));
     ui_.set_tail_note(ss(kit_.decoderLines().size() >= 500 ? cascade::core::formatText(cascade::i18n::tr("The window holds the newest %d lines."), 500) : std::string()));
-    ui_.set_cost_note(ss(runningNow >= 2 ? cascade::core::formatText(cascade::i18n::tr("%d decoders are running at once. They share one machine, and several at a time is what makes the audio stutter."), static_cast<int>(runningNow)) : std::string()));
+    const char* costWords = simpleMenus_ ? cascade::i18n::tr("%d plugins are running at once. They share one machine, and several at a time is what makes the audio stutter.")
+                                         : cascade::i18n::tr("%d decoders are running at once. They share one machine, and several at a time is what makes the audio stutter.");
+    ui_.set_cost_note(ss(runningNow >= 2 ? cascade::core::formatText(costWords, static_cast<int>(runningNow)) : std::string()));
     ui_.set_stop_all_label(ss(runningNow >= 2 ? cascade::core::formatText(cascade::i18n::tr("STOP ALL %d RUNNING"), static_cast<int>(runningNow)) : std::string()));
     ui_.set_empty_entries_text(ss(railRows.empty() ? cascade::i18n::tr("No fitted module publishes a preset or is fed a signal.") : ""));
     // the Receiver control card
@@ -1943,6 +2015,7 @@ void KitPublisher::publishDecodeBank(const FoxReceiverState& state) {
     DetailsModel d = detailsModel(state, dsig, decodeOpen_["details"]);
     if (sigs_.changed("details", dsig)) { ui_.set_details(d); }
     if (catalogueUrl_ != k.catalogueUrl) { catalogueUrl_ = k.catalogueUrl; ui_.set_catalogue_url(ss(catalogueUrl_)); }
+    publishSimpleList(state, outputOffered);
 }
 
 namespace {
@@ -2087,6 +2160,7 @@ void KitPublisher::publish(const FoxReceiverState& state) {
         }
         if (!last.empty()) { showPage(last); }
     }
+    if (simpleMenus_) { syncOpenSet(); }   // a plugin page's windows follow the plugin's row (loaded, removed, an instrument's title arriving)
     publishDecodeBank(state);
     publishRunning();
     globe_->tick(state);
@@ -2123,6 +2197,7 @@ bool catalogueAddressAcceptable(const std::string& t) {
 }  // namespace
 
 void KitPublisher::wire() {
+    wireMenus();
     globe_->wire(ui_, [this](int i) { return i >= 0 && i < static_cast<int>(pages_.size()) ? pages_[static_cast<std::size_t>(i)].plugin : std::string(); });
     // ---- the DECODE bank ----
     ui_.global<::KitEvents>().on_decode_row_clicked([this](int i) {
@@ -2316,7 +2391,7 @@ void KitPublisher::wire() {
     ui_.on_add_window_clicked([this] { outputFilter_.clear(); openPage("output", 1, "", "", cascade::i18n::tr("Decoder output")); showPage("output"); });   // lane E35: "+ Window" shows every plugin's lines
     ui_.global<::KitEvents>().on_page_chrome_close([this](int i) { if (i >= 0 && i < static_cast<int>(pages_.size())) { closePage(pages_[static_cast<std::size_t>(i)].id); } });
     ui_.global<::KitEvents>().on_page_chrome_rollup([this](int i) { if (i >= 0 && i < static_cast<int>(pages_.size())) { pages_[static_cast<std::size_t>(i)].rolled = !pages_[static_cast<std::size_t>(i)].rolled; } });
-    ui_.global<::KitEvents>().on_page_chrome_dock([this](int i) { if (i >= 0 && i < static_cast<int>(pages_.size())) { pages_[static_cast<std::size_t>(i)].torn = false; ui_.set_view_index(3 + i); } });
+    ui_.global<::KitEvents>().on_page_chrome_dock([this](int i) { if (dockSimple(i)) { return; } if (i >= 0 && i < static_cast<int>(pages_.size())) { pages_[static_cast<std::size_t>(i)].torn = false; ui_.set_view_index(3 + i); } });
 
     // MAP FOCUS: the torn-off window is moved and resized by the press and the pointer (look_logic EdgeDrag / tornMoveAt), not by adding each report to the place and size it has now
     ui_.global<::KitEvents>().on_page_chrome_move_began([this](int i) {
@@ -2397,9 +2472,10 @@ void KitPublisher::wire() {
     });
     ui_.global<::KitEvents>().on_page_log_clear([this](int) { kit_.clearDecoderLines(); });
     // SCREEN LANE C, W16c: every line the window holds, as text (the plugin's name is not part of the decoded text), one per line, to the clipboard the host's sink writes
-    ui_.global<::KitEvents>().on_page_log_copy([this](int) {
+    ui_.global<::KitEvents>().on_page_log_copy([this](int i) {
         std::string all;
-        for (const DecoderLine& l : kit_.decoderLines()) { all += l.text; all += '\n'; }
+        const std::string only = i >= 0 && i < static_cast<int>(pages_.size()) && pages_[static_cast<std::size_t>(i)].simple ? pages_[static_cast<std::size_t>(i)].plugin : std::string();   // a Simple page's Output tab is one plugin's
+        for (const DecoderLine& l : kit_.decoderLines()) { if (!only.empty() && l.plugin != only) { continue; } all += l.text; all += '\n'; }
         ++copies_;
         lastCopy_ = all;
         if (clipboardSink_) { clipboardSink_(all); }

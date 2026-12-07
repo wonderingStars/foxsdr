@@ -1,0 +1,35 @@
+#! frames=900 size=1600x1200 bank=1 plugins=land-text@1.0.0,land-map@1.0.0 pluginsdir=land config=tour-profile-no-update-check.json restart=plugin-menus-switch-again.txt
+# plugin-menus-switch (0.99.119): an existing profile starts in Expert; the switch at the top of the DECODE panel goes to Simple and back at once, and a running plugin keeps
+# running through both changes. In Simple a plugin has ONE page (front reads "name[section]"); in Expert its output is the Decoder output narrowed to it. The choice is saved:
+# the second start (restart=) comes up in the mode the first run left.
+120 state kit.plugins == 2
+state kit.menus == "expert"
+state kit.list == ""
+state pages == "pages:"
+expect "Plugin menus: Expert" checked equals "true"
+expect "Turn on and off plugins" enabled equals "true"
++1 click "Plugin menus: Simple"
++10 state kit.menus == "simple"
+expect "Plugin menus: Simple" checked equals "true"
+state kit.list contains "Land Text=Stopped/Start"
+state decodersRunning == 0
++1 click "Start Land Text"
++90 state decodersRunning >= 1
+state kit.list contains "Land Text=Running/Stop"
+state front == "Land Text[Output]"
+state pages == "pages: Land Text[Output]"
++1 click "Plugin menus: Expert"
++15 state kit.menus == "expert"
+state decodersRunning >= 1
+state front == "Decoder output"
+state outputfilter == "Land Text"
+state kit.list == ""
++1 click "Plugin menus: Simple"
++15 state front == "Land Text[Output]"
+state decodersRunning >= 1
+state pages == "pages: Land Text[Output]"
++1 click "Stop Land Text"#1
++45 state decodersRunning == 0
+state kit.list contains "Land Text=Stopped/Start"
+state front == "Land Text[Output]"
++1 shot "plugin-menus-switch.png"

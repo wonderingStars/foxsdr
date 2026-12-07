@@ -21844,6 +21844,7 @@ cascade::core::AppConfig AppWindow::applyWindowHalf(const cascade::core::AppConf
     setSpectrumAverageMs(static_cast<double>(cfg.spectrumAverageMs));
     view3d_ = cfg.view3d;   // the Slint window's 3D views' remembered view and camera (docs 6.64): this window does not use it, and keeps it for the file
     screenLook_ = cfg.screenLook;   // ...and its spectrum and waterfall choices, the same way
+    pluginMenus_ = cfg.pluginMenus;   // ...and which plugin menus it shows
     sourceAdvisoryFolded_ = cfg.sourceAdvisoryFolded;   // ...and the folded Source advisory's signature (E39), kept for the file
     restoreDisplayRange(cfg);
     radioSetupDontShow_ = cfg.radioSetupDontShow;   // the RADIO SETUP page's "Don't show this again" tick (stub campaign B8)
@@ -22083,6 +22084,7 @@ void AppWindow::buildInterfaceHalf(cascade::core::AppConfig& cfg, bool bookkeepi
     cfg.spectrumAverageMs = static_cast<int>(std::lround(spectrumAverageMs_));
     cfg.view3d = view3d_;
     cfg.screenLook = screenLook_;
+    cfg.pluginMenus = pluginMenus_;
     cfg.sourceAdvisoryFolded = sourceAdvisoryFolded_;
     cfg.dbMin = displayRange_.manualPair().floorDb;
     cfg.dbMax = displayRange_.manualPair().ceilingDb;

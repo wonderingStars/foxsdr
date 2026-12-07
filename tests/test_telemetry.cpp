@@ -195,6 +195,8 @@ void testPayloadContainsOnlyTheAgreedFields() {
     r.session.sdrModel = sanitiseDevice("driver=uhd, product=B200, serial=EDR04ZDB2");
     // Only after a run that did not close properly (0.99.119); set here so the inventory below holds it.
     r.exitPhase = "shutdown-plugins";
+    r.window = "new";            // a conditional field is still a field the inventory must name
+    r.pluginMenus = "simple";
 
     const nlohmann::json j = nlohmann::json::parse(r.toJson());
 
@@ -204,7 +206,7 @@ void testPayloadContainsOnlyTheAgreedFields() {
     const std::set<std::string> allowed = {
         "id", "v", "os", "arch", "launches", "crashes", "exits_died", "exits_killed", "exits_ended",
         "exits_unknown", "stalls", "health", "ch", "uch", "first", "fv", "sessionSec", "sdr", "radios_max",
-        "modes", "panels", "plugins", "exit_phase"};
+        "modes", "panels", "plugins", "exit_phase", "window", "plugin_menus"};
     std::set<std::string> actual;
     for (auto it = j.begin(); it != j.end(); ++it) { actual.insert(it.key()); }
     CHECK(actual == allowed);
@@ -292,6 +294,8 @@ const std::map<std::string, std::string>& usageFieldLabels() {
         {"radios_max", "Most radios running at once"},
         {"modes", "Demodulators used"},
         {"panels", "Panels opened"},
+        {"window", "Which window"},
+        {"plugin_menus", "Plugin menus"},
         {"plugins", "Installed plugins"},
     };
     return kLabels;
@@ -328,6 +332,10 @@ void testPrivacyDocumentsEveryUsagePayloadField() {
     r.installId = newInstallId();
     r.appVersion = "0.48.0";
     r.exitPhase = "shutdown-plugins";   // a conditional field is still a field the document must name
+    // The conditional fields are SET here, so that a row missing from PRIVACY.md is seen: `window` went undocumented from
+    // 0.99.109 because this report never carried it.
+    r.window = "new";
+    r.pluginMenus = "simple";
     const nlohmann::json j = nlohmann::json::parse(r.toJson());
 
     std::set<std::string> payloadKeys;

@@ -1701,3 +1701,38 @@ test('exit_phase is one of the listed words or it is nothing: the record is take
   assert.equal(beat.usage.length, 0);
   assert.deepEqual(beat.beats[0].blobs, ['0.99.119']);
 });
+
+// ---- 0.99.119: which plugin menus the new window is using ---------------------------------------------------------------------------------------
+
+test('plugin_menus: `simple` and `expert` are stored in blob18 and move no other column', async () => {
+  const base = (await post({ ...newRecord(), v: '0.99.119', stalls: 0, window: 'new', exit_phase: 'running' })).usage[0];
+  assert.equal(base.blobs.length, 17);
+  for (const word of ['simple', 'expert']) {
+    const r = await post({ ...newRecord(), v: '0.99.119', stalls: 0, window: 'new', exit_phase: 'running', plugin_menus: word });
+    assert.equal(r.status, 204);
+    const p = r.usage[0];
+    assert.equal(p.blobs.length, 18, word);
+    assert.equal(p.blobs[17], word);
+    assert.deepEqual(p.blobs.slice(0, 17), base.blobs);
+    assert.deepEqual(p.doubles, base.doubles);
+    assert.deepEqual(p.indexes, base.indexes);
+  }
+});
+
+test('plugin_menus without a window word or an exit phase holds blob16 and blob17 empty, so blob18 stays blob18', async () => {
+  const p = (await post({ ...newRecord(), v: '0.99.119', stalls: 0, plugin_menus: 'simple' })).usage[0];
+  assert.deepEqual(p.blobs.slice(15), ['', '', 'simple']);
+});
+
+test('plugin_menus is one of the two words or it is nothing: the record is taken and keeps its columns', async () => {
+  const base = (await post({ ...newRecord(), v: '0.99.119', stalls: 0, window: 'new' })).usage[0];
+  assert.equal(base.blobs.length, 16);
+  for (const bad of ['', 'Simple', 'simple ', 'beginner', 'some/path', 'x'.repeat(3000), null, 5, true, ['simple'], { a: 'simple' }]) {
+    const r = await post({ ...newRecord(), v: '0.99.119', stalls: 0, window: 'new', plugin_menus: bad });
+    assert.equal(r.status, 204);
+    assert.deepEqual(r.usage[0].blobs, base.blobs, JSON.stringify(bad)?.slice(0, 40));
+  }
+  const beat = await post({ id: ID, v: '0.99.119', beat: 1, plugin_menus: 'simple' });
+  assert.equal(beat.usage.length, 0);
+  assert.deepEqual(beat.beats[0].blobs, ['0.99.119']);
+});

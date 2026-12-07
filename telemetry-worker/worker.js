@@ -76,6 +76,11 @@ function exitPhaseWord(v) {
   return typeof v === 'string' && EXIT_PHASE_WORDS.has(v) ? v : '';
 }
 
+// THE PLUGIN MENUS (0.99.119): which plugin menus the new window is using, `simple` or `expert` and nothing else; anything else is "not reported" ('').
+function pluginMenusWord(v) {
+  return v === 'simple' || v === 'expert' ? v : '';
+}
+
 function num(v, max) {
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), max) : 0;
@@ -372,10 +377,13 @@ function usageDataPoint(body, id) {
       // blob16 (site lane 2's view (f), contract section 3.11): which window the session used, `new` or `legacy`. Pushed ONLY
       // when the client said one, so a record without it keeps its 15 blobs and an older reader sees no change; a reader asks
       // for blob16 = 'new' or 'legacy' and treats every other row as "did not say", never as Legacy.
-      ...(windowWord(body.window) || exitPhaseWord(body.exit_phase) ? [windowWord(body.window)] : []),
+      ...(windowWord(body.window) || exitPhaseWord(body.exit_phase) || pluginMenusWord(body.plugin_menus) ? [windowWord(body.window)] : []),
       // blob17 (0.99.119): the phase the PREVIOUS session had reached when it ended without finishing, from the closed list. Pushed only when the
       // client said one; blob16 is then written too ('' for "no window word"), so that this stays blob17.
-      ...(exitPhaseWord(body.exit_phase) ? [exitPhaseWord(body.exit_phase)] : []),
+      ...(exitPhaseWord(body.exit_phase) || pluginMenusWord(body.plugin_menus) ? [exitPhaseWord(body.exit_phase)] : []),
+      // blob18 (0.99.119): the plugin menus in use. Pushed only when the client said one; blob16 and blob17 are then written too ('' for
+      // "did not say"), so that this stays blob18. A reader asks for blob18 = 'simple' or 'expert' and treats every other row as "did not say".
+      ...(pluginMenusWord(body.plugin_menus) ? [pluginMenusWord(body.plugin_menus)] : []),
     ],
     doubles: [
       num(body.launches, 1e6),    // double1  launches since install

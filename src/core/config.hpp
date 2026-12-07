@@ -807,6 +807,11 @@ struct AppConfig {
     // window's five modes.)
     std::string screenLook;
 
+    // THE PLUGIN MENUS (0.99.119, core/plugin_menus.hpp): which the person chose in the new window - "" never chosen, "simple", "expert". A new profile gets its default
+    // written by the first restore (engine_service.cpp); a profile from before keeps "" and follows kPluginMenusForExistingProfile. The ImGui window has no such choice: it
+    // keeps what it finds.
+    std::string pluginMenus;
+
     // HOW a trail is drawn, not whether: 0 = line, 1 = ribbon. An integer with
     // named values rather than a bool, because a third style costs one entry
     // here instead of a second flag that can contradict the first - two bools

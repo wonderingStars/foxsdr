@@ -77,7 +77,7 @@ component Scroller inherits Rectangle {
 
 // The search box of the top bar: a 24 px input with the search icon, a placeholder, the field's ground and strong border. `edited` fires on
 // every change the user makes.
-component SearchBox inherits Rectangle {
+export component SearchBox inherits Rectangle {
     in-out property <string> text;
     in property <string> placeholder;
     in property <bool> enabled: true;
@@ -733,6 +733,12 @@ export component ModulePage inherits Rectangle {
     in property <string> keep-tooltip: @tr("Ticked, this module runs all the time, as every module used to. Unticked, it runs only while something is using it - its window or map, the radar scope or a patch - and goes quiet 30 seconds after.");
     in property <string> file-text: @tr("FILE");
     in property <string> abi-key-text: @tr("PLUGIN ABI");
+    // SIMPLE PLUGIN MENUS (0.99.119): this page is the About section of a plugin's one page - the page's own head carries the name and Start / Stop, so the two header
+    // lines are left out, and Remove (the Fitted modules row's key) is here.
+    in property <bool> headless;
+    in property <string> remove-text;                 // "Remove" / "Confirm remove", "" none
+    in property <string> remove-tooltip;
+    callback remove-clicked();
     callback back-clicked();
     callback run-clicked();
     callback open-clicked();
@@ -770,7 +776,7 @@ export component ModulePage inherits Rectangle {
             spacing: 8px;
 
             // the back key at the left; the state lamp and the run key at the right
-            HorizontalLayout {
+            if !root.headless : HorizontalLayout {
                 spacing: 8px;
                 Key {
                     small: true;
@@ -799,7 +805,7 @@ export component ModulePage inherits Rectangle {
                 }
             }
             // the name and the maker line, on one line, the name first
-            Rectangle {
+            if !root.headless : Rectangle {
                 height: 18px;
                 name-t := Text {
                     x: 0px;
@@ -903,6 +909,17 @@ export component ModulePage inherits Rectangle {
             if root.file-path != "" : FactRow { key: root.file-text; value: root.file-path; }
             if root.abi-text != "" : FactRow { key: root.abi-key-text; value: root.abi-text; ink: Theme.fg; }
             if root.fitted-text != "" : Lines { text: root.fitted-text; ink: Theme.muted; }
+            if root.remove-text != "" : HorizontalLayout {
+                alignment: start;
+                Key {
+                    small: true;
+                    danger: true;
+                    label: root.remove-text;
+                    enabled: root.enabled;
+                    tooltip: root.remove-tooltip;
+                    clicked => { root.remove-clicked(); }
+                }
+            }
             if root.body.shown : PluginBody {
                 body: root.body;
                 picked(i) => { root.body-picked(root.body.key, i); }

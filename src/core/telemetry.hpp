@@ -127,6 +127,9 @@ struct TelemetryReport {
     // WHICH WINDOW THE SESSION USED (wave 8, contract 3.11): "new" (the Slint window) or "legacy" (the old window), sent as `window`; any other value
     // is not sent (toJson leaves the member out), so the field cannot carry text. Site lane 2's switch-over view reads it.
     std::string window;
+    // THE PLUGIN MENUS IN USE (0.99.119, core/plugin_menus.hpp): "simple" or "expert", sent as `plugin_menus` for the new window only. Any other value, and any
+    // other window, leaves the member out, so the field cannot carry text. It answers one question: how many installs use each.
+    std::string pluginMenus;
     // A RUN THAT IS NOT A PERSON (wave 8, L11b): when set, the record carries `synthetic: 1` so a Worker that knows the marker drops it and the
     // owner's own test and CI installs stop inflating every user figure. Set from syntheticRun() below; never set for a real user.
     bool synthetic = false;
