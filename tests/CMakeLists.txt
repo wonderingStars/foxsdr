@@ -920,7 +920,7 @@ foreach(src ${CASCADE_TESTS})
         # some forty engines built one after another, with real network waits: about a minute alone, past 120 s beside other builds (2026-11-30)
         set_tests_properties(${name} PROPERTIES TIMEOUT 300)
     endif()
-    if(name STREQUAL "test_engine_api_notices" OR name STREQUAL "test_engine_api_store_latest")
+    if(name STREQUAL "test_engine_api_notices" OR name STREQUAL "test_engine_api_store_latest" OR name STREQUAL "test_engine_api_store_rescans")
         set_tests_properties(${name} PROPERTIES TIMEOUT 300)   # a dozen engines, real modules, store runs
     endif()
     # Every MCP tool with every argument shape, in every transmit state, at the server's own rate of calls (lane E20, mcp_tx_sweep.hpp): paced, so long.
@@ -1254,6 +1254,16 @@ endif()
 if(TARGET test_engine_api_store_latest)
     add_dependencies(test_engine_api_store_latest notices_fixture_v1 notices_fixture_v11 notices_fixture_v2 notices_fixture_two notices_fixture_two_v11)
     target_compile_definitions(test_engine_api_store_latest PRIVATE
+        FIXTURE_NOTICES_V1="$<TARGET_FILE:notices_fixture_v1>"
+        FIXTURE_NOTICES_V11="$<TARGET_FILE:notices_fixture_v11>"
+        FIXTURE_NOTICES_V2="$<TARGET_FILE:notices_fixture_v2>"
+        FIXTURE_NOTICES_TWO="$<TARGET_FILE:notices_fixture_two>"
+        FIXTURE_NOTICES_TWO_V11="$<TARGET_FILE:notices_fixture_two_v11>")
+endif()
+# ONE RESCAN PER STORE RUN (0.99.118, fix lane A1): the same fixture modules as the newest-version test.
+if(TARGET test_engine_api_store_rescans)
+    add_dependencies(test_engine_api_store_rescans notices_fixture_v1 notices_fixture_v11 notices_fixture_v2 notices_fixture_two notices_fixture_two_v11)
+    target_compile_definitions(test_engine_api_store_rescans PRIVATE
         FIXTURE_NOTICES_V1="$<TARGET_FILE:notices_fixture_v1>"
         FIXTURE_NOTICES_V11="$<TARGET_FILE:notices_fixture_v11>"
         FIXTURE_NOTICES_V2="$<TARGET_FILE:notices_fixture_v2>"

@@ -225,6 +225,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -688,6 +689,22 @@ public:
                              const std::vector<InstalledPlugin>& plugins,
                              const std::vector<CachedPolicy>& policies, std::string& error);
 
+    // WHAT A RESCAN REMEMBERS OF THE LAST ONE (0.99.118): the sha256 of each recorded plugin file, with the size and last-write time it had when it was
+    // hashed. A scan that finds the same path, size and time does not read the file again - a rescan of N plugins used to read all N, every time, which
+    // on a PC with a scanner watching the folder was seconds to tens of seconds of the control thread (field logs: inventory 1.2 to 17.6 s). A file whose
+    // size or time differs IS hashed again. The key is the size and time, so bytes changed with both put back are not noticed: this check exists to
+    // report a file that is not the one that was installed by accident, not to stop someone who can set a file's time. `hashed` counts the files
+    // actually read (the tests', and the field log's, evidence that the memory is used).
+    struct InventoryHashEntry {
+        std::uint64_t bytes = 0;
+        std::int64_t when = 0;
+        std::string sha;
+    };
+    struct InventoryHashCache {
+        std::map<std::string, InventoryHashEntry> entries;
+        std::size_t hashed = 0;
+    };
+
     // Reads the manifest AND the directory, and reconciles them. Returns false
     // with `error` set only when the manifest existed and could not be used;
     // `out` is filled in either case, because a missing or corrupt manifest is
@@ -698,7 +715,7 @@ public:
     //     installed (re-hashed, not assumed)     -> digestMismatch + note
     //   - a plugin file no record claims         -> unmanaged + note
     static bool loadInventory(const std::string& pluginsDir, PluginInventory& out,
-                              std::string& error);
+                              std::string& error, InventoryHashCache* cache = nullptr);
 
     // THE SENTENCE A USER IS SHOWN for module file `file` when loadInventory
     // found its bytes are not the ones sha256-verified at install

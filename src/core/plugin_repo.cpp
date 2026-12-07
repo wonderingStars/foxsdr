@@ -2100,7 +2100,7 @@ bool PluginRepo::saveManifest(const std::string& pluginsDir,
 }
 
 bool PluginRepo::loadInventory(const std::string& pluginsDir, PluginInventory& out,
-                               std::string& error) {
+                               std::string& error, InventoryHashCache* cache) {
     out = PluginInventory{};
     error.clear();
 
@@ -2177,7 +2177,42 @@ bool PluginRepo::loadInventory(const std::string& pluginsDir, PluginInventory& o
         std::string actual;
         std::string hashError;
         const fs::path full = fs::path(pluginsDir) / r.file;
-        if (!sha256File(full.string(), actual, hashError)) {
+        // THE LAST ANSWER, if the file is the one it was given for (same path, size and time - see InventoryHashCache). The size and time are read
+        // BEFORE the file, so a file that changes while it is read is hashed again next time.
+        bool known = false;
+        std::uint64_t statBytes = 0;
+        std::int64_t statWhen = 0;
+        bool statOk = false;
+        if (cache != nullptr) {
+            std::error_code sec;
+            const std::uintmax_t b = fs::file_size(full, sec);
+            if (!sec) {
+                const fs::file_time_type t = fs::last_write_time(full, sec);
+                if (!sec) {
+                    statOk = true;
+                    statBytes = static_cast<std::uint64_t>(b);
+                    statWhen = static_cast<std::int64_t>(t.time_since_epoch().count());
+                    const auto at = cache->entries.find(full.string());
+                    if (at != cache->entries.end() && at->second.bytes == statBytes && at->second.when == statWhen) {
+                        actual = at->second.sha;
+                        known = true;
+                    }
+                }
+            }
+        }
+        bool hashedOk = true;
+        if (!known) {
+            if (cache != nullptr) { ++cache->hashed; }
+            hashedOk = sha256File(full.string(), actual, hashError);
+            if (cache != nullptr) {
+                if (hashedOk && statOk) {
+                    cache->entries[full.string()] = InventoryHashEntry{statBytes, statWhen, actual};
+                } else {
+                    cache->entries.erase(full.string());
+                }
+            }
+        }
+        if (!hashedOk) {
             out.notes.push_back("cannot verify \"" + r.file + "\": " + hashError);
         } else if (!sha256Matches(r.sha256, actual)) {
             r.digestMismatch = true;
