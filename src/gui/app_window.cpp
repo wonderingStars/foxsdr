@@ -6507,7 +6507,10 @@ void AppWindow::firstSoundTick() {
         io.readList = [this](std::uint32_t list, std::uint32_t index, FoxListItem* out) { return engineApi_->read_list(uiSession_, list, index, out); };
         io.fact = [this](const std::string& key, std::string& out) { return readFactText(key.c_str(), out); };
         io.submit = [this](const FoxCommand& c) { uiSubmit(c); };
-        io.spectrum = [this](std::uint64_t since, FoxSpectrumInfo& info, float* bins, std::uint32_t cap) { return engineApi_->read_spectrum(uiSession_, since, &info, bins, cap); };
+        // THE FRAME THIS WINDOW ALREADY TOOK (readSpectrum, the one reader of the spectrum), which this look has just refreshed: not a second read of the table.
+        io.spectrum = [this](std::uint64_t since, FoxSpectrumInfo& info, float* bins, std::uint32_t cap) {
+            return cascade::core::firstsound::keptFrameSpectrum(lastFrame_.dbBins, lastFrame_.seq, lastFrameCentreHz_, lastFrameSpanHz_, since, info, bins, cap);
+        };
         firstSound_ = cascade::core::firstsound::startFirstSound(firstSoundStart_, configPath_, std::move(io));
     }
     if (firstSound_) {
@@ -17516,6 +17519,8 @@ void AppWindow::readSpectrum() {
     if (r != FOXAPI_OK) { return; }
     if (bins.size() != info.copied) { bins.resize(info.copied); }
     lastFrame_.seq = info.seq;
+    lastFrameCentreHz_ = info.centreHz;
+    lastFrameSpanHz_ = info.spanHz;
     if (waterfall_ != nullptr) {
         waterfall_->addLine(bins.data(), static_cast<int>(bins.size()), static_cast<float>(uiState_.dbMin),
                             static_cast<float>(uiState_.dbMax));

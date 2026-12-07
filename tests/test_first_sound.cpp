@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "core/first_sound.hpp"
+#include "core/first_sound_host.hpp"
 #include "test_check.hpp"
 
 namespace fsn = cascade::core::firstsound;
@@ -447,6 +448,25 @@ void testWhereItRuns() {
     CHECK(!fsn::runsHere(s));
 }
 
+// A WINDOW THAT HAS ALREADY READ THE FRAME serves it from its own copy: only a newer frame, whole when it fits, and the maximum of each group when it does not.
+void testAKeptFrameIsServed() {
+    const std::vector<float> kept = {-90.0f, -91.0f, -92.0f, -20.0f, -93.0f, -94.0f, -95.0f, -30.0f};
+    std::vector<float> out(8, 7.0f);
+    FoxSpectrumInfo info{};
+    info.structSize = sizeof(info);
+    CHECK(fsn::keptFrameSpectrum(kept, 0, 98e6, 2e6, 0, info, out.data(), 8) == FOXAPI_NO_CHANGE);   // no frame kept yet
+    CHECK(fsn::keptFrameSpectrum(kept, 5, 98e6, 2e6, 5, info, out.data(), 8) == FOXAPI_NO_CHANGE);   // already had it
+    CHECK(fsn::keptFrameSpectrum({}, 5, 98e6, 2e6, 0, info, out.data(), 8) == FOXAPI_NO_CHANGE);
+    CHECK(out[0] == 7.0f && info.seq == 0);                                                          // and nothing was written
+    CHECK(fsn::keptFrameSpectrum(kept, 5, 98e6, 2e6, 4, info, out.data(), 8) == FOXAPI_OK);
+    CHECK(out == kept);
+    CHECK(info.seq == 5 && info.copied == 8 && info.binCount == 8 && info.centreHz == 98e6 && info.spanHz == 2e6);
+    std::vector<float> four(4, 0.0f);
+    CHECK(fsn::keptFrameSpectrum(kept, 6, 98e6, 2e6, 5, info, four.data(), 4) == FOXAPI_OK);
+    CHECK((four == std::vector<float>{-90.0f, -20.0f, -93.0f, -30.0f}));   // each narrow carrier survives
+    CHECK(info.copied == 4 && info.binCount == 8);
+}
+
 // BOTH WINDOWS START IT BY THAT ONE DECISION and through the one adapter. The windows are not run on a person's new profile here: they would open whatever radio is plugged in
 // (tests/test_first_sound_app.cpp runs the old window on a fixture radio; src/slint/tests/test_slint_first_sound.cpp runs the adapter on one).
 void testBothWindowsUseTheOne(const std::string& root) {
@@ -486,6 +506,7 @@ int main(int argc, char** argv) {
     testAChoiceOfSourceEndsIt();
     testWhereItRuns();
     testAStoppedReceiverIsStartedAndSlowStepsStayInBudget();
+    testAKeptFrameIsServed();
     CHECK(argc > 1);
     if (argc > 1) { testBothWindowsUseTheOne(argv[1]); }
     return testSummary("test_first_sound");
