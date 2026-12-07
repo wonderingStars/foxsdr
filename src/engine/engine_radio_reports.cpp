@@ -36,6 +36,25 @@ bool physicalKind(const std::string& kind) { return !kind.empty() && kind != "si
 
 long long rateSps(double hz) { return hz > 0.0 ? static_cast<long long>(std::llround(hz)) : -1; }
 
+// THE "OK" OF AN OPEN, one shape for every way a radio is opened (a receiver's open and a Patch radio node's).
+void sendOpenOk(const rr::RadioIdentity& rid, rr::Trigger trigger, double requestRateHz, long long openMs, double centreHz,
+                const cascade::source::IqSource* dev) {
+    rr::Event ev;
+    ev.kind = "radio_open";
+    ev.radio = rid;
+    ev.word = "ok";
+    ev.set("phase", "ok").set("trigger", rr::triggerWord(trigger));
+    if (openMs >= 0) { ev.set("openMs", openMs); }
+    if (requestRateHz > 0.0) { ev.set("sampleRateSps", rateSps(requestRateHz)); }
+    if (centreHz > 0.0) { ev.set("band", rr::bandName(centreHz)); }
+    // the firmware the radio itself reported at open (the Airspy HF+ is the one driver that hands it over; nothing is probed for the others)
+    if (const auto* hf = dynamic_cast<const cascade::source::AirspyHfSource*>(dev)) {
+        const std::string fw = rr::versionText(hf->firmwareVersion());
+        if (!fw.empty()) { ev.set("firmware", fw); }
+    }
+    rr::global().event(ev);
+}
+
 }  // namespace
 
 rr::Identity Engine::radioReportIdentity() const {
@@ -188,21 +207,16 @@ void Engine::journalOpenOk(const std::string& kind, const std::string& args, rr:
     j.readAtOpen = rx().pipeline_.sourceSamplesRead();
     radioOpenedThisSession_ = true;
     rr::registerSource(rx().device_, rid);   // the drivers' own events (a refused setting, a radio that went away) find their radio through this
-    rr::Event ev;
-    ev.kind = "radio_open";
-    ev.radio = rid;
-    ev.word = "ok";
-    ev.set("phase", "ok").set("trigger", rr::triggerWord(trigger));
-    if (openMs >= 0) { ev.set("openMs", openMs); }
-    if (requestRateHz > 0.0) { ev.set("sampleRateSps", rateSps(requestRateHz)); }
-    const double centre = rx().pipeline_.activeSource().centerFrequencyHz();
-    if (centre > 0.0) { ev.set("band", rr::bandName(centre)); }
-    // the firmware the radio itself reported at open (the Airspy HF+ is the one driver that hands it over; nothing is probed for the others)
-    if (const auto* hf = dynamic_cast<const cascade::source::AirspyHfSource*>(rx().device_)) {
-        const std::string fw = rr::versionText(hf->firmwareVersion());
-        if (!fw.empty()) { ev.set("firmware", fw); }
-    }
-    rr::global().event(ev);
+    sendOpenOk(rid, trigger, requestRateHz, openMs, rx().pipeline_.activeSource().centerFrequencyHz(), rx().device_);
+}
+
+void Engine::journalPatchOpenOk(const std::string& kind, const std::string& args, double requestRateHz, long long openMs, double airCentreHz,
+                                const cascade::source::IqSource* dev) {
+    if (!physicalKind(kind)) { return; }
+    if (!rr::global().acceptsFailures()) { return; }
+    radioOpenedThisSession_ = true;   // a session that opened its radio on the Patch page did open one: no "session ended with no radio opened"
+    const rr::RadioIdentity rid = kind == "soundcard" ? rr::soundCardIdentity() : rr::identify(kind, args, kind == "soapy" ? std::string() : nativeLabelFor(kind, args));
+    sendOpenOk(rid, rr::Trigger::PatchRadio, requestRateHz, openMs, airCentreHz, dev);
 }
 
 // AN OPEN THAT SUCCEEDED AND WAS DROPPED because the user had moved on to something else (asyncOpenStillWanted): not a fault of the radio, so no failure
@@ -300,10 +314,13 @@ void Engine::journalStreamMinute(std::uint64_t samplesRead, std::uint64_t sample
     RadioRun& run = (*radioRun_)[scopedSlot()];
     const double ranSec = run.runningSec;
     run.runningSec = 0.0;
+    const double rateNow = rx().pipeline_.activeSource().sampleRateHz();
+    run.noteRate(rateNow);   // (a change made since the last pass is seen here)
     // A RADIO THE PASS FOUND ALREADY OPEN (the switch was turned ON while it streamed) HAS NO FIRST WINDOW (0.99.115, brief 83, review 4 D2): the DSP minute that is closing began before this radio was
     // known, so its drop count, its absent count and its ring high water include what happened while Usage reporting was OFF. It is not summed or sent; the next whole minute is the first one counted.
     if (j.adopted && beganS < j.openedAtS) {
         j.lastMinuteS = now;
+        run.newWindow(rateNow);
         return;
     }
     // THE PREVIOUS SOURCE'S SAMPLES ARE NOT THIS RADIO'S (final look of 7421b4c6, F6b): the read mark is the receiver's and the pipeline's counter runs
@@ -320,6 +337,7 @@ void Engine::journalStreamMinute(std::uint64_t samplesRead, std::uint64_t sample
     const double wall = std::max(1.0, now - origin);
     if (samplesRead == 0 && ranSec < 0.5 * wall) {
         j.lastMinuteS = now;
+        if (j.accSec == 0.0) { run.newWindow(rateNow); }   // a rate changed while the receiver was stopped, with nothing summed, belongs to no window
         return;
     }
     // THE MINUTE'S LENGTH IS THE TIME THE PIPELINE RAN IN IT (F6a), where the pass saw it run: a minute the receiver ran 20 s of is not 60 s of
@@ -333,6 +351,19 @@ void Engine::journalStreamMinute(std::uint64_t samplesRead, std::uint64_t sample
     j.accHigh = std::max(j.accHigh, ringHighWaterSamples);
     const int window = rr::global().streamWindowSec(j.rid.key);
     if (j.accSec + 1.0 < static_cast<double>(window)) { return; }
+    auto startAgain = [&j, &run, rateNow] {
+        j.accRead = 0;
+        j.accDropped = 0;
+        j.accAbsent = 0;
+        j.accSec = 0.0;
+        j.accHigh = 0;
+        run.newWindow(rateNow);
+    };
+    // THE RATE CHANGED INSIDE THIS WINDOW: its samples were taken at two rates, so it is not judged and not said.
+    if (run.rateChanged) {
+        startAgain();
+        return;
+    }
     const long long seconds = std::clamp<long long>(static_cast<long long>(std::llround(j.accSec)), 1, 3600);
     rr::Event ev;
     ev.kind = "radio_stream";
@@ -343,17 +374,12 @@ void Engine::journalStreamMinute(std::uint64_t samplesRead, std::uint64_t sample
     // THE APPLICATION'S OWN PAUSE, under its own name: samples the ring could not hold while the DSP thread was deliberately absent (bounded to
     // 2 s an absence), never folded into `drops` and never left out.
     if (j.accAbsent > 0) { ev.set("absentDrops", static_cast<long long>(std::min<std::uint64_t>(j.accAbsent, 1000000000ull))); }
-    const double expected = rx().pipeline_.activeSource().sampleRateHz();
-    if (expected > 0.0) { ev.set("expectedSps", rateSps(expected)); }
+    if (run.windowRateHz > 0.0) { ev.set("expectedSps", rateSps(run.windowRateHz)); }   // the rate in force while the window ran
     const std::size_t cap = rx().pipeline_.ringCapacity();
     if (cap > 0) { ev.set("ringHighPct", static_cast<long long>(std::min<std::size_t>(100, j.accHigh * 100 / cap))); }
     ev.set("openSec", static_cast<long long>(std::clamp<double>(now - j.openedAtS, 0.0, 2592000.0)));
     rr::global().event(ev);
-    j.accRead = 0;
-    j.accDropped = 0;
-    j.accAbsent = 0;
-    j.accSec = 0.0;
-    j.accHigh = 0;
+    startAgain();
 }
 
 // ---------------------------------------------------------------------------
@@ -521,6 +547,8 @@ void Engine::radioReportsPass() {
                 const double sincePass = run.lastPassS > 0.0 ? std::min(now - run.lastPassS, 5.0) : 0.0;
                 run.lastPassS = now;
                 if (rx().pipeline_.running()) { run.runningSec += std::max(0.0, sincePass); }
+                // a rate changed and changed back inside one window leaves no trace at its close: every pass looks
+                run.noteRate(rx().pipeline_.activeSource().sampleRateHz());
             }
             if (!j.faulted && rx().pipeline_.faulted()) {
                 j.faulted = true;

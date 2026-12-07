@@ -570,6 +570,39 @@ void testPointersSurviveSwitching() {
     CHECK(cascade::i18n::addCatalogue(kPtBr, &err));  // restore for later tests
 }
 
+// englishOf: what a report says instead of the sentence the window shows. Its catalogue is replaced by nothing else in this file.
+void testEnglishOf() {
+    std::printf("  englishOf: a sentence built in the window's language comes back in English\n");
+    using cascade::i18n::englishOf;
+    const char* cat = R"j({"code":"eo","name":"Esperanto","englishName":"Esperanto","machine":false,"strings":{
+        "No radio is plugged into this computer.":"Neniu radio estas konektita al ĉi tiu komputilo.",
+        "Check that the service is running.":"Kontrolu, ke la servo funkcias.",
+        "%s did not open: %s":"%s ne malfermiĝis: %s",
+        "The radio would not run at %g MS/s.":"La radio ne volis funkcii je %g MS/s.",
+        "Save":"Konservi"}})j";
+    std::string err;
+    CHECK(cascade::i18n::addCatalogue(cat, &err));
+    const std::string absent = "Neniu radio estas konektita al ĉi tiu komputilo.";
+    // English active: nothing is touched
+    CHECK(cascade::i18n::setLanguage("en") == "en");
+    CHECK(englishOf(absent) == absent);
+    CHECK(cascade::i18n::setLanguage("eo") == "eo");
+    CHECK(englishOf("") == "");
+    CHECK(englishOf(absent) == "No radio is plugged into this computer.");
+    // an English sentence with a translated tail, and a translated one inside an English one
+    CHECK(englishOf("it did not answer. Kontrolu, ke la servo funkcias.") == "it did not answer. Check that the service is running.");
+    // a filled-in format, and one whose value is itself a translated sentence
+    CHECK(englishOf("La radio ne volis funkcii je 2.4 MS/s.") == "The radio would not run at 2.4 MS/s.");
+    CHECK(englishOf("RTL-SDR ne malfermiĝis: " + absent) == "RTL-SDR did not open: No radio is plugged into this computer.");
+    // a short word is put back only when it is the whole text: inside another sentence it is left alone
+    CHECK(englishOf("Konservi") == "Save");
+    CHECK(englishOf("the driver says Konservi failed") == "the driver says Konservi failed");
+    // English that no catalogue entry matches is untouched
+    const std::string driver = "sdrplay_api_Fail: the service did not answer";
+    CHECK(englishOf(driver) == driver);
+    CHECK(cascade::i18n::setLanguage("en") == "en");
+}
+
 void testResolve() {
     using cascade::i18n::resolveFor;
     std::printf("  resolveFor: exact tag, primary subtag, unknowns to English, any case\n");
@@ -1342,6 +1375,7 @@ int main(int argc, char** argv) {
     testCatalogueLookup();
     testTrIdForms();
     testPointersSurviveSwitching();
+    testEnglishOf();
     testResolve();
     testMalformed();
     testCatalogueFile();

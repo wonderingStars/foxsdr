@@ -9,6 +9,7 @@
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -39,6 +40,8 @@
 #include "core/config.hpp"
 #include "core/diag_log.hpp"
 #include "core/health_events.hpp"
+#include "core/i18n.hpp"
+#include "core/rtl_open_case.hpp"
 #include "core/radio_events.hpp"
 #include "core/radio_report.hpp"
 #include "core/radio_handoff.hpp"
@@ -415,6 +418,45 @@ struct AppWindowTestAccess {
         }
         return true;
     }
+    // THE PATCH PAGE'S RADIO NODE, in steps: put one on a running patch, let the patch look at it, switch it off.
+    static cascade::core::patch::NodeId addPatchRadio(AppWindow& a, const std::string& device) {
+        namespace pc = cascade::core::patch;
+        a.patchSeeded_ = true;
+        return passseam::read<pc::NodeId>(th::engine(a), [&] {
+            const pc::NodeId n = th::engine(a).patchGraph_.addNode(pc::NodeKind::Radio, "Radio");
+            if (pc::Node* node = th::engine(a).patchGraph_.mutableNode(n)) {
+                node->device = device;
+                node->freqHz = 100.0e6;
+                node->centreChosen = true;
+                node->rateHz = 2.4e6;
+                node->on = true;
+            }
+            th::engine(a).patchRunning_ = true;
+            th::engine(a).patchWasOpen_ = true;
+            return n;
+        });
+    }
+    static void patchStep(AppWindow& a) { passseam::custom(th::engine(a), [&] { th::engine(a).patchReconcile(); }); }
+    static void patchNodeOff(AppWindow& a, cascade::core::patch::NodeId id) {
+        passseam::on(th::engine(a), [&] {
+            if (cascade::core::patch::Node* node = th::engine(a).patchGraph_.mutableNode(id)) { node->on = false; }
+        });
+    }
+    // Steps the patch until the node's open has been answered (`wantRadioOrError`: it has a radio or a reason; otherwise only that nothing is pending).
+    static bool patchAnswered(AppWindow& a, cascade::core::patch::NodeId id, bool wantRadioOrError) {
+        const auto t0 = std::chrono::steady_clock::now();
+        for (;;) {
+            patchStep(a);
+            const bool done = passseam::read<bool>(th::engine(a), [&] {
+                if (th::engine(a).patchRadioPending_.count(id) != 0) { return false; }
+                return !wantRadioOrError || th::engine(a).patchRadios_.count(id) != 0 || th::engine(a).patchRadioError_.count(id) != 0;
+            });
+            if (done) { return true; }
+            if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(20)) { return false; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    }
+    static double rateOf(AppWindow& a) { return passseam::read<double>(th::engine(a), [&] { return th::engine(a).rx().pipeline_.activeSource().sampleRateHz(); }); }
     static void scanStep(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).scannerFrame(); }); }
     static void pluginPreset(AppWindow& a, const CascadePreset& ps) { passseam::on(th::engine(a), [&] { th::engine(a).applyPluginPreset(cascade::core::LoadedPlugin{}, ps); }); }
     static void pollRetune(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).pollPendingRetune(); }); }
@@ -510,6 +552,7 @@ struct Rig {
     fs::path dir;
     std::mutex mu;
     std::vector<std::string> bodies;
+    std::function<std::int64_t()> nowEpoch;   // set before start() to run the reporter on the test's own clock; empty: the system's
     explicit Rig(const char* tag) {
         dir = fs::temp_directory_path() / (std::string("rre-") + tag + "-" + rr::randomHex(8));
         fs::create_directories(dir);
@@ -524,6 +567,7 @@ struct Rig {
         o.dir = (dir / "radio-reports").string();
         o.endpoint = "http://127.0.0.1:9/";
         o.liveSend = true;
+        o.nowEpoch = nowEpoch;
         o.transport = [this](const std::string&, const std::string& body) {
             std::lock_guard<std::mutex> lk(mu);
             bodies.push_back(body);
@@ -1478,6 +1522,263 @@ static void slowDiskUnderTheEngineTest() {
     rr::Reporter::setFileCallHookForTest(nullptr);
 }
 
+// FIELD DATA 2026-12-07: a stream window was judged against the rate asked for when it CLOSED. A window the rate changed in holds samples of both rates, so
+// "under 90% of the rate asked for" was said of windows that had lost nothing. Such a window is not said; a real shortfall at a steady rate still is.
+// Break-it: drop the `run.rateChanged` return in journalStreamMinute (the first three windows are said again), or the pass's noteRate (the third is).
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void rateChangeInsideAWindowTest(std::vector<json>& everything) {
+    std::printf("  a stream window the sample rate changed in is not judged; a real shortfall still is\n");
+    resetFake();
+    th::TestWindow app;
+    Rig rig("ratechange");
+    auto clock = std::make_shared<std::atomic<std::int64_t>>(static_cast<std::int64_t>(std::time(nullptr)));
+    rig.nowEpoch = [clock] { return clock->load(); };   // the reporter takes one stream event a minute: each window below is a minute later
+    rig.start();
+    Access::restore(app, savedRadio());
+    CHECK(Access::deviceOpen(app));
+    Access::pass(app);
+    Access::setReadMarks(app, 0, 0);
+    auto setRate = [&app](double hz) {
+        Access::send(app, cascade::core::cmd::makeNum(FOXAPI_OP_SET_SAMPLE_RATE, hz));
+        CHECK(Access::rateOf(app) == hz);
+    };
+    // one minute of a running receiver that delivered `samples`
+    auto minute = [&app, &clock](std::uint64_t samples) {
+        clock->fetch_add(61);
+        Access::ageOpenRadio(app, 60.0);
+        Access::setRunningSec(app, 60.0);
+        Access::minute(app, samples, 0);
+    };
+    // one minute of a stopped receiver: nothing read, nothing summed
+    auto stoppedMinute = [&app, &clock] {
+        clock->fetch_add(61);
+        Access::ageOpenRadio(app, 60.0);
+        Access::setRunningSec(app, 0.0);
+        Access::minute(app, 0, 0);
+    };
+    // the windows only (the pass also says "opened, no samples" once, over 20 s)
+    auto windows = [&rig] {
+        std::vector<json> out;
+        for (const json& m : ofKind(queued(rig.qdir()), "radio_stream")) {
+            if (m["body"]["windowSec"].get<long long>() >= 60) { out.push_back(m); }
+        }
+        return out;
+    };
+    auto report = [&windows](const char* what, std::size_t wanted) {
+        const std::vector<json> w = windows();
+        std::printf("    %-44s windows said: %zu (wanted %zu)", what, w.size(), wanted);
+        if (!w.empty()) { std::printf(", last %s S/s of %s", w.back()["body"]["samplesPerSec"].dump().c_str(), w.back()["body"].value("expectedSps", json()).dump().c_str()); }
+        std::printf("\n");
+        CHECK(w.size() == wanted);
+    };
+
+    setRate(2.0e6);
+    stoppedMinute();
+    // 2 MS/s for 30 s, then 1 MS/s for 30 s: everything delivered
+    Access::pass(app);
+    setRate(1.0e6);
+    Access::pass(app);
+    minute(90000000ull);
+    report("2 MS/s then 1 MS/s, all delivered", 0);
+    // 1 MS/s then 2 MS/s, changed just before the close with no pass between: 75% of the rate chosen last
+    setRate(2.0e6);
+    minute(90000000ull);
+    report("1 MS/s then 2 MS/s, all delivered", 0);
+    // changed and changed back inside one window: the close sees the rate it began with
+    setRate(1.0e6);
+    Access::pass(app);
+    setRate(2.0e6);
+    Access::pass(app);
+    minute(105000000ull);
+    report("2, 1 and 2 MS/s again, all delivered", 0);
+    // A REAL SHORTFALL at a steady rate is still said
+    minute(60000000ull);
+    report("steady 2 MS/s, half delivered", 1);
+    if (!windows().empty()) {
+        const json b = windows().back()["body"];
+        CHECK(b["expectedSps"] == 2000000);
+        CHECK(b["samplesPerSec"].get<long long>() >= 980000 && b["samplesPerSec"].get<long long>() <= 1020000);
+    }
+    // a rate changed while the receiver was stopped belongs to no window: the next one is judged at the new rate
+    setRate(1.0e6);
+    Access::pass(app);
+    stoppedMinute();
+    minute(60000000ull);
+    report("changed while stopped, then a full minute", 2);
+    if (windows().size() == 2) { CHECK(windows().back()["body"]["expectedSps"] == 1000000); }
+    const std::vector<json> said = windows();
+    everything.insert(everything.end(), said.begin(), said.end());
+}
+
+// FIELD DATA 2026-12-07 (ledger B15): a radio opened from a Patch radio node wrote its failures and refusals to the journal and never "open started" or "opened".
+// Break-it: remove journalOpenStart or journalPatchOpenOk from patchReconcile.
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void patchOpenJournalTest(std::vector<json>& everything) {
+    const std::string device = cascade::core::patch::makeDeviceKey("rtlsdr", kArgs);
+    auto keep = [&everything](const std::vector<json>& m) { everything.insert(everything.end(), m.begin(), m.end()); };
+    auto phases = [](const std::vector<json>& q) {
+        std::string out;
+        for (const json& o : ofKind(q, "radio_open")) { out += (out.empty() ? "" : ",") + o["body"]["phase"].get<std::string>(); }
+        return out;
+    };
+    {
+        std::printf("  a Patch radio node that opens: open started, opened\n");
+        resetFake();
+        th::TestWindow app;
+        Rig rig("patchok");
+        rig.start();
+        Access::scanNative(app);
+        const auto id = Access::addPatchRadio(app, device);
+        CHECK(Access::patchAnswered(app, id, true));
+        const std::vector<json> q = queued(rig.qdir());
+        std::printf("    radio_open phases: '%s'\n", phases(q).c_str());
+        CHECK(phases(q) == "start,ok");
+        const std::vector<json> opens = ofKind(q, "radio_open");
+        for (const json& o : opens) {
+            CHECK(o["body"]["trigger"] == "patch-radio" && o["body"]["sampleRateSps"] == 2400000);
+            CHECK(o["radioKey"] == "generic-rtl2832u:00000001");
+        }
+        if (opens.size() == 2) { CHECK(opens[1]["body"].contains("openMs") && opens[1]["body"]["band"] == "fm-broadcast"); }
+        keep(q);
+        // ...and a session whose radio was opened on the Patch page is not reported as one that opened none
+        Access::quit(app);
+        CHECK(ofKind(queued(rig.qdir()), "session_end").empty());
+    }
+    {
+        std::printf("  a Patch radio node that does not open: open started, and the failure\n");
+        resetFake();
+        g_failures = 1;
+        g_failText = "the radio is already in use by another program";
+        th::TestWindow app;
+        Rig rig("patchfail");
+        rig.start();
+        Access::scanNative(app);
+        const auto id = Access::addPatchRadio(app, device);
+        CHECK(Access::patchAnswered(app, id, true));
+        const std::vector<json> q = queued(rig.qdir());
+        std::printf("    radio_open phases: '%s', radio_fail: %zu\n", phases(q).c_str(), ofKind(q, "radio_fail").size());
+        CHECK(phases(q) == "start");
+        const std::vector<json> fails = ofKind(q, "radio_fail");
+        CHECK(fails.size() == 1);
+        if (!fails.empty()) { CHECK(fails[0]["body"]["trigger"] == "patch-radio" && fails[0]["body"]["superseded"] == false && fails[0]["body"].contains("openMs")); }
+        keep(q);
+    }
+    // A NODE SWITCHED OFF WHILE ITS RADIO WAS STILL OPENING: the start has been written, so the end is too
+    for (const bool opens : {true, false}) {
+        std::printf("  a Patch radio node switched off while it opens (%s)\n", opens ? "the open then works" : "the open then fails");
+        resetFake();
+        g_failures = opens ? 0 : 1;
+        g_failText = "the radio is already in use by another program";
+        g_hold = true;
+        th::TestWindow app;
+        Rig rig(opens ? "patchlateok" : "patchlatefail");
+        rig.start();
+        Access::scanNative(app);
+        const auto id = Access::addPatchRadio(app, device);
+        Access::patchStep(app);   // the open starts and waits inside the fake
+        Access::patchNodeOff(app, id);
+        g_hold = false;
+        CHECK(Access::patchAnswered(app, id, false));
+        const std::vector<json> q = queued(rig.qdir());
+        std::printf("    radio_open phases: '%s', radio_close: %zu, radio_fail: %zu\n", phases(q).c_str(), ofKind(q, "radio_close").size(), ofKind(q, "radio_fail").size());
+        if (opens) {
+            CHECK(phases(q) == "start,ok");
+            CHECK(ofKind(q, "radio_close").size() == 1);
+        } else {
+            CHECK(phases(q) == "start");
+            const std::vector<json> fails = ofKind(q, "radio_fail");
+            CHECK(fails.size() == 1);
+            if (!fails.empty()) { CHECK(fails[0]["body"]["superseded"] == true); }
+        }
+        keep(q);
+    }
+}
+
+// FIELD DATA 2026-12-07 (ledger B22): failure sentences reached the journal in the window's language, and the site reads each translation as a new reason.
+// The row carries the English; the screen keeps its language. Break-it: take englishOf() out of radio_reporter.cpp.
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void failureSentencesLeaveInEnglishTest(std::vector<json>& everything) {
+    std::printf("  a Spanish window: the screen says it in Spanish, the journal in English\n");
+    resetFake();
+    th::TestWindow app;
+    Rig rig("spanish");
+    rig.start();
+    CHECK(cascade::i18n::setLanguage("es") == "es");
+    const std::string english = cascade::core::rtlopen::kNotPluggedEnglish;
+    const std::string spanish = cascade::core::rtlopen::sentence(cascade::core::rtlopen::Case::NotPlugged);
+    CHECK(spanish != english);
+    g_failures = 1;
+    g_failText = spanish;   // what the RTL-SDR driver sets in a Spanish window
+    cascade::core::AppConfig cfg = savedRadio();
+    cfg.language = "es";
+    Access::restore(app, cfg);
+    CHECK(cascade::i18n::current() == "es");
+    CHECK(Access::sourceError(app).find(spanish) != std::string::npos);   // the window's own text
+    std::vector<json> q = queued(rig.qdir());
+    const std::vector<json> fails = ofKind(q, "radio_fail");
+    CHECK(fails.size() == 1);
+    if (!fails.empty()) {
+        const std::string reason = fails[0]["body"]["reason"].get<std::string>();
+        std::printf("    radio_fail reason: %s\n", reason.c_str());
+        CHECK(reason.find(english) != std::string::npos);
+        CHECK(reason.find(spanish) == std::string::npos);
+        CHECK(fails[0]["body"]["reasonClass"] == "absent");
+    }
+    // THE OTHER ROWS THAT CARRY A SENTENCE (a refused setting, a radio that ended): an English sentence with a translated tail, as the SDRplay driver builds it
+    const char* const advice = "The SDRplay API Service is stopped - press RESTART SDRPLAY SERVICE to start it.";
+    const std::string head = "the SDRplay service did not answer: sdrplay_api_Fail. Check that the SDRplay API service is running. ";
+    const std::string translated = cascade::i18n::tr(advice);
+    CHECK(translated != advice);
+    for (const char* kind : {"radio_settings", "radio_close"}) {
+        rr::Event ev;
+        ev.kind = kind;
+        ev.radio = rr::identify("rtlsdr", kArgs, "Generic RTL2832U");
+        if (std::string(kind) == "radio_settings") {
+            ev.word = "refused-rate";
+            ev.set("why", "user");
+        } else {
+            ev.word = "fault";
+            ev.set("cause", "fault").set("openSec", 1);
+        }
+        ev.text("reason", head + translated, 400);
+        rr::global().event(ev);
+    }
+    q = queued(rig.qdir());
+    for (const char* kind : {"radio_settings", "radio_close"}) {
+        const std::vector<json> rows = ofKind(q, kind);
+        CHECK(rows.size() == 1);
+        if (rows.empty()) { continue; }
+        const std::string reason = rows[0]["body"]["reason"].get<std::string>();
+        std::printf("    %s reason: %s\n", kind, reason.c_str());
+        CHECK(reason == head + advice);
+    }
+    // A SENTENCE LONGER THAN ITS FIELD is put into English first and cut second: a cut translation would match nothing and leave as it was
+    rr::Event longer;
+    longer.kind = "radio_recovery";
+    longer.radio = rr::identify("rtlsdr", kArgs, "Generic RTL2832U");
+    longer.word = "start";
+    longer.set("phase", "start").set("what", "reopen");
+    longer.text("reason", head + translated, head.size() + 40);
+    rr::global().event(longer);
+    q = queued(rig.qdir());
+    const std::vector<json> cut = ofKind(q, "radio_recovery");
+    CHECK(cut.size() == 1);
+    if (!cut.empty()) {
+        const std::string reason = cut[0]["body"]["reason"].get<std::string>();
+        std::printf("    cut to its field: %s\n", reason.c_str());
+        CHECK(reason.find("The SDRplay API Service") != std::string::npos);
+        CHECK(reason.find("El servicio") == std::string::npos);
+    }
+    everything.insert(everything.end(), q.begin(), q.end());
+    CHECK(cascade::i18n::setLanguage("en") == "en");
+}
+
 // (its own function: main() is at the stack limit, see the 0.99.112 review fixes)
 #if defined(_MSC_VER)
 __declspec(noinline)
@@ -2259,7 +2560,7 @@ int main(int argc, char** argv) {
         const std::string engine = text("engine.cpp");
         CHECK(count(engine, "reportFailedOpen(") >= 3);   // finishDeviceOpen (twice: the open the user moved on from, and the failure) and the start-up restore
         CHECK(count(text("engine_radio_saved.cpp"), "reportFailedOpen(") == 1);
-        CHECK(count(text("engine_patch_radios.cpp"), "reportFailedOpen(") == 2);   // would not open, and (part 2) opened and would not start
+        CHECK(count(text("engine_patch_radios.cpp"), "reportFailedOpen(") == 3);   // would not open, opened and would not start, and failed after the node was switched off or changed
         CHECK(count(text("engine_soundcard.cpp"), "reportFailedOpen(\"soundcard\"") == 1);
         // ...and each sits beside the anonymous count it must never replace
         CHECK(count(engine, "noteRadioFail(") >= 2 && count(text("engine_soundcard.cpp"), "noteRadioFail(") == 1);
@@ -2274,6 +2575,11 @@ int main(int argc, char** argv) {
 
     // --- THE JOURNAL OF A RADIO THAT OPENS: found, open, settings, stream, close ---------------------------------------------------------------------
     journalOfAnOpenedRadioTest(everything);
+
+    // --- THE THREE FAULTS OF THE JOURNAL FOUND IN THE 2026-12-07 FIELD DATA ----------------------------------------------------------------------------
+    rateChangeInsideAWindowTest(everything);
+    patchOpenJournalTest(everything);
+    failureSentencesLeaveInEnglishTest(everything);
 
     // --- OPENED, NO SAMPLES (L3) -----------------------------------------------------------------------------------------------------------------------
     {
