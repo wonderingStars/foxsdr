@@ -6,6 +6,9 @@
 // (".invalid" is a top-level domain no name can be registered under, RFC 6761.) Everything past the transfer - the sha256, the size cap, the parse, the
 // temporary file and the rename - is the shipped code.
 //
+// A SLOW CATALOGUE: FOXSDR_STORE_FIXTURES_SLOW_MS (0 to 10000) makes every index (*.json) wait that long before it answers, so a script can hold the window in
+// "the catalogue is being read" instead of hoping to catch it there.
+//
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #pragma once
 
