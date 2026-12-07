@@ -75,8 +75,9 @@ enum class Entry : std::uint8_t {
     PresetGet,     // the preset table's get()
     Unload,        // FreeLibrary and the module's DllMain(PROCESS_DETACH)
     Notice,        // a notices table's get_state() and answer() (0.99.118)
+    Process,       // an I/Q decoder's real-time calls on its own thread (0.99.119): process(), retune(), active(), pull()
 };
-inline constexpr std::size_t kEntryCount = 21;
+inline constexpr std::size_t kEntryCount = 22;
 
 struct EntrySpec {
     Entry entry;
@@ -122,6 +123,9 @@ inline constexpr EntrySpec kEntries[kEntryCount] = {
     {Entry::Unload, "unload", 30000, 10000,
      "FreeLibrary and the module's DllMain(PROCESS_DETACH), which a plugin may use to join a thread it started"},
     {Entry::Notice, "notice", 5000, 1000, "a read or a write of the plugin's own consent setting, through the host"},
+    {Entry::Process, "process", 10000, 2000,
+     "one block of the stream, worked on by a decoder on its own thread; a decoder that pages in its tables on the first one takes well "
+     "under a second. Timed by that thread's heartbeat and by the wait when it is stopped, not by a call scope's budget"},
 };
 
 inline constexpr const EntrySpec& specOf(Entry e) { return kEntries[static_cast<std::size_t>(e)]; }
@@ -352,6 +356,10 @@ std::vector<MisuseNotice> drainMisuseNotices();
 // The monitor's findings (core/thread_beats.hpp): the hang watchdog's thread hands a call that overran or wedged here. Counts it once
 // (the call's own end counts a late return the monitor never saw), quarantines on a wedge.
 void noteMonitorFinding(const void* owner, int stage, const char* entryWord);
+
+// A decoder's own thread did not come back from one of the plugin's calls within `waitedMs` of being stopped (core/iq_decode_worker.cpp):
+// counted as a wedge of `process`, and the plugin is switched off for the session.
+void noteAbandonedCall(Slot* s, unsigned waitedMs);
 // The engine's unload handshake gave up waiting for the interface: charge every plugin that has a call in flight (the interface was
 // inside one) with an unload timeout. Returns how many were charged.
 std::size_t noteUnloadTimeout();

@@ -392,6 +392,7 @@ int main() {
         // status rows and instances agree after the interleaved publishes: feeding works for all three.
         std::vector<float> block(4096 * 2, 0.0f);
         r.processIq(block.data(), 4096);
+        CHECK(r.settleIqWorkersForTest(5000));
         CHECK(Fake<1>::frames.load() == 4096 && Fake<4>::frames.load() == 4096);
         r.clear();
     }

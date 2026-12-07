@@ -140,6 +140,8 @@ struct ThreadSpec {
 };
 
 inline constexpr ThreadSpec kThreadDsp{"dsp", Kind::Dsp};
+// One plugin's I/Q decoders (core/iq_decode_worker.hpp): the DSP kind, whose budget was argued for a plugin's process().
+inline constexpr ThreadSpec kThreadDecoder{"decoder", Kind::Dsp};
 inline constexpr ThreadSpec kThreadSource{"source", Kind::Source};
 inline constexpr ThreadSpec kThreadPatchSource{"patch-source", Kind::Source};
 inline constexpr ThreadSpec kThreadTransmit{"transmit", Kind::Transmit};
@@ -169,7 +171,7 @@ inline constexpr ThreadSpec kThreadSoundCardScan{"soundcard-scan", Kind::Open};
 inline constexpr ThreadSpec kThreadSoundCardOpen{"soundcard-open", Kind::Open};
 
 inline constexpr const ThreadSpec* kAllThreads[] = {
-    &kThreadDsp,        &kThreadSource,      &kThreadPatchSource,  &kThreadTransmit,      &kThreadKeeper,
+    &kThreadDsp,        &kThreadDecoder,     &kThreadSource,      &kThreadPatchSource,  &kThreadTransmit,      &kThreadKeeper,
     &kThreadWebListen,  &kThreadWebIdle,     &kThreadCatAccept,    &kThreadCatClient,     &kThreadTciAccept,    &kThreadTciClient,     &kThreadUdpAudio,
     &kThreadImageFeed,
     &kThreadWebTlsAccept, &kThreadWebTlsConn,

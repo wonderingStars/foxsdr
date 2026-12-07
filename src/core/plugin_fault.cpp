@@ -552,6 +552,17 @@ void noteMonitorFinding(const void* owner, int stage, const char* entryWordText)
     }
 }
 
+void noteAbandonedCall(Slot* s, unsigned waitedMs) {
+    if (s == nullptr) { return; }
+    State& st = state();
+    if (s == &st.shared) { return; }
+    s->wedges.fetch_add(1, std::memory_order_relaxed);
+    st.wedges.fetch_add(1, std::memory_order_relaxed);
+    push(makeEvent(s, Event::Kind::Wedge, Entry::Process, Why::Wedge, 0));
+    diagWarnf("plugin: %s did not return from process within %u ms of being stopped; its thread was left behind", publicIdOf(s), waitedMs);
+    (void)quarantineSlot(s, Why::Wedge, Entry::Process);
+}
+
 std::size_t noteUnloadTimeout() {
     const void* owners[64];
     const std::size_t n = cascade::core::beats::liveCallOwners(owners, 64);

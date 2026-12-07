@@ -1,0 +1,182 @@
+// THE I/Q DECODERS' OWN THREADS (0.99.119).
+//
+// A plugin's I/Q decoder used to be called inline on the DSP thread, so the time the radio's own samples had to wait was the sum of
+// every awake decoder's process(). Now the DSP thread copies the block into a bounded queue per decoder handle (a DecodeLane) and goes
+// back to the radio; one thread per plugin (a DecodeWorker) takes the blocks out and makes the calls. A queue that is full costs THAT
+// plugin the block, and nobody else anything.
+//
+// WHAT THE PLUGIN INTERFACE PROMISED STILL HOLDS (plugin_abi.h; nothing in it changes):
+//   - process(), retune() and poll_text() of a handle are never concurrent, and neither are active() and pull() of its AUDIO_OUT:
+//     all five are made by the plugin's one worker. The handle's "real-time thread" is that worker.
+//   - one thread per PLUGIN, not per handle: a plugin with two I/Q handles (a decoder and its picture) was never in both at once.
+//   - poll_image(), release_image() and press() stay on the threads they were on; hold() keeps the worker out while they run.
+//   - blocks arrive in order; retune() is made before the first block received at the new centre, and no older block is handed over
+//     after it (what was still queued is thrown away).
+//   - destroy() is made only after the worker has ended. A worker that does not end is abandoned: its handles are never destroyed and
+//     its module is kept (core/plugin_fault.hpp noteAbandonedCall).
+//
+// The worker never takes the runner's lock and holds nothing of the runner's: an abandoned one cannot reach a runner that has gone.
+//
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#pragma once
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "core/plugin_abi.h"
+#include "core/plugin_fault.hpp"
+#include "dsp/spsc_ring.hpp"
+
+namespace cascade::core {
+
+// One decoder handle's queue and what comes back out of it.
+class DecodeLane {
+public:
+    // How much of its stream a decoder may be behind: 200 ms, so one that works in bursts loses nothing it did not lose while the
+    // radio's own 250 ms ring covered it; capped in frames because the memory is per decoder (131 ms at 8 MS/s, 8 MiB).
+    static constexpr double kDepthSeconds = 0.2;
+    static constexpr std::size_t kMaxDepthFrames = std::size_t{1} << 20;
+    // How much of its own sound is made ahead of the speakers: longer than the longest block a decoder is expected to work on.
+    static constexpr double kAudioSeconds = 0.1;
+
+    DecodeLane(fault::Slot* slot, const CascadeIqDecoderApi* api, void* handle, double rateHz, double centreHz);
+    DecodeLane(fault::Slot* slot, const CascadeImageDecoderApi* api, void* handle, double rateHz, double centreHz);
+    DecodeLane(const DecodeLane&) = delete;
+    DecodeLane& operator=(const DecodeLane&) = delete;
+
+    // The handle also answers for the plugin's AUDIO_OUT. Before the worker starts.
+    void setAudio(const CascadeAudioOutApi* api);
+
+    // ---- The producer: one caller at a time (the runner, under its lock). Never waits, never allocates. ----
+    // false: the queue is full and the block was not taken.
+    bool push(const float* interleaved, std::size_t frames);
+    // The centre of every block pushed from now on.
+    void retune(double centreHz);
+
+    // ---- What the decoder did. ----
+    // The text polled since the last call, into `out`. false: none (or the worker is writing it this instant).
+    bool takeText(std::string& out);
+    bool failed() const { return failed_.load(std::memory_order_acquire); }
+    void markFailed() { failed_.store(true, std::memory_order_release); }
+    std::uint64_t takeCostNs() { return costNs_.exchange(0, std::memory_order_relaxed); }
+
+    // The size of the last picture taken from this handle: what a click is checked against.
+    void setPictureSize(std::uint32_t width, std::uint32_t height) {
+        width_.store(width, std::memory_order_relaxed);
+        height_.store(height, std::memory_order_relaxed);
+    }
+    std::uint32_t pictureWidth() const { return width_.load(std::memory_order_relaxed); }
+    std::uint32_t pictureHeight() const { return height_.load(std::memory_order_relaxed); }
+
+    // ---- The sound: the consumer is one caller at a time (the runner, under its lock). ----
+    bool audioActive() const { return audioActive_.load(std::memory_order_acquire); }
+    std::size_t audioQueued() const { return audio_ ? audio_->size() : 0; }   // samples
+    // Whether this handle holds the speakers. pull() is made only while it does, as before; releasing throws away what was made ahead.
+    void holdAudio(bool held);
+    // pull() has been made at least once since the handle was given the speakers.
+    bool audioAsked() const { return audioAsked_.load(std::memory_order_acquire); }
+    // As the ABI's pull(): frames written, 0 for none, -1 once the plugin has stopped for good and everything it made was read.
+    std::int32_t readAudio(float* interleaved, std::size_t frames);
+private:
+    void discardAudio();
+    friend class DecodeWorker;
+    struct Head {
+        std::size_t frames;
+        std::uint32_t gen;   // which retune the block was received under
+        double centreHz;
+    };
+
+    DecodeLane(fault::Slot* slot, void* handle, double rateHz, double centreHz);
+
+    fault::Slot* const slot_;
+    const CascadeIqDecoderApi* iq_ = nullptr;        // exactly one of these two is set
+    const CascadeImageDecoderApi* image_ = nullptr;
+    const CascadeAudioOutApi* audioApi_ = nullptr;
+    void* const handle_;
+
+    std::size_t depthFrames_ = 0;
+    dsp::SpscRing<float> data_;
+    dsp::SpscRing<Head> heads_;
+    std::atomic<std::uint32_t> gen_{0};
+    std::atomic<double> centreHz_;
+    std::uint32_t seenGen_ = 0;   // the worker's
+
+    std::unique_ptr<dsp::SpscRing<float>> audio_;   // interleaved, at the plugin's rate
+    std::size_t audioTargetFrames_ = 0;
+    std::uint32_t audioChannels_ = 1;
+    std::atomic<bool> audioActive_{false};
+    std::atomic<bool> audioStopped_{false};
+    std::atomic<bool> audioHeld_{false};
+    std::atomic<bool> audioAsked_{false};
+
+    std::mutex textMutex_;
+    std::string text_;
+    std::atomic<bool> hasText_{false};
+    std::atomic<bool> failed_{false};
+    std::atomic<std::uint64_t> costNs_{0};
+    std::atomic<std::uint32_t> width_{0};
+    std::atomic<std::uint32_t> height_{0};
+};
+
+// One plugin's thread. Held by shared_ptr: the running thread keeps its own reference, so an abandoned one stays whole.
+class DecodeWorker {
+public:
+    explicit DecodeWorker(std::uint32_t radio) : radio_(radio) {}
+    ~DecodeWorker();
+    DecodeWorker(const DecodeWorker&) = delete;
+    DecodeWorker& operator=(const DecodeWorker&) = delete;
+
+    // Before start().
+    void add(std::shared_ptr<DecodeLane> lane) { lanes_.push_back(std::move(lane)); }
+    static void start(const std::shared_ptr<DecodeWorker>& self);
+
+    // Ends the thread after the call it is in; what is queued is thrown away.
+    void requestStop() noexcept;
+    // Waits for it until `deadline`. false: it did not end and has been left to itself, the plugin's module is kept and, if it is
+    // inside one of the plugin's calls, the plugin is switched off for the session.
+    bool finishStop(std::chrono::steady_clock::time_point deadline, unsigned waitedMs);
+
+    // The worker out of the plugin for as long as the returned lock is held (it is asked to stand back after the block it is on).
+    // Not owned: it was still busy after `wait`, or it is ending.
+    std::unique_lock<std::timed_mutex> hold(std::chrono::milliseconds wait);
+
+    // Tests: everything queued so far has been handed over and its results are out.
+    bool settle(std::chrono::steady_clock::time_point deadline);
+
+private:
+    void run();
+    bool service(DecodeLane& lane);
+    void serviceAudio(DecodeLane& lane);
+    // One of the plugin's unguarded calls, marked for the reports. false: it threw, and the plugin is switched off.
+    template <class Fn>
+    bool contained(DecodeLane& lane, Fn&& fn);
+    void pollText(DecodeLane& lane);
+    static void discardQueued(DecodeLane& lane, std::vector<float>& scratch);
+
+    const std::uint32_t radio_;
+    std::vector<std::shared_ptr<DecodeLane>> lanes_;
+    std::thread thread_;
+    std::timed_mutex callMutex_;
+    std::atomic<int> outsiders_{0};
+    std::atomic<bool> stop_{false};
+    std::atomic<bool> inCall_{false};   // inside one of the plugin's real-time calls
+    std::atomic<std::uint64_t> passes_{0};
+    std::mutex waitMutex_;
+    std::condition_variable wake_;
+    std::condition_variable ended_;
+    bool nudged_ = false;
+    bool done_ = false;
+    std::vector<float> block_;
+    std::vector<float> audioBuf_;
+    std::vector<char> textBuf_;
+};
+
+}  // namespace cascade::core

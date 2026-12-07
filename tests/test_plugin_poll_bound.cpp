@@ -89,6 +89,8 @@ LoadedPlugin plugin(const char* name) {
 
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+    // This file's checks are made the moment processIq()/retune() return: the decoders' own threads are waited for there (0.99.119).
+    cascade::core::PluginRunner::setIqSettleForTest(true);
 
     CascadeDecoderApi stuckAudio{};
     stuckAudio.structSize = static_cast<uint32_t>(sizeof(CascadeDecoderApi));

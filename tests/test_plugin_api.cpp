@@ -2377,6 +2377,8 @@ void testFittedState() {
 
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+    // This file's checks are made the moment processIq()/retune() return: the decoders' own threads are waited for there (0.99.119).
+    cascade::core::PluginRunner::setIqSettleForTest(true);
     std::printf("plugin API (host API level 1) tests\n");
     testFittedState();
     testDiscovery();

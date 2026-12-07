@@ -382,6 +382,8 @@ void iqDestroy(void*) {}
 }  // namespace
 
 int main() {
+    // The decoder here is the way to make the DSP THREAD itself throw: it is run inline on it (0.99.119 gives I/Q decoders their own).
+    cascade::core::PluginRunner::setIqWorkersEnabledForTest(false);
     Pipeline::Config cfg;
     cfg.sampleRateHz = 1000000.0;
     cfg.fftSize = 1024;

@@ -818,6 +818,8 @@ void testStoppingOnePluginKeepsTheSpeakersOnTheRightInstance() {
 }
 
 int main() {
+    // The INLINE path's rules (when active() and pull() are called, on this thread). A decoder on its own thread is test_plugin_workers' (0.99.119).
+    cascade::core::PluginRunner::setIqWorkersEnabledForTest(false);
     testAbiSurface();
     testPullOnlyOnTheAudioPath();
     testStereoPassesThroughUntouched();
