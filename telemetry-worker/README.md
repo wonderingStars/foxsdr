@@ -124,8 +124,14 @@ is `''` on a row that has `blob17` and no window word). A client sends `exit_pha
 unclean ending, and only with Usage and Diagnostics both on: a row without it means *not said*, never *ended cleanly*.
 Deploy the Worker before the application that sends it: an older Worker answers 204 and drops it.
 
+`blob18` (0.99.119) is `plugin_menus`: which plugin menus the new window was using, `simple` or `expert`. Written only when the client
+said one; `blob16` and `blob17` are then written too (`''` for "did not say"), so the number does not move. To count how many
+installs use each, take the newest row of each install that has `blob18 != ''`; a row without it means *not said* (an older
+application, or the legacy window), never Expert. The `first_session` record does not carry it. Deploy the Worker before the
+application that sends it: an older Worker answers 204 and drops it.
+
 Column budget: Analytics Engine allows 20 blobs and 20 doubles a row. `blob1`..`blob15`
-and `double1`..`double16` are used (`blob16` and `blob17` as above): 3 blobs and 4 doubles are free. Slow frames and
+and `double1`..`double16` are used (`blob16`, `blob17` and `blob18` as above): 2 blobs and 4 doubles are free. Slow frames and
 recoveries took no blob (they ride in `blob13`) and three doubles; the unclean-exit split
 took one blob (its marker) and four doubles. (The 16 KB limit on a row's blobs is
 nowhere near: `blob13` is never more than 832 characters.)
