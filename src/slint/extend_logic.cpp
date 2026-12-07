@@ -1224,7 +1224,12 @@ StoreModel readStore(TableReader& t, const ReadOptions& o) {
     m.consent = d.consent;
     m.site_error = d.site_error;
     m.bulk_tick = d.bulk_tick;
-    m.updates_label = cc::formatText(tr("UPDATES (%zu)"), static_cast<std::size_t>(0));
+    // WHILE THE STORE PAGE IS CLOSED the label shows the count the engine published from the catalogue copy already on disk (fact.store.updatesAvailable, 0.99.118:
+    // no request is made for it); no such fact, or one that is not a number, is the 0 it always showed. The open page's own live count (below) wins.
+    const std::string publishedUpdates = factOf(t, "fact.store.updatesAvailable");
+    std::size_t publishedCount = 0;
+    if (!publishedUpdates.empty() && publishedUpdates.find_first_not_of("0123456789") == std::string::npos) { publishedCount = static_cast<std::size_t>(std::strtoull(publishedUpdates.c_str(), nullptr, 10)); }
+    m.updates_label = cc::formatText(tr("UPDATES (%zu)"), publishedCount);
     // WHAT A PRESS WAITS ON after it asks for the catalogue again (0.99.118), read whether or not the store page is open: a few facts and one list.
     m.read_seq = static_cast<std::uint64_t>(std::strtoull(factOf(t, "fact.store.readSeq").c_str(), nullptr, 10));
     m.refresh_failed = flagOf(t, "fact.store.refreshFailed");
