@@ -360,6 +360,10 @@ public:
     // wedge is counted in the ledger by the control path and never by the watchdog's thread.
     static std::uint64_t wedgesFound();
 
+    // The NAME (the inventory's own word: "dsp", "device-scan"; a string that lives for ever) of the thread whose wedge poll() returned last, or nullptr when none has been. The
+    // thread-wedge issue report puts it in its signature, so a wedge of one thread is not the same issue as a wedge of another (core/issue_report.cpp).
+    static const char* lastWedgedName();
+
     // TESTS ONLY. A budget standing in for a kind's, and a clock that runs ahead by `ms`. Neither is reachable from the
     // product: nothing under src/ calls them (tests/test_thread_beats.cpp scans for that).
     void setBudgetOverrideForTest(Kind k, unsigned ms);
