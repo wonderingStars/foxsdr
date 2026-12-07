@@ -888,11 +888,23 @@ void Engine::closeAudioMinute(std::size_t ringFramesNow) {
     // callback is never involved. A raise is counted once a session as
     // `recovered.audiolead`, so the effect of the release can be measured; the
     // way back down is not a recovery and counts nothing.
-    const auto sayRaised = [](int toMs, std::uint64_t starvedCount, const char* who) {
+    // WHETHER THE RAISE IS A FAULT REPORT (sink::audioLeadRaiseWorthAReport): the first rung alone is not, unless the radio's ring lost a hearable
+    // share since the DSP minute's mark (the same floor as the `ringdrop` report). The usage count is every raise either way.
+    const bool ringLoss = [&] {
+        const std::uint64_t droppedNow = rx().pipeline_.ringDroppedSamples();
+        const std::uint64_t readNow = rx().pipeline_.sourceSamplesRead();
+        return cascade::core::ringDropWorthAReport(droppedNow >= rx().dspDroppedAtMinute_ ? droppedNow - rx().dspDroppedAtMinute_ : 0,
+                                                   readNow >= rx().dspReadAtMinute_ ? readNow - rx().dspReadAtMinute_ : 0);
+    }();
+    const auto sayRaised = [](int toMs, std::uint64_t starvedCount, const char* who, bool ringLossNow) {
         const int shown = static_cast<int>(std::min<std::uint64_t>(starvedCount, 1000000u));
         cascade::core::diagLogf("audio: buffer raised to %d ms after %d starved callbacks in a minute%s",
                                 toMs, shown, who);
-        cascade::core::health::noteRecovered(cascade::core::health::Recovered::AudioLead);
+        if (cascade::sink::audioLeadRaiseWorthAReport(toMs, ringLossNow)) {
+            cascade::core::health::noteRecovered(cascade::core::health::Recovered::AudioLead);
+        } else {
+            cascade::core::health::noteRecoveredCountOnly(cascade::core::health::Recovered::AudioLead);
+        }
         return shown;
     };
     const int leadMs = cascade::sink::audioLeadMs(out.leadFrames());
@@ -929,7 +941,7 @@ void Engine::closeAudioMinute(std::size_t ringFramesNow) {
             out.setLeadFrames(cascade::sink::audioLeadFrames(nextMs));
             rx().audioLeadNote_ = AudioLeadNote::kRaised;
             rx().audioLeadNoteMs_ = nextMs;
-            rx().audioLeadNoteCount_ = sayRaised(nextMs, starvedBeyondStops, "");
+            rx().audioLeadNoteCount_ = sayRaised(nextMs, starvedBeyondStops, "", ringLoss);
             rx().audioLeadQuietMinutes_ = 0;   // whatever run there was ended in a raise
             // REMEMBERED FOR THE NEXT LAUNCH: a computer that fell behind this often is slow every time,
             // and starting at 120 ms again costs the same bad minutes at every start. Only the
@@ -987,7 +999,7 @@ void Engine::closeAudioMinute(std::size_t ringFramesNow) {
         const int speakerNext = cascade::sink::nextAudioLead(minute, speakerMs, audioBufferMs_);
         if (speakerNext > speakerMs) {
             dest->setLeadMs(speakerNext);
-            (void)sayRaised(speakerNext, minute, " (patch speaker)");
+            (void)sayRaised(speakerNext, minute, " (patch speaker)", false);
             patchQuietMinutes_[node] = 0;
         } else {
             // The same way back down, on the speaker's own run. A dest cannot

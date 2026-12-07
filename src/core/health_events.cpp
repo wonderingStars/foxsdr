@@ -1272,6 +1272,11 @@ void noteRecovered(Recovered r) {
     if (!token.empty()) { note(token); }
 }
 
+void noteRecoveredCountOnly(Recovered r) {
+    const std::string token = tokenRecovered(r);
+    if (!token.empty()) { note(token); }
+}
+
 namespace {
 // The words raised and not yet counted: one bit each. Lock-free, so a thread that
 // must not take a lock can still say "this happened".
