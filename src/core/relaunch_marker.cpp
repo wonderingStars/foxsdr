@@ -209,10 +209,10 @@ DriverIdentity readDriverIdentity(const std::string& module) {
 std::string graphicsStartLine(const GraphicsStartDecision& d, const GraphicsFaultMarker& m) {
     switch (d.rule) {
         case GraphicsStartRule::Remembered:
-            return "window: a fault in the graphics driver (" + m.module + ", " + std::to_string(m.count) +
+            return "window: a fault in the graphics driver (" + std::to_string(m.count) +
                    (m.count == 1 ? " time" : " times") + ") is remembered; the software renderer is used from the start";
         case GraphicsStartRule::DriverChanged:
-            return "window: the graphics driver module " + m.module + " is not the one that faulted; the remembered fault is cleared and the graphics card is tried again";
+            return "window: the graphics driver is not the one that faulted; the remembered fault is cleared and the graphics card is tried again";
         case GraphicsStartRule::ChoseHardware:
             return "window: FOXSDR_GL=hardware clears the remembered graphics driver fault; the graphics card is used";
         case GraphicsStartRule::NotRemembered:

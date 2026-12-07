@@ -580,7 +580,11 @@ int main() {
 
         // The log line: fixed words, the module's file name and the count.
         const GraphicsStartDecision remembered = decideGraphicsStart(m, same, GlChoice::Unset);
-        CHECK(graphicsStartLine(remembered, m).rfind("window: a fault in the graphics driver (ig11icd64.dll, 2 times) is remembered", 0) == 0);
+        CHECK(graphicsStartLine(remembered, m).rfind("window: a fault in the graphics driver (2 times) is remembered", 0) == 0);
+        // No start line names the module: the log is carried by every report (the marker and the notice hold the name).
+        CHECK(graphicsStartLine(remembered, m).find("ig11icd64") == std::string::npos);
+        CHECK(graphicsStartLine(decideGraphicsStart(m, DriverIdentity{true, m.stamp + 1, m.imageSize}, GlChoice::Unset), m).find("ig11icd64") == std::string::npos);
+        CHECK(!graphicsStartLine(decideGraphicsStart(m, DriverIdentity{true, m.stamp + 1, m.imageSize}, GlChoice::Unset), m).empty());
         CHECK(graphicsStartLine(decideGraphicsStart(m, same, GlChoice::Software), m).empty());
         CHECK(graphicsStartLine(GraphicsStartDecision{}, m).empty());
     }
