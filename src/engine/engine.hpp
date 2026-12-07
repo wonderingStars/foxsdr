@@ -2325,6 +2325,9 @@ private:
     std::string telemetryLedgerPath_;   // beside config.json; empty = memory only
     std::shared_ptr<cascade::core::health::HealthLedger> healthLedger_ = cascade::core::health::globalLedger();
     std::string healthLedgerPath_;
+    // WHERE THE PREVIOUS SESSION HAD GOT TO when it ended without finishing (0.99.119, core/telemetry.hpp exitPhaseWord): read once at start-up, sent in
+    // this session's usage record, emptied at every edge of either data switch.
+    std::string telemetryExitPhase_;
     // Radio 1's samples watch (receiver.hpp healthWatching_; each radio has its own), by the name the tests read.
     bool& healthWatching_ = receivers_[0]->healthWatching_;
     // The Patch page's radios opened and not yet seen to deliver: node -> driver kind.

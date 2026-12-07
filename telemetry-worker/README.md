@@ -116,8 +116,16 @@ corrupts every row written before.
 | `double15` | unclean exits that were the operating system closing the session - **ended** (lifetime) - only where `blob14 = '1'` |
 | `double16` | unclean exits with no evidence of how they ended - **unknown** (lifetime) - only where `blob14 = '1'` |
 
+`blob16` is the `window` word (`new` or `legacy`) and `blob17` (0.99.119) is `exit_phase`: the phase the PREVIOUS session
+had reached when it ended without finishing - `starting`, `building-app`, `creating-window`, `first-frame`, `running`,
+`shutdown-saving`, `shutdown-receiver`, `shutdown-plugins`, `shutdown-marker`, `shutdown-window` or `finished`, with
+`.signal` after it when a signal ended the process (Linux). Each is written only when there is something to write (`blob16`
+is `''` on a row that has `blob17` and no window word). A client sends `exit_phase` only on the record that counts that
+unclean ending, and only with Usage and Diagnostics both on: a row without it means *not said*, never *ended cleanly*.
+Deploy the Worker before the application that sends it: an older Worker answers 204 and drops it.
+
 Column budget: Analytics Engine allows 20 blobs and 20 doubles a row. `blob1`..`blob15`
-and `double1`..`double16` are used (`blob16` holds the `window` word when a client sent one): 4 blobs and 4 doubles are free. Slow frames and
+and `double1`..`double16` are used (`blob16` and `blob17` as above): 3 blobs and 4 doubles are free. Slow frames and
 recoveries took no blob (they ride in `blob13`) and three doubles; the unclean-exit split
 took one blob (its marker) and four doubles. (The 16 KB limit on a row's blobs is
 nowhere near: `blob13` is never more than 832 characters.)
@@ -454,7 +462,7 @@ launch is ever counted.
   `RELAY_TOKEN` is set. One counter row goes to `foxsdr_radiofail`: `index1` install id; `blob1` driver, `blob2` reason
   class, `blob3` version, `blob4` `ok` or `fail` (whether the site took it); `double1` 1. No serial, model or text.
 * `first_session` is written to `foxsdr_firstsession` with the SAME columns as `foxsdr_usage` (`blob1`..`blob15`,
-  `double1`..`double16`) plus `blob16` trigger, `blob17` session id, `double17` sequence number, `double18` seconds into
+  `double1`..`double16`) plus `blob16` trigger (`after-minute`, `on-failure` or, from 0.99.119, `at-quit`), `blob17` session id, `double17` sequence number, `double18` seconds into
   the session. It never touches `foxsdr_usage`: one usage row stays one launch. Read it per (install, session id) taking the
   highest sequence number, and never add its health tokens to a usage row's: both describe the same session.
 * Schema 2 adds: the six journal kinds (`radio_found`, `radio_open`, `radio_settings`, `radio_stream`, `radio_recovery`,

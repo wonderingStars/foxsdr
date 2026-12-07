@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
 #include "core/telemetry.hpp"
+#include "core/breadcrumb.hpp"
 #include "core/crash_upload.hpp"
 #include "core/report_send_guard.hpp"
 
@@ -33,6 +34,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <sys/mman.h>
 #include <sys/utsname.h>
 
 #include <openssl/rand.h>
@@ -285,6 +287,8 @@ std::string TelemetryReport::toJson() const {
     j["exits_killed"] = exits.killed;
     j["exits_ended"] = exits.ended;
     j["exits_unknown"] = exits.unknown;
+    // Where the previous session had got to, a word of the closed list and nothing else; left out when there is nothing to say.
+    if (validExitPhaseWord(exitPhase)) { j["exit_phase"] = exitPhase; }
     j["stalls"] = stalls;
     // Through the vocabulary a second time: whatever this member was filled
     // with, only legal tokens leave the machine.
@@ -966,6 +970,94 @@ std::string withStalls(const std::string& recordJson, std::uint64_t stalls) {
     if (j.is_discarded() || !j.is_object()) { return recordJson; }
     j["stalls"] = stalls;
     return j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+}
+
+// ---------------------------------------------------------------------------
+// The phase the last session had reached (see telemetry.hpp)
+// ---------------------------------------------------------------------------
+
+std::string exitPhaseWord(std::uint32_t phase, bool signalled) {
+    // In the order of breadcrumb::Phase, from Starting (1) to Finished (11).
+    static const char* const kWords[] = {"starting",         "building-app",      "creating-window",  "first-frame",
+                                         "running",          "shutdown-saving",   "shutdown-receiver", "shutdown-plugins",
+                                         "shutdown-marker",  "shutdown-window",   "finished"};
+    static_assert(sizeof(kWords) / sizeof(kWords[0]) == breadcrumb::kLastPhase, "one word for each phase");
+    if (phase < 1u || phase > breadcrumb::kLastPhase) { return std::string(); }
+    std::string word = kWords[phase - 1u];
+    if (signalled) { word += ".signal"; }
+    return word;
+}
+
+bool validExitPhaseWord(const std::string& word) {
+    if (word.empty()) { return false; }
+    for (std::uint32_t p = 1; p <= breadcrumb::kLastPhase; ++p) {
+        if (word == exitPhaseWord(p, false) || word == exitPhaseWord(p, true)) { return true; }
+    }
+    return false;
+}
+
+std::string exitPhasePathIn(const std::string& configDir) {
+    if (configDir.empty()) { return std::string(); }
+    return configDir + "/" + kExitPhaseFile;
+}
+
+std::string readExitPhase(const std::string& path, std::uint64_t sessionStarted) {
+    if (path.empty() || sessionStarted == 0) { return std::string(); }
+    std::ifstream in(utf8Path(path), std::ios::binary);
+    if (!in) { return std::string(); }
+    breadcrumb::KeptPhase k{};
+    in.read(reinterpret_cast<char*>(&k), sizeof k);
+    if (in.gcount() != static_cast<std::streamsize>(sizeof k)) { return std::string(); }
+    if (k.magic != breadcrumb::kKeptMagic || k.sessionStarted != sessionStarted || k.signalled > 1u) { return std::string(); }
+    return exitPhaseWord(k.phase, k.signalled == 1u);
+}
+
+bool keepExitPhase(const std::string& path, std::uint64_t sessionStarted) {
+    stopKeepingExitPhase();
+    if (path.empty()) { return false; }
+    void* view = nullptr;
+#if defined(_WIN32)
+    const std::filesystem::path file = utf8Path(path);
+    const HANDLE f = ::CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                   OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) { return false; }
+    const HANDLE mapping = ::CreateFileMappingW(f, nullptr, PAGE_READWRITE, 0, sizeof(breadcrumb::KeptPhase), nullptr);
+    ::CloseHandle(f);
+    if (mapping == nullptr) { return false; }
+    view = ::MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, sizeof(breadcrumb::KeptPhase));
+    ::CloseHandle(mapping);   // the view keeps the mapping alive
+    if (view == nullptr) { return false; }
+#else
+    const int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd < 0) { return false; }
+    // Real bytes, not a hole: a write into a hole on a full disk is a SIGBUS.
+    const char zeros[sizeof(breadcrumb::KeptPhase)] = {};
+    if (::pwrite(fd, zeros, sizeof zeros, 0) != static_cast<ssize_t>(sizeof zeros) || ::ftruncate(fd, sizeof zeros) != 0) {
+        ::close(fd);
+        return false;
+    }
+    void* const mapped = ::mmap(nullptr, sizeof(breadcrumb::KeptPhase), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    ::close(fd);
+    if (mapped == MAP_FAILED) { return false; }
+    view = mapped;
+#endif
+    auto* const k = static_cast<breadcrumb::KeptPhase*>(view);
+    const breadcrumb::Snapshot now = breadcrumb::read(breadcrumb::g_block.load(std::memory_order_acquire));
+    const std::uint32_t phase = static_cast<std::uint32_t>(now.valid ? now.phase : breadcrumb::Phase::Starting);
+    breadcrumb::detail::at(k->magic).store(0u, std::memory_order_relaxed);
+    breadcrumb::detail::at(k->phase).store(phase, std::memory_order_relaxed);
+    breadcrumb::detail::at(k->signalled).store(0u, std::memory_order_relaxed);
+    breadcrumb::detail::at(k->reserved).store(0u, std::memory_order_relaxed);
+    breadcrumb::detail::at(k->sessionStarted).store(sessionStarted, std::memory_order_relaxed);
+    breadcrumb::detail::at(k->magic).store(breadcrumb::kKeptMagic, std::memory_order_release);
+    breadcrumb::g_kept.store(k, std::memory_order_release);
+    return true;
+}
+
+void stopKeepingExitPhase() {
+    if (breadcrumb::KeptPhase* k = breadcrumb::g_kept.exchange(nullptr, std::memory_order_acq_rel)) {
+        breadcrumb::detail::at(k->magic).store(0u, std::memory_order_release);
+    }
 }
 
 }  // namespace cascade::core

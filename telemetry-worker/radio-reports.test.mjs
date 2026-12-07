@@ -199,6 +199,17 @@ test('first-session records never add a launch: three of them leave the usage da
   assert.equal(await launchCountHolds(worker), true);
 });
 
+test('a first-session record sent at an orderly quit (0.99.119) is accepted, stored with its word, and is no launch', async () => {
+  const r = await send(worker, firstSessionText({ trigger: 'at-quit' }));
+  assert.equal(r.status, 204);
+  assert.equal(r.usage.length, 0);
+  assert.equal(r.first.length, 1);
+  assert.equal(r.first[0].blobs[15], 'at-quit');
+  const other = await send(worker, firstSessionText({ trigger: 'at-exit' }));
+  assert.equal(other.status, 400);
+  assert.equal(other.first.length, 0);
+});
+
 test('a first-session row has the usage columns in the same places, plus trigger, session id, sequence and time', async () => {
   const r = await send(worker, firstSessionText());
   const u = (await send(worker, JSON.stringify({

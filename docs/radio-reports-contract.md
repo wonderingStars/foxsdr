@@ -507,6 +507,12 @@ When: only in the install's FIRST session (`launches` is 1), about 60 seconds af
 at most once a minute and at most 6 times in the session. Each message carries the health tokens counted SO FAR, so a later
 one supersedes an earlier one. An install with Usage reporting off sends none.
 
+From 0.99.119 it is sent once more when the first session quits in order (`trigger` `at-quit`), whether or not a minute has
+passed, outside the once-a-minute spacing and the six. It goes in the quit's one bounded send (1.5 s, then a short grace in
+which the transfer is cancelled); if that send does not deliver it, the app drops it at the next start. The other two
+triggers' records stay queued and are sent later, as before. A Worker that does not know the word answers `refused:
+bad-field` and the app drops the record, so the Worker is deployed before the app that sends it.
+
 It is NOT a usage report and the Worker never writes it where a usage row goes:
 
 * One usage row is one launch, to every reader (`usage.ps1`, the widget, the site's reliability and health pages). A
@@ -525,7 +531,7 @@ with exactly the usage record's meaning, limits and "not reported" rules (the Wo
 
 | Field | Type | Limit | Required | Meaning |
 |---|---|---|---|---|
-| `trigger` | string | `after-minute` or `on-failure` | yes | why it was sent now |
+| `trigger` | string | `after-minute`, `on-failure` or `at-quit` | yes | why it was sent now |
 | `launches` | integer | exactly `1` | yes | the install's first session; anything else is refused (`not-first-session`) |
 | `v`, `os`, `arch` | string | as the usage record | yes | |
 

@@ -30,6 +30,7 @@
 // second cannot be told apart, and the kills below leave a second between them.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -43,6 +44,11 @@
 #include <vector>
 
 #include <nlohmann/json.hpp>
+
+#if defined(_WIN32)
+#include <winsock2.h>   // before <windows.h>
+#pragma comment(lib, "ws2_32.lib")
+#endif
 
 #include "core/breadcrumb.hpp"
 #include "core/config.hpp"
@@ -100,13 +106,14 @@ struct App {
 
 // Starts the application with `args` against the scratch tree `dir`. `sentinel` puts
 // the sentinel seam on, so that a run ended by TerminateProcess has its ending written.
-App startApp(const fs::path& dir, const std::string& args, bool sentinel) {
+App startApp(const fs::path& dir, const std::string& args, bool sentinel,
+             const std::string& telemetryUrl = "http://127.0.0.1:9") {
     App a;
     a.dir = dir;
     ::SetEnvironmentVariableA("FOXSDR_DIAG_DIR", dir.string().c_str());
     ::SetEnvironmentVariableA("CASCADE_CONFIG_TEST", (dir / "config.json").string().c_str());
     ::SetEnvironmentVariableA("CASCADE_SENTINEL_TEST", sentinel ? "1" : nullptr);
-    ::SetEnvironmentVariableA("FOXSDR_TELEMETRY_URL", "http://127.0.0.1:9");
+    ::SetEnvironmentVariableA("FOXSDR_TELEMETRY_URL", telemetryUrl.c_str());
     ::SetEnvironmentVariableA("FOXSDR_CRASH_URL", nullptr);
 
     SECURITY_ATTRIBUTES sa{};
@@ -278,6 +285,65 @@ bool runStaged(const fs::path& dir, bool expectLine, std::string* logOut) {
     return saw || !expectLine;
 }
 
+// A STAND-IN FOR THE SERVICE on this computer that counts every connection the application makes to it: what leaves the application, not what it
+// writes down. The usage record is posted over https only (telemetry.cpp), so there is no body to read here - the stand-in has no certificate - and
+// a connection accepted is the application trying to send. It is closed at once.
+struct Sink {
+    SOCKET listener = INVALID_SOCKET;
+    std::thread th;
+    std::atomic<int> connections{0};
+    int port = 0;
+    Sink() {
+        WSADATA wsa{};
+        CHECK(::WSAStartup(MAKEWORD(2, 2), &wsa) == 0);
+        listener = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        sockaddr_in at{};
+        at.sin_family = AF_INET;
+        at.sin_addr.s_addr = ::htonl(INADDR_LOOPBACK);
+        CHECK(::bind(listener, reinterpret_cast<sockaddr*>(&at), sizeof at) == 0);
+        int len = sizeof at;
+        CHECK(::getsockname(listener, reinterpret_cast<sockaddr*>(&at), &len) == 0);
+        port = ::ntohs(at.sin_port);
+        CHECK(::listen(listener, 16) == 0);
+        th = std::thread([this] {
+            for (;;) {
+                const SOCKET s = ::accept(listener, nullptr, nullptr);
+                if (s == INVALID_SOCKET) { return; }   // the listener was closed
+                ++connections;
+                ::closesocket(s);
+            }
+        });
+    }
+    ~Sink() {
+        ::closesocket(listener);
+        if (th.joinable()) { th.join(); }
+        ::WSACleanup();
+    }
+    std::string url() const { return "https://127.0.0.1:" + std::to_string(port); }
+};
+
+// What an unfinished session that was `running` leaves: its page beside config.json, and the config that says it did not finish.
+void leaveUnfinished(const fs::path& dir, bool usageOn) {
+    const std::uint64_t began = nowEpoch() - 120;
+    AppConfig cfg;
+    cfg.telemetryEnabled = usageOn;
+    cfg.telemetryInstallId = newInstallId();
+    cfg.telemetryLaunches = 4;
+    cfg.telemetryCleanExit = false;
+    cfg.telemetrySessionStarted = began;
+    cfg.diagnosticsEnabled = true;
+    // with the switch OFF, a record an earlier run left unsent is there too: not even that may leave
+    if (!usageOn) { cfg.telemetryPending = "{\"v\":\"0.99.119\",\"exit_phase\":\"running\"}"; }
+    std::string err;
+    CHECK(ConfigStore::writeFile((dir / "config.json").string(), ConfigStore::serialize(cfg), err));
+    breadcrumb::KeptPhase k{};
+    k.magic = breadcrumb::kKeptMagic;
+    k.phase = static_cast<std::uint32_t>(Phase::Running);
+    k.sessionStarted = began;
+    std::ofstream out(dir / kExitPhaseFile, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(&k), sizeof k);
+}
+
 #endif  // _WIN32
 
 }  // namespace
@@ -444,6 +510,7 @@ int main() {
         const Counts c = countsOf(loadConfig(dir));
         CHECK(c.crashes == 2 && c.died == 1 && c.unknown == 1 && c.killed == 0 && c.sum() == 2);
         CHECK(countOf(log, "previous session ended: ") == 0);
+        CHECK(!contains(loadConfig(dir).telemetryPending, "exit_phase"));   // (0.99.119) a clean previous session: no phase is said
         std::error_code ec;
         if (g_checksFailed == 0) { fs::remove_all(dir, ec); }
     }
@@ -515,8 +582,14 @@ int main() {
         closeApp(app);
 
         const AppConfig after = loadConfig(dir);
+        // WHERE IT HAD GOT TO (0.99.119): the last start's record says the phase the killed run was in - from the page the real application kept and
+        // TerminateProcess left behind.
+        {
+            const nlohmann::json rec = nlohmann::json::parse(after.telemetryPending, nullptr, false);
+            CHECK(rec.is_object() && rec.value("exit_phase", std::string()) == "running");
+        }
         last = countsOf(after);
-        std::printf("real kills: crashes %llu, died/killed/ended/unknown %llu/%llu/%llu/%llu\n",
+        std::printf("real kills:crashes %llu, died/killed/ended/unknown %llu/%llu/%llu/%llu\n",
                     static_cast<unsigned long long>(last.crashes), static_cast<unsigned long long>(last.died),
                     static_cast<unsigned long long>(last.killed), static_cast<unsigned long long>(last.ended),
                     static_cast<unsigned long long>(last.unknown));
@@ -530,6 +603,36 @@ int main() {
         const std::size_t killedAt = log.find("previous session ended: killed (");
         const std::size_t diedAt = log.find("previous session ended: died (crash exit code: access violation");
         CHECK(killedAt != std::string::npos && diedAt != std::string::npos && killedAt < diedAt);
+        std::error_code ec;
+        if (g_checksFailed == 0) { fs::remove_all(dir, ec); }
+    }
+    // =======================================================================
+    // WHAT LEAVES THE MACHINE (0.99.119). The record of a run is sent by the next
+    // start, so each case is two starts: with Usage reporting ON the first writes
+    // a record that says `exit_phase` and the second connects to send it; with it
+    // OFF neither start connects at all.
+    // =======================================================================
+    for (const bool usageOn : {true, false}) {
+        const fs::path dir = scratch(usageOn ? "leaves-on" : "leaves-off");
+        leaveUnfinished(dir, usageOn);
+        Sink sink;
+        std::string written;   // the record the first start left for the second to send
+        for (int i = 0; i < 2; ++i) {
+            App app = startApp(dir, "--frames 600", /*sentinel=*/false, sink.url());
+            CHECK(app.started);
+            CHECK(waitExit(app, 60000) == 0);
+            closeApp(app);
+            if (i == 0) { written = loadConfig(dir).telemetryPending; }
+        }
+        sleepMs(1000);
+        std::printf("usage reporting %s: %d connection(s) reached the stand-in\n", usageOn ? "ON" : "OFF", sink.connections.load());
+        if (usageOn) {
+            CHECK(contains(written, "\"exit_phase\":\"running\""));
+            CHECK(sink.connections.load() >= 1);   // the control: the stand-in does see this application send
+        } else {
+            CHECK(written.empty());
+            CHECK(sink.connections.load() == 0);
+        }
         std::error_code ec;
         if (g_checksFailed == 0) { fs::remove_all(dir, ec); }
     }

@@ -20,7 +20,8 @@ export const REASON_CLASSES = LISTS.reasonClasses;
 export const TRIGGERS = LISTS.triggers;
 export const CHANNELS = LISTS.channels;
 export const UPDATE_CHANNELS = LISTS.updateChannels;
-export const FIRST_SESSION_TRIGGERS = ['after-minute', 'on-failure'];
+// `at-quit` (0.99.119): the first session ended in order; most of them are shorter than the minute `after-minute` waits.
+export const FIRST_SESSION_TRIGGERS = ['after-minute', 'on-failure', 'at-quit'];
 // Named for a later schema (a batched envelope, contract section 3.9) and refused until it is defined.
 export const RESERVED_KINDS = ['radio_batch'];
 export const JOURNAL_KINDS = Object.keys(KIND_SPECS);

@@ -290,6 +290,43 @@ void testPreConfigureBufferWithUsageOff() {
     }
 }
 
+// 0.99.119: the first-session record sent once more at an orderly quit obeys the same switch
+void testFirstSessionAtQuit() {
+    std::printf("D1c the first-session record of an orderly quit: posted with Usage reporting on, nothing on disk or posted with it off, or switched off before the quit\n");
+    const char* const rec = "{\"v\":\"0.99.119\",\"os\":\"Windows 10.0.22631\",\"arch\":\"x64\",\"launches\":1}";
+    {
+        Bench b("d1c-on");                                  // the control: the same calls with Usage reporting on do leave
+        rr::Reporter rep;
+        rep.configure(b.options(true, true, 1));
+        rep.firstSession(rec, "at-quit");
+        rep.flushAtQuit(1500);
+        rep.shutdown();
+        CHECK(b.sentOfKind("first_session") == 1);
+    }
+    {
+        Bench b("d1c-off");
+        rr::Reporter rep;
+        rep.configure(b.options(false, true, 1));
+        rep.firstSession(rec, "at-quit");
+        rep.flushAtQuit(1500);
+        rep.shutdown();
+        CHECK(b.posts() == 0);
+        CHECK(b.everything().find("first_session") == std::string::npos);
+        CHECK(b.everything().find("at-quit") == std::string::npos);
+    }
+    {
+        Bench b("d1c-switched");                            // queued, then switched off before the quit's send
+        rr::Reporter rep;
+        rep.configure(b.options(true, true, 1));
+        rep.firstSession(rec, "at-quit");
+        identityOff(rep);
+        rep.flushAtQuit(1500);
+        rep.shutdown();
+        CHECK(b.posts() == 0);
+        CHECK(b.everything().find("at-quit") == std::string::npos);
+    }
+}
+
 // the first-session record a failure raises on a first launch (control: with Usage reporting on it is queued)
 void testFirstSessionOnFailure() {
     std::printf("D1b the first-session record a failure raises on a first launch: queued with Usage reporting on, never with it off\n");
@@ -648,6 +685,7 @@ int main() {
     testQueuedFailuresGoWhenSwitchedOff();
     testPreConfigureBufferWithUsageOff();
     testFirstSessionOnFailure();
+    testFirstSessionAtQuit();
     testFilesFromEarlierVersionsAreNeverSent();
     testDegradedResendAfterOptOut();
     testOptOutDuringABatchOfFailures();
