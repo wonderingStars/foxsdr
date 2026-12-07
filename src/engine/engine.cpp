@@ -11083,6 +11083,9 @@ void Engine::usageFamilyClear(UsageEdge edge) {
     // the lifetime counters under the install id: with the id deleted they do not exist; a new id's life begins now (this launch is its first)
     telemetryCrashes_ = 0;
     telemetryExits_ = cascade::core::ExitCounts{};
+    // where the previous session had got to goes with the counters, and this session's own phase is no longer kept for the next one (0.99.119)
+    telemetryExitPhase_.clear();
+    cascade::core::stopKeepingExitPhase();
     // (not at a start: the previous exit's evidence is still read and its line written for the person's own log - only the counters stopped; review 4 D4. The refinement is guarded by the switch.)
     if (edge != UsageEdge::StartOff) { exitCausePending_ = false; }
     telemetryLaunches_ = on ? 1u : 0u;
@@ -11121,6 +11124,8 @@ void Engine::diagnosticsFamilyEdge(bool on, bool atStart) {
     switchEdges_.fetch_add(1);   // the save at once (brief 80): the interface's half already holds the new switch (applyInterfaceConfig copied it first)
     cascade::core::StallLedger::forgetOffThread(stallLedger_);   // (its file is rewritten off this thread: this runs on the pass, lane E27)
     healthLedger_->forget();
+    telemetryExitPhase_.clear();                                  // (0.99.119) nothing read before the edge is reported, and nothing is kept again until the next start
+    cascade::core::stopKeepingExitPhase();                        // (memory only: no disk on the pass)
     cascade::core::issue::discardPendingIssueReports();
     cascade::core::trail::clear();
     cascade::core::DiagLog::instance().markReportFloor(cascade::core::DiagLog::ReportFamily::Diagnostics);
@@ -11279,6 +11284,20 @@ void Engine::telemetryStartup(const cascade::core::AppConfig& cfgGiven, const st
     } else {
         healthLedger_->disarm();
         if (!second) { cascade::core::health::HealthLedger::removeFile(healthLedgerPath_); }
+    }
+    // WHERE THE PREVIOUS SESSION HAD GOT TO (0.99.119): read before this session writes its own over it, and only on the terms of the exit split - Usage
+    // reporting on, Diagnostics on, and a session that did not finish. Otherwise nothing is kept, and a file an earlier run left is removed (never by a
+    // second copy, whose configDir is empty).
+    {
+        const std::string phasePath = cascade::core::exitPhasePathIn(configDir);
+        telemetryExitPhase_.clear();
+        if (telemetryEnabled_ && !telemetryInstallId_.empty() && cfg.diagnosticsEnabled && !phasePath.empty()) {
+            if (!cfg.telemetryCleanExit) { telemetryExitPhase_ = cascade::core::readExitPhase(phasePath, cfg.telemetrySessionStarted); }
+            (void)cascade::core::keepExitPhase(phasePath, telemetrySessionStartedEpoch_);
+        } else {
+            cascade::core::stopKeepingExitPhase();
+            if (!second) { cascade::core::StallLedger::removeFile(phasePath); }
+        }
     }
     // Last session's report goes now, on a thread, while the window is coming
     // up. Nothing waits for it and nothing reports if it fails.

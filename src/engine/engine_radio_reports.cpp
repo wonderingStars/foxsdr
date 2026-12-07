@@ -103,6 +103,7 @@ cascade::core::TelemetryReport Engine::telemetrySnapshot() {
     r.launches = telemetryLaunches_;
     r.crashes = telemetryCrashes_;
     r.exits = telemetryExits_;
+    r.exitPhase = telemetryExitPhase_;
     r.stalls = stallLedger_->count();
     r.health = healthLedger_->encoded();
     const double now = host_->wallTimeS();
@@ -573,6 +574,12 @@ void Engine::radioReportsQuit() {
         ev.set("listed", radioScanModels_);
         ev.set("sessionSec", static_cast<long long>(std::clamp<double>(now - radioSessionBaseS_, 0.0, 2592000.0)));
         g.event(ev);
+    }
+    // THE FIRST SESSION ONCE MORE (contract 7, 0.99.119): most first sessions end inside the minute `after-minute` waits for, and the usage record of one is only sent if the program is
+    // started again. It goes with the send below and under that send's bound; the reporter holds the Usage switch's gate, and drops it if the service does not answer now.
+    if (telemetryLaunches_ == 1) {
+        telemetryAccrueMode();
+        g.firstSession(telemetrySnapshot().toJson(), "at-quit");
     }
     g.flushAtQuit(1500);
 }

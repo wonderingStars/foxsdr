@@ -444,6 +444,7 @@ int main() {
         const Counts c = countsOf(loadConfig(dir));
         CHECK(c.crashes == 2 && c.died == 1 && c.unknown == 1 && c.killed == 0 && c.sum() == 2);
         CHECK(countOf(log, "previous session ended: ") == 0);
+        CHECK(!contains(loadConfig(dir).telemetryPending, "exit_phase"));   // (0.99.119) a clean previous session: no phase is said
         std::error_code ec;
         if (g_checksFailed == 0) { fs::remove_all(dir, ec); }
     }
@@ -515,8 +516,14 @@ int main() {
         closeApp(app);
 
         const AppConfig after = loadConfig(dir);
+        // WHERE IT HAD GOT TO (0.99.119): the last start's record says the phase the killed run was in - from the page the real application kept and
+        // TerminateProcess left behind.
+        {
+            const nlohmann::json rec = nlohmann::json::parse(after.telemetryPending, nullptr, false);
+            CHECK(rec.is_object() && rec.value("exit_phase", std::string()) == "running");
+        }
         last = countsOf(after);
-        std::printf("real kills: crashes %llu, died/killed/ended/unknown %llu/%llu/%llu/%llu\n",
+        std::printf("real kills:crashes %llu, died/killed/ended/unknown %llu/%llu/%llu/%llu\n",
                     static_cast<unsigned long long>(last.crashes), static_cast<unsigned long long>(last.died),
                     static_cast<unsigned long long>(last.killed), static_cast<unsigned long long>(last.ended),
                     static_cast<unsigned long long>(last.unknown));

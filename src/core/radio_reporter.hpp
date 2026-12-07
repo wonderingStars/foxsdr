@@ -220,6 +220,7 @@ public:
 
     // The first-session record (contract 7): `usageJson` is TelemetryReport::toJson() of the session so far. Sent only in the install's first
     // session (launches == 1), once about a minute in and again on a failure, at most one a minute and 6 a session. It never touches the ledgers.
+    // `at-quit` (0.99.119) is once more at an orderly quit, outside that spacing and that six; unsent by that quit, it is never sent.
     void firstSession(const std::string& usageJson, const std::string& trigger);
 
     // The keys of the radios open right now (for the beat). The engine sets it when a radio opens or closes.

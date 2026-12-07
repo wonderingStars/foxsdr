@@ -2225,6 +2225,40 @@ int main(int argc, char** argv) {
         keep(firsts);
     }
 
+    // --- THE FIRST SESSION THAT ENDS INSIDE ITS FIRST MINUTE (0.99.119): the record is sent once more by an orderly quit ------------------------------
+    {
+        std::printf("  a first session quit after 20 s sends one first-session record `at-quit`; a second session and Usage off send none\n");
+        struct Case { const char* name; std::uint64_t launches; bool usageOn; std::size_t want; };
+        const Case cases[] = {{"quit-first", 1, true, 1}, {"quit-second", 2, true, 0}, {"quit-off", 1, false, 0}};
+        for (const Case& c : cases) {
+            resetFake();
+            th::TestWindow app;
+            Rig rig(c.name);
+            rr::Reporter::Options o;
+            o.dir = (rig.dir / "radio-reports").string();
+            o.endpoint = "http://127.0.0.1:9/";
+            o.liveSend = false;
+            o.identity.installId = c.usageOn ? kInstallId : "";
+            o.identity.version = "0.99.119";
+            o.identity.os = "Windows 10.0.22631";
+            o.identity.arch = "x64";
+            o.identity.launches = c.launches;
+            rr::global().configure(o);
+            Access::setLaunches(app, c.launches);
+            Access::ageSession(app, 20);
+            Access::pass(app);
+            Access::quit(app);
+            const std::vector<json> firsts = ofKind(queued(rig.qdir()), "first_session");
+            CHECK(firsts.size() == c.want);
+            if (!firsts.empty()) {
+                const json& b = firsts[0]["body"];
+                CHECK(b["trigger"] == "at-quit" && b["launches"] == 1);
+                CHECK(b.value("sessionSec", 0) >= 0);
+                CHECK(!b.contains("id") && !b.contains("window") && !b.contains("exit_phase"));
+            }
+        }
+    }
+
     // --- RADIOS 2 TO 8 (the same function restores each of them) --------------------------------------------------------------------------------------
     {
         std::printf("  the restore of an added radio that fails is its own report\n");

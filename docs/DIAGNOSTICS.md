@@ -842,6 +842,17 @@ attributed to a new one. `tests/test_stall_count.cpp` holds all of this, includi
 the real capture on the real watchdog thread; the Worker side is held by
 `telemetry-worker/worker.test.mjs`.
 
+**Where an unfinished session had got to rides beside the count (since 0.99.119).** The record's `crashes` and exit split
+say that a session never finished, not how far it got. While a session runs, with Usage reporting and Diagnostics both
+on, the same calls that feed the sentinel's breadcrumb (`setPhase`, `noteExit`) also write the phase number into a
+24-byte page mapped over `telemetry-exit-phase` beside `config.json` (`core/breadcrumb.hpp`, `KeptPhase`): no file call
+on the way, and the page's contents survive the process however it ends. The next start reads it when the settings say
+the previous session did not finish and the page carries that session's start time, and its usage record sends
+`exit_phase`: one of the sentinel's phase ids, with `.signal` when a signal ended it (Linux). A second running copy
+neither writes nor removes it; either switch off, and nothing is kept. A death before the first forced save of a session
+is not counted as unclean at all, so it has no word either. `tests/test_telemetry.cpp`, `test_off_period_engine.cpp` and
+`test_exit_cause_app.cpp` hold it.
+
 **Failures that are not crashes are counted the same way (since 0.99.64).** A radio that
 would not open, no sound output, an update or a plugin install that failed:
 the application does not crash, so no report exists, and a release in which

@@ -2313,6 +2313,9 @@ private:
     std::string telemetryLedgerPath_;   // beside config.json; empty = memory only
     std::shared_ptr<cascade::core::health::HealthLedger> healthLedger_ = cascade::core::health::globalLedger();
     std::string healthLedgerPath_;
+    // WHERE THE PREVIOUS SESSION HAD GOT TO when it ended without finishing (0.99.119, core/telemetry.hpp exitPhaseWord): read once at start-up, sent in
+    // this session's usage record, emptied at every edge of either data switch.
+    std::string telemetryExitPhase_;
     // The samples watch healthPoll() keeps for the radio just installed: its driver kind, the newest spectrum frame the pipeline held
     // when it was installed (anything newer came from this radio), and the cursor the poll reads frames with. Off once seen to deliver.
     bool healthWatching_ = false;

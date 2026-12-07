@@ -37,6 +37,7 @@
 
 #include "core/app_commands.hpp"
 #include "core/config.hpp"
+#include "core/breadcrumb.hpp"
 #include "core/config_halves.hpp"
 #include "core/crash_upload.hpp"
 #include "core/diag_log.hpp"
@@ -380,6 +381,90 @@ int main() {
             const cascade::core::TelemetryReport r = Access::snapshot(app);
             CHECK(r.launches == 1 && r.crashes == 0 && r.exits.killed == 0 && r.exits.unknown == 0);
             CHECK(r.firstRun != "2026-01-02");
+        }
+    }
+
+    // --- X1: where the previous session had got to (0.99.119) -----------------------------------------------------------------------------------------
+    {
+        std::printf("  X1  exit_phase: the phase the previous session had reached is in this session's record; none after a clean one, none with a switch off\n");
+        namespace bc = cascade::core::breadcrumb;
+        const std::uint64_t began = 1790000000;
+        // What a session leaves behind when it dies: the page it kept, as bytes.
+        auto leave = [&](const fs::path& dir, std::uint32_t phase, bool signalled, std::uint64_t session) {
+            bc::KeptPhase k{};
+            k.magic = bc::kKeptMagic;
+            k.phase = phase;
+            k.signalled = signalled ? 1u : 0u;
+            k.sessionStarted = session;
+            std::ofstream out(dir / cascade::core::kExitPhaseFile, std::ios::binary | std::ios::trunc);
+            out.write(reinterpret_cast<const char*>(&k), sizeof k);
+        };
+        auto after = [&](bool usage, bool diag, bool clean) {
+            cascade::core::AppConfig c = startCfg(usage, diag);
+            c.telemetryCleanExit = clean;
+            c.telemetrySessionStarted = began;
+            return c;
+        };
+        // The record's own member: "" when it is not there at all.
+        auto sent = [](th::TestWindow& app) {
+            const std::string pending = Access::journal(app).telemetryPending;
+            if (pending.empty()) { return std::string("no record"); }
+            const json j = json::parse(pending, nullptr, false);
+            return j.contains("exit_phase") ? j["exit_phase"].get<std::string>() : std::string();
+        };
+        for (std::uint32_t phase = 1; phase <= bc::kLastPhase; ++phase) {
+            resetProcessState();
+            th::TestWindow app;
+            Dir d("x1p");
+            const bool signalled = phase % 2 == 0;
+            leave(d.p, phase, signalled, began);
+            Access::startup(app, after(true, true, false), d.str());
+            CHECK(sent(app) == cascade::core::exitPhaseWord(phase, signalled));
+            CHECK(!sent(app).empty());
+        }
+        struct None { const char* name; bool usage, diag, clean; std::uint64_t session; const char* want; };
+        const None nones[] = {{"x1c", true, true, true, began, ""},               // the previous session finished
+                              {"x1s", true, true, false, began - 100, ""},        // the file is an older session's
+                              {"x1d", true, false, false, began, ""},             // Diagnostics off
+                              {"x1u", false, true, false, began, "no record"}};   // Usage reporting off: no record at all
+        for (const None& n : nones) {
+            resetProcessState();
+            th::TestWindow app;
+            Dir d(n.name);
+            leave(d.p, 5, false, n.session);
+            Access::startup(app, after(n.usage, n.diag, n.clean), d.str());
+            CHECK(sent(app) == n.want);
+            // With a switch off the file an earlier run left is removed.
+            if (!n.usage || !n.diag) { CHECK(!fs::exists(d.p / cascade::core::kExitPhaseFile)); }
+        }
+        // END TO END IN ONE PROCESS: a session keeps its own phase as it goes; the next start reads it.
+        {
+            resetProcessState();
+            th::TestWindow app;
+            Dir d("x1e");
+            Access::startup(app, startCfg(true, true), d.str());
+            cascade::core::AppConfig next = Access::journal(app);
+            next.telemetryEnabled = true;
+            next.telemetryInstallId = kId;
+            next.diagnosticsEnabled = true;
+            next.telemetryCleanExit = false;
+            CHECK(next.telemetrySessionStarted != 0);
+            bc::setPhase(bc::Phase::ShutdownUnloadingPlugins);   // and there it is ended
+            Access::startup(app, next, d.str());
+            CHECK(sent(app) == "shutdown-plugins");
+        }
+        // EITHER SWITCH TURNED OFF MID-SESSION takes the word out and stops the keeping; ON again does not bring it back.
+        for (const bool usageSwitch : {true, false}) {
+            resetProcessState();
+            th::TestWindow app;
+            Dir d("x1o");
+            leave(d.p, 5, false, began);
+            Access::startup(app, after(true, true, false), d.str());
+            CHECK(sent(app) == "running");
+            if (usageSwitch) { Access::consent(app, 0); Access::consent(app, 1); }
+            else { Access::interfaceHalf(app, false); Access::interfaceHalf(app, true); }
+            CHECK(sent(app).empty());
+            CHECK(bc::g_kept.load() == nullptr);
         }
     }
 

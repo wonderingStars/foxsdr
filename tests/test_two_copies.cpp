@@ -245,6 +245,7 @@ int main() {
         // what the holder keeps beside the file: a ledger, and a queue folder with a held failure
         { std::ofstream(folder / "telemetry-stalls") << "x"; }
         { std::ofstream(folder / "telemetry-health") << "x"; }
+        { std::ofstream(folder / "telemetry-exit-phase") << "x"; }   // (0.99.119) the page the holder keeps its phase in
         fs::create_directories(folder / "radio-reports");
         { std::ofstream(folder / "radio-reports" / "state.json") << "{}"; }
         cascade::core::ConfigLock holder;
@@ -261,6 +262,10 @@ int main() {
         CHECK(copy.apiFact("fact.consent.holder") == "0");                    // and the windows read it through the table
         CHECK(fs::exists(folder / "telemetry-stalls") && fs::exists(folder / "telemetry-health"));   // the holder's ledgers are still there
         CHECK(fs::exists(folder / "radio-reports" / "state.json"));
+        {   // (0.99.119) neither removed nor written over
+            std::ifstream in(folder / "telemetry-exit-phase", std::ios::binary);
+            CHECK(std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()) == "x");
+        }
         // b: a save of an ordinary change leaves the consent fields as the disk has them (the file said ON, id A, Diagnostics ON, updates ON)
         copy.changeSquelch(p.cfg, -55.0);
         CHECK(enabledOnDisk(p.cfg) && idOnDisk(p.cfg) == kIdA);

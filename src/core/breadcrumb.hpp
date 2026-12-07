@@ -201,6 +201,21 @@ inline std::atomic_ref<T> at(T& v) noexcept {
 }
 }  // namespace detail
 
+// THE PHASE KEPT FOR THE NEXT START (0.99.119). The block above is memory the watcher reads and it is gone with the two processes, so the next start cannot
+// ask it where the last session had got to. This is a second, smaller page, mapped over a file beside the settings (core/telemetry.hpp, keepExitPhase): the
+// same two writers fill it - a phase change, and how the process ended - and the operating system keeps the page's contents when the process dies, however it
+// dies, with no file call on the way. Numbers only. Attached only while Usage reporting and Diagnostics are both on; nullptr otherwise.
+constexpr std::uint32_t kKeptMagic = 0x50455846u;  // "FXEP", little-endian
+struct KeptPhase {
+    std::uint32_t magic;           // kKeptMagic, or 0: nothing is kept here
+    std::uint32_t phase;           // a Phase
+    std::uint32_t signalled;       // 1 when a signal ended the process (Linux), else 0
+    std::uint32_t reserved;        // zero
+    std::uint64_t sessionStarted;  // the settings file's session start (seconds since 1970): which session wrote this
+};
+static_assert(sizeof(KeptPhase) == 24 && offsetof(KeptPhase, sessionStarted) == 16, "the kept page is a file's layout");
+inline std::atomic<KeptPhase*> g_kept{nullptr};
+
 // Takes a ZEROED block (the operating system hands out zeroed pages) and makes it
 // this process's breadcrumb, in phase Starting. Replaces any block attached
 // before; passing nullptr detaches.
@@ -220,11 +235,14 @@ inline void attach(Block* b) noexcept {
 
 inline void setPhase(Phase p) noexcept {
     Block* b = g_block.load(std::memory_order_relaxed);
-    if (b == nullptr) { return; }
     // ONCE THE WINDOW HAS FAILED THE PROCESS'S STAGE IS FIXED (shell retirement R8): the host still stops the engine's service on that path (the receiver this
     // process started, the clean-exit marker), and the service sets the shutdown steps as it goes; the report of a window that could not be created says "phase
     // creating the window", not a shutdown step it never reached (test_window_failed_app).
-    if ((detail::at(b->flags).load(std::memory_order_relaxed) & kFlagWindowFailed) != 0u) { return; }
+    if (b != nullptr && (detail::at(b->flags).load(std::memory_order_relaxed) & kFlagWindowFailed) != 0u) { return; }
+    if (KeptPhase* k = g_kept.load(std::memory_order_acquire)) {
+        detail::at(k->phase).store(static_cast<std::uint32_t>(p), std::memory_order_relaxed);
+    }
+    if (b == nullptr) { return; }
     if (detail::at(b->phase).load(std::memory_order_relaxed) == static_cast<std::uint32_t>(p)) {
         return;
     }
@@ -268,8 +286,11 @@ inline void noteWindowFailed() noexcept { setFlag(kFlagWindowFailed, true); }
 // relaxed store of one word into a page that already exists - no allocation, no lock, no
 // call into the C library - because a signal handler calls it. The LAST write is the
 // truth (an exit() after which a destructor faults is a signal, and the handler's write
-// replaces the exit hook's). Nothing is written in a process with no watcher.
+// replaces the exit hook's). Nothing is written in a process with no watcher, except the one bit the kept page has for it.
 inline void noteExit(ExitHow how, std::uint32_t value) noexcept {
+    if (KeptPhase* k = g_kept.load(std::memory_order_acquire)) {
+        detail::at(k->signalled).store(how == ExitHow::Signalled ? 1u : 0u, std::memory_order_relaxed);
+    }
     Block* b = g_block.load(std::memory_order_relaxed);
     if (b == nullptr) { return; }
     detail::at(b->exitRecord)
