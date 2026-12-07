@@ -146,6 +146,8 @@ namespace cascade::gui {
 
 struct AppWindowTestAccess {
     static cascade::core::Pipeline& pipeline(AppWindow& a) { return th::engine(a).pipeline_; }
+    static void setSourceError(AppWindow& a, const std::string& s) { passseam::on(th::engine(a), [&] { th::engine(a).rx().sourceError_ = s; }); }
+    static std::string sourceError(AppWindow& a) { return passseam::read<std::string>(th::engine(a), [&] { return th::engine(a).rx().sourceError_; }); }
     static void closeDspMinute(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).closeDspMinute(); }); }
     static void pollDspMinute(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).pollDspMinute(); }); }
     static void ageSession(AppWindow& a, double seconds) {
@@ -284,6 +286,57 @@ int main() {
             accounting.push_back(b2.back());
         }
         Pipeline::setDspPhaseLoadForTest("demod", 0);
+    }
+
+    // --- 4b. THE BASELINE ACTED ON (0.99.118): a chain that alone costs more than a block says so, once; a radio's user gets it on the device panel's line --
+    // The load is 700 us a block against a 512 us block at 2 MS/s (headroom 0.7); 200 us (section 4) is 2.5 and says nothing.
+    {
+        p.setSource(nullptr);   // the built-in generator (section 2 installed a paced source for the whole test)
+        CHECK(p.setInputRateHz(2000000.0));
+        CHECK(Access::sourceError(app).empty());   // (section 4's 200 us baseline left nothing on the line)
+        const auto baselineRun = [&] {
+            Access::unarm(app);
+            Access::pollDspMinute(app);
+            Access::pollDspMinute(app);
+            Access::ageSession(app, 10.5);
+            Access::pollDspMinute(app);
+            std::this_thread::sleep_for(std::chrono::milliseconds(2500));   // blocks of 700 us at 512 us each between the marks and the line
+            Access::ageSession(app, 5.0);
+            Access::pollDspMinute(app);
+        };
+        Pipeline::setDspPhaseLoadForTest("demod", 700);
+        const std::size_t heavy0 = linesWith("dsp: this computer cannot keep up").size();
+        // THE BUILT-IN GENERATOR HAS NO RATE TO CHOOSE: the log says it, the panel's line is left empty (advice with nothing to act on).
+        baselineRun();
+        CHECK(linesWith("dsp: this computer cannot keep up").size() == heavy0 + 1u);
+        CHECK(Access::sourceError(app).empty());
+        // A RADIO (a self-paced source) HAS ONE. A device error already on the line is not replaced: it is the more urgent line. The log still says it.
+        p.setSource(std::make_unique<PacedSource>());
+        Access::setSourceError(app, "the radio refused a gain");
+        baselineRun();
+        CHECK(linesWith("dsp: this computer cannot keep up").size() == heavy0 + 2u);
+        CHECK(Access::sourceError(app) == "the radio refused a gain");
+        // ON AN EMPTY LINE the notice is written, in plain words, once for this rate.
+        Access::setSourceError(app, "");
+        baselineRun();
+        CHECK(linesWith("dsp: this computer cannot keep up").size() == heavy0 + 3u);
+        const std::string notice = Access::sourceError(app);
+        std::printf("device panel line: %s\n", notice.c_str());
+        CHECK(notice.find("cannot keep up with the sample rate in use") != std::string::npos);
+        Access::pollDspMinute(app);
+        CHECK(Access::sourceError(app) == notice);
+        CHECK(linesWith("dsp: this computer cannot keep up").size() == heavy0 + 3u);
+        // THE NEXT RATE JUDGES ITSELF: the notice was about the old one and goes when the rate changes.
+        Pipeline::setDspPhaseLoadForTest("demod", 0);
+        CHECK(p.setInputRateHz(1000000.0));
+        Access::pollDspMinute(app);   // sees the new rate
+        CHECK(Access::sourceError(app).empty());
+        // LEAVE THE STATE AS SECTION 4 DID (the next sections read the baseline): 1 MS/s, a baseline taken at 200 us, the paced source.
+        Pipeline::setDspPhaseLoadForTest("demod", 200);
+        baselineRun();
+        Pipeline::setDspPhaseLoadForTest("demod", 0);
+        p.setSource(std::make_unique<PacedSource>());   // as sections 5 onward found it
+        Access::unarm(app);
     }
 
     // --- 5. THE MACHINE LINE CARRIES THE CLOCK AND THE MEMORY, and they fit --------------------------------------------------------------

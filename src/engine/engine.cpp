@@ -1091,6 +1091,12 @@ void Engine::pollDspMinute() {
     }
 }
 
+// THE PLAIN NOTICE for a computer whose chain alone cannot keep up (0.99.118). A tr() key: the catalogues carry it, and dspTooHeavyNotice() is what
+// is written to sourceError_ and what is compared with later.
+static std::string dspTooHeavyNotice() {
+    return tr("This computer cannot keep up with the sample rate in use, so the sound will break up. If you can, choose a lower sample rate.");
+}
+
 // THE BASELINE (2026-11-23, core/dsp_baseline.hpp, docs/DIAGNOSTICS.md "Where the time goes"): once per session, 15 s after the first drain, and again
 // 15 s after the input rate changes, one line saying how much margin this machine has at this rate - the mean time a block took over the last
 // 5 s against the time the block lasts, and where it went - whether or not the session ever drops. The marks are taken at 10 s, so the figures
@@ -1110,6 +1116,8 @@ void Engine::pollDspBaseline(double now) {
         rx().baselineStage_ = 1;
         rx().baselineMarkAtS_ = now + kMarkAfterS;
         rx().baselineDueS_ = now + kSayAfterS;
+        // THE NOTICE BELOW WAS ABOUT THE OLD RATE: the next baseline judges this one, and says it again if it is still too much.
+        if (rx().sourceError_ == dspTooHeavyNotice()) { rx().sourceError_.clear(); }
     }
     if (rx().baselineStage_ == 1 && now >= rx().baselineMarkAtS_) {
         rx().baselineBusyMark_ = rx().pipeline_.dspBusyNs();
@@ -1143,6 +1151,19 @@ void Engine::pollDspBaseline(double now) {
     const std::string text = cascade::core::dspBaselineText(rate, rx().pipeline_.dspBlockSamples(), blocks, busy,
                                                            cascade::core::dspTopPhasesText(phaseNs, names, cascade::core::Pipeline::kDspPhases));
     cascade::core::diagLogf("%s%s", text.c_str(), radioTag.c_str());
+    // THE BASELINE ACTED ON (core/dsp_baseline.hpp dspChainTooHeavy): the chain alone is more than a block's duration. Said in the log, and on the
+    // device panel's line when nothing else is on it (a device error is the more urgent line and stays; the next rate change clears this one).
+    std::uint64_t pluginNs = 0;
+    for (unsigned i = 1; i < cascade::core::Pipeline::kDspPhases; ++i) {
+        if (std::strcmp(names[i], "plugin-iq") == 0) { pluginNs = phaseNs[i]; }
+    }
+    if (cascade::core::dspChainTooHeavy(rate, rx().pipeline_.dspBlockSamples(), blocks, busy, pluginNs)) {
+        cascade::core::diagLogf("dsp: this computer cannot keep up with %.3f MS/s: the chain alone costs more than a block lasts, so samples will be dropped%s", rate / 1.0e6,
+                                radioTag.c_str());
+        // ONLY FOR A SOURCE THAT HAS A RATE TO CHOOSE (a radio: self-paced). The built-in generator's rate is fixed and a recording's is its own, so "choose a
+        // lower sample rate" would be advice with nothing to act on (the 2026-11-23 review of the removed "not keeping up" note); they are only logged.
+        if (rx().sourceError_.empty() && rx().pipeline_.activeSource().selfPaced()) { rx().sourceError_ = dspTooHeavyNotice(); }
+    }
 }
 
 bool Engine::digestClockStarted(double now) {

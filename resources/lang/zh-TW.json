@@ -4471,6 +4471,7 @@
   "This FoxSDR is linked to %s. Replace with %s?": "此 FoxSDR 已關聯到 %s。要替換為 %s 嗎?",
   "This code is no longer valid, so sending has stopped. The code above is kept so you can fix it - paste a current one below.": "此代碼已失效,傳送已停止。上方的代碼會保留以便您修正 - 請在下方貼上有效的代碼。",
   "This computer": "這台電腦",
+  "This computer cannot keep up with the sample rate in use, so the sound will break up. If you can, choose a lower sample rate.": "這台電腦跟不上目前使用的取樣率，聲音會出現斷續。如果可以，請選擇較低的取樣率。",
   "This computer's own network switches and passwords are kept as they are.": "這台電腦本身的網路開關與密碼維持不變。",
   "This copy came from the Microsoft Store, so FoxSDR asks the Microsoft Store once per launch whether it has a newer version. Nothing is sent to foxsdr.com. Nothing is downloaded or installed unless you press the key and confirm the dialog Windows shows.": "此副本來自 Microsoft Store，因此 FoxSDR 每次啟動都會向 Microsoft Store 詢問一次是否有更新版本。不會傳送任何內容至 foxsdr.com。除非您按下按鈕並確認 Windows 顯示的對話方塊，否則不會下載或安裝任何內容。",
   "This decoder is idle: nothing is using it, so it is not running. It starts by itself when you open its window or the Decoder output window. START keeps it running all the time.": "該解碼器處於空閒狀態，因為沒有功能正在使用它。它被停止了。當您開啟自己的視窗或解碼器輸出視窗時，它會自動啟動。啟動按鈕使其持續保持活動狀態。",

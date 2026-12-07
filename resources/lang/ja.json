@@ -4471,6 +4471,7 @@
   "This FoxSDR is linked to %s. Replace with %s?": "このFoxSDRは %s にリンクされています。%s に置き換えますか?",
   "This code is no longer valid, so sending has stopped. The code above is kept so you can fix it - paste a current one below.": "このコードは無効になったため、送信は停止しました。上記のコードは修正できるよう保持されています - 下に有効なコードを貼り付けてください。",
   "This computer": "このコンピューター",
+  "This computer cannot keep up with the sample rate in use, so the sound will break up. If you can, choose a lower sample rate.": "このコンピューターは使用中のサンプルレートに追いつけないため、音が途切れます。可能であれば、より低いサンプルレートを選んでください。",
   "This computer's own network switches and passwords are kept as they are.": "このコンピューター固有のネットワークスイッチとパスワードはそのまま保持されます。",
   "This copy came from the Microsoft Store, so FoxSDR asks the Microsoft Store once per launch whether it has a newer version. Nothing is sent to foxsdr.com. Nothing is downloaded or installed unless you press the key and confirm the dialog Windows shows.": "このコピーは Microsoft Store から入手したものなので、FoxSDR は起動のたびに Microsoft Store に新しいバージョンがあるか問い合わせます。foxsdr.com には何も送信されません。ボタンを押して Windows が表示するダイアログで確認しない限り、何もダウンロードやインストールもされません。",
   "This decoder is idle: nothing is using it, so it is not running. It starts by itself when you open its window or the Decoder output window. START keeps it running all the time.": "このデコーダーは使用されていないため待機中で、動作していません。専用ウィンドウまたはデコーダー出力ウィンドウを開くと自動的に起動します。「開始」を押すと常時動作します。",
