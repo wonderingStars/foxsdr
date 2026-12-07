@@ -863,9 +863,10 @@ private:
                             std::uint32_t& height);
     // Lock held, DSP thread. Hands each conversion's finished samples to the live instances that read it; `block` marks this call, so a
     // conversion that several instances share is drained once. No more than `budget` converted samples per conversion per call.
-    // `gate` is the block's shedding gate (processIq) or null when the ring is not backlogged.
+    // `gate` is the block's shedding gate (processIq) or null when the ring is not backlogged. Returns the converted samples taken
+    // from the conversions, which is how settleIqConversionsForTest knows there is nothing left in them.
     struct ShedGate;
-    void deliverIqLocked(std::uint64_t block, std::size_t budget, ShedGate* gate = nullptr);
+    std::size_t deliverIqLocked(std::uint64_t block, std::size_t budget, ShedGate* gate = nullptr);
     // Lock held. The conversion already running at these rates, or null.
     std::shared_ptr<IqRateFeed> findFeedLocked(double inRateHz, double outRateHz) const;
     // Lock held. Calls fn(IqRateFeed&) once for each distinct conversion that an instance reads.

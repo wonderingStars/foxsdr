@@ -1110,8 +1110,9 @@ void PluginRunner::processIqNow(const float* interleaved, std::size_t frames, st
     collectWorkersLocked();
 }
 
-void PluginRunner::deliverIqLocked(std::uint64_t block, std::size_t budget, ShedGate* gate) {
-    if (iqDeliverBuf_.empty()) { return; }
+std::size_t PluginRunner::deliverIqLocked(std::uint64_t block, std::size_t budget, ShedGate* gate) {
+    std::size_t taken = 0;
+    if (iqDeliverBuf_.empty()) { return taken; }
     const auto live = [](const auto& i) { return i.feed != nullptr && !i.failed && !fault::isQuarantined(i.slot); };
     // A SHED CONVERSION IS LEFT UNDRAINED THIS BLOCK, not dropped: its converter's ring holds what it made (and drops, counted by the converter, what it
     // cannot hold), and the next block drains it - the decoder is late, not short.
@@ -1139,6 +1140,7 @@ void PluginRunner::deliverIqLocked(std::uint64_t block, std::size_t budget, Shed
             const std::size_t n = feed.pull(iqDeliverBuf_.data(), std::min(left, iqDeliverBuf_.size()));
             if (n == 0) { break; }
             left -= n;
+            taken += n;
             // std::complex<float> is laid out as float[2]: this is the ABI's interleaved I,Q,I,Q.
             const float* converted = reinterpret_cast<const float*>(iqDeliverBuf_.data());
             for (IqInstance& i : iqInstances_) {
@@ -1188,6 +1190,7 @@ void PluginRunner::deliverIqLocked(std::uint64_t block, std::size_t budget, Shed
             drain(*imageInstances_[k - nIq].feed, k);
         }
     }
+    return taken;
 }
 
 std::shared_ptr<IqRateFeed> PluginRunner::findFeedLocked(double inRateHz, double outRateHz) const {
@@ -1223,15 +1226,19 @@ bool PluginRunner::settleIqConversionsForTest(int timeoutMs) {
     const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
     for (;;) {
         bool settled = true;
+        std::size_t taken = 0;
         {
             const CurrentRadioScope radioScope(radio());
             std::lock_guard<stall::TaggedMutex> lock(mutex_);
-            // Caught up BEFORE the drain: whatever a caught-up converter has made is in its ring by then, so the drain takes all of it.
+            // Caught up BEFORE the drain: whatever a caught-up converter has made is in its ring by then, so the drains take all of it.
             forEachFeedLocked([&](IqRateFeed& feed) { settled = settled && feed.caughtUp(); });
-            deliverIqLocked(++iqBlock_, static_cast<std::size_t>(-1));
+            // No more at a time than a decoder's queue is sure to hold (iq_decode_worker.cpp kMinDepthFrames), and its thread is waited
+            // for before the next lot.
+            taken = deliverIqLocked(++iqBlock_, 4 * kIqDeliverChunk);
             pollIqLocked();
         }
-        if (settled) { return true; }
+        const bool decoded = settleIqWorkersForTest(timeoutMs);
+        if (settled && taken == 0) { return decoded; }
         if (std::chrono::steady_clock::now() > until) { return false; }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
