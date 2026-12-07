@@ -17,8 +17,8 @@
 1083	NOT_DRIVABLE	-	config file / env var, not a window control (the inventory lists it for completeness)
 1084	NOT_DRIVABLE	-	config file / env var, not a window control (the inventory lists it for completeness)
 1086	NOT_DRIVABLE	-	needs a signal: the fixture run (6.49 phase B): a click on the chart exists only once a chart picture has arrived
-1097	DRIVEN	plugin-wefax-decoder.txt	click "START NOW" on the module page's "Commands" plate key (the plugin's wording), clicked while WEFAX runs; a plugin command whose effect is the plugin's own memory row or picture, which nothing in the engine reads back without a signal
-1098	DRIVEN	plugin-wefax-decoder.txt	click "STOP NOW" on the module page's "Commands" plate key (the plugin's wording), clicked while WEFAX runs; a plugin command whose effect is the plugin's own memory row or picture, which nothing in the engine reads back without a signal
+1097	ASSERTED	plugin-wefax-readback.txt	click "START NOW" and the plugin's own line "WEFAX: started by hand" is read back from the decoder output (wefax-decoder 1.2.0)
+1098	ASSERTED	plugin-wefax-readback.txt	click "STOP NOW" and the plugin's own line "WEFAX: stopped" is read back from the decoder output (wefax-decoder 1.2.0)
 1099	DRIVEN	plugin-wefax-decoder.txt	click "SLANT -10 PPM" on the module page's "Commands" plate key (the plugin's wording), clicked while WEFAX runs; a plugin command whose effect is the plugin's own memory row or picture, which nothing in the engine reads back without a signal
 1100	DRIVEN	plugin-wefax-decoder.txt	click "SLANT +10 PPM" on the module page's "Commands" plate key (the plugin's wording), clicked while WEFAX runs; a plugin command whose effect is the plugin's own memory row or picture, which nothing in the engine reads back without a signal
 1101	DRIVEN	plugin-wefax-decoder.txt	click "SET LEFT EDGE" on the module page's "Commands" plate key (the plugin's wording), clicked while WEFAX runs; a plugin command whose effect is the plugin's own memory row or picture, which nothing in the engine reads back without a signal
