@@ -2114,6 +2114,7 @@
   "Leave channel mode": "Lahku kanalirežiimist",
   "Leave it there": "Jäta sinna",
   "Leave radar scope": "Välju radariekraanilt",
+  "Leave the address empty to search this network: FoxSDR sends one request to your own network and lists the HPSDR radios that answer, or uses the only one. A Hermes-Lite 2 is recognised by itself. Receive only. This has not been tried on a real radio yet.": "Leave the address empty to search this network: FoxSDR sends one request to your own network and lists the HPSDR radios that answer, or uses the only one. A Hermes-Lite 2 is recognised by itself. Receive only. This has not been tried on a real radio yet.",
   "Leave the mode": "Lahku režiimist",
   "Lebanon": "Liibanon",
   "Left": "Vasak",

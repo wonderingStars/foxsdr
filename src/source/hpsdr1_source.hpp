@@ -12,9 +12,11 @@
 // list of hypotheses (duplex, refresh interval, sample full scale, attenuator step).
 //
 // ARGS ("key=value,key=value"):
-//   hpsdr1=host[:port]     the radio (port default 1024); without it, broadcast discovery
+//   hpsdr1=host[:port]     the radio (port default 1024); without it, ONE broadcast discovery on this PC's own network:
+//                          one answer is used, several are listed in the refusal (type the address of the one wanted), none gives a plain message
 //   mac=aa:bb:cc:dd:ee:ff  choose among several that answered
-//   profile=generic|redpitaya   generic: 48/96/192/384 kHz, an attenuator 0..31 dB, tuning range not
+//   profile=generic|redpitaya|hl2   without it the radio's own discovery reply chooses: Board_ID 0x06 = hl2 (Hermes-Lite 2),
+//                          anything else generic; a typed profile= always wins. generic: 48/96/192/384 kHz, an attenuator 0..31 dB, tuning range not
 //                          stated by the document; redpitaya: 48/96/192 kHz, 0 .. 61.44 MHz, no gain
 //                          control (both numbers are Pavel Demin's page for the Red Pitaya, not a
 //                          manufacturer's specification)
@@ -40,6 +42,10 @@
 namespace cascade::source {
 
 enum class Hpsdr1Profile { Generic, RedPitaya, HermesLite2 };
+
+// Which of the radios that answered discovery to use. `searching` = no address was typed (the request was a broadcast). Null with `why` set when
+// none can be used: nothing answered (a plain sentence), nothing matched mac=, or several answered with nothing to choose by (they are listed).
+const HpsdrDevice* chooseDiscovered(const std::vector<HpsdrDevice>& found, bool searching, const std::string& wantMac, std::string& why);
 
 class Hpsdr1Source : public NetSampleSource {
 public:

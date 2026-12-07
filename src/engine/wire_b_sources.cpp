@@ -92,6 +92,12 @@ bool normaliseSourceArgs(const SourceKind& kind, const std::string& typed, std::
     if (t.size() > 512) { why = "the arguments are longer than 512 characters"; return false; }
     if (hasControlChar(t)) { why = "the arguments hold a control character"; return false; }
     const std::string prefix = std::string(kind.key) + "=";
+    // HPSDR protocol 1 only: an empty address is a request to search this PC's own network (Hpsdr1Source does one broadcast discovery and says what answered),
+    // so "" and ",option=..." are kept as "hpsdr1=" and "hpsdr1=,option=...". Every other address row still refuses an empty address.
+    if (kind.needsAddress && std::string_view(kind.key) == "hpsdr1" && (t.empty() || t.front() == ',' || t == prefix || t.rfind(prefix + ",", 0) == 0)) {
+        args = t.empty() ? prefix : (t.front() == ',' ? prefix + t : t);
+        return true;
+    }
     if (!kind.needsAddress) {
         args = (t.empty() && kind.defaultArgs != nullptr) ? std::string(kind.defaultArgs) : t;   // device options only ("lib=...,serial=..."); an empty list is saved as the source's own default (item 33)
         return true;

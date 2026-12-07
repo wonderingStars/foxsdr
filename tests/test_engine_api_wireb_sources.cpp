@@ -57,6 +57,20 @@ void testArguments() {
     CHECK(!wb::normaliseSourceArgs(*rf, "rate=250000,192.168.1.50", args, why));   // an option first: the address would be read as nothing
     CHECK(!wb::normaliseSourceArgs(*rf, std::string("host\x01x"), args, why));
     CHECK(!wb::normaliseSourceArgs(*rf, std::string(600, 'a'), args, why));
+    // HPSDR protocol 1 alone takes an empty address: it means "search this network" (Hpsdr1Source does the one broadcast); the options after it are kept
+    const wb::SourceKind* hp1 = wb::findSourceByKey("hpsdr1");
+    CHECK(hp1 != nullptr);
+    if (hp1 != nullptr) {
+        CHECK(wb::normaliseSourceArgs(*hp1, "", args, why) && args == "hpsdr1=");
+        CHECK(wb::normaliseSourceArgs(*hp1, "  ", args, why) && args == "hpsdr1=");
+        CHECK(wb::normaliseSourceArgs(*hp1, "hpsdr1=", args, why) && args == "hpsdr1=");
+        CHECK(wb::normaliseSourceArgs(*hp1, ",profile=hl2", args, why) && args == "hpsdr1=,profile=hl2");
+        CHECK(wb::normaliseSourceArgs(*hp1, "hpsdr1=,timeout=3000", args, why) && args == "hpsdr1=,timeout=3000");
+        CHECK(wb::normaliseSourceArgs(*hp1, "192.168.1.20,profile=hl2", args, why) && args == "hpsdr1=192.168.1.20,profile=hl2");
+        CHECK(!wb::normaliseSourceArgs(*hp1, "profile=hl2", args, why));   // an option first without the comma is still a mistake
+        const wb::SourceKind* hp2 = wb::findSourceByKey("hpsdr2");
+        CHECK(hp2 != nullptr && !wb::normaliseSourceArgs(*hp2, "", args, why));   // protocol 2 and every other network row still refuse an empty address
+    }
     const wb::SourceKind* ic = wb::findSourceByKey("icr8600");
     CHECK(ic != nullptr);
     if (ic != nullptr) {
