@@ -7,6 +7,7 @@
 
 #include "core/diag_log.hpp"
 #include "core/health_events.hpp"
+#include "sink/audio_default_device.hpp"
 #include "sink/audio_silence.hpp"
 #include "sink/null_output.hpp"
 #include "sink/pa_init.hpp"
@@ -42,6 +43,25 @@ int paOutCallback(const void* /*input*/, void* output, unsigned long frameCount,
     AudioOut::pullBlock(userData, static_cast<float*>(output),
                         static_cast<std::size_t>(frameCount));
     return paContinue;  // stream runs until close(); starvation plays silence
+}
+
+// "THE SYSTEM DEFAULT" AS A PORTAUDIO DEVICE (sink/audio_default_device.hpp has the why and the measurement): the
+// facts of PortAudio's list handed to the pure choice. On Windows MME that is the host's first output, the sound
+// mapper, which follows Windows' default output; everywhere else it is PortAudio's own default. Only the REAL open
+// asks this: the list still marks PortAudio's default row, and the null output needs no device.
+PaDeviceIndex systemDefaultOutputDevice() {
+    const PaDeviceIndex def = Pa_GetDefaultOutputDevice();
+    if (def == paNoDevice) { return def; }
+    const PaDeviceInfo* info = Pa_GetDeviceInfo(def);
+    const PaHostApiInfo* api = info != nullptr ? Pa_GetHostApiInfo(info->hostApi) : nullptr;
+    if (api == nullptr) { return def; }
+    int firstOutput = -1;
+    for (int k = 0; k < api->deviceCount && firstOutput < 0; ++k) {
+        const PaDeviceIndex idx = Pa_HostApiDeviceIndexToDeviceIndex(info->hostApi, k);
+        const PaDeviceInfo* d = idx >= 0 ? Pa_GetDeviceInfo(idx) : nullptr;
+        if (d != nullptr && d->maxOutputChannels > 0) { firstOutput = static_cast<int>(idx); }
+    }
+    return static_cast<PaDeviceIndex>(systemDefaultOutputChoice(api->type == paMME, static_cast<int>(def), firstOutput));
 }
 
 // WHAT A PORTAUDIO REFUSAL MEANS, as one of the five classes the health count
@@ -234,7 +254,7 @@ bool AudioOut::openLocked(int deviceIndex, double sampleRateHz, int channels, Op
     }
 
     const PaDeviceIndex dev = (deviceIndex < 0)
-                                  ? Pa_GetDefaultOutputDevice()
+                                  ? systemDefaultOutputDevice()
                                   : static_cast<PaDeviceIndex>(deviceIndex);
     if (deviceIndex < 0 && dev == paNoDevice) {
         return refuse("no default output device", SoundReason::NoDevice);
