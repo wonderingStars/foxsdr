@@ -519,6 +519,13 @@ struct View3DPublisher::Impl {
         prefs.set(kViewSurvey, survey);
         prefs.set(kViewSonde, sonde);
         prefs.setRaw(kRawPanes, encodePaneChoices(paneBank.choices()));
+        // THE ENTRIES THAT ARE NOT OURS: the saved layouts and the workspace memory are written by their own hosts into the same text at any time after load(); the copy
+        // this publisher read at start-up is older, so take their current bodies before serialising (else a pane's 2D / 3D key or a camera move would write them back stale).
+        {
+            const ViewPrefs current = ViewPrefs::parse(duties.interfaceHalf().view3d);
+            prefs.setRaw(kRawLayouts, current.raw(kRawLayouts));
+            prefs.setRaw(kRawWorkspace, current.raw(kRawWorkspace));
+        }
         const std::string text = prefs.serialize();
         if (text == savedText) { return; }
         savedText = text;
