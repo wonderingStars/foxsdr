@@ -758,7 +758,8 @@ std::vector<std::string> sdrPlayAntennas(unsigned char hwVer, abi::RspDuoModeT d
             // master and slave modes are a second receiver's worth of work and
             // the Source section has one column for one radio.
             if (duoMode == abi::RspDuoMode_Single_Tuner || duoMode == abi::RspDuoMode_Unknown) {
-                return {"Tuner 1", "Tuner 2"};
+                // "Hi-Z" is tuner 1's AM port (setRspDuoAntennaLocked).
+                return {"Tuner 1", "Tuner 2", "Hi-Z"};
             }
             return {"Tuner 1"};
         default: break;
@@ -3152,6 +3153,10 @@ void SdrPlaySource::syncMirrorsAfterLateSuccessLocked(abi::ReasonForUpdateT reas
                    : (ch->rsp2TunerParams.antennaSel == abi::Rsp2_ANTENNA_B) ? "Antenna B"
                                                                               : "Antenna A";
     }
+    if (has(abi::Update_RspDuo_AmPortSelect)) {
+        std::lock_guard<std::mutex> nlk(nameMutex_);
+        antenna_ = rspDuoAntennaLocked();
+    }
 }
 
 void SdrPlaySource::drainLateControl() {
@@ -3610,9 +3615,18 @@ std::vector<GainInfo> SdrPlaySource::gains() const {
     std::vector<GainInfo> g;
     // The sign is turned over here and nowhere else - see the header.
     g.push_back(GainInfo{"IF", -59.0, -20.0, 1.0, GainUnit::Decibels});
-    const int states = sdrPlayLnaStateCount(hwVer_.load(std::memory_order_relaxed));
+    const int states = lnaStatesNow();
     g.push_back(GainInfo{"LNA", 0.0, static_cast<double>(states - 1), 1.0, GainUnit::Steps});
     return g;
+}
+
+int SdrPlaySource::lnaStatesNow() const {
+    const unsigned char hw = hwVer_.load(std::memory_order_relaxed);
+    if (hw == abi::kRspDuo) {
+        std::lock_guard<std::mutex> nlk(nameMutex_);
+        if (antenna_ == "Hi-Z") { return abi::kRspDuoHiZLnaStates; }
+    }
+    return sdrPlayLnaStateCount(hw);
 }
 
 double SdrPlaySource::gainDb(const std::string& name) const {
@@ -3659,7 +3673,7 @@ bool SdrPlaySource::setGainDb(const std::string& name, double db) {
     }
 
     if (name == "LNA") {
-        const int states = sdrPlayLnaStateCount(hwVer_.load(std::memory_order_relaxed));
+        const int states = lnaStatesNow();
         const int state = std::clamp(static_cast<int>(std::llround(db)), 0, states - 1);
         if (ch->tunerParams.gain.LNAstate != static_cast<unsigned char>(state)) {
             BlockRollback rb;
@@ -3899,29 +3913,7 @@ bool SdrPlaySource::setAntenna(const std::string& name) {
             }
         }
     } else if (hw == abi::kRspDuo) {
-        const abi::TunerSelectT want = (name == "Tuner 2") ? abi::Tuner_B : abi::Tuner_A;
-        if (want != device_.tuner) {
-            if (initialised_) {
-                // Live: the API has a call for exactly this and it is the only
-                // way to move the tuner without dropping the stream.
-                const abi::Api& a = api();
-                if (a.SwapRspDuoActiveTuner == nullptr) {
-                    setError("this SDRplay API has no SwapRspDuoActiveTuner");
-                    return false;
-                }
-                const abi::ErrT err = a.SwapRspDuoActiveTuner(
-                    device_.dev, &device_.tuner, ch->rspDuoTunerParams.tuner1AmPortSel);
-                if (err != abi::Success) {
-                    setError(rre::noteControlRefusedText(this, "sdrplay", rre::Control::Antenna, "SwapRspDuoActiveTuner failed: " + errText(a, err)));
-                    return false;
-                }
-                device_.tuner = want;
-            } else {
-                // Stopped: the tuner is fixed at SelectDevice, so there is
-                // nothing for it but a release and a re-select.
-                if (!reselectTunerLocked(want)) { return false; }
-            }
-        }
+        return setRspDuoAntennaLocked(name);
     }
     // Everything else has one antenna and accepting its own name is the
     // DeviceSource contract.
@@ -3930,6 +3922,100 @@ bool SdrPlaySource::setAntenna(const std::string& name) {
         std::lock_guard<std::mutex> nlk(nameMutex_);
         antenna_ = name;
     }
+    return true;
+}
+
+std::string SdrPlaySource::rspDuoAntennaLocked() const {
+    if (device_.tuner == abi::Tuner_B) { return "Tuner 2"; }
+    const abi::RxChannelParamsT* ch = chParamsLocked();
+    return (ch != nullptr && ch->rspDuoTunerParams.tuner1AmPortSel == abi::RspDuo_AMPORT_1)
+               ? "Hi-Z"
+               : "Tuner 1";
+}
+
+// THE RSPduo's THREE INPUTS. "Hi-Z" is tuner A with tuner1AmPortSel on AMPORT_1
+// (API specification 3.15: sdrplay_api_Update_RspDuo_AmPortSelect applies that
+// field, and SwapRspDuoActiveTuner takes it for the move to tuner A). Every
+// Update here is sent only while streaming (updateLocked); on a stopped radio
+// the block is written and Init programs it.
+bool SdrPlaySource::setRspDuoAntennaLocked(const std::string& name) {
+    const bool wantHiZ = (name == "Hi-Z");
+    const abi::TunerSelectT want = (name == "Tuner 2") ? abi::Tuner_B : abi::Tuner_A;
+    const abi::RspDuoAmPortSelectT wantPort = wantHiZ ? abi::RspDuo_AMPORT_1 : abi::RspDuo_AMPORT_2;
+    abi::RxChannelParamsT* ch = chParamsLocked();
+
+    const auto noteWhereItIs = [this]() {
+        std::lock_guard<std::mutex> nlk(nameMutex_);
+        antenna_ = rspDuoAntennaLocked();
+    };
+    const auto sendPort = [this, &ch, &noteWhereItIs](abi::RspDuoAmPortSelectT port) {
+        BlockRollback rb;
+        rb.save(ch->rspDuoTunerParams.tuner1AmPortSel);
+        ch->rspDuoTunerParams.tuner1AmPortSel = port;
+        if (!updateLocked(abi::Update_RspDuo_AmPortSelect, abi::Update_Ext1_None,
+                          "antenna change")) {
+            undoRefusedLocked(rb.take());
+            return false;
+        }
+        noteWhereItIs();
+        return true;
+    };
+
+    // Come off Hi-Z FIRST, as the RSP2 does, before anything else is moved.
+    if (!wantHiZ && device_.tuner == abi::Tuner_A &&
+        ch->rspDuoTunerParams.tuner1AmPortSel == abi::RspDuo_AMPORT_1) {
+        if (!sendPort(abi::RspDuo_AMPORT_2)) { return false; }
+    }
+
+    // The Hi-Z port has fewer LNA states than the other inputs: brought into
+    // range BEFORE the radio is on it.
+    constexpr int kTop = abi::kRspDuoHiZLnaStates - 1;
+    if (wantHiZ && ch->tunerParams.gain.LNAstate > kTop) {
+        BlockRollback rb;
+        rb.save(ch->tunerParams.gain.LNAstate);
+        ch->tunerParams.gain.LNAstate = static_cast<unsigned char>(kTop);
+        if (!updateLocked(abi::Update_Tuner_Gr, abi::Update_Ext1_None, "antenna change")) {
+            undoRefusedLocked(rb.take());
+            return false;
+        }
+        lnaState_.store(kTop, std::memory_order_relaxed);
+    }
+
+    if (want != device_.tuner) {
+        if (initialised_) {
+            // Live: the API has a call for exactly this and it is the only
+            // way to move the tuner without dropping the stream.
+            const abi::Api& a = api();
+            if (a.SwapRspDuoActiveTuner == nullptr) {
+                setError("this SDRplay API has no SwapRspDuoActiveTuner");
+                return false;
+            }
+            const abi::ErrT err = a.SwapRspDuoActiveTuner(device_.dev, &device_.tuner, wantPort);
+            if (err != abi::Success) {
+                setError(rre::noteControlRefusedText(this, "sdrplay", rre::Control::Antenna, "SwapRspDuoActiveTuner failed: " + errText(a, err)));
+                return false;
+            }
+            device_.tuner = want;
+        } else {
+            // Stopped: the tuner is fixed at SelectDevice, so there is
+            // nothing for it but a release and a re-select.
+            if (!reselectTunerLocked(want)) { return false; }
+        }
+        ch = chParamsLocked();
+        if (ch == nullptr) {
+            setError("no SDRplay device is open");
+            return false;
+        }
+        noteWhereItIs();
+    }
+
+    // The port itself, on tuner A: the one thing "Hi-Z" and "Tuner 1" differ in.
+    if (device_.tuner == abi::Tuner_A && ch->rspDuoTunerParams.tuner1AmPortSel != wantPort) {
+        if (!sendPort(wantPort)) { return false; }
+    }
+
+    std::lock_guard<std::mutex> nlk(nameMutex_);
+    antenna_ = name;
     return true;
 }
 

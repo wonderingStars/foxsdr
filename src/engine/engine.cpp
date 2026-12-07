@@ -3934,6 +3934,13 @@ void Engine::adoptDeviceMirrors(cascade::source::DeviceSource& dev, const std::s
     rx().deviceAntennas_ = dev.antennas();
     if (!rx().deviceAntenna_.empty()) { dev.setAntenna(rx().deviceAntenna_); }
     rx().deviceAntenna_ = dev.antenna();
+    // AN RSPduo's Hi-Z INPUT HAS FEWER LNA STATES than its other inputs, and the ranges and values above were read before the port was put back.
+    if (dynamic_cast<cascade::source::SdrPlaySource*>(&dev) != nullptr) {
+        rx().deviceGainRanges_ = dev.gains();
+        for (std::size_t i = 0; i < rx().deviceGainNames_.size() && i < rx().deviceGainsDb_.size(); ++i) {
+            rx().deviceGainsDb_[i] = static_cast<float>(dev.gainDb(rx().deviceGainNames_[i]));
+        }
+    }
 }
 
 std::unique_ptr<cascade::source::DeviceSource> Engine::openDeviceSync(
@@ -9942,7 +9949,11 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             if (rx().device_ == nullptr) { return refuse(FOXAPI_NO_DEVICE, "no radio is open"); }
             auto out = std::make_shared<FoxCommandResult>(res);
             const std::string before = radioLeavesControlThread() ? rx().device_->antenna() : std::string();  // (for Cancel)
-            const auto showAntenna = [this]() { rx().deviceAntenna_ = rx().device_->antenna(); };  // readback, not the request
+            const auto showAntenna = [this]() {
+                rx().deviceAntenna_ = rx().device_->antenna();  // readback, not the request
+                // An RSP's gain ranges can follow its input (the RSPduo's Hi-Z has fewer LNA states).
+                if (dynamic_cast<cascade::source::SdrPlaySource*>(rx().device_) != nullptr) { refreshDeviceGainMirrors(); }
+            };
             RadioCall rc;
             rc.key = "antenna";
             rc.what = "antenna change";
@@ -9952,6 +9963,8 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                 if (!ok) {
                     rx().sourceError_ = err;
                     refuseResult(*out, FOXAPI_FAILED, "the radio refused the antenna");
+                    // An RSP's change of input is more than one step: show where it stopped.
+                    if (dynamic_cast<cascade::source::SdrPlaySource*>(rx().device_) != nullptr) { showAntenna(); }
                     return;
                 }
                 showAntenna();

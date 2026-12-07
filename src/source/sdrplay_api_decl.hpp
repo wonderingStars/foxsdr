@@ -274,10 +274,17 @@ enum RspDuoModeT : int {
     RspDuoMode_Slave = 8,
 };
 
+// AMPORT_1 is the RSPduo's Hi-Z port, on tuner A only; AMPORT_2, the default,
+// is the 50 ohm port (API specification 3.15 section 2.8; which value is Hi-Z
+// as SoapySDRPlay3's Settings.cpp reads and writes it).
 enum RspDuoAmPortSelectT : int {
     RspDuo_AMPORT_1 = 1,
     RspDuo_AMPORT_2 = 0,
 };
+
+// RSPDUO_NUM_LNA_STATES_AMPORT, "Number of LNA states for HiZ port" (API
+// specification 3.15 section 2.8.1).
+inline constexpr int kRspDuoHiZLnaStates = 5;
 
 enum RspDxAntennaSelectT : int {
     RspDx_ANTENNA_A = 0,

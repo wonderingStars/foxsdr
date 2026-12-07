@@ -405,8 +405,9 @@ number is a gain REDUCTION and a slider whose right-hand end is quieter is the
 kind of inconsistency that gets blamed on the radio; the LNA is presented in
 steps, not invented decibels, because the API takes an index into a per-model,
 per-band table and publishes no decibel mapping for it. The API's own AGC is
-there with its set point. An RSPdx's three inputs and an RSPduo's two tuners
-appear as antennas; the bias tee, the broadcast-FM and DAB notches and the
+there with its set point. An RSPdx's three inputs, and an RSPduo's two tuners
+and tuner 1's Hi-Z port (five LNA states rather than ten, so the LNA slider
+shortens there), appear as antennas; the bias tee, the broadcast-FM and DAB notches and the
 RSPdx's HDR mode are switches of their own, per model, because a control that
 can put power on a connector should never be reachable by something iterating a
 list of port names. ADC overloads are logged AND acknowledged — the service

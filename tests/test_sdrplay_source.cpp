@@ -1216,7 +1216,7 @@ void testAntennasPerModel() {
     CHECK((cascade::source::sdrPlayAntennas(abi::kRsp2, abi::RspDuoMode_Unknown) ==
           std::vector<std::string>{"Antenna A", "Antenna B", "Hi-Z"}));
     CHECK((cascade::source::sdrPlayAntennas(abi::kRspDuo, abi::RspDuoMode_Single_Tuner) ==
-          std::vector<std::string>{"Tuner 1", "Tuner 2"}));
+          std::vector<std::string>{"Tuner 1", "Tuner 2", "Hi-Z"}));
 
     {   // An RSP1A has one input and accepts its own name.
         FakeSdrPlayApi fake;
@@ -1256,7 +1256,7 @@ void testAntennasPerModel() {
         SdrPlaySource src;
         CHECK(openOn(src, fake));
         CHECK(fake.indexStarting("SelectDevice(tuner=1,mode=1)") >= 0);
-        CHECK((src.antennas() == std::vector<std::string>{"Tuner 1", "Tuner 2"}));
+        CHECK((src.antennas() == std::vector<std::string>{"Tuner 1", "Tuner 2", "Hi-Z"}));
         CHECK(src.antenna() == "Tuner 1");
 
         // STOPPED: the tuner is fixed at SelectDevice, so moving it is a
