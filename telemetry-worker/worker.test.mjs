@@ -1661,3 +1661,43 @@ test('0.99.118 CLIENT (update steps) -> OLD WORKER: a 204, the steps dropped and
   const now = await post({ ...newRecord(), v: '0.99.118', stalls: 0, health: sent });
   assert.equal(now.usage[0].blobs[12], sent);
 });
+
+// ---- 0.99.119: the phase the previous session had reached when it ended without finishing -------------------------------------------------------
+
+const PHASES = ['starting', 'building-app', 'creating-window', 'first-frame', 'running', 'shutdown-saving', 'shutdown-receiver',
+  'shutdown-plugins', 'shutdown-marker', 'shutdown-window', 'finished'];
+
+test('exit_phase: every phase word, alone or ended by a signal, is stored in blob17 and moves no other column', async () => {
+  const base = (await post({ ...newRecord(), v: '0.99.119', stalls: 0, window: 'new' })).usage[0];
+  for (const word of [...PHASES, ...PHASES.map((w) => `${w}.signal`)]) {
+    const r = await post({ ...newRecord(), v: '0.99.119', stalls: 0, window: 'new', exit_phase: word });
+    assert.equal(r.status, 204);
+    const p = r.usage[0];
+    assert.equal(p.blobs.length, 17, word);
+    assert.equal(p.blobs[16], word);
+    assert.deepEqual(p.blobs.slice(0, 16), base.blobs);
+    assert.deepEqual(p.doubles, base.doubles);
+    assert.deepEqual(p.indexes, base.indexes);
+  }
+});
+
+test('exit_phase without a window word holds blob16 empty, so blob17 stays blob17', async () => {
+  const p = (await post({ ...newRecord(), v: '0.99.119', stalls: 0, exit_phase: 'shutdown-plugins' })).usage[0];
+  assert.equal(p.blobs.length, 17);
+  assert.equal(p.blobs[15], '');
+  assert.equal(p.blobs[16], 'shutdown-plugins');
+});
+
+test('exit_phase is one of the listed words or it is nothing: the record is taken and keeps its columns', async () => {
+  const base = (await post({ ...newRecord(), v: '0.99.119', stalls: 0 })).usage[0];
+  assert.equal(base.blobs.length, 15);
+  for (const bad of ['', 'Running', 'running ', 'crashed', 'running.signal.11', 'running.exit', '.signal', 'unset', 'C:\\Temp\\x',
+    '192.168.0.7', 'x'.repeat(3000), null, 5, true, ['running'], { a: 'running' }]) {
+    const r = await post({ ...newRecord(), v: '0.99.119', stalls: 0, exit_phase: bad });
+    assert.equal(r.status, 204);
+    assert.deepEqual(r.usage[0].blobs, base.blobs, JSON.stringify(bad)?.slice(0, 40));
+  }
+  const beat = await post({ id: ID, v: '0.99.119', beat: 1, exit_phase: 'running' });
+  assert.equal(beat.usage.length, 0);
+  assert.deepEqual(beat.beats[0].blobs, ['0.99.119']);
+});

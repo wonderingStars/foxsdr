@@ -27,8 +27,10 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/breadcrumb.hpp"
 #include "core/config.hpp"
 #include "core/package_identity.hpp"
+#include "core/sentinel.hpp"
 #include "core/telemetry.hpp"
 #include "test_check.hpp"
 
@@ -191,6 +193,8 @@ void testPayloadContainsOnlyTheAgreedFields() {
     r.session.panels = {"map", "decoded"};
     r.session.plugins = {"ADS-B 1.0.0", "Aircraft Info 1.0.0"};
     r.session.sdrModel = sanitiseDevice("driver=uhd, product=B200, serial=EDR04ZDB2");
+    // Only after a run that did not close properly (0.99.119); set here so the inventory below holds it.
+    r.exitPhase = "shutdown-plugins";
     r.window = "new";            // a conditional field is still a field the inventory must name
     r.pluginMenus = "simple";
 
@@ -202,7 +206,7 @@ void testPayloadContainsOnlyTheAgreedFields() {
     const std::set<std::string> allowed = {
         "id", "v", "os", "arch", "launches", "crashes", "exits_died", "exits_killed", "exits_ended",
         "exits_unknown", "stalls", "health", "ch", "uch", "first", "fv", "sessionSec", "sdr", "radios_max",
-        "modes", "panels", "plugins", "window", "plugin_menus"};
+        "modes", "panels", "plugins", "exit_phase", "window", "plugin_menus"};
     std::set<std::string> actual;
     for (auto it = j.begin(); it != j.end(); ++it) { actual.insert(it.key()); }
     CHECK(actual == allowed);
@@ -282,6 +286,7 @@ const std::map<std::string, std::string>& usageFieldLabels() {
         {"exits_killed", "Unclean exits: killed"},
         {"exits_ended", "Unclean exits: ended by the system"},
         {"exits_unknown", "Unclean exits: unknown"},
+        {"exit_phase", "How far it had got"},
         {"stalls", "Display stalls"},
         {"health", "Failure counts"},
         {"sessionSec", "Session length"},
@@ -326,6 +331,7 @@ void testPrivacyDocumentsEveryUsagePayloadField() {
     TelemetryReport r;
     r.installId = newInstallId();
     r.appVersion = "0.48.0";
+    r.exitPhase = "shutdown-plugins";   // a conditional field is still a field the document must name
     // The conditional fields are SET here, so that a row missing from PRIVACY.md is seen: `window` went undocumented from
     // 0.99.109 because this report never carried it.
     r.window = "new";
@@ -969,7 +975,64 @@ void testFirstRunFieldsSurviveASaveAndRefuseAnythingElse() {
 
 }  // namespace
 
+// WHERE THE LAST SESSION HAD GOT TO (0.99.119): the words, what the record may carry, and the page that keeps them across an ending.
+void testExitPhaseWordsAndTheRecord() {
+    namespace bc = cascade::core::breadcrumb;
+    // The words are the sentinel's own phase ids: one vocabulary for the report a watcher writes and the usage record.
+    for (std::uint32_t p = 1; p <= bc::kLastPhase; ++p) {
+        bc::Snapshot s;
+        s.valid = true;
+        s.phase = static_cast<bc::Phase>(p);
+        s.beatMs = bc::nowMs();
+        CHECK(exitPhaseWord(p, false) == std::string(sentinelPhaseLabel(s).id));
+        CHECK(exitPhaseWord(p, true) == exitPhaseWord(p, false) + ".signal");
+        CHECK(validExitPhaseWord(exitPhaseWord(p, false)) && validExitPhaseWord(exitPhaseWord(p, true)));
+    }
+    CHECK(exitPhaseWord(0, false).empty() && exitPhaseWord(bc::kLastPhase + 1, true).empty());
+    TelemetryReport r;
+    r.installId = newInstallId();
+    CHECK(!nlohmann::json::parse(r.toJson()).contains("exit_phase"));   // nothing to say: not sent at all
+    r.exitPhase = "shutdown-plugins";
+    CHECK(nlohmann::json::parse(r.toJson())["exit_phase"] == "shutdown-plugins");
+    for (const char* bad : {"Running", "running ", "crashed", ".signal", "unknown", "C:/Users/steve/x", "running; tuned to 145.500 MHz"}) {
+        r.exitPhase = bad;
+        CHECK(!nlohmann::json::parse(r.toJson()).contains("exit_phase"));
+    }
+}
+
+void testExitPhaseIsKeptForTheNextStart() {
+    namespace bc = cascade::core::breadcrumb;
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / ("foxsdr_exit_phase_" + newInstallId());
+    std::filesystem::create_directories(dir);
+    const std::string path = exitPhasePathIn(dir.string());
+    CHECK(exitPhasePathIn("").empty());
+    CHECK(readExitPhase(path, 1000).empty());                  // no file
+    CHECK(keepExitPhase(path, 1000));
+    CHECK(readExitPhase(path, 1000) == "starting");            // no breadcrumb block in this process
+    for (std::uint32_t p = 1; p <= bc::kLastPhase; ++p) {
+        bc::setPhase(static_cast<bc::Phase>(p));
+        CHECK(readExitPhase(path, 1000) == exitPhaseWord(p, false));
+    }
+    bc::setPhase(bc::Phase::Running);
+    bc::noteExit(bc::ExitHow::Signalled, 11);
+    CHECK(readExitPhase(path, 1000) == "running.signal");
+    bc::noteExit(bc::ExitHow::Exited, 0);                      // the last write is the truth, as the breadcrumb has it
+    CHECK(readExitPhase(path, 1000) == "running");
+    CHECK(readExitPhase(path, 999).empty());                   // another session's page says nothing about this one
+    CHECK(readExitPhase(path, 0).empty());
+    stopKeepingExitPhase();
+    CHECK(readExitPhase(path, 1000).empty());
+    bc::setPhase(bc::Phase::ShutdownBegun);                    // nothing is kept after it
+    CHECK(readExitPhase(path, 1000).empty());
+    { std::ofstream(path, std::ios::binary | std::ios::trunc) << "garbage"; }   // (a view is still mapped: a Windows run may refuse the truncation)
+    CHECK(readExitPhase(path, 1000).empty());
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
+
 int main() {
+    testExitPhaseWordsAndTheRecord();
+    testExitPhaseIsKeptForTheNextStart();
     testPrivacyPolicyUrlIsTheSitePageOverHttps();
     testDeviceSerialIsStripped();
     testNativeFallbackIsTheFamilyNeverTheArgs();

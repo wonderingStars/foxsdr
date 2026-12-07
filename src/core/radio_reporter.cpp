@@ -309,6 +309,16 @@ bool textRefusalCode(const std::string& code) {
     return code == "path-in-text" || code == "address-in-text" || code == "serial-in-text" || code == "frequency-in-text";
 }
 
+// A queued first-session record with the trigger `at-quit` that a session other than this one made.
+bool atQuitOfAnotherSession(const json& env, const std::string& currentSession) {
+    const auto body = env.find("body");
+    if (body == env.end() || !body->is_object()) { return false; }
+    const auto trigger = body->find("trigger");
+    if (trigger == body->end() || !trigger->is_string() || trigger->get<std::string>() != "at-quit") { return false; }
+    const auto made = env.find("sessionId");
+    return made == env.end() || !made->is_string() || made->get<std::string>() != currentSession;
+}
+
 // The contract's section 4, verbatim: a key matching it refuses the whole message, whatever its value.
 bool forbiddenKey(const std::string& keyIn) {
     static const std::regex kForbidden(
@@ -650,6 +660,7 @@ struct Reporter::Impl {
         envSent = false;
         firstSessionSent = 0;
         firstSessionLastAt = -1;
+        firstSessionAtQuit = false;
         lastStreamAt.clear();
         openKeys.clear();
         backWatch.clear();
@@ -721,6 +732,7 @@ struct Reporter::Impl {
     bool envSent = false;
     int firstSessionSent = 0;
     std::int64_t firstSessionLastAt = -1;
+    bool firstSessionAtQuit = false;
 
     // sender
     std::thread worker;
@@ -1342,10 +1354,12 @@ struct Reporter::Impl {
                 //    back and deleted later), and that holds again after a degraded resend or any other pass round this loop. When the id it carries is not the current one (an id change
                 //    with Usage reporting still on) it is consumed unsent too: there is no anonymous form from 0.99.115, and an item this batch read before the change is not posted with the old id.
                 std::string curId;
+                std::string curSession;
                 unsigned long long gen = 0;
                 {
                     std::lock_guard<stall::TaggedMutex> lk(mu);
                     curId = id.installId;
+                    curSession = sessionId;
                     gen = optOutGen.load(std::memory_order_acquire);
                 }
                 // A SWITCH-OFF SINCE THIS BATCH STARTED drops the rest of it (review 73 of lane 62, should-fix 2): whatever the batch read before the switch-off is not posted after it, even when
@@ -1364,7 +1378,8 @@ struct Reporter::Impl {
                     // A line or a failure report posts only under the CURRENT install id. One made under another id (an OFF period in between, a reset configuration) or in the anonymous form
                     // 0.99.109 to 0.99.114 queued with Usage reporting off can never be sent: it is consumed unsent (review 73, should-fix 2: no re-issue in the anonymous form).
                     const std::string itemId = (it.env.contains("installId") && it.env["installId"].is_string()) ? it.env["installId"].get<std::string>() : std::string();
-                    if (curId.empty() || itemId != curId) {
+                    // AN `at-quit` FIRST-SESSION RECORD IS FOR THE QUIT THAT MADE IT: a service that did not answer then loses it (0.99.119), so a later start does not send it.
+                    if (curId.empty() || itemId != curId || (it.kind == "first_session" && atQuitOfAnotherSession(it.env, curSession))) {
                         {
                             std::lock_guard<stall::TaggedMutex> lk(mu);
                             ++st.unsendable;
@@ -1669,6 +1684,7 @@ void Reporter::configure(const Options& options) {
     s.envSent = false;
     s.firstSessionSent = 0;
     s.firstSessionLastAt = -1;
+    s.firstSessionAtQuit = false;
     s.nextBatchAt = 0;
     s.backoffUntil = 0;
     s.failStreak = 0;
@@ -1855,10 +1871,12 @@ void Reporter::firstSession(const std::string& usageJson, const std::string& tri
     std::lock_guard<stall::TaggedMutex> lk(p_->mu);
     Impl& s = *p_;
     if (!s.on || s.id.installId.empty() || s.id.launches != 1) { return; }
-    if (trigger != "after-minute" && trigger != "on-failure") { return; }
-    if (s.firstSessionSent >= 6) { return; }
+    // `at-quit` is the last word of an orderly quit (0.99.119): there is one of it, and neither the minute's spacing nor the six of a session holds it back.
+    const bool atQuit = trigger == "at-quit";
+    if (!atQuit && trigger != "after-minute" && trigger != "on-failure") { return; }
+    if (atQuit ? s.firstSessionAtQuit : s.firstSessionSent >= 6) { return; }
     const std::int64_t t = s.now();
-    if (s.firstSessionLastAt >= 0 && t - s.firstSessionLastAt < 60) { return; }
+    if (!atQuit && s.firstSessionLastAt >= 0 && t - s.firstSessionLastAt < 60) { return; }
     const json u = json::parse(usageJson, nullptr, false);
     if (!u.is_object()) { return; }
     static const char* const kFields[] = {"v", "os", "arch", "launches", "crashes", "sessionSec", "sdr", "modes", "panels", "plugins", "ch",
@@ -1874,8 +1892,12 @@ void Reporter::firstSession(const std::string& usageJson, const std::string& tri
     p.atEpoch = t;
     p.t = t - s.sessionStart;
     p.body = std::move(b);
-    ++s.firstSessionSent;
-    s.firstSessionLastAt = t;
+    if (atQuit) {
+        s.firstSessionAtQuit = true;
+    } else {
+        ++s.firstSessionSent;
+        s.firstSessionLastAt = t;
+    }
     s.rollover();
     p.urgent = trigger == "on-failure";
     s.admit(std::move(p), false);

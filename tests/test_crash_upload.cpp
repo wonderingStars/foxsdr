@@ -765,6 +765,57 @@ static void issueSweepBlock() {
     }
 }
 
+// A REPORT THAT NAMES AN INSTALLED PLUGIN NEEDS USAGE REPORTING TOO, AT THE MOMENT IT IS SENT (0.99.119). It can have been written while Usage was on and still be waiting
+// after it was switched off (no network, the daily limit): then it stays on this machine, for good. The sweep's install id is blank exactly while Usage reporting is off.
+static void pluginReportNeedsUsageBlock() {
+    const std::string plugin =
+        "kind: issue\n"
+        "reason: issue: pluginload - a plugin would not load, and FoxSDR carried on without it (example-plugin 1.0.0 os-refused)\n"
+        "signature: 1111222233334444\n--- context ---\nversion: 0.99.119\n"
+        "commit: abc123def456\nos: Windows 10.0.22631\narch: x64\n"
+        "--- process ---\nuptime-sec: 5\n--- log (last 0 of 7 lines) ---\n";
+    const std::string other =
+        "kind: issue\n"
+        "reason: issue: viewport - the graphics driver refused a second window\n"
+        "signature: 0123456789ABCDEF\n--- context ---\nversion: 0.99.119\n"
+        "commit: abc123def456\nos: Windows 10.0.22631\narch: x64\n"
+        "--- process ---\nuptime-sec: 5\n--- log (last 0 of 7 lines) ---\n";
+    const fs::path dir = scratchDir("issue-plugin");
+    writeFile(dir / "issue-20261207-100000-4242-1.txt", plugin);
+    writeFile(dir / "issue-20261207-100000-4242-2.txt", other);
+    StubServer srv;
+    CHECK(srv.start(StubServer::Mode::Accept204));
+    SweepParams p;
+    p.crashDir = dir.string();
+    p.url = srv.url();
+    p.enabled = true;   // Diagnostics on
+    p.nowEpoch = 1'700'000'000ull;
+    auto cancel = std::make_shared<UploadCancel>();
+    // Usage off: the plugin report stays; every other report goes as before.
+    p.installId.clear();
+    const SweepOutcome off = sweepCrashDir(p, cancel);
+    CHECK(off.sent == 1);
+    CHECK(srv.bodies().size() == 1);
+    for (const std::string& b : srv.bodies()) { CHECK(b.find("example-plugin") == std::string::npos && b.find("pluginload") == std::string::npos); }
+    // Usage on again later: what was withheld stays withheld.
+    p.installId = "4f9c1d2e3a4b5c6d7e8f90a1b2c3d4e5";
+    p.state = off.state;
+    const SweepOutcome later = sweepCrashDir(p, cancel);
+    CHECK(later.considered == 0);
+    CHECK(srv.bodies().size() == 1);
+    // Usage on from the start: it is sent like any issue report.
+    const fs::path onDir = scratchDir("issue-plugin-on");
+    writeFile(onDir / "issue-20261207-100000-4242-1.txt", plugin);
+    p.crashDir = onDir.string();
+    p.state = {};
+    const SweepOutcome on = sweepCrashDir(p, cancel);
+    CHECK(on.sent == 1);
+    CHECK(srv.bodies().size() == 2);
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::remove_all(onDir, ec);
+}
+
 // A FREEZE THIS PROCESS FILED AND HAS NOT SEEN THE END OF IS NOT SENT YET (freeze diagnosis section 7): its header says `outcome: pending` until the watchdog appends
 // the outcome. The same file left by an EARLIER process is sent, as `not-recovered`.
 static void pendingFreezeSweepBlock() {
@@ -2501,6 +2552,7 @@ int main() {
 
     sentinelSweepBlock();
     issueSweepBlock();
+    pluginReportNeedsUsageBlock();
     pendingFreezeSweepBlock();
     pendingFilesDoNotUseTheCapBlock();
     uploaderRestartBlock();

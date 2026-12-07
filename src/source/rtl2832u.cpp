@@ -96,25 +96,65 @@ void Rtl2832u::noteResult(int r, std::chrono::steady_clock::time_point began) {
     if (!opTimedOut_) { opRefusedAtOnce_ = true; }
 }
 
+void Rtl2832u::noteTiming(std::chrono::steady_clock::time_point began) {
+    const auto ended = std::chrono::steady_clock::now();
+    lastTookMs_ = std::chrono::duration_cast<std::chrono::milliseconds>(ended - began).count();
+    lastSincePreviousMs_ = previousEnd_ == std::chrono::steady_clock::time_point{}
+                               ? -1
+                               : std::chrono::duration_cast<std::chrono::milliseconds>(began - previousEnd_).count();
+    previousEnd_ = ended;
+    lastSent_ = true;
+}
+
+bool Rtl2832u::claimRefusal(RtlBlock block, std::uint8_t page, std::uint16_t addr) {
+    if (!refusalReport_ || refusalClaimed_ || !lastSent_) { return false; }
+    refusalClaimed_ = true;
+    refusal_ = RefusedWrite{};
+    refusal_.block = block;
+    refusal_.page = page;
+    refusal_.addr = addr;
+    refusal_.tookMs = lastTookMs_;
+    refusal_.sincePreviousMs = lastSincePreviousMs_;
+    refusal_.said = dev_.lastError();
+    return true;
+}
+
+void Rtl2832u::noteRetryRecovered(bool demodulator, bool i2cOut, int number) {
+    // THE ONE SITE of this recovered-health word, for both retries (tests/test_health_paths).
+    core::health::raiseRecovered(core::health::Recovered::TunerRetry);
+    if (demodulator) {
+        core::diagLogf("source: RTL-SDR demodulator write refused, accepted after a read (%d so far)", number);
+    } else {
+        // Which attempt succeeded is the evidence that separates a marginal bus from a dying one.
+        core::diagLogf("source: the tuner refused an I2C %s and accepted it on "
+                       "attempt %d; later recoveries are counted, not logged",
+                       i2cOut ? "write" : "read", number);
+    }
+}
+
 // The only two places a transfer reaches the transport, so the keep-going token (rtl2832u.hpp) is honoured by every one.
 int Rtl2832u::ctlOut(std::uint8_t requestType, std::uint8_t request, std::uint16_t value, std::uint16_t index, const std::uint8_t* data, std::size_t len) {
+    lastSent_ = false;
     if (stopped()) { return -1; }
     if (opTimedOut_) { return -1; }   // this operation's bus has already not answered: the transport still holds its words (dev_.lastError())
     if (beat_ != nullptr) { beat_->store(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(), std::memory_order_relaxed); }
     const Traced traced(trace_);
     const auto began = std::chrono::steady_clock::now();
     const int r = dev_.controlOut(requestType, request, value, index, data, len, controlTimeoutMs_);
+    noteTiming(began);
     noteResult(r, began);
     return r;
 }
 
 int Rtl2832u::ctlIn(std::uint8_t requestType, std::uint8_t request, std::uint16_t value, std::uint16_t index, std::uint8_t* data, std::size_t len) {
+    lastSent_ = false;
     if (stopped()) { return -1; }
     if (opTimedOut_) { return -1; }
     if (beat_ != nullptr) { beat_->store(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(), std::memory_order_relaxed); }
     const Traced traced(trace_);
     const auto began = std::chrono::steady_clock::now();
     const int r = dev_.controlIn(requestType, request, value, index, data, len, controlTimeoutMs_);
+    noteTiming(began);
     noteResult(r, began);
     return r;
 }
@@ -125,6 +165,8 @@ bool Rtl2832u::writeArray(RtlBlock block, std::uint16_t addr, const std::uint8_t
                           std::uint8_t len) {
     const int r = ctlOut(usb::kRequestTypeVendorOut, 0, addr, blockIndexWrite(block), data, len);
     if (r != static_cast<int>(len)) {
+        // A tuner write's refusal is reported by i2cTransfer, which knows how its second try went.
+        if (block != RtlBlock::I2c && claimRefusal(block, 0, addr)) { refusalReport_(refusal_); }
         note("writing a register block");
         return false;
     }
@@ -167,10 +209,26 @@ bool Rtl2832u::demodWriteReg(std::uint8_t page, std::uint16_t addr, std::uint16_
     data[1] = static_cast<std::uint8_t>(value & 0xff);
     const std::uint16_t wValue = static_cast<std::uint16_t>((addr << 8) | 0x20);
     const std::uint16_t wIndex = static_cast<std::uint16_t>(0x10 | page);
-    const int r = ctlOut(usb::kRequestTypeVendorOut, 0, wValue, wIndex, data, len);
-    if (r != static_cast<int>(len)) {
-        note("writing a demodulator register");
-        return false;
+    const auto send = [&] { return ctlOut(usb::kRequestTypeVendorOut, 0, wValue, wIndex, data, len) == static_cast<int>(len); };
+    if (!send()) {
+        const bool first = claimRefusal(RtlBlock::Demod, page, addr);
+        bool accepted = false;
+        // REFUSED AT ONCE: THE DUMMY READ, THEN ONE MORE TRY (see the header). A write that timed out, or a bring-up that has been told to stop, is not
+        // tried again. On a dongle that is really gone this costs one read and one write more, each of which comes back at once.
+        if (!opTimedOut_ && !stopped()) {
+            const bool answered = demodReadReg(0x0a, 0x01, 1) >= 0;
+            accepted = send();
+            if (first) {
+                refusal_.readAfter = answered ? 1 : 0;
+                refusal_.secondTry = lastSent_ ? (accepted ? 1 : 0) : -1;
+            }
+        }
+        if (first) { refusalReport_(refusal_); }
+        if (!accepted) {
+            note("writing a demodulator register");
+            return false;
+        }
+        if (demodRecovered_++ == 0) { noteRetryRecovered(true, true, demodRecovered_); }
     }
     // THE DUMMY READ. The demodulator needs one more bus cycle before the
     // write settles; without it writes are dropped at random, which presents
@@ -204,26 +262,27 @@ bool Rtl2832u::i2cTransfer(bool out, std::uint8_t slave, std::uint8_t* data, std
     const std::string errorBefore = lastError_;
     const bool failedBefore = failed_;
     const auto t0 = std::chrono::steady_clock::now();
+    bool first = false;   // this call's refused write is the one to be reported
     for (int attempt = 0;; ++attempt) {
         const bool ok = out ? writeArray(RtlBlock::I2c, slave, data, len)
                             : readArray(RtlBlock::I2c, slave, data, len);
+        if (attempt == 0 && !ok && out) { first = claimRefusal(RtlBlock::I2c, 0, slave); }
+        if (first && attempt == 1) {
+            refusal_.secondTry = lastSent_ ? (ok ? 1 : 0) : -1;
+            refusalReport_(refusal_);
+            first = false;
+        }
         if (ok) {
             if (attempt > 0) {
                 lastError_ = errorBefore;
                 failed_ = failedBefore;
-                if (i2cRecovered_++ == 0) {
-                    core::health::raiseRecovered(core::health::Recovered::TunerRetry);
-                    // Once per open: which attempt succeeded is the evidence
-                    // that separates a marginal bus from a dying one.
-                    core::diagLogf("source: the tuner refused an I2C %s and accepted it on "
-                                   "attempt %d; later recoveries are counted, not logged",
-                                   out ? "write" : "read", attempt + 1);
-                }
+                if (i2cRecovered_++ == 0) { noteRetryRecovered(false, out, attempt + 1); }
             }
             return true;
         }
         if (attempt >= kI2cRetries ||
             std::chrono::steady_clock::now() - t0 >= kI2cRetryWindow) {
+            if (first) { refusalReport_(refusal_); }
             return false;
         }
         std::this_thread::sleep_for(kI2cRetryGap);

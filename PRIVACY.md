@@ -285,7 +285,9 @@ your address to the server; the server does not read, log or store it.
 **With Usage reporting on** (the default) FoxSDR also keeps a **radio journal**:
 every event in the life of every radio - a radio FoxSDR saw (including one it
 cannot open because no usable driver is bound to it), each open and what it
-asked for, the settings applied (sample rate, bandwidth, gain mode and value,
+asked for, on Windows which USB controller the radio is plugged into (the maker
+and model numbers of that part of your computer), how many hubs are between them
+and which port it is in, the settings applied (sample rate, bandwidth, gain mode and value,
 frequency correction in ppm, bias tee, antenna port name, direct sampling,
 decimation, and **the band the radio was in by name, such as "fm-broadcast" -
 never the frequency**), once a minute how the radio's stream is doing (samples
@@ -296,7 +298,8 @@ memory, graphics adapter and driver version, the USB host controllers' product
 names, the audio system in use, how many displays and each one's scaling. The
 journal and that description carry your install identifier. The first launch
 of an install also sends a **first-session record** (the same anonymous counts
-as the usage report, about a minute in and again when something fails) so that
+as the usage report, about a minute in, again when something fails, and once
+more when you close that first run) so that
 people who run FoxSDR once are counted.
 
 If an SDRplay radio is slow to answer, FoxSDR's report says which operation it was, how long it waited in milliseconds, and whether you kept waiting, cancelled or restarted the SDRplay service.
@@ -376,6 +379,7 @@ One report per launch, describing the session that just finished:
 | Unclean exits: killed | `0` | Since 0.99.69. How many were ended from outside while FoxSDR was working normally - Task Manager, `taskkill`, an installer, a closed console window. A bare number. |
 | Unclean exits: ended by the system | `0` | Since 0.99.69. How many were Windows closing the session (a log off or a shutdown). A bare number. |
 | Unclean exits: unknown | `0` | Since 0.99.69. How many left nothing to tell them by (Diagnostics off, or a power cut). Every unclean exit is in exactly one of these four, so the four add up to the exits counted since 0.99.69. A bare number. |
+| How far it had got | `shutdown-plugins` | Since 0.99.119. Only after a run that did not close properly: which stage that run had reached, one word from a fixed list. Sent only with Diagnostics on. |
 | Display stalls | `0` | How many times the window froze because the display driver was waiting, not FoxSDR (a monitor switched off, a graphics-driver reset, a remote session reconnecting) - a bare number, with no stack, no driver name and no time of day, and zero for almost everyone. |
 | Failure counts | `radio_fail.rtlsdr.busy=2` | How many times something quietly did not work, as counts of a **fixed list of kinds** (see **Failures that are not crashes, in full** below): a radio that would not open (the driver and one of eight reasons), no sound output, an update or a plugin install that failed, a plugin refused at load, a recording that could not start - and how many radios and outputs *did* open, so that a failure has something to be compared with. From 0.99.65 the same field also carries how many frames of the window took a quarter of a second or more and which part of the frame the time went in (`slow.rail.250ms=3`), and how many times FoxSDR met a fault at one of a fixed list of places and carried on (`recovered.audio=1`). Words from that list and numbers, never a device name, a serial number, a path, a frequency or any message text. Empty for most people. The field and the failure counts in it: since 0.99.64. Slow frames and recoveries in it: since 0.99.65. |
 | Session length | `3600` seconds | Whether sessions are minutes or hours. |
@@ -439,6 +443,12 @@ start time of the session is kept in `config.json` (`telemetrySessionStarted`) s
 that only reports written since the previous session began are looked at; it is
 not sent. The same sentence is written to the diagnostic log at start-up
 (`previous session ended: killed (...)`), and nowhere else.
+
+From FoxSDR 0.99.119, with Diagnostics on, the report also says in one word from a
+fixed list how far that run had got, such as starting, running, or unloading
+plugins while closing, and on Linux whether a signal ended it. FoxSDR keeps that
+word as a number in a small file named `telemetry-exit-phase` beside your
+settings.
 
 ### Failures that are not crashes, in full (since 0.99.64)
 
@@ -720,7 +730,7 @@ by itself, so a count of 1 means "this session had it".
 | `closeleak` | a sound device did not close in time and the close was left to finish on its own. Once a session. |
 | `linkstranded` | the SDRplay driver was still delivering samples after it was told to stop, and its link was left behind rather than torn down under it. Once a session. |
 | `streamrestart` | a radio's sample stream stopped and a restart was started. Once a session. (SoapySDR radios only since the outcome words below; older versions sent it for every restart.) |
-| `tunerretry` | the RTL-SDR's tuner refused a command and accepted it on a retry. Once a session. |
+| `tunerretry` | the RTL-SDR refused a command and accepted it on a retry. Once a session. |
 | `latecall` | a radio driver took seconds to answer a request, and other changes were held until it did. Once a session. |
 | `scanlimit` | the search for radios ran out of time: some drivers were skipped, or the bus was walked inside the application instead of in its helper. Once a session. |
 | `usbstuck` | a USB device did not answer its probe and was left out of the list of radios. Once a session. |
@@ -749,6 +759,7 @@ by itself, so a count of 1 means "this session had it".
 | `streamfail` | a radio's sample stream stopped and restarting it did not bring it back; the radio was closed. Once a session. |
 | `usbreopen` | a radio stopped answering on USB, FoxSDR closed and reopened it, and samples flowed again. Once a session. |
 | `usbreopenfail` | a radio stopped answering on USB and reopening it did not bring it back; the radio was closed. Once a session. |
+| `pluginload` | a plugin from FoxSDR's own catalogue would not load. Not counted under this word (`plug_load` counts it): with usage reporting and Diagnostics both on, a problem report names the plugin's catalogue id, its version and why (one fixed word), with no log lines, at most three plugins a session. Once a session. |
 
 **Stages reached.** One word each, in the order a session reaches them. `launched` is
 counted by every session that measures the stages, so a record's `reached.launched` is
@@ -1017,6 +1028,9 @@ so each also files an issue report, once a session, with a fixed sentence that n
 plugin and no thread. Which plugin or which thread it was is in the crash or freeze
 report the same fault writes (`blamed-plugin`, `thread`), never in the issue report's
 header; its log lines are the same few lines every other report ends with.
+
+If a plugin from FoxSDR's catalogue will not load, and Usage reporting and Diagnostics are both on, FoxSDR sends a problem report naming that plugin's catalogue id, its version and one fixed word saying why.
+That report's reason line also carries those three, its signature is made from them, and it has no log lines.
 
 **A freeze report:**
 

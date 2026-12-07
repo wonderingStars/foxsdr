@@ -156,8 +156,11 @@ enum class Recovered : std::uint8_t {
     StreamFail,     // restarting a radio's stream did not bring samples back; the radio was closed
     UsbReopen,      // a radio stopped answering on USB, FoxSDR closed and reopened it, and samples flowed again
     UsbReopenFail,  // reopening a radio that stopped answering on USB did not bring it back; the radio was closed
+    // A PLUGIN WOULD NOT LOAD (0.99.119). The word of the NAMED issue report only (reportPluginWouldNotLoad below): it is never counted - `plug_load.<class>` already
+    // counts the refusal - so no `recovered.pluginload` is ever in a usage record.
+    PluginLoad,
 };
-inline constexpr std::size_t kRecoveredCount = 48;
+inline constexpr std::size_t kRecoveredCount = 49;
 
 // HOW FAR A SESSION GOT (field-early-warning): the stages between "the program started" and
 // "the radio is doing its job", one fixed word each. They are the working-session metric and
@@ -532,6 +535,10 @@ void noteSlowFrame(int frameScope, int tier);
 void noteRecovered(Recovered r);
 // The same count in the usage ledger, WITHOUT the fault report: for a recovery that is worth counting but not worth a row on the feed (the first rung of the audio buffer).
 void noteRecoveredCountOnly(Recovered r);
+// THE ONE FAULT THAT NAMES WHAT FAILED (0.99.119): a plugin of the official catalogue would not load. Files ONE issue report for it, a session - `about` is
+// "<catalogue id> <version> <reason word>" (core/issue_report.hpp fileNamedIssueReportOffThread holds what it may contain) - and counts nothing. The caller has
+// already asked the Usage switch (Engine::reportPluginsThatWouldNotLoad); the Diagnostics switch is asked by the report, as for every report.
+void reportPluginWouldNotLoad(const std::string& about);
 void raiseRecovered(Recovered r);
 void drainRecovered();
 // Tests only: the words raised and not yet drained, one bit per word (bit i = word i of Recovered), and the reset of that set.

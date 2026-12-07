@@ -199,6 +199,17 @@ test('first-session records never add a launch: three of them leave the usage da
   assert.equal(await launchCountHolds(worker), true);
 });
 
+test('a first-session record sent at an orderly quit (0.99.119) is accepted, stored with its word, and is no launch', async () => {
+  const r = await send(worker, firstSessionText({ trigger: 'at-quit' }));
+  assert.equal(r.status, 204);
+  assert.equal(r.usage.length, 0);
+  assert.equal(r.first.length, 1);
+  assert.equal(r.first[0].blobs[15], 'at-quit');
+  const other = await send(worker, firstSessionText({ trigger: 'at-exit' }));
+  assert.equal(other.status, 400);
+  assert.equal(other.first.length, 0);
+});
+
 test('a first-session row has the usage columns in the same places, plus trigger, session id, sequence and time', async () => {
   const r = await send(worker, firstSessionText());
   const u = (await send(worker, JSON.stringify({
@@ -456,6 +467,20 @@ test('sleptSec, from and radio_back are forwarded to the site as the application
     assert.equal(r.status, 204, name);
     assert.equal(r.forwarded.length, 1, name);
     assert.equal(JSON.parse(r.forwarded[0].init.body).body[field], fx.request.body[field], `${name}: ${field}`);
+  }
+});
+
+test('radio_open takes the USB controller numbers, forwards them, and refuses anything that is not a number in range', () => {
+  const base = JSON.parse(requestText(fixtureOf('radio_open')));
+  const withBody = (over) => ({ ...base, body: { ...base.body, ...over } });
+  const good = rr.validateRadioMessage(withBody({ usbHostId: '1022:43ee', usbHubs: 0, usbPort: 3 }), { scrubModel: (s) => s });
+  assert.equal(good.ok, true);
+  assert.deepEqual([good.canonical.body.usbHostId, good.canonical.body.usbHubs, good.canonical.body.usbPort], ['1022:43ee', 0, 3]);
+  const none = rr.validateRadioMessage(base, { scrubModel: (s) => s });
+  assert.equal(none.ok, true);
+  for (const k of ['usbHostId', 'usbHubs', 'usbPort']) { assert.equal(k in none.canonical.body, false); }
+  for (const bad of [{ usbHostId: 'AMD USB 3.1' }, { usbHostId: 'PCI\\VEN_1022' }, { usbHostId: '1022:43EE0' }, { usbHubs: 16 }, { usbHubs: -1 }, { usbPort: 0 }, { usbPort: '3' }]) {
+    assert.deepEqual([rr.validateRadioMessage(withBody(bad), { scrubModel: (s) => s }).ok, JSON.stringify(bad)], [false, JSON.stringify(bad)]);
   }
 });
 

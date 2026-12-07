@@ -447,6 +447,7 @@ void Engine::patchReconcile() {
         patchRadioSig_.erase(id);
         if (const std::string kind = pc::deviceDriver(n->device); kind != "file" && kind != "siggen") {
             cascade::core::health::noteRadioOpen(kind);
+            patchRadioWatch_[id] = kind;
         }
         // (Master also counted the radio for the beta-tester usage record here. That record is the WINDOW's, so the window reads the patch's open radios instead:
         // AppWindow::testerNoteFacts, stub campaign B15.)
@@ -506,6 +507,7 @@ void Engine::patchReconcile() {
             // stopWaitMs sum + the close = kRemovalWorstMs() (12000 ms with kRestartGiveBack 1500; core/stall_context.hpp), which fits under kStopThresholdMs. The scope names the
             // phase and the beat at the end of EACH radio restarts the clock, so a patch of several radios is judged one radio at a time, as the pass's other stops are.
             const cascade::core::stall::PassPhaseScope inStop(cascade::core::stall::PassPhase::Stop);
+            settlePatchRadioSamples(id);   // before the stop, which may let go of what the reader shares
             it->second->stop();
             it = patchRadios_.erase(it);
             controlWatchdog_.heartbeat();
@@ -897,7 +899,7 @@ void Engine::patchStopAll(bool restoreMain) {
     {
         const cascade::core::stall::PassPhaseScope inStop(cascade::core::stall::PassPhase::Stop);
         for (auto& [id, radio] : patchRadios_) {
-            (void)id;
+            settlePatchRadioSamples(id);
             radio->stop();
             controlWatchdog_.heartbeat();
         }

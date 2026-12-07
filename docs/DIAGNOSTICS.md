@@ -842,6 +842,17 @@ attributed to a new one. `tests/test_stall_count.cpp` holds all of this, includi
 the real capture on the real watchdog thread; the Worker side is held by
 `telemetry-worker/worker.test.mjs`.
 
+**Where an unfinished session had got to rides beside the count (since 0.99.119).** The record's `crashes` and exit split
+say that a session never finished, not how far it got. While a session runs, with Usage reporting and Diagnostics both
+on, the same calls that feed the sentinel's breadcrumb (`setPhase`, `noteExit`) also write the phase number into a
+24-byte page mapped over `telemetry-exit-phase` beside `config.json` (`core/breadcrumb.hpp`, `KeptPhase`): no file call
+on the way, and the page's contents survive the process however it ends. The next start reads it when the settings say
+the previous session did not finish and the page carries that session's start time, and its usage record sends
+`exit_phase`: one of the sentinel's phase ids, with `.signal` when a signal ended it (Linux). A second running copy
+neither writes nor removes it; either switch off, and nothing is kept. A death before the first forced save of a session
+is not counted as unclean at all, so it has no word either. `tests/test_telemetry.cpp`, `test_off_period_engine.cpp` and
+`test_exit_cause_app.cpp` hold it.
+
 **Failures that are not crashes are counted the same way (since 0.99.64).** A radio that
 would not open, no sound output, an update or a plugin install that failed:
 the application does not crash, so no report exists, and a release in which
@@ -3940,6 +3951,14 @@ One plain sentence each. None carries a device name, a serial number or an addre
 - `source: looking for network radios (openHPSDR) on N local network(s)` - the search for HPSDR / Hermes Lite radios sent its one small message to N local networks; it is not written when the switch in SYSTEM > Network radios is off.
 
 The audio buffer's first step (to 240 ms) is still logged as `audio: buffer raised to ...` but, from 0.99.118, it is counted for the usage token only; the issue report `audiolead` is filed from the 480 ms step on, or when the same minute also lost samples from the radio.
+
+### Log lines added for 0.99.119: an RTL-SDR that refuses control writes
+
+Numbers and fixed words only. Since 0.99.119 a demodulator register write that is refused at once is followed by a demodulator read and sent once more; a write that timed out is not.
+
+- `source: RTL-SDR open ms: handle=N write=N base=N strings=N/y probe=N tuner=N eeprom=N/y bias=N/y rate=N bw,gain,if=N/y,y,y tune=N` - once per open (and re-open): the milliseconds of each bring-up step, and `y` or `n` for each step whose failure the open lets pass. `handle=-` when no USB handle was opened for it.
+- `source: RTL-SDR refusal detail - <request>; took N ms; since previous N ms; read after: ok|failed|not sent; second try: accepted|refused|not made; stream-start pipe reset: ok|refused|unknown` - follows the `first refused control write` line. `<request>` is `demod page P reg 0xRR`, `I2C address 0xAA` or `<block> block reg 0xRRRR`. Both lines are now written even when the second try succeeded, and `bulk reads in flight` reads `no (stopped)` for a rate change.
+- `source: RTL-SDR demodulator write refused, accepted after a read (N so far)` - once per open, at the first write the second try got through; it raises the recovery `tunerretry`.
 
 ## A worker that stops answers for itself: the per-thread watchdog
 

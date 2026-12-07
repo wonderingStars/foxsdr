@@ -66,6 +66,16 @@ function windowWord(v) {
   return v === 'new' || v === 'legacy' ? v : '';
 }
 
+// THE EXIT PHASE (0.99.119): the sentinel's own phase words (core/sentinel.cpp sentinelPhaseLabel, core/telemetry.cpp exitPhaseWord), each alone or
+// with `.signal` for a session a signal ended (Linux). A closed list: anything else is "not reported" ('') and the rest of the record is written.
+const EXIT_PHASES = ['starting', 'building-app', 'creating-window', 'first-frame', 'running', 'shutdown-saving', 'shutdown-receiver',
+  'shutdown-plugins', 'shutdown-marker', 'shutdown-window', 'finished'];
+const EXIT_PHASE_WORDS = new Set([...EXIT_PHASES, ...EXIT_PHASES.map((w) => `${w}.signal`)]);
+
+function exitPhaseWord(v) {
+  return typeof v === 'string' && EXIT_PHASE_WORDS.has(v) ? v : '';
+}
+
 function num(v, max) {
   const n = Number(v);
   return Number.isFinite(n) && n >= 0 ? Math.min(Math.floor(n), max) : 0;
@@ -161,7 +171,7 @@ const HEALTH_EVENTS = [
   { "name": "setup", "qualifiers": [["usable", "wrong-driver", "vendor-missing", "not-visible", "no-device", "not-checked"], ["rtlsdr", "airspy", "airspyhf", "hackrf", "sdrplay", "usrp", "lime", "none"]] },
   { "name": "upd_step", "qualifiers": [["shown", "download", "verified", "install", "notnow", "off"]] },
   { "name": "slow", "qualifiers": [["events", "frame-start", "pre-draw", "plugin-panels", "toolbar", "rail", "spectrum", "patch", "status", "dialogs", "polls", "saves", "render", "present", "recorder", "plugins-reload", "startup", "other"], ["250ms", "1s", "5s"]] },
-  { "name": "recovered", "qualifiers": [["audio", "reopen", "srcthread", "vendorcall", "ringdrop", "dspexc", "cfgsave", "enumchild", "pluginapi", "webroute", "patchload", "sdrenum", "sdrlost", "audiolead", "viewport", "readerleak", "closeleak", "linkstranded", "streamrestart", "tunerretry", "latecall", "scanlimit", "usbstuck", "ratesdefault", "gainrefused", "ppmrefused", "iqfilegone", "cataloguebad", "catstop", "filekept", "takeheader", "sentinelgone", "displaywatch", "devlatch", "softgl", "pluginfault", "pluginquarantine", "pluginwedge", "pluginoveruse", "threadwedge", "companioncrash", "companionstall", "companionbreak", "companiongaveup", "streamback", "streamfail", "usbreopen", "usbreopenfail"]] }
+  { "name": "recovered", "qualifiers": [["audio", "reopen", "srcthread", "vendorcall", "ringdrop", "dspexc", "cfgsave", "enumchild", "pluginapi", "webroute", "patchload", "sdrenum", "sdrlost", "audiolead", "viewport", "readerleak", "closeleak", "linkstranded", "streamrestart", "tunerretry", "latecall", "scanlimit", "usbstuck", "ratesdefault", "gainrefused", "ppmrefused", "iqfilegone", "cataloguebad", "catstop", "filekept", "takeheader", "sentinelgone", "displaywatch", "devlatch", "softgl", "pluginfault", "pluginquarantine", "pluginwedge", "pluginoveruse", "threadwedge", "companioncrash", "companionstall", "companionbreak", "companiongaveup", "streamback", "streamfail", "usbreopen", "usbreopenfail", "pluginload"]] }
 ];
 // END HEALTH VOCABULARY
 
@@ -362,7 +372,10 @@ function usageDataPoint(body, id) {
       // blob16 (site lane 2's view (f), contract section 3.11): which window the session used, `new` or `legacy`. Pushed ONLY
       // when the client said one, so a record without it keeps its 15 blobs and an older reader sees no change; a reader asks
       // for blob16 = 'new' or 'legacy' and treats every other row as "did not say", never as Legacy.
-      ...(windowWord(body.window) ? [windowWord(body.window)] : []),
+      ...(windowWord(body.window) || exitPhaseWord(body.exit_phase) ? [windowWord(body.window)] : []),
+      // blob17 (0.99.119): the phase the PREVIOUS session had reached when it ended without finishing, from the closed list. Pushed only when the
+      // client said one; blob16 is then written too ('' for "no window word"), so that this stays blob17.
+      ...(exitPhaseWord(body.exit_phase) ? [exitPhaseWord(body.exit_phase)] : []),
     ],
     doubles: [
       num(body.launches, 1e6),    // double1  launches since install

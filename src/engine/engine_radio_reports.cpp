@@ -48,6 +48,15 @@ void sendOpenOk(const rr::RadioIdentity& rid, rr::Trigger trigger, double reques
     if (openMs >= 0) { ev.set("openMs", openMs); }
     if (requestRateHz > 0.0) { ev.set("sampleRateSps", rateSps(requestRateHz)); }
     if (centreHz > 0.0) { ev.set("band", rr::bandName(centreHz)); }
+    // THE USB CONTROLLER the radio hangs from (contract 3.3, usb/usb_host_place.hpp): numbers only, and no field at all when they are not known. This row is
+    // behind the Usage switch like every other: the callers' early return, and the reporter's own gate.
+    if (const auto* d = dynamic_cast<const cascade::source::DeviceSource*>(dev)) {
+        const cascade::usb::UsbHostPlace place = d->usbHostPlace();
+        if (place.known()) {
+            ev.set("usbHostId", cascade::usb::hostIdText(place)).set("usbHubs", place.hubs);
+            if (place.port >= 0) { ev.set("usbPort", place.port); }
+        }
+    }
     // the firmware the radio itself reported at open (the Airspy HF+ is the one driver that hands it over; nothing is probed for the others)
     if (const auto* hf = dynamic_cast<const cascade::source::AirspyHfSource*>(dev)) {
         const std::string fw = rr::versionText(hf->firmwareVersion());
@@ -125,6 +134,7 @@ cascade::core::TelemetryReport Engine::telemetrySnapshot() {
     r.launches = telemetryLaunches_;
     r.crashes = telemetryCrashes_;
     r.exits = telemetryExits_;
+    r.exitPhase = telemetryExitPhase_;
     r.stalls = stallLedger_->count();
     r.health = healthLedger_->encoded();
     const double now = host_->wallTimeS();
@@ -614,6 +624,12 @@ void Engine::radioReportsQuit() {
         ev.set("listed", radioScanModels_);
         ev.set("sessionSec", static_cast<long long>(std::clamp<double>(now - radioSessionBaseS_, 0.0, 2592000.0)));
         g.event(ev);
+    }
+    // THE FIRST SESSION ONCE MORE (contract 7, 0.99.119): most first sessions end inside the minute `after-minute` waits for, and the usage record of one is only sent if the program is
+    // started again. It goes with the send below and under that send's bound; the reporter holds the Usage switch's gate, and drops it if the service does not answer now.
+    if (telemetryLaunches_ == 1) {
+        telemetryAccrueMode();
+        g.firstSession(telemetrySnapshot().toJson(), "at-quit");
     }
     g.flushAtQuit(1500);
 }

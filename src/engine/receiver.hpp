@@ -666,6 +666,14 @@ struct Receiver {
     // A radio added on a file, a Pluto or an rtl_tcp server opens on a worker (as the first radio's panel does): until the open lands, the generator stands in, and when it fails the
     // reason is the radio's refusal. True from the add until the pass has seen the open end either way (multi-radio engine stage 7).
     bool openWatch_ = false;
+    // THE SAMPLES WATCH (health `radio_data.<driver>`): the driver kind of the radio opened into this slot, the newest spectrum frame its pipeline held when it was
+    // installed (anything newer came from this radio), and the cursor the poll reads frames with. ONE PER RADIO (0.99.119: one for the whole engine was replaced by
+    // the next open, so a radio that had delivered was counted as one that never did). Off once seen to deliver, or once the radio is taken out (installSource,
+    // removeReceiverSlot), which look a last time first. Pass thread only.
+    bool healthWatching_ = false;
+    std::string healthWatchKind_;
+    std::uint64_t healthWatchSeq_ = 0;
+    cascade::core::SpectrumFrame healthProbe_;
     // The open device's tunable range (fact.radio.<n>.range), asked of the device once it is open (a driver may not answer the first time) and kept: rangeKnown_ false = none yet.
     // Pass thread only. The fingerprint of the lists block hashes it, so the fact appears when it becomes known.
     bool rangeKnown_ = false;

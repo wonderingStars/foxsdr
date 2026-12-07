@@ -35,6 +35,13 @@
 //     register 0x01. The chip needs the extra bus cycle; without it writes
 //     are intermittently dropped.
 //
+// A DEMOD WRITE THE CHIP REFUSES AT ONCE is followed by that same read and
+// sent once more (demodWriteReg). On some AMD computers a streaming dongle
+// answers STALL to demodulator and tuner writes until it is unplugged; the same
+// is reported for librtlsdr on a Linux AMD board, where the read between the
+// two tries was what let the second through (steve-m/librtlsdr pull request
+// 58). NOT proved on a machine of ours: the cause is unknown.
+//
 // INDEPENDENT IMPLEMENTATION. The register addresses, initialisation values
 // and PLL/resampler arithmetic here are facts about the RTL2832U silicon.
 // librtlsdr (GPL-2.0) was consulted as documentation for what those facts
@@ -52,7 +59,9 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "usb/usb_device.hpp"
@@ -131,6 +140,26 @@ public:
     // One register, the shape a tuner probe wants. Negative when the slave
     // did not answer.
     int i2cReadReg(std::uint8_t slave, std::uint8_t reg);
+
+    // --- refused writes -----------------------------------------------------
+
+    // Demodulator writes refused at once and then accepted on the second try, after a read, since this object was made.
+    int demodRecovered() const { return demodRecovered_; }
+
+    // THE FIRST CONTROL WRITE THE CHIP REFUSED (or that timed out), for the log. Numbers and closed-list words only: it goes out with reports.
+    struct RefusedWrite {
+        RtlBlock block = RtlBlock::Demod;
+        std::uint8_t page = 0;            // demodulator writes only
+        std::uint16_t addr = 0;           // the register; for the I2C block the slave address
+        long long tookMs = 0;             // how long the refused transfer took
+        long long sincePreviousMs = -1;   // from the end of the transfer before it; -1 when there was none
+        int readAfter = -1;               // the dummy read after it: -1 not sent, 0 not answered, 1 answered
+        int secondTry = -1;               // -1 not made, 0 refused, 1 accepted
+        std::string said;                 // the transport's own words, Windows error included
+    };
+    // Called ONCE, from inside the write that was refused, after its second try. Set it after the bring-up, whose tuner probes are refused on purpose;
+    // an empty function (the default) records nothing.
+    void setRefusalReport(std::function<void(const RefusedWrite&)> report) { refusalReport_ = std::move(report); }
 
     // --- bring-up -----------------------------------------------------------
 
@@ -252,6 +281,8 @@ public:
     // transfers fail at once without calling the transport. The caller marks where an operation begins with beginOperation(): the next operation tries the
     // bus afresh, so a dongle that answers again is usable again, at the cost of one timeout per operation while it does not. Callers hold the device lock.
     void beginOperation() {
+        // lastError() NAMES THIS OPERATION'S FAILING TRANSFER, not the first one since the open: an RTL-SDR Blog V4's refusals all read as its own tuner probe.
+        lastError_.clear();
         // WRITES REFUSED AT ONCE, IN A ROW (lane C, 0.99.118): an operation whose last transfer was refused straight away (not a timeout) and that no later transfer
         // of its own made good counts one; an operation that did transfer and ended well starts the count again; an operation that moved nothing leaves it alone.
         if (opRefusedAtOnce_) {
@@ -289,6 +320,11 @@ private:
     // After a transfer that failed: did it run the whole bound (a timeout, not a refusal)? Then the rest of the operation is not tried.
     void noteIfTimedOut(std::chrono::steady_clock::time_point began);
     void noteResult(int r, std::chrono::steady_clock::time_point began);   // after every transfer: the timeout and the refused-at-once accounts
+    void noteTiming(std::chrono::steady_clock::time_point began);   // after every transfer that reached the transport: what RefusedWrite reports
+    // True when the write that just failed is the first to be reported: its facts are then in refusal_, and the caller adds the second try and sends it.
+    bool claimRefusal(RtlBlock block, std::uint8_t page, std::uint16_t addr);
+    // A refused request that a second try got through, either kind: counted once per open and per kind, and logged.
+    void noteRetryRecovered(bool demodulator, bool i2cOut, int number);
     // One tuner transfer with the bounded retry described above.
     bool i2cTransfer(bool out, std::uint8_t slave, std::uint8_t* data, std::uint8_t len);
     // The string index the device descriptor names at `offset` (14
@@ -305,6 +341,14 @@ private:
     std::string lastError_;
     bool failed_ = false;
     int i2cRecovered_ = 0;
+    int demodRecovered_ = 0;
+    std::function<void(const RefusedWrite&)> refusalReport_;
+    RefusedWrite refusal_;
+    bool refusalClaimed_ = false;
+    bool lastSent_ = false;   // the last ctlOut/ctlIn reached the transport (the token or an earlier timeout did not stop it)
+    long long lastTookMs_ = 0;
+    long long lastSincePreviousMs_ = -1;
+    std::chrono::steady_clock::time_point previousEnd_{};
     bool opTimedOut_ = false;
     bool opRefusedAtOnce_ = false;
     bool opMovedData_ = false;

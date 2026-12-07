@@ -2592,6 +2592,7 @@ void Engine::launchDeviceOpen(DeviceOpenResult r, const std::string& busyLabel) 
         // A DRIVER IS TOLD THERE IS ANOTHER ROUTE before it opens: the native RTL-SDR driver leaves an E4000, which it has not proved on hardware, to the
         // SoapySDR the person chose (DeviceSource::setHasFallbackRoute).
         dev->setHasFallbackRoute(!r.fallbackSoapyArgs.empty());
+        (void)cascade::usb::takeOpenedPlace();   // nothing left over from an earlier open on this thread (usb_host_place.hpp)
         if (!dev->open(r.args)) {
             r.cancelled = r.openCancel && r.openCancel->load();
             r.error = dev->lastError();
@@ -2640,6 +2641,8 @@ void Engine::launchDeviceOpen(DeviceOpenResult r, const std::string& busyLabel) 
                 return std::move(r);  // r.dev stays null: the GUI thread reports it
             }
         }
+        // which USB controller this radio hangs from, for its report row (after a fallback to SoapySDR it is still the same radio on the same port)
+        dev->setUsbHostTicket(cascade::usb::takeOpenedPlace());
         // AN AIRSPY's REMEMBERED STATE FIRST (0.99.41): its decimation decides
         // which rates the request below is matched against.
         if (r.airspyAtOpen.has_value()) {
@@ -3970,10 +3973,12 @@ std::unique_ptr<cascade::source::DeviceSource> Engine::openDeviceSync(
         }
     }
     dev->setHasFallbackRoute(hasFallbackRoute);
+    (void)cascade::usb::takeOpenedPlace();   // nothing left over from an earlier open on this thread (usb_host_place.hpp)
     if (!dev->open(args)) {
         rx().sourceError_ = dev->lastError();
         return nullptr;
     }
+    dev->setUsbHostTicket(cascade::usb::takeOpenedPlace());
     // AN AIRSPY's REMEMBERED STATE before the rate, as the worker open does
     // (see DeviceOpenResult::airspyAtOpen for why the order matters).
     if (cascade::source::AirspySource* air = cascade::gui::asAirspy(dev.get())) {
@@ -4606,6 +4611,7 @@ void Engine::rescanPlugins() {
                                      p.error.empty() ? "no reason given" : p.error.c_str());
         }
     }
+    holdPluginsThatWouldNotLoad();
     // The module table has just changed - new code is mapped, and a fault
     // inside it would otherwise resolve to "?" with a bare address.
     cascade::core::refreshModuleTable();
@@ -4631,6 +4637,38 @@ void Engine::rescanPlugins() {
     }
     pluginScanSig_ = std::move(scanSig);
     pluginScanSigValid_ = scanSigOk && pluginEnforceError_.empty() && !refused;
+}
+
+// WHICH PLUGIN, WHICH VERSION, WHY (0.99.119): the ledger counts a refused plugin by class only. A file with no install record has no catalogue id and is the
+// person's own: it is not named.
+void Engine::holdPluginsThatWouldNotLoad() {
+    const auto hold = [this](const cascade::core::InstalledPlugin& ip, const std::string& why) {
+        if (!ip.source.empty() || ip.id.empty()) { return; }
+        const std::string about = ip.id + " " + ip.version + " " + why;
+        if (std::find(pluginsNotLoaded_.begin(), pluginsNotLoaded_.end(), about) == pluginsNotLoaded_.end()) { pluginsNotLoaded_.push_back(about); }
+    };
+    for (const cascade::core::BlockedPlugin& b : pluginBlocked_) {
+        hold(b.installed, b.reason == cascade::core::PluginBlockReason::AbiMismatch ? "wrong-abi" : "retired");
+    }
+    for (const cascade::core::LoadedPlugin& p : pluginHost_.plugins()) {
+        if (p.loadFailure.empty()) { continue; }
+        const std::string file = std::filesystem::path(p.path).filename().string();
+        for (const cascade::core::InstalledPlugin& ip : pluginInventory_.plugins) {
+            if (ip.file == file) {
+                hold(ip, p.loadFailure);
+                break;
+            }
+        }
+    }
+    reportPluginsThatWouldNotLoad();
+}
+
+void Engine::reportPluginsThatWouldNotLoad() {
+    if (!usageChoiceRead_) { return; }
+    std::vector<std::string> held;
+    held.swap(pluginsNotLoaded_);
+    if (!telemetryEnabled_) { return; }   // rule R: Usage off sends nothing
+    for (const std::string& about : held) { cascade::core::health::reportPluginWouldNotLoad(about); }
 }
 
 void Engine::followPluginSettingNames() {
@@ -7470,7 +7508,7 @@ void Engine::stopReceiver(const char* who) {
     // wait is not spent. The stop still waits once, inside pipeline_.stop(), for the block in progress to end - that wait is the join's.
     const bool running = rx().pipeline_.running() || rx().pipeline_.faulted();
     // The breadcrumb trail (core/event_trail.hpp): the receiver is being stopped, which releases the open radio - by the driver's vocabulary word, never a name.
-    if (running) { cascade::core::trail::noteSource(false, cascade::core::health::driverWord(healthWatchKind_)); }
+    if (running) { cascade::core::trail::noteSource(false, cascade::core::health::driverWord(rx().healthWatchKind_)); }
     const bool iq = running && (rx().iqRecorder_.recording() || rx().iqStart_.pending() || rx().iqStartQueued_);
     const bool audio = running && (rx().audioRecorder_.recording() || rx().audioStart_.pending() || rx().audioStartQueued_);
     // The two recording stops timed, for the log line below: the quantity the 0.99.65 report showed as 701 ms. tests/test_stop_ends_
@@ -7529,6 +7567,8 @@ void Engine::installSource(std::unique_ptr<cascade::source::IqSource> src) {
     // a take ended afterwards would already hold the first blocks of the new
     // source.
     endTakes(true, false, "the source changed", false);
+    // THE OLD RADIO'S SAMPLES WATCH ENDS HERE, before the swap: counted if they arrived; the new source's samples are never its.
+    settleRadioSamples(rx());
     // A DRIVER CALL STILL INSIDE THE OLD RADIO (CF3): it is not destroyed under that call, and this thread does not wait for it. The radio is handed to the lane, which
     // releases it on the worker when the call returns; what was queued for it is dropped.
     const bool callInside = rx().radioOps_.busy();
@@ -11213,6 +11253,9 @@ void Engine::usageFamilyClear(UsageEdge edge) {
     // the lifetime counters under the install id: with the id deleted they do not exist; a new id's life begins now (this launch is its first)
     telemetryCrashes_ = 0;
     telemetryExits_ = cascade::core::ExitCounts{};
+    // where the previous session had got to goes with the counters, and this session's own phase is no longer kept for the next one (0.99.119)
+    telemetryExitPhase_.clear();
+    cascade::core::stopKeepingExitPhase();
     // (not at a start: the previous exit's evidence is still read and its line written for the person's own log - only the counters stopped; review 4 D4. The refinement is guarded by the switch.)
     if (edge != UsageEdge::StartOff) { exitCausePending_ = false; }
     telemetryLaunches_ = on ? 1u : 0u;
@@ -11251,6 +11294,8 @@ void Engine::diagnosticsFamilyEdge(bool on, bool atStart) {
     switchEdges_.fetch_add(1);   // the save at once (brief 80): the interface's half already holds the new switch (applyInterfaceConfig copied it first)
     cascade::core::StallLedger::forgetOffThread(stallLedger_);   // (its file is rewritten off this thread: this runs on the pass, lane E27)
     healthLedger_->forget();
+    telemetryExitPhase_.clear();                                  // (0.99.119) nothing read before the edge is reported, and nothing is kept again until the next start
+    cascade::core::stopKeepingExitPhase();                        // (memory only: no disk on the pass)
     cascade::core::issue::discardPendingIssueReports();
     cascade::core::trail::clear();
     cascade::core::DiagLog::instance().markReportFloor(cascade::core::DiagLog::ReportFamily::Diagnostics);
@@ -11410,6 +11455,20 @@ void Engine::telemetryStartup(const cascade::core::AppConfig& cfgGiven, const st
         healthLedger_->disarm();
         if (!second) { cascade::core::health::HealthLedger::removeFile(healthLedgerPath_); }
     }
+    // WHERE THE PREVIOUS SESSION HAD GOT TO (0.99.119): read before this session writes its own over it, and only on the terms of the exit split - Usage
+    // reporting on, Diagnostics on, and a session that did not finish. Otherwise nothing is kept, and a file an earlier run left is removed (never by a
+    // second copy, whose configDir is empty).
+    {
+        const std::string phasePath = cascade::core::exitPhasePathIn(configDir);
+        telemetryExitPhase_.clear();
+        if (telemetryEnabled_ && !telemetryInstallId_.empty() && cfg.diagnosticsEnabled && !phasePath.empty()) {
+            if (!cfg.telemetryCleanExit) { telemetryExitPhase_ = cascade::core::readExitPhase(phasePath, cfg.telemetrySessionStarted); }
+            (void)cascade::core::keepExitPhase(phasePath, telemetrySessionStartedEpoch_);
+        } else {
+            cascade::core::stopKeepingExitPhase();
+            if (!second) { cascade::core::StallLedger::removeFile(phasePath); }
+        }
+    }
     // Last session's report goes now, on a thread, while the window is coming
     // up. Nothing waits for it and nothing reports if it fails.
     //
@@ -11457,6 +11516,9 @@ void Engine::telemetryStartup(const cascade::core::AppConfig& cfgGiven, const st
     // The same write removes an id a file still held with the switch OFF (brief H1): the ordinary save lays the disk's id over the document, so without this merge the id would stay in the file.
     const bool offWithIdOnDisk = !telemetryEnabled_ && !cfg.telemetryInstallId.empty();
     if ((mintedHere || offWithIdOnDisk) && consentGuarded_ && consentHolder_) { consentMintPending_ = true; }
+    // THE PLUGINS THE FIRST SCAN COULD NOT LOAD (it ran in the config restore, before this) are named now that the Usage switch is known.
+    usageChoiceRead_ = true;
+    reportPluginsThatWouldNotLoad();
     // Heartbeats are NOT armed here: this runs for bounded --frames runs too,
     // and arming them for those put ctest's throwaway install ids on the live
     // endpoint. run() arms them, interactive runs only, beside the update
@@ -11517,15 +11579,13 @@ void Engine::healthPoll() {
             cascade::core::health::noteSoundOk(api);
         }
     }
-    // AN OPENED RADIO'S SAMPLES HAVE ARRIVED: a spectrum frame newer than the
-    // newest one the pipeline held when the radio was installed can only have
-    // been made from this radio's samples (installing a source quiesces and
-    // joins the old one's threads first). Read with the watch's own cursor, so
-    // the display's is untouched, and only until the radio has been seen.
-    if (healthWatching_ && rx().pipeline_.getLatestFrame(healthProbe_) &&
-        healthProbe_.seq > healthWatchSeq_) {
-        healthWatching_ = false;
-        cascade::core::health::noteRadioData(healthWatchKind_);
+    // AN OPENED RADIO'S SAMPLES HAVE ARRIVED: every radio's watch, the receivers' and the Patch page's.
+    for (const std::unique_ptr<Receiver>& r : receivers_) {
+        if (r) { countRadioSamples(*r); }
+    }
+    for (auto it = patchRadioWatch_.begin(); it != patchRadioWatch_.end();) {
+        const cascade::core::patch::NodeId node = (it++)->first;   // (stepped first: counting erases the entry)
+        countPatchRadioSamples(node);
     }
     // WHAT THE PROGRAM RECOVERED FROM IN PLACES THIS ENGINE MUST NOT COUNT FROM
     // (0.99.65): the flags a plugin's thread raised, and four counters the
@@ -11581,11 +11641,43 @@ cascade::core::health::RecoveryReadings Engine::recoveryReadings() {
 }
 
 void Engine::healthWatchSamples(const std::string& kind) {
-    healthWatchKind_ = kind;
-    healthProbe_ = cascade::core::SpectrumFrame{};
+    Receiver& r = rx();
+    r.healthWatchKind_ = kind;
+    r.healthProbe_ = cascade::core::SpectrumFrame{};
     // The newest frame the pipeline holds right now, if any, is the baseline.
-    healthWatchSeq_ = rx().pipeline_.getLatestFrame(healthProbe_) ? healthProbe_.seq : 0;
-    healthWatching_ = true;
+    r.healthWatchSeq_ = r.pipeline_.getLatestFrame(r.healthProbe_) ? r.healthProbe_.seq : 0;
+    r.healthWatching_ = true;
+}
+
+// A spectrum frame newer than the newest one the pipeline held when the radio was installed can only have been made from this radio's samples (installing a
+// source quiesces and joins the old one's threads first). Read with the watch's own cursor, so the display's is untouched, and only until it has been seen.
+void Engine::countRadioSamples(Receiver& r) {
+    if (r.healthWatching_ && r.pipeline_.getLatestFrame(r.healthProbe_) && r.healthProbe_.seq > r.healthWatchSeq_) {
+        r.healthWatching_ = false;
+        cascade::core::health::noteRadioData(r.healthWatchKind_);
+    }
+}
+
+void Engine::settleRadioSamples(Receiver& r) {
+    countRadioSamples(r);
+    r.healthWatching_ = false;
+}
+
+void Engine::countPatchRadioSamples(cascade::core::patch::NodeId node) {
+    const auto watch = patchRadioWatch_.find(node);
+    const auto radio = patchRadios_.find(node);
+    if (watch == patchRadioWatch_.end() || radio == patchRadios_.end()) { return; }
+    std::vector<float> db;
+    std::uint64_t seq = 0;
+    if (radio->second->spectrum(db, seq)) {   // (a PatchRadio is made for one open, so any spectrum it holds is this open's)
+        cascade::core::health::noteRadioData(watch->second);
+        patchRadioWatch_.erase(watch);
+    }
+}
+
+void Engine::settlePatchRadioSamples(cascade::core::patch::NodeId node) {
+    countPatchRadioSamples(node);
+    patchRadioWatch_.erase(node);
 }
 
 void Engine::exitCausePoll() {

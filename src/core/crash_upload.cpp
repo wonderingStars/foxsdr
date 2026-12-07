@@ -9,6 +9,7 @@
 #include "core/event_trail.hpp"
 #include "core/foreign_modules.hpp"
 #include "core/frame_timing.hpp"
+#include "core/issue_report.hpp"
 #include "core/plugin_reload_phases.hpp"
 #include "core/plugin_fault.hpp"
 #include "core/sentinel.hpp"
@@ -1706,6 +1707,16 @@ SweepOutcome sweepCrashDir(const SweepParams& params,
                          "drawing, or as the session closed; that is not a fault in FoxSDR, so "
                          "it stays on this machine and is not sent");
             out.notes.push_back(p.filename().string() + ": ended from outside, kept local");
+            continue;
+        }
+
+        // A REPORT THAT NAMES AN INSTALLED PLUGIN (0.99.119) needs Usage reporting as well as Diagnostics when it is SENT: it may have been written while Usage was on
+        // and be waiting (no network, the daily limit) after it was switched off. The id is blank exactly while Usage reporting is off.
+        if (r.kind == "issue" && params.installId.empty() && issue::reasonNeedsUsageReporting(r.reason)) {
+            ++out.refused;
+            writeSidecar(path, "local-only", sc.attempts, r.signature, params.nowEpoch,
+                         "it names an installed plugin and Usage reporting is off; it stays on this machine and is not sent");
+            out.notes.push_back(p.filename().string() + ": names a plugin and Usage reporting is off, kept local");
             continue;
         }
 

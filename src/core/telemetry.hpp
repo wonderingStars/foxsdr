@@ -91,6 +91,9 @@ struct TelemetryReport {
     // day leaves it. Their sum is the unclean exits counted since 0.99.69, so
     // `crashes` minus the sum is the number from before the split existed.
     ExitCounts exits;
+    // WHERE THE PREVIOUS SESSION HAD GOT TO when it ended without finishing (0.99.119), sent as `exit_phase`: one word of a closed list (exitPhaseWord
+    // below), empty - and then not sent at all - when the previous session finished, or nothing was kept. toJson() sends a listed word or nothing.
+    std::string exitPhase;
     // DISPLAY STALLS: how many times the hang watchdog classified a freeze as
     // `kind: stall` (the display driver, not this application - see
     // HangWatchdog::isDisplayPresentationStall) and the record has not yet
@@ -393,6 +396,26 @@ private:
     std::shared_ptr<const Target> target_;
     std::mutex ioMutex_;      // serialises the two threads that write the file
 };
+
+// THE PHASE THE LAST SESSION HAD REACHED (0.99.119). The usage record counts a session that never finished (`crashes`) and says nothing about where it had
+// got to. The words are the sentinel's own phase ids (core/sentinel.cpp, sentinelPhaseLabel - a test holds the two together), with ".signal" after one when
+// a signal ended the process (Linux). The number is kept while the session runs in a 24-byte page mapped over `telemetry-exit-phase` beside config.json
+// (core/breadcrumb.hpp, KeptPhase), written by the same calls that feed the sentinel, and read once at the next start. Kept only while Usage reporting AND
+// Diagnostics are both on, and never by a second running copy.
+constexpr char kExitPhaseFile[] = "telemetry-exit-phase";
+// "" for a number that is not one of the eleven phases.
+std::string exitPhaseWord(std::uint32_t phase, bool signalled);
+bool validExitPhaseWord(const std::string& word);
+// The file inside the directory config.json lives in; "" for no directory.
+std::string exitPhasePathIn(const std::string& configDir);
+// The word the file holds when it was written by the session that began at `sessionStarted` (AppConfig::telemetrySessionStarted), else "". A file left by
+// an earlier session - one before a downgrade, say - is not that session's, and says nothing.
+std::string readExitPhase(const std::string& path, std::uint64_t sessionStarted);
+// Writes this session's page over `path` and keeps it up to date from here on. False when the file cannot be made or mapped: nothing is kept then.
+bool keepExitPhase(const std::string& path, std::uint64_t sessionStarted);
+// Stops, and makes the page say nothing. Memory only: safe on the engine's pass (a switch turned off mid-session). The view is left mapped, so a thread
+// that is writing a phase at this moment writes into memory that is still there.
+void stopKeepingExitPhase();
 
 // What a send does with the ledger when it finishes: subtract `carried` if,
 // and only if, the record was accepted.

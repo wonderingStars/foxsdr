@@ -55,6 +55,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "usb/usb_device.hpp"
+#include "usb/usb_host_place.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -77,6 +78,9 @@
 // CLSIDFromString, for the per-install interface GUIDs libwdi writes into
 // Device Parameters as strings.
 #include <objbase.h>
+
+#include <thread>
+#include <utility>
 // clang-format on
 
 #include <atomic>
@@ -234,6 +238,52 @@ std::string usbLocationOf(DEVINST devNode) {
         if (!id.empty()) { parentId = narrow(id.c_str()); }
     }
     return composeUsbLocation(std::string(), std::string(), parentId, address);
+}
+
+// THE FOUR NUMBERS OF usb_host_place.hpp for the device behind an interface path: its own port number and the instance ids above it, up to the PCI
+// controller. Read-only queries on the configuration manager, at most sixteen steps up; nothing is opened. The ids are used here and kept nowhere.
+UsbHostPlace usbHostPlaceOf(const std::wstring& interfacePath) {
+    wchar_t id[MAX_DEVICE_ID_LEN + 1] = {};
+    ULONG size = sizeof(id) - sizeof(wchar_t);
+    DEVPROPTYPE type = 0;
+    if (::CM_Get_Device_Interface_PropertyW(interfacePath.c_str(), &DEVPKEY_Device_InstanceId, &type, reinterpret_cast<PBYTE>(id), &size, 0) != CR_SUCCESS) {
+        return UsbHostPlace{};
+    }
+    DEVINST node = 0;
+    if (::CM_Locate_DevNodeW(&node, id, CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS) { return UsbHostPlace{}; }
+    node = usbDeviceNodeOf(node);
+    long long address = -1;
+    {
+        DWORD value = 0;
+        ULONG len = sizeof(value);
+        ULONG regType = 0;
+        if (::CM_Get_DevNode_Registry_PropertyW(node, CM_DRP_ADDRESS, &regType, &value, &len, 0) == CR_SUCCESS && regType == REG_DWORD) { address = static_cast<long long>(value); }
+    }
+    std::vector<std::string> above;
+    for (int step = 0; step < 16; ++step) {
+        DEVINST parent = 0;
+        if (::CM_Get_Parent(&parent, node, 0) != CR_SUCCESS) { break; }
+        node = parent;
+        above.push_back(narrow(instanceIdOf(node).c_str()));
+        if (above.back().rfind("USB\\", 0) != 0) { break; }   // the controller, or something that is not one: the composition decides
+    }
+    return composeUsbHostPlace(above, address);
+}
+
+// The lookup, on a thread of its own (usb_host_place.hpp). A thread that cannot be started leaves the numbers unknown.
+HostPlaceTicketPtr lookUpUsbHostPlace(const std::wstring& interfacePath) {
+    try {
+        auto ticket = std::make_shared<HostPlaceTicket>();
+        std::thread([ticket, interfacePath] {
+            try {
+                ticket->answer(usbHostPlaceOf(interfacePath));
+            } catch (...) {   // out of memory: the numbers stay unknown
+            }
+        }).detach();
+        return ticket;
+    } catch (...) {
+        return nullptr;
+    }
 }
 
 // The interface GUIDs this devnode's driver declared for itself, read from
@@ -1835,6 +1885,7 @@ std::unique_ptr<UsbDevice> openWinUsb(const std::string& path, std::string& erro
         ::CloseHandle(file);
         return nullptr;
     }
+    noteOpenedPlace(lookUpUsbHostPlace(wpath));   // not waited for: the report row reads it if it has answered
     return std::make_unique<WinUsbDevice>(realWinUsbApi(), file, winusb, path);
 }
 

@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "source/iq_source.hpp"
+#include "usb/usb_host_place.hpp"
 
 namespace cascade::source {
 
@@ -168,6 +169,14 @@ public:
     // operation that failed, for the log and the report.
     virtual bool deviceDead() const = 0;
     virtual std::string faultedWhile() const = 0;
+
+    // THE USB CONTROLLER THE OPEN RADIO HANGS FROM, for its report row (usb/usb_host_place.hpp). Given by whoever opened the radio; not known for a radio
+    // that is not on this application's own USB transport, or when Windows did not say.
+    void setUsbHostTicket(cascade::usb::HostPlaceTicketPtr ticket) { usbHostTicket_ = std::move(ticket); }
+    cascade::usb::UsbHostPlace usbHostPlace() const { return usbHostTicket_ ? usbHostTicket_->read() : cascade::usb::UsbHostPlace{}; }
+
+private:
+    cascade::usb::HostPlaceTicketPtr usbHostTicket_;
 };
 
 }  // namespace cascade::source

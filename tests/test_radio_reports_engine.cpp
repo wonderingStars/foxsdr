@@ -90,6 +90,7 @@ std::atomic<bool> g_coerceRate{false};           // the fake radio takes a rate 
 
 std::atomic<bool> g_realTcp{false};   // the "rtltcp" kind is the REAL RtlTcpSource (against a local listener), not the scripted fake
 std::atomic<int> g_soapyFailures{0};  // fail this many more SoapySDR opens, as a radio that is not there
+cascade::usb::UsbHostPlace g_usbPlace;   // what the fake radio's "transport" leaves at open, as openWinUsb does; unknown = a radio with no USB numbers
 
 class FakeRadio final : public cascade::source::DeviceSource {
 public:
@@ -130,6 +131,11 @@ public:
         }
         open_ = true;
         g_lastFake = this;
+        if (g_usbPlace.known()) {
+            auto ticket = std::make_shared<cascade::usb::HostPlaceTicket>();
+            ticket->answer(g_usbPlace);
+            cascade::usb::noteOpenedPlace(ticket);
+        }
         return true;
     }
     void closeDevice() override { open_ = false; }
@@ -713,8 +719,62 @@ void resetFake() {
     g_refuseAsRange = false;
     g_coerceRate = false;
     g_soapyFailures = 0;
+    g_usbPlace = cascade::usb::UsbHostPlace{};
     cascade::core::DiagLog::instance().resetForTest();
     setNative({{"rtlsdr", "Generic RTL2832U", kArgs}});
+}
+
+// THE FIRST SESSION THAT ENDS INSIDE ITS FIRST MINUTE (0.99.119): the record is sent once more by an orderly quit
+// Its own function, not a block of main(): inside main the frame grew from 191 KB to 2.1 MB (dumpbin /disasm, the __chkstk size) and the program died with 0xC00000FD before its first line.
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+void quitInTheFirstMinuteTest() {
+    std::printf("  a first session quit after 20 s sends one first-session record `at-quit`; a second session and Usage off send none\n");
+    struct Case { const char* name; std::uint64_t launches; bool usageOn; std::size_t want; };
+    const Case cases[] = {{"quit-first", 1, true, 1}, {"quit-second", 2, true, 0}, {"quit-off", 1, false, 0}};
+    for (const Case& c : cases) {
+        resetFake();
+        th::TestWindow app;
+        Rig rig(c.name);
+        rr::Reporter::Options o;
+        o.dir = (rig.dir / "radio-reports").string();
+        o.endpoint = "http://127.0.0.1:9/";
+        o.liveSend = true;                       // WHAT LEAVES is what is looked at: every post the quit makes
+        std::mutex mu;
+        std::vector<json> posted;
+        o.transport = [&](const std::string&, const std::string& body) {
+            std::lock_guard<std::mutex> lk(mu);
+            posted.push_back(json::parse(body, nullptr, false));
+            return rr::PostResult{true, 204, 0, ""};
+        };
+        o.identity.installId = c.usageOn ? kInstallId : "";
+        o.identity.version = "0.99.119";
+        o.identity.os = "Windows 10.0.22631";
+        o.identity.arch = "x64";
+        o.identity.launches = c.launches;
+        rr::global().configure(o);
+        Access::setLaunches(app, c.launches);
+        Access::ageSession(app, 20);
+        Access::pass(app);
+        Access::quit(app);
+        rr::global().shutdown();                 // the sender is joined: `posted` is final, and this block's locals can go
+        // What was posted is what left. A sent journal line STAYS in its file (only the read position moves), so the file is counted apart and not added to the posts.
+        const std::vector<json> onDisk = queued(rig.qdir());
+        const std::vector<json> firsts = ofKind(posted, "first_session");
+        std::printf("    %s: %zu post(s), %zu of them first-session; %zu first-session line(s) in the queue\n", c.name, posted.size(), firsts.size(),
+                    ofKind(onDisk, "first_session").size());
+        CHECK(firsts.size() == c.want);
+        CHECK(ofKind(onDisk, "first_session").size() == c.want);   // one is made, never two
+        if (!c.usageOn) { CHECK(posted.empty() && onDisk.empty()); }   // USAGE OFF SENDS NOTHING, and writes nothing
+        if (!firsts.empty()) {
+            const json& b = firsts[0]["body"];
+            CHECK(b["trigger"] == "at-quit" && b["launches"] == 1);
+            CHECK(b.value("sessionSec", 0) >= 0);
+            CHECK(!b.contains("id") && !b.contains("window") && !b.contains("exit_phase"));
+        }
+        rr::global().configure(rr::Reporter::Options{});
+    }
 }
 
 }  // namespace
@@ -2341,6 +2401,66 @@ static void journalMinuteRulesTest() {
     CHECK(Access::accRead(app) == 1300);
 }
 
+// THE USB CONTROLLER NUMBERS (0.99.119): in the radio_open ok row when they are known, no field at all when they are not, nothing with Usage reporting off.
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void usbControllerNumbersTest() {
+    std::printf("  radio_open carries the USB controller's numbers: present when known, absent when not, nothing while Usage reporting is off\n");
+    const auto okRows = [](const std::vector<json>& all) {
+        std::vector<json> v;
+        for (const json& o : ofKind(all, "radio_open")) { if (o["body"]["phase"] == "ok") { v.push_back(o["body"]); } }
+        return v;
+    };
+    {
+        resetFake();
+        g_usbPlace = {0x1022, 0x43EE, 1, 3};
+        th::TestWindow app;
+        Rig rig("usbplace");
+        rig.start();
+        Access::restore(app, savedRadio());
+        const std::vector<json> ok = okRows(queued(rig.qdir()));
+        CHECK(ok.size() == 1);
+        if (!ok.empty()) {
+            CHECK(ok[0].value("usbHostId", std::string()) == "1022:43ee");
+            CHECK(ok[0].value("usbHubs", -1) == 1);
+            CHECK(ok[0].value("usbPort", -1) == 3);
+        }
+        for (const json& o : ofKind(queued(rig.qdir()), "radio_open")) {
+            if (o["body"]["phase"] == "start") { CHECK(!o["body"].contains("usbHostId")); }
+        }
+        CHECK(validateWithWorker(queued(rig.qdir())) <= 0);   // the Worker's validator refuses no row for the new fields (-1: no node here)
+    }
+    {
+        resetFake();   // the numbers are unknown: a query that failed, or a radio that is not on this application's USB transport
+        th::TestWindow app;
+        Rig rig("usbnone");
+        rig.start();
+        Access::restore(app, savedRadio());
+        const std::vector<json> ok = okRows(queued(rig.qdir()));
+        CHECK(ok.size() == 1);
+        if (!ok.empty()) {
+            CHECK(!ok[0].contains("usbHostId"));
+            CHECK(!ok[0].contains("usbHubs"));
+            CHECK(!ok[0].contains("usbPort"));
+        }
+    }
+    {
+        resetFake();   // known numbers, Usage reporting OFF: nothing is queued and nothing posted, and nothing from the OFF period follows the switch to ON
+        g_usbPlace = {0x1022, 0x43EE, 0, 3};
+        th::TestWindow app;
+        Rig rig("usboff");
+        rig.start(/*usageOn=*/false);
+        Access::restore(app, savedRadio());
+        CHECK(Access::deviceOpen(app));
+        CHECK(queued(rig.qdir()).empty());
+        Access::consent(app, 1);
+        CHECK(okRows(queued(rig.qdir())).empty());
+        std::lock_guard<std::mutex> lk(rig.mu);
+        CHECK(rig.bodies.empty());
+    }
+}
+
 // S4, both places a slot becomes open: the open that said so (journalOpenOk, via the saved-radio restore) and the pass that noticed a radio nobody said.
 #if defined(_MSC_VER)
 __declspec(noinline)
@@ -2995,6 +3115,8 @@ int main(int argc, char** argv) {
         keep(firsts);
     }
 
+    quitInTheFirstMinuteTest();
+
     // --- RADIOS 2 TO 8 (the same function restores each of them) --------------------------------------------------------------------------------------
     {
         std::printf("  the restore of an added radio that fails is its own report\n");
@@ -3041,6 +3163,7 @@ int main(int argc, char** argv) {
     networkRowNotReportedTest();
     journalMinuteRulesTest();
     runningSecondsResetAtBothOpensTest();
+    usbControllerNumbersTest();
     firstWindowRateTest();
     slowDiskUnderTheEngineTest();
 

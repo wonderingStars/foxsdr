@@ -264,6 +264,25 @@
      "name": "band",
      "type": "enum",
      "list": "bands"
+    },
+    {
+     "name": "usbHostId",
+     "type": "str",
+     "lo": 9,
+     "hi": 9,
+     "re": "^[0-9a-f]{4}:[0-9a-f]{4}$"
+    },
+    {
+     "name": "usbHubs",
+     "type": "int",
+     "lo": 0,
+     "hi": 15
+    },
+    {
+     "name": "usbPort",
+     "type": "int",
+     "lo": 1,
+     "hi": 255
     }
    ]
   },

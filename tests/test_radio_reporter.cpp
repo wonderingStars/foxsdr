@@ -998,6 +998,81 @@ int main(int argc, char** argv) {
         CHECK(queued(r3.rep.dir()).empty());
     }
 
+    // --- first_session `at-quit`: once more at an orderly quit, and only for the quit that made it ---------------------------------------------------
+    {
+        const std::string usage = "{\"v\":\"0.99.119\",\"os\":\"Windows 10.0.22631\",\"arch\":\"x64\",\"launches\":1,\"sessionSec\":20}";
+        auto triggers = [](const std::vector<json>& all) {
+            std::vector<std::string> out;
+            for (const json& m : all) {
+                if (m["kind"] == "first_session") { out.push_back(m["body"]["trigger"].get<std::string>()); }
+            }
+            return out;
+        };
+        // Neither the minute's spacing nor the six of a session holds back the last one - and there is one of it.
+        Rig r("atquit");
+        Reporter::Options o = r.options();
+        o.identity.launches = 1;
+        r.start(o);
+        for (int i = 0; i < 8; ++i) { r.advance(61); r.rep.firstSession(usage, "on-failure"); }
+        CHECK(triggers(queued(r.rep.dir())).size() == 6);
+        r.advance(1);                                       // a second after the last one
+        r.rep.firstSession(usage, "at-quit");
+        r.rep.firstSession(usage, "at-quit");
+        const std::vector<std::string> all = triggers(queued(r.rep.dir()));
+        CHECK(all.size() == 7);
+        CHECK(std::count(all.begin(), all.end(), std::string("at-quit")) == 1);
+        keep(queued(r.rep.dir()));                          // the Worker's own validator reads it, with the rest
+        // A second launch sends none; Usage reporting off (no install id) sends none.
+        Rig r2("atquit2");
+        Reporter::Options o2 = r2.options();
+        o2.identity.launches = 2;
+        r2.start(o2);
+        r2.rep.firstSession(usage, "at-quit");
+        CHECK(queued(r2.rep.dir()).empty());
+        Rig r3("atquit3");
+        Reporter::Options o3 = r3.options();
+        o3.identity.launches = 1;
+        o3.identity.installId.clear();
+        r3.start(o3);
+        r3.rep.firstSession(usage, "at-quit");
+        r3.rep.flushAtQuit(250);
+        CHECK(queued((r3.tmp.p / "radio-reports").string()).empty());
+        CHECK(r3.server->count() == 0);
+        // The network does not answer at the quit: the quit is not held, and the next start DROPS the at-quit record. What the session had already
+        // queued by the other triggers is still delivered then.
+        Rig r4("atquit4");
+        Reporter::Options o4 = r4.options();
+        o4.identity.launches = 1;
+        o4.sessionId = "1111111111111111";
+        r4.start(o4);
+        r4.advance(61);
+        r4.rep.firstSession(usage, "after-minute");
+        r4.rep.firstSession(usage, "at-quit");
+        r4.server->fallback = PostResult{true, 0, 0, ""};   // no answer came
+        const auto t0 = std::chrono::steady_clock::now();
+        r4.rep.flushAtQuit(1500);
+        CHECK(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count() < 2500);
+        r4.rep.shutdown();
+        const std::size_t postsAtQuit = r4.server->count();
+        r4.server->fallback = PostResult{true, 204, 0, ""};
+        r4.advance(7 * 3600);                               // past any back-off
+        Reporter next;
+        Reporter::Options o5 = r4.options();
+        o5.identity.launches = 2;
+        o5.sessionId = "2222222222222222";
+        next.configure(o5);
+        (void)next.runBatchNow();
+        std::vector<std::string> delivered;
+        for (std::size_t i = postsAtQuit; i < r4.server->count(); ++i) {
+            const json m = r4.server->at(i);
+            if (m["kind"] == "first_session") { delivered.push_back(m["body"]["trigger"].get<std::string>()); }
+        }
+        CHECK(delivered == (std::vector<std::string>{"after-minute"}));
+        (void)next.runBatchNow();                           // and it is gone, not merely waiting
+        CHECK(r4.server->count() == postsAtQuit + delivered.size());
+        next.shutdown();
+    }
+
     // --- quit is never delayed by a stuck send ------------------------------------------------------------------------------------------------------
     {
         Rig r("stuck");

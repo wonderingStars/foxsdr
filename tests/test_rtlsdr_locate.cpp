@@ -241,5 +241,31 @@ int main() {
         CHECK(composeUsbLocation("", "", "", 5).empty());
     }
 
+    // THE USB CONTROLLER'S NUMBERS (usb/usb_host_place.hpp), from made-up instance ids
+    {
+        using cascade::usb::composeUsbHostPlace;
+        using cascade::usb::hostIdText;
+        using cascade::usb::UsbHostPlace;
+        // straight into the controller's root hub: no hubs between
+        const UsbHostPlace direct = composeUsbHostPlace({"USB\\ROOT_HUB30\\4&1&0&0", "PCI\\VEN_1022&DEV_43EE&SUBSYS_0&REV_00\\4&1"}, 3);
+        CHECK(direct.known() && direct.vendor == 0x1022 && direct.device == 0x43EE && direct.hubs == 0 && direct.port == 3);
+        CHECK(hostIdText(direct) == "1022:43ee");
+        // two hubs between
+        const UsbHostPlace hubbed = composeUsbHostPlace(
+            {"USB\\VID_05E3&PID_0610\\5&2A&0&2", "USB\\VID_05E3&PID_0610\\5&2A&0&1", "USB\\ROOT_HUB30\\4&1", "PCI\\VEN_8086&DEV_A36D\\3&1"}, 1);
+        CHECK(hubbed.known() && hubbed.vendor == 0x8086 && hubbed.hubs == 2 && hubbed.port == 1);
+        // no port number: the rest is still known
+        const UsbHostPlace noPort = composeUsbHostPlace({"USB\\ROOT_HUB30\\4&1", "PCI\\VEN_1B21&DEV_2142\\4&1"}, -1);
+        CHECK(noPort.known() && noPort.port == -1);
+        CHECK(composeUsbHostPlace({"PCI\\VEN_1B21&DEV_2142\\4&1"}, 0).port == -1);
+        // not known is nothing, never zeros: no controller reached, a controller that is not PCI, a PCI id with no numbers
+        CHECK(!composeUsbHostPlace({}, 3).known());
+        CHECK(!composeUsbHostPlace({"USB\\ROOT_HUB30\\4&1"}, 3).known());
+        CHECK(!composeUsbHostPlace({"USB\\ROOT_HUB30\\4&1", "ACPI\\PNP0D10\\0"}, 3).known());
+        CHECK(!composeUsbHostPlace({"PCI\\CC_0C03\\4&1"}, 3).known());
+        CHECK(composeUsbHostPlace({"PCI\\CC_0C03\\4&1"}, 3).port == -1);
+        CHECK(hostIdText(UsbHostPlace{}).empty());
+    }
+
     return testSummary("test_rtlsdr_locate");
 }

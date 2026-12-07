@@ -207,6 +207,7 @@ void Engine::restoreExtraRadioDevice(const std::string& kind, const std::string&
         rx().sourceKind_ = kind;
         adoptKiwiRadio();
         cascade::core::health::noteRadioOpen(kind);
+        healthWatchSamples(kind);
         applyConverterForSource();
         followInputRate();
         cascade::core::diagLogf("radio: radio %u restored on %s (%s) at %.0f S/s", static_cast<unsigned>(scopedSlot() + 1u), rx().deviceModel_.c_str(), kind.c_str(),
