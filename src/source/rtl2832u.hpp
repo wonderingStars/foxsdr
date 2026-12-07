@@ -251,7 +251,21 @@ public:
     // single gain change held the caller for ten seconds. Once a transfer has TIMED OUT (it ran for the whole bound and failed), the rest of that operation's
     // transfers fail at once without calling the transport. The caller marks where an operation begins with beginOperation(): the next operation tries the
     // bus afresh, so a dongle that answers again is usable again, at the cost of one timeout per operation while it does not. Callers hold the device lock.
-    void beginOperation() { opTimedOut_ = false; }
+    void beginOperation() {
+        // WRITES REFUSED AT ONCE, IN A ROW (lane C, 0.99.118): an operation whose last transfer was refused straight away (not a timeout) and that no later transfer
+        // of its own made good counts one; an operation that did transfer and ended well starts the count again; an operation that moved nothing leaves it alone.
+        if (opRefusedAtOnce_) {
+            ++refusedOpsInARow_;
+        } else if (opMovedData_) {
+            refusedOpsInARow_ = 0;
+        }
+        opRefusedAtOnce_ = false;
+        opMovedData_ = false;
+        opTimedOut_ = false;
+    }
+    // HOW MANY OPERATIONS IN A ROW, THE CURRENT ONE INCLUDED, ENDED IN A TRANSFER THE BUS REFUSED AT ONCE (Windows error 31 comes back in tens of milliseconds, a timeout
+    // takes the whole bound). Zero for a bus that answers. Callers hold the device lock.
+    int refusedOperationsInARow() const { return refusedOpsInARow_ + (opRefusedAtOnce_ ? 1 : 0); }
     // True from a transfer that timed out until the next beginOperation().
     bool operationTimedOut() const { return opTimedOut_; }
 
@@ -274,6 +288,7 @@ private:
     void note(const char* what);
     // After a transfer that failed: did it run the whole bound (a timeout, not a refusal)? Then the rest of the operation is not tried.
     void noteIfTimedOut(std::chrono::steady_clock::time_point began);
+    void noteResult(int r, std::chrono::steady_clock::time_point began);   // after every transfer: the timeout and the refused-at-once accounts
     // One tuner transfer with the bounded retry described above.
     bool i2cTransfer(bool out, std::uint8_t slave, std::uint8_t* data, std::uint8_t len);
     // The string index the device descriptor names at `offset` (14
@@ -291,6 +306,9 @@ private:
     bool failed_ = false;
     int i2cRecovered_ = 0;
     bool opTimedOut_ = false;
+    bool opRefusedAtOnce_ = false;
+    bool opMovedData_ = false;
+    int refusedOpsInARow_ = 0;
 };
 
 }  // namespace cascade::source
