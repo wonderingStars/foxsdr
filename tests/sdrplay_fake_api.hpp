@@ -446,6 +446,10 @@ public:
     // tuner from one sent to the wrong one.
     abi::TunerSelectT lastUpdateTuner = abi::Tuner_Neither;
 
+    // The third argument of the most recent SwapRspDuoActiveTuner (the AM port
+    // asked for: 1 = Hi-Z, 0 = the 50 ohm port), -1 before any swap.
+    int lastSwapAmPort = -1;
+
     // EVERY sdrplay_api_Update call, with all three arguments the vendor's
     // header gives it (tuner, reasonForUpdate, reasonForUpdateExt1): the call
     // log above is a string with the tuner left out, and a suite that cannot
@@ -1007,7 +1011,7 @@ private:
         FakeSdrPlayApi* f = instance();
         if (f == nullptr || tuner == nullptr) { return abi::Fail; }
         (void) dev;
-        (void) amPort;
+        f->lastSwapAmPort = static_cast<int>(amPort);
         f->note("SwapRspDuoActiveTuner");
         if (f->swapResult != abi::Success) { return f->swapResult; }
         *tuner = (*tuner == abi::Tuner_A) ? abi::Tuner_B : abi::Tuner_A;
