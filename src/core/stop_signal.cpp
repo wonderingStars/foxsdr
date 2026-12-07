@@ -30,10 +30,29 @@ const char* stopSignalName() { return consoleCloseRequested() ? "a console event
 
 #include <errno.h>
 #include <signal.h>
+#include <unistd.h>
+
+#include <cstdlib>
+#include <cstring>
 
 namespace cascade::core {
 
 namespace {
+
+// This program's own file is inside the image the AppImage runtime mounted ($APPDIR). The variable alone is not enough:
+// a program started from another AppImage's terminal inherits it.
+bool runningFromAppImage() {
+    const char* appDir = std::getenv("APPDIR");
+    if (appDir == nullptr || appDir[0] != '/') { return false; }
+    char* real = ::realpath(appDir, nullptr);
+    if (real == nullptr) { return false; }
+    char exe[4096];
+    const ssize_t n = ::readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    const std::size_t len = std::strlen(real);
+    const bool inside = n > 0 && static_cast<std::size_t>(n) > len && std::memcmp(exe, real, len) == 0 && exe[len] == '/';
+    std::free(real);
+    return inside;
+}
 
 constexpr int kSignals[] = {SIGTERM, SIGINT, SIGHUP};
 constexpr int kCount = static_cast<int>(sizeof(kSignals) / sizeof(kSignals[0]));
@@ -79,8 +98,13 @@ void onStopSignal(int sig, siginfo_t* /*info*/, void* /*context*/) {
 bool installStopSignals() {
     if (g_installed.exchange(true)) { return true; }
     bool ok = true;
+    // FROM AN APPIMAGE, SIGTERM IS LEFT AS IT WAS. Ending a login session sends it to the image's file-system process as
+    // well, which exits; a program that lived on to shut down then faulted (SIGBUS) reading its own code and filed a
+    // crash. Ctrl+C and a closing terminal never reach that process (it has a session of its own).
+    const bool leaveSigterm = runningFromAppImage();
     for (int i = 0; i < kCount; ++i) {
         const int sig = kSignals[i];
+        if (sig == SIGTERM && leaveSigterm) { continue; }
         struct sigaction current {};
         if (::sigaction(sig, nullptr, &current) != 0) {
             ok = false;

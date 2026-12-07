@@ -37,6 +37,9 @@
 //                       cannot end by asking again. (The budget guard, engine/shutdown_guard.hpp, is the one that
 //                       ends a wedged stop without being asked twice.)
 //   A signal that was IGNORED when this was installed (nohup, a background job's SIGINT) stays ignored.
+//   RUN FROM AN APPIMAGE ($APPDIR holds the program's file), SIGTERM is not taken at all: it ends the program as it did
+//                       before. A login session that ends sends SIGTERM to the image's file-system process too, and a
+//                       program shutting down on that signal faulted (SIGBUS) once its own files were gone.
 //
 // The handler uses only async-signal-safe calls (sigaction, raise, a lock-free atomic). It sets SA_RESTART, so
 // a system call interrupted by it is resumed; a thread of a vendor library that does not retry EINTR would be a

@@ -5164,7 +5164,9 @@ signal handler may call it):
 after the recorder). Until then Ctrl+C, a closed terminal or a `kill` ended a window on the spot and the next start recorded
 `killed`. The first `SIGINT` or `SIGTERM`, and every `SIGHUP`, now only asks: the frame loop ends and the ordinary shutdown
 runs, so the record is `exit status 0`. A second `SIGINT` or `SIGTERM` is handed to the recorder and ends the process as
-before. `SIGKILL`, `SIGQUIT` and `SIGPIPE` are unchanged.
+before. `SIGKILL`, `SIGQUIT` and `SIGPIPE` are unchanged. **From an AppImage `SIGTERM` is unchanged too**: ending a login
+session sends it to the image's file-system process as well, and a window shutting down on it faulted (`SIGBUS`) once its
+own files were gone, filing a crash.
 
 The last write wins (an `exit()` after which a destructor faults is a signal). The record is
 carried through the platform-neutral `code` as a tagged value, `0x5058` + `01` (exit) or `02`

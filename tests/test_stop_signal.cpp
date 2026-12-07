@@ -23,6 +23,11 @@
 //   S9. SIGTERM then SIGHUP does not escalate either.
 //   S10. a SIGHUP does not use up the first ask: SIGHUP, SIGTERM leave it running, and only the SIGINT after them ends it.
 //   S11. the windows' own poll (core::consoleCloseRequested, what both frame loops read) answers a stop signal.
+//   S12. run from inside an AppImage ($APPDIR holds this program): SIGHUP and SIGINT are requests, SIGTERM is left as it was.
+//       Logging out ends the image's file-system process with the same SIGTERM, and a program that lived on to shut down
+//       then faulted (SIGBUS) reading its own code, filing a crash.
+//   S13. an $APPDIR that does not hold this program (inherited from another AppImage's terminal), even one that is a
+//       string prefix of its folder: SIGTERM is a request as usual.
 //
 // POSIX ONLY. On Windows the stop path is the console handler of core/console_close.hpp (held by
 // tests/test_engine_main_sigterm.cpp with a real Ctrl+Break), and this prints that it did not run. UNVERIFIED on Windows by
@@ -51,7 +56,7 @@ int main() {
     CHECK(cascade::core::installStopSignals());  // idempotent
     CHECK(!cascade::core::stopSignalRequested());
     ++g_checksSkipped;
-    std::printf("SKIP (windows): the POSIX signal composition cases S1-S11 (SIGTERM/SIGINT/SIGHUP, the exit recorder) - "
+    std::printf("SKIP (windows): the POSIX signal composition cases S1-S13 (SIGTERM/SIGINT/SIGHUP, the exit recorder) - "
                 "run them on Linux\n");
     return testSummary("test_stop_signal");
 }
@@ -120,6 +125,15 @@ Outcome runChild(const std::function<int(volatile int* progress)>& body) {
     out.record = bc::read(page);
     ::munmap(mem, 4096);
     return out;
+}
+
+// The folder this test program is in, as the kernel names it.
+std::string ownDir() {
+    char exe[4096];
+    const ssize_t n = ::readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    if (n <= 0) { return ""; }
+    const std::string path(exe, static_cast<std::size_t>(n));
+    return path.substr(0, path.rfind('/'));
 }
 
 std::atomic<int> g_custom{0};
@@ -298,6 +312,51 @@ int main() {
         });
         std::printf("  S11: exited %d status %d\n", o.exited, o.status);
         CHECK(o.exited && o.status == 0);
+    }
+
+    // S12. inside an AppImage.
+    {
+        const std::string dir = ownDir();
+        CHECK(!dir.empty());
+        // A SIGHUP (never an "ask") and then the SIGTERM: if SIGTERM were still handled here it would be the FIRST ask
+        // and the child would live to return 99.
+        const Outcome o = runChild([&dir](volatile int*) {
+            ::setenv("APPDIR", dir.c_str(), 1);
+            cascade::core::installExitRecording();
+            if (!cascade::core::installStopSignals()) { return 10; }
+            ::raise(SIGHUP);
+            if (!cascade::core::stopSignalRequested()) { return 11; }
+            ::raise(SIGTERM);
+            return 99;
+        });
+        std::printf("  S12: signalled %d (%d), exited %d status %d\n", o.signalled, o.signal, o.exited, o.status);
+        CHECK(o.signalled && o.signal == SIGTERM);
+#if defined(__GLIBC__)
+        CHECK(o.record.exitHow == bc::ExitHow::Signalled && o.record.exitValue == SIGTERM);
+#endif
+        // Ctrl+C is still a request there.
+        const Outcome c = runChild([&dir](volatile int*) {
+            ::setenv("APPDIR", dir.c_str(), 1);
+            if (!cascade::core::installStopSignals()) { return 10; }
+            ::raise(SIGINT);
+            return cascade::core::stopSignalNumber() == SIGINT ? 0 : 12;
+        });
+        CHECK(c.exited && c.status == 0);
+    }
+
+    // S13. somebody else's $APPDIR.
+    {
+        const std::string dir = ownDir();
+        for (const std::string& other : {std::string("/tmp/.mount_SomeoneElse"), dir.substr(0, dir.size() - 1)}) {
+            const Outcome o = runChild([&other](volatile int*) {
+                ::setenv("APPDIR", other.c_str(), 1);
+                if (!cascade::core::installStopSignals()) { return 10; }
+                ::raise(SIGTERM);
+                return cascade::core::stopSignalNumber() == SIGTERM ? 0 : 12;
+            });
+            std::printf("  S13: exited %d status %d, signalled %d (%d)\n", o.exited, o.status, o.signalled, o.signal);
+            CHECK(o.exited && o.status == 0);
+        }
     }
 
     return testSummary("test_stop_signal");
