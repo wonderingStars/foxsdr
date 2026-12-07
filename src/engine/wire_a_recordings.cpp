@@ -93,6 +93,7 @@ WireA::Result WireA::recordingsOp(const FoxCommand& c, const std::string& text, 
         const bool playable = e.kind == rb::Kind::Iq && e.container == "wav" && e.channels == 2 && ((e.format == "pcm16") || (e.format == "float32"));
         if (!playable) { return refused(res, FOXAPI_UNSUPPORTED, "only 16-bit and 32-bit float two-channel WAV I/Q files can be played"); }
         if (e_.rx().tuneLocked_) { return refused(res, FOXAPI_DENIED, "this radio's frequency is locked"); }
+        ++e_.sourcePicks_;   // a recording opened is a source chosen (fact.source.picks)
         e_.openIqFile(e.path);
         bump();
         return res;

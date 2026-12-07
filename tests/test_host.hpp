@@ -108,6 +108,7 @@ public:
         h.handle = service_.engine().apiHandle();
         h.configPath = configPath;
         h.configLoaded = restored_.loaded;
+        h.newProfile = restored_.newProfile;
         h.lastRunUnclean = restored_.lastRunUnclean;
         h.sourceKind = restored_.sourceKind;
         h.iqFilePath = restored_.iqFilePath;

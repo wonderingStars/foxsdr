@@ -115,6 +115,7 @@ int main(int argc, char** argv) {
         host.handle = service.engine().apiHandle();
         host.configPath = boot.configPath;
         host.configLoaded = restored.loaded;
+        host.newProfile = restored.newProfile;
         host.lastRunUnclean = restored.lastRunUnclean;
         host.sourceKind = restored.sourceKind;
         host.iqFilePath = restored.iqFilePath;

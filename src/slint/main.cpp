@@ -66,6 +66,7 @@
 #include "core/app_commands.hpp"
 #include "core/config_halves.hpp"
 #include "core/diag_log.hpp"
+#include "core/first_sound_host.hpp"
 #include "core/i18n.hpp"
 #include "core/version.hpp"
 #include "core/utf8_text.hpp"
@@ -77,7 +78,6 @@
 #include "extend_publish.hpp"
 #include "notices_publish.hpp"   // plugins' notices: the sheet at Install / Update and the Notices headings
 #include "core/store_fixtures.hpp"   // a bounded run's plugin store served from a folder
-#include "first_sound_host.hpp"
 #include "host_duties.hpp"
 #include "host_logic.hpp"
 #include "input_script.hpp"
@@ -289,8 +289,8 @@ int main(int argc, char** argv) {
     // THE RESTORE (the plugin scan, the settings file's load, the receiver's half applied...), then CASCADE_CONFIG_TEST's read-back line.
     if (!bounded.bounded()) { service.engine().startHandoffServer("slint"); }   // field fix A2: before the saved radio is opened, so a radio held by another FoxSDR window can be offered to this one
     const EngineService::Restored restored = service.restore();
-    // SCREEN LANE K: a NEW profile (no settings file was loaded and no first-run marker): the setup opens at the first tick. Decided here, before the engine's start writes the settings file.
-    const bool laneKFirstRun = boot.frames < 0 && !configPath.empty() && !restored.loaded && cascade::core::sys::firstRunNeeded(std::filesystem::path(configPath).parent_path());
+    // SCREEN LANE K: a NEW profile (EngineService::Restored::newProfile - the restore decides it, before anything of this run writes the settings file): the setup opens at the first tick.
+    const bool laneKFirstRun = boot.frames < 0 && restored.newProfile;
     if (boot.announceConfig && service.persistent()) { EngineService::announce(restored); }
 
     // THE FREQUENCY LOCK (slint-gaps.md item 3): every publisher is handed this copy of the table, whose submit and submit_text refuse the tuning commands of a locked radio (gaps_logic.hpp)
@@ -699,7 +699,7 @@ int main(int argc, char** argv) {
     // FI4, SOUND IN UNDER 30 SECONDS (core/first_sound.hpp): on a NEW profile with a radio, find it, open it, tune the strongest FM station and play it. Decided once, at
     // the second tick, from what the engine says then. A bounded run does it only with FOXSDR_FIRST_SOUND=1; FOXSDR_FIRST_SOUND=0 switches it off in any run.
     // FOXSDR_FAKE_FIRST_SOUND_LINE=playing|none (bounded runs only) shows one of its two lines where the result's line is shown, so a drive can see it without a radio.
-    std::unique_ptr<foxsdr::slintfirst::FirstSoundHost> firstSound;
+    std::unique_ptr<cascade::core::firstsound::FirstSoundHost> firstSound;
     std::unique_ptr<foxsdr::slintkit::LiveTable> firstSoundTable;
     bool firstSoundDecided = false;
     int bankIndex = 0;
@@ -3625,21 +3625,21 @@ int main(int argc, char** argv) {
             // FI4: the first run's own sound, and its one line where the counter says "via ..." (until the person tunes away from it)
             if (!firstSoundDecided && tickNo >= 2) {
                 firstSoundDecided = true;
-                const char* opt = std::getenv("FOXSDR_FIRST_SOUND");
                 std::string keep;
                 world.fact("fact.source.keep", keep);
-                const bool newProfile = laneKFirstRun || (bounded.bounded() && !restored.loaded);
-                const bool radioOpen = (state.flags & (FOXAPI_RX_DEVICE_OPEN | FOXAPI_RX_DEVICE_OPENING)) != 0u;
-                if (!(opt != nullptr && opt[0] == '0') &&
-                    cascade::core::firstsound::shouldStart(newProfile, bounded.bounded(), opt != nullptr && opt[0] == '1', !keep.empty(), radioOpen)) {
-                    firstSoundTable = std::make_unique<foxsdr::slintkit::LiveTable>(api, session);
-                    foxsdr::slintfirst::FirstSoundHost::Io io;
-                    io.table = firstSoundTable.get();
-                    io.submit = [&](const FoxCommand& c) { submit(c); };
-                    io.spectrum = [&](std::uint64_t since, FoxSpectrumInfo& info, float* bins, std::uint32_t cap) { return api->read_spectrum(session, since, &info, bins, cap); };
-                    firstSound = std::make_unique<foxsdr::slintfirst::FirstSoundHost>(std::move(io), cascade::core::firstsound::fmBandFor(cascade::core::firstsound::systemCountry()));
-                    cascade::core::diagLogf("first sound: a new profile - looking for a radio and an FM station");
-                }
+                cascade::core::firstsound::Startup start;
+                start.newProfile = restored.newProfile;
+                start.settingsLoaded = restored.loaded;
+                start.bounded = bounded.bounded();
+                start.savedRadioKept = !keep.empty();
+                start.radioOpen = (state.flags & (FOXAPI_RX_DEVICE_OPEN | FOXAPI_RX_DEVICE_OPENING)) != 0u;
+                firstSoundTable = std::make_unique<foxsdr::slintkit::LiveTable>(api, session);
+                cascade::core::firstsound::FirstSoundHost::Io io;
+                io.readList = [t = firstSoundTable.get()](std::uint32_t list, std::uint32_t index, FoxListItem* out) { return t->readList(list, index, out); };
+                io.fact = [t = firstSoundTable.get()](const std::string& key, std::string& out) { return t->fact(key, out); };
+                io.submit = [&](const FoxCommand& c) { submit(c); };
+                io.spectrum = [&](std::uint64_t since, FoxSpectrumInfo& info, float* bins, std::uint32_t cap) { return api->read_spectrum(session, since, &info, bins, cap); };
+                firstSound = cascade::core::firstsound::startFirstSound(start, configPath, std::move(io));
             }
             if (firstSound) {
                 firstSound->tick(state, static_cast<double>(nowMs()) / 1000.0);

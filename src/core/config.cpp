@@ -676,7 +676,10 @@ bool ConfigStore::load(const std::string& path, AppConfig& out, std::string& err
         out.diagnosticsEnabled = false;
         out.updateCheckEnabled = false;
     }
-    if (report != nullptr) { report->unreadableCopies = unreadable; }
+    if (report != nullptr) {
+        report->unreadableCopies = unreadable;
+        report->firstRun = unreadable == 0;
+    }
     return true;  // first run (no copy at all), or no copy that reads: defaults, and nothing went wrong with a file that is there
 }
 

@@ -969,6 +969,9 @@ private:
     bool receiveOnly_ = false;
     // THE TRY NUMBER OF AN UNATTENDED SELECT BEING APPLIED (FOXAPP_OP_UNATTENDED_SELECT), 0 otherwise; the open it launches carries it (DeviceOpenResult).
     int unattendedAttempt_ = 0;
+    // THE SOURCES CHOSEN SINCE THE ENGINE STARTED (fact.source.picks, 0.99.119): every SELECT_SOURCE a person or their remote sends (an unattended re-select is not one),
+    // a radio added by its id, a recording opened. First sound (core/first_sound.hpp) ends when anyone else chooses. The control pass's thread only.
+    std::uint64_t sourcePicks_ = 0;
     std::string txOpenArgs_;                              // the address the pending open was asked for
     std::shared_ptr<std::atomic<bool>> txOpenAbandon_;    // raised when the answer is no longer wanted
     // Abandoned opens whose worker has not ended yet (shared with their reapers). TX_OPEN is refused while any is outstanding. PUBLISHED: fact.transmit.opening says

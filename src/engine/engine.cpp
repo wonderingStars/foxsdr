@@ -8849,6 +8849,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
     switch (c.op) {
         // --- the radios (multi-radio stage 4; engine_radios.cpp) ---------------
         case FOXAPI_OP_RADIO_ADD:
+            if (!text.empty()) { ++sourcePicks_; }
             return radioAddOp(c, text, res);
         case FOXAPI_OP_RADIO_REMOVE:
             return radioRemoveOp(c, res);
@@ -9688,6 +9689,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             return res;
         case FOXAPI_OP_SELECT_SOURCE:
             if (text.empty()) { return refuse(FOXAPI_BAD_ARGUMENT, "no source named"); }
+            if (unattendedAttempt_ == 0) { ++sourcePicks_; }   // a choice, whether or not it can be had (fact.source.picks)
             // The sound card is the Source section's one shared card (its list, its open and its live state are the engine's): the first radio's.
             if (scopedSlot() != 0u && (text == "row:soundcard" || text == "soundcard:open")) {
                 return refuse(FOXAPI_UNSUPPORTED, "the sound card is the first radio's source");

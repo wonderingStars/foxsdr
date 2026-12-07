@@ -1,48 +1,51 @@
 // first_sound_host.hpp - where core/first_sound.hpp meets the engine's command table (FI4). It reads what any window reads (the state, the DEVICES and
-// SAMPLE_RATES lists, the facts, the newest spectrum frame) and sends the commands a person's own keys send. No Slint and no engine headers: the window hands it
-// three functions, and tests/test_slint_first_sound.cpp hands it a real engine's.
+// SAMPLE_RATES lists, the facts, the newest spectrum frame) and sends the commands a person's own keys send. BOTH WINDOWS USE IT (0.99.119; it was the new
+// window's own file until then). No Slint, no ImGui and no engine headers: a window hands it four functions, and the tests hand it a real engine's.
 //
 // NOTHING ABOUT A FREQUENCY IS LOGGED: the log travels in problem reports, which never carry a tuned frequency. The log says how it ended and how long it took.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-#pragma once
+#ifndef CASCADE_CORE_FIRST_SOUND_HOST_HPP
+#define CASCADE_CORE_FIRST_SOUND_HOST_HPP
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "core/first_sound.hpp"
 #include "foxsdr_api.h"
-#include "kit_logic.hpp"
 
-namespace foxsdr::slintfirst {
+namespace cascade::core::firstsound {
 
 class FirstSoundHost {
 public:
     struct Io {
-        foxsdr::slintkit::TableReader* table = nullptr;   // radio 1's lists and the facts
+        // read_list's contract over radio 1's lists, and a fact's whole text (false: no such fact)
+        std::function<std::int32_t(std::uint32_t list, std::uint32_t index, FoxListItem* out)> readList;
+        std::function<bool(const std::string& key, std::string& out)> fact;
         std::function<void(const FoxCommand&)> submit;
         // read_spectrum's contract: FOXAPI_OK and a frame newer than sinceSeq, else nothing written
         std::function<std::int32_t(std::uint64_t sinceSeq, FoxSpectrumInfo& info, float* bins, std::uint32_t cap)> spectrum;
     };
-    FirstSoundHost(Io io, cascade::core::firstsound::Band band);
+    FirstSoundHost(Io io, Band band);
 
     void tick(const FoxReceiverState& state, double nowS);
 
     bool finished() const { return controller_.finished(); }
-    cascade::core::firstsound::Result result() const { return controller_.result(); }
-    const cascade::core::firstsound::Controller& controller() const { return controller_; }
+    Result result() const { return controller_.result(); }
+    const Controller& controller() const { return controller_; }
     // The one line to show now ("" none): from the end until the person tunes somewhere else, or kLineS seconds.
     const std::string& line() const { return line_; }
     static constexpr double kLineS = 90.0;
 
 private:
     std::string firstRadioId();
-    void send(const cascade::core::firstsound::Action& action);
+    void send(const Action& action);
 
     Io io_;
-    cascade::core::firstsound::Controller controller_;
+    Controller controller_;
     std::vector<float> bins_;
     std::uint64_t seq_ = 0;
     std::string radioId_;
@@ -53,4 +56,10 @@ private:
     double settledHz_ = 0.0;   // where the dial came to rest under the line
 };
 
-}  // namespace foxsdr::slintfirst
+// WHAT A WINDOW CALLS, once, when the engine has published (a couple of frames in). `start` is what the window knows (its testRun and optIn are filled here,
+// from `configPath` and the environment, so the two windows cannot differ); the adapter when first sound runs on this start, null when it does not.
+std::unique_ptr<FirstSoundHost> startFirstSound(Startup start, const std::string& configPath, FirstSoundHost::Io io);
+
+}  // namespace cascade::core::firstsound
+
+#endif  // CASCADE_CORE_FIRST_SOUND_HOST_HPP

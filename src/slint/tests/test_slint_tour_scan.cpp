@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
     CHECK(!has(publish, "FOXSDR_SLINT_TOUR_OFF"));
     CHECK(!has(publish, "FOXSDR_SLINT_TOUR_SETTLE_MS"));
     // A USER WITH AN EXISTING PROFILE NEVER SEES IT: "brand new" is the first-run wizard's own rule - a real session, no settings loaded, and the folder holds neither settings nor the marker
-    CHECK(has(mainCpp, "const bool laneKFirstRun = boot.frames < 0 && !configPath.empty() && !restored.loaded && cascade::core::sys::firstRunNeeded(std::filesystem::path(configPath).parent_path());"));
+    CHECK(has(mainCpp, "const bool laneKFirstRun = boot.frames < 0 && restored.newProfile;"));   // (what makes a profile new is held by tests/test_engine_service_new_profile.cpp)
     CHECK(has(mainCpp, "e.brandNewProfile = laneKFirstRun;"));
     // the card says eight and the engine says eight
     const auto numberAfter = [](const std::string& text, const std::string& name) {   // "<name> = <digits>" (no regex: the files are large)
