@@ -2090,6 +2090,87 @@ void testOverloadIsCountedAndAcknowledged() {
     src.stop();
 }
 
+// THE OVERLOAD LOG LINE IS THROTTLED, THE COUNT AND THE ACKNOWLEDGEMENT ARE NOT (0.99.118, a user report: the service re-reported an overload many times a
+// second and the diagnostics log was nearly all "ADC OVERLOAD" lines, so the lines that explained the fault were pushed out of it).
+// A burst of events: the first is said at once; the rest are folded into one line (with their count) once the interval has passed. Every event is still counted
+// and every one still gets its acknowledgement.
+void testOverloadLogLineIsThrottled() {
+    FakeSdrPlayApi fake;
+    fake.addDevice("1811003EFB", abi::kRsp1A);
+    SdrPlaySource src;
+    CHECK(openOn(src, fake));
+    // A long interval for the burst (a loaded PC can take seconds to read 40 times); it is shortened below, so no check depends on how fast the burst ran.
+    src.setOverloadLogIntervalForTest(std::chrono::minutes(10));
+    CHECK(src.start());
+    cascade::core::DiagLog::instance().resetForTest();
+    fake.calls.clear();
+
+    constexpr int kBurst = 40;
+    std::complex<float> buf[4];
+    const std::string ack = FakeSdrPlayApi::updateCall(abi::Update_Ctrl_OverloadMsgAck, 0);
+    const auto countAcks = [&]() {
+        int n = 0;
+        for (const std::string& c : fake.calls) {
+            if (c == ack) { ++n; }
+        }
+        return n;
+    };
+    for (int i = 0; i < kBurst; ++i) {
+        fake.fireOverload(true);
+        fake.fireOverload(false);
+        // read() only TRIES for the radio's lock (so it never waits behind a slow control), and sends the acknowledgement on a later read if it was busy:
+        // read until this event's acknowledgement has gone out, so the count below does not depend on how busy the PC is.
+        const int before = countAcks();
+        for (int tries = 0; tries < 400 && countAcks() == before; ++tries) {
+            (void) src.read(buf, 4);
+        }
+    }
+    // Every event counted, every one acknowledged: the throttle is the LINE only.
+    CHECK(src.overloadEvents() == static_cast<std::uint64_t>(kBurst));
+    const int acks = countAcks();
+    std::printf("overload burst of %d: %d acknowledgements\n", kBurst, acks);
+    CHECK(acks == kBurst);
+
+    const auto linesWith = [](const char* what) {
+        int n = 0;
+        for (const std::string& l : cascade::core::DiagLog::instance().ringSnapshot()) {
+            if (l.find(what) != std::string::npos) { ++n; }
+        }
+        return n;
+    };
+    // During the burst: the first event's line, and nothing more.
+    std::printf("overload lines during the burst: %d\n", linesWith("ADC OVERLOAD"));
+    CHECK(linesWith("ADC OVERLOAD") == 1);
+    CHECK(linesWith("ADC overload corrected") <= 1);
+    CHECK(linesWith("more overload event") == 0);
+    CHECK(linesWith("ADC OVERLOAD - reduce the gain") == 1);
+
+    // Once the interval has passed, ONE line says how many were folded in (the first was said, so the rest of the burst: kBurst - 1).
+    src.setOverloadLogIntervalForTest(std::chrono::milliseconds(150));
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    (void) src.read(buf, 4);
+    std::string folded;
+    for (const std::string& l : cascade::core::DiagLog::instance().ringSnapshot()) {
+        if (l.find("more overload event") != std::string::npos) { folded = l; }
+    }
+    std::printf("the folded line: %s\n", folded.empty() ? "(none)" : folded.c_str());
+    CHECK(linesWith("more overload event") == 1);
+    CHECK(linesWith("ADC OVERLOAD") == 2);
+    CHECK(folded.find(std::to_string(kBurst - 1) + " more overload events") != std::string::npos);
+    // ...and it is said once: a later read with nothing new says nothing.
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    (void) src.read(buf, 4);
+    CHECK(linesWith("ADC OVERLOAD") == 2);
+
+    // A later overload, once the interval has passed, is said at once (the throttle is an interval, not a one-off).
+    fake.fireOverload(true);
+    (void) src.read(buf, 4);
+    CHECK(linesWith("ADC OVERLOAD") == 3);
+    CHECK(src.overloadEvents() == static_cast<std::uint64_t>(kBurst) + 1u);
+    CHECK(!src.faulted());
+    src.stop();
+}
+
 // THE ACKNOWLEDGEMENT GOES TO THE TUNER THE EVENT IS ABOUT. An RSPduo's
 // tuner can be swapped on a LIVE stream (SwapRspDuoActiveTuner), and through
 // 0.99.34 the acknowledgement was addressed with the tuner copied into the
@@ -4337,6 +4418,7 @@ int main() {
     testADeviceFailureSurvivesAStartWhoseInitFails();
     testRemovalAndMasterLossSurviveARestart();
     testOverloadIsCountedAndAcknowledged();
+    testOverloadLogLineIsThrottled();
     testOverloadAckFollowsALiveTunerSwap();
     testOverloadDuringRetuneNeverOverlapsTheVendorCall();
     testOverloadAckNeverBlocksReadBehindABusyDevMutex();

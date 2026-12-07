@@ -351,6 +351,10 @@ public:
         // reader loop, and 0 while no reader runs. read() - on the pipeline's own thread - compares it with the clock,
         // so a reader that is stuck INSIDE a USB call for good is a fault the pipeline hears (field fault 3, 2026-11-19).
         std::atomic<std::int64_t> readerBeatNs{0};
+        // When samples last came off the stream (steady-clock ns, 0 = none yet), and whether this open has already written the line for its first refused control
+        // write (lane C, 0.99.118: control writes refused at once while the stream delivers; see notAnsweringWords).
+        std::atomic<std::int64_t> lastSamplesNs{0};
+        std::atomic<bool> firstRefusalLogged{false};
         // THE DIAGNOSTIC CLOCKS of the "stream stopped" line (2026-11-25): the control-transfer trace (Rtl2832u::setTrace) and when this handle was opened
         // (steady-clock nanoseconds, 0 = not yet). Timestamps only; written with relaxed atomics, never under the device lock.
         Rtl2832u::ControlTrace controlTrace;

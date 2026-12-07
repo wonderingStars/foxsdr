@@ -200,6 +200,10 @@ std::string healthLineLocked(RtlSdrSource::Link& link) {
     return std::string(buf);
 }
 
+std::int64_t steadyNowNs() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 void noteRead(RtlSdrSource::Link& link, int ret, std::size_t samples) {
     const auto now = std::chrono::steady_clock::now();
     bool worrying = false;
@@ -223,6 +227,7 @@ void noteRead(RtlSdrSource::Link& link, int ret, std::size_t samples) {
                                  .count();
             if (gap > link.health.longestGapMs) { link.health.longestGapMs = gap; }
             link.health.lastSamples = now;
+            link.lastSamplesNs.store(steadyNowNs(), std::memory_order_relaxed);
         } else if (ret == 0) {
             ++link.health.timeouts;
         } else {
@@ -305,14 +310,35 @@ std::unique_lock<std::timed_mutex> readbackLock(RtlSdrSource::Link& link) {
 }
 
 // WHAT THE PERSON IS TOLD when an operation ended because the dongle's USB transfer did not answer (E43), added to the refusal's own words.
-std::string notAnsweringWords(const RtlSdrSource::Link& link) {
-    if (!link.rtl || !link.rtl->operationTimedOut()) { return std::string(); }
-    return " - the radio did not answer over USB (if this stays, unplug it and plug it in again)";
+//
+// LANE C, 0.99.118 (a NESDR SMArt v5 whose every control write was refused with Windows error 31 while the stream delivered perfectly; 1,337 refusals from 26
+// installs): the words are said for a write that TIMED OUT, as before, and now also when the write was refused at once two operations in a row while samples are
+// still flowing - the radio is answering on the stream and not on control, which is "did not answer over USB" to the person. One refused write alone says what it said
+// before. `streamWas` is 1 when the caller stopped the stream for this change itself (the rate), else -1 and the transport is asked.
+// The first refusal of an open also writes ONE log line saying whether bulk reads were in flight and whether samples were still arriving, so the next report can tell
+// "control fails with the stream running" from "control fails with it stopped" (the rate writes that fail are made with the reads already stopped).
+// Callers hold the device lock (the chip object is read).
+std::string notAnsweringWords(RtlSdrSource::Link& link, int streamWas = -1) {
+    if (!link.rtl) { return std::string(); }
+    const std::int64_t lastNs = link.lastSamplesNs.load(std::memory_order_relaxed);
+    const bool delivering = lastNs != 0 && steadyNowNs() - lastNs < 3'000'000'000LL && link.readerRun.load(std::memory_order_relaxed);
+    if (!link.firstRefusalLogged.exchange(true, std::memory_order_relaxed)) {
+        const bool inFlight = streamWas < 0 && link.transport && link.transport->streaming();
+        // (The transport's own words are the part in the last brackets, "a control transfer failed (Windows error 31)": the line is short so a log line's width does not cut them off.)
+        const std::string& said = link.rtl->lastError();
+        const std::size_t open = said.rfind(" (");
+        const std::string transport = open != std::string::npos && said.back() == ')' ? said.substr(open + 2, said.size() - open - 3) : said;
+        core::diagWarnf("source: RTL-SDR first refused control write of this open - bulk reads in flight: %s; samples arriving: %s; %s",
+                        streamWas == 1 ? "no (stopped for this change)" : (inFlight ? "yes" : "no"), delivering ? "yes" : "no", transport.c_str());
+    }
+    if (link.rtl->operationTimedOut() || (delivering && link.rtl->refusedOperationsInARow() >= 2)) {
+        return " - the radio did not answer over USB (if this stays, unplug it and plug it in again)";
+    }
+    return std::string();
 }
 
-std::int64_t steadyNowNs() {
-    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
+// WHAT THE PERSON IS TOLD when the radio left the bus (Windows error 433 or 1167): the plain advice for a dongle that is not there.
+const char* const kLeftTheBusAdvice = " - unplug it and plug it in again, try another USB port, and do not use a hub";
 
 // DOES THIS TRANSPORT ERROR SAY THE DEVICE IS GONE? Windows' own words for a device that left the bus (ERROR_DEVICE_NOT_CONNECTED 1167,
 // ERROR_NO_SUCH_DEVICE 433) and the transport's ("no longer present"). Anything else - error 31, a timeout, a cancelled transfer - is a
@@ -1068,7 +1094,7 @@ void readerLoop(std::shared_ptr<RtlSdrSource::Link> link) {
             std::string failWhy;
             if (got < 0 && transportSaysGone(readError)) {
                 if (!canReopen) {
-                    giveUp("the radio stopped delivering samples (it may have been unplugged): " + readError, false);
+                    giveUp("the radio stopped delivering samples (it may have been unplugged): " + readError + kLeftTheBusAdvice, false);
                     break;
                 }
                 sayStopped("read", readError, streamAccount, rearms);
@@ -1172,7 +1198,7 @@ void readerLoop(std::shared_ptr<RtlSdrSource::Link> link) {
                 episode.reopened = true;
                 if (r == Reopen::Absent) {
                     giveUp("the radio stopped delivering samples and left the USB bus (it may have been unplugged); it did not come back within " +
-                               std::to_string(link->reopenWaitMs.load(std::memory_order_relaxed)) + " ms: " + failWhy,
+                               std::to_string(link->reopenWaitMs.load(std::memory_order_relaxed)) + " ms: " + failWhy + kLeftTheBusAdvice,
                            false);
                     break;
                 }
@@ -1532,6 +1558,8 @@ bool RtlSdrSource::openWithTransport(std::unique_ptr<usb::UsbDevice> transport,
         std::make_unique<Rtl2832u>(*link_->transport, static_cast<unsigned>(kControlTimeout.count()));
     link_->rtl->setTrace(&link_->controlTrace);   // the "stream stopped" line says when the last control transfer ended
     link_->openedNs.store(steadyNowNs(), std::memory_order_relaxed);
+    link_->firstRefusalLogged.store(false, std::memory_order_relaxed);
+    link_->lastSamplesNs.store(0, std::memory_order_relaxed);
     link_->demodAgcOn = false;   // a fresh chip
     link_->ring = std::make_unique<dsp::SpscRing<std::complex<float>>>(kRingCapacity);
     {
@@ -2013,7 +2041,7 @@ bool RtlSdrSource::setSampleRateHz(double hz) {
         sampleRateHz_.store(st.rateHz, std::memory_order_relaxed);
         rememberWanted(*link_, [&st](Link::Wanted& w) { w.rateHz = st.rateHz; });
     } else {
-        setError(rre::noteControlRefusedText(this, "rtlsdr", rre::Control::Rate, "the radio refused that sample rate: " + link_->rtl->lastError()) + notAnsweringWords(*link_));
+        setError(rre::noteControlRefusedText(this, "rtlsdr", rre::Control::Rate, "the radio refused that sample rate: " + link_->rtl->lastError()) + notAnsweringWords(*link_, wasStreaming ? 1 : -1));
     }
     // THE RESTART IS ITS OWN OPERATION (review of 0.99.118, drivers finding 2). A transfer in the rate change that timed out makes the chip object refuse every
     // later transfer of THIS operation without reaching USB, resetBuffer() included; a bus that answers again a moment later would then be condemned below
