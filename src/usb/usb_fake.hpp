@@ -35,6 +35,12 @@
 
 namespace cascade::usb {
 
+// Something that ends when the calling thread ends (FakeUsbDevice::cancelsReadsOfAnEndedThread).
+inline std::weak_ptr<int> threadLifeForFake() {
+    static thread_local const std::shared_ptr<int> life = std::make_shared<int>(0);
+    return life;
+}
+
 // One isochronous packet as the fake's "device" sends it: `payload` is what
 // arrives (its size is the packet's ACTUAL length - 0, short or full), and a
 // nonzero `status` is a packet the host controller reported as failed.
@@ -374,6 +380,9 @@ public:
         bufferBytes_ = bufferBytes;
         streaming_ = true;
         ++streamStarts;
+        startedBy_ = threadLifeForFake();
+        ringCount_ = bufferCount;
+        readsSinceStart_ = 0;
         if (onBeginBulk) { onBeginBulk(*this); }
         return true;
     }
@@ -382,6 +391,11 @@ public:
         if (!streaming_) { return -1; }
         while (blockReads.load()) { std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
         ++bulkReads;
+        if (cancelsReadsOfAnEndedThread && readsSinceStart_ < ringCount_ && startedBy_.expired()) {
+            lastError_ = "a bulk read failed (Windows error 995)";
+            if (onBulkFail) { onBulkFail(); }
+            return -1;
+        }
         if (failBulkReadsAt.count(bulkReads) != 0) {
             lastError_ = failBulkText;
             if (onBulkFail) { onBulkFail(); }
@@ -406,6 +420,7 @@ public:
             std::this_thread::sleep_for(std::chrono::milliseconds(4));
             const std::size_t n = cap < 16384 ? cap : 16384;
             for (std::size_t i = 0; i < n; ++i) { dst[i] = 0x80; }
+            ++readsSinceStart_;
             return static_cast<int>(n);
         }
         if (bulkQueue.empty()) {
@@ -422,8 +437,14 @@ public:
         }
         const std::size_t n = payload.size() < cap ? payload.size() : cap;
         for (std::size_t i = 0; i < n; ++i) { dst[i] = payload[i]; }
+        ++readsSinceStart_;
         return static_cast<int>(n);
     }
+
+    // WINDOWS CANCELS A THREAD'S PENDING I/O WHEN THE THREAD ENDS (ERROR_OPERATION_ABORTED, 995; tests/test_rtlsdr_rate_thread.cpp holds the rule itself on a real
+    // overlapped read). Modelled for the bulk ring: a stream begun by a thread that has since ended fails its reads. A slot the stream has completed once has been
+    // queued again by the reading thread, so only a ring not yet gone round is affected. Off unless a test asks.
+    bool cancelsReadsOfAnEndedThread = false;
 
     // Called (on the caller's thread) at the start of every endBulkStream(), streaming or not: how a test makes something happen at the instant a driver takes a
     // radio down, such as a stop() that lands while the handle is being closed.
@@ -620,6 +641,9 @@ private:
     bool isoStreaming_ = false;
     std::string lastError_;
     bool streaming_ = false;
+    std::weak_ptr<int> startedBy_;
+    std::size_t ringCount_ = 0;
+    std::size_t readsSinceStart_ = 0;
     std::uint8_t endpoint_ = 0;
     std::size_t bufferBytes_ = 0;
 };

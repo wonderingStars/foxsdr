@@ -358,6 +358,13 @@ public:
         std::atomic<std::int64_t> lastSamplesNs{0};
         std::atomic<bool> firstRefusalLogged{false};
         bool stoppedForChange = false;          // (under `mutex`) a rate change has stopped the stream for itself: what the first-refusal line says about bulk reads
+        // THE STREAM IS STARTED BY THE THREAD THAT READS IT, NEVER BY ONE THAT MAY END (0.99.119). Windows cancels the reads a thread has queued when that thread
+        // ends, and the engine runs each radio setting on a thread of its own: a rate change that restarted the stream itself lost it a moment later (error 995, a
+        // restart and a report). So the rate change asks and the reader does it. `readerAlive` is true while the reader thread is in its loop; `restartWanted` is set
+        // under `mutex`; `restartError` (under errorMutex) is empty when the stream came up.
+        std::atomic<bool> readerAlive{false};
+        std::atomic<bool> restartWanted{false};
+        std::string restartError;
         std::atomic<int> handleOpenMs{-1};      // how long opening the handle took, taken by the next bring-up's line; -1 when no handle was opened
         // THE DIAGNOSTIC CLOCKS of the "stream stopped" line (2026-11-25): the control-transfer trace (Rtl2832u::setTrace) and when this handle was opened
         // (steady-clock nanoseconds, 0 = not yet). Timestamps only; written with relaxed atomics, never under the device lock.

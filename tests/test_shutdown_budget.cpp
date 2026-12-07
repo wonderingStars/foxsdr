@@ -610,6 +610,9 @@ const KnownWait kKnownWaits[] = {
      "the reader's own thread and only while that call waits; it SHORTENS the teardown's "
      "wait for the lock rather than adding to it, and the reader re-checks its run token "
      "after every pause, so the join is unaffected"},
+    {"src/source/rtlsdr_source.cpp", "kRestartHandoverWait", 0,
+     "how long a rate change waits for the reader thread to restart the stream it stopped. Spent by the thread making the change, never by stop(), close or the "
+     "quit path; a stop() that arrives meanwhile ends the wait at once by clearing the reader's run token"},
     {"src/source/rtl2832u.cpp", "kI2cRetryWindow", 0,
      "how long a refused tuner I2C transfer may keep being retried, spent inside a call that "
      "already holds the RTL-SDR device lock (teardown's tuner standby among them) - covered "
