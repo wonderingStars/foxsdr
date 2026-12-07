@@ -89,6 +89,9 @@ ServiceOptions windowServiceOptions(const WindowServiceRun& run) {
         o.networkRadioSearch = true;
         o.networkRadioTarget = t;
     }
+    // FOXSDR_NET_RADIO_LOCAL=1 (lane F2, bounded runs only): the network radio search runs for REAL on this PC's local networks (the firewall check of the report);
+    // without it a bounded run never sends to a network.
+    if (const char* const l = std::getenv("FOXSDR_NET_RADIO_LOCAL"); l != nullptr && std::string(l) == "1") { o.networkRadioSearch = true; }
     // FOXSDR_TEST_DSP_PHASE_LOAD="<phase>=<microseconds>" (2026-11-23, bounded runs only): the DSP thread burns that much processor in that phase of
     // every block (core::Pipeline::setDspPhaseLoadForTest) - what a slow machine costs a stage - so a real run can show where the time goes.
     // Phases: the words of the DSP minute's phase_ms (spectrum, demod, ...). Process-wide; never read in a real session.

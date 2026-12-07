@@ -65,6 +65,11 @@ struct SearchOutcome {
 // Every datagram sent counts in networkDatagramsSent().
 SearchOutcome searchNetworkRadios(const std::vector<SearchTarget>& targets, std::chrono::milliseconds window, const std::atomic<bool>* cancel = nullptr);
 
+// The targets of a search asked for by an EMPTY typed address (Hpsdr1Source::open, lane F): the same per-adapter targets as the automatic search, so a VPN default route
+// does not take the request away; empty when no adapter qualifies (the caller then falls back to the old limited broadcast). A test points it at a loopback stand-in.
+std::vector<SearchTarget> typedSearchTargets();
+void setTypedSearchTargetsForTest(const std::vector<SearchTarget>* targets);   // nullptr clears
+
 // How many discovery datagrams this process has sent through searchNetworkRadios (a test counts them: the off switch must leave it unchanged).
 std::uint64_t networkDatagramsSent();
 

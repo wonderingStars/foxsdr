@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "hpsdr_netsim.hpp"
+#include "source/hpsdr1_source.hpp"
 #include "source/hpsdr_netsearch.hpp"
 #include "test_check.hpp"
 
@@ -186,6 +187,52 @@ void testSwitchOffSendsNothingAtThisLevel() {
     CHECK(hp::networkDatagramsSent() == before);
 }
 
+// Lane F's typed-EMPTY-address open (hpsdr1=) searches through the per-adapter transport, not a limited broadcast from the wildcard address (which a VPN default
+// route takes away from the LAN): the one datagram per target is counted by networkDatagramsSent(), and the choice among the answers is lane F's own.
+void testEmptyAddressUsesThePerAdapterSearch() {
+    {
+        NetSim sim;
+        CHECK(sim.start());
+        const std::vector<hp::SearchTarget> targets{toSim(sim)};
+        hp::setTypedSearchTargetsForTest(&targets);
+        const std::uint64_t before = hp::networkDatagramsSent();
+        cascade::source::Hpsdr1Source src;
+        CHECK(src.open("hpsdr1="));
+        CHECK(hp::networkDatagramsSent() == before + 1);   // one datagram, from the per-adapter search
+        CHECK(sim.discoveries() >= 1);
+        src.closeDevice();
+        hp::setTypedSearchTargetsForTest(nullptr);
+    }
+    {
+        // nobody answers: the plain sentence, and the datagram still went out the per-adapter way
+        SimConfig cfg;
+        cfg.answers = false;
+        NetSim silent(cfg);
+        CHECK(silent.start());
+        const std::vector<hp::SearchTarget> targets{toSim(silent)};
+        hp::setTypedSearchTargetsForTest(&targets);
+        const std::uint64_t before = hp::networkDatagramsSent();
+        cascade::source::Hpsdr1Source src;
+        CHECK(!src.open("hpsdr1=,timeout=300"));
+        CHECK(std::string(src.lastError()).find("no HPSDR radio answered on this network") != std::string::npos);
+        CHECK(hp::networkDatagramsSent() == before + 1);
+        hp::setTypedSearchTargetsForTest(nullptr);
+    }
+    {
+        // two answer: lane F's refusal lists them and asks for an address
+        SimConfig c2;
+        c2.macLast = 0x78;
+        NetSim a, b(c2);
+        CHECK(a.start() && b.start());
+        const std::vector<hp::SearchTarget> targets{toSim(a), toSim(b)};
+        hp::setTypedSearchTargetsForTest(&targets);
+        cascade::source::Hpsdr1Source src;
+        CHECK(!src.open("hpsdr1="));
+        CHECK(std::string(src.lastError()).find("2 HPSDR radios answered") != std::string::npos);
+        hp::setTypedSearchTargetsForTest(nullptr);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -197,5 +244,6 @@ int main() {
     testInUseAndUnknownBoard();
     testMalformedReply();
     testSwitchOffSendsNothingAtThisLevel();
+    testEmptyAddressUsesThePerAdapterSearch();
     return testSummary("test_hpsdr_netsearch");
 }

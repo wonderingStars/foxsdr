@@ -253,4 +253,12 @@ std::string openArgsFor(const NetworkRadio& r, NetProfile profile, int rateHz) {
     return a;
 }
 
+namespace {
+const std::vector<SearchTarget>* g_typedOverride = nullptr;
+}  // namespace
+
+void setTypedSearchTargetsForTest(const std::vector<SearchTarget>* targets) { g_typedOverride = targets; }
+
+std::vector<SearchTarget> typedSearchTargets() { return g_typedOverride != nullptr ? *g_typedOverride : localSearchTargets(); }
+
 }  // namespace cascade::source::hpsdr

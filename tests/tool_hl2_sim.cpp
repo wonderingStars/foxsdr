@@ -13,8 +13,13 @@
 #include <thread>
 
 #include "hpsdr_netsim.hpp"
+#include "source/hpsdr_netsearch.hpp"
 
 int main(int argc, char** argv) {
+    if (argc == 2 && std::string(argv[1]) == "--list-targets") {   // the networks a real search would use on this PC (nothing is sent)
+        for (const cascade::source::hpsdr::SearchTarget& t : cascade::source::hpsdr::localSearchTargets()) { std::printf("from %s to %s:%u\n", t.bindAddr.c_str(), t.destAddr.c_str(), static_cast<unsigned>(t.destPort)); }
+        return 0;
+    }
     if (argc < 7) {
         std::printf("usage: tool_hl2_sim <bind ip> <port> <board id> <tone Hz> <seconds> <log file> [status 2|3]\n");
         return 2;

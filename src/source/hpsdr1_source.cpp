@@ -1,6 +1,7 @@
 // hpsdr1_source.cpp - see hpsdr1_source.hpp and hpsdr1_frames.hpp.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "source/hpsdr1_source.hpp"
+#include "source/hpsdr_netsearch.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -229,7 +230,25 @@ bool Hpsdr1Source::open(const std::string& args) {
     // press, and bounded by the discovery window; this runs on the device-open worker, never on the screen or control thread.
     const bool searching = addr.empty();
     std::vector<HpsdrDevice> found;
-    if (!discoverHpsdr(host, port, std::chrono::milliseconds(timeoutMs_), found, err)) { setError(err); return false; }
+    bool searched = false;
+    if (searching) {
+        // lane F2: the empty-address search leaves by each local network's own adapter (hpsdr_netsearch), not as a limited broadcast from the wildcard address, which a VPN default route
+        // would take away from the LAN. No qualifying adapter: the old broadcast below.
+        const std::vector<hp::SearchTarget> targets = hp::typedSearchTargets();
+        if (!targets.empty()) {
+            const hp::SearchOutcome out = hp::searchNetworkRadios(targets, std::chrono::milliseconds(timeoutMs_));
+            for (const hp::NetworkRadio& r : out.radios) {
+                HpsdrDevice d;
+                d.ip = r.ip;
+                d.port = r.port;
+                d.reply = r.reply;
+                found.push_back(d);
+            }
+            if (found.empty() && !out.problem.empty()) { setError(out.problem); return false; }
+            searched = true;
+        }
+    }
+    if (!searched && !discoverHpsdr(host, port, std::chrono::milliseconds(timeoutMs_), found, err)) { setError(err); return false; }
     const HpsdrDevice* chosen = chooseDiscovered(found, searching, wantMac, err);
     if (chosen == nullptr) { setError(err); return false; }
     dev_ = *chosen;
