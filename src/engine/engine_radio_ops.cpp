@@ -29,7 +29,9 @@ bool Engine::settingsMayRunOffControlThread(const std::string& sourceKind) {
     if (testHooks_.alsoOffControlThread != nullptr && sourceKind == testHooks_.alsoOffControlThread) { return true; }
     // "rtlsdr" (E43): a hung USB transfer to the dongle held the control thread for seconds in a gain write (field freeze, 0.99.117). Its driver serialises every
     // call under one device lock and keeps its own wanted-state, so its setters were already safe to call from a thread other than the reader's.
-    return sourceKind == "sdrplay" || sourceKind == "rtlsdr";
+    // "soapy" (0.99.118, field report 0E98DE15: a MSi2500 through SoapyMiri, a burst of gain commands froze the pass for 5 s on Linux): SoapySource serialises every call under
+    // its own device lock and answers its readbacks from caches under another mutex, so its setters are safe to call from a thread other than the control thread.
+    return sourceKind == "sdrplay" || sourceKind == "rtlsdr" || sourceKind == "soapy";
 }
 
 bool Engine::radioCall(RadioCall c) {
