@@ -5874,8 +5874,9 @@ void testUnboundRadiosAndSdrPlayNote() {
             u.description = description;
             return u;
         };
+        // ...and, last, an SDRplay RSP1 the walk found not on WinUSB (0.99.119): it is NOT in the list both windows word their Zadig sentence from.
         g11::world().unbound = {dev(rtl.vid, rtl.pid, "Bulk-In, Interface"), dev(rx.vid, rx.pid, ""),
-                                dev(0x1D50, 0x6089, "HackRF One")};
+                                dev(0x1D50, 0x6089, "HackRF One"), dev(0x1DF7, 0x2500, "RSP1")};
         g11::world().sdrAdvice = "No SDRplay API found: install version 3.x from sdrplay.com.";
         g11::world().sdrDetail = "looked in C:/Fake/sdrplay_api.dll";
         const uint64_t seq0 = s.state().listSeq;

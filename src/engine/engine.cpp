@@ -24,6 +24,7 @@
 #include "engine/radio_scope.hpp"
 #include "core/radio_reporter.hpp"
 #include "core/radio_events.hpp"
+#include "core/radio_setup.hpp"   // which USB ids are SDRplay's (withoutSdrPlayRadios)
 #include <algorithm>
 #include <charconv>
 #include <cctype>
@@ -3171,6 +3172,23 @@ std::unique_ptr<cascade::source::DeviceSource> Engine::makeDeviceSource(
     return nullptr;
 }
 
+namespace {
+
+// AN SDRPLAY RSP IS NEVER "PLUGGED IN BUT NOT BOUND TO WINUSB" (0.99.119). Three RSP ids are also in the Mirics driver's table, so the walk found an RSP on SDRplay's
+// own driver "not on WinUSB", and the sentence both windows build from that list told its owner to replace the driver with Zadig - which takes the radio away from the
+// SDRplay API and from every program that uses it. The radio setup check says what to do for these ids (install the SDRplay API) and so does the Source section's
+// SDRplay note; its table says which ids they are. 1df7:2500 is also the Mirics reference design and the id cannot tell the two apart, so it is left out too.
+std::vector<cascade::usb::UsbDeviceInfo> withoutSdrPlayRadios(std::vector<cascade::usb::UsbDeviceInfo> unbound) {
+    namespace rs = cascade::core::radiosetup;
+    std::erase_if(unbound, [](const cascade::usb::UsbDeviceInfo& u) {
+        const rs::KnownDevice* d = rs::findKnownDevice(u.vid, u.pid);
+        return d != nullptr && std::string_view(d->family) == rs::kFamilySdrPlay;
+    });
+    return unbound;
+}
+
+}  // namespace
+
 void Engine::scanNative(bool waitForSdrPlay) {
     // SAID, once per walk, so a log shows when the native radios were listed -
     // and tests/test_main_view that showing the patch view lists none.
@@ -3202,7 +3220,7 @@ void Engine::scanNative(bool waitForSdrPlay) {
         for (const cascade::source::NativeDeviceInfo& d : nativeDevices_) {
             nativeRowLabels_.push_back(d.label);
         }
-        nativeUnbound_ = std::move(walk.unbound);
+        nativeUnbound_ = withoutSdrPlayRadios(std::move(walk.unbound));
         sdrPlayAdvice_ = std::move(walk.sdrPlayAdvice);
         sdrPlayApiDetail_ = std::move(walk.sdrPlayApiDetail);
         sdrPlayRowsFound_ = walk.sdrPlayRowsFound;
@@ -3468,7 +3486,7 @@ void Engine::scanNative(bool waitForSdrPlay) {
     for (const cascade::usb::UsbId& id : cascade::source::aorUsbIds()) {
         ids.push_back(id);
     }
-    nativeUnbound_ = cascade::usb::enumerateUnbound(ids);
+    nativeUnbound_ = withoutSdrPlayRadios(cascade::usb::enumerateUnbound(ids));
 
     // The API's state or the managed radios may have changed since the last
     // Soapy scan: a lost session, or an RSP the API now lists. The selection

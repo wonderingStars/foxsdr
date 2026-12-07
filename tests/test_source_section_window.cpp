@@ -1190,7 +1190,11 @@ void testNoHardware() {
         cascade::usb::UsbDeviceInfo u3;
         u3.vid = 0x1234;
         u3.pid = 0x5678;  // (no description: the sentence says "A USB radio")
-        w2.unbound = {u1, u2, u3};
+        cascade::usb::UsbDeviceInfo rsp;  // (0.99.119: an SDRplay RSP1A on SDRplay's own driver - never told to replace it)
+        rsp.vid = 0x1DF7;
+        rsp.pid = 0x3000;
+        rsp.description = "SDRplay RSP1A";
+        w2.unbound = {u1, u2, u3, rsp};
         Env env;
         AppWindow& a = env.app;
         scanAll(a);
@@ -1209,6 +1213,7 @@ void testNoHardware() {
         CHECK(has(t, "An RX888 has to be done TWICE"));
         CHECK(has(t, "A USB radio is plugged in but is not bound to WinUSB"));
         CHECK(has(t, "select this radio in the dropdown"));
+        CHECK(!has(t, "SDRplay RSP1A is plugged in but is not bound to WinUSB"));
         // Said whether or not anything else was found (a radio is listed here: the combo has rows).
         CHECK(Access::lists(a).rows.size() > 3u);
     }
@@ -1219,6 +1224,10 @@ void testNoHardware() {
         world::World& w3 = world::get();
         w3.sdrAdvice = "Install the SDRplay API 3.x from sdrplay.com to use an RSP.";
         w3.sdrDetail = "looked in C:/Program Files/SDRplay/API";
+        cascade::usb::UsbDeviceInfo bare;  // (0.99.119: an RSP1 with nothing of SDRplay's installed - ONE instruction, the SDRplay one)
+        bare.vid = 0x1DF7;
+        bare.pid = 0x2500;
+        w3.unbound = {bare};
         Env env;
         AppWindow& a = env.app;
         scanAll(a);
@@ -1226,6 +1235,8 @@ void testNoHardware() {
         std::string t = shot(a);
         CHECK(has(t, w3.sdrAdvice));
         CHECK(has(t, "SDRplay API: " + w3.sdrDetail));
+        CHECK(!has(t, "is not bound to WinUSB"));
+        CHECK(!has(t, "Zadig (zadig.akeo.ie), tick"));
         Access::onPass(a, [&] { w3.sdrRows = true; });  // an API row was found: the advice is not for this machine
         Access::submit(a, cmd::make(FOXAPI_OP_SCAN_DEVICES));
         CHECK(passUntil(a, [&] { return srcFlag(a, FOXAPI_SRC_SDRPLAY_ROWS); }));
