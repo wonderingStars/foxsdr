@@ -5,6 +5,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "engine/engine.hpp"
+#include "engine/net_radio_rows.hpp"   // lane F2: the network radio rows
 #include "engine/slow_pass_step.hpp"
 #include "engine/wire_a.hpp"   // wire-a
 #include "core/companion_programs.hpp"   // companion applications shelf
@@ -312,7 +313,7 @@ namespace {
 std::size_t foundNativeRows(const std::vector<cascade::source::NativeDeviceInfo>& rows) {
     std::size_t n = 0;
     for (const cascade::source::NativeDeviceInfo& d : rows) {
-        if (d.driver != kPlutoDriverKey && d.driver != kRtlTcpDriverKey) { ++n; }
+        if (d.driver != kPlutoDriverKey && d.driver != kRtlTcpDriverKey && !isNetworkRadioRow(d)) { ++n; }   // (a network radio found by the search is not a USB radio found: not a scan_none / milestone fact)
     }
     return n;
 }
@@ -1875,6 +1876,7 @@ void Engine::scanSoapy(bool userRefresh) {
 
 void Engine::pollSourceAsync() {
     constexpr auto kNoWait = std::chrono::seconds(0);
+    pollNetworkRadioSearch();   // lane F2: the start search, and the answer of the one in flight
     pumpSdrPlayListing();   // (CF3: the SDRplay half of a native listing, when it answers after the listing)
 
     if (soapyScanPending_ && soapyScanFuture_.valid() &&
@@ -3195,6 +3197,7 @@ void Engine::scanNative(bool waitForSdrPlay) {
         NativeScanResult walk;
         testHooks_.nativeScanDetail(walk);
         nativeDevices_ = std::move(walk.devices);
+        appendNetworkRadioRows();   // lane F2
         nativeRowLabels_.clear();
         for (const cascade::source::NativeDeviceInfo& d : nativeDevices_) {
             nativeRowLabels_.push_back(d.label);
@@ -3219,6 +3222,7 @@ void Engine::scanNative(bool waitForSdrPlay) {
         // Published like a real scan's, so a test that drives the Soapy
         // Mirics rule through the window sees the rows it listed.
         cascade::source::sdrPlayPublishNativeRows(nativeDevices_);
+        appendNetworkRadioRows();   // lane F2
         nativeRowLabels_.clear();
         for (const cascade::source::NativeDeviceInfo& d : nativeDevices_) {
             nativeRowLabels_.push_back(d.label);
@@ -3369,6 +3373,8 @@ void Engine::scanNative(bool waitForSdrPlay) {
         cascade::source::sdrPlayLastEnumerationSkip());
     sdrPlayApiDetail_ = sdrApi.loadDetail;
 
+    // LANE F2: the radios the network search found (openHPSDR: Hermes, Hermes-Lite 2 ...) come after the USB radios and before the address rows below.
+    appendNetworkRadioRows();
     // THE PLUTO, WHICH IS NOT A DISCOVERY AT ALL. A network cannot be walked,
     // so there is no honest way to answer "is there a Pluto out there" -
     // every other row in this list means "this radio is plugged into this
@@ -3412,6 +3418,8 @@ void Engine::scanNative(bool waitForSdrPlay) {
         // there is a non-native row for the same board somewhere.
         if (d.driver == kPlutoDriverKey || d.driver == kRtlTcpDriverKey) {
             nativeRowLabels_.push_back(tr(d.label.c_str()));  // FOX_TR_NOOP where it is set
+        } else if (isNetworkRadioRow(d)) {
+            nativeRowLabels_.push_back(d.label);   // lane F2: a radio on the network, named from its own reply and its address; not "(native)", not translated (modelFromNativeLabel cuts it at " (at ")
         } else {
             std::string rowBuf;
             cascade::core::formatUtf8(rowBuf, tr("%s (native)"), d.label.c_str());
@@ -9516,12 +9524,14 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             // SoapySDR scan goes through its own gate, which defers while a
             // radio is open and says why once.
             scanNative();
+            startNetworkRadioSearch();   // lane F2: the key "Look for radios again" and the Refresh key look on the local network too (unless the switch is off)
             scanSoapy(/*userRefresh=*/c.ival[0] == 1);   // only the Source panel's own Refresh key sends 1 (cmd::makeUserRefresh)
             return res;
         case FOXAPP_OP_SCAN_DEVICES_ON_OPEN:
             // The Source list opening: the lazy first SoapySDR scan, or the
             // whole scan a partial one left owed.
             scanNative();
+            startNetworkRadioSearch();   // lane F2
             if (!soapyScanned_ || (soapyScanPartial_ && !soapyScanGated())) { scanSoapy(); }
             return res;
         case FOXAPP_OP_SCAN_NATIVE_ONLY:
@@ -12528,6 +12538,7 @@ void Engine::stopTransfers() {
 // ~Engine runs stopTransfers and this itself for a front end that did not.
 void Engine::teardown() {
     tornDown_ = true;
+    netRadioCancel_->store(true);   // lane F2: a network radio search in flight ends at its next 50 ms slice instead of holding the stop for its whole bound
     // The servers first (stage 5b; shutdownQuiesce did it already on the product's path, and this is the same call on the paths that do not
     // go through it): no handler of either may be running while the engine comes apart.
     servers_.shutdown();

@@ -62,6 +62,7 @@ ServiceOptions windowServiceOptions(const WindowServiceRun& run) {
         o.receive = true;
         o.heartbeat = true;
         o.stepped = false;
+        o.networkRadioSearch = true;   // lane F2: a real session looks for openHPSDR radios on the local network (the person's switch can turn it off)
         return o;
     }
 
@@ -82,6 +83,15 @@ ServiceOptions windowServiceOptions(const WindowServiceRun& run) {
     // FOXSDR_HOLD_AUDIO_LOCK (0.99.68): the audio mutex held for this long inside the first control request's stop. The engine is the host's to start, and it answers
     // a browser before the window exists, so the seam is in force from the start and not submitted by the window once its frames are running.
     o.holdAudioLockMs = stallFromEnvironment("FOXSDR_HOLD_AUDIO_LOCK");
+    // FOXSDR_NET_RADIO_TARGET="127.0.0.1:<port>" (lane F2, bounded runs only): the network radio search runs, but its one datagram goes to this loopback address
+    // and port - where a stand-in radio listens - instead of the local networks. Only a loopback address is taken; never read in a real session.
+    if (const char* const t = std::getenv("FOXSDR_NET_RADIO_TARGET"); t != nullptr && std::string(t).rfind("127.", 0) == 0) {
+        o.networkRadioSearch = true;
+        o.networkRadioTarget = t;
+    }
+    // FOXSDR_NET_RADIO_LOCAL=1 (lane F2, bounded runs only): the network radio search runs for REAL on this PC's local networks (the firewall check of the report);
+    // without it a bounded run never sends to a network.
+    if (const char* const l = std::getenv("FOXSDR_NET_RADIO_LOCAL"); l != nullptr && std::string(l) == "1") { o.networkRadioSearch = true; }
     // FOXSDR_TEST_DSP_PHASE_LOAD="<phase>=<microseconds>" (2026-11-23, bounded runs only): the DSP thread burns that much processor in that phase of
     // every block (core::Pipeline::setDspPhaseLoadForTest) - what a slow machine costs a stage - so a real run can show where the time goes.
     // Phases: the words of the DSP minute's phase_ms (spectrum, demod, ...). Process-wide; never read in a real session.

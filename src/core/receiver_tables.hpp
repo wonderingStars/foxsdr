@@ -218,7 +218,10 @@ inline bool equalsFileNameAscii(const std::string& a, const std::string& b) {
 // leaves an empty string. The model has to come out of the LABEL instead,
 // which is the bus-reported description with the serial appended in brackets.
 inline std::string modelFromNativeLabel(const std::string& label) {
-    const std::size_t at = label.find(" (serial ");
+    std::size_t at = label.find(" (serial ");
+    // A NETWORK radio found by the search (lane F2) is "Hermes Lite 2 (at 192.168.1.20)": the model is what comes before " (at ", never the address.
+    const std::size_t net = label.find(" (at ");
+    if (net != std::string::npos && (at == std::string::npos || net < at)) { at = net; }
     return at == std::string::npos ? label : label.substr(0, at);
 }
 

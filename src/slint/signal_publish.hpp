@@ -64,6 +64,8 @@ public:
     // A REFUSED RADIO CHOICE SAYS WHY (0.99.113, core/radio_refusal.hpp): every SELECT_SOURCE this bank sends is reported to the host with its ticket and the label of the row the person clicked
     // (empty for a choice that is not a row), so the host can match the engine's answer to THIS window's own click and raise its popup. The bank itself shows the engine's sentence on the
     // Source error line, as it always read fact.status.sourceError.
+    // lane F2 of 0.99.118: a click on a radio the local-network search found opens its setup screen instead of sending SELECT_SOURCE; the sink takes the row id and says whether it did
+    void setNetworkSetupSink(std::function<bool(const std::string& rowId)> fn) { networkSetup_ = std::move(fn); }
     void setChoiceNoted(std::function<void(std::uint64_t ticket, const std::string& radioLabel)> fn) { choiceNoted_ = std::move(fn); }
 
     // A BOUNDED RUN'S FILE SEAMS (docs 6.63; the classic's FOXSDR_FILE_PICK): FOXSDR_FILE_PICK=<path> is the file the I/Q row's file dialog "chooses" (set and empty = cancelled),
@@ -164,6 +166,7 @@ private:
     FoxReceiverState state_{};
     std::size_t sent_ = 0;
     std::function<void(std::uint64_t, const std::string&)> choiceNoted_;
+    std::function<bool(const std::string&)> networkSetup_;   // lane F2
     std::string clickedRowLabel_;          // the label of the Source row being sent (set around that one send)
     std::int64_t lastReadMs_ = 0;
     bool forceRead_ = true;

@@ -86,6 +86,8 @@ import { Notices, NoticeSheetBody } from "notices.slint";   // plugins' notices:
 export { Notices }
 import { SetupGuide, SetupGuideBody } from "setup_guide.slint";   // the plugin setup walkthrough (docs/setup-walkthrough.md; setup_publish)
 export { SetupGuide }
+import { NetRadioSetup, NetRadioSetupBody } from "net_radio_setup.slint";   // the setup screen of a radio found on the local network (lane F2 of 0.99.118; net_radio_setup_publish)
+export { NetRadioSetup }
 export { View3D, Scene3DLabel, SurveyRankRow, SondeLegendRow }   // the 3D views' state and their labels (docs 6.64): the host's view3d_publish sets the global and answers its callbacks
 import { GlobeEvents, GlobeModel, GlobeControl, GlobeChipModel } from "globe_views.slint";
 import { WorkspaceModel, WorkspaceCell, WorkspaceBar, RadioWorkspace, AddRadioCard, StripRadio, MasterLamp, MixRow, AddChoice } from "workspace.slint";
@@ -272,7 +274,7 @@ export component MainWindow inherits Window {
         || SdrPlayDialogState.model.shown || root.report-page.shown || root.markers-model.shown || root.bias-question-open || root.about-open
         || LaneC.shortcuts-open || LaneC.recordings-open || LaneK.sheet-open || LaneKMatrix.open || LaneX.help-open || root.running-list-open
         || VehicleModel.active || VehicleModel.notice-open
-        || Notices.open || SetupGuide.open || Tour.open;
+        || Notices.open || SetupGuide.open || NetRadioSetup.open || Tour.open;
     // VEHICLE MODE (CV1c): while its notice or its screen is up the keyboard is the window's own again (the host decides which shortcuts it keeps), not a field's underneath
     property <bool> vehicle-up: VehicleModel.active || VehicleModel.notice-open;
     changed vehicle-up => { keys.focus(); }
@@ -1236,6 +1238,8 @@ export component MainWindow inherits Window {
     if SetupGuide.open : Sheet { title: SetupGuide.title; sheet-w: 560px; dismissed => { SetupGuide.act("close", ""); }   // not-translated: the host's action id
         SetupGuideBody { }
     }
+    // THE SETUP SCREEN OF A RADIO FOUND ON THE LOCAL NETWORK (lane F2 of 0.99.118): declared after the Add-a-radio sheet and the walkthrough, so it is drawn above both
+    if NetRadioSetup.open : Sheet { title: NetRadioSetup.title; sheet-w: 520px; dismissed => { NetRadioSetup.act("cancel", ""); } NetRadioSetupBody { } }   // not-translated: the host's action id
     // SCREEN LANE K: the generic sheet (the first-run setup, a confirmation, the cursor tool, the gradient editor): a title and a row panel the host fills
     if LaneK.sheet-open : Sheet { title: LaneK.sheet-title; sheet-w: LaneK.sheet-width * 1px; dismissed => { LaneK.act("sheet-dismiss", ""); }   // not-translated: the host's action id
         Flickable {

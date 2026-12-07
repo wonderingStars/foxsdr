@@ -865,6 +865,10 @@ suite itself still checks only against the fake, which was written from the
 protocol's public description, as the driver was; librtlsdr's GPL source was
 not used for any code.
 
+## Finding a Hermes Lite automatically
+
+Each time FoxSDR looks for radios (when it starts, and on **Look for radios again**) it also looks for openHPSDR radios, such as the Hermes Lite 2, on the networks this computer is on: it sends one 63-byte UDP message to port 1024 of each wired or Wi-Fi network that has a private address (VPN and other tunnel adapters are skipped, so a VPN does not take the message away) and waits less than a second for answers, off to one side, so a USB radio is never held up. A radio that answers is added to the list of radios, named from its own reply and the address it answered from, for example **Hermes Lite 2 (at 192.168.1.20)**, and picking it opens a setup screen that shows what the radio said about itself (its address, its board and firmware version, and whether another program is using it) and lets you choose the sample rate before you press **Open**. FoxSDR only receives with it: nothing is sent to the radio's transmitter. This has not yet been tried by us on a real Hermes Lite 2; please send a report if it does not work. A radio that does not answer is simply not listed, and nothing is said. The search is **on** by default; to stop it, untick **Look for network radios (Hermes Lite, openHPSDR) on my local network** under **SYSTEM > Network radios**, and the message is then never sent (a radio whose address you type still opens). The message goes to your own network only, not to the internet and not to us.
+
 ## A sound card as the receiver
 
 **Below about 100 kHz a sound card is the receiver**, which is how SAQrx listens

@@ -60,6 +60,7 @@
 #include "core/freq_manager.hpp"
 #include "core/gps_reader.hpp"
 #include "core/hang_watchdog.hpp"
+#include "source/hpsdr_netsearch.hpp"   // lane F2: the network search for openHPSDR radios
 #include "core/noise_floor_tracker.hpp"
 #include "core/patch_graph.hpp"
 #include "core/patch_plan.hpp"
@@ -1391,6 +1392,21 @@ private:
     // enumeration is nothing like a Soapy scan.
     // `waitForSdrPlay`: a start-up restore of an SDRplay radio, which needs its row before it goes on, waits for the SDRplay half to answer.
     void scanNative(bool waitForSdrPlay = false);
+    // LANE F2 (0.99.118): the search for openHPSDR protocol 1 radios on the local network (engine_net_radios.cpp). One discovery datagram per local
+    // network on a worker thread; the rows that answer are added to nativeDevices_ when the answer lands. OFF when the switch "net.hpsdr_search" is off
+    // (nothing is sent), and never run by a host that has not allowed it (setNetworkRadioSearchAllowed) or a test with no hook.
+    void startNetworkRadioSearch();
+    void pollNetworkRadioSearch();
+    void appendNetworkRadioRows();
+    bool networkRadioSearchAllowed() const;
+    std::future<cascade::source::hpsdr::SearchOutcome> netRadioFuture_;
+    bool netRadioPending_ = false;
+    bool netRadioStartDone_ = false;
+    bool networkSearchHost_ = false;
+    std::string networkSearchTarget_;
+    std::shared_ptr<std::atomic<bool>> netRadioCancel_ = std::make_shared<std::atomic<bool>>(false);
+    std::vector<cascade::source::hpsdr::NetworkRadio> netRadios_;   // the last answer
+    std::uint64_t netRadiosVersion_ = 0;
     // THE SDRPLAY HALF OF A NATIVE LISTING IS ON ITS OWN THREAD (CF3, engine_radio_ops.cpp). It asks the SDRplay service, which the driver gives three seconds;
     // the control thread waits at most this long for it, then lists with what the last answer showed, and composes the list again when the answer lands.
     static constexpr std::chrono::milliseconds kSdrPlayListingWait{500};
@@ -4144,6 +4160,11 @@ public:
     // The first attach (attachPluginUi or setPluginUiApplier) consumes the expectation: a window that goes later leaves a window-less engine, as before.
     // False (the default): the headless engine.
     void expectFrontEnd(bool on) { frontEndExpected_.store(on, std::memory_order_release); }
+    // LANE F2 (0.99.118): a host of a REAL session (ServiceOptions::networkRadioSearch) lets the engine look for openHPSDR radios on the local network when it
+    // looks for radios. False (the default): no datagram is ever sent, which is every test's and every bounded run's engine. The user's switch
+    // ("net.hpsdr_search", on by default) is a second condition: both must hold.
+    // `loopbackTarget` ("127.0.0.1:port[,127.0.0.1:port...]", bounded runs and tests only): the datagrams go there instead of the local networks.
+    void setNetworkRadioSearchAllowed(bool on, const std::string& loopbackTarget = std::string()) { networkSearchHost_ = on; networkSearchTarget_ = loopbackTarget; }
     cascade::core::PluginDirectiveLink& pluginDirectives() { return pluginLink_; }
     // The notices' engine half, for the plugin UI port (thread-safe).
     const cascade::core::NoticeBoard& noticeBoard() const { return noticeBoard_; }

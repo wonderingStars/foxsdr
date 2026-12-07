@@ -8,6 +8,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "engine/engine.hpp"
+#include "engine/net_radio_rows.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -380,7 +381,7 @@ void Engine::radioReportsScanLanded(bool native, bool soapy) {
     };
     for (const cascade::source::NativeDeviceInfo& d : nativeDevices_) {
         if (!native) { break; }
-        if (d.driver == cascade::gui::kPlutoDriverKey || d.driver == cascade::gui::kRtlTcpDriverKey) { continue; }   // an address row is not a radio that was found
+        if (d.driver == cascade::gui::kPlutoDriverKey || d.driver == cascade::gui::kRtlTcpDriverKey || isNetworkRadioRow(d)) { continue; }   // an address row / a radio found on the local network (its address is never reported) is not a radio that was found
         rr::Event ev;
         ev.kind = "radio_found";
         ev.radio = rr::identify(d.driver, d.args, d.label);
@@ -415,7 +416,7 @@ void Engine::radioReportsScanLanded(bool native, bool soapy) {
     if (soapy && !native) {
         // the two scans land separately: the native list of the scan before is what a SoapySDR finding is compared with
         for (const cascade::source::NativeDeviceInfo& d : nativeDevices_) {
-            if (d.driver == cascade::gui::kPlutoDriverKey || d.driver == cascade::gui::kRtlTcpDriverKey) { continue; }
+            if (d.driver == cascade::gui::kPlutoDriverKey || d.driver == cascade::gui::kRtlTcpDriverKey || isNetworkRadioRow(d)) { continue; }
             repeated(rr::identify(d.driver, d.args, d.label), "native");
         }
     }

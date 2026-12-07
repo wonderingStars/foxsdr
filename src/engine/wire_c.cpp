@@ -31,6 +31,7 @@ constexpr Spec kSpecs[] = {
     // --- system (sysmodels) ---
     {"sys.keep_awake", Kind::Bool, 0, 0, "1", ""},            // keep the PC awake (never the display) while a recording or scheduled capture runs
     {"sys.resume_reopen", Kind::Bool, 0, 0, "1", ""},         // look for the radios again when the PC wakes from sleep
+    {"net.hpsdr_search", Kind::Bool, 0, 0, "1", ""},          // look for openHPSDR radios (Hermes, Hermes-Lite 2) on the local network: ON by default (owner, 7 Dec 2026); OFF sends no datagram at all
     {"sys.backup_on_close", Kind::Bool, 0, 0, "0", ""},       // back the settings up when FoxSDR closes
     {"sys.backup_keep", Kind::Int, 1, 50, "10", ""},          // how many backups to keep
     {"sys.sync_folder", Kind::Text, 0, 260, "", ""},          // a shared folder for syncing profiles (empty = off)

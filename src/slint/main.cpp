@@ -111,6 +111,7 @@
 #include "lanek_publish.hpp"   // screen lane K (docs/multi-radio-records/screen-k.md)
 #include "lanel_publish.hpp"   // screen lane L (docs/multi-radio-records/screen-l.md)
 #include "setup_publish.hpp"   // the plugin setup walkthrough (docs/setup-walkthrough.md)
+#include "net_radio_setup_publish.hpp"   // the setup screen of a radio found on the local network (lane F2 of 0.99.118)
 #include "core/file_pick.hpp"
 #include "desk_logic.hpp"
 #include "lanem_logic.hpp"     // screen lane M (docs/multi-radio-records/screen-m.md): a mark's credit line
@@ -920,6 +921,7 @@ int main(int argc, char** argv) {
     // SCREEN LANE K (docs/multi-radio-records/screen-k.md): constructed further down, once the skin and the radios exist; the menus and the tick reach it through this pointer
     std::unique_ptr<foxsdr::slintlanek::LaneKPublisher> laneKp;
     std::unique_ptr<foxsdr::slintlanel::LaneLPublisher> laneLp;   // screen lane L
+    std::unique_ptr<foxsdr::slintnetradio::NetRadioSetupPublisher> netRadioSetup;   // lane F2 of 0.99.118: the setup screen of a radio found on the local network
     std::unique_ptr<foxsdr::slintlanem::LaneMPublisher> laneMp;   // screen lane M
     std::unique_ptr<foxsdr::slints1::S1Publisher> laneS1p;        // screen lane S1 (wave 8)
     std::unique_ptr<foxsdr::slints2::LaneS2Publisher> laneS2p;    // screen lane S2
@@ -2696,6 +2698,8 @@ int main(int argc, char** argv) {
         if (choice < 0 || choice >= static_cast<int>(choices.size())) { return; }
         const std::string id = addIdFor(choices[static_cast<std::size_t>(choice)], typed);   // "" = a source that needs text and none was typed
         if (id.empty()) { return; }
+        // A radio the local-network search found opens its SETUP SCREEN first (what it said about itself, the rate); the screen's Open sends the same RADIO_ADD, below
+        if (netRadioSetup && foxsdr::slintnetradio::isNetworkRowId(id)) { (void)netRadioSetup->open(id, foxsdr::slintnetradio::Mode::Add, slot); return; }
         FoxCommand c = op(FOXAPI_OP_RADIO_ADD);
         c.ival[0] = slot;
         c.ival[1] = 1;   // a radio added from the card starts running, as the first radio does
@@ -2707,6 +2711,37 @@ int main(int argc, char** argv) {
         // drawn under it and show up later. The card shows the engine's refusal sentence itself (addNote); only the Source list's click (signal_publish.cpp) raises the popup.
         addSwitchLayout = workspace.radioCount() == 1 && workspace.layout() == kLayoutOne;   // the first radio added shows beside the first (Side by side)
     };
+    // THE SETUP SCREEN OF A RADIO FOUND ON THE LOCAL NETWORK (lane F2 of 0.99.118): opened from the Add-a-radio card (above) and from the Source list (signal_publish.cpp).
+    // Its Open sends the SAME command the card or the Source list would have: RADIO_ADD into the cell, or SELECT_SOURCE for the selected radio.
+    {
+        foxsdr::slintnetradio::NetRadioSetupPublisher::Env ne;
+        ne.ui = &*ui;
+        ne.radiosFact = [&]() -> std::string {
+            char buf[8192];
+            const int32_t n = api->get_setting(session, "fact.net.radios", buf, sizeof(buf));
+            return n >= 0 ? std::string(buf) : std::string();
+        };
+        ne.send = [&](foxsdr::slintnetradio::Mode mode, int slot, const std::string& id) -> std::uint64_t {
+            if (mode == foxsdr::slintnetradio::Mode::Add) {
+                FoxCommand c = op(FOXAPI_OP_RADIO_ADD);
+                c.ival[0] = slot;
+                c.ival[1] = 1;   // a radio added from the card starts running, as the first radio does
+                std::snprintf(c.text, sizeof(c.text), "%s", id.c_str());
+                addTicket = 0;
+                submit(c);
+                addTicket = lastTicket;
+                addSwitchLayout = workspace.radioCount() == 1 && workspace.layout() == kLayoutOne;
+            } else {
+                FoxCommand c = op(FOXAPI_OP_SELECT_SOURCE);
+                std::snprintf(c.text, sizeof(c.text), "%s", id.c_str());
+                submit(c);
+            }
+            return lastTicket;
+        };
+        netRadioSetup = std::make_unique<foxsdr::slintnetradio::NetRadioSetupPublisher>(std::move(ne));
+        netRadioSetup->wire();
+        signalBank.setNetworkSetupSink([&](const std::string& id) { return netRadioSetup && netRadioSetup->open(id, foxsdr::slintnetradio::Mode::Source, 0); });
+    }
     {
         auto& wm = ui->global<WorkspaceModel>();
         readDeviceRows();
@@ -3563,6 +3598,7 @@ int main(int argc, char** argv) {
             }   // screen lane K (FOXSDR_SLINT_LANEK_OFF=1, a bounded run only, leaves it out)
             if (laneLp && !laneKOff) { laneLp->tick(static_cast<long>(tickNo)); }   // screen lane L (the same switch leaves it out)
             if (setupGuide) { setupGuide->tick(); }   // the plugin setup walkthrough: finished checks and moved settings
+            if (netRadioSetup) { netRadioSetup->tick(); }   // the setup screen of a network radio follows the search
             lastScannerState = {state.scannerState, state.scanCurrentHz};   // screen lane S4
             lastPlayState.filePlays = state.fileSource != 0; lastPlayState.positionS = state.filePositionSec; lastPlayState.durationS = state.fileDurationSec; lastPlayState.loopStartS = state.fileLoopStartSec; lastPlayState.loopEndS = state.fileLoopEndSec; lastPlayState.startUnixMs = state.fileStartUnixMs; lastPlayState.sampleRateHz = state.sampleRateHz; lastPlayState.recIq = static_cast<int>(state.recordIqFormat); lastPlayState.recAudio = static_cast<int>(state.recordAudioFormat);   // screen lane S3
             if (laneS3p && !laneKOff) { laneS3p->tick(static_cast<long>(tickNo)); }   // screen lane S3 (the same switch leaves it out)
@@ -3963,6 +3999,7 @@ int main(int argc, char** argv) {
             patchBank.onAnswer(r[i]);   // the draft's SET_GRAPH (its commit is settled by this answer) and the radio scan's
             transmitBank.onAnswer(r[i]);   // a refused LATCH or consent (the Transmit page's key note)
             deckOnAnswer(r[i]);
+            if (netRadioSetup) { netRadioSetup->onAnswer(r[i]); }   // lane F2: the answer to the setup screen's Open
             if (laneLp) { laneLp->onAnswer(r[i]); }   // screen lane L: the refusal of an op it sent
             if (laneMp) { laneMp->onAnswer(r[i]); }   // screen lane M: the same
             if (laneS1p) { laneS1p->onAnswer(r[i]); }   // screen lane S1: the same
@@ -4566,6 +4603,7 @@ int main(int argc, char** argv) {
         if (name.rfind("lanec.", 0) == 0) { return laneC.readState(name.substr(6), out); }
         if (name == "lk.zoomspan") { out = fmt("%.0f", lastZoomSelected); return std::string(); }
         if (name.rfind("ll.", 0) == 0) { return laneLp ? laneLp->readState(name.substr(3), out) : std::string("no lane L"); }
+        if (name.rfind("netsetup.", 0) == 0) { return netRadioSetup ? netRadioSetup->readState(name.substr(9), out) : std::string("no network radio setup"); }
         if (name.rfind("setup.", 0) == 0) { return setupGuide ? setupGuide->readState(name.substr(6), out) : std::string("no setup walkthrough"); }
         // markers.<shown|rows|error|empty|row.<n>>: the Markers window's model as the host last handed it over (window gaps lane 1; row.<n> = "M<number> <frequency> <noted> | <note>")
         if (name.rfind("markers.", 0) == 0) {

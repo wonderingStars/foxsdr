@@ -178,7 +178,8 @@ std::vector<DeviceChoice> addChoices(const std::vector<DeviceRow>& rows, const s
             const std::string key = deviceKeyOf(r);
             if (std::find(held.begin(), held.end(), key) != held.end()) { continue; }   // an open radio holds it
             const bool soapy = r.detail.rfind("soapy:", 0) == 0;
-            c.caption = soapy ? r.name : cascade::core::formatText(cascade::i18n::tr("%s (native)"), r.name.c_str());
+            const bool network = r.detail.rfind("hpsdr1:hpsdr1=", 0) == 0;   // a radio the local-network search found: named from its own reply and address, not a USB "(native)" row
+            c.caption = (soapy || network) ? r.name : cascade::core::formatText(cascade::i18n::tr("%s (native)"), r.name.c_str());
             c.id = r.detail;
         }
         c.accessible = std::string(cascade::i18n::tr("Add")) + " " + c.caption;
