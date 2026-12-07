@@ -18,6 +18,7 @@
 //   S7  (stub campaign B4) A CARD'S FACTS AND HOW AN ENTRY STANDS AGAINST WHAT IS INSTALLED: the shop-window fields, the declared capabilities,
 //       the install state by id and version (an update whose file is not on disk is installed all the same), and UPDATE ALL - the same queue as
 //       ADD ALL with nothing to fetch in it, and its own reason when there is nothing to update.
+//   S8  (0.99.118) THE UPDATES THE KEPT COPY NAMES, counted at start: two facts, no request, none when no copy is on disk.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <algorithm>
@@ -982,6 +983,70 @@ void testCardFacts() {
     clearPlugins();
 }
 
+// ---- S8: THE UPDATES THE KEPT COPY NAMES, COUNTED AT START (0.99.118, fix lane A1; a tester's dislike: "must keep opening the plugin library to update") -----
+//
+// No request is made and nothing new is contacted: the engine counts the updates the catalogue copy ALREADY ON DISK offers, against what is installed, and
+// publishes the count with the date of that copy as two facts the screen can show (store.updatesAvailable, store.updatesAsOf). No copy on disk: neither fact exists.
+
+void testUpdatesCountedAtStart() {
+    clearPlugins();
+    // NO COPY, NO FACT: a first start, nothing read yet.
+    {
+        auto net = std::make_shared<Net>();
+        serve(net);
+        Direct d;
+        testing::Session s(api(), d.eng.apiHandle(), FOXAPI_SESSION_LOCAL, testing::kAllGrants);
+        passes(d.eng, 3);
+        int32_t st = 0;
+        (void)fact(s, "store.updatesAvailable", &st);
+        CHECK(st < 0);
+        st = 0;
+        (void)fact(s, "store.updatesAsOf", &st);
+        CHECK(st < 0);
+        CHECK_EQ(net->hits.load(), 0);
+    }
+    // Two plugins installed by their records: p-up at 1.0.0 (the copy will name 2.0.0), p-same at 1.0.0 (the copy names 1.0.0).
+    std::string manifest = "{\"schemaVersion\":1,\"plugins\":[";
+    for (const char* id : {"p-up", "p-same"}) {
+        const std::string file = std::string(id) + "-1.0.0" + kModExt;
+        writeText(g_plugins / file, "bytes");
+        manifest += std::string(manifest.back() == '[' ? "" : ",") + "{\"id\":\"" + id + "\",\"name\":\"Plugin " + id + "\",\"version\":\"1.0.0\",\"file\":\"" + file +
+                    "\",\"abiVersion\":" + std::to_string(static_cast<unsigned>(CASCADE_PLUGIN_ABI_VERSION)) + ",\"installedAt\":1790000000}";
+    }
+    writeText(g_plugins / "installed.json", manifest + "]}");
+    const fs::path official = g_scratch / "official-s8.json";
+    writeText(official, indexJson({entryJson("p-up", "2.0.0", "plugins.example.invalid"), entryJson("p-same", "1.0.0", "plugins.example.invalid"),
+                                   entryJson("p-none", "1.0.0", "plugins.example.invalid")}));
+    std::string cacheTime;
+    {
+        Direct d;
+        testing::Session s(api(), d.eng.apiHandle(), FOXAPI_SESSION_LOCAL, testing::kAllGrants);
+        CHECK_EQ(pumped(d.eng, s, textCmd(FOXAPP_OP_SET_CATALOGUE_URL, official.string())).status(), FOXAPI_OK);
+        CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPI_OP_STORE_FETCH)).status(), FOXAPI_OK);
+        CHECK(passUntil(d.eng, [&] { return count(s, FOXAPI_LIST_CATALOGUE) == 3 && count(s, FOXAPI_LIST_STORE_ACTIVITY) == 0; }));
+        passes(d.eng, 2);
+        cacheTime = fact(s, "store.cacheTime");
+        CHECK(cacheTime != "0" && !cacheTime.empty());
+        CHECK_EQ(fact(s, "store.updatesAvailable"), std::string("1"));
+        CHECK_EQ(fact(s, "store.updatesAsOf"), cacheTime);
+    }
+    // A NEW ENGINE, the copy on disk, no read and no request: the count is there from the first passes, dated by the copy.
+    {
+        auto net = std::make_shared<Net>();
+        serve(net);
+        Direct d;
+        testing::Session s(api(), d.eng.apiHandle(), FOXAPI_SESSION_LOCAL, testing::kAllGrants);
+        passes(d.eng, 3);
+        CHECK_EQ(fact(s, "store.fromCache"), std::string("1"));
+        CHECK_EQ(fact(s, "store.updatesAvailable"), std::string("1"));
+        CHECK_EQ(fact(s, "store.updatesAsOf"), cacheTime);
+        CHECK_EQ(net->hits.load(), 0);
+        CHECK_EQ(count(s, FOXAPI_LIST_STORE_UPDATES), 1);   // (the same plan the UPDATES tab lists)
+    }
+    PluginRepo::setTransportForTest(nullptr);
+    clearPlugins();
+}
+
 int main() {
     std::printf("test_engine_api_store\n");
     isolate();
@@ -992,6 +1057,7 @@ int main() {
     testNoPassWaitsOnAWorker();
     testSitesAtStartUp();
     testCardFacts();
+    testUpdatesCountedAtStart();
     std::error_code ec;
     fs::remove_all(g_scratch, ec);
     return check::finish("test_engine_api_store");

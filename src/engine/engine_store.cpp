@@ -1195,6 +1195,12 @@ void Engine::buildApiListsStore(ApiListBlock& b, const InstallView& installed) {
     fact("store.readThisSession", catalogueReadThisSession() ? "1" : "0");
     fact("store.refreshFailed", catalogueRefreshFailed_ ? "1" : "0");
     fact("store.cacheTime", std::to_string(catalogueReadTime_));
+    // THE UPDATES THE CATALOGUE COPY IN HAND OFFERS (0.99.118), counted from the copy and the install records - no request is made for it: the count
+    // is of the list that is already here (the kept copy at start, a read of this session after one), dated by that copy. No copy, no fact.
+    if (!catalog_.empty()) {
+        fact("store.updatesAvailable", std::to_string(b.storeUpdates.size()));
+        fact("store.updatesAsOf", std::to_string(catalogueReadTime_));
+    }
     fact("store.readSeq", std::to_string(catalogueReads_), true);
     fact("store.busyKey", installBusyId_);
     fact("store.resultKey", installResultId_);
