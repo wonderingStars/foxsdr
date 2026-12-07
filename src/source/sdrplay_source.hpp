@@ -441,10 +441,10 @@ std::string sdrPlayModelName(unsigned char hwVer);
 std::string sdrPlayLabel(const sdrplay_abi::DeviceT& dev);
 
 // The antennas a model has. An RSPduo in single-tuner mode is presented as
-// two antennas, "Tuner 1" and "Tuner 2", because from the Source section's
-// point of view that is exactly what choosing a tuner is: choosing which
-// socket the signal comes in on. Its Hi-Z port is NOT offered at this stage -
-// see setAntenna.
+// "Tuner 1", "Tuner 2" and "Hi-Z", because from the Source section's point of
+// view that is exactly what choosing a tuner or a port is: choosing which
+// socket the signal comes in on. "Hi-Z" is tuner 1 on its AM port. In the
+// RSPduo's other modes, which this driver does not select, it is not offered.
 std::vector<std::string> sdrPlayAntennas(unsigned char hwVer, sdrplay_abi::RspDuoModeT duoMode);
 
 // How many LNA states the model has, from the reference's own per-model table
@@ -736,7 +736,8 @@ public:
     int agcSetPointDbfs() const { return agcSetPoint_.load(std::memory_order_relaxed); }
 
     // Per model - see sdrPlayAntennas. On an RSPdx this is the A/B/C input
-    // switch; on an RSPduo it is which tuner. A tuner change on a LIVE stream
+    // switch; on an RSPduo it is which tuner, and tuner 1's Hi-Z port (which
+    // has fewer LNA states: gains() follows it). A tuner change on a LIVE stream
     // goes through sdrplay_api_SwapRspDuoActiveTuner; on a stopped device it
     // is a release-and-reselect, because the tuner is chosen at SelectDevice
     // and there is no other way to move it.
@@ -1221,6 +1222,15 @@ private:
     // Release and re-select the same device on the other tuner, restoring the
     // parameters we had. The only way to move an RSPduo's tuner while stopped.
     bool reselectTunerLocked(sdrplay_abi::TunerSelectT tuner);
+
+    // setAntenna's RSPduo half: "Tuner 1", "Tuner 2" or "Hi-Z". antenna_
+    // follows every step the service takes, so a change refused half-way reads
+    // back where the radio stopped.
+    bool setRspDuoAntennaLocked(const std::string& name);
+    // The RSPduo input the selected tuner and the parameter block say.
+    std::string rspDuoAntennaLocked() const;
+    // How many LNA states the selected input has now. Takes nameMutex_.
+    int lnaStatesNow() const;
 
     // The current channel's parameter block - rxChannelB when the selected
     // tuner is B, rxChannelA otherwise.
