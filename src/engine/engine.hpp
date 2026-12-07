@@ -2313,12 +2313,10 @@ private:
     std::string telemetryLedgerPath_;   // beside config.json; empty = memory only
     std::shared_ptr<cascade::core::health::HealthLedger> healthLedger_ = cascade::core::health::globalLedger();
     std::string healthLedgerPath_;
-    // The samples watch healthPoll() keeps for the radio just installed: its driver kind, the newest spectrum frame the pipeline held
-    // when it was installed (anything newer came from this radio), and the cursor the poll reads frames with. Off once seen to deliver.
-    bool healthWatching_ = false;
-    std::string healthWatchKind_;
-    std::uint64_t healthWatchSeq_ = 0;
-    cascade::core::SpectrumFrame healthProbe_;
+    // Radio 1's samples watch (receiver.hpp healthWatching_; each radio has its own), by the name the tests read.
+    bool& healthWatching_ = receivers_[0]->healthWatching_;
+    // The Patch page's radios opened and not yet seen to deliver: node -> driver kind.
+    std::map<cascade::core::patch::NodeId, std::string> patchRadioWatch_;
     bool healthSoundNoted_ = false;     // the output has played this session
     // What moved in the counters healthPoll() reads for the recoveries a signal thread or a vendor call's worker meets.
     cascade::core::health::RecoveryWatch recoveryWatch_;
@@ -2329,10 +2327,16 @@ private:
     double workingLastSec_ = -1.0;
     // The counters recoveryWatch_ is fed from, as they stand now (the constructor takes the watch's baseline from them; healthPoll() feeds it).
     cascade::core::health::RecoveryReadings recoveryReadings();
-    // Once per pass: the output's first play, the watched radio's first samples, and the recoveries nothing else may count.
+    // Once per pass: the output's first play, each watched radio's first samples, and the recoveries nothing else may count.
     void healthPoll();
-    // Starts the samples watch for the radio just installed (kind: its driver key).
+    // Starts the samples watch for the radio just installed in the scoped slot (rx(); kind: its driver key).
     void healthWatchSamples(const std::string& kind);
+    // Counts a watched radio whose samples have arrived. The `settle` forms are for a radio about to be taken out: counted if they arrived, and the watch ends either
+    // way, so every open is counted on one side or the other and never by the next source's samples.
+    void countRadioSamples(Receiver& r);
+    void settleRadioSamples(Receiver& r);
+    void countPatchRadioSamples(cascade::core::patch::NodeId node);
+    void settlePatchRadioSamples(cascade::core::patch::NodeId node);
     // --- THE RADIO REPORTS (wave 8; core/radio_reporter.hpp, docs/multi-radio-records/radio-reports-app.md) ---------------------------------------
     // Every radio that does not open is its own report; everything that happens to every radio is a journal event; the machine around them is
     // `session_env`; a first session is seen from inside it. All of it goes through core::radioreport::global(), which queues to disk and sends only

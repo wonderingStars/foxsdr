@@ -7348,7 +7348,7 @@ void Engine::stopReceiver(const char* who) {
     // wait is not spent. The stop still waits once, inside pipeline_.stop(), for the block in progress to end - that wait is the join's.
     const bool running = rx().pipeline_.running() || rx().pipeline_.faulted();
     // The breadcrumb trail (core/event_trail.hpp): the receiver is being stopped, which releases the open radio - by the driver's vocabulary word, never a name.
-    if (running) { cascade::core::trail::noteSource(false, cascade::core::health::driverWord(healthWatchKind_)); }
+    if (running) { cascade::core::trail::noteSource(false, cascade::core::health::driverWord(rx().healthWatchKind_)); }
     const bool iq = running && (rx().iqRecorder_.recording() || rx().iqStart_.pending() || rx().iqStartQueued_);
     const bool audio = running && (rx().audioRecorder_.recording() || rx().audioStart_.pending() || rx().audioStartQueued_);
     // The two recording stops timed, for the log line below: the quantity the 0.99.65 report showed as 701 ms. tests/test_stop_ends_
@@ -7407,6 +7407,8 @@ void Engine::installSource(std::unique_ptr<cascade::source::IqSource> src) {
     // a take ended afterwards would already hold the first blocks of the new
     // source.
     endTakes(true, false, "the source changed", false);
+    // THE OLD RADIO'S SAMPLES WATCH ENDS HERE, before the swap: counted if they arrived; the new source's samples are never its.
+    settleRadioSamples(rx());
     // A DRIVER CALL STILL INSIDE THE OLD RADIO (CF3): it is not destroyed under that call, and this thread does not wait for it. The radio is handed to the lane, which
     // releases it on the worker when the call returns; what was queued for it is dropped.
     const bool callInside = rx().radioOps_.busy();
@@ -11387,15 +11389,13 @@ void Engine::healthPoll() {
             cascade::core::health::noteSoundOk(api);
         }
     }
-    // AN OPENED RADIO'S SAMPLES HAVE ARRIVED: a spectrum frame newer than the
-    // newest one the pipeline held when the radio was installed can only have
-    // been made from this radio's samples (installing a source quiesces and
-    // joins the old one's threads first). Read with the watch's own cursor, so
-    // the display's is untouched, and only until the radio has been seen.
-    if (healthWatching_ && rx().pipeline_.getLatestFrame(healthProbe_) &&
-        healthProbe_.seq > healthWatchSeq_) {
-        healthWatching_ = false;
-        cascade::core::health::noteRadioData(healthWatchKind_);
+    // AN OPENED RADIO'S SAMPLES HAVE ARRIVED: every radio's watch, the receivers' and the Patch page's.
+    for (const std::unique_ptr<Receiver>& r : receivers_) {
+        if (r) { countRadioSamples(*r); }
+    }
+    for (auto it = patchRadioWatch_.begin(); it != patchRadioWatch_.end();) {
+        const cascade::core::patch::NodeId node = (it++)->first;   // (stepped first: counting erases the entry)
+        countPatchRadioSamples(node);
     }
     // WHAT THE PROGRAM RECOVERED FROM IN PLACES THIS ENGINE MUST NOT COUNT FROM
     // (0.99.65): the flags a plugin's thread raised, and four counters the
@@ -11451,11 +11451,43 @@ cascade::core::health::RecoveryReadings Engine::recoveryReadings() {
 }
 
 void Engine::healthWatchSamples(const std::string& kind) {
-    healthWatchKind_ = kind;
-    healthProbe_ = cascade::core::SpectrumFrame{};
+    Receiver& r = rx();
+    r.healthWatchKind_ = kind;
+    r.healthProbe_ = cascade::core::SpectrumFrame{};
     // The newest frame the pipeline holds right now, if any, is the baseline.
-    healthWatchSeq_ = rx().pipeline_.getLatestFrame(healthProbe_) ? healthProbe_.seq : 0;
-    healthWatching_ = true;
+    r.healthWatchSeq_ = r.pipeline_.getLatestFrame(r.healthProbe_) ? r.healthProbe_.seq : 0;
+    r.healthWatching_ = true;
+}
+
+// A spectrum frame newer than the newest one the pipeline held when the radio was installed can only have been made from this radio's samples (installing a
+// source quiesces and joins the old one's threads first). Read with the watch's own cursor, so the display's is untouched, and only until it has been seen.
+void Engine::countRadioSamples(Receiver& r) {
+    if (r.healthWatching_ && r.pipeline_.getLatestFrame(r.healthProbe_) && r.healthProbe_.seq > r.healthWatchSeq_) {
+        r.healthWatching_ = false;
+        cascade::core::health::noteRadioData(r.healthWatchKind_);
+    }
+}
+
+void Engine::settleRadioSamples(Receiver& r) {
+    countRadioSamples(r);
+    r.healthWatching_ = false;
+}
+
+void Engine::countPatchRadioSamples(cascade::core::patch::NodeId node) {
+    const auto watch = patchRadioWatch_.find(node);
+    const auto radio = patchRadios_.find(node);
+    if (watch == patchRadioWatch_.end() || radio == patchRadios_.end()) { return; }
+    std::vector<float> db;
+    std::uint64_t seq = 0;
+    if (radio->second->spectrum(db, seq)) {   // (a PatchRadio is made for one open, so any spectrum it holds is this open's)
+        cascade::core::health::noteRadioData(watch->second);
+        patchRadioWatch_.erase(watch);
+    }
+}
+
+void Engine::settlePatchRadioSamples(cascade::core::patch::NodeId node) {
+    countPatchRadioSamples(node);
+    patchRadioWatch_.erase(node);
 }
 
 void Engine::exitCausePoll() {

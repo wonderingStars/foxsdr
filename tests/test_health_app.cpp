@@ -73,12 +73,14 @@ namespace {
 struct Script {
     // The real RTL-SDR driver, asked for a serial that is not there: its refusal is the driver's own.
     std::atomic<bool> realRtl{false};
+    // The fake radio opens and starts and never hands over a sample.
+    std::atomic<bool> mute{false};
 };
 Script g_script;
 
 class FakeRadio final : public cascade::source::DeviceSource {
 public:
-    explicit FakeRadio(std::string kind) : kind_(std::move(kind)) {}
+    explicit FakeRadio(std::string kind) : kind_(std::move(kind)), mute_(g_script.mute.load()) {}
     bool start() override {
         abort_ = false;
         return true;
@@ -98,7 +100,7 @@ public:
     }
     std::size_t read(std::complex<float>* dst, std::size_t n) override {
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        if (abort_) { return 0; }
+        if (abort_ || mute_) { return 0; }
         for (std::size_t i = 0; i < n; ++i) { dst[i] = {0.0f, 0.0f}; }
         return n;
     }
@@ -131,6 +133,7 @@ public:
 
 private:
     std::string kind_;
+    const bool mute_;   // as g_script.mute stood when this radio was made
     std::atomic<bool> abort_{true};
     double rate_ = 2.4e6;
     double centre_ = 100.0e6;
@@ -456,6 +459,45 @@ struct AppWindowTestAccess {
         return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).healthWatching_; });
     }
     static void poll(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).healthPoll(); }); }
+    // Waits for the radio in `slot` to have made several new spectrum pictures, with its own cursor and WITHOUT a healthPoll.
+    static bool framesFlow(AppWindow& a, std::size_t slot = 0) {
+        cascade::core::SpectrumFrame f;
+        const auto look = [&] {
+            return passseam::read<std::uint64_t>(th::engine(a), [&] {
+                (void)th::engine(a).receivers_[slot]->pipeline_.getLatestFrame(f);
+                return static_cast<std::uint64_t>(f.seq);
+            });
+        };
+        const std::uint64_t first = look();
+        const auto t0 = std::chrono::steady_clock::now();
+        while (look() < first + 3) {
+            if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(20)) { return false; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return true;
+    }
+    static void generator(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).selectSource(0); }); }
+    static void command(AppWindow& a, std::uint32_t op, int value, std::uint32_t radio) {
+        passseam::on(th::engine(a), [&] {
+            FoxCommand c = cascade::core::cmd::makeInt(op, value);
+            c.target = radio;
+            (void)th::engine(a).applyCommand(c);
+        });
+    }
+    // Whether the patch radio of `id` has made a spectrum, asked of the radio itself.
+    static bool patchPictured(AppWindow& a, cascade::core::patch::NodeId id) {
+        const auto t0 = std::chrono::steady_clock::now();
+        while (!passseam::read<bool>(th::engine(a), [&] {
+            const auto it = th::engine(a).patchRadios_.find(id);
+            std::vector<float> db;
+            std::uint64_t seq = 0;
+            return it != th::engine(a).patchRadios_.end() && it->second->spectrum(db, seq);
+        })) {
+            if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(20)) { return false; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        return true;
+    }
     static void start(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).startReceiver(); }); }
     static void stop(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).stopReceiver("test_health_app"); }); }
     static void setMode(AppWindow& a, int index) { passseam::on(th::engine(a), [&] { th::engine(a).setModeIndex(index); }); }
@@ -671,6 +713,72 @@ void testSamplesFlowedIsCountedOnceTheRadioDelivers() {
 }
 
 // ---------------------------------------------------------------------------
+// EVERY OPEN IS COUNTED ON ONE SIDE OR THE OTHER (0.99.119): `radio_open` - `radio_data` is read as "opened, samples never arrived", so a radio that delivered and was
+// then replaced or removed before the poll looked must still be counted, and one that never delivered must not be counted by what came after it.
+// ---------------------------------------------------------------------------
+void testEveryOpenIsCountedOnOneSide() {
+    const std::string argsB = "serial=0000000B";
+    const std::string argsC = "serial=0000000C";
+    // Three radios in quick succession, each delivering, and no look between them.
+    {
+        auto g = fresh();
+        setNative({{"rtlsdr", "RTL-SDR A", kArgs}, {"rtlsdr", "RTL-SDR B", argsB}, {"rtlsdr", "RTL-SDR C", argsC}});
+        th::TestWindow app;
+        CHECK(Access::selectNative(app, kArgs));
+        Access::start(app);
+        CHECK(Access::framesFlow(app));
+        CHECK(Access::selectNative(app, argsB));
+        CHECK(Access::framesFlow(app));
+        CHECK(Access::selectNative(app, argsC));
+        CHECK(Access::framesFlow(app));
+        Access::poll(app);
+        Access::stop(app);
+        EXPECT_COUNTS(g, (Counts{{"radio_open.rtlsdr", 3}, {"radio_data.rtlsdr", 3}}));
+    }
+    // A radio that never delivers, replaced by the generator: the generator's pictures are not its samples.
+    {
+        auto g = fresh();
+        setNative({{"rtlsdr", "RTL-SDR A", kArgs}});
+        th::TestWindow app;
+        g_script.mute = true;
+        CHECK(Access::selectNative(app, kArgs));
+        g_script.mute = false;
+        // (the generator has a tone: the output is turned right down and silenced before anything plays)
+        Access::audio(app).setVolume(0.0f);
+        Access::audio(app).setSilenced(true);
+        Access::start(app);
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        Access::audio(app).close();
+        Access::generator(app);
+        CHECK(Access::framesFlow(app));
+        Access::poll(app);
+        Access::stop(app);
+        EXPECT_COUNTS(g, (Counts{{"radio_open.rtlsdr", 1}}));
+        CHECK(!Access::watching(app));
+    }
+    // A saved radio 2: its own watch, on its own pipeline - and counted when it is removed before a look.
+    cascade::core::AppConfig cfg;
+    cascade::core::SavedRadio second;
+    second.number = 2;
+    second.sourceKind = "rtlsdr";
+    second.args = kArgs;
+    second.sampleRateHz = 2.4e6;
+    second.running = true;
+    cfg.radios.push_back(second);
+    for (const bool removedBeforeTheLook : {false, true}) {
+        auto g = fresh();
+        setNative({{"rtlsdr", "RTL-SDR A", kArgs}});
+        th::TestWindow app;
+        Access::restore(app, cfg);
+        Access::command(app, FOXAPI_OP_RUN, 1, 2);
+        CHECK(Access::framesFlow(app, 1));
+        if (removedBeforeTheLook) { Access::command(app, FOXAPI_OP_RADIO_REMOVE, 2, 1); }
+        Access::poll(app);
+        EXPECT_COUNTS(g, (Counts{{"radio_open.rtlsdr", 1}, {"radio_data.rtlsdr", 1}}));
+    }
+}
+
+// ---------------------------------------------------------------------------
 // HOW FAR THE SESSION GOT (health::Milestone), read off the real window.
 // ---------------------------------------------------------------------------
 void testTheWindowCountsTheStagesItReaches() {
@@ -787,7 +895,30 @@ void testThePatchPagesRadiosAreCounted() {
         const auto id = Access::addRadioNode(app, device);
         CHECK(Access::patchUntilSettled(app, id));
         EXPECT_COUNTS(g, (Counts{{"radio_open.rtlsdr", 1}}));
+        // Its samples arrive and the poll sees them.
+        CHECK(Access::patchPictured(app, id));
+        Access::poll(app);
+        EXPECT_COUNTS(g, (Counts{{"radio_open.rtlsdr", 1}, {"radio_data.rtlsdr", 1}}));
         Access::stopPatch(app);
+        EXPECT_COUNTS(g, (Counts{{"radio_open.rtlsdr", 1}, {"radio_data.rtlsdr", 1}}));
+    }
+    // Stopped before any poll: counted by what it had delivered, one way or the other.
+    for (const bool mute : {false, true}) {
+        auto g = fresh();
+        g_script.mute = mute;
+        setNative({{"rtlsdr", "RTL-SDR A", kArgs}});
+        th::TestWindow app;
+        const auto id = Access::addRadioNode(app, device);
+        CHECK(Access::patchUntilSettled(app, id));
+        g_script.mute = false;
+        if (mute) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        } else {
+            CHECK(Access::patchPictured(app, id));
+        }
+        Access::stopPatch(app);
+        Access::poll(app);
+        EXPECT_COUNTS(g, (mute ? Counts{{"radio_open.rtlsdr", 1}} : Counts{{"radio_open.rtlsdr", 1}, {"radio_data.rtlsdr", 1}}));
     }
 }
 
@@ -1740,6 +1871,7 @@ int main() {
     Access::installHooks();
     testTheSourceListsOpenCountsFailureAndSuccess();
     testSamplesFlowedIsCountedOnceTheRadioDelivers();
+    testEveryOpenIsCountedOnOneSide();
     testTheWindowCountsTheStagesItReaches();
     testTheRestoreOfTheSavedRadioIsCounted();
     testThePatchPagesRadiosAreCounted();
