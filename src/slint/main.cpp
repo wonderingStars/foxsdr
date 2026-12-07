@@ -1509,6 +1509,12 @@ int main(int argc, char** argv) {
         w.workspace = workspace.layout();
         w.link = linkGroup.on();
         w.wf3d = ui->global<View3D>().get_wf_on();
+        // each radio pane's own 2D / 3D choice, by slot, from the rows the 3D publisher keeps (view3d_publish.cpp: one per radio slot, on or off screen)
+        if (const auto panes = ui->global<WorkspaceModel>().get_wf3d()) {
+            for (std::size_t i = 0; i < panes->row_count() && i < 8; ++i) {
+                if (const auto row = panes->row_data(i); row && row->on) { w.wf3dPanes |= 1 << i; }
+            }
+        }
         w.selected = workspace.selectedRadio();
         w.openRadios = workspace.mask();
         w.tunedHz = static_cast<std::int64_t>(std::llround(state.tunedHz));
@@ -1535,6 +1541,16 @@ int main(int argc, char** argv) {
         a.setLink = [&](bool on) { linkGroup.setOn(on, workspace.mask()); };
         a.selectRadio = [&](int r) { selectRadio(r); };
         a.setWf3d = [&](bool on) { ui->global<View3D>().invoke_wf_view_selected(on); };
+        // through the pane keys' own callback, one pane at a time and only where it differs, so the choice is lit and remembered exactly as a press of the key is
+        a.setWf3dPanes = [&](int mask) {
+            const auto panes = ui->global<WorkspaceModel>().get_wf3d();
+            if (!panes) { return; }
+            for (std::size_t i = 0; i < panes->row_count() && i < 8; ++i) {
+                const auto row = panes->row_data(i);
+                const bool want = ((mask >> i) & 1) != 0;
+                if (row && row->on != want) { ui->global<WorkspaceModel>().invoke_wf3d_view_selected(static_cast<int>(i) + 1, want); }
+            }
+        };
         a.tune = [&](std::int64_t hz) { setFrequency(static_cast<double>(hz)); };
         a.setMode = [&](int m) { setMode(demodOfIndex(m)); };
         return a;
@@ -4214,10 +4230,11 @@ int main(int argc, char** argv) {
             else if (what == "workspace") { out = std::to_string(w.workspace); }
             else if (what == "link") { out = w.link ? "1" : "0"; }
             else if (what == "wf3d") { out = w.wf3d ? "1" : "0"; }
+            else if (what == "panes") { out = std::to_string(w.wf3dPanes); }
             else if (what == "selected") { out = std::to_string(w.selected); }
             else if (what == "tuned") { out = std::to_string(w.tunedHz); }
             else if (what == "mode") { out = std::to_string(w.mode); }
-            else { return "layout.<bank|sections|rail|view|split|workspace|link|wf3d|selected|tuned|mode>, not " + name; }
+            else { return "layout.<bank|sections|rail|view|split|workspace|link|wf3d|panes|selected|tuned|mode>, not " + name; }
             return std::string();
         }
         if (name.rfind("export.", 0) == 0) {
