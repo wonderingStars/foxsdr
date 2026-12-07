@@ -2669,7 +2669,7 @@
   "Not set up (optional)": "Не настроено (необязательно)",
   "Not used for the signal generator, a sound card or an I/Q file - none has a crystal of its own to correct.": "Не используется для генератора сигнала, звуковой карты или файла I/Q - ни у одного из них нет собственного кварца, который нужно исправлять.",
   "Not yet proved on a real radio.": "Пока не проверено на реальном радиоприёмнике.",
-  "Not yet tried by us on a real Hermes Lite 2: please send a report if it does not work.": "Мы ещё не проверяли это на настоящем Hermes Lite 2: пришлите отчёт, если не работает.",
+  "Not tried by us on a real Hermes Lite 2: please send a report if it does not work.": "Мы ещё не проверяли это на настоящем Hermes Lite 2: пришлите отчёт, если не работает.",
   "Notch": "Режекция",
   "Notch (Hz)": "Режекция (Hz)",
   "Notch Q": "Добротность режекции",

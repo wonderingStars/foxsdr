@@ -2669,7 +2669,7 @@
   "Not set up (optional)": "설정 안 됨(선택 사항)",
   "Not used for the signal generator, a sound card or an I/Q file - none has a crystal of its own to correct.": "신호 발생기, 사운드 카드, I/Q 파일에는 쓰이지 않습니다. 모두 보정할 자체 수정 발진자가 없습니다.",
   "Not yet proved on a real radio.": "아직 실제 라디오에서 검증되지 않았습니다.",
-  "Not yet tried by us on a real Hermes Lite 2: please send a report if it does not work.": "실제 Hermes Lite 2에서는 아직 시험해 보지 못했습니다. 작동하지 않으면 보고서를 보내 주세요.",
+  "Not tried by us on a real Hermes Lite 2: please send a report if it does not work.": "실제 Hermes Lite 2에서는 아직 시험해 보지 못했습니다. 작동하지 않으면 보고서를 보내 주세요.",
   "Notch": "노치",
   "Notch (Hz)": "노치 (Hz)",
   "Notch Q": "노치 Q",

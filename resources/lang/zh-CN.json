@@ -2669,7 +2669,7 @@
   "Not set up (optional)": "未设置（可选）",
   "Not used for the signal generator, a sound card or an I/Q file - none has a crystal of its own to correct.": "不用于信号发生器、声卡或 I/Q 文件 - 它们都没有需要校正的自有晶体。",
   "Not yet proved on a real radio.": "尚未在真实的无线电接收机上验证。",
-  "Not yet tried by us on a real Hermes Lite 2: please send a report if it does not work.": "我们尚未在真实的 Hermes Lite 2 上试过：如果无法使用，请发送报告。",
+  "Not tried by us on a real Hermes Lite 2: please send a report if it does not work.": "我们尚未在真实的 Hermes Lite 2 上试过：如果无法使用，请发送报告。",
   "Notch": "陷波",
   "Notch (Hz)": "陷波 (Hz)",
   "Notch Q": "陷波 Q 值",

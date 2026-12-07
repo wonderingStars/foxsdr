@@ -69,7 +69,7 @@ void testRowsSayWhatTheRadioSaid() {
     CHECK(says(rows, "Firmware version = 73.2"));
     CHECK(says(rows, "Status = Free: no program is using it right now."));
     CHECK(says(rows, "Receive only: FoxSDR does not transmit with this radio."));
-    CHECK(says(rows, "Not yet tried by us on a real Hermes Lite 2: please send a report if it does not work."));
+    CHECK(says(rows, "Not tried by us on a real Hermes Lite 2: please send a report if it does not work."));
     const Row* rate = rowById(rows, "n.rate");
     CHECK(rate != nullptr && rate->kind == kChoice && rate->options.size() == 5 && rate->options[0] == "Automatic" && rate->options[2] == "96 kHz" && rate->pick == 0);
     const Row* prof = rowById(rows, "n.profile");

@@ -159,7 +159,7 @@ std::vector<Row> buildRows(const State& s) {
         v.push_back(rNote(tr("This radio did not say it is a Hermes Lite 2. If it will not open with this choice, choose the first one."), kWarn));
     }
     v.push_back(rNote(tr("Receive only: FoxSDR does not transmit with this radio.")));
-    v.push_back(rNote(tr("Not yet tried by us on a real Hermes Lite 2: please send a report if it does not work."), kWarn));
+    v.push_back(rNote(tr("Not tried by us on a real Hermes Lite 2: please send a report if it does not work."), kWarn));
     if (!s.error.empty()) { v.push_back(rNote(s.error, kErr)); }
     return v;
 }
