@@ -1,0 +1,28 @@
+// The long-list sheet (280 x 720): the product's own Source body with the Rate dropdown of a radio that offers hundreds of rates. The test (tests/test_slint_longlist.cpp)
+// gives the model and drives it with the window's scripted input; `picks` and `last-rate` say what the dropdown asked the host for.
+//
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import { Theme } from "../theme.slint";
+import { SelectItem, SourceModel, SourceBody } from "../signal_bank.slint";
+export { SelectItem, SourceModel }
+
+export component LonglistSpecimen inherits Window {
+    width: 280px;
+    height: 720px;
+    background: Theme.bg;
+
+    in property <SourceModel> model;
+    out property <int> picks;
+    out property <int> last-rate: -1;
+
+    SourceBody {
+        x: 12px;
+        y: 12px;
+        width: 254px;
+        model: root.model;
+        source-rate-selected(i) => {
+            root.picks += 1;
+            root.last-rate = i;
+        }
+    }
+}

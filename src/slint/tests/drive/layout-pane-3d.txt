@@ -1,0 +1,39 @@
+#! frames=900 testradios=4 size=1600x900
+# layout-pane-3d (0.99.119: the one-click Layouts forgot each pane's 3D waterfall choice): a saved layout brings back which radio panes showed their 3D surface and which stayed 2D, from the same page
+# and from the single view. The panes' keys are the ones of workspace-pane-3d; the layouts sheet is the one of layout-save.
+10 state workspace.radios == 4
++1 click "2 x 2"
++12 state workspace.shown == 2
+state view3d.pane.count == 4
+# the arrangement: radio 2 on its 3D surface, radios 1, 3 and 4 flat
++1 click "Radio 2: 3D SURFACE"
++10 state view3d.pane.2.on == 1
+state view3d.pane.1.on == 0
+state view3d.pane.3.on == 0
++1 choose "Layouts" "Manage layouts..."
++5 state layouts.open == 1
++1 type "Layout name" "Panes"
++1 click "Save the current layout"
++3 state layouts.count == 1
+# both ways changed: radio 2 flat again, radio 3 in 3D
++1 click "Radio 2: 2D"
++1 click "Radio 3: 3D SURFACE"
++10 state view3d.pane.2.on == 0
+state view3d.pane.3.on == 1
++1 click "Apply layout Panes"
++10 state view3d.pane.2.on == 1
+state view3d.pane.3.on == 0
+state view3d.pane.1.on == 0
+state view3d.pane.4.on == 0
++1 expect "Radio 2: 3D SURFACE" checked equals "true"
++1 expect "Radio 3: 2D" checked equals "true"
+# from the single view: the layout brings the 2 x 2 back with the pane's choice
++1 click "Radio 2: 2D"
++1 click "One"
++8 state workspace.shown == 0
++1 click "Apply layout Panes"
++15 state workspace.shown == 2
+state view3d.pane.2.on == 1
+state view3d.pane.3.on == 0
++10 state view3d.pane.2.renders >= 1
+state layout.panes == 2

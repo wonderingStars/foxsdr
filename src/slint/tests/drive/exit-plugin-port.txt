@@ -1,0 +1,6 @@
+#! frames=240 size=1400x900 plugins=stripfix-panel@1.0.0 pluginsdir=fixture open=panel:StripPanel
+#! logcontains=plugin_ui:_the_port_is_disconnected logabsent=destroyed_while_still_connected
+# exit-plugin-port (0.99.119): an orderly exit with a plugin fitted lets go of the engine's plugin UI before the window's port goes. Every such exit of the window
+# wrote the warning "plugin ui: the port was destroyed while still connected - its owner should disconnect it first" into the log (and so into reports).
+# The header's two log checks are the test: the disconnect line is there, the warning is not.
+120 state kit.plugins == 1

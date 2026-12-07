@@ -43,6 +43,7 @@ Layout clamped(Layout l) {
     l.view = std::clamp(l.view, 0, 2);
     l.splitPct = std::clamp(l.splitPct, 10, 90);
     l.workspace = std::clamp(l.workspace, 0, 2);
+    l.wf3dPanes = l.wf3dPanes < 0 ? -1 : (l.wf3dPanes & 0xFF);
     l.selected = std::clamp(l.selected, 0, 8);
     l.mode = std::clamp(l.mode, 0, 7);
     if (!l.tuning) { l.tuneHz = 0; }
@@ -54,6 +55,7 @@ std::string one(const Layout& l) {
                     ",p=" + std::to_string(l.splitPct) + ",w=" + std::to_string(l.workspace) + ",k=" + (l.link ? "1" : "0") + ",d=" + (l.wf3d ? "1" : "0");
     if (l.selected > 0) { s += ",r=" + std::to_string(l.selected); }
     if (l.tuning) { s += ",t=" + std::to_string(l.tuneHz) + ",m=" + std::to_string(l.mode); }
+    if (l.wf3dPanes >= 0) { s += ",q=" + std::to_string(l.wf3dPanes); }
     return s;
 }
 
@@ -123,6 +125,7 @@ std::vector<Layout> parse(const std::string& text) {
             else if (k == "w") { l.workspace = static_cast<int>(std::clamp<long long>(n, 0, 2)); }
             else if (k == "k") { l.link = n != 0; }
             else if (k == "d") { l.wf3d = n != 0; }
+            else if (k == "q") { l.wf3dPanes = static_cast<int>(std::clamp<long long>(n, 0, 255)); }
             else if (k == "r") { l.selected = static_cast<int>(std::clamp<long long>(n, 0, 8)); }
             else if (k == "t") { l.tuning = true; l.tuneHz = std::clamp<long long>(n, 0, 20000000000LL); }
             else if (k == "m") { l.mode = static_cast<int>(std::clamp<long long>(n, 0, 7)); }
@@ -206,6 +209,7 @@ std::vector<Step> stepsOf(const Layout& l) {
     std::vector<Step> s{Step::Bank, Step::Sections, Step::Rail, Step::View, Step::Split, Step::Workspace, Step::Link};
     if (l.selected > 0) { s.push_back(Step::Selection); }
     s.push_back(Step::Wf3d);
+    if (l.wf3dPanes >= 0) { s.push_back(Step::Wf3dPanes); }
     if (l.tuning) { s.push_back(Step::Tuning); }
     return s;
 }
@@ -220,6 +224,7 @@ Layout capture(const Window& w, bool includeTuning) {
     l.workspace = w.workspace;
     l.link = w.link;
     l.wf3d = w.wf3d;
+    l.wf3dPanes = w.wf3dPanes;
     l.selected = w.selected;
     l.tuning = includeTuning;
     if (includeTuning) { l.tuneHz = w.tunedHz; l.mode = w.mode; }
@@ -246,6 +251,7 @@ int apply(const Layout& l, const Window& now, const Actions& act) {
                 if (l.selected != now.selected && act.selectRadio) { act.selectRadio(l.selected); }
                 break;
             case Step::Wf3d: if (l.wf3d != now.wf3d && act.setWf3d) { act.setWf3d(l.wf3d); } break;
+            case Step::Wf3dPanes: if (l.wf3dPanes != now.wf3dPanes && act.setWf3dPanes) { act.setWf3dPanes(l.wf3dPanes); } break;
             case Step::Tuning:
                 if (act.tune && l.tuneHz > 0) { act.tune(l.tuneHz); }
                 if (act.setMode) { act.setMode(l.mode); }

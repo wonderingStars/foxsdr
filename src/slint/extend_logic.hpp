@@ -538,6 +538,8 @@ struct ConsentWatch {                       // what the window's StoreListCache 
     std::string last_add_all_summary;
     bool have_hash = false;
     std::uint64_t hash = 0;
+    bool press_read = false;                // the read being waited for is the one a press asked for before its sheet
+    std::uint64_t press_read_seq = 0;       // the engine's count of finished reads when it was asked
 };
 struct ConsentEdge {
     bool clear_notice_tick = false;
@@ -546,6 +548,10 @@ struct ConsentEdge {
 };
 // Called by the publisher after each store read with the model it got; the edge it returns clears the matching ticks in the draft it holds.
 ConsentEdge watchConsents(ConsentWatch& watch, const StoreModel& model);
+// A press (GET, ADD ALL, UPDATE) asks for the catalogue again before it shows its notices (notices_publish.cpp holdPress): `readSeq` is the count of finished
+// reads at that moment. That read starting clears no tick - the person asked for a plugin, not for another catalogue, and the sheet says "Cancel changes
+// nothing" - while a catalogue that comes back DIFFERENT still does.
+void pressAsksCatalogue(ConsentWatch& watch, std::uint64_t readSeq);
 
 // ---- the effects ----
 enum class Local {

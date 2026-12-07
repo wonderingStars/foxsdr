@@ -1,0 +1,30 @@
+#! frames=1400 size=1500x1100 bank=1 config=notices-profile.json FOXSDR_STORE_FIXTURES={notices-store} FOXSDR_STORE_FIXTURES_SLOW_MS=6000
+# notices-tick-kept (0.99.119): the tick "I have read the maker's notice" survives the catalogue read that GET itself asks for, and the sheet's Cancel. The fault showed in notices-install only
+# when a store read happened to see that fetch running; here every catalogue read takes six seconds (FOXSDR_STORE_FIXTURES_SLOW_MS), longer than the five between the window's own reads, so it is
+# seen every time. Nothing is installed: both sheets are cancelled.
+10 state running == 1
++1 click "Plugin store"
++300 state plugins.folder == "-"
++1 click "GET"#1
++60 click "I have read the maker's notice"
++10 state store.noticeTick == 1
+state store.keyEnabled == 1
+# GET: the sheet waits for the read
++1 click "GET"
++300 state notices.open == 1
+state notices.step == 1
+state store.noticeTick == 1
+state store.keyEnabled == 1
++1 click "Cancel"
++20 state notices.open == 0
+state plugins.folder == "-"
+state store.noticeTick == 1
+state store.keyEnabled == 1
++1 expect "I have read the maker's notice" checked equals "true"
++1 shot "notices-tick-kept.png"
+# and GET works a second time without touching the box
++1 click "GET"
++300 state notices.open == 1
++1 click "Cancel"
++20 state notices.open == 0
+state store.noticeTick == 1
