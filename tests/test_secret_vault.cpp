@@ -3,6 +3,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -12,6 +13,13 @@
 #include <vector>
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
 #include <process.h>
 #define TEST_GETPID _getpid
 #else
@@ -22,6 +30,7 @@
 #include <nlohmann/json.hpp>
 
 #include "core/config.hpp"
+#include "core/file_read.hpp"
 #include "core/secret_vault.hpp"
 #include "core/sys_bundle.hpp"
 #include "test_check.hpp"
@@ -447,6 +456,205 @@ void testPluginSecrets() {
     vault::forgetDeclaredPluginSecretsForTest();
 }
 
+// ---- SOMEBODY ELSE HAS THE PROTECTED COPY OPEN (0.99.119 fix lane M1; one report of "the protected copy could not be written beside the settings file") ----
+// The settings file's cure (0.99.118, test_config testReplaceWhileHeld) applied to the file beside it. Nothing here prints a value or a file's content.
+const char* kNewToken = "aaaa1111bbbb2222cccc3333dddd4444";
+
+// A SAVE THAT STOPS BETWEEN THE WRITE AND THE REPLACE (the run ends there) leaves the old protected copy, whole and readable.
+fs::path g_stepTarget;
+fs::path g_stepSnapshot;
+int g_steps = 0;
+bool g_stepTmpThere = false;
+void snapshotBetweenWriteAndReplace(const fs::path& tmp, const fs::path& target) {
+    if (target != g_stepTarget) { return; }
+    ++g_steps;
+    g_stepTmpThere = fs::exists(tmp);
+    std::error_code ec;
+    fs::copy(target.parent_path(), g_stepSnapshot, ec);   // what is on the disk at this moment
+}
+
+void testInterruptedSaveKeepsTheOldVault() {
+    const fs::path d = freshDir("interrupted");
+    const std::string path = (d / "config.json").string();
+    std::string err;
+    CHECK(ConfigStore::save(path, configWithSecrets(), err));
+    const std::string before = slurp(vault::sidecarPath(path));
+    g_stepTarget = fs::path(vault::sidecarPath(path));
+    g_stepSnapshot = g_base / "interrupted-snapshot";
+    g_steps = 0;
+    g_stepTmpThere = false;
+    AppConfig c = configWithSecrets();
+    c.testerToken = kNewToken;
+    vault::setReplaceStepHookForTest(&snapshotBetweenWriteAndReplace);
+    CHECK(ConfigStore::save(path, c, err));
+    vault::setReplaceStepHookForTest(nullptr);
+    CHECK(g_steps == 1);
+    CHECK(g_stepTmpThere);
+    CHECK(slurp(g_stepSnapshot / "config.json.secrets") == before);
+    AppConfig then;
+    CHECK(ConfigStore::load((g_stepSnapshot / "config.json").string(), then, err));
+    CHECK(then.testerToken == kTesterToken);
+    CHECK(then.testerAppToken == kAppToken);
+    CHECK(then.webPasswordRecord == kRecord);
+}
+
+#ifdef _WIN32
+HANDLE holdOpen(const std::string& file, DWORD share) {
+    return CreateFileA(file.c_str(), GENERIC_READ, share, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+constexpr DWORD kOldReader = FILE_SHARE_READ | FILE_SHARE_WRITE;   // how std::ifstream opens: no delete sharing
+constexpr DWORD kShareNothing = 0;
+const char* kNotWritten = "the protected copy could not be written beside the settings file";
+
+std::thread letGoAfter(HANDLE h, int ms) {
+    return std::thread([h, ms] {
+        std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+        CloseHandle(h);
+    });
+}
+
+// OUR OWN READER NEVER REFUSES A SAVE: while a load has the protected copy open, a save of it goes through.
+std::string g_readSide;
+std::string g_readSettings;
+bool g_readerRan = false;
+bool g_readerSaveKept = false;
+bool saveWhileTheVaultIsRead(const std::string& file) {
+    if (file != g_readSide || g_readerRan) { return false; }
+    g_readerRan = true;
+    json doc;
+    doc["testerToken"] = kNewToken;
+    std::string why;
+    (void)vault::splitForWrite(g_readSettings, doc.dump(), why, g_readerSaveKept);
+    return false;   // (no read fault)
+}
+
+void testSaveWhileOurReaderHasTheVaultOpen() {
+    const fs::path d = freshDir("held-by-us");
+    const std::string path = (d / "config.json").string();
+    std::string err;
+    CHECK(ConfigStore::save(path, configWithSecrets(), err));
+    g_readSettings = path;
+    g_readSide = vault::sidecarPath(path);
+    g_readerRan = false;
+    g_readerSaveKept = true;
+    cascade::core::setReadFaultHookForTest(&saveWhileTheVaultIsRead);
+    AppConfig during;
+    CHECK(ConfigStore::load(path, during, err));
+    cascade::core::setReadFaultHookForTest(nullptr);
+    CHECK(g_readerRan);            // the protected copy is read through readTextFile
+    CHECK(!g_readerSaveKept);      // and the replace went through while it was open
+    CHECK(during.testerToken == kTesterToken);   // (the reader keeps the bytes of the file it opened)
+    AppConfig after;
+    CHECK(ConfigStore::load(path, after, err));
+    CHECK(after.testerToken == kNewToken);
+}
+
+// A READER THAT HOLDS IT THE OLD WAY AND LETS GO SOON does not cost the save: the value does not end up in the settings file as text.
+void testSaveWhileAnOldReaderHoldsTheVault() {
+    const fs::path d = freshDir("held-briefly");
+    const std::string path = (d / "config.json").string();
+    std::string err;
+    CHECK(ConfigStore::save(path, configWithSecrets(), err));
+    AppConfig c = configWithSecrets();
+    c.testerToken = kNewToken;
+    const HANDLE h = holdOpen(vault::sidecarPath(path), kOldReader);
+    CHECK(h != INVALID_HANDLE_VALUE);
+    std::thread letGo = letGoAfter(h, 100);
+    CHECK(ConfigStore::save(path, c, err));
+    letGo.join();
+    CHECK(!has(slurp(path), kNewToken));   // RED before the fix: refused at once, and the value was left in the settings file
+    CHECK(!fs::exists(vault::sidecarPath(path) + ".vtmp"));
+    AppConfig back;
+    CHECK(ConfigStore::load(path, back, err));
+    CHECK(back.testerToken == kNewToken);
+}
+
+// A HOLD THAT OUTLASTS THE RETRY ends in a reported failure after a bounded wait, with the old protected copy untouched.
+void testVaultHeldForGood() {
+    const fs::path d = freshDir("held-for-good");
+    const std::string path = (d / "config.json").string();
+    std::string err;
+    CHECK(ConfigStore::save(path, configWithSecrets(), err));
+    const std::string before = slurp(vault::sidecarPath(path));
+    json doc;
+    doc["testerToken"] = kNewToken;
+    const std::string asked = doc.dump();
+    const HANDLE h = holdOpen(vault::sidecarPath(path), kOldReader);
+    CHECK(h != INVALID_HANDLE_VALUE);
+    std::string why;
+    bool kept = false;
+    const auto t0 = std::chrono::steady_clock::now();
+    const std::string out = vault::splitForWrite(path, asked, why, kept);
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    CloseHandle(h);
+    CHECK(kept);
+    CHECK(why == kNotWritten);   // one fixed sentence: no value, no file content
+    CHECK(out == asked);         // nothing was taken out of the text, so nothing is lost
+    CHECK(ms >= 150);            // the tries were made (210 ms of pauses) ...
+    CHECK(ms < 3000);            // ... and they are bounded
+    CHECK(slurp(vault::sidecarPath(path)) == before);
+    CHECK(!fs::exists(vault::sidecarPath(path) + ".vtmp"));
+    AppConfig back;
+    CHECK(ConfigStore::load(path, back, err));
+    CHECK(back.testerToken == kTesterToken);
+}
+
+// A PROTECTED COPY THAT CANNOT BE READ IS NEVER WRITTEN OVER, even when the hold ends while a replace would still be retrying.
+void testUnreadableVaultIsNotWrittenOver() {
+    const fs::path d = freshDir("no-read");
+    const std::string path = (d / "config.json").string();
+    std::string err;
+    CHECK(ConfigStore::save(path, configWithSecrets(), err));
+    const std::string before = slurp(vault::sidecarPath(path));
+    json doc;
+    doc["testerToken"] = kNewToken;   // (the other stored items are not in this document: only the copy knows them)
+    {
+        const HANDLE h = holdOpen(vault::sidecarPath(path), kShareNothing);
+        CHECK(h != INVALID_HANDLE_VALUE);
+        std::thread letGo = letGoAfter(h, 100);
+        std::string why;
+        bool kept = false;
+        const std::string out = vault::splitForWrite(path, doc.dump(), why, kept);
+        letGo.join();
+        CHECK(kept);
+        CHECK(why == kNotWritten);
+        CHECK(has(out, kNewToken));
+        CHECK(slurp(vault::sidecarPath(path)) == before);
+    }
+    {   // the same on the reading side: a value found in the settings file as text is not migrated over a copy that cannot be read
+        const HANDLE h = holdOpen(vault::sidecarPath(path), kShareNothing);
+        CHECK(h != INVALID_HANDLE_VALUE);
+        std::thread letGo = letGoAfter(h, 100);
+        bool migrated = true;
+        std::string note;
+        (void)vault::mergeAfterRead(path, doc.dump(), migrated, note);
+        letGo.join();
+        CHECK(!migrated);
+        CHECK(!has(note, kNewToken));
+        CHECK(slurp(vault::sidecarPath(path)) == before);
+    }
+}
+
+// THE MIGRATION'S REWRITE OF THE SETTINGS FILE goes through the same replace: a brief hold does not leave the value there as text.
+void testMigrationWhileTheSettingsFileIsHeld() {
+    const fs::path d = freshDir("migrate-held");
+    const std::string path = (d / "config.json").string();
+    json old;
+    old["webPort"] = 4321;
+    old["testerToken"] = kTesterToken;
+    spit(path, old.dump(4) + "\n");
+    const HANDLE h = holdOpen(path, kOldReader);
+    CHECK(h != INVALID_HANDLE_VALUE);
+    std::thread letGo = letGoAfter(h, 100);
+    AppConfig c;
+    std::string err;
+    CHECK(ConfigStore::load(path, c, err));
+    letGo.join();
+    CHECK(c.testerToken == kTesterToken);
+    CHECK(!has(slurp(path), kTesterToken));
+}
+#endif
+
 }  // namespace
 
 int main() {
@@ -469,6 +677,14 @@ int main() {
     testResetAndImportForget();
     testConcurrentWrites();
     testPluginSecrets();
+    testInterruptedSaveKeepsTheOldVault();
+#ifdef _WIN32
+    testSaveWhileOurReaderHasTheVaultOpen();
+    testSaveWhileAnOldReaderHoldsTheVault();
+    testVaultHeldForGood();
+    testUnreadableVaultIsNotWrittenOver();
+    testMigrationWhileTheSettingsFileIsHeld();
+#endif
     fs::remove_all(g_base, ec);
     return testSummary("test_secret_vault");
 }
