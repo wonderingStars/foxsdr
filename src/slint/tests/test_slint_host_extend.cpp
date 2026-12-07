@@ -1582,6 +1582,24 @@ void consentEdges() {
     CHECK(!watchConsents(w, storeModel(t, off)).any());
 }
 
+// THE UPDATE COUNT FROM START (0.99.118, lane G): with the store page closed the label shows the count the engine published from the catalogue copy on disk
+// (fact.store.updatesAvailable); no such fact is today's label; the page open shows the live count of its own list, whatever the fact says.
+void updatesLabelFromStart() {
+    ReadOptions closed;
+    closed.read_store = false;
+    StubTable t = storeTable();
+    CHECK(readStore(t, closed).updates_label == "UPDATES (0)");                    // no fact: exactly what it showed before
+    t.facts["fact.store.updatesAvailable"] = "3";
+    t.facts["fact.store.updatesAsOf"] = "1762167600";
+    CHECK(readStore(t, closed).updates_label == "UPDATES (3)");                    // the published count, the store never opened
+    t.facts["fact.store.updatesAvailable"] = "not a number";
+    CHECK(readStore(t, closed).updates_label == "UPDATES (0)");
+    t.facts["fact.store.updatesAvailable"] = "3";
+    ReadOptions open;
+    open.now_unix = 1762167600 + 86400;
+    CHECK(readStore(t, open).updates_label == "UPDATES (1)");                      // the open page's own list (one update planned) wins over the fact
+}
+
 void notReadWhileClosed() {
     StubTable t = storeTable();
     ReadOptions o;
@@ -1852,6 +1870,7 @@ int main() {
     storeEffects();
     consentEdges();
     notReadWhileClosed();
+    updatesLabelFromStart();
     readsAreStable();
     return testSummary("test_slint_host_extend");
 }

@@ -738,6 +738,7 @@ void ExtendPublisher::publish(const FoxReceiverState& state) {
         last_.store.cleanup_lines = m.store.cleanup_lines;
         last_.store.cleanup_all = m.store.cleanup_all;
         last_.store.cleanup_report = m.store.cleanup_report;
+        last_.store.updates_label = m.store.updates_label;   // the count the engine published from the catalogue copy on disk (0.99.118, lane G)
         last_.store.cleanup_yes = m.store.cleanup_yes;
         last_.store.cleanup_open = m.store.cleanup_open;
         if (m.store.draft_changed) { opts_.store = m.store.draft; }
