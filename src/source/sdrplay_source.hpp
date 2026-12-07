@@ -860,6 +860,9 @@ public:
     // event is logged by the next read() (never on the service's thread, see
     // Link::pendingEventLogs); this is what a test can assert on.
     std::uint64_t overloadEvents() const;
+    // THE OVERLOAD LOG LINE IS THROTTLED, NOT THE COUNT (0.99.118, user report: a storm of overload events filled the diagnostics log). The first event after a
+    // start is said at once; after that at most one line per interval says how many more there were. The default is 5 s; a test sets its own.
+    void setOverloadLogIntervalForTest(std::chrono::milliseconds interval);
 
     // --- stream health ---------------------------------------------------
     //
@@ -1043,6 +1046,11 @@ private:
         // What the EVENT callback would have logged, left for read() to log
         // (0.99.32, the same rule): one bit per kind of line, see kEventLog*.
         std::atomic<unsigned int> pendingEventLogs{0};
+        // The overload log line's throttle (drainEventLogs): when a line was last written (steady-clock ns, 0 = none yet this start), how many events had been
+        // counted by then, and the shortest gap between two lines. All three are read and written on the one thread that drains the event logs.
+        std::atomic<std::int64_t> overloadLoggedNs{0};
+        std::atomic<std::uint64_t> overloadsLogged{0};
+        std::atomic<std::int64_t> overloadLogIntervalNs{5'000'000'000};
 
         // THE OVERLOAD ACKNOWLEDGEMENT, THE SAME RULE ONE LEVEL FURTHER
         // (the repair-round review, 2026-09-28): the event callback runs on

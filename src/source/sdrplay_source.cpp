@@ -1661,13 +1661,31 @@ void SdrPlaySource::maybeWriteHealth(Link& link) {
 
 void SdrPlaySource::drainEventLogs(Link& link) {
     const unsigned int bits = link.pendingEventLogs.exchange(0, std::memory_order_acq_rel);
+    // THE OVERLOAD LINES ARE THROTTLED, THE COUNT AND THE ACKNOWLEDGEMENT ARE NOT (0.99.118; a user report: the service re-reported an overload many times a second
+    // and the diagnostics log was nearly all of them). The first event after the radio is opened is said at once, with the corrected line when that came too; after that
+    // at most one line per interval says how many more there were. Events that arrive between two lines are counted in Link::overloads by the callback as always;
+    // this only decides what is WRITTEN, and it runs on the one thread that drains the event logs, so the three throttle fields need no lock.
+    {
+        const std::uint64_t counted = link.overloads.load(std::memory_order_relaxed);
+        const std::uint64_t said = link.overloadsLogged.load(std::memory_order_relaxed);
+        if (counted > said) {
+            const std::int64_t now = steadyNowNs();
+            const std::int64_t last = link.overloadLoggedNs.load(std::memory_order_relaxed);
+            const std::int64_t interval = link.overloadLogIntervalNs.load(std::memory_order_relaxed);
+            if (last == 0 || now - last >= interval) {
+                if (last == 0) {
+                    core::diagWarnf("source: SDRplay ADC OVERLOAD - reduce the gain or add attenuation");
+                    if ((bits & kEventLogOverloadCorrected) != 0) { core::diagWarnf("source: SDRplay ADC overload corrected"); }
+                } else {
+                    core::diagWarnf("source: SDRplay ADC OVERLOAD continues - %llu more overload event%s in the last %lld s (reduce the gain or add attenuation)",
+                                    static_cast<unsigned long long>(counted - said), counted - said == 1 ? "" : "s", static_cast<long long>((now - last + 500'000'000) / 1'000'000'000));
+                }
+                link.overloadLoggedNs.store(now, std::memory_order_relaxed);
+                link.overloadsLogged.store(counted, std::memory_order_relaxed);
+            }
+        }
+    }
     if (bits == 0) { return; }
-    if ((bits & kEventLogOverload) != 0) {
-        core::diagWarnf("source: SDRplay ADC OVERLOAD - reduce the gain or add attenuation");
-    }
-    if ((bits & kEventLogOverloadCorrected) != 0) {
-        core::diagWarnf("source: SDRplay ADC overload corrected");
-    }
     if ((bits & kEventLogRemoved) != 0) {
         core::diagWarnf("source: SDRplay device removed - stopping");
         rre::noteDeviceFault(link.owner, "sdrplay", "the service reported the device removed", "");
@@ -4273,6 +4291,10 @@ std::uint64_t SdrPlaySource::droppedSamples() const {
 
 std::uint64_t SdrPlaySource::overloadEvents() const {
     return link_->overloads.load(std::memory_order_relaxed);
+}
+
+void SdrPlaySource::setOverloadLogIntervalForTest(std::chrono::milliseconds interval) {
+    link_->overloadLogIntervalNs.store(std::chrono::duration_cast<std::chrono::nanoseconds>(interval).count(), std::memory_order_relaxed);
 }
 
 double SdrPlaySource::currentGainDb() const {
