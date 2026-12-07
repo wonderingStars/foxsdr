@@ -25,6 +25,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #ifdef _WIN32
 #include <windows.h>
+#include <intrin.h>
 
 extern "C" __declspec(dllexport) __declspec(noinline) void lateFixtureFault() {
     volatile int* p = nullptr;
@@ -38,6 +39,17 @@ extern "C" __declspec(dllexport) __declspec(noinline) unsigned long lateFixtureB
     void* event, unsigned long ms) {
     volatile unsigned long r = ::WaitForSingleObject(static_cast<HANDLE>(event), ms);
     return r;
+}
+
+// BUSY inside this DLL until *release is non-zero (tests/test_gfx_freeze_marker.cpp): unlike the wait above, the thread's instruction pointer stays in
+// this module - a driver spinning, the top frame of the field's driver freezes. No call leaves the loop (_mm_pause is an instruction).
+extern "C" __declspec(dllexport) __declspec(noinline) unsigned long lateFixtureSpin(const volatile long* release) {
+    unsigned long turns = 0;
+    while (*release == 0) {
+        _mm_pause();
+        ++turns;
+    }
+    return turns;
 }
 
 BOOL WINAPI DllMain(HINSTANCE, DWORD, LPVOID) { return TRUE; }

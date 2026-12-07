@@ -58,21 +58,25 @@ SoftwareGlReason softwareGlRelaunchReason();
 // it leaves this small file in FoxSDR's per-machine folder (the diagnostics base folder, %LOCALAPPDATA%\FoxSDR, not the roaming settings), and the
 // next start - of either program - draws without the graphics card and says so once.
 //
-// WHAT IT HOLDS: the driver module's FILE NAME, how many such crashes there have been, the module's PE time stamp and image size at the time (to see a
+// A FREEZE INSIDE THE DRIVER LEAVES IT TOO (0.99.119, fix lane H3): the classic window's watchdog writes the same file when the stalled window thread's top
+// frame is in such a driver, and takes it back if that was the session's first and the window comes back (HangWatchdog::setGraphicsFaultMarkerPath). The new
+// window has no freeze watchdog of its own, so it reads the marker and never writes one for a freeze.
+//
+// WHAT IT HOLDS: the driver module's FILE NAME, how many such crashes and freezes there have been, the module's PE time stamp and image size at the time (to see a
 // driver update), and whether the person has been told. No path, no machine name, no user name; it is never sent.
 //
 // HOW IT CLEARS (it must not trap a PC on slow graphics for ever): (1) a driver update - the module on disk (System32\<name>) no longer has the time
 // stamp and size the marker holds; (2) the person's own switch: FOXSDR_GL=hardware clears it at that start (and the graphics card is used; a crash
 // again writes it again); (3) deleting the file. FOXSDR_GL=software changes nothing about it.
 //
-// It is written from the crash handler: allocation-free there (crash_handler.cpp formats the same text by hand; parse/render here are the healthy-path twins,
+// A crash writes it from the crash handler: allocation-free there (crash_handler.cpp formats the same text by hand; parse/render here are the healthy-path twins,
 // and tests/test_crash_capture.cpp proves a handler-written file parses).
 inline constexpr const char* kGraphicsFaultMarkerName = "graphics-fault.txt";
 
 struct GraphicsFaultMarker {
     bool present = false;          // a readable marker with a driver module name
     std::string module;            // the driver's file name, e.g. "ig11icd64.dll"
-    unsigned long count = 0;       // crashes in a graphics driver recorded
+    unsigned long count = 0;       // crashes and freezes in a graphics driver recorded
     unsigned long stamp = 0;       // PE TimeDateStamp of the module when it faulted; 0 = not read
     unsigned long imageSize = 0;   // its SizeOfImage; 0 = not read
     bool noticeShown = false;      // the person has been told
