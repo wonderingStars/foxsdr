@@ -44,7 +44,7 @@ function(foxsdr_slint_ui_test name slint_file)
     set_property(TARGET ${name} PROPERTY SLINT_EMBED_RESOURCES embed-files)   # fonts and icons inside the test binary, as in the product
     # The TRANSMIT page's test finds its controls by their accessible labels through the element tree (as the window's scripted input does), which is empty unless the
     # compiler emitted the element debug info (src/slint/CMakeLists.txt says why the variable is handed over).
-    if(name STREQUAL "test_slint_transmit" OR name STREQUAL "test_slint_radio_pane" OR name STREQUAL "test_slint_radio_workspace" OR name STREQUAL "test_slint_radio_strip" OR name STREQUAL "test_slint_radio_bar" OR name STREQUAL "test_slint_map_page" OR name STREQUAL "test_slint_photo_card" OR name STREQUAL "test_slint_gps_chooser" OR name STREQUAL "test_slint_fitted_show" OR name STREQUAL "test_slint_vehicle" OR name STREQUAL "test_slint_decode_drawer")
+    if(name STREQUAL "test_slint_main_screen" OR name STREQUAL "test_slint_transmit" OR name STREQUAL "test_slint_radio_pane" OR name STREQUAL "test_slint_radio_workspace" OR name STREQUAL "test_slint_radio_strip" OR name STREQUAL "test_slint_radio_bar" OR name STREQUAL "test_slint_map_page" OR name STREQUAL "test_slint_photo_card" OR name STREQUAL "test_slint_gps_chooser" OR name STREQUAL "test_slint_fitted_show" OR name STREQUAL "test_slint_vehicle" OR name STREQUAL "test_slint_decode_drawer")
         set(SLINT_COMPILER_ENV_VARS SLINT_EMIT_DEBUG_INFO=1)
     endif()
     slint_target_sources(${name} "${slint_file}")
@@ -345,6 +345,33 @@ foreach(src ${_foxsdr_slint_test_sources})
         target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
         add_test(NAME test_slint_tour_main COMMAND ${name} --tour-anchors)
         set_tests_properties(test_slint_tour_main PROPERTIES LABELS "slint")
+        # LANE D1 (0.99.118 fixes): the status bar's two notes ("Sound muted by", "Retuned for") and the receiver strip with several radios, on the real window, in this same program
+        # (main.slint can be compiled once here). The strip run reads the German and French words, so the program bundles those two catalogues under its own name
+        # (tools/slint-po.py, as src/slint/CMakeLists.txt does for the product) and the element debug info is on (the checks find the blocks by their ids and the keys by their labels).
+        target_sources(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/main_notes_checks.cpp")
+        find_package(Python3 QUIET COMPONENTS Interpreter)
+        if(Python3_Interpreter_FOUND)
+            set(_d1_lang_dir "${CMAKE_CURRENT_BINARY_DIR}/d1-lang")
+            set(_d1_po_dir "${CMAKE_CURRENT_BINARY_DIR}/d1-translations")
+            set(_d1_po_stamp "${_d1_po_dir}/translations.stamp")
+            file(COPY "${FOXSDR_REPO_ROOT}/resources/lang/de.json" "${FOXSDR_REPO_ROOT}/resources/lang/fr.json" DESTINATION "${_d1_lang_dir}")
+            file(GLOB_RECURSE _d1_ui_files CONFIGURE_DEPENDS "${FOXSDR_SLINT_UI_DIR}/*.slint")
+            list(FILTER _d1_ui_files EXCLUDE REGEX "/ui/specimens/")
+            add_custom_command(
+                OUTPUT "${_d1_po_stamp}"
+                COMMAND "${Python3_EXECUTABLE}" "${FOXSDR_REPO_ROOT}/tools/slint-po.py" "${FOXSDR_SLINT_UI_DIR}" "${_d1_lang_dir}" "${_d1_po_dir}" --domain ${name} --stamp "${_d1_po_stamp}" --quiet
+                DEPENDS "${FOXSDR_REPO_ROOT}/tools/slint-po.py" "${_d1_lang_dir}/de.json" "${_d1_lang_dir}/fr.json" ${_d1_ui_files}
+                COMMENT "${name}: German and French words for the strip checks"
+                VERBATIM)
+            add_custom_target(${name}-translations DEPENDS "${_d1_po_stamp}")
+            add_dependencies(${name} ${name}-translations)
+            set_property(TARGET ${name} PROPERTY SLINT_BUNDLE_TRANSLATIONS "${_d1_po_dir}")
+            set_property(TARGET ${name} PROPERTY SLINT_NO_DEFAULT_TRANSLATION_CONTEXT ON)
+            add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/main.h" APPEND DEPENDS "${_d1_po_stamp}")
+        endif()
+        add_test(NAME test_slint_main_notes COMMAND ${name} --notes)
+        add_test(NAME test_slint_main_strip COMMAND ${name} --strip)
+        set_tests_properties(test_slint_main_notes test_slint_main_strip PROPERTIES LABELS "slint" TIMEOUT 600)
     elseif(family STREQUAL "cjk")
         # The CJK glyphs of the window (docs 6.62): the specimen's one line of text rendered per character, once per language (the registered faces accumulate in a process, so each
         # language is its own run). The unit chooses the system faces exactly as main.cpp does (cjk_fonts.cpp over the classic's scripts.cpp and the stb_truetype probe).
