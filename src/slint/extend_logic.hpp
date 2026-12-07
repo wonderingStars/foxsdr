@@ -455,6 +455,15 @@ StoreModel readStore(TableReader& table, const ReadOptions& options);
 ExtendModels readExtend(TableReader& table, const FoxReceiverState& state, const ReadOptions& options);
 StoreRailChip readStoreChip(TableReader& table);
 
+// THE NOTE IN THE STATUS BAR THAT SAYS PLUGIN UPDATES ARE WAITING (0.99.118, lane G): "N plugin update(s) available", and the date of the plugin list the count was made from, from the
+// two facts the engine publishes at start (fact.store.updatesAvailable, fact.store.updatesAsOf: counted from the catalogue copy already on disk, no request). Empty text = no note:
+// no fact, not a number, zero, or the store page has been opened in this run (its own live count takes over).
+struct UpdatesNote {
+    std::string text;   // "" = no note
+    std::string tip;    // the key's tip: where the count comes from, and what the key does
+};
+UpdatesNote readUpdatesNote(TableReader& table, bool storeOpened);
+
 // ---- the store's pure rules, mirrored from gui/plugin_store_view.cpp (the names carry over) ----
 enum class Category { Aircraft, Marine, SatellitesWeather, MetersPaging, VoiceData, MapsTools, Companions, Other };
 constexpr int kCategoryCount = 8;

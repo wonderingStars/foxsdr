@@ -703,6 +703,7 @@ void ExtendPublisher::publish(const FoxReceiverState& state) {
     const foxsdr::slintkit::KitPublisher::StoreView view = pages_.storeView();
     const bool up = view != foxsdr::slintkit::KitPublisher::StoreView::Closed;
     const bool shown = view == foxsdr::slintkit::KitPublisher::StoreView::Shown;
+    if (up) { storeEverUp_ = true; }
     if (up && !pageWasUp_) { openedPending_ = true; storeForce_ = true; }
     if (!up) { openedPending_ = false; }
     if (shown && !shownWas_) { storeForce_ = true; }
@@ -722,6 +723,7 @@ void ExtendPublisher::publish(const FoxReceiverState& state) {
 
     const ReadOptions options = buildOptions(state, readStore);
     ExtendModels m = readExtend(table_, state, options);
+    updatesNote_ = readUpdatesNote(table_, storeEverUp_);
     railSeq_ = m.store.read_seq;
     railTransfer_ = m.store.press_transfer_kind;
     railFailed_ = m.store.refresh_failed;

@@ -73,6 +73,8 @@ public:
     // A bounded run's evidence: the web and CAT status words, the catalogue line, the card count and the open page.
     std::string summaryLine() const;
     const ExtendModels& models() const { return last_; }
+    // The status bar's note that plugin updates are waiting (lane G): empty until the facts say so, and again once the store page has been up in this run.
+    const UpdatesNote& updatesNote() const { return updatesNote_; }
     // What a drive script reads back (main.cpp's "store.<what>" states, window gaps 3): the store page's picture strip and facts, a fitted module's body by catalogue key.
     // False: the name is not one of these.
     bool stateOf(const std::string& what, std::string& out) const;
@@ -139,6 +141,8 @@ private:
     StoreFirstOpenState firstOpen_;
     ConsentWatch consents_;
     bool haveModels_ = false;
+    UpdatesNote updatesNote_;
+    bool storeEverUp_ = false;                 // the store page has been open at some time in this run
     bool haveStore_ = false;                   // last_.store was read (the page has been up)
     bool forceRead_ = true;
     bool storeForce_ = true;
