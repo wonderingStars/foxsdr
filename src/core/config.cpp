@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/config.hpp"
 #include "core/health_events.hpp"
+#include "core/plugin_menus.hpp"
 #include "core/secret_vault.hpp"
 #include "core/wire_b_source_kinds.hpp"   // wire-b second pass (item 33)
 #include "dsp/tone_squelch.hpp"
@@ -1125,6 +1126,8 @@ bool ConfigStore::parse(const std::string& text, const std::string& label, AppCo
     getInt(j, "spectrumAverageMs", out.spectrumAverageMs);
     getString(j, "view3d", out.view3d);
     if (out.view3d.size() > 2048) { out.view3d.clear(); }   // the text of five or ten views is a few hundred bytes, the workspace and the user's layouts (slint layouts_prefs) a thousand more: more is not ours
+    getString(j, "pluginMenus", out.pluginMenus);
+    out.pluginMenus = pluginMenusSaved(out.pluginMenus);   // only the two words; anything else is never chosen (core/plugin_menus.hpp)
     getString(j, "screenLook", out.screenLook);
     if (out.screenLook.size() > 512) { out.screenLook.clear(); }   // the Slint window's eight choices are under 300 bytes (slint screenlook_logic): more is not ours
     out.spectrumAverageMs = static_cast<int>(
@@ -2156,6 +2159,7 @@ std::string ConfigStore::serialize(const AppConfig& cfg) {
     j["spectrumAverageMs"] = cfg.spectrumAverageMs;
     j["view3d"] = cfg.view3d;
     j["screenLook"] = cfg.screenLook;
+    j["pluginMenus"] = cfg.pluginMenus;
     j["mapTrailStyle"] = cfg.mapTrailStyle;
     j["aircraftIconPx"] = cfg.aircraftIconPx;
     j["mapTrailWidthPx"] = cfg.mapTrailWidthPx;

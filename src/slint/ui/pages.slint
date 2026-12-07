@@ -38,6 +38,7 @@ import { Slider } from "sliders.slint";
 import { TipTimer } from "tooltip.slint";
 import { StatusStripModel, PluginStatusStrip } from "plugin_strip.slint";   // lane E36: the status strip at the top of every plugin page
 import { MapJModel, MapJBar, MapJEvents, SkyModel, SkyPage, AntennaModel, AntennaPage } from "mapj.slint";   // screen lane J: the map's layers, replay and filter, the Sky and Antenna pages
+import { SimpleHead, SimplePluginHead, SimpleSectionTabs, MenuEvents } from "plugin_menus.slint";   // 0.99.119: Simple plugin menus, one page per plugin
 
 export { PresetKeyModel, SettingKind, SettingField, StaleGrant, StateChipModel, LineTone, LogLine, DetailLine, FittedRowModel, ReachRowModel,
          InstrumentState, MapTarget, LegendRow, RowKind, RowTone, TableRow }
@@ -385,6 +386,18 @@ export struct PageTab {
     // screen lane J: the Sky page (kind 12) and the Antenna page (kind 13)
     sky: SkyModel,
     antenna: AntennaModel,
+    // SIMPLE PLUGIN MENUS (0.99.119): the page is a plugin's ONE page - a head and section tabs over whichever of the bodies above `kind` names, plus 14 its
+    // settings (the form, its keys, Runs on, Mute) and 15 a sentence for a stopped plugin with nothing to show
+    simple: bool,
+    head: SimpleHead,
+    runs-on: [RunsOnKey],
+    runs-on-label: string,
+    runs-on-tip: string,
+    mute-shown: bool,
+    mutes: bool,
+    note-text: string,
+    remove-label: string,
+    remove-tip: string,
 }
 
 // The bar every plugin page starts with: the presets and the settings fold (the order of the ImGui window's four loops).
@@ -637,12 +650,37 @@ export component PageBody inherits Rectangle {
     property <length> map-div-x;
 
     VerticalLayout { spacing: 0px;
+        if root.page.simple : SimplePluginHead { head: root.page.head; page: root.index; }
         // THE STATUS STRIP (lane E36): first on every page that belongs to one plugin, above the presets; the words under it ("Nothing to show.") stay and stop being the only words
         if root.page.strip.shown : PluginStatusStrip { model: root.page.strip; key-clicked => { KitEvents.page-strip-key(root.index); } }
-        if root.page.kind >= 1 && root.page.kind <= 5 : PagePrelude { page: root.page; index: root.index;
+        if root.page.simple || (root.page.kind >= 1 && root.page.kind <= 5) : PagePrelude { page: root.page; index: root.index;
             preset-pressed(p, i) => { root.preset-pressed(p, i); } preset-forgot(p, i) => { root.preset-forgot(p, i); } save-clicked(p) => { root.save-clicked(p); }
             settings-toggled(p) => { root.settings-toggled(p); } setting-committed(p, id, t) => { root.setting-committed(p, id, t); }
             setting-toggled(p, id, v) => { root.setting-toggled(p, id, v); } browse-clicked(p, id) => { root.browse-clicked(p, id); } }
+        if root.page.simple : SimpleSectionTabs { head: root.page.head; page: root.index; }
+
+        // 15 a stopped plugin's data section with nothing to show
+        if root.page.kind == 15 : VerticalLayout { padding: 12px; alignment: start; vertical-stretch: 1;
+            Text { text: root.page.note-text; font-size: Theme.font-small; color: Theme.muted; wrap: word-wrap; }
+        }
+        // 14 a plugin's settings (Simple): the form, its own keys, which radio, the mute
+        // (the Flickable is placed by hand inside a Rectangle: a form that folds to two columns by its width may not also decide that width)
+        if root.page.kind == 14 : Rectangle { vertical-stretch: 1; Flickable { x: 0px; y: 0px; width: parent.width; height: parent.height; content-width: self.width; content-height: settings-column.preferred-height;
+            settings-column := VerticalLayout { alignment: start; padding-left: 12px; padding-right: 12px; padding-top: 4px; padding-bottom: 24px; spacing: 10px;
+                if root.page.fields.length > 0 : PluginSettingsForm { fields: root.page.fields; open: true; max-width: 648px;
+                    committed(id, text) => { root.setting-committed(root.index, id, text); }
+                    toggled(id, on) => { root.setting-toggled(root.index, id, on); }
+                    browse-clicked(id) => { root.browse-clicked(root.index, id); } }
+                if root.page.module.commands.length > 0 : PlateKeys { labels: root.page.module.commands; per-row: 2; pressed(i) => { root.module-command(root.index, i); } }
+                if root.page.runs-on.length > 0 : HorizontalLayout { spacing: 6px; alignment: start;
+                    Text { text: root.page.runs-on-label; font-size: Theme.font-small; color: Theme.muted; vertical-alignment: center; overflow: elide; }
+                    SegGroup { small: true;
+                        for k[ki] in root.page.runs-on : SegKey { small: true; label: k.label; on: k.on; accessible-label: k.accessible; tooltip: root.page.runs-on-tip; clicked => { MenuEvents.runs-on(root.index, ki + 1); } }
+                    }
+                }
+                if root.page.mute-shown : Checkbox { label: @tr("Mute audio while running"); checked: root.page.mutes; toggled(v) => { MenuEvents.mute(root.index, v); } }
+            }
+        } }
 
         // THE 3D VIEW (docs 6.65): the VIEW bar when the page offers one, and its body instead of the picture, panel or map below while it is on
         if root.page.globe.offered : GlobeViewBar { model: root.page.globe; index: root.index; }
@@ -672,12 +710,12 @@ export component PageBody inherits Rectangle {
                     }
                 }
             }
-            if root.page.filter-name != "" : HorizontalLayout { spacing: 8px; padding-left: 10px; padding-right: 10px; padding-top: 4px; padding-bottom: 4px;
+            if root.page.filter-name != "" && !root.page.simple : HorizontalLayout { spacing: 8px; padding-left: 10px; padding-right: 10px; padding-top: 4px; padding-bottom: 4px;
                 Text { text: @tr("Showing only {}", root.page.filter-name); font-size: Theme.font-small; color: Theme.fg-soft; vertical-alignment: center; overflow: elide; }
                 Key { label: @tr("Show all"); small: true; min-w: 0px; tooltip: @tr("Show every plugin's lines again"); clicked => { KitEvents.page-output-show-all(root.index); } }
                 Rectangle { horizontal-stretch: 1; }
             }
-            LogView { vertical-stretch: 1; lines: root.page.lines; follow: root.page.follow; count-text: root.page.count-text; empty-text: @tr("Listening...");
+            LogView { vertical-stretch: 1; lines: root.page.lines; follow: root.page.follow; count-text: root.page.count-text; empty-text: @tr("Listening..."); clear-shown: !root.page.simple;
                 clear-clicked => { root.log-clear(root.index); } copy-clicked => { root.log-copy(root.index); } follow-toggled(v) => { root.log-follow(root.index, v); } }
         }
         // 2 picture
@@ -795,6 +833,9 @@ export component PageBody inherits Rectangle {
             sentence: root.page.module.sentence; refused: root.page.module.refused; fault: root.page.module.fault; keep-shown: root.page.module.keep-shown; keep-running: root.page.module.keep-running;
             orphan: root.page.module.orphan; integrity: root.page.module.integrity; origin: root.page.module.origin; notice: root.page.module.notice; notice-err: root.page.module.notice-err; notices: root.page.module.notices;
             file-path: root.page.module.file-path; abi-text: root.page.module.abi-text; fitted-text: root.page.module.fitted-text; body: root.page.module.body;
+            headless: root.page.simple; remove-text: root.page.remove-label; remove-tooltip: root.page.remove-tip; reach-title: root.page.simple ? @tr("WHAT THIS PLUGIN REACHES") : @tr("WHAT THIS MODULE REACHES");
+            keep-tooltip: root.page.simple ? @tr("Ticked, this plugin runs all the time. Unticked, it runs only while something is using it - its window or map, the radar scope or a patch - and goes quiet 30 seconds after.") : @tr("Ticked, this module runs all the time, as every module used to. Unticked, it runs only while something is using it - its window or map, the radar scope or a patch - and goes quiet 30 seconds after.");
+            remove-clicked => { MenuEvents.remove(root.index); }
             body-picked(k, i) => { ModuleBodyEvents.picked(k, i); } body-details(k, on) => { ModuleBodyEvents.details(k, on); }
             back-clicked => { root.module-back(root.index); } run-clicked => { root.module-run(root.index); } open-clicked => { root.module-open(root.index); } tune-toggled(v) => { root.module-grant(root.index, 1, v); }
             settings-toggled(v) => { root.module-grant(root.index, 2, v); } transmit-toggled(v) => { root.module-grant(root.index, 3, v); } command-pressed(i) => { root.module-command(root.index, i); }
@@ -815,7 +856,7 @@ export component PageBody inherits Rectangle {
                 go-clicked => { root.details-go(root.index); } follow-clicked => { root.details-follow(root.index); } close-clicked => { root.details-close(root.index); } }
         }
         // LANE E35: what the page's own plugin has last said, under its page (kinds 2 to 5); "Open all" opens the Decoder output filtered to it. A component of its own: the status strip at the top of the page is another lane's.
-        if root.page.lines-strip-shown && root.page.kind >= 2 && root.page.kind <= 5 && !root.page.globe.active : PluginLinesStrip { lines: root.page.lines-strip; name: root.page.lines-strip-name;
+        if !root.page.simple && root.page.lines-strip-shown && root.page.kind >= 2 && root.page.kind <= 5 && !root.page.globe.active : PluginLinesStrip { lines: root.page.lines-strip; name: root.page.lines-strip-name;
             open-all => { KitEvents.page-strip-open(root.index); } }
     }
 }

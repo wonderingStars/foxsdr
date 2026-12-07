@@ -163,6 +163,7 @@ struct ConfigFieldInfo {
     X(spectrumAverageMs,       Interface, false) \
     X(view3d,                  Interface, false) \
     X(screenLook,              Interface, false) \
+    X(pluginMenus,             Interface, false) \
     X(mapTrailStyle,           Interface, false) \
     X(aircraftIconPx,          Interface, false) \
     X(mapTrailWidthPx,         Interface, false) \

@@ -56,6 +56,7 @@ export component LogView inherits Rectangle {
     // ---- the words it draws itself, so a host can hand in its translations ----
     in property <string> follow-text: @tr("Follow");
     in property <string> clear-text: @tr("Clear");
+    in property <bool> clear-shown: true;                // SIMPLE PLUGIN MENUS: one plugin's lines have no Clear (it would clear every plugin's)
     in property <string> copy-text: @tr("Copy");           // screen lane C, W16c: the decoder text to the clipboard
     // ---- how it behaves ----
     in property <bool> enabled: true;                    // the bar's two controls; the log itself always scrolls
@@ -198,14 +199,15 @@ export component LogView inherits Rectangle {
     clear-key := Key {
         x: follow-box.x + follow-box.width + 8px;
         y: 5px;
-        width: self.preferred-width;
+        width: root.clear-shown ? self.preferred-width : 0px;
+        visible: root.clear-shown;
         xs: true;
         label: root.clear-text;
         enabled: root.enabled;
         clicked => { root.clear-clicked(); }
     }
     copy-key := Key {
-        x: clear-key.x + clear-key.width + 6px;
+        x: clear-key.x + clear-key.width + (root.clear-shown ? 6px : 0px);
         y: 5px;
         width: self.preferred-width;
         xs: true;

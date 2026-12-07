@@ -65,6 +65,7 @@
 #include "core/airband_data.hpp"
 #include "core/app_commands.hpp"
 #include "core/config_halves.hpp"
+#include "core/plugin_menus.hpp"
 #include "core/diag_log.hpp"
 #include "core/first_sound_host.hpp"
 #include "core/i18n.hpp"
@@ -465,6 +466,13 @@ int main(int argc, char** argv) {
     }
     if (const char* sd = std::getenv("FOXSDR_SLINT_SAVE_DELAY_MS"); sd != nullptr && bounded.bounded()) { publisher.setSaveDelayForTest(std::atoi(sd)); }
     publisher.wire();
+    // THE PLUGIN MENUS' TWO MODES (core/plugin_menus.hpp): the saved choice, or what an empty one means (an existing profile has none: Expert); the switch saves the person's answer
+    publisher.setMenus(cascade::core::effectivePluginMenus(duties.interfaceHalf().pluginMenus) == cascade::core::PluginMenus::Simple);
+    publisher.setMenusSink([&duties](bool simple) {
+        cascade::core::AppConfig half = duties.interfaceHalf();
+        const std::string word = cascade::core::pluginMenusWord(simple ? cascade::core::PluginMenus::Simple : cascade::core::PluginMenus::Expert);
+        if (half.pluginMenus != word) { half.pluginMenus = word; (void)duties.saveInterfaceHalf(half); }
+    });
     // WHAT THE 3D VIEWS REMEMBER (docs 6.65): the view, camera and small choices of every globe view, in the framework's one interface-half text (view3d_prefs.hpp)
     publisher.setViewPrefsHooks([&duties] { return duties.interfaceHalf().view3d; },
                                 [&duties](const std::string& text) {
@@ -2882,7 +2890,15 @@ int main(int argc, char** argv) {
         for (int b = 0; b < 5; ++b) { add("BANK", bankNames[b], "show the bank", [=, &bankIndex] { bankIndex = b; ui->set_bank_index(b); }); }
         for (int m = 0; m < 8; ++m) { add("MODE", std::string("Mode ") + modeName(demodOfIndex(m)), "demodulation", [=] { setMode(demodOfIndex(m)); }); }
         for (const auto& bm : lists.bookmarks) { const auto id = bm.id; add("BOOKMARK", bm.name, fmtMHz(bm.hz), [=] { FoxCommand c = op(FOXAPI_OP_BOOKMARK_TUNE); c.ival[0] = static_cast<int64_t>(id); submit(c); }); }
-        for (const auto& pl : lists.pluginNames) { add("PLUGIN", pl, "fitted module", [=, &bankIndex, &publisher] { bankIndex = 1; ui->set_bank_index(1); publisher.pickModule(pl); }); }   // the DECODE bank beside it, and the module shown (lane E29)
+        // THE PLUGIN MENUS' SWITCH, found by its two labels (the switch itself is at the top of the DECODE panel)
+        for (const bool simple : {true, false}) {
+            add("SETTING", simple ? cascade::i18n::tr("Plugin menus: Simple") : cascade::i18n::tr("Plugin menus: Expert"), "Decode bank", [=, &bankIndex] {
+                bankIndex = 1;
+                ui->set_bank_index(1);
+                ui->global<MenuEvents>().invoke_mode_chosen(simple);
+            });
+        }
+        for (const auto& pl : lists.pluginNames) { add("PLUGIN", pl, publisher.simpleMenus() ? "plugin" : "fitted module", [=, &bankIndex, &publisher] { bankIndex = 1; ui->set_bank_index(1); publisher.pickModule(pl); }); }   // the DECODE bank beside it, and the module shown (lane E29)
         // PLUGINS' NOTICES (0.99.118): each one is found by the word "notice" and by its title, and opens its plugin's page, where the Notices heading is. Only
         // for typed text: the box's first list is not the place for them.
         if (!q.empty()) {
@@ -2923,12 +2939,18 @@ int main(int argc, char** argv) {
                 if (bank == 2 && row == 1) { systemBank.sectionOpened(4); }
             };
             std::set<std::pair<int, int>> listed;
-            for (const PalSection& s : kSections) {
+            for (PalSection s : kSections) {
+                if (publisher.simpleMenus() && s.bank == 1) {   // Simple's DECODE panel has "Your plugins", "All output" and Get plugins: the sections it does not draw are not offered
+                    if (s.row == 2 || s.row == 3 || s.row == 4) { continue; }
+                    if (s.row == 1) { s.name = FOX_TR_NOOP("Your plugins"); }
+                    if (s.row == 5) { s.name = FOX_TR_NOOP("All output"); }
+                }
                 if (s.bank == 4 && s.row == 8 && !systemBank.testerShown()) { continue; }
                 const std::string shown = cascade::i18n::tr(s.name);
                 if (!matches(shown) && !matches(s.name)) { continue; }
                 listed.insert({s.bank, s.row});
                 const int b = s.bank, r = s.row;
+                if (publisher.simpleMenus() && b == 1 && r == 5) { paletteActions.push_back({"SECTION", shown, std::string(kBankWords[b]) + " bank", [=] { openSection(b, r); ui->global<MenuEvents>().invoke_all_output(); }}); continue; }
                 paletteActions.push_back({"SECTION", shown, std::string(kBankWords[b]) + " bank", [=] { openSection(b, r); }});
             }
             if (!q.empty()) {
@@ -4580,12 +4602,14 @@ int main(int argc, char** argv) {
             else if (what == "pictures") { n = kit.images().size(); }
             else if (what == "lines") { n = kit.decoderLines().size(); }
             else if (what == "mapPages") { n = kit.mapPages().size(); }
+            else if (what == "menus") { out = publisher.simpleMenus() ? "simple" : "expert"; return std::string(); }   // the plugin menus' mode
+            else if (what == "list") { out = publisher.menusListLine(); return std::string(); }   // Simple's "Your plugins", row by row ("" in Expert)
             else if (what == "stripText") { out = publisher.stripTextsLine(); return std::string(); }
             else if (what == "strip") { out = publisher.stripsLine(); return std::string(); }   // lane E36: the status strips of the open plugin pages
             else if (what == "paths") { n = kit.paths().size(); }   // E39: the trails (paths) the plugins hold: a map shows a trail for each target that has one
             else if (what == "tuneops") { n = kit.tuneOps(); }   // lane E35: the kit's ops that start, stop or retune (showing a page must add none)
             else if (what == "tilesNote") { out = publisher.tilesNoteLine(); return std::string(); }   // user bug B: the note over a map page while its tiles are missing ("" none); the `kit.` names were a closed list, so the line below never answered
-            else { return "kit.plugins|tracks|panels|instruments|pictures|lines|mapPages|tuneops|tilesNote|strip|stripText, not " + name; }
+            else { return "kit.plugins|tracks|panels|instruments|pictures|lines|mapPages|tuneops|tilesNote|strip|stripText|menus|list, not " + name; }
             out = std::to_string(n);
             return std::string();
         }

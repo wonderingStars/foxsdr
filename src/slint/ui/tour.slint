@@ -22,7 +22,7 @@ global TourWords {
              : n == 2 ? @tr("Start and stop the receiver.")
              : n == 3 ? @tr("Click to tune, drag to move, scroll to zoom.")
              : n == 4 ? @tr("Mode decides how the signal becomes sound. Volume sets how loud.")
-             : n == 5 ? @tr("Your decoders are here. The plugin store has more.")
+             : n == 5 ? (Tour.simple-menus ? @tr("Your plugins are here. Get plugins adds more.") : @tr("Your decoders are here. The plugin store has more."))
              : n == 6 ? @tr("Wire radios and plugins together.")
              : n == 7 ? @tr("Add a second radio, up to eight.")
              : @tr("Press Ctrl+F1 for help on whatever you are looking at. Report a problem is at the bottom of the window.");

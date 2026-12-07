@@ -17,6 +17,7 @@
 
 #include "core/diag_log.hpp"
 #include "core/health_events.hpp"
+#include "core/plugin_menus.hpp"
 #include "core/radio_events.hpp"
 #include "core/radio_report.hpp"
 #include "core/radio_reporter.hpp"
@@ -114,6 +115,8 @@ cascade::core::TelemetryReport Engine::telemetrySnapshot() {
     {
         std::lock_guard<std::mutex> halfLock(interfaceHalfMutex_);
         r.updateChannel = interfaceCfg_.updateChannel;   // "stable" or "beta"; toJson sends anything else empty
+        // the mode IN USE, not the saved text: a profile that never chose is counted as what it is shown (core/plugin_menus.hpp)
+        r.pluginMenus = cascade::core::pluginMenusWord(cascade::core::effectivePluginMenus(interfaceCfg_.pluginMenus));
     }
     r.window = telemetryWindow_;
     r.synthetic = cascade::core::syntheticRun();

@@ -383,6 +383,8 @@ One report per launch, describing the session that just finished:
 | Most radios running at once | `3` | Since the multi-radio release. A bare whole number from 1 to 8: the highest number of receivers that were running at the same moment during the session (1 for everyone who uses one radio). Which radios, and what they were tuned to, are not sent. It tells how far the several-radio screen is used and how many radios a machine is asked to run. |
 | Demodulators used | `WFM: 3000s` | Which modes justify further work. |
 | Panels opened | `map, decoded` | Which features are used. |
+| Which window | `new` | Since 0.99.109. Which of the two program windows the session used: `new` or `legacy`, and nothing else. |
+| Plugin menus | `simple` | Since 0.99.119. Which of the two plugin menus the window was using: `simple` or `expert`, and nothing else. It is how we learn how many people use each. It says nothing about your plugins or about when you changed it. |
 | Installed plugins | `ADS-B 1.0.0` | Which decoders justify further work. A plugin you installed from a plugin site you added (since 0.99.74) is a fitted plugin like any other: its name and version appear here, and the address of the site does not. |
 
 That is the complete list. The payload is asserted field-by-field by an

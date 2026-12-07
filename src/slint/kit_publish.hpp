@@ -30,6 +30,7 @@
 #include "mapj_state.hpp"
 #include "notices_publish.hpp"
 #include "plugin_kit.hpp"
+#include "plugin_menus_logic.hpp"
 #include "land_logic.hpp"
 #include "signatures.hpp"
 #include "strip_logic.hpp"
@@ -45,6 +46,13 @@ public:
 
     // Wires every page and DECODE bank callback of the window to the kit (once, after the window is created).
     void wire();
+    // THE PLUGIN MENUS' TWO MODES (core/plugin_menus.hpp; kit_publish_menus.cpp). setMenus: the mode the window opens in (no tab is moved); the sink is told when the person
+    // changes it with the switch, so the host can save it. switchMenus: what the switch does - the open tabs become the other mode's; nothing is started, stopped or tuned.
+    void setMenus(bool simple);
+    void setMenusSink(std::function<void(bool)> f) { menusSink_ = std::move(f); }
+    void switchMenus(bool simple);
+    bool simpleMenus() const { return simpleMenus_; }
+    std::string menusListLine() const;   // "Land Text=Stopped/Start; ..." ("" in Expert), for the bounded run's `state kit.list`
     // Builds and publishes the models from the kit's state (after kit.tick()).
     void publish(const FoxReceiverState& state);
     // THE DISPLAY SETTINGS THE MAPS APPLY (SYSTEM > Display: Aircraft icons, Trail width, the trail style), already bounded (slintmap::mapLookOf) from the interface
@@ -193,6 +201,8 @@ private:
         std::string saveNote;
         std::vector<float> widths;
         int obsCourse = 90;
+        bool simple = false;                                            // a Simple-mode plugin page ("plugin:<file>"): kind and title are the shown section's
+        foxsdr::slintkit::Section section = foxsdr::slintkit::Section::About;
     };
     struct PictureBuffer {
         slint::SharedPixelBuffer<slint::Rgba8Pixel> buffer;
@@ -251,7 +261,19 @@ private:
     void fillStrip(const Page& p, PageTab& t, std::string& sig);
     void pressStripKey(const Page& p);
     void trackFed(const FoxReceiverState& state);
-    void fillOutput(PageTab& t, std::string& sig);
+    void fillOutput(PageTab& t, const std::string& filter, bool bars, std::string& sig);
+    // Simple mode (kit_publish_menus.cpp)
+    std::vector<PluginRow> rowsWithTitles() const;                     // the rows with every instrument's title filled in (the window ids carry it)
+    bool hasSettingsFor(const PluginRow& r) const;                     // whether its page has a Settings tab
+    void selectSection(Page& p, foxsdr::slintkit::Section s);
+    Page* pluginPage(const std::string& file);                         // the plugin's one page, opened if it is not
+    void openSimple(const std::string& file, foxsdr::slintkit::Section s);   // ...on this tab, in front
+    std::string aim(const std::string& id);                            // today's window id as the plugin page's, its tab chosen; anything else unchanged
+    std::string pageWord(const Page& p) const;                         // the read-back seams' name of a page
+    bool dockSimple(int index);                                        // docking a part torn off in Simple puts it back in its page
+    void fillSimple(const Page& p, PageTab& t, const FoxReceiverState& state, std::string& sig);
+    void publishSimpleList(const FoxReceiverState& state, bool outputOffered);
+    void wireMenus();
     bool linesStripOf(const Page& p, std::vector<DecoderLine>& out, std::string& name) const;   // lane E35: the page's own plugin's newest lines
     void fillLinesStrip(const Page& p, PageTab& t, std::string& sig);
     void fillPicture(const Page& p, PageTab& t, std::string& sig);
@@ -356,6 +378,11 @@ private:
     std::map<std::string, std::int64_t> fedSince_;      // lane E36: by module file, the tick (nowMs_) from which the window has seen it fed without a break; erased when it is not fed
     std::string envSpec_;
     bool envApplied_ = false;
+    bool simpleMenus_ = false;                                        // setMenus; false until the host says (Expert is what the publisher always did)
+    std::function<void(bool)> menusSink_;
+    std::string simpleSearch_;
+    std::map<std::string, foxsdr::slintkit::Section> lastSection_;     // by module file: the tab its page was last on, this session
+    std::vector<std::string> listFiles_;                              // the i-th row of "Your plugins"
 };
 
 }  // namespace foxsdr::slintkit

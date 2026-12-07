@@ -1,0 +1,175 @@
+// FoxSDR Slint front end - THE PLUGIN MENUS' TWO MODES (0.99.119; core/plugin_menus.hpp, plugin_menus_logic.hpp).
+//
+//   PluginMenusSwitch   the first line of the DECODE panel in both modes: "Plugin menus", Simple | Expert
+//   SimpleGetPlugins    Simple mode's one key to the store, with a chip only when there is something to say
+//   SimplePluginList    "Your plugins": one row each (name, state, Start or Stop), the notes that apply, and "All output"
+//   SimplePluginHead    the top of a plugin's one page: name, maker and version, Start / Stop, and the section tabs
+//
+// The host (kit_publish.cpp) fills them; every gesture goes to the MenuEvents global. Nothing here decides anything: which rows, which
+// word, which key and which tabs are plugin_menus_logic's.
+//
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import { Theme } from "theme.slint";
+import { Chip, LampDot, ChipTone, LampState } from "chips.slint";
+import { Caption, Key, SegGroup, SegKey } from "keys.slint";
+import { SearchBox } from "fitted.slint";
+import { ReceiverControlCard, StaleGrant } from "forms.slint";
+
+// One row of "Your plugins".
+export struct SimpleRow {
+    name: string,
+    group: string,
+    show-group: bool,
+    state: string,        // Running, Waiting, Stopped, Problem
+    lamp: LampState,
+    key: string,          // "Start", "Stop", "" none
+    key-tip: string,
+    open: bool,           // its page is the one in front
+}
+
+// The top of a plugin's page.
+export struct SimpleHead {
+    name: string,
+    maker: string,        // "maker - version", "" none
+    key: string,          // "Start", "Stop", "" none
+    key-tip: string,
+    sections: [string],   // the tabs, in order
+    current: int,         // which of them is shown
+    own-window: bool,     // the shown section can be torn off into its own window
+}
+
+export global MenuEvents {
+    callback mode-chosen(bool);          // true = Simple
+    callback get-plugins();
+    callback row-open(int);
+    callback row-key(int);
+    callback search(string);
+    callback all-output();
+    callback head-key(int);              // page index
+    callback section(int, int);          // page index, tab
+    callback own-window(int);            // page index
+    callback remove(int);                // page index: About's Remove (two presses)
+    callback mute(int, bool);            // page index: Settings' "Mute audio while running"
+    callback runs-on(int, int);          // page index, radio
+}
+
+export component PluginMenusSwitch inherits Rectangle {
+    in property <bool> simple;
+    private property <string> tip: @tr("Simple: one list of your plugins and one page for each. Expert: every row and window. Nothing is stopped when you change.");
+    height: line.preferred-height;
+    line := HorizontalLayout {
+        padding-left: 12px; padding-right: 12px; padding-top: 6px; padding-bottom: 4px; spacing: 8px;
+        Text { text: @tr("Plugin menus"); font-size: Theme.font-small; color: Theme.muted; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        SegGroup { small: true;
+            SegKey { small: true; label: @tr("Simple"); on: root.simple; accessible-label: @tr("Plugin menus: Simple"); tooltip: root.tip; clicked => { MenuEvents.mode-chosen(true); } }
+            SegKey { small: true; label: @tr("Expert"); on: !root.simple; accessible-label: @tr("Plugin menus: Expert"); tooltip: root.tip; clicked => { MenuEvents.mode-chosen(false); } }
+        }
+    }
+}
+
+export component SimpleGetPlugins inherits Rectangle {
+    in property <string> chip;            // "3 UPD", "BUSY", "" nothing
+    in property <ChipTone> tone: ChipTone.neutral;
+    height: line.preferred-height;
+    line := HorizontalLayout {
+        padding-left: 12px; padding-right: 12px; padding-top: 4px; padding-bottom: 4px; spacing: 8px;
+        Key { label: @tr("Get plugins"); small: true; wide: true; horizontal-stretch: 1; clicked => { MenuEvents.get-plugins(); } }
+        if root.chip != "" : VerticalLayout { alignment: center; Chip { label: root.chip; tone: root.tone; } }
+    }
+}
+
+component SimpleSentence inherits Rectangle {
+    in property <string> sentence;
+    in property <color> ink: Theme.muted;
+    height: words.preferred-height;
+    words := Text { x: 0px; y: 0px; width: parent.width; text: root.sentence; font-size: Theme.font-small; color: root.ink; wrap: word-wrap; }
+}
+
+component SimplePluginRow inherits Rectangle {
+    in property <SimpleRow> entry;
+    callback opened();
+    callback pressed();
+    height: 30px;
+    background: root.entry.open ? Theme.panel : transparent;
+    HorizontalLayout {
+        padding-left: 12px; padding-right: 12px; spacing: 8px;
+        face := Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            accessible-role: button;
+            accessible-label: root.entry.name;
+            accessible-description: root.entry.state;
+            accessible-action-default => { root.opened(); }
+            touch := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.opened(); } }
+            HorizontalLayout { spacing: 8px;
+                VerticalLayout { alignment: center; LampDot { state: root.entry.lamp; } }
+                Text { text: root.entry.name; font-size: 13px; color: Theme.fg; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; min-width: 0px; accessible-role: none; }
+                Text { text: root.entry.state; font-size: Theme.font-hint; color: Theme.dim; vertical-alignment: center; accessible-role: none; }
+            }
+        }
+        VerticalLayout { alignment: center; width: 52px;
+            if root.entry.key != "" : Key { label: root.entry.key; small: true; wide: true; tooltip: root.entry.key-tip; accessible-label: root.entry.key + " " + root.entry.name; clicked => { root.pressed(); } }
+        }
+    }
+}
+
+export component SimplePluginList inherits VerticalLayout {
+    in property <[SimpleRow]> rows;
+    in property <bool> search-shown;
+    in property <string> search;
+    in property <string> empty-text;      // "You have no plugins. ...", "" when there are some
+    in property <string> decode-note;     // "Nothing is decoding: the receiver is stopped." / "No plugin is running.", "" none
+    in property <string> cost-note;
+    in property <bool> output-shown;      // "All output" is offered (some plugin writes lines)
+    in property <string> lines-text;
+    in property <string> refusal;
+    in property <[StaleGrant]> stale;
+    callback grant-toggled(int, bool);
+    spacing: 0px;
+    alignment: start;
+
+    if root.empty-text != "" : VerticalLayout { padding: 12px; SimpleSentence { sentence: root.empty-text; } }
+    if root.empty-text == "" : VerticalLayout { padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 4px;
+        Caption { label: @tr("Your plugins"); color: Theme.accent-soft; }
+    }
+    if root.search-shown : VerticalLayout { padding-left: 12px; padding-right: 12px; padding-bottom: 6px;
+        SearchBox { text: root.search; placeholder: @tr("Search your plugins"); edited(t) => { MenuEvents.search(t); } }
+    }
+    for r[i] in root.rows : VerticalLayout { spacing: 0px;
+        if r.show-group : VerticalLayout { padding-left: 12px; padding-right: 12px; padding-top: 6px; padding-bottom: 2px; Caption { label: r.group; } }
+        SimplePluginRow { entry: r; opened => { MenuEvents.row-open(i); } pressed => { MenuEvents.row-key(i); } }
+    }
+    if root.empty-text == "" : VerticalLayout { padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 8px; spacing: 8px;
+        if root.decode-note != "" : SimpleSentence { sentence: root.decode-note; }
+        if root.cost-note != "" : SimpleSentence { sentence: root.cost-note; ink: Theme.chip-warn-fg; }
+        ReceiverControlCard { refusal: root.refusal; stale: root.stale; grant-toggled(i, v) => { root.grant-toggled(i, v); } }
+        if root.output-shown : Key { label: @tr("All output"); small: true; wide: true; clicked => { MenuEvents.all-output(); } }
+        if root.output-shown && root.lines-text != "" : Text { text: root.lines-text; font-size: Theme.font-hint; color: Theme.dim; }
+    }
+}
+
+// The top of the page: the name, its maker, Start / Stop. The status line and the presets follow it, then the section tabs.
+export component SimplePluginHead inherits Rectangle {
+    in property <SimpleHead> head;
+    in property <int> page;
+    height: line.preferred-height;
+    line := HorizontalLayout {
+        padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 4px; spacing: 10px;
+        Text { text: root.head.name; font-size: 16px; font-weight: Theme.weight-semibold; color: Theme.fg; vertical-alignment: center; overflow: elide; min-width: 0px; }
+        Text { text: root.head.maker; font-size: Theme.font-hint; color: Theme.dim; vertical-alignment: center; overflow: elide; min-width: 0px; horizontal-stretch: 1; }
+        if root.head.own-window : Key { label: @tr("Own window"); small: true; tooltip: @tr("Open this part in a window of its own."); clicked => { MenuEvents.own-window(root.page); } }
+        if root.head.key != "" : Key { label: root.head.key; small: true; tooltip: root.head.key-tip; accessible-label: root.head.key + " " + root.head.name; clicked => { MenuEvents.head-key(root.page); } }
+    }
+}
+
+export component SimpleSectionTabs inherits Rectangle {
+    in property <SimpleHead> head;
+    in property <int> page;
+    height: line.preferred-height;
+    line := HorizontalLayout {
+        padding-left: 12px; padding-right: 12px; padding-top: 4px; padding-bottom: 6px; alignment: start;
+        SegGroup { small: true;
+            for s[i] in root.head.sections : SegKey { small: true; label: s; on: i == root.head.current; accessible-label: root.head.name + ": " + s; clicked => { MenuEvents.section(root.page, i); } }
+        }
+    }
+}

@@ -238,6 +238,11 @@ foreach(src ${_foxsdr_slint_test_sources})
             # (host_logic.cpp, already in the list). patch_logic.hpp is quoted for its types only; no engine, no Slint.
             list(APPEND _extra "${CMAKE_CURRENT_SOURCE_DIR}/../patch_faces.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../map_compositor.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../kit_logic.cpp")
         endif()
+        if(unit STREQUAL "plugin_menus")
+            # THE PLUGIN MENUS' TWO MODES (0.99.119): ../plugin_menus_logic.cpp (found above) over the kit's rows and the "land on" rule.
+            list(APPEND _extra "${CMAKE_CURRENT_SOURCE_DIR}/../kit_logic.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../land_logic.cpp"
+                "${FOXSDR_REPO_ROOT}/src/core/plugin_run.cpp" "${FOXSDR_REPO_ROOT}/src/core/user_presets.cpp")
+        endif()
         if(unit STREQUAL "kit" OR unit STREQUAL "patchfaces" OR unit STREQUAL "strip")   # (strip: lane E36's unit also compiles kit_logic.cpp, which now holds E18's anyPluginCanRun)
             # kit_logic.cpp names which plugins have something to start (the running-plugins strip, lane E18) by the engine's own rule: core/plugin_run.cpp, over the run id of core/user_presets.cpp.
             list(APPEND _extra "${FOXSDR_REPO_ROOT}/src/core/plugin_run.cpp" "${FOXSDR_REPO_ROOT}/src/core/user_presets.cpp")

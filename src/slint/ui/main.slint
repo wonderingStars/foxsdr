@@ -24,6 +24,8 @@ import { Tab, TornWindow, Splitter } from "tabs.slint";
 import { KitEvents, DecodeRow, PluginEntry, RunsOnKey, DecoderBar, PageTab, MapModel, FittedModel, ModuleModel, DetailsModel, PageBody, DecodeBank, MapExtras,
          PresetKeyModel, SettingKind, SettingField, StaleGrant, StateChipModel, LineTone, LogLine, DetailLine, FittedRowModel, ReachRowModel,
          InstrumentState, MapTarget, LegendRow, RowKind, RowTone, TableRow } from "pages.slint";
+import { SimpleRow, SimpleHead, MenuEvents, PluginMenusSwitch, SimpleGetPlugins, SimplePluginList } from "plugin_menus.slint";   // 0.99.119: the plugin menus' two modes
+export { SimpleRow, SimpleHead, MenuEvents }   // the host: kit_publish.cpp
 import { MenuItemKind, MenuEntry, Menu } from "menus.slint";
 import { SignalEvents, SelectItem, GainStage, OptionRow, SourceModel, RadioExtrasModel, AudioFiltersModel, SinksModel, TransmitModel, RecorderModel,
          RadioSetupModel, UnboundRow, SetupKey, ImportDialogModel, SourceBody, FrequencyCorrectionBody, RadioExtras, AudioFiltersBody, SinksBody,
@@ -327,6 +329,17 @@ export component MainWindow inherits Window {
     // THE EXTEND BANK (phase 3, docs 6.42): the two bodies under the rows of bank 3; the store is a kit page (pages.slint kind 9)
     in property <WebModel> web-model;
     in property <CatModel> cat-model;
+    // THE PLUGIN MENUS' TWO MODES (0.99.119, core/plugin_menus.hpp). The switch line is drawn only when the host says so, so a window built without the host (a component
+    // test) is the Expert panel as it was.
+    in property <bool> menus-switch-shown;
+    in property <bool> menus-simple;
+    in property <string> menus-get-chip;
+    in property <ChipTone> menus-get-tone: ChipTone.neutral;
+    in property <[SimpleRow]> simple-rows: [];
+    in property <bool> simple-search-shown;
+    in property <string> simple-search;
+    in property <string> simple-empty-text;
+    in property <bool> simple-output-shown;
     in property <[DecodeRow]> decode-rows: [];
     in property <[PluginEntry]> plugin-entries: [];
     in property <string> decode-note;
@@ -740,10 +753,10 @@ export component MainWindow inherits Window {
                     Rectangle { height: 40px;
                         Rectangle { y: parent.height - Theme.hairline; height: Theme.hairline; width: parent.width; background: Theme.line; }
                         HorizontalLayout { padding-left: 12px; padding-right: 12px; alignment: space-between;
-                            Caption { label: root.bank-titles[root.bank-index]; color: Theme.fg; }
+                            Caption { label: root.bank-index == 1 && root.menus-simple ? @tr("Plugins") : root.bank-titles[root.bank-index]; color: Theme.fg; }
                             HorizontalLayout { spacing: 6px;
                                 if WorkspaceModel.radio-count > 1 : VerticalLayout { alignment: center; RadioTag { } }   // stage S4: the radio the panel and the banks show
-                                if root.bank-chip != "" : VerticalLayout { alignment: center; Chip { label: root.bank-chip; tone: root.bank-chip-tone; } }   // no "--" chip on a bank with no state (WG3-chips)
+                                if root.bank-chip != "" && !(root.bank-index == 1 && root.menus-simple) : VerticalLayout { alignment: center; Chip { label: root.bank-chip; tone: root.bank-chip-tone; } }   // no "--" chip on a bank with no state (WG3-chips)
                             }
                         }
                     }
@@ -758,10 +771,15 @@ export component MainWindow inherits Window {
                                     primary-label: root.update-primary; primary-tooltip: root.update-primary; secondary-label: @tr("Not now"); progress: root.update-progress; note: root.update-note; error: root.update-error;
                                     primary-clicked => { root.update-primary-clicked(); } secondary-clicked => { root.update-dismissed(); } }
                             }
-                            // the DECODE bank is the plugin kit's (pages.slint): its rows, drawers and keys come from the host's kit models
+                            if root.bank-index == 1 && root.menus-switch-shown : PluginMenusSwitch { simple: root.menus-simple; }
+                            if root.bank-index == 1 && root.menus-simple : SimpleGetPlugins { chip: root.menus-get-chip; tone: root.menus-get-tone; }
+                            // the DECODE bank is the plugin kit's (pages.slint): its rows, drawers and keys come from the host's kit models (in Simple it holds the warning cards only)
                             if root.bank-index == 1 : DecodeBank { rows: root.decode-rows; entries: root.plugin-entries; decode-note: root.decode-note; output-key-label: root.output-key-label;
                                 lines-text: root.lines-text; tail-note: root.tail-note; cost-note: root.cost-note; stop-all-label: root.stop-all-label; empty-entries-text: root.empty-entries-text;
                                 refusal: root.refusal; stale: root.stale; details: root.details; url: root.catalogue-url; }
+                            if root.bank-index == 1 && root.menus-simple : SimplePluginList { rows: root.simple-rows; search-shown: root.simple-search-shown; search: root.simple-search; empty-text: root.simple-empty-text;
+                                decode-note: root.decode-note; cost-note: root.cost-note; output-shown: root.simple-output-shown; lines-text: root.lines-text; refusal: root.refusal; stale: root.stale;
+                                grant-toggled(i, v) => { KitEvents.decode-grant-toggled(i, v); } }
                             if root.bank-index != 1 : VerticalLayout { spacing: 0px;
                                 for s[i] in root.sections : Section { tour-stop: root.bank-index == 0 && i == 1 ? 1 : 0; hidden: s.name == ""; name: s.name; chip: s.chip; tone: s.tone; open: s.open; first: i == 0; show-dot: s.show-dot; dot: s.dot; tooltip: root.bank-index == 2 && i == 0 ? @tr("Opens the bench oscilloscope: the demodulated audio on a\nten-by-eight graticule, its spectrum, and the channel I/Q as\ntwo traces and as a vector display. The time base, the\nattenuator and the input selector are on the page itself.") : ""; clicked => { root.section-clicked(i); }
                                     // the Radio section's open body (the sheet's); the other bodies are the banks of phase 3
@@ -900,7 +918,7 @@ export component MainWindow inherits Window {
                                 Tab { label: @tr("SCOPE");    on: root.view-index == 2; tooltip: @tr("The scope: an instrument fills the centre."); clicked => { root.view-selected(2); } }
                                 for p[i] in root.pages : Tab { label: p.title; on: root.view-index == 3 + i; torn-off: p.torn; closable: true; tooltip: p.chip;
                                     clicked => { KitEvents.page-tab-selected(i); } close-clicked => { KitEvents.page-tab-closed(i); } drag-out(dx, dy) => { KitEvents.page-tab-torn(i, dx, dy); } }
-                                Tab { label: @tr("+ Window"); tooltip: @tr("Open a decoder window as a tab"); clicked => { root.add-window-clicked(); } }
+                                if !root.menus-simple : Tab { label: @tr("+ Window"); tooltip: @tr("Open a decoder window as a tab"); clicked => { root.add-window-clicked(); } }
                             }
                                 g1b := HorizontalLayout { x: tbr.gx(1); y: tbr.gy(1); width: self.preferred-width; height: Theme.tab-h; spacing: 6px;
                                 VerticalLayout { alignment: center; Caption { label: @tr("Trace"); font-size: Theme.font-tiny; visible: self.width + 0.5px >= self.preferred-width; }   /* squeezed below its words it is left out, not drawn as a sliver (docs 6.62) */ }

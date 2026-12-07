@@ -191,6 +191,8 @@ void testPayloadContainsOnlyTheAgreedFields() {
     r.session.panels = {"map", "decoded"};
     r.session.plugins = {"ADS-B 1.0.0", "Aircraft Info 1.0.0"};
     r.session.sdrModel = sanitiseDevice("driver=uhd, product=B200, serial=EDR04ZDB2");
+    r.window = "new";            // a conditional field is still a field the inventory must name
+    r.pluginMenus = "simple";
 
     const nlohmann::json j = nlohmann::json::parse(r.toJson());
 
@@ -200,7 +202,7 @@ void testPayloadContainsOnlyTheAgreedFields() {
     const std::set<std::string> allowed = {
         "id", "v", "os", "arch", "launches", "crashes", "exits_died", "exits_killed", "exits_ended",
         "exits_unknown", "stalls", "health", "ch", "uch", "first", "fv", "sessionSec", "sdr", "radios_max",
-        "modes", "panels", "plugins"};
+        "modes", "panels", "plugins", "window", "plugin_menus"};
     std::set<std::string> actual;
     for (auto it = j.begin(); it != j.end(); ++it) { actual.insert(it.key()); }
     CHECK(actual == allowed);
@@ -287,6 +289,8 @@ const std::map<std::string, std::string>& usageFieldLabels() {
         {"radios_max", "Most radios running at once"},
         {"modes", "Demodulators used"},
         {"panels", "Panels opened"},
+        {"window", "Which window"},
+        {"plugin_menus", "Plugin menus"},
         {"plugins", "Installed plugins"},
     };
     return kLabels;
@@ -322,6 +326,10 @@ void testPrivacyDocumentsEveryUsagePayloadField() {
     TelemetryReport r;
     r.installId = newInstallId();
     r.appVersion = "0.48.0";
+    // The conditional fields are SET here, so that a row missing from PRIVACY.md is seen: `window` went undocumented from
+    // 0.99.109 because this report never carried it.
+    r.window = "new";
+    r.pluginMenus = "simple";
     const nlohmann::json j = nlohmann::json::parse(r.toJson());
 
     std::set<std::string> payloadKeys;

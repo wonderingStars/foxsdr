@@ -295,6 +295,8 @@ std::string TelemetryReport::toJson() const {
     j["uch"] = (updateChannel == "stable" || updateChannel == "beta") ? updateChannel : std::string();
     // The window the session used: `new` or `legacy` and nothing else; left out when the application cannot say.
     if (window == "new" || window == "legacy") { j["window"] = window; }
+    // Which plugin menus the new window is using: one of two words, and only for that window (the old one has no such choice).
+    if (window == "new" && (pluginMenus == "simple" || pluginMenus == "expert")) { j["plugin_menus"] = pluginMenus; }
     if (synthetic) { j["synthetic"] = 1; }
     j["first"] = firstRun;
     j["fv"] = firstVersion;

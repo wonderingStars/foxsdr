@@ -23,6 +23,7 @@
 #include "core/damaged_file.hpp"
 #include "core/diag_log.hpp"
 #include "core/health_events.hpp"
+#include "core/plugin_menus.hpp"
 #include "core/receiver_tables.hpp"
 #include "core/sys_first_run.hpp"
 #include "core/thread_beats.hpp"
@@ -237,7 +238,12 @@ EngineService::Restored EngineService::restore() {
         if (loaded) { out.restoredFrom = noteRecovery(report); }
         if (loaded) {
             // THE START-UP STATE, then the receiver's half from it (the window's applyConfig, in its order).
-            const cascade::core::AppConfig startup = cascade::core::startupState(cfg);
+            cascade::core::AppConfig startup = cascade::core::startupState(cfg);
+            // A NEW PROFILE'S PLUGIN MENUS (core/plugin_menus.hpp) are written down now: at the next start there is a settings file, and an unwritten choice would read as
+            // an existing profile's. (The same question as out.newProfile below, asked before anything can write.)
+            if (report.firstRun && !engine_.consentSecondCopy() && cascade::core::sys::firstRunNeeded(std::filesystem::path(settingsDirOf(options_.configPath)))) {
+                startup.pluginMenus = cascade::core::pluginMenusWord(cascade::core::kPluginMenusForNewProfile);
+            }
             engine_.setWebCertFolder(settingsDirOf(options_.configPath));   // engine lane E1: the web page's own HTTPS certificate is kept beside the settings
             engine_.applyConfig(startup);
             diagnosticsEnabled_ = cfg.diagnosticsEnabled && !engine_.consentSecondCopy();
