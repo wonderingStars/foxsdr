@@ -900,11 +900,11 @@ void Engine::closeAudioMinute(std::size_t ringFramesNow) {
         const int shown = static_cast<int>(std::min<std::uint64_t>(starvedCount, 1000000u));
         cascade::core::diagLogf("audio: buffer raised to %d ms after %d starved callbacks in a minute%s",
                                 toMs, shown, who);
-        if (cascade::sink::audioLeadRaiseWorthAReport(toMs, ringLossNow)) {
-            cascade::core::health::noteRecovered(cascade::core::health::Recovered::AudioLead);
-        } else {
-            cascade::core::health::noteRecoveredCountOnly(cascade::core::health::Recovered::AudioLead);
-        }
+        // ONE raise site for the word (tests/test_health_paths pins where each recovered event may be raised): the condition only chooses whether the
+        // event also files its issue report or is counted for the usage token alone.
+        const auto word = cascade::core::health::Recovered::AudioLead;
+        if (cascade::sink::audioLeadRaiseWorthAReport(toMs, ringLossNow)) { cascade::core::health::noteRecovered(word); }
+        else { cascade::core::health::noteRecoveredCountOnly(word); }
         return shown;
     };
     const int leadMs = cascade::sink::audioLeadMs(out.leadFrames());
