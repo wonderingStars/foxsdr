@@ -12668,7 +12668,7 @@ const AppWindow::PatchListCache& AppWindow::patchLists() {
         if (!read(FOXAPI_LIST_PATCH_RADIOS, i, it)) { break; }
         PatchListCache::Radio r;
         r.device = it.name;
-        r.note = it.detail;
+        r.note = cascade::core::plainerr::plainPatchNote(it.detail);
         r.rateHz = it.value[0];
         r.centreHz = it.value[1];
         r.pending = it.value[2] != 0.0;
