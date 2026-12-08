@@ -1043,8 +1043,9 @@ export component DisplayBody inherits VerticalLayout {
 
     // <content>
     // THE METERS' LOOK (lane FS2): until here only a meter's right-click offered it. The same four styles and the same saved choice, a row a meter.
+    Line { RowLabel { text: @tr("Meter style"); horizontal-stretch: 1; } }
     Line {
-        RowLabel { text: @tr("Meter style") + " · " + @tr("SAMPLE RATE"); horizontal-stretch: 1; }
+        RowLabel { text: @tr("Sample rate"); horizontal-stretch: 1; }
         DropKey {
             width: 150px;
             value: Pick.label(MeterPanel.styles, MeterPanel.rate-style);
@@ -1055,7 +1056,7 @@ export component DisplayBody inherits VerticalLayout {
         }
     }
     Line {
-        RowLabel { text: @tr("Meter style") + " · " + @tr("VOLUME"); horizontal-stretch: 1; }
+        RowLabel { text: @tr("Volume"); horizontal-stretch: 1; }
         DropKey {
             width: 150px;
             value: Pick.label(MeterPanel.styles, MeterPanel.volume-style);
