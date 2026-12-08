@@ -1098,6 +1098,52 @@ int main(int argc, char** argv) {
         next.shutdown();
     }
 
+    // --- A SEND ALREADY ON ITS WAY WHEN THE QUIT COMES (lane RR1): that send listed the queue before the quit queued anything, so the quit's own rows need a second one,
+    // inside the same bound. Without it the first session `at-quit` was never sent, and the next start drops it. Break-it: remove flushAtQuit's first wait.
+    {
+        const std::string usage = "{\"v\":\"0.99.119\",\"os\":\"Windows 10.0.22631\",\"arch\":\"x64\",\"launches\":1,\"sessionSec\":20}";
+        for (const bool answers : {true, false}) {
+            Rig r(answers ? "quit-busy" : "quit-busy-down");
+            Reporter::Options o = r.options();
+            o.identity.launches = 1;
+            r.start(o);
+            if (!answers) { r.server->fallback = PostResult{true, 0, 0, ""}; }   // no answer came
+            auto inFirst = std::make_shared<std::atomic<bool>>(false);
+            auto release = std::make_shared<std::atomic<bool>>(false);
+            r.server->onPost = [inFirst, release]() {
+                if (inFirst->exchange(true)) { return; }
+                for (int i = 0; i < 3000 && !release->load(); ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+            };
+            r.rep.fileFailure(failure("rtlsdr", "index=0", "in use", "busy"), {});
+            written();
+            const auto asked = std::chrono::steady_clock::now();
+            while (!inFirst->load() && std::chrono::steady_clock::now() - asked < std::chrono::seconds(30)) {
+                r.rep.poll();   // (a failure is sent at once; poll() gives way when the lock is taken, so it is asked again)
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            CHECK(inFirst->load());                          // the first send is inside its post, its list made
+            r.advance(20);
+            r.rep.firstSession(usage, "at-quit");
+            std::thread releaser([release]() {
+                std::this_thread::sleep_for(std::chrono::milliseconds(300));   // the quit is under way by now; it ends the same either way if it is not
+                release->store(true);
+            });
+            r.rep.flushAtQuit(20000);                        // (a long bound: the question is whether a second send is made, not how fast the PC is)
+            releaser.join();
+            std::vector<std::string> sent;
+            for (std::size_t i = 0; i < r.server->count(); ++i) {
+                const json m = r.server->at(i);
+                sent.push_back(m["kind"] == "first_session" ? m["body"]["trigger"].get<std::string>() : m["kind"].get<std::string>());
+            }
+            if (answers) {
+                CHECK(sent == (std::vector<std::string>{"radio_fail", "at-quit"}));
+            } else {
+                CHECK(sent == (std::vector<std::string>{"radio_fail"}));   // a service that does not answer is not asked again at the same quit
+            }
+            r.rep.shutdown();
+        }
+    }
+
     // --- quit is never delayed by a stuck send ------------------------------------------------------------------------------------------------------
     {
         Rig r("stuck");
