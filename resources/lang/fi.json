@@ -5592,6 +5592,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "Pysäytit tämän laajennuksen. Se pysyy asennettuna eikä tee mitään, ennen kuin käynnistät sen uudelleen.",
   "Your plugins": "Omat laajennukset",
   "Your plugins are here. Get plugins adds more.": "Laajennuksesi ovat täällä. Hae laajennuksia lisää niitä.",
-  "installed %s": "asennettu %s"
+  "installed %s": "asennettu %s",
+  "Nothing opens until you press its key.": "Mitään ei avata ennen kuin painat sen painiketta.",
+  "{} asks to open a web page": "{} pyytää avaamaan verkkosivun",
+  "{} asks to open its folder for libraries": "{} pyytää avaamaan kirjastokansionsa",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{} pyysi verkko-osoitetta, jota FoxSDR ei hyväksy. Mitään ei avattu.",
+  "FoxSDR could not open what {} asked for.": "FoxSDR ei voinut avata sitä, mitä {} pyysi.",
+  "Open this address": "Avaa tämä osoite",
+  "Open this folder": "Avaa tämä kansio",
+  "Dismiss": "Hylkää",
+  "Dismiss this request": "Hylkää tämä pyyntö",
+  "{} more are listed under SYSTEM, Needed libraries.": "Vielä {} on luettelossa kohdassa Järjestelmä, Tarvittavat kirjastot."
  }
 }

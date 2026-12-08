@@ -5592,6 +5592,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "Ta vtičnik ste ustavili. Ostane nameščen in ne dela ničesar, dokler ga znova ne zaženete.",
   "Your plugins": "Vaši vtičniki",
   "Your plugins are here. Get plugins adds more.": "Tukaj so vaši vtičniki. Gumb Dobi vtičnike doda nove.",
-  "installed %s": "nameščeno %s"
+  "installed %s": "nameščeno %s",
+  "Nothing opens until you press its key.": "Nič se ne odpre, dokler ne pritisnete ustrezne tipke.",
+  "{} asks to open a web page": "{} prosi za odprtje spletne strani",
+  "{} asks to open its folder for libraries": "{} prosi za odprtje svoje mape za knjižnice",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{} je zahteval spletni naslov, ki ga FoxSDR ne sprejme. Nič ni bilo odprto.",
+  "FoxSDR could not open what {} asked for.": "FoxSDR ni mogel odpreti tega, za kar je prosil {}.",
+  "Open this address": "Odpri ta naslov",
+  "Open this folder": "Odpri to mapo",
+  "Dismiss": "Opusti",
+  "Dismiss this request": "Opusti to zahtevo",
+  "{} more are listed under SYSTEM, Needed libraries.": "Še {} jih je v Sistem, Potrebne knjižnice."
  }
 }

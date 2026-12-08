@@ -5592,6 +5592,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "Je hebt deze plug-in gestopt. Hij blijft geïnstalleerd en doet niets tot je hem weer start.",
   "Your plugins": "Je plug-ins",
   "Your plugins are here. Get plugins adds more.": "Hier staan je plug-ins. Met Plug-ins ophalen voeg je er meer toe.",
-  "installed %s": "geïnstalleerd op %s"
+  "installed %s": "geïnstalleerd op %s",
+  "Nothing opens until you press its key.": "Er wordt niets geopend totdat u op de bijbehorende knop drukt.",
+  "{} asks to open a web page": "{} vraagt een webpagina te openen",
+  "{} asks to open its folder for libraries": "{} vraagt zijn map voor bibliotheken te openen",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{} vroeg om een webadres dat FoxSDR niet aanneemt. Er is niets geopend.",
+  "FoxSDR could not open what {} asked for.": "FoxSDR kon niet openen waar {} om vroeg.",
+  "Open this address": "Dit adres openen",
+  "Open this folder": "Deze map openen",
+  "Dismiss": "Negeren",
+  "Dismiss this request": "Dit verzoek negeren",
+  "{} more are listed under SYSTEM, Needed libraries.": "Nog {} staan onder Systeem, Benodigde bibliotheken."
  }
 }

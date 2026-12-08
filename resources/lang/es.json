@@ -5592,6 +5592,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "Usted detuvo este plugin. Sigue instalado y no hace nada hasta que lo vuelva a iniciar.",
   "Your plugins": "Sus plugins",
   "Your plugins are here. Get plugins adds more.": "Sus plugins están aquí. Obtener plugins añade más.",
-  "installed %s": "instalado %s"
+  "installed %s": "instalado %s",
+  "Nothing opens until you press its key.": "No se abre nada hasta que pulses su botón.",
+  "{} asks to open a web page": "{} pide abrir una página web",
+  "{} asks to open its folder for libraries": "{} pide abrir su carpeta de bibliotecas",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{} pidió una dirección web que FoxSDR no acepta. No se abrió nada.",
+  "FoxSDR could not open what {} asked for.": "FoxSDR no pudo abrir lo que pidió {}.",
+  "Open this address": "Abrir esta dirección",
+  "Open this folder": "Abrir esta carpeta",
+  "Dismiss": "Descartar",
+  "Dismiss this request": "Descartar esta petición",
+  "{} more are listed under SYSTEM, Needed libraries.": "Hay {} más en Sistema, Bibliotecas necesarias."
  }
 }

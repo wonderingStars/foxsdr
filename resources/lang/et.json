@@ -5592,6 +5592,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "Te peatasite selle lisandmooduli. See jääb installituks ega tee midagi, kuni te selle uuesti käivitate.",
   "Your plugins": "Teie lisandmoodulid",
   "Your plugins are here. Get plugins adds more.": "Teie lisandmoodulid on siin. Hangi mooduleid lisab neid juurde.",
-  "installed %s": "installitud %s"
+  "installed %s": "installitud %s",
+  "Nothing opens until you press its key.": "Midagi ei avata enne, kui vajutad selle nuppu.",
+  "{} asks to open a web page": "{} palub avada veebilehe",
+  "{} asks to open its folder for libraries": "{} palub avada oma teekide kausta",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{} küsis veebiaadressi, mida FoxSDR ei aktsepteeri. Midagi ei avatud.",
+  "FoxSDR could not open what {} asked for.": "FoxSDR ei saanud avada seda, mida {} palus.",
+  "Open this address": "Ava see aadress",
+  "Open this folder": "Ava see kaust",
+  "Dismiss": "Loobu",
+  "Dismiss this request": "Loobu sellest taotlusest",
+  "{} more are listed under SYSTEM, Needed libraries.": "Veel {} on loetletud jaotises Süsteem, Vajalikud teegid."
  }
 }

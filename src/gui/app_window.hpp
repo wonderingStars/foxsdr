@@ -1252,6 +1252,11 @@ private:
     // It is not the hand-off, and it changes nothing. mayShowRefusalPopup() (gui/refusal_gate.hpp) is the one gate for whether it may show.
     void submitSourceChoice(const std::string& id, const std::string& rowLabel);
     void drawRefusalPopup();
+    // A PLUGIN'S REQUEST to open a page or its folder (app_window_open_ask.cpp): drawn beside the pointer; nothing opens without its key.
+    void drawOpenAsk();
+    void onOpenAskAnswer(const FoxCommandResult& r);
+    std::map<std::uint64_t, std::string> openAskSent_;                 // confirm ticket -> plugin name
+    std::vector<std::pair<std::string, std::string>> openAskFailed_;   // plugin name, why the system would not open it
     cascade::core::refusal::RefusalPopup& refusalPopup();
     std::unique_ptr<cascade::core::refusal::RefusalPopup> refusalPopup_;
     cascade::core::refusal::Popup refusalPopupText_;

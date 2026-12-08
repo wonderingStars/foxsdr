@@ -1,0 +1,55 @@
+// FoxSDR Slint front end - THE CONFIRMATION FOR A PLUGIN'S REQUEST to open a web page or its folder (0.99.119).
+//
+// A plugin's key ("Open the download page") only ASKS; nothing opens until the user presses the key here. The card is the window's own, over whatever page is
+// shown (the plugin's, another one, a page in its own window), in both plugin-menu layouts. It is not modal: the rest of the window stays in use.
+// The words come from the host (lanem_publish.cpp), which also answers the keys.
+//
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import { Theme } from "theme.slint";
+import { Key } from "keys.slint";
+
+export struct OpenAskItem {
+    id: string,
+    sentence: string,      // who asks for what
+    target: string,        // the full address or folder path; "" for a refused address
+    open-label: string,    // "" draws no open key
+}
+
+export global OpenAsk {
+    in property <[OpenAskItem]> items;
+    in property <string> header;
+    in property <string> more;             // "" when every request is on the card
+    in property <string> dismiss-label;
+    in property <string> dismiss-name;     // what the dismiss key is called to a screen reader
+    callback open(string);
+    callback dismiss(string);
+}
+
+export component OpenAskCard inherits Rectangle {
+    background: Theme.panel;
+    border-width: Theme.hairline;
+    border-color: Theme.accent;
+    border-radius: Theme.radius;
+    height: column.preferred-height;
+
+    TouchArea { }   // a press on the card does not reach what is under it
+
+    // every wrapping line says its own height: without it a path of two lines was counted as one, and the foot keys hung below the card
+    column := VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        Text { text: OpenAsk.header; wrap: word-wrap; height: self.preferred-height; font-family: Theme.font-ui; font-size: Theme.font-small; color: Theme.dim; accessible-role: text; }
+        for item[i] in OpenAsk.items : VerticalLayout {
+            spacing: 4px;
+            Text { text: item.sentence; wrap: word-wrap; height: self.preferred-height; font-family: Theme.font-ui; font-size: Theme.font-body; font-weight: Theme.weight-semibold; color: Theme.fg; accessible-role: text; }
+            if item.target != "" : Text { text: item.target; wrap: char-wrap; height: self.preferred-height; font-family: Theme.font-mono; font-size: Theme.font-small; color: Theme.fg; accessible-role: text; }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                if item.open-label != "" : Key { label: item.open-label; clicked => { OpenAsk.open(item.id); } }
+                Key { label: OpenAsk.dismiss-label; accessible-label: OpenAsk.dismiss-name; clicked => { OpenAsk.dismiss(item.id); } }
+            }
+        }
+        if OpenAsk.more != "" : Text { text: OpenAsk.more; wrap: word-wrap; height: self.preferred-height; font-family: Theme.font-ui; font-size: Theme.font-small; color: Theme.dim; accessible-role: text; }
+    }
+}

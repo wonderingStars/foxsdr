@@ -5592,6 +5592,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "Σταματήσατε αυτό το πρόσθετο. Παραμένει εγκατεστημένο και δεν κάνει τίποτα μέχρι να το ξεκινήσετε ξανά.",
   "Your plugins": "Τα πρόσθετά σας",
   "Your plugins are here. Get plugins adds more.": "Τα πρόσθετά σας είναι εδώ. Η «Λήψη πρόσθετων» προσθέτει περισσότερα.",
-  "installed %s": "εγκατεστημένο %s"
+  "installed %s": "εγκατεστημένο %s",
+  "Nothing opens until you press its key.": "Τίποτα δεν ανοίγει μέχρι να πατήσετε το πλήκτρο του.",
+  "{} asks to open a web page": "Το {} ζητά να ανοίξει μια ιστοσελίδα",
+  "{} asks to open its folder for libraries": "Το {} ζητά να ανοίξει τον φάκελό του για βιβλιοθήκες",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "Το {} ζήτησε μια διεύθυνση web που το FoxSDR δεν δέχεται. Δεν άνοιξε τίποτα.",
+  "FoxSDR could not open what {} asked for.": "Το FoxSDR δεν μπόρεσε να ανοίξει αυτό που ζήτησε το {}.",
+  "Open this address": "Άνοιγμα αυτής της διεύθυνσης",
+  "Open this folder": "Άνοιγμα αυτού του φακέλου",
+  "Dismiss": "Απόρριψη",
+  "Dismiss this request": "Απόρριψη αυτού του αιτήματος",
+  "{} more are listed under SYSTEM, Needed libraries.": "Άλλα {} εμφανίζονται στο Σύστημα, Απαιτούμενες βιβλιοθήκες."
  }
 }

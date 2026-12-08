@@ -1,0 +1,22 @@
+#! frames=900 size=1600x1200 bank=1 plugins=openask-probe@1.0.0 pluginsdir=fixture config=open-ask-expert.json platform=windows
+# open-ask-expert (0.99.119): the same in Expert mode: the plugin's panel window, its keys, the confirmation in front of the user; Dismiss opens nothing, Open opens
+# the folder named.
+120 state kit.plugins == 1
+state kit.menus == "expert"
++1 click "Open Ask Panel"
++30 state front == "Open Ask Panel"
++1 press "Open that folder"
++45 expect "Open this folder" enabled equals "true"
+state openask.rows contains "folder|Open Ask Fixture|"
+state openask.rows contains "Open_Ask_Fixture"
+state openask.opened == ""
++1 shot "open-ask-expert.png"
++1 click "Open this folder"
++30 state openask.opened contains "folder "
+state openask.opened contains "Open_Ask_Fixture"
+state openask.count == 0
++1 press "Open the download page"
++45 click "Dismiss this request"
++30 state openask.count == 0
+state openask.opened contains "folder "
+state openask.opened != "url https://example.org/mbelib-neo/releases"

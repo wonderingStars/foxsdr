@@ -1,0 +1,13 @@
+#! frames=600 size=1600x1200 bank=1 plugins=openask-probe@1.0.0 pluginsdir=fixture config=plugin-menus-simple.json platform=windows
+# open-ask-row-click (0.99.119): a pressable panel row is a KEY to the accessibility tree too, so the drive's `click` (the control's default action, what a screen
+# reader invokes) presses it; a row that is only text takes no action.
+120 state kit.plugins == 1
++1 click "Open Ask Fixture"
++30 state front == "Open Ask Fixture[Table]"
+state openask.count == 0
++1 click "Open the download page"
++45 state openask.rows == "url|Open Ask Fixture|https://example.org/mbelib-neo/releases"
++1 click "Open that folder"
++45 state openask.count == 2
+state openask.opened == ""
++1 shot "open-ask-row-click.png"

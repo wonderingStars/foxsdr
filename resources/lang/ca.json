@@ -5592,6 +5592,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "Heu aturat aquest connector. Continua instal·lat i no fa res fins que el torneu a iniciar.",
   "Your plugins": "Els vostres connectors",
   "Your plugins are here. Get plugins adds more.": "Els vostres connectors són aquí. Obtén connectors n'afegeix més.",
-  "installed %s": "instal·lat %s"
+  "installed %s": "instal·lat %s",
+  "Nothing opens until you press its key.": "No s'obre res fins que no premeu el seu botó.",
+  "{} asks to open a web page": "{} demana obrir una pàgina web",
+  "{} asks to open its folder for libraries": "{} demana obrir la seva carpeta de biblioteques",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{} ha demanat una adreça web que FoxSDR no accepta. No s'ha obert res.",
+  "FoxSDR could not open what {} asked for.": "FoxSDR no ha pogut obrir el que ha demanat {}.",
+  "Open this address": "Obre aquesta adreça",
+  "Open this folder": "Obre aquesta carpeta",
+  "Dismiss": "Descarta",
+  "Dismiss this request": "Descarta aquesta petició",
+  "{} more are listed under SYSTEM, Needed libraries.": "N'hi ha {} més a Sistema, Biblioteques necessàries."
  }
 }

@@ -3841,6 +3841,8 @@ void AppWindow::drawUi() {
     drawMutePopup();
     // A refused radio choice that a patch part explains (0.99.113), beside it for the same reason.
     drawRefusalPopup();
+    // What a plugin asked to open, waiting for the user's key; the same reason.
+    drawOpenAsk();
     // The "Import a frequency list" window (0.99.80), beside it for the same reason.
     drawImportDialog();
     // The deck's bias tee question, at the top level for the same reason.
@@ -18129,6 +18131,7 @@ void AppWindow::actOnUiAnswers(bool stateRead) {
         if (uiAnswerTap_ != nullptr) { (*uiAnswerTap_)(r); }
         // THE ANSWER TO A RADIO CHOICE THIS WINDOW SENT (0.99.113): refused because a patch part names the radio -> the popup. Only a ticket submitSourceChoice noted can open it.
         if (r.op == FOXAPI_OP_SELECT_SOURCE) { refusalPopup().onAnswer(r); }
+        if (r.op == FOXAPP_OP_PLUGIN_OPEN_CONFIRM) { onOpenAskAnswer(r); }
         const bool keyOp = r.op == FOXAPI_OP_TX_LATCH || r.op == FOXAPI_OP_TX_REMOTE_ARM;
         if (keyOp && r.status != FOXAPI_OK && r.status != FOXAPI_NO_CHANGE) {
             transmitKeyNote_ = r.message;

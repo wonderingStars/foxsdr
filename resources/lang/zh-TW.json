@@ -5592,6 +5592,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "您已停止此外掛程式。它仍保持安裝，在您再次啟動之前不會做任何事。",
   "Your plugins": "您的外掛程式",
   "Your plugins are here. Get plugins adds more.": "您的外掛程式在這裡。「取得外掛」可新增更多。",
-  "installed %s": "安裝於 %s"
+  "installed %s": "安裝於 %s",
+  "Nothing opens until you press its key.": "按下對應按鈕之前，不會開啟任何內容。",
+  "{} asks to open a web page": "{} 請求開啟一個網頁",
+  "{} asks to open its folder for libraries": "{} 請求開啟它的函式庫資料夾",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{} 請求了 FoxSDR 不接受的網址。未開啟任何內容。",
+  "FoxSDR could not open what {} asked for.": "FoxSDR 無法開啟 {} 請求的內容。",
+  "Open this address": "開啟此網址",
+  "Open this folder": "開啟此資料夾",
+  "Dismiss": "忽略",
+  "Dismiss this request": "忽略此請求",
+  "{} more are listed under SYSTEM, Needed libraries.": "另有 {} 項列在「系統」的「所需的函式庫」中。"
  }
 }

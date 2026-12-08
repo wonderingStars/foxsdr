@@ -1266,11 +1266,16 @@ std::int32_t PluginApiCore::openRequest(const PluginApiClient& c, bool folder, c
     std::string held;
     if (!folder) {
         std::int32_t why = CASCADE_API_BAD_ARGUMENT;
-        if (!acceptableOpenUrl(url, why)) { return why; }
+        if (!acceptableOpenUrl(url, why)) {
+            std::lock_guard<std::mutex> lk(openMutex_);
+            if (openRefused_.insert(c.index).second) { openSeq_.fetch_add(1, std::memory_order_release); }
+            return why;
+        }
         held = url;
     }
     std::lock_guard<std::mutex> lk(openMutex_);
     openRequests_[{c.index, folder ? 1 : 0}] = held;
+    if (!folder) { openRefused_.erase(c.index); }
     openSeq_.fetch_add(1, std::memory_order_release);
     return CASCADE_API_OK;
 }
@@ -1306,6 +1311,35 @@ bool PluginApiCore::takeOpenRequest(const std::string& key, bool folder, OpenReq
         out.folder = folder;
         out.url = it->second;
         openRequests_.erase(it);
+        openSeq_.fetch_add(1, std::memory_order_release);
+        return true;
+    }
+    return false;
+}
+
+std::vector<PluginApiCore::OpenRequest> PluginApiCore::openRefusals() const {
+    std::vector<OpenRequest> out;
+    std::lock_guard<std::mutex> lk(mutex_);
+    std::lock_guard<std::mutex> lk2(openMutex_);
+    for (const std::size_t i : openRefused_) {
+        if (i >= clients_.size()) { continue; }
+        const PluginApiClient& cl = *clients_[i];
+        if (!cl.live.load(std::memory_order_acquire) || (cl.grants.load(std::memory_order_acquire) & CASCADE_STATE_STOPPED) != 0u) { continue; }
+        OpenRequest r;
+        r.key = cl.key;
+        r.name = cl.name;
+        out.push_back(std::move(r));
+    }
+    return out;
+}
+
+bool PluginApiCore::takeOpenRefusal(const std::string& key) {
+    std::lock_guard<std::mutex> lk(mutex_);
+    std::lock_guard<std::mutex> lk2(openMutex_);
+    for (std::size_t i = 0; i < clients_.size(); ++i) {
+        const PluginApiClient& cl = *clients_[i];
+        if (cl.key != key || !cl.live.load(std::memory_order_acquire)) { continue; }
+        if (openRefused_.erase(i) == 0u) { return false; }
         openSeq_.fetch_add(1, std::memory_order_release);
         return true;
     }

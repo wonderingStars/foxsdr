@@ -5592,6 +5592,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "Bạn đã dừng plugin này. Nó vẫn được cài và không làm gì cho đến khi bạn khởi động lại.",
   "Your plugins": "Plugin của bạn",
   "Your plugins are here. Get plugins adds more.": "Plugin của bạn ở đây. Nút Tải plugin để thêm nữa.",
-  "installed %s": "đã cài %s"
+  "installed %s": "đã cài %s",
+  "Nothing opens until you press its key.": "Không có gì được mở cho đến khi bạn nhấn nút tương ứng.",
+  "{} asks to open a web page": "{} yêu cầu mở một trang web",
+  "{} asks to open its folder for libraries": "{} yêu cầu mở thư mục thư viện của nó",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{} đã yêu cầu một địa chỉ web mà FoxSDR không chấp nhận. Không có gì được mở.",
+  "FoxSDR could not open what {} asked for.": "FoxSDR không mở được thứ {} yêu cầu.",
+  "Open this address": "Mở địa chỉ này",
+  "Open this folder": "Mở thư mục này",
+  "Dismiss": "Bỏ qua",
+  "Dismiss this request": "Bỏ qua yêu cầu này",
+  "{} more are listed under SYSTEM, Needed libraries.": "Còn {} mục nữa trong Hệ thống, Thư viện cần thiết."
  }
 }

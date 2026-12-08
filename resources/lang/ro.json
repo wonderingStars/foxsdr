@@ -5592,6 +5592,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "Ați oprit acest plugin. Rămâne instalat și nu face nimic până îl porniți din nou.",
   "Your plugins": "Pluginurile dvs.",
   "Your plugins are here. Get plugins adds more.": "Pluginurile dvs. sunt aici. Obține pluginuri adaugă altele.",
-  "installed %s": "instalat la %s"
+  "installed %s": "instalat la %s",
+  "Nothing opens until you press its key.": "Nu se deschide nimic până nu apăsați butonul corespunzător.",
+  "{} asks to open a web page": "{} cere să deschidă o pagină web",
+  "{} asks to open its folder for libraries": "{} cere să deschidă folderul său de biblioteci",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{} a cerut o adresă web pe care FoxSDR nu o acceptă. Nu s-a deschis nimic.",
+  "FoxSDR could not open what {} asked for.": "FoxSDR nu a putut deschide ce a cerut {}.",
+  "Open this address": "Deschide această adresă",
+  "Open this folder": "Deschide acest folder",
+  "Dismiss": "Respinge",
+  "Dismiss this request": "Respinge această cerere",
+  "{} more are listed under SYSTEM, Needed libraries.": "Încă {} sunt în Sistem, Biblioteci necesare."
  }
 }
