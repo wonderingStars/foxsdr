@@ -84,6 +84,9 @@ void WindowWatch::start(const Start& s) {
     dog_.setSentinelHeartbeat(false);
     if (s.displayStallSink) { dog_.setDisplayStallSink(s.displayStallSink); }
     dog_.setGraphicsFaultMarkerPath(s.graphicsMarkerPath);
+#if defined(_WIN32)
+    cascade::core::setWindowSystem("win32");   // the report's `window-system:` line, as the classic window writes it (the local file only; elsewhere the system is not known here)
+#endif
     dog_.start(s.diagnosticsOn ? reportDir_ : std::string(), s.thresholdMs);
     dog_.beginStartup(s.startupThresholdMs, s.startupFrames);
     // A WAIT FOR A PERSON on this thread (a file dialog, a link handed to the system: user_wait.hpp) is excused for as long as the person takes.

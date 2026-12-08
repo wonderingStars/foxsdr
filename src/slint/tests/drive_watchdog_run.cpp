@@ -204,6 +204,7 @@ int main() {
             CHECK(hasLine(t, "pass-phase: none"));
             CHECK(hasLine(t, "threshold-ms: 5000"));
             CHECK(hasLine(t, "frame-scope: other"));
+            CHECK(hasLine(t, "window-system: win32"));
             CHECK(t.find("\n--- outcome ---") != std::string::npos);   // the stall ended, and the report says so
             cascade::core::ParsedReport parsed;
             CHECK(cascade::core::parseReportText(t, parsed));
