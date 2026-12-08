@@ -1,9 +1,12 @@
 // lanex_publish.cpp - see lanex_publish.hpp.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "lanex_publish.hpp"
+
+#include "find_table.hpp"
 #include "safe_text.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -75,6 +78,7 @@ struct LaneXPublisher::Impl {
     std::string topic;          // the id of the open topic, "" = the list
     int ctxBank = -1, ctxRow = -1;
     int shown = 0;              // how many topics the list or the results hold
+    int featuresShown = 0;      // how many places the results name beside them (find_table.hpp)
     // speed test
     std::unique_ptr<BenchJob> job;
     bool ranOnce = false;
@@ -98,6 +102,24 @@ struct LaneXPublisher::Impl {
     std::vector<Row> helpRows() {
         std::vector<Row> rows;
         const auto& all = helpTopics();
+        featuresShown = 0;
+        if (topic.rfind("feature:", 0) == 0) {   // where one thing is
+            const int at = foxsdr::slintfind::featureIndex(topic.substr(8));
+            if (at >= 0) {
+                const foxsdr::slintfind::Feature& f = foxsdr::slintfind::features()[static_cast<std::size_t>(at)];
+                rows.push_back(slk::rHeading(foxsdr::slintfind::nameOf(f)));
+                if (f.where != foxsdr::slintfind::Where::How || f.bank >= 0) {   // a key press with no section of its own is said by its sentence alone
+                    std::string where;
+                    cascade::core::formatUtf8(where, cascade::i18n::tr("Where it is: %s"), foxsdr::slintfind::whereOf(f).c_str());
+                    rows.push_back(slk::rNote(where));
+                }
+                if (*f.how != '\0') { rows.push_back(slk::rNote(tr(f.how))); }
+                if (f.where != foxsdr::slintfind::Where::How) { rows.push_back(slk::rNote(tr("Press Ctrl+K and type its name to go straight there."))); }
+                rows.push_back(slk::rKey("help-back", tr("All topics")));   // not-translated: the host's action id
+                shown = 1;
+                return rows;
+            }
+        }
         const int open = topic.empty() ? -1 : topicIndex(topic);
         if (open >= 0) {
             const HelpTopic& t = all[static_cast<std::size_t>(open)];
@@ -109,10 +131,13 @@ struct LaneXPublisher::Impl {
         }
         rows.push_back(slk::rField("help-search", tr("Search help"), query));
         std::vector<int> found;
+        std::vector<foxsdr::slintfind::Hit> places;
         if (!query.empty()) {
             found = searchTopics(query);
+            places = foxsdr::slintfind::searchFeatures(query);
+            if (places.size() > 40) { places.resize(40); }
             rows.push_back(slk::rHeading(tr("Results")));
-            if (found.empty()) { rows.push_back(slk::rNote(tr("No topic matches what you typed."))); }
+            if (found.empty() && places.empty()) { rows.push_back(slk::rNote(tr("No topic matches what you typed."))); }
         } else {
             const int here = topicForSection(ctxBank, ctxRow);
             if (here >= 0) {
@@ -127,6 +152,14 @@ struct LaneXPublisher::Impl {
             rows.push_back(slk::rKey("help-topic:" + std::string(t.id), titleOf(t)));
         }
         shown = static_cast<int>(found.size());
+        if (!places.empty()) {
+            rows.push_back(slk::rHeading(tr("Where things are")));
+            for (const foxsdr::slintfind::Hit& h : places) {
+                const foxsdr::slintfind::Feature& f = foxsdr::slintfind::features()[static_cast<std::size_t>(h.feature)];
+                rows.push_back(slk::rKey("help-feature:" + std::string(f.id), foxsdr::slintfind::nameOf(f)));
+            }
+        }
+        featuresShown = static_cast<int>(places.size());
         return rows;
     }
 
@@ -249,6 +282,11 @@ struct LaneXPublisher::Impl {
             if (topicIndex(t) >= 0) { topic = t; publishHelp(); }
             return;
         }
+        if (id.rfind("help-feature:", 0) == 0) {
+            const std::string t = id.substr(13);
+            if (foxsdr::slintfind::featureIndex(t) >= 0) { topic = "feature:" + t; publishHelp(); }
+            return;
+        }
         if (id == "knobs-enable") { if (env.knobs) { knobNote.clear(); env.knobs->setEnabled(text == "1"); saveKnobs(); publishKnobs(true); } return; }
         if (id == "knobs-scan") { if (env.knobs) { env.knobs->scan(); publishKnobs(true); } return; }
         if (id.rfind("knobs-use:", 0) == 0) { if (env.knobs) { env.knobs->setUse(id.substr(10), text == "1"); saveKnobs(); publishKnobs(true); } return; }
@@ -307,6 +345,12 @@ void LaneXPublisher::openHelp() {
     p_->open(w.first, w.second);
 }
 void LaneXPublisher::openHelpAt(int bank, int row) { p_->open(bank, row); }
+void LaneXPublisher::openHelpFeature(const std::string& id) {
+    if (foxsdr::slintfind::featureIndex(id) < 0) { return; }
+    p_->open(-1, -1);
+    p_->topic = "feature:" + id;
+    p_->publishHelp();
+}
 void LaneXPublisher::closeHelp() { p_->close(); }
 bool LaneXPublisher::helpOpen() const { return p_->helpOpen; }
 
@@ -316,6 +360,7 @@ std::string LaneXPublisher::readState(const std::string& what, std::string& out)
     if (what == "help.topic") { out = p.topic; return std::string(); }
     if (what == "help.query") { out = p.query; return std::string(); }
     if (what == "help.shown") { out = std::to_string(p.shown); return std::string(); }
+    if (what == "help.features") { out = std::to_string(p.featuresShown); return std::string(); }
     if (what == "help.topics") { out = std::to_string(helpTopics().size()); return std::string(); }
     if (what.rfind("knobs.", 0) == 0 && p.env.knobs) {
         const std::string k = what.substr(6);

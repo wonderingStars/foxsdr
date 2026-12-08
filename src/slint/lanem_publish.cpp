@@ -622,6 +622,11 @@ void LaneMPublisher::wire() {
     p_->rebuildAll();
 }
 
+void LaneMPublisher::openClarifier() {
+    p_->draft["c.open"] = "1";
+    p_->dirty = true;
+}
+
 void LaneMPublisher::tick(long tickNo) {
     // about twice a second the rows are read again from the facts (a few get_setting calls per section); at once after any action or answer
     if (p_->dirty || tickNo - p_->lastRebuildTick >= 15) {

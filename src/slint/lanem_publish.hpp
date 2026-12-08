@@ -48,6 +48,7 @@ public:
 
     void wire();                                  // registers LaneM.act (once, after the window is created)
     void tick(long tickNo);                       // refreshes the rows whose facts moved (a few times a second)
+    void openClarifier();                         // opens "More clarifier controls" (the search's way to a control inside)
     void onAnswer(const FoxCommandResult& r);     // the engine's answer to an op this publisher sent (others are ignored)
     // `state lm.<what>` for the drive scripts
     std::string readState(const std::string& what, std::string& out) const;

@@ -45,6 +45,7 @@ public:
     void tick(long tickNo);            // the speed test's progress, a few times a second
     void openHelp();                   // at the topic of the section the person is in, else the list
     void openHelpAt(int bank, int row);
+    void openHelpFeature(const std::string& id);   // at the entry that says where a feature of find_table.hpp is
     void closeHelp();
     bool helpOpen() const;
     // The saved choice is applied at start (after the window and the knob host exist).

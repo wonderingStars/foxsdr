@@ -257,6 +257,8 @@ export component MainWindow inherits Window {
     // rail + sections panel
     // the first-launch tour: the sections panel's scroll (the tour scrolls the Source row into view and puts it back) and the panel's visible rectangle (what a row inside it can show)
     in-out property <length> panel-scroll-y;
+    out property <length> panel-content-h: list.preferred-height;   // with tour-panel: what the search needs to scroll a control into view
+    in property <bool> find-mark-shown; in property <TourRect> find-mark;   // the control a search row led to (find_publish.cpp), edged the way the tour edges what it talks about
     out property <TourRect> tour-panel: { x: panel-flick.absolute-position.x, y: panel-flick.absolute-position.y, w: panel-flick.width, h: panel-flick.height };
     in-out property <int> bank-index: 0;             // SIGNAL DECODE TOOLS EXTEND SYSTEM
     in-out property <bool> rail-folded;
@@ -1133,6 +1135,7 @@ export component MainWindow inherits Window {
     menu := Menu { x: 0; y: 0; entries: root.menu-entries; open-submenu: root.menu-open-sub; activated(id) => { root.menu-activated(id); } slider-changed(id, v) => { root.menu-slider-changed(id, v); }
         submenu-requested(id, x, y) => { root.menu-submenu-requested(id, x, y); } item-hovered(id) => { root.menu-open-sub = -1; sub-menu.close(); root.menu-item-hovered(id); } }
     sub-menu := Menu { x: 0; y: 0; entries: root.sub-entries; activated(id) => { root.menu-open-sub = -1; root.menu-activated(id); menu.close(); } }   // the submenu of a row of the one menu (Clear all markers: its "Yes, remove all N")
+    if root.find-mark-shown : Rectangle { x: root.find-mark.x; y: root.find-mark.y; width: root.find-mark.w; height: root.find-mark.h; background: transparent; border-width: 2px; border-color: Theme.accent; border-radius: Theme.radius; }
     palette := CommandPalette { at-x: (root.width - 640px) / 2; at-y: 48px; query <=> root.palette-query; results: root.palette-results;
         query-changed(q) => { root.palette-query-changed(q); } activated(id) => { root.palette-activated(id); } }
 

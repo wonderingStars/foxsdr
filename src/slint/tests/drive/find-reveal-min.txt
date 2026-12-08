@@ -1,0 +1,76 @@
+#! frames=1500 size=1024x640
+# find-reveal-min: ten controls far down long pages, chosen from Ctrl+K, are brought into view and marked at 1024x640 (find_publish.cpp). find.visible is read from the live element: wholly inside the panel's visible part.
+10 state running == 1
++4 type "Find a setting, plugin, frequency or bookmark…" "SBS"
++4 state palette.first contains "SBS aircraft feed out"
++1 key enter
++70 state find.state == shown
+state find.label == "SBS output"
+state find.visible == 1
+state bank == 4
++2 shot "find-reveal-min-sbs.png"
++4 type "Find a setting, plugin, frequency or bookmark…" "MQTT"
++4 state palette.first contains "MQTT, InfluxDB, webhook outputs"
++1 key enter
++70 state find.state == shown
+state find.label == "MQTT"
+state find.visible == 1
+state bank == 4
++4 type "Find a setting, plugin, frequency or bookmark…" "coverage"
++4 state palette.first contains "Reception coverage grid"
++1 key enter
++70 state find.state == shown
+state find.label == "Coverage grid"
+state find.visible == 1
+state bank == 4
++4 type "Find a setting, plugin, frequency or bookmark…" "QSO"
++4 state palette.first contains "QSO log and export"
++1 key enter
++70 state find.state == shown
+state find.label == "Log a QSO"
+state find.visible == 1
+state bank == 4
++2 shot "find-reveal-min-qso.png"
++4 type "Find a setting, plugin, frequency or bookmark…" "HTTPS"
++4 state palette.first contains "Web access: HTTPS, listeners, sharing"
++1 key enter
++70 state find.state == shown
+state find.label == "Secure connection (HTTPS)"
+state find.visible == 1
+state bank == 4
++4 type "Find a setting, plugin, frequency or bookmark…" "follow rig"
++4 state palette.first contains "Follow a transceiver's tuning (CAT / OmniRig)"
++1 key enter
++70 state find.state == shown
+state find.label == "CAT: follow a rig"
+state find.visible == 1
+state bank == 0
++2 shot "find-reveal-min-follow-rig.png"
++4 type "Find a setting, plugin, frequency or bookmark…" "equaliser"
++4 state palette.first contains "Equaliser, high/low-pass, notch bank, NR method"
++1 key enter
++70 state find.state == shown
+state find.label == "Audio equaliser"
+state find.visible == 1
+state bank == 0
++4 type "Find a setting, plugin, frequency or bookmark…" "timed"
++4 state palette.first contains "Timed (scheduled) recording"
++1 key enter
++70 state find.state == shown
+state find.label == "Timed recordings"
+state find.visible == 1
+state bank == 0
++4 type "Find a setting, plugin, frequency or bookmark…" "keep awake"
++4 state palette.first contains "Keep the PC awake; rescan radios"
++1 key enter
++70 state find.state == shown
+state find.label == "Power"
+state find.visible == 1
+state bank == 4
++4 type "Find a setting, plugin, frequency or bookmark…" "rotator"
++4 state palette.first contains "Antenna rotator"
++1 key enter
++70 state find.state == shown
+state find.label == "Antenna rotator"
+state find.visible == 1
+state bank == 4

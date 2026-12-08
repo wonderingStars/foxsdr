@@ -1,0 +1,77 @@
+#! frames=1700 size=1600x900
+# find-places: controls on the strip, on the spectrum, in Source and in the DECODE panel are brought into view (or their row is), in Expert and in Simple. Choosing a row changes no setting of the receiver.
+10 state running == 1
++4 type "Find a setting, plugin, frequency or bookmark…" "Tune step"
++4 state palette.first contains "CONTROL Tune step"
++1 key enter
++70 state find.state == shown
+state find.visible == 1
++4 type "Find a setting, plugin, frequency or bookmark…" "Start / stop the receiver"
++4 state palette.first contains "Start / stop the receiver"
++1 key enter
++50 state find.state == shown
+state find.visible == 1
+state running == 1
++4 type "Find a setting, plugin, frequency or bookmark…" "Choose the mode"
++4 state palette.first contains "Choose the mode"
++1 key enter
++50 state find.state == shown
+state find.visible == 1
++1 shot "find-places-mode.png"
++4 type "Find a setting, plugin, frequency or bookmark…" "Set the level range"
++4 state palette.first contains "Set the level range"
++1 key enter
++50 state find.state == shown
+state find.label == "Manual"
+state find.visible == 1
++4 type "Find a setting, plugin, frequency or bookmark…" "Choose the radio or input"
++4 state palette.first contains "Choose the radio or input"
++1 key enter
++70 state find.state == shown
+state find.label == "Source"
+state find.visible == 1
++1 shot "find-places-source.png"
++4 type "Find a setting, plugin, frequency or bookmark…" "The running decoders"
++4 state palette.first contains "The running decoders"
++1 key enter
++70 state find.visible == 1
+state find.label == "Turn on and off plugins"
+state bank == 1
++4 type "Find a setting, plugin, frequency or bookmark…" "Target details"
++4 state palette.first contains "Target details"
++1 key enter
++70 state find.visible == 1
+state find.label == "Target details"
++4 type "Find a setting, plugin, frequency or bookmark…" "Maps of decoded targets"
++4 state palette.first contains "Maps of decoded targets"
++1 key enter
++70 state find.visible == 1
+state find.label == "Target maps"
++4 type "Find a setting, plugin, frequency or bookmark…" "Read the decoders' text output"
++4 state palette.first contains "Read the decoders' text output"
++1 key enter
++70 state find.state == shown
+state find.visible == 1
++1 shot "find-places-output.png"
++4 type "Find a setting, plugin, frequency or bookmark…" "Stop a running decoder"
++4 state palette.first contains "Stop a running decoder"
++1 key enter
++70 state find.visible == 1
+state find.label == "Plugins"
+state pages contains "Fitted modules"
++1 shot "find-places-stop.png"
++4 type "Find a setting, plugin, frequency or bookmark…" "Beta testing of early versions"
++4 state palette.first contains "Beta testing"
++1 key enter
++30 state lx.help.open == 1
+state lx.help.topic == "feature:tester"
++2 key escape
++4 click "Plugin menus: Simple"
++20 state kit.menus == "simple"
++4 type "Find a setting, plugin, frequency or bookmark…" "Target details"
++4 state palette.first contains "Target details"
++1 key enter
++70 state find.state == shown
+state find.visible == 1
+state bank == 1
++1 shot "find-places-simple.png"

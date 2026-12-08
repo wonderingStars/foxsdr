@@ -43,6 +43,7 @@ public:
     // TEST SEAM: whether the automatic ppm panel is drawn (default ppmAutoControlOffered(), which is false in this release).
     void setPpmAutoOffered(bool on) { ppmAutoOffered_ = on; }
     bool dirty() const { return dirty_; }
+    void openMore() { draft_["s.open"] = "1"; dirty_ = true; }   // "More source controls", as its key would (the search's way in)
     void clearDirty() { dirty_ = false; }
     long sent() const { return sent_; }
     long refused() const { return refused_; }

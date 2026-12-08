@@ -1,0 +1,92 @@
+#! frames=1700 size=1600x900
+# find-words: the words a person types that Ctrl+K answered nothing for (CB, PMR446, mute, volume, theme, font size, memory, GPS, Hermes, marker, VU, mouse wheel): each has rows, and choosing one leads to the place.
+10 state running == 1
++4 key ctrl+k
++4 key s
++1 key q
++1 key u
++1 key e
++1 key l
++1 key c
++1 key h
++3 state palette.first contains "Squelch"
++1 key enter
++30 state find.state == shown
+state find.visible == 1
++4 type "Find a setting, plugin, frequency or bookmark…" "CB"
++4 state palette.count > 0
+state palette.first contains "Channel plans"
++1 shot "find-list-cb.png"
++1 key enter
++70 state find.state == shown
+state find.label == "Channel plan"
+state find.visible == 1
++2 shot "find-land-cb.png"
++4 type "Find a setting, plugin, frequency or bookmark…" "PMR446"
++4 state palette.count > 0
+state palette.first contains "Channel plans"
++1 key escape
++4 type "Find a setting, plugin, frequency or bookmark…" "mute"
++4 state palette.count > 0
+state palette.first contains "Mute the sound"
++1 shot "find-list-mute.png"
++1 key enter
++20 state lx.help.open == 1
+state lx.help.topic == "feature:mute"
+state muted == 0
++2 shot "find-land-mute.png"
++1 key escape
++3 state lx.help.open == 0
++4 type "Find a setting, plugin, frequency or bookmark…" "volume"
++4 state palette.count > 0
+state palette.first contains "Volume"
++1 key enter
++30 state find.state == shown
+state find.visible == 1
++4 type "Find a setting, plugin, frequency or bookmark…" "theme"
++4 state palette.count > 0
+state palette.first contains "Theme"
++1 shot "find-list-theme.png"
++1 key enter
++70 state find.state == shown
+state find.label == "Theme"
+state find.visible == 1
++2 shot "find-land-theme.png"
++4 type "Find a setting, plugin, frequency or bookmark…" "GPS"
++4 state palette.count > 0
++1 shot "find-list-gps.png"
++1 key enter
++70 state find.visible == 1
++2 shot "find-land-gps.png"
++4 type "Find a setting, plugin, frequency or bookmark…" "Hermes"
++4 state palette.count > 0
+state palette.first contains "Other network radios"
++1 shot "find-list-hermes.png"
++1 key enter
++70 state find.visible == 1
+state bank == 4
++2 shot "find-land-hermes.png"
++4 type "Find a setting, plugin, frequency or bookmark…" "marker"
++4 state palette.count > 0
+state palette.first contains "Spectrum measuring markers"
++1 shot "find-list-marker.png"
++1 key enter
++40 state find.visible == 1
++2 shot "find-land-marker.png"
++4 type "Find a setting, plugin, frequency or bookmark…" "font size"
++4 state palette.count > 0
+state palette.first contains "Interface size"
++1 shot "find-list-font-size.png"
++1 key enter
++70 state find.label == "Interface size"
+state find.visible == 1
++2 shot "find-land-font-size.png"
++4 type "Find a setting, plugin, frequency or bookmark…" "memory"
++4 state palette.count > 0
++1 key escape
++4 type "Find a setting, plugin, frequency or bookmark…" "VU"
++4 state palette.count > 0
++1 key escape
++4 type "Find a setting, plugin, frequency or bookmark…" "mouse wheel"
++4 state palette.count > 0
++1 key escape

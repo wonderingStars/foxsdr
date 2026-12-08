@@ -155,6 +155,8 @@
 
 #include "main.h"  // generated from ui/main.slint by slint_target_sources
 #include "input_target.hpp"   // after main.h: the scripted input drives the generated MainWindow's elements (docs 6.47)
+#include "find_publish.hpp"   // a search row's control brought into view and marked
+#include "find_table.hpp"     // the features, their words and their places: Ctrl+K and Help read one table
 
 using namespace foxsdr::slinthost;
 
@@ -746,6 +748,7 @@ int main(int argc, char** argv) {
     std::string standInSentence;   // the receiver's error line while the signal generator stands in for a radio that did not open ("" otherwise): hw-findings item 4; read a few times a second
     double hoverX = -1, hoverY = -1;
     std::vector<PaletteAction> paletteActions;
+    foxsdr::slintfind::Reveal findReveal(ui);   // where the last search row led
     std::string statusLineBand;
     Signatures sigs;
 
@@ -2893,6 +2896,96 @@ int main(int argc, char** argv) {
     ui->on_bug_report_clicked([&] { ui->global<SystemEvents>().invoke_report_open(1); });
 
     // ---- the command palette ----
+    // ---- where a search row leads (find_table.hpp): the section is opened as a click on the rail would, a closed group inside it is opened, and the control is brought into view and marked ----
+    const auto openSectionAt = [&](int bank, int row) {
+        bankIndex = bank; ui->set_bank_index(bank);
+        if (bank == 4 && row == 9) { ui->set_about_open(true); return; }
+        if (bank == 2 && row == 0) { ui->global<ToolsEvents>().invoke_scope_clicked(); return; }
+        if (bank == 0 && row == 5) { if (!transmitBank.pageOpen()) { transmitBank.togglePage(); } return; }   // Transmit: its page, and nothing on it is pressed
+        openSections[bank].insert(row);
+        helpLastRow[static_cast<std::size_t>(bank)] = row;
+        if (bank == 4) { systemBank.sectionOpened(row); }
+        if (bank == 2 && row == 1) { systemBank.sectionOpened(4); }
+        if (bank == 1 && !publisher.simpleMenus()) { publisher.openDecodeRow(row); }
+    };
+    const auto sectionName = [&](int bank, int row) -> std::string {
+        if (publisher.simpleMenus() && bank == 1 && row == 1) { return cascade::i18n::tr("Your plugins"); }
+        if (publisher.simpleMenus() && bank == 1 && row == 5) { return cascade::i18n::tr("All output"); }
+        if (bank == 1 && row >= 0 && row < 6) {   // the DECODE panel's rows are read from what it draws ("Plugins (1 refused)", a map plugin's own title)
+            static const int kKind[6] = {0, 3, 4, 5, 6, 4};
+            if (const auto rows = ui->get_decode_rows()) {
+                for (std::size_t i = 0; i < rows->row_count(); ++i) {
+                    const auto r = rows->row_data(i);
+                    if (r && r->kind == kKind[row]) { return std::string(r->name); }
+                }
+            }
+        }
+        const char* name = foxsdr::slintfind::railName(bank, row);
+        return *name != '\0' ? std::string(cascade::i18n::tr(name)) : std::string();
+    };
+    const auto goToFeature = [&](int index) {
+        namespace sf = foxsdr::slintfind;
+        const sf::Feature& f = sf::features()[static_cast<std::size_t>(index)];
+        sf::Reveal::Want want;
+        const std::string anchors = f.anchor;   // "|" parts a control's two faces
+        for (std::size_t from = 0; !anchors.empty() && from <= anchors.size();) {
+            const std::size_t bar = std::min(anchors.find('|', from), anchors.size());
+            const std::string english = anchors.substr(from, bar - from);
+            const std::string shown = cascade::i18n::tr(english.c_str());
+            want.labels.push_back(shown);
+            if (shown != english) { want.labels.push_back(english); }
+            from = bar + 1;
+        }
+        if (anchors == "@mode") {   // the key that shows the mode in use: there in both shapes of the strip
+            want.labels.clear();
+            if (const auto modes = ui->get_modes()) {
+                if (const auto m = modes->row_data(static_cast<std::size_t>(ui->get_mode_index()))) { want.labels.push_back(std::string(*m)); }
+            }
+        }
+        findReveal.cancel();
+        switch (f.where) {
+            case sf::Where::Section: {
+                ui->set_rail_folded(false);
+                if (f.bank == 4 && f.row == 8 && !systemBank.testerShown()) {   // there is no tester row to open: say where it would be
+                    if (laneXp) { laneXp->openHelpFeature(f.id); }
+                    return;
+                }
+                openSectionAt(f.bank, f.row);
+                const std::string group = f.fold;
+                if (group.rfind("s1:", 0) == 0 && laneS1p) { laneS1p->openGroup(group.substr(3)); }
+                if (group.rfind("s5:", 0) == 0 && s5p) { s5p->openMore(); }
+                if (group.rfind("m:", 0) == 0 && laneMp) { laneMp->openClarifier(); }
+                if (group.rfind("s3:", 0) == 0 && laneS3p) { laneS3p->openRawFiles(); }
+                if (publisher.simpleMenus() && f.bank == 1 && f.row == 0) { publisher.openStorePage(); }
+                if (publisher.simpleMenus() && f.bank == 1 && f.row == 5) { ui->global<MenuEvents>().invoke_all_output(); }
+                if ((f.bank == 4 && f.row == 9) || (f.bank == 2 && f.row == 0)) { return; }   // a sheet and a window of their own
+                want.region = sf::Reveal::Region::Panel;
+                want.section = sectionName(f.bank, f.row);
+                if (f.bank == 1 && f.row == 5 && !publisher.simpleMenus()) {   // Expert's text output is a key inside the drawer
+                    const std::string key(ui->get_output_key_label());
+                    if (!key.empty()) { want.labels = {key}; }
+                }
+                if (f.bank == 1 && f.row >= 2 && f.row <= 4 && publisher.simpleMenus()) {   // Simple draws one list for these
+                    want.section.clear();
+                    want.labels = {cascade::i18n::tr("Your plugins"), cascade::i18n::tr("Plugin menus")};   // with nothing fitted the list has no heading: the panel's first line
+                }
+                findReveal.start(std::move(want));
+                return;
+            }
+            case sf::Where::Strip: want.region = sf::Reveal::Region::Strip; findReveal.start(std::move(want)); return;
+            case sf::Where::Spectrum: want.region = sf::Reveal::Region::Spectrum; findReveal.start(std::move(want)); return;
+            case sf::Where::TitleBar: want.region = sf::Reveal::Region::TitleBar; findReveal.start(std::move(want)); return;
+            case sf::Where::StatusBar: want.region = sf::Reveal::Region::StatusBar; findReveal.start(std::move(want)); return;
+            case sf::Where::AppMenu:
+                if (f.menu == 611 && !(tourp && tourp->entryAllowed())) { return; }
+                ui->invoke_menu_activated(f.menu);
+                return;
+            case sf::Where::How:
+                if (f.bank >= 0) { openSectionAt(f.bank, f.row); }
+                if (laneXp) { laneXp->openHelpFeature(f.id); }
+                return;
+        }
+    };
     const auto rebuildPalette = [&](const std::string& query) {
         paletteActions.clear();
         const std::string q = lower(query);
@@ -2930,32 +3023,15 @@ int main(int argc, char** argv) {
         // the contract's logical rows of bank 4, in the order of `settings`: Display 0, Key bindings 5, Updates 3, Language 1, Diagnostics 6, Usage reporting 7, Serial ports 4
         static const int kRowOf[7] = {0, 5, 3, 1, 6, 7, 4};
         for (int i = 0; i < 7; ++i) { const int row = kRowOf[i]; add("SETTING", settings[i], "System bank", [=, &bankIndex, &openSections, &systemBank] { bankIndex = 4; ui->set_bank_index(4); openSections[4].insert(row); systemBank.sectionOpened(row); }); }
+        std::size_t helpFrom = 0, helpTo = 0;   // the rows that came from a help topic's words: after everything that matched by its own name
         // EVERY SECTION OF EVERY BANK, and the controls the help describes (drive fixes 2, item 6): typed text found only the five banks, seven SYSTEM sections, modes, bookmarks and plugins - no TOOLS section
         // ("Export" found nothing) and no control. A section is found by its name in the language in force or in English, a control by the help topic that names it (title, sentences, key words), and either opens
         // its bank and unfolds its section as a click on the rail would.
         {
-            struct PalSection { int bank; int row; const char* name; };
-            static const PalSection kSections[] = {
-                {0, 0, FOX_TR_NOOP("Patch")}, {0, 1, FOX_TR_NOOP("Source")}, {0, 2, FOX_TR_NOOP("Radio")}, {0, 3, FOX_TR_NOOP("Audio filters")}, {0, 4, FOX_TR_NOOP("Sinks")}, {0, 6, FOX_TR_NOOP("Recorder")}, {0, 7, FOX_TR_NOOP("Frequency correction")},
-                {1, 0, FOX_TR_NOOP("Plugin store")}, {1, 1, FOX_TR_NOOP("Fitted modules")}, {1, 2, FOX_TR_NOOP("Decoders")}, {1, 3, FOX_TR_NOOP("Target details")}, {1, 4, FOX_TR_NOOP("Maps")}, {1, 5, FOX_TR_NOOP("Decoder output")},
-                {2, 0, FOX_TR_NOOP("Demod scope")}, {2, 1, FOX_TR_NOOP("Radar")}, {2, 2, FOX_TR_NOOP("Bookmarks")}, {2, 3, FOX_TR_NOOP("Scanner")}, {2, 4, FOX_TR_NOOP("Airband")}, {2, 5, FOX_TR_NOOP("Export")},
-                {3, 0, FOX_TR_NOOP("Web access")}, {3, 1, FOX_TR_NOOP("CAT")},
-                {4, 2, FOX_TR_NOOP("Frequency correction")}, {4, 8, FOX_TR_NOOP("Beta tester")}, {4, 9, FOX_TR_NOOP("About")},
-                {4, 10, FOX_TR_NOOP("Settings and backup")}, {4, 11, FOX_TR_NOOP("Performance")}, {4, 12, FOX_TR_NOOP("Accessibility")}, {4, 14, FOX_TR_NOOP("Spectrum tools")},
-                {4, 15, FOX_TR_NOOP("Tuning and memories")}, {4, 16, FOX_TR_NOOP("Scanning")}, {4, 17, FOX_TR_NOOP("Recording and files")}, {4, 18, FOX_TR_NOOP("Measurement")}, {4, 19, FOX_TR_NOOP("Sweep")},
-                {4, 20, FOX_TR_NOOP("Network radios")}, {4, 21, FOX_TR_NOOP("Outputs and tracks")}, {4, 22, FOX_TR_NOOP("Needed libraries")}, {4, 23, FOX_TR_NOOP("System")}, {4, 24, FOX_TR_NOOP("Web")}, {4, 25, FOX_TR_NOOP("Ham tools")}};
             static const char* const kBankWords[5] = {FOX_TR_NOOP("SIGNAL"), FOX_TR_NOOP("DECODE"), FOX_TR_NOOP("TOOLS"), FOX_TR_NOOP("EXTEND"), FOX_TR_NOOP("SYSTEM")};   // not-translated: the rail's own bank names
-            const auto openSection = [&](int bank, int row) {
-                bankIndex = bank; ui->set_bank_index(bank);
-                if (bank == 4 && row == 9) { ui->set_about_open(true); return; }
-                if (bank == 2 && row == 0) { ui->global<ToolsEvents>().invoke_scope_clicked(); return; }
-                openSections[bank].insert(row);
-                helpLastRow[static_cast<std::size_t>(bank)] = row;
-                if (bank == 4) { systemBank.sectionOpened(row); }
-                if (bank == 2 && row == 1) { systemBank.sectionOpened(4); }
-            };
             std::set<std::pair<int, int>> listed;
-            for (PalSection s : kSections) {
+            for (foxsdr::slintfind::Section s : foxsdr::slintfind::sections()) {
+                if (s.bank == 4 && (s.row < 8 && s.row != 2)) { continue; }   // offered above as settings
                 if (publisher.simpleMenus() && s.bank == 1) {   // Simple's DECODE panel has "Your plugins", "All output" and Get plugins: the sections it does not draw are not offered
                     if (s.row == 2 || s.row == 3 || s.row == 4) { continue; }
                     if (s.row == 1) { s.name = FOX_TR_NOOP("Your plugins"); }
@@ -2966,9 +3042,10 @@ int main(int argc, char** argv) {
                 if (!matches(shown) && !matches(s.name)) { continue; }
                 listed.insert({s.bank, s.row});
                 const int b = s.bank, r = s.row;
-                if (publisher.simpleMenus() && b == 1 && r == 5) { paletteActions.push_back({"SECTION", shown, std::string(kBankWords[b]) + " bank", [=] { openSection(b, r); ui->global<MenuEvents>().invoke_all_output(); }}); continue; }
-                paletteActions.push_back({"SECTION", shown, std::string(kBankWords[b]) + " bank", [=] { openSection(b, r); }});
+                if (publisher.simpleMenus() && b == 1 && r == 5) { paletteActions.push_back({"SECTION", shown, std::string(kBankWords[b]) + " bank", [=, &openSectionAt] { openSectionAt(b, r); ui->global<MenuEvents>().invoke_all_output(); }}); continue; }
+                paletteActions.push_back({"SECTION", shown, std::string(kBankWords[b]) + " bank", [=, &openSectionAt] { openSectionAt(b, r); }});
             }
+            helpFrom = paletteActions.size();
             if (!q.empty()) {
                 const auto& topics = foxsdr::slintlanex::helpTopics();
                 for (const int ti : foxsdr::slintlanex::searchTopics(query)) {
@@ -2976,15 +3053,79 @@ int main(int argc, char** argv) {
                     if (t.bank < 0 || t.row < 0 || listed.count({t.bank, t.row}) > 0) { continue; }
                     listed.insert({t.bank, t.row});
                     const int b = t.bank, r = t.row;
-                    paletteActions.push_back({"CONTROL", foxsdr::slintlanex::titleOf(t), std::string(kBankWords[b]) + " bank", [=] { openSection(b, r); }});
+                    paletteActions.push_back({"CONTROL", foxsdr::slintlanex::titleOf(t), std::string(kBankWords[b]) + " bank", [=, &openSectionAt] { openSectionAt(b, r); }});
                 }
             }
+            helpTo = paletteActions.size();
         }
         if (tourp && tourp->entryAllowed()) { add("PAGE", cascade::i18n::tr("Take the tour"), "what FoxSDR can do", [&] { tourp->startByHand(); }); }   // the first-launch tour
         add("PAGE", "Request a feature", "send a request to the FoxSDR team", [&] { systemBank.openReport(0); });
         add("PAGE", "Report a bug / dislike", "send a report to the FoxSDR team", [&] { systemBank.openReport(1); });
         add("ABOUT", "About FoxSDR", "version, licences", [&] { ui->set_about_open(true); });
-        if (paletteActions.size() > 12) { paletteActions.resize(12); }
+        // EVERYTHING ELSE, BY THE WORDS PEOPLE USE (find_table.hpp), AND THE DECODERS OF THE CATALOGUE THE WINDOW HOLDS. Typed text only. The order: the better match first; at the same match
+        // what the box always listed, then a decoder, then something done to the receiver, then a setting; rows found only through a help topic's words last.
+        if (!q.empty()) {
+            namespace sf = foxsdr::slintfind;
+            struct Rank { int tier; int group; };
+            std::vector<Rank> rank;
+            for (std::size_t i = 0; i < paletteActions.size(); ++i) {
+                const PaletteAction& a = paletteActions[i];
+                int tier = sf::matchTier(query, a.title);
+                if (tier < 0) { tier = 3; }
+                if (i >= helpFrom && i < helpTo) { tier = 4; }
+                if (std::string(a.kind) == "FREQUENCY") { tier = -1; }
+                rank.push_back({tier, 0});
+            }
+            const auto listedAlready = [&](const std::string& title) {
+                return std::any_of(paletteActions.begin(), paletteActions.end(), [&](const PaletteAction& a) { return a.title == title && (std::string(a.kind) == "SECTION" || std::string(a.kind) == "SETTING" || std::string(a.kind) == "PLUGIN"); });
+            };
+            for (const sf::Hit& h : sf::searchFeatures(query)) {
+                const sf::Feature& f = sf::features()[static_cast<std::size_t>(h.feature)];
+                const std::string name = sf::nameOf(f);
+                if (f.where == sf::Where::Section && *f.anchor == '\0' && *f.fold == '\0' && listedAlready(name)) { continue; }   // the section's own row says it
+                const char* kind = f.where == sf::Where::How ? "HOW TO" : f.operating ? "CONTROL" : "SETTING";   // not-translated: the palette's kinds
+                const int at = h.feature;
+                paletteActions.push_back({kind, name, f.where == sf::Where::How ? std::string(cascade::i18n::tr(f.how)) : sf::whereOf(f), [at, &goToFeature] { goToFeature(at); }});
+                rank.push_back({h.tier, f.operating ? 2 : 3});
+            }
+            std::vector<sf::CatalogueRow> catalogue;   // what the engine already holds: nothing is fetched for a search
+            readList(FOXAPI_LIST_CATALOGUE, [&](const FoxListItem& it) { catalogue.push_back({it.detail, it.name, (it.flags & FOXAPI_ITEM_INSTALLED) != 0u}); });
+            for (const sf::PluginHit& h : sf::searchPlugins(query, catalogue)) {
+                std::string module;   // the fitted module of that name, when there is one
+                for (const auto& pl : lists.pluginNames) { if (sf::fold(pl) == sf::fold(h.name)) { module = pl; } }
+                if (h.fitted || !module.empty()) {
+                    std::string file;
+                    if (!world.fact(("fact.store." + h.id + ".installedFile").c_str(), file)) { file.clear(); }
+                    const std::string title = module.empty() ? h.name : module;
+                    if (listedAlready(title)) { continue; }
+                    paletteActions.push_back({"PLUGIN", title, publisher.simpleMenus() ? "plugin" : "fitted module", [=, &bankIndex, &publisher, &ui] {
+                        bankIndex = 1;
+                        ui->set_bank_index(1);
+                        if (!module.empty()) { publisher.pickModule(module); } else if (file.empty() || !publisher.openModulePage(file)) { publisher.openStorePage(); }
+                    }});
+                } else {
+                    std::string title;
+                    cascade::core::formatUtf8(title, cascade::i18n::tr("Get: %s"), h.name.c_str());
+                    const std::string id = catalogue.empty() ? std::string() : h.id;
+                    paletteActions.push_back({"PLUGIN", title, cascade::i18n::tr("Plugin store"), [id, &bankIndex, &publisher, &extendBank, &ui] {
+                        bankIndex = 1;
+                        ui->set_bank_index(1);
+                        publisher.openStorePage();
+                        if (!id.empty()) { extendBank.openPluginPage(id); }
+                    }});
+                }
+                rank.push_back({h.tier, 1});   // the decoder itself before the controls that mention it
+            }
+            std::vector<std::size_t> order(paletteActions.size());
+            for (std::size_t i = 0; i < order.size(); ++i) { order[i] = i; }
+            std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return rank[a].tier != rank[b].tier ? rank[a].tier < rank[b].tier : rank[a].group < rank[b].group; });
+            std::vector<PaletteAction> sorted;
+            sorted.reserve(order.size());
+            for (const std::size_t i : order) { sorted.push_back(std::move(paletteActions[i])); }
+            paletteActions = std::move(sorted);
+        }
+        const std::size_t most = q.empty() ? 12u : 40u;   // the box shows eight and scrolls
+        if (paletteActions.size() > most) { paletteActions.resize(most); }
         std::vector<PaletteResult> results;
         for (std::size_t i = 0; i < paletteActions.size(); ++i) { results.push_back({ss(paletteActions[i].kind), ss(paletteActions[i].title), ss(paletteActions[i].detail), static_cast<int>(i)}); }
         ui->set_palette_results(std::make_shared<slint::VectorModel<PaletteResult>>(std::move(results)));
@@ -3649,6 +3790,7 @@ int main(int argc, char** argv) {
             if (s5p && !laneKOff) { s5p->tick(static_cast<long>(tickNo)); }   // screen lane S5
             if (laneXp) { laneXp->tick(static_cast<long>(tickNo)); }   // lane X: the speed test's progress
             if (tourp) { tourp->tick(static_cast<long>(tickNo)); }   // the first-launch tour
+            findReveal.tick();                                          // a chosen search row: scroll its control into view and mark it
             {   // lane X, WG2-1492: the tester usage recorder looks at the engine twice a second while a code is set
                 const cascade::core::AppConfig& half = duties.interfaceHalf();
                 testerDuty.setToken(!half.testerAppToken.empty() ? half.testerAppToken : half.testerToken, std::time(nullptr), monoSeconds());
@@ -4527,6 +4669,10 @@ int main(int argc, char** argv) {
         }
         if (name == "focus.place") { out = std::string(ui->global<FocusProbe>().get_place()); return std::string(); }   // which of the strip's and title bar's keyboard scopes took the focus last (drive fixes 2, item 9)
         if (name == "palette.count") { out = std::to_string(paletteActions.size()); return std::string(); }   // the command palette's rows for the query last typed (drive fixes 2, item 6)
+        if (name == "palette.first") { out = paletteActions.empty() ? std::string() : std::string(paletteActions.front().kind) + " " + paletteActions.front().title; return std::string(); }
+        if (name == "find.state") { out = findReveal.state(); return std::string(); }     // the control a search row led to: none, looking, shown, section, missing
+        if (name == "find.label") { out = findReveal.label(); return std::string(); }
+        if (name == "find.visible") { out = findReveal.visible() ? "1" : "0"; return std::string(); }
         if (name == "palette.titles") {
             out.clear();
             for (const PaletteAction& pa : paletteActions) { out += (out.empty() ? "" : " | ") + pa.title; }

@@ -48,6 +48,7 @@ public:
     void wire();                                                    // registers LaneS1.act (once, after the window is created)
     void tick(const FoxReceiverState& state, long tickNo);          // refreshes the rows whose facts moved
     void onAnswer(const FoxCommandResult& r);                       // the engine's answer to an op this publisher sent (others are ignored)
+    void openGroup(const std::string& id);                          // opens a closed group of rows, as its key would (the search's way to a control inside it)
     // `state s1.<what>` for the drive scripts: sent | refused | answered | note.<section> | rows.<section> | draft.<id> | fact.<name> | state.<engine field>
     std::string readState(const std::string& what, std::string& out) const;
 
