@@ -11,6 +11,7 @@
 #include <nlohmann/json.hpp>
 
 #include "core/health_events.hpp"
+#include "core/hpsdr_words.hpp"
 #include "core/radio_report.hpp"
 #include "core/telemetry.hpp"
 #include "test_check.hpp"
@@ -90,6 +91,11 @@ int main() {
         CHECK(c.serial.empty());
         CHECK(c.model.find("10.1.2.3") == std::string::npos);
         CHECK(c.driver == "rtltcp");
+        // (lane HL1, 0.99.119) A RADIO FOUND ON THE NETWORK is listed "<model> (at <address>)": neither the model nor the key of a report carries the address.
+        const RadioIdentity n = identify("hpsdr1", "hpsdr1=192.168.1.20,mac=00:1c:c0:a2:13:77,profile=hl2", "Hermes Lite 2 (at 192.168.1.20)");
+        CHECK(n.model == "Hermes Lite 2");
+        CHECK(n.key == "hermes-lite-2:-");
+        CHECK(n.model.find("192") == std::string::npos && n.key.find("192") == std::string::npos && n.serial.empty());
         const RadioIdentity d = identify("somethingnew", "serial=XYZ12345");
         CHECK(d.driver == "other");
         const RadioIdentity e = soundCardIdentity();
@@ -245,6 +251,32 @@ int main() {
         // idempotent: scrubbing the scrubbed text again changes nothing
         const std::string once = scrubReason("could not find the host mynas-pi at /media/alice2/x.iq from 00:1A:2B:3C:4D:5E, tuned to 14200", "");
         CHECK(scrubReason(once, "") == once);
+    }
+
+    // --- lane HL1 (0.99.119): the sentences about an HPSDR radio name its address for the person at the screen; none of it may leave the computer -----------------
+    {
+        using namespace cascade::core::hpsdrwords;
+        char buf[512];
+        std::vector<std::string> said;
+        std::snprintf(buf, sizeof(buf), kInUse, "Hermes Lite 2", "192.168.1.20");
+        said.push_back(buf);
+        std::snprintf(buf, sizeof(buf), kNoData, "Hermes Lite 2", "10.0.0.7", 2);
+        said.push_back(buf);
+        std::snprintf(buf, sizeof(buf), kStopped, "Hermes Lite 2", "169.254.19.221", 2);
+        said.push_back(buf);
+        std::snprintf(buf, sizeof(buf), kNoAnswerAt, "172.16.4.9");
+        said.push_back(buf);
+        std::snprintf(buf, sizeof(buf), kNoAnswerAt, "shack-pi.local");
+        said.push_back(buf);
+        std::snprintf(buf, sizeof(buf), kSeveral, 2, "Hermes_Lite at 192.168.1.20; Hermes_Lite at 192.168.1.21");
+        said.push_back(buf);
+        for (const std::string& line : said) {
+            const std::string out = scrubReason(line, "");
+            std::printf("    %s\n", out.c_str());
+            for (const char* secret : {"192.168", "10.0.0.7", "169.254", "172.16", "shack-pi"}) { CHECK(out.find(secret) == std::string::npos); }
+            CHECK(out.rfind("withheld", 0) != 0);   // and it is still a sentence somebody can act on
+            CHECK(out.find("HPSDR") != std::string::npos || out.find("Hermes Lite") != std::string::npos);
+        }
     }
 
     // --- the radio lines of the log ring ------------------------------------------------------------------------------------------------------

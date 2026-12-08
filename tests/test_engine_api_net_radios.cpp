@@ -318,9 +318,12 @@ void testOpenFromRowAndNoDuplicate() {
     CHECK(r.until([&] { return r.fact("radio.2.source") == "hpsdr1"; }, 30000));
     CHECK(r.until([&] { return sim.starts() >= 1; }, 20000));
     CHECK(sim.moxFrames() == 0);   // RECEIVE ONLY
-    // a search again (the radio now answers "sending"): still ONE row, and it is the open radio's
+    // a search again: a Hermes-Lite 2 that is streaming to us answers the stream's address, so the search hears nothing from it (lane HL1; the stand-in now does the
+    // same). Still ONE row, the open radio's. 800 passes outlast the search's window by a wide margin.
+    const int asked = sim.discoveries();
     CHECK(r.scan() == FOXAPI_OK);
-    r.pass(300);
+    CHECK(r.until([&] { return sim.discoveries() > asked; }));
+    r.pass(800);
     CHECK(r.netRowCount() == 1);
 }
 

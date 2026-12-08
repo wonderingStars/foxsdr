@@ -10,6 +10,8 @@
 // no licence either. The page is itself "based on the original protocol1 from openHPSDR" (the USB protocol and
 // Metis documents the earlier lanes already used, see hpsdr1_frames.hpp and hpsdr_protocol.hpp), which is what the
 // brief means by "facts only".
+// LATER (2026-12-07): gateware files and the project's Python client WERE read, for facts only, to learn how the
+// radio behaves while another program uses it (see THIRD-PARTY-NOTICES.md). Nothing was copied.
 //
 // BUILT (receive side): Board_ID 0x06 recognition; the discovery-reply fields (gateware major and minor, number of
 // hardware receivers, wide-band format, the status bytes); the C0 layout (RQST bit 7, ADDR[5:0] in bits 6..1, MOX

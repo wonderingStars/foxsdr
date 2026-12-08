@@ -4688,7 +4688,7 @@ void AppWindow::drawStatusColumn() {
         const bool faulted = (uiState_.flags & FOXAPI_RX_FAULTED) != 0u;
         // A radio (not the built-in generator) is open: the state's flag.
         const bool deviceOpen = (uiState_.flags & FOXAPI_RX_DEVICE_OPEN) != 0u;
-        StatusLine lines[5];
+        StatusLine lines[7];
         int n = 0;
         // Translated when it is the built-in generator; a driver's own device
         // name is in no catalogue and passes through tr() unchanged.
@@ -4729,6 +4729,14 @@ void AppWindow::drawStatusColumn() {
         if (std::isfinite(rate) && rate > 0.0) {
             cascade::core::formatUtf8(l3, "%.3f MS/s", rate / 1.0e6);
             lines[n++] = {l3.c_str(), cascade::gui::theme::kAmber};
+        }
+        // AN HPSDR RADIO THAT DID NOT OPEN, OR FELL SILENT (lane HL1): the card says so; the whole sentence is under the Source box. Without it the card read
+        // "RUNNING, signal generator" as if that had been asked for.
+        const bool hpsdrNotOpen = !deviceOpen && cascade::core::plainerr::isHpsdrStandIn(statusLines_.sourceError);
+        const bool hpsdrSilent = faulted && cascade::core::plainerr::isHpsdrSentence(statusLines_.deviceFault);
+        if (hpsdrNotOpen || hpsdrSilent) {
+            lines[n++] = {hpsdrSilent ? tr("no signal data") : tr("HPSDR radio not open"), cascade::gui::theme::kAlarm};
+            lines[n++] = {tr("see the Source section"), cascade::gui::theme::kAlarm};
         }
         card(tr("RECEIVER"),
              faulted ? cascade::gui::theme::kAlarm

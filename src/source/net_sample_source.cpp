@@ -287,14 +287,16 @@ void NetLink::pushSamples(const std::complex<float>* s, std::size_t n) {
     }
 }
 
-void NetLink::fault(const std::string& what, const std::string& detail) {
+void NetLink::fault(const std::string& what, const std::string& detail) { faultSaying(what, what + ": " + detail); }
+
+void NetLink::faultSaying(const std::string& what, const std::string& sentence) {
     {
         std::lock_guard<std::mutex> lk(errorMutex);
         if (!faulted) {
             faulted = true;
             faultWhat = what;
         }
-        lastError = what + ": " + detail;
+        lastError = sentence;
     }
     run.store(false, std::memory_order_relaxed);
     std::lock_guard<std::mutex> lk(waitMutex);

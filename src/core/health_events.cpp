@@ -450,6 +450,8 @@ RadioReason classifyRadioOpen(std::string_view driverKind, std::string_view erro
         const std::string local = cascade::i18n::tr(t.english);
         if (!local.empty() && error.find(local) != std::string_view::npos) { return t.why; }
     }
+    // (lane HL1) The HPSDR "nothing answered" sentences NAME another program as a likely cause; nothing said the radio is held, so they are counted as they were.
+    if (error.find("no HPSDR radio answered") != std::string_view::npos) { return RadioReason::Other; }
     const std::string e = lowerCopy(error);
     auto has = [&e](const char* s) { return e.find(s) != std::string::npos; };
 

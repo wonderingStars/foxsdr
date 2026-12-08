@@ -240,7 +240,7 @@ void Engine::restoreExtraRadioDevice(const std::string& kind, const std::string&
         if (failedBusy) { offerHandoff(kind, args, rateHz, -1); }   // FIELD FIX A2: is the holder another FoxSDR window? (once per failed restore)
     }
     if (!waitMayCure) { armSavedRadioArrival(failedReason); }   // not plugged in: opened when it arrives, as the first radio's is
-    rx().sourceError_ = cascade::gui::radioNotOpenedSentence(label, rx().sourceError_);
+    rx().sourceError_ = cascade::gui::radioNotOpenedSentence(cascade::gui::notOpenedName(kind, label), rx().sourceError_);
     rx().refusal_ = rx().sourceError_;
 }
 

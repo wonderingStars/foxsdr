@@ -16,7 +16,9 @@
 #include <string>
 #include <vector>
 
+#include "core/hpsdr_words.hpp"
 #include "core/plain_error.hpp"
+#include "core/i18n.hpp"
 #include "core/source_fallback.hpp"
 #include "plain_error_scan.hpp"
 #include "test_check.hpp"
@@ -213,10 +215,37 @@ void testScanner() {
     CHECK(sl.size() == 1 && sl[0].text == "zeta six");
 }
 
+// (lane HL1) THE HPSDR SENTENCES: written in English by the source and the engine, said in the person's language by both windows, the radio's name, address and
+// numbers kept; nothing of theirs is a developer's text, and the German stand-in line holds no English sentence.
+void testHpsdrSentences() {
+    namespace words = cascade::core::hpsdrwords;
+    const std::string inUse = "Hermes Lite 2 at 192.168.1.20 is being used by another program on this network (Thetis or SparkSDR, for example). Close that program, then press the key again";
+    const std::string line = cascade::gui::radioNotOpenedSentence(words::kTheRadio, words::kNoAnswerSearch);
+    CHECK(pe::isHpsdrSentence(inUse) && pe::isHpsdrSentence(words::kNoAnswerSearch));
+    CHECK(pe::isHpsdrStandIn(line) && pe::isHpsdrStandIn(cascade::gui::radioNotOpenedSentence("Hermes Lite 2 (at 192.168.1.20)", inUse)));
+    CHECK(!pe::isHpsdrStandIn(cascade::gui::radioNotOpenedSentence("RTL-SDR", "something unforeseen")));
+    CHECK(!pe::isHpsdrSentence("the radio stopped answering"));
+    CHECK(pe::plainSourceLine(inUse) == inUse && pe::plainStoppedText(inUse) == inUse);   // English: unchanged
+    CHECK(pe::plainSourceLine(line) == line);
+    cascade::i18n::setLanguage("de");
+    const std::string de = pe::plainSourceLine(inUse);
+    std::printf("      %s\n", de.c_str());
+    CHECK(de != inUse && de.find("Hermes Lite 2") != std::string::npos && de.find("192.168.1.20") != std::string::npos && de.find("Thetis") != std::string::npos);
+    CHECK(de.find("%s") == std::string::npos && de.find("another program") == std::string::npos);
+    const std::string deLine = pe::plainSourceLine(line);
+    std::printf("      %s\n", deLine.c_str());
+    CHECK(deLine.find("did not open") == std::string::npos && deLine.find("signal generator") == std::string::npos && deLine.find("HPSDR") != std::string::npos);
+    const std::string stopped = "Hermes Lite 2 at 127.0.0.1 stopped sending: no signal data for 2 seconds. Check that it is still switched on and on the network, and that no other program took it over, then choose the radio again";
+    const std::string deStopped = pe::plainStoppedText(stopped);
+    CHECK(deStopped != stopped && deStopped.find(" 2 ") != std::string::npos && deStopped.find("127.0.0.1") != std::string::npos);
+    cascade::i18n::setLanguage("en");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     testRule();
+    testHpsdrSentences();
     testDeveloperText();
     testDisplayOpenFailure();
     testDisplayRefusedControlAndStopped();

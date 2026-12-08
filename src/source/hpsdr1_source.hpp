@@ -90,6 +90,7 @@ public:
 
 private:
     struct Rx;
+    bool leaveItRunning() const;   // close without a Stop: a radio that has gone silent may be another program's by now (hpsdr1_source.cpp)
 
     mutable std::mutex mutex_;
     std::shared_ptr<Rx> rx_;

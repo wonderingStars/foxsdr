@@ -6,8 +6,10 @@
 
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 #include "core/pipeline.hpp"
+#include "source/hpsdr_netsearch.hpp"
 
 namespace cascade::engine {
 
@@ -88,6 +90,20 @@ ServiceOptions windowServiceOptions(const WindowServiceRun& run) {
     if (const char* const t = std::getenv("FOXSDR_NET_RADIO_TARGET"); t != nullptr && std::string(t).rfind("127.", 0) == 0) {
         o.networkRadioSearch = true;
         o.networkRadioTarget = t;
+        // The same stand-ins answer the search an EMPTY typed HPSDR address makes (lane HL1), so a bounded run never sends that one to a real network either.
+        static std::vector<cascade::source::hpsdr::SearchTarget> typed;
+        typed.clear();
+        const std::string list(t);
+        for (std::size_t from = 0; from < list.size();) {
+            std::size_t comma = list.find(',', from);
+            if (comma == std::string::npos) { comma = list.size(); }
+            const std::string one = list.substr(from, comma - from);
+            const std::size_t colon = one.rfind(':');
+            const long port = colon == std::string::npos ? 0 : std::strtol(one.c_str() + colon + 1, nullptr, 10);
+            if (one.rfind("127.", 0) == 0 && port >= 1 && port <= 65535) { typed.push_back({"127.0.0.1", one.substr(0, colon), static_cast<std::uint16_t>(port)}); }
+            from = comma + 1;
+        }
+        cascade::source::hpsdr::setTypedSearchTargetsForTest(&typed);
     }
     // FOXSDR_NET_RADIO_LOCAL=1 (lane F2, bounded runs only): the network radio search runs for REAL on this PC's local networks (the firewall check of the report);
     // without it a bounded run never sends to a network.

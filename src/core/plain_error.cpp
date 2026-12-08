@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "core/health_events.hpp"
+#include "core/hpsdr_words.hpp"
 #include "core/i18n.hpp"
 #include "core/source_fallback.hpp"
 #include "core/utf8_text.hpp"
@@ -230,8 +231,72 @@ bool isDeveloperText(std::string_view text) {
     return false;
 }
 
+namespace {
+
+// THE HPSDR SENTENCES IN THE PERSON'S LANGUAGE (lane HL1; core/hpsdr_words.hpp). The source and the engine write them in English; here the English is matched against
+// its own format and the gaps' words are put into the translated format, in order.
+bool matchGaps(const std::string& text, const std::string& format, std::vector<std::string>& gaps) {
+    std::vector<std::string> pieces(1);
+    for (std::size_t i = 0; i < format.size(); ++i) {
+        if (format[i] == '%' && i + 1 < format.size() && (format[i + 1] == 's' || format[i + 1] == 'd')) {
+            pieces.emplace_back();
+            ++i;
+        } else {
+            pieces.back() += format[i];
+        }
+    }
+    gaps.clear();
+    if (pieces.size() == 1) { return text == pieces[0]; }
+    if (text.rfind(pieces[0], 0) != 0) { return false; }
+    std::size_t at = pieces[0].size();
+    for (std::size_t p = 1; p < pieces.size(); ++p) {
+        const bool last = p + 1 == pieces.size();
+        std::size_t next = std::string::npos;
+        if (!last) {
+            next = text.find(pieces[p], at);
+        } else if (text.size() >= at + pieces[p].size() && text.compare(text.size() - pieces[p].size(), pieces[p].size(), pieces[p]) == 0) {
+            next = text.size() - pieces[p].size();
+        }
+        if (next == std::string::npos) { return false; }
+        gaps.push_back(text.substr(at, next - at));
+        at = next + pieces[p].size();
+    }
+    return true;
+}
+
+std::string fillGaps(const std::string& format, const std::vector<std::string>& gaps) {
+    std::string out;
+    std::size_t used = 0;
+    for (std::size_t i = 0; i < format.size(); ++i) {
+        if (format[i] == '%' && i + 1 < format.size() && (format[i + 1] == 's' || format[i + 1] == 'd') && used < gaps.size()) {
+            out += gaps[used++];
+            ++i;
+        } else {
+            out += format[i];
+        }
+    }
+    return out;
+}
+
+// True, and `out` the sentence in the language in force, when `text` is one of the HPSDR sentences.
+bool hpsdrSentence(const std::string& text, std::string& out) {
+    namespace words = cascade::core::hpsdrwords;
+    std::vector<std::string> gaps;
+    for (const char* const format : {words::kNoAnswerSearch, words::kNoAnswerAt, words::kInUse, words::kSeveral, words::kNoData, words::kStopped, words::kCancelled, words::kTooShort, words::kNotHl2}) {
+        if (matchGaps(text, format, gaps)) {
+            out = fillGaps(tr(format), gaps);
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
 std::string plainSourceLine(const std::string& line) {
     if (line.empty()) { return line; }
+    std::string said;
+    if (hpsdrSentence(line, said)) { return said; }
     static const char kDidNotOpen[] = " did not open";
     if (cascade::gui::standInSentence(line)) {
         const std::size_t at = line.find(kDidNotOpen);
@@ -240,6 +305,11 @@ std::string plainSourceLine(const std::string& line) {
         const std::size_t to = line.size() - std::string(cascade::gui::kStandInTail).size();
         std::string why = from < to ? line.substr(from, to - from) : std::string();
         if (why.rfind(": ", 0) == 0) { why.erase(0, 2); }
+        const bool hpsdr = hpsdrSentence(why, said);
+        if (hpsdr || wanted == cascade::core::hpsdrwords::kTheRadio) {
+            const std::string who = wanted == cascade::core::hpsdrwords::kTheRadio ? std::string(tr(cascade::core::hpsdrwords::kTheRadio)) : wanted;
+            return formatText(tr("%s did not open: %s. The receiver is running on the signal generator."), who.c_str(), (hpsdr ? said : why).c_str());
+        }
         if (!isDeveloperText(why)) { return line; }
         const std::string advice = adviceFor(health::classifyRadioOpen("", why));
         // The tail is source_fallback.hpp's own, kept whole: the status bar knows a stand-in by it.
@@ -249,7 +319,23 @@ std::string plainSourceLine(const std::string& line) {
     return std::string(adviceFor(health::classifyRadioOpen("", line))) + " " + formatText(tr("(Details: %s)"), line.c_str());
 }
 
+bool isHpsdrSentence(const std::string& text) {
+    std::string said;
+    return hpsdrSentence(text, said);
+}
+
+bool isHpsdrStandIn(const std::string& line) {
+    if (!cascade::gui::standInSentence(line)) { return false; }
+    static const std::string kDid = " did not open: ";
+    const std::size_t at = line.find(kDid);
+    if (at == std::string::npos) { return false; }
+    const std::size_t from = at + kDid.size(), to = line.size() - std::string(cascade::gui::kStandInTail).size();
+    return line.substr(0, at) == cascade::core::hpsdrwords::kTheRadio || (from < to && isHpsdrSentence(line.substr(from, to - from)));
+}
+
 std::string plainStoppedText(const std::string& reason) {
+    std::string said;
+    if (hpsdrSentence(reason, said)) { return said; }
     if (!isDeveloperText(reason)) { return reason; }
     const std::string kept = trimmed(reason);
     return std::string(adviceFor(health::classifyRadioOpen("", kept))) + " " + formatText(tr("(Details: %s)"), kept.c_str());

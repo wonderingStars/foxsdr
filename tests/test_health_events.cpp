@@ -1412,6 +1412,10 @@ void testReasonsFromTheDriversOwnSentences() {
         {"rawiq", "No samples arrived for 3 seconds: the sender may have stopped, or its address or port may be wrong", RadioReason::Other},
         {"rawiq", "the I/Q stream connection failed: connection refused", RadioReason::Vendor},
         {"rawiq", "The connection to the I/Q stream failed: connection refused", RadioReason::Vendor},
+        // (lane HL1) HPSDR: "nothing answered" NAMES another program as a likely cause and is counted as it was; the radio's own "sending" reply is busy
+        {"hpsdr1", "no HPSDR radio answered on this network. A Hermes-Lite 2 that another program is using (Thetis or SparkSDR, for example) does not answer: close that program. Otherwise check that the radio is switched on and on the same network. Then try again, or type its address", RadioReason::Other},
+        {"hpsdr1", "no HPSDR radio answered at 192.168.1.20. A Hermes-Lite 2 that another program is using (Thetis or SparkSDR, for example) does not answer: close that program. Otherwise check the address and that the radio is switched on. Then try again", RadioReason::Other},
+        {"hpsdr1", "Hermes Lite 2 at 192.168.1.20 is being used by another program on this network (Thetis or SparkSDR, for example). Close that program, then press the key again", RadioReason::Busy},
         // nothing recognised: other, which is the denominator staying right
         {"hackrf", "something unforeseen", RadioReason::Other},
         {"rtlsdr", "", RadioReason::Other},

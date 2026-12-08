@@ -161,6 +161,10 @@ style, not pasted) from the permissively licensed projects listed here. Files re
 * Not built, by decision: every word that writes to the radio's own hardware or stored settings (I2C, AD9866 SPI,
   PA bias, EEPROM with its fixed IP and MAC, clock/synchronisation/master commands, reset on disconnect), transmit,
   PureSignal, CW, the wide-band stream.
+* LATER, 2026-12-07 (0.99.119), the statement above that nothing of the repository was read no longer holds for one
+  question: several of its gateware files and its Python client were READ (commit 10da726e) to learn how the radio
+  behaves while another program uses it - where a reply goes, who may start and stop it. FACTS ONLY: no code was
+  copied or translated. The facts are used by hpsdr1_source.cpp and by the test stand-in tests/hpsdr_netsim.hpp.
 
 ## openHPSDR documents (earlier lane feat/hpsdrduo; re-read in part by this lane)
 
