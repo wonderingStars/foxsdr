@@ -4199,6 +4199,7 @@
   "Thailand": "泰國",
   "Thank you - your report was sent.": "謝謝，您的報告已送出。",
   "Thank you - your request was sent.": "謝謝，您的建議已送出。",
+  "That RTL-SDR is not plugged in. Plug it in, then pick it again.": "那個 RTL-SDR 沒有插上。請插上它，然後再次選擇。",
   "That address is not on this computer's own network. Home network addresses usually begin 192.168: check the address.": "該位址不在本電腦所在的網路中。家用網路位址通常以 192.168 開頭：請檢查位址。",
   "That file cannot be imported: %s": "無法匯入該檔案：%s",
   "That file is neither a recording nor a frequency list.": "此檔案既不是錄音，也不是頻率清單。",

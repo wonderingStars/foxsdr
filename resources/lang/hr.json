@@ -4199,6 +4199,7 @@
   "Thailand": "Tajland",
   "Thank you - your report was sent.": "Hvala - vaše je izvješće poslano.",
   "Thank you - your request was sent.": "Hvala - vaš je zahtjev poslan.",
+  "That RTL-SDR is not plugged in. Plug it in, then pick it again.": "Taj RTL-SDR nije priključen. Priključite ga, a zatim ga ponovno odaberite.",
   "That address is not on this computer's own network. Home network addresses usually begin 192.168: check the address.": "Ta adresa nije u vlastitoj mreži ovog računala. Adrese kućne mreže obično počinju s 192.168: provjerite adresu.",
   "That file cannot be imported: %s": "Ta se datoteka ne može uvesti: %s",
   "That file is neither a recording nor a frequency list.": "Ova datoteka nije ni snimka ni popis frekvencija.",

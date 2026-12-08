@@ -4199,6 +4199,7 @@
   "Thailand": "Tai",
   "Thank you - your report was sent.": "Aitäh - sinu aruanne saadeti.",
   "Thank you - your request was sent.": "Aitäh - sinu soov saadeti.",
+  "That RTL-SDR is not plugged in. Plug it in, then pick it again.": "See RTL-SDR pole ühendatud. Ühendage see ja valige see seejärel uuesti.",
   "That address is not on this computer's own network. Home network addresses usually begin 192.168: check the address.": "See aadress ei ole selle arvuti oma võrgus. Koduvõrgu aadressid algavad tavaliselt 192.168: kontrollige aadressi.",
   "That file cannot be imported: %s": "Seda faili ei saa importida: %s",
   "That file is neither a recording nor a frequency list.": "See fail ei ole ei salvestis ega sageduste loend.",

@@ -4199,6 +4199,7 @@
   "Thailand": "Ταϊλάνδη",
   "Thank you - your report was sent.": "Ευχαριστούμε - η αναφορά σας στάλθηκε.",
   "Thank you - your request was sent.": "Ευχαριστούμε - το αίτημά σας στάλθηκε.",
+  "That RTL-SDR is not plugged in. Plug it in, then pick it again.": "Αυτό το RTL-SDR δεν είναι συνδεδεμένο. Συνδέστε το και μετά επιλέξτε το ξανά.",
   "That address is not on this computer's own network. Home network addresses usually begin 192.168: check the address.": "Αυτή η διεύθυνση δεν βρίσκεται στο δίκτυο αυτού του υπολογιστή. Οι διευθύνσεις ενός οικιακού δικτύου αρχίζουν συνήθως με 192.168: ελέγξτε τη διεύθυνση.",
   "That file cannot be imported: %s": "Αυτό το αρχείο δεν μπορεί να εισαχθεί: %s",
   "That file is neither a recording nor a frequency list.": "Αυτό το αρχείο δεν είναι ούτε εγγραφή ούτε λίστα συχνοτήτων.",

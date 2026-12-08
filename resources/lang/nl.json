@@ -4199,6 +4199,7 @@
   "Thailand": "Thailand",
   "Thank you - your report was sent.": "Bedankt - je rapport is verstuurd.",
   "Thank you - your request was sent.": "Bedankt - je verzoek is verstuurd.",
+  "That RTL-SDR is not plugged in. Plug it in, then pick it again.": "Die RTL-SDR is niet aangesloten. Sluit hem aan en kies hem daarna opnieuw.",
   "That address is not on this computer's own network. Home network addresses usually begin 192.168: check the address.": "Dat adres staat niet op het eigen netwerk van deze computer. Adressen in een thuisnetwerk beginnen meestal met 192.168: controleer het adres.",
   "That file cannot be imported: %s": "Dat bestand kan niet worden geïmporteerd: %s",
   "That file is neither a recording nor a frequency list.": "Dit bestand is geen opname en geen frequentielijst.",

@@ -4199,6 +4199,7 @@
   "Thailand": "タイ",
   "Thank you - your report was sent.": "ありがとうございます。レポートを送信しました。",
   "Thank you - your request was sent.": "ありがとうございます。要望を送信しました。",
+  "That RTL-SDR is not plugged in. Plug it in, then pick it again.": "その RTL-SDR は接続されていません。接続してから、もう一度選んでください。",
   "That address is not on this computer's own network. Home network addresses usually begin 192.168: check the address.": "そのアドレスは、このコンピューターのネットワーク内にありません。家庭内ネットワークのアドレスは通常 192.168 で始まります。アドレスを確認してください。",
   "That file cannot be imported: %s": "そのファイルはインポートできません: %s",
   "That file is neither a recording nor a frequency list.": "このファイルは録音でも周波数リストでもありません。",

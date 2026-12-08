@@ -1599,7 +1599,7 @@ bool RtlSdrSource::openOver(const std::string& args, const RtlBusView& bus) {
         }
     } else if (wantIndex >= 0) {
         if (static_cast<std::size_t>(wantIndex) >= found.size()) {
-            setError("there is no RTL-SDR at that index");
+            setError(cascade::i18n::tr(cascade::core::rtlopen::kThatOneNotPluggedEnglish));
             return false;
         }
         pick = &found[static_cast<std::size_t>(wantIndex)];
