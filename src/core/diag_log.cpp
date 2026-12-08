@@ -1294,7 +1294,71 @@ void maskIpLiterals(std::string& s) {
     }
 }
 
+// 0. What a person typed as a host, whatever it looks like. "192.168.1.256", "192.168.178" and
+//    "192,168,1,20" are neither an address nor a name to the rules below, and are somebody's own
+//    network all the same. So after the words the program puts before a typed host, EVERYTHING up to
+//    the words it puts after one becomes <host>: " on the network", a closing bracket, "; ", " - ",
+//    the next sentence, or the end of the line. A quoted host is rule 3's.
+std::size_t typedHostEnd(const std::string& s, std::size_t v) {
+    std::size_t e = v;
+    for (; e < s.size(); ++e) {
+        const char c = s[e];
+        if (c == ')' || c == '\n' || c == '\r') { break; }
+        if (s.compare(e, 2, "; ") == 0 || s.compare(e, 3, " - ") == 0 || s.compare(e, 15, " on the network") == 0) { break; }
+        if (c == '.' && e + 2 < s.size() && s[e + 1] == ' ' && isAlphaChar(s[e + 2])) { break; }
+    }
+    while (e > v && (s[e - 1] == '.' || s[e - 1] == ' ')) { --e; }
+    return e;
+}
+
+void maskTypedHosts(std::string& s) {
+    for (const char* lead : {"could not find the host ", "no hpsdr radio answered at "}) {
+        const std::size_t leadLen = std::strlen(lead);
+        std::size_t from = 0;
+        for (;;) {
+            const std::size_t at = lowerAscii(s).find(lead, from);
+            if (at == std::string::npos) { break; }
+            const std::size_t v = at + leadLen;
+            from = v;
+            if (v >= s.size() || s[v] == '"' || s.compare(v, std::strlen(kHost), kHost) == 0) { continue; }
+            std::size_t e = typedHostEnd(s, v);
+            // a port typed or printed after it says which service, not who: it stays
+            std::size_t p = e;
+            while (p > v && isDigitChar(s[p - 1])) { --p; }
+            // (a host with a ':' of its own is an IPv6 address, and its last group is no port)
+            if (p < e && p > v + 1 && s[p - 1] == ':' && s.find(':', v) == p - 1) { e = p - 1; }
+            if (e == v || isOwnMachine(s.substr(v, e - v))) { continue; }
+            s.replace(v, e - v, kHost);
+            from = v + std::strlen(kHost);
+        }
+    }
+    // The sentences that repeat a typed host with its port ("could not reach the radio at X:50000"):
+    // digits and dots in three parts or more, directly before ":port", is a host. Windows and Linux
+    // both read "192.168.178" as an address, so a mistype like it gets as far as these.
+    std::size_t i = 0;
+    while (i < s.size()) {
+        if (!isDigitChar(s[i]) || (i > 0 && (isAlnumChar(s[i - 1]) || s[i - 1] == '_' || s[i - 1] == '.'))) {
+            ++i;
+            continue;
+        }
+        std::size_t e = i;
+        int dots = 0;
+        while (e < s.size() && (isDigitChar(s[e]) || s[e] == '.')) {
+            if (s[e] == '.') { ++dots; }
+            ++e;
+        }
+        const bool withPort = e + 1 < s.size() && s[e] == ':' && isDigitChar(s[e + 1]) && s[e - 1] != '.';
+        if (dots < 2 || !withPort || isOwnMachine(s.substr(i, e - i))) {
+            i = e;
+            continue;
+        }
+        s.replace(i, e - i, kHost);
+        i += std::strlen(kHost);
+    }
+}
+
 void maskNetworkAddresses(std::string& s) {
+    maskTypedHosts(s);
     maskUrlHosts(s);
     maskKeyedHosts(s);
     maskSentenceHosts(s);
