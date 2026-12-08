@@ -429,6 +429,24 @@ void testR208RefusedNamesAreCounted() {
     server2.stop();
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// R2-11: a handler that throws answers with a fixed sentence, not with the exception's text (which can name a path).
+void testR211AThrownErrorStaysOnThisComputer() {
+    WebServer server;
+    server.setStatusProvider([]() -> RadioStatus { throw std::runtime_error("boom: C:\\Users\\someone\\secret.txt"); });
+    std::string error;
+    const int port = startOnFreePort(server, openConfig(), error);
+    CHECK(port > 0);
+    if (port <= 0) { return; }
+    Browser b(port);
+    const Reply r = b.get("/api/status");
+    CHECK(r.status == 500);
+    CHECK(r.body.find("secret") == std::string::npos);
+    CHECK(r.body.find("boom") == std::string::npos);
+    CHECK(r.body.find("/api/status") != std::string::npos);   // which request it was is still said
+    server.stop();
+}
+
 #ifdef _WIN32
 // ---------------------------------------------------------------------------------------------------------------------------------------
 // The HTTPS terminator, in front of a small plain server of the test's own.
@@ -513,6 +531,7 @@ int main(int argc, char** argv) {
     RUN(testR204AnyOriginNeedsAPassword);
     RUN(testR205CrossSiteTagsAreRefusedWithoutAPassword);
     RUN(testR208RefusedNamesAreCounted);
+    RUN(testR211AThrownErrorStaysOnThisComputer);
 #ifdef _WIN32
     RUN(testR206TheAddressOutlivesTheConnection);
     RUN(testR209NoStreamSizesClosesTheConnection);

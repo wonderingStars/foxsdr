@@ -4793,8 +4793,9 @@ bool WebServer::Impl::start(const WebServerConfig& cfg, std::string& error) {
     // between a two-minute diagnosis and an afternoon: a serialisation
     // failure in the status handler takes the whole browser UI down, and
     // the only visible symptom is that the page stops updating. The message
-    // goes to the application's console AND to the client, because whoever
-    // is looking at the browser is the person who needs it.
+    // goes to the application's console; the browser is told which request
+    // failed and no more (R2-11: an exception's text can name a folder or a
+    // file of this computer, and the browser need not be on it).
     svr_->set_exception_handler([](const httplib::Request& req,
                                    httplib::Response& res,
                                    std::exception_ptr ep) {
@@ -4811,10 +4812,10 @@ bool WebServer::Impl::start(const WebServerConfig& cfg, std::string& error) {
         // THE SERVER SURVIVED A HANDLER THAT THREW (the answer below is the 500):
         // a recovery the usage record counts, once a session - `recovered.webroute`.
         // On a web worker thread, never a signal thread; the word is all of it (the
-        // route and the message above stay on this console and in this response).
+        // route and the message above stay on this console).
         cascade::core::health::noteRecovered(cascade::core::health::Recovered::WebRoute);
         nlohmann::json j;
-        j["error"] = what;
+        j["error"] = "this request failed inside FoxSDR";
         j["path"] = req.path;
         res.status = 500;
         res.set_content(j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), "application/json");
