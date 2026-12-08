@@ -15,6 +15,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -127,6 +128,11 @@ std::vector<DeviceChoice> addChoices(const std::vector<DeviceRow>& rows, const s
 // ("open-pluto:<address>"), and the sound card, which the engine REFUSES with a sentence of its own ("the sound card is the first radio's ..."): the row is offered anyway and the sentence is
 // shown, never hidden (screen stage S6, B3).
 std::vector<DeviceChoice> addKindChoices();
+// THE ADD-A-RADIO CARD'S DEVICE ROWS (lane RF2): FOXAPI_LIST_DEVICES as the engine has it now. `read` is read_list's contract for that list (the count, `out` filled when index < count).
+using DeviceListRead = std::function<std::int32_t(std::uint32_t index, FoxListItem* out)>;
+std::vector<DeviceRow> readDeviceRowList(const DeviceListRead& read);
+// Called on the window's tick: while the card is open its rows follow the engine's list (a search that lands, a radio plugged in or pulled out). Closed, nothing is read.
+void followDeviceRows(std::vector<DeviceRow>& rows, bool cardOpen, const DeviceListRead& read);
 // Every choice the card offers: the devices (addChoices), then the kinds above.
 std::vector<DeviceChoice> addAllChoices(const std::vector<DeviceRow>& rows, const std::vector<std::string>& held);
 // RADIO_ADD's text for a choice and what was typed: the prefix and the trimmed text, "" when the choice needs text and none was typed; a choice without a prefix is its own id.

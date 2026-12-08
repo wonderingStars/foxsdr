@@ -2754,16 +2754,9 @@ int main(int argc, char** argv) {
         for (int s = 0; s < kMaxRadios; ++s) { if (workspace.occupied(s) && (deckStates[static_cast<std::size_t>(s)].flags & FOXAPI_RX_RUNNING) != 0u) { return true; } }
         return false;
     };
-    const auto readDeviceRows = [&] {
-        deviceRows.clear();
-        const std::int32_t n = api->read_list(session, FOXAPI_LIST_DEVICES, 0, nullptr);
-        for (std::int32_t i = 0; i < n && i < 64; ++i) {
-            FoxListItem it{}; it.structSize = sizeof(it);
-            if (api->read_list(session, FOXAPI_LIST_DEVICES, static_cast<std::uint32_t>(i), &it) <= i) { break; }
-            DeviceRow row; row.index = i; row.name = it.name; row.detail = it.detail;
-            deviceRows.push_back(std::move(row));
-        }
-    };
+    // (lane RF2: a named object, because the tick follows the same list while the card is open)
+    const DeviceListRead deviceListRead = [&](std::uint32_t i, FoxListItem* out) { return api->read_list(session, FOXAPI_LIST_DEVICES, i, out); };
+    const auto readDeviceRows = [&] { deviceRows = readDeviceRowList(deviceListRead); };
     const auto addFromCard = [&](int slot, int choice, const std::string& typed) {
         // The devices on offer are those not already held (radio_mix_logic addChoices); the engine's ledger has the last word and its refusal is shown as it worded it.
         std::vector<std::string> held;
@@ -3903,6 +3896,7 @@ int main(int argc, char** argv) {
             deck.soloRadio = soloRadio;
             std::vector<std::string> held;
             for (int s = 0; s < kMaxRadios; ++s) { if (workspace.occupied(s) && !radioFacts[static_cast<std::size_t>(s)].device.empty()) { held.push_back(radioFacts[static_cast<std::size_t>(s)].device); } }
+            followDeviceRows(deviceRows, addOpen && tickNo % 8 == 0, deviceListRead);   // the search answers on a later pass, and a radio may come or go while the card is open
             deck.choices = addAllChoices(deviceRows, held);
             deck.freeSlots = kMaxRadios - workspace.radioCount();
             deck.addNote = addNote;

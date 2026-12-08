@@ -41,7 +41,27 @@ FoxReceiverState stateWith(std::uint32_t flags, double tunedHz = 100.3e6, double
 
 }  // namespace
 
+// THE ADD-A-RADIO CARD FOLLOWS THE LIST (lane RF2): its search answers on a later pass, and a radio may be plugged in or pulled out while it is open.
+void testTheAddCardFollowsTheList() {
+    std::vector<std::string> list{"Signal generator", "IQ file", "Sound card"};
+    const DeviceListRead read = [&](std::uint32_t i, FoxListItem* out) {
+        if (out != nullptr && i < list.size()) { std::snprintf(out->name, sizeof(out->name), "%s", list[i].c_str()); std::snprintf(out->detail, sizeof(out->detail), "rtlsdr:serial=%u", i); }
+        return static_cast<std::int32_t>(list.size());
+    };
+    std::vector<DeviceRow> rows = readDeviceRowList(read);   // the card opens
+    CHECK(rows.size() == 3);
+    list.push_back("RTL-SDR");   // the search lands, or the radio is plugged in
+    followDeviceRows(rows, false, read);
+    CHECK(rows.size() == 3);   // closed: nothing is read
+    followDeviceRows(rows, true, read);
+    CHECK(rows.size() == 4 && rows.back().name == "RTL-SDR" && rows.back().index == 3);
+    list.pop_back();   // pulled out
+    followDeviceRows(rows, true, read);
+    CHECK(rows.size() == 3);
+}
+
 int main() {
+    testTheAddCardFollowsTheList();
     std::printf("test_slint_radio_mix_host\n");
 
     // ---- the engine's words for a radio ----

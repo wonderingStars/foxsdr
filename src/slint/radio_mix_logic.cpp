@@ -188,6 +188,26 @@ std::vector<DeviceChoice> addChoices(const std::vector<DeviceRow>& rows, const s
     return out;
 }
 
+std::vector<DeviceRow> readDeviceRowList(const DeviceListRead& read) {
+    std::vector<DeviceRow> rows;
+    const std::int32_t n = read(0, nullptr);
+    for (std::int32_t i = 0; i < n && i < 64; ++i) {
+        FoxListItem it{};
+        it.structSize = sizeof(it);
+        if (read(static_cast<std::uint32_t>(i), &it) <= i) { break; }
+        DeviceRow row;
+        row.index = i;
+        row.name = it.name;
+        row.detail = it.detail;
+        rows.push_back(std::move(row));
+    }
+    return rows;
+}
+
+void followDeviceRows(std::vector<DeviceRow>& rows, bool cardOpen, const DeviceListRead& read) {
+    if (cardOpen) { rows = readDeviceRowList(read); }
+}
+
 std::string paneNotice(const std::string& refusal, const std::string& restore, int radio) {
     if (!refusal.empty()) { return refusal; }
     const std::string prefix = "Radio " + std::to_string(radio) + ": ";
