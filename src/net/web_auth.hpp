@@ -249,6 +249,9 @@ public:
     // controls this input entirely.
     bool validate(const std::string& token, std::int64_t nowSeconds);
 
+    // True iff a live session's token has this key (sessionKeyOf), for what is kept per sign-in without keeping the token.
+    bool holdsKey(const std::string& key, std::int64_t nowSeconds);
+
     // Ends one session (logout). Returns true if a session was removed.
     bool revoke(const std::string& token);
 
@@ -274,6 +277,11 @@ private:
 // platform or CNG failure.
 bool sha256(const std::uint8_t* data, std::size_t n, std::vector<std::uint8_t>& out,
             std::string& error);
+
+// The name a signed-in browser's own things are kept under (R2-10): the hex of its token's SHA-256, never the token. "" if the digest cannot be made.
+std::string sessionKeyOf(const std::string& token);
+// The same name made from a digest already held.
+std::string sessionKeyOfDigest(const std::vector<std::uint8_t>& digest);
 
 // --- Login throttling --------------------------------------------------------
 

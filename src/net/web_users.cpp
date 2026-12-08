@@ -314,6 +314,16 @@ bool WebRoom::identify(const std::string& token, std::int64_t now, bool touch, I
     return found;
 }
 
+bool WebRoom::holdsKey(const std::string& key, std::int64_t now) {
+    if (owner_.holdsKey(key, now)) { return true; }
+    std::lock_guard<std::mutex> lock(mutex_);
+    purgeLocked(now);
+    for (const Listener& l : listeners_) {
+        if (sessionKeyOfDigest(l.tokenHash) == key) { return true; }
+    }
+    return false;
+}
+
 bool WebRoom::revoke(const std::string& token, std::int64_t now) {
     bool any = owner_.revoke(token);
     if (token.empty()) { return any; }

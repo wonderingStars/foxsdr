@@ -3506,6 +3506,7 @@ public:
     // listing is an empty document and the route answers 404.
     void setOpenControlForTests(bool on) { openControlForTests_.store(on); }
     void setWorkerBaseForTests(std::size_t base) { workerBaseForTests_ = base; }
+    std::vector<std::string> bookmarkViewersForTests() const { return wireC_.viewerKeys(); }
     bool wireCSetCors(const std::vector<std::string>& origins, std::string& error) {   // wire-c
         if (!wireC_.setCors(origins, error)) { return false; }
         std::lock_guard<std::mutex> lock(mutex_);
@@ -3837,7 +3838,7 @@ void WebServer::Impl::installRoutes(httplib::Server& svr) {
         WebWireCHooks hooks;
         hooks.signedIn = [this](const httplib::Request& req) { return authorised(req); };
         hooks.viewerToken = [](const httplib::Request& req) { return cookieValue(req.get_header_value("Cookie"), kCookieName); };
-        hooks.tokenStillValid = [this](const std::string& token) { return identifyToken(token, true, false).role != Role::None; };
+        hooks.keyStillValid = [this](const std::string& key) { return room_.holdsKey(key, now()); };
         hooks.mayChange = [this]() { return mayChange(); };
         hooks.deny = [](httplib::Response& res, const std::string& message, int status) { deny(res, message, status); };
         wireC_.installRoutes(svr, std::move(hooks));
@@ -4972,6 +4973,7 @@ bool WebServer::start(const WebServerConfig& cfg, std::string& error) {
 void WebServer::stop() { impl_->stop(); }
 void WebServer::allowOpenControlForTests(bool on) { impl_->setOpenControlForTests(on); }
 void WebServer::setWorkerBaseForTests(std::size_t base) { impl_->setWorkerBaseForTests(base); }
+std::vector<std::string> WebServer::bookmarkViewersForTests() const { return impl_->bookmarkViewersForTests(); }
 bool WebServer::running() const { return impl_->running(); }
 int WebServer::boundPort() const { return impl_->boundPort(); }
 BindDecision WebServer::decision() const { return impl_->decision(); }

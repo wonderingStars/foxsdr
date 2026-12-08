@@ -554,6 +554,36 @@ bool SessionStore::validate(const std::string& token, std::int64_t nowSeconds) {
     return found;
 }
 
+std::string sessionKeyOfDigest(const std::vector<std::uint8_t>& digest) {
+    static const char kHex[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(digest.size() * 2);
+    for (const std::uint8_t b : digest) {
+        out.push_back(kHex[b >> 4]);
+        out.push_back(kHex[b & 0x0F]);
+    }
+    return out;
+}
+
+std::string sessionKeyOf(const std::string& token) {
+    std::vector<std::uint8_t> digest;
+    std::string ignored;
+    if (!sha256(reinterpret_cast<const std::uint8_t*>(token.data()), token.size(), digest, ignored)) {
+        return std::string();
+    }
+    return sessionKeyOfDigest(digest);
+}
+
+bool SessionStore::holdsKey(const std::string& key, std::int64_t nowSeconds) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const Entry& e : entries_) {
+        if (e.expiresAt > nowSeconds && sessionKeyOfDigest(e.tokenHash) == key) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool SessionStore::revoke(const std::string& token) {
     if (token.empty()) {
         return false;

@@ -463,6 +463,49 @@ void testR212NoPasswordMeansNoChangeAnywhere() {
     server.stop();
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// R2-10: the session store keeps only digests of tokens; the bookmark sets must not keep the tokens themselves.
+void testR210NoTokenIsKeptAsABookmarkName() {
+    WebServer server;
+    server.setStatusProvider([] { return RadioStatus{}; });
+    std::string error;
+    const int port = startOnFreePort(server, roomConfig(2), error);
+    CHECK(port > 0);
+    if (port <= 0) { return; }
+    Browser owner(port), guest(port);
+    CHECK(owner.login("admin", kOwnerPassword).status == 200);
+    CHECK(guest.login("Alice", kListenerPassword).status == 200);
+    const std::string token = owner.cookie.substr(owner.cookie.find('=') + 1);
+    const std::string bm = "{\"name\":\"mine\",\"freqHz\":100000000,\"mode\":\"WFM\",\"bandwidthHz\":200000}";
+    const int added = owner.post("/api/mybookmarks", bm).status;
+    CHECK(added == 200 || added == 201);
+    const std::vector<std::string> keys = server.bookmarkViewersForTests();
+    CHECK(keys.size() == 1);
+    CHECK(!token.empty() && std::find(keys.begin(), keys.end(), token) == keys.end());
+    CHECK(owner.get("/api/mybookmarks").body.find("mine") != std::string::npos);   // still found by the sign-in that made it
+    CHECK(guest.get("/api/mybookmarks").body.find("mine") == std::string::npos);   // and by no other
+    CHECK(owner.post("/api/logout", "{}").status == 200);
+    CHECK(server.bookmarkViewersForTests().empty());                              // signing out still takes the set with it
+    server.stop();
+
+    // The sweep of a full book asks whether a key's sign-in is still there: owner and listener alike.
+    WebRoom room;
+    RoomConfig rc;
+    rc.listenersEnabled = true;
+    rc.maxListeners = 2;
+    room.configure(rc);
+    std::string ownerToken, listenerToken;
+    CHECK(room.issueOwner(1000, ownerToken, error));
+    CHECK(room.joinListener(1000, "Alice", "192.0.2.1", "admin", listenerToken, error) == JoinResult::Ok);
+    CHECK(room.holdsKey(sessionKeyOf(ownerToken), 1001));
+    CHECK(room.holdsKey(sessionKeyOf(listenerToken), 1001));
+    CHECK(!room.holdsKey(ownerToken, 1001));
+    room.revoke(ownerToken, 1002);
+    room.revoke(listenerToken, 1002);
+    CHECK(!room.holdsKey(sessionKeyOf(ownerToken), 1003));
+    CHECK(!room.holdsKey(sessionKeyOf(listenerToken), 1003));
+}
+
 #ifdef _WIN32
 // ---------------------------------------------------------------------------------------------------------------------------------------
 // The HTTPS terminator, in front of a small plain server of the test's own.
@@ -547,6 +590,7 @@ int main(int argc, char** argv) {
     RUN(testR204AnyOriginNeedsAPassword);
     RUN(testR205CrossSiteTagsAreRefusedWithoutAPassword);
     RUN(testR208RefusedNamesAreCounted);
+    RUN(testR210NoTokenIsKeptAsABookmarkName);
     RUN(testR211AThrownErrorStaysOnThisComputer);
     RUN(testR212NoPasswordMeansNoChangeAnywhere);
 #ifdef _WIN32

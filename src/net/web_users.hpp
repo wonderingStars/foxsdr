@@ -151,6 +151,8 @@ public:
     // Who holds `token`. `touch` says the request is activity (it resets the idle clock); a stream re-checking its session passes false, so
     // an abandoned tab with its audio still playing is still found idle. A listener past its idle or session limit is ended here.
     bool identify(const std::string& token, std::int64_t now, bool touch, Identity& out);
+    // Whether the sign-in kept under this key (sessionKeyOf) is still live. Not activity: no idle clock is reset.
+    bool holdsKey(const std::string& key, std::int64_t now);
     bool revoke(const std::string& token, std::int64_t now);
     void revokeAll();
 
