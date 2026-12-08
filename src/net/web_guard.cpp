@@ -138,7 +138,12 @@ GuardVerdict checkHostOrigin(const HostOriginPolicy& policy, const GuardRequest&
         if (!hostAllowed(policy, host)) { return GuardVerdict::ForeignHost; }
     }
     // ORIGIN.
-    if (req.originValues.empty()) { return GuardVerdict::Allowed; }
+    if (req.originValues.empty()) {
+        // R2-05: a picture, player or script tag on another web site sends no Origin. With no password nothing else stops it, so the browser's own word for it
+        // does: "cross-site". Only the receiver's own routes; following a link to the page stays possible, and a program that is not a browser sends no such header.
+        if (policy.openPage && req.apiRequest && req.fetchSite == "cross-site") { return GuardVerdict::ForeignOrigin; }
+        return GuardVerdict::Allowed;
+    }
     if (req.originValues.size() > 1) { return GuardVerdict::ForeignOrigin; }
     std::string canonical;
     if (!parseCorsOrigin(req.originValues[0], true, canonical)) { return GuardVerdict::ForeignOrigin; }   // "null", a trailing slash, upper case ...

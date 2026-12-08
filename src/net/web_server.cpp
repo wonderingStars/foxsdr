@@ -3810,6 +3810,8 @@ void WebServer::Impl::installRoutes(httplib::Server& svr) {
         {
             GuardRequest g;
             g.method = req.method;
+            g.fetchSite = req.get_header_value("Sec-Fetch-Site");
+            g.apiRequest = req.path.rfind("/api/", 0) == 0;
             for (auto r = req.headers.equal_range("Host"); r.first != r.second; ++r.first) { g.hostValues.push_back(r.first->second); }
             for (auto r = req.headers.equal_range("Origin"); r.first != r.second; ++r.first) { g.originValues.push_back(r.first->second); }
             GuardVerdict v;

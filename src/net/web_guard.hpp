@@ -35,6 +35,8 @@ struct GuardRequest {
     std::vector<std::string> hostValues;     // every Host header, in order
     std::vector<std::string> originValues;   // every Origin header, in order
     std::string method;                      // GET, POST ...
+    std::string fetchSite;                   // the browser's Sec-Fetch-Site header ("" when none)
+    bool apiRequest = false;                 // the path is one of /api/...: it reads or changes the receiver
 };
 
 enum class GuardVerdict { Allowed, ForeignHost, ForeignOrigin };

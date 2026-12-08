@@ -347,6 +347,47 @@ void testR204AnyOriginNeedsAPassword() {
     }
 }
 
+// R2-05: on a page with no password another web site's picture or player tag (no Origin, "Sec-Fetch-Site: cross-site") gets nothing.
+void testR205CrossSiteTagsAreRefusedWithoutAPassword() {
+    {
+        WebServer server;
+        server.setStatusProvider([] { return RadioStatus{}; });
+        CHECK(server.setSessionOpener([](const std::string&) -> std::unique_ptr<WebSession> { return std::make_unique<StubSession>(); }));
+        std::string error;
+        const int port = startOnFreePort(server, openConfig(), error);
+        CHECK(port > 0);
+        if (port <= 0) { return; }
+        Browser b(port);
+        const httplib::Headers cross{{"Sec-Fetch-Site", "cross-site"}};
+        CHECK(b.get("/api/status", cross).status == 403);
+        // The two streams never end when they are accepted, so only the status line is read.
+        for (const char* path : {"/api/events", "/api/audio"}) {
+            RawConn c;
+            CHECK(c.connect(port));
+            CHECK(c.send(std::string("GET ") + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\nSec-Fetch-Site: cross-site\r\n\r\n"));
+            CHECK(c.readSome(5000).find(" 403 ") != std::string::npos);
+        }
+        CHECK(b.get("/api/tile/1/0/0", cross).status == 403);
+        CHECK(b.get("/", cross).status == 200);   // following a link to the page is not what is refused
+        CHECK(b.get("/api/status", {{"Sec-Fetch-Site", "same-origin"}}).status == 200);
+        CHECK(b.get("/api/status", {{"Sec-Fetch-Site", "same-site"}}).status == 200);
+        CHECK(b.get("/api/status", {{"Sec-Fetch-Site", "none"}}).status == 200);
+        CHECK(b.get("/api/status").status == 200);   // a script on this computer sends no such header
+        server.stop();
+    }
+    {
+        WebServer server;   // with a password nothing changes: the cookie is what stands in the way
+        server.setStatusProvider([] { return RadioStatus{}; });
+        std::string error;
+        const int port = startOnFreePort(server, ownerConfig(), error);
+        CHECK(port > 0);
+        if (port <= 0) { return; }
+        Browser b(port);
+        CHECK(b.get("/api/session", {{"Sec-Fetch-Site", "cross-site"}}).status == 200);
+        server.stop();
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -357,5 +398,6 @@ int main(int argc, char** argv) {
     RUN(testR203ParallelGuessesStopAtTheLimit);
     RUN(testR203ParallelRightPasswordsAllSignIn);
     RUN(testR204AnyOriginNeedsAPassword);
+    RUN(testR205CrossSiteTagsAreRefusedWithoutAPassword);
     return testSummary("test_web_review_r2");
 }
