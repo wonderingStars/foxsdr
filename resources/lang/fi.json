@@ -4206,6 +4206,7 @@
   "Thailand": "Thaimaa",
   "Thank you - your report was sent.": "Kiitos - raporttisi lähetettiin.",
   "Thank you - your request was sent.": "Kiitos - pyyntösi lähetettiin.",
+  "That RTL-SDR is not plugged in. Plug it in, then pick it again.": "Sitä RTL-SDR:ää ei ole kytketty. Kytke se ja valitse se sitten uudelleen.",
   "That address is not on this computer's own network. Home network addresses usually begin 192.168: check the address.": "Tuo osoite ei ole tämän tietokoneen omassa verkossa. Kotiverkon osoitteet alkavat yleensä 192.168: tarkista osoite.",
   "That file cannot be imported: %s": "Tiedostoa ei voi tuoda: %s",
   "That file is neither a recording nor a frequency list.": "Tiedosto ei ole tallenne eikä taajuusluettelo.",

@@ -4206,6 +4206,7 @@
   "Thailand": "Thajsko",
   "Thank you - your report was sent.": "Ďakujeme - vaše hlásenie bolo odoslané.",
   "Thank you - your request was sent.": "Ďakujeme - váš návrh bol odoslaný.",
+  "That RTL-SDR is not plugged in. Plug it in, then pick it again.": "Tento RTL-SDR nie je pripojený. Pripojte ho a potom ho vyberte znova.",
   "That address is not on this computer's own network. Home network addresses usually begin 192.168: check the address.": "Táto adresa nie je vo vlastnej sieti tohto počítača. Adresy v domácej sieti sa zvyčajne začínajú 192.168: skontrolujte adresu.",
   "That file cannot be imported: %s": "Tento súbor sa nedá importovať: %s",
   "That file is neither a recording nor a frequency list.": "Tento súbor nie je ani nahrávka, ani zoznam frekvencií.",

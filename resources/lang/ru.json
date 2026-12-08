@@ -4206,6 +4206,7 @@
   "Thailand": "Таиланд",
   "Thank you - your report was sent.": "Спасибо - ваш отчёт отправлен.",
   "Thank you - your request was sent.": "Спасибо - ваше предложение отправлено.",
+  "That RTL-SDR is not plugged in. Plug it in, then pick it again.": "Этот RTL-SDR не подключён. Подключите его, затем выберите ещё раз.",
   "That address is not on this computer's own network. Home network addresses usually begin 192.168: check the address.": "Этот адрес не входит в сеть этого компьютера. Адреса домашней сети обычно начинаются с 192.168: проверьте адрес.",
   "That file cannot be imported: %s": "Этот файл нельзя импортировать: %s",
   "That file is neither a recording nor a frequency list.": "Этот файл не является ни записью, ни списком частот.",

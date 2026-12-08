@@ -4206,6 +4206,7 @@
   "Thailand": "태국",
   "Thank you - your report was sent.": "감사합니다 - 보고서를 보냈습니다.",
   "Thank you - your request was sent.": "감사합니다 - 요청을 보냈습니다.",
+  "That RTL-SDR is not plugged in. Plug it in, then pick it again.": "해당 RTL-SDR이 연결되어 있지 않습니다. 연결한 다음 다시 선택하세요.",
   "That address is not on this computer's own network. Home network addresses usually begin 192.168: check the address.": "이 주소는 이 컴퓨터의 네트워크에 없습니다. 가정용 네트워크 주소는 보통 192.168로 시작합니다. 주소를 확인하십시오.",
   "That file cannot be imported: %s": "해당 파일을 가져올 수 없습니다: %s",
   "That file is neither a recording nor a frequency list.": "이 파일은 녹음 파일도 주파수 목록도 아닙니다.",

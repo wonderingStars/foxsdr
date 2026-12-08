@@ -4206,6 +4206,7 @@
   "Thailand": "泰国",
   "Thank you - your report was sent.": "谢谢——你的报告已发送。",
   "Thank you - your request was sent.": "谢谢——你的请求已发送。",
+  "That RTL-SDR is not plugged in. Plug it in, then pick it again.": "那个 RTL-SDR 没有插上。请插上它，然后再次选择。",
   "That address is not on this computer's own network. Home network addresses usually begin 192.168: check the address.": "该地址不在本计算机所在的网络中。家庭网络地址通常以 192.168 开头：请检查地址。",
   "That file cannot be imported: %s": "无法导入该文件：%s",
   "That file is neither a recording nor a frequency list.": "该文件既不是录音，也不是频率列表。",

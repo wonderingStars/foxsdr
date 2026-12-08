@@ -4206,6 +4206,7 @@
   "Thailand": "Thaiföld",
   "Thank you - your report was sent.": "Köszönjük - a jelentését elküldtük.",
   "Thank you - your request was sent.": "Köszönjük - a kérését elküldtük.",
+  "That RTL-SDR is not plugged in. Plug it in, then pick it again.": "Az az RTL-SDR nincs csatlakoztatva. Csatlakoztasd, majd válaszd ki újra.",
   "That address is not on this computer's own network. Home network addresses usually begin 192.168: check the address.": "Ez a cím nincs ennek a számítógépnek a saját hálózatán. Az otthoni hálózati címek általában 192.168 kezdetűek: ellenőrizze a címet.",
   "That file cannot be imported: %s": "Ez a fájl nem importálható: %s",
   "That file is neither a recording nor a frequency list.": "Ez a fájl nem felvétel és nem is frekvencialista.",

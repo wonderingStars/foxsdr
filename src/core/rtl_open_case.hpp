@@ -36,6 +36,12 @@ inline constexpr const char kNotPluggedEnglish[] = FOX_TR_NOOP(
 inline constexpr const char kCannotTellEnglish[] = FOX_TR_NOOP(
     "FoxSDR found no RTL-SDR it can open. Check that it is plugged in; if it is, unplug it and plug it back in. Then pick it again.");
 
+// NOT ONE OF THE THREE CASES above, which are all "the list is empty": here RTL-SDRs ARE listed and the one asked for is not among them. A stick with no serial number
+// is remembered by its place in the list ("index=1"), so a second radio that is unplugged asks for a place that is no longer there (field report 2026-12-08: the open
+// said "there is no RTL-SDR at that index" at every start). Filed "absent", as that sentence was.
+inline constexpr const char kThatOneNotPluggedEnglish[] = FOX_TR_NOOP(
+    "That RTL-SDR is not plugged in. Plug it in, then pick it again.");
+
 // The decision. `listed`: the list of every USB device on the bus could be taken (usb::presentUsbIds returned true). `rtlOnBus`: that list holds an RTL-SDR id.
 // `anyUnbound`: usb::enumerateUnbound found an RTL-SDR with no WinUSB interface. Order matters: an unbound dongle is the answer whatever else is true.
 inline Case decide(bool listed, bool rtlOnBus, bool anyUnbound) {

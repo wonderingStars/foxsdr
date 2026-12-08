@@ -4206,6 +4206,7 @@
   "Thailand": "Tajlandia",
   "Thank you - your report was sent.": "Dziękujemy - zgłoszenie zostało wysłane.",
   "Thank you - your request was sent.": "Dziękujemy - prośba została wysłana.",
+  "That RTL-SDR is not plugged in. Plug it in, then pick it again.": "Ten RTL-SDR nie jest podłączony. Podłącz go, a potem wybierz go jeszcze raz.",
   "That address is not on this computer's own network. Home network addresses usually begin 192.168: check the address.": "Ten adres nie należy do sieci tego komputera. Adresy w sieci domowej zwykle zaczynają się od 192.168: sprawdź adres.",
   "That file cannot be imported: %s": "Tego pliku nie można zaimportować: %s",
   "That file is neither a recording nor a frequency list.": "Ten plik nie jest ani nagraniem, ani listą częstotliwości.",

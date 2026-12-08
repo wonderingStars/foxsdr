@@ -4206,6 +4206,7 @@
   "Thailand": "Thái Lan",
   "Thank you - your report was sent.": "Cảm ơn - báo cáo của bạn đã được gửi.",
   "Thank you - your request was sent.": "Cảm ơn - đề xuất của bạn đã được gửi.",
+  "That RTL-SDR is not plugged in. Plug it in, then pick it again.": "RTL-SDR đó chưa được cắm vào. Hãy cắm vào rồi chọn lại.",
   "That address is not on this computer's own network. Home network addresses usually begin 192.168: check the address.": "Địa chỉ đó không nằm trong mạng của máy tính này. Địa chỉ mạng gia đình thường bắt đầu bằng 192.168: hãy kiểm tra địa chỉ.",
   "That file cannot be imported: %s": "Không thể nhập tệp đó: %s",
   "That file is neither a recording nor a frequency list.": "Tệp này không phải bản ghi cũng không phải danh sách tần số.",

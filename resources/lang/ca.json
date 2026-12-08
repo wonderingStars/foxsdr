@@ -4206,6 +4206,7 @@
   "Thailand": "Tailàndia",
   "Thank you - your report was sent.": "Gràcies - s'ha enviat el vostre informe.",
   "Thank you - your request was sent.": "Gràcies - s'ha enviat la vostra sol·licitud.",
+  "That RTL-SDR is not plugged in. Plug it in, then pick it again.": "Aquest RTL-SDR no està connectat. Connecta'l i torna a triar-lo.",
   "That address is not on this computer's own network. Home network addresses usually begin 192.168: check the address.": "Aquesta adreça no és a la xarxa d'aquest ordinador. Les adreces d'una xarxa domèstica solen començar per 192.168: comproveu l'adreça.",
   "That file cannot be imported: %s": "Aquest fitxer no es pot importar: %s",
   "That file is neither a recording nor a frequency list.": "Aquest fitxer no és ni un enregistrament ni una llista de freqüències.",

@@ -4206,6 +4206,7 @@
   "Thailand": "Tayland",
   "Thank you - your report was sent.": "Teşekkürler - raporunuz gönderildi.",
   "Thank you - your request was sent.": "Teşekkürler - isteğiniz gönderildi.",
+  "That RTL-SDR is not plugged in. Plug it in, then pick it again.": "O RTL-SDR takılı değil. Takın, sonra tekrar seçin.",
   "That address is not on this computer's own network. Home network addresses usually begin 192.168: check the address.": "Bu adres bu bilgisayarın kendi ağında değil. Ev ağı adresleri genellikle 192.168 ile başlar: adresi kontrol edin.",
   "That file cannot be imported: %s": "Bu dosya içe aktarılamaz: %s",
   "That file is neither a recording nor a frequency list.": "Bu dosya ne bir kayıt ne de bir frekans listesi.",

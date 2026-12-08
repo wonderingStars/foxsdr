@@ -4206,6 +4206,7 @@
   "Thailand": "Taizeme",
   "Thank you - your report was sent.": "Paldies - jūsu ziņojums nosūtīts.",
   "Thank you - your request was sent.": "Paldies - jūsu pieprasījums nosūtīts.",
+  "That RTL-SDR is not plugged in. Plug it in, then pick it again.": "Šis RTL-SDR nav pievienots. Pievienojiet to un pēc tam izvēlieties vēlreiz.",
   "That address is not on this computer's own network. Home network addresses usually begin 192.168: check the address.": "Šī adrese nav šī datora tīklā. Mājas tīkla adreses parasti sākas ar 192.168: pārbaudiet adresi.",
   "That file cannot be imported: %s": "Šo failu nevar importēt: %s",
   "That file is neither a recording nor a frequency list.": "Šis fails nav ne ieraksts, ne frekvenču saraksts.",

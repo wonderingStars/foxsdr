@@ -4206,6 +4206,7 @@
   "Thailand": "Thailand",
   "Thank you - your report was sent.": "Takk - rapporten din ble sendt.",
   "Thank you - your request was sent.": "Takk - forespørselen din ble sendt.",
+  "That RTL-SDR is not plugged in. Plug it in, then pick it again.": "Den RTL-SDR-en er ikke koblet til. Koble den til, og velg den deretter på nytt.",
   "That address is not on this computer's own network. Home network addresses usually begin 192.168: check the address.": "Den adressen er ikke på denne datamaskinens eget nettverk. Adresser i et hjemmenettverk begynner vanligvis med 192.168: kontroller adressen.",
   "That file cannot be imported: %s": "Den filen kan ikke importeres: %s",
   "That file is neither a recording nor a frequency list.": "Denne filen er verken en opptak eller en frekvensliste.",
