@@ -1,0 +1,30 @@
+#! frames=900 size=1600x900
+# ch1-offer: tuned by hand inside a plan's range with no plan on, the control says which plan covers the frequency and the nearest channel; one press enters
+# the plan THERE. It never retunes by itself. 446.100 MHz is exactly between PMR446 channels 8 and 9: the lower is offered.
+10 state running == 1
++1 state channels.mode == none
++1 click "1 MHz digit"
++3 type "Frequency in MHz" "446.1"
++1 key enter
++14 state tunedHz == 446100000
++1 state channels.mode == offer
++1 state channels.offer == "PMR: channel 8 is 446.09375 MHz"
+# nothing has retuned and no plan is on
++30 state tunedHz == 446100000
++1 state fact.channel.1.plan == ""
++1 click "PMR: channel 8 is 446.09375 MHz"
++12 state fact.channel.1.plan == pmr446-analogue
++1 state fact.channel.1.label == 8
++1 state tunedHz == 446093750
++1 state channels.text == "PMR 8"
++1 click "Leave channels"
++8 click "1 MHz digit"
++3 type "Frequency in MHz" "27.185"
++1 key enter
++14 state channels.offer == "CB: channel 19 is 27.185 MHz"
+# outside every plan nothing is offered
++1 click "1 MHz digit"
++3 type "Frequency in MHz" "100.3"
++1 key enter
++14 state channels.mode == none
++1 expect "Channels" label equals "Channels"

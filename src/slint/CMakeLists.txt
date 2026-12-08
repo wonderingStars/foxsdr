@@ -62,6 +62,8 @@ list(APPEND foxsdr_slint_sources plugin_menus_logic.cpp kit_publish_menus.cpp)
 list(APPEND foxsdr_slint_sources lanek_logic.cpp lanek_spectrum.cpp lanek_audio.cpp lanek_publish.cpp)
 # SCREEN LANE L (docs/multi-radio-records/screen-l.md): eleven more SYSTEM sections over the wiring lanes' operations and facts (lanel_logic: pure; lanel_publish: the LaneL global)
 list(APPEND foxsdr_slint_sources lanel_logic.cpp lanel_publish.cpp)
+# lane CH1: the "Channels" control of the receiver strip (rules: ../core/channel_ui.hpp)
+list(APPEND foxsdr_slint_sources channels_publish.cpp)
 # THE PLUGIN SETUP WALKTHROUGH (docs/setup-walkthrough.md): the four steps over core/plugin_setup (setup_logic: pure; setup_publish: the SetupGuide global; ui/setup_guide.slint)
 list(APPEND foxsdr_slint_sources setup_logic.cpp setup_publish.cpp)
 # THE SETUP SCREEN OF A RADIO FOUND ON THE LOCAL NETWORK (lane F2 of 0.99.118; docs/MANUAL.md "Finding a Hermes Lite automatically"): net_radio_setup_logic: pure; net_radio_setup_publish: the NetRadioSetup global; ui/net_radio_setup.slint

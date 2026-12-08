@@ -28,6 +28,11 @@ const std::vector<HelpTopic> kTopics = {
         FOX_TR_NOOP("The mouse wheel over either one zooms in and out. With Shift held it steps the tuned frequency by the mode's step instead, except while the Airband monitor listens, when Shift and the wheel zoom as well."),   // C: wheel lambda
         FOX_TR_NOOP("Right-click the spectrum for the Trace menu, and the waterfall for the marker menu."),   // C: spectrum_menu_requested, waterfall_menu_requested
     }, -1, -1, "tune frequency click wheel zoom spectrum waterfall marker trace menu"},
+    {"channels", FOX_TR_NOOP("Channels: CB, PMR446, marine and others"), {
+        FOX_TR_NOOP("The Channels key beside the tuned frequency tunes by channel number: CB, PMR446, marine VHF, FRS, GMRS and MURS. The list says which region each plan is for."),   // C: channels_publish.cpp plansMenu
+        FOX_TR_NOOP("Choose a plan, then step with Channel up and Channel down or the mouse wheel, or click the channel number and type one. The cross leaves channel mode."),   // C: ui/channels.slint
+        FOX_TR_NOOP("Tuned inside one of these bands by hand, the key names the nearest channel and retunes only when pressed. Ctrl+K and the typed frequency also take a channel, such as cb 19 or pmr 8."),   // C: core/channel_ui.hpp
+    }, -1, -1, "channel channels cb pmr pmr446 marine vhf frs gmrs murs walkie talkie"},
     {"layouts", FOX_TR_NOOP("Layouts"), {
         FOX_TR_NOOP("The Layouts key in the title bar opens a menu of arrangements of the window. Choosing one applies it."),   // C: main.cpp menu ids 1000 and up
         FOX_TR_NOOP("Save the current layout... stores the open bank and sections and how the radios are laid out under a name you type, and Manage layouts... lists them. Two layouts come with the program: Airband and HF DX."),   // C: main.cpp 1072 to 1073, layouts_prefs.cpp 86 and 88

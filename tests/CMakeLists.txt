@@ -1079,7 +1079,7 @@ endif()
 # the exe beside the test binaries' parent for the Soapy child tests). Building
 # one of them alone must rebuild the application too, or its end-to-end half
 # drives whatever stale cascade.exe the build tree last held.
-foreach(_runs_app IN ITEMS test_bias_key_run test_crash_upload test_diag_hang test_diagnostics test_plugin_status_report
+foreach(_runs_app IN ITEMS test_bias_key_run test_channels_classic_run test_crash_upload test_diag_hang test_diagnostics test_plugin_status_report
                            test_gps_app test_problem_report_app test_shutdown_budget test_startup_state
                            test_stop_ends_recordings test_theme_census test_tester_usage_app test_ui_scale_app test_soapy_enum_proc
                            test_soapy_source test_plugin_fault_notice_app test_update_setup_app)
@@ -2128,6 +2128,7 @@ set(CASCADE_GUI_TESTS
     test_bookmark_groups_app
     test_bookmark_stacking_app
     test_bookmark_tick_app
+    test_channels_classic_run
     test_clean_exit_marker
     test_console_owner_app
     test_crash_upload

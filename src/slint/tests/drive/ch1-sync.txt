@@ -1,0 +1,29 @@
+#! frames=900 size=1600x8000 bank=4 sections=4:15
+# ch1-sync: SYSTEM > Tuning and memories > Channel plan and the tuning deck's Channels control are two views of one state (the engine's facts): a change made
+# in either shows in the other.
+10 state running == 1
++3 state ll.rows.tuning > 50
++1 state channels.mode == none
++1 click "CB, 40 channels (CEPT)"
++18 state channels.mode == on
++1 state channels.text == "CB 1"
+# the section's own keys move the deck
++1 click "Next channel"
++12 state channels.text == "CB 2"
++1 type "Go to channel" "19"
++1 key enter
++2 click "Go to channel now"
++12 state channels.text == "CB 19"
+# the deck's keys move the section
++1 click "Channel up"
++12 state ll.fact.channel.1.label == 20
+# (the section's readout is not a control the driver can read; the line above is what it draws from, and the picture shows it)
++1 shot "ch1-sync.png"
++1 click "Leave channels"
++12 state ll.fact.channel.1.plan == ""
++1 state channels.mode == offer
+# leaving from the section ends the deck's channel mode too
++1 click "PMR446, analogue"
++18 state channels.text == "PMR 1"
++1 click "Leave channel mode"
++12 state channels.mode == offer

@@ -1,0 +1,18 @@
+#! frames=700 size=1600x900
+# ch1-typed: the frequency box takes "cb19" and "pmr 8" as it takes a number.
+10 state running == 1
++1 click "1 MHz digit"
++3 type "Frequency in MHz" "cb19"
++1 key enter
++14 state fact.channel.1.plan == cb-cept-40
++1 state tunedHz == 27185000
++1 click "1 MHz digit"
++3 type "Frequency in MHz" "pmr 8"
++1 key enter
++14 state fact.channel.1.plan == pmr446-analogue
++1 state tunedHz == 446093750
+# a number is still a frequency
++1 click "1 MHz digit"
++3 type "Frequency in MHz" "101.1"
++1 key enter
++14 state tunedHz == 101100000

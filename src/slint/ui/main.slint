@@ -17,6 +17,8 @@ import { TipTimer, TipLayer, ElidedHint } from "tooltip.slint";
 import { Caption, Key, KeyNames, KeyFocus, SegGroup, SegKey, RailKey, StopKey } from "keys.slint";
 import { Lamp, StatusChip, VLine } from "lamps.slint";
 import { FrequencyCounter } from "digits.slint";
+import { ChannelControl, ChannelModel } from "channels.slint";   // lane CH1: the "Channels" control beside the tuned frequency (channels_publish.cpp)
+export { ChannelModel }
 import { SdrPlayDialog, SdrPlayDialogState, SdrPlayDialogModel, PointerLedger, PointerLedgerStrip } from "diag_overlays.slint";
 import { Slider, LevelBar, SliderGroup } from "sliders.slint";
 import { Section, BodyRow, SelectKey } from "sections.slint";
@@ -626,15 +628,23 @@ export component MainWindow inherits Window {
                     freqb := VerticalLayout { // the tuned frequency
                         x: sb.x-freq; y: 0px; width: self.preferred-width; height: Theme.strip-h;
                         spacing: 2px; alignment: center;
-                        HorizontalLayout { alignment: space-between;
-                            Caption { label: @tr("Tuned frequency"); }
-                            HorizontalLayout { spacing: 10px;
+                        // AS WIDE AS THE COUNTER, NEVER WIDER (lane CH1): the row also holds the Channels control, which elides rather than push the strip. While it
+                        // offers a channel or is on one, the small repeat of the figures gives it the room (the counter below says the same figures); while it
+                        // offers one, the caption does too, so that the sentence reads whole.
+                        Rectangle {
+                            width: counter.width;
+                            height: Theme.key-xs-h;
+                            HorizontalLayout { x: 0px; width: parent.width; spacing: 8px;
+                            if ChannelModel.mode != 1 : Caption { label: @tr("Tuned frequency"); }
+                            ChannelControl { horizontal-stretch: 1; }
+                            HorizontalLayout { horizontal-stretch: 0; spacing: 10px;
                                 Key { icon: root.freq-locked ? @image-url("icons/lock.svg") : @image-url("icons/unlock.svg"); icon-size: 12px; icon-only: true; xs: true; on: root.freq-locked;
                                     accessible-label: root.freq-locked ? @tr("Frequency locked - press to unlock") : @tr("Lock the frequency");
                                     tooltip: root.freq-locked ? @tr("Frequency locked - press to unlock") : @tr("Lock the frequency");
                                     clicked => { root.lock-toggled(); } }
                                 Lamp { caption: @tr("RCVR"); state: root.running ? LampState.amber : LampState.off; }
-                                Text { text: root.tuned-text; font-family: Theme.font-mono; font-size: Theme.font-small * Theme.reading-scale; color: Theme.accent-soft; vertical-alignment: center; }
+                                if ChannelModel.mode == 0 : Text { text: root.tuned-text; font-family: Theme.font-mono; font-size: Theme.font-small * Theme.reading-scale; color: Theme.accent-soft; vertical-alignment: center; }
+                            }
                             }
                         }
                         counter := FrequencyCounter {   // the caption slot under the figures: the converter line when one is active, else the sheet's tune hint
