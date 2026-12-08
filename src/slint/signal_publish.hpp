@@ -76,6 +76,11 @@ public:
     // THE FIRST-RUN RADIO CHECK, AUTOMATIC (mustfix-b item 6 finding): the USB probe starts once, on its own worker, at the first tick of a real window - not only when the Radio
     // setup page is opened - so the setup.* count and the radio_found events come from every install, as in the Legacy window. It never raises the page. A bounded run does it only
     // with FOXSDR_SETUP_AUTO=1 (the drives; with FOXSDR_FAKE_RADIO_SETUP the bus is not read). autoSetupStarted() is what the drive state "setup.autoChecked" reads.
+    // RADIO SETUP BY ITSELF (setup_auto.hpp): the start-up check found no usable radio, and nothing has turned up since (the device search landed, nothing listed, nothing open)
+    bool setupFoundNoRadio();
+    unsigned long long programLaunches();          // the engine's own count of starts ("fact.diag.launches"); 0 when it keeps none
+    bool setupDontShow() const;                    // the page's "Don't show this again"
+    void setSetupDontShow(bool on);
     bool autoSetupStarted() const;
 
     // THE FIRST-LAUNCH TOUR's RADIO CHECK reads these, and only reads (tour_logic.hpp RadioInputs): the start-up scan op has gone out, a scan or open is still in progress, the radio-setup probe
@@ -176,6 +181,7 @@ private:
     bool setupAnswered_ = false;           // the tour: the radio-setup probe has been assessed once
     bool setupRtlWrongDriver_ = false;     // the tour: that assessment holds a wrong-driver finding for an RTL-SDR
     bool scanAsked_ = false;               // the window's one search for radios after start (scanOnStartDue)
+    bool autoNoRadio_ = false;             // the start-up radio check found no radio the program can use (setup_auto.hpp)
     std::int64_t firstPublishMs_ = -1;
     std::optional<std::string> filePickSeam_, fileClipboardSeam_;   // the bounded run's seams (setBounded)
     bool plutoDraftSet_ = false, rtltcpDraftSet_ = false;

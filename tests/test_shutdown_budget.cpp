@@ -1097,6 +1097,10 @@ const KnownWait kKnownWaits[] = {
      "the path are the ones the stopped pass was inside, spent in it and not again, and "
      "the key is already up before this is spent (stopControlThread lets go of it first, "
      "from the calling thread). 10500 -> 13500, and kShutdownThresholdMs 27000 -> 33000 with it"},
+    {"src/net/web_tls.cpp", "kPeerKept", 0,
+     "not a wait: how long the web remote's HTTPS front remembers the address behind a loopback port after that connection ended (R2-06). Only compared "
+     "with a clock, by peerOf() and where the accept thread drops old entries before it records a new connection; nothing sleeps or blocks for it, on the "
+     "teardown path or off it"},
     {"src/net/web_server.hpp", "kClientIoTimeout", 1,
      "WebServer::stop(), which the ENGINE now calls first in Engine::shutdownQuiesce (stage 5b: the servers are the engine's; ~AppWindow stopped "
      "its own AFTER watchdog_.stop(), outside this budget): httplib joins its workers and cannot close a client's socket from outside, so a "
