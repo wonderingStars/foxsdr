@@ -1658,6 +1658,7 @@
   "FoxSDR does not include or supply it.": "FoxSDR에는 포함되어 있지 않으며 제공하지도 않습니다.",
   "FoxSDR does not include or supply this driver.": "FoxSDR는 이 드라이버를 포함하거나 제공하지 않습니다.",
   "FoxSDR downloads and installs nothing. The key opens that page in your web browser.": "FoxSDR은 아무것도 다운로드하거나 설치하지 않습니다. 이 키는 웹 브라우저에서 해당 페이지를 엽니다.",
+  "FoxSDR found no Mirics radio it can open. Plug it in, then give it the WinUSB driver: run Zadig (from zadig.akeo.ie), tick Options -> List All Devices, select the radio, choose WinUSB and click Replace Driver. If the SDRplay API is installed and lists this stick as an RSP1, pick that radio instead and leave its driver alone.": "FoxSDR이 열 수 있는 Mirics 라디오를 찾지 못했습니다. 연결한 다음 WinUSB 드라이버를 지정하세요. Zadig(zadig.akeo.ie)를 실행하고 Options -> List All Devices를 선택한 뒤 라디오를 고르고 WinUSB를 선택해 Replace Driver를 누르세요. SDRplay API가 설치되어 있고 이 스틱이 RSP1로 표시되면 그 라디오를 대신 선택하고 드라이버는 그대로 두세요.",
   "FoxSDR found no RTL-SDR it can open. Check that it is plugged in; if it is, unplug it and plug it back in. Then pick it again.": "FoxSDR이 열 수 있는 RTL-SDR을 찾지 못했습니다. 연결되어 있는지 확인하세요. 연결되어 있다면 뺐다가 다시 꽂은 다음 다시 선택하세요.",
   "FoxSDR found no radio it can use. This is what this computer shows, and what to do about it:": "FoxSDR이 사용할 수 있는 라디오를 찾지 못했습니다. 이 컴퓨터의 상태와 해야 할 일은 다음과 같습니다:",
   "FoxSDR has not checked that this node finds a Python put there by the install manager. The 64-bit installer puts it where the node looks.": "FoxSDR은 install manager로 설치한 Python을 이 노드가 찾는지 확인하지 않았습니다. 64비트 설치 프로그램은 노드가 찾는 위치에 설치합니다.",

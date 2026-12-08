@@ -255,6 +255,8 @@ void testKnownRadioProblems() {
         std::vector<std::string> says;      // what the English sentence must say
     };
     const std::vector<Case> cases = {
+        {"Mirics MSi2500", "no Mirics MSi2500 device found (is it plugged in, and bound to WinUSB?)",
+         {"Plug it in", "zadig.akeo.ie", "Options -> List All Devices", "WinUSB", "Replace Driver", "SDRplay"}},
     };
     for (const Case& c : cases) {
         const std::string pick = pe::plainSourceLine(c.why);                                                          // a refused pick: the driver's words alone

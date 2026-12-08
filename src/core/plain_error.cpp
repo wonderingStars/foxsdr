@@ -321,8 +321,11 @@ bool knownRadioProblem(const std::string& text, bool cut, Known& out) {
         if (!ends(".") && !ends("ã")) { out.advice += '.'; }   // the stand-in sentence strips a final full stop
         return true;
     }
-    (void)cut;
-    (void)has;
+    // "bound to WinUSB" is the Windows build's wording (usb/usb_device.hpp kBindHint): Zadig is Windows advice only.
+    if (has("no Mirics MSi2500 device found (is it plugged in, and bound to WinUSB?)")) {
+        out.advice = tr("FoxSDR found no Mirics radio it can open. Plug it in, then give it the WinUSB driver: run Zadig (from zadig.akeo.ie), tick Options -> List All Devices, select the radio, choose WinUSB and click Replace Driver. If the SDRplay API is installed and lists this stick as an RSP1, pick that radio instead and leave its driver alone.");
+        return true;
+    }
     return false;
 }
 

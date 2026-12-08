@@ -1658,6 +1658,7 @@
   "FoxSDR does not include or supply it.": "FoxSDR 不包含也不提供它。",
   "FoxSDR does not include or supply this driver.": "FoxSDR 不包含也不提供此驱动程序。",
   "FoxSDR downloads and installs nothing. The key opens that page in your web browser.": "FoxSDR 不下载也不安装任何内容。该按键会在您的网页浏览器中打开该页面。",
+  "FoxSDR found no Mirics radio it can open. Plug it in, then give it the WinUSB driver: run Zadig (from zadig.akeo.ie), tick Options -> List All Devices, select the radio, choose WinUSB and click Replace Driver. If the SDRplay API is installed and lists this stick as an RSP1, pick that radio instead and leave its driver alone.": "FoxSDR 没有找到可以打开的 Mirics 电台。请插上它并为它安装 WinUSB 驱动：运行 Zadig（来自 zadig.akeo.ie），勾选 Options -> List All Devices，选中电台，选择 WinUSB，然后点击 Replace Driver。如果已安装 SDRplay API 且它把此电视棒列为 RSP1，请改选那台电台，不要改动其驱动。",
   "FoxSDR found no RTL-SDR it can open. Check that it is plugged in; if it is, unplug it and plug it back in. Then pick it again.": "FoxSDR 没有找到可以打开的 RTL-SDR。请检查它是否已连接；如果已连接，请拔下后重新插上，然后再次选择它。",
   "FoxSDR found no radio it can use. This is what this computer shows, and what to do about it:": "FoxSDR 没有找到可用的无线电。这台电脑的情况以及该怎么做如下：",
   "FoxSDR has not checked that this node finds a Python put there by the install manager. The 64-bit installer puts it where the node looks.": "FoxSDR 尚未核实该节点能否找到由 install manager 安装的 Python。64 位安装程序会把它放在节点查找的位置。",
