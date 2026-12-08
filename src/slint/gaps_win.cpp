@@ -1,6 +1,7 @@
 // gaps_win.cpp - see gaps_win.hpp.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "gaps_win.hpp"
+#include "user_wait.hpp"
 
 #include "desk_logic.hpp"
 
@@ -104,8 +105,7 @@ private:
 
 bool openUrl(const std::string& url) {
     if (url.empty()) { return false; }
-    const HINSTANCE h = ::ShellExecuteW(nullptr, L"open", widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    return reinterpret_cast<INT_PTR>(h) > 32;
+    return foxsdr::slintwait::openWithShell(widen(url));
 }
 
 void* findMainWindow() {

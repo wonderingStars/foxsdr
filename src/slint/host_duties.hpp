@@ -532,7 +532,14 @@ public:
     void say(const std::string& line) override;
     void diag(const std::string& line) override;
 
+    // THE WINDOW'S FREEZE WATCHDOG FOLLOWS THE DIAGNOSTICS SWITCH (window_watch.hpp): diagnosticsOn() is what applyDiagnosticsSwitches applied last (off in a copy
+    // without the settings lock), and the follower is told each time it is applied.
+    bool diagnosticsOn() const { return diagnosticsOn_; }
+    void setDiagnosticsFollower(std::function<void(bool)> follower) { diagnosticsFollower_ = std::move(follower); }
+
 private:
+    bool diagnosticsOn_ = false;
+    std::function<void(bool)> diagnosticsFollower_;
     const FoxEngineApi* api_;
     FoxSession* session_;
     cascade::core::CrashUploader crash_;

@@ -1,6 +1,7 @@
 // kit_publish.cpp - the plugin kit's publisher (kit_publish.hpp): the kit's state as the window's models, the window's gestures as the
 // kit's commands. SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "kit_publish.hpp"
+#include "user_wait.hpp"
 #include "land_logic.hpp"
 #include "safe_text.hpp"
 #include "tools_logic.hpp"
@@ -2090,7 +2091,7 @@ void KitPublisher::browseSetting(const std::string& file, int id) {
             rq.allFilesName = cascade::i18n::tr("All files (*.*)");
             rq.programs = cascade::core::placeholderNamesProgram(s.placeholder);
             rq.startFrom = kit_.edits().shown(file, s.key, s.value);
-            got = cascade::core::pickFile(rq, chosen);
+            got = foxsdr::slintwait::dialog([&] { return cascade::core::pickFile(rq, chosen); });
         }
         std::fprintf(stderr, "foxsdr-slint: settings: BROWSE FILES %s\n", got && !chosen.empty() ? "chose a file" : "was cancelled");
         if (got && !chosen.empty()) { browsed_.insert(file + "|" + s.key); kit_.editSetting(file, s, chosen); }

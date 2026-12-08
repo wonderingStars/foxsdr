@@ -28,6 +28,10 @@
 
 #include <algorithm>
 #include "core/stall_context.hpp"
+#include "core/relaunch_marker.hpp"
+#include "core/telemetry.hpp"
+#include "user_wait.hpp"
+#include "window_watch.hpp"
 #include "core/plain_error.hpp"
 #include "safe_text.hpp"
 #include <array>
@@ -464,7 +468,7 @@ int main(int argc, char** argv) {
                 rq.allFilesName = cascade::i18n::tr("All files (*.*)");
                 rq.programs = programs;
                 rq.startFrom = startFrom;
-                return cascade::core::pickFile(rq, chosen);
+                return foxsdr::slintwait::dialog([&] { return cascade::core::pickFile(rq, chosen); });
             };
         }
         se.machine = cascade::core::setup::defaultEnv();
@@ -2373,7 +2377,12 @@ int main(int argc, char** argv) {
                 const std::filesystem::path p(s);
                 return p.is_absolute() ? std::string(s) : (std::filesystem::path(configPath).parent_path() / p).string();
             }
-            return foxsdr::slints2::chooseFolderDialog();
+            std::string folder;
+            foxsdr::slintwait::dialog([&folder] {
+                folder = foxsdr::slints2::chooseFolderDialog();
+                return true;
+            });
+            return folder;
         };
         e.steadyMs = [] { return static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()); };
         e.utcMs = utcNowMs;
@@ -5028,8 +5037,6 @@ int main(int argc, char** argv) {
     if (std::getenv("FOXSDR_SLINT_FRAME_LOG") != nullptr && bounded.bounded()) {
         frameMeter = std::make_unique<foxsdr::slinthost::FrameMeter>();
         frameMeter->begin();
-        const auto err = ui->window().set_rendering_notifier([&frameMeter](slint::RenderingState st, slint::GraphicsAPI) { if (st == slint::RenderingState::AfterRendering) { frameMeter->drawn(); } });
-        frameMeter->setNotifier(!err.has_value());
         { const char* mode = std::getenv("FOXSDR_SLINT_FRAME_LOG"); frameMeter->setSnapshots(mode != nullptr && std::string(mode) == "2"); }   // 2 = also time a full render every fifth tick
     }
     // USER BUG C: THE WINDOW FITS ITSELF AT START, always (it did so only when the interface size CHANGED, so with Interface size "Auto" a 1600 x 900 logical window opened as it was on any
@@ -5109,7 +5116,23 @@ int main(int argc, char** argv) {
     bool startSaid = false;
     // NOT A slint::Timer (host_tick.hpp): the body publishes, publishing destroys rows, and a row destroyed inside Slint's timer pass still has its own expired timer called.
     foxsdr::slinthost::HostTick tick;
+    // THIS THREAD UNDER THE FREEZE WATCHDOG (window_watch.hpp), with the classic window's rules: started just before the loop, fed by the tick below.
+    foxsdr::slintwatch::WindowWatch watch;
+    void* watchedWindow = nullptr;
+    // --diag-stall <ms> (process_boot.cpp): the window thread is held that long at its 60th tick, as the classic window holds its frame loop - the one way to see that a freeze of this thread is recorded
+    int diagStallMs = boot.diagStallMs;
+    long tickCount = 0;
     tick.start(std::chrono::milliseconds(33), [&] {
+        // THE HEARTBEAT, first: what follows is what a freeze report is about.
+        if (watchedWindow == nullptr || tickCount % 30 == 0) {
+            if (void* now = foxsdr::slintgaps::findMainWindow()) { watchedWindow = now; }
+        }
+        watch.tick(watchedWindow);
+        if (++tickCount == 60 && diagStallMs > 0) {
+            std::fprintf(stderr, "foxsdr-slint: --diag-stall wedging the window thread for %d ms\n", diagStallMs);
+            std::this_thread::sleep_for(std::chrono::milliseconds(diagStallMs));
+            watch.watchdog().heartbeat(false);   // as the classic window: the held time is not also counted as a frame gap
+        }
         if (!startSaid && foxsdr::slintguard::windowHasStarted(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - loopBegan).count(), ++loopTicks)) {
             windowStart.started();
             startSaid = true;
@@ -5173,9 +5196,28 @@ int main(int argc, char** argv) {
         cascade::core::stall::registerThreadRole(cascade::core::stall::Role::Window);   // (what a freeze report says this thread is: core/stall_context.hpp)
         fitAtStart(false);   // user bug C: at once when the system window exists, else on the first ticks
         duties.windowUp();
+        {
+            // The window's one rendering notifier: for the watch (a frame was drawn) and, in a measured run, the frame meter.
+            const auto err = ui->window().set_rendering_notifier([&watch, &frameMeter](slint::RenderingState st, slint::GraphicsAPI) {
+                if (st != slint::RenderingState::AfterRendering) { return; }
+                watch.drawn();
+                if (frameMeter) { frameMeter->drawn(); }
+            });
+            if (frameMeter) { frameMeter->setNotifier(!err.has_value()); }
+        }
+        {
+            foxsdr::slintwatch::WindowWatch::Start s;
+            s.reportDir = run.diagnosticsDir;
+            s.diagnosticsOn = world.diagnosticsOn();
+            s.graphicsMarkerPath = run.diagnosticsDir.empty() ? std::string() : cascade::core::graphicsFaultMarkerPath();
+            s.displayStallSink = [ledger = cascade::core::globalStallLedger()] { ledger->note(); };
+            watch.start(s);
+            world.setDiagnosticsFollower([&watch](bool on) { watch.setDiagnosticsOn(on); });
+        }
         loopBegan = std::chrono::steady_clock::now();
         slint::run_event_loop();
     }
+    watch.beginShutdown();   // the teardown below has the shutdown budget; a teardown that really hangs is still reported
     windowStart.started();   // a loop that ended in order (or never had to run) is not a start-up fault, however short it was
 
     tick.stop();
@@ -5205,6 +5247,8 @@ int main(int argc, char** argv) {
     // SCREEN LANE K: the automatic backup, then the import, reset or profile switch the user asked for: after the engine's last save, or that save would overwrite it
     if (laneKp) { laneKp->flush(); const std::string laneKEnd = laneKp->finishAtExit(); if (!laneKEnd.empty()) { std::fprintf(stderr, "foxsdr-slint: lane K at exit: %s\n", laneKEnd.c_str()); } }
     api->close_session(session);
+    world.setDiagnosticsFollower({});
+    watch.stop();
 
     int exitCode = scriptRefused ? 2 : 0;
     if (drive) {
