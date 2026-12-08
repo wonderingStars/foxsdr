@@ -605,7 +605,7 @@ bool LoginThrottle::allow(const std::string& client, std::int64_t nowSeconds) co
     if (nowSeconds - e->windowStart >= kLoginWindowSeconds) {
         return true;
     }
-    return e->failures < kMaxLoginAttempts;
+    return e->failures < max_;
 }
 
 std::size_t LoginThrottle::recordFailure(const std::string& client,
@@ -641,12 +641,12 @@ bool LoginThrottle::begin(const std::string& client, std::int64_t nowSeconds) {
         const Entry* e = find(client);
         const bool inWindow = e != nullptr && nowSeconds - e->windowStart < kLoginWindowSeconds;
         const std::size_t failures = inWindow ? e->failures : 0;
-        if (failures >= kMaxLoginAttempts) {
+        if (failures >= max_) {
             return false;
         }
         const auto it = checking_.find(client);
         const std::size_t checking = it == checking_.end() ? 0 : it->second;
-        if (failures + checking < kMaxLoginAttempts) {
+        if (failures + checking < max_) {
             ++checking_[client];
             return true;
         }
@@ -679,7 +679,7 @@ std::int64_t LoginThrottle::retryAfterSeconds(const std::string& client,
                                               std::int64_t nowSeconds) const {
     std::lock_guard<std::mutex> lock(mutex_);
     const Entry* e = find(client);
-    if (e == nullptr || e->failures < kMaxLoginAttempts) {
+    if (e == nullptr || e->failures < max_) {
         return 0;
     }
     const std::int64_t elapsed = nowSeconds - e->windowStart;

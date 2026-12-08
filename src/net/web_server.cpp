@@ -3625,6 +3625,7 @@ private:
     mutable WebRoom room_;
     mutable LoginThrottle throttle_;           // the OWNER's door: failures and successes of owner sign-ins only
     mutable LoginThrottle listenerThrottle_;   // the LISTENER door: kept apart so a listener's success can never clear the owner's count (R3)
+    mutable LoginThrottle nameThrottle_{kMaxNameRefusals};   // listener sign-ins with the right password and a refused name (R2-08)
 
     // HTTPS: the terminator in front of the plain server (null when off), the plain server's private loopback port, and the limits a test sets.
     std::unique_ptr<TlsTerminator> tls_;
@@ -4002,6 +4003,13 @@ void WebServer::Impl::installRoutes(httplib::Server& svr) {
             return;
         }
         if (listenerAttempt) {
+            // R2-08: a refused NAME is not a wrong password, so it counted nowhere, and each try still cost a password check, for ever. It has a count of
+            // its own, wider than the password's, so that a person trying a few taken names is not locked out.
+            if (!nameThrottle_.allow(client, t)) {
+                res.set_header("Retry-After", std::to_string(nameThrottle_.retryAfterSeconds(client, t)));
+                deny(res, "too many failed sign-in attempts; try again later", 429);
+                return;
+            }
             // A BANNED ADDRESS never gets as far as a password: the ban is on the address the connection really came from. (It applies to
             // listener sign-ins only: a ban can never lock the owner out of their own receiver; the throttle covers the owner's door.)
             if (room_.isBannedAddress(client)) {
@@ -4017,6 +4025,10 @@ void WebServer::Impl::installRoutes(httplib::Server& svr) {
             std::string token;
             std::string issueError;
             const JoinResult jr = room_.joinListener(t, user, client, expectedUser, token, issueError);
+            if (jr == JoinResult::BadName || jr == JoinResult::ReservedName || jr == JoinResult::NameTaken || jr == JoinResult::BannedName ||
+                jr == JoinResult::BannedAddress) {
+                nameThrottle_.recordFailure(client, t);
+            }
             switch (jr) {
                 case JoinResult::Ok:
                     break;
@@ -4045,6 +4057,7 @@ void WebServer::Impl::installRoutes(httplib::Server& svr) {
                     return;
             }
             listenerThrottle_.recordSuccess(client);
+            nameThrottle_.recordSuccess(client);
             res.set_header("Set-Cookie", std::string(kCookieName) + "=" + token + cookieAttributes(secure));
             nlohmann::json j;
             j["ok"] = true;
@@ -4746,6 +4759,7 @@ bool WebServer::Impl::start(const WebServerConfig& cfg, std::string& error) {
     }
     throttle_.clear();
     listenerThrottle_.clear();
+    nameThrottle_.clear();
 
     // HTTPS: the certificate is made or found BEFORE anything is bound, so a certificate that cannot be had fails the start cleanly.
     std::unique_ptr<TlsTerminator> tls;

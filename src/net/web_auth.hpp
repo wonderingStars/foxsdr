@@ -280,6 +280,7 @@ bool sha256(const std::uint8_t* data, std::size_t n, std::vector<std::uint8_t>& 
 inline constexpr std::size_t kMaxLoginAttempts = 5;
 inline constexpr std::int64_t kLoginWindowSeconds = 300;  // 5 minutes
 inline constexpr std::size_t kMaxThrottleClients = 1024;
+inline constexpr std::size_t kMaxNameRefusals = 10;   // listener sign-ins refused for their NAME (the password was right), per address per window
 
 // Per-client failed-login counter.
 //
@@ -305,6 +306,9 @@ inline constexpr std::size_t kMaxThrottleClients = 1024;
 // whose window cannot be driven deterministically cannot be tested.
 class LoginThrottle {
 public:
+    // How many failures one client may have in a window.
+    explicit LoginThrottle(std::size_t maxFailures = kMaxLoginAttempts) : max_(maxFailures) {}
+
     // True if this client may attempt a login now.
     bool allow(const std::string& client, std::int64_t nowSeconds) const;
 
@@ -341,6 +345,7 @@ private:
 
     mutable std::mutex mutex_;
     std::deque<Entry> entries_;  // oldest first, so eviction is pop_front
+    const std::size_t max_;
     std::map<std::string, std::size_t> checking_;   // attempts admitted and not yet ended, per client
     std::condition_variable decided_;
 };

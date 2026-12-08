@@ -392,6 +392,43 @@ void testR205CrossSiteTagsAreRefusedWithoutAPassword() {
     }
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// R2-08: the right listener password with a refused name cost a password check and counted nothing, so it could be repeated for ever.
+void testR208RefusedNamesAreCounted() {
+    WebServer server;
+    server.setStatusProvider([] { return RadioStatus{}; });
+    std::string error;
+    const int port = startOnFreePort(server, roomConfig(2), error);
+    CHECK(port > 0);
+    if (port <= 0) { return; }
+    Browser x(port);
+    int refusedByName = 0, locked = 0;
+    for (int i = 0; i < 20; ++i) {
+        const int s = x.login("a<b>", kListenerPassword).status;
+        if (s == 400) { ++refusedByName; } else if (s == 429) { ++locked; }
+    }
+    std::printf("R2-08: %d refused names were checked, then %d refused unread\n", refusedByName, locked);
+    CHECK(refusedByName == static_cast<int>(kMaxNameRefusals));
+    CHECK(locked == 20 - static_cast<int>(kMaxNameRefusals));
+    CHECK(x.login("Bob", kListenerPassword).status == 429);   // this address, this door, until the window ends
+    CHECK(x.login("admin", kOwnerPassword).status == 200);    // the owner's door is not touched
+    server.stop();
+
+    // A few tries at a taken name, then a free one: that is a person, and gets in. A full room is not a name refusal at all.
+    WebServer server2;
+    server2.setStatusProvider([] { return RadioStatus{}; });
+    const int port2 = startOnFreePort(server2, roomConfig(2), error);
+    CHECK(port2 > 0);
+    if (port2 <= 0) { return; }
+    Browser a(port2), y(port2);
+    CHECK(a.login("Alice", kListenerPassword).status == 200);
+    for (int i = 0; i < 5; ++i) { CHECK(y.login("alice", kListenerPassword).status == 409); }
+    CHECK(y.login("Bob", kListenerPassword).status == 200);
+    Browser z(port2);
+    for (int i = 0; i < 15; ++i) { CHECK(z.login("Carol", kListenerPassword).status == 503); }
+    server2.stop();
+}
+
 #ifdef _WIN32
 // ---------------------------------------------------------------------------------------------------------------------------------------
 // The HTTPS terminator, in front of a small plain server of the test's own.
@@ -458,6 +495,7 @@ int main(int argc, char** argv) {
     RUN(testR203ParallelRightPasswordsAllSignIn);
     RUN(testR204AnyOriginNeedsAPassword);
     RUN(testR205CrossSiteTagsAreRefusedWithoutAPassword);
+    RUN(testR208RefusedNamesAreCounted);
 #ifdef _WIN32
     RUN(testR206TheAddressOutlivesTheConnection);
 #else
