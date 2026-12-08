@@ -6,8 +6,12 @@
 
 #include <array>
 #include <cerrno>
+#include <chrono>
+#include <condition_variable>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 #if defined(__linux__)
@@ -34,20 +38,127 @@ namespace foxsdr::slintlanek {
 namespace acc = cascade::core::access;
 
 #if defined(_WIN32)
-struct ToneOut::Impl {
-    static constexpr int kRate = 22050;
-    static constexpr int kBlockFrames = kRate / 20;   // 50 ms
-    static constexpr int kBlocks = 4;
+// THE WINDOW NEVER WAITS LONG FOR THE SOUND SYSTEM. waveOutOpen has been seen not to return (the 0.96.4 field hang, core/audio_open.hpp), and start() runs on the window thread: so the open, and the
+// close, run on threads of their own that share nothing with the ToneOut but the answer. start() waits a quarter of a second for that answer, which an output that works gives well inside; past it the
+// tone counts as running with nothing to write to, and feed() takes the answer on the tick it has come. What is left on the window thread is waveOutWrite, which only queues a block.
+namespace {
+constexpr int kToneRate = 22050;
+constexpr int kToneBlockFrames = kToneRate / 20;   // 50 ms
+constexpr int kToneBlocks = 4;
+constexpr std::chrono::milliseconds kToneOpenWait{250};
+
+std::function<unsigned()> g_openForTest;
+
+// An opened output and its blocks. On the heap and moved whole, so the addresses the sound system was given stay good until it is closed.
+struct ToneDevice {
     HWAVEOUT dev = nullptr;
-    std::array<WAVEHDR, kBlocks> hdr{};
-    std::array<std::vector<short>, kBlocks> pcm;
-    acc::ToneRenderer renderer{static_cast<float>(kRate)};
+    std::array<WAVEHDR, kToneBlocks> hdr{};
+    std::array<std::vector<short>, kToneBlocks> pcm;
+};
+
+// One open in progress: what the thread that opens and the window both hold.
+struct ToneOpening {
+    std::mutex m;
+    std::condition_variable cv;
+    bool done = false;
+    bool abandoned = false;   // the tone was switched off before the answer: whoever opened it closes it
+    bool hooked = false;      // the test seam answered: no sound call was made, and none is to be
+    MMRESULT result = MMSYSERR_NOERROR;
+    std::unique_ptr<ToneDevice> device;
+};
+
+void shutToneDevice(ToneDevice& d) {
+    if (d.dev == nullptr) { return; }
+    waveOutReset(d.dev);
+    for (auto& h : d.hdr) { waveOutUnprepareHeader(d.dev, &h, sizeof(h)); }
+    waveOutClose(d.dev);
+    d.dev = nullptr;
+}
+
+void shutToneDeviceLater(std::unique_ptr<ToneDevice> d) {
+    if (!d || d->dev == nullptr) { return; }
+    std::thread([held = std::move(d)] { shutToneDevice(*held); }).detach();
+}
+
+// The opening thread's whole work.
+void openTone(const std::shared_ptr<ToneOpening>& o, const std::function<unsigned()>& standIn) {
+    auto device = std::make_unique<ToneDevice>();
+    MMRESULT result = MMSYSERR_NOERROR;
+    if (standIn) {
+        result = static_cast<MMRESULT>(standIn());
+    } else {
+        WAVEFORMATEX f{};
+        f.wFormatTag = WAVE_FORMAT_PCM;
+        f.nChannels = 2;
+        f.nSamplesPerSec = kToneRate;
+        f.wBitsPerSample = 16;
+        f.nBlockAlign = static_cast<WORD>(f.nChannels * f.wBitsPerSample / 8);
+        f.nAvgBytesPerSec = f.nSamplesPerSec * f.nBlockAlign;
+        result = waveOutOpen(&device->dev, WAVE_MAPPER, &f, 0, 0, CALLBACK_NULL);
+        if (result != MMSYSERR_NOERROR) {
+            device->dev = nullptr;
+        } else {
+            for (int i = 0; i < kToneBlocks; ++i) {
+                auto& block = device->pcm[static_cast<std::size_t>(i)];
+                block.assign(static_cast<std::size_t>(kToneBlockFrames) * 2, 0);
+                WAVEHDR& h = device->hdr[static_cast<std::size_t>(i)];
+                h.lpData = reinterpret_cast<LPSTR>(block.data());
+                h.dwBufferLength = static_cast<DWORD>(block.size() * sizeof(short));
+                waveOutPrepareHeader(device->dev, &h, sizeof(h));
+                h.dwFlags |= WHDR_DONE;   // free: the first feed() fills it
+            }
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(o->m);
+        o->done = true;
+        o->result = result;
+        o->hooked = static_cast<bool>(standIn);
+        if (!o->abandoned) { o->device = std::move(device); }
+    }
+    o->cv.notify_all();
+    if (device) { shutToneDevice(*device); }   // nobody wants it any more
+}
+}  // namespace
+
+struct ToneOut::Impl {
+    std::shared_ptr<ToneOpening> opening;   // an open whose answer has not been taken
+    std::unique_ptr<ToneDevice> device;
+    acc::ToneRenderer renderer{static_cast<float>(kToneRate)};
     std::vector<float> scratch;
     std::string error;
     Failure failure;
-    bool open = false;
+    bool open = false;     // running: with a device, with none (silent) or with the answer still to come
     bool silent = false;   // open with no device (sink/audio_silence.hpp)
+
+    // Takes the answer of the open in progress if it is there within `wait`.
+    void takeAnswer(std::chrono::milliseconds wait) {
+        if (!opening) { return; }
+        std::unique_lock<std::mutex> lock(opening->m);
+        if (!opening->cv.wait_for(lock, wait, [this] { return opening->done; })) { return; }
+        const MMRESULT result = opening->result;
+        const bool hooked = opening->hooked;
+        std::unique_ptr<ToneDevice> got = std::move(opening->device);
+        lock.unlock();
+        opening.reset();
+        if (result != MMSYSERR_NOERROR) {
+            error = "no sound output could be opened";
+            failure = Failure{Api::Mme, result == MMSYSERR_ALLOCATED ? Reason::Busy
+                                        : (result == WAVERR_BADFORMAT ? Reason::Format
+                                           : (result == MMSYSERR_NODRIVER || result == MMSYSERR_BADDEVICEID ? Reason::NoDevice : Reason::Other))};
+            open = false;
+            return;
+        }
+        if (hooked) {
+            silent = true;
+            return;
+        }
+        scratch.assign(static_cast<std::size_t>(kToneBlockFrames) * 2, 0.0f);
+        device = std::move(got);
+    }
 };
+
+void ToneOut::setOpenForTest(std::function<unsigned()> open) { g_openForTest = std::move(open); }
 
 ToneOut::ToneOut() : p_(std::make_unique<Impl>()) {}
 ToneOut::~ToneOut() { stop(); }
@@ -55,52 +166,51 @@ ToneOut::~ToneOut() { stop(); }
 bool ToneOut::start() {
     Impl& I = *p_;
     if (I.open) { return true; }
-    if (cascade::sink::nullAudioRequested()) {
+    if (!g_openForTest && cascade::sink::nullAudioRequested()) {
         I.silent = true;
         I.open = true;
         return true;
     }
-    WAVEFORMATEX f{};
-    f.wFormatTag = WAVE_FORMAT_PCM;
-    f.nChannels = 2;
-    f.nSamplesPerSec = Impl::kRate;
-    f.wBitsPerSample = 16;
-    f.nBlockAlign = static_cast<WORD>(f.nChannels * f.wBitsPerSample / 8);
-    f.nAvgBytesPerSec = f.nSamplesPerSec * f.nBlockAlign;
-    if (const MMRESULT opened = waveOutOpen(&I.dev, WAVE_MAPPER, &f, 0, 0, CALLBACK_NULL); opened != MMSYSERR_NOERROR) {
-        I.error = "no sound output could be opened";
-        I.dev = nullptr;
-        I.failure = Failure{Api::Mme, opened == MMSYSERR_ALLOCATED ? Reason::Busy
-                                      : (opened == WAVERR_BADFORMAT ? Reason::Format
-                                         : (opened == MMSYSERR_NODRIVER || opened == MMSYSERR_BADDEVICEID ? Reason::NoDevice : Reason::Other))};
-        return false;
+    if (I.opening) {
+        // An open that was switched off before it answered. Still unanswered: it is wanted again, and no second one is made. Answered since: its thread has closed it.
+        bool spent = false;
+        {
+            std::lock_guard<std::mutex> lock(I.opening->m);
+            spent = I.opening->done;
+            I.opening->abandoned = false;
+        }
+        if (spent) { I.opening.reset(); }
     }
-    I.scratch.assign(static_cast<std::size_t>(Impl::kBlockFrames) * 2, 0.0f);
-    for (int i = 0; i < Impl::kBlocks; ++i) {
-        I.pcm[static_cast<std::size_t>(i)].assign(static_cast<std::size_t>(Impl::kBlockFrames) * 2, 0);
-        WAVEHDR& h = I.hdr[static_cast<std::size_t>(i)];
-        h = WAVEHDR{};
-        h.lpData = reinterpret_cast<LPSTR>(I.pcm[static_cast<std::size_t>(i)].data());
-        h.dwBufferLength = static_cast<DWORD>(I.pcm[static_cast<std::size_t>(i)].size() * sizeof(short));
-        waveOutPrepareHeader(I.dev, &h, sizeof(h));
-        h.dwFlags |= WHDR_DONE;   // free: the first feed() fills it
+    if (!I.opening) {
+        I.opening = std::make_shared<ToneOpening>();
+        std::thread([o = I.opening, standIn = g_openForTest] { openTone(o, standIn); }).detach();
     }
     I.open = true;
-    return true;
+    I.takeAnswer(kToneOpenWait);
+    return I.open;
 }
 
 void ToneOut::stop() {
     Impl& I = *p_;
-    if (!I.open) { return; }
-    if (I.silent) {
-        I.silent = false;
-        I.open = false;
-        return;
+    if (I.opening) {
+        bool answered = false;
+        std::unique_ptr<ToneDevice> late;
+        {
+            std::lock_guard<std::mutex> lock(I.opening->m);
+            answered = I.opening->done;
+            if (answered) {
+                late = std::move(I.opening->device);
+            } else {
+                I.opening->abandoned = true;
+            }
+        }
+        if (answered) {
+            I.opening.reset();
+            shutToneDeviceLater(std::move(late));
+        }
     }
-    waveOutReset(I.dev);
-    for (auto& h : I.hdr) { waveOutUnprepareHeader(I.dev, &h, sizeof(h)); }
-    waveOutClose(I.dev);
-    I.dev = nullptr;
+    shutToneDeviceLater(std::move(I.device));
+    I.silent = false;
     I.open = false;
 }
 
@@ -111,10 +221,12 @@ const ToneOut::Failure& ToneOut::lastFailure() const { return p_->failure; }
 
 void ToneOut::feed(const acc::ToneParams& params) {
     Impl& I = *p_;
-    if (!I.open || I.silent) { return; }
-    for (auto& h : I.hdr) {
+    if (!I.open) { return; }
+    I.takeAnswer(std::chrono::milliseconds{0});   // an answer that came late; a refusal leaves running() false, which the window's tick reads
+    if (!I.open || !I.device) { return; }
+    for (auto& h : I.device->hdr) {
         if ((h.dwFlags & WHDR_DONE) == 0) { continue; }
-        I.renderer.render(params, static_cast<std::size_t>(Impl::kBlockFrames), I.scratch.data());
+        I.renderer.render(params, static_cast<std::size_t>(kToneBlockFrames), I.scratch.data());
         short* out = reinterpret_cast<short*>(h.lpData);
         for (std::size_t i = 0; i < I.scratch.size(); ++i) {
             float v = I.scratch[i];
@@ -122,7 +234,7 @@ void ToneOut::feed(const acc::ToneParams& params) {
             out[i] = static_cast<short>(v * 32000.0f);
         }
         h.dwFlags &= ~static_cast<DWORD>(WHDR_DONE);
-        waveOutWrite(I.dev, &h, sizeof(h));
+        waveOutWrite(I.device->dev, &h, sizeof(h));
     }
 }
 
@@ -164,8 +276,9 @@ std::unique_ptr<acc::Speaker> makeDeviceSpeaker() {
     return s;
 }
 #elif defined(__linux__)
+void ToneOut::setOpenForTest(std::function<unsigned()>) {}
 // ALSA, as the engine's own sound output reaches it: the PCM named by FOXSDR_ALSA_DEVICE (a test names a file-writing one), else "default" (PulseAudio, PipeWire and dmix all answer to it).
-// Non-blocking, no thread of its own, as the Windows path: each tick writes the blocks the device has room for.
+// Non-blocking, no thread of its own: each tick writes the blocks the device has room for.
 struct ToneOut::Impl {
     static constexpr unsigned kRate = 22050;
     static constexpr snd_pcm_uframes_t kBlockFrames = kRate / 20;   // 50 ms
@@ -259,6 +372,7 @@ void ToneOut::feed(const acc::ToneParams& params) {
 
 std::unique_ptr<acc::Speaker> makeDeviceSpeaker() { return nullptr; }   // no speech engine is part of this build; the tone above is the sound path
 #else
+void ToneOut::setOpenForTest(std::function<unsigned()>) {}
 struct ToneOut::Impl { std::string error = "no sound output on this platform"; Failure failure; };
 ToneOut::ToneOut() : p_(std::make_unique<Impl>()) {}
 ToneOut::~ToneOut() = default;
