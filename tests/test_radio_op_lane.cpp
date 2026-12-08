@@ -905,6 +905,120 @@ void testTheRestOfAChangeFollowsEachAnswer() {
     }
 }
 
+// RB1: A PASS OF MANY SETTINGS HOLDS THE OWNER NO LONGER THAN ONE SETTING. A field report from 0.99.118: an RTL-SDR refusing every control write while the
+// frequency and the gain were dragged held the control thread for seconds in submit(). Each refusal answered inside kInlineBudget, so each was waited for in
+// full, and the next command of the same pass started and waited again: the SUM had no bound. Here every call takes a fixed time under the budget and is
+// refused; the whole pass of submits (one beginPass, then all of them) must stay near one budget.
+// (a busy PC: more than one of drain's five seconds)
+bool drainLong(RadioOpLane& lane) { return drain(lane) || drain(lane) || drain(lane); }
+
+void testAPassOfRefusedChangesIsBoundedInTotal() {
+    std::printf("  a pass of many refused changes: the owner waits one budget in total, not one for each\n");
+    struct Case {
+        int callMs;
+        int changes;
+    };
+    for (const Case c : {Case{20, 60}, Case{100, 20}, Case{200, 12}}) {
+        for (const bool oneKey : {false, true}) {
+            auto d = std::make_shared<Driver>();
+            d->refuse = true;
+            Screen s;
+            RadioOpLane lane;
+            lane.beginPass();
+            const auto t0 = std::chrono::steady_clock::now();
+            for (int i = 0; i < c.changes; ++i) {
+                RadioOpLane::Op op = gainOp(d, s, 20 + i, Ms(3000), oneKey ? std::string("gain:IF") : "gain:" + std::to_string(i));
+                op.work = [d, v = 20 + i, ms = c.callMs] {
+                    std::this_thread::sleep_for(Ms(ms));
+                    return d->set(v);
+                };
+                (void)lane.submit(std::move(op));
+            }
+            const long long held = msSince(t0);
+            std::printf("    %2d changes of %3d ms, %s: the owner was held %lld ms\n", c.changes, c.callMs, oneKey ? "one key      " : "distinct keys", held);
+            // One budget (250 ms) with room for a loaded PC; waited for one at a time they take changes x callMs (1200 ms or more).
+            CHECK(held < 900);
+            CHECK(drainLong(lane));
+            // Nothing is lost: every change is sent (one key: the newest value wins and goes last), and each one sent is answered once.
+            CHECK(d->calls.load() == (oneKey ? s.dones : c.changes));
+            CHECK(s.dones == d->calls.load());
+            CHECK(s.refusals == s.dones);
+            // (one key: those the budget covered, each sent in turn, then the one it gave up on and the newest)
+            if (oneKey) { CHECK(d->calls.load() <= static_cast<int>(RadioOpLane::kInlineBudget.count()) / c.callMs + 3); }
+        }
+    }
+}
+
+// ...and the budget is a PASS's: once the owner says a new pass has begun, a healthy radio is answered inside submit again.
+void testANewPassHasABudgetOfItsOwn() {
+    std::printf("  a new pass has a whole budget again, and outside a pass each call has one\n");
+    auto d = std::make_shared<Driver>();
+    Screen s;
+    RadioOpLane lane;
+    const auto slow = [&](int v, int ms) {
+        RadioOpLane::Op op = gainOp(d, s, v);
+        op.work = [d, v, ms] {
+            std::this_thread::sleep_for(Ms(ms));
+            return d->set(v);
+        };
+        return op;
+    };
+    // A quick call is answered inside submit. (A PC too busy to run it inside the budget says nothing either way, so tries spread over a few seconds. With no
+    // budget left submit does not wait at all, and a 20 ms call is then never answered inside it, however many tries.)
+    const auto answeredInSubmit = [&](bool aNewPass, int v) {
+        for (int i = 0; i < 20; ++i) {
+            if (aNewPass) { lane.beginPass(); }
+            if (lane.submit(slow(v, 20))) { return s.shown == v; }
+            CHECK(drainLong(lane));
+            std::this_thread::sleep_for(Ms(200));
+        }
+        return false;
+    };
+    lane.beginPass();
+    CHECK(!lane.submit(slow(20, 400)));  // the whole of this pass's budget goes on it
+    CHECK(drainLong(lane));
+    CHECK(s.dones == 1);
+    CHECK(!lane.submit(slow(21, 20)));  // the same pass: nothing left to wait with, though the call is quick
+    CHECK(drainLong(lane));
+    CHECK(d->value.load() == 21);  // sent all the same
+    CHECK(answeredInSubmit(true, 22));  // a new pass: answered before submit returns, as ever
+    lane.beginPass();
+    CHECK(!lane.submit(slow(23, 400)));
+    CHECK(drainLong(lane));
+    lane.endPass();
+    CHECK(answeredInSubmit(false, 24));  // between passes nothing is shared: this call has a budget of its own
+    CHECK(answeredInSubmit(false, 25));
+}
+
+// WHAT CANCEL PUTS BACK, WHEN IT IS THE WORKER THAT READS IT (Op::remember): the read goes with the undo it feeds when changes are merged while queued, and is made
+// by the call that is really made. (Read on the owner thread instead, it waits behind a write still in the radio.)
+void testWhatUndoPutsBackIsReadByTheCallThatIsMade() {
+    std::printf("  what undo puts back is read by the worker, through merged changes too\n");
+    auto d = std::make_shared<Driver>();
+    Screen s;
+    RadioOpLane lane;
+    const auto change = [&](int v, const std::string& key) {
+        auto before = std::make_shared<int>(-1);
+        RadioOpLane::Op op = gainOp(d, s, v, Ms(3000), key);
+        op.remember = [d, before] { *before = d->value.load(); };
+        op.undo = [d, before] { d->set(*before); };
+        return op;
+    };
+    d->open = false;
+    CHECK(!lane.submit(change(15, "other"), Ms(1)));
+    CHECK(!lane.submit(change(20, "gain"), Ms(1)));  // queued
+    CHECK(!lane.submit(change(30, "gain"), Ms(1)));  // takes its place
+    CHECK(lane.queued() == 1);
+    openGate(*d, 1);   // the first has answered; the lane has not been polled
+    d->open = false;
+    lane.poll();       // ...now it has: the merged change is in the radio
+    CHECK(lane.busy());
+    lane.cancel();
+    d->open = true;
+    CHECK(drainLong(lane));
+    CHECK(d->value.load() == 15);  // what the radio had before the change that was cancelled
+}
+
 }  // namespace
 
 int main() {
@@ -928,5 +1042,8 @@ int main() {
     testTheLastWordWhenDoneWillNeverRun();
     testTheCallersScopesGoWithTheCall();
     testTheRestOfAChangeFollowsEachAnswer();
+    testAPassOfRefusedChangesIsBoundedInTotal();
+    testANewPassHasABudgetOfItsOwn();
+    testWhatUndoPutsBackIsReadByTheCallThatIsMade();
     return testSummary("test_radio_op_lane");
 }

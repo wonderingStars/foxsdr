@@ -9,6 +9,12 @@
 //   - a driver call runs on a worker thread, one at a time per radio;
 //   - the control thread waits at most `inlineBudget` for it, so a healthy
 //     radio still answers in the same pass, exactly as it did;
+//   - and that budget is the WHOLE PASS'S, not each call's (beginPass): a radio
+//     that refuses each of forty settings in 150 ms answers every one inside
+//     the budget, and waiting for each in turn held the thread six seconds
+//     (field freeze on 0.99.118, an RTL-SDR). Once a pass has waited that long
+//     on this lane, its further calls are started or queued and not waited for
+//     (between passes, endPass, each call has the whole budget);
 //   - past that the call is "pending": the control thread carries on, and
 //     poll() runs the completion on the control thread when the answer comes;
 //   - calls submitted meanwhile are queued and COALESCED by key (a drag of
@@ -43,8 +49,9 @@ class RadioOpLane {
 public:
     using Clock = std::chrono::steady_clock;
 
-    // How long the control thread waits for a call before it goes on without
-    // the answer. A healthy driver answers well inside it.
+    // How long the control thread waits, in all of one pass, for calls on one
+    // radio before it goes on without the answer. A healthy driver answers well
+    // inside it.
     static constexpr std::chrono::milliseconds kInlineBudget{250};
     // The limits past which the radio is called slow.
     static constexpr std::chrono::milliseconds kSdrPlaySettingLimit{3000};
@@ -73,6 +80,8 @@ public:
         // happens to the radio (a refusal's report). Runs on the worker, or on
         // the owner when the call had already returned; the radio is still alive.
         std::function<void(bool ok)> orphaned;
+        // WORKER: reads what undo is to put back, just ahead of work(). It goes with undo when queued changes are merged, so the call that is really made reads it.
+        std::function<void()> remember;
         std::function<void()> undo;           // WORKER: put the last good setting back
         std::function<void()> undone;         // OWNER: show what the radio now has
         // OWNER: the driver is still waiting for its own late answer (SDRplay).
@@ -115,7 +124,17 @@ public:
     void setSpawnForTest(std::function<void(std::function<void()>)> spawn) { spawn_ = std::move(spawn); }
 
     // True when the call finished (and done() has run) before this returned.
+    // Inside a pass, `inlineBudget` is what the PASS may wait: what its earlier
+    // submits waited comes off it.
     bool submit(Op op, std::chrono::milliseconds inlineBudget = kInlineBudget);
+    // The owner's marks around one pass: the submits between them share one
+    // budget, and a new pass has it whole again. (poll() is not that mark:
+    // submit() calls it itself.)
+    void beginPass() {
+        inPass_ = true;
+        waited_ = std::chrono::steady_clock::duration::zero();
+    }
+    void endPass() { inPass_ = false; }
     // Once a pass: completes what has answered and starts what is queued.
     void poll();
 
@@ -193,6 +212,8 @@ private:
     std::deque<Op> queue_;
     std::deque<Report> reports_;
     unsigned long long serial_ = 0;
+    std::chrono::steady_clock::duration waited_{};  // what this pass has waited for the radio, in all (real time, as the wait is)
+    bool inPass_ = false;
 };
 
 }  // namespace cascade::core

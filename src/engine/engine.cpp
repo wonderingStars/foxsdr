@@ -8178,29 +8178,29 @@ void Engine::applyRetuneNow(double centerHz, bool isPluginPreset) {
     rc.key = "frequency";
     rc.what = "retune";
     rx().tuneAskedHz_ = centerHz;
-    rc.call = [plan](cascade::source::DeviceSource& d) { return plan.reachable && d.setCenterFrequencyHz(plan.toldHz); };
+    // (whether this tune is outside what the radio publishes, for the refusal below: asked of the radio by the worker, never by this thread - a readback here
+    // waits behind a write that is still in the radio, once for each tune.)
+    const cascade::core::ConverterSetting conv = rx().pipeline_.converter();
+    const double radioHz = cascade::core::radioFromAir(conv, centerHz);
+    const auto outside = std::make_shared<bool>(false);
+    rc.call = [plan, radioHz, outside](cascade::source::DeviceSource& d) {
+        double loHz = 0.0;
+        double hiHz = 0.0;
+        *outside = d.frequencyRangeHz(loHz, hiHz) && (radioHz < loHz || radioHz > hiHz);
+        return plan.reachable && d.setCenterFrequencyHz(plan.toldHz);
+    };
     rc.done = [this, plan, centerHz, isPluginPreset, rateBeforeHz, errBefore](bool applied, const std::string&, bool driverSaid) {
         rx().pipeline_.finishTune(plan, applied);
         // A refusal the driver already said is not said again (noteTuneRefused, on this thread's count).
         g_tuneRefusalMark = driverSaid ? rre::refusalSequence() - 1 : rre::refusalSequence();
         finishRetune(centerHz, isPluginPreset, applied, rateBeforeHz, errBefore);
     };
-    // A REFUSAL AFTER THE RADIO HAS BEEN LEFT is still a report (noteTuneRefused is `done`'s, which will not run). What it would say is worked out now, on this
-    // thread, by noteTuneRefused's own rule: a refusal inside the published range with no converter is a busy driver and is not filed.
-    {
-        double loHz = 0.0;
-        double hiHz = 0.0;
-        const bool hasRange = rx().device_->frequencyRangeHz(loHz, hiHz);
-        const cascade::core::ConverterSetting conv = rx().pipeline_.converter();
-        const double radioHz = cascade::core::radioFromAir(conv, centerHz);
-        const bool outside = hasRange && (radioHz < loHz || radioHz > hiHz);
-        if (outside || cascade::core::converterActive(conv)) {
-            const void* const radio = rx().device_;
-            rc.orphanedRefusal = [radio, outside, kind = rx().sourceKind_]() {
-                rre::noteControlRefused(radio, kind.c_str(), rre::Control::Frequency, outside ? "outside the range this radio can do" : "the radio refused the tune", outside);
-            };
-        }
-    }
+    // A REFUSAL AFTER THE RADIO HAS BEEN LEFT is still a report (noteTuneRefused is `done`'s, which will not run). What it says follows noteTuneRefused's own rule:
+    // a refusal inside the published range with no converter is a busy driver and is not filed.
+    rc.orphanedRefusal = [radio = static_cast<const void*>(rx().device_), outside, converted = cascade::core::converterActive(conv), kind = rx().sourceKind_]() {
+        if (!*outside && !converted) { return; }
+        rre::noteControlRefused(radio, kind.c_str(), rre::Control::Frequency, *outside ? "outside the range this radio can do" : "the radio refused the tune", *outside);
+    };
     rc.undo = [back = rx().pipeline_.planTune(beforeHz)](cascade::source::DeviceSource& d) {
         if (back.reachable) { (void)d.setCenterFrequencyHz(back.toldHz); }  // (the view's memo is still that tune's: the cancelled one was never recorded)
     };
@@ -9952,13 +9952,15 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             }
             auto out = std::make_shared<FoxCommandResult>(res);
             const double asked = c.num[0];
-            // (what Cancel puts back, read only where there can be a Cancel: a radio whose calls stay on this thread is asked nothing it was not asked at 0.99.117)
             const bool offThread = radioLeavesControlThread();
-            const double before = offThread ? rx().device_->gainDb(text) : 0.0;
+            // (what Cancel puts back is READ BY THE WORKER, just ahead of the write: a readback on this thread waits behind a write that is still in the radio,
+            // once for each command. A radio whose calls stay on this thread has no Cancel and is asked nothing it was not asked at 0.99.117.)
+            const auto before = std::make_shared<double>(0.0);
             RadioCall rc;
             rc.key = "gain:" + text;
             rc.what = "gain change";
             rc.control = static_cast<int>(rre::Control::Gain);
+            rc.remember = [text, before](cascade::source::DeviceSource& d) { *before = d.gainDb(text); };
             rc.call = [text, asked](cascade::source::DeviceSource& d) { return d.setGainDb(text, asked); };
             rc.done = [this, out, text, asked, offThread](bool ok, const std::string& err, bool) {
                 if (!ok) {
@@ -9969,7 +9971,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                 }
                 finishGainWrite(text, asked, *out);
             };
-            rc.undo = [text, before](cascade::source::DeviceSource& d) { (void)d.setGainDb(text, before); };
+            rc.undo = [text, before](cascade::source::DeviceSource& d) { (void)d.setGainDb(text, *before); };
             rc.undone = [this, text]() { showDeviceGain(text); };
             if (radioCall(std::move(rc))) { return *out; }
             // Accepted, not answered: the control stays where the hand put it until the radio says.
@@ -9987,11 +9989,12 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                 if (rx().deviceGainNames_[i] != text) { continue; }
                 rx().deviceGainsDb_[i] = static_cast<float>(c.num[0]);
                 const double asked = static_cast<double>(rx().deviceGainsDb_[i]);
-                const double before = radioLeavesControlThread() ? rx().device_->gainDb(text) : 0.0;  // (for Cancel)
+                const auto before = std::make_shared<double>(0.0);  // (for Cancel; read by the worker, as SET_GAIN's is)
                 RadioCall rc;
                 rc.key = "gain:" + text;
                 rc.what = "gain change";
                 rc.control = static_cast<int>(rre::Control::Gain);
+                rc.remember = [text, before](cascade::source::DeviceSource& d) { *before = d.gainDb(text); };
                 rc.call = [text, asked](cascade::source::DeviceSource& d) { return d.setGainDb(text, asked); };
                 rc.done = [this, text, asked](bool ok, const std::string& err, bool) {
                     if (!ok) {
@@ -10001,7 +10004,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                     airspyRememberOpen();  // a no-op for any radio but an Airspy
                     noteGainWrite(text, asked, static_cast<unsigned>(scopedSlot()));
                 };
-                rc.undo = [text, before](cascade::source::DeviceSource& d) { (void)d.setGainDb(text, before); };
+                rc.undo = [text, before](cascade::source::DeviceSource& d) { (void)d.setGainDb(text, *before); };
                 rc.undone = [this, text]() { showDeviceGain(text); };
                 (void)radioCall(std::move(rc));
                 res.applied[0] = rx().deviceGainsDb_[i];
@@ -10019,7 +10022,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
         case FOXAPI_OP_SET_ANTENNA: {
             if (rx().device_ == nullptr) { return refuse(FOXAPI_NO_DEVICE, "no radio is open"); }
             auto out = std::make_shared<FoxCommandResult>(res);
-            const std::string before = radioLeavesControlThread() ? rx().device_->antenna() : std::string();  // (for Cancel)
+            const auto before = std::make_shared<std::string>();  // (for Cancel; read by the worker, as SET_GAIN's is)
             const auto showAntenna = [this]() {
                 rx().deviceAntenna_ = rx().device_->antenna();  // readback, not the request
                 // An RSP's gain ranges can follow its input (the RSPduo's Hi-Z has fewer LNA states).
@@ -10029,6 +10032,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             rc.key = "antenna";
             rc.what = "antenna change";
             rc.control = static_cast<int>(rre::Control::Antenna);
+            rc.remember = [before](cascade::source::DeviceSource& d) { *before = d.antenna(); };
             rc.call = [text](cascade::source::DeviceSource& d) { return d.setAntenna(text); };
             rc.done = [this, out, showAntenna](bool ok, const std::string& err, bool) {
                 if (!ok) {
@@ -10040,7 +10044,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                 }
                 showAntenna();
             };
-            rc.undo = [before](cascade::source::DeviceSource& d) { (void)d.setAntenna(before); };
+            rc.undo = [before](cascade::source::DeviceSource& d) { (void)d.setAntenna(*before); };
             rc.undone = showAntenna;
             if (radioCall(std::move(rc))) { return *out; }
             return res;
@@ -12880,6 +12884,10 @@ void Engine::teardown() {
 // control thread's loop in 3b (docs/engine-stage3.md).
 
 void Engine::pumpFrameBegin() {
+    // A NEW PASS: each radio's settings may be waited for again, for one budget in all (core/radio_op_lane.hpp). Before any command of the pass is applied.
+    for (const auto& r : receivers_) {
+        if (r) { r->radioOps_.beginPass(); }
+    }
     (void)rx().receiverSnapshot_->retryInstall();
     drainLocalCommands();
     // The engine API's queue, after the local one (engine/fox_engine_api.hpp).
@@ -13646,6 +13654,9 @@ void Engine::runPassPart(PassPart part) {
             pollSmeterCal();  // (a calibration being measured: engine_smeter.cpp)
             timed.end();
             cascade::core::stall::setPassPhase(PassPhase::Idle);
+            for (const auto& r : receivers_) {  // the pass is over: what is asked between passes is not counted against one
+                if (r) { r->radioOps_.endPass(); }
+            }
             break;
     }
 }

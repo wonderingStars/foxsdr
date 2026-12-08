@@ -1135,6 +1135,8 @@ private:
         // A refusal the driver did not say, for a call whose `done` will never run (the radio was left, or the change cancelled): only for a setting whose
         // report `done` makes. It may run on the radio's worker and must touch nothing of the engine's.
         std::function<void()> orphanedRefusal;
+        // worker, ahead of `call`: reads what `undo` is to put back. Only for a call that is on the lane; a radio whose calls stay on this thread has no Cancel and is not asked.
+        std::function<void(cascade::source::DeviceSource&)> remember;
         std::function<void(cascade::source::DeviceSource&)> undo;  // worker: put the last good setting back (Cancel)
         std::function<void()> undone;                             // here: show what the radio now has
     };
