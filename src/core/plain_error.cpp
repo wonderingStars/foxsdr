@@ -342,6 +342,15 @@ bool knownRadioProblem(const std::string& text, bool cut, Known& out) {
         out.advice = tr("The RX888 did not take its firmware. Unplug it, plug it back in, then pick it again. If it still fails, use Zadig to check that both of its USB identities (04B4:00F3 and 04B4:00F1) have the WinUSB driver.");
         return true;
     }
+    // THE SOUND CARD: what Windows said is in the card's sentence (source/soundcard_source.cpp windowsRefusal).
+    if (has("the card ") && has("E_ACCESSDENIED 0x80070005")) {
+        out.advice = tr("Windows is refusing microphone access, so this sound input cannot be opened. In Windows Settings, open Privacy & security, then Microphone, switch on Microphone access, Let apps access your microphone and Let desktop apps access your microphone, then open the sound card again.");
+        return true;
+    }
+    if (has("the card ") && has("(Windows code 0x")) {
+        out.advice = tr("Windows would not open this sound input. Close other programs that use it, check that Windows lets desktop programs use the microphone (Windows Settings, then Privacy & security, then Microphone), and try again.");
+        return true;
+    }
     return false;
 }
 

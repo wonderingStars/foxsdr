@@ -48,6 +48,7 @@
 #define TEST_GETPID getpid
 #endif
 
+#include "core/health_events.hpp"
 #include "core/config.hpp"
 #include "core/diag_log.hpp"
 #include "core/patch_devices.hpp"
@@ -1619,7 +1620,9 @@ const PaDeviceInfo* getDeviceInfo(PaDeviceIndex i) {
 const PaHostApiInfo* getHostApiInfo(PaHostApiIndex h) {
     return (h >= 0 && h < static_cast<PaHostApiIndex>(apis.size())) ? &apis[static_cast<std::size_t>(h)] : nullptr;
 }
+PaError probeAnswer = paNoError;  // when set, every format probe answers this (a card Windows will not let anybody look into)
 PaError isFormatSupported(const PaStreamParameters* in, const PaStreamParameters*, double rate) {
+    if (probeAnswer != paNoError) { return probeAnswer; }
     // Shared mode: 48 kHz. Exclusive (a WASAPI stream-info block): 192 kHz.
     const bool excl = in != nullptr && in->hostApiSpecificStreamInfo != nullptr;
     return (excl ? rate == 192000.0 : rate == 48000.0) ? paFormatIsSupported : paInvalidSampleRate;
@@ -1678,11 +1681,13 @@ PaError isStreamActive(PaStream* s) {
     return streams[indexOf(s)].active.load() ? 1 : 0;
 }
 const char* getErrorText(PaError) { return "scripted PortAudio error"; }
+PaHostErrorInfo hostError{};      // what Windows said about the last failure
+const PaHostErrorInfo* getLastHostErrorInfo() { return &hostError; }
 
 const cascade::source::SoundCardPaApi kApi = {
     &initialize,      &terminate,  &getDeviceCount, &getDefaultInputDevice, &getDeviceInfo,
     &getHostApiInfo,  &isFormatSupported, &openStream, &startStream, &abortStream,
-    &closeStream,     &isStreamActive, &getErrorText,
+    &closeStream,     &isStreamActive, &getErrorText, &getLastHostErrorInfo,
 };
 
 void addApi(PaHostApiTypeId type, const char* name) {
@@ -1830,6 +1835,83 @@ void testHostApiFilter() {
     CHECK(cascade::source::soundCardHostApiListed(paWASAPI));
     CHECK(cascade::source::soundCardHostApiListed(paALSA));
 }
+// (lane RF1) PortAudio says "Invalid device" for almost any refusal by Windows, a switched-off microphone privacy setting included; what Windows itself said is in
+// the host error, and the card's sentence carries it - early, so that the Patch page's 160-byte line keeps it.
+void testHostErrorReachesTheMessage() {
+    fakepa::scriptWindowsMachine();
+    const auto refused = [](PaHostApiTypeId type, long code, int deviceRow) {
+        fakepa::resetUse();
+        fakepa::refuseNext = 1;
+        fakepa::hostError.hostApiType = type;
+        fakepa::hostError.errorCode = code;
+        fakepa::hostError.errorText = "scripted host error";
+        auto b = cascade::source::makePortAudioSoundCardBackend(fakepa::kApi);
+        const std::vector<SoundCardDevice> list = b->listDevices();
+        std::string err;
+        CHECK(!b->open(list[static_cast<std::size_t>(deviceRow)], 2, 48000.0, false, &SoundCardSource::pushFrames, nullptr, err));
+        std::printf("      %s\n", err.c_str());
+        return err;
+    };
+    // Row 0 is the WASAPI input, row 1 ALSA's hardware input.
+    CHECK(refused(paWASAPI, static_cast<long>(0x80070005u), 0) == "the card refused to open (Windows: access denied, E_ACCESSDENIED 0x80070005): scripted PortAudio error");
+    CHECK(refused(paWASAPI, static_cast<long>(0x80004005u), 0) == "the card refused to open (Windows code 0x80004005): scripted PortAudio error");
+    CHECK(refused(paWASAPI, static_cast<long>(0x8889000Au), 0) == "the card refused to open (Windows: device in use, AUDCLNT_E_DEVICE_IN_USE 0x8889000A): scripted PortAudio error");
+    // Nothing from Windows, another host API's code, or a card that is not Windows' own: nothing is added.
+    CHECK(refused(paWASAPI, 0, 0) == "the card refused to open: scripted PortAudio error");
+    CHECK(refused(paALSA, -16, 0) == "the card refused to open: scripted PortAudio error");
+    CHECK(refused(paWASAPI, static_cast<long>(0x80070005u), 1) == "the card refused to open: scripted PortAudio error");
+    // A table without the call (an older stand-in) still refuses with its sentence.
+    cascade::source::SoundCardPaApi bare = fakepa::kApi;
+    bare.getLastHostErrorInfo = nullptr;
+    fakepa::resetUse();
+    fakepa::refuseNext = 1;
+    auto b = cascade::source::makePortAudioSoundCardBackend(bare);
+    std::string err;
+    CHECK(!b->open(b->listDevices()[0], 2, 48000.0, false, &SoundCardSource::pushFrames, nullptr, err));
+    CHECK(err == "the card refused to open: scripted PortAudio error");
+    // ...and the source's own error, which the window and the radio report read, carries it.
+    fakepa::resetUse();
+    fakepa::refuseNext = 100;
+    fakepa::hostError.hostApiType = paWASAPI;
+    fakepa::hostError.errorCode = static_cast<long>(0x80070005u);
+    SoundCardSource src([] { return cascade::source::makePortAudioSoundCardBackend(fakepa::kApi); });
+    SoundCardSettings s;
+    s.device = "Microphone (USB Audio CODEC)";
+    s.hostApi = "Windows WASAPI";
+    CHECK(!src.openWith(s));
+    CHECK(std::string(src.lastError()).find("E_ACCESSDENIED 0x80070005") != std::string::npos);
+
+    // EVERY FORMAT PROBE REFUSED (report 48, B3): the card then has no rates, and it said "offers no sample rate this format can use" and filed it as a rate
+    // fault - the probe's own answer thrown away. It says what the probe said, and the report's class follows.
+    using cascade::core::health::RadioReason;
+    const auto probed = [&](PaError answer, long code) {
+        fakepa::resetUse();
+        fakepa::probeAnswer = answer;
+        fakepa::hostError.hostApiType = paWASAPI;
+        fakepa::hostError.errorCode = code;
+        SoundCardSource card([] { return cascade::source::makePortAudioSoundCardBackend(fakepa::kApi); });
+        CHECK(!card.openWith(s));
+        const std::string said = card.lastError();
+        std::printf("      %s\n", said.c_str());
+        fakepa::probeAnswer = paNoError;
+        return said;
+    };
+    const std::string denied = probed(paInvalidDevice, static_cast<long>(0x80070005u));
+    CHECK(denied == "\"Microphone (USB Audio CODEC)\": the card refused to open (Windows: access denied, E_ACCESSDENIED 0x80070005): scripted PortAudio error");
+    CHECK(cascade::core::health::classifyRadioOpen("soundcard", denied) == RadioReason::Bind);
+    const std::string busy = probed(paInvalidDevice, static_cast<long>(0x8889000Au));
+    CHECK(cascade::core::health::classifyRadioOpen("soundcard", busy) == RadioReason::Busy);
+    const std::string gone = probed(paDeviceUnavailable, 0);
+    CHECK(gone == "\"Microphone (USB Audio CODEC)\": the card refused to open: scripted PortAudio error");
+    CHECK(cascade::core::health::classifyRadioOpen("soundcard", gone) != RadioReason::Rate);
+    // A real rate refusal still says rate.
+    const std::string rate = probed(paInvalidSampleRate, 0);
+    CHECK(rate == "\"Microphone (USB Audio CODEC)\" offers no sample rate this format can use");
+    CHECK(cascade::core::health::classifyRadioOpen("soundcard", rate) == RadioReason::Rate);
+    fakepa::resetUse();
+    fakepa::hostError = PaHostErrorInfo{};
+}
+
 
 // Item 1, in the REAL backend: while one card's abort hangs inside the host
 // API, another backend enumerates, a new source opens and streams, and the
@@ -3049,6 +3131,7 @@ int main() {
     testPatchLoanAndCentreBox();
     testHungCloseAtTheSource();
     testHostApiFilter();
+    testHostErrorReachesTheMessage();
     testRealBackendHungAbort();
     // The second review, item by item.
     testSameCardReopen();

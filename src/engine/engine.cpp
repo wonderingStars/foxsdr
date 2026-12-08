@@ -91,6 +91,7 @@
 
 #include "core/audio_open.hpp"
 #include "core/bias_tee.hpp"
+#include "core/mic_words.hpp"
 #include "engine/airspy_panel.hpp"
 #include "core/plugin_calls.hpp"
 #include "core/plugin_store_reasons.hpp"
@@ -1569,7 +1570,7 @@ void Engine::pollMicOpen() {
     if (!micOpen_.poll()) { return; }
     // The "still opening" line goes; a refusal says so in its place.
     if (transmitError_ == kAudioBusyNote) { transmitError_.clear(); }
-    if (!micOpen_.result().ok) { transmitError_ = FOX_TR_NOOP("no microphone could be opened"); }
+    if (!micOpen_.result().ok) { transmitError_ = cascade::core::kNoMicrophone; }
 }
 
 void Engine::applyAudioOpenResult() {
@@ -10978,7 +10979,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                 const cascade::gui::AudioOpen::Outcome outcome = micOpen_.request(-1);
                 if (outcome == cascade::gui::AudioOpen::Outcome::Finished) {
                     if (!micOpen_.result().ok) {
-                        transmitError_ = FOX_TR_NOOP("no microphone could be opened");
+                        transmitError_ = cascade::core::kNoMicrophone;
                     }
                 } else {
                     transmitError_ = kAudioBusyNote;
