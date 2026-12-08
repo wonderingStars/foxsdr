@@ -2042,8 +2042,8 @@ void Engine::refreshPatchLive() {
         if (!r->second->runner().squelchState(chan, level, open)) { continue; }
         raw.push_back({n.id, 1, static_cast<double>(level), 0.0, open, nullptr});
     }
-    // A speaker's output: its newest peak and how much it has written. The destination is immutable once made (its
-    // describe() is the same for its life), so only its error is hashed with the figures.
+    // A speaker's output: its newest peak and how much it has written. Only its error is hashed with the figures: describe() changes once at most (a
+    // sound device's gains "Playing on" when its stream starts) and is read again with the next figure that moves.
     for (const auto& d : patchDests_) {
         if (!d.second) { continue; }
         raw.push_back({d.first, 2, static_cast<double>(d.second->peak()), static_cast<double>(d.second->samples()), false,

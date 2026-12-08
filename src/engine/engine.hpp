@@ -542,6 +542,9 @@ private:
     // channel layout for the DSP thread, re-enumerates, and puts the Sinks
     // combo back on the device that is actually playing.
     void applyAudioOpenResult();
+    // AN ADDED RADIO'S OWN OUTPUT (radioAddOp), on the selected radio: asked for on its worker and never waited for, and what its answer means.
+    void openAddedRadioAudio(int deviceIndex, int tag);
+    void applyAddedRadioOpen(const cascade::gui::AudioOpen::Result& r);
     // Takes every live plugin handle off the pipeline and the UI, in the one
     // order that is safe, then unmaps the modules. The ONLY way any code here
     // may call PluginHost::unloadAll() — see the note in its body.
@@ -1541,6 +1544,8 @@ private:
     // behind a reopen would otherwise relabel the open already in flight.
     static constexpr int kAudioOpenByUser = 0;
     static constexpr int kAudioOpenByWatchdog = 1;
+    static constexpr int kAudioOpenByAdd = 2;           // an added radio's first output
+    static constexpr int kAudioOpenByAddFallback = 3;   // ...and the system default, when the chosen one refused it
     double& lastAudioLogSec_ = receivers_[0]->lastAudioLogSec_;
     std::size_t& audioRingLowWaterFrames_ = receivers_[0]->audioRingLowWaterFrames_;
     std::uint64_t& audioUnderrunsAtLogStart_ = receivers_[0]->audioUnderrunsAtLogStart_;

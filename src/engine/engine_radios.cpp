@@ -22,6 +22,7 @@
 #include "engine/radio_refusal_data.hpp"
 #include "core/patch_devices.hpp"
 #include "core/receiver_tables.hpp"
+#include "sink/pa_init.hpp"
 #include "source/kiwisdr_source.hpp"
 #include "source/raw_iq_net_source.hpp"
 #include "source/siggen_source.hpp"
@@ -157,7 +158,10 @@ FoxCommandResult Engine::radioAddOp(const FoxCommand& c, const std::string& text
 
     // THE SLOT COMES INTO BEING: the receiver is built whole outside the lock (its pipeline allocates), then put in under the exclusive lock and the mask
     // bit raised. Nothing reads a slot whose bit is not set.
-    std::unique_ptr<Receiver> r = std::make_unique<Receiver>(cascade::core::Pipeline::Config{kSampleRateHz, kFftSize, kAveragingAlpha, /*audioEnabled=*/true});
+    // ITS PIPELINE OPENS NO SOUND OUTPUT HERE (0.99.119). Pa_OpenStream has no timeout, and this is the control thread inside a command: a freeze report
+    // had it there, on an overloaded machine. The output is asked for on a worker below.
+    std::unique_ptr<Receiver> r = std::make_unique<Receiver>(cascade::core::Pipeline::Config{kSampleRateHz, kFftSize, kAveragingAlpha, /*audioEnabled=*/false});
+    r->pipeline_.expectStereoOutput();
     r->radioNumber_ = static_cast<std::uint32_t>(slot) + 1u;
     // THE PLUGIN API CORE OWNS EVERY RADIO'S SNAPSHOT (stage 6), so a plugin's get_state on this radio never meets a snapshot being freed: the receiver adopts the core's, and
     // it is emptied (a default state is published) so that a radio added where another was reads as new until its first pass.
@@ -181,15 +185,18 @@ FoxCommandResult Engine::radioAddOp(const FoxCommand& c, const std::string& text
             gen.setTone(0, offset, -20.0f);
             gen.setNoiseFloorDb(-90.0f);
         }
-        // THE SAME OUTPUT AS THE FIRST RADIO'S, when that one has an open sink: every radio plays through its own stream to the chosen device and the
-        // system mixes them (design section 6).
-        // (A Pipeline opens the system default output when it is built, as the first radio's did: a radio that is already playing on the output the first
-        // radio chose is left alone - reopening a stream that is open disturbs it - and one that is not is opened on it.)
-        cascade::sink::AudioOut& first = receivers_[0]->pipeline_.audio();
-        cascade::sink::AudioOut& mine = rx().pipeline_.audio();
-        if (first.everOpened() && (!mine.everOpened() || !mine.streamAlive() || mine.openedDeviceRequested() != first.openedDeviceRequested())) {
-            (void)requestAudioOpen(first.openedDeviceRequested(), false);
-        }
+        // THE SAME OUTPUT AS THE FIRST RADIO'S, when that one has an open sink, else the system default: every radio plays through its own stream to
+        // the chosen device and the system mixes them (design section 6). On a worker, one added radio's open at a time, and never waited for: the radio
+        // runs at once and its sound starts when the open lands (pollAudioOpen). The gate is this radio's own, for this open and for the watchdog's
+        // re-opens after it.
+        rx().audioOpen_.bind(
+            [open = rx().pipeline_.audioOpener()](int device) {
+                const std::unique_lock<std::timed_mutex> turn(cascade::sink::paWorkerOpenTurn(), cascade::sink::kWorkerOpenTurnWait);
+                return open(device);
+            },
+            [this] { pauseWaitWatchdog(); }, [this] { resumeWaitWatchdog(); });
+        const cascade::sink::AudioOut& first = receivers_[0]->pipeline_.audio();
+        openAddedRadioAudio(first.everOpened() ? first.openedDeviceRequested() : -1, kAudioOpenByAdd);
         if (!generator) {
             rx().sourceError_.clear();
             if (restoreEntry_ != nullptr) {
@@ -261,7 +268,8 @@ void Engine::removeReceiverSlot(std::size_t slot) {
         // destruction below would free the device under that worker (the lane's own destructor abandons with no keep-alive). So the radio goes to the lane, as a source
         // change and the quit do (installSource, shutdownStop): the lane releases it on the worker when the call returns, and this thread does not wait for it.
         if (rx().radioOps_.busy()) { installSource(nullptr); }
-        rx().pipeline_.audio().close();
+        // THE OUTPUT IS LET GO WITHOUT WAITING FOR IT: a close is a driver call, and an open that is still out holds the sink until it returns.
+        rx().audioOpen_.releaseAndClose(rx().pipeline_.audioCloser());
     }
     if (scannerSlot_ == slot && scanner_.active()) { scanner_.stop(); }
     if (scannerSlot_ == slot) { scannerSlot_ = 0; }

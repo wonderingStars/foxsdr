@@ -24,8 +24,8 @@
 const Row kRows[] = {
     {"src/core/airband_gate.hpp", 1, 0, 1, 1, "kThreadDiskJob",
      ""},
-    {"src/core/audio_open.hpp", 1, 1, 0, 0, "",
-     "AudioOpen's open worker (a PortAudio / WASAPI call the window bounds itself, kOpenBound, under a WatchdogPause) and the reap that abandons it - NOT COVERED by this batch (the window's own bound is its watch)"},
+    {"src/core/audio_open.hpp", 2, 1, 0, 0, "",
+     "AudioOpen's open worker (a PortAudio / WASAPI call the window bounds itself, kOpenBound, under a WatchdogPause), the reap that abandons it, and the one-shot detached close of a removed radio's output (0.99.119), which ends with its close and which nothing waits for - NOT COVERED by this batch (the window's own bound is its watch)"},
     {"src/core/config_writer.hpp", 1, 1, 1, 1, "kThreadConfigWrite", R_REAP},
     {"src/core/consent_file.cpp", 1, 0, 1, 1, "kThreadDiskJob",
      ""},   // consent::Watch's reader (lane E27): every look at the settings file, one registration a look; bounded at the destructor, then left to finish by itself
@@ -51,8 +51,8 @@ const Row kRows[] = {
      "the MQTT publisher's one worker (connect, publish, reconnect with back-off; every wait bounded and cut by stop(), which joins it): decode messages are queued to it and a stuck broker only stops its own queue - NOT COVERED by this batch (feat/signal-blocks-3; the engine does not start it yet)"},
     {"src/core/os_crash_record.cpp", 1, 0, 0, 0, "",
      "a one-shot lookup of the operating system's event log with its own retry interval, bounded by the caller's wait - NOT COVERED by this batch (a known gap)"},
-    {"src/core/patch_audio.cpp", 3, 0, 1, 1, "kThreadDiskJob",
-     "the other two spawns: the orphaned file's close (a one-line detached helper) and the MP3 destination's writer loop (Mp3Dest::work) - NOT COVERED by this batch (a known gap)"},
+    {"src/core/patch_audio.cpp", 5, 0, 1, 1, "kThreadDiskJob",
+     "the other two spawns: the orphaned file's close (a one-line detached helper) and the MP3 destination's writer loop (Mp3Dest::work) - NOT COVERED by this batch (a known gap) And (0.99.119) a patch sound device's one-shot open and close, each detached and ending with its one driver call, which nothing waits for - NOT COVERED"},
     {"src/core/patch_radio.cpp", 1, 0, 1, 1, "kThreadPatchSource", ""},
     {"src/core/pipeline.cpp", 4, 0, 2, 4, "kThreadDsp,kThreadSource", ""},
     {"src/core/power_log.hpp", 1, 0, 0, 0, "",

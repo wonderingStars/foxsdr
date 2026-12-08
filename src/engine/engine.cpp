@@ -558,6 +558,8 @@ constexpr double kScanUserTuneEpsHz = 0.5;
 const char* const kAudioBusyNote = FOX_TR_NOOP("audio device busy - still opening");
 // ...and what it says when the picked device refused and the sound carried on where it was. Taken down by the next pick that works.
 const char* const kAudioRefusedPickNote = FOX_TR_NOOP("That sound output would not start, so FoxSDR is still playing through the one you had before.");
+// ...and when there is no sound at all.
+const char* const kAudioStoppedNote = FOX_TR_NOOP("The sound stopped and FoxSDR could not start it again. Check that your speakers or headphones are connected, then choose them again under Sinks.");
 // Monotonic milliseconds for the retune coalescer — steady_clock, because a
 // wall-clock step (NTP, DST) must never stall or flood the tune pacing.
 double steadyNowMs() {
@@ -1578,6 +1580,10 @@ void Engine::applyAudioOpenResult() {
     // lives under Pipeline's audioMutex_ and belongs to the Pipeline, which an
     // abandoned worker may outlive. See Pipeline::audioOpener().
     rx().pipeline_.publishAudioChannels(r.ok);
+    if (r.tag == kAudioOpenByAdd || r.tag == kAudioOpenByAddFallback) {
+        applyAddedRadioOpen(r);
+        return;
+    }
 
     // Re-enumerate now that the sink is this thread's again: the list is how
     // the row below is resolved, and the reason a stream died is usually that
@@ -1592,7 +1598,7 @@ void Engine::applyAudioOpenResult() {
     if (!r.ok && !keptOld) {
         // Say so rather than failing silently — silent failure is the exact
         // bug this whole path exists to end. The next tick tries again.
-        rx().audioHealthNote_ = tr("The sound stopped and FoxSDR could not start it again. Check that your speakers or headphones are connected, then choose them again under Sinks.");
+        rx().audioHealthNote_ = tr(kAudioStoppedNote);
         // The Sinks combo subscripts deviceIndex_ guarded only by "not empty",
         // so leaving a stale row against a shorter list is an out-of-bounds
         // read on the very next frame.
@@ -1607,13 +1613,14 @@ void Engine::applyAudioOpenResult() {
     // the panel would name the old device while audio came out of another.
     // After a refused pick that is the output that was already playing.
     const int shownDevice = keptOld ? sink.openedDeviceRequested() : r.deviceIndex;
-    for (int i = 0; i < static_cast<int>(devices_.size()); ++i) {
+    const bool rowIsThisRadios = scopedSlot() == 0;   // the Sinks list picks radio 1's output: an added radio's re-open does not move its row
+    for (int i = 0; rowIsThisRadios && i < static_cast<int>(devices_.size()); ++i) {
         if (devices_[static_cast<std::size_t>(i)].index == shownDevice) {
             deviceIndex_ = i;
             break;
         }
     }
-    if (shownDevice < 0) {
+    if (rowIsThisRadios && shownDevice < 0) {
         for (int i = 0; i < static_cast<int>(devices_.size()); ++i) {
             if (devices_[static_cast<std::size_t>(i)].isDefault) { deviceIndex_ = i; }
         }
@@ -1661,6 +1668,30 @@ void Engine::applyAudioOpenResult() {
                       : tr("output device stopped and was restarted (%d times)"),
                   rx().audioRecoveries_);
     rx().audioHealthNote_ = buf;
+}
+
+void Engine::openAddedRadioAudio(int deviceIndex, int tag) {
+    (void)rx().audioOpen_.requestNoWait(deviceIndex, tag);
+    rx().audioHealthNote_ = tr(kAudioBusyNote);
+}
+
+// It follows radio 1's choice, so the Sinks row is not touched; and when that choice refuses it the radio plays on the system default, which is what it
+// did when its pipeline opened the default where it was built.
+void Engine::applyAddedRadioOpen(const cascade::gui::AudioOpen::Result& r) {
+    if (r.ok) {
+        rx().audioHealthNote_ = r.tag == kAudioOpenByAddFallback ? std::string(tr(kAudioRefusedPickNote)) : std::string();
+        return;
+    }
+    cascade::sink::AudioOut& sink = rx().pipeline_.audio();
+    if (r.deviceIndex >= 0) {
+        cascade::core::diagLogf("audio: the chosen output was refused for an added radio (host API %s, error %d); opening the system default",
+                                cascade::core::health::audioApiWord(sink.lastRefusedApi()), sink.lastOpenErrorCode());
+        (void)sink.takeRefusedOpens();
+        openAddedRadioAudio(-1, kAudioOpenByAddFallback);
+        return;
+    }
+    // No sound for this radio. A machine on which radio 1 never had an output says nothing new about it.
+    rx().audioHealthNote_ = receivers_[0]->pipeline_.audio().everOpened() ? std::string(tr(kAudioStoppedNote)) : std::string();
 }
 
 bool Engine::soapyScanGated() const {
