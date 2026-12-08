@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "gui/app_window.hpp"
+#include "core/list_text.hpp"
 #include "core/patch_table_words.hpp"
 #include "core/cat_scope.hpp"
 #include "core/config_halves.hpp"
@@ -12709,7 +12710,7 @@ const AppWindow::PatchListCache& AppWindow::patchLists() {
         d.label = it.name;
         d.key = it.detail;
         // A key the item cut (159 bytes) is read whole.
-        if (std::strlen(it.detail) >= sizeof(it.detail) - 1u) {
+        if (cascade::core::listTextMayBeCut(it.detail)) {
             readFactText(("fact.patch.device." + std::to_string(it.id)).c_str(), d.key);
         }
         d.rateHz = it.value[0];

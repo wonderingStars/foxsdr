@@ -2483,6 +2483,39 @@ QuickCardModel cardNow(const Fx& f, const std::string& title) {
     return none;
 }
 
+// LANE UB1: a list item cuts BETWEEN two characters, so a cut key or path is 156 to 159 bytes long, not always 159; read short of the full length it is still cut.
+void aKeyCutBetweenTwoCharactersIsReadWhole() {
+    std::printf("a key cut between two characters is read whole\n");
+    StubTable t;
+    fillLists(t);
+    const std::string key = "iqfile|path=C:/Users/" + std::string(137, 'u') + "\xc3\xa9/take.wav";   // the 2-byte e acute straddles byte 159
+    t.add(FOXAPI_LIST_PATCH_DEVICES, 5, "Recording: take.wav", key.substr(0, 158).c_str());
+    t.facts["fact.patch.device.5"] = key;
+    PatchLists l;
+    readLists(t, 5, l);
+    CHECK(!l.devices.empty() && l.devices.back().key == key);
+}
+
+// ...and a converter set for a radio with a long key is still that radio's in the quick patch picker.
+void aLongRadioKeyKeepsItsConverter() {
+    std::printf("a long radio key keeps its converter\n");
+    for (const std::size_t len : {std::size_t{20}, std::size_t{200}}) {
+        Fx f(starterPatch());
+        quickBench(f);
+        const std::string key = "soapy|driver=remote,label=" + std::string(len, 'k');
+        f.t.add(FOXAPI_LIST_PATCH_DEVICES, 5, "Far radio", key.substr(0, 159).c_str());
+        if (key.size() > 159) { f.t.facts["fact.patch.device.5"] = key; }
+        f.t.add(FOXAPI_LIST_CONVERTERS, 0, "", key.substr(0, 159).c_str(), 0, 2.0, 9.75e9, 0);   // a down-converter at 9.75 GHz: ADS-B is out of its reach
+        f.t.facts["fact.converter.key.1"] = key;
+        f.tickBump();
+        f.page.quickOpen(f.t, f.sub);
+        f.page.quickTick(quickIndex(f.page.quickModel(), "ADS-B"), true);
+        const QuickCardModel card = cardNow(f, "ADS-B");
+        CHECK(card.not_offered.find("Far radio") != std::string::npos);
+        for (const auto& r : card.radios) { if (r.label.find("Far radio") != std::string::npos) { CHECK(!r.enabled); } }
+    }
+}
+
 void theGalleryIsBuiltFromTheTable() {
     Fx f(starterPatch());
     quickBench(f);
@@ -4868,6 +4901,8 @@ int main() {
     RUN(everySentenceIsADrawers);
     RUN(sourcesStateWhatWeDo);
     RUN(listsAreRead);
+    RUN(aKeyCutBetweenTwoCharactersIsReadWhole);
+    RUN(aLongRadioKeyKeepsItsConverter);
     RUN(liveIsRead);
     RUN(lookIsRead);
     RUN(smallRules);

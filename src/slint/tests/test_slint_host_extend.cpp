@@ -1146,6 +1146,15 @@ void storePluginPage() {
         const StoreModel cm = storeModel(cutT, o);
         CHECK(!cm.plugin.screenshots.empty() && at(cm.plugin.screenshots, 0).path == longPath);
     }
+    // ...and one cut BETWEEN two characters, so shorter than 159 bytes, is cut all the same (lane UB1: a user folder with an accented letter)
+    {
+        StubTable cutT = storeTable();
+        const std::string longPath = "C:/Users/" + std::string(148, 'p') + "Ã©/store-cache/aaaa.png";   // the 2-byte e acute straddles byte 159
+        cutT.add(FOXAPI_LIST_STORE_PICTURES, 1, kShaA.c_str(), longPath.substr(0, 157).c_str(), kActive, 2);
+        cutT.facts["fact.store.picture." + kShaA + ".path"] = longPath;
+        const StoreModel cm = storeModel(cutT, o);
+        CHECK(!cm.plugin.screenshots.empty() && at(cm.plugin.screenshots, 0).path == longPath);
+    }
     // a picture is queued: the one transfer slot is held
     CHECK(m.picture_busy && !m.check_enabled);
     // no picture published: one frame that says so

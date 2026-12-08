@@ -170,12 +170,139 @@ int main() {
 #elif defined(_WIN32)
 #include "lanek_audio.hpp"
 
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
+
+namespace {
+using foxsdr::slintlanek::ToneOut;
+
+// A sound driver that takes its time: the open is held until the test lets go, ten seconds at most, and then answers `result`. Nothing is opened and nothing is heard.
+struct SlowDriver {
+    std::mutex m;
+    std::condition_variable cv;
+    bool released = false;
+    std::atomic<int> calls{0};
+    std::atomic<int> answered{0};
+    unsigned result = 0;
+    unsigned open() {
+        ++calls;
+        std::unique_lock<std::mutex> lock(m);
+        cv.wait_for(lock, std::chrono::seconds(10), [&] { return released; });
+        const unsigned r = result;
+        lock.unlock();
+        ++answered;
+        return r;
+    }
+    void release() {
+        { std::lock_guard<std::mutex> lock(m); released = true; }
+        cv.notify_all();
+    }
+};
+
+double msSince(std::chrono::steady_clock::time_point t) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); }
+
+std::shared_ptr<SlowDriver> slowDriver(unsigned result) {
+    auto d = std::make_shared<SlowDriver>();
+    d->result = result;
+    ToneOut::setOpenForTest([d] { return d->open(); });
+    return d;
+}
+
+bool until(const std::function<bool()>& done) {
+    const auto t = std::chrono::steady_clock::now();
+    while (!done()) {
+        if (msSince(t) > 5000.0) { return false; }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return true;
+}
+
+cascade::core::access::ToneParams quiet() { return cascade::core::access::ToneParams{}; }   // not audible
+
+// Switching the tone on, ticking, switching it off and closing the window never wait for the driver (bounds with room: the open is held 10 s).
+void aHeldOpenIsNotWaitedFor() {
+    auto d = slowDriver(0);
+    auto t = std::make_unique<ToneOut>();
+    auto at = std::chrono::steady_clock::now();
+    const bool started = t->start();
+    const double startMs = msSince(at);
+    std::printf("start() with the open held: %.0f ms\n", startMs);
+    CHECK(startMs < 2000.0);
+    CHECK(started && t->running());
+    at = std::chrono::steady_clock::now();
+    for (int i = 0; i < 20; ++i) { t->feed(quiet()); }
+    CHECK(msSince(at) < 2000.0);
+    t->stop();
+    CHECK(!t->running());
+    CHECK(t->start() && t->running());   // switched on again while the same open is still out: no second one
+    CHECK(d->calls.load() == 1);
+    at = std::chrono::steady_clock::now();
+    t->stop();
+    t.reset();   // the window closes with the open still out
+    CHECK(msSince(at) < 2000.0);
+    d->release();
+    CHECK(until([&] { return d->answered.load() == 1; }));
+}
+
+// The late answer is taken by the next tick: a success leaves the tone on, a refusal stops it with its reason (the section then says so).
+void theLateAnswerIsTaken() {
+    {
+        auto d = slowDriver(0);
+        ToneOut t;
+        CHECK(t.start());
+        d->release();
+        CHECK(until([&] { return d->answered.load() == 1; }));
+        for (int i = 0; i < 3; ++i) { t.feed(quiet()); std::this_thread::sleep_for(std::chrono::milliseconds(20)); }
+        CHECK(t.running());
+        CHECK(t.lastError().empty());
+        t.stop();
+        CHECK(!t.running());
+    }
+    {
+        auto d = slowDriver(4);   // MMSYSERR_ALLOCATED
+        ToneOut t;
+        CHECK(t.start());
+        CHECK(t.running());
+        d->release();
+        CHECK(until([&] { t.feed(quiet()); return !t.running(); }));
+        CHECK(t.lastError() == "no sound output could be opened");
+        CHECK(t.lastFailure().api == ToneOut::Api::Mme && t.lastFailure().reason == ToneOut::Reason::Busy);
+    }
+}
+
+// A driver that answers at once behaves as it always did.
+void aPromptAnswerIsImmediate() {
+    {
+        auto d = slowDriver(0);
+        d->release();
+        ToneOut t;
+        CHECK(t.start() && t.running() && t.lastError().empty());
+    }
+    {
+        auto d = slowDriver(2);   // MMSYSERR_BADDEVICEID
+        d->release();
+        ToneOut t;
+        CHECK(!t.start());
+        CHECK(!t.running());
+        CHECK(t.lastError() == "no sound output could be opened");
+        CHECK(t.lastFailure().reason == ToneOut::Reason::NoDevice);
+    }
+}
+}  // namespace
 
 // On Windows the tone's device is the waveOut mapper and the spoken readout is SAPI on the default output, which no test opens. What IS tested is that, with the
 // null-sound switch on (every test has it: tests/silent_audio.hpp), neither of them reaches the sound system (lane E24). Neither is fed or asked to speak until it
 // has said that it is the stand-in, so this is silent even when it fails.
 int main() {
+    aHeldOpenIsNotWaitedFor();
+    theLateAnswerIsTaken();
+    aPromptAnswerIsImmediate();
+    ToneOut::setOpenForTest({});
     foxsdr::slintlanek::ToneOut t;
     CHECK(t.start());
     CHECK(t.running());

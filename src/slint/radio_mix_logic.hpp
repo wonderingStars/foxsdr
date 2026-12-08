@@ -15,9 +15,11 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
+#include "core/app_commands.hpp"
 #include "foxsdr_api.h"
 #include "radio_view.hpp"
 #include "workspace_logic.hpp"
@@ -112,6 +114,10 @@ struct DeviceRow {
     std::string name;
     std::string detail;         // "soapy:driver=rtlsdr", "rtlsdr:0" ...; "pluto:" and "rtltcp:" rows are not scanned devices
 };
+// A DEVICES entry as the card holds it. The entry's detail holds 159 bytes and a device id can be longer (a SoapySDR or Pluto id): the whole one is fact.source.id.<entry id>.
+DeviceRow deviceRowOf(int index, const FoxListItem& it, const std::function<bool(const std::string&, std::string&)>& fact);
+// RADIO_ADD of `id` into radio `slot`, started running. An id longer than the command's own text (an I/Q file path can be) travels beside it, to be sent with submit_text.
+cascade::core::cmd::QueuedCommand addRadioCommand(int slot, const std::string& id);
 struct DeviceChoice {
     std::string caption;        // what the key says
     std::string accessible;     // "Add Signal generator"

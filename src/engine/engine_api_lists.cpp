@@ -1347,6 +1347,8 @@ void Engine::buildApiLists03(ApiListBlock& b) {
     {
         const std::string now = converterRadioKeyNow();
         for (const auto& c : converters_) {
+            // The list item's detail holds 159 bytes and a radio key can be longer: the whole key of item <n>, for a reader that finds it cut.
+            fact("converter.key." + std::to_string(b.converters.size() + 1), c.first, true);
             const bool active = c.first == now;
             b.converters.push_back({c.first, static_cast<int>(c.second.mode), c.second.loHz, c.second.inverted,
                                     active, active ? &converterRadioCentre_ : nullptr});

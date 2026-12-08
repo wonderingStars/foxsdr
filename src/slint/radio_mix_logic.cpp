@@ -4,12 +4,14 @@
 
 #include "core/engine_vocab.hpp"
 #include "core/i18n.hpp"
+#include "core/list_text.hpp"
 #include "core/utf8_text.hpp"
 #include "host_logic.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 namespace foxsdr::slinthost {
 
@@ -186,6 +188,23 @@ std::vector<DeviceChoice> addChoices(const std::vector<DeviceRow>& rows, const s
         out.push_back(std::move(c));
     }
     return out;
+}
+
+DeviceRow deviceRowOf(int index, const FoxListItem& it, const std::function<bool(const std::string&, std::string&)>& fact) {
+    DeviceRow row;
+    row.index = index;
+    row.name = it.name;
+    row.detail = it.detail;
+    // A cut id is a different radio (or none), so the whole one is read from the fact the engine keeps beside the entry. Without it the entry's own text stands: the engine then refuses it in its own sentence.
+    if (cascade::core::listTextMayBeCut(it.detail)) {
+        std::string whole;
+        if (fact && fact("fact.source.id." + std::to_string(it.id), whole) && !whole.empty()) { row.detail = whole; }
+    }
+    return row;
+}
+
+cascade::core::cmd::QueuedCommand addRadioCommand(int slot, const std::string& id) {
+    return cascade::core::cmd::makeText(FOXAPI_OP_RADIO_ADD, id, slot, 1);
 }
 
 std::string paneNotice(const std::string& refusal, const std::string& restore, int radio) {

@@ -207,6 +207,8 @@ const Row kRows[] = {
      "lane X (the merged knob layer): the overlapped reader's worker, one per open controller and only while the person has switched controllers on and chosen the device; it ends on the controller's unplug or on close (bounded, 2 s). It reads a device that sends a report only when the knob moves, so a heartbeat would only ever say 'idle'; NOT COVERED by this batch."},
     {"src/input/midi_win.cpp", 1, 0, 0, 0, "",
      "lane X (the merged knob layer): the helper that makes a MIDI port's close bounded; no window opens a MIDI port (MIDI is an OPEN ROW of lane X), so nothing runs it in the product; NOT COVERED by this batch."},
+    {"src/slint/lanek_audio.cpp", 2, 0, 0, 0, "",
+     "UB1: the accessibility tone's sound open and close (Windows), each a short-lived detached thread inside one waveOut call, so that a sound system that does not answer cannot hold the window; the open's thread shares only its answer (a shared_ptr) and closes what it opened if the tone was switched off meanwhile, the close's thread owns the device whole. No heartbeat on purpose: there is no loop to beat in, and a call that never returns costs one blocked thread, which the hang watchdog must not file as a hang"},
     {"src/slint/lanex_bench.cpp", 1, 0, 0, 0, "",
      "lane X (the speed test): one worker that times the DSP blocks one item at a time, only after the person presses Run, ended by the last item, by Cancel (between items) or by the window closing (the destructor cancels and joins); it is a finite job of about ten seconds, not a loop that can stall."},
     {"src/engine/cat_link.cpp", 1, 0, 0, 0, "",

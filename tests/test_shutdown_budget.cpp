@@ -483,6 +483,9 @@ const KnownWait kKnownWaits[] = {
      "the bound the REQUESTING FRAME spends on a device open (Sinks combo, audio watchdog "
      "reopen) under a WatchdogPause - spent in the frame loop, which has ended before "
      "beginShutdown() raises the threshold"},
+    {"src/slint/lanek_audio.cpp", "kToneOpenWait", 0,
+     "the longest the new window's tick waits for the accessibility tone's sound open when its key is pressed (the open is a thread's own work): spent in the running window, never on a "
+     "shutdown path - stop() and the destructor hand the device to a thread and wait for nothing"},
     {"src/core/audio_open.hpp", "kNoWait", 0,
      "zero by construction - the once-a-frame ready-poll on a std::future, not a wait"},
     {"src/core/audio_open.hpp", "kQuitGrace", 0,
