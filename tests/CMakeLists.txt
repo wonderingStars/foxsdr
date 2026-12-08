@@ -1199,6 +1199,11 @@ endif()
 if(MSVC AND TARGET test_audio_lead_app)
     target_link_options(test_audio_lead_app PRIVATE /STACK:8388608)
 endif()
+# THE STACK OF test_radio_reports_engine (lane RR1): its main() holds some twenty test windows in one frame. The optimiser overlapped their slots (0x5C990 = 379 KB, dumpbin /disasm: the __chkstk size) until
+# a few more statements went into main, and then did not (0x206E10 = 2.1 MB): 0xC00000FD before the first line. Same remedy as above; nothing about the product moved.
+if(MSVC AND TARGET test_radio_reports_engine)
+    target_link_options(test_radio_reports_engine PRIVATE /STACK:8388608)
+endif()
 # THE GROUP-8 FIXTURE (window port group 8, API 0.3 section 8.7): a second real module - an I/Q
 # decoder (mute-while-running defaults ON), a DEVICE-CENTRE preset, a preset the host drops, a
 # preset with no label, and two marks on the spectrum - loaded beside the stage-1 fixture by the
