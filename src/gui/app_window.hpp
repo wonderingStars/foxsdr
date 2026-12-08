@@ -1768,6 +1768,9 @@ private:
     // the pipeline for it (scope mode, the patch view, the centre panels) read
     // this.
     cascade::core::SpectrumFrame lastFrame_;
+    // ...and where that frame sat when it was taken (first sound reads the kept frame, not the table).
+    double lastFrameCentreHz_ = 0.0;
+    double lastFrameSpanHz_ = 0.0;
 
     // --- WHAT THE TWO PANELS ARE ALLOWED TO SAY ABOUT THEMSELVES -------------
     //

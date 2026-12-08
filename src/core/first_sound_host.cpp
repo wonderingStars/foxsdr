@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/first_sound_host.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -123,6 +124,28 @@ void FirstSoundHost::tick(const FoxReceiverState& st, double nowS) {
         line_ = controller_.line();
         cascade::core::diagLogf("first sound: %s after %.1f s", resultName(controller_.result()), controller_.elapsedS());
     }
+}
+
+std::int32_t keptFrameSpectrum(const std::vector<float>& frame, std::uint64_t seq, double centreHz, double spanHz, std::uint64_t sinceSeq, FoxSpectrumInfo& info,
+                               float* bins, std::uint32_t cap) {
+    if (seq == 0 || seq <= sinceSeq || frame.empty() || bins == nullptr || cap == 0) { return FOXAPI_NO_CHANGE; }
+    const std::uint32_t n = static_cast<std::uint32_t>(frame.size());
+    const std::uint32_t out = std::min(cap, n);
+    if (out == n) {
+        std::copy(frame.begin(), frame.end(), bins);
+    } else {
+        for (std::uint32_t i = 0; i < out; ++i) {
+            const std::uint32_t a = static_cast<std::uint32_t>(std::uint64_t(i) * n / out);
+            const std::uint32_t b = std::max(static_cast<std::uint32_t>(std::uint64_t(i + 1) * n / out), a + 1);
+            bins[i] = *std::max_element(frame.begin() + a, frame.begin() + b);
+        }
+    }
+    info.seq = seq;
+    info.centreHz = centreHz;
+    info.spanHz = spanHz;
+    info.binCount = n;
+    info.copied = out;
+    return FOXAPI_OK;
 }
 
 std::unique_ptr<FirstSoundHost> startFirstSound(Startup start, const std::string& configPath, FirstSoundHost::Io io) {
