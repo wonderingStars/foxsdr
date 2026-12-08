@@ -45,6 +45,8 @@ std::optional<double> parseDegrees(const std::string& text, double lo, double hi
 // The text FOXAPP_OP_ROTATOR takes: {"action":"turn","az":..,"el":..}, {"action":"stop"} or {"action":"park"}.
 std::string rotatorTurnJson(double az, double el);
 std::string rotatorActionJson(const char* action);
+// The program interface's token as text: two hex digits a byte, so 32 random bytes are the 64 characters the engine takes.
+std::string tokenText(const std::uint8_t* bytes, std::size_t n);
 
 // ---- the macro recorder ----
 

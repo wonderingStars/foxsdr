@@ -64,6 +64,19 @@
 +1 state s4b.fact.srv.api.scope == "this computer only"
 +1 click "Serve the program interface"
 +15 state s4b.fact.srv.api.running == 0
+# the interface's own token (R2-01): made here, shown once, copied, hidden; the engine only ever says "set"
++1 state s4b.fact.wirec.srv.api.token == ""
++1 state s4b.token.length == 0
++1 click "Make a new token"
++15 state s4b.fact.wirec.srv.api.token == "set"
++1 state s4b.token.length == 64
++2 click "Copy the token"
++3 state gaps.clip != ""
++1 click "Hide the token"
++5 state s4b.token.length == 0
++1 state s4b.fact.wirec.srv.api.token == "set"
++1 click "Forget the interface token"
++12 state s4b.fact.wirec.srv.api.token == ""
 # the MCP server (G3-32): off at start; a token is stored and never shown
 +1 state s4b.fact.srv.mcp.running == 0
 +1 state s4b.fact.wirec.srv.mcp.token == ""

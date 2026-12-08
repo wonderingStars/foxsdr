@@ -15,6 +15,7 @@
 #include "core/app_commands.hpp"
 #include "core/i18n.hpp"
 #include "core/utf8_text.hpp"
+#include "net/web_auth.hpp"
 #include "lanek_logic.hpp"
 #include "lanel_logic.hpp"
 #include "plugin_kit.hpp"
@@ -78,8 +79,10 @@ struct S4bPublisher::Impl {
     foxsdr::slintkit::LiveTable table;
     using Handler = std::function<void(const std::string&)>;
     std::map<std::string, Handler> handlers;
-    struct Pending { int sec = 0; std::string what; int kind = 0; };   // kind 1: the macro save (the recording is let go when the engine accepts it)
+    struct Pending { int sec = 0; std::string what; int kind = 0; };   // kind 1: the macro save (the recording is let go when the engine accepts it); kind 2: a new interface token (shown once the engine has it)
     std::map<std::uint64_t, Pending> pending;
+    std::string tokenSent;    // the interface token on its way to the engine
+    std::string tokenShown;   // the one the engine took, for this window to show until it is hidden
     std::array<std::string, kSecCount> noteText;
     std::array<int, kSecCount> noteTone{};
     std::array<std::string, kSecCount> sig;
@@ -120,6 +123,19 @@ struct S4bPublisher::Impl {
         send(s, what, c);
     }
     void refuseHere(Sec s, const std::string& what, const std::string& why) { ++refused; setNote(s, what + ": " + why, kErr); }
+    // 32 random bytes as 64 hex characters, stored through the same setting command as any other; the engine keeps it in the protected store and never says it back.
+    void makeApiToken(Sec s, const std::string& what) {
+        std::uint8_t bytes[32] = {};
+        std::string why;
+        if (!cascade::net::randomBytes(bytes, sizeof bytes, why)) { refuseHere(s, what, cascade::i18n::tr("Windows gave no random numbers, so no token was made.")); return; }
+        tokenShown.clear();
+        tokenSent = tokenText(bytes, sizeof bytes);
+        Cmd c;
+        c.op = FOXAPP_OP_WIREC_SETTING;
+        c.text = std::string("srv.api.token") + "\x1F" + tokenSent;
+        send(s, what, c, 2);
+        dirty = true;
+    }
 
     void onAnswer(const FoxCommandResult& r) {
         const auto it = pending.find(r.ticket);
@@ -130,6 +146,10 @@ struct S4bPublisher::Impl {
         pending.erase(it);
         ++answered;
         if (kind == 1 && (r.status == FOXAPI_OK)) { recorderClear(); macroName.clear(); }
+        if (kind == 2) {
+            if (r.status == FOXAPI_OK) { tokenShown = tokenSent; }
+            tokenSent.clear();
+        }
         const std::string msg = trim(r.message);
         if (r.status == FOXAPI_OK || r.status == FOXAPI_NO_CHANGE) { if (!noteText[s].empty() && noteTone[s] == kErr) { noteText[s].clear(); } }
         else { ++refused; setNote(s, what + ": " + sll::refusalText(r.status, msg), kErr); }
@@ -437,7 +457,7 @@ struct S4bPublisher::Impl {
         wircTick(v, S, "api.on", tr("Serve the program interface"), "srv.api.enabled",
                  tr("Other programs can read the receiver's status, bookmarks and decoded lines, and retune it, over a WebSocket or an event stream."));
         wircTick(v, S, "api.all", tr("Let other computers connect to the program interface"), "srv.api.all",
-                 tr("Off: only programs on this computer can connect. On: they must sign in with the web page's user name and password, which needs a password set for the web page."));
+                 tr("Off: only programs on this computer can connect. On: other computers can connect too, and every program must send this interface's own token."));
         wholeField(v, S, "api.port", tr("Program interface port"), "srv.api.port", 1024, 65535);
         serverReadouts(v, tr("Program interface"), "srv.api", apiOn);
         if (apiOn && factOn("srv.api.running")) {
@@ -446,7 +466,20 @@ struct S4bPublisher::Impl {
             v.push_back(rReadout(tr("Retunes from programs"), fact("srv.api.tunes")));
         }
         v.push_back(rNote(tr("A program can read the status, bookmarks and decoded lines and retune the receiver. It cannot transmit, read or write files, change settings or run anything."), kDim));
-        if (fact("wirec.srv.api.all") == "1") { v.push_back(rNote(tr("The web page's user name and password are sent without encryption on this connection."), kWarn)); }
+        key(v, "api.token.make", tr("Make a new token"), [this, S] { makeApiToken(S, tr("Make a new token")); }, true,
+            tr("Makes a long random token for programs to sign in with, in place of any older one. It is shown once; programs using the older one are disconnected."));
+        if (!tokenShown.empty()) {
+            v.push_back(rNote(tr("Your token, shown only now. Copy it into your program."), kWarn));
+            v.push_back(rNote(tokenShown.substr(0, 32), kDim));
+            v.push_back(rNote(tokenShown.substr(std::min<std::size_t>(32, tokenShown.size())), kDim));
+            key(v, "api.token.copy", tr("Copy the token"), [this] { if (env.clipboard) { env.clipboard(tokenShown); } });
+            key(v, "api.token.hide", tr("Hide the token"), [this] { tokenShown.clear(); dirty = true; });
+        }
+        if (fact("wirec.srv.api.token") == "set") {
+            if (tokenShown.empty()) { v.push_back(rReadout(tr("Interface token"), tr("stored"))); }
+            key(v, "api.token.clear", tr("Forget the interface token"), [this, S] { tokenShown.clear(); setting(S, tr("Forget the interface token"), "srv.api.token", ""); });
+        }
+        if (fact("wirec.srv.api.all") == "1") { v.push_back(rNote(tr("The token crosses your network without encryption: use this only on a network you trust."), kWarn)); }
 
         // ---- the MCP server (G3-32)
         v.push_back(rHeading(tr("MCP server")));
@@ -537,6 +570,7 @@ std::string S4bPublisher::readState(const std::string& what, std::string& out) c
     if (what == "answered") { out = std::to_string(p.answered); return std::string(); }
     if (what == "macro.steps") { out = std::to_string(recorderSteps()); return std::string(); }
     if (what == "macro.active") { out = recorderActive() ? "1" : "0"; return std::string(); }
+    if (what == "token.length") { out = std::to_string(p.tokenShown.size()); return std::string(); }   // the LENGTH only: a drive script never reads the token
     if (what.rfind("note.", 0) == 0) {
         const std::string sec = what.substr(5);
         for (int s = 0; s < kSecCount; ++s) { if (sec == kSecName[s]) { out = p.noteText[s]; return std::string(); } }

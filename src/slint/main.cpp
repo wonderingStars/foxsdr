@@ -2544,6 +2544,7 @@ int main(int argc, char** argv) {
     {
         foxsdr::slints4b::S4bPublisher::Env e;
         e.ui = &*ui;
+        e.clipboard = clipSet;
         e.api = api;
         e.session = session;
         e.bounded = bounded.bounded();

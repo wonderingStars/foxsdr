@@ -122,14 +122,35 @@ std::string factOf(const ServerSet& set, const std::string& key) {
 
 const char* kWsKey = "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n";
 
+// This computer only: with a web password set, every program signs in with the web page's account.
 Config apiConfig() {
     Config c;
     c.api = true;
-    c.apiAll = true;                   // as if "every address" were ticked: every request must sign in ...
     c.apiPort = 0;
-    c.apiBindForTest = "127.0.0.1";    // ... but nothing is exposed beyond this computer by this test
     return c;
 }
+
+// As if "other computers" were ticked: the interface's own token and nothing else (R2-01). Nothing is exposed by this test: it binds this computer's address.
+Config netConfig(const std::string& token) {
+    Config c = apiConfig();
+    c.apiAll = true;
+    c.apiToken = token;
+    c.apiBindForTest = "127.0.0.1";
+    return c;
+}
+
+std::string bearer(const std::string& token) { return "Authorization: Bearer " + token + "\r\n"; }
+
+std::string answerTo(int port, const std::string& req) {
+    Client c;
+    if (!c.connect(static_cast<std::uint16_t>(port))) { return std::string(); }
+    c.sendBytes(req.data(), req.size());
+    c.waitEof(6000);
+    return std::string(c.got.begin(), c.got.end());
+}
+
+const std::string kToken1(64, 'a');
+const std::string kToken2 = std::string(63, 'b') + "-";
 
 }  // namespace
 
@@ -154,7 +175,7 @@ int main() {
     CHECK(port > 0);
 
     // ---- A: the password changes
-    CHECK(ask(port, statusReq("")) == 401);                                               // beyond this computer: no credentials, no entry
+    CHECK(ask(port, statusReq("")) == 401);                                               // a web password is set: no credentials, no entry
     CHECK(ask(port, statusReq(basic("admin", "first password here"))) == 200);            // the good login is remembered ...
     CHECK(ask(port, statusReq(basic("admin", "first password here"))) == 200);            // ... (and served from the memory the second time)
     Client ws, sse;
@@ -184,20 +205,61 @@ int main() {
     CHECK(endsWithPasses(set, ws2));
     acct.set("admin", r2);
 
-    // ---- B: the password is removed while the API listens beyond this computer
+    // ---- B: the password is removed while the interface is on, this computer only: the streams signed in under it end; local programs are then not asked, as before
     Client ws3;
     CHECK(ws3.connect(static_cast<std::uint16_t>(port)));
     const std::string ws3Req = "GET /ws HTTP/1.1\r\nHost: 127.0.0.1\r\n" + std::string(kWsKey) + basic("admin", "second password here") + "\r\n";
-    CHECK(ask(port, statusReq(basic("admin", "second password here"))) == 200);           // (remembered)
     ws3.sendBytes(ws3Req.data(), ws3Req.size());
     CHECK(waitHas(ws3, "101"));
     set.pass();
     acct.set("admin", std::string());                                                     // no password at all now
-    CHECK(ask(port, statusReq(basic("admin", "second password here"))) == 401);           // the stored login is not honoured
-    CHECK(ask(port, statusReq(basic("anyone", "anything"))) == 401);                      // and "no password" is not "open" beyond this computer
-    CHECK(ask(port, statusReq("")) == 401);
     CHECK(endsWithPasses(set, ws3));
+    CHECK(ask(port, statusReq("")) == 200);
+    set.configure(Config());
+
+    // ---- F: other computers (R2-01). The web page's account is never taken on this port; without a token of its own the interface does not listen at all.
+    acct.set("admin", r1);
+    set.configure(netConfig(std::string()));
+    CHECK(factOf(set, "srv.api.running") == "0");
+    CHECK(factOf(set, "srv.api.problem").find("Make a new token") != std::string::npos);
+    CHECK(!set.active());
+    set.configure(netConfig(kToken1));
+    const int nport = portOf(set);
+    CHECK(nport > 0);
+    CHECK(factOf(set, "srv.api.problem").empty());
+    CHECK(factOf(set, "srv.api.scope").find("own token") != std::string::npos);
+    CHECK(answerTo(nport, statusReq("")).find("WWW-Authenticate: Bearer") != std::string::npos);
+    CHECK(ask(nport, statusReq("")) == 401);
+    CHECK(ask(nport, statusReq(basic("admin", "first password here"))) == 401);           // the RIGHT web password is refused here
+    CHECK(ask(nport, statusReq(bearer(kToken1))) == 200);
+    CHECK(ask(nport, statusReq(bearer(kToken2))) == 401);
+    CHECK(ask(nport, statusReq("Authorization: Bearer \r\n")) == 401);
+    Client wsT;
+    CHECK(wsT.connect(static_cast<std::uint16_t>(nport)));
+    const std::string wsTReq = "GET /ws HTTP/1.1\r\nHost: 127.0.0.1\r\n" + std::string(kWsKey) + bearer(kToken1) + "\r\n";
+    wsT.sendBytes(wsTReq.data(), wsTReq.size());
+    CHECK(waitHas(wsT, "101"));
+    set.pass();
+    acct.set("admin", r2);                                                                // the web password changes: not this port's business
+    for (int i = 0; i < 12; ++i) { set.pass(); wsT.pump(60); }
+    CHECK(!wsT.eof);
+    set.configure(netConfig(kToken2));                                                    // a new token: the old one and everything opened under it ends
+    CHECK(endsWithPasses(set, wsT));
+    const int nport2 = portOf(set);
+    CHECK(ask(nport2, statusReq(bearer(kToken1))) == 401);
+    CHECK(ask(nport2, statusReq(bearer(kToken2))) == 200);
+    for (int i = 0; i < 5; ++i) { (void)ask(nport2, statusReq(bearer(kToken1))); }
+    CHECK(ask(nport2, statusReq(bearer(kToken1))) == 429);                                // guessing is counted
+    set.configure(Config());
+    // this computer only also takes the token (a program set up for it keeps working when the tick is taken off)
+    Config both = apiConfig();
+    both.apiToken = kToken1;
+    set.configure(both);
+    CHECK(ask(portOf(set), statusReq(bearer(kToken1))) == 200);
+    CHECK(ask(portOf(set), statusReq(basic("admin", "second password here"))) == 200);
+    CHECK(ask(portOf(set), statusReq("")) == 401);
     set.configure(Config());                                                              // everything off
+    acct.set("admin", std::string());
 
     // ---- this computer only: no password means the interface is open to the local programs, as before (a rule of the design: the Host check guards it)
     Config local;

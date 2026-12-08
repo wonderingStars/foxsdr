@@ -2,10 +2,11 @@
 // configuration of a REAL engine (not a stand-in account): the account is set, changed and removed with the engine's own SERVER_CONFIG op (the password is hashed by the engine's own worker), the
 // interface is switched on through the engine's own settings with "every address" ticked, and the engine's own control pass does the rest.
 //
-//   E1  no password set: "every address" does not start the interface and says why (no socket made)
-//   E2  a password set: the interface starts; no credentials = 401; the right login = 200; a WebSocket and an event stream are open under it
-//   E3  the password CHANGED: the old login is refused on the very next request, the new one is let in, and both streams opened under the old password end on the engine's passes
-//   E4  the password REMOVED: both streams opened under the new one end, nobody is let in (the stored login is not honoured), and the interface says it needs the account
+//   E1  "other computers" ticked, no token: the interface does not start and says where to make one (no socket made)
+//   E2  a token set through the engine's own settings: no credentials = 401; the web page's right login = 401 (its account is never taken on this port); the token = 200;
+//       the token is not in the settings file, a short or spaced one is refused, and a changed web password does not touch the programs
+//   E3  this computer only, a web password: the password CHANGED: the old login is refused, the new one let in, and the streams opened under the old password end
+//   E4  the password REMOVED: both streams opened under the new one end; local programs are not asked, as before
 //   E5  the account hook the interface reads is the engine's (a user name change alone also ends the streams)
 //
 // The interface binds 127.0.0.1 in every case (ServerSet::setApiBindForTest, a test-only seam that is not a setting), so "every address" is proved without a firewall prompt. Nothing leaves this computer;
@@ -99,25 +100,55 @@ void testAccountEndToEnd(const fs::path& dir) {
     Rig rig(dir);
     Access::wirec(rig.eng).servers.setApiBindForTest("127.0.0.1");
     rig.pass(4);
-    // E1: "every address", no password: the interface does not start and says why
+    // E1: "other computers", no token (a web password is there, and is not enough): the interface does not start and says where to make one
+    CHECK(serverConfig(rig, "{\"web\":{\"username\":\"admin\",\"password\":\"first password here\"}}") == FOXAPI_OK);
+    CHECK(accountIs(rig, "admin", true));
     CHECK(rig.status(setting("srv.api.port", std::to_string(freePort()))) == FOXAPI_OK);
     CHECK(rig.status(setting("srv.api.all", "1")) == FOXAPI_OK);
     CHECK(rig.status(setting("srv.api.enabled", "1")) == FOXAPI_OK);
-    CHECK(until(rig, [&] { return rig.fact("srv.api.problem").find("password") != std::string::npos; }));
+    CHECK(until(rig, [&] { return rig.fact("srv.api.problem").find("Make a new token") != std::string::npos; }));
     CHECK(rig.fact("srv.api.running") == "0");
 
-    // E2: a password set through the engine's own configuration
-    CHECK(serverConfig(rig, "{\"web\":{\"username\":\"admin\",\"password\":\"first password here\"}}") == FOXAPI_OK);
+    // E2: a token, through the engine's own settings
+    const std::string token = "e2eToken-0123456789_abcdefghijklmnopqrstuvwxyzABCDEF";
+    CHECK(rig.status(setting("srv.api.token", "tooshort")) != FOXAPI_OK);
+    CHECK(rig.status(setting("srv.api.token", token + " x")) != FOXAPI_OK);
+    CHECK(rig.status(setting("srv.api.token", token)) == FOXAPI_OK);
+    CHECK(rig.fact("wirec.srv.api.token") == "set");
+    CHECK(until(rig, [&] { return rig.fact("srv.api.running") == "1"; }));
+    const int nport = std::atoi(rig.fact("srv.api.port").c_str());
+    const std::string bearer = "Authorization: Bearer " + token + "\r\n";
+    CHECK(ask(nport, statusReq("")) == 401);
+    CHECK(ask(nport, statusReq(basic("admin", "first password here"))) == 401);
+    CHECK(ask(nport, statusReq(bearer)) == 200);
+    Client held;
+    CHECK(held.connect(static_cast<std::uint16_t>(nport)));
+    const std::string heldReq = "GET /events HTTP/1.1\r\nHost: 127.0.0.1\r\n" + bearer + "\r\n";
+    held.sendBytes(heldReq.data(), heldReq.size());
+    CHECK(waitHas(rig, held, "text/event-stream"));
+    rig.pass(3);
+    CHECK(serverConfig(rig, "{\"web\":{\"password\":\"zeroth password here\"}}") == FOXAPI_OK);
     CHECK(accountIs(rig, "admin", true));
-    // the interface retries on a configuration change of its own: switch it off and on so it looks at the account now in place
-    CHECK(rig.status(setting("srv.api.enabled", "0")) == FOXAPI_OK);
-    CHECK(rig.status(setting("srv.api.enabled", "1")) == FOXAPI_OK);
+    for (int i = 0; i < 20; ++i) { rig.pass(1); held.pump(40); }
+    CHECK(!held.eof);
+    CHECK(rig.status(setting("srv.api.token", "")) == FOXAPI_OK);                       // forgotten: it stops listening
+    CHECK(endsWithPasses(rig, held));
+    CHECK(until(rig, [&] { return rig.fact("srv.api.running") == "0"; }));
+
+    // this computer only from here: the web page's account, as before
+    CHECK(rig.status(setting("srv.api.all", "0")) == FOXAPI_OK);
+    CHECK(serverConfig(rig, "{\"web\":{\"clearPassword\":true}}") == FOXAPI_OK);   // cleared first, so the wait below is for the new one and not the one E2 left
+    CHECK(accountIs(rig, "admin", false));
+    CHECK(serverConfig(rig, "{\"web\":{\"password\":\"first password here\"}}") == FOXAPI_OK);
+    CHECK(accountIs(rig, "admin", true));
     CHECK(until(rig, [&] { return rig.fact("srv.api.running") == "1"; }));
     const int port = std::atoi(rig.fact("srv.api.port").c_str());
     CHECK(port > 0);
     CHECK(ask(port, statusReq("")) == 401);
     CHECK(ask(port, statusReq(basic("admin", "first password here"))) == 200);
     CHECK(ask(port, statusReq(basic("admin", "wrong"))) == 401);
+    // the engine looks at the account twice a second: let it see the password just set BEFORE a stream is opened under it, or it ends that stream as one of the old account
+    (void)until(rig, [] { return false; }, 700);
     Client ws, sse;
     CHECK(ws.connect(static_cast<std::uint16_t>(port)) && sse.connect(static_cast<std::uint16_t>(port)));
     const std::string wsReq = "GET /ws HTTP/1.1\r\nHost: 127.0.0.1\r\n" + std::string(kWsKey) + basic("admin", "first password here") + "\r\n";
@@ -141,18 +172,17 @@ void testAccountEndToEnd(const fs::path& dir) {
     CHECK(waitHas(rig, ws2, "101") && waitHas(rig, sse2, "text/event-stream"));
     rig.pass(3);
 
-    // E4: the password removed: the new streams end and nobody gets in
+    // E4: the password removed: the new streams end; this computer's programs are not asked
     CHECK(serverConfig(rig, "{\"web\":{\"clearPassword\":true}}") == FOXAPI_OK);
     CHECK(accountIs(rig, "admin", false));
     CHECK(endsWithPasses(rig, ws2) && endsWithPasses(rig, sse2));
-    CHECK(ask(port, statusReq(basic("admin", "second password here"))) == 401);   // the stored login is not honoured: with no password nobody can be told from anybody
-    CHECK(ask(port, statusReq(basic("admin", "first password here"))) == 401);
-    CHECK(ask(port, statusReq("")) == 401);
+    CHECK(ask(port, statusReq("")) == 200);
 
     // E5: a password back, a stream open, then only the user name changes
     CHECK(serverConfig(rig, "{\"web\":{\"password\":\"third password here\"}}") == FOXAPI_OK);
     CHECK(accountIs(rig, "admin", true));
     CHECK(until(rig, [&] { return ask(port, statusReq(basic("admin", "third password here"))) == 200; }));
+    (void)until(rig, [] { return false; }, 700);
     Client ws3;
     CHECK(ws3.connect(static_cast<std::uint16_t>(port)));
     const std::string ws3Req = "GET /ws HTTP/1.1\r\nHost: 127.0.0.1\r\n" + std::string(kWsKey) + basic("admin", "third password here") + "\r\n";
@@ -163,6 +193,7 @@ void testAccountEndToEnd(const fs::path& dir) {
     CHECK(accountIs(rig, "operator", true));
     CHECK(endsWithPasses(rig, ws3));
     CHECK(ask(port, statusReq(basic("admin", "third password here"))) == 401);
+    CHECK(readAll(dir / "wirec.json").find("e2eToken-0123456789") == std::string::npos);
 }
 
 // M9-api-host-rule through the real engine: the interface (this computer only, no password) answers the DNS names of the web page's own Host rule - the computer's name, name.local and the hosts of the
