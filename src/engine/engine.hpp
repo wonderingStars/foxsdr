@@ -383,6 +383,7 @@ private:
     std::size_t transmitRadioSlot() const;
     // --- radios 2 to 8 (engine_radios.cpp) ---
     // RADIO_ADD / RADIO_REMOVE / RADIO_AUDIO / RADIO_SOLO, applied by applyCommand (res is the command's result so far; the answer is returned).
+    void rememberAskedRadio(const std::string& key, const std::string& text);   // lane RF2: what an added radio is saved as while it is not yet (or never was) that radio
     FoxCommandResult radioAddOp(const FoxCommand& c, const std::string& text, FoxCommandResult res);
     FoxCommandResult radioRemoveOp(const FoxCommand& c, FoxCommandResult res);
     FoxCommandResult radioAudioOp(const FoxCommand& c, FoxCommandResult res);
