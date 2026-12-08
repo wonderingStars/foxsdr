@@ -85,6 +85,7 @@
 #include "key_dispatch.hpp"
 #include "look_logic.hpp"
 #include "bandplan_slint.hpp"
+#include "gui/mute_key.hpp"   // the MUTE lamp's key: its words (lane FS2)
 #include "gui/ui_scale.hpp"
 #include "kit_publish.hpp"
 #include "vehicle_publish.hpp"   // vehicle mode (CV1c)
@@ -744,6 +745,9 @@ int main(int argc, char** argv) {
     double menuHz = 0; int menuMarkerNear = -1;
     OutputRate outputRate;
     std::string standInSentence;   // the receiver's error line while the signal generator stands in for a radio that did not open ("" otherwise): hw-findings item 4; read a few times a second
+    std::vector<std::string> muteKeyLines;   // the saved key bindings the MUTE lamp's key last read its key's name from
+    std::string muteKeyName;
+    bool muteKeyRead = false;
     double hoverX = -1, hoverY = -1;
     std::vector<PaletteAction> paletteActions;
     std::string statusLineBand;
@@ -3597,6 +3601,16 @@ int main(int argc, char** argv) {
             if (world.fact("fact.source.standin", standIn) && standIn == "1" && world.fact("fact.status.sourceError", line)) { standInSentence = cascade::core::plainerr::plainSourceLine(line); }
         }
         ui->set_failed((state.flags & FOXAPI_RX_FAULTED) != 0 || !standInSentence.empty());
+        {   // the MUTE lamp's key (lane FS2): its own state, and a sentence naming the saved key that does the same
+            if (!muteKeyRead || muteKeyLines != duties.interfaceHalf().keyBindings) {
+                muteKeyRead = true;
+                muteKeyLines = duties.interfaceHalf().keyBindings;
+                const int row = foxsdr::slintsystem::keyActionIndexOf("mute");
+                muteKeyName = row < 0 ? std::string() : foxsdr::slintsystem::formatChord(foxsdr::slintsystem::keyTableFromConfig(muteKeyLines)[static_cast<std::size_t>(row)]);
+            }
+            ui->set_mute_own(cascade::gui::muteKeyOwn(state));
+            ui->set_mute_tip(ss(cascade::gui::muteKeyTip(state, muteKeyName)));
+        }
         ui->set_maximised(ui->window().is_maximized());
         edgeDragFollow();   // drive fixes 7: an edge being dragged follows the system's pointer on every tick, wherever the pointer is
         {   // the screen follows the real window size (maximise, restore, a DPI change)
@@ -4608,6 +4622,8 @@ int main(int argc, char** argv) {
         if (name == "sinkName") { out = state.sinkName; return std::string(); }
         if (name == "faultMessage") { out = state.faultMessage; return std::string(); }
         if (name == "audioMutedBy") { out = state.audioMutedBy; return std::string(); }
+        if (name == "mutekey.own") { out = ui->get_mute_own() ? "1" : "0"; return std::string(); }
+        if (name == "mutekey.tip") { const auto t = ui->get_mute_tip(); out.assign(t.data(), t.size()); return std::string(); }
         // kit.<what>: what the plugin kit holds (the bounded summary's figures, docs 6.49): plugins, tracks, panels, instruments, pictures, lines, mapPages
         if (name.rfind("kit.", 0) == 0) {
             const std::string what = name.substr(4);

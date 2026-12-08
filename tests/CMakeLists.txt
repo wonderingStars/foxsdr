@@ -1081,7 +1081,7 @@ endif()
 # drives whatever stale cascade.exe the build tree last held.
 foreach(_runs_app IN ITEMS test_bias_key_run test_crash_upload test_diag_hang test_diagnostics test_plugin_status_report
                            test_gps_app test_problem_report_app test_shutdown_budget test_startup_state
-                           test_stop_ends_recordings test_theme_census test_tester_usage_app test_ui_scale_app test_soapy_enum_proc
+                           test_stop_ends_recordings test_theme_census test_tester_usage_app test_ui_scale_app test_soapy_enum_proc test_mute_lamp_app
                            test_soapy_source test_plugin_fault_notice_app test_update_setup_app)
     if(TARGET ${_runs_app})
         add_dependencies(${_runs_app} cascade)
@@ -2154,6 +2154,7 @@ set(CASCADE_GUI_TESTS
     test_map_coverage_app
     test_markers_window_app
     test_mouse_passthrough_cache
+    test_mute_lamp_app
     test_passband_slide_app
     test_patch_canvas_nav
     test_patch_info_pane

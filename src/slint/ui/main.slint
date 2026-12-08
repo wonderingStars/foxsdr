@@ -15,7 +15,7 @@ import { Theme, Skin, Workbench, NightWatch, GlassCockpit, DaylightLab, FieldRad
 import { Chip, LampDot, ChipTone, LampState } from "chips.slint";
 import { TipTimer, TipLayer, ElidedHint } from "tooltip.slint";
 import { Caption, Key, KeyNames, KeyFocus, SegGroup, SegKey, RailKey, StopKey } from "keys.slint";
-import { Lamp, StatusChip, VLine } from "lamps.slint";
+import { Lamp, LampKey, StatusChip, VLine } from "lamps.slint";
 import { FrequencyCounter } from "digits.slint";
 import { SdrPlayDialog, SdrPlayDialogState, SdrPlayDialogModel, PointerLedger, PointerLedgerStrip } from "diag_overlays.slint";
 import { Slider, LevelBar, SliderGroup } from "sliders.slint";
@@ -217,6 +217,8 @@ export component MainWindow inherits Window {
     in property <bool> running;
     in property <bool> decoding;
     in property <bool> muted;
+    in property <bool> mute-own;                     // the user's own mute, which the MUTE lamp's key puts on and takes off
+    in property <string> mute-tip;                   // what that key will do, and why the sound is down when it cannot lift it (gui/mute_key.hpp)
     in property <bool> failed;
     in property <string> tuned-text: "145.500000 MHz";   // not-translated: sample data the host replaces
     in property <[int]> digits: [0, 1, 4, 5, 5, 0, 0, 0, 0, 0];
@@ -618,7 +620,7 @@ export component MainWindow inherits Window {
                         VerticalLayout { alignment: center; StopKey { running: root.running; tooltip: root.running ? @tr("Stop the receiver") : @tr("Start the receiver"); clicked => { root.stop-clicked(); } TourAnchor { stop: 2; } } }
                         GridLayout { spacing-horizontal: 14px; spacing-vertical: 6px; y: (parent.height - self.height) / 2;
                             Row { Lamp { caption: @tr("RUN");  state: root.running  ? LampState.green : LampState.off; } Lamp { caption: @tr("DEC");  state: root.decoding ? LampState.green : LampState.off; } }
-                            Row { Lamp { caption: @tr("MUTE"); state: root.muted    ? LampState.amber : LampState.off; } Lamp { caption: @tr("FAIL"); state: root.failed   ? LampState.red   : LampState.off; } }
+                            Row { LampKey { caption: @tr("MUTE"); state: root.muted ? LampState.amber : LampState.off; own: root.mute-own; tooltip: root.mute-tip; name: @tr("Mute the sound"); pressed => { root.shortcut("mute"); } } Lamp { caption: @tr("FAIL"); state: root.failed   ? LampState.red   : LampState.off; } }
                         }
                     }
                     if !sb.two-rows : VLine { x: sb.x-freq - 15px; y: (Theme.strip-h - 72px) / 2; }
