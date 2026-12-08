@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "core/hpsdr_words.hpp"
+#include "core/mic_words.hpp"
 #include "core/plain_error.hpp"
 #include "core/i18n.hpp"
 #include "core/source_fallback.hpp"
@@ -289,6 +290,10 @@ void testKnownRadioProblems() {
          {"Unplug it, plug it back in", "Zadig", "WinUSB"}},
         {"SDRplay RSP1", "SDRplay SelectDevice failed: sdrplay_api_Fail (1)",
          {"would not give FoxSDR this RSP", "Another program, or another radio in FoxSDR", "Mirics", "restart the SDRplay API"}},
+        {"Microphone (USB Audio CODEC)", "\"Microphone (USB Audio CODEC)\": the card refused to open (Windows: access denied, E_ACCESSDENIED 0x80070005): Invalid device",
+         {"Windows is refusing microphone access", "Privacy & security", "Microphone access", "Let apps access your microphone", "Let desktop apps access your microphone"}},
+        {"Line (USB Audio CODEC)", "\"Line (USB Audio CODEC)\": the card would not start (Windows code 0x80004005): Unanticipated host error",
+         {"Windows would not open this sound input", "other programs", "desktop programs", "Privacy & security"}},
     };
     for (const Case& c : cases) {
         const std::string pick = pe::plainSourceLine(c.why);                                                          // a refused pick: the driver's words alone
@@ -338,6 +343,21 @@ void testKnownRadioProblems() {
     CHECK(pe::plainPatchNote(note) == note && pe::plainPatchNote("") == "");
 }
 
+// (lane RF1) THE TRANSMIT MICROPHONE: "no microphone could be opened" said nothing to do. On Windows it names the privacy switch, which refuses every desktop program;
+// both of the engine's places use the one sentence.
+void testNoMicrophoneSaysWhatToCheck(const fs::path& root) {
+    const std::string said = cascade::core::kNoMicrophone;
+#ifdef _WIN32
+    CHECK(said.find("Check that one is connected") != std::string::npos && said.find("desktop programs") != std::string::npos && said.find("Privacy & security") != std::string::npos);
+#endif
+    CHECK(said.rfind("no microphone could be opened", 0) == 0 && pe::bareCodeProblem(said).empty());
+    std::ifstream in(root / "src/engine/engine.cpp", std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::size_t uses = 0;
+    for (std::size_t at = text.find("transmitError_ = cascade::core::kNoMicrophone;"); at != std::string::npos; at = text.find("transmitError_ = cascade::core::kNoMicrophone;", at + 1)) { ++uses; }
+    CHECK(uses == 2);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -353,6 +373,7 @@ int main(int argc, char** argv) {
     if (!root.empty() && fs::exists(root / "src")) {
         testSourceTree(root);
         testBothWindowsUseIt(root);
+        testNoMicrophoneSaysWhatToCheck(root);
     }
     return testSummary("test_plain_errors");
 }

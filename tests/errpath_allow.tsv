@@ -1023,7 +1023,7 @@ src/engine/engine.cpp::Engine::applyAddedRadioOpen::log::audio the chosen output
 src/engine/engine.cpp::Engine::applyCommand::errassign::kaudiobusynote	ALLOW	result text of an engine operation shown to the user	seed
 src/engine/engine.cpp::Engine::applyCommand::errassign::ksiteplugindesktoponly	ALLOW	result text of an engine operation shown to the user	seed
 src/engine/engine.cpp::Engine::applyCommand::errassign::no catalogue entry with that id fetch the catalogue and try	ALLOW	result text of an engine operation shown to the user	seed
-src/engine/engine.cpp::Engine::applyCommand::errassign::no microphone could be opened	ALLOW	result text of an engine operation shown to the user	seed
+src/engine/engine.cpp::Engine::applyCommand::errassign::cascade core knomicrophone	ALLOW	result text of an engine operation shown to the user	seed
 src/engine/engine.cpp::Engine::applyCommand::errassign::note	ALLOW	CF3: the refusal is reported on the worker that made the driver call (radioCall's RefusalWatch, or the rate and switch calls' own); this line, in the call's completion, only shows the sentence	2026-11-30
 src/engine/engine.cpp::Engine::applyCommand::errassign::text	ALLOW	ui-text: the window's own validation message (a typed frequency it could not parse)	sweep-a
 src/engine/engine.cpp::Engine::applyCommand::errassign::the box that says what a plugin site is was not ticked	ALLOW	result text of an engine operation shown to the user	seed
@@ -1083,7 +1083,7 @@ src/engine/engine.cpp::Engine::abandonTransmitOpen::swallow::catch	ALLOW	detache
 src/engine/engine.cpp::Engine::openTransmitRadio::errassign::the transmit open could not be started	ALLOW	result text of an engine operation shown to the user (the worker could not be started: std::async threw); same reporting as the open's failure	freezefix 2026-11-26
 src/engine/engine.cpp::Engine::openTransmitRadio::warn::tx could not open % %	ALLOW	diagnostic line for a transmit open whose worker thread could not be started (std::async threw); the refusal text is shown to the user and the same kind of failure of the open itself goes through the finishTransmitOpen row	freezefix 2026-11-26
 src/engine/engine.cpp::Engine::pollGpsReader::warn::gps fix refused by the acceptance rule	ALLOW	the acceptance rule working as designed (a bad GPS fix refused)	seed
-src/engine/engine.cpp::Engine::pollMicOpen::errassign::no microphone could be opened	ALLOW	result text of an engine operation shown to the user	seed
+src/engine/engine.cpp::Engine::pollMicOpen::errassign::cascade core knomicrophone	ALLOW	result text of an engine operation shown to the user	seed
 src/engine/engine.cpp::Engine::pollRecordStarts::warn::recorder the % file has not opened for % s the open is waiti	PENDING:R-record	output failure (a recording take dropped or its file would not open in time)	seed
 src/engine/engine.cpp::Engine::pollSourceAsync::errassign::soapysearchproblem_	ALLOW	display of the missing-helper failure, which enumerateIsolated already reports at the place it finds it (noteRecovered ScanLimit and a log warning)	hw-findings
 src/engine/engine.cpp::Engine::publishStatusText::errassign::bandplanerror_	ALLOW	result text of an engine operation shown to the user	seed

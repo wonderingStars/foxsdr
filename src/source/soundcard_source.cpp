@@ -358,7 +358,7 @@ const SoundCardPaApi kRealPaApi = {
     &realInitialize,     &realTerminate,  &Pa_GetDeviceCount, &Pa_GetDefaultInputDevice,
     &Pa_GetDeviceInfo,   &Pa_GetHostApiInfo, &Pa_IsFormatSupported, &Pa_OpenStream,
     &Pa_StartStream,     &Pa_AbortStream, &Pa_CloseStream,    &Pa_IsStreamActive,
-    &Pa_GetErrorText,
+    &Pa_GetErrorText,    &Pa_GetLastHostErrorInfo,
 };
 
 class PortAudioSoundCardBackend final : public SoundCardBackend {
@@ -418,9 +418,21 @@ public:
             excl.version = 1;
             excl.flags = paWinWasapiExclusive;
 #endif
+            // THE PROBE'S OWN ANSWER IS KEPT (report 48, B3): a card that is in use, refused or gone says so to every probe, and thrown away that read as
+            // "offers no sample rate". The first answer that is not about a rate or a format, with what Windows said at that moment.
+            std::string refusal;
+            const PaHostApiTypeId type = api != nullptr ? api->type : paInDevelopment;
+            const auto taken = [&](double hz) {
+                const PaError answer = api_.isFormatSupported(&p, nullptr, hz);
+                if (answer == paFormatIsSupported) { return true; }
+                if (refusal.empty() && answer != paInvalidSampleRate && answer != paInvalidChannelCount && answer != paSampleFormatNotSupported) {
+                    refusal = windowsRefusal(answer, type) + ": " + api_.getErrorText(answer);
+                }
+                return false;
+            };
             for (const double hz : kCandidateRatesHz) {
                 p.hostApiSpecificStreamInfo = nullptr;
-                if (api_.isFormatSupported(&p, nullptr, hz) == paFormatIsSupported) {
+                if (taken(hz)) {
                     d.rates.push_back({hz, false});
                     continue;
                 }
@@ -432,12 +444,13 @@ public:
                 // changing a Windows setting.
                 if (wasapi) {
                     p.hostApiSpecificStreamInfo = &excl;
-                    if (api_.isFormatSupported(&p, nullptr, hz) == paFormatIsSupported) {
+                    if (taken(hz)) {
                         d.rates.push_back({hz, true});
                     }
                 }
 #endif
             }
+            if (d.rates.empty()) { d.probeRefusal = refusal; }
             out.push_back(std::move(d));
         }
         // THE DEFAULT INPUT when PortAudio's own is not offered. On Windows
@@ -516,21 +529,38 @@ public:
                                 &PortAudioSoundCardBackend::callback, &cb_);
         }
         if (e != paNoError) {
-            error = std::string("the card refused to open: ") + api_.getErrorText(e);
+            error = "the card refused to open" + windowsRefusal(e, hostApi->type) + ": " + api_.getErrorText(e);
             return false;
         }
         e = api_.startStream(s);
         if (e != paNoError) {
+            const std::string windows = windowsRefusal(e, hostApi->type);   // before the close, which has errors of its own
             {
                 sink::PaStreamListGuard g;
                 api_.closeStream(s);
             }
-            error = std::string("the card would not start: ") + api_.getErrorText(e);
+            error = "the card would not start" + windows + ": " + api_.getErrorText(e);
             return false;
         }
         std::lock_guard<std::mutex> sl(streamMutex_);
         stream_ = s;
         return true;
+    }
+
+    // WHAT WINDOWS SAID (lane RF1). PortAudio's WASAPI code reports nearly every refusal as "Invalid device" - a switched-off microphone privacy setting among
+    // them - and keeps Windows' own code in the host error. Only for a WASAPI card and an error PortAudio records it for; "" otherwise. It goes BEFORE PortAudio's
+    // text, so that the Patch page's 160-byte line keeps it.
+    std::string windowsRefusal(PaError e, PaHostApiTypeId type) const {
+        if (type != paWASAPI || api_.getLastHostErrorInfo == nullptr) { return {}; }
+        if (e != paInvalidDevice && e != paUnanticipatedHostError && e != paInsufficientMemory) { return {}; }
+        const PaHostErrorInfo* h = api_.getLastHostErrorInfo();
+        if (h == nullptr || h->hostApiType != paWASAPI || h->errorCode == 0) { return {}; }
+        const unsigned long code = static_cast<unsigned long>(h->errorCode) & 0xFFFFFFFFul;
+        if (code == 0x80070005ul) { return " (Windows: access denied, E_ACCESSDENIED 0x80070005)"; }
+        if (code == 0x8889000Aul) { return " (Windows: device in use, AUDCLNT_E_DEVICE_IN_USE 0x8889000A)"; }
+        char said[32];
+        std::snprintf(said, sizeof(said), " (Windows code 0x%08lX)", code);
+        return said;
     }
 
     void close() override {
@@ -805,7 +835,8 @@ bool SoundCardSource::openLocked(const SoundCardSettings& s, const std::vector<S
     }
     const std::vector<SoundCardRate> rates = soundCardRatesFor(dev, s.format);
     if (rates.empty()) {
-        error_ = "\"" + dev.name + "\" offers no sample rate this format can use";
+        error_ = dev.probeRefusal.empty() ? "\"" + dev.name + "\" offers no sample rate this format can use"
+                                          : "\"" + dev.name + "\": the card refused to open" + dev.probeRefusal;
         return false;
     }
     // The nearest rate the card offers; a tie goes to the higher one (more
