@@ -679,7 +679,11 @@ int main() {
         n.t.add(FOXAPI_LIST_DEVICES, 6, "rtl_tcp server", "rtltcp:rtltcp=127.0.0.1");
         n.s.sourceFlags = FOXAPI_SRC_SCANNED;
         const SourceModel mn = readSource(n.t, n.s, n.o);
-        CHECK(has(mn.advisory, "No radio hardware found") && has(mn.advisory, "FoxSDR reaches radios through SoapySDR vendor modules") && has(mn.advisory, "No vendor modules are loaded. Install PothosSDR"));
+        // SB1 (report 48, part C): the card used to say that FoxSDR reaches radios through SoapySDR vendor modules and told everybody to install
+        // PothosSDR - false for the radios FoxSDR drives itself, which are the common ones, and shown to people who had simply plugged nothing in.
+        CHECK(has(mn.advisory, "No radio hardware found") && has(mn.advisory, "FoxSDR drives RTL-SDR, Airspy, Airspy HF+ and HackRF radios itself.") && has(mn.advisory, "press RADIO SETUP"));
+        CHECK(has(mn.advisory, "Some other radios, such as USRP and LimeSDR, need a SoapySDR module. Install PothosSDR"));
+        CHECK(!has(mn.advisory, "FoxSDR reaches radios through SoapySDR vendor modules"));
         CHECK(has(mn.advisory, "RTL-SDR dongle? Windows also needs a WinUSB driver bound to it."));
         // E39: the card folds to ONE line (a tester: it takes a lot of room): the count and the first words of the most serious paragraph, its tone kept; the signature names it
         CHECK(mn.advisory_count == 1 && mn.advisory_tone == Tone::Warn && mn.advisory_line == "1 advisory: No radio hardware found...");
@@ -689,7 +693,7 @@ int main() {
         n.t.add(FOXAPI_LIST_SCAN_EVIDENCE, 0, "", "C:\\Program Files\\PothosSDR\\lib\\SoapySDR\\modules0.8", 0, 2);
         n.t.add(FOXAPI_LIST_SCAN_EVIDENCE, 0, "", "rtlsdrSupport.dll", 0, 3);
         const SourceModel mn2 = readSource(n.t, n.s, n.o);
-        CHECK(has(mn2.advisory, "1 vendor module is loaded, but none reported a device.") && !has(mn2.advisory, "No vendor modules are loaded"));
+        CHECK(has(mn2.advisory, "1 vendor module is loaded, but none reported a device.") && !has(mn2.advisory, "Some other radios, such as USRP and LimeSDR"));
         n.o.setup_shown = true;
         const RadioSetupModel ns = readRadioSetup(n.t, n.s, n.o);
         std::string joined;
