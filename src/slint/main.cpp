@@ -2606,6 +2606,8 @@ int main(int argc, char** argv) {
     ui->on_update_dismissed([&] { duties.updateDismissed(); applyUpdateCard(); });
 
     // ---- centre ----
+    // the centre-tuning key beside the SPAN chip (lane FS2): the command of SYSTEM's "Centre tuning" row, for the selected radio
+    ui->on_centre_tuning_clicked([&] { FoxCommand c = op(FOXAPI_OP_SET_CTUN); c.ival[0] = state.ctun != 0 ? 0 : 1; submit(c); });
     ui->on_view_selected([&](int i) { ui->set_view_index(i); patchBank.setViewShown(i == 1); });
     // (the page tabs, the "+ Window" tab, the torn windows and every page body are the plugin kit's: kit_publish.cpp wires them)
     ui->on_trace_mode_selected([&](int i) { traceMode = i; ui->set_trace_mode(i); resetTrace(selected().traceState); keepScreenChoices(); });
@@ -3611,6 +3613,7 @@ int main(int argc, char** argv) {
             ui->set_mute_own(cascade::gui::muteKeyOwn(state));
             ui->set_mute_tip(ss(cascade::gui::muteKeyTip(state, muteKeyName)));
         }
+        ui->set_centre_tuning_on(state.ctun != 0);
         ui->set_maximised(ui->window().is_maximized());
         edgeDragFollow();   // drive fixes 7: an edge being dragged follows the system's pointer on every tick, wherever the pointer is
         {   // the screen follows the real window size (maximise, restore, a DPI change)

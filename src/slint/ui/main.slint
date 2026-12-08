@@ -365,6 +365,8 @@ export component MainWindow inherits Window {
     in property <string> spectrum-caption: @tr("Spectrum");
     in property <string> spectrum-caveat: @tr("average of the last frames, not the audio");
     in property <string> peak-text; in property <string> peak-age; in property <bool> show-peak;
+    in property <bool> centre-tuning-on;             // the selected radio's centre tuning, for the key beside the SPAN chip (the SYSTEM row's own state)
+    callback centre-tuning-clicked();
     in property <string> span-text: "SPAN 2.000 MHz";   // not-translated: sample data (a span with its unit) the host replaces
     in property <image> trace-image;
     in property <[DbTick]> db-ticks: [];
@@ -972,6 +974,7 @@ export component MainWindow inherits Window {
                             mark-tabs: root.mark-tabs;
                             mark-tab-clicked(i, x, y) => { root.mark-tab-clicked(i, false, x, y); }
                             peak-text: root.peak-text; peak-age: root.peak-age; show-peak: root.show-peak; span-text: root.span-text;
+                            show-ctun: true; ctun-on: root.centre-tuning-on; ctun-clicked => { root.centre-tuning-clicked(); }
                             vfo-pos: root.vfo-pos; vfo-half: root.vfo-half; show-vfo: root.show-vfo;
                             airband-channels: root.airband-channels; airband-block: root.airband-block; airband-hearing: root.airband-hearing;
                             bands: root.ribbon; ribbon-size: root.band-plan-on ? root.ribbon-size : 0;
