@@ -932,6 +932,8 @@ foreach(src ${CASCADE_TESTS})
     elseif(name STREQUAL "test_engine_api_decode_radio")
         # Real decoder modules (the installed ones; the test skips without them) on radios 2 to 5, each on its own fixture file (stage 7).
         add_test(NAME ${name} COMMAND ${name} "${CMAKE_SOURCE_DIR}/src/slint/tests/drive/fixtures")
+        # Without the modules it exits 0 having run no decoder: ctest must say SKIPPED for that, not "Passed" in 0.03 s.
+        set_tests_properties(${name} PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED: the installed decoder modules")
     elseif(name STREQUAL "test_engine_api_plugin_radio")
         # The radio probe, copied into scratch plugin folders by the test (plugins per radio, stage 6).
         add_dependencies(${name} radio_probe_fixture)
