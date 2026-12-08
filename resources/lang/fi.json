@@ -2334,6 +2334,7 @@
   "Markers file": "Merkkitiedosto",
   "Marks every bookmark inside the spectrum's span, named where\nthere is room. Only the ones on screen are looked at, so a list\nof tens of thousands costs nothing.": "Merkitsee jokaisen kirjanmerkin spektrin näyttöalueella ja nimeää ne,\nmissä tilaa on. Vain näytöllä olevat käsitellään, joten kymmenien\ntuhansien luettelo ei maksa mitään.",
   "Marks the band of twilight along the day / night edge, where HF often travels furthest": "Merkitsee hämärävyöhykkeen yön ja päivän rajalla, jossa HF etenee usein pisimmälle",
+  "Marks the frequency you are tuned to": "Merkitsee taajuuden, jolle olet virittänyt",
   "Marshall Islands": "Marshallinsaaret",
   "Martinique": "Martinique",
   "Mask file": "Maskitiedosto",

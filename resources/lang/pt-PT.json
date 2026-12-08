@@ -2334,6 +2334,7 @@
   "Markers file": "Ficheiro de marcadores",
   "Marks every bookmark inside the spectrum's span, named where\nthere is room. Only the ones on screen are looked at, so a list\nof tens of thousands costs nothing.": "Assinala todos os marcadores dentro do span do espetro, com o nome\nonde houver espaço. Só são consultados os que estão no ecrã, pelo que uma lista\nde dezenas de milhares não custa nada.",
   "Marks the band of twilight along the day / night edge, where HF often travels furthest": "Marca a faixa de crepúsculo ao longo do limite entre dia e noite, onde a HF muitas vezes chega mais longe",
+  "Marks the frequency you are tuned to": "Marca a frequência em que está sintonizado",
   "Marshall Islands": "Ilhas Marshall",
   "Martinique": "Martinica",
   "Mask file": "Ficheiro de máscara",

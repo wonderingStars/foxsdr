@@ -2334,6 +2334,7 @@
   "Markers file": "File penanda",
   "Marks every bookmark inside the spectrum's span, named where\nthere is room. Only the ones on screen are looked at, so a list\nof tens of thousands costs nothing.": "Menandai setiap bookmark di dalam span spektrum, beserta namanya jika\nada ruang. Hanya yang terlihat di layar yang diperiksa, jadi daftar\nberisi puluhan ribu entri tidak membebani apa pun.",
   "Marks the band of twilight along the day / night edge, where HF often travels furthest": "Menandai pita senja di sepanjang tepi siang / malam, tempat HF sering merambat paling jauh",
+  "Marks the frequency you are tuned to": "Menandai frekuensi yang sedang Anda tala",
   "Marshall Islands": "Kepulauan Marshall",
   "Martinique": "Martinik",
   "Mask file": "Berkas masker",

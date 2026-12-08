@@ -2334,6 +2334,7 @@
   "Markers file": "Αρχείο δεικτών",
   "Marks every bookmark inside the spectrum's span, named where\nthere is room. Only the ones on screen are looked at, so a list\nof tens of thousands costs nothing.": "Σημειώνει κάθε σελιδοδείκτη μέσα στο εύρος του φάσματος, με όνομα όπου\nυπάρχει χώρος. Εξετάζονται μόνο όσοι είναι στην οθόνη, οπότε μια λίστα\nδεκάδων χιλιάδων δεν κοστίζει τίποτα.",
   "Marks the band of twilight along the day / night edge, where HF often travels furthest": "Επισημαίνει τη ζώνη λυκόφωτος κατά μήκος του ορίου ημέρας / νύχτας, όπου τα HF συχνά ταξιδεύουν πιο μακριά",
+  "Marks the frequency you are tuned to": "Σημειώνει τη συχνότητα στην οποία είστε συντονισμένοι",
   "Marshall Islands": "Νήσοι Μάρσαλ",
   "Martinique": "Μαρτινίκα",
   "Mask file": "Αρχείο μάσκας",

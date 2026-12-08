@@ -2334,6 +2334,7 @@
   "Markers file": "Файл с маркери",
   "Marks every bookmark inside the spectrum's span, named where\nthere is room. Only the ones on screen are looked at, so a list\nof tens of thousands costs nothing.": "Отбелязва всяка отметка в обхвата на спектъра, с име, където\nима място. Разглеждат се само тези на екрана, така че списък\nс десетки хиляди не струва нищо.",
   "Marks the band of twilight along the day / night edge, where HF often travels furthest": "Отбелязва ивицата на здрача по границата между деня и нощта, където HF често стига най-далече",
+  "Marks the frequency you are tuned to": "Отбелязва честотата, на която сте настроени",
   "Marshall Islands": "Маршалови острови",
   "Martinique": "Мартиника",
   "Mask file": "Файл на маска",

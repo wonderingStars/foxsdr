@@ -2334,6 +2334,7 @@
   "Markers file": "Súbor značiek",
   "Marks every bookmark inside the spectrum's span, named where\nthere is room. Only the ones on screen are looked at, so a list\nof tens of thousands costs nothing.": "Označí každú záložku v rozsahu spektra, s názvom, kde je\nna to miesto. Posudzujú sa len tie na obrazovke, takže zoznam\ns desiatkami tisíc položiek nič nestojí.",
   "Marks the band of twilight along the day / night edge, where HF often travels furthest": "Označuje pásmo súmraku pozdĺž hranice dňa a noci, kde sa KV často šíria najďalej",
+  "Marks the frequency you are tuned to": "Označí frekvenciu, na ktorú ste naladení",
   "Marshall Islands": "Marshallove ostrovy",
   "Martinique": "Martinik",
   "Mask file": "Súbor masky",

@@ -2334,6 +2334,7 @@
   "Markers file": "마커 파일",
   "Marks every bookmark inside the spectrum's span, named where\nthere is room. Only the ones on screen are looked at, so a list\nof tens of thousands costs nothing.": "스펙트럼 스팬 안에 있는 모든 북마크를 표시하고, 공간이 있으면\n이름도 표시합니다. 화면에 있는 것만 살펴보므로 수만 개의\n목록이라도 부담이 없습니다.",
   "Marks the band of twilight along the day / night edge, where HF often travels furthest": "낮 / 밤 경계를 따라 이어지는 박명 띠를 표시합니다. HF는 이곳에서 가장 멀리 전파되는 경우가 많습니다",
+  "Marks the frequency you are tuned to": "지금 맞춰 놓은 주파수에 표시합니다",
   "Marshall Islands": "마셜 제도",
   "Martinique": "마르티니크",
   "Mask file": "마스크 파일",

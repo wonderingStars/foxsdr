@@ -1063,6 +1063,13 @@ int main(int argc, char** argv) {
     const auto hzAtFrac = [&](double f) { return selected().hzAtFrac(f); };
     const auto dbAtFrac = [&](double f) -> double { return selected().dbAtFrac(f); };
     const auto zoomView = [&](double factor, double aboutFrac) { selected().zoom(factor, aboutFrac); };
+    // a marker at `hz`, from the waterfall's right-click entry and from the Markers sheet's key alike (an earlier one within two pixels is the engine's to answer)
+    const auto dropMarkerAt = [&](double hz) {
+        FoxCommand c = op(FOXAPP_OP_MARKER_DROP);
+        c.num[0] = hz;
+        c.num[1] = selected().plot.w > 0 ? 2.0 * currentView().spanHz / selected().plot.w : 0.0;
+        submit(c);
+    };
 
     // ---- the RANGE switch ----
     // Manual puts the user's own floor and ceiling back in force (the pair the Display body's sliders set, kept in the file whichever is in force); Automatic puts the standard window
@@ -1859,7 +1866,7 @@ int main(int argc, char** argv) {
             case 301: chooseRange(false); break;
             case 302: chooseRange(true); break;
             case 305: traceMode = 0; ui->set_trace_mode(0); resetTrace(selected().traceState); chooseRange(false); break;   // (chooseRange keeps the trace mode with the switch)
-            case 401: { FoxCommand c = op(FOXAPP_OP_MARKER_DROP); c.num[0] = menuHz; c.num[1] = 2.0 * currentView().spanHz / selected().plot.w; submit(c); break; }
+            case 401: dropMarkerAt(menuHz); break;
             case 402: if (menuMarkerNear >= 0) { FoxCommand c = op(FOXAPP_OP_MARKER_REMOVE); c.ival[0] = static_cast<int64_t>(lists.markers[static_cast<std::size_t>(menuMarkerNear)].id); submit(c); } break;
             case 403: toolsBank.openMarkers(); break;
             case 404: ui->global<ToolsEvents>().invoke_markers_copy(); break;
@@ -2606,6 +2613,8 @@ int main(int argc, char** argv) {
     ui->on_update_dismissed([&] { duties.updateDismissed(); applyUpdateCard(); });
 
     // ---- centre ----
+    // "Drop marker here" in the Markers sheet (lane FS2): at the selected radio's tuned frequency
+    ui->global<ToolsEvents>().on_markers_drop([&] { if (state.tunedHz > 0.0) { dropMarkerAt(state.tunedHz); } });
     // the centre-tuning key beside the SPAN chip (lane FS2): the command of SYSTEM's "Centre tuning" row, for the selected radio
     ui->on_centre_tuning_clicked([&] { FoxCommand c = op(FOXAPI_OP_SET_CTUN); c.ival[0] = state.ctun != 0 ? 0 : 1; submit(c); });
     ui->on_view_selected([&](int i) { ui->set_view_index(i); patchBank.setViewShown(i == 1); });
@@ -3512,6 +3521,8 @@ int main(int argc, char** argv) {
             }
         }
         ui->set_marker_count(fig.markerCount);
+        ui->global<ToolsEvents>().set_markers_drop_text(ss(state.tunedHz > 0.0 ? fmt("%.3f MHz", state.tunedHz / 1e6) : std::string()));
+        ui->global<ToolsEvents>().set_markers_drop_ready(state.tunedHz > 0.0 && lists.markers.size() < 200);
         ui->set_key_foot(ss(fig.keyFoot));
         {
             std::string sig; for (const auto& k : fig.keyLabels) { sig += k + ";"; }
@@ -4673,6 +4684,7 @@ int main(int argc, char** argv) {
             if (what == "rows") { out = std::to_string(mm.rows.size()); return std::string(); }
             if (what == "error") { out = mm.error; return std::string(); }
             if (what == "empty") { out = mm.empty_line; return std::string(); }
+            if (what == "drop") { const auto t = ui->global<ToolsEvents>().get_markers_drop_text(); out.assign(t.data(), t.size()); return std::string(); }
             if (what.rfind("row.", 0) == 0) {
                 const std::size_t i = static_cast<std::size_t>(std::max(1, std::atoi(what.c_str() + 4))) - 1;
                 if (i >= mm.rows.size()) { return "no marker row " + what; }
@@ -4680,7 +4692,7 @@ int main(int argc, char** argv) {
                 out = "M" + std::to_string(r.number) + " " + r.hz_text + " " + r.dropped + " | " + r.note;
                 return std::string();
             }
-            return "markers.shown|rows|error|empty|row.<n>, not " + name;
+            return "markers.shown|rows|error|empty|drop|row.<n>, not " + name;
         }
         if (name.rfind("mute.", 0) == 0) { return publisher.muteState(name.substr(5), out); }
         if (name == "window.guard.clamps") { out = std::to_string(foxsdr::slintguard::guardClampCount()); return std::string(); }

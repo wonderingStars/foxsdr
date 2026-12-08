@@ -2334,6 +2334,7 @@
   "Markers file": "Markørfil",
   "Marks every bookmark inside the spectrum's span, named where\nthere is room. Only the ones on screen are looked at, so a list\nof tens of thousands costs nothing.": "Markerer hvert bogmærke inden for spektrummets span, med navn, hvor\nder er plads. Kun dem på skærmen gennemgås, så en liste\npå titusinder koster intet.",
   "Marks the band of twilight along the day / night edge, where HF often travels furthest": "Markerer tusmørkebåndet langs grænsen mellem dag og nat, hvor HF ofte når længst",
+  "Marks the frequency you are tuned to": "Markerer den frekvens, du har indstillet",
   "Marshall Islands": "Marshalløerne",
   "Martinique": "Martinique",
   "Mask file": "Maskefil",

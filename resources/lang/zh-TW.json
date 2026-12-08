@@ -2334,6 +2334,7 @@
   "Markers file": "標記檔案",
   "Marks every bookmark inside the spectrum's span, named where\nthere is room. Only the ones on screen are looked at, so a list\nof tens of thousands costs nothing.": "標示頻譜跨距內的每個書籤，空間足夠時\n並顯示名稱。只會處理畫面上的書籤，因此即使清單\n有數萬筆也不會耗費資源。",
   "Marks the band of twilight along the day / night edge, where HF often travels furthest": "標出晝夜交界處的暮光帶，短波常在此傳播得最遠",
+  "Marks the frequency you are tuned to": "標記目前調諧的頻率",
   "Marshall Islands": "馬紹爾群島",
   "Martinique": "馬丁尼克",
   "Mask file": "遮罩檔案",

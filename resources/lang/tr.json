@@ -2334,6 +2334,7 @@
   "Markers file": "İşaretçi dosyası",
   "Marks every bookmark inside the spectrum's span, named where\nthere is room. Only the ones on screen are looked at, so a list\nof tens of thousands costs nothing.": "Spektrum aralığındaki her yer imini, yer olan yerde adıyla\nişaretler. Yalnızca ekrandakilere bakılır; bu yüzden on binlerce\nkayıtlı bir liste hiçbir şeye mal olmaz.",
   "Marks the band of twilight along the day / night edge, where HF often travels furthest": "Gece ile gündüz kenarı boyunca, HF'nin çoğunlukla en uzağa gittiği alacakaranlık bandını işaretler",
+  "Marks the frequency you are tuned to": "Ayarlı olduğunuz frekansı işaretler",
   "Marshall Islands": "Marshall Adaları",
   "Martinique": "Martinik",
   "Mask file": "Maske dosyası",
