@@ -12222,6 +12222,8 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
             // rule above is about the ring, and this string only ever reaches
             // the screen of the person who chose the file.
             rx().restoreKeepLabel_ = cascade::gui::fileNameOf(cfg.iqFilePath);
+            // ...and the line says that the generator is what runs, as a radio's does and as an added radio's file does (lane RF2): the status chip follows it.
+            rx().sourceError_ = cascade::gui::radioNotOpenedSentence(rx().restoreKeepLabel_, rx().sourceError_);
             // Nothing is ticked in the dropdown, for the same reason the
             // device branch gives: the generator is not what the user chose.
             sourceSel_ = -1;

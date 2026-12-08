@@ -5,6 +5,7 @@
 
 #include "core/i18n.hpp"
 #include "core/display_number.hpp"
+#include "core/source_fallback.hpp"
 #include "core/typed_number.hpp"
 #include "core/utf8_text.hpp"
 
@@ -475,6 +476,23 @@ void scrollWaterfallRow(Rgba* px, std::uint32_t w, std::uint32_t h, const float*
 }
 
 // ---- status cards ----
+RadioTrouble selectedRadioTrouble(int radio, const std::function<bool(const char* key, std::string& value)>& fact) {
+    RadioTrouble t;
+    std::string standIn, line;
+    if (radio > 1) {
+        const std::string pre = "fact.radio." + std::to_string(radio) + ".";
+        if (fact((pre + "fault").c_str(), line)) { t.fault = line; }
+        if (fact((pre + "refusal").c_str(), line) && cascade::gui::standInSentence(line)) { t.standIn = line; }
+        return t;
+    }
+    if (fact("fact.status.deviceFault", line)) { t.fault = line; }
+    if (fact("fact.source.standin", standIn) && standIn == "1") {
+        if (fact("fact.status.sourceError", line)) { t.standIn = line; }
+        if (t.standIn.empty() && fact("fact.status.soundCardMissing", line)) { t.standIn = line; }
+    }
+    return t;
+}
+
 std::vector<StatusCardModel> statusCards(const FoxReceiverState& s, const HostExtras& x) {
     std::vector<StatusCardModel> cards;
     const bool running = (s.flags & FOXAPI_RX_RUNNING) != 0;

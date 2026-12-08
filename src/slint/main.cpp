@@ -3645,11 +3645,12 @@ int main(int argc, char** argv) {
         ui->set_decoding((state.flags & FOXAPI_RX_DECODER_ACTIVE) != 0);
         ui->set_muted(cascade::gui::masterMuteLamp(state));
         if (tickNo % 8 == 1) {   // the generator standing in for a radio that did not open is shown as the window's own fault state: the FAIL lamp and the receiver chip (host_logic.cpp statusCards)
-            std::string standIn, line;
             standInSentence.clear();
             faultSentence.clear();
-            if (world.fact("fact.status.deviceFault", line) && cascade::core::plainerr::isHpsdrSentence(line)) { faultSentence = cascade::core::plainerr::plainStoppedText(line); }   // (lane HL1)
-            if (world.fact("fact.source.standin", standIn) && standIn == "1" && world.fact("fact.status.sourceError", line)) { standInSentence = cascade::core::plainerr::plainSourceLine(line); }
+            const RadioTrouble trouble = selectedRadioTrouble(radios.selected + 1, [&](const char* key, std::string& out) { return world.fact(key, out); });   // (lane RF2: the selected radio's, not always the first's)
+            if (cascade::core::plainerr::isHpsdrSentence(trouble.fault)) { faultSentence = cascade::core::plainerr::plainStoppedText(trouble.fault); }   // (lane HL1)
+            const std::string& line = trouble.standIn;
+            if (!line.empty()) { standInSentence = cascade::core::plainerr::plainSourceLine(line); }
         }
         ui->set_failed((state.flags & FOXAPI_RX_FAULTED) != 0 || !standInSentence.empty());
         ui->set_maximised(ui->window().is_maximized());

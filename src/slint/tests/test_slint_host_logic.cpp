@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -53,7 +54,34 @@ void tallShotWarningRule() {
     CHECK(spanValueText(2.0e6) == "2.000 MHz" && spanValueText(500.0) == "500 Hz" && spanText(2.0e6) == "SPAN 2.000 MHz");               // the sentence adds its own word
 }
 
+// WHAT THE STATUS SAYS BELONGS TO THE SELECTED RADIO (lane RF2): with radio 2 selected the first radio's stand-in is not shown as radio 2's, and radio 2's own is.
+void theSelectedRadiosTrouble() {
+    std::map<std::string, std::string> facts{{"fact.source.standin", "1"},
+                                             {"fact.status.sourceError", "RTL-SDR did not open: busy. The receiver is running on the signal generator."},
+                                             {"fact.status.deviceFault", "radio one stopped"}};
+    const auto read = [&](const char* key, std::string& out) {
+        const auto it = facts.find(key);
+        if (it == facts.end()) { out.clear(); return false; }
+        out = it->second;
+        return true;
+    };
+    CHECK(selectedRadioTrouble(1, read).standIn == facts["fact.status.sourceError"]);
+    CHECK(selectedRadioTrouble(1, read).fault == "radio one stopped");
+    CHECK(selectedRadioTrouble(2, read).standIn.empty() && selectedRadioTrouble(2, read).fault.empty());
+    facts["fact.radio.2.refusal"] = "Airspy did not open: busy. The receiver is running on the signal generator.";
+    facts["fact.radio.2.fault"] = "radio two stopped";
+    CHECK(selectedRadioTrouble(2, read).standIn == facts["fact.radio.2.refusal"]);
+    CHECK(selectedRadioTrouble(2, read).fault == "radio two stopped");
+    facts["fact.radio.2.refusal"] = "This radio is in use by Radio 1.";   // a refusal that is no stand-in
+    CHECK(selectedRadioTrouble(2, read).standIn.empty());
+    // the first radio's saved sound card that is not connected: no source line, the card's own
+    facts["fact.status.sourceError"] = "";
+    facts["fact.status.soundCardMissing"] = "Sound card: Line In is not connected.";
+    CHECK(selectedRadioTrouble(1, read).standIn == "Sound card: Line In is not connected.");
+}
+
 int main() {
+    theSelectedRadiosTrouble();
     tallShotWarningRule();
     // ---- the counter's ten figures: GHz, MHz x3, kHz x3, Hz x3 ----
     {

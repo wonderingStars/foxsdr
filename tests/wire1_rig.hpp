@@ -44,6 +44,7 @@ struct AppWindowTestAccess {
     // Screen lane S5b: the SoapySDR scan the engine's Source list shows (nullptr puts the empty one back); the driver it names is an in-process stand-in the test registered (tests/soapy_standin.hpp).
     static void setSoapyScan(std::vector<cascade::source::SoapyDeviceInfo> (*f)()) { Engine::testHooks_.soapyScan = f != nullptr ? f : &noSoapyRadios; }
     static void setMakeDevice(std::unique_ptr<cascade::source::DeviceSource> (*f)(const std::string& kind)) { Engine::testHooks_.makeDevice = f; }
+    static void setSoundCardBackend(std::shared_ptr<cascade::source::SoundCardBackend> (*f)()) { Engine::testHooks_.soundCardBackend = f; }   // (lane RF2)
     static void setNativeScan(std::vector<cascade::source::NativeDeviceInfo> (*f)()) { Engine::testHooks_.nativeScan = f != nullptr ? f : &noNativeRadios; }   // (lane RF2: the Source list's rows)
     static cascade::core::AppConfig snapshot(Engine& e) {
         e.publishConfig();
