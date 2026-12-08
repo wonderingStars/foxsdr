@@ -1,0 +1,17 @@
+#! frames=700 size=1600x900 config=ch1-bandplan.json
+# ch1-band: a click on a band's name on the band plan strip does what the offer does: it enters the plan at the channel nearest the tuned frequency.
+10 state running == 1
++1 click "1 MHz digit"
++3 type "Frequency in MHz" "446.151"
++1 key enter
++25 state tunedHz == 446151000
++1 state gaps.ribboncolour != none
++1 shot "ch1-band.png"
+# the longest offer there is reads whole, not cut short
++1 expect "PMR: channel 13 is 446.15625 MHz" width > "180"
++1 expect "PMR446: tune by channel"#1 label equals "PMR446: tune by channel"
++1 state fact.channel.1.plan == ""
++1 click "PMR446: tune by channel"#1
++14 state fact.channel.1.plan == pmr446-analogue
++1 state fact.channel.1.label == 13
++1 state tunedHz == 446156250

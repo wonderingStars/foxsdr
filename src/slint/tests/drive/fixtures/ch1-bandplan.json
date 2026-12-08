@@ -1,0 +1,1 @@
+{ "telemetryEnabled": false, "updateCheckEnabled": false, "mainView": "receiver", "bandPlanOverlay": true, "bandPlanSelection": "uk", "sourceKind": "siggen" }

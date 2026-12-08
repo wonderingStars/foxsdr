@@ -1,0 +1,28 @@
+#! frames=900 size=1600x900
+# ch1-radios: two radios each keep their own channel plan, and the one control on the strip follows the selected radio (radio 2 is the engine's own GENERATOR
+# radio, opened through RADIO_ADD).
+10 state workspace.radios == 1
++1 radio add 2 60000
++25 state workspace.radios == 2
++1 click "Channels"
++4 click "CB 27 MHz"
++12 state fact.channel.1.plan == cb-cept-40
++1 state channels.text == "CB 1"
++1 press "Radio 2 master"
++10 state workspace.selected == 2
++4 state channels.mode == none
++1 state fact.channel.2.plan == ""
++1 click "Channels"
++4 click "PMR446"
++6 click "Analogue, 16 channels"
++14 state fact.channel.2.plan == pmr446-analogue
++1 state channels.text == "PMR 1"
++1 click "Channel up"
++10 state channels.text == "PMR 2"
++1 state fact.channel.1.label == 1
++1 press "Radio 1 master"
++10 state workspace.selected == 1
++4 state channels.text == "CB 1"
++1 shot "ch1-radios.png"
++1 press "Radio 2 master"
++10 state channels.text == "PMR 2"

@@ -307,6 +307,12 @@ void LaneXPublisher::openHelp() {
     p_->open(w.first, w.second);
 }
 void LaneXPublisher::openHelpAt(int bank, int row) { p_->open(bank, row); }
+void LaneXPublisher::openHelpTopic(const std::string& id) {
+    p_->open(-1, -1);
+    if (topicIndex(id) < 0) { return; }
+    p_->topic = id;
+    p_->publishHelp();
+}
 void LaneXPublisher::closeHelp() { p_->close(); }
 bool LaneXPublisher::helpOpen() const { return p_->helpOpen; }
 

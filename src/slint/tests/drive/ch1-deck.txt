@@ -1,0 +1,58 @@
+#! frames=900 size=1600x900
+# ch1-deck: the "Channels" control on the tuning deck (the receiver strip, beside the frequency): not on a plan it is a key that opens the plans by plain name;
+# on a plan it reads the plan and channel with previous / next keys, the wheel steps a channel, the number takes a typed channel, one key leaves. Receive only.
+10 state running == 1
++1 state channels.mode == none
++1 expect "Channels" label equals "Channels"
++1 click "Channels"
++4 click "CB 27 MHz"
++12 state fact.channel.1.plan == cb-cept-40
++1 state fact.channel.1.label == 1
++1 state tunedHz == 26965000
++1 state channels.mode == on
++1 state channels.text == "CB 1"
++1 state mode == AM
+# next and previous keys
++1 click "Channel up"
++8 state fact.channel.1.label == 2
++1 state channels.text == "CB 2"
++1 click "Channel down"
++8 state fact.channel.1.label == 1
+# previous from the first channel wraps to the last
++1 click "Channel down"
++8 state fact.channel.1.label == 40
++1 state tunedHz == 27405000
+# next from the last wraps to the first
++1 click "Channel up"
++8 state fact.channel.1.label == 1
+# the wheel over the control: up is the next channel, as the counter's wheel up tunes up
++1 scroll "Channel number" -120
++8 state fact.channel.1.label == 2
++1 scroll "Channel number" -120
++8 state fact.channel.1.label == 3
++1 scroll "Channel number" 120
++8 state fact.channel.1.label == 2
+# a typed channel
++1 click "Channel number"
++4 type "Type a channel number" "19"
++1 key enter
++8 state fact.channel.1.label == 19
++1 state tunedHz == 27185000
++1 state channels.text == "CB 19"
+# a channel the plan does not have is refused and nothing moves
++1 click "Channel number"
++4 type "Type a channel number" "41"
++1 key enter
++8 state fact.channel.1.label == 19
++1 state tunedHz == 27185000
++1 state channels.note contains "41"
+# Escape closes the editor without a change
++1 click "Channel number"
++4 type "Type a channel number" "7"
++1 key escape
++8 state fact.channel.1.label == 19
+# leave: the radio stays where it is, and CB covers it, so the control offers CB there
++1 click "Leave channels"
++10 state fact.channel.1.plan == ""
++1 state tunedHz == 27185000
++1 state channels.mode == offer

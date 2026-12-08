@@ -828,6 +828,10 @@ foreach(src ${CASCADE_TESTS})
         # (the _stepped variant the pass seam adds - the test is the engine's since stub batch B9 - is handed the same fixture module)
         set(CASCADE_TEST_ARGS_${name} "$<TARGET_FILE:programme_audio_fixture>")
         add_test(NAME ${name} COMMAND ${name} ${CASCADE_TEST_ARGS_${name}})
+    elseif(name STREQUAL "test_channels_classic_run")
+        # Runs the real cascade.exe; the programme-audio fixture is fitted for the part that has the "Playing sound from" banner up.
+        add_dependencies(${name} programme_audio_fixture)
+        add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:programme_audio_fixture>")
     elseif(name STREQUAL "test_track_photo_app")
         # Runs the real cascade.exe (built first) with the track fixture (one aircraft with an ICAO
         # address) and the photo fixture fitted, opens the aircraft's details from its map page's
@@ -1097,7 +1101,7 @@ endif()
 # the exe beside the test binaries' parent for the Soapy child tests). Building
 # one of them alone must rebuild the application too, or its end-to-end half
 # drives whatever stale cascade.exe the build tree last held.
-foreach(_runs_app IN ITEMS test_bias_key_run test_crash_upload test_diag_hang test_diagnostics test_plugin_status_report
+foreach(_runs_app IN ITEMS test_bias_key_run test_channels_classic_run test_crash_upload test_diag_hang test_diagnostics test_plugin_status_report
                            test_gps_app test_problem_report_app test_shutdown_budget test_startup_state
                            test_stop_ends_recordings test_theme_census test_tester_usage_app test_ui_scale_app test_soapy_enum_proc
                            test_soapy_source test_plugin_fault_notice_app test_update_setup_app)
@@ -2146,6 +2150,7 @@ set(CASCADE_GUI_TESTS
     test_bookmark_groups_app
     test_bookmark_stacking_app
     test_bookmark_tick_app
+    test_channels_classic_run
     test_clean_exit_marker
     test_console_owner_app
     test_crash_upload

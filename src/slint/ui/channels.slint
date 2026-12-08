@@ -1,0 +1,114 @@
+// channels.slint - THE "Channels" CONTROL OF THE RECEIVER STRIP, beside the tuned frequency (the rules are core/channel_ui.hpp, the host is
+// channels_publish.cpp). Receive only: it tunes by channel number.
+//   no plan     a key reading "Channels": it opens the plans by plain name
+//   offered     the radio is inside a plan's range: the key says which plan and channel; a press enters the plan there (nothing is tuned until it is pressed)
+//   on a plan   previous, the plan and channel (a click types a channel number), next, leave; the wheel over it steps a channel (up = next, as the counter tunes up)
+// The keys are "Channel down" / "Channel up" / "Leave channels": the SYSTEM section has its own "Next channel" and "Leave channel mode", and two controls on one
+// screen must not carry one name.
+// The key's width gives way (it elides, its tip says it whole), so the control never widens the strip's frequency block.
+import { Theme } from "theme.slint";
+import { Key } from "keys.slint";
+import { TipTimer } from "tooltip.slint";
+
+export global ChannelModel {
+    in property <int> mode: 0;                 // 0 no plan, 1 offered, 2 on a plan
+    in property <string> text;                 // "Channels", "CB: channel 19 is 27.185 MHz", "CB 19"
+    in property <string> tooltip;
+    in property <bool> away: false;            // on a plan, and the radio has been tuned off the channel: the figures dim
+    in-out property <bool> editing: false;     // the typed channel's field is open
+    in-out property <string> editor-text;
+    callback menu-requested(length, length);   // the list of plans, at this point of the window
+    callback offer-clicked();
+    callback step(int);                        // +1 next, -1 previous
+    callback number-clicked();
+    callback typed(string);
+    callback cancelled();
+    callback leave();
+}
+
+export component ChannelControl inherits TouchArea {
+    height: Theme.key-xs-h;
+    min-width: 0px;
+    // the wheel anywhere on the control steps a channel while a plan is on (its keys take no wheel of their own, so the turn reaches here)
+    scroll-event(e) => {
+        if (ChannelModel.mode != 2 || e.delta-y == 0px) { return reject; }
+        ChannelModel.step(e.delta-y > 0px ? 1 : -1);
+        accept
+    }
+    pointer-event(e) => {
+        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { ChannelModel.menu-requested(self.absolute-position.x, self.absolute-position.y + self.height); }
+    }
+
+    HorizontalLayout {
+        alignment: ChannelModel.mode == 1 ? start : end;   // an offer takes the caption's place, from the left
+        spacing: 3px;
+
+        if ChannelModel.mode == 0 : Key { label: ChannelModel.text; xs: true; shrinkable: true; tooltip: ChannelModel.tooltip; accessible-label: ChannelModel.text;
+            clicked => { ChannelModel.menu-requested(self.absolute-position.x, self.absolute-position.y + self.height); } }
+
+        if ChannelModel.mode == 1 : Key { label: ChannelModel.text; xs: true; shrinkable: true; tooltip: ChannelModel.tooltip; accessible-label: ChannelModel.text;
+            clicked => { ChannelModel.offer-clicked(); }
+            right-clicked(x, y) => { ChannelModel.menu-requested(self.absolute-position.x, self.absolute-position.y + self.height); } }
+        if ChannelModel.mode == 1 : Key { icon: @image-url("icons/chevron-down.svg"); icon-size: 12px; icon-only: true; xs: true; accessible-label: @tr("Channel plans"); tooltip: @tr("Channel plans");
+            clicked => { ChannelModel.menu-requested(self.absolute-position.x, self.absolute-position.y + self.height); } }
+
+        if ChannelModel.mode == 2 : Key { icon: @image-url("icons/chevron-left.svg"); icon-size: 12px; icon-only: true; xs: true; accessible-label: @tr("Channel down"); tooltip: @tr("Channel down");
+            clicked => { ChannelModel.step(-1); } }
+        if ChannelModel.mode == 2 : Rectangle {
+            min-width: 58px;
+            preferred-width: max(58px, number.preferred-width + 12px);
+            border-width: Theme.hairline;
+            border-color: ChannelModel.editing ? Theme.focus : Theme.key-line;
+            border-radius: Theme.radius;
+            background: ChannelModel.editing ? Theme.field : number-area.has-hover ? Theme.menu-hot : Theme.key-bg;
+            accessible-role: button;
+            accessible-label: @tr("Channel number");
+            accessible-value: ChannelModel.text;
+            accessible-action-default => { ChannelModel.number-clicked(); }
+            number := Text {
+                x: 6px; width: parent.width - 12px; height: parent.height;
+                visible: !ChannelModel.editing;
+                text: ChannelModel.text;
+                color: ChannelModel.away ? Theme.muted : Theme.accent-soft;
+                font-family: Theme.font-mono;
+                font-size: Theme.font-small;
+                font-weight: Theme.weight-semibold;
+                overflow: elide;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                accessible-role: none;
+            }
+            number-area := TouchArea {
+                enabled: !ChannelModel.editing;
+                clicked => { ChannelModel.number-clicked(); }
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { ChannelModel.menu-requested(self.absolute-position.x, self.absolute-position.y + self.height); }
+                }
+            }
+            TipTimer { x: 0px; y: 0px; hovered: number-area.has-hover; text: ChannelModel.tooltip; anchor-h: parent.height; }
+            if ChannelModel.editing : TextInput {
+                x: 6px; width: parent.width - 12px; height: parent.height;
+                text <=> ChannelModel.editor-text;
+                color: Theme.fg;
+                font-family: Theme.font-mono;
+                font-size: Theme.font-small;
+                selection-background-color: Theme.accent;
+                selection-foreground-color: Theme.accent-ink;
+                single-line: true;
+                vertical-alignment: center;
+                accessible-label: @tr("Type a channel number");
+                init => { self.focus(); self.select-all(); }
+                accepted => { ChannelModel.typed(self.text); }
+                key-pressed(e) => {
+                    if (e.text == Key.Escape) { ChannelModel.cancelled(); return accept; }
+                    return reject;
+                }
+                changed has-focus => { if (!self.has-focus && ChannelModel.editing) { ChannelModel.cancelled(); } }
+            }
+        }
+        if ChannelModel.mode == 2 : Key { icon: @image-url("icons/chevron-right.svg"); icon-size: 12px; icon-only: true; xs: true; accessible-label: @tr("Channel up"); tooltip: @tr("Channel up");
+            clicked => { ChannelModel.step(1); } }
+        if ChannelModel.mode == 2 : Key { icon: @image-url("icons/close.svg"); icon-size: 10px; icon-only: true; xs: true; accessible-label: @tr("Leave channels"); tooltip: @tr("Leave channels");
+            clicked => { ChannelModel.leave(); } }
+    }
+}

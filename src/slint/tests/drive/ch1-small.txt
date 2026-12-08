@@ -1,0 +1,19 @@
+#! frames=700 size=1024x640
+# ch1-small: the smallest window. The control and every one of its keys lie inside the window, in each of its three states.
+10 state running == 1
++1 expect "Channels" left >= "0"
++1 expect "Channels" right <= "1024"
++1 shot "ch1-small-none.png"
++1 click "Channels"
++4 click "CB 27 MHz"
++14 state channels.text == "CB 1"
++1 expect "Channel down" left >= "0"
++1 expect "Leave channels" right <= "1024"
++1 expect "Channel number" width >= "40"
++1 shot "ch1-small-on.png"
++1 press "Channel up"
++10 state channels.text == "CB 2"
++1 press "Leave channels"
++10 state channels.mode == offer
++1 expect "Channel plans" right <= "1024"
++1 shot "ch1-small-offer.png"

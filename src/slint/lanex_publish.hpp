@@ -45,6 +45,7 @@ public:
     void tick(long tickNo);            // the speed test's progress, a few times a second
     void openHelp();                   // at the topic of the section the person is in, else the list
     void openHelpAt(int bank, int row);
+    void openHelpTopic(const std::string& id);   // at one topic by its id (lane CH1: the Channels list's Help row); an unknown id opens the list
     void closeHelp();
     bool helpOpen() const;
     // The saved choice is applied at start (after the window and the knob host exist).

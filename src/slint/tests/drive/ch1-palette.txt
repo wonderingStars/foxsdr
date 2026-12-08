@@ -1,0 +1,29 @@
+#! frames=900 size=1600x900
+# ch1-palette: Ctrl+K finds "cb 19" and "pmr 8", and Enter tunes the channel.
+10 state running == 1
++1 key ctrl+k
++5 key c
++1 key b
++1 key space
++1 key 1
++1 key 9
++4 state palette.count > 0
++1 state palette.titles contains "CB channel 19"
++1 key enter
++14 state fact.channel.1.plan == cb-cept-40
++1 state fact.channel.1.label == 19
++1 state tunedHz == 27185000
+# the palette keeps what was typed last (as it did before this lane): clear "cb 19" first
++1 key ctrl+k
++5 key ctrl+a
++1 key backspace
++2 state palette.titles contains "Mode NFM"
++1 key p
++1 key m
++1 key r
++1 key space
++1 key 8
++4 state palette.titles contains "PMR446 channel 8"
++1 key enter
++14 state fact.channel.1.plan == pmr446-analogue
++1 state tunedHz == 446093750
