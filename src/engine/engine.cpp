@@ -12294,10 +12294,13 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
             // A frequency the converter cannot deliver (0 Hz or below at the
             // radio) is not sent at all; the radio stays at its own default.
             const double radioHz = radioHzForSource(kind, args, cfg.centerHz);
+            // WHETHER THE RADIO TOOK IT (lane RF2): a saved frequency it will not tune to was dropped without a word. Said below, once the radio is installed.
+            bool savedFrequencyTaken = false;
+            g_tuneRefusalMark = rre::refusalSequence();   // (noteTuneRefused reads it: a refusal the driver has already filed is not filed again)
             if (radioHz > 0.0 || !cascade::core::converterActive(converterForKey(
                                      cascade::core::converterRadioKey(kind, args)))) {
                 // Through the radio's crystal correction too (0.99.56).
-                dev->setCenterFrequencyHz(
+                savedFrequencyTaken = dev->setCenterFrequencyHz(
                     ppmPreTellHz(kind, args, dev->hasFrequencyCorrection(), radioHz));
             }
             rx().device_ = dev.get();
@@ -12350,6 +12353,8 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
                                     rx().pipeline_.activeSource().sampleRateHz());
             journalOpenOk(kind, args, cascade::core::radioreport::Trigger::StartupRestore, cfg.sampleRateHz, restoreOpenMs);
             journalSettingsAtOpen(kind, args);
+            // The same sentence a typed frequency gets: what was asked, and the range (nothing for a refusal inside it, which is a busy driver).
+            if (!savedFrequencyTaken && cfg.centerHz > 0.0) { noteTuneRefused(cfg.centerHz, /*isPluginPreset=*/false); }
         } else {
             // THE SAVED RADIO WOULD NOT OPEN, counted anonymously (0.99.64,
             // core/health_events.hpp): the driver kind and a reason class,
