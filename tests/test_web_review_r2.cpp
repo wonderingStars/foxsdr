@@ -42,6 +42,10 @@
 #include "net/web_server.hpp"
 #include "net/web_session.hpp"
 #include "test_check.hpp"
+#ifdef _WIN32
+#include "net/web_tls.hpp"
+#include "web_tls_client.hpp"
+#endif
 
 using namespace cascade::net;
 using Clock = std::chrono::steady_clock;
@@ -388,6 +392,61 @@ void testR205CrossSiteTagsAreRefusedWithoutAPassword() {
     }
 }
 
+#ifdef _WIN32
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// The HTTPS terminator, in front of a small plain server of the test's own.
+struct TlsRig {
+    httplib::Server backend;
+    std::thread th;
+    TlsTerminator tls;
+    std::atomic<int> backendSourcePort{0};
+    int port = -1;
+    bool start() {
+        backend.Get("/port", [this](const httplib::Request& req, httplib::Response& res) {
+            backendSourcePort = req.remote_port;
+            res.set_content("ok", "text/plain");
+        });
+        const int bp = backend.bind_to_any_port("127.0.0.1");
+        if (bp < 0) { return false; }
+        th = std::thread([this] { backend.listen_after_bind(); });
+        backend.wait_until_ready();
+        std::string err;
+        if (!tls.prepare(TlsOptions{}, err) || !tls.start("127.0.0.1", 0, bp, err)) {
+            std::printf("TLS rig: %s\n", err.c_str());
+            return false;
+        }
+        port = tls.boundPort();
+        return port > 0;
+    }
+    ~TlsRig() {
+        tls.stop();
+        backend.stop();
+        if (th.joinable()) { th.join(); }
+    }
+};
+
+// R2-06: a client that sends its request and leaves must still be known by its own address when the plain server gets round to asking;
+// without it the server called it 127.0.0.1, and its failures counted against this computer's own sign-in.
+void testR206TheAddressOutlivesTheConnection() {
+    TlsRig f;
+    CHECK(f.start());
+    if (f.port <= 0) { return; }
+    {
+        web_test::SchannelClient c;
+        std::string err;
+        CHECK(c.connectTcp("127.0.0.1", f.port) && c.handshake("localhost", 0, err));
+        CHECK(c.request("GET", "/port", "Connection: close\r\n").status == 200);
+    }
+    const auto deadline = Clock::now() + std::chrono::seconds(10);
+    while (f.tls.connections() != 0 && Clock::now() < deadline) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+    CHECK(f.tls.connections() == 0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    CHECK(f.backendSourcePort.load() > 0);
+    CHECK(f.tls.peerOf(f.backendSourcePort.load()) == "127.0.0.1");
+}
+
+#endif
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -399,5 +458,10 @@ int main(int argc, char** argv) {
     RUN(testR203ParallelRightPasswordsAllSignIn);
     RUN(testR204AnyOriginNeedsAPassword);
     RUN(testR205CrossSiteTagsAreRefusedWithoutAPassword);
+#ifdef _WIN32
+    RUN(testR206TheAddressOutlivesTheConnection);
+#else
+    SKIP_LINUX("HTTPS for the web page uses Windows' Schannel; UNPROVEN on Linux");
+#endif
     return testSummary("test_web_review_r2");
 }
