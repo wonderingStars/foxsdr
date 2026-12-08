@@ -3012,6 +3012,8 @@
   "Playback": "Odtwarzanie",
   "Playback speed": "Prędkość odtwarzania",
   "Playing": "Odtwarzanie",
+  "Playing sound from %s": "Odtwarzanie dźwięku z %s",
+  "Playing sound from the patch": "Odtwarzanie dźwięku z patcha",
   "Playing the strongest FM station found. Tune anywhere.": "Odtwarzanie najsilniejszej znalezionej stacji FM. Stroić możesz, gdzie chcesz.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "Odtwarza naraz, zmiksowane, wszystkie zaznaczone częstotliwości AM lub NFM, które\nmieszczą się w paśmie radia; gdy nie mieszczą się wszystkie, skanuje między\nich blokami i zatrzymuje się tam, gdzie ktoś mówi. Używa radia odbiornika,\ndlatego przełącza na widok ODBIORNIK.",
   "Plays sound through FoxSDR": "Odtwarza dźwięk przez FoxSDR",

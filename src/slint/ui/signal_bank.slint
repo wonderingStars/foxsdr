@@ -86,7 +86,7 @@ export struct AudioFiltersModel {
 
 export struct SinksModel {
     device-text: string, devices: [SelectItem], device-index: int, none-line: string, health-note: string,
-    buffer-text: string, buffers: [SelectItem], buffer-index: int, lead-notice: string, muted-by: string, muted-note: string,
+    buffer-text: string, buffers: [SelectItem], buffer-index: int, lead-notice: string, muted-by: string, muted-note: string, playing-note: string,
 }
 
 export struct TransmitModel { chip: string, tone: ChipTone, available: bool, armed: bool, keyed: bool, fault: string }
@@ -1424,6 +1424,7 @@ export component SinksBody inherits VerticalLayout {
     if root.model.lead-notice != "" : Note { text: root.model.lead-notice; tone: ChipTone.warn; }
     if root.model.muted-by != "" : Note { text: root.model.muted-by; tone: ChipTone.warn; }
     if root.model.muted-by != "" && root.model.muted-note != "" : Note { text: root.model.muted-note; }
+    if root.model.playing-note != "" : Note { text: root.model.playing-note; }
 }
 
 // ================================================ Transmit ================================================

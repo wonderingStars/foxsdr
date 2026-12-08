@@ -3012,6 +3012,8 @@
   "Playback": "Esitus",
   "Playback speed": "Esituskiirus",
   "Playing": "Esitamine",
+  "Playing sound from %s": "Esitan heli: %s",
+  "Playing sound from the patch": "Esitan patchi heli",
   "Playing the strongest FM station found. Tune anywhere.": "Mängib tugevaim leitud FM-jaam. Häälesta, kuhu soovid.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "Esitab korraga segatult kõik märgitud AM- või NFM-sagedused, mis raadio ribasse\nmahuvad; kui kõik ei mahu, skannib nende plokkide vahel\nja peatub seal, kus keegi räägib. Kasutab vastuvõtja raadiot,\nnii et lülitub vaatele VASTUVÕTJA.",
   "Plays sound through FoxSDR": "Esitab heli FoxSDR-i kaudu",

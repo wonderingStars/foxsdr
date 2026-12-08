@@ -3012,6 +3012,8 @@
   "Playback": "Phát lại",
   "Playback speed": "Tốc độ phát lại",
   "Playing": "Đang phát",
+  "Playing sound from %s": "Đang phát âm thanh từ %s",
+  "Playing sound from the patch": "Đang phát âm thanh từ bảng nối",
   "Playing the strongest FM station found. Tune anywhere.": "Đang phát đài FM mạnh nhất tìm được. Bạn có thể chỉnh tần đến bất cứ đâu.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "Phát đồng thời, trộn lại, mọi tần số AM hoặc NFM đã đánh dấu mà băng tần của radio\nchứa được; khi không vừa hết, sẽ quét giữa các khối\nvà dừng ở nơi có người đang nói. Dùng radio của máy thu,\nnên chuyển sang chế độ xem MÁY THU.",
   "Plays sound through FoxSDR": "Phát âm thanh qua FoxSDR",

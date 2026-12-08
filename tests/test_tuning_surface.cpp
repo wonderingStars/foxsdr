@@ -493,6 +493,47 @@ void testPureRules() {
         st.flags = 0;
         std::snprintf(st.audioMutedBy, sizeof(st.audioMutedBy), "%s", "X");
         CHECK(cascade::gui::audioHardMuted(st) && cascade::gui::masterMuteLamp(st));
+
+        // A PLUGIN SUPPRESSES AND A PROGRAMME SOUNDS IN ITS PLACE: not muted (the real pipeline's four combinations are
+        // held by tests/test_programme_audio_app.cpp; these are the names and the other mutes).
+        st = FoxReceiverState{};
+        std::snprintf(st.audioMutedBy, sizeof(st.audioMutedBy), "%s", "TETRA Monitor");
+        std::snprintf(st.audioPlayingPlugin, sizeof(st.audioPlayingPlugin), "%s", "TETRA Monitor");
+        st.audioFlags = FOXAPI_AUDIO_PLUGIN_PLAYING | FOXAPI_AUDIO_PROGRAMME;
+        CHECK(!cascade::gui::masterMuteLamp(st));
+        CHECK(!cascade::gui::audioHardMuted(st));
+        CHECK(!cascade::gui::pluginMuteDown(st));
+        CHECK(cascade::gui::programmeOverMute(st));
+        CHECK(cascade::gui::programmeNote(st) == "Playing sound from TETRA Monitor");
+        st.flags = FOXAPI_RX_MUTED;  // the user's key wins
+        CHECK(cascade::gui::masterMuteLamp(st) && cascade::gui::audioHardMuted(st));
+        st.flags = FOXAPI_RX_TX_KEYED;  // and so does a keyed transmitter that is not monitored
+        CHECK(!cascade::gui::masterMuteLamp(st) && cascade::gui::audioHardMuted(st));
+        st.flags = 0;
+        // two plugins suppress, one plays: the sentence names the one that is heard
+        std::snprintf(st.audioMutedBy, sizeof(st.audioMutedBy), "%s", "APRS and TETRA Monitor");
+        CHECK(cascade::gui::programmeNote(st) == "Playing sound from TETRA Monitor");
+        // the patch page's sound: no plugin holds the speakers
+        st.audioPlayingPlugin[0] = '\0';
+        st.audioFlags = FOXAPI_AUDIO_PROGRAMME;
+        st.flags = FOXAPI_RX_PATCH_RUNNING;
+        CHECK(!cascade::gui::masterMuteLamp(st));
+        CHECK(cascade::gui::programmeNote(st) == "Playing sound from the patch");
+        // a programme with no name published and no patch: the plugins named as suppressing
+        st.flags = 0;
+        CHECK(cascade::gui::programmeNote(st) == "Playing sound from APRS and TETRA Monitor");
+        // the flag clear, no playing name: muted, as ever
+        st.audioFlags = 0;
+        CHECK(cascade::gui::masterMuteLamp(st) && cascade::gui::audioHardMuted(st) && cascade::gui::pluginMuteDown(st));
+        CHECK(cascade::gui::programmeNote(st).empty());
+        // the runner holds a plugin the pipeline is not playing (a stopped receiver): still muted
+        std::snprintf(st.audioPlayingPlugin, sizeof(st.audioPlayingPlugin), "%s", "TETRA Monitor");
+        st.audioFlags = FOXAPI_AUDIO_PLUGIN_PLAYING;
+        CHECK(cascade::gui::pluginMuteDown(st) && cascade::gui::programmeNote(st).empty());
+        // a programme with nothing suppressing: no note at all
+        st.audioMutedBy[0] = '\0';
+        st.audioFlags = FOXAPI_AUDIO_PLUGIN_PLAYING | FOXAPI_AUDIO_PROGRAMME;
+        CHECK(!cascade::gui::masterMuteLamp(st) && cascade::gui::programmeNote(st).empty());
     }
 
     std::printf("  A4: the decoders the caption counts\n");

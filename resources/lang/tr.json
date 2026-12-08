@@ -3012,6 +3012,8 @@
   "Playback": "Oynatma",
   "Playback speed": "Oynatma hızı",
   "Playing": "Oynatılıyor",
+  "Playing sound from %s": "Çalınan ses: %s",
+  "Playing sound from the patch": "Patch'in sesi çalınıyor",
   "Playing the strongest FM station found. Tune anywhere.": "Bulunan en güçlü FM istasyonu çalınıyor. İstediğiniz yere ayarlayın.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "İşaretli tüm AM veya NFM frekanslarını, radyonun bandının alabildiği kadarıyla\naynı anda, karıştırarak çalar; hepsi sığmazsa bloklar arasında tarar\nve birinin konuştuğu yerde durur. Alıcının radyosunu kullanır,\nbu yüzden ALICI görünümüne geçer.",
   "Plays sound through FoxSDR": "FoxSDR üzerinden ses çalar",

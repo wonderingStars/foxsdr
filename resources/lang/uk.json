@@ -3012,6 +3012,8 @@
   "Playback": "Відтворення",
   "Playback speed": "Швидкість відтворення",
   "Playing": "Відтворення",
+  "Playing sound from %s": "Відтворюється звук з %s",
+  "Playing sound from the patch": "Відтворюється звук із патча",
   "Playing the strongest FM station found. Tune anywhere.": "Грає найсильніша зі знайдених FM-станцій. Налаштовуйтеся на будь-яку частоту.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "Відтворює одночасно, змішуючи, усі позначені частоти AM або NFM, які вміщує\nдіапазон радіо; якщо всі не вміщуються, сканує між блоками\nі зупиняється там, де хтось говорить. Використовує радіо приймача,\nтож перемикається на вигляд ПРИЙМАЧ.",
   "Plays sound through FoxSDR": "Відтворює звук через FoxSDR",

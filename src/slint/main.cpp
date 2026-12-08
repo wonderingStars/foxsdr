@@ -84,6 +84,7 @@
 #include "key_dispatch.hpp"
 #include "look_logic.hpp"
 #include "bandplan_slint.hpp"
+#include "gui/tuning_reads.hpp"
 #include "gui/ui_scale.hpp"
 #include "kit_publish.hpp"
 #include "vehicle_publish.hpp"   // vehicle mode (CV1c)
@@ -3568,7 +3569,7 @@ int main(int argc, char** argv) {
         // the strip
         ui->set_running(running);
         ui->set_decoding((state.flags & FOXAPI_RX_DECODER_ACTIVE) != 0);
-        ui->set_muted((state.flags & FOXAPI_RX_MUTED) != 0 || state.audioMutedBy[0] != '\0');
+        ui->set_muted(cascade::gui::masterMuteLamp(state));
         if (tickNo % 8 == 1) {   // the generator standing in for a radio that did not open is shown as the window's own fault state: the FAIL lamp and the receiver chip (host_logic.cpp statusCards)
             std::string standIn, line;
             standInSentence.clear();
@@ -3738,7 +3739,8 @@ int main(int argc, char** argv) {
         ui->set_bias_tee_present(biasPresent); ui->set_bias_tee_on(biasOn);
         ui->set_bias_hint(ss(biasHint(biasPresent, biasOn)));
         ui->set_bias_question_text(ss(std::string(state.deviceName) + ": FoxSDR will switch it on again whenever this radio is opened, until you turn it off."));
-        ui->set_muted_by(ss(state.audioMutedBy));
+        ui->set_muted_by(ss(cascade::gui::pluginMuteDown(state) ? state.audioMutedBy : ""));   // the mute is really down (gui/tuning_reads.hpp)
+        ui->set_playing_note(ss(cascade::gui::programmeNote(state)));                          // ...or a plugin's own sound is playing in its place
         {   // WHAT THE RADIO WAS LAST RETUNED FOR BY ITSELF, while there is a way back from it (lane E18)
             std::string retunedFor;
             if (!world.fact("fact.retune.what", retunedFor)) { retunedFor.clear(); }

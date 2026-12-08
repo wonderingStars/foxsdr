@@ -3012,6 +3012,8 @@
   "Playback": "Redare",
   "Playback speed": "Viteza de redare",
   "Playing": "Se redă",
+  "Playing sound from %s": "Se redă sunet de la %s",
+  "Playing sound from the patch": "Se redă sunetul patch-ului",
   "Playing the strongest FM station found. Tune anywhere.": "Se redă cel mai puternic post FM găsit. Acordați oriunde.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "Redă simultan, amestecate, toate frecvențele AM sau NFM bifate pe care le cuprinde\nbanda radioului; când nu încap toate, scanează între blocuri\nși se oprește oriunde vorbește cineva. Folosește radioul receptorului,\ndeci comută la vizualizarea RECEPTOR.",
   "Plays sound through FoxSDR": "Redă sunetul prin FoxSDR",

@@ -3012,6 +3012,8 @@
   "Playback": "Reproducció",
   "Playback speed": "Velocitat de reproducció",
   "Playing": "Reproduint",
+  "Playing sound from %s": "Reproduint so de %s",
+  "Playing sound from the patch": "Reproduint so del patch",
   "Playing the strongest FM station found. Tune anywhere.": "S'està reproduint l'emissora FM més forta que s'ha trobat. Sintonitzeu on vulgueu.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "Reprodueix alhora, barrejades, totes les freqüències AM o NFM marcades que caben\na la banda de la ràdio; quan no hi caben totes, escaneja entre blocs\nd'elles i s'atura allà on algú parla. Fa servir la ràdio del receptor,\nper això canvia a la vista RECEPTOR.",
   "Plays sound through FoxSDR": "Reprodueix so a través de FoxSDR",

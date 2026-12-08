@@ -3012,6 +3012,8 @@
   "Playback": "再生",
   "Playback speed": "再生速度",
   "Playing": "再生中",
+  "Playing sound from %s": "%s の音声を再生中",
+  "Playing sound from the patch": "パッチの音声を再生中",
   "Playing the strongest FM station found. Tune anywhere.": "見つかった中で最も強い FM 局を再生しています。どこへでもチューニングできます。",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "無線機の帯域に収まるチェック済みAMまたはNFMの周波数をすべて同時にミックスして\n再生します。収まらない場合はブロック間をスキャンし、誰かが話している\nところで止まります。受信機の無線機を使うため、\n受信機ビューに切り替わります。",
   "Plays sound through FoxSDR": "FoxSDR で音声を再生",

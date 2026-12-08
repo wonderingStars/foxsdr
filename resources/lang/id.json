@@ -3012,6 +3012,8 @@
   "Playback": "Pemutaran",
   "Playback speed": "Kecepatan pemutaran",
   "Playing": "Memutar",
+  "Playing sound from %s": "Memutar suara dari %s",
+  "Playing sound from the patch": "Memutar suara dari patch",
   "Playing the strongest FM station found. Tune anywhere.": "Memutar stasiun FM terkuat yang ditemukan. Tala ke mana saja.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "Memutar semua frekuensi AM atau NFM yang dicentang yang muat dalam pita radio\nsekaligus, dicampur; bila tidak semuanya muat, memindai antar blok\ndan berhenti di mana ada yang bicara. Memakai radio penerima,\njadi beralih ke tampilan PENERIMA.",
   "Plays sound through FoxSDR": "Memutar suara melalui FoxSDR",

@@ -19,6 +19,8 @@
 #include "core/package_identity.hpp"
 #include "core/plugin_run.hpp"
 #include "gui/app_window.hpp"
+#include "gui/tuning_reads.hpp"
+#include "net/web_server.hpp"
 #include "test_host.hpp"
 #include "pass_seam.hpp"
 #include "test_check.hpp"
@@ -58,6 +60,32 @@ struct AppWindowTestAccess {
         passseam::on(eng(a), [&] { eng(a).applyPluginPreset(p, ps); });
     }
     static cc::Pipeline& pipeline(AppWindow& a) { return eng(a).pipeline_; }
+    // What the window reads: the engine publishes (lists too) and the window takes the state.
+    static FoxReceiverState look(AppWindow& a) {
+        passseam::pass(eng(a), [&] {
+            eng(a).pumpFrameBegin();
+            eng(a).pumpInputs();
+            eng(a).pumpPlugins();
+            (void)eng(a).pumpPublish();
+        });
+        a.statusLines_ = eng(a).statusText();
+        a.refreshUiState();
+        return a.uiState_;
+    }
+    static std::string banner(AppWindow& a, bool& playing) {
+        (void)look(a);
+        return a.muteBannerWords(playing);
+    }
+    static void tune(AppWindow& a, double hz) {
+        passseam::on(eng(a), [&] { (void)eng(a).applyCommand(cc::cmd::makeNum(FOXAPI_OP_SET_FREQUENCY, hz)); });
+        frame(a);
+    }
+    // The web page's status document, as the server would send it now.
+    static std::string webJson(AppWindow& a) {
+        return passseam::read<std::string>(eng(a), [&] {
+            return cascade::net::statusJson(eng(a).webStatusNow(), [](std::size_t) { return false; });
+        });
+    }
     static bool hasMuteDecision(AppWindow& a) {
         return passseam::read<bool>(eng(a), [&] { return !eng(a).mutedBy_.empty(); });
     }
@@ -158,8 +186,57 @@ int main(int argc, char** argv) {
             CHECK(plugin->preset != nullptr);
             if (plugin->preset != nullptr) {
                 CHECK(plugin->preset->get(0u, &preset) == 1);
+#if defined(_WIN32)
+                auto play = reinterpret_cast<void (*)(int)>(::GetProcAddress(
+                    static_cast<HMODULE>(plugin->nativeHandle), "programme_fixture_play"));
+#else
+                auto play = reinterpret_cast<void (*)(int)>(dlsym(plugin->nativeHandle, "programme_fixture_play"));
+#endif
+                CHECK(play != nullptr);
+                // THE SCREENS' READING IS THE PIPELINE'S (gui/tuning_reads.hpp), in all four combinations of "a plugin suppresses
+                // the receiver's sound" and "a programme is playing". The lamp and the meter are compared with Pipeline::audioMuted
+                // itself, never with a restatement of it.
+                const auto agree = [&](const char* what, bool suppressed, bool playing) {
+                    CHECK(advance(app, 16000u));
+                    const FoxReceiverState st = Access::look(app);
+                    const bool hard = Access::pipeline(app).audioMuted();
+                    const bool lamp = cascade::gui::masterMuteLamp(st);
+                    const bool meter = cascade::gui::audioHardMuted(st);
+                    std::printf("  %s: pipeline muted %d, lamp %d, meter %d, by '%s', flags 0x%x\n", what, hard ? 1 : 0, lamp ? 1 : 0,
+                                meter ? 1 : 0, st.audioMutedBy, static_cast<unsigned>(st.audioFlags));
+                    CHECK(hard == (suppressed && !playing));
+                    CHECK(lamp == hard);
+                    CHECK(meter == hard);
+                    CHECK(cascade::gui::pluginMuteDown(st) == (suppressed && !playing));
+                    CHECK((std::string(st.audioMutedBy) == "Programme Audio Fixture") == suppressed);
+                    CHECK(((st.audioFlags & FOXAPI_AUDIO_PROGRAMME) != 0u) == playing);
+                    CHECK(cascade::gui::programmeNote(st) ==
+                          (suppressed && playing ? std::string("Playing sound from Programme Audio Fixture") : std::string()));
+                    const std::string web = Access::webJson(app);
+                    CHECK((web.find("\"audioMutedBy\":\"Programme Audio Fixture\"") != std::string::npos) == (suppressed && !playing));
+                };
+                // Not suppressed: the user's choice to hear this plugin's channel (the override), set before the preset is taken.
+                Access::overrideMute(app, *plugin, false);
                 Access::preset(app, *plugin, preset);
                 Access::start(app);
+                agree("not suppressed, playing", false, true);
+                if (play != nullptr) {
+                    play(0);
+                    agree("not suppressed, not playing", false, false);
+                    play(1);
+                }
+                Access::stop(app);
+                Access::overrideMute(app, *plugin, true);
+
+                Access::preset(app, *plugin, preset);
+                Access::start(app);
+                agree("suppressed, playing", true, true);
+                if (play != nullptr) {
+                    play(0);
+                    agree("suppressed, not playing", true, false);
+                    play(1);
+                    agree("suppressed, playing again", true, true);
+                }
                 CHECK(advance(app, 24000u));
                 auto& pipeline = Access::pipeline(app);
                 std::vector<float> left(4096), right(4096);
@@ -177,6 +254,11 @@ int main(int argc, char** argv) {
                 CHECK(pipeline.audioTapStereo(left.data(), right.data(), left.size()) == left.size());
                 CHECK(pipeline.audioMuted());
                 for (float sample : left) { CHECK(sample == 0.0f); }
+                // THE USER'S KEY WINS while a programme plays: muted on the lamp and the meter.
+                {
+                    const FoxReceiverState st = Access::look(app);
+                    CHECK(cascade::gui::masterMuteLamp(st) && cascade::gui::audioHardMuted(st));
+                }
                 Access::userMute(app, false);
                 CHECK(advance(app, 16000u));
                 CHECK(pipeline.audioTapStereo(left.data(), right.data(), left.size()) == left.size());
@@ -191,19 +273,26 @@ int main(int argc, char** argv) {
                 CHECK(Access::autoMute(app, *plugin));
                 CHECK(Access::config(app).pluginMuteOverride.empty());
 
-#if defined(_WIN32)
-                auto play = reinterpret_cast<void (*)(int)>(::GetProcAddress(
-                    static_cast<HMODULE>(plugin->nativeHandle), "programme_fixture_play"));
-#else
-                auto play = reinterpret_cast<void (*)(int)>(dlsym(plugin->nativeHandle, "programme_fixture_play"));
-#endif
-                CHECK(play != nullptr);
                 if (play != nullptr) {
                     play(0);
                     CHECK(advance(app, 16000u));
                     CHECK(pipeline.audioMuted());
                     CHECK(!Access::muteSubject(app).empty());
                     CHECK(Access::diagMuted(app));
+                    // THE CLASSIC WINDOW'S BANNER: the user tunes away and the plugin is kept running, so the mute is held.
+                    Access::tune(app, 100.0e6);
+                    CHECK(advance(app, 16000u));
+                    bool playing = true;
+                    CHECK(Access::banner(app, playing) == "Sound muted by Programme Audio Fixture");
+                    CHECK(!playing);
+                    play(1);
+                    CHECK(advance(app, 16000u));
+                    CHECK(Access::banner(app, playing) == "Playing sound from Programme Audio Fixture");
+                    CHECK(playing);
+                    play(0);
+                    CHECK(advance(app, 16000u));
+                    CHECK(Access::banner(app, playing) == "Sound muted by Programme Audio Fixture");
+                    CHECK(!playing);
                 }
                 Access::stop(app);
                 CHECK(pipeline.audioMuted());

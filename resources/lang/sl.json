@@ -3012,6 +3012,8 @@
   "Playback": "Predvajanje",
   "Playback speed": "Hitrost predvajanja",
   "Playing": "Predvaja se",
+  "Playing sound from %s": "Predvaja se zvok iz %s",
+  "Playing sound from the patch": "Predvaja se zvok iz patcha",
   "Playing the strongest FM station found. Tune anywhere.": "Predvaja se najmočnejša najdena FM postaja. Uglasite se kamor koli.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "Hkrati predvaja vse označene frekvence AM ali NFM, ki jih sprejme pas\nradia, pomešane; če se ne prilegajo vse, skenira med bloki\nin se ustavi, kjer nekdo govori. Uporablja radio sprejemnika,\nzato preklopi na pogled SPREJEMNIK.",
   "Plays sound through FoxSDR": "Predvaja zvok prek FoxSDR",

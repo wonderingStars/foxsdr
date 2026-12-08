@@ -1260,11 +1260,13 @@ private:
     // seam FOXSDR_FORCE_MUTE_BANNER=<name> draws it naming <name> whatever
     // the audio is doing, so the theme census can place and measure it.
     std::string muteBannerSubject();
+    // The sentence on the banner, "" for no banner; playing: it is the neutral "sound is playing" sentence, not the mute one.
+    std::string muteBannerWords(bool& playing);
     // Draws the banner where layoutMuteBanner put it (bar-relative, from the
     // bar's top-left `barTL`): the words - whole, or shortened with the full
     // sentence in a tooltip - and the "Stop plugin" key, always whole.
     void drawMuteBanner(const cascade::gui::MuteBannerLayout& mb, const ImVec2& barTL,
-                        const std::string& words);
+                        const std::string& words, bool playing = false);
     // Decoder OUTPUT: what the loaded plugins are actually decoding, plus a
     // line per plugin that is loaded but not being fed and why. Drained from
     // PluginRunner every frame, because the runner's buffer is bounded and a

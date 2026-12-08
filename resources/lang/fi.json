@@ -3012,6 +3012,8 @@
   "Playback": "Toisto",
   "Playback speed": "Toistonopeus",
   "Playing": "Toistetaan",
+  "Playing sound from %s": "Toistetaan ääntä: %s",
+  "Playing sound from the patch": "Toistetaan patchin ääntä",
   "Playing the strongest FM station found. Tune anywhere.": "Toistetaan voimakkainta löydettyä FM-asemaa. Viritä minne tahansa.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "Toistaa kaikki valitut AM- tai NFM-taajuudet, jotka radion kaistalle mahtuvat,\nyhtä aikaa sekoitettuna; kun kaikki eivät mahdu, hakee niiden lohkojen välillä\nja pysähtyy, missä joku puhuu. Käyttää vastaanottimen radiota,\njoten se vaihtaa näkymään VASTAANOTIN.",
   "Plays sound through FoxSDR": "Toistaa äänen FoxSDR:n kautta",

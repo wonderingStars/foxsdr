@@ -3012,6 +3012,8 @@
   "Playback": "Atskaņošana",
   "Playback speed": "Atskaņošanas ātrums",
   "Playing": "Atskaņo",
+  "Playing sound from %s": "Atskaņo skaņu no: %s",
+  "Playing sound from the patch": "Atskaņo shēmas skaņu",
   "Playing the strongest FM station found. Tune anywhere.": "Tiek atskaņota spēcīgākā atrastā FM stacija. Noskaņojiet, kur vēlaties.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "Vienlaikus atskaņo visas atzīmētās AM vai NFM frekvences, ko var aptvert radio\njosla, sajauktas; ja tās neietilpst, skenē starp to blokiem\nun apstājas tur, kur kāds runā. Izmanto uztvērēja radio,\ntāpēc pārslēdzas uz skatu UZTVĒRĒJS.",
   "Plays sound through FoxSDR": "Atskaņo skaņu caur FoxSDR",

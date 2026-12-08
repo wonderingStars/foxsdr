@@ -408,6 +408,12 @@ int main() {
               card(cards, "UNDERRUNS").lines[1] == "ring 50 of 250 ms" && card(cards, "UNDERRUNS").lines[2] == "plugin gaps 2, 480 frames");
         CHECK(card(cards, "RECORDER").value == "IQ + AUDIO" && card(cards, "RECORDER").tone == CardTone::Err);
         CHECK(card(cards, "WEB").value == "REFUSED" && card(cards, "WEB").detail == "port 8080 is in use" && card(cards, "WEB").tone == CardTone::Err);
+        // the plugin's own sound is playing: the card says OPEN, not MUTED, and does not name a muter
+        s.flags = FOXAPI_RX_RUNNING | FOXAPI_RX_SINK_OPEN;
+        s.audioFlags = FOXAPI_AUDIO_PLUGIN_PLAYING | FOXAPI_AUDIO_PROGRAMME;
+        cards = statusCards(s, x);
+        CHECK(card(cards, "SINK").value == "OPEN" && card(cards, "SINK").tone == CardTone::Good);
+        for (const std::string& line : card(cards, "SINK").lines) { CHECK(line.rfind("by ", 0) != 0); }
         s.flags = FOXAPI_RX_RUNNING; s.audioFlags = FOXAPI_AUDIO_OPENING;
         cards = statusCards(s, x);
         CHECK(card(cards, "SINK").value == "OPENING" && card(cards, "SINK").detail == "waiting for the output device");

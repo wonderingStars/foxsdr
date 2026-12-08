@@ -3012,6 +3012,8 @@
   "Playback": "Atkūrimas",
   "Playback speed": "Atkūrimo greitis",
   "Playing": "Leidžiama",
+  "Playing sound from %s": "Grojamas garsas iš %s",
+  "Playing sound from the patch": "Grojamas komutacijos garsas",
   "Playing the strongest FM station found. Tune anywhere.": "Grojama stipriausia rasta FM stotis. Derinkite, kur norite.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "Vienu metu groja visus pažymėtus AM arba NFM dažnius, kuriuos telpa radijo\njuosta, sumaišytus; jei netelpa visi, skenuoja tarp jų blokų\nir sustoja ten, kur kažkas kalba. Naudoja imtuvo radiją,\ntodėl persijungia į IMTUVAS rodinį.",
   "Plays sound through FoxSDR": "Leidžia garsą per FoxSDR",

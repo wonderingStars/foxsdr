@@ -4505,7 +4505,8 @@ void AppWindow::drawStatusColumn() {
     // what it saw last frame and the clock starts when that changes. A mute that
     // began before the application did, or while this column was hidden, gets no
     // duration line rather than a fabricated one.
-    const char* const muteBy = uiState_.audioMutedBy;
+    // (only while the mute is really down: a plugin whose own sound is playing is not muting - gui/tuning_reads.hpp)
+    const char* const muteBy = cascade::gui::pluginMuteDown(uiState_) ? uiState_.audioMutedBy : "";
     const bool muteSubject = muteBy[0] != '\0';
     if (muteSubjectSeen_ != muteBy) {
         muteSubjectSeen_ = muteBy;
@@ -5076,7 +5077,7 @@ void AppWindow::drawToolbar() {
         // itself is reported.
         const bool decoding = (uiState_.flags & FOXAPI_RX_DECODER_ACTIVE) != 0u;
         // The lamp reports the AUDIO being muted, whoever muted it: a plugin
-        // (which is what audioMutedBy names) or the user's own Mute key. A
+        // (gui/tuning_reads.hpp, pluginMuteDown) or the user's own Mute key. A
         // lamp that only knew about plugins would sit dark over silent
         // speakers, which is the one thing this cluster exists to prevent.
         const bool muted = cascade::gui::masterMuteLamp(uiState_);
@@ -5387,9 +5388,8 @@ void AppWindow::drawToolbar() {
     // its "Stop plugin" key is always drawn WHOLE and at least 13 px - the
     // words give way instead, shortened with an ellipsis and read in full in
     // the tooltip over them and over the key.
-    if (const std::string who = muteBannerSubject(); !who.empty()) {
-        std::string words;
-        cascade::core::formatUtf8(words, tr("Sound muted by %s"), who.c_str());
+    bool bannerPlaying = false;
+    if (const std::string words = muteBannerWords(bannerPlaying); !words.empty()) {
         const char* keyLabel = trId("Stop plugin##mute_banner");
         const ImGuiStyle& st = ImGui::GetStyle();
         // Measured at every size it may be drawn at, because a face's widths do
@@ -5430,7 +5430,7 @@ void AppWindow::drawToolbar() {
             mb = cascade::gui::layoutMuteBanner(barW, scale, coreW, true, showMeters,
                                                 sizes, n, st.FramePadding.x, st.ItemSpacing.x);
         }
-        drawMuteBanner(mb, barTL, words);
+        drawMuteBanner(mb, barTL, words, bannerPlaying);
     }
 
     // THE RAIL ACROSS THE FOOT. A light hairline directly above a dark one,
@@ -6903,7 +6903,7 @@ void AppWindow::drawSinksSection() {
     // are AUDIO_DEVICES and the watchdog's note is a status line.
     const FoxReceiverState& st = uiState_;
     const RailListCache& rail = railLists();
-    const bool sinkMuted = st.audioMutedBy[0] != '\0';
+    const bool sinkMuted = cascade::gui::pluginMuteDown(st);
     // AN OPEN IN FLIGHT IS NOT A STATE OF THE SINK, it is a state of the
     // driver, and asking the sink anything while a worker is inside its open()
     // is the race core/audio_open.hpp forbids. So it is reported on its own
@@ -7029,6 +7029,8 @@ void AppWindow::drawSinksSection() {
             // what makes it stop. The volume is untouched throughout, which is
             // the one thing a user staring at this panel will assume first.
             ImGui::TextDisabled(tr("sound returns when the plugin stops"));
+        } else if (const std::string playing = cascade::gui::programmeNote(st); !playing.empty()) {
+            ImGui::TextWrapped("%s", playing.c_str());
         }
     }
 }
@@ -16756,8 +16758,21 @@ std::string AppWindow::muteBannerSubject() {
     return c.muteSubject;
 }
 
+std::string AppWindow::muteBannerWords(bool& playing) {
+    // The latch holds and a plugin's (or the patch's) own sound is playing: the banner stays, with its key, and says
+    // what is true. (fact.mute.subject is empty then, so muteBannerSubject names nobody.)
+    const std::string sounding = pluginLists().muteKeptRunning ? cascade::gui::programmeNote(uiState_) : std::string();
+    playing = !sounding.empty();
+    if (playing) { return sounding; }
+    const std::string who = muteBannerSubject();
+    if (who.empty()) { return {}; }
+    std::string words;
+    cascade::core::formatUtf8(words, tr("Sound muted by %s"), who.c_str());
+    return words;
+}
+
 void AppWindow::drawMuteBanner(const cascade::gui::MuteBannerLayout& mb, const ImVec2& barTL,
-                               const std::string& words) {
+                               const std::string& words, bool playing) {
     const float barPx = ImGui::GetFontSize();
     // Everything is drawn inside the place it was given, so nothing can spill
     // onto a part of the deck - and the layout puts the key wholly inside it,
@@ -16779,7 +16794,8 @@ void AppWindow::drawMuteBanner(const cascade::gui::MuteBannerLayout& mb, const I
         const float lineH = ImGui::GetFontSize();
         const ImVec2 wp(barTL.x + mb.wordsX, barTL.y + mb.wordsY);
         ImGui::SetCursorScreenPos(wp);
-        ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::warning());
+        // Amber for a mute; the ordinary ink while sound is playing, which is no warning.
+        ImGui::PushStyleColor(ImGuiCol_Text, playing ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : cascade::gui::theme::warning());
         if (mb.wordsWhole) {
             ImGui::TextUnformatted(words.c_str());
         } else {
@@ -19333,8 +19349,9 @@ void AppWindow::drawRecorderSection() {
         // file that is fine.
         //
         // The pipeline's hard mute (the lamp's two causes and a keyed transmitter that is not
-        // monitored, held equal to Pipeline::audioMuted by test_tuning_surface) AND a plugin's
-        // names to say: audioMutedBy is Engine::muteSubjectText, joined.
+        // monitored: gui/tuning_reads.hpp, held equal to Pipeline::audioMuted by
+        // test_programme_audio_app) AND a plugin's names to say. A plugin whose own sound is
+        // playing is not muting, so its take gets no warning.
         if (cascade::gui::audioHardMuted(uiState_) && uiState_.audioMutedBy[0] != '\0') {
             ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::warning());
             ImGui::TextWrapped(tr("Muted by %s - this take is silent"),
