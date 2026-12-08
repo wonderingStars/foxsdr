@@ -4055,7 +4055,7 @@ int main(int argc, char** argv) {
                 foxsdr::slintworkspace::PaneContext ctx;
                 ctx.texts = paneTexts(slot + 1, rv.state, slot == radios.selected ? paneGainOfSelected : std::string());
                 ctx.decoder = (seam && seam->fake(slot)) ? std::string() : radioDecoder[static_cast<std::size_t>(slot)];
-                ctx.notice = paneNotice(radioFacts[static_cast<std::size_t>(slot)].refusal, restoreText, slot + 1);
+                ctx.notice = paneNotice(radioFacts[static_cast<std::size_t>(slot)].refusal, restoreText, slot + 1, cascade::core::plainerr::plainSourceLine(radioFacts[static_cast<std::size_t>(slot)].note));
                 if (seam && slot == 1) { ctx.decoder = "APRS"; }   // TEST SEAM: one made-up decoder chip, so the pane's chip is seen
                 ctx.traceMode = traceMode;
                 const auto h = paneHover[static_cast<std::size_t>(slot)];
@@ -4848,7 +4848,7 @@ int main(int argc, char** argv) {
                 else if (field == "rate") { out = fmt("%.0f", st.sampleRateHz); }
                 // SCREEN STAGE S6: what radio n's pane says about its device and what the engine lists for THIS radio (read_radio_list by number, whatever the selection is)
                 else if (field == "decoder") { out = radioDecoder[static_cast<std::size_t>(s)]; }
-                else if (field == "notice") { out = paneNotice(radioFacts[static_cast<std::size_t>(s)].refusal, restoreText, s + 1); }
+                else if (field == "notice") { out = paneNotice(radioFacts[static_cast<std::size_t>(s)].refusal, restoreText, s + 1, cascade::core::plainerr::plainSourceLine(radioFacts[static_cast<std::size_t>(s)].note)); }
                 else if (field == "gains" || field == "rates" || field == "antennas" || field == "gainstage" || field == "ratenames" || field == "antennanames") {
                     const std::uint32_t list = (field == "gains" || field == "gainstage") ? FOXAPI_LIST_GAINS : (field == "rates" || field == "ratenames") ? FOXAPI_LIST_SAMPLE_RATES : FOXAPI_LIST_ANTENNAS;
                     int n = 0;

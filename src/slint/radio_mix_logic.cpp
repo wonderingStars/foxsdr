@@ -30,6 +30,8 @@ RadioFacts readRadioFacts(const EngineReads& engine, int radio) {
     v.clear(); if (engine.fact((pre + "label").c_str(), v) >= 0) { f.label = v; }
     v.clear(); if (engine.fact((pre + "audio").c_str(), v) >= 0 && !v.empty()) { f.audio = v; }
     v.clear(); if (engine.fact((pre + "refusal").c_str(), v) >= 0) { f.refusal = v; }
+    v.clear(); if (engine.fact((pre + "tuneNote").c_str(), v) >= 0) { f.note = v; }
+    if (f.note.empty()) { v.clear(); if (engine.fact((pre + "sourceError").c_str(), v) >= 0) { f.note = v; } }
     return f;
 }
 
@@ -208,7 +210,7 @@ void followDeviceRows(std::vector<DeviceRow>& rows, bool cardOpen, const DeviceL
     if (cardOpen) { rows = readDeviceRowList(read); }
 }
 
-std::string paneNotice(const std::string& refusal, const std::string& restore, int radio) {
+std::string paneNotice(const std::string& refusal, const std::string& restore, int radio, const std::string& note) {
     if (!refusal.empty()) { return refusal; }
     const std::string prefix = "Radio " + std::to_string(radio) + ": ";
     std::size_t pos = 0;
@@ -218,7 +220,7 @@ std::string paneNotice(const std::string& refusal, const std::string& restore, i
         if (restore.compare(pos, prefix.size(), prefix) == 0) { return restore.substr(pos + prefix.size(), end - pos - prefix.size()); }
         pos = end + 1;
     }
-    return std::string();
+    return note;
 }
 
 std::vector<DeviceChoice> addKindChoices() {

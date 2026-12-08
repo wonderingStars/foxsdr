@@ -641,6 +641,8 @@ std::uint64_t Engine::apiListsFingerprint() {
         f.value(receivers_[n - 1u]->pipeline_.oirtActive());   // (fact.radio.<n>.stereo.decoder follows the pipeline's own state, which no command moves)
         f.text(receivers_[n - 1u]->claimedKey_);
         f.text(receivers_[n - 1u]->refusal_);
+        f.text(receivers_[n - 1u]->sourceError_);        // (lane RF2: fact.radio.<n>.sourceError and .tuneNote)
+        f.text(receivers_[n - 1u]->tuneMismatchNote_);
         f.value(receivers_[n - 1u]->openSeq_);   // (lane HL1) how the last open ended, and whether its samples have begun
         f.value(receivers_[n - 1u]->pipeline_.sourceSamplesRead() > receivers_[n - 1u]->openedSamples_);
         // (a KiwiSDR radio's own facts: its state and mode words, and its level in 3 dB steps so a moving signal does not rebuild the block every pass)
@@ -1608,6 +1610,12 @@ void Engine::buildApiLists03(ApiListBlock& b) {
             // ONLY WHEN THE RADIO IS ON THE GENERATOR BECAUSE ITS SOURCE DID NOT OPEN: a radio that opened carries source errors that are notices ("Sample rate coerced",
             // a Pluto's rate refusal), which are not a refusal of the radio (test_engine_api_source_kinds; stage 7's noteAsyncOpenEnded writes the same fact for the same case).
             else if (n != 1u && rx().device_ == nullptr && rx().sourceKind_ == "siggen" && !rx().sourceError_.empty()) { fact(pre + "refusal", rx().sourceError_); }
+            // AN ADDED RADIO'S OWN LINES (lane RF2): what the status lines say for the first radio. A refused gain, rate, antenna or frequency was written on the radio and
+            // published nowhere. A source line can name a radio's address: this computer's screens only.
+            if (n != 1u) {
+                if (rx().device_ != nullptr && !rx().sourceError_.empty()) { fact(pre + "sourceError", rx().sourceError_, true); }
+                if (!rx().tuneMismatchNote_.empty()) { fact(pre + "tuneNote", rx().tuneMismatchNote_); }
+            }
             // HOW THE LAST OPEN ENDED (lane HL1): the count of ended opens, the reason of a failed one, whether samples have arrived since a good one, and the whole
             // sentence of a stream that stopped. Reasons can name a radio's address: this computer's screens only.
             fact(pre + "openSeq", std::to_string(rx().openSeq_));

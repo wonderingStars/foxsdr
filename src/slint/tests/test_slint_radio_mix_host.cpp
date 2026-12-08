@@ -248,6 +248,14 @@ int main() {
         CHECK(paneNotice("", restore, 4) == "Airspy is not plugged in");
         CHECK(paneNotice("", restore, 3).empty() && paneNotice("", "", 2).empty());
         CHECK(paneNotice("", "Radio 22: not this one", 2).empty());
+        // an added radio's refused change (lane RF2): shown when the radio itself has nothing to say
+        CHECK(paneNotice("", "", 2, "that antenna port is not fitted") == "that antenna port is not fitted");
+        CHECK(paneNotice("in use by Radio 1", "", 2, "that antenna port is not fitted") == "in use by Radio 1");
+        CHECK(paneNotice("", restore, 2, "that antenna port is not fitted") == "RTL-SDR did not open: busy");
+        const RadioFacts n2 = readRadioFacts(engineWith({{"fact.radio.2.state", "running"}, {"fact.radio.2.sourceError", "the gain was refused"}}), 2);
+        CHECK(n2.note == "the gain was refused");
+        const RadioFacts n3 = readRadioFacts(engineWith({{"fact.radio.3.state", "running"}, {"fact.radio.3.sourceError", "the gain was refused"}, {"fact.radio.3.tuneNote", "cannot tune there"}}), 3);
+        CHECK(n3.note == "cannot tune there");
     }
 
     return testSummary("test_slint_radio_mix_host");

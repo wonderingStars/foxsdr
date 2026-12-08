@@ -980,12 +980,15 @@ SourceModel readSource(TableReader& t, const FoxReceiverState& st, const ReadOpt
     }
 
     // ---- the status lines under the controls ----
-    m.error_line = factOf(t, "fact.status.sourceError");
+    // THE SELECTED RADIO'S OWN (lane RF2): the status facts are the first radio's. A later radio's line is its own source line, or - on the generator - why its radio did not open.
+    const std::string own = o.selected_radio > 1 ? "fact.radio." + std::to_string(o.selected_radio) + "." : std::string();
+    m.error_line = factOf(t, own.empty() ? std::string("fact.status.sourceError") : own + "sourceError");
+    if (!own.empty() && m.error_line.empty()) { m.error_line = factOf(t, own + "refusal"); }
     if (o.plain_line != nullptr) { m.error_line = o.plain_line(m.error_line); }
-    m.mismatch_note = factOf(t, "fact.status.tuneMismatchNote");
+    m.mismatch_note = factOf(t, own.empty() ? std::string("fact.status.tuneMismatchNote") : own + "tuneNote");
     if (faulted) {
         // THE WHOLE SENTENCE (fact.status.deviceFault), never the state's faultMessage, which is cut at 127 bytes.
-        std::string fault = factOf(t, "fact.status.deviceFault");
+        std::string fault = factOf(t, own.empty() ? std::string("fact.status.deviceFault") : own + "fault");
         // The pipeline names the thread that found the fault ("source thread: ..."): a word for the developer, not for the person reading the card.
         static const char kThreadPrefix[] = "source thread: ";
         if (fault.rfind(kThreadPrefix, 0) == 0) {

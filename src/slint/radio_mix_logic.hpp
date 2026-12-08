@@ -33,6 +33,7 @@ struct RadioFacts {
     std::string label;
     std::string audio = "both";   // both, left, right, none
     std::string refusal;      // why its device could not be had
+    std::string note;         // an added radio's last refused change: its frequency note, else its source line (fact.radio.<n>.tuneNote / .sourceError)
 };
 RadioFacts readRadioFacts(const EngineReads& engine, int radio);   // radio is 1-based
 
@@ -103,8 +104,8 @@ RadioChipData radioChip(int radio, const RadioFacts& f, const FoxReceiverState& 
 
 // ---- what a pane says about its radio's device (screen stage S6, B3) ----
 // The engine's reason a radio sits on the generator: fact.radio.<n>.refusal ("RTL-SDR did not open: ..."), else the line of fact.radio.restore that starts "Radio <n>: " (a saved radio whose
-// device was missing at start; the pane names the radio, so the prefix is cut). "" when there is none.
-std::string paneNotice(const std::string& refusal, const std::string& restore, int radio);
+// device was missing at start; the pane names the radio, so the prefix is cut), else `note`, an added radio's last refused change. "" when there is none.
+std::string paneNotice(const std::string& refusal, const std::string& restore, int radio, const std::string& note = std::string());
 
 // ---- the Add-a-radio card ----
 // One row of the engine's device list, as the card needs it.

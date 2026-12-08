@@ -86,5 +86,38 @@ int main() {
         CHECK(r.fact("status.tuneMismatchNote").empty() || r.fact("status.tuneMismatchNote") == "<absent>");
     }
 
+    // C and D
+    {
+        Rig r;
+        (void)r.send(testing::cmd(FOXAPI_OP_SCAN_DEVICES));
+        r.pump(5);
+        const testing::Outcome added = r.add(2, "hackrf:serial=22222222");
+        CHECK(added.landed);
+        CHECK(r.until([&] { return r.fact("radio.2.state") == "running" && !r.fact("radio.2.device").empty() && r.fact("radio.2.device") != "<absent>"; }));
+
+        (void)r.send(r.aimed(FOXAPI_OP_SET_ANTENNA, 2, 0.0, 0, "RX2"));
+        r.pump(5);
+        std::printf("    C radio 2 line: '%s'\n", r.fact("radio.2.sourceError").c_str());
+        CHECK(has(r.fact("radio.2.sourceError"), "antenna port is not fitted"));
+        CHECK(!has(r.fact("status.sourceError"), "antenna port"));
+        std::printf("    C radio 2 refusal: '%s' device: '%s'\n", r.fact("radio.2.refusal").c_str(), r.fact("radio.2.device").c_str());
+        CHECK(r.fact("radio.2.refusal") == "<absent>");   // the radio is on its device: this is not a refusal of the radio
+
+        engine_api_test::fakeRadioRefuses().store(true);
+        (void)r.send(r.aimed(FOXAPI_OP_SET_CENTRE, 2, 2000.0e6));
+        r.pump(10);
+        engine_api_test::fakeRadioRefuses().store(false);
+        std::printf("    C radio 2 tune line: '%s'\n", r.fact("radio.2.tuneNote").c_str());
+        CHECK(has(r.fact("radio.2.tuneNote"), "cannot tune to"));
+        CHECK(!has(r.fact("status.tuneMismatchNote"), "cannot tune to"));
+        // the first radio never carries these two under its own number: it has the status lines
+        CHECK(r.fact("radio.1.sourceError") == "<absent>");
+        CHECK(r.fact("radio.1.tuneNote") == "<absent>");
+
+        (void)r.send(r.aimed(FOXAPI_OP_SET_CENTRE, 2, 144.0e6));
+        r.pump(10);
+        CHECK(r.fact("radio.2.tuneNote") == "<absent>");
+    }
+
     return check::finish("test_engine_api_radio_refusals");
 }
