@@ -252,6 +252,55 @@ void testR202SilentConnectionsAndStreamsLeaveAWorker() {
     server.stop();
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// R2-03: the limit of five wrong passwords holds when they all arrive at once.
+void testR203ParallelGuessesStopAtTheLimit() {
+    WebServer server;
+    server.setStatusProvider([] { return RadioStatus{}; });
+    std::string error;
+    const int port = startOnFreePort(server, ownerConfig(), error);
+    CHECK(port > 0);
+    if (port <= 0) { return; }
+    std::atomic<int> guessed{0}, refused{0}, other{0};
+    std::vector<std::thread> ts;
+    for (int i = 0; i < 24; ++i) {
+        ts.emplace_back([&] {
+            Browser b(port);
+            const int s = b.login("admin", "wrong-wrong-wrong").status;
+            if (s == 401) { ++guessed; } else if (s == 429) { ++refused; } else { ++other; }
+        });
+    }
+    for (std::thread& t : ts) { t.join(); }
+    std::printf("R2-03: %d passwords were tried, %d refused unread, %d other\n", guessed.load(), refused.load(), other.load());
+    CHECK(guessed == static_cast<int>(kMaxLoginAttempts));
+    CHECK(refused == 24 - static_cast<int>(kMaxLoginAttempts));
+    CHECK(other == 0);
+    server.stop();
+}
+
+// ...and honest sign-ins that arrive together are made to wait their turn, not refused.
+void testR203ParallelRightPasswordsAllSignIn() {
+    WebServer server;
+    server.setStatusProvider([] { return RadioStatus{}; });
+    std::string error;
+    const int port = startOnFreePort(server, ownerConfig(), error);
+    CHECK(port > 0);
+    if (port <= 0) { return; }
+    Browser typo(port);
+    for (int i = 0; i < 4; ++i) { CHECK(typo.login("admin", "wrong-wrong-wrong").status == 401); }   // one guess left
+    std::atomic<int> ok{0};
+    std::vector<std::thread> ts;
+    for (int i = 0; i < 8; ++i) {
+        ts.emplace_back([&] {
+            Browser b(port);
+            if (b.login("admin", kOwnerPassword).status == 200) { ++ok; }
+        });
+    }
+    for (std::thread& t : ts) { t.join(); }
+    CHECK(ok == 8);
+    server.stop();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -259,5 +308,7 @@ int main(int argc, char** argv) {
 #define RUN(t) \
     if (only.empty() || std::string(#t).find(only) != std::string::npos) { std::printf("== %s\n", #t); std::fflush(stdout); t(); }
     RUN(testR202SilentConnectionsAndStreamsLeaveAWorker);
+    RUN(testR203ParallelGuessesStopAtTheLimit);
+    RUN(testR203ParallelRightPasswordsAllSignIn);
     return testSummary("test_web_review_r2");
 }

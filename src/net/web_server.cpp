@@ -3993,7 +3993,8 @@ void WebServer::Impl::installRoutes(httplib::Server& svr) {
         // listener's success clears the LISTENER counter only: the owner's failures from the same address stay, so a holder of the shared
         // listener password cannot keep resetting the owner-password limit between guesses.
         LoginThrottle& door = listenerAttempt ? listenerThrottle_ : throttle_;
-        if (!door.allow(client, t)) {
+        const LoginAttempt attempt(door, client, t);   // R2-03: counted while it is being checked, not only once it has failed
+        if (!attempt.admitted()) {
             res.set_header("Retry-After", std::to_string(door.retryAfterSeconds(client, t)));
             deny(res, "too many failed sign-in attempts; try again later", 429);
             return;

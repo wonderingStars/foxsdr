@@ -635,6 +635,36 @@ std::size_t LoginThrottle::recordFailure(const std::string& client,
     return 1;
 }
 
+bool LoginThrottle::begin(const std::string& client, std::int64_t nowSeconds) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    for (;;) {
+        const Entry* e = find(client);
+        const bool inWindow = e != nullptr && nowSeconds - e->windowStart < kLoginWindowSeconds;
+        const std::size_t failures = inWindow ? e->failures : 0;
+        if (failures >= kMaxLoginAttempts) {
+            return false;
+        }
+        const auto it = checking_.find(client);
+        const std::size_t checking = it == checking_.end() ? 0 : it->second;
+        if (failures + checking < kMaxLoginAttempts) {
+            ++checking_[client];
+            return true;
+        }
+        decided_.wait(lock);   // an end() wakes it; every admitted attempt ends
+    }
+}
+
+void LoginThrottle::end(const std::string& client) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const auto it = checking_.find(client);
+        if (it != checking_.end() && --it->second == 0) {
+            checking_.erase(it);
+        }
+    }
+    decided_.notify_all();
+}
+
 void LoginThrottle::recordSuccess(const std::string& client) {
     std::lock_guard<std::mutex> lock(mutex_);
     for (auto it = entries_.begin(); it != entries_.end(); ++it) {
