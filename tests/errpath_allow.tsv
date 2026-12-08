@@ -398,7 +398,7 @@ src/core/overview_job.cpp::compute::errassign::the file is shorter than one bloc
 src/core/overview_job.cpp::compute::errassign::the transform size must be # # # or #	ALLOW	validation: the sentence is shown on the Source panel and the job is reported as failed	2026-11-16
 src/core/overview_job.cpp::compute::errassign::unknown raw sample format	ALLOW	validation: the sentence is shown on the Source panel and the job is reported as failed	2026-11-16
 src/core/patch_audio.cpp::DeviceDest::open::errassign::no default sound output was found	PENDING:R-record	output failure (patch speaker WAV writer failed)	seed
-src/core/patch_audio.cpp::DeviceDest::open::errassign::the sound output	PENDING:R-record	output failure (patch speaker WAV writer failed)	seed
+src/core/patch_audio.cpp::DeviceDest::error::errassign::the sound output	PENDING:R-record	output failure (patch speaker WAV writer failed)	seed
 src/core/patch_audio.cpp::Mp3Dest::work::errassign::cannot create the recordings folder	PENDING:R-record	output failure (patch speaker WAV writer failed)	seed
 src/core/patch_audio.cpp::Mp3Dest::work::errassign::err	PENDING:R-record	output failure (patch speaker WAV writer failed)	seed
 src/core/patch_audio.cpp::Mp3Dest::work::errassign::mp# cannot create	PENDING:R-record	output failure (patch speaker WAV writer failed)	seed
@@ -1019,6 +1019,7 @@ src/engine/engine.cpp::Engine::applyCommand::errassign::err	ALLOW	CF3: the refus
 src/engine/engine.cpp::Engine::applyCommand::errassign::err#2	ALLOW	CF3: the refusal is reported on the worker that made the driver call (radioCall's RefusalWatch, or the rate and switch calls' own); this line, in the call's completion, only shows the sentence	2026-11-30
 src/engine/engine.cpp::Engine::applyCommand::errassign::err#3	ALLOW	CF3: the refusal is reported on the worker that made the driver call (radioCall's RefusalWatch, or the rate and switch calls' own); this line, in the call's completion, only shows the sentence	2026-11-30
 src/engine/engine.cpp::Engine::applyCommand::errassign::err#4	ALLOW	CF3: the refusal is reported on the worker that made the driver call (radioCall's RefusalWatch, or the rate and switch calls' own); this line, in the call's completion, only shows the sentence	2026-11-30
+src/engine/engine.cpp::Engine::applyAddedRadioOpen::log::audio the chosen output was refused for an added radio host	ALLOW	handled by opening the system default, the same treatment as a refused pick on the first radio; the line travels in the log a report carries	2026-12-08
 src/engine/engine.cpp::Engine::applyCommand::errassign::kaudiobusynote	ALLOW	result text of an engine operation shown to the user	seed
 src/engine/engine.cpp::Engine::applyCommand::errassign::ksiteplugindesktoponly	ALLOW	result text of an engine operation shown to the user	seed
 src/engine/engine.cpp::Engine::applyCommand::errassign::no catalogue entry with that id fetch the catalogue and try	ALLOW	result text of an engine operation shown to the user	seed

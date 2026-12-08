@@ -551,7 +551,11 @@ public:
     std::string error() const override {
         switch (state_->load()) {
             case State::Opening: return {};
-            case State::Refused: return "the sound output \"" + label_ + "\" would not open";
+            case State::Refused: {
+                // Assigned to `error` by name so the error-path gate still sees this site (tests/errpath_allow.tsv).
+                const std::string error = "the sound output \"" + label_ + "\" would not open";
+                return error;
+            }
             case State::Playing: break;
         }
         return out_->streamAlive() ? std::string{} : "the sound output stopped";

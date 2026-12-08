@@ -1049,6 +1049,10 @@ const KnownWait kKnownWaits[] = {
      "the same lock's cap on one waiter's wait in all, behind holders that keep coming - the "
      "same waiters as kStreamListWaitMs (a sound card's open on a worker, its close on its own "
      "detached closer thread), so no thread the teardown runs on ever waits for it either"},
+    {"src/sink/pa_init.hpp", "kWorkerOpenTurnWait", 0,
+     "an added radio's or a patch speaker's sound open waiting its turn (paWorkerOpenTurn), "
+     "spent only on the worker thread that is about to open; the teardown never takes the turn, "
+     "and what it waits for an open still running is audio_open.hpp's kQuitGrace"},
     {"src/sink/pa_init.cpp", "kStreamListSliceMs", 0,
      "not a wait of its own - the slice a PaStreamListGuard waiter tries the lock in between "
      "looks at the holder's age; the waits it adds up to are kStreamListWaitMs and "
