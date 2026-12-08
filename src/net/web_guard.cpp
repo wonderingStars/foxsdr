@@ -148,7 +148,9 @@ GuardVerdict checkHostOrigin(const HostOriginPolicy& policy, const GuardRequest&
     if (!splitHostHeader(canonical.substr(sep + 3), oHost, oPort)) { return GuardVerdict::ForeignOrigin; }
     if (hasHost && oHost == host && portFor(scheme, oPort) == portFor(scheme, hostPort)) { return GuardVerdict::Allowed; }   // our own origin
     const bool readOnlyMethod = req.method == "GET" || req.method == "HEAD" || req.method == "OPTIONS";
-    if (readOnlyMethod && (policy.anyOrigin || std::find(policy.origins.begin(), policy.origins.end(), canonical) != policy.origins.end())) {
+    // R2-04: with no password there is nothing behind the Origin rule, so "any web site" would let every page the owner's browser visits read the receiver.
+    // A LISTED origin is a site the owner named, and is still let through.
+    if (readOnlyMethod && ((policy.anyOrigin && !policy.openPage) || std::find(policy.origins.begin(), policy.origins.end(), canonical) != policy.origins.end())) {
         return GuardVerdict::Allowed;
     }
     return GuardVerdict::ForeignOrigin;

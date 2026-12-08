@@ -4709,6 +4709,7 @@ bool WebServer::Impl::start(const WebServerConfig& cfg, std::string& error) {
         std::lock_guard<std::mutex> lock(mutex_);
         cfg_ = cfg;
         decision_ = d;
+        guard_.openPage = !d.authRequired;   // R2-04, R2-05
         boundPort_ = -1;
         hasRecord_ = false;
         record_ = PasswordRecord{};

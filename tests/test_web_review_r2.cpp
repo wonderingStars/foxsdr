@@ -301,6 +301,52 @@ void testR203ParallelRightPasswordsAllSignIn() {
     server.stop();
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// R2-04: "*" in the allowed web origins is not honoured while the page has no password.
+void testR204AnyOriginNeedsAPassword() {
+    const httplib::Headers foreign{{"Origin", "https://elsewhere.example"}};
+    {
+        WebServer server;
+        server.setStatusProvider([] { return RadioStatus{}; });
+        std::string error;
+        CHECK(server.setCors({"*"}, error));
+        const int port = startOnFreePort(server, openConfig(), error);
+        CHECK(port > 0);
+        if (port <= 0) { return; }
+        Browser b(port);
+        const Reply r = b.get("/api/status", foreign);
+        CHECK(r.status == 403);
+        CHECK(r.body.find("centerHz") == std::string::npos);
+        CHECK(b.get("/api/status").status == 200);   // the page itself is unchanged
+        server.stop();
+    }
+    {
+        WebServer server;   // with a password "*" is the owner's choice, as before: the sign-in still stands behind it
+        server.setStatusProvider([] { return RadioStatus{}; });
+        std::string error;
+        CHECK(server.setCors({"*"}, error));
+        const int port = startOnFreePort(server, ownerConfig(), error);
+        CHECK(port > 0);
+        if (port <= 0) { return; }
+        Browser b(port);
+        const Reply r = b.get("/api/session", foreign);
+        CHECK(r.status == 200 && r.allowOrigin == "*");
+        server.stop();
+    }
+    {
+        WebServer server;   // a LISTED origin still reads a page with no password
+        server.setStatusProvider([] { return RadioStatus{}; });
+        std::string error;
+        CHECK(server.setCors({"https://elsewhere.example"}, error));
+        const int port = startOnFreePort(server, openConfig(), error);
+        CHECK(port > 0);
+        if (port <= 0) { return; }
+        Browser b(port);
+        CHECK(b.get("/api/status", {{"Origin", "https://elsewhere.example"}, {"Sec-Fetch-Site", "cross-site"}}).status == 200);
+        server.stop();
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -310,5 +356,6 @@ int main(int argc, char** argv) {
     RUN(testR202SilentConnectionsAndStreamsLeaveAWorker);
     RUN(testR203ParallelGuessesStopAtTheLimit);
     RUN(testR203ParallelRightPasswordsAllSignIn);
+    RUN(testR204AnyOriginNeedsAPassword);
     return testSummary("test_web_review_r2");
 }
