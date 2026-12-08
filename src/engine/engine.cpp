@@ -4390,6 +4390,25 @@ const std::string& Engine::lastDeniedNow() {
     return apiLastDenied_;
 }
 
+void Engine::loadArrivedPlugin(const std::string& path) {
+    if (path.empty()) { return; }
+    // AN UPDATE IS LEFT TO THE RESCAN: two versions of one plugin are never in the process at once.
+    const std::string id = cascade::core::pluginRunId(std::filesystem::path(path).filename().string());
+    for (const cascade::core::LoadedPlugin& p : pluginHost_.plugins()) {
+        if (cascade::core::pluginRunId(cascade::core::pluginKey(p)) == id) { return; }
+    }
+    // The same blocking work as one step of a rescan, under the same excuse and told to the same records (see rescanPlugins): a module that
+    // never comes back from the loader is reported, and named, as before.
+    WaitWatchdogPause holdWatchdog(*this);
+    cascade::core::OwnedFrameScope loadScope(cascade::core::FrameScope::PluginsReload);
+    cascade::core::breadcrumb::ActivityScope sentinelPluginActivity(cascade::core::breadcrumb::kReloadingPlugins);
+    cascade::core::PhaseClock phases{cascade::core::PhaseClock::Publish{}};
+    phases.begin(cascade::core::kReloadPhaseLoad);
+    // (ADD ALL leaves plugin sites out, so what it brings is from the official list.)
+    pluginHost_.stage(path, cascade::core::PluginOrigin::Official);
+    phases.end();
+}
+
 void Engine::rescanPlugins() {
     // BLOCKING WORK THE APPLICATION ENTERS KNOWINGLY, and the one such path
     // this application actually has on its GUI thread: unloading and then
@@ -5163,6 +5182,7 @@ void Engine::removeInstalledPlugin(const std::string& fileName) {
         deferPluginUnload(PluginUnloadOp::Remove, fileName);
         return;
     }
+    pluginHost_.releaseStaged(fileName);   // (one loaded ahead of its scan holds the file)
     std::string err;
     if (pluginRepo_.remove(pluginDir_, fileName, err)) {
         // The breadcrumb trail (core/event_trail.hpp): a plugin was unfitted by the person.
@@ -7217,6 +7237,7 @@ void Engine::removeBlockedPlugin(const std::string& fileName) {
         deferPluginUnload(PluginUnloadOp::RemoveBlocked, fileName);
         return;
     }
+    pluginHost_.releaseStaged(fileName);
     std::string err;
     if (pluginRepo_.removeQuarantined(pluginDir_, fileName, pluginQuarantineSuffix(), err)) {
         // The same sentence removeInstalledPlugin() writes, and translated the
@@ -12826,6 +12847,7 @@ void Engine::teardown() {
     // The patch's radios first, as in run()'s teardown - idempotent too.
     patchStopAll(false);
     detachAndUnloadPlugins();
+    pluginHost_.releaseStaged();   // a run cut short by the end of the program leaves nothing mapped
 
     // The seam's thread, if the test asked for one (see holdAudioLockMs_): joined before anything it touches goes away.
     if (holdAudioLockThread_.joinable()) { holdAudioLockThread_.join(); }
@@ -13148,6 +13170,7 @@ void Engine::shutdownRelease() {
     // way out - the config already remembers it (patchMainKeep_).
     patchStopAll(false);
     detachAndUnloadPlugins();
+    pluginHost_.releaseStaged();   // a run cut short by the end of the program leaves nothing mapped
 }
 
 void Engine::shutdown() {

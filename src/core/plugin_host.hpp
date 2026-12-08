@@ -190,6 +190,17 @@ public:
     // Empty (the default) means no records: every module is Unrecorded.
     void scan(const std::string& dir, const PluginFileOrigins& origins = PluginFileOrigins{});
 
+    // LOADED AS IT ARRIVES, LISTED AT THE NEXT SCAN (0.99.119). An ADD ALL run installs dozens of files and rescans once, at its end; where a
+    // computer takes a third of a second or more to load one module, that rescan was one call of half a minute on the engine's control thread
+    // (a freeze report of 0.99.118: 96 new modules). stage() loads ONE new file exactly as scan() would - the gate, the byte checks, the
+    // guarded calls with their budgets - and keeps the record aside: it is not in plugins() and no instance is made. The next scan() of that
+    // folder takes the record for the same file (name, size and write time) instead of loading it again. unloadAll() leaves the staged ones
+    // alone - it is what runs before every scan; releaseStaged() unmaps them, one by file name or all, and is called before such a file is
+    // deleted. `origin` is what the caller knows of where the file came from, for the crash attribution until the scan stamps it.
+    void stage(const std::string& path, PluginOrigin origin = PluginOrigin::Unrecorded);
+    void releaseStaged(const std::string& fileName = std::string());
+    std::size_t stagedCount() const { return staged_.size(); }
+
     // THE LOAD GATE (plugin containment P1): asked of every candidate BEFORE its file is read or mapped, with the module's file name. It
     // answers true to refuse the file - with the verdict and the sentence that say why (core/plugin_marker.hpp's Containment::gate: the
     // plugin faulted last session, safe mode; the engine adds a plugin site's file that is not the bytes that were installed) - and the
@@ -211,13 +222,25 @@ public:
     // The directory the last scan looked in (empty before the first scan).
     const std::string& directory() const { return directory_; }
 
-    // Unmaps every loaded module and clears the records. Idempotent: calling
+    // Unmaps every loaded module and clears the records (not the staged ones: releaseStaged). Idempotent: calling
     // it twice, or before any scan, is a no-op. After it returns, every
     // `decoder` and `iqDecoder` pointer previously handed out is dangling -
     // callers must drop their decoder instances BEFORE calling this.
     void unloadAll();
 
 private:
+    // One file loaded ahead of the scan that will list it (stage()), with what identified the file when it was loaded.
+    struct Staged {
+        std::string folder;
+        std::string leaf;   // lower-cased file name
+        std::uint64_t bytes = 0;
+        std::int64_t written = 0;
+        LoadedPlugin rec;
+    };
+    // The staged record for this candidate of a scan, moved into `out`. False (and the stale record released) when there is none that still fits.
+    bool takeStaged(const std::string& path, std::uint64_t bytes, LoadedPlugin& out);
+
+    std::vector<Staged> staged_;
     std::vector<LoadedPlugin> plugins_;
     std::string directory_;
     LoadGate loadGate_;

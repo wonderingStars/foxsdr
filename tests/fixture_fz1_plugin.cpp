@@ -6,6 +6,11 @@
 //                   decoder is to the host until it locks (a manual tune is what wakes one).
 //   fz1-iq-<x>      an I/Q decoder whose process() spins for FZ1_IQ_DUTY_PC per cent of the time the block it was handed lasts: the
 //                   signal thread holding the plugin runner's lock, as a heavy decoder on a slow computer makes it.
+//   fz1-load-<x>    as fz1-audio, and takes FZ1_LOAD_MS to describe itself: a module that is slow to load
+//                   (tests/test_engine_api_load_freeze.cpp).
+//   fz1-fault-<x>   reads through a null pointer while describing itself: a module that faults as it loads.
+//
+// With FZ1_QUERY_LOG set, every load appends the module's file stem to that file, one a line.
 //
 // It decodes nothing. It is not a test (the tests/ glob builds only test_*.cpp as tests) and it ships nowhere.
 //
@@ -13,6 +18,8 @@
 #include "core/plugin_abi.h"
 
 #include <chrono>
+#include <cstdio>
+#include <thread>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -60,6 +67,17 @@ int envNumber(const char* name, int fallback) {
 #else
     const char* s = std::getenv(name);
     return s != nullptr ? std::atoi(s) : fallback;
+#endif
+}
+
+std::string envText(const char* name) {
+#if defined(_WIN32)
+    char buf[1024];
+    const DWORD n = GetEnvironmentVariableA(name, buf, sizeof(buf));
+    return n == 0 || n >= sizeof(buf) ? std::string() : std::string(buf, n);
+#else
+    const char* s = std::getenv(name);
+    return s != nullptr ? std::string(s) : std::string();
 #endif
 }
 
@@ -124,6 +142,18 @@ extern "C" CASCADE_PLUGIN_EXPORT const CascadePluginDesc* cascade_plugin_query(u
     static char name[96];
     static CascadePluginDesc desc;
     const std::string stem = moduleStem();
+    const std::string log = envText("FZ1_QUERY_LOG");
+    if (!log.empty()) {
+        if (std::FILE* f = std::fopen(log.c_str(), "ab")) {
+            std::fprintf(f, "%s\n", stem.c_str());
+            std::fclose(f);
+        }
+    }
+    if (stem.rfind("fz1-load-", 0) == 0) { std::this_thread::sleep_for(std::chrono::milliseconds(envNumber("FZ1_LOAD_MS", 0))); }
+    if (stem.rfind("fz1-fault-", 0) == 0) {
+        volatile int* nowhere = nullptr;
+        *nowhere = 1;
+    }
     std::strncpy(name, stem.c_str(), sizeof(name) - 1);
     const bool iq = stem.rfind("fz1-iq-", 0) == 0;
     desc = {static_cast<uint32_t>(sizeof(CascadePluginDesc)),

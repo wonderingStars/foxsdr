@@ -1424,6 +1424,13 @@ if(TARGET test_engine_api_wake_freeze)
         FIXTURE_FZ1_PLUGIN="$<TARGET_FILE:fixture_fz1_plugin>")
     set_tests_properties(test_engine_api_wake_freeze PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
 endif()
+# ...and ADD ALL over modules that are slow to load (tests/test_engine_api_load_freeze.cpp): it times passes, so it runs alone too.
+if(TARGET test_engine_api_load_freeze)
+    add_dependencies(test_engine_api_load_freeze fixture_fz1_plugin)
+    target_compile_definitions(test_engine_api_load_freeze PRIVATE
+        FIXTURE_FZ1_PLUGIN="$<TARGET_FILE:fixture_fz1_plugin>")
+    set_tests_properties(test_engine_api_load_freeze PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
+endif()
 # THE PAGE PROBES (above) FOR THE ENGINE'S OWN TESTS of "Retuned for X, go back" and the passband per mode (lane E18); each copies them into a folder of its own.
 foreach(_t IN ITEMS test_engine_api_retune_undo test_engine_api_mode_passband)
     if(TARGET ${_t})
