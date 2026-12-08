@@ -1,0 +1,49 @@
+#! frames=1400 size=1024x640 bank=1 plugins=programme-audio@1.0.0,openask-probe@1.0.0 pluginsdir=fixture config=ch1-notes.json platform=windows
+# ch1-notes: the "Channels" control at the smallest window while the window says other things. A plugin's own sound is playing over its mute (the status bar's
+# note) and a plugin asks to open a page and its folder (the card, bottom right). The control overlaps neither and every one of its keys takes a POINTER click
+# at its own place: `click` presses where the key is drawn, so a key under the card or a note would not move the channel.
+10 state running == 1
++60 expect "Playing sound from Programme Audio Fixture" top > "560"
+# onto CB from the control: this leaves the plugin's preset, so the window asks about the muted sound; the plugin is kept running
++1 click "Channels"
++4 click "CB 27 MHz"
++14 state channels.text == "CB 1"
++20 click "Keep it running"
++20 expect "Playing sound from Programme Audio Fixture" top > "560"
++1 expect "Channel number" bottom < "200"
++1 click "Channel up"
++10 state channels.text == "CB 2"
+# the card as well as the note: two requests, one of them a folder path that wraps
++1 click "Open Ask Fixture"
++30 state front == "Open Ask Fixture[Table]"
+# both asked before the card is up: once it is, it lies over the right-hand half of the plugin's rows at this size
++1 press "Open that folder"
+press "Open the download page"
++45 state openask.count == 2
+expect "Open this address" enabled equals "true"
+expect "Open this folder" enabled equals "true"
++1 expect "Open this address" top > "200"
++1 expect "Open this address" left > "540"
++1 expect "Leave channels" right < "540"
++1 expect "Playing sound from Programme Audio Fixture" top > "560"
++1 shot "ch1-notes-on.png"
++1 click "Channel up"
++10 state channels.text == "CB 3"
++1 click "Channel down"
++10 state channels.text == "CB 2"
++1 click "Leave channels"
++10 state channels.mode == offer
++1 expect "Channel plans" right < "540"
++1 click "Channel plans"
++4 click "PMR446"
++6 click "Analogue, 16 channels"
++14 state channels.text == "PMR 1"
++1 click "Leave channels"
++10 state channels.mode == offer
++1 expect "Channel plans" right < "540"
++1 shot "ch1-notes-offer.png"
++1 click "PMR: channel 1 is 446.00625 MHz"
++12 state channels.text == "PMR 1"
+# the card is still up and has opened nothing
+state openask.count == 2
+state openask.opened == ""

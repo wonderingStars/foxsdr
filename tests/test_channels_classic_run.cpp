@@ -166,9 +166,74 @@ void checkStandsClear(const Census& c, const char* where) {
     }
 }
 
+// the key is wholly inside a window of this size
+void checkKeyInside(const Census& c, int w, int h, const char* where) {
+    if (c.rects.count("deck:channels.key") != 1) { return; }
+    const Rect k = c.rects.at("deck:channels.key");
+    const bool inside = k.x0 >= 0 && k.y0 >= 0 && k.x1 <= static_cast<float>(w) && k.y1 <= static_cast<float>(h) && k.x1 > k.x0 && k.y1 > k.y0;
+    if (!inside) { std::printf("  %s: the channels key is not inside the window: %.0f %.0f %.0f %.0f\n", where, k.x0, k.y0, k.x1, k.y1); }
+    CHECK(inside);
+}
+
+// THE MUTE BANNER AS IT STANDS WHILE A PLUGIN'S OWN SOUND IS PLAYING ("Playing sound from <plugin>"), reached the way a user reaches it: the
+// programme-audio fixture runs from the start on its preset, the radio is tuned away, the question is answered "Keep it running". The control then
+// has to be clear of the banner and still answer a press, at the smallest window the program allows and at an ordinary one.
+void withPlayingBanner() {
+    const std::string run = ", \"centerHz\": 225648000, \"pluginRun\": { \"programme-audio\": \"always\" }";
+    const std::string today = "\"uiTheme\": \"today\"" + run;
+    const std::string xl = "\"uiTheme\": \"classic-xl\", \"counterScale\": 2, \"counterSwitches\": false, \"readingsScale\": 1.4" + run;
+    struct Size { const char* name; int w; int h; };
+    for (const Size size : {Size{"624x400", 624, 400}, Size{"1280x720", 1280, 720}}) {
+        setEnv("FOXSDR_WINDOW_SIZE", size.name);
+        for (const bool big : {false, true}) {
+            const std::string& look = big ? xl : today;
+            const std::string where = std::string("playing ") + size.name + (big ? " classic-xl" : " today");
+            const std::string tag = std::string("play-") + size.name + (big ? "-xl" : "-today");
+
+            // A bounded run opens with the receiver stopped, and nothing plays while it is: every run here presses START first.
+            const Census idle = once(tag + "-idle", "27185000", "", look);
+            if (idle.rects.count("deck:stop") != 1) { CHECK(!"the START key was drawn"); continue; }
+            const std::string start = click(12, idle.rects.at("deck:stop"));
+
+            const Census asked = once(tag + "-asked", "27185000", start, look);
+            CHECK(asked.ok);
+            CHECK(asked.has("deck:mute.playing"));
+            checkStandsClear(asked, where.c_str());
+            checkKeyInside(asked, size.w, size.h, where.c_str());
+            if (asked.rects.count("mute.popup.keep") != 1 || asked.rects.count("deck:channels.key") != 1) {
+                std::printf("  %s: no question to answer, or no key\n", where.c_str());
+                CHECK(!"the question and the key were drawn");
+                continue;
+            }
+            const std::string keep = start + click(60, asked.rects.at("mute.popup.keep"));
+
+            // inside CB: one press on the offer enters channel 19, and next goes to 20, with the banner still up
+            const Census on = once(tag + "-enter", "27185000", keep + click(85, asked.rects.at("deck:channels.key")), look);
+            CHECK(on.has("deck:mute.playing"));
+            CHECK(on.has("deck:channels.plan.cb-cept-40.19"));
+            checkStandsClear(on, (where + ", on a channel").c_str());
+            if (on.rects.count("deck:channels.up") != 1) { CHECK(!"the up key was drawn"); continue; }
+            const Census next = once(tag + "-next", "27185000", keep + click(85, asked.rects.at("deck:channels.key")) + click(105, on.rects.at("deck:channels.up")), look);
+            CHECK(next.has("deck:channels.plan.cb-cept-40.20"));
+
+            // outside every plan: the key opens the plans and CB's first channel is chosen
+            const Census off = once(tag + "-off", "100300000", start, look);
+            CHECK(off.has("deck:mute.playing"));
+            checkStandsClear(off, (where + ", off plan").c_str());
+            if (off.rects.count("mute.popup.keep") != 1 || off.rects.count("deck:channels.key") != 1) { CHECK(!"the question and the key were drawn"); continue; }
+            const std::string offKeep = start + click(60, off.rects.at("mute.popup.keep")) + click(85, off.rects.at("deck:channels.key"));
+            const Census menu = once(tag + "-menu", "100300000", offKeep, look);
+            CHECK(menu.rects.count("deck:channels.menu.cb-cept-40") == 1);
+            if (menu.rects.count("deck:channels.menu.cb-cept-40") != 1) { continue; }
+            const Census chosen = once(tag + "-choose", "100300000", offKeep + click(105, menu.rects.at("deck:channels.menu.cb-cept-40")), look);
+            CHECK(chosen.has("deck:channels.plan.cb-cept-40.1"));
+        }
+    }
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     g_dir = fs::temp_directory_path() / ("cascade-channels-run-" + std::to_string(pid()));
     std::error_code ec;
     fs::remove_all(g_dir, ec);
@@ -269,6 +334,34 @@ int main() {
         const std::string tag = std::string("muted-") + size;
         checkStandsClear(once(tag + "-xl", "27185000", "", xl), (tag + " classic-xl").c_str());
         checkStandsClear(once(tag + "-today", "27185000", ""), (tag + " today").c_str());
+    }
+    // ... and at the smallest window the program allows
+    setEnv("FOXSDR_WINDOW_SIZE", "624x400");
+    for (const bool big : {false, true}) {
+        const std::string tag = std::string("muted-624x400") + (big ? "-xl" : "-today");
+        const Census c = big ? once(tag, "27185000", "", xl) : once(tag, "27185000", "");
+        checkStandsClear(c, tag.c_str());
+        checkKeyInside(c, 624, 400, tag.c_str());
+    }
+    setEnv("FOXSDR_FORCE_MUTE_BANNER", "");
+    setEnv("FOXSDR_FORCE_BIAS_KEY", "");
+
+    // The real banner, with a plugin fitted that plays its own sound (the module is the argument).
+    CHECK(argc >= 2);
+    if (argc >= 2) {
+        const fs::path plugins = g_dir / "local" / "foxsdr" / "plugins";
+        fs::create_directories(plugins, ec);
+#if defined(_WIN32)
+        const char* file = "programme-audio-1.0.0-abi3-win-x64.dll";
+#elif defined(__aarch64__)
+        const char* file = "programme-audio-1.0.0-abi3-linux-arm64.so";
+#else
+        const char* file = "programme-audio-1.0.0-abi3-linux-x64.so";
+#endif
+        fs::copy_file(argv[1], plugins / file, fs::copy_options::overwrite_existing, ec);
+        CHECK(!ec);
+        setEnv("CASCADE_PLUGIN_DIR_TEST", plugins.string());   // that folder, whatever this build tree holds beside the exe
+        withPlayingBanner();
     }
 
     const int rc = testSummary("test_channels_classic_run");

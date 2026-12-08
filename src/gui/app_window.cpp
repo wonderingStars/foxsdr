@@ -16760,6 +16760,8 @@ void AppWindow::drawMutePopup() {
         mutePopupOpen_ = false;
         ImGui::CloseCurrentPopup();
     }
+    // (the census: where "Keep it running" is, so a run can answer the question and then press what is behind it)
+    cascade::gui::census::rect("mute.popup.keep", ImGui::GetItemRectMin().x, ImGui::GetItemRectMin().y, ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y);
     ImGui::EndPopup();
 }
 
@@ -16856,6 +16858,7 @@ void AppWindow::drawMuteBanner(const cascade::gui::MuteBannerLayout& mb, const I
     // and the clip it is drawn under - test_theme_census requires the key
     // whole inside that clip, at least 13 px, and on no part of the deck.
     cascade::gui::census::note("deck:mute");
+    if (playing) { cascade::gui::census::note("deck:mute.playing"); }   // the banner is saying that a plugin's sound is playing
     cascade::gui::census::rect("deck:mute", std::min(barTL.x + mb.wordsX, k0.x),
                                std::min(barTL.y + mb.wordsY, k0.y), std::max(wx1, k1.x),
                                std::max(wy1, k1.y));

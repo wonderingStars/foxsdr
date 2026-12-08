@@ -828,6 +828,10 @@ foreach(src ${CASCADE_TESTS})
         # (the _stepped variant the pass seam adds - the test is the engine's since stub batch B9 - is handed the same fixture module)
         set(CASCADE_TEST_ARGS_${name} "$<TARGET_FILE:programme_audio_fixture>")
         add_test(NAME ${name} COMMAND ${name} ${CASCADE_TEST_ARGS_${name}})
+    elseif(name STREQUAL "test_channels_classic_run")
+        # Runs the real cascade.exe; the programme-audio fixture is fitted for the part that has the "Playing sound from" banner up.
+        add_dependencies(${name} programme_audio_fixture)
+        add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:programme_audio_fixture>")
     elseif(name STREQUAL "test_track_photo_app")
         # Runs the real cascade.exe (built first) with the track fixture (one aircraft with an ICAO
         # address) and the photo fixture fitted, opens the aircraft's details from its map page's
