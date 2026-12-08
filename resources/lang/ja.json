@@ -5576,6 +5576,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "このプラグインはユーザーが停止しました。インストールされたままで、再び開始するまで何もしません。",
   "Your plugins": "自分のプラグイン",
   "Your plugins are here. Get plugins adds more.": "自分のプラグインはここに表示されます。「プラグインを入手」で追加できます。",
-  "installed %s": "インストール日 %s"
+  "installed %s": "インストール日 %s",
+  "Nothing opens until you press its key.": "ボタンを押すまで何も開きません。",
+  "{} asks to open a web page": "{} がウェブページを開くことを求めています",
+  "{} asks to open its folder for libraries": "{} がライブラリ用のフォルダーを開くことを求めています",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{} が FoxSDR で受け付けられないウェブアドレスを要求しました。何も開いていません。",
+  "FoxSDR could not open what {} asked for.": "{} が求めたものを FoxSDR は開けませんでした。",
+  "Open this address": "このアドレスを開く",
+  "Open this folder": "このフォルダーを開く",
+  "Dismiss": "閉じる",
+  "Dismiss this request": "この要求を閉じる",
+  "{} more are listed under SYSTEM, Needed libraries.": "ほかに {} 件が「システム」の「必要なライブラリ」にあります。"
  }
 }

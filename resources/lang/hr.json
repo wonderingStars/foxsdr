@@ -5576,6 +5576,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "Zaustavili ste ovaj dodatak. Ostaje instaliran i ne radi ništa dok ga ponovno ne pokrenete.",
   "Your plugins": "Vaši dodaci",
   "Your plugins are here. Get plugins adds more.": "Vaši su dodaci ovdje. Nabavi dodatke dodaje nove.",
-  "installed %s": "instalirano %s"
+  "installed %s": "instalirano %s",
+  "Nothing opens until you press its key.": "Ništa se ne otvara dok ne pritisnete njegovu tipku.",
+  "{} asks to open a web page": "{} traži otvaranje web-stranice",
+  "{} asks to open its folder for libraries": "{} traži otvaranje svoje mape za biblioteke",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{} zatražio je web-adresu koju FoxSDR ne prihvaća. Ništa nije otvoreno.",
+  "FoxSDR could not open what {} asked for.": "FoxSDR nije mogao otvoriti ono što je {} tražio.",
+  "Open this address": "Otvori ovu adresu",
+  "Open this folder": "Otvori ovu mapu",
+  "Dismiss": "Odbaci",
+  "Dismiss this request": "Odbaci ovaj zahtjev",
+  "{} more are listed under SYSTEM, Needed libraries.": "Još {} navedeno je pod Sustav, Potrebne biblioteke."
  }
 }

@@ -5576,6 +5576,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "Anda menghentikan plugin ini. Plugin tetap terinstal dan tidak melakukan apa pun sampai Anda memulainya lagi.",
   "Your plugins": "Plugin Anda",
   "Your plugins are here. Get plugins adds more.": "Plugin Anda ada di sini. Dapatkan plugin menambah yang lain.",
-  "installed %s": "diinstal %s"
+  "installed %s": "diinstal %s",
+  "Nothing opens until you press its key.": "Tidak ada yang dibuka sampai Anda menekan tombolnya.",
+  "{} asks to open a web page": "{} meminta membuka halaman web",
+  "{} asks to open its folder for libraries": "{} meminta membuka folder pustakanya",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{} meminta alamat web yang tidak diterima FoxSDR. Tidak ada yang dibuka.",
+  "FoxSDR could not open what {} asked for.": "FoxSDR tidak dapat membuka yang diminta {}.",
+  "Open this address": "Buka alamat ini",
+  "Open this folder": "Buka folder ini",
+  "Dismiss": "Abaikan",
+  "Dismiss this request": "Abaikan permintaan ini",
+  "{} more are listed under SYSTEM, Needed libraries.": "{} lainnya tercantum di Sistem, Pustaka yang dibutuhkan."
  }
 }

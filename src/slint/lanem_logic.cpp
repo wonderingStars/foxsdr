@@ -265,23 +265,9 @@ GpuCounters parseGpuCounters(const std::string& fact) {
 }
 
 // ============================================================ a plugin's request to open a page or a folder ============================================================
-bool parseOpenRequest(const std::string& fact, OpenRequest& out) {
-    std::vector<std::string> parts;
-    std::string cur;
-    for (const char c : fact) {
-        if (c == '\x1F' && parts.size() < 3) { parts.push_back(cur); cur.clear(); } else { cur.push_back(c); }
-    }
-    parts.push_back(cur);
-    if (parts.size() != 4) { return false; }
-    if (parts[0].empty() || (parts[2] != "url" && parts[2] != "folder") || parts[3].empty()) { return false; }
-    out.moduleFile = parts[0];
-    out.pluginName = parts[1];
-    out.kind = parts[2];
-    out.target = parts[3];
-    return true;
-}
+bool parseOpenRequest(const std::string& fact, OpenRequest& out) { return cascade::core::openask::parseRequest(fact, out); }
 
-std::string openConfirmText(const OpenRequest& r) { return r.moduleFile + '\x1F' + r.kind; }
+std::string openConfirmText(const OpenRequest& r) { return cascade::core::openask::answerText(r); }
 
 // ============================================================ the patch edit ============================================================
 Built patchIdsJson(const std::string& idsText) {

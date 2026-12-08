@@ -215,6 +215,25 @@ std::int32_t Engine::applyWireC(const FoxCommand& c, const std::string& text, Fo
             ++wireCVersion_;
             return ok ? FOXAPI_OK : FOXAPI_FAILED;
         }
+        case FOXAPP_OP_PLUGIN_OPEN_DISMISS: {
+            if (commandFromRemote_) {
+                why = "a plugin's request is answered from this computer only";
+                return FOXAPI_DENIED;
+            }
+            const std::size_t us = text.find('\x1F');
+            if (us == std::string::npos) { why = "give the module file and url, folder or refused"; return FOXAPI_BAD_ARGUMENT; }
+            const std::string kind = text.substr(us + 1u);
+            if (kind != "url" && kind != "folder" && kind != "refused") { why = "the second part is url, folder or refused"; return FOXAPI_BAD_ARGUMENT; }
+            const std::string key = text.substr(0, us);
+            cascade::core::PluginApiCore::OpenRequest req;
+            const bool had = kind == "refused" ? pluginApi_->takeOpenRefusal(key) : pluginApi_->takeOpenRequest(key, kind == "folder", req);
+            if (!had) {
+                why = "that plugin has no such request";
+                return FOXAPI_NOT_FOUND;
+            }
+            ++wireCVersion_;
+            return FOXAPI_OK;
+        }
         case FOXAPP_OP_STORE_HELPER_CONSENT: {
             if (commandFromRemote_) {
                 why = "the plugin store's helper programs are fitted from this computer only";
@@ -247,6 +266,8 @@ std::int32_t Engine::applyWireC(const FoxCommand& c, const std::string& text, Fo
 
 void Engine::setDesktopNotifier(std::shared_ptr<cascade::core::alerts::NotificationSink> sink) { wireC().outputs.setNotifier(std::move(sink)); }
 
+void Engine::setPluginOpener(std::function<bool(const std::string&, bool, std::string&)> opener) { wireC().openTarget = std::move(opener); }
+
 void Engine::wireCFacts(const std::function<void(const std::string&, const std::string&)>& fact) {
     wc::State& s = wireC();
     s.settings().each([&fact](const std::string& key, const std::string& value) { fact("wirec." + key, value); });
@@ -265,6 +286,11 @@ void Engine::wireCFacts(const std::function<void(const std::string&, const std::
             fact("plugin.open." + std::to_string(i + 1u), r.key + '\x1F' + r.name + '\x1F' + (r.folder ? "folder" : "url") + '\x1F' + where);
         }
         fact("plugin.open.last", s.openLast);
+        const std::vector<cascade::core::PluginApiCore::OpenRequest> refused = pluginApi_->openRefusals();
+        fact("plugin.open.refused.count", std::to_string(refused.size()));
+        for (std::size_t i = 0; i < refused.size(); ++i) {
+            fact("plugin.open.refused." + std::to_string(i + 1u), refused[i].key + '\x1F' + refused[i].name);
+        }
     }
     // CAT EMULATION (row L7)
     fact("rds.log.lines", std::to_string(s.rdsLog.written()));       // counts and a sentence only: never a name, a text or a frequency

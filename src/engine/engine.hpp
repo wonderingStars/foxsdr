@@ -3598,6 +3598,9 @@ private:
 public:
     // Where a raised keyword alert is shown on the desktop (screen lane S4b: foxsdr-slint gives its real run the Windows notification, never a bounded run or a test; none by default).
     void setDesktopNotifier(std::shared_ptr<cascade::core::alerts::NotificationSink> sink);
+    // What carries out a confirmed open of a plugin's page or folder; the system's own when never set. Both programs give a bounded (scripted) run the recording
+    // stand-in (engine/wire_c_open.hpp), so no test run opens a browser or a file manager.
+    void setPluginOpener(std::function<bool(const std::string& what, bool isFolder, std::string& why)> opener);
     // THE ONE PUBLISH (engine stage 2, docs/engine-stage2.md): fills a
     // PublishedState - FoxReceiverState and the app's extension - and the
     // /api/status text and lists from this window's members and the

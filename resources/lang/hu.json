@@ -5576,6 +5576,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "Ön leállította ezt a plugint. Telepítve marad, és nem csinál semmit, amíg újra el nem indítja.",
   "Your plugins": "Saját pluginok",
   "Your plugins are here. Get plugins adds more.": "A pluginjai itt vannak. A Pluginok beszerzése gombbal továbbiakat adhat hozzá.",
-  "installed %s": "telepítve: %s"
+  "installed %s": "telepítve: %s",
+  "Nothing opens until you press its key.": "Semmi sem nyílik meg, amíg meg nem nyomja a hozzá tartozó gombot.",
+  "{} asks to open a web page": "{} egy weboldal megnyitását kéri",
+  "{} asks to open its folder for libraries": "{} a könyvtárfájlok mappájának megnyitását kéri",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{} olyan webcímet kért, amelyet a FoxSDR nem fogad el. Semmi nem nyílt meg.",
+  "FoxSDR could not open what {} asked for.": "A FoxSDR nem tudta megnyitni, amit {} kért.",
+  "Open this address": "A cím megnyitása",
+  "Open this folder": "E mappa megnyitása",
+  "Dismiss": "Elvetés",
+  "Dismiss this request": "A kérés elvetése",
+  "{} more are listed under SYSTEM, Needed libraries.": "További {} a Rendszer, Szükséges könyvtárak alatt található."
  }
 }

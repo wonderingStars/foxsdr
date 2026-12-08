@@ -72,6 +72,7 @@
 #include "core/version.hpp"
 #include "core/utf8_text.hpp"
 #include "core/view_follow.hpp"
+#include "engine/wire_c_open.hpp"
 #include "engine/engine_service.hpp"
 #include "engine/fox_engine_api.hpp"
 #include "engine/process_boot.hpp"
@@ -301,6 +302,12 @@ int main(int argc, char** argv) {
     FoxEngine* handle = service.engine().apiHandle();
     if (!bounded.bounded()) { service.engine().setDesktopNotifier(std::make_shared<cascade::engine::s4b::DesktopNotifier>()); }   // screen lane S4b: a real run shows a raised alert on the desktop; a bounded (scripted) run and every test show none
     if (api == nullptr || handle == nullptr) { std::fprintf(stderr, "foxsdr-slint: no API table\n"); return 1; }
+    // A bounded (scripted) run and every test open NO browser and no folder: a confirmed open of a plugin's request is only recorded (`state openask.opened`).
+    const auto openRecord = std::make_shared<cascade::engine::wirec::OpenRecord>();
+    if (bounded.bounded()) {
+        const char* const file = std::getenv("FOXSDR_OPEN_RECORD");
+        service.engine().setPluginOpener(cascade::engine::wirec::recordingOpener(file != nullptr ? file : "", openRecord));
+    }
 
     FoxSessionParams p{};
     p.structSize = sizeof(p);
@@ -4674,6 +4681,13 @@ int main(int argc, char** argv) {
         if (name.rfind("tour.", 0) == 0) { return tourp ? tourp->readState(name.substr(5), out) : std::string("no tour"); }
         if (name.rfind("lx.", 0) == 0) { return laneXp ? laneXp->readState(name.substr(3), out) : std::string("no lane X"); }
         if (name.rfind("lm.", 0) == 0) { return laneMp ? laneMp->readState(name.substr(3), out) : std::string("no lane M"); }
+        if (name == "openask.opened") {
+            out = openRecord->read();
+            while (!out.empty() && out.back() == '\n') { out.pop_back(); }
+            for (char& ch : out) { if (ch == '\n') { ch = ';'; } }
+            return std::string();
+        }
+        if (name == "openask.count" || name == "openask.rows") { return laneMp ? laneMp->readState(name.substr(4), out) : std::string("no lane M"); }
         if (name.rfind("s1.", 0) == 0) { return laneS1p ? laneS1p->readState(name.substr(3), out) : std::string("no lane S1"); }
         if (name.rfind("s5.", 0) == 0) { return s5p ? s5p->readState(name.substr(3), out) : std::string("no lane S5"); }
         if (name.rfind("lk.", 0) == 0) { return laneKp ? laneKp->readState(name.substr(3), out) : std::string("no lane K"); }

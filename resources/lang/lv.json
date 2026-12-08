@@ -5576,6 +5576,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "Jūs apturējāt šo spraudni. Tas paliek instalēts un neko nedara, kamēr to atkal nepalaidīsiet.",
   "Your plugins": "Jūsu spraudņi",
   "Your plugins are here. Get plugins adds more.": "Jūsu spraudņi ir šeit. “Iegūt spraudņus” pievieno citus.",
-  "installed %s": "instalēts %s"
+  "installed %s": "instalēts %s",
+  "Nothing opens until you press its key.": "Nekas netiek atvērts, kamēr nenospiežat tā pogu.",
+  "{} asks to open a web page": "{} lūdz atvērt tīmekļa lapu",
+  "{} asks to open its folder for libraries": "{} lūdz atvērt savu bibliotēku mapi",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{} pieprasīja tīmekļa adresi, ko FoxSDR nepieņem. Nekas netika atvērts.",
+  "FoxSDR could not open what {} asked for.": "FoxSDR nevarēja atvērt to, ko lūdza {}.",
+  "Open this address": "Atvērt šo adresi",
+  "Open this folder": "Atvērt šo mapi",
+  "Dismiss": "Noraidīt",
+  "Dismiss this request": "Noraidīt šo pieprasījumu",
+  "{} more are listed under SYSTEM, Needed libraries.": "Vēl {} ir sadaļā Sistēma, Nepieciešamās bibliotēkas."
  }
 }

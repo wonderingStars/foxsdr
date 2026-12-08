@@ -5576,6 +5576,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "Du har stoppat det här tillägget. Det finns kvar installerat och gör ingenting förrän du startar det igen.",
   "Your plugins": "Dina tillägg",
   "Your plugins are here. Get plugins adds more.": "Här finns dina tillägg. Hämta tillägg lägger till fler.",
-  "installed %s": "installerat %s"
+  "installed %s": "installerat %s",
+  "Nothing opens until you press its key.": "Ingenting öppnas förrän du trycker på dess knapp.",
+  "{} asks to open a web page": "{} ber att få öppna en webbsida",
+  "{} asks to open its folder for libraries": "{} ber att få öppna sin mapp för bibliotek",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{} bad om en webbadress som FoxSDR inte godtar. Ingenting öppnades.",
+  "FoxSDR could not open what {} asked for.": "FoxSDR kunde inte öppna det {} bad om.",
+  "Open this address": "Öppna den här adressen",
+  "Open this folder": "Öppna den här mappen",
+  "Dismiss": "Avfärda",
+  "Dismiss this request": "Avfärda den här begäran",
+  "{} more are listed under SYSTEM, Needed libraries.": "{} till finns under System, Bibliotek som behövs."
  }
 }

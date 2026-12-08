@@ -5576,6 +5576,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "Du stoppede dette plugin. Det forbliver installeret og gør ingenting, før du starter det igen.",
   "Your plugins": "Dine plugins",
   "Your plugins are here. Get plugins adds more.": "Dine plugins er her. Hent plugins tilføjer flere.",
-  "installed %s": "installeret %s"
+  "installed %s": "installeret %s",
+  "Nothing opens until you press its key.": "Intet åbnes, før du trykker på knappen til det.",
+  "{} asks to open a web page": "{} beder om at åbne en webside",
+  "{} asks to open its folder for libraries": "{} beder om at åbne sin mappe til biblioteker",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{} bad om en webadresse, som FoxSDR ikke accepterer. Intet blev åbnet.",
+  "FoxSDR could not open what {} asked for.": "FoxSDR kunne ikke åbne det, {} bad om.",
+  "Open this address": "Åbn denne adresse",
+  "Open this folder": "Åbn denne mappe",
+  "Dismiss": "Afvis",
+  "Dismiss this request": "Afvis denne anmodning",
+  "{} more are listed under SYSTEM, Needed libraries.": "{} mere står under System, Nødvendige biblioteker."
  }
 }

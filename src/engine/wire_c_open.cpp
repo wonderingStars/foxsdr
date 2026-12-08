@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "engine/wire_c_open.hpp"
 
+#include <fstream>
 #include <system_error>
 
 #if defined(_WIN32)
@@ -23,6 +24,21 @@ std::filesystem::path libraryFolderFor(const std::filesystem::path& base, const 
     if (safe.empty() || onlyDots) { safe = "plugin"; }
     if (safe.size() > 64) { safe.resize(64); }
     return base / "plugin-libs" / safe;
+}
+
+std::function<bool(const std::string&, bool, std::string&)> recordingOpener(const std::string& file, std::shared_ptr<OpenRecord> keep) {
+    return [file, keep](const std::string& what, bool isFolder, std::string&) {
+        const std::string line = std::string(isFolder ? "folder " : "url ") + what + "\n";
+        if (keep) {
+            std::lock_guard<std::mutex> lk(keep->mutex);
+            keep->lines += line;
+        }
+        if (!file.empty()) {
+            std::ofstream out(std::filesystem::path(file), std::ios::app | std::ios::binary);
+            out << line;
+        }
+        return true;
+    };
 }
 
 bool openWithSystem(const std::string& what, bool isFolder, std::string& why) {

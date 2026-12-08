@@ -5576,6 +5576,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "Bu eklentiyi durdurdunuz. Yüklü kalır ve siz yeniden başlatana kadar hiçbir şey yapmaz.",
   "Your plugins": "Eklentileriniz",
   "Your plugins are here. Get plugins adds more.": "Eklentileriniz burada. Eklenti edin düğmesiyle yenilerini ekleyebilirsiniz.",
-  "installed %s": "yüklendi: %s"
+  "installed %s": "yüklendi: %s",
+  "Nothing opens until you press its key.": "Düğmesine basmadan hiçbir şey açılmaz.",
+  "{} asks to open a web page": "{} bir web sayfası açmak istiyor",
+  "{} asks to open its folder for libraries": "{} kitaplık klasörünü açmak istiyor",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{}, FoxSDR'nin kabul etmediği bir web adresi istedi. Hiçbir şey açılmadı.",
+  "FoxSDR could not open what {} asked for.": "FoxSDR, {} eklentisinin istediğini açamadı.",
+  "Open this address": "Bu adresi aç",
+  "Open this folder": "Bu klasörü aç",
+  "Dismiss": "Kapat",
+  "Dismiss this request": "Bu isteği kapat",
+  "{} more are listed under SYSTEM, Needed libraries.": "{} tane daha Sistem, Gerekli kitaplıklar altında listeleniyor."
  }
 }

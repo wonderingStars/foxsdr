@@ -162,6 +162,89 @@ void testOpen(const fs::path& dir) {
     // (a stopped plugin's request is not listed or confirmable: tests/test_plugin_recorder.cpp [S4] holds that at the API core; the engine's own pass owns the stopped set here)
 }
 
+// O5-O8 (0.99.119): the screen's confirmation has a DISMISS key, and a refused address is SAID to the user instead of looking like a dead key.
+void testDismissAndRefusal(const fs::path& dir) {
+    Opened seen;
+    Rig r(dir, [&seen](cascade::engine::wirec::State& s) {
+        s.openTarget = [&seen](const std::string& what, bool folder, std::string&) {
+            seen.targets.push_back(what);
+            seen.folders.push_back(folder);
+            return true;
+        };
+    });
+    PluginUi ui(r.eng.pluginApiShared());
+    ui.setServices(services());
+    ui.rebuild({plug(0, "tgrec"), plug(1, "other")});
+    if (H(0) == nullptr || H(1) == nullptr) { CHECK(false); return; }
+    const std::string keyA = PluginUi::tuneKey(plug(0, "tgrec"));
+    r.pass(4);
+    CHECK(r.fact("plugin.open.refused.count") == "0");
+
+    // O5: dismiss takes the request away and opens nothing; the folder is not made
+    CHECK(H(0)->request_open_url(C(0), "https://example.org/get") == CASCADE_API_OK);
+    CHECK(H(0)->request_open_library_folder(C(0)) == CASCADE_API_OK);
+    r.pass(4);
+    CHECK(r.status(op(FOXAPP_OP_PLUGIN_OPEN_DISMISS, confirmText(keyA, "url"))) == FOXAPI_OK);
+    CHECK(r.status(op(FOXAPP_OP_PLUGIN_OPEN_DISMISS, confirmText(keyA, "folder"))) == FOXAPI_OK);
+    CHECK(r.fact("plugin.open.count") == "0");
+    CHECK(seen.targets.empty());
+    CHECK(!fs::exists(cascade::engine::wirec::libraryFolderFor(dir, "tgrec")));
+    CHECK(r.status(op(FOXAPP_OP_PLUGIN_OPEN_DISMISS, confirmText(keyA, "url"))) == FOXAPI_NOT_FOUND);
+    CHECK(r.status(op(FOXAPP_OP_PLUGIN_OPEN_CONFIRM, confirmText(keyA, "url"))) == FOXAPI_NOT_FOUND);   // gone: a later confirm opens nothing
+    CHECK(seen.targets.empty());
+
+    // O6: an address the host does not accept is held as a REFUSAL (never as a request), whatever made it unacceptable
+    CHECK(H(0)->request_open_url(C(0), "http://example.org/plain") == CASCADE_API_BAD_ARGUMENT);
+    r.pass(4);
+    CHECK(r.fact("plugin.open.count") == "0");
+    CHECK(r.fact("plugin.open.refused.count") == "1");
+    CHECK(r.fact("plugin.open.refused.1") == keyA + '\x1F' + "tgrec");   // who asked, never the address that was refused
+    CHECK(r.status(op(FOXAPP_OP_PLUGIN_OPEN_CONFIRM, confirmText(keyA, "url"))) == FOXAPI_NOT_FOUND);
+    CHECK(r.status(op(FOXAPP_OP_PLUGIN_OPEN_DISMISS, confirmText(keyA, "refused"))) == FOXAPI_OK);
+    CHECK(r.fact("plugin.open.refused.count") == "0");
+    CHECK(r.status(op(FOXAPP_OP_PLUGIN_OPEN_DISMISS, confirmText(keyA, "refused"))) == FOXAPI_NOT_FOUND);
+    CHECK(H(0)->request_open_url(C(0), std::string(5000, 'a').c_str()) == CASCADE_API_OUT_OF_RANGE);   // too long is a refusal too
+    r.pass(4);
+    CHECK(r.fact("plugin.open.refused.count") == "1");
+    // a later request the host does accept replaces the refusal
+    CHECK(H(0)->request_open_url(C(0), "https://example.org/good") == CASCADE_API_OK);
+    r.pass(4);
+    CHECK(r.fact("plugin.open.refused.count") == "0");
+    CHECK(r.fact("plugin.open.count") == "1");
+
+    // O7: two requests in a row: the newest replaces the older one, and another plugin's stands beside it
+    CHECK(H(0)->request_open_url(C(0), "https://example.org/first") == CASCADE_API_OK);
+    CHECK(H(0)->request_open_url(C(0), "https://example.org/second") == CASCADE_API_OK);
+    CHECK(H(1)->request_open_url(C(1), "https://example.net/theirs") == CASCADE_API_OK);
+    r.pass(4);
+    CHECK(r.fact("plugin.open.count") == "2");
+    CHECK(r.fact("plugin.open.1") == keyA + '\x1F' + "tgrec" + '\x1F' + "url" + '\x1F' + "https://example.org/second");
+
+    // O8: the dismiss op's refusals, and a remote session may neither dismiss nor confirm
+    CHECK(r.status(op(FOXAPP_OP_PLUGIN_OPEN_DISMISS, keyA)) == FOXAPI_BAD_ARGUMENT);
+    CHECK(r.status(op(FOXAPP_OP_PLUGIN_OPEN_DISMISS, confirmText(keyA, "exe"))) == FOXAPI_BAD_ARGUMENT);
+    CHECK(r.status(op(FOXAPP_OP_PLUGIN_OPEN_DISMISS, confirmText("no-such-plugin", "url"))) == FOXAPI_NOT_FOUND);
+    testing::Session remote(api(), r.eng.apiHandle(), FOXAPI_SESSION_REMOTE, FOXAPI_GRANT_VIEW | FOXAPI_GRANT_TUNE | FOXAPI_GRANT_SETTINGS, "s3cret");
+    CHECK(remote.ok());
+    CHECK_EQ(r.sendOn(remote, op(FOXAPP_OP_PLUGIN_OPEN_DISMISS, confirmText(keyA, "url"))).status(), FOXAPI_DENIED);
+    CHECK_EQ(r.sendOn(remote, op(FOXAPP_OP_PLUGIN_OPEN_CONFIRM, confirmText(keyA, "url"))).status(), FOXAPI_DENIED);
+    CHECK(r.fact("plugin.open.count") == "2");
+    CHECK(seen.targets.empty());
+}
+
+// O9 (0.99.119): the opener of a bounded (scripted) run opens nothing at all and writes what it would have opened to the file it is given.
+void testBoundedOpener(const fs::path& dir) {
+    const fs::path record = dir / "opened.txt";
+    const auto opener = cascade::engine::wirec::recordingOpener(record.string());
+    std::string why;
+    CHECK(opener("https://example.org/get", false, why));
+    CHECK(opener((dir / "plugin-libs" / "x").string(), true, why));
+    std::ifstream f(record, std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    CHECK(text == "url https://example.org/get\nfolder " + (dir / "plugin-libs" / "x").string() + "\n");
+    CHECK(cascade::engine::wirec::recordingOpener("")("https://example.org/get", false, why));   // no file named: still nothing is opened
+}
+
 }  // namespace
 
 int main() {
@@ -169,7 +252,7 @@ int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     const fs::path root = scratch("open");
     int n = 0;
-    for (auto fn : {testSymbolRate, testOpen}) {
+    for (auto fn : {testSymbolRate, testOpen, testDismissAndRefusal, testBoundedOpener}) {
         const fs::path d = root / std::to_string(n++);
         std::error_code ec;
         fs::create_directories(d, ec);

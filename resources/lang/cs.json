@@ -5576,6 +5576,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "Tento plugin jste zastavili. Zůstává nainstalovaný a nic nedělá, dokud ho znovu nespustíte.",
   "Your plugins": "Vaše pluginy",
   "Your plugins are here. Get plugins adds more.": "Vaše pluginy jsou tady. Získat pluginy přidá další.",
-  "installed %s": "nainstalováno %s"
+  "installed %s": "nainstalováno %s",
+  "Nothing opens until you press its key.": "Nic se neotevře, dokud nestisknete příslušné tlačítko.",
+  "{} asks to open a web page": "{} žádá o otevření webové stránky",
+  "{} asks to open its folder for libraries": "{} žádá o otevření své složky pro knihovny",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{} požádal o webovou adresu, kterou FoxSDR nepřijímá. Nic se neotevřelo.",
+  "FoxSDR could not open what {} asked for.": "FoxSDR nemohl otevřít, o co {} žádal.",
+  "Open this address": "Otevřít tuto adresu",
+  "Open this folder": "Otevřít tuto složku",
+  "Dismiss": "Zavřít",
+  "Dismiss this request": "Zavřít tuto žádost",
+  "{} more are listed under SYSTEM, Needed libraries.": "Další ({}) najdete v části Systém, Potřebné knihovny."
  }
 }

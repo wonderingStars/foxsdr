@@ -5576,6 +5576,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "Jūs sustabdėte šį papildinį. Jis lieka įdiegtas ir nieko nedaro, kol vėl jo nepaleisite.",
   "Your plugins": "Jūsų papildiniai",
   "Your plugins are here. Get plugins adds more.": "Čia yra jūsų papildiniai. „Gauti papildinius“ leidžia pridėti daugiau.",
-  "installed %s": "įdiegta %s"
+  "installed %s": "įdiegta %s",
+  "Nothing opens until you press its key.": "Niekas neatidaroma, kol nepaspaudžiate jo mygtuko.",
+  "{} asks to open a web page": "{} prašo atidaryti tinklalapį",
+  "{} asks to open its folder for libraries": "{} prašo atidaryti savo bibliotekų aplanką",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{} paprašė žiniatinklio adreso, kurio FoxSDR nepriima. Niekas nebuvo atidaryta.",
+  "FoxSDR could not open what {} asked for.": "FoxSDR negalėjo atidaryti to, ko prašė {}.",
+  "Open this address": "Atidaryti šį adresą",
+  "Open this folder": "Atidaryti šį aplanką",
+  "Dismiss": "Atmesti",
+  "Dismiss this request": "Atmesti šį prašymą",
+  "{} more are listed under SYSTEM, Needed libraries.": "Dar {} pateikta skyriuje Sistema, Reikalingos bibliotekos."
  }
 }

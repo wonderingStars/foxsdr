@@ -5576,6 +5576,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "Вие спряхте този плъгин. Той остава инсталиран и не прави нищо, докато не го стартирате отново.",
   "Your plugins": "Вашите плъгини",
   "Your plugins are here. Get plugins adds more.": "Вашите плъгини са тук. С „Вземи плъгини“ добавяте нови.",
-  "installed %s": "инсталиран %s"
+  "installed %s": "инсталиран %s",
+  "Nothing opens until you press its key.": "Нищо не се отваря, докато не натиснете неговия бутон.",
+  "{} asks to open a web page": "{} моли да се отвори уеб страница",
+  "{} asks to open its folder for libraries": "{} моли да се отвори неговата папка за библиотеки",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{} поиска уеб адрес, който FoxSDR не приема. Нищо не беше отворено.",
+  "FoxSDR could not open what {} asked for.": "FoxSDR не можа да отвори исканото от {}.",
+  "Open this address": "Отваряне на този адрес",
+  "Open this folder": "Отваряне на тази папка",
+  "Dismiss": "Отхвърляне",
+  "Dismiss this request": "Отхвърляне на тази молба",
+  "{} more are listed under SYSTEM, Needed libraries.": "Още {} са изброени в „Система“, „Необходими библиотеки“."
  }
 }

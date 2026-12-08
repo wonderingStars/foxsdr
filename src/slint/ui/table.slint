@@ -244,6 +244,27 @@ export component Table inherits Rectangle {
             width: body.visible-width;
             height: rowbox.sep ? 9px : root.row-h;
             background: key ? Theme.table-selected : (!rowbox.sep && row.band) ? Theme.card : transparent;
+            // A KEY LOOKS LIKE A KEY (0.99.119): a pressable row of a plugin's page wears the keys' face (their ground and edge) inside the row's own height, so the rows
+            // keep their places, and is a button to a screen reader (and to the drive harness's `click`). The row's TouchArea below still takes the pointer.
+            if root.hover-needs-press && row.pressable && rowbox.live : Rectangle {
+                x: 2px;
+                y: 1px;
+                width: parent.width - 4px;
+                height: parent.height - 3px;
+                border-radius: Theme.radius;
+                border-width: Theme.hairline;
+                border-color: Theme.key-line;
+                background: rowbox.key ? transparent : Theme.key-bg;
+                accessible-role: button;
+                accessible-label: row.cells[0];
+                accessible-enabled: root.enabled;
+                accessible-action-default => {
+                    if (root.enabled) {
+                        root.clicked(r);
+                        root.row-pressed(r);
+                    }
+                }
+            }
             if rowbox.group || rowbox.label : Text {
                 x: 8px;
                 y: 0px;

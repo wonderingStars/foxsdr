@@ -115,8 +115,8 @@ struct LaneMPublisher::Impl {
     // ---------------------------------------------------------------- the one place a command leaves
     void setNote(Sec s, const std::string& t, int tone) { noteText[s] = t; noteTone[s] = tone; dirty = true; }
 
-    void send(Sec s, const std::string& what, const Cmd& k, int kind = kPlain, const std::string& draftToDrop = std::string()) {
-        if (!env.submit) { return; }
+    std::uint64_t send(Sec s, const std::string& what, const Cmd& k, int kind = kPlain, const std::string& draftToDrop = std::string()) {   // the ticket, 0 when refused here
+        if (!env.submit) { return 0u; }
         FoxCommand c{};
         c.structSize = sizeof(c);
         c.op = k.op;
@@ -134,7 +134,9 @@ struct LaneMPublisher::Impl {
             pending[o.ticket] = {static_cast<int>(s), what, kind};
             if (!draftToDrop.empty()) { pendingDraft[o.ticket] = draftToDrop; }
             setNote(s, what + ": " + tr("sent"), kDim);
+            return o.ticket;
         }
+        return 0u;
     }
     void refuseHere(Sec s, const std::string& what, const std::string& why) { ++refused; setNote(s, what + ": " + why, kErr); }
     void sendBuilt(Sec s, const std::string& what, const sll::Built& b, std::uint32_t op, long long i0 = 0, long long i1 = 0, int kind = kPlain) {
@@ -145,6 +147,12 @@ struct LaneMPublisher::Impl {
     }
 
     void onAnswer(const FoxCommandResult& r) {
+        const auto asked = askSent.find(r.ticket);
+        if (asked != askSent.end()) {
+            if (r.status == FOXAPI_FAILED) { askFailed.emplace_back(asked->second, trim(r.message)); }
+            askSent.erase(asked);
+            dirty = true;
+        }
         const auto it = pending.find(r.ticket);
         if (it == pending.end()) { return; }
         const Sec s = static_cast<Sec>(it->second.sec);
@@ -554,6 +562,90 @@ struct LaneMPublisher::Impl {
         endNote(v, kLibs);
     }
 
+    // ================================================================ the window's own confirmation for a plugin's request (open_ask.slint), over whatever page is shown
+    static constexpr std::size_t kAskShown = 4;
+    std::vector<cascade::core::openask::Request> asks;
+    std::vector<std::pair<std::string, std::string>> askFailed;   // plugin name, why the system would not open it
+    std::map<std::uint64_t, std::string> askSent;                 // confirm ticket -> plugin name
+    std::string askSig;
+
+    void collectAsks() {
+        namespace oa = cascade::core::openask;
+        asks.clear();
+        const int count = std::atoi(fact("plugin.open.count").c_str());
+        for (int i = 1; i <= std::min(count, 16); ++i) {
+            oa::Request r;
+            if (oa::parseRequest(fact("plugin.open." + std::to_string(i)), r)) { asks.push_back(std::move(r)); }
+        }
+        const int refusedCount = std::atoi(fact("plugin.open.refused.count").c_str());
+        for (int i = 1; i <= std::min(refusedCount, 16); ++i) {
+            oa::Request r;
+            if (oa::parseRefusal(fact("plugin.open.refused." + std::to_string(i)), r)) { asks.push_back(std::move(r)); }
+        }
+    }
+
+    void publishAsk() {
+        namespace oa = cascade::core::openask;
+        collectAsks();
+        std::vector<OpenAskItem> items;
+        std::string sig;
+        const auto add = [&](const std::string& id, const std::string& sentence, const std::string& target, const std::string& openLabel) {
+            sig += id + '\n' + sentence + '\n' + target + '\n' + openLabel + '\n';
+            if (items.size() >= kAskShown) { return; }
+            OpenAskItem it;
+            it.id = foxsdr::slintsafe::shared(id);
+            it.sentence = foxsdr::slintsafe::shared(sentence);
+            it.target = foxsdr::slintsafe::shared(target);
+            it.open_label = foxsdr::slintsafe::shared(openLabel);
+            items.push_back(it);
+        };
+        for (std::size_t i = 0; i < askFailed.size(); ++i) {
+            add("failed:" + std::to_string(i), oa::fill(tr("FoxSDR could not open what {} asked for."), askFailed[i].first), askFailed[i].second, "");
+        }
+        for (const oa::Request& r : asks) {
+            if (r.kind == "refused") {
+                add(oa::answerText(r), oa::fill(tr("{} asked for a web address that FoxSDR does not accept. Nothing was opened."), r.pluginName), "", "");
+            } else if (r.kind == "url") {
+                add(oa::answerText(r), oa::fill(tr("{} asks to open a web page"), r.pluginName), r.target, tr("Open this address"));
+            } else {
+                add(oa::answerText(r), oa::fill(tr("{} asks to open its folder for libraries"), r.pluginName), r.target, tr("Open this folder"));
+            }
+        }
+        const std::size_t total = asks.size() + askFailed.size();
+        const std::string header = tr("Nothing opens until you press its key.");
+        const std::string more = total > kAskShown ? oa::fill(tr("{} more are listed under SYSTEM, Needed libraries."), std::to_string(total - kAskShown)) : std::string();
+        const std::string dismiss = tr("Dismiss");
+        const std::string dismissName = tr("Dismiss this request");
+        sig += header + '\n' + more + '\n' + dismiss + '\n' + dismissName;
+        if (env.ui == nullptr || sig == askSig) { return; }
+        askSig = sig;
+        auto& g = env.ui->global<OpenAsk>();
+        g.set_header(foxsdr::slintsafe::shared(header));
+        g.set_more(foxsdr::slintsafe::shared(more));
+        g.set_dismiss_label(foxsdr::slintsafe::shared(dismiss));
+        g.set_dismiss_name(foxsdr::slintsafe::shared(dismissName));
+        g.set_items(std::make_shared<slint::VectorModel<OpenAskItem>>(std::move(items)));
+    }
+
+    void answerAsk(const std::string& id, bool open) {
+        if (id.rfind("failed:", 0) == 0) {
+            const std::size_t i = static_cast<std::size_t>(std::atoi(id.c_str() + 7));
+            if (i < askFailed.size()) { askFailed.erase(askFailed.begin() + static_cast<std::ptrdiff_t>(i)); }
+        } else {
+            for (const auto& r : asks) {
+                if (cascade::core::openask::answerText(r) != id) { continue; }
+                if (!open) {
+                    send(kLibs, tr("Dismiss"), cmd(FOXAPP_OP_PLUGIN_OPEN_DISMISS, 0, id));
+                } else if (r.kind != "refused") {
+                    const std::uint64_t ticket = send(kLibs, r.kind == "url" ? tr("Open this address") : tr("Open this folder"), cmd(FOXAPP_OP_PLUGIN_OPEN_CONFIRM, 0, id));
+                    if (ticket != 0u) { askSent[ticket] = r.pluginName; }
+                }
+                break;
+            }
+        }
+        rebuildAll();
+    }
+
     // ================================================================ the models
     std::array<std::shared_ptr<slint::VectorModel<KRow>>, kSecCount> models;
 
@@ -600,6 +692,7 @@ struct LaneMPublisher::Impl {
             (this->*builders[s])(rows);
             publishSection(static_cast<Sec>(s), rows);
         }
+        publishAsk();
     }
 
     void act(const std::string& id, const std::string& text) {
@@ -619,6 +712,8 @@ LaneMPublisher::~LaneMPublisher() = default;
 void LaneMPublisher::wire() {
     if (p_->env.ui == nullptr) { return; }
     p_->env.ui->global<LaneM>().on_act([this](slint::SharedString id, slint::SharedString text) { p_->act(std::string(id.data(), id.size()), std::string(text.data(), text.size())); });
+    p_->env.ui->global<OpenAsk>().on_open([this](slint::SharedString id) { p_->answerAsk(std::string(id.data(), id.size()), true); });
+    p_->env.ui->global<OpenAsk>().on_dismiss([this](slint::SharedString id) { p_->answerAsk(std::string(id.data(), id.size()), false); });
     p_->rebuildAll();
 }
 
@@ -634,6 +729,12 @@ void LaneMPublisher::onAnswer(const FoxCommandResult& r) { p_->onAnswer(r); }
 
 std::string LaneMPublisher::readState(const std::string& what, std::string& out) const {
     Impl& p = *p_;
+    if (what == "ask.count") { out = std::to_string(p.asks.size() + p.askFailed.size()); return std::string(); }
+    if (what == "ask.rows") {
+        out.clear();
+        for (const auto& r : p.asks) { out += (out.empty() ? "" : ";") + r.kind + "|" + r.pluginName + "|" + r.target; }
+        return std::string();
+    }
     if (what == "sent") { out = std::to_string(p.sent); return std::string(); }
     if (what == "refused") { out = std::to_string(p.refused); return std::string(); }
     if (what == "answered") { out = std::to_string(p.answered); return std::string(); }

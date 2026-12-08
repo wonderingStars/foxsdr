@@ -46,6 +46,7 @@ import { Card, CardTone } from "cards.slint";
 import { RunningStrip, RunningList, RunningEntry } from "running_strip.slint";
 export { RunningEntry }   // lane E18: the running plugins' rows (kit_publish.cpp)
 import { SlowRadioBanners, SlowRadioRow } from "slow_radio.slint";
+import { OpenAsk, OpenAskCard, OpenAskItem } from "open_ask.slint";
 export { SlowRadioRow }   // CF3: the slow-radio banner's rows (signal_publish.cpp)
 import { Gaps1, FaultCards, FaultCard } from "gaps1.slint";
 import { AxisTick, DbTick, BandSegment, BookmarkMark, PluginMark, MarkTab, UserMarker, AirbandChannel, TraceMode, SpectrumView, SpectrumEvents } from "spectrum.slint";
@@ -113,6 +114,7 @@ export { LaneS3 }   // screen lane S3: the host (lanes3_publish.cpp) sets the gl
 export { KeyFocus }   // lane X: the host gives the shortcuts' focus scope back its focus when the help sheet is shut by the host (Esc through the window)
 export { Tour }   // the first-launch tour: the host (tour_publish.cpp) sets the global and answers its act(id, text)
 export { LaneX }   // lane X: the host (lanex_publish.cpp) sets the global and answers its act(id, text)
+export { OpenAsk, OpenAskItem }   // a plugin's request to open a page or a folder (lanem_publish.cpp)
 export { LaneM }   // screen lane M (docs/multi-radio-records/screen-m.md): the host (lanem_publish.cpp) sets the global and answers its act(id, text)
 export { LaneS1 }   // screen lane S1: the host (s1_publish.cpp) sets the global and answers its act(id, text)
 import { LaneS5 } from "s5_bank.slint";
@@ -1127,6 +1129,14 @@ export component MainWindow inherits Window {
             resize-began(e) => { KitEvents.page-chrome-resize-began(i, e); } resize-total(e, dx, dy) => { KitEvents.page-chrome-resize-total(i, e, dx, dy); }
             PageBody { page: p; index: i; }
         }
+    }
+
+    // ===================== what a plugin asked to open (open_ask.slint): over the page shown and over the torn-off pages, under the menus and sheets =====================
+    // In the bottom right corner, above the status bar: a panel's rows run the width of the page, and a card in the middle covered the very keys that had asked.
+    if OpenAsk.items.length > 0 : OpenAskCard {
+        width: min(460px, root.width - 24px);
+        x: root.width - self.width - 12px;
+        y: max(0px, root.height - self.height - 76px);
     }
 
     // ===================== overlays =====================

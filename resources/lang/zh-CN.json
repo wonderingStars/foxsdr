@@ -5576,6 +5576,16 @@
   "You stopped this plugin. It stays installed and does nothing until you start it again.": "你已停止此插件。它仍保持安装，在你再次启动之前不执行任何操作。",
   "Your plugins": "你的插件",
   "Your plugins are here. Get plugins adds more.": "你的插件在这里。“获取插件”可添加更多。",
-  "installed %s": "安装于 %s"
+  "installed %s": "安装于 %s",
+  "Nothing opens until you press its key.": "按下对应按钮之前，不会打开任何内容。",
+  "{} asks to open a web page": "{} 请求打开一个网页",
+  "{} asks to open its folder for libraries": "{} 请求打开它的库文件夹",
+  "{} asked for a web address that FoxSDR does not accept. Nothing was opened.": "{} 请求了 FoxSDR 不接受的网址。未打开任何内容。",
+  "FoxSDR could not open what {} asked for.": "FoxSDR 无法打开 {} 请求的内容。",
+  "Open this address": "打开此网址",
+  "Open this folder": "打开此文件夹",
+  "Dismiss": "忽略",
+  "Dismiss this request": "忽略此请求",
+  "{} more are listed under SYSTEM, Needed libraries.": "另有 {} 项列在“系统”的“所需的库”中。"
  }
 }
