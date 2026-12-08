@@ -205,6 +205,7 @@ export component SliderGroup inherits Rectangle {
     in-out property <float> value;
     in property <bool> enabled: true;
     in property <string> tooltip;
+    in property <float> wheel-step: 0.05;           // the slider's: one wheel notch or arrow key
     in property <bool> has-auto;
     in property <bool> auto-on;
     in property <bool> auto-enabled: true;
@@ -263,6 +264,7 @@ export component SliderGroup inherits Rectangle {
         enabled: root.enabled;
         probe: "slider:" + root.caption;   // not-translated: the drive probe's own word
         tooltip: root.caption-elided ? root.caption.to-uppercase() + (root.tooltip != "" ? "  -  " + root.tooltip : "") : root.tooltip;
+        wheel-step: root.wheel-step;
         accessible-label: root.caption;
         changed(v) => { root.changed(v); }
     }

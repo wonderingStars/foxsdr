@@ -128,6 +128,35 @@ void testNotListed() {
     CHECK(applyChoice(e, "n.rate", "1") && e.error.empty());
 }
 
+void testFoundOnTheAddressPage() {
+    std::printf("N-S6 (lane HF1): where an address is typed, each found radio has a line and a key that opens ITS setup screen\n");
+    const std::vector<RadioInfo> radios = parseRadios(kFact);
+    CHECK(addressOf(radios[0]) == "192.168.1.20");
+    CHECK(rowIdFor(radios[0]) == kRowHl2);       // the Source list's own id
+    CHECK(rowIdFor(radios[1]) == kRowHermes);
+    CHECK(foundLine(radios[0]) == "Found on your network: Hermes Lite 2 at 192.168.1.20");
+    CHECK(foundKeyLabel(radios[0]) == "Use the radio at 192.168.1.20");
+    RadioInfo other = radios[1];
+    other.port = 1025;
+    CHECK(addressOf(other) == "192.168.1.31:1025");
+    CHECK(rowIdFor(other) == "hpsdr1:hpsdr1=192.168.1.31:1025,mac=00:1c:c0:00:00:09");
+    CHECK(isNetworkRowId(rowIdFor(other)) && findRadio(radios, rowIdFor(radios[1])) == &radios[1]);
+}
+
+void testWhatIsAddedUnderTheKey() {
+    std::printf("N-S7 (lane HF1): a typed address that nothing answered: the found radio is named, and a public address is said to be one\n");
+    const std::vector<RadioInfo> radios = parseRadios(kFact);
+    const std::string offNet = "That address is not on this computer's own network. Home network addresses usually begin 192.168: check the address.";
+    const std::string both = "A radio was found on your network: Hermes Lite 2 (192.168.1.20), Hermes (192.168.1.31). Press its key above to use it.";
+    CHECK(noAnswerAddition("192.168.1.99", radios, false) == both);
+    CHECK(noAnswerAddition("203.0.113.7", radios, true) == offNet + " " + both);
+    CHECK(noAnswerAddition("203.0.113.7", {}, true) == offNet);          // nothing found: only what is wrong with the address
+    CHECK(noAnswerAddition("192.168.1.99", {}, false).empty());          // nothing found, an ordinary address: nothing added
+    // the typed address IS a found radio's: "it was found" would contradict the sentence above it, so only the others are named
+    CHECK(noAnswerAddition("192.168.1.20", radios, false) == "A radio was found on your network: Hermes (192.168.1.31). Press its key above to use it.");
+    CHECK(noAnswerAddition("192.168.1.20", parseRadios("[{\"ip\":\"192.168.1.20\",\"family\":\"Hermes Lite 2\"}]"), false).empty());
+}
+
 }  // namespace
 
 int main() {
@@ -136,5 +165,7 @@ int main() {
     testRowsSayWhatTheRadioSaid();
     testOpenIdAndChoices();
     testNotListed();
+    testFoundOnTheAddressPage();
+    testWhatIsAddedUnderTheKey();
     return testSummary("test_slint_net_radio_setup_logic");
 }

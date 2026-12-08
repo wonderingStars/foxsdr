@@ -723,6 +723,7 @@ void SignalPublisher::updateClocks() {
         x.norm = g.norm;
         x.enabled = g.enabled;
         x.unit = ss(g.unit);
+        x.wheel_step = g.wheel_step;
         stages.push_back(std::move(x));
     }
     o.stages = lists_->stages.set(stages);

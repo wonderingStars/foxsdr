@@ -279,6 +279,24 @@ int main() {
         }
     }
 
+    // --- lane HF1: a typed address that is NOT a local one (a mistype) is an address all the same: masked in the reason, in a journal text field and in a log line --------
+    {
+        using namespace cascade::core::hpsdrwords;
+        char buf[512];
+        for (const char* typed : {"203.0.113.7", "198.51.100.20", "8.8.8.8", "2001:db8::1", "2001:db8:0:0:0:0:0:7", "fe80::1c2:3ff:fe04:506%12"}) {
+            std::snprintf(buf, sizeof(buf), kNoAnswerAt, typed);
+            const std::string reason = scrubReason(buf, "", 400);   // the failure report's `reason`
+            const std::string field = scrubText(buf, "", 400);      // a journal text field
+            const std::vector<std::string> lines = radioLines({std::string("12:01:07.121 warn source: ") + buf}, "");
+            for (const std::string& out : {reason, field}) {
+                CHECK(out.find(typed) == std::string::npos);
+                CHECK(out.find("113.7") == std::string::npos && out.find("51.100") == std::string::npos && out.find("8.8.8.8") == std::string::npos && out.find("db8") == std::string::npos && out.find("3ff") == std::string::npos);
+                CHECK(out.rfind("no HPSDR radio answered at <host>", 0) == 0);
+            }
+            for (const std::string& l : lines) { CHECK(l.find(typed) == std::string::npos && l.find("db8") == std::string::npos && l.find("113.7") == std::string::npos); }
+        }
+    }
+
     // --- the radio lines of the log ring ------------------------------------------------------------------------------------------------------
     {
         std::vector<std::string> ring;

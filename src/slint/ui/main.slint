@@ -237,6 +237,7 @@ export component MainWindow inherits Window {
     in property <[string]> modes: ["NFM", "WFM", "AM", "DSB", "USB", "CW", "LSB", "RAW"];   // not-translated: mode names are radio vocabulary
     in property <int> mode-index: 0;
     in property <string> mode-hint: "Passband 12.5 kHz · step 12.5 kHz · more in Signal › Radio";   // not-translated: sample data the host replaces
+    in property <float> gain-wheel-step: 0.05;
     in property <float> gain-norm; in property <string> gain-text: "N/A"; in property <bool> gain-auto; in property <bool> gain-enabled; in property <bool> gain-auto-enabled;
     in property <string> gain-hint: @tr("no gain stage"); in property <string> gain-tooltip; in property <string> gain-auto-tooltip;
     in property <float> squelch-norm; in property <string> squelch-text: @tr("open"); in property <bool> squelch-auto: true; in property <string> squelch-hint; in property <bool> airband-on; in property <string> squelch-auto-tooltip;
@@ -686,7 +687,7 @@ export component MainWindow inherits Window {
                         x: sb.x-lanes; y: 0px; width: sb.lanes-w; height: Theme.strip-h;
                         spacing: 18px; alignment: stretch;   // three lanes of 120 at least (the strip folds before they get less); from about 1500 px the captions no longer elide
                         VerticalLayout { alignment: center; horizontal-stretch: 1; min-width: 120px; preferred-width: 132px;   // three lanes of the same width (drive fixes 2, item 8): the volume lane's meter row used to take the slack and leave the others 97 px
-                            SliderGroup { caption: @tr("Gain"); readout: root.gain-text; hint: root.gain-hint; value: root.gain-norm; enabled: root.gain-enabled;
+                            SliderGroup { caption: @tr("Gain"); readout: root.gain-text; hint: root.gain-hint; value: root.gain-norm; enabled: root.gain-enabled; wheel-step: root.gain-wheel-step;
                                 has-auto: true; auto-on: root.gain-auto; auto-enabled: root.gain-auto-enabled; auto-tooltip: root.gain-auto-tooltip; tooltip: root.gain-tooltip;
                                 changed(v) => { root.gain-changed(v); } auto-clicked => { root.gain-auto-clicked(); } }
                         }

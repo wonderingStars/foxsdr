@@ -146,6 +146,51 @@ std::vector<SearchTarget> localSearchTargets() {
     return out;
 }
 
+std::vector<LocalNet> localIpv4Networks() {
+    std::vector<LocalNet> out;
+#if defined(_WIN32)
+    ULONG len = 0;
+    const ULONG flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    if (::GetAdaptersAddresses(AF_INET, flags, nullptr, nullptr, &len) != ERROR_BUFFER_OVERFLOW || len == 0) { return out; }
+    std::vector<unsigned char> buf(len + 1024);
+    IP_ADAPTER_ADDRESSES* head = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(buf.data());
+    len = static_cast<ULONG>(buf.size());
+    if (::GetAdaptersAddresses(AF_INET, flags, nullptr, head, &len) != NO_ERROR) { return out; }
+    for (IP_ADAPTER_ADDRESSES* a = head; a != nullptr; a = a->Next) {
+        if (a->OperStatus != IfOperStatusUp) { continue; }
+        for (IP_ADAPTER_UNICAST_ADDRESS* u = a->FirstUnicastAddress; u != nullptr; u = u->Next) {
+            if (u->Address.lpSockaddr == nullptr || u->Address.lpSockaddr->sa_family != AF_INET) { continue; }
+            out.push_back({ntohl(reinterpret_cast<const sockaddr_in*>(u->Address.lpSockaddr)->sin_addr.s_addr), static_cast<int>(u->OnLinkPrefixLength)});
+        }
+    }
+#else
+    ifaddrs* list = nullptr;
+    if (::getifaddrs(&list) != 0) { return out; }
+    for (ifaddrs* i = list; i != nullptr; i = i->ifa_next) {
+        if (i->ifa_addr == nullptr || i->ifa_addr->sa_family != AF_INET || i->ifa_netmask == nullptr || (i->ifa_flags & IFF_UP) == 0) { continue; }
+        int prefix = 0;
+        for (std::uint32_t m = ntohl(reinterpret_cast<const sockaddr_in*>(i->ifa_netmask)->sin_addr.s_addr); (m & 0x80000000u) != 0; m <<= 1) { ++prefix; }
+        out.push_back({ntohl(reinterpret_cast<const sockaddr_in*>(i->ifa_addr)->sin_addr.s_addr), prefix});
+    }
+    ::freeifaddrs(list);
+#endif
+    return out;
+}
+
+bool isOutsideOwnNetworks(const std::string& host, const std::vector<LocalNet>& nets) {
+    in_addr parsed{};
+    if (::inet_pton(AF_INET, host.c_str(), &parsed) != 1) { return false; }
+    const std::uint32_t a = ntohl(parsed.s_addr);
+    const std::uint32_t first = a >> 24;
+    if (isLocalNetworkAddress(a) || first == 0 || first == 127 || first >= 224 || (a & 0xFFC00000u) == 0x64400000u) { return false; }   // 100.64/10: carrier NAT and many VPNs
+    for (const LocalNet& n : nets) {
+        if (n.prefix < 8 || n.prefix > 32) { continue; }
+        const std::uint32_t mask = 0xFFFFFFFFu << (32 - n.prefix);
+        if ((a & mask) == (n.addr & mask)) { return false; }
+    }
+    return true;
+}
+
 std::uint64_t networkDatagramsSent() { return g_sent.load(); }
 
 SearchOutcome searchNetworkRadios(const std::vector<SearchTarget>& targets, std::chrono::milliseconds window, const std::atomic<bool>* cancel) {

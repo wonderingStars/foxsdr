@@ -25,6 +25,13 @@ bool wholeDb(double db, int& out) {
     return true;
 }
 
+// The nearest whole decibel of a value inside [lo, hi]: for a gain that really is a run of whole decibels (wholeDb is for the ones that are a choice of two).
+bool nearestDb(double db, int lo, int hi, int& out) {
+    if (!(db >= static_cast<double>(lo) && db <= static_cast<double>(hi))) { return false; }
+    out = static_cast<int>(std::lround(db));
+    return true;
+}
+
 std::string lowered(std::string s) {
     for (char& c : s) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
     return s;
@@ -124,11 +131,12 @@ bool FcdControl::setGainDb(const std::string& name, double db, std::string& erro
         return exchange(fc::cmd::SetMixer, {static_cast<std::uint8_t>(n == 12 ? 1 : 0)}, false, nullptr, error);
     }
     if (name == "IF") {
+        // A fraction is the nearest whole decibel; outside the range, or not a number, is refused.
         if (plus_) {
-            if (!wholeDb(db, n) || n < fc::kProPlusIfMin || n > fc::kProPlusIfMax) { error = "the Pro+ IF gain is 0 to 59 dB in whole dB"; return false; }
+            if (!nearestDb(db, fc::kProPlusIfMin, fc::kProPlusIfMax, n)) { error = "the Pro+ IF gain is 0 to 59 dB in whole dB"; return false; }
             return exchange(fc::cmd::SetIfGain, {static_cast<std::uint8_t>(n)}, false, nullptr, error);
         }
-        if (!wholeDb(db, n) || n < fc::kProIfMin || n > fc::kProIfMax) { error = "the Pro IF gain is 3 to 57 dB in whole dB"; return false; }
+        if (!nearestDb(db, fc::kProIfMin, fc::kProIfMax, n)) { error = "the Pro IF gain is 3 to 57 dB in whole dB"; return false; }
         std::uint8_t regs[6];
         fc::proIfStageRegisters(n, regs);
         for (int i = 0; i < 6; ++i) {

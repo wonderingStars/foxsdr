@@ -63,8 +63,8 @@ int main(int argc, char** argv) {
     const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
     while (std::chrono::steady_clock::now() < end) {
         if (std::FILE* f = std::fopen(logPath.c_str(), "w")) {
-            std::fprintf(f, "listening %s:%u board %d tone %.0f Hz\ndiscoveries %d\nstarts %d\nstops %d\nmox_frames %d\nstreaming %d\nspeed_bits %d\nsettings_frames %d\n", sim.address().c_str(), static_cast<unsigned>(sim.port()), c.board, c.toneHz,
-                         sim.discoveries(), sim.starts(), sim.stops(), sim.moxFrames(), sim.streaming() ? 1 : 0, sim.speedBits(), sim.settingsFrames());
+            std::fprintf(f, "listening %s:%u board %d tone %.0f Hz\ndiscoveries %d\nstarts %d\nstops %d\nmox_frames %d\nstreaming %d\nspeed_bits %d\nsettings_frames %d\nlna_code %d\nlna_history %s\n", sim.address().c_str(), static_cast<unsigned>(sim.port()), c.board, c.toneHz,
+                         sim.discoveries(), sim.starts(), sim.stops(), sim.moxFrames(), sim.streaming() ? 1 : 0, sim.speedBits(), sim.settingsFrames(), sim.lnaCode(), sim.lnaHistory().c_str());
             std::fclose(f);
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(500));

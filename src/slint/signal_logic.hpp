@@ -29,7 +29,7 @@
 //   source-rate-selected(i)        opRateSelected       FOXAPI_OP_SET_SAMPLE_RATE 0x0303  num[0] = rates[i] Hz; nothing for the row already shown
 //   source-antenna-selected(i)     opAntennaSelected    FOXAPI_OP_SET_ANTENNA 0x0306  text = antennas[i].id; nothing for the port already in use
 //   source-auto-gain(on)           opAutoGain           FOXAPI_OP_SET_DEVICE_AGC 0x0305  ival[0] = on
-//   source-gain-changed(s, norm)   opGainChanged        FOXAPI_OP_SET_GAIN 0x0304  text = stages[s].name, num[0] = lo + norm*(hi-lo) (a "step" stage rounded to a whole step)
+//   source-gain-changed(s, norm)   opGainChanged        FOXAPI_OP_SET_GAIN 0x0304  text = stages[s].name, num[0] = lo + norm*(hi-lo) on the step the stage declares
 //   source-bias(on)                opBiasTee            FOXAPI_OP_SET_BIAS_TEE 0x0307  ival[0] = on, text = fact.biasTee.radioKey ("" off). ON is sent by the bias sheet after
 //                                                       its question is answered; OFF at once
 //   ppm-toggled(on)                opPpmToggled         FOXAPP_OP_SET_PPM 0x8426  ival[0] = on, num[0] = the stored value
@@ -130,6 +130,8 @@ struct GainStage {
     bool enabled = true;      // greyed while Auto gain drives it
     std::string unit;         // "dB" or "step"
     double lo = 0.0, hi = 0.0, value = 0.0;   // host extra: the range the driver reports and the readback, for the command
+    double step = 0.0;        // the step the radio declares (0: none): the command is put on it
+    float wheel_step = 0.05f; // one wheel notch or arrow key, as a fraction of the track
 };
 struct OptionRow {
     std::string name, label;   // name: the option the command takes ("rf_notch"); label: translated

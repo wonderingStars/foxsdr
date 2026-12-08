@@ -43,6 +43,8 @@ public:
         // the plugin setup walkthrough (docs/setup-walkthrough.md): the fitted modules that have a guide (module file, name), and the way into one. Empty = no list.
         std::function<std::vector<std::pair<std::string, std::string>>()> setupModules;
         std::function<void(const std::string& moduleFile)> openSetup;
+        // (lane HF1) the key of a radio the local-network search found: opens that radio's setup screen for the selected radio (the Source list's own screen)
+        std::function<void(const std::string& rowId)> openNetworkRadio;
     };
     explicit LaneLPublisher(Env env);
     ~LaneLPublisher();

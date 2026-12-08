@@ -291,12 +291,25 @@ bool hpsdrSentence(const std::string& text, std::string& out) {
     return false;
 }
 
+// The same for a setting the protocol 1 source refused (lane HF1). Not part of hpsdrSentence: that one also says whether a radio did not open or stopped.
+bool hpsdrRefusal(const std::string& text, std::string& out) {
+    namespace words = cascade::core::hpsdrwords;
+    for (const char* const sentence : {words::kLnaRange, words::kAttenRange, words::kNoGainControl, words::kOnlyLna, words::kOnlyAtten, words::kTunesRedPitaya, words::kTunesHl2,
+                                       words::kTunesAtMost, words::kRatesRedPitaya, words::kRatesHpsdr, words::kNotSentLna, words::kNotSentAtten, words::kNotSentRate, words::kNotSentFrequency}) {
+        if (text == sentence) {
+            out = tr(sentence);
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace
 
 std::string plainSourceLine(const std::string& line) {
     if (line.empty()) { return line; }
     std::string said;
-    if (hpsdrSentence(line, said)) { return said; }
+    if (hpsdrSentence(line, said) || hpsdrRefusal(line, said)) { return said; }
     static const char kDidNotOpen[] = " did not open";
     if (cascade::gui::standInSentence(line)) {
         const std::size_t at = line.find(kDidNotOpen);
@@ -331,6 +344,13 @@ bool isHpsdrStandIn(const std::string& line) {
     if (at == std::string::npos) { return false; }
     const std::size_t from = at + kDid.size(), to = line.size() - std::string(cascade::gui::kStandInTail).size();
     return line.substr(0, at) == cascade::core::hpsdrwords::kTheRadio || (from < to && isHpsdrSentence(line.substr(from, to - from)));
+}
+
+bool hpsdrNoAnswerAtHost(const std::string& english, std::string& host) {
+    std::vector<std::string> gaps;
+    if (!matchGaps(english, cascade::core::hpsdrwords::kNoAnswerAt, gaps) || gaps.size() != 1) { return false; }
+    host = gaps[0];
+    return true;
 }
 
 std::string plainStoppedText(const std::string& reason) {

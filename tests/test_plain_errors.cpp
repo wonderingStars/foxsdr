@@ -225,6 +225,15 @@ void testHpsdrSentences() {
     CHECK(pe::isHpsdrStandIn(line) && pe::isHpsdrStandIn(cascade::gui::radioNotOpenedSentence("Hermes Lite 2 (at 192.168.1.20)", inUse)));
     CHECK(!pe::isHpsdrStandIn(cascade::gui::radioNotOpenedSentence("RTL-SDR", "something unforeseen")));
     CHECK(!pe::isHpsdrSentence("the radio stopped answering"));
+    {   // (lane HF1) the one sentence that carries a typed address gives it back, and no other sentence does
+        char buf[512];
+        std::snprintf(buf, sizeof(buf), words::kNoAnswerAt, "198.51.100.20");
+        std::string host;
+        CHECK(pe::hpsdrNoAnswerAtHost(buf, host) && host == "198.51.100.20");
+        CHECK(!pe::hpsdrNoAnswerAtHost(words::kNoAnswerSearch, host));
+        CHECK(!pe::hpsdrNoAnswerAtHost(inUse, host));
+        CHECK(!pe::hpsdrNoAnswerAtHost("", host));
+    }
     CHECK(pe::plainSourceLine(inUse) == inUse && pe::plainStoppedText(inUse) == inUse);   // English: unchanged
     CHECK(pe::plainSourceLine(line) == line);
     cascade::i18n::setLanguage("de");
@@ -238,7 +247,20 @@ void testHpsdrSentences() {
     const std::string stopped = "Hermes Lite 2 at 127.0.0.1 stopped sending: no signal data for 2 seconds. Check that it is still switched on and on the network, and that no other program took it over, then choose the radio again";
     const std::string deStopped = pe::plainStoppedText(stopped);
     CHECK(deStopped != stopped && deStopped.find(" 2 ") != std::string::npos && deStopped.find("127.0.0.1") != std::string::npos);
+    // (lane HF1) A REFUSED SETTING IS SAID IN THE PERSON'S LANGUAGE TOO: every sentence the protocol 1 source writes under the Source section for a gain, a frequency, a rate or a command that could not be sent.
+    const char* const refusals[] = {"the LNA gain takes whole decibels, -12 to +48", "the attenuator takes whole decibels, 0 to 31", "this radio has no gain control",
+                                    "this radio has one gain, \"LNA gain\"", "this radio has one gain, \"Attenuator\"", "the Red Pitaya receiver tunes 0 to 61.44 MHz",
+                                    "the Hermes-Lite 2 receiver tunes 0 to 38.4 MHz", "the frequency field is 32 bits: 4.29 GHz at most", "this radio takes 48000, 96000 or 192000 samples per second",
+                                    "an HPSDR radio takes 48000, 96000, 192000 or 384000 samples per second", "could not send the new LNA gain to the radio",
+                                    "could not send the new attenuation to the radio", "could not send the new rate to the radio", "could not send the new frequency to the radio"};
+    for (const char* const refusal : refusals) {
+        const std::string said = pe::plainSourceLine(refusal);
+        if (said == refusal) { std::printf("      not translated: %s\n", refusal); }
+        CHECK(said != refusal);
+    }
+    CHECK(pe::plainSourceLine("the LNA gain takes whole decibels, -12 to +48").find("+48") != std::string::npos);
     cascade::i18n::setLanguage("en");
+    for (const char* const refusal : refusals) { CHECK(pe::plainSourceLine(refusal) == refusal); }
 }
 
 }  // namespace

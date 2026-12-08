@@ -225,6 +225,16 @@ inline std::string modelFromNativeLabel(const std::string& label) {
     return at == std::string::npos ? label : label.substr(0, at);
 }
 
+// THE NAME A SENTENCE ON SCREEN CALLS THE OPEN RADIO (lane HF1). A radio opened by its address has no model in the lists, and its model is then the word
+// "other" (what a report and the journal carry, unchanged). A person is told what the source calls itself instead, without the bracket that holds an
+// address or a hardware number.
+inline std::string shownRadioName(const std::string& model, const std::string& sourceName) {
+    if (model != "other") { return model; }
+    std::string s = sourceName.substr(0, sourceName.find(" ("));
+    for (char& c : s) { if (c == '_') { c = ' '; } }
+    return s.empty() ? model : s;
+}
+
 // "2.400 MS/s" - three decimals because the rates that differ do so in the
 // third (2.048 against 2.160 against 2.400 on an RTL-SDR), and a menu that
 // showed "2.0", "2.2" and "2.4" for those would be a menu with two rows a
