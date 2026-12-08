@@ -1,4 +1,4 @@
-// hackrf_source.hpp - FoxSDR's own HackRF One driver: a DeviceSource that
+// hackrf_source.hpp - FoxSDR's own HackRF driver (One and Pro): a DeviceSource that
 // speaks the vendor protocol in src/source/hackrf_protocol.hpp over the
 // WinUSB transport in src/usb/usb_device.hpp, with no libhackrf, no libusb
 // and no SoapySDR module anywhere in the path.
@@ -104,6 +104,9 @@ constexpr std::chrono::milliseconds kStreamHealthWindow{60000};
 // is WinUSB, and a Linux HackRF is reached through SoapySDR until a libusb
 // backend exists behind the same interface.
 std::vector<NativeDeviceInfo> enumerateHackRf();
+
+// The board name a radio's USB identity gives before it is opened ("HackRF" when it cannot be told whether it is a One or a Pro).
+const char* hackRfUsbName(std::uint16_t pid, const std::string& product);
 
 // The pure half of the above: which of a list of USB devices are HackRFs, and
 // what each one's label and args string is. Separated out because it is the
@@ -287,6 +290,8 @@ public:
     // problem report needs answered, and asking the radio later means a
     // control transfer in the middle of a stream.
     std::uint8_t boardId() const;
+    // "HackRF One" or "HackRF Pro" as the open radio's board id said; empty when it did not say (an unknown id, no answer, another product id).
+    std::string boardName() const;
     std::string firmwareVersion() const;
     std::string partIdSerialNo() const;
 
@@ -485,6 +490,7 @@ private:
 
     // Identity, read once at open under devMutex_.
     std::uint8_t boardId_ = 0;
+    std::string boardName_;
     std::string firmwareVersion_;
     std::string partIdSerialNo_;
 

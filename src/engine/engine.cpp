@@ -3716,6 +3716,25 @@ std::string Engine::nativeLabelFor(const std::string& kind, const std::string& a
     return cascade::core::nativeFamilyModel(kind);
 }
 
+void Engine::adoptHackRfBoardName(const cascade::source::IqSource& dev, const std::string& args) {
+    const auto* const hack = dynamic_cast<const cascade::source::HackRfSource*>(&dev);
+    if (hack == nullptr) { return; }
+    const std::string name = hack->boardName();
+    if (name.empty()) { return; }
+    for (std::size_t i = 0; i < nativeDevices_.size(); ++i) {
+        cascade::source::NativeDeviceInfo& d = nativeDevices_[i];
+        if (d.driver != "hackrf" || d.args != args) { continue; }
+        const std::string was = d.label;
+        const std::size_t serial = was.find(" (serial ");
+        d.label = serial == std::string::npos ? name : name + was.substr(serial);
+        // the classic window's row is the label, with or without "(native)" around it
+        if (i < nativeRowLabels_.size()) {
+            const std::size_t at = nativeRowLabels_[i].find(was);
+            if (at != std::string::npos) { nativeRowLabels_[i].replace(at, was.size(), d.label); }
+        }
+    }
+}
+
 std::vector<cascade::gui::SourceRowKey> Engine::sourceRowKeys() const {
     std::vector<cascade::gui::SourceRowKey> keys;
     keys.reserve(static_cast<std::size_t>(soapyRowBase()) + soapyDevices_.size());
@@ -3743,6 +3762,7 @@ std::vector<cascade::gui::SourceRowKey> Engine::sourceRowKeys() const {
 void Engine::adoptDeviceMirrors(cascade::source::DeviceSource& dev, const std::string& kind,
                                    const std::string& args, double requestRateHz,
                                    bool restoreRemembered) {
+    adoptHackRfBoardName(dev, args);
     // ONE COPY OF THIS, shared by the worker-thread open and the synchronous
     // config restore. There were two before, and they had already drifted:
     // only one of them pointed the Rate combo at the device's ACTUAL readback

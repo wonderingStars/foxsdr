@@ -52,6 +52,13 @@ constexpr std::uint16_t kPidHackRfOne = 0x6089;
 constexpr std::uint16_t kPidJawbreaker = 0x604B;
 constexpr std::uint16_t kPidRad1o = 0xCC15;
 
+// The BOARD_ID_READ answers that name a board sharing the One's product id (libhackrf hackrf.h, enum hackrf_board_id; its hackrf_board_id_name
+// calls 2 and 4 "HackRF One" and 5 "HackRF Pro"). There is no product id of its own for the Pro. UNDETECTED stands for "not answered" here.
+constexpr std::uint8_t kBoardIdHackRfOneOg = 2;
+constexpr std::uint8_t kBoardIdHackRfOneR9 = 4;
+constexpr std::uint8_t kBoardIdHackRfPro = 5;
+constexpr std::uint8_t kBoardIdUndetected = 0xFF;
+
 // --- the vendor requests --------------------------------------------------
 
 // libhackrf hackrf.c:64-125, hackrf_vendor_request. Only the ones a receiver

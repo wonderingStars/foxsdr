@@ -414,6 +414,23 @@ void testLimeNeedsOnlyAWorkingDriver() {
     CHECK(contains(f.items[0].install, "Lime Suite"));
 }
 
+// A HackRF Pro has the One's USB id: the page names it from what the device announces on the bus, and says "HackRF" where that says neither.
+void testAHackRfProIsNamedFromWhatItAnnounces() {
+    const struct { const char* product; const char* name; } rows[] = {
+        {"HackRF Pro", "HackRF Pro"}, {"HackRF One", "HackRF One"}, {"", "HackRF"}};
+    for (const auto& r : rows) {
+        Inventory inv = machine();
+        UsbNode n = node(0x1d50, 0x6089, "USB\\X\\1", -1, "usbccgp", "Microsoft");
+        n.description = r.product;
+        inv.usb.push_back(n);
+        const Findings f = rs::assess(inv);
+        checkComplete(f);
+        CHECK(f.items.size() == 1);
+        CHECK(f.items[0].deviceName == r.name);
+        CHECK(f.items[0].title == std::string(r.name) + ": wrong driver");
+    }
+}
+
 void testTheOtherNativeFamiliesNeedWinUsb() {
     struct Row {
         std::uint16_t vid, pid;
@@ -848,6 +865,7 @@ int main() {
     testUsrpTheScanNeverRanAndTheScanThatFoundNothing();
     testUsrpWithUhdButNoFirmwareImages();
     testLimeNeedsOnlyAWorkingDriver();
+    testAHackRfProIsNamedFromWhatItAnnounces();
     testTheOtherNativeFamiliesNeedWinUsb();
     testTwoRadiosOneFine();
     testAnEnumeratedRadioOfNoKnownFamilySuppressesThePage();

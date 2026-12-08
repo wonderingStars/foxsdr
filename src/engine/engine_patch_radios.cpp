@@ -408,6 +408,7 @@ void Engine::patchReconcile() {
             }
         }
         const cascade::source::IqSource* const opened = r.src.get();   // (the radio below owns it; the journal's "ok" asks it for its firmware)
+        adoptHackRfBoardName(*r.src, pc::deviceArgs(n->device));
         // the radio's drivers say what happens to it (a refused setting, a stalled stream) through this object: announce which radio it is
         if (const std::string pk = pc::deviceDriver(n->device); pk != "file" && pk != "siggen") {
             const std::string pa = pc::deviceArgs(n->device);
