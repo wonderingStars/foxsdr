@@ -265,8 +265,9 @@ void Engine::recplayPump() {
                 Recorder::OpenRequest req;
                 std::string err;
                 if (scratch.prepare(k.iq ? cascade::core::RecordKind::BasebandIq : cascade::core::RecordKind::Audio, recordDir_, rate, takePrefix(k.iq), req, err)) {
-                    applyRecordName(req);
-                    (void)k.next.request(rec.opener(), std::move(req));
+                    Recorder::Opener open = rec.opener();
+                    applyRecordName(req, open);
+                    (void)k.next.request(std::move(open), std::move(req));
                 } else {
                     rx().recordError_ = "The recording could not go on into a new file: " + err + ". It goes on in the file it has.";
                     cascade::core::health::noteRecordFailed();

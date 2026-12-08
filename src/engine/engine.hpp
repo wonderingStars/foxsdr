@@ -3822,7 +3822,7 @@ private:
     std::string recordNameFilePath() const;
     void loadRecordName();
     std::int32_t applyRecordNameOp(const FoxCommand& c, const std::string& text, std::string& why);
-    void applyRecordName(cascade::core::Recorder::OpenRequest& req);
+    void applyRecordName(cascade::core::Recorder::OpenRequest& req, cascade::core::Recorder::Opener& open);
     std::string recordNameTemplate_;
     bool recordNameLoaded_ = false;
     std::uint64_t recordNameVersion_ = 1;

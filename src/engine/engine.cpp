@@ -7408,6 +7408,8 @@ void Engine::pollRecordFinishes() {
     };
     service(true);
     service(false);
+    collectFinish(rx().ifFinish_, "IF");
+    collectFinish(rx().mpxFinish_, "multiplex");
 }
 
 bool Engine::drainRecordFinishes(std::chrono::steady_clock::time_point deadline) {
@@ -7424,6 +7426,8 @@ bool Engine::drainRecordFinishes(std::chrono::steady_clock::time_point deadline)
     forEachReceiver([this] {
         collectFinish(rx().iqFinish_, "I/Q");
         collectFinish(rx().audioFinish_, "audio");
+        collectFinish(rx().ifFinish_, "IF");
+        collectFinish(rx().mpxFinish_, "multiplex");
     });
     return landed;
 }
@@ -7690,8 +7694,9 @@ bool Engine::startAudioRecording() {
         rx().recordError_ = err;
         return false;
     }
-    applyRecordName(req);   // (the file-name template, when one is set: engine_recname.cpp)
-    rx().audioStart_.request(rx().audioRecorder_.opener(), std::move(req));
+    cascade::core::Recorder::Opener open = rx().audioRecorder_.opener();
+    applyRecordName(req, open);   // (the file-name template, when one is set: engine_recname.cpp)
+    rx().audioStart_.request(std::move(open), std::move(req));
     return true;
 }
 
@@ -7715,8 +7720,9 @@ bool Engine::startIqRecording() {
     // The rate the file's header is being written for, kept to compare with the rate when the file arrives: a take is one rate, and a source
     // that changed it while the disk was slow must not get a header that lies (see finishRecordStart).
     rx().iqRecordRateHz_ = rate;
-    applyRecordName(req);   // (the file-name template, when one is set: engine_recname.cpp)
-    rx().iqStart_.request(rx().iqRecorder_.opener(), std::move(req));
+    cascade::core::Recorder::Opener open = rx().iqRecorder_.opener();
+    applyRecordName(req, open);   // (the file-name template, when one is set: engine_recname.cpp)
+    rx().iqStart_.request(std::move(open), std::move(req));
     return true;
 }
 

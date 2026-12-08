@@ -6,20 +6,25 @@
 
 namespace cascade::engine {
 
+namespace {
+// THE DISK IS NOT TOUCHED ON THE PASS: the file is detached here and flushed, its sizes patched and closed on a worker, as the I/Q and audio takes' are (core/record_finish.hpp).
+// The ticket says when, and whether the header reached the file (pollRecordFinishes). A take that ended itself at the size limit has no file left, and nothing is submitted.
+bool handToFinisher(cascade::core::Recorder& rec, std::shared_ptr<cascade::core::RecordFinisher::Ticket>& ticket) {
+    if (!rec.recording()) { return false; }
+    cascade::core::Recorder::FinishRequest req;
+    if (rec.stopForFinish(req)) { ticket = cascade::core::RecordFinisher::submit(std::move(req)); }
+    return true;
+}
+}  // namespace
+
 void Engine::stopMpxRecording() {
     rx().pipeline_.setMpxRecorder(nullptr);
-    if (rx().mpxRecorder_.recording()) {
-        rx().mpxRecorder_.stop();
-        ++mpxVersion_;
-    }
+    if (handToFinisher(rx().mpxRecorder_, rx().mpxFinish_)) { ++mpxVersion_; }
 }
 
 void Engine::stopIfRecording() {
     rx().pipeline_.setIfRecorder(nullptr);
-    if (rx().ifRecorder_.recording()) {
-        rx().ifRecorder_.stop();
-        ++mpxVersion_;
-    }
+    if (handToFinisher(rx().ifRecorder_, rx().ifFinish_)) { ++mpxVersion_; }
 }
 
 void Engine::pumpPpmAuto() {
