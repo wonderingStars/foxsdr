@@ -20,6 +20,7 @@
 #include "core/config.hpp"
 #include "core/health_events.hpp"
 #include "core/i18n.hpp"
+#include "core/plain_error.hpp"
 #include "core/utf8_text.hpp"
 #include "patch_faces.hpp"
 #include "signatures.hpp"
@@ -453,6 +454,7 @@ struct PatchPublisher::Impl {
     Impl(PatchPublisher& p, foxsdr::slinthost::HostDuties& duties) : self(p), table(p.api_, p.session_), config(duties, p.bounded_), sub(*this) {
         page.setConfig(&config);
         page.setKit(&p.kit_.lists());
+        page.setPlainNote(&cascade::core::plainerr::plainPatchNote);
     }
 
     void say(const std::string& line) const { std::fprintf(stderr, "foxsdr-slint: patch: %s\n", line.c_str()); }

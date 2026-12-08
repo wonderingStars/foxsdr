@@ -134,7 +134,7 @@ void readLists(TableReader& table, std::uint64_t listSeq, PatchLists& c) {
     eachItem(table, FOXAPI_LIST_PATCH_RADIOS, [&](int, const FoxListItem& it) {
         RadioRow r;
         r.device = it.name;
-        r.note = it.detail;
+        r.note = c.plain_note != nullptr ? c.plain_note(it.detail) : std::string(it.detail);
         r.rate_hz = it.value[0];
         r.centre_hz = it.value[1];
         r.pending = it.value[2] != 0.0;

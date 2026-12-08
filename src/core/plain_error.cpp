@@ -4,6 +4,7 @@
 #include "core/plain_error.hpp"
 
 #include <cctype>
+#include <cstring>
 #include <vector>
 
 #include "core/health_events.hpp"
@@ -291,6 +292,42 @@ bool hpsdrSentence(const std::string& text, std::string& out) {
     return false;
 }
 
+// KNOWN RADIO PROBLEMS (lane RF1). Failures a person met with no word of what to do: a driver's line in English only, or the general "open the Radio setup page"
+// for a thing that page does not cover. Each is known by the driver's own words (which stay as they are: logs, reports and the classifier read them) and gets a
+// sentence of its own; the driver's words follow whole in "(Details: ...)". `cut`: the text came through the Patch page's 160-byte list line and may end early.
+struct Known {
+    std::string advice;
+    std::string details;
+};
+
+bool knownRadioProblem(const std::string& text, bool cut, Known& out) {
+    const auto has = [&](const char* part) { return text.find(part) != std::string::npos; };
+    out.details = text;
+    // THE SDRPLAY SERVICE: the driver's line is followed by a sentence for the state of the service (source/sdrplay_service.cpp), already in the person's language.
+    static const char kDidNotAnswer[] = "the SDRplay service did not answer: ";
+    static const char kCheck[] = ". Check that the SDRplay API service is running.";
+    if (const std::size_t head = text.find(kDidNotAnswer); head != std::string::npos) {
+        const std::size_t check = text.find(kCheck, head);
+        if (check == std::string::npos) { return false; }
+        out.details = text.substr(0, check);
+        if (cut) {
+            out.advice = tr("The SDRplay service did not answer. Select this radio in the Source section of the receiver to see what is wrong with the service and how to fix it.");
+            return true;
+        }
+        const std::size_t tail = check + sizeof(kCheck) - 1;
+        if (tail + 1 >= text.size()) { return false; }   // no state to say (not Windows)
+        out.advice = trimmed(text.substr(tail + 1));
+        const auto ends = [&](const char* mark) { const std::size_t n = std::strlen(mark); return out.advice.size() >= n && out.advice.compare(out.advice.size() - n, n, mark) == 0; };
+        if (!ends(".") && !ends("ã")) { out.advice += '.'; }   // the stand-in sentence strips a final full stop
+        return true;
+    }
+    (void)cut;
+    (void)has;
+    return false;
+}
+
+std::string withDetails(const Known& known) { return known.advice + " " + formatText(tr("(Details: %s)"), known.details.c_str()); }
+
 }  // namespace
 
 std::string plainSourceLine(const std::string& line) {
@@ -310,13 +347,25 @@ std::string plainSourceLine(const std::string& line) {
             const std::string who = wanted == cascade::core::hpsdrwords::kTheRadio ? std::string(tr(cascade::core::hpsdrwords::kTheRadio)) : wanted;
             return formatText(tr("%s did not open: %s. The receiver is running on the signal generator."), who.c_str(), (hpsdr ? said : why).c_str());
         }
+        Known known;
+        if (knownRadioProblem(why, false, known)) {
+            return formatText(tr("%s did not open: %s. The receiver is running on the signal generator."), wanted.c_str(), withDetails(known).c_str());
+        }
         if (!isDeveloperText(why)) { return line; }
         const std::string advice = adviceFor(health::classifyRadioOpen("", why));
         // The tail is source_fallback.hpp's own, kept whole: the status bar knows a stand-in by it.
         return wanted + kDidNotOpen + ". " + advice + " " + formatText(tr("(Details: %s)"), why.c_str()) + cascade::gui::kStandInTail;
     }
+    Known known;
+    if (knownRadioProblem(line, false, known)) { return withDetails(known); }
     if (!isDeveloperText(line)) { return line; }
     return std::string(adviceFor(health::classifyRadioOpen("", line))) + " " + formatText(tr("(Details: %s)"), line.c_str());
+}
+
+std::string plainPatchNote(const std::string& note) {
+    // The list line holds 159 bytes (FoxListItem::detail); one that full, or a character short of it, was cut.
+    Known known;
+    return knownRadioProblem(note, note.size() >= 156, known) ? withDetails(known) : note;
 }
 
 bool isHpsdrSentence(const std::string& text) {

@@ -356,6 +356,15 @@ Finding judge(const KnownDevice& d, const std::vector<const UsbNode*>& nodes,
         // An RSP is driven by the SDRplay API service, which holds the USB
         // handle; without sdrplay_api.dll and a running service it cannot even
         // be listed (source/sdrplay_service.hpp).
+        // INSTALLED AND NOT RUNNING is not "not installed" (lane RF1): the person is told to start the service, not to download it again.
+        if (inv.sdrplay.dllFound && inv.sdrplay.servicePresent && !inv.sdrplay.serviceRunning) {
+            return makeFinding(Kind::VendorMissing, d, inv.sdrplay.serviceState,
+                               formatText(tr("%s: SDRplay service not running"), d.name),
+                               formatText(tr("%s is plugged in and the SDRplay API is installed, but the SDRplay API service is not running, and an RSP cannot be listed or opened without it."),
+                                          d.name),
+                               tr("In Windows Services, start SDRplay API Service (if it is disabled, set its startup type to Automatic first), then press CHECK AGAIN."),
+                               kSdrPlayUrl);
+        }
         if (!(inv.sdrplay.dllFound && inv.sdrplay.serviceRunning)) {
             return makeFinding(Kind::VendorMissing, d, inv.sdrplay.serviceState,
                                formatText(tr("%s: vendor software missing"), d.name),
@@ -729,7 +738,7 @@ bool fakeInventory(const std::string& name, Inventory& out) {
         addRtl(inv, "WinUSB", "libwdi", 0);
         inv.visible.push_back(kFamilyRtl);
         inv.visibleCount = 1;
-    } else if (name == "rsp-noapi" || name == "rsp-ok") {
+    } else if (name == "rsp-noapi" || name == "rsp-ok" || name == "rsp-stopped") {
         inv.usb.push_back(node(0x1df7, 0x3030, "USB\\VID_1DF7&PID_3030\\FAKE0002", -1, "WinUSB",
                                "SDRplay", "USBDevice", 0));
         if (name == "rsp-ok") {
@@ -737,6 +746,10 @@ bool fakeInventory(const std::string& name, Inventory& out) {
             inv.sdrplay.servicePresent = true;
             inv.sdrplay.serviceRunning = true;
             inv.sdrplay.serviceState = "running, auto start";
+        } else if (name == "rsp-stopped") {
+            inv.sdrplay.dllFound = true;
+            inv.sdrplay.servicePresent = true;
+            inv.sdrplay.serviceState = "stopped, auto start";
         } else {
             inv.sdrplay.serviceState = "not installed";
         }

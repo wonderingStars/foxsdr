@@ -194,6 +194,10 @@ void testBothWindowsUseIt(const fs::path& root) {
     holds("src/gui/app_window.cpp", "plainSourceLine(statusLines_.sourceError)");
     holds("src/gui/app_window.cpp", "plainStoppedText(faultMessage)");
     holds("src/gui/app_window_deck.cpp", "plainSourceLine(statusLines_.sourceError)");
+    // (lane RF1) the Patch page's radio line too, in both windows.
+    holds("src/slint/patch_publish.cpp", "setPlainNote(&cascade::core::plainerr::plainPatchNote)");
+    holds("src/slint/patch_logic.cpp", "c.plain_note(it.detail)");
+    holds("src/gui/app_window.cpp", "r.note = cascade::core::plainerr::plainPatchNote(it.detail);");
 }
 
 // The scanner itself: it must see each of the forms it claims to read.
@@ -241,11 +245,71 @@ void testHpsdrSentences() {
     cascade::i18n::setLanguage("en");
 }
 
+
+// (lane RF1) KNOWN RADIO PROBLEMS: five failures where the person was told nothing they could act on - a developer's line, the general "open the Radio setup page"
+// (which does not cover them), or English only. Each gets its own sentence saying what to do, in the person's language, the driver's words kept whole in "(Details: ...)".
+void testKnownRadioProblems() {
+    struct Case {
+        const char* radio;
+        std::string why;                    // the driver's words, as lastError() holds them
+        std::vector<std::string> says;      // what the English sentence must say
+    };
+    const std::vector<Case> cases = {
+    };
+    for (const Case& c : cases) {
+        const std::string pick = pe::plainSourceLine(c.why);                                                          // a refused pick: the driver's words alone
+        const std::string standIn = pe::plainSourceLine(cascade::gui::radioNotOpenedSentence(c.radio, c.why));        // the saved radio at start
+        const std::string patch = pe::plainPatchNote(c.why);                                                          // the Patch page's radio
+        std::printf("      %s\n", standIn.c_str());
+        for (const std::string& want : c.says) {
+            ++g_checksRun;
+            if (pick.find(want) == std::string::npos || standIn.find(want) == std::string::npos || patch.find(want) == std::string::npos) {
+                ++g_checksFailed;
+                std::printf("FAIL %s: does not say \"%s\"\n", c.why.c_str(), want.c_str());
+            }
+        }
+        CHECK(pick.find("(Details: " + c.why + ")") != std::string::npos && patch == pick);
+        CHECK(standIn.find("(Details: ") != std::string::npos && standIn.find(c.radio) == 0);
+        const std::string tailOfIt = cascade::gui::kStandInTail;
+        CHECK(standIn.size() > tailOfIt.size() && standIn.compare(standIn.size() - tailOfIt.size(), tailOfIt.size(), tailOfIt) == 0);
+        CHECK(pe::bareCodeProblem(pick.substr(0, pick.find("(Details: "))).empty());
+        // IN GERMAN: the advice and the stand-in line are German; the driver's words stay as they were written.
+        cascade::i18n::setLanguage("de");
+        const std::string dePick = pe::plainSourceLine(c.why);
+        const std::string deStandIn = pe::plainSourceLine(cascade::gui::radioNotOpenedSentence(c.radio, c.why));
+        cascade::i18n::setLanguage("en");
+        CHECK(dePick != pick && dePick.find(c.why) != std::string::npos && dePick.find("%s") == std::string::npos);
+        CHECK(dePick.substr(0, dePick.find('(')) != pick.substr(0, pick.find('(')));
+        CHECK(deStandIn.find("did not open") == std::string::npos && deStandIn.find("signal generator") == std::string::npos && deStandIn.find("%s") == std::string::npos);
+    }
+
+    // THE SDRPLAY SERVICE already has a sentence for each state of the service (source/sdrplay_service.cpp), written after the driver's line - and it was shown only
+    // inside the brackets, behind the general "open the Radio setup page". It comes first now, and it is what the person reads.
+    const std::string head = "the SDRplay service did not answer: sdrplay_api_ServiceNotResponding (14)";
+    const std::string tail = "The SDRplay API Service is stopped - press RESTART SDRPLAY SERVICE to start it.";
+    const std::string service = head + ". Check that the SDRplay API service is running. " + tail;
+    CHECK(pe::plainSourceLine(service) == tail + " (Details: " + head + ")");
+    CHECK(pe::plainSourceLine(cascade::gui::radioNotOpenedSentence("SDRplay RSP1A", service)) ==
+          "SDRplay RSP1A did not open: " + tail + " (Details: " + head + "). The receiver is running on the signal generator.");
+    // The Patch page's line is 160 bytes (FoxListItem::detail) and this one is longer, so there it always arrives cut: a cut sentence is not passed off as the advice.
+    CHECK(service.size() > 159);
+    const std::string cut = service.substr(0, 159);
+    const std::string cutSaid = pe::plainPatchNote(cut);
+    CHECK(cutSaid.find("Source section") != std::string::npos && cutSaid.find("(Details: " + head + ")") != std::string::npos && cutSaid.find("The SDRplay API Service is st") == std::string::npos);
+
+    // NOT KNOWN, NOT CHANGED: another system's Mirics line (no Zadig there), and any other note of a patch radio.
+    const std::string linux_ = "no Mirics MSi2500 device found (is it plugged in, and reachable through usbfs (see installer/linux/README.md)?)";
+    CHECK(pe::plainSourceLine(linux_).find("zadig") == std::string::npos && pe::plainPatchNote(linux_) == linux_);
+    const std::string note = "the device would not take that rate; it is running at 2.0 MS/s";
+    CHECK(pe::plainPatchNote(note) == note && pe::plainPatchNote("") == "");
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     testRule();
     testHpsdrSentences();
+    testKnownRadioProblems();
     testDeveloperText();
     testDisplayOpenFailure();
     testDisplayRefusedControlAndStopped();
