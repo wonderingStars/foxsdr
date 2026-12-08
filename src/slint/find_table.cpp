@@ -41,6 +41,7 @@ const std::vector<Feature>& table() {
         how("tune-type", FOX_TR_NOOP("Type a frequency"), FOX_TR_NOOP("enter frequency, type, go to, set frequency"), true, FOX_TR_NOOP("Click a counter digit, or press T.")),
         on("mode", FOX_TR_NOOP("Choose the mode (AM, FM, SSB, CW)"), FOX_TR_NOOP("mode, AM, FM, SSB, USB, LSB, CW, demodulation"), true, Where::Strip, "@mode"),   // the compact strip has one key showing the mode in use, the wide strip a key per mode
         on("gain", FOX_TR_NOOP("RF gain / automatic gain"), FOX_TR_NOOP("gain, RF gain, sensitivity, automatic gain"), true, Where::Strip, "Gain"),
+        on("chanplan", FOX_TR_NOOP("Channel plans (CB, PMR446, marine...)"), FOX_TR_NOOP("CB, PMR446, PMR, channel, channels, marine, FRS, GMRS, walkie talkie"), true, Where::Strip, "@channels"),   // the "Channels" control beside the tuned frequency
         on("squelch", FOX_TR_NOOP("Squelch"), FOX_TR_NOOP("squelch, noise gate"), true, Where::Strip, "Squelch"),
         on("volume", FOX_TR_NOOP("Volume"), FOX_TR_NOOP("volume, loudness, sound level, speakers"), true, Where::Strip, "VOLUME"),
         how("mute", FOX_TR_NOOP("Mute the sound"), FOX_TR_NOOP("mute, silence, quiet, sound off"), true, FOX_TR_NOOP("Press the M key.")),
@@ -111,7 +112,7 @@ const std::vector<Feature>& table() {
         at("longrec", FOX_TR_NOOP("Split long recordings"), FOX_TR_NOOP("file size limit, split, long recording"), false, kSignal, 6, "Long recordings"),
         at("pertx", FOX_TR_NOOP("One file per transmission (voice recording)"), FOX_TR_NOOP("record on squelch, per transmission, VOX, voice recording"), true, kSignal, 6, "One file per transmission"),
         at("replay", FOX_TR_NOOP("Replay what was just heard"), FOX_TR_NOOP("replay, rewind, instant replay"), true, kSignal, 6, "Replay buffer"),
-        at("timedrec", FOX_TR_NOOP("Timed (scheduled) recording"), FOX_TR_NOOP("timed, schedule, timer, record later"), true, kSignal, 6, "Timed recordings"),
+        at("timedrec", FOX_TR_NOOP("Timed (scheduled) recording"), FOX_TR_NOOP("timed, schedule, timer, delayed recording"), true, kSignal, 6, "Timed recordings"),
         at("ppm", FOX_TR_NOOP("Frequency correction (ppm)"), FOX_TR_NOOP("ppm, correction, calibrate, frequency error, drift"), false, kSignal, 7),
 
         // ------------------------------------------------------------------ DECODE
@@ -133,7 +134,7 @@ const std::vector<Feature>& table() {
         at("lockout", FOX_TR_NOOP("Lock a frequency out of the scan"), FOX_TR_NOOP("lockout, skip, exclude"), true, kTools, 3, "Locked-out frequencies"),
         at("airband", FOX_TR_NOOP("Airband (air traffic control)"), FOX_TR_NOOP("airband, ATC, aircraft radio, aviation"), true, kTools, 4),
         at("wfexport", FOX_TR_NOOP("Save the waterfall as a picture or data"), FOX_TR_NOOP("screenshot, export waterfall, save picture"), true, kTools, 5, "Save waterfall picture"),
-        at("levelstore", FOX_TR_NOOP("Keep waterfall levels to export later"), FOX_TR_NOOP("level store, history"), false, kTools, 5, "Level store"),
+        at("levelstore", FOX_TR_NOOP("Keep waterfall levels for export"), FOX_TR_NOOP("level store, history"), false, kTools, 5, "Level store"),
 
         // ------------------------------------------------------------------ EXTEND
         at("web", FOX_TR_NOOP("Listen from a browser (web access)"), FOX_TR_NOOP("web, remote, browser, web access, phone"), false, kExtend, 0),
@@ -168,7 +169,7 @@ const std::vector<Feature>& table() {
         at("powerlog", FOX_TR_NOOP("Log power / SNR over time"), FOX_TR_NOOP("log signal, power log, graph"), true, kSystem, 14, "Power and SNR log"),
 
         // ------------------------------------------------------------------ SYSTEM: tuning, scanning, recording, measurement
-        at("chanplan", FOX_TR_NOOP("Channel plans (CB, PMR446, marine...)"), FOX_TR_NOOP("CB, PMR446, PMR, channel, channels, marine, FRS, GMRS, walkie talkie"), true, kSystem, 15, "Channel plan"),
+        group("g-channelplan", FOX_TR_NOOP("Channel plan"), false, kSystem, 15),
         at("history", FOX_TR_NOOP("Frequency history"), FOX_TR_NOOP("history, last frequency, back"), true, kSystem, 15, "Frequency history"),
         at("mkexport", FOX_TR_NOOP("Export / import markers"), FOX_TR_NOOP("export markers, import markers"), false, kSystem, 15, "Markers"),
         at("bmnotes", FOX_TR_NOOP("Notes on a bookmark"), FOX_TR_NOOP("notes, comment, tags"), false, kSystem, 15, "Bookmark notes and fields"),

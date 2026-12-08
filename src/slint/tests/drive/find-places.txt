@@ -1,4 +1,4 @@
-#! frames=1700 size=1600x900
+#! frames=1900 size=1600x900
 # find-places: controls on the strip, on the spectrum, in Source and in the DECODE panel are brought into view (or their row is), in Expert and in Simple. Choosing a row changes no setting of the receiver.
 10 state running == 1
 +4 type "Find a setting, plugin, frequency or bookmark…" "Tune step"
@@ -50,8 +50,10 @@ state find.label == "Target maps"
 +4 type "Find a setting, plugin, frequency or bookmark…" "Read the decoders' text output"
 +4 state palette.first contains "Read the decoders' text output"
 +1 key enter
-+70 state find.state == shown
++70 state find.state == section
+# no decoder runs in this profile, so the drawer has no output key: the drawer's own row is what is marked
 state find.visible == 1
+state find.label == "Turn on and off plugins"
 +1 shot "find-places-output.png"
 +4 type "Find a setting, plugin, frequency or bookmark…" "Stop a running decoder"
 +4 state palette.first contains "Stop a running decoder"
@@ -75,3 +77,15 @@ state lx.help.topic == "feature:tester"
 state find.visible == 1
 state bank == 1
 +1 shot "find-places-simple.png"
++4 type "Find a setting, plugin, frequency or bookmark…" "Key bindings"
++4 state palette.first contains "Key bindings"
++1 key enter
++70 state find.visible == 1
+state find.label == "Key bindings"
+state bank == 4
++4 type "Find a setting, plugin, frequency or bookmark…" "Updates"
++4 state palette.first contains "Updates"
++1 key enter
++70 state find.visible == 1
+state find.label == "Updates"
+state bank == 4

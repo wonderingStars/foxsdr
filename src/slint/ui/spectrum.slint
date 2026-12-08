@@ -51,7 +51,7 @@ import { TooltipFace } from "tooltip.slint";
 
 export struct AxisTick { pos: float, label: string }              // pos 0..1 of the plot width
 export struct DbTick { pos: float, label: string }                // pos 0..1 of the plot height, 0 = top
-export struct BandSegment { from: float, to: float, label: string, color: color }   // transparent -> Theme.bandplan
+export struct BandSegment { from: float, to: float, label: string, color: color, action: string }   // transparent -> Theme.bandplan; action: "" = the name is only a name, else what pressing it is called (it leads to a channel plan)
 export struct BookmarkMark { pos: float, label: string, favourite: bool, row: int }   // row: the name's row under the header (0 top, up to 2 with "Stack close names"), -1 unnamed (docs 6.52)
 export struct PluginMark { pos: float, width: float, label: string, color: color, dashed: bool, row: int, tip: string }   // width 0 = a point; row: the name's row (0 up, mark_layout.hpp), -1 = no name drawn; tip: the tooltip of the name
 export struct MarkTab { pos: float, count: int, row: int }   // a "+N" tab: the names of N marks that fit no row (mark_layout.hpp); a click lists them
@@ -62,6 +62,7 @@ export enum TraceMode { normal, peak-hold, average, persistence, min-hold }
 // Lane B (docs/multi-radio-records/screen-b.md, S23): a click on a bookmark's name on the spectrum tunes to it. (radio-id 0 = the window's selected radio, else the pane's radio; the index counts the names the host drew.)
 export global SpectrumEvents {
     callback bookmark-clicked(int, int);
+    callback band-clicked(int, int);   // lane CH1: a press on the name of a band that has a channel plan: the radio (0 = selected), the band's index among those drawn
     in property <bool> select-mode;   // lane K: a drag over the plot chooses a span to zoom to (the host sets it from the Display body)
     callback zoom-selected(int, float, float);   // lane K (DEPTH-GAPS A2 Display): a dragged selection of the plot, as two fractions of the plot width (left < right), with the radio (0 = selected); the host zooms to it
     in property <bool> touch-test;   // S2 TEST ONLY: the host sets it in a bounded run so a mouse drag is taken for a finger (a script cannot make a touch id)
@@ -743,6 +744,26 @@ export component SpectrumView inherits Rectangle {
             accessible-label: b.label;
             accessible-action-default => { SpectrumEvents.bookmark-clicked(root.radio-id, i); }
             clicked => { SpectrumEvents.bookmark-clicked(root.radio-id, i); }
+        }
+    }
+
+    // A BAND'S NAME THAT HAS A CHANNEL PLAN IS A KEY (lane CH1): the box of the name alone, so the rest of the plot's top still tunes. Placed as the name above is.
+    for seg[i] in root.bands : Rectangle {
+        property <length> lx: root.gutter-w + root.snap(root.plot-w * Math.clamp(seg.from, 0, 1));
+        property <length> rx: root.gutter-w + root.snap(root.plot-w * Math.clamp(seg.to, 0, 1));
+        property <bool> under-header: !root.compact && header.width > 0px && self.x < header.x + header.width + 8px && self.x + self.width > header.x - 4px;
+        visible: seg.action != "" && root.ribbon-h > 0px && self.rx - self.lx >= 24px;
+        x: self.lx + 4px;
+        y: self.under-header ? header.y + header.height + 1px : root.ribbon-h + 2px;
+        width: Math.max(0px, Math.min(band-name.preferred-width, self.rx - self.lx - 6px));
+        height: 13px;
+        band-name := Text { visible: false; text: seg.label; font-family: Theme.font-ui; font-size: Theme.font-cap; }
+        if seg.action != "" : TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            accessible-role: button;
+            accessible-label: seg.action;
+            accessible-action-default => { SpectrumEvents.band-clicked(root.radio-id, i); }
+            clicked => { SpectrumEvents.band-clicked(root.radio-id, i); }
         }
     }
 

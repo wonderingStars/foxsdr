@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "core/app_commands.hpp"
+#include "core/wire_a_ops.hpp"
 #include "host_logic.hpp"
 
 namespace foxsdr::slintgaps {
@@ -72,6 +73,7 @@ bool isTuningCommand(const FoxCommand& c) {
         case FOXAPP_OP_SCANNER_LIST: return c.ival[0] == 2;   // 2 = start a list scan (0 and 1 only choose the mode)
         case FOXAPP_OP_AIRBAND: return c.ival[0] == 1 || c.ival[0] == 2 || c.ival[0] == 6;   // listen, next block, tune one
         case FOXAPI_OP_SCANNER_RUN: return c.ival[0] != 0;
+        case FOXAPP_OP_CHANNEL: return c.ival[0] != 4;   // lane CH1: a plan, next, previous and go to retune; 4 only leaves channel mode
         default: return false;
     }
 }

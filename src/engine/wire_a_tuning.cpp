@@ -100,10 +100,16 @@ WireA::Result WireA::channelOp(const FoxCommand& c, const std::string& text, Res
     t::ChannelCursor& cur = channel_[slot];
     const t::PlanChannel* ch = nullptr;
     switch (c.ival[0]) {
-        case 0:
-            if (!cur.setPlan(text)) { return refused(res, FOXAPI_OUT_OF_RANGE, "there is no channel plan with that name"); }
+        case 0: {
+            // "planId" starts at the plan's first channel; "planId<TAB>label" enters it at that channel, in ONE retune. Refused, the cursor is as it was.
+            const std::size_t tab = text.find('\t');
+            t::ChannelCursor entered = cur;
+            if (!entered.setPlan(text.substr(0, tab))) { return refused(res, FOXAPI_OUT_OF_RANGE, "there is no channel plan with that name"); }
+            if (tab != std::string::npos && !entered.goTo(text.substr(tab + 1))) { return refused(res, FOXAPI_OUT_OF_RANGE, "the plan has no channel with that number"); }
+            cur = entered;
             ch = cur.current();
             break;
+        }
         case 1:
         case 2:
         case 3:

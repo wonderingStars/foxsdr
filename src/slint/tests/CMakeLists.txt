@@ -107,6 +107,10 @@ foreach(src ${_foxsdr_slint_test_sources})
         if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../${unit}_compositor.cpp")
             list(APPEND _extra "${CMAKE_CURRENT_SOURCE_DIR}/../${unit}_compositor.cpp")
         endif()
+        if(unit STREQUAL "channels")
+            # lane CH1: the padlock's rule and the help table, which the Channels control asks of the window.
+            list(APPEND _extra "${CMAKE_CURRENT_SOURCE_DIR}/../gaps_logic.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../lanex_help.cpp")
+        endif()
         if(unit STREQUAL "tour")
             # The first-launch tour's "a user with an existing profile never sees it" is asked of the REAL new-profile rule (core::sys::firstRunNeeded, the one main.cpp gives the tour).
             list(APPEND _extra "${FOXSDR_REPO_ROOT}/src/core/sys_first_run.cpp")

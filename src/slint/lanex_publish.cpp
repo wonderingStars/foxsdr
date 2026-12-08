@@ -351,6 +351,12 @@ void LaneXPublisher::openHelpFeature(const std::string& id) {
     p_->topic = "feature:" + id;
     p_->publishHelp();
 }
+void LaneXPublisher::openHelpTopic(const std::string& id) {
+    p_->open(-1, -1);
+    if (topicIndex(id) < 0) { return; }
+    p_->topic = id;
+    p_->publishHelp();
+}
 void LaneXPublisher::closeHelp() { p_->close(); }
 bool LaneXPublisher::helpOpen() const { return p_->helpOpen; }
 

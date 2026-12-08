@@ -229,7 +229,7 @@ void WorkspacePublisher::publishPane(RadioView& rv, const PaneContext& ctx) {
         for (const auto& b : fig.ribbon) { sig += f5(b.from) + f5(b.to) + b.label + std::to_string(b.rgba) + ";"; }
         if (sg.changed("pane.ribbon", sig)) {
             std::vector<BandSegment> ribbon;
-            for (const auto& b : fig.ribbon) { ribbon.push_back({b.from, b.to, ss(b.label), foxsdr::slintbands::ribbonColour(b.rgba)}); }
+            for (const auto& b : fig.ribbon) { ribbon.push_back({b.from, b.to, ss(b.label), foxsdr::slintbands::ribbonColour(b.rgba), ss(b.action)}); }
             d.bands = std::make_shared<slint::VectorModel<BandSegment>>(std::move(ribbon));
             dirty = true;
         }

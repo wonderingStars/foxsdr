@@ -85,6 +85,8 @@
 #include "key_dispatch.hpp"
 #include "look_logic.hpp"
 #include "bandplan_slint.hpp"
+#include "channels_publish.hpp"
+#include "core/channel_ui.hpp"
 #include "gui/ui_scale.hpp"
 #include "kit_publish.hpp"
 #include "vehicle_publish.hpp"   // vehicle mode (CV1c)
@@ -210,7 +212,7 @@ struct ListsSnapshot {
     unsigned fittedPlugins = 0;
 };
 
-enum class MenuKind { None, Counter, Trace, Marker, MarkerClear, TuneStep, App, Modes, Layouts, MarkTab };
+enum class MenuKind { None, Counter, Trace, Marker, MarkerClear, TuneStep, App, Modes, Layouts, MarkTab, Channels };
 enum class Face { Plain, Drum, Nixie };
 
 struct PaletteAction { std::string kind, title, detail; std::function<void()> run; };
@@ -743,6 +745,7 @@ int main(int argc, char** argv) {
         }
     }
     MenuKind menuKind = MenuKind::None;
+    std::unique_ptr<foxsdr::slintchannels::ChannelsPublisher> channelsp;   // lane CH1: the "Channels" control (made below, once the window's pieces exist)
     double menuHz = 0; int menuMarkerNear = -1;
     OutputRate outputRate;
     std::string standInSentence;   // the receiver's error line while the signal generator stands in for a radio that did not open ("" otherwise): hw-findings item 4; read a few times a second
@@ -1806,6 +1809,7 @@ int main(int argc, char** argv) {
     // THE SUBMENU OF A RIGHT-CLICK MENU (drive fixes 1, L229): the waterfall menu's "Clear all markers" row asks for its panel on a click or a hover (ui/menus.slint submenu-requested); the one row in it is the
     // second press ("Yes, remove all N"), as the Markers sheet asks it. The row used to ask and nobody answered, so the submenu never opened.
     ui->on_menu_submenu_requested([&](int id, float x, float y) {
+        if (menuKind == MenuKind::Channels) { if (channelsp) { channelsp->submenuRequested(id, x, y); } return; }
         if (id != 405 || lists.markers.empty()) { return; }
         std::vector<MenuEntry> e;
         e.push_back(entry(MenuItemKind::Item, 406, cascade::core::formatText(cascade::i18n::tr("Yes, remove all %zu"), lists.markers.size()).c_str()));
@@ -1815,6 +1819,7 @@ int main(int argc, char** argv) {
     });
     ui->on_menu_item_hovered([&](int) { ui->set_menu_open_sub(-1); });
     ui->on_menu_activated([&](int id) {
+        if (menuKind == MenuKind::Channels && foxsdr::slintchannels::ChannelsPublisher::ownsMenuId(id)) { if (channelsp) { channelsp->menuActivated(id); } return; }
         switch (id) {
             case 101: case 102: case 104: {   // the same three settings the Display body saves (counterScale, readingsScale); this window does not draw the figures larger yet (the record, item 6)
                 cascade::core::AppConfig half = duties.interfaceHalf();
@@ -2028,6 +2033,12 @@ int main(int argc, char** argv) {
             publishLook();
         });
     }
+    ui->global<SpectrumEvents>().on_band_clicked([&](int r, int i) {   // lane CH1: a press on the name of a band with a channel plan enters the plan there
+        RadioView& rv = r > 0 ? radios.at(r - 1) : selected();
+        if (!channelsp || i < 0 || i >= static_cast<int>(rv.fig.ribbon.size())) { return; }
+        const auto& b = rv.fig.ribbon[static_cast<std::size_t>(i)];
+        if (!b.action.empty()) { channelsp->bandClicked(r, b.label, b.loHz, b.hiHz); }
+    });
     ui->global<SpectrumEvents>().on_bookmark_clicked([&](int r, int i) {   // S23: a click on a bookmark's name on the spectrum tunes to it
         RadioView& rv = r > 0 ? radios.at(r - 1) : selected();
         if (i < 0 || static_cast<std::size_t>(i) >= rv.fig.bookmarkHz.size()) { return; }
@@ -2057,6 +2068,7 @@ int main(int argc, char** argv) {
         double hz = 0;
         bool ambiguousComma = false;
         if (foxsdr::slintgaps::parseTypedFrequencyHz(std::string(text), hz, &ambiguousComma)) { setFrequency(hz, FOXAPP_TUNE_FROM_TYPED); }
+        else if (channelsp && channelsp->typedInFrequencyBox(std::string(text))) {}   // lane CH1: "cb19", "pmr 8", "ch 16" (a channel that is not there says so under the counter)
         else if (ambiguousComma) { noteText = foxsdr::slinthost::typedCommaSentence(); noteTick = tickNo; }   // "14,200" on a dot locale: refused, with the plain sentence under the counter (owner decision 73)
         else { std::fprintf(stderr, "foxsdr-slint: could not read frequency \"%s\"\n", text.data()); }
         ui->set_editing(false);
@@ -2197,6 +2209,35 @@ int main(int argc, char** argv) {
         e.openSetup = [&](const std::string& file) { (void)setupGuide->open(file); };
         laneLp = std::make_unique<foxsdr::slintlanel::LaneLPublisher>(std::move(e));
         laneLp->wire();
+    }
+    // ---- lane CH1: the "Channels" control beside the tuned frequency (channels_publish.hpp). Its commands go the strip's own way, so the padlock refuses them. ----
+    {
+        foxsdr::slintchannels::ChannelsPublisher::Env e;
+        e.ui = &*ui;
+        e.api = api;
+        e.session = session;
+        e.submit = [&](const FoxCommand& c, std::uint32_t radio) { submit(c, radio); };
+        e.selectedRadio = [&] { return workspace.selectedRadio(); };
+        e.tunedHz = [&](int radio) {
+            if (radio == workspace.selectedRadio()) { return state.tunedHz; }
+            const int k = std::clamp(radio - 1, 0, kMaxRadios - 1);
+            return deckHave[static_cast<std::size_t>(k)] ? deckStates[static_cast<std::size_t>(k)].tunedHz : 0.0;
+        };
+        e.note = [&](const std::string& s) { noteText = s; noteTick = tickNo; };
+        e.openMenu = [&](std::vector<MenuEntry> m, float x, float y) {
+            menuKind = MenuKind::Channels;
+            ui->set_menu_open_sub(-1);
+            ui->set_menu_entries(std::make_shared<slint::VectorModel<MenuEntry>>(std::move(m)));
+            ui->invoke_open_menu(x, y);
+        };
+        e.openSubmenu = [&](std::vector<MenuEntry> m, int parent, float x, float y) {
+            ui->set_sub_entries(std::make_shared<slint::VectorModel<MenuEntry>>(std::move(m)));
+            ui->set_menu_open_sub(parent);
+            ui->invoke_open_submenu(x, y);
+        };
+        e.openHelp = [&] { if (laneXp) { laneXp->openHelpTopic("channels"); } };
+        channelsp = std::make_unique<foxsdr::slintchannels::ChannelsPublisher>(std::move(e));
+        channelsp->wire();
     }
     // ---- SCREEN LANE M (docs/multi-radio-records/screen-m.md): the controls of the wiring second passes, each in the section the person looks in ----
     {
@@ -2923,6 +2964,21 @@ int main(int argc, char** argv) {
         const char* name = foxsdr::slintfind::railName(bank, row);
         return *name != '\0' ? std::string(cascade::i18n::tr(name)) : std::string();
     };
+    // A section's own row in the box: opened as above, then brought into view and marked like any other find. Scope and About are a window and a sheet, so there is nothing on the rail to mark.
+    const auto goToSection = [&](int bank, int row) {
+        openSectionAt(bank, row);
+        if (publisher.simpleMenus() && bank == 1 && row == 0) { publisher.openStorePage(); }
+        if ((bank == 4 && row == 9) || (bank == 2 && row == 0)) { return; }
+        ui->set_rail_folded(false);
+        foxsdr::slintfind::Reveal::Want want;
+        want.region = foxsdr::slintfind::Reveal::Region::Panel;
+        want.section = sectionName(bank, row);
+        if (publisher.simpleMenus() && bank == 1) {   // Simple draws a list of plugins and no section rows
+            want.section.clear();
+            want.labels = {cascade::i18n::tr("Your plugins"), cascade::i18n::tr("Plugin menus")};
+        }
+        findReveal.start(std::move(want));
+    };
     const auto goToFeature = [&](int index) {
         namespace sf = foxsdr::slintfind;
         const sf::Feature& f = sf::features()[static_cast<std::size_t>(index)];
@@ -2935,6 +2991,10 @@ int main(int argc, char** argv) {
             want.labels.push_back(shown);
             if (shown != english) { want.labels.push_back(english); }
             from = bar + 1;
+        }
+        if (anchors == "@channels") {   // the Channels control wears one of two faces: its key, or the number box while a channel is in use
+            const auto& channels = ui->global<ChannelModel>();
+            want.labels = {channels.get_mode() == 2 ? std::string(cascade::i18n::tr("Channel number")) : std::string(channels.get_text())};
         }
         if (anchors == "@mode") {   // the key that shows the mode in use: there in both shapes of the strip
             want.labels.clear();
@@ -2995,6 +3055,17 @@ int main(int argc, char** argv) {
         };
         double hz = 0;
         if (!q.empty() && parseFrequencyHz(query, hz)) { paletteActions.push_back({"FREQUENCY", "Tune to " + fmtMHz(hz), "the receiver", [=] { setFrequency(hz, FOXAPP_TUNE_FROM_TYPED); }}); }
+        // CHANNELS (lane CH1): "cb 19", "pmr 8", "marine 16", "channel 16", "cb" - found by the plan's rules, not by a substring of a title
+        std::size_t channelFrom = 0, channelTo = 0;   // these rows, and whether they name one channel (they then lead the box)
+        bool channelNumbered = false;
+        if (!q.empty() && channelsp) {
+            channelFrom = paletteActions.size();
+            for (foxsdr::slintchannels::SearchRow& r : channelsp->searchRows(query)) {
+                channelNumbered = channelNumbered || r.numbered;
+                paletteActions.push_back({"CHANNEL", r.title, r.detail, std::move(r.run)});
+            }
+            channelTo = paletteActions.size();
+        }
         const char* bankNames[5] = {"Signal path", "Decode", "Tools", "Extend", "System"};
         for (int b = 0; b < 5; ++b) { add("BANK", bankNames[b], "show the bank", [=, &bankIndex] { bankIndex = b; ui->set_bank_index(b); }); }
         for (int m = 0; m < 8; ++m) { add("MODE", std::string("Mode ") + modeName(demodOfIndex(m)), "demodulation", [=] { setMode(demodOfIndex(m)); }); }
@@ -3022,7 +3093,7 @@ int main(int argc, char** argv) {
         const char* settings[] = {"Display", "Key bindings", "Updates", "Language", "Diagnostics", "Usage reporting", "Serial ports"};
         // the contract's logical rows of bank 4, in the order of `settings`: Display 0, Key bindings 5, Updates 3, Language 1, Diagnostics 6, Usage reporting 7, Serial ports 4
         static const int kRowOf[7] = {0, 5, 3, 1, 6, 7, 4};
-        for (int i = 0; i < 7; ++i) { const int row = kRowOf[i]; add("SETTING", settings[i], "System bank", [=, &bankIndex, &openSections, &systemBank] { bankIndex = 4; ui->set_bank_index(4); openSections[4].insert(row); systemBank.sectionOpened(row); }); }
+        for (int i = 0; i < 7; ++i) { const int row = kRowOf[i]; add("SETTING", settings[i], "System bank", [row, &goToSection] { goToSection(4, row); }); }
         std::size_t helpFrom = 0, helpTo = 0;   // the rows that came from a help topic's words: after everything that matched by its own name
         // EVERY SECTION OF EVERY BANK, and the controls the help describes (drive fixes 2, item 6): typed text found only the five banks, seven SYSTEM sections, modes, bookmarks and plugins - no TOOLS section
         // ("Export" found nothing) and no control. A section is found by its name in the language in force or in English, a control by the help topic that names it (title, sentences, key words), and either opens
@@ -3043,7 +3114,7 @@ int main(int argc, char** argv) {
                 listed.insert({s.bank, s.row});
                 const int b = s.bank, r = s.row;
                 if (publisher.simpleMenus() && b == 1 && r == 5) { paletteActions.push_back({"SECTION", shown, std::string(kBankWords[b]) + " bank", [=, &openSectionAt] { openSectionAt(b, r); ui->global<MenuEvents>().invoke_all_output(); }}); continue; }
-                paletteActions.push_back({"SECTION", shown, std::string(kBankWords[b]) + " bank", [=, &openSectionAt] { openSectionAt(b, r); }});
+                paletteActions.push_back({"SECTION", shown, std::string(kBankWords[b]) + " bank", [=, &goToSection] { goToSection(b, r); }});
             }
             helpFrom = paletteActions.size();
             if (!q.empty()) {
@@ -3053,7 +3124,7 @@ int main(int argc, char** argv) {
                     if (t.bank < 0 || t.row < 0 || listed.count({t.bank, t.row}) > 0) { continue; }
                     listed.insert({t.bank, t.row});
                     const int b = t.bank, r = t.row;
-                    paletteActions.push_back({"CONTROL", foxsdr::slintlanex::titleOf(t), std::string(kBankWords[b]) + " bank", [=, &openSectionAt] { openSectionAt(b, r); }});
+                    paletteActions.push_back({"CONTROL", foxsdr::slintlanex::titleOf(t), std::string(kBankWords[b]) + " bank", [=, &goToSection] { goToSection(b, r); }});
                 }
             }
             helpTo = paletteActions.size();
@@ -3063,7 +3134,8 @@ int main(int argc, char** argv) {
         add("PAGE", "Report a bug / dislike", "send a report to the FoxSDR team", [&] { systemBank.openReport(1); });
         add("ABOUT", "About FoxSDR", "version, licences", [&] { ui->set_about_open(true); });
         // EVERYTHING ELSE, BY THE WORDS PEOPLE USE (find_table.hpp), AND THE DECODERS OF THE CATALOGUE THE WINDOW HOLDS. Typed text only. The order: the better match first; at the same match
-        // what the box always listed, then a decoder, then something done to the receiver, then a setting; rows found only through a help topic's words last.
+        // what the box always listed, then a decoder, then something done to the receiver, then a setting; rows found only through a help topic's words last. A channel typed with its number
+        // ("cb 19") comes first of all; a plan's name alone ("cb", "PMR446") shows the Channels control first and the plans straight after it.
         if (!q.empty()) {
             namespace sf = foxsdr::slintfind;
             struct Rank { int tier; int group; };
@@ -3075,6 +3147,7 @@ int main(int argc, char** argv) {
                 if (i >= helpFrom && i < helpTo) { tier = 4; }
                 if (std::string(a.kind) == "FREQUENCY") { tier = -1; }
                 rank.push_back({tier, 0});
+                if (i >= channelFrom && i < channelTo) { rank.back() = channelNumbered ? Rank{-1, 0} : Rank{0, 25}; }
             }
             const auto listedAlready = [&](const std::string& title) {
                 return std::any_of(paletteActions.begin(), paletteActions.end(), [&](const PaletteAction& a) { return a.title == title && (std::string(a.kind) == "SECTION" || std::string(a.kind) == "SETTING" || std::string(a.kind) == "PLUGIN"); });
@@ -3086,7 +3159,7 @@ int main(int argc, char** argv) {
                 const char* kind = f.where == sf::Where::How ? "HOW TO" : f.operating ? "CONTROL" : "SETTING";   // not-translated: the palette's kinds
                 const int at = h.feature;
                 paletteActions.push_back({kind, name, f.where == sf::Where::How ? std::string(cascade::i18n::tr(f.how)) : sf::whereOf(f), [at, &goToFeature] { goToFeature(at); }});
-                rank.push_back({h.tier, f.operating ? 2 : 3});
+                rank.push_back({h.tier, f.operating ? 20 : 30});
             }
             std::vector<sf::CatalogueRow> catalogue;   // what the engine already holds: nothing is fetched for a search
             readList(FOXAPI_LIST_CATALOGUE, [&](const FoxListItem& it) { catalogue.push_back({it.detail, it.name, (it.flags & FOXAPI_ITEM_INSTALLED) != 0u}); });
@@ -3114,7 +3187,7 @@ int main(int argc, char** argv) {
                         if (!id.empty()) { extendBank.openPluginPage(id); }
                     }});
                 }
-                rank.push_back({h.tier, 1});   // the decoder itself before the controls that mention it
+                rank.push_back({h.tier, 10});   // the decoder itself before the controls that mention it
             }
             std::vector<std::size_t> order(paletteActions.size());
             for (std::size_t i = 0; i < order.size(); ++i) { order[i] = i; }
@@ -3132,7 +3205,7 @@ int main(int argc, char** argv) {
     };
     rebuildPalette("");
     ui->on_palette_query_changed([&](slint::SharedString q) { rebuildPalette(std::string(q)); });
-    ui->on_palette_activated([&](int id) { if (id >= 0 && id < static_cast<int>(paletteActions.size())) { paletteActions[static_cast<std::size_t>(id)].run(); } });
+    ui->on_palette_activated([&](int id) { if (id >= 0 && id < static_cast<int>(paletteActions.size())) { findReveal.cancel(); paletteActions[static_cast<std::size_t>(id)].run(); } });   // a new choice takes the last mark away
 
     // ---- the shortcuts, by config id (the key table of the ImGui window, as the user has SAVED it: docs 6.56) ----
     // The root FocusScope names a key press and asks here; the answer is the config id of the action that holds the chord in the saved table (the interface half the
@@ -3480,6 +3553,12 @@ int main(int argc, char** argv) {
             // THE BAND PLAN'S PALETTE (window-gaps-2, rows 258, 270): the saved Colour picks each band's colour by its service class
             fig.ribbon.push_back({static_cast<float>(std::clamp(f0, 0.0, 1.0)), static_cast<float>(std::clamp(f1, 0.0, 1.0)), b.name,
                                   foxsdr::slintbands::bandPlanColour(duties.interfaceHalf().bandPlanPalette, b.service, b.colour, accentRgb)});
+            // A BAND WITH A CHANNEL PLAN HAS A NAME THAT CAN BE PRESSED (lane CH1, core/channel_ui.hpp planForBand)
+            if (!cascade::core::channelui::planForBand(b.name, b.startHz, b.stopHz).empty()) {
+                fig.ribbon.back().action = cascade::core::channelui::bandActionLabel(b.name);
+                fig.ribbon.back().loHz = b.startHz;
+                fig.ribbon.back().hiHz = b.stopHz;
+            }
             if (!haveRibbon || fig.ribbon.size() == 1) { lastRibbonRgba = fig.ribbon.back().rgba; haveRibbon = true; }
         }
         // THE BOOKMARK MARKS (docs 6.52): none while "On the spectrum" is off (bookmarkMarkers, as the classic drawBookmarkMarkers has it); the
@@ -3614,7 +3693,7 @@ int main(int argc, char** argv) {
             std::string sig; for (const auto& b : fig.ribbon) { sig += fmt("%.5f|", b.from) + fmt("%.5f|", b.to) + b.label + fmt("|%08x;", b.rgba); }
             if (psigs.changed("ribbon", sig)) {
                 std::vector<BandSegment> ribbon;
-                for (const auto& b : fig.ribbon) { ribbon.push_back({b.from, b.to, ss(b.label), foxsdr::slintbands::ribbonColour(b.rgba)}); }
+                for (const auto& b : fig.ribbon) { ribbon.push_back({b.from, b.to, ss(b.label), foxsdr::slintbands::ribbonColour(b.rgba), ss(b.action)}); }
                 ui->set_ribbon(std::make_shared<slint::VectorModel<BandSegment>>(std::move(ribbon)));
             }
         }
@@ -3764,6 +3843,7 @@ int main(int argc, char** argv) {
             lk.setSelected(workspace.selectedRadio());
             ui->set_freq_locked(lk.locked(workspace.selectedRadio()));
             ui->set_digit_dots(wsMemory.saved().dotStyle);
+            if (channelsp) { channelsp->tick(static_cast<long>(tickNo)); }   // lane CH1: before the note below, so a refusal it hears of shows at once
             if (lk.refusals() != lockSeen) { lockSeen = lk.refusals(); noteTick = tickNo; noteText = cascade::i18n::tr("Frequency locked"); }
             if (noteTick > 0 && tickNo - noteTick < 90) { ui->set_converter_text(ss(noteText)); ui->set_converter_warn(true); }
             if (tickNo <= 3 || tickNo % 15 == 0) { foxsdr::slintguard::installWindowGuards(); }   // outside-resize.md: every top-level window of this thread, again and again (new windows join)
@@ -4789,6 +4869,7 @@ int main(int argc, char** argv) {
         if (name == "lanec.logcopy") { out = publisher.lastCopy(); return std::string(); }
         if (name.rfind("lanec.", 0) == 0) { return laneC.readState(name.substr(6), out); }
         if (name == "lk.zoomspan") { out = fmt("%.0f", lastZoomSelected); return std::string(); }
+        if (name.rfind("channels.", 0) == 0) { return channelsp ? channelsp->readState(name.substr(9), out) : std::string("no channels control"); }
         if (name.rfind("ll.", 0) == 0) { return laneLp ? laneLp->readState(name.substr(3), out) : std::string("no lane L"); }
         if (name.rfind("netsetup.", 0) == 0) { return netRadioSetup ? netRadioSetup->readState(name.substr(9), out) : std::string("no network radio setup"); }
         if (name.rfind("setup.", 0) == 0) { return setupGuide ? setupGuide->readState(name.substr(6), out) : std::string("no setup walkthrough"); }

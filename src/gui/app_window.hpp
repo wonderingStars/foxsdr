@@ -2349,6 +2349,10 @@ private:
     // The counter's right-click menu: Enlarge figures / Normal size / Show
     // tuner switches / Counter face / Enlarge every reading.
     void drawCounterMenu();
+    // THE "Channels" CONTROL at the head of the MASTER compartment (app_window_channels.cpp), and what its menu holds between frames.
+    void drawDeckChannels(const ImVec2& tl, float width, float height, bool narrow);
+    std::string deckChannelNote_;
+    char deckChannelGo_[16] = {};
 
     // --- Per-plugin map pages ---------------------------------------------
     // ONE MAP PAGE PER PLUGIN THAT HAS A TRACK INSTANCE, replacing the single

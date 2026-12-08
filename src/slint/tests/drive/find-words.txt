@@ -1,4 +1,4 @@
-#! frames=1700 size=1600x900
+#! frames=2100 size=1600x900
 # find-words: the words a person types that Ctrl+K answered nothing for (CB, PMR446, mute, volume, theme, font size, memory, GPS, Hermes, marker, VU, mouse wheel): each has rows, and choosing one leads to the place.
 10 state running == 1
 +4 key ctrl+k
@@ -19,12 +19,22 @@ state palette.first contains "Channel plans"
 +1 shot "find-list-cb.png"
 +1 key enter
 +70 state find.state == shown
-state find.label == "Channel plan"
+state find.label == "Channels"
 state find.visible == 1
+state channels.mode == none
+state tunedHz == 100300000
 +2 shot "find-land-cb.png"
 +4 type "Find a setting, plugin, frequency or bookmark…" "PMR446"
 +4 state palette.count > 0
 state palette.first contains "Channel plans"
++1 key escape
++4 type "Find a setting, plugin, frequency or bookmark…" "channel"
++4 state palette.count > 0
+state palette.first contains "Channel plans"
++1 key escape
++4 type "Find a setting, plugin, frequency or bookmark…" "cb 19"
++4 state palette.count > 0
+state palette.first contains "CB channel 19"
 +1 key escape
 +4 type "Find a setting, plugin, frequency or bookmark…" "mute"
 +4 state palette.count > 0

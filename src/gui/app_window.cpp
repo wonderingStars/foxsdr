@@ -5387,6 +5387,7 @@ void AppWindow::drawToolbar() {
     // its "Stop plugin" key is always drawn WHOLE and at least 13 px - the
     // words give way instead, shortened with an ellipsis and read in full in
     // the tooltip over them and over the key.
+    bool muteBannerHasTheHead = false;   // the warning's third place is the brass the Channels control usually stands in
     if (const std::string who = muteBannerSubject(); !who.empty()) {
         std::string words;
         cascade::core::formatUtf8(words, tr("Sound muted by %s"), who.c_str());
@@ -5431,6 +5432,16 @@ void AppWindow::drawToolbar() {
                                                 sizes, n, st.FramePadding.x, st.ItemSpacing.x);
         }
         drawMuteBanner(mb, barTL, words);
+        muteBannerHasTheHead = mb.slot == 2;
+    }
+    // THE CHANNELS CONTROL (lane CH1, app_window_channels.cpp): at the head of the MASTER compartment; while the mute warning has that brass, in a narrow form
+    // right of the engraved caption, above the lamps.
+    if (!muteBannerHasTheHead) {
+        drawDeckChannels(ImVec2(X(150.0f), Y(14.0f)), S(cascade::gui::kDeckMasterDividerX - 6.0f - 150.0f), std::max(16.0f, S(28.0f)), false);
+    } else {
+        const float capEnd = X(150.0f) + barTrackedWidth(cascade::gui::fonts::legend(), capPx, tr("MASTER"), capPx * 0.24f) + S(8.0f);
+        const float left = std::max(X(244.0f), capEnd);
+        drawDeckChannels(ImVec2(left, Y(49.0f)), X(cascade::gui::kDeckMasterDividerX - 6.0f) - left, std::max(15.0f, S(24.0f)), true);
     }
 
     // THE RAIL ACROSS THE FOOT. A light hairline directly above a dark one,
