@@ -76,6 +76,10 @@ constexpr std::chrono::milliseconds kReaderStandAside{1};
 // How long a rate change waits for the reader to restart the stream (see restartStreamOnReader). A reader between two bulk reads answers within one of them;
 // this is for one that is busy with a recovery of its own, and past it the rate change starts the stream itself.
 constexpr std::chrono::milliseconds kRestartHandoverWait{5000};
+// How long a stream start waits after the endpoint reset was refused before its one other try (see openStreamLocked).
+constexpr std::chrono::milliseconds kResetRetryWait{50};
+// The words of a reset that stayed refused, followed by the transport's own. start() reads them to send a radio it can open again to the re-open.
+const char* const kResetRefused = "the radio would not reset its endpoint before streaming";
 
 // ---------------------------------------------------------------------------
 
@@ -395,8 +399,19 @@ bool transportSaysGone(const std::string& text) {
 //
 // THE FIFO RESET must be the last thing before the pipe opens. The endpoint FIFO holds whatever the demodulator produced since the last stream; reading it
 // would deliver a buffer that begins halfway through an I/Q pair, and every sample after it would have I and Q swapped.
+//
+// ONE OTHER TRY (field reports: an open radio closed at a stream start because one of the two reset writes was refused). A moment is left, the chip object is
+// given a new operation (a write that timed out would otherwise fail the second try without reaching USB) and both writes are made again. A refusal that stays
+// carries the transport's own words, the last call's: a report can then tell a timeout from a refusal from a device that has gone.
 std::string openStreamLocked(RtlSdrSource::Link& link) {
-    if (!link.rtl->resetBuffer()) { return "the radio would not reset its endpoint before streaming"; }
+    if (!link.rtl->resetBuffer()) {
+        const std::string first = link.transport->lastError();
+        std::this_thread::sleep_for(kResetRetryWait);
+        link.rtl->clearError();
+        link.rtl->beginOperation();
+        if (!link.rtl->resetBuffer()) { return std::string(kResetRefused) + ": " + link.transport->lastError(); }
+        core::diagLogf("source: the RTL-SDR refused the endpoint reset and took it on a second try (%s)", first.c_str());
+    }
     if (!link.transport->beginBulkStream(kBulkEndpoint, kBulkBufferBytes, kBulkBufferCount)) {
         return "the radio's bulk endpoint would not start: " + link.transport->lastError();
     }
@@ -1047,7 +1062,8 @@ Reopen reopenDevice(RtlSdrSource::Link& link, std::string& why, bool& biasWithhe
 
 // THE READER THREAD. A free function taking the link by shared pointer, so an
 // abandoned thread reads memory that is still alive - see the header.
-void readerLoop(std::shared_ptr<RtlSdrSource::Link> link) {
+// `startRefused` is set when start() could not reset the endpoint on a radio that can be opened again: this thread begins with the re-open, not with a read.
+void readerLoop(std::shared_ptr<RtlSdrSource::Link> link, std::string startRefused) {
     std::vector<std::uint8_t> raw(kBulkBufferBytes);
     std::vector<std::complex<float>> conv(kBulkBufferBytes / 2);
     int rearms = 0;
@@ -1063,6 +1079,7 @@ void readerLoop(std::shared_ptr<RtlSdrSource::Link> link) {
         bool reopened = false;   // a re-open was part of it
         int restarts = 0;        // stream restarts made in it
         std::chrono::steady_clock::time_point since{};   // when the samples stopped
+        bool fromStart = false;   // it began at a start that was refused: a fault out of it is "starting the stream"
     } episode;
     // The one place the four outcome words are raised (one site each, held by tests/test_health_paths.cpp).
     auto raiseOutcome = [](bool ok, bool reopened) {
@@ -1107,7 +1124,11 @@ void readerLoop(std::shared_ptr<RtlSdrSource::Link> link) {
         int got = 0;
         std::uint64_t epoch = 0;
         std::string readError;
-        {
+        const bool atStart = !startRefused.empty();
+        if (atStart) {
+            got = -1;   // there is no stream to read: the words start() was refused with take the place of a failed read's
+            readError.swap(startRefused);
+        } else {
             std::unique_lock<std::timed_mutex> lk(link->mutex, kDeviceLockWait);
             if (!lk.owns_lock()) {
                 // A control call is inside the device right now. Not an error
@@ -1174,6 +1195,7 @@ void readerLoop(std::shared_ptr<RtlSdrSource::Link> link) {
                 episode = Episode{};
                 episode.active = true;
                 episode.since = lastSamplesAt;
+                episode.fromStart = atStart;
             }
             // The one way out of the episode that is a fault: files the outcome word for a recovery that was tried, and (for a re-open) the journal's
             // recovery event, then latches the radio dead. `outcome` is false for a radio that really left the bus: that is an unplug, not a failed recovery.
@@ -1182,7 +1204,7 @@ void readerLoop(std::shared_ptr<RtlSdrSource::Link> link) {
             auto giveUp = [&](std::string msg, bool outcome, bool reopenPath = false) {
                 const bool viaReopen = reopenPath || episode.reopened;
                 if (outcome && viaReopen) { rre::noteVendorCallFault(link->owner, "rtlsdr", "usbreopen", msg, false); }
-                noteFault(*link, msg, "reading samples");
+                noteFault(*link, msg, episode.fromStart ? "starting the stream" : "reading samples");
                 if (outcome && (viaReopen || episode.restarts > 0)) { raiseOutcome(false, viaReopen); }
             };
             // A STOP THAT LANDED WHILE THE RADIO WAS BEING RECONNECTED (or while the stream was failing, before the re-open's first step): the radio is latched
@@ -1200,7 +1222,10 @@ void readerLoop(std::shared_ptr<RtlSdrSource::Link> link) {
             };
             bool wantReopen = false;
             std::string failWhy;
-            if (got < 0 && transportSaysGone(readError)) {
+            if (atStart) {
+                wantReopen = true;   // the reset and its second try are spent, and start() comes here only when the radio can be opened again
+                failWhy = readError;
+            } else if (got < 0 && transportSaysGone(readError)) {
                 if (!canReopen) {
                     giveUp("the radio stopped delivering samples (it may have been unplugged): " + readError + kLeftTheBusAdvice, false);
                     break;
@@ -1996,6 +2021,7 @@ void RtlSdrSource::stopStreamLocked() {
 
 bool RtlSdrSource::start() {
     if (running_.load(std::memory_order_relaxed)) { return true; }
+    std::string startRefused;   // why, when the stream is left to the reader's re-open
     {
         std::unique_lock<std::timed_mutex> lk = controlLock(*link_);
         if (!lk.owns_lock()) {
@@ -2014,10 +2040,20 @@ bool RtlSdrSource::start() {
         }
         link_->restartWanted.store(false, std::memory_order_relaxed);   // an unanswered request from an earlier stream is not this one's
         if (!startStreamLocked()) {
-            // A START THAT FAILS ON A DEAD HANDLE IS A FAULT, not only a refusal (decision S3): latched with the words startStreamLocked set, so the window shows them
-            // and picking the radio again opens it afresh. (Before this a refused start() left the radio neither working nor marked dead, and the pick did nothing.)
-            noteFault(*link_, std::string(lastError()), "starting the stream");
-            return false;
+            const std::string why = lastError();
+            // STOPPED, UNPLUGGED AND PLUGGED BACK, PLAY (field reports: the handle kept across a stop is dead by the next start, and its first write is the reset).
+            // A radio that can be opened again is not closed for that: the reader starts with the re-open a failed stream gets, and a radio that does not come
+            // back is faulted from there.
+            if (link_->reopen && why.rfind(kResetRefused, 0) == 0) {
+                startRefused = why;
+                clearError();
+            } else {
+                // A START THAT FAILS ON A DEAD HANDLE IS A FAULT, not only a refusal (decision S3): latched with the words startStreamLocked set, so the window shows
+                // them and picking the radio again opens it afresh. (Before this a refused start() left the radio neither working nor marked dead, and the pick
+                // did nothing.)
+                noteFault(*link_, why, "starting the stream");
+                return false;
+            }
         }
     }
     {
@@ -2033,8 +2069,8 @@ bool RtlSdrSource::start() {
     auto exited = std::make_shared<std::promise<void>>();
     readerExit_ = exited->get_future();
     link_->readerAlive.store(true, std::memory_order_release);
-    reader_ = std::thread([link = link_, exited] {
-        readerLoop(link);
+    reader_ = std::thread([link = link_, exited, startRefused] {
+        readerLoop(link, startRefused);
         link->readerAlive.store(false, std::memory_order_release);
         exited->set_value();
     });
