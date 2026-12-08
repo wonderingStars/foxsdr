@@ -482,6 +482,23 @@ void testR206TheAddressOutlivesTheConnection() {
     CHECK(f.tls.peerOf(f.backendSourcePort.load()) == "127.0.0.1");
 }
 
+// R2-09: if Windows will not say how large a record may be, the connection is closed (it used to be sent in pieces of nothing, for ever).
+void testR209NoStreamSizesClosesTheConnection() {
+    TlsRig f;
+    CHECK(f.start());
+    if (f.port <= 0) { return; }
+    f.tls.failStreamSizesForTests(true);
+    web_test::SchannelClient c;
+    std::string err;
+    CHECK(c.connectTcp("127.0.0.1", f.port) && c.handshake("localhost", 0, err));
+    c.send("GET /port HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+    std::string got;
+    int last = 0;
+    const auto deadline = Clock::now() + std::chrono::seconds(5);
+    while (Clock::now() < deadline && last >= 0) { last = c.receive(got, 200); }
+    CHECK(last < 0);      // closed by the server
+    CHECK(got.empty());   // and nothing was sent
+}
 #endif
 
 }  // namespace
@@ -498,6 +515,7 @@ int main(int argc, char** argv) {
     RUN(testR208RefusedNamesAreCounted);
 #ifdef _WIN32
     RUN(testR206TheAddressOutlivesTheConnection);
+    RUN(testR209NoStreamSizesClosesTheConnection);
 #else
     SKIP_LINUX("HTTPS for the web page uses Windows' Schannel; UNPROVEN on Linux");
 #endif
