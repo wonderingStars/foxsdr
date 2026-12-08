@@ -30,7 +30,7 @@ import { Slider } from "sliders.slint";
 import { SelectKey } from "sections.slint";
 import { TipTimer, ElidedHint } from "tooltip.slint";
 import { SelectItem } from "signal_bank.slint";
-import { MetersBlock } from "meters_panel.slint";
+import { MetersBlock, MeterPanel } from "meters_panel.slint";
 
 // The models. The contract's fields come first in each; the ADDED ones are the ImGui window's own words and states that the contract left out (the host,
 // system_logic.hpp, already carries most of them under these names). A host label that is "" falls back to the body's own @tr word.
@@ -1042,6 +1042,29 @@ export component DisplayBody inherits VerticalLayout {
     alignment: start;
 
     // <content>
+    // THE METERS' LOOK (lane FS2): until here only a meter's right-click offered it. The same four styles and the same saved choice, a row a meter.
+    Line {
+        RowLabel { text: @tr("Meter style") + " · " + @tr("SAMPLE RATE"); horizontal-stretch: 1; }
+        DropKey {
+            width: 150px;
+            value: Pick.label(MeterPanel.styles, MeterPanel.rate-style);
+            items: MeterPanel.styles;
+            selected: MeterPanel.rate-style;
+            label: @tr("Meter style") + " · " + @tr("SAMPLE RATE");
+            picked(i) => { MeterPanel.style-picked(0, i); }
+        }
+    }
+    Line {
+        RowLabel { text: @tr("Meter style") + " · " + @tr("VOLUME"); horizontal-stretch: 1; }
+        DropKey {
+            width: 150px;
+            value: Pick.label(MeterPanel.styles, MeterPanel.volume-style);
+            items: MeterPanel.styles;
+            selected: MeterPanel.volume-style;
+            label: @tr("Meter style") + " · " + @tr("VOLUME");
+            picked(i) => { MeterPanel.style-picked(1, i); }
+        }
+    }
     Line {
         RowLabel { text: @tr("Interface size"); horizontal-stretch: 1; }
         DropKey {
