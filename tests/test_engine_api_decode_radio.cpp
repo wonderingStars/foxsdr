@@ -206,6 +206,22 @@ void testDecodersOnOtherRadios(const fs::path& fixtures) {
         const int32_t st = r.send(p).status();
         CHECK(st == FOXAPI_OK || st == FOXAPI_NO_CHANGE);
     }
+    // WHAT IS SAID BEFORE ANY DECODER IS MOVED IS RADIO 1's: every installed decoder runs on radio 1 until PLUGIN_RADIO moves it, and POCSAG 1.4 says a line about its map switch
+    // as soon as it starts. Those lines are taken as read here (and must be radio 1's); the attribution checks below are about what is said after the decoders are moved.
+    r.pump(50);
+    std::uint64_t saidBeforeTheMoves = 0;
+    for (const Line& l : r.lines()) {
+        std::printf("    before the moves, radio %d [%s] %s\n", l.radio, l.plugin.c_str(), l.text.c_str());
+        CHECK_EQ(l.radio, 1);
+        saidBeforeTheMoves = std::max(saidBeforeTheMoves, l.id);
+    }
+    const auto saidSince = [&] {
+        std::vector<Line> since;
+        for (const Line& l : r.lines()) {
+            if (l.id > saidBeforeTheMoves) { since.push_back(l); }
+        }
+        return since;
+    };
     // radios 2 to 5, one file each, tuned the way the drive scripts tune them
     for (const Case& c : cases) {
         FoxCommand add = testing::cmd(FOXAPI_OP_RADIO_ADD, 0.0, c.radio, ("file:" + (fixtures / c.fixture).string()).c_str());
@@ -252,10 +268,10 @@ void testDecodersOnOtherRadios(const fs::path& fixtures) {
     }
     // let the loop run on a while longer so a leak would have time to show
     r.pump(300);
-    // 2: nothing is attributed to radio 1, and no decoder's text turns up on another radio
+    // 2: nothing said since the moves is attributed to radio 1, and no decoder's text turns up on another radio
     int onRadioOne = 0, crossed = 0, total = 0;
     std::map<std::string, int> radioOfPlugin;   // each plugin's lines carry ONE radio number
-    for (const Line& l : r.lines()) {
+    for (const Line& l : saidSince()) {
         ++total;
         if (l.radio == 1) { ++onRadioOne; }
         const auto it = radioOfPlugin.find(l.plugin);
@@ -277,7 +293,7 @@ void testDecodersOnOtherRadios(const fs::path& fixtures) {
     CHECK_EQ(onRadioOne, 0);
     CHECK_EQ(crossed, 0);
     // every line names a radio that has a decoder of that plugin: the radio number is one of 2..5
-    for (const Line& l : r.lines()) { CHECK(l.radio >= 2 && l.radio <= 5); }
+    for (const Line& l : saidSince()) { CHECK(l.radio >= 2 && l.radio <= 5); }
     // 4: radio 1 is what it was
     const FoxReceiverState one1 = r.radio(1);
     CHECK_EQ(one1.sampleRateHz, one0.sampleRateHz);
