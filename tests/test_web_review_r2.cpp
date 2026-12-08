@@ -1,0 +1,263 @@
+// The leftovers of security review R2 (24 November 2026: web remote, sign-in, HTTPS, program interface), one case per finding fixed.
+// Every case drives the real WebServer (or the real TlsTerminator) over real loopback sockets.
+//
+//   test_web_review_r2 [name-part]      only the cases whose name holds the argument
+//
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <functional>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#ifndef CPPHTTPLIB_OPENSSL_SUPPORT
+#define CPPHTTPLIB_OPENSSL_SUPPORT
+#endif
+#endif
+#include <httplib.h>
+#include <nlohmann/json.hpp>
+
+#include "net/web_auth.hpp"
+#include "net/web_conn_guard.hpp"
+#include "net/web_server.hpp"
+#include "net/web_session.hpp"
+#include "test_check.hpp"
+
+using namespace cascade::net;
+using Clock = std::chrono::steady_clock;
+using json = nlohmann::json;
+
+namespace {
+
+constexpr char kOwnerPassword[] = "owner-long-password";
+constexpr char kListenerPassword[] = "listener-long-password";
+
+std::string recordOf(const std::string& pw) {
+    PasswordRecord rec;
+    std::string error;
+    return hashPassword(pw, rec, error) ? rec.serialize() : std::string();
+}
+const std::string& ownerRecord() { static const std::string r = recordOf(kOwnerPassword); return r; }
+const std::string& listenerRecord() { static const std::string r = recordOf(kListenerPassword); return r; }
+
+// A page with no password: served on this computer only, and read-only.
+WebServerConfig openConfig() {
+    WebServerConfig c;
+    c.enabled = true;
+    c.bindAddress = "127.0.0.1";
+    return c;
+}
+WebServerConfig ownerConfig() {
+    WebServerConfig c = openConfig();
+    c.username = "admin";
+    c.passwordRecord = ownerRecord();
+    return c;
+}
+WebServerConfig roomConfig(std::size_t cap) {
+    WebServerConfig c = ownerConfig();
+    c.listenersEnabled = true;
+    c.listenerPasswordRecord = listenerRecord();
+    c.maxListeners = static_cast<int>(cap);
+    return c;
+}
+
+int startOnFreePort(WebServer& server, WebServerConfig cfg, std::string& error) {
+    for (int port = 18460; port < 18560; ++port) {
+        cfg.port = port;
+        if (server.start(cfg, error)) { return port; }
+        if (!server.decision().allowed()) { return -1; }
+    }
+    return -1;
+}
+
+class StubSession final : public WebSession {
+public:
+    void heartbeat() override {}
+    bool context(bool, bool, WebControlContext&) override { return true; }
+    int submit(const std::vector<cascade::core::cmd::QueuedCommand>& c) override { return static_cast<int>(c.size()); }
+    const char* changeRefusal(bool) override { return ""; }
+    int submitListener(const std::vector<cascade::core::cmd::QueuedCommand>& c) override { return submit(c); }
+    int pollResults(std::vector<FoxCommandResult>*) override { return 0; }
+    bool readSpectrum(SpectrumSnapshot&) override { return false; }
+    int readAudio(std::uint64_t* cursor, float* out, std::size_t cap, std::uint64_t*) override {
+        const auto now = Clock::now();
+        if (*cursor == 0) { *cursor = 1; last_ = now; return 0; }
+        if (now - last_ < std::chrono::milliseconds(50)) { return 0; }
+        last_ = now;
+        const std::size_t n = std::min<std::size_t>(cap, 480);
+        for (std::size_t i = 0; i < n; ++i) { out[i] = 0.0f; }
+        return static_cast<int>(n);
+    }
+
+private:
+    Clock::time_point last_{};
+};
+
+struct Reply {
+    int status = 0;
+    std::string body;
+    std::string setCookie;
+    std::string allowOrigin;
+};
+
+Reply fromResult(const httplib::Result& r) {
+    Reply o;
+    if (!r) { return o; }
+    o.status = r->status;
+    o.body = r->body;
+    o.setCookie = r->get_header_value("Set-Cookie");
+    o.allowOrigin = r->get_header_value("Access-Control-Allow-Origin");
+    return o;
+}
+
+struct Browser {
+    explicit Browser(int port) : cli("127.0.0.1", port) {
+        cli.set_connection_timeout(5, 0);
+        cli.set_read_timeout(30, 0);
+    }
+    httplib::Client cli;
+    std::string cookie;   // "foxsdr_session=..."
+    httplib::Headers headers(const httplib::Headers& extra) const {
+        httplib::Headers h = extra;
+        if (!cookie.empty()) { h.emplace("Cookie", cookie); }
+        return h;
+    }
+    Reply login(const std::string& user, const std::string& pw) {
+        json body;
+        body["username"] = user;
+        body["password"] = pw;
+        const Reply r = fromResult(cli.Post("/api/login", body.dump(), "application/json"));
+        if (r.status == 200) { cookie = r.setCookie.substr(0, r.setCookie.find(';')); }
+        return r;
+    }
+    Reply get(const std::string& path, const httplib::Headers& extra = {}) { return fromResult(cli.Get(path, headers(extra))); }
+    Reply post(const std::string& path, const std::string& body, const httplib::Headers& extra = {}) {
+        return fromResult(cli.Post(path, headers(extra), body, "application/json"));
+    }
+};
+
+// A bare TCP connection to this computer: it says only what the test says.
+class RawConn {
+public:
+    RawConn() = default;
+    RawConn(const RawConn&) = delete;
+    RawConn& operator=(const RawConn&) = delete;
+    ~RawConn() { close(); }
+    bool connect(int port) {
+#ifdef _WIN32
+        static const bool wsa = [] { WSADATA d; return WSAStartup(MAKEWORD(2, 2), &d) == 0; }();
+        if (!wsa) { return false; }
+#endif
+        s_ = static_cast<std::intptr_t>(::socket(AF_INET, SOCK_STREAM, 0));
+        if (s_ < 0) { return false; }
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_port = htons(static_cast<std::uint16_t>(port));
+        a.sin_addr.s_addr = htonl(0x7F000001u);
+        return ::connect(sock(), reinterpret_cast<const sockaddr*>(&a), sizeof(a)) == 0;
+    }
+    bool send(const std::string& t) { return ::send(sock(), t.data(), static_cast<int>(t.size()), 0) == static_cast<int>(t.size()); }
+    // The first bytes of the answer (the status line is enough).
+    std::string readSome(int timeoutMs) {
+        fd_set r;
+        FD_ZERO(&r);
+        FD_SET(sock(), &r);
+        timeval tv{};
+        tv.tv_sec = timeoutMs / 1000;
+        tv.tv_usec = (timeoutMs % 1000) * 1000;
+        if (::select(static_cast<int>(sock()) + 1, &r, nullptr, nullptr, &tv) <= 0) { return {}; }
+        char buf[512];
+        const int n = static_cast<int>(::recv(sock(), buf, sizeof(buf), 0));
+        return n > 0 ? std::string(buf, static_cast<std::size_t>(n)) : std::string();
+    }
+    void close() {
+        if (s_ < 0) { return; }
+#ifdef _WIN32
+        ::closesocket(sock());
+#else
+        ::close(sock());
+#endif
+        s_ = -1;
+    }
+
+private:
+#ifdef _WIN32
+    SOCKET sock() const { return static_cast<SOCKET>(s_); }
+#else
+    int sock() const { return static_cast<int>(s_); }
+#endif
+    std::intptr_t s_ = -1;
+};
+
+// ---------------------------------------------------------------------------------------------------------------------------------------
+// R2-02: every audio and live-update stream parks a worker, and so does every connection that says nothing (for the library's 5 s wait).
+// With both stream caps full and one address's 16 silent connections, a small computer's page must still answer at once.
+void testR202SilentConnectionsAndStreamsLeaveAWorker() {
+    WebServer server;
+    server.setStatusProvider([] { return RadioStatus{}; });
+    CHECK(server.setSessionOpener([](const std::string&) -> std::unique_ptr<WebSession> { return std::make_unique<StubSession>(); }));
+    server.setWorkerBaseForTests(8);   // an 8-thread computer, whatever this one is
+    std::string error;
+    const int port = startOnFreePort(server, roomConfig(1), error);
+    CHECK(port > 0);
+    if (port <= 0) { return; }
+    Browser owner(port);
+    CHECK(owner.login("admin", kOwnerPassword).status == 200);
+
+    std::vector<std::unique_ptr<RawConn>> streams;
+    for (int i = 0; i < 8; ++i) {
+        auto c = std::make_unique<RawConn>();
+        const std::string path = i < 4 ? "/api/audio" : "/api/events";
+        CHECK(c->connect(port));
+        CHECK(c->send("GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1\r\nCookie: " + owner.cookie + "\r\n\r\n"));
+        CHECK(c->readSome(5000).find(" 200 ") != std::string::npos);
+        streams.push_back(std::move(c));
+    }
+    std::vector<std::unique_ptr<RawConn>> silent;
+    for (std::size_t i = 0; i < ConnLimits{}.maxPendingPerAddress; ++i) {
+        auto c = std::make_unique<RawConn>();
+        CHECK(c->connect(port));
+        silent.push_back(std::move(c));
+    }
+
+    const auto t0 = Clock::now();
+    Browser visitor(port);
+    const Reply r = visitor.get("/api/session");
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count();
+    std::printf("R2-02: the page answered %d after %lld ms\n", r.status, static_cast<long long>(ms));
+    CHECK(r.status == 200);
+    CHECK(ms < 2500);   // the silent connections hold their workers for 5 s: an answer that waited for one of them is late
+    for (auto& c : silent) { c->close(); }
+    for (auto& c : streams) { c->close(); }
+    server.stop();
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    const std::string only = argc > 1 ? argv[1] : "";
+#define RUN(t) \
+    if (only.empty() || std::string(#t).find(only) != std::string::npos) { std::printf("== %s\n", #t); std::fflush(stdout); t(); }
+    RUN(testR202SilentConnectionsAndStreamsLeaveAWorker);
+    return testSummary("test_web_review_r2");
+}

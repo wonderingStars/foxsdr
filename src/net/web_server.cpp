@@ -3505,6 +3505,7 @@ public:
     // The public listing (net/receiver_listing.hpp): the document is built once, when the listing is set, and served as it is; a disabled
     // listing is an empty document and the route answers 404.
     void setOpenControlForTests(bool on) { openControlForTests_.store(on); }
+    void setWorkerBaseForTests(std::size_t base) { workerBaseForTests_ = base; }
     bool wireCSetCors(const std::vector<std::string>& origins, std::string& error) {   // wire-c
         if (!wireC_.setCors(origins, error)) { return false; }
         std::lock_guard<std::mutex> lock(mutex_);
@@ -3631,6 +3632,7 @@ private:
     TlsTimeouts tlsTimeouts_;
     std::size_t tlsMaxTotal_ = 64;
     std::size_t tlsMaxPerAddress_ = 16;
+    std::size_t workerBaseForTests_ = 0;
 
     // Decoded pictures, already BMP-encoded by the application.
     mutable std::mutex imageMutex_;
@@ -4759,12 +4761,14 @@ bool WebServer::Impl::start(const WebServerConfig& cfg, std::string& error) {
 
     // R4 (security review 2): a plain httplib::Server with a total time for reading one request and a per-address cap on connections that have shown no request head (net/web_conn_guard.hpp).
     svr_ = std::make_unique<GuardedServer>();
-    if (cfg.listenersEnabled) {
-        // Every listener may hold an audio stream and a live-update stream, each parking a worker: size the pool for them.
-        const std::size_t cap = static_cast<std::size_t>(std::max(cfg.maxListeners, 1));
-        const std::size_t base = std::max<std::size_t>(8, std::thread::hardware_concurrency());
-        const std::size_t most = base + 2 * (cap + 2) + 8;
-        svr_->new_task_queue = [base, most]() { return new httplib::ThreadPool(base, most); };
+    {
+        // R2-02 (security review of 24 November): THE WORKERS ARE SIZED FOR WHAT CAN HOLD ONE, and are all started at once. An audio stream and a live-update
+        // stream each park a worker for as long as they are open, and a connection that has said nothing parks one until the library gives up on it (5 s); one
+        // address may have maxPendingPerAddress of those. The rest of the figure is left for the page's own requests. The library's pool adds a thread only when
+        // it sees none idle at the moment a connection arrives, which a burst of connections gets past, so nothing here is left to be added later.
+        const std::size_t base = workerBaseForTests_ != 0 ? workerBaseForTests_ : std::max<std::size_t>(8, std::thread::hardware_concurrency());
+        const std::size_t workers = base + 2 * streamCap() + ConnLimits{}.maxPendingPerAddress;
+        svr_->new_task_queue = [workers]() { return new httplib::ThreadPool(workers, workers); };
     }
     // WITHOUT THIS, A THROWING HANDLER IS AN EMPTY 500 AND NOTHING ELSE —
     // no message, no route, nothing in any log. That is the difference
@@ -4938,6 +4942,7 @@ bool WebServer::start(const WebServerConfig& cfg, std::string& error) {
 }
 void WebServer::stop() { impl_->stop(); }
 void WebServer::allowOpenControlForTests(bool on) { impl_->setOpenControlForTests(on); }
+void WebServer::setWorkerBaseForTests(std::size_t base) { impl_->setWorkerBaseForTests(base); }
 bool WebServer::running() const { return impl_->running(); }
 int WebServer::boundPort() const { return impl_->boundPort(); }
 BindDecision WebServer::decision() const { return impl_->decision(); }
