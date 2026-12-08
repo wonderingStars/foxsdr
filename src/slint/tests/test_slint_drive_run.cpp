@@ -39,6 +39,8 @@
 #endif
 #include <windows.h>
 #else
+#include <signal.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -148,7 +150,54 @@ struct Header {
     std::vector<std::string> appFiles;   // appfile=<name>:<fixture>: the fixture is copied to <profile>/appdata/foxsdr/<name> before the run (window gaps: markers.json, a bookmarks file, a team-message answer)
     std::string args;         // args=<argument>: handed to the window after --frames
     std::string restart;      // restart=<file under tests/drive/restart>: after the run the SAME scratch profile (the settings file the first run wrote, the engine's own saved radios) is started again with this script (docs/multi-radio-records/screen-s6.md: "quit, start again")
+    std::string hl2sim;       // hl2sim=127.x.y.z:<port> (lane HF1): a stand-in openHPSDR radio on loopback (tests/tool_hl2_sim) beside the window, found by its search
     std::map<std::string, std::string> env;
+};
+
+// THE STAND-IN RADIO OF hl2sim= (lane HF1): started before the window and ended with the run (it also ends itself after five minutes). Loopback only.
+class StandInRadio {
+public:
+    bool start(const std::string& address, const fs::path& log) {
+        const std::size_t colon = address.rfind(':');
+        if (address.rfind("127.", 0) != 0 || colon == std::string::npos) { return false; }
+        const std::string ip = address.substr(0, colon), port = address.substr(colon + 1);
+#if !defined(FOXSDR_DRIVE_HL2_SIM)
+        (void)log;
+        return false;
+#elif defined(_WIN32)
+        std::string cmd = std::string("\"") + FOXSDR_DRIVE_HL2_SIM + "\" " + ip + " " + port + " 6 9000 300 \"" + log.string() + "\"";
+        STARTUPINFOA si{};
+        si.cb = sizeof(si);
+        PROCESS_INFORMATION pi{};
+        if (!::CreateProcessA(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) { return false; }
+        ::CloseHandle(pi.hThread);
+        process_ = pi.hProcess;
+        ::Sleep(700);   // bound and listening before the window's first search
+        return ::WaitForSingleObject(process_, 0) == WAIT_TIMEOUT;
+#else
+        child_ = ::fork();
+        if (child_ == 0) {
+            ::execl(FOXSDR_DRIVE_HL2_SIM, FOXSDR_DRIVE_HL2_SIM, ip.c_str(), port.c_str(), "6", "9000", "300", log.string().c_str(), static_cast<char*>(nullptr));
+            ::_exit(127);
+        }
+        ::usleep(700000);
+        return child_ > 0 && ::waitpid(child_, nullptr, WNOHANG) == 0;
+#endif
+    }
+    ~StandInRadio() {
+#if defined(_WIN32)
+        if (process_ != nullptr) { ::TerminateProcess(process_, 0); ::WaitForSingleObject(process_, 5000); ::CloseHandle(process_); }
+#else
+        if (child_ > 0) { ::kill(child_, SIGKILL); ::waitpid(child_, nullptr, 0); }
+#endif
+    }
+
+private:
+#if defined(_WIN32)
+    HANDLE process_ = nullptr;
+#else
+    pid_t child_ = -1;
+#endif
 };
 
 // THE NAMED SOURCE OF A RUN'S MODULES (drive_modules.hpp): the folder the build made for pluginsdir=fixture, else FOXSDR_DRIVE_PLUGINS_DIR, else NONE. The modules
@@ -215,6 +264,7 @@ Header parseHeader(const std::string& script) {
             else if (key == "radios") { h.userRadios = (value == "user"); }   // the user's SoapySDR modules (docs 6.51: a hardware run)
             else if (key == "updatecheck") { h.updateCheck = (value == "on"); }   // the Updates tick on (docs 6.63: the kill switch's notice)
             else if (key == "restart") { h.restart = value; }
+            else if (key == "hl2sim") { h.hl2sim = value; h.env["FOXSDR_NET_RADIO_TARGET"] = value; }   // the search goes to the stand-in and nowhere else
             else if (key == "args") { h.args = value; }                       // one more argument for the window ("--vehicle": the start-with-Windows start, CV1c)
             else if (key == "patchdoc") { h.patchdoc = value; }
             else if (key == "rootfile") { h.rootFiles.push_back(value); }
@@ -562,6 +612,12 @@ int main(int argc, char** argv) {
     // The window under test; FOXSDR_DRIVE_EXE names another build of it for this run (docs 6.62: the clip sweep runs the probe build, whose Text elements report an overflow).
     std::string exe = FOXSDR_SLINT_EXE;
     if (const char* other = std::getenv("FOXSDR_DRIVE_EXE"); other != nullptr && *other != '\0') { exe = other; }
+    StandInRadio standIn;
+    if (!h.hl2sim.empty()) {
+        const bool up = standIn.start(h.hl2sim, dir / "hl2sim.log");
+        CHECK(up);
+        if (!up) { return testSummary("test_slint_drive_run"); }
+    }
     const Run r = run("\"" + exe + "\" --frames " + std::to_string(h.frames) + (h.args.empty() ? std::string() : " " + h.args) + " 2>&1");
     const std::string ticks = std::to_string(h.frames) + " of " + std::to_string(h.frames) + " ticks, exit 0";
     const bool finished = r.out.find(ticks) != std::string::npos;

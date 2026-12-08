@@ -65,4 +65,15 @@ std::string openId(const State& s);
 // The ids the rows carry: "n.rate" and "n.profile" (the option's index as text). The keys Open and Cancel are the window's own.
 bool applyChoice(State& s, const std::string& id, const std::string& text);
 
+// ---- the SYSTEM page, where an HPSDR radio's address is typed (lane HF1): what the search has found is shown there too, so nobody has to type anything ----
+// "192.168.1.20", with ":port" only when it is not the usual 1024.
+std::string addressOf(const RadioInfo& r);
+// The Source list's id of that radio (the engine's openArgsFor): what the radio's key on the page opens the setup screen for.
+std::string rowIdFor(const RadioInfo& r);
+std::string foundLine(const RadioInfo& r);       // "Found on your network: <family> at <address>"
+std::string foundKeyLabel(const RadioInfo& r);   // "Use the radio at <address>"
+// What follows the failure sentence under a key whose typed address nothing answered; "" when there is nothing to add. `typedHost` is that address without its port;
+// `outsideOwn` says it is a public address on none of this computer's networks. For the screen only: none of it goes to a log or a report.
+std::string noAnswerAddition(const std::string& typedHost, const std::vector<RadioInfo>& found, bool outsideOwn);
+
 }  // namespace foxsdr::slintnetradio

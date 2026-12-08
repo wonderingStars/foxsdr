@@ -2185,6 +2185,7 @@ int main(int argc, char** argv) {
         e.radioCount = [&] { int n = 0; for (int k = 0; k < kMaxRadios; ++k) { if (workspace.occupied(k)) { ++n; } } return n; };
         e.setupModules = [&] { return setupGuide->modules(); };
         e.openSetup = [&](const std::string& file) { (void)setupGuide->open(file); };
+        e.openNetworkRadio = [&](const std::string& id) { if (netRadioSetup) { (void)netRadioSetup->open(id, foxsdr::slintnetradio::Mode::Source, 0); } };   // lane HF1
         laneLp = std::make_unique<foxsdr::slintlanel::LaneLPublisher>(std::move(e));
         laneLp->wire();
     }

@@ -333,6 +333,13 @@ bool isHpsdrStandIn(const std::string& line) {
     return line.substr(0, at) == cascade::core::hpsdrwords::kTheRadio || (from < to && isHpsdrSentence(line.substr(from, to - from)));
 }
 
+bool hpsdrNoAnswerAtHost(const std::string& english, std::string& host) {
+    std::vector<std::string> gaps;
+    if (!matchGaps(english, cascade::core::hpsdrwords::kNoAnswerAt, gaps) || gaps.size() != 1) { return false; }
+    host = gaps[0];
+    return true;
+}
+
 std::string plainStoppedText(const std::string& reason) {
     std::string said;
     if (hpsdrSentence(reason, said)) { return said; }

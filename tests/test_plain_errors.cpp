@@ -225,6 +225,15 @@ void testHpsdrSentences() {
     CHECK(pe::isHpsdrStandIn(line) && pe::isHpsdrStandIn(cascade::gui::radioNotOpenedSentence("Hermes Lite 2 (at 192.168.1.20)", inUse)));
     CHECK(!pe::isHpsdrStandIn(cascade::gui::radioNotOpenedSentence("RTL-SDR", "something unforeseen")));
     CHECK(!pe::isHpsdrSentence("the radio stopped answering"));
+    {   // (lane HF1) the one sentence that carries a typed address gives it back, and no other sentence does
+        char buf[512];
+        std::snprintf(buf, sizeof(buf), words::kNoAnswerAt, "198.51.100.20");
+        std::string host;
+        CHECK(pe::hpsdrNoAnswerAtHost(buf, host) && host == "198.51.100.20");
+        CHECK(!pe::hpsdrNoAnswerAtHost(words::kNoAnswerSearch, host));
+        CHECK(!pe::hpsdrNoAnswerAtHost(inUse, host));
+        CHECK(!pe::hpsdrNoAnswerAtHost("", host));
+    }
     CHECK(pe::plainSourceLine(inUse) == inUse && pe::plainStoppedText(inUse) == inUse);   // English: unchanged
     CHECK(pe::plainSourceLine(line) == line);
     cascade::i18n::setLanguage("de");

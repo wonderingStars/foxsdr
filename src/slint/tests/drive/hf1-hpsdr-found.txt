@@ -1,0 +1,30 @@
+#! frames=1000 size=1600x6000 bank=4 sections=4:19,20 hl2sim=127.0.0.3:41993
+# hf1-hpsdr-found (lane HF1): the local-network search has found a radio (a stand-in on loopback), and the page where an address is typed says so. The radio has a line and a key there. A typed address that nothing answers is followed by "a radio was found", on the screen only: the engine's own sentence, which the log and a report carry, is the same as before. The key opens that radio's setup screen, and Open runs it with nothing typed.
+10 state running == 1
+wait 1500
+state fact.net.radios contains "127.0.0.3"
+click "HPSDR protocol 1 (including Hermes-Lite 2)"
+wait 600
+expect "Use the radio at 127.0.0.3:41993" enabled equals "true"
+shot "hf1-found.png"
+type "Address and arguments" "127.0.0.2:41994"
+wait 300
+click "Use for the selected radio"
+wait 6000
+state ll.note.sources contains "Use for the selected radio: no HPSDR radio answered at 127.0.0.2."
+state ll.note.sources contains "A radio was found on your network: Hermes Lite 2 (127.0.0.3:41993). Press its key above to use it."
+state fact.status.sourceError == "The HPSDR radio did not open: no HPSDR radio answered at 127.0.0.2. A Hermes-Lite 2 that another program is using (Thetis or SparkSDR, for example) does not answer: close that program. Otherwise check the address and that the radio is switched on. Then try again. The receiver is running on the signal generator."
+shot "hf1-wrong-address.png"
+click "Add this as another radio"
+wait 6000
+state ll.note.sources contains "Add this as another radio: no HPSDR radio answered at 127.0.0.2."
+state ll.note.sources contains "A radio was found on your network: Hermes Lite 2 (127.0.0.3:41993). Press its key above to use it."
+click "Use the radio at 127.0.0.3:41993"
+wait 800
+state netsetup.open == 1
+state netsetup.address contains "127.0.0.3:41993"
+click "Open"
+wait 4000
+state fact.radio.1.source == hpsdr1
+state fact.radio.1.state == running
+shot "hf1-open.png"
