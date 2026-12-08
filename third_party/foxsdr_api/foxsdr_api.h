@@ -527,6 +527,7 @@ typedef struct FoxReceiverState {
 #define FOXAPI_AUDIO_EVER_OPENED    0x00000002u /* an open of the output device has succeeded since the engine started */
 #define FOXAPI_AUDIO_STREAM_ALIVE   0x00000004u /* the watchdog's view: the stream's callback is still being served (clear while OPENING) */
 #define FOXAPI_AUDIO_PLUGIN_PLAYING 0x00000008u /* a plugin holding CASCADE_CAP_AUDIO_OUT replaces the demodulated audio (audioPlayingPlugin names it) */
+#define FOXAPI_AUDIO_PROGRAMME      0x00000010u /* sound made by a plugin or by the patch page is playing in the demodulated audio's place: a plugin named in audioMutedBy is then NOT muting the output (docs/api-0.3-additions.md 9.59) */
 
 /* FoxReceiverState::sourceFlags (0.3, 8.10) */
 #define FOXAPI_SRC_SCAN_PENDING   0x00000001u /* a SoapySDR device scan is running on its worker */

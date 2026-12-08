@@ -3018,6 +3018,8 @@
   "Playback": "재생",
   "Playback speed": "재생 속도",
   "Playing": "재생 중",
+  "Playing sound from %s": "%s의 소리 재생 중",
+  "Playing sound from the patch": "패치의 소리 재생 중",
   "Playing the strongest FM station found. Tune anywhere.": "찾은 FM 방송 중 가장 강한 방송을 재생하고 있습니다. 어디로든 튜닝해 보세요.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "라디오 대역에 들어가는 체크한 AM 또는 NFM 주파수를 모두 한꺼번에 섞어서\n재생합니다. 다 들어가지 않으면 블록 사이를 스캔하다가 누군가\n말하는 곳에서 멈춥니다. 수신기의 라디오를 사용하므로\n수신기 보기로 전환됩니다.",
   "Plays sound through FoxSDR": "FoxSDR로 소리 재생",

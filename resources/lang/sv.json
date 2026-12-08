@@ -3018,6 +3018,8 @@
   "Playback": "Uppspelning",
   "Playback speed": "Uppspelningshastighet",
   "Playing": "Spelar upp",
+  "Playing sound from %s": "Spelar ljud från %s",
+  "Playing sound from the patch": "Spelar ljud från patchen",
   "Playing the strongest FM station found. Tune anywhere.": "Spelar den starkaste FM-stationen som hittades. Ställ in vad du vill.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "Spelar upp alla markerade AM- eller NFM-frekvenser som radions band rymmer samtidigt,\nmixade; när de inte ryms alla avsöker den mellan block av dem\noch stannar där någon pratar. Använder mottagarens\nradio, så den växlar till vyn MOTTAGARE.",
   "Plays sound through FoxSDR": "Spelar upp ljud via FoxSDR",

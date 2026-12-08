@@ -3018,6 +3018,8 @@
   "Playback": "Prehrávanie",
   "Playback speed": "Rýchlosť prehrávania",
   "Playing": "Prehráva sa",
+  "Playing sound from %s": "Prehráva sa zvuk z %s",
+  "Playing sound from the patch": "Prehráva sa zvuk z patchu",
   "Playing the strongest FM station found. Tune anywhere.": "Prehráva sa najsilnejšia nájdená stanica FM. Laďte, kam chcete.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "Prehráva naraz zmiešané všetky označené frekvencie AM alebo NFM, ktoré sa\nzmestia do pásma rádia; ak sa nezmestia všetky, skenuje medzi ich blokmi\na zastaví sa tam, kde niekto hovorí. Používa rádio prijímača,\npreto prepne na pohľad PRIJÍMAČ.",
   "Plays sound through FoxSDR": "Prehráva zvuk cez FoxSDR",

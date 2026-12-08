@@ -869,6 +869,9 @@ public:
     // Whether carrier suppression currently silences the finished output.
     // Decoded plugin or patch audio can still replace the quiet carrier.
     bool pluginAudioMuted() const;
+    // Sound made by a plugin or by the patch is playing in the demodulated audio's place (as of the last block): published as
+    // FOXAPI_AUDIO_PROGRAMME, so a screen reads the same rule pluginAudioMuted applies.
+    bool programmeAudio() const;
 
     // The audio sink, exposed for GUI wiring: volume, device enumeration, and
     // re-open on device change. The device the constructor opens (when

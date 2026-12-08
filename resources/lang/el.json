@@ -3018,6 +3018,8 @@
   "Playback": "Αναπαραγωγή",
   "Playback speed": "Ταχύτητα αναπαραγωγής",
   "Playing": "Αναπαραγωγή",
+  "Playing sound from %s": "Αναπαραγωγή ήχου από το %s",
+  "Playing sound from the patch": "Αναπαραγωγή ήχου από το patch",
   "Playing the strongest FM station found. Tune anywhere.": "Αναπαράγεται ο ισχυρότερος σταθμός FM που βρέθηκε. Συντονιστείτε όπου θέλετε.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "Παίζει ταυτόχρονα, αναμεμειγμένες, όλες τις επιλεγμένες συχνότητες AM ή NFM που χωρά\nη ζώνη του ραδιοφώνου· όταν δεν χωρούν όλες, σαρώνει ανάμεσα σε μπλοκ τους\nκαι σταματά όπου μιλά κάποιος. Χρησιμοποιεί το ραδιόφωνο του δέκτη,\nοπότε μεταβαίνει στην προβολή ΔΕΚΤΗΣ.",
   "Plays sound through FoxSDR": "Αναπαράγει ήχο μέσω του FoxSDR",

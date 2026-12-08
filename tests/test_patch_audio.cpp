@@ -126,6 +126,11 @@ int main() {
     CHECK(plan.runnable);
     CHECK(listeningChannel(g) == chan);
 
+    // A decoder's preset is suppressing the receiver's sound: with nothing else playing, that is a mute.
+    CHECK(!p.programmeAudio());
+    p.setDemodAudioMuted(true);
+    CHECK(p.pluginAudioMuted());
+
     p.patchRunner().publish(
         buildStripSet(plan, g, cfg.sampleRateHz, listeningChannel(g), kSinkRateHz));
 
@@ -148,6 +153,12 @@ int main() {
     // And the patch was not merely starving into silence: it had audio ready.
     std::printf("patch starved frames: %llu\n",
                 static_cast<unsigned long long>(p.patchRunner().starvedFrames()));
+
+    // The patch's sound is let through the suppression, and the pipeline says a programme is playing.
+    CHECK(p.programmeAudio());
+    CHECK(!p.pluginAudioMuted());
+    CHECK(!p.audioMuted());
+    p.setDemodAudioMuted(false);
 
     // (c) STOPPING THE PATCH HANDS THE SPEAKERS BACK. Closing the page calls
     // exactly this, and the receiver must come back rather than go silent.

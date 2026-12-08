@@ -3018,6 +3018,8 @@
   "Playback": "Lejátszás",
   "Playback speed": "Lejátszási sebesség",
   "Playing": "Lejátszás",
+  "Playing sound from %s": "Hang lejátszása innen: %s",
+  "Playing sound from the patch": "A patch hangjának lejátszása",
   "Playing the strongest FM station found. Tune anywhere.": "A talált legerősebb FM-állomás szól. Hangoljon bárhová.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "Egyszerre lejátssza az összes bejelölt AM vagy NFM frekvenciát, amelyet a rádió\nsávja befog, keverve; ha nem férnek el mind, blokkok között szkennel,\nés ott áll meg, ahol valaki beszél. A vevő rádióját használja, ezért\nát kapcsol a VEVŐ nézetre.",
   "Plays sound through FoxSDR": "Hangot ad ki a FoxSDR-en keresztül",

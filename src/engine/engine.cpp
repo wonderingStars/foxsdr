@@ -6207,6 +6207,8 @@ void Engine::fillPublishedState(cascade::core::PublishedState& ps, const std::st
         if (sink.everOpened()) { r.audioFlags |= FOXAPI_AUDIO_EVER_OPENED; }
         if (!opening && sink.streamAlive()) { r.audioFlags |= FOXAPI_AUDIO_STREAM_ALIVE; }
         if (pluginPlaying) { r.audioFlags |= FOXAPI_AUDIO_PLUGIN_PLAYING; }
+        // The pipeline's own answer, not the runner's: it counts the patch page's audio too, and it is what lifts a plugin's mute.
+        if (rx().pipeline_.programmeAudio()) { r.audioFlags |= FOXAPI_AUDIO_PROGRAMME; }
         r.decodersMatched = matchedModules;
         r.decoderLinesTotal = decoderLinesTotal_;
         cascade::gui::joinMuteNamesInto(r.audioMutedBy, sizeof(r.audioMutedBy), mutedBy_);

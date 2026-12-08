@@ -3018,6 +3018,8 @@
   "Playback": "回放",
   "Playback speed": "回放速度",
   "Playing": "正在播放",
+  "Playing sound from %s": "正在播放来自 %s 的声音",
+  "Playing sound from the patch": "正在播放配线的声音",
   "Playing the strongest FM station found. Tune anywhere.": "正在播放找到的信号最强的 FM 电台。可随意调谐到任何频率。",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "同时播放电台频段所能容纳的所有已勾选 AM 或 NFM 频率（混音）；\n放不下时，则在各块之间扫描，\n并在有人说话处停下。使用接收机的电台，\n因此会切换到接收机视图。",
   "Plays sound through FoxSDR": "通过 FoxSDR 播放声音",

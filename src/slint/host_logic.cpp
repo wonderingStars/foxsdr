@@ -1,6 +1,7 @@
 // The Slint host's pure logic - see host_logic.hpp.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "host_logic.hpp"
+#include "gui/tuning_reads.hpp"
 
 #include "core/i18n.hpp"
 #include "core/display_number.hpp"
@@ -536,7 +537,7 @@ std::vector<StatusCardModel> statusCards(const FoxReceiverState& s, const HostEx
         StatusCardModel c;
         c.key = cascade::i18n::tr("SINK");
         const bool open = (s.flags & FOXAPI_RX_SINK_OPEN) != 0;
-        const bool muted = (s.flags & FOXAPI_RX_MUTED) != 0 || s.audioMutedBy[0] != '\0';
+        const bool muted = cascade::gui::masterMuteLamp(s);
         const bool opening = (s.audioFlags & FOXAPI_AUDIO_OPENING) != 0;
         const bool everOpened = (s.audioFlags & FOXAPI_AUDIO_EVER_OPENED) != 0;
         if (opening) { c.value = cascade::i18n::tr("OPENING"); c.detail = cascade::i18n::tr("waiting for the output device"); c.lines = {c.detail}; }
@@ -546,7 +547,7 @@ std::vector<StatusCardModel> statusCards(const FoxReceiverState& s, const HostEx
             const std::string playing = s.audioPlayingPlugin[0] != '\0' ? cascade::core::formatText(cascade::i18n::tr("playing: %s"), s.audioPlayingPlugin) : cascade::core::formatText(cascade::i18n::tr("playing %s"), modeName(s.demodMode));
             c.detail = joinDot({s.sinkName, playing});
             c.lines = {s.sinkName};
-            if (s.audioMutedBy[0] != '\0') { c.lines.push_back(cascade::core::formatText(cascade::i18n::tr("by %s"), s.audioMutedBy)); }
+            if (cascade::gui::pluginMuteDown(s)) { c.lines.push_back(cascade::core::formatText(cascade::i18n::tr("by %s"), s.audioMutedBy)); }
             if (s.audioPlayingPlugin[0] != '\0') { c.lines.push_back(cascade::core::formatText(cascade::i18n::tr("for %s"), s.audioPlayingPlugin)); }
             c.lines.push_back(playing);
         } else if (!running) { c.value = cascade::i18n::tr("STOPPED"); c.detail = s.sinkName; c.lines = {s.sinkName}; }

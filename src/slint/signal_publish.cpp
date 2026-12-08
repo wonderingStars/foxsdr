@@ -870,6 +870,7 @@ void SignalPublisher::updateClocks() {
     o.lead_notice = ss(m.lead_notice);
     o.muted_by = ss(m.muted_by);
     o.muted_note = ss(m.muted_note);
+    o.playing_note = ss(m.playing_note);
     return o;
 }
 
@@ -1178,7 +1179,7 @@ void SignalPublisher::publish(const FoxReceiverState& state) {
         ui_.set_filters_model(mapFilters(m.filters));
     }
     if (sigs_.changed("sinks", cat(m.sinks.device_text, m.sinks.devices, m.sinks.device_index, m.sinks.none_line, m.sinks.health_note, m.sinks.buffer_text, m.sinks.buffers,
-                                   m.sinks.buffer_index, m.sinks.lead_notice, m.sinks.muted_by, m.sinks.muted_note))) {
+                                   m.sinks.buffer_index, m.sinks.lead_notice, m.sinks.muted_by, m.sinks.muted_note, m.sinks.playing_note))) {
         ui_.set_sinks_model(mapSinks(m.sinks));
     }
     if (sigs_.changed("transmit", cat(m.transmit.chip, m.transmit.tone, m.transmit.available, m.transmit.armed, m.transmit.keyed, m.transmit.fault))) {

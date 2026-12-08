@@ -3018,6 +3018,8 @@
   "Playback": "Reprodukcija",
   "Playback speed": "Brzina reprodukcije",
   "Playing": "Reprodukcija",
+  "Playing sound from %s": "Reproducira se zvuk iz %s",
+  "Playing sound from the patch": "Reproducira se zvuk iz patcha",
   "Playing the strongest FM station found. Tune anywhere.": "Reproducira se najjača pronađena FM postaja. Ugodite bilo gdje.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "Istodobno reproducira, pomiješane, sve označene AM ili NFM frekvencije koje stanu\nu pojas radija; kad ne stanu sve, skenira između njihovih blokova\ni staje gdje netko govori. Koristi radio prijamnika,\npa prelazi na prikaz PRIJAMNIK.",
   "Plays sound through FoxSDR": "Reproducira zvuk kroz FoxSDR",

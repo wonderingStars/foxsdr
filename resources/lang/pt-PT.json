@@ -3018,6 +3018,8 @@
   "Playback": "Reprodução",
   "Playback speed": "Velocidade de reprodução",
   "Playing": "A reproduzir",
+  "Playing sound from %s": "A reproduzir som de %s",
+  "Playing sound from the patch": "A reproduzir som do patch",
   "Playing the strongest FM station found. Tune anywhere.": "A reproduzir a estação FM mais forte encontrada. Sintonize onde quiser.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "Reproduz em simultâneo, misturadas, todas as frequências AM ou NFM marcadas que a\nbanda do rádio comporta; quando não cabem todas, varre entre blocos\ndelas e pára onde alguém estiver a falar. Usa o rádio do recetor,\npor isso muda para a vista RECETOR.",
   "Plays sound through FoxSDR": "Reproduz o som através do FoxSDR",

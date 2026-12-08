@@ -3018,6 +3018,8 @@
   "Playback": "Воспроизведение",
   "Playback speed": "Скорость воспроизведения",
   "Playing": "Воспроизведение",
+  "Playing sound from %s": "Воспроизводится звук из %s",
+  "Playing sound from the patch": "Воспроизводится звук из патча",
   "Playing the strongest FM station found. Tune anywhere.": "Играет самая сильная из найденных FM-станций. Настраивайтесь на любую частоту.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "Воспроизводит одновременно, смешивая, все отмеченные частоты AM или NFM, которые\nвмещает диапазон радио; если все не помещаются, сканирует между блоками\nи останавливается там, где кто-то говорит. Использует радио приёмника,\nпоэтому переключается на вид ПРИЁМНИК.",
   "Plays sound through FoxSDR": "Воспроизводит звук через FoxSDR",

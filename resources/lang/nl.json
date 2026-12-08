@@ -3018,6 +3018,8 @@
   "Playback": "Afspelen",
   "Playback speed": "Afspeelsnelheid",
   "Playing": "Afspelen",
+  "Playing sound from %s": "Geluid van %s wordt afgespeeld",
+  "Playing sound from the patch": "Geluid van de patch wordt afgespeeld",
   "Playing the strongest FM station found. Tune anywhere.": "Het sterkste gevonden FM-station wordt afgespeeld. Stem af waar u wilt.",
   "Plays every ticked AM or NFM frequency the radio's band can hold at\nonce, mixed; when they do not all fit, scans between blocks of\nthem and stops wherever someone is talking. Uses the receiver's\nradio, so it switches to the RECEIVER view.": "Speelt alle aangevinkte AM- of NFM-frequenties die de band van de radio kan\nbevatten tegelijk af, gemixt; passen ze niet allemaal, dan scant hij tussen\nblokken ervan en stopt waar iemand praat. Gebruikt de radio van de\nontvanger, dus schakelt over naar de ONTVANGER-weergave.",
   "Plays sound through FoxSDR": "Speelt geluid af via FoxSDR",
