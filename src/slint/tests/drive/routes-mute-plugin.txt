@@ -1,0 +1,20 @@
+#! frames=420 bank=1 plugins=land-iq@1.0.0 pluginsdir=land config=tour-profile-no-update-check.json size=1400x1500
+# routes-mute-plugin (lane FS2): a plugin is the cause of the mute. The lamp's key says so and does not undo it: a press only puts the user's own mute on or takes it off, and the plugin's stays.
+120 state kit.plugins == 1
+state muted == 0
++1 click "Turn on and off plugins"
++5 click "Land IQ 100.5 MHz"
++60 state audioMutedBy == "Land IQ"
+state mutekey.own == 0
+state mutekey.tip contains "Muted by Land IQ; this key does not undo that."
+state mutekey.tip contains "Press for your own mute as well (M)"
++1 click "Mute the sound"
++6 state muted == 1
+state audioMutedBy == "Land IQ"
+state mutekey.own == 1
+state mutekey.tip contains "Muted by Land IQ; this key does not undo that."
+state mutekey.tip contains "Press to take your own mute off (M)"
++1 shot "routes-mute-plugin.png"
++1 click "Mute the sound"
++6 state muted == 0
+state audioMutedBy == "Land IQ"
