@@ -14,10 +14,10 @@ using namespace foxsdr::slintscreen;
 
 namespace {
 
-// Each of the eight, by itself and all together, through the text and back: a choice left out of the writer or the reader fails here by name.
+// Each of the nine, by itself and all together, through the text and back: a choice left out of the writer or the reader fails here by name.
 void testEveryChoiceSurvivesTheText() {
     const ScreenChoices fresh;
-    CHECK(fresh.traceMode == 1 && fresh.palette == 0 && fresh.speed == 0 && fresh.stamps == 0 && fresh.shape == 0 && fresh.peaks == 0 && fresh.tuneStepHz == 10000.0 && fresh.zoom.empty());
+    CHECK(fresh.traceMode == 1 && fresh.palette == 0 && fresh.speed == 0 && fresh.stamps == 0 && fresh.shape == 0 && fresh.peaks == 0 && fresh.tuneStepHz == 10000.0 && fresh.zoom.empty() && fresh.netKind.empty());
     const auto back = [&](const ScreenChoices& c) { return parseScreenChoices(screenChoicesText(c), ScreenChoices{}); };
     for (int v = 0; v < kTraceModeCount; ++v) { ScreenChoices c; c.traceMode = v; CHECK(back(c).traceMode == v); }
     for (int v = 0; v < foxsdr::slintextras::kPaletteCount; ++v) { ScreenChoices c; c.palette = v; CHECK(back(c).palette == v); }
@@ -29,8 +29,11 @@ void testEveryChoiceSurvivesTheText() {
     for (const std::string& v : {std::string(), zoomKeyAroundTuned(200e3), zoomKeyOfBand("40 m Amateur"), zoomKeyOfBand("Marine; ship=1, coast")}) {
         ScreenChoices c; c.zoom = v; CHECK(back(c).zoom == v);
     }
+    // (lane UB1) the type under "Network radios", also beside a band name that holds the separators (the zoom takes the rest of the text)
+    for (const std::string& v : {std::string(), std::string("hpsdr2"), std::string("g33ddc")}) { ScreenChoices c; c.netKind = v; CHECK(back(c).netKind == v); }
+    { ScreenChoices c; c.netKind = "sdriq"; c.zoom = zoomKeyOfBand("Marine; netkind=fobos"); CHECK(back(c).netKind == "sdriq" && back(c).zoom == c.zoom); }
     ScreenChoices all;
-    all.traceMode = 2; all.palette = 11; all.speed = 3; all.stamps = 1; all.shape = 2; all.peaks = 2; all.tuneStepHz = 25000.0; all.zoom = zoomKeyAroundTuned(200e3);
+    all.traceMode = 2; all.palette = 11; all.speed = 3; all.stamps = 1; all.shape = 2; all.peaks = 2; all.tuneStepHz = 25000.0; all.zoom = zoomKeyAroundTuned(200e3); all.netKind = "hpsdr1";
     CHECK(back(all) == all);
     std::printf("  saved text: %s\n", screenChoicesText(all).c_str());
 }
@@ -42,6 +45,7 @@ void testADamagedTextKeepsTheDefaults() {
     CHECK(parseScreenChoices("trace=9;map=99;speed=-1;stamps=3;shape=7;peaks=4;step=0", d) == d);
     CHECK(parseScreenChoices("trace=two;map=1.5;step=nan", d) == d);
     CHECK(parseScreenChoices("step=1e12", d) == d);
+    CHECK(parseScreenChoices("netkind=;netkind=Two Words;netkind=abcdefghijklmnopqrstuvwxyz", d) == d);
     // one bad value does not cost its neighbours, and a key from a newer build is stepped over
     const ScreenChoices m = parseScreenChoices("trace=3;newer=9;map=99;shape=1", d);
     CHECK(m.traceMode == 3 && m.shape == 1 && m.palette == 0);

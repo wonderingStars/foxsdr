@@ -1,0 +1,9 @@
+#! frames=500 size=1600x6000 bank=4 sections=4:19,20 restart=ub1-netkind-2.txt
+# ub1-netkind (lane UB1): the radio type chosen under "Network radios" on the SYSTEM page. This first start finds the list on its first row and picks another; restart/ub1-netkind-2.txt is the second start on the same profile and must find the picked one, not the first row again.
+10 state running == 1
+wait 600
+expect "RFspace NetSDR / SDR-IP / Afedri" checked equals "true"
+click "HPSDR protocol 2"
+wait 600
+expect "HPSDR protocol 2" checked equals "true"
+expect "RFspace NetSDR / SDR-IP / Afedri" checked equals "false"

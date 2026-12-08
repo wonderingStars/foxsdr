@@ -1,0 +1,6 @@
+#! frames=300 size=1600x6000 bank=4 sections=4:19,20
+# ub1-netkind, the second start on the same scratch profile: the radio type picked before the restart is still the picked one.
+10 state running == 1
+wait 600
+expect "HPSDR protocol 2" checked equals "true"
+expect "RFspace NetSDR / SDR-IP / Afedri" checked equals "false"

@@ -17,6 +17,16 @@ constexpr std::size_t kTextLimit = 512;     // the loader's cap on the setting (
 constexpr std::size_t kZoomLimit = 200;     // a band plan's names are a few dozen bytes
 constexpr double kStepMinHz = 1.0, kStepMaxHz = 1.0e7;
 constexpr const char* kZoomField = "zoom=";
+constexpr std::size_t kNetKindLimit = 16;   // the radio types' ids are short lower-case words
+
+// A radio type's id: lower-case letters and digits, so nothing in it can end its field or look like another.
+bool kindId(const std::string& s) {
+    if (s.empty() || s.size() > kNetKindLimit) { return false; }
+    for (const char ch : s) {
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'))) { return false; }
+    }
+    return true;
+}
 
 bool number(const std::string& s, double& out) {
     if (s.empty()) { return false; }
@@ -39,6 +49,7 @@ std::string screenChoicesText(const ScreenChoices& c) {
     char head[160];
     std::snprintf(head, sizeof(head), "trace=%d;map=%d;speed=%d;stamps=%d;shape=%d;peaks=%d;step=%.10g", c.traceMode, c.palette, c.speed, c.stamps, c.shape, c.peaks, c.tuneStepHz);
     std::string out = head;
+    if (kindId(c.netKind)) { out += ";netkind="; out += c.netKind; }   // before the zoom, which takes the rest of the text
     if (!c.zoom.empty() && c.zoom.size() <= kZoomLimit && out.size() + 1 + 5 + c.zoom.size() <= kTextLimit) { out += ';'; out += kZoomField; out += c.zoom; }
     return out;
 }
@@ -65,6 +76,7 @@ ScreenChoices parseScreenChoices(const std::string& text, const ScreenChoices& d
         else if (key == "stamps") { pick(value, kStampModeCount, c.stamps); }
         else if (key == "shape") { pick(value, kTraceShapeCount, c.shape); }
         else if (key == "peaks") { pick(value, kPeakChoiceCount, c.peaks); }
+        else if (key == "netkind") { if (kindId(value)) { c.netKind = value; } }
         else if (key == "step") { double v = 0.0; if (number(value, v) && v >= kStepMinHz && v <= kStepMaxHz) { c.tuneStepHz = v; } }
     }
     return c;

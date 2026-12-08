@@ -862,7 +862,17 @@ struct LaneLPublisher::Impl {
         std::vector<std::string> names;
         for (const int i : shown) { names.push_back(tr(sourceKindNames()[static_cast<std::size_t>(i)].c_str())); }
         const auto realKind = [shown](int picked) { return shown.empty() ? 0 : shown[static_cast<std::size_t>(std::clamp(picked, 0, static_cast<int>(shown.size()) - 1))]; };
-        choiceD(v, "n.kind", tr("Source"), names, 0);
+        // (lane UB1) The type picked before the program was closed comes back; a type whose row is not in the list now (Fobos, until its library has been checked) waits for it.
+        if (draft.find("n.kind") == draft.end() && env.sourceKind) {
+            const std::string saved = env.sourceKind();
+            for (std::size_t at = 0; at < shown.size(); ++at) {
+                if (allKinds[static_cast<std::size_t>(shown[at])] == saved) { draft["n.kind"] = std::to_string(at); break; }
+            }
+        }
+        choice(v, "n.kind", tr("Source"), names, pv("n.kind", 0), [this, realKind](int i) {
+            draft["n.kind"] = std::to_string(i);
+            if (env.keepSourceKind) { env.keepSourceKind(sourceKinds()[static_cast<std::size_t>(realKind(i))]); }
+        });
         // (lane HF1) WHAT THE LOCAL-NETWORK SEARCH FOUND IS SHOWN WHERE AN ADDRESS IS TYPED: a line and a key for each radio, so nobody has to type its address. Nothing
         // found: nothing here. The addresses are for the screen; nothing here writes them anywhere.
         if (const int kind = realKind(pv("n.kind", 0)); kind == 1 || kind == 2) {
