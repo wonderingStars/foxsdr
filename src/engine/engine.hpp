@@ -1072,6 +1072,9 @@ private:
     // installs) — both silently absent when their directory does not exist.
     void loadBandPlan();
     void rescanPlugins();
+    // DURING AN ADD ALL / UPDATE ALL RUN each new module is loaded in the pass its install is taken up, one a pass, and listed by the run's
+    // one rescan (PluginHost::stage), so that rescan is not one call the length of every load together.
+    void loadArrivedPlugin(const std::string& path);
     // THE RESCAN A CATALOGUE FETCH MAKES ONLY WHEN THE FOLDER IS NOT WHAT THE LAST SCAN LEFT (0.99.63): the full rescan - every decoder
     // destroyed, every module unmapped and mapped again - for a fetch that changed no floor and no file would be a freeze for nothing.
     // pluginScanSig_ is the folder as the last scan saw it, trusted (pluginScanSigValid_) only when that scan ran to its end with nothing

@@ -139,6 +139,14 @@ inline constexpr std::size_t kPluginPacedWakesPerPass = 2;
 // makes the wake immediate.
 bool pluginWakeCanWait(const PluginUse& u);
 
+// THE OTHER TWO SIGNALS THAT ASK FOR MANY AT ONCE: a MANUAL TUNE, which offers every sound
+// decoder a chance to play (a report showed five woken in one millisecond on a two-processor
+// computer), and a BROWSER CONNECTING, which wants every picture and target plugin. This is
+// pluginWakeCanWait with those two counted as it counts the scope and the map. `tuneOffer`: the
+// playingAudio in `u` is a tune's offer and not the plugin holding the speakers, which is
+// still woken at once.
+bool pluginHerdWakeCanWait(const PluginUse& u, bool tuneOffer);
+
 // stepPluginLife with the pass's allowance. `wakesLeft` starts a pass at
 // kPluginPacedWakesPerPass and is shared by all that pass's plugins, asked in load order. An AUTO
 // plugin that is asleep and whose wake can wait takes one; with none left it is left exactly as

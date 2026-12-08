@@ -412,6 +412,11 @@ struct KnownWait {
 };
 
 const KnownWait kKnownWaits[] = {
+    {"src/core/stall_context.hpp", "kCourtesy", 0,
+     "how long TaggedMutex::lock() yields before it takes a lock that another thread is ALREADY asleep waiting for, so that a thread which unlocks and locks again "
+     "does not keep the sleeper out. It ends as soon as the sleeper has the lock, is at most 2 ms for each such acquisition, and is not spent at all without a "
+     "sleeper. The teardown can meet it (the log file's lock, the plugin runner's), but it waits on one of this program's own threads and never on a radio or a "
+     "driver, so no device that has stopped answering can add it up: 0"},
     {"src/core/plugin_runner.hpp", "kPublishWait", 0,
      "how long one of the engine's publish reads (PluginRunner::publishFeedSnapshot, publishAudioPathSnapshot, publishPlayingPlugin, publishTxBits; lane E28) waits "
      "for the runner's lock before it answers with what it read the last time. Spent by the CONTROL thread's publish steps, a few reads of 2 ms at most in a pass (the "
