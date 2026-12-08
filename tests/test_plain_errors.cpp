@@ -257,6 +257,14 @@ void testKnownRadioProblems() {
     const std::vector<Case> cases = {
         {"Mirics MSi2500", "no Mirics MSi2500 device found (is it plugged in, and bound to WinUSB?)",
          {"Plug it in", "zadig.akeo.ie", "Options -> List All Devices", "WinUSB", "Replace Driver", "SDRplay"}},
+        {"RX888", "no RX888 found (is it plugged in, and bound to WinUSB?)",
+         {"USB 3", "zadig.akeo.ie", "Options -> List All Devices", "Replace Driver", "04B4:00F3", "04B4:00F1"}},
+        {"RX888", "the RX888 took the firmware but did not come back as a radio within five seconds; it re-enumerates under a second USB identity (04B4:00F1) which also has to be bound to WinUSB with Zadig",
+         {"run Zadig again", "zadig.akeo.ie", "WinUSB"}},
+        {"RX888", "the RX888 is still in its bootloader after the firmware was sent; unplug it, plug it back in and try again",
+         {"did not take its firmware", "Unplug it, plug it back in"}},
+        {"RX888", "the FX3 bootloader refused the firmware at address 0x40000000 (a control transfer failed (Windows error 31)); an RX888 has two USB identities and Zadig has to have bound WinUSB to the bootloader (04B4:00F3) as well as to the radio (04B4:00F1)",
+         {"Unplug it, plug it back in", "Zadig", "WinUSB"}},
         {"SDRplay RSP1", "SDRplay SelectDevice failed: sdrplay_api_Fail (1)",
          {"would not give FoxSDR this RSP", "Another program, or another radio in FoxSDR", "Mirics", "restart the SDRplay API"}},
     };

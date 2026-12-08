@@ -330,6 +330,18 @@ bool knownRadioProblem(const std::string& text, bool cut, Known& out) {
         out.advice = tr("FoxSDR found no Mirics radio it can open. Plug it in, then give it the WinUSB driver: run Zadig (from zadig.akeo.ie), tick Options -> List All Devices, select the radio, choose WinUSB and click Replace Driver. If the SDRplay API is installed and lists this stick as an RSP1, pick that radio instead and leave its driver alone.");
         return true;
     }
+    if (has("no RX888 found (is it plugged in, and bound to WinUSB?)")) {
+        out.advice = tr("FoxSDR found no RX888 it can open. Plug it into a USB 3 port, then give it the WinUSB driver: run Zadig (from zadig.akeo.ie), tick Options -> List All Devices, select the RX888, choose WinUSB and click Replace Driver. It appears twice, first as (04B4:00F3) and then, once FoxSDR has loaded its firmware, as (04B4:00F1), so do this for both.");
+        return true;
+    }
+    if (has("the RX888 took the firmware but did not come back as a radio")) {
+        out.advice = tr("The RX888 took its firmware but did not come back. Windows may not have given its second USB identity (04B4:00F1) the WinUSB driver: run Zadig again (from zadig.akeo.ie), tick Options -> List All Devices, select it, choose WinUSB and click Replace Driver, then pick the RX888 again.");
+        return true;
+    }
+    if (has("the RX888 is still in its bootloader after the firmware was sent") || has("the FX3 bootloader refused the firmware")) {
+        out.advice = tr("The RX888 did not take its firmware. Unplug it, plug it back in, then pick it again. If it still fails, use Zadig to check that both of its USB identities (04B4:00F3 and 04B4:00F1) have the WinUSB driver.");
+        return true;
+    }
     return false;
 }
 
