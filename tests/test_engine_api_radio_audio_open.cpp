@@ -23,6 +23,7 @@
 //   K  the saved radios of a start-up are added the same way
 //   L  on a machine where radio 1 never had an output, an added radio's refusal says nothing new
 //   M  removing a radio does not wait for its stream's close
+//   N  a patch speaker (made on the pass too) waits for neither its open nor its close, and says "Playing on" only once it is
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <algorithm>
@@ -48,6 +49,7 @@
 #include "check.hpp"
 #include "core/app_commands.hpp"
 #include "core/config.hpp"
+#include "core/patch_audio.hpp"
 #include "engine/engine.hpp"
 #include "engine/fox_engine_api.hpp"
 #include "engine/receiver.hpp"
@@ -678,6 +680,60 @@ void testRemoveDoesNotWaitForTheClose() {
     CHECK(check::waitFor([] { return streamClosed(0); }, kSlowMs));
 }
 
+// ---- N -------------------------------------------------------------------------------------------------------------------------------------------
+void testPatchSpeaker() {
+    std::printf("N: a patch speaker, its output slow\n");
+    namespace pc = cascade::core::patch;
+    Rig r;   // (for the gate and the stand-in; the speaker is the patch page's own sink)
+    const auto playing = [](const std::shared_ptr<pc::AudioDest>& d) { return d->describe().rfind("Playing on ", 0) == 0; };
+    hold(true, true);
+    std::string err;
+    auto t = std::chrono::steady_clock::now();
+    std::shared_ptr<pc::AudioDest> d = pc::makeDeviceDest(std::string(), err);
+    double ms = msSince(t);
+    std::printf("  made in %.0f ms with the open held %d ms\n", ms, kSlowMs);
+    CHECK(ms < kPassBoundMs);
+    CHECK(d != nullptr);
+    if (d == nullptr) { return; }
+    CHECK(err.empty());
+    CHECK(!playing(d));            // not said to be playing before it is
+    CHECK(d->error().empty());     // ...nor to have failed
+    const float silence[480] = {};
+    d->write(silence, 480);
+    hold(false, true);
+    CHECK(check::waitFor([&] { return playing(d); }, kSlowMs));
+    CHECK(d->error().empty());
+    t = std::chrono::steady_clock::now();
+    d.reset();
+    ms = msSince(t);
+    std::printf("  retired in %.0f ms with the close held %d ms\n", ms, kSlowMs);
+    CHECK(ms < kPassBoundMs);
+    letGo();
+    CHECK(check::waitFor([] { return streamsMade() == 1 && streamsOpenNow() == 0; }, kSlowMs));
+
+    // Retired while its open is still out.
+    hold(true);
+    d = pc::makeDeviceDest(std::string(), err);
+    CHECK(d != nullptr);
+    CHECK(check::waitFor([] { return opensInside() == 1; }, 4000));
+    t = std::chrono::steady_clock::now();
+    d.reset();
+    CHECK(msSince(t) < kPassBoundMs);
+    letGo();
+    CHECK(check::waitFor([] { return streamsMade() == 2 && streamsOpenNow() == 0 && opensInside() == 0; }, kSlowMs));
+
+    // Refused: said once it has refused, in the words the face has always had.
+    {
+        std::lock_guard<std::mutex> st(g_standin);
+        standin::refuseOpens = 1;
+    }
+    d = pc::makeDeviceDest(std::string(), err);
+    CHECK(d != nullptr);
+    if (d == nullptr) { return; }
+    CHECK(check::waitFor([&] { return d->error().find("would not open") != std::string::npos; }, kSlowMs));
+    CHECK(!playing(d));
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -696,7 +752,8 @@ int main(int argc, char** argv) {
                  {'D', &testRemovedWhileOpening},    {'O', &testALaterRadioIsNotSilencedByAStuckOpen}, {'E', &testSecondAddWhileOpening}, {'F', &testDeviceChangeWhileOpening},
                  {'G', &testQuitWhileOpening},       {'H', &testTheFirstRadiosChoiceIsFollowed},
                  {'I', &testTheChosenOutputRefusesTheNewRadio},                          {'J', &testTheWatchdogRecoversAnAddedRadio},
-                 {'K', &testSavedRadiosAtStartUp},   {'L', &testNoOutputAtAll},         {'M', &testRemoveDoesNotWaitForTheClose}};
+                 {'K', &testSavedRadiosAtStartUp},   {'L', &testNoOutputAtAll},         {'M', &testRemoveDoesNotWaitForTheClose},
+                 {'N', &testPatchSpeaker}};
     // An argument names the cases to run ("ADG"); none runs them all.
     const std::string only = argc > 1 ? argv[1] : "";
     for (const auto& c : cases) {

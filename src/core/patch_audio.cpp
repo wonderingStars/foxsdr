@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/patch_audio.hpp"
+#include "sink/pa_init.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -491,19 +492,26 @@ private:
 
 // --- a sound device ------------------------------------------------------------
 
+// THE STREAM IS OPENED AND CLOSED ON THREADS OF ITS OWN (0.99.119). A speaker is made and retired on the engine's pass, and neither Pa_OpenStream
+// nor a close has a timeout. The device is looked up where the speaker is made (PortAudio's own list, already read), so an output that is not
+// connected is still refused at once; the open is a worker's, and the destination takes sound meanwhile (the sink drains it as its stream starts).
+// The workers own the sink and the answer, so a destination destroyed under them just lets them finish.
 class DeviceDest final : public AudioDest {
 public:
+    ~DeviceDest() override {
+        std::thread([out = out_] { out->close(); }).detach();
+    }
     // The buffer this speaker starts with: the receiver's, handed over by the
     // maker (0 leaves the sink's own default of 120 ms).
     void seedLead(int ms) {
-        if (ms > 0) { out_.setLeadFrames(sink::audioLeadFrames(ms)); }
+        if (ms > 0) { out_->setLeadFrames(sink::audioLeadFrames(ms)); }
     }
-    std::uint64_t starvedCallbacks() const override { return out_.underruns(); }
-    int leadMs() const override { return sink::audioLeadMs(out_.leadFrames()); }
-    void setLeadMs(int ms) override { out_.setLeadFrames(sink::audioLeadFrames(ms)); }
+    std::uint64_t starvedCallbacks() const override { return out_->underruns(); }
+    int leadMs() const override { return sink::audioLeadMs(out_->leadFrames()); }
+    void setLeadMs(int ms) override { out_->setLeadFrames(sink::audioLeadFrames(ms)); }
 
     bool open(const std::string& name, std::string& error) {
-        const std::vector<sink::AudioDevice> devs = out_.listOutputDevices();
+        const std::vector<sink::AudioDevice> devs = out_->listOutputDevices();
         int index = -1;
         for (const sink::AudioDevice& d : devs) {
             if (name.empty() ? d.isDefault : d.name == name) {
@@ -517,10 +525,10 @@ public:
                                  : "the sound output \"" + name + "\" is not connected";
             return false;
         }
-        if (!out_.open(index, kOutRateHz, 1)) {
-            error = "the sound output \"" + label_ + "\" would not open";
-            return false;
-        }
+        std::thread([out = out_, state = state_, index] {
+            const std::unique_lock<std::timed_mutex> turn(sink::paWorkerOpenTurn(), sink::kWorkerOpenTurnWait);
+            state->store(out->open(index, kOutRateHz, 1) ? State::Playing : State::Refused);
+        }).detach();
         return true;
     }
     void write(const float* s, std::size_t n) override {
@@ -532,19 +540,28 @@ public:
         // ...to ITS OWN lead plus 40 ms (0.99.73): this sink's buffer may have
         // been deepened apart from the receiver's, and a matcher steering to the
         // default would bleed it back down.
-        matcher_.observe(out_.ringFrames(), out_.running() && out_.primed(), n,
-                         static_cast<double>(out_.targetFrames()));
+        matcher_.observe(out_->ringFrames(), out_->running() && out_->primed(), n,
+                         static_cast<double>(out_->targetFrames()));
         const std::size_t cap = sink::DriftMatcher::maxOut(n);
         matched_.resize(cap);
-        out_.write(matched_.data(), matcher_.process(s, n, 1, matched_.data(), cap));
+        out_->write(matched_.data(), matcher_.process(s, n, 1, matched_.data(), cap));
     }
-    std::string describe() const override { return "Playing on " + label_; }
+    // The device's name alone until its stream is running: nothing is said to play, or to have failed, before it has.
+    std::string describe() const override { return state_->load() == State::Playing ? "Playing on " + label_ : label_; }
     std::string error() const override {
-        return out_.streamAlive() ? std::string{} : "the sound output stopped";
+        switch (state_->load()) {
+            case State::Opening: return {};
+            case State::Refused: return "the sound output \"" + label_ + "\" would not open";
+            case State::Playing: break;
+        }
+        return out_->streamAlive() ? std::string{} : "the sound output stopped";
     }
 
 private:
-    sink::AudioOut out_;
+    enum class State { Opening, Playing, Refused };
+
+    std::shared_ptr<sink::AudioOut> out_ = std::make_shared<sink::AudioOut>();
+    std::shared_ptr<std::atomic<State>> state_ = std::make_shared<std::atomic<State>>(State::Opening);
     sink::DriftMatcher matcher_{kOutRateHz};
     std::vector<float> matched_;
     std::string label_;
