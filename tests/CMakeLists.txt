@@ -1832,6 +1832,10 @@ endif()
 if(TEST test_software_gl_app)
     set_tests_properties(test_software_gl_app PROPERTIES TIMEOUT 600)
 endif()
+# The classic channels test starts the real application in 150-frame runs: 85 s uncapped, 184 s at the release gate's 60 frames a second (0.99.119).
+if(TEST test_channels_classic_run)
+    set_tests_properties(test_channels_classic_run PROPERTIES TIMEOUT 600)
+endif()
 # The passband-slide test starts the real application about twenty times, 40 to 90 frames each.
 if(TEST test_passband_slide_app)
     set_tests_properties(test_passband_slide_app PROPERTIES TIMEOUT 600)
