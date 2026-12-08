@@ -3336,6 +3336,7 @@
   "Receives pictures with %s.": "Rep imatges amb %s.",
   "Reception": "Recepció",
   "Reconnect it and pick the source again, or switch to the signal generator.": "Torneu-lo a connectar i trieu de nou la font, o canvieu al generador de senyals.",
+  "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "La ràdio s'ha obert, però no n'arriben dades. Comproveu-ne el cable i l'alimentació. Per tornar-ho a provar, canvieu al generador de senyals i després trieu la ràdio de nou. Si està connectada a un concentrador USB, proveu un port del mateix ordinador.",
   "Record I/Q on a breach": "Enregistra I/Q en cas d'infracció",
   "Record IQ": "Enregistra IQ",
   "Record audio": "Enregistra àudio",

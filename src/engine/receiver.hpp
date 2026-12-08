@@ -282,6 +282,12 @@ struct Receiver {
     std::uint64_t openSeq_ = 0;
     std::string openError_;              // why it did not open; "" = it did
     std::uint64_t openedSamples_ = 0;    // the pipeline's count of samples read when the source was installed: more since then = the radio is sending
+    // A RADIO THAT OPENED AND HAS SENT NOTHING (Engine::noteSilentRadio): watched from the open until the first sample; the ten seconds count only while the
+    // receiver runs. silentSaid_ is the sentence put on the Source error line, kept so that only that sentence is ever taken off again.
+    bool silentWatch_ = false;
+    std::uint64_t silentReadBase_ = 0;
+    double silentFromS_ = -1.0;          // when it was first seen running with nothing read; -1 = not counting
+    std::string silentSaid_;
     // THE RADIO THE PANEL DRIVES, whatever kind it is. Non-owning view of the
     // DeviceSource installed in the pipeline (the pipeline owns it via
     // setSource); null whenever the active source is the generator or a file,

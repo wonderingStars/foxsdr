@@ -321,6 +321,9 @@ struct AppWindowTestAccess {
     }
     static bool deviceOpen(AppWindow& a) { return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).device_ != nullptr; }); }
     static void selectFileRow(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).selectSource(1); }); }
+    static void healthPoll(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).healthPoll(); }); }
+    static void stopReceiver(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).stopReceiver("test"); }); }
+    static bool silentWatching(AppWindow& a) { return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).rx().silentWatch_; }); }
     static void selectGenerator(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).selectSource(0); }); }
     static int attempts(AppWindow& a) { return passseam::read<int>(th::engine(a), [&] { return th::engine(a).savedRadioRetryAttempts_; }); }
     static void usbArrives(AppWindow& a) {
@@ -2526,6 +2529,69 @@ static void failureSentencesLeaveInEnglishTest(std::vector<json>& everything) {
 }
 
 // (its own function: main() is at the stack limit, see the 0.99.112 review fixes)
+// A RADIO THAT OPENS AND SENDS NOTHING IS SAID ON SCREEN (silent-user-loss L3, 2026-12-08). The report of it (below) reaches us; the person at the
+// window saw an open radio, an empty spectrum and no word why, because several drivers take a read that times out for ever. Usage reporting is OFF
+// here: what a person is told does not depend on it. Break-it: take noteSilentRadio out of Engine::healthPoll and the two "is said" checks fail;
+// take its samples test out and "gone once samples arrive" fails; take its running test out and "a stopped receiver" fails.
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void silentRadioIsSaidOnScreenTest() {
+    std::printf("  a radio that opens and sends nothing is said on screen after 10 s, and only while it is true\n");
+    const std::string kSaid = "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, "
+                              "then pick the radio again. If it is on a USB hub, try a port on the computer itself.";
+    resetFake();
+    g_silent = true;
+    th::TestWindow app;
+    Rig rig("silentsaid");
+    rig.start(false);
+    Access::restore(app, savedRadio());
+    CHECK(Access::deviceOpen(app));
+    // A STOPPED RECEIVER READS NOTHING AND THAT IS NOT THE RADIO'S FAULT
+    Access::startReceiver(app);
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) != kSaid);   // only just started
+    Access::stopReceiver(app);
+    Access::healthPoll(app);
+    Access::ageSession(app, 11);   // (the engine's clock is moved on; nothing sleeps)
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) != kSaid);
+    // started again: the ten seconds are counted from here
+    Access::startReceiver(app);
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) != kSaid);
+    Access::ageSession(app, 8);
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) != kSaid);   // eight seconds is not yet ten
+    Access::ageSession(app, 3);
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) == kSaid);   // is said
+    // ...gone once samples arrive
+    g_silent = false;
+    for (int i = 0; i < 100; ++i) {   // (up to five seconds for the source thread's next read, on a loaded machine)
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        Access::healthPoll(app);
+        if (Access::sourceError(app) != kSaid) { break; }
+    }
+    CHECK(Access::sourceError(app) != kSaid);
+    // a radio that opens silent again, and the person leaves it: the sentence goes with it
+    g_silent = true;
+    Access::restore(app, savedRadio());
+    Access::startReceiver(app);
+    Access::healthPoll(app);
+    Access::ageSession(app, 11);
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) == kSaid);   // is said
+    // THE WATCH IS THE RADIO'S AND ENDS WITH IT: the next source may rightly send nothing (a paused recording). Left stopped, so that no sample of the
+    // generator can end the watch for it.
+    Access::stopReceiver(app);
+    Access::selectGenerator(app);
+    CHECK(!Access::silentWatching(app));
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) != kSaid);
+    g_silent = false;
+}
+
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
@@ -3154,6 +3220,11 @@ int main(int argc, char** argv) {
         startupRestoreTimingScenario();
         return testSummary("test_radio_reports_engine (the start-up restore alone)");
     }
+    // The radio that sends nothing, alone: FOXSDR_RRE_ONLY=silentradio.
+    if (const char* only = std::getenv("FOXSDR_RRE_ONLY"); only != nullptr && std::string(only) == "silentradio") {
+        silentRadioIsSaidOnScreenTest();
+        return testSummary("test_radio_reports_engine (silentradio only)");
+    }
     // The saved radio's scenarios alone: FOXSDR_RRE_ONLY=savedradio.
     if (const char* only = std::getenv("FOXSDR_RRE_ONLY"); only != nullptr && std::string(only) == "savedradio") {
         std::vector<json> mine;
@@ -3500,6 +3571,8 @@ int main(int argc, char** argv) {
     rateChangeInsideAWindowTest(everything);
     patchOpenJournalTest(everything);
     failureSentencesLeaveInEnglishTest(everything);
+
+    silentRadioIsSaidOnScreenTest();
 
     // --- OPENED, NO SAMPLES (L3) -----------------------------------------------------------------------------------------------------------------------
     {

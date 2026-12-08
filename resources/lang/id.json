@@ -3336,6 +3336,7 @@
   "Receives pictures with %s.": "Menerima gambar dengan %s.",
   "Reception": "Penerimaan",
   "Reconnect it and pick the source again, or switch to the signal generator.": "Sambungkan kembali lalu pilih sumbernya lagi, atau beralih ke generator sinyal.",
+  "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "Radio berhasil dibuka, tetapi tidak ada data yang masuk darinya. Periksa kabel dan dayanya. Untuk mencoba lagi, beralihlah ke generator sinyal, lalu pilih radio itu lagi. Jika terpasang di hub USB, coba port pada komputer itu sendiri.",
   "Record I/Q on a breach": "Rekam I/Q saat terjadi pelanggaran",
   "Record IQ": "Rekam IQ",
   "Record audio": "Rekam audio",

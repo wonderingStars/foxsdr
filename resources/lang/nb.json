@@ -3336,6 +3336,7 @@
   "Receives pictures with %s.": "Mottar bilder med %s.",
   "Reception": "Mottak",
   "Reconnect it and pick the source again, or switch to the signal generator.": "Koble den til igjen og velg kilden på nytt, eller bytt til signalgeneratoren.",
+  "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "Radioen ble åpnet, men det kommer ingen data fra den. Kontroller kabelen og strømmen. Prøv igjen ved å bytte til signalgeneratoren og så velge radioen på nytt. Hvis den står i en USB-hub, prøv en port på selve datamaskinen.",
   "Record I/Q on a breach": "Ta opp I/Q ved brudd",
   "Record IQ": "Ta opp IQ",
   "Record audio": "Ta opp lyd",

@@ -3336,6 +3336,7 @@
   "Receives pictures with %s.": "%s(으)로 사진을 수신합니다.",
   "Reception": "수신",
   "Reconnect it and pick the source again, or switch to the signal generator.": "다시 연결하고 소스를 다시 선택하거나, 신호 발생기로 전환하세요.",
+  "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "무전기를 열었지만 데이터가 들어오지 않습니다. 케이블과 전원을 확인하세요. 다시 시도하려면 신호 발생기로 전환한 다음 무전기를 다시 선택하세요. USB 허브에 연결되어 있다면 컴퓨터 본체의 포트를 사용해 보세요.",
   "Record I/Q on a breach": "한계 초과 시 I/Q 녹음",
   "Record IQ": "IQ 녹음",
   "Record audio": "오디오 녹음",

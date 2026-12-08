@@ -3336,6 +3336,7 @@
   "Receives pictures with %s.": "%s で画像を受信します。",
   "Reception": "受信",
   "Reconnect it and pick the source again, or switch to the signal generator.": "再接続してソースを選び直すか、信号発生器に切り替えてください。",
+  "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "無線機は開けましたが、データが届いていません。ケーブルと電源を確認してください。もう一度試すには、信号発生器に切り替えてから、無線機を選び直してください。USB ハブに接続している場合は、パソコン本体のポートを試してください。",
   "Record I/Q on a breach": "超過時にI/Qを録音",
   "Record IQ": "IQ を録音",
   "Record audio": "音声を録音",
