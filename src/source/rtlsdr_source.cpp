@@ -2060,12 +2060,23 @@ void RtlSdrSource::stop() {
     // reader thread may be inside a bulk read holding that lock right now,
     // and taking it here before asking the thread to leave would deadlock
     // this call against the very thread it is waiting for.
+    const std::int64_t askedNs = steadyNowNs();
     link_->readerRun.store(false, std::memory_order_relaxed);
 
     const bool exited = readerExit_.valid() &&
                         readerExit_.wait_for(kReaderJoinWait) == std::future_status::ready;
     if (exited) {
+        // THE TWO ENDS OF THE JOIN, in the log (field report 2026-12-08: 8 s inside this join and nothing logged between the stop and the switch of source). kReaderJoinWait bounds
+        // the reader's LOOP, not its THREAD: the join below has no bound, and Windows can hold a thread's end (its queued reads being cancelled, the loader's lock). One report did
+        // not say which. These lines say when the loop was left, how long the stream had then been silent, and, when it was long, how long the thread took to end.
+        const std::int64_t leftNs = steadyNowNs();
+        const std::int64_t samplesNs = link_->lastSamplesNs.load(std::memory_order_relaxed);
+        const std::string samples = samplesNs == 0 ? std::string("never") : std::to_string((leftNs - samplesNs) / 1000000) + " ms ago";
+        core::diagLogf("source: the RTL-SDR reader left its loop %lld ms after the stop (last samples %s); waiting for its thread to end",
+                       static_cast<long long>((leftNs - askedNs) / 1000000), samples.c_str());
         reader_.join();
+        const long long threadEndMs = static_cast<long long>((steadyNowNs() - leftNs) / 1000000);
+        if (threadEndMs >= 500) { core::diagWarnf("source: the RTL-SDR reader thread took %lld ms to end after its loop", threadEndMs); }
     } else {
         // ABANDONED, and said out loud. The thread is left running inside a
         // transport this object will therefore never touch again: it holds
