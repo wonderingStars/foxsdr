@@ -3837,6 +3837,7 @@ void WebServer::Impl::installRoutes(httplib::Server& svr) {
     {
         WebWireCHooks hooks;
         hooks.signedIn = [this](const httplib::Request& req) { return authorised(req); };
+        hooks.isOwner = [this](const httplib::Request& req) { return identify(req, false).role == Role::Owner; };
         hooks.viewerToken = [](const httplib::Request& req) { return cookieValue(req.get_header_value("Cookie"), kCookieName); };
         hooks.keyStillValid = [this](const std::string& key) { return room_.holdsKey(key, now()); };
         hooks.mayChange = [this]() { return mayChange(); };
