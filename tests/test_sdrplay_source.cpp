@@ -2533,8 +2533,8 @@ void testTheRspDxR2IsDrivenWithTheRspDxReasonsAndBlock() {
     CHECK(src.antenna() == "Antenna B");
 
     fake.calls.clear();
-    CHECK(src.setGainDb("LNA", 27.0));  // the top of RSPDX_NUM_LNA_STATES
-    CHECK(fake.chA.tunerParams.gain.LNAstate == 27);
+    CHECK(src.setGainDb("LNA", 27.0));  // at 145.5 MHz the band has 27 states (RSPDX_NUM_LNA_STATES_VHF_BAND3): the top is 26
+    CHECK(fake.chA.tunerParams.gain.LNAstate == 26);
     CHECK((fake.calls == std::vector<std::string>{
                              FakeSdrPlayApi::updateCall(abi::Update_Tuner_Gr, abi::Update_Ext1_None)}));
 
@@ -2677,9 +2677,10 @@ void testTheRspDxR2UpdatesNameTunerAWithTheExactReasons() {
          upd(A, none, ant),  // antenna C
          upd(A, none, ant),  // antenna A
          upd(A, frf, ext0),  // 145.5 MHz
-         upd(A, gr, ext0),   // LNA state 27
+         upd(A, gr, ext0),   // the LNA state (27 asked, 26 at 145.5 MHz)
          upd(A, gr, ext0),   // IF gain reduction 30
          upd(A, fsBw, ext0), // 8 MS/s
+         upd(A, gr, ext0),   // 1090 MHz has 19 LNA states: state 26 is brought to 18 first
          upd(A, frf, ext0),  // 1090 MHz
          upd(A, fsBw, ext0), // 2.048 MS/s
          upd(A, none, static_cast<unsigned int>(abi::Update_RspDx_BiasTControl)),

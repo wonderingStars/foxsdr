@@ -453,6 +453,10 @@ std::vector<std::string> sdrPlayAntennas(unsigned char hwVer, sdrplay_abi::RspDu
 // hardware has fewer in some bands and the API clamps, which is why
 // setGainDb clamps to this and reports what it programmed.
 int sdrPlayLnaStateCount(unsigned char hwVer);
+// The number of LNA states the model has AT A FREQUENCY on the input in use (API
+// specification 3.15 section 5). `hiZ` is the RSP2's or RSPduo's Hi-Z port, `hdr`
+// the RSPdx's HDR mode. This is what the LNA control offers.
+int sdrPlayLnaStateCountAt(unsigned char hwVer, double rfHz, bool hiZ, bool hdr);
 
 // The output rates this driver offers, ascending. Everything below 2 MS/s is
 // reached by decimating a zero-IF ADC rate of at least 2 MS/s (2 MS/s itself
@@ -1231,6 +1235,10 @@ private:
     std::string rspDuoAntennaLocked() const;
     // How many LNA states the selected input has now. Takes nameMutex_.
     int lnaStatesNow() const;
+    // The same at another frequency or HDR setting, for what is about to be asked.
+    int lnaStatesAt(double rfHz, bool hdr) const;
+    // Lowers the LNA state to fit `states`, with its own Update. Devmutex held.
+    bool lowerLnaToLocked(int states, const char* what);
 
     // The current channel's parameter block - rxChannelB when the selected
     // tuner is B, rxChannelA otherwise.

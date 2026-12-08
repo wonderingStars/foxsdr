@@ -8265,6 +8265,7 @@ void Engine::applyRetuneNow(double centerHz, bool isPluginPreset) {
     rc.undone = [this]() {
         rx().pipeline_.resetRds();
         runner().retune(rx().pipeline_.activeSource().centerFrequencyHz());
+        if (dynamic_cast<cascade::source::SdrPlaySource*>(rx().device_) != nullptr) { refreshDeviceGainMirrors(); }
     };
     (void)radioCall(std::move(rc));
 }
@@ -8286,6 +8287,8 @@ void Engine::finishRetune(double centerHz, bool isPluginPreset, bool applied, do
     const double landedHz = src.centerFrequencyHz();
     // (The decoders run on the first radio only until stage 6: another radio's retune is none of theirs.)
     runner().retune(landedHz);   // (the scoped radio's decoders - stage 6)
+    // AN RSP's LNA RANGE FOLLOWS THE BAND IT IS TUNED TO, and a tune into a band with fewer states lowers the state to fit: show both.
+    if (dynamic_cast<cascade::source::SdrPlaySource*>(rx().device_) != nullptr) { refreshDeviceGainMirrors(); }
 
     // SAY WHEN THE RADIO CANNOT TUNE THERE. Measured on a USRP B200: a request
     // for 7.000 MHz landed at 30.800 MHz with sourceError_, faultMessage and
@@ -10198,7 +10201,11 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                 const bool before = rx().deviceHdr_;
                 rx().deviceHdr_ = on;
                 (void)sendSwitch([](Dev* r, auto&& f) { withHdrMode(r, f); }, [](auto& d, bool v) { return d.setHdrMode(v); },
-                                 [this](auto& d) { rx().deviceHdr_ = d.hdrMode(); }, on, before, rre::Control::Other);
+                                 [this](auto& d) {
+                                     rx().deviceHdr_ = d.hdrMode();
+                                     // (an RSPdx's HDR mode has its own LNA range below 2 MHz)
+                                     if (dynamic_cast<cascade::source::SdrPlaySource*>(rx().device_) != nullptr) { refreshDeviceGainMirrors(); }
+                                 }, on, before, rre::Control::Other);
             } else if (text == "dither" && rx().deviceAdcSwitchesPresent_) {
                 const bool before = rx().deviceDither_;
                 rx().deviceDither_ = on;
