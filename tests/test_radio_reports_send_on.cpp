@@ -319,6 +319,7 @@ int main() {
             rr::Reporter rep;
             rep.configure(realOptions(t2, kReal, clock, true));
             rep.fileFailure(failure(), {});
+            CHECK(rep.waitDiskIdleForTest(30000));   // the file is the writer thread's: the caller waits for it 25 ms at most
             CHECK(failFiles(rep.dir()) == 1);
             CHECK(rep.runBatchNow() == 0);
             CHECK(rep.stats().posts == 1);                      // the sender tried ...
