@@ -2185,6 +2185,18 @@ int main(int argc, char** argv) {
             return sk;
         };
         e.quit = [] { slint::quit_event_loop(); };
+        // TEST SEAM (bounded run only): FOXSDR_SLINT_PERF_HOLD_MS=<ms> makes the GPU counter read take that long, ONCE (a counter service that hangs): the window thread must not notice
+        if (const char* hold = std::getenv("FOXSDR_SLINT_PERF_HOLD_MS"); hold != nullptr && bounded.bounded() && std::atoi(hold) > 0) {
+            const int holdMs = std::atoi(hold);
+            e.resourceSources = [holdMs] {
+                auto src = cascade::core::sys::realResourceSources();
+                src.gpuInstances = [holdMs, real = src.gpuInstances, held = std::make_shared<bool>(false)](std::vector<cascade::core::sys::GpuInstance>& out) {
+                    if (!*held) { *held = true; std::this_thread::sleep_for(std::chrono::milliseconds(holdMs)); }
+                    return real ? real(out) : false;
+                };
+                return src;
+            };
+        }
         laneKp = std::make_unique<foxsdr::slintlanek::LaneKPublisher>(std::move(e));
         laneKp->wire();
     }

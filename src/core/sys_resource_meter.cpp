@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <map>
 #include <mutex>
 
@@ -108,6 +109,70 @@ ResourceSnapshot ResourceMeter::sample() {
         }
     }
     return s;
+}
+
+struct ResourceSampler::State {
+    explicit State(ResourceSources src) : meter(std::move(src)) {}
+    ResourceMeter meter;   // the thread's own after it starts
+    std::mutex mu;
+    std::condition_variable cv;
+    bool wanted = false;
+    bool reading = false;
+    bool fresh = false;
+    bool quit = false;
+    ResourceSnapshot snapshot;
+    double costMs = 0;
+};
+
+ResourceSampler::ResourceSampler(ResourceSources src) : state_(std::make_shared<State>(std::move(src))) {}
+
+void ResourceSampler::request() {    {
+        std::lock_guard<std::mutex> lk(state_->mu);
+        if (state_->reading) { return; }
+        state_->wanted = true;
+    }
+    if (!thread_.joinable()) {
+        thread_ = std::thread([s = state_] {
+            std::unique_lock<std::mutex> lk(s->mu);
+            for (;;) {
+                s->cv.wait(lk, [&] { return s->wanted || s->quit; });
+                if (s->quit) { return; }
+                s->wanted = false;
+                s->reading = true;
+                lk.unlock();
+                const auto began = std::chrono::steady_clock::now();
+                const ResourceSnapshot got = s->meter.sample();
+                const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+                lk.lock();
+                s->reading = false;
+                s->snapshot = got;
+                s->costMs = ms;
+                s->fresh = true;
+            }
+        });
+    }
+    state_->cv.notify_one();
+}
+
+bool ResourceSampler::take(ResourceSnapshot& out, double& costMs) {
+    std::lock_guard<std::mutex> lk(state_->mu);
+    if (!state_->fresh) { return false; }
+    state_->fresh = false;
+    out = state_->snapshot;
+    costMs = state_->costMs;
+    return true;
+}
+
+ResourceSampler::~ResourceSampler() {
+    if (!thread_.joinable()) { return; }
+    bool busy = false;
+    {
+        std::lock_guard<std::mutex> lk(state_->mu);
+        state_->quit = true;
+        busy = state_->reading;
+    }
+    state_->cv.notify_one();
+    if (busy) { thread_.detach(); } else { thread_.join(); }
 }
 
 #ifdef _WIN32

@@ -153,10 +153,11 @@ struct LaneKPublisher::Impl {
     bool restoredAsked = false;   // the settings were put back from a dated copy at this start: said once, with a way to start fresh instead (review core-1 finding 2)
 
     // performance
-    sys::ResourceMeter meter{sys::realResourceSources()};
+    sys::ResourceSampler sampler{env.resourceSources ? env.resourceSources() : sys::realResourceSources()};
     sys::EffectsPolicy policy;
     sys::ResourceSnapshot snap;
     bool haveSnap = false;
+    bool modeChanged = false;   // the user chose another mode: apply it to the figures in hand at once
     double lastSampleMs = -1e9;
     double sampleCostMs = 0.0;
     int sampleCount = 0;
@@ -717,15 +718,25 @@ struct LaneKPublisher::Impl {
     }
 
     // ---------------------------------------------------------------- performance
+    // THE READS ARE ON THE SAMPLER'S OWN THREAD (the graphics counters can take seconds, and this is the window thread): here only what has arrived is taken,
+    // and the next reading is asked for once a second.
     void samplePerf(double nowMs) {
-        if (nowMs - lastSampleMs < 1000.0) { return; }
-        lastSampleMs = nowMs;
-        const auto t0 = std::chrono::steady_clock::now();
-        snap = meter.sample();
-        haveSnap = true;
-        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-        sampleCostMs = sampleCount == 0 ? ms : sampleCostMs * 0.9 + ms * 0.1;
-        ++sampleCount;
+        sys::ResourceSnapshot arrived;
+        double ms = 0.0;
+        const bool fresh = sampler.take(arrived, ms);
+        if (fresh) {
+            snap = arrived;
+            haveSnap = true;
+            sampleCostMs = sampleCount == 0 ? ms : sampleCostMs * 0.9 + ms * 0.1;
+            ++sampleCount;
+        }
+        if (nowMs - lastSampleMs >= 1000.0) {
+            lastSampleMs = nowMs;
+            sampler.request();
+        }
+        const bool apply = fresh || (modeChanged && haveSnap);
+        modeChanged = false;
+        if (!apply) { return; }
         if (!lowEndStarted) { policy.startLowEnd(snap); lowEndStarted = true; }
         const int mode = static_cast<int>(rec.getInt("perf.mode", 0, 0, 2));
         policy.setMode(mode == 1 ? sys::EffectsMode::On : mode == 2 ? sys::EffectsMode::Off : sys::EffectsMode::Auto);
@@ -905,6 +916,7 @@ void LaneKPublisher::Impl::act(const std::string& id, const std::string& text) {
         sheet = SheetKind::UndoConfirm;
     } else if (id == "perf-mode") {
         rec.setInt("perf.mode", std::clamp(idx, 0, 2));
+        modeChanged = true;
         lastSampleMs = -1e9;   // look again at once
     } else if (id == "palette") {
         const auto& ps = acc::palettes();
