@@ -418,15 +418,14 @@ bool Hpsdr1Source::setSampleRateHz(double hz) {
     if (!isOpen() || !rx_) { setError("setSampleRateHz() called with no HPSDR radio open"); return false; }
     const int code = std::isfinite(hz) && hz == std::floor(hz) && hz > 0 && hz < 1e7 ? h1::speedCodeForRate(static_cast<int>(hz)) : -1;
     if (code < 0 || (profile_ == Hpsdr1Profile::RedPitaya && code == 3)) {
-        setError(profile_ == Hpsdr1Profile::RedPitaya ? "this radio takes 48000, 96000 or 192000 samples per second"
-                                                       : "an HPSDR radio takes 48000, 96000, 192000 or 384000 samples per second");
+        setError(profile_ == Hpsdr1Profile::RedPitaya ? words::kRatesRedPitaya : words::kRatesHpsdr);
         return false;
     }
     {
         std::lock_guard<std::mutex> cl(rx_->cmdMutex);
         rx_->cmd.speedCode = code;
     }
-    if (active_ && !rx_->sendRefresh()) { setError(rre::noteControlRefusedText(this, "hpsdr1", rre::Control::Rate, "could not send the new rate to the radio")); return false; }
+    if (active_ && !rx_->sendRefresh()) { setError(rre::noteControlRefusedText(this, "hpsdr1", rre::Control::Rate, words::kNotSentRate)); return false; }
     return true;
 }
 
@@ -440,20 +439,20 @@ bool Hpsdr1Source::setCenterFrequencyHz(double hz) {
     if (!isOpen() || !rx_) { setError("setCenterFrequencyHz() called with no HPSDR radio open"); return false; }
     if (!(hz >= 0.0) || !std::isfinite(hz)) { setError("setCenterFrequencyHz() requires a frequency"); return false; }
     if (profile_ == Hpsdr1Profile::RedPitaya && hz > kRedPitayaMaxHz) {
-        setError("the Red Pitaya receiver tunes 0 to 61.44 MHz");
+        setError(words::kTunesRedPitaya);
         return false;
     }
     if (profile_ == Hpsdr1Profile::HermesLite2 && hz > kHl2MaxHz) {
-        setError("the Hermes-Lite 2 receiver tunes 0 to 38.4 MHz");
+        setError(words::kTunesHl2);
         return false;
     }
-    if (hz > 4294967295.0) { setError("the frequency field is 32 bits: 4.29 GHz at most"); return false; }
+    if (hz > 4294967295.0) { setError(words::kTunesAtMost); return false; }
     {
         std::lock_guard<std::mutex> cl(rx_->cmdMutex);
         rx_->cmd.rxHz[0] = static_cast<std::uint32_t>(std::llround(hz));
     }
     freqHz_ = static_cast<double>(static_cast<std::uint32_t>(std::llround(hz)));
-    if (active_ && !rx_->sendRefresh()) { setError(rre::noteControlRefusedText(this, "hpsdr1", rre::Control::Frequency, "could not send the new frequency to the radio")); return false; }
+    if (active_ && !rx_->sendRefresh()) { setError(rre::noteControlRefusedText(this, "hpsdr1", rre::Control::Frequency, words::kNotSentFrequency)); return false; }
     return true;
 }
 
@@ -495,30 +494,31 @@ bool Hpsdr1Source::setGainDb(const std::string& name, double db) {
     std::lock_guard<std::mutex> lk(mutex_);
     if (!isOpen() || !rx_) { setError("setGainDb() called with no HPSDR radio open"); return false; }
     if (profile_ == Hpsdr1Profile::HermesLite2) {
-        if (name != "LNA gain") { setError("this radio has one gain, \"LNA gain\""); return false; }
-        if (!std::isfinite(db) || db != std::floor(db) || !hl2::lnaDbValid(static_cast<int>(db))) {
-            setError("the LNA gain takes whole decibels, -12 to +48");
+        if (name != "LNA gain") { setError(words::kOnlyLna); return false; }
+        // A fraction is the nearest whole decibel (a slider, a dial or a remote control can send one); outside the range, or not a number, is refused.
+        if (!(db >= hl2::kLnaMinDb && db <= hl2::kLnaMaxDb)) {
+            setError(words::kLnaRange);
             return false;
         }
         {
             std::lock_guard<std::mutex> cl(rx_->cmdMutex);
             rx_->cmd.lnaDirect = true;
-            rx_->cmd.lnaCode = static_cast<std::uint8_t>(static_cast<int>(db) - hl2::kLnaMinDb);
+            rx_->cmd.lnaCode = static_cast<std::uint8_t>(static_cast<int>(std::lround(db)) - hl2::kLnaMinDb);
         }
-        if (active_ && !rx_->sendRefresh()) { setError(rre::noteControlRefusedText(this, "hpsdr1", rre::Control::Gain, "could not send the new LNA gain to the radio")); return false; }
+        if (active_ && !rx_->sendRefresh()) { setError(rre::noteControlRefusedText(this, "hpsdr1", rre::Control::Gain, words::kNotSentLna)); return false; }
         return true;
     }
     if (profile_ != Hpsdr1Profile::Generic || name != "Attenuator") {
-        setError(profile_ == Hpsdr1Profile::RedPitaya ? "this radio has no gain control" : "this radio has one gain, \"Attenuator\"");
+        setError(profile_ == Hpsdr1Profile::RedPitaya ? words::kNoGainControl : words::kOnlyAtten);
         return false;
     }
-    if (!(db >= 0.0 && db <= 31.0) || db != std::floor(db)) { setError("the attenuator takes whole decibels, 0 to 31"); return false; }
+    if (!(db >= 0.0 && db <= 31.0)) { setError(words::kAttenRange); return false; }
     {
         std::lock_guard<std::mutex> cl(rx_->cmdMutex);
-        rx_->cmd.attenDb = static_cast<std::uint8_t>(db);
+        rx_->cmd.attenDb = static_cast<std::uint8_t>(std::lround(db));
         rx_->cmd.attenEnable = true;
     }
-    if (active_ && !rx_->sendRefresh()) { setError(rre::noteControlRefusedText(this, "hpsdr1", rre::Control::Gain, "could not send the new attenuation to the radio")); return false; }
+    if (active_ && !rx_->sendRefresh()) { setError(rre::noteControlRefusedText(this, "hpsdr1", rre::Control::Gain, words::kNotSentAtten)); return false; }
     return true;
 }
 

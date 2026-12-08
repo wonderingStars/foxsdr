@@ -6,6 +6,7 @@
 #include "core/cat_scope.hpp"
 #include "core/config_halves.hpp"
 #include "core/file_read.hpp"
+#include "core/gain_step.hpp"
 #include "core/patch_draft.hpp"
 #include "core/patch_io.hpp"
 #include "core/patch_levels.hpp"
@@ -8537,8 +8538,9 @@ void AppWindow::drawSourceSection() {
             float gainDb = g.db;
             if (ImGui::SliderFloat(cascade::gui::labelAboveIfNeeded(g.name.c_str()), &gainDb, loDb, hiDb,
                                    cascade::gui::gainSliderFormat(g.unit))) {
+                // PUT ON THE STEP THE RADIO DECLARES before it is asked (lane HF1): a slider is continuous, a Hermes-Lite 2 takes whole decibels.
                 uiSubmit(cascade::core::cmd::makeText(FOXAPI_OP_SET_GAIN, g.name, 0, 0,
-                                                      static_cast<double>(gainDb)));
+                                                      cascade::core::snapGainDb(gainDb, loDb, hiDb, g.step)));
             }
             ImGui::PopID();
         }
@@ -8845,6 +8847,7 @@ const AppWindow::SourceListCache& AppWindow::sourceLists() {
         g.lo = static_cast<float>(it.value[0]);
         g.hi = static_cast<float>(it.value[1]);
         g.db = static_cast<float>(it.value[3]);
+        g.step = it.value[2];
         g.unit = cascade::gui::gainUnitFromWire(it.detail);
     }
     c.rfNotchPresent = c.rfNotch = c.dabNotchPresent = c.dabNotch = c.hdrPresent = c.hdr = false;

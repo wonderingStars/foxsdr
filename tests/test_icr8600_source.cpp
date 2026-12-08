@@ -824,7 +824,9 @@ void testSettingsValidation() {
     for (const auto& r : ic::kRates) { CHECK(s.setSampleRateHz(r.hz) && s.sampleRateHz() == r.hz); }
     for (double bad : {-1.0, std::nan(""), HUGE_VAL, 1e10}) { CHECK(!s.setCenterFrequencyHz(bad)); }
     CHECK(s.setCenterFrequencyHz(0.0) && s.setCenterFrequencyHz(9999999999.0));
-    for (double bad : {-1.0, 256.0, 1.5, std::nan("")}) { CHECK(!s.setGainDb("RF gain", bad)); }
+    for (double bad : {-1.0, 256.0, 255.4, -0.4, std::nan("")}) { CHECK(!s.setGainDb("RF gain", bad)); }
+    // a fraction inside the range is the nearest whole code
+    CHECK(s.setGainDb("RF gain", 100.4) && s.gainDb("RF gain") == 100.0 && s.setGainDb("RF gain", 100.6) && s.gainDb("RF gain") == 101.0);
     CHECK(s.setGainDb("RF gain", 0.0) && s.setGainDb("RF gain", 255.0));
     for (double bad : {5.0, -5.0, -40.0, 10.0}) { CHECK(!s.setGainDb("Attenuator", bad)); }
     for (double bad : {2.0, -1.0, 0.5}) { CHECK(!s.setGainDb("Pre-amp", bad)); }

@@ -1908,6 +1908,7 @@ private:
             std::string name;                // what SET_GAIN takes
             float lo = 0.0f, hi = 0.0f;      // the slider's span (the list's min and max)
             float db = 0.0f;                 // the radio's readback
+            double step = 0.0;               // the step the radio declares (0: none): what is asked is put on it
             cascade::source::GainUnit unit = cascade::source::GainUnit::Decibels;
         };
         std::vector<Gain> gains;

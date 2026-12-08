@@ -65,6 +65,7 @@
 #include "core/airband_data.hpp"
 #include "core/app_commands.hpp"
 #include "core/config_halves.hpp"
+#include "core/gain_step.hpp"
 #include "core/diag_log.hpp"
 #include "core/first_sound_host.hpp"
 #include "core/i18n.hpp"
@@ -2104,7 +2105,7 @@ int main(int argc, char** argv) {
     ui->on_gain_changed([&](float v) {
         if (!lists.haveGain) { return; }
         FoxCommand c = op(FOXAPI_OP_SET_GAIN); std::snprintf(c.text, sizeof(c.text), "%s", lists.gainStage.c_str());
-        c.num[0] = lists.gainMin + (lists.gainMax - lists.gainMin) * v; submit(c, static_cast<std::uint32_t>(radios.selected) + 1u);   // aimed at the radio whose stage name this is
+        c.num[0] = cascade::core::snapGainDb(lists.gainMin + (lists.gainMax - lists.gainMin) * v, lists.gainMin, lists.gainMax, lists.gainStep); submit(c, static_cast<std::uint32_t>(radios.selected) + 1u);   // aimed at the radio whose stage name this is
     });
     ui->on_gain_auto_clicked([&] { FoxCommand c = op(FOXAPI_OP_SET_DEVICE_AGC); c.ival[0] = (state.flags & FOXAPI_RX_DEVICE_AGC) ? 0 : 1; submit(c); });
     // (the bias tee's two callbacks - on -> off at once, and the question's "Turn it on" with the radio the question named - are the signal publisher's: signal_publish.cpp wire())
@@ -3702,6 +3703,7 @@ int main(int argc, char** argv) {
             if (readListFor(api, session, listRadioNow(), FOXAPI_LIST_GAINS, 0, &it) > 0) {
                 const double range = std::max(1e-9, lists.gainMax - lists.gainMin);
                 ui->set_gain_norm(static_cast<float>(std::clamp((it.value[3] - lists.gainMin) / range, 0.0, 1.0)));
+                ui->set_gain_wheel_step(cascade::core::gainWheelStep(lists.gainMin, lists.gainMax, lists.gainStep));
                 gainTxt = gainText(true, agc, it.value[3], lists.gainUnit);
             }
             ui->set_gain_hint(ss(gainHintText(agc, lists.gainStage, state.deviceName)));   // user bug A: under automatic gain the slider is off, and the hint says why

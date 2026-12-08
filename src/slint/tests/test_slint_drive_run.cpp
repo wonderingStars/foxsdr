@@ -30,6 +30,7 @@
 #include <regex>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 #include <algorithm>
 
@@ -151,6 +152,7 @@ struct Header {
     std::string args;         // args=<argument>: handed to the window after --frames
     std::string restart;      // restart=<file under tests/drive/restart>: after the run the SAME scratch profile (the settings file the first run wrote, the engine's own saved radios) is started again with this script (docs/multi-radio-records/screen-s6.md: "quit, start again")
     std::string hl2sim;       // hl2sim=127.x.y.z:<port> (lane HF1): a stand-in openHPSDR radio on loopback (tests/tool_hl2_sim) beside the window, found by its search
+    std::vector<std::string> hl2log;   // hl2log=<text> (may be repeated; a space is written ~): what the stand-in's log must hold when the window has closed
     std::map<std::string, std::string> env;
 };
 
@@ -264,6 +266,7 @@ Header parseHeader(const std::string& script) {
             else if (key == "radios") { h.userRadios = (value == "user"); }   // the user's SoapySDR modules (docs 6.51: a hardware run)
             else if (key == "updatecheck") { h.updateCheck = (value == "on"); }   // the Updates tick on (docs 6.63: the kill switch's notice)
             else if (key == "restart") { h.restart = value; }
+            else if (key == "hl2log") { std::string want = value; for (char& c : want) { if (c == '~') { c = ' '; } } h.hl2log.push_back(want); }
             else if (key == "hl2sim") { h.hl2sim = value; h.env["FOXSDR_NET_RADIO_TARGET"] = value; }   // the search goes to the stand-in and nowhere else
             else if (key == "args") { h.args = value; }                       // one more argument for the window ("--vehicle": the start-with-Windows start, CV1c)
             else if (key == "patchdoc") { h.patchdoc = value; }
@@ -619,6 +622,16 @@ int main(int argc, char** argv) {
         if (!up) { return testSummary("test_slint_drive_run"); }
     }
     const Run r = run("\"" + exe + "\" --frames " + std::to_string(h.frames) + (h.args.empty() ? std::string() : " " + h.args) + " 2>&1");
+    if (!h.hl2log.empty()) {   // what reached the stand-in radio (lane HF1); it writes its log twice a second
+        std::this_thread::sleep_for(std::chrono::milliseconds(900));
+        std::ifstream f(dir / "hl2sim.log");
+        const std::string got((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        for (const std::string& want : h.hl2log) {
+            const bool there = got.find(want) != std::string::npos;
+            if (!there) { std::printf("the stand-in's log does not hold \"%s\":\n%s\n", want.c_str(), got.c_str()); }
+            CHECK(there);
+        }
+    }
     const std::string ticks = std::to_string(h.frames) + " of " + std::to_string(h.frames) + " ticks, exit 0";
     const bool finished = r.out.find(ticks) != std::string::npos;
     // THE WINDOW'S SIZE IS PART OF WHAT THE SCRIPT DECLARES. The window says the size it has at its second tick; a desktop that gave it less than size= asked

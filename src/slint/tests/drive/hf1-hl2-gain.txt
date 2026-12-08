@@ -1,0 +1,39 @@
+#! frames=1900 size=1600x900 bank=0 sections=0:1 hl2sim=127.0.0.3:41995 config=hf1-hl2-saved.json hl2log=43, hl2log=lna_code~22
+# hf1-hl2-gain (lane HF1): a Hermes-Lite 2 stand-in is restored from the settings file at start (the path on which the radio's model word is "other"), and its gain is moved from the Source section's "LNA gain" slider and from the top bar's "Gain" slider by a press on the track, a drag, the wheel and the arrow keys. The radio declares whole decibels (-12..+48). Every move reaches it as a whole decibel and nothing is refused. 0.71 of the track is 30.6 dB (the stand-in is sent code 43, 31 dB); the last move, 0.37, is 10.2 dB (code 22). The advisory beside the open radio names it, never "other".
+10 state running == 1
+wait 4000
+state fact.radio.1.source == hpsdr1
+state fact.source.scanGate == "HPSDR: Hermes Lite"
+slider "LNA gain" 0.71
+wait 1500
+state fact.status.sourceError == ""
+shot "hf1-gain-source-slider.png"
+drag "LNA gain" -23 0
+wait 1500
+state fact.status.sourceError == ""
+click "LNA gain"
+wait 500
+key right
+wait 1500
+state fact.status.sourceError == ""
+scroll "LNA gain" -60
+wait 1500
+state fact.status.sourceError == ""
+slider "Gain" 0.83
+wait 1500
+state fact.status.sourceError == ""
+drag "Gain" -17 0
+wait 1500
+state fact.status.sourceError == ""
+click "Gain"
+wait 500
+key left
+wait 1500
+state fact.status.sourceError == ""
+scroll "Gain" -60
+wait 1500
+state fact.status.sourceError == ""
+slider "Gain" 0.37
+wait 2000
+state fact.status.sourceError == ""
+shot "hf1-gain-top-bar.png"

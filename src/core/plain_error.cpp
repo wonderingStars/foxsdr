@@ -291,12 +291,25 @@ bool hpsdrSentence(const std::string& text, std::string& out) {
     return false;
 }
 
+// The same for a setting the protocol 1 source refused (lane HF1). Not part of hpsdrSentence: that one also says whether a radio did not open or stopped.
+bool hpsdrRefusal(const std::string& text, std::string& out) {
+    namespace words = cascade::core::hpsdrwords;
+    for (const char* const sentence : {words::kLnaRange, words::kAttenRange, words::kNoGainControl, words::kOnlyLna, words::kOnlyAtten, words::kTunesRedPitaya, words::kTunesHl2,
+                                       words::kTunesAtMost, words::kRatesRedPitaya, words::kRatesHpsdr, words::kNotSentLna, words::kNotSentAtten, words::kNotSentRate, words::kNotSentFrequency}) {
+        if (text == sentence) {
+            out = tr(sentence);
+            return true;
+        }
+    }
+    return false;
+}
+
 }  // namespace
 
 std::string plainSourceLine(const std::string& line) {
     if (line.empty()) { return line; }
     std::string said;
-    if (hpsdrSentence(line, said)) { return said; }
+    if (hpsdrSentence(line, said) || hpsdrRefusal(line, said)) { return said; }
     static const char kDidNotOpen[] = " did not open";
     if (cascade::gui::standInSentence(line)) {
         const std::size_t at = line.find(kDidNotOpen);

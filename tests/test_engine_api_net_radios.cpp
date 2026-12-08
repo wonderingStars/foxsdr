@@ -187,6 +187,10 @@ void testFoundAtStartAndOnKey() {
     // N6: the model of the row, never its address
     CHECK(cascade::gui::modelFromNativeLabel("Hermes Lite 2 (at 192.168.1.20)") == "Hermes Lite 2");
     CHECK(cascade::gui::modelFromNativeLabel("RTL-SDR Blog V4 (serial 00000001)") == "RTL-SDR Blog V4");
+    // (lane HF1) a radio opened by its address has no model: a sentence on screen names it by the source's own name, never "other", never its address or hardware number
+    CHECK_EQ(cascade::gui::shownRadioName("other", "HPSDR: Hermes_Lite (02:00:00:00:00:01, version 73)"), std::string("HPSDR: Hermes Lite"));
+    CHECK_EQ(cascade::gui::shownRadioName("Hermes Lite 2", "HPSDR: Hermes_Lite (02:00:00:00:00:01, version 73)"), std::string("Hermes Lite 2"));
+    CHECK_EQ(cascade::gui::shownRadioName("other", ""), std::string("other"));
     CHECK(cascade::engine::isNetworkRadioRow({"hpsdr1", "x", "y"}) && !cascade::engine::isNetworkRadioRow({"rtlsdr", "x", "y"}));
 }
 
