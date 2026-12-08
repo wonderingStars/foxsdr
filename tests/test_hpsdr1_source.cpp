@@ -432,8 +432,11 @@ void testOpenAndStream(const char* profile, int rate, bool generic) {
         const auto gs = s.gains();
         CHECK(gs.size() == 1 && gs[0].name == "Attenuator" && gs[0].minDb == 0 && gs[0].maxDb == 31);
         CHECK(s.setGainDb("Attenuator", 20.0) && s.gainDb("Attenuator") == 20.0);
-        CHECK(!s.setGainDb("Attenuator", 32.0) && !s.setGainDb("Attenuator", -1.0) && !s.setGainDb("Attenuator", 2.5) && !s.setGainDb("Other", 3.0));
+        CHECK(!s.setGainDb("Attenuator", 32.0) && !s.setGainDb("Attenuator", -1.0) && !s.setGainDb("Attenuator", 31.4) && !s.setGainDb("Attenuator", std::nan("")) && !s.setGainDb("Other", 3.0));
         CHECK(s.gainDb("Attenuator") == 20.0);
+        // a fraction inside the range is the nearest whole decibel
+        CHECK(s.setGainDb("Attenuator", 2.4) && s.gainDb("Attenuator") == 2.0 && s.setGainDb("Attenuator", 2.6) && s.gainDb("Attenuator") == 3.0);
+        CHECK(s.setGainDb("Attenuator", 20.0));
     } else {
         CHECK(s.gains().empty() && !s.setGainDb("Attenuator", 3.0));
     }

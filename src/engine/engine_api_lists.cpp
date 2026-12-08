@@ -1860,7 +1860,7 @@ void Engine::buildApiListsSource(ApiListBlock& b) {
         std::string gate;
         std::string skip;
         if (gated) {
-            gate = soapyScanGateDevice();
+            gate = cascade::gui::shownRadioName(soapyScanGateDevice(), rx().pipeline_.activeSource().name());
             const cascade::gui::SoapyScanPlan plan = soapyScanPlan();
             if (plan.mode == cascade::gui::SoapyScanMode::SkipSome) { skip = joined(plan.skipDrivers); }
         }

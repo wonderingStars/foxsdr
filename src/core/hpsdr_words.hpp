@@ -43,4 +43,20 @@ inline constexpr const char* kCancelled = FOX_TR_NOOP("the open was cancelled");
 // Who did not open, when only the kind is known (the address box was empty or held an address, so there is no radio's name to say).
 inline constexpr const char* kTheRadio = FOX_TR_NOOP("The HPSDR radio");
 
+// (lane HF1) A SETTING THE SOURCE REFUSED, shown under the Source section while the radio keeps running. The English is what it always was.
+inline constexpr const char* kLnaRange = FOX_TR_NOOP("the LNA gain takes whole decibels, -12 to +48");
+inline constexpr const char* kAttenRange = FOX_TR_NOOP("the attenuator takes whole decibels, 0 to 31");
+inline constexpr const char* kNoGainControl = FOX_TR_NOOP("this radio has no gain control");
+inline constexpr const char* kOnlyLna = FOX_TR_NOOP("this radio has one gain, \"LNA gain\"");
+inline constexpr const char* kOnlyAtten = FOX_TR_NOOP("this radio has one gain, \"Attenuator\"");
+inline constexpr const char* kTunesRedPitaya = FOX_TR_NOOP("the Red Pitaya receiver tunes 0 to 61.44 MHz");
+inline constexpr const char* kTunesHl2 = FOX_TR_NOOP("the Hermes-Lite 2 receiver tunes 0 to 38.4 MHz");
+inline constexpr const char* kTunesAtMost = FOX_TR_NOOP("the frequency field is 32 bits: 4.29 GHz at most");
+inline constexpr const char* kRatesRedPitaya = FOX_TR_NOOP("this radio takes 48000, 96000 or 192000 samples per second");
+inline constexpr const char* kRatesHpsdr = FOX_TR_NOOP("an HPSDR radio takes 48000, 96000, 192000 or 384000 samples per second");
+inline constexpr const char* kNotSentLna = FOX_TR_NOOP("could not send the new LNA gain to the radio");
+inline constexpr const char* kNotSentAtten = FOX_TR_NOOP("could not send the new attenuation to the radio");
+inline constexpr const char* kNotSentRate = FOX_TR_NOOP("could not send the new rate to the radio");
+inline constexpr const char* kNotSentFrequency = FOX_TR_NOOP("could not send the new frequency to the radio");
+
 }  // namespace cascade::core::hpsdrwords

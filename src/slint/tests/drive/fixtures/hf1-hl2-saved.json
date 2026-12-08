@@ -1,0 +1,1 @@
+{ "telemetryEnabled": false, "updateCheckEnabled": false, "mainView": "receiver", "bandPlanOverlay": false, "sourceKind": "hpsdr1", "nativeArgs": "hpsdr1=127.0.0.3:41995,profile=hl2", "centerHz": 7100000.0, "sampleRateHz": 192000.0, "volume": 0 }

@@ -193,4 +193,29 @@ bool applyChoice(State& s, const std::string& id, const std::string& text) {
     return false;
 }
 
+std::string addressOf(const RadioInfo& r) { return r.port == kDefaultPort ? r.ip : r.ip + ":" + std::to_string(r.port); }
+
+std::string rowIdFor(const RadioInfo& r) {
+    std::string id = kPrefix + "hpsdr1=" + addressOf(r);
+    if (!r.mac.empty()) { id += ",mac=" + r.mac; }
+    if (r.hl2) { id += ",profile=hl2"; }
+    return id;
+}
+
+std::string foundLine(const RadioInfo& r) { return formatText(tr("Found on your network: %s at %s"), r.family.c_str(), addressOf(r).c_str()); }
+
+std::string foundKeyLabel(const RadioInfo& r) { return formatText(tr("Use the radio at %s"), addressOf(r).c_str()); }
+
+std::string noAnswerAddition(const std::string& typedHost, const std::vector<RadioInfo>& found, bool outsideOwn) {
+    std::string out;
+    if (outsideOwn) { out = tr("That address is not on this computer's own network. Home network addresses usually begin 192.168: check the address."); }
+    std::string list;
+    for (const RadioInfo& r : found) {
+        if (r.ip == typedHost) { continue; }   // the one typed: "it was found" would contradict the sentence that says nothing answered there
+        list += (list.empty() ? "" : ", ") + r.family + " (" + addressOf(r) + ")";
+    }
+    if (!list.empty()) { out += (out.empty() ? "" : " ") + formatText(tr("A radio was found on your network: %s. Press its key above to use it."), list.c_str()); }
+    return out;
+}
+
 }  // namespace foxsdr::slintnetradio

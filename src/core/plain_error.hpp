@@ -45,6 +45,8 @@ std::string plainStoppedText(const std::string& reason);
 bool isHpsdrSentence(const std::string& text);
 // True when `line` is the "<radio> did not open: ..." sentence of an HPSDR radio, the generator running in its place.
 bool isHpsdrStandIn(const std::string& line);
+// (lane HF1) True when `english` is the "no HPSDR radio answered at <address>" sentence (core/hpsdr_words.hpp, kNoAnswerAt); `host` is then that address.
+bool hpsdrNoAnswerAtHost(const std::string& english, std::string& host);
 
 }  // namespace cascade::core::plainerr
 

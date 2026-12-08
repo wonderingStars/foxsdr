@@ -16,6 +16,7 @@
 #include "core/display_number.hpp"
 #include "core/engine_vocab.hpp"
 #include "core/freq_converter.hpp"
+#include "core/gain_step.hpp"
 #include "core/i18n.hpp"
 #include "core/iq_file_box.hpp"
 #include "core/ppm_correction.hpp"
@@ -788,6 +789,8 @@ SourceModel readSource(TableReader& t, const FoxReceiverState& st, const ReadOpt
                 const bool steps = g.unit == "step";
                 g.lo = it.value[1] > it.value[0] ? it.value[0] : kSoapyGainMinDb;
                 g.hi = it.value[1] > it.value[0] ? it.value[1] : kSoapyGainMaxDb;
+                g.step = it.value[2];
+                g.wheel_step = cascade::core::gainWheelStep(g.lo, g.hi, g.step);
                 g.value = it.value[3];
                 g.norm = gainNorm(g.lo, g.hi, g.value);
                 g.text = gainText(g.value, steps);
@@ -1609,7 +1612,8 @@ Command opAutoGain(bool on) { return make(cmd::makeInt(FOXAPI_OP_SET_DEVICE_AGC,
 Command opGainChanged(const SourceModel& m, int stage, float norm) {
     if (!inRange(stage, m.stages.size())) { return {}; }
     const GainStage& g = m.stages[static_cast<std::size_t>(stage)];
-    return make(cmd::makeText(FOXAPI_OP_SET_GAIN, g.name, 0, 0, gainFromNorm(g.lo, g.hi, norm, g.unit == "step")));
+    const double db = cascade::core::snapGainDb(gainFromNorm(g.lo, g.hi, norm, g.unit == "step"), g.lo, g.hi, g.step);
+    return make(cmd::makeText(FOXAPI_OP_SET_GAIN, g.name, 0, 0, db));
 }
 Command opBiasTee(bool on, const std::string& radioKey) {
     // OFF is immediate and names nothing; an ON carries the radio the person was asked about (FOXAPI_NOT_FOUND if another is open now).
