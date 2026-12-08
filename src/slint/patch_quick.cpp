@@ -16,6 +16,7 @@
 #include <cstring>
 
 #include "core/i18n.hpp"
+#include "core/list_text.hpp"
 #include "core/patch_device_label.hpp"
 #include "core/plugin_abi.h"
 #include "core/utf8_text.hpp"
@@ -220,13 +221,19 @@ void PatchPage::quickBuild(TableReader& table) {
 
     // --- the radios the picker offers ------------------------------------------------------------------------------------------------------------------
     std::map<std::string, cc::ConverterSetting> converters;
-    quickItems(table, FOXAPI_LIST_CONVERTERS, [&converters](const FoxListItem& it) {
+    quickItems(table, FOXAPI_LIST_CONVERTERS, [&converters, &table](const FoxListItem& it) {
         cc::ConverterSetting c;
         const int mode = static_cast<int>(it.value[0]);
         c.mode = mode == 1 ? cc::ConverterMode::Up : (mode == 2 ? cc::ConverterMode::Down : cc::ConverterMode::Off);
         c.loHz = it.value[1];
         c.inverted = it.value[2] != 0.0;
-        converters[it.detail] = c;
+        // A radio key can be longer than the item's detail: then the whole one is in the fact, and a setting filed under half a key is a setting the radio never gets.
+        std::string key = it.detail;
+        if (cc::listTextMayBeCut(it.detail)) {
+            const std::string whole = quickFact(table, "fact.converter.key." + std::to_string(it.index + 1));
+            if (!whole.empty()) { key = whole; }
+        }
+        converters[key] = c;
     });
     const int count = std::max(1, std::atoi(quickFact(table, "fact.radio.count").c_str()));
     std::map<int, std::string> held;

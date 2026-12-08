@@ -2757,11 +2757,12 @@ int main(int argc, char** argv) {
     const auto readDeviceRows = [&] {
         deviceRows.clear();
         const std::int32_t n = api->read_list(session, FOXAPI_LIST_DEVICES, 0, nullptr);
+        foxsdr::slintkit::LiveTable table(api, session);
         for (std::int32_t i = 0; i < n && i < 64; ++i) {
             FoxListItem it{}; it.structSize = sizeof(it);
             if (api->read_list(session, FOXAPI_LIST_DEVICES, static_cast<std::uint32_t>(i), &it) <= i) { break; }
-            DeviceRow row; row.index = i; row.name = it.name; row.detail = it.detail;
-            deviceRows.push_back(std::move(row));
+            // An id longer than the entry holds is read whole (radio_mix_logic deviceRowOf): a cut one opens nothing, or something else.
+            deviceRows.push_back(deviceRowOf(i, it, [&table](const std::string& key, std::string& out) { return table.fact(key, out); }));
         }
     };
     const auto addFromCard = [&](int slot, int choice, const std::string& typed) {
@@ -2774,12 +2775,20 @@ int main(int argc, char** argv) {
         if (id.empty()) { return; }
         // A radio the local-network search found opens its SETUP SCREEN first (what it said about itself, the rate); the screen's Open sends the same RADIO_ADD, below
         if (netRadioSetup && foxsdr::slintnetradio::isNetworkRowId(id)) { (void)netRadioSetup->open(id, foxsdr::slintnetradio::Mode::Add, slot); return; }
-        FoxCommand c = op(FOXAPI_OP_RADIO_ADD);
-        c.ival[0] = slot;
-        c.ival[1] = 1;   // a radio added from the card starts running, as the first radio does
-        std::snprintf(c.text, sizeof(c.text), "%s", id.c_str());
+        // An I/Q file path can be longer than the command's own text: it then travels beside the command (submit_text), whole. Cut to fit it would name another file.
+        const cascade::core::cmd::QueuedCommand add = addRadioCommand(slot, id);
         addTicket = 0;
-        submit(c);
+        if (add.longText.empty()) {
+            submit(add.c);
+        } else {
+            FoxCommand c = add.c;
+            c.structSize = sizeof(c);
+            aimAt(c, 0);
+            FoxSubmitResult r{}; r.structSize = sizeof(r);
+            const std::int32_t rc = FOXAPI_HAS(api, submit_text) ? api->submit_text(session, &c, add.longText.data(), static_cast<std::uint32_t>(add.longText.size()), &r) : -1;
+            lastTicket = rc < 0 ? 0 : r.ticket;
+            if (rc < 0) { std::fprintf(stderr, "foxsdr-slint: submit op 0x%04x refused by the call: %d\n", c.op, rc); }
+        }
         addTicket = lastTicket;
         // 0.99.113 (review M1): a refused ADD raises NO popup. The Add-a-radio sheet stays open for a refusal and is declared after the Handover sheet in main.slint, so a popup raised on that sheet would be
         // drawn under it and show up later. The card shows the engine's refusal sentence itself (addNote); only the Source list's click (signal_publish.cpp) raises the popup.

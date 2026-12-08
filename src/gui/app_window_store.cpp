@@ -25,6 +25,7 @@
 #include "core/app_commands.hpp"
 #include "core/config.hpp"
 #include "core/i18n.hpp"
+#include "core/list_text.hpp"
 #include "core/plugin_repo_data.hpp"
 #include "gui/page_geometry.hpp"
 #include "gui/plugin_store_view.hpp"
@@ -236,7 +237,7 @@ cascade::gui::StoreListCache& AppWindow::storeLists(bool full) {
             pn.path.clear();
             pn.reason.clear();
             if (pn.state == cascade::gui::PictureState::Pending) { c.pictureBusy = true; }
-            const bool cut = std::strlen(it.detail) >= sizeof(it.detail) - 1u;
+            const bool cut = cascade::core::listTextMayBeCut(it.detail);
             if (pn.state == cascade::gui::PictureState::Ready || pn.state == cascade::gui::PictureState::Failed) {
                 std::string& into = pn.state == cascade::gui::PictureState::Ready ? pn.path : pn.reason;
                 if (cut) {

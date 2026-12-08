@@ -16,6 +16,7 @@
 #include "core/airband_data.hpp"
 #include "core/diag_log.hpp"
 #include "core/i18n.hpp"
+#include "core/list_text.hpp"
 #include "core/mp3_support.hpp"
 #include "core/patch_audio_rate.hpp"
 #include "core/patch_device_label.hpp"
@@ -171,7 +172,7 @@ void readLists(TableReader& table, std::uint64_t listSeq, PatchLists& c) {
         d.label = it.name;
         d.key = it.detail;
         // A key the item cut (159 bytes) is read whole.
-        if (std::strlen(it.detail) >= sizeof(it.detail) - 1u) { d.key = factOf(table, "fact.patch.device." + std::to_string(it.id)); }
+        if (cascade::core::listTextMayBeCut(it.detail)) { d.key = factOf(table, "fact.patch.device." + std::to_string(it.id)); }
         d.rate_hz = it.value[0];
         c.devices.push_back(std::move(d));
     });
