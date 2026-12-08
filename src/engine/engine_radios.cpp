@@ -238,6 +238,7 @@ void Engine::removeReceiverSlot(std::size_t slot) {
     // same phase and threshold as stopReceiver (core/stall_context.hpp kStopWaits; the sums are stated there), and a beat at the end (review of fix/freezes, must-fix 4b).
     const cascade::core::stall::PassPhaseScope inStop(cascade::core::stall::PassPhase::Stop);
     wireBStopIqOut(slot);   // wire-b: the radio's network I/Q output ends before its pipeline goes
+    handoffRadioRemoved(slot);   // a "move it here" question about this radio goes with it (pumpHandoff selects the radio by this slot)
     cascade::core::diagLogf("radio: radio %u removed", static_cast<unsigned>(slot + 1u));
     {
         RadioWork w(*this, slot);
