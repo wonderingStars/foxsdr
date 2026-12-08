@@ -3329,6 +3329,7 @@
   "Receives pictures with %s.": "Ontvangt beelden met %s.",
   "Reception": "Ontvangst",
   "Reconnect it and pick the source again, or switch to the signal generator.": "Sluit hem opnieuw aan en kies de bron nogmaals, of schakel over naar de signaalgenerator.",
+  "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "De radio is geopend, maar er komen geen gegevens binnen. Controleer de kabel en de voeding. Probeer het opnieuw door over te schakelen naar de signaalgenerator en daarna de radio weer te kiezen. Zit hij op een USB-hub, probeer dan een poort van de computer zelf.",
   "Record I/Q on a breach": "I/Q opnemen bij een overschrijding",
   "Record IQ": "IQ opnemen",
   "Record audio": "Audio opnemen",

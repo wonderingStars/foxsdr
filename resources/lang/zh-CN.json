@@ -3329,6 +3329,7 @@
   "Receives pictures with %s.": "使用 %s 接收图像。",
   "Reception": "接收",
   "Reconnect it and pick the source again, or switch to the signal generator.": "重新连接后再次选择信号源，或切换到信号发生器。",
+  "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "电台已打开，但没有收到它发来的任何数据。请检查它的连接线和电源。要重试，请先切换到信号发生器，然后重新选择该电台。如果它接在 USB 集线器上，请改用电脑本身的端口。",
   "Record I/Q on a breach": "越限时录制 I/Q",
   "Record IQ": "录制 IQ",
   "Record audio": "录制音频",

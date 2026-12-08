@@ -3329,6 +3329,7 @@
   "Receives pictures with %s.": "Приймає зображення: %s.",
   "Reception": "Прийом",
   "Reconnect it and pick the source again, or switch to the signal generator.": "Під'єднайте його знову й ще раз виберіть джерело або перемкніться на генератор сигналу.",
+  "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "Радіо відкрилося, але дані від нього не надходять. Перевірте його кабель і живлення. Щоб спробувати ще раз, перемкніться на генератор сигналу, а потім знову виберіть радіо. Якщо воно під'єднане через USB-концентратор, спробуйте порт самого комп'ютера.",
   "Record I/Q on a breach": "Записувати I/Q під час порушення",
   "Record IQ": "Записувати IQ",
   "Record audio": "Записувати аудіо",

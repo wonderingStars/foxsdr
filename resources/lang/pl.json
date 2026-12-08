@@ -3329,6 +3329,7 @@
   "Receives pictures with %s.": "Odbiera obrazy za pomocą %s.",
   "Reception": "Odbiór",
   "Reconnect it and pick the source again, or switch to the signal generator.": "Podłącz go ponownie i wybierz źródło jeszcze raz albo przełącz na generator sygnału.",
+  "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "Radio zostało otwarte, ale nie napływają z niego żadne dane. Sprawdź jego kabel i zasilanie. Aby spróbować ponownie, przełącz na generator sygnału, a potem wybierz radio jeszcze raz. Jeśli jest podłączone do koncentratora USB, spróbuj portu w samym komputerze.",
   "Record I/Q on a breach": "Nagrywaj I/Q przy przekroczeniu",
   "Record IQ": "Nagrywaj IQ",
   "Record audio": "Nagrywaj audio",

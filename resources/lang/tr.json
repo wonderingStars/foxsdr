@@ -3329,6 +3329,7 @@
   "Receives pictures with %s.": "%s ile resim alır.",
   "Reception": "Alım",
   "Reconnect it and pick the source again, or switch to the signal generator.": "Yeniden bağlayıp kaynağı tekrar seçin ya da sinyal üretecine geçin.",
+  "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "Alıcı açıldı ancak ondan veri gelmiyor. Kablosunu ve güç beslemesini kontrol edin. Yeniden denemek için sinyal üretecine geçin, ardından alıcıyı tekrar seçin. Bir USB çoklayıcıya takılıysa bilgisayarın kendi bağlantı noktasını deneyin.",
   "Record I/Q on a breach": "İhlalde I/Q kaydet",
   "Record IQ": "IQ kaydet",
   "Record audio": "Ses kaydet",

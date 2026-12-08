@@ -3329,6 +3329,7 @@
   "Receives pictures with %s.": "Priima vaizdus naudodamas %s.",
   "Reception": "Priėmimas",
   "Reconnect it and pick the source again, or switch to the signal generator.": "Vėl prijunkite jį ir iš naujo pasirinkite šaltinį arba perjunkite į signalų generatorių.",
+  "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "Radijas atidarytas, bet iš jo negaunama jokių duomenų. Patikrinkite jo laidą ir maitinimą. Norėdami bandyti dar kartą, perjunkite į signalų generatorių, tada vėl pasirinkite radiją. Jei jis prijungtas prie USB šakotuvo, pabandykite paties kompiuterio prievadą.",
   "Record I/Q on a breach": "Įrašyti I/Q pažeidus ribą",
   "Record IQ": "Įrašyti IQ",
   "Record audio": "Įrašyti garsą",

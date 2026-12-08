@@ -11612,7 +11612,10 @@ void Engine::healthPoll() {
     }
     // AN OPENED RADIO'S SAMPLES HAVE ARRIVED: every radio's watch, the receivers' and the Patch page's.
     for (const std::unique_ptr<Receiver>& r : receivers_) {
-        if (r) { countRadioSamples(*r); }
+        if (r) {
+            countRadioSamples(*r);
+            noteSilentRadio(*r);
+        }
     }
     for (auto it = patchRadioWatch_.begin(); it != patchRadioWatch_.end();) {
         const cascade::core::patch::NodeId node = (it++)->first;   // (stepped first: counting erases the entry)
@@ -11678,6 +11681,42 @@ void Engine::healthWatchSamples(const std::string& kind) {
     // The newest frame the pipeline holds right now, if any, is the baseline.
     r.healthWatchSeq_ = r.pipeline_.getLatestFrame(r.healthProbe_) ? r.healthProbe_.seq : 0;
     r.healthWatching_ = true;
+    unsaySilentRadio(r);
+    r.silentReadBase_ = r.pipeline_.sourceSamplesRead();
+    r.silentFromS_ = -1.0;
+    r.silentWatch_ = true;
+}
+
+void Engine::unsaySilentRadio(Receiver& r) {
+    if (!r.silentSaid_.empty() && r.sourceError_ == r.silentSaid_) { r.sourceError_.clear(); }
+    r.silentSaid_.clear();
+}
+
+// A RADIO THAT OPENS AND SENDS NOTHING (silent-user-loss L3): several drivers take a read that times out as "nothing yet" for ever (Airspy, Airspy HF+,
+// Mirics, RX888, Pluto, AOR), so the window showed an open radio and an empty spectrum and no word why. One rule for every driver: running for ten seconds
+// since the open with not one sample read. A driver with its own, shorter rule faults first and its sentence stands (a faulted receiver is not judged).
+// Nothing is logged or sent from here: the radio journal's "opened, no samples" event (engine_radio_reports.cpp) is the report of it.
+void Engine::noteSilentRadio(Receiver& r) {
+    constexpr double kSilentAfterS = 10.0;
+    if (!r.silentWatch_) { return; }
+    if (r.pipeline_.sourceSamplesRead() != r.silentReadBase_) {
+        r.silentWatch_ = false;
+        unsaySilentRadio(r);
+        return;
+    }
+    if (!r.pipeline_.running() || r.pipeline_.faulted()) {
+        r.silentFromS_ = -1.0;
+        unsaySilentRadio(r);
+        return;
+    }
+    const double now = clockS();
+    if (r.silentFromS_ < 0.0) { r.silentFromS_ = now; }
+    // Not over another line: a refusal or a device error already there is the more urgent one.
+    if (now - r.silentFromS_ >= kSilentAfterS && r.sourceError_.empty()) {
+        r.silentSaid_ = tr("The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, "
+                           "then pick the radio again. If it is on a USB hub, try a port on the computer itself.");
+        r.sourceError_ = r.silentSaid_;
+    }
 }
 
 // A spectrum frame newer than the newest one the pipeline held when the radio was installed can only have been made from this radio's samples (installing a
@@ -11692,6 +11731,8 @@ void Engine::countRadioSamples(Receiver& r) {
 void Engine::settleRadioSamples(Receiver& r) {
     countRadioSamples(r);
     r.healthWatching_ = false;
+    r.silentWatch_ = false;
+    unsaySilentRadio(r);
 }
 
 void Engine::countPatchRadioSamples(cascade::core::patch::NodeId node) {

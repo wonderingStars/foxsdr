@@ -3329,6 +3329,7 @@
   "Receives pictures with %s.": "Képeket fogad ezzel: %s.",
   "Reception": "Vétel",
   "Reconnect it and pick the source again, or switch to the signal generator.": "Csatlakoztassa újra, és válassza ki ismét a forrást, vagy váltson a jelgenerátorra.",
+  "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "A rádió megnyílt, de nem érkezik tőle adat. Ellenőrizze a kábelét és a tápellátását. Az újrapróbáláshoz váltson a jelgenerátorra, majd válassza ki ismét a rádiót. Ha USB-elosztóra van kötve, próbálja ki a számítógép saját portját.",
   "Record I/Q on a breach": "I/Q rögzítése túllépéskor",
   "Record IQ": "IQ felvétele",
   "Record audio": "Hang felvétele",

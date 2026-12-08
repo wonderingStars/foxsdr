@@ -2353,6 +2353,9 @@ private:
     // way, so every open is counted on one side or the other and never by the next source's samples.
     void countRadioSamples(Receiver& r);
     void settleRadioSamples(Receiver& r);
+    // Says on the Source error line that an open, running radio has sent nothing for ten seconds, and takes the sentence off when that stops being true.
+    void noteSilentRadio(Receiver& r);
+    static void unsaySilentRadio(Receiver& r);
     void countPatchRadioSamples(cascade::core::patch::NodeId node);
     void settlePatchRadioSamples(cascade::core::patch::NodeId node);
     // --- THE RADIO REPORTS (wave 8; core/radio_reporter.hpp, docs/multi-radio-records/radio-reports-app.md) ---------------------------------------
