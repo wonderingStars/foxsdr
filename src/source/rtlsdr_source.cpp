@@ -76,6 +76,8 @@ constexpr std::chrono::milliseconds kReaderStandAside{1};
 // How long a rate change waits for the reader to restart the stream (see restartStreamOnReader). A reader between two bulk reads answers within one of them;
 // this is for one that is busy with a recovery of its own, and past it the rate change starts the stream itself.
 constexpr std::chrono::milliseconds kRestartHandoverWait{5000};
+// How long a stream start waits after the endpoint reset was refused before its one other try (see openStreamLocked).
+constexpr std::chrono::milliseconds kResetRetryWait{50};
 
 // ---------------------------------------------------------------------------
 
@@ -395,8 +397,19 @@ bool transportSaysGone(const std::string& text) {
 //
 // THE FIFO RESET must be the last thing before the pipe opens. The endpoint FIFO holds whatever the demodulator produced since the last stream; reading it
 // would deliver a buffer that begins halfway through an I/Q pair, and every sample after it would have I and Q swapped.
+//
+// ONE OTHER TRY (field reports: an open radio closed at a stream start because one of the two reset writes was refused). A moment is left, the chip object is
+// given a new operation (a write that timed out would otherwise fail the second try without reaching USB) and both writes are made again. A refusal that stays
+// carries the transport's own words, the last call's: a report can then tell a timeout from a refusal from a device that has gone.
 std::string openStreamLocked(RtlSdrSource::Link& link) {
-    if (!link.rtl->resetBuffer()) { return "the radio would not reset its endpoint before streaming"; }
+    if (!link.rtl->resetBuffer()) {
+        const std::string first = link.transport->lastError();
+        std::this_thread::sleep_for(kResetRetryWait);
+        link.rtl->clearError();
+        link.rtl->beginOperation();
+        if (!link.rtl->resetBuffer()) { return "the radio would not reset its endpoint before streaming: " + link.transport->lastError(); }
+        core::diagLogf("source: the RTL-SDR refused the endpoint reset and took it on a second try (%s)", first.c_str());
+    }
     if (!link.transport->beginBulkStream(kBulkEndpoint, kBulkBufferBytes, kBulkBufferCount)) {
         return "the radio's bulk endpoint would not start: " + link.transport->lastError();
     }

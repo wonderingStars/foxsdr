@@ -2773,6 +2773,7 @@ src/source/rtlsdr_source.cpp::RtlSdrSource::startStreamLocked::seterr::why	ALLOW
 src/source/rtlsdr_source.cpp::readerLoop::errassign::why	ALLOW	handed to the rate change that asked for the restart, which latches it with noteFault and so reports it	fix119 J4 2026-12-07
 src/source/rtlsdr_source.cpp::RtlSdrSource::setSampleRateHz::seterr::why	ALLOW	latched and reported by the noteFault call on the next line	fix119 J4 2026-12-07
 src/source/rtlsdr_source.cpp::noteFault::errassign::std move msg	ALLOW	plumbing: stores, clears or forwards an error value; the failing call is its own site	seed
+src/source/rtlsdr_source.cpp::openStreamLocked::log::source the rtlsdr refused the endpoint reset and took it on	ALLOW	a stream start whose second try worked: nothing failed for the person; a second try that also fails is returned to the caller, which latches it with noteFault	fix120 FX4 2026-12-08
 src/source/rx888_firmware.cpp::parseFx3Image::errassign::a firmware section runs past the end of the image words	ALLOW	parse / validation text in a protocol or file helper; carried upward by the owning source, classified there	seed
 src/source/rx888_firmware.cpp::parseFx3Image::errassign::buf	ALLOW	parse / validation text in a protocol or file helper; carried upward by the owning source, classified there	seed
 src/source/rx888_firmware.cpp::parseFx3Image::errassign::the firmware image ends before its checksum	ALLOW	parse / validation text in a protocol or file helper; carried upward by the owning source, classified there	seed
