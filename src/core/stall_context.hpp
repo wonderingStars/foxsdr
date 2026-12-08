@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <thread>
 
 // (No <windows.h> here: this header is included by diag_log.hpp and so by nearly everything, and a window-system header must not follow it everywhere. The one
 // function it needs is declared as the system declares it.)
@@ -344,6 +345,12 @@ inline std::array<std::atomic<const TaggedMutex*>, kMaxTagged>& taggedTable() {
 }  // namespace detail
 
 // A std::mutex that remembers who has it. BasicLockable/Lockable, so std::lock_guard / std::unique_lock work unchanged. NOT recursive, as std::mutex is not.
+//
+// AND THAT A WAITER IS NOT PASSED OVER (0.99.119). std::mutex is not first come, first served: a thread that gives it up and asks again microseconds
+// later usually has it back before the sleeper it has just woken is running. The signal thread does exactly that to the plugin runner's lock, once a
+// block, at a real-time priority; on two processors a normal-priority thread was measured waiting 5.7 s for a lock held half a millisecond at a time,
+// and a field report put 4.4 s of waiting into the one pass that woke five decoders. So an arrival that finds somebody waiting stands aside until
+// nobody is - for at most kCourtesy, which is what a waiter that cannot run is allowed to cost the signal thread.
 class TaggedMutex {
 public:
     explicit TaggedMutex(const char* name) noexcept : name_(name) {
@@ -364,13 +371,19 @@ public:
     void lock() {
         const unsigned long me = currentTid();
         std::size_t slot = kWaiters;
+        if (waiting_.load(std::memory_order_acquire) != 0) {
+            const auto until = std::chrono::steady_clock::now() + kCourtesy;
+            do { std::this_thread::yield(); } while (waiting_.load(std::memory_order_acquire) != 0 && std::chrono::steady_clock::now() < until);
+        }
         if (!m_.try_lock()) {
             // WAITING: published before the thread blocks, so a report taken while it is blocked can name this lock.
             for (std::size_t i = 0; i < kWaiters; ++i) {
                 unsigned long expected = 0;
                 if (waiters_[i].compare_exchange_strong(expected, me, std::memory_order_relaxed)) { slot = i; break; }
             }
+            waiting_.fetch_add(1, std::memory_order_acq_rel);
             m_.lock();
+            waiting_.fetch_sub(1, std::memory_order_acq_rel);
             if (slot < kWaiters) { waiters_[slot].store(0, std::memory_order_relaxed); }
         }
         take(me);
@@ -405,6 +418,8 @@ public:
 
 private:
     static constexpr std::size_t kWaiters = 4;
+    static constexpr std::chrono::milliseconds kCourtesy{2};
+    std::atomic<std::uint32_t> waiting_{0};   // threads asleep inside lock() right now, however many (waiters_ names only the first four)
     void take(unsigned long me) noexcept {
         site_.store(currentSiteRef(), std::memory_order_relaxed);
         since_.store(nowMs(), std::memory_order_relaxed);

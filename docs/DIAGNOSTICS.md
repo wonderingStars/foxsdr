@@ -3104,19 +3104,28 @@ pinned - today's behaviour - and `plugin run:` says `idle=0`. A START press and 
 window does for you does not; STOP sets STOPPED.
 
 **A herd wakes two a pass** (0.99.119, `core::stepPluginLifePaced`). The radar scope
-wants every track source at once. A wake that only the radar scope or a map page asks
-for is one of at most two in a pass, taken in load order; the rest follow on later
-passes, so their `woke` lines are spread over several passes. A plugin wanted by
-anything else (its window, a patch node, the speakers, a browser, ...), a pinned one and
-every plugin of a window-less host wake at once. A plugin that stays wanted is awake
-within half as many passes as there are plugins fitted. This spreads the start only:
-once awake, the same decoders cost the DSP thread the same.
+wants every track source at once; a tune made by hand offers every decoder with a sound
+output a chance to play; a browser connecting wants every picture and target plugin. A
+wake that only the radar scope, a map page, such a tune or a browser asks for is one of
+at most two in a pass, taken in load order; the rest follow on later passes, so their
+`woke` lines are spread over several passes (a tune is kept until the last decoder it
+asked has had its turn). A plugin wanted by anything else (its window, a patch node, the
+speakers it already holds, ...), a pinned one and every plugin of a window-less host
+wake at once. A plugin that stays wanted is awake within half as many passes as there
+are plugins fitted. This spreads the start only: once awake, the same decoders cost the
+DSP thread the same.
+
+**The plugin runner's lock is handed to a waiter** (0.99.119, `stall::TaggedMutex`). The
+DSP thread holds it while the decoders work and asks for it again microseconds later; a
+plain mutex let it take it back before a sleeping thread ran, and the control thread
+could wait seconds for it. A thread that finds another already waiting now stands aside,
+for at most 2 ms.
 
 **Two log lines**, one per transition of an AUTO plugin:
 
 - `plugin: <name> woke - <signal>` - `<signal>` is `window open`, `map page open`,
-  `radar scope showing`, `patch node running`, `playing audio`, `decoder output
-  window open`, `browser connected`, `wired to a Text sink` or `standing duty`.
+  `radar scope showing`, `patch node running`, `playing audio`, `manual tune`, `decoder
+  output window open`, `browser connected`, `wired to a Text sink` or `standing duty`.
 - `plugin: <name> dormant after 30 s without a use`.
 
 A plugin pinned to ALWAYS, or started by START, is not logged here: that was the user's

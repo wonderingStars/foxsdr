@@ -1412,6 +1412,18 @@ if(TARGET test_engine_api_03)
     target_compile_definitions(test_engine_api_03 PRIVATE
         FIXTURE_GROUP14C_PLUGIN="$<TARGET_FILE:fixture_group14_plugin_c>")
 endif()
+# THE FREEZES WHILE PLUGINS START (0.99.119, tests/test_engine_api_wake_freeze.cpp): one module that is many plugins by the name of the file
+# it is loaded from (tests/fixture_fz1_plugin.cpp), copied into a plugin folder of the test's own. The test holds itself to two processors
+# and times what it does, so it runs alone.
+add_library(fixture_fz1_plugin SHARED fixture_fz1_plugin.cpp)
+target_include_directories(fixture_fz1_plugin PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(fixture_fz1_plugin PRIVATE ${CMAKE_DL_LIBS})
+if(TARGET test_engine_api_wake_freeze)
+    add_dependencies(test_engine_api_wake_freeze fixture_fz1_plugin)
+    target_compile_definitions(test_engine_api_wake_freeze PRIVATE
+        FIXTURE_FZ1_PLUGIN="$<TARGET_FILE:fixture_fz1_plugin>")
+    set_tests_properties(test_engine_api_wake_freeze PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
+endif()
 # THE PAGE PROBES (above) FOR THE ENGINE'S OWN TESTS of "Retuned for X, go back" and the passband per mode (lane E18); each copies them into a folder of its own.
 foreach(_t IN ITEMS test_engine_api_retune_undo test_engine_api_mode_passband)
     if(TARGET ${_t})

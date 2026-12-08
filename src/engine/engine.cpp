@@ -6515,6 +6515,11 @@ void Engine::setPluginMutes(const cascade::core::LoadedPlugin& p, bool mutes) {
 
 void Engine::rebuildMuteStates() {
     muteStates_.clear();
+    // ONE READ OF WHAT IS BEING FED, not one a module (0.99.119): each read waits for the lock the signal thread holds while it decodes, and
+    // this runs in the very pass that has just started decoders.
+    std::size_t fedCount = 0;
+    std::vector<std::string> fed;
+    pluginRunner_.feedSnapshot(fedCount, fed);
     for (const cascade::core::LoadedPlugin& p : pluginHost_.plugins()) {
         if (!p.loaded) { continue; }
         cascade::core::MutePlugin m;
@@ -6537,7 +6542,7 @@ void Engine::rebuildMuteStates() {
         // itself says is doing nothing is silence for a reason that is not a
         // reason.
         // (The mute machine is one latch with one popup and mutes the first radio: a plugin on another radio never mutes it - stage 6.)
-        m.running = !pluginIsStopped(m.key) && radioOfPlugin(m.key) == 1u && pluginRunner_.isFeeding(m.key);
+        m.running = !pluginIsStopped(m.key) && radioOfPlugin(m.key) == 1u && std::find(fed.begin(), fed.end(), m.key) != fed.end();
         m.mutes = pluginMutes(p);
         // THE SAME ENUMERATION drawPluginPresets and the preset bars use - one
         // walk of this plugin's table, capped and filtered once, rather than
