@@ -3798,6 +3798,7 @@ private:
     void offerHandoff(const std::string& kind, const std::string& args, double requestRateHz, int row);   // a radio failed to open BUSY (once per failed open, never per retry)
     bool handoffAnswer(bool move);               // FOXAPP_OP_RADIO_HANDOFF: false when no question is open
     void pumpHandoff();                          // the control pass
+    void handoffRadioRemoved(std::size_t slot);  // RADIO_REMOVE: a question about that radio goes with it
     void handoffFacts(const std::function<void(const std::string&, const std::string&)>& fact) const;
     // TUNER POOLING (engine serial lane A, row R19; engine_pool.cpp, core/tuner_pool.hpp): the claim and the release; the fingerprint counter of fact.radio.<n>.claimed.
     FoxCommandResult claimChannel(const FoxCommand& c);
