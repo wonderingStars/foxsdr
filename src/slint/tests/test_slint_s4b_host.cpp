@@ -28,6 +28,12 @@ int main() {
     CHECK(!parseMhzList("100.2MHz").problem.empty() && !parseMhzList("nan").problem.empty() && !parseMhzList("inf").problem.empty());
     CHECK(parseMhzList("100000").problem.empty() && parseMhzList("0.001").problem.empty());
     CHECK(!parseMhzList(std::string(70000, '1')).problem.empty());
+    {   // the interface token's text (R2-01): two hex digits a byte
+        const std::uint8_t b[32] = {0x00, 0x01, 0x0F, 0x10, 0x7F, 0x80, 0xFE, 0xFF};
+        CHECK(tokenText(b, 8) == "00010f107f80feff");
+        CHECK(tokenText(b, 32).size() == 64 && tokenText(b, 32).find_first_not_of("0123456789abcdef") == std::string::npos);
+        CHECK(tokenText(b, 0).empty() && tokenText(nullptr, 5).empty());
+    }
     CHECK(!parseMhzList(std::string(30, '1')).problem.empty());   // one number cannot be 30 characters
     // the count: 1000 are fine, 1001 are refused
     {

@@ -36,6 +36,12 @@ struct WebRig {
         std::string error;
         CHECK(cascade::net::hashPassword("a-good-long-password", rec, error));
         cfg.passwordRecord = rec.serialize();
+        // listeners may join too (R2-13: what they may not read)
+        cascade::net::PasswordRecord listen;
+        CHECK(cascade::net::hashPassword("a-listener-long-password", listen, error));
+        cfg.listenersEnabled = true;
+        cfg.listenerPasswordRecord = listen.serialize();
+        cfg.maxListeners = 4;
         for (int p = 18420; p < 18520; ++p) {
             cfg.port = p;
             if (rig.eng.servers().webServer().start(cfg, error)) { port = p; break; }
@@ -284,6 +290,23 @@ void testMetrics(const fs::path& dir) {
     CHECK(body.find("foxsdr_connected_clients 1") != std::string::npos);
     CHECK(body.find("foxsdr_dropped_samples_total") != std::string::npos);
     CHECK(body.find("TOP-SECRET") == std::string::npos && body.find("another line") == std::string::npos && body.find("148000000") == std::string::npos);   // never the text or the frequency
+    {   // R2-13: the page is the OWNER's. A listener is signed in and still gets none of it; their own bookmarks stay theirs
+        auto in = cli.Post("/api/login", "{\"username\":\"Alice\",\"password\":\"a-listener-long-password\"}", "application/json");
+        CHECK(static_cast<bool>(in) && in->status == 200);
+        const std::string sc = in ? in->get_header_value("Set-Cookie") : std::string();
+        const std::string listener = sc.substr(0, sc.find(';'));
+        CHECK(!listener.empty());
+        const httplib::Headers lh = headers({{"Cookie", listener.c_str()}});
+        auto r = cli.Get("/metrics", lh);
+        CHECK(static_cast<bool>(r) && r->status == 403);
+        CHECK(static_cast<bool>(r) && r->body.find("foxsdr_") == std::string::npos);
+        auto head = cli.Head("/metrics", lh);
+        CHECK(static_cast<bool>(head) && head->status == 403);
+        auto mine = cli.Get("/api/mybookmarks", lh);
+        CHECK(static_cast<bool>(mine) && mine->status == 200);
+        auto owner = cli.Get("/metrics", h);
+        CHECK(static_cast<bool>(owner) && owner->status == 200);
+    }
     // switched off again
     CHECK(w.rig.status(setting("web.metrics", "off")) == FOXAPI_OK);
     w.settle();

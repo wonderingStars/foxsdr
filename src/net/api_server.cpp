@@ -347,7 +347,7 @@ void ApiServer::finishRequest(Conn& c, ApiAuth verdict, const std::string& targe
     c.pendTarget.clear();
     c.pendHead.clear();
     if (verdict == ApiAuth::TooMany) { authDenied_.fetch_add(1, std::memory_order_relaxed); respond(c, 429, "text/plain", "too many attempts", "Retry-After: 60\r\n"); return; }
-    if (verdict != ApiAuth::Allowed) { authDenied_.fetch_add(1, std::memory_order_relaxed); respond(c, 401, "text/plain", "unauthorized", "WWW-Authenticate: Basic realm=\"FoxSDR\"\r\n"); return; }
+    if (verdict != ApiAuth::Allowed) { authDenied_.fetch_add(1, std::memory_order_relaxed); respond(c, 401, "text/plain", "unauthorized", "WWW-Authenticate: " + cfg_.challenge + "\r\n"); return; }
 
     if (target == "/status") { respond(c, 200, "application/json", statusJson(hub_.status())); return; }
     if (target == "/events") {

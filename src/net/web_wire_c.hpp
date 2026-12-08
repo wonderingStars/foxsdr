@@ -36,6 +36,7 @@ namespace cascade::net {
 // What the server tells this object about a request (so none of the server's internals leak here).
 struct WebWireCHooks {
     std::function<bool(const httplib::Request&)> signedIn;                 // the server's own sign-in rule: true when the request may use the page
+    std::function<bool(const httplib::Request&)> isOwner;                  // R2-13: the request is the owner's (never a listener's); with no password everybody here is
     std::function<std::string(const httplib::Request&)> viewerToken;       // the session's token ("" when the server has no sessions)
     std::function<bool()> mayChange;                                       // R1: false while the server has no password: every route that changes anything is refused
     std::function<bool(const std::string&)> keyStillValid;                 // the sign-in kept under this key (sessionKeyOf) has not ended

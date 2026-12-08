@@ -30,6 +30,11 @@ void WebWireC::installMetricsRoute(httplib::Server& svr) {
             if (hooks_.deny) { hooks_.deny(res, "sign in first", 401); } else { res.status = 401; }
             return;
         }
+        // R2-13: the owner's only. The page says which decoders run and how busy they are, how many people are connected and how strong the tuned signal is; a listener was let in to listen.
+        if (!(hooks_.isOwner && hooks_.isOwner(req))) {
+            if (hooks_.deny) { hooks_.deny(res, "only the owner can do that", 403); } else { res.status = 403; }
+            return;
+        }
         const metrics::MetricsHandler handler(metricsRegistry_);
         const metrics::HttpReply r = handler.handle("GET", "/metrics");
         res.status = r.status;
