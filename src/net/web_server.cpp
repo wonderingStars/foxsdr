@@ -4516,6 +4516,11 @@ void WebServer::Impl::installRoutes(httplib::Server& svr) {
             deny(res, "sign in first");
             return;
         }
+        // R2-12: a page with no password is read-only, and that covers the room's chat and controls too.
+        if (!mayChange()) {
+            deny(res, kReadOnlyText, 403);
+            return;
+        }
         if (req.get_header_value("Content-Type").rfind("application/json", 0) != 0) {
             deny(res, "expected a JSON body", 415);
             return;
@@ -4598,6 +4603,11 @@ void WebServer::Impl::installRoutes(httplib::Server& svr) {
         if (who.role != Role::Owner) {
             room_.audit(AuditKind::RefusedOp, who.name, now());
             deny(res, "only the owner can do that", 403);
+            return;
+        }
+        // R2-12: a page with no password is read-only, and that covers the room's chat and controls too.
+        if (!mayChange()) {
+            deny(res, kReadOnlyText, 403);
             return;
         }
         if (req.get_header_value("Content-Type").rfind("application/json", 0) != 0) {

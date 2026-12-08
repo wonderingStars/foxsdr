@@ -447,6 +447,22 @@ void testR211AThrownErrorStaysOnThisComputer() {
     server.stop();
 }
 
+// R2-12: the read-only rule of a page with no password covers the chat and the room's controls too.
+void testR212NoPasswordMeansNoChangeAnywhere() {
+    WebServer server;
+    server.setStatusProvider([] { return RadioStatus{}; });
+    std::string error;
+    const int port = startOnFreePort(server, openConfig(), error);
+    CHECK(port > 0);
+    if (port <= 0) { return; }
+    Browser b(port);
+    const Reply admin = b.post("/api/admin", "{\"op\":\"note\",\"text\":\"x\"}");
+    CHECK(admin.status == 403 && admin.body.find("read-only") != std::string::npos);
+    const Reply chat = b.post("/api/chat", "{\"text\":\"hi\"}");
+    CHECK(chat.status == 403 && chat.body.find("read-only") != std::string::npos);
+    server.stop();
+}
+
 #ifdef _WIN32
 // ---------------------------------------------------------------------------------------------------------------------------------------
 // The HTTPS terminator, in front of a small plain server of the test's own.
@@ -532,6 +548,7 @@ int main(int argc, char** argv) {
     RUN(testR205CrossSiteTagsAreRefusedWithoutAPassword);
     RUN(testR208RefusedNamesAreCounted);
     RUN(testR211AThrownErrorStaysOnThisComputer);
+    RUN(testR212NoPasswordMeansNoChangeAnywhere);
 #ifdef _WIN32
     RUN(testR206TheAddressOutlivesTheConnection);
     RUN(testR209NoStreamSizesClosesTheConnection);
