@@ -1782,7 +1782,14 @@ private:
     void cancelSavedRadioRetry() {
         rx().savedRadioRetryBusy_ = false;
         rx().savedRadioAwaited_ = false;
+        rx().usbDrop_.clear();   // (a dropped radio is not waited for either, and its count of reopens starts again)
     }
+    // A USB RADIO THAT DROPPED DURING THE SESSION, OPENED AGAIN WHEN IT IS BACK (core/usb_drop_reopen.hpp has what and how often). Called from
+    // pollSavedRadioRetry, so every radio's pass runs it. pumpHotplug marks the arrival; the open is the ordinary asynchronous one.
+    void pollUsbDropReopen();
+    void noteUsbDrop();                // the installed radio's transport has just been seen dead
+    void snapshotUsbDrop();            // what it was set to, from the radio still installed
+    void launchUsbDropReopen();
     // A SAVED RADIO THAT WAS NOT PLUGGED IN AT START-UP. The restores call armSavedRadioArrival with the reason class of their failure; a USB arrival
     // (pumpHotplug) marks it; pollSavedRadioRetry opens it, once, when the lists show THAT radio and nothing else has the radios.
     void armSavedRadioArrival(cascade::core::health::RadioReason why);

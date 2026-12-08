@@ -2139,6 +2139,16 @@ void Engine::reapPendingSoapyScan() {
     soapyScanPending_ = false;
 }
 
+// WHAT THE PERSON IS TOLD ABOUT A USB RADIO THAT DROPPED (pollUsbDropReopen), in the Source section's error line: both windows draw it, and each
+// radio has its own.
+namespace {
+const char* const kUsbDropReopened = FOX_TR_NOOP("The radio dropped off USB and has been reopened.");
+const char* const kUsbDropKeepsDropping =
+    FOX_TR_NOOP("The radio keeps dropping off USB. Try another USB port, a shorter cable or a powered hub, then choose the radio again.");
+const char* const kUsbDropNotReopened =
+    FOX_TR_NOOP("The radio dropped off USB and could not be reopened. Unplug it and plug it in again, or choose it again in the Source section.");
+}  // namespace
+
 void Engine::finishDeviceOpen(DeviceOpenResult r) {
     // A NATIVE OPEN THAT FAILED AND WAS SERVED BY SOAPYSDR instead (the E4000 / FC0012/13 route): the native failure is a radio that did not open, filed with its own sentence.
     {
@@ -2274,12 +2284,23 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
             // with the driver's reason; nothing tries again
             // (pollSoapyRecovery has no device to reopen now), and the words
             // are the ones the dead-device policy has always used.
-            rx().sourceError_ = "the radio could not be reopened after its driver faulted (" +
-                           rx().sourceError_ + ") - restart FoxSDR to use this radio again";
-            cascade::core::diagWarnf(
-                "source: the reopen of %s failed (%s) - restart FoxSDR to use this "
-                "radio again",
-                cascade::core::sanitiseDevice(r.args).c_str(), r.error.c_str());
+            if (r.usbDrop) {
+                // The next time it comes back it gets one more, unless the count is used up; nothing here needs a restart.
+                cascade::core::UsbDrop& d = rx().usbDrop_;
+                const bool spent = d.history.exhausted(retryClockS());
+                d.waiting = !spent;
+                d.arrived = false;
+                d.handledGen = rx().sourceGen_.load();
+                rx().sourceError_ = tr(spent ? kUsbDropKeepsDropping : kUsbDropNotReopened);
+                cascade::core::diagWarnf("source: the radio that dropped off USB did not open again (%s)", whyClass.c_str());
+            } else {
+                rx().sourceError_ = "the radio could not be reopened after its driver faulted (" +
+                               rx().sourceError_ + ") - restart FoxSDR to use this radio again";
+                cascade::core::diagWarnf(
+                    "source: the reopen of %s failed (%s) - restart FoxSDR to use this "
+                    "radio again",
+                    cascade::core::sanitiseDevice(r.args).c_str(), r.error.c_str());
+            }
         }
         // THE GENERATOR STOOD IN FOR A RADIO - SAY SO, AND KEEP THE RADIO THAT
         // WORKED (0.99.36). The receiver closed the radio it had before this
@@ -2499,9 +2520,11 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
         // that was stopped stays stopped: the reopen is a repair, not a
         // Play press.
         if (r.recoveryRestart) { startReceiver(); }
-        cascade::core::diagLogf("source: reopened %s at %.0f S/s after the driver fault%s",
+        if (r.usbDrop && rx().sourceError_.empty()) { rx().sourceError_ = tr(kUsbDropReopened); }   // (a frequency it could not tune keeps its own line)
+        cascade::core::diagLogf("source: reopened %s at %.0f S/s after %s%s",
                                 rx().deviceModel_.c_str(),
                                 rx().pipeline_.activeSource().sampleRateHz(),
+                                r.usbDrop ? "it dropped off USB" : "the driver fault",
                                 r.recoveryRestart ? "; receiver restarted" : "");
     }
 }
@@ -2526,6 +2549,7 @@ void Engine::launchDeviceOpen(DeviceOpenResult r, const std::string& busyLabel) 
     // writes its start later, with its result (startHeld; finishDeviceOpen).
     // ANY OPEN BUT THE SAVED RADIO'S OWN ends the wait for it: something else was asked for (an address typed and opened does not go through selectSource's cancel).
     if (!r.savedRadioRetry) { rx().savedRadioAwaited_ = false; }
+    if (!r.recovery) { rx().usbDrop_.waiting = false; }   // (and a dropped radio is no longer what is waited for)
     if (r.recovery) {
         journalRecovery(r.kind, r.args, "start", "reopen", "", -1);
     } else if (!r.startHeld) {
@@ -2716,6 +2740,112 @@ void Engine::pollSoapyRecovery() {
     reopenAfterDriverFault();
 }
 
+// --- A USB RADIO THAT DROPPED AND CAME BACK --------------------------------------------------------------------------------------------------
+//
+void Engine::pollUsbDropReopen() {
+    cascade::core::UsbDrop& d = rx().usbDrop_;
+    // THE DROP, once for each source change: the installed radio of one of our USB drivers says its transport is gone.
+    if (rx().device_ != nullptr && !rx().deviceOpenPending_ && d.handledGen != rx().sourceGen_.load() &&
+        cascade::core::usbDropReopenKind(rx().sourceKind_) && rx().device_->deviceDead()) {
+        noteUsbDrop();
+    }
+    if (!d.waiting) { return; }
+    if (rx().deviceOpenPending_ || soapyScanPending_ || savedRadioHeldOff()) { return; }
+    // STILL WAITING ON IT: the dead radio is still installed, or the generator stands in after an attempt that failed. Anything else was chosen.
+    const bool onDeadRadio = rx().device_ != nullptr && rx().device_->deviceDead();
+    const bool onStandIn = rx().device_ == nullptr && rx().sourceKind_ == "siggen";
+    if (d.handledGen != rx().sourceGen_.load() || (!onDeadRadio && !onStandIn)) {
+        d.waiting = false;
+        return;
+    }
+    if (!d.arrived) { return; }
+    bool listed = false;
+    for (const cascade::source::NativeDeviceInfo& n : nativeDevices_) {
+        if (n.driver == d.kind && n.args == d.args) { listed = true; }
+    }
+    if (!listed) { return; }
+    const double now = retryClockS();
+    if (d.history.heldOff(now)) { return; }   // waited out: the arrival stays marked
+    d.arrived = false;                        // one attempt for each return
+    d.history.note(now);
+    launchUsbDropReopen();
+}
+
+void Engine::noteUsbDrop() {
+    cascade::core::UsbDrop& d = rx().usbDrop_;
+    const std::string who = rx().sourceKind_ + "|" + rx().deviceArgs_;
+    if (d.historyFor != who) {
+        d.history.clear();
+        d.historyFor = who;
+    }
+    d.handledGen = rx().sourceGen_.load();
+    d.waiting = false;
+    d.arrived = false;
+    if (d.history.exhausted(retryClockS())) {
+        rx().sourceError_ = tr(kUsbDropKeepsDropping);
+        cascade::core::diagWarnf("source: the radio dropped off USB again after %d reopens inside %d minutes - it is left closed",
+                                 cascade::core::kUsbDropMaxReopens, static_cast<int>(cascade::core::kUsbDropWindowSec / 60.0));
+        return;
+    }
+    snapshotUsbDrop();
+    d.waiting = true;
+}
+
+void Engine::snapshotUsbDrop() {
+    cascade::core::UsbDrop& d = rx().usbDrop_;
+    d.kind = rx().sourceKind_;
+    d.args = rx().deviceArgs_;
+    d.label = rx().deviceModel_;
+    d.row = sourceSel_;
+    const double confirmedRateHz = rx().device_->sampleRateHz();
+    d.rateHz = confirmedRateHz > 0.0 ? confirmedRateHz : kSoapyRateHz[kSoapyRateDefaultIndex];
+    d.centreHz = carriedAirCentre();
+    d.gainNames = rx().deviceGainNames_;
+    d.gainsDb = rx().deviceGainsDb_;
+    d.agc = rx().deviceAgc_;
+    d.antenna = rx().deviceAntenna_;
+    d.restart = rx().pipeline_.running() || rx().pipeline_.faulted();
+}
+
+void Engine::launchUsbDropReopen() {
+    cascade::core::UsbDrop& d = rx().usbDrop_;
+    // The dead radio still installed is read again first (the person may have pressed Stop since), then closed before it is opened: two device
+    // lifetimes never overlap, as everywhere else. A recording is not carried across the gap.
+    const bool closing = rx().device_ != nullptr;
+    if (closing) { snapshotUsbDrop(); }
+    DeviceOpenResult r;
+    r.kind = d.kind;
+    r.args = d.args;
+    r.row = d.row;
+    r.requestRateHz = d.rateHz;
+    r.keepCenterHz = d.centreHz;
+    r.recovery = true;
+    r.usbDrop = true;
+    r.recoveryGainNames = d.gainNames;
+    r.recoveryGainsDb = d.gainsDb;
+    r.recoveryAgc = d.agc;
+    r.recoveryRestart = d.restart;
+    r.closedRadio = cascade::gui::rememberedSourceAfterFailedOpen(d.kind, cfgSoapyArgs_, d.args, "", d.rateHz);
+    r.closedLabel = d.label;
+    if (closing) {
+        endTakes(true, true, "the radio faulted", true);
+        rx().device_ = nullptr;
+        rx().soapyView_ = nullptr;
+        rx().deviceArgs_.clear();
+        rx().deviceModel_.clear();
+        ++rx().sourceGen_;
+        installSource(nullptr);
+        rx().sourceKind_ = "siggen";
+        applyConverterForSource();
+        followInputRate();
+    }
+    rx().deviceAntenna_ = d.antenna;
+    rx().sourceError_.clear();
+    d.handledGen = rx().sourceGen_.load();
+    cascade::core::diagLogf("source: the radio is back on USB - opening it again at %.0f S/s", d.rateHz);
+    launchDeviceOpen(std::move(r), d.label);
+}
+
 void Engine::armSavedRadioArrival(cascade::core::health::RadioReason why) {
     // NOT THERE: "absent", or the "bind" sentence of a driver that cannot tell the two apart ("no HackRF found (is it plugged in, and bound to
     // WinUSB?)"). A radio that is there on the wrong driver is not among the usable rows, so an arrival opens nothing for it.
@@ -2756,6 +2886,7 @@ bool Engine::savedRadioHeldOff() const {
 }
 
 void Engine::pollSavedRadioRetry() {
+    pollUsbDropReopen();   // a radio that dropped during the session (each radio's pass comes through here)
     // A SAVED RADIO THAT WAS NOT PLUGGED IN, and a USB device has arrived since: opened once, when the lists show it (armSavedRadioArrival).
     if (rx().savedRadioAwaited_ && rx().savedRadioArrived_ && rx().device_ == nullptr && rx().sourceKind_ == "siggen" && !rx().deviceOpenPending_ &&
         !soapyScanPending_ && !savedRadioHeldOff() && savedRadioListed()) {
