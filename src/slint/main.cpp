@@ -128,6 +128,7 @@
 #include "engine/s4b_notify_win.hpp"   // screen lane S4b: the real desktop notification (a real run only)
 #include "s4b_macro_rec.hpp"
 #include "s4b_publish.hpp"     // screen lane S4b: the locked-out frequencies and the servers other programs connect to
+#include "setup_auto.hpp"       // RADIO SETUP opens by itself for a person with no usable radio, on the first three launches
 #include "s4_publish.hpp"      // screen lane S4: the scanner's saved hits, the outputs and the alerts
 #include "s5_publish.hpp"      // screen lane S5: radios and sources a user could not reach or set
 #include "lanes3_publish.hpp"   // screen lane S3: recording and playback controls
@@ -2494,6 +2495,21 @@ int main(int argc, char** argv) {
         laneXp->wire();
         laneXp->loadKnobs();
     }
+    // ---- RADIO SETUP BY ITSELF (setup_auto.hpp): this launch is counted here; the tick below decides ----
+    const std::string setupDir = duties.about().configPath.empty() ? std::string() : std::filesystem::path(duties.about().configPath).parent_path().string();
+    foxsdr::slintsetup::Memory setupMemory;
+    bool setupAutoDone = false, setupTourSeen = false;
+    bool setupTourPending = false;
+    const auto setupWindowUp = std::chrono::steady_clock::now();
+    if (boot.frames >= 0) {   // a bounded run neither reads nor writes the person's memory: FOXSDR_SLINT_SETUP_LAUNCH=<n> says which launch it stands for, and without it the page never opens by itself
+        const char* n = std::getenv("FOXSDR_SLINT_SETUP_LAUNCH");
+        if (n != nullptr) { setupMemory.launches = static_cast<unsigned>(std::atoi(n)); }
+    } else {
+        setupMemory = foxsdr::slintsetup::countLaunch(foxsdr::slintsetup::read(setupDir));
+        (void)foxsdr::slintsetup::write(setupDir, setupMemory);
+        if (setupMemory.dontShow) { signalBank.setSetupDontShow(true); }
+        setupTourPending = foxsdr::slinttour::stateForNewProfile(foxsdr::slinttour::readStateFile(setupDir), laneKFirstRun) == foxsdr::slinttour::State::Pending;
+    }
     // ---- THE FIRST-LAUNCH TOUR (LANE UI; docs: prep/TOUR-DESIGN-2026-11-24.md): a layer over the window; it changes nothing but, on one key, the source ----
     {
         foxsdr::slinttour::TourPublisher::Env e;
@@ -3713,6 +3729,30 @@ int main(int argc, char** argv) {
             if (s5p && !laneKOff) { s5p->tick(static_cast<long>(tickNo)); }   // screen lane S5
             if (laneXp) { laneXp->tick(static_cast<long>(tickNo)); }   // lane X: the speed test's progress
             if (tourp) { tourp->tick(static_cast<long>(tickNo)); }   // the first-launch tour
+            {   // RADIO SETUP by itself (setup_auto.hpp)
+                if (ui->get_radio_setup().shown) { setupAutoDone = true; }
+                if (ui->global<Tour>().get_open()) { setupTourSeen = true; }
+                if (boot.frames < 0 && signalBank.setupDontShow() != setupMemory.dontShow) {
+                    setupMemory.dontShow = signalBank.setupDontShow();
+                    (void)foxsdr::slintsetup::write(setupDir, setupMemory);
+                }
+                if (!setupAutoDone && tickNo > 12) {   // after the first-run wizard has had its moment (it opens at tick 6)
+                    foxsdr::slintsetup::Moment moment;
+                    moment.memory = setupMemory;
+                    moment.otherSheetUp = ui->get_modal_busy();
+                    moment.tourSeen = setupTourSeen;
+                    // the tour's card may still arrive for as long as it waits for the website's answer
+                    moment.tourMayStillCome = setupTourPending && std::chrono::steady_clock::now() - setupWindowUp < std::chrono::milliseconds(foxsdr::slinttour::kOfferAnswerMs + 1000);
+                    if (setupMemory.launches >= 1 && setupMemory.launches <= foxsdr::slintsetup::kAutoLaunches) {
+                        moment.foundNoRadio = signalBank.setupFoundNoRadio();
+                        moment.programLaunches = signalBank.programLaunches();
+                    }
+                    if (foxsdr::slintsetup::openByItself(moment)) {
+                        setupAutoDone = true;
+                        ui->global<SignalEvents>().invoke_source_setup();   // the route the RADIO SETUP key takes
+                    }
+                }
+            }
             {   // lane X, WG2-1492: the tester usage recorder looks at the engine twice a second while a code is set
                 const cascade::core::AppConfig& half = duties.interfaceHalf();
                 testerDuty.setToken(!half.testerAppToken.empty() ? half.testerAppToken : half.testerToken, std::time(nullptr), monoSeconds());
@@ -4645,6 +4685,7 @@ int main(int argc, char** argv) {
         if (name == "channelRateHz") { out = fmt("%.6f", state.channelRateHz); return std::string(); }
         if (name == "bandwidthHz") { out = fmt("%.6f", state.bandwidthHz); return std::string(); }
         if (name == "setup.autoChecked") { out = signalBank.autoSetupStarted() ? "1" : "0"; return std::string(); }
+        if (name == "setup.sheet") { out = ui->get_radio_setup().shown ? "1" : "0"; return std::string(); }   // is the Radio setup page up
         if (name == "squelchDb") { out = fmt("%.6f", state.squelchDb); return std::string(); }
         if (name == "volume") { out = fmt("%.6f", state.volume); return std::string(); }
         if (name == "dbMin") { out = fmt("%.6f", state.dbMin); return std::string(); }
