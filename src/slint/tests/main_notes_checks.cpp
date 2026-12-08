@@ -307,7 +307,9 @@ int runStatusNoteChecks() {
                 const Frame f = renderAt();
                 const auto t = textBox(ui, words);
                 if (!t) { return std::nullopt; }
-                const int x = static_cast<int>(t->x0) - 4, y = static_cast<int>(t->cy());
+                // The box is the whole note: StatusNote (main.slint) carries the accessible label and its inner Text has role none. x0 + 4 lies in the note's 8 px left
+                // padding, past its hairline border (1 or 2 px) and short of every letter, so it is the note's ground. (x0 - 4 was the status bar's ground, the same for every note.)
+                const int x = static_cast<int>(t->x0) + 4, y = static_cast<int>(t->cy());
                 const auto& q = f.px[static_cast<std::size_t>(y) * f.width + static_cast<std::size_t>(x)];
                 return (static_cast<std::uint32_t>(q.r) << 16) | (static_cast<std::uint32_t>(q.g) << 8) | static_cast<std::uint32_t>(q.b);
             };
