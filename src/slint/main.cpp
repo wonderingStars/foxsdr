@@ -692,6 +692,7 @@ int main(int argc, char** argv) {
     // them, and every gesture that changes one calls it.
     std::string zoomPick;                            // the Band zoom pick as it is kept: what it names, not its place in the list
     foxsdr::slintscreen::ZoomRestore zoomRestore;    // puts it back once there is a spectrum and the list offers it
+    std::string netKindPick;                         // (lane UB1) the type picked under "Network radios" on the SYSTEM page
     {
         const cascade::core::AppConfig& half = duties.interfaceHalf();
         foxsdr::slintscreen::ScreenChoices start;
@@ -699,12 +700,13 @@ int main(int argc, char** argv) {
         start.tuneStepHz = tuneStepHz;
         const foxsdr::slintscreen::ScreenChoices c = foxsdr::slintscreen::parseScreenChoices(half.screenLook, start);
         traceMode = c.traceMode; paletteIdx = c.palette; speedIdx = c.speed; stampMode = c.stamps; traceShape = c.shape; peakIdx = c.peaks; tuneStepHz = c.tuneStepHz; zoomPick = c.zoom;
+        netKindPick = c.netKind;
         zoomRestore.arm(zoomPick);
         rangeManual = half.waterfallRangeMode == "manual";
     }
     const auto keepScreenChoices = [&] {
         cascade::core::AppConfig half = duties.interfaceHalf();
-        const std::string text = foxsdr::slintscreen::screenChoicesText({traceMode, paletteIdx, speedIdx, stampMode, traceShape, peakIdx, tuneStepHz, zoomPick});
+        const std::string text = foxsdr::slintscreen::screenChoicesText({traceMode, paletteIdx, speedIdx, stampMode, traceShape, peakIdx, tuneStepHz, zoomPick, netKindPick});
         const std::string range = rangeManual ? "manual" : "auto";
         if (half.screenLook == text && half.waterfallRangeMode == range) { return; }
         half.screenLook = text;
@@ -2215,6 +2217,8 @@ int main(int argc, char** argv) {
         e.radioCount = [&] { int n = 0; for (int k = 0; k < kMaxRadios; ++k) { if (workspace.occupied(k)) { ++n; } } return n; };
         e.setupModules = [&] { return setupGuide->modules(); };
         e.openSetup = [&](const std::string& file) { (void)setupGuide->open(file); };
+        e.sourceKind = [&] { return netKindPick; };   // lane UB1: the type under "Network radios" is remembered
+        e.keepSourceKind = [&](const std::string& id) { netKindPick = id; keepScreenChoices(); };
         e.openNetworkRadio = [&](const std::string& id) { if (netRadioSetup) { (void)netRadioSetup->open(id, foxsdr::slintnetradio::Mode::Source, 0); } };   // lane HF1
         laneLp = std::make_unique<foxsdr::slintlanel::LaneLPublisher>(std::move(e));
         laneLp->wire();
