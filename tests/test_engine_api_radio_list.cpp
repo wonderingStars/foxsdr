@@ -117,7 +117,7 @@ int main() {
         Rig r;
         look(r);
         (void)r.send(testing::cmd(FOXAPI_OP_SELECT_SOURCE, 0.0, 0, idOf(r, "RTL by SoapySDR").c_str()));
-        CHECK(r.until([&] { return r.fact("radio.1.device").find("driver=rtlsdr") != std::string::npos || Access::kind(r.eng, 0) == "soapy"; }, 8000));
+        CHECK(r.until([&] { return Access::kind(r.eng, 0) == "soapy"; }, 15000));   // landed, not merely asked for
         g_native = {{"rtlsdr", "RTL natively", "serial=00000001"}};
         look(r);
         std::printf("  rows: %s\n", names(r).c_str());

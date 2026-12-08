@@ -1775,7 +1775,8 @@ void Engine::scanSoapy(bool userRefresh) {
         // points at it. Only a Soapy device can be open with no scan behind
         // it (restored from the config, or opened before the gate closed).
         if (rx().soapyView_ == nullptr || rx().deviceArgs_.empty()) { return; }
-        const bool listed = std::any_of(soapyAll_.begin(), soapyAll_.end(), [this](const cascade::source::SoapyDeviceInfo& d) { return d.args == rx().deviceArgs_; });
+        const auto isOpen = [this](const cascade::source::SoapyDeviceInfo& d) { return d.args == rx().deviceArgs_; };
+        const bool listed = std::any_of(soapyDevices_.begin(), soapyDevices_.end(), isOpen) || std::any_of(soapyHidden_.begin(), soapyHidden_.end(), isOpen);
         if (!listed) {
             // The row a scan would have produced, from what the open
             // itself told us: the live name less its "SoapySDR: " prefix
@@ -1787,7 +1788,7 @@ void Engine::scanSoapy(bool userRefresh) {
             const std::size_t colon = row.label.rfind(": ");
             if (colon != std::string::npos) { row.label = row.label.substr(colon + 2); }
             row.args = rx().deviceArgs_;
-            soapyAll_.push_back(std::move(row));
+            soapyDevices_.push_back(std::move(row));
         }
         applyOneRadioRows();
         for (std::size_t i = 0; i < soapyDevices_.size(); ++i) {
@@ -1902,21 +1903,24 @@ void Engine::pollSourceAsync() {
         // the rows of the drivers it left out are KEPT from the old list - the
         // open radio's own row among them - and not silently dropped.
         std::vector<cascade::source::SoapyDeviceInfo> kept;
-        for (const auto& d : soapyAll_) {
-            if (cascade::gui::rowFromSkippedDriver(soapyScanSkip_, d.args)) { kept.push_back(d); }
+        for (const std::vector<cascade::source::SoapyDeviceInfo>* old : {&soapyDevices_, &soapyHidden_}) {
+            for (const auto& d : *old) {
+                if (cascade::gui::rowFromSkippedDriver(soapyScanSkip_, d.args)) { kept.push_back(d); }
+            }
         }
-        soapyAll_.clear();
+        soapyDevices_.clear();
+        soapyHidden_.clear();
         for (auto& d : found) {
             if (isAudioDriver(d.args)) { continue; }
             std::erase(soapyTwinned_, d.args);   // seen by this search: it is here, whatever the last one made of it
-            soapyAll_.push_back(std::move(d));
+            soapyDevices_.push_back(std::move(d));
         }
         for (auto& d : kept) {
-            const bool present = std::any_of(soapyAll_.begin(), soapyAll_.end(),
+            const bool present = std::any_of(soapyDevices_.begin(), soapyDevices_.end(),
                                              [&](const cascade::source::SoapyDeviceInfo& x) {
                                                  return x.args == d.args;
                                              });
-            if (!present) { soapyAll_.push_back(std::move(d)); }
+            if (!present) { soapyDevices_.push_back(std::move(d)); }
         }
         applyOneRadioRows();
         soapyScanSkip_.clear();
@@ -1940,11 +1944,11 @@ void Engine::pollSourceAsync() {
         // THE DIAGNOSTICS THE SOURCE SECTION SAYS A LANDED SCAN WITH, taken here, once, and not asked of the
         // runtime by every frame that draws them (API 0.3 8.10). Only a WHOLE scan that found nothing is
         // evidence of "no radio hardware"; a scan beside an open radio left drivers out on purpose.
-        takeScanDiagnostics(!soapyScanPartial_ && soapyAll_.empty());
+        takeScanDiagnostics(!soapyScanPartial_ && soapyDevices_.empty() && soapyHidden_.empty());
         // A SCAN THAT FOUND NO RADIO AT ALL, counted anonymously (0.99.64, core/health_events.hpp): the whole-bus scan, not one that left some
         // drivers out beside an open radio, and with the native list empty too. The ledger keeps one a session, so a Refresh that finds
         // nothing again is not a second.
-        if (!soapyScanPartial_ && soapyAll_.empty() && foundNativeRows(nativeDevices_) == 0) {
+        if (!soapyScanPartial_ && soapyDevices_.empty() && soapyHidden_.empty() && foundNativeRows(nativeDevices_) == 0) {
             cascade::core::health::noteScanNone();
         }
         // WHAT THE SOAPY SCAN LISTED is the journal's radio_found (radio reports), once per radio per scan.
@@ -3622,12 +3626,14 @@ void Engine::scanNative(bool waitForSdrPlay) {
 }
 
 void Engine::applyOneRadioRows() {
-    const std::vector<int> twin = cascade::source::nativeTwinsOfSoapyRows(nativeDevices_, soapyAll_);
+    std::vector<cascade::source::SoapyDeviceInfo> every = soapyDevices_;
+    every.insert(every.end(), soapyHidden_.begin(), soapyHidden_.end());
+    const std::vector<int> twin = cascade::source::nativeTwinsOfSoapyRows(nativeDevices_, every);
     // THE SOAPYSDR RADIOS SOMEBODY HAS OR WANTS keep their rows whatever stands beside them: one open on any receiver, one a saved radio still names, a patch part's.
     std::vector<std::string> wanted(soapyAskedFor_.begin(), soapyAskedFor_.end());
     for (const std::unique_ptr<Receiver>& r : receivers_) {
         if (!r) { continue; }
-        if (r->soapyView_ != nullptr) { wanted.push_back(r->deviceArgs_); }
+        if (r->device_ != nullptr && r->sourceKind_ == "soapy") { wanted.push_back(r->deviceArgs_); }
         if (r->restoreKeep_.valid() && r->restoreKeep_.kind == "soapy") { wanted.push_back(r->restoreKeep_.soapyArgs); }
     }
     for (const cascade::core::patch::Node& n : patchGraph_.nodes()) {
@@ -3637,17 +3643,15 @@ void Engine::applyOneRadioRows() {
         return std::any_of(wanted.begin(), wanted.end(), [&args](const std::string& w) { return cascade::source::sameSoapyRadio(w, args); });
     };
 
-    std::vector<cascade::source::SoapyDeviceInfo> all;
     std::vector<cascade::source::SoapyDeviceInfo> offered;
+    std::vector<cascade::source::SoapyDeviceInfo> leftOut;
     std::vector<std::string> twinned;
-    std::size_t hidden = 0;
-    for (std::size_t i = 0; i < soapyAll_.size(); ++i) {
-        const cascade::source::SoapyDeviceInfo& d = soapyAll_[i];
+    for (std::size_t i = 0; i < every.size(); ++i) {
+        const cascade::source::SoapyDeviceInfo& d = every[i];
         if (twin[i] >= 0) {
             const cascade::source::NativeDeviceInfo& n = nativeDevices_[static_cast<std::size_t>(twin[i])];
             twinned.push_back(d.args);
-            all.push_back(d);
-            if (isWanted(d.args) || nativeOpenFailed_.count(n.driver + "|" + n.args) != 0u) { offered.push_back(d); } else { ++hidden; }
+            if (isWanted(d.args) || nativeOpenFailed_.count(n.driver + "|" + n.args) != 0u) { offered.push_back(d); } else { leftOut.push_back(d); }
             continue;
         }
         // IT HAD A NATIVE RADIO BESIDE IT AND THAT RADIO HAS GONE: so has this row (a search beside an open radio may not be able to say so itself). Not for SDRplay, whose
@@ -3655,15 +3659,14 @@ void Engine::applyOneRadioRows() {
         const bool wasTwinned = std::find(soapyTwinned_.begin(), soapyTwinned_.end(), d.args) != soapyTwinned_.end();
         const std::string family = cascade::source::nativeTwinDriver(cascade::source::argsValue(d.args, "driver"));
         if (wasTwinned && family != "sdrplay" && !isWanted(d.args)) { continue; }
-        all.push_back(d);
         offered.push_back(d);
     }
-    soapyAll_ = std::move(all);
     soapyTwinned_ = std::move(twinned);
     const bool moved = offered.size() != soapyDevices_.size() ||
                        !std::equal(offered.begin(), offered.end(), soapyDevices_.begin(), [](const auto& a, const auto& b) { return a.args == b.args && a.label == b.label; });
     soapyDevices_ = std::move(offered);
-    if (moved && hidden > 0) { cascade::core::diagLogf("source: %zu SoapySDR row(s) left out - FoxSDR drives the same radio itself", hidden); }
+    soapyHidden_ = std::move(leftOut);
+    if (moved && !soapyHidden_.empty()) { cascade::core::diagLogf("source: %zu SoapySDR row(s) left out - FoxSDR drives the same radio itself", soapyHidden_.size()); }
 }
 
 void Engine::applyOneRadioRowsAndFollow() {
@@ -3685,19 +3688,25 @@ void Engine::dropRefusedMiricsSoapyRows() {
     // Only a list that holds a Mirics-family row needs the API's state, and
     // asking it loads the vendor library: a machine with no such row never does.
     bool any = false;
-    for (const cascade::source::SoapyDeviceInfo& d : soapyAll_) {
-        if (cascade::source::isMiricsSoapyArgs(d.args)) {
-            any = true;
-            break;
+    for (const std::vector<cascade::source::SoapyDeviceInfo>* rows : {&soapyDevices_, &soapyHidden_}) {
+        for (const cascade::source::SoapyDeviceInfo& d : *rows) {
+            if (cascade::source::isMiricsSoapyArgs(d.args)) { any = true; }
         }
     }
     if (!any) { return; }
-    const std::size_t before = soapyAll_.size();
-    soapyAll_ = cascade::source::withoutRefusedMiricsSoapyRows(
-        soapyAll_, cascade::source::sdrPlayApiState(),
+    // (judged together with the rows left out beside a native radio, and each list then keeps what was kept)
+    std::vector<cascade::source::SoapyDeviceInfo> every = soapyDevices_;
+    every.insert(every.end(), soapyHidden_.begin(), soapyHidden_.end());
+    const std::vector<cascade::source::SoapyDeviceInfo> kept = cascade::source::withoutRefusedMiricsSoapyRows(
+        every, cascade::source::sdrPlayApiState(),
         cascade::source::sdrPlayPublishedNativeRows(), cascade::source::kNativeMiricsOpenUnsafeWithApi,
         rx().soapyView_ != nullptr ? rx().deviceArgs_ : std::string());
-    const std::size_t hidden = before - soapyAll_.size();
+    const std::size_t hidden = every.size() - kept.size();
+    for (std::vector<cascade::source::SoapyDeviceInfo>* rows : {&soapyDevices_, &soapyHidden_}) {
+        std::erase_if(*rows, [&kept](const cascade::source::SoapyDeviceInfo& d) {
+            return std::none_of(kept.begin(), kept.end(), [&d](const cascade::source::SoapyDeviceInfo& k) { return k.args == d.args; });
+        });
+    }
     if (hidden > 0) {
         // LOGGED, like the native rows hidden beside it: a row that vanishes
         // without explanation is the report this prevents from the other side.
@@ -7887,7 +7896,8 @@ bool Engine::selectSourceById(const std::string& id) {
         }
     } else {
         // (a row left out beside its native radio is still there to be asked for by name)
-        if (std::any_of(soapyAll_.begin(), soapyAll_.end(), [&args](const cascade::source::SoapyDeviceInfo& d) { return d.args == args; })) {
+        const auto named = [&args](const cascade::source::SoapyDeviceInfo& d) { return d.args == args; };
+        if (std::any_of(soapyDevices_.begin(), soapyDevices_.end(), named) || std::any_of(soapyHidden_.begin(), soapyHidden_.end(), named)) {
             soapyAskedFor_.insert(args);
             applyOneRadioRowsAndFollow();
         }

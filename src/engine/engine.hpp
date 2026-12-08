@@ -1565,9 +1565,9 @@ private:
     int& deemphIndex_ = receivers_[0]->deemphIndex_;
 
     std::vector<cascade::source::SoapyDeviceInfo> soapyDevices_;
-    // ONE ROW PER RADIO (lane RF2, source/one_radio_rows.hpp). soapyAll_ is every SoapySDR row the searches have landed; soapyDevices_ above is what is on offer: the rows
-    // of radios FoxSDR drives itself are left out while the native row is there. applyOneRadioRows() makes the second from the first, after either list changes.
-    std::vector<cascade::source::SoapyDeviceInfo> soapyAll_;
+    // ONE ROW PER RADIO (lane RF2, source/one_radio_rows.hpp). soapyDevices_ above is what is on offer; the rows of radios FoxSDR drives itself wait in soapyHidden_ while the
+    // native row is there. applyOneRadioRows() shares the rows out between the two, after either list of radios changes.
+    std::vector<cascade::source::SoapyDeviceInfo> soapyHidden_;
     std::vector<std::string> soapyTwinned_;     // the arguments of rows that had a native radio beside them: if that radio goes, the row goes with it
     std::set<std::string> nativeOpenFailed_;    // "driver|args" of native radios that did not open this session: their SoapySDR row is offered after all
     std::set<std::string> soapyAskedFor_;       // SoapySDR rows asked for by name (a command with "soapy:..."): offered

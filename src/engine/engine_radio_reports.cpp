@@ -469,7 +469,9 @@ void Engine::radioReportsScanLanded(bool native, bool soapy) {
             repeated(rr::identify(d.driver, d.args, d.label), "native");
         }
     }
-    for (const cascade::source::SoapyDeviceInfo& d : soapyAll_) {   // every row a search found, offered or not: what is reported does not change
+    std::vector<cascade::source::SoapyDeviceInfo> everySoapy = soapyDevices_;   // every row a search found, offered or not (source/one_radio_rows.hpp): what is reported does not change
+    everySoapy.insert(everySoapy.end(), soapyHidden_.begin(), soapyHidden_.end());
+    for (const cascade::source::SoapyDeviceInfo& d : everySoapy) {
         if (!soapy) { break; }
         rr::rememberSoapyModel(d.args, rr::soapyDeviceModel(d.args));   // so a radio opened later by saved arguments with no `product` is named by its own model
         rr::Event ev;
