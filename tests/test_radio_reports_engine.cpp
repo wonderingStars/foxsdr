@@ -357,6 +357,7 @@ struct AppWindowTestAccess {
         });
     }
     static void selectSoapy(AppWindow& a, int i) { passseam::on(th::engine(a), [&] { th::engine(a).selectSource(th::engine(a).soapyRowBase() + i); }); }
+    static bool selectById(AppWindow& a, const std::string& id) { return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).selectSourceById(id); }); }
     static void selectNative(AppWindow& a, int i) { passseam::on(th::engine(a), [&] { th::engine(a).selectSource(cascade::engine::kNativeRowBase + i); }); }
     static void staleTheOpen(AppWindow& a) { passseam::on(th::engine(a), [&] { ++th::engine(a).rx().sourceGen_; }); }
     static void scanNative(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).scanNative(); }); }
@@ -3608,7 +3609,8 @@ int main(int argc, char** argv) {
             g_soapyList = {{"RTL-SDR", "driver=rtlsdr, serial=00000001"}};
             CHECK(Access::scanBoth(app));
             g_failures = 1;
-            Access::selectSoapy(app, 0);
+            // asked for by name: while FoxSDR's own row of the same dongle is listed, the SoapySDR row of it is not one of the numbered rows
+            CHECK(Access::selectById(app, "soapy:driver=rtlsdr, serial=00000001"));
             CHECK(Access::settle(app));
             g_soapyList.clear();
         }
