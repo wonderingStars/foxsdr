@@ -1,0 +1,25 @@
+#! frames=600 size=1600x900
+# find-reopen: Ctrl+K opened again takes new typing as a new query, not run into the one typed before.
+10 state running == 1
++2 key ctrl+k
++4 key m
++1 key u
++1 key t
++1 key e
++4 state palette.first contains "Mute"
++1 key escape
++4 key ctrl+k
++4 key v
++1 key o
++1 key l
++1 key u
++1 key m
++1 key e
++4 state palette.first contains "Volume"
++1 key escape
++4 key ctrl+k
++4 key g
++1 key a
++1 key i
++1 key n
++4 state palette.first contains "RF gain"
