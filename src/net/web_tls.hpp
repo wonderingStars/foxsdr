@@ -99,6 +99,8 @@ public:
 
     // The real client address of the relayed connection whose loopback source port is `backendSourcePort`; empty when unknown.
     std::string peerOf(int backendSourcePort) const;
+    // FOR TESTS ONLY: Windows is taken not to say how large a record may be.
+    void failStreamSizesForTests(bool on);
     std::size_t connections() const;
     TlsStats stats() const;
 

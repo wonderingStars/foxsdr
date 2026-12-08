@@ -1053,10 +1053,15 @@ SourceModel readSource(TableReader& t, const FoxReceiverState& st, const ReadOpt
             for (const Evidence& e : readEvidence(t)) { modules += e.kind == 3 ? 1 : 0; }
             std::vector<std::string> block;
             block.push_back(tr("No radio hardware found"));
-            block.push_back(tr("FoxSDR reaches radios through SoapySDR vendor modules, which are a separate "
-                               "install. The signal generator and IQ file playback need no hardware."));
+            // THE RADIOS FOXSDR DRIVES ITSELF COME FIRST (report 48, part C): most people who see this card have such a radio, or none.
+            // A SoapySDR module is the answer for some other makes only, and the card used to hand that install to everybody.
+            block.push_back(tr("FoxSDR drives RTL-SDR, Airspy, Airspy HF+ and HackRF radios itself. Plug one in directly, "
+                               "not through a hub, then press Refresh. The signal generator and IQ file playback need no "
+                               "hardware."));
+            block.push_back(tr("If your radio is plugged in and still not listed, press RADIO SETUP: it shows what this "
+                               "computer sees and what the radio needs."));
             if (modules == 0) {
-                block.push_back(tr("No vendor modules are loaded. Install PothosSDR "
+                block.push_back(tr("Some other radios, such as USRP and LimeSDR, need a SoapySDR module. Install PothosSDR "
                                    "(downloads.myriadrf.org/builds/PothosSDR) or radioconda "
                                    "(github.com/ryanvolz/radioconda), then press Refresh. Neither needs FoxSDR "
                                    "to be reinstalled."));

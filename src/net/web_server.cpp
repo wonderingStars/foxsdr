@@ -3505,6 +3505,8 @@ public:
     // The public listing (net/receiver_listing.hpp): the document is built once, when the listing is set, and served as it is; a disabled
     // listing is an empty document and the route answers 404.
     void setOpenControlForTests(bool on) { openControlForTests_.store(on); }
+    void setWorkerBaseForTests(std::size_t base) { workerBaseForTests_ = base; }
+    std::vector<std::string> bookmarkViewersForTests() const { return wireC_.viewerKeys(); }
     bool wireCSetCors(const std::vector<std::string>& origins, std::string& error) {   // wire-c
         if (!wireC_.setCors(origins, error)) { return false; }
         std::lock_guard<std::mutex> lock(mutex_);
@@ -3624,6 +3626,7 @@ private:
     mutable WebRoom room_;
     mutable LoginThrottle throttle_;           // the OWNER's door: failures and successes of owner sign-ins only
     mutable LoginThrottle listenerThrottle_;   // the LISTENER door: kept apart so a listener's success can never clear the owner's count (R3)
+    mutable LoginThrottle nameThrottle_{kMaxNameRefusals};   // listener sign-ins with the right password and a refused name (R2-08)
 
     // HTTPS: the terminator in front of the plain server (null when off), the plain server's private loopback port, and the limits a test sets.
     std::unique_ptr<TlsTerminator> tls_;
@@ -3631,6 +3634,7 @@ private:
     TlsTimeouts tlsTimeouts_;
     std::size_t tlsMaxTotal_ = 64;
     std::size_t tlsMaxPerAddress_ = 16;
+    std::size_t workerBaseForTests_ = 0;
 
     // Decoded pictures, already BMP-encoded by the application.
     mutable std::mutex imageMutex_;
@@ -3808,6 +3812,8 @@ void WebServer::Impl::installRoutes(httplib::Server& svr) {
         {
             GuardRequest g;
             g.method = req.method;
+            g.fetchSite = req.get_header_value("Sec-Fetch-Site");
+            g.apiRequest = req.path.rfind("/api/", 0) == 0;
             for (auto r = req.headers.equal_range("Host"); r.first != r.second; ++r.first) { g.hostValues.push_back(r.first->second); }
             for (auto r = req.headers.equal_range("Origin"); r.first != r.second; ++r.first) { g.originValues.push_back(r.first->second); }
             GuardVerdict v;
@@ -3832,7 +3838,7 @@ void WebServer::Impl::installRoutes(httplib::Server& svr) {
         WebWireCHooks hooks;
         hooks.signedIn = [this](const httplib::Request& req) { return authorised(req); };
         hooks.viewerToken = [](const httplib::Request& req) { return cookieValue(req.get_header_value("Cookie"), kCookieName); };
-        hooks.tokenStillValid = [this](const std::string& token) { return identifyToken(token, true, false).role != Role::None; };
+        hooks.keyStillValid = [this](const std::string& key) { return room_.holdsKey(key, now()); };
         hooks.mayChange = [this]() { return mayChange(); };
         hooks.deny = [](httplib::Response& res, const std::string& message, int status) { deny(res, message, status); };
         wireC_.installRoutes(svr, std::move(hooks));
@@ -3991,12 +3997,20 @@ void WebServer::Impl::installRoutes(httplib::Server& svr) {
         // listener's success clears the LISTENER counter only: the owner's failures from the same address stay, so a holder of the shared
         // listener password cannot keep resetting the owner-password limit between guesses.
         LoginThrottle& door = listenerAttempt ? listenerThrottle_ : throttle_;
-        if (!door.allow(client, t)) {
+        const LoginAttempt attempt(door, client, t);   // R2-03: counted while it is being checked, not only once it has failed
+        if (!attempt.admitted()) {
             res.set_header("Retry-After", std::to_string(door.retryAfterSeconds(client, t)));
             deny(res, "too many failed sign-in attempts; try again later", 429);
             return;
         }
         if (listenerAttempt) {
+            // R2-08: a refused NAME is not a wrong password, so it counted nowhere, and each try still cost a password check, for ever. It has a count of
+            // its own, wider than the password's, so that a person trying a few taken names is not locked out.
+            if (!nameThrottle_.allow(client, t)) {
+                res.set_header("Retry-After", std::to_string(nameThrottle_.retryAfterSeconds(client, t)));
+                deny(res, "too many failed sign-in attempts; try again later", 429);
+                return;
+            }
             // A BANNED ADDRESS never gets as far as a password: the ban is on the address the connection really came from. (It applies to
             // listener sign-ins only: a ban can never lock the owner out of their own receiver; the throttle covers the owner's door.)
             if (room_.isBannedAddress(client)) {
@@ -4012,6 +4026,10 @@ void WebServer::Impl::installRoutes(httplib::Server& svr) {
             std::string token;
             std::string issueError;
             const JoinResult jr = room_.joinListener(t, user, client, expectedUser, token, issueError);
+            if (jr == JoinResult::BadName || jr == JoinResult::ReservedName || jr == JoinResult::NameTaken || jr == JoinResult::BannedName ||
+                jr == JoinResult::BannedAddress) {
+                nameThrottle_.recordFailure(client, t);
+            }
             switch (jr) {
                 case JoinResult::Ok:
                     break;
@@ -4040,6 +4058,7 @@ void WebServer::Impl::installRoutes(httplib::Server& svr) {
                     return;
             }
             listenerThrottle_.recordSuccess(client);
+            nameThrottle_.recordSuccess(client);
             res.set_header("Set-Cookie", std::string(kCookieName) + "=" + token + cookieAttributes(secure));
             nlohmann::json j;
             j["ok"] = true;
@@ -4498,6 +4517,11 @@ void WebServer::Impl::installRoutes(httplib::Server& svr) {
             deny(res, "sign in first");
             return;
         }
+        // R2-12: a page with no password is read-only, and that covers the room's chat and controls too.
+        if (!mayChange()) {
+            deny(res, kReadOnlyText, 403);
+            return;
+        }
         if (req.get_header_value("Content-Type").rfind("application/json", 0) != 0) {
             deny(res, "expected a JSON body", 415);
             return;
@@ -4580,6 +4604,11 @@ void WebServer::Impl::installRoutes(httplib::Server& svr) {
         if (who.role != Role::Owner) {
             room_.audit(AuditKind::RefusedOp, who.name, now());
             deny(res, "only the owner can do that", 403);
+            return;
+        }
+        // R2-12: a page with no password is read-only, and that covers the room's chat and controls too.
+        if (!mayChange()) {
+            deny(res, kReadOnlyText, 403);
             return;
         }
         if (req.get_header_value("Content-Type").rfind("application/json", 0) != 0) {
@@ -4706,6 +4735,7 @@ bool WebServer::Impl::start(const WebServerConfig& cfg, std::string& error) {
         std::lock_guard<std::mutex> lock(mutex_);
         cfg_ = cfg;
         decision_ = d;
+        guard_.openPage = !d.authRequired;   // R2-04, R2-05
         boundPort_ = -1;
         hasRecord_ = false;
         record_ = PasswordRecord{};
@@ -4740,6 +4770,7 @@ bool WebServer::Impl::start(const WebServerConfig& cfg, std::string& error) {
     }
     throttle_.clear();
     listenerThrottle_.clear();
+    nameThrottle_.clear();
 
     // HTTPS: the certificate is made or found BEFORE anything is bound, so a certificate that cannot be had fails the start cleanly.
     std::unique_ptr<TlsTerminator> tls;
@@ -4759,20 +4790,23 @@ bool WebServer::Impl::start(const WebServerConfig& cfg, std::string& error) {
 
     // R4 (security review 2): a plain httplib::Server with a total time for reading one request and a per-address cap on connections that have shown no request head (net/web_conn_guard.hpp).
     svr_ = std::make_unique<GuardedServer>();
-    if (cfg.listenersEnabled) {
-        // Every listener may hold an audio stream and a live-update stream, each parking a worker: size the pool for them.
-        const std::size_t cap = static_cast<std::size_t>(std::max(cfg.maxListeners, 1));
-        const std::size_t base = std::max<std::size_t>(8, std::thread::hardware_concurrency());
-        const std::size_t most = base + 2 * (cap + 2) + 8;
-        svr_->new_task_queue = [base, most]() { return new httplib::ThreadPool(base, most); };
+    {
+        // R2-02 (security review of 24 November): THE WORKERS ARE SIZED FOR WHAT CAN HOLD ONE, and are all started at once. An audio stream and a live-update
+        // stream each park a worker for as long as they are open, and a connection that has said nothing parks one until the library gives up on it (5 s); one
+        // address may have maxPendingPerAddress of those. The rest of the figure is left for the page's own requests. The library's pool adds a thread only when
+        // it sees none idle at the moment a connection arrives, which a burst of connections gets past, so nothing here is left to be added later.
+        const std::size_t base = workerBaseForTests_ != 0 ? workerBaseForTests_ : std::max<std::size_t>(8, std::thread::hardware_concurrency());
+        const std::size_t workers = base + 2 * streamCap() + ConnLimits{}.maxPendingPerAddress;
+        svr_->new_task_queue = [workers]() { return new httplib::ThreadPool(workers, workers); };
     }
     // WITHOUT THIS, A THROWING HANDLER IS AN EMPTY 500 AND NOTHING ELSE —
     // no message, no route, nothing in any log. That is the difference
     // between a two-minute diagnosis and an afternoon: a serialisation
     // failure in the status handler takes the whole browser UI down, and
     // the only visible symptom is that the page stops updating. The message
-    // goes to the application's console AND to the client, because whoever
-    // is looking at the browser is the person who needs it.
+    // goes to the application's console; the browser is told which request
+    // failed and no more (R2-11: an exception's text can name a folder or a
+    // file of this computer, and the browser need not be on it).
     svr_->set_exception_handler([](const httplib::Request& req,
                                    httplib::Response& res,
                                    std::exception_ptr ep) {
@@ -4789,10 +4823,10 @@ bool WebServer::Impl::start(const WebServerConfig& cfg, std::string& error) {
         // THE SERVER SURVIVED A HANDLER THAT THREW (the answer below is the 500):
         // a recovery the usage record counts, once a session - `recovered.webroute`.
         // On a web worker thread, never a signal thread; the word is all of it (the
-        // route and the message above stay on this console and in this response).
+        // route and the message above stay on this console).
         cascade::core::health::noteRecovered(cascade::core::health::Recovered::WebRoute);
         nlohmann::json j;
-        j["error"] = what;
+        j["error"] = "this request failed inside FoxSDR";
         j["path"] = req.path;
         res.status = 500;
         res.set_content(j.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace), "application/json");
@@ -4938,6 +4972,8 @@ bool WebServer::start(const WebServerConfig& cfg, std::string& error) {
 }
 void WebServer::stop() { impl_->stop(); }
 void WebServer::allowOpenControlForTests(bool on) { impl_->setOpenControlForTests(on); }
+void WebServer::setWorkerBaseForTests(std::size_t base) { impl_->setWorkerBaseForTests(base); }
+std::vector<std::string> WebServer::bookmarkViewersForTests() const { return impl_->bookmarkViewersForTests(); }
 bool WebServer::running() const { return impl_->running(); }
 int WebServer::boundPort() const { return impl_->boundPort(); }
 BindDecision WebServer::decision() const { return impl_->decision(); }

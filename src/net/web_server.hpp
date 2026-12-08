@@ -582,6 +582,10 @@ public:
     // anything (control, bookmarks) is refused with a sentence. THIS SWITCH IS FOR TESTS ONLY: it lifts that rule so a test of what a control
     // does need not sign in first. The program never calls it; nothing in the settings can reach it.
     void allowOpenControlForTests(bool on);
+    // FOR TESTS ONLY: how many threads the computer is taken to have when the page's workers are sized (0, the default: ask the computer). Before start().
+    void setWorkerBaseForTests(std::size_t base);
+    // FOR TESTS ONLY: the names under which the page's "my bookmarks" sets are held.
+    std::vector<std::string> bookmarkViewersForTests() const;
     // The metrics page (row L3): off by default; the engine publishes a snapshot about once a second while it is on. Signed-in browsers only.
     void setMetricsEnabled(bool on);
     void publishMetrics(const cascade::net::metrics::EngineSnapshot& snapshot);

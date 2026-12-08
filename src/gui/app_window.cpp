@@ -8235,9 +8235,15 @@ void AppWindow::drawSourceSection() {
     if (noRadioHardwareShown()) {
         ImGui::Separator();
         ImGui::TextColored(cascade::gui::theme::warning(), tr("No radio hardware found"));
+        // THE RADIOS FOXSDR DRIVES ITSELF COME FIRST (report 48, part C): most people who see this block have such a radio, or none.
+        // A SoapySDR module is the answer for some other makes only, and the block used to hand that install to everybody.
         ImGui::TextWrapped(
-            tr("FoxSDR reaches radios through SoapySDR vendor modules, which are a separate "
-            "install. The signal generator and IQ file playback need no hardware."));
+            tr("FoxSDR drives RTL-SDR, Airspy, Airspy HF+ and HackRF radios itself. Plug one in directly, "
+            "not through a hub, then press Refresh. The signal generator and IQ file playback need no "
+            "hardware."));
+        ImGui::TextWrapped(
+            tr("If your radio is plugged in and still not listed, press RADIO SETUP: it shows what this "
+            "computer sees and what the radio needs."));
 
         // WHAT THE RUNTIME REPORTED is the engine's evidence (SCAN_EVIDENCE), taken once when the scan landed
         // having found nothing - never asked of the SoapySDR library from here, once a frame.
@@ -8246,9 +8252,8 @@ void AppWindow::drawSourceSection() {
         for (const SourceListCache::Evidence& e : c.evidence) { vendors += e.kind == 1 ? 1 : 0; }
 
         if (modules == 0) {
-            // The common case, and the one worth being loudest about.
             ImGui::TextWrapped(
-                tr("No vendor modules are loaded. Install PothosSDR "
+                tr("Some other radios, such as USRP and LimeSDR, need a SoapySDR module. Install PothosSDR "
                 "(downloads.myriadrf.org/builds/PothosSDR) or radioconda "
                 "(github.com/ryanvolz/radioconda), then press Refresh. Neither needs FoxSDR "
                 "to be reinstalled."));

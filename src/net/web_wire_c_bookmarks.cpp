@@ -1,6 +1,7 @@
 // web_wire_c_bookmarks.cpp - MY BOOKMARKS (wiring lane C row W2): the routes of net/web_bookmarks.hpp on the web server. See web_wire_c.hpp.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "net/web_auth.hpp"
 #include "net/web_wire_c.hpp"
 
 // Must match every other TU in the program that includes httplib.h on non-Windows (see web_server.cpp for the ASan trace this was found from).
@@ -109,16 +110,17 @@ std::uint64_t idOf(const httplib::Request& req) {
 
 std::string WebWireC::viewerOf(const httplib::Request& req) const {
     const std::string t = hooks_.viewerToken ? hooks_.viewerToken(req) : std::string();
-    return t.empty() ? std::string(kOpenPageViewer) : t;
+    // R2-10: kept under the token's digest, as the session store keeps the sign-in itself. ("" if no digest can be made: the book refuses it.)
+    return t.empty() ? std::string(kOpenPageViewer) : sessionKeyOf(t);
 }
 
-void WebWireC::forgetViewer(const std::string& token) { bookmarks_.forgetViewer(token); }
+void WebWireC::forgetViewer(const std::string& token) { bookmarks_.forgetViewer(sessionKeyOf(token)); }
 
 // A viewer whose sign-in has ended is forgotten (there is no end-of-session hook, so the book is swept when it is full).
 void WebWireC::pruneViewers() {
-    if (!hooks_.tokenStillValid) { return; }
-    for (const std::string& t : bookmarks_.viewers()) {
-        if (t != kOpenPageViewer && !hooks_.tokenStillValid(t)) { bookmarks_.forgetViewer(t); }
+    if (!hooks_.keyStillValid) { return; }
+    for (const std::string& k : bookmarks_.viewers()) {
+        if (k != kOpenPageViewer && !hooks_.keyStillValid(k)) { bookmarks_.forgetViewer(k); }
     }
 }
 
