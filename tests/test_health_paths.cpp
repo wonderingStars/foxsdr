@@ -289,6 +289,8 @@ void testRecoveriesAreCountedOnlyWhereTheSurveySaysAndNeverOnASignalThread() {
         // THE NATIVE DRIVERS' RESTART AND RE-OPEN are filed by their OUTCOME (diagnosis 2026-11-23, signature 80913FA5): StreamBack when samples flowed again, StreamFail when
         // the restarts did not bring them back; the RTL-SDR's re-open files UsbReopen and UsbReopenFail the same way. One site per word per file (a helper lambda each).
         {"StreamBack", "src/source/airspy_source.cpp", 1},  {"StreamFail", "src/source/airspy_source.cpp", 1},
+        {"StreamBack", "src/source/bulk_read_recovery.hpp", 1},
+        {"StreamFail", "src/source/bulk_read_recovery.hpp", 1},
         {"StreamBack", "src/source/hackrf_source.cpp", 1},  {"StreamFail", "src/source/hackrf_source.cpp", 1},
         {"StreamBack", "src/source/rtlsdr_source.cpp", 1},  {"StreamFail", "src/source/rtlsdr_source.cpp", 1},
         {"UsbReopen", "src/source/rtlsdr_source.cpp", 1},   {"UsbReopenFail", "src/source/rtlsdr_source.cpp", 1},
