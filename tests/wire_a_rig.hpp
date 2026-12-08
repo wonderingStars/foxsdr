@@ -28,6 +28,8 @@ namespace cascade::gui {
 struct AppWindowTestAccess {
     using Engine = cascade::engine::Engine;
     static void recordDir(Engine& e, const std::string& dir) { e.recordDir_ = dir; }
+    // The engine's slow-disk seam (Engine::setDiskHookForTest): called by whoever is about to touch the disk (test_engine_api_record_off_pass).
+    static void diskHook(Engine& e, std::function<void()> hook) { e.setDiskHookForTest(std::move(hook)); }
     static void markerPath(Engine& e, const std::string& path) { e.markerPath_ = path; }
     static cascade::core::FreqManager& bookmarks(Engine& e) { return e.freqMgr_; }
     static void bandPlanDir(Engine& e, const std::string& dir) { e.bandPlanDirForTest_ = dir; e.loadBandPlan(); }

@@ -530,6 +530,8 @@ struct Receiver {
     bool audioStartQueued_ = false;
     std::shared_ptr<cascade::core::RecordFinisher::Ticket> iqFinish_;
     std::shared_ptr<cascade::core::RecordFinisher::Ticket> audioFinish_;
+    std::shared_ptr<cascade::core::RecordFinisher::Ticket> ifFinish_;    // the IF and multiplex takes' closing (engine_mpx.cpp); no Record is queued behind these
+    std::shared_ptr<cascade::core::RecordFinisher::Ticket> mpxFinish_;
     // --- Recorder state (P6) --------------------------------------------------
     // Two independent Recorder instances so IQ and audio takes can run
     // simultaneously (each records ONE kind at a time by its contract). The

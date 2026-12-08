@@ -365,8 +365,9 @@ private:
     bool dailyLoaded_ = false;
 
 public:
-    // The take's place: its folder is the day's folder below the recordings folder (engine.cpp's applyRecordName calls it first).
-    void applyDaily(cascade::core::Recorder::OpenRequest& req);
+    // The take's place: its folder is the day's folder below the recordings folder (engine.cpp's applyRecordName calls it first). `req` is renamed here (text only);
+    // `open` is wrapped so that the folder is made on the worker that opens the file.
+    void applyDaily(cascade::core::Recorder::OpenRequest& req, cascade::core::Recorder::Opener& open);
 
 private:
     // ---- the scanner (wire_a_scan.cpp) ----

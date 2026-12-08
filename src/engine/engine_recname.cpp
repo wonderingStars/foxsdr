@@ -109,8 +109,8 @@ std::int32_t Engine::applyRecordNameOp(const FoxCommand& c, const std::string& t
     return FOXAPI_OK;
 }
 
-void Engine::applyRecordName(cascade::core::Recorder::OpenRequest& req) {
-    WireA::of(*this).applyDaily(req);   // wire-a: the day's folder first (a file-name template then works below it)
+void Engine::applyRecordName(cascade::core::Recorder::OpenRequest& req, cascade::core::Recorder::Opener& open) {
+    WireA::of(*this).applyDaily(req, open);   // wire-a: the day's folder first (a file-name template then works below it)
     if (!recordNameLoaded_) { loadRecordName(); }
     if (recordNameTemplate_.empty()) {
         wireCLabelTake(req);   // wire-c: a take a plugin asked for carries its label (engine_wire_c.cpp); a user's take is untouched
