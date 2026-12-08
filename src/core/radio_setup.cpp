@@ -155,7 +155,7 @@ const std::vector<KnownDevice>& knownDevices() {
         std::vector<KnownDevice> t = {
             {0x1d50, 0x60a1, kFamilyAirspy, "Airspy"},
             {0x03eb, 0x800c, kFamilyAirspyHf, "Airspy HF+"},
-            {0x1d50, 0x6089, kFamilyHackRf, "HackRF One"},
+            {0x1d50, 0x6089, kFamilyHackRf, "HackRF"},   // a One or a Pro: assess() names it from what the device announces
             {0x1d50, 0x604b, kFamilyHackRf, "HackRF Jawbreaker"},
             {0x1d50, 0xcc15, kFamilyHackRf, "rad1o (HackRF firmware)"},
             {0x1df7, 0x2500, kFamilySdrPlay, "SDRplay RSP1"},
@@ -466,8 +466,9 @@ Findings assess(const Inventory& inv) {
             if (n.deviceId == id && findKnownDevice(n.vid, n.pid) != nullptr) { nodes.push_back(&n); }
         }
         if (nodes.empty()) { continue; }
-        const KnownDevice* d = findKnownDevice(nodes.front()->vid, nodes.front()->pid);
-        Finding f = judge(*d, nodes, inv);
+        KnownDevice d = *findKnownDevice(nodes.front()->vid, nodes.front()->pid);
+        if (std::string(d.family) == kFamilyHackRf) { d.name = cascade::source::hackRfUsbName(d.pid, nodes.front()->description); }
+        Finding f = judge(d, nodes, inv);
         // THE ONE-CLICK INSTALL'S TARGET: interface 0 of an RTL-SDR on the
         // wrong driver. The elevated helper checks it again against the device.
         // W12: the reviewed allow-list (core/driver_policy.hpp) says which radios the installer may EVER touch; a node it does not

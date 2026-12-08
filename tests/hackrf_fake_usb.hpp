@@ -113,6 +113,7 @@ public:
 
     // --- what the firmware answers ---------------------------------------
     std::uint8_t boardId = 2;  // BOARD_ID_HACKRF_ONE in libhackrf's enum
+    bool boardIdShort = false;  // the transfer succeeds and carries no byte
     std::string firmwareVersion = "2024.02.1";
     std::uint8_t partSerial[24] = {0};
     // The byte SET_LNA_GAIN / SET_VGA_GAIN answer with: nonzero accepted,
@@ -305,7 +306,7 @@ public:
         int answered = 0;
         switch (request) {
             case 14:  // BOARD_ID_READ
-                if (len >= 1 && data != nullptr) {
+                if (len >= 1 && data != nullptr && !boardIdShort) {
                     data[0] = boardId;
                     answered = 1;
                 }

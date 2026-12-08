@@ -1469,6 +1469,9 @@ private:
     // needs it to know WHICH dongle this is.
     // `restoreRemembered` false (a recovery reopen after a driver fault) leaves the remembered manual gain and Auto gain alone: the
     // caller applies the state the user had a moment ago.
+    // A HackRF says which board it is once open (a Pro has the One's USB id): the found list's row takes that name, and the deck, the log and
+    // the reports, which all read the row, say it too. Nothing for any other radio.
+    void adoptHackRfBoardName(const cascade::source::IqSource& dev, const std::string& args);
     void adoptDeviceMirrors(cascade::source::DeviceSource& dev, const std::string& kind,
                             const std::string& args, double requestRateHz, bool restoreRemembered = true);
 

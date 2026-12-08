@@ -318,6 +318,7 @@ int main() {
         one.pid = 0x6089;
         one.serial = "0000000000000000457863c8";
         one.path = "p1";
+        one.description = "HackRF One";  // what a One announces (a device saying nothing may be a Pro: section "Pro")
         devices.push_back(one);
         cascade::usb::UsbDeviceInfo jaw;
         jaw.vid = 0x1D50;
@@ -1148,6 +1149,89 @@ int main() {
             std::printf("\n");
         }
         CHECK(e == want);
+        src.closeDevice();
+    }
+
+    // =====================================================================
+    // THE HACKRF PRO. It has the One's product id (0x6089); libhackrf tells it
+    // apart by the board id (5, BOARD_ID_PRALINE) and its firmware by the USB
+    // product string "HackRF Pro". A radio is named by what it answers once
+    // open, and by what it announces before that.
+    // =====================================================================
+    const auto bus = [](const std::string& serial, const std::string& product,
+                        std::uint16_t pid = 0x6089) {
+        std::vector<cascade::usb::UsbDeviceInfo> v = oneFakeDevice(serial, pid);
+        v[0].description = product;
+        return v;
+    };
+    const auto listed = [](const std::vector<cascade::usb::UsbDeviceInfo>& v) {
+        const std::vector<NativeDeviceInfo> f = cascade::source::hackRfDevicesFrom(v);
+        return f.size() == 1 ? f[0].label : std::string("(not one row)");
+    };
+
+    // Before any open: the product string, and "HackRF" where it says neither.
+    {
+        std::printf("  Pro: the found list before any open\n");
+        CHECK(listed(bus("aa01", "HackRF Pro")) == "HackRF Pro (serial aa01)");
+        CHECK(listed(bus("aa02", "HackRF One")) == "HackRF One (serial aa02)");
+        CHECK(listed(bus("aa03", "")) == "HackRF (serial aa03)");
+        CHECK(listed(bus("aa04", "Something else")) == "HackRF (serial aa04)");
+        CHECK(listed(bus("aa05", "HackRF Pro", 0x604B)) == "HackRF Jawbreaker (serial aa05)");
+        CHECK(listed(bus("aa06", "HackRF Pro", 0xCC15)) == "rad1o (serial aa06)");
+    }
+
+    // Once open, the board id decides: in the source's name, and in every later
+    // listing of that radio, whatever its product string said.
+    struct BoardCase {
+        const char* serial;
+        const char* product;
+        std::uint16_t pid;
+        std::uint8_t boardId;
+        bool fails;   // the board-id read fails outright
+        bool isShort; // ...or succeeds with no byte
+        const char* name;       // after the open
+        const char* listAfter;  // the next listing
+    };
+    const BoardCase boards[] = {
+        {"bb01", "HackRF One", 0x6089, 5, false, false, "HackRF Pro", "HackRF Pro"},
+        {"bb02", "", 0x6089, 5, false, false, "HackRF Pro", "HackRF Pro"},
+        {"bb03", "HackRF One", 0x6089, 2, false, false, "HackRF One", "HackRF One"},
+        {"bb04", "HackRF One", 0x6089, 4, false, false, "HackRF One", "HackRF One"},
+        {"bb05", "", 0x6089, 4, false, false, "HackRF One", "HackRF One"},
+        // unknown ids and failed reads: today's name, never a failed open
+        {"bb06", "HackRF One", 0x6089, 99, false, false, "HackRF One", "HackRF One"},
+        {"bb07", "HackRF One", 0x6089, 0xFF, false, false, "HackRF One", "HackRF One"},
+        {"bb08", "HackRF One", 0x6089, 5, true, false, "HackRF One", "HackRF One"},
+        {"bb09", "HackRF One", 0x6089, 5, false, true, "HackRF One", "HackRF One"},
+        {"bb10", "HackRF Pro", 0x6089, 5, true, false, "HackRF Pro", "HackRF Pro"},
+        {"bb11", "HackRF Pro", 0x6089, 99, false, false, "HackRF Pro", "HackRF Pro"},
+        {"bb12", "", 0x6089, 99, false, false, "HackRF One", "HackRF"},
+        // the other product ids keep their names whatever the board id says
+        {"bb13", "HackRF Jawbreaker", 0x604B, 5, false, false, "HackRF Jawbreaker", "HackRF Jawbreaker"},
+        {"bb14", "rad1o", 0xCC15, 3, false, false, "rad1o", "rad1o"},
+    };
+    for (const BoardCase& c : boards) {
+        std::printf("  Pro: %s, product \"%s\", board id %u%s%s\n", c.serial, c.product,
+                    static_cast<unsigned>(c.boardId), c.fails ? ", read fails" : "",
+                    c.isShort ? ", read short" : "");
+        const std::vector<cascade::usb::UsbDeviceInfo> devs = bus(c.serial, c.product, c.pid);
+        HackRfSource src;
+        FakeHackRfUsb* fake = attachFake(src, devs);
+        fake->boardId = c.boardId;
+        fake->boardIdShort = c.isShort;
+        if (c.fails) { fake->failingRequests.push_back(14); }  // BOARD_ID_READ
+        // what a configuration saved by an earlier build holds: the serial alone
+        const bool opened = src.open(std::string("serial=") + c.serial);
+        if (!opened) { std::printf("     open() said: %s\n", src.lastError()); }
+        CHECK(opened);
+        CHECK(!src.faulted());
+        const std::string want = std::string("HackRF: ") + c.name + " (serial " + c.serial + ")";
+        if (std::string(src.name()) != want) { std::printf("     name is \"%s\"\n", src.name()); }
+        CHECK(std::string(src.name()) == want);
+        const std::string label = listed(devs);
+        const std::string wantLabel = std::string(c.listAfter) + " (serial " + c.serial + ")";
+        if (label != wantLabel) { std::printf("     listed as \"%s\"\n", label.c_str()); }
+        CHECK(label == wantLabel);
         src.closeDevice();
     }
 

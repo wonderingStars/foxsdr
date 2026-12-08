@@ -49,6 +49,8 @@
 #include "engine/engine.hpp"
 #include "engine/wire_c.hpp"
 #include "gui/app_window.hpp"
+#include "hackrf_fake_usb.hpp"
+#include "source/hackrf_source.hpp"
 #include "test_host.hpp"
 #include "pass_seam.hpp"
 #include "source/device_source.hpp"
@@ -215,7 +217,38 @@ private:
     const char* error_ = "";
 };
 
+// A stand-in HackRF bus (empty: no HackRF): the shipping driver opens it and the shipping list function names it.
+std::mutex g_hackMutex;
+std::vector<cascade::usb::UsbDeviceInfo> g_hackBus;
+std::uint8_t g_hackBoardId = 2;
+void setHack(const std::string& serial, const std::string& product, std::uint8_t boardId) {
+    std::lock_guard<std::mutex> lk(g_hackMutex);
+    g_hackBus.clear();
+    if (!serial.empty()) {
+        cascade::usb::UsbDeviceInfo d;
+        d.vid = 0x1D50;
+        d.pid = 0x6089;
+        d.path = "\\\\?\\usb#vid_1d50&pid_6089#fake" + serial;
+        d.serial = serial;
+        d.description = product;
+        g_hackBus.push_back(d);
+    }
+    g_hackBoardId = boardId;
+}
+
 std::unique_ptr<cascade::source::DeviceSource> makeFake(const std::string& kind) {
+    if (kind == "hackrf") {
+        std::lock_guard<std::mutex> lk(g_hackMutex);
+        auto src = std::make_unique<cascade::source::HackRfSource>();
+        auto owned = std::make_unique<cascade::test::FakeHackRfUsb>();
+        owned->boardId = g_hackBoardId;
+        auto holder = std::make_shared<std::unique_ptr<cascade::usb::UsbDevice>>(std::move(owned));
+        src->setTransportForTest(g_hackBus, [holder](const std::string&, std::string& error) {
+            if (*holder == nullptr) { error = "fake: already handed out"; }
+            return std::move(*holder);
+        });
+        return src;
+    }
     if (kind == "soapy") { return std::make_unique<FakeSoapy>(); }
     if (kind == "rtltcp") {
         if (g_realTcp.load()) { return std::make_unique<cascade::source::RtlTcpSource>(); }
@@ -229,7 +262,10 @@ std::mutex g_scanMutex;
 std::vector<cascade::source::NativeDeviceInfo> g_native;
 std::vector<cascade::source::NativeDeviceInfo> fakeScan() {
     std::lock_guard<std::mutex> lk(g_scanMutex);
-    return g_native;
+    std::vector<cascade::source::NativeDeviceInfo> out = g_native;
+    std::lock_guard<std::mutex> hl(g_hackMutex);
+    for (cascade::source::NativeDeviceInfo& d : cascade::source::hackRfDevicesFrom(g_hackBus)) { out.push_back(std::move(d)); }
+    return out;
 }
 void setNative(std::vector<cascade::source::NativeDeviceInfo> v) {
     std::lock_guard<std::mutex> lk(g_scanMutex);
@@ -366,6 +402,38 @@ struct AppWindowTestAccess {
     static void setLaunches(AppWindow& a, std::uint64_t n) { passseam::on(th::engine(a), [&] { th::engine(a).telemetryLaunches_ = n; }); }
     static void restoreExtra(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).restoreExtraRadioDevice("rtlsdr", kArgs, 2.4e6, std::string(), 100.0e6); }); }
     static void quit(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).radioReportsQuit(); }); }
+    // The stand-in walk leaves the classic window's rows without the "(native)" the real walk adds; add it, so a test can see it kept.
+    static void rowsAsTheRealWalkWritesThem(AppWindow& a) {
+        passseam::on(th::engine(a), [&] { for (std::string& r : th::engine(a).nativeRowLabels_) { r += " (native)"; } });
+    }
+    // What a user reads about the radios: the found list (both windows' labels), the open source's name and the model the deck and the report use.
+    struct Names { std::string list, row, source, model; };
+    // The radio's name in the published DEVICES list, which the new window (and the browser page) shows.
+    static std::string published(AppWindow& a, const std::string& serial) {
+        passseam::on(th::engine(a), [&] { th::engine(a).publishReceiverState(); });
+        const std::int32_t n = a.engineApi_->read_list(a.uiSession_, FOXAPI_LIST_DEVICES, 0, nullptr);
+        for (std::int32_t i = 0; i < n; ++i) {
+            FoxListItem it{};
+            it.structSize = sizeof(it);
+            (void)a.engineApi_->read_list(a.uiSession_, FOXAPI_LIST_DEVICES, static_cast<std::uint32_t>(i), &it);
+            if (std::string(it.name).find(serial) != std::string::npos) { return it.name; }
+        }
+        return {};
+    }
+    static Names names(AppWindow& a, const std::string& args) {
+        return passseam::read<Names>(th::engine(a), [&] {
+            auto& e = th::engine(a);
+            Names n;
+            for (std::size_t i = 0; i < e.nativeDevices_.size(); ++i) {
+                if (e.nativeDevices_[i].args != args) { continue; }
+                n.list = e.nativeDevices_[i].label;
+                if (i < e.nativeRowLabels_.size()) { n.row = e.nativeRowLabels_[i]; }
+            }
+            if (e.device_ != nullptr) { n.source = e.device_->name(); }
+            n.model = e.deviceModel_;
+            return n;
+        });
+    }
     // The REAL consent command, as the checkbox's click sends it (mints or deletes the install id, then the reporter follows: radioReportsRefreshIdentity).
     static void consent(AppWindow& a, int on) { passseam::on(th::engine(a), [&] { (void)th::engine(a).applyCommand(cascade::core::cmd::makeInt(FOXAPP_OP_TELEMETRY_CONSENT, on)); }); }
     static std::uint64_t openFailures(AppWindow& a) { return passseam::read<std::uint64_t>(th::engine(a), [&] { return th::engine(a).radioOpenFailures_; }); }
@@ -2817,6 +2885,105 @@ static void sleepAndReplugScenarios(std::vector<json>& everything) {
     }
 }
 
+// THE HACKRF PRO (it has the One's USB id; the board id says which it is): every name a user or a report reads once it is open.
+__declspec(noinline) void hackRfProScenarios(std::vector<json>& everything) {   // (its frame stays out of main's)
+    const auto check = [](const char* what, const std::string& got, const std::string& want) {
+        if (got != want) { std::printf("     %s is \"%s\", wanted \"%s\"\n", what, got.c_str(), want.c_str()); }
+        CHECK(got == want);
+    };
+    const auto namesAre = [&check](const Access::Names& n, const std::string& name, const std::string& serial, const std::string& rowSuffix) {
+        check("the found list", n.list, name + " (serial " + serial + ")");
+        check("the classic window's row", n.row, name + " (serial " + serial + ")" + rowSuffix);
+        check("the source's name", n.source, "HackRF: " + name + " (serial " + serial + ")");
+        check("the model", n.model, name);
+    };
+    // the opens' and the scan's reports carry the model and a radio key made of it
+    const auto reportsAre = [&check](const std::vector<json>& q, const std::string& name, const std::string& slug, const std::string& serial) {
+        int oks = 0;
+        for (const json& o : ofKind(q, "radio_open")) {
+            if (o["body"]["phase"] != "ok") { continue; }
+            ++oks;
+            check("radio_open ok model", o["body"]["model"].get<std::string>(), name);
+            check("radio_open ok radioKey", o["radioKey"].get<std::string>(), slug + ":" + serial);
+        }
+        CHECK(oks == 1);
+    };
+    const struct { const char* tag; const char* serial; const char* product; std::uint8_t boardId; const char* before; const char* after; const char* slug; } picks[] = {
+        // a Pro as its firmware presents it
+        {"hpro", "00000000000000000000000033000001", "HackRF Pro", 5, "HackRF Pro", "HackRF Pro", "hackrf-pro"},
+        // board id 5 behind a product string that says One: the open corrects the list
+        {"hpro-late", "00000000000000000000000033000002", "HackRF One", 5, "HackRF One", "HackRF Pro", "hackrf-pro"},
+        {"hone", "00000000000000000000000033000003", "HackRF One", 4, "HackRF One", "HackRF One", "hackrf-one"},
+    };
+    for (const auto& p : picks) {
+        std::printf("  HackRF: picked from the list (%s)\n", p.tag);
+        resetFake();
+        setNative({});
+        setHack(p.serial, p.product, p.boardId);
+        const std::string args = std::string("serial=") + p.serial;
+        const auto window = std::make_unique<th::TestWindow>();   // (on the heap: a window is too big for main's stack)
+        cascade::gui::AppWindow& app = *window;
+        Rig rig(p.tag);
+        rig.start();
+        Access::scanNative(app);
+        check("the list before the open", Access::names(app, args).list, std::string(p.before) + " (serial " + p.serial + ")");
+        Access::rowsAsTheRealWalkWritesThem(app);
+        Access::selectNative(app, 0);
+        CHECK(Access::settle(app));
+        CHECK(Access::deviceOpen(app));
+        namesAre(Access::names(app, args), p.after, p.serial, " (native)");
+        check("the published device list", Access::published(app, p.serial), std::string(p.after) + " (serial " + p.serial + ")");
+        const std::vector<json> q = queued(rig.qdir());
+        reportsAre(q, p.after, p.slug, p.serial);
+        everything.insert(everything.end(), q.begin(), q.end());
+        Access::scanNative(app);   // a later walk goes on saying it
+        namesAre(Access::names(app, args), p.after, p.serial, "");
+        Access::selectGenerator(app);
+    }
+    {
+        // A configuration saved while the radio was called "HackRF One" holds the driver and the serial: the radio is found and opened, and is a Pro from then on.
+        std::printf("  HackRF: a saved radio from before the new name is restored\n");
+        resetFake();
+        setNative({});
+        const std::string serial = "00000000000000000000000033000004";
+        setHack(serial, "HackRF One", 5);
+        cascade::core::AppConfig cfg = savedRadioAs("serial=" + serial);
+        cfg.sourceKind = "hackrf";
+        const auto window = std::make_unique<th::TestWindow>();   // (on the heap: a window is too big for main's stack)
+        cascade::gui::AppWindow& app = *window;
+        Rig rig("hpro-saved");
+        rig.start();
+        Access::restore(app, cfg);
+        CHECK(Access::deviceOpen(app));
+        namesAre(Access::names(app, "serial=" + serial), "HackRF Pro", serial, "");
+        check("the published device list", Access::published(app, serial), "HackRF Pro (serial " + serial + ")");
+        const std::vector<json> q = queued(rig.qdir());
+        reportsAre(q, "HackRF Pro", "hackrf-pro", serial);
+        everything.insert(everything.end(), q.begin(), q.end());
+        const cascade::core::AppConfig saved = Access::savedConfig(app);
+        CHECK(saved.sourceKind == "hackrf" && saved.nativeArgs == "serial=" + serial);
+        Access::selectGenerator(app);
+    }
+    {
+        std::printf("  HackRF: a patch-page radio\n");
+        resetFake();
+        setNative({});
+        const std::string serial = "00000000000000000000000033000005";
+        setHack(serial, "HackRF One", 5);
+        const auto window = std::make_unique<th::TestWindow>();   // (on the heap: a window is too big for main's stack)
+        cascade::gui::AppWindow& app = *window;
+        Rig rig("hpro-patch");
+        rig.start();
+        Access::scanNative(app);
+        CHECK(Access::openPatchRadioAt(app, cascade::core::patch::makeDeviceKey("hackrf", "serial=" + serial), 100.0e6));
+        check("the found list", Access::names(app, "serial=" + serial).list, "HackRF Pro (serial " + serial + ")");
+        const std::vector<json> q = queued(rig.qdir());
+        reportsAre(q, "HackRF Pro", "hackrf-pro", serial);
+        everything.insert(everything.end(), q.begin(), q.end());
+    }
+    setHack("", "", 2);
+}
+
 int main(int argc, char** argv) {
     if (argc >= 3 && std::string(argv[1]) == "--holder") { return holderMain(argv[2]); }
     std::printf("test_radio_reports_engine\n");
@@ -3483,6 +3650,7 @@ int main(int argc, char** argv) {
 
     settingFromScenarios(everything);
     sleepAndReplugScenarios(everything);
+    hackRfProScenarios(everything);
 
     // --- the Worker's own validator over every message the engine made ---------------------------------------------------------------------------------
     {
