@@ -1037,35 +1037,12 @@ export component DisplayBody inherits VerticalLayout {
     display-band-colour(a) => { SystemEvents.display-band-colour(a); }
     callback display-region(int);
     display-region(a) => { SystemEvents.display-region(a); }
+    property <bool> meter-styles-open;   // the "Meter style" row's own fold (lane FS2): shut each time the panel is built
 
     spacing: 6px;
     alignment: start;
 
     // <content>
-    // THE METERS' LOOK (lane FS2): until here only a meter's right-click offered it. The same four styles and the same saved choice, a row a meter.
-    Line { RowLabel { text: @tr("Meter style"); horizontal-stretch: 1; } }
-    Line {
-        RowLabel { text: @tr("Sample rate"); horizontal-stretch: 1; }
-        DropKey {
-            width: 150px;
-            value: Pick.label(MeterPanel.styles, MeterPanel.rate-style);
-            items: MeterPanel.styles;
-            selected: MeterPanel.rate-style;
-            label: @tr("Meter style") + " · " + @tr("SAMPLE RATE");
-            picked(i) => { MeterPanel.style-picked(0, i); }
-        }
-    }
-    Line {
-        RowLabel { text: @tr("Volume"); horizontal-stretch: 1; }
-        DropKey {
-            width: 150px;
-            value: Pick.label(MeterPanel.styles, MeterPanel.volume-style);
-            items: MeterPanel.styles;
-            selected: MeterPanel.volume-style;
-            label: @tr("Meter style") + " · " + @tr("VOLUME");
-            picked(i) => { MeterPanel.style-picked(1, i); }
-        }
-    }
     Line {
         RowLabel { text: @tr("Interface size"); horizontal-stretch: 1; }
         DropKey {
@@ -1089,6 +1066,41 @@ export component DisplayBody inherits VerticalLayout {
             label: @tr("Theme");
             popup-min-w: 200px;
             picked(i) => { root.display-theme(i); }
+        }
+    }
+    // THE METERS' LOOK (lane FS2): until here only a meter's right-click offered it. Third row, under Theme: a row above Theme pushes it off the smallest window with several radios. The same four styles and the same saved choice, a list a meter.
+    // ONE row until it is opened (the marks are the sections' and the advisory card's): the rows below keep their place on a small window.
+    Line {
+        Key {
+            label: @tr("Meter style");
+            icon: root.meter-styles-open ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+            icon-size: 12px;
+            small: true;
+            ghost: true;
+            clicked => { root.meter-styles-open = !root.meter-styles-open; }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    if root.meter-styles-open : Line {
+        RowLabel { text: @tr("Sample rate"); horizontal-stretch: 1; }
+        DropKey {
+            width: 150px;
+            value: Pick.label(MeterPanel.styles, MeterPanel.rate-style);
+            items: MeterPanel.styles;
+            selected: MeterPanel.rate-style;
+            label: @tr("Meter style") + " · " + @tr("SAMPLE RATE");
+            picked(i) => { MeterPanel.style-picked(0, i); }
+        }
+    }
+    if root.meter-styles-open : Line {
+        RowLabel { text: @tr("Volume"); horizontal-stretch: 1; }
+        DropKey {
+            width: 150px;
+            value: Pick.label(MeterPanel.styles, MeterPanel.volume-style);
+            items: MeterPanel.styles;
+            selected: MeterPanel.volume-style;
+            label: @tr("Meter style") + " · " + @tr("VOLUME");
+            picked(i) => { MeterPanel.style-picked(1, i); }
         }
     }
     SliderRow { label: @tr("Min dB"); readout: root.model.db-min-text; value: root.model.db-min; changed(v) => { root.display-db-min(v); } }

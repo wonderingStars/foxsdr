@@ -2,7 +2,9 @@
 # routes-meterstyle (lane FS2): "Meter style" at the top of SYSTEM > Display. The same four styles and the same saved choice as the meters' own right-click menu (driven through its seam, as wg2-meters does).
 10 state running == 1
 state gaps.meterstyles == "classic,classic"
-+1 expect "Meter style · VOLUME" enabled equals "true"
+# one row, at the top of the panel: it opens into a list a meter
++1 click "Meter style"
++3 expect "Meter style · VOLUME" enabled equals "true"
 +1 expect "Meter style · SAMPLE RATE" enabled equals "true"
 +1 choose "Meter style · VOLUME" "LED ladder"
 +6 state gaps.meterstyles == "classic,led"
