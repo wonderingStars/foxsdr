@@ -113,6 +113,8 @@ struct NetLink {
     void pushSamples(const std::complex<float>* s, std::size_t n);
     // Latches a fault with its sentence; the reader then ends.
     void fault(const std::string& what, const std::string& detail);
+    // The same, where the whole sentence a person is told is not "<what>: <detail>" (lane HL1): `what` stays the short words faultedWhile() answers.
+    void faultSaying(const std::string& what, const std::string& sentence);
 };
 
 class NetSampleSource : public DeviceSource {

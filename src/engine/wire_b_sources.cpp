@@ -132,6 +132,8 @@ void Engine::openWireBSourceAt(const wireb::SourceKind& kind, const std::string&
     std::string args, why;
     if (!wireb::normaliseSourceArgs(kind, typed, args, why)) {
         rx().sourceError_ = why;
+        rx().openError_ = why;
+        ++rx().openSeq_;
         return;
     }
     const std::optional<double> keepCenterHz = carriedAirCentre();

@@ -287,7 +287,7 @@ struct SinksModel {
     std::string buffer_text;
     std::vector<SelectItem> buffers;
     int buffer_index = 0;
-    std::string lead_notice, muted_by, muted_note;
+    std::string lead_notice, muted_by, muted_note, playing_note;
     // host extras
     std::string chip;                      // ON, OPENING, NO DEV, DEAD, MUTED
     Tone chip_tone = Tone::Good;

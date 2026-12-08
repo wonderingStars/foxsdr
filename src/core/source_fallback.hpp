@@ -32,6 +32,7 @@
 #include <string>
 #include <vector>
 
+#include "core/hpsdr_words.hpp"
 #include "core/tune_control.hpp"
 
 namespace cascade::gui {
@@ -87,6 +88,11 @@ inline RememberedSource rememberAfterFailedSwitch(const RememberedSource& alread
 // on the signal generator in the radio's place and nothing else said so on the status bar. standInSentence() is true for exactly the sentences this function builds, and
 // the engine's `source.standin` fact is that test applied to the receiver's error line while the generator is the live source.
 inline constexpr const char kStandInTail[] = ". The receiver is running on the signal generator.";
+// WHO THE SENTENCE NAMES (lane HL1). An HPSDR protocol 1 radio asked for by an address (or by none) has no name of its own: the list's type label ("HPSDR protocol 1:
+// Hermes, Red Pitaya, ...") filled the status bar and read as the name of a radio that was running. A found radio keeps its name.
+inline std::string notOpenedName(const std::string& kind, const std::string& label) {
+    return kind == "hpsdr1" && label.find(" (at ") == std::string::npos ? std::string(cascade::core::hpsdrwords::kTheRadio) : label;
+}
 inline std::string radioNotOpenedSentence(const std::string& wanted, const std::string& why) {
     std::string reason = why;
     while (!reason.empty() && (reason.back() == '.' || reason.back() == ' ')) { reason.pop_back(); }

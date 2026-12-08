@@ -51,6 +51,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <set>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -438,6 +439,10 @@ public:
     };
     std::vector<OpenRequest> openRequests() const;   // live plugins only, in client order, URL before folder
     bool takeOpenRequest(const std::string& key, bool folder, OpenRequest& out);
+    // A REFUSED ADDRESS IS SAID (0.99.119): the plugins whose last request_open_url was not an address the host holds. Only who asked is kept, never the address;
+    // the plugin's next accepted address, or takeOpenRefusal (the user's dismiss), forgets it. `url` is "" in these.
+    std::vector<OpenRequest> openRefusals() const;
+    bool takeOpenRefusal(const std::string& key);
     // Whether `url` is an address the host will hold: https only, no user name, printable ASCII, a host name. Pure.
     static bool acceptableOpenUrl(const char* url, std::int32_t& why);
     // wire-c end
@@ -562,6 +567,7 @@ private:
     std::atomic<std::uint64_t> openSeq_{0};
     mutable std::mutex openMutex_;   // taken AFTER mutex_ when both are needed
     std::map<std::pair<std::size_t, int>, std::string> openRequests_;   // (client index, 0 url / 1 folder) -> url
+    std::set<std::size_t> openRefused_;                                 // client indices; openMutex_
     // wire-c end
     mutable std::mutex faultMutex_;                    // engine fixes 7: the pending fault sums, under their own lock
     std::array<std::uint64_t, 4> faultPending_{};

@@ -290,6 +290,13 @@ int main() {
         CHECK(t.device == "RTL-SDR #0" && t.frequency == "145.500000 MHz" && t.mode == "NFM");
         CHECK(t.gain == "32 dB" && t.squelch == "-60 dB" && t.volume == "72%" && t.rate == "2.400 MS/s");
         CHECK(t.running && t.decoding && t.biasTee && !t.muted && !t.failed);
+        {   // a plugin suppresses the receiver: muted, until its own sound is playing in its place
+            FoxReceiverState p = s;
+            std::snprintf(p.audioMutedBy, sizeof(p.audioMutedBy), "%s", "TETRA Monitor");
+            CHECK(paneTexts(2, p, "").muted);
+            p.audioFlags |= FOXAPI_AUDIO_PROGRAMME;
+            CHECK(!paneTexts(2, p, "").muted);
+        }
         s.flags &= ~FOXAPI_RX_RUNNING;
         CHECK(paneTexts(5, s, "").stopLabel == "Start Radio 5");                    // a stopped radio offers START
         CHECK(paneTexts(5, s, "").gain == "--");                                   // no figure known, no AGC: dashes

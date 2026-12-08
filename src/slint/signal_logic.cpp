@@ -466,7 +466,7 @@ std::string audioLeadNotice(const std::string& f) {
 
 // The Sinks row's chip (app_window.cpp drawSinksSection): an open in flight, no device ever opened, a stream that died, a plugin's mute, else on.
 SinkChip sinkChip(const FoxReceiverState& st) {
-    const bool muted = st.audioMutedBy[0] != '\0';
+    const bool muted = cascade::gui::pluginMuteDown(st);
     const bool opening = (st.audioFlags & FOXAPI_AUDIO_OPENING) != 0u;
     const bool opened = !opening && (st.audioFlags & FOXAPI_AUDIO_EVER_OPENED) != 0u;
     const bool alive = opened && (st.audioFlags & FOXAPI_AUDIO_STREAM_ALIVE) != 0u;
@@ -1320,10 +1320,11 @@ SinksModel readSinks(TableReader& t, const FoxReceiverState& st) {
         m.buffers.push_back(std::move(s));
     }
     m.lead_notice = audioLeadNotice(factOf(t, "fact.audio.leadNote"));
-    if (st.audioMutedBy[0] != '\0') {
+    if (cascade::gui::pluginMuteDown(st)) {
         m.muted_by = cc::formatText(tr("Muted by %s"), st.audioMutedBy);
         m.muted_note = tr("sound returns when the plugin stops");
     }
+    m.playing_note = cascade::gui::programmeNote(st);   // the plugin's own sound is playing over its mute
     const SinkChip chip = sinkChip(st);
     m.chip = chip.word;
     m.chip_tone = chip.tone;

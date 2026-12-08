@@ -5,8 +5,9 @@
 // each rule against the table it restates.
 //
 //   - the lamps: when the MUTE lamp is lit, and what the volume meter treats as
-//     muted (the pipeline's own audioMuted), from the state's flags and
-//     audioMutedBy
+//     muted (the pipeline's own audioMuted), from the state's flags,
+//     audioMutedBy and audioFlags; and the sentence that takes the mute's place
+//     while a plugin's own sound is playing. EVERY SCREEN READS THESE.
 //   - the bookmark rows as the window keeps them (BOOKMARKS' entries: the markers' and, since
 //     group 7, the Bookmarks section's) and the
 //     binary search for the ones in view - core::FreqManager::range's rule
@@ -28,21 +29,53 @@
 #include <utility>
 #include <vector>
 
+#include "core/i18n.hpp"
+#include "core/utf8_text.hpp"
 #include "foxsdr_api.h"
 
 namespace cascade::gui {
 
+// A PLUGIN IS MUTING THE SOUND: one suppresses the receiver's audio (audioMutedBy
+// names it) AND no programme sound is playing in its place. Pipeline::pluginAudioMuted
+// is the same two facts. audioMutedBy ALONE IS NOT A MUTE: a decoder with a preset
+// and its own decoded speech (CASCADE_CAP_AUDIO_OUT) is named there while its speech
+// is playing and being recorded, and until 0.99.119 every window called that muted.
+inline bool pluginMuteDown(const FoxReceiverState& st) {
+    return st.audioMutedBy[0] != '\0' && (st.audioFlags & FOXAPI_AUDIO_PROGRAMME) == 0u;
+}
+
+// ...and the other half: the receiver is suppressed and a plugin's, or the patch's,
+// sound is what is playing.
+inline bool programmeOverMute(const FoxReceiverState& st) {
+    return st.audioMutedBy[0] != '\0' && (st.audioFlags & FOXAPI_AUDIO_PROGRAMME) != 0u;
+}
+
+// What the notes say then, in the mute note's place; "" otherwise. It names who is
+// HEARD, which need not be who suppresses. With no plugin named as holding the
+// speakers it is the patch's sound when the patch runs.
+inline std::string programmeNote(const FoxReceiverState& st) {
+    if (!programmeOverMute(st)) { return {}; }
+    const char* who = st.audioPlayingPlugin;
+    if (who[0] == '\0') {
+        if ((st.flags & FOXAPI_RX_PATCH_RUNNING) != 0u) { return cascade::i18n::tr("Playing sound from the patch"); }
+        who = st.audioMutedBy;
+    }
+    return cascade::core::formatText(cascade::i18n::tr("Playing sound from %s"), who);
+}
+
 // THE MUTE LAMP on the deck: the user's own mute (FOXAPI_RX_MUTED) or a plugin
-// muting the audio (audioMutedBy names it). Both lit one lamp: a lamp that only
+// muting the audio (pluginMuteDown). Both lit one lamp: a lamp that only
 // knew about plugins would sit dark over silent speakers.
 inline bool masterMuteLamp(const FoxReceiverState& st) {
-    return (st.flags & FOXAPI_RX_MUTED) != 0u || st.audioMutedBy[0] != '\0';
+    return (st.flags & FOXAPI_RX_MUTED) != 0u || pluginMuteDown(st);
 }
 
 // WHAT THE VOLUME METER TAKES AS MUTED: the pipeline's hard mute, which is the lamp's
 // two causes and a third - a keyed transmitter that is not monitored (the receiver on
-// the frequency it is transmitting on is a howl). Engine::updateAudioMute ORs the same
-// three, and sets Pipeline::audioMuted from them.
+// the frequency it is transmitting on is a howl). Engine::updateAudioMute and the
+// pipeline combine the same facts into Pipeline::audioMuted; tests/test_programme_audio_app.cpp
+// holds this and the lamp equal to it with a real module, in all four combinations of
+// "a plugin suppresses the receiver" and "a programme is playing".
 inline bool audioHardMuted(const FoxReceiverState& st) {
     return masterMuteLamp(st) ||
            ((st.flags & FOXAPI_RX_TX_KEYED) != 0u && (st.txFlags & FOXAPI_TX_MONITOR) == 0u);

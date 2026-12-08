@@ -177,7 +177,7 @@ int runStatusNoteChecks() {
     ui->global<KitEvents>().on_page_map_zoom_key([&](int, int d) { if (d < 0) { ++zoomOut; } });
     const char* picDir = std::getenv("FOXSDR_D1_PICTURES");
 
-    struct State { const char* name; std::string muted; std::string retuned; std::string updates = ""; };
+    struct State { const char* name; std::string muted; std::string retuned; std::string updates = ""; std::string playing = ""; };
     const std::vector<State> states = {
         {"muted", "APRS decoder", ""},
         {"retuned", "", "Page Probe C"},
@@ -187,8 +187,10 @@ int runStatusNoteChecks() {
         {"updates", "", "", "3 plugin updates available"},   // lane G: the third note
         {"all-three", "APRS decoder", "Page Probe C", "3 plugin updates available"},
         {"long-all-three", kLongMuted, "Page Probe C", "3 plugin updates available"},
+        {"playing", "", "", "", "Playing sound from TETRA Monitor"},   // 0.99.119: a plugin's own sound is playing over its mute
+        {"playing-both", "", "Page Probe C", "", "Playing sound from TETRA Monitor"},
     };
-    const auto setState = [&](const State* s) { ui->set_muted_by(ss(s ? s->muted : "")); ui->set_retuned_for(ss(s ? s->retuned : "")); ui->set_updates_note(ss(s ? s->updates : "")); ui->set_updates_note_tip(ss(s && !s->updates.empty() ? "Counted from the plugin list saved on this computer on 2026-12-05. Opens the plugin store." : "")); };
+    const auto setState = [&](const State* s) { ui->set_muted_by(ss(s ? s->muted : "")); ui->set_playing_note(ss(s ? s->playing : "")); ui->set_retuned_for(ss(s ? s->retuned : "")); ui->set_updates_note(ss(s ? s->updates : "")); ui->set_updates_note_tip(ss(s && !s->updates.empty() ? "Counted from the plugin list saved on this computer on 2026-12-05. Opens the plugin store." : "")); };
 
     struct Size { std::uint32_t w, h; };
     const Size sizes[] = {{1024, 640}, {1280, 720}, {1920, 1080}};
@@ -243,11 +245,11 @@ int runStatusNoteChecks() {
         for (const State& st : states) {
             setState(&st);
             renderAt();
-            const bool hasMuted = !st.muted.empty(), hasRetuned = !st.retuned.empty(), hasUpdates = !st.updates.empty();
+            const bool hasMuted = !st.muted.empty(), hasPlaying = !st.playing.empty(), hasRetuned = !st.retuned.empty(), hasUpdates = !st.updates.empty();
             const auto stop = keyBox(ui, "Stop plugin");
             const auto back = keyBox(ui, "Go back");
             const auto openKey = keyBox(ui, "Open");
-            CHECKV(hasMuted == stop.has_value(), "%ux%u '%s': Stop plugin key present=%d wanted %d", sz.w, sz.h, st.name, stop ? 1 : 0, hasMuted ? 1 : 0);
+            CHECKV((hasMuted || hasPlaying) == stop.has_value(), "%ux%u '%s': Stop plugin key present=%d wanted %d", sz.w, sz.h, st.name, stop ? 1 : 0, (hasMuted || hasPlaying) ? 1 : 0);
             CHECKV(hasRetuned == back.has_value(), "%ux%u '%s': Go back key present=%d wanted %d", sz.w, sz.h, st.name, back ? 1 : 0, hasRetuned ? 1 : 0);
             CHECKV(hasUpdates == openKey.has_value(), "%ux%u '%s': the updates note's Open key present=%d wanted %d", sz.w, sz.h, st.name, openKey ? 1 : 0, hasUpdates ? 1 : 0);
             const auto inBar = [&](const char* what, const std::optional<Box>& b) {
@@ -280,6 +282,10 @@ int runStatusNoteChecks() {
             if (back) { backs = 0; click(ui->window(), back->cx(), back->cy()); CHECKV(backs == 1, "%ux%u '%s': a click on Go back gave %d calls", sz.w, sz.h, st.name, backs); }
             // the sentences are named for the accessibility tree whole, whatever the room
             if (hasMuted) { CHECKV(textBox(ui, mutedSentence(st.muted)).has_value(), "%ux%u '%s': the muted sentence is not in the accessibility tree", sz.w, sz.h, st.name); }
+            if (hasPlaying) {
+                CHECKV(textBox(ui, st.playing).has_value(), "%ux%u '%s': the playing sentence is not in the accessibility tree", sz.w, sz.h, st.name);
+                CHECKV(!textBox(ui, mutedSentence("TETRA Monitor")).has_value(), "%ux%u '%s': the bar still says muted", sz.w, sz.h, st.name);
+            }
             if (hasRetuned) { CHECKV(textBox(ui, retunedSentence(st.retuned)).has_value(), "%ux%u '%s': the retuned sentence is not in the accessibility tree", sz.w, sz.h, st.name); }
             if (hasUpdates) { CHECKV(textBox(ui, st.updates).has_value(), "%ux%u '%s': the updates sentence is not in the accessibility tree", sz.w, sz.h, st.name); }
             // (d) the long sentence is cut short where the room is short
@@ -292,6 +298,24 @@ int runStatusNoteChecks() {
                     if (W == 1024 && std::string(st.name) == "long-both") { CHECKV(t->w() < naturalLong - 40.f, "%ux%u '%s': the long sentence keeps %.0f of its natural %.0f px beside the second note (it must give way)", sz.w, sz.h, st.name, t->w(), naturalLong); }
                 }
             }
+        }
+
+        // ---- the playing note's ground is the neutral one, the muted note's the warning one ----
+        {
+            const auto ground = [&](const State& st, const std::string& words) -> std::optional<std::uint32_t> {
+                setState(&st);
+                const Frame f = renderAt();
+                const auto t = textBox(ui, words);
+                if (!t) { return std::nullopt; }
+                const int x = static_cast<int>(t->x0) - 4, y = static_cast<int>(t->cy());
+                const auto& q = f.px[static_cast<std::size_t>(y) * f.width + static_cast<std::size_t>(x)];
+                return (static_cast<std::uint32_t>(q.r) << 16) | (static_cast<std::uint32_t>(q.g) << 8) | static_cast<std::uint32_t>(q.b);
+            };
+            const auto warn = ground(states[0], mutedSentence(states[0].muted));
+            const auto neutral = ground(states[1], retunedSentence(states[1].retuned));
+            const auto playing = ground(states[8], states[8].playing);
+            CHECKV(warn && neutral && playing && *playing == *neutral && *playing != *warn, "%ux%u: the playing note's ground is %06x (neutral %06x, warning %06x)",
+                   sz.w, sz.h, playing ? *playing : 0u, neutral ? *neutral : 0u, warn ? *warn : 0u);
         }
 
         // ---- (a) the map's zoom-out key is hit by a click at its own place with a muting plugin on ----

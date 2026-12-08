@@ -1,0 +1,55 @@
+#! frames=1500 size=1600x1200 bank=1 plugins=openask-probe@1.0.0 pluginsdir=fixture config=plugin-menus-simple.json platform=windows
+# open-ask-simple (0.99.119): a plugin's own key asks to open a page or its folder, and the confirmation comes up WHERE THE USER IS, naming who asks and exactly what.
+# Nothing opens before the user presses Open; Dismiss opens nothing; a refused address is said; the newest request replaces the older; the confirmation follows the
+# user to another page. The run is bounded, so the opener is a stand-in that records and opens nothing (`state openask.opened`).
+120 state kit.plugins == 1
+state kit.menus == "simple"
++1 click "Open Ask Fixture"
++30 state front == "Open Ask Fixture[Table]"
+state openask.count == 0
++1 press "Open the download page"
++45 expect "Open this address" enabled equals "true"
+# the card sits in the bottom right corner: the plugin's rows, labels and middles, stay clear to press while it is up
+expect "Open this address" left > "1100"
+expect "Open this address" top > "800"
+state openask.count == 1
+state openask.rows == "url|Open Ask Fixture|https://example.org/mbelib-neo/releases"
+expect "Open Ask Fixture asks to open a web page" label contains "Open Ask Fixture"
+expect "https://example.org/mbelib-neo/releases" label contains "https://example.org/mbelib-neo/releases"
+state openask.opened == ""
++1 press "Open that folder"
++45 state openask.count == 2
+expect "Open this folder" enabled equals "true"
+# two requests, one with a path that wraps: both sets of keys are INSIDE the card, whose foot is 76 above the window's (a card measured short let them hang below it)
+expect "Open this folder" bottom < "1114"
+state openask.rows contains "folder|Open Ask Fixture|"
+state openask.rows contains "Open_Ask_Fixture"
+state openask.opened == ""
++1 shot "open-ask-simple-two.png"
++1 click "Open this address"
++30 state openask.opened == "url https://example.org/mbelib-neo/releases"
+state openask.count == 1
++1 click "Dismiss this request"
++30 state openask.count == 0
+state openask.opened == "url https://example.org/mbelib-neo/releases"
+# a refused address: the user is told, and there is nothing to open
++1 press "Ask for a plain web address"
++45 state openask.count == 1
+state openask.rows == "refused|Open Ask Fixture|"
+expect "Dismiss this request" enabled equals "true"
++1 shot "open-ask-simple-refused.png"
++1 click "Dismiss this request"
++30 state openask.count == 0
+# two requests in a row: the newest replaces the older
++1 press "Open the download page"
++45 press "Ask for another page"
++45 state openask.rows == "url|Open Ask Fixture|https://example.org/second"
+# the plugin's page is no longer the one shown: the confirmation is still in front of the user and still names the plugin
++1 click "Get plugins"
++15 state front == "PLUGIN STORE"
+expect "Open this address" enabled equals "true"
+expect "Open Ask Fixture asks to open a web page" label contains "Open Ask Fixture"
++1 shot "open-ask-simple-other-page.png"
++1 click "Open this address"
++30 state openask.opened contains "url https://example.org/second"
+state openask.count == 0

@@ -72,6 +72,7 @@
 #include "core/version.hpp"
 #include "core/utf8_text.hpp"
 #include "core/view_follow.hpp"
+#include "engine/wire_c_open.hpp"
 #include "engine/engine_service.hpp"
 #include "engine/fox_engine_api.hpp"
 #include "engine/process_boot.hpp"
@@ -87,6 +88,7 @@
 #include "bandplan_slint.hpp"
 #include "channels_publish.hpp"
 #include "core/channel_ui.hpp"
+#include "gui/tuning_reads.hpp"
 #include "gui/ui_scale.hpp"
 #include "kit_publish.hpp"
 #include "vehicle_publish.hpp"   // vehicle mode (CV1c)
@@ -303,6 +305,12 @@ int main(int argc, char** argv) {
     FoxEngine* handle = service.engine().apiHandle();
     if (!bounded.bounded()) { service.engine().setDesktopNotifier(std::make_shared<cascade::engine::s4b::DesktopNotifier>()); }   // screen lane S4b: a real run shows a raised alert on the desktop; a bounded (scripted) run and every test show none
     if (api == nullptr || handle == nullptr) { std::fprintf(stderr, "foxsdr-slint: no API table\n"); return 1; }
+    // A bounded (scripted) run and every test open NO browser and no folder: a confirmed open of a plugin's request is only recorded (`state openask.opened`).
+    const auto openRecord = std::make_shared<cascade::engine::wirec::OpenRecord>();
+    if (bounded.bounded()) {
+        const char* const file = std::getenv("FOXSDR_OPEN_RECORD");
+        service.engine().setPluginOpener(cascade::engine::wirec::recordingOpener(file != nullptr ? file : "", openRecord));
+    }
 
     FoxSessionParams p{};
     p.structSize = sizeof(p);
@@ -747,6 +755,7 @@ int main(int argc, char** argv) {
     double menuHz = 0; int menuMarkerNear = -1;
     OutputRate outputRate;
     std::string standInSentence;   // the receiver's error line while the signal generator stands in for a radio that did not open ("" otherwise): hw-findings item 4; read a few times a second
+    std::string faultSentence;   // (lane HL1) a stopped HPSDR stream's sentence, for the status bar
     double hoverX = -1, hoverY = -1;
     std::vector<PaletteAction> paletteActions;
     std::string statusLineBand;
@@ -3641,10 +3650,12 @@ int main(int argc, char** argv) {
         // the strip
         ui->set_running(running);
         ui->set_decoding((state.flags & FOXAPI_RX_DECODER_ACTIVE) != 0);
-        ui->set_muted((state.flags & FOXAPI_RX_MUTED) != 0 || state.audioMutedBy[0] != '\0');
+        ui->set_muted(cascade::gui::masterMuteLamp(state));
         if (tickNo % 8 == 1) {   // the generator standing in for a radio that did not open is shown as the window's own fault state: the FAIL lamp and the receiver chip (host_logic.cpp statusCards)
             std::string standIn, line;
             standInSentence.clear();
+            faultSentence.clear();
+            if (world.fact("fact.status.deviceFault", line) && cascade::core::plainerr::isHpsdrSentence(line)) { faultSentence = cascade::core::plainerr::plainStoppedText(line); }   // (lane HL1)
             if (world.fact("fact.source.standin", standIn) && standIn == "1" && world.fact("fact.status.sourceError", line)) { standInSentence = cascade::core::plainerr::plainSourceLine(line); }
         }
         ui->set_failed((state.flags & FOXAPI_RX_FAULTED) != 0 || !standInSentence.empty());
@@ -3812,7 +3823,8 @@ int main(int argc, char** argv) {
         ui->set_bias_tee_present(biasPresent); ui->set_bias_tee_on(biasOn);
         ui->set_bias_hint(ss(biasHint(biasPresent, biasOn)));
         ui->set_bias_question_text(ss(std::string(state.deviceName) + ": FoxSDR will switch it on again whenever this radio is opened, until you turn it off."));
-        ui->set_muted_by(ss(state.audioMutedBy));
+        ui->set_muted_by(ss(cascade::gui::pluginMuteDown(state) ? state.audioMutedBy : ""));   // the mute is really down (gui/tuning_reads.hpp)
+        ui->set_playing_note(ss(cascade::gui::programmeNote(state)));                          // ...or a plugin's own sound is playing in its place
         {   // WHAT THE RADIO WAS LAST RETUNED FOR BY ITSELF, while there is a way back from it (lane E18)
             std::string retunedFor;
             if (!world.fact("fact.retune.what", retunedFor)) { retunedFor.clear(); }
@@ -3935,6 +3947,7 @@ int main(int argc, char** argv) {
         x.outputMeasured = outputRate.measured(); x.outputRate = outputRate.perSecond(); x.outputMeanS = outputRate.meanSeconds();
         x.recorderValue = lists.recorderValue; x.recorderDetail = lists.recorderDetail;
         x.standInSentence = standInSentence;
+        x.faultSentence = faultSentence;
         std::vector<StatusCard> cards;
         std::string cardSig;
         // STAGE S4: with several radios the bar starts with one chip per open radio (a click selects it); today's chips follow
@@ -4727,6 +4740,13 @@ int main(int argc, char** argv) {
         if (name.rfind("tour.", 0) == 0) { return tourp ? tourp->readState(name.substr(5), out) : std::string("no tour"); }
         if (name.rfind("lx.", 0) == 0) { return laneXp ? laneXp->readState(name.substr(3), out) : std::string("no lane X"); }
         if (name.rfind("lm.", 0) == 0) { return laneMp ? laneMp->readState(name.substr(3), out) : std::string("no lane M"); }
+        if (name == "openask.opened") {
+            out = openRecord->read();
+            while (!out.empty() && out.back() == '\n') { out.pop_back(); }
+            for (char& ch : out) { if (ch == '\n') { ch = ';'; } }
+            return std::string();
+        }
+        if (name == "openask.count" || name == "openask.rows") { return laneMp ? laneMp->readState(name.substr(4), out) : std::string("no lane M"); }
         if (name.rfind("s1.", 0) == 0) { return laneS1p ? laneS1p->readState(name.substr(3), out) : std::string("no lane S1"); }
         if (name.rfind("s5.", 0) == 0) { return s5p ? s5p->readState(name.substr(3), out) : std::string("no lane S5"); }
         if (name.rfind("lk.", 0) == 0) { return laneKp ? laneKp->readState(name.substr(3), out) : std::string("no lane K"); }

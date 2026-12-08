@@ -5,6 +5,9 @@
 #pragma once
 
 #include <filesystem>
+#include <functional>
+#include <memory>
+#include <mutex>
 #include <string>
 
 namespace cascade::engine::wirec {
@@ -15,5 +18,18 @@ std::filesystem::path libraryFolderFor(const std::filesystem::path& base, const 
 
 // Opens `what` (an https address, or a folder that exists) with the system's default handler. Never shows a dialog of its own. false + `why` when it could not.
 bool openWithSystem(const std::string& what, bool isFolder, std::string& why);
+
+// What a stand-in opener was asked to open, one "url <address>" or "folder <path>" line each.
+struct OpenRecord {
+    std::mutex mutex;
+    std::string lines;
+    std::string read() {
+        std::lock_guard<std::mutex> lk(mutex);
+        return lines;
+    }
+};
+
+// THE STAND-IN FOR A BOUNDED RUN AND THE TESTS: opens NOTHING. Appends the line to `file` ("" = no file) and to `keep` (null = none), and answers that it worked.
+std::function<bool(const std::string& what, bool isFolder, std::string& why)> recordingOpener(const std::string& file, std::shared_ptr<OpenRecord> keep = nullptr);
 
 }  // namespace cascade::engine::wirec

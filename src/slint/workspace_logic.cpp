@@ -1,6 +1,7 @@
 // The radio workspace's logic - see workspace_logic.hpp.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "workspace_logic.hpp"
+#include "gui/tuning_reads.hpp"
 
 #include "core/app_commands.hpp"
 #include "core/i18n.hpp"
@@ -71,7 +72,7 @@ PaneTexts paneTexts(int radio, const FoxReceiverState& st, const std::string& ga
     t.rate = fmtRate(st.sampleRateHz);
     t.running = (st.flags & FOXAPI_RX_RUNNING) != 0;
     t.decoding = (st.flags & FOXAPI_RX_DECODER_ACTIVE) != 0;
-    t.muted = (st.flags & FOXAPI_RX_MUTED) != 0 || st.audioMutedBy[0] != '\0';
+    t.muted = cascade::gui::masterMuteLamp(st);
     t.failed = (st.flags & FOXAPI_RX_FAULTED) != 0;
     t.biasTee = (st.flags & FOXAPI_RX_BIAS_TEE_ON) != 0;
     return t;

@@ -1004,6 +1004,16 @@ int main() {
         CHECK(m.lead_notice == "Audio buffer raised to 240 ms: this computer fell behind 3 times in the last minute.");
         CHECK(m.muted_by == "Muted by POCSAG" && m.muted_note == "sound returns when the plugin stops");
         CHECK(m.chip == "MUTED" && m.chip_tone == Tone::Warn && m.lamp_lit && has(m.buffer_tooltip, "How much sound is held back before it plays."));
+        CHECK(m.playing_note.empty());
+        {   // the plugin's own sound is playing: nothing says muted
+            FoxReceiverState s = r.s;
+            s.audioFlags |= FOXAPI_AUDIO_PLUGIN_PLAYING | FOXAPI_AUDIO_PROGRAMME;
+            setText(s.audioPlayingPlugin, sizeof(s.audioPlayingPlugin), "POCSAG");
+            const SinksModel p = readSinks(r.t, s);
+            CHECK(p.muted_by.empty() && p.muted_note.empty());
+            CHECK(p.playing_note == "Playing sound from POCSAG");
+            CHECK(p.chip == "ON" && p.chip_tone == Tone::Good);
+        }
         r.t.facts["fact.audio.bufferMs"] = "480";
         r.s.audioMutedBy[0] = '\0';
         const SinksModel fixed = readSinks(r.t, r.s);
@@ -1049,6 +1059,13 @@ int main() {
         CHECK(mr.iq_label == "Stop IQ" && mr.iq_running && mr.iq_progress == "IQ 3.0 s | 1000000 samples | 8.0 MB");
         CHECK(mr.audio_label == "Stop audio" && mr.audio_running && mr.audio_progress == "Audio 1.0 s | 48000 samples | 0.1 MB");
         CHECK(mr.chip == "REC" && mr.chip_tone == Tone::Err && mr.lamp_lit && mr.muted_warning == "Muted by POCSAG - this take is silent" && mr.hint.empty());
+        {   // the plugin's own sound is playing and being recorded: the take is not silent
+            Rig live = rec;
+            live.s.audioFlags |= FOXAPI_AUDIO_PLUGIN_PLAYING | FOXAPI_AUDIO_PROGRAMME;
+            CHECK(readRecorder(live.t, live.s, live.o).muted_warning.empty());
+            live.s.flags |= FOXAPI_RX_MUTED;   // the user's own key: the take is silent, and the warning stays
+            CHECK(readRecorder(live.t, live.s, live.o).muted_warning == "Muted by POCSAG - this take is silent");
+        }
         // the audio take alone: no warning for an I/Q take, and a stopped receiver is said
         Rig iqOnly = rec;
         iqOnly.s.flags = FOXAPI_RX_RECORDING_IQ;

@@ -137,6 +137,19 @@ add_custom_target(strip_plugins ALL
     DEPENDS stripfix_rate stripfix_quiet stripfix_talk stripfix_tune stripfix_panel
     COMMENT "strip_plugins: the status strip's fixture modules beside the module-page drive's")
 
+# A PLUGIN THAT ASKS TO OPEN A PAGE AND ITS FOLDER (0.99.119; fixtures/open_ask_plugin.cpp): a panel whose rows are keys. For test_open_ask_app (the legacy window) and, copied
+# into the module-page drive's folder under a catalogue-style name, for the open-ask drive scripts of the Slint window.
+add_library(open_ask_fixture MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/open_ask_plugin.cpp")
+target_include_directories(open_ask_fixture PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+set_target_properties(open_ask_fixture PROPERTIES
+    PREFIX ""
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_openask/$<CONFIG>"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_openask/$<CONFIG>")
+add_custom_command(TARGET wg3_plugins POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:open_ask_fixture>" "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins/openask-probe-1.0.0${_strip_suffix}"
+    COMMENT "wg3_plugins: the open-request fixture")
+add_dependencies(wg3_plugins open_ask_fixture)
+
 # LANE E35: FIVE SMALL PLUGINS, ONE OF EACH KIND, for the drive scripts that say pluginsdir=land (a preset or START lands the person on the plugin's own page with
 # its latest lines beside it): tests/fixtures/land_probe_plugin.cpp built five times, LAND_VARIANT 1..5 (text decoder, raw-signal decoder, text decoder with a map,
 # text decoder with no preset, panel with nothing to start). They sit in a folder of their own, named as catalogue modules are (<id>-<version>-abi3-<os>-<arch>).
@@ -845,6 +858,11 @@ foreach(src ${CASCADE_TESTS})
         # sixteen keys on its page.
         add_dependencies(${name} row_keys_fixture cascade)
         add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:row_keys_fixture>")
+    elseif(name STREQUAL "test_open_ask_app")
+        # Runs the real cascade.exe with the open-request fixture fitted: a press on its panel's row brings up the confirmation, and nothing opens
+        # (a stand-in records what would have) before the Open key.
+        add_dependencies(${name} open_ask_fixture cascade)
+        add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:open_ask_fixture>")
     elseif(name STREQUAL "test_fax_picture_app")
         # Runs the real cascade.exe (built first) with the fax-picture fixture fitted and pinned to run,
         # opens its recorder (a fax instrument) from the DECODE bank's row, and reads from the UI census

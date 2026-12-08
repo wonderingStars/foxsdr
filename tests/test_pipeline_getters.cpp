@@ -89,6 +89,7 @@ std::vector<Getter> auditedGetters(Pipeline& p) {
         {"signalPowerDb", [&p] { (void)p.signalPowerDb(); }},
         {"audioMuted", [&p] { (void)p.audioMuted(); }},
         {"pluginAudioMuted", [&p] { (void)p.pluginAudioMuted(); }},
+        {"programmeAudio", [&p] { (void)p.programmeAudio(); }},
         {"pilotLocked", [&p] { (void)p.pilotLocked(); }},
         {"pilotLevel", [&p] { (void)p.pilotLevel(); }},
         {"stereoActive", [&p] { (void)p.stereoActive(); }},

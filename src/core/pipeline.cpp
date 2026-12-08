@@ -2186,6 +2186,10 @@ void Pipeline::setDemodAudioMuted(bool muted) {
     demodAudioMuted_.store(muted, std::memory_order_relaxed);
 }
 
+bool Pipeline::programmeAudio() const {
+    return programmeAudio_.load(std::memory_order_relaxed);
+}
+
 bool Pipeline::pluginAudioMuted() const {
     return demodAudioMuted_.load(std::memory_order_relaxed) &&
            (!run_.load(std::memory_order_relaxed) ||

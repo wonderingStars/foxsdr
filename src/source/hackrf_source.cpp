@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <utility>
 
 namespace cascade::source {
@@ -31,15 +32,22 @@ std::string lowered(std::string s) {
     return s;
 }
 
-// The board name for a product id. libhackrf hackrf.c:202-205 and
-// hackrf.h:655-671 (the usb_board_id enum's own comments).
-const char* boardNameForPid(std::uint16_t pid) {
-    switch (pid) {
-        case hackrf::kPidHackRfOne: return "HackRF One";
-        case hackrf::kPidJawbreaker: return "HackRF Jawbreaker";
-        case hackrf::kPidRad1o: return "rad1o";
-        default: return "HackRF";
-    }
+// What an open board with the One's product id said it is, by its board id; nullptr when the id names neither.
+const char* oneOrProFromBoardId(std::uint8_t boardId) {
+    if (boardId == hackrf::kBoardIdHackRfPro) { return "HackRF Pro"; }
+    if (boardId == hackrf::kBoardIdHackRfOneOg || boardId == hackrf::kBoardIdHackRfOneR9) { return "HackRF One"; }
+    return nullptr;
+}
+
+// What a radio's board id said at an open this session, by serial: the later listings say it too. NEVER DESTROYED (the radio-setup probe lists
+// radios on a detached worker that can outlive main; see core/leak_on_purpose.hpp).
+struct LearnedNames {
+    std::mutex m;
+    std::map<std::string, std::string> bySerial;
+};
+LearnedNames& learnedNames() {
+    static LearnedNames* const n = cascade::core::leakOnPurpose(new LearnedNames());
+    return *n;
 }
 
 // The "key=value, key=value" parser this file used to carry privately now
@@ -71,6 +79,20 @@ std::string hexWords(const std::uint8_t* data, std::size_t words) {
 
 // --- enumeration ----------------------------------------------------------
 
+// Before an open. A Pro has the One's product id and is told apart only by the product string its firmware announces ("HackRF Pro" against
+// "HackRF One", firmware/hackrf_usb/usb_descriptor.c); where the string says neither, neither is claimed. Product ids: libhackrf hackrf.c:202-205.
+const char* hackRfUsbName(std::uint16_t pid, const std::string& product) {
+    switch (pid) {
+        case hackrf::kPidHackRfOne:
+            if (product == "HackRF Pro") { return "HackRF Pro"; }
+            if (product == "HackRF One") { return "HackRF One"; }
+            return "HackRF";
+        case hackrf::kPidJawbreaker: return "HackRF Jawbreaker";
+        case hackrf::kPidRad1o: return "rad1o";
+        default: return "HackRF";
+    }
+}
+
 std::vector<cascade::usb::UsbId> hackRfUsbIds() {
     return {{hackrf::kUsbVid, hackrf::kPidHackRfOne},
             {hackrf::kUsbVid, hackrf::kPidJawbreaker},
@@ -89,7 +111,12 @@ std::vector<NativeDeviceInfo> hackRfDevicesFrom(
         }
         NativeDeviceInfo info;
         info.driver = "hackrf";
-        info.label = boardNameForPid(d.pid);
+        info.label = hackRfUsbName(d.pid, d.description);
+        if (d.pid == hackrf::kPidHackRfOne && !d.serial.empty()) {
+            std::lock_guard<std::mutex> lk(learnedNames().m);
+            const auto it = learnedNames().bySerial.find(d.serial);
+            if (it != learnedNames().bySerial.end()) { info.label = it->second; }
+        }
         if (!d.serial.empty()) {
             info.label += " (serial " + d.serial + ")";
             info.args = "serial=" + d.serial;
@@ -430,15 +457,13 @@ bool HackRfSource::open(const std::string& args) {
     // Three reads, in libhackrf's own order (hackrf_info does the same
     // three), before anything is programmed: a device that cannot answer
     // these is not a device this driver should start configuring.
-    std::uint8_t boardId = 0;
+    // The board id only NAMES the radio, so a read that fails does not fail the open (hence not controlInLocked, which would latch the device
+    // dead): a device that has really gone fails the next read.
+    std::uint8_t boardId = hackrf::kBoardIdUndetected;
     std::size_t moved = 0;
-    if (!controlInLocked(hackrf::VendorRequest::BoardIdRead, 0, 0, &boardId, 1,
-                         "reading the board id", &moved) ||
-        moved != 1) {
-        if (moved != 1) { setError("the HackRF did not answer its board id"); }
-        dev_.reset();
-        link_->dev = nullptr;
-        return false;
+    if (dev_->controlIn(cascade::usb::kRequestTypeVendorIn, hackrf::requestByte(hackrf::VendorRequest::BoardIdRead), 0, 0, &boardId, 1,
+                        hackrf::kControlTimeoutMs) != 1) {
+        boardId = hackrf::kBoardIdUndetected;
     }
     boardId_ = boardId;
 
@@ -490,7 +515,16 @@ bool HackRfSource::open(const std::string& args) {
     sampleRateHz_.store(10.0e6, std::memory_order_relaxed);
     centerFrequencyHz_.store(100.0e6, std::memory_order_relaxed);
 
-    std::string label = boardNameForPid(info.pid);
+    // The board id says One or Pro; where it says nothing the name is the product id's, except that a device announcing "HackRF Pro" is not
+    // called a One.
+    const char* const said = info.pid == hackrf::kPidHackRfOne ? oneOrProFromBoardId(boardId_) : nullptr;
+    boardName_ = said != nullptr ? said : "";
+    if (said != nullptr && !info.serial.empty()) {
+        std::lock_guard<std::mutex> named(learnedNames().m);
+        learnedNames().bySerial[info.serial] = said;
+    }
+    std::string label = said != nullptr ? said : hackRfUsbName(info.pid, info.description);
+    if (said == nullptr && info.pid == hackrf::kPidHackRfOne && label == "HackRF") { label = "HackRF One"; }
     if (!info.serial.empty()) { label += " (serial " + info.serial + ")"; }
     setName("HackRF: " + label);
     openMirror_.store(true, std::memory_order_relaxed);
@@ -527,7 +561,13 @@ void HackRfSource::closeDevice() {
     running_.store(false, std::memory_order_relaxed);
     sampleRateHz_.store(0.0, std::memory_order_relaxed);
     centerFrequencyHz_.store(0.0, std::memory_order_relaxed);
+    boardName_.clear();
     setName("HackRF: (no device)");
+}
+
+std::string HackRfSource::boardName() const {
+    std::lock_guard<std::mutex> lk(devMutex_);
+    return boardName_;
 }
 
 std::uint8_t HackRfSource::boardId() const {

@@ -2752,6 +2752,12 @@ At most `WebServer::kMaxEventListeners` (4) streams at once, each holding an HTT
 * The offer is let go by any tuning command or passband command aimed at that radio, and by the first pass on which the radio is no longer where the retune left it (a scanner, a plugin's tune request, a bookmark, a step through the history). A retune that moved nothing is not offered and does not replace the offer.
 * `fact.retune.what` names what the radio was retuned for - the plugin's display name, the mode's name or the band's - and is `""` when nothing is offered; `fact.retune.radio` is the radio's number, `""` likewise.
 
+### 9.59 "A programme is playing": one audio flag (0.99.119; gui/tuning_reads.hpp)
+
+* `FoxReceiverState::audioFlags` bit `FOXAPI_AUDIO_PROGRAMME` (0x00000010): sound made by a plugin (`CASCADE_CAP_AUDIO_OUT`) or by the patch page is playing in the demodulated audio's place, as the pipeline's last block saw it. It is a state, and it moves `audioSeq`.
+* `audioMutedBy` is unchanged: it names the plugins that SUPPRESS the receiver's audio, and it stays filled while their own sound plays. An interface says "muted by" only when `audioMutedBy` is not empty AND this bit is clear; with the bit set, `audioPlayingPlugin` names who is heard ("" for the patch's sound). `FOXAPI_AUDIO_PLUGIN_PLAYING` is not this bit: it is the plugin runner's holder of the speakers, and says nothing of the patch.
+* The user's mute (`FOXAPI_RX_MUTED`) and a keyed, unmonitored transmitter still silence the output whatever this bit says.
+
 ## 10. What stays a GAP after 0.3
 
 From 0.2's list (API.md 10.7), 0.3 serves the RDS snapshot (1) and the

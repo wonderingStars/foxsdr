@@ -390,7 +390,7 @@ void Engine::publishExtraReceivers() {
         observeRdsForLog(static_cast<int>(slot) + 1, rds);   // engine lane E1: the RDS log
         cascade::core::PublishedState ps{};
         fillPublishedState(ps, faultMessage, rds);
-        rx().apiFaultText_ = faultMessage;
+        rx().apiFaultText_ = rx().withoutThreadWords(faultMessage);
         // The lists are the engine's, one set: every radio's state carries the fingerprint the first radio's publish took.
         ps.app.listsFingerprint = lastListsFingerprint_;
         std::shared_ptr<cascade::net::RadioStatus> lists = std::make_shared<cascade::net::RadioStatus>();
