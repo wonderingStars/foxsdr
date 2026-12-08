@@ -795,6 +795,9 @@ bool SoundCardSource::openWith(const SoundCardSettings& s, const std::vector<Sou
 
 bool SoundCardSource::openLocked(const SoundCardSettings& s, const std::vector<SoundCardDevice>& list) {
     error_.clear();
+    // THE SENTENCES BELOW QUOTE THE DEVICE, for the screen. The log and the reports are told every name first, and never carry one (core/diag_log.hpp).
+    cascade::core::noteSoundDeviceName(s.device);
+    for (const SoundCardDevice& d : list) { cascade::core::noteSoundDeviceName(d.name); }
     const SoundCardMatch match = matchSoundCard(list, s.device, s.hostApi, s.pickedFromList);
     const int at = match.at;
     if (at < 0 && !match.candidates.empty()) {
@@ -883,6 +886,7 @@ bool SoundCardSource::openLocked(const SoundCardSettings& s, const std::vector<S
 bool SoundCardSource::open(const std::string& args) {
     SoundCardSettings s;
     if (!parseSoundCardArgs(args, s)) {
+        cascade::core::noteSoundDeviceName(argValue(args, "device"));   // as written in the settings text the sentence quotes
         error_ = "cannot read the sound card settings \"" + args + "\"";
         return false;
     }
