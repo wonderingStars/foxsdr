@@ -175,7 +175,12 @@ const Row kRows[] = {
      "the SDRplay scan probe: a one-shot call into the vendor service with its own abandon bound (Recovered::SdrEnum) - NOT COVERED by this batch (a known gap)"},
     {"src/source/sdrplay_service.cpp", 1, 0, 0, 0, "",
      "the SDRplay service enumeration worker: abandoned past its bound by design (Recovered::SdrEnum) - NOT COVERED by this batch (a known gap)"},
-    {"src/source/sdrplay_source.cpp", 6, 0, 0, 0, "", R_DRIVER},   // +1: CF3, the sdrplay_api_Init worker (kStartWait). +1: boundedVendorCallLocked's worker (ReleaseDevice, Close; 3813659b)
+    {"src/source/sdrplay_source.cpp", 8, 0, 0, 0, "",
+     R_DRIVER " And (0.99.119, FX1) two one-shot helpers of a stop whose sdrplay_api_Uninit is late: (1) collectLateUninit, the thread that collects the abandoned Uninit's answer, "
+              "which has no loop: it waits on one future for at most kControlGrace (10 s counted from the call), then settles the radio once, and every other wait it makes is bounded "
+              "(a 100 ms session try-lock, kControlWait for the helper below); (2) the helper inside it that makes the single ReleaseDevice call of a radio closed meanwhile, "
+              "detached, which the collector waits for at most kControlWait and then gives up on (marking the session lost), exactly as boundedVendorCallLocked's worker is. "
+              "Neither can wedge a pass, the audio or a source thread: the only thing that can hang is the vendor call itself, inside the abandoned helper - NOT COVERED (a stated limit)"},   // +1: CF3, the sdrplay_api_Init worker (kStartWait). +1: boundedVendorCallLocked's worker (ReleaseDevice, Close; 3813659b). +2: FX1 d1c2a8d3 (late Uninit)
 
     {"src/source/soapy_enum_proc.cpp", 3, 0, 0, 0, "",
      "the SoapySDR enumeration CHILD process's pipe and wait threads: the child is contained by a process boundary and counted (Recovered::EnumChild)"},
