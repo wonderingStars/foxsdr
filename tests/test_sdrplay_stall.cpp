@@ -673,6 +673,8 @@ void testStopsOwnUninitIsBoundedAsTheFirstCall() {
 
     const unsigned long long strandedBefore = SdrPlaySource::linksStranded();
     fake->hangInUninit.store(true);
+    // The session is given up when the grace runs out, not at the one-second wait (0.99.119): shortened here.
+    src->setControlGraceForTest(std::chrono::milliseconds(1500));
 
     // stop() RUNS ON ITS OWN THREAD so this test can report rather than hang
     // when the bound is missing - it stands in for the GUI thread exactly as
@@ -702,8 +704,9 @@ void testStopsOwnUninitIsBoundedAsTheFirstCall() {
         CHECK(ms >= 900);   // it really waited the bound, not returned early
         CHECK(ms < 3000);   // ...and came back well inside it
         CHECK(!src->running());
-        CHECK(ringHas("SDRplay stop abandoned"));
         CHECK(SdrPlaySource::linksStranded() == strandedBefore + 1);
+        for (int i = 0; i < 1000 && !ringHas("SDRplay stop abandoned"); ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+        CHECK(ringHas("SDRplay stop abandoned"));
     } else {
         std::printf("     stop() never returned - the checks that depend on it were not run\n");
     }

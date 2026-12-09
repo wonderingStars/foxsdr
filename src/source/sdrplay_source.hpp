@@ -122,6 +122,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <future>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -485,6 +486,8 @@ bool sdrPlayRatePlan(double outputRateHz, SdrPlayRatePlan& out);
 sdrplay_abi::BwMHzT sdrPlayBwForRate(double outputRateHz);
 
 // --- the driver -----------------------------------------------------------
+
+struct SdrPlayLateUninit;  // a stop whose Uninit is late: sdrplay_source.cpp
 
 class SdrPlaySource : public DeviceSource {
 public:
@@ -1171,6 +1174,10 @@ private:
     // true, so every other vendor call is refused before it is made and no
     // second worker can join the first. Defined in the .cpp.
     struct LateControl;
+    // A stop() whose Uninit missed kControlWait (0.99.119). Devmutex held.
+    void beginLateUninitLocked(std::future<sdrplay_abi::ErrT> answer, long long graceMs);
+    bool handCloseToLateUninitLocked();
+    std::shared_ptr<SdrPlayLateUninit> lateUninit_;
     std::shared_ptr<LateControl> lateControl_;  // devMutex_
     // Mirrors lateControl_ != nullptr for the two readers that must not take
     // devMutex_ to ask: read()'s drain and checkForStallFromRead.
