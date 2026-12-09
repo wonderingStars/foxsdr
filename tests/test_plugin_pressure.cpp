@@ -136,6 +136,35 @@ int main() {
         CHECK(classifyUse(a, cfg) == UseReason::None);
     }
 
+    // === 2b. THE BROAD SIGNALS: kept by default; the owner may choose to let them go ====================================================================
+    {
+        PressureConfig narrow;
+        narrow.herdSignalsCount = false;
+        for (int which = 0; which < 3; ++which) {
+            PressureDecoder d = awake("x", 1);
+            if (which == 0) { d.use.radarScope = true; }
+            if (which == 1) { d.use.decoderOutput = true; }
+            if (which == 2) { d.use.browserSession = true; }
+            CHECK(classifyUse(d, cfg) != UseReason::None);        // the default keeps it running
+            CHECK(classifyUse(d, narrow) == UseReason::None);     // narrowed: nothing of its own wants it
+            d.use.window = true;                                   // its own window protects it either way
+            CHECK(classifyUse(d, narrow) == UseReason::OwnWindow);
+        }
+        // The one-to-one signals are never narrowed away.
+        PressureDecoder m = awake("m", 1);
+        m.use.mapPage = true;
+        CHECK(classifyUse(m, narrow) == UseReason::MapPage);
+        // End to end: with the scope open and the narrowed rule, the plugins only the scope wants sleep, costliest first; the one with its window stays.
+        Run r(narrow);
+        r.decoders = {awake("s1", 100), awake("s2", 300), awake("own", 900)};
+        for (PressureDecoder& d : r.decoders) { d.use.radarScope = true; }
+        r.find("own")->use.window = true;
+        r.shortLoad = true;
+        r.runTo(30000);
+        CHECK((r.ids(PressureStep::Sleep) == std::vector<std::string>{"s2", "s1"}));
+        CHECK(r.find("own")->awake);
+    }
+
     // === 3. SHORT: one reading =================================================================================================================
     {
         PressureLoad l;

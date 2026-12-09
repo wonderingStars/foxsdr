@@ -74,6 +74,10 @@ struct PressureConfig {
     // a pin is the user saying "run this", so it is never slept. false = a pin counts only if it was made during this run of the program; one
     // read from the settings file at launch, with no window, sound or reader, is unused. THE ONE DECISION THIS LANE ASKS OF THE OWNER (report).
     bool pinnedAlwaysCounts = true;
+    // Does a plugin that only the BROAD signals want - the radar scope (every track source), the Decoder output window (every text decoder), a
+    // browser connecting (every track and picture source) - count as in use? true = yes, it keeps running (the side that never starves what the
+    // person may be looking at). false = it is unused, and sleeps after the plugins nothing wants at all; its own window or map page still protects it.
+    bool herdSignalsCount = true;
     // SHORT must hold this long before the first plugin is slept; a sample that is not short does not end it until this long has passed.
     std::int64_t shortAfterMs = 4000;
     std::int64_t shortGapMs = 1000;
