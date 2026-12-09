@@ -8,6 +8,10 @@
 #include <cstdio>
 #include <cstring>
 
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+#include <intrin.h>
+#endif
+
 #include "core/companion_programs.hpp"
 #include "core/diag_log.hpp"
 #include "core/plugin_calls.hpp"
@@ -2721,15 +2725,61 @@ std::string PluginRunner::takeIqCostText(std::size_t max) {
     return text;
 }
 
+namespace {
+// The processor's "this is a spin-wait" hint; nothing where there is none.
+inline void spinPause() noexcept {
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+    _mm_pause();
+#elif defined(__x86_64__) || defined(__i386__)
+    __builtin_ia32_pause();
+#endif
+}
+}  // namespace
+
 bool PluginRunner::lockForPublish(std::unique_lock<stall::TaggedMutex>& lock) const {
-    if (lock.try_lock()) { return true; }
-    // TRIED AGAIN AT ONCE, NOT SLEPT: between two blocks the DSP thread holds nothing for microseconds, which a thread asleep for a millisecond misses.
-    const auto until = std::chrono::steady_clock::now() + kPublishWait;
-    do {
-        std::this_thread::yield();
-        if (lock.try_lock()) { return true; }
-    } while (std::chrono::steady_clock::now() < until);
+    if (lock.try_lock()) {
+        if (publishMissNs_.load(std::memory_order_relaxed) != 0) { publishMissNs_.store(0, std::memory_order_relaxed); }
+        return true;
+    }
+    const auto began = std::chrono::steady_clock::now();
+    const std::int64_t nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(began.time_since_epoch()).count();
+    const std::int64_t missNs = publishMissNs_.load(std::memory_order_relaxed);
+    const bool backingOff = missNs != 0 && nowNs - missNs < std::chrono::duration_cast<std::chrono::nanoseconds>(kPublishBackoff).count();
+    if (!backingOff) {
+        publishWaits_.fetch_add(1, std::memory_order_relaxed);
+        // TRIED AGAIN AT ONCE, NOT SLEPT, AND NOT YIELDED: between two blocks the DSP thread holds nothing for microseconds, which a thread asleep for a millisecond
+        // misses; and a thread that yields on a loaded computer is not run again until every other ready thread has had its turn - the 0.99.118 field reports show this
+        // very wait lasting seconds, with none of the thread's own time in it. The pause only tells the processor this is a spin.
+        const auto until = began + kPublishWait;
+        do {
+            spinPause();
+            if (lock.try_lock()) {
+                publishMissNs_.store(0, std::memory_order_relaxed);
+                return true;
+            }
+        } while (std::chrono::steady_clock::now() < until);
+        publishMissNs_.store(nowNs, std::memory_order_relaxed);
+    }
+    const std::uint64_t skipped = publishSkipped_.fetch_add(1, std::memory_order_relaxed) + 1;
+    noteSkippedPublish(nowNs, skipped);
     return false;
+}
+
+// ONE LOG LINE A MINUTE AT MOST, and only while reads are going without the lock: how many since the last line (a count, nothing about what the plugin was doing).
+void PluginRunner::noteSkippedPublish(std::int64_t nowNs, std::uint64_t skipped) const {
+    std::int64_t last = publishLogNs_.load(std::memory_order_relaxed);
+    if (last == 0) {
+        publishLogNs_.store(nowNs, std::memory_order_relaxed);   // the first miss starts the minute
+        return;
+    }
+    if (nowNs - last < publishLogEveryNs_.load(std::memory_order_relaxed) || !publishLogNs_.compare_exchange_strong(last, nowNs, std::memory_order_relaxed)) { return; }
+    const std::uint64_t before = publishLogged_.exchange(skipped, std::memory_order_relaxed);
+    // WHO HAS IT, as the freeze report would say (core/stall_context.hpp): the role of the holding thread and the site it took the lock at - fixed words - and for how long.
+    const stall::LockReading held = mutex_.read(0);
+    // (kept short: the log's ring cuts a line at about 200 characters)
+    diagLogf("plugins: %llu publish read(s) of the plugin runner went without its lock in the last minute (held: %s, %s, %lld ms)",
+             static_cast<unsigned long long>(skipped - before), held.holderTid == 0 ? "free again" : stall::roleWord(stall::roleOfThread(held.holderTid)),
+             held.holderTid == 0 || held.site == nullptr ? "-" : held.site, static_cast<long long>(held.heldMs));
 }
 
 void PluginRunner::publishFeedSnapshot(std::size_t& active, std::vector<std::string>& feedingKeys) const {

@@ -572,7 +572,16 @@ public:
     // so the engine stopped for as long as a module did (tests/test_publish_cost.cpp, D: 4 s of a decoder that did not return was 4 s of publish). Each of these
     // waits at most kPublishWait for the lock and otherwise answers with what it read the last time it had it. With the lock free the answer is the plain
     // reader's. Publish's alone: a caller that must see what a rebuild has just done uses the plain readers. Other pass steps (drainText) still wait.
-    static constexpr std::chrono::milliseconds kPublishWait{2};
+    static constexpr std::chrono::microseconds kPublishWait{500};
+    // A read that has just found the lock held past kPublishWait does not wait again for kPublishBackoff: the rest of that pass's reads, and the next passes', try the
+    // lock once each (RT1). One pass makes five reads; each of them waiting its own turn was five waits for the same plugin's block.
+    static constexpr std::chrono::milliseconds kPublishBackoff{250};
+    // HOW OFTEN THE ENGINE'S PUBLISH READS HAD TO GO WITHOUT THE LOCK (RT1): the number of reads (any of the ones below, and takeIqCostText) that answered from what
+    // they read last because a module held the lock, and the number that waited for it at all. Counters only: nothing is sent.
+    std::uint64_t publishSkipped() const noexcept { return publishSkipped_.load(std::memory_order_relaxed); }
+    std::uint64_t publishWaits() const noexcept { return publishWaits_.load(std::memory_order_relaxed); }
+    // TEST ONLY: how often the skipped reads are written to the log (a minute).
+    void setPublishLogEveryForTest(std::chrono::milliseconds every) { publishLogEveryNs_.store(std::chrono::duration_cast<std::chrono::nanoseconds>(every).count(), std::memory_order_relaxed); }
     void publishFeedSnapshot(std::size_t& active, std::vector<std::string>& feedingKeys) const;   // feedSnapshot
     bool publishAudioPathSnapshot(std::uint64_t& gaps, std::uint64_t& gapFrames, char* playing, std::size_t cap) const;   // audioPathSnapshot
     std::string publishPlayingPlugin() const;                                                    // playingPlugin
@@ -994,6 +1003,7 @@ private:
     mutable stall::TaggedMutex mutex_{"plugin-runner"};   // tagged: a freeze report names who holds it (core/stall_context.hpp)
     // mutex_ for a publish read: true when taken within kPublishWait.
     bool lockForPublish(std::unique_lock<stall::TaggedMutex>& lock) const;
+    void noteSkippedPublish(std::int64_t nowNs, std::uint64_t skipped) const;
     void feedSnapshotLocked(std::size_t& active, std::vector<std::string>& feedingKeys) const;
     std::uint32_t txBitsLocked(const std::string& pluginKey) const;
     // WHAT THE PUBLISH READS ANSWERED LAST, under publishMutex_ - which is only ever held to copy these, never while waiting for mutex_. Taken after mutex_
@@ -1012,6 +1022,12 @@ private:
     };
     mutable std::mutex publishMutex_;
     mutable PublishKept publishKept_;
+    mutable std::atomic<std::uint64_t> publishSkipped_{0};   // reads answered without the lock (lockForPublish)
+    mutable std::atomic<std::uint64_t> publishWaits_{0};     // reads that waited for it
+    mutable std::atomic<std::int64_t> publishMissNs_{0};     // steady_clock ns at which a wait last ran out (0: the lock was free the last time it was asked for)
+    mutable std::atomic<std::int64_t> publishLogNs_{0};      // ...and when the count of skipped reads was last written to the log
+    mutable std::atomic<std::uint64_t> publishLogged_{0};    // ...and what it was then
+    std::atomic<std::int64_t> publishLogEveryNs_{60LL * 1000LL * 1000LL * 1000LL};   // one line a minute (a test shortens it)
     // The keys whose create() is running right now, outside the lock (see Stage). Under mutex_. A key here is not started a second time and is not built by a
     // rebuild(); the thread that builds it publishes it, or builds it again when the rates changed meanwhile.
     std::vector<std::string> starting_;
