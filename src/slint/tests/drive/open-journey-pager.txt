@@ -38,9 +38,9 @@ state patchface.m0.sentence contains "has given no position"
 +1 press "DECODER"
 +10 expect "Open Pager Probe"#3 enabled equals "true"
 +1 shot "oj-4-decoder-side-panel.png"
-# WAY 2, CLICK 2: the plugin's own key, pressed from the patch (a KEY in the side panel: the page's row of the same words is only text, and has no "enabled")
-+1 expect "Show pager positions" enabled equals "true"
-+1 press "Show pager positions"
+# WAY 2, CLICK 2: the plugin's own key, pressed from the patch (a KEY in the side panel: the page's row of the same words is a button too since 0.99.119, so the key is `#1` of the two)
++1 expect "Show pager positions"#1 enabled equals "true"
++1 press "Show pager positions"#1
 +60 state patchface.m0.targets == 1
 state patchRunning == 1
 state tunedHz == 100300000
