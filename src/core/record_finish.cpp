@@ -30,7 +30,7 @@ State& state() {
 
 std::shared_ptr<RecordFinisher::Ticket> RecordFinisher::submit(Recorder::FinishRequest&& req) {
     auto ticket = std::make_shared<Ticket>();
-    if (!req.file) {
+    if (!req.valid()) {
         ticket->done.store(true);  // nothing to finish
         return ticket;
     }

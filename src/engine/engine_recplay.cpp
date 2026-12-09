@@ -338,7 +338,7 @@ void Engine::recplayPreRoll(Recorder& rec) {
         if (got == 0) { break; }
         f.resize(got);
         for (std::size_t i = 0; i < got; ++i) { f[i] = static_cast<float>(pcm[i]) / 32768.0f; }
-        rec.writeAudio(f.data(), got);   // the recorder has begun and the pipeline has not been given it yet: no write is in flight
+        rec.writeAudioPreRoll(f.data(), got);   // the recorder has begun and the pipeline has not been given it yet: no write is in flight; the pre-roll waits (bounded) for the writer to make room, not drop
         at = first + got;
         left = n > (at - (head - n)) ? n - (at - (head - n)) : 0;
     }

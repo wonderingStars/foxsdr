@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/recorder.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
 #include <filesystem>
+#include <thread>
 
+#include "core/record_finish.hpp"
+#include "core/record_ring.hpp"
+#include "core/thread_beats.hpp"
 #include "core/unique_file.hpp"
 
 namespace fs = std::filesystem;
@@ -15,14 +21,20 @@ namespace cascade::core {
 
 namespace {
 
-// stdio buffer size — the number the header's hot-path budget is computed
-// from: 16 MB/s worst case / 256 KiB = ~64 OS spills per second.
+// stdio buffer size — the writer thread's budget: 16 MB/s worst case / 256 KiB = ~64 OS spills per second, each one a wait the writer thread takes and the
+// feeding thread never sees.
 constexpr std::size_t kFileBufBytes = 256u * 1024u;
 
-// Staging block in frames. 4096 IQ frames = 32 KiB of encoded bytes: big
-// enough that the per-fwrite overhead is noise, small enough to live in a
-// member buffer that costs nothing when idle.
+// The most frames encoded into one queue item (and so one fwrite). 4096 IQ frames = 32 KiB: big enough that the per-item overhead is noise, small enough
+// that a queue item never has to wait for a hole of more than that.
 constexpr std::size_t kStageFrames = 4096;
+
+// THE QUEUE BETWEEN THE FEEDING THREAD AND THE WRITER: how much of a take it holds, in seconds of the take, and the bounds that keep it sane. At the app's
+// default 2 MS/s an I/Q take (float32) is 16 MB/s, so the queue is 32 MB (2 s); at 8 MS/s the 64 MiB ceiling is 1 s; an audio take at 48 kHz is 96 kB/s, so the
+// floor (4 MiB, about 40 s) applies. Memory is address space until the take writes it. See recordQueueBytes().
+constexpr double kQueueSeconds = 2.0;
+constexpr std::size_t kQueueMinBytes = 4u << 20;
+constexpr std::size_t kQueueMaxBytes = 64u << 20;
 
 // The RIFF size field is 32-bit and equals dataBytes + 36 for this fixed
 // 44-byte layout, so the data chunk must stop just short of 4 GiB.
@@ -52,13 +64,199 @@ std::int64_t steadyNs() {
     return n > 0 ? n : 1;
 }
 
-// TEST SEAM (0.99.120, lane RC1): a function called, with the byte count, on the thread that is about to hand a block to the disk. A test makes it sleep to
-// stand in for a disk that answers late. Null in every shipped build; never called by the application.
+// TEST SEAM (0.99.120, lane RC1): a function called, with the byte count, on the thread that is about to hand a block to the disk (the recording's writer
+// thread). A test makes it sleep to stand in for a disk that answers late. Null in every shipped build; never called by the application.
 std::atomic<void (*)(std::size_t)> g_writeHook{nullptr};
+// TEST SEAM: the queue's size in bytes, when not 0 (see Recorder::setQueueBytesForTest).
+std::atomic<std::size_t> g_queueBytesForTest{0};
+
+// The queue of a take: kQueueSeconds of its payload, bounded. `rateHz` 0 (a take whose opener did not say) gets the middle of the range.
+std::size_t recordQueueBytes(double rateHz, std::size_t payloadFrameBytes) {
+    if (const std::size_t t = g_queueBytesForTest.load(std::memory_order_relaxed)) { return t; }
+    if (!(rateHz > 0.0)) { return std::size_t{8} << 20; }
+    const double want = kQueueSeconds * rateHz * static_cast<double>(payloadFrameBytes);
+    if (want <= static_cast<double>(kQueueMinBytes)) { return kQueueMinBytes; }
+    if (want >= static_cast<double>(kQueueMaxBytes)) { return kQueueMaxBytes; }
+    return static_cast<std::size_t>(want);
+}
 
 }  // namespace
 
 void setRecorderWriteHookForTest(void (*hook)(std::size_t bytes)) { g_writeHook.store(hook); }
+
+// ===================================================================== THE WRITER OF ONE FILE
+//
+// One thread, one file. It owns the file (or the RF64 / SigMF backend), its stdio buffer and the ring the feeding thread fills, and it is the only thing in the
+// program that waits on this take's disk. It ends when it is told to close and the ring is empty; what it was told to do with the file after that depends on who
+// told it: Recorder::finishFile (the finishing worker patches the header and closes), or, for a take that ended itself at the size limit on the feeding thread,
+// the writer's own thread (selfFinish). A writer dropped without either closes the file as it stands: the header of a crash, the zero-length one the opener flushed.
+class RecorderWriter : public std::enable_shared_from_this<RecorderWriter> {
+public:
+    enum Tag : std::uint32_t { kData = 1, kRetune = 2, kGap = 3 };
+
+    RecorderWriter(Recorder::OpenedFile&& of, std::size_t accountedFrameBytes, std::size_t ringBytes)
+        : buffer(std::move(of.buffer)),
+          file(std::move(of.file)),
+          backend(std::move(of.backend)),
+          hasBackend(backend != nullptr),
+          frameBytes(accountedFrameBytes),
+          queueBytes(ringBytes),
+          ring(std::make_unique<RecordRing>(ringBytes)) {}
+
+    ~RecorderWriter() {
+        // Dropped without a finish: end the thread (what is queued is written first), and let the file close as it stands. Never from the writer's own thread: a
+        // selfFinish writer has detached it.
+        if (th.joinable()) { closeAndJoin(); }
+    }
+
+    void start() { th = std::thread([this] { threadMain(); }); }
+
+    // The feeding thread, after it committed something.
+    void wake() {
+        std::atomic_thread_fence(std::memory_order_seq_cst);
+        if (sleeping.load(std::memory_order_relaxed)) { cv.notify_one(); }
+    }
+
+    // Tell the thread to end once the ring is empty, and wait for it. Used by the finishing worker (after the take was detached), the destructor and tests.
+    void closeAndJoin() {
+        closing.store(true, std::memory_order_release);
+        cv.notify_all();
+        if (th.joinable()) { th.join(); }
+    }
+
+    // THE FEEDING THREAD, at the size limit: the file is closed by the writer's own thread, a moment after, so the feeding thread does no disk work. The quit drain
+    // counts it (RecordFinisher::externalBegin / externalEnd) like every other close that is not a Recorder's request.
+    void selfFinishNow() {
+        RecordFinisher::externalBegin();
+        selfRef = shared_from_this();
+        selfFinish.store(true, std::memory_order_release);
+        closing.store(true, std::memory_order_release);
+        th.detach();
+        cv.notify_all();
+    }
+
+    void releaseRing() { ring.reset(); }
+
+    // What the thread has put on disk, in the take's own bytes (header excluded).
+    std::atomic<std::uint64_t> writtenBytes{0};
+    // The disk refused a write (or the backend did): what is queued after it is discarded and nothing more is written.
+    std::atomic<bool> failed{false};
+    std::atomic<bool> ended{false};
+
+    // Owned until a finish takes them (declaration order: the buffer outlives the stream that uses it).
+    std::vector<char> buffer;
+    Recorder::FilePtr file;
+    std::unique_ptr<IqBackend> backend;
+    const bool hasBackend;
+    const std::size_t frameBytes;   // the take's bytes per frame, for the counters (a backend take's queue payload is 8 per frame, whatever it writes)
+    const std::size_t queueBytes;   // the size of the queue
+    std::unique_ptr<RecordRing> ring;
+
+private:
+    void threadMain() {
+        run();
+        // A selfFinish writer keeps itself alive until here; the last reference may be this one, and then it dies on this thread (which is detached).
+        std::shared_ptr<RecorderWriter> keep = std::move(selfRef);
+        ended.store(true, std::memory_order_release);
+    }
+
+    void run() {
+        // THE HEARTBEAT (core/thread_beats.hpp): parked on the ring when idle (a declared wait, no cap), alive when it writes, so a disk that never answers is reported by
+        // the watchdog by this thread's name, like every other disk worker.
+        cascade::core::beats::Registration beat(cascade::core::beats::kThreadDiskJob);
+        for (;;) {
+            std::uint32_t tag = 0;
+            const unsigned char* p = nullptr;
+            std::size_t len = 0;
+            if (ring->front(tag, p, len)) {
+                beat.beat("write");
+                handle(tag, p, len);
+                ring->pop();
+                continue;
+            }
+            if (closing.load(std::memory_order_acquire)) {
+                if (ring->empty()) { break; }   // closing was set after the last commit: a look at the ring now is the last one
+                continue;
+            }
+            cascade::core::beats::WaitScope parked(beat, cascade::core::beats::kWaitJob);
+            std::unique_lock<std::mutex> lk(m);
+            sleeping.store(true, std::memory_order_seq_cst);
+            if (ring->empty() && !closing.load(std::memory_order_acquire)) { cv.wait_for(lk, std::chrono::milliseconds(20)); }
+            sleeping.store(false, std::memory_order_relaxed);
+        }
+        beat.beat("close");
+        if (selfFinish.load(std::memory_order_acquire)) { finishInPlace(); }
+    }
+
+    void handle(std::uint32_t tag, const unsigned char* p, std::size_t len) {
+        if (failed.load(std::memory_order_relaxed)) { return; }   // after a refused write what is queued is thrown away
+        switch (tag) {
+            case kData: {
+                if (const auto h = g_writeHook.load(std::memory_order_relaxed)) { h(len); }
+                if (hasBackend) {
+                    const std::size_t frames = len / sizeof(std::complex<float>);
+                    if (backend->write(reinterpret_cast<const std::complex<float>*>(p), frames)) {
+                        writtenBytes.fetch_add(frames * frameBytes, std::memory_order_relaxed);
+                    } else {
+                        failed.store(true, std::memory_order_release);
+                    }
+                } else {
+                    const std::size_t w = std::fwrite(p, 1, len, file.get());
+                    writtenBytes.fetch_add(w, std::memory_order_relaxed);
+                    if (w != len) { failed.store(true, std::memory_order_release); }
+                }
+                break;
+            }
+            case kRetune: {
+                double c = 0.0;
+                std::memcpy(&c, p, sizeof c);
+                if (hasBackend) { backend->retune(c); }
+                break;
+            }
+            case kGap: {
+                std::uint64_t n = 0;
+                std::memcpy(&n, p, sizeof n);
+                if (hasBackend) { backend->gap(n); }
+                break;
+            }
+            default: break;
+        }
+    }
+
+    // The take ended itself at the size limit: patch the header and close, here.
+    void finishInPlace() {
+        Recorder::FinishRequest req;
+        req.buffer = std::move(buffer);
+        req.file = std::move(file);
+        req.backend = std::move(backend);
+        req.dataBytes = writtenBytes.load(std::memory_order_relaxed);
+        (void)Recorder::finishFile(std::move(req));
+        releaseRing();
+        RecordFinisher::externalEnd();
+    }
+
+    std::thread th;
+    std::mutex m;
+    std::condition_variable cv;
+    std::atomic<bool> closing{false};
+    std::atomic<bool> sleeping{false};
+    std::atomic<bool> selfFinish{false};
+    std::shared_ptr<RecorderWriter> selfRef;
+};
+
+namespace {
+// A writer for an opened file: the ring sized from the take's rate and frame size, the thread started.
+std::shared_ptr<RecorderWriter> makeWriter(Recorder::OpenedFile&& of) {
+    const std::size_t fb = recordFrameBytes(of.kind, of.sampleFormat);
+    const std::size_t payload = of.backend ? sizeof(std::complex<float>) : fb;
+    const std::size_t qbytes = recordQueueBytes(of.sampleRateHz, payload);
+    auto w = std::make_shared<RecorderWriter>(std::move(of), fb, qbytes);
+    w->start();
+    return w;
+}
+}  // namespace
+
+// ===================================================================== THE RECORDER
 
 Recorder::Recorder() : maxDataBytes_(kMaxDataBytes), opener_(&Recorder::openFile) {}
 
@@ -78,6 +276,8 @@ std::string Recorder::makeFilename(RecordKind kind, double sampleRateHz,
                   localTime.tm_sec, std::llround(sampleRateHz));
     return buf;
 }
+
+void Recorder::setQueueBytesForTest(std::size_t bytes) { g_queueBytesForTest.store(bytes); }
 
 bool Recorder::start(RecordKind kind, const std::string& directory,
                      double sampleRateHz, std::string& error) {
@@ -223,6 +423,7 @@ bool Recorder::openFile(const OpenRequest& req, OpenedFile& out, std::string& er
     opened.kind = req.kind;
     opened.sampleFormat = req.sampleFormat;
     opened.path = usedPath;
+    opened.sampleRateHz = req.sampleRateHz;
     opened.file.reset(f);  // from here a failure closes the file by itself
     // setvbuf must precede the first I/O on the stream. Failure (it cannot
     // realistically fail with valid arguments) just leaves stdio's default
@@ -249,22 +450,34 @@ bool Recorder::begin(OpenedFile&& opened, std::string& error) {
         error = "recorder: no file was opened";
         return false;
     }
-    // The previous take's file is closed (recording_ is false), so its stdio
-    // buffer is free to be replaced by the one this stream was set up with.
-    fileBuf_ = std::move(opened.buffer);
-    stage_.assign(kStageFrames * 8u, 0);  // sized for the larger (IQ) frame
+    const RecordKind kind = opened.kind;
+    const int fmt = opened.sampleFormat;
+    const int container = opened.container;
+    const bool hasBackend = opened.backend != nullptr;
+    std::string usedPath = opened.path;
+    // The file, its stdio buffer and the queue go to the take's writer, whose thread starts here: no disk is touched (the file is already open).
+    std::shared_ptr<RecorderWriter> w = makeWriter(std::move(opened));
+    std::shared_ptr<RecorderWriter> old;
+    {
+        std::lock_guard<std::mutex> lk(rollMu_);
+        old = std::move(cur_);
+        cur_ = w;
+    }
+    old.reset();   // the last take's writer, long since ended: only its counters were left
+    w_ = w.get();
     writeFailed_.store(false, std::memory_order_relaxed);
     sizeLimit_.store(false, std::memory_order_relaxed);
     frames_.store(0, std::memory_order_relaxed);
     dataBytes_.store(0, std::memory_order_relaxed);
-    kind_.store(opened.kind, std::memory_order_relaxed);
-    takeFormat_.store(opened.sampleFormat, std::memory_order_relaxed);
-    frameBytes_.store(recordFrameBytes(opened.kind, opened.sampleFormat), std::memory_order_relaxed);
-    file_ = opened.file.release();
-    backend_ = std::move(opened.backend);   // wire-a second pass
-    takeContainer_.store(backend_ ? opened.container : kIqContainerWav, std::memory_order_relaxed);
+    droppedFrames_.store(0, std::memory_order_relaxed);
+    droppedBlocks_.store(0, std::memory_order_relaxed);
+    pendingGap_ = 0;
+    kind_.store(kind, std::memory_order_relaxed);
+    takeFormat_.store(fmt, std::memory_order_relaxed);
+    frameBytes_.store(recordFrameBytes(kind, fmt), std::memory_order_relaxed);
+    takeContainer_.store(hasBackend ? container : kIqContainerWav, std::memory_order_relaxed);   // wire-a second pass
     centreDirty_.store(false, std::memory_order_relaxed);
-    path_ = opened.path;
+    path_ = usedPath;
     // The take's clock starts here, before recording() can read true: a
     // reader that sees the take running finds its start already stamped.
     endedNs_.store(0, std::memory_order_relaxed);
@@ -273,17 +486,22 @@ bool Recorder::begin(OpenedFile&& opened, std::string& error) {
     return true;
 }
 
-void Recorder::flushStage(std::size_t bytes, std::size_t bytesPerFrame) {
-    if (const auto h = g_writeHook.load(std::memory_order_relaxed)) { h(bytes); }
-    const std::size_t w = std::fwrite(stage_.data(), 1, bytes, file_);
-    // Count only accepted bytes: stop()'s header patch must never claim
-    // samples the disk refused. A short write (full/removed disk) latches
-    // writeFailed_ so the DSP thread stops paying for a dead stream.
-    dataBytes_.fetch_add(w, std::memory_order_relaxed);
-    frames_.fetch_add(w / bytesPerFrame, std::memory_order_relaxed);
-    if (w != bytes) {
-        writeFailed_.store(true, std::memory_order_release);
-    }
+bool Recorder::noteDiskFailure(RecorderWriter& w) {
+    if (!w.failed.load(std::memory_order_acquire)) { return false; }
+    // The disk refused a write (full, removed, read-only): what is queued after it is thrown away by the writer, so the counters come down to what the disk
+    // really took (the writer's count is final once `failed` is set) and the take stops being fed.
+    const std::uint64_t got = w.writtenBytes.load(std::memory_order_relaxed);
+    const std::size_t fb = frameBytes_.load(std::memory_order_relaxed);
+    if (dataBytes_.load(std::memory_order_relaxed) > got) { dataBytes_.store(got, std::memory_order_relaxed); }
+    if (frames_.load(std::memory_order_relaxed) > got / fb) { frames_.store(got / fb, std::memory_order_relaxed); }
+    writeFailed_.store(true, std::memory_order_release);
+    return true;
+}
+
+void Recorder::noteDropped(std::size_t frames) {
+    droppedFrames_.fetch_add(frames, std::memory_order_relaxed);
+    droppedBlocks_.fetch_add(1, std::memory_order_relaxed);
+    pendingGap_ += frames;
 }
 
 void Recorder::writeIq(const std::complex<float>* s, std::size_t n) {
@@ -293,35 +511,66 @@ void Recorder::writeIq(const std::complex<float>* s, std::size_t n) {
         return;
     }
     if (rollDue()) { rotate(); }   // screen lane S3
-    if (backend_) {
-        // wire-a second pass: a take in RF64 or SigMF. No 4 GiB ceiling, no staging here: the writer encodes. A retune since the last block is logged first, so the new capture segment
-        // starts at this block's first sample.
-        if (centreDirty_.exchange(false, std::memory_order_acq_rel)) { backend_->retune(pendingCentre_.load(std::memory_order_relaxed)); }
-        const std::size_t fb = frameBytes_.load(std::memory_order_relaxed);
-        if (const auto h = g_writeHook.load(std::memory_order_relaxed)) { h(n * fb); }
-        if (backend_->write(s, n)) {
-            dataBytes_.fetch_add(n * fb, std::memory_order_relaxed);
-            frames_.fetch_add(n, std::memory_order_relaxed);
-        } else {
-            writeFailed_.store(true, std::memory_order_release);
+    RecorderWriter* const w = w_;
+    if (w == nullptr || noteDiskFailure(*w)) { return; }
+    if (w->hasBackend) {
+        // wire-a second pass: a take in RF64 or SigMF. No 4 GiB ceiling, no encoding here: the writer thread's backend encodes. A retune since the last block is queued
+        // first, so the new capture segment starts at this block's first sample.
+        if (centreDirty_.exchange(false, std::memory_order_acq_rel)) {
+            if (unsigned char* q = w->ring->reserve(RecorderWriter::kRetune, sizeof(double))) {
+                const double c = pendingCentre_.load(std::memory_order_relaxed);
+                std::memcpy(q, &c, sizeof c);
+                w->ring->commit();
+            } else {
+                centreDirty_.store(true, std::memory_order_release);   // no room now: with the next block
+            }
         }
+        const std::size_t fb = frameBytes_.load(std::memory_order_relaxed);
+        bool queued = false;
+        std::size_t done = 0;
+        while (done < n) {
+            const std::size_t take = std::min(n - done, 2 * kStageFrames);
+            if (pendingGap_ != 0) {   // the frames dropped since the last block that was queued are marked where they were
+                if (unsigned char* g = w->ring->reserve(RecorderWriter::kGap, sizeof(std::uint64_t))) {
+                    std::memcpy(g, &pendingGap_, sizeof pendingGap_);
+                    w->ring->commit();
+                    pendingGap_ = 0;
+                }
+            }
+            unsigned char* d = w->ring->reserve(RecorderWriter::kData, take * sizeof(std::complex<float>));
+            if (d == nullptr) {
+                noteDropped(take);
+                done += take;
+                continue;
+            }
+            std::memcpy(d, s + done, take * sizeof(std::complex<float>));
+            w->ring->commit();
+            dataBytes_.fetch_add(take * fb, std::memory_order_relaxed);
+            frames_.fetch_add(take, std::memory_order_relaxed);
+            queued = true;
+            done += take;
+        }
+        if (queued) { w->wake(); }
         return;
     }
+    bool queued = false;
     std::size_t done = 0;
-    while (done < n && !writeFailed_.load(std::memory_order_relaxed)) {
+    while (done < n) {
+        if (noteDiskFailure(*w)) { break; }
         // 4 GiB WAV ceiling: `room` is the frames the data chunk can still
         // hold, and none left is the END of the take, not a reason to drop
         // this block. It used to set take = 0 and return — so the file stayed
         // open with the zero-length header start() flushed, recording() went
         // on saying true, and every sample from there on vanished without a
         // word. Truncating the last block to `room` still holds: what fits is
-        // written, and the chunk going full closes the file on the spot,
+        // queued, and the chunk going full ends the take on the spot,
         // either on the next pass of this loop or in the check after it.
         const std::size_t fb = frameBytes_.load(std::memory_order_relaxed);
         const bool int16 = fb == 4u;
         const std::uint64_t room =
             (maxDataBytes_ - dataBytes_.load(std::memory_order_relaxed)) / fb;
         if (room == 0) {
+            if (queued) { w->wake(); }
             endAtSizeLimit();
             return;
         }
@@ -332,7 +581,12 @@ void Recorder::writeIq(const std::complex<float>* s, std::size_t n) {
         if (take > room) {
             take = static_cast<std::size_t>(room);
         }
-        unsigned char* p = stage_.data();
+        unsigned char* p = w->ring->reserve(RecorderWriter::kData, take * fb);
+        if (p == nullptr) {   // no room in the queue: the disk is behind. This block is the recording's loss, not the radio's.
+            noteDropped(take);
+            done += take;
+            continue;
+        }
         for (std::size_t i = 0; i < take; ++i) {
             if (int16) {
                 // P7: 16-bit integer I/Q, the mirror of IqFileSource's i / 32768 read.
@@ -353,9 +607,13 @@ void Recorder::writeIq(const std::complex<float>* s, std::size_t n) {
                        std::bit_cast<std::uint32_t>(s[done + i].imag()));
             }
         }
-        flushStage(take * fb, fb);
+        w->ring->commit();
+        dataBytes_.fetch_add(take * fb, std::memory_order_relaxed);
+        frames_.fetch_add(take, std::memory_order_relaxed);
+        queued = true;
         done += take;
     }
+    if (queued) { w->wake(); }
     // A block that lands exactly ON the ceiling leaves the loop with the
     // chunk full and nothing left to write, so end the take here rather than
     // wait for a next call to notice: the user may stop the pipeline, or tune
@@ -369,15 +627,23 @@ void Recorder::writeIq(const std::complex<float>* s, std::size_t n) {
     }
 }
 
-void Recorder::writeAudio(const float* s, std::size_t n) {
+void Recorder::writeAudio(const float* s, std::size_t n) { writeAudioImpl(s, n, false); }
+
+void Recorder::writeAudioPreRoll(const float* s, std::size_t n) { writeAudioImpl(s, n, true); }
+
+void Recorder::writeAudioImpl(const float* s, std::size_t n, bool waitForRoom) {
     if (!recording_.load(std::memory_order_acquire) ||
         kind_.load(std::memory_order_relaxed) != RecordKind::Audio ||
         s == nullptr || n == 0 || writeFailed_.load(std::memory_order_acquire)) {
         return;
     }
     if (rollDue()) { rotate(); }   // screen lane S3
+    RecorderWriter* const w = w_;
+    if (w == nullptr || noteDiskFailure(*w)) { return; }
+    bool queued = false;
     std::size_t done = 0;
-    while (done < n && !writeFailed_.load(std::memory_order_relaxed)) {
+    while (done < n) {
+        if (noteDiskFailure(*w)) { break; }
         // The ceiling ends the take here too — see writeIq. An audio take is
         // 96 kB/s, so this is a WAV nobody will reach in a sitting; it shares
         // the path anyway because "the file quietly stopped growing" is not a
@@ -387,6 +653,7 @@ void Recorder::writeAudio(const float* s, std::size_t n) {
         const std::uint64_t room =
             (maxDataBytes_ - dataBytes_.load(std::memory_order_relaxed)) / fb;
         if (room == 0) {
+            if (queued) { w->wake(); }
             endAtSizeLimit();
             return;
         }
@@ -397,7 +664,22 @@ void Recorder::writeAudio(const float* s, std::size_t n) {
         if (take > room) {
             take = static_cast<std::size_t>(room);
         }
-        unsigned char* p = stage_.data();
+        unsigned char* p = w->ring->reserve(RecorderWriter::kData, take * fb);
+        if (p == nullptr && waitForRoom) {
+            // THE CONTROL THREAD'S PRE-ROLL (see writeAudioPreRoll): wait, bounded, for the writer to make room. Never the DSP thread.
+            const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+            while (p == nullptr && std::chrono::steady_clock::now() < until && !w->failed.load(std::memory_order_relaxed)) {
+                w->wake();
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                p = w->ring->reserve(RecorderWriter::kData, take * fb);
+            }
+            if (p == nullptr && w->failed.load(std::memory_order_relaxed)) { continue; }   // the failure is seen at the top of the loop
+        }
+        if (p == nullptr) {   // no room in the queue: the disk is behind. This block is the recording's loss, not the radio's.
+            noteDropped(take);
+            done += take;
+            continue;
+        }
         for (std::size_t i = 0; i < take; ++i) {
             if (afmt == kRecordAudioFloat32) {
                 // P7: 32-bit float audio, bit-exact (a NaN from a demod glitch is written as silence).
@@ -433,9 +715,13 @@ void Recorder::writeAudio(const float* s, std::size_t n) {
             putU16(p + 2 * i,
                    static_cast<std::uint16_t>(static_cast<std::int16_t>(q)));
         }
-        flushStage(take * fb, fb);
+        w->ring->commit();
+        dataBytes_.fetch_add(take * fb, std::memory_order_relaxed);
+        frames_.fetch_add(take, std::memory_order_relaxed);
+        queued = true;
         done += take;
     }
+    if (queued) { w->wake(); }
     // See writeIq: a block that lands exactly on the ceiling ends the take
     // here rather than leaving a full file open for a call that may not come,
     // and a refused write is the other reason to be here, not this one.
@@ -469,7 +755,10 @@ void Recorder::endAtSizeLimit() {
     // reader's own two loads.
     recording_.store(false, std::memory_order_release);
     writeFailed_.store(true, std::memory_order_release);
-    finalizeFile();
+    // THIS IS THE FEEDING THREAD (the DSP thread): it does no disk work. The take's writer writes what is queued, patches the header and closes the file on its own
+    // thread, a moment later (the quit drain counts it).
+    FinishRequest req;
+    if (detachFile(req) && req.writer) { req.writer->selfFinishNow(); }
 }
 
 namespace {
@@ -479,26 +768,17 @@ std::atomic<Recorder::FinishHook> g_finishHook{nullptr};
 void Recorder::setFinishHookForTest(FinishHook hook) { g_finishHook.store(hook); }
 
 bool Recorder::detachFile(FinishRequest& out) {
-    if (file_ == nullptr && !backend_) {
+    if (w_ == nullptr) {
         return false;  // idempotent, and safe without a prior start()
     }
-    if (backend_) {   // wire-a second pass: the take's writer goes to the finishing worker, which closes it
-        out.backend = std::move(backend_);
-        backend_.reset();
-        endedNs_.store(steadyNs(), std::memory_order_release);
-        out.dataBytes = dataBytes_.load(std::memory_order_relaxed);
-        return true;
-    }
-    // The buffer BEFORE the file in `out` (declaration order makes it die after
-    // it), and both moved out of the recorder, so a following begin() finds an
-    // empty fileBuf_ rather than the storage a finishing stream still uses.
-    out.buffer = std::move(fileBuf_);
-    fileBuf_.clear();
-    out.file.reset(file_);
-    file_ = nullptr;
+    noteDiskFailure(*w_);   // the counters say what the disk really took
+    // The writer goes to the request WITH its thread, its queue and the file, without touching the disk and without waiting for it. cur_ stays too: it is what the
+    // status getters read (the counters and the failure flag) until the next begin().
+    out.writer = cur_;
+    w_ = nullptr;
     // THE TAKE'S END, stamped once: this is the one place every way of ending
     // passes through (stop(), the size limit), and only the first of them gets
-    // here with an open file.
+    // here with a take.
     endedNs_.store(steadyNs(), std::memory_order_release);
     out.dataBytes = dataBytes_.load(std::memory_order_relaxed);
     return true;
@@ -508,6 +788,17 @@ bool Recorder::finishFile(FinishRequest&& req) {
     // EVERYTHING FROM HERE WAITS ON THE DISK, and nothing in here may touch a
     // Recorder: it runs on a worker that can be abandoned at quit.
     FinishRequest owned = std::move(req);
+    if (owned.writer) {
+        // The take's writer thread writes what is still queued, then ends; the file, its buffer and the byte count it really put there come back to this request.
+        RecorderWriter& w = *owned.writer;
+        w.closeAndJoin();
+        owned.buffer = std::move(w.buffer);
+        owned.file = std::move(w.file);
+        owned.backend = std::move(w.backend);
+        owned.dataBytes = w.writtenBytes.load(std::memory_order_relaxed);
+        w.releaseRing();
+        owned.writer.reset();
+    }
     if (owned.backend) { return owned.backend->close(); }   // wire-a second pass: RF64 / SigMF write their own headers and metadata
     if (!owned.file) { return true; }  // nothing to finish
     std::FILE* f = owned.file.get();
@@ -561,9 +852,18 @@ bool Recorder::rolloverWanted() const {
 }
 
 void Recorder::queueNext(OpenedFile&& next) {
-    std::lock_guard<std::mutex> lk(rollMu_);
-    nextFile_ = std::move(next);   // (an unused one that was waiting closes here)
-    nextReady_.store(nextFile_.file || nextFile_.backend, std::memory_order_release);
+    // The next file's writer (its queue, its thread) is made HERE, on the control thread, so that the swap on the feeding thread is a pointer move.
+    std::string path = next.path;
+    std::shared_ptr<RecorderWriter> w;
+    if (next.file || next.backend) { w = makeWriter(std::move(next)); }
+    std::shared_ptr<RecorderWriter> unused;
+    {
+        std::lock_guard<std::mutex> lk(rollMu_);
+        unused = std::move(nextWriter_);   // (an unused one that was waiting closes below, outside the lock)
+        nextWriter_ = std::move(w);
+        nextPath_ = std::move(path);
+        nextReady_.store(nextWriter_ != nullptr, std::memory_order_release);
+    }
 }
 
 bool Recorder::takeRolled(FinishRequest& out) {
@@ -575,12 +875,15 @@ bool Recorder::takeRolled(FinishRequest& out) {
 }
 
 bool Recorder::takeNextUnused(std::string& path) {
-    std::lock_guard<std::mutex> lk(rollMu_);
-    if (!nextReady_.load(std::memory_order_acquire)) { return false; }
-    path = nextFile_.path;
-    nextFile_ = OpenedFile{};
-    nextReady_.store(false, std::memory_order_release);
-    return true;
+    std::shared_ptr<RecorderWriter> unused;
+    {
+        std::lock_guard<std::mutex> lk(rollMu_);
+        if (!nextReady_.load(std::memory_order_acquire)) { return false; }
+        path = nextPath_;
+        unused = std::move(nextWriter_);
+        nextReady_.store(false, std::memory_order_release);
+    }
+    return true;   // the writer ends here, closing the empty file, so that its name can be removed
 }
 
 void Recorder::rotate() {
@@ -589,12 +892,12 @@ void Recorder::rotate() {
     FinishRequest old;
     if (!detachFile(old)) { return; }
     rolled_.push_back(std::move(old));
-    fileBuf_ = std::move(nextFile_.buffer);
-    file_ = nextFile_.file.release();
-    backend_ = std::move(nextFile_.backend);
-    path_ = nextFile_.path;
+    cur_ = std::move(nextWriter_);
+    w_ = cur_.get();
+    path_ = nextPath_;
     frames_.store(0, std::memory_order_relaxed);
     dataBytes_.store(0, std::memory_order_relaxed);
+    pendingGap_ = 0;
     endedNs_.store(0, std::memory_order_relaxed);   // detachFile stamped an end; the take goes on
     nextReady_.store(false, std::memory_order_release);
     rollCount_.fetch_add(1, std::memory_order_relaxed);
@@ -607,17 +910,16 @@ void Recorder::finalizeFile() {
 
 bool Recorder::stopForFinish(FinishRequest& out) {
     recording_.store(false, std::memory_order_release);
-    // False when the take already ended at the size limit and closed its own
-    // file, so the Stop button after that still works and still leaves the
+    // False when the take already ended at the size limit (its writer closes its own
+    // file), so the Stop button after that still works and still leaves the
     // counters alone.
     return detachFile(out);
 }
 
 void Recorder::stop() {
     recording_.store(false, std::memory_order_release);
-    // A no-op when the take already ended at the size limit and closed its
-    // own file, so the Stop button after that still works and still leaves
-    // the counters alone.
+    // A no-op when the take already ended at the size limit, so the Stop button
+    // after that still works and still leaves the counters alone.
     finalizeFile();
     // Counters deliberately keep their final values until the next start().
 }
@@ -643,12 +945,50 @@ RecordKind Recorder::kind() const {
     return kind_.load(std::memory_order_relaxed);
 }
 
+bool Recorder::writeFailed() const {
+    if (writeFailed_.load(std::memory_order_acquire)) { return true; }
+    std::lock_guard<std::mutex> lk(rollMu_);
+    return cur_ != nullptr && cur_->failed.load(std::memory_order_acquire);
+}
+
 std::uint64_t Recorder::samplesWritten() const {
-    return frames_.load(std::memory_order_relaxed);
+    const std::uint64_t acc = frames_.load(std::memory_order_relaxed);
+    std::lock_guard<std::mutex> lk(rollMu_);
+    if (cur_ != nullptr && cur_->failed.load(std::memory_order_acquire)) {   // the disk refused a write: what it took is what counts
+        return std::min<std::uint64_t>(acc, cur_->writtenBytes.load(std::memory_order_relaxed) / frameBytes_.load(std::memory_order_relaxed));
+    }
+    return acc;
 }
 
 std::uint64_t Recorder::bytesWritten() const {
-    return dataBytes_.load(std::memory_order_relaxed);
+    const std::uint64_t acc = dataBytes_.load(std::memory_order_relaxed);
+    std::lock_guard<std::mutex> lk(rollMu_);
+    if (cur_ != nullptr && cur_->failed.load(std::memory_order_acquire)) {
+        return std::min<std::uint64_t>(acc, cur_->writtenBytes.load(std::memory_order_relaxed));
+    }
+    return acc;
+}
+
+std::size_t Recorder::queueBytes() const {
+    std::lock_guard<std::mutex> lk(rollMu_);
+    return cur_ != nullptr ? cur_->queueBytes : 0;
+}
+
+std::size_t Recorder::queueBytesFor(double rateHz, std::size_t payloadFrameBytes) { return recordQueueBytes(rateHz, payloadFrameBytes); }
+
+bool Recorder::waitFinished(int timeoutMs) {
+    std::shared_ptr<RecorderWriter> w;
+    {
+        std::lock_guard<std::mutex> lk(rollMu_);
+        w = cur_;
+    }
+    if (!w) { return true; }
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    while (!w->ended.load(std::memory_order_acquire)) {
+        if (std::chrono::steady_clock::now() >= until) { return false; }
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return true;
 }
 
 double Recorder::elapsedSeconds() const {
