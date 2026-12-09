@@ -5676,6 +5676,7 @@
   "Open this folder": "Åbn denne mappe",
   "Dismiss": "Afvis",
   "Dismiss this request": "Afvis denne anmodning",
-  "{} more are listed under SYSTEM, Needed libraries.": "{} mere står under System, Nødvendige biblioteker."
+  "{} more are listed under SYSTEM, Needed libraries.": "{} mere står under System, Nødvendige biblioteker.",
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Skriv din foreslåede formulering efter kolonet, og angiv, hvilken sætning den gælder."
  }
 }

@@ -5676,6 +5676,7 @@
   "Open this folder": "Bu klasörü aç",
   "Dismiss": "Kapat",
   "Dismiss this request": "Bu isteği kapat",
-  "{} more are listed under SYSTEM, Needed libraries.": "{} tane daha Sistem, Gerekli kitaplıklar altında listeleniyor."
+  "{} more are listed under SYSTEM, Needed libraries.": "{} tane daha Sistem, Gerekli kitaplıklar altında listeleniyor.",
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Önerdiğiniz ifadeyi iki noktadan sonra yazın ve hangi cümle için olduğunu belirtin."
  }
 }

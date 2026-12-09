@@ -5676,6 +5676,7 @@
   "Open this folder": "Öppna den här mappen",
   "Dismiss": "Avfärda",
   "Dismiss this request": "Avfärda den här begäran",
-  "{} more are listed under SYSTEM, Needed libraries.": "{} till finns under System, Bibliotek som behövs."
+  "{} more are listed under SYSTEM, Needed libraries.": "{} till finns under System, Bibliotek som behövs.",
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Skriv din föreslagna formulering efter kolonet och ange vilken mening den gäller."
  }
 }

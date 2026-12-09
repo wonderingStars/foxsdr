@@ -5676,6 +5676,7 @@
   "Open this folder": "打开此文件夹",
   "Dismiss": "忽略",
   "Dismiss this request": "忽略此请求",
-  "{} more are listed under SYSTEM, Needed libraries.": "另有 {} 项列在“系统”的“所需的库”中。"
+  "{} more are listed under SYSTEM, Needed libraries.": "另有 {} 项列在“系统”的“所需的库”中。",
+  "Write your suggested wording after the colon, and say which sentence it is for.": "请在冒号后写出您建议的译文，并说明它对应哪一句话。"
  }
 }

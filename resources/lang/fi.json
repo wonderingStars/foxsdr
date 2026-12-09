@@ -5676,6 +5676,7 @@
   "Open this folder": "Avaa tämä kansio",
   "Dismiss": "Hylkää",
   "Dismiss this request": "Hylkää tämä pyyntö",
-  "{} more are listed under SYSTEM, Needed libraries.": "Vielä {} on luettelossa kohdassa Järjestelmä, Tarvittavat kirjastot."
+  "{} more are listed under SYSTEM, Needed libraries.": "Vielä {} on luettelossa kohdassa Järjestelmä, Tarvittavat kirjastot.",
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Kirjoita ehdottamasi sanamuoto kaksoispisteen jälkeen ja kerro, mitä lausetta se koskee."
  }
 }

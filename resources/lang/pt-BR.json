@@ -5676,6 +5676,7 @@
   "Open this folder": "Abrir esta pasta",
   "Dismiss": "Dispensar",
   "Dismiss this request": "Dispensar este pedido",
-  "{} more are listed under SYSTEM, Needed libraries.": "Há mais {} em Sistema, Bibliotecas necessárias."
+  "{} more are listed under SYSTEM, Needed libraries.": "Há mais {} em Sistema, Bibliotecas necessárias.",
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Escreva sua sugestão de redação depois dos dois-pontos e diga a qual frase ela se refere."
  }
 }

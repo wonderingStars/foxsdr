@@ -5676,6 +5676,7 @@
   "Open this folder": "Відкрити цю папку",
   "Dismiss": "Відхилити",
   "Dismiss this request": "Відхилити цей запит",
-  "{} more are listed under SYSTEM, Needed libraries.": "Ще {} — у розділі «Система», «Потрібні бібліотеки»."
+  "{} more are listed under SYSTEM, Needed libraries.": "Ще {} — у розділі «Система», «Потрібні бібліотеки».",
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Напишіть запропоноване формулювання після двокрапки та вкажіть, для якого речення воно призначене."
  }
 }

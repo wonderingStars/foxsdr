@@ -5676,6 +5676,7 @@
   "Open this folder": "Odpri to mapo",
   "Dismiss": "Opusti",
   "Dismiss this request": "Opusti to zahtevo",
-  "{} more are listed under SYSTEM, Needed libraries.": "Še {} jih je v Sistem, Potrebne knjižnice."
+  "{} more are listed under SYSTEM, Needed libraries.": "Še {} jih je v Sistem, Potrebne knjižnice.",
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Za dvopičjem napišite predlagano besedilo in navedite, za kateri stavek je."
  }
 }

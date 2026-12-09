@@ -5676,6 +5676,7 @@
   "Open this folder": "Отваряне на тази папка",
   "Dismiss": "Отхвърляне",
   "Dismiss this request": "Отхвърляне на тази молба",
-  "{} more are listed under SYSTEM, Needed libraries.": "Още {} са изброени в „Система“, „Необходими библиотеки“."
+  "{} more are listed under SYSTEM, Needed libraries.": "Още {} са изброени в „Система“, „Необходими библиотеки“.",
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Напишете предложената от вас формулировка след двоеточието и посочете за кое изречение се отнася."
  }
 }

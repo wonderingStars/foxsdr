@@ -5676,6 +5676,7 @@
   "Open this folder": "Ava see kaust",
   "Dismiss": "Loobu",
   "Dismiss this request": "Loobu sellest taotlusest",
-  "{} more are listed under SYSTEM, Needed libraries.": "Veel {} on loetletud jaotises Süsteem, Vajalikud teegid."
+  "{} more are listed under SYSTEM, Needed libraries.": "Veel {} on loetletud jaotises Süsteem, Vajalikud teegid.",
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Kirjuta oma soovitatud sõnastus kooloni järele ja ütle, millise lause jaoks see on."
  }
 }

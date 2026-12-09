@@ -5676,6 +5676,7 @@
   "Open this folder": "E mappa megnyitása",
   "Dismiss": "Elvetés",
   "Dismiss this request": "A kérés elvetése",
-  "{} more are listed under SYSTEM, Needed libraries.": "További {} a Rendszer, Szükséges könyvtárak alatt található."
+  "{} more are listed under SYSTEM, Needed libraries.": "További {} a Rendszer, Szükséges könyvtárak alatt található.",
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Írja le a javasolt megfogalmazást a kettőspont után, és mondja meg, melyik mondatra vonatkozik."
  }
 }

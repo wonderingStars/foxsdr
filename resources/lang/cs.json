@@ -5676,6 +5676,7 @@
   "Open this folder": "Otevřít tuto složku",
   "Dismiss": "Zavřít",
   "Dismiss this request": "Zavřít tuto žádost",
-  "{} more are listed under SYSTEM, Needed libraries.": "Další ({}) najdete v části Systém, Potřebné knihovny."
+  "{} more are listed under SYSTEM, Needed libraries.": "Další ({}) najdete v části Systém, Potřebné knihovny.",
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Za dvojtečku napište své navrhované znění a uveďte, ke které větě patří."
  }
 }

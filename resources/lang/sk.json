@@ -5676,6 +5676,7 @@
   "Open this folder": "Otvoriť tento priečinok",
   "Dismiss": "Zavrieť",
   "Dismiss this request": "Zavrieť túto žiadosť",
-  "{} more are listed under SYSTEM, Needed libraries.": "Ďalšie ({}) sú v časti Systém, Potrebné knižnice."
+  "{} more are listed under SYSTEM, Needed libraries.": "Ďalšie ({}) sú v časti Systém, Potrebné knižnice.",
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Za dvojbodku napíšte svoje navrhované znenie a uveďte, ku ktorej vete patrí."
  }
 }
