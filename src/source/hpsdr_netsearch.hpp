@@ -55,6 +55,16 @@ std::string ipv4Text(std::uint32_t hostOrder);
 // The targets of this PC's real adapters (empty with no qualifying adapter, and then nothing is sent).
 std::vector<SearchTarget> localSearchTargets();
 
+// THIS COMPUTER'S OWN IPv4 NETWORKS (lane HF1): every adapter that is up, its address and prefix length. Read for one sentence on the screen (a typed address that is on
+// none of them); it is sent nowhere and written nowhere.
+struct LocalNet {
+    std::uint32_t addr = 0;  // host order
+    int prefix = 0;
+};
+std::vector<LocalNet> localIpv4Networks();
+// True for a typed dotted address that is a public one (not private, loopback, link-local, carrier-NAT, multicast or zero) and on none of `nets`. A host name: false.
+bool isOutsideOwnNetworks(const std::string& host, const std::vector<LocalNet>& nets);
+
 struct SearchOutcome {
     std::vector<NetworkRadio> radios;  // one per MAC, in the order they answered
     int datagramsSent = 0;

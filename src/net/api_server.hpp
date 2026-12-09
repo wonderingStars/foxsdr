@@ -12,7 +12,7 @@
 //
 // SAFETY.
 //   * Off until started; binds 127.0.0.1 unless allowAllInterfaces (a deliberate setting; 0.0.0.0 is refused otherwise).
-//   * Authentication is the caller's: every request that reaches /status, /events or /ws is checked by `auth` (the engine gives it the web page's own account: the same user name and password).
+//   * Authentication is the caller's: every request that reaches /status, /events or /ws is checked by `auth` (the engine gives it, for this computer only, the web page's own account; for other computers, the interface's own token and nothing else).
 //     With requireAuth a request without credentials is answered 401 whatever `auth` says. A browser cannot use this API: a request that carries an Origin header (every browser page sends one)
 //     is refused 403, so a web page cannot reach it by cross-site scripting.
 //   * Bounded everywhere: at most maxConnections connections (one past it is closed at once); a request head over 8 KiB is refused 431 and one not finished in headMs is closed; a WebSocket
@@ -55,6 +55,7 @@ struct ApiConfig {
     bool allowAllInterfaces = false;
     std::uint16_t port = kApiDefaultPort;       // 0 = the OS picks (tests)
     bool requireAuth = false;                   // a request without an Authorization header is refused 401
+    std::string challenge = "Basic realm=\"FoxSDR\"";   // the WWW-Authenticate of a 401: what the caller's `auth` takes
     bool checkHost = true;                      // without requireAuth (this computer only): a request whose Host is not this computer's own name or address is refused 403 (DNS rebinding)
     int maxPendingAuth = 8;                     // sign-ins waiting for the worker; one more is answered 429
     int maxPerAddressHead = 4;                  // connections from one address that have not finished their request; one more is closed at once

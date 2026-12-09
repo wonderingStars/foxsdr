@@ -34,6 +34,7 @@ public:
         bool bounded = false;
         std::function<SubmitOutcome(const FoxCommand&, std::uint32_t radio, const std::string* longText)> submit;
         std::function<std::pair<std::uint32_t, double>()> scanner;   // the selected radio's scanner state (FOXAPI_SCANNER_*) and the frequency it is on
+        std::function<void(const std::string&)> clipboard;           // "Copy the token": the window's clipboard (a bounded run's stand-in)
     };
     explicit S4bPublisher(Env env);
     ~S4bPublisher();

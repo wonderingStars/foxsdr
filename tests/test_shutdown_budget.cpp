@@ -412,6 +412,11 @@ struct KnownWait {
 };
 
 const KnownWait kKnownWaits[] = {
+    {"src/core/stall_context.hpp", "kCourtesy", 0,
+     "how long TaggedMutex::lock() yields before it takes a lock that another thread is ALREADY asleep waiting for, so that a thread which unlocks and locks again "
+     "does not keep the sleeper out. It ends as soon as the sleeper has the lock, is at most 2 ms for each such acquisition, and is not spent at all without a "
+     "sleeper. The teardown can meet it (the log file's lock, the plugin runner's), but it waits on one of this program's own threads and never on a radio or a "
+     "driver, so no device that has stopped answering can add it up: 0"},
     {"src/core/plugin_runner.hpp", "kPublishWait", 0,
      "how long one of the engine's publish reads (PluginRunner::publishFeedSnapshot, publishAudioPathSnapshot, publishPlayingPlugin, publishTxBits; lane E28) waits "
      "for the runner's lock before it answers with what it read the last time. Spent by the CONTROL thread's publish steps, a few reads of 2 ms at most in a pass (the "
@@ -478,6 +483,9 @@ const KnownWait kKnownWaits[] = {
      "the bound the REQUESTING FRAME spends on a device open (Sinks combo, audio watchdog "
      "reopen) under a WatchdogPause - spent in the frame loop, which has ended before "
      "beginShutdown() raises the threshold"},
+    {"src/slint/lanek_audio.cpp", "kToneOpenWait", 0,
+     "the longest the new window's tick waits for the accessibility tone's sound open when its key is pressed (the open is a thread's own work): spent in the running window, never on a "
+     "shutdown path - stop() and the destructor hand the device to a thread and wait for nothing"},
     {"src/core/audio_open.hpp", "kNoWait", 0,
      "zero by construction - the once-a-frame ready-poll on a std::future, not a wait"},
     {"src/core/audio_open.hpp", "kQuitGrace", 0,
@@ -1049,6 +1057,10 @@ const KnownWait kKnownWaits[] = {
      "the same lock's cap on one waiter's wait in all, behind holders that keep coming - the "
      "same waiters as kStreamListWaitMs (a sound card's open on a worker, its close on its own "
      "detached closer thread), so no thread the teardown runs on ever waits for it either"},
+    {"src/sink/pa_init.hpp", "kWorkerOpenTurnWait", 0,
+     "an added radio's or a patch speaker's sound open waiting its turn (paWorkerOpenTurn), "
+     "spent only on the worker thread that is about to open; the teardown never takes the turn, "
+     "and what it waits for an open still running is audio_open.hpp's kQuitGrace"},
     {"src/sink/pa_init.cpp", "kStreamListSliceMs", 0,
      "not a wait of its own - the slice a PaStreamListGuard waiter tries the lock in between "
      "looks at the holder's age; the waits it adds up to are kStreamListWaitMs and "
@@ -1085,6 +1097,10 @@ const KnownWait kKnownWaits[] = {
      "the path are the ones the stopped pass was inside, spent in it and not again, and "
      "the key is already up before this is spent (stopControlThread lets go of it first, "
      "from the calling thread). 10500 -> 13500, and kShutdownThresholdMs 27000 -> 33000 with it"},
+    {"src/net/web_tls.cpp", "kPeerKept", 0,
+     "not a wait: how long the web remote's HTTPS front remembers the address behind a loopback port after that connection ended (R2-06). Only compared "
+     "with a clock, by peerOf() and where the accept thread drops old entries before it records a new connection; nothing sleeps or blocks for it, on the "
+     "teardown path or off it"},
     {"src/net/web_server.hpp", "kClientIoTimeout", 1,
      "WebServer::stop(), which the ENGINE now calls first in Engine::shutdownQuiesce (stage 5b: the servers are the engine's; ~AppWindow stopped "
      "its own AFTER watchdog_.stop(), outside this budget): httplib joins its workers and cannot close a client's socket from outside, so a "

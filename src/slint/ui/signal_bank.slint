@@ -33,7 +33,7 @@ import { CardTone } from "cards.slint";
 import { TipTimer, ElidedHint } from "tooltip.slint";
 
 export struct SelectItem { label: string, id: string, enabled: bool, note: string }
-export struct GainStage { name: string, text: string, norm: float, enabled: bool, unit: string }
+export struct GainStage { name: string, text: string, norm: float, enabled: bool, unit: string, wheel-step: float }
 export struct OptionRow { name: string, label: string, on: bool, enabled: bool, tooltip: string }
 
 export struct SourceModel {
@@ -600,6 +600,7 @@ component SliderRow inherits Rectangle {
     in property <float> value;                          // 0..1
     in property <bool> enabled: true;
     in property <string> tooltip;
+    in property <float> wheel-step: 0.05;               // one wheel notch or arrow key (a gain with coarse steps asks for a whole step)
     callback changed(float);
     height: max(Theme.field-h, slider-row-layout.preferred-height);   // a label that wraps (docs 6.62) makes the row taller by its second line
     slider-row-layout := HorizontalLayout {
@@ -613,6 +614,7 @@ component SliderRow inherits Rectangle {
                 value: root.value;
                 enabled: root.enabled;
                 tooltip: root.tooltip;
+                wheel-step: root.wheel-step;
                 accessible-label: root.label;
                 changed(v) => { root.changed(v); }
             }
@@ -1080,6 +1082,7 @@ export component SourceBody inherits VerticalLayout {
             label: g.name;
             readout: g.text;
             value: g.norm;
+            wheel-step: g.wheel-step > 0 ? g.wheel-step : 0.05;
             enabled: g.enabled && !root.model.auto-gain;
             changed(v) => { root.source-gain-changed(i, v); }
         }

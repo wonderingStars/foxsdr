@@ -1349,6 +1349,8 @@ void Engine::buildApiLists03(ApiListBlock& b) {
     {
         const std::string now = converterRadioKeyNow();
         for (const auto& c : converters_) {
+            // The list item's detail holds 159 bytes and a radio key can be longer: the whole key of item <n>, for a reader that finds it cut.
+            fact("converter.key." + std::to_string(b.converters.size() + 1), c.first, true);
             const bool active = c.first == now;
             b.converters.push_back({c.first, static_cast<int>(c.second.mode), c.second.loHz, c.second.inverted,
                                     active, active ? &converterRadioCentre_ : nullptr});
@@ -1869,7 +1871,7 @@ void Engine::buildApiListsSource(ApiListBlock& b) {
         std::string gate;
         std::string skip;
         if (gated) {
-            gate = soapyScanGateDevice();
+            gate = cascade::gui::shownRadioName(soapyScanGateDevice(), rx().pipeline_.activeSource().name());
             const cascade::gui::SoapyScanPlan plan = soapyScanPlan();
             if (plan.mode == cascade::gui::SoapyScanMode::SkipSome) { skip = joined(plan.skipDrivers); }
         }
@@ -2051,8 +2053,8 @@ void Engine::refreshPatchLive() {
         if (!r->second->runner().squelchState(chan, level, open)) { continue; }
         raw.push_back({n.id, 1, static_cast<double>(level), 0.0, open, nullptr});
     }
-    // A speaker's output: its newest peak and how much it has written. The destination is immutable once made (its
-    // describe() is the same for its life), so only its error is hashed with the figures.
+    // A speaker's output: its newest peak and how much it has written. Only its error is hashed with the figures: describe() changes once at most (a
+    // sound device's gains "Playing on" when its stream starts) and is read again with the next figure that moves.
     for (const auto& d : patchDests_) {
         if (!d.second) { continue; }
         raw.push_back({d.first, 2, static_cast<double>(d.second->peak()), static_cast<double>(d.second->samples()), false,

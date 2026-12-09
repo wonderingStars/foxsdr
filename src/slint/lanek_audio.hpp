@@ -1,7 +1,8 @@
 // lanek_audio.hpp - SCREEN LANE K's TWO SOUND PATHS (docs/multi-radio-records/screen-k.md): the sonification tone and the spoken readout, each on the Windows default output and nowhere else.
 //
 //   ToneOut        a waveOut device (Windows) or an ALSA PCM (Linux: FOXSDR_ALSA_DEVICE, else "default"; test_slint_host_toneout measures what it writes to a file-writing PCM) fed 50 ms blocks
-//                  of the access lane's ToneRenderer from the window's tick (no thread of its own: the tick refills the blocks the device has finished). Nobody has listened to the Linux one either.
+//                  of the access lane's ToneRenderer from the window's tick (the tick refills the blocks the device has finished). On Windows the device is opened and closed on short-lived threads, and
+//                  start() waits at most a quarter of a second for it: a sound system that does not answer cannot hold the window. Nobody has listened to the Linux one either.
 //   makeSpeaker    SAPI 5 on the default voice and the default output, asynchronous (the call returns at once; a new utterance may purge the one still speaking).
 //
 // Neither is ever opened in a bounded run or a test (the publisher's `bounded`), and neither is a radio: a screen reader or a tone is the user's own choice, off until switched on.
@@ -11,6 +12,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -25,7 +27,8 @@ public:
     ~ToneOut();
     ToneOut(const ToneOut&) = delete;
     ToneOut& operator=(const ToneOut&) = delete;
-    // Opens the device on the first use; false when there is none or it refused (the reason in lastError()).
+    // Opens the device on the first use; false when there is none or it refused (the reason in lastError()). On Windows an open that has not answered in a quarter of a second is true and running(): feed()
+    // takes the answer when it comes, and a refusal then leaves running() false.
     bool start();
     void stop();
     bool running() const;
@@ -45,6 +48,10 @@ public:
         Reason reason = Reason::Other;
     };
     const Failure& lastFailure() const;
+
+    // TEST SEAM (Windows): stands in for waveOutOpen on whatever thread the open runs on; what it returns is the MMRESULT (0 = opened). An output "opened" through it is silent: no sound call is made for
+    // it. An empty function removes it.
+    static void setOpenForTest(std::function<unsigned()> open);
 
 private:
     struct Impl;

@@ -1,0 +1,8 @@
+#! frames=700 size=1600x900 FOXSDR_SLINT_TOUR=1 config=tour-profile.json manifest=tour-site-on.json FOXSDR_SLINT_TOUR_STATE=pending FOXSDR_SETUP_AUTO=1 FOXSDR_FAKE_RADIO_SETUP=none FOXSDR_SLINT_SETUP_LAUNCH=1
+# setup-auto-open-after-tour (sound report C, rank 1): no usable radio on a first run, but the first-launch tour is what that launch shows: Radio setup does not open over its card, nor after the card is dismissed.
+15 state tour.phase == 1
++200 state setup.sheet == 0
+state tour.open == 1
++1 key escape
++6 state tour.open == 0
++200 state setup.sheet == 0

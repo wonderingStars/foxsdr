@@ -900,7 +900,8 @@ void testStatusLines() {
     CHECK_EQ(std::string(it.name), std::string("sourceError"));
     CHECK_EQ(it.value[0], 3.0);  // an error
     CHECK(std::string(it.detail).size() == sizeof(it.detail) - 1);  // cut, whole in the fact
-    CHECK(why.compare(0, sizeof(it.detail) - 1, it.detail) == 0);
+    CHECK(why.compare(0, sizeof(it.detail) - 4, std::string(it.detail), 0, sizeof(it.detail) - 4) == 0);
+    CHECK_EQ(std::string(it.detail).substr(sizeof(it.detail) - 4), std::string("..."));   // lane UB1: and it shows that it was
     CHECK_EQ(fact(s, "fact.status.sourceError"), why);
     CHECK_EQ(runText(s, appCmd(FOXAPP_OP_SET_SOURCE_ERROR), std::string()).result.status, FOXAPI_OK);
     CHECK(check::waitFor([&] { return count(s, FOXAPI_LIST_STATUS_LINES) == 0; }, 2000));
@@ -997,6 +998,32 @@ void testPatchGraph() {
     CHECK_EQ(runText(s, appCmd(FOXAPP_OP_PATCH_SET_GRAPH, 0), edited).result.status, FOXAPI_OK);
     CHECK(check::waitFor([&] { return count(s, FOXAPI_LIST_PATCH_NODES) == 10; }, 2000));
     CHECK_EQ(fact(s, "fact.patch.graph"), edited);
+}
+
+// LANE UB1: a take in a folder whose path is longer than the list item holds. The item's detail must never be a DIFFERENT path: the whole one, or nothing, and the whole one stays in the fact.
+void testRecordingInALongFolder() {
+    const char* old = std::getenv("USERPROFILE");
+    const std::string was = old != nullptr ? old : "";
+    const std::filesystem::path home = std::filesystem::temp_directory_path() / ("ub1-" + std::string(110, 'h'));
+    std::filesystem::create_directories(home);
+    _putenv_s("USERPROFILE", home.string().c_str());
+    {
+        engine_api_test::SerialEngine e(api(), kHooks);
+        testing::Session s(api(), e.raw(), FOXAPI_SESSION_LOCAL, kAllGrants);
+        CHECK_EQ(s.run(cmd(FOXAPI_OP_RUN, 0, 1)).result.status, FOXAPI_OK);
+        CHECK_EQ(s.run(cmd(FOXAPI_OP_RECORD_IQ, 0, 1)).result.status, FOXAPI_OK);
+        CHECK(check::waitFor([&] { return count(s, FOXAPI_LIST_RECORDINGS) == 1; }, 2000));
+        const FoxListItem it = item(s, FOXAPI_LIST_RECORDINGS, 0);
+        const std::string whole = fact(s, "fact.recorder.iq.path");
+        std::printf("  long take: path of %zu bytes, the item's detail holds %zu\n", whole.size(), std::strlen(it.detail));
+        CHECK(whole.size() > sizeof(it.detail) - 1u);   // the case is the long one
+        CHECK(std::strlen(it.detail) == 0u || std::string(it.detail) == whole);
+        CHECK_EQ(s.run(cmd(FOXAPI_OP_RECORD_IQ, 0, 0)).result.status, FOXAPI_OK);
+        s.run(cmd(FOXAPI_OP_RUN, 0, 0));
+    }
+    _putenv_s("USERPROFILE", was.c_str());
+    std::error_code ec;
+    std::filesystem::remove_all(home, ec);
 }
 
 void testRecordings() {
@@ -2056,6 +2083,20 @@ void testConverterFacts() {
         }
     }
 
+    // LANE UB1: a radio key longer than the item's detail is whole in fact.converter.key.<item, counted from 1>.
+    const std::string longKey = "rtlsdr|serial=" + std::string(200, 'k');
+    Access::storeConverter(d.eng, longKey, cascade::core::ConverterSetting{cascade::core::ConverterMode::Down, 60.0e6, false});
+    d.eng.controlPass();
+    CHECK_EQ(count(s, FOXAPI_LIST_CONVERTERS), 3);
+    bool wholeSeen = false;
+    for (int32_t i = 0; i < 3; ++i) {
+        const FoxListItem e = item(s, FOXAPI_LIST_CONVERTERS, static_cast<uint32_t>(i));
+        const std::string whole = fact(s, ("fact.converter.key." + std::to_string(i + 1)).c_str());
+        CHECK(!whole.empty() && whole.compare(0, std::strlen(e.detail), e.detail) == 0);   // item i's key, and no other's
+        wholeSeen = wholeSeen || whole == longKey;
+    }
+    CHECK(wholeSeen);
+
     // Off again: the live converter reads off, whatever is remembered.
     CHECK_EQ(pumped(d.eng, s, converterCmd(0, 250.0e6, 1)).status(), FOXAPI_OK);
     CHECK_EQ(fact(s, "fact.converter.live").substr(0, 2), std::string("0 "));
@@ -3046,6 +3087,8 @@ void testBookmarkStatusLines() {
     CHECK_EQ(it.value[0], 1.0);
     CHECK_EQ(fact(s, "fact.status.bookmarkNote"), note);  // whole in the fact (the item cuts at 159)
     CHECK(std::string(it.detail).size() == sizeof(it.detail) - 1);
+    // ...and a cut sentence SAYS it was cut (lane UB1)
+    CHECK_EQ(std::string(it.detail).substr(std::strlen(it.detail) - 3), std::string("..."));
     CHECK_EQ(fact(s, "fact.status.bookmarkError"), std::string());
     CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPI_OP_SETTING_SET, 0, 0, "test.statusLine=bookmarkError|bookmarks.json: disk full")).status(),
              FOXAPI_OK);
@@ -4948,7 +4991,9 @@ void testStoreBeforeAndFetch() {
     CHECK(message.find(w.stageName) != std::string::npos);
     CHECK(message.find("Version 2.0.0 is available - update it to use it again.") != std::string::npos);
     CHECK(std::strlen(row.detail) <= 159u);
-    CHECK_EQ(message.compare(0, std::strlen(row.detail), row.detail), 0);  // the detail is the same sentence, cut
+    const std::string shown = row.detail;
+    CHECK(shown.size() >= 3 && shown.substr(shown.size() - 3) == "...");   // lane UB1: a cut sentence shows that it was
+    CHECK(shown.size() >= 3 && message.compare(0, shown.size() - 3, shown, 0, shown.size() - 3) == 0);  // the detail is the same sentence, cut
     CHECK_EQ(blockedFact(remote, w.n.s1, "message"), message);  // a sentence is not a path
     CHECK_EQ(blockedFact(remote, w.n.s1, "id"), w.stageId);
     blockedFact(s, w.n.g9, "id", &st);
@@ -10024,6 +10069,7 @@ int main() {
     testFacts();
     testPatchGraph();
     testRecordings();
+    testRecordingInALongFolder();
     testScope();
     testNodeSpectrum();
     testSerialPorts();

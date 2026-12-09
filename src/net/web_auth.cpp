@@ -554,6 +554,36 @@ bool SessionStore::validate(const std::string& token, std::int64_t nowSeconds) {
     return found;
 }
 
+std::string sessionKeyOfDigest(const std::vector<std::uint8_t>& digest) {
+    static const char kHex[] = "0123456789abcdef";
+    std::string out;
+    out.reserve(digest.size() * 2);
+    for (const std::uint8_t b : digest) {
+        out.push_back(kHex[b >> 4]);
+        out.push_back(kHex[b & 0x0F]);
+    }
+    return out;
+}
+
+std::string sessionKeyOf(const std::string& token) {
+    std::vector<std::uint8_t> digest;
+    std::string ignored;
+    if (!sha256(reinterpret_cast<const std::uint8_t*>(token.data()), token.size(), digest, ignored)) {
+        return std::string();
+    }
+    return sessionKeyOfDigest(digest);
+}
+
+bool SessionStore::holdsKey(const std::string& key, std::int64_t nowSeconds) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const Entry& e : entries_) {
+        if (e.expiresAt > nowSeconds && sessionKeyOfDigest(e.tokenHash) == key) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool SessionStore::revoke(const std::string& token) {
     if (token.empty()) {
         return false;
@@ -605,7 +635,7 @@ bool LoginThrottle::allow(const std::string& client, std::int64_t nowSeconds) co
     if (nowSeconds - e->windowStart >= kLoginWindowSeconds) {
         return true;
     }
-    return e->failures < kMaxLoginAttempts;
+    return e->failures < max_;
 }
 
 std::size_t LoginThrottle::recordFailure(const std::string& client,
@@ -635,6 +665,36 @@ std::size_t LoginThrottle::recordFailure(const std::string& client,
     return 1;
 }
 
+bool LoginThrottle::begin(const std::string& client, std::int64_t nowSeconds) {
+    std::unique_lock<std::mutex> lock(mutex_);
+    for (;;) {
+        const Entry* e = find(client);
+        const bool inWindow = e != nullptr && nowSeconds - e->windowStart < kLoginWindowSeconds;
+        const std::size_t failures = inWindow ? e->failures : 0;
+        if (failures >= max_) {
+            return false;
+        }
+        const auto it = checking_.find(client);
+        const std::size_t checking = it == checking_.end() ? 0 : it->second;
+        if (failures + checking < max_) {
+            ++checking_[client];
+            return true;
+        }
+        decided_.wait(lock);   // an end() wakes it; every admitted attempt ends
+    }
+}
+
+void LoginThrottle::end(const std::string& client) {
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const auto it = checking_.find(client);
+        if (it != checking_.end() && --it->second == 0) {
+            checking_.erase(it);
+        }
+    }
+    decided_.notify_all();
+}
+
 void LoginThrottle::recordSuccess(const std::string& client) {
     std::lock_guard<std::mutex> lock(mutex_);
     for (auto it = entries_.begin(); it != entries_.end(); ++it) {
@@ -649,7 +709,7 @@ std::int64_t LoginThrottle::retryAfterSeconds(const std::string& client,
                                               std::int64_t nowSeconds) const {
     std::lock_guard<std::mutex> lock(mutex_);
     const Entry* e = find(client);
-    if (e == nullptr || e->failures < kMaxLoginAttempts) {
+    if (e == nullptr || e->failures < max_) {
         return 0;
     }
     const std::int64_t elapsed = nowSeconds - e->windowStart;

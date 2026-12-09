@@ -112,7 +112,14 @@ bool refusalMayBeOurOwnStream(int portAudioError, int hostApiType) {
     return portAudioError == paDeviceUnavailable && hostApiType == static_cast<int>(paALSA);
 }
 
+namespace {
+std::atomic<const AudioStreamCalls*> g_newSinkCallsForTest{nullptr};   // setStreamCallsForNewSinksForTest
+}  // namespace
+
+void AudioOut::setStreamCallsForNewSinksForTest(const AudioStreamCalls* calls) { g_newSinkCallsForTest.store(calls); }
+
 AudioOut::AudioOut() : ring_(kRingCapacity) {
+    testCalls_ = g_newSinkCallsForTest.load();
     // Through the one shared, locked initialiser (sink/pa_init.hpp):
     // PortAudio's own count of Initialize/Terminate pairs is a plain int.
     paOk_ = paInitializeShared();

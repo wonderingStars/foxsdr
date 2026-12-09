@@ -187,10 +187,10 @@ int main() {
         rig.pass(8);
         CHECK(rig.local->state().tunedHz == before);
         ws.close();
-        // every address: refused while the web page has no password (and no socket is made)
+        // every address: refused while the interface has no token of its own (and no socket is made)
         CHECK(rig.status(setting("srv.api.all", "1")) == FOXAPI_OK);
         CHECK(until(rig, [&] { return !rig.fact("srv.api.problem").empty(); }));
-        CHECK(rig.fact("srv.api.running") == "0" && rig.fact("srv.api.problem").find("password for the web page") != std::string::npos);
+        CHECK(rig.fact("srv.api.running") == "0" && rig.fact("srv.api.problem").find("Make a new token") != std::string::npos);
         CHECK(rig.status(setting("srv.api.all", "0")) == FOXAPI_OK);
         CHECK(until(rig, [&] { return rig.fact("srv.api.running") == "1"; }));
 

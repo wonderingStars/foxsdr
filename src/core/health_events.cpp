@@ -436,6 +436,7 @@ const TranslatedSentence kTranslated[] = {
     {cascade::core::rtlopen::kWrongDriverEnglish, RadioReason::Bind},
     {cascade::core::rtlopen::kNotPluggedEnglish, RadioReason::Absent},
     {cascade::core::rtlopen::kCannotTellEnglish, RadioReason::Other},
+    {cascade::core::rtlopen::kThatOneNotPluggedEnglish, RadioReason::Absent},   // (and the fourth: radios are listed, the one asked for is not)
     // THE RTL-SDR'S UNSUPPORTED-TUNER SENTENCES (core/rtl_tuner_case.hpp): "other", the class the one sentence they replace was always filed under. They name
     // programs to run, so a keyword test (or a translation of one) must not move them to another class.
     {cascade::core::rtltuner::kNotIdentifiedEnglish, RadioReason::Other},

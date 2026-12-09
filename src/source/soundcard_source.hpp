@@ -193,6 +193,9 @@ struct SoundCardDevice {
     double defaultRateHz = 0.0;
     bool isDefault = false;               // the system's default input
     std::vector<SoundCardRate> rates;     // ascending, for min(2, maxInputChannels) channels
+    // Why there are none, when it is not a matter of rates: what the format probe answered (in use, refused, unavailable), as the end of "the card refused
+    // to open...". "" when the card has rates, or only ever said no to a rate or a format.
+    std::string probeRefusal;
 };
 
 // "name (host API)" - what the Source section's device combo shows.

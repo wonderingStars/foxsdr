@@ -321,6 +321,9 @@ struct AppWindowTestAccess {
     }
     static bool deviceOpen(AppWindow& a) { return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).device_ != nullptr; }); }
     static void selectFileRow(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).selectSource(1); }); }
+    static void healthPoll(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).healthPoll(); }); }
+    static void stopReceiver(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).stopReceiver("test"); }); }
+    static bool silentWatching(AppWindow& a) { return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).rx().silentWatch_; }); }
     static void selectGenerator(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).selectSource(0); }); }
     static int attempts(AppWindow& a) { return passseam::read<int>(th::engine(a), [&] { return th::engine(a).savedRadioRetryAttempts_; }); }
     static void usbArrives(AppWindow& a) {
@@ -576,6 +579,27 @@ struct AppWindowTestAccess {
         });
     }
     static bool retryArmed(AppWindow& a) { return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).savedRadioRetryBusy_; }); }
+    // THE SERIES OF ONE NAMED RADIO (slot 0 is the first radio), for a question asked about a radio other than the first
+    static bool retryArmedOf(AppWindow& a, std::size_t slot) {
+        return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).receivers_[slot] != nullptr && th::engine(a).receivers_[slot]->savedRadioRetryBusy_; });
+    }
+    static void armRetryOf(AppWindow& a, std::size_t slot) { passseam::on(th::engine(a), [&] { th::engine(a).receivers_[slot]->savedRadioRetryBusy_ = true; }); }
+    // One retry poll of that radio, as the pass makes it for an added radio (engine_radios.cpp), and the wait for any open it started.
+    static void pollRadio(AppWindow& a, std::size_t slot) {
+        passseam::on(th::engine(a), [&] {
+            cascade::engine::Engine::SlotScope scope(&th::engine(a), slot);
+            th::engine(a).pollSavedRadioRetry();
+        });
+        const auto t0 = std::chrono::steady_clock::now();
+        while (passseam::read<bool>(th::engine(a), [&] { return th::engine(a).receivers_[slot]->deviceOpenPending_; }) && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(20)) {
+            passseam::custom(th::engine(a), [&] {
+                cascade::engine::Engine::SlotScope scope(&th::engine(a), slot);
+                th::engine(a).pollSourceAsync();
+            });
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    }
+    static void clockOf(AppWindow& a, std::size_t slot, double t) { passseam::on(th::engine(a), [&] { th::engine(a).receivers_[slot]->savedRadioRetryClockS_ = t; }); }
     // A PATCH or the AIRBAND MONITOR holding the radios, as far as the saved radio is concerned
     static void setPatchRunning(AppWindow& a, bool on) { passseam::on(th::engine(a), [&] { th::engine(a).patchRunning_ = on; }); }
     static void setAirbandListening(AppWindow& a, bool on) { passseam::on(th::engine(a), [&] { th::engine(a).airbandListening_ = on; }); }
@@ -583,6 +607,10 @@ struct AppWindowTestAccess {
     static void answer(AppWindow& a, bool move) {
         auto q = cascade::core::cmd::make(FOXAPP_OP_RADIO_HANDOFF);
         q.ival[0] = move ? 1 : 0;
+        passseam::on(th::engine(a), [&] { (void)th::engine(a).applyCommand(q, std::string()); });
+    }
+    static void removeRadio(AppWindow& a, int number) {
+        auto q = cascade::core::cmd::makeInt(FOXAPI_OP_RADIO_REMOVE, number);
         passseam::on(th::engine(a), [&] { (void)th::engine(a).applyCommand(q, std::string()); });
     }
     static void takeQueued(AppWindow& a, bool on) { passseam::on(th::engine(a), [&] { th::engine(a).rx().iqStartQueued_ = on; }); }
@@ -953,6 +981,140 @@ void handoffScenarios(std::vector<json>& everything) {
         for (const json& o : ofKind(q, "radio_open")) { if (o["body"]["phase"] == "ok") { ++oks; } }
         CHECK(oks == 1);
         keep(q);
+    }
+    // TW1 (0.99.119): THE SAME, FOR RADIO 2. A freeze report of 0.99.112 from a PC with two FoxSDR windows shows the question asked about radio 2 and the saved-radio retry going on behind it
+    // (attempts 1 to 3 of 4 after the "asking" line): the pass cancelled the FIRST radio's series, whichever radio the question was about.
+    {
+        std::printf("  busy on radio 2, and the holder is another FoxSDR window: radio 2's retries stop, the first radio's are left alone\n");
+        resetFake();
+        g_failures = 1;
+        g_failText = cascade::usb::kInUseError;
+        Holder other("release");
+        CHECK(other.started);
+        th::TestWindow app;
+        Rig rig("handoffradio2");
+        rig.start();
+        Access::startHandoff(app);
+        Access::clock(app, 0.0);
+        cascade::core::AppConfig cfg = savedRadio();
+        cfg.sourceKind = "siggen";
+        cfg.nativeArgs.clear();
+        cascade::core::SavedRadio second;
+        second.number = 2;
+        second.sourceKind = "rtlsdr";
+        second.args = kArgs;
+        second.sampleRateHz = 2.4e6;
+        second.centerHz = 100.0e6;
+        second.volume = 0.0;
+        cfg.radios = {second};
+        Access::restore(app, cfg);
+        CHECK(g_opens == 1);
+        CHECK(Access::retryArmedOf(app, 1));   // radio 2 was busy: its series is armed until the search has answered
+        Access::armRetryOf(app, 0);            // ...and the first radio is waiting for a radio of its own
+        CHECK(waitHandoffState(app, "ask", 8000));
+        CHECK(!Access::retryArmedOf(app, 1));  // no retry loop behind the question
+        CHECK(Access::retryArmedOf(app, 0));   // the other radio's series is not the question's to end
+        double t = 0.0;
+        for (int i = 0; i < 5; ++i) {
+            t += 20.0;
+            Access::clockOf(app, 1, t);   // the retry clock is each radio's own
+            Access::pollRadio(app, 1);
+        }
+        CHECK(g_opens == 1);                   // radio 2 was not tried again behind the question
+        Access::answer(app, false);
+        // The control for the line above: the same poll DOES try radio 2 once its series is armed again, so a poll that could never open
+        // anything is not what made the count stay at one.
+        Access::armRetryOf(app, 1);
+        t += 100.0;
+        Access::clockOf(app, 1, t);
+        Access::pollRadio(app, 1);
+        CHECK(g_opens == 2);
+        keep(queued(rig.qdir()));
+    }
+    // TW1: the radio the question is about is REMOVED while the question is open. The question goes with it; "Move it here" afterwards has no
+    // radio to open into (before the fix it reached through the removed radio's empty slot).
+    {
+        std::printf("  radio 2 is removed while its question is open: the question goes with it, and Move it here opens nothing\n");
+        std::fflush(stdout);
+        resetFake();
+        g_failures = 1;
+        g_failText = cascade::usb::kInUseError;
+        Holder other("release");
+        CHECK(other.started);
+        th::TestWindow app;
+        Rig rig("handoffgone");
+        rig.start();
+        Access::startHandoff(app);
+        Access::clock(app, 0.0);
+        cascade::core::AppConfig cfg = savedRadio();
+        cfg.sourceKind = "siggen";
+        cfg.nativeArgs.clear();
+        cascade::core::SavedRadio second;
+        second.number = 2;
+        second.sourceKind = "rtlsdr";
+        second.args = kArgs;
+        second.sampleRateHz = 2.4e6;
+        second.centerHz = 100.0e6;
+        second.volume = 0.0;
+        cfg.radios = {second};
+        Access::restore(app, cfg);
+        CHECK(waitHandoffState(app, "ask", 8000));
+        Access::removeRadio(app, 2);
+        CHECK(Access::handoffFact(app, "radio.handoff").find("\task\t") == std::string::npos);
+        Access::answer(app, true);
+        for (int i = 0; i < 300; ++i) {
+            Access::pumpHandoff(app);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        CHECK(g_opens == 1);
+        CHECK(Access::handoffFact(app, "radio.handoff").find("\tmoving\t") == std::string::npos);
+        keep(queued(rig.qdir()));
+    }
+    // TW1: removed while a worker is still out - the search for the holder, or the release it was asked for. The worker's answer is dropped.
+    for (const bool whileMoving : {false, true}) {
+        std::printf("  radio 2 is removed while %s: the answer is dropped, nothing opens\n", whileMoving ? "the move is under way" : "the holder is being looked for");
+        std::fflush(stdout);
+        resetFake();
+        g_failures = 1;
+        g_failText = cascade::usb::kInUseError;
+        Holder other("release");
+        CHECK(other.started);
+        th::TestWindow app;
+        Rig rig(whileMoving ? "handoffgonemoving" : "handoffgonesearching");
+        rig.start();
+        Access::startHandoff(app);
+        Access::clock(app, 0.0);
+        cascade::core::AppConfig cfg = savedRadio();
+        cfg.sourceKind = "siggen";
+        cfg.nativeArgs.clear();
+        cascade::core::SavedRadio second;
+        second.number = 2;
+        second.sourceKind = "rtlsdr";
+        second.args = kArgs;
+        second.sampleRateHz = 2.4e6;
+        second.centerHz = 100.0e6;
+        second.volume = 0.0;
+        cfg.radios = {second};
+        Access::restore(app, cfg);
+        if (whileMoving) {
+            CHECK(waitHandoffState(app, "ask", 8000));
+            Access::answer(app, true);
+        }
+        // Nothing has pumped since, so the worker's answer is still to be taken: "searching" or "moving", neither of which is put on the screen.
+        CHECK(Access::handoffFact(app, "radio.handoff").empty());
+        Access::removeRadio(app, 2);
+        for (int i = 0; i < 300; ++i) {
+            Access::pumpHandoff(app);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        CHECK(g_opens == 1);
+        CHECK(Access::handoffFact(app, "radio.handoff").empty());
+        // The dropped answer left nothing behind: the next busy radio is asked about as the first one was.
+        g_failures = 1;
+        Access::restore(app, cfg);
+        CHECK(waitHandoffState(app, "ask", 8000));
+        Access::answer(app, false);
+        keep(queued(rig.qdir()));
     }
     {
         std::printf("  busy, and no FoxSDR window holds it: the plain sentence, once, no move; the retries go on as before\n");
@@ -2368,6 +2530,69 @@ static void failureSentencesLeaveInEnglishTest(std::vector<json>& everything) {
 }
 
 // (its own function: main() is at the stack limit, see the 0.99.112 review fixes)
+// A RADIO THAT OPENS AND SENDS NOTHING IS SAID ON SCREEN (silent-user-loss L3, 2026-12-08). The report of it (below) reaches us; the person at the
+// window saw an open radio, an empty spectrum and no word why, because several drivers take a read that times out for ever. Usage reporting is OFF
+// here: what a person is told does not depend on it. Break-it: take noteSilentRadio out of Engine::healthPoll and the two "is said" checks fail;
+// take its samples test out and "gone once samples arrive" fails; take its running test out and "a stopped receiver" fails.
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void silentRadioIsSaidOnScreenTest() {
+    std::printf("  a radio that opens and sends nothing is said on screen after 10 s, and only while it is true\n");
+    const std::string kSaid = "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, "
+                              "then pick the radio again. If it is on a USB hub, try a port on the computer itself.";
+    resetFake();
+    g_silent = true;
+    th::TestWindow app;
+    Rig rig("silentsaid");
+    rig.start(false);
+    Access::restore(app, savedRadio());
+    CHECK(Access::deviceOpen(app));
+    // A STOPPED RECEIVER READS NOTHING AND THAT IS NOT THE RADIO'S FAULT
+    Access::startReceiver(app);
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) != kSaid);   // only just started
+    Access::stopReceiver(app);
+    Access::healthPoll(app);
+    Access::ageSession(app, 11);   // (the engine's clock is moved on; nothing sleeps)
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) != kSaid);
+    // started again: the ten seconds are counted from here
+    Access::startReceiver(app);
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) != kSaid);
+    Access::ageSession(app, 8);
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) != kSaid);   // eight seconds is not yet ten
+    Access::ageSession(app, 3);
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) == kSaid);   // is said
+    // ...gone once samples arrive
+    g_silent = false;
+    for (int i = 0; i < 100; ++i) {   // (up to five seconds for the source thread's next read, on a loaded machine)
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        Access::healthPoll(app);
+        if (Access::sourceError(app) != kSaid) { break; }
+    }
+    CHECK(Access::sourceError(app) != kSaid);
+    // a radio that opens silent again, and the person leaves it: the sentence goes with it
+    g_silent = true;
+    Access::restore(app, savedRadio());
+    Access::startReceiver(app);
+    Access::healthPoll(app);
+    Access::ageSession(app, 11);
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) == kSaid);   // is said
+    // THE WATCH IS THE RADIO'S AND ENDS WITH IT: the next source may rightly send nothing (a paused recording). Left stopped, so that no sample of the
+    // generator can end the watch for it.
+    Access::stopReceiver(app);
+    Access::selectGenerator(app);
+    CHECK(!Access::silentWatching(app));
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) != kSaid);
+    g_silent = false;
+}
+
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
@@ -2996,6 +3221,11 @@ int main(int argc, char** argv) {
         startupRestoreTimingScenario();
         return testSummary("test_radio_reports_engine (the start-up restore alone)");
     }
+    // The radio that sends nothing, alone: FOXSDR_RRE_ONLY=silentradio.
+    if (const char* only = std::getenv("FOXSDR_RRE_ONLY"); only != nullptr && std::string(only) == "silentradio") {
+        silentRadioIsSaidOnScreenTest();
+        return testSummary("test_radio_reports_engine (silentradio only)");
+    }
     // The saved radio's scenarios alone: FOXSDR_RRE_ONLY=savedradio.
     if (const char* only = std::getenv("FOXSDR_RRE_ONLY"); only != nullptr && std::string(only) == "savedradio") {
         std::vector<json> mine;
@@ -3342,6 +3572,8 @@ int main(int argc, char** argv) {
     rateChangeInsideAWindowTest(everything);
     patchOpenJournalTest(everything);
     failureSentencesLeaveInEnglishTest(everything);
+
+    silentRadioIsSaidOnScreenTest();
 
     // --- OPENED, NO SAMPLES (L3) -----------------------------------------------------------------------------------------------------------------------
     {

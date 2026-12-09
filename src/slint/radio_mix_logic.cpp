@@ -4,12 +4,14 @@
 
 #include "core/engine_vocab.hpp"
 #include "core/i18n.hpp"
+#include "core/list_text.hpp"
 #include "core/utf8_text.hpp"
 #include "host_logic.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <string>
 
 namespace foxsdr::slinthost {
 
@@ -190,24 +192,38 @@ std::vector<DeviceChoice> addChoices(const std::vector<DeviceRow>& rows, const s
     return out;
 }
 
-std::vector<DeviceRow> readDeviceRowList(const DeviceListRead& read) {
+std::vector<DeviceRow> readDeviceRowList(const DeviceListRead& read, const DeviceFactRead& fact) {
     std::vector<DeviceRow> rows;
     const std::int32_t n = read(0, nullptr);
     for (std::int32_t i = 0; i < n && i < 64; ++i) {
         FoxListItem it{};
         it.structSize = sizeof(it);
         if (read(static_cast<std::uint32_t>(i), &it) <= i) { break; }
-        DeviceRow row;
-        row.index = i;
-        row.name = it.name;
-        row.detail = it.detail;
-        rows.push_back(std::move(row));
+        // An id longer than the entry holds is read whole (deviceRowOf): a cut one opens nothing, or something else.
+        rows.push_back(deviceRowOf(i, it, fact));
     }
     return rows;
 }
 
-void followDeviceRows(std::vector<DeviceRow>& rows, bool cardOpen, const DeviceListRead& read) {
-    if (cardOpen) { rows = readDeviceRowList(read); }
+void followDeviceRows(std::vector<DeviceRow>& rows, bool cardOpen, const DeviceListRead& read, const DeviceFactRead& fact) {
+    if (cardOpen) { rows = readDeviceRowList(read, fact); }
+}
+
+DeviceRow deviceRowOf(int index, const FoxListItem& it, const std::function<bool(const std::string&, std::string&)>& fact) {
+    DeviceRow row;
+    row.index = index;
+    row.name = it.name;
+    row.detail = it.detail;
+    // A cut id is a different radio (or none), so the whole one is read from the fact the engine keeps beside the entry. Without it the entry's own text stands: the engine then refuses it in its own sentence.
+    if (cascade::core::listTextMayBeCut(it.detail)) {
+        std::string whole;
+        if (fact && fact("fact.source.id." + std::to_string(it.id), whole) && !whole.empty()) { row.detail = whole; }
+    }
+    return row;
+}
+
+cascade::core::cmd::QueuedCommand addRadioCommand(int slot, const std::string& id) {
+    return cascade::core::cmd::makeText(FOXAPI_OP_RADIO_ADD, id, slot, 1);
 }
 
 std::string paneNotice(const std::string& refusal, const std::string& restore, int radio, const std::string& note) {

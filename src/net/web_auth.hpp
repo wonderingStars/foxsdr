@@ -93,10 +93,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #pragma once
 
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <deque>
+#include <map>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -247,6 +249,9 @@ public:
     // controls this input entirely.
     bool validate(const std::string& token, std::int64_t nowSeconds);
 
+    // True iff a live session's token has this key (sessionKeyOf), for what is kept per sign-in without keeping the token.
+    bool holdsKey(const std::string& key, std::int64_t nowSeconds);
+
     // Ends one session (logout). Returns true if a session was removed.
     bool revoke(const std::string& token);
 
@@ -273,11 +278,17 @@ private:
 bool sha256(const std::uint8_t* data, std::size_t n, std::vector<std::uint8_t>& out,
             std::string& error);
 
+// The name a signed-in browser's own things are kept under (R2-10): the hex of its token's SHA-256, never the token. "" if the digest cannot be made.
+std::string sessionKeyOf(const std::string& token);
+// The same name made from a digest already held.
+std::string sessionKeyOfDigest(const std::vector<std::uint8_t>& digest);
+
 // --- Login throttling --------------------------------------------------------
 
 inline constexpr std::size_t kMaxLoginAttempts = 5;
 inline constexpr std::int64_t kLoginWindowSeconds = 300;  // 5 minutes
 inline constexpr std::size_t kMaxThrottleClients = 1024;
+inline constexpr std::size_t kMaxNameRefusals = 10;   // listener sign-ins refused for their NAME (the password was right), per address per window
 
 // Per-client failed-login counter.
 //
@@ -303,6 +314,9 @@ inline constexpr std::size_t kMaxThrottleClients = 1024;
 // whose window cannot be driven deterministically cannot be tested.
 class LoginThrottle {
 public:
+    // How many failures one client may have in a window.
+    explicit LoginThrottle(std::size_t maxFailures = kMaxLoginAttempts) : max_(maxFailures) {}
+
     // True if this client may attempt a login now.
     bool allow(const std::string& client, std::int64_t nowSeconds) const;
 
@@ -312,6 +326,13 @@ public:
 
     // Clears a client's failures after a successful login.
     void recordSuccess(const std::string& client);
+
+    // R2-03: THE LIMIT HOLDS FOR ATTEMPTS THAT ARRIVE TOGETHER. allow() looks only at failures already recorded, and a password check takes tens of
+    // milliseconds, so twenty-four guesses sent at once all passed it. begin() admits at most as many attempts of one client at a time as it has failures
+    // left; one more WAITS for one of those to be decided (an honest sign-in that arrives beside others is delayed, not refused), and false means the
+    // client is at the limit. Every true is matched by one end(), after recordFailure/recordSuccess (LoginAttempt below does it).
+    bool begin(const std::string& client, std::int64_t nowSeconds);
+    void end(const std::string& client);
 
     // Seconds until this client may try again; 0 when it may try now.
     std::int64_t retryAfterSeconds(const std::string& client,
@@ -332,6 +353,27 @@ private:
 
     mutable std::mutex mutex_;
     std::deque<Entry> entries_;  // oldest first, so eviction is pop_front
+    const std::size_t max_;
+    std::map<std::string, std::size_t> checking_;   // attempts admitted and not yet ended, per client
+    std::condition_variable decided_;
+};
+
+// One admitted (or refused) sign-in attempt; ends itself when it goes out of scope.
+class LoginAttempt {
+public:
+    LoginAttempt(LoginThrottle& throttle, const std::string& client, std::int64_t nowSeconds)
+        : throttle_(throttle), client_(client), admitted_(throttle.begin(client, nowSeconds)) {}
+    ~LoginAttempt() {
+        if (admitted_) { throttle_.end(client_); }
+    }
+    LoginAttempt(const LoginAttempt&) = delete;
+    LoginAttempt& operator=(const LoginAttempt&) = delete;
+    bool admitted() const { return admitted_; }
+
+private:
+    LoginThrottle& throttle_;
+    const std::string client_;
+    const bool admitted_;
 };
 
 }  // namespace cascade::net

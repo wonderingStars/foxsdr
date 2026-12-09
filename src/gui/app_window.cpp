@@ -2,10 +2,12 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "gui/app_window.hpp"
+#include "core/list_text.hpp"
 #include "core/patch_table_words.hpp"
 #include "core/cat_scope.hpp"
 #include "core/config_halves.hpp"
 #include "core/file_read.hpp"
+#include "core/gain_step.hpp"
 #include "core/patch_draft.hpp"
 #include "core/patch_io.hpp"
 #include "core/patch_levels.hpp"
@@ -8239,9 +8241,15 @@ void AppWindow::drawSourceSection() {
     if (noRadioHardwareShown()) {
         ImGui::Separator();
         ImGui::TextColored(cascade::gui::theme::warning(), tr("No radio hardware found"));
+        // THE RADIOS FOXSDR DRIVES ITSELF COME FIRST (report 48, part C): most people who see this block have such a radio, or none.
+        // A SoapySDR module is the answer for some other makes only, and the block used to hand that install to everybody.
         ImGui::TextWrapped(
-            tr("FoxSDR reaches radios through SoapySDR vendor modules, which are a separate "
-            "install. The signal generator and IQ file playback need no hardware."));
+            tr("FoxSDR drives RTL-SDR, Airspy, Airspy HF+ and HackRF radios itself. Plug one in directly, "
+            "not through a hub, then press Refresh. The signal generator and IQ file playback need no "
+            "hardware."));
+        ImGui::TextWrapped(
+            tr("If your radio is plugged in and still not listed, press RADIO SETUP: it shows what this "
+            "computer sees and what the radio needs."));
 
         // WHAT THE RUNTIME REPORTED is the engine's evidence (SCAN_EVIDENCE), taken once when the scan landed
         // having found nothing - never asked of the SoapySDR library from here, once a frame.
@@ -8250,9 +8258,8 @@ void AppWindow::drawSourceSection() {
         for (const SourceListCache::Evidence& e : c.evidence) { vendors += e.kind == 1 ? 1 : 0; }
 
         if (modules == 0) {
-            // The common case, and the one worth being loudest about.
             ImGui::TextWrapped(
-                tr("No vendor modules are loaded. Install PothosSDR "
+                tr("Some other radios, such as USRP and LimeSDR, need a SoapySDR module. Install PothosSDR "
                 "(downloads.myriadrf.org/builds/PothosSDR) or radioconda "
                 "(github.com/ryanvolz/radioconda), then press Refresh. Neither needs FoxSDR "
                 "to be reinstalled."));
@@ -8559,8 +8566,9 @@ void AppWindow::drawSourceSection() {
             float gainDb = g.db;
             if (ImGui::SliderFloat(cascade::gui::labelAboveIfNeeded(g.name.c_str()), &gainDb, loDb, hiDb,
                                    cascade::gui::gainSliderFormat(g.unit))) {
+                // PUT ON THE STEP THE RADIO DECLARES before it is asked (lane HF1): a slider is continuous, a Hermes-Lite 2 takes whole decibels.
                 uiSubmit(cascade::core::cmd::makeText(FOXAPI_OP_SET_GAIN, g.name, 0, 0,
-                                                      static_cast<double>(gainDb)));
+                                                      cascade::core::snapGainDb(gainDb, loDb, hiDb, g.step)));
             }
             ImGui::PopID();
         }
@@ -8867,6 +8875,7 @@ const AppWindow::SourceListCache& AppWindow::sourceLists() {
         g.lo = static_cast<float>(it.value[0]);
         g.hi = static_cast<float>(it.value[1]);
         g.db = static_cast<float>(it.value[3]);
+        g.step = it.value[2];
         g.unit = cascade::gui::gainUnitFromWire(it.detail);
     }
     c.rfNotchPresent = c.rfNotch = c.dabNotchPresent = c.dabNotch = c.hdrPresent = c.hdr = false;
@@ -12664,7 +12673,7 @@ const AppWindow::PatchListCache& AppWindow::patchLists() {
         if (!read(FOXAPI_LIST_PATCH_RADIOS, i, it)) { break; }
         PatchListCache::Radio r;
         r.device = it.name;
-        r.note = it.detail;
+        r.note = cascade::core::plainerr::plainPatchNote(it.detail);
         r.rateHz = it.value[0];
         r.centreHz = it.value[1];
         r.pending = it.value[2] != 0.0;
@@ -12705,7 +12714,7 @@ const AppWindow::PatchListCache& AppWindow::patchLists() {
         d.label = it.name;
         d.key = it.detail;
         // A key the item cut (159 bytes) is read whole.
-        if (std::strlen(it.detail) >= sizeof(it.detail) - 1u) {
+        if (cascade::core::listTextMayBeCut(it.detail)) {
             readFactText(("fact.patch.device." + std::to_string(it.id)).c_str(), d.key);
         }
         d.rateHz = it.value[0];

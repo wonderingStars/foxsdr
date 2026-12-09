@@ -230,6 +230,9 @@ public:
     // TEST SEAM (AudioStreamCalls above). Set before the first open that is to use it, never changed while a stream is open, and the table
     // outlives this object. While one is set no sound device is opened, the null-output switch included.
     void setStreamCallsForTest(const AudioStreamCalls* calls) { testCalls_ = calls; }
+    // TEST SEAM: the table every AudioOut CONSTRUCTED AFTER this call starts with (nullptr: PortAudio again), for a sink a test cannot reach before its
+    // first open - a radio the engine adds makes its sink inside the command. Only tests call it; the table outlives every sink made while it is set.
+    static void setStreamCallsForNewSinksForTest(const AudioStreamCalls* calls);
 
     // Channel layout of the most recent SUCCESSFUL open (1 until one
     // succeeds). Deliberately retained across close(): it describes how the

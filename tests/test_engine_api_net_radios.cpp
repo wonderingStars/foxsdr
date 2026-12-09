@@ -45,6 +45,7 @@ struct AppWindowTestAccess {
         Engine::testHooks_.soapyScan = &noSoapyRadios;
     }
     static void useFolder(Engine& e, const std::string& path) { e.wireCFolderForTest_ = path; }
+    static bool searchInFlight(Engine& e) { return e.netRadioPending_; }
     static std::size_t nativeRows(Engine& e) { return e.nativeDevices_.size(); }
     static std::string rowArgs(Engine& e, std::size_t i) { return e.nativeDevices_[i].args; }
     static std::string rowLabel(Engine& e, std::size_t i) { return e.nativeDevices_[i].label; }
@@ -103,6 +104,13 @@ struct Rig {
         return false;
     }
     void pass(int n) { for (int i = 0; i < n; ++i) { eng.controlPass(); std::this_thread::sleep_for(std::chrono::milliseconds(2)); } }
+    // WAITS ARE BY THE CLOCK OR BY THE SEARCH ITSELF, never by a count of passes: how long a pass sleeps depends on the timer resolution of the computer, a search lasts
+    // kNetSearchWindowMs, and a request made while one is in flight is merged into it.
+    bool collected() { return until([this] { return !Access::searchInFlight(eng); }); }   // the search in flight has ended and its answer is in the list
+    void passPastASearch() {   // for "nothing happens": longer than a search would have taken
+        const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(hp::kNetSearchWindowMs + 200);
+        while (std::chrono::steady_clock::now() < end) { pass(1); }
+    }
     std::int32_t send(const FoxCommand& c) {
         FoxSubmitResult sr{};
         sr.structSize = sizeof(sr);
@@ -171,7 +179,7 @@ void testFoundAtStartAndOnKey() {
     // ON THE KEY: another datagram, the same single row (no duplicate)
     CHECK(r.scan() == FOXAPI_OK);
     CHECK(r.until([&] { return sim.discoveries() == 2; }));
-    r.pass(50);
+    CHECK(r.collected());
     CHECK(r.netRowCount() == 1);
     // the Source list's opening looks too
     CHECK(r.send(testing::cmd(FOXAPP_OP_SCAN_DEVICES_ON_OPEN, 0.0, 0)) == FOXAPI_OK);
@@ -179,6 +187,10 @@ void testFoundAtStartAndOnKey() {
     // N6: the model of the row, never its address
     CHECK(cascade::gui::modelFromNativeLabel("Hermes Lite 2 (at 192.168.1.20)") == "Hermes Lite 2");
     CHECK(cascade::gui::modelFromNativeLabel("RTL-SDR Blog V4 (serial 00000001)") == "RTL-SDR Blog V4");
+    // (lane HF1) a radio opened by its address has no model: a sentence on screen names it by the source's own name, never "other", never its address or hardware number
+    CHECK_EQ(cascade::gui::shownRadioName("other", "HPSDR: Hermes_Lite (02:00:00:00:00:01, version 73)"), std::string("HPSDR: Hermes Lite"));
+    CHECK_EQ(cascade::gui::shownRadioName("Hermes Lite 2", "HPSDR: Hermes_Lite (02:00:00:00:00:01, version 73)"), std::string("Hermes Lite 2"));
+    CHECK_EQ(cascade::gui::shownRadioName("other", ""), std::string("other"));
     CHECK(cascade::engine::isNetworkRadioRow({"hpsdr1", "x", "y"}) && !cascade::engine::isNetworkRadioRow({"rtlsdr", "x", "y"}));
 }
 
@@ -199,7 +211,7 @@ void testSwitchOff() {
         const std::uint64_t counted = hp::networkDatagramsSent();
         CHECK(r.scan() == FOXAPI_OK);
         CHECK(r.send(testing::cmd(FOXAPP_OP_SCAN_DEVICES_ON_OPEN, 0.0, 0)) == FOXAPI_OK);
-        r.pass(150);
+        r.passPastASearch();
         CHECK(sim.discoveries() == seen);                       // NO DATAGRAM on the key or on the list opening
         CHECK(hp::networkDatagramsSent() == counted);
     }
@@ -209,9 +221,9 @@ void testSwitchOff() {
         const std::uint64_t counted = hp::networkDatagramsSent();
         Rig r(dir, true, targets({&sim}));
         CHECK(r.fact("wirec.net.hpsdr_search") == "0");
-        r.pass(150);
+        r.passPastASearch();
         CHECK(r.scan() == FOXAPI_OK);
-        r.pass(50);
+        r.passPastASearch();
         CHECK(sim.discoveries() == seen && hp::networkDatagramsSent() == counted && r.netRowCount() == 0);
         // the typed-address route still works with the switch off
         const std::string id = "open-hpsdr1:127.0.0.1:" + std::to_string(sim.port());
@@ -234,7 +246,7 @@ void testHostNotAllowed() {
     Rig r(scratch("n3"), false, targets({&sim}));
     CHECK(r.fact("wirec.net.hpsdr_search") == "1");  // the switch is at its default: ON
     CHECK(r.scan() == FOXAPI_OK);
-    r.pass(150);
+    r.passPastASearch();
     CHECK(sim.discoveries() == 0 && hp::networkDatagramsSent() == counted && r.netRowCount() == 0);
 }
 
@@ -252,7 +264,7 @@ void testNoAnswerTwoRadiosGoneUnknownInUse() {
         CHECK(r.scan() == FOXAPI_OK);
         const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
         CHECK(took < 400);   // the search is on a worker thread: the key is not held for the reply bound
-        r.pass(400);          // well past the bound
+        CHECK(r.collected());   // the search has ended, with nothing heard
         CHECK(r.netRowCount() == 0 && r.fact("radio.1.source") == "siggen");
         CHECK(silent.discoveries() >= 1);
     }
@@ -319,11 +331,11 @@ void testOpenFromRowAndNoDuplicate() {
     CHECK(r.until([&] { return sim.starts() >= 1; }, 20000));
     CHECK(sim.moxFrames() == 0);   // RECEIVE ONLY
     // a search again: a Hermes-Lite 2 that is streaming to us answers the stream's address, so the search hears nothing from it (lane HL1; the stand-in now does the
-    // same). Still ONE row, the open radio's. 800 passes outlast the search's window by a wide margin.
+    // same). Still ONE row, the open radio's, read after that search has ended.
     const int asked = sim.discoveries();
     CHECK(r.scan() == FOXAPI_OK);
     CHECK(r.until([&] { return sim.discoveries() > asked; }));
-    r.pass(800);
+    CHECK(r.collected());
     CHECK(r.netRowCount() == 1);
 }
 
@@ -340,7 +352,7 @@ void testTypedAddressIsTheSameRow() {
     CHECK(r.until([&] { return r.fact("radio.2.source") == "hpsdr1"; }, 30000));
     CHECK(r.until([&] { return sim.starts() >= 1; }, 20000));
     CHECK(r.scan() == FOXAPI_OK);
-    r.pass(300);
+    CHECK(r.collected());
     CHECK(r.netRowCount() == 1);   // still ONE row: the open radio's
     std::size_t row = 0;
     for (std::size_t i = 0; i < Access::nativeRows(r.eng); ++i) { if (Access::rowDriver(r.eng, i) == "hpsdr1") { row = i; } }
@@ -364,7 +376,7 @@ void testSetupScreenIdCarriesTheRate() {
     CHECK(r.until([&] { return sim.starts() >= 1; }, 20000));
     CHECK(r.until([&] { return sim.speedBits() == 1; }, 10000));   // 96 kHz reached the radio: the table's 192000 default did not override it
     CHECK(r.scan() == FOXAPI_OK);
-    r.pass(300);
+    CHECK(r.collected());
     CHECK(r.netRowCount() == 1);
 }
 

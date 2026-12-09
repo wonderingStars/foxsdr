@@ -276,6 +276,36 @@ int main() {
         static_assert(kPluginPacedWakesPerPass == 2u, "two a pass");
     }
 
+    // --- A TUNE AND A BROWSER ASK FOR MANY AT ONCE TOO (0.99.119) ---------------------------------
+    {
+        CHECK(!pluginHerdWakeCanWait(PluginUse{}, false));
+        CHECK(!pluginHerdWakeCanWait(PluginUse{}, true));
+        for (const SignalRow& row : kSignals) {
+            const std::string name = row.name;
+            PluginUse alone;
+            row.set(alone);
+            std::printf("  herd can wait: %s alone\n", row.name);
+            // the speakers' holder is woken at once; the same bit as a tune's offer queues
+            CHECK(pluginHerdWakeCanWait(alone, false) == (name == "radarScope" || name == "mapPage" || name == "browserSession"));
+            CHECK(pluginHerdWakeCanWait(alone, true) ==
+                  (name == "radarScope" || name == "mapPage" || name == "browserSession" || name == "playingAudio"));
+            // beside a browser, anything that is not a herd signal makes it immediate
+            PluginUse beside;
+            beside.browserSession = true;
+            row.set(beside);
+            CHECK(pluginHerdWakeCanWait(beside, false) == (name == "radarScope" || name == "mapPage" || name == "browserSession"));
+        }
+        PluginUse tuneAndWindow;
+        tuneAndWindow.playingAudio = true;
+        tuneAndWindow.window = true;
+        CHECK(!pluginHerdWakeCanWait(tuneAndWindow, true));
+        PluginUse tuneBrowserScope;
+        tuneBrowserScope.playingAudio = true;
+        tuneBrowserScope.browserSession = true;
+        tuneBrowserScope.radarScope = true;
+        CHECK(pluginHerdWakeCanWait(tuneBrowserScope, true));
+    }
+
     // One pass over `lives` in load order, as the engine makes it: the plugins that woke in it.
     const auto onePass = [](std::vector<PluginLife>& lives, const std::vector<PluginUse>& uses, std::int64_t nowMs) {
         std::vector<std::size_t> woke;

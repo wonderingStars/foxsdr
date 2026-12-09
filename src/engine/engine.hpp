@@ -543,6 +543,9 @@ private:
     // channel layout for the DSP thread, re-enumerates, and puts the Sinks
     // combo back on the device that is actually playing.
     void applyAudioOpenResult();
+    // AN ADDED RADIO'S OWN OUTPUT (radioAddOp), on the selected radio: asked for on its worker and never waited for, and what its answer means.
+    void openAddedRadioAudio(int deviceIndex, int tag);
+    void applyAddedRadioOpen(const cascade::gui::AudioOpen::Result& r);
     // Takes every live plugin handle off the pipeline and the UI, in the one
     // order that is safe, then unmaps the modules. The ONLY way any code here
     // may call PluginHost::unloadAll() — see the note in its body.
@@ -1070,6 +1073,9 @@ private:
     // installs) — both silently absent when their directory does not exist.
     void loadBandPlan();
     void rescanPlugins();
+    // DURING AN ADD ALL / UPDATE ALL RUN each new module is loaded in the pass its install is taken up, one a pass, and listed by the run's
+    // one rescan (PluginHost::stage), so that rescan is not one call the length of every load together.
+    void loadArrivedPlugin(const std::string& path);
     // THE RESCAN A CATALOGUE FETCH MAKES ONLY WHEN THE FOLDER IS NOT WHAT THE LAST SCAN LEFT (0.99.63): the full rescan - every decoder
     // destroyed, every module unmapped and mapped again - for a fetch that changed no floor and no file would be a freeze for nothing.
     // pluginScanSig_ is the folder as the last scan saw it, trusted (pluginScanSigValid_) only when that scan ran to its end with nothing
@@ -1542,6 +1548,8 @@ private:
     // behind a reopen would otherwise relabel the open already in flight.
     static constexpr int kAudioOpenByUser = 0;
     static constexpr int kAudioOpenByWatchdog = 1;
+    static constexpr int kAudioOpenByAdd = 2;           // an added radio's first output
+    static constexpr int kAudioOpenByAddFallback = 3;   // ...and the system default, when the chosen one refused it
     double& lastAudioLogSec_ = receivers_[0]->lastAudioLogSec_;
     std::size_t& audioRingLowWaterFrames_ = receivers_[0]->audioRingLowWaterFrames_;
     std::uint64_t& audioUnderrunsAtLogStart_ = receivers_[0]->audioUnderrunsAtLogStart_;
@@ -2363,6 +2371,9 @@ private:
     // way, so every open is counted on one side or the other and never by the next source's samples.
     void countRadioSamples(Receiver& r);
     void settleRadioSamples(Receiver& r);
+    // Says on the Source error line that an open, running radio has sent nothing for ten seconds, and takes the sentence off when that stops being true.
+    void noteSilentRadio(Receiver& r);
+    static void unsaySilentRadio(Receiver& r);
     void countPatchRadioSamples(cascade::core::patch::NodeId node);
     void settlePatchRadioSamples(cascade::core::patch::NodeId node);
     // --- THE RADIO REPORTS (wave 8; core/radio_reporter.hpp, docs/multi-radio-records/radio-reports-app.md) ---------------------------------------
@@ -3803,6 +3814,7 @@ private:
     void offerHandoff(const std::string& kind, const std::string& args, double requestRateHz, int row);   // a radio failed to open BUSY (once per failed open, never per retry)
     bool handoffAnswer(bool move);               // FOXAPP_OP_RADIO_HANDOFF: false when no question is open
     void pumpHandoff();                          // the control pass
+    void handoffRadioRemoved(std::size_t slot);  // RADIO_REMOVE: a question about that radio goes with it
     void handoffFacts(const std::function<void(const std::string&, const std::string&)>& fact) const;
     // TUNER POOLING (engine serial lane A, row R19; engine_pool.cpp, core/tuner_pool.hpp): the claim and the release; the fingerprint counter of fact.radio.<n>.claimed.
     FoxCommandResult claimChannel(const FoxCommand& c);
@@ -3820,7 +3832,7 @@ private:
     std::string recordNameFilePath() const;
     void loadRecordName();
     std::int32_t applyRecordNameOp(const FoxCommand& c, const std::string& text, std::string& why);
-    void applyRecordName(cascade::core::Recorder::OpenRequest& req);
+    void applyRecordName(cascade::core::Recorder::OpenRequest& req, cascade::core::Recorder::Opener& open);
     std::string recordNameTemplate_;
     bool recordNameLoaded_ = false;
     std::uint64_t recordNameVersion_ = 1;

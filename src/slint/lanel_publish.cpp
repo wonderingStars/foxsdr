@@ -24,7 +24,9 @@
 #include "core/utf8_text.hpp"
 #include "lanek_logic.hpp"
 #include "lanel_logic.hpp"
+#include "net_radio_setup_logic.hpp"
 #include "plugin_kit.hpp"
+#include "source/hpsdr_netsearch.hpp"
 
 namespace foxsdr::slintlanel {
 
@@ -173,7 +175,15 @@ struct LaneLPublisher::Impl {
         const std::string why = ended ? f("openError") : std::string();
         const std::string fault = f("fault");
         if (!why.empty()) {
-            setNote(follow.sec, follow.what + ": " + cascade::core::plainerr::plainSourceLine(why), kErr);
+            std::string line = follow.what + ": " + cascade::core::plainerr::plainSourceLine(why);
+            // (lane HF1) nothing answered at a TYPED address: say that a radio was found elsewhere, and that a public address is one. On the screen only - the
+            // engine's own sentence, which the log and a report carry, is not changed.
+            if (std::string host; cascade::core::plainerr::hpsdrNoAnswerAtHost(why, host)) {
+                const std::string more = foxsdr::slintnetradio::noAnswerAddition(host, foxsdr::slintnetradio::parseRadios(fact("net.radios")),
+                                                                                cascade::source::hpsdr::isOutsideOwnNetworks(host, cascade::source::hpsdr::localIpv4Networks()));
+                if (!more.empty()) { line += ". " + more; }
+            }
+            setNote(follow.sec, line, kErr);
         } else if (!fault.empty()) {
             setNote(follow.sec, follow.what + ": " + cascade::core::plainerr::plainStoppedText(fault), kErr);
         } else if (ended && state == "running" && f("data") != "1") {
@@ -852,7 +862,28 @@ struct LaneLPublisher::Impl {
         std::vector<std::string> names;
         for (const int i : shown) { names.push_back(tr(sourceKindNames()[static_cast<std::size_t>(i)].c_str())); }
         const auto realKind = [shown](int picked) { return shown.empty() ? 0 : shown[static_cast<std::size_t>(std::clamp(picked, 0, static_cast<int>(shown.size()) - 1))]; };
-        choiceD(v, "n.kind", tr("Source"), names, 0);
+        // (lane UB1) The type picked before the program was closed comes back; a type whose row is not in the list now (Fobos, until its library has been checked) waits for it.
+        if (draft.find("n.kind") == draft.end() && env.sourceKind) {
+            const std::string saved = env.sourceKind();
+            for (std::size_t at = 0; at < shown.size(); ++at) {
+                if (allKinds[static_cast<std::size_t>(shown[at])] == saved) { draft["n.kind"] = std::to_string(at); break; }
+            }
+        }
+        choice(v, "n.kind", tr("Source"), names, pv("n.kind", 0), [this, realKind](int i) {
+            draft["n.kind"] = std::to_string(i);
+            if (env.keepSourceKind) { env.keepSourceKind(sourceKinds()[static_cast<std::size_t>(realKind(i))]); }
+        });
+        // (lane HF1) WHAT THE LOCAL-NETWORK SEARCH FOUND IS SHOWN WHERE AN ADDRESS IS TYPED: a line and a key for each radio, so nobody has to type its address. Nothing
+        // found: nothing here. The addresses are for the screen; nothing here writes them anywhere.
+        if (const int kind = realKind(pv("n.kind", 0)); kind == 1 || kind == 2) {
+            const std::vector<foxsdr::slintnetradio::RadioInfo> found = foxsdr::slintnetradio::parseRadios(fact("net.radios"));
+            for (std::size_t i = 0; i < found.size(); ++i) {
+                v.push_back(rNote(foxsdr::slintnetradio::foundLine(found[i])));
+                key(v, "n.found." + std::to_string(i), foxsdr::slintnetradio::foundKeyLabel(found[i]), [this, rowId = foxsdr::slintnetradio::rowIdFor(found[i])] {
+                    if (env.openNetworkRadio) { env.openNetworkRadio(rowId); }
+                });
+            }
+        }
         field(v, "n.args", tr("Address and arguments"), "", tr("For a network radio the address comes first, for example 192.168.1.20 or host:port; the maker's own words are in the manual"));
         const Built b = openRadioId(realKind(pv("n.kind", 0)), dv("n.args"));
         key(v, "n.add", tr("Add this as another radio"), [this, realKind] {

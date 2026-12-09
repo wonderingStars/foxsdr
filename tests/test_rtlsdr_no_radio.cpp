@@ -10,7 +10,9 @@
 //   N4  THE ENGINE'S TEST: the sentence wrapped as the engine wraps it ("<radio> did not open: ... The receiver is running on the signal generator.") is still read as
 //       "wrong driver" for (a) and for no other sentence, nor for any other error text;
 //   N5  NOTHING ELSE MOVES: a bound dongle list that is not empty never asks the unbound list or the bus (no extra scan on the way to a good open), and the
-//       "no RTL-SDR with serial ... is present" and "no RTL-SDR at that index" sentences are word for word what they were;
+//       "no RTL-SDR with serial ... is present" sentence is word for word what it was;
+//   N7  A PLACE IN THE LIST WITH NO RADIO IN IT (a stick with no serial number is remembered by its place; other RTL-SDRs are listed, that one is not): said in plain
+//       words, "That RTL-SDR is not plugged in", in the language in force, filed "absent" as before (field report 2026-12-08: the sentence was "there is no RTL-SDR at that index");
 //   N6  THE OTHER RADIO FAMILIES' "not bound" sentences are untouched (the HackRF's, the Airspy's keep their class and words).
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
@@ -56,6 +58,8 @@ src::RtlBusView viewOf(Bus& b) {
     return v;
 }
 
+const char* const kThatOne = "That RTL-SDR is not plugged in. Plug it in, then pick it again.";
+
 std::string openError(Bus& b, const std::string& args) {
     src::RtlSdrSource s;
     const bool ok = s.openOver(args, viewOf(b));
@@ -85,7 +89,7 @@ void testTheOpenOverAFakeBus() {
     const std::string wrong = rtlopen::sentence(rtlopen::Case::WrongDriver);
     const std::string none = rtlopen::sentence(rtlopen::Case::NotPlugged);
     const std::string tell = rtlopen::sentence(rtlopen::Case::CannotTell);
-    for (const char* args : {"", "index=0", "serial=00000001"}) {   // a plain pick, an index, a saved radio's serial: the bound list is empty, so the answer is the same
+    for (const char* args : {"", "index=0", "index=1", "serial=00000001"}) {   // a plain pick, a place in the list (the first and a second radio), a saved radio's serial: the bound list is empty, so the answer is the same
         {   // (a) the dongle is on the bus with no WinUSB interface
             Bus b;
             b.unbound = {dongle("00000001")};
@@ -184,7 +188,7 @@ void testNothingElseMoves() {
         CHECK(health::classifyRadioOpen("rtlsdr", s.lastError()) == health::RadioReason::Absent);
         src::RtlSdrSource t;
         t.openOver("index=3", viewOf(b));
-        CHECK(std::string(t.lastError()) == "there is no RTL-SDR at that index");
+        CHECK(std::string(t.lastError()) == kThatOne);
         CHECK(b.unboundCalls == 0 && b.presentCalls == 0);
     }
     // an empty bound list asks each of the other two exactly once
@@ -196,6 +200,36 @@ void testNothingElseMoves() {
     // the shipped bus view has all three questions armed (the open uses it)
     const src::RtlBusView shipped = src::shippedRtlBusView();
     CHECK(static_cast<bool>(shipped.bound) && static_cast<bool>(shipped.unbound) && static_cast<bool>(shipped.present));
+}
+
+void testAPlaceInTheListWithNoRadio() {
+    // one RTL-SDR is listed and the radio asked for is the second: the saved second radio of a start-up restore
+    for (const char* args : {"index=1", "index=7"}) {
+        Bus b;
+        b.bound = {dongle("")};
+        const std::string e = openError(b, args);
+        std::printf("  args \"%s\" with one radio listed: %s\n", args, e.c_str());
+        CHECK(e == kThatOne);
+        CHECK(b.boundCalls == 1 && b.unboundCalls == 0 && b.presentCalls == 0);   // no further bus questions
+        CHECK(health::classifyRadioOpen("rtlsdr", e) == health::RadioReason::Absent);
+        CHECK(std::string(health::radioReportClassWord("rtlsdr", e)) == "absent");
+        const std::string wrapped = cascade::gui::radioNotOpenedSentence("RTL-SDR", e);
+        CHECK(health::classifyRadioOpen("rtlsdr", wrapped) == health::RadioReason::Absent);
+        CHECK(wrapped.find("..") == std::string::npos);
+        CHECK(!rtlopen::saysWrongDriver(wrapped));
+    }
+    // in another language the person reads it in that language, and it is filed the same
+    CHECK(cascade::i18n::setLanguage("de") == "de");
+    {
+        Bus b;
+        b.bound = {dongle("")};
+        const std::string e = openError(b, "index=1");
+        std::printf("  de: %s\n", e.c_str());
+        CHECK(e != kThatOne);
+        CHECK(e == cascade::i18n::tr(kThatOne));
+        CHECK(health::classifyRadioOpen("rtlsdr", e) == health::RadioReason::Absent);
+    }
+    cascade::i18n::setLanguage("en");
 }
 
 void testOtherFamiliesKeepTheirWords() {
@@ -214,6 +248,7 @@ int main() {
     testTheSentences();
     testTheEnginesTest();
     testNothingElseMoves();
+    testAPlaceInTheListWithNoRadio();
     testOtherFamiliesKeepTheirWords();
     return testSummary("test_rtlsdr_no_radio");
 }

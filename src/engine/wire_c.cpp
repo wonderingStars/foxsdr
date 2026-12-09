@@ -118,8 +118,9 @@ constexpr Spec kSpecs[] = {
     {"srv.rtltcp.allow", Kind::Text, 0, 400, "", ""},           // the same for rtl_tcp (its protocol has no password)
     {"srv.rtltcp.port", Kind::Int, 1024, 65535, "1234", ""},
     {"srv.api.enabled", Kind::Bool, 0, 0, "0", ""},             // the WebSocket and SSE interface: other programs read the receiver's status, bookmarks and decoded lines and retune it
-    {"srv.api.all", Kind::Bool, 0, 0, "0", ""},                 // listen on every address (programs must then sign in with the web page's account; refused while the web page has no password)
+    {"srv.api.all", Kind::Bool, 0, 0, "0", ""},                 // listen on every address (programs must then send this interface's own token; refused while there is none)
     {"srv.api.port", Kind::Int, 1024, 65535, "8074", ""},
+    {"srv.api.token", Kind::Text, 0, 128, "", ""},              // SECRET (protected store): the interface's own token; with "all" every program sends it, and the web page's account is not used
     {"srv.mcp.enabled", Kind::Bool, 0, 0, "0", ""},             // the MCP server (five tools: status, bookmarks, recent decodes, tune, set mode); this computer only
     {"srv.mcp.port", Kind::Int, 1024, 65535, "8075", ""},
     {"srv.mcp.token", Kind::Text, 0, 128, "", ""},              // SECRET (protected store): when set, a client must send it as a bearer token
@@ -209,6 +210,11 @@ std::string extraRule(const std::string& key, const std::string& value) {
         if (!cascade::net::PeerAllow::parse(value, list, why)) { return why; }
     }
     if (key == "srv.mcp.token" && value.find_first_of("\r\n\t ") != std::string::npos) { return "the token has a space or a line break"; }
+    // the program interface's token travels in a header and is all that stands between the network and the radio: long, and plain characters only (empty = forgotten)
+    if (key == "srv.api.token" && !value.empty() &&
+        (value.size() < 32 || value.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != std::string::npos)) {
+        return "the token is 32 to 128 letters, digits, '-' or '_'";
+    }
     if (key == "rot.host" && !value.empty()) { return cascade::engine::s4::checkMqttHost(value); }
     if (key == "rot.serial" && !value.empty()) {
         bool com = value.size() >= 4 && value.size() <= 6 && (value.compare(0, 3, "COM") == 0);

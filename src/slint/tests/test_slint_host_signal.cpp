@@ -715,7 +715,11 @@ int main() {
         n.t.add(FOXAPI_LIST_DEVICES, 6, "rtl_tcp server", "rtltcp:rtltcp=127.0.0.1");
         n.s.sourceFlags = FOXAPI_SRC_SCANNED;
         const SourceModel mn = readSource(n.t, n.s, n.o);
-        CHECK(has(mn.advisory, "No radio hardware found") && has(mn.advisory, "FoxSDR reaches radios through SoapySDR vendor modules") && has(mn.advisory, "No vendor modules are loaded. Install PothosSDR"));
+        // SB1 (report 48, part C): the card used to say that FoxSDR reaches radios through SoapySDR vendor modules and told everybody to install
+        // PothosSDR - false for the radios FoxSDR drives itself, which are the common ones, and shown to people who had simply plugged nothing in.
+        CHECK(has(mn.advisory, "No radio hardware found") && has(mn.advisory, "FoxSDR drives RTL-SDR, Airspy, Airspy HF+ and HackRF radios itself.") && has(mn.advisory, "press RADIO SETUP"));
+        CHECK(has(mn.advisory, "Some other radios, such as USRP and LimeSDR, need a SoapySDR module. Install PothosSDR"));
+        CHECK(!has(mn.advisory, "FoxSDR reaches radios through SoapySDR vendor modules"));
         CHECK(has(mn.advisory, "RTL-SDR dongle? Windows also needs a WinUSB driver bound to it."));
         // E39: the card folds to ONE line (a tester: it takes a lot of room): the count and the first words of the most serious paragraph, its tone kept; the signature names it
         CHECK(mn.advisory_count == 1 && mn.advisory_tone == Tone::Warn && mn.advisory_line == "1 advisory: No radio hardware found...");
@@ -725,7 +729,7 @@ int main() {
         n.t.add(FOXAPI_LIST_SCAN_EVIDENCE, 0, "", "C:\\Program Files\\PothosSDR\\lib\\SoapySDR\\modules0.8", 0, 2);
         n.t.add(FOXAPI_LIST_SCAN_EVIDENCE, 0, "", "rtlsdrSupport.dll", 0, 3);
         const SourceModel mn2 = readSource(n.t, n.s, n.o);
-        CHECK(has(mn2.advisory, "1 vendor module is loaded, but none reported a device.") && !has(mn2.advisory, "No vendor modules are loaded"));
+        CHECK(has(mn2.advisory, "1 vendor module is loaded, but none reported a device.") && !has(mn2.advisory, "Some other radios, such as USRP and LimeSDR"));
         n.o.setup_shown = true;
         const RadioSetupModel ns = readRadioSetup(n.t, n.s, n.o);
         std::string joined;
@@ -1319,6 +1323,28 @@ int main() {
         c = opGainChanged(m, 0, 0.5f);
         CHECK(c.valid && c.q.c.op == FOXAPI_OP_SET_GAIN && textOf(c.q.c, c.q.longText) == "TUNER" && std::fabs(c.q.c.num[0] - 24.8) < 1e-4);
         CHECK(!opGainChanged(m, 4, 0.5f).valid && !opGainChanged(m, -1, 0.5f).valid);
+        // WHAT THE SLIDER SENDS IS ON THE STEP THE RADIO DECLARES: 0.54 of -12..+48 is 20.4 dB, and a radio of whole decibels is sent 20
+        {
+            Rig whole = rtlOpen();
+            whole.t.lists[FOXAPI_LIST_GAINS].clear();
+            whole.t.add(FOXAPI_LIST_GAINS, 0, "LNA gain", "dB", 0, -12.0, 48.0, 1.0, 20.0);
+            whole.t.add(FOXAPI_LIST_GAINS, 0, "Attenuator", "dB", 0, -30.0, 0.0, 10.0, 0.0);
+            whole.t.add(FOXAPI_LIST_GAINS, 0, "VGA", "dB", 0, 0.0, 20.0, 0.5, 10.0);
+            whole.t.add(FOXAPI_LIST_GAINS, 0, "FREE", "dB", 0, 0.0, 10.0, 0.0, 5.0);
+            const SourceModel w = readSource(whole.t, whole.s, whole.o);
+            CHECK(w.stages.size() == 4);
+            CHECK_NEAR(opGainChanged(w, 0, 0.54f).q.c.num[0], 20.0, 1e-9);
+            CHECK_NEAR(opGainChanged(w, 0, 0.56f).q.c.num[0], 22.0, 1e-9);
+            CHECK_NEAR(opGainChanged(w, 0, 0.0f).q.c.num[0], -12.0, 1e-9);
+            CHECK_NEAR(opGainChanged(w, 0, 1.0f).q.c.num[0], 48.0, 1e-9);
+            CHECK_NEAR(opGainChanged(w, 1, 0.7f).q.c.num[0], -10.0, 1e-9);   // a coarse step: -9 dB is -10
+            CHECK_NEAR(opGainChanged(w, 2, 0.51f).q.c.num[0], 10.0, 1e-9);   // a half-decibel step: 10.2 dB is 10
+            CHECK_NEAR(opGainChanged(w, 3, 0.123f).q.c.num[0], 1.23, 1e-5);  // no step declared: the value as it is
+            // One wheel notch moves at least one declared step, or a coarse stage would snap straight back to where it was
+            CHECK_NEAR(w.stages[1].wheel_step, 10.0f / 30.0f, 1e-5);
+            CHECK_NEAR(w.stages[0].wheel_step, 0.05f, 1e-6);
+            CHECK_NEAR(w.stages[3].wheel_step, 0.05f, 1e-6);
+        }
         c = opBiasTee(false, "");
         CHECK(c.valid && c.q.c.op == FOXAPI_OP_SET_BIAS_TEE && c.q.c.ival[0] == 0 && textOf(c.q.c, "").empty());
         c = opBiasTee(true, "rtlsdr|serial=00000001");

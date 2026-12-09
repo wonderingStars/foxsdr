@@ -149,6 +149,78 @@ void testTheLineTheReaderLogs() {
     CHECK(has(scrubbed, "open for "));
 }
 
+// F: THE TWO ENDS OF THE STOP'S JOIN (field report 2026-12-08: the control thread sat 8 s in std::thread::join inside stop() after the reader had left its loop, and
+// the log said nothing between the stop and the switch of source). stop() says when the reader left its loop, and how long the thread then took to end if that was
+// long. The slow end is made here by a thread_local on the reader's own thread whose destructor sleeps: it runs after the loop, as the thread ends.
+struct SlowThreadEnd {
+    int ms = 1500;
+    ~SlowThreadEnd() { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+};
+
+std::vector<std::string> ringLinesWith(const char* needle) {
+    std::vector<std::string> out;
+    for (const std::string& l : cascade::core::DiagLog::instance().ringSnapshot()) {
+        if (l.find(needle) != std::string::npos) { out.push_back(l); }
+    }
+    return out;
+}
+
+void testTheTwoEndsOfTheJoin(bool slow) {
+    const std::size_t leftBefore = ringLinesWith("RTL-SDR reader left its loop").size();
+    const std::size_t tookBefore = ringLinesWith("RTL-SDR reader thread took").size();
+    long long stopMs = 0;
+    {
+        cascade::source::RtlSdrSource src;
+        auto fk = std::make_unique<cascade::usb::FakeUsbDevice>();
+        fk->answerIn(0, 0x0034, 0x0600, kTunerAnswer);
+        fk->answerIn(0, 0x00a0, 0x0600, {0x00});
+        cascade::usb::FakeUsbDevice* live = fk.get();
+        CHECK(src.openWithTransport(std::move(fk), "fake R820T dongle"));
+        live->bulkEndless = true;
+        live->failBulkReadsAt = {1};   // one failed read: the reader restarts the stream itself, so onBeginBulk runs on the reader's thread
+        const std::thread::id here = std::this_thread::get_id();
+        std::atomic<bool> onReader{false};
+        live->onBeginBulk = [here, slow, &onReader](cascade::usb::FakeUsbDevice&) {
+            if (std::this_thread::get_id() == here) { return; }
+            if (slow) {
+                thread_local SlowThreadEnd hold;
+                (void)hold;
+            }
+            onReader = true;
+        };
+        CHECK(src.start());
+        for (int i = 0; i < 200 && !onReader.load(); ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+        CHECK(onReader.load());
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));   // some samples after the restart
+        const auto t0 = std::chrono::steady_clock::now();
+        src.stop();
+        stopMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        CHECK(!src.faulted());
+    }
+    const std::vector<std::string> left = ringLinesWith("RTL-SDR reader left its loop");
+    const std::vector<std::string> took = ringLinesWith("RTL-SDR reader thread took");
+    CHECK(left.size() == leftBefore + 1);
+    if (left.size() > leftBefore) {
+        std::printf("  logged: %s\n", left.back().c_str());
+        CHECK(has(left.back(), "ms after the stop"));
+        CHECK(has(left.back(), "last samples "));
+        CHECK(has(left.back(), "waiting for its thread to end"));
+        CHECK(left.back().size() < static_cast<std::size_t>(cascade::core::DiagLog::kLineBytes - 1));
+        CHECK(cascade::core::scrubUploadLine(left.back()) == left.back());   // nothing in it is masked in a report
+    }
+    if (slow) {
+        std::printf("  stop() took %lld ms\n", stopMs);
+        CHECK(stopMs >= 1400);   // stop() waits for the thread's end: here past its own 1000 ms bound, which covers the loop only
+        CHECK(took.size() == tookBefore + 1);
+        if (took.size() > tookBefore) {
+            std::printf("  logged: %s\n", took.back().c_str());
+            CHECK(cascade::core::scrubUploadLine(took.back()) == took.back());
+        }
+    } else {
+        CHECK(took.size() == tookBefore);   // an ordinary stop says no second line
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -159,5 +231,7 @@ int main() {
     testTheControlTrace();
     testThePowerWord();
     testTheLineTheReaderLogs();
+    testTheTwoEndsOfTheJoin(false);
+    testTheTwoEndsOfTheJoin(true);
     return testSummary("test_rtlsdr_stream_stop_line");
 }

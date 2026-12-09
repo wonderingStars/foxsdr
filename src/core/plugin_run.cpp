@@ -150,6 +150,14 @@ bool pluginWakeCanWait(const PluginUse& u) {
     return !pluginWanted(rest);
 }
 
+bool pluginHerdWakeCanWait(const PluginUse& u, bool tuneOffer) {
+    PluginUse rest = u;
+    if (tuneOffer) { rest.playingAudio = false; }
+    rest.browserSession = false;
+    if (!pluginWanted(rest)) { return pluginWanted(u); }  // only the tune or the browser asks for it
+    return pluginWakeCanWait(rest);                       // ...or the scope and the map as well
+}
+
 PluginLifeStep stepPluginLifePaced(PluginRun mode, bool wanted, bool wakeCanWait, std::int64_t nowMs,
                                    std::int64_t dormantAfterMs, PluginLife& life, std::size_t& wakesLeft) {
     if (mode == PluginRun::Auto && wanted && wakeCanWait && !life.running) {

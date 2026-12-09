@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <string>
 #include <vector>
@@ -58,6 +59,14 @@ void testTheAddCardFollowsTheList() {
     list.pop_back();   // pulled out
     followDeviceRows(rows, true, read);
     CHECK(rows.size() == 3);
+    // an id longer than the entry holds is read whole on this path too: a card that followed the list must not hand the engine a cut one
+    const std::string longId = "soapy:" + std::string(300, 'a');
+    const DeviceListRead cut = [&](std::uint32_t, FoxListItem* out) {
+        if (out != nullptr) { std::snprintf(out->name, sizeof(out->name), "%s", "A radio"); std::snprintf(out->detail, sizeof(out->detail), "%s", longId.c_str()); }
+        return std::int32_t{1};
+    };
+    followDeviceRows(rows, true, cut, [&](const std::string&, std::string& out) { out = longId; return true; });
+    CHECK(rows.size() == 1 && rows[0].detail == longId);
 }
 
 int main() {
@@ -256,6 +265,44 @@ int main() {
         CHECK(n2.note == "the gain was refused");
         const RadioFacts n3 = readRadioFacts(engineWith({{"fact.radio.3.state", "running"}, {"fact.radio.3.sourceError", "the gain was refused"}, {"fact.radio.3.tuneNote", "cannot tune there"}}), 3);
         CHECK(n3.note == "cannot tune there");
+    }
+
+    // ---- LONG IDS AND PATHS (lane UB1): the list item holds 159 bytes and the command 255; neither may turn a path or an id into a different one ----
+    {
+        const std::string longId = "soapy:driver=remote,label=" + std::string(180, 'L') + ",serial=end";
+        FoxListItem it{};
+        it.structSize = sizeof(it);
+        it.id = 4;
+        std::snprintf(it.name, sizeof(it.name), "%s", "A network radio");
+        std::memcpy(it.detail, longId.data(), sizeof(it.detail) - 1u);   // as the engine's item holds it: cut
+        const auto fact = [&](const std::string& key, std::string& out) {
+            out = key == "fact.source.id.4" ? longId : std::string();
+            return !out.empty();
+        };
+        const DeviceRow row = deviceRowOf(3, it, fact);
+        CHECK(row.index == 3 && row.name == "A network radio" && row.detail == longId);
+        const auto offered = addChoices({row}, {});
+        CHECK(offered.size() == 1 && offered[0].id == longId);
+        CHECK(offered.size() == 1 && addChoices({row}, {deviceKeyOf(row)}).empty());   // an open radio holding it is not offered again
+        // cut between two characters the item is SHORTER than 159 bytes, and is still cut
+        const std::string accented = "soapy:" + std::string(151, 'a') + "\xe2\x82\xac" + "tail";   // the 3-byte sign straddles byte 159
+        FoxListItem cutShort = it;
+        std::memset(cutShort.detail, 0, sizeof(cutShort.detail));
+        std::memcpy(cutShort.detail, accented.data(), 157);
+        const DeviceRow a = deviceRowOf(3, cutShort, [&](const std::string&, std::string& out) { out = accented; return true; });
+        CHECK(a.detail == accented);
+        // a short one stays what the item says, and an engine without the fact too
+        std::snprintf(it.detail, sizeof(it.detail), "%s", "rtlsdr:0");
+        CHECK(deviceRowOf(3, it, fact).detail == "rtlsdr:0");
+        std::memcpy(it.detail, longId.data(), sizeof(it.detail) - 1u);
+        CHECK(deviceRowOf(3, it, [](const std::string&, std::string& out) { out.clear(); return false; }).detail == longId.substr(0, 159));
+
+        const std::string path = "file:C:/recordings/" + std::string(300, 'p') + "/take.wav";
+        const auto q = addRadioCommand(3, path);
+        CHECK(q.c.op == FOXAPI_OP_RADIO_ADD && q.c.ival[0] == 3 && q.c.ival[1] == 1);
+        CHECK(cascade::core::cmd::textOf(q.c, q.longText) == path);
+        const auto s = addRadioCommand(2, "generator");
+        CHECK(s.longText.empty() && std::string(s.c.text) == "generator");
     }
 
     return testSummary("test_slint_radio_mix_host");

@@ -69,6 +69,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <mutex>
 
 namespace cascade::sink {
 
@@ -125,6 +126,17 @@ public:
 private:
     bool held_ = false;
 };
+
+// ONE WORKER'S OPEN AT A TIME, for the opens that nothing waits for (the added radios' outputs): a start-up adds up to seven at once, and PortAudio is
+// not made for that many opens beside each other. Taken only on a worker thread, never by a thread a screen or a watchdog waits on. Never destroyed: an
+// abandoned worker can still be waiting for it while the process exits.
+// A TURN IS WAITED FOR ONLY SO LONG (std::unique_lock with kWorkerOpenTurnWait): an open that never returns must not take the sound of every radio
+// added after it. One that has held the turn that long goes on holding it, and the next opens beside it, as radio 1's own opens already do.
+constexpr std::chrono::milliseconds kWorkerOpenTurnWait{5000};
+inline std::timed_mutex& paWorkerOpenTurn() {
+    static std::timed_mutex* const turn = new std::timed_mutex;
+    return *turn;
+}
 
 // Waits for the stream-list lock that ran out, process-wide. Monotonic.
 std::uint64_t paStreamListWaitsAbandoned();

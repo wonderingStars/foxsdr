@@ -324,6 +324,7 @@ void SignalPublisher::pollSetup() {
     setupRtlWrongDriver_ = false;
     for (const rs::Finding& x : f.items) { if (x.kind == rs::Kind::WrongDriver && x.family == rs::kFamilyRtl) { setupRtlWrongDriver_ = true; } }
     if (s.fake.empty()) { rs::noteFindings(f); }   // the setup.* count and the radio_found event for a radio present with no usable driver (once a session each; a synthetic machine says nothing)
+    if (s.autoRun) { autoNoRadio_ = f.showPage; }   // asked once, of the start-up check's answer (setup_auto.hpp)
     s.autoRun = false;
     if (fixReady || s.fix.on) {
         // The interface the one-click install may bind: assess() gives a target only to an RTL-SDR interface 0 that driver_policy.hpp allows (InstallWinUsb), on the wrong driver.
@@ -333,7 +334,7 @@ void SignalPublisher::pollSetup() {
         }
         if (rtlFixRetarget(opts_.rtl_fix_target, targets)) { forceRead_ = true; }   // re-read only when the target changed (the setup page open must not force a full read every poll)
     }
-    if (!opts_.setup_shown) { return; }   // the automatic check only counts and reports; the page stays closed until the person opens it
+    if (!opts_.setup_shown) { return; }   // the automatic check only counts and reports; main.cpp decides whether the page opens by itself (setup_auto.hpp)
     opts_.setup_show_page = f.showPage;
     s.shown = f;
     opts_.setup_verdict = s.recheck.sentences(f, s.probe.finished());
@@ -551,6 +552,29 @@ void SignalPublisher::importBrowse() {
 
 bool SignalPublisher::autoSetupStarted() const { return setup_->autoStarted; }
 
+bool SignalPublisher::setupDontShow() const { return opts_.setup_dont_show; }
+void SignalPublisher::setSetupDontShow(bool on) {
+    opts_.setup_dont_show = on;
+    forceRead_ = true;
+}
+unsigned long long SignalPublisher::programLaunches() { return std::strtoull(fact("fact.diag.launches").c_str(), nullptr, 10); }
+
+bool SignalPublisher::setupFoundNoRadio() {
+    if (!autoNoRadio_) { return false; }
+    if (!setup_->fake.empty()) { return true; }   // a synthetic machine: this computer's own lists are not part of it
+    if (!scanAsked_ || (state_.sourceFlags & FOXAPI_SRC_SCAN_PENDING) != 0u) { return false; }
+    if ((state_.flags & FOXAPI_RX_DEVICE_OPEN) != 0u) { return false; }
+    // a radio the device search has listed since the check (the two address rows are always there and are not radios)
+    const std::int32_t n = std::max<std::int32_t>(0, table_.readList(FOXAPI_LIST_DEVICES, 0, nullptr));
+    for (std::int32_t i = cascade::core::kNativeRowBase; i < n; ++i) {
+        FoxListItem it{};
+        it.structSize = sizeof(it);
+        if (table_.readList(FOXAPI_LIST_DEVICES, static_cast<std::uint32_t>(i), &it) <= i) { break; }
+        if (std::strncmp(it.detail, "pluto:", 6) != 0 && std::strncmp(it.detail, "rtltcp:", 7) != 0) { return false; }
+    }
+    return true;
+}
+
 SignalPublisher::TourFacts SignalPublisher::tourFacts() {
     TourFacts t;
     t.scanSent = scanAsked_;
@@ -723,6 +747,7 @@ void SignalPublisher::updateClocks() {
         x.norm = g.norm;
         x.enabled = g.enabled;
         x.unit = ss(g.unit);
+        x.wheel_step = g.wheel_step;
         stages.push_back(std::move(x));
     }
     o.stages = lists_->stages.set(stages);

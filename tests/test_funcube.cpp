@@ -313,7 +313,10 @@ void testControlProPlus() {
     CHECK(c.setGainDb("Mixer", 20.0, e) && c.readGainDb("Mixer", g, e) && g == 20.0 && d->mixer == 1);
     for (double bad : {10.0, 4.0, 21.0}) { CHECK(!c.setGainDb("Mixer", bad, e)); }
     for (int v : {0, 1, 30, 58, 59}) { CHECK(c.setGainDb("IF", v, e) && c.readGainDb("IF", g, e) && g == v && d->ifGain == v); }
-    for (double bad : {-1.0, 60.0, 1.5, std::nan("")}) { CHECK(!c.setGainDb("IF", bad, e)); }
+    for (double bad : {-1.0, 60.0, 59.4, -0.4, std::nan("")}) { CHECK(!c.setGainDb("IF", bad, e)); }
+    // a fraction inside the range is the nearest whole decibel
+    CHECK(c.setGainDb("IF", 20.4, e) && c.readGainDb("IF", g, e) && g == 20.0 && d->ifGain == 20);
+    CHECK(c.setGainDb("IF", 20.6, e) && c.readGainDb("IF", g, e) && g == 21.0 && d->ifGain == 21);
     CHECK(!c.setGainDb("RF", 0.0, e) && e.find("three gains") != std::string::npos);
     bool on = true;
     CHECK(c.biasTee(on, e) && on);  // the stand-in starts with it on

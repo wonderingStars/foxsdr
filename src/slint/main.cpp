@@ -66,6 +66,7 @@
 #include "core/app_commands.hpp"
 #include "core/config_halves.hpp"
 #include "core/plugin_menus.hpp"
+#include "core/gain_step.hpp"
 #include "core/diag_log.hpp"
 #include "core/first_sound_host.hpp"
 #include "core/i18n.hpp"
@@ -128,6 +129,7 @@
 #include "engine/s4b_notify_win.hpp"   // screen lane S4b: the real desktop notification (a real run only)
 #include "s4b_macro_rec.hpp"
 #include "s4b_publish.hpp"     // screen lane S4b: the locked-out frequencies and the servers other programs connect to
+#include "setup_auto.hpp"       // RADIO SETUP opens by itself for a person with no usable radio, on the first three launches
 #include "s4_publish.hpp"      // screen lane S4: the scanner's saved hits, the outputs and the alerts
 #include "s5_publish.hpp"      // screen lane S5: radios and sources a user could not reach or set
 #include "lanes3_publish.hpp"   // screen lane S3: recording and playback controls
@@ -690,6 +692,7 @@ int main(int argc, char** argv) {
     // them, and every gesture that changes one calls it.
     std::string zoomPick;                            // the Band zoom pick as it is kept: what it names, not its place in the list
     foxsdr::slintscreen::ZoomRestore zoomRestore;    // puts it back once there is a spectrum and the list offers it
+    std::string netKindPick;                         // (lane UB1) the type picked under "Network radios" on the SYSTEM page
     {
         const cascade::core::AppConfig& half = duties.interfaceHalf();
         foxsdr::slintscreen::ScreenChoices start;
@@ -697,12 +700,13 @@ int main(int argc, char** argv) {
         start.tuneStepHz = tuneStepHz;
         const foxsdr::slintscreen::ScreenChoices c = foxsdr::slintscreen::parseScreenChoices(half.screenLook, start);
         traceMode = c.traceMode; paletteIdx = c.palette; speedIdx = c.speed; stampMode = c.stamps; traceShape = c.shape; peakIdx = c.peaks; tuneStepHz = c.tuneStepHz; zoomPick = c.zoom;
+        netKindPick = c.netKind;
         zoomRestore.arm(zoomPick);
         rangeManual = half.waterfallRangeMode == "manual";
     }
     const auto keepScreenChoices = [&] {
         cascade::core::AppConfig half = duties.interfaceHalf();
-        const std::string text = foxsdr::slintscreen::screenChoicesText({traceMode, paletteIdx, speedIdx, stampMode, traceShape, peakIdx, tuneStepHz, zoomPick});
+        const std::string text = foxsdr::slintscreen::screenChoicesText({traceMode, paletteIdx, speedIdx, stampMode, traceShape, peakIdx, tuneStepHz, zoomPick, netKindPick});
         const std::string range = rangeManual ? "manual" : "auto";
         if (half.screenLook == text && half.waterfallRangeMode == range) { return; }
         half.screenLook = text;
@@ -2132,7 +2136,7 @@ int main(int argc, char** argv) {
     ui->on_gain_changed([&](float v) {
         if (!lists.haveGain) { return; }
         FoxCommand c = op(FOXAPI_OP_SET_GAIN); std::snprintf(c.text, sizeof(c.text), "%s", lists.gainStage.c_str());
-        c.num[0] = lists.gainMin + (lists.gainMax - lists.gainMin) * v; submit(c, static_cast<std::uint32_t>(radios.selected) + 1u);   // aimed at the radio whose stage name this is
+        c.num[0] = cascade::core::snapGainDb(lists.gainMin + (lists.gainMax - lists.gainMin) * v, lists.gainMin, lists.gainMax, lists.gainStep); submit(c, static_cast<std::uint32_t>(radios.selected) + 1u);   // aimed at the radio whose stage name this is
     });
     ui->on_gain_auto_clicked([&] { FoxCommand c = op(FOXAPI_OP_SET_DEVICE_AGC); c.ival[0] = (state.flags & FOXAPI_RX_DEVICE_AGC) ? 0 : 1; submit(c); });
     // (the bias tee's two callbacks - on -> off at once, and the question's "Turn it on" with the radio the question named - are the signal publisher's: signal_publish.cpp wire())
@@ -2213,6 +2217,9 @@ int main(int argc, char** argv) {
         e.radioCount = [&] { int n = 0; for (int k = 0; k < kMaxRadios; ++k) { if (workspace.occupied(k)) { ++n; } } return n; };
         e.setupModules = [&] { return setupGuide->modules(); };
         e.openSetup = [&](const std::string& file) { (void)setupGuide->open(file); };
+        e.sourceKind = [&] { return netKindPick; };   // lane UB1: the type under "Network radios" is remembered
+        e.keepSourceKind = [&](const std::string& id) { netKindPick = id; keepScreenChoices(); };
+        e.openNetworkRadio = [&](const std::string& id) { if (netRadioSetup) { (void)netRadioSetup->open(id, foxsdr::slintnetradio::Mode::Source, 0); } };   // lane HF1
         laneLp = std::make_unique<foxsdr::slintlanel::LaneLPublisher>(std::move(e));
         laneLp->wire();
     }
@@ -2494,6 +2501,21 @@ int main(int argc, char** argv) {
         laneXp->wire();
         laneXp->loadKnobs();
     }
+    // ---- RADIO SETUP BY ITSELF (setup_auto.hpp): this launch is counted here; the tick below decides ----
+    const std::string setupDir = duties.about().configPath.empty() ? std::string() : std::filesystem::path(duties.about().configPath).parent_path().string();
+    foxsdr::slintsetup::Memory setupMemory;
+    bool setupAutoDone = false, setupTourSeen = false;
+    bool setupTourPending = false;
+    const auto setupWindowUp = std::chrono::steady_clock::now();
+    if (boot.frames >= 0) {   // a bounded run neither reads nor writes the person's memory: FOXSDR_SLINT_SETUP_LAUNCH=<n> says which launch it stands for, and without it the page never opens by itself
+        const char* n = std::getenv("FOXSDR_SLINT_SETUP_LAUNCH");
+        if (n != nullptr) { setupMemory.launches = static_cast<unsigned>(std::atoi(n)); }
+    } else {
+        setupMemory = foxsdr::slintsetup::countLaunch(foxsdr::slintsetup::read(setupDir));
+        (void)foxsdr::slintsetup::write(setupDir, setupMemory);
+        if (setupMemory.dontShow) { signalBank.setSetupDontShow(true); }
+        setupTourPending = foxsdr::slinttour::stateForNewProfile(foxsdr::slinttour::readStateFile(setupDir), laneKFirstRun) == foxsdr::slinttour::State::Pending;
+    }
     // ---- THE FIRST-LAUNCH TOUR (LANE UI; docs: prep/TOUR-DESIGN-2026-11-24.md): a layer over the window; it changes nothing but, on one key, the source ----
     {
         foxsdr::slinttour::TourPublisher::Env e;
@@ -2544,6 +2566,7 @@ int main(int argc, char** argv) {
     {
         foxsdr::slints4b::S4bPublisher::Env e;
         e.ui = &*ui;
+        e.clipboard = clipSet;
         e.api = api;
         e.session = session;
         e.bounded = bounded.bounded();
@@ -2754,9 +2777,10 @@ int main(int argc, char** argv) {
         for (int s = 0; s < kMaxRadios; ++s) { if (workspace.occupied(s) && (deckStates[static_cast<std::size_t>(s)].flags & FOXAPI_RX_RUNNING) != 0u) { return true; } }
         return false;
     };
-    // (lane RF2: a named object, because the tick follows the same list while the card is open)
+    // (lane RF2: named objects, because the tick follows the same list while the card is open; the fact reader gives a cut id its whole text)
     const DeviceListRead deviceListRead = [&](std::uint32_t i, FoxListItem* out) { return api->read_list(session, FOXAPI_LIST_DEVICES, i, out); };
-    const auto readDeviceRows = [&] { deviceRows = readDeviceRowList(deviceListRead); };
+    const DeviceFactRead deviceFactRead = [&](const std::string& key, std::string& out) { foxsdr::slintkit::LiveTable table(api, session); return table.fact(key, out); };
+    const auto readDeviceRows = [&] { deviceRows = readDeviceRowList(deviceListRead, deviceFactRead); };
     const auto addFromCard = [&](int slot, int choice, const std::string& typed) {
         // The devices on offer are those not already held (radio_mix_logic addChoices); the engine's ledger has the last word and its refusal is shown as it worded it.
         std::vector<std::string> held;
@@ -2767,12 +2791,20 @@ int main(int argc, char** argv) {
         if (id.empty()) { return; }
         // A radio the local-network search found opens its SETUP SCREEN first (what it said about itself, the rate); the screen's Open sends the same RADIO_ADD, below
         if (netRadioSetup && foxsdr::slintnetradio::isNetworkRowId(id)) { (void)netRadioSetup->open(id, foxsdr::slintnetradio::Mode::Add, slot); return; }
-        FoxCommand c = op(FOXAPI_OP_RADIO_ADD);
-        c.ival[0] = slot;
-        c.ival[1] = 1;   // a radio added from the card starts running, as the first radio does
-        std::snprintf(c.text, sizeof(c.text), "%s", id.c_str());
+        // An I/Q file path can be longer than the command's own text: it then travels beside the command (submit_text), whole. Cut to fit it would name another file.
+        const cascade::core::cmd::QueuedCommand add = addRadioCommand(slot, id);
         addTicket = 0;
-        submit(c);
+        if (add.longText.empty()) {
+            submit(add.c);
+        } else {
+            FoxCommand c = add.c;
+            c.structSize = sizeof(c);
+            aimAt(c, 0);
+            FoxSubmitResult r{}; r.structSize = sizeof(r);
+            const std::int32_t rc = FOXAPI_HAS(api, submit_text) ? api->submit_text(session, &c, add.longText.data(), static_cast<std::uint32_t>(add.longText.size()), &r) : -1;
+            lastTicket = rc < 0 ? 0 : r.ticket;
+            if (rc < 0) { std::fprintf(stderr, "foxsdr-slint: submit op 0x%04x refused by the call: %d\n", c.op, rc); }
+        }
         addTicket = lastTicket;
         // 0.99.113 (review M1): a refused ADD raises NO popup. The Add-a-radio sheet stays open for a refusal and is declared after the Handover sheet in main.slint, so a popup raised on that sheet would be
         // drawn under it and show up later. The card shows the engine's refusal sentence itself (addNote); only the Source list's click (signal_publish.cpp) raises the popup.
@@ -3706,6 +3738,30 @@ int main(int argc, char** argv) {
             if (s5p && !laneKOff) { s5p->tick(static_cast<long>(tickNo)); }   // screen lane S5
             if (laneXp) { laneXp->tick(static_cast<long>(tickNo)); }   // lane X: the speed test's progress
             if (tourp) { tourp->tick(static_cast<long>(tickNo)); }   // the first-launch tour
+            {   // RADIO SETUP by itself (setup_auto.hpp)
+                if (ui->get_radio_setup().shown) { setupAutoDone = true; }
+                if (ui->global<Tour>().get_open()) { setupTourSeen = true; }
+                if (boot.frames < 0 && signalBank.setupDontShow() != setupMemory.dontShow) {
+                    setupMemory.dontShow = signalBank.setupDontShow();
+                    (void)foxsdr::slintsetup::write(setupDir, setupMemory);
+                }
+                if (!setupAutoDone && tickNo > 12) {   // after the first-run wizard has had its moment (it opens at tick 6)
+                    foxsdr::slintsetup::Moment moment;
+                    moment.memory = setupMemory;
+                    moment.otherSheetUp = ui->get_modal_busy();
+                    moment.tourSeen = setupTourSeen;
+                    // the tour's card may still arrive for as long as it waits for the website's answer
+                    moment.tourMayStillCome = setupTourPending && std::chrono::steady_clock::now() - setupWindowUp < std::chrono::milliseconds(foxsdr::slinttour::kOfferAnswerMs + 1000);
+                    if (setupMemory.launches >= 1 && setupMemory.launches <= foxsdr::slintsetup::kAutoLaunches) {
+                        moment.foundNoRadio = signalBank.setupFoundNoRadio();
+                        moment.programLaunches = signalBank.programLaunches();
+                    }
+                    if (foxsdr::slintsetup::openByItself(moment)) {
+                        setupAutoDone = true;
+                        ui->global<SignalEvents>().invoke_source_setup();   // the route the RADIO SETUP key takes
+                    }
+                }
+            }
             {   // lane X, WG2-1492: the tester usage recorder looks at the engine twice a second while a code is set
                 const cascade::core::AppConfig& half = duties.interfaceHalf();
                 testerDuty.setToken(!half.testerAppToken.empty() ? half.testerAppToken : half.testerToken, std::time(nullptr), monoSeconds());
@@ -3777,6 +3833,7 @@ int main(int argc, char** argv) {
             if (readListFor(api, session, listRadioNow(), FOXAPI_LIST_GAINS, 0, &it) > 0) {
                 const double range = std::max(1e-9, lists.gainMax - lists.gainMin);
                 ui->set_gain_norm(static_cast<float>(std::clamp((it.value[3] - lists.gainMin) / range, 0.0, 1.0)));
+                ui->set_gain_wheel_step(cascade::core::gainWheelStep(lists.gainMin, lists.gainMax, lists.gainStep));
                 gainTxt = gainText(true, agc, it.value[3], lists.gainUnit);
             }
             ui->set_gain_hint(ss(gainHintText(agc, lists.gainStage, state.deviceName)));   // user bug A: under automatic gain the slider is off, and the hint says why
@@ -3897,7 +3954,7 @@ int main(int argc, char** argv) {
             deck.soloRadio = soloRadio;
             std::vector<std::string> held;
             for (int s = 0; s < kMaxRadios; ++s) { if (workspace.occupied(s) && !radioFacts[static_cast<std::size_t>(s)].device.empty()) { held.push_back(radioFacts[static_cast<std::size_t>(s)].device); } }
-            followDeviceRows(deviceRows, addOpen && tickNo % 8 == 0, deviceListRead);   // the search answers on a later pass, and a radio may come or go while the card is open
+            followDeviceRows(deviceRows, addOpen && tickNo % 8 == 0, deviceListRead, deviceFactRead);   // the search answers on a later pass, and a radio may come or go while the card is open
             deck.choices = addAllChoices(deviceRows, held);
             deck.freeSlots = kMaxRadios - workspace.radioCount();
             deck.addNote = addNote;
@@ -4639,6 +4696,7 @@ int main(int argc, char** argv) {
         if (name == "channelRateHz") { out = fmt("%.6f", state.channelRateHz); return std::string(); }
         if (name == "bandwidthHz") { out = fmt("%.6f", state.bandwidthHz); return std::string(); }
         if (name == "setup.autoChecked") { out = signalBank.autoSetupStarted() ? "1" : "0"; return std::string(); }
+        if (name == "setup.sheet") { out = ui->get_radio_setup().shown ? "1" : "0"; return std::string(); }   // is the Radio setup page up
         if (name == "squelchDb") { out = fmt("%.6f", state.squelchDb); return std::string(); }
         if (name == "volume") { out = fmt("%.6f", state.volume); return std::string(); }
         if (name == "dbMin") { out = fmt("%.6f", state.dbMin); return std::string(); }

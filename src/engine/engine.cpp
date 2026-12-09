@@ -92,6 +92,7 @@
 
 #include "core/audio_open.hpp"
 #include "core/bias_tee.hpp"
+#include "core/mic_words.hpp"
 #include "engine/airspy_panel.hpp"
 #include "core/plugin_calls.hpp"
 #include "core/plugin_store_reasons.hpp"
@@ -559,6 +560,8 @@ constexpr double kScanUserTuneEpsHz = 0.5;
 const char* const kAudioBusyNote = FOX_TR_NOOP("audio device busy - still opening");
 // ...and what it says when the picked device refused and the sound carried on where it was. Taken down by the next pick that works.
 const char* const kAudioRefusedPickNote = FOX_TR_NOOP("That sound output would not start, so FoxSDR is still playing through the one you had before.");
+// ...and when there is no sound at all.
+const char* const kAudioStoppedNote = FOX_TR_NOOP("The sound stopped and FoxSDR could not start it again. Check that your speakers or headphones are connected, then choose them again under Sinks.");
 // Monotonic milliseconds for the retune coalescer — steady_clock, because a
 // wall-clock step (NTP, DST) must never stall or flood the tune pacing.
 double steadyNowMs() {
@@ -1570,7 +1573,7 @@ void Engine::pollMicOpen() {
     if (!micOpen_.poll()) { return; }
     // The "still opening" line goes; a refusal says so in its place.
     if (transmitError_ == kAudioBusyNote) { transmitError_.clear(); }
-    if (!micOpen_.result().ok) { transmitError_ = FOX_TR_NOOP("no microphone could be opened"); }
+    if (!micOpen_.result().ok) { transmitError_ = cascade::core::kNoMicrophone; }
 }
 
 void Engine::applyAudioOpenResult() {
@@ -1579,6 +1582,10 @@ void Engine::applyAudioOpenResult() {
     // lives under Pipeline's audioMutex_ and belongs to the Pipeline, which an
     // abandoned worker may outlive. See Pipeline::audioOpener().
     rx().pipeline_.publishAudioChannels(r.ok);
+    if (r.tag == kAudioOpenByAdd || r.tag == kAudioOpenByAddFallback) {
+        applyAddedRadioOpen(r);
+        return;
+    }
 
     // Re-enumerate now that the sink is this thread's again: the list is how
     // the row below is resolved, and the reason a stream died is usually that
@@ -1593,7 +1600,7 @@ void Engine::applyAudioOpenResult() {
     if (!r.ok && !keptOld) {
         // Say so rather than failing silently — silent failure is the exact
         // bug this whole path exists to end. The next tick tries again.
-        rx().audioHealthNote_ = tr("The sound stopped and FoxSDR could not start it again. Check that your speakers or headphones are connected, then choose them again under Sinks.");
+        rx().audioHealthNote_ = tr(kAudioStoppedNote);
         // The Sinks combo subscripts deviceIndex_ guarded only by "not empty",
         // so leaving a stale row against a shorter list is an out-of-bounds
         // read on the very next frame.
@@ -1608,13 +1615,14 @@ void Engine::applyAudioOpenResult() {
     // the panel would name the old device while audio came out of another.
     // After a refused pick that is the output that was already playing.
     const int shownDevice = keptOld ? sink.openedDeviceRequested() : r.deviceIndex;
-    for (int i = 0; i < static_cast<int>(devices_.size()); ++i) {
+    const bool rowIsThisRadios = scopedSlot() == 0;   // the Sinks list picks radio 1's output: an added radio's re-open does not move its row
+    for (int i = 0; rowIsThisRadios && i < static_cast<int>(devices_.size()); ++i) {
         if (devices_[static_cast<std::size_t>(i)].index == shownDevice) {
             deviceIndex_ = i;
             break;
         }
     }
-    if (shownDevice < 0) {
+    if (rowIsThisRadios && shownDevice < 0) {
         for (int i = 0; i < static_cast<int>(devices_.size()); ++i) {
             if (devices_[static_cast<std::size_t>(i)].isDefault) { deviceIndex_ = i; }
         }
@@ -1662,6 +1670,30 @@ void Engine::applyAudioOpenResult() {
                       : tr("output device stopped and was restarted (%d times)"),
                   rx().audioRecoveries_);
     rx().audioHealthNote_ = buf;
+}
+
+void Engine::openAddedRadioAudio(int deviceIndex, int tag) {
+    (void)rx().audioOpen_.requestNoWait(deviceIndex, tag);
+    rx().audioHealthNote_ = tr(kAudioBusyNote);
+}
+
+// It follows radio 1's choice, so the Sinks row is not touched; and when that choice refuses it the radio plays on the system default, which is what it
+// did when its pipeline opened the default where it was built.
+void Engine::applyAddedRadioOpen(const cascade::gui::AudioOpen::Result& r) {
+    if (r.ok) {
+        rx().audioHealthNote_ = r.tag == kAudioOpenByAddFallback ? std::string(tr(kAudioRefusedPickNote)) : std::string();
+        return;
+    }
+    cascade::sink::AudioOut& sink = rx().pipeline_.audio();
+    if (r.deviceIndex >= 0) {
+        cascade::core::diagLogf("audio: the chosen output was refused for an added radio (host API %s, error %d); opening the system default",
+                                cascade::core::health::audioApiWord(sink.lastRefusedApi()), sink.lastOpenErrorCode());
+        (void)sink.takeRefusedOpens();
+        openAddedRadioAudio(-1, kAudioOpenByAddFallback);
+        return;
+    }
+    // No sound for this radio. A machine on which radio 1 never had an output says nothing new about it.
+    rx().audioHealthNote_ = receivers_[0]->pipeline_.audio().everOpened() ? std::string(tr(kAudioStoppedNote)) : std::string();
 }
 
 bool Engine::soapyScanGated() const {
@@ -4504,6 +4536,25 @@ const std::string& Engine::lastDeniedNow() {
     return apiLastDenied_;
 }
 
+void Engine::loadArrivedPlugin(const std::string& path) {
+    if (path.empty()) { return; }
+    // AN UPDATE IS LEFT TO THE RESCAN: two versions of one plugin are never in the process at once.
+    const std::string id = cascade::core::pluginRunId(std::filesystem::path(path).filename().string());
+    for (const cascade::core::LoadedPlugin& p : pluginHost_.plugins()) {
+        if (cascade::core::pluginRunId(cascade::core::pluginKey(p)) == id) { return; }
+    }
+    // The same blocking work as one step of a rescan, under the same excuse and told to the same records (see rescanPlugins): a module that
+    // never comes back from the loader is reported, and named, as before.
+    WaitWatchdogPause holdWatchdog(*this);
+    cascade::core::OwnedFrameScope loadScope(cascade::core::FrameScope::PluginsReload);
+    cascade::core::breadcrumb::ActivityScope sentinelPluginActivity(cascade::core::breadcrumb::kReloadingPlugins);
+    cascade::core::PhaseClock phases{cascade::core::PhaseClock::Publish{}};
+    phases.begin(cascade::core::kReloadPhaseLoad);
+    // (ADD ALL leaves plugin sites out, so what it brings is from the official list.)
+    pluginHost_.stage(path, cascade::core::PluginOrigin::Official);
+    phases.end();
+}
+
 void Engine::rescanPlugins() {
     // BLOCKING WORK THE APPLICATION ENTERS KNOWINGLY, and the one such path
     // this application actually has on its GUI thread: unloading and then
@@ -5277,6 +5328,7 @@ void Engine::removeInstalledPlugin(const std::string& fileName) {
         deferPluginUnload(PluginUnloadOp::Remove, fileName);
         return;
     }
+    pluginHost_.releaseStaged(fileName);   // (one loaded ahead of its scan holds the file)
     std::string err;
     if (pluginRepo_.remove(pluginDir_, fileName, err)) {
         // The breadcrumb trail (core/event_trail.hpp): a plugin was unfitted by the person.
@@ -6631,6 +6683,11 @@ void Engine::setPluginMutes(const cascade::core::LoadedPlugin& p, bool mutes) {
 
 void Engine::rebuildMuteStates() {
     muteStates_.clear();
+    // ONE READ OF WHAT IS BEING FED, not one a module (0.99.119): each read waits for the lock the signal thread holds while it decodes, and
+    // this runs in the very pass that has just started decoders.
+    std::size_t fedCount = 0;
+    std::vector<std::string> fed;
+    pluginRunner_.feedSnapshot(fedCount, fed);
     for (const cascade::core::LoadedPlugin& p : pluginHost_.plugins()) {
         if (!p.loaded) { continue; }
         cascade::core::MutePlugin m;
@@ -6653,7 +6710,7 @@ void Engine::rebuildMuteStates() {
         // itself says is doing nothing is silence for a reason that is not a
         // reason.
         // (The mute machine is one latch with one popup and mutes the first radio: a plugin on another radio never mutes it - stage 6.)
-        m.running = !pluginIsStopped(m.key) && radioOfPlugin(m.key) == 1u && pluginRunner_.isFeeding(m.key);
+        m.running = !pluginIsStopped(m.key) && radioOfPlugin(m.key) == 1u && std::find(fed.begin(), fed.end(), m.key) != fed.end();
         m.mutes = pluginMutes(p);
         // THE SAME ENUMERATION drawPluginPresets and the preset bars use - one
         // walk of this plugin's table, capped and filtered once, rather than
@@ -7328,6 +7385,7 @@ void Engine::removeBlockedPlugin(const std::string& fileName) {
         deferPluginUnload(PluginUnloadOp::RemoveBlocked, fileName);
         return;
     }
+    pluginHost_.releaseStaged(fileName);
     std::string err;
     if (pluginRepo_.removeQuarantined(pluginDir_, fileName, pluginQuarantineSuffix(), err)) {
         // The same sentence removeInstalledPlugin() writes, and translated the
@@ -7435,6 +7493,8 @@ void Engine::pollRecordFinishes() {
     };
     service(true);
     service(false);
+    collectFinish(rx().ifFinish_, "IF");
+    collectFinish(rx().mpxFinish_, "multiplex");
 }
 
 bool Engine::drainRecordFinishes(std::chrono::steady_clock::time_point deadline) {
@@ -7451,6 +7511,8 @@ bool Engine::drainRecordFinishes(std::chrono::steady_clock::time_point deadline)
     forEachReceiver([this] {
         collectFinish(rx().iqFinish_, "I/Q");
         collectFinish(rx().audioFinish_, "audio");
+        collectFinish(rx().ifFinish_, "IF");
+        collectFinish(rx().mpxFinish_, "multiplex");
     });
     return landed;
 }
@@ -7717,8 +7779,9 @@ bool Engine::startAudioRecording() {
         rx().recordError_ = err;
         return false;
     }
-    applyRecordName(req);   // (the file-name template, when one is set: engine_recname.cpp)
-    rx().audioStart_.request(rx().audioRecorder_.opener(), std::move(req));
+    cascade::core::Recorder::Opener open = rx().audioRecorder_.opener();
+    applyRecordName(req, open);   // (the file-name template, when one is set: engine_recname.cpp)
+    rx().audioStart_.request(std::move(open), std::move(req));
     return true;
 }
 
@@ -7742,8 +7805,9 @@ bool Engine::startIqRecording() {
     // The rate the file's header is being written for, kept to compare with the rate when the file arrives: a take is one rate, and a source
     // that changed it while the disk was slow must not get a header that lies (see finishRecordStart).
     rx().iqRecordRateHz_ = rate;
-    applyRecordName(req);   // (the file-name template, when one is set: engine_recname.cpp)
-    rx().iqStart_.request(rx().iqRecorder_.opener(), std::move(req));
+    cascade::core::Recorder::Opener open = rx().iqRecorder_.opener();
+    applyRecordName(req, open);   // (the file-name template, when one is set: engine_recname.cpp)
+    rx().iqStart_.request(std::move(open), std::move(req));
     return true;
 }
 
@@ -8298,6 +8362,7 @@ void Engine::applyRetuneNow(double centerHz, bool isPluginPreset) {
     rc.undone = [this]() {
         rx().pipeline_.resetRds();
         runner().retune(rx().pipeline_.activeSource().centerFrequencyHz());
+        if (dynamic_cast<cascade::source::SdrPlaySource*>(rx().device_) != nullptr) { refreshDeviceGainMirrors(); }
     };
     (void)radioCall(std::move(rc));
 }
@@ -8319,6 +8384,8 @@ void Engine::finishRetune(double centerHz, bool isPluginPreset, bool applied, do
     const double landedHz = src.centerFrequencyHz();
     // (The decoders run on the first radio only until stage 6: another radio's retune is none of theirs.)
     runner().retune(landedHz);   // (the scoped radio's decoders - stage 6)
+    // AN RSP's LNA RANGE FOLLOWS THE BAND IT IS TUNED TO, and a tune into a band with fewer states lowers the state to fit: show both.
+    if (dynamic_cast<cascade::source::SdrPlaySource*>(rx().device_) != nullptr) { refreshDeviceGainMirrors(); }
 
     // SAY WHEN THE RADIO CANNOT TUNE THERE. Measured on a USRP B200: a request
     // for 7.000 MHz landed at 30.800 MHz with sourceError_, faultMessage and
@@ -10231,7 +10298,11 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                 const bool before = rx().deviceHdr_;
                 rx().deviceHdr_ = on;
                 (void)sendSwitch([](Dev* r, auto&& f) { withHdrMode(r, f); }, [](auto& d, bool v) { return d.setHdrMode(v); },
-                                 [this](auto& d) { rx().deviceHdr_ = d.hdrMode(); }, on, before, rre::Control::Other);
+                                 [this](auto& d) {
+                                     rx().deviceHdr_ = d.hdrMode();
+                                     // (an RSPdx's HDR mode has its own LNA range below 2 MHz)
+                                     if (dynamic_cast<cascade::source::SdrPlaySource*>(rx().device_) != nullptr) { refreshDeviceGainMirrors(); }
+                                 }, on, before, rre::Control::Other);
             } else if (text == "dither" && rx().deviceAdcSwitchesPresent_) {
                 const bool before = rx().deviceDither_;
                 rx().deviceDither_ = on;
@@ -11069,7 +11140,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                 const cascade::gui::AudioOpen::Outcome outcome = micOpen_.request(-1);
                 if (outcome == cascade::gui::AudioOpen::Outcome::Finished) {
                     if (!micOpen_.result().ok) {
-                        transmitError_ = FOX_TR_NOOP("no microphone could be opened");
+                        transmitError_ = cascade::core::kNoMicrophone;
                     }
                 } else {
                     transmitError_ = kAudioBusyNote;
@@ -11703,7 +11774,10 @@ void Engine::healthPoll() {
     }
     // AN OPENED RADIO'S SAMPLES HAVE ARRIVED: every radio's watch, the receivers' and the Patch page's.
     for (const std::unique_ptr<Receiver>& r : receivers_) {
-        if (r) { countRadioSamples(*r); }
+        if (r) {
+            countRadioSamples(*r);
+            noteSilentRadio(*r);
+        }
     }
     for (auto it = patchRadioWatch_.begin(); it != patchRadioWatch_.end();) {
         const cascade::core::patch::NodeId node = (it++)->first;   // (stepped first: counting erases the entry)
@@ -11769,6 +11843,42 @@ void Engine::healthWatchSamples(const std::string& kind) {
     // The newest frame the pipeline holds right now, if any, is the baseline.
     r.healthWatchSeq_ = r.pipeline_.getLatestFrame(r.healthProbe_) ? r.healthProbe_.seq : 0;
     r.healthWatching_ = true;
+    unsaySilentRadio(r);
+    r.silentReadBase_ = r.pipeline_.sourceSamplesRead();
+    r.silentFromS_ = -1.0;
+    r.silentWatch_ = true;
+}
+
+void Engine::unsaySilentRadio(Receiver& r) {
+    if (!r.silentSaid_.empty() && r.sourceError_ == r.silentSaid_) { r.sourceError_.clear(); }
+    r.silentSaid_.clear();
+}
+
+// A RADIO THAT OPENS AND SENDS NOTHING (silent-user-loss L3): several drivers take a read that times out as "nothing yet" for ever (Airspy, Airspy HF+,
+// Mirics, RX888, Pluto, AOR), so the window showed an open radio and an empty spectrum and no word why. One rule for every driver: running for ten seconds
+// since the open with not one sample read. A driver with its own, shorter rule faults first and its sentence stands (a faulted receiver is not judged).
+// Nothing is logged or sent from here: the radio journal's "opened, no samples" event (engine_radio_reports.cpp) is the report of it.
+void Engine::noteSilentRadio(Receiver& r) {
+    constexpr double kSilentAfterS = 10.0;
+    if (!r.silentWatch_) { return; }
+    if (r.pipeline_.sourceSamplesRead() != r.silentReadBase_) {
+        r.silentWatch_ = false;
+        unsaySilentRadio(r);
+        return;
+    }
+    if (!r.pipeline_.running() || r.pipeline_.faulted()) {
+        r.silentFromS_ = -1.0;
+        unsaySilentRadio(r);
+        return;
+    }
+    const double now = clockS();
+    if (r.silentFromS_ < 0.0) { r.silentFromS_ = now; }
+    // Not over another line: a refusal or a device error already there is the more urgent one.
+    if (now - r.silentFromS_ >= kSilentAfterS && r.sourceError_.empty()) {
+        r.silentSaid_ = tr("The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, "
+                           "then pick the radio again. If it is on a USB hub, try a port on the computer itself.");
+        r.sourceError_ = r.silentSaid_;
+    }
 }
 
 // A spectrum frame newer than the newest one the pipeline held when the radio was installed can only have been made from this radio's samples (installing a
@@ -11783,6 +11893,8 @@ void Engine::countRadioSamples(Receiver& r) {
 void Engine::settleRadioSamples(Receiver& r) {
     countRadioSamples(r);
     r.healthWatching_ = false;
+    r.silentWatch_ = false;
+    unsaySilentRadio(r);
 }
 
 void Engine::countPatchRadioSamples(cascade::core::patch::NodeId node) {
@@ -12955,6 +13067,7 @@ void Engine::teardown() {
     // The patch's radios first, as in run()'s teardown - idempotent too.
     patchStopAll(false);
     detachAndUnloadPlugins();
+    pluginHost_.releaseStaged();   // a run cut short by the end of the program leaves nothing mapped
 
     // The seam's thread, if the test asked for one (see holdAudioLockMs_): joined before anything it touches goes away.
     if (holdAudioLockThread_.joinable()) { holdAudioLockThread_.join(); }
@@ -13277,6 +13390,7 @@ void Engine::shutdownRelease() {
     // way out - the config already remembers it (patchMainKeep_).
     patchStopAll(false);
     detachAndUnloadPlugins();
+    pluginHost_.releaseStaged();   // a run cut short by the end of the program leaves nothing mapped
 }
 
 void Engine::shutdown() {

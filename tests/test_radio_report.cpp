@@ -10,6 +10,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/diag_log.hpp"
 #include "core/health_events.hpp"
 #include "core/hpsdr_words.hpp"
 #include "core/radio_report.hpp"
@@ -277,6 +278,64 @@ int main() {
             CHECK(out.rfind("withheld", 0) != 0);   // and it is still a sentence somebody can act on
             CHECK(out.find("HPSDR") != std::string::npos || out.find("Hermes Lite") != std::string::npos);
         }
+    }
+
+    // --- lane HF1: a typed address that is NOT a local one (a mistype) is an address all the same: masked in the reason, in a journal text field and in a log line --------
+    {
+        using namespace cascade::core::hpsdrwords;
+        char buf[512];
+        for (const char* typed : {"203.0.113.7", "198.51.100.20", "8.8.8.8", "2001:db8::1", "2001:db8:0:0:0:0:0:7", "fe80::1c2:3ff:fe04:506%12"}) {
+            std::snprintf(buf, sizeof(buf), kNoAnswerAt, typed);
+            const std::string reason = scrubReason(buf, "", 400);   // the failure report's `reason`
+            const std::string field = scrubText(buf, "", 400);      // a journal text field
+            const std::vector<std::string> lines = radioLines({std::string("12:01:07.121 warn source: ") + buf}, "");
+            for (const std::string& out : {reason, field}) {
+                CHECK(out.find(typed) == std::string::npos);
+                CHECK(out.find("113.7") == std::string::npos && out.find("51.100") == std::string::npos && out.find("8.8.8.8") == std::string::npos && out.find("db8") == std::string::npos && out.find("3ff") == std::string::npos);
+                CHECK(out.rfind("no HPSDR radio answered at <host>. A", 0) == 0);   // all of it: no last group of an IPv6 address left behind as a "port"
+            }
+            for (const std::string& l : lines) { CHECK(l.find(typed) == std::string::npos && l.find("db8") == std::string::npos && l.find("113.7") == std::string::npos); }
+        }
+    }
+
+    // --- lane HF1: what was TYPED as a host is masked even when it is no address and no name: a number too large, a part missing, commas. Every source that says it could
+    // not find a host writes the same words; the sentences that repeat the host afterwards ("answered at", "at <host>:<port>") are held too, because Windows and Linux
+    // read a three-part form as a real address and go on to them. -----------------------------------------------------------------------------------------------------
+    {
+        using namespace cascade::core::hpsdrwords;
+        const auto all = [](const std::string& sentence) {
+            std::vector<std::string> out = {scrubReason(sentence, "", 400), scrubText(sentence, "", 400)};   // the failure report's `reason`, a journal text field
+            const std::vector<std::string> lines = radioLines({"12:01:07.121 warn source: " + sentence}, "");   // the log line copied into a report
+            out.insert(out.end(), lines.begin(), lines.end());
+            CHECK(lines.size() == 1);
+            return out;
+        };
+        const auto holds = [](const std::string& out, const char* want) { return out.find(want) != std::string::npos; };
+        for (const char* typed : {"192.168.1.256", "192.168.178", "192,168,1,20", "192.168.1,20", "192.168. 1.20", "my radio box"}) {
+            const std::string bare = std::string("could not find the host ") + typed;
+            const std::string tail = " on the network (only IPv4 addresses are supported; is the address right?)";
+            for (const std::string& sentence : {bare, bare + tail, "the radio did not open (" + bare + ").", bare + " - the receiver is on the signal generator"}) {
+                for (const std::string& out : all(sentence)) {
+                    CHECK(!holds(out, typed));
+                    CHECK(!holds(out, "168") && !holds(out, "radio box"));
+                    CHECK(holds(out, "could not find the host <host>"));
+                }
+            }
+            CHECK(scrubReason(bare, "", 400) == "could not find the host <host>");
+            CHECK(scrubReason(bare + tail, "", 400) == "could not find the host <host>" + tail);   // our own words after it stay
+        }
+        char buf[512];
+        std::snprintf(buf, sizeof(buf), kNoAnswerAt, "192.168.178");
+        for (const std::string& out : all(buf)) { CHECK(!holds(out, "168") && holds(out, "answered at <host>")); }
+        CHECK(holds(scrubReason(buf, "", 400), "answered at <host>. A Hermes-Lite"));   // (the report writes the model's own digit as #, as before)
+        for (const char* sentence : {"nothing at 192.168.178:30431 answered", "could not reach the radio at 192.168.178:50000", "the server at 192.168.178:54664 did not answer"}) {
+            for (const std::string& out : all(sentence)) { CHECK(!holds(out, "168") && holds(out, "at <host>:")); }
+        }
+        // what is no typed host stays as it was
+        CHECK(scrubUploadLine("could not find the host localhost") == "could not find the host localhost");   // this machine names nobody
+        CHECK(scrubUploadLine("could not find the host <host>") == "could not find the host <host>");         // masking twice is masking once
+        CHECK(scrubReason("updated from 0.99.118 to 0.99.119", "", 400) == "updated from 0.99.118 to 0.99.119");
+        CHECK(scrubUploadLine("the stream stopped at 2.4 seconds") == "the stream stopped at 2.4 seconds");
     }
 
     // --- the radio lines of the log ring ------------------------------------------------------------------------------------------------------

@@ -1,0 +1,5 @@
+#! frames=500 FOXSDR_SETUP_AUTO=1 FOXSDR_FAKE_RADIO_SETUP=rtl-winusb-listed FOXSDR_SLINT_SETUP_LAUNCH=1
+# setup-auto-open-radio-usable: with a radio the program can use, the page never opens by itself.
+10 state running == 1
++200 state setup.autoChecked == 1
++1 state setup.sheet == 0

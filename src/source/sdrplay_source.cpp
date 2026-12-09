@@ -769,9 +769,8 @@ std::vector<std::string> sdrPlayAntennas(unsigned char hwVer, abi::RspDuoModeT d
 
 int sdrPlayLnaStateCount(unsigned char hwVer) {
     // SoapySDRPlay3 Settings.cpp getGainRange states the MAXIMUM LNAstate per
-    // model; the count is that plus one. These are the broadest band's; the
-    // hardware has fewer in some bands and the API clamps, which is why
-    // setGainDb reports back what was programmed rather than what was asked.
+    // model; the count is that plus one. These are the broadest band's: what a
+    // TUNED radio has is sdrPlayLnaStateCountAt's.
     switch (hwVer) {
         case abi::kRsp1: return 4;    // 0..3
         case abi::kRsp2: return 9;    // 0..8
@@ -783,6 +782,39 @@ int sdrPlayLnaStateCount(unsigned char hwVer) {
         default: break;
     }
     return 10;
+}
+
+// LNA STATES BY BAND: SDRplay API Specification 3.15, section 5 "Gain Reduction Tables" (the same numbers as the *_NUM_LNA_STATES* constants of 2.6.1 to
+// 2.9.1). THE SERVICE DOES NOT CLAMP: a state the tuned band does not have is answered sdrplay_api_OutOfRange. The tables do not say which band a boundary
+// frequency belongs to, so on a boundary the smaller count is the answer.
+int sdrPlayLnaStateCountAt(unsigned char hwVer, double rfHz, bool hiZ, bool hdr) {
+    if (hiZ && (hwVer == abi::kRsp2 || hwVer == abi::kRspDuo)) {
+        return abi::kRspDuoHiZLnaStates;  // RSPII_NUM_LNA_STATES_AMPORT and RSPDUO_NUM_LNA_STATES_AMPORT are both 5
+    }
+    if (hdr && (hwVer == abi::kRspDx || hwVer == abi::kRspDxR2) && rfHz < 2.0e6) { return 22; }
+
+    struct Band {
+        double topHz;
+        int states;
+    };
+    constexpr double kAbove = std::numeric_limits<double>::infinity();
+    static constexpr Band kRsp1ABands[] = {{60e6, 7}, {1000e6, 10}, {kAbove, 9}};   // the RSPduo's 50 ohm ports have the same
+    static constexpr Band kRsp1BBands[] = {{50e6, 7}, {1000e6, 10}, {kAbove, 9}};
+    static constexpr Band kRsp2Bands[] = {{420e6, 9}, {kAbove, 6}};
+    static constexpr Band kRspDxBands[] = {{12e6, 19},  {50e6, 20},   {60e6, 25}, {250e6, 27},
+                                           {420e6, 28}, {1000e6, 21}, {kAbove, 19}};
+    const Band* b = nullptr;
+    switch (hwVer) {
+        case abi::kRsp1A:
+        case abi::kRspDuo: b = kRsp1ABands; break;
+        case abi::kRsp1B: b = kRsp1BBands; break;
+        case abi::kRsp2: b = kRsp2Bands; break;
+        case abi::kRspDx:
+        case abi::kRspDxR2: b = kRspDxBands; break;
+        default: return sdrPlayLnaStateCount(hwVer);  // the RSP1 has four everywhere
+    }
+    while (rfHz > b->topHz) { ++b; }
+    return (rfHz == b->topHz) ? std::min(b[0].states, b[1].states) : b->states;
 }
 
 std::vector<double> sdrPlaySupportedRatesHz() {
@@ -3431,6 +3463,11 @@ bool SdrPlaySource::setCenterFrequencyHz(double hz) {
         centerFrequencyHz_.store(hz, std::memory_order_relaxed);
         return true;
     }
+    // THE NEW BAND MAY HAVE FEWER LNA STATES (0.99.119): the state is brought into
+    // range first, and the person is told nothing - the control's top moves with it.
+    if (!lowerLnaToLocked(lnaStatesAt(hz, hdrMode_.load(std::memory_order_relaxed)), "retune")) {
+        return false;
+    }
     BlockRollback rb;
     rb.save(ch->tunerParams.rfFreq.rfHz);
     ch->tunerParams.rfFreq.rfHz = hz;
@@ -3621,12 +3658,33 @@ std::vector<GainInfo> SdrPlaySource::gains() const {
 }
 
 int SdrPlaySource::lnaStatesNow() const {
-    const unsigned char hw = hwVer_.load(std::memory_order_relaxed);
-    if (hw == abi::kRspDuo) {
+    return lnaStatesAt(centerFrequencyHz_.load(std::memory_order_relaxed), hdrMode_.load(std::memory_order_relaxed));
+}
+
+// What the radio would have at `rfHz`, on the input it is on.
+int SdrPlaySource::lnaStatesAt(double rfHz, bool hdr) const {
+    bool hiZ = false;
+    {
         std::lock_guard<std::mutex> nlk(nameMutex_);
-        if (antenna_ == "Hi-Z") { return abi::kRspDuoHiZLnaStates; }
+        hiZ = (antenna_ == "Hi-Z");
     }
-    return sdrPlayLnaStateCount(hw);
+    return sdrPlayLnaStateCountAt(hwVer_.load(std::memory_order_relaxed), rfHz, hiZ, hdr);
+}
+
+// BEFORE A CHANGE THAT LEAVES FEWER LNA STATES: lowering is always valid where the
+// radio is now, so it is never asked to be somewhere with a state it does not have.
+bool SdrPlaySource::lowerLnaToLocked(int states, const char* what) {
+    abi::RxChannelParamsT* ch = chParamsLocked();
+    if (ch == nullptr || ch->tunerParams.gain.LNAstate < states) { return true; }
+    BlockRollback rb;
+    rb.save(ch->tunerParams.gain.LNAstate);
+    ch->tunerParams.gain.LNAstate = static_cast<unsigned char>(states - 1);
+    if (!updateLocked(abi::Update_Tuner_Gr, abi::Update_Ext1_None, what)) {
+        undoRefusedLocked(rb.take());
+        return false;
+    }
+    lnaState_.store(states - 1, std::memory_order_relaxed);
+    return true;
 }
 
 double SdrPlaySource::gainDb(const std::string& name) const {
@@ -3868,6 +3926,10 @@ bool SdrPlaySource::setAntenna(const std::string& name) {
         }
     } else if (hw == abi::kRsp2) {
         if (name == "Hi-Z") {
+            if (!lowerLnaToLocked(sdrPlayLnaStateCountAt(hw, centerFrequencyHz_.load(std::memory_order_relaxed), /*hiZ=*/true, /*hdr=*/false),
+                                  "antenna change")) {
+                return false;
+            }
             BlockRollback rb;
             rb.save(ch->rsp2TunerParams.amPortSel);
             ch->rsp2TunerParams.amPortSel = abi::Rsp2_AMPORT_1;
@@ -4240,6 +4302,9 @@ bool SdrPlaySource::setHdrMode(bool on) {
     }
     if (deviceParams_ == nullptr || deviceParams_->devParams == nullptr) {
         setError("no SDRplay device is open");
+        return false;
+    }
+    if (!lowerLnaToLocked(lnaStatesAt(centerFrequencyHz_.load(std::memory_order_relaxed), on), "HDR mode change")) {
         return false;
     }
     BlockRollback rb;

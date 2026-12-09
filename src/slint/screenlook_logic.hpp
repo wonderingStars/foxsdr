@@ -1,5 +1,5 @@
 // screenlook_logic.hpp - WHAT THE SCREEN REMEMBERS OF THE SPECTRUM AND WATERFALL CHOICES: the trace mode, the colour map, the waterfall's speed, its time stamps, the trace's shape, the peak
-// labels, the band zoom and the Tune step.
+// labels, the band zoom and the Tune step; and (lane UB1) the radio type picked under "Network radios" on the SYSTEM page.
 //
 // WHY (a tester, 0.99.117: "my settings are lost"). All eight lived in local variables of main.cpp, so every restart put them back to their defaults while the mode, the passband and the squelch
 // (the engine's settings) came back.
@@ -8,7 +8,7 @@
 // dropped whole past 2,048 bytes and twelve saved layouts already take most of it. An older version ignores a key it does not know. The range (Automatic / Manual) is not here: it has its own
 // field, waterfallRangeMode, which the classic window shares.
 //
-// THE TEXT: `trace=2;map=11;speed=3;stamps=1;shape=2;peaks=2;step=25000;zoom=near:200000`. Reading is lenient (an unknown key or a number out of range is skipped and the default stays).
+// THE TEXT: `trace=2;map=11;speed=3;stamps=1;shape=2;peaks=2;step=25000;netkind=hpsdr2;zoom=near:200000`. Reading is lenient (an unknown key or a number out of range is skipped and the default stays).
 // `zoom` is written last and takes the rest of the text, because a band's name is the user's band plan's own words.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
@@ -34,6 +34,7 @@ struct ScreenChoices {
     int peaks = 0;
     double tuneStepHz = 10000.0;
     std::string zoom;                  // the Band zoom pick: "" the full span, "band:<name>", "near:<width in Hz>" (zoomKeyOfBand / zoomKeyAroundTuned)
+    std::string netKind;               // "Network radios": the picked type by its id (slintlanel::sourceKinds), "" none picked. By id, not by row: the list gains rows.
     bool operator==(const ScreenChoices&) const = default;
 };
 

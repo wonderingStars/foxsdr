@@ -260,6 +260,18 @@ public:
         hasQueued_ = false;
     }
 
+    // THE SINK'S OWNER IS GOING AWAY AND THE CALLING THREAD MUST NOT WAIT (a radio removed while the program runs). The open in flight, if any, is
+    // let go with no grace, and `close` runs on a thread of its own once that open has returned: a close is a driver call too. `close` must own what
+    // it touches (Pipeline::audioCloser).
+    void releaseAndClose(std::function<void()> close) {
+        std::thread([f = std::move(future_), close = std::move(close)]() mutable {
+            if (f.valid()) { (void)f.get(); }
+            close();
+        }).detach();
+        future_ = std::future<bool>();
+        hasQueued_ = false;
+    }
+
 private:
     // THE BRACKET IS THE POINT, and its order is what a test can hold: pausing
     // AFTER the worker has already been started - even if that is still

@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+#include "core/app_commands.hpp"
 #include "foxsdr_api.h"
 #include "radio_view.hpp"
 #include "workspace_logic.hpp"
@@ -114,6 +115,10 @@ struct DeviceRow {
     std::string name;
     std::string detail;         // "soapy:driver=rtlsdr", "rtlsdr:0" ...; "pluto:" and "rtltcp:" rows are not scanned devices
 };
+// A DEVICES entry as the card holds it. The entry's detail holds 159 bytes and a device id can be longer (a SoapySDR or Pluto id): the whole one is fact.source.id.<entry id>.
+DeviceRow deviceRowOf(int index, const FoxListItem& it, const std::function<bool(const std::string&, std::string&)>& fact);
+// RADIO_ADD of `id` into radio `slot`, started running. An id longer than the command's own text (an I/Q file path can be) travels beside it, to be sent with submit_text.
+cascade::core::cmd::QueuedCommand addRadioCommand(int slot, const std::string& id);
 struct DeviceChoice {
     std::string caption;        // what the key says
     std::string accessible;     // "Add Signal generator"
@@ -131,9 +136,11 @@ std::vector<DeviceChoice> addChoices(const std::vector<DeviceRow>& rows, const s
 std::vector<DeviceChoice> addKindChoices();
 // THE ADD-A-RADIO CARD'S DEVICE ROWS (lane RF2): FOXAPI_LIST_DEVICES as the engine has it now. `read` is read_list's contract for that list (the count, `out` filled when index < count).
 using DeviceListRead = std::function<std::int32_t(std::uint32_t index, FoxListItem* out)>;
-std::vector<DeviceRow> readDeviceRowList(const DeviceListRead& read);
+// `fact` reads one engine fact: an id longer than a list entry holds is read whole from it (deviceRowOf).
+using DeviceFactRead = std::function<bool(const std::string& key, std::string& out)>;
+std::vector<DeviceRow> readDeviceRowList(const DeviceListRead& read, const DeviceFactRead& fact = {});
 // Called on the window's tick: while the card is open its rows follow the engine's list (a search that lands, a radio plugged in or pulled out). Closed, nothing is read.
-void followDeviceRows(std::vector<DeviceRow>& rows, bool cardOpen, const DeviceListRead& read);
+void followDeviceRows(std::vector<DeviceRow>& rows, bool cardOpen, const DeviceListRead& read, const DeviceFactRead& fact = {});
 // Every choice the card offers: the devices (addChoices), then the kinds above.
 std::vector<DeviceChoice> addAllChoices(const std::vector<DeviceRow>& rows, const std::vector<std::string>& held);
 // RADIO_ADD's text for a choice and what was typed: the prefix and the trimmed text, "" when the choice needs text and none was typed; a choice without a prefix is its own id.

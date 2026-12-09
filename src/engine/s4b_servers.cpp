@@ -39,6 +39,7 @@ Config configFrom(const cascade::engine::wirec::Settings& s) {
     c.api = s.getBool("srv.api.enabled");
     c.apiAll = s.getBool("srv.api.all");
     c.apiPort = static_cast<int>(s.getInt("srv.api.port"));
+    c.apiToken = s.get("srv.api.token");
     c.mcp = s.getBool("srv.mcp.enabled");
     c.mcpPort = static_cast<int>(s.getInt("srv.mcp.port"));
     c.mcpToken = s.get("srv.mcp.token");
@@ -174,11 +175,39 @@ std::int64_t steadyMs() {
 }
 }  // namespace
 
-// The API's login: the web page's own account (the same user name and password). No password set on the web page: this computer's own programs only (the server refuses to listen
-// beyond this computer then). A good login is remembered for five minutes by a digest of the header, so a program that keeps connecting does not pay the password check each time;
-// wrong attempts are counted per client and past five in five minutes the client is told to wait.
+// The program interface's login. TWO CASES (R2-01).
+//   Other computers ticked: the interface's OWN token ("Authorization: Bearer <token>") and nothing else. The web page's account is not read, checked or asked for on this port, so a
+//   program (or anyone listening on the network) never gets the owner's web password from it. With no token the interface does not listen at all (applyApi).
+//   This computer only: as before, the web page's account when a password is set, open when none is; the token is accepted too, so a program set up with it keeps working.
+// A wrong token or login is counted per client, and past five in five minutes the client is told to wait.
 cascade::net::ApiAuth ServerSet::checkApiAuth(const std::string& authorization, const std::string& client) {
     namespace na = cascade::net;
+    static const std::string kBearer = "Bearer ";
+    const bool tokenOnly = apiTokenOnly_.load(std::memory_order_acquire);
+    const bool bearer = authorization.compare(0, kBearer.size(), kBearer) == 0;
+    if (tokenOnly || bearer) {
+        std::lock_guard<std::mutex> lk(authM_);
+        if (tokenOnly || !apiToken_.empty()) {
+            const std::int64_t nowS = steadyMs() / 1000;
+            const std::string who = "token " + std::to_string(apiGeneration_) + " " + client;   // a new token or new settings start the count afresh
+            if (!throttle_.allow(who, nowS)) { return na::ApiAuth::TooMany; }
+            bool good = false;
+            if (bearer && !apiToken_.empty()) {
+                // the digests are compared, every byte of them, so the time taken says nothing about how much of the token was right
+                std::vector<std::uint8_t> sent, kept;
+                std::string derr;
+                if (na::sha256(reinterpret_cast<const std::uint8_t*>(authorization.data()) + kBearer.size(), authorization.size() - kBearer.size(), sent, derr) &&
+                    na::sha256(reinterpret_cast<const std::uint8_t*>(apiToken_.data()), apiToken_.size(), kept, derr) && sent.size() == kept.size()) {
+                    unsigned diff = 0;
+                    for (std::size_t i = 0; i < sent.size(); ++i) { diff |= static_cast<unsigned>(sent[i] ^ kept[i]); }
+                    good = diff == 0;
+                }
+            }
+            if (!good) { throttle_.recordFailure(who, nowS); return na::ApiAuth::Denied; }
+            throttle_.recordSuccess(who);
+            return na::ApiAuth::Allowed;
+        }
+    }
     const auto readAccount = [this]() {
         Hooks::WebAccount a;
         std::function<Hooks::WebAccount()> fn;
@@ -190,8 +219,7 @@ cascade::net::ApiAuth ServerSet::checkApiAuth(const std::string& authorization, 
         return a;
     };
     const Hooks::WebAccount acct = readAccount();
-    // beyond this computer a missing password is not "open": nobody is let in (the password was removed while the interface was on)
-    if (acct.record.empty()) { return apiNeedsAccount_.load(std::memory_order_acquire) ? na::ApiAuth::Denied : na::ApiAuth::Allowed; }
+    if (acct.record.empty()) { return na::ApiAuth::Allowed; }   // this computer only (beyond it the token decides, above)
     static const std::string kBasic = "Basic ";
     if (authorization.compare(0, kBasic.size(), kBasic) != 0 || authorization.size() > 600) { return na::ApiAuth::Denied; }
     const std::int64_t now = steadyMs();
@@ -231,7 +259,7 @@ cascade::net::ApiAuth ServerSet::checkApiAuth(const std::string& authorization, 
 }
 
 void ServerSet::applyApi(const Config& c) {
-    const bool changed = !configured_ || c.api != cfg_.api || c.apiAll != cfg_.apiAll || c.apiPort != cfg_.apiPort;
+    const bool changed = !configured_ || c.api != cfg_.api || c.apiAll != cfg_.apiAll || c.apiPort != cfg_.apiPort || c.apiToken != cfg_.apiToken;
     if (!changed) { return; }
     if (api_ != nullptr) { api_->stop(); api_.reset(); }
     apiProblem_.clear();
@@ -239,17 +267,18 @@ void ServerSet::applyApi(const Config& c) {
         std::lock_guard<std::mutex> lk(authM_);
         verified_.clear();
         verifiedFor_.clear();
+        apiToken_ = c.apiToken;
+        ++apiGeneration_;
     }
-    apiNeedsAccount_.store(false, std::memory_order_release);
+    apiTokenOnly_.store(c.apiAll, std::memory_order_release);
     if (!c.api) { return; }
-    // beyond this computer the web page's account must exist: without it nobody could be told from anybody
-    if (c.apiAll) {
-        const Hooks::WebAccount acct = hooks_.webAccount ? hooks_.webAccount() : Hooks::WebAccount{};
-        if (acct.record.empty()) { apiProblem_ = "set a password for the web page first: this interface uses the same account, and it will not listen beyond this computer without one"; return; }
+    // beyond this computer the interface needs a token of its own: without it it does not listen at all (a set-up made before the token existed lands here after the update)
+    if (c.apiAll && c.apiToken.empty()) {
+        apiProblem_ = "not listening: for other computers this interface now needs a token of its own, and the web page's password is no longer used for it. Under SYSTEM, Outputs, Program interface, press Make a new token and give it to your program";
+        return;
     }
-    apiNeedsAccount_.store(c.apiAll, std::memory_order_release);
     {
-        const Hooks::WebAccount acct = hooks_.webAccount ? hooks_.webAccount() : Hooks::WebAccount{};
+        const Hooks::WebAccount acct = (!c.apiAll && hooks_.webAccount) ? hooks_.webAccount() : Hooks::WebAccount{};
         apiAccountPrint_ = acct.user + std::string(1, '\x1f') + acct.record;
     }
     lastAccountCheckMs_ = steadyMs();
@@ -258,6 +287,7 @@ void ServerSet::applyApi(const Config& c) {
     ac.allowAllInterfaces = c.apiAll;
     ac.port = static_cast<std::uint16_t>(c.apiPort);
     ac.requireAuth = c.apiAll;
+    if (c.apiAll) { ac.challenge = "Bearer realm=\"FoxSDR\""; }
     auto server = std::make_unique<cascade::net::ApiServer>(ac, hub_, [this](const std::string& a, const std::string& peer) { return checkApiAuth(a, peer); });
     std::string why;
     if (!server->start(why)) { apiProblem_ = why.empty() ? std::string("the interface could not start") : why; return; }
@@ -306,7 +336,7 @@ void ServerSet::controlPass() {
         lastHostNamesMs_ = now;   // the owner's "Allowed web origins" list may change while the interface runs
         api_->setHostNames(hooks_.hostNames());
     }
-    if (api_ != nullptr && hooks_.webAccount && now - lastAccountCheckMs_ >= 500) {
+    if (api_ != nullptr && !cfg_.apiAll && hooks_.webAccount && now - lastAccountCheckMs_ >= 500) {
         // the web page's user name or password changed (or was set or removed): every client signed in under the old account is ended now, and the next login is judged afresh
         lastAccountCheckMs_ = now;
         const Hooks::WebAccount acct = hooks_.webAccount();
@@ -477,7 +507,7 @@ void ServerSet::facts(const std::function<void(const std::string&, const std::st
     fact("srv.api.refused", std::to_string(as.refusedRequests + as.refusedFull + as.authDenied + as.errors));
     fact("srv.api.tunes", std::to_string(controlTunes_.load()));
     fact("srv.api.problem", apiProblem_);
-    fact("srv.api.scope", cfg_.api ? (cfg_.apiAll ? std::string("reachable from other computers on your network; each program must sign in with the web page's account, which is sent without encryption") : scopeOf(false)) : std::string());
+    fact("srv.api.scope", cfg_.api ? (cfg_.apiAll ? std::string("reachable from other computers on your network; each program must send this interface's own token, which crosses the network without encryption") : scopeOf(false)) : std::string());
     const bool mcpOn = mcp_ != nullptr && mcp_->running();
     fact("srv.mcp.running", mcpOn ? "1" : "0");
     fact("srv.mcp.port", mcpOn ? std::to_string(mcp_->port()) : std::string());
