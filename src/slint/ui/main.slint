@@ -622,7 +622,9 @@ export component MainWindow inherits Window {
                         VerticalLayout { alignment: center; StopKey { running: root.running; tooltip: root.running ? @tr("Stop the receiver") : @tr("Start the receiver"); clicked => { root.stop-clicked(); } TourAnchor { stop: 2; } } }
                         GridLayout { spacing-horizontal: 14px; spacing-vertical: 6px; y: (parent.height - self.height) / 2;
                             Row { Lamp { caption: @tr("RUN");  state: root.running  ? LampState.green : LampState.off; } Lamp { caption: @tr("DEC");  state: root.decoding ? LampState.green : LampState.off; } }
-                            Row { LampKey { caption: @tr("MUTE"); state: root.muted ? LampState.amber : LampState.off; own: root.mute-own; tooltip: root.mute-tip; name: @tr("Mute the sound"); pressed => { root.shortcut("mute"); } } Lamp { caption: @tr("FAIL"); state: root.failed   ? LampState.red   : LampState.off; } }
+                            Row { LampKey { caption: @tr("MUTE"); state: root.muted ? LampState.amber : LampState.off; own: root.mute-own; tooltip: root.mute-tip; name: @tr("Mute the sound");
+                                pressed => { root.shortcut("mute"); }   // not-translated: the key action's own name, not words on screen
+                            } Lamp { caption: @tr("FAIL"); state: root.failed   ? LampState.red   : LampState.off; } }
                         }
                     }
                     if !sb.two-rows : VLine { x: sb.x-freq - 15px; y: (Theme.strip-h - 72px) / 2; }
