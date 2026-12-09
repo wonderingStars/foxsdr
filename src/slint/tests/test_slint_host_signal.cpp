@@ -299,7 +299,43 @@ void sectionAdvisoryFold() {
     CHECK(advisorySignature(Tone::Warn, {"ab", "c"}) != advisorySignature(Tone::Warn, {"a", "bc"}));   // the paragraph boundary counts
 }
 
+// THE SELECTED RADIO'S OWN LINES (lane RF2, 0.99.120): the engine's status facts are the first radio's. With a later radio selected the Source section shows that radio's refusal and
+// frequency note (fact.radio.<n>.sourceError / .refusal / .tuneNote / .fault), and never the first radio's.
+void testTheSelectedRadiosLines() {
+    Rig r = rtlOpen();
+    r.t.facts["fact.status.sourceError"] = "radio one: the gain was refused";
+    r.t.facts["fact.status.tuneMismatchNote"] = "radio one: cannot tune";
+    r.t.facts["fact.status.deviceFault"] = "radio one: it stopped";
+    // radio 1 selected: today's lines
+    const SourceModel one = readSource(r.t, r.s, r.o);
+    CHECK(one.error_line == "radio one: the gain was refused" && one.mismatch_note == "radio one: cannot tune");
+    // radio 2 selected, nothing wrong with it: nothing of radio 1's
+    r.o.selected_radio = 2;
+    const SourceModel quiet = readSource(r.t, r.s, r.o);
+    CHECK(quiet.error_line.empty() && quiet.mismatch_note.empty());
+    // radio 2's own
+    r.t.facts["fact.radio.2.sourceError"] = "radio two: that antenna port is not fitted";
+    r.t.facts["fact.radio.2.tuneNote"] = "radio two: cannot tune";
+    const SourceModel two = readSource(r.t, r.s, r.o);
+    CHECK(two.error_line == "radio two: that antenna port is not fitted");
+    CHECK(two.mismatch_note == "radio two: cannot tune");
+    // the refusal of the radio itself (it is on the generator)
+    r.t.facts.erase("fact.radio.2.sourceError");
+    r.t.facts["fact.radio.2.refusal"] = "radio two: did not open. The receiver is running on the signal generator.";
+    CHECK(readSource(r.t, r.s, r.o).error_line == "radio two: did not open. The receiver is running on the signal generator.");
+    // a stopped radio 2 gives radio 2's reason
+    Rig f = rtlOpen();
+    f.o.selected_radio = 2;
+    f.s.flags |= FOXAPI_RX_FAULTED;
+    f.t.facts["fact.status.deviceFault"] = "radio one: it stopped";
+    f.t.facts["fact.radio.2.fault"] = "radio two: the cable came out";
+    const SourceModel stopped = readSource(f.t, f.s, f.o);
+    CHECK(has(stopped.stopped_line, "radio two: the cable came out"));
+    CHECK(!has(stopped.stopped_line, "radio one"));
+}
+
 int main() {
+    testTheSelectedRadiosLines();
     sectionAdvisoryFold();
     testTheInstallDriverTracker();
     testTheInstallDriverKey();

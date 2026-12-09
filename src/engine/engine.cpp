@@ -79,6 +79,7 @@
 #include "source/rtl_tcp_source.hpp"
 #include "source/kiwisdr_source.hpp"
 #include "engine/wire_b_sources.hpp"   // wire-b
+#include "source/one_radio_rows.hpp"
 #include "source/rsp_rows.hpp"
 #include "source/soapy_enum_proc.hpp"
 #include "core/device_scan_plan.hpp"
@@ -1806,13 +1807,8 @@ void Engine::scanSoapy(bool userRefresh) {
         // points at it. Only a Soapy device can be open with no scan behind
         // it (restored from the config, or opened before the gate closed).
         if (rx().soapyView_ == nullptr || rx().deviceArgs_.empty()) { return; }
-        bool listed = false;
-        for (std::size_t i = 0; i < soapyDevices_.size(); ++i) {
-            if (soapyDevices_[i].args == rx().deviceArgs_) {
-                listed = true;
-                sourceSel_ = soapyRowBase() + static_cast<int>(i);
-            }
-        }
+        const auto isOpen = [this](const cascade::source::SoapyDeviceInfo& d) { return d.args == rx().deviceArgs_; };
+        const bool listed = std::any_of(soapyDevices_.begin(), soapyDevices_.end(), isOpen) || std::any_of(soapyHidden_.begin(), soapyHidden_.end(), isOpen);
         if (!listed) {
             // The row a scan would have produced, from what the open
             // itself told us: the live name less its "SoapySDR: " prefix
@@ -1825,7 +1821,10 @@ void Engine::scanSoapy(bool userRefresh) {
             if (colon != std::string::npos) { row.label = row.label.substr(colon + 2); }
             row.args = rx().deviceArgs_;
             soapyDevices_.push_back(std::move(row));
-            sourceSel_ = soapyRowBase() + static_cast<int>(soapyDevices_.size() - 1);
+        }
+        applyOneRadioRows();
+        for (std::size_t i = 0; i < soapyDevices_.size(); ++i) {
+            if (soapyDevices_[i].args == rx().deviceArgs_) { sourceSel_ = soapyRowBase() + static_cast<int>(i); }
         }
     };
 
@@ -1936,12 +1935,17 @@ void Engine::pollSourceAsync() {
         // the rows of the drivers it left out are KEPT from the old list - the
         // open radio's own row among them - and not silently dropped.
         std::vector<cascade::source::SoapyDeviceInfo> kept;
-        for (const auto& d : soapyDevices_) {
-            if (cascade::gui::rowFromSkippedDriver(soapyScanSkip_, d.args)) { kept.push_back(d); }
+        for (const std::vector<cascade::source::SoapyDeviceInfo>* old : {&soapyDevices_, &soapyHidden_}) {
+            for (const auto& d : *old) {
+                if (cascade::gui::rowFromSkippedDriver(soapyScanSkip_, d.args)) { kept.push_back(d); }
+            }
         }
         soapyDevices_.clear();
+        soapyHidden_.clear();
         for (auto& d : found) {
-            if (!isAudioDriver(d.args)) { soapyDevices_.push_back(std::move(d)); }
+            if (isAudioDriver(d.args)) { continue; }
+            std::erase(soapyTwinned_, d.args);   // seen by this search: it is here, whatever the last one made of it
+            soapyDevices_.push_back(std::move(d));
         }
         for (auto& d : kept) {
             const bool present = std::any_of(soapyDevices_.begin(), soapyDevices_.end(),
@@ -1950,6 +1954,7 @@ void Engine::pollSourceAsync() {
                                              });
             if (!present) { soapyDevices_.push_back(std::move(d)); }
         }
+        applyOneRadioRows();
         soapyScanSkip_.clear();
         soapyScanPending_ = false;
         // What THIS scan left out for having nothing to find - replacing the
@@ -1971,11 +1976,11 @@ void Engine::pollSourceAsync() {
         // THE DIAGNOSTICS THE SOURCE SECTION SAYS A LANDED SCAN WITH, taken here, once, and not asked of the
         // runtime by every frame that draws them (API 0.3 8.10). Only a WHOLE scan that found nothing is
         // evidence of "no radio hardware"; a scan beside an open radio left drivers out on purpose.
-        takeScanDiagnostics(!soapyScanPartial_ && soapyDevices_.empty());
+        takeScanDiagnostics(!soapyScanPartial_ && soapyDevices_.empty() && soapyHidden_.empty());
         // A SCAN THAT FOUND NO RADIO AT ALL, counted anonymously (0.99.64, core/health_events.hpp): the whole-bus scan, not one that left some
         // drivers out beside an open radio, and with the native list empty too. The ledger keeps one a session, so a Refresh that finds
         // nothing again is not a second.
-        if (!soapyScanPartial_ && soapyDevices_.empty() && foundNativeRows(nativeDevices_) == 0) {
+        if (!soapyScanPartial_ && soapyDevices_.empty() && soapyHidden_.empty() && foundNativeRows(nativeDevices_) == 0) {
             cascade::core::health::noteScanNone();
         }
         // WHAT THE SOAPY SCAN LISTED is the journal's radio_found (radio reports), once per radio per scan.
@@ -2190,6 +2195,7 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
             fell.swap(g_fellBack);
         }
         for (const FellBackNative& f : fell) {
+            noteNativeOpen(f.kind, f.args, false);
             if (f.startHeld) { journalOpenStart(f.kind, f.args, cascade::core::radioreport::Trigger::SavedRetry, f.requestRateHz); }
             reportFailedOpen(f.kind, f.args, f.error.empty() ? std::string("device open failed") : f.error,
                              f.recovery ? cascade::core::radioreport::Trigger::AutoReopen
@@ -2376,6 +2382,8 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
         }
         rx().openError_ = why;
         ++rx().openSeq_;
+        noteNativeOpen(r.kind, r.args, false);
+        applyOneRadioRowsAndFollow();   // the radio's SoapySDR row is offered now, if it has one
         return;
     }
     // THE SAVED RADIO IS OPEN AFTER ALL: the restore's "did not open" sentence is no longer true (an added radio's refusal says the same).
@@ -2483,6 +2491,8 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
     // radio now open, not the one in front of the radio just closed.
     applyConverterForSource();
     sourceSel_ = r.row;
+    noteNativeOpen(r.kind, r.args, true);
+    applyOneRadioRowsAndFollow();
     // SERIAL STRIPPED, exactly as everywhere else this string is recorded.
     // "which radio, at what rate" is the single most useful line in the run-up
     // to a fault, because vendor SDR modules are third-party code running
@@ -3496,6 +3506,7 @@ void Engine::scanNative(bool waitForSdrPlay) {
         sdrPlayAdvice_ = std::move(walk.sdrPlayAdvice);
         sdrPlayApiDetail_ = std::move(walk.sdrPlayApiDetail);
         sdrPlayRowsFound_ = walk.sdrPlayRowsFound;
+        applyOneRadioRows();
         followSourceRowAfterRescan(rowsBefore);
         radioReportsScanLanded(/*native=*/true, /*soapy=*/false);
         return;
@@ -3519,6 +3530,7 @@ void Engine::scanNative(bool waitForSdrPlay) {
         }
         nativeUnbound_.clear();
         dropRefusedMiricsSoapyRows();
+        applyOneRadioRows();
         followSourceRowAfterRescan(rowsBefore);
         radioReportsScanLanded(/*native=*/true, /*soapy=*/false);
         return;
@@ -3624,8 +3636,15 @@ void Engine::scanNative(bool waitForSdrPlay) {
         nativeDevices_, sdrPlayApiInstalled, cascade::source::kNativeMiricsOpenUnsafeWithApi);
     {
         const std::size_t before = nativeDevices_.size();
+        // (lane RF2: a Mirics radio that is open or saved keeps its row, whatever the API lists beside it)
+        std::vector<std::string> miricsInUse;
+        for (const std::unique_ptr<Receiver>& r : receivers_) {
+            if (!r) { continue; }
+            if (r->sourceKind_ == "mirisdr") { miricsInUse.push_back(r->deviceArgs_); }
+            if (r->restoreKeep_.valid() && r->restoreKeep_.kind == "mirisdr") { miricsInUse.push_back(r->restoreKeep_.nativeArgs); }
+        }
         nativeDevices_ = cascade::source::withoutDuplicateRsps(
-            nativeDevices_, sdrPlayApiInstalled, cascade::source::kNativeMiricsOpenUnsafeWithApi);
+            nativeDevices_, sdrPlayApiInstalled, cascade::source::kNativeMiricsOpenUnsafeWithApi, miricsInUse);
         const std::size_t hidden = before - nativeDevices_.size();
         if (hidden > 0) {
             // LOGGED, because a row that vanishes without explanation is the
@@ -3764,27 +3783,93 @@ void Engine::scanNative(bool waitForSdrPlay) {
     // Soapy scan: a lost session, or an RSP the API now lists. The selection
     // is followed by what it is, below, so a row that goes does not move it.
     dropRefusedMiricsSoapyRows();
+    applyOneRadioRows();
     followSourceRowAfterRescan(rowsBefore);
     radioReportsScanLanded(/*native=*/true, /*soapy=*/false);   // radio_found for each native radio, and each one present but unreachable
+}
+
+void Engine::applyOneRadioRows() {
+    std::vector<cascade::source::SoapyDeviceInfo> every = soapyDevices_;
+    every.insert(every.end(), soapyHidden_.begin(), soapyHidden_.end());
+    const std::vector<int> twin = cascade::source::nativeTwinsOfSoapyRows(nativeDevices_, every);
+    // THE SOAPYSDR RADIOS SOMEBODY HAS OR WANTS keep their rows whatever stands beside them: one open on any receiver, one a saved radio still names, a patch part's.
+    std::vector<std::string> wanted(soapyAskedFor_.begin(), soapyAskedFor_.end());
+    for (const std::unique_ptr<Receiver>& r : receivers_) {
+        if (!r) { continue; }
+        if (r->device_ != nullptr && r->sourceKind_ == "soapy") { wanted.push_back(r->deviceArgs_); }
+        if (r->restoreKeep_.valid() && r->restoreKeep_.kind == "soapy") { wanted.push_back(r->restoreKeep_.soapyArgs); }
+    }
+    for (const cascade::core::patch::Node& n : patchGraph_.nodes()) {
+        if (cascade::core::patch::deviceDriver(n.device) == "soapy") { wanted.push_back(cascade::core::patch::deviceArgs(n.device)); }
+    }
+    const auto isWanted = [&wanted](const std::string& args) {
+        return std::any_of(wanted.begin(), wanted.end(), [&args](const std::string& w) { return cascade::source::sameSoapyRadio(w, args); });
+    };
+
+    std::vector<cascade::source::SoapyDeviceInfo> offered;
+    std::vector<cascade::source::SoapyDeviceInfo> leftOut;
+    std::vector<std::string> twinned;
+    for (std::size_t i = 0; i < every.size(); ++i) {
+        const cascade::source::SoapyDeviceInfo& d = every[i];
+        if (twin[i] >= 0) {
+            const cascade::source::NativeDeviceInfo& n = nativeDevices_[static_cast<std::size_t>(twin[i])];
+            twinned.push_back(d.args);
+            if (isWanted(d.args) || nativeOpenFailed_.count(n.driver + "|" + n.args) != 0u) { offered.push_back(d); } else { leftOut.push_back(d); }
+            continue;
+        }
+        // IT HAD A NATIVE RADIO BESIDE IT AND THAT RADIO HAS GONE: so has this row (a search beside an open radio may not be able to say so itself). Not for SDRplay, whose
+        // native rows arrive late, from its service.
+        const bool wasTwinned = std::find(soapyTwinned_.begin(), soapyTwinned_.end(), d.args) != soapyTwinned_.end();
+        const std::string family = cascade::source::nativeTwinDriver(cascade::source::argsValue(d.args, "driver"));
+        if (wasTwinned && family != "sdrplay" && !isWanted(d.args)) { continue; }
+        offered.push_back(d);
+    }
+    soapyTwinned_ = std::move(twinned);
+    const bool moved = offered.size() != soapyDevices_.size() ||
+                       !std::equal(offered.begin(), offered.end(), soapyDevices_.begin(), [](const auto& a, const auto& b) { return a.args == b.args && a.label == b.label; });
+    soapyDevices_ = std::move(offered);
+    soapyHidden_ = std::move(leftOut);
+    if (moved && !soapyHidden_.empty()) { cascade::core::diagLogf("source: %zu SoapySDR row(s) left out - FoxSDR drives the same radio itself", soapyHidden_.size()); }
+}
+
+void Engine::applyOneRadioRowsAndFollow() {
+    const std::vector<cascade::gui::SourceRowKey> rowsBefore = sourceRowKeys();
+    applyOneRadioRows();
+    followSourceRowAfterRescan(rowsBefore);
+}
+
+void Engine::noteNativeOpen(const std::string& kind, const std::string& args, bool opened) {
+    if (kind == "soapy" || !cascade::gui::isNativeSourceKind(kind)) { return; }
+    if (opened) {
+        nativeOpenFailed_.erase(kind + "|" + args);
+    } else {
+        nativeOpenFailed_.insert(kind + "|" + args);
+    }
 }
 
 void Engine::dropRefusedMiricsSoapyRows() {
     // Only a list that holds a Mirics-family row needs the API's state, and
     // asking it loads the vendor library: a machine with no such row never does.
     bool any = false;
-    for (const cascade::source::SoapyDeviceInfo& d : soapyDevices_) {
-        if (cascade::source::isMiricsSoapyArgs(d.args)) {
-            any = true;
-            break;
+    for (const std::vector<cascade::source::SoapyDeviceInfo>* rows : {&soapyDevices_, &soapyHidden_}) {
+        for (const cascade::source::SoapyDeviceInfo& d : *rows) {
+            if (cascade::source::isMiricsSoapyArgs(d.args)) { any = true; }
         }
     }
     if (!any) { return; }
-    const std::size_t before = soapyDevices_.size();
-    soapyDevices_ = cascade::source::withoutRefusedMiricsSoapyRows(
-        soapyDevices_, cascade::source::sdrPlayApiState(),
+    // (judged together with the rows left out beside a native radio, and each list then keeps what was kept)
+    std::vector<cascade::source::SoapyDeviceInfo> every = soapyDevices_;
+    every.insert(every.end(), soapyHidden_.begin(), soapyHidden_.end());
+    const std::vector<cascade::source::SoapyDeviceInfo> kept = cascade::source::withoutRefusedMiricsSoapyRows(
+        every, cascade::source::sdrPlayApiState(),
         cascade::source::sdrPlayPublishedNativeRows(), cascade::source::kNativeMiricsOpenUnsafeWithApi,
         rx().soapyView_ != nullptr ? rx().deviceArgs_ : std::string());
-    const std::size_t hidden = before - soapyDevices_.size();
+    const std::size_t hidden = every.size() - kept.size();
+    for (std::vector<cascade::source::SoapyDeviceInfo>* rows : {&soapyDevices_, &soapyHidden_}) {
+        std::erase_if(*rows, [&kept](const cascade::source::SoapyDeviceInfo& d) {
+            return std::none_of(kept.begin(), kept.end(), [&d](const cascade::source::SoapyDeviceInfo& k) { return k.args == d.args; });
+        });
+    }
     if (hidden > 0) {
         // LOGGED, like the native rows hidden beside it: a row that vanishes
         // without explanation is the report this prevents from the other side.
@@ -8005,6 +8090,12 @@ bool Engine::selectSourceById(const std::string& id) {
             }
         }
     } else {
+        // (a row left out beside its native radio is still there to be asked for by name)
+        const auto named = [&args](const cascade::source::SoapyDeviceInfo& d) { return d.args == args; };
+        if (std::any_of(soapyDevices_.begin(), soapyDevices_.end(), named) || std::any_of(soapyHidden_.begin(), soapyHidden_.end(), named)) {
+            soapyAskedFor_.insert(args);
+            applyOneRadioRowsAndFollow();
+        }
         for (std::size_t i = 0; i < soapyDevices_.size(); ++i) {
             if (soapyDevices_[i].args == args) {
                 selectSource(soapyRowBase() + static_cast<int>(i));
@@ -12378,6 +12469,8 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
             // rule above is about the ring, and this string only ever reaches
             // the screen of the person who chose the file.
             rx().restoreKeepLabel_ = cascade::gui::fileNameOf(cfg.iqFilePath);
+            // ...and the line says that the generator is what runs, as a radio's does and as an added radio's file does (lane RF2): the status chip follows it.
+            rx().sourceError_ = cascade::gui::radioNotOpenedSentence(rx().restoreKeepLabel_, rx().sourceError_);
             // Nothing is ticked in the dropdown, for the same reason the
             // device branch gives: the generator is not what the user chose.
             sourceSel_ = -1;
@@ -12434,6 +12527,7 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
             // and the native driver's own failure, as the radio_fail it is (the route taken afterwards is the recovery above)
             reportFailedOpen(kind, args, rx().sourceError_, cascade::core::radioreport::Trigger::StartupRestore, /*superseded=*/false, cfg.sampleRateHz, restoreOpenMs);
             const std::string nativeKey = cascade::core::converterRadioKey(kind, args);
+            noteNativeOpen(kind, args, false);
             kind = "soapy";
             args = fallbackSoapyArgs;
             dev = openDeviceSync(kind, args, cfg.sampleRateHz);
@@ -12449,10 +12543,13 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
             // A frequency the converter cannot deliver (0 Hz or below at the
             // radio) is not sent at all; the radio stays at its own default.
             const double radioHz = radioHzForSource(kind, args, cfg.centerHz);
+            // WHETHER THE RADIO TOOK IT (lane RF2): a saved frequency it will not tune to was dropped without a word. Said below, once the radio is installed.
+            bool savedFrequencyTaken = false;
+            g_tuneRefusalMark = rre::refusalSequence();   // (noteTuneRefused reads it: a refusal the driver has already filed is not filed again)
             if (radioHz > 0.0 || !cascade::core::converterActive(converterForKey(
                                      cascade::core::converterRadioKey(kind, args)))) {
                 // Through the radio's crystal correction too (0.99.56).
-                dev->setCenterFrequencyHz(
+                savedFrequencyTaken = dev->setCenterFrequencyHz(
                     ppmPreTellHz(kind, args, dev->hasFrequencyCorrection(), radioHz));
             }
             rx().device_ = dev.get();
@@ -12481,6 +12578,8 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
             cascade::core::health::noteRadioOpen(kind);
             healthWatchSamples(kind);
             applyConverterForSource();
+            noteNativeOpen(kind, args, true);
+            applyOneRadioRows();
             // Point the combo at the restored device if this machine still
             // enumerates it; -1 otherwise (preview falls back to live name).
             sourceSel_ = -1;
@@ -12503,6 +12602,8 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
                                     rx().pipeline_.activeSource().sampleRateHz());
             journalOpenOk(kind, args, cascade::core::radioreport::Trigger::StartupRestore, cfg.sampleRateHz, restoreOpenMs);
             journalSettingsAtOpen(kind, args);
+            // The same sentence a typed frequency gets: what was asked, and the range (nothing for a refusal inside it, which is a busy driver).
+            if (!savedFrequencyTaken && cfg.centerHz > 0.0) { noteTuneRefused(cfg.centerHz, /*isPluginPreset=*/false); }
         } else {
             // THE SAVED RADIO WOULD NOT OPEN, counted anonymously (0.99.64,
             // core/health_events.hpp): the driver kind and a reason class,
@@ -12589,6 +12690,8 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
             // preview names the saved radio instead, so the generator is
             // never shown as though the user had picked it.
             sourceSel_ = -1;
+            noteNativeOpen(kind, args, false);
+            applyOneRadioRows();   // (the radio's SoapySDR row is offered now, if it has one; the box stays on no row)
         }
     } else if (cfg.sourceKind == "soapy" || isNativeSourceKind(cfg.sourceKind)) {
         // A SAVED RADIO KIND WITH NO DEVICE NAMED (found on real hardware 2026-11-13 and again 2026-11-16): every branch above wants arguments, so a

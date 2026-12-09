@@ -194,7 +194,7 @@ inline bool nativeRspHiddenByApi(const NativeDeviceInfo& row,
 // Either way, when the API is not installed at all, native access is the
 // only way in and nothing is hidden.
 inline std::vector<NativeDeviceInfo> withoutDuplicateRsps(
-    const std::vector<NativeDeviceInfo>& rows, bool apiInstalled, bool nativeOpenUnsafe) {
+    const std::vector<NativeDeviceInfo>& rows, bool apiInstalled, bool nativeOpenUnsafe, const std::vector<std::string>& keepArgs = {}) {
     if (!apiInstalled) { return rows; }
     std::vector<NativeDeviceInfo> apiRows;
     for (const NativeDeviceInfo& r : rows) {
@@ -202,10 +202,29 @@ inline std::vector<NativeDeviceInfo> withoutDuplicateRsps(
     }
     // (No early return for "Linux and the API listed nothing": the predicate
     // answers false for every row then, so the list comes back unchanged.)
+    // THE RSP1 THAT NAMES ITSELF ONLY AS THE CHIP (lane RF2): its native row reads "Mirics MSi2500" (a television stick's does too, so the row stays unless the API lists an
+    // RSP1 itself). One API RSP1 answers for one such row, the same serial when both name one; never a row in `keepArgs`, the radio that is open or saved.
+    std::vector<bool> spoken(apiRows.size(), false);
+    const auto answeredByApiRsp1 = [&](const NativeDeviceInfo& r) {
+        if (r.driver != "mirisdr" || r.label.rfind("Mirics MSi2500", 0) != 0) { return false; }
+        for (const std::string& k : keepArgs) {
+            if (k == r.args) { return false; }
+        }
+        const std::string mine = serialFromArgs(r.args);
+        for (std::size_t i = 0; i < apiRows.size(); ++i) {
+            const std::string& label = apiRows[i].label;
+            const bool rsp1 = label == "SDRplay RSP1" || label.rfind("SDRplay RSP1 ", 0) == 0;
+            const std::string theirs = serialFromArgs(apiRows[i].args);
+            if (!rsp1 || spoken[i] || (!mine.empty() && !theirs.empty() && mine != theirs)) { continue; }
+            spoken[i] = true;
+            return true;
+        }
+        return false;
+    };
     std::vector<NativeDeviceInfo> out;
     out.reserve(rows.size());
     for (const NativeDeviceInfo& r : rows) {
-        if (nativeRspHiddenByApi(r, apiRows, nativeOpenUnsafe)) { continue; }
+        if (nativeRspHiddenByApi(r, apiRows, nativeOpenUnsafe) || answeredByApiRsp1(r)) { continue; }
         out.push_back(r);
     }
     return out;

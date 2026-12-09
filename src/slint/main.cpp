@@ -2777,17 +2777,10 @@ int main(int argc, char** argv) {
         for (int s = 0; s < kMaxRadios; ++s) { if (workspace.occupied(s) && (deckStates[static_cast<std::size_t>(s)].flags & FOXAPI_RX_RUNNING) != 0u) { return true; } }
         return false;
     };
-    const auto readDeviceRows = [&] {
-        deviceRows.clear();
-        const std::int32_t n = api->read_list(session, FOXAPI_LIST_DEVICES, 0, nullptr);
-        foxsdr::slintkit::LiveTable table(api, session);
-        for (std::int32_t i = 0; i < n && i < 64; ++i) {
-            FoxListItem it{}; it.structSize = sizeof(it);
-            if (api->read_list(session, FOXAPI_LIST_DEVICES, static_cast<std::uint32_t>(i), &it) <= i) { break; }
-            // An id longer than the entry holds is read whole (radio_mix_logic deviceRowOf): a cut one opens nothing, or something else.
-            deviceRows.push_back(deviceRowOf(i, it, [&table](const std::string& key, std::string& out) { return table.fact(key, out); }));
-        }
-    };
+    // (lane RF2: named objects, because the tick follows the same list while the card is open; the fact reader gives a cut id its whole text)
+    const DeviceListRead deviceListRead = [&](std::uint32_t i, FoxListItem* out) { return api->read_list(session, FOXAPI_LIST_DEVICES, i, out); };
+    const DeviceFactRead deviceFactRead = [&](const std::string& key, std::string& out) { foxsdr::slintkit::LiveTable table(api, session); return table.fact(key, out); };
+    const auto readDeviceRows = [&] { deviceRows = readDeviceRowList(deviceListRead, deviceFactRead); };
     const auto addFromCard = [&](int slot, int choice, const std::string& typed) {
         // The devices on offer are those not already held (radio_mix_logic addChoices); the engine's ledger has the last word and its refusal is shown as it worded it.
         std::vector<std::string> held;
@@ -3684,11 +3677,12 @@ int main(int argc, char** argv) {
         ui->set_decoding((state.flags & FOXAPI_RX_DECODER_ACTIVE) != 0);
         ui->set_muted(cascade::gui::masterMuteLamp(state));
         if (tickNo % 8 == 1) {   // the generator standing in for a radio that did not open is shown as the window's own fault state: the FAIL lamp and the receiver chip (host_logic.cpp statusCards)
-            std::string standIn, line;
             standInSentence.clear();
             faultSentence.clear();
-            if (world.fact("fact.status.deviceFault", line) && cascade::core::plainerr::isHpsdrSentence(line)) { faultSentence = cascade::core::plainerr::plainStoppedText(line); }   // (lane HL1)
-            if (world.fact("fact.source.standin", standIn) && standIn == "1" && world.fact("fact.status.sourceError", line)) { standInSentence = cascade::core::plainerr::plainSourceLine(line); }
+            const RadioTrouble trouble = selectedRadioTrouble(radios.selected + 1, [&](const char* key, std::string& out) { return world.fact(key, out); });   // (lane RF2: the selected radio's, not always the first's)
+            if (cascade::core::plainerr::isHpsdrSentence(trouble.fault)) { faultSentence = cascade::core::plainerr::plainStoppedText(trouble.fault); }   // (lane HL1)
+            const std::string& line = trouble.standIn;
+            if (!line.empty()) { standInSentence = cascade::core::plainerr::plainSourceLine(line); }
         }
         ui->set_failed((state.flags & FOXAPI_RX_FAULTED) != 0 || !standInSentence.empty());
         ui->set_maximised(ui->window().is_maximized());
@@ -3960,6 +3954,7 @@ int main(int argc, char** argv) {
             deck.soloRadio = soloRadio;
             std::vector<std::string> held;
             for (int s = 0; s < kMaxRadios; ++s) { if (workspace.occupied(s) && !radioFacts[static_cast<std::size_t>(s)].device.empty()) { held.push_back(radioFacts[static_cast<std::size_t>(s)].device); } }
+            followDeviceRows(deviceRows, addOpen && tickNo % 8 == 0, deviceListRead, deviceFactRead);   // the search answers on a later pass, and a radio may come or go while the card is open
             deck.choices = addAllChoices(deviceRows, held);
             deck.freeSlots = kMaxRadios - workspace.radioCount();
             deck.addNote = addNote;
@@ -4118,7 +4113,7 @@ int main(int argc, char** argv) {
                 foxsdr::slintworkspace::PaneContext ctx;
                 ctx.texts = paneTexts(slot + 1, rv.state, slot == radios.selected ? paneGainOfSelected : std::string());
                 ctx.decoder = (seam && seam->fake(slot)) ? std::string() : radioDecoder[static_cast<std::size_t>(slot)];
-                ctx.notice = paneNotice(radioFacts[static_cast<std::size_t>(slot)].refusal, restoreText, slot + 1);
+                ctx.notice = paneNotice(radioFacts[static_cast<std::size_t>(slot)].refusal, restoreText, slot + 1, cascade::core::plainerr::plainSourceLine(radioFacts[static_cast<std::size_t>(slot)].note));
                 if (seam && slot == 1) { ctx.decoder = "APRS"; }   // TEST SEAM: one made-up decoder chip, so the pane's chip is seen
                 ctx.traceMode = traceMode;
                 const auto h = paneHover[static_cast<std::size_t>(slot)];
@@ -4912,7 +4907,7 @@ int main(int argc, char** argv) {
                 else if (field == "rate") { out = fmt("%.0f", st.sampleRateHz); }
                 // SCREEN STAGE S6: what radio n's pane says about its device and what the engine lists for THIS radio (read_radio_list by number, whatever the selection is)
                 else if (field == "decoder") { out = radioDecoder[static_cast<std::size_t>(s)]; }
-                else if (field == "notice") { out = paneNotice(radioFacts[static_cast<std::size_t>(s)].refusal, restoreText, s + 1); }
+                else if (field == "notice") { out = paneNotice(radioFacts[static_cast<std::size_t>(s)].refusal, restoreText, s + 1, cascade::core::plainerr::plainSourceLine(radioFacts[static_cast<std::size_t>(s)].note)); }
                 else if (field == "gains" || field == "rates" || field == "antennas" || field == "gainstage" || field == "ratenames" || field == "antennanames") {
                     const std::uint32_t list = (field == "gains" || field == "gainstage") ? FOXAPI_LIST_GAINS : (field == "rates" || field == "ratenames") ? FOXAPI_LIST_SAMPLE_RATES : FOXAPI_LIST_ANTENNAS;
                     int n = 0;

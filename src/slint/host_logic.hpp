@@ -13,6 +13,7 @@
 #include <cstdint>
 #include "core/access_number_format.hpp"
 #include <deque>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -176,6 +177,13 @@ struct HostExtras {
     std::string faultSentence;                             // "" none; else a stopped stream's whole sentence, written for the person (an HPSDR radio's): shown beside the FAULT chip
 };
 std::vector<StatusCardModel> statusCards(const FoxReceiverState& state, const HostExtras& extras);
+
+// HostExtras::standInSentence and faultSentence for the SELECTED radio, as the engine words them (lane RF2). `fact` reads one fact.* key. The first radio's are the status facts (fact.source.standin
+// says the generator stands in; its sentence is the source line, or the sound card's "not connected" line); a later radio's are its own refusal and stop reason, never the first radio's.
+struct RadioTrouble {
+    std::string standIn, fault;
+};
+RadioTrouble selectedRadioTrouble(int radio, const std::function<bool(const char* key, std::string& value)>& fact);
 
 // The decoder output rate over a window of at least two seconds, "measuring" until the window has filled.
 class OutputRate {

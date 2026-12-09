@@ -641,6 +641,8 @@ std::uint64_t Engine::apiListsFingerprint() {
         f.value(receivers_[n - 1u]->pipeline_.oirtActive());   // (fact.radio.<n>.stereo.decoder follows the pipeline's own state, which no command moves)
         f.text(receivers_[n - 1u]->claimedKey_);
         f.text(receivers_[n - 1u]->refusal_);
+        f.text(receivers_[n - 1u]->sourceError_);        // (lane RF2: fact.radio.<n>.sourceError and .tuneNote)
+        f.text(receivers_[n - 1u]->tuneMismatchNote_);
         f.value(receivers_[n - 1u]->openSeq_);   // (lane HL1) how the last open ended, and whether its samples have begun
         f.value(receivers_[n - 1u]->pipeline_.sourceSamplesRead() > receivers_[n - 1u]->openedSamples_);
         // (a KiwiSDR radio's own facts: its state and mode words, and its level in 3 dB steps so a moving signal does not rebuild the block every pass)
@@ -1610,6 +1612,12 @@ void Engine::buildApiLists03(ApiListBlock& b) {
             // ONLY WHEN THE RADIO IS ON THE GENERATOR BECAUSE ITS SOURCE DID NOT OPEN: a radio that opened carries source errors that are notices ("Sample rate coerced",
             // a Pluto's rate refusal), which are not a refusal of the radio (test_engine_api_source_kinds; stage 7's noteAsyncOpenEnded writes the same fact for the same case).
             else if (n != 1u && rx().device_ == nullptr && rx().sourceKind_ == "siggen" && !rx().sourceError_.empty()) { fact(pre + "refusal", rx().sourceError_); }
+            // AN ADDED RADIO'S OWN LINES (lane RF2): what the status lines say for the first radio. A refused gain, rate, antenna or frequency was written on the radio and
+            // published nowhere. A source line can name a radio's address: this computer's screens only.
+            if (n != 1u) {
+                if (rx().device_ != nullptr && !rx().sourceError_.empty()) { fact(pre + "sourceError", rx().sourceError_, true); }
+                if (!rx().tuneMismatchNote_.empty()) { fact(pre + "tuneNote", rx().tuneMismatchNote_); }
+            }
             // HOW THE LAST OPEN ENDED (lane HL1): the count of ended opens, the reason of a failed one, whether samples have arrived since a good one, and the whole
             // sentence of a stream that stopped. Reasons can name a radio's address: this computer's screens only.
             fact(pre + "openSeq", std::to_string(rx().openSeq_));
@@ -1850,7 +1858,8 @@ void Engine::buildApiListsSource(ApiListBlock& b) {
     fact("source.keep", rx().restoreKeep_.kind);
     fact("source.picks", std::to_string(sourcePicks_), true);
     fact("source.searchProblem", soapySearchProblem_);   // "" or the sentence for an install whose radio-search helper program is missing (hw-findings item 6)
-    fact("source.standin", cascade::gui::generatorStandsIn(rx().sourceKind_, rx().sourceError_) ? "1" : "0");   // the generator stands in for a radio that did not open (hw-findings item 4)
+    // (lane RF2: a saved sound card that is not connected has its own line and leaves the error line empty)
+    fact("source.standin", cascade::gui::generatorStandsIn(rx().sourceKind_, rx().sourceError_) || (rx().sourceKind_ == "siggen" && !soundCardMissing_.empty() && rx().restoreKeep_.kind == "soundcard") ? "1" : "0");   // the generator stands in for a radio that did not open (hw-findings item 4)
     // WHAT THE ERROR LINE CAN BE FIXED WITH, as a word: "rtl-driver" while the line says an RTL-SDR is plugged in on the wrong Windows driver (core/rtl_open_case.hpp), else "".
     // Read off the open's own sentence, in the engine that produced it, so a user's pick and the start-up restore (both wrap the sentence in the same stand-in line) say it alike.
     fact("source.fix", cascade::core::rtlopen::saysWrongDriver(rx().sourceError_) ? "rtl-driver" : std::string());

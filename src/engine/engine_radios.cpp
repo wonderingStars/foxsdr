@@ -21,6 +21,7 @@
 #include "core/diag_log.hpp"
 #include "engine/radio_refusal_data.hpp"
 #include "core/patch_devices.hpp"
+#include "core/raw_file_id.hpp"
 #include "core/receiver_tables.hpp"
 #include "sink/pa_init.hpp"
 #include "source/kiwisdr_source.hpp"
@@ -59,6 +60,31 @@ std::string Engine::takePrefix(bool iq) {
     // The first radio's files keep the names they have always had while it is the only radio; as soon as there are several, EVERY radio's say which.
     if (n == 1u && receiverCount() <= 1u) { return std::string(); }
     return "radio" + std::to_string(n) + (iq ? "_iq" : "_audio");
+}
+
+// THE RADIO THAT WAS ASKED FOR IS WHAT AN ADDED RADIO IS SAVED AS UNTIL IT HAS BEEN SOMETHING ELSE (lane RF2). Before this a device that did not open left the radio on
+// the empty generator and the settings said "generator": the next start made a test radio with a carrier, which nobody asked for. Remembered from the moment of the ask,
+// so that closing before the open has answered says the same; an open that lands forgets it, as does picking the generator by hand. `key` is the ledger's
+// "<kind>|<arguments>" (empty for a recording, whose path is in `text`).
+void Engine::rememberAskedRadio(const std::string& key, const std::string& text) {
+    if (rx().device_ != nullptr || rx().sourceKind_ != "siggen" || rx().restoreKeep_.valid()) { return; }
+    const std::size_t bar = key.find('|');
+    if (bar == std::string::npos) {
+        if (text.rfind("file:", 0) != 0) { return; }
+        std::string path = text.substr(5);
+        cascade::core::RawFileId raw;
+        if (cascade::core::parseRawFileId(path, raw)) { path = raw.path; }
+        rx().restoreKeep_ = cascade::gui::rememberedSourceAfterFailedOpen("file", std::string(), std::string(), path, 0.0);
+        rx().restoreKeepLabel_ = cascade::gui::fileNameOf(path);
+        return;
+    }
+    const std::string kind = key.substr(0, bar);
+    const std::string args = key.substr(bar + 1);
+    rx().restoreKeep_ = cascade::gui::rememberedSourceAfterFailedOpen(kind, kind == "soapy" ? args : std::string(), kind == "soapy" ? std::string() : args,
+                                                                      std::string(), 0.0);
+    std::string label = (kind == "soapy") ? cascade::core::sanitiseDevice(args) : modelFromNativeLabel(nativeLabelFor(kind, args));
+    if (label.empty() || label == args) { label = kind; }
+    rx().restoreKeepLabel_ = label;
 }
 
 // --- RADIO_ADD ---------------------------------------------------------------------------------------------------------------------------------
@@ -178,7 +204,10 @@ FoxCommandResult Engine::radioAddOp(const FoxCommand& c, const std::string& text
         RadioWork w(*this, slot);
         // THE TEST RADIO'S TONE: one carrier at an offset that tells the radios apart, over a quiet floor. Each radio has its own generator (it is inside
         // its own pipeline), so two radios can never hear each other's tone.
-        if (generator) {
+        // A SAVED GENERATOR WITH NO TONE IS NOT A TEST RADIO THE USER ADDED (lane RF2): an added test radio always has a tone (here), and is saved with it. "No tone" is what
+        // a radio standing on the empty generator saves - a device that did not open (builds before this one), or the generator picked for a radio that was a device -
+        // and it comes back as it was: with no carrier.
+        if (generator && (restoreEntry_ == nullptr || c.num[0] != 0.0)) {
             const double offset = c.num[0] != 0.0 ? c.num[0] : 25000.0 * static_cast<double>(slot + 1u);
             rx().testToneOffsetHz_ = offset;
             cascade::source::SigGen& gen = rx().pipeline_.sigGen();
@@ -206,9 +235,11 @@ FoxCommandResult Engine::radioAddOp(const FoxCommand& c, const std::string& text
             } else if (!selectSourceById(text)) {
                 // The radio stays (it is on the generator, like the first radio after a failed open); the words say why.
                 rx().refusal_ = rx().sourceError_;
+                rememberAskedRadio(key, text);
             } else {
                 // A file, a Pluto and an rtl_tcp server open on a worker: the generator stands in until the open lands, and noteAsyncOpenEnded says why if it does not.
                 rx().openWatch_ = true;
+                rememberAskedRadio(key, text);
             }
         }
         // ITS RUNNER (stage 6): the decoders that run on this radio, if any (none until the user puts one here), against its own source.

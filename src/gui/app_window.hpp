@@ -3221,6 +3221,7 @@ private:
     // publish and before the state is read; every panel letters from this,
     // never from the engine's fields.
     cascade::core::EngineStatusText statusLines_;
+    std::string statusStandIn_;   // fact.source.standin: "1" while the signal generator stands in for a source that did not open (lane RF2)
     // The look's status read: the 22 sentences from fact.status.*, the ADD ALL
     // run's level from the STATUS_LINES list, and - once, at the first look that
     // finds fact.store.url - the store's URL box.

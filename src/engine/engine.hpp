@@ -383,6 +383,7 @@ private:
     std::size_t transmitRadioSlot() const;
     // --- radios 2 to 8 (engine_radios.cpp) ---
     // RADIO_ADD / RADIO_REMOVE / RADIO_AUDIO / RADIO_SOLO, applied by applyCommand (res is the command's result so far; the answer is returned).
+    void rememberAskedRadio(const std::string& key, const std::string& text);   // lane RF2: what an added radio is saved as while it is not yet (or never was) that radio
     FoxCommandResult radioAddOp(const FoxCommand& c, const std::string& text, FoxCommandResult res);
     FoxCommandResult radioRemoveOp(const FoxCommand& c, FoxCommandResult res);
     FoxCommandResult radioAudioOp(const FoxCommand& c, FoxCommandResult res);
@@ -1575,6 +1576,15 @@ private:
     int& deemphIndex_ = receivers_[0]->deemphIndex_;
 
     std::vector<cascade::source::SoapyDeviceInfo> soapyDevices_;
+    // ONE ROW PER RADIO (lane RF2, source/one_radio_rows.hpp). soapyDevices_ above is what is on offer; the rows of radios FoxSDR drives itself wait in soapyHidden_ while the
+    // native row is there. applyOneRadioRows() shares the rows out between the two, after either list of radios changes.
+    std::vector<cascade::source::SoapyDeviceInfo> soapyHidden_;
+    std::vector<std::string> soapyTwinned_;     // the arguments of rows that had a native radio beside them: if that radio goes, the row goes with it
+    std::set<std::string> nativeOpenFailed_;    // "driver|args" of native radios that did not open this session: their SoapySDR row is offered after all
+    std::set<std::string> soapyAskedFor_;       // SoapySDR rows asked for by name (a command with "soapy:..."): offered
+    void applyOneRadioRows();
+    void applyOneRadioRowsAndFollow();          // the same, with the Source box's selection found again
+    void noteNativeOpen(const std::string& kind, const std::string& args, bool opened);
     bool soapyScanned_ = false;  // one lazy scan done (scanSoapy())
     // AppConfig::lookForNetworkUsrps, and the Soapy args the config named at
     // start-up - both read by scanSoapy() for the UHD rule

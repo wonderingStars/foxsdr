@@ -34,6 +34,7 @@ struct RadioFacts {
     std::string label;
     std::string audio = "both";   // both, left, right, none
     std::string refusal;      // why its device could not be had
+    std::string note;         // an added radio's last refused change: its frequency note, else its source line (fact.radio.<n>.tuneNote / .sourceError)
 };
 RadioFacts readRadioFacts(const EngineReads& engine, int radio);   // radio is 1-based
 
@@ -104,8 +105,8 @@ RadioChipData radioChip(int radio, const RadioFacts& f, const FoxReceiverState& 
 
 // ---- what a pane says about its radio's device (screen stage S6, B3) ----
 // The engine's reason a radio sits on the generator: fact.radio.<n>.refusal ("RTL-SDR did not open: ..."), else the line of fact.radio.restore that starts "Radio <n>: " (a saved radio whose
-// device was missing at start; the pane names the radio, so the prefix is cut). "" when there is none.
-std::string paneNotice(const std::string& refusal, const std::string& restore, int radio);
+// device was missing at start; the pane names the radio, so the prefix is cut), else `note`, an added radio's last refused change. "" when there is none.
+std::string paneNotice(const std::string& refusal, const std::string& restore, int radio, const std::string& note = std::string());
 
 // ---- the Add-a-radio card ----
 // One row of the engine's device list, as the card needs it.
@@ -133,6 +134,13 @@ std::vector<DeviceChoice> addChoices(const std::vector<DeviceRow>& rows, const s
 // ("open-pluto:<address>"), and the sound card, which the engine REFUSES with a sentence of its own ("the sound card is the first radio's ..."): the row is offered anyway and the sentence is
 // shown, never hidden (screen stage S6, B3).
 std::vector<DeviceChoice> addKindChoices();
+// THE ADD-A-RADIO CARD'S DEVICE ROWS (lane RF2): FOXAPI_LIST_DEVICES as the engine has it now. `read` is read_list's contract for that list (the count, `out` filled when index < count).
+using DeviceListRead = std::function<std::int32_t(std::uint32_t index, FoxListItem* out)>;
+// `fact` reads one engine fact: an id longer than a list entry holds is read whole from it (deviceRowOf).
+using DeviceFactRead = std::function<bool(const std::string& key, std::string& out)>;
+std::vector<DeviceRow> readDeviceRowList(const DeviceListRead& read, const DeviceFactRead& fact = {});
+// Called on the window's tick: while the card is open its rows follow the engine's list (a search that lands, a radio plugged in or pulled out). Closed, nothing is read.
+void followDeviceRows(std::vector<DeviceRow>& rows, bool cardOpen, const DeviceListRead& read, const DeviceFactRead& fact = {});
 // Every choice the card offers: the devices (addChoices), then the kinds above.
 std::vector<DeviceChoice> addAllChoices(const std::vector<DeviceRow>& rows, const std::vector<std::string>& held);
 // RADIO_ADD's text for a choice and what was typed: the prefix and the trimmed text, "" when the choice needs text and none was typed; a choice without a prefix is its own id.

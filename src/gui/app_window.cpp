@@ -4739,14 +4739,18 @@ void AppWindow::drawStatusColumn() {
         // "RUNNING, signal generator" as if that had been asked for.
         const bool hpsdrNotOpen = !deviceOpen && cascade::core::plainerr::isHpsdrStandIn(statusLines_.sourceError);
         const bool hpsdrSilent = faulted && cascade::core::plainerr::isHpsdrSentence(statusLines_.deviceFault);
+        // ...AND ANY OTHER SOURCE THAT DID NOT OPEN (lane RF2), in the new window's own word: the generator is what runs, and the Source section says which radio and why.
+        const bool standIn = !faulted && !deviceOpen && statusStandIn_ == "1";
         if (hpsdrNotOpen || hpsdrSilent) {
             lines[n++] = {hpsdrSilent ? tr("no signal data") : tr("HPSDR radio not open"), cascade::gui::theme::kAlarm};
             lines[n++] = {tr("see the Source section"), cascade::gui::theme::kAlarm};
+        } else if (standIn) {
+            lines[n++] = {tr("see the Source section"), cascade::gui::theme::kAlarm};
         }
         card(tr("RECEIVER"),
-             faulted ? cascade::gui::theme::kAlarm
+             faulted || (standIn && rxRunning) ? cascade::gui::theme::kAlarm
                      : (rxRunning ? cascade::gui::theme::kPhosphor : kMuted),
-             faulted ? tr("FAULT") : (rxRunning ? tr("RUNNING") : tr("STOPPED")), lines, n);
+             faulted ? tr("FAULT") : (rxRunning ? (standIn ? tr("GENERATOR") : tr("RUNNING")) : tr("STOPPED")), lines, n);
     }
 
     // Now the cards are in, place the keys: on the plate if the plate still
@@ -17426,6 +17430,7 @@ bool AppWindow::readFactText(const char* key, std::string& out) {
 void AppWindow::refreshStatusLines() {
     cascade::core::EngineStatusText& t = statusLines_;
     readFactText("fact.status.sourceError", t.sourceError);
+    readFactText("fact.source.standin", statusStandIn_);
     readFactText("fact.status.gpsRefusal", t.gpsRefusal);
     readFactText("fact.status.catalogError", t.catalogError);
     readFactText("fact.status.bandPlanError", t.bandPlanError);
