@@ -26,6 +26,13 @@ PressureDecoder awake(const std::string& id, std::uint32_t permille) {
     return d;
 }
 
+// THE CANDIDATE: a pin kept from an earlier run (ALWAYS, not pressed this run). An AUTO plugin nothing wants is NOT one: it goes dormant by itself.
+PressureDecoder oldPin(const std::string& id, std::uint32_t permille) {
+    PressureDecoder d = awake(id, permille);
+    d.mode = PluginRun::Always;
+    return d;
+}
+
 std::vector<std::string> idsOf(const Offer* o) {
     std::vector<std::string> v;
     if (o != nullptr) { for (const OfferItem& i : o->items) { v.push_back(i.id); } }
@@ -164,7 +171,7 @@ int main() {
     // === 4. NOT SHORT: no offer, ever ==============================================================================================================
     {
         Run r;
-        r.decoders = {awake("a", 300), awake("b", 200)};
+        r.decoders = {oldPin("a", 300), oldPin("b", 200)};
         r.runTo(120000);
         CHECK(r.events.empty());
         CHECK(r.advisor.offer() == nullptr);
@@ -174,7 +181,7 @@ int main() {
     // === 5. SHORT must last: 3.9 s offers nothing; 4.0 s offers, unused first, costliest first, pre-ticked; the program closes NOTHING ===================
     {
         Run r;
-        r.decoders = {awake("cheap", 100), awake("busy", 900), awake("mid", 500), awake("used", 700), awake("used2", 50)};
+        r.decoders = {oldPin("cheap", 100), oldPin("busy", 900), oldPin("mid", 500), oldPin("used", 700), oldPin("used2", 50)};
         r.find("used")->use.window = true;
         r.find("used2")->use.mapPage = true;
         r.shortLoad = true;
@@ -202,7 +209,7 @@ int main() {
     // === 6. EVERYTHING AWAKE IS IN USE: no offer (the MU1 notice is the user's word), and the advisor says so ====================================
     {
         Run r;
-        r.decoders = {awake("a", 100), awake("b", 200)};
+        r.decoders = {oldPin("a", 100), oldPin("b", 200)};
         r.find("a")->use.window = true;
         r.find("b")->use.playingAudio = true;
         r.shortLoad = true;
@@ -216,7 +223,7 @@ int main() {
     // === 7. ONCE PER SHORTAGE: an unanswered offer stays, is not announced again; the program never answers for the user =======================================
     {
         Run r;
-        r.decoders = {awake("a", 400), awake("b", 300)};
+        r.decoders = {oldPin("a", 400), oldPin("b", 300)};
         r.shortLoad = true;
         r.runTo(300000);
         CHECK(r.count(OfferEvent::Shown) == 1);
@@ -227,7 +234,7 @@ int main() {
     // === 8. IT GOES AWAY BY ITSELF when the shortage ends, and a LATER shortage is offered again =====================================================
     {
         Run r;
-        r.decoders = {awake("a", 400)};
+        r.decoders = {oldPin("a", 400)};
         r.shortLoad = true;
         r.runTo(10000);
         CHECK(r.count(OfferEvent::Shown) == 1);
@@ -249,7 +256,7 @@ int main() {
     // === 9. "KEEP EVERYTHING RUNNING": gone at once; the same plugins are not offered again this session ================================================
     {
         Run r;
-        r.decoders = {awake("a", 400), awake("b", 300)};
+        r.decoders = {oldPin("a", 400), oldPin("b", 300)};
         r.shortLoad = true;
         r.runTo(5000);
         CHECK(r.advisor.offer() != nullptr);
@@ -273,7 +280,7 @@ int main() {
         // A plugin that was not in the declined set is news: offered (in the next shortage; this one is over first).
         r.shortLoad = false;
         r.runTo(r.now + 30000);
-        r.decoders.push_back(awake("c", 200));
+        r.decoders.push_back(oldPin("c", 200));
         r.find("b")->awake = true;
         r.shortLoad = true;
         r.runTo(r.now + 6000);
@@ -285,7 +292,7 @@ int main() {
     // === 10. "CLOSE THESE": gone; no second offer in the same shortage even with other unused ones running; the next shortage is offered ============
     {
         Run r;
-        r.decoders = {awake("a", 400), awake("b", 300), awake("c", 200)};
+        r.decoders = {oldPin("a", 400), oldPin("b", 300), oldPin("c", 200)};
         r.shortLoad = true;
         r.runTo(5000);
         CHECK(r.advisor.offer() != nullptr);
@@ -305,7 +312,7 @@ int main() {
     // === 11. WHILE SHOWN THE LIST FOLLOWS THE PLUGINS ====================================================================================================
     {
         Run r;
-        r.decoders = {awake("a", 400), awake("b", 300), awake("c", 200)};
+        r.decoders = {oldPin("a", 400), oldPin("b", 300), oldPin("c", 200)};
         r.shortLoad = true;
         r.runTo(5000);
         CHECK((idsOf(r.advisor.offer()) == std::vector<std::string>{"a", "b", "c"}));
@@ -333,7 +340,7 @@ int main() {
     // === 12. WHAT IS NEVER LISTED: a plugin not running, one the user stopped ===========================================================================
     {
         Run r;
-        r.decoders = {awake("live", 100), awake("dormant", 900), awake("stopped", 800)};
+        r.decoders = {oldPin("live", 100), oldPin("dormant", 900), oldPin("stopped", 800)};
         r.find("dormant")->awake = false;
         r.find("stopped")->mode = PluginRun::Stopped;
         r.shortLoad = true;
@@ -346,7 +353,7 @@ int main() {
         PressureConfig off;
         off.enabled = false;
         Run r(off);
-        r.decoders = {awake("a", 400)};
+        r.decoders = {oldPin("a", 400)};
         r.shortLoad = true;
         r.runTo(100000);
         CHECK(r.events.empty());
@@ -356,14 +363,14 @@ int main() {
     // === 14. A SHORT RUN SURVIVES A HOLE UNDER A SECOND, NOT ONE OVER ====================================================================================
     {
         Run r;
-        r.decoders = {awake("a", 400)};
+        r.decoders = {oldPin("a", 400)};
         for (int i = 0; i < 140; ++i) {                            // 5 short passes (500 ms), then 9 not short (900 ms), repeated
             r.shortLoad = (i % 14) < 5;
             (void)r.pass(100);
         }
         CHECK(r.count(OfferEvent::Shown) == 1);
         Run q;
-        q.decoders = {awake("a", 400)};
+        q.decoders = {oldPin("a", 400)};
         for (int i = 0; i < 400; ++i) {                            // 1.0 s short, 1.5 s not short: 4 s is never reached
             q.shortLoad = (i % 25) < 10;
             (void)q.pass(100);
@@ -371,33 +378,42 @@ int main() {
         CHECK(q.events.empty());
     }
 
-    // === 15. AN OLD PIN IS LISTED AND SAID TO BE ONE; the stricter choice keeps it out ================================================================
+    // === 15. WHO IS OFFERED: a pin from an earlier run; a pin from THIS run is listed as in use; an AUTO plugin nothing wants is not offered at all =======
     {
         Run r;
-        r.decoders = {awake("old", 300), awake("auto", 200)};
-        r.find("old")->mode = PluginRun::Always;
+        r.decoders = {oldPin("old", 300), oldPin("fresh", 400), awake("grace", 900), awake("scope", 200)};
+        r.find("fresh")->pinnedThisSession = true;       // START pressed this run: the user's own act
+        r.find("scope")->use.radarScope = true;           // an AUTO plugin the scope wants: in use
         r.shortLoad = true;
         r.runTo(5000);
         const Offer* o = r.advisor.offer();
-        CHECK((idsOf(o) == std::vector<std::string>{"old", "auto"}));
-        if (o != nullptr && o->items.size() == 2) {
-            CHECK(o->items[0].pinnedEarlier && o->items[0].preTicked);
-            CHECK(!o->items[1].pinnedEarlier);
+        CHECK((idsOf(o) == std::vector<std::string>{"old", "fresh", "scope"}));   // "grace" (AUTO, nothing wants it) is not there
+        if (o != nullptr && o->items.size() == 3) {
+            CHECK(o->items[0].pinnedEarlier && o->items[0].preTicked && o->items[0].reason == UseReason::None);
+            CHECK(o->items[1].reason == UseReason::Pinned && !o->items[1].preTicked && !o->items[1].pinnedEarlier);
+            CHECK(o->items[2].reason == UseReason::RadarScope && !o->items[2].preTicked);
         }
-        PressureConfig strict;
-        strict.pinnedAlwaysCounts = true;
-        Run s(strict);
-        s.decoders = {awake("old", 300), awake("auto", 200)};
-        s.find("old")->mode = PluginRun::Always;
-        s.shortLoad = true;
-        s.runTo(5000);
-        CHECK((idsOf(s.advisor.offer()) == std::vector<std::string>{"auto", "old"}));
+        // Only AUTO plugins nothing wants are running: nothing is offered, however long it is short (they sleep by themselves in 30 s).
+        Run g;
+        g.decoders = {awake("g1", 500), awake("g2", 400)};
+        g.shortLoad = true;
+        g.runTo(120000);
+        CHECK(g.events.empty());
+        CHECK(g.advisor.offer() == nullptr);
+        // A pin made this run is listed with a window-less reason of its own, and with nothing else unused there is no offer.
+        Run h;
+        h.decoders = {oldPin("fresh", 400)};
+        h.find("fresh")->pinnedThisSession = true;
+        h.shortLoad = true;
+        h.runTo(30000);
+        CHECK(h.events.empty());
+        CHECK(h.advisor.onlyInUseLeft());
     }
 
     // === 16. DETERMINISM: equal cost by id; unknown cost (0) last in its group ======================================================================
     {
         Run r;
-        r.decoders = {awake("b", 100), awake("a", 100), awake("z", 0), awake("m", 500)};
+        r.decoders = {oldPin("b", 100), oldPin("a", 100), oldPin("z", 0), oldPin("m", 500)};
         r.shortLoad = true;
         r.runTo(5000);
         CHECK((idsOf(r.advisor.offer()) == std::vector<std::string>{"m", "a", "b", "z"}));
