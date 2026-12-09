@@ -1065,6 +1065,11 @@ if(NOT CASCADE_SANITIZE_ENABLED OR CASCADE_SANITIZE_THREAD)
             endif()
         endif()
     endforeach()
+    # THE RADIO REPORT SCENARIOS, STEPPED, NEED THE LIMIT THEIR INLINE RUN HAS (lane RR1): the same forty-odd engines, 83 s a run with four at once and no load, so
+    # 120 s is one busy PC away; the inline program took up to 130 s under load.
+    if(TEST test_radio_reports_engine_stepped)
+        set_tests_properties(test_radio_reports_engine_stepped PROPERTIES TIMEOUT 300)
+    endif()
 endif()
 
 # THE REAL-BINARY TESTS ALSO RUN WITH THE ENGINE'S PASS FREE-RUNNING (the pump move's step P5, adopted decision 3). A bounded run (--frames N)
