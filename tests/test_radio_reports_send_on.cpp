@@ -27,7 +27,10 @@
 
 #if defined(_WIN32)
 #include <windows.h>
+#include <KnownFolders.h>
+#include <shlobj.h>
 #else
+#include <pwd.h>
 #include <unistd.h>
 #ifndef CPPHTTPLIB_OPENSSL_SUPPORT
 #define CPPHTTPLIB_OPENSSL_SUPPORT
@@ -183,16 +186,35 @@ long long msSince(std::chrono::steady_clock::time_point t0) {
 
 int main() {
     clearMarkers();
-    // the real profile as the operating system names it, for the positive control (this test is not run with a redirected profile)
+    // "THE USER'S OWN PROFILE" for the positive controls: the folder the operating system names for this process. It was whatever APPDATA the test was started with,
+    // so it passed with the developer's own profile (reading it) and failed with a scratch APPDATA beside an unrelated USERPROFILE: every release gate.
 #if defined(_WIN32)
-    const char* realBase = std::getenv("APPDATA");
-#else
-    const char* realBase = std::getenv("HOME");
-#endif
-    const std::string realProfile = realBase != nullptr ? std::string(realBase) : std::string();
-#if defined(_WIN32)
+    // Windows names the roaming folder from USERPROFILE, so the test makes a stand-in user of its own and never looks at the real one, however it was started.
+    const Temp standIn("profile");
+    const fs::path standInUser = standIn.p / "user";
+    const fs::path standInRoaming = standInUser / "AppData" / "Roaming";
+    fs::create_directories(standInRoaming);
+    fs::create_directories(standInUser / "AppData" / "Local");
+    setEnv("USERPROFILE", standInUser.string().c_str());
+    setEnv("APPDATA", standInRoaming.string().c_str());
+    setEnv("LOCALAPPDATA", (standInUser / "AppData" / "Local").string().c_str());
+    const std::string realProfile = standInRoaming.string();
     const char* const kProfileVar = "APPDATA";
+    {
+        PWSTR w = nullptr;
+        const bool named = SUCCEEDED(::SHGetKnownFolderPath(FOLDERID_RoamingAppData, KF_FLAG_DEFAULT, nullptr, &w)) && w != nullptr;
+        std::error_code ec;
+        const bool isStandIn = named && fs::equivalent(fs::path(w), standInRoaming, ec);
+        if (w != nullptr) { ::CoTaskMemFree(w); }
+        CHECK(isStandIn);
+        if (!isStandIn) { return testSummary("test_radio_reports_send_on"); }   // nothing below means anything, and nothing below has run
+    }
 #else
+    // The guard takes the user's home from the password database, whatever HOME says: HOME is set to that name here. Nothing under it is read or written (the
+    // rule off Windows compares the two names and nothing else, and every post is vetoed).
+    const struct passwd* const me = ::getpwuid(::getuid());
+    const std::string realProfile = (me != nullptr && me->pw_dir != nullptr) ? std::string(me->pw_dir) : std::string();
+    if (!realProfile.empty()) { setEnv("HOME", realProfile.c_str()); }
     const char* const kProfileVar = "HOME";
 #endif
 
@@ -297,6 +319,7 @@ int main() {
             rr::Reporter rep;
             rep.configure(realOptions(t2, kReal, clock, true));
             rep.fileFailure(failure(), {});
+            CHECK(rep.waitDiskIdleForTest(30000));   // the file is the writer thread's: the caller waits for it 25 ms at most
             CHECK(failFiles(rep.dir()) == 1);
             CHECK(rep.runBatchNow() == 0);
             CHECK(rep.stats().posts == 1);                      // the sender tried ...
@@ -443,7 +466,8 @@ int main() {
         rep.fileFailure(failure(), {});
         rep.poll();   // starts the sender on its own thread
         const long long reportMs = msSince(t0);
-        std::this_thread::sleep_for(std::chrono::milliseconds(300));   // the send is in flight and stuck
+        // The send is in flight and stuck: waited for, not assumed after a fixed time (a busy PC takes longer than any to start the sender and connect).
+        for (const auto since = std::chrono::steady_clock::now(); svc.count() == 0 && msSince(since) < 30000;) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
         const std::size_t seen = svc.count();
         t0 = std::chrono::steady_clock::now();
         rep.flushAtQuit(1500);
@@ -553,7 +577,8 @@ int main() {
         rr::Identity off = rep.identity();
         off.installId.clear();
         rep.setIdentity(off);
-        // nothing of the identity stays on disk
+        // nothing of the identity stays on disk, once the writer has done the deleting the switch asked it for (it is not done on the caller's thread)
+        CHECK(rep.waitDiskIdleForTest(30000));
         std::string everything;
         for (const auto& e : fs::recursive_directory_iterator(t.p)) {
             if (!e.is_regular_file()) { continue; }

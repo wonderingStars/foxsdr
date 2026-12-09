@@ -1992,6 +1992,10 @@ void Reporter::flushAtQuit(int maxMs) {
         }
         if (n > 0) { diagWarnf("radio reports: %zu report row(s) were not yet written when FoxSDR closed, because the disk did not answer within %d ms", n, maxMs); }
     }
+    // A SEND ALREADY ON ITS WAY listed the queue before this quit's rows were written, and startBatchThread starts nothing while one runs. So it is waited for
+    // first, inside the same bound, and the send below takes what it did not: the radio's close, session_end and the at-quit first_session record, which no
+    // later start sends (atQuitOfAnotherSession).
+    while (p_->running.load() && std::chrono::steady_clock::now() < until) { std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
     {
         std::lock_guard<stall::TaggedMutex> lk(p_->mu);
         if (!p_->o.liveSend) { return; }

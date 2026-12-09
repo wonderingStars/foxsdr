@@ -1067,6 +1067,11 @@ if(NOT CASCADE_SANITIZE_ENABLED OR CASCADE_SANITIZE_THREAD)
             endif()
         endif()
     endforeach()
+    # THE RADIO REPORT SCENARIOS, STEPPED, NEED THE LIMIT THEIR INLINE RUN HAS (lane RR1): the same forty-odd engines, 83 s a run with four at once and no load, so
+    # 120 s is one busy PC away; the inline program took up to 130 s under load.
+    if(TEST test_radio_reports_engine_stepped)
+        set_tests_properties(test_radio_reports_engine_stepped PROPERTIES TIMEOUT 300)
+    endif()
 endif()
 
 # THE REAL-BINARY TESTS ALSO RUN WITH THE ENGINE'S PASS FREE-RUNNING (the pump move's step P5, adopted decision 3). A bounded run (--frames N)
@@ -1200,6 +1205,11 @@ endif()
 # variants. Nothing about the product moved; same remedy as test_config above, the headroom is the test host's to give.
 if(MSVC AND TARGET test_audio_lead_app)
     target_link_options(test_audio_lead_app PRIVATE /STACK:8388608)
+endif()
+# THE STACK OF test_radio_reports_engine (lane RR1): its main() holds some twenty test windows in one frame. The optimiser overlapped their slots (0x5C990 = 379 KB, dumpbin /disasm: the __chkstk size) until
+# a few more statements went into main, and then did not (0x206E10 = 2.1 MB): 0xC00000FD before the first line. Same remedy as above; nothing about the product moved.
+if(MSVC AND TARGET test_radio_reports_engine)
+    target_link_options(test_radio_reports_engine PRIVATE /STACK:8388608)
 endif()
 # THE GROUP-8 FIXTURE (window port group 8, API 0.3 section 8.7): a second real module - an I/Q
 # decoder (mute-while-running defaults ON), a DEVICE-CENTRE preset, a preset the host drops, a
