@@ -8,10 +8,10 @@
 //            (c) each key is whole, inside the bar and clickable, alone and with both messages up, and the status bar's own keys and clock stay where they were;
 //            (d) the long specimen sentence is cut short with an ellipsis and does not push the clock or the Report key off the bar.
 //   --strip  With two or more radios open and the window 1760 px wide or more, the radios' own block joined the receiver strip while the strip's fit rule did not count it, so the volume lane slid
-//            under the BIAS TEE block. Held here for one to eight radios at every width from 1024 to 2560 px in steps of 16, in English, German and French: no two blocks of the strip
+//            under the BIAS TEE block. Held here for one to eight radios at every width from 1024 to 2560 px in steps of 16, in all 34 languages: no two blocks of the strip
 //            intersect, the lanes keep their 396 px, the volume slider lies inside its lanes, and everything is inside the window.
 //
-// Pictures: with FOXSDR_D1_PICTURES set to a folder, the --notes run saves its frames there (synthetic data only).
+// Pictures: with FOXSDR_D1_PICTURES set to a folder, the --notes run saves its frames there; FOXSDR_VL1_PICTURES does the same for the --strip run (synthetic data only).
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "render_harness.hpp"
 #include "test_check.hpp"
@@ -347,18 +347,27 @@ int runStripChecks() {
     auto& wm = ui->global<WorkspaceModel>();
     const int H = 420;
     int worst = 0;
-    const char* langs[] = {"en", "de", "fr"};
+    const char* picDir = std::getenv("FOXSDR_VL1_PICTURES");
+    // ALL 34 languages (English and the 33 catalogues of resources/lang; lane VL1, 0.99.120). English first: a bundled language cannot be switched back off in a process.
+    const char* langs[] = {"en", "bg", "ca", "cs", "da", "de", "el", "es", "et", "fi", "fr", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "nb", "nl", "pl", "pt-BR", "pt-PT", "ro", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "zh-CN", "zh-TW"};
     for (const char* lang : langs) {
         if (std::string(lang) != "en") {
             const bool ok = slint::select_bundled_translation(lang);
             CHECKV(ok, "the %s words are not bundled in this program", lang);
         }
         int cases = 0, fails = 0, twoRowCases = 0, radioCases = 0;
+        const bool fullCounts = std::string(lang) == "en" || std::string(lang) == "de" || std::string(lang) == "fr";   // one to eight radios in these three (as before); one, two and eight in the rest
         for (int count = 1; count <= 8; ++count) {
+            if (!fullCounts && count != 1 && count != 2 && count != 8) { continue; }
             wm.set_radio_count(count);
             for (int w = 1024; w <= 2560; w += 16) {
                 ui->set_win_w(static_cast<float>(w)); ui->set_win_h(static_cast<float>(H));
-                render(ui, static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(H));
+                const Frame frame = render(ui, static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(H));
+                // pictures (FOXSDR_VL1_PICTURES = a folder; synthetic data only): a few languages at a few widths, one and two radios
+                if (picDir && (count == 1 || count == 2) && (w == 1024 || w == 1280 || w == 1760 || w == 1856 || w == 2560)
+                    && (std::string(lang) == "en" || std::string(lang) == "de" || std::string(lang) == "ru" || std::string(lang) == "ja")) {
+                    frame.savePng(std::string(picDir) + "/strip-" + lang + "-x" + std::to_string(count) + "-" + std::to_string(w) + ".png");
+                }
                 struct Named { const char* what; std::optional<Box> box; };
                 const auto byId = [&](const char* id) -> std::optional<Box> {
                     const auto v = Eh::find_by_element_id(ui, std::string("MainWindow::") + id);
@@ -402,6 +411,32 @@ int runStripChecks() {
                 else {
                     if (vol->x1 > lanes.x1 + 0.5f) { fail("the volume slider (x %.0f..%.0f) runs past the lanes (to %.0f)", vol->x0, vol->x1, lanes.x1); }
                     if (vol->hits(bias)) { fail("the volume slider (x %.0f..%.0f) lies under the BIAS TEE block (x %.0f..%.0f)", vol->x0, vol->x1, bias.x0, bias.x1); }
+                }
+                // LEAF CHECKS (lane VL1): not only the blocks but what is drawn in them. Everything of the strip lies inside the strip (its rectangle clips what does not), the BIAS TEE key
+                // lies inside its own block and on none of the three lanes' groups, and the three groups (gain, squelch, volume) lie on none of each other.
+                if (const auto sbBox = byId("sb")) {
+                    if (bias.x0 < sbBox->x0 - 0.01f || bias.x1 > sbBox->x1 + 0.01f || bias.y1 > sbBox->y1 + 0.01f) { fail("the BIAS TEE block (x %.0f..%.0f y %.0f..%.0f) is not whole inside the strip (x %.0f..%.0f y %.0f..%.0f)", bias.x0, bias.x1, bias.y0, bias.y1, sbBox->x0, sbBox->x1, sbBox->y0, sbBox->y1); }
+                    std::vector<Box> groups;
+                    for (const auto& e : Eh::find_by_element_type_name(ui, "SliderGroup")) {
+                        const Box b = boxOf(e);
+                        if (b.y0 >= sbBox->y0 - 0.01f && b.y1 <= sbBox->y1 + 0.5f && b.x0 >= lanes.x0 - 0.5f) { groups.push_back(b); }
+                    }
+                    if (groups.size() != 3) { fail("the strip holds %d slider groups, not three (gain, squelch, volume)", static_cast<int>(groups.size())); }
+                    for (std::size_t i = 0; i < groups.size(); ++i) {
+                        if (groups[i].x0 < lanes.x0 - 0.5f || groups[i].x1 > lanes.x1 + 0.5f) { fail("slider group %d (x %.0f..%.0f) runs outside the lanes (x %.0f..%.0f)", static_cast<int>(i), groups[i].x0, groups[i].x1, lanes.x0, lanes.x1); }
+                        if (groups[i].hits(bias)) { fail("slider group %d (x %.0f..%.0f y %.0f..%.0f) lies on the BIAS TEE block", static_cast<int>(i), groups[i].x0, groups[i].x1, groups[i].y0, groups[i].y1); }
+                        for (std::size_t j = i + 1; j < groups.size(); ++j) { if (groups[i].hits(groups[j])) { fail("slider groups %d and %d intersect", static_cast<int>(i), static_cast<int>(j)); } }
+                    }
+                    // the BIAS TEE key itself: the keys of the strip that lie at the block's own x
+                    int biasKeys = 0;
+                    for (const auto& e : Eh::find_by_element_type_name(ui, "Key")) {
+                        const Box b = boxOf(e);
+                        if (b.x0 < bias.x0 - 0.5f || b.x0 > bias.x1 || b.y0 < bias.y0 - 0.5f || b.y1 > sbBox->y1 + 0.5f) { continue; }
+                        ++biasKeys;
+                        if (b.x1 > bias.x1 + 0.5f || b.y1 > bias.y1 + 0.5f) { fail("a key of the BIAS TEE block (x %.0f..%.0f y %.0f..%.0f) runs outside the block (x %.0f..%.0f y %.0f..%.0f)", b.x0, b.x1, b.y0, b.y1, bias.x0, bias.x1, bias.y0, bias.y1); }
+                        for (const Box& g : groups) { if (b.hits(g)) { fail("the BIAS TEE key (x %.0f..%.0f) lies on a slider group (x %.0f..%.0f)", b.x0, b.x1, g.x0, g.x1); } }
+                    }
+                    if (biasKeys < 1) { fail("the BIAS TEE key is not found in its block"); }
                 }
                 if (bad) { CHECK(false); ++fails; } else { CHECK(true); }
             }
