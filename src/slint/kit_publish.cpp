@@ -214,6 +214,23 @@ void KitPublisher::closePage(const std::string& id) {
     syncOpenSet();
 }
 
+// THE CLOSE KEY OF A TORN-OFF WINDOW (0.99.120, lane PW1; owner, 9 Dec 2026: "when you close the window of a plugin the plugin should close"). A plugin's own
+// window: its MAIN one stops the plugin exactly as its Stop key does (the same FOXAPI_OP_DECODER_STOP: nothing is stored or done here beyond the command) and takes the
+// plugin's other open pages with it; a secondary view (a map beside a table) closes alone. Any other page closes alone, as it always did. The tab's own X (a page docked in
+// the main window) and the dock key are not this: they never stop anything. plugin_menus_logic's closeOfWindow holds the rule, shared with the Legacy window.
+void KitPublisher::closeTornPage(const std::string& id) {
+    std::vector<std::string> open;
+    open.reserve(pages_.size());
+    for (const Page& p : pages_) { open.push_back(p.id); }
+    const WindowClose c = closeOfWindow(id, open, kit_.lists().rows);
+    if (c.stops) {
+        const PluginRow* r = rowByFile(kit_.lists().rows, c.file);
+        if (r != nullptr && r->loaded && !r->stopped) { kit_.startStop(c.file, true); }
+        showPending_.erase(c.file);   // a SHOW waiting for the module to run is not waiting any more
+    }
+    for (const std::string& page : c.close) { closePage(page); }
+}
+
 void KitPublisher::showPage(const std::string& wanted) {
     const std::string id = aim(wanted);
     for (std::size_t i = 0; i < pages_.size(); ++i) {
@@ -2389,7 +2406,7 @@ void KitPublisher::wire() {
         if (currentPage() == i) { ui_.set_view_index(0); }
     });
     ui_.on_add_window_clicked([this] { outputFilter_.clear(); openPage("output", 1, "", "", cascade::i18n::tr("Decoder output")); showPage("output"); });   // lane E35: "+ Window" shows every plugin's lines
-    ui_.global<::KitEvents>().on_page_chrome_close([this](int i) { if (i >= 0 && i < static_cast<int>(pages_.size())) { closePage(pages_[static_cast<std::size_t>(i)].id); } });
+    ui_.global<::KitEvents>().on_page_chrome_close([this](int i) { if (i >= 0 && i < static_cast<int>(pages_.size())) { closeTornPage(pages_[static_cast<std::size_t>(i)].id); } });
     ui_.global<::KitEvents>().on_page_chrome_rollup([this](int i) { if (i >= 0 && i < static_cast<int>(pages_.size())) { pages_[static_cast<std::size_t>(i)].rolled = !pages_[static_cast<std::size_t>(i)].rolled; } });
     ui_.global<::KitEvents>().on_page_chrome_dock([this](int i) { if (dockSimple(i)) { return; } if (i >= 0 && i < static_cast<int>(pages_.size())) { pages_[static_cast<std::size_t>(i)].torn = false; ui_.set_view_index(3 + i); } });
 
