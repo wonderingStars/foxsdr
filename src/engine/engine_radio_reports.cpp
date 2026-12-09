@@ -114,7 +114,12 @@ void Engine::noteWindowKind(const std::string& window) {
     radioReportsRefreshIdentity();
 }
 
-cascade::core::TelemetryReport Engine::telemetrySnapshot() {
+void Engine::noteUsageRadio(std::size_t slot, const std::string& model) {
+    if (model.empty() || model == "other") { return; }   // no model: the generator never gets here, and a source that names no radio is not one
+    (slot == 0 ? usageModelRadio1_ : usageModelOther_) = model;
+}
+
+cascade::core::TelemetryReport Engine::telemetrySnapshot(bool firstSession) {
     cascade::core::TelemetryReport r;
     r.installId = telemetryInstallId_;
     r.appVersion = cascade::versionString();
@@ -141,7 +146,8 @@ cascade::core::TelemetryReport Engine::telemetrySnapshot() {
     r.session.seconds = static_cast<std::uint64_t>(now > telemetrySessionStart_ ? now - telemetrySessionStart_ : 0.0);
     r.session.modeSeconds = telemetryModeSeconds_;
     r.session.panels = telemetryPanels_;
-    r.session.sdrModel = rx().deviceModel_;   // MODEL ONLY: sanitiseDevice stripped the serial
+    // MODEL ONLY: sanitiseDevice stripped the serial. The usage record names the last real radio opened this session (radio 1's first); the first-session record, as before, the one open now.
+    r.session.sdrModel = firstSession ? rx().deviceModel_ : (usageModelRadio1_.empty() ? usageModelOther_ : usageModelRadio1_);
     r.session.radiosMax = telemetryRadiosMax_;
     for (const cascade::core::LoadedPlugin& p : pluginHost_.plugins()) {
         if (p.loaded && r.session.plugins.size() < 20) { r.session.plugins.push_back(p.name + " " + p.version); }
@@ -179,7 +185,7 @@ void Engine::reportFailedOpen(const std::string& kind, const std::string& args, 
     }
     g.fileFailure(in, cascade::core::DiagLog::instance().ringSnapshotFor(cascade::core::DiagLog::ReportFamily::Usage));
     // a failure also puts the first session in front of the owner at once (contract 7), when this is the install's first
-    if (telemetryLaunches_ == 1) { g.firstSession(telemetrySnapshot().toJson(), "on-failure"); }
+    if (telemetryLaunches_ == 1) { g.firstSession(telemetrySnapshot(true).toJson(), "on-failure"); }
 }
 
 // ---------------------------------------------------------------------------
@@ -229,6 +235,7 @@ void Engine::journalOpenOk(const std::string& kind, const std::string& args, rr:
     (*radioRun_)[slot] = RadioRun{};   // the previous radio's running seconds are not this one's (review of 3813659b, S4)
     j.readAtOpen = rx().pipeline_.sourceSamplesRead();
     radioOpenedThisSession_ = true;
+    noteUsageRadio(slot, rx().deviceModel_);   // (the model this open stored: the usage record names the last radio opened)
     rr::registerSource(rx().device_, rid);   // the drivers' own events (a refused setting, a radio that went away) find their radio through this
     sendOpenOk(rid, trigger, requestRateHz, openMs, rx().pipeline_.activeSource().centerFrequencyHz(), rx().device_);
 }
@@ -238,6 +245,8 @@ void Engine::journalPatchOpenOk(const std::string& kind, const std::string& args
     if (!physicalKind(kind)) { return; }
     if (!rr::global().acceptsFailures()) { return; }
     radioOpenedThisSession_ = true;   // a session that opened its radio on the Patch page did open one: no "session ended with no radio opened"
+    // the model as every open of a radio stores it (a SoapySDR radio: driver, product and type only; a native one: the label cut before its serial or address)
+    noteUsageRadio(1, kind == "soapy" ? cascade::core::sanitiseDevice(args) : cascade::gui::modelFromNativeLabel(nativeLabelFor(kind, args)));
     const rr::RadioIdentity rid = kind == "soundcard" ? rr::soundCardIdentity() : rr::identify(kind, args, kind == "soapy" ? std::string() : nativeLabelFor(kind, args));
     sendOpenOk(rid, rr::Trigger::PatchRadio, requestRateHz, openMs, airCentreHz, dev);
 }
@@ -526,7 +535,7 @@ void Engine::radioReportsPass() {
     // THE FIRST SESSION, about a minute in (contract 7): only in the install's first launch; the reporter enforces the rest
     if (!radioFirstSessionSent_ && telemetryLaunches_ == 1 && now >= 60.0 && g.active()) {
         radioFirstSessionSent_ = true;
-        g.firstSession(telemetrySnapshot().toJson(), "after-minute");
+        g.firstSession(telemetrySnapshot(true).toJson(), "after-minute");
     }
 
     // EVERY SLOT: a radio that closed, one that opened by a path that did not say so, a fault, and "opened and no samples"
@@ -629,7 +638,7 @@ void Engine::radioReportsQuit() {
     // started again. It goes with the send below and under that send's bound; the reporter holds the Usage switch's gate, and drops it if the service does not answer now.
     if (telemetryLaunches_ == 1) {
         telemetryAccrueMode();
-        g.firstSession(telemetrySnapshot().toJson(), "at-quit");
+        g.firstSession(telemetrySnapshot(true).toJson(), "at-quit");
     }
     g.flushAtQuit(1500);
 }

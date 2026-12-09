@@ -2428,6 +2428,12 @@ private:
     bool radioQuitting_ = false;
     bool radioFirstSessionSent_ = false;
     bool radioOpenedThisSession_ = false;
+    // THE MODEL OF THE LAST REAL RADIO THAT OPENED THIS SESSION (0.99.120, owner's decision of 9 Dec 2026), for the usage record's `sdr` field: radio 1's, and the last one opened on any
+    // other radio or on the Patch page for when radio 1 never opened one. The string is the sanitised model the open itself stored (serial and address already cut off), copied at the
+    // moment of the successful open and never built again. Memory only; emptied by usageFamilyClear. A model that names no radio ("other") is not kept.
+    std::string usageModelRadio1_;
+    std::string usageModelOther_;
+    void noteUsageRadio(std::size_t slot, const std::string& model);
     bool radioSessionEndSent_ = false;
     std::uint64_t radioScans_ = 0;                // scans that landed this session
     std::uint64_t radioOpenFailures_ = 0;         // opens that failed this session
@@ -2454,7 +2460,8 @@ private:
     void journalStreamMinute(std::uint64_t samplesRead, std::uint64_t samplesDropped, std::uint64_t samplesAbsent, std::size_t ringHighWaterSamples,
                              double beganS, std::uint64_t readNow);
     void journalRecovery(const std::string& kind, const std::string& args, const char* phase, const std::string& what, const std::string& reason, long long ms);
-    cascade::core::TelemetryReport telemetrySnapshot();
+    // `firstSession`: the first-session record keeps its own rule (the radio open at the moment it is made); only the usage record names the last radio opened.
+    cascade::core::TelemetryReport telemetrySnapshot(bool firstSession = false);
     // RULE R, USAGE FAMILY (0.99.115, brief 79): nothing that happened while Usage reporting was OFF is ever sent, even after it is turned ON again; while OFF nothing is collected, counted or
     // written for later sending; turning it ON starts from empty. ONE clearing function, run at every edge: StartOff (a start with the switch already off), Off (the switch turned off) and On
     // (the switch turned on, after the id is minted). It empties every accumulator that a later usage report, journal or ledger would read; the callers arm what is armed afterwards.

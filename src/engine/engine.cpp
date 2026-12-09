@@ -11511,6 +11511,8 @@ void Engine::usageFamilyClear(UsageEdge edge) {
     for (RadioJournalSlot& j : radioJournal_) { j = RadioJournalSlot{}; }
     for (RadioRun& r : *radioRun_) { r = RadioRun{}; }
     radioOpenedThisSession_ = false;
+    usageModelRadio1_.clear();   // (the last radio opened: the usage record's `sdr`)
+    usageModelOther_.clear();
     radioFirstSessionSent_ = false;
     radioSessionEndSent_ = false;
     radioEnvSent_ = false;
