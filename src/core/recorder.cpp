@@ -52,7 +52,13 @@ std::int64_t steadyNs() {
     return n > 0 ? n : 1;
 }
 
+// TEST SEAM (0.99.120, lane RC1): a function called, with the byte count, on the thread that is about to hand a block to the disk. A test makes it sleep to
+// stand in for a disk that answers late. Null in every shipped build; never called by the application.
+std::atomic<void (*)(std::size_t)> g_writeHook{nullptr};
+
 }  // namespace
+
+void setRecorderWriteHookForTest(void (*hook)(std::size_t bytes)) { g_writeHook.store(hook); }
 
 Recorder::Recorder() : maxDataBytes_(kMaxDataBytes), opener_(&Recorder::openFile) {}
 
@@ -268,6 +274,7 @@ bool Recorder::begin(OpenedFile&& opened, std::string& error) {
 }
 
 void Recorder::flushStage(std::size_t bytes, std::size_t bytesPerFrame) {
+    if (const auto h = g_writeHook.load(std::memory_order_relaxed)) { h(bytes); }
     const std::size_t w = std::fwrite(stage_.data(), 1, bytes, file_);
     // Count only accepted bytes: stop()'s header patch must never claim
     // samples the disk refused. A short write (full/removed disk) latches
@@ -291,6 +298,7 @@ void Recorder::writeIq(const std::complex<float>* s, std::size_t n) {
         // starts at this block's first sample.
         if (centreDirty_.exchange(false, std::memory_order_acq_rel)) { backend_->retune(pendingCentre_.load(std::memory_order_relaxed)); }
         const std::size_t fb = frameBytes_.load(std::memory_order_relaxed);
+        if (const auto h = g_writeHook.load(std::memory_order_relaxed)) { h(n * fb); }
         if (backend_->write(s, n)) {
             dataBytes_.fetch_add(n * fb, std::memory_order_relaxed);
             frames_.fetch_add(n, std::memory_order_relaxed);
