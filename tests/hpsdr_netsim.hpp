@@ -87,6 +87,11 @@ public:
     void setMute(bool on) { mute_.store(on); }                       // answers discovery, counts Start, never sends I/Q
     void setStopAfterMs(int ms) { stopAfterMs_.store(ms); }          // streams this long after a Start, then nothing (0 = no limit)
     int settingsFrames() const { return settings_.load(); }          // endpoint-2 packets received
+    // THE FREQUENCY WORDS the program sent (lane FQ1, 0.99.120): address 2 is receiver 1's frequency and address 1 the transmitter's, in hertz, as the radio would take them.
+    // 0 = none received yet. rxHistory() is every change of receiver 1's, in order: "7100000,21074000,".
+    std::uint32_t rx1Hz() const { return rx1_.load(); }
+    std::uint32_t txHz() const { return tx_.load(); }
+    std::string rxHistory() const { std::lock_guard<std::mutex> lk(lnaMutex_); return rxHistory_; }
     int lnaCode() const { return lna_.load(); }                       // the last Hermes-Lite 2 LNA code received (address 10, direct bit): dB + 12; -1 none
     std::string lnaHistory() const { std::lock_guard<std::mutex> lk(lnaMutex_); return lnaHistory_; }   // every change of it, in order: "32,40,"
     // A reply built the way the wiki table lays it out; `len` < 60 gives a short (malformed) one.
@@ -154,6 +159,15 @@ private:
                     if (f[0] != 0x7F || f[1] != 0x7F || f[2] != 0x7F) { continue; }
                     if ((f[3] & 1) != 0) { ++mox_; }
                     if (((f[3] >> 1) & 0x3F) == 0) { speedBits_.store(f[4] & 3); }
+                    const int addr = (f[3] >> 1) & 0x3F;
+                    if (addr == 1 || addr == 2) {
+                        const std::uint32_t word = (static_cast<std::uint32_t>(f[4]) << 24) | (static_cast<std::uint32_t>(f[5]) << 16) | (static_cast<std::uint32_t>(f[6]) << 8) | f[7];
+                        if (addr == 1) { tx_.store(word); }
+                        if (addr == 2 && rx1_.exchange(word) != word) {
+                            std::lock_guard<std::mutex> lk(lnaMutex_);
+                            rxHistory_ += std::to_string(word) + ",";
+                        }
+                    }
                     if (((f[3] >> 1) & 0x3F) == 10 && (f[7] & 0x40) != 0 && lna_.exchange(f[7] & 0x3F) != (f[7] & 0x3F)) {
                         std::lock_guard<std::mutex> lk(lnaMutex_);
                         lnaHistory_ += std::to_string(f[7] & 0x3F) + ",";
@@ -219,8 +233,9 @@ private:
     std::uint16_t port_ = 0;
     std::atomic<bool> run_{false}, streamRun_{false}, streaming_{false}, answers_{true};
     std::atomic<int> discoveries_{0}, starts_{0}, stops_{0}, mox_{0}, speedBits_{2}, lna_{-1};
+    std::atomic<std::uint32_t> rx1_{0}, tx_{0};
     mutable std::mutex lnaMutex_;
-    std::string lnaHistory_;
+    std::string lnaHistory_, rxHistory_;
     std::atomic<std::uint8_t> status_{2};
     std::atomic<int> hold_{0}, holdAfter_{-1}, stopAfterMs_{0}, settings_{0};
     std::atomic<bool> mute_{false};
