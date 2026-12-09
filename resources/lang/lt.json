@@ -2372,7 +2372,7 @@
   "Meter now": "Dabartinis matuoklis",
   "Meter style": "Matuoklių stilius",
   "Meter unit": "Matuoklio vienetai",
-  "Meters: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. They are shown here, in SYSTEM > Display, and not on the receiver strip. Right-click one to choose its look: Classic, Analogue needle, LED ladder or Peak meter.": "Matuokliai: imtuvo IMČIŲ DAŽNIS ir į garsiakalbius patenkantis GARSUMAS, rodomi tiesiogiai. Jie rodomi čia, SISTEMA > Ekranas, o ne imtuvo juostoje. Spustelėkite vieną dešiniuoju pelės klavišu, kad pasirinktumėte jo išvaizdą: Klasikinis, Analoginė rodyklė, LED juosta arba Piko matuoklis.",
+  "Meters, shown only here: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. Meter style above, or a right-click on one, sets their look.": "Matuokliai rodomi tik čia: imtuvo IMČIŲ DAŽNIS ir garsiakalbius pasiekiantis GARSUMAS, tiesiogiai. Išvaizdą nustato aukščiau esantis „Matuoklių stilius“ arba dešinysis spustelėjimas.",
   "Metres": "Metrai",
   "Metric": "Metrinis",
   "Mexico": "Meksika",

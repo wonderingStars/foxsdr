@@ -2372,7 +2372,7 @@
   "Meter now": "Mérő most",
   "Meter style": "Műszerek stílusa",
   "Meter unit": "Mérő egysége",
-  "Meters: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. They are shown here, in SYSTEM > Display, and not on the receiver strip. Right-click one to choose its look: Classic, Analogue needle, LED ladder or Peak meter.": "Mérők: a vevő MINTAVÉTELE és a hangszórókhoz jutó HANGERŐ, élőben leolvasva. Itt jelennek meg, a RENDSZER > Kijelző alatt, nem a vevő sávján. Kattintson jobb gombbal valamelyikre a kinézet kiválasztásához: Klasszikus, Analóg mutató, LED-létra vagy Csúcsérték-mérő.",
+  "Meters, shown only here: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. Meter style above, or a right-click on one, sets their look.": "Műszerek, csak itt: a vevő MINTAVÉTEL értéke és a hangszórókra jutó HANGERŐ, élőben. A kinézetük fent a „Műszerek stílusa” pontban vagy jobb kattintással állítható.",
   "Metres": "Méter",
   "Metric": "Metrikus",
   "Mexico": "Mexikó",

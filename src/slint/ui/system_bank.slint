@@ -1068,41 +1068,6 @@ export component DisplayBody inherits VerticalLayout {
             picked(i) => { root.display-theme(i); }
         }
     }
-    // THE METERS' LOOK (lane FS2): until here only a meter's right-click offered it. Third row, under Theme: a row above Theme pushes it off the smallest window with several radios. The same four styles and the same saved choice, a list a meter.
-    // ONE row until it is opened (the marks are the sections' and the advisory card's): the rows below keep their place on a small window.
-    Line {
-        Key {
-            label: @tr("Meter style");
-            icon: root.meter-styles-open ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
-            icon-size: 12px;
-            small: true;
-            ghost: true;
-            clicked => { root.meter-styles-open = !root.meter-styles-open; }
-        }
-        Rectangle { horizontal-stretch: 1; }
-    }
-    if root.meter-styles-open : Line {
-        RowLabel { text: @tr("Sample rate"); horizontal-stretch: 1; }
-        DropKey {
-            width: 150px;
-            value: Pick.label(MeterPanel.styles, MeterPanel.rate-style);
-            items: MeterPanel.styles;
-            selected: MeterPanel.rate-style;
-            label: @tr("Meter style") + " · " + @tr("SAMPLE RATE");
-            picked(i) => { MeterPanel.style-picked(0, i); }
-        }
-    }
-    if root.meter-styles-open : Line {
-        RowLabel { text: @tr("Volume"); horizontal-stretch: 1; }
-        DropKey {
-            width: 150px;
-            value: Pick.label(MeterPanel.styles, MeterPanel.volume-style);
-            items: MeterPanel.styles;
-            selected: MeterPanel.volume-style;
-            label: @tr("Meter style") + " · " + @tr("VOLUME");
-            picked(i) => { MeterPanel.style-picked(1, i); }
-        }
-    }
     SliderRow { label: @tr("Min dB"); readout: root.model.db-min-text; value: root.model.db-min; changed(v) => { root.display-db-min(v); } }
     SliderRow { label: @tr("Max dB"); readout: root.model.db-max-text; value: root.model.db-max; changed(v) => { root.display-db-max(v); } }
     Line {
@@ -1221,12 +1186,47 @@ export component DisplayBody inherits VerticalLayout {
             toggled(v) => { root.display-high-contrast(v); }
         }
     }
+    // THE METERS' LOOK (lane FS2): until here only a meter's right-click offered it. Directly above the meters it styles: the rows at the top of this body keep their places (their pixels are pinned). The same four styles and the same saved choice, a list a meter.
+    // ONE row until it is opened, so the rows below it move down by one place and no more on a small window.
+    Line {
+        Key {
+            label: @tr("Meter style");
+            icon: root.meter-styles-open ? @image-url("icons/chevron-down.svg") : @image-url("icons/chevron-right.svg");
+            icon-size: 12px;
+            small: true;
+            ghost: true;
+            clicked => { root.meter-styles-open = !root.meter-styles-open; }
+        }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    if root.meter-styles-open : Line {
+        RowLabel { text: @tr("Sample rate"); horizontal-stretch: 1; }
+        DropKey {
+            width: 150px;
+            value: Pick.label(MeterPanel.styles, MeterPanel.rate-style);
+            items: MeterPanel.styles;
+            selected: MeterPanel.rate-style;
+            label: @tr("Meter style") + " · " + @tr("SAMPLE RATE");
+            picked(i) => { MeterPanel.style-picked(0, i); }
+        }
+    }
+    if root.meter-styles-open : Line {
+        RowLabel { text: @tr("Volume"); horizontal-stretch: 1; }
+        DropKey {
+            width: 150px;
+            value: Pick.label(MeterPanel.styles, MeterPanel.volume-style);
+            items: MeterPanel.styles;
+            selected: MeterPanel.volume-style;
+            label: @tr("Meter style") + " · " + @tr("VOLUME");
+            picked(i) => { MeterPanel.style-picked(1, i); }
+        }
+    }
     // THE TWO BENCH METERS (window-gaps-2, rows 50 to 55, 162): right-click one for its style
     // E39: a tester could not find where these meters are shown (they are here, and nowhere else in this window): the page says so and says how to choose their look
     Text {
         min-width: 0px;
         wrap: word-wrap;
-        text: @tr("Meters: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. They are shown here, in SYSTEM > Display, and not on the receiver strip. Right-click one to choose its look: Classic, Analogue needle, LED ladder or Peak meter.");
+        text: @tr("Meters, shown only here: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. Meter style above, or a right-click on one, sets their look.");
         color: Theme.dim;
         font-family: Theme.font-ui;
         font-size: Theme.font-hint;

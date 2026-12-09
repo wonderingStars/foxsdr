@@ -2372,7 +2372,7 @@
   "Meter now": "Aktuálny merač",
   "Meter style": "Štýl meradiel",
   "Meter unit": "Jednotka merača",
-  "Meters: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. They are shown here, in SYSTEM > Display, and not on the receiver strip. Right-click one to choose its look: Classic, Analogue needle, LED ladder or Peak meter.": "Merače: VZORKOVANIE prijímača a HLASITOSŤ, ktorá sa dostane do reproduktorov, sa čítajú naživo. Zobrazujú sa tu, v SYSTÉM > Zobrazenie, a nie na paneli prijímača. Kliknutím pravým tlačidlom na jeden z nich vyberiete jeho vzhľad: Klasická, Analógová ručička, LED rebrík alebo Špičkový merač.",
+  "Meters, shown only here: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. Meter style above, or a right-click on one, sets their look.": "Meradlá, iba tu: VZORKOVANIE prijímača a HLASITOSŤ do reproduktorov, naživo. Vzhľad určuje „Štýl meradiel“ vyššie alebo kliknutie pravým tlačidlom.",
   "Metres": "Metre",
   "Metric": "Metrické",
   "Mexico": "Mexiko",

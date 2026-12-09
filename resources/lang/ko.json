@@ -2372,7 +2372,7 @@
   "Meter now": "현재 미터",
   "Meter style": "계기 모양",
   "Meter unit": "미터 단위",
-  "Meters: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. They are shown here, in SYSTEM > Display, and not on the receiver strip. Right-click one to choose its look: Classic, Analogue needle, LED ladder or Peak meter.": "미터: 수신기의 샘플레이트와 스피커로 나가는 볼륨을 실시간으로 표시합니다. 이 미터들은 수신기 막대가 아니라 여기, 시스템 > 디스플레이에 표시됩니다. 미터를 마우스 오른쪽 버튼으로 클릭하면 모양을 고를 수 있습니다: 클래식, 아날로그 바늘, LED 사다리, 피크 미터.",
+  "Meters, shown only here: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. Meter style above, or a right-click on one, sets their look.": "계기는 여기에만 표시됩니다: 수신기의 샘플레이트와 스피커에 전달되는 볼륨을 실시간으로 보여 줍니다. 모양은 위의 ‘계기 모양’ 또는 마우스 오른쪽 클릭으로 고릅니다.",
   "Metres": "미터",
   "Metric": "미터법",
   "Mexico": "멕시코",

@@ -2372,7 +2372,7 @@
   "Meter now": "Поточні покази",
   "Meter style": "Вигляд приладів",
   "Meter unit": "Одиниця шкали",
-  "Meters: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. They are shown here, in SYSTEM > Display, and not on the receiver strip. Right-click one to choose its look: Classic, Analogue needle, LED ladder or Peak meter.": "Вимірювачі: ДИСКРЕТИЗАЦІЯ приймача та ГУЧНІСТЬ, що доходить до гучномовців, зчитувані наживо. Їх показано тут, у СИСТЕМА > Дисплей, а не на смузі приймача. Клацніть правою кнопкою на одному з них, щоб вибрати вигляд: Класична, Аналогова стрілка, Світлодіодна шкала або Піковий вимірювач.",
+  "Meters, shown only here: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. Meter style above, or a right-click on one, sets their look.": "Прилади, лише тут: ДИСКРЕТИЗАЦІЯ приймача й ГУЧНІСТЬ на динаміках, наживо. Вигляд обирається пунктом «Вигляд приладів» вище або правою кнопкою миші.",
   "Metres": "Метри",
   "Metric": "Метричні",
   "Mexico": "Мексика",

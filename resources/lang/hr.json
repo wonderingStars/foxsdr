@@ -2372,7 +2372,7 @@
   "Meter now": "Trenutno mjerenje",
   "Meter style": "Stil mjerača",
   "Meter unit": "Jedinica mjerača",
-  "Meters: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. They are shown here, in SYSTEM > Display, and not on the receiver strip. Right-click one to choose its look: Classic, Analogue needle, LED ladder or Peak meter.": "Mjerači: UZORKOVANJE prijamnika i GLASNOĆA koja dolazi do zvučnika, očitavaju se uživo. Prikazani su ovdje, u SUSTAV > Prikaz, a ne na traci prijamnika. Desnim klikom na jedan od njih odaberite njegov izgled: Klasična, Analogna igla, LED ljestve ili Mjerač vršnih vrijednosti.",
+  "Meters, shown only here: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. Meter style above, or a right-click on one, sets their look.": "Mjerači, samo ovdje: UZORKOVANJE prijemnika i GLASNOĆA na zvučnicima, uživo. Izgled se bira gore u „Stil mjerača” ili desnim klikom.",
   "Metres": "Metri",
   "Metric": "Metrički",
   "Mexico": "Meksiko",

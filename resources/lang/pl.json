@@ -2372,7 +2372,7 @@
   "Meter now": "Aktualny wskaźnik",
   "Meter style": "Styl wskaźników",
   "Meter unit": "Jednostka wskaźnika",
-  "Meters: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. They are shown here, in SYSTEM > Display, and not on the receiver strip. Right-click one to choose its look: Classic, Analogue needle, LED ladder or Peak meter.": "Mierniki: PRÓBKOWANIE odbiornika i GŁOŚNOŚĆ docierająca do głośników, odczytywane na żywo. Są pokazane tutaj, w SYSTEM > Ekran, a nie na pasku odbiornika. Kliknij jeden prawym przyciskiem myszy, aby wybrać jego wygląd: Klasyczna, Analogowa wskazówka, Drabinka LED lub Miernik szczytowy.",
+  "Meters, shown only here: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. Meter style above, or a right-click on one, sets their look.": "Wskaźniki, tylko tutaj: PRÓBKOWANIE odbiornika i GŁOŚNOŚĆ docierająca do głośników, na żywo. Wygląd wybiera „Styl wskaźników” powyżej lub kliknięcie prawym przyciskiem.",
   "Metres": "Metry",
   "Metric": "Metryczne",
   "Mexico": "Meksyk",

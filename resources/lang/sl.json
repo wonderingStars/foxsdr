@@ -2372,7 +2372,7 @@
   "Meter now": "Trenutni merilnik",
   "Meter style": "Slog merilnikov",
   "Meter unit": "Enota merilnika",
-  "Meters: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. They are shown here, in SYSTEM > Display, and not on the receiver strip. Right-click one to choose its look: Classic, Analogue needle, LED ladder or Peak meter.": "Merilniki: VZORČENJE sprejemnika in GLASNOST, ki doseže zvočnike, se berejo sproti. Prikazani so tu, v SISTEM > Prikaz, in ne na traku sprejemnika. Z desnim klikom na enega izberete njegov videz: Klasično, Analogna igla, LED lestev ali Merilnik vršnih vrednosti.",
+  "Meters, shown only here: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. Meter style above, or a right-click on one, sets their look.": "Merilniki, samo tukaj: VZORČENJE sprejemnika in GLASNOST na zvočnikih, v živo. Videz določa »Slog merilnikov« zgoraj ali desni klik.",
   "Metres": "Metri",
   "Metric": "Metrično",
   "Mexico": "Mehika",

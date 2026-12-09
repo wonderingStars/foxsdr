@@ -2372,7 +2372,7 @@
   "Meter now": "Indicatore attuale",
   "Meter style": "Stile degli strumenti",
   "Meter unit": "Unità indicatore",
-  "Meters: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. They are shown here, in SYSTEM > Display, and not on the receiver strip. Right-click one to choose its look: Classic, Analogue needle, LED ladder or Peak meter.": "Misuratori: la FREQ. CAMP. del ricevitore e il VOLUME che arriva agli altoparlanti, letti in tempo reale. Sono mostrati qui, in SISTEMA > Display, e non sulla barra del ricevitore. Fai clic destro su uno per scegliere il suo aspetto: Classico, Ago analogico, Scala a LED o Misuratore di picco.",
+  "Meters, shown only here: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. Meter style above, or a right-click on one, sets their look.": "Strumenti, solo qui: la FREQ. CAMP. del ricevitore e il VOLUME che arriva agli altoparlanti, in tempo reale. L'aspetto si sceglie con «Stile degli strumenti», sopra, o col tasto destro.",
   "Metres": "Metri",
   "Metric": "Metrico",
   "Mexico": "Messico",

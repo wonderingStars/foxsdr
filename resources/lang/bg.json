@@ -2372,7 +2372,7 @@
   "Meter now": "Измерване сега",
   "Meter style": "Стил на уредите",
   "Meter unit": "Единица на измерителя",
-  "Meters: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. They are shown here, in SYSTEM > Display, and not on the receiver strip. Right-click one to choose its look: Classic, Analogue needle, LED ladder or Peak meter.": "Измерватели: ДИСКРЕТИЗАЦИЯ на приемника и ЗВУК, който стига до високоговорителите, отчитани на живо. Показват се тук, в СИСТЕМА > Дисплей, а не на лентата на приемника. Щракнете с десния бутон върху един от тях, за да изберете изгледа му: Класически, Аналогова стрелка, LED стълба или Пиков измервател.",
+  "Meters, shown only here: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. Meter style above, or a right-click on one, sets their look.": "Уреди, показвани само тук: ДИСКРЕТИЗАЦИЯ на приемника и ЗВУК към високоговорителите, на живо. Видът им се избира от „Стил на уредите“ по-горе или с десен бутон.",
   "Metres": "Метри",
   "Metric": "Метрични",
   "Mexico": "Мексико",

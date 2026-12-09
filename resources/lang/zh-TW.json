@@ -2372,7 +2372,7 @@
   "Meter now": "目前讀數",
   "Meter style": "儀表樣式",
   "Meter unit": "表頭單位",
-  "Meters: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. They are shown here, in SYSTEM > Display, and not on the receiver strip. Right-click one to choose its look: Classic, Analogue needle, LED ladder or Peak meter.": "儀表：接收機的「取樣率」和傳到喇叭的「音量」，即時讀取。它們顯示在此處，即「系統 > 顯示」中，而不在接收機列上。按右鍵可選擇其外觀：「經典」、「類比指針」、「LED階梯」或「峰值表」。",
+  "Meters, shown only here: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. Meter style above, or a right-click on one, sets their look.": "儀表僅顯示於此處：接收機的取樣率和到達喇叭的音量，即時讀取。外觀可用上方的「儀表樣式」或按右鍵來選擇。",
   "Metres": "公尺",
   "Metric": "公制",
   "Mexico": "墨西哥",

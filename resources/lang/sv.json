@@ -2372,7 +2372,7 @@
   "Meter now": "Aktuell mätare",
   "Meter style": "Mätarstil",
   "Meter unit": "Mätarenhet",
-  "Meters: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. They are shown here, in SYSTEM > Display, and not on the receiver strip. Right-click one to choose its look: Classic, Analogue needle, LED ladder or Peak meter.": "Mätare: mottagarens SAMPLINGSTAKT och den VOLYM som når högtalarna, avlästa direkt. De visas här, i SYSTEM > Visning, och inte på mottagarlisten. Högerklicka på en för att välja dess utseende: Klassisk, Analog visare, LED-stege eller Toppmätare.",
+  "Meters, shown only here: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. Meter style above, or a right-click on one, sets their look.": "Mätare, bara här: mottagarens SAMPLINGSTAKT och den VOLYM som når högtalarna, avläst live. Utseendet väljs med ”Mätarstil” ovan eller med högerklick.",
   "Metres": "Meter",
   "Metric": "Metrisk",
   "Mexico": "Mexiko",

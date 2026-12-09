@@ -2372,7 +2372,7 @@
   "Meter now": "Mesure actuelle",
   "Meter style": "Style des instruments",
   "Meter unit": "Unité du S-mètre",
-  "Meters: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. They are shown here, in SYSTEM > Display, and not on the receiver strip. Right-click one to choose its look: Classic, Analogue needle, LED ladder or Peak meter.": "Indicateurs : l'ÉCHANTILLONNAGE du récepteur et le VOLUME qui arrive aux haut-parleurs, lus en direct. Ils s'affichent ici, dans SYSTÈME > Affichage, et non sur la bande du récepteur. Faites un clic droit sur l'un d'eux pour choisir son aspect : Classique, Aiguille analogique, Échelle LED ou Vu-mètre à crête.",
+  "Meters, shown only here: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. Meter style above, or a right-click on one, sets their look.": "Indicateurs, ici seulement : l'ÉCHANTILLONNAGE du récepteur et le VOLUME envoyé aux haut-parleurs, en direct. Leur aspect se choisit avec « Style des instruments » ci-dessus ou par clic droit.",
   "Metres": "Mètres",
   "Metric": "Métrique",
   "Mexico": "Mexique",

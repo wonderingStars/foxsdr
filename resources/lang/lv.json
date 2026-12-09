@@ -2372,7 +2372,7 @@
   "Meter now": "Pašreizējais mērītājs",
   "Meter style": "Mērītāju stils",
   "Meter unit": "Mērītāja vienības",
-  "Meters: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. They are shown here, in SYSTEM > Display, and not on the receiver strip. Right-click one to choose its look: Classic, Analogue needle, LED ladder or Peak meter.": "Mērītāji: uztvērēja DISKRETIZĀCIJA un skaļruņus sasniedzošais SKAĻUMS, nolasīti reāllaikā. Tie tiek rādīti šeit, sadaļā SISTĒMA > Displejs, nevis uztvērēja joslā. Ar peles labo pogu uzklikšķiniet uz viena, lai izvēlētos tā izskatu: Klasiskais, Analogā adata, LED josla vai Maksimuma mērītājs.",
+  "Meters, shown only here: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. Meter style above, or a right-click on one, sets their look.": "Mērītāji, tikai šeit: uztvērēja DISKRETIZĀCIJA un skaļruņos nonākošais SKAĻUMS, tiešraidē. Izskatu nosaka augstāk “Mērītāju stils” vai labais klikšķis.",
   "Metres": "Metri",
   "Metric": "Metriskā",
   "Mexico": "Meksika",

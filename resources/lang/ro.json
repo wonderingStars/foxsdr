@@ -2372,7 +2372,7 @@
   "Meter now": "Instrument acum",
   "Meter style": "Stilul instrumentelor",
   "Meter unit": "Unitatea instrumentului",
-  "Meters: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. They are shown here, in SYSTEM > Display, and not on the receiver strip. Right-click one to choose its look: Classic, Analogue needle, LED ladder or Peak meter.": "Indicatoare: EȘANTIONARE a receptorului și VOLUM, adică volumul care ajunge la difuzoare, citite în direct. Sunt afișate aici, în SISTEM > Afișaj, nu pe banda receptorului. Faceți clic dreapta pe unul pentru a-i alege aspectul: Clasic, Ac analogic, Scară LED sau Aparat de vârf.",
+  "Meters, shown only here: the receiver's SAMPLE RATE and the VOLUME that reaches the speakers, read live. Meter style above, or a right-click on one, sets their look.": "Instrumente, doar aici: EȘANTIONARE a receptorului și VOLUM ajuns la difuzoare, în direct. Aspectul se alege din „Stilul instrumentelor”, mai sus, sau cu clic dreapta.",
   "Metres": "Metri",
   "Metric": "Metric",
   "Mexico": "Mexic",
