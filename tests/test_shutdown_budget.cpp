@@ -323,8 +323,9 @@ std::vector<DiscoveredWait> discoverBoundedWaits(const fs::path& srcRoot) {
 // the budget must cover is therefore the WORST ONE, not their sum:
 //
 //   SoapySource      kControlLockWait 1500 + kVendorCallWait 1500      = 3000 ms
-//   RtlSdrSource     kReaderJoinWait  1000 + kDeviceLockWait   750
-//                    + usb kAbortDrainWait 250                         = 2000 ms
+//   RtlSdrSource     kReaderJoinWait  1000 + kStopTailWait    1500
+//                    (the device lock 750 and usb kAbortDrainWait 250
+//                    are spent inside the tail's own 1500)             = 2500 ms
 //   HackRfSource     hackrf kControlTimeout 100 (transceiver off)
 //                    + kReaderJoinWait 1000 + usb kAbortDrainWait 250  = 1350 ms
 //   AirspySource     airspy kControlTimeout 500 (receiver mode off)
@@ -591,8 +592,8 @@ const KnownWait kKnownWaits[] = {
     // installed at a time (see the composition note above the table). The
     // budget is an upper bound and does not move.
     {"src/source/rtlsdr_source.cpp", "kDeviceLockWait", 0,
-     "the wait for the RTL-SDR's device lock, spent once in stop() after the reader join. "
-     "The middle 750 ms of the 2000 ms RTL-SDR column, which is spent INSTEAD OF "
+     "the wait for the RTL-SDR's device lock, spent once in stop()'s tail (on its helper thread since RS1, 0.99.120, inside kStopTailWait) after the reader's loop has been "
+     "left. Part of the 2500 ms RTL-SDR column, which is spent INSTEAD OF "
      "SoapySource's kControlLockWait + kVendorCallWait, not as well as them"},
     {"src/source/rtlsdr_source.cpp", "kReadbackWait", 0,
      "how long a READBACK (gainDb, antenna, the tuning range...) waits for the device lock before it answers from what the driver last knew (E43). Spent by "
@@ -609,6 +610,12 @@ const KnownWait kKnownWaits[] = {
      "the first 1000 ms of the 2000 ms RTL-SDR column. Zero because that column REPLACES "
      "the 3000 ms Soapy one rather than adding to it; if it ever grows past 3000 ms, this "
      "is the row that becomes the 1"},
+    {"src/source/rtlsdr_source.cpp", "kStopTailWait", 0,
+     "the bounded wait in RtlSdrSource::stop() for the TAIL of a stop - the USB stream's end and the reader thread's end, run on a helper thread of their own (RS1, 0.99.120; "
+     "field freeze 2026-12-08: 8 s in std::thread::join). The second part of the RTL-SDR column, which is now kReaderJoinWait 1000 + kStopTailWait 1500 = 2500 ms, spent "
+     "INSTEAD OF the Soapy pair's 3000 ms and inside it; the 750 ms device-lock wait and the 250 ms drain it replaces are spent inside this wait, on the helper, not on the "
+     "teardown thread as well. Past it stop() returns anyway and a start() waits for the helper. If it ever grows so that the column passes 3000 ms, this is the row that "
+     "becomes the 1"},
     {"src/source/rtlsdr_source.cpp", "kReadPollBudget", 0,
      "RtlSdrSource::read() polling its ring for samples. Spent on the PIPELINE's source "
      "thread, which the teardown already waits for through kSourceJoinWait's 3000 ms - never "

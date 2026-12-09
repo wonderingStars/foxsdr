@@ -169,7 +169,10 @@ const Row kRows[] = {
      "the Pluto transmit sink's writer thread: the transmitter's own thread (registered) hands it blocks and bounds its join (kWriterJoinWait) - NOT COVERED by this batch (a known gap)"},
     {"src/source/rtl_tcp_source.cpp", 1, 0, 0, 0, "", R_DRIVER},
     {"src/source/net_sample_source.cpp", 1, 0, 0, 0, "", R_DRIVER},
-    {"src/source/rtlsdr_source.cpp", 1, 0, 0, 0, "", R_DRIVER},
+    {"src/source/rtlsdr_source.cpp", 2, 0, 0, 0, "",
+     R_DRIVER " And (0.99.120, RS1) the one-shot helper of a stop's tail: it ends the USB stream and joins the reader thread, so that stop() on the engine's control thread never waits "
+              "for either (the pipe's abort is synchronous and a thread's end waits for its queued reads to be cancelled). It has no loop; stop() waits for it at most kStopTailWait "
+              "and then lets it go; it holds the link and the thread it joins and nothing else, and clears Link::stopTailBusy when it is done"},
     {"src/source/rx888_source.cpp", 1, 0, 0, 0, "", R_DRIVER},
     {"src/source/sdrplay_probe.cpp", 1, 0, 0, 0, "",
      "the SDRplay scan probe: a one-shot call into the vendor service with its own abandon bound (Recovered::SdrEnum) - NOT COVERED by this batch (a known gap)"},

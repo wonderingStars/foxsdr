@@ -151,9 +151,11 @@ void testTheLineTheReaderLogs() {
 
 // F: THE TWO ENDS OF THE STOP'S JOIN (field report 2026-12-08: the control thread sat 8 s in std::thread::join inside stop() after the reader had left its loop, and
 // the log said nothing between the stop and the switch of source). stop() says when the reader left its loop, and how long the thread then took to end if that was
-// long. The slow end is made here by a thread_local on the reader's own thread whose destructor sleeps: it runs after the loop, as the thread ends.
+// long. The slow end is made here by a thread_local on the reader's own thread whose destructor sleeps: it runs after the loop, as the thread ends. RS1 (0.99.120): stop()
+// now waits for the thread's end only up to kStopTailWait (1500 ms), so the held end here is 900 ms - long enough for the line (500 ms), short enough to be waited for;
+// a held end PAST the bound is tests/test_rtlsdr_stop_bound.cpp's.
 struct SlowThreadEnd {
-    int ms = 1500;
+    int ms = 900;
     ~SlowThreadEnd() { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
 };
 
@@ -210,7 +212,8 @@ void testTheTwoEndsOfTheJoin(bool slow) {
     }
     if (slow) {
         std::printf("  stop() took %lld ms\n", stopMs);
-        CHECK(stopMs >= 1400);   // stop() waits for the thread's end: here past its own 1000 ms bound, which covers the loop only
+        CHECK(stopMs >= 800);    // stop() waits for the thread's end when it comes inside its bound...
+        CHECK(stopMs < 2500);    // ...and never past it
         CHECK(took.size() == tookBefore + 1);
         if (took.size() > tookBefore) {
             std::printf("  logged: %s\n", took.back().c_str());
