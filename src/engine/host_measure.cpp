@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "engine/engine.hpp"
+#include "engine/wire_c_open.hpp"
 
 namespace cascade::engine {
 
@@ -83,6 +84,11 @@ cascade::core::BoundedHooks makeBoundedHooks(Engine& engine, std::unique_ptr<cas
     hooks.stepPass = [host](cascade::core::PassPart part) { host->stepPass(part); };
     hooks.onFrame = [host](int nextFrame, const cascade::core::BoundedClient& client) { return host->onFrame(nextFrame, client); };
     return hooks;
+}
+
+void recordPluginOpens(Engine& engine) {
+    const char* const file = std::getenv("FOXSDR_OPEN_RECORD");
+    engine.setPluginOpener(cascade::engine::wirec::recordingOpener(file != nullptr ? file : ""));
 }
 
 }  // namespace cascade::engine
