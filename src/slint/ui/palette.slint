@@ -230,6 +230,7 @@ export component CommandPalette {
                     accessible-label: root.placeholder;
                     init => {
                         self.focus();
+                        self.select-all();   // reopened, the last query is still shown: typing replaces it instead of running into it
                     }
                     edited => {
                         root.highlighted = 0;

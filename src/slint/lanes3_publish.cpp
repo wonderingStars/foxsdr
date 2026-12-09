@@ -551,6 +551,11 @@ void LaneS3Publisher::wire() {
     p_->rebuildAll();
 }
 
+void LaneS3Publisher::openRawFiles() {
+    p_->draft["src.fold"] = "1";
+    p_->dirty = true;
+}
+
 void LaneS3Publisher::tick(long tickNo) {
     p_->pollOverview();
     if (p_->ovJob.running()) { p_->dirty = true; }   // the progress bar

@@ -1,0 +1,9 @@
+#! frames=400 size=1600x900
+# find-get-none: with no catalogue held, the offer still stands and leads to the store.
+10 state running == 1
+state count.catalogue == 0
++4 type "Find a setting, plugin, frequency or bookmark…" "ADS-B"
++4 state palette.count > 0
+state palette.titles contains "Get: ADS-B Aircraft Decoder"
++1 key enter
++40 state bank == 1

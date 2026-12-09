@@ -1,0 +1,25 @@
+#! frames=500 size=1600x900
+# find-help: the Help search finds the same words and leads to an entry that says where the thing is. Its count of TOPICS is what it was.
+10 state running == 1
++1 key ctrl+f1
++5 state lx.help.open == 1
++2 click "All topics"
++3 type "Search help" "mute"
++1 key enter
++3 state lx.help.features > 0
++3 type "Search help" "CB"
++1 key enter
++3 state lx.help.features > 0
++3 type "Search help" "Hermes"
++1 key enter
++3 state lx.help.features > 0
++3 type "Search help" "transmit"
++1 key enter
++3 state lx.help.features > 0
++3 type "Search help" "theme"
++1 key enter
++3 state lx.help.features > 0
++1 press "Theme (light / dark)"
++3 state lx.help.topic == "feature:theme"
++1 dump
++1 shot "find-help-theme.png"

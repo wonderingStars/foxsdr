@@ -1678,6 +1678,15 @@ void KitPublisher::setStoreRail(const std::string& word, ::ChipTone tone, bool l
     storeLit_ = lit;
 }
 
+void KitPublisher::openDecodeRow(int row) {
+    if (row == 1) {
+        if (findPage("fitted") == nullptr) { openPage("fitted", 6, "", "", cascade::i18n::tr("Fitted modules")); }
+        showPage("fitted");
+    }
+    if (row == 2 || row == 5) { decodeOpen_["plugins"] = true; }   // the output key is in the drawer too
+    if (row == 3) { decodeOpen_["details"] = true; }
+}
+
 void KitPublisher::openStorePage() {
     openPage("store", 9, "", "", cascade::i18n::tr("PLUGIN STORE"));
     showPage("store");

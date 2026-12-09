@@ -63,6 +63,7 @@ public:
     // A bounded run's self-capture (FOXSDR_SLINT_STORE_PAGE=<catalogue id>): once the catalogue lists the id, the store page opens on that plugin - the page only; the
     // pictures it would ask for are not (a bounded run asks nothing of the network).
     void openStorePageForCapture(const std::string& id);
+    void openPluginPage(const std::string& id);   // the search's "Get:" row: the plugin's page once the store page lists it (a draft only: nothing is installed or asked for here)
     // A bounded run's self-capture of a CATALOGUE with no network (FOXSDR_SLINT_STORE_LOCAL=<path to an index.json>): the one case where a bounded run asks the store for anything.
     // The path must be a local file (no "://"), which the engine reads from the disk and keeps its own copy of: the catalogue address is set to it and the catalogue read once, when
     // the page first shows. Anything else is refused with a line.

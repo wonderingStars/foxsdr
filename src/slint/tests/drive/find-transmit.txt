@@ -1,0 +1,33 @@
+#! frames=600 size=1600x900
+# find-transmit: Transmit is in Ctrl+K. A row only opens the Transmit page; it keys nothing, arms nothing and sends no transmit command. (There is no transmit hardware here, and a bounded run withholds every keying op.)
+10 state running == 1
+state transmit.page == closed
++4 type "Find a setting, plugin, frequency or bookmark…" "transmit"
++4 state palette.count > 0
+state palette.first contains "Transmit"
++1 shot "find-list-transmit.png"
++1 key enter
++20 state transmit.page == shown
++2 shot "find-land-transmit.png"
++4 type "Find a setting, plugin, frequency or bookmark…" "PTT"
++4 state palette.count > 0
+state palette.first contains "Transmit"
++1 key enter
++15 state transmit.page == shown
++4 type "Find a setting, plugin, frequency or bookmark…" "TX"
++4 state palette.count > 0
+state palette.first contains "Transmit"
++1 key enter
++15 state transmit.page == shown
++4 type "Find a setting, plugin, frequency or bookmark…" "transmit"
++4 state palette.count > 0
+state palette.first contains "Transmit"
++1 key enter
++15 state transmit.page == shown
++5 state transmit.sent.0a01 == 0
+state transmit.sent.0a03 == 0
+state transmit.sent.0a04 == 0
+state transmit.sent.0a0c == 0
+state transmit.ptt == 0
+state txKeyed == 0
+state transmit.withheld.0a01 == 0

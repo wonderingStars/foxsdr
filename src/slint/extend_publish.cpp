@@ -782,7 +782,7 @@ void ExtendPublisher::publish(const FoxReceiverState& state) {
                 captureId_.clear();
                 storeForce_ = true;
             } else if (++captureWaits_ > kCaptureTicks) {
-                say("FOXSDR_SLINT_STORE_PAGE: the catalogue does not list \"" + captureId_ + "\"; the page stays on the grid");
+                say("store: the catalogue does not list \"" + captureId_ + "\"; the page stays on the grid");
                 captureId_.clear();
             }
         }
@@ -1005,6 +1005,8 @@ void ExtendPublisher::useLocalCatalogueForCapture(const std::string& path) {
     localStep_ = 0;
     localWait_ = 0;
 }
+
+void ExtendPublisher::openPluginPage(const std::string& id) { openStorePageForCapture(id); }   // the same wait for the page to list it: a draft, nothing sent
 
 void ExtendPublisher::openStorePageForCapture(const std::string& id) {
     captureId_ = id;
