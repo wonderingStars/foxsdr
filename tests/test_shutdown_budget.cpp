@@ -621,6 +621,13 @@ const KnownWait kKnownWaits[] = {
     {"src/source/rtlsdr_source.cpp", "kRestartHandoverWait", 0,
      "how long a rate change waits for the reader thread to restart the stream it stopped. Spent by the thread making the change, never by stop(), close or the "
      "quit path; a stop() that arrives meanwhile ends the wait at once by clearing the reader's run token"},
+    {"src/source/rtlsdr_source.cpp", "kResetRetryWait", 0,
+     "the 50 ms pause in openStreamLocked between a refused endpoint reset and its one other try (0.99.119, 64f523a7). openStreamLocked has three callers, a stream "
+     "START (startStreamLocked, from start()), a rate change's restart (restartStreamOnReader) and the reader's own restart, and each makes the call while holding "
+     "the device lock; the teardown never starts a stream - stop(), close and teardownLocked only call stopStreamLocked (endBulkStream) - so this wait is not one the "
+     "stretch between watchdog_.beginShutdown() and watchdog_.stop() makes. A start that is inside it when the quit begins holds the device lock, and what the "
+     "teardown then spends on it is the wait for that lock, kDeviceLockWait, or the reader join, kReaderJoinWait, both already counted in the 2000 ms RTL-SDR column "
+     "(the 50 ms is inside the hold, not on top of those bounds): 0"},
     {"src/source/rtl2832u.cpp", "kI2cRetryWindow", 0,
      "how long a refused tuner I2C transfer may keep being retried, spent inside a call that "
      "already holds the RTL-SDR device lock (teardown's tuner standby among them) - covered "
