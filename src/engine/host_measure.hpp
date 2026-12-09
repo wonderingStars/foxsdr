@@ -32,4 +32,9 @@ class Engine;
 // CASCADE_PLUGIN_TEST (a bounded run only, which is the only run this is called for) and arms the catalogue report when it names an address.
 cascade::core::BoundedHooks makeBoundedHooks(Engine& engine, std::unique_ptr<cascade::core::EngineMeasure> measure = nullptr);
 
+// A bounded run opens NO browser and no folder (0.99.119): a confirmed open of a plugin's request is only recorded, in the file FOXSDR_OPEN_RECORD names (nothing
+// is written when it is unset). main() calls it beside makeBoundedHooks for the same condition and never otherwise; it was these lines of main() before, moved here
+// so that boot code stays out of main.cpp (tests/test_process_boot_order.cpp).
+void recordPluginOpens(Engine& engine);
+
 }  // namespace cascade::engine
