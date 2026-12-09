@@ -270,11 +270,11 @@ int main() {
         r.shortLoad = true;
         r.runTo(r.now + 6000);
         CHECK(r.count(OfferEvent::Shown) == 1);
-        // A plugin that was not in the declined set is news: offered.
-        r.decoders.push_back(awake("c", 200));
-        r.find("b")->awake = true;
+        // A plugin that was not in the declined set is news: offered (in the next shortage; this one is over first).
         r.shortLoad = false;
         r.runTo(r.now + 30000);
+        r.decoders.push_back(awake("c", 200));
+        r.find("b")->awake = true;
         r.shortLoad = true;
         r.runTo(r.now + 6000);
         CHECK(r.count(OfferEvent::Shown) == 2);
@@ -327,7 +327,7 @@ int main() {
         r.find("a")->awake = true;                                 // a new unused one in the SAME shortage is not announced
         r.runTo(r.now + 20000);
         CHECK(r.count(OfferEvent::Shown) == 1);
-        CHECK(r.advisor.onlyInUseLeft() == false);                 // a was offered-eligible but the shortage already had its notice
+        CHECK(r.advisor.onlyInUseLeft() == false);                 // a is unused, so it is not true that only in-use ones are left
     }
 
     // === 12. WHAT IS NEVER LISTED: a plugin not running, one the user stopped ===========================================================================
