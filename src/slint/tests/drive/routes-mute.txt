@@ -20,6 +20,11 @@ expect "Mute the sound" checked equals "false"
 +6 state muted == 1
 +1 click "Mute the sound"
 +6 state muted == 0
+# a pointer press and release over the lamp (sent into the window, not through the operating system) does the same as the screen reader's invoke
++1 press "Mute the sound"
++6 state muted == 1
++1 press "Mute the sound"
++6 state muted == 0
 # two radios: the press acts on the selected radio and leaves the other alone
 +2 radio add 2 60000
 +40 state workspace.radios == 2
