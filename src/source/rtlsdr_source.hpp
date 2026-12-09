@@ -474,6 +474,13 @@ public:
         // the thread being abandoned) and read by every later teardown.
         std::atomic<bool> abandoned{false};
 
+        // THE TAIL OF A STOP IS STILL RUNNING (RS1, 0.99.120). stop() ends the USB stream and waits for the reader THREAD'S END on a helper thread of its own, because
+        // both can wait for ever in Windows (the pipe's abort is a synchronous call; the end of a thread that queued bulk reads waits for their cancel) and stop() runs
+        // on the engine's control thread. If the helper has not finished inside kStopTailWait, stop() returns anyway and this stays true until the helper is done:
+        // a start() in between is refused with words that say so, and stop() is a no-op. It is NOT a condemnation: a helper that finishes late leaves the radio good.
+        // The helper holds the link and nothing else.
+        std::atomic<bool> stopTailBusy{false};
+
         // The error slot keeps its own lock: the reader thread records
         // failures at the same time as the GUI reads lastError() and the
         // pipeline polls faulted(). A std::string written on one thread and

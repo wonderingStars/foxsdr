@@ -2369,6 +2369,9 @@ endif()
 if(TARGET test_rtlsdr_rate_live)
     set_tests_properties(test_rtlsdr_rate_live PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP real hardware")
 endif()
+if(TARGET test_rtlsdr_stop_live)
+    set_tests_properties(test_rtlsdr_stop_live PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP real hardware")
+endif()
 if(TARGET test_hardware_guard AND TARGET test_rtlsdr_live AND TARGET test_usb_winusb AND TARGET test_soapy_source)
     target_compile_definitions(test_hardware_guard PRIVATE
         RTLSDR_LIVE_EXE="$<TARGET_FILE:test_rtlsdr_live>"

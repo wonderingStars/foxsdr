@@ -2775,6 +2775,7 @@ src/source/rtlsdr_source.cpp::RtlSdrSource::setSampleRateHz::seterr::the radio i
 src/source/rtlsdr_source.cpp::RtlSdrSource::setSampleRateHz::seterr::this radio has faulted reopen it	ALLOW	capability / caller-contract message (the user's own pick, or a fault already latched)	seed
 src/source/rtlsdr_source.cpp::RtlSdrSource::start::seterr::start with no radio open	ALLOW	capability / caller-contract message (the user's own pick, or a fault already latched)	seed
 src/source/rtlsdr_source.cpp::RtlSdrSource::start::seterr::the radio is busy try again	ALLOW	capability / caller-contract message (the user's own pick, or a fault already latched)	seed
+src/source/rtlsdr_source.cpp::RtlSdrSource::start::seterr::this radio is still stopping from the last time wait a momen	ALLOW	a start refused while the tail of the last stop is still running on its helper: not a fault (nothing latched, a start a moment later works); the late stop itself raised the reader-leak report (health ReaderLeak) in stop()	RS1 2026-12-09
 src/source/rtlsdr_source.cpp::RtlSdrSource::start::seterr::this radio has faulted reopen it	ALLOW	capability / caller-contract message (the user's own pick, or a fault already latched)	seed
 src/source/rtlsdr_source.cpp::RtlSdrSource::startStreamLocked::seterr::why	ALLOW	both callers latch these words with noteFault, which reports the device fault	fix119 J4 2026-12-07
 src/source/rtlsdr_source.cpp::readerLoop::errassign::why	ALLOW	handed to the rate change that asked for the restart, which latches it with noteFault and so reports it	fix119 J4 2026-12-07
