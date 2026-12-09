@@ -5676,6 +5676,10 @@
   "Open this folder": "Открыть эту папку",
   "Dismiss": "Отклонить",
   "Dismiss this request": "Отклонить этот запрос",
-  "{} more are listed under SYSTEM, Needed libraries.": "Ещё {} — в разделе «Система», «Нужные библиотеки»."
+  "{} more are listed under SYSTEM, Needed libraries.": "Ещё {} — в разделе «Система», «Нужные библиотеки».",
+  "A USB device is held by VMware": "USB-устройство занято программой VMware",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "USB-устройство этого компьютера занято программой VMware, поэтому никакая программа не может его открыть, и это может быть ваше радио.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "USB-устройство этого компьютера занято программой VMware, поэтому никакая программа не может его открыть, и это может быть ваше сохранённое радио %s.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Закройте VMware, а если этого недостаточно, остановите службу VMware USB Arbitration Service в списке «Службы» Windows, затем отключите радио и подключите его снова."
  }
 }

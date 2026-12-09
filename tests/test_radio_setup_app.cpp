@@ -143,6 +143,9 @@ struct Run {
     std::string script;
     std::string reuseConfig;    // the tag of an earlier run whose config this one starts from
     std::string fakeInstall;    // FOXSDR_FAKE_DRIVER_INSTALL: "<outcome>[,<ms>]", empty = the default (not found, at once)
+    std::string fakeBus;        // FOXSDR_FAKE_USB_BUS (lane VM1): "vvvv:pppp[:problem],..." - the stand-in the VMware check reads instead of the bus
+    bool savedMissing = false;  // the config saves an RTL-SDR whose serial is on no radio: the start-up restore scans and fails (lane VM1)
+    std::string sections;       // FOXSDR_OPEN_SECTIONS: the rail's sections to open for the run
 };
 
 Result once(const Run& r) {
@@ -158,7 +161,8 @@ Result once(const Run& r) {
     } else {
         std::ofstream f(cfg, std::ios::binary | std::ios::trunc);
         f << "{ \"telemetryEnabled\": false, \"diagnosticsEnabled\": true, "
-          << "\"updateCheckEnabled\": false, \"sourceKind\": \"siggen\", \"uiTheme\": \"today\", "
+          << "\"updateCheckEnabled\": false, \"sourceKind\": \"" << (r.savedMissing ? "rtlsdr" : "siggen") << "\", "
+          << (r.savedMissing ? "\"nativeArgs\": \"serial=VM1NOSUCH\", " : "") << "\"uiTheme\": \"today\", "
              "\"interfaceScale\": \"100\", \"railBank\": 0, \"radioSetupDontShow\": "
           << (r.dontShow ? "true" : "false") << " }\n";
     }
@@ -168,6 +172,8 @@ Result once(const Run& r) {
     setEnv("FOXSDR_WINDOW_SIZE", "1920x1080");
     setEnv("FOXSDR_FAKE_RADIO_SETUP", r.fake);
     setEnv("FOXSDR_FAKE_DRIVER_INSTALL", r.fakeInstall);
+    setEnv("FOXSDR_FAKE_USB_BUS", r.fakeBus);
+    setEnv("FOXSDR_OPEN_SECTIONS", r.sections);
     if (r.script.empty()) {
         setEnv("FOXSDR_INPUT_SCRIPT", "");
     } else {
@@ -309,6 +315,59 @@ void testEveryMachine() {
         CHECK(a.count("radio setup: ") >= 2);
         CHECK(a.logs(row.page ? "page wanted: yes" : "page wanted: no") || std::string(row.fake) == "unreadable");
     }
+}
+
+// --- a USB device VMware holds (lane VM1, 0.99.120) ----------------------------------------------------------------
+
+// THE SETUP PAGE: the synthetic machine with the placeholder and no radio raises the page with the notice above the one finding, and the log says it once; beside a working
+// radio the page stays down and the notice is not drawn (nothing is raised for it).
+void testVmwareHeldIsOnThePageAndInTheLog() {
+    std::printf("  vmware-held\n");
+    Run r;
+    r.tag = "vmware-held";
+    r.fake = "vmware-held";
+    const Result a = once(r);
+    CHECK(a.ok);
+    CHECK(a.has("radio-setup:page"));
+    CHECK(a.has("radio-setup:vmware-held"));
+    CHECK(a.has("radio-setup:finding:no-device"));   // the notice is no finding: the ordinary one is still there
+    CHECK(a.count("a USB device is held by VMware (VID_0E0F&PID_0001)") == 1);
+    CHECK(a.logs("radio setup: page raised on its own - 1 finding(s), first: no-device"));
+    Run q;
+    q.tag = "vmware-held-ok";
+    q.fake = "vmware-held-rtl-ok";
+    const Result b = once(q);
+    CHECK(b.ok);
+    CHECK(!b.has("radio-setup:page") && !b.has("radio-setup:vmware-held"));
+    CHECK(b.logs("a USB device is held by VMware"));   // the check still said so, once, in the log
+    CHECK(b.logs("radio setup: page not raised"));
+}
+
+// THE SOURCE SECTION: the config saves a radio that is on no port (an RTL-SDR with a serial nothing has), so the start-up restore scans the bus and fails to reopen it. With the
+// synthetic bus naming the placeholder the engine's own scan finds it, logs it ONCE, and the section draws the sentence naming the saved radio (it is missing at the same time);
+// with a synthetic bus that has no placeholder, nothing is logged or drawn. The restore opens nothing (no radio has that serial) and no window is pressed.
+void testVmwareHeldIsInTheSourceSection() {
+    std::printf("  source section, synthetic bus\n");
+    Run r;
+    r.tag = "vmware-source";
+    r.fakeBus = "0e0f:0001:10";
+    r.sections = "Source";
+    r.savedMissing = true;
+    const Result a = once(r);
+    CHECK(a.ok);
+    CHECK(a.logs("did not reopen"));   // the saved radio is missing in this run, so the named sentence is the one drawn
+    CHECK(a.has("source:vmware-hold"));
+    CHECK(a.count("source: a USB device is held by VMware (VID_0E0F&PID_0001)") == 1);
+    Run c;
+    c.tag = "vmware-source-clear";
+    c.fakeBus = "0bda:2838:0";
+    c.sections = "Source";
+    c.savedMissing = true;
+    const Result b = once(c);
+    CHECK(b.ok);
+    CHECK(b.logs("did not reopen"));
+    CHECK(!b.has("source:vmware-hold"));
+    CHECK(!b.logs("held by VMware"));
 }
 
 // --- the persisted choice ------------------------------------------------------------
@@ -567,6 +626,8 @@ int main() {
 
     testTheTelevisionDriverRaisesThePage();
     testEveryMachine();
+    testVmwareHeldIsOnThePageAndInTheLog();
+    testVmwareHeldIsInTheSourceSection();
     testDontShowAgainPersistedRaisesNothing();
     testTheTickIsSavedAndSilencesTheNextLaunch();
     testTheSourceSectionKeyOpensThePage();

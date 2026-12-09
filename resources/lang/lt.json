@@ -5676,6 +5676,10 @@
   "Open this folder": "Atidaryti šį aplanką",
   "Dismiss": "Atmesti",
   "Dismiss this request": "Atmesti šį prašymą",
-  "{} more are listed under SYSTEM, Needed libraries.": "Dar {} pateikta skyriuje Sistema, Reikalingos bibliotekos."
+  "{} more are listed under SYSTEM, Needed libraries.": "Dar {} pateikta skyriuje Sistema, Reikalingos bibliotekos.",
+  "A USB device is held by VMware": "USB įrenginį užėmė VMware",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "Šio kompiuterio USB įrenginį užėmė VMware, todėl jokia programa negali jo atidaryti, ir tai gali būti jūsų radijas.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "Šio kompiuterio USB įrenginį užėmė VMware, todėl jokia programa negali jo atidaryti, ir tai gali būti jūsų išsaugotas radijas %s.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Uždarykite VMware, o jei to nepakanka, sustabdykite VMware USB Arbitration Service Windows tarnybų sąraše, tada ištraukite radiją ir vėl įjunkite."
  }
 }

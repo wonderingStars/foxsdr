@@ -5676,6 +5676,10 @@
   "Open this folder": "Ava see kaust",
   "Dismiss": "Loobu",
   "Dismiss this request": "Loobu sellest taotlusest",
-  "{} more are listed under SYSTEM, Needed libraries.": "Veel {} on loetletud jaotises Süsteem, Vajalikud teegid."
+  "{} more are listed under SYSTEM, Needed libraries.": "Veel {} on loetletud jaotises Süsteem, Vajalikud teegid.",
+  "A USB device is held by VMware": "VMware hoiab USB-seadet kinni",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "VMware hoiab selle arvuti USB-seadet kinni, nii et ükski programm ei saa seda avada, ja see võib olla sinu raadio.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "VMware hoiab selle arvuti USB-seadet kinni, nii et ükski programm ei saa seda avada, ja sinu salvestatud raadio %s võib olla see.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Sulge VMware ja kui sellest ei piisa, peata Windowsi teenuste loendis teenus VMware USB Arbitration Service; seejärel eemalda raadio ja ühenda see uuesti."
  }
 }

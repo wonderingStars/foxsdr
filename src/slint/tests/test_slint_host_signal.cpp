@@ -650,6 +650,33 @@ int main() {
         CHECK(readSource(r.t, r.s, r.o).converter_error == "could not read frequency \"12 furlongs\"");   // with the mode on, it is the error line
     }
 
+    // ---- a USB device VMware holds (lane VM1, 0.99.120): the engine's sentence (fact.source.vmwareHold) rides in the Source section's advisory, in the warning tone, beside the saved-radio one ----
+    {
+        Rig r = generator();
+        CHECK(!has(readSource(r.t, r.s, r.o).advisory, "held by VMware"));   // no fact, no sentence
+        const std::string plain = "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio. Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.";
+        r.t.facts["fact.source.vmwareHold"] = plain;
+        const SourceModel m = readSource(r.t, r.s, r.o);
+        CHECK(m.advisory.find(plain) != std::string::npos && m.advisory_tone == Tone::Warn && m.advisory_count == 1);
+        const std::string named = "A USB device on this computer is held by VMware, so no program can open it, and your saved radio uhd b200 may be the one. Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.";
+        r.t.facts["fact.source.vmwareHold"] = named;
+        const SourceModel n = readSource(r.t, r.s, r.o);
+        CHECK(has(n.advisory, "your saved radio uhd b200 may be the one") && !has(n.advisory, "it may be your radio"));
+        r.t.facts["fact.source.vmwareHold"].clear();   // the re-scan after it went away: the fact is empty again, the sentence is gone
+        CHECK(!has(readSource(r.t, r.s, r.o).advisory, "held by VMware"));
+        // the setup page shows a finding of the same three lines the publisher adds above the real ones (title, what, what to do)
+        Rig p = generator();
+        p.o.setup_shown = true;
+        p.o.setup_have_answer = true;
+        SetupFinding v;
+        v.title = "A USB device is held by VMware";
+        v.explanation = "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.";
+        v.install = "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.";
+        p.o.findings.push_back(v);
+        const RadioSetupModel pm = readRadioSetup(p.t, p.s, p.o);
+        CHECK(at(pm.lines, 1) == v.title && at(pm.lines, 2) == v.explanation && at(pm.lines, 3) == v.install);
+    }
+
     // ---- unbound radios of two families, the SDRplay advice, no hardware ----
     {
         Rig r = generator();

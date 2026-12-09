@@ -5676,6 +5676,10 @@
   "Open this folder": "Avaa tämä kansio",
   "Dismiss": "Hylkää",
   "Dismiss this request": "Hylkää tämä pyyntö",
-  "{} more are listed under SYSTEM, Needed libraries.": "Vielä {} on luettelossa kohdassa Järjestelmä, Tarvittavat kirjastot."
+  "{} more are listed under SYSTEM, Needed libraries.": "Vielä {} on luettelossa kohdassa Järjestelmä, Tarvittavat kirjastot.",
+  "A USB device is held by VMware": "VMware on varannut USB-laitteen",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "VMware on varannut tämän tietokoneen USB-laitteen, joten mikään ohjelma ei voi avata sitä, ja se voi olla radiosi.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "VMware on varannut tämän tietokoneen USB-laitteen, joten mikään ohjelma ei voi avata sitä, ja tallennettu radiosi %s voi olla se.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Sulje VMware, ja jos se ei riitä, pysäytä palvelu VMware USB Arbitration Service Windowsin Palvelut-luettelossa. Irrota sitten radio ja kytke se uudelleen."
  }
 }

@@ -16,6 +16,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/radio_setup.hpp"
 
+#include <cctype>
+#include "core/health_events.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -877,6 +880,182 @@ void testTheRealProbe() {
     }
 }
 
+// --- a USB device VMware holds (0.99.120, lane VM1) ----------------------------------------------------------------------------------------------
+
+rs::UsbBusDevice busDev(std::uint16_t vid, std::uint16_t pid, int problem) {
+    rs::UsbBusDevice d;
+    d.vid = vid;
+    d.pid = pid;
+    d.problemCode = problem;
+    return d;
+}
+
+// THE PLACEHOLDER, AND ONLY IT: id 0E0F:0001, present, not working. Another vendor's id, a working placeholder (VMware gave the device to a running virtual machine on purpose)
+// and an empty bus say nothing; a status that could not be read (-1) counts as not working.
+void testTheVmwarePlaceholderIsJudgedFromTheBus() {
+    CHECK(!rs::vmwareHoldFrom({}).held());
+    CHECK(rs::vmwareHoldFrom({busDev(0x0e0f, 0x0001, 10)}).held());                                   // the owner's case: "VMware USB Device", problem 10
+    CHECK(rs::vmwareHoldFrom({busDev(0x0e0f, 0x0001, 10)}).devices == 1);
+    CHECK(rs::vmwareHoldFrom({busDev(0x0e0f, 0x0001, -1)}).held());                                   // status unreadable: held
+    CHECK(!rs::vmwareHoldFrom({busDev(0x0e0f, 0x0001, 0)}).held());                                   // working: a running VM has it on purpose
+    CHECK(!rs::vmwareHoldFrom({busDev(0x0bda, 0x2838, 10)}).held());                                  // another device in trouble is not VMware's
+    CHECK(!rs::vmwareHoldFrom({busDev(0x0e0f, 0x0002, 10)}).held());                                  // VMware's other ids are not the placeholder
+    CHECK(!rs::vmwareHoldFrom({busDev(0x0e0e, 0x0001, 10)}).held());
+    CHECK(rs::vmwareHoldFrom({busDev(0x0bda, 0x2838, 0), busDev(0x0e0f, 0x0001, 10), busDev(0x0e0f, 0x0001, 10)}).devices == 2);
+}
+
+// THE BUS READ IS INJECTED: a reader stands in for it, and one that throws says nothing (a check never takes a scan down).
+void testTheBusReadIsInjectable() {
+    int reads = 0;
+    const rs::UsbBusReader held = [&reads] { ++reads; return std::vector<rs::UsbBusDevice>{busDev(0x0e0f, 0x0001, 10)}; };
+    CHECK(rs::checkVmwareHold(held).held());
+    CHECK(reads == 1);
+    const rs::UsbBusReader clear = [] { return std::vector<rs::UsbBusDevice>{busDev(0x0bda, 0x2838, 0)}; };
+    CHECK(!rs::checkVmwareHold(clear).held());
+    const rs::UsbBusReader throws = []() -> std::vector<rs::UsbBusDevice> { throw std::runtime_error("the bus walk failed"); };
+    CHECK(!rs::checkVmwareHold(throws).held());
+    // The synthetic bus a bounded run names (FOXSDR_FAKE_USB_BUS): hex ids, an optional decimal problem code; rubbish is skipped.
+    const std::vector<rs::UsbBusDevice> bus = rs::standInUsbBus("0e0f:0001:10,0bda:2838,zzz,,1234:5678:0");
+    CHECK(bus.size() == 3);
+    if (bus.size() == 3) {
+        CHECK(bus[0].vid == 0x0e0f && bus[0].pid == 0x0001 && bus[0].problemCode == 10);
+        CHECK(bus[1].vid == 0x0bda && bus[1].pid == 0x2838 && bus[1].problemCode == -1);
+        CHECK(bus[2].vid == 0x1234 && bus[2].pid == 0x5678 && bus[2].problemCode == 0);
+    }
+    CHECK(rs::standInUsbBus("").empty());
+    CHECK(rs::checkVmwareHold([] { return rs::standInUsbBus("0e0f:0001:10"); }).held());
+#if !defined(_WIN32)
+    CHECK(rs::readUsbBus().empty());   // the check is absent off Windows
+    CHECK(!rs::checkVmwareHold().held());
+#endif
+}
+
+// THE NOTICE IS NOT A FINDING: the findings are counted anonymously and filed as radio_found events (noteFindings reads f.items), so the placeholder must change none of them.
+// It reaches the page and the log through Findings::vmware and nothing else.
+void testTheVmwareNoticeIsNoFinding() {
+    // placeholder present and no radio at all: the page's one finding is still "no radio on the USB ports"
+    Inventory none = machine();
+    none.vmware = rs::vmwareHoldFrom({busDev(0x0e0f, 0x0001, 10)});
+    const Findings fn = rs::assess(none);
+    CHECK(fn.vmware.held());
+    CHECK(fn.items.size() == 1 && fn.items[0].kind == Kind::NoDevice);
+    CHECK(fn.showPage);
+    // the same machine without it: the same finding, no notice
+    const Findings plain = rs::assess(machine());
+    CHECK(!plain.vmware.held());
+    CHECK(plain.items.size() == fn.items.size() && plain.items[0].kind == fn.items[0].kind && plain.items[0].title == fn.items[0].title);
+    // a radio that works beside it: usable, the page does not raise itself, the notice stays true
+    Inventory both = machine();
+    addRtl(both, "USB\\VID_0BDA&PID_2838\\A", "WinUSB", "libwdi");
+    listedAs(both, rs::kFamilyRtl);
+    both.vmware = rs::vmwareHoldFrom({busDev(0x0e0f, 0x0001, 10)});
+    const Findings fb = rs::assess(both);
+    CHECK(fb.vmware.held() && fb.anyUsable && !fb.showPage);
+    CHECK(fb.items.size() == 1 && fb.items[0].kind == Kind::Usable);
+    // a bus that could not be read has no notice to give
+    Inventory unreadable = machine();
+    unreadable.usbListed = false;
+    CHECK(!rs::assess(unreadable).vmware.held());
+}
+
+// NOTHING OF IT IS COUNTED OR SENT: the usage vocabulary (core/health_events.hpp, the only tokens a count can carry) has no word for it, and noteFindings() - which counts
+// the findings' kinds and files radio_found events - is handed the same findings with and without the notice.
+void testTheNoticeIsCountedNowhere() {
+    for (const std::string& token : cascade::core::health::allTokens()) {
+        std::string lower = token;
+        for (char& c : lower) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+        CHECK(lower.find("vmware") == std::string::npos);
+        CHECK(lower.find("0e0f") == std::string::npos);
+    }
+    Inventory held = machine();
+    held.vmware = rs::vmwareHoldFrom({busDev(0x0e0f, 0x0001, 10)});
+    const Findings f = rs::assess(held);
+    const Findings plain = rs::assess(machine());
+    CHECK(f.items.size() == plain.items.size());
+    for (std::size_t i = 0; i < f.items.size() && i < plain.items.size(); ++i) {
+        CHECK(f.items[i].kind == plain.items[i].kind);
+        CHECK(f.items[i].vid == plain.items[i].vid && f.items[i].pid == plain.items[i].pid);   // no radio is named by the placeholder, so no radio_found event is filed for it
+        CHECK(f.items[i].family == plain.items[i].family && f.items[i].deviceName == plain.items[i].deviceName);
+    }
+}
+
+// THE SENTENCES: the radio is named only when the saved radio is missing; the advice says what to do and that the radio must be plugged in again; nothing is made up about a model.
+void testTheVmwareSentences() {
+    const rs::VmwareHold none;
+    rs::VmwareHold held;
+    held.devices = 1;
+    CHECK(rs::vmwareHoldNotice(none, "").empty());
+    CHECK(rs::vmwareHoldNotice(none, "uhd b200").empty());
+    CHECK(rs::vmwareHoldLogText(none).empty());
+    const std::string plain = rs::vmwareHoldNotice(held, "");
+    CHECK(plain.find("held by VMware") != std::string::npos);
+    CHECK(plain.find("may be your radio") != std::string::npos);
+    CHECK(plain.find("unplug the radio and plug it in again") != std::string::npos);
+    CHECK(plain.find("Close VMware") != std::string::npos && plain.find("USB Arbitration Service") != std::string::npos);
+    CHECK(plain.find("saved radio") == std::string::npos);   // no model is named, and no saved radio claimed
+    const std::string named = rs::vmwareHoldNotice(held, "uhd b200");
+    CHECK(named.find("your saved radio uhd b200 may be the one") != std::string::npos);
+    CHECK(named.find("unplug the radio and plug it in again") != std::string::npos);
+    CHECK(rs::vmwareHoldExplanation("").find("uhd b200") == std::string::npos);
+    CHECK(rs::vmwareHoldTitle() == "A USB device is held by VMware");
+    CHECK(rs::vmwareHoldNotice(held, "") == rs::vmwareHoldExplanation("") + " " + rs::vmwareHoldAdvice());
+    // the log's line is English, whole, names no radio and carries no id of a device but the placeholder's own
+    const std::string log = rs::vmwareHoldLogText(held);
+    CHECK(log.find("held by VMware") != std::string::npos && log.find("VID_0E0F&PID_0001") != std::string::npos);
+    CHECK(log.find("unplug the radio and plug it in again") != std::string::npos);
+    CHECK(log.size() + 13 < 191);
+}
+
+// THE DIAGNOSTICS LOG says it once, as one of the check's own lines, short enough for the log's line; a machine without it has no such line.
+void testTheVmwareSummaryLine() {
+    Inventory inv = machine();
+    inv.vmware = rs::vmwareHoldFrom({busDev(0x0e0f, 0x0001, 10)});
+    const std::vector<std::string> lines = rs::summaryLines(inv, rs::assess(inv));
+    int said = 0;
+    for (const std::string& l : lines) {
+        CHECK(l.rfind("radio setup: ", 0) == 0);
+        CHECK(l.size() < 191);
+        if (l.find("held by VMware") != std::string::npos) { ++said; }
+    }
+    CHECK(said == 1);
+    int plain = 0;
+    for (const std::string& l : rs::summaryLines(machine(), rs::assess(machine()))) {
+        if (l.find("VMware") != std::string::npos) { ++plain; }
+    }
+    CHECK(plain == 0);
+}
+
+// THE SYNTHETIC MACHINES a bounded run names: the placeholder alone raises the page with the notice; beside a working radio it raises nothing.
+void testTheVmwareFakeMachines() {
+    Inventory held;
+    CHECK(rs::fakeInventory("vmware-held", held));
+    const Findings f = rs::assess(held);
+    CHECK(f.vmware.held() && f.showPage && f.items.size() == 1 && f.items[0].kind == Kind::NoDevice);
+    Inventory ok;
+    CHECK(rs::fakeInventory("vmware-held-rtl-ok", ok));
+    const Findings g = rs::assess(ok);
+    CHECK(g.vmware.held() && !g.showPage && g.items.size() == 1 && g.items[0].kind == Kind::Usable);
+}
+
+// A CHECK AGAIN AFTER IT GOES AWAY clears the notice: the next inventory carries none, and the re-check sentence is the ordinary one (the radio is on the bus now).
+void testTheNoticeClearsWhenTheDeviceGoes() {
+    Inventory before = machine();
+    before.vmware = rs::vmwareHoldFrom({busDev(0x0e0f, 0x0001, 10)});
+    const Findings was = rs::assess(before);
+    CHECK(was.vmware.held());
+    Inventory after = machine();
+    addRtl(after, "USB\\VID_0BDA&PID_2838\\A", "WinUSB", "libwdi");
+    listedAs(after, rs::kFamilyRtl);
+    after.vmware = rs::vmwareHoldFrom({busDev(0x0bda, 0x2838, 0)});   // the radio's own id is back; the placeholder is gone
+    const Findings now = rs::assess(after);
+    CHECK(!now.vmware.held());
+    const std::vector<std::string> said = rs::recheckSentences(was, now);
+    CHECK(!said.empty());
+    bool ready = false;
+    for (const std::string& v : said) { ready = ready || v.find("is ready") != std::string::npos; }
+    CHECK(ready);
+}
+
 }  // namespace
 
 int main() {
@@ -910,6 +1089,14 @@ int main() {
     testTheProbeDeliversItsResult();
     testAProbeThatNeverReturns();
     testAProbeThatThrows();
+    testTheVmwarePlaceholderIsJudgedFromTheBus();
+    testTheBusReadIsInjectable();
+    testTheVmwareNoticeIsNoFinding();
+    testTheNoticeIsCountedNowhere();
+    testTheVmwareSentences();
+    testTheVmwareSummaryLine();
+    testTheVmwareFakeMachines();
+    testTheNoticeClearsWhenTheDeviceGoes();
     testTheRealProbe();
     return testSummary("test_radio_setup");
 }

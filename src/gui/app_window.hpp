@@ -1898,6 +1898,7 @@ private:
         bool generatorActive = false;        // entry 0 is ACTIVE: the source in use is the generator
         int row = -1;                        // fact.source.row: the combo's own row, -1 none
         std::string keepKind;                // fact.source.keep
+        std::string vmwareHold;              // fact.source.vmwareHold: "" or the sentence about a USB device VMware holds (lane VM1)
         std::string opening;                 // fact.source.opening
         std::string scanGate;                // fact.source.scanGate
         std::string scanSkip;                // fact.source.scanSkip

@@ -5676,6 +5676,10 @@
   "Open this folder": "開啟此資料夾",
   "Dismiss": "忽略",
   "Dismiss this request": "忽略此請求",
-  "{} more are listed under SYSTEM, Needed libraries.": "另有 {} 項列在「系統」的「所需的函式庫」中。"
+  "{} more are listed under SYSTEM, Needed libraries.": "另有 {} 項列在「系統」的「所需的函式庫」中。",
+  "A USB device is held by VMware": "有一個 USB 裝置被 VMware 佔用",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "此電腦上的一個 USB 裝置被 VMware 佔用，因此沒有任何程式能開啟它，它可能就是您的無線電。",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "此電腦上的一個 USB 裝置被 VMware 佔用，因此沒有任何程式能開啟它，您已儲存的無線電 %s 可能就是它。",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "請關閉 VMware；若仍不足夠，請在 Windows 的「服務」清單中停止 VMware USB Arbitration Service，然後拔下無線電並重新插上。"
  }
 }

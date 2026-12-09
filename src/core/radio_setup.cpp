@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <thread>
 #include <utility>
@@ -444,6 +445,7 @@ Finding judge(const KnownDevice& d, const std::vector<const UsbNode*>& nodes,
 
 Findings assess(const Inventory& inv) {
     Findings out;
+    out.vmware = inv.vmware;   // a notice beside the findings, never one of them (VmwareHold in the header)
 
     if (!inv.probed || !inv.usbListed) {
         Finding f;
@@ -609,8 +611,79 @@ std::vector<std::string> summaryLines(const Inventory& inv, const Findings& f) {
         if (!x.installed.empty()) { s += " [" + x.installed + "]"; }
         lines.push_back(std::move(s));
     }
+    if (f.vmware.held()) { lines.push_back("radio setup: " + vmwareHoldLogText(f.vmware)); }
     lines.push_back(std::string("radio setup: page wanted: ") + (f.showPage ? "yes" : "no"));
     return lines;
+}
+
+// --- a USB device VMware holds (0.99.120, lane VM1) -----------------------------------------------------------------------------------------------
+
+VmwareHold vmwareHoldFrom(const std::vector<UsbBusDevice>& bus) {
+    VmwareHold h;
+    for (const UsbBusDevice& d : bus) {
+        if (d.vid != kVmwareUsbVid || d.pid != kVmwareUsbPid) { continue; }
+        if (d.problemCode == 0) { continue; }   // a working placeholder: VMware gave the device to a running virtual machine on purpose
+        ++h.devices;                            // not working, or a status that could not be read: held
+    }
+    return h;
+}
+
+VmwareHold checkVmwareHold(const UsbBusReader& reader) {
+    try {
+        return vmwareHoldFrom(reader ? reader() : readUsbBus());
+    } catch (...) {
+        return VmwareHold{};   // a check that cannot run says nothing: it never takes a scan down
+    }
+}
+
+std::vector<UsbBusDevice> standInUsbBus(const std::string& text) {
+    std::vector<UsbBusDevice> out;
+    std::size_t at = 0;
+    while (at <= text.size()) {
+        std::size_t end = text.find(',', at);
+        if (end == std::string::npos) { end = text.size(); }
+        const std::string item = text.substr(at, end - at);
+        at = end + 1;
+        if (item.empty()) { continue; }
+        unsigned vid = 0;
+        unsigned pid = 0;
+        int problem = -1;
+        char* stop = nullptr;
+        vid = static_cast<unsigned>(std::strtoul(item.c_str(), &stop, 16));
+        if (stop == nullptr || *stop != ':') { continue; }
+        pid = static_cast<unsigned>(std::strtoul(stop + 1, &stop, 16));
+        if (stop != nullptr && *stop == ':') { problem = static_cast<int>(std::strtol(stop + 1, nullptr, 10)); }
+        if (vid > 0xffffu || pid > 0xffffu) { continue; }
+        UsbBusDevice d;
+        d.vid = static_cast<std::uint16_t>(vid);
+        d.pid = static_cast<std::uint16_t>(pid);
+        d.problemCode = problem;
+        out.push_back(d);
+    }
+    return out;
+}
+
+std::string vmwareHoldTitle() { return tr("A USB device is held by VMware"); }
+
+std::string vmwareHoldExplanation(const std::string& savedRadio) {
+    if (savedRadio.empty()) {
+        return tr("A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.");
+    }
+    return formatText(tr("A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one."), savedRadio.c_str());
+}
+
+std::string vmwareHoldAdvice() {
+    return tr("Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.");
+}
+
+std::string vmwareHoldNotice(const VmwareHold& hold, const std::string& savedRadio) {
+    if (!hold.held()) { return std::string(); }
+    return vmwareHoldExplanation(savedRadio) + " " + vmwareHoldAdvice();
+}
+
+std::string vmwareHoldLogText(const VmwareHold& hold) {
+    if (!hold.held()) { return std::string(); }
+    return "a USB device is held by VMware (VID_0E0F&PID_0001): it may be the radio; close VMware or stop its USB service, then unplug the radio and plug it in again";
 }
 
 // --- the probe thread -----------------------------------------------------------------
@@ -738,6 +811,15 @@ bool fakeInventory(const std::string& name, Inventory& out) {
         addRtl(inv, "WinUSB", "libwdi", 0);
         inv.visible.push_back(kFamilyRtl);
         inv.visibleCount = 1;
+    } else if (name == "vmware-held") {
+        // Lane VM1: VMware's USB arbitration claimed the radio at plug-in; Windows lists "VMware USB Device" (problem 10) and nothing with the radio's own id.
+        inv.vmware = vmwareHoldFrom({UsbBusDevice{kVmwareUsbVid, kVmwareUsbPid, 10}});
+    } else if (name == "vmware-held-rtl-ok") {
+        // ...and a radio that works beside it: the notice is still true (some device is held), the page does not raise itself for it.
+        addRtl(inv, "WinUSB", "libwdi", 0);
+        inv.visible.push_back(kFamilyRtl);
+        inv.visibleCount = 1;
+        inv.vmware = vmwareHoldFrom({UsbBusDevice{kVmwareUsbVid, kVmwareUsbPid, 10}});
     } else if (name == "rsp-noapi" || name == "rsp-ok" || name == "rsp-stopped") {
         inv.usb.push_back(node(0x1df7, 0x3030, "USB\\VID_1DF7&PID_3030\\FAKE0002", -1, "WinUSB",
                                "SDRplay", "USBDevice", 0));
@@ -890,7 +972,31 @@ SdrPlayApi probeSdrPlay() {
     return api;
 }
 
+// Device Manager's problem code of one devnode (0 = working, 10 = "cannot start"), -1 when Windows will not say.
+int problemOf(DEVINST inst) {
+    ULONG status = 0;
+    ULONG problem = 0;
+    return ::CM_Get_DevNode_Status(&status, &problem, inst, 0) == CR_SUCCESS ? static_cast<int>(problem) : -1;
+}
+
 }  // namespace
+
+std::vector<UsbBusDevice> readUsbBus() {
+    const std::string standIn = env("FOXSDR_FAKE_USB_BUS");   // a bounded run's synthetic bus (the header)
+    if (!standIn.empty()) { return standInUsbBus(standIn); }
+    std::vector<UsbBusDevice> out;
+    const HDEVINFO set = ::SetupDiGetClassDevsW(nullptr, L"USB", nullptr, DIGCF_ALLCLASSES | DIGCF_PRESENT);
+    if (set == INVALID_HANDLE_VALUE) { return out; }
+    SP_DEVINFO_DATA info{};
+    info.cbSize = sizeof(info);
+    for (DWORD i = 0; ::SetupDiEnumDeviceInfo(set, i, &info) != FALSE; ++i) {
+        cascade::usb::UsbId id{0, 0};
+        if (!cascade::usb::usbIdFromHardwareId(firstHardwareId(set, info), id)) { continue; }
+        out.push_back({id.vid, id.pid, problemOf(info.DevInst)});
+    }
+    ::SetupDiDestroyDeviceInfoList(set);
+    return out;
+}
 
 Inventory collectInventory() {
     usb::noteUsbListing();   // the listing clock: the RTL-SDR reader's "stream stopped" line says how long before the drop the last scan was
@@ -899,6 +1005,7 @@ Inventory collectInventory() {
 
     // THE BUS WALK: every present devnode under the USB enumerator, kept only
     // when its VID/PID is a known radio's. Properties only; nothing is opened.
+    std::vector<UsbBusDevice> vmwareBus;
     const HDEVINFO set =
         ::SetupDiGetClassDevsW(nullptr, L"USB", nullptr, DIGCF_ALLCLASSES | DIGCF_PRESENT);
     if (set == INVALID_HANDLE_VALUE) {
@@ -911,6 +1018,11 @@ Inventory collectInventory() {
         for (DWORD i = 0; ::SetupDiEnumDeviceInfo(set, i, &info) != FALSE; ++i) {
             cascade::usb::UsbId id{0, 0};
             if (!cascade::usb::usbIdFromHardwareId(firstHardwareId(set, info), id)) { continue; }
+            // VMware's placeholder (lane VM1): noted in this same walk, and never a node of a radio.
+            if (id.vid == kVmwareUsbVid && id.pid == kVmwareUsbPid) {
+                vmwareBus.push_back({id.vid, id.pid, problemOf(info.DevInst)});
+                continue;
+            }
             if (findKnownDevice(id.vid, id.pid) == nullptr) { continue; }
 
             UsbNode n;
@@ -940,6 +1052,10 @@ Inventory collectInventory() {
         }
         ::SetupDiDestroyDeviceInfoList(set);
     }
+    {
+        const std::string standIn = env("FOXSDR_FAKE_USB_BUS");
+        inv.vmware = vmwareHoldFrom(standIn.empty() ? vmwareBus : standInUsbBus(standIn));
+    }
 
     inv.sdrplay = probeSdrPlay();
     inv.uhdRuntime = findUhdRuntime();
@@ -962,6 +1078,9 @@ Inventory collectInventory() {
 }
 
 #else  // !_WIN32
+
+// The check is absent off Windows (no SetupAPI; usbfs says what is wrong at open time): an empty bus.
+std::vector<UsbBusDevice> readUsbBus() { return {}; }
 
 Inventory collectInventory() {
     // NOT PROBED, and said so. The Linux failure that matters here - a device

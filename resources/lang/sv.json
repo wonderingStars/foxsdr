@@ -5676,6 +5676,10 @@
   "Open this folder": "Öppna den här mappen",
   "Dismiss": "Avfärda",
   "Dismiss this request": "Avfärda den här begäran",
-  "{} more are listed under SYSTEM, Needed libraries.": "{} till finns under System, Bibliotek som behövs."
+  "{} more are listed under SYSTEM, Needed libraries.": "{} till finns under System, Bibliotek som behövs.",
+  "A USB device is held by VMware": "En USB-enhet är upptagen av VMware",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "En USB-enhet på den här datorn är upptagen av VMware, så inget program kan öppna den, och det kan vara din radio.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "En USB-enhet på den här datorn är upptagen av VMware, så inget program kan öppna den, och din sparade radio %s kan vara den.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Stäng VMware, och om det inte räcker, stoppa tjänsten VMware USB Arbitration Service i listan över tjänster i Windows. Koppla sedan ur radion och anslut den igen."
  }
 }

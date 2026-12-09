@@ -5676,6 +5676,10 @@
   "Open this folder": "Deschide acest folder",
   "Dismiss": "Respinge",
   "Dismiss this request": "Respinge această cerere",
-  "{} more are listed under SYSTEM, Needed libraries.": "Încă {} sunt în Sistem, Biblioteci necesare."
+  "{} more are listed under SYSTEM, Needed libraries.": "Încă {} sunt în Sistem, Biblioteci necesare.",
+  "A USB device is held by VMware": "Un dispozitiv USB este ocupat de VMware",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "Un dispozitiv USB de pe acest computer este ocupat de VMware, așa că niciun program nu îl poate deschide, și ar putea fi radioul dvs.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "Un dispozitiv USB de pe acest computer este ocupat de VMware, așa că niciun program nu îl poate deschide, iar radioul dvs. salvat %s ar putea fi acela.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Închideți VMware și, dacă nu este suficient, opriți serviciul VMware USB Arbitration Service din lista Servicii a Windows; apoi deconectați radioul și conectați-l din nou."
  }
 }

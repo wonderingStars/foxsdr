@@ -5676,6 +5676,10 @@
   "Open this folder": "Odpri to mapo",
   "Dismiss": "Opusti",
   "Dismiss this request": "Opusti to zahtevo",
-  "{} more are listed under SYSTEM, Needed libraries.": "Še {} jih je v Sistem, Potrebne knjižnice."
+  "{} more are listed under SYSTEM, Needed libraries.": "Še {} jih je v Sistem, Potrebne knjižnice.",
+  "A USB device is held by VMware": "Napravo USB je zasedel VMware",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "Napravo USB v tem računalniku je zasedel VMware, zato je noben program ne more odpreti, in morda je to vaš radio.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "Napravo USB v tem računalniku je zasedel VMware, zato je noben program ne more odpreti, in morda je to vaš shranjeni radio %s.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Zaprite VMware, če to ne zadošča, pa ustavite storitev VMware USB Arbitration Service na seznamu Storitve v sistemu Windows, nato radio odklopite in ga znova priklopite."
  }
 }

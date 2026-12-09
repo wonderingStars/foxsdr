@@ -5676,6 +5676,10 @@
   "Open this folder": "Abrir esta pasta",
   "Dismiss": "Ignorar",
   "Dismiss this request": "Ignorar este pedido",
-  "{} more are listed under SYSTEM, Needed libraries.": "Há mais {} em Sistema, Bibliotecas necessárias."
+  "{} more are listed under SYSTEM, Needed libraries.": "Há mais {} em Sistema, Bibliotecas necessárias.",
+  "A USB device is held by VMware": "Um dispositivo USB está retido pelo VMware",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "Um dispositivo USB deste computador está retido pelo VMware, pelo que nenhum programa o consegue abrir, e pode ser o seu rádio.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "Um dispositivo USB deste computador está retido pelo VMware, pelo que nenhum programa o consegue abrir, e o seu rádio guardado %s pode ser esse dispositivo.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Feche o VMware e, se isso não bastar, pare o serviço VMware USB Arbitration Service na lista de Serviços do Windows; depois desligue o rádio e volte a ligá-lo."
  }
 }

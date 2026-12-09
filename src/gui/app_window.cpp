@@ -8717,6 +8717,14 @@ void AppWindow::drawSourceSection() {
             statusLines_.restoreKeepLabel.c_str());
         ImGui::PopStyleColor();
     }
+    // A USB DEVICE VMWARE HOLDS (lane VM1, 0.99.120): Windows lists a radio VMware's USB service took at plug-in as "VMware USB Device", so no radio is listed and nothing else says
+    // why. The scan found it; the sentence is the engine's (fact.source.vmwareHold), with the saved radio's name in it only when that radio did not open.
+    if (!c.vmwareHold.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::warning());
+        ImGui::TextWrapped("%s", c.vmwareHold.c_str());
+        ImGui::PopStyleColor();
+        cascade::gui::census::note("source:vmware-hold");
+    }
 
     // THE TUNE DID NOT LAND WHERE IT WAS ASKED. A device coercing to its
     // nearest step is a few Hz and never reaches here (see
@@ -8818,6 +8826,7 @@ const AppWindow::SourceListCache& AppWindow::sourceLists() {
     readFactText("fact.source.row", c.factText);
     c.row = static_cast<int>(asDouble(c.factText, -1.0));
     readFactText("fact.source.keep", c.keepKind);
+    readFactText("fact.source.vmwareHold", c.vmwareHold);   // lane VM1
     readFactText("fact.source.opening", c.opening);
     readFactText("fact.source.scanGate", c.scanGate);
     readFactText("fact.source.scanSkip", c.scanSkip);

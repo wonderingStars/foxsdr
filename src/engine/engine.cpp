@@ -3493,6 +3493,7 @@ void Engine::scanNative(bool waitForSdrPlay) {
             nativeRowLabels_.push_back(d.label);
         }
         nativeUnbound_ = withoutSdrPlayRadios(std::move(walk.unbound));
+        scanVmwareHold(/*real=*/false);
         sdrPlayAdvice_ = std::move(walk.sdrPlayAdvice);
         sdrPlayApiDetail_ = std::move(walk.sdrPlayApiDetail);
         sdrPlayRowsFound_ = walk.sdrPlayRowsFound;
@@ -3518,6 +3519,7 @@ void Engine::scanNative(bool waitForSdrPlay) {
             nativeRowLabels_.push_back(d.label);
         }
         nativeUnbound_.clear();
+        scanVmwareHold(/*real=*/false);
         dropRefusedMiricsSoapyRows();
         followSourceRowAfterRescan(rowsBefore);
         radioReportsScanLanded(/*native=*/true, /*soapy=*/false);
@@ -3759,6 +3761,7 @@ void Engine::scanNative(bool waitForSdrPlay) {
         ids.push_back(id);
     }
     nativeUnbound_ = withoutSdrPlayRadios(cascade::usb::enumerateUnbound(ids));
+    scanVmwareHold(/*real=*/true);
 
     // The API's state or the managed radios may have changed since the last
     // Soapy scan: a lost session, or an RSP the API now lists. The selection
@@ -3766,6 +3769,21 @@ void Engine::scanNative(bool waitForSdrPlay) {
     dropRefusedMiricsSoapyRows();
     followSourceRowAfterRescan(rowsBefore);
     radioReportsScanLanded(/*native=*/true, /*soapy=*/false);   // radio_found for each native radio, and each one present but unreachable
+}
+
+// A USB DEVICE VMWARE HOLDS (lane VM1, 0.99.120). The bus read is property reads only, like every walk above it. ONE LOG LINE a scan when it is held, and no state beyond
+// vmwareHold_: it goes into no usage record, radio report or problem report (nothing there reads it), and it is replaced - so cleared - by the next scan.
+void Engine::scanVmwareHold(bool real) {
+    namespace rs = cascade::core::radiosetup;
+    rs::UsbBusReader reader;
+    if (testHooks_.usbBus != nullptr) {
+        reader = [] { return testHooks_.usbBus(); };
+    } else if (!real) {
+        vmwareHold_ = rs::VmwareHold{};   // a hooked scan with no bus stand-in reads no bus
+        return;
+    }
+    vmwareHold_ = rs::checkVmwareHold(reader);
+    if (vmwareHold_.held()) { cascade::core::diagLogf("source: %s", rs::vmwareHoldLogText(vmwareHold_).c_str()); }
 }
 
 void Engine::dropRefusedMiricsSoapyRows() {

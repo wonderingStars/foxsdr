@@ -5676,6 +5676,10 @@
   "Open this folder": "このフォルダーを開く",
   "Dismiss": "閉じる",
   "Dismiss this request": "この要求を閉じる",
-  "{} more are listed under SYSTEM, Needed libraries.": "ほかに {} 件が「システム」の「必要なライブラリ」にあります。"
+  "{} more are listed under SYSTEM, Needed libraries.": "ほかに {} 件が「システム」の「必要なライブラリ」にあります。",
+  "A USB device is held by VMware": "USB デバイスが VMware に占有されています",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "このコンピューターの USB デバイスが VMware に占有されているため、どのプログラムも開けません。それはお使いのラジオかもしれません。",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "このコンピューターの USB デバイスが VMware に占有されているため、どのプログラムも開けません。保存されているラジオ %s がそれかもしれません。",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "VMware を閉じてください。それでも解決しない場合は、Windows の「サービス」一覧で VMware USB Arbitration Service を停止し、ラジオを抜いてから差し直してください。"
  }
 }

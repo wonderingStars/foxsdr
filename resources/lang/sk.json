@@ -5676,6 +5676,10 @@
   "Open this folder": "Otvoriť tento priečinok",
   "Dismiss": "Zavrieť",
   "Dismiss this request": "Zavrieť túto žiadosť",
-  "{} more are listed under SYSTEM, Needed libraries.": "Ďalšie ({}) sú v časti Systém, Potrebné knižnice."
+  "{} more are listed under SYSTEM, Needed libraries.": "Ďalšie ({}) sú v časti Systém, Potrebné knižnice.",
+  "A USB device is held by VMware": "Zariadenie USB je obsadené programom VMware",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "Zariadenie USB v tomto počítači je obsadené programom VMware, takže ho žiadny program nemôže otvoriť, a môže ísť o vaše rádio.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "Zariadenie USB v tomto počítači je obsadené programom VMware, takže ho žiadny program nemôže otvoriť, a môže ísť o vaše uložené rádio %s.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Zatvorte VMware, a ak to nestačí, zastavte službu VMware USB Arbitration Service v zozname Služby vo Windows, potom rádio odpojte a znova pripojte."
  }
 }

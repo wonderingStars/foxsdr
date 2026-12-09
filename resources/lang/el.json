@@ -5676,6 +5676,10 @@
   "Open this folder": "Άνοιγμα αυτού του φακέλου",
   "Dismiss": "Απόρριψη",
   "Dismiss this request": "Απόρριψη αυτού του αιτήματος",
-  "{} more are listed under SYSTEM, Needed libraries.": "Άλλα {} εμφανίζονται στο Σύστημα, Απαιτούμενες βιβλιοθήκες."
+  "{} more are listed under SYSTEM, Needed libraries.": "Άλλα {} εμφανίζονται στο Σύστημα, Απαιτούμενες βιβλιοθήκες.",
+  "A USB device is held by VMware": "Μια συσκευή USB δεσμεύεται από το VMware",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "Μια συσκευή USB σε αυτόν τον υπολογιστή δεσμεύεται από το VMware, οπότε κανένα πρόγραμμα δεν μπορεί να την ανοίξει, και μπορεί να είναι το ραδιόφωνό σας.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "Μια συσκευή USB σε αυτόν τον υπολογιστή δεσμεύεται από το VMware, οπότε κανένα πρόγραμμα δεν μπορεί να την ανοίξει, και το αποθηκευμένο ραδιόφωνό σας %s μπορεί να είναι αυτή.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Κλείστε το VMware και, αν αυτό δεν αρκεί, σταματήστε την υπηρεσία VMware USB Arbitration Service στη λίστα Υπηρεσίες των Windows· στη συνέχεια αποσυνδέστε το ραδιόφωνο και συνδέστε το ξανά."
  }
 }
