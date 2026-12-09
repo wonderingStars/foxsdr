@@ -1265,7 +1265,15 @@ void testTheCannedManifestSeam() {
 }
 
 void testEndpointIsHttpsAndOnTheProjectsDomain() {
+    // THE DEFAULT is what this asks about. The release gate's own environment (suite.bat, and every driver built on it) points FOXSDR_UPDATE_URL at the discard port
+    // so that nothing leaves the machine, and updateEndpoint() honours that override while the test seams are open - so the override is set aside for the look and put
+    // back, and the test no longer reads red in the one environment that is meant to be the standard one (it read red in every full-suite run since the check was written).
+    const char* const kept = std::getenv("FOXSDR_UPDATE_URL");
+    const bool hadOverride = kept != nullptr;
+    const std::string keptValue = hadOverride ? kept : "";
+    setEnvVar("FOXSDR_UPDATE_URL", "");
     const std::string url = cascade::core::updateEndpoint();
+    if (hadOverride) { setEnvVar("FOXSDR_UPDATE_URL", keptValue); }
     CHECK(url.rfind("https://", 0) == 0);
     CHECK(url.find("foxsdr.com") != std::string::npos);
     std::printf("  update endpoint: %s\n", url.c_str());
