@@ -2430,7 +2430,7 @@ private:
     bool radioOpenedThisSession_ = false;
     // THE MODEL OF THE LAST REAL RADIO THAT OPENED THIS SESSION (0.99.120, owner's decision of 9 Dec 2026), for the usage record's `sdr` field: radio 1's, and the last one opened on any
     // other radio or on the Patch page for when radio 1 never opened one. The string is the sanitised model the open itself stored (serial and address already cut off), copied at the
-    // moment of the successful open and never built again. Memory only; emptied by usageFamilyClear. A model that names no radio ("other") is not kept.
+    // moment of the successful open and never built again. Memory only; emptied by usageFamilyClear. A source that names no radio is remembered as the word "other", exactly as the usage record sent it while that source was open before 0.99.120.
     std::string usageModelRadio1_;
     std::string usageModelOther_;
     void noteUsageRadio(std::size_t slot, const std::string& model);

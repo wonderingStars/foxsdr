@@ -123,7 +123,7 @@ private:
 
 std::unique_ptr<cascade::source::DeviceSource> makeFake(const std::string& kind) {
     // every kind the tests open answers with a stand-in that carries its key (a real driver is never made)
-    static const char* const kKinds[] = {"rtlsdr", "soapy", "rtltcp", "spyserver", "hackrf", "airspy"};
+    static const char* const kKinds[] = {"rtlsdr", "soapy", "rtltcp", "spyserver", "hackrf", "airspy", "soundcard"};
     for (const char* k : kKinds) {
         if (kind == k) { return std::make_unique<FakeRadio>(k); }
     }
@@ -444,7 +444,7 @@ void patchPageAlone() {
 // --- what is NOT a radio -------------------------------------------------------------------------------------------------------------------------
 
 void notRadios() {
-    std::printf("  the generator, a recording and a network source with no model alone: the record is blank\n");
+    std::printf("  the generator and a recording alone: the record is blank\n");
     resetWorld();
     th::TestWindow app;
     rrrig::Rig rig;
@@ -454,11 +454,33 @@ void notRadios() {
     Access::restoreFile(app, writeWav());
     CHECK(Access::kind(app) == "file");
     CHECK(sdrOf(app).empty());
+    recordIsClean(app);
+}
+
+void sourceWithNoModelIsOther() {
+    std::printf("  a network source opened by address (no model): the record says \"other\", as before, also after it is stopped; a real radio then replaces it\n");
+    resetWorld();
+    th::TestWindow app;
+    rrrig::Rig rig;
     Access::openSpyServer(app, kAddress + ":5555");
     CHECK(Access::settle(app));
-    CHECK(Access::deviceOpen(app));   // it did open: it is a source with no model of a radio
-    CHECK(sdrOf(app).empty());
+    CHECK(Access::deviceOpen(app));
+    CHECK(sdrOf(app) == "other");   // what 0.99.119 sends while it is open
+    Access::selectGenerator(app);
+    CHECK(sdrOf(app) == "other");   // ...and now still after it is stopped (the point of the change)
     recordIsClean(app);
+    Access::scanNative(app);
+    pickRadio1(app, 0);
+    CHECK(sdrOf(app) == "RTL-SDR Blog V4");
+}
+
+void patchSoundCardIsNotARadio() {
+    std::printf("  a sound card on the Patch page is not a radio: the record stays blank (0.99.119 never named a sound card)\n");
+    resetWorld();
+    th::TestWindow app;
+    rrrig::Rig rig;
+    CHECK(Access::openPatchRadio(app, pc::makeDeviceKey("soundcard", "device=Line In,api=Windows WASAPI")));
+    CHECK(sdrOf(app).empty());
 }
 
 void networkRadioNeverShowsItsAddress() {
@@ -594,6 +616,8 @@ int main() {
     radioOneComesFirst();
     patchPageAlone();
     notRadios();
+    sourceWithNoModelIsOther();
+    patchSoundCardIsNotARadio();
     networkRadioNeverShowsItsAddress();
     failedOpenNeverSetsIt();
     serialNeverAppears();

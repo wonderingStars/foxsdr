@@ -115,7 +115,7 @@ void Engine::noteWindowKind(const std::string& window) {
 }
 
 void Engine::noteUsageRadio(std::size_t slot, const std::string& model) {
-    if (model.empty() || model == "other") { return; }   // no model: the generator never gets here, and a source that names no radio is not one
+    if (model.empty()) { return; }   // (the generator and a recording never get here; "other" is kept, as 0.99.119 sent it while that source was open)
     (slot == 0 ? usageModelRadio1_ : usageModelOther_) = model;
 }
 
@@ -246,7 +246,8 @@ void Engine::journalPatchOpenOk(const std::string& kind, const std::string& args
     if (!rr::global().acceptsFailures()) { return; }
     radioOpenedThisSession_ = true;   // a session that opened its radio on the Patch page did open one: no "session ended with no radio opened"
     // the model as every open of a radio stores it (a SoapySDR radio: driver, product and type only; a native one: the label cut before its serial or address)
-    noteUsageRadio(1, kind == "soapy" ? cascade::core::sanitiseDevice(args) : cascade::gui::modelFromNativeLabel(nativeLabelFor(kind, args)));
+    // (a sound card on the Patch page is not named: its model reads "other", and no version of the usage record ever named a sound card)
+    if (kind != "soundcard") { noteUsageRadio(1, kind == "soapy" ? cascade::core::sanitiseDevice(args) : cascade::gui::modelFromNativeLabel(nativeLabelFor(kind, args))); }
     const rr::RadioIdentity rid = kind == "soundcard" ? rr::soundCardIdentity() : rr::identify(kind, args, kind == "soapy" ? std::string() : nativeLabelFor(kind, args));
     sendOpenOk(rid, rr::Trigger::PatchRadio, requestRateHz, openMs, airCentreHz, dev);
 }
