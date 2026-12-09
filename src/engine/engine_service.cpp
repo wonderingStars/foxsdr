@@ -434,7 +434,7 @@ bool EngineService::start(std::string& why) {
     // what the watcher should judge.
     opt.sentinelHeartbeat = !options_.frontEndFollows;
     opt.watchdogReportDir = reportDir;
-    opt.startupBudget = true;   // the first passes are judged against the start-up budget (the Slint window has no watchdog of its own)
+    opt.startupBudget = true;   // the first passes are judged against the start-up budget (this watches the engine's control thread; each window watches its own: gui/app_window.cpp, slint/window_watch.cpp)
     opt.diagnosticsDir = options_.diagnosticsDir;   // where the interface's half moves the control watchdog to when it switches Diagnostics on (shell retirement R5)
     engine_.armControlWatchdog(opt);   // BEFORE the first pass, so a first pass that wedges is watched too, against the start-up budget
     if (!options_.stepped) { engine_.controlPass(); }   // a stepped run's first frame runs the pass's front part: that IS the first pass

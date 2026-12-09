@@ -83,6 +83,8 @@ const Row kRows[] = {
      "the device-arrival watcher's window thread (one per started watcher): it blocks in GetMessage for the OS by design and ends on a stop message; standalone model, not yet wired into the engine - NOT COVERED by this lane (a heartbeat would be wrong for a loop that waits for the OS)"},
     {"src/core/sys_keep_awake.cpp", 1, 0, 0, 0, "",
      "the keep-awake holder thread: it exists only while a lease is held, sets and clears the OS execution state on its own thread and waits on a condition variable for the last release; not a worker (a heartbeat would be wrong for a thread that waits for its caller)"},
+    {"src/core/sys_resource_meter.cpp", 1, 0, 0, 0, "",
+     "ResourceSampler (lane SW1): the new window's Performance meter reads on this thread, because the GPU counter query can take seconds and the window thread must not wait for it; made at the first request, waits on a condition variable between requests, nothing waits for it (a stalled read only leaves the last figures in place) - NOT COVERED by a heartbeat"},
     {"src/core/sys_resume_watch.cpp", 1, 0, 0, 0, "",
      "the resume watcher's action thread: it waits on a condition variable (capped at one second) for a power event or the settle time and then runs the caller's action once; standalone model, not yet wired - NOT COVERED by this lane"},
     {"src/core/telemetry.cpp", 5, 0, 0, 0, "",

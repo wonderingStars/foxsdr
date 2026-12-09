@@ -1,6 +1,7 @@
 // signal_publish.cpp - the SIGNAL bank's publisher (signal_publish.hpp): the host's models (signal_logic.hpp) as the window's generated structs, the
 // window's gestures as the ImGui drawers' own commands. SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "signal_publish.hpp"
+#include "user_wait.hpp"
 #include "safe_text.hpp"
 
 #include "desk_logic.hpp"
@@ -452,7 +453,7 @@ void SignalPublisher::openLink(const std::string& url) {
     if (url.rfind("https://", 0) != 0) { return; }
     cascade::core::diagLogf("radio setup: opening %s", url.c_str());
 #if defined(_WIN32)
-    ::ShellExecuteW(nullptr, L"open", widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    foxsdr::slintwait::openWithShell(widen(url));
 #else
     std::string why;
     if (!foxsdr::slintdesk::openAddress(url, &why)) { cascade::core::diagLogf("radio setup: %s", why.c_str()); }
@@ -547,7 +548,7 @@ void SignalPublisher::importBrowse() {
     }
     rq.allFilesName = tr("All files (*.*)");
     std::string chosen;
-    if (cascade::core::pickFile(rq, chosen) && !chosen.empty()) { importPath(chosen); }
+    if (foxsdr::slintwait::dialog([&] { return cascade::core::pickFile(rq, chosen); }) && !chosen.empty()) { importPath(chosen); }
 }
 
 bool SignalPublisher::autoSetupStarted() const { return setup_->autoStarted; }
@@ -638,7 +639,7 @@ void SignalPublisher::iqBrowse() {
         chosen = *filePickSeam_;
         got = !chosen.empty();
     } else {
-        got = cascade::core::pickFile(rq, chosen);
+        got = foxsdr::slintwait::dialog([&] { return cascade::core::pickFile(rq, chosen); });
     }
     if (!got || chosen.empty()) {
         cascade::core::diagLogf("source: the I/Q file dialog was closed without a choice");

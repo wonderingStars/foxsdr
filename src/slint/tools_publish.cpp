@@ -2,6 +2,7 @@
 // gestures as the Effects tools_logic.hpp names for them, and the work the Effects hand to the publisher (the disk workers, the answers the airband section
 // waits for, the paced Tick all). SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools_publish.hpp"
+#include "user_wait.hpp"
 #include "safe_text.hpp"
 
 #include "desk_logic.hpp"
@@ -255,7 +256,7 @@ void ToolsPublisher::openFolder(const std::string& path) {
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
 #if defined(_WIN32)
-    ::ShellExecuteW(nullptr, L"open", dir.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    foxsdr::slintwait::openWithShell(dir.wstring());
 #else
     std::string why;
     const std::u8string dirU8 = dir.u8string();

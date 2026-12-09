@@ -97,6 +97,8 @@ list(APPEND foxsdr_slint_sources window_guard_win.cpp)
 list(APPEND foxsdr_slint_sources first_frame_guard.cpp)
 # WINDOW GAPS LANE 4 (docs/multi-radio-records/window-gaps-4.md): the waterfall's row log (gap break, key coverage, range rail) and the Airband monitor's marks on the spectrum
 list(APPEND foxsdr_slint_sources wfrows_logic.cpp airmarks_logic.cpp mapicons_logic.cpp)
+# the window thread's freeze watchdog, and the classic window's bracket for a wait on a person (a dialog, a link handed to the shell)
+list(APPEND foxsdr_slint_sources window_watch.cpp ../gui/shell_open.cpp)
 if(WIN32)
     enable_language(RC)
     add_executable(foxsdr-slint WIN32 ${foxsdr_slint_sources} "${CMAKE_SOURCE_DIR}/resources/icon/foxsdr.rc")
@@ -240,7 +242,7 @@ add_subdirectory(tests)
 # registered HERE, against the engine library, and not in tests/CMakeLists.txt, whose glob registers only the tests that need
 # nothing but the Slint SDK (it skips test_slint_duties.cpp by name: there is no duties specimen sheet). It also reads main.cpp's
 # text, to hold the order of the host's calls (the same way tests/test_engine_service_order.cpp holds src/main.cpp's).
-add_executable(test_slint_duties tests/test_slint_duties.cpp host_duties.cpp desk_logic.cpp)   # desk_logic: the system's opener (openAddress)
+add_executable(test_slint_duties tests/test_slint_duties.cpp host_duties.cpp desk_logic.cpp ../gui/shell_open.cpp)   # desk_logic: the system's opener (openAddress); shell_open: user_wait.hpp
 target_compile_features(test_slint_duties PRIVATE cxx_std_20)
 target_link_libraries(test_slint_duties PRIVATE cascade_engine)
 target_include_directories(test_slint_duties PRIVATE
@@ -488,3 +490,31 @@ endif()
 
 # NO TEST SENDS A REPORT OFF THIS COMPUTER (send-on lane): see cmake/NoOutsideReports.cmake.
 cascade_forbid_outside_reports()
+
+# THE WINDOW THREAD'S FREEZE WATCHDOG (lane SW1; src/slint/tests/drive_watchdog_run.cpp): spawns foxsdr-slint bounded on a scratch profile and reads what a
+# held window thread, an ordinary run, a debugger, a stopped process and a slow GPU counter leave in the reports folder. A window is opened: label `gui`.
+add_executable(test_slint_watchdog_run tests/drive_watchdog_run.cpp)
+target_compile_features(test_slint_watchdog_run PRIVATE cxx_std_20)
+target_link_libraries(test_slint_watchdog_run PRIVATE cascade_engine cascade_json)
+target_include_directories(test_slint_watchdog_run PRIVATE
+    "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/tests"
+    "${CMAKE_SOURCE_DIR}/third_party/foxsdr_api")
+target_compile_definitions(test_slint_watchdog_run PRIVATE FOXSDR_SLINT_EXE="$<TARGET_FILE:foxsdr-slint>")
+add_dependencies(test_slint_watchdog_run foxsdr-slint)
+add_test(NAME test_slint_watchdog_run COMMAND test_slint_watchdog_run)
+set_tests_properties(test_slint_watchdog_run PROPERTIES LABELS "gui" FIXTURES_REQUIRED gui_desktop TIMEOUT 600)
+
+# ...and the watch itself on a window of the test's own, thresholds shortened (src/slint/tests/drive_window_watch.cpp): what it reports and, case by case, what it
+# does not (a dialog, a link being opened, the window being sized, start-up, shutdown, a display change, minimised, Diagnostics off). Windows only.
+add_executable(test_slint_window_watch tests/drive_window_watch.cpp window_watch.cpp ../gui/shell_open.cpp)
+target_compile_features(test_slint_window_watch PRIVATE cxx_std_20)
+target_link_libraries(test_slint_window_watch PRIVATE cascade_engine)
+if(WIN32)
+    target_link_libraries(test_slint_window_watch PRIVATE comctl32 ole32 shell32)
+endif()
+target_include_directories(test_slint_window_watch PRIVATE
+    "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/tests")
+add_test(NAME test_slint_window_watch COMMAND test_slint_window_watch)
+set_tests_properties(test_slint_window_watch PROPERTIES LABELS "gui" FIXTURES_REQUIRED gui_desktop TIMEOUT 300)

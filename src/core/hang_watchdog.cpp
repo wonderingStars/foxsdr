@@ -1314,8 +1314,10 @@ void HangWatchdog::threadMain() {
 #else
         const unsigned long pid = 0;
 #endif
-        std::snprintf(name, sizeof(name), "/hang-%lu-%u.txt", pid,
-                      reports_.load(std::memory_order_relaxed) + 1u);
+        // The number is the PROCESS's, never reset: a process can run more than one watchdog (the window's and the engine's control thread) into one folder, and
+        // each counting its own reports named its first one `hang-<pid>-1.txt`, so the second overwrote the first.
+        static std::atomic<unsigned> s_frameReportSeq{0};
+        std::snprintf(name, sizeof(name), "/hang-%lu-%u.txt", pid, s_frameReportSeq.fetch_add(1, std::memory_order_relaxed) + 1u);
         const std::string path = dir + name;
         captureAfterWake_ = afterWake;
         // What the report says about this check: the heartbeat it judged (a later one means the thread came back before its registers were read) and its own wait.

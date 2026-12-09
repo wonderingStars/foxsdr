@@ -18,6 +18,7 @@
 
 #include <slint.h>
 
+#include "core/sys_resource_meter.hpp"
 #include "foxsdr_api.h"
 #include "lanek_logic.hpp"
 #include "main.h"
@@ -58,6 +59,7 @@ public:
         std::function<std::vector<MatrixInput>()> matrix;
         std::function<Skin()> baseSkin;           // the skin of the theme in force, before lane K's palette and effects
         std::function<void()> quit;               // ends the event loop
+        std::function<cascade::core::sys::ResourceSources()> resourceSources;   // what the Performance meter reads; empty = this machine (realResourceSources)
     };
     explicit LaneKPublisher(Env env);
     ~LaneKPublisher();

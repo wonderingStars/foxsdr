@@ -527,7 +527,7 @@ foreach(src ${_foxsdr_slint_test_sources})
     elseif(family STREQUAL "gaps1_host")
         # WINDOW GAPS LANE 1 (docs/multi-radio-records/window-gaps-1.md): ../gaps1_logic.cpp, the diagnostics offer, the tester link prompt and the plugin fault cards (pure).
         set(_lk "${CMAKE_CURRENT_SOURCE_DIR}/..")
-        add_executable(${name} ${name}.cpp "${_lk}/gaps1_logic.cpp" "${_lk}/sysmenu_win.cpp" "${_lk}/gaps_win.cpp" "${_lk}/desk_logic.cpp")
+        add_executable(${name} ${name}.cpp "${_lk}/gaps1_logic.cpp" "${_lk}/sysmenu_win.cpp" "${_lk}/gaps_win.cpp" "${_lk}/desk_logic.cpp" "${_lk}/../gui/shell_open.cpp")
         if(WIN32)
             target_link_libraries(${name} PRIVATE ole32 shell32 user32)
         endif()
