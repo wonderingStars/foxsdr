@@ -725,6 +725,9 @@ struct Api {
     // Temporary, unlike sessionLost: it falls back to zero when the answer
     // arrives or the grace runs out (and then sessionLost takes over).
     mutable int controlsInFlight = 0;
+    // HOW MANY sdrplay_api_Uninit CALLS ARE LATE AND STILL INSIDE THE SERVICE (0.99.119). Counted in controlsInFlight too (scans and opens are held); this one is
+    // atomic because every OTHER radio's setter, start and teardown asks it, so that nothing at all is sent into the service beside a late Uninit.
+    mutable std::atomic<int> uninitsInFlight{0};
     // WHY THE LAST ATTEMPT TO REACH THE SERVICE FAILED, if it did (0.99.55):
     // a cascade::source::SdrPlayServiceTrouble value. What the Source
     // section's RESTART SDRPLAY SERVICE key is shown for. ATOMIC, not under

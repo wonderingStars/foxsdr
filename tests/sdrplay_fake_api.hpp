@@ -319,6 +319,11 @@ public:
     // BEFORE this call. Modelled the same way as the other two: polled, so a
     // caller released later can still leave, and observed through flags so a
     // test can say WHO went in.
+    // A SLOW BUT HEALTHY Uninit (a field PC's, past the driver's one second): it answers after this long. `callsDuringUninit` records every call that came in
+    // while an Uninit (slow, or hung through hangInUninit) was still inside.
+    std::atomic<int> uninitDelayMs{0};
+    std::atomic<int> uninitDepth{0};
+    std::vector<std::string> callsDuringUninit;
     std::atomic<bool> hangInUninit{false};
     std::atomic<bool> releaseUninitHang{false};
     std::atomic<bool> insideUninit{false};
@@ -673,6 +678,7 @@ private:
     // undefined behaviour, and a test's own UB is not evidence of anything.
     void note(std::string s) {
         std::lock_guard<std::mutex> lk(callsMutex_);
+        if (uninitDepth.load() > 0 && s != "Uninit") { callsDuringUninit.push_back(s); }
         calls.push_back(std::move(s));
     }
     mutable std::mutex callsMutex_;
@@ -912,6 +918,14 @@ private:
         FakeSdrPlayApi* f = instance();
         if (f == nullptr) { return abi::Fail; }
         f->note("Uninit");
+        struct Inside {
+            FakeSdrPlayApi* f;
+            explicit Inside(FakeSdrPlayApi* fake) : f(fake) { f->uninitDepth.fetch_add(1); }
+            ~Inside() { f->uninitDepth.fetch_sub(1); }
+        } inside(f);
+        if (f->uninitDelayMs.load() > 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(f->uninitDelayMs.load()));
+        }
         // A SERVICE THAT NEVER ANSWERS UNINIT AT ALL, with no earlier
         // abandoned control - see hangInUninit's own comment. Checked before
         // queueBehindWedgedDevice, which models a different precondition
