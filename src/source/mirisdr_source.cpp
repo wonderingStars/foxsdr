@@ -9,6 +9,7 @@
 #include "core/radio_events.hpp"
 #include "core/health_events.hpp"
 #include "core/leak_on_purpose.hpp"
+#include "source/bulk_read_recovery.hpp"
 #include "source/usb_stream_note.hpp"
 #include "source/rsp_rows.hpp"
 #include "source/sdrplay_source.hpp"
@@ -662,18 +663,26 @@ void MiriSdrSource::readerThreadBody(std::shared_ptr<ReaderLink> link) {
     std::vector<std::complex<float>> conv(msi2500::kMaxSamplesPerTransfer);
     const unsigned timeoutMs = static_cast<unsigned>(kBulkReadWait.count());
 
+    BulkReadRecovery recovery(*link->dev, msi2500::kRxEndpoint, msi2500::kTransferBytes, msi2500::kTransferCount, link->run, "mirisdr");
+
     while (link->run.load(std::memory_order_relaxed)) {
         const int got = link->dev->readBulk(raw.data(), raw.size(), timeoutMs);
         if (!link->run.load(std::memory_order_relaxed)) { break; }
 
         if (got < 0) {
-            // A NEGATIVE READ IS THE DEVICE GOING. There is nothing to retry:
-            // the pipe has failed, and every further read would fail the same
-            // way while the source loop waited for samples that cannot come.
+            // A FAILED READ: the pipe is cleared once and the stream goes on (bulk_read_recovery.hpp). A device that has left, or a
+            // pipe that does not come back, is the fault - the loop polls faulted() and stops with this message.
             noteRead(*link, got, 0, false);
-            noteTransportFaultOn(*link, "reading samples", link->dev->lastError());
+            if (recovery.failed(link->dev->lastError())) { continue; }
+            noteTransportFaultOn(*link, "reading samples", recovery.fault());
             break;
         }
+        bool recovered = false;
+        if (!recovery.delivered(got, recovered)) {
+            noteTransportFaultOn(*link, "reading samples", recovery.fault());
+            break;
+        }
+        if (recovered) { link->dropped.fetch_add(1, std::memory_order_relaxed); }   // what the failed read lost
         const msi2500::Format format =
             static_cast<msi2500::Format>(link->format.load(std::memory_order_relaxed));
         const std::size_t samples =

@@ -328,7 +328,11 @@ void testHl2Source() {
     CHECK(g.size() == 1 && g[0].name == "LNA gain" && g[0].minDb == -12.0 && g[0].maxDb == 48.0 && g[0].stepDb == 1.0);
     CHECK(s.gainDb("LNA gain") == 20.0 && s.gainDb("Attenuator") == 0.0);
     CHECK(!s.setGainDb("Attenuator", 5.0) && std::string(s.lastError()).find("LNA gain") != std::string::npos);
-    for (double bad : {-13.0, 49.0, 1.5, -12.5, std::nan(""), HUGE_VAL}) { CHECK(!s.setGainDb("LNA gain", bad)); }
+    for (double bad : {-13.0, 49.0, 48.4, -12.5, std::nan(""), HUGE_VAL}) { CHECK(!s.setGainDb("LNA gain", bad)); }   // outside the range or not a number: refused
+    CHECK(s.gainDb("LNA gain") == 20.0);
+    // a fraction inside the range is the nearest whole decibel, not a refusal: a window slider moved to the middle of its track sends one
+    CHECK(s.setGainDb("LNA gain", 20.4) && s.gainDb("LNA gain") == 20.0);
+    CHECK(s.setGainDb("LNA gain", 20.6) && s.gainDb("LNA gain") == 21.0);
     CHECK(s.setGainDb("LNA gain", -12.0) && s.gainDb("LNA gain") == -12.0 && s.setGainDb("LNA gain", 48.0) && s.gainDb("LNA gain") == 48.0);
     CHECK(s.setGainDb("LNA gain", 30.0));
     // frequency and rates
@@ -365,6 +369,8 @@ void testHl2Source() {
     // live gain change while running reaches the radio
     CHECK(s.setGainDb("LNA gain", 0.0));
     CHECK(waitFor([&] { return radio.seen().lnaByte == 0x4C; }, 4000));
+    CHECK(s.setGainDb("LNA gain", 20.4));
+    CHECK(waitFor([&] { return radio.seen().lnaByte == (0x40 | (20 + 12)); }, 4000));   // the code for 20 dB reaches the radio
     s.stop();
     CHECK(waitFor([&] { return !radio.seen().stopBytes.empty(); }, 4000));
     CHECK(radio.seen().stopBytes.back() == 0x00);

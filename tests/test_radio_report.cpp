@@ -10,7 +10,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include "core/diag_log.hpp"
 #include "core/health_events.hpp"
+#include "core/hpsdr_words.hpp"
 #include "core/radio_report.hpp"
 #include "core/telemetry.hpp"
 #include "test_check.hpp"
@@ -90,6 +92,11 @@ int main() {
         CHECK(c.serial.empty());
         CHECK(c.model.find("10.1.2.3") == std::string::npos);
         CHECK(c.driver == "rtltcp");
+        // (lane HL1, 0.99.119) A RADIO FOUND ON THE NETWORK is listed "<model> (at <address>)": neither the model nor the key of a report carries the address.
+        const RadioIdentity n = identify("hpsdr1", "hpsdr1=192.168.1.20,mac=00:1c:c0:a2:13:77,profile=hl2", "Hermes Lite 2 (at 192.168.1.20)");
+        CHECK(n.model == "Hermes Lite 2");
+        CHECK(n.key == "hermes-lite-2:-");
+        CHECK(n.model.find("192") == std::string::npos && n.key.find("192") == std::string::npos && n.serial.empty());
         const RadioIdentity d = identify("somethingnew", "serial=XYZ12345");
         CHECK(d.driver == "other");
         const RadioIdentity e = soundCardIdentity();
@@ -245,6 +252,90 @@ int main() {
         // idempotent: scrubbing the scrubbed text again changes nothing
         const std::string once = scrubReason("could not find the host mynas-pi at /media/alice2/x.iq from 00:1A:2B:3C:4D:5E, tuned to 14200", "");
         CHECK(scrubReason(once, "") == once);
+    }
+
+    // --- lane HL1 (0.99.119): the sentences about an HPSDR radio name its address for the person at the screen; none of it may leave the computer -----------------
+    {
+        using namespace cascade::core::hpsdrwords;
+        char buf[512];
+        std::vector<std::string> said;
+        std::snprintf(buf, sizeof(buf), kInUse, "Hermes Lite 2", "192.168.1.20");
+        said.push_back(buf);
+        std::snprintf(buf, sizeof(buf), kNoData, "Hermes Lite 2", "10.0.0.7", 2);
+        said.push_back(buf);
+        std::snprintf(buf, sizeof(buf), kStopped, "Hermes Lite 2", "169.254.19.221", 2);
+        said.push_back(buf);
+        std::snprintf(buf, sizeof(buf), kNoAnswerAt, "172.16.4.9");
+        said.push_back(buf);
+        std::snprintf(buf, sizeof(buf), kNoAnswerAt, "shack-pi.local");
+        said.push_back(buf);
+        std::snprintf(buf, sizeof(buf), kSeveral, 2, "Hermes_Lite at 192.168.1.20; Hermes_Lite at 192.168.1.21");
+        said.push_back(buf);
+        for (const std::string& line : said) {
+            const std::string out = scrubReason(line, "");
+            std::printf("    %s\n", out.c_str());
+            for (const char* secret : {"192.168", "10.0.0.7", "169.254", "172.16", "shack-pi"}) { CHECK(out.find(secret) == std::string::npos); }
+            CHECK(out.rfind("withheld", 0) != 0);   // and it is still a sentence somebody can act on
+            CHECK(out.find("HPSDR") != std::string::npos || out.find("Hermes Lite") != std::string::npos);
+        }
+    }
+
+    // --- lane HF1: a typed address that is NOT a local one (a mistype) is an address all the same: masked in the reason, in a journal text field and in a log line --------
+    {
+        using namespace cascade::core::hpsdrwords;
+        char buf[512];
+        for (const char* typed : {"203.0.113.7", "198.51.100.20", "8.8.8.8", "2001:db8::1", "2001:db8:0:0:0:0:0:7", "fe80::1c2:3ff:fe04:506%12"}) {
+            std::snprintf(buf, sizeof(buf), kNoAnswerAt, typed);
+            const std::string reason = scrubReason(buf, "", 400);   // the failure report's `reason`
+            const std::string field = scrubText(buf, "", 400);      // a journal text field
+            const std::vector<std::string> lines = radioLines({std::string("12:01:07.121 warn source: ") + buf}, "");
+            for (const std::string& out : {reason, field}) {
+                CHECK(out.find(typed) == std::string::npos);
+                CHECK(out.find("113.7") == std::string::npos && out.find("51.100") == std::string::npos && out.find("8.8.8.8") == std::string::npos && out.find("db8") == std::string::npos && out.find("3ff") == std::string::npos);
+                CHECK(out.rfind("no HPSDR radio answered at <host>. A", 0) == 0);   // all of it: no last group of an IPv6 address left behind as a "port"
+            }
+            for (const std::string& l : lines) { CHECK(l.find(typed) == std::string::npos && l.find("db8") == std::string::npos && l.find("113.7") == std::string::npos); }
+        }
+    }
+
+    // --- lane HF1: what was TYPED as a host is masked even when it is no address and no name: a number too large, a part missing, commas. Every source that says it could
+    // not find a host writes the same words; the sentences that repeat the host afterwards ("answered at", "at <host>:<port>") are held too, because Windows and Linux
+    // read a three-part form as a real address and go on to them. -----------------------------------------------------------------------------------------------------
+    {
+        using namespace cascade::core::hpsdrwords;
+        const auto all = [](const std::string& sentence) {
+            std::vector<std::string> out = {scrubReason(sentence, "", 400), scrubText(sentence, "", 400)};   // the failure report's `reason`, a journal text field
+            const std::vector<std::string> lines = radioLines({"12:01:07.121 warn source: " + sentence}, "");   // the log line copied into a report
+            out.insert(out.end(), lines.begin(), lines.end());
+            CHECK(lines.size() == 1);
+            return out;
+        };
+        const auto holds = [](const std::string& out, const char* want) { return out.find(want) != std::string::npos; };
+        for (const char* typed : {"192.168.1.256", "192.168.178", "192,168,1,20", "192.168.1,20", "192.168. 1.20", "my radio box"}) {
+            const std::string bare = std::string("could not find the host ") + typed;
+            const std::string tail = " on the network (only IPv4 addresses are supported; is the address right?)";
+            for (const std::string& sentence : {bare, bare + tail, "the radio did not open (" + bare + ").", bare + " - the receiver is on the signal generator"}) {
+                for (const std::string& out : all(sentence)) {
+                    CHECK(!holds(out, typed));
+                    CHECK(!holds(out, "168") && !holds(out, "radio box"));
+                    CHECK(holds(out, "could not find the host <host>"));
+                }
+            }
+            CHECK(scrubReason(bare, "", 400) == "could not find the host <host>");
+            CHECK(scrubReason(bare + tail, "", 400) == "could not find the host <host>" + tail);   // our own words after it stay
+        }
+        char buf[512];
+        std::snprintf(buf, sizeof(buf), kNoAnswerAt, "192.168.178");
+        for (const std::string& out : all(buf)) { CHECK(!holds(out, "168") && holds(out, "answered at <host>")); }
+        CHECK(holds(scrubReason(buf, "", 400), "answered at <host>. A Hermes-Lite"));   // (the report writes the model's own digit as #, as before)
+        for (const char* sentence : {"nothing at 192.168.178:30431 answered", "could not reach the radio at 192.168.178:50000", "the server at 192.168.178:54664 did not answer"}) {
+            for (const std::string& out : all(sentence)) { CHECK(!holds(out, "168") && holds(out, "at <host>:")); }
+        }
+        // what is no typed host stays as it was
+        CHECK(scrubUploadLine("could not find the host localhost") == "could not find the host localhost");   // this machine names nobody
+        CHECK(scrubUploadLine("could not find the host <host>") == "could not find the host <host>");         // masking twice is masking once
+        CHECK(scrubReason("updated from 0.99.118 to 0.99.119", "", 400) == "updated from 0.99.118 to 0.99.119");
+        CHECK(scrubUploadLine("the stream stopped at 2.4 seconds") == "the stream stopped at 2.4 seconds");
     }
 
     // --- the radio lines of the log ring ------------------------------------------------------------------------------------------------------

@@ -44,6 +44,7 @@
 #include "core/seqlock_box.hpp"
 #include "core/utf8_text.hpp"
 #include "core/decoder_wrap.hpp"
+#include "core/list_text.hpp"
 #include "engine/engine.hpp"
 #include "engine/wire_a.hpp"   // wire-a
 #include "engine/plugin_ui_port.hpp"
@@ -3226,7 +3227,7 @@ int32_t ApiHostImpl::readList(const ApiSession* s, uint32_t list, uint32_t index
                 const auto& d = b->decoders[index];
                 it.id = index + 1u;
                 copyText(it.name, d.name.c_str());
-                copyText(it.detail, d.status.c_str());
+                cascade::core::copyListSentence(it.detail, d.status.c_str());
                 it.value[0] = static_cast<double>(d.radio);   // multi-radio stage 6: the radio the plugin runs on
                 it.value[1] = d.wantRateHz;                   // lane E36: the rate it needs, for a rate mismatch (0 otherwise)
                 it.value[2] = static_cast<double>(d.idleKind);   // lane E36: the runner's reason as a number (0 running)
@@ -3330,7 +3331,7 @@ int32_t ApiHostImpl::readList(const ApiSession* s, uint32_t list, uint32_t index
                     if (l.text.empty()) { continue; }
                     if (k++ == index) {
                         copyText(it.name, l.key);
-                        copyText(it.detail, l.text.c_str());
+                        cascade::core::copyListSentence(it.detail, l.text.c_str());
                         it.value[0] = l.level;
                         break;
                     }
@@ -3393,7 +3394,7 @@ int32_t ApiHostImpl::readList(const ApiSession* s, uint32_t list, uint32_t index
                 const auto& pr = b->patchProblems[index];
                 it.id = pr.node;
                 copyText(it.name, pr.problem.c_str());
-                copyText(it.detail, pr.text.c_str());
+                cascade::core::copyListSentence(it.detail, pr.text.c_str());
             }
             break;
         case FOXAPI_LIST_PATCH_PARTS:
@@ -3430,7 +3431,7 @@ int32_t ApiHostImpl::readList(const ApiSession* s, uint32_t list, uint32_t index
                 it.id = e.node;
                 copyText(it.name, e.name.c_str());
                 // A private plugin's newest line (a decoder's face) is blank for a REMOTE session, as its DECODER_LINES rows are.
-                if (!(e.priv && (s->flags & FOXAPI_SESSION_REMOTE) != 0u)) { copyText(it.detail, e.detail.c_str()); }
+                if (!(e.priv && (s->flags & FOXAPI_SESSION_REMOTE) != 0u)) { cascade::core::copyListSentence(it.detail, e.detail.c_str()); }
                 it.value[0] = e.v0;
                 it.value[1] = e.v1;
                 it.value[2] = static_cast<double>(e.kind);
@@ -3472,7 +3473,7 @@ int32_t ApiHostImpl::readList(const ApiSession* s, uint32_t list, uint32_t index
                 it.id = 1;
                 if (local && st.state != State::Idle) {
                     copyText(it.name, st.port.c_str());
-                    copyText(it.detail, cascade::core::gpsStatusLine(st).c_str());
+                    cascade::core::copyListSentence(it.detail, cascade::core::gpsStatusLine(st).c_str());
                 }
                 it.value[0] = static_cast<double>(st.state);  // Idle 0, Listening 1, Fixed 2, Failed 3, TimedOut 4
                 it.value[1] = st.elapsedS;
@@ -3488,7 +3489,7 @@ int32_t ApiHostImpl::readList(const ApiSession* s, uint32_t list, uint32_t index
                 const auto& r = b->patchRadios[index];
                 it.id = r.node;
                 copyText(it.name, r.device.c_str());
-                copyText(it.detail, r.error.c_str());
+                cascade::core::copyListSentence(it.detail, r.error.c_str());
                 it.value[0] = r.rateHz;
                 it.value[1] = r.centreHz;
                 it.value[2] = r.pending ? 1.0 : 0.0;
@@ -3514,7 +3515,7 @@ int32_t ApiHostImpl::readList(const ApiSession* s, uint32_t list, uint32_t index
                 const auto& r = b->recordings[index];
                 it.id = index + 1u;
                 copyText(it.name, r.name.c_str());
-                if (local) { copyText(it.detail, r.path.c_str()); }  // a path on this machine
+                if (local) { cascade::core::copyWholeOrNothing(it.detail, r.path.c_str()); }  // a path on this machine: whole or not at all (a cut path is a different one; fact.recorder.* holds it)
                 it.value[0] = r.kind;
                 it.value[2] = r.rateHz;
                 if (const auto* rec = static_cast<const cascade::core::Recorder*>(r.recorder)) {
@@ -3558,7 +3559,7 @@ int32_t ApiHostImpl::readList(const ApiSession* s, uint32_t list, uint32_t index
             if (want(v.size())) {
                 it.id = index + 1u;
                 copyText(it.name, v[index].first.c_str());
-                copyText(it.detail, v[index].second.c_str());
+                cascade::core::copyListSentence(it.detail, v[index].second.c_str());
             }
             break;
         }
@@ -3631,7 +3632,7 @@ int32_t ApiHostImpl::readList(const ApiSession* s, uint32_t list, uint32_t index
                 const auto& e = b->evidence[index];
                 it.id = index + 1u;
                 copyText(it.name, e.name.c_str());
-                copyText(it.detail, e.detail.c_str());
+                cascade::core::copyListSentence(it.detail, e.detail.c_str());
                 it.value[0] = static_cast<double>(e.kind);
             }
             break;
@@ -3680,7 +3681,7 @@ int32_t ApiHostImpl::readList(const ApiSession* s, uint32_t list, uint32_t index
                 const auto& sv = b->servers[index];
                 it.id = index + 1u;
                 copyText(it.name, sv.name.c_str());
-                copyText(it.detail, sv.refusal.c_str());
+                cascade::core::copyListSentence(it.detail, sv.refusal.c_str());
                 it.value[0] = static_cast<double>(sv.port);
                 if (const auto* live = static_cast<const ServerHost::Counters*>(sv.live)) {
                     live->sample();  // 5b: a running server's figures are read off it at the call
@@ -3703,7 +3704,7 @@ int32_t ApiHostImpl::readList(const ApiSession* s, uint32_t list, uint32_t index
                 if (pic.state == 2) {
                     if (local) { copyText(it.detail, pic.path.c_str()); }
                 } else if (pic.state == 3) {
-                    copyText(it.detail, pic.reason.c_str());
+                    cascade::core::copyListSentence(it.detail, pic.reason.c_str());
                 }
                 it.value[0] = static_cast<double>(pic.state);
                 if (pic.active) { it.flags |= FOXAPI_ITEM_ACTIVE; }

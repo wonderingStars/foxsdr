@@ -8,10 +8,12 @@
 //   3  fact.plugin.<file>.radio and fact.radio.<n>.plugins say where each one runs;
 //   4  radio 1's source, rate and spectrum are what they were.
 // The modules are the installed ones (argument 2, else $FOXSDR_DRIVE_PLUGINS_DIR, else %LOCALAPPDATA%\FoxSDR\plugins, read before the test points the profile at a scratch folder); a
-// machine without them SKIPS and says so - the decoder text is the plugin's own, not this tree's. The fixture folder is argument 1.
+// machine without them SKIPS and says so - the decoder text is the plugin's own, not this tree's. Where the folder holds several versions of a module the newest is taken. The
+// fixture folder is argument 1.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -164,14 +166,23 @@ struct Case {
     std::string file;          // resolved module file name
 };
 
-// Finds the module file for `prefix` in `dir`.
+// Finds the module file for `prefix` in `dir`: the NEWEST version there. A published folder holds several versions of a plugin, and taking the first name in the listing took the
+// oldest (POCSAG 1.0.1, whose only preset is 439.9875 MHz and which reads the mistuned fixture of case 5, so the test failed on a module nobody is offered any more).
 std::string moduleFor(const fs::path& dir, const char* prefix) {
     std::error_code ec;
+    std::string best;
+    std::array<int, 3> bestVersion{-1, -1, -1};
     for (const auto& e : fs::directory_iterator(dir, ec)) {
         const std::string n = e.path().filename().string();
-        if (n.rfind(prefix, 0) == 0 && n.size() > 4 && n.substr(n.size() - 4) == ".dll") { return n; }
+        if (n.rfind(prefix, 0) != 0 || n.size() <= 4 || n.substr(n.size() - 4) != ".dll") { continue; }
+        std::array<int, 3> v{0, 0, 0};
+        (void)std::sscanf(n.c_str() + std::string(prefix).size(), "%d.%d.%d", &v[0], &v[1], &v[2]);
+        if (v > bestVersion) {   // by number, so 1.10.0 is newer than 1.9.0
+            bestVersion = v;
+            best = n;
+        }
     }
-    return std::string();
+    return best;
 }
 
 void testDecodersOnOtherRadios(const fs::path& fixtures) {
@@ -206,6 +217,22 @@ void testDecodersOnOtherRadios(const fs::path& fixtures) {
         const int32_t st = r.send(p).status();
         CHECK(st == FOXAPI_OK || st == FOXAPI_NO_CHANGE);
     }
+    // WHAT IS SAID BEFORE ANY DECODER IS MOVED IS RADIO 1's: every installed decoder runs on radio 1 until PLUGIN_RADIO moves it, and POCSAG 1.4 says a line about its map switch
+    // as soon as it starts. Those lines are taken as read here (and must be radio 1's); the attribution checks below are about what is said after the decoders are moved.
+    r.pump(50);
+    std::uint64_t saidBeforeTheMoves = 0;
+    for (const Line& l : r.lines()) {
+        std::printf("    before the moves, radio %d [%s] %s\n", l.radio, l.plugin.c_str(), l.text.c_str());
+        CHECK_EQ(l.radio, 1);
+        saidBeforeTheMoves = std::max(saidBeforeTheMoves, l.id);
+    }
+    const auto saidSince = [&] {
+        std::vector<Line> since;
+        for (const Line& l : r.lines()) {
+            if (l.id > saidBeforeTheMoves) { since.push_back(l); }
+        }
+        return since;
+    };
     // radios 2 to 5, one file each, tuned the way the drive scripts tune them
     for (const Case& c : cases) {
         FoxCommand add = testing::cmd(FOXAPI_OP_RADIO_ADD, 0.0, c.radio, ("file:" + (fixtures / c.fixture).string()).c_str());
@@ -252,10 +279,10 @@ void testDecodersOnOtherRadios(const fs::path& fixtures) {
     }
     // let the loop run on a while longer so a leak would have time to show
     r.pump(300);
-    // 2: nothing is attributed to radio 1, and no decoder's text turns up on another radio
+    // 2: nothing said since the moves is attributed to radio 1, and no decoder's text turns up on another radio
     int onRadioOne = 0, crossed = 0, total = 0;
     std::map<std::string, int> radioOfPlugin;   // each plugin's lines carry ONE radio number
-    for (const Line& l : r.lines()) {
+    for (const Line& l : saidSince()) {
         ++total;
         if (l.radio == 1) { ++onRadioOne; }
         const auto it = radioOfPlugin.find(l.plugin);
@@ -277,7 +304,7 @@ void testDecodersOnOtherRadios(const fs::path& fixtures) {
     CHECK_EQ(onRadioOne, 0);
     CHECK_EQ(crossed, 0);
     // every line names a radio that has a decoder of that plugin: the radio number is one of 2..5
-    for (const Line& l : r.lines()) { CHECK(l.radio >= 2 && l.radio <= 5); }
+    for (const Line& l : saidSince()) { CHECK(l.radio >= 2 && l.radio <= 5); }
     // 4: radio 1 is what it was
     const FoxReceiverState one1 = r.radio(1);
     CHECK_EQ(one1.sampleRateHz, one0.sampleRateHz);
@@ -290,6 +317,9 @@ void testDecodersOnOtherRadios(const fs::path& fixtures) {
     // `radio tune <n> <hz>` of the drive scripts is SET_FREQUENCY - "tuned Hz; the VFO is kept, the centre follows" - which with the VFO at 0 puts the CENTRE at
     // 153.350 MHz and the VFO on it, 17.75 kHz away from the carrier. Mistuned that way the decoder is fed, the file plays and nothing decodes; given the offset
     // it decodes at once, on the very same radio.
+    // WHAT "NOTHING DECODES" HANGS ON: the channel the decoder's start leaves. POCSAG 1.4's preset keeps the frequency and sets NFM 20 kHz over the 12.5 kHz set below, and at
+    // 20 kHz the mistuned fixture is not read. Put back to 12.5 kHz it IS read (seen with 1.4.2): the fixture has no noise, so what leaks through the channel filter is still a
+    // clean signal. If this check goes red, look at the channel width it prints before looking for a tuning fault.
     {
         const Case& p = cases[1];   // pocsag, expect "FOXSDR FIXTURE"
         FoxCommand add = testing::cmd(FOXAPI_OP_RADIO_ADD, 0.0, 6, ("file:" + (fixtures / p.fixture).string()).c_str());
@@ -312,7 +342,8 @@ void testDecodersOnOtherRadios(const fs::path& fixtures) {
         };
         (void)r.until([] { return false; }, 15000);   // fifteen seconds of passes: long enough for the fixture to loop several times
         const bool mistunedDecoded = heardOn6();
-        std::printf("    pocsag on radio 6, tuned by SET_FREQUENCY alone (VFO offset 0): decoded %s\n", mistunedDecoded ? "YES" : "no");
+        std::printf("    pocsag on radio 6, tuned by SET_FREQUENCY alone (VFO offset 0): decoded %s (centre %.0f Hz, channel %.0f Hz)\n", mistunedDecoded ? "YES" : "no",
+                    r.radio(6).centreHz, r.radio(6).bandwidthHz);
         CHECK(!mistunedDecoded);
         CHECK_EQ(r.send(r.aimed(FOXAPI_OP_SET_CENTRE, 6, p.centreHz)).status(), FOXAPI_OK);
         CHECK_EQ(r.send(r.aimed(FOXAPI_OP_SET_VFO_OFFSET, 6, p.vfoHz)).status(), FOXAPI_OK);
@@ -358,7 +389,10 @@ int main(int argc, char** argv) {
     for (const char* prefix : {"cw-decoder-", "pocsag-decoder-", "rtty-decoder-", "twotone-decoder-", "eas-decoder-"}) {
         const std::string f = moduleFor(from, prefix);
         CHECK(!f.empty());
-        if (!f.empty()) { fs::copy_file(from / f, g_plugins / f, fs::copy_options::overwrite_existing, ec); }
+        if (!f.empty()) {
+            std::printf("    module %s\n", f.c_str());   // which build of each decoder this run proves something about
+            fs::copy_file(from / f, g_plugins / f, fs::copy_options::overwrite_existing, ec);
+        }
     }
     Access::installHooks();
     testDecodersOnOtherRadios(fixtures);

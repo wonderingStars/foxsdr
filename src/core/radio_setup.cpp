@@ -155,7 +155,7 @@ const std::vector<KnownDevice>& knownDevices() {
         std::vector<KnownDevice> t = {
             {0x1d50, 0x60a1, kFamilyAirspy, "Airspy"},
             {0x03eb, 0x800c, kFamilyAirspyHf, "Airspy HF+"},
-            {0x1d50, 0x6089, kFamilyHackRf, "HackRF One"},
+            {0x1d50, 0x6089, kFamilyHackRf, "HackRF"},   // a One or a Pro: assess() names it from what the device announces
             {0x1d50, 0x604b, kFamilyHackRf, "HackRF Jawbreaker"},
             {0x1d50, 0xcc15, kFamilyHackRf, "rad1o (HackRF firmware)"},
             {0x1df7, 0x2500, kFamilySdrPlay, "SDRplay RSP1"},
@@ -356,6 +356,15 @@ Finding judge(const KnownDevice& d, const std::vector<const UsbNode*>& nodes,
         // An RSP is driven by the SDRplay API service, which holds the USB
         // handle; without sdrplay_api.dll and a running service it cannot even
         // be listed (source/sdrplay_service.hpp).
+        // INSTALLED AND NOT RUNNING is not "not installed" (lane RF1): the person is told to start the service, not to download it again.
+        if (inv.sdrplay.dllFound && inv.sdrplay.servicePresent && !inv.sdrplay.serviceRunning) {
+            return makeFinding(Kind::VendorMissing, d, inv.sdrplay.serviceState,
+                               formatText(tr("%s: SDRplay service not running"), d.name),
+                               formatText(tr("%s is plugged in and the SDRplay API is installed, but the SDRplay API service is not running, and an RSP cannot be listed or opened without it."),
+                                          d.name),
+                               tr("In Windows Services, start SDRplay API Service (if it is disabled, set its startup type to Automatic first), then press CHECK AGAIN."),
+                               kSdrPlayUrl);
+        }
         if (!(inv.sdrplay.dllFound && inv.sdrplay.serviceRunning)) {
             return makeFinding(Kind::VendorMissing, d, inv.sdrplay.serviceState,
                                formatText(tr("%s: vendor software missing"), d.name),
@@ -466,8 +475,9 @@ Findings assess(const Inventory& inv) {
             if (n.deviceId == id && findKnownDevice(n.vid, n.pid) != nullptr) { nodes.push_back(&n); }
         }
         if (nodes.empty()) { continue; }
-        const KnownDevice* d = findKnownDevice(nodes.front()->vid, nodes.front()->pid);
-        Finding f = judge(*d, nodes, inv);
+        KnownDevice d = *findKnownDevice(nodes.front()->vid, nodes.front()->pid);
+        if (std::string(d.family) == kFamilyHackRf) { d.name = cascade::source::hackRfUsbName(d.pid, nodes.front()->description); }
+        Finding f = judge(d, nodes, inv);
         // THE ONE-CLICK INSTALL'S TARGET: interface 0 of an RTL-SDR on the
         // wrong driver. The elevated helper checks it again against the device.
         // W12: the reviewed allow-list (core/driver_policy.hpp) says which radios the installer may EVER touch; a node it does not
@@ -728,7 +738,7 @@ bool fakeInventory(const std::string& name, Inventory& out) {
         addRtl(inv, "WinUSB", "libwdi", 0);
         inv.visible.push_back(kFamilyRtl);
         inv.visibleCount = 1;
-    } else if (name == "rsp-noapi" || name == "rsp-ok") {
+    } else if (name == "rsp-noapi" || name == "rsp-ok" || name == "rsp-stopped") {
         inv.usb.push_back(node(0x1df7, 0x3030, "USB\\VID_1DF7&PID_3030\\FAKE0002", -1, "WinUSB",
                                "SDRplay", "USBDevice", 0));
         if (name == "rsp-ok") {
@@ -736,6 +746,10 @@ bool fakeInventory(const std::string& name, Inventory& out) {
             inv.sdrplay.servicePresent = true;
             inv.sdrplay.serviceRunning = true;
             inv.sdrplay.serviceState = "running, auto start";
+        } else if (name == "rsp-stopped") {
+            inv.sdrplay.dllFound = true;
+            inv.sdrplay.servicePresent = true;
+            inv.sdrplay.serviceState = "stopped, auto start";
         } else {
             inv.sdrplay.serviceState = "not installed";
         }

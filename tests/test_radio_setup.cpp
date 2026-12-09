@@ -414,6 +414,23 @@ void testLimeNeedsOnlyAWorkingDriver() {
     CHECK(contains(f.items[0].install, "Lime Suite"));
 }
 
+// A HackRF Pro has the One's USB id: the page names it from what the device announces on the bus, and says "HackRF" where that says neither.
+void testAHackRfProIsNamedFromWhatItAnnounces() {
+    const struct { const char* product; const char* name; } rows[] = {
+        {"HackRF Pro", "HackRF Pro"}, {"HackRF One", "HackRF One"}, {"", "HackRF"}};
+    for (const auto& r : rows) {
+        Inventory inv = machine();
+        UsbNode n = node(0x1d50, 0x6089, "USB\\X\\1", -1, "usbccgp", "Microsoft");
+        n.description = r.product;
+        inv.usb.push_back(n);
+        const Findings f = rs::assess(inv);
+        checkComplete(f);
+        CHECK(f.items.size() == 1);
+        CHECK(f.items[0].deviceName == r.name);
+        CHECK(f.items[0].title == std::string(r.name) + ": wrong driver");
+    }
+}
+
 void testTheOtherNativeFamiliesNeedWinUsb() {
     struct Row {
         std::uint16_t vid, pid;
@@ -650,6 +667,35 @@ void testTheSummaryLinesNameTheDriverAndLeakNoIdentity() {
     CHECK(contains(badLines[0], "the USB bus could not be listed"));
 }
 
+// (lane RF1) INSTALLED BUT NOT RUNNING is not "not installed": the page told a person whose SDRplay API was installed, and whose service was merely stopped or
+// disabled, to install it. It says the service is not running and how to start it, and does not send them to download anything.
+void testSdrPlayServiceStopped() {
+    Inventory stopped;
+    CHECK(rs::fakeInventory("rsp-stopped", stopped));
+    const Findings f = rs::assess(stopped);
+    CHECK(f.items.size() == 1);
+    if (f.items.empty()) { return; }
+    CHECK(f.items[0].kind == Kind::VendorMissing);
+    CHECK(contains(f.items[0].title, "SDRplay service not running") && !contains(f.items[0].title, "missing"));
+    CHECK(contains(f.items[0].explanation, "is not running"));
+    CHECK(!contains(f.items[0].explanation, "not installed"));
+    CHECK(contains(f.items[0].install, "Windows Services"));
+    CHECK(contains(f.items[0].install, "SDRplay API Service"));
+    CHECK(contains(f.items[0].install, "Automatic"));
+    CHECK(contains(f.items[0].install, "CHECK AGAIN"));
+    CHECK(!contains(f.items[0].install, "Install"));
+    // Without the service there at all, installing is still the advice.
+    Inventory none;
+    CHECK(rs::fakeInventory("rsp-noapi", none));
+    const Findings g = rs::assess(none);
+    CHECK(g.items.size() == 1 && contains(g.items[0].install, "Install the SDRplay API 3.x from sdrplay.com"));
+    // ...and with a service but no library (a broken install), installing again is what repairs it.
+    Inventory halfway = stopped;
+    halfway.sdrplay.dllFound = false;
+    const Findings h = rs::assess(halfway);
+    CHECK(h.items.size() == 1 && contains(h.items[0].install, "Install the SDRplay API 3.x from sdrplay.com"));
+}
+
 // --- the synthetic machines the bounded run uses ---------------------------------------------
 
 void testTheFakeMachines() {
@@ -666,6 +712,7 @@ void testTheFakeMachines() {
         {"rtl-winusb", Kind::NotVisible, true},
         {"rtl-winusb-listed", Kind::Usable, false},
         {"rsp-noapi", Kind::VendorMissing, true},
+        {"rsp-stopped", Kind::VendorMissing, true},
         {"rsp-ok", Kind::Usable, false},
         {"usrp-nouhd", Kind::VendorMissing, true},
         {"usrp-ok", Kind::Usable, false},
@@ -848,6 +895,7 @@ int main() {
     testUsrpTheScanNeverRanAndTheScanThatFoundNothing();
     testUsrpWithUhdButNoFirmwareImages();
     testLimeNeedsOnlyAWorkingDriver();
+    testAHackRfProIsNamedFromWhatItAnnounces();
     testTheOtherNativeFamiliesNeedWinUsb();
     testTwoRadiosOneFine();
     testAnEnumeratedRadioOfNoKnownFamilySuppressesThePage();
@@ -858,6 +906,7 @@ int main() {
     testTheKindNames();
     testTheSummaryLinesNameTheDriverAndLeakNoIdentity();
     testTheFakeMachines();
+    testSdrPlayServiceStopped();
     testTheProbeDeliversItsResult();
     testAProbeThatNeverReturns();
     testAProbeThatThrows();

@@ -56,6 +56,12 @@ private:
     double settledHz_ = 0.0;   // where the dial came to rest under the line
 };
 
+// Io::spectrum answered from a frame the window has ALREADY read and kept (the old window reads the spectrum in one place only), so nothing is read twice.
+// `frame` is the whole frame and `seq` its sequence (0: none kept). More bins than `cap` are reduced as the table reduces them, to the maximum of each group,
+// so a narrow carrier survives.
+std::int32_t keptFrameSpectrum(const std::vector<float>& frame, std::uint64_t seq, double centreHz, double spanHz, std::uint64_t sinceSeq, FoxSpectrumInfo& info,
+                               float* bins, std::uint32_t cap);
+
 // WHAT A WINDOW CALLS, once, when the engine has published (a couple of frames in). `start` is what the window knows (its testRun and optIn are filled here,
 // from `configPath` and the environment, so the two windows cannot differ); the adapter when first sound runs on this start, null when it does not.
 std::unique_ptr<FirstSoundHost> startFirstSound(Startup start, const std::string& configPath, FirstSoundHost::Io io);

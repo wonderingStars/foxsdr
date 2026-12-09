@@ -542,6 +542,9 @@ private:
     // channel layout for the DSP thread, re-enumerates, and puts the Sinks
     // combo back on the device that is actually playing.
     void applyAudioOpenResult();
+    // AN ADDED RADIO'S OWN OUTPUT (radioAddOp), on the selected radio: asked for on its worker and never waited for, and what its answer means.
+    void openAddedRadioAudio(int deviceIndex, int tag);
+    void applyAddedRadioOpen(const cascade::gui::AudioOpen::Result& r);
     // Takes every live plugin handle off the pipeline and the UI, in the one
     // order that is safe, then unmaps the modules. The ONLY way any code here
     // may call PluginHost::unloadAll() — see the note in its body.
@@ -1069,6 +1072,9 @@ private:
     // installs) — both silently absent when their directory does not exist.
     void loadBandPlan();
     void rescanPlugins();
+    // DURING AN ADD ALL / UPDATE ALL RUN each new module is loaded in the pass its install is taken up, one a pass, and listed by the run's
+    // one rescan (PluginHost::stage), so that rescan is not one call the length of every load together.
+    void loadArrivedPlugin(const std::string& path);
     // THE RESCAN A CATALOGUE FETCH MAKES ONLY WHEN THE FOLDER IS NOT WHAT THE LAST SCAN LEFT (0.99.63): the full rescan - every decoder
     // destroyed, every module unmapped and mapped again - for a fetch that changed no floor and no file would be a freeze for nothing.
     // pluginScanSig_ is the folder as the last scan saw it, trusted (pluginScanSigValid_) only when that scan ran to its end with nothing
@@ -1135,6 +1141,8 @@ private:
         // A refusal the driver did not say, for a call whose `done` will never run (the radio was left, or the change cancelled): only for a setting whose
         // report `done` makes. It may run on the radio's worker and must touch nothing of the engine's.
         std::function<void()> orphanedRefusal;
+        // worker, ahead of `call`: reads what `undo` is to put back. Only for a call that is on the lane; a radio whose calls stay on this thread has no Cancel and is not asked.
+        std::function<void(cascade::source::DeviceSource&)> remember;
         std::function<void(cascade::source::DeviceSource&)> undo;  // worker: put the last good setting back (Cancel)
         std::function<void()> undone;                             // here: show what the radio now has
     };
@@ -1469,6 +1477,9 @@ private:
     // needs it to know WHICH dongle this is.
     // `restoreRemembered` false (a recovery reopen after a driver fault) leaves the remembered manual gain and Auto gain alone: the
     // caller applies the state the user had a moment ago.
+    // A HackRF says which board it is once open (a Pro has the One's USB id): the found list's row takes that name, and the deck, the log and
+    // the reports, which all read the row, say it too. Nothing for any other radio.
+    void adoptHackRfBoardName(const cascade::source::IqSource& dev, const std::string& args);
     void adoptDeviceMirrors(cascade::source::DeviceSource& dev, const std::string& kind,
                             const std::string& args, double requestRateHz, bool restoreRemembered = true);
 
@@ -1538,6 +1549,8 @@ private:
     // behind a reopen would otherwise relabel the open already in flight.
     static constexpr int kAudioOpenByUser = 0;
     static constexpr int kAudioOpenByWatchdog = 1;
+    static constexpr int kAudioOpenByAdd = 2;           // an added radio's first output
+    static constexpr int kAudioOpenByAddFallback = 3;   // ...and the system default, when the chosen one refused it
     double& lastAudioLogSec_ = receivers_[0]->lastAudioLogSec_;
     std::size_t& audioRingLowWaterFrames_ = receivers_[0]->audioRingLowWaterFrames_;
     std::uint64_t& audioUnderrunsAtLogStart_ = receivers_[0]->audioUnderrunsAtLogStart_;
@@ -1779,7 +1792,14 @@ private:
     void cancelSavedRadioRetry() {
         rx().savedRadioRetryBusy_ = false;
         rx().savedRadioAwaited_ = false;
+        rx().usbDrop_.clear();   // (a dropped radio is not waited for either, and its count of reopens starts again)
     }
+    // A USB RADIO THAT DROPPED DURING THE SESSION, OPENED AGAIN WHEN IT IS BACK (core/usb_drop_reopen.hpp has what and how often). Called from
+    // pollSavedRadioRetry, so every radio's pass runs it. pumpHotplug marks the arrival; the open is the ordinary asynchronous one.
+    void pollUsbDropReopen();
+    void noteUsbDrop();                // the installed radio's transport has just been seen dead
+    void snapshotUsbDrop();            // what it was set to, from the radio still installed
+    void launchUsbDropReopen();
     // A SAVED RADIO THAT WAS NOT PLUGGED IN AT START-UP. The restores call armSavedRadioArrival with the reason class of their failure; a USB arrival
     // (pumpHotplug) marks it; pollSavedRadioRetry opens it, once, when the lists show THAT radio and nothing else has the radios.
     void armSavedRadioArrival(cascade::core::health::RadioReason why);
@@ -2350,6 +2370,9 @@ private:
     // way, so every open is counted on one side or the other and never by the next source's samples.
     void countRadioSamples(Receiver& r);
     void settleRadioSamples(Receiver& r);
+    // Says on the Source error line that an open, running radio has sent nothing for ten seconds, and takes the sentence off when that stops being true.
+    void noteSilentRadio(Receiver& r);
+    static void unsaySilentRadio(Receiver& r);
     void countPatchRadioSamples(cascade::core::patch::NodeId node);
     void settlePatchRadioSamples(cascade::core::patch::NodeId node);
     // --- THE RADIO REPORTS (wave 8; core/radio_reporter.hpp, docs/multi-radio-records/radio-reports-app.md) ---------------------------------------
@@ -3598,6 +3621,9 @@ private:
 public:
     // Where a raised keyword alert is shown on the desktop (screen lane S4b: foxsdr-slint gives its real run the Windows notification, never a bounded run or a test; none by default).
     void setDesktopNotifier(std::shared_ptr<cascade::core::alerts::NotificationSink> sink);
+    // What carries out a confirmed open of a plugin's page or folder; the system's own when never set. Both programs give a bounded (scripted) run the recording
+    // stand-in (engine/wire_c_open.hpp), so no test run opens a browser or a file manager.
+    void setPluginOpener(std::function<bool(const std::string& what, bool isFolder, std::string& why)> opener);
     // THE ONE PUBLISH (engine stage 2, docs/engine-stage2.md): fills a
     // PublishedState - FoxReceiverState and the app's extension - and the
     // /api/status text and lists from this window's members and the
@@ -3787,6 +3813,7 @@ private:
     void offerHandoff(const std::string& kind, const std::string& args, double requestRateHz, int row);   // a radio failed to open BUSY (once per failed open, never per retry)
     bool handoffAnswer(bool move);               // FOXAPP_OP_RADIO_HANDOFF: false when no question is open
     void pumpHandoff();                          // the control pass
+    void handoffRadioRemoved(std::size_t slot);  // RADIO_REMOVE: a question about that radio goes with it
     void handoffFacts(const std::function<void(const std::string&, const std::string&)>& fact) const;
     // TUNER POOLING (engine serial lane A, row R19; engine_pool.cpp, core/tuner_pool.hpp): the claim and the release; the fingerprint counter of fact.radio.<n>.claimed.
     FoxCommandResult claimChannel(const FoxCommand& c);
@@ -3804,7 +3831,7 @@ private:
     std::string recordNameFilePath() const;
     void loadRecordName();
     std::int32_t applyRecordNameOp(const FoxCommand& c, const std::string& text, std::string& why);
-    void applyRecordName(cascade::core::Recorder::OpenRequest& req);
+    void applyRecordName(cascade::core::Recorder::OpenRequest& req, cascade::core::Recorder::Opener& open);
     std::string recordNameTemplate_;
     bool recordNameLoaded_ = false;
     std::uint64_t recordNameVersion_ = 1;

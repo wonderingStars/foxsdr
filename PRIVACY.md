@@ -265,7 +265,8 @@ computer names, addresses and frequencies taken out and every file path replaced
 by `<path>`; a class word for the reason (`busy`, `bind`, `absent`, `timeout`,
 ...); which part of FoxSDR tried to open it (the start-up restore, a radio you
 picked, a retry of the saved radio, a patch-page radio, the automatic reopen
-after a driver fault); how many times that radio has failed in this run; how
+after a driver fault or after the radio dropped off USB and came back);
+how many times that radio has failed in this run; how
 long the open took and the sample rate asked for; whether you had already moved
 on to another source; how many reports for this radio were not sent because of
 the daily limit; whether Diagnostics was on; up to 40 radio-related lines of the

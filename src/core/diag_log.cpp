@@ -289,11 +289,92 @@ std::string DiagLog::filePath() const {
     return publishedPath_;
 }
 
+namespace {
+
+// THE NAMES OF THIS RUN'S SOUND DEVICES (noteSoundDeviceName), longest first. A reader takes the pointer and never a lock: the log writer is called from
+// everywhere. A list is never changed or freed once published - a new name makes a new list, and every list is kept (one per device name seen).
+using NameList = std::vector<std::string>;
+std::atomic<const NameList*> g_soundNames{nullptr};
+
+// The system's own words for a device, in any case: not a person's, and common in ordinary sentences.
+bool maySpellAnOrdinaryWord(const std::string& name) {
+    static const char* const kWords[] = {"default", "sysdefault", "pulse", "pipewire", "jack", "oss", "dmix", "dsnoop", "null", "front", "rear", "side", "hdmi",
+                                         "spdif", "iec958", "modem", "phoneline", "lavrate", "samplerate", "speexrate", "speex", "upmix", "vdownmix", "usbstream",
+                                         "line", "line in", "input", "audio", "mic", "microphone"};
+    if (name.size() < 3) { return true; }
+    std::string low = name;
+    for (char& c : low) { if (c >= 'A' && c <= 'Z') { c = static_cast<char>(c - 'A' + 'a'); } }
+    for (const char* w : kWords) { if (low == w) { return true; } }
+    return false;
+}
+
+bool wordByte(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || static_cast<unsigned char>(c) >= 0x80u; }
+
+// Is the name at `at` one to mask: quoted, or standing as a whole word or phrase.
+bool soundNameStandsAt(const char* text, std::size_t at, const std::string& name) {
+    if (std::strncmp(text + at, name.c_str(), name.size()) != 0) { return false; }
+    const char before = at == 0 ? '\0' : text[at - 1];
+    const char after = text[at + name.size()];
+    if (before == '"' && after == '"') { return true; }
+    return !maySpellAnOrdinaryWord(name) && !wordByte(before) && !wordByte(after);
+}
+
+// No allocation: the log writer asks this of every line.
+bool holdsSoundDeviceName(const char* text) {
+    const NameList* names = g_soundNames.load(std::memory_order_acquire);
+    if (names == nullptr) { return false; }
+    for (const std::string& name : *names) {
+        for (const char* p = std::strstr(text, name.c_str()); p != nullptr; p = std::strstr(p + 1, name.c_str())) {
+            if (soundNameStandsAt(text, static_cast<std::size_t>(p - text), name)) { return true; }
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+void noteSoundDeviceName(const std::string& name) {
+    if (name.empty()) { return; }
+    static std::mutex* const mu = new std::mutex;                                // leaked on purpose: a worker may open a card as the program ends
+    static std::vector<const NameList*>* const kept = new std::vector<const NameList*>;
+    std::lock_guard<std::mutex> lk(*mu);
+    const NameList* now = g_soundNames.load(std::memory_order_acquire);
+    if (now != nullptr && std::find(now->begin(), now->end(), name) != now->end()) { return; }
+    NameList* next = now != nullptr ? new NameList(*now) : new NameList;
+    next->insert(std::find_if(next->begin(), next->end(), [&name](const std::string& n) { return n.size() < name.size(); }), name);
+    kept->push_back(next);
+    g_soundNames.store(next, std::memory_order_release);
+}
+
+std::string maskSoundDeviceNames(const std::string& text) {
+    const NameList* names = g_soundNames.load(std::memory_order_acquire);
+    if (names == nullptr) { return text; }
+    // ONE PASS, the longest name first at each place, so that a name inside another (or inside the mask) is not masked twice.
+    std::string out;
+    std::size_t i = 0;
+    while (i < text.size()) {
+        const std::string* found = nullptr;
+        for (const std::string& name : *names) {
+            if (soundNameStandsAt(text.c_str(), i, name)) { found = &name; break; }
+        }
+        if (found == nullptr) { out.push_back(text[i]); ++i; continue; }
+        out += kSoundDeviceMask;
+        i += found->size();
+    }
+    return out;
+}
+
 void DiagLog::write(const char* level, const char* msg) { writeLine(level, msg, /*waitForFile=*/true); }
 
 void DiagLog::writeWithoutWaitingForFile(const char* level, const char* msg) { writeLine(level, msg, /*waitForFile=*/false); }
 
 void DiagLog::writeLine(const char* level, const char* msg, bool waitForFile) {
+    // NO LINE HOLDS A SOUND DEVICE'S NAME (noteSoundDeviceName), whoever wrote the sentence: masked here, before the ring, the file and every report made of them.
+    std::string masked;
+    if (msg != nullptr && holdsSoundDeviceName(msg)) {
+        masked = maskSoundDeviceNames(msg);
+        msg = masked.c_str();
+    }
     char line[kLineBytes];
     const int sn = formatStamp(line, sizeof(line));
     const std::size_t at = (sn > 0) ? static_cast<std::size_t>(sn) : 0u;
@@ -354,7 +435,7 @@ void DiagLog::pushRing(const char* line, std::size_t len) {
 }
 
 void DiagLog::writef(const char* level, const char* fmt, ...) {
-    char msg[kLineBytes];
+    char msg[kFormatBytes];
     va_list ap;
     va_start(ap, fmt);
     std::vsnprintf(msg, sizeof(msg), (fmt != nullptr) ? fmt : "", ap);
@@ -532,7 +613,7 @@ void DiagLog::rotateIfNeededLocked(std::size_t incoming) {
 }
 
 void diagLogf(const char* fmt, ...) {
-    char msg[DiagLog::kLineBytes];
+    char msg[DiagLog::kFormatBytes];
     va_list ap;
     va_start(ap, fmt);
     std::vsnprintf(msg, sizeof(msg), (fmt != nullptr) ? fmt : "", ap);
@@ -541,7 +622,7 @@ void diagLogf(const char* fmt, ...) {
 }
 
 void diagWarnf(const char* fmt, ...) {
-    char msg[DiagLog::kLineBytes];
+    char msg[DiagLog::kFormatBytes];
     va_list ap;
     va_start(ap, fmt);
     std::vsnprintf(msg, sizeof(msg), (fmt != nullptr) ? fmt : "", ap);
@@ -1294,7 +1375,71 @@ void maskIpLiterals(std::string& s) {
     }
 }
 
+// 0. What a person typed as a host, whatever it looks like. "192.168.1.256", "192.168.178" and
+//    "192,168,1,20" are neither an address nor a name to the rules below, and are somebody's own
+//    network all the same. So after the words the program puts before a typed host, EVERYTHING up to
+//    the words it puts after one becomes <host>: " on the network", a closing bracket, "; ", " - ",
+//    the next sentence, or the end of the line. A quoted host is rule 3's.
+std::size_t typedHostEnd(const std::string& s, std::size_t v) {
+    std::size_t e = v;
+    for (; e < s.size(); ++e) {
+        const char c = s[e];
+        if (c == ')' || c == '\n' || c == '\r') { break; }
+        if (s.compare(e, 2, "; ") == 0 || s.compare(e, 3, " - ") == 0 || s.compare(e, 15, " on the network") == 0) { break; }
+        if (c == '.' && e + 2 < s.size() && s[e + 1] == ' ' && isAlphaChar(s[e + 2])) { break; }
+    }
+    while (e > v && (s[e - 1] == '.' || s[e - 1] == ' ')) { --e; }
+    return e;
+}
+
+void maskTypedHosts(std::string& s) {
+    for (const char* lead : {"could not find the host ", "no hpsdr radio answered at "}) {
+        const std::size_t leadLen = std::strlen(lead);
+        std::size_t from = 0;
+        for (;;) {
+            const std::size_t at = lowerAscii(s).find(lead, from);
+            if (at == std::string::npos) { break; }
+            const std::size_t v = at + leadLen;
+            from = v;
+            if (v >= s.size() || s[v] == '"' || s.compare(v, std::strlen(kHost), kHost) == 0) { continue; }
+            std::size_t e = typedHostEnd(s, v);
+            // a port typed or printed after it says which service, not who: it stays
+            std::size_t p = e;
+            while (p > v && isDigitChar(s[p - 1])) { --p; }
+            // (a host with a ':' of its own is an IPv6 address, and its last group is no port)
+            if (p < e && p > v + 1 && s[p - 1] == ':' && s.find(':', v) == p - 1) { e = p - 1; }
+            if (e == v || isOwnMachine(s.substr(v, e - v))) { continue; }
+            s.replace(v, e - v, kHost);
+            from = v + std::strlen(kHost);
+        }
+    }
+    // The sentences that repeat a typed host with its port ("could not reach the radio at X:50000"):
+    // digits and dots in three parts or more, directly before ":port", is a host. Windows and Linux
+    // both read "192.168.178" as an address, so a mistype like it gets as far as these.
+    std::size_t i = 0;
+    while (i < s.size()) {
+        if (!isDigitChar(s[i]) || (i > 0 && (isAlnumChar(s[i - 1]) || s[i - 1] == '_' || s[i - 1] == '.'))) {
+            ++i;
+            continue;
+        }
+        std::size_t e = i;
+        int dots = 0;
+        while (e < s.size() && (isDigitChar(s[e]) || s[e] == '.')) {
+            if (s[e] == '.') { ++dots; }
+            ++e;
+        }
+        const bool withPort = e + 1 < s.size() && s[e] == ':' && isDigitChar(s[e + 1]) && s[e - 1] != '.';
+        if (dots < 2 || !withPort || isOwnMachine(s.substr(i, e - i))) {
+            i = e;
+            continue;
+        }
+        s.replace(i, e - i, kHost);
+        i += std::strlen(kHost);
+    }
+}
+
 void maskNetworkAddresses(std::string& s) {
+    maskTypedHosts(s);
     maskUrlHosts(s);
     maskKeyedHosts(s);
     maskSentenceHosts(s);
@@ -1550,7 +1695,8 @@ std::string keepToken(std::size_t index) {
 
 std::string scrubLineKeeping(const std::string& line, const std::vector<std::string>& keep) {
     const std::size_t stamp = stampLength(line);
-    std::string body = line.substr(stamp);
+    // A SOUND DEVICE'S NAME FIRST (noteSoundDeviceName): the rules below change letters inside a name ("<name>'s"), and a changed name is not found.
+    std::string body = maskSoundDeviceNames(line.substr(stamp));
     // THE FREQUENCY JUDGEMENT READS THIS, UNTOUCHED BY THE KEEP SUBSTITUTION
     // BELOW (0.99.44 repair). A kept name can itself carry one of
     // mentionsFrequency's words - "406 MHz Beacons" reads exactly like a tuned

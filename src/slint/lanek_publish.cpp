@@ -1270,7 +1270,7 @@ void LaneKPublisher::tick(const FoxReceiverState& state, long tickNo) {
         I.toneParams = I.sonifier.update(static_cast<float>(state.signalDb), (state.flags & FOXAPI_RX_SQUELCH_OPEN) != 0 || state.squelchDb < -190.0, offset, static_cast<float>(dt));
         if (!I.env.bounded) {
             I.tone.feed(I.toneParams);
-            if (!I.tone.running()) { I.toneNote = I.tone.lastError(); I.toneOn = false; I.sonifier.reset(); countToneFailure(I.tone); }   // the sound output failed while the tone played (ALSA): the person is told in the section, the tone is off, and the owner by the count
+            if (!I.tone.running()) { I.toneNote = I.tone.lastError(); I.toneOn = false; I.sonifier.reset(); countToneFailure(I.tone); }   // the sound output failed while the tone played (an ALSA stream that died, or a Windows open that answered late with a refusal): the person is told in the section, the tone is off, and the owner by the count
         }
     }
     if (tickNo % 15 == 7) { I.publishSr(); }

@@ -2,10 +2,12 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "gui/app_window.hpp"
+#include "core/list_text.hpp"
 #include "core/patch_table_words.hpp"
 #include "core/cat_scope.hpp"
 #include "core/config_halves.hpp"
 #include "core/file_read.hpp"
+#include "core/gain_step.hpp"
 #include "core/patch_draft.hpp"
 #include "core/patch_io.hpp"
 #include "core/patch_levels.hpp"
@@ -3841,6 +3843,8 @@ void AppWindow::drawUi() {
     drawMutePopup();
     // A refused radio choice that a patch part explains (0.99.113), beside it for the same reason.
     drawRefusalPopup();
+    // What a plugin asked to open, waiting for the user's key; the same reason.
+    drawOpenAsk();
     // The "Import a frequency list" window (0.99.80), beside it for the same reason.
     drawImportDialog();
     // The deck's bias tee question, at the top level for the same reason.
@@ -4505,7 +4509,8 @@ void AppWindow::drawStatusColumn() {
     // what it saw last frame and the clock starts when that changes. A mute that
     // began before the application did, or while this column was hidden, gets no
     // duration line rather than a fabricated one.
-    const char* const muteBy = uiState_.audioMutedBy;
+    // (only while the mute is really down: a plugin whose own sound is playing is not muting - gui/tuning_reads.hpp)
+    const char* const muteBy = cascade::gui::pluginMuteDown(uiState_) ? uiState_.audioMutedBy : "";
     const bool muteSubject = muteBy[0] != '\0';
     if (muteSubjectSeen_ != muteBy) {
         muteSubjectSeen_ = muteBy;
@@ -4688,7 +4693,7 @@ void AppWindow::drawStatusColumn() {
         const bool faulted = (uiState_.flags & FOXAPI_RX_FAULTED) != 0u;
         // A radio (not the built-in generator) is open: the state's flag.
         const bool deviceOpen = (uiState_.flags & FOXAPI_RX_DEVICE_OPEN) != 0u;
-        StatusLine lines[5];
+        StatusLine lines[7];
         int n = 0;
         // Translated when it is the built-in generator; a driver's own device
         // name is in no catalogue and passes through tr() unchanged.
@@ -4729,6 +4734,14 @@ void AppWindow::drawStatusColumn() {
         if (std::isfinite(rate) && rate > 0.0) {
             cascade::core::formatUtf8(l3, "%.3f MS/s", rate / 1.0e6);
             lines[n++] = {l3.c_str(), cascade::gui::theme::kAmber};
+        }
+        // AN HPSDR RADIO THAT DID NOT OPEN, OR FELL SILENT (lane HL1): the card says so; the whole sentence is under the Source box. Without it the card read
+        // "RUNNING, signal generator" as if that had been asked for.
+        const bool hpsdrNotOpen = !deviceOpen && cascade::core::plainerr::isHpsdrStandIn(statusLines_.sourceError);
+        const bool hpsdrSilent = faulted && cascade::core::plainerr::isHpsdrSentence(statusLines_.deviceFault);
+        if (hpsdrNotOpen || hpsdrSilent) {
+            lines[n++] = {hpsdrSilent ? tr("no signal data") : tr("HPSDR radio not open"), cascade::gui::theme::kAlarm};
+            lines[n++] = {tr("see the Source section"), cascade::gui::theme::kAlarm};
         }
         card(tr("RECEIVER"),
              faulted ? cascade::gui::theme::kAlarm
@@ -5076,7 +5089,7 @@ void AppWindow::drawToolbar() {
         // itself is reported.
         const bool decoding = (uiState_.flags & FOXAPI_RX_DECODER_ACTIVE) != 0u;
         // The lamp reports the AUDIO being muted, whoever muted it: a plugin
-        // (which is what audioMutedBy names) or the user's own Mute key. A
+        // (gui/tuning_reads.hpp, pluginMuteDown) or the user's own Mute key. A
         // lamp that only knew about plugins would sit dark over silent
         // speakers, which is the one thing this cluster exists to prevent.
         const bool muted = cascade::gui::masterMuteLamp(uiState_);
@@ -5388,9 +5401,8 @@ void AppWindow::drawToolbar() {
     // words give way instead, shortened with an ellipsis and read in full in
     // the tooltip over them and over the key.
     bool muteBannerHasTheHead = false;   // the warning's third place is the brass the Channels control usually stands in
-    if (const std::string who = muteBannerSubject(); !who.empty()) {
-        std::string words;
-        cascade::core::formatUtf8(words, tr("Sound muted by %s"), who.c_str());
+    bool bannerPlaying = false;
+    if (const std::string words = muteBannerWords(bannerPlaying); !words.empty()) {
         const char* keyLabel = trId("Stop plugin##mute_banner");
         const ImGuiStyle& st = ImGui::GetStyle();
         // Measured at every size it may be drawn at, because a face's widths do
@@ -5431,7 +5443,7 @@ void AppWindow::drawToolbar() {
             mb = cascade::gui::layoutMuteBanner(barW, scale, coreW, true, showMeters,
                                                 sizes, n, st.FramePadding.x, st.ItemSpacing.x);
         }
-        drawMuteBanner(mb, barTL, words);
+        drawMuteBanner(mb, barTL, words, bannerPlaying);
         muteBannerHasTheHead = mb.slot == 2;
     }
     // THE CHANNELS CONTROL (lane CH1, app_window_channels.cpp): at the head of the MASTER compartment; while the mute warning has that brass, in a narrow form
@@ -6518,7 +6530,10 @@ void AppWindow::firstSoundTick() {
         io.readList = [this](std::uint32_t list, std::uint32_t index, FoxListItem* out) { return engineApi_->read_list(uiSession_, list, index, out); };
         io.fact = [this](const std::string& key, std::string& out) { return readFactText(key.c_str(), out); };
         io.submit = [this](const FoxCommand& c) { uiSubmit(c); };
-        io.spectrum = [this](std::uint64_t since, FoxSpectrumInfo& info, float* bins, std::uint32_t cap) { return engineApi_->read_spectrum(uiSession_, since, &info, bins, cap); };
+        // THE FRAME THIS WINDOW ALREADY TOOK (readSpectrum, the one reader of the spectrum), which this look has just refreshed: not a second read of the table.
+        io.spectrum = [this](std::uint64_t since, FoxSpectrumInfo& info, float* bins, std::uint32_t cap) {
+            return cascade::core::firstsound::keptFrameSpectrum(lastFrame_.dbBins, lastFrame_.seq, lastFrameCentreHz_, lastFrameSpanHz_, since, info, bins, cap);
+        };
         firstSound_ = cascade::core::firstsound::startFirstSound(firstSoundStart_, configPath_, std::move(io));
     }
     if (firstSound_) {
@@ -6914,7 +6929,7 @@ void AppWindow::drawSinksSection() {
     // are AUDIO_DEVICES and the watchdog's note is a status line.
     const FoxReceiverState& st = uiState_;
     const RailListCache& rail = railLists();
-    const bool sinkMuted = st.audioMutedBy[0] != '\0';
+    const bool sinkMuted = cascade::gui::pluginMuteDown(st);
     // AN OPEN IN FLIGHT IS NOT A STATE OF THE SINK, it is a state of the
     // driver, and asking the sink anything while a worker is inside its open()
     // is the race core/audio_open.hpp forbids. So it is reported on its own
@@ -7040,6 +7055,8 @@ void AppWindow::drawSinksSection() {
             // what makes it stop. The volume is untouched throughout, which is
             // the one thing a user staring at this panel will assume first.
             ImGui::TextDisabled(tr("sound returns when the plugin stops"));
+        } else if (const std::string playing = cascade::gui::programmeNote(st); !playing.empty()) {
+            ImGui::TextWrapped("%s", playing.c_str());
         }
     }
 }
@@ -8220,9 +8237,15 @@ void AppWindow::drawSourceSection() {
     if (noRadioHardwareShown()) {
         ImGui::Separator();
         ImGui::TextColored(cascade::gui::theme::warning(), tr("No radio hardware found"));
+        // THE RADIOS FOXSDR DRIVES ITSELF COME FIRST (report 48, part C): most people who see this block have such a radio, or none.
+        // A SoapySDR module is the answer for some other makes only, and the block used to hand that install to everybody.
         ImGui::TextWrapped(
-            tr("FoxSDR reaches radios through SoapySDR vendor modules, which are a separate "
-            "install. The signal generator and IQ file playback need no hardware."));
+            tr("FoxSDR drives RTL-SDR, Airspy, Airspy HF+ and HackRF radios itself. Plug one in directly, "
+            "not through a hub, then press Refresh. The signal generator and IQ file playback need no "
+            "hardware."));
+        ImGui::TextWrapped(
+            tr("If your radio is plugged in and still not listed, press RADIO SETUP: it shows what this "
+            "computer sees and what the radio needs."));
 
         // WHAT THE RUNTIME REPORTED is the engine's evidence (SCAN_EVIDENCE), taken once when the scan landed
         // having found nothing - never asked of the SoapySDR library from here, once a frame.
@@ -8231,9 +8254,8 @@ void AppWindow::drawSourceSection() {
         for (const SourceListCache::Evidence& e : c.evidence) { vendors += e.kind == 1 ? 1 : 0; }
 
         if (modules == 0) {
-            // The common case, and the one worth being loudest about.
             ImGui::TextWrapped(
-                tr("No vendor modules are loaded. Install PothosSDR "
+                tr("Some other radios, such as USRP and LimeSDR, need a SoapySDR module. Install PothosSDR "
                 "(downloads.myriadrf.org/builds/PothosSDR) or radioconda "
                 "(github.com/ryanvolz/radioconda), then press Refresh. Neither needs FoxSDR "
                 "to be reinstalled."));
@@ -8540,8 +8562,9 @@ void AppWindow::drawSourceSection() {
             float gainDb = g.db;
             if (ImGui::SliderFloat(cascade::gui::labelAboveIfNeeded(g.name.c_str()), &gainDb, loDb, hiDb,
                                    cascade::gui::gainSliderFormat(g.unit))) {
+                // PUT ON THE STEP THE RADIO DECLARES before it is asked (lane HF1): a slider is continuous, a Hermes-Lite 2 takes whole decibels.
                 uiSubmit(cascade::core::cmd::makeText(FOXAPI_OP_SET_GAIN, g.name, 0, 0,
-                                                      static_cast<double>(gainDb)));
+                                                      cascade::core::snapGainDb(gainDb, loDb, hiDb, g.step)));
             }
             ImGui::PopID();
         }
@@ -8848,6 +8871,7 @@ const AppWindow::SourceListCache& AppWindow::sourceLists() {
         g.lo = static_cast<float>(it.value[0]);
         g.hi = static_cast<float>(it.value[1]);
         g.db = static_cast<float>(it.value[3]);
+        g.step = it.value[2];
         g.unit = cascade::gui::gainUnitFromWire(it.detail);
     }
     c.rfNotchPresent = c.rfNotch = c.dabNotchPresent = c.dabNotch = c.hdrPresent = c.hdr = false;
@@ -12645,7 +12669,7 @@ const AppWindow::PatchListCache& AppWindow::patchLists() {
         if (!read(FOXAPI_LIST_PATCH_RADIOS, i, it)) { break; }
         PatchListCache::Radio r;
         r.device = it.name;
-        r.note = it.detail;
+        r.note = cascade::core::plainerr::plainPatchNote(it.detail);
         r.rateHz = it.value[0];
         r.centreHz = it.value[1];
         r.pending = it.value[2] != 0.0;
@@ -12686,7 +12710,7 @@ const AppWindow::PatchListCache& AppWindow::patchLists() {
         d.label = it.name;
         d.key = it.detail;
         // A key the item cut (159 bytes) is read whole.
-        if (std::strlen(it.detail) >= sizeof(it.detail) - 1u) {
+        if (cascade::core::listTextMayBeCut(it.detail)) {
             readFactText(("fact.patch.device." + std::to_string(it.id)).c_str(), d.key);
         }
         d.rateHz = it.value[0];
@@ -16745,6 +16769,8 @@ void AppWindow::drawMutePopup() {
         mutePopupOpen_ = false;
         ImGui::CloseCurrentPopup();
     }
+    // (the census: where "Keep it running" is, so a run can answer the question and then press what is behind it)
+    cascade::gui::census::rect("mute.popup.keep", ImGui::GetItemRectMin().x, ImGui::GetItemRectMin().y, ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y);
     ImGui::EndPopup();
 }
 
@@ -16767,8 +16793,21 @@ std::string AppWindow::muteBannerSubject() {
     return c.muteSubject;
 }
 
+std::string AppWindow::muteBannerWords(bool& playing) {
+    // The latch holds and a plugin's (or the patch's) own sound is playing: the banner stays, with its key, and says
+    // what is true. (fact.mute.subject is empty then, so muteBannerSubject names nobody.)
+    const std::string sounding = pluginLists().muteKeptRunning ? cascade::gui::programmeNote(uiState_) : std::string();
+    playing = !sounding.empty();
+    if (playing) { return sounding; }
+    const std::string who = muteBannerSubject();
+    if (who.empty()) { return {}; }
+    std::string words;
+    cascade::core::formatUtf8(words, tr("Sound muted by %s"), who.c_str());
+    return words;
+}
+
 void AppWindow::drawMuteBanner(const cascade::gui::MuteBannerLayout& mb, const ImVec2& barTL,
-                               const std::string& words) {
+                               const std::string& words, bool playing) {
     const float barPx = ImGui::GetFontSize();
     // Everything is drawn inside the place it was given, so nothing can spill
     // onto a part of the deck - and the layout puts the key wholly inside it,
@@ -16790,7 +16829,8 @@ void AppWindow::drawMuteBanner(const cascade::gui::MuteBannerLayout& mb, const I
         const float lineH = ImGui::GetFontSize();
         const ImVec2 wp(barTL.x + mb.wordsX, barTL.y + mb.wordsY);
         ImGui::SetCursorScreenPos(wp);
-        ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::warning());
+        // Amber for a mute; the ordinary ink while sound is playing, which is no warning.
+        ImGui::PushStyleColor(ImGuiCol_Text, playing ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : cascade::gui::theme::warning());
         if (mb.wordsWhole) {
             ImGui::TextUnformatted(words.c_str());
         } else {
@@ -16827,6 +16867,7 @@ void AppWindow::drawMuteBanner(const cascade::gui::MuteBannerLayout& mb, const I
     // and the clip it is drawn under - test_theme_census requires the key
     // whole inside that clip, at least 13 px, and on no part of the deck.
     cascade::gui::census::note("deck:mute");
+    if (playing) { cascade::gui::census::note("deck:mute.playing"); }   // the banner is saying that a plugin's sound is playing
     cascade::gui::census::rect("deck:mute", std::min(barTL.x + mb.wordsX, k0.x),
                                std::min(barTL.y + mb.wordsY, k0.y), std::max(wx1, k1.x),
                                std::max(wy1, k1.y));
@@ -17527,6 +17568,8 @@ void AppWindow::readSpectrum() {
     if (r != FOXAPI_OK) { return; }
     if (bins.size() != info.copied) { bins.resize(info.copied); }
     lastFrame_.seq = info.seq;
+    lastFrameCentreHz_ = info.centreHz;
+    lastFrameSpanHz_ = info.spanHz;
     if (waterfall_ != nullptr) {
         waterfall_->addLine(bins.data(), static_cast<int>(bins.size()), static_cast<float>(uiState_.dbMin),
                             static_cast<float>(uiState_.dbMax));
@@ -18111,6 +18154,7 @@ void AppWindow::actOnUiAnswers(bool stateRead) {
         if (uiAnswerTap_ != nullptr) { (*uiAnswerTap_)(r); }
         // THE ANSWER TO A RADIO CHOICE THIS WINDOW SENT (0.99.113): refused because a patch part names the radio -> the popup. Only a ticket submitSourceChoice noted can open it.
         if (r.op == FOXAPI_OP_SELECT_SOURCE) { refusalPopup().onAnswer(r); }
+        if (r.op == FOXAPP_OP_PLUGIN_OPEN_CONFIRM) { onOpenAskAnswer(r); }
         const bool keyOp = r.op == FOXAPI_OP_TX_LATCH || r.op == FOXAPI_OP_TX_REMOTE_ARM;
         if (keyOp && r.status != FOXAPI_OK && r.status != FOXAPI_NO_CHANGE) {
             transmitKeyNote_ = r.message;
@@ -19344,8 +19388,9 @@ void AppWindow::drawRecorderSection() {
         // file that is fine.
         //
         // The pipeline's hard mute (the lamp's two causes and a keyed transmitter that is not
-        // monitored, held equal to Pipeline::audioMuted by test_tuning_surface) AND a plugin's
-        // names to say: audioMutedBy is Engine::muteSubjectText, joined.
+        // monitored: gui/tuning_reads.hpp, held equal to Pipeline::audioMuted by
+        // test_programme_audio_app) AND a plugin's names to say. A plugin whose own sound is
+        // playing is not muting, so its take gets no warning.
         if (cascade::gui::audioHardMuted(uiState_) && uiState_.audioMutedBy[0] != '\0') {
             ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::warning());
             ImGui::TextWrapped(tr("Muted by %s - this take is silent"),

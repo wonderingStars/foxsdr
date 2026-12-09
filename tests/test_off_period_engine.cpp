@@ -572,6 +572,7 @@ int main() {
         Access::consent(app, 1);
         cascade::core::diagLogf("rtlsdr: line from the last ON period ONPERIODMARK");
         Access::failOpen(app);
+        CHECK(cascade::core::radioreport::global().waitDiskIdleForTest(5000));   // the report is written by the reporter's own thread: read the folder when it has
         const std::vector<json> fails = ofKind(queued(d.queue()), "radio_fail");
         CHECK(fails.size() == 1);
         if (!fails.empty()) {

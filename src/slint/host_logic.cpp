@@ -1,6 +1,7 @@
 // The Slint host's pure logic - see host_logic.hpp.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "host_logic.hpp"
+#include "gui/tuning_reads.hpp"
 
 #include "core/i18n.hpp"
 #include "core/display_number.hpp"
@@ -492,13 +493,15 @@ std::vector<StatusCardModel> statusCards(const FoxReceiverState& s, const HostEx
         const std::string ppm = x.havePpm ? "PPM " + locNum(x.ppm, 1, "%.1f") : std::string();
         c.detail = joinDot({s.deviceName, ant, gain, ppm, fmtRate(s.sampleRateHz)});
         if (!faulted && running && !x.standInSentence.empty()) { c.detail = x.standInSentence; }   // the one line beside the chip says why (which radio did not open, and that the generator runs)
+        if (faulted && !x.faultSentence.empty()) { c.detail = x.faultSentence; }
         c.lines = {s.deviceName};
         if (!x.antenna.empty()) { c.lines.push_back(cascade::core::formatText(cascade::i18n::tr("ANTENNA %s"), x.antenna.c_str())); }
         // x.gainText is compared with the English "AUTO" (and main.cpp compares gainText() with "N/A"): those two words stay English upstream
         if (!x.gainText.empty()) { c.lines.push_back(x.gainText == "AUTO" ? std::string(cascade::i18n::tr("GAIN AUTO")) : cascade::core::formatText(cascade::i18n::tr("GAIN %s"), x.gainText.c_str())); }
         if (x.havePpm) { c.lines.push_back(ppm); }
         c.lines.push_back(fmtRate(s.sampleRateHz));
-        if (faulted && s.faultMessage[0] != '\0') { c.lines.push_back(s.faultMessage); }
+        if (faulted && !x.faultSentence.empty()) { c.lines.push_back(x.faultSentence); }
+        else if (faulted && s.faultMessage[0] != '\0') { c.lines.push_back(s.faultMessage); }
         if (!faulted && !x.standInSentence.empty()) { c.lines.push_back(x.standInSentence); }   // the engine's own sentence: which radio, why, and that the generator is running
         cards.push_back(c);
     }
@@ -534,7 +537,7 @@ std::vector<StatusCardModel> statusCards(const FoxReceiverState& s, const HostEx
         StatusCardModel c;
         c.key = cascade::i18n::tr("SINK");
         const bool open = (s.flags & FOXAPI_RX_SINK_OPEN) != 0;
-        const bool muted = (s.flags & FOXAPI_RX_MUTED) != 0 || s.audioMutedBy[0] != '\0';
+        const bool muted = cascade::gui::masterMuteLamp(s);
         const bool opening = (s.audioFlags & FOXAPI_AUDIO_OPENING) != 0;
         const bool everOpened = (s.audioFlags & FOXAPI_AUDIO_EVER_OPENED) != 0;
         if (opening) { c.value = cascade::i18n::tr("OPENING"); c.detail = cascade::i18n::tr("waiting for the output device"); c.lines = {c.detail}; }
@@ -544,7 +547,7 @@ std::vector<StatusCardModel> statusCards(const FoxReceiverState& s, const HostEx
             const std::string playing = s.audioPlayingPlugin[0] != '\0' ? cascade::core::formatText(cascade::i18n::tr("playing: %s"), s.audioPlayingPlugin) : cascade::core::formatText(cascade::i18n::tr("playing %s"), modeName(s.demodMode));
             c.detail = joinDot({s.sinkName, playing});
             c.lines = {s.sinkName};
-            if (s.audioMutedBy[0] != '\0') { c.lines.push_back(cascade::core::formatText(cascade::i18n::tr("by %s"), s.audioMutedBy)); }
+            if (cascade::gui::pluginMuteDown(s)) { c.lines.push_back(cascade::core::formatText(cascade::i18n::tr("by %s"), s.audioMutedBy)); }
             if (s.audioPlayingPlugin[0] != '\0') { c.lines.push_back(cascade::core::formatText(cascade::i18n::tr("for %s"), s.audioPlayingPlugin)); }
             c.lines.push_back(playing);
         } else if (!running) { c.value = cascade::i18n::tr("STOPPED"); c.detail = s.sinkName; c.lines = {s.sinkName}; }

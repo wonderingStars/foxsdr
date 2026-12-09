@@ -102,6 +102,9 @@ bool Engine::radioCall(RadioCall c) {
             if (!ok && !answer->driverSaid && !answer->unanswered) { say(); }
         };
     }
+    if (c.remember) {
+        op.remember = [dev, remember = std::move(c.remember)]() { remember(*dev); };
+    }
     if (c.undo) {
         op.undo = [dev, undo = std::move(c.undo)]() { undo(*dev); };
     }

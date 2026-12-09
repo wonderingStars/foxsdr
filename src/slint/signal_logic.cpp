@@ -16,6 +16,7 @@
 #include "core/display_number.hpp"
 #include "core/engine_vocab.hpp"
 #include "core/freq_converter.hpp"
+#include "core/gain_step.hpp"
 #include "core/i18n.hpp"
 #include "core/iq_file_box.hpp"
 #include "core/ppm_correction.hpp"
@@ -466,7 +467,7 @@ std::string audioLeadNotice(const std::string& f) {
 
 // The Sinks row's chip (app_window.cpp drawSinksSection): an open in flight, no device ever opened, a stream that died, a plugin's mute, else on.
 SinkChip sinkChip(const FoxReceiverState& st) {
-    const bool muted = st.audioMutedBy[0] != '\0';
+    const bool muted = cascade::gui::pluginMuteDown(st);
     const bool opening = (st.audioFlags & FOXAPI_AUDIO_OPENING) != 0u;
     const bool opened = !opening && (st.audioFlags & FOXAPI_AUDIO_EVER_OPENED) != 0u;
     const bool alive = opened && (st.audioFlags & FOXAPI_AUDIO_STREAM_ALIVE) != 0u;
@@ -788,6 +789,8 @@ SourceModel readSource(TableReader& t, const FoxReceiverState& st, const ReadOpt
                 const bool steps = g.unit == "step";
                 g.lo = it.value[1] > it.value[0] ? it.value[0] : kSoapyGainMinDb;
                 g.hi = it.value[1] > it.value[0] ? it.value[1] : kSoapyGainMaxDb;
+                g.step = it.value[2];
+                g.wheel_step = cascade::core::gainWheelStep(g.lo, g.hi, g.step);
                 g.value = it.value[3];
                 g.norm = gainNorm(g.lo, g.hi, g.value);
                 g.text = gainText(g.value, steps);
@@ -1053,10 +1056,15 @@ SourceModel readSource(TableReader& t, const FoxReceiverState& st, const ReadOpt
             for (const Evidence& e : readEvidence(t)) { modules += e.kind == 3 ? 1 : 0; }
             std::vector<std::string> block;
             block.push_back(tr("No radio hardware found"));
-            block.push_back(tr("FoxSDR reaches radios through SoapySDR vendor modules, which are a separate "
-                               "install. The signal generator and IQ file playback need no hardware."));
+            // THE RADIOS FOXSDR DRIVES ITSELF COME FIRST (report 48, part C): most people who see this card have such a radio, or none.
+            // A SoapySDR module is the answer for some other makes only, and the card used to hand that install to everybody.
+            block.push_back(tr("FoxSDR drives RTL-SDR, Airspy, Airspy HF+ and HackRF radios itself. Plug one in directly, "
+                               "not through a hub, then press Refresh. The signal generator and IQ file playback need no "
+                               "hardware."));
+            block.push_back(tr("If your radio is plugged in and still not listed, press RADIO SETUP: it shows what this "
+                               "computer sees and what the radio needs."));
             if (modules == 0) {
-                block.push_back(tr("No vendor modules are loaded. Install PothosSDR "
+                block.push_back(tr("Some other radios, such as USRP and LimeSDR, need a SoapySDR module. Install PothosSDR "
                                    "(downloads.myriadrf.org/builds/PothosSDR) or radioconda "
                                    "(github.com/ryanvolz/radioconda), then press Refresh. Neither needs FoxSDR "
                                    "to be reinstalled."));
@@ -1320,10 +1328,11 @@ SinksModel readSinks(TableReader& t, const FoxReceiverState& st) {
         m.buffers.push_back(std::move(s));
     }
     m.lead_notice = audioLeadNotice(factOf(t, "fact.audio.leadNote"));
-    if (st.audioMutedBy[0] != '\0') {
+    if (cascade::gui::pluginMuteDown(st)) {
         m.muted_by = cc::formatText(tr("Muted by %s"), st.audioMutedBy);
         m.muted_note = tr("sound returns when the plugin stops");
     }
+    m.playing_note = cascade::gui::programmeNote(st);   // the plugin's own sound is playing over its mute
     const SinkChip chip = sinkChip(st);
     m.chip = chip.word;
     m.chip_tone = chip.tone;
@@ -1603,7 +1612,8 @@ Command opAutoGain(bool on) { return make(cmd::makeInt(FOXAPI_OP_SET_DEVICE_AGC,
 Command opGainChanged(const SourceModel& m, int stage, float norm) {
     if (!inRange(stage, m.stages.size())) { return {}; }
     const GainStage& g = m.stages[static_cast<std::size_t>(stage)];
-    return make(cmd::makeText(FOXAPI_OP_SET_GAIN, g.name, 0, 0, gainFromNorm(g.lo, g.hi, norm, g.unit == "step")));
+    const double db = cascade::core::snapGainDb(gainFromNorm(g.lo, g.hi, norm, g.unit == "step"), g.lo, g.hi, g.step);
+    return make(cmd::makeText(FOXAPI_OP_SET_GAIN, g.name, 0, 0, db));
 }
 Command opBiasTee(bool on, const std::string& radioKey) {
     // OFF is immediate and names nothing; an ON carries the radio the person was asked about (FOXAPI_NOT_FOUND if another is open now).

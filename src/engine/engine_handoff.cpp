@@ -189,6 +189,19 @@ bool Engine::handoffAnswer(bool move) {
     return true;
 }
 
+void Engine::handoffRadioRemoved(std::size_t slot) {
+    if (!handoff_) { return; }
+    HandoffImpl& H = *handoff_;
+    std::unique_lock<std::mutex> lk(H.mu);
+    if (H.state.empty() || H.slot != slot) { return; }
+    // NO RADIO ANY MORE (a later radio in the same slot is not the one asked about). A question or an answer on screen goes now; a search or a release
+    // still out keeps its state until its worker has answered, so no second question starts under it, and pumpHandoff then drops the answer.
+    H.slot = kMaxReceivers;
+    if (H.state != "searching" && H.state != "moving") { H.state.clear(); }
+    lk.unlock();
+    ++handoffVersion_;
+}
+
 void Engine::pumpHandoff() {
     if (!handoff_) { return; }
     HandoffImpl& H = *handoff_;
@@ -272,12 +285,18 @@ void Engine::pumpHandoff() {
 
     // THE ASKER: the search came back, or the release did.
     std::unique_lock<std::mutex> lk(H.mu);
-    if (H.state == "searching" && H.searchDone) {
+    if (H.slot >= kMaxReceivers && ((H.state == "searching" && H.searchDone) || (H.state == "moving" && H.moveDone))) {
+        H.state.clear();   // the radio the question was about has been removed (handoffRadioRemoved): the answer has nowhere to go
+        lk.unlock();
+        ++handoffVersion_;
+    } else if (H.state == "searching" && H.searchDone) {
         H.state = H.searchFound ? "ask" : "other";
         const bool found = H.searchFound;
+        const std::size_t slot = H.slot;
         lk.unlock();
         if (found) {
-            cancelSavedRadioRetry();   // no retry loop behind the question
+            SlotScope scope(this, slot);   // the radio the question is about, which need not be the first
+            cancelSavedRadioRetry();       // no retry loop behind the question
             cascade::core::diagLogf("handoff: the radio is held by another FoxSDR window on this PC - asking whether to move it here");
         }
         ++handoffVersion_;

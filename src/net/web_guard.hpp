@@ -28,12 +28,15 @@ struct HostOriginPolicy {
     std::vector<std::string> hostNames;      // lower-case DNS names, no port, from the owner's "Allowed web origins" list
     std::vector<std::string> origins;     // canonical origins (scheme://host[:port]) the owner listed
     bool anyOrigin = false;               // the owner listed "*"
+    bool openPage = false;                // the page has NO password (set by the server): "*" is then not honoured (R2-04)
 };
 
 struct GuardRequest {
     std::vector<std::string> hostValues;     // every Host header, in order
     std::vector<std::string> originValues;   // every Origin header, in order
     std::string method;                      // GET, POST ...
+    std::string fetchSite;                   // the browser's Sec-Fetch-Site header ("" when none)
+    bool apiRequest = false;                 // the path is one of /api/...: it reads or changes the receiver
 };
 
 enum class GuardVerdict { Allowed, ForeignHost, ForeignOrigin };

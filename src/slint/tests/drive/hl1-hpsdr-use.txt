@@ -1,0 +1,13 @@
+#! frames=900 size=1600x6000 bank=4 sections=4:19,20 FOXSDR_NET_RADIO_TARGET=127.0.0.1:9
+# hl1-hpsdr-use (lane HL1, 0.99.119): "Use for the selected radio" on HPSDR protocol 1 with the address left empty and no radio to answer. In 0.99.118 the key said "done" while the signal generator went on running. The line under the keys now carries the reason, and so does the program's own line. The search goes to a closed port on this computer (FOXSDR_NET_RADIO_TARGET), so nothing is sent to a network.
+10 state running == 1
++30 click "HPSDR protocol 1 (including Hermes-Lite 2)"
++8 state ll.draft.n.kind == 1
++1 click "Use for the selected radio"
++300 state ll.note.sources contains "Use for the selected radio: "
++1 state ll.note.sources contains "no HPSDR radio answered on this network"
++1 state ll.note.sources contains "does not answer: close that program"
++1 state fact.status.sourceError contains "The receiver is running on the signal generator."
++1 state fact.status.sourceError contains "The HPSDR radio did not open: no HPSDR radio answered"
++1 state fact.source.standin == 1
++1 shot "hl1-hpsdr-use.png"

@@ -137,6 +137,19 @@ add_custom_target(strip_plugins ALL
     DEPENDS stripfix_rate stripfix_quiet stripfix_talk stripfix_tune stripfix_panel
     COMMENT "strip_plugins: the status strip's fixture modules beside the module-page drive's")
 
+# A PLUGIN THAT ASKS TO OPEN A PAGE AND ITS FOLDER (0.99.119; fixtures/open_ask_plugin.cpp): a panel whose rows are keys. For test_open_ask_app (the legacy window) and, copied
+# into the module-page drive's folder under a catalogue-style name, for the open-ask drive scripts of the Slint window.
+add_library(open_ask_fixture MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/open_ask_plugin.cpp")
+target_include_directories(open_ask_fixture PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+set_target_properties(open_ask_fixture PROPERTIES
+    PREFIX ""
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_openask/$<CONFIG>"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_openask/$<CONFIG>")
+add_custom_command(TARGET wg3_plugins POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:open_ask_fixture>" "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins/openask-probe-1.0.0${_strip_suffix}"
+    COMMENT "wg3_plugins: the open-request fixture")
+add_dependencies(wg3_plugins open_ask_fixture)
+
 # LANE E35: FIVE SMALL PLUGINS, ONE OF EACH KIND, for the drive scripts that say pluginsdir=land (a preset or START lands the person on the plugin's own page with
 # its latest lines beside it): tests/fixtures/land_probe_plugin.cpp built five times, LAND_VARIANT 1..5 (text decoder, raw-signal decoder, text decoder with a map,
 # text decoder with no preset, panel with nothing to start). They sit in a folder of their own, named as catalogue modules are (<id>-<version>-abi3-<os>-<arch>).
@@ -815,6 +828,10 @@ foreach(src ${CASCADE_TESTS})
         # (the _stepped variant the pass seam adds - the test is the engine's since stub batch B9 - is handed the same fixture module)
         set(CASCADE_TEST_ARGS_${name} "$<TARGET_FILE:programme_audio_fixture>")
         add_test(NAME ${name} COMMAND ${name} ${CASCADE_TEST_ARGS_${name}})
+    elseif(name STREQUAL "test_channels_classic_run")
+        # Runs the real cascade.exe; the programme-audio fixture is fitted for the part that has the "Playing sound from" banner up.
+        add_dependencies(${name} programme_audio_fixture)
+        add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:programme_audio_fixture>")
     elseif(name STREQUAL "test_track_photo_app")
         # Runs the real cascade.exe (built first) with the track fixture (one aircraft with an ICAO
         # address) and the photo fixture fitted, opens the aircraft's details from its map page's
@@ -845,6 +862,11 @@ foreach(src ${CASCADE_TESTS})
         # sixteen keys on its page.
         add_dependencies(${name} row_keys_fixture cascade)
         add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:row_keys_fixture>")
+    elseif(name STREQUAL "test_open_ask_app")
+        # Runs the real cascade.exe with the open-request fixture fitted: a press on its panel's row brings up the confirmation, and nothing opens
+        # (a stand-in records what would have) before the Open key.
+        add_dependencies(${name} open_ask_fixture cascade)
+        add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:open_ask_fixture>")
     elseif(name STREQUAL "test_fax_picture_app")
         # Runs the real cascade.exe (built first) with the fax-picture fixture fitted and pinned to run,
         # opens its recorder (a fax instrument) from the DECODE bank's row, and reads from the UI census
@@ -910,6 +932,8 @@ foreach(src ${CASCADE_TESTS})
     elseif(name STREQUAL "test_engine_api_decode_radio")
         # Real decoder modules (the installed ones; the test skips without them) on radios 2 to 5, each on its own fixture file (stage 7).
         add_test(NAME ${name} COMMAND ${name} "${CMAKE_SOURCE_DIR}/src/slint/tests/drive/fixtures")
+        # Without the modules it exits 0 having run no decoder: ctest must say SKIPPED for that, not "Passed" in 0.03 s.
+        set_tests_properties(${name} PROPERTIES SKIP_REGULAR_EXPRESSION "SKIPPED: the installed decoder modules")
     elseif(name STREQUAL "test_engine_api_plugin_radio")
         # The radio probe, copied into scratch plugin folders by the test (plugins per radio, stage 6).
         add_dependencies(${name} radio_probe_fixture)
@@ -1043,6 +1067,11 @@ if(NOT CASCADE_SANITIZE_ENABLED OR CASCADE_SANITIZE_THREAD)
             endif()
         endif()
     endforeach()
+    # THE RADIO REPORT SCENARIOS, STEPPED, NEED THE LIMIT THEIR INLINE RUN HAS (lane RR1): the same forty-odd engines, 83 s a run with four at once and no load, so
+    # 120 s is one busy PC away; the inline program took up to 130 s under load.
+    if(TEST test_radio_reports_engine_stepped)
+        set_tests_properties(test_radio_reports_engine_stepped PROPERTIES TIMEOUT 300)
+    endif()
 endif()
 
 # THE REAL-BINARY TESTS ALSO RUN WITH THE ENGINE'S PASS FREE-RUNNING (the pump move's step P5, adopted decision 3). A bounded run (--frames N)
@@ -1176,6 +1205,11 @@ endif()
 # variants. Nothing about the product moved; same remedy as test_config above, the headroom is the test host's to give.
 if(MSVC AND TARGET test_audio_lead_app)
     target_link_options(test_audio_lead_app PRIVATE /STACK:8388608)
+endif()
+# THE STACK OF test_radio_reports_engine (lane RR1): its main() holds some twenty test windows in one frame. The optimiser overlapped their slots (0x5C990 = 379 KB, dumpbin /disasm: the __chkstk size) until
+# a few more statements went into main, and then did not (0x206E10 = 2.1 MB): 0xC00000FD before the first line. Same remedy as above; nothing about the product moved.
+if(MSVC AND TARGET test_radio_reports_engine)
+    target_link_options(test_radio_reports_engine PRIVATE /STACK:8388608)
 endif()
 # THE GROUP-8 FIXTURE (window port group 8, API 0.3 section 8.7): a second real module - an I/Q
 # decoder (mute-while-running defaults ON), a DEVICE-CENTRE preset, a preset the host drops, a
@@ -1411,6 +1445,25 @@ if(TARGET test_engine_api_03)
     add_dependencies(test_engine_api_03 fixture_group14_plugin_c)
     target_compile_definitions(test_engine_api_03 PRIVATE
         FIXTURE_GROUP14C_PLUGIN="$<TARGET_FILE:fixture_group14_plugin_c>")
+endif()
+# THE FREEZES WHILE PLUGINS START (0.99.119, tests/test_engine_api_wake_freeze.cpp): one module that is many plugins by the name of the file
+# it is loaded from (tests/fixture_fz1_plugin.cpp), copied into a plugin folder of the test's own. The test holds itself to two processors
+# and times what it does, so it runs alone.
+add_library(fixture_fz1_plugin SHARED fixture_fz1_plugin.cpp)
+target_include_directories(fixture_fz1_plugin PRIVATE "${CMAKE_SOURCE_DIR}/src")
+target_link_libraries(fixture_fz1_plugin PRIVATE ${CMAKE_DL_LIBS})
+if(TARGET test_engine_api_wake_freeze)
+    add_dependencies(test_engine_api_wake_freeze fixture_fz1_plugin)
+    target_compile_definitions(test_engine_api_wake_freeze PRIVATE
+        FIXTURE_FZ1_PLUGIN="$<TARGET_FILE:fixture_fz1_plugin>")
+    set_tests_properties(test_engine_api_wake_freeze PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
+endif()
+# ...and ADD ALL over modules that are slow to load (tests/test_engine_api_load_freeze.cpp): it times passes, so it runs alone too.
+if(TARGET test_engine_api_load_freeze)
+    add_dependencies(test_engine_api_load_freeze fixture_fz1_plugin)
+    target_compile_definitions(test_engine_api_load_freeze PRIVATE
+        FIXTURE_FZ1_PLUGIN="$<TARGET_FILE:fixture_fz1_plugin>")
+    set_tests_properties(test_engine_api_load_freeze PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
 endif()
 # THE PAGE PROBES (above) FOR THE ENGINE'S OWN TESTS of "Retuned for X, go back" and the passband per mode (lane E18); each copies them into a folder of its own.
 foreach(_t IN ITEMS test_engine_api_retune_undo test_engine_api_mode_passband)
@@ -1791,6 +1844,10 @@ endif()
 if(TEST test_software_gl_app)
     set_tests_properties(test_software_gl_app PROPERTIES TIMEOUT 600)
 endif()
+# The classic channels test starts the real application in 150-frame runs: 85 s uncapped, 184 s at the release gate's 60 frames a second (0.99.119).
+if(TEST test_channels_classic_run)
+    set_tests_properties(test_channels_classic_run PROPERTIES TIMEOUT 600)
+endif()
 # The passband-slide test starts the real application about twenty times, 40 to 90 frames each.
 if(TEST test_passband_slide_app)
     set_tests_properties(test_passband_slide_app PROPERTIES TIMEOUT 600)
@@ -1852,7 +1909,7 @@ if(CASCADE_NODE)
 else()
     set(_cascade_node_path "")
 endif()
-foreach(_t IN ITEMS test_radio_report test_radio_reporter test_radio_reports_never_sent test_radio_reports_engine test_radio_events test_mustfix_b test_radio_message)
+foreach(_t IN ITEMS test_radio_report test_radio_reporter test_radio_reports_never_sent test_radio_reports_engine test_radio_events test_mustfix_b test_radio_message test_native_drop_reopen)
     if(TARGET ${_t})
         target_compile_definitions(${_t} PRIVATE CASCADE_SOURCE_ROOT="${CMAKE_SOURCE_DIR}" CASCADE_NODE_PATH="${_cascade_node_path}")
     endif()

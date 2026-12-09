@@ -365,6 +365,15 @@ int main() {
             CHECK(card(cards, "RECEIVER").value == "RUNNING" && card(cards, "RECEIVER").tone == CardTone::Good && !card(cards, "RECEIVER").lampRed);   // no stand-in: unchanged
             FoxReceiverState stopped = s; stopped.flags = 0;
             CHECK(card(statusCards(stopped, st), "RECEIVER").value == "STOPPED");   // a stopped receiver is stopped, whatever stands in
+            // (lane HL1) a stopped HPSDR stream: the sentence is beside the FAULT chip, whole, and in place of the state's cut-off copy
+            FoxReceiverState bad = s; bad.flags |= FOXAPI_RX_FAULTED;
+            std::snprintf(bad.faultMessage, sizeof(bad.faultMessage), "%s", "source thread: Hermes Lite 2 at 127.0.0.1 stopped sen");
+            HostExtras fx = x;
+            fx.faultSentence = "Hermes Lite 2 at 127.0.0.1 stopped sending: no signal data for 2 seconds.";
+            const auto faultCards = statusCards(bad, fx);
+            const StatusCardModel& fc = card(faultCards, "RECEIVER");
+            CHECK(fc.value == "FAULT" && fc.detail == fx.faultSentence && fc.lines.back() == fx.faultSentence);
+            for (const std::string& l : fc.lines) { CHECK(l.find("source thread") == std::string::npos); }
         }
         // THE HARDWARE'S AUTOMATIC GAIN reads "GAIN AUTO" (it used to read "GAIN AUTO - AGC ON"): AGC now means the audio AGC alone on this screen
         {
@@ -408,6 +417,12 @@ int main() {
               card(cards, "UNDERRUNS").lines[1] == "ring 50 of 250 ms" && card(cards, "UNDERRUNS").lines[2] == "plugin gaps 2, 480 frames");
         CHECK(card(cards, "RECORDER").value == "IQ + AUDIO" && card(cards, "RECORDER").tone == CardTone::Err);
         CHECK(card(cards, "WEB").value == "REFUSED" && card(cards, "WEB").detail == "port 8080 is in use" && card(cards, "WEB").tone == CardTone::Err);
+        // the plugin's own sound is playing: the card says OPEN, not MUTED, and does not name a muter
+        s.flags = FOXAPI_RX_RUNNING | FOXAPI_RX_SINK_OPEN;
+        s.audioFlags = FOXAPI_AUDIO_PLUGIN_PLAYING | FOXAPI_AUDIO_PROGRAMME;
+        cards = statusCards(s, x);
+        CHECK(card(cards, "SINK").value == "OPEN" && card(cards, "SINK").tone == CardTone::Good);
+        for (const std::string& line : card(cards, "SINK").lines) { CHECK(line.rfind("by ", 0) != 0); }
         s.flags = FOXAPI_RX_RUNNING; s.audioFlags = FOXAPI_AUDIO_OPENING;
         cards = statusCards(s, x);
         CHECK(card(cards, "SINK").value == "OPENING" && card(cards, "SINK").detail == "waiting for the output device");

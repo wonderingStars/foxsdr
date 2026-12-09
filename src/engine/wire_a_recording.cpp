@@ -91,7 +91,9 @@ WireA::Result WireA::dailyOp(const FoxCommand& c, const std::string& text, Resul
     return res;
 }
 
-void WireA::applyDaily(cascade::core::Recorder::OpenRequest& req) {
+// THE DISK IS NOT TOUCHED HERE (this is the engine's pass, at every take's start and at every rollover): the request names the day's folder by its text alone, and the making of it
+// - with its containment proof - goes in front of `open`, on the worker that opens the file (engine/record_start.hpp). A disk that is slow to answer then holds that worker only.
+void WireA::applyDaily(cascade::core::Recorder::OpenRequest& req, cascade::core::Recorder::Opener& open) {
     dailyLoadOnce();
     if (daily_.style == rd::Style::None && daily_.customTemplate.empty()) { return; }
     const std::int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
@@ -103,16 +105,28 @@ void WireA::applyDaily(cascade::core::Recorder::OpenRequest& req) {
         return;
     }
     if (e.rel.empty()) { return; }
-    std::error_code ec;
     const std::filesystem::path root(req.directory.empty() ? std::string(".") : req.directory);
-    std::filesystem::create_directories(root, ec);   // (the recorder makes it anyway: it must exist for the containment proof)
-    const rd::Ensured made = rd::ensureFolder(root, e.rel);
-    if (!made.ok) {
-        cascade::core::diagWarnf("record: the day's folder could not be made (%s); the take keeps its default place", made.error.c_str());
-        return;
-    }
-    if (!req.path.empty()) { req.path = (made.dir / std::filesystem::path(req.path).filename()).string(); }
-    req.directory = made.dir.string();
+    const std::filesystem::path day = (root / std::filesystem::path(std::u8string(e.rel.begin(), e.rel.end()))).lexically_normal();
+    if (!req.path.empty()) { req.path = (day / std::filesystem::path(req.path).filename()).string(); }
+    req.directory = day.string();
+    // Nothing of the engine's is captured: a worker abandoned at quit reads only what it holds.
+    open = [inner = std::move(open), root, day, rel = e.rel, hook = e_.diskHook()](const cascade::core::Recorder::OpenRequest& asked, cascade::core::Recorder::OpenedFile& out, std::string& error) {
+        if (hook) { hook(); }   // the slow-disk seam (engine_disk_work.cpp)
+        std::error_code ec;
+        std::filesystem::create_directories(root, ec);   // (the recorder makes it anyway: it must exist for the containment proof)
+        const rd::Ensured made = rd::ensureFolder(root, rel);
+        if (!made.ok) { cascade::core::diagWarnf("record: the day's folder could not be made (%s); the take keeps its default place", made.error.c_str()); }
+        // What was named below the day's folder (the file, and a file-name template's own folders) moves to the folder that exists, or to the recordings folder.
+        const std::filesystem::path base = made.ok ? made.dir : root;
+        const auto place = [&day, &base](const std::string& named) {
+            const std::filesystem::path below = std::filesystem::path(named).lexically_relative(day);
+            return below.empty() || below == "." ? base.string() : (base / below).string();
+        };
+        cascade::core::Recorder::OpenRequest placed = asked;
+        if (!asked.path.empty()) { placed.path = place(asked.path); }
+        placed.directory = place(asked.directory);
+        return inner(placed, out, error);
+    };
 }
 
 void WireA::recordingFacts(const std::function<void(const std::string&, const std::string&)>& fact) const {

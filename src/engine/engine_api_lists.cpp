@@ -641,6 +641,8 @@ std::uint64_t Engine::apiListsFingerprint() {
         f.value(receivers_[n - 1u]->pipeline_.oirtActive());   // (fact.radio.<n>.stereo.decoder follows the pipeline's own state, which no command moves)
         f.text(receivers_[n - 1u]->claimedKey_);
         f.text(receivers_[n - 1u]->refusal_);
+        f.value(receivers_[n - 1u]->openSeq_);   // (lane HL1) how the last open ended, and whether its samples have begun
+        f.value(receivers_[n - 1u]->pipeline_.sourceSamplesRead() > receivers_[n - 1u]->openedSamples_);
         // (a KiwiSDR radio's own facts: its state and mode words, and its level in 3 dB steps so a moving signal does not rebuild the block every pass)
         if (const auto* kiwi = dynamic_cast<const cascade::source::KiwiSdrSource*>(receivers_[n - 1u]->device_)) {
             f.text(kiwi->stateWord());
@@ -1345,6 +1347,8 @@ void Engine::buildApiLists03(ApiListBlock& b) {
     {
         const std::string now = converterRadioKeyNow();
         for (const auto& c : converters_) {
+            // The list item's detail holds 159 bytes and a radio key can be longer: the whole key of item <n>, for a reader that finds it cut.
+            fact("converter.key." + std::to_string(b.converters.size() + 1), c.first, true);
             const bool active = c.first == now;
             b.converters.push_back({c.first, static_cast<int>(c.second.mode), c.second.loHz, c.second.inverted,
                                     active, active ? &converterRadioCentre_ : nullptr});
@@ -1606,6 +1610,12 @@ void Engine::buildApiLists03(ApiListBlock& b) {
             // ONLY WHEN THE RADIO IS ON THE GENERATOR BECAUSE ITS SOURCE DID NOT OPEN: a radio that opened carries source errors that are notices ("Sample rate coerced",
             // a Pluto's rate refusal), which are not a refusal of the radio (test_engine_api_source_kinds; stage 7's noteAsyncOpenEnded writes the same fact for the same case).
             else if (n != 1u && rx().device_ == nullptr && rx().sourceKind_ == "siggen" && !rx().sourceError_.empty()) { fact(pre + "refusal", rx().sourceError_); }
+            // HOW THE LAST OPEN ENDED (lane HL1): the count of ended opens, the reason of a failed one, whether samples have arrived since a good one, and the whole
+            // sentence of a stream that stopped. Reasons can name a radio's address: this computer's screens only.
+            fact(pre + "openSeq", std::to_string(rx().openSeq_));
+            fact(pre + "openError", rx().openError_, true);
+            fact(pre + "data", rx().pipeline_.sourceSamplesRead() > rx().openedSamples_ ? "1" : "");
+            fact(pre + "fault", rx().faultSentence(), true);
         }
         // (The first radio's route is read from its own slot like any other's.)
         std::string running;
@@ -1852,7 +1862,7 @@ void Engine::buildApiListsSource(ApiListBlock& b) {
         std::string gate;
         std::string skip;
         if (gated) {
-            gate = soapyScanGateDevice();
+            gate = cascade::gui::shownRadioName(soapyScanGateDevice(), rx().pipeline_.activeSource().name());
             const cascade::gui::SoapyScanPlan plan = soapyScanPlan();
             if (plan.mode == cascade::gui::SoapyScanMode::SkipSome) { skip = joined(plan.skipDrivers); }
         }
@@ -2034,8 +2044,8 @@ void Engine::refreshPatchLive() {
         if (!r->second->runner().squelchState(chan, level, open)) { continue; }
         raw.push_back({n.id, 1, static_cast<double>(level), 0.0, open, nullptr});
     }
-    // A speaker's output: its newest peak and how much it has written. The destination is immutable once made (its
-    // describe() is the same for its life), so only its error is hashed with the figures.
+    // A speaker's output: its newest peak and how much it has written. Only its error is hashed with the figures: describe() changes once at most (a
+    // sound device's gains "Playing on" when its stream starts) and is read again with the next figure that moves.
     for (const auto& d : patchDests_) {
         if (!d.second) { continue; }
         raw.push_back({d.first, 2, static_cast<double>(d.second->peak()), static_cast<double>(d.second->samples()), false,

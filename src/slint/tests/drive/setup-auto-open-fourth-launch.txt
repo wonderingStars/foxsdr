@@ -1,0 +1,5 @@
+#! frames=500 FOXSDR_SETUP_AUTO=1 FOXSDR_FAKE_RADIO_SETUP=none FOXSDR_SLINT_SETUP_LAUNCH=4
+# setup-auto-open-fourth-launch: from the fourth launch on the page stays closed until the person opens it, no radio or not.
+10 state running == 1
++200 state setup.autoChecked == 1
++1 state setup.sheet == 0

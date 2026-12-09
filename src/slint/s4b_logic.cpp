@@ -144,6 +144,18 @@ std::string rotatorTurnJson(double az, double el) {
 
 std::string rotatorActionJson(const char* action) { return std::string("{\"action\":\"") + action + "\"}"; }
 
+std::string tokenText(const std::uint8_t* bytes, std::size_t n) {
+    static const char kHex[] = "0123456789abcdef";
+    std::string out;
+    if (bytes == nullptr) { return out; }
+    out.reserve(n * 2);
+    for (std::size_t i = 0; i < n; ++i) {
+        out.push_back(kHex[bytes[i] >> 4]);
+        out.push_back(kHex[bytes[i] & 0x0F]);
+    }
+    return out;
+}
+
 std::string recordableName(std::uint32_t op) {
     switch (op) {
         case FOXAPI_OP_SET_FREQUENCY: return "SET_FREQUENCY";

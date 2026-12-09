@@ -41,6 +41,17 @@ std::string plainSourceLine(const std::string& line);
 // The reason on the "Device stopped" card (fact.status.deviceFault), the same rule: "<what to do> (Details: <reason>)", or the reason unchanged.
 std::string plainStoppedText(const std::string& reason);
 
+// A Patch page radio's error line (the list entry's detail) as the window shows it: one of the radio problems this file knows (plain_error.cpp, knownRadioProblem)
+// gets its sentence and the line in "(Details: ...)"; every other note is unchanged.
+std::string plainPatchNote(const std::string& note);
+
+// True when `text` is one of the HPSDR sentences (core/hpsdr_words.hpp), which are written for the person and shown whole (lane HL1).
+bool isHpsdrSentence(const std::string& text);
+// True when `line` is the "<radio> did not open: ..." sentence of an HPSDR radio, the generator running in its place.
+bool isHpsdrStandIn(const std::string& line);
+// (lane HF1) True when `english` is the "no HPSDR radio answered at <address>" sentence (core/hpsdr_words.hpp, kNoAnswerAt); `host` is then that address.
+bool hpsdrNoAnswerAtHost(const std::string& english, std::string& host);
+
 }  // namespace cascade::core::plainerr
 
 #endif  // CASCADE_CORE_PLAIN_ERROR_HPP

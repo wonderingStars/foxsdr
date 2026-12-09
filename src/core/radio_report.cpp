@@ -308,8 +308,9 @@ RadioIdentity identify(const std::string& driverKind, const std::string& args, c
         for (const char c : drv) { if (!(isWordChar(c) && c != '_') && c != '.' && c != '+' && c != '-') { shaped = false; } }
         if (shaped) { id.library = "SoapySDR " + drv; }
     } else if (!nativeLabel.empty()) {
-        // the bus-reported label is "<model> (serial <serial>)": the model is what comes before the serial
-        const std::size_t at = nativeLabel.find(" (serial ");
+        // the bus-reported label is "<model> (serial <serial>)": the model is what comes before the serial. A radio found on the network is "<model> (at <address>)"
+        // (lane HL1): the address is the person's own network's and is never a report's business. 0.99.118 kept it in the model and in the radio's key.
+        const std::size_t at = std::min(nativeLabel.find(" (serial "), nativeLabel.find(" (at "));
         model = at == std::string::npos ? nativeLabel : nativeLabel.substr(0, at);
     } else {
         model = nativeFamilyModel(driverKind);

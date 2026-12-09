@@ -285,6 +285,50 @@ void releaseModule(fault::Slot* slot, NativeModule m) {
     }
 }
 
+// The two facts, with its name, that say a file is still the one that was loaded: its size and its write time (0 where they cannot be read).
+std::uint64_t fileSizeOf(const fs::path& p) {
+    std::error_code ec;
+    const std::uintmax_t n = fs::file_size(p, ec);
+    return ec ? std::uint64_t{0} : static_cast<std::uint64_t>(n);
+}
+
+std::int64_t writeTimeOf(const fs::path& p) {
+    std::error_code ec;
+    const fs::file_time_type t = fs::last_write_time(p, ec);
+    return ec ? std::int64_t{0} : static_cast<std::int64_t>(t.time_since_epoch().count());
+}
+
+std::string lowerAscii(std::string s) {
+    for (char& c : s) {
+        if (c >= 'A' && c <= 'Z') { c = static_cast<char>(c - 'A' + 'a'); }
+    }
+    return s;
+}
+
+// One record's module leaves the process: what unloadAll() does for each listed plugin and releaseStaged() for each staged one.
+void unmapRecord(LoadedPlugin& p) {
+    if (p.loaded && p.nativeHandle != nullptr) {
+        const std::string key = pluginKey(p);
+        fault::Slot* slot = fault::slotFor(key);
+        if (fault::isPinned(slot)) {
+            // A PLUGIN THAT FAULTED, THREW OR WEDGED IS NEVER UNMAPPED: its instances were leaked (nothing calls into it again) and a
+            // thread it started may still be running inside the image. One leaked module is the lesser harm; the next scan refuses to
+            // map the file again while the quarantine stands.
+            diagWarnf("plugin: %s is switched off, so its module is left mapped", fault::publicIdOf(slot));   // (the public id: see releaseModule)
+            fault::clearModule(key);
+        } else {
+            marker::set(key, marker::Phase::Unload);
+            releaseModule(slot, static_cast<NativeModule>(p.nativeHandle));
+            fault::clearModule(key);
+            marker::clear(key);
+        }
+    }
+    p.nativeHandle = nullptr;
+    p.decoder = nullptr;
+    p.iqDecoder = nullptr;
+    p.loaded = false;
+}
+
 // Loads and validates one candidate file. Never throws; every failure path
 // produces a record with `loaded == false` and a populated `error`.
 //
@@ -1613,7 +1657,10 @@ bool PluginStopSet::contains(const std::string& key) const {
 // PluginHost
 // ---------------------------------------------------------------------------
 
-PluginHost::~PluginHost() { unloadAll(); }
+PluginHost::~PluginHost() {
+    releaseStaged();
+    unloadAll();
+}
 
 std::string PluginHost::exePluginDir() {
 #if defined(_WIN32)
@@ -1859,18 +1906,18 @@ void PluginHost::scan(const std::string& dir, const PluginFileOrigins& origins) 
 
     plugins_.reserve(candidates.size());
     for (const auto& [path, bytes] : candidates) {
-        LoadedPlugin rec = loadOne(path, loadGate_);
+        LoadedPlugin rec;
+        if (!takeStaged(path.string(), bytes, rec)) { rec = loadOne(path, loadGate_); }
         rec.fileBytes = bytes;
-        std::string leaf = path.filename().string();
-        for (char& c : leaf) {
-            if (c >= 'A' && c <= 'Z') { c = static_cast<char>(c - 'A' + 'a'); }
-        }
+        const std::string leaf = lowerAscii(path.filename().string());
         const auto known = originOf.find(leaf);
         if (known != originOf.end()) {
             rec.origin = known->second ? PluginOrigin::Site : PluginOrigin::Official;
         }
         plugins_.push_back(std::move(rec));
     }
+    // Whatever was staged and is not in this folder's listing (removed, replaced, another folder) is not kept.
+    releaseStaged();
 
     // ONE VERSION OF A PLUGIN RUNS, NEVER TWO. See resolveDuplicatePlugins in
     // the header for the whole policy and for why this deletes nothing.
@@ -1881,6 +1928,7 @@ void PluginHost::scan(const std::string& dir, const PluginFileOrigins& origins) 
         // and hooks alive for no benefit - and it is the older code.
         for (LoadedPlugin& p : plugins_) {
             if (!p.loaded && p.nativeHandle != nullptr) {
+                fault::clearModule(pluginKey(p));   // (a staged module was registered when it arrived; the ones staying are registered below)
                 releaseModule(fault::slotFor(pluginKey(p)), static_cast<NativeModule>(p.nativeHandle));
                 p.nativeHandle = nullptr;
             }
@@ -1912,29 +1960,67 @@ std::size_t PluginHost::loadedCount() const {
 }
 
 void PluginHost::unloadAll() {
-    for (LoadedPlugin& p : plugins_) {
-        if (p.loaded && p.nativeHandle != nullptr) {
-            const std::string key = pluginKey(p);
-            fault::Slot* slot = fault::slotFor(key);
-            if (fault::isPinned(slot)) {
-                // A PLUGIN THAT FAULTED, THREW OR WEDGED IS NEVER UNMAPPED: its instances were leaked (nothing calls into it again) and a
-                // thread it started may still be running inside the image. One leaked module is the lesser harm; the next scan refuses to
-                // map the file again while the quarantine stands.
-                diagWarnf("plugin: %s is switched off, so its module is left mapped", fault::publicIdOf(slot));   // (the public id: see releaseModule)
-                fault::clearModule(key);
-            } else {
-                marker::set(key, marker::Phase::Unload);
-                releaseModule(slot, static_cast<NativeModule>(p.nativeHandle));
-                fault::clearModule(key);
-                marker::clear(key);
-            }
-        }
-        p.nativeHandle = nullptr;
-        p.decoder = nullptr;
-        p.iqDecoder = nullptr;
-        p.loaded = false;
-    }
+    for (LoadedPlugin& p : plugins_) { unmapRecord(p); }
     plugins_.clear();
+}
+
+void PluginHost::stage(const std::string& path, PluginOrigin origin) {
+    const fs::path p(path);
+    releaseStaged(p.filename().string());
+    std::error_code ec;
+    if (!fs::is_regular_file(p, ec) || ec || !hasPluginExtension(p.filename().string())) { return; }
+    registerOwnModuleFolder(p.parent_path().string());   // before it is mapped, as scan() does
+    Staged s;
+    s.folder = p.parent_path().string();
+    s.leaf = lowerAscii(p.filename().string());
+    s.bytes = fileSizeOf(p);
+    s.written = writeTimeOf(p);
+    s.rec = loadOne(p, loadGate_);
+    s.rec.origin = origin;
+    if (s.rec.loaded && s.rec.nativeHandle != nullptr) {
+        fault::setIdentity(pluginKey(s.rec), s.rec.version, faultOriginOf(origin), s.rec.nativeHandle,
+                           moduleImageSize(static_cast<NativeModule>(s.rec.nativeHandle)));
+        marker::set(pluginKey(s.rec), marker::Phase::Idle, s.rec.version, faultOriginOf(origin));
+    }
+    staged_.push_back(std::move(s));
+}
+
+bool PluginHost::takeStaged(const std::string& path, std::uint64_t bytes, LoadedPlugin& out) {
+    const fs::path p(path);
+    const std::string leaf = lowerAscii(p.filename().string());
+    const auto at = std::find_if(staged_.begin(), staged_.end(), [&](const Staged& s) { return s.leaf == leaf; });
+    if (at == staged_.end()) { return false; }
+    std::error_code ec;
+    bool fits = fs::equivalent(fs::path(at->folder), p.parent_path(), ec) && !ec && at->bytes == bytes && at->written == writeTimeOf(p);
+    // A decision made about the plugin since it arrived stands (the gate, the quarantine). A record that was REFUSED on arrival is kept as it
+    // is: the file is not tried twice, and it says what went wrong rather than that it was switched off.
+    if (fits && at->rec.loaded) {
+        ModuleVerdict verdict = ModuleVerdict::Ok;
+        std::string sentence;
+        const std::string name = p.filename().string();
+        if ((loadGate_ && loadGate_(name, verdict, sentence)) || fault::isQuarantined(fault::slotFor(name))) { fits = false; }
+    }
+    if (!fits) {
+        unmapRecord(at->rec);
+        staged_.erase(at);
+        return false;
+    }
+    out = std::move(at->rec);
+    out.path = path;
+    staged_.erase(at);
+    return true;
+}
+
+void PluginHost::releaseStaged(const std::string& fileName) {
+    const std::string leaf = lowerAscii(fileName);
+    for (auto it = staged_.begin(); it != staged_.end();) {
+        if (leaf.empty() || it->leaf == leaf) {
+            unmapRecord(it->rec);
+            it = staged_.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 }  // namespace cascade::core

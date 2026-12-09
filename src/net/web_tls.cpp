@@ -720,11 +720,14 @@ public:
     TlsTimeouts timeouts_;
     std::size_t maxTotal_ = 64;
     std::size_t maxPerAddress_ = 16;
+    std::atomic<bool> failStreamSizes_{false};
 
     std::string peerOf(int port) const {
         std::lock_guard<std::mutex> lk(peerMutex_);
         const auto it = peers_.find(port);
-        return it == peers_.end() ? std::string() : it->second;
+        if (it == peers_.end()) { return std::string(); }
+        if (it->second.ended != SteadyClock::time_point{} && SteadyClock::now() - it->second.ended > kPeerKept) { return std::string(); }
+        return it->second.address;
     }
 
     std::size_t connections() const { return static_cast<std::size_t>(active_.load()); }
@@ -1038,7 +1041,11 @@ private:
             return;
         }
         ++hsOk_;
-        QueryContextAttributes(&tls.ctx, SECPKG_ATTR_STREAM_SIZES, &tls.sizes);
+        // R2-09: without the record sizes nothing can be sent (a size of nothing gave pieces of nothing, for ever, or a crash): the connection is closed.
+        if (failStreamSizes_.load() || QueryContextAttributes(&tls.ctx, SECPKG_ATTR_STREAM_SIZES, &tls.sizes) != SEC_E_OK || tls.sizes.cbMaximumMessage == 0) {
+            closesocket(client);
+            return;
+        }
         SecPkgContext_ConnectionInfo info{};
         if (QueryContextAttributes(&tls.ctx, SECPKG_ATTR_CONNECTION_INFO, &info) == SEC_E_OK) {
             if (info.dwProtocol & SP_PROT_TLS1_3) { ++tls13_; } else if (info.dwProtocol & SP_PROT_TLS1_2) { ++tls12_; }
@@ -1051,12 +1058,19 @@ private:
         }
         {
             std::lock_guard<std::mutex> lk(peerMutex_);
-            peers_[localPort] = peer;
+            for (auto it = peers_.begin(); it != peers_.end();) {
+                const bool stale = it->second.ended != SteadyClock::time_point{} && SteadyClock::now() - it->second.ended > kPeerKept;
+                it = stale ? peers_.erase(it) : std::next(it);
+            }
+            peers_[localPort] = Peer{peer, {}};   // (a reused port is the new connection's from here on)
         }
         relay(client, be, tls, cipher, beat);
         {
+            // R2-06: KEPT FOR A WHILE, not erased. The plain server may only now be reading this connection's last request (a client that sends and leaves at
+            // once), and with no answer here it took the request for one from 127.0.0.1: its failures then counted against this computer's own sign-in.
+            // Marked while `be` is still open, so the port cannot yet be anyone else's.
             std::lock_guard<std::mutex> lk(peerMutex_);
-            peers_.erase(localPort);
+            peers_[localPort].ended = SteadyClock::now();
         }
         closesocket(be);
         closesocket(client);
@@ -1148,7 +1162,12 @@ private:
     std::thread acceptThread_;
 
     mutable std::mutex peerMutex_;
-    std::map<int, std::string> peers_;
+    static constexpr std::chrono::seconds kPeerKept{60};
+    struct Peer {
+        std::string address;
+        SteadyClock::time_point ended{};   // zero while the connection is open
+    };
+    std::map<int, Peer> peers_;   // by loopback source port, so never more than 65535 entries
     std::map<std::string, std::size_t> perAddress_;
     std::atomic<int> active_{0};
 
@@ -1176,6 +1195,7 @@ bool TlsTerminator::selfSigned() const { return impl_->cred_ && impl_->cred_->se
 bool TlsTerminator::keyExportable() const { return !impl_->cred_ || impl_->cred_->exportable; }
 std::vector<std::uint8_t> TlsTerminator::certificateDer() const { return impl_->cred_ ? impl_->cred_->der : std::vector<std::uint8_t>(); }
 std::string TlsTerminator::peerOf(int p) const { return impl_->peerOf(p); }
+void TlsTerminator::failStreamSizesForTests(bool on) { impl_->failStreamSizes_.store(on); }
 std::size_t TlsTerminator::connections() const { return impl_->connections(); }
 TlsStats TlsTerminator::stats() const { return impl_->stats(); }
 
@@ -1206,6 +1226,7 @@ bool TlsTerminator::selfSigned() const { return false; }
 bool TlsTerminator::keyExportable() const { return true; }
 std::vector<std::uint8_t> TlsTerminator::certificateDer() const { return {}; }
 std::string TlsTerminator::peerOf(int) const { return std::string(); }
+void TlsTerminator::failStreamSizesForTests(bool) {}
 std::size_t TlsTerminator::connections() const { return 0; }
 TlsStats TlsTerminator::stats() const { return TlsStats{}; }
 

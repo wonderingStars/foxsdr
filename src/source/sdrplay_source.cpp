@@ -714,6 +714,81 @@ bool sessionIsLost(const abi::Api& api) {
 
 }  // namespace
 
+// A STOP WHOSE sdrplay_api_Uninit IS LATE (0.99.119). The stop returned at kControlWait as it always has; the answer is listened for until kControlGrace, and
+// only if it never comes is the session lost. Shared by the source (which may be closed, or destroyed, in the meantime) and the thread that collects it.
+struct SdrPlayLateUninit {
+    std::mutex mutex;
+    bool settled = false;       // answered, or given up
+    bool closed = false;        // closeDevice() ran first: ReleaseDevice and the session reference are the collector's
+    abi::DeviceT device{};
+    bool selected = false;
+    bool sessionHeld = false;
+    std::string serial;
+    const void* owner = nullptr;  // the source, as a key only: never dereferenced here
+};
+
+namespace {
+
+void collectLateUninit(std::shared_ptr<SdrPlayLateUninit> late, std::future<abi::ErrT> answer, const abi::Api* table, std::chrono::milliseconds left,
+                       long long graceMs) {
+    const bool answered = answer.wait_for(left) == std::future_status::ready;
+    if (!answered) {
+        markSessionLost(*table, "a worker was abandoned inside sdrplay_api_Uninit");
+        core::diagWarnf("source: SDRplay stop abandoned - the service did not answer within %lld ms; the radio is released", graceMs);
+    } else {
+        const abi::ErrT err = answer.get();
+        if (err == abi::Success || err == abi::NotInitialised) {
+            core::diagLogf("source: SDRplay stop answered late; the radio can be used again");
+        } else {
+            core::diagWarnf("source: SDRplay Uninit failed - %s", errText(*table, err).c_str());
+            rre::noteVendorCallFault(late->owner, "sdrplay", "uninit", "Uninit failed: " + errText(*table, err), false);
+            if (err == abi::ServiceNotResponding) { markSessionLost(*table, "the service answered sdrplay_api_ServiceNotResponding"); }
+        }
+    }
+
+    // The hold on scans, opens and other radios is let go only after whatever this thread still has to send.
+    const auto letGo = [table]() {
+        std::unique_lock<std::mutex> lk = tryLockSession(*table, std::chrono::milliseconds(100));
+        if (lk.owns_lock() && table->controlsInFlight > 0) { --table->controlsInFlight; }
+        table->uninitsInFlight.fetch_sub(1, std::memory_order_acq_rel);
+    };
+    {
+        std::lock_guard<std::mutex> lk(late->mutex);
+        if (!late->closed) {
+            letGo();
+            late->settled = true;   // the source still has its device: its next start or close is an ordinary one
+            return;
+        }
+        late->settled = true;
+    }
+    if (sessionIsLost(*table)) {
+        core::diagWarnf("source: SDRplay closed without ReleaseDevice - the radio stays selected in the service until it is restarted");
+        rre::noteVendorCallFault(late->owner, "sdrplay", "release", "closed without ReleaseDevice: the radio stays selected in the service until it is restarted", false);
+    } else {
+        // Bounded like every teardown of a service that has just been slow.
+        auto done = std::make_shared<std::promise<void>>();
+        std::future<void> released = done->get_future();
+        std::thread([done, table, late]() {
+            if (late->selected && table->ReleaseDevice != nullptr) {
+                const abi::ErrT err = table->ReleaseDevice(&late->device);
+                if (err != abi::Success) {
+                    core::diagWarnf("source: SDRplay ReleaseDevice failed - %s", errText(*table, err).c_str());
+                    rre::noteVendorCallFault(late->owner, "sdrplay", "release", "ReleaseDevice failed: " + errText(*table, err), false);
+                }
+            }
+            if (late->sessionHeld) { sessionRelease(*table); }
+            done->set_value();
+        }).detach();
+        if (released.wait_for(SdrPlaySource::kControlWait) != std::future_status::ready) {
+            markSessionLost(*table, "the radio was closed with its session orphaned");
+        }
+    }
+    heldSerialRelease(*table, late->serial, late->owner);
+    letGo();
+}
+
+}  // namespace
+
 // --- the pure halves ------------------------------------------------------
 
 std::string sdrPlayModelName(unsigned char hwVer) {
@@ -769,9 +844,8 @@ std::vector<std::string> sdrPlayAntennas(unsigned char hwVer, abi::RspDuoModeT d
 
 int sdrPlayLnaStateCount(unsigned char hwVer) {
     // SoapySDRPlay3 Settings.cpp getGainRange states the MAXIMUM LNAstate per
-    // model; the count is that plus one. These are the broadest band's; the
-    // hardware has fewer in some bands and the API clamps, which is why
-    // setGainDb reports back what was programmed rather than what was asked.
+    // model; the count is that plus one. These are the broadest band's: what a
+    // TUNED radio has is sdrPlayLnaStateCountAt's.
     switch (hwVer) {
         case abi::kRsp1: return 4;    // 0..3
         case abi::kRsp2: return 9;    // 0..8
@@ -783,6 +857,39 @@ int sdrPlayLnaStateCount(unsigned char hwVer) {
         default: break;
     }
     return 10;
+}
+
+// LNA STATES BY BAND: SDRplay API Specification 3.15, section 5 "Gain Reduction Tables" (the same numbers as the *_NUM_LNA_STATES* constants of 2.6.1 to
+// 2.9.1). THE SERVICE DOES NOT CLAMP: a state the tuned band does not have is answered sdrplay_api_OutOfRange. The tables do not say which band a boundary
+// frequency belongs to, so on a boundary the smaller count is the answer.
+int sdrPlayLnaStateCountAt(unsigned char hwVer, double rfHz, bool hiZ, bool hdr) {
+    if (hiZ && (hwVer == abi::kRsp2 || hwVer == abi::kRspDuo)) {
+        return abi::kRspDuoHiZLnaStates;  // RSPII_NUM_LNA_STATES_AMPORT and RSPDUO_NUM_LNA_STATES_AMPORT are both 5
+    }
+    if (hdr && (hwVer == abi::kRspDx || hwVer == abi::kRspDxR2) && rfHz < 2.0e6) { return 22; }
+
+    struct Band {
+        double topHz;
+        int states;
+    };
+    constexpr double kAbove = std::numeric_limits<double>::infinity();
+    static constexpr Band kRsp1ABands[] = {{60e6, 7}, {1000e6, 10}, {kAbove, 9}};   // the RSPduo's 50 ohm ports have the same
+    static constexpr Band kRsp1BBands[] = {{50e6, 7}, {1000e6, 10}, {kAbove, 9}};
+    static constexpr Band kRsp2Bands[] = {{420e6, 9}, {kAbove, 6}};
+    static constexpr Band kRspDxBands[] = {{12e6, 19},  {50e6, 20},   {60e6, 25}, {250e6, 27},
+                                           {420e6, 28}, {1000e6, 21}, {kAbove, 19}};
+    const Band* b = nullptr;
+    switch (hwVer) {
+        case abi::kRsp1A:
+        case abi::kRspDuo: b = kRsp1ABands; break;
+        case abi::kRsp1B: b = kRsp1BBands; break;
+        case abi::kRsp2: b = kRsp2Bands; break;
+        case abi::kRspDx:
+        case abi::kRspDxR2: b = kRspDxBands; break;
+        default: return sdrPlayLnaStateCount(hwVer);  // the RSP1 has four everywhere
+    }
+    while (rfHz > b->topHz) { ++b; }
+    return (rfHz == b->topHz) ? std::min(b[0].states, b[1].states) : b->states;
 }
 
 std::vector<double> sdrPlaySupportedRatesHz() {
@@ -1354,7 +1461,8 @@ bool SdrPlaySource::teardownMustSkipVendorLocked() const {
     // Only for an OPEN radio, as refuseIfVendorUnreachableLocked asks it: a
     // never-opened source has nothing to tear down and must not load the
     // vendor DLL just to find that out.
-    return openMirror_.load(std::memory_order_relaxed) && sessionIsLost(api());
+    return openMirror_.load(std::memory_order_relaxed) &&
+           (sessionIsLost(api()) || api().uninitsInFlight.load(std::memory_order_acquire) > 0);
 }
 
 bool SdrPlaySource::teardownIsSuspectLocked() const {
@@ -1375,14 +1483,16 @@ bool SdrPlaySource::refuseIfVendorUnreachableLocked(const char* what) {
     // before this setter is judged, and a grace that has run out gives it up.
     reapLateControlLocked();
     const bool sessionLost = openMirror_.load(std::memory_order_relaxed) && sessionIsLost(api());
-    if (!vendorUnreachableLocked() && !sessionLost &&
+    // A late Uninit, this radio's or another's (0.99.119): held, not given up.
+    const bool uninitLate = openMirror_.load(std::memory_order_relaxed) && api().uninitsInFlight.load(std::memory_order_acquire) > 0;
+    if (!vendorUnreachableLocked() && !sessionLost && !uninitLate &&
         !streamStalled_.load(std::memory_order_acquire)) {
         return false;
     }
     // The same three sentences, in the same order of precedence, that
     // stopStreamingLocked names the three causes with - after the one that
     // says nothing has been given up yet.
-    const char* why = lateControl_       ? sdrPlayControlPendingSentence()
+    const char* why = (lateControl_ || (uninitLate && !sessionLost)) ? sdrPlayControlPendingSentence()
                       : controlAbandoned_ ? sdrPlayControlHungSentence()
                       : streamStalled_.load(std::memory_order_acquire)
                           ? sdrPlayStreamStalledSentence()
@@ -2252,6 +2362,7 @@ void SdrPlaySource::closeDevice() {
     reapLateControlLocked();
     giveUpLateControlLocked("the radio was closed while a control was still inside "
                             "sdrplay_api_Update");
+    if (handCloseToLateUninitLocked()) { return; }
     // THE SAME RULE AS THE TEARDOWN ABOVE, AND FOR THE SAME REASON:
     // sdrplay_api_ReleaseDevice and sdrplay_api_Close are two more calls into
     // a DLL that is holding a thread of ours, and the 0.96.4 stack is what one
@@ -2596,7 +2707,8 @@ void SdrPlaySource::stopStreamingLocked() {
             : streamStalled_.load(std::memory_order_acquire)
                 ? "the stream stopped delivering samples"
             : serviceGone_ ? "the service stopped answering"
-                           : "the SDRplay session was lost by another radio");
+            : sessionIsLost(a) ? "the SDRplay session was lost by another radio"
+                           : "another radio's stop is still unanswered");
         rre::noteVendorCallFault(this, "sdrplay", "uninit", "stopped without Uninit: this process cannot use the radio again", false);
         strandLink(link_);
         std::string line;
@@ -2635,12 +2747,19 @@ void SdrPlaySource::stopStreamingLocked() {
         // back, and the Link is stranded for whatever is still inside -
         // nothing has told the service to stop calling our callbacks.
         stopWorker.detach();
-        controlAbandoned_ = true;
-        markSessionLost(a, "a worker was abandoned inside sdrplay_api_Uninit");
-        core::diagWarnf(
-            "source: SDRplay stop abandoned - the service did not answer within %lld ms; the "
-            "radio is released",
-            static_cast<long long>(kControlWait.count()));
+        // LATE IS NOT NEVER (0.99.119): the answer is listened for up to the grace, with nothing else of ours entering the service, and the session is lost only if
+        // it does not come. A radio whose stream had already stalled is given up at once, as before: it is declared dead already.
+        const long long grace = controlGraceMs_.load(std::memory_order_relaxed);
+        if (!teardownIsSuspectLocked() && grace > kControlWait.count()) {
+            beginLateUninitLocked(std::move(stopDone), grace);
+        } else {
+            controlAbandoned_ = true;
+            markSessionLost(a, "a worker was abandoned inside sdrplay_api_Uninit");
+            core::diagWarnf(
+                "source: SDRplay stop abandoned - the service did not answer within %lld ms; the "
+                "radio is released",
+                static_cast<long long>(kControlWait.count()));
+        }
         link_->accepting.store(false, std::memory_order_relaxed);
         strandLink(link_);
         initialised_ = false;
@@ -2774,6 +2893,11 @@ bool SdrPlaySource::start() {
         }
     }
     if (initialised_) { return true; }
+    // NOR WHILE A STOP'S Uninit IS STILL INSIDE THE SERVICE (0.99.119): Init would be a second call beside it. Try again once it has answered.
+    if (api().uninitsInFlight.load(std::memory_order_acquire) > 0 && !sessionIsLost(api())) {
+        setError(sdrPlayControlPendingSentence());
+        return false;
+    }
     // A START AFTER THE SERVICE STOPPED ANSWERING NEVER ENTERS Init (0.99.32).
     //
     // 0.99.28's latch refuses open() and the scan once the session is lost,
@@ -2818,6 +2942,43 @@ bool SdrPlaySource::start() {
 void SdrPlaySource::stop() {
     std::lock_guard<std::mutex> lk(devMutex_);
     stopStreamingLocked();
+}
+
+void SdrPlaySource::beginLateUninitLocked(std::future<abi::ErrT> answer, long long graceMs) {
+    const abi::Api* const table = &api();
+    {
+        std::lock_guard<std::mutex> lk(table->sessionMutex);
+        ++table->controlsInFlight;
+    }
+    table->uninitsInFlight.fetch_add(1, std::memory_order_acq_rel);
+    lateUninit_ = std::make_shared<SdrPlayLateUninit>();
+    lateUninit_->owner = this;
+    core::diagWarnf("source: SDRplay stop not answered within %lld ms - waiting up to %lld ms in all for the service",
+                    static_cast<long long>(kControlWait.count()), graceMs);
+    std::thread(collectLateUninit, lateUninit_, std::move(answer), table, std::chrono::milliseconds(graceMs) - kControlWait, graceMs).detach();
+}
+
+// A CLOSE WHILE THE Uninit IS STILL INSIDE sends nothing: what it would have sent goes to the thread collecting the answer. False once that has settled.
+bool SdrPlaySource::handCloseToLateUninitLocked() {
+    if (!lateUninit_) { return false; }
+    std::shared_ptr<SdrPlayLateUninit> late = std::move(lateUninit_);
+    lateUninit_.reset();
+    std::lock_guard<std::mutex> lk(late->mutex);
+    if (late->settled) { return false; }
+    late->closed = true;
+    late->device = device_;
+    late->selected = selected_;
+    late->sessionHeld = sessionHeld_;
+    late->serial = heldSerial_;
+    selected_ = false;
+    sessionHeld_ = false;
+    heldSerial_.clear();
+    deviceParams_ = nullptr;
+    device_ = abi::DeviceT{};
+    apiVersion_.store(0.0f, std::memory_order_relaxed);
+    openMirror_.store(false, std::memory_order_relaxed);
+    hwVer_.store(0, std::memory_order_relaxed);
+    return true;
 }
 
 std::size_t SdrPlaySource::read(std::complex<float>* dst, std::size_t n) {
@@ -3431,6 +3592,11 @@ bool SdrPlaySource::setCenterFrequencyHz(double hz) {
         centerFrequencyHz_.store(hz, std::memory_order_relaxed);
         return true;
     }
+    // THE NEW BAND MAY HAVE FEWER LNA STATES (0.99.119): the state is brought into
+    // range first, and the person is told nothing - the control's top moves with it.
+    if (!lowerLnaToLocked(lnaStatesAt(hz, hdrMode_.load(std::memory_order_relaxed)), "retune")) {
+        return false;
+    }
     BlockRollback rb;
     rb.save(ch->tunerParams.rfFreq.rfHz);
     ch->tunerParams.rfFreq.rfHz = hz;
@@ -3621,12 +3787,33 @@ std::vector<GainInfo> SdrPlaySource::gains() const {
 }
 
 int SdrPlaySource::lnaStatesNow() const {
-    const unsigned char hw = hwVer_.load(std::memory_order_relaxed);
-    if (hw == abi::kRspDuo) {
+    return lnaStatesAt(centerFrequencyHz_.load(std::memory_order_relaxed), hdrMode_.load(std::memory_order_relaxed));
+}
+
+// What the radio would have at `rfHz`, on the input it is on.
+int SdrPlaySource::lnaStatesAt(double rfHz, bool hdr) const {
+    bool hiZ = false;
+    {
         std::lock_guard<std::mutex> nlk(nameMutex_);
-        if (antenna_ == "Hi-Z") { return abi::kRspDuoHiZLnaStates; }
+        hiZ = (antenna_ == "Hi-Z");
     }
-    return sdrPlayLnaStateCount(hw);
+    return sdrPlayLnaStateCountAt(hwVer_.load(std::memory_order_relaxed), rfHz, hiZ, hdr);
+}
+
+// BEFORE A CHANGE THAT LEAVES FEWER LNA STATES: lowering is always valid where the
+// radio is now, so it is never asked to be somewhere with a state it does not have.
+bool SdrPlaySource::lowerLnaToLocked(int states, const char* what) {
+    abi::RxChannelParamsT* ch = chParamsLocked();
+    if (ch == nullptr || ch->tunerParams.gain.LNAstate < states) { return true; }
+    BlockRollback rb;
+    rb.save(ch->tunerParams.gain.LNAstate);
+    ch->tunerParams.gain.LNAstate = static_cast<unsigned char>(states - 1);
+    if (!updateLocked(abi::Update_Tuner_Gr, abi::Update_Ext1_None, what)) {
+        undoRefusedLocked(rb.take());
+        return false;
+    }
+    lnaState_.store(states - 1, std::memory_order_relaxed);
+    return true;
 }
 
 double SdrPlaySource::gainDb(const std::string& name) const {
@@ -3868,6 +4055,10 @@ bool SdrPlaySource::setAntenna(const std::string& name) {
         }
     } else if (hw == abi::kRsp2) {
         if (name == "Hi-Z") {
+            if (!lowerLnaToLocked(sdrPlayLnaStateCountAt(hw, centerFrequencyHz_.load(std::memory_order_relaxed), /*hiZ=*/true, /*hdr=*/false),
+                                  "antenna change")) {
+                return false;
+            }
             BlockRollback rb;
             rb.save(ch->rsp2TunerParams.amPortSel);
             ch->rsp2TunerParams.amPortSel = abi::Rsp2_AMPORT_1;
@@ -4240,6 +4431,9 @@ bool SdrPlaySource::setHdrMode(bool on) {
     }
     if (deviceParams_ == nullptr || deviceParams_->devParams == nullptr) {
         setError("no SDRplay device is open");
+        return false;
+    }
+    if (!lowerLnaToLocked(lnaStatesAt(centerFrequencyHz_.load(std::memory_order_relaxed), on), "HDR mode change")) {
         return false;
     }
     BlockRollback rb;

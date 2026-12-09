@@ -15,6 +15,7 @@
 #include "core/add_all_plan.hpp"
 #include "core/cat_scope.hpp"
 #include "core/i18n.hpp"
+#include "core/list_text.hpp"
 #include "core/plugin_abi.h"
 #include "core/plugin_repo_data.hpp"
 #include "core/plugin_store_reasons.hpp"
@@ -1306,7 +1307,7 @@ StoreModel readStore(TableReader& t, const ReadOptions& o) {
         pn.sha256 = it.name;
         pn.state = pictureStateOf(it.value[0]);
         if (pn.state == kPicPending) { pictureBusy = true; }
-        const bool cutShort = std::strlen(it.detail) >= sizeof(it.detail) - 1u;
+        const bool cutShort = cascade::core::listTextMayBeCut(it.detail);
         if (pn.state == kPicReady || pn.state == kPicFailed) {
             std::string& into = pn.state == kPicReady ? pn.path : pn.reason;
             into = cutShort ? factOf(t, "fact.store.picture." + pn.sha256 + (pn.state == kPicReady ? ".path" : ".reason")) : std::string(it.detail);

@@ -12,6 +12,7 @@
 #include "core/radio_events.hpp"
 #include "core/health_events.hpp"
 #include "core/leak_on_purpose.hpp"
+#include "source/bulk_read_recovery.hpp"
 #include "source/rx888_firmware.hpp"
 
 #include <algorithm>
@@ -1186,18 +1187,26 @@ void Rx888Source::readerThreadBody(std::shared_ptr<ReaderLink> link) {
     std::vector<std::complex<float>> conv(rx888::kAdcSamplesPerTransfer / 2 + 2);
     const unsigned timeoutMs = static_cast<unsigned>(kBulkReadWait.count());
 
+    BulkReadRecovery recovery(*link->dev, rx888::kRxEndpoint, rx888::kTransferBufferBytes, rx888::kTransferCount, link->run, "rx888");
+
     while (link->run.load(std::memory_order_relaxed)) {
         const int got = link->dev->readBulk(raw.data(), raw.size(), timeoutMs);
         if (!link->run.load(std::memory_order_relaxed)) { break; }
 
         if (got < 0) {
-            // A NEGATIVE READ IS THE DEVICE GOING. There is nothing to retry:
-            // the pipe has failed, and every further read would fail the same
-            // way while the source loop waited for samples that cannot come.
+            // A FAILED READ: the pipe is cleared once and the stream goes on (bulk_read_recovery.hpp). A device that has left, or a
+            // pipe that does not come back, is the fault - the loop polls faulted() and stops with this message.
             noteRead(*link, got, 0, false);
-            noteTransportFaultOn(*link, "reading samples", link->dev->lastError());
+            if (recovery.failed(link->dev->lastError())) { continue; }
+            noteTransportFaultOn(*link, "reading samples", recovery.fault());
             break;
         }
+        bool recovered = false;
+        if (!recovery.delivered(got, recovered)) {
+            noteTransportFaultOn(*link, "reading samples", recovery.fault());
+            break;
+        }
+        if (recovered) { link->dropped.fetch_add(1, std::memory_order_relaxed); }   // what the failed read lost
 
         // A SHORT TRANSFER IS NOT AN ERROR, it is the last transfer of a
         // stopping stream; an ODD one would be, so the odd byte is dropped

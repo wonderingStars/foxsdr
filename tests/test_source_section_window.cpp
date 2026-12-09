@@ -1152,7 +1152,7 @@ void testNoHardware() {
         CHECK(passUntil(a, [&] { return w.diagCalls.load() > taken; }));
         pass(a);
         t = shot(a);
-        CHECK(has(t, "No vendor modules are loaded. Install PothosSDR"));
+        CHECK(has(t, "Some other radios, such as USRP and LimeSDR, need a SoapySDR module"));
         CHECK(!has(t, "module: "));
     }
 
@@ -1167,7 +1167,11 @@ void testNoHardware() {
         CHECK_EQ(world::get().diagCalls.load(), 0);
         const std::string t = shot(a);
         CHECK(has(t, "No radio hardware found"));
-        CHECK(has(t, "No vendor modules are loaded. Install PothosSDR"));
+        // SB1 (report 48, part C): the radios FoxSDR drives itself come first, and the way to RADIO SETUP is named.
+        CHECK(has(t, "FoxSDR drives RTL-SDR, Airspy, Airspy HF+ and HackRF radios itself."));
+        CHECK(has(t, "press RADIO SETUP"));
+        CHECK(!has(t, "FoxSDR reaches radios through SoapySDR vendor modules"));
+        CHECK(has(t, "Some other radios, such as USRP and LimeSDR, need a SoapySDR module"));
         CHECK(Access::lists(a).evidence.empty());
         for (int i = 0; i < 20; ++i) { frame(a); }
         CHECK_EQ(world::get().diagCalls.load(), 0);

@@ -39,6 +39,8 @@ struct SoundCardPaApi {
     PaError (*closeStream)(PaStream*);
     PaError (*isStreamActive)(PaStream*);
     const char* (*getErrorText)(PaError);
+    // What Windows itself said about the last failure (Pa_GetLastHostErrorInfo): PortAudio reports most WASAPI refusals as "Invalid device". May be null.
+    const PaHostErrorInfo* (*getLastHostErrorInfo)();
 };
 
 // The table that calls the real PortAudio.

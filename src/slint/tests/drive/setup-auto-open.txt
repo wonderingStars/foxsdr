@@ -1,0 +1,7 @@
+#! frames=700 FOXSDR_SETUP_AUTO=1 FOXSDR_FAKE_RADIO_SETUP=none FOXSDR_SLINT_SETUP_LAUNCH=1
+# setup-auto-open (sound report C, rank 1): a person with no usable radio is shown Radio setup without asking, closes it with its close key, and it does not come back in this run.
+10 state running == 1
++200 state setup.sheet == 1
++1 click "Close"#2
++5 state setup.sheet == 0
++200 state setup.sheet == 0

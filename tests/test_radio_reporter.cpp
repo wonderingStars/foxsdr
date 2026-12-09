@@ -83,11 +83,26 @@ struct Temp {
     std::string str() const { return p.string(); }
 };
 
+// THE FILE WORK IS A WRITER THREAD'S (lane E27): a call returns before its row is on disk whenever the writer is slower than the one brief wait (Options::settleMs,
+// 25 ms), as it is on a busy PC. So the queue is read only once every reporter alive in this test has nothing left to write. A stated limit of 30 s, and a failed check.
+std::mutex g_liveMu;
+std::vector<Reporter*> g_live;
+struct Watched {
+    Reporter* r;
+    explicit Watched(Reporter& rep) : r(&rep) { std::lock_guard<std::mutex> lk(g_liveMu); g_live.push_back(r); }
+    ~Watched() { std::lock_guard<std::mutex> lk(g_liveMu); g_live.erase(std::find(g_live.begin(), g_live.end(), r)); }
+};
+void written() {
+    std::lock_guard<std::mutex> lk(g_liveMu);
+    for (Reporter* r : g_live) { CHECK(r->waitDiskIdleForTest(30000)); }
+}
+
 struct Rig {
     Temp tmp;
     std::atomic<std::int64_t> clock{kT0};
     std::shared_ptr<Server> server = std::make_shared<Server>();
     Reporter rep;
+    Watched watch{rep};
     explicit Rig(const char* tag) : tmp(tag) {}
     Reporter::Options options() {
         Reporter::Options o;
@@ -127,6 +142,7 @@ std::vector<std::string> ringWith(const char* line) {
 }
 
 std::vector<fs::path> filesIn(const std::string& dir, const char* prefix) {
+    written();
     std::vector<fs::path> out;
     std::error_code ec;
     for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
@@ -220,6 +236,7 @@ int childWrite(const std::string& dir) {
     o.dir = dir;
     o.endpoint = "http://127.0.0.1:9/";
     o.liveSend = false;
+    o.settleMs = 30000;   // the one brief wait made long: on a busy PC 25 ms is not enough, and what is under test is that a row already written outlives the kill
     o.identity.installId = kInstallId;
     o.identity.version = "0.99.109";
     o.identity.os = "Windows 10.0.22631";
@@ -516,9 +533,11 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 4; ++i) { r.rep.fileFailure(f, {}); }
         CHECK(r.rep.heldCount() == 1);
         Reporter again;
+        const Watched watch_again(again);
         Reporter::Options o2 = r.options();
         o2.failuresPerDay = 1;
         o2.liveSend = false;
+        written();   // the next start reads a folder the last one has finished writing
         again.configure(o2);   // "the next start"
         CHECK(again.heldCount() == 0);
         const std::vector<json> q = queued(r.rep.dir());
@@ -658,7 +677,9 @@ int main(int argc, char** argv) {
         CHECK(queued(r.rep.dir()).size() == 2);                     // and both were queued
         // the same queue goes out when the switch is on: the proof above is not vacuous
         Reporter live;
+        const Watched watch_live(live);
         Reporter::Options o2 = r.options();
+        written();   // the next start reads a folder the last one has finished writing
         live.configure(o2);
         CHECK(live.runBatchNow() == 2);
         CHECK(r.server->count() == 2);
@@ -707,8 +728,10 @@ int main(int argc, char** argv) {
         CHECK(r.rep.stats().journalLinesPending == 2);
         // restart: the two already accepted are NOT sent again, the others are
         Reporter again;
+        const Watched watch_again(again);
         Reporter::Options o2 = r.options();
         r.advance(3600);
+        written();   // the next start reads a folder the last one has finished writing
         again.configure(o2);
         r.server->script.clear();
         CHECK(again.runBatchNow() == 2);
@@ -1057,9 +1080,11 @@ int main(int argc, char** argv) {
         r4.server->fallback = PostResult{true, 204, 0, ""};
         r4.advance(7 * 3600);                               // past any back-off
         Reporter next;
+        const Watched watch_next(next);
         Reporter::Options o5 = r4.options();
         o5.identity.launches = 2;
         o5.sessionId = "2222222222222222";
+        written();   // the next start reads a folder the last one has finished writing
         next.configure(o5);
         (void)next.runBatchNow();
         std::vector<std::string> delivered;
@@ -1071,6 +1096,52 @@ int main(int argc, char** argv) {
         (void)next.runBatchNow();                           // and it is gone, not merely waiting
         CHECK(r4.server->count() == postsAtQuit + delivered.size());
         next.shutdown();
+    }
+
+    // --- A SEND ALREADY ON ITS WAY WHEN THE QUIT COMES (lane RR1): that send listed the queue before the quit queued anything, so the quit's own rows need a second one,
+    // inside the same bound. Without it the first session `at-quit` was never sent, and the next start drops it. Break-it: remove flushAtQuit's first wait.
+    {
+        const std::string usage = "{\"v\":\"0.99.119\",\"os\":\"Windows 10.0.22631\",\"arch\":\"x64\",\"launches\":1,\"sessionSec\":20}";
+        for (const bool answers : {true, false}) {
+            Rig r(answers ? "quit-busy" : "quit-busy-down");
+            Reporter::Options o = r.options();
+            o.identity.launches = 1;
+            r.start(o);
+            if (!answers) { r.server->fallback = PostResult{true, 0, 0, ""}; }   // no answer came
+            auto inFirst = std::make_shared<std::atomic<bool>>(false);
+            auto release = std::make_shared<std::atomic<bool>>(false);
+            r.server->onPost = [inFirst, release]() {
+                if (inFirst->exchange(true)) { return; }
+                for (int i = 0; i < 3000 && !release->load(); ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+            };
+            r.rep.fileFailure(failure("rtlsdr", "index=0", "in use", "busy"), {});
+            written();
+            const auto asked = std::chrono::steady_clock::now();
+            while (!inFirst->load() && std::chrono::steady_clock::now() - asked < std::chrono::seconds(30)) {
+                r.rep.poll();   // (a failure is sent at once; poll() gives way when the lock is taken, so it is asked again)
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            }
+            CHECK(inFirst->load());                          // the first send is inside its post, its list made
+            r.advance(20);
+            r.rep.firstSession(usage, "at-quit");
+            std::thread releaser([release]() {
+                std::this_thread::sleep_for(std::chrono::milliseconds(300));   // the quit is under way by now; it ends the same either way if it is not
+                release->store(true);
+            });
+            r.rep.flushAtQuit(20000);                        // (a long bound: the question is whether a second send is made, not how fast the PC is)
+            releaser.join();
+            std::vector<std::string> sent;
+            for (std::size_t i = 0; i < r.server->count(); ++i) {
+                const json m = r.server->at(i);
+                sent.push_back(m["kind"] == "first_session" ? m["body"]["trigger"].get<std::string>() : m["kind"].get<std::string>());
+            }
+            if (answers) {
+                CHECK(sent == (std::vector<std::string>{"radio_fail", "at-quit"}));
+            } else {
+                CHECK(sent == (std::vector<std::string>{"radio_fail"}));   // a service that does not answer is not asked again at the same quit
+            }
+            r.rep.shutdown();
+        }
     }
 
     // --- quit is never delayed by a stuck send ------------------------------------------------------------------------------------------------------
@@ -1104,6 +1175,7 @@ int main(int argc, char** argv) {
         r.rep.event(openStart(rtl));
         CHECK(r.rep.runBatchNow() == 0);
         Reporter none;   // never configured: ignores every call
+        const Watched watch_none(none);
         none.fileFailure(failure("rtlsdr", "index=0", "x", "busy"), {});
         none.event(openStart(rtl));
         CHECK(none.runBatchNow() == 0 && !none.active());
@@ -1131,6 +1203,7 @@ int main(int argc, char** argv) {
         }
         // a run that never opens a queue (hermetic) drops them quietly
         Reporter h;
+        const Watched watch_h(h);
         h.fileFailure(failure("rtlsdr", "index=0", "x", "busy"), {});
         Reporter::Options none;
         h.configure(none);

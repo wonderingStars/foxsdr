@@ -1,0 +1,37 @@
+// A section of the SYSTEM bank holding two lane panels, with the next section under it (SYSTEM, "Needed libraries" above "System"): the sheet of test_slint_kpanel.
+// A panel row whose value wraps onto many lines (a plugin's folder path, a long address) must make the SECTION taller, not only the row, or the headings under it
+// are drawn over the row and its key.
+import { Theme } from "../theme.slint";
+import { Section } from "../sections.slint";
+import { KPanel, KRow } from "../system_bank.slint";
+export { Theme }
+export { KRow }
+
+export component KpanelSpecimen inherits Window {
+    in property <[KRow]> upper;
+    in property <[KRow]> lower;
+    in property <bool> body-open: true;
+    width: 296px;
+    height: 1400px;
+    background: Theme.panel;
+    // nested as main.slint nests it: a Flickable as tall as its list, the sections made by a `for`, each body a layout of conditional panels
+    Flickable {
+        viewport-height: list.preferred-height;
+        list := VerticalLayout {
+            alignment: start;
+            spacing: 0px;
+            if true : VerticalLayout {
+                spacing: 0px;
+                for name[i] in ["Needed libraries", "System", "Web"] : Section {
+                    name: name;
+                    open: i == 0 && root.body-open;
+                    VerticalLayout {
+                        spacing: 10px;
+                        if i == 0 : KPanel { rows: root.upper; }
+                        if i == 0 && root.lower.length > 0 : KPanel { rows: root.lower; }
+                    }
+                }
+            }
+        }
+    }
+}

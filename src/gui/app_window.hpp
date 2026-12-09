@@ -1252,6 +1252,11 @@ private:
     // It is not the hand-off, and it changes nothing. mayShowRefusalPopup() (gui/refusal_gate.hpp) is the one gate for whether it may show.
     void submitSourceChoice(const std::string& id, const std::string& rowLabel);
     void drawRefusalPopup();
+    // A PLUGIN'S REQUEST to open a page or its folder (app_window_open_ask.cpp): drawn beside the pointer; nothing opens without its key.
+    void drawOpenAsk();
+    void onOpenAskAnswer(const FoxCommandResult& r);
+    std::map<std::uint64_t, std::string> openAskSent_;                 // confirm ticket -> plugin name
+    std::vector<std::pair<std::string, std::string>> openAskFailed_;   // plugin name, why the system would not open it
     cascade::core::refusal::RefusalPopup& refusalPopup();
     std::unique_ptr<cascade::core::refusal::RefusalPopup> refusalPopup_;
     cascade::core::refusal::Popup refusalPopupText_;
@@ -1260,11 +1265,13 @@ private:
     // seam FOXSDR_FORCE_MUTE_BANNER=<name> draws it naming <name> whatever
     // the audio is doing, so the theme census can place and measure it.
     std::string muteBannerSubject();
+    // The sentence on the banner, "" for no banner; playing: it is the neutral "sound is playing" sentence, not the mute one.
+    std::string muteBannerWords(bool& playing);
     // Draws the banner where layoutMuteBanner put it (bar-relative, from the
     // bar's top-left `barTL`): the words - whole, or shortened with the full
     // sentence in a tooltip - and the "Stop plugin" key, always whole.
     void drawMuteBanner(const cascade::gui::MuteBannerLayout& mb, const ImVec2& barTL,
-                        const std::string& words);
+                        const std::string& words, bool playing = false);
     // Decoder OUTPUT: what the loaded plugins are actually decoding, plus a
     // line per plugin that is loaded but not being fed and why. Drained from
     // PluginRunner every frame, because the runner's buffer is bounded and a
@@ -1768,6 +1775,9 @@ private:
     // the pipeline for it (scope mode, the patch view, the centre panels) read
     // this.
     cascade::core::SpectrumFrame lastFrame_;
+    // ...and where that frame sat when it was taken (first sound reads the kept frame, not the table).
+    double lastFrameCentreHz_ = 0.0;
+    double lastFrameSpanHz_ = 0.0;
 
     // --- WHAT THE TWO PANELS ARE ALLOWED TO SAY ABOUT THEMSELVES -------------
     //
@@ -1909,6 +1919,7 @@ private:
             std::string name;                // what SET_GAIN takes
             float lo = 0.0f, hi = 0.0f;      // the slider's span (the list's min and max)
             float db = 0.0f;                 // the radio's readback
+            double step = 0.0;               // the step the radio declares (0: none): what is asked is put on it
             cascade::source::GainUnit unit = cascade::source::GainUnit::Decibels;
         };
         std::vector<Gain> gains;

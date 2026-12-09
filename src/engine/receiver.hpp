@@ -37,6 +37,7 @@
 #include "core/minute_events.hpp"
 #include "core/noise_floor_tracker.hpp"
 #include "core/pipeline.hpp"
+#include "core/plain_error.hpp"
 #include "core/radio_events.hpp"
 #include "core/receiver_snapshot.hpp"
 #include "core/stall_context.hpp"
@@ -46,6 +47,7 @@
 #include "core/radio_op_lane.hpp"
 #include "core/retune_coalescer.hpp"
 #include "core/tune_control.hpp"
+#include "core/usb_drop_reopen.hpp"
 #include "engine/engine_types.hpp"
 #include "engine/record_start.hpp"
 #include "source/device_source.hpp"
@@ -130,6 +132,8 @@ std::vector<std::string> recoveryGainNames;
 std::vector<float> recoveryGainsDb;
 bool recoveryAgc = false;
 bool recoveryRestart = false;
+// ...AND THE CAUSE WAS A USB RADIO THAT DROPPED AND CAME BACK (pollUsbDropReopen), not a SoapySDR driver's fault: the words differ.
+bool usbDrop = false;
 // THE RADIO CLOSED TO MAKE THIS ATTEMPT (0.99.36), as the config would
 // have named it, and what it was called. Invalid when nothing was closed.
 // A failed open remembers it (gui::rememberAfterFailedSwitch) so the exit
@@ -204,6 +208,8 @@ struct Receiver {
     // the radio once, when the lists show it; a pick of any source, or the open itself, ends the wait for the session.
     bool savedRadioAwaited_ = false;
     bool savedRadioArrived_ = false;
+    // A USB radio that dropped during the session and is waited for (engine.cpp, pollUsbDropReopen; core/usb_drop_reopen.hpp).
+    cascade::core::UsbDrop usbDrop_;
     // TESTS ONLY (tests/test_saved_radio_retry_app.cpp): when it is not negative the retry reads THIS as the time, so a test places the stamps and
     // the polls at exact seconds, as master's test did with ImGui's clock. Never set in the product.
     double savedRadioRetryClockS_ = -1.0;
@@ -276,6 +282,17 @@ struct Receiver {
     std::atomic<std::uint64_t> sourceGen_{0};
     std::uint64_t deviceOpenReqGen_ = 0;
     std::string sourceError_;   // red text under the Source controls; "" = none
+    // HOW THE LAST OPEN OF A SOURCE ENDED (lane HL1; fact.radio.<n>.openSeq / openError / data): counted when an open on the worker ends, either way, and when the
+    // arguments were refused before one began, so a screen that pressed a key can wait for the answer instead of calling the command's "yes" a success.
+    std::uint64_t openSeq_ = 0;
+    std::string openError_;              // why it did not open; "" = it did
+    std::uint64_t openedSamples_ = 0;    // the pipeline's count of samples read when the source was installed: more since then = the radio is sending
+    // A RADIO THAT OPENED AND HAS SENT NOTHING (Engine::noteSilentRadio): watched from the open until the first sample; the ten seconds count only while the
+    // receiver runs. silentSaid_ is the sentence put on the Source error line, kept so that only that sentence is ever taken off again.
+    bool silentWatch_ = false;
+    std::uint64_t silentReadBase_ = 0;
+    double silentFromS_ = -1.0;          // when it was first seen running with nothing read; -1 = not counting
+    std::string silentSaid_;
     // THE RADIO THE PANEL DRIVES, whatever kind it is. Non-owning view of the
     // DeviceSource installed in the pipeline (the pipeline owns it via
     // setSource); null whenever the active source is the generator or a file,
@@ -359,6 +376,15 @@ struct Receiver {
     // "siggen"|"file"|"soapy"|"rtlsdr"|"hackrf"|"airspy"|"airspyhf"|
     // "sdrplay"|"mirisdr"|"rx888"|"pluto"|"soundcard"
     std::string sourceKind_ = "siggen";
+    // THE WHOLE SENTENCE of a stream that has stopped, "" while it has not (lane HL1). An HPSDR radio's sentence is written for the person, so the pipeline's own
+    // "source thread: " is taken off it.
+    std::string faultSentence() const { return pipeline_.faulted() ? withoutThreadWords(pipeline_.faultMessage()) : std::string(); }
+    std::string withoutThreadWords(std::string s) const {
+        static const std::string kFrom = "source thread: ";
+        // by what the sentence IS, not by what is selected now: the fault outlives a change of source until the receiver is started again
+        if (s.rfind(kFrom, 0) == 0 && cascade::core::plainerr::isHpsdrSentence(s.substr(kFrom.size()))) { s.erase(0, kFrom.size()); }
+        return s;
+    }
     // THE SAVED RADIO A RESTORE COULD NOT OPEN, held so the exit save can
     // write it back instead of the generator that stood in for it. Set only
     // by the startup restore's failure path and cleared the moment the user
@@ -515,6 +541,8 @@ struct Receiver {
     bool audioStartQueued_ = false;
     std::shared_ptr<cascade::core::RecordFinisher::Ticket> iqFinish_;
     std::shared_ptr<cascade::core::RecordFinisher::Ticket> audioFinish_;
+    std::shared_ptr<cascade::core::RecordFinisher::Ticket> ifFinish_;    // the IF and multiplex takes' closing (engine_mpx.cpp); no Record is queued behind these
+    std::shared_ptr<cascade::core::RecordFinisher::Ticket> mpxFinish_;
     // --- Recorder state (P6) --------------------------------------------------
     // Two independent Recorder instances so IQ and audio takes can run
     // simultaneously (each records ONE kind at a time by its contract). The

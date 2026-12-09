@@ -123,6 +123,7 @@ int main(int argc, char** argv) {
         // measurement run, and hands the window two std::functions - ONLY in a `--frames` run. A product run has no hooks: its pass free-runs, there is
         // nothing to step, and the window does nothing where a bounded run's would step (tests/test_engine_shell_guard.cpp holds this gate).
         if (boot.frames >= 0) { host.bounded = cascade::engine::makeBoundedHooks(service.engine(), std::move(measure)); }
+        if (boot.frames >= 0) { cascade::engine::recordPluginOpens(service.engine()); }   // ...and a bounded run opens NO browser and no folder
         cascade::gui::AppWindow app(host);
         // Empty unless this run is ALLOWED to write - which is not the same as
         // whether the user wants it. run() gates the writing on the stored switch;

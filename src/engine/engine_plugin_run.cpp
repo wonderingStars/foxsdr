@@ -23,7 +23,8 @@
 // of the pass (pumpFrameBegin), the lifecycle runs in the same pass's plugin phase, and the wake creates the instance there - the runner's
 // startPlugin takes the rate and centre of the last rebuild/retune and the DSP thread feeds it from the next block it delivers. So the
 // first block after the pass that applied the signal is the plugin's first block (tests/test_engine_api_03.cpp, group N). THE ONE
-// EXCEPTION (0.99.119): wakes that only the radar scope or a map page asks for are made two a pass (core::stepPluginLifePaced).
+// EXCEPTION (0.99.119): wakes that only the radar scope, a map page, a manual tune or a browser asks for - the signals that want many
+// plugins at once - are made two a pass (core::stepPluginLifePaced, core::pluginHerdWakeCanWait).
 //
 // A WINDOW-LESS HOST RUNS EVERY PLUGIN (owner decision, 2026-10-26): with no front end installed (no applier: the headless engine, a Pi
 // serving the web page) nothing could ever report a window, so AUTO would mean "never wake" and the decoders of a service would be
@@ -447,9 +448,11 @@ void Engine::updatePluginLifecycle() {
         PluginLifeStep step;
     };
     std::vector<Change> changes;  // (empty on the settled pass: nothing allocates)
-    // A HERD WAKES A FEW AT A TIME (0.99.119): this pass's allowance for the wakes that only the radar scope or a map page asks for, taken
-    // in load order. A window-less host's wakes never wait (there AUTO is pinned).
+    // A HERD WAKES A FEW AT A TIME (0.99.119): this pass's allowance for the wakes that only the radar scope, a map page, a manual tune or a
+    // browser asks for, taken in load order. A window-less host's wakes never wait (there AUTO is pinned).
     std::size_t pacedWakesLeft = cascade::core::kPluginPacedWakesPerPass;
+    // A TUNE'S OFFER OUTLIVES THE PASS WHILE A DECODER IS STILL QUEUED FOR IT: the signal is consumed only once nothing asleep is owed one.
+    bool tuneStillQueued = false;
     for (std::size_t i = 0; i < plugins.size() && i < apiPluginKeys_.size(); ++i) {
         const cascade::core::LoadedPlugin& p = plugins[i];
         if (!p.loaded || !cascade::core::pluginCapsHaveLifecycle(p.capabilities)) { continue; }
@@ -459,16 +462,17 @@ void Engine::updatePluginLifecycle() {
         const PluginRun mode = pluginRunModeById(id);
         const PluginUse use = pluginUseOfKeyed(p, key, id, playingKey, sessions);
         PluginLife& life = pluginLife_[id];
+        const bool tuneOffer = audioOutputTunePending_ && p.audioOut != nullptr && playingKey != key;
         const PluginLifeStep step = cascade::core::stepPluginLifePaced(mode, windowless || cascade::core::pluginWanted(use),
-                                                                       !windowless && cascade::core::pluginWakeCanWait(use), nowMs,
+                                                                       !windowless && cascade::core::pluginHerdWakeCanWait(use, tuneOffer), nowMs,
                                                                        pluginDormantAfterMs_, life, pacedWakesLeft);
+        if (tuneOffer && mode == PluginRun::Auto && !life.running) { tuneStillQueued = true; }
         if (step == PluginLifeStep::None) { continue; }
         // A WAKE OR A SLEEP IS LOGGED when the signal made it: a plugin pinned to ALWAYS is started by the user's own press, which has its
         // own line, and has no signal to name.
         if (mode == PluginRun::Auto && !windowless) {
             if (step == PluginLifeStep::Wake) {
-                const char* reason = audioOutputTunePending_ && p.audioOut != nullptr && playingKey != key ? "manual tune"
-                                                                                                           : cascade::core::pluginUseSignal(use);
+                const char* reason = tuneOffer ? "manual tune" : cascade::core::pluginUseSignal(use);
                 cascade::core::diagLogf("plugin: %s woke - %s", p.name.c_str(), reason);
             } else {
                 cascade::core::diagLogf("plugin: %s dormant after 30 s without a use", p.name.c_str());
@@ -476,7 +480,7 @@ void Engine::updatePluginLifecycle() {
         }
         changes.push_back({i, step});
     }
-    audioOutputTunePending_ = false;
+    audioOutputTunePending_ = tuneStillQueued;
     if (changes.empty()) { return; }
 
     // THE RUNNER'S HALF OF A SLEEP FIRST (as the window did: the decoders come off before the interface lets go of its end), then the

@@ -4,9 +4,11 @@
 #include "core/plain_error.hpp"
 
 #include <cctype>
+#include <cstring>
 #include <vector>
 
 #include "core/health_events.hpp"
+#include "core/hpsdr_words.hpp"
 #include "core/i18n.hpp"
 #include "core/source_fallback.hpp"
 #include "core/utf8_text.hpp"
@@ -230,8 +232,149 @@ bool isDeveloperText(std::string_view text) {
     return false;
 }
 
+namespace {
+
+// THE HPSDR SENTENCES IN THE PERSON'S LANGUAGE (lane HL1; core/hpsdr_words.hpp). The source and the engine write them in English; here the English is matched against
+// its own format and the gaps' words are put into the translated format, in order.
+bool matchGaps(const std::string& text, const std::string& format, std::vector<std::string>& gaps) {
+    std::vector<std::string> pieces(1);
+    for (std::size_t i = 0; i < format.size(); ++i) {
+        if (format[i] == '%' && i + 1 < format.size() && (format[i + 1] == 's' || format[i + 1] == 'd')) {
+            pieces.emplace_back();
+            ++i;
+        } else {
+            pieces.back() += format[i];
+        }
+    }
+    gaps.clear();
+    if (pieces.size() == 1) { return text == pieces[0]; }
+    if (text.rfind(pieces[0], 0) != 0) { return false; }
+    std::size_t at = pieces[0].size();
+    for (std::size_t p = 1; p < pieces.size(); ++p) {
+        const bool last = p + 1 == pieces.size();
+        std::size_t next = std::string::npos;
+        if (!last) {
+            next = text.find(pieces[p], at);
+        } else if (text.size() >= at + pieces[p].size() && text.compare(text.size() - pieces[p].size(), pieces[p].size(), pieces[p]) == 0) {
+            next = text.size() - pieces[p].size();
+        }
+        if (next == std::string::npos) { return false; }
+        gaps.push_back(text.substr(at, next - at));
+        at = next + pieces[p].size();
+    }
+    return true;
+}
+
+std::string fillGaps(const std::string& format, const std::vector<std::string>& gaps) {
+    std::string out;
+    std::size_t used = 0;
+    for (std::size_t i = 0; i < format.size(); ++i) {
+        if (format[i] == '%' && i + 1 < format.size() && (format[i + 1] == 's' || format[i + 1] == 'd') && used < gaps.size()) {
+            out += gaps[used++];
+            ++i;
+        } else {
+            out += format[i];
+        }
+    }
+    return out;
+}
+
+// True, and `out` the sentence in the language in force, when `text` is one of the HPSDR sentences.
+bool hpsdrSentence(const std::string& text, std::string& out) {
+    namespace words = cascade::core::hpsdrwords;
+    std::vector<std::string> gaps;
+    for (const char* const format : {words::kNoAnswerSearch, words::kNoAnswerAt, words::kInUse, words::kSeveral, words::kNoData, words::kStopped, words::kCancelled, words::kTooShort, words::kNotHl2}) {
+        if (matchGaps(text, format, gaps)) {
+            out = fillGaps(tr(format), gaps);
+            return true;
+        }
+    }
+    return false;
+}
+
+// The same for a setting the protocol 1 source refused (lane HF1). Not part of hpsdrSentence: that one also says whether a radio did not open or stopped.
+bool hpsdrRefusal(const std::string& text, std::string& out) {
+    namespace words = cascade::core::hpsdrwords;
+    for (const char* const sentence : {words::kLnaRange, words::kAttenRange, words::kNoGainControl, words::kOnlyLna, words::kOnlyAtten, words::kTunesRedPitaya, words::kTunesHl2,
+                                       words::kTunesAtMost, words::kRatesRedPitaya, words::kRatesHpsdr, words::kNotSentLna, words::kNotSentAtten, words::kNotSentRate, words::kNotSentFrequency}) {
+        if (text == sentence) {
+            out = tr(sentence);
+            return true;
+        }
+    }
+    return false;
+}
+
+// KNOWN RADIO PROBLEMS (lane RF1). Failures a person met with no word of what to do: a driver's line in English only, or the general "open the Radio setup page"
+// for a thing that page does not cover. Each is known by the driver's own words (which stay as they are: logs, reports and the classifier read them) and gets a
+// sentence of its own; the driver's words follow whole in "(Details: ...)". `cut`: the text came through the Patch page's 160-byte list line and may end early.
+struct Known {
+    std::string advice;
+    std::string details;
+};
+
+bool knownRadioProblem(const std::string& text, bool cut, Known& out) {
+    const auto has = [&](const char* part) { return text.find(part) != std::string::npos; };
+    out.details = text;
+    // THE SDRPLAY SERVICE: the driver's line is followed by a sentence for the state of the service (source/sdrplay_service.cpp), already in the person's language.
+    static const char kDidNotAnswer[] = "the SDRplay service did not answer: ";
+    static const char kCheck[] = ". Check that the SDRplay API service is running.";
+    if (const std::size_t head = text.find(kDidNotAnswer); head != std::string::npos) {
+        const std::size_t check = text.find(kCheck, head);
+        if (check == std::string::npos) { return false; }
+        out.details = text.substr(0, check);
+        if (cut) {
+            out.advice = tr("The SDRplay service did not answer. Select this radio in the Source section of the receiver to see what is wrong with the service and how to fix it.");
+            return true;
+        }
+        const std::size_t tail = check + sizeof(kCheck) - 1;
+        if (tail + 1 >= text.size()) { return false; }   // no state to say (not Windows)
+        out.advice = trimmed(text.substr(tail + 1));
+        const auto ends = [&](const char* mark) { const std::size_t n = std::strlen(mark); return out.advice.size() >= n && out.advice.compare(out.advice.size() - n, n, mark) == 0; };
+        if (!ends(".") && !ends("ã")) { out.advice += '.'; }   // the stand-in sentence strips a final full stop
+        return true;
+    }
+    if (has("SDRplay SelectDevice failed: ")) {
+        out.advice = tr("The SDRplay service would not give FoxSDR this RSP. Another program, or another radio in FoxSDR, may be using it; a Mirics MSi2500 stick can be listed both as an SDRplay radio and as a Mirics radio, so use only one of the two. Close the other one, then pick the radio again. If nothing else is using it, restart the SDRplay API service.");
+        return true;
+    }
+    // "bound to WinUSB" is the Windows build's wording (usb/usb_device.hpp kBindHint): Zadig is Windows advice only.
+    if (has("no Mirics MSi2500 device found (is it plugged in, and bound to WinUSB?)")) {
+        out.advice = tr("FoxSDR found no Mirics radio it can open. Plug it in, then give it the WinUSB driver: run Zadig (from zadig.akeo.ie), tick Options -> List All Devices, select the radio, choose WinUSB and click Replace Driver. If the SDRplay API is installed and lists this stick as an RSP1, pick that radio instead and leave its driver alone.");
+        return true;
+    }
+    if (has("no RX888 found (is it plugged in, and bound to WinUSB?)")) {
+        out.advice = tr("FoxSDR found no RX888 it can open. Plug it into a USB 3 port, then give it the WinUSB driver: run Zadig (from zadig.akeo.ie), tick Options -> List All Devices, select the RX888, choose WinUSB and click Replace Driver. It appears twice, first as (04B4:00F3) and then, once FoxSDR has loaded its firmware, as (04B4:00F1), so do this for both.");
+        return true;
+    }
+    if (has("the RX888 took the firmware but did not come back as a radio")) {
+        out.advice = tr("The RX888 took its firmware but did not come back. Windows may not have given its second USB identity (04B4:00F1) the WinUSB driver: run Zadig again (from zadig.akeo.ie), tick Options -> List All Devices, select it, choose WinUSB and click Replace Driver, then pick the RX888 again.");
+        return true;
+    }
+    if (has("the RX888 is still in its bootloader after the firmware was sent") || has("the FX3 bootloader refused the firmware")) {
+        out.advice = tr("The RX888 did not take its firmware. Unplug it, plug it back in, then pick it again. If it still fails, use Zadig to check that both of its USB identities (04B4:00F3 and 04B4:00F1) have the WinUSB driver.");
+        return true;
+    }
+    // THE SOUND CARD: what Windows said is in the card's sentence (source/soundcard_source.cpp windowsRefusal).
+    if (has("the card ") && has("E_ACCESSDENIED 0x80070005")) {
+        out.advice = tr("Windows is refusing microphone access, so this sound input cannot be opened. In Windows Settings, open Privacy & security, then Microphone, switch on Microphone access, Let apps access your microphone and Let desktop apps access your microphone, then open the sound card again.");
+        return true;
+    }
+    if (has("the card ") && has("(Windows code 0x")) {
+        out.advice = tr("Windows would not open this sound input. Close other programs that use it, check that Windows lets desktop programs use the microphone (Windows Settings, then Privacy & security, then Microphone), and try again.");
+        return true;
+    }
+    return false;
+}
+
+std::string withDetails(const Known& known) { return known.advice + " " + formatText(tr("(Details: %s)"), known.details.c_str()); }
+
+}  // namespace
+
 std::string plainSourceLine(const std::string& line) {
     if (line.empty()) { return line; }
+    std::string said;
+    if (hpsdrSentence(line, said) || hpsdrRefusal(line, said)) { return said; }
     static const char kDidNotOpen[] = " did not open";
     if (cascade::gui::standInSentence(line)) {
         const std::size_t at = line.find(kDidNotOpen);
@@ -240,16 +383,56 @@ std::string plainSourceLine(const std::string& line) {
         const std::size_t to = line.size() - std::string(cascade::gui::kStandInTail).size();
         std::string why = from < to ? line.substr(from, to - from) : std::string();
         if (why.rfind(": ", 0) == 0) { why.erase(0, 2); }
+        const bool hpsdr = hpsdrSentence(why, said);
+        if (hpsdr || wanted == cascade::core::hpsdrwords::kTheRadio) {
+            const std::string who = wanted == cascade::core::hpsdrwords::kTheRadio ? std::string(tr(cascade::core::hpsdrwords::kTheRadio)) : wanted;
+            return formatText(tr("%s did not open: %s. The receiver is running on the signal generator."), who.c_str(), (hpsdr ? said : why).c_str());
+        }
+        Known known;
+        if (knownRadioProblem(why, false, known)) {
+            return formatText(tr("%s did not open: %s. The receiver is running on the signal generator."), wanted.c_str(), withDetails(known).c_str());
+        }
         if (!isDeveloperText(why)) { return line; }
         const std::string advice = adviceFor(health::classifyRadioOpen("", why));
         // The tail is source_fallback.hpp's own, kept whole: the status bar knows a stand-in by it.
         return wanted + kDidNotOpen + ". " + advice + " " + formatText(tr("(Details: %s)"), why.c_str()) + cascade::gui::kStandInTail;
     }
+    Known known;
+    if (knownRadioProblem(line, false, known)) { return withDetails(known); }
     if (!isDeveloperText(line)) { return line; }
     return std::string(adviceFor(health::classifyRadioOpen("", line))) + " " + formatText(tr("(Details: %s)"), line.c_str());
 }
 
+std::string plainPatchNote(const std::string& note) {
+    // The list line holds 159 bytes (FoxListItem::detail); one that full, or a character short of it, was cut.
+    Known known;
+    return knownRadioProblem(note, note.size() >= 156, known) ? withDetails(known) : note;
+}
+
+bool isHpsdrSentence(const std::string& text) {
+    std::string said;
+    return hpsdrSentence(text, said);
+}
+
+bool isHpsdrStandIn(const std::string& line) {
+    if (!cascade::gui::standInSentence(line)) { return false; }
+    static const std::string kDid = " did not open: ";
+    const std::size_t at = line.find(kDid);
+    if (at == std::string::npos) { return false; }
+    const std::size_t from = at + kDid.size(), to = line.size() - std::string(cascade::gui::kStandInTail).size();
+    return line.substr(0, at) == cascade::core::hpsdrwords::kTheRadio || (from < to && isHpsdrSentence(line.substr(from, to - from)));
+}
+
+bool hpsdrNoAnswerAtHost(const std::string& english, std::string& host) {
+    std::vector<std::string> gaps;
+    if (!matchGaps(english, cascade::core::hpsdrwords::kNoAnswerAt, gaps) || gaps.size() != 1) { return false; }
+    host = gaps[0];
+    return true;
+}
+
 std::string plainStoppedText(const std::string& reason) {
+    std::string said;
+    if (hpsdrSentence(reason, said)) { return said; }
     if (!isDeveloperText(reason)) { return reason; }
     const std::string kept = trimmed(reason);
     return std::string(adviceFor(health::classifyRadioOpen("", kept))) + " " + formatText(tr("(Details: %s)"), kept.c_str());

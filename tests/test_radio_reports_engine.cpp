@@ -49,6 +49,8 @@
 #include "engine/engine.hpp"
 #include "engine/wire_c.hpp"
 #include "gui/app_window.hpp"
+#include "hackrf_fake_usb.hpp"
+#include "source/hackrf_source.hpp"
 #include "test_host.hpp"
 #include "pass_seam.hpp"
 #include "source/device_source.hpp"
@@ -94,6 +96,11 @@ cascade::usb::UsbHostPlace g_usbPlace;   // what the fake radio's "transport" le
 
 class FakeRadio final : public cascade::source::DeviceSource {
 public:
+    // EVERY FAKE RADIO HAS AN ADDRESS OF ITS OWN (the memory is never given back): while a radio is still opening, its refusals are told apart by the object's
+    // address (radio_events.cpp, pointerKey) and one in 5 s per address and control goes out, so the next case's radio, built where the last one was, said
+    // nothing at all (lane RR1).
+    static void* operator new(std::size_t n) { return ::operator new(n); }
+    static void operator delete(void*) noexcept {}
     explicit FakeRadio(const char* key = "rtlsdr") : key_(key) {}
     bool start() override { abort_ = false; return true; }
     void stop() override { abort_ = true; }
@@ -215,7 +222,38 @@ private:
     const char* error_ = "";
 };
 
+// A stand-in HackRF bus (empty: no HackRF): the shipping driver opens it and the shipping list function names it.
+std::mutex g_hackMutex;
+std::vector<cascade::usb::UsbDeviceInfo> g_hackBus;
+std::uint8_t g_hackBoardId = 2;
+void setHack(const std::string& serial, const std::string& product, std::uint8_t boardId) {
+    std::lock_guard<std::mutex> lk(g_hackMutex);
+    g_hackBus.clear();
+    if (!serial.empty()) {
+        cascade::usb::UsbDeviceInfo d;
+        d.vid = 0x1D50;
+        d.pid = 0x6089;
+        d.path = "\\\\?\\usb#vid_1d50&pid_6089#fake" + serial;
+        d.serial = serial;
+        d.description = product;
+        g_hackBus.push_back(d);
+    }
+    g_hackBoardId = boardId;
+}
+
 std::unique_ptr<cascade::source::DeviceSource> makeFake(const std::string& kind) {
+    if (kind == "hackrf") {
+        std::lock_guard<std::mutex> lk(g_hackMutex);
+        auto src = std::make_unique<cascade::source::HackRfSource>();
+        auto owned = std::make_unique<cascade::test::FakeHackRfUsb>();
+        owned->boardId = g_hackBoardId;
+        auto holder = std::make_shared<std::unique_ptr<cascade::usb::UsbDevice>>(std::move(owned));
+        src->setTransportForTest(g_hackBus, [holder](const std::string&, std::string& error) {
+            if (*holder == nullptr) { error = "fake: already handed out"; }
+            return std::move(*holder);
+        });
+        return src;
+    }
     if (kind == "soapy") { return std::make_unique<FakeSoapy>(); }
     if (kind == "rtltcp") {
         if (g_realTcp.load()) { return std::make_unique<cascade::source::RtlTcpSource>(); }
@@ -229,7 +267,10 @@ std::mutex g_scanMutex;
 std::vector<cascade::source::NativeDeviceInfo> g_native;
 std::vector<cascade::source::NativeDeviceInfo> fakeScan() {
     std::lock_guard<std::mutex> lk(g_scanMutex);
-    return g_native;
+    std::vector<cascade::source::NativeDeviceInfo> out = g_native;
+    std::lock_guard<std::mutex> hl(g_hackMutex);
+    for (cascade::source::NativeDeviceInfo& d : cascade::source::hackRfDevicesFrom(g_hackBus)) { out.push_back(std::move(d)); }
+    return out;
 }
 void setNative(std::vector<cascade::source::NativeDeviceInfo> v) {
     std::lock_guard<std::mutex> lk(g_scanMutex);
@@ -270,7 +311,37 @@ struct AppWindowTestAccess {
         cascade::engine::Engine::testHooks_.nativeScan = &fakeScan;
         cascade::engine::Engine::testHooks_.soapyScan = &fakeSoapy;
     }
-    static void restore(AppWindow& a, const cascade::core::AppConfig& c) { passseam::on(th::engine(a), [&] { th::applyConfig(a, c); }); }
+    // A SETTING SENT TO A USB RADIO IS ANSWERED ON ITS OWN WORKER (engine_radio_ops.cpp): the sending thread waits for it no longer than
+    // RadioOpLane::kInlineBudget (250 ms), and what follows the answer - a refusal's report among it - runs on a later pass. A busy PC takes longer than that,
+    // so a helper below that can send a setting ends here: the radios' own step of the pass until none has a call out. False (a failed check) after 30 s.
+    static bool lanesIdle(AppWindow& a) {
+        const auto t0 = std::chrono::steady_clock::now();
+        for (;;) {
+            passseam::custom(th::engine(a), [&] {
+                auto& e = th::engine(a);
+                for (std::size_t s = 0; s < cascade::engine::kMaxReceivers; ++s) {
+                    if (!e.receivers_[s]) { continue; }
+                    cascade::engine::Engine::SlotScope scope(&e, s);
+                    e.pollRadioOps();
+                }
+            });
+            const bool busy = passseam::read<bool>(th::engine(a), [&] {
+                for (const auto& r : th::engine(a).receivers_) {
+                    if (r && r->radioOps_.busy()) { return true; }
+                }
+                return false;
+            });
+            if (!busy) { return true; }
+            if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(30)) { return false; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    }
+    // Every radio setting's call starts this late (nullptr: at once): a radio, or a PC, slower than the inline wait, made on purpose.
+    static void holdRadioWork(void (*hold)()) { cascade::engine::Engine::testHooks_.radioWorkStarting = hold; }
+    static void restore(AppWindow& a, const cascade::core::AppConfig& c) {
+        passseam::on(th::engine(a), [&] { th::applyConfig(a, c); });
+        CHECK(lanesIdle(a));
+    }
     static void clock(AppWindow& a, double t) { passseam::on(th::engine(a), [&] { th::engine(a).savedRadioRetryClockS_ = t; }); }
     static void poll(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).pollSavedRadioRetry(); }); }
     static bool pending(AppWindow& a) { return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).deviceOpenPending_; }); }
@@ -281,10 +352,13 @@ struct AppWindowTestAccess {
             if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(20)) { return false; }
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
-        return true;
+        return lanesIdle(a);   // an open that landed can carry a tune across to the radio, on the radio's worker
     }
     static bool deviceOpen(AppWindow& a) { return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).device_ != nullptr; }); }
     static void selectFileRow(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).selectSource(1); }); }
+    static void healthPoll(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).healthPoll(); }); }
+    static void stopReceiver(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).stopReceiver("test"); }); }
+    static bool silentWatching(AppWindow& a) { return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).rx().silentWatch_; }); }
     static void selectGenerator(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).selectSource(0); }); }
     static int attempts(AppWindow& a) { return passseam::read<int>(th::engine(a), [&] { return th::engine(a).savedRadioRetryAttempts_; }); }
     static void usbArrives(AppWindow& a) {
@@ -366,6 +440,38 @@ struct AppWindowTestAccess {
     static void setLaunches(AppWindow& a, std::uint64_t n) { passseam::on(th::engine(a), [&] { th::engine(a).telemetryLaunches_ = n; }); }
     static void restoreExtra(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).restoreExtraRadioDevice("rtlsdr", kArgs, 2.4e6, std::string(), 100.0e6); }); }
     static void quit(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).radioReportsQuit(); }); }
+    // The stand-in walk leaves the classic window's rows without the "(native)" the real walk adds; add it, so a test can see it kept.
+    static void rowsAsTheRealWalkWritesThem(AppWindow& a) {
+        passseam::on(th::engine(a), [&] { for (std::string& r : th::engine(a).nativeRowLabels_) { r += " (native)"; } });
+    }
+    // What a user reads about the radios: the found list (both windows' labels), the open source's name and the model the deck and the report use.
+    struct Names { std::string list, row, source, model; };
+    // The radio's name in the published DEVICES list, which the new window (and the browser page) shows.
+    static std::string published(AppWindow& a, const std::string& serial) {
+        passseam::on(th::engine(a), [&] { th::engine(a).publishReceiverState(); });
+        const std::int32_t n = a.engineApi_->read_list(a.uiSession_, FOXAPI_LIST_DEVICES, 0, nullptr);
+        for (std::int32_t i = 0; i < n; ++i) {
+            FoxListItem it{};
+            it.structSize = sizeof(it);
+            (void)a.engineApi_->read_list(a.uiSession_, FOXAPI_LIST_DEVICES, static_cast<std::uint32_t>(i), &it);
+            if (std::string(it.name).find(serial) != std::string::npos) { return it.name; }
+        }
+        return {};
+    }
+    static Names names(AppWindow& a, const std::string& args) {
+        return passseam::read<Names>(th::engine(a), [&] {
+            auto& e = th::engine(a);
+            Names n;
+            for (std::size_t i = 0; i < e.nativeDevices_.size(); ++i) {
+                if (e.nativeDevices_[i].args != args) { continue; }
+                n.list = e.nativeDevices_[i].label;
+                if (i < e.nativeRowLabels_.size()) { n.row = e.nativeRowLabels_[i]; }
+            }
+            if (e.device_ != nullptr) { n.source = e.device_->name(); }
+            n.model = e.deviceModel_;
+            return n;
+        });
+    }
     // The REAL consent command, as the checkbox's click sends it (mints or deletes the install id, then the reporter follows: radioReportsRefreshIdentity).
     static void consent(AppWindow& a, int on) { passseam::on(th::engine(a), [&] { (void)th::engine(a).applyCommand(cascade::core::cmd::makeInt(FOXAPP_OP_TELEMETRY_CONSENT, on)); }); }
     static std::uint64_t openFailures(AppWindow& a) { return passseam::read<std::uint64_t>(th::engine(a), [&] { return th::engine(a).radioOpenFailures_; }); }
@@ -384,9 +490,15 @@ struct AppWindowTestAccess {
         const auto q = cascade::core::cmd::makeText(op, text);
         passseam::on(th::engine(a), [&] { (void)th::engine(a).applyCommand(q.c, q.longText); });
     }
-    static void retune(AppWindow& a, double hz) { passseam::on(th::engine(a), [&] { th::engine(a).applyRetuneNow(hz); }); }
+    static void retune(AppWindow& a, double hz) {
+        passseam::on(th::engine(a), [&] { th::engine(a).applyRetuneNow(hz); });
+        CHECK(lanesIdle(a));
+    }
     // SLEEP AND REPLUG, and where an out-of-range setting came from
-    static void send(AppWindow& a, const FoxCommand& c) { passseam::on(th::engine(a), [&] { (void)th::engine(a).applyCommand(c, std::string()); }); }
+    static void send(AppWindow& a, const FoxCommand& c) {
+        passseam::on(th::engine(a), [&] { (void)th::engine(a).applyCommand(c, std::string()); });
+        CHECK(lanesIdle(a));
+    }
     static void tuneBookmarkAt(AppWindow& a, double hz) {
         passseam::on(th::engine(a), [&] {
             cascade::core::Bookmark b;
@@ -396,6 +508,7 @@ struct AppWindowTestAccess {
             b.bandwidthHz = 12500.0;
             th::engine(a).tuneToBookmark(b);
         });
+        CHECK(lanesIdle(a));
     }
     static void tickedBookmarkAt(AppWindow& a, double hz) {
         passseam::on(th::engine(a), [&] {
@@ -410,6 +523,7 @@ struct AppWindowTestAccess {
     }
     static void restoreExtraAt(AppWindow& a, const std::string& args, double centreHz) {
         passseam::on(th::engine(a), [&] { th::engine(a).restoreExtraRadioDevice("rtlsdr", args, 2.4e6, std::string(), centreHz); });
+        CHECK(lanesIdle(a));
     }
     // LISTEN on every ticked row, and the monitor's own pass step: a press made while the engine still has the patch view to close waits there for its first tune
     static void listenAirband(AppWindow& a) {
@@ -418,6 +532,7 @@ struct AppWindowTestAccess {
             (void)th::engine(a).applyCommand(q.c, q.longText);
             for (int i = 0; i < 3 && th::engine(a).airbandStartPending_; ++i) { th::engine(a).airbandFrame(); }
         });
+        CHECK(lanesIdle(a));
     }
     // a Patch page radio node tuned to `freqHz`, run until the patch has opened it (the shape tests/test_ppm_app.cpp uses)
     static bool openPatchRadioAt(AppWindow& a, const std::string& device, double freqHz) {
@@ -444,7 +559,7 @@ struct AppWindowTestAccess {
             if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(20)) { return false; }
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
-        return true;
+        return lanesIdle(a);
     }
     // THE PATCH PAGE'S RADIO NODE, in steps: put one on a running patch, let the patch look at it, switch it off.
     static cascade::core::patch::NodeId addPatchRadio(AppWindow& a, const std::string& device) {
@@ -485,9 +600,18 @@ struct AppWindowTestAccess {
         }
     }
     static double rateOf(AppWindow& a) { return passseam::read<double>(th::engine(a), [&] { return th::engine(a).rx().pipeline_.activeSource().sampleRateHz(); }); }
-    static void scanStep(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).scannerFrame(); }); }
-    static void pluginPreset(AppWindow& a, const CascadePreset& ps) { passseam::on(th::engine(a), [&] { th::engine(a).applyPluginPreset(cascade::core::LoadedPlugin{}, ps); }); }
-    static void pollRetune(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).pollPendingRetune(); }); }
+    static void scanStep(AppWindow& a) {
+        passseam::on(th::engine(a), [&] { th::engine(a).scannerFrame(); });
+        CHECK(lanesIdle(a));
+    }
+    static void pluginPreset(AppWindow& a, const CascadePreset& ps) {
+        passseam::on(th::engine(a), [&] { th::engine(a).applyPluginPreset(cascade::core::LoadedPlugin{}, ps); });
+        CHECK(lanesIdle(a));
+    }
+    static void pollRetune(AppWindow& a) {
+        passseam::on(th::engine(a), [&] { th::engine(a).pollPendingRetune(); });
+        CHECK(lanesIdle(a));
+    }
     // the engine's own power watcher (the one its first pass starts), told of an event the way the OS tells it
     static void powerEvent(AppWindow& a, cascade::core::sys::PowerEvent e) {
         passseam::on(th::engine(a), [&] {
@@ -507,6 +631,27 @@ struct AppWindowTestAccess {
         });
     }
     static bool retryArmed(AppWindow& a) { return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).savedRadioRetryBusy_; }); }
+    // THE SERIES OF ONE NAMED RADIO (slot 0 is the first radio), for a question asked about a radio other than the first
+    static bool retryArmedOf(AppWindow& a, std::size_t slot) {
+        return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).receivers_[slot] != nullptr && th::engine(a).receivers_[slot]->savedRadioRetryBusy_; });
+    }
+    static void armRetryOf(AppWindow& a, std::size_t slot) { passseam::on(th::engine(a), [&] { th::engine(a).receivers_[slot]->savedRadioRetryBusy_ = true; }); }
+    // One retry poll of that radio, as the pass makes it for an added radio (engine_radios.cpp), and the wait for any open it started.
+    static void pollRadio(AppWindow& a, std::size_t slot) {
+        passseam::on(th::engine(a), [&] {
+            cascade::engine::Engine::SlotScope scope(&th::engine(a), slot);
+            th::engine(a).pollSavedRadioRetry();
+        });
+        const auto t0 = std::chrono::steady_clock::now();
+        while (passseam::read<bool>(th::engine(a), [&] { return th::engine(a).receivers_[slot]->deviceOpenPending_; }) && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(20)) {
+            passseam::custom(th::engine(a), [&] {
+                cascade::engine::Engine::SlotScope scope(&th::engine(a), slot);
+                th::engine(a).pollSourceAsync();
+            });
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    }
+    static void clockOf(AppWindow& a, std::size_t slot, double t) { passseam::on(th::engine(a), [&] { th::engine(a).receivers_[slot]->savedRadioRetryClockS_ = t; }); }
     // A PATCH or the AIRBAND MONITOR holding the radios, as far as the saved radio is concerned
     static void setPatchRunning(AppWindow& a, bool on) { passseam::on(th::engine(a), [&] { th::engine(a).patchRunning_ = on; }); }
     static void setAirbandListening(AppWindow& a, bool on) { passseam::on(th::engine(a), [&] { th::engine(a).airbandListening_ = on; }); }
@@ -514,6 +659,10 @@ struct AppWindowTestAccess {
     static void answer(AppWindow& a, bool move) {
         auto q = cascade::core::cmd::make(FOXAPP_OP_RADIO_HANDOFF);
         q.ival[0] = move ? 1 : 0;
+        passseam::on(th::engine(a), [&] { (void)th::engine(a).applyCommand(q, std::string()); });
+    }
+    static void removeRadio(AppWindow& a, int number) {
+        auto q = cascade::core::cmd::makeInt(FOXAPI_OP_RADIO_REMOVE, number);
         passseam::on(th::engine(a), [&] { (void)th::engine(a).applyCommand(q, std::string()); });
     }
     static void takeQueued(AppWindow& a, bool on) { passseam::on(th::engine(a), [&] { th::engine(a).rx().iqStartQueued_ = on; }); }
@@ -618,7 +767,7 @@ struct Rig {
 };
 
 std::vector<json> queued(const std::string& dir) {
-    (void)rr::global().waitDiskIdleForTest(5000);   // (a driver's report waits for no file, lane E27: let the writer finish before the folder is read)
+    CHECK(rr::global().waitDiskIdleForTest(30000));   // (a driver's report waits for no file, lane E27: the writer has finished before the folder is read, or the read is no proof)
     std::vector<json> out;
     std::error_code ec;
     std::vector<fs::path> files;
@@ -884,6 +1033,140 @@ void handoffScenarios(std::vector<json>& everything) {
         for (const json& o : ofKind(q, "radio_open")) { if (o["body"]["phase"] == "ok") { ++oks; } }
         CHECK(oks == 1);
         keep(q);
+    }
+    // TW1 (0.99.119): THE SAME, FOR RADIO 2. A freeze report of 0.99.112 from a PC with two FoxSDR windows shows the question asked about radio 2 and the saved-radio retry going on behind it
+    // (attempts 1 to 3 of 4 after the "asking" line): the pass cancelled the FIRST radio's series, whichever radio the question was about.
+    {
+        std::printf("  busy on radio 2, and the holder is another FoxSDR window: radio 2's retries stop, the first radio's are left alone\n");
+        resetFake();
+        g_failures = 1;
+        g_failText = cascade::usb::kInUseError;
+        Holder other("release");
+        CHECK(other.started);
+        th::TestWindow app;
+        Rig rig("handoffradio2");
+        rig.start();
+        Access::startHandoff(app);
+        Access::clock(app, 0.0);
+        cascade::core::AppConfig cfg = savedRadio();
+        cfg.sourceKind = "siggen";
+        cfg.nativeArgs.clear();
+        cascade::core::SavedRadio second;
+        second.number = 2;
+        second.sourceKind = "rtlsdr";
+        second.args = kArgs;
+        second.sampleRateHz = 2.4e6;
+        second.centerHz = 100.0e6;
+        second.volume = 0.0;
+        cfg.radios = {second};
+        Access::restore(app, cfg);
+        CHECK(g_opens == 1);
+        CHECK(Access::retryArmedOf(app, 1));   // radio 2 was busy: its series is armed until the search has answered
+        Access::armRetryOf(app, 0);            // ...and the first radio is waiting for a radio of its own
+        CHECK(waitHandoffState(app, "ask", 8000));
+        CHECK(!Access::retryArmedOf(app, 1));  // no retry loop behind the question
+        CHECK(Access::retryArmedOf(app, 0));   // the other radio's series is not the question's to end
+        double t = 0.0;
+        for (int i = 0; i < 5; ++i) {
+            t += 20.0;
+            Access::clockOf(app, 1, t);   // the retry clock is each radio's own
+            Access::pollRadio(app, 1);
+        }
+        CHECK(g_opens == 1);                   // radio 2 was not tried again behind the question
+        Access::answer(app, false);
+        // The control for the line above: the same poll DOES try radio 2 once its series is armed again, so a poll that could never open
+        // anything is not what made the count stay at one.
+        Access::armRetryOf(app, 1);
+        t += 100.0;
+        Access::clockOf(app, 1, t);
+        Access::pollRadio(app, 1);
+        CHECK(g_opens == 2);
+        keep(queued(rig.qdir()));
+    }
+    // TW1: the radio the question is about is REMOVED while the question is open. The question goes with it; "Move it here" afterwards has no
+    // radio to open into (before the fix it reached through the removed radio's empty slot).
+    {
+        std::printf("  radio 2 is removed while its question is open: the question goes with it, and Move it here opens nothing\n");
+        std::fflush(stdout);
+        resetFake();
+        g_failures = 1;
+        g_failText = cascade::usb::kInUseError;
+        Holder other("release");
+        CHECK(other.started);
+        th::TestWindow app;
+        Rig rig("handoffgone");
+        rig.start();
+        Access::startHandoff(app);
+        Access::clock(app, 0.0);
+        cascade::core::AppConfig cfg = savedRadio();
+        cfg.sourceKind = "siggen";
+        cfg.nativeArgs.clear();
+        cascade::core::SavedRadio second;
+        second.number = 2;
+        second.sourceKind = "rtlsdr";
+        second.args = kArgs;
+        second.sampleRateHz = 2.4e6;
+        second.centerHz = 100.0e6;
+        second.volume = 0.0;
+        cfg.radios = {second};
+        Access::restore(app, cfg);
+        CHECK(waitHandoffState(app, "ask", 8000));
+        Access::removeRadio(app, 2);
+        CHECK(Access::handoffFact(app, "radio.handoff").find("\task\t") == std::string::npos);
+        Access::answer(app, true);
+        for (int i = 0; i < 300; ++i) {
+            Access::pumpHandoff(app);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        CHECK(g_opens == 1);
+        CHECK(Access::handoffFact(app, "radio.handoff").find("\tmoving\t") == std::string::npos);
+        keep(queued(rig.qdir()));
+    }
+    // TW1: removed while a worker is still out - the search for the holder, or the release it was asked for. The worker's answer is dropped.
+    for (const bool whileMoving : {false, true}) {
+        std::printf("  radio 2 is removed while %s: the answer is dropped, nothing opens\n", whileMoving ? "the move is under way" : "the holder is being looked for");
+        std::fflush(stdout);
+        resetFake();
+        g_failures = 1;
+        g_failText = cascade::usb::kInUseError;
+        Holder other("release");
+        CHECK(other.started);
+        th::TestWindow app;
+        Rig rig(whileMoving ? "handoffgonemoving" : "handoffgonesearching");
+        rig.start();
+        Access::startHandoff(app);
+        Access::clock(app, 0.0);
+        cascade::core::AppConfig cfg = savedRadio();
+        cfg.sourceKind = "siggen";
+        cfg.nativeArgs.clear();
+        cascade::core::SavedRadio second;
+        second.number = 2;
+        second.sourceKind = "rtlsdr";
+        second.args = kArgs;
+        second.sampleRateHz = 2.4e6;
+        second.centerHz = 100.0e6;
+        second.volume = 0.0;
+        cfg.radios = {second};
+        Access::restore(app, cfg);
+        if (whileMoving) {
+            CHECK(waitHandoffState(app, "ask", 8000));
+            Access::answer(app, true);
+        }
+        // Nothing has pumped since, so the worker's answer is still to be taken: "searching" or "moving", neither of which is put on the screen.
+        CHECK(Access::handoffFact(app, "radio.handoff").empty());
+        Access::removeRadio(app, 2);
+        for (int i = 0; i < 300; ++i) {
+            Access::pumpHandoff(app);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        CHECK(g_opens == 1);
+        CHECK(Access::handoffFact(app, "radio.handoff").empty());
+        // The dropped answer left nothing behind: the next busy radio is asked about as the first one was.
+        g_failures = 1;
+        Access::restore(app, cfg);
+        CHECK(waitHandoffState(app, "ask", 8000));
+        Access::answer(app, false);
+        keep(queued(rig.qdir()));
     }
     {
         std::printf("  busy, and no FoxSDR window holds it: the plain sentence, once, no move; the retries go on as before\n");
@@ -2299,6 +2582,69 @@ static void failureSentencesLeaveInEnglishTest(std::vector<json>& everything) {
 }
 
 // (its own function: main() is at the stack limit, see the 0.99.112 review fixes)
+// A RADIO THAT OPENS AND SENDS NOTHING IS SAID ON SCREEN (silent-user-loss L3, 2026-12-08). The report of it (below) reaches us; the person at the
+// window saw an open radio, an empty spectrum and no word why, because several drivers take a read that times out for ever. Usage reporting is OFF
+// here: what a person is told does not depend on it. Break-it: take noteSilentRadio out of Engine::healthPoll and the two "is said" checks fail;
+// take its samples test out and "gone once samples arrive" fails; take its running test out and "a stopped receiver" fails.
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void silentRadioIsSaidOnScreenTest() {
+    std::printf("  a radio that opens and sends nothing is said on screen after 10 s, and only while it is true\n");
+    const std::string kSaid = "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, "
+                              "then pick the radio again. If it is on a USB hub, try a port on the computer itself.";
+    resetFake();
+    g_silent = true;
+    th::TestWindow app;
+    Rig rig("silentsaid");
+    rig.start(false);
+    Access::restore(app, savedRadio());
+    CHECK(Access::deviceOpen(app));
+    // A STOPPED RECEIVER READS NOTHING AND THAT IS NOT THE RADIO'S FAULT
+    Access::startReceiver(app);
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) != kSaid);   // only just started
+    Access::stopReceiver(app);
+    Access::healthPoll(app);
+    Access::ageSession(app, 11);   // (the engine's clock is moved on; nothing sleeps)
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) != kSaid);
+    // started again: the ten seconds are counted from here
+    Access::startReceiver(app);
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) != kSaid);
+    Access::ageSession(app, 8);
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) != kSaid);   // eight seconds is not yet ten
+    Access::ageSession(app, 3);
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) == kSaid);   // is said
+    // ...gone once samples arrive
+    g_silent = false;
+    for (int i = 0; i < 100; ++i) {   // (up to five seconds for the source thread's next read, on a loaded machine)
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        Access::healthPoll(app);
+        if (Access::sourceError(app) != kSaid) { break; }
+    }
+    CHECK(Access::sourceError(app) != kSaid);
+    // a radio that opens silent again, and the person leaves it: the sentence goes with it
+    g_silent = true;
+    Access::restore(app, savedRadio());
+    Access::startReceiver(app);
+    Access::healthPoll(app);
+    Access::ageSession(app, 11);
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) == kSaid);   // is said
+    // THE WATCH IS THE RADIO'S AND ENDS WITH IT: the next source may rightly send nothing (a paused recording). Left stopped, so that no sample of the
+    // generator can end the watch for it.
+    Access::stopReceiver(app);
+    Access::selectGenerator(app);
+    CHECK(!Access::silentWatching(app));
+    Access::healthPoll(app);
+    CHECK(Access::sourceError(app) != kSaid);
+    g_silent = false;
+}
+
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
@@ -2491,8 +2837,10 @@ cascade::core::AppConfig savedRadioAs(const std::string& args) {
 }
 
 // A distinct radio for each case (a repeated refusal of one control within five seconds is folded, by radio), listed by the fake scan so that it has its own label.
+// A SECOND RUN OF THE SAME SCENARIOS TAKES OTHER SERIALS: a radio's refusal is said once in 5 s (radio_events), so the same serial again is silent.
+int g_radioArgsBase = 0;
 std::string radioArgs(int n) {
-    const std::string args = "serial=E1ENG" + std::to_string(1000 + n);
+    const std::string args = "serial=E1ENG" + std::to_string(1000 + g_radioArgsBase + n);
     setNative({{"rtlsdr", "Generic RTL2832U", args}});
     return args;
 }
@@ -2514,8 +2862,9 @@ std::string fromOf(const std::vector<json>& q, const char* control) {
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
-static void settingFromScenarios(std::vector<json>& everything) {
+static void settingFromScenarios(std::vector<json>& everything, const char* radio = "a radio that answers at once") {
     auto keep = [&everything](const std::vector<json>& m) { everything.insert(everything.end(), m.begin(), m.end()); };
+    std::printf("  where an out-of-range setting came from, with %s\n", radio);
     constexpr double kTooLow = 10.0e6;   // below the fake radio's 24 MHz
     struct Case {
         const char* what;
@@ -2718,6 +3067,17 @@ static void settingFromScenarios(std::vector<json>& everything) {
     }
 }
 
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void slowSettingFromScenarios(std::vector<json>& everything) {
+    Access::holdRadioWork(+[] { std::this_thread::sleep_for(std::chrono::milliseconds(400)); });   // past RadioOpLane::kInlineBudget (250 ms)
+    g_radioArgsBase = 100;
+    settingFromScenarios(everything, "a radio slower than the engine's inline wait");
+    g_radioArgsBase = 0;
+    Access::holdRadioWork(nullptr);
+}
+
 // waits (the pass running) until the queue holds a message of `kind`
 bool waitQueued(cascade::gui::AppWindow& a, const Rig& rig, const char* kind, int ms = 10000) {
     const auto t0 = std::chrono::steady_clock::now();
@@ -2817,6 +3177,105 @@ static void sleepAndReplugScenarios(std::vector<json>& everything) {
     }
 }
 
+// THE HACKRF PRO (it has the One's USB id; the board id says which it is): every name a user or a report reads once it is open.
+__declspec(noinline) void hackRfProScenarios(std::vector<json>& everything) {   // (its frame stays out of main's)
+    const auto check = [](const char* what, const std::string& got, const std::string& want) {
+        if (got != want) { std::printf("     %s is \"%s\", wanted \"%s\"\n", what, got.c_str(), want.c_str()); }
+        CHECK(got == want);
+    };
+    const auto namesAre = [&check](const Access::Names& n, const std::string& name, const std::string& serial, const std::string& rowSuffix) {
+        check("the found list", n.list, name + " (serial " + serial + ")");
+        check("the classic window's row", n.row, name + " (serial " + serial + ")" + rowSuffix);
+        check("the source's name", n.source, "HackRF: " + name + " (serial " + serial + ")");
+        check("the model", n.model, name);
+    };
+    // the opens' and the scan's reports carry the model and a radio key made of it
+    const auto reportsAre = [&check](const std::vector<json>& q, const std::string& name, const std::string& slug, const std::string& serial) {
+        int oks = 0;
+        for (const json& o : ofKind(q, "radio_open")) {
+            if (o["body"]["phase"] != "ok") { continue; }
+            ++oks;
+            check("radio_open ok model", o["body"]["model"].get<std::string>(), name);
+            check("radio_open ok radioKey", o["radioKey"].get<std::string>(), slug + ":" + serial);
+        }
+        CHECK(oks == 1);
+    };
+    const struct { const char* tag; const char* serial; const char* product; std::uint8_t boardId; const char* before; const char* after; const char* slug; } picks[] = {
+        // a Pro as its firmware presents it
+        {"hpro", "00000000000000000000000033000001", "HackRF Pro", 5, "HackRF Pro", "HackRF Pro", "hackrf-pro"},
+        // board id 5 behind a product string that says One: the open corrects the list
+        {"hpro-late", "00000000000000000000000033000002", "HackRF One", 5, "HackRF One", "HackRF Pro", "hackrf-pro"},
+        {"hone", "00000000000000000000000033000003", "HackRF One", 4, "HackRF One", "HackRF One", "hackrf-one"},
+    };
+    for (const auto& p : picks) {
+        std::printf("  HackRF: picked from the list (%s)\n", p.tag);
+        resetFake();
+        setNative({});
+        setHack(p.serial, p.product, p.boardId);
+        const std::string args = std::string("serial=") + p.serial;
+        const auto window = std::make_unique<th::TestWindow>();   // (on the heap: a window is too big for main's stack)
+        cascade::gui::AppWindow& app = *window;
+        Rig rig(p.tag);
+        rig.start();
+        Access::scanNative(app);
+        check("the list before the open", Access::names(app, args).list, std::string(p.before) + " (serial " + p.serial + ")");
+        Access::rowsAsTheRealWalkWritesThem(app);
+        Access::selectNative(app, 0);
+        CHECK(Access::settle(app));
+        CHECK(Access::deviceOpen(app));
+        namesAre(Access::names(app, args), p.after, p.serial, " (native)");
+        check("the published device list", Access::published(app, p.serial), std::string(p.after) + " (serial " + p.serial + ")");
+        const std::vector<json> q = queued(rig.qdir());
+        reportsAre(q, p.after, p.slug, p.serial);
+        everything.insert(everything.end(), q.begin(), q.end());
+        Access::scanNative(app);   // a later walk goes on saying it
+        namesAre(Access::names(app, args), p.after, p.serial, "");
+        Access::selectGenerator(app);
+    }
+    {
+        // A configuration saved while the radio was called "HackRF One" holds the driver and the serial: the radio is found and opened, and is a Pro from then on.
+        std::printf("  HackRF: a saved radio from before the new name is restored\n");
+        resetFake();
+        setNative({});
+        const std::string serial = "00000000000000000000000033000004";
+        setHack(serial, "HackRF One", 5);
+        cascade::core::AppConfig cfg = savedRadioAs("serial=" + serial);
+        cfg.sourceKind = "hackrf";
+        const auto window = std::make_unique<th::TestWindow>();   // (on the heap: a window is too big for main's stack)
+        cascade::gui::AppWindow& app = *window;
+        Rig rig("hpro-saved");
+        rig.start();
+        Access::restore(app, cfg);
+        CHECK(Access::deviceOpen(app));
+        namesAre(Access::names(app, "serial=" + serial), "HackRF Pro", serial, "");
+        check("the published device list", Access::published(app, serial), "HackRF Pro (serial " + serial + ")");
+        const std::vector<json> q = queued(rig.qdir());
+        reportsAre(q, "HackRF Pro", "hackrf-pro", serial);
+        everything.insert(everything.end(), q.begin(), q.end());
+        const cascade::core::AppConfig saved = Access::savedConfig(app);
+        CHECK(saved.sourceKind == "hackrf" && saved.nativeArgs == "serial=" + serial);
+        Access::selectGenerator(app);
+    }
+    {
+        std::printf("  HackRF: a patch-page radio\n");
+        resetFake();
+        setNative({});
+        const std::string serial = "00000000000000000000000033000005";
+        setHack(serial, "HackRF One", 5);
+        const auto window = std::make_unique<th::TestWindow>();   // (on the heap: a window is too big for main's stack)
+        cascade::gui::AppWindow& app = *window;
+        Rig rig("hpro-patch");
+        rig.start();
+        Access::scanNative(app);
+        CHECK(Access::openPatchRadioAt(app, cascade::core::patch::makeDeviceKey("hackrf", "serial=" + serial), 100.0e6));
+        check("the found list", Access::names(app, "serial=" + serial).list, "HackRF Pro (serial " + serial + ")");
+        const std::vector<json> q = queued(rig.qdir());
+        reportsAre(q, "HackRF Pro", "hackrf-pro", serial);
+        everything.insert(everything.end(), q.begin(), q.end());
+    }
+    setHack("", "", 2);
+}
+
 int main(int argc, char** argv) {
     if (argc >= 3 && std::string(argv[1]) == "--holder") { return holderMain(argv[2]); }
     std::printf("test_radio_reports_engine\n");
@@ -2828,12 +3287,24 @@ int main(int argc, char** argv) {
         startupRestoreTimingScenario();
         return testSummary("test_radio_reports_engine (the start-up restore alone)");
     }
+    // The radio that sends nothing, alone: FOXSDR_RRE_ONLY=silentradio.
+    if (const char* only = std::getenv("FOXSDR_RRE_ONLY"); only != nullptr && std::string(only) == "silentradio") {
+        silentRadioIsSaidOnScreenTest();
+        return testSummary("test_radio_reports_engine (silentradio only)");
+    }
     // The saved radio's scenarios alone: FOXSDR_RRE_ONLY=savedradio.
     if (const char* only = std::getenv("FOXSDR_RRE_ONLY"); only != nullptr && std::string(only) == "savedradio") {
         std::vector<json> mine;
         retryJournalScenarios(mine);
         savedRadioArrivalScenarios(mine);
         return testSummary("test_radio_reports_engine (savedradio only)");
+    }
+    // The `from` word's scenarios alone: FOXSDR_RRE_ONLY=from.
+    if (const char* only = std::getenv("FOXSDR_RRE_ONLY"); only != nullptr && std::string(only) == "from") {
+        std::vector<json> mine;
+        settingFromScenarios(mine);
+        slowSettingFromScenarios(mine);
+        return testSummary("test_radio_reports_engine (from only)");
     }
     // The lane's own scenario alone, for a quick look (the whole file takes about a minute): FOXSDR_RRE_ONLY=slowdisk.
     if (const char* only = std::getenv("FOXSDR_RRE_ONLY"); only != nullptr && std::string(only) == "slowdisk") {
@@ -3175,6 +3646,8 @@ int main(int argc, char** argv) {
     patchOpenJournalTest(everything);
     failureSentencesLeaveInEnglishTest(everything);
 
+    silentRadioIsSaidOnScreenTest();
+
     // --- OPENED, NO SAMPLES (L3) -----------------------------------------------------------------------------------------------------------------------
     {
         std::printf("  a radio that opens and gives no samples: reported after 20 s; one that gives samples: nothing\n");
@@ -3482,7 +3955,11 @@ int main(int argc, char** argv) {
     }
 
     settingFromScenarios(everything);
+    // THE SAME AGAIN WITH THE RADIO'S WORKER SLOWER THAN THE INLINE WAIT (a busy PC, a slow USB radio): each report is filed on a LATER pass, and must still
+    // be there with the same word, which the radio's lane carries across (RadioOpLane::Op::context). Break-it: drop that carry, or Access::lanesIdle.
+    slowSettingFromScenarios(everything);
     sleepAndReplugScenarios(everything);
+    hackRfProScenarios(everything);
 
     // --- the Worker's own validator over every message the engine made ---------------------------------------------------------------------------------
     {

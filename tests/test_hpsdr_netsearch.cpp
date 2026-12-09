@@ -235,6 +235,22 @@ void testEmptyAddressUsesThePerAdapterSearch() {
 
 }  // namespace
 
+// (lane HF1) which typed addresses are said to be off this computer's networks: a rule on the screen only, nothing is refused and nothing is sent
+void testOutsideOwnNetworks() {
+    const std::vector<hp::LocalNet> nets = {{0xC0A80105u, 24}, {0xCB007105u, 24}};   // 192.168.1.5/24 and a public network 203.0.113.5/24
+    CHECK(hp::isOutsideOwnNetworks("198.51.100.20", nets));
+    CHECK(hp::isOutsideOwnNetworks("8.8.8.8", nets));
+    CHECK(hp::isOutsideOwnNetworks("8.8.8.8", {}));                 // the networks could not be read: a public address is still a public one
+    CHECK(!hp::isOutsideOwnNetworks("203.0.113.77", nets));         // public, and on one of this computer's networks
+    for (const char* ordinary : {"192.168.1.20", "192.168.77.1", "10.1.2.3", "172.16.0.9", "172.31.255.1", "169.254.9.9", "127.0.0.1", "100.64.0.1", "100.127.255.1",
+                                 "0.0.0.0", "224.0.0.1", "255.255.255.255"}) {
+        CHECK(!hp::isOutsideOwnNetworks(ordinary, nets));
+    }
+    CHECK(hp::isOutsideOwnNetworks("172.32.0.1", nets) && hp::isOutsideOwnNetworks("100.128.0.1", nets));   // just past the private ranges
+    for (const char* notAnAddress : {"", "radio.example.org", "shack-pi", "192.168.1", "198.51.100.256", "2001:db8::1"}) { CHECK(!hp::isOutsideOwnNetworks(notAnAddress, nets)); }
+    CHECK(hp::isOutsideOwnNetworks("198.51.100.20", {{0x00000000u, 0}}));   // a prefix of nothing is not a network that holds everything
+}
+
 int main() {
     testPureRules();
     testNaming();
@@ -245,5 +261,6 @@ int main() {
     testMalformedReply();
     testSwitchOffSendsNothingAtThisLevel();
     testEmptyAddressUsesThePerAdapterSearch();
+    testOutsideOwnNetworks();
     return testSummary("test_hpsdr_netsearch");
 }

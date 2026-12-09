@@ -35,6 +35,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "source/sdrplay_api_decl.hpp"
@@ -318,6 +319,11 @@ public:
     // BEFORE this call. Modelled the same way as the other two: polled, so a
     // caller released later can still leave, and observed through flags so a
     // test can say WHO went in.
+    // A SLOW BUT HEALTHY Uninit (a field PC's, past the driver's one second): it answers after this long. `callsDuringUninit` records every call that came in
+    // while an Uninit (slow, or hung through hangInUninit) was still inside.
+    std::atomic<int> uninitDelayMs{0};
+    std::atomic<int> uninitDepth{0};
+    std::vector<std::string> callsDuringUninit;
     std::atomic<bool> hangInUninit{false};
     std::atomic<bool> releaseUninitHang{false};
     std::atomic<bool> insideUninit{false};
@@ -473,6 +479,22 @@ public:
     abi::DevParamsT devParams{};
     abi::RxChannelParamsT chA{};
     abi::RxChannelParamsT chB{};
+
+    // THE SERVICE REFUSES AN LNA STATE THE TUNED BAND DOES NOT HAVE (the field's sdrplay_api_OutOfRange). {the band's top in Hz, its LNA states}, in rising
+    // order; the last entry holds for every frequency above it too. Empty (the default): nothing is checked. A test writes the numbers of the vendor's tables
+    // itself, so that it never asks the driver what the driver should be held to. Checked on Init and on an Update that carries the gain or the frequency.
+    std::vector<std::pair<double, int>> lnaBands;
+    bool lnaOutOfRange(const abi::RxChannelParamsT& ch) const {
+        if (lnaBands.empty()) { return false; }
+        int states = lnaBands.back().second;
+        for (const std::pair<double, int>& b : lnaBands) {
+            if (ch.tunerParams.rfFreq.rfHz < b.first) {
+                states = b.second;
+                break;
+            }
+        }
+        return ch.tunerParams.gain.LNAstate >= states;
+    }
     abi::DeviceParamsT params{};
 
     abi::Api table;
@@ -656,6 +678,7 @@ private:
     // undefined behaviour, and a test's own UB is not evidence of anything.
     void note(std::string s) {
         std::lock_guard<std::mutex> lk(callsMutex_);
+        if (uninitDepth.load() > 0 && s != "Uninit") { callsDuringUninit.push_back(s); }
         calls.push_back(std::move(s));
     }
     mutable std::mutex callsMutex_;
@@ -862,6 +885,7 @@ private:
         if (f->serviceWedged.load()) { return abi::AlreadyInitialised; }
         if (f->initResult != abi::Success) { return f->initResult; }
         if (dev != f->handle) { return abi::InvalidParam; }
+        if (f->lnaOutOfRange(f->chA)) { return abi::OutOfRange; }
         {
             std::lock_guard<std::mutex> lk(f->serviceMutex_);
             f->streamA = cbs->StreamACbFn;
@@ -894,6 +918,14 @@ private:
         FakeSdrPlayApi* f = instance();
         if (f == nullptr) { return abi::Fail; }
         f->note("Uninit");
+        struct Inside {
+            FakeSdrPlayApi* f;
+            explicit Inside(FakeSdrPlayApi* fake) : f(fake) { f->uninitDepth.fetch_add(1); }
+            ~Inside() { f->uninitDepth.fetch_sub(1); }
+        } inside(f);
+        if (f->uninitDelayMs.load() > 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(f->uninitDelayMs.load()));
+        }
         // A SERVICE THAT NEVER ANSWERS UNINIT AT ALL, with no earlier
         // abandoned control - see hangInUninit's own comment. Checked before
         // queueBehindWedgedDevice, which models a different precondition
@@ -992,6 +1024,9 @@ private:
         }
         if (f->refuseUpdateAfter > 0) { --f->refuseUpdateAfter; }
         if (f->updateResult != abi::Success) { return f->updateResult; }
+        if ((reason & (abi::Update_Tuner_Gr | abi::Update_Tuner_Frf)) != 0 && f->lnaOutOfRange(tuner == abi::Tuner_B ? f->chB : f->chA)) {
+            return abi::OutOfRange;
+        }
 
         if (f->autoAck && f->streamA != nullptr) {
             abi::StreamCbParamsT p{};

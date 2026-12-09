@@ -704,6 +704,10 @@ std::function<bool(int)> Pipeline::audioOpener() {
     };
 }
 
+std::function<void()> Pipeline::audioCloser() {
+    return [audio = audio_] { audio->close(); };
+}
+
 void Pipeline::publishAudioChannels(bool ok) {
     // A refused open can leave the previous stream playing (AudioOut::open): its layout is the one to keep feeding, or a stereo stream would be handed mono.
     audioChannels_.store((ok || audio_->running()) ? audio_->channels() : 1, std::memory_order_relaxed);
@@ -2184,6 +2188,10 @@ bool Pipeline::audioMuted() const {
 
 void Pipeline::setDemodAudioMuted(bool muted) {
     demodAudioMuted_.store(muted, std::memory_order_relaxed);
+}
+
+bool Pipeline::programmeAudio() const {
+    return programmeAudio_.load(std::memory_order_relaxed);
 }
 
 bool Pipeline::pluginAudioMuted() const {

@@ -22,6 +22,12 @@ void RadioOpLane::start(Op op, bool undoing) {
             u();
             return true;
         };
+    } else if (run->op.remember) {
+        // (a driver that throws at the read has refused the change: the worker's own catch says so, below)
+        work = [r = run->op.remember, w = run->op.work]() {
+            r();
+            return w ? w() : true;
+        };
     } else {
         work = run->op.work;
     }
@@ -95,7 +101,9 @@ bool RadioOpLane::finishIfAnswered(std::chrono::milliseconds wait) {
         {
             std::unique_lock<std::mutex> lk(r.flight->m);
             if (!r.flight->returned && wait.count() > 0) {
+                const auto from = std::chrono::steady_clock::now();
                 r.flight->cv.wait_until(lk, until, [&r] { return r.flight->returned; });
+                waited_ += std::chrono::steady_clock::now() - from;
             }
             if (!r.flight->returned) { return false; }
             ok = r.flight->ok;
@@ -167,12 +175,16 @@ bool RadioOpLane::submit(Op op, std::chrono::milliseconds inlineBudget) {
                 // radio had before the first of them.
                 std::function<void()> undo = std::move(it->undo);
                 std::function<void()> undone = std::move(it->undone);
+                std::function<void()> remember = std::move(it->remember);
                 const radioreport::CallerContext undoContext = it->undoContext;
                 // AND IT TAKES THE NEWEST PLACE, not the older change's (review of 0.99.118, drivers finding 5): "gain 10, automatic gain on, gain 20" sent while a call
                 // is in flight must end on the gain, the last thing the user did, not on the automatic gain that was queued between the two.
                 queue_.erase(it);
                 if (undo || undone) { op.undoContext = undoContext; }
-                if (undo) { op.undo = std::move(undo); }
+                if (undo) {
+                    op.undo = std::move(undo);
+                    op.remember = std::move(remember);  // (that undo's value is read by that remember)
+                }
                 if (undone) { op.undone = std::move(undone); }
                 queue_.push_back(std::move(op));
                 return false;
@@ -183,7 +195,9 @@ bool RadioOpLane::submit(Op op, std::chrono::milliseconds inlineBudget) {
     }
     start(std::move(op), /*undoing=*/false);
     const unsigned long long mine = running_->serial;
-    if (!finishIfAnswered(inlineBudget)) { return false; }
+    // ONE BUDGET A PASS, NOT ONE A CALL: what the pass has already waited comes off this call's wait; with none left it is not waited for at all.
+    const auto left = inPass_ ? inlineBudget - std::chrono::duration_cast<std::chrono::milliseconds>(waited_) : inlineBudget;
+    if (!finishIfAnswered(left.count() > 0 ? left : std::chrono::milliseconds(0))) { return false; }
     return running_ == nullptr || running_->serial != mine;
 }
 

@@ -8,6 +8,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #pragma once
 
+#include "core/open_ask.hpp"
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -80,7 +81,7 @@ struct GpuCounters { bool have = false; std::string backend; bool engaged = fals
 GpuCounters parseGpuCounters(const std::string& gpufftFact);
 
 // ============================================================ a plugin's request to open a page or a folder (row 19) ============================================================
-struct OpenRequest { std::string moduleFile, pluginName, kind /* "url" or "folder" */, target; };
+using OpenRequest = cascade::core::openask::Request;   // core/open_ask.hpp: the legacy window reads the same facts
 // The fact plugin.open.<n>: "<module file> US <plugin name> US url|folder US <address or folder path>". False when it is not one.
 bool parseOpenRequest(const std::string& fact, OpenRequest& out);
 // The text of the confirm operation: "<module file> US url|folder".

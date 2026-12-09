@@ -1,0 +1,14 @@
+#! frames=900 size=1600x1200 bank=1 plugins=openask-probe@1.0.0 pluginsdir=fixture config=plugin-menus-simple.json platform=windows
+# open-ask-own-window (0.99.119): the plugin's table torn off into a card of its own inside the window ("Own window"): its key still brings the confirmation, drawn
+# over that card. The page behind the card draws the same table, so the card's row is the second control of that name (#2).
+120 state kit.plugins == 1
++1 click "Open Ask Fixture"
++30 state front == "Open Ask Fixture[Table]"
++1 click "Own window"
++30 press "Open the download page"#2
++45 state openask.rows == "url|Open Ask Fixture|https://example.org/mbelib-neo/releases"
+expect "Open this address" enabled equals "true"
++1 shot "open-ask-own-window.png"
++1 press "Open this address"
++30 state openask.opened == "url https://example.org/mbelib-neo/releases"
+state openask.count == 0

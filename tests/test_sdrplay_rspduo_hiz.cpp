@@ -236,7 +236,7 @@ void refusedHalfWay() {
 }
 
 void theRsp2IsUnchanged() {
-    std::printf("  an RSP2's Hi-Z: the same one call, its LNA state and range untouched, nothing of the RSPduo's written\n");
+    std::printf("  an RSP2's Hi-Z: the same port call, the LNA brought to that port's five states, nothing of the RSPduo's written\n");
     FakeSdrPlayApi fake;
     fake.addDevice("1706012347", abi::kRsp2);
     SdrPlaySource s;
@@ -245,9 +245,10 @@ void theRsp2IsUnchanged() {
     CHECK(s.setGainDb("LNA", 7.0));
     fake.calls.clear();
     CHECK(s.setAntenna("Hi-Z"));
-    CHECK((fake.calls == Names{FakeSdrPlayApi::updateCall(abi::Update_Rsp2_AmPortSelect, abi::Update_Ext1_None)}));
-    CHECK(s.gainDb("LNA") == 7.0);
-    CHECK(lnaMax(s.gains()) == 8.0);
+    // RSPII_NUM_LNA_STATES_AMPORT 5: the state is lowered before the port is moved (0.99.119 lane FX1; this case expected 7 of 0..8, which the vendor's tables do not have).
+    CHECK((fake.calls == Names{gainUpdate(), FakeSdrPlayApi::updateCall(abi::Update_Rsp2_AmPortSelect, abi::Update_Ext1_None)}));
+    CHECK(s.gainDb("LNA") == 4.0);
+    CHECK(lnaMax(s.gains()) == 4.0);
     CHECK(fake.chA.rspDuoTunerParams.tuner1AmPortSel == abi::RspDuo_AMPORT_2);
     s.stop();
     s.closeDevice();

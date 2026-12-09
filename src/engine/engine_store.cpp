@@ -858,6 +858,7 @@ void Engine::pollPluginAsync() {
         if (fitted) {
             if (addAllRun_.active) {
                 rescanAfterAddAll_ = true;
+                loadArrivedPlugin(r.installedPath);
             } else {
                 rescanPlugins();
             }
@@ -1109,6 +1110,7 @@ void Engine::removeOrphanedPlugin(const std::string& fileName) {
         // The delete only, on this thread and under a pause, as removeInstalledPlugin's is. NOTHING IS UNLOADED: the file removed is, by the
         // rule judged here, not loaded - and when it is, the rule refuses and nothing is deleted.
         StorePause hold(*this);
+        pluginHost_.releaseStaged(fileName);   // (one loaded ahead of its scan holds the file)
         deleted = cascade::core::removeOrphanedPlugin(pluginDir_, fileName, pluginHost_.plugins(), pluginInventory_.plugins, catalog_,
                                                       pluginRemoverFor(), err);
     }

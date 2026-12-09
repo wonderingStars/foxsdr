@@ -412,9 +412,10 @@ bool Icr8600Source::setGainDb(const std::string& name, double v) {
     if (!isOpen()) { setError("setGainDb() called with no radio open"); return false; }
     if (!std::isfinite(v)) { setError("that is not a gain"); return false; }
     const long n = std::lround(v);
-    if (std::fabs(v - static_cast<double>(n)) > 0.01) { setError("that gain must be a whole number"); return false; }
+    // The RF gain is a run of 256 codes, so a fraction is the nearest one; the attenuator and the pre-amp are choices and take the choice.
+    if (name != "RF gain" && std::fabs(v - static_cast<double>(n)) > 0.01) { setError("that gain must be a whole number"); return false; }
     if (name == "RF gain") {
-        if (n < 0 || n > 255) { setError("the RF gain code is 0 to 255"); return false; }
+        if (!(v >= 0.0 && v <= 255.0)) { setError("the RF gain code is 0 to 255"); return false; }
         if (active_ && !civ(ic::cmdRfGain(static_cast<unsigned>(n)), "the RF gain", false)) { return false; }
         rfGain_ = static_cast<unsigned>(n);
     } else if (name == "Attenuator") {

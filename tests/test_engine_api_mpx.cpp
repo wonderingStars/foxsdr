@@ -50,6 +50,13 @@ std::vector<unsigned char> slurp(const fs::path& p) {
 }
 std::uint32_t u32(const std::vector<unsigned char>& v, std::size_t at) { return static_cast<std::uint32_t>(v[at]) | (static_cast<std::uint32_t>(v[at + 1]) << 8) | (static_cast<std::uint32_t>(v[at + 2]) << 16) | (static_cast<std::uint32_t>(v[at + 3]) << 24); }
 std::uint16_t u16(const std::vector<unsigned char>& v, std::size_t at) { return static_cast<std::uint16_t>(v[at] | (v[at + 1] << 8)); }
+// The take's file is closed on a worker (engine/engine_mpx.cpp): true once one file is there with its two size fields patched.
+bool closed(const fs::path& dir) {
+    const std::vector<fs::path> w = wavs(dir);
+    if (w.size() != 1) { return false; }
+    const std::vector<unsigned char> f = slurp(w[0]);
+    return f.size() > 44 && u32(f, 40) == static_cast<std::uint32_t>(f.size() - 44);
+}
 
 }  // namespace
 
@@ -77,6 +84,7 @@ int main() {
     CHECK_EQ(r.send(mpx(1, 0)).status(), FOXAPI_OK);
     CHECK_EQ(r.fact("radio.1.mpx"), std::string("0"));
     CHECK_EQ(r.send(mpx(1, 0)).status(), FOXAPI_NO_CHANGE);
+    CHECK(r.until([&] { return closed(rec); }, 10000));
     {
         const std::vector<fs::path> w = wavs(rec);
         CHECK_EQ(w.size(), static_cast<std::size_t>(1));

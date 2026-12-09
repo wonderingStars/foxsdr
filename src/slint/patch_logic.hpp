@@ -414,6 +414,8 @@ struct PatchLists {
     pc::Plan plan;
     std::vector<pc::NodeId> refused;
     std::map<pc::NodeId, RadioRow> radios;
+    // How a radio's error line is shown (core/plain_error.hpp plainPatchNote, handed in by the publisher: this unit links no engine). Null: as it arrives.
+    std::string (*plain_note)(const std::string&) = nullptr;
     int radios_open = 0;
     std::map<pc::NodeId, cascade::core::ConverterSetting> conv;
     std::vector<DeviceRow> devices;
@@ -645,6 +647,7 @@ public:
     void setTracks(std::vector<MapTrack> tracks) { tracks_ = std::move(tracks); }
     void setPresetsOpen(bool open) { presets_open_ = open; }
     void setViewShown(bool shown) { want_shown_ = shown; }                        // main.cpp's on_view_selected
+    void setPlainNote(std::string (*fn)(const std::string&)) { lists_.plain_note = fn; }
     void setCanvasSize(float w, float h);
     // The one tick: the view-shown offer, the reads, the draft sync, the restore and the seed, the draft's commit, the config's document. `showing` = view-index == 1.
     void tick(TableReader& table, const FoxReceiverState& state, Submitter& sub, bool showing);

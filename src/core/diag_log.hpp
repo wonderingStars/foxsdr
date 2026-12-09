@@ -115,6 +115,8 @@ public:
     // as "service gaps #" (GitHub issue 6).
     static constexpr int kRingLines = 256;
     static constexpr int kLineBytes = 192;  // including the terminating NUL
+    // What a message is formatted into before it is cut to kLineBytes: whole, so that a sound device's name is masked and not cut in half.
+    static constexpr int kFormatBytes = 1024;
 
     // Rotation. 1 MiB per file and three files kept: enough that a fault an
     // hour into a session still has its start-up in the log, bounded enough
@@ -378,6 +380,17 @@ std::string scrubVendorLine(const std::string& line);
 //      say how many digits it had.
 // A line with none of these in it is returned byte for byte.
 std::string scrubUploadLine(const std::string& line);
+
+// A SOUND DEVICE'S NAME IS NEVER WRITTEN TO THE LOG AND NEVER SENT. The name is the operating system's and is often a person's ("Anna's AirPods"), and the
+// sound card source's failure sentences quote it, for the line on screen. Whatever learns a device's name says it here, once, and from then on BOTH the log
+// writer (every line, before it is cut to length) and the upload scrub above (every report's reason and log lines) put kSoundDeviceMask where it stood -
+// in any sentence, whoever wrote it, so a new error text or a new log line cannot carry it out. The screen is not touched.
+//
+// A name in double quotes is always masked. Outside quotes it is masked where it stands as a whole word or phrase, unless it is only a word of the sound
+// system ("default", "pulse", "Microphone") or shorter than three characters, which are nobody's name and would mask ordinary text.
+inline constexpr const char* kSoundDeviceMask = "<sound device>";
+void noteSoundDeviceName(const std::string& name);
+std::string maskSoundDeviceNames(const std::string& text);
 
 // THE ENTRY POINT the upload assemblers call: every line through
 // scrubUploadLine, and libusb's info/debug lines that LIST the machine's USB

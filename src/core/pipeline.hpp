@@ -869,6 +869,9 @@ public:
     // Whether carrier suppression currently silences the finished output.
     // Decoded plugin or patch audio can still replace the quiet carrier.
     bool pluginAudioMuted() const;
+    // Sound made by a plugin or by the patch is playing in the demodulated audio's place (as of the last block): published as
+    // FOXAPI_AUDIO_PROGRAMME, so a screen reads the same rule pluginAudioMuted applies.
+    bool programmeAudio() const;
 
     // The audio sink, exposed for GUI wiring: volume, device enumeration, and
     // re-open on device change. The device the constructor opens (when
@@ -894,8 +897,10 @@ public:
     // BLOCKING, and on some machines for a very long time: on Windows this
     // reaches waveOutOpen, which has no timeout and held one field session's
     // GUI thread for 57 seconds. Call it directly only where blocking is
-    // harmless - the constructor, before any frame loop exists. Everything
-    // else goes through gui::AudioOpen with audioOpener() below.
+    // harmless - the constructor of the FIRST radio's pipeline, before any frame
+    // loop exists (an added radio's is built with audioEnabled false, so that it
+    // is not opened there). Everything else goes through gui::AudioOpen with
+    // audioOpener() below.
     bool openAudioDevice(int deviceIndex);
 
     // The same open, packaged so it can run on a worker thread that may
@@ -920,6 +925,11 @@ public:
     void publishAudioChannels(bool ok);
     // What was last published (1 or 2).
     int publishedAudioChannels() const { return audioChannels_.load(std::memory_order_relaxed); }
+    // THE OUTPUT WILL BE OPENED AFTERWARDS, ON A WORKER (an added radio's Pipeline is built with audioEnabled false): feed the layout that open asks
+    // for first until its result is published, because mono samples written into a stereo stream before then can leave its channels swapped.
+    void expectStereoOutput() { audioChannels_.store(2, std::memory_order_relaxed); }
+    // The sink's close, packaged like audioOpener(): it owns the sink, so it may run after this Pipeline is gone.
+    std::function<void()> audioCloser();
 
     // --- Runtime input-rate follow (rate-follow) ------------------------------
     // Rebuilds the rate-dependent DSP chain for a new input sample rate. The
