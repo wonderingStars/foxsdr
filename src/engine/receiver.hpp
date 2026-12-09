@@ -134,6 +134,8 @@ bool recoveryAgc = false;
 bool recoveryRestart = false;
 // ...AND THE CAUSE WAS A USB RADIO THAT DROPPED AND CAME BACK (pollUsbDropReopen), not a SoapySDR driver's fault: the words differ.
 bool usbDrop = false;
+// ...AND THE RADIO NEVER LEFT THE BUS: it stopped sending samples and was still listed (0.99.120, lane SH1), so the words say that, not "dropped off USB".
+bool usbStalled = false;
 // THE RADIO CLOSED TO MAKE THIS ATTEMPT (0.99.36), as the config would
 // have named it, and what it was called. Invalid when nothing was closed.
 // A failed open remembers it (gui::rememberAfterFailedSwitch) so the exit

@@ -56,6 +56,7 @@ private:
 struct UsbDrop {
     bool waiting = false;       // it dropped, and the receiver is still on it (or on the generator after an attempt that failed)
     bool arrived = false;       // something has arrived on the bus since the drop, or since the last attempt
+    bool stalled = false;       // it stopped sending samples and the bus still listed it: no arrival will ever come, so it is not waited for (0.99.120)
     unsigned long long handledGen = ~0ull;   // the source change the drop was seen on: one drop is handled once
     std::string kind;
     std::string args;
@@ -68,6 +69,7 @@ struct UsbDrop {
     bool agc = false;
     std::string antenna;
     bool restart = false;       // it was playing
+    bool stopped = false;       // the person pressed Stop since the receiver was last started: a stop on a faulted pipeline leaves its latch up, so the latch alone is not "playing"
     UsbDropHistory history;
     std::string historyFor;     // the radio the history belongs to (kind and args)
 
@@ -75,6 +77,8 @@ struct UsbDrop {
     void clear() {
         waiting = false;
         arrived = false;
+        stalled = false;
+        stopped = false;
         history.clear();
     }
 };
