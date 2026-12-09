@@ -6062,6 +6062,10 @@
   "Dismiss": "Descartar",
   "Dismiss this request": "Descartar esta petición",
   "{} more are listed under SYSTEM, Needed libraries.": "Hay {} más en Sistema, Bibliotecas necesarias.",
+  "A USB device is held by VMware": "VMware tiene ocupado un dispositivo USB",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "VMware tiene ocupado un dispositivo USB de este equipo, así que ningún programa puede abrirlo, y puede ser tu radio.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "VMware tiene ocupado un dispositivo USB de este equipo, así que ningún programa puede abrirlo, y tu radio guardada %s puede ser ese dispositivo.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Cierra VMware y, si no basta, detén el servicio VMware USB Arbitration Service en la lista de Servicios de Windows; después desconecta la radio y vuelve a conectarla.",
   "Write your suggested wording after the colon, and say which sentence it is for.": "Escribe tu propuesta de redacción después de los dos puntos e indica a qué frase corresponde."
  }
 }

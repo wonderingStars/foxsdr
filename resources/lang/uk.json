@@ -6062,6 +6062,10 @@
   "Dismiss": "Відхилити",
   "Dismiss this request": "Відхилити цей запит",
   "{} more are listed under SYSTEM, Needed libraries.": "Ще {} — у розділі «Система», «Потрібні бібліотеки».",
+  "A USB device is held by VMware": "USB-пристрій зайнятий програмою VMware",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "USB-пристрій на цьому комп'ютері зайнятий програмою VMware, тому жодна програма не може його відкрити, і це може бути ваше радіо.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "USB-пристрій на цьому комп'ютері зайнятий програмою VMware, тому жодна програма не може його відкрити, і це може бути ваше збережене радіо %s.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Закрийте VMware, а якщо цього недостатньо, зупиніть службу VMware USB Arbitration Service у списку «Служби» Windows, потім від'єднайте радіо та під'єднайте його знову.",
   "Write your suggested wording after the colon, and say which sentence it is for.": "Напишіть запропоноване формулювання після двокрапки та вкажіть, для якого речення воно призначене."
  }
 }

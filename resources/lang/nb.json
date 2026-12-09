@@ -6062,6 +6062,10 @@
   "Dismiss": "Avvis",
   "Dismiss this request": "Avvis denne forespørselen",
   "{} more are listed under SYSTEM, Needed libraries.": "{} til står under System, Nødvendige biblioteker.",
+  "A USB device is held by VMware": "En USB-enhet er opptatt av VMware",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "En USB-enhet på denne datamaskinen er opptatt av VMware, så ingen programmer kan åpne den, og det kan være radioen din.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "En USB-enhet på denne datamaskinen er opptatt av VMware, så ingen programmer kan åpne den, og den lagrede radioen din %s kan være den.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Lukk VMware, og hvis det ikke er nok, stopp tjenesten VMware USB Arbitration Service i listen over tjenester i Windows. Koble deretter fra radioen og koble den til igjen.",
   "Write your suggested wording after the colon, and say which sentence it is for.": "Skriv den foreslåtte formuleringen din etter kolonet, og si hvilken setning den gjelder."
  }
 }

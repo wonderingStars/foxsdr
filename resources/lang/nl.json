@@ -6062,6 +6062,10 @@
   "Dismiss": "Negeren",
   "Dismiss this request": "Dit verzoek negeren",
   "{} more are listed under SYSTEM, Needed libraries.": "Nog {} staan onder Systeem, Benodigde bibliotheken.",
+  "A USB device is held by VMware": "Een USB-apparaat wordt vastgehouden door VMware",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "Een USB-apparaat op deze computer wordt vastgehouden door VMware, dus geen enkel programma kan het openen, en het kan uw radio zijn.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "Een USB-apparaat op deze computer wordt vastgehouden door VMware, dus geen enkel programma kan het openen, en uw opgeslagen radio %s kan het zijn.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Sluit VMware af en stop, als dat niet genoeg is, de service VMware USB Arbitration Service in de lijst Services van Windows. Haal daarna de radio los en sluit hem opnieuw aan.",
   "Write your suggested wording after the colon, and say which sentence it is for.": "Schrijf je voorgestelde formulering achter de dubbele punt en geef aan voor welke zin die is."
  }
 }

@@ -65,6 +65,7 @@
 #include "core/patch_graph.hpp"
 #include "core/patch_plan.hpp"
 #include "core/patch_radio.hpp"
+#include "core/radio_setup.hpp"   // lane VM1: VmwareHold, UsbBusDevice
 #include "core/patch_recordings.hpp"
 #include "core/consent_file.hpp"
 #include "core/patch_runner.hpp"
@@ -517,6 +518,9 @@ private:
         // Windows refusing a module another process has mapped (tests/test_plugin_cleanup_app.cpp). Stub campaign B3. Never set in the
         // product.
         bool (*pluginRemove)(const std::string& dir, const std::string& file, std::string& error);
+        // Stands in for the USB bus read the radio scan makes to look for a device VMware holds (lane VM1, scanVmwareHold): the present devnodes this returns ARE the
+        // bus. Left null, the scans that a test hooks (nativeScan, nativeScanDetail) read no bus at all - no test ever reads the desk's - and a real scan reads it.
+        std::vector<cascade::core::radiosetup::UsbBusDevice> (*usbBus)();
     };
     // Set by the test before any AppWindow exists and never changed while one
     // does, so the worker threads that read makeDevice race with nothing.
@@ -2125,6 +2129,11 @@ private:
     // sentence instead, because "my dongle is not in the list" with no
     // explanation was the single worst thing this panel used to do.
     std::vector<cascade::usb::UsbDeviceInfo> nativeUnbound_;
+    // A USB DEVICE VMWARE HOLDS (lane VM1, 0.99.120): what the last scan's bus read found. Replaced by every scan, so a scan after the device is gone clears it. The
+    // sentence the Source section shows is made from it when the lists are built (fact.source.vmwareHold), with the saved radio's label when that radio is missing.
+    cascade::core::radiosetup::VmwareHold vmwareHold_;
+    // Reads the bus for it (testHooks_.usbBus, or the real bus when `real`), replaces vmwareHold_ and says it in the log ONCE per scan when it is held.
+    void scanVmwareHold(bool real);
 
     // WHERE THE PLUTO IS. An InputText buffer rather than a std::string
     // because that is what ImGui edits, seeded from AppConfig::plutoUri at

@@ -765,6 +765,7 @@ std::uint64_t Engine::apiListsFingerprint() {
         f.value(u.pid);
         f.text(u.description);
     }
+    f.value(vmwareHold_.devices);   // lane VM1: the sentence is built from this and restoreKeepLabel_ (hashed above), when the block is
     for (const std::string& d : faultedDrivers_) { f.text(d); }
     for (const std::string& d : faultedNoRetry_) { f.text(d); }
     for (const std::string& d : timedOutDrivers_) { f.text(d); }
@@ -1887,6 +1888,10 @@ void Engine::buildApiListsSource(ApiListBlock& b) {
     // AN I/Q FILE'S OPEN IS ON A WORKER (stub campaign B19): "1" while the header is being read, so the key is disabled and the line says it waits for the disk.
     fact("source.iqOpening", iqOpenPending() ? "1" : "0");
     fact("source.uhdNoImages", soapyUhdNoImages_ ? "1" : "0");
+    // A USB DEVICE VMWARE HOLDS (lane VM1): "" or the whole sentence, the saved radio's label in it only when that radio did not open (restoreKeepLabel_ names an I/Q file or a card too, so
+    // only a radio's kind counts). The Source section shows it beside the saved-radio line in both windows, and the radio setup page has the same words from its own bus read.
+    fact("source.vmwareHold", cascade::core::radiosetup::vmwareHoldNotice(
+                                  vmwareHold_, rx().restoreKeep_.valid() && rx().restoreKeep_.kind != "file" && rx().restoreKeep_.kind != "soundcard" ? rx().restoreKeepLabel_ : std::string()));
     fact("source.usrpOnUsb", soapyUsrpOnUsb_ ? "1" : "0");
     fact("source.plutoUri", plutoUri_, true);
     fact("source.rtlTcpAddr", rtlTcpAddr_, true);

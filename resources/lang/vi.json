@@ -6062,6 +6062,10 @@
   "Dismiss": "Bỏ qua",
   "Dismiss this request": "Bỏ qua yêu cầu này",
   "{} more are listed under SYSTEM, Needed libraries.": "Còn {} mục nữa trong Hệ thống, Thư viện cần thiết.",
+  "A USB device is held by VMware": "Một thiết bị USB đang bị VMware giữ",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "Một thiết bị USB trên máy tính này đang bị VMware giữ nên không chương trình nào mở được, và đó có thể là radio của bạn.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "Một thiết bị USB trên máy tính này đang bị VMware giữ nên không chương trình nào mở được, và radio đã lưu %s của bạn có thể là thiết bị đó.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Hãy đóng VMware, và nếu chưa đủ, hãy dừng dịch vụ VMware USB Arbitration Service trong danh sách Dịch vụ của Windows, rồi rút radio ra và cắm lại.",
   "Write your suggested wording after the colon, and say which sentence it is for.": "Hãy viết cách diễn đạt bạn đề xuất sau dấu hai chấm và cho biết đó là cho câu nào."
  }
 }

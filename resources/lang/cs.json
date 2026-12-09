@@ -6062,6 +6062,10 @@
   "Dismiss": "Zavřít",
   "Dismiss this request": "Zavřít tuto žádost",
   "{} more are listed under SYSTEM, Needed libraries.": "Další ({}) najdete v části Systém, Potřebné knihovny.",
+  "A USB device is held by VMware": "Zařízení USB je obsazeno programem VMware",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "Zařízení USB v tomto počítači je obsazeno programem VMware, takže ho žádný program nemůže otevřít, a může jít o vaše rádio.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "Zařízení USB v tomto počítači je obsazeno programem VMware, takže ho žádný program nemůže otevřít, a může jít o vaše uložené rádio %s.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Zavřete VMware, a pokud to nestačí, zastavte službu VMware USB Arbitration Service v seznamu Služby ve Windows, pak rádio odpojte a znovu zapojte.",
   "Write your suggested wording after the colon, and say which sentence it is for.": "Za dvojtečku napište své navrhované znění a uveďte, ke které větě patří."
  }
 }

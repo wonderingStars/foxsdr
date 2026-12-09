@@ -6062,6 +6062,10 @@
   "Dismiss": "Elvetés",
   "Dismiss this request": "A kérés elvetése",
   "{} more are listed under SYSTEM, Needed libraries.": "További {} a Rendszer, Szükséges könyvtárak alatt található.",
+  "A USB device is held by VMware": "A VMware lefoglalt egy USB-eszközt",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "A VMware lefoglalt egy USB-eszközt ezen a számítógépen, így egyetlen program sem tudja megnyitni, és lehet, hogy ez a rádiója.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "A VMware lefoglalt egy USB-eszközt ezen a számítógépen, így egyetlen program sem tudja megnyitni, és lehet, hogy a mentett %s rádiója az.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Zárja be a VMware-t, és ha ez nem elég, állítsa le a VMware USB Arbitration Service szolgáltatást a Windows Szolgáltatások listájában, majd húzza ki a rádiót, és dugja vissza.",
   "Write your suggested wording after the colon, and say which sentence it is for.": "Írja le a javasolt megfogalmazást a kettőspont után, és mondja meg, melyik mondatra vonatkozik."
  }
 }

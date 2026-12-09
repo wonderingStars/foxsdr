@@ -6062,6 +6062,10 @@
   "Dismiss": "Отхвърляне",
   "Dismiss this request": "Отхвърляне на тази молба",
   "{} more are listed under SYSTEM, Needed libraries.": "Още {} са изброени в „Система“, „Необходими библиотеки“.",
+  "A USB device is held by VMware": "USB устройство е заето от VMware",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "USB устройство на този компютър е заето от VMware, затова никоя програма не може да го отвори, и може да е вашето радио.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "USB устройство на този компютър е заето от VMware, затова никоя програма не може да го отвори, и може да е вашето запазено радио %s.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Затворете VMware, а ако това не е достатъчно, спрете услугата VMware USB Arbitration Service в списъка „Услуги“ на Windows, след което изключете радиото и го включете отново.",
   "Write your suggested wording after the colon, and say which sentence it is for.": "Напишете предложената от вас формулировка след двоеточието и посочете за кое изречение се отнася."
  }
 }

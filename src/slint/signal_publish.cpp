@@ -278,8 +278,13 @@ void SignalPublisher::pollSetup() {
     }
     if (fixStep.clear_install_status) { s.installStatus.clear(); }
     if (fixStep.clear_target) { opts_.rtl_fix_target.clear(); }
-    if (s.probe.poll() && s.probe.state() == rs::Probe::State::TimedOut) {
-        cascade::core::diagWarnf("radio setup: the probe did not finish in %lld s - not waiting for it any longer", static_cast<long long>(rs::kProbeBudget.count() / 1000));
+    if (s.probe.poll()) {
+        if (s.probe.state() == rs::Probe::State::TimedOut) {
+            cascade::core::diagWarnf("radio setup: the probe did not finish in %lld s - not waiting for it any longer", static_cast<long long>(rs::kProbeBudget.count() / 1000));
+        } else if (s.probe.inventory().vmware.held()) {
+            // A USB DEVICE VMWARE HOLDS (lane VM1): said once for each check that finds it (the page's own words are the window's).
+            cascade::core::diagLogf("radio setup: %s", rs::vmwareHoldLogText(s.probe.inventory().vmware).c_str());
+        }
     }
     opts_.setup_checking = s.probe.running();
     opts_.setup_have_answer = s.probe.finished() > 0;
@@ -339,6 +344,17 @@ void SignalPublisher::pollSetup() {
     opts_.setup_show_page = f.showPage;
     s.shown = f;
     opts_.setup_verdict = s.recheck.sentences(f, s.probe.finished());
+    // A USB DEVICE VMWARE HOLDS (lane VM1): a notice above the findings, in the same three lines (title, what, what to do); not a finding of the check, so nothing counts it. The saved radio is
+    // named only when it did not open (fact.source.keep names a radio's kind, fact.status.restoreKeepLabel its label).
+    if (f.vmware.held()) {
+        const std::string keep = fact("fact.source.keep");
+        const bool radioKept = !keep.empty() && keep != "file" && keep != "soundcard";
+        SetupFinding o;
+        o.title = rs::vmwareHoldTitle();
+        o.explanation = rs::vmwareHoldExplanation(radioKept ? fact("fact.status.restoreKeepLabel") : std::string());
+        o.install = rs::vmwareHoldAdvice();
+        opts_.findings.push_back(std::move(o));
+    }
     for (const rs::Finding& x : f.items) {
         SetupFinding o;
         o.title = x.title;

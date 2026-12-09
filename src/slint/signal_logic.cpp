@@ -1099,6 +1099,8 @@ SourceModel readSource(TableReader& t, const FoxReceiverState& st, const ReadOpt
                                             restoreKeepLabel.c_str()),
                              true});
         }
+        // A USB DEVICE VMWARE HOLDS (lane VM1): the engine's sentence (fact.source.vmwareHold), beside the saved-radio one; the saved radio's name is in it only when that radio did not open.
+        if (const std::string vmwareHold = factOf(t, "fact.source.vmwareHold"); !vmwareHold.empty()) { paras.push_back({vmwareHold, true}); }
         if (patchRunning && !o.patch_held.empty() && !keepHeldByPatch) {   // (PF-1: when the saved radio itself is the one held, its own sentence above says so)
             // The patch has borrowed the radio: say why the receiver sits on the signal generator.
             paras.push_back({tr("The running patch is using the radio, so the receiver is on the signal generator until the patch is stopped."), false});

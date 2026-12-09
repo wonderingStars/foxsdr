@@ -6062,6 +6062,10 @@
   "Dismiss": "Noraidīt",
   "Dismiss this request": "Noraidīt šo pieprasījumu",
   "{} more are listed under SYSTEM, Needed libraries.": "Vēl {} ir sadaļā Sistēma, Nepieciešamās bibliotēkas.",
+  "A USB device is held by VMware": "USB ierīci aizņem VMware",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "Šī datora USB ierīci aizņem VMware, tāpēc neviena programma to nevar atvērt, un tas var būt jūsu radio.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "Šī datora USB ierīci aizņem VMware, tāpēc neviena programma to nevar atvērt, un tā var būt jūsu saglabātais radio %s.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Aizveriet VMware, un, ja ar to nepietiek, apturiet pakalpojumu VMware USB Arbitration Service Windows pakalpojumu sarakstā, pēc tam atvienojiet radio un pievienojiet to vēlreiz.",
   "Write your suggested wording after the colon, and say which sentence it is for.": "Pēc kola uzrakstiet savu ieteikto formulējumu un norādiet, kuram teikumam tas paredzēts."
  }
 }

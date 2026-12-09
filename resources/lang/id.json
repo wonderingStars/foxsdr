@@ -6062,6 +6062,10 @@
   "Dismiss": "Abaikan",
   "Dismiss this request": "Abaikan permintaan ini",
   "{} more are listed under SYSTEM, Needed libraries.": "{} lainnya tercantum di Sistem, Pustaka yang dibutuhkan.",
+  "A USB device is held by VMware": "Perangkat USB sedang dikuasai VMware",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "Sebuah perangkat USB di komputer ini dikuasai VMware sehingga tidak ada program yang bisa membukanya, dan itu mungkin radio Anda.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "Sebuah perangkat USB di komputer ini dikuasai VMware sehingga tidak ada program yang bisa membukanya, dan radio tersimpan Anda %s mungkin perangkat itu.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Tutup VMware, dan jika itu belum cukup, hentikan layanan VMware USB Arbitration Service di daftar Layanan Windows, lalu cabut radio dan colokkan lagi.",
   "Write your suggested wording after the colon, and say which sentence it is for.": "Tulis usulan kata-kata Anda setelah titik dua, dan sebutkan kalimat mana yang dimaksud."
  }
 }

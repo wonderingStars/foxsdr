@@ -134,6 +134,52 @@ struct SdrPlayApi {
     std::string serviceState;    // the log's words: "running, auto start", "not installed"
 };
 
+// --- a USB device VMware holds (0.99.120, lane VM1) ---------------------------------------------------------------------------------------------
+//
+// THE FAULT, seen on one PC twice (22 Nov and 9 Dec 2026): the VMware Workstation USB arbitration service (VMUSBArbService), with no virtual machine running, claims a
+// radio at plug-in. Windows then lists the port as "VMware USB Device" (instance id USB\VID_0E0F&PID_0001\..., status Error, problem code 10), nothing with the
+// radio's own vendor id is present, and every program - this one included - sees no radio and has no word for why. A placeholder cannot say WHICH device it holds,
+// so the notice never names a model unless the saved radio is missing at the same time.
+//
+// WHAT THIS IS NOT: it is no finding of assess() (the kinds are counted anonymously and filed as radio_found events: core/health_events.hpp), no usage record, no radio
+// report and no problem report. It reaches the screen and the diagnostics log of this machine and nothing else.
+inline constexpr std::uint16_t kVmwareUsbVid = 0x0e0f;
+inline constexpr std::uint16_t kVmwareUsbPid = 0x0001;
+
+// One present devnode of the USB bus, as little as this check needs. `problemCode` is Device Manager's (0 = working, 10 = "cannot start"), -1 when it could not be read.
+struct UsbBusDevice {
+    std::uint16_t vid = 0;
+    std::uint16_t pid = 0;
+    int problemCode = -1;
+};
+
+struct VmwareHold {
+    // How many present devnodes carry the placeholder id with a not-OK status (or a status that could not be read).
+    int devices = 0;
+    bool held() const { return devices > 0; }
+};
+
+// PURE: the placeholder id, present, and not working. A placeholder whose status reads 0 is a device VMware has handed to a running virtual machine on purpose: no notice.
+VmwareHold vmwareHoldFrom(const std::vector<UsbBusDevice>& bus);
+
+// THE BUS READ, injectable: a reader returns the present devnodes. The default is readUsbBus(). Never throws (a reader that throws counts as an empty bus).
+using UsbBusReader = std::function<std::vector<UsbBusDevice>()>;
+VmwareHold checkVmwareHold(const UsbBusReader& reader = UsbBusReader());
+
+// Windows: every present devnode under the USB enumerator, by the SetupAPI property reads the radio check makes (nothing is opened, nothing is sent). Elsewhere: empty.
+// FOXSDR_FAKE_USB_BUS (a bounded run, never set in the product) replaces it with "vvvv:pppp:problem,..." (hex, hex, decimal; the problem may be left out): the bus is not read.
+std::vector<UsbBusDevice> readUsbBus();
+std::vector<UsbBusDevice> standInUsbBus(const std::string& text);   // the parser of that variable; pure
+
+// THE SENTENCES (already translated). `savedRadio` is the label of a saved radio that did not open ("" when none is missing): then, and only then, the radio is named.
+// notice = explanation + " " + advice, for a place with room for one paragraph (the Source section); the setup page shows the three parts on their own lines.
+std::string vmwareHoldTitle();
+std::string vmwareHoldExplanation(const std::string& savedRadio);
+std::string vmwareHoldAdvice();
+std::string vmwareHoldNotice(const VmwareHold& hold, const std::string& savedRadio);   // "" when nothing is held
+// The diagnostics log's line, English, once per scan: "source: " or "radio setup: " in front is the caller's.
+std::string vmwareHoldLogText(const VmwareHold& hold);
+
 struct Inventory {
     // False: nothing was probed (not Windows, or the probe could not run). The
     // findings say so and the page is never raised for it.
@@ -169,6 +215,10 @@ struct Inventory {
     // nothing while the radio is healthy on the bus). Filled by the
     // application beside soapyChecked; judged only when soapyChecked is true.
     bool uhdImagesMissing = false;
+
+    // A USB DEVICE VMWARE HOLDS (0.99.120, lane VM1; see VmwareHold below): read by the same bus walk. Kept OUT of `usb` and out of the findings' items on purpose: it is
+    // not a radio the table knows, it is a notice, and nothing counted or sent reads it.
+    VmwareHold vmware;
 };
 
 // --- the findings -----------------------------------------------------------------
@@ -213,6 +263,8 @@ struct Findings {
     // radio, none of the findings is usable, and the probe actually ran: the one
     // condition under which the page opens by itself.
     bool showPage = false;
+    // A USB DEVICE VMWARE HOLDS, copied from the inventory (0.99.120, VmwareHold above): a notice for the page and the log, NOT an item - noteFindings() counts the items.
+    VmwareHold vmware;
 };
 
 // THE DECISION. Pure. One finding per physical radio found on the bus, or one
@@ -276,7 +328,7 @@ Inventory collectInventory();
 // not appear on one with several). Names, each a whole machine: "none",
 // "unreadable", "rtl-dvbt", "rtl-nodriver", "rtl-winusb", "rtl-winusb-listed",
 // "rsp-noapi", "rsp-ok", "usrp-nouhd", "usrp-ok", "usrp-unlisted",
-// "usrp-noimages". Returns false for any other text and leaves `out` alone.
+// "usrp-noimages", "vmware-held", "vmware-held-rtl-ok". Returns false for any other text and leaves `out` alone.
 bool fakeInventory(const std::string& name, Inventory& out);
 
 // How long the application waits for a probe before it stops waiting. A healthy

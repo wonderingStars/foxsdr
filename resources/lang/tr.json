@@ -6062,6 +6062,10 @@
   "Dismiss": "Kapat",
   "Dismiss this request": "Bu isteği kapat",
   "{} more are listed under SYSTEM, Needed libraries.": "{} tane daha Sistem, Gerekli kitaplıklar altında listeleniyor.",
+  "A USB device is held by VMware": "Bir USB aygıtı VMware tarafından tutuluyor",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "Bu bilgisayardaki bir USB aygıtı VMware tarafından tutuluyor, bu yüzden hiçbir program onu açamaz ve bu aygıt radyonuz olabilir.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "Bu bilgisayardaki bir USB aygıtı VMware tarafından tutuluyor, bu yüzden hiçbir program onu açamaz ve kayıtlı radyonuz %s bu aygıt olabilir.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "VMware'i kapatın; bu yeterli olmazsa Windows Hizmetler listesinde VMware USB Arbitration Service hizmetini durdurun, ardından radyoyu çıkarıp yeniden takın.",
   "Write your suggested wording after the colon, and say which sentence it is for.": "Önerdiğiniz ifadeyi iki noktadan sonra yazın ve hangi cümle için olduğunu belirtin."
  }
 }

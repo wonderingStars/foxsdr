@@ -6062,6 +6062,10 @@
   "Dismiss": "Verwerfen",
   "Dismiss this request": "Diese Anfrage verwerfen",
   "{} more are listed under SYSTEM, Needed libraries.": "{} weitere stehen unter System, Benötigte Bibliotheken.",
+  "A USB device is held by VMware": "Ein USB-Gerät wird von VMware belegt",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "Ein USB-Gerät an diesem Computer wird von VMware belegt, sodass kein Programm es öffnen kann, und es könnte Ihr Radio sein.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "Ein USB-Gerät an diesem Computer wird von VMware belegt, sodass kein Programm es öffnen kann, und Ihr gespeichertes Radio %s könnte das sein.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Schließen Sie VMware. Reicht das nicht, beenden Sie den Dienst VMware USB Arbitration Service in der Dienste-Liste von Windows, ziehen Sie dann das Radio ab und stecken Sie es wieder ein.",
   "Write your suggested wording after the colon, and say which sentence it is for.": "Schreiben Sie Ihren Formulierungsvorschlag hinter den Doppelpunkt und geben Sie an, für welchen Satz er gilt."
  }
 }

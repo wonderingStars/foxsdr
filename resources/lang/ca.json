@@ -6062,6 +6062,10 @@
   "Dismiss": "Descarta",
   "Dismiss this request": "Descarta aquesta petició",
   "{} more are listed under SYSTEM, Needed libraries.": "N'hi ha {} més a Sistema, Biblioteques necessàries.",
+  "A USB device is held by VMware": "VMware té ocupat un dispositiu USB",
+  "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "VMware té ocupat un dispositiu USB d'aquest ordinador, de manera que cap programa no el pot obrir, i podria ser la teva ràdio.",
+  "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "VMware té ocupat un dispositiu USB d'aquest ordinador, de manera que cap programa no el pot obrir, i la teva ràdio desada %s podria ser aquest dispositiu.",
+  "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Tanca VMware i, si no n'hi ha prou, atura el servei VMware USB Arbitration Service a la llista de Serveis de Windows; després desconnecta la ràdio i torna-la a connectar.",
   "Write your suggested wording after the colon, and say which sentence it is for.": "Escriu després dels dos punts la redacció que suggereixes i indica a quina frase correspon."
  }
 }
