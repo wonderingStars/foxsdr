@@ -290,8 +290,22 @@ public:
     void processIq(const float* interleaved, std::size_t frames, std::size_t backlogFrames = 0, std::size_t ringFrames = 0);
     static constexpr std::size_t kShedBacklogPercent = 50;
     static constexpr std::int64_t kShedSharePercent = 25;
+    // 0.99.120 (lane SG1: the DAB plugin was refused a fifth of the stream on a PC whose DSP thread kept up with a quarter of its time to spare):
+    // a backlog of kShedBacklogPercent is only the point where the gate ASKS whether the radio's samples are at risk. It sheds when (a) the ring is
+    // kShedHardPercent full (at 2.048, 2.4 and 8 MS/s the ring is 0.256, 0.437 and 0.262 s deep, so that leaves 26, 44 and 26 ms: two to four source
+    // chunks) or (b) the thread's measured time per block - the decoders' calls plus the rest of the chain, taken from the gap between two blocks
+    // while the ring never ran dry, as a mean fading over kShedLoadWindowMs of stream - is kShedLoadLimitPercent of the block's duration or more.
+    // Below both a backlog is a passing spike (a stall, a decoder's burst) that the ring exists to ride out, and every decoder is handed every block.
+    // Once on, the gate stays on until the backlog is back under kShedBacklogPercent. Nothing is measured until kShedLoadMinBlocks blocks have been.
+    static constexpr std::size_t kShedHardPercent = 90;
+    static constexpr std::int64_t kShedLoadLimitPercent = 90;
+    static constexpr std::int64_t kShedLoadWindowMs = 1000;
+    static constexpr std::size_t kShedLoadMinBlocks = 8;
     // TESTS ONLY: switches the behaviour above off, so a test can show the fault it ends.
     static void setShedEnabledForTest(bool on);
+    // TESTS ONLY: the clock the gate reads (nanoseconds; null = the steady clock), so a test can run the gate on a virtual clock that a stand-in
+    // decoder advances, and not depend on how busy the PC is.
+    static void setShedClockForTest(std::uint64_t (*nowNs)());
 
     // THE DSP THREAD'S TIME PER I/Q DECODER (the `dsp minute` log line): up to `max` plugins that took the most time in process() since the last call,
     // as "<id>:<ms>" joined by commas, largest first; empty when none took a millisecond or the runner's lock was busy (never waits for it). The
@@ -851,6 +865,17 @@ private:
     // Where the next shedding block starts its rotation (an index across iqInstances_ then imageInstances_).
     std::size_t shedStart_ = 0;
     std::int64_t shedCreditNs_ = 0;   // the decoders' time credit while the ring is backlogged (ShedGate)
+    // THE GATE'S MEMORY (DSP thread, under mutex_; shedWantedLocked): whether it is on until the backlog clears, and the load it has measured.
+    bool shedLatched_ = false;
+    struct ShedLoad {
+        std::uint64_t prevStartNs = 0;   // when the previous block's processIq began
+        std::uint64_t prevCallNs = 0;    // how long it ran
+        bool prevFlat = false;           // the next block was already waiting when it began (the DSP thread did not idle after it)
+        bool prevGated = false;          // it ran with the gate on (what it cost then says nothing about what the decoders need)
+        double busyNs = 0.0;             // the thread's time per block, summed and faded (kShedLoadWindowMs)...
+        double streamNs = 0.0;           // ...and the stream's duration it covers
+    } shedLoad_;
+    bool shedWantedLocked(std::size_t frames, std::size_t backlogFrames, std::size_t ringFrames, std::uint64_t nowNs);
     // (public, tests and the log) frames not handed to decoders since the runner was made, summed over its instances.
 public:
     std::uint64_t iqShedFrames() const;

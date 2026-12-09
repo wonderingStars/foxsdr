@@ -867,12 +867,19 @@ bool PluginRunner::isFeeding(const std::string& pluginKey) const {
 namespace {
 std::atomic<bool> g_shedEnabled{true};
 using ShedClock = std::chrono::steady_clock;
-inline std::uint64_t nsSince(ShedClock::time_point t0) {
-    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(ShedClock::now() - t0).count());
+std::atomic<std::uint64_t (*)()> g_shedClock{nullptr};   // TESTS ONLY (setShedClockForTest): a virtual clock
+inline std::uint64_t shedNowNs() {
+    if (auto f = g_shedClock.load(std::memory_order_relaxed)) { return f(); }
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(ShedClock::now().time_since_epoch()).count());
+}
+inline std::uint64_t nsSince(std::uint64_t t0) {
+    const std::uint64_t now = shedNowNs();
+    return now > t0 ? now - t0 : 0;
 }
 }  // namespace
 
 void PluginRunner::setShedEnabledForTest(bool on) { g_shedEnabled.store(on, std::memory_order_relaxed); }
+void PluginRunner::setShedClockForTest(std::uint64_t (*nowNs)()) { g_shedClock.store(nowNs, std::memory_order_relaxed); }
 
 // ONE BLOCK'S SHEDDING GATE (see processIq in the header). `on` is false when the ring is not backlogged: nothing below then refuses anything.
 //
@@ -899,6 +906,46 @@ struct PluginRunner::ShedGate {
     }
 };
 
+// WHETHER THIS BLOCK'S GATE IS ON (lock held, DSP thread). 0.99.118 turned it on from a ring half full, which on a PC whose DSP thread kept up with a
+// quarter of its time to spare refused the DAB decoder a fifth of the stream after every stall: a backlog from a stall or a decoder's burst is what the
+// ring is for, and a decoder that is refused part of the stream decodes nothing it can use. Now:
+//   under kShedBacklogPercent: off, and the latch is cleared;
+//   at kShedHardPercent or more: ON (the radio's samples are about to be lost, whatever the average says), and stays on until the backlog is back under
+//     kShedBacklogPercent, exactly as the old gate did;
+//   between the two: ON only when the thread's measured time per block is kShedLoadLimitPercent of the block's duration or more (it cannot keep up on
+//     average, so the backlog is not a spike). Not enough measured yet counts as keeping up: a spike has to be judged on a few blocks, not refused on a guess.
+// THE MEASURE is the gap between the starts of two consecutive blocks, taken only when the next block was already waiting at the first one's start (the
+// thread did not idle in between, so the gap is time it was busy) and the first ran with the gate off (so what the decoders cost is what they NEED, not
+// what the gate allowed). One gap is at most the first block's own time in processIq plus two block durations: a stall from outside the runner is not work, a
+// decoder's own long call is. A decayed sum over kShedLoadWindowMs of stream, so a burst is weighed with the quiet around it and a stale figure fades.
+bool PluginRunner::shedWantedLocked(std::size_t frames, std::size_t backlogFrames, std::size_t ringFrames, std::uint64_t nowNs) {
+    ShedLoad& L = shedLoad_;
+    const double blockNs = 1.0e9 * static_cast<double>(frames) / iqRateHz_;
+    const double decay = std::max(0.0, 1.0 - blockNs / (1.0e6 * static_cast<double>(kShedLoadWindowMs)));
+    L.busyNs *= decay;
+    L.streamNs *= decay;
+    if (L.prevFlat && !L.prevGated && L.prevStartNs != 0 && nowNs > L.prevStartNs && nowNs - L.prevStartNs < 1000000000ull) {
+        const double gap = static_cast<double>(nowNs - L.prevStartNs);
+        L.busyNs += std::min(gap, static_cast<double>(L.prevCallNs) + 2.0 * blockNs);
+        L.streamNs += blockNs;
+    }
+    bool on = false;
+    if (backlogFrames * 100u < ringFrames * kShedBacklogPercent) {
+        shedLatched_ = false;
+    } else if (shedLatched_ || backlogFrames * 100u >= ringFrames * kShedHardPercent) {
+        shedLatched_ = true;
+        on = true;
+    } else if (L.streamNs >= static_cast<double>(kShedLoadMinBlocks) * blockNs &&
+               L.busyNs * 100.0 >= L.streamNs * static_cast<double>(kShedLoadLimitPercent)) {
+        shedLatched_ = true;
+        on = true;
+    }
+    L.prevStartNs = nowNs;
+    L.prevFlat = backlogFrames >= frames;
+    L.prevGated = on;
+    return on;
+}
+
 void PluginRunner::processIq(const float* interleaved, std::size_t frames, std::size_t backlogFrames, std::size_t ringFrames) {
     const CurrentRadioScope radioScope(radio());
     const stall::SiteScope lockSite("process-iq");   // (what a freeze report says this thread held the runner's lock for)
@@ -914,7 +961,10 @@ void PluginRunner::processIq(const float* interleaved, std::size_t frames, std::
     // the STREAM, and every instance created this epoch is handed every block
     // from here on, so the count is also what each of them has received.
     if (clock_ && !rebuilding_) { clock_->addIq(frames); }   // (not while rebuild() builds outside the lock: nothing is fed)
-    if (iqInstances_.empty() && iqImageCount_ == 0) { return; }
+    if (iqInstances_.empty() && iqImageCount_ == 0) {
+        shedLoad_.prevStartNs = 0;   // (nothing is measured across a stretch with no decoder)
+        return;
+    }
     // Same two rules as processAudio: a permanently failed instance is fed
     // nothing, and the count only moves when something was actually fed.
     bool fedAny = false;
@@ -931,10 +981,12 @@ void PluginRunner::processIq(const float* interleaved, std::size_t frames, std::
         const double made = static_cast<double>(frames) * feed.outRateHz() / feed.inRateHz();
         budget = std::max(budget, std::max(4 * kIqDeliverChunk, 2 * static_cast<std::size_t>(made)));
     };
-    // THE GATE: on only when the radio's ring is backlogged by kShedBacklogPercent or more (and the rate is known, so the block's duration is).
+    // THE GATE: on only when the radio's samples are at risk (shedWantedLocked: the ring is nearly full, or it is backlogged and the DSP thread is
+    // measured not to keep up; the rate has to be known, so the block's duration is).
     ShedGate gate;
+    const std::uint64_t callStartNs = shedNowNs();
     gate.on = g_shedEnabled.load(std::memory_order_relaxed) && ringFrames != 0 && iqRateHz_ > 0.0 &&
-              backlogFrames * 100u >= ringFrames * kShedBacklogPercent;
+              shedWantedLocked(frames, backlogFrames, ringFrames, callStartNs);
     if (gate.on) {
         const double blockNs = 1.0e9 * static_cast<double>(frames) / iqRateHz_;
         const std::int64_t allowNs = static_cast<std::int64_t>(blockNs * static_cast<double>(kShedSharePercent) / 100.0);
@@ -964,7 +1016,7 @@ void PluginRunner::processIq(const float* interleaved, std::size_t frames, std::
                 fedAny = true;   // (it was due this block: what it was not handed is counted above)
                 return;
             }
-            const auto t0 = ShedClock::now();
+            const std::uint64_t t0 = shedNowNs();
             i.api->process(i.handle, interleaved, frames);
             const std::uint64_t took = nsSince(t0);
             i.costNs += took;
@@ -982,6 +1034,7 @@ void PluginRunner::processIq(const float* interleaved, std::size_t frames, std::
     if (budget != 0) { deliverIqLocked(block, budget, gate.on ? &gate : nullptr); }
     // The next shedding block starts with the first decoder this one had to refuse, so the same ones are not refused every time.
     if (gate.on && gate.firstShed != static_cast<std::size_t>(-1)) { shedStart_ = gate.firstShed; }
+    shedLoad_.prevCallNs = nsSince(callStartNs);   // (what this block cost the thread inside the runner: the next block's measurement starts from it)
     pollIqLocked();
     pollImageTextLocked(CASCADE_INPUT_IQ);
 }
@@ -1019,7 +1072,7 @@ void PluginRunner::deliverIqLocked(std::uint64_t block, std::size_t budget, Shed
             const float* converted = reinterpret_cast<const float*>(iqDeliverBuf_.data());
             for (IqInstance& i : iqInstances_) {
                 if (live(i) && i.feed.get() == &feed) {
-                    const auto t0 = ShedClock::now();
+                    const std::uint64_t t0 = shedNowNs();
                     i.api->process(i.handle, converted, n);
                     const std::uint64_t took = nsSince(t0);
                     i.costNs += took;
@@ -1029,7 +1082,7 @@ void PluginRunner::deliverIqLocked(std::uint64_t block, std::size_t budget, Shed
             }
             for (ImageInstance& i : imageInstances_) {
                 if (live(i) && i.feed.get() == &feed) {
-                    const auto t0 = ShedClock::now();
+                    const std::uint64_t t0 = shedNowNs();
                     i.api->process(i.handle, converted, n);
                     const std::uint64_t took = nsSince(t0);
                     i.costNs += took;
