@@ -194,7 +194,12 @@ New and changed interface sentences are translated into the 33 catalogues by mac
 
 ## What was and was not tested
 
-[TO FILL AT RELEASE: result of the full test run on the files this installer is made from]
+**The test run, in two parts, and what it does not cover.**
+
+- **The one full run of every test was made on the code as it stood before the last eight commits:** 2,014 tests (1,291 without a window, four at a time; 723 window tests, one at a time). 14 failed and 5 were skipped. Ten of the fourteen were tests, test tables and test scripts that had not followed the changes of this release or the test environment, and one was a check on the length of a start-up file; these eleven were put right in seven commits. The other three are described below. One of those seven moves five lines of program code to another file without changing what they do; the other six change tests only. The eighth commit adds these notes.
+- **On the files this installer is made from:** each of the 14 was run alone twice. 13 passed both times. The fourteenth, a window test that needs a computer with no radio plugged in, failed twice with radios plugged in and passed twice with them unplugged. The tests without a window were then all run again, four at a time: 1,291 tests, 1,289 passed, 1 failed, 1 skipped. 29 tests around the moved code, the first start, the tour and Radio setup (25 with a window, 4 without) were run once and passed, and one test loaded all 112 catalogue plugins. Seven tests were each run ten times alone: six passed ten of ten and one passed nine of ten.
+- **Two tests are known to fail sometimes and were not changed for this release.** A check of the direction-finding measurement on a generated signal failed in both runs when four tests ran at once, and passed fourteen of fourteen alone; whether only the test or the measurement itself is sensitive to a busy computer is not known. A window test of the waterfall speed choice failed once in ten runs alone: its script waits too short a time for the new speed to take effect.
+- **Not run on the files this installer is made from:** most of the 723 window tests (all of them were run only in the full run above, before the last eight commits), any check with a real radio, and the installer on a real computer. Skipped throughout: three tests of plugins that are no longer in the catalogue, one tour test, one plugin compatibility test, and two cases that would take the mouse pointer.
 
 - **No independent code review was made.** The proof of each change is failing-first tests, break-it checks, the full test run and runs on stand-ins, generated or made-up signals and scripted windows.
 - **Real radio:** one RTL-SDR (R820T), receive only, with a silent sound output: the sample-rate fault and its repair, the first FM station in both windows, and a tuning run from 24.9 to 1700 MHz with Usage reporting on and off. These were made on earlier states of the code; **no live radio check was run on the finished build.**
@@ -205,4 +210,4 @@ New and changed interface sentences are translated into the 33 catalogues by mac
 ---
 
 **SHA-256 of `foxsdr-setup-0.99.119.exe`:**
-`TBD`
+`047410f5605ca42ba8653f5f6e23e26c751f7e8b0fb3e8224935031c472116dc`
