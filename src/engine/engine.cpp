@@ -4445,12 +4445,20 @@ bool Engine::detachAndUnloadPlugins(cascade::core::PhaseClock* phases) {
     // instances with them - are destroyed.
     txPluginModuleGoing(std::string(), "the plugins were unloaded");
     rx().pipeline_.setPluginRunner(nullptr);
-    pluginRunner_.clear();
     // ...and every added radio's (stage 6): detached from its pipeline first, then the instances destroyed, before the modules are unmapped.
     for (std::size_t slot = 1; slot < kMaxReceivers; ++slot) {
-        if (!radioRunners_[slot]) { continue; }
-        if (receivers_[slot]) { receivers_[slot]->pipeline_.setPluginRunner(nullptr); }
-        radioRunners_[slot]->clear();
+        if (radioRunners_[slot] && receivers_[slot]) { receivers_[slot]->pipeline_.setPluginRunner(nullptr); }
+    }
+    // THE DECODERS' THREADS END SIDE BY SIDE (0.99.120): every runner is asked first, then each is cleared; the wait for a thread that does not end is
+    // one window for the whole teardown (PluginRunner::StopBudget), which is what the shutdown budget charges it for.
+    const cascade::core::PluginRunner::StopBudget stopBudget;
+    pluginRunner_.signalWorkersStop();
+    for (std::size_t slot = 1; slot < kMaxReceivers; ++slot) {
+        if (radioRunners_[slot]) { radioRunners_[slot]->signalWorkersStop(); }
+    }
+    pluginRunner_.clear();
+    for (std::size_t slot = 1; slot < kMaxReceivers; ++slot) {
+        if (radioRunners_[slot]) { radioRunners_[slot]->clear(); }
     }
     // THE PATCH'S DECODERS, BY THE SAME RULE AND SYNCHRONOUSLY. A patch set
     // can hold instances of these very plugins (0.99.15), and unlike the

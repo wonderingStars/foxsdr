@@ -24,10 +24,12 @@
 #include <cstdio>
 #include <functional>
 #include <mutex>
+#include <thread>
 
 #if defined(_WIN32)
 #include <windows.h>
 #elif defined(__linux__)
+#include <sys/resource.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #endif
@@ -44,6 +46,8 @@ struct Slot {
     std::atomic<const char*> phase{nullptr};
     std::atomic<const WaitSpec*> wait{nullptr};
     std::atomic<std::int64_t> waitSinceMs{0};
+    // starvedMs() at the last beat (a thread whose spec is `starvable` only): the monitor takes what grew since off the thread's lateness.
+    std::atomic<std::int64_t> starvedAtBeat{0};
     // The monitor's (serialised by Registry's poll mutex).
     bool reported = false;
     std::int64_t episodeStartMs = 0;
@@ -128,6 +132,66 @@ struct CallSlot {
 };
 CallSlot g_calls[kMaxCalls];
 
+// ---------------------------------------------------------------------------
+// THE CANARY (see starvedMs() in the header)
+// ---------------------------------------------------------------------------
+// All of it is plain atomics and a detached thread that touches nothing else, so a canary that outlives main() reads nothing the C runtime has
+// destroyed (the same rule as State above).
+constexpr std::int64_t kCanaryTickMs = 50;
+constexpr std::int64_t kCanaryJitterMs = 500;   // later than the tick by less than this is a busy PC, not a starved one
+std::atomic<bool> g_canaryStarted{false};
+std::atomic<std::int64_t> g_canaryLastWakeMs{0};   // realMs(), when the canary last ran
+std::atomic<std::int64_t> g_canaryCommittedMs{0};  // lateness it has seen and counted
+std::atomic<std::uint32_t> g_canarySeq{0};         // odd while the canary moves a lateness from "outstanding" to "counted"
+std::atomic<std::int64_t> g_starvedExtraMs{0};     // setStarvedForTest
+std::atomic<bool> g_starvationOff{false};
+
+std::int64_t realMsNow() {
+    return static_cast<std::int64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+// What the canary has counted, and the lateness it has not yet got round to counting: it should have woken kCanaryTickMs after its last wake, and
+// has not. Read as a pair the canary cannot move between (a seqlock), so the total never reads high or low for the instant it takes to hand a
+// lateness over, and so never runs backwards.
+std::int64_t canaryTotalMs(std::int64_t nowMs) {
+    for (;;) {
+        const std::uint32_t before = g_canarySeq.load(std::memory_order_acquire);
+        if ((before & 1u) != 0) { std::this_thread::yield(); continue; }
+        const std::int64_t committed = g_canaryCommittedMs.load(std::memory_order_acquire);
+        const std::int64_t late = nowMs - g_canaryLastWakeMs.load(std::memory_order_acquire) - kCanaryTickMs;
+        if (g_canarySeq.load(std::memory_order_acquire) != before) { continue; }
+        return committed + (late >= kCanaryJitterMs ? late : 0);
+    }
+}
+
+// The canary runs at the priority the decoders' threads run at (the application's own: iq_decode_worker.cpp, run()), so what it measures is
+// whether THAT priority gets to run.
+void canaryMain() {
+    for (;;) {
+        const std::int64_t before = realMsNow();
+        g_canaryLastWakeMs.store(before, std::memory_order_release);
+        std::this_thread::sleep_for(std::chrono::milliseconds(kCanaryTickMs));
+        const std::int64_t after = realMsNow();
+        const std::int64_t late = after - before - kCanaryTickMs;
+        g_canarySeq.fetch_add(1, std::memory_order_acq_rel);
+        if (late >= kCanaryJitterMs) { g_canaryCommittedMs.fetch_add(late, std::memory_order_release); }
+        g_canaryLastWakeMs.store(after, std::memory_order_release);
+        g_canarySeq.fetch_add(1, std::memory_order_acq_rel);
+    }
+}
+
+void ensureCanary() {
+    bool expected = false;
+    if (!g_canaryStarted.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) { return; }
+    g_canaryLastWakeMs.store(realMsNow(), std::memory_order_release);
+    try {
+        std::thread(canaryMain).detach();
+    } catch (...) {
+        // No thread: nothing is ever counted as starved, and a thread is judged by its wall-clock lateness as every other is.
+    }
+}
+
 unsigned budgetFor(Kind k) {
     const unsigned o = g_budgetOverride[static_cast<std::size_t>(k)].load(std::memory_order_relaxed);
     return o != 0 ? o : budgetMs(k);
@@ -172,6 +236,16 @@ std::string reportId(const char* s) {
     return out.empty() ? std::string("unknown") : out;
 }
 
+std::int64_t starvedMs() noexcept {
+    // (the tests' switch takes the canary's own reading away, and leaves what a test added)
+    const std::int64_t seen = g_starvationOff.load(std::memory_order_relaxed) ? 0 : canaryTotalMs(realMsNow());
+    return seen + g_starvedExtraMs.load(std::memory_order_relaxed);
+}
+
+void addStarvedForTest(std::int64_t ms) noexcept { g_starvedExtraMs.fetch_add(ms, std::memory_order_relaxed); }
+
+void setStarvationDisabledForTest(bool off) noexcept { g_starvationOff.store(off, std::memory_order_relaxed); }
+
 // ---------------------------------------------------------------------------
 // Registration
 // ---------------------------------------------------------------------------
@@ -181,6 +255,10 @@ Registration::Registration(const ThreadSpec& spec, std::shared_ptr<const std::at
     slot_->spec = &spec;
     slot_->tid = currentTid();
     slot_->live = std::move(live);
+    if (spec.starvable) {
+        ensureCanary();
+        slot_->starvedAtBeat.store(starvedMs(), std::memory_order_relaxed);
+    }
     slot_->lastBeatMs.store(clockMs(), std::memory_order_relaxed);
     Registry::instance().add(slot_);
 }
@@ -190,6 +268,8 @@ Registration::~Registration() { Registry::instance().remove(slot_.get()); }
 namespace {
 void beatAtMs(detail::Slot& s, const char* phase, std::int64_t stampMs) noexcept {
     if (phase != nullptr) { s.phase.store(phase, std::memory_order_relaxed); }
+    // (a starvable thread notes the total BEFORE the stamp: a monitor that reads the new stamp reads a total at least as new)
+    if (s.spec->starvable) { s.starvedAtBeat.store(starvedMs(), std::memory_order_relaxed); }
     // THE BEAT IS STAMPED BEFORE THE WAIT IS CLEARED (deep review of engine/stage4, batch A; docs/engine-stage4.md 6.31). A monitor that looks between the two
     // stores then sees a thread that is still in its wait - judged against the wait's own start and cap, an uncapped one never late - and not a thread with NO
     // wait and the stamp it had BEFORE the wait: for a worker that has sat in a declared accept or job wait for hours that stamp is hours old, and it was
@@ -361,7 +441,13 @@ PollResult Registry::poll() {
             since = s.lastBeatMs.load(std::memory_order_acquire);
             budget = budgetFor(s.spec->kind);
         }
-        const std::int64_t stalled = unlimited ? 0 : now - since;
+        std::int64_t stalled = unlimited ? 0 : now - since;
+        // A THREAD THE MACHINE KEPT FROM RUNNING IS NOT LATE FOR THAT TIME (see starvedMs(): only a `starvable` thread, and only outside a declared wait).
+        std::int64_t credit = 0;
+        if (!unlimited && w == nullptr && s.spec->starvable) {
+            credit = std::clamp<std::int64_t>(starvedMs() - s.starvedAtBeat.load(std::memory_order_relaxed), 0, kStarvedCreditCapMs);
+            stalled = std::max<std::int64_t>(0, stalled - credit);
+        }
         const bool late = !unlimited && stalled >= static_cast<std::int64_t>(budget);
 
         if (late) {

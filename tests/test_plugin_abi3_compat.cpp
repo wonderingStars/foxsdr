@@ -84,6 +84,8 @@ std::size_t countCandidates(const fs::path& dir) {
 
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+    // This file's checks are made the moment processIq()/retune() return: the decoders' own threads are waited for there (0.99.119).
+    cascade::core::PluginRunner::setIqSettleForTest(true);
     const char* dirEnv = std::getenv("FOXSDR_PUBLISHED_PLUGINS_DIR");
     if (dirEnv == nullptr || dirEnv[0] == '\0') {
         // A SKIP, NEVER A PASS (engine fixes 5, item 4). Without the published binaries this test checks nothing, and "0 checks, 0 failed" read as a pass in every ordinary gate. The

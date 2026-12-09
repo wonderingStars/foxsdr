@@ -280,6 +280,8 @@ void checkSettersDoNotBlockOnASaturatedDspThread() {
 }  // namespace
 
 int main() {
+    // This file needs a DSP thread that is really saturated: the slow decoder is run inline on it (0.99.119 gives I/Q decoders their own).
+    cascade::core::PluginRunner::setIqWorkersEnabledForTest(false);
     checkSettersDoNotBlockOnAHeldLock();
     checkPostedChangesAreAppliedInOrder();
     checkSettersDoNotBlockOnASaturatedDspThread();

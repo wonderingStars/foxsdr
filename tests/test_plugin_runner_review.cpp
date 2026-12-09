@@ -181,14 +181,14 @@ int main() {
 
     // ---------------------------------------------------------------- FINDING 2: A PRESS IS NEVER LOST TO A BUSY LOCK
     {
-        std::printf("a press while the DSP thread holds the runner's lock is delivered when the lock is free, not dropped\n");
+        std::printf("a press while the decoder is in a 300 ms block is delivered when the block is done, not dropped\n");
         Pic::reset();
         PluginRunner r;
         r.rebuild({picture}, 48000.0, kIqRate, kCentre);
         std::vector<HostImage> imgs;
         r.pollImages(imgs);                    // the picture arrives: the press needs one to know its size
         CHECK(imgs.size() == 1u && !imgs[0].pixels.empty());
-        // The DSP thread is inside processIq (the lock held) for about 300 ms.
+        // The decoder is inside process() for about 300 ms (on its own thread since 0.99.119).
         Pic::holdProcess = true;
         std::thread dsp([&] {
             std::vector<float> block(4096 * 2, 0.0f);

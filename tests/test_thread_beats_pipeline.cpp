@@ -252,6 +252,7 @@ int main() {
 
     // ------------------------------------------------------------------------------------------------ 3. the DSP thread
     {
+        PluginRunner::setIqWorkersEnabledForTest(false);   // (the decoder inline on it: the way to wedge the DSP thread itself)
         HangWatchdog::resetWedgeFileCountForTest();
         const fs::path dir = scratchDir("dsp");
         std::error_code ec;
@@ -311,6 +312,73 @@ int main() {
             pipeline.stop();
             pipeline.setPluginRunner(nullptr);
         }
+        w.stop();
+        reg.clearOverridesForTest();
+        fs::remove_all(dir, ec);
+    }
+
+    // ------------------------------------------------------------------------------------ 4. a plugin's own thread (0.99.119)
+    // An I/Q decoder runs on a thread of its own: one that stops returning is reported as that thread, with the plugin and `process`
+    // named, and the DSP thread carries on.
+    {
+        PluginRunner::setIqWorkersEnabledForTest(true);
+        HangWatchdog::resetWedgeFileCountForTest();
+        const fs::path dir = scratchDir("decoder");
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir);
+        HangWatchdog w;
+        w.setSuppressionForTest(HangWatchdog::SuppressionForTest::NeverSuppress);
+        w.start(dir.string(), 600000);
+        reg.setBudgetOverrideForTest(beats::Kind::Dsp, kBudgetMs);
+
+        CascadeIqDecoderApi iq{};
+        iq.structSize = static_cast<uint32_t>(sizeof(CascadeIqDecoderApi));
+        iq.create = &iqCreate;
+        iq.process = &iqProcess;
+        iq.poll_text = &noText;
+        iq.destroy = &iqDestroy;
+        LoadedPlugin p;
+        p.loaded = true;
+        p.name = "BlockingOwnThread";
+        p.version = "1.0.0";
+        p.path = "BlockingOwnThread.dll";
+        p.iqDecoder = &iq;
+        PluginRunner runner;
+        runner.rebuild({p}, 48000.0, 2000000.0, 100000000.0);
+        CHECK(runner.activeCount() == 1u);
+        {
+            cascade::core::Pipeline pipeline(testConfig());
+            pipeline.setPluginRunner(&runner);
+            pipeline.setSource(nullptr);
+            pipeline.start();
+            cascade::core::SpectrumFrame frame;
+            CHECK(waitFor([&] { return pipeline.getLatestFrame(frame) || frame.seq > 0; }, 15000));
+            g_blockIq.store(true, std::memory_order_release);
+            CHECK(waitFor([&] { return g_inIq.load(std::memory_order_acquire); }, 5000));
+            CHECK(waitFor([&] { return w.reportsWritten() >= 1; }, 20000));
+            sleepMs(300);
+            const std::string text = readFile(fs::path(w.lastReportPath()));
+            keepSample("decoder", text);
+            CHECK(lineOf(text, "thread: decoder"));
+            CHECK(lineOf(text, "thread-phase: decode"));
+            CHECK(text.find("(decoder, stalled)") != std::string::npos);
+            CHECK(lineOf(text, "blamed-plugin-entry: process"));
+            CHECK(lineOf(text, "blamed-plugin-how: in-call"));
+            CHECK(text.find("\nblamed-plugin: ") != std::string::npos && !lineOf(text, "blamed-plugin: none"));
+            // the radio's thread is not held: frames published AFTER this moment, with the decoder still inside process(), go on arriving
+            cascade::core::SpectrumFrame later;
+            (void)pipeline.getLatestFrame(later);
+            const std::uint64_t seqThen = later.seq;
+            CHECK(waitFor([&] { (void)pipeline.getLatestFrame(later); return later.seq > seqThen + 3; }, 15000));
+            CHECK(g_inIq.load(std::memory_order_acquire));
+            g_blockIq.store(false, std::memory_order_release);
+            sleepMs(HangWatchdog::kPollMs * 3);
+            CHECK(w.reportsWritten() == 1);
+            pipeline.stop();
+            pipeline.setPluginRunner(nullptr);
+        }
+        runner.clear();
         w.stop();
         reg.clearOverridesForTest();
         fs::remove_all(dir, ec);

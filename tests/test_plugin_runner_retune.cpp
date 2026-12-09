@@ -379,9 +379,14 @@ void checkRetuneThroughARunningPipeline() {
 }  // namespace
 
 int main() {
+    // 1-4 are about a decoder that holds the runner's lock: one run inline on the DSP thread.
+    PluginRunner::setIqWorkersEnabledForTest(false);
     checkRetuneDoesNotWaitAndArrivesAtTheNextBlock();
     checkLatestWins();
     checkInstancesAreCreatedAgainstTheLatestCentre();
+    checkRetuneThroughARunningPipeline();
+    // And 5 again with the decoder on its own thread (0.99.119), where its slow blocks queue instead.
+    PluginRunner::setIqWorkersEnabledForTest(true);
     checkRetuneThroughARunningPipeline();
     return testSummary("test_plugin_runner_retune");
 }

@@ -709,6 +709,7 @@ bool PluginRunner::stageStillWantedLocked(const LoadedPlugin& lp, const Stage& s
 }
 
 void PluginRunner::publishLocked(Stage& s) {
+    startWorkersLocked(s);
     const std::size_t offset = status_.size();
     for (Instance& i : s.instances) { i.statusIndex += offset; }
     for (IqInstance& i : s.iqInstances) { i.statusIndex += offset; }
@@ -874,6 +875,172 @@ inline std::uint64_t nsSince(ShedClock::time_point t0) {
 
 void PluginRunner::setShedEnabledForTest(bool on) { g_shedEnabled.store(on, std::memory_order_relaxed); }
 
+// ---------------------------------------------------------------------------
+// The I/Q decoders' own threads (core/iq_decode_worker.hpp)
+// ---------------------------------------------------------------------------
+
+namespace {
+std::atomic<bool> g_iqWorkers{true};
+std::atomic<bool> g_iqSettle{false};
+std::atomic<unsigned> g_iqStopWaitMs{static_cast<unsigned>(PluginRunner::kIqStopWait.count())};
+std::atomic<unsigned> g_iqStopExtraMs{static_cast<unsigned>(PluginRunner::kIqStopStarvedExtra.count())};
+
+// The window every stop of a StopBudget shares: begun at the first stop that waits, so the radios cleared after it get what is left.
+struct SharedStop {
+    std::mutex m;
+    int depth = 0;
+    bool begun = false;
+    std::chrono::steady_clock::time_point deadline;
+    std::chrono::steady_clock::time_point hardEnd;
+};
+SharedStop& sharedStop() {
+    static SharedStop* const s = new SharedStop();   // (leaked: a stop can run while the process ends)
+    return *s;
+}
+}  // namespace
+
+PluginRunner::StopBudget::StopBudget() {
+    SharedStop& s = sharedStop();
+    std::lock_guard<std::mutex> lock(s.m);
+    if (s.depth++ == 0) { s.begun = false; }
+}
+PluginRunner::StopBudget::~StopBudget() {
+    SharedStop& s = sharedStop();
+    std::lock_guard<std::mutex> lock(s.m);
+    if (--s.depth == 0) { s.begun = false; }
+}
+
+void PluginRunner::setIqWorkersEnabledForTest(bool on) { g_iqWorkers.store(on, std::memory_order_relaxed); }
+void PluginRunner::setIqSettleForTest(bool on) { g_iqSettle.store(on, std::memory_order_relaxed); }
+void PluginRunner::setIqStopWaitMsForTest(unsigned ms) { g_iqStopWaitMs.store(ms, std::memory_order_relaxed); }
+void PluginRunner::setIqStopStarvedExtraMsForTest(unsigned ms) { g_iqStopExtraMs.store(ms, std::memory_order_relaxed); }
+
+void PluginRunner::startWorkersLocked(Stage& s) {
+    if (!g_iqWorkers.load(std::memory_order_relaxed)) { return; }
+    // A PLUGIN THE AUDIO PATH OR THE TRANSMIT PATH ALSO CALLS STAYS INLINE, all of its handles: they are never in two calls at once
+    // while they are all on the DSP thread, and the transmit key's own promise is made under this lock.
+    const auto staysInline = [&s](const std::string& key) {
+        for (const Instance& i : s.instances) {
+            if (i.key == key) { return true; }
+        }
+        for (const ImageInstance& i : s.imageInstances) {
+            if (i.key == key && i.inputKind != CASCADE_INPUT_IQ) { return true; }
+        }
+        for (const TxInstance& t : s.txInstances) {
+            if (t.key == key) { return true; }
+        }
+        return false;
+    };
+    std::vector<std::pair<std::string, std::shared_ptr<DecodeWorker>>> made;
+    const auto workerOf = [&](const std::string& key) -> std::shared_ptr<DecodeWorker> {
+        for (const auto& m : made) {
+            if (m.first == key) { return m.second; }
+        }
+        made.emplace_back(key, std::make_shared<DecodeWorker>(radio()));
+        return made.back().second;
+    };
+    const auto join = [&](auto& i) {
+        if (staysInline(i.key)) { return; }
+        const double rateHz = i.feed ? i.feed->outRateHz() : s.iqRateHz;
+        i.lane = std::make_shared<DecodeLane>(i.slot, i.api, i.handle, rateHz, s.centreHz);
+        i.worker = workerOf(i.key);
+        for (AudioInstance& a : s.audioInstances) {
+            if (a.key == i.key && a.handle == i.handle && !a.lane) {
+                i.lane->setAudio(a.api);
+                a.lane = i.lane;
+                break;
+            }
+        }
+        i.worker->add(i.lane);
+    };
+    for (IqInstance& i : s.iqInstances) { join(i); }
+    for (ImageInstance& i : s.imageInstances) {
+        if (i.inputKind == CASCADE_INPUT_IQ) { join(i); }
+    }
+    for (const auto& m : made) { DecodeWorker::start(m.second); }
+}
+
+void PluginRunner::collectWorkersLocked() {
+    std::string text;
+    const auto collect = [&](auto& i) {
+        if (!i.lane) { return; }
+        if (i.lane->takeText(text)) { absorbLocked(i.name, i.partial, text.data(), text.size()); }
+        // (after the text: what a decoder said before it gave up is in the log before the sentence that says it did)
+        if (!i.failed && (i.lane->failed() || fault::isQuarantined(i.slot))) {
+            i.failed = true;
+            failLocked(i.statusIndex, i.name, i.slot);
+        }
+    };
+    for (IqInstance& i : iqInstances_) { collect(i); }
+    for (ImageInstance& i : imageInstances_) { collect(i); }
+}
+
+void PluginRunner::signalWorkersStop() {
+    std::vector<std::shared_ptr<DecodeWorker>> workers;
+    {
+        std::lock_guard<stall::TaggedMutex> lock(mutex_);
+        for (const IqInstance& i : iqInstances_) {
+            if (i.worker) { workers.push_back(i.worker); }
+        }
+        for (const ImageInstance& i : imageInstances_) {
+            if (i.worker) { workers.push_back(i.worker); }
+        }
+    }
+    for (const std::shared_ptr<DecodeWorker>& w : workers) { w->requestStop(); }
+}
+
+std::vector<const DecodeWorker*> PluginRunner::stopWorkers(const std::vector<IqInstance>& iq, const std::vector<ImageInstance>& image) {
+    std::vector<DecodeWorker*> workers;
+    const auto add = [&workers](const std::shared_ptr<DecodeWorker>& w) {
+        if (w && std::find(workers.begin(), workers.end(), w.get()) == workers.end()) { workers.push_back(w.get()); }
+    };
+    for (const IqInstance& i : iq) { add(i.worker); }
+    for (const ImageInstance& i : image) { add(i.worker); }
+    // ALL ASKED FIRST, THEN ONE WAIT FOR ALL OF THEM: thirty plugins do not make the person wait thirty times.
+    for (DecodeWorker* w : workers) { w->requestStop(); }
+    const unsigned waitMs = g_iqStopWaitMs.load(std::memory_order_relaxed);
+    const unsigned extraMs = g_iqStopExtraMs.load(std::memory_order_relaxed);
+    std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(waitMs);
+    std::chrono::steady_clock::time_point hardEnd = deadline + std::chrono::milliseconds(extraMs);
+    if (!workers.empty()) {
+        SharedStop& shared = sharedStop();
+        std::lock_guard<std::mutex> lock(shared.m);
+        if (shared.depth > 0) {
+            if (!shared.begun) {
+                shared.begun = true;
+                shared.deadline = deadline;
+                shared.hardEnd = hardEnd;
+            }
+            deadline = shared.deadline;
+            hardEnd = shared.hardEnd;
+        }
+    }
+    std::vector<const DecodeWorker*> abandoned;
+    for (DecodeWorker* w : workers) {
+        if (!w->finishStop(deadline, hardEnd, waitMs)) { abandoned.push_back(w); }
+    }
+    return abandoned;
+}
+
+bool PluginRunner::settleIqWorkersForTest(int timeoutMs) {
+    std::vector<std::shared_ptr<DecodeWorker>> workers;
+    {
+        std::lock_guard<stall::TaggedMutex> lock(mutex_);
+        for (const IqInstance& i : iqInstances_) {
+            if (i.worker) { workers.push_back(i.worker); }
+        }
+        for (const ImageInstance& i : imageInstances_) {
+            if (i.worker) { workers.push_back(i.worker); }
+        }
+    }
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    bool ok = true;
+    for (const std::shared_ptr<DecodeWorker>& w : workers) { ok = w->settle(deadline) && ok; }
+    std::lock_guard<stall::TaggedMutex> lock(mutex_);
+    collectWorkersLocked();
+    return ok;
+}
+
 // ONE BLOCK'S SHEDDING GATE (see processIq in the header). `on` is false when the ring is not backlogged: nothing below then refuses anything.
 //
 // A CREDIT, NOT A PER-BLOCK CAP, because one decoder can cost more than a whole block (a DAB-class decoder at 2.4 MS/s costs about twice the block's
@@ -900,6 +1067,11 @@ struct PluginRunner::ShedGate {
 };
 
 void PluginRunner::processIq(const float* interleaved, std::size_t frames, std::size_t backlogFrames, std::size_t ringFrames) {
+    processIqNow(interleaved, frames, backlogFrames, ringFrames);
+    if (g_iqSettle.load(std::memory_order_relaxed)) { (void)settleIqWorkersForTest(5000); }
+}
+
+void PluginRunner::processIqNow(const float* interleaved, std::size_t frames, std::size_t backlogFrames, std::size_t ringFrames) {
     const CurrentRadioScope radioScope(radio());
     const stall::SiteScope lockSite("process-iq");   // (what a freeze report says this thread held the runner's lock for)
     if (interleaved == nullptr || frames == 0) { return; }
@@ -957,6 +1129,12 @@ void PluginRunner::processIq(const float* interleaved, std::size_t frames, std::
                 fedAny = true;
                 return;
             }
+            // ITS OWN THREAD: the block is copied into its queue. A full queue is this plugin's loss and nobody else's.
+            if (i.lane) {
+                if (!i.lane->push(interleaved, frames)) { i.shedFrames += frames; }
+                fedAny = true;
+                return;
+            }
             const std::int64_t need = static_cast<std::int64_t>(i.lastNs);
             if (gate.refuses(need)) {
                 i.shedFrames += frames;
@@ -984,10 +1162,12 @@ void PluginRunner::processIq(const float* interleaved, std::size_t frames, std::
     if (gate.on && gate.firstShed != static_cast<std::size_t>(-1)) { shedStart_ = gate.firstShed; }
     pollIqLocked();
     pollImageTextLocked(CASCADE_INPUT_IQ);
+    collectWorkersLocked();
 }
 
-void PluginRunner::deliverIqLocked(std::uint64_t block, std::size_t budget, ShedGate* gate) {
-    if (iqDeliverBuf_.empty()) { return; }
+std::size_t PluginRunner::deliverIqLocked(std::uint64_t block, std::size_t budget, ShedGate* gate) {
+    std::size_t taken = 0;
+    if (iqDeliverBuf_.empty()) { return taken; }
     const auto live = [](const auto& i) { return i.feed != nullptr && !i.failed && !fault::isQuarantined(i.slot); };
     // A SHED CONVERSION IS LEFT UNDRAINED THIS BLOCK, not dropped: its converter's ring holds what it made (and drops, counted by the converter, what it
     // cannot hold), and the next block drains it - the decoder is late, not short.
@@ -1015,10 +1195,18 @@ void PluginRunner::deliverIqLocked(std::uint64_t block, std::size_t budget, Shed
             const std::size_t n = feed.pull(iqDeliverBuf_.data(), std::min(left, iqDeliverBuf_.size()));
             if (n == 0) { break; }
             left -= n;
+            taken += n;
             // std::complex<float> is laid out as float[2]: this is the ABI's interleaved I,Q,I,Q.
             const float* converted = reinterpret_cast<const float*>(iqDeliverBuf_.data());
             for (IqInstance& i : iqInstances_) {
                 if (live(i) && i.feed.get() == &feed) {
+                    if (i.lane) {
+                        // (counted in the radio's own frames, which is what the log turns into milliseconds)
+                        if (!i.lane->push(converted, n)) {
+                            i.shedFrames += static_cast<std::uint64_t>(static_cast<double>(n) * feed.inRateHz() / feed.outRateHz());
+                        }
+                        continue;
+                    }
                     const auto t0 = ShedClock::now();
                     i.api->process(i.handle, converted, n);
                     const std::uint64_t took = nsSince(t0);
@@ -1029,6 +1217,13 @@ void PluginRunner::deliverIqLocked(std::uint64_t block, std::size_t budget, Shed
             }
             for (ImageInstance& i : imageInstances_) {
                 if (live(i) && i.feed.get() == &feed) {
+                    if (i.lane) {
+                        // (counted in the radio's own frames, which is what the log turns into milliseconds)
+                        if (!i.lane->push(converted, n)) {
+                            i.shedFrames += static_cast<std::uint64_t>(static_cast<double>(n) * feed.inRateHz() / feed.outRateHz());
+                        }
+                        continue;
+                    }
                     const auto t0 = ShedClock::now();
                     i.api->process(i.handle, converted, n);
                     const std::uint64_t took = nsSince(t0);
@@ -1050,6 +1245,7 @@ void PluginRunner::deliverIqLocked(std::uint64_t block, std::size_t budget, Shed
             drain(*imageInstances_[k - nIq].feed, k);
         }
     }
+    return taken;
 }
 
 std::shared_ptr<IqRateFeed> PluginRunner::findFeedLocked(double inRateHz, double outRateHz) const {
@@ -1085,15 +1281,19 @@ bool PluginRunner::settleIqConversionsForTest(int timeoutMs) {
     const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
     for (;;) {
         bool settled = true;
+        std::size_t taken = 0;
         {
             const CurrentRadioScope radioScope(radio());
             std::lock_guard<stall::TaggedMutex> lock(mutex_);
-            // Caught up BEFORE the drain: whatever a caught-up converter has made is in its ring by then, so the drain takes all of it.
+            // Caught up BEFORE the drain: whatever a caught-up converter has made is in its ring by then, so the drains take all of it.
             forEachFeedLocked([&](IqRateFeed& feed) { settled = settled && feed.caughtUp(); });
-            deliverIqLocked(++iqBlock_, static_cast<std::size_t>(-1));
+            // No more at a time than a decoder's queue is sure to hold (iq_decode_worker.cpp kMinDepthFrames), and its thread is waited
+            // for before the next lot.
+            taken = deliverIqLocked(++iqBlock_, 4 * kIqDeliverChunk);
             pollIqLocked();
         }
-        if (settled) { return true; }
+        const bool decoded = settleIqWorkersForTest(timeoutMs);
+        if (settled && taken == 0) { return decoded; }
         if (std::chrono::steady_clock::now() > until) { return false; }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
@@ -1119,6 +1319,8 @@ void PluginRunner::retune(double centreHz) {
     // be applied after it.
     pendingCentre_.store(false, std::memory_order_relaxed);
     retuneLocked(centreHz);
+    lock.unlock();
+    if (g_iqSettle.load(std::memory_order_relaxed)) { (void)settleIqWorkersForTest(5000); }
 }
 
 void PluginRunner::applyPendingCentreLocked() {
@@ -1142,14 +1344,24 @@ void PluginRunner::retuneLocked(double centreHz) {
         // retune is OPTIONAL in the ABI - a decoder working on the envelope
         // usually does not care - so it is null-checked at the call site,
         // which is the contract the header states.
-        if (i.api->retune != nullptr) { i.api->retune(i.handle, centreHz); }
+        if (i.api->retune == nullptr) { continue; }
+        // On its own thread the call is made there, in its place between the blocks.
+        if (i.lane) {
+            i.lane->retune(centreHz);
+        } else {
+            i.api->retune(i.handle, centreHz);
+        }
     }
     for (ImageInstance& i : imageInstances_) {
         // Only the I/Q ones. An audio-input image decoder was created with
         // centerHz 0 by the ABI's own rule, so handing it a real RF frequency
         // now would contradict what it was told at create().
         if (i.inputKind == CASCADE_INPUT_IQ && i.api->retune != nullptr && !fault::isQuarantined(i.slot)) {
-            i.api->retune(i.handle, centreHz);
+            if (i.lane) {
+                i.lane->retune(centreHz);
+            } else {
+                i.api->retune(i.handle, centreHz);
+            }
         }
     }
 }
@@ -1262,12 +1474,21 @@ void PluginRunner::destroyInstances(std::unique_lock<stall::TaggedMutex>& lock) 
     iqFed_ = 0;
 
     lock.unlock();
+    // THE DECODERS' THREADS END BEFORE ANY OF THEIR HANDLES IS DESTROYED.
+    const std::vector<const DecodeWorker*> abandoned = stopWorkers(deadIq, deadImage);
+    const auto stillInside = [&abandoned](const std::shared_ptr<DecodeWorker>& w) {
+        return w && std::find(abandoned.begin(), abandoned.end(), w.get()) != abandoned.end();
+    };
     // THE ORDER IS THE ABI'S: a handle is destroyed exactly once, after the
     // last call of anything else on it. An instance that failed permanently
     // kept its handle for precisely this moment.
     for (Instance& i : deadAudio) { destroyOne(i.slot, i.key, i.api, i.handle); }
-    for (IqInstance& i : deadIq) { destroyOne(i.slot, i.key, i.api, i.handle); }
-    for (ImageInstance& i : deadImage) { destroyOne(i.slot, i.key, i.api, i.handle); }
+    for (IqInstance& i : deadIq) {
+        if (!stillInside(i.worker)) { destroyOne(i.slot, i.key, i.api, i.handle); }
+    }
+    for (ImageInstance& i : deadImage) {
+        if (!stillInside(i.worker)) { destroyOne(i.slot, i.key, i.api, i.handle); }
+    }
     for (ProcessorInstance& p : deadProc) { destroyOne(p.slot, p.key, p.api, p.handle); }
     // The moved-out vectors are released here, with the lock still down: a
     // resampler's buffers are a free() and belong outside it too.
@@ -1387,9 +1608,17 @@ void PluginRunner::removePluginLocked(const std::string& key,
     // plugin's destroy() may call the host back, and the host's tune service
     // comes straight back into retune() and this mutex.
     lock.unlock();
+    const std::vector<const DecodeWorker*> abandoned = stopWorkers(deadIq, deadImage);   // as destroyInstances
+    const auto stillInside = [&abandoned](const std::shared_ptr<DecodeWorker>& w) {
+        return w && std::find(abandoned.begin(), abandoned.end(), w.get()) != abandoned.end();
+    };
     for (Instance& i : deadAudio) { destroyOne(i.slot, i.key, i.api, i.handle); }
-    for (IqInstance& i : deadIq) { destroyOne(i.slot, i.key, i.api, i.handle); }
-    for (ImageInstance& i : deadImage) { destroyOne(i.slot, i.key, i.api, i.handle); }
+    for (IqInstance& i : deadIq) {
+        if (!stillInside(i.worker)) { destroyOne(i.slot, i.key, i.api, i.handle); }
+    }
+    for (ImageInstance& i : deadImage) {
+        if (!stillInside(i.worker)) { destroyOne(i.slot, i.key, i.api, i.handle); }
+    }
     for (ProcessorInstance& p : deadProc) { destroyOne(p.slot, p.key, p.api, p.handle); }
     deadAudio.clear();
     deadIq.clear();
@@ -1481,7 +1710,7 @@ void PluginRunner::pullAudioLocked(AudioInstance& a, float* left, float* right,
                      2u;
         }
         if (a.pullBuf.size() < needIn * a.channels) { a.pullBuf.resize(needIn * a.channels); }
-        const std::int32_t got = a.api->pull(a.handle, a.pullBuf.data(), needIn);
+        const std::int32_t got = a.lane ? a.lane->readAudio(a.pullBuf.data(), needIn) : a.api->pull(a.handle, a.pullBuf.data(), needIn);
         if (got < 0) {
             // The ABI's "stopped producing for good": never pulled again, and
             // whatever is still in the FIFO is played out below rather than
@@ -1579,7 +1808,10 @@ bool PluginRunner::pullPluginAudio(float* left, float* right, std::size_t frames
         AudioInstance& a = audioInstances_[i];
         if (!a.stopped && fault::isQuarantined(a.slot)) { a.stopped = true; }   // switched off: it stops producing, as the ABI's negative pull
         if (a.stopped) { continue; }
-        if (a.api->active(a.handle) == 0) {
+        // (one on the plugin's own thread: active() and pull() are made there, and what they gave is read here)
+        const bool wants = a.lane ? a.lane->audioActive() : a.api->active(a.handle) != 0;
+        if (!wants) {
+            if (a.lane) { a.lane->holdAudio(false); }
             a.contentionLogged = false;
             continue;
         }
@@ -1596,6 +1828,13 @@ bool PluginRunner::pullPluginAudio(float* left, float* right, std::size_t frames
             noteAudioEventLocked(AudioEvent::Kind::Contended, a, &audioInstances_[want]);
         }
     }
+
+    // A HOLDER ON ITS OWN THREAD IS FIRST TOLD SO, and takes the speakers once its pull() has been asked there: until then they stay
+    // where they are, rather than start with a gap the thread's turn would put there.
+    for (std::size_t i = 0; i < audioInstances_.size(); ++i) {
+        if (audioInstances_[i].lane) { audioInstances_[i].lane->holdAudio(i == want); }
+    }
+    if (want != kNoAudio && want != playing_ && audioInstances_[want].lane && !audioInstances_[want].lane->audioAsked()) { want = kNoAudio; }
 
     if (want != playing_) {
         if (playing_ != kNoAudio) {
@@ -1925,7 +2164,12 @@ void PluginRunner::pollAudioDiagnostics() {
         std::uint64_t frames = 0;
     };
     std::vector<IqLoss> iqLosses;
-    std::vector<std::pair<std::string, double>> shedLosses;   // decoder name, milliseconds of stream it was not handed
+    struct ShedLoss {
+        std::string name;
+        double ms = 0.0;        // of the radio's stream it was not handed
+        bool queued = false;    // its own queue was full (a decoder on its own thread), not the DSP thread behind
+    };
+    std::vector<ShedLoss> shedLosses;
     {
         std::lock_guard<stall::TaggedMutex> lock(mutex_);
         const auto at = std::chrono::steady_clock::now();
@@ -1941,11 +2185,11 @@ void PluginRunner::pollAudioDiagnostics() {
             };
             for (const IqInstance& i : iqInstances_) { note(i.feed); }
             for (const ImageInstance& i : imageInstances_) { note(i.feed); }
-            // THE DECODERS THE DSP THREAD HAD NO TIME FOR (processIq's shedding): each one that missed blocks since the last time, in milliseconds
-            // of the radio's stream.
+            // THE DECODERS THAT WENT SHORT (a queue that was full, or processIq's shedding of an inline one): each one that missed blocks since the
+            // last time, in milliseconds of the radio's stream.
             const auto noteShed = [&](auto& i) {
                 if (i.shedFrames <= i.shedReported || iqRateHz_ <= 0.0) { return; }
-                shedLosses.push_back({i.name, 1000.0 * static_cast<double>(i.shedFrames - i.shedReported) / iqRateHz_});
+                shedLosses.push_back({i.name, 1000.0 * static_cast<double>(i.shedFrames - i.shedReported) / iqRateHz_, i.lane != nullptr});
                 i.shedReported = i.shedFrames;
                 iqDigestAt_ = at;
             };
@@ -1969,8 +2213,8 @@ void PluginRunner::pollAudioDiagnostics() {
 
     // At most four decoders by name, then a count: a machine this far behind has many.
     for (std::size_t k = 0; k < shedLosses.size() && k < 4u; ++k) {
-        diagLogf("iq-shed: %.60s was not handed %.0f ms of the stream: the DSP thread was behind, so the radio's own samples were kept",
-                 shedLosses[k].first.c_str(), shedLosses[k].second);
+        diagLogf("iq-shed: %.60s was not handed %.0f ms of the stream: %s, so the radio's own samples were kept", shedLosses[k].name.c_str(),
+                 shedLosses[k].ms, shedLosses[k].queued ? "it was still working on earlier blocks" : "the DSP thread was behind");
     }
     if (shedLosses.size() > 4u) {
         diagLogf("iq-shed: and %zu more decoders missed some of the stream for the same reason", shedLosses.size() - 4u);
@@ -2102,7 +2346,7 @@ void PluginRunner::pollLocked() {
 void PluginRunner::pollIqLocked() {
     for (IqInstance& i : iqInstances_) {
         // Same rule as pollLocked: negative is permanent failure, not silence.
-        if (i.failed) { continue; }
+        if (i.failed || i.lane) { continue; }   // (one on its own thread is polled there)
         // And the same bound (kMaxPollsPerBlock).
         for (int k = 0; k < kMaxPollsPerBlock; ++k) {
             const int32_t n = calls::pollText(i.slot, i.api, i.handle, pollBuf_.data(), pollBuf_.size());
@@ -2124,7 +2368,7 @@ void PluginRunner::pollImageTextLocked(std::uint32_t inputKind) {
         // Same rule again, and it stops the pictures as well as the text: the
         // flag is one per instance because a permanent failure is a property
         // of the decoder, not of the call that happened to report it.
-        if (i.failed || i.inputKind != inputKind) { continue; }
+        if (i.failed || i.lane || i.inputKind != inputKind) { continue; }
         // And the same bound (kMaxPollsPerBlock).
         for (int k = 0; k < kMaxPollsPerBlock; ++k) {
             const int32_t n = calls::pollText(i.slot, i.api, i.handle, pollBuf_.data(), pollBuf_.size());
@@ -2188,6 +2432,17 @@ void PluginRunner::pollImages(std::vector<HostImage>& out) {
         out = std::move(next);
     }
 
+    // THE ONES ON THEIR OWN THREAD ARE ASKED AFTER THIS LOCK IS DOWN: holding their thread back can take as long as the block it is on,
+    // and the DSP thread must not stand behind that.
+    struct Queued {
+        std::size_t index;
+        std::shared_ptr<DecodeWorker> worker;
+        std::shared_ptr<DecodeLane> lane;
+        const CascadeImageDecoderApi* api;
+        void* handle;
+        fault::Slot* slot;
+    };
+    std::vector<Queued> queued;
     for (std::size_t i = 0; i < imageInstances_.size(); ++i) {
         ImageInstance& ii = imageInstances_[i];
         out[i].interactive = ii.input != nullptr && !ii.failed;
@@ -2196,72 +2451,95 @@ void PluginRunner::pollImages(std::vector<HostImage>& out) {
         // is still the last thing that decoder saw and throwing it away would
         // punish the user for the plugin's fault.
         if (ii.failed) { continue; }
-        CascadeImage img{};
-        img.structSize = static_cast<std::uint32_t>(sizeof(CascadeImage));
-        const std::int32_t got = calls::pollImage(ii.slot, ii.api, ii.handle, &img);
-        if (got < 0) {
-            // NEGATIVE IS NOT "NO PICTURE YET". The ABI defines it as the
-            // decoder having failed permanently, and this line used to fold it
-            // in with 0 - so the row said WAIT for ever, nothing reached the
-            // log, and the runner went on handing samples to a decoder that
-            // had given up. No borrow is taken on a negative return, so there
-            // is nothing to release here.
+        if (ii.lane) {
+            queued.push_back({i, ii.worker, ii.lane, ii.api, ii.handle, ii.slot});
+            continue;
+        }
+        if (!takePicture(ii.slot, ii.api, ii.handle, out[i], ii.width, ii.height)) {
             ii.failed = true;
             out[i].interactive = false;
             failLocked(ii.statusIndex, ii.name, ii.slot);
-            continue;
         }
-        if (got == 0) { continue; }  // nothing new; the last picture stands
-
-        // Validate before believing any of it. These are third-party numbers
-        // and they are about to size an allocation and bound a read.
-        const bool sane =
-            img.pixels != nullptr && img.width > 0 && img.height > 0 &&
-            img.width <= CASCADE_IMAGE_MAX_DIM && img.height <= CASCADE_IMAGE_MAX_DIM &&
-            (img.format == CASCADE_IMAGE_GRAY8 || img.format == CASCADE_IMAGE_RGB24);
-        const std::size_t bpp = img.format == CASCADE_IMAGE_RGB24 ? 3u : 1u;
-        const std::size_t rowBytes = static_cast<std::size_t>(img.width) * bpp;
-        // A stride SHORTER than a row would make the host read rows that
-        // overlap and, at the last row, past the end of the plugin buffer.
-        const bool strideOk = sane && img.stride >= rowBytes;
-        const bool sizeOk =
-            strideOk && static_cast<std::size_t>(img.width) * img.height <= kMaxImagePixels;
-
-        if (sizeOk) {
-            // Copied ROW BY ROW into a tightly packed buffer: the plugin may
-            // pad its rows for alignment, and everything downstream (the
-            // texture upload, the file writer) is simpler if the host copy
-            // never does. THE READ IS GUARDED (plugin containment P2,
-            // fault::copyRowsFromPlugin): the numbers above are checked, but a
-            // pointer cannot be - one that is wild, or readable for less than
-            // width x height says, is the plugin's fault, not the process's.
-            std::vector<std::uint8_t> packed(rowBytes * img.height);
-            if (fault::copyRowsFromPlugin(ii.slot, fault::Entry::PollImage, packed.data(), rowBytes, img.pixels, img.stride,
-                                          img.height)) {
-                ii.width = img.width;
-                ii.height = img.height;
-                HostImage& hi = out[i];
-                hi.width = img.width;
-                hi.height = img.height;
-                hi.format = img.format;
-                hi.complete = img.complete != 0;
-                hi.sequence = img.sequence;
-                hi.pixels = std::move(packed);
-                ++hi.revision;
-            } else {
-                // The plugin lent memory it did not have: switched off by the read, so its instance is finished here as a failed poll is.
-                ii.failed = true;
-                out[i].interactive = false;
-                failLocked(ii.statusIndex, ii.name, ii.slot);
-            }
-        } else {
-            fault::noteMisuse(ii.slot, fault::Misuse::BadReturn);   // a picture whose numbers cannot be believed
-        }
-        // Released either way, and immediately: the borrow is over the moment
-        // the copy is taken, so a plugin is never waiting on the GUI to finish
-        // looking at a picture.
-        calls::releaseImage(ii.slot, ii.api, ii.handle, &img);
     }
+    lock.unlock();
+    for (const Queued& q : queued) {
+        // Not had in time: the picture it has stands, as when the runner's lock is busy.
+        const std::unique_lock<std::timed_mutex> held = q.worker->hold(std::chrono::milliseconds(2));
+        if (!held.owns_lock() || q.lane->failed()) { continue; }
+        std::uint32_t width = q.lane->pictureWidth();
+        std::uint32_t height = q.lane->pictureHeight();
+        if (takePicture(q.slot, q.api, q.handle, out[q.index], width, height)) {
+            q.lane->setPictureSize(width, height);
+        } else {
+            q.lane->markFailed();   // (collectWorkersLocked writes the sentence)
+            out[q.index].interactive = false;
+        }
+    }
+}
+
+bool PluginRunner::takePicture(fault::Slot* slot, const CascadeImageDecoderApi* api, void* handle, HostImage& hi, std::uint32_t& width,
+                               std::uint32_t& height) {
+    CascadeImage img{};
+    img.structSize = static_cast<std::uint32_t>(sizeof(CascadeImage));
+    const std::int32_t got = calls::pollImage(slot, api, handle, &img);
+    if (got < 0) {
+        // NEGATIVE IS NOT "NO PICTURE YET". The ABI defines it as the
+        // decoder having failed permanently, and this line used to fold it
+        // in with 0 - so the row said WAIT for ever, nothing reached the
+        // log, and the runner went on handing samples to a decoder that
+        // had given up. No borrow is taken on a negative return, so there
+        // is nothing to release here.
+        return false;
+    }
+    if (got == 0) { return true; }  // nothing new; the last picture stands
+    bool lent = true;
+
+    // Validate before believing any of it. These are third-party numbers
+    // and they are about to size an allocation and bound a read.
+    const bool sane =
+        img.pixels != nullptr && img.width > 0 && img.height > 0 &&
+        img.width <= CASCADE_IMAGE_MAX_DIM && img.height <= CASCADE_IMAGE_MAX_DIM &&
+        (img.format == CASCADE_IMAGE_GRAY8 || img.format == CASCADE_IMAGE_RGB24);
+    const std::size_t bpp = img.format == CASCADE_IMAGE_RGB24 ? 3u : 1u;
+    const std::size_t rowBytes = static_cast<std::size_t>(img.width) * bpp;
+    // A stride SHORTER than a row would make the host read rows that
+    // overlap and, at the last row, past the end of the plugin buffer.
+    const bool strideOk = sane && img.stride >= rowBytes;
+    const bool sizeOk =
+        strideOk && static_cast<std::size_t>(img.width) * img.height <= kMaxImagePixels;
+
+    if (sizeOk) {
+        // Copied ROW BY ROW into a tightly packed buffer: the plugin may
+        // pad its rows for alignment, and everything downstream (the
+        // texture upload, the file writer) is simpler if the host copy
+        // never does. THE READ IS GUARDED (plugin containment P2,
+        // fault::copyRowsFromPlugin): the numbers above are checked, but a
+        // pointer cannot be - one that is wild, or readable for less than
+        // width x height says, is the plugin's fault, not the process's.
+        std::vector<std::uint8_t> packed(rowBytes * img.height);
+        if (fault::copyRowsFromPlugin(slot, fault::Entry::PollImage, packed.data(), rowBytes, img.pixels, img.stride,
+                                      img.height)) {
+            width = img.width;
+            height = img.height;
+            hi.width = img.width;
+            hi.height = img.height;
+            hi.format = img.format;
+            hi.complete = img.complete != 0;
+            hi.sequence = img.sequence;
+            hi.pixels = std::move(packed);
+            ++hi.revision;
+        } else {
+            // The plugin lent memory it did not have: switched off by the read, so its instance is finished here as a failed poll is.
+            lent = false;
+        }
+    } else {
+        fault::noteMisuse(slot, fault::Misuse::BadReturn);   // a picture whose numbers cannot be believed
+    }
+    // Released either way, and immediately: the borrow is over the moment
+    // the copy is taken, so a plugin is never waiting on the GUI to finish
+    // looking at a picture.
+    calls::releaseImage(slot, api, handle, &img);
+    return lent;
 }
 
 bool PluginRunner::imagePress(const std::string& plugin, std::uint32_t x, std::uint32_t y) {
@@ -2271,11 +2549,24 @@ bool PluginRunner::imagePress(const std::string& plugin, std::uint32_t x, std::u
     // press that found the lock busy was dropped with nothing to retry it - the person clicked and nothing happened, and the DSP thread is inside the lock nearly all of the
     // time on a loaded PC. The control thread waits for this same lock in a dozen getters every pass; since no create() runs under it any more, it is only ever held for a block
     // or a poll. (pollImages, called by the window every frame, keeps its try: a late picture is shown next frame.)
-    std::lock_guard<stall::TaggedMutex> lock(mutex_);
+    std::unique_lock<stall::TaggedMutex> lock(mutex_);
     for (const ImageInstance& image : imageInstances_) {
+        const std::uint32_t width = image.lane ? image.lane->pictureWidth() : image.width;
+        const std::uint32_t height = image.lane ? image.lane->pictureHeight() : image.height;
         if (image.name == plugin && !image.failed && image.input != nullptr &&
-            x < image.width && y < image.height) {
-            calls::press(image.slot, image.input, x, y);
+            x < width && y < height) {
+            if (!image.worker) {
+                calls::press(image.slot, image.input, x, y);
+                return true;
+            }
+            // ON ITS OWN THREAD: that thread is held back for the press, and waited for with this lock down.
+            const std::shared_ptr<DecodeWorker> worker = image.worker;
+            const CascadeImageInputApi* const input = image.input;
+            fault::Slot* const slot = image.slot;
+            lock.unlock();
+            const std::unique_lock<std::timed_mutex> held = worker->hold(std::chrono::milliseconds(1000));   // (a click is not retried)
+            if (!held.owns_lock()) { return false; }
+            calls::press(slot, input, x, y);
             return true;
         }
     }
@@ -2290,6 +2581,7 @@ std::vector<DecodedLine> PluginRunner::drainText() {
     // itself.
     pollAudioDiagnostics();
     std::lock_guard<stall::TaggedMutex> lock(mutex_);
+    collectWorkersLocked();   // (what was decoded from the last blocks of a stream that has stopped)
     std::vector<DecodedLine> out(pending_.begin(), pending_.end());
     pending_.clear();
     return out;
@@ -2378,6 +2670,26 @@ std::uint64_t PluginRunner::iqShedFrames() const {
     return n;
 }
 
+bool PluginRunner::iqWorkerStates(std::vector<IqWorkerState>& out) const {
+    std::unique_lock<stall::TaggedMutex> lock(mutex_, std::defer_lock);
+    if (!lockForPublish(lock)) { return false; }
+    out.clear();
+    const auto row = [&out](const auto& i) {
+        if (i.failed) { return; }
+        IqWorkerState s;
+        s.key = i.key;
+        s.name = i.name;
+        s.ownThread = i.lane != nullptr;
+        s.queueFill = i.lane ? i.lane->queueFill() : 0.0;
+        s.shedFrames = i.shedFrames;
+        s.costNs = i.lane ? i.lane->totalCostNs() : 0;
+        out.push_back(std::move(s));
+    };
+    for (const IqInstance& i : iqInstances_) { row(i); }
+    for (const ImageInstance& i : imageInstances_) { row(i); }
+    return true;
+}
+
 std::string PluginRunner::takeIqCostText(std::size_t max) {
     std::unique_lock<stall::TaggedMutex> lock(mutex_, std::defer_lock);
     if (!lockForPublish(lock)) { return std::string(); }
@@ -2387,6 +2699,7 @@ std::string PluginRunner::takeIqCostText(std::size_t max) {
     };
     std::vector<Row> rows;
     const auto take = [&](auto& i) {
+        if (i.lane) { i.costNs += i.lane->takeCostNs(); }
         if (i.costNs != 0) {
             std::string id = pluginRunId(i.key);
             if (id.empty()) { id = i.name; }
