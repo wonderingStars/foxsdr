@@ -205,6 +205,14 @@ struct AppWindowTestAccess {
         th::engine(a).pluginRunner_.processAudio(mono.data(), frames);
     }
     static std::size_t activeDecoders(AppWindow& a) { return th::engine(a).pluginRunner_.activeCount(); }
+    // 0.99.120 (lane PW1): where each page's rail keys were drawn last frame, and the engine's stop state of a plugin (read on the pass's own thread).
+    static std::map<std::string, AppWindow::PageChrome>& chrome(AppWindow& a) { return a.pageChrome_; }
+    static bool stopped(AppWindow& a, const std::string& key) {
+        return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).pluginIsStopped(key); });
+    }
+    static bool hasInstances(AppWindow& a, const std::string& key) {
+        return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).pluginRunner_.hasInstances(key); });
+    }
 };
 
 }  // namespace cascade::gui
@@ -991,6 +999,187 @@ void testImages(AppWindow& a) {
 }
 
 // ======================================================================================================================
+// K. CLOSING A PLUGIN'S OWN WINDOW CLOSES THE PLUGIN (0.99.120, lane PW1)
+// ======================================================================================================================
+// Owner, 9 Dec 2026: "when you close the window of a plugin the plugin should close". The window's CLOSE KEY (the cross on the page's rail) is pressed with the pointer the test's own
+// ImGui context is fed, on the real windows of the real fixture modules, and the engine's own state is read back: the plugin is stopped (as its Stop key stops it), its other windows
+// are gone, and a secondary view (the map beside the table) closes alone. The rail's switch rows and every other way a window goes away are NOT the close key and stop nothing.
+const std::string kG14File = std::filesystem::path(FIXTURE_GROUP14_PLUGIN).filename().string();
+const std::string kG13File = std::filesystem::path(FIXTURE_GROUP13_PLUGIN).filename().string();
+
+// The window's close key, pressed: the pointer goes to the right end of the rail's keys (the close key is the rightmost), is pressed and let go, and the frames after it run.
+bool pressClose(AppWindow& a, const std::string& windowName, bool bringIn = true) {
+    drawPlugins(a);
+    drawPlugins(a);
+    ImGuiWindow* w = ImGui::FindWindowByName(windowName.c_str());
+    if (w == nullptr) { std::printf("      (pressClose: no window %s)\n", windowName.c_str()); return false; }
+    if (bringIn) {
+        // Where the pointer can reach the key whatever the opening stagger chose, and clear of the other windows.
+        static int slot = 0;
+        ImGui::SetWindowPos(windowName.c_str(), ImVec2(40.0f + 30.0f * static_cast<float>(slot % 5), 40.0f + 150.0f * static_cast<float>(slot % 5)), ImGuiCond_Always);
+        ++slot;
+        drawPlugins(a);
+        drawPlugins(a);
+    }
+    const auto it = Access::chrome(a).find(windowName);
+    if (it == Access::chrome(a).end() || it->second.keysX1 <= it->second.keysX0) { std::printf("      (pressClose: no rail keys for %s)\n", windowName.c_str()); return false; }
+    const float x = it->second.keysX1 - 5.0f;
+    const float y = (it->second.keysY0 + it->second.keysY1) * 0.5f;
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMousePosEvent(x, y);
+    drawPlugins(a);
+    io.AddMouseButtonEvent(0, true);
+    drawPlugins(a);
+    io.AddMouseButtonEvent(0, false);
+    drawPlugins(a);
+    io.AddMousePosEvent(2.0f, 2.0f);
+    drawPlugins(a);
+    drawPlugins(a);
+    drawPlugins(a);
+    return true;
+}
+
+std::string mapWindowNameOf(AppWindow& a) {
+    for (ImGuiWindow* w : GImGui->Windows) {
+        const std::string n = w->Name;
+        if (n.find("###mapPage:" + kTracks) != std::string::npos) { return n; }
+    }
+    (void)a;
+    return std::string();
+}
+
+// Whether the track-source fixture still has its plugin-UI instances (a panel and an instrument are made at create time and put down with the plugin): the window polls them.
+bool panelLive(AppWindow& a) {
+    Access::pollPlugins(a);
+    return !Access::panels(a).empty();
+}
+
+// A plugin put right for the next case: started again (ALWAYS, as a Start key does), its windows all closed.
+void freshStart(AppWindow& a, const std::string& file) {
+    send(a, cmd::makeText(FOXAPI_OP_DECODER_START, file));
+    const std::vector<std::string> ids(Access::windows(a).ids().begin(), Access::windows(a).ids().end());
+    for (const std::string& id : ids) { Access::windows(a).hide(id); }
+    for (auto& pg : Access::pages(a)) { pg.open = false; }
+    Access::decoderWindowOpen(a) = false;
+    drawPlugins(a);
+    drawPlugins(a);
+}
+
+void testCloseStops() {
+    std::printf("  K: the close key of a plugin's own window stops the plugin (0.99.120)\n");
+    Env env;
+    AppWindow& a = env.a();
+    drawPlugins(a);
+    drawPlugins(a);
+    CHECK(!Access::stopped(a, kG14File));
+    CHECK(!Access::stopped(a, kG13File));
+
+    // K1. THE PICTURE DECODER'S ONE WINDOW: its close key stops the plugin, the same stop the Stop key makes (the engine says stopped, no instance is left, the window is gone).
+    {
+        Access::windows(a).show(kImageId);
+        drawPlugins(a);
+        CHECK(Access::hasInstances(a, kG13File));
+        CHECK(pressClose(a, kImageId));
+        CHECK(!Access::windows(a).shown(kImageId));
+        CHECK(Access::stopped(a, kG13File));
+        CHECK(!Access::hasInstances(a, kG13File));
+        std::printf("      the picture window's close key: the plugin is stopped and has no instance\n");
+        // ...and the other plugins were not touched.
+        CHECK(!Access::stopped(a, kG14File));
+        freshStart(a, kG13File);
+        CHECK(!Access::stopped(a, kG13File));
+    }
+
+    // K2. A TABLE, AN INSTRUMENT AND A MAP of one plugin: the table is its main window. The map closes alone, then the instrument closes alone; the table is then the last window and stops it.
+    {
+        freshStart(a, kG14File);
+        Access::windows(a).show(kPanelId);
+        Access::windows(a).show(kInstrumentId);
+        Access::ensurePage(a, kTracks).open = true;
+        drawPlugins(a);
+        drawPlugins(a);
+        const std::string map = mapWindowNameOf(a);
+        CHECK(!map.empty());
+        CHECK(panelLive(a));
+
+        CHECK(pressClose(a, map));
+        CHECK(!Access::pages(a)[0].open);                      // the map is closed...
+        CHECK(Access::windows(a).shown(kPanelId));              // ...the table and the instrument are not
+        CHECK(Access::windows(a).shown(kInstrumentId));
+        CHECK(!Access::stopped(a, kG14File));                   // ...and the plugin runs on
+        CHECK(panelLive(a));
+        std::printf("      the map beside a table: its close key closes the map only\n");
+
+        CHECK(pressClose(a, kInstrumentId));
+        CHECK(!Access::windows(a).shown(kInstrumentId));
+        CHECK(Access::windows(a).shown(kPanelId));
+        CHECK(!Access::stopped(a, kG14File));
+        std::printf("      the instrument beside a table: its close key closes the instrument only\n");
+
+        CHECK(pressClose(a, kPanelId));
+        CHECK(!Access::windows(a).shown(kPanelId));
+        CHECK(Access::stopped(a, kG14File));
+        CHECK(!panelLive(a));
+        std::printf("      the table, the last window: its close key stops the plugin\n");
+    }
+
+    // K3. THE MAIN WINDOW WITH OTHERS OPEN: the table's close key stops the plugin and the instrument and the map go with it.
+    {
+        freshStart(a, kG14File);
+        Access::windows(a).show(kPanelId);
+        Access::windows(a).show(kInstrumentId);
+        Access::ensurePage(a, kTracks).open = true;
+        drawPlugins(a);
+        drawPlugins(a);
+        CHECK(panelLive(a));
+        // The other two windows are put clear of the table, so nothing lies over its close key.
+        const std::string map3 = mapWindowNameOf(a);
+        CHECK(!map3.empty());
+        ImGui::SetWindowPos(map3.c_str(), ImVec2(700.0f, 40.0f), ImGuiCond_Always);
+        ImGui::SetWindowPos(kInstrumentId.c_str(), ImVec2(700.0f, 400.0f), ImGuiCond_Always);
+        drawPlugins(a);
+        drawPlugins(a);
+        CHECK(pressClose(a, kPanelId));
+        CHECK(Access::stopped(a, kG14File));
+        CHECK(!Access::windows(a).shown(kPanelId));
+        CHECK(!Access::windows(a).shown(kInstrumentId));
+        CHECK(!Access::pages(a)[0].open);
+        CHECK(!panelLive(a));
+        std::printf("      the table with the instrument and the map open: the plugin stops and all three close\n");
+    }
+
+    // K4. WHAT IS NOT THE CLOSE KEY stops nothing: the rail's switch row (windows hidden by their toggle) and a window hidden by the program.
+    {
+        freshStart(a, kG14File);
+        Access::windows(a).show(kPanelId);
+        drawPlugins(a);
+        Access::windows(a).hide(kPanelId);   // what a rail row's switch does
+        drawPlugins(a);
+        drawPlugins(a);
+        CHECK(!Access::stopped(a, kG14File));
+        CHECK(panelLive(a));
+    }
+
+    // K5. A PLUGIN THAT IS ALREADY STOPPED has nothing to stop: the close key of a window left open sends no second stop.
+    {
+        freshStart(a, kG13File);
+        Access::windows(a).show(kImageId);
+        drawPlugins(a);
+        send(a, cmd::makeText(FOXAPI_OP_DECODER_STOP, kG13File));
+        CHECK(Access::stopped(a, kG13File));
+        std::vector<cmd::QueuedCommand> sent;
+        Access::tap(a, &sent);
+        Access::windows(a).show(kImageId);
+        pressClose(a, kImageId);
+        int stops = 0;
+        for (const cmd::QueuedCommand& q : sent) { stops += q.c.op == FOXAPI_OP_DECODER_STOP ? 1 : 0; }
+        CHECK_EQ(stops, 0);
+        Access::tap(a, nullptr);
+        freshStart(a, kG13File);
+    }
+}
+
+// ======================================================================================================================
 // H. TWO TRACK SOURCES
 // ======================================================================================================================
 void testTwoSources() {
@@ -1146,6 +1335,7 @@ int main() {
         testWebEstimated(a);
         testDisplayRange(a);
     }
+    testCloseStops();
     testTwoSources();
 
     ImGui::DestroyContext();

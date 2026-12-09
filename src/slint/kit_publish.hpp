@@ -235,6 +235,7 @@ private:
     Page* findPage(const std::string& id);
     Page& openPage(const std::string& id, int kind, const std::string& plugin, const std::string& file, const std::string& title);
     void closePage(const std::string& id);
+    void closeTornPage(const std::string& id);   // 0.99.120 PW1: the close key of a torn-off window (a plugin's main window stops the plugin)
     void showPage(const std::string& id);
     void openWindowsFor(const PluginRow& r, bool withOutput);
     void showModule(const PluginRow& r);               // the Fitted modules SHOW key

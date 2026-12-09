@@ -63,6 +63,7 @@ struct GLFWwindow;
 #include "gui/patch_scope_math.hpp"
 #include "gui/input_script.hpp"
 #include "core/plugin_ui_data.hpp"
+#include "core/plugin_window_close.hpp"
 #include "core/plugin_ui_port.hpp"
 #include "core/plugin_repo_data.hpp"
 #include "core/updater.hpp"
@@ -3042,8 +3043,21 @@ private:
         float gripH0 = 0.0f;
         float gripMx = 0.0f;
         float gripMy = 0.0f;
+        // Where the rail's three keys were drawn last frame (x0, y0, x1, y1; all zero before the first draw or when the rail is too narrow for them): read by the tests
+        // that press the close key, so they click where the key is rather than where a layout rule says it should be.
+        float keysX0 = 0.0f;
+        float keysY0 = 0.0f;
+        float keysX1 = 0.0f;
+        float keysY1 = 0.0f;
     };
     std::map<std::string, PageChrome> pageChrome_;
+    // 0.99.120 (lane PW1; owner, 9 Dec 2026: "when you close the window of a plugin the plugin should close"): the close key of a plugin's own page (its picture, table,
+    // instrument or map window) has just been used - or the operating system closed the page's window. The rule is core/plugin_window_close.hpp's: the plugin's MAIN
+    // window stops it, as the Stop key does (FOXAPI_OP_DECODER_STOP, through the one command door) and closes the plugin's other windows; a secondary view closes alone.
+    // `ownId` is the id the window was drawn under (pluginWindows_'s), empty for the map page, which is MapPage::open.
+    void pluginWindowClosed(const std::string& plugin, cascade::core::OwnWindowKind kind, const std::string& ownId);
+    // Which of the plugin's own windows is `id` (pluginWindows_'s identity): false when it is not one of this plugin's.
+    static bool ownWindowKindOfId(const std::string& id, const std::string& plugin, cascade::core::OwnWindowKind& kind);
     // Bumped by resetPageWindows(). One counter for the whole application
     // rather than a flag pushed at every window, because the windows that most
     // need putting back are often the ones that are not being drawn.

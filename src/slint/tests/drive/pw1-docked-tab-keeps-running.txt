@@ -1,0 +1,12 @@
+#! frames=900 size=1400x1000 bank=1 plugins=pager-probe@1.0.0 pluginsdir=journey config=tour-profile-no-update-check.json
+# pw1-docked-tab-keeps-running (0.99.120, lane PW1): the plugin's table is a tab of the main window (docked, NOT a window of its own). Its tab's X closes the tab and nothing else: the plugin goes on running.
+# Only the close key of a torn-off window stops the plugin (pw1-close-stops-table, pw1-close-stops-plane).
+60 state kit.plugins == 1
++1 click "Pager Probe settings"
++40 expect "Pager Probe map" enabled equals "true"
++1 state workspace.plugin.pager-probe.stopped == 0
++1 shot "pw1-docked-1-open.png"
++1 click "Close Pager Probe settings"
++20 state pages == "pages:"
++20 state workspace.plugin.pager-probe.stopped == 0
++1 shot "pw1-docked-2-closed.png"

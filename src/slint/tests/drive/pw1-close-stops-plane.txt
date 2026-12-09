@@ -1,0 +1,19 @@
+#! frames=1100 view=patch size=1500x932 plugins=plane-probe@1.0.0 pluginsdir=journey config=tour-profile-no-update-check.json patchdoc=journey-plane.patch FOXSDR_SLINT_PATCH_RUN=1
+# pw1-close-stops-plane (0.99.120, lane PW1; owner, 9 Dec 2026: "when you close the window of a plugin the plugin should close"): the Plane Probe has ONE window, its map. It is the plugin's main window
+# (the only one there is), so closing it with its own close key stops the plugin as its STOP key does (read back from the engine); the patch itself goes on running.
+30 state count.patchNodes == 3
++1 state kit.plugins == 1
++1 click "Fit"
++3 click "START"
++60 state patchRunning == 1
++80 state patchface.m0.targets >= 1
++1 state workspace.plugin.plane-probe.stopped == 0
++1 press "Open Plane Probe"
++20 state pages contains "Plane Probe map(torn)"
+state workspace.plugin.plane-probe.stopped == 0
++1 shot "pw1-plane-1-open.png"
++1 press "Close"#2
++20 state pages == "pages:"
++20 state workspace.plugin.plane-probe.stopped == 1
+state patchRunning == 1
++1 shot "pw1-plane-2-closed.png"

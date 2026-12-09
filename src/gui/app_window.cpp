@@ -10852,6 +10852,10 @@ bool AppWindow::beginPage(const char* id, const char* title, bool* open, int fla
     cascade::gui::frame::Rect keys;
     const RailPress press =
         drawRailChrome(dl, tl, br, m, title, pc.maximised, true, "##pagerail", &keys);
+    pc.keysX0 = keys.x0;
+    pc.keysY0 = keys.y0;
+    pc.keysX1 = keys.x1;
+    pc.keysY1 = keys.y1;
 
     // THE RAIL DRAGS THE PAGE, through the same machinery a title bar uses, so
     // a page dragged out of the main window becomes its own window and one
@@ -10977,6 +10981,60 @@ bool AppWindow::beginPage(const char* id, const char* title, bool* open, int fla
     pageBodyOpen_ = true;
     pageInset_ = inset;
     return true;
+}
+
+// ---------------------------------------------------------------------------
+// CLOSING A PLUGIN'S OWN WINDOW CLOSES THE PLUGIN (0.99.120, lane PW1).
+//
+// Owner, 9 Dec 2026: "when you close the window of a plugin the plugin should close". Until 0.99.119 the close key of a plugin's window hid the window and
+// nothing else: the plugin went on decoding, with a lamp out on its row and no window to show it. The rule (core/plugin_window_close.hpp, shared with the new
+// window): the plugin's MAIN open window stops it, exactly as the Stop key on its Fitted modules row does - the same FOXAPI_OP_DECODER_STOP, so the engine's own
+// stop does the rest (the instances put down, a recording closed, a granted transmit window ended, the run state stored as stopped) and this does none of it - and
+// the plugin's other windows close with it; a secondary view (a map beside a table) closes alone. THE PAGE'S OWN KEY ONLY: the rail's switch rows close and open
+// windows through pluginWindows_ and MapPage::open directly and never come here, and neither does a plugin that is merely not wanted any more (AUTO's sleep).
+bool AppWindow::ownWindowKindOfId(const std::string& id, const std::string& plugin, cascade::core::OwnWindowKind& kind) {
+    using cascade::core::OwnWindowKind;
+    if (id == cascade::gui::imageWindowId(plugin)) { kind = OwnWindowKind::Image; return true; }
+    // "<title>###panel_<plugin>" and "<title>###instrument_<plugin>|<title>": the plugin's name is matched WHOLE, so a plugin whose name begins with another's is not mistaken for it.
+    const std::string panelTag = "###panel_";
+    const std::size_t pa = id.find(panelTag);
+    if (pa != std::string::npos && id.compare(pa + panelTag.size(), std::string::npos, plugin) == 0) { kind = OwnWindowKind::Panel; return true; }
+    const std::string instTag = "###instrument_" + plugin + "|";
+    if (id.find(instTag) != std::string::npos) { kind = OwnWindowKind::Instrument; return true; }
+    return false;
+}
+
+void AppWindow::pluginWindowClosed(const std::string& plugin, cascade::core::OwnWindowKind kind, const std::string& ownId) {
+    using cascade::core::OwnWindowKind;
+    std::vector<OwnWindowKind> others;
+    std::vector<std::string> hide;
+    for (const std::string& id : pluginWindows_.ids()) {
+        OwnWindowKind k = OwnWindowKind::Panel;
+        if (id == ownId || !ownWindowKindOfId(id, plugin, k)) { continue; }
+        others.push_back(k);
+        hide.push_back(id);
+    }
+    bool otherMap = false;
+    for (const MapPage& pg : mapPages_) {
+        if (pg.plugin == plugin && pg.open && kind != OwnWindowKind::Map) {
+            others.push_back(OwnWindowKind::Map);
+            otherMap = true;
+        }
+    }
+    if (!cascade::core::closingStopsPlugin(kind, others)) { return; }
+    // The module's file, from the table's own rows by display name; a row that is not there (the plugin was removed while its window was open) has nothing to stop.
+    const std::string key = cascade::gui::moduleFileForName(pluginLists().plugins, plugin);
+    bool stopped = true;
+    for (const cascade::gui::PluginRow& r : pluginLists().plugins) {
+        if (r.file == key) { stopped = r.stopped; }
+    }
+    if (!key.empty() && !stopped) { uiSubmit(cascade::core::cmd::makeText(FOXAPI_OP_DECODER_STOP, key)); }
+    for (const std::string& id : hide) { pluginWindows_.hide(id); }
+    if (otherMap) {
+        for (MapPage& pg : mapPages_) {
+            if (pg.plugin == plugin) { pg.open = false; }
+        }
+    }
 }
 
 void AppWindow::resetPageWindows() {
@@ -15248,6 +15306,8 @@ void AppWindow::drawPluginWindows() {
             }
         }
         endPage();
+        // THE PAGE'S OWN CLOSE KEY (or the operating system closing its window): the only thing that clears `open` inside this loop (0.99.120, lane PW1).
+        if (!page.open) { pluginWindowClosed(page.plugin, cascade::core::OwnWindowKind::Map, std::string()); }
     }
 
     // OUTSIDE the map pages on purpose, so it is a sibling of them rather
@@ -15377,7 +15437,10 @@ void AppWindow::drawPluginWindows() {
             }
         }
         endPage();
-        if (!imageOpen) { pluginWindows_.hide(id); }
+        if (!imageOpen) {
+            pluginWindows_.hide(id);
+            pluginWindowClosed(im.plugin, cascade::core::OwnWindowKind::Image, id);
+        }
     }
 
     drawDecoderWindow();
@@ -15424,7 +15487,10 @@ void AppWindow::drawPluginWindows() {
             drawPluginRows(p.plugin, "", p.headings, p.rows);
         }
         endPage();
-        if (!panelOpen) { pluginWindows_.hide(id); }
+        if (!panelOpen) {
+            pluginWindows_.hide(id);
+            pluginWindowClosed(p.plugin, cascade::core::OwnWindowKind::Panel, id);
+        }
     }
 
     // INSTRUMENT windows: a face drawn as equipment, its memory beneath.
@@ -15546,7 +15612,10 @@ void AppWindow::drawPluginWindows() {
             }
         }
         endPage();
-        if (!open) { pluginWindows_.hide(id); }
+        if (!open) {
+            pluginWindows_.hide(id);
+            pluginWindowClosed(in.plugin, cascade::core::OwnWindowKind::Instrument, id);
+        }
     }
 }
 

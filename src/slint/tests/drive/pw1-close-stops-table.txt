@@ -1,0 +1,20 @@
+#! frames=900 view=patch size=1500x932 plugins=pager-probe@1.0.0 pluginsdir=journey config=tour-profile-no-update-check.json patchdoc=journey-pager.patch FOXSDR_SLINT_PATCH_RUN=1 restart=pw1-close-stops-table-2.txt
+# pw1-close-stops-table (0.99.120, lane PW1; owner, 9 Dec 2026: "when you close the window of a plugin the plugin should close"): the Pager Probe's table opened as a window of its own over a running patch
+# (the node's Open key, as open-journey-pager does), then CLOSED with the window's own close key. The plugin is stopped as its STOP key stops it (read back from the engine), the page is gone, and the patch is not
+# stopped. Before the change the page went and the plugin went on decoding.
+30 state count.patchNodes == 5
++1 state kit.plugins == 1
++1 click "Fit"
++3 click "START"
++60 state patchRunning == 1
++60 state workspace.plugin.pager-probe.stopped == 0
++1 press "Open Pager Probe"#2
++20 state pages contains "Pager Probe settings(torn)"
+state workspace.plugin.pager-probe.stopped == 0
++1 shot "pw1-table-1-open.png"
+# the window's own close key (the torn-off page's chrome: "Close" #2; #1 is the program window's own)
++1 press "Close"#2
++20 state pages == "pages:"
++20 state workspace.plugin.pager-probe.stopped == 1
+state patchRunning == 1
++1 shot "pw1-table-2-closed.png"
