@@ -29,6 +29,7 @@
 #include "rx888_fake_usb.hpp"
 #include "source/airspyhf_protocol.hpp"
 #include "source/airspyhf_source.hpp"
+#include "source/bulk_read_recovery.hpp"
 #include "source/mirisdr_source.hpp"
 #include "source/msi2500.hpp"
 #include "source/rx888_protocol.hpp"
@@ -239,6 +240,99 @@ void stopDuringARecovery() {
     r->src.closeDevice();
 }
 
+// --- 7 to 11: A STREAM THAT SAYS NOTHING (0.99.120, lane SH1) ----------------------------------------------------------------------------------------------
+// The journal of 0.99.115-0.99.118 has 68 one-minute windows from Airspy HF+ radios with a gap of a second or more, no failed read in any of them and up to
+// 94 percent of the samples missing: reads that only timed out. A silent stream was never looked at: the reader went on reading nothing for as long as the
+// radio kept quiet. The bound below is the test's (150 ms); the product's is BulkReadRecovery::kSilentAfterMs, 3 seconds.
+struct SilenceBound {
+    explicit SilenceBound(int ms) { cascade::source::BulkReadRecovery::setSilentAfterMsForTest(ms); }
+    ~SilenceBound() { cascade::source::BulkReadRecovery::setSilentAfterMsForTest(-1); }
+};
+
+template <typename Radio>
+void aStreamThatGoesQuietIsRestarted() {
+    std::printf("7  %s: a stream that goes quiet is cleared and restarted, and carries on when samples come back\n", Radio::kName);
+    SilenceBound bound(150);
+    auto r = streaming<Radio>();
+    const int begins = r->fake->beginBulkCalls();
+    const int resets = r->fake->pipeResets.load();
+    const std::uint64_t dropped = r->src.droppedTransfers();
+    // nothing is queued: every read times out
+    CHECK(waitFor([&] { return r->fake->pipeResets.load() > resets || r->src.faulted(); }, 2500));
+    CHECK(!r->src.faulted());
+    CHECK(r->fake->pipeResets.load() == resets + 1);
+    CHECK(r->fake->beginBulkCalls() == begins + 1);
+    CHECK(oneTransferArrives(*r));
+    CHECK(!r->src.faulted());
+    CHECK(r->src.droppedTransfers() == dropped + 1);
+    CHECK(logLines("the pipe was cleared and samples are back") == 1);
+    r->src.closeDevice();
+}
+
+template <typename Radio>
+void aStreamThatStaysQuiet() {
+    std::printf("8  %s: a stream that stays quiet is restarted three times and then the fault, in plain words\n", Radio::kName);
+    SilenceBound bound(150);
+    auto r = streaming<Radio>();
+    const int resets = r->fake->pipeResets.load();
+    const auto began = Clock::now();
+    CHECK(waitFor([&] { return r->src.faulted(); }, 6000));
+    const auto took = Clock::now() - began;
+    const std::string said = r->src.lastError();
+    std::printf("      %s (%lld ms)\n", said.c_str(), static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(took).count()));
+    CHECK(took >= std::chrono::milliseconds(450));    // three restarts, each given the bound to deliver: not at once
+    CHECK(took < std::chrono::milliseconds(4000));    // and not for ever
+    CHECK(r->src.deviceDead());
+    CHECK(r->src.faultedWhile() == "reading samples");
+    CHECK(said.find("delivered nothing") != std::string::npos);
+    CHECK(said.find("3 restarts") != std::string::npos);
+    CHECK(r->fake->pipeResets.load() == resets + 3);
+    CHECK(logLines("the pipe was cleared and samples are back") == 0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(400));
+    CHECK(r->fake->pipeResets.load() == resets + 3);   // no further tries once it is the fault: no loop
+    r->src.closeDevice();
+}
+
+template <typename Radio>
+void shortGapsAreNotSilence() {
+    std::printf("9  %s: gaps shorter than the bound are left alone\n", Radio::kName);
+    SilenceBound bound(400);
+    auto r = streaming<Radio>();
+    const int resets = r->fake->pipeResets.load();
+    const int begins = r->fake->beginBulkCalls();
+    for (int i = 0; i < 16; ++i) {   // a transfer every 120 ms for two seconds
+        std::this_thread::sleep_for(std::chrono::milliseconds(120));
+        CHECK(oneTransferArrives(*r));
+    }
+    CHECK(!r->src.faulted());
+    CHECK(r->fake->pipeResets.load() == resets);
+    CHECK(r->fake->beginBulkCalls() == begins);
+    r->src.closeDevice();
+}
+
+template <typename Radio>
+void stopDuringSilence() {
+    std::printf("10 %s: a stop while a silent stream is being restarted joins the reader and is not undone\n", Radio::kName);
+    SilenceBound bound(150);
+    auto r = streaming<Radio>();
+    const unsigned long long abandoned = decltype(r->src)::readersAbandoned();
+    const int resets = r->fake->pipeResets.load();
+    CHECK(waitFor([&] { return r->fake->pipeResets.load() > resets; }, 2500));   // the first restart is under way
+    const auto began = Clock::now();
+    r->src.stop();
+    CHECK(Clock::now() - began < std::chrono::milliseconds(900));
+    CHECK(decltype(r->src)::readersAbandoned() == abandoned);
+    CHECK(!r->src.faulted());
+    const int after = r->fake->pipeResets.load();
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    CHECK(r->fake->pipeResets.load() == after);   // the stopped radio is not restarted behind the person's back
+    CHECK(!r->src.running());
+    CHECK(r->src.start());
+    CHECK(oneTransferArrives(*r));
+    CHECK(!r->src.faulted());
+    r->src.closeDevice();
+}
+
 template <typename Radio>
 void all() {
     oneHaltIsCleared<Radio>();
@@ -247,6 +341,10 @@ void all() {
     clearedButSilent<Radio>();
     againAndAgain<Radio>();
     stopDuringARecovery<Radio>();
+    aStreamThatGoesQuietIsRestarted<Radio>();
+    aStreamThatStaysQuiet<Radio>();
+    shortGapsAreNotSilence<Radio>();
+    stopDuringSilence<Radio>();
 }
 
 }  // namespace

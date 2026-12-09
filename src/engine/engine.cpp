@@ -2179,6 +2179,12 @@ const char* const kUsbDropKeepsDropping =
     FOX_TR_NOOP("The radio keeps dropping off USB. Try another USB port, a shorter cable or a powered hub, then choose the radio again.");
 const char* const kUsbDropNotReopened =
     FOX_TR_NOOP("The radio dropped off USB and could not be reopened. Unplug it and plug it in again, or choose it again in the Source section.");
+// ...AND FOR ONE THAT STOPPED SENDING SAMPLES BUT NEVER LEFT THE BUS (0.99.120): Windows raises nothing for it, so these are the only words.
+const char* const kUsbStallReopened = FOX_TR_NOOP("The radio stopped sending samples and has been reopened.");
+const char* const kUsbStallKeepsStopping =
+    FOX_TR_NOOP("The radio keeps stopping. Try another USB port, a shorter cable or a powered hub, then choose the radio again.");
+const char* const kUsbStallNotReopened =
+    FOX_TR_NOOP("The radio stopped sending samples and could not be reopened. Unplug it and plug it in again, or choose it again in the Source section.");
 }  // namespace
 
 void Engine::finishDeviceOpen(DeviceOpenResult r) {
@@ -2323,7 +2329,7 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
                 d.waiting = !spent;
                 d.arrived = false;
                 d.handledGen = rx().sourceGen_.load();
-                rx().sourceError_ = tr(spent ? kUsbDropKeepsDropping : kUsbDropNotReopened);
+                rx().sourceError_ = tr(r.usbStalled ? (spent ? kUsbStallKeepsStopping : kUsbStallNotReopened) : (spent ? kUsbDropKeepsDropping : kUsbDropNotReopened));
                 cascade::core::diagWarnf("source: the radio that dropped off USB did not open again (%s)", whyClass.c_str());
             } else {
                 rx().sourceError_ = "the radio could not be reopened after its driver faulted (" +
@@ -2552,11 +2558,11 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
         // that was stopped stays stopped: the reopen is a repair, not a
         // Play press.
         if (r.recoveryRestart) { startReceiver(); }
-        if (r.usbDrop && rx().sourceError_.empty()) { rx().sourceError_ = tr(kUsbDropReopened); }   // (a frequency it could not tune keeps its own line)
+        if (r.usbDrop && rx().sourceError_.empty()) { rx().sourceError_ = tr(r.usbStalled ? kUsbStallReopened : kUsbDropReopened); }   // (a frequency it could not tune keeps its own line)
         cascade::core::diagLogf("source: reopened %s at %.0f S/s after %s%s",
                                 rx().deviceModel_.c_str(),
                                 rx().pipeline_.activeSource().sampleRateHz(),
-                                r.usbDrop ? "it dropped off USB" : "the driver fault",
+                                r.usbStalled ? "it stopped sending samples" : r.usbDrop ? "it dropped off USB" : "the driver fault",
                                 r.recoveryRestart ? "; receiver restarted" : "");
     }
 }
@@ -2813,14 +2819,27 @@ void Engine::noteUsbDrop() {
     d.handledGen = rx().sourceGen_.load();
     d.waiting = false;
     d.arrived = false;
+    // A RADIO THAT STOPPED SENDING SAMPLES AND IS STILL ON THE BUS (0.99.120, lane SH1). Its driver gave the stream up and latched it dead, but nothing came or
+    // went on the bus, so Windows raises no arrival and the wait below would never end: the person had to pull the plug. One look at the bus tells the two
+    // apart (scanNative never opens a device, usb_device.hpp rule 1): listed means it is opened again now, under the same hold-off and cap as a return.
+    // The RTL-SDR driver has its own reopen with its own bound, so its dead radio is left to the arrival it has always waited for.
+    d.stalled = false;
+    if (rx().sourceKind_ != "rtlsdr") {
+        scanNative();
+        for (const cascade::source::NativeDeviceInfo& n : nativeDevices_) {
+            if (n.driver == rx().sourceKind_ && n.args == rx().deviceArgs_) { d.stalled = true; }
+        }
+    }
     if (d.history.exhausted(retryClockS())) {
-        rx().sourceError_ = tr(kUsbDropKeepsDropping);
-        cascade::core::diagWarnf("source: the radio dropped off USB again after %d reopens inside %d minutes - it is left closed",
-                                 cascade::core::kUsbDropMaxReopens, static_cast<int>(cascade::core::kUsbDropWindowSec / 60.0));
+        rx().sourceError_ = tr(d.stalled ? kUsbStallKeepsStopping : kUsbDropKeepsDropping);
+        cascade::core::diagWarnf("source: the radio %s again after %d reopens inside %d minutes - it is left closed",
+                                 d.stalled ? "stopped sending samples" : "dropped off USB", cascade::core::kUsbDropMaxReopens,
+                                 static_cast<int>(cascade::core::kUsbDropWindowSec / 60.0));
         return;
     }
     snapshotUsbDrop();
     d.waiting = true;
+    d.arrived = d.stalled;   // (it is listed: nothing more is to arrive; pollUsbDropReopen's hold-off and cap decide when)
 }
 
 void Engine::snapshotUsbDrop() {
@@ -2836,7 +2855,7 @@ void Engine::snapshotUsbDrop() {
     d.gainsDb = rx().deviceGainsDb_;
     d.agc = rx().deviceAgc_;
     d.antenna = rx().deviceAntenna_;
-    d.restart = rx().pipeline_.running() || rx().pipeline_.faulted();
+    d.restart = (rx().pipeline_.running() || rx().pipeline_.faulted()) && !d.stopped;
 }
 
 void Engine::launchUsbDropReopen() {
@@ -2853,6 +2872,7 @@ void Engine::launchUsbDropReopen() {
     r.keepCenterHz = d.centreHz;
     r.recovery = true;
     r.usbDrop = true;
+    r.usbStalled = d.stalled;
     r.recoveryGainNames = d.gainNames;
     r.recoveryGainsDb = d.gainsDb;
     r.recoveryAgc = d.agc;
@@ -7683,6 +7703,7 @@ void Engine::startReceiver() {
     // seen at all - and the take would carry on across it. Asked here, while
     // the latch is still up.
     endTakesOnFault();
+    rx().usbDrop_.stopped = false;
     rx().pipeline_.start();
     // A start from a faulted, stopped pipeline clears the latch, so whatever
     // the latch does next is a NEW fault: forget the old edge. Without this a
@@ -7759,6 +7780,7 @@ void Engine::stopReceiver(const char* who) {
     // the fault left behind. Joins within ~10 ms, an acceptable one-off hitch
     // on the GUI thread for a Stop.
     rx().pipeline_.stop();
+    rx().usbDrop_.stopped = true;   // (a radio that dropped or stalled is not started again behind this Stop: see snapshotUsbDrop)
     // A stop leaves the sink open with nothing feeding it, so its last
     // callback starves - an expected cost of the user's own action, not the
     // machine falling behind. Counted for closeAudioMinute's discount (the
