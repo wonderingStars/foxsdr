@@ -29,22 +29,22 @@ const char* useReasonWord(UseReason r) {
     return "";
 }
 
-UseReason classifyUse(const PressureDecoder& d, const PressureConfig& cfg) {
+UseReason classifyUse(const PressureDecoder& d) {
     // The order is the order the words are given in a log line: what the person is looking at first.
     if (d.use.window) { return UseReason::OwnWindow; }
     if (d.use.mapPage) { return UseReason::MapPage; }
-    if (d.use.radarScope && cfg.herdSignalsCount) { return UseReason::RadarScope; }
+    if (d.use.radarScope) { return UseReason::RadarScope; }
     if (d.use.patchNode) { return UseReason::PatchNode; }
     if (d.use.playingAudio) { return UseReason::Speakers; }
-    if (d.use.decoderOutput && cfg.herdSignalsCount) { return UseReason::DecoderOutput; }
-    if (d.use.browserSession && cfg.herdSignalsCount) { return UseReason::Browser; }
+    if (d.use.decoderOutput) { return UseReason::DecoderOutput; }
+    if (d.use.browserSession) { return UseReason::Browser; }
     if (d.use.textSink) { return UseReason::TextSink; }
     if (d.use.standing) { return UseReason::Standing; }
     if (d.recording) { return UseReason::Recording; }
     if (d.reader) { return UseReason::Reader; }
     if (d.scheduled) { return UseReason::Schedule; }
     if (d.keyed) { return UseReason::Keyed; }
-    if (d.mode == PluginRun::Always && (cfg.pinnedAlwaysCounts || d.pinnedThisSession)) { return UseReason::Pinned; }
+    if (d.mode == PluginRun::Always && d.pinnedThisSession) { return UseReason::Pinned; }
     return UseReason::None;
 }
 
@@ -111,7 +111,9 @@ OfferEvent PluginPressureAdvisor::step(std::int64_t nowMs, const PressureLoad& l
         it.id = d.id;
         it.name = d.name;
         it.cpuPermille = d.cpuPermille;
-        it.reason = classifyUse(d, cfg_);
+        it.reason = classifyUse(d);
+        // An AUTO plugin nothing wants goes dormant by itself in 30 s: not offered, and not hurried.
+        if (it.reason == UseReason::None && d.mode != PluginRun::Always) { continue; }
         it.preTicked = it.reason == UseReason::None;
         it.pinnedEarlier = it.preTicked && pinnedEarlier(d);
         now.items.push_back(std::move(it));

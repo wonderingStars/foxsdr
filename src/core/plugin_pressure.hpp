@@ -6,6 +6,11 @@
 // plugin decoders that nothing is using (most costly first, with a plain measure of what each costs), pre-ticks them, lists the ones that ARE in use
 // separately (not ticked), and waits. "Close these" is the plugin's existing STOP; "Keep everything running" is a no.
 //
+// WHO IS OFFERED (main session, under the owner's standing delegation): an AUTO plugin goes dormant by itself 30 s after nothing wants it, so one that nothing
+// wants is NOT offered and the program does not bring that dormancy forward. The candidates that matter are the PINNED ones (ALWAYS) that nothing is reading,
+// hearing, recording or showing; a pin never protects a plugin from being OFFERED, since the user decides. Listed as UNUSED (pre-ticked): a pin kept from an
+// earlier run. Listed as IN USE (not ticked): everything with a signal, a pin made this run, and a plugin only the scope, the Decoder output page or a browser wants.
+//
 // This file is the PURE half: it knows no thread, no window and no plugin. It is fed the decoders' states and the load once per engine pass, with the
 // clock passed in, and answers with the offer to show (or none). The engine owns the answers (Stop through the one door it already has) and the two
 // windows draw the notice; none of that is here. Nothing here is written to settings and nothing is sent.
@@ -69,13 +74,6 @@ enum class UseReason {
 const char* useReasonWord(UseReason r);
 
 struct PressureConfig {
-    // Does a plugin set to ALWAYS (keep running, or START) count as in use whatever the signals say? A pin made during THIS run is the user's own act and
-    // always counts. false (the default) = a pin read from the settings file at launch, with no window, sound or reader, is UNUSED: listed, pre-ticked, and
-    // marked "set to keep running" so the user knows; he decides. true = every pin protects.
-    bool pinnedAlwaysCounts = false;
-    // Does a plugin that only the BROAD signals want - the radar scope (every track source), the Decoder output window (every text decoder), a browser
-    // connecting - count as in use? true (the default) = yes. false = unused; its own window or map page still protects it.
-    bool herdSignalsCount = true;
     // The offer is shown at all (the one setting "Do not offer to close plugins when the computer is short", inverted). The engine passes it.
     bool enabled = true;
     // SHORT must hold this long before it is confirmed; a sample that is not short does not end a run until shortGapMs has passed.
@@ -86,8 +84,10 @@ struct PressureConfig {
 };
 
 // The one rule: unused <=> UseReason::None. It looks only at the signals; whether the plugin is awake is the caller's question.
-UseReason classifyUse(const PressureDecoder& d, const PressureConfig& cfg);
-// A pin read from the settings file at launch (ALWAYS, not pressed this run): the notice says "set to keep running" against it when it is listed as unused.
+// A pin counts as use only if the user made it DURING THIS RUN (START or a preset pressed, keep running ticked): his own act. A pin kept from an
+// earlier run protects nothing: it is the very thing the offer is for. The broad signals (radar scope, Decoder output window, browser) count as use.
+UseReason classifyUse(const PressureDecoder& d);
+// A pin read from the settings file at launch (ALWAYS, not pressed this run): the notice says "set to keep running" against it.
 bool pinnedEarlier(const PressureDecoder& d);
 
 // --- SHORT ----------------------------------------------------------------------------------------------------------------------------

@@ -80,12 +80,10 @@ struct Run {
 }  // namespace
 
 int main() {
-    const PressureConfig cfg;   // the defaults are part of what is tested
-
     // === 1. IN USE: every signal the host already has, one at a time; and unused when there is none ===========================================
     {
         PressureDecoder d = awake("x", 1);
-        CHECK(classifyUse(d, cfg) == UseReason::None);
+        CHECK(classifyUse(d) == UseReason::None);
         struct Row { const char* name; void (*set)(PressureDecoder&); UseReason want; const char* word; };
         const Row rows[] = {
             {"window",        [](PressureDecoder& d) { d.use.window = true; },         UseReason::OwnWindow,     "window open"},
@@ -105,7 +103,7 @@ int main() {
         for (const Row& r : rows) {
             PressureDecoder e = awake("x", 1);
             r.set(e);
-            CHECK(classifyUse(e, cfg) == r.want);
+            CHECK(classifyUse(e) == r.want);
             CHECK(std::string(useReasonWord(r.want)) == r.word);
         }
         CHECK(std::string(useReasonWord(UseReason::Pinned)) == "set to keep running");
@@ -117,38 +115,32 @@ int main() {
         PressureDecoder d = awake("x", 1);
         d.mode = PluginRun::Always;
         d.pinnedThisSession = true;
-        CHECK(classifyUse(d, cfg) == UseReason::Pinned);          // the user's own act this run always counts
+        CHECK(classifyUse(d) == UseReason::Pinned);          // the user's own act this run always counts
         d.pinnedThisSession = false;                              // read from the settings file at launch
         CHECK(pinnedEarlier(d));
-        CHECK(classifyUse(d, cfg) == UseReason::None);            // default: an old pin with nothing else wanting it is unused (the user decides)
-        PressureConfig strict;
-        strict.pinnedAlwaysCounts = true;
-        CHECK(classifyUse(d, strict) == UseReason::Pinned);       // the stricter choice: every pin protects
+        CHECK(classifyUse(d) == UseReason::None);            // an old pin with nothing else wanting it is unused: it does not protect itself from being offered
         d.use.window = true;
-        CHECK(classifyUse(d, cfg) == UseReason::OwnWindow);       // any other signal still protects it
+        CHECK(classifyUse(d) == UseReason::OwnWindow);       // any other signal still protects it
         PressureDecoder a = awake("y", 1);
         a.pinnedThisSession = true;
-        CHECK(classifyUse(a, cfg) == UseReason::None);            // AUTO is never a pin
+        CHECK(classifyUse(a) == UseReason::None);            // AUTO is never a pin
         CHECK(!pinnedEarlier(a));
     }
 
-    // === 2b. THE BROAD SIGNALS: counted by default; the owner may choose to let them go ===============================================================
+    // === 2b. THE BROAD SIGNALS (scope, Decoder output page, browser) ARE USE; the plugin's own window is use whatever else is ===================================
     {
-        PressureConfig narrow;
-        narrow.herdSignalsCount = false;
         for (int which = 0; which < 3; ++which) {
             PressureDecoder d = awake("x", 1);
             if (which == 0) { d.use.radarScope = true; }
             if (which == 1) { d.use.decoderOutput = true; }
             if (which == 2) { d.use.browserSession = true; }
-            CHECK(classifyUse(d, cfg) != UseReason::None);
-            CHECK(classifyUse(d, narrow) == UseReason::None);
+            CHECK(classifyUse(d) != UseReason::None);
             d.use.window = true;
-            CHECK(classifyUse(d, narrow) == UseReason::OwnWindow);
+            CHECK(classifyUse(d) == UseReason::OwnWindow);
         }
         PressureDecoder m = awake("m", 1);
         m.use.mapPage = true;
-        CHECK(classifyUse(m, narrow) == UseReason::MapPage);
+        CHECK(classifyUse(m) == UseReason::MapPage);
     }
 
     // === 3. SHORT: one reading ===================================================================================================================
@@ -343,6 +335,7 @@ int main() {
         r.decoders = {oldPin("live", 100), oldPin("dormant", 900), oldPin("stopped", 800)};
         r.find("dormant")->awake = false;
         r.find("stopped")->mode = PluginRun::Stopped;
+        r.find("stopped")->use.window = true;      // even with a window up: the user stopped it, so it is not running and not his to close
         r.shortLoad = true;
         r.runTo(5000);
         CHECK((idsOf(r.advisor.offer()) == std::vector<std::string>{"live"}));
