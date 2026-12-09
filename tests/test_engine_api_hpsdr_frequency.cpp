@@ -136,5 +136,47 @@ int main() {
             CHECK(std::fabs(r2.radio(1).tunedHz - (kDial - off + keptOff)) < 1.0);
         }
     }
+    std::printf("Q6: the converter on and off with a VFO offset, other LOs and modes, and a tune while it is on\n");
+    for (const double lo : {125000000.0, 100000000.0, 10000000.0, 30000.0}) {
+        for (const int mode : {1, 2}) {
+            for (const double off : {0.0, 26500.0, 94500.0}) {
+                for (const bool tuneWhileOn : {false, true}) {
+                    NetSim s3;
+                    CHECK(s3.start());
+                    const AppConfig c3 = savedHermes(s3, kDial - off, off);
+                    Rig r3(&c3);
+                    CHECK_EQ(r3.send(testing::cmd(FOXAPI_OP_RUN, 0.0, 1)).status(), FOXAPI_OK);
+                    CHECK(r3.until([&] { return r3.fact("radio.1.source") == "hpsdr1" && r3.fact("radio.1.data") == "1"; }, 20000));
+                    r3.pump(50);
+                    const double centreBefore = r3.radio(1).centreHz;
+                    FoxCommand on = testing::cmd(FOXAPP_OP_SET_CONVERTER, lo, mode);
+                    on.target = 1;
+                    CHECK_EQ(r3.send(on).status(), FOXAPI_OK);
+                    r3.pump(80);
+                    const FoxReceiverState up = r3.radio(1);
+                    const std::uint32_t wordUp = s3.rx1Hz();
+                    if (tuneWhileOn) {
+                        FoxCommand t = testing::cmd(FOXAPI_OP_SET_FREQUENCY, kDial);
+                        t.target = 1;
+                        (void)r3.send(t);
+                        r3.pump(80);
+                    }
+                    const FoxReceiverState mid = r3.radio(1);
+                    FoxCommand offc = testing::cmd(FOXAPP_OP_SET_CONVERTER, 0.0, 0);
+                    offc.target = 1;
+                    CHECK_EQ(r3.send(offc).status(), FOXAPI_OK);
+                    r3.pump(120);
+                    const FoxReceiverState back = r3.radio(1);
+                    std::printf("  LO %.0f mode %d offset %.0f tuneWhileOn %d | on: word %u counter %.0f centre %.0f | mid counter %.0f | off: word %u centre %.0f offset %.0f counter %.0f\n", lo, mode, off,
+                                tuneWhileOn ? 1 : 0, wordUp, up.tunedHz, up.centreHz, mid.tunedHz, s3.rx1Hz(), back.centreHz, back.vfoOffsetHz, back.tunedHz);
+                    if (!tuneWhileOn) {
+                        CHECK(std::fabs(back.tunedHz - kDial) < 1.0);
+                        CHECK(std::fabs(back.centreHz - centreBefore) < 1.0);
+                        CHECK(s3.rx1Hz() == static_cast<std::uint32_t>(std::llround(back.centreHz)));
+                    }
+                }
+            }
+        }
+    }
     return check::finish("test_engine_api_hpsdr_frequency");
 }

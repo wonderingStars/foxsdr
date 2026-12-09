@@ -1,0 +1,49 @@
+#! frames=2400 bank=1 plugins=ft8-decoder@1.5.0 open=module:ft8-decoder-1.5.0-abi3-win-x64.dll size=1600x1600 hl2sim=127.0.0.3:41996 config=fq1-hl2-ft8.json hl2log=rx_hz~21047500
+# fq1-hl2-ft8-preset (lane FQ1 round 2, 0.99.120): a Hermes-Lite 2 stand-in (radio 1, 192 kS/s, USB, centre 14.000 MHz with a VFO offset of +26.5 kHz) and a signal-generator test radio 2 are restored from the settings file; the REAL FT8 1.5.0 plugin's 15 m preset is pressed, then "Go back".
+# The counter digits, the compact MHz readout and the engine's state must all say the same figure, and the stand-in must be sent the centre (rx_hz in its log), at every step. The stand-in is UNVERIFIED against a real radio.
+120 state kit.plugins == 1
+state fact.radio.1.source == hpsdr1
+state centreHz == 14000000
+state vfoOffsetHz == 26500
+state tunedHz == 14026500
+expect "14.026500 MHz" label equals "14.026500 MHz"
+expect "10 MHz digit" value equals "1"
+expect "1 MHz digit" value equals "4"
+expect "100 kHz digit" value equals "0"
+expect "10 kHz digit" value equals "2"
+expect "1 kHz digit" value equals "6"
++1 click "START"
++40 state decodersRunning >= 1
+# START applies the plugin's first preset when the receiver is on none of them (autoPresetIndexOnStart, designed since 0.99.4): 160 m, the offset kept
++10 state tunedHz == 1840000
+state vfoOffsetHz == 26500
+state centreHz == 1813500
++1 click "+ Window"
++3 state pages contains "Decoder output"
++2 scroll "Presets"#1 390
++1 click "FT8  21.074 MHz USB (15 m)"
++20 state tunedHz == 21074000
+state vfoOffsetHz == 26500
+state centreHz == 21047500
+expect "21.074000 MHz" label equals "21.074000 MHz"
+expect "10 MHz digit" value equals "2"
+expect "1 MHz digit" value equals "1"
+expect "100 kHz digit" value equals "0"
+expect "10 kHz digit" value equals "7"
+expect "1 kHz digit" value equals "4"
++1 shot "fq1-after-preset.png"
++1 click "Go back"
+# Go back returns to where the receiver was before the 15 m press: 160 m, from the START
++20 state tunedHz == 1840000
+state vfoOffsetHz == 26500
+state centreHz == 1813500
+expect "1.840000 MHz" label equals "1.840000 MHz"
+expect "1 MHz digit" value equals "1"
+expect "100 kHz digit" value equals "8"
+expect "10 kHz digit" value equals "4"
+expect "1 kHz digit" value equals "0"
++1 shot "fq1-after-goback.png"
++1 click "FT8  21.074 MHz USB (15 m)"
++20 state tunedHz == 21074000
+state centreHz == 21047500
+expect "21.074000 MHz" label equals "21.074000 MHz"
