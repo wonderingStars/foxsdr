@@ -419,9 +419,13 @@ const KnownWait kKnownWaits[] = {
      "driver, so no device that has stopped answering can add it up: 0"},
     {"src/core/plugin_runner.hpp", "kPublishWait", 0,
      "how long one of the engine's publish reads (PluginRunner::publishFeedSnapshot, publishAudioPathSnapshot, publishPlayingPlugin, publishTxBits; lane E28) waits "
-     "for the runner's lock before it answers with what it read the last time. Spent by the CONTROL thread's publish steps, a few reads of 2 ms at most in a pass (the "
+     "for the runner's lock before it answers with what it read the last time: half a millisecond of spinning, once, and none at all for 250 ms after it ran out (lane RT1). "
+     "Spent by the CONTROL thread's publish steps, a few reads in a pass, only the first of which waits (the "
      "callers are engine.cpp's publish functions and the transmit-plugin list fingerprint, all on that pass); no call of them is made by the teardown thread's own "
      "steps, so it adds nothing to the stretch between beginShutdown() and stop(), whose control-thread part is already the pass's own bound"},
+    {"src/core/plugin_runner.hpp", "kPublishBackoff", 0,
+     "not a wait: how long after a publish read's wait for the runner's lock ran out the next reads do not wait for it again (lane RT1). It only SHORTENS the "
+     "reads' waiting; nothing sleeps or blocks on it"},
     {"src/engine/engine.hpp", "kSdrPlayListingWait", 0,
      "how long the control thread waits for the SDRplay half of a native listing before it lists without it (CF3). Spent by a listing, which nothing on the "
      "stop or quit path asks for"},
