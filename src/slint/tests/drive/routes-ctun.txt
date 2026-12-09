@@ -1,0 +1,21 @@
+#! frames=700 size=1600x7000 bank=4 sections=4:15 config=tour-profile-no-update-check.json
+# routes-ctun (lane FS2): a centre-tuning key beside the spectrum's Full span key. It and the SYSTEM row are one state: either one changes both, and the engine's own state is what is read.
+10 state running == 1
+state s2.engine.ctun == 0
++1 expect "Centre tuning (Spectrum)" enabled equals "true"
++1 expect "Centre tuning (Spectrum)" checked equals "false"
++1 expect "Centre tuning" checked equals "false"
++1 click "Centre tuning (Spectrum)"
++12 state s2.engine.ctun == 1
+expect "Centre tuning (Spectrum)" checked equals "true"
+expect "Centre tuning" checked equals "true"
++1 shot "routes-ctun-on.png"
++1 click "Centre tuning"
++12 state s2.engine.ctun == 0
+expect "Centre tuning (Spectrum)" checked equals "false"
++1 click "Centre tuning"
++12 state s2.engine.ctun == 1
+expect "Centre tuning (Spectrum)" checked equals "true"
++1 click "Centre tuning (Spectrum)"
++12 state s2.engine.ctun == 0
+expect "Centre tuning" checked equals "false"

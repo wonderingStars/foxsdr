@@ -48,6 +48,7 @@
 import { Theme, SrText } from "theme.slint";
 import { Chip } from "chips.slint";
 import { TooltipFace } from "tooltip.slint";
+import { Key } from "keys.slint";
 
 export struct AxisTick { pos: float, label: string }              // pos 0..1 of the plot width
 export struct DbTick { pos: float, label: string }                // pos 0..1 of the plot height, 0 = top
@@ -119,6 +120,11 @@ export component SpectrumView inherits Rectangle {
     in property <string> peak-age;                   // "0.1 s ago"
     in property <bool> show-peak: true;              // false while the Airband monitor listens
     in property <string> span-text;                  // "SPAN 2.400 MHz"
+    // THE CENTRE-TUNING KEY (lane FS2): beside the SPAN chip, under the toolbar's "Full span" key. Only the one-radio well asks for it.
+    in property <bool> show-ctun: false;
+    in property <bool> ctun-on;
+    callback ctun-clicked();
+    private property <length> span-chip-w: 0px;      // what the SPAN chip takes, so that the key stands clear of it
     in property <string> axis-unit;                  // "MHz"
     in property <[DbTick]> db-ticks;
     in property <[AxisTick]> freq-ticks;
@@ -541,6 +547,8 @@ export component SpectrumView inherits Rectangle {
         mono: true;
         x: root.width - 16px - self.width;
         y: 58px;
+        init => { root.span-chip-w = self.width; }
+        changed width => { root.span-chip-w = self.width; }
     }
 
     // the cursor readout chip, 6 px right of the line (left of it when it would leave the well)
@@ -765,6 +773,23 @@ export component SpectrumView inherits Rectangle {
             accessible-action-default => { SpectrumEvents.band-clicked(root.radio-id, i); }
             clicked => { SpectrumEvents.band-clicked(root.radio-id, i); }
         }
+    }
+
+    // THE CENTRE-TUNING KEY: the same state and the same command as the SYSTEM bank's "Centre tuning" row. Lit while it is on.
+    if !root.compact && root.show-ctun : Key {
+        x: root.width - 16px - root.span-chip-w - 8px - self.width;
+        y: 52px;
+        width: self.preferred-width;
+        label: @tr("Centre tuning");
+        small: true;
+        min-w: 0px;
+        ghost: !root.ctun-on;
+        on: root.ctun-on;
+        tooltip: @tr("On: a tune inside the span on show moves the VFO and leaves the radio's centre where it is, so the picture does not slide. Off: the centre follows the tune.");
+        accessible-label: @tr("Centre tuning") + " (" + @tr("Spectrum") + ")";
+        accessible-checkable: true;
+        accessible-checked: root.ctun-on;
+        clicked => { root.ctun-clicked(); }
     }
 
     // The tip is drawn inline, in the shared tooltip face, NOT through TipTimer: an open PopupWindow takes the

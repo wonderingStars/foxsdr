@@ -13,6 +13,7 @@
 #include "core/patch_levels.hpp"
 #include "core/patch_plan.hpp"
 #include "core/plain_error.hpp"
+#include "gui/mute_key.hpp"
 #include "gui/patch_view.hpp"
 
 #include <algorithm>
@@ -5179,6 +5180,33 @@ void AppWindow::drawToolbar() {
             cascade::gui::drawBenchLamp(
                 dl, ImVec2(firstX + lampPitch * static_cast<float>(i), Y(86.0f)), S(7.0f),
                 lamps[i].colour, lamps[i].lit, lamps[i].word);
+        }
+        // THE MUTE LAMP IS A KEY (lane FS2): a press over the lamp and its word does
+        // what the mute key does - the user's own mute. The rim says it can be
+        // pressed and is amber while that mute is on; the hint says when something
+        // else holds the sound down, which the press does not lift. Inside the
+        // lamp's own place (the census rectangle above), so nothing moves.
+        {
+            const float lx = firstX + lampPitch * 2.0f;
+            const ImVec2 mn(lx - widestWord * 0.5f - S(2.0f), Y(86.0f) - S(7.0f) - S(2.0f));
+            const ImVec2 mx(lx + widestWord * 0.5f + S(2.0f),
+                            Y(86.0f) + S(7.0f) + 4.0f + lampCapPxBase * uiScaleFactor);
+            const ImVec2 back = ImGui::GetCursorScreenPos();
+            ImGui::SetCursorScreenPos(mn);
+            const bool pressed = ImGui::InvisibleButton("##mutelamp", ImVec2(mx.x - mn.x, mx.y - mn.y));
+            const bool hovered = ImGui::IsItemHovered();
+            ImGui::SetCursorScreenPos(back);
+            dl->AddRect(mn, mx,
+                        cascade::gui::muteKeyOwn(uiState_) ? cascade::gui::theme::kAmber
+                        : hovered                          ? cascade::gui::theme::kBrassTint
+                                                           : cascade::gui::theme::kBrassDark,
+                        S(3.0f));
+            if (hovered) {
+                const std::string tip = cascade::gui::muteKeyTip(
+                    uiState_, cascade::gui::formatChord(keyBindings_[cascade::gui::KeyAction::Mute]));
+                ImGui::SetTooltip("%s", tip.c_str());
+            }
+            if (pressed) { applyKeyAction(cascade::gui::KeyAction::Mute); }
         }
         ImGui::PopFont();
     }

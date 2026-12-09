@@ -15,7 +15,7 @@ import { Theme, Skin, Workbench, NightWatch, GlassCockpit, DaylightLab, FieldRad
 import { Chip, LampDot, ChipTone, LampState } from "chips.slint";
 import { TipTimer, TipLayer, ElidedHint } from "tooltip.slint";
 import { Caption, Key, KeyNames, KeyFocus, SegGroup, SegKey, RailKey, StopKey } from "keys.slint";
-import { Lamp, StatusChip, VLine } from "lamps.slint";
+import { Lamp, LampKey, StatusChip, VLine } from "lamps.slint";
 import { FrequencyCounter } from "digits.slint";
 import { ChannelControl, ChannelModel } from "channels.slint";   // lane CH1: the "Channels" control beside the tuned frequency (channels_publish.cpp)
 export { ChannelModel }
@@ -221,6 +221,8 @@ export component MainWindow inherits Window {
     in property <bool> running;
     in property <bool> decoding;
     in property <bool> muted;
+    in property <bool> mute-own;                     // the user's own mute, which the MUTE lamp's key puts on and takes off
+    in property <string> mute-tip;                   // what that key will do, and why the sound is down when it cannot lift it (gui/mute_key.hpp)
     in property <bool> failed;
     in property <string> tuned-text: "145.500000 MHz";   // not-translated: sample data the host replaces
     in property <[int]> digits: [0, 1, 4, 5, 5, 0, 0, 0, 0, 0];
@@ -371,6 +373,8 @@ export component MainWindow inherits Window {
     in property <string> spectrum-caption: @tr("Spectrum");
     in property <string> spectrum-caveat: @tr("average of the last frames, not the audio");
     in property <string> peak-text; in property <string> peak-age; in property <bool> show-peak;
+    in property <bool> centre-tuning-on;             // the selected radio's centre tuning, for the key beside the SPAN chip (the SYSTEM row's own state)
+    callback centre-tuning-clicked();
     in property <string> span-text: "SPAN 2.000 MHz";   // not-translated: sample data (a span with its unit) the host replaces
     in property <image> trace-image;
     in property <[DbTick]> db-ticks: [];
@@ -626,7 +630,9 @@ export component MainWindow inherits Window {
                         VerticalLayout { alignment: center; StopKey { running: root.running; tooltip: root.running ? @tr("Stop the receiver") : @tr("Start the receiver"); clicked => { root.stop-clicked(); } TourAnchor { stop: 2; } } }
                         GridLayout { spacing-horizontal: 14px; spacing-vertical: 6px; y: (parent.height - self.height) / 2;
                             Row { Lamp { caption: @tr("RUN");  state: root.running  ? LampState.green : LampState.off; } Lamp { caption: @tr("DEC");  state: root.decoding ? LampState.green : LampState.off; } }
-                            Row { Lamp { caption: @tr("MUTE"); state: root.muted    ? LampState.amber : LampState.off; } Lamp { caption: @tr("FAIL"); state: root.failed   ? LampState.red   : LampState.off; } }
+                            Row { LampKey { caption: @tr("MUTE"); state: root.muted ? LampState.amber : LampState.off; own: root.mute-own; tooltip: root.mute-tip; name: @tr("Mute the sound");
+                                pressed => { root.shortcut("mute"); }   // not-translated: the key action's own name, not words on screen
+                            } Lamp { caption: @tr("FAIL"); state: root.failed   ? LampState.red   : LampState.off; } }
                         }
                     }
                     if !sb.two-rows : VLine { x: sb.x-freq - 15px; y: (Theme.strip-h - 72px) / 2; }
@@ -986,6 +992,7 @@ export component MainWindow inherits Window {
                             mark-tabs: root.mark-tabs;
                             mark-tab-clicked(i, x, y) => { root.mark-tab-clicked(i, false, x, y); }
                             peak-text: root.peak-text; peak-age: root.peak-age; show-peak: root.show-peak; span-text: root.span-text;
+                            show-ctun: true; ctun-on: root.centre-tuning-on; ctun-clicked => { root.centre-tuning-clicked(); }
                             vfo-pos: root.vfo-pos; vfo-half: root.vfo-half; show-vfo: root.show-vfo;
                             airband-channels: root.airband-channels; airband-block: root.airband-block; airband-hearing: root.airband-hearing;
                             bands: root.ribbon; ribbon-size: root.band-plan-on ? root.ribbon-size : 0;

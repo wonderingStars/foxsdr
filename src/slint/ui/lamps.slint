@@ -36,7 +36,7 @@
 //              explicit `y` (an explicit y inside a layout is honoured) or inside a VerticalLayout { alignment: center; }.
 import { Theme } from "theme.slint";
 import { LampState } from "chips.slint";
-import { TipTimer } from "tooltip.slint";
+import { TipTimer, TipState } from "tooltip.slint";
 
 // ---------------------------------------------------------------------------------------------------------
 // Lamp - a 9px dot and an optional caption. Not clickable; `tooltip` explains what the lamp means.
@@ -119,6 +119,55 @@ export component Lamp inherits Rectangle {
     // x / y are set on purpose: TipTimer is 0 x 0 and Slint centres an element that has a size but no position,
     // which would open the tip half a component away from where it belongs.
     TipTimer { x: 0px; y: 0px; hovered: area.has-hover; text: root.tooltip; anchor-h: root.height; }
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// LampKey - a lamp that is also a key (the strip's MUTE lamp, lane FS2). The lamp is drawn where a Lamp would be
+// and takes no more room; a face around it says it can be pressed. The lamp shows what is TRUE (it may be lit by
+// something the key does not touch); the face's accent border and the accessible checked state are the key's OWN
+// state. Not a Tab stop: the key bound to the same action is the keyboard's route.
+export component LampKey inherits Rectangle {
+    in property <string> caption;
+    in property <LampState> state: LampState.off;
+    in property <bool> own;
+    in property <string> tooltip;
+    in property <string> name;            // what the key does, for a screen reader
+    callback pressed;
+
+    width: lamp.width;
+    min-height: lamp.min-height;
+    preferred-height: lamp.preferred-height;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-description: root.tooltip;
+    accessible-enabled: true;
+    accessible-checkable: true;
+    accessible-checked: root.own;
+    accessible-action-default => { root.pressed(); }
+
+    private property <length> face-h: lamp.min-height + 8px;
+    face := Rectangle {
+        x: -6px;
+        y: Math.floor((root.height - self.height) / 2px) * 1px;
+        width: root.width + 12px;
+        height: root.face-h;
+        border-radius: Theme.radius;
+        border-width: Theme.hairline;
+        border-color: root.own ? Theme.accent : area.has-hover ? Theme.knob-ring : Theme.line-strong;
+        background: area.has-hover ? Theme.menu-hot : transparent;
+    }
+    lamp := Lamp { x: 0px; y: 0px; height: root.height; caption: root.caption; state: root.state; }
+    area := TouchArea {
+        x: face.x;
+        y: face.y;
+        width: face.width;
+        height: face.height;
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.pressed(); }
+    }
+    tip := TipTimer { x: 0px; y: 0px; hovered: area.has-hover; text: root.tooltip; anchor-h: root.height; }
+    // the sentence changes with the press that is made under it: the tip on show follows
+    changed tooltip => { if (tip.shown) { TipState.text = root.tooltip; } }
 }
 
 // ---------------------------------------------------------------------------------------------------------

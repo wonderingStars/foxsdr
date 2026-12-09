@@ -1,0 +1,15 @@
+#! frames=260 size=1600x900 config=tour-profile-no-update-check.json
+# routes-marker (lane FS2): "Drop marker here" under the spectrum's Markers key marks the tuned frequency, in the same list as the waterfall's right-click entry (so Copy and Export carry it).
+10 state running == 1
+state count.freqMarkers == 0
++1 click "Markers"
++8 state markers.shown == 1
++1 expect "Drop marker here" enabled equals "true"
+state markers.drop == "100.300 MHz"
++1 click "Drop marker here"
++8 state count.freqMarkers == 1
+state markers.rows == 1
+state markers.row.1 contains "M1 100.300"
++1 shot "routes-marker.png"
++1 click "Copy markers to clipboard"
++3 state gaps.clip contains "100.300000 MHz"
