@@ -1,4 +1,4 @@
-// plugin_pressure.cpp - the policy of plugin_pressure.hpp (lane TB1, 0.99.120). Pure: no clock, no thread, no plugin.
+// plugin_pressure.cpp - STUB of the offer half (lane TB1); the signal and load rules below are the real ones. Replaced in the next commit.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/plugin_pressure.hpp"
@@ -53,107 +53,20 @@ bool loadSampleShort(const PressureLoad& now, std::uint64_t previousDropped) {
     return false;
 }
 
-PluginPressurePolicy::PluginPressurePolicy(PressureConfig cfg) : cfg_(cfg) {}
-
-bool PluginPressurePolicy::paused(const std::string& id) const {
-    return std::any_of(paused_.begin(), paused_.end(), [&](const Paused& p) { return p.id == id; });
-}
-
-std::vector<std::string> PluginPressurePolicy::pausedIds() const {
-    std::vector<std::string> out;
-    out.reserve(paused_.size());
-    for (const Paused& p : paused_) { out.push_back(p.id); }
-    return out;
-}
-
-std::int64_t PluginPressurePolicy::roomAfterNowMs() const { return cfg_.roomAfterMs << backoffShift_; }
-
-std::vector<PressureAction> PluginPressurePolicy::step(std::int64_t nowMs, const PressureLoad& load, const std::vector<PressureDecoder>& decoders) {
-    std::vector<PressureAction> actions;
-    const auto find = [&](const std::string& id) -> const PressureDecoder* {
-        for (const PressureDecoder& d : decoders) {
-            if (d.id == id) { return &d; }
-        }
-        return nullptr;
-    };
-
-    // 1. FORGET what no longer exists or what the user has stopped: a stop is the user's, and a removed plugin has nothing to wake.
-    paused_.erase(std::remove_if(paused_.begin(), paused_.end(),
-                                 [&](const Paused& p) {
-                                     const PressureDecoder* d = find(p.id);
-                                     return d == nullptr || d->mode == PluginRun::Stopped;
-                                 }),
-                  paused_.end());
-
-    // 2. THE LOAD. The first reading of the counter is only a baseline. A short run survives a hole shorter than shortGapMs.
-    const bool sample = haveDropped_ && loadSampleShort(load, lastDropped_);
-    lastDropped_ = load.droppedTotal;
-    haveDropped_ = true;
-    if (sample) {
-        if (shortSinceMs_ < 0) { shortSinceMs_ = nowMs; }
-        lastShortMs_ = nowMs;
-    } else if (shortSinceMs_ >= 0 && nowMs - lastShortMs_ >= cfg_.shortGapMs) {
-        shortSinceMs_ = -1;
-    }
-    shortConfirmed_ = shortSinceMs_ >= 0 && nowMs - shortSinceMs_ >= cfg_.shortAfterMs && nowMs - lastShortMs_ < cfg_.shortGapMs;
-
-    // The back-off is forgotten once a room wake has stayed up for the calm period.
-    if (backoffShift_ > 0 && lastRoomWakeMs_ >= 0 && nowMs - lastRoomWakeMs_ >= cfg_.calmAfterMs) {
-        backoffShift_ = 0;
-        lastRoomWakeMs_ = -1;
-    }
-
-    // 3. A PAUSED PLUGIN THAT IS NOW IN USE WAKES AT ONCE, whatever the load and the settle pause: what the user is using is never starved.
-    for (auto it = paused_.begin(); it != paused_.end();) {
-        const PressureDecoder* d = find(it->id);
-        if (d != nullptr && classifyUse(*d, cfg_) != UseReason::None) {
-            actions.push_back({PressureStep::Wake, PressureWhy::NowInUse, it->id});
-            it = paused_.erase(it);
-            lastActionMs_ = nowMs;
-        } else {
-            ++it;
-        }
-    }
-
-    // 4. SHORT: put ONE unused awake decoder to sleep, the most costly first (ties by id; an unknown cost, 0, last).
-    const PressureDecoder* victim = nullptr;
-    if (shortConfirmed_) {
-        for (const PressureDecoder& d : decoders) {
-            if (!d.awake || d.mode == PluginRun::Stopped || paused(d.id)) { continue; }
-            if (classifyUse(d, cfg_) != UseReason::None) { continue; }
-            if (victim == nullptr || d.costNs > victim->costNs || (d.costNs == victim->costNs && d.id < victim->id)) { victim = &d; }
-        }
-    }
-    onlyInUseLeft_ = shortConfirmed_ && victim == nullptr;
-    const bool settled = lastActionMs_ < 0 || nowMs - lastActionMs_ >= cfg_.settleMs;
-    if (victim != nullptr && settled) {
-        actions.push_back({PressureStep::Sleep, PressureWhy::Short, victim->id});
-        paused_.push_back({victim->id, victim->costNs});
-        lastActionMs_ = nowMs;
-        // A sleep soon after a room wake means the room was not there: wait longer next time.
-        if (lastRoomWakeMs_ >= 0 && nowMs - lastRoomWakeMs_ < cfg_.flapWindowMs) {
-            backoffShift_ = std::min(backoffShift_ + 1, cfg_.maxBackoffShift);
-            lastRoomWakeMs_ = -1;
-        }
-        return actions;
-    }
-
-    // 5. ROOM: nothing short for roomAfterNowMs, then ONE paused plugin wakes, the cheapest first, a settle pause apart.
-    if (!shortConfirmed_ && !paused_.empty() && settled && lastShortMs_ >= 0 && nowMs - lastShortMs_ >= roomAfterNowMs() && actions.empty()) {
-        auto cheapest = paused_.begin();
-        for (auto it = paused_.begin(); it != paused_.end(); ++it) {
-            if (it->costNs < cheapest->costNs || (it->costNs == cheapest->costNs && it->id < cheapest->id)) { cheapest = it; }
-        }
-        actions.push_back({PressureStep::Wake, PressureWhy::Room, cheapest->id});
-        paused_.erase(cheapest);
-        lastActionMs_ = nowMs;
-        lastRoomWakeMs_ = nowMs;
-    }
-    return actions;
-}
-
-std::string pausedPluginSentence(const std::string& pluginName) {
-    return pluginName + " is paused: this computer was short of processor time and nothing was using it. It starts again when you open it.";
-}
+bool pinnedEarlier(const PressureDecoder&) { return false; }
+std::size_t Offer::unusedCount() const { return 0; }
+PluginPressureAdvisor::PluginPressureAdvisor(PressureConfig cfg) : cfg_(cfg) {}
+OfferEvent PluginPressureAdvisor::step(std::int64_t, const PressureLoad&, const std::vector<PressureDecoder>&) { return OfferEvent::None; }
+void PluginPressureAdvisor::keepEverything() {}
+void PluginPressureAdvisor::closedThese() {}
+void PluginPressureAdvisor::hide() {}
+std::string costWords(std::uint32_t) { return ""; }
+const char* offerTitle() { return ""; }
+const char* offerBody() { return ""; }
+const char* offerUnusedHead() { return ""; }
+const char* offerInUseHead() { return ""; }
+const char* offerCloseKey() { return ""; }
+const char* offerKeepKey() { return ""; }
+std::string offerItemNote(const OfferItem&) { return ""; }
 
 }  // namespace cascade::core
