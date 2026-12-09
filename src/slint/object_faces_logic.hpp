@@ -1,0 +1,93 @@
+// object_faces_logic.hpp - WHAT THE OBJECT FACES ARE FED (lane OB1, 0.99.121): the pure parts of the COUNTER, MORSE, STRIP_CHART and RADIO instrument faces. A face
+// is drawn by src/slint/ui/instruments.slint from plain values; everything that needs a rule - the nine tubes of a counter, the dots and dashes of a tape, the
+// strip chart's history and its STEP judgement, the radio's bars - is stated here once, over plain data, and tested without a window
+// (tests/test_slint_host_object_faces.cpp). No Slint type and no engine header appears here.
+//
+// THE RULES (each is a test):
+//   - a value the plugin has no reading for arrives as 0 (a text as ""), and the face shows it BLANK, never as a zero;
+//   - nothing the plugin did not say is drawn: a refusal leaves the tubes dark, a pen with no name has no trace, a clock nobody stated is not a number;
+//   - the strip chart's history is the HOST's: sampled against an injected clock (so the tests need no waiting), bounded to an hour and 720 points a pen, cleared
+//     when the plugin stops (it has nothing to say) and when the pens are renamed (a trace belongs to its name), and a STEP is judged by the host: a move of
+//     3 dB or more between now and the oldest point of the last five minutes, with no judgement before there are five minutes of trace.
+//
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <string>
+#include <vector>
+
+namespace foxsdr::slintkit {
+
+// ---- COUNTER (kind 9) ----
+// The nine tubes: one character each, '0'..'9' lit or ' ' dark. A frequency below 1 GHz reads MHz . kHz . Hz (the integer Hz, nine digits); from 1 GHz it reads GHz . MHz . kHz.
+// Leading zeros are dark except the units tube of the first group. No reading, a refusal, NaN, infinity, zero, a negative figure or one past 1 THz: all nine dark, no unit.
+struct CounterTubes {
+    std::array<char, 9> digits{};
+    std::string unit;        // "MHz", "GHz" or "" while dark
+    bool lit = false;
+};
+CounterTubes counterTubes(double hz, bool reading);
+
+// The six readouts (precision, scatter, C/N, level, drift, clock) and the gate, as the face prints them, from the ABI's value slots (counter slot map: values[1] precision Hz,
+// [2] scatter Hz, [3] C/N dB, [4] level dBFS, [5] drift Hz/s, [6] stated clock tolerance ppm, [7] gate s). A slot of 0, a NaN or an infinity is "" (the face draws dashes).
+struct CounterReadouts {
+    std::array<std::string, 6> cell;
+    std::string gate;
+};
+CounterReadouts counterReadouts(const double values[8], bool reading);
+
+// ---- MORSE (kind 11) ----
+// The tape, laid out in pixels from its RIGHT end (the newest letter ends at x = 0, everything older lies at x < 0): every dot and dash, and the letter under its own marks.
+struct TapeMark { double x = 0.0; double w = 0.0; };
+struct TapeLetter { double x = 0.0; std::string text; };   // x: the middle of the letter's marks
+struct MorseTape {
+    std::vector<TapeMark> marks;
+    std::vector<TapeLetter> letters;
+    double length = 0.0;     // from the first mark to the right end
+};
+MorseTape morseTape(const std::string& text);
+
+// ---- STRIP_CHART (kind 12) ----
+struct StripScale { double lo = -60.0; double hi = -20.0; };
+class StripHistory {
+public:
+    static constexpr int kPens = 4;
+    static constexpr std::int64_t kSpanMs = 3600 * 1000;       // one hour is kept and shown
+    static constexpr std::int64_t kSampleMs = 5000;            // at most one point in five seconds (so at most 720 in an hour)
+    static constexpr std::size_t kMaxPoints = 720;
+    static constexpr std::int64_t kStepWindowMs = 5 * 60 * 1000;
+    static constexpr double kStepDb = 3.0;
+
+    // One sample of the four pens at nowMs (the injected clock). A pen with no name, a level of 0 ("none yet") or a level that is not a number has no point.
+    // Different names than before clear the trace first. A sample earlier than the last one kept, or within kSampleMs of it, is dropped.
+    void sample(std::int64_t nowMs, const std::array<std::string, kPens>& names, const std::array<double, kPens>& levels);
+    void clear();
+    std::size_t count(int pen) const;
+    std::int64_t oldest(int pen) const;                            // the time of the oldest point kept, -1 when none
+    // The move of the pen's level between now and the oldest point of the last five minutes; false (no figure) before there are five minutes of trace or when the pen has nothing recent.
+    bool change(int pen, std::int64_t nowMs, double& db) const;
+    bool step(int pen, std::int64_t nowMs) const;                  // change() true and |change| >= 3 dB
+    StripScale scale(std::int64_t nowMs) const;                    // the level range of the hour shown, padded by 3 dB, never narrower than 12 dB
+    // The pen as an SVG path ("M x y L x y ..."), x across `w` for the hour ending at nowMs, y down `h` by `sc`; "" with fewer than two points. Numbers use a point.
+    std::string path(int pen, std::int64_t nowMs, const StripScale& sc, double w, double h) const;
+
+private:
+    struct Point { std::int64_t t; double v; };
+    std::array<std::string, kPens> names_{};
+    std::array<std::deque<Point>, kPens> pts_{};
+    std::int64_t last_ = -1;
+    bool any_ = false;
+    void trim(std::int64_t nowMs);
+};
+
+// ---- RADIO (kind 10) ----
+// The signal bars: 0..8 from the SNR the plugin reports (0 to 30 dB is engraved on the bars: an engraving, not a measurement). -1 = no figure (not locked, or not a number).
+int radioBars(double snrDb, bool locked);
+// "12B  DAB+  96 kbit/s": the block, the mode and the bit rate, two spaces apart, a part the plugin did not give left out.
+std::string radioLine(const std::string& block, const std::string& mode, double kbps);
+
+}  // namespace foxsdr::slintkit
