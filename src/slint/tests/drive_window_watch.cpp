@@ -197,7 +197,8 @@ int main() {
         hold();
         w.tick(g_window);
         CHECK(w.watchdog().reportsWritten() == 0u);
-        turn(w, 1500);   // past the thirty frames
+        // Past the thirty frames: the budget ends after that many ticks, however long they take, so count ticks (a busy PC fits fewer than that in any fixed time).
+        for (unsigned frame = 0; frame < s.startupFrames; ++frame) { turn(w, 0); }
         hold();
         turn(w, 300);
         CHECK(w.watchdog().reportsWritten() == 1u);
