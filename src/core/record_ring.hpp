@@ -32,7 +32,7 @@ public:
 
     explicit RecordRing(std::size_t capacityBytes)
         : cap_(roundUp8(capacityBytes < 4096 ? 4096 : capacityBytes)),
-          // Uninitialised on purpose: a 64 MiB ring is address space until it is used, and zero-filling it would touch every page of it on the control thread.
+          // Uninitialised on purpose: zero-filling a 64 MiB ring would touch every page of it on the control thread at begin(). (The memory is resident once the ring has been written round once, which at a take's own byte rate is two seconds.)
           buf_(new unsigned char[cap_]) {}
     RecordRing(const RecordRing&) = delete;
     RecordRing& operator=(const RecordRing&) = delete;

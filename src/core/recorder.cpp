@@ -31,7 +31,7 @@ constexpr std::size_t kStageFrames = 4096;
 
 // THE QUEUE BETWEEN THE FEEDING THREAD AND THE WRITER: how much of a take it holds, in seconds of the take, and the bounds that keep it sane. At the app's
 // default 2 MS/s an I/Q take (float32) is 16 MB/s, so the queue is 32 MB (2 s); at 8 MS/s the 64 MiB ceiling is 1 s; an audio take at 48 kHz is 96 kB/s, so the
-// floor (4 MiB, about 40 s) applies. Memory is address space until the take writes it. See recordQueueBytes().
+// floor (4 MiB, about 40 s) applies. The ring is resident once it has been written round once (about two seconds of the take), so the figures above are what a take holds while it runs. See recordQueueBytes().
 constexpr double kQueueSeconds = 2.0;
 constexpr std::size_t kQueueMinBytes = 4u << 20;
 constexpr std::size_t kQueueMaxBytes = 64u << 20;
