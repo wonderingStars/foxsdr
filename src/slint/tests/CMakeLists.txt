@@ -363,14 +363,15 @@ foreach(src ${_foxsdr_slint_test_sources})
             set(_d1_lang_dir "${CMAKE_CURRENT_BINARY_DIR}/d1-lang")
             set(_d1_po_dir "${CMAKE_CURRENT_BINARY_DIR}/d1-translations")
             set(_d1_po_stamp "${_d1_po_dir}/translations.stamp")
-            file(COPY "${FOXSDR_REPO_ROOT}/resources/lang/de.json" "${FOXSDR_REPO_ROOT}/resources/lang/fr.json" DESTINATION "${_d1_lang_dir}")
+            file(GLOB _d1_catalogues CONFIGURE_DEPENDS "${FOXSDR_REPO_ROOT}/resources/lang/*.json")   # ALL the catalogues (lane VL1, 0.99.120): the strip run sweeps every language
+            file(COPY ${_d1_catalogues} DESTINATION "${_d1_lang_dir}")
             file(GLOB_RECURSE _d1_ui_files CONFIGURE_DEPENDS "${FOXSDR_SLINT_UI_DIR}/*.slint")
             list(FILTER _d1_ui_files EXCLUDE REGEX "/ui/specimens/")
             add_custom_command(
                 OUTPUT "${_d1_po_stamp}"
                 COMMAND "${Python3_EXECUTABLE}" "${FOXSDR_REPO_ROOT}/tools/slint-po.py" "${FOXSDR_SLINT_UI_DIR}" "${_d1_lang_dir}" "${_d1_po_dir}" --domain ${name} --stamp "${_d1_po_stamp}" --quiet
-                DEPENDS "${FOXSDR_REPO_ROOT}/tools/slint-po.py" "${_d1_lang_dir}/de.json" "${_d1_lang_dir}/fr.json" ${_d1_ui_files}
-                COMMENT "${name}: German and French words for the strip checks"
+                DEPENDS "${FOXSDR_REPO_ROOT}/tools/slint-po.py" ${_d1_catalogues} ${_d1_ui_files}
+                COMMENT "${name}: every language's words for the strip checks"
                 VERBATIM)
             add_custom_target(${name}-translations DEPENDS "${_d1_po_stamp}")
             add_dependencies(${name} ${name}-translations)
@@ -382,6 +383,7 @@ foreach(src ${_foxsdr_slint_test_sources})
         add_test(NAME test_slint_main_strip COMMAND ${name} --strip)
         add_test(NAME test_slint_main_slow COMMAND ${name} --slow)
         set_tests_properties(test_slint_main_notes test_slint_main_strip test_slint_main_slow PROPERTIES LABELS "slint" TIMEOUT 600)
+        set_tests_properties(test_slint_main_strip PROPERTIES TIMEOUT 1800)   # all 34 languages: 377 s measured on a capped, busy PC (lane VL1, 0.99.120)
     elseif(family STREQUAL "cjk")
         # The CJK glyphs of the window (docs 6.62): the specimen's one line of text rendered per character, once per language (the registered faces accumulate in a process, so each
         # language is its own run). The unit chooses the system faces exactly as main.cpp does (cjk_fonts.cpp over the classic's scripts.cpp and the stb_truetype probe).
