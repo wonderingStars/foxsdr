@@ -173,6 +173,15 @@ int main() {
     std::printf("  Windows only: nothing run here\n");
     return testSummary("test_slint_watchdog_run");
 #else
+    // Each run starts the real foxsdr-slint, which shows a real window and takes activation; a hidden desktop does not change that. Nothing runs unless
+    // FOXSDR_TEST_TAKES_POINTER=1 is set on a machine nobody is using; otherwise the test says so and counts itself skipped, never passed.
+    const char* takesPointer = std::getenv("FOXSDR_TEST_TAKES_POINTER");
+    if (takesPointer == nullptr || std::string(takesPointer) != "1") {
+        ++g_checksSkipped;
+        std::printf("SKIP: test_slint_watchdog_run starts the real window program and shows a window; set FOXSDR_TEST_TAKES_POINTER=1 to run it
+");
+        return testSummary("test_slint_watchdog_run");
+    }
     g_dir = fs::temp_directory_path() / ("foxsdr-slint-watchdog-" + std::to_string(::GetCurrentProcessId()));
     std::error_code ec;
     fs::remove_all(g_dir, ec);

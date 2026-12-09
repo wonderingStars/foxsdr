@@ -10,6 +10,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -105,6 +106,16 @@ int main() {
     std::printf("  Windows only: nothing run here\n");
     return testSummary("test_slint_window_watch");
 #else
+    // Every case here shows the test window and some enter the system's size loop or take activation (SC_SIZE, SetForegroundWindow, minimise/restore): on a desktop
+    // somebody is using that is their window and pointer taken away, and a hidden desktop does not change what the calls do. So nothing runs unless
+    // FOXSDR_TEST_TAKES_POINTER=1 is set on a machine nobody is using; otherwise the test says so and counts itself skipped, never passed.
+    const char* takesPointer = std::getenv("FOXSDR_TEST_TAKES_POINTER");
+    if (takesPointer == nullptr || std::string(takesPointer) != "1") {
+        ++g_checksSkipped;
+        std::printf("SKIP: test_slint_window_watch shows a real window and enters the window size loop; set FOXSDR_TEST_TAKES_POINTER=1 to run it
+");
+        return testSummary("test_slint_window_watch");
+    }
     g_dir = fs::temp_directory_path() / ("foxsdr-window-watch-" + std::to_string(::GetCurrentProcessId()));
     std::error_code ec;
     fs::remove_all(g_dir, ec);

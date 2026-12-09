@@ -504,7 +504,7 @@ target_include_directories(test_slint_watchdog_run PRIVATE
 target_compile_definitions(test_slint_watchdog_run PRIVATE FOXSDR_SLINT_EXE="$<TARGET_FILE:foxsdr-slint>")
 add_dependencies(test_slint_watchdog_run foxsdr-slint)
 add_test(NAME test_slint_watchdog_run COMMAND test_slint_watchdog_run)
-set_tests_properties(test_slint_watchdog_run PROPERTIES LABELS "gui" FIXTURES_REQUIRED gui_desktop TIMEOUT 600)
+set_tests_properties(test_slint_watchdog_run PROPERTIES LABELS "gui" FIXTURES_REQUIRED gui_desktop TIMEOUT 600 SKIP_REGULAR_EXPRESSION "SKIP: test_slint_watchdog_run")
 
 # ...and the watch itself on a window of the test's own, thresholds shortened (src/slint/tests/drive_window_watch.cpp): what it reports and, case by case, what it
 # does not (a dialog, a link being opened, the window being sized, start-up, shutdown, a display change, minimised, Diagnostics off). Windows only.
@@ -518,4 +518,4 @@ target_include_directories(test_slint_window_watch PRIVATE
     "${CMAKE_SOURCE_DIR}/src"
     "${CMAKE_SOURCE_DIR}/tests")
 add_test(NAME test_slint_window_watch COMMAND test_slint_window_watch)
-set_tests_properties(test_slint_window_watch PROPERTIES LABELS "gui" FIXTURES_REQUIRED gui_desktop TIMEOUT 300)
+set_tests_properties(test_slint_window_watch PROPERTIES LABELS "gui" FIXTURES_REQUIRED gui_desktop TIMEOUT 300 SKIP_REGULAR_EXPRESSION "SKIP: test_slint_window_watch")
