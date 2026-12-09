@@ -445,6 +445,13 @@ const KnownWait kKnownWaits[] = {
      "SoapySource::stopLocked() - the abandonable deactivateStream, once that lock is held"},
     {"src/core/pipeline.cpp", "kSourceJoinWait", 1,
      "Pipeline::stop() - the wait for the source thread to exit, after both of the above"},
+    {"src/core/plugin_runner.hpp", "kIqStopWait", 1,
+     "PluginRunner::stopWorkers(), from Engine::detachAndUnloadPlugins() - the one window, shared by the main runner and every added radio's (PluginRunner::StopBudget), "
+     "for the decoders' threads that were all asked to end first. A healthy thread ends in milliseconds; this is spent only on one that is inside a plugin call that does "
+     "not return, after which the thread is abandoned and its plugin switched off"},
+    {"src/core/plugin_runner.hpp", "kIqStopStarvedExtra", 1,
+     "the same wait, lengthened by at most this much and only while the PC keeps threads of the decoders' priority from running at all (beats::starvedMs): a thread "
+     "that was not scheduled is not stuck. Never spent by a thread that is running, so it adds to the 3000 ms above only on a PC whose every core is busy"},
     {"src/core/gps_reader.hpp", "kOpenAbandonWait", 1,
      "GpsReader::stop() at the top of the teardown - the wait for a worker parked inside the "
      "port driver's open, after which the worker is abandoned rather than joined"},

@@ -309,9 +309,29 @@ public:
     static void setIqSettleForTest(bool on);
     // TESTS ONLY. Waits for the decoders' threads to have taken everything queued. false: one did not in `timeoutMs`.
     bool settleIqWorkersForTest(int timeoutMs);
-    // How long stopping waits for the decoders' threads before it leaves one behind (kIqStopWaitMs; tests shorten it).
-    static constexpr unsigned kIqStopWaitMs = 3000;
+    // HOW LONG STOPPING WAITS FOR THE DECODERS' THREADS before it leaves one behind and switches its plugin off. Both are charged to the shutdown
+    // (tests/test_shutdown_budget.cpp, HangWatchdog::kShutdownBoundedWaitsMs): the plugin runners of a teardown share ONE window (StopBudget).
+    //   kIqStopWait         the wait a thread that is running gets, longer than the 1.5 s the longest honest block of a plugin takes.
+    //   kIqStopStarvedExtra at most this much more, and only for as long as the PC is keeping threads of the decoders' priority from running at all
+    //                       (beats::starvedMs): a thread that has not been scheduled is waiting, not stuck, and switching its plugin off for the
+    //                       session for that would be false. A thread that IS stuck gets neither.
+    // Tests shorten both.
+    static constexpr std::chrono::milliseconds kIqStopWait{3000};
+    static constexpr std::chrono::milliseconds kIqStopStarvedExtra{2000};
     static void setIqStopWaitMsForTest(unsigned ms);
+    static void setIqStopStarvedExtraMsForTest(unsigned ms);
+    // While one of these lives, every stopWorkers() in the process spends the same window: a teardown that clears the main runner and then each
+    // added radio's waits once for a decoder that never returns, not once per radio. Engine::detachAndUnloadPlugins holds one.
+    // Asks every decoder thread of this runner to end, and waits for none. A teardown asks every runner first and then clears them one by one, so
+    // the threads of all of them end side by side and the one shared window (StopBudget) is spent once, not once per radio.
+    void signalWorkersStop();
+    class StopBudget {
+    public:
+        StopBudget();
+        ~StopBudget();
+        StopBudget(const StopBudget&) = delete;
+        StopBudget& operator=(const StopBudget&) = delete;
+    };
 
     // THE DSP THREAD'S TIME PER I/Q DECODER (the `dsp minute` log line): up to `max` plugins that took the most time in process() since the last call,
     // as "<id>:<ms>" joined by commas, largest first; empty when none took a millisecond or the runner's lock was busy (never waits for it). The
@@ -854,7 +874,7 @@ private:
     void startWorkersLocked(Stage& s);
     // Lock held. What the decoders' threads have to say: their text, and the ones that have failed.
     void collectWorkersLocked();
-    // NO LOCK HELD. Ends the threads of instances that are about to be destroyed, waiting kIqStopWaitMs for all of them together.
+    // NO LOCK HELD. Ends the threads of instances that are about to be destroyed, waiting kIqStopWait (and kIqStopStarvedExtra while the PC starves them) for all of them together.
     // Returns the ones that did not end: their handles must not be destroyed.
     static std::vector<const DecodeWorker*> stopWorkers(const std::vector<IqInstance>& iq, const std::vector<ImageInstance>& image);
     // One image instance's poll_image(), the guarded copy and release_image(), into `out`; `width`/`height` follow a picture taken.

@@ -38,6 +38,24 @@ constexpr std::size_t kHeads = 8192;                    // 200 ms of 256-frame b
 // never less than four of 16384).
 constexpr std::size_t kMinDepthFrames = std::size_t{1} << 16;
 
+std::atomic<std::size_t> g_threadsRunning{0};
+
+// Counts the thread from its first line to its last, whichever way it ends.
+struct RunningCount {
+    RunningCount() { g_threadsRunning.fetch_add(1, std::memory_order_acq_rel); }
+    ~RunningCount() { g_threadsRunning.fetch_sub(1, std::memory_order_acq_rel); }
+};
+
+unsigned long ownThreadId() {
+#if defined(_WIN32)
+    return static_cast<unsigned long>(::GetCurrentThreadId());
+#elif defined(__linux__)
+    return static_cast<unsigned long>(::syscall(SYS_gettid));
+#else
+    return 0;
+#endif
+}
+
 std::size_t depthFramesFor(double rateHz) {
     const double rate = rateHz > 0.0 ? rateHz : 2400000.0;
     const double frames = std::min(rate * DecodeLane::kDepthSeconds, static_cast<double>(DecodeLane::kMaxDepthFrames));
@@ -176,19 +194,41 @@ void DecodeWorker::start(const std::shared_ptr<DecodeWorker>& self) {
     self->thread_ = std::thread([self] { self->run(); });
 }
 
+std::size_t DecodeWorker::threadsRunning() noexcept { return g_threadsRunning.load(std::memory_order_acquire); }
+
 void DecodeWorker::requestStop() noexcept {
     {
         std::lock_guard<std::mutex> lock(waitMutex_);
         stop_.store(true, std::memory_order_release);
     }
     wake_.notify_all();
+    // THE STOP MUST BE ABLE TO RUN. This thread was made to give way to every ordinary thread of the PC; with all of them busy it may not be
+    // scheduled for ten seconds, and the call it is in (or the look at the stop flag after it) would outlast any wait a quit can afford.
+#if defined(_WIN32)
+    if (thread_.joinable()) { (void)::SetThreadPriority(reinterpret_cast<HANDLE>(thread_.native_handle()), THREAD_PRIORITY_NORMAL); }
+#elif defined(__linux__)
+    const unsigned long tid = tid_.load(std::memory_order_acquire);
+    if (tid != 0) { (void)::setpriority(PRIO_PROCESS, static_cast<id_t>(tid), 0); }   // (refused without CAP_SYS_NICE: the wait then extends by the starved time)
+#endif
 }
 
-bool DecodeWorker::finishStop(std::chrono::steady_clock::time_point deadline, unsigned waitedMs) {
+bool DecodeWorker::finishStop(std::chrono::steady_clock::time_point deadline, std::chrono::steady_clock::time_point hardEnd, unsigned waitedMs) {
+    const std::chrono::steady_clock::time_point base = deadline;
+    const std::int64_t starvedFrom = beats::starvedMs();
     bool done = false;
     {
         std::unique_lock<std::mutex> lock(waitMutex_);
-        done = ended_.wait_until(lock, deadline, [this] { return done_; });
+        for (;;) {
+            done = ended_.wait_until(lock, deadline, [this] { return done_; });
+            if (done) { break; }
+            // The wait is over. For every millisecond the PC kept the decoders' priority from running, the thread was not stuck, it was not run:
+            // that time is given back, up to `hardEnd`, and no more than the PC took.
+            const std::int64_t starvedMs = beats::starvedMs() - starvedFrom;
+            const std::chrono::steady_clock::time_point extended =
+                std::min(hardEnd, base + std::chrono::milliseconds(std::max<std::int64_t>(0, starvedMs)));
+            if (extended <= deadline || extended <= std::chrono::steady_clock::now()) { break; }
+            deadline = extended;
+        }
     }
     if (done) {
         thread_.join();
@@ -243,6 +283,8 @@ bool DecodeWorker::settle(std::chrono::steady_clock::time_point deadline) {
 }
 
 void DecodeWorker::run() {
+    const RunningCount counted;
+    tid_.store(ownThreadId(), std::memory_order_release);
     lowerThisThread();
     // As the DSP thread's (pipeline.cpp): denormals flushed, which also keeps a decoder's output what it was when it ran there; marked
     // real-time, so the settings store refuses it as before; and told which radio it serves, for the host services a decoder calls.
@@ -263,6 +305,7 @@ void DecodeWorker::run() {
             const std::lock_guard<std::timed_mutex> call(callMutex_);
             if (stop_.load(std::memory_order_acquire)) { break; }
             worked = service(*lane) || worked;
+            beat.beat("decode");   // (a beat between blocks too: a pass over several handles is not one long silence)
         }
         passes_.fetch_add(1, std::memory_order_release);
         if (worked) {

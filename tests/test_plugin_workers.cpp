@@ -450,6 +450,7 @@ void testUnloadHungProcess() {
     g.reset();
     g.shut = true;
     PluginRunner::setIqStopWaitMsForTest(300);
+    PluginRunner::setIqStopStarvedExtraMsForTest(0);   // (a wait that is not lengthened because the PC running this test is busy)
     const LoadedPlugin p = plugin("hung");
     fault::Slot* const slot = fault::slotFor(cascade::core::pluginKey(p));
     PluginRunner r;
@@ -483,7 +484,8 @@ void testUnloadHungProcess() {
     g.gcv.notify_all();
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     CHECK(g.destroyed.load() == 0);
-    PluginRunner::setIqStopWaitMsForTest(3000);
+    PluginRunner::setIqStopWaitMsForTest(static_cast<unsigned>(PluginRunner::kIqStopWait.count()));
+    PluginRunner::setIqStopStarvedExtraMsForTest(static_cast<unsigned>(PluginRunner::kIqStopStarvedExtra.count()));
 }
 
 // ---- a decoder that throws ----------------------------------------------------------------------------------------------------------------

@@ -137,11 +137,16 @@ inline constexpr unsigned budgetMs(Kind k) { return kindSpec(k).budgetMs; }
 struct ThreadSpec {
     const char* name;  // one lower-case word (letters, digits, '-'): it is written into a report
     Kind kind;
+    // A thread that runs BELOW the ordinary priority on purpose (the I/Q decoders' own threads). On a PC whose every core is busy with other
+    // programs such a thread is not scheduled for seconds at a time, and the wall-clock budget would call that a wedge. For a thread marked so,
+    // the time the machine kept below-normal threads from running (starvedMs() below) is not counted against its budget.
+    bool starvable = false;
 };
 
 inline constexpr ThreadSpec kThreadDsp{"dsp", Kind::Dsp};
-// One plugin's I/Q decoders (core/iq_decode_worker.hpp): the DSP kind, whose budget was argued for a plugin's process().
-inline constexpr ThreadSpec kThreadDecoder{"decoder", Kind::Dsp};
+// One plugin's I/Q decoders (core/iq_decode_worker.hpp): the DSP kind, whose budget was argued for a plugin's process(). It runs below the ordinary
+// priority, so it is `starvable`: a PC with every core busy leaves it unscheduled, and that is not a wedge (see starvedMs()).
+inline constexpr ThreadSpec kThreadDecoder{"decoder", Kind::Dsp, true};
 inline constexpr ThreadSpec kThreadSource{"source", Kind::Source};
 inline constexpr ThreadSpec kThreadPatchSource{"patch-source", Kind::Source};
 inline constexpr ThreadSpec kThreadTransmit{"transmit", Kind::Transmit};
@@ -386,6 +391,34 @@ private:
     void add(const std::shared_ptr<detail::Slot>& s);
     void remove(const detail::Slot* s);
 };
+
+// ---------------------------------------------------------------------------
+// STARVATION: telling a thread the machine did not run from a thread that is stuck (0.99.120, lane DT2)
+// ---------------------------------------------------------------------------
+//
+// THE FAULT. The decoders' threads run below the ordinary priority so the radio and the window come first. With every core busy at the ordinary
+// priority (a build, a game, another program) such a thread is not scheduled at all for seconds, and a call into a plugin that needs a few
+// milliseconds of processor time then takes ten seconds of the clock: the budget of its kind said "wedged", a freeze report was filed against a
+// plugin that was only waiting for a core (the real-radio run of 0.99.119's first build: two reports, both after other programs filled the PC).
+//
+// THE MEASURE. A canary: one tiny thread at the same priority as the decoders, asleep for 50 ms at a time. When it wakes more than half a second
+// late, every thread of that priority was kept off the processors for that long, and the lateness is added to a running total (starvedMs()). It
+// costs one wake-up in 50 ms and is started by the first starvable registration. A thread marked `starvable` is judged by the time it was late
+// MINUS the total that grew while it was late: stuck in a call on an idle PC reads as it always did (a blocked plugin, a spinning one: the canary
+// is on time), and the same call on a PC that kept it from running is waiting, not wedged. The credit of one stall is capped (kStarvedCreditCapMs),
+// so a thread that is really stuck while the PC is saturated for minutes is still reported.
+//
+// Lateness under half a second is jitter and counts for nothing; a PC that is busy but still schedules below-normal threads within half a
+// second is not starved and a wedge on it is reported as before.
+inline constexpr std::int64_t kStarvedCreditCapMs = 120000;
+// Milliseconds, since the canary started, that threads of the decoders' priority were kept from running. Monotonic. Zero until a starvable thread
+// has registered. Safe on any thread; costs a clock read and two loads.
+std::int64_t starvedMs() noexcept;
+// TESTS ONLY. Adds `ms` to starvedMs() as if the machine had starved the decoders for that long (the poll's arithmetic is then testable without a
+// saturated PC); and, with `off`, takes the canary's own reading away (a wedge staged with the clock's skew must not be shortened by the load of the PC the
+// test runs on; what addStarvedForTest added stays). Nothing under src/ calls these (tests/test_thread_beats.cpp scans for the seams above; this one is held to the same rule).
+void addStarvedForTest(std::int64_t ms) noexcept;
+void setStarvationDisabledForTest(bool off) noexcept;
 
 // A thread name safe to write into a report: letters, digits and '-' only, and no longer than 32. Anything else - a
 // name this build does not know - reads as "unknown".

@@ -182,6 +182,7 @@ void testShutdownWithAStuckWorker() {
     };
     g_processUs = 0;
     PluginRunner::setIqStopWaitMsForTest(300);
+    PluginRunner::setIqStopStarvedExtraMsForTest(0);   // (a wait that is not lengthened because the PC running this test is busy)
     LoadedPlugin p = plugin("never-returns");
     p.iqDecoder = &stuckApi;
     fault::Slot* const slot = fault::slotFor(cascade::core::pluginKey(p));

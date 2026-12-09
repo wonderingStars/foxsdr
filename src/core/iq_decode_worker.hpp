@@ -138,11 +138,17 @@ public:
     void add(std::shared_ptr<DecodeLane> lane) { lanes_.push_back(std::move(lane)); }
     static void start(const std::shared_ptr<DecodeWorker>& self);
 
-    // Ends the thread after the call it is in; what is queued is thrown away.
+    // Ends the thread after the call it is in; what is queued is thrown away. The thread is given the ordinary priority from here (Windows:
+    // the one the stop is made at; Linux: asked, and refused without the right), so a PC whose cores are all busy does not keep it from
+    // reaching the stop flag, which a thread below the ordinary priority may not do for seconds.
     void requestStop() noexcept;
-    // Waits for it until `deadline`. false: it did not end and has been left to itself, the plugin's module is kept and, if it is
-    // inside one of the plugin's calls, the plugin is switched off for the session.
-    bool finishStop(std::chrono::steady_clock::time_point deadline, unsigned waitedMs);
+    // Waits for it until `deadline`, and past it for as long as the machine is keeping the decoders' priority from running at all
+    // (beats::starvedMs(): a thread that has not been scheduled is waiting, not stuck), but never past `hardEnd`. false: it did not end and
+    // has been left to itself, the plugin's module is kept and, if it is inside one of the plugin's calls, the plugin is switched off for
+    // the session.
+    bool finishStop(std::chrono::steady_clock::time_point deadline, std::chrono::steady_clock::time_point hardEnd, unsigned waitedMs);
+    // How many decoder threads are running now, process-wide (tests: none may be left behind at the end of a stop).
+    static std::size_t threadsRunning() noexcept;
 
     // The worker out of the plugin for as long as the returned lock is held (it is asked to stand back after the block it is on).
     // Not owned: it was still busy after `wait`, or it is ending.
@@ -167,6 +173,7 @@ private:
     std::timed_mutex callMutex_;
     std::atomic<int> outsiders_{0};
     std::atomic<bool> stop_{false};
+    std::atomic<unsigned long> tid_{0};   // the thread's own id, once it runs (Linux: what the stop's priority is set on)
     std::atomic<bool> inCall_{false};   // inside one of the plugin's real-time calls
     std::atomic<std::uint64_t> passes_{0};
     std::mutex waitMutex_;

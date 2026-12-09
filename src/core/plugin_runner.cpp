@@ -882,12 +882,38 @@ void PluginRunner::setShedEnabledForTest(bool on) { g_shedEnabled.store(on, std:
 namespace {
 std::atomic<bool> g_iqWorkers{true};
 std::atomic<bool> g_iqSettle{false};
-std::atomic<unsigned> g_iqStopWaitMs{PluginRunner::kIqStopWaitMs};
+std::atomic<unsigned> g_iqStopWaitMs{static_cast<unsigned>(PluginRunner::kIqStopWait.count())};
+std::atomic<unsigned> g_iqStopExtraMs{static_cast<unsigned>(PluginRunner::kIqStopStarvedExtra.count())};
+
+// The window every stop of a StopBudget shares: begun at the first stop that waits, so the radios cleared after it get what is left.
+struct SharedStop {
+    std::mutex m;
+    int depth = 0;
+    bool begun = false;
+    std::chrono::steady_clock::time_point deadline;
+    std::chrono::steady_clock::time_point hardEnd;
+};
+SharedStop& sharedStop() {
+    static SharedStop* const s = new SharedStop();   // (leaked: a stop can run while the process ends)
+    return *s;
+}
 }  // namespace
+
+PluginRunner::StopBudget::StopBudget() {
+    SharedStop& s = sharedStop();
+    std::lock_guard<std::mutex> lock(s.m);
+    if (s.depth++ == 0) { s.begun = false; }
+}
+PluginRunner::StopBudget::~StopBudget() {
+    SharedStop& s = sharedStop();
+    std::lock_guard<std::mutex> lock(s.m);
+    if (--s.depth == 0) { s.begun = false; }
+}
 
 void PluginRunner::setIqWorkersEnabledForTest(bool on) { g_iqWorkers.store(on, std::memory_order_relaxed); }
 void PluginRunner::setIqSettleForTest(bool on) { g_iqSettle.store(on, std::memory_order_relaxed); }
 void PluginRunner::setIqStopWaitMsForTest(unsigned ms) { g_iqStopWaitMs.store(ms, std::memory_order_relaxed); }
+void PluginRunner::setIqStopStarvedExtraMsForTest(unsigned ms) { g_iqStopExtraMs.store(ms, std::memory_order_relaxed); }
 
 void PluginRunner::startWorkersLocked(Stage& s) {
     if (!g_iqWorkers.load(std::memory_order_relaxed)) { return; }
@@ -949,6 +975,20 @@ void PluginRunner::collectWorkersLocked() {
     for (ImageInstance& i : imageInstances_) { collect(i); }
 }
 
+void PluginRunner::signalWorkersStop() {
+    std::vector<std::shared_ptr<DecodeWorker>> workers;
+    {
+        std::lock_guard<stall::TaggedMutex> lock(mutex_);
+        for (const IqInstance& i : iqInstances_) {
+            if (i.worker) { workers.push_back(i.worker); }
+        }
+        for (const ImageInstance& i : imageInstances_) {
+            if (i.worker) { workers.push_back(i.worker); }
+        }
+    }
+    for (const std::shared_ptr<DecodeWorker>& w : workers) { w->requestStop(); }
+}
+
 std::vector<const DecodeWorker*> PluginRunner::stopWorkers(const std::vector<IqInstance>& iq, const std::vector<ImageInstance>& image) {
     std::vector<DecodeWorker*> workers;
     const auto add = [&workers](const std::shared_ptr<DecodeWorker>& w) {
@@ -959,10 +999,25 @@ std::vector<const DecodeWorker*> PluginRunner::stopWorkers(const std::vector<IqI
     // ALL ASKED FIRST, THEN ONE WAIT FOR ALL OF THEM: thirty plugins do not make the person wait thirty times.
     for (DecodeWorker* w : workers) { w->requestStop(); }
     const unsigned waitMs = g_iqStopWaitMs.load(std::memory_order_relaxed);
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(waitMs);
+    const unsigned extraMs = g_iqStopExtraMs.load(std::memory_order_relaxed);
+    std::chrono::steady_clock::time_point deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(waitMs);
+    std::chrono::steady_clock::time_point hardEnd = deadline + std::chrono::milliseconds(extraMs);
+    if (!workers.empty()) {
+        SharedStop& shared = sharedStop();
+        std::lock_guard<std::mutex> lock(shared.m);
+        if (shared.depth > 0) {
+            if (!shared.begun) {
+                shared.begun = true;
+                shared.deadline = deadline;
+                shared.hardEnd = hardEnd;
+            }
+            deadline = shared.deadline;
+            hardEnd = shared.hardEnd;
+        }
+    }
     std::vector<const DecodeWorker*> abandoned;
     for (DecodeWorker* w : workers) {
-        if (!w->finishStop(deadline, waitMs)) { abandoned.push_back(w); }
+        if (!w->finishStop(deadline, hardEnd, waitMs)) { abandoned.push_back(w); }
     }
     return abandoned;
 }
