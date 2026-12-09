@@ -5676,6 +5676,18 @@
   "Open this folder": "Åpne denne mappen",
   "Dismiss": "Avvis",
   "Dismiss this request": "Avvis denne forespørselen",
-  "{} more are listed under SYSTEM, Needed libraries.": "{} til står under System, Nødvendige biblioteker."
+  "{} more are listed under SYSTEM, Needed libraries.": "{} til står under System, Nødvendige biblioteker.",
+  "CALL HEARD": "HØRT ANROPSSIGNAL",
+  "DIGITAL RADIO TUNER": "DIGITAL RADIOTUNER",
+  "DRIFT": "DRIFT",
+  "GATE {}": "PORTTID {}",
+  "LAST TEXT": "SISTE TEKST",
+  "NO PICTURE": "INTET BILDE",
+  "NOT STATED": "IKKE OPPGITT",
+  "PRECISION": "PRESISJON",
+  "SCATTER": "SPREDNING",
+  "SOUND": "LYD",
+  "Uncalibrated: a step means something, the number does not.": "Ikke kalibrert: et hopp betyr noe, tallet gjør det ikke.",
+  "{} min ago": "for {} min siden"
  }
 }

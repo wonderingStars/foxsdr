@@ -32,29 +32,31 @@ std::shared_ptr<slint::VectorModel<T>> modelOf(std::vector<T> v) { return std::m
 
 // Fills the object-face fields of `s` (a generated InstrumentState) for in.kind; the other kinds leave them empty. `strip` is the history of this page's strip chart
 // (null for any other kind): it is sampled here against `nowMs`, and cleared while the plugin has nothing to say.
-template <class State, class Mark, class Letter, class Pen>
-void fillObjectFace(State& s, const FaceInput& in, StripHistory* strip, std::int64_t nowMs) {
+// `text` turns a std::string into a slint::SharedString: the publisher passes its own ss() (src/slint/safe_text.hpp: text the program did not write never reaches Slint
+// unchecked, which the slint_text_sites test enforces), the specimen test passes a plain conversion (its text is its own and valid).
+template <class State, class Mark, class Letter, class Pen, class Text>
+void fillObjectFace(State& s, const FaceInput& in, StripHistory* strip, std::int64_t nowMs, const Text& text) {
     using slint::SharedString;
     if (in.kind == 9) {
         const CounterTubes t = counterTubes(in.values[0], in.have && in.lock);
         std::vector<SharedString> d;
-        for (const char c : t.digits) { d.push_back(c == ' ' ? SharedString() : SharedString(std::string(1, c))); }
+        for (const char c : t.digits) { d.push_back(c == ' ' ? SharedString() : text(std::string(1, c))); }
         s.digits = detail::modelOf(std::move(d));
-        s.unit = SharedString(t.unit);
+        s.unit = text(t.unit);
         const CounterReadouts r = counterReadouts(in.values.data(), in.have && in.lock);
         std::vector<SharedString> cells;
-        for (const std::string& c : r.cell) { cells.push_back(SharedString(c)); }
+        for (const std::string& c : r.cell) { cells.push_back(text(c)); }
         s.readouts = detail::modelOf(std::move(cells));
-        s.gate = SharedString(r.gate);
+        s.gate = text(r.gate);
     } else if (in.kind == 10) {
         s.bars = radioBars(in.values[1], in.have && in.lock);
-        s.radio_line = SharedString(radioLine(in.texts[3], in.texts[2], in.values[0]));
+        s.radio_line = text(radioLine(in.texts[3], in.texts[2], in.values[0]));
     } else if (in.kind == 11) {
         const MorseTape t = morseTape(in.have ? in.texts[0] : std::string());
         std::vector<Mark> marks;
         for (const TapeMark& m : t.marks) { Mark k{}; k.x = static_cast<float>(m.x); k.w = static_cast<float>(m.w); marks.push_back(k); }
         std::vector<Letter> letters;
-        for (const TapeLetter& l : t.letters) { Letter k{}; k.x = static_cast<float>(l.x); k.text = SharedString(l.text); letters.push_back(k); }
+        for (const TapeLetter& l : t.letters) { Letter k{}; k.x = static_cast<float>(l.x); k.text = text(l.text); letters.push_back(k); }
         s.tape_marks = detail::modelOf(std::move(marks));
         s.tape_letters = detail::modelOf(std::move(letters));
     } else if (in.kind == 12 && strip != nullptr) {
@@ -71,13 +73,13 @@ void fillObjectFace(State& s, const FaceInput& in, StripHistory* strip, std::int
             const std::size_t k = static_cast<std::size_t>(i);
             Pen p{};
             if (in.have && !names[k].empty()) {
-                p.name = SharedString(names[k]);
-                p.path = SharedString(strip->path(i, nowMs, sc, 1000.0, 300.0));
-                if (levels[k] != 0.0) { p.level = SharedString(formatDb(levels[k], 0, false, "dBFS")); }
+                p.name = text(names[k]);
+                p.path = text(strip->path(i, nowMs, sc, 1000.0, 300.0));
+                if (levels[k] != 0.0) { p.level = text(formatDb(levels[k], 0, false, "dBFS")); }
                 const double snr = in.values[k + 4];
-                if (snr != 0.0) { p.snr = SharedString(formatDb(snr, 0, false, "dB")); }
+                if (snr != 0.0) { p.snr = text(formatDb(snr, 0, false, "dB")); }
                 double db = 0.0;
-                if (strip->change(i, nowMs, db)) { p.change = SharedString(formatDb(db, 1, true, "dB")); }
+                if (strip->change(i, nowMs, db)) { p.change = text(formatDb(db, 1, true, "dB")); }
                 p.step = strip->step(i, nowMs);
             }
             pens.push_back(p);

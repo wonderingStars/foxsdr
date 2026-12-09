@@ -5676,6 +5676,18 @@
   "Open this folder": "Otvori ovu mapu",
   "Dismiss": "Odbaci",
   "Dismiss this request": "Odbaci ovaj zahtjev",
-  "{} more are listed under SYSTEM, Needed libraries.": "Još {} navedeno je pod Sustav, Potrebne biblioteke."
+  "{} more are listed under SYSTEM, Needed libraries.": "Još {} navedeno je pod Sustav, Potrebne biblioteke.",
+  "CALL HEARD": "ČUTI POZIVNI ZNAK",
+  "DIGITAL RADIO TUNER": "DIGITALNI RADIOTUNER",
+  "DRIFT": "DRIFT",
+  "GATE {}": "VRATA {}",
+  "LAST TEXT": "ZADNJI TEKST",
+  "NO PICTURE": "NEMA SLIKE",
+  "NOT STATED": "NIJE NAVEDENO",
+  "PRECISION": "PRECIZNOST",
+  "SCATTER": "RASPRŠENJE",
+  "SOUND": "ZVUK",
+  "Uncalibrated: a step means something, the number does not.": "Nekalibrirano: skok nešto znači, broj ne.",
+  "{} min ago": "prije {} min"
  }
 }

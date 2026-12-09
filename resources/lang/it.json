@@ -5676,6 +5676,18 @@
   "Open this folder": "Apri questa cartella",
   "Dismiss": "Ignora",
   "Dismiss this request": "Ignora questa richiesta",
-  "{} more are listed under SYSTEM, Needed libraries.": "Altre {} sono elencate in Sistema, Librerie necessarie."
+  "{} more are listed under SYSTEM, Needed libraries.": "Altre {} sono elencate in Sistema, Librerie necessarie.",
+  "CALL HEARD": "INDICATIVO UDITO",
+  "DIGITAL RADIO TUNER": "SINTONIZZATORE RADIO DIGITALE",
+  "DRIFT": "DERIVA",
+  "GATE {}": "GATE {}",
+  "LAST TEXT": "ULTIMO TESTO",
+  "NO PICTURE": "NESSUNA IMMAGINE",
+  "NOT STATED": "NON INDICATO",
+  "PRECISION": "PRECISIONE",
+  "SCATTER": "DISPERSIONE",
+  "SOUND": "AUDIO",
+  "Uncalibrated: a step means something, the number does not.": "Non calibrato: un salto ha significato, il numero no.",
+  "{} min ago": "{} min fa"
  }
 }

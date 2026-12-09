@@ -5676,6 +5676,18 @@
   "Open this folder": "Diesen Ordner öffnen",
   "Dismiss": "Verwerfen",
   "Dismiss this request": "Diese Anfrage verwerfen",
-  "{} more are listed under SYSTEM, Needed libraries.": "{} weitere stehen unter System, Benötigte Bibliotheken."
+  "{} more are listed under SYSTEM, Needed libraries.": "{} weitere stehen unter System, Benötigte Bibliotheken.",
+  "CALL HEARD": "GEHÖRTES RUFZEICHEN",
+  "DIGITAL RADIO TUNER": "DIGITALER RADIOTUNER",
+  "DRIFT": "DRIFT",
+  "GATE {}": "TORZEIT {}",
+  "LAST TEXT": "LETZTER TEXT",
+  "NO PICTURE": "KEIN BILD",
+  "NOT STATED": "NICHT ANGEGEBEN",
+  "PRECISION": "GENAUIGKEIT",
+  "SCATTER": "STREUUNG",
+  "SOUND": "TON",
+  "Uncalibrated: a step means something, the number does not.": "Unkalibriert: Ein Sprung hat Bedeutung, die Zahl nicht.",
+  "{} min ago": "vor {} Min."
  }
 }

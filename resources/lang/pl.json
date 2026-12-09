@@ -5676,6 +5676,18 @@
   "Open this folder": "Otwórz ten folder",
   "Dismiss": "Odrzuć",
   "Dismiss this request": "Odrzuć tę prośbę",
-  "{} more are listed under SYSTEM, Needed libraries.": "Jeszcze {} znajduje się w System, Wymagane biblioteki."
+  "{} more are listed under SYSTEM, Needed libraries.": "Jeszcze {} znajduje się w System, Wymagane biblioteki.",
+  "CALL HEARD": "USŁYSZANY ZNAK WYWOŁAWCZY",
+  "DIGITAL RADIO TUNER": "CYFROWY TUNER RADIOWY",
+  "DRIFT": "DRYF",
+  "GATE {}": "BRAMKA {}",
+  "LAST TEXT": "OSTATNI TEKST",
+  "NO PICTURE": "BRAK OBRAZU",
+  "NOT STATED": "NIE PODANO",
+  "PRECISION": "DOKŁADNOŚĆ",
+  "SCATTER": "ROZRZUT",
+  "SOUND": "DŹWIĘK",
+  "Uncalibrated: a step means something, the number does not.": "Niekalibrowane: skok coś znaczy, liczba nie.",
+  "{} min ago": "{} min temu"
  }
 }

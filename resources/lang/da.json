@@ -5676,6 +5676,18 @@
   "Open this folder": "Åbn denne mappe",
   "Dismiss": "Afvis",
   "Dismiss this request": "Afvis denne anmodning",
-  "{} more are listed under SYSTEM, Needed libraries.": "{} mere står under System, Nødvendige biblioteker."
+  "{} more are listed under SYSTEM, Needed libraries.": "{} mere står under System, Nødvendige biblioteker.",
+  "CALL HEARD": "HØRT KALDESIGNAL",
+  "DIGITAL RADIO TUNER": "DIGITAL RADIOTUNER",
+  "DRIFT": "DRIFT",
+  "GATE {}": "PORTTID {}",
+  "LAST TEXT": "SIDSTE TEKST",
+  "NO PICTURE": "INTET BILLEDE",
+  "NOT STATED": "IKKE ANGIVET",
+  "PRECISION": "PRÆCISION",
+  "SCATTER": "SPREDNING",
+  "SOUND": "LYD",
+  "Uncalibrated: a step means something, the number does not.": "Ikke kalibreret: et spring betyder noget, tallet gør ikke.",
+  "{} min ago": "for {} min. siden"
  }
 }

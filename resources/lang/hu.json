@@ -5676,6 +5676,18 @@
   "Open this folder": "E mappa megnyitása",
   "Dismiss": "Elvetés",
   "Dismiss this request": "A kérés elvetése",
-  "{} more are listed under SYSTEM, Needed libraries.": "További {} a Rendszer, Szükséges könyvtárak alatt található."
+  "{} more are listed under SYSTEM, Needed libraries.": "További {} a Rendszer, Szükséges könyvtárak alatt található.",
+  "CALL HEARD": "HALLOTT HÍVÓJEL",
+  "DIGITAL RADIO TUNER": "DIGITÁLIS RÁDIÓVEVŐ",
+  "DRIFT": "DRIFT",
+  "GATE {}": "KAPUIDŐ {}",
+  "LAST TEXT": "UTOLSÓ SZÖVEG",
+  "NO PICTURE": "NINCS KÉP",
+  "NOT STATED": "NEM ADOTT",
+  "PRECISION": "PONTOSSÁG",
+  "SCATTER": "SZÓRÁS",
+  "SOUND": "HANG",
+  "Uncalibrated: a step means something, the number does not.": "Kalibrálatlan: egy ugrásnak van jelentése, a számnak nincs.",
+  "{} min ago": "{} perce"
  }
 }

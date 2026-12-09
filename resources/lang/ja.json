@@ -5676,6 +5676,18 @@
   "Open this folder": "このフォルダーを開く",
   "Dismiss": "閉じる",
   "Dismiss this request": "この要求を閉じる",
-  "{} more are listed under SYSTEM, Needed libraries.": "ほかに {} 件が「システム」の「必要なライブラリ」にあります。"
+  "{} more are listed under SYSTEM, Needed libraries.": "ほかに {} 件が「システム」の「必要なライブラリ」にあります。",
+  "CALL HEARD": "受信コールサイン",
+  "DIGITAL RADIO TUNER": "デジタルラジオチューナー",
+  "DRIFT": "ドリフト",
+  "GATE {}": "ゲート {}",
+  "LAST TEXT": "最後のテキスト",
+  "NO PICTURE": "画像なし",
+  "NOT STATED": "記載なし",
+  "PRECISION": "精度",
+  "SCATTER": "ばらつき",
+  "SOUND": "音声",
+  "Uncalibrated: a step means something, the number does not.": "未校正：段差には意味があるが、数値には意味がない。",
+  "{} min ago": "{}分前"
  }
 }

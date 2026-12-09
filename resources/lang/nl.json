@@ -5676,6 +5676,18 @@
   "Open this folder": "Deze map openen",
   "Dismiss": "Negeren",
   "Dismiss this request": "Dit verzoek negeren",
-  "{} more are listed under SYSTEM, Needed libraries.": "Nog {} staan onder Systeem, Benodigde bibliotheken."
+  "{} more are listed under SYSTEM, Needed libraries.": "Nog {} staan onder Systeem, Benodigde bibliotheken.",
+  "CALL HEARD": "GEHOORD ROEPTEKEN",
+  "DIGITAL RADIO TUNER": "DIGITALE RADIOTUNER",
+  "DRIFT": "DRIFT",
+  "GATE {}": "POORTTIJD {}",
+  "LAST TEXT": "LAATSTE TEKST",
+  "NO PICTURE": "GEEN BEELD",
+  "NOT STATED": "NIET OPGEGEVEN",
+  "PRECISION": "NAUWKEURIGHEID",
+  "SCATTER": "SPREIDING",
+  "SOUND": "GELUID",
+  "Uncalibrated: a step means something, the number does not.": "Niet gekalibreerd: een sprong betekent iets, het getal niet.",
+  "{} min ago": "{} min geleden"
  }
 }

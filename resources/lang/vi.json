@@ -5676,6 +5676,18 @@
   "Open this folder": "Mở thư mục này",
   "Dismiss": "Bỏ qua",
   "Dismiss this request": "Bỏ qua yêu cầu này",
-  "{} more are listed under SYSTEM, Needed libraries.": "Còn {} mục nữa trong Hệ thống, Thư viện cần thiết."
+  "{} more are listed under SYSTEM, Needed libraries.": "Còn {} mục nữa trong Hệ thống, Thư viện cần thiết.",
+  "CALL HEARD": "TÍN HIỆU GỌI ĐÃ NGHE",
+  "DIGITAL RADIO TUNER": "BỘ DÒ ĐÀI KỸ THUẬT SỐ",
+  "DRIFT": "TRÔI TẦN",
+  "GATE {}": "THỜI GIAN CỔNG {}",
+  "LAST TEXT": "VĂN BẢN CUỐI",
+  "NO PICTURE": "KHÔNG CÓ ẢNH",
+  "NOT STATED": "KHÔNG NÊU",
+  "PRECISION": "ĐỘ CHÍNH XÁC",
+  "SCATTER": "ĐỘ PHÂN TÁN",
+  "SOUND": "ÂM THANH",
+  "Uncalibrated: a step means something, the number does not.": "Chưa hiệu chuẩn: một bước nhảy có ý nghĩa, con số thì không.",
+  "{} min ago": "{} phút trước"
  }
 }

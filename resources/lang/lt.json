@@ -5676,6 +5676,18 @@
   "Open this folder": "Atidaryti šį aplanką",
   "Dismiss": "Atmesti",
   "Dismiss this request": "Atmesti šį prašymą",
-  "{} more are listed under SYSTEM, Needed libraries.": "Dar {} pateikta skyriuje Sistema, Reikalingos bibliotekos."
+  "{} more are listed under SYSTEM, Needed libraries.": "Dar {} pateikta skyriuje Sistema, Reikalingos bibliotekos.",
+  "CALL HEARD": "IŠGIRSTAS ŠAUKINYS",
+  "DIGITAL RADIO TUNER": "SKAITMENINIS RADIJO IMTUVAS",
+  "DRIFT": "DREIFAS",
+  "GATE {}": "MATAVIMO LAIKAS {}",
+  "LAST TEXT": "PASKUTINIS TEKSTAS",
+  "NO PICTURE": "NĖRA VAIZDO",
+  "NOT STATED": "NENURODYTA",
+  "PRECISION": "TIKSLUMAS",
+  "SCATTER": "SKLAIDA",
+  "SOUND": "GARSAS",
+  "Uncalibrated: a step means something, the number does not.": "Nekalibruota: šuolis kažką reiškia, skaičius – ne.",
+  "{} min ago": "prieš {} min."
  }
 }

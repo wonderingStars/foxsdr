@@ -5676,6 +5676,18 @@
   "Open this folder": "Otevřít tuto složku",
   "Dismiss": "Zavřít",
   "Dismiss this request": "Zavřít tuto žádost",
-  "{} more are listed under SYSTEM, Needed libraries.": "Další ({}) najdete v části Systém, Potřebné knihovny."
+  "{} more are listed under SYSTEM, Needed libraries.": "Další ({}) najdete v části Systém, Potřebné knihovny.",
+  "CALL HEARD": "SLYŠENÁ ZNAČKA",
+  "DIGITAL RADIO TUNER": "DIGITÁLNÍ RÁDIOPŘIJÍMAČ",
+  "DRIFT": "DRIFT",
+  "GATE {}": "HRADLO {}",
+  "LAST TEXT": "POSLEDNÍ TEXT",
+  "NO PICTURE": "ŽÁDNÝ OBRAZ",
+  "NOT STATED": "NEUVEDENO",
+  "PRECISION": "PŘESNOST",
+  "SCATTER": "ROZPTYL",
+  "SOUND": "ZVUK",
+  "Uncalibrated: a step means something, the number does not.": "Nekalibrováno: skok něco znamená, číslo ne.",
+  "{} min ago": "před {} min"
  }
 }

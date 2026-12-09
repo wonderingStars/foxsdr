@@ -5676,6 +5676,18 @@
   "Open this folder": "Άνοιγμα αυτού του φακέλου",
   "Dismiss": "Απόρριψη",
   "Dismiss this request": "Απόρριψη αυτού του αιτήματος",
-  "{} more are listed under SYSTEM, Needed libraries.": "Άλλα {} εμφανίζονται στο Σύστημα, Απαιτούμενες βιβλιοθήκες."
+  "{} more are listed under SYSTEM, Needed libraries.": "Άλλα {} εμφανίζονται στο Σύστημα, Απαιτούμενες βιβλιοθήκες.",
+  "CALL HEARD": "ΛΗΦΘΕΝ ΣΗΜΑ ΚΛΗΣΗΣ",
+  "DIGITAL RADIO TUNER": "ΨΗΦΙΑΚΟΣ ΡΑΔΙΟΔΕΚΤΗΣ",
+  "DRIFT": "ΟΛΙΣΘΗΣΗ",
+  "GATE {}": "ΧΡΟΝΟΣ ΠΥΛΗΣ {}",
+  "LAST TEXT": "ΤΕΛΕΥΤΑΙΟ ΚΕΙΜΕΝΟ",
+  "NO PICTURE": "ΧΩΡΙΣ ΕΙΚΟΝΑ",
+  "NOT STATED": "ΔΕΝ ΑΝΑΦΕΡΕΤΑΙ",
+  "PRECISION": "ΑΚΡΙΒΕΙΑ",
+  "SCATTER": "ΔΙΑΣΠΟΡΑ",
+  "SOUND": "ΗΧΟΣ",
+  "Uncalibrated: a step means something, the number does not.": "Μη βαθμονομημένο: μια βηματική αλλαγή έχει νόημα, ο αριθμός όχι.",
+  "{} min ago": "πριν από {} λεπτά"
  }
 }

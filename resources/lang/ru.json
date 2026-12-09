@@ -5676,6 +5676,18 @@
   "Open this folder": "Открыть эту папку",
   "Dismiss": "Отклонить",
   "Dismiss this request": "Отклонить этот запрос",
-  "{} more are listed under SYSTEM, Needed libraries.": "Ещё {} — в разделе «Система», «Нужные библиотеки»."
+  "{} more are listed under SYSTEM, Needed libraries.": "Ещё {} — в разделе «Система», «Нужные библиотеки».",
+  "CALL HEARD": "УСЛЫШАННЫЙ ПОЗЫВНОЙ",
+  "DIGITAL RADIO TUNER": "ЦИФРОВОЙ РАДИОТЮНЕР",
+  "DRIFT": "ДРЕЙФ",
+  "GATE {}": "СТРОБ {}",
+  "LAST TEXT": "ПОСЛЕДНИЙ ТЕКСТ",
+  "NO PICTURE": "НЕТ ИЗОБРАЖЕНИЯ",
+  "NOT STATED": "НЕ УКАЗАНО",
+  "PRECISION": "ТОЧНОСТЬ",
+  "SCATTER": "РАЗБРОС",
+  "SOUND": "ЗВУК",
+  "Uncalibrated: a step means something, the number does not.": "Не откалибровано: скачок что-то значит, число — нет.",
+  "{} min ago": "{} мин назад"
  }
 }

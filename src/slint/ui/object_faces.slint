@@ -769,7 +769,7 @@ export component TeleprinterObject inherits Rectangle {
         Rectangle {
             x: 22px; y: 16px + 18px + 14px; width: root.narrow ? root.bw - 44px : root.bw - 44px - 108px - 16px; height: 50px;
             background: Theme.tube-glass; border-radius: 8px;
-            Caption { x: 14px; y: 8px; width: parent.width - 28px; height: 12px; label: @tr("MODE"); color: Theme.charcoal-ink; }
+            Caption { x: 14px; y: 8px; width: parent.width - 28px; height: 12px; label: @tr("Mode"); color: Theme.charcoal-ink; }
             Text {
                 x: 14px; y: 24px; width: parent.width - 28px; height: 20px;
                 text: root.have && root.mode != "" ? root.mode : "- - -";   // not-translated: a mode the plugin did not give

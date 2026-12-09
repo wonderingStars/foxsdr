@@ -5676,6 +5676,18 @@
   "Open this folder": "Deschide acest folder",
   "Dismiss": "Respinge",
   "Dismiss this request": "Respinge această cerere",
-  "{} more are listed under SYSTEM, Needed libraries.": "Încă {} sunt în Sistem, Biblioteci necesare."
+  "{} more are listed under SYSTEM, Needed libraries.": "Încă {} sunt în Sistem, Biblioteci necesare.",
+  "CALL HEARD": "INDICATIV AUZIT",
+  "DIGITAL RADIO TUNER": "TUNER RADIO DIGITAL",
+  "DRIFT": "DERIVĂ",
+  "GATE {}": "POARTĂ {}",
+  "LAST TEXT": "ULTIMUL TEXT",
+  "NO PICTURE": "FĂRĂ IMAGINE",
+  "NOT STATED": "NEINDICAT",
+  "PRECISION": "PRECIZIE",
+  "SCATTER": "DISPERSIE",
+  "SOUND": "SUNET",
+  "Uncalibrated: a step means something, the number does not.": "Necalibrat: un salt are semnificație, numărul nu.",
+  "{} min ago": "acum {} min"
  }
 }

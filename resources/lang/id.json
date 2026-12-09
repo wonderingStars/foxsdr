@@ -5676,6 +5676,18 @@
   "Open this folder": "Buka folder ini",
   "Dismiss": "Abaikan",
   "Dismiss this request": "Abaikan permintaan ini",
-  "{} more are listed under SYSTEM, Needed libraries.": "{} lainnya tercantum di Sistem, Pustaka yang dibutuhkan."
+  "{} more are listed under SYSTEM, Needed libraries.": "{} lainnya tercantum di Sistem, Pustaka yang dibutuhkan.",
+  "CALL HEARD": "TANDA PANGGIL TERDENGAR",
+  "DIGITAL RADIO TUNER": "TUNER RADIO DIGITAL",
+  "DRIFT": "PERGESERAN",
+  "GATE {}": "GATE {}",
+  "LAST TEXT": "TEKS TERAKHIR",
+  "NO PICTURE": "TANPA GAMBAR",
+  "NOT STATED": "TIDAK DINYATAKAN",
+  "PRECISION": "PRESISI",
+  "SCATTER": "SEBARAN",
+  "SOUND": "SUARA",
+  "Uncalibrated: a step means something, the number does not.": "Belum dikalibrasi: lonjakan bermakna, angkanya tidak.",
+  "{} min ago": "{} mnt lalu"
  }
 }

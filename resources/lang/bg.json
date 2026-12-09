@@ -5676,6 +5676,18 @@
   "Open this folder": "Отваряне на тази папка",
   "Dismiss": "Отхвърляне",
   "Dismiss this request": "Отхвърляне на тази молба",
-  "{} more are listed under SYSTEM, Needed libraries.": "Още {} са изброени в „Система“, „Необходими библиотеки“."
+  "{} more are listed under SYSTEM, Needed libraries.": "Още {} са изброени в „Система“, „Необходими библиотеки“.",
+  "CALL HEARD": "ЧУТ ПОЗИВЕН",
+  "DIGITAL RADIO TUNER": "ЦИФРОВ РАДИОПРИЕМНИК",
+  "DRIFT": "ДРЕЙФ",
+  "GATE {}": "ГЕЙТ {}",
+  "LAST TEXT": "ПОСЛЕДЕН ТЕКСТ",
+  "NO PICTURE": "НЯМА СНИМКА",
+  "NOT STATED": "НЕ Е ПОСОЧЕНО",
+  "PRECISION": "ТОЧНОСТ",
+  "SCATTER": "РАЗСЕЙВАНЕ",
+  "SOUND": "ЗВУК",
+  "Uncalibrated: a step means something, the number does not.": "Некалибрирано: скокът има значение, числото – не.",
+  "{} min ago": "преди {} мин"
  }
 }

@@ -58,7 +58,7 @@ InstrumentState stateOf(const FaceInput& in, StripHistory* strip, bool unread = 
     for (std::size_t i = 0; i < 8; ++i) { v.push_back(static_cast<float>(in.values[i])); t.push_back(slint::SharedString(in.texts[i])); }
     s.values = modelOf(std::move(v));
     s.texts = modelOf(std::move(t));
-    fillObjectFace<InstrumentState, TapeMark, TapeLetter, StripPen>(s, in, strip, g_now);
+    fillObjectFace<InstrumentState, TapeMark, TapeLetter, StripPen>(s, in, strip, g_now, [](const std::string& x) { return slint::SharedString(x); });
     return s;
 }
 
@@ -113,18 +113,25 @@ struct Options {
     bool step = true;                 // false: the strip's STEP flags are cleared (to see what the chip draws)
     int probeKind = 99;
     int probeLike = 2;                // which of the six the probe copies (index into the inputs)
+    bool probeNoReading = false;      // the probe is given the counter's digits but have = false: the face itself must keep its tubes dark
+    const char* lang = nullptr;       // a bundled translation to select ("de"): the faces then read in that language
+    const char* station = nullptr;    // replaces the tuner's station name (a long, non-Latin one)
 };
 
 Sheet draw(const Options& o, const std::array<FaceInput, 6>& in, StripHistory& hist) {
     Sheet s;
     s.width = o.width;
+#ifdef FOXSDR_OB1_TRANSLATIONS
+    if (o.lang != nullptr) { CHECK(slint::select_bundled_translation(o.lang)); }
+#endif
     s.ui->global<Theme>().set_skin(skinNamed(*s.ui, o.skin));
     s.ui->set_simple(o.simple);
     s.ui->set_face_w(static_cast<float>(o.width));
     std::vector<InstrumentState> st;
     StripHistory empty;
     for (int i = 0; i < 6; ++i) {
-        const FaceInput& f = in[static_cast<std::size_t>(i)];
+        FaceInput f = in[static_cast<std::size_t>(i)];
+        if (i == 3 && o.station != nullptr) { f.texts[0] = o.station; }
         st.push_back(stateOf(o.live ? f : none(f.kind), o.live ? (i == 5 ? &hist : nullptr) : (i == 5 ? &empty : nullptr), o.live && i < 2, false));
     }
     if (!o.step) {
@@ -134,7 +141,9 @@ Sheet draw(const Options& o, const std::array<FaceInput, 6>& in, StripHistory& h
     static const char* kTitles[6] = {"POCSAG Pager Decoder", "RTTY Teleprinter Decoder", "Frequency Counter", "DAB / DAB+ Radio", "Morse (CW) Decoder", "SID Monitor"};
     s.ui->set_probe_kind(o.probeKind);
     s.ui->set_probe_title(slint::SharedString(kTitles[o.probeLike]));
-    s.ui->set_probe_state(st[static_cast<std::size_t>(o.probeLike)]);
+    InstrumentState probe = st[static_cast<std::size_t>(o.probeLike)];
+    if (o.probeNoReading) { probe.have = false; probe.lock = false; }
+    s.ui->set_probe_state(probe);
     s.ui->set_states(modelOf(std::move(st)));
     s.ui->set_newest("THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG 0123456789");
     s.ui->set_previous("CQ CQ CQ DE FOXSDR FOXSDR THIS IS A TEST");
@@ -149,10 +158,10 @@ Sheet draw(const Options& o, const std::array<FaceInput, 6>& in, StripHistory& h
 
 // the skin's own colours
 struct Tok {
-    Rgb bg, paper, paper_ink, plastic, lcd, lcd_ink, tube_lit, tube_unlit, display_ink, display_dim, lamp_green, lamp_amber, lamp_red, pen1;
+    Rgb chip_warn_bg, bg, paper, paper_ink, plastic, lcd, lcd_ink, tube_lit, tube_unlit, display_ink, display_dim, lamp_green, lamp_amber, lamp_red, pen1;
 };
 Tok tokens(const Skin& k) {
-    return Tok{rgbOf(k.bg), rgbOf(k.paper), rgbOf(k.paper_ink), rgbOf(k.plastic), rgbOf(k.lcd), rgbOf(k.lcd_ink), rgbOf(k.tube_lit), rgbOf(k.tube_unlit),
+    return Tok{rgbOf(k.chip_warn_bg), rgbOf(k.bg), rgbOf(k.paper), rgbOf(k.paper_ink), rgbOf(k.plastic), rgbOf(k.lcd), rgbOf(k.lcd_ink), rgbOf(k.tube_lit), rgbOf(k.tube_unlit),
                rgbOf(k.display_ink), rgbOf(k.display_dim), rgbOf(k.lamp_green), rgbOf(k.lamp_amber), rgbOf(k.lamp_red), rgbOf(k.pen_1)};
 }
 
@@ -332,6 +341,74 @@ int main() {
         const int d = differ(with, without, 5, 5);
         SEE("step chip pixels", d);
         CHECK(d > 150 && d < 3000);
+        const Tok tk = tokens(skinNamed(*const_cast<Sheet&>(with).ui, 0));
+        CHECK(inFace(with, 5, tk.chip_warn_bg, 4) > 100);    // the chip's own pill is on the first card...
+        CHECK(inFace(without, 5, tk.chip_warn_bg, 4) == 0);  // ...and only there when the host says a step happened
+
+        // the counter face keeps its tubes dark by itself when it is told there is no reading, whatever digits it was handed
+        Options q;
+        q.width = 472;
+        q.probeKind = 9;
+        q.probeLike = 2;
+        q.probeNoReading = true;
+        const Sheet dark = draw(q, in, hist);
+        CHECK(inFace(dark, 2, tk.tube_lit, 8) > 150);          // the real counter above, with its reading, is lit
+        CHECK(inFace(dark, 6, tk.tube_lit, 8) == 0);           // the probe, same digits and no reading, is not
+    }
+#ifdef FOXSDR_OB1_TRANSLATIONS
+    // ---- GERMAN-FIT: the whole sheet in German (the product's own bundled catalogue), live and with no reading, at 320 and 472 px in every skin ----
+    // (the selected language is the process's, so every English sheet is drawn BEFORE the first German one)
+    std::vector<Sheet> englishSheets;
+    for (int skin = 0; skin < 6; ++skin) {
+        for (const int width : {320, 472}) {
+            Options o;
+            o.skin = skin;
+            o.width = width;
+            englishSheets.push_back(draw(o, in, hist));
+        }
+    }
+    for (int skin = 0; skin < 6; ++skin) {
+        for (const int width : {320, 472}) {
+            Options o;
+            o.skin = skin;
+            o.width = width;
+            const Sheet& english = englishSheets[static_cast<std::size_t>(skin * 2 + (width == 320 ? 0 : 1))];
+            o.lang = "de";
+            const Sheet german = draw(o, in, hist);
+            o.live = false;
+            const Sheet germanEmpty = draw(o, in, hist);
+            const Tok t = tokens(skinNamed(*const_cast<Sheet&>(german).ui, skin));
+            if (picDir != nullptr) {
+                german.frame.savePng(std::string(picDir) + "/" + kSkins[static_cast<std::size_t>(skin)] + "-" + std::to_string(width) + "-german.png");
+                germanEmpty.frame.savePng(std::string(picDir) + "/" + kSkins[static_cast<std::size_t>(skin)] + "-" + std::to_string(width) + "-german-empty.png");
+            }
+            for (int i = 0; i < 6; ++i) {
+                const std::size_t k = static_cast<std::size_t>(i);
+                CHECK(differ(english, german, i, i) > 60);                   // the words really are German (every face carries words of its own)
+                for (const Sheet* sh : {&german, &germanEmpty}) {
+                    const int gapY0 = sh->y[k] + sh->h[k];
+                    CHECK(sh->frame.countInk(0, gapY0, sh->width, gapY0 + 6, t.bg, 10) == 0);   // a longer word is elided in its own box: nothing spills below the face
+                    CHECK(sh->frame.countInk(0, sh->y[k], 3, sh->y[k] + sh->h[k], t.bg, 10) == 0);
+                    CHECK(sh->frame.countInk(sh->width - 3, sh->y[k], sh->width, sh->y[k] + sh->h[k], t.bg, 10) == 0);
+                }
+            }
+            CHECK(german.h[0] == english.h[0] && german.h[1] == english.h[1] && german.h[3] == english.h[3] && german.h[4] == english.h[4]);   // German changes no height but the strip's notes may wrap
+        }
+    }
+#endif
+
+    // ---- a long station name in other scripts: elided inside the display, nothing beyond its glass ----
+    for (const int width : {320, 472}) {
+        Options o;
+        o.skin = 0;
+        o.width = width;
+        o.station = "\xD0\xA0\xD0\xB0\xD0\xB4\xD0\xB8\xD0\xBE \xD0\xA4\xD0\xBE\xD0\xBA\xD1\x81 \xC2\xB7 \xCE\x95\xCE\x9B\xCE\x9B\xCE\x97\xCE\x9D\xCE\x99\xCE\x9A\xCE\x9F \xCE\xA1\xCE\x91\xCE\x94\xCE\x99\xCE\x9F\xCE\xA6\xCE\xA9\xCE\x9D\xCE\x9F \xC2\xB7 \xD0\x94\xD0\xBB\xD0\xB8\xD0\xBD\xD0\xBD\xD0\xBE\xD0\xB5 \xD0\xBD\xD0\xB0\xD0\xB7\xD0\xB2\xD0\xB0\xD0\xBD\xD0\xB8\xD0\xB5 \xD1\x81\xD1\x82\xD0\xB0\xD0\xBD\xD1\x86\xD0\xB8\xD0\xB8";   // Cyrillic and Greek, as UTF-8 bytes
+        const Sheet s = draw(o, in, hist);
+        const Tok t = tokens(skinNamed(*const_cast<Sheet&>(s).ui, 0));
+        if (picDir != nullptr) { s.frame.savePng(std::string(picDir) + "/workbench-" + std::to_string(width) + "-longname.png"); }
+        CHECK(inBand(s, 3, t.display_ink, 70, 104, 90, width - 30, 8) > 100);                  // the name is drawn (Cyrillic and Greek)
+        CHECK(s.frame.countNear(width - 24, s.y[3], width, s.y[3] + s.h[3], t.display_ink, 8) == 0);   // ...and stops inside the glass: nothing in the last 24 px of the face
+        CHECK(s.h[3] == 188 || s.h[3] == 202);                                                // a long name does not change the face's height
     }
     return testSummary("test_slint_object_faces");
 }

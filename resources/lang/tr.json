@@ -5676,6 +5676,18 @@
   "Open this folder": "Bu klasörü aç",
   "Dismiss": "Kapat",
   "Dismiss this request": "Bu isteği kapat",
-  "{} more are listed under SYSTEM, Needed libraries.": "{} tane daha Sistem, Gerekli kitaplıklar altında listeleniyor."
+  "{} more are listed under SYSTEM, Needed libraries.": "{} tane daha Sistem, Gerekli kitaplıklar altında listeleniyor.",
+  "CALL HEARD": "DUYULAN ÇAĞRI İŞARETİ",
+  "DIGITAL RADIO TUNER": "DİJİTAL RADYO TÜNERİ",
+  "DRIFT": "SÜRÜKLENME",
+  "GATE {}": "KAPI SÜRESİ {}",
+  "LAST TEXT": "SON METİN",
+  "NO PICTURE": "GÖRÜNTÜ YOK",
+  "NOT STATED": "BELİRTİLMEMİŞ",
+  "PRECISION": "HASSASİYET",
+  "SCATTER": "SAÇILIM",
+  "SOUND": "SES",
+  "Uncalibrated: a step means something, the number does not.": "Kalibre edilmemiş: bir basamak anlamlıdır, sayı değildir.",
+  "{} min ago": "{} dk önce"
  }
 }

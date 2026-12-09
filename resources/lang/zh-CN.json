@@ -5676,6 +5676,18 @@
   "Open this folder": "打开此文件夹",
   "Dismiss": "忽略",
   "Dismiss this request": "忽略此请求",
-  "{} more are listed under SYSTEM, Needed libraries.": "另有 {} 项列在“系统”的“所需的库”中。"
+  "{} more are listed under SYSTEM, Needed libraries.": "另有 {} 项列在“系统”的“所需的库”中。",
+  "CALL HEARD": "收到的呼号",
+  "DIGITAL RADIO TUNER": "数字收音机调谐器",
+  "DRIFT": "漂移",
+  "GATE {}": "闸门 {}",
+  "LAST TEXT": "最后文本",
+  "NO PICTURE": "无图片",
+  "NOT STATED": "未说明",
+  "PRECISION": "精度",
+  "SCATTER": "离散度",
+  "SOUND": "声音",
+  "Uncalibrated: a step means something, the number does not.": "未校准：台阶有意义，数值没有。",
+  "{} min ago": "{} 分钟前"
  }
 }

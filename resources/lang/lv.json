@@ -5676,6 +5676,18 @@
   "Open this folder": "Atvērt šo mapi",
   "Dismiss": "Noraidīt",
   "Dismiss this request": "Noraidīt šo pieprasījumu",
-  "{} more are listed under SYSTEM, Needed libraries.": "Vēl {} ir sadaļā Sistēma, Nepieciešamās bibliotēkas."
+  "{} more are listed under SYSTEM, Needed libraries.": "Vēl {} ir sadaļā Sistēma, Nepieciešamās bibliotēkas.",
+  "CALL HEARD": "DZIRDĒTA IZSAUKUMA ZĪME",
+  "DIGITAL RADIO TUNER": "DIGITĀLAIS RADIOTUNERS",
+  "DRIFT": "DREIFS",
+  "GATE {}": "MĒRĪŠANAS LAIKS {}",
+  "LAST TEXT": "PĒDĒJAIS TEKSTS",
+  "NO PICTURE": "NAV ATTĒLA",
+  "NOT STATED": "NAV NORĀDĪTS",
+  "PRECISION": "PRECIZITĀTE",
+  "SCATTER": "IZKLIEDE",
+  "SOUND": "SKAŅA",
+  "Uncalibrated: a step means something, the number does not.": "Nekalibrēts: lēciens kaut ko nozīmē, skaitlis – ne.",
+  "{} min ago": "pirms {} min"
  }
 }

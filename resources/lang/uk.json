@@ -5676,6 +5676,18 @@
   "Open this folder": "Відкрити цю папку",
   "Dismiss": "Відхилити",
   "Dismiss this request": "Відхилити цей запит",
-  "{} more are listed under SYSTEM, Needed libraries.": "Ще {} — у розділі «Система», «Потрібні бібліотеки»."
+  "{} more are listed under SYSTEM, Needed libraries.": "Ще {} — у розділі «Система», «Потрібні бібліотеки».",
+  "CALL HEARD": "ПОЧУТИЙ ПОЗИВНИЙ",
+  "DIGITAL RADIO TUNER": "ЦИФРОВИЙ РАДІОТЮНЕР",
+  "DRIFT": "ДРЕЙФ",
+  "GATE {}": "СТРОБ {}",
+  "LAST TEXT": "ОСТАННІЙ ТЕКСТ",
+  "NO PICTURE": "НЕМАЄ ЗОБРАЖЕННЯ",
+  "NOT STATED": "НЕ ВКАЗАНО",
+  "PRECISION": "ТОЧНІСТЬ",
+  "SCATTER": "РОЗКИД",
+  "SOUND": "ЗВУК",
+  "Uncalibrated: a step means something, the number does not.": "Не відкалібровано: стрибок щось означає, число — ні.",
+  "{} min ago": "{} хв тому"
  }
 }

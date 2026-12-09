@@ -5676,6 +5676,18 @@
   "Open this folder": "Odpri to mapo",
   "Dismiss": "Opusti",
   "Dismiss this request": "Opusti to zahtevo",
-  "{} more are listed under SYSTEM, Needed libraries.": "Še {} jih je v Sistem, Potrebne knjižnice."
+  "{} more are listed under SYSTEM, Needed libraries.": "Še {} jih je v Sistem, Potrebne knjižnice.",
+  "CALL HEARD": "SLIŠAN KLICNI ZNAK",
+  "DIGITAL RADIO TUNER": "DIGITALNI RADIJSKI SPREJEMNIK",
+  "DRIFT": "DRIFT",
+  "GATE {}": "VRATA {}",
+  "LAST TEXT": "ZADNJE BESEDILO",
+  "NO PICTURE": "BREZ SLIKE",
+  "NOT STATED": "NI NAVEDENO",
+  "PRECISION": "NATANČNOST",
+  "SCATTER": "RAZPRŠENOST",
+  "SOUND": "ZVOK",
+  "Uncalibrated: a step means something, the number does not.": "Nekalibrirano: skok nekaj pomeni, številka ne.",
+  "{} min ago": "pred {} min"
  }
 }

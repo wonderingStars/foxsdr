@@ -5676,6 +5676,18 @@
   "Open this folder": "Obre aquesta carpeta",
   "Dismiss": "Descarta",
   "Dismiss this request": "Descarta aquesta petició",
-  "{} more are listed under SYSTEM, Needed libraries.": "N'hi ha {} més a Sistema, Biblioteques necessàries."
+  "{} more are listed under SYSTEM, Needed libraries.": "N'hi ha {} més a Sistema, Biblioteques necessàries.",
+  "CALL HEARD": "INDICATIU REBUT",
+  "DIGITAL RADIO TUNER": "SINTONITZADOR DE RÀDIO DIGITAL",
+  "DRIFT": "DERIVA",
+  "GATE {}": "PORTA {}",
+  "LAST TEXT": "ÚLTIM TEXT",
+  "NO PICTURE": "SENSE IMATGE",
+  "NOT STATED": "NO INDICAT",
+  "PRECISION": "PRECISIÓ",
+  "SCATTER": "DISPERSIÓ",
+  "SOUND": "SO",
+  "Uncalibrated: a step means something, the number does not.": "Sense calibrar: un salt té significat, el número no.",
+  "{} min ago": "fa {} min"
  }
 }

@@ -5676,6 +5676,18 @@
   "Open this folder": "Ava see kaust",
   "Dismiss": "Loobu",
   "Dismiss this request": "Loobu sellest taotlusest",
-  "{} more are listed under SYSTEM, Needed libraries.": "Veel {} on loetletud jaotises Süsteem, Vajalikud teegid."
+  "{} more are listed under SYSTEM, Needed libraries.": "Veel {} on loetletud jaotises Süsteem, Vajalikud teegid.",
+  "CALL HEARD": "KUULDUD KUTSUNG",
+  "DIGITAL RADIO TUNER": "DIGIRAADIO TUUNER",
+  "DRIFT": "TRIIV",
+  "GATE {}": "VÄRAVAAEG {}",
+  "LAST TEXT": "VIIMANE TEKST",
+  "NO PICTURE": "PILT PUUDUB",
+  "NOT STATED": "POLE MÄRGITUD",
+  "PRECISION": "TÄPSUS",
+  "SCATTER": "HAJUMINE",
+  "SOUND": "HELI",
+  "Uncalibrated: a step means something, the number does not.": "Kalibreerimata: hüpe tähendab midagi, arv mitte.",
+  "{} min ago": "{} min tagasi"
  }
 }

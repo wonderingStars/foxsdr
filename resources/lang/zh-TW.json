@@ -5676,6 +5676,18 @@
   "Open this folder": "開啟此資料夾",
   "Dismiss": "忽略",
   "Dismiss this request": "忽略此請求",
-  "{} more are listed under SYSTEM, Needed libraries.": "另有 {} 項列在「系統」的「所需的函式庫」中。"
+  "{} more are listed under SYSTEM, Needed libraries.": "另有 {} 項列在「系統」的「所需的函式庫」中。",
+  "CALL HEARD": "收到的呼號",
+  "DIGITAL RADIO TUNER": "數位收音機調諧器",
+  "DRIFT": "漂移",
+  "GATE {}": "閘門 {}",
+  "LAST TEXT": "最後文字",
+  "NO PICTURE": "無圖片",
+  "NOT STATED": "未說明",
+  "PRECISION": "精確度",
+  "SCATTER": "離散度",
+  "SOUND": "聲音",
+  "Uncalibrated: a step means something, the number does not.": "未校準：階躍有意義，數值沒有。",
+  "{} min ago": "{} 分鐘前"
  }
 }

@@ -5676,6 +5676,18 @@
   "Open this folder": "Avaa tämä kansio",
   "Dismiss": "Hylkää",
   "Dismiss this request": "Hylkää tämä pyyntö",
-  "{} more are listed under SYSTEM, Needed libraries.": "Vielä {} on luettelossa kohdassa Järjestelmä, Tarvittavat kirjastot."
+  "{} more are listed under SYSTEM, Needed libraries.": "Vielä {} on luettelossa kohdassa Järjestelmä, Tarvittavat kirjastot.",
+  "CALL HEARD": "KUULTU KUTSUMERKKI",
+  "DIGITAL RADIO TUNER": "DIGITAALINEN RADIOVIRITIN",
+  "DRIFT": "DRIFTI",
+  "GATE {}": "PORTTIAIKA {}",
+  "LAST TEXT": "VIIMEISIN TEKSTI",
+  "NO PICTURE": "EI KUVAA",
+  "NOT STATED": "EI ILMOITETTU",
+  "PRECISION": "TARKKUUS",
+  "SCATTER": "HAJONTA",
+  "SOUND": "ÄÄNI",
+  "Uncalibrated: a step means something, the number does not.": "Kalibroimaton: askel merkitsee jotakin, luku ei.",
+  "{} min ago": "{} min sitten"
  }
 }

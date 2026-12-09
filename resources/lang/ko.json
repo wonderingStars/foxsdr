@@ -5676,6 +5676,18 @@
   "Open this folder": "이 폴더 열기",
   "Dismiss": "닫기",
   "Dismiss this request": "이 요청 닫기",
-  "{} more are listed under SYSTEM, Needed libraries.": "{}건이 더 시스템의 필요한 라이브러리에 있습니다."
+  "{} more are listed under SYSTEM, Needed libraries.": "{}건이 더 시스템의 필요한 라이브러리에 있습니다.",
+  "CALL HEARD": "수신된 호출부호",
+  "DIGITAL RADIO TUNER": "디지털 라디오 튜너",
+  "DRIFT": "드리프트",
+  "GATE {}": "게이트 {}",
+  "LAST TEXT": "마지막 텍스트",
+  "NO PICTURE": "이미지 없음",
+  "NOT STATED": "표시 없음",
+  "PRECISION": "정밀도",
+  "SCATTER": "산포",
+  "SOUND": "소리",
+  "Uncalibrated: a step means something, the number does not.": "보정되지 않음: 변화폭은 의미가 있지만 수치는 그렇지 않습니다.",
+  "{} min ago": "{}분 전"
  }
 }

@@ -5676,6 +5676,18 @@
   "Open this folder": "Abrir esta pasta",
   "Dismiss": "Ignorar",
   "Dismiss this request": "Ignorar este pedido",
-  "{} more are listed under SYSTEM, Needed libraries.": "Há mais {} em Sistema, Bibliotecas necessárias."
+  "{} more are listed under SYSTEM, Needed libraries.": "Há mais {} em Sistema, Bibliotecas necessárias.",
+  "CALL HEARD": "INDICATIVO OUVIDO",
+  "DIGITAL RADIO TUNER": "SINTONIZADOR DE RÁDIO DIGITAL",
+  "DRIFT": "DERIVA",
+  "GATE {}": "GATE {}",
+  "LAST TEXT": "ÚLTIMO TEXTO",
+  "NO PICTURE": "SEM IMAGEM",
+  "NOT STATED": "NÃO INDICADO",
+  "PRECISION": "PRECISÃO",
+  "SCATTER": "DISPERSÃO",
+  "SOUND": "SOM",
+  "Uncalibrated: a step means something, the number does not.": "Não calibrado: um salto tem significado, o número não.",
+  "{} min ago": "há {} min"
  }
 }
