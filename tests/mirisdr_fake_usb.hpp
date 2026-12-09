@@ -226,6 +226,12 @@ public:
         return true;
     }
 
+    // A HALTED ENDPOINT (0.99.120): while `halted` is set every read fails as WinUSB reports a stalled pipe, and resetPipe() clears it unless haltClears is
+    // false (a pipe that stays broken). pipeResets counts every resetPipe() call.
+    std::atomic<bool> halted{false};
+    std::atomic<bool> haltClears{true};
+    std::atomic<int> pipeResets{0};
+
     int readBulk(std::uint8_t* dst, std::size_t cap, unsigned timeoutMs) override {
         inFlight_.store(true);
         struct Clear {
@@ -234,6 +240,11 @@ public:
         } clear{&inFlight_};
 
         if (!streaming_.load()) { return 0; }
+        if (halted.load()) {
+            lastError_ = "a bulk read failed (Windows error 31)";
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            return -1;
+        }
         {
             std::lock_guard<std::mutex> lk(mutex_);
             if (!bulk_.empty()) {
@@ -278,6 +289,8 @@ public:
 
     bool resetPipe(std::uint8_t endpoint) override {
         (void)endpoint;
+        pipeResets.fetch_add(1);
+        if (haltClears.load()) { halted.store(false); }
         return true;
     }
 

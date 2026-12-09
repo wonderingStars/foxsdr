@@ -61,6 +61,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstring>
+#include <memory>
 #include <mutex>
 
 #if defined(_WIN32)
@@ -351,6 +352,17 @@ std::wstring hardwareIdFragment(std::uint16_t vid, std::uint16_t pid) {
 // Request blocks alive in this process; see liveUsbRequestsForTest().
 std::atomic<std::size_t> g_liveRequests{0};
 
+// WINDOWS CANCELS A THREAD'S PENDING OVERLAPPED REQUESTS WHEN THAT THREAD ENDS, and the reader then sees ERROR_OPERATION_ABORTED (995)
+// on a read nobody meant to cancel, from a radio with nothing wrong with it. A stream is begun by whichever thread called start() or
+// changed the rate; its reads are collected by the reader. So each queued bulk read remembers its thread, and a 995 whose thread has
+// ended is queued again by the thread that is reading (commit fd2a9050 met the same rule in the RTL-SDR driver; this answers it for
+// every driver on this transport). A 995 whose thread is alive was cancelled by somebody and stays a failure.
+// Alive exactly as long as the calling thread is.
+std::weak_ptr<int> thisThreadLife() {
+    static thread_local const std::shared_ptr<int> life = std::make_shared<int>(0);
+    return life;
+}
+
 // One overlapped request: the buffer the kernel reads or writes, the
 // OVERLAPPED it completes, and the event it signals. Both the bulk ring and
 // the control path are made of these, and both hand one to the kernel for as
@@ -369,6 +381,8 @@ struct Request {
     HANDLE event = nullptr;
     std::vector<std::uint8_t> buffer;
     bool pending = false;
+    // The thread that last queued it (streaming bulk reads only): expired once that thread has ended.
+    std::weak_ptr<int> queuedBy;
 };
 
 // THE LEAK, and where it lives. A request whose cancellation did not land
@@ -693,33 +707,42 @@ public:
             setError(lastErrorText("a bulk read", ERROR_INVALID_HANDLE));
             return -1;
         }
-        Request& req = *ring_[head_];
-        if (!req.pending) {
-            // Re-queue a slot whose previous submit failed transiently.
-            if (!queue(req)) { return -1; }
-        }
-        const DWORD waited = ::WaitForSingleObject(req.event, timeoutMs);
-        if (waited == WAIT_TIMEOUT) { return 0; }
-        if (waited != WAIT_OBJECT_0) {
-            setError(lastErrorText("waiting for a bulk read", ::GetLastError()));
-            return -1;
-        }
-        DWORD moved = 0;
-        if (api_->getOverlappedResult(streamHandle_, &req.overlapped, &moved, FALSE) == FALSE) {
-            const DWORD err = ::GetLastError();
+        // Looping only past reads that the end of their queuing thread cancelled: at most one pass of the ring, each of them
+        // already complete, before a read queued by this thread is waited on.
+        for (;;) {
+            Request& req = *ring_[head_];
+            if (!req.pending) {
+                // Re-queue a slot whose previous submit failed transiently.
+                if (!queue(req)) { return -1; }
+            }
+            const DWORD waited = ::WaitForSingleObject(req.event, timeoutMs);
+            if (waited == WAIT_TIMEOUT) { return 0; }
+            if (waited != WAIT_OBJECT_0) {
+                setError(lastErrorText("waiting for a bulk read", ::GetLastError()));
+                return -1;
+            }
+            DWORD moved = 0;
+            if (api_->getOverlappedResult(streamHandle_, &req.overlapped, &moved, FALSE) == FALSE) {
+                const DWORD err = ::GetLastError();
+                req.pending = false;
+                if (err == ERROR_OPERATION_ABORTED && req.queuedBy.expired()) {
+                    if (!queue(req)) { return -1; }
+                    head_ = (head_ + 1) % ring_.size();
+                    continue;
+                }
+                // A device that has gone (unplugged, or the driver torn from
+                // under us) is a NEGATIVE return, never a hang and never a
+                // silent zero: the driver above turns it into faulted().
+                setError(lastErrorText("a bulk read", err));
+                return -1;
+            }
             req.pending = false;
-            // A device that has gone (unplugged, or the driver torn from
-            // under us) is a NEGATIVE return, never a hang and never a
-            // silent zero: the driver above turns it into faulted().
-            setError(lastErrorText("a bulk read", err));
-            return -1;
+            const std::size_t got = std::min<std::size_t>(moved, cap);
+            if (got > 0) { std::memcpy(dst, req.buffer.data(), got); }
+            head_ = (head_ + 1) % ring_.size();
+            if (!queue(req)) { return -1; }
+            return static_cast<int>(got);
         }
-        req.pending = false;
-        const std::size_t got = std::min<std::size_t>(moved, cap);
-        if (got > 0) { std::memcpy(dst, req.buffer.data(), got); }
-        head_ = (head_ + 1) % ring_.size();
-        if (!queue(req)) { return -1; }
-        return static_cast<int>(got);
     }
 
     void endBulkStream() override {
@@ -1421,6 +1444,7 @@ private:
         std::memset(&req.overlapped, 0, sizeof(req.overlapped));
         ::ResetEvent(req.event);
         req.overlapped.hEvent = req.event;
+        req.queuedBy = thisThreadLife();
         ULONG moved = 0;
         if (api_->readPipe(streamHandle_, endpoint_, req.buffer.data(),
                               static_cast<ULONG>(req.buffer.size()), &moved,

@@ -64,6 +64,7 @@ void Engine::pumpHotplug() {
     if (arrived > 0) {
         for (const std::unique_ptr<Receiver>& r : receivers_) {
             if (r && r->savedRadioAwaited_) { r->savedRadioArrived_ = true; }
+            if (r && r->usbDrop_.waiting) { r->usbDrop_.arrived = true; }   // a dropped radio is opened if the walk now lists it
         }
     }
 }

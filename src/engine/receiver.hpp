@@ -47,6 +47,7 @@
 #include "core/radio_op_lane.hpp"
 #include "core/retune_coalescer.hpp"
 #include "core/tune_control.hpp"
+#include "core/usb_drop_reopen.hpp"
 #include "engine/engine_types.hpp"
 #include "engine/record_start.hpp"
 #include "source/device_source.hpp"
@@ -131,6 +132,8 @@ std::vector<std::string> recoveryGainNames;
 std::vector<float> recoveryGainsDb;
 bool recoveryAgc = false;
 bool recoveryRestart = false;
+// ...AND THE CAUSE WAS A USB RADIO THAT DROPPED AND CAME BACK (pollUsbDropReopen), not a SoapySDR driver's fault: the words differ.
+bool usbDrop = false;
 // THE RADIO CLOSED TO MAKE THIS ATTEMPT (0.99.36), as the config would
 // have named it, and what it was called. Invalid when nothing was closed.
 // A failed open remembers it (gui::rememberAfterFailedSwitch) so the exit
@@ -205,6 +208,8 @@ struct Receiver {
     // the radio once, when the lists show it; a pick of any source, or the open itself, ends the wait for the session.
     bool savedRadioAwaited_ = false;
     bool savedRadioArrived_ = false;
+    // A USB radio that dropped during the session and is waited for (engine.cpp, pollUsbDropReopen; core/usb_drop_reopen.hpp).
+    cascade::core::UsbDrop usbDrop_;
     // TESTS ONLY (tests/test_saved_radio_retry_app.cpp): when it is not negative the retry reads THIS as the time, so a test places the stamps and
     // the polls at exact seconds, as master's test did with ImGui's clock. Never set in the product.
     double savedRadioRetryClockS_ = -1.0;
