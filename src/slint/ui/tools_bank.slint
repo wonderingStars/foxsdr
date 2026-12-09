@@ -90,7 +90,7 @@ export struct MarkersModel {
 // EVERY GESTURE OF THE BODIES, as one global the host wires (ui->global<ToolsEvents>().on_...). Index arguments are positions in the model's lists, `id` arguments
 // are the row's `id` (a bookmark id), a marker's `number` is its own number.
 export global ToolsEvents {
-    // "Drop marker here" at the top of the Markers sheet (lane FS2): the frequency it would mark, and whether there is room for one
+    // "Drop marker here" at the foot of the Markers sheet (lane FS2): the frequency it would mark, and whether there is room for one
     in property <string> markers-drop-text;
     in property <bool> markers-drop-ready;
     callback markers-drop();
@@ -2241,25 +2241,6 @@ export component MarkersSheet inherits Rectangle {
         sheet-w: 700px;
         sheet-h: 340px;
         dismissed => { root.markers-closed(); }
-        // The waterfall's right-click entry, where a person looking for markers looks: at the frequency tuned to.
-        HorizontalLayout {
-            spacing: 10px;
-            alignment: start;
-            Key {
-                label: @tr("Drop marker here");
-                small: true;
-                enabled: ToolsEvents.markers-drop-ready;
-                tooltip: @tr("Marks the frequency you are tuned to");
-                clicked => { ToolsEvents.markers-drop(); }
-            }
-            Text {
-                text: ToolsEvents.markers-drop-text;
-                vertical-alignment: center;
-                font-family: Theme.font-mono;
-                font-size: Theme.font-small;
-                color: Theme.fg-soft;
-            }
-        }
         if root.model.error != "" : Note { wrap-w: root.sheet-inner-w; text: root.model.error; tone: ChipTone.err; }
         if root.model.rows.length == 0 : Rectangle {
             vertical-stretch: 1;
@@ -2355,6 +2336,17 @@ export component MarkersSheet inherits Rectangle {
                             root.armed = true;
                         }
                     }
+                }
+                // The waterfall's right-click entry, where a person looking for markers looks (lane FS2): at the frequency tuned to, which the tip names.
+                // At the foot, after the two keys that were there: a row above the table would move it.
+                Key {
+                    small: true;
+                    min-w: 0px;
+                    min-width: 0px;
+                    label: @tr("Drop marker here");
+                    enabled: ToolsEvents.markers-drop-ready;
+                    tooltip: ToolsEvents.markers-drop-text != "" ? @tr("Marks the frequency you are tuned to") + " · " + ToolsEvents.markers-drop-text : @tr("Marks the frequency you are tuned to");
+                    clicked => { ToolsEvents.markers-drop(); }
                 }
             }
         }
