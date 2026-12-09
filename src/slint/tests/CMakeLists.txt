@@ -712,6 +712,11 @@ foreach(src ${_foxsdr_slint_test_sources})
         target_sources(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../input_script.cpp")
         target_link_libraries(${name} PRIVATE cascade_engine)   # the engine library, for the diag_log that ../safe_text.hpp writes to (as test_slint_safe_text does)
         target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.." "${FOXSDR_REPO_ROOT}/src" "${FOXSDR_REPO_ROOT}/third_party/foxsdr_api")
+    elseif(family STREQUAL "object_faces")
+        # The object faces on their specimen sheet (0.99.121, lane OB1): the Slint half is ../ui/object_faces.slint and instruments.slint, the C++ half is what the host feeds them (../object_faces_logic.cpp).
+        foxsdr_slint_ui_test(${name} "${FOXSDR_SLINT_UI_DIR}/specimens/${family}_specimen.slint")
+        target_sources(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../object_faces_logic.cpp")
+        target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
     elseif(family STREQUAL "setup_auto")
         # RADIO SETUP opening by itself when no usable radio is found (../setup_auto.hpp): the rule and its small file, header only, no Slint.
         foxsdr_slint_logic_test(${name})

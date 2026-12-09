@@ -265,6 +265,15 @@ void paths() {
     CHECK(s0.hi > s0.lo);
 }
 
+void formatting() {
+    EQS(formatDb(-38.0, 0, false, "dBFS"), "\xE2\x88\x92" "38 dBFS");
+    EQS(formatDb(4.06, 1, true, "dB"), "+4.1 dB");
+    EQS(formatDb(0.0, 1, true, "dB"), "+0.0 dB");   // a real zero change is a figure; the caller decides when 0 means "none"
+    EQS(formatDb(24.0, 0, false, "dB"), "24 dB");
+    EQS(formatDb(std::nan(""), 1, true, "dB"), "");
+    EQS(formatDb(HUGE_VAL, 1, true, "dB"), "");
+}
+
 void radio() {
     CHECK_EQ(radioBars(30.0, true), 8);
     CHECK_EQ(radioBars(15.0, true), 4);
@@ -294,6 +303,7 @@ int main() {
     bounds();
     step();
     paths();
+    formatting();
     radio();
     return testSummary("test_slint_host_object_faces");
 }

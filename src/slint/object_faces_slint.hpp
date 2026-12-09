@@ -1,0 +1,89 @@
+// object_faces_slint.hpp - the adapter between the plugin's slots and the Simple-mode object faces (lane OB1, 0.99.121): it turns one instrument reading into the extra
+// fields of the Slint InstrumentState (the nine tubes, the Morse tape, the strip chart's pens, the radio's bars) using object_faces_logic. A template over the generated
+// Slint types, so the window (main.slint) and the specimen sheet the test renders (specimens/object_faces_specimen.slint) use the very same code.
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#pragma once
+
+#include "object_faces_logic.hpp"
+
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include <slint.h>
+
+namespace foxsdr::slintkit {
+
+// What the plugin said: the ABI's slots, copied (kind numbers are CASCADE_INSTRUMENT_*: 9 COUNTER, 10 RADIO, 11 MORSE, 12 STRIP_CHART).
+struct FaceInput {
+    int kind = 0;
+    bool have = false;
+    bool lock = false;
+    std::array<double, 8> values{};
+    std::array<std::string, 8> texts;
+};
+
+namespace detail {
+template <class T>
+std::shared_ptr<slint::VectorModel<T>> modelOf(std::vector<T> v) { return std::make_shared<slint::VectorModel<T>>(std::move(v)); }
+}  // namespace detail
+
+// Fills the object-face fields of `s` (a generated InstrumentState) for in.kind; the other kinds leave them empty. `strip` is the history of this page's strip chart
+// (null for any other kind): it is sampled here against `nowMs`, and cleared while the plugin has nothing to say.
+template <class State, class Mark, class Letter, class Pen>
+void fillObjectFace(State& s, const FaceInput& in, StripHistory* strip, std::int64_t nowMs) {
+    using slint::SharedString;
+    if (in.kind == 9) {
+        const CounterTubes t = counterTubes(in.values[0], in.have && in.lock);
+        std::vector<SharedString> d;
+        for (const char c : t.digits) { d.push_back(c == ' ' ? SharedString() : SharedString(std::string(1, c))); }
+        s.digits = detail::modelOf(std::move(d));
+        s.unit = SharedString(t.unit);
+        const CounterReadouts r = counterReadouts(in.values.data(), in.have && in.lock);
+        std::vector<SharedString> cells;
+        for (const std::string& c : r.cell) { cells.push_back(SharedString(c)); }
+        s.readouts = detail::modelOf(std::move(cells));
+        s.gate = SharedString(r.gate);
+    } else if (in.kind == 10) {
+        s.bars = radioBars(in.values[1], in.have && in.lock);
+        s.radio_line = SharedString(radioLine(in.texts[3], in.texts[2], in.values[0]));
+    } else if (in.kind == 11) {
+        const MorseTape t = morseTape(in.have ? in.texts[0] : std::string());
+        std::vector<Mark> marks;
+        for (const TapeMark& m : t.marks) { Mark k{}; k.x = static_cast<float>(m.x); k.w = static_cast<float>(m.w); marks.push_back(k); }
+        std::vector<Letter> letters;
+        for (const TapeLetter& l : t.letters) { Letter k{}; k.x = static_cast<float>(l.x); k.text = SharedString(l.text); letters.push_back(k); }
+        s.tape_marks = detail::modelOf(std::move(marks));
+        s.tape_letters = detail::modelOf(std::move(letters));
+    } else if (in.kind == 12 && strip != nullptr) {
+        std::array<std::string, StripHistory::kPens> names;
+        std::array<double, StripHistory::kPens> levels{};
+        for (int i = 0; i < StripHistory::kPens; ++i) {
+            names[static_cast<std::size_t>(i)] = in.texts[static_cast<std::size_t>(i)];
+            levels[static_cast<std::size_t>(i)] = in.values[static_cast<std::size_t>(i)];
+        }
+        if (in.have) { strip->sample(nowMs, names, levels); } else { strip->clear(); }
+        const StripScale sc = strip->scale(nowMs);
+        std::vector<Pen> pens;
+        for (int i = 0; i < StripHistory::kPens; ++i) {
+            const std::size_t k = static_cast<std::size_t>(i);
+            Pen p{};
+            if (in.have && !names[k].empty()) {
+                p.name = SharedString(names[k]);
+                p.path = SharedString(strip->path(i, nowMs, sc, 1000.0, 300.0));
+                if (levels[k] != 0.0) { p.level = SharedString(formatDb(levels[k], 0, false, "dBFS")); }
+                const double snr = in.values[k + 4];
+                if (snr != 0.0) { p.snr = SharedString(formatDb(snr, 0, false, "dB")); }
+                double db = 0.0;
+                if (strip->change(i, nowMs, db)) { p.change = SharedString(formatDb(db, 1, true, "dB")); }
+                p.step = strip->step(i, nowMs);
+            }
+            pens.push_back(p);
+        }
+        s.pens = detail::modelOf(std::move(pens));
+    }
+}
+
+}  // namespace foxsdr::slintkit

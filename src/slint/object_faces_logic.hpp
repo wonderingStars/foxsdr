@@ -22,6 +22,11 @@
 
 namespace foxsdr::slintkit {
 
+// ---- shared ----
+// A figure with a unit, a real minus sign and an optional plus: formatDb(-38, 0, false, "dBFS") = "-38 dBFS" (the sign is U+2212), formatDb(4.06, 1, true, "dB") = "+4.1 dB".
+// A value that is not a number is "" (the face draws dashes).
+std::string formatDb(double v, int decimals, bool plus, const char* unit);
+
 // ---- COUNTER (kind 9) ----
 // The nine tubes: one character each, '0'..'9' lit or ' ' dark. A frequency below 1 GHz reads MHz . kHz . Hz (the integer Hz, nine digits); from 1 GHz it reads GHz . MHz . kHz.
 // Leading zeros are dark except the units tube of the first group. No reading, a refusal, NaN, infinity, zero, a negative figure or one past 1 THz: all nine dark, no unit.

@@ -34,6 +34,11 @@ std::string signedFixed(double v, int decimals, bool plus) {
 }  // namespace
 
 // ---------------------------------------------------------------------------------------------------------------------------------
+std::string formatDb(double v, int decimals, bool plus, const char* unit) {
+    if (!finite(v)) { return {}; }
+    return signedFixed(v, decimals, plus) + " " + unit;
+}
+
 CounterTubes counterTubes(double hz, bool reading) {
     CounterTubes t;
     t.digits.fill(' ');

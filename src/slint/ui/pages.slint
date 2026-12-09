@@ -736,7 +736,7 @@ export component PageBody inherits Rectangle {
             row-pressed(r) => { root.row-pressed(root.index, r); } clicked(r) => { root.row-clicked(root.index, r); } column-resized(c, w) => { root.column-resized(root.index, c, w); } }
         // 4 instrument: the face, then its memory beneath when the plugin feeds rows
         if root.page.kind == 4 : VerticalLayout { spacing: 0px; vertical-stretch: 1;
-            InstrumentFace { kind: root.page.inst-kind; title: root.page.inst-title; state: root.page.inst; obs-course: root.page.obs-course; paper-newest: root.page.paper-newest; paper-previous: root.page.paper-previous;
+            InstrumentFace { simple: root.page.simple; kind: root.page.inst-kind; title: root.page.inst-title; state: root.page.inst; obs-course: root.page.obs-course; paper-newest: root.page.paper-newest; paper-previous: root.page.paper-previous;
                 obs-changed(v) => { root.obs-changed(root.index, v); } }
             // a fax with a chart to show: the picture on the left and the memory keys beside it, so the keys sit next to the picture they correct (the old window's layout); a press on the
             // picture is the plugin's own, as on its picture page
