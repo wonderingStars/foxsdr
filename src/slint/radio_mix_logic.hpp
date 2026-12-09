@@ -32,6 +32,7 @@ struct RadioFacts {
     std::string device;       // the key of the device it holds ("" on the generator or a file)
     std::string label;
     std::string audio = "both";   // both, left, right, none
+    std::string source;       // fact.radio.<n>.source: "siggen" is the built-in test generator
     std::string refusal;      // why its device could not be had
     std::string note;         // an added radio's last refused change: its frequency note, else its source line (fact.radio.<n>.tuneNote / .sourceError)
 };
@@ -79,6 +80,7 @@ int soloFromFact(const std::string& fact, std::uint32_t openMask);
 struct MixRowData {
     int radio = 0;
     std::string name;           // "Radio 2"
+    std::string note;           // "Test generator" for a radio on the built-in generator, else ""
     int route = 0;
     std::string routeText, routeLabel, routeTip;
     bool muted = false;
@@ -90,6 +92,15 @@ struct MixRowData {
     bool running = false;
 };
 MixRowData mixRow(int radio, const RadioFacts& f, const FoxReceiverState& st, int soloRadio);
+
+// "WHAT AM I HEARING?" (lane RF2): one line for each source that is sounding - a radio by its number and its list name, the built-in generator as "Test generator", a plugin's
+// own sound by the plugin's name. "" when the only thing sounding is radio 1's own receiver, or nothing is: the ordinary case adds nothing to the screen.
+struct HearingRadio {
+    int radio = 0;                // 1-based
+    RadioFacts facts;
+    FoxReceiverState state{};
+};
+std::string hearingLines(const std::vector<HearingRadio>& radios, int soloRadio);
 
 // ---- the status bar's chips: one per open radio ----
 struct RadioChipData {

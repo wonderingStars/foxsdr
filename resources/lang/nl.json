@@ -5632,6 +5632,8 @@
   "Open this folder": "Deze map openen",
   "Dismiss": "Negeren",
   "Dismiss this request": "Dit verzoek negeren",
-  "{} more are listed under SYSTEM, Needed libraries.": "Nog {} staan onder Systeem, Benodigde bibliotheken."
+  "{} more are listed under SYSTEM, Needed libraries.": "Nog {} staan onder Systeem, Benodigde bibliotheken.",
+  "Test generator": "Testgenerator",
+  "What am I hearing?": "Wat hoor ik?"
  }
 }

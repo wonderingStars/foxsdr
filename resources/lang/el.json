@@ -5632,6 +5632,8 @@
   "Open this folder": "Άνοιγμα αυτού του φακέλου",
   "Dismiss": "Απόρριψη",
   "Dismiss this request": "Απόρριψη αυτού του αιτήματος",
-  "{} more are listed under SYSTEM, Needed libraries.": "Άλλα {} εμφανίζονται στο Σύστημα, Απαιτούμενες βιβλιοθήκες."
+  "{} more are listed under SYSTEM, Needed libraries.": "Άλλα {} εμφανίζονται στο Σύστημα, Απαιτούμενες βιβλιοθήκες.",
+  "Test generator": "Γεννήτρια δοκιμής",
+  "What am I hearing?": "Τι ακούω;"
  }
 }

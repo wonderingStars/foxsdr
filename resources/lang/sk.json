@@ -5632,6 +5632,8 @@
   "Open this folder": "Otvoriť tento priečinok",
   "Dismiss": "Zavrieť",
   "Dismiss this request": "Zavrieť túto žiadosť",
-  "{} more are listed under SYSTEM, Needed libraries.": "Ďalšie ({}) sú v časti Systém, Potrebné knižnice."
+  "{} more are listed under SYSTEM, Needed libraries.": "Ďalšie ({}) sú v časti Systém, Potrebné knižnice.",
+  "Test generator": "Testovací generátor",
+  "What am I hearing?": "Čo to počujem?"
  }
 }

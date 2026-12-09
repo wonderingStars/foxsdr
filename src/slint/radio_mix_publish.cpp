@@ -106,20 +106,32 @@ void DeckPublisher::publish(const DeckInputs& in) {
         char b[64];
         for (const auto& r : rows) {
             std::snprintf(b, sizeof(b), "%d:%d%d%d%.4f", r.radio, r.route, r.muted ? 1 : 0, r.solo ? 1 : 0, static_cast<double>(r.volume));
-            sig += b + r.routeText + r.name + ";";
+            sig += b + r.routeText + r.name + r.note + ";";
         }
         if (sig != mixSig_) {
             mixSig_ = sig;
             std::vector<MixRow> out;
             for (const auto& r : rows) {
                 MixRow row{};
-                row.radio = r.radio; row.name = ss(r.name); row.route = r.route; row.route_text = ss(r.routeText); row.route_label = ss(r.routeLabel); row.route_tip = ss(r.routeTip);
+                row.radio = r.radio; row.name = ss(r.name); row.note = ss(r.note); row.route = r.route; row.route_text = ss(r.routeText); row.route_label = ss(r.routeLabel); row.route_tip = ss(r.routeTip);
                 row.muted = r.muted; row.mute_label = ss(r.muteLabel); row.solo = r.solo; row.solo_label = ss(r.soloLabel); row.solo_tip = ss(r.soloTip);
                 row.volume = r.volume; row.volume_label = ss(r.volumeLabel); row.volume_text = ss(r.volumeText); row.running = r.running;
                 out.push_back(row);
             }
             g.set_mix(modelOf(std::move(out)));
         }
+    }
+    // ---- "What am I hearing?" (lane RF2) ----
+    {
+        std::vector<HearingRadio> open;
+        if (several) {
+            for (int s = 0; s < kMaxRadios; ++s) {
+                const std::size_t i = static_cast<std::size_t>(s);
+                if (((in.mask >> s) & 1u) == 0u || !in.haveState[i]) { continue; }
+                open.push_back(HearingRadio{s + 1, in.facts[i], in.states[i]});
+            }
+        }
+        g.set_hearing(ss(hearingLines(open, in.soloRadio)));
     }
     // ---- the card ----
     {

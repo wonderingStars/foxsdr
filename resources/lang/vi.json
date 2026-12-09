@@ -5632,6 +5632,8 @@
   "Open this folder": "Mở thư mục này",
   "Dismiss": "Bỏ qua",
   "Dismiss this request": "Bỏ qua yêu cầu này",
-  "{} more are listed under SYSTEM, Needed libraries.": "Còn {} mục nữa trong Hệ thống, Thư viện cần thiết."
+  "{} more are listed under SYSTEM, Needed libraries.": "Còn {} mục nữa trong Hệ thống, Thư viện cần thiết.",
+  "Test generator": "Bộ phát tín hiệu thử",
+  "What am I hearing?": "Tôi đang nghe gì?"
  }
 }

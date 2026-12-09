@@ -5632,6 +5632,8 @@
   "Open this folder": "Odpri to mapo",
   "Dismiss": "Opusti",
   "Dismiss this request": "Opusti to zahtevo",
-  "{} more are listed under SYSTEM, Needed libraries.": "Še {} jih je v Sistem, Potrebne knjižnice."
+  "{} more are listed under SYSTEM, Needed libraries.": "Še {} jih je v Sistem, Potrebne knjižnice.",
+  "Test generator": "Preizkusni generator",
+  "What am I hearing?": "Kaj slišim?"
  }
 }

@@ -5632,6 +5632,8 @@
   "Open this folder": "このフォルダーを開く",
   "Dismiss": "閉じる",
   "Dismiss this request": "この要求を閉じる",
-  "{} more are listed under SYSTEM, Needed libraries.": "ほかに {} 件が「システム」の「必要なライブラリ」にあります。"
+  "{} more are listed under SYSTEM, Needed libraries.": "ほかに {} 件が「システム」の「必要なライブラリ」にあります。",
+  "Test generator": "テスト信号発生器",
+  "What am I hearing?": "何が聞こえていますか？"
  }
 }

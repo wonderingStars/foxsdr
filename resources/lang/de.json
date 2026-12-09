@@ -5632,6 +5632,8 @@
   "Open this folder": "Diesen Ordner öffnen",
   "Dismiss": "Verwerfen",
   "Dismiss this request": "Diese Anfrage verwerfen",
-  "{} more are listed under SYSTEM, Needed libraries.": "{} weitere stehen unter System, Benötigte Bibliotheken."
+  "{} more are listed under SYSTEM, Needed libraries.": "{} weitere stehen unter System, Benötigte Bibliotheken.",
+  "Test generator": "Testgenerator",
+  "What am I hearing?": "Was höre ich gerade?"
  }
 }

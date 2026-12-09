@@ -5,6 +5,7 @@
 #include "core/engine_vocab.hpp"
 #include "core/i18n.hpp"
 #include "core/utf8_text.hpp"
+#include "gui/tuning_reads.hpp"
 #include "host_logic.hpp"
 
 #include <algorithm>
@@ -29,6 +30,7 @@ RadioFacts readRadioFacts(const EngineReads& engine, int radio) {
     v.clear(); if (engine.fact((pre + "device").c_str(), v) >= 0) { f.device = v; }
     v.clear(); if (engine.fact((pre + "label").c_str(), v) >= 0) { f.label = v; }
     v.clear(); if (engine.fact((pre + "audio").c_str(), v) >= 0 && !v.empty()) { f.audio = v; }
+    v.clear(); if (engine.fact((pre + "source").c_str(), v) >= 0) { f.source = v; }
     v.clear(); if (engine.fact((pre + "refusal").c_str(), v) >= 0) { f.refusal = v; }
     v.clear(); if (engine.fact((pre + "tuneNote").c_str(), v) >= 0) { f.note = v; }
     if (f.note.empty()) { v.clear(); if (engine.fact((pre + "sourceError").c_str(), v) >= 0) { f.note = v; } }
@@ -127,6 +129,7 @@ MixRowData mixRow(int radio, const RadioFacts& f, const FoxReceiverState& st, in
     MixRowData r;
     r.radio = radio;
     r.name = fmt1(cascade::i18n::tr("Radio %d"), radio);
+    if (f.source == "siggen") { r.note = cascade::i18n::tr("Test generator"); }
     r.route = routeOfWord(f.audio);
     r.routeText = routeText(r.route);
     r.routeLabel = fmt1(cascade::i18n::tr("Output of Radio %d"), radio);
@@ -141,6 +144,32 @@ MixRowData mixRow(int radio, const RadioFacts& f, const FoxReceiverState& st, in
     cascade::core::formatUtf8(r.volumeText, "%.0f%%", st.volume * 100.0);
     r.running = (st.flags & FOXAPI_RX_RUNNING) != 0u;
     return r;
+}
+
+std::string hearingLines(const std::vector<HearingRadio>& radios, int soloRadio) {
+    std::string lines;
+    int sounding = 0;
+    bool another = false;
+    for (const HearingRadio& r : radios) {
+        const FoxReceiverState& st = r.state;
+        if ((st.flags & FOXAPI_RX_RUNNING) == 0u || (st.flags & FOXAPI_RX_MUTED) != 0u || st.volume <= 0.0) { continue; }
+        if (routeOfWord(r.facts.audio) == kRouteNone || (soloRadio != 0 && soloRadio != r.radio)) { continue; }
+        if (cascade::gui::pluginMuteDown(st)) { continue; }
+        std::string line;
+        if (cascade::gui::programmeOverMute(st)) {
+            // the receiver is held down and a plugin's own sound plays in its place (the rule of the "Playing sound from" note, gui/tuning_reads.hpp)
+            line = st.audioPlayingPlugin[0] != '\0' ? st.audioPlayingPlugin : st.audioMutedBy;
+        } else {
+            line = fmt1(cascade::i18n::tr("Radio %d"), r.radio);
+            const std::string name = r.facts.source == "siggen" ? std::string(cascade::i18n::tr("Test generator")) : r.facts.label;
+            if (!name.empty()) { line += ": " + name; }
+        }
+        if (!lines.empty()) { lines += '\n'; }
+        lines += line;
+        ++sounding;
+        another = another || r.radio != 1;
+    }
+    return sounding > 1 || another ? lines : std::string();
 }
 
 RadioChipData radioChip(int radio, const RadioFacts& f, const FoxReceiverState& st, bool haveState) {

@@ -5632,6 +5632,8 @@
   "Open this folder": "Bu klasörü aç",
   "Dismiss": "Kapat",
   "Dismiss this request": "Bu isteği kapat",
-  "{} more are listed under SYSTEM, Needed libraries.": "{} tane daha Sistem, Gerekli kitaplıklar altında listeleniyor."
+  "{} more are listed under SYSTEM, Needed libraries.": "{} tane daha Sistem, Gerekli kitaplıklar altında listeleniyor.",
+  "Test generator": "Test üreteci",
+  "What am I hearing?": "Ne duyuyorum?"
  }
 }

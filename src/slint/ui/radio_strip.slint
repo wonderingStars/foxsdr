@@ -167,8 +167,24 @@ component MixRowView inherits Rectangle {
     in property <float> volume;
     in property <string> volume-label;
     in property <string> volume-text;
-    height: 32px;
+    in property <string> note;                       // "Test generator": the radio is the built-in one (lane RF2)
+    height: root.note == "" ? 32px : 46px;
+    if root.note != "" : Text {
+        x: 42px;
+        y: parent.height - 15px;
+        width: parent.width - 50px;
+        height: 13px;
+        text: root.note;
+        overflow: elide;
+        font-size: Theme.font-tiny;
+        font-weight: Theme.weight-semibold;
+        color: Theme.chip-warn-fg;
+        accessible-role: text;
+        accessible-label: root.name + ": " + root.note;
+    }
     HorizontalLayout {
+        y: 0px;
+        height: 32px;
         padding-left: 8px;
         padding-right: 8px;
         spacing: 4px;   // (was 12 / 12 / 5: in the longest languages the three keys and the slider ran past the 296 px panel, found by the S6 sweep screenshots)
@@ -222,7 +238,7 @@ component MixRowView inherits Rectangle {
 
 export component AudioMixBlock inherits Rectangle {
     // 26 px of title, 32 px a radio, at most 200 px: more than five radios scroll
-    height: min(26px + WorkspaceModel.mix.length * 32px + 4px, 200px);
+    height: min(26px + rows.preferred-height + 4px, 200px) + heard.preferred-height;
     background: Theme.panel-alt;
     accessible-role: groupbox;
     accessible-label: @tr("Audio mix");
@@ -234,6 +250,20 @@ export component AudioMixBlock inherits Rectangle {
                 VerticalLayout { alignment: center; Key { xs: true; label: @tr("Matrix"); tooltip: @tr("An overview of every radio: point at a row to hear that radio"); clicked => { LaneKMatrix.open = true; } } }   // screen lane K: DEPTH-GAPS A2 Multi-radio
             }
         }
+        heard := VerticalLayout {
+            if WorkspaceModel.hearing != "" : Rectangle {
+                accessible-role: groupbox;
+                accessible-label: @tr("What am I hearing?");
+                accessible-description: WorkspaceModel.hearing;
+                VerticalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-bottom: 4px;
+                    Text { text: @tr("What am I hearing?"); font-size: Theme.font-tiny; font-weight: Theme.weight-semibold; color: Theme.dim; overflow: elide; }
+                    Text { text: WorkspaceModel.hearing; font-size: Theme.font-tiny; color: Theme.dim; wrap: word-wrap; }
+                }
+            }
+        }
         Flickable {
             vertical-stretch: 1;
             viewport-height: rows.preferred-height;
@@ -242,6 +272,7 @@ export component AudioMixBlock inherits Rectangle {
                 for m in WorkspaceModel.mix : MixRowView {
                     radio: m.radio;
                     name: m.name;
+                    note: m.note;
                     route-text: m.route-text;
                     route-label: m.route-label;
                     route-tip: m.route-tip;

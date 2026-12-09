@@ -5632,6 +5632,8 @@
   "Open this folder": "Atvērt šo mapi",
   "Dismiss": "Noraidīt",
   "Dismiss this request": "Noraidīt šo pieprasījumu",
-  "{} more are listed under SYSTEM, Needed libraries.": "Vēl {} ir sadaļā Sistēma, Nepieciešamās bibliotēkas."
+  "{} more are listed under SYSTEM, Needed libraries.": "Vēl {} ir sadaļā Sistēma, Nepieciešamās bibliotēkas.",
+  "Test generator": "Testa ģenerators",
+  "What am I hearing?": "Ko es dzirdu?"
  }
 }

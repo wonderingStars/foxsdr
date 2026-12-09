@@ -5632,6 +5632,8 @@
   "Open this folder": "이 폴더 열기",
   "Dismiss": "닫기",
   "Dismiss this request": "이 요청 닫기",
-  "{} more are listed under SYSTEM, Needed libraries.": "{}건이 더 시스템의 필요한 라이브러리에 있습니다."
+  "{} more are listed under SYSTEM, Needed libraries.": "{}건이 더 시스템의 필요한 라이브러리에 있습니다.",
+  "Test generator": "시험 신호 발생기",
+  "What am I hearing?": "무엇이 들리나요?"
  }
 }

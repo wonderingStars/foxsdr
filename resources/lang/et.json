@@ -5632,6 +5632,8 @@
   "Open this folder": "Ava see kaust",
   "Dismiss": "Loobu",
   "Dismiss this request": "Loobu sellest taotlusest",
-  "{} more are listed under SYSTEM, Needed libraries.": "Veel {} on loetletud jaotises Süsteem, Vajalikud teegid."
+  "{} more are listed under SYSTEM, Needed libraries.": "Veel {} on loetletud jaotises Süsteem, Vajalikud teegid.",
+  "Test generator": "Testgeneraator",
+  "What am I hearing?": "Mida ma kuulen?"
  }
 }

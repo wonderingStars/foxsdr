@@ -5632,6 +5632,8 @@
   "Open this folder": "Öppna den här mappen",
   "Dismiss": "Avfärda",
   "Dismiss this request": "Avfärda den här begäran",
-  "{} more are listed under SYSTEM, Needed libraries.": "{} till finns under System, Bibliotek som behövs."
+  "{} more are listed under SYSTEM, Needed libraries.": "{} till finns under System, Bibliotek som behövs.",
+  "Test generator": "Testgenerator",
+  "What am I hearing?": "Vad hör jag?"
  }
 }

@@ -5632,6 +5632,8 @@
   "Open this folder": "Abrir esta carpeta",
   "Dismiss": "Descartar",
   "Dismiss this request": "Descartar esta petición",
-  "{} more are listed under SYSTEM, Needed libraries.": "Hay {} más en Sistema, Bibliotecas necesarias."
+  "{} more are listed under SYSTEM, Needed libraries.": "Hay {} más en Sistema, Bibliotecas necesarias.",
+  "Test generator": "Generador de prueba",
+  "What am I hearing?": "¿Qué estoy oyendo?"
  }
 }

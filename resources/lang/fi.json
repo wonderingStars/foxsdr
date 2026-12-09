@@ -5632,6 +5632,8 @@
   "Open this folder": "Avaa tämä kansio",
   "Dismiss": "Hylkää",
   "Dismiss this request": "Hylkää tämä pyyntö",
-  "{} more are listed under SYSTEM, Needed libraries.": "Vielä {} on luettelossa kohdassa Järjestelmä, Tarvittavat kirjastot."
+  "{} more are listed under SYSTEM, Needed libraries.": "Vielä {} on luettelossa kohdassa Järjestelmä, Tarvittavat kirjastot.",
+  "Test generator": "Testigeneraattori",
+  "What am I hearing?": "Mitä minä kuulen?"
  }
 }

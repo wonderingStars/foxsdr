@@ -5632,6 +5632,8 @@
   "Open this folder": "Отваряне на тази папка",
   "Dismiss": "Отхвърляне",
   "Dismiss this request": "Отхвърляне на тази молба",
-  "{} more are listed under SYSTEM, Needed libraries.": "Още {} са изброени в „Система“, „Необходими библиотеки“."
+  "{} more are listed under SYSTEM, Needed libraries.": "Още {} са изброени в „Система“, „Необходими библиотеки“.",
+  "Test generator": "Тестов генератор",
+  "What am I hearing?": "Какво чувам?"
  }
 }

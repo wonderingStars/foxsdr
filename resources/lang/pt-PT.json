@@ -5632,6 +5632,8 @@
   "Open this folder": "Abrir esta pasta",
   "Dismiss": "Ignorar",
   "Dismiss this request": "Ignorar este pedido",
-  "{} more are listed under SYSTEM, Needed libraries.": "Há mais {} em Sistema, Bibliotecas necessárias."
+  "{} more are listed under SYSTEM, Needed libraries.": "Há mais {} em Sistema, Bibliotecas necessárias.",
+  "Test generator": "Gerador de teste",
+  "What am I hearing?": "O que estou a ouvir?"
  }
 }

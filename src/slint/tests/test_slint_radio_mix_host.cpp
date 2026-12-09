@@ -60,7 +60,58 @@ void testTheAddCardFollowsTheList() {
     CHECK(rows.size() == 3);
 }
 
+// WHERE THE SOUND COMES FROM (lane RF2): a radio on the built-in generator is named as that, on its mix row and in "What am I hearing?".
+void testTheGeneratorIsNamed() {
+    std::map<std::string, std::string> words{{"fact.radio.2.state", "running"}, {"fact.radio.2.source", "siggen"}};
+    EngineReads reads;
+    reads.fact = [&](const char* name, std::string& out) {
+        const auto it = words.find(name);
+        if (it == words.end()) { return -1; }
+        out = it->second;
+        return static_cast<int>(out.size());
+    };
+    CHECK(readRadioFacts(reads, 2).source == "siggen");
+
+    RadioFacts gen;
+    gen.exists = true;
+    gen.source = "siggen";
+    gen.label = "Signal generator";
+    RadioFacts dongle;
+    dongle.exists = true;
+    dongle.source = "rtlsdr";
+    dongle.label = "Generic RTL2832U";
+    const FoxReceiverState on = stateWith(FOXAPI_RX_RUNNING);
+    CHECK(mixRow(2, gen, on, 0).note == "Test generator");
+    CHECK(mixRow(1, dongle, on, 0).note.empty());
+
+    const auto two = [&](const FoxReceiverState& one, const FoxReceiverState& second, const RadioFacts& secondFacts, int solo) {
+        return hearingLines({HearingRadio{1, dongle, one}, HearingRadio{2, secondFacts, second}}, solo);
+    };
+    const std::string both = "Radio 1: Generic RTL2832U\nRadio 2: Test generator";
+    CHECK(two(on, on, gen, 0) == both);
+    RadioFacts routed = gen;
+    routed.audio = "none";
+    CHECK(two(on, on, routed, 0).empty());                                                       // only the main radio sounds
+    CHECK(two(on, stateWith(FOXAPI_RX_RUNNING | FOXAPI_RX_MUTED), gen, 0).empty());
+    CHECK(two(on, stateWith(FOXAPI_RX_RUNNING, 100e6, 0.0), gen, 0).empty());
+    CHECK(two(on, stateWith(0), gen, 0).empty());                                                // stopped
+    CHECK(two(on, on, gen, 1).empty());                                                          // radio 1 soloed
+    CHECK(two(on, on, gen, 2) == "Radio 2: Test generator");
+    CHECK(two(stateWith(FOXAPI_RX_RUNNING | FOXAPI_RX_MUTED), on, gen, 0) == "Radio 2: Test generator");
+
+    // a plugin's own sound is named by the plugin; a plugin that only mutes sounds nothing
+    FoxReceiverState speech = on;
+    std::snprintf(speech.audioMutedBy, sizeof(speech.audioMutedBy), "%s", "POCSAG");
+    speech.audioFlags = FOXAPI_AUDIO_PROGRAMME;
+    CHECK(two(speech, on, gen, 0) == "POCSAG\nRadio 2: Test generator");
+    CHECK(two(speech, stateWith(0), gen, 0).empty());                                            // radio 1 alone: the status bar already says it
+    FoxReceiverState hushed = speech;
+    hushed.audioFlags = 0;
+    CHECK(two(hushed, on, gen, 0) == "Radio 2: Test generator");
+}
+
 int main() {
+    testTheGeneratorIsNamed();
     testTheAddCardFollowsTheList();
     std::printf("test_slint_radio_mix_host\n");
 

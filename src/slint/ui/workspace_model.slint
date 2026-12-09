@@ -30,6 +30,7 @@ export struct MasterLamp {
 export struct MixRow {
     radio: int,
     name: string,                    // "Radio 2"
+    note: string,                    // "Test generator" for a radio on the built-in generator, else ""
     route: int,                      // 0 both, 1 left, 2 right, 3 none
     route-text: string,
     route-label: string,             // "Output of Radio 2"
@@ -73,6 +74,7 @@ export global WorkspaceModel {
     in property <string> stop-all-tip;
     in property <[MasterLamp]> masters;              // one per open radio
     in property <[MixRow]> mix;                      // one per open radio
+    in property <string> hearing;                    // what is sounding, one source a line; "" when it is only radio 1's own receiver
     in property <bool> can-add;                      // a slot is free: the card and the status bar's key are offered
     in property <[AddChoice]> add-choices;           // the devices not already held
     in property <string> add-note;                   // the engine's own words when it refused (unchanged), else ""

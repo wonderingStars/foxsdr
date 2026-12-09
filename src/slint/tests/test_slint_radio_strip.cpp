@@ -120,6 +120,12 @@ int main() {
     g.set_stop_all_tip(ss("Stop every open radio"));
     g.set_masters(modelOf(std::vector<MasterLamp>{master(1, 1, false), master(2, 0, true), master(3, 2, false)}));
     g.set_mix(modelOf(std::vector<MixRow>{mixRow(1, 0, false, false, 0.5f), mixRow(2, 1, true, false, 0.25f), mixRow(3, 3, false, true, 0.9f)}));
+    {
+        auto rows = std::vector<MixRow>{mixRow(1, 0, false, false, 0.5f), mixRow(2, 1, true, false, 0.25f), mixRow(3, 3, false, true, 0.9f)};
+        rows[1].note = ss("Test generator");   // (lane RF2)
+        g.set_mix(modelOf(std::move(rows)));
+    }
+    g.set_hearing(ss("Radio 1: RTL-SDR\nRadio 2: Test generator"));
     g.set_can_add(true);
     g.set_add_choices(modelOf(std::vector<AddChoice>{choice("Signal generator"), choice("RTL-SDR #0 (native)"), choice("Airspy Mini")}));
     g.set_add_title(ss("Add a radio"));
@@ -226,6 +232,8 @@ int main() {
                 press("Solo Radio " + n, "solo", r);
             }
             CHECKV(find("Output of Radio 4").empty(), "%s: no row for a radio that is not open", skinName);
+            CHECKV(find("Radio 2: Test generator", true).size() == 1 && find("Radio 1: Test generator", true).empty(), "%s: only radio 2's row says it is the test generator", skinName);
+            CHECKV(find("What am I hearing?").size() == 1 && !find("What am I hearing?", true).empty(), "%s: the block that says what is sounding is on screen", skinName);
             CHECKV(one("Mute Radio 2")->accessible_checked().value_or(false) && !one("Mute Radio 1")->accessible_checked().value_or(true), "%s: MUTE is lit for radio 2 only", skinName);
             CHECKV(one("Solo Radio 3")->accessible_checked().value_or(false) && !one("Solo Radio 2")->accessible_checked().value_or(true), "%s: SOLO is lit for radio 3 only", skinName);
             CHECKV(std::string(one("Output of Radio 2")->accessible_description().value_or(slint::SharedString())).find("Left") != std::string::npos, "%s: radio 2's route says Left", skinName);

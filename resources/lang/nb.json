@@ -5632,6 +5632,8 @@
   "Open this folder": "Åpne denne mappen",
   "Dismiss": "Avvis",
   "Dismiss this request": "Avvis denne forespørselen",
-  "{} more are listed under SYSTEM, Needed libraries.": "{} til står under System, Nødvendige biblioteker."
+  "{} more are listed under SYSTEM, Needed libraries.": "{} til står under System, Nødvendige biblioteker.",
+  "Test generator": "Testgenerator",
+  "What am I hearing?": "Hva hører jeg?"
  }
 }

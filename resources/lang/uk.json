@@ -5632,6 +5632,8 @@
   "Open this folder": "Відкрити цю папку",
   "Dismiss": "Відхилити",
   "Dismiss this request": "Відхилити цей запит",
-  "{} more are listed under SYSTEM, Needed libraries.": "Ще {} — у розділі «Система», «Потрібні бібліотеки»."
+  "{} more are listed under SYSTEM, Needed libraries.": "Ще {} — у розділі «Система», «Потрібні бібліотеки».",
+  "Test generator": "Тестовий генератор",
+  "What am I hearing?": "Що я чую?"
  }
 }

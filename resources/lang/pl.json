@@ -5632,6 +5632,8 @@
   "Open this folder": "Otwórz ten folder",
   "Dismiss": "Odrzuć",
   "Dismiss this request": "Odrzuć tę prośbę",
-  "{} more are listed under SYSTEM, Needed libraries.": "Jeszcze {} znajduje się w System, Wymagane biblioteki."
+  "{} more are listed under SYSTEM, Needed libraries.": "Jeszcze {} znajduje się w System, Wymagane biblioteki.",
+  "Test generator": "Generator testowy",
+  "What am I hearing?": "Co teraz słyszę?"
  }
 }

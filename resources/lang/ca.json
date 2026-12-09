@@ -5632,6 +5632,8 @@
   "Open this folder": "Obre aquesta carpeta",
   "Dismiss": "Descarta",
   "Dismiss this request": "Descarta aquesta petició",
-  "{} more are listed under SYSTEM, Needed libraries.": "N'hi ha {} més a Sistema, Biblioteques necessàries."
+  "{} more are listed under SYSTEM, Needed libraries.": "N'hi ha {} més a Sistema, Biblioteques necessàries.",
+  "Test generator": "Generador de prova",
+  "What am I hearing?": "Què estic sentint?"
  }
 }

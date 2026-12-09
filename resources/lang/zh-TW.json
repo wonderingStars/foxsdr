@@ -5632,6 +5632,8 @@
   "Open this folder": "開啟此資料夾",
   "Dismiss": "忽略",
   "Dismiss this request": "忽略此請求",
-  "{} more are listed under SYSTEM, Needed libraries.": "另有 {} 項列在「系統」的「所需的函式庫」中。"
+  "{} more are listed under SYSTEM, Needed libraries.": "另有 {} 項列在「系統」的「所需的函式庫」中。",
+  "Test generator": "測試訊號產生器",
+  "What am I hearing?": "我在聽什麼？"
  }
 }

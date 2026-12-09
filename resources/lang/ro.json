@@ -5632,6 +5632,8 @@
   "Open this folder": "Deschide acest folder",
   "Dismiss": "Respinge",
   "Dismiss this request": "Respinge această cerere",
-  "{} more are listed under SYSTEM, Needed libraries.": "Încă {} sunt în Sistem, Biblioteci necesare."
+  "{} more are listed under SYSTEM, Needed libraries.": "Încă {} sunt în Sistem, Biblioteci necesare.",
+  "Test generator": "Generator de test",
+  "What am I hearing?": "Ce aud?"
  }
 }
