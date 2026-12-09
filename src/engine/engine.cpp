@@ -7617,6 +7617,24 @@ bool Engine::takeFinishing(bool iq) const {
     return slot && !slot->done.load();
 }
 
+namespace {
+// THE DISK COULD NOT KEEP UP (0.99.120, lane RC1): a take's queue (core/recorder.hpp) is full when the disk is slow, and the frames it had no room for are
+// dropped and counted - the recording loses them, the radio does not. Said in the log, at most once every 10 s per take and once more when the take ends, with
+// the running total and never a path. `said` is what the log has already told; a new take (the counter back at 0) starts the account again.
+void noteRecorderDrops(const cascade::core::Recorder& rec, std::uint64_t& said, std::chrono::steady_clock::time_point& at, const char* what) {
+    const std::uint64_t now = rec.droppedFrames();
+    if (now < said) { said = 0; }
+    if (now == said) { return; }
+    const auto t = std::chrono::steady_clock::now();
+    const bool ended = !rec.recording();
+    if (!ended && said != 0 && t - at < std::chrono::seconds(10)) { return; }
+    cascade::core::diagWarnf("recorder: the disk could not keep up with the %s take - %llu frames in %llu blocks were not recorded%s (the radio itself lost nothing)", what,
+                             static_cast<unsigned long long>(now), static_cast<unsigned long long>(rec.droppedBlocks()), ended ? ", in all" : " so far");
+    said = now;
+    at = t;
+}
+}  // namespace
+
 void Engine::pollRecordFinishes() {
     const auto service = [this](bool iq) {
         collectFinish(iq ? rx().iqFinish_ : rx().audioFinish_, iq ? "I/Q" : "audio");
@@ -7632,6 +7650,8 @@ void Engine::pollRecordFinishes() {
     };
     service(true);
     service(false);
+    noteRecorderDrops(rx().iqRecorder_, rx().iqDropSaid_, rx().iqDropSaidAt_, "I/Q");
+    noteRecorderDrops(rx().audioRecorder_, rx().audioDropSaid_, rx().audioDropSaidAt_, "audio");
     collectFinish(rx().ifFinish_, "IF");
     collectFinish(rx().mpxFinish_, "multiplex");
 }

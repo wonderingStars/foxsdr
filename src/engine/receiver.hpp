@@ -543,6 +543,10 @@ struct Receiver {
     std::shared_ptr<cascade::core::RecordFinisher::Ticket> audioFinish_;
     std::shared_ptr<cascade::core::RecordFinisher::Ticket> ifFinish_;    // the IF and multiplex takes' closing (engine_mpx.cpp); no Record is queued behind these
     std::shared_ptr<cascade::core::RecordFinisher::Ticket> mpxFinish_;
+    // 0.99.120 (lane RC1): what the log has already said about frames a take's queue had no room for (Recorder::droppedFrames, the disk could not keep up), and when,
+    // so a take that loses frames says so once every few seconds and not once a pass. Control thread only.
+    std::uint64_t iqDropSaid_ = 0, audioDropSaid_ = 0;
+    std::chrono::steady_clock::time_point iqDropSaidAt_{}, audioDropSaidAt_{};
     // --- Recorder state (P6) --------------------------------------------------
     // Two independent Recorder instances so IQ and audio takes can run
     // simultaneously (each records ONE kind at a time by its contract). The

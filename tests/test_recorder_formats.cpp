@@ -175,6 +175,7 @@ int main() {
         t.writeIq(iq.data(), 3000);
         CHECK(t.sizeLimitReached());
         CHECK(!t.recording());
+        CHECK(t.waitFinished(5000));   // the take's own writer thread closes the file a moment after the feeding thread ends it (0.99.120)
         const std::vector<unsigned char> f = slurp(t.path());
         std::printf("  E ceiling: %zu bytes on disk, data chunk says %u\n", f.size(), u32(f, 40));
         CHECK(f.size() == 44 + 4000 && u32(f, 40) == 4000);
@@ -184,6 +185,7 @@ int main() {
         CHECK(a.start(RecordKind::Audio, dir.string(), 48000.0, error));
         a.writeAudio(audio.data(), 5000);
         CHECK(a.sizeLimitReached());
+        CHECK(a.waitFinished(5000));
         const std::vector<unsigned char> g = slurp(a.path());
         CHECK(g.size() == 44 + 3000 && u32(g, 40) == 3000);
     }
