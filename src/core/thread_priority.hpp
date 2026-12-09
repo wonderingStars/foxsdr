@@ -38,8 +38,40 @@
 
 namespace cascade::core {
 
+// HYBRID PCs (0.99.120, lane DT2): processors of two kinds, fast cores and slow ones (Intel Core 12th generation and later: the performance and the
+// efficiency cores; the i9-14900K has 8 fast cores of two threads each and 16 slow ones). Windows places a thread it takes for background work on the
+// slow ones; on that PC a decoder that costs two thirds of real time on a fast core took 400 to 2500 microseconds of every 500 on a slow one, and
+// the DSP thread was begun there too (tests/test_plugin_workers_dab_case.cpp, the numbers are in REPORT-DT2.md).
+//
+// THE DOCUMENTED WAY (Microsoft, "Quality of Service", win32/procthread/quality-of-service, and SetThreadInformation, win32/api/processthreadsapi/
+// nf-processthreadsapi-setthreadinformation): a thread opts out of execution-speed throttling with THREAD_POWER_THROTTLING_STATE,
+// ControlMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED and StateMask = 0 ("HighQoS"), which the page gives as the way to turn that throttling off; the QoS page says QoS "can influence core selection" and "may ... indicate a preference for a particular class of
+// processor". Nothing is pinned: no processor number is named, Windows still chooses, and it says nothing of fast cores outright (it is a preference).
+// Undone at the end by handing the thread back to the system (ControlMask 0).
+//
+// Only where the PC is hybrid (GetLogicalProcessorInformationEx: the processors' EfficiencyClass differs). A PC whose processors are alike, Linux and
+// every other platform are left exactly as they were.
+bool hybridCpu() noexcept;
+
+class FastCoresScope {
+public:
+    FastCoresScope() noexcept;
+    ~FastCoresScope();
+    FastCoresScope(const FastCoresScope&) = delete;
+    FastCoresScope& operator=(const FastCoresScope&) = delete;
+    // True when the request was made (a hybrid Windows PC and the call took).
+    bool applied() const noexcept { return applied_; }
+    // TEST SEAM. True makes the next scopes ask for nothing (to compare a hybrid PC's placement with and without the request). Never set by the
+    // application.
+    static void setDisabledForTest(bool disabled) noexcept;
+
+private:
+    bool applied_ = false;
+};
+
 // Raises the CALLING thread for as long as the object lives. Construct it at the
 // top of the thread's function; the destructor must run on the same thread.
+// (It also asks for the fast cores of a hybrid PC: FastCoresScope above.)
 class ThreadPriorityScope {
 public:
     ThreadPriorityScope();
@@ -74,6 +106,7 @@ public:
     static void setDisabledForTest(bool disabled);
 
 private:
+    FastCoresScope fastCores_;
     enum class Kind { None, Mmcss, AboveNormal, RoundRobin };
     Kind kind_ = Kind::None;
     std::string outcome_;

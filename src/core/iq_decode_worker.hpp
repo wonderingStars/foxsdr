@@ -40,9 +40,12 @@ namespace cascade::core {
 // One decoder handle's queue and what comes back out of it.
 class DecodeLane {
 public:
-    // How much of its stream a decoder may be behind: 200 ms, so one that works in bursts loses nothing it did not lose while the
-    // radio's own 250 ms ring covered it; capped in frames because the memory is per decoder (131 ms at 8 MS/s, 8 MiB).
-    static constexpr double kDepthSeconds = 0.2;
+    // How much of its stream a decoder may be behind: 500 ms (0.99.120, lane DT2; J1B had 200 ms). A decoder that keeps up on average still
+    // loses a block when the PC does not run it for as long as the queue holds: with other programs at 90 % of the processors the stand-in of the
+    // owner's DAB decoder was held off for 114 to 290 ms at a time (tests/test_plugin_workers_dab_case.cpp) and a 200 ms queue dropped 3 to 14
+    // percent of its stream. Capped in frames because the memory is per decoder, and only for an awake I/Q decoder (500 ms at 2.048 MS/s is
+    // 8 MiB; 131 ms at 8 MS/s, 8 MiB).
+    static constexpr double kDepthSeconds = 0.5;
     static constexpr std::size_t kMaxDepthFrames = std::size_t{1} << 20;
     // How much of its own sound is made ahead of the speakers: longer than the longest block a decoder is expected to work on.
     static constexpr double kAudioSeconds = 0.1;
@@ -67,6 +70,11 @@ public:
     bool failed() const { return failed_.load(std::memory_order_acquire); }
     void markFailed() { failed_.store(true, std::memory_order_release); }
     std::uint64_t takeCostNs() { return costNs_.exchange(0, std::memory_order_relaxed); }
+    // The same time, never taken: the total the decoder has spent inside process() since the lane was made (a reader that wants a rate takes two
+    // readings; takeCostNs() belongs to the log digest and must not be disturbed).
+    std::uint64_t totalCostNs() const { return totalCostNs_.load(std::memory_order_relaxed); }
+    // How full the queue is, 0.0 to 1.0 of what it may hold (read from the worker's thread; the number is the consumer's own view).
+    double queueFill() const { return depthFrames_ == 0 ? 0.0 : static_cast<double>(data_.size() / 2) / static_cast<double>(depthFrames_); }
 
     // The size of the last picture taken from this handle: what a click is checked against.
     void setPictureSize(std::uint32_t width, std::uint32_t height) {
@@ -122,6 +130,7 @@ private:
     std::atomic<bool> hasText_{false};
     std::atomic<bool> failed_{false};
     std::atomic<std::uint64_t> costNs_{0};
+    std::atomic<std::uint64_t> totalCostNs_{0};
     std::atomic<std::uint32_t> width_{0};
     std::atomic<std::uint32_t> height_{0};
 };
@@ -138,9 +147,7 @@ public:
     void add(std::shared_ptr<DecodeLane> lane) { lanes_.push_back(std::move(lane)); }
     static void start(const std::shared_ptr<DecodeWorker>& self);
 
-    // Ends the thread after the call it is in; what is queued is thrown away. The thread is given the ordinary priority from here (Windows:
-    // the one the stop is made at; Linux: asked, and refused without the right), so a PC whose cores are all busy does not keep it from
-    // reaching the stop flag, which a thread below the ordinary priority may not do for seconds.
+    // Ends the thread after the call it is in; what is queued is thrown away.
     void requestStop() noexcept;
     // Waits for it until `deadline`, and past it for as long as the machine is keeping the decoders' priority from running at all
     // (beats::starvedMs(): a thread that has not been scheduled is waiting, not stuck), but never past `hardEnd`. false: it did not end and
@@ -173,7 +180,6 @@ private:
     std::timed_mutex callMutex_;
     std::atomic<int> outsiders_{0};
     std::atomic<bool> stop_{false};
-    std::atomic<unsigned long> tid_{0};   // the thread's own id, once it runs (Linux: what the stop's priority is set on)
     std::atomic<bool> inCall_{false};   // inside one of the plugin's real-time calls
     std::atomic<std::uint64_t> passes_{0};
     std::mutex waitMutex_;

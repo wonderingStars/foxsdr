@@ -433,12 +433,47 @@ void testPluginAudio() {
 }
 
 // ---- unload -------------------------------------------------------------------------------------------------------------------------------
+// ---- the read-only state of each worker (for the lane that decides which decoders may stay awake) ---------------------------------------------
+void testWorkerStates() {
+    g.reset();
+    g.processUs = 5000;
+    PluginRunner r;
+    rebuildWith(r, plugin("states_one"));
+    std::vector<PluginRunner::IqWorkerState> st;
+    CHECK(r.iqWorkerStates(st));
+    CHECK(st.size() == 1u);
+    if (st.size() == 1u) {
+        CHECK(st[0].ownThread);
+        CHECK(st[0].queueFill == 0.0);
+        CHECK(st[0].shedFrames == 0u);
+    }
+    feed(r, 1, 3000);   // far more than the queue holds, at 5 ms a block
+    CHECK(r.iqWorkerStates(st));
+    CHECK(st.size() == 1u);
+    if (st.size() == 1u) {
+        CHECK(st[0].queueFill > 0.5);        // behind
+        CHECK(st[0].shedFrames > 0u);        // and dropping
+        CHECK(st[0].shedFrames == r.iqShedFrames());
+        const std::uint64_t cost0 = st[0].costNs;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        std::vector<PluginRunner::IqWorkerState> later;
+        CHECK(r.iqWorkerStates(later));
+        CHECK(later.size() == 1u && later[0].costNs > cost0);   // the cost total only grows, and is not taken by reading
+        (void)r.takeIqCostText(8);                              // the log digest takes ITS copy; the total is not disturbed
+        CHECK(r.iqWorkerStates(later));
+        CHECK(later.size() == 1u && later[0].costNs >= cost0);
+    }
+    r.clear();
+    CHECK(r.iqWorkerStates(st));
+    CHECK(st.empty());
+}
+
 void testUnloadFullQueue() {
     g.reset();
     g.processUs = 5000;
     PluginRunner r;
     rebuildWith(r, plugin("fullqueue"));
-    feed(r, 1, 1000);
+    feed(r, 1, 3000);               // (more than the queue holds: 0.99.120 made it 500 ms, up to 1 Mi frames)
     CHECK(r.iqShedFrames() > 0u);   // the queue is full
     const auto t0 = Clock::now();
     r.clear();
@@ -530,6 +565,7 @@ int main() {
     testRetuneInPlace();
     testNeverConcurrent();
     testPluginAudio();
+    testWorkerStates();
     testUnloadFullQueue();
     testUnloadHungProcess();
     testThrowingProcess();

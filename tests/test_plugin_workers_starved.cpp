@@ -1,7 +1,9 @@
 // THE DECODERS' THREADS ON A PC WHOSE EVERY CORE IS BUSY (0.99.120 fix lane DT2; the fault the real-radio run of 0.99.119's first build found).
 //
-// The decoders' threads run below the ordinary priority so the radio and the window come first. On a PC with every core busy at the ordinary
-// priority they are not scheduled for seconds at a time, and two things went wrong that 0.99.118 (decoders inline on the DSP thread) never did:
+// The decoders' threads of the first 0.99.119 build ran below the ordinary priority. On a PC with every core busy at the ordinary priority they were
+// not scheduled for seconds at a time, and two things went wrong that 0.99.118 (decoders inline on the DSP thread) never did. From 0.99.120 the
+// threads run at the ordinary priority (a decoder that is the PC's last choice is also handed less of the stream than it needs: see
+// tests/test_plugin_workers_dab_case.cpp), and a PC held by something ABOVE the ordinary priority is answered by the starvation canary:
 //
 //   A  the watchdog judged the thread by the clock: a plugin call that needed a few milliseconds of processor time took ten seconds of the clock,
 //      and a FREEZE REPORT was filed against the plugin.
@@ -26,6 +28,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -108,15 +111,33 @@ private:
     std::vector<std::thread> threads_;
 };
 
+// A PC whose every processor is busy with other programs (the fault of the real-radio run): one spinning thread per usable processor at the
+// ordinary priority, for as long as this object lives. The decoders' threads, at the ordinary priority too, get their share of the processors; the
+// first 0.99.119 build's threads, below the ordinary priority, got none (that is what these cases were written to see).
+class StarvedPc {
+public:
+    StarvedPc() : cpus_(usableCpus()), burners_(cpus_) {}
+    StarvedPc(const StarvedPc&) = delete;
+    StarvedPc& operator=(const StarvedPc&) = delete;
+    unsigned processors() const { return cpus_; }
+    void keep() {}   // (kept for the cases' loops)
+
+private:
+    unsigned cpus_;
+    Burners burners_;
+};
+
 // ---- the decoder stand-in: so much PROCESSOR work per block ---------------------------------------------------------------------------------
 struct Probe {
     std::atomic<std::uint64_t> workPerBlock{0};   // iterations of the spin; 0: none
+    std::atomic<int> sleepMs{0};                  // process() takes this long of the CLOCK whatever the PC does (no processor work)
     std::atomic<bool> stuck{false};               // process() spins until this is cleared
     std::atomic<bool> inStuck{false};
     std::atomic<std::uint64_t> blocks{0};
     std::atomic<int> destroyed{0};
     void reset() {
         workPerBlock = 0;
+        sleepMs = 0;
         stuck = false;
         inStuck = false;
         blocks = 0;
@@ -144,6 +165,7 @@ void process(void*, const float*, size_t) {
         g.inStuck = false;
     }
     spinWork(g.workPerBlock.load(std::memory_order_relaxed));
+    if (g.sleepMs.load() > 0) { std::this_thread::sleep_for(std::chrono::milliseconds(g.sleepMs.load())); }
     ++g.blocks;
 }
 void retune(void*, double) {}
@@ -201,6 +223,9 @@ public:
 
 private:
     void run() {
+#if defined(_WIN32)
+        (void)::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);   // above the busy PC's spinners: the watcher must be able to watch
+#endif
         while (!stop_.load()) {
             const beats::PollResult p = beats::Registry::instance().poll();
             for (const beats::Finding& f : p.wedged) {
@@ -358,7 +383,7 @@ void testBusyPcNoFreezeReport() {
     g.workPerBlock = perBlock;
     const LoadedPlugin p = plugin("busy_pc_decoder");
     fault::Slot* const slot = fault::slotFor(cascade::core::pluginKey(p));
-    const unsigned cpus = usableCpus();
+    unsigned cpus = 0;
     const std::int64_t starved0 = beats::starvedMs();
     int wedges = 0;
     std::uint64_t blocksUnderLoad = 0;
@@ -373,9 +398,11 @@ void testBusyPcNoFreezeReport() {
         CHECK(g.blocks.load() >= 3u);   // it works when the PC is quiet
         const std::uint64_t before = g.blocks.load();
         {
-            const Burners burners(cpus);
+            StarvedPc starvedPc;
+            cpus = starvedPc.processors();
             const auto end = Clock::now() + std::chrono::seconds(14);
             while (Clock::now() < end) {
+                starvedPc.keep();
                 const auto t0 = Clock::now();
                 feedOne(r);   // the DSP thread's call: never held by the decoder
                 dspMaxMs = std::max(dspMaxMs, msSince(t0));
@@ -398,6 +425,7 @@ void testBusyPcNoFreezeReport() {
                 cpus, static_cast<unsigned long long>(blocksUnderLoad), static_cast<unsigned long long>(blocksAfter), wedges,
                 static_cast<long long>(beats::starvedMs() - starved0), dspMaxMs);
     CHECK(wedges == 0);                      // THE FAULT: a decoder the PC would not run was reported as frozen
+    CHECK(blocksUnderLoad >= 10u);           // and it is scheduled like any other program on that PC: it is not the one the PC leaves out (the DAB case)
     CHECK(!fault::isQuarantined(slot));
     CHECK(blocksAfter >= 3u);                // and it went on working when the load ended
     CHECK(dspMaxMs < 1000.0);                // the radio's thread never waits for it
@@ -414,7 +442,7 @@ void testBusyPcQuit() {
     fault::Slot* const slot = fault::slotFor(cascade::core::pluginKey(p));
     PluginRunner::setIqStopWaitMsForTest(static_cast<unsigned>(PluginRunner::kIqStopWait.count()));
     PluginRunner::setIqStopStarvedExtraMsForTest(static_cast<unsigned>(PluginRunner::kIqStopStarvedExtra.count()));
-    const unsigned cpus = usableCpus();
+    unsigned cpus = 0;
     double tookMs = 0.0;
     std::size_t left = 0;
     {
@@ -422,9 +450,11 @@ void testBusyPcQuit() {
         r.rebuild({p}, 48000.0, kRate, kCentre);
         for (int i = 0; i < 40; ++i) { feedOne(r); }
         for (int i = 0; i < 400 && g.blocks.load() < 2; ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
-        const Burners burners(cpus);
+        StarvedPc starvedPc;
+        cpus = starvedPc.processors();
         // the decoder is in the middle of a block when the quit comes: keep the queue full and give the burners a moment to have taken the cores
         for (int i = 0; i < 40; ++i) {
+            starvedPc.keep();
             feedOne(r);
             std::this_thread::sleep_for(std::chrono::milliseconds(25));
         }
@@ -439,6 +469,63 @@ void testBusyPcQuit() {
     CHECK(!fault::isQuarantined(slot));       // the plugin was not switched off for it
     CHECK(g.destroyed.load() == 1);           // and its handle was destroyed, once
     CHECK(tookMs < static_cast<double>(PluginRunner::kIqStopWait.count() + PluginRunner::kIqStopStarvedExtra.count()) + 1500.0);
+}
+
+// ---- 4b. the quit of a decoder in a long call, while the PC keeps threads of its priority from running (staged: the canary's total is added to) ------
+// The thread is not stuck, it is not being run: the wait that follows the stop is given back that time, and the thread ends and is joined. The same
+// call on a PC that is NOT starving it is abandoned at the end of the wait and the plugin is switched off (as a stuck one is).
+void testStarvedQuitExtends() {
+    for (const bool starving : {true, false}) {
+        g.reset();
+        g.sleepMs = 1200;   // one call that returns after 1.2 s of the clock, whatever the cores of the PC are doing
+        const LoadedPlugin p = plugin(starving ? "starved_quit_extends" : "unstarved_quit_abandons");
+        fault::Slot* const slot = fault::slotFor(cascade::core::pluginKey(p));
+        PluginRunner::setIqStopWaitMsForTest(300);
+        PluginRunner::setIqStopStarvedExtraMsForTest(4000);
+        beats::setStarvationDisabledForTest(true);   // (only what this case adds is starvation, whatever the PC the test runs on is doing)
+        double tookMs = 0.0;
+        std::size_t left = 0;
+        {
+            PluginRunner r;
+            r.rebuild({p}, 48000.0, kRate, kCentre);
+            feedOne(r);
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));   // the decoder has taken the block and is in the call
+            std::atomic<bool> done{false};
+            std::thread starver([&] {
+                // (what the canary does on a starved PC: the total grows by the time that passed, whatever the timer's granularity)
+                auto last = Clock::now();
+                while (!done.load()) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                    const auto now = Clock::now();
+                    if (starving) { beats::addStarvedForTest(std::chrono::duration_cast<std::chrono::milliseconds>(now - last).count()); }
+                    last = now;
+                }
+            });
+            const auto t0 = Clock::now();
+            r.clear();
+            tookMs = msSince(t0);
+            left = DecodeWorker::threadsRunning();
+            done = true;
+            starver.join();
+        }
+        for (int i = 0; i < 600 && DecodeWorker::threadsRunning() != 0u; ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+        std::printf("quit in a 1.2 s call, PC %s: clear() %.0f ms, decoder threads left at return %zu, destroyed %d, switched off %d\n",
+                    starving ? "starving the thread" : "not starving it", tookMs, left, g.destroyed.load(), fault::isQuarantined(slot) ? 1 : 0);
+        if (starving) {
+            CHECK(left == 0u);
+            CHECK(!fault::isQuarantined(slot));
+            CHECK(g.destroyed.load() == 1);
+            CHECK(tookMs >= 300.0);
+            CHECK(tookMs < 300.0 + 4000.0 + 1500.0);
+        } else {
+            CHECK(left == 1u);                    // abandoned at the end of the wait
+            CHECK(fault::isQuarantined(slot));    // and, being inside a call, its plugin was switched off
+            CHECK(tookMs < 300.0 + 1200.0);       // without the starved extra
+        }
+        beats::setStarvationDisabledForTest(false);
+        PluginRunner::setIqStopWaitMsForTest(3000);
+        PluginRunner::setIqStopStarvedExtraMsForTest(2000);
+    }
 }
 
 // ---- 5. the quit of a decoder that really is stuck: bounded, and that plugin is switched off --------------------------------------------------
@@ -480,6 +567,7 @@ int main() {
     testStuckIsReported();
     testBusyPcNoFreezeReport();
     testBusyPcQuit();
+    testStarvedQuitExtends();
     testStuckQuit();
     return testSummary("test_plugin_workers_starved");
 }

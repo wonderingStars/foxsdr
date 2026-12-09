@@ -2670,6 +2670,26 @@ std::uint64_t PluginRunner::iqShedFrames() const {
     return n;
 }
 
+bool PluginRunner::iqWorkerStates(std::vector<IqWorkerState>& out) const {
+    std::unique_lock<stall::TaggedMutex> lock(mutex_, std::defer_lock);
+    if (!lockForPublish(lock)) { return false; }
+    out.clear();
+    const auto row = [&out](const auto& i) {
+        if (i.failed) { return; }
+        IqWorkerState s;
+        s.key = i.key;
+        s.name = i.name;
+        s.ownThread = i.lane != nullptr;
+        s.queueFill = i.lane ? i.lane->queueFill() : 0.0;
+        s.shedFrames = i.shedFrames;
+        s.costNs = i.lane ? i.lane->totalCostNs() : 0;
+        out.push_back(std::move(s));
+    };
+    for (const IqInstance& i : iqInstances_) { row(i); }
+    for (const ImageInstance& i : imageInstances_) { row(i); }
+    return true;
+}
+
 std::string PluginRunner::takeIqCostText(std::size_t max) {
     std::unique_lock<stall::TaggedMutex> lock(mutex_, std::defer_lock);
     if (!lockForPublish(lock)) { return std::string(); }

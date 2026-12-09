@@ -146,15 +146,6 @@ std::atomic<std::uint32_t> g_canarySeq{0};         // odd while the canary moves
 std::atomic<std::int64_t> g_starvedExtraMs{0};     // setStarvedForTest
 std::atomic<bool> g_starvationOff{false};
 
-void lowerCanaryThread() {
-    // The decoders' own priority (iq_decode_worker.cpp lowerThisThread): what is measured is whether THAT priority gets to run.
-#if defined(_WIN32)
-    (void)::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-#elif defined(__linux__)
-    (void)::setpriority(PRIO_PROCESS, static_cast<id_t>(::syscall(SYS_gettid)), 5);
-#endif
-}
-
 std::int64_t realMsNow() {
     return static_cast<std::int64_t>(
         std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
@@ -174,8 +165,9 @@ std::int64_t canaryTotalMs(std::int64_t nowMs) {
     }
 }
 
+// The canary runs at the priority the decoders' threads run at (the application's own: iq_decode_worker.cpp, run()), so what it measures is
+// whether THAT priority gets to run.
 void canaryMain() {
-    lowerCanaryThread();
     for (;;) {
         const std::int64_t before = realMsNow();
         g_canaryLastWakeMs.store(before, std::memory_order_release);

@@ -917,6 +917,19 @@ private:
     // (public, tests and the log) frames not handed to decoders since the runner was made, summed over its instances.
 public:
     std::uint64_t iqShedFrames() const;
+    // WHAT EACH I/Q DECODER IS DOING, read-only, for whoever decides which decoders may stay awake (0.99.120, lane DT2). One row per I/Q or image
+    // instance that is created and not failed. Nothing here is taken or reset (takeIqCostText() belongs to the log digest). Counters are totals since
+    // the instance was created; a rate is two readings and a clock. Takes the runner's lock for a moment (as the publish reads do, within
+    // kPublishWait): false = the DSP thread held it, nothing was written, ask again later. Safe from any thread but the DSP thread.
+    struct IqWorkerState {
+        std::string key;                  // the module file name (pluginKey), as hasInstances()/startPlugin() take it
+        std::string name;                 // the plugin's display name
+        bool ownThread = false;           // false: called inline on the DSP thread (no queue; costNs stays 0, then see shedFrames only)
+        double queueFill = 0.0;           // 0.0 empty .. 1.0 full: how far behind the stream the decoder is (0 for an inline one)
+        std::uint64_t shedFrames = 0;     // frames of the radio's stream the decoder was not handed (full queue or the DSP thread behind)
+        std::uint64_t costNs = 0;         // wall time spent inside the decoder's process(), in all
+    };
+    bool iqWorkerStates(std::vector<IqWorkerState>& out) const;
 private:
     // Status text from the image decoders fed by `inputKind`, into the same
     // line queue as everything else: an image decoder reports its progress and

@@ -137,15 +137,16 @@ inline constexpr unsigned budgetMs(Kind k) { return kindSpec(k).budgetMs; }
 struct ThreadSpec {
     const char* name;  // one lower-case word (letters, digits, '-'): it is written into a report
     Kind kind;
-    // A thread that runs BELOW the ordinary priority on purpose (the I/Q decoders' own threads). On a PC whose every core is busy with other
-    // programs such a thread is not scheduled for seconds at a time, and the wall-clock budget would call that a wedge. For a thread marked so,
-    // the time the machine kept below-normal threads from running (starvedMs() below) is not counted against its budget.
+    // A thread the machine may keep off the processors for seconds at a time (the I/Q decoders' own threads, which run at the ordinary priority:
+    // another program at a higher priority on every core, a PC saturated by real-time work). The wall-clock budget would call that a wedge. For
+    // a thread marked so, the time the machine kept threads of that priority from running (starvedMs() below) is not counted against its budget.
     bool starvable = false;
 };
 
 inline constexpr ThreadSpec kThreadDsp{"dsp", Kind::Dsp};
-// One plugin's I/Q decoders (core/iq_decode_worker.hpp): the DSP kind, whose budget was argued for a plugin's process(). It runs below the ordinary
-// priority, so it is `starvable`: a PC with every core busy leaves it unscheduled, and that is not a wedge (see starvedMs()).
+// One plugin's I/Q decoders (core/iq_decode_worker.hpp): the DSP kind, whose budget was argued for a plugin's process(). It runs at the ordinary
+// priority and is `starvable`: a PC whose every core is held by something of a higher priority leaves it unscheduled, and that is not a wedge
+// (see starvedMs()).
 inline constexpr ThreadSpec kThreadDecoder{"decoder", Kind::Dsp, true};
 inline constexpr ThreadSpec kThreadSource{"source", Kind::Source};
 inline constexpr ThreadSpec kThreadPatchSource{"patch-source", Kind::Source};
@@ -396,10 +397,13 @@ private:
 // STARVATION: telling a thread the machine did not run from a thread that is stuck (0.99.120, lane DT2)
 // ---------------------------------------------------------------------------
 //
-// THE FAULT. The decoders' threads run below the ordinary priority so the radio and the window come first. With every core busy at the ordinary
-// priority (a build, a game, another program) such a thread is not scheduled at all for seconds, and a call into a plugin that needs a few
-// milliseconds of processor time then takes ten seconds of the clock: the budget of its kind said "wedged", a freeze report was filed against a
-// plugin that was only waiting for a core (the real-radio run of 0.99.119's first build: two reports, both after other programs filled the PC).
+// THE FAULT. The decoders' threads of the first 0.99.119 build ran BELOW the ordinary priority so the radio and the window came first. With every
+// core busy at the ordinary priority (a build, a game, another program) such a thread is not scheduled at all for seconds, and a call into a
+// plugin that needs a few milliseconds of processor time then takes ten seconds of the clock: the budget of its kind said "wedged", a freeze report
+// was filed against a plugin that was only waiting for a core (the real-radio run: two reports, both after other programs filled the PC). The same
+// priority also gave a decoder costing two thirds of real time less than it needed under load (the DAB case, tests/test_plugin_workers_dab_case.cpp),
+// so the threads now run at the ordinary priority (the DSP and audio threads are raised above it: thread_priority.hpp). What can still keep them off
+// the processors is something above ordinary on every core, and that is what this measures.
 //
 // THE MEASURE. A canary: one tiny thread at the same priority as the decoders, asleep for 50 ms at a time. When it wakes more than half a second
 // late, every thread of that priority was kept off the processors for that long, and the lateness is added to a running total (starvedMs()). It
@@ -408,7 +412,7 @@ private:
 // is on time), and the same call on a PC that kept it from running is waiting, not wedged. The credit of one stall is capped (kStarvedCreditCapMs),
 // so a thread that is really stuck while the PC is saturated for minutes is still reported.
 //
-// Lateness under half a second is jitter and counts for nothing; a PC that is busy but still schedules below-normal threads within half a
+// Lateness under half a second is jitter and counts for nothing; a PC that is busy but still schedules ordinary threads within half a
 // second is not starved and a wedge on it is reported as before.
 inline constexpr std::int64_t kStarvedCreditCapMs = 120000;
 // Milliseconds, since the canary started, that threads of the decoders' priority were kept from running. Monotonic. Zero until a starvable thread

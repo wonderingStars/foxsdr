@@ -15,15 +15,12 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
-#elif defined(__linux__)
-#include <sys/resource.h>
-#include <sys/syscall.h>
-#include <unistd.h>
 #endif
 
 #include "core/plugin_api.hpp"
 #include "core/plugin_calls.hpp"
 #include "core/plugin_runner.hpp"
+#include "core/thread_priority.hpp"
 #include "core/thread_beats.hpp"
 
 namespace cascade::core {
@@ -45,16 +42,6 @@ struct RunningCount {
     RunningCount() { g_threadsRunning.fetch_add(1, std::memory_order_acq_rel); }
     ~RunningCount() { g_threadsRunning.fetch_sub(1, std::memory_order_acq_rel); }
 };
-
-unsigned long ownThreadId() {
-#if defined(_WIN32)
-    return static_cast<unsigned long>(::GetCurrentThreadId());
-#elif defined(__linux__)
-    return static_cast<unsigned long>(::syscall(SYS_gettid));
-#else
-    return 0;
-#endif
-}
 
 std::size_t depthFramesFor(double rateHz) {
     const double rate = rateHz > 0.0 ? rateHz : 2400000.0;
@@ -84,15 +71,6 @@ private:
     std::atomic<bool>& inCall_;
     beats::CallScope scope_;
 };
-
-// Below the DSP thread (which is the radio's) and the window: a PC that cannot run every decoder drops decoder blocks, nothing else.
-void lowerThisThread() {
-#if defined(_WIN32)
-    (void)::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
-#elif defined(__linux__)
-    (void)::setpriority(PRIO_PROCESS, static_cast<id_t>(::syscall(SYS_gettid)), 5);
-#endif
-}
 
 }  // namespace
 
@@ -202,31 +180,24 @@ void DecodeWorker::requestStop() noexcept {
         stop_.store(true, std::memory_order_release);
     }
     wake_.notify_all();
-    // THE STOP MUST BE ABLE TO RUN. This thread was made to give way to every ordinary thread of the PC; with all of them busy it may not be
-    // scheduled for ten seconds, and the call it is in (or the look at the stop flag after it) would outlast any wait a quit can afford.
-#if defined(_WIN32)
-    if (thread_.joinable()) { (void)::SetThreadPriority(reinterpret_cast<HANDLE>(thread_.native_handle()), THREAD_PRIORITY_NORMAL); }
-#elif defined(__linux__)
-    const unsigned long tid = tid_.load(std::memory_order_acquire);
-    if (tid != 0) { (void)::setpriority(PRIO_PROCESS, static_cast<id_t>(tid), 0); }   // (refused without CAP_SYS_NICE: the wait then extends by the starved time)
-#endif
 }
 
 bool DecodeWorker::finishStop(std::chrono::steady_clock::time_point deadline, std::chrono::steady_clock::time_point hardEnd, unsigned waitedMs) {
-    const std::chrono::steady_clock::time_point base = deadline;
-    const std::int64_t starvedFrom = beats::starvedMs();
+    std::int64_t starvedSeen = beats::starvedMs();
     bool done = false;
     {
         std::unique_lock<std::mutex> lock(waitMutex_);
         for (;;) {
             done = ended_.wait_until(lock, deadline, [this] { return done_; });
             if (done) { break; }
-            // The wait is over. For every millisecond the PC kept the decoders' priority from running, the thread was not stuck, it was not run:
-            // that time is given back, up to `hardEnd`, and no more than the PC took.
-            const std::int64_t starvedMs = beats::starvedMs() - starvedFrom;
-            const std::chrono::steady_clock::time_point extended =
-                std::min(hardEnd, base + std::chrono::milliseconds(std::max<std::int64_t>(0, starvedMs)));
-            if (extended <= deadline || extended <= std::chrono::steady_clock::now()) { break; }
+            // The wait is over. For every millisecond the PC kept the decoders' priority from running since the last look, the thread was not stuck,
+            // it was not run: that time is added to the wait, up to `hardEnd`, and no more than the PC took. Nothing taken since the last look ends it.
+            const std::int64_t starvedNow = beats::starvedMs();
+            const std::int64_t grew = starvedNow - starvedSeen;
+            starvedSeen = starvedNow;
+            if (grew <= 0) { break; }
+            const std::chrono::steady_clock::time_point extended = std::min(hardEnd, deadline + std::chrono::milliseconds(grew));
+            if (extended <= deadline) { break; }
             deadline = extended;
         }
     }
@@ -284,8 +255,14 @@ bool DecodeWorker::settle(std::chrono::steady_clock::time_point deadline) {
 
 void DecodeWorker::run() {
     const RunningCount counted;
-    tid_.store(ownThreadId(), std::memory_order_release);
-    lowerThisThread();
+    // A hybrid PC (fast and slow cores): not background work, so not the slow cores (thread_priority.hpp, FastCoresScope; a PC whose processors
+    // are alike and every other platform are left as they were).
+    const FastCoresScope fastCores;
+    // PRIORITY (0.99.120, lane DT2): the application's own, not lowered. J1B ran this thread below normal "so that nothing but decoder blocks is
+    // lost"; on a PC with other processes at about 90 % that gave a decoder costing two thirds of real time 1.75 times its own cost per block and
+    // stalls of 180 ms, and the owner's DAB decoder was handed 85 % of the stream (tests/test_plugin_workers_dab_case.cpp). The DSP thread
+    // and the audio thread are raised above ordinary work (thread_priority.hpp), so a decoder at the same level as every other program cannot
+    // take their turn; it only stops being the program the PC makes wait first.
     // As the DSP thread's (pipeline.cpp): denormals flushed, which also keeps a decoder's output what it was when it ran there; marked
     // real-time, so the settings store refuses it as before; and told which radio it serves, for the host services a decoder calls.
 #if defined(_M_X64) || defined(__x86_64__) || defined(__SSE__)
@@ -295,6 +272,7 @@ void DecodeWorker::run() {
     const PluginRunner::CurrentRadioScope radioScope(radio_);
     beats::Registration beat(beats::kThreadDecoder);
     int empty = 0;
+    bool catchingUp = false;
     while (!stop_.load(std::memory_order_acquire)) {
         beat.beat("decode");
         bool worked = false;
@@ -308,6 +286,21 @@ void DecodeWorker::run() {
             beat.beat("decode");   // (a beat between blocks too: a pass over several handles is not one long silence)
         }
         passes_.fetch_add(1, std::memory_order_release);
+#if defined(_WIN32)
+        // CATCHING UP: a decoder that is a quarter of its queue behind is being kept from running (other programs at the ordinary priority on every
+        // core), and the queue is all that stands between that and a refused block. Until it is nearly empty again the thread runs one step above
+        // the ordinary priority; this is the only time it does. (tests/test_plugin_workers_dab_case.cpp, 90 % load.)
+        {
+            double fill = 0.0;
+            for (const std::shared_ptr<DecodeLane>& lane : lanes_) { fill = std::max(fill, lane->queueFill()); }
+            if (!catchingUp && fill >= 0.25) {
+                catchingUp = ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) != 0;
+            } else if (catchingUp && fill < 0.05) {
+                (void)::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_NORMAL);
+                catchingUp = false;
+            }
+        }
+#endif
         if (worked) {
             empty = 0;
             continue;
@@ -377,9 +370,10 @@ bool DecodeWorker::service(DecodeLane& lane) {
                 lane.image_->process(lane.handle_, block_.data(), head.frames);
             }
         });
-        lane.costNs_.fetch_add(
-            static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count()),
-            std::memory_order_relaxed);
+        const auto tookNs =
+            static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0).count());
+        lane.costNs_.fetch_add(tookNs, std::memory_order_relaxed);
+        lane.totalCostNs_.fetch_add(tookNs, std::memory_order_relaxed);
         if (!ran) { return took; }
         pollText(lane);
     }
