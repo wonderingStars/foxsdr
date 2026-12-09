@@ -38,6 +38,24 @@ plugin would, and its test drives the real module against a fake host.
 20. [Checklist before you ship](#checklist-before-you-ship)
 
 What FoxSDR 0.99.118 added, in one table: [Added in 0.99.118](#added-in-099118).
+What FoxSDR 0.99.121 added: [Added in 0.99.121](#added-in-099121) (four instrument faces).
+
+## Added in 0.99.121
+
+Four new instrument kinds for `CASCADE_CAP_INSTRUMENT`. ABI 3 and host API level 2 are unchanged: a kind is a
+number and a slot map, and a program that does not know a kind draws the plain readout (kind 0) for it, so a plugin
+that declares one still loads and still shows its values. The slot maps are the contract and are written beside each
+`#define` in `src/core/plugin_abi.h`; in short:
+
+| Kind | Value | What the face is | Slots it reads |
+| --- | --- | --- | --- |
+| `CASCADE_INSTRUMENT_COUNTER` | 9 | a bench frequency counter, nine digit tubes | `values[0]` Hz, `[1]` fit precision Hz, `[2]` scatter Hz, `[3]` C/N dB, `[4]` level dBFS, `[5]` drift Hz/s, `[6]` stated clock tolerance ppm, `[7]` gate s; `text[0]` why there is no reading; flag LOCK |
+| `CASCADE_INSTRUMENT_RADIO` | 10 | a digital radio (DAB / DAB+) around the plugin's slideshow picture | `text[0]` station, `[1]` dynamic label, `[2]` mode, `[3]` block, `[4]` ensemble; `values[0]` kbit/s, `[1]` SNR dB, `[2]` 1 while the plugin's own sound plays; flag LOCK |
+| `CASCADE_INSTRUMENT_MORSE` | 11 | a paper-tape Morse sounder (the host draws the tape from the text) | `text[0]` last text, `[1]` call heard; `values[0]` WPM, `[1]` SNR dB; flag LOCK |
+| `CASCADE_INSTRUMENT_STRIP_CHART` | 12 | a strip-chart recorder, up to four pens | `text[0..3]` pen names; `values[0..3]` level dBFS, `[4..7]` SNR dB. The host keeps the trace (bounded, cleared when the plugin stops) |
+
+A slot a plugin has no value for stays zero or empty and is drawn as dashes or not at all, never as a zero. The legacy
+window (`cascade.exe`) draws all four with the plain readout.
 
 ## Added in 0.99.118
 
