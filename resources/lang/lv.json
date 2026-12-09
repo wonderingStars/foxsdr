@@ -5676,6 +5676,7 @@
   "Open this folder": "Atvērt šo mapi",
   "Dismiss": "Noraidīt",
   "Dismiss this request": "Noraidīt šo pieprasījumu",
-  "{} more are listed under SYSTEM, Needed libraries.": "Vēl {} ir sadaļā Sistēma, Nepieciešamās bibliotēkas."
+  "{} more are listed under SYSTEM, Needed libraries.": "Vēl {} ir sadaļā Sistēma, Nepieciešamās bibliotēkas.",
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Pēc kola uzrakstiet savu ieteikto formulējumu un norādiet, kuram teikumam tas paredzēts."
  }
 }

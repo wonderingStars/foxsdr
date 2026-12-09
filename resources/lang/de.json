@@ -5676,6 +5676,7 @@
   "Open this folder": "Diesen Ordner öffnen",
   "Dismiss": "Verwerfen",
   "Dismiss this request": "Diese Anfrage verwerfen",
-  "{} more are listed under SYSTEM, Needed libraries.": "{} weitere stehen unter System, Benötigte Bibliotheken."
+  "{} more are listed under SYSTEM, Needed libraries.": "{} weitere stehen unter System, Benötigte Bibliotheken.",
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Schreiben Sie Ihren Formulierungsvorschlag hinter den Doppelpunkt und geben Sie an, für welchen Satz er gilt."
  }
 }

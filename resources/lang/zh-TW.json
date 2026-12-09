@@ -5676,6 +5676,7 @@
   "Open this folder": "開啟此資料夾",
   "Dismiss": "忽略",
   "Dismiss this request": "忽略此請求",
-  "{} more are listed under SYSTEM, Needed libraries.": "另有 {} 項列在「系統」的「所需的函式庫」中。"
+  "{} more are listed under SYSTEM, Needed libraries.": "另有 {} 項列在「系統」的「所需的函式庫」中。",
+  "Write your suggested wording after the colon, and say which sentence it is for.": "請在冒號後寫出您建議的譯文，並說明它對應哪一句話。"
  }
 }

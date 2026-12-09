@@ -5676,6 +5676,7 @@
   "Open this folder": "Apri questa cartella",
   "Dismiss": "Ignora",
   "Dismiss this request": "Ignora questa richiesta",
-  "{} more are listed under SYSTEM, Needed libraries.": "Altre {} sono elencate in Sistema, Librerie necessarie."
+  "{} more are listed under SYSTEM, Needed libraries.": "Altre {} sono elencate in Sistema, Librerie necessarie.",
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Scrivi dopo i due punti la formulazione che suggerisci e indica per quale frase è."
  }
 }

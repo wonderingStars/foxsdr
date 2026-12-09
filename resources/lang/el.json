@@ -5676,6 +5676,7 @@
   "Open this folder": "Άνοιγμα αυτού του φακέλου",
   "Dismiss": "Απόρριψη",
   "Dismiss this request": "Απόρριψη αυτού του αιτήματος",
-  "{} more are listed under SYSTEM, Needed libraries.": "Άλλα {} εμφανίζονται στο Σύστημα, Απαιτούμενες βιβλιοθήκες."
+  "{} more are listed under SYSTEM, Needed libraries.": "Άλλα {} εμφανίζονται στο Σύστημα, Απαιτούμενες βιβλιοθήκες.",
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Γράψτε τη διατύπωση που προτείνετε μετά την άνω τελεία και πείτε για ποια πρόταση προορίζεται."
  }
 }

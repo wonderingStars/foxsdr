@@ -5676,6 +5676,7 @@
   "Open this folder": "このフォルダーを開く",
   "Dismiss": "閉じる",
   "Dismiss this request": "この要求を閉じる",
-  "{} more are listed under SYSTEM, Needed libraries.": "ほかに {} 件が「システム」の「必要なライブラリ」にあります。"
+  "{} more are listed under SYSTEM, Needed libraries.": "ほかに {} 件が「システム」の「必要なライブラリ」にあります。",
+  "Write your suggested wording after the colon, and say which sentence it is for.": "コロンの後に提案する訳文を書き、どの文についてのものかを書いてください。"
  }
 }

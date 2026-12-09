@@ -164,9 +164,21 @@ std::string validateProblemReportKind(const std::string& kind);
 // (validateFeatureRequestText/Contact, featureRequestTextCharCount and
 // friends): same bounds, same counting, same sentences. These two exist so
 // the page and the tests name what they are checking.
-inline std::string validateProblemReportText(const std::string& text) {
-    return validateFeatureRequestText(text);
-}
+//
+// ONE RULE MORE than the feature request's, and only this page's: a report that
+// is nothing but the start the SUGGEST A BETTER TRANSLATION key puts in the box
+// ("Translation (es): ", see isBareTranslationReportPrefix) is refused, with a
+// sentence that says what to write. The prefix alone is 17 characters, so the
+// length rule cannot see it; both windows call this one function, so both refuse
+// it. The length rule is judged FIRST: empty text still gets its old reason.
+std::string validateProblemReportText(const std::string& text);
+
+// True when `text`, trimmed of white space at both ends, is "Translation (",
+// anything (it may be empty) up to the first ")", then ":" and nothing more:
+// the box as the translation key leaves it, with nothing written after it.
+// Text after the colon, however short, is not bare; neither is a report that
+// only mentions "Translation (es):" somewhere other than at its start.
+bool isBareTranslationReportPrefix(const std::string& text);
 inline std::string validateProblemReportContact(const std::string& contact) {
     return validateFeatureRequestContact(contact);
 }

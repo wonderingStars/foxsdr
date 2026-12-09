@@ -5676,6 +5676,7 @@
   "Open this folder": "Atidaryti šį aplanką",
   "Dismiss": "Atmesti",
   "Dismiss this request": "Atmesti šį prašymą",
-  "{} more are listed under SYSTEM, Needed libraries.": "Dar {} pateikta skyriuje Sistema, Reikalingos bibliotekos."
+  "{} more are listed under SYSTEM, Needed libraries.": "Dar {} pateikta skyriuje Sistema, Reikalingos bibliotekos.",
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Po dvitaškio parašykite siūlomą formuluotę ir nurodykite, kuriam sakiniui ji skirta."
  }
 }
