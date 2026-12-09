@@ -1182,6 +1182,7 @@ src/engine/engine_service.cpp::EngineService::restore::stderr::% %	ALLOW	stderr 
 src/engine/engine_service.cpp::EngineService::stop::stderr::% %	ALLOW	stderr line in a non-shipping or developer path	seed
 src/engine/engine_soundcard.cpp::Engine::launchSoundCardOpen::errassign::out src out restoredprevious out note out refused	ALLOW	engine result text shown to the user	seed
 src/engine/engine_soundcard.cpp::Engine::launchSoundCardOpen::warn::source the sound card % has stopped not reopened by its alsa	ALLOW	engine result text shown to the user	seed
+src/engine/engine_soundcard.cpp::Engine::pollSoundCard::errassign::cascade gui radionotopenedsentence rx restorekeeplabel_ rx s	ALLOW	rewords the open's own failure to say the generator is running; the failure is counted (noteRadioFail) and reported (reportFailedOpen) earlier in this same function	2026-12-09
 src/engine/engine_soundcard.cpp::Engine::pollSoundCard::errassign::r error	ALLOW	engine result text shown to the user	seed
 src/engine/engine_soundcard.cpp::Engine::pollSoundCard::errassign::r error#2	ALLOW	engine result text shown to the user	seed
 src/engine/engine_soundcard.cpp::Engine::pollSoundCard::warn::source the sound card % did not open with new settings nor a	ALLOW	engine_soundcard.cpp:201 noteRadioFail("soundcard", ...) counts a sound card input that would not open, in this same function	sweep-a
