@@ -191,7 +191,14 @@ std::unique_ptr<cascade::source::DeviceSource> makeFake(const std::string& kind)
     return std::make_unique<PlainRadio>();
 }
 
+// A radio that stopped answering and has LEFT THE BUS (0.99.120): since lane SH1 the engine looks at the bus when a native radio's transport is seen dead, and a
+// radio that is still listed has only stalled and is opened again at once - so a stand-in that stays listed forever is reopened by the free-running pass (a new
+// device, a key again), and the cases below that are about the key over a radio that is GONE read the reopened one. Those cases set this: the scan then lists
+// nothing, the engine waits for an arrival, and the key stays gone. SH1's own reopen is tests/test_native_drop_reopen.cpp's.
+std::atomic<bool> g_busEmpty{false};
+
 std::vector<cascade::source::NativeDeviceInfo> fakeScan() {
+    if (g_busEmpty.load()) { return {}; }
     return {{"hackrf", "HackRF One", kHackArgs},
             {"hackrf", "HackRF One (by index)", kHackIndexArgs},
             {"hackrf", "HackRF One B", kHackArgsB},
@@ -312,6 +319,8 @@ struct AppWindowTestAccess {
             if (a.engineApi_->poll_results(a.uiSession_, r, 16) < 16) { break; }
         }
     }
+    // A WHOLE engine pass (Engine::pump(): the workers, the radio's own housekeeping - the stalled-radio reopen of 0.99.120 - and the rest), which pass() above is not.
+    static void pumpWhole(AppWindow& a) { passseam::whole(th::engine(a), [&] { th::engine(a).pump(); }); }
     // THE KEY, as drawToolbar draws it: shown and lit from biasKeyPanel().
     static bool keyShown(AppWindow& a) {
         look(a);
@@ -534,6 +543,7 @@ void testRefusalChangesNothing() {
     th::TestWindow app;
     CHECK(Access::selectNative(app, kHackArgs));
     // The radio refuses every bias-T request from here on.
+    g_busEmpty = true;   // (a radio that stops answering is gone from the bus here: see g_busEmpty)
     Access::failBiasRequests(app, true);
     Access::clearSourceError(app);
     Access::press(app);
@@ -553,8 +563,10 @@ void testRefusalChangesNothing() {
     // power is still on the port. A FRESH radio: on a HackRF a failed control
     // transfer is a radio that stopped answering, and the driver treats the
     // one above as dead from then on (the error says so).
+    g_busEmpty = false;   // (the new window finds the radio again)
     th::TestWindow app2;
     CHECK(Access::selectNative(app2, kHackArgs));
+    g_busEmpty = true;
     Access::tick(app2, true);
     CHECK(Access::keyLit(app2));
     Access::clearSourceError(app2);
@@ -572,6 +584,7 @@ void testRefusalChangesNothing() {
     CHECK(!Access::keyShown(app2));
     CHECK(!Access::sourceError(app2).empty());
     Access::failBiasRequests(app2, false);
+    g_busEmpty = false;
 }
 
 // --- REPAIR ROUND 1 (review of 97815fc) -------------------------------------------
@@ -762,6 +775,7 @@ void testNoKeyOverADeadRadio() {
     CHECK(Access::selectNative(app, kHackArgs));
     CHECK(Access::keyShown(app));
     // A failed control transfer is a HackRF that stopped answering.
+    g_busEmpty = true;   // (...and gone from the bus: see g_busEmpty)
     Access::failBiasRequests(app, true);
     Access::tick(app, true);
     Access::failBiasRequests(app, false);
@@ -769,6 +783,49 @@ void testNoKeyOverADeadRadio() {
     CHECK(!Access::keyShown(app));
     // And a press on it (a stale frame) does nothing and asks nothing.
     Access::press(app);
+    CHECK(!Access::asking(app));
+    g_busEmpty = false;
+}
+
+// F3b (0.99.120, the other half of the g_busEmpty cases): a radio that refused the request and STAYS ON THE BUS. Lane SH1 reopens a native radio that is still listed
+// when its transport is seen dead, so this is what a stalled HackRF does for real: the engine opens it again (a new driver behind a new fake), and the key over the
+// reopened radio is shown, NOT lit - hackrf_source.cpp programs the bias tee OFF on every open, so an unlit key is true of the hardware - the driver's bias tee is off,
+// and nothing is asking. Before 0.99.120 the stand-in stayed listed forever and the cases above read this state by accident.
+void testStalledRadioStillOnTheBusIsReopened() {
+    std::printf("  [12b] a radio that refused the request and is still on the bus is reopened: key shown, not lit, bias tee off, no question\n");
+    g_busEmpty = false;
+    th::TestWindow app;
+    CHECK(Access::selectNative(app, kHackArgs));
+    CHECK(Access::keyShown(app));
+    int made0 = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_reg.m);
+        made0 = g_reg.hackMade;
+    }
+    // The request the key sends is refused: a failed control transfer is a HackRF that stopped answering (the driver latches it dead).
+    Access::failBiasRequests(app, true);
+    Access::tick(app, true);
+    Access::failBiasRequests(app, false);   // (what it is asked to do when it is opened again is not refused)
+    int made = made0;
+    for (int i = 0; i < 400 && made == made0; ++i) {
+        Access::pumpWhole(app);
+        Access::pass(app);
+        std::this_thread::sleep_for(std::chrono::milliseconds(15));
+        std::lock_guard<std::mutex> lk(g_reg.m);
+        made = g_reg.hackMade;
+    }
+    std::printf("      drivers made: %d before, %d now\n", made0, made);
+    CHECK(made > made0);                     // the engine opened the stalled radio again
+    for (int i = 0; i < 40; ++i) {
+        Access::pumpWhole(app);
+        Access::pass(app);
+    }
+    std::printf("      reopened: key shown %d lit %d, driver bias tee %d, asking %d\n", Access::keyShown(app), Access::keyLit(app), Access::driverBiasT(app),
+                Access::asking(app));
+    CHECK(Access::keyShown(app));
+    CHECK(!Access::keyLit(app));
+    CHECK(!Access::driverBiasT(app));
+    CHECK(!Access::radioBiasT(app));
     CHECK(!Access::asking(app));
 }
 
@@ -899,6 +956,7 @@ int main() {
     testOldGlobalSettingIgnored();
     testCheckboxSharesTheRule();
     testNoKeyOverADeadRadio();
+    testStalledRadioStillOnTheBusIsReopened();
     testDialogPromisesOnlyWhatIsKept();
     testStaleViewNeverSwitchesTheOtherRadio();
 
