@@ -568,6 +568,10 @@ int main(int argc, char** argv) {
 
     // ---- host state ----
     FoxReceiverState state{}; state.structSize = sizeof(state);
+    // THE MUTE KEY PRESSED OVER A PLUGIN'S HOLD (lane MU1): the Mute key is the user's own mute and still toggles it, but a plugin that holds the receiver's sound
+    // is not something it can undo. The press is answered where the way out is: the status bar's note goes to the warn tone for a few seconds (ui hold-attention).
+    std::chrono::steady_clock::time_point holdAttentionUntil{};
+    constexpr std::chrono::seconds kHoldAttention{4};
     ListsSnapshot lists;
     std::uint64_t lastListSeq = ~0ull;
     std::uint32_t lastListRadio = 0;         // the radio the lists were last read for (screen stage S6, B1): a new selection re-reads them
@@ -2158,7 +2162,19 @@ int main(int argc, char** argv) {
     });
     ui->on_gain_auto_clicked([&] { FoxCommand c = op(FOXAPI_OP_SET_DEVICE_AGC); c.ival[0] = (state.flags & FOXAPI_RX_DEVICE_AGC) ? 0 : 1; submit(c); });
     // (the bias tee's two callbacks - on -> off at once, and the question's "Turn it on" with the radio the question named - are the signal publisher's: signal_publish.cpp wire())
-    ui->on_stop_muting_plugin([&] { for (const auto& name : lists.muteCauses) { FoxCommand c = op(FOXAPI_OP_DECODER_STOP); std::snprintf(c.text, sizeof(c.text), "%s", name.c_str()); submit(c); } });
+    // ONE "Stop plugin" PRESS (lane MU1): the status bar's single key stops the plugins holding the sound AND the decoders denied part of the stream, each once - the owner's
+    // DAB radio was both at the same moment, and two keys with one name is not "one obvious press".
+    const auto stopPlugins = [&](bool holders) {
+        std::vector<std::string> keys;
+        if (holders) { keys = lists.muteCauses; }
+        std::string text;
+        if (world.fact("fact.plugin.starved", text)) { for (const auto& d : cascade::gui::parseStarvedFact(text)) { keys.push_back(d.key); } }
+        std::sort(keys.begin(), keys.end());
+        keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+        for (const auto& name : keys) { FoxCommand c = op(FOXAPI_OP_DECODER_STOP); std::snprintf(c.text, sizeof(c.text), "%s", name.c_str()); submit(c); }
+    };
+    ui->on_stop_muting_plugin([&] { stopPlugins(true); });
+    ui->on_stop_starved_plugin([&] { stopPlugins(false); });   // the "missed part of the signal" note's key (shown when nothing else is offering one): the decoders it names
     ui->on_open_updates_store([&] { publisher.openStorePage(); });   // the status bar's "N plugin updates available" - Open (lane G)
     ui->on_retune_go_back([&] { submit(op(FOXAPP_OP_RETUNE_UNDO)); });   // "Retuned for X" - Go back (lane E18)
 
@@ -2893,7 +2909,10 @@ int main(int argc, char** argv) {
             c.ival[1] = nextRoute(routeOfWord(radioFacts[static_cast<std::size_t>(std::clamp(r - 1, 0, kMaxRadios - 1))].audio));
             submit(c);
         });
-        wm.on_mute_clicked([&](int r) { FoxCommand c = op(FOXAPI_OP_SET_MUTED); c.ival[0] = (stateOf(r).flags & FOXAPI_RX_MUTED) ? 0 : 1; submit(c, static_cast<std::uint32_t>(r)); });
+        wm.on_mute_clicked([&](int r) {
+            if (cascade::gui::pluginMuteDown(stateOf(r))) { holdAttentionUntil = std::chrono::steady_clock::now() + kHoldAttention; }
+            FoxCommand c = op(FOXAPI_OP_SET_MUTED); c.ival[0] = (stateOf(r).flags & FOXAPI_RX_MUTED) ? 0 : 1; submit(c, static_cast<std::uint32_t>(r));
+        });
         wm.on_solo_clicked([&](int r) {
             FoxCommand c = op(FOXAPI_OP_RADIO_SOLO);
             c.ival[0] = soloRadio == r ? 0 : r;
@@ -3321,7 +3340,10 @@ int main(int argc, char** argv) {
         const std::string id(idS);
         if (vehicle.shortcut(id)) { return; }   // vehicle mode: its own STOP / START, the sound keys; nothing else works what its screen covers
         if (id == "startStop") { FoxCommand c = op(FOXAPI_OP_RUN); c.ival[0] = (state.flags & FOXAPI_RX_RUNNING) ? 0 : 1; submit(c); }
-        else if (id == "mute") { FoxCommand c = op(FOXAPI_OP_SET_MUTED); c.ival[0] = (state.flags & FOXAPI_RX_MUTED) ? 0 : 1; submit(c); }
+        else if (id == "mute") {
+            if (cascade::gui::pluginMuteDown(state)) { holdAttentionUntil = std::chrono::steady_clock::now() + kHoldAttention; }
+            FoxCommand c = op(FOXAPI_OP_SET_MUTED); c.ival[0] = (state.flags & FOXAPI_RX_MUTED) ? 0 : 1; submit(c);
+        }
         else if (id == "volumeUp") { setVolume(state.volume + 0.05); }
         else if (id == "volumeDown") { setVolume(state.volume - 0.05); }
         else if (id == "squelchUp") { setSquelch(std::min(0.0, (squelchAuto(state.squelchDb) ? -120.0 : state.squelchDb) + 2.0)); }
@@ -4095,6 +4117,12 @@ int main(int argc, char** argv) {
         ui->set_bias_question_text(ss(std::string(state.deviceName) + ": FoxSDR will switch it on again whenever this radio is opened, until you turn it off."));
         ui->set_muted_by(ss(cascade::gui::pluginMuteDown(state) ? state.audioMutedBy : ""));   // the mute is really down (gui/tuning_reads.hpp)
         ui->set_playing_note(ss(cascade::gui::programmeNote(state)));                          // ...or a plugin's own sound is playing in its place
+        ui->set_hold_attention(std::chrono::steady_clock::now() < holdAttentionUntil && cascade::gui::pluginMuteDown(state));   // the Mute key was just pressed over a plugin's hold (lane MU1)
+        {   // A RUNNING I/Q DECODER DENIED PART OF THE STREAM (lane MU1): the engine's verdict of the last ten seconds, said beside the hold note
+            std::string starved;
+            if (!world.fact("fact.plugin.starved", starved)) { starved.clear(); }
+            ui->set_starved_note(ss(cascade::gui::starvedNote(cascade::gui::parseStarvedFact(starved))));
+        }
         {   // WHAT THE RADIO WAS LAST RETUNED FOR BY ITSELF, while there is a way back from it (lane E18)
             std::string retunedFor;
             if (!world.fact("fact.retune.what", retunedFor)) { retunedFor.clear(); }

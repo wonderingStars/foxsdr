@@ -4638,6 +4638,13 @@ private:
     // that moves no listSeq (ApiLiveBlock), rebuilt only when its own fingerprint moved. Once a pass, from
     // publishApiLists, on the pumping thread.
     void refreshPatchLive();
+    // WHICH RUNNING I/Q DECODERS ARE BEING DENIED PART OF THE STREAM (lane MU1; core/iq_loss_watch.hpp): once every half second from publishApiLists, on the pumping
+    // thread, each radio's runner is READ (publishIqShed: its bounded publish read, the existing shedFrames counts) and judged. The verdict is the text of
+    // fact.plugin.starved and part of the lists' fingerprint, so the lists are rebuilt when a decoder goes over the line and again when it comes back.
+    void refreshIqLoss();
+    std::array<cascade::core::IqLossWatch, kMaxReceivers> iqLoss_;
+    std::chrono::steady_clock::time_point iqLossAt_{};
+    std::string iqLossText_;
     std::shared_ptr<const ApiLiveBlock> apiLive_;
     // The pass's readings before they are text: kept between passes so that a pass which finds nothing new (the common
     // one) reuses the room and allocates nothing. `ref` points at what the strings of the entry come from (an

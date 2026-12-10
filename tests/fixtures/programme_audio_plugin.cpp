@@ -3,16 +3,35 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "plugin_abi.h"
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <new>
 
 namespace {
-std::atomic<bool> g_play{true};
+// MU1 (0.99.120): two switches for the runs that need a decoder that HOLDS the receiver's sound and plays none, or one the DSP thread cannot keep
+// up with. Both are off unless the environment names them, so every existing test sees the fixture it always saw.
+//   FOXSDR_PROGRAMME_FIXTURE_SILENT=1     starts with nothing to play (a DAB radio with no ensemble): its preset still silences the receiver
+//   FOXSDR_PROGRAMME_FIXTURE_BURN_US=<n>  process() spends n microseconds of the DSP thread's time on every block (the runner then sheds it)
+bool startsPlaying() {
+    const char* v = std::getenv("FOXSDR_PROGRAMME_FIXTURE_SILENT");
+    return !(v != nullptr && v[0] == '1');
+}
+long burnUs() {
+    const char* v = std::getenv("FOXSDR_PROGRAMME_FIXTURE_BURN_US");
+    return v != nullptr ? std::atol(v) : 0L;
+}
+std::atomic<bool> g_play{startsPlaying()};
 struct Instance { std::uint64_t frame = 0; };
 void* create(double, double) { return new (std::nothrow) Instance(); }
-void process(void*, const float*, size_t) {}
+void process(void*, const float*, size_t) {
+    static const long us = burnUs();
+    if (us <= 0) { return; }
+    const auto until = std::chrono::steady_clock::now() + std::chrono::microseconds(us);
+    while (std::chrono::steady_clock::now() < until) {}
+}
 int32_t text(void*, char*, size_t) { return 0; }
 void destroy(void* h) { delete static_cast<Instance*>(h); }
 int32_t active(void*) { return g_play.load() ? 1 : 0; }

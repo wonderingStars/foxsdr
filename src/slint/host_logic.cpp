@@ -555,13 +555,14 @@ std::vector<StatusCardModel> statusCards(const FoxReceiverState& s, const HostEx
         StatusCardModel c;
         c.key = cascade::i18n::tr("SINK");
         const bool open = (s.flags & FOXAPI_RX_SINK_OPEN) != 0;
-        const bool muted = cascade::gui::masterMuteLamp(s);
+        const bool muted = cascade::gui::masterMuteLamp(s);     // the user's own Mute key
+        const bool held = cascade::gui::pluginMuteDown(s);      // a plugin has the sound and plays none (lane MU1): said as HELD, never as a mute the key cannot undo
         const bool opening = (s.audioFlags & FOXAPI_AUDIO_OPENING) != 0;
         const bool everOpened = (s.audioFlags & FOXAPI_AUDIO_EVER_OPENED) != 0;
         if (opening) { c.value = cascade::i18n::tr("OPENING"); c.detail = cascade::i18n::tr("waiting for the output device"); c.lines = {c.detail}; }
         else if (open) {
-            c.value = muted ? cascade::i18n::tr("MUTED") : cascade::i18n::tr("OPEN");
-            c.tone = muted ? CardTone::Warn : CardTone::Good;
+            c.value = muted ? cascade::i18n::tr("MUTED") : held ? cascade::i18n::tr("HELD") : cascade::i18n::tr("OPEN");
+            c.tone = (muted || held) ? CardTone::Warn : CardTone::Good;
             const std::string playing = s.audioPlayingPlugin[0] != '\0' ? cascade::core::formatText(cascade::i18n::tr("playing: %s"), s.audioPlayingPlugin) : cascade::core::formatText(cascade::i18n::tr("playing %s"), modeName(s.demodMode));
             c.detail = joinDot({s.sinkName, playing});
             c.lines = {s.sinkName};

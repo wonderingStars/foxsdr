@@ -2875,6 +2875,26 @@ std::uint64_t PluginRunner::publishStatusGeneration() const {
     return publishKept_.statusGen;
 }
 
+bool PluginRunner::publishIqShed(std::vector<IqShedRow>& rows, double& rateHz) const {
+    std::unique_lock<stall::TaggedMutex> lock(mutex_, std::defer_lock);
+    const bool fresh = lockForPublish(lock);
+    const std::lock_guard<std::mutex> kept(publishMutex_);
+    if (fresh) {
+        publishKept_.shed.clear();
+        const auto take = [&](const auto& i) { publishKept_.shed.push_back({i.key, i.name, i.shedFrames}); };
+        for (const IqInstance& i : iqInstances_) { take(i); }
+        for (const ImageInstance& i : imageInstances_) {
+            if (i.inputKind != CASCADE_INPUT_AUDIO) { take(i); }   // (an audio-input picture decoder is never shed)
+        }
+        publishKept_.shedRateHz = iqRateHz_;
+        publishKept_.shedRead = true;
+        lock.unlock();
+    }
+    rows = publishKept_.shed;
+    rateHz = publishKept_.shedRateHz;
+    return publishKept_.shedRead;
+}
+
 std::vector<DecoderStatus> PluginRunner::publishStatus() const {
     (void)publishStatusGeneration();
     const std::lock_guard<std::mutex> kept(publishMutex_);

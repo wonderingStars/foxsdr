@@ -162,7 +162,7 @@ component Sheet inherits Rectangle {
     }
 }
 
-// A NOTE IN THE STATUS BAR: one sentence and the key that answers it ("Sound muted by ..." or "Playing sound from ..." / "Stop plugin", "Retuned for ..." / "Go back"), in the tone's ground. It asks for its sentence and its key; when
+// A NOTE IN THE STATUS BAR: one sentence and the key that answers it ("Sound is held by ..." or "Playing sound from ..." / "Stop plugin", "Retuned for ..." / "Go back"), in the tone's ground. It asks for its sentence and its key; when
 // the bar has less, the sentence is cut short with an ellipsis (the whole of it is the tip while it is cut, and the accessible label always), down to the key alone.
 component StatusNote inherits Rectangle {
     in property <string> text;
@@ -251,6 +251,8 @@ export component MainWindow inherits Window {
     in property <string> bias-question-text;
     in property <string> muted-by;                   // "" = no banner
     in property <string> playing-note;               // "" = none; a plugin's own sound is playing over its mute: the whole sentence, from the host
+    in property <bool> hold-attention;               // the Mute key was just pressed while a plugin holds the sound: its note is in the warn tone for a few seconds (lane MU1)
+    in property <string> starved-note;               // "" = none; a running I/Q decoder was denied part of the stream: the whole sentence, from the host (lane MU1)
     in property <string> updates-note;                // "" = no note: "N plugin updates available", counted at start from the plugin list already on disk (lane G)
     in property <string> updates-note-tip;           // its key's tip: the date of that list, and what the key does
     in property <string> retuned-for;                // "" = no line: what the radio was last retuned for by itself (fact.retune.what, lane E18)
@@ -448,6 +450,7 @@ export component MainWindow inherits Window {
     callback bias-tee-clicked;                       // on -> off at once; off -> on opens the question
     callback bias-tee-confirmed;
     callback stop-muting-plugin;
+    callback stop-starved-plugin;
     callback open-updates-store;                     // the updates note's key: the same thing the DECODE row's store key does
     callback retune-go-back;                         // FOXAPP_OP_RETUNE_UNDO
     callback running-stop(string);                   // the module file: stop it
@@ -1066,7 +1069,7 @@ export component MainWindow inherits Window {
                     // THE KEYS KEEP THEIR WORDS, THE CHIPS GIVE WAY (lane S1, the S6 leftover: "Report a bug / dislike" ran past the window's edge at 1280 in 15 languages when several radios were open, and
                     // at 800 the keys were pushed out by chips that cannot shrink below their lamp, key and value). The chips live in an area of their own that takes what the keys leave and clips there; a
                     // chip whose cell does not fit in that area is not drawn (it would be a clipped half chip), and the first chip always is. The keys are a group with the width of their words.
-                    // THE TWO NOTES ("Sound muted by ...", "Retuned for ...") sit between the chips and the keys, and the chips give way to them first: the chips area takes what the notes and the keys leave.
+                    // THE TWO NOTES ("Sound is held by ...", "Retuned for ...") sit between the chips and the keys, and the chips give way to them first: the chips area takes what the notes and the keys leave.
                     // A note that does not fit is cut short with an ellipsis, down to just its key (its sentence stays in its tip and in its accessible label), so the keys and the clock never move.
                     chips-area := Rectangle { width: max(0px, sbar.width - 4px - sbar.notes-w - status-keys.preferred-width); clip: true;
                         HorizontalLayout { padding-left: 0px; spacing: 0px; alignment: start;
@@ -1085,8 +1088,18 @@ export component MainWindow inherits Window {
                     }
                     Rectangle { width: sbar.notes-w; clip: true;   // the notes: room for what they ask for, never more than the chips and the keys leave
                         notes-row := HorizontalLayout { x: 0px; width: parent.width; spacing: 6px; alignment: end;
-                            if root.muted-by != "" : StatusNote { text: @tr("Sound muted by {}", root.muted-by); key-label: @tr("Stop plugin"); tone: CardTone.warn; key-clicked => { root.stop-muting-plugin(); } }
-                            if root.muted-by == "" && root.playing-note != "" : StatusNote { text: root.playing-note; key-label: @tr("Stop plugin"); tone: CardTone.neutral; key-clicked => { root.stop-muting-plugin(); } }
+                            // A PLUGIN HOLDING THE SOUND IS NOT A MUTE (lane MU1): it has the receiver's sound and plays nothing, and the Mute key cannot give that back - this key can.
+                            // Neutral until the Mute key is pressed over it, then the warn tone for a few seconds, so the press is answered where the way out is.
+                            // ONE "Stop plugin" KEY (lane MU1): the sound note (a plugin holds the sound, or a plugin's own sound is playing) and the "missed part of the signal" note are one sentence
+                            // pair on one note when both are there, with the one key - it stops the holders and the starved decoders together. Neutral until the Mute key is pressed over a hold,
+                            // then the warn tone for a few seconds; the warn tone for as long as a decoder is starved.
+                            if root.muted-by != "" || root.playing-note != "" : StatusNote {
+                                text: (root.muted-by != "" ? @tr("Sound is held by {}, which is not playing anything.", root.muted-by) : root.playing-note) + (root.starved-note != "" ? " " + root.starved-note : "");
+                                key-label: @tr("Stop plugin");
+                                tone: (root.starved-note != "" || (root.muted-by != "" && root.hold-attention)) ? CardTone.warn : CardTone.neutral;
+                                key-clicked => { root.stop-muting-plugin(); }
+                            }
+                            if root.muted-by == "" && root.playing-note == "" && root.starved-note != "" : StatusNote { text: root.starved-note; key-label: @tr("Stop plugin"); tone: CardTone.warn; key-clicked => { root.stop-starved-plugin(); } }
                             if root.retuned-for != "" : StatusNote { text: @tr("Retuned for {}", root.retuned-for); key-label: @tr("Go back"); tone: CardTone.neutral;
                                 key-tooltip: @tr("Puts back the frequency, the mode and the passband from before");
                                 key-clicked => { root.retune-go-back(); } }

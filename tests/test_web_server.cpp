@@ -3037,6 +3037,41 @@ run().then((s) => console.log(s)).catch((e) => { console.error(e); process.exit(
 
 }  // namespace
 
+// LANE MU1 (0.99.120): a plugin that holds the receiver's sound is not a mute. The page's badge says who has the sound, and the MUTE lamp follows the
+// user's own mute (status.muted) and nothing else - a lit lamp the MUTE button cannot put out is what the owner reported (9 Dec 2026).
+void testPageDoesNotCallAPluginsHoldAMute() {
+    WebServer server;
+    server.setStatusProvider([]() {
+        RadioStatus s = sampleStatus();
+        s.audioMutedBy = "Programme Audio Fixture";
+        return s;
+    });
+    std::string error;
+    const int port = startOnFreePort(server, loopbackConfig(), error);
+    CHECK(port > 0);
+    if (port <= 0) { return; }
+    httplib::Client cli("127.0.0.1", port);
+    cli.set_connection_timeout(5, 0);
+    cli.set_read_timeout(5, 0);
+    auto js = cli.Get("/app.js");
+    CHECK(static_cast<bool>(js));
+    if (js) {
+        CHECK(js->body.find("has the sound") != std::string::npos);
+        CHECK(js->body.find("'muted by '") == std::string::npos);
+        // The lamp is lit by the user's mute alone: the old rule also lit it for audioMutedBy.
+        CHECK(js->body.find("lamp('lampMute', !!s.muted, 'warn')") != std::string::npos);
+        CHECK(js->body.find("!!s.muted || !!s.audioMutedBy") == std::string::npos);
+    }
+    auto st = cli.Get("/api/status");
+    CHECK(static_cast<bool>(st));
+    if (st) {
+        const auto j = nlohmann::json::parse(st->body, nullptr, false);
+        CHECK(j.is_object() && j.value("audioMutedBy", std::string()) == "Programme Audio Fixture");
+        CHECK(j.is_object() && j.contains("muted") && !j["muted"].get<bool>());
+    }
+    server.stop();
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------------------
 // feat/web-bookmarks: the page's MUTE and START/STOP, and the live-update stream (GET /api/events)
 // ---------------------------------------------------------------------------------------------------------------------------------------
@@ -3899,6 +3934,7 @@ int main() {
     testThePageKeyIsHeldAndReleases();
     testLosingTheSessionMidHoldLetsGoOfTheKey();
     testStartStopAndMuteGoToTheSession();
+    testPageDoesNotCallAPluginsHoldAMute();
     testEventsRequireAuth();
     testEventsPushTheStatusOnChange();
     testEventListenerCapAndFanOut();

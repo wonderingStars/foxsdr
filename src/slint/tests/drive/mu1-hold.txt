@@ -1,0 +1,13 @@
+#! frames=900 size=1600x900 bank=1 plugins=programme-audio@1.0.0 pluginsdir=fixture config=mu1-hold.json FOXSDR_PROGRAMME_FIXTURE_SILENT=1
+# mu1-hold (lane MU1, 0.99.120): a decoder that holds the receiver's sound and plays none - the owner's DAB radio. What the window says, and what the Mute key does.
+10 state running == 1
++60 state fact.mute.subject == "Programme Audio Fixture"
+state muted == 0
+shot "mu1-1-hold.png"
+dump
+key m
++10 state muted == 1
+shot "mu1-2-after-first-m.png"
+key m
++10 state muted == 0
+shot "mu1-3-after-second-m.png"

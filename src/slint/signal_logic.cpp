@@ -485,7 +485,7 @@ SinkChip sinkChip(const FoxReceiverState& st) {
         c.word = tr("DEAD");
         c.tone = Tone::Err;
     } else if (muted) {
-        c.word = tr("MUTED");
+        c.word = tr("HELD");   // a plugin has the receiver's sound and plays none: not the user's mute, which the Mute key puts out (lane MU1)
         c.tone = Tone::Warn;
     }
     return c;
@@ -1334,7 +1334,7 @@ SinksModel readSinks(TableReader& t, const FoxReceiverState& st) {
     }
     m.lead_notice = audioLeadNotice(factOf(t, "fact.audio.leadNote"));
     if (cascade::gui::pluginMuteDown(st)) {
-        m.muted_by = cc::formatText(tr("Muted by %s"), st.audioMutedBy);
+        m.muted_by = cc::formatText(tr("Held by %s"), st.audioMutedBy);
         m.muted_note = tr("sound returns when the plugin stops");
     }
     m.playing_note = cascade::gui::programmeNote(st);   // the plugin's own sound is playing over its mute
@@ -1396,7 +1396,10 @@ RecorderModel readRecorder(TableReader& t, const FoxReceiverState& st, const Rea
     } else if (audioOn) {
         m.audio_progress = takeProgress(Take::Audio, audio.seconds, audio.bytes);
         // THE TAKE IS SILENT while a plugin mutes the audio: the counters climb as for a real capture, so this is the only place that can say so.
-        if (cascade::gui::audioHardMuted(st) && st.audioMutedBy[0] != '\0') { m.muted_warning = cc::formatText(tr("Muted by %s - this take is silent"), st.audioMutedBy); }
+        if (cascade::gui::audioHardMuted(st) && st.audioMutedBy[0] != '\0') {
+            m.muted_warning = cascade::gui::pluginMuteDown(st) ? cc::formatText(tr("Held by %s - this take is silent"), st.audioMutedBy)   // (a plugin has the sound and plays none)
+                                                               : cc::formatText(tr("Muted by %s - this take is silent"), st.audioMutedBy);   // (the user's Mute key over a plugin's sound)
+        }
     }
     if ((st.flags & FOXAPI_RX_RUNNING) == 0u && taping) { m.hint = tr("(press Play to feed the recorders)"); }
 

@@ -64,6 +64,7 @@
 
 #include "core/host_image.hpp"
 #include "core/iq_decode_worker.hpp"
+#include "core/iq_loss_watch.hpp"
 #include "core/iq_rate_feed.hpp"
 #include "core/plugin_abi.h"
 #include "core/plugin_fault.hpp"
@@ -587,6 +588,10 @@ public:
     std::string publishPlayingPlugin() const;                                                    // playingPlugin
     std::uint32_t publishTxBits(const std::string& pluginKey) const;                              // txBits
     std::vector<DecoderStatus> publishStatus() const;                                            // the rows publishStatusGeneration() last answered for, or newer
+    // THE FRAMES EACH RUNNING I/Q DECODER WAS NOT HANDED (shedFrames, cumulative) and the rate of the stream they are fed at, for core/iq_loss_watch.hpp (lane MU1:
+    // the window's "<plugin> missed part of the signal"). READS counts that already exist and changes nothing. Waits at most kPublishWait for mutex_ like the
+    // reads above and otherwise answers with what it read the last time it had it; false when the runner has never been read.
+    bool publishIqShed(std::vector<IqShedRow>& rows, double& rateHz) const;
     // statusGeneration() OF THE ROWS publishStatus() WILL ANSWER WITH, for the list fingerprint: hashing the live counter beside rows that could not be read
     // would build a block from the old rows under the new number, and nothing would ever build it again. Takes the new rows when the lock allows.
     std::uint64_t publishStatusGeneration() const;
@@ -1019,6 +1024,9 @@ private:
         std::map<std::string, std::uint32_t> txBits;
         std::vector<DecoderStatus> status;
         std::uint64_t statusGen = 0;
+        std::vector<IqShedRow> shed;   // publishIqShed's
+        double shedRateHz = 0.0;
+        bool shedRead = false;
     };
     mutable std::mutex publishMutex_;
     mutable PublishKept publishKept_;

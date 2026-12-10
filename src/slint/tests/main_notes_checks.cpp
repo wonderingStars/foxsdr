@@ -157,8 +157,9 @@ bool sameAbove(const Frame& a, const Frame& b, int yLimit, int* firstDiffY = nul
 }
 
 const char* const kLongMuted = "APRS decoder, FT8 decoder, POCSAG pager, ADS-B Aircraft Decoder and 3 more plugins";
-// the words the window shows: @tr("Sound muted by {}", names) in English
-std::string mutedSentence(const std::string& who) { return "Sound muted by " + who; }
+// the words the window shows: @tr("Sound is held by {}, which is not playing anything.", names) in English (lane MU1: a plugin holding the sound is not a mute)
+std::string mutedSentence(const std::string& who) { return "Sound is held by " + who + ", which is not playing anything."; }
+const char* const kStarvedNote = "APRS decoder missed part of the signal: this computer is not keeping up, so it may decode nothing.";
 std::string retunedSentence(const std::string& what) { return "Retuned for " + what; }
 
 }  // namespace
@@ -170,14 +171,15 @@ int runStatusNoteChecks() {
     auto ui = MainWindow::create();
     dress(ui);
     ui->set_pages(modelOf(std::vector<PageTab>{makeMapPage()}));
-    int stops = 0, backs = 0, zoomOut = 0, opens = 0;
+    int stops = 0, backs = 0, zoomOut = 0, opens = 0, starvedStops = 0;
     ui->on_stop_muting_plugin([&] { ++stops; });
+    ui->on_stop_starved_plugin([&] { ++starvedStops; });
     ui->on_retune_go_back([&] { ++backs; });
     ui->on_open_updates_store([&] { ++opens; });
     ui->global<KitEvents>().on_page_map_zoom_key([&](int, int d) { if (d < 0) { ++zoomOut; } });
     const char* picDir = std::getenv("FOXSDR_D1_PICTURES");
 
-    struct State { const char* name; std::string muted; std::string retuned; std::string updates = ""; std::string playing = ""; };
+    struct State { const char* name; std::string muted; std::string retuned; std::string updates = ""; std::string playing = ""; std::string starved = ""; bool attention = false; };
     const std::vector<State> states = {
         {"muted", "APRS decoder", ""},
         {"retuned", "", "Page Probe C"},
@@ -189,8 +191,12 @@ int runStatusNoteChecks() {
         {"long-all-three", kLongMuted, "Page Probe C", "3 plugin updates available"},
         {"playing", "", "", "", "Playing sound from TETRA Monitor"},   // 0.99.119: a plugin's own sound is playing over its mute
         {"playing-both", "", "Page Probe C", "", "Playing sound from TETRA Monitor"},
+        {"attention", "APRS decoder", "", "", "", "", true},                      // lane MU1: the Mute key was just pressed over the hold: the same note in the warn tone
+        {"starved", "", "", "", "", kStarvedNote},                                 // lane MU1: a decoder denied part of the stream, nothing else on the bar: its own Stop plugin key
+        {"held-starved", "APRS decoder", "", "", "", kStarvedNote},               // the owner's DAB radio: both at once - ONE Stop plugin key
+        {"starved-both", "", "Page Probe C", "", "", kStarvedNote},
     };
-    const auto setState = [&](const State* s) { ui->set_muted_by(ss(s ? s->muted : "")); ui->set_playing_note(ss(s ? s->playing : "")); ui->set_retuned_for(ss(s ? s->retuned : "")); ui->set_updates_note(ss(s ? s->updates : "")); ui->set_updates_note_tip(ss(s && !s->updates.empty() ? "Counted from the plugin list saved on this computer on 2026-12-05. Opens the plugin store." : "")); };
+    const auto setState = [&](const State* s) { ui->set_muted_by(ss(s ? s->muted : "")); ui->set_playing_note(ss(s ? s->playing : "")); ui->set_starved_note(ss(s ? s->starved : "")); ui->set_hold_attention(s && s->attention); ui->set_retuned_for(ss(s ? s->retuned : "")); ui->set_updates_note(ss(s ? s->updates : "")); ui->set_updates_note_tip(ss(s && !s->updates.empty() ? "Counted from the plugin list saved on this computer on 2026-12-05. Opens the plugin store." : "")); };
 
     struct Size { std::uint32_t w, h; };
     const Size sizes[] = {{1024, 640}, {1280, 720}, {1920, 1080}};
@@ -245,11 +251,11 @@ int runStatusNoteChecks() {
         for (const State& st : states) {
             setState(&st);
             renderAt();
-            const bool hasMuted = !st.muted.empty(), hasPlaying = !st.playing.empty(), hasRetuned = !st.retuned.empty(), hasUpdates = !st.updates.empty();
+            const bool hasMuted = !st.muted.empty(), hasPlaying = !st.playing.empty(), hasRetuned = !st.retuned.empty(), hasUpdates = !st.updates.empty(), hasStarved = !st.starved.empty();
             const auto stop = keyBox(ui, "Stop plugin");
             const auto back = keyBox(ui, "Go back");
             const auto openKey = keyBox(ui, "Open");
-            CHECKV((hasMuted || hasPlaying) == stop.has_value(), "%ux%u '%s': Stop plugin key present=%d wanted %d", sz.w, sz.h, st.name, stop ? 1 : 0, (hasMuted || hasPlaying) ? 1 : 0);
+            CHECKV((hasMuted || hasPlaying || hasStarved) == stop.has_value(), "%ux%u '%s': Stop plugin key present=%d wanted %d", sz.w, sz.h, st.name, stop ? 1 : 0, (hasMuted || hasPlaying || hasStarved) ? 1 : 0);
             CHECKV(hasRetuned == back.has_value(), "%ux%u '%s': Go back key present=%d wanted %d", sz.w, sz.h, st.name, back ? 1 : 0, hasRetuned ? 1 : 0);
             CHECKV(hasUpdates == openKey.has_value(), "%ux%u '%s': the updates note's Open key present=%d wanted %d", sz.w, sz.h, st.name, openKey ? 1 : 0, hasUpdates ? 1 : 0);
             const auto inBar = [&](const char* what, const std::optional<Box>& b) {
@@ -277,11 +283,18 @@ int runStatusNoteChecks() {
                 if (openKey && back) { CHECKV(!openKey->hits(*back), "%ux%u '%s': the updates key lies on the Go back key", sz.w, sz.h, st.name); }
             }
             // clickable: a real click at the centre of each key reaches its callback, once
-            if (stop) { stops = 0; click(ui->window(), stop->cx(), stop->cy()); CHECKV(stops == 1, "%ux%u '%s': a click on Stop plugin gave %d calls", sz.w, sz.h, st.name, stops); }
+            if (stop) {   // ONE key, and it is the hold's or the playing note's when there is one; the starved note's own only when it stands alone
+                stops = 0; starvedStops = 0;
+                click(ui->window(), stop->cx(), stop->cy());
+                const bool alone = !hasMuted && !hasPlaying;
+                CHECKV(alone ? (starvedStops == 1 && stops == 0) : (stops == 1 && starvedStops == 0), "%ux%u '%s': a click on Stop plugin gave %d hold calls and %d starved calls", sz.w, sz.h, st.name, stops, starvedStops);
+            }
+            if (hasStarved && !hasMuted) { CHECKV(textBox(ui, st.starved).has_value(), "%ux%u '%s': the missed-signal sentence is not in the accessibility tree", sz.w, sz.h, st.name); }
             if (openKey) { opens = 0; click(ui->window(), openKey->cx(), openKey->cy()); CHECKV(opens == 1, "%ux%u '%s': a click on Open (the updates note) gave %d calls", sz.w, sz.h, st.name, opens); }
             if (back) { backs = 0; click(ui->window(), back->cx(), back->cy()); CHECKV(backs == 1, "%ux%u '%s': a click on Go back gave %d calls", sz.w, sz.h, st.name, backs); }
             // the sentences are named for the accessibility tree whole, whatever the room
-            if (hasMuted) { CHECKV(textBox(ui, mutedSentence(st.muted)).has_value(), "%ux%u '%s': the muted sentence is not in the accessibility tree", sz.w, sz.h, st.name); }
+            // (with a starved decoder as well, the hold sentence and the missed-signal sentence are ONE note with the one key: the accessible label is both)
+            if (hasMuted) { CHECKV(textBox(ui, mutedSentence(st.muted) + (hasStarved ? " " + st.starved : std::string())).has_value(), "%ux%u '%s': the held sentence is not in the accessibility tree", sz.w, sz.h, st.name); }
             if (hasPlaying) {
                 CHECKV(textBox(ui, st.playing).has_value(), "%ux%u '%s': the playing sentence is not in the accessibility tree", sz.w, sz.h, st.name);
                 CHECKV(!textBox(ui, mutedSentence("TETRA Monitor")).has_value(), "%ux%u '%s': the bar still says muted", sz.w, sz.h, st.name);
@@ -313,8 +326,12 @@ int runStatusNoteChecks() {
                 const auto& q = f.px[static_cast<std::size_t>(y) * f.width + static_cast<std::size_t>(x)];
                 return (static_cast<std::uint32_t>(q.r) << 16) | (static_cast<std::uint32_t>(q.g) << 8) | static_cast<std::uint32_t>(q.b);
             };
-            const auto warn = ground(states[0], mutedSentence(states[0].muted));
+            const auto warn = ground(states[10], mutedSentence(states[10].muted));       // the hold note with the Mute key just pressed over it
+            const auto held = ground(states[0], mutedSentence(states[0].muted));         // the hold note as it stands: quiet, not an alarm
+            const auto starvedGround = ground(states[11], states[11].starved);           // the missed-signal note is a warning
             const auto neutral = ground(states[1], retunedSentence(states[1].retuned));
+            CHECKV(held && neutral && starvedGround && warn && *held == *neutral && *starvedGround == *warn && *held != *warn, "%ux%u: the hold note's ground is %06x (neutral %06x, attention %06x, missed-signal %06x)",
+                   sz.w, sz.h, held ? *held : 0u, neutral ? *neutral : 0u, warn ? *warn : 0u, starvedGround ? *starvedGround : 0u);
             const auto playing = ground(states[8], states[8].playing);
             CHECKV(warn && neutral && playing && *playing == *neutral && *playing != *warn, "%ux%u: the playing note's ground is %06x (neutral %06x, warning %06x)",
                    sz.w, sz.h, playing ? *playing : 0u, neutral ? *neutral : 0u, warn ? *warn : 0u);
