@@ -6935,15 +6935,21 @@ std::string Engine::muteSubjectText() const {
 
 // WHICH OF THE PLUGINS NAMED IN mutedBy_ HAVE SOUND OF THEIR OWN (lane MU2): (module file, display name) for each, in the order of mutedBy_. A plugin that is not
 // in the mute states any more (unloaded between two passes) counts as having sound of its own - the wording lane MU1 gave every holder.
+// (muteHolderHasOwnSound allocates nothing: the lists' fingerprint, which a pass computes every time, asks it per holder - 0.99.120 gate, test_engine_publish_alloc case F.)
+bool Engine::muteHolderHasOwnSound(std::size_t i) const {
+    if (i >= mutedByKeys_.size()) { return true; }
+    const std::string& key = mutedByKeys_[i];
+    for (const cascade::core::MutePlugin& m : muteStates_) {
+        if (m.key == key) { return m.ownSound; }
+    }
+    return true;
+}
+
 std::vector<std::pair<std::string, std::string>> Engine::muteHoldersOfKind(bool ownSound) const {
     std::vector<std::pair<std::string, std::string>> out;
     for (std::size_t i = 0; i < mutedBy_.size(); ++i) {
         const std::string key = i < mutedByKeys_.size() ? mutedByKeys_[i] : std::string();
-        bool own = true;
-        for (const cascade::core::MutePlugin& m : muteStates_) {
-            if (m.key == key) { own = m.ownSound; break; }
-        }
-        if (own == ownSound) { out.emplace_back(key, mutedBy_[i]); }
+        if (muteHolderHasOwnSound(i) == ownSound) { out.emplace_back(key, mutedBy_[i]); }
     }
     return out;
 }

@@ -346,8 +346,10 @@ std::uint64_t Engine::apiListsFingerprint() {
     for (const std::string& k : mutedByKeys_) { f.text(k); }
     f.value(muteKeptRunning_);
     f.text(iqLossText_);   // (fact.plugin.starved, lane MU1)
-    f.text(muteHolderLines(true));    // (fact.mute.ownSound, lane MU2)
-    f.text(muteHolderLines(false));   // (fact.mute.dataOnly, lane MU2)
+    // ...and which holders have sound of their own (fact.mute.ownSound / fact.mute.dataOnly, lane MU2). Those two facts' lines are built from mutedBy_ and
+    // mutedByKeys_ (both hashed above) plus this one flag per holder, so the flag is all the fingerprint needs and it allocates nothing; hashing the two built
+    // texts cost twelve allocations every pass while plugins held the sound.
+    for (std::size_t i = 0; i < mutedBy_.size(); ++i) { f.value(muteHolderHasOwnSound(i)); }
     // Which decoders are FED: the keys the pass's publish already took from
     // the runner in ONE acquisition of its lock (the lock its DSP thread
     // takes per block) - never asked again here.
