@@ -279,7 +279,7 @@ void testRecoveriesAreCountedOnlyWhereTheSurveySaysAndNeverOnASignalThread() {
         {"ReaderLeak", "src/source/aor_source.cpp", 1},    {"ReaderLeak", "src/source/hackrf_source.cpp", 1},
         {"ReaderLeak", "src/source/mirisdr_source.cpp", 1}, {"ReaderLeak", "src/source/rx888_source.cpp", 1},
         {"ReaderLeak", "src/source/pluto_source.cpp", 1},  {"ReaderLeak", "src/source/rtl_tcp_source.cpp", 1},
-        {"ReaderLeak", "src/source/rtlsdr_source.cpp", 1}, {"ReaderLeak", "src/source/pluto_tx.cpp", 1},
+        {"ReaderLeak", "src/source/rtlsdr_source.cpp", 2}, {"ReaderLeak", "src/source/pluto_tx.cpp", 1},   // (0.99.120, lane RS1: a second one - the stop's helper still running past its wait)
         {"ReaderLeak", "src/core/patch_radio.cpp", 1},
         {"ReaderLeak", "src/source/kiwisdr_source.cpp", 2},   // (engine wiring lane 1: the open-failure path and closeDevice each raise it when the client abandoned a thread)
         {"ReaderLeak", "src/source/net_sample_source.cpp", 1},
