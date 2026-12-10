@@ -6889,6 +6889,7 @@ void Engine::rebuildMuteStates() {
         // (The mute machine is one latch with one popup and mutes the first radio: a plugin on another radio never mutes it - stage 6.)
         m.running = !pluginIsStopped(m.key) && radioOfPlugin(m.key) == 1u && std::find(fed.begin(), fed.end(), m.key) != fed.end();
         m.mutes = pluginMutes(p);
+        m.ownSound = p.audioOut != nullptr;   // CASCADE_CAP_AUDIO_OUT (lane MU2): sound of its own, as opposed to a data decoder
         // THE SAME ENUMERATION drawPluginPresets and the preset bars use - one
         // walk of this plugin's table, capped and filtered once, rather than
         // this function repeating a second copy of the cap and the frequency
@@ -6930,6 +6931,31 @@ std::string Engine::muteNameList(const std::vector<std::string>& names) {
 std::string Engine::muteSubjectText() const {
     if (!rx().pipeline_.pluginAudioMuted()) { return {}; }
     return muteNameList(mutedBy_);
+}
+
+// WHICH OF THE PLUGINS NAMED IN mutedBy_ HAVE SOUND OF THEIR OWN (lane MU2): (module file, display name) for each, in the order of mutedBy_. A plugin that is not
+// in the mute states any more (unloaded between two passes) counts as having sound of its own - the wording lane MU1 gave every holder.
+std::vector<std::pair<std::string, std::string>> Engine::muteHoldersOfKind(bool ownSound) const {
+    std::vector<std::pair<std::string, std::string>> out;
+    for (std::size_t i = 0; i < mutedBy_.size(); ++i) {
+        const std::string key = i < mutedByKeys_.size() ? mutedByKeys_[i] : std::string();
+        bool own = true;
+        for (const cascade::core::MutePlugin& m : muteStates_) {
+            if (m.key == key) { own = m.ownSound; break; }
+        }
+        if (own == ownSound) { out.emplace_back(key, mutedBy_[i]); }
+    }
+    return out;
+}
+
+// ...as the two facts' text: "<module file><TAB><name>" a line (fact.mute.ownSound, fact.mute.dataOnly).
+std::string Engine::muteHolderLines(bool ownSound) const {
+    std::string text;
+    for (const auto& h : muteHoldersOfKind(ownSound)) {
+        if (h.first.empty()) { continue; }   // (a line needs its key)
+        text += (text.empty() ? "" : "\n") + h.first + "\t" + h.second;
+    }
+    return text;
 }
 
 void Engine::updateAudioMute() {
@@ -8939,6 +8965,10 @@ void Engine::fillStatusLists(cascade::net::RadioStatus& s, const std::string& fa
     // The same names the Sinks panel shows, from the same source, so the two
     // clients cannot disagree about why the radio is quiet.
     s.audioMutedBy = muteSubjectText();
+    if (!s.audioMutedBy.empty()) {   // which of those have sound of their own, and which are data decoders (lane MU2)
+        for (const auto& h : muteHoldersOfKind(true)) { s.audioMutedOwnSound.push_back(h.second); }
+        for (const auto& h : muteHoldersOfKind(false)) { s.audioMutedDataOnly.push_back(h.second); }
+    }
     // WHO THE SPEAKERS BELONG TO, from the same runner the SINK card asks, so
     // the browser and the bench cannot tell different stories about what is
     // coming out of this radio. Empty is the ordinary case: the demodulated

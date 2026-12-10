@@ -3352,6 +3352,8 @@
   "Reconnect it and pick the source again, or switch to the signal generator.": "Znova ga priklopite in še enkrat izberite vir ali preklopite na generator signala.",
   "Sound is held by %s, which is not playing anything.": "Zvok drži %s, ki ničesar ne predvaja.",
   "Sound is held by {}, which is not playing anything.": "Zvok drži {}, ki ničesar ne predvaja.",
+  "Sound is off while %s is decoding; it has no sound to play.": "Zvok je izklopljen, medtem ko %s dekodira; nima zvoka za predvajanje.",
+  "Sound is off while {} is decoding; it has no sound to play.": "Zvok je izklopljen, medtem ko {} dekodira; nima zvoka za predvajanje.",
   "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "Radio se je odprl, vendar z njega ne prihajajo podatki. Preverite njegov kabel in napajanje. Za nov poskus preklopite na generator signala in nato znova izberite radio. Če je priključen na zvezdišče USB, poskusite vrata na samem računalniku.",
   "Record I/Q on a breach": "Snemaj I/Q ob preseganju",
   "Record IQ": "Snemaj IQ",

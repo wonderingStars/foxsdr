@@ -3352,6 +3352,8 @@
   "Reconnect it and pick the source again, or switch to the signal generator.": "Hãy kết nối lại và chọn lại nguồn, hoặc chuyển sang bộ tạo tín hiệu.",
   "Sound is held by %s, which is not playing anything.": "Âm thanh đang bị %s giữ, nhưng nó không phát gì cả.",
   "Sound is held by {}, which is not playing anything.": "Âm thanh đang bị {} giữ, nhưng nó không phát gì cả.",
+  "Sound is off while %s is decoding; it has no sound to play.": "Âm thanh tắt trong khi %s đang giải mã; nó không có âm thanh để phát.",
+  "Sound is off while {} is decoding; it has no sound to play.": "Âm thanh tắt trong khi {} đang giải mã; nó không có âm thanh để phát.",
   "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "Máy thu đã mở được nhưng không có dữ liệu gửi về. Hãy kiểm tra dây cáp và nguồn của nó. Để thử lại, hãy chuyển sang bộ tạo tín hiệu rồi chọn lại máy thu. Nếu nó cắm qua bộ chia USB, hãy thử một cổng trên chính máy tính.",
   "Record I/Q on a breach": "Ghi I/Q khi vượt ngưỡng",
   "Record IQ": "Ghi IQ",

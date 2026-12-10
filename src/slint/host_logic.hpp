@@ -174,6 +174,8 @@ struct HostExtras {
     std::string recorderValue;                             // "IQ + AUDIO", "FULL", "STALLED"; "" = derive from the flags
     std::string recorderDetail;
     std::string standInSentence;                           // "" none; else the sentence saying the signal generator stands in for a radio that did not open (hw-findings item 4)
+    std::string muteOwnSoundFact;                          // fact.mute.ownSound / fact.mute.dataOnly (lane MU2): the holders of the sound that have sound of their own / are data decoders ("" both = every holder is called as before)
+    std::string muteDataOnlyFact;
     std::string faultSentence;                             // "" none; else a stopped stream's whole sentence, written for the person (an HPSDR radio's): shown beside the FAULT chip
 };
 std::vector<StatusCardModel> statusCards(const FoxReceiverState& state, const HostExtras& extras);

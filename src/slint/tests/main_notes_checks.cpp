@@ -161,6 +161,8 @@ const char* const kLongMuted = "APRS decoder, FT8 decoder, POCSAG pager, ADS-B A
 std::string mutedSentence(const std::string& who) { return "Sound is held by " + who + ", which is not playing anything."; }
 const char* const kStarvedNote = "APRS decoder missed part of the signal: this computer is not keeping up, so it may decode nothing.";
 std::string retunedSentence(const std::string& what) { return "Retuned for " + what; }
+// lane MU2: a data decoder has no sound to play - its own sentence (@tr("Sound is off while {} is decoding; it has no sound to play."))
+std::string dataOnlySentence(const std::string& who) { return "Sound is off while " + who + " is decoding; it has no sound to play."; }
 
 }  // namespace
 
@@ -179,7 +181,15 @@ int runStatusNoteChecks() {
     ui->global<KitEvents>().on_page_map_zoom_key([&](int, int d) { if (d < 0) { ++zoomOut; } });
     const char* picDir = std::getenv("FOXSDR_D1_PICTURES");
 
-    struct State { const char* name; std::string muted; std::string retuned; std::string updates = ""; std::string playing = ""; std::string starved = ""; bool attention = false; };
+    struct State { const char* name; std::string muted; std::string retuned; std::string updates = ""; std::string playing = ""; std::string starved = ""; bool attention = false; std::string ownNames = ""; std::string dataOnly = ""; };
+    // the words the status note shows for the holders of the sound (lane MU2): each kind in its own sentence, the holders with sound of their own first. With no data decoder named,
+    // every name in `muted` is a holder with sound of its own, as before.
+    const auto holdWords = [](const State& st) {
+        const std::string own = st.dataOnly.empty() ? st.muted : st.ownNames;
+        std::string t = own.empty() ? std::string() : mutedSentence(own);
+        if (!st.dataOnly.empty()) { t += (t.empty() ? "" : " ") + dataOnlySentence(st.dataOnly); }
+        return t;
+    };
     const std::vector<State> states = {
         {"muted", "APRS decoder", ""},
         {"retuned", "", "Page Probe C"},
@@ -195,8 +205,12 @@ int runStatusNoteChecks() {
         {"starved", "", "", "", "", kStarvedNote},                                 // lane MU1: a decoder denied part of the stream, nothing else on the bar: its own Stop plugin key
         {"held-starved", "APRS decoder", "", "", "", kStarvedNote},               // the owner's DAB radio: both at once - ONE Stop plugin key
         {"starved-both", "", "Page Probe C", "", "", kStarvedNote},
+        {"data-only", "ADS-B Aircraft Decoder", "", "", "", "", false, "", "ADS-B Aircraft Decoder"},                                            // lane MU2: a data decoder holds the sound: its own sentence, the same Stop plugin key
+        {"data-only-attention", "ADS-B Aircraft Decoder", "", "", "", "", true, "", "ADS-B Aircraft Decoder"},                                    // ...with the Mute key just pressed over it
+        {"mixed", "DAB Radio and ADS-B Aircraft Decoder", "", "", "", "", false, "DAB Radio", "ADS-B Aircraft Decoder"},                         // one of each kind: two sentences, one key
+        {"data-only-starved", "ADS-B Aircraft Decoder", "", "", "", kStarvedNote, false, "", "ADS-B Aircraft Decoder"},                           // a data decoder that was also denied part of the stream: one note, one key
     };
-    const auto setState = [&](const State* s) { ui->set_muted_by(ss(s ? s->muted : "")); ui->set_playing_note(ss(s ? s->playing : "")); ui->set_starved_note(ss(s ? s->starved : "")); ui->set_hold_attention(s && s->attention); ui->set_retuned_for(ss(s ? s->retuned : "")); ui->set_updates_note(ss(s ? s->updates : "")); ui->set_updates_note_tip(ss(s && !s->updates.empty() ? "Counted from the plugin list saved on this computer on 2026-12-05. Opens the plugin store." : "")); };
+    const auto setState = [&](const State* s) { ui->set_muted_by(ss(s ? s->muted : "")); ui->set_muted_own(ss(s ? (s->dataOnly.empty() ? s->muted : s->ownNames) : "")); ui->set_muted_data_only(ss(s ? s->dataOnly : "")); ui->set_playing_note(ss(s ? s->playing : "")); ui->set_starved_note(ss(s ? s->starved : "")); ui->set_hold_attention(s && s->attention); ui->set_retuned_for(ss(s ? s->retuned : "")); ui->set_updates_note(ss(s ? s->updates : "")); ui->set_updates_note_tip(ss(s && !s->updates.empty() ? "Counted from the plugin list saved on this computer on 2026-12-05. Opens the plugin store." : "")); };
 
     struct Size { std::uint32_t w, h; };
     const Size sizes[] = {{1024, 640}, {1280, 720}, {1920, 1080}};
@@ -294,7 +308,10 @@ int runStatusNoteChecks() {
             if (back) { backs = 0; click(ui->window(), back->cx(), back->cy()); CHECKV(backs == 1, "%ux%u '%s': a click on Go back gave %d calls", sz.w, sz.h, st.name, backs); }
             // the sentences are named for the accessibility tree whole, whatever the room
             // (with a starved decoder as well, the hold sentence and the missed-signal sentence are ONE note with the one key: the accessible label is both)
-            if (hasMuted) { CHECKV(textBox(ui, mutedSentence(st.muted) + (hasStarved ? " " + st.starved : std::string())).has_value(), "%ux%u '%s': the held sentence is not in the accessibility tree", sz.w, sz.h, st.name); }
+            if (hasMuted) { CHECKV(textBox(ui, holdWords(st) + (hasStarved ? " " + st.starved : std::string())).has_value(), "%ux%u '%s': the held sentence is not in the accessibility tree", sz.w, sz.h, st.name); }
+            // LANE MU2: a data decoder is never "held" - the holder sentence is for plugins with sound of their own only
+            if (!st.dataOnly.empty() && st.ownNames.empty()) { CHECKV(!textBox(ui, mutedSentence(st.muted)).has_value() && textBox(ui, dataOnlySentence(st.dataOnly) + (hasStarved ? " " + st.starved : std::string())).has_value(), "%ux%u '%s': a data decoder is called held, or its own sentence is missing", sz.w, sz.h, st.name); }
+            if (!st.dataOnly.empty() && !st.ownNames.empty()) { CHECKV(!textBox(ui, mutedSentence(st.muted)).has_value() && textBox(ui, mutedSentence(st.ownNames) + " " + dataOnlySentence(st.dataOnly)).has_value(), "%ux%u '%s': the mixed note is not each kind in its own sentence", sz.w, sz.h, st.name); }
             if (hasPlaying) {
                 CHECKV(textBox(ui, st.playing).has_value(), "%ux%u '%s': the playing sentence is not in the accessibility tree", sz.w, sz.h, st.name);
                 CHECKV(!textBox(ui, mutedSentence("TETRA Monitor")).has_value(), "%ux%u '%s': the bar still says muted", sz.w, sz.h, st.name);
@@ -332,6 +349,11 @@ int runStatusNoteChecks() {
             const auto neutral = ground(states[1], retunedSentence(states[1].retuned));
             CHECKV(held && neutral && starvedGround && warn && *held == *neutral && *starvedGround == *warn && *held != *warn, "%ux%u: the hold note's ground is %06x (neutral %06x, attention %06x, missed-signal %06x)",
                    sz.w, sz.h, held ? *held : 0u, neutral ? *neutral : 0u, warn ? *warn : 0u, starvedGround ? *starvedGround : 0u);
+            // LANE MU2: a data decoder's note is as quiet as the hold note, and goes to the warn tone on the Mute key's press just the same
+            const auto dataHeld = ground(states[14], dataOnlySentence(states[14].dataOnly));
+            const auto dataWarn = ground(states[15], dataOnlySentence(states[15].dataOnly));
+            CHECKV(dataHeld && dataWarn && held && warn && *dataHeld == *held && *dataWarn == *warn, "%ux%u: the data decoder note's ground is %06x (hold %06x), with attention %06x (hold's %06x)", sz.w, sz.h,
+                   dataHeld ? *dataHeld : 0u, held ? *held : 0u, dataWarn ? *dataWarn : 0u, warn ? *warn : 0u);
             const auto playing = ground(states[8], states[8].playing);
             CHECKV(warn && neutral && playing && *playing == *neutral && *playing != *warn, "%ux%u: the playing note's ground is %06x (neutral %06x, warning %06x)",
                    sz.w, sz.h, playing ? *playing : 0u, neutral ? *neutral : 0u, warn ? *warn : 0u);

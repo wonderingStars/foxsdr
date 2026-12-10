@@ -222,6 +222,11 @@ struct RadioStatus {
     // panel does, so the two clients cannot tell different stories about the
     // same radio.
     std::string audioMutedBy;
+    // WHICH OF THEM HAVE SOUND OF THEIR OWN (lane MU2, 0.99.120), by display name, in audioMutedBy's order: a plugin with CASCADE_CAP_AUDIO_OUT (a programme
+    // decoder: DAB, DRM) and a data decoder (ADS-B, AIS), which has no sound to play. Both empty when nobody silences the audio; audioMutedBy is unchanged and
+    // still names them all. A page that reads neither list treats every name as having sound of its own, as before.
+    std::vector<std::string> audioMutedOwnSound;
+    std::vector<std::string> audioMutedDataOnly;
     // Sink health, the same figures the desktop's AUDIO - UNDERRUNS card
     // shows: a cumulative starved-callback count, how many callbacks ran
     // while the ring was still building its priming lead (see AudioOut's

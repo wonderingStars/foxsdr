@@ -3352,6 +3352,8 @@
   "Reconnect it and pick the source again, or switch to the signal generator.": "再接続してソースを選び直すか、信号発生器に切り替えてください。",
   "Sound is held by %s, which is not playing anything.": "音声は %s が保持していますが、何も再生していません。",
   "Sound is held by {}, which is not playing anything.": "音声は {} が保持していますが、何も再生していません。",
+  "Sound is off while %s is decoding; it has no sound to play.": "%s がデコード中は音が出ません。再生する音がないためです。",
+  "Sound is off while {} is decoding; it has no sound to play.": "{} がデコード中は音が出ません。再生する音がないためです。",
   "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "無線機は開けましたが、データが届いていません。ケーブルと電源を確認してください。もう一度試すには、信号発生器に切り替えてから、無線機を選び直してください。USB ハブに接続している場合は、パソコン本体のポートを試してください。",
   "Record I/Q on a breach": "超過時にI/Qを録音",
   "Record IQ": "IQ を録音",

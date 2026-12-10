@@ -108,6 +108,7 @@
 #include <vector>
 
 #include "core/app_commands.hpp"
+#include "gui/tuning_reads.hpp"   // MuteHolders: who holds the sound, by kind (lane MU2)
 #include "kit_logic.hpp"
 
 namespace foxsdr::slintsignal {
@@ -483,7 +484,7 @@ std::string bufferLabel(int ms);                             // "AUTOMATIC", "24
 std::string bufferPreview(int bufferMs, int leadMs);         // "AUTOMATIC  240 ms", "480 ms"
 std::string audioLeadNotice(const std::string& leadNote);    // fact.audio.leadNote "raised|restored|lowered <ms> <count>"
 struct SinkChip { std::string word; Tone tone = Tone::Good; bool lit = false; };
-SinkChip sinkChip(const FoxReceiverState& state);
+SinkChip sinkChip(const FoxReceiverState& state, const cascade::gui::MuteHolders& holders = {});   // holders: who holds the sound, by kind (lane MU2); none given = every holder has sound of its own
 
 // recorder
 enum class Take { Iq, Audio };

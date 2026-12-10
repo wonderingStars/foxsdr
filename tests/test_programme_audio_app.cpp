@@ -77,6 +77,11 @@ struct AppWindowTestAccess {
         return a.muteBannerWords(playing);
     }
     // The module files the banner's Stop key acts on (lane MU1).
+    // Who holds the sound, by kind, as the window reads the state and the two facts (lane MU2).
+    static cascade::gui::MuteHolders holders(AppWindow& a) {
+        (void)look(a);
+        return a.muteHoldersNow();
+    }
     static std::string bannerKeys(AppWindow& a) {
         (void)look(a);
         return a.muteBannerKeys();
@@ -150,7 +155,10 @@ double amplitude(const std::vector<float>& pcm) {
 
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    if (argc != 2) { return 2; }
+    // argv[1] = the fixture module. A second argument ("data-only", lane MU2, with FOXSDR_PROGRAMME_FIXTURE_DATA_ONLY=1 in the environment, which makes the
+    // module a decoder with a preset and no sound of its own) runs the data decoder's half instead: what the screens say when ADS-B or AIS silences the receiver.
+    if (argc != 2 && argc != 3) { return 2; }
+    const bool dataOnlyRun = argc == 3;
 #if defined(_WIN32)
     const int pid = static_cast<int>(::GetCurrentProcessId());
     const char* ext = ".dll";
@@ -184,10 +192,51 @@ int main(int argc, char** argv) {
         Access::scan(app);
         const cc::LoadedPlugin* plugin = nullptr;
         for (const auto& p : Access::plugins(app)) {
-            if (p.loaded && p.name == "Programme Audio Fixture") { plugin = &p; }
+            if (p.loaded && p.name == (dataOnlyRun ? "Data Decoder Fixture" : "Programme Audio Fixture")) { plugin = &p; }
         }
         CHECK(plugin != nullptr);
-        if (plugin != nullptr) {
+        if (plugin != nullptr && dataOnlyRun) {
+            // LANE MU2: a data decoder holds the receiver's sound off on its preset and has no sound to play. It reads "Sound is off while ... is decoding", not "held";
+            // the word is OFF; the Stop plugin key and the meter are as they were; the lamp is still the user's mute alone.
+            CHECK(plugin->audioOut == nullptr && plugin->preset != nullptr);
+            CascadePreset preset{};
+            preset.structSize = sizeof(preset);
+            if (plugin->preset != nullptr) {
+                CHECK(plugin->preset->get(0u, &preset) == 1);
+                const std::string off = "Sound is off while Data Decoder Fixture is decoding; it has no sound to play.";
+                Access::overrideMute(app, *plugin, true);
+                Access::preset(app, *plugin, preset);
+                Access::start(app);
+                CHECK(advance(app, 16000u));
+                FoxReceiverState st = Access::look(app);
+                CHECK(Access::pipeline(app).audioMuted());
+                CHECK(cascade::gui::pluginMuteDown(st) && std::string(st.audioMutedBy) == "Data Decoder Fixture");
+                cascade::gui::MuteHolders h = Access::holders(app);
+                CHECK(h.ownSound.empty() && h.dataOnly == "Data Decoder Fixture");
+                CHECK(cascade::gui::pluginHoldNote(st, h) == off);
+                CHECK(cascade::gui::pluginHoldWord(h) == "OFF");
+                CHECK(cascade::gui::pluginHeldByLine(h) == off && cascade::gui::pluginTakeSilentLine(h) == off);
+                CHECK(!cascade::gui::masterMuteLamp(st) && cascade::gui::audioHardMuted(st));   // the lamp is the user's; the meter reads the real silence
+                bool bannerPlaying = true;
+                CHECK(Access::banner(app, bannerPlaying) == off && !bannerPlaying);
+                CHECK(Access::bannerKeys(app) == std::string("programme-audio-1.0.0") + ext);   // the Stop plugin key stays: it is how the sound comes back
+                const std::string web = Access::webJson(app);
+                CHECK(web.find("\"audioMutedBy\":\"Data Decoder Fixture\"") != std::string::npos);
+                CHECK(web.find("\"audioMutedDataOnly\":[\"Data Decoder Fixture\"]") != std::string::npos);
+                CHECK(web.find("\"audioMutedOwnSound\":[]") != std::string::npos);
+                // the user's Mute key lights the lamp and changes nothing about who holds the sound
+                Access::userMute(app, true);
+                st = Access::look(app);
+                CHECK(cascade::gui::masterMuteLamp(st));
+                CHECK(Access::banner(app, bannerPlaying) == off);
+                Access::userMute(app, false);
+                // tuned away with the decoder kept running: the banner still says it (the latch), in the same words
+                Access::tune(app, 100.0e6);
+                CHECK(advance(app, 16000u));
+                CHECK(Access::banner(app, bannerPlaying) == off);
+                Access::stop(app);
+            }
+        } else if (plugin != nullptr) {
             CHECK(Access::autoMute(app, *plugin));
             CHECK(Access::config(app).pluginMuteOverride.empty());
             CascadePreset preset{};
@@ -232,6 +281,12 @@ int main(int argc, char** argv) {
                           (suppressed && playing ? std::string("Playing sound from Programme Audio Fixture") : std::string()));
                     const std::string web = Access::webJson(app);
                     CHECK((web.find("\"audioMutedBy\":\"Programme Audio Fixture\"") != std::string::npos) == (suppressed && !playing));
+                    // LANE MU2: a plugin with sound of its own is named as such - the sentence, the word and the page's lists are lane MU1's, unchanged
+                    const cascade::gui::MuteHolders holders = Access::holders(app);
+                    CHECK(suppressed && !playing ? (holders.ownSound == "Programme Audio Fixture" && holders.dataOnly.empty()) : (holders.ownSound.empty() && holders.dataOnly.empty()));
+                    CHECK(cascade::gui::pluginHoldWord(holders) == "HELD");
+                    CHECK((web.find("\"audioMutedOwnSound\":[\"Programme Audio Fixture\"]") != std::string::npos) == (suppressed && !playing));
+                    CHECK(web.find("\"audioMutedDataOnly\":[]") != std::string::npos);
                 };
                 // Not suppressed: the user's choice to hear this plugin's channel (the override), set before the preset is taken.
                 Access::overrideMute(app, *plugin, false);

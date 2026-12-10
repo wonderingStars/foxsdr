@@ -2516,6 +2516,7 @@ void ApiHostImpl::applyTestHook(const Pending& p, FoxCommandResult& r, const std
         // that frequency (so tuning there mutes, by that name, in the next
         // pass). An empty value takes them all away: with none running, the
         // latch the pass keeps after a tune-away lets go.
+        // A plugin with sound of its own (CASCADE_CAP_AUDIO_OUT, lane MU2) is marked ":sound" after its frequency ("name@hz:sound"); without it the plugin is a data decoder.
         engine_.muteStates_.clear();
         std::size_t a = 0;
         while (a < val.size()) {
@@ -2528,6 +2529,7 @@ void ApiHostImpl::applyTestHook(const Pending& p, FoxCommandResult& r, const std
                 m.key = m.name + ".dll";  // a module's file name, as pluginKey gives one: not its name
                 m.running = true;
                 m.mutes = true;
+                m.ownSound = one.find(":sound", at) != std::string::npos;
                 cascade::core::MutePreset ps;
                 ps.frequencyHz = std::atof(one.c_str() + at + 1);
                 ps.label = m.name;

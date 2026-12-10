@@ -3352,6 +3352,8 @@
   "Reconnect it and pick the source again, or switch to the signal generator.": "다시 연결하고 소스를 다시 선택하거나, 신호 발생기로 전환하세요.",
   "Sound is held by %s, which is not playing anything.": "소리를 %s이(가) 잡고 있지만 아무것도 재생하지 않습니다.",
   "Sound is held by {}, which is not playing anything.": "소리를 {}이(가) 잡고 있지만 아무것도 재생하지 않습니다.",
+  "Sound is off while %s is decoding; it has no sound to play.": "%s이(가) 디코딩하는 동안 소리가 꺼져 있습니다. 재생할 소리가 없습니다.",
+  "Sound is off while {} is decoding; it has no sound to play.": "{}이(가) 디코딩하는 동안 소리가 꺼져 있습니다. 재생할 소리가 없습니다.",
   "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "무전기를 열었지만 데이터가 들어오지 않습니다. 케이블과 전원을 확인하세요. 다시 시도하려면 신호 발생기로 전환한 다음 무전기를 다시 선택하세요. USB 허브에 연결되어 있다면 컴퓨터 본체의 포트를 사용해 보세요.",
   "Record I/Q on a breach": "한계 초과 시 I/Q 녹음",
   "Record IQ": "IQ 녹음",

@@ -3352,6 +3352,8 @@
   "Reconnect it and pick the source again, or switch to the signal generator.": "Kytke se uudelleen ja valitse lähde uudelleen, tai vaihda signaaligeneraattoriin.",
   "Sound is held by %s, which is not playing anything.": "Ääntä pitää hallussaan %s, joka ei toista mitään.",
   "Sound is held by {}, which is not playing anything.": "Ääntä pitää hallussaan {}, joka ei toista mitään.",
+  "Sound is off while %s is decoding; it has no sound to play.": "Ääni on pois päältä, kun %s dekoodaa; sillä ei ole toistettavaa ääntä.",
+  "Sound is off while {} is decoding; it has no sound to play.": "Ääni on pois päältä, kun {} dekoodaa; sillä ei ole toistettavaa ääntä.",
   "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "Radio avattiin, mutta siitä ei tule dataa. Tarkista sen kaapeli ja virta. Yritä uudelleen vaihtamalla signaaligeneraattoriin ja valitsemalla radio sitten uudelleen. Jos se on USB-keskittimessä, kokeile tietokoneen omaa porttia.",
   "Record I/Q on a breach": "Tallenna I/Q rajan ylittyessä",
   "Record IQ": "Tallenna IQ",

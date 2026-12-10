@@ -1,0 +1,21 @@
+#! frames=900 size=1600x900 bank=1 plugins=programme-audio@1.0.0 pluginsdir=fixture config=mu2-data-only.json FOXSDR_PROGRAMME_FIXTURE_DATA_ONLY=1
+# mu2-data-only (lane MU2, 0.99.120): a DATA decoder (the fixture declared without CASCADE_CAP_AUDIO_OUT, as ADS-B and AIS are) silences the receiver on its preset. It has no
+# sound to play, so the status bar says the sound is off while it decodes - never "held" - with the same "Stop plugin" key, and the Mute key still answers as it did.
+10 state running == 1
++60 state fact.mute.subject == "Data Decoder Fixture"
+state fact.mute.ownSound == ""
+state fact.mute.dataOnly contains Decoder
+state muted == 0
+expect "Sound is off while Data Decoder Fixture is decoding; it has no sound to play." top > "800"
+shot "mu2-1-data-only.png"
+dump
+key m
++10 state muted == 1
+expect "Sound is off while Data Decoder Fixture is decoding; it has no sound to play." top > "800"
+shot "mu2-2-after-first-m.png"
+key m
++10 state muted == 0
+# the one key that gives the receiver its sound back
++1 click "Stop plugin"
++30 state fact.mute.subject == ""
+shot "mu2-3-after-stop.png"

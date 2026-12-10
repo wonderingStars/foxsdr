@@ -960,6 +960,9 @@ private:
     // name the same plugins the same way.
     static std::string muteNameList(const std::vector<std::string>& names);
     std::string muteSubjectText() const;
+    // Lane MU2: the holders named in mutedBy_ that have (ownSound) or have no sound of their own (a data decoder), as (module file, name) and as fact text.
+    std::vector<std::pair<std::string, std::string>> muteHoldersOfKind(bool ownSound) const;
+    std::string muteHolderLines(bool ownSound) const;
     // Opens or closes the transmit radio. THE CONNECT IS NOT ON THE CONTROL THREAD (freeze diagnosis P2): opening a Pluto is a TCP connect bounded
     // by iiod::kConnectWait per address plus the daemon's version and description replies, and repeated Open presses used to run back to back on the
     // pass past its watchdog. openTransmitRadio() starts the existing PlutoTx::open on a worker and returns; pollTransmitOpen() (the pass) publishes
