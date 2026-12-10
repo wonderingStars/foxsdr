@@ -257,8 +257,12 @@ int32_t FOXAPI_CALL countedReadList(FoxSession* s, uint32_t list, uint32_t index
     ++g_readsOfList[list & 63u];
     return g_realApi->read_list(s, list, index, out);
 }
+// THE ONE FACT A SETTLED FRAME MAY READ (lane TB1, 0.99.120): the "computer is short" offer is polled once per drawn frame
+// (AppWindow::drawPluginPressureOffer, fact.pluginPressure), because the offer must appear within a frame of the engine making it and no list move
+// announces it. It is counted apart (g_pressureReads) so the property stays "a settled frame reads nothing of the store" and the poll cannot grow.
+long g_pressureReads = 0;
 int32_t FOXAPI_CALL countedGetSetting(FoxSession* s, const char* key, char* buf, size_t cap) {
-    ++g_factReads;
+    if (key != nullptr && std::strcmp(key, "fact.pluginPressure") == 0) { ++g_pressureReads; } else { ++g_factReads; }
     return g_realApi->get_setting(s, key, buf, cap);
 }
 
@@ -412,6 +416,7 @@ struct AppWindowTestAccess {
     static void resetReads() {
         g_listReads = 0;
         g_factReads = 0;
+        g_pressureReads = 0;
         for (long& n : g_readsOfList) { n = 0; }
     }
     static void printReadsByList() {
@@ -1647,6 +1652,7 @@ void testCacheFollowsListSeq() {
     if (listReads != 0 || factReads != 0) { Access::printReadsByList(); }
     CHECK_EQ(listReads, 0L);
     CHECK_EQ(factReads, 0L);
+    CHECK(g_pressureReads <= 200);   // the "computer is short" offer is polled at most once a drawn frame (lane TB1), and nothing else
 
     // A settled frame: 1000 reads of an unchanged state allocate nothing - both tiers, the status lines, the rows' reasons (the model is set
     // on every call; a string given what its room holds allocates nothing) - and read nothing.
@@ -1923,7 +1929,9 @@ void bigStoreWindow() {
 std::vector<std::string> commandsOf(const std::vector<Found>& v) {
     std::vector<std::string> out;
     for (const Found& f : v) {
-        if (!f.command.empty() && f.command.rfind("APP_STORE_PICTURES_WANT", 0) != 0) { out.push_back(f.command); }
+        // (and not the "Do not offer to close plugins when the computer is short" tick, lane TB1, 0.99.120: the plugins rail now carries that one checkbox and a click on it
+        // sends APP_PLUGIN_PRESSURE; it is tested in test_engine_plugin_pressure and test_plugin_pressure_app and is no part of what the store's clicks send)
+        if (!f.command.empty() && f.command.rfind("APP_STORE_PICTURES_WANT", 0) != 0 && f.command.rfind("APP_PLUGIN_PRESSURE", 0) != 0) { out.push_back(f.command); }
     }
     std::sort(out.begin(), out.end());
     return out;
