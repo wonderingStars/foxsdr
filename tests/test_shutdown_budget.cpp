@@ -1233,6 +1233,8 @@ const KnownWait kKnownWaits[] = {
      "how long a running Soapy stream may deliver nothing before the stall detector restarts it. A threshold the accumulated silence is compared against on the read thread; nothing sleeps or blocks on it"},
     {"src/source/soapy_source.hpp", "kSilenceStep", 0,
      "the cap on how much silence one silent read adds to the stall detector's tally. An arithmetic cap, not a wait"},
+    {"src/slint/find_publish.cpp", "kMarkFor", 0,
+     "not a wait at all (lane FS1, 0.99.120): how long the new window's search keeps the control it found marked - a deadline the frame loop compares the clock against (Reveal, find_publish.cpp); nothing sleeps or blocks on it, and it runs only while the window draws, never on the teardown stretch"},
     {"src/source/soapy_source.hpp", "kRestartGiveBack", 1,
      "SoapySource::stop() and closeDevice() (lockForEscape): when the first kControlLockWait ran out AND a stall restart is in flight, the stop asks the restart to give the device lock back and waits up to kRestartGiveBack more. It adds to kControlLockWait on the GUI teardown thread, once, and only while a restart really is in flight. 1500 ms (one bounded restart step; kControlLockWait + 1500 + the stop's own kVendorCallWait = 4.5 s stays inside the 5 s hang watchdog). 23500 -> 25000, and kShutdownThresholdMs 53000 -> 56000 with it"},
     {"src/core/issue_report.hpp", "kShutdownFlushWait", 1,
