@@ -985,6 +985,10 @@ foreach(src ${CASCADE_TESTS})
     if(name STREQUAL "test_extio")
         set_tests_properties(${name} PROPERTIES TIMEOUT 300)   # real helper processes, real hangs and floods, timed: slow under load
     endif()
+    if(name STREQUAL "test_engine_api_hpsdr_frequency")
+        # Q6 starts an engine for every LO / mode / offset / tune combination (451 checks, lane FQ1 round 2): 254 s alone on a quiet PC (2026-12-10), past 120 s
+        set_tests_properties(${name} PROPERTIES TIMEOUT 900)
+    endif()
     if(name STREQUAL "test_radio_reports_engine")
         # some forty engines built one after another, with real network waits: about a minute alone, past 120 s beside other builds (2026-11-30)
         set_tests_properties(${name} PROPERTIES TIMEOUT 300)
