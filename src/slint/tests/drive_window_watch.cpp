@@ -112,8 +112,7 @@ int main() {
     const char* takesPointer = std::getenv("FOXSDR_TEST_TAKES_POINTER");
     if (takesPointer == nullptr || std::string(takesPointer) != "1") {
         ++g_checksSkipped;
-        std::printf("SKIP: test_slint_window_watch shows a real window and enters the window size loop; set FOXSDR_TEST_TAKES_POINTER=1 to run it
-");
+        std::printf("SKIP: test_slint_window_watch shows a real window and enters the window size loop; set FOXSDR_TEST_TAKES_POINTER=1 to run it\n");
         return testSummary("test_slint_window_watch");
     }
     g_dir = fs::temp_directory_path() / ("foxsdr-window-watch-" + std::to_string(::GetCurrentProcessId()));

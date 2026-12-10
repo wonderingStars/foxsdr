@@ -178,8 +178,7 @@ int main() {
     const char* takesPointer = std::getenv("FOXSDR_TEST_TAKES_POINTER");
     if (takesPointer == nullptr || std::string(takesPointer) != "1") {
         ++g_checksSkipped;
-        std::printf("SKIP: test_slint_watchdog_run starts the real window program and shows a window; set FOXSDR_TEST_TAKES_POINTER=1 to run it
-");
+        std::printf("SKIP: test_slint_watchdog_run starts the real window program and shows a window; set FOXSDR_TEST_TAKES_POINTER=1 to run it\n");
         return testSummary("test_slint_watchdog_run");
     }
     g_dir = fs::temp_directory_path() / ("foxsdr-slint-watchdog-" + std::to_string(::GetCurrentProcessId()));
