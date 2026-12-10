@@ -3347,6 +3347,8 @@
   "Reconnect it and pick the source again, or switch to the signal generator.": "Ühenda see uuesti ja vali allikas uuesti või lülitu signaaligeneraatorile.",
   "Sound is held by %s, which is not playing anything.": "Heli hoiab %s, mis ei esita midagi.",
   "Sound is held by {}, which is not playing anything.": "Heli hoiab {}, mis ei esita midagi.",
+  "Sound is off while %s is decoding; it has no sound to play.": "Heli on väljas, kuni %s dekodeerib; sellel pole heli, mida esitada.",
+  "Sound is off while {} is decoding; it has no sound to play.": "Heli on väljas, kuni {} dekodeerib; sellel pole heli, mida esitada.",
   "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "Raadio avati, kuid sealt ei tule andmeid. Kontrolli selle kaablit ja toidet. Uuesti proovimiseks lülitu signaaligeneraatorile ja vali seejärel raadio uuesti. Kui see on USB-jaoturis, proovi arvuti enda porti.",
   "Record I/Q on a breach": "Salvesta I/Q piiri ületamisel",
   "Record IQ": "Salvesta IQ",

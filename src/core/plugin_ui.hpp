@@ -274,6 +274,9 @@ struct MutePlugin {
     // The EFFECTIVE per-plugin setting: the capability-derived default, with
     // the user's override applied. See muteDefaultForCaps.
     bool mutes = false;
+    // The plugin declares CASCADE_CAP_AUDIO_OUT: it has sound of its own to play (lane MU2). A data decoder does not, and the windows word its silence
+    // differently from the silence of a programme decoder that has nothing to play. Says nothing about whether it mutes.
+    bool ownSound = false;
     std::vector<MutePreset> presets;
 };
 

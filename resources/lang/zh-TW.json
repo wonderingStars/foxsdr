@@ -3347,6 +3347,8 @@
   "Reconnect it and pick the source again, or switch to the signal generator.": "請重新連接並再次選擇訊號來源，或切換到訊號產生器。",
   "Sound is held by %s, which is not playing anything.": "聲音被 %s 佔用，但它沒有播放任何內容。",
   "Sound is held by {}, which is not playing anything.": "聲音被 {} 佔用，但它沒有播放任何內容。",
+  "Sound is off while %s is decoding; it has no sound to play.": "%s 解碼期間聲音已關閉;它沒有可播放的聲音。",
+  "Sound is off while {} is decoding; it has no sound to play.": "{} 解碼期間聲音已關閉;它沒有可播放的聲音。",
   "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "電台已開啟，但沒有收到它傳來的任何資料。請檢查它的連接線和電源。要重試，請先切換到訊號產生器，然後重新選擇該電台。如果它接在 USB 集線器上，請改用電腦本身的連接埠。",
   "Record I/Q on a breach": "越限時錄製 I/Q",
   "Record IQ": "錄製 IQ",

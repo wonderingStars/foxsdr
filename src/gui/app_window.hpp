@@ -1267,6 +1267,8 @@ private:
     std::string muteBannerSubject();
     // The sentence on the banner, "" for no banner; playing: it is the neutral "sound is playing" sentence, not the mute one.
     std::string muteBannerWords(bool& playing);
+    // Who holds the sound, by kind (lane MU2: gui/tuning_reads.hpp muteHolders), from the state and the two facts.
+    cascade::gui::MuteHolders muteHoldersNow();
     // The module files the banner's Stop key acts on: the plugins holding the sound (MUTE_CAUSES) and the decoders denied part of the stream
     // (fact.plugin.starved), one per line, each once.
     std::string muteBannerKeys();
@@ -3912,6 +3914,8 @@ private:
         bool muteKeptRunning = false;      // fact.mute.keptRunning
         std::string muteSubject;           // fact.mute.subject
         std::string lastDenied;            // fact.plugin.lastDenied
+        std::string ownSound;              // fact.mute.ownSound (lane MU2): "module file<TAB>name" lines, the holders that have sound of their own
+        std::string dataOnly;              // fact.mute.dataOnly (lane MU2): the holders that are data decoders
         std::string starved;               // fact.plugin.starved (lane MU1): one "module file<TAB>name" line per I/Q decoder denied part of the stream
         std::string factText;              // the fact as just read (kept for its room)
         std::string factKey;               // the key of a per-file fact being read (kept for its room)

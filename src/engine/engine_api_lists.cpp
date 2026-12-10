@@ -344,6 +344,8 @@ std::uint64_t Engine::apiListsFingerprint() {
     for (const std::string& k : mutedByKeys_) { f.text(k); }
     f.value(muteKeptRunning_);
     f.text(iqLossText_);   // (fact.plugin.starved, lane MU1)
+    f.text(muteHolderLines(true));    // (fact.mute.ownSound, lane MU2)
+    f.text(muteHolderLines(false));   // (fact.mute.dataOnly, lane MU2)
     // Which decoders are FED: the keys the pass's publish already took from
     // the runner in ONE acquisition of its lock (the lock its DSP thread
     // takes per block) - never asked again here.
@@ -1239,6 +1241,10 @@ void Engine::buildApiLists03(ApiListBlock& b) {
     }
     fact("mute.subject", muteSubjectText());
     fact("mute.keptRunning", muteKeptRunning_ ? "1" : "0");
+    // WHICH OF THEM HAVE SOUND OF THEIR OWN (lane MU2): "<module file><TAB><name>" a line each. A holder with CASCADE_CAP_AUDIO_OUT that plays nothing is "held"; a data
+    // decoder's silence is how things are. Additive: fact.mute.subject above means what it always did.
+    fact("mute.ownSound", muteHolderLines(true));
+    fact("mute.dataOnly", muteHolderLines(false));
     // THE I/Q DECODERS DENIED MORE THAN 2 % OF THE LAST TEN SECONDS OF THE STREAM (lane MU1): "<module file>\t<name>" a line, "" when none. A fact, not a state field: the
     // windows say it beside the mute note; no interface field changed its meaning.
     fact("plugin.starved", iqLossText_);

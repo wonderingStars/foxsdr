@@ -3347,6 +3347,8 @@
   "Reconnect it and pick the source again, or switch to the signal generator.": "Reconectați-l și alegeți din nou sursa sau treceți la generatorul de semnal.",
   "Sound is held by %s, which is not playing anything.": "Sunetul este ținut de %s, care nu redă nimic.",
   "Sound is held by {}, which is not playing anything.": "Sunetul este ținut de {}, care nu redă nimic.",
+  "Sound is off while %s is decoding; it has no sound to play.": "Sunetul este oprit cât timp %s decodifică; nu are niciun sunet de redat.",
+  "Sound is off while {} is decoding; it has no sound to play.": "Sunetul este oprit cât timp {} decodifică; nu are niciun sunet de redat.",
   "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "Radioul s-a deschis, dar de la el nu sosesc date. Verificați cablul și alimentarea. Pentru a încerca din nou, treceți la generatorul de semnal, apoi alegeți din nou radioul. Dacă este conectat la un hub USB, încercați un port al calculatorului.",
   "Record I/Q on a breach": "Înregistrează I/Q la depășire",
   "Record IQ": "Înregistrează IQ",

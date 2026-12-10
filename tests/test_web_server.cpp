@@ -3072,6 +3072,94 @@ void testPageDoesNotCallAPluginsHoldAMute() {
     server.stop();
 }
 
+// LANE MU2 (0.99.120): a data decoder (ADS-B, AIS) holds the receiver's sound off and has no sound to play. The status document names which of the holders have sound of
+// their own and which are data decoders (audioMutedOwnSound, audioMutedDataOnly: additive, audioMutedBy still names them all), and the page's badge says "Sound is off
+// while ... is decoding; it has no sound to play." for the data decoders, "has the sound" for the others. The badge's own lines are lifted out of the served page and RUN
+// under node against each case.
+void testPageSaysADataDecoderHasNoSound() {
+    WebServer server;
+    server.setStatusProvider([]() {
+        RadioStatus s = sampleStatus();
+        s.audioMutedBy = "ADS-B Aircraft Decoder and DAB Radio";
+        s.audioMutedDataOnly = {"ADS-B Aircraft Decoder"};
+        s.audioMutedOwnSound = {"DAB Radio"};
+        return s;
+    });
+    std::string error;
+    const int port = startOnFreePort(server, loopbackConfig(), error);
+    CHECK(port > 0);
+    if (port <= 0) { return; }
+    httplib::Client cli("127.0.0.1", port);
+    cli.set_connection_timeout(5, 0);
+    cli.set_read_timeout(5, 0);
+    auto st = cli.Get("/api/status");
+    CHECK(static_cast<bool>(st));
+    if (st) {
+        const auto j = nlohmann::json::parse(st->body, nullptr, false);
+        CHECK(j.is_object() && j.value("audioMutedBy", std::string()) == "ADS-B Aircraft Decoder and DAB Radio");   // unchanged: all of them
+        CHECK(j.is_object() && j.contains("audioMutedDataOnly") && j["audioMutedDataOnly"] == nlohmann::json::array({"ADS-B Aircraft Decoder"}));
+        CHECK(j.is_object() && j.contains("audioMutedOwnSound") && j["audioMutedOwnSound"] == nlohmann::json::array({"DAB Radio"}));
+    }
+    server.stop();
+
+    const std::string js = fetchAppJs();
+    CHECK(js.find("Sound is off while ") != std::string::npos);
+    const fs::path dir = scratchDir();
+    if (!haveNode(dir)) {
+        std::printf("SKIP testPageSaysADataDecoderHasNoSound (page half): node is not on PATH\n");
+        return;
+    }
+    const fs::path jsPath = dir / "app_badge.js";
+    CHECK(writeFile(jsPath, js));
+    static const char kDriver[] = R"NODE(
+const fs = require('fs');
+const src = fs.readFileSync(process.argv[2], 'utf8');
+// the badge's lines, from "const mb = $('mutedBy');" to the one that sets its text
+const a = src.indexOf("const mb = $('mutedBy');");
+const endMark = 'mb.textContent = holdText;';
+const b = src.indexOf(endMark, a);
+if (a < 0 || b < 0) { throw new Error('the badge lines are not in the page'); }
+const snippet = src.slice(a, b + endMark.length);
+const badge = new Function('s', '$', snippet + '\nreturn mb.textContent;');
+const el = () => ({ textContent: '', classList: { toggle() {} } });
+const box = el();
+const say = (s) => badge(s, () => box);
+console.log(JSON.stringify([
+  say({ audioMutedBy: '' }),
+  say({ audioMutedBy: 'DAB Radio' }),
+  say({ audioMutedBy: 'DAB Radio', audioMutedOwnSound: ['DAB Radio'], audioMutedDataOnly: [] }),
+  say({ audioMutedBy: 'ADS-B Aircraft Decoder', audioMutedOwnSound: [], audioMutedDataOnly: ['ADS-B Aircraft Decoder'] }),
+  say({ audioMutedBy: 'ADS-B Aircraft Decoder and AIS Ship Decoder', audioMutedOwnSound: [], audioMutedDataOnly: ['ADS-B Aircraft Decoder', 'AIS Ship Decoder'] }),
+  say({ audioMutedBy: 'ADS-B Aircraft Decoder and DAB Radio', audioMutedOwnSound: ['DAB Radio'], audioMutedDataOnly: ['ADS-B Aircraft Decoder'] }),
+]));
+)NODE";
+    const fs::path driver = dir / "badge_driver.js";
+    CHECK(writeFile(driver, kDriver));
+    std::string output;
+    const int rc = runCaptured("node \"" + driver.string() + "\" \"" + jsPath.string() + "\"", dir / "badge.txt", output);
+    if (rc != 0) { std::printf("badge driver failed:\n%s\n", output.c_str()); }
+    CHECK(rc == 0);
+    std::string lastLine;
+    {
+        std::istringstream in(output);
+        std::string line;
+        while (std::getline(in, line)) {
+            if (line.find_first_not_of(" \t\r") != std::string::npos) { lastLine = line; }
+        }
+    }
+    const nlohmann::json said = nlohmann::json::parse(lastLine, nullptr, false);
+    CHECK(said.is_array() && said.size() == 6u);
+    if (said.is_array() && said.size() == 6u) {
+        const std::string off1 = "Sound is off while ADS-B Aircraft Decoder is decoding; it has no sound to play.";
+        CHECK(said[0] == "");
+        CHECK(said[1] == "DAB Radio has the sound");   // an older engine: no lists, every holder as before
+        CHECK(said[2] == "DAB Radio has the sound");   // a plugin with sound of its own: lane MU1's wording
+        CHECK(said[3] == off1);
+        CHECK(said[4] == "Sound is off while ADS-B Aircraft Decoder and AIS Ship Decoder is decoding; it has no sound to play.");
+        CHECK(said[5] == "DAB Radio has the sound. " + off1);   // one of each kind: a sentence each
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------------------
 // feat/web-bookmarks: the page's MUTE and START/STOP, and the live-update stream (GET /api/events)
 // ---------------------------------------------------------------------------------------------------------------------------------------
@@ -3935,6 +4023,7 @@ int main() {
     testLosingTheSessionMidHoldLetsGoOfTheKey();
     testStartStopAndMuteGoToTheSession();
     testPageDoesNotCallAPluginsHoldAMute();
+    testPageSaysADataDecoderHasNoSound();
     testEventsRequireAuth();
     testEventsPushTheStatusOnChange();
     testEventListenerCapAndFanOut();

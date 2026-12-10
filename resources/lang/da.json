@@ -3347,6 +3347,8 @@
   "Reconnect it and pick the source again, or switch to the signal generator.": "Tilslut den igen, og vælg kilden igen, eller skift til signalgeneratoren.",
   "Sound is held by %s, which is not playing anything.": "Lyden holdes af %s, som ikke afspiller noget.",
   "Sound is held by {}, which is not playing anything.": "Lyden holdes af {}, som ikke afspiller noget.",
+  "Sound is off while %s is decoding; it has no sound to play.": "Lyden er slukket, mens %s afkoder; den har ingen lyd at afspille.",
+  "Sound is off while {} is decoding; it has no sound to play.": "Lyden er slukket, mens {} afkoder; den har ingen lyd at afspille.",
   "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "Radioen blev åbnet, men der kommer ingen data fra den. Kontrollér dens kabel og strøm. Prøv igen ved at skifte til signalgeneratoren og derefter vælge radioen igen. Hvis den sidder i en USB-hub, så prøv en port direkte på computeren.",
   "Record I/Q on a breach": "Optag I/Q ved overskridelse",
   "Record IQ": "Optag IQ",

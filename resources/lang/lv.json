@@ -3347,6 +3347,8 @@
   "Reconnect it and pick the source again, or switch to the signal generator.": "Pievienojiet to atkal un vēlreiz izvēlieties avotu vai pārslēdzieties uz signālu ģeneratoru.",
   "Sound is held by %s, which is not playing anything.": "Skaņu tur %s, kas neko neatskaņo.",
   "Sound is held by {}, which is not playing anything.": "Skaņu tur {}, kas neko neatskaņo.",
+  "Sound is off while %s is decoding; it has no sound to play.": "Skaņa ir izslēgta, kamēr %s dekodē; tam nav skaņas, ko atskaņot.",
+  "Sound is off while {} is decoding; it has no sound to play.": "Skaņa ir izslēgta, kamēr {} dekodē; tam nav skaņas, ko atskaņot.",
   "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "Radio tika atvērts, bet no tā nepienāk dati. Pārbaudiet tā kabeli un barošanu. Lai mēģinātu vēlreiz, pārslēdzieties uz signālu ģeneratoru un pēc tam vēlreiz izvēlieties radio. Ja tas ir USB centrmezglā, izmēģiniet paša datora pieslēgvietu.",
   "Record I/Q on a breach": "Ierakstīt I/Q pārkāpuma gadījumā",
   "Record IQ": "Ierakstīt IQ",

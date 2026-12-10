@@ -3347,6 +3347,8 @@
   "Reconnect it and pick the source again, or switch to the signal generator.": "Подключите его снова и заново выберите источник или переключитесь на генератор сигнала.",
   "Sound is held by %s, which is not playing anything.": "Звук удерживает %s, но ничего не воспроизводит.",
   "Sound is held by {}, which is not playing anything.": "Звук удерживает {}, но ничего не воспроизводит.",
+  "Sound is off while %s is decoding; it has no sound to play.": "Звук выключен, пока %s декодирует; ему нечего воспроизводить.",
+  "Sound is off while {} is decoding; it has no sound to play.": "Звук выключен, пока {} декодирует; ему нечего воспроизводить.",
   "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "Радио открылось, но данные от него не поступают. Проверьте его кабель и питание. Чтобы попробовать снова, переключитесь на генератор сигнала, а затем заново выберите радио. Если оно подключено через USB-концентратор, попробуйте порт самого компьютера.",
   "Record I/Q on a breach": "Записывать I/Q при нарушении",
   "Record IQ": "Запись IQ",

@@ -3347,6 +3347,8 @@
   "Reconnect it and pick the source again, or switch to the signal generator.": "Rebranchez-le et choisissez de nouveau la source, ou passez au générateur de signal.",
   "Sound is held by %s, which is not playing anything.": "Le son est retenu par %s, qui ne lit rien.",
   "Sound is held by {}, which is not playing anything.": "Le son est retenu par {}, qui ne lit rien.",
+  "Sound is off while %s is decoding; it has no sound to play.": "Le son est coupé pendant que %s décode ; il n'a aucun son à jouer.",
+  "Sound is off while {} is decoding; it has no sound to play.": "Le son est coupé pendant que {} décode ; il n'a aucun son à jouer.",
   "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "La radio s'est ouverte, mais aucune donnée n'en arrive. Vérifiez son câble et son alimentation. Pour réessayer, passez au générateur de signal, puis choisissez de nouveau la radio. Si elle est sur un concentrateur USB, essayez un port de l'ordinateur lui-même.",
   "Record I/Q on a breach": "Enregistrer l'I/Q en cas de dépassement",
   "Record IQ": "Enregistrer l'IQ",

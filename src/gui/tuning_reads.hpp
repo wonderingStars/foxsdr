@@ -124,6 +124,73 @@ inline std::string starvedNote(const std::vector<StarvedDecoder>& starved) {
     return cascade::core::formatText(cascade::i18n::tr("%s missed part of the signal: this computer is not keeping up, so it may decode nothing."),
                                      cascade::gui::joinMuteNames(names).c_str());
 }
+// WHO HOLDS THE SOUND, BY KIND (lane MU2, 0.99.120). A plugin that declares CASCADE_CAP_AUDIO_OUT has sound of its own to play (DAB, DRM, HD Radio), and when it
+// holds the receiver's sound and plays none, that is a state to put right: "held". A data decoder (ADS-B, AIS, POCSAG) has no sound at all; the engine silences the
+// receiver whenever the radio is on its preset, and for it silence is how things are, not a fault. The engine says which is which in two facts, one holder a line,
+// "<module file><TAB><name>" (the same lines as fact.plugin.starved): fact.mute.ownSound and fact.mute.dataOnly. They are additive: fact.mute.subject and the
+// state's audioMutedBy mean what they always did, and a reader that has neither fact (an older engine) treats every holder as having sound of its own, as before.
+struct MuteHolders {
+    std::string ownSound;   // the holders with sound of their own, named as joinMuteNames does ("A and B"); "" none
+    std::string dataOnly;   // the data-only holders, likewise
+};
+inline MuteHolders muteHolders(const FoxReceiverState& st, const std::string& ownSoundFact, const std::string& dataOnlyFact) {
+    MuteHolders h;
+    if (!pluginMuteDown(st)) { return h; }
+    const auto names = [](const std::string& text) {
+        std::vector<std::string> out;
+        for (const StarvedDecoder& d : parseStarvedFact(text)) { out.push_back(d.name); }
+        return out;
+    };
+    const std::vector<std::string> data = names(dataOnlyFact);
+    if (data.empty()) {   // nobody is named as data-only (or the engine does not say): the state's own sentence, as lane MU1 made it
+        h.ownSound = st.audioMutedBy;
+        return h;
+    }
+    const std::vector<std::string> own = names(ownSoundFact);
+    h.dataOnly = cascade::gui::joinMuteNames(data);
+    if (!own.empty()) { h.ownSound = cascade::gui::joinMuteNames(own); }
+    return h;
+}
+// The sentence(s): each kind in its own, own-sound first. "" when nobody holds the sound. With one kind present the text is exactly that kind's sentence.
+inline std::string pluginHoldNote(const FoxReceiverState& st, const MuteHolders& h) {
+    if (!pluginMuteDown(st)) { return {}; }
+    std::string text;
+    if (!h.ownSound.empty()) {
+        text = cascade::core::formatText(cascade::i18n::tr("Sound is held by %s, which is not playing anything."), h.ownSound.c_str());
+    }
+    if (!h.dataOnly.empty()) {
+        text += (text.empty() ? "" : " ") +
+                cascade::core::formatText(cascade::i18n::tr("Sound is off while %s is decoding; it has no sound to play."), h.dataOnly.c_str());
+    }
+    return text;
+}
+// The Sinks row's line and the recorder's warning, which name the holders where the way out is: "Held by A" (and "Held by A - this take is silent") for holders with
+// sound of their own, exactly as lane MU1 made them; for a data decoder the same sentence the status note carries, because "held" is the one thing it is not.
+inline std::string pluginHeldByLine(const MuteHolders& h) {
+    std::string text;
+    if (!h.ownSound.empty()) { text = cascade::core::formatText(cascade::i18n::tr("Held by %s"), h.ownSound.c_str()); }
+    if (!h.dataOnly.empty()) {
+        text += (text.empty() ? "" : " ") +
+                cascade::core::formatText(cascade::i18n::tr("Sound is off while %s is decoding; it has no sound to play."), h.dataOnly.c_str());
+    }
+    return text;
+}
+inline std::string pluginTakeSilentLine(const MuteHolders& h) {
+    std::string text;
+    if (!h.ownSound.empty()) { text = cascade::core::formatText(cascade::i18n::tr("Held by %s - this take is silent"), h.ownSound.c_str()); }
+    if (!h.dataOnly.empty()) {
+        text += (text.empty() ? "" : " ") +
+                cascade::core::formatText(cascade::i18n::tr("Sound is off while %s is decoding; it has no sound to play."), h.dataOnly.c_str());
+    }
+    return text;
+}
+// The short word on the SINK card and the Sinks chip while a plugin holds the sound: HELD when any holder has sound of its own (something is to be put right),
+// OFF when every holder is a data decoder (nothing is). The existing key "OFF" is used: no new word.
+inline bool holdersAreDataOnly(const MuteHolders& h) { return h.ownSound.empty() && !h.dataOnly.empty(); }
+inline std::string pluginHoldWord(const MuteHolders& h) {
+    return holdersAreDataOnly(h) ? cascade::i18n::tr("OFF") : cascade::i18n::tr("HELD");
+}
+
 // The keys a Stop key acts on, one per line, as FOXAPP_OP_DECODER_STOP_LIST takes them.
 inline std::string starvedKeys(const std::vector<StarvedDecoder>& starved) {
     std::string keys;

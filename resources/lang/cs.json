@@ -3347,6 +3347,8 @@
   "Reconnect it and pick the source again, or switch to the signal generator.": "Připojte ho znovu a vyberte zdroj ještě jednou, nebo přepněte na generátor signálu.",
   "Sound is held by %s, which is not playing anything.": "Zvuk drží %s, které nic nepřehrává.",
   "Sound is held by {}, which is not playing anything.": "Zvuk drží {}, které nic nepřehrává.",
+  "Sound is off while %s is decoding; it has no sound to play.": "Zvuk je vypnutý, dokud %s dekóduje; nemá žádný zvuk k přehrání.",
+  "Sound is off while {} is decoding; it has no sound to play.": "Zvuk je vypnutý, dokud {} dekóduje; nemá žádný zvuk k přehrání.",
   "The radio opened but no data is arriving from it. Check its cable and power. To try again, switch to the signal generator, then pick the radio again. If it is on a USB hub, try a port on the computer itself.": "Rádio se otevřelo, ale nepřicházejí z něj žádná data. Zkontrolujte jeho kabel a napájení. Chcete-li to zkusit znovu, přepněte na generátor signálu a potom rádio znovu vyberte. Pokud je v USB rozbočovači, zkuste port přímo na počítači.",
   "Record I/Q on a breach": "Nahrát I/Q při překročení",
   "Record IQ": "Nahrávat IQ",

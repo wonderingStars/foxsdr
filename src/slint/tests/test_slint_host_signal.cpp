@@ -1009,6 +1009,19 @@ int main() {
         CHECK(m.muted_by == "Held by POCSAG" && m.muted_note == "sound returns when the plugin stops");
         CHECK(m.chip == "HELD" && m.chip_tone == Tone::Warn && m.lamp_lit && has(m.buffer_tooltip, "How much sound is held back before it plays."));
         CHECK(m.playing_note.empty());
+        {   // LANE MU2: the engine names the holder a data decoder (no sound of its own): its own sentence, the word OFF, no warn tone - and the facts only ever add to the above
+            Rig d = r;
+            d.t.facts["fact.mute.dataOnly"] = "pocsag.dll\tPOCSAG";
+            const SinksModel dm = readSinks(d.t, d.s);
+            CHECK(dm.muted_by == "Sound is off while POCSAG is decoding; it has no sound to play." && dm.muted_note == "sound returns when the plugin stops");
+            CHECK(dm.chip == "OFF" && dm.chip_tone == Tone::Neutral && dm.lamp_lit);
+            // one of each kind: each in its own sentence, the holder with sound of its own first; the chip is HELD while any holder has sound of its own
+            setText(d.s.audioMutedBy, sizeof(d.s.audioMutedBy), "DAB Radio and POCSAG");
+            d.t.facts["fact.mute.ownSound"] = "dab.dll\tDAB Radio";
+            const SinksModel mixed = readSinks(d.t, d.s);
+            CHECK(mixed.muted_by == "Held by DAB Radio Sound is off while POCSAG is decoding; it has no sound to play.");
+            CHECK(mixed.chip == "HELD" && mixed.chip_tone == Tone::Warn);
+        }
         {   // the plugin's own sound is playing: nothing says muted
             FoxReceiverState s = r.s;
             s.audioFlags |= FOXAPI_AUDIO_PLUGIN_PLAYING | FOXAPI_AUDIO_PROGRAMME;
@@ -1063,6 +1076,11 @@ int main() {
         CHECK(mr.iq_label == "Stop IQ" && mr.iq_running && mr.iq_progress == "IQ 3.0 s | 1000000 samples | 8.0 MB");
         CHECK(mr.audio_label == "Stop audio" && mr.audio_running && mr.audio_progress == "Audio 1.0 s | 48000 samples | 0.1 MB");
         CHECK(mr.chip == "REC" && mr.chip_tone == Tone::Err && mr.lamp_lit && mr.muted_warning == "Held by POCSAG - this take is silent" && mr.hint.empty());
+        {   // LANE MU2: a data decoder holds the sound: the take is silent, and the warning says why in the decoder's own sentence (not "Held")
+            Rig data = rec;
+            data.t.facts["fact.mute.dataOnly"] = "pocsag.dll\tPOCSAG";
+            CHECK(readRecorder(data.t, data.s, data.o).muted_warning == "Sound is off while POCSAG is decoding; it has no sound to play.");
+        }
         {   // the plugin's own sound is playing and being recorded: the take is not silent
             Rig live = rec;
             live.s.audioFlags |= FOXAPI_AUDIO_PLUGIN_PLAYING | FOXAPI_AUDIO_PROGRAMME;

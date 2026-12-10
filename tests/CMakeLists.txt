@@ -828,6 +828,10 @@ foreach(src ${CASCADE_TESTS})
         # (the _stepped variant the pass seam adds - the test is the engine's since stub batch B9 - is handed the same fixture module)
         set(CASCADE_TEST_ARGS_${name} "$<TARGET_FILE:programme_audio_fixture>")
         add_test(NAME ${name} COMMAND ${name} ${CASCADE_TEST_ARGS_${name}})
+        # THE DATA DECODER'S HALF (lane MU2): the same fixture module declared without CASCADE_CAP_AUDIO_OUT (FOXSDR_PROGRAMME_FIXTURE_DATA_ONLY=1, read when the
+        # host queries the module) - what the screens say when a data decoder such as ADS-B silences the receiver.
+        add_test(NAME test_programme_audio_data_only_app COMMAND ${name} ${CASCADE_TEST_ARGS_${name}} data-only)
+        set_tests_properties(test_programme_audio_data_only_app PROPERTIES ENVIRONMENT "FOXSDR_PROGRAMME_FIXTURE_DATA_ONLY=1" TIMEOUT 120)
     elseif(name STREQUAL "test_channels_classic_run")
         # Runs the real cascade.exe; the programme-audio fixture is fitted for the part that has the "Playing sound from" banner up.
         add_dependencies(${name} programme_audio_fixture)

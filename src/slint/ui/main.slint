@@ -247,7 +247,9 @@ export component MainWindow inherits Window {
     in property <string> bias-tooltip: @tr("Sends about 4.5 V up the antenna cable to power an amplifier at the mast. Leave it off unless you have one: equipment that is not expecting power on the connector can be damaged by it.");
     in-out property <bool> bias-question-open;      // "Turn on the bias tee?" sheet
     in property <string> bias-question-text;
-    in property <string> muted-by;                   // "" = no banner
+    in property <string> muted-by;                   // "" = no banner; every plugin holding the sound, whatever kind
+    in property <string> muted-own;                  // the holders that have sound of their own (CASCADE_CAP_AUDIO_OUT): their names, "" none (lane MU2)
+    in property <string> muted-data-only;            // the holders that are data decoders and have no sound to play: their names, "" none (lane MU2)
     in property <string> playing-note;               // "" = none; a plugin's own sound is playing over its mute: the whole sentence, from the host
     in property <bool> hold-attention;               // the Mute key was just pressed while a plugin holds the sound: its note is in the warn tone for a few seconds (lane MU1)
     in property <string> starved-note;               // "" = none; a running I/Q decoder was denied part of the stream: the whole sentence, from the host (lane MU1)
@@ -1081,11 +1083,13 @@ export component MainWindow inherits Window {
                         notes-row := HorizontalLayout { x: 0px; width: parent.width; spacing: 6px; alignment: end;
                             // A PLUGIN HOLDING THE SOUND IS NOT A MUTE (lane MU1): it has the receiver's sound and plays nothing, and the Mute key cannot give that back - this key can.
                             // Neutral until the Mute key is pressed over it, then the warn tone for a few seconds, so the press is answered where the way out is.
+                            // A DATA DECODER (ADS-B, AIS) HAS NO SOUND TO PLAY (lane MU2): the engine silences the receiver on its preset and that is how things are, so its sentence is its own
+                            // ("Sound is off while ... is decoding"), one of each kind is two sentences, and the one "Stop plugin" key below stays for both (it is how the sound comes back).
                             // ONE "Stop plugin" KEY (lane MU1): the sound note (a plugin holds the sound, or a plugin's own sound is playing) and the "missed part of the signal" note are one sentence
                             // pair on one note when both are there, with the one key - it stops the holders and the starved decoders together. Neutral until the Mute key is pressed over a hold,
                             // then the warn tone for a few seconds; the warn tone for as long as a decoder is starved.
                             if root.muted-by != "" || root.playing-note != "" : StatusNote {
-                                text: (root.muted-by != "" ? @tr("Sound is held by {}, which is not playing anything.", root.muted-by) : root.playing-note) + (root.starved-note != "" ? " " + root.starved-note : "");
+                                text: (root.muted-by != "" ? ((root.muted-own != "" ? @tr("Sound is held by {}, which is not playing anything.", root.muted-own) : "") + (root.muted-own != "" && root.muted-data-only != "" ? " " : "") + (root.muted-data-only != "" ? @tr("Sound is off while {} is decoding; it has no sound to play.", root.muted-data-only) : "")) : root.playing-note) + (root.starved-note != "" ? " " + root.starved-note : "");
                                 key-label: @tr("Stop plugin");
                                 tone: (root.starved-note != "" || (root.muted-by != "" && root.hold-attention)) ? CardTone.warn : CardTone.neutral;
                                 key-clicked => { root.stop-muting-plugin(); }

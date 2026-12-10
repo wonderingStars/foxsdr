@@ -1147,7 +1147,7 @@ int main(int argc, char** argv) {
         readList(FOXAPI_LIST_BOOKMARKS, [&](const FoxListItem& it) { l.bookmarks.push_back({it.id, it.name, it.value[0], (it.flags & FOXAPI_ITEM_FAVOURITE) != 0}); });
         readList(FOXAPI_LIST_FREQ_MARKERS, [&](const FoxListItem& it) { l.markers.push_back({it.id, it.name, it.value[0]}); });
         readList(FOXAPI_LIST_DECODERS, [&](const FoxListItem& it) { if (it.flags & FOXAPI_ITEM_FED) { l.decodersFed.push_back(it.name); } });
-        readList(FOXAPI_LIST_MUTE_CAUSES, [&](const FoxListItem& it) { l.muteCauses.push_back(it.name); });
+        readList(FOXAPI_LIST_MUTE_CAUSES, [&](const FoxListItem& it) { l.muteCauses.push_back(it.detail[0] != '\0' ? it.detail : it.name); });   // the MODULE FILE (detail): FOXAPP_OP_DECODER_STOP names a plugin by it, not by its display name - until lane MU2 the key sent the name and a holder that was not also starved was never stopped (-9, "no plugin with that name")
         readList(FOXAPI_LIST_PLUGINS, [&](const FoxListItem& it) { ++l.fittedPlugins; l.pluginNames.push_back(it.name); });
         readList(FOXAPI_LIST_SERVERS, [&](const FoxListItem& it) {
             if (it.id == 1) { l.webPort = static_cast<int>(it.value[0]); l.webListening = (it.flags & FOXAPI_ITEM_ACTIVE) != 0; if (it.flags & FOXAPI_ITEM_FAULT) { l.webRefused = it.detail; } }
@@ -3903,6 +3903,14 @@ int main(int argc, char** argv) {
         ui->set_bias_hint(ss(biasHint(biasPresent, biasOn)));
         ui->set_bias_question_text(ss(std::string(state.deviceName) + ": FoxSDR will switch it on again whenever this radio is opened, until you turn it off."));
         ui->set_muted_by(ss(cascade::gui::pluginMuteDown(state) ? state.audioMutedBy : ""));   // the mute is really down (gui/tuning_reads.hpp)
+        {   // WHICH OF THE HOLDERS HAVE SOUND OF THEIR OWN, and which are data decoders (lane MU2): two facts, read with the state
+            std::string ownFact, dataFact;
+            if (!world.fact("fact.mute.ownSound", ownFact)) { ownFact.clear(); }
+            if (!world.fact("fact.mute.dataOnly", dataFact)) { dataFact.clear(); }
+            const cascade::gui::MuteHolders holders = cascade::gui::muteHolders(state, ownFact, dataFact);
+            ui->set_muted_own(ss(holders.ownSound));
+            ui->set_muted_data_only(ss(holders.dataOnly));
+        }
         ui->set_playing_note(ss(cascade::gui::programmeNote(state)));                          // ...or a plugin's own sound is playing in its place
         ui->set_hold_attention(std::chrono::steady_clock::now() < holdAttentionUntil && cascade::gui::pluginMuteDown(state));   // the Mute key was just pressed over a plugin's hold (lane MU1)
         {   // A RUNNING I/Q DECODER DENIED PART OF THE STREAM (lane MU1): the engine's verdict of the last ten seconds, said beside the hold note
@@ -4028,6 +4036,8 @@ int main(int argc, char** argv) {
         x.gainText = gainTxt == "N/A" ? std::string() : gainTxt;
         x.antenna = lists.antennaCount > 1 ? lists.antenna : std::string();
         x.webPort = lists.webPort; x.webRefused = lists.webRefused;
+        if (!world.fact("fact.mute.ownSound", x.muteOwnSoundFact)) { x.muteOwnSoundFact.clear(); }   // who holds the sound, by kind (lane MU2)
+        if (!world.fact("fact.mute.dataOnly", x.muteDataOnlyFact)) { x.muteDataOnlyFact.clear(); }
         outputRate.add(state.decoderLinesTotal, nowMs());
         x.outputMeasured = outputRate.measured(); x.outputRate = outputRate.perSecond(); x.outputMeanS = outputRate.meanSeconds();
         x.recorderValue = lists.recorderValue; x.recorderDetail = lists.recorderDetail;

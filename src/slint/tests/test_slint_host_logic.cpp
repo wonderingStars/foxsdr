@@ -423,6 +423,23 @@ int main() {
         cards = statusCards(s, x);
         CHECK(card(cards, "SINK").value == "HELD" && card(cards, "SINK").tone == CardTone::Warn);
         CHECK(card(cards, "SINK").lines.size() >= 2 && card(cards, "SINK").lines[1] == "by APRS and POCSAG");
+        {   // lane MU2: the engine says which holders are data decoders (no sound of their own). All data decoders: OFF, in the quiet tone - their silence is how things are
+            HostExtras xd = x;
+            xd.muteDataOnlyFact = "aprs.dll\tAPRS\npocsag.dll\tPOCSAG";
+            cards = statusCards(s, xd);
+            CHECK(card(cards, "SINK").value == "OFF" && card(cards, "SINK").tone == CardTone::Neutral);
+            CHECK(card(cards, "SINK").lines.size() >= 2 && card(cards, "SINK").lines[1] == "by APRS and POCSAG");
+            // one of each kind: the holder with sound of its own decides - HELD, in the warn tone
+            xd.muteOwnSoundFact = "dab.dll\tDAB";
+            xd.muteDataOnlyFact = "aprs.dll\tAPRS";
+            cards = statusCards(s, xd);
+            CHECK(card(cards, "SINK").value == "HELD" && card(cards, "SINK").tone == CardTone::Warn);
+            // the user's own mute still wins over either
+            FoxReceiverState sm = s;
+            sm.flags |= FOXAPI_RX_MUTED;
+            cards = statusCards(sm, xd);
+            CHECK(card(cards, "SINK").value == "MUTED" && card(cards, "SINK").tone == CardTone::Warn);
+        }
         // the user's own mute and nothing else: MUTED
         std::snprintf(s.audioMutedBy, sizeof(s.audioMutedBy), "%s", "");
         s.flags = FOXAPI_RX_RUNNING | FOXAPI_RX_SINK_OPEN | FOXAPI_RX_MUTED;
