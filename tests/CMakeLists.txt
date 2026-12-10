@@ -584,7 +584,7 @@ foreach(src ${CASCADE_TESTS})
     # The engine-API conformance ports (engine-stage4.md) use the reference
     # tests' own harness (check.hpp, engine_client.hpp), vendored beside the
     # mock engine they were written against.
-    if(name MATCHES "^test_engine_api_" OR name STREQUAL "test_vehicle_watchdog")
+    if(name MATCHES "^test_engine_api_" OR name STREQUAL "test_vehicle_watchdog" OR name STREQUAL "test_engine_plugin_pressure")
         target_include_directories(${name} PRIVATE
             "${CMAKE_SOURCE_DIR}/third_party/foxsdr_api/reference/tests")
     endif()
@@ -876,6 +876,10 @@ foreach(src ${CASCADE_TESTS})
         # poll_command, with the separate picture window never opened.
         add_dependencies(${name} fax_picture_fixture cascade)
         add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:fax_picture_fixture>")
+    elseif(name STREQUAL "test_plugin_pressure_app")
+        # The "computer is short" offer in the real classic window (lane TB1, 0.99.120): the fixture module copied three times, a short computer made by FOXSDR_TEST_PRESSURE_SHORT.
+        add_dependencies(${name} fixture_fz1_plugin cascade)
+        add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:fixture_fz1_plugin>")
     elseif(name STREQUAL "test_plugin_inuse_app")
         # Runs the real cascade.exe (built first) with the same two modules fitted, and the preset
         # probe beside them, and reads from the modules' own event logs WHEN the host creates and
@@ -1458,6 +1462,14 @@ if(TARGET test_engine_api_wake_freeze)
         FIXTURE_FZ1_PLUGIN="$<TARGET_FILE:fixture_fz1_plugin>")
     set_tests_properties(test_engine_api_wake_freeze PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
 endif()
+# THE "THIS COMPUTER IS SHORT" OFFER in the real engine (lane TB1, 0.99.120; tests/test_engine_plugin_pressure.cpp): the same one-module-many-plugins fixture,
+# copied into a plugin folder of the test's own; the load is the test hook's. It waits real seconds for the offer's confirmation, so it runs alone.
+if(TARGET test_engine_plugin_pressure)
+    add_dependencies(test_engine_plugin_pressure fixture_fz1_plugin)
+    target_compile_definitions(test_engine_plugin_pressure PRIVATE
+        FIXTURE_FZ1_PLUGIN="$<TARGET_FILE:fixture_fz1_plugin>")
+    set_tests_properties(test_engine_plugin_pressure PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
+endif()
 # ...and ADD ALL over modules that are slow to load (tests/test_engine_api_load_freeze.cpp): it times passes, so it runs alone too.
 if(TARGET test_engine_api_load_freeze)
     add_dependencies(test_engine_api_load_freeze fixture_fz1_plugin)
@@ -1796,6 +1808,9 @@ endif()
 # the generous bound its siblings are.
 if(TEST test_plugin_inuse_app)
     set_tests_properties(test_plugin_inuse_app PROPERTIES TIMEOUT 600)
+endif()
+if(TEST test_plugin_pressure_app)
+    set_tests_properties(test_plugin_pressure_app PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
 endif()
 # The duplicate-plugin test starts the real application five times (the bank's layout, a pointer sweep of
 # 110 frames, the Fitted modules window with and without an install record, and a run with no hook), 12 to
@@ -2220,6 +2235,7 @@ set(CASCADE_GUI_TESTS
     test_plugin_dup_app
     test_plugin_fault_notice_app
     test_plugin_inuse_app
+    test_plugin_pressure_app
     test_plugin_pathpick_app
     test_plugin_store_app
     test_problem_report_app

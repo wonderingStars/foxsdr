@@ -3104,6 +3104,7 @@ int main() {
                 // Look for network USRPs (2026-09-25): a Source-section tick
                 // that calls no save of its own.
                 {"lookForNetworkUsrps", [](AppConfig& c) { c.lookForNetworkUsrps = true; }},
+                {"pluginPressureOfferOff", [](AppConfig& c) { c.pluginPressureOfferOff = true; }},
                 // "Don't show this again" on the RADIO SETUP page (2026-10-06):
                 // a tick on a page that calls no save of its own.
                 {"radioSetupDontShow", [](AppConfig& c) { c.radioSetupDontShow = true; }},

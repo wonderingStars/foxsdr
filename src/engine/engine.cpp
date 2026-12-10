@@ -10984,6 +10984,11 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             }
             return res;
         }
+        case FOXAPP_OP_PLUGIN_PRESSURE: {
+            const std::int32_t status = pluginPressureOp(c.ival[0], c.ival[1], text);
+            if (status == FOXAPI_NO_CHANGE) { return refuse(status, c.ival[0] <= 2 ? "that offer has gone" : "already so"); }
+            return res;
+        }
         case FOXAPP_OP_PLUGIN_USE:
             // What the window shows of each plugin (the whole table; empty clears it). Applied here, at the head of the pass; the lifecycle
             // step of THIS pass reads it - the window's signal is one pass late by design, the wake is not later still.
@@ -12183,6 +12188,7 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
     // launch - a USRP that is switched off or unreachable today is still one
     // the user has.
     lookForNetworkUsrps_ = cfg.lookForNetworkUsrps;
+    pluginPressureOfferOff_ = cfg.pluginPressureOfferOff;
     startupSoapyArgs_ = cfg.soapyArgs;
     // Panel mirrors + always-safe DSP settings first (none of these can
     // fail; load() already range-sanitized volume/split/db*).
@@ -12859,6 +12865,7 @@ void Engine::fillConfig(cascade::core::AppConfig& cfg) {
     cfg.soapyArgs = src.soapyArgs;
     cfg.nativeArgs = src.nativeArgs;
     cfg.lookForNetworkUsrps = lookForNetworkUsrps_;
+    cfg.pluginPressureOfferOff = pluginPressureOfferOff_;
     cfg.biasTee = biasTeePanel_.remembered;
     // Every radio's converter, including those not open now: a converter is
     // part of how that radio is cabled, and must survive a session without it.

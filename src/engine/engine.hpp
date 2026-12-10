@@ -86,6 +86,7 @@
 #include "core/plugin_host.hpp"
 #include "core/plugin_repo.hpp"
 #include "core/companion_state_cache.hpp"   // the shelf's companion states, read off the pass
+#include "core/plugin_pressure.hpp"
 #include "core/plugin_runner.hpp"
 #include "core/plugin_run.hpp"
 #include "core/plugin_ui.hpp"
@@ -521,6 +522,9 @@ private:
         // Stands in for the USB bus read the radio scan makes to look for a device VMware holds (lane VM1, scanVmwareHold): the present devnodes this returns ARE the
         // bus. Left null, the scans that a test hooks (nativeScan, nativeScanDetail) read no bus at all - no test ever reads the desk's - and a real scan reads it.
         std::vector<cascade::core::radiosetup::UsbBusDevice> (*usbBus)();
+        // Replaces the load the "computer is short" offer reads (lane TB1): fills the whole reading, returns true; false leaves the engine's own. How a test
+        // makes the computer short without making it so. Never set in the product.
+        bool (*pressureLoad)(cascade::core::PressureLoad& out);
     };
     // Set by the test before any AppWindow exists and never changed while one
     // does, so the worker threads that read makeDevice race with nothing.
@@ -3104,6 +3108,19 @@ private:
     std::map<std::string, cascade::core::PluginLife> pluginLife_;
     // What the window reported it shows (FOXAPP_OP_PLUGIN_USE), by id: FOXAPP_PLUGIN_USE_* bits. The whole table, replaced by each report.
     std::map<std::string, std::uint32_t> pluginUseReported_;
+    // THE "THIS COMPUTER IS SHORT" OFFER (lane TB1, 0.99.120; engine/engine_plugin_pressure.cpp, core/plugin_pressure.hpp). The program never closes a plugin
+    // because processors are short: it tells the windows (fact.pluginPressure) and waits for FOXAPP_OP_PLUGIN_PRESSURE.
+    cascade::core::PluginPressureAdvisor pressureAdvisor_;
+    bool pluginPressureOfferOff_ = false;                 // AppConfig::pluginPressureOfferOff
+    std::set<std::string> pluginPinnedThisSession_;       // ids set to ALWAYS by a press during THIS run (not the ones the settings file held)
+    std::uint64_t pressureSerial_ = 0;                    // names the offer on show; moves whenever its content changes
+    std::string pressureFact_;                            // the offer as the facts carry it ("" = none)
+    std::int64_t pressureLastMs_ = -1;                    // the last reading's time (the pass reads at most four times a second)
+    struct PressureCost { std::uint64_t costNs = 0; std::int64_t atMs = 0; std::uint32_t permille = 0; };
+    std::map<std::string, PressureCost> pressureCost_;    // by plugin key: the last cost reading and the rate worked out from it
+    std::vector<cascade::core::PluginRunner::IqWorkerState> pressureRows_;   // reused: nothing allocates on a quiet pass
+    void updatePluginPressure(std::int64_t nowMs, const std::string& playingKey, std::size_t browserSessions);
+    std::int32_t pluginPressureOp(std::int64_t what, std::int64_t serial, const std::string& ids);
     // The ids of the plugins set to AUTO and asleep, as pushPluginHoldSets last worked them out: what a directive carries to the plugin UI.
     std::vector<std::string> pluginDormantIds_;
     // A manual tune gives an audio-output decoder its first chance to play (an independent wake signal before it has an instance); the

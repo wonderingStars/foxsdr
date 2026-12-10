@@ -6621,6 +6621,7 @@ void AppWindow::drawMenuColumn() {
     ImGui::PopStyleColor();
     // A message from the team goes ABOVE the update banner: it is what the owner chose to say to everyone right now, and it is shown whether or not there is
     // an update (0.99.79).
+    drawPluginPressureOffer();
     drawPluginFaultNotices();
     drawTeamMessages();
     drawUpdateBanner();
@@ -10172,6 +10173,18 @@ void AppWindow::drawPluginsSection() {
                 notFedPlugins);
         }
         ImGui::PopStyleColor();
+    }
+    // THE ONE SETTING OF THE "COMPUTER IS SHORT" OFFER (lane TB1): ticked, the program does not offer to close plugins when the computer is short of processor time.
+    // It never closes one by itself either way. The engine owns it (saved with the settings); this ticks and reads it back.
+    {
+        std::string off;
+        bool tick = readFactText("fact.pluginPressureOff", off) && off == "1";
+        if (ImGui::Checkbox(trId("Do not offer to close plugins when the computer is short##pressureoff"), &tick)) {
+            uiSubmit(cascade::core::cmd::makeInt(FOXAPP_OP_PLUGIN_PRESSURE, tick ? 3 : 4));
+        }
+        const ImVec2 k0 = ImGui::GetItemRectMin();
+        const ImVec2 k1 = ImGui::GetItemRectMax();
+        cascade::gui::census::rect("pressure:offtick", k0.x, k0.y, k1.x, k1.y);
     }
 }
 

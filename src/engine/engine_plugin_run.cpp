@@ -302,6 +302,7 @@ void Engine::setPluginRun(const std::string& pluginKey, PluginRun mode) {
             }
             break;
         case PluginRun::Always:
+            pluginPinnedThisSession_.insert(id);   // a pin made by a press in THIS run (the offer lists it as in use, not as the unused kind)
             life.running = true;
             life.lastWantedMs = nowMs;
             if (found != nullptr) {
@@ -334,6 +335,7 @@ void Engine::recordPluginStopped(const std::string& pluginKey, bool stopped) {
         pluginLife_[id].running = false;
     } else {
         pluginRun_[id] = PluginRun::Always;
+        pluginPinnedThisSession_.insert(id);
     }
     // Down into the runner and the API core immediately. refreshPluginRunner pushes them again before every rebuild, but a caller that
     // only records (the preset path does) still leaves the live objects agreeing with the durable state.
@@ -481,6 +483,8 @@ void Engine::updatePluginLifecycle() {
         changes.push_back({i, step});
     }
     audioOutputTunePending_ = tuneStillQueued;
+    // THE "COMPUTER IS SHORT" OFFER (lane TB1): read here once a pass; it offers, and never changes a plugin by itself.
+    updatePluginPressure(nowMs, playingKey, sessions);
     if (changes.empty()) { return; }
 
     // THE RUNNER'S HALF OF A SLEEP FIRST (as the window did: the decoders come off before the interface lets go of its end), then the

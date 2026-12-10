@@ -56,6 +56,7 @@ struct ConfigFieldInfo {
     X(soapyAntenna,            Engine,    false) \
     X(soapyArgs,               Engine,    false) \
     X(lookForNetworkUsrps,     Engine,    false) \
+    X(pluginPressureOfferOff,  Engine,    false) \
     X(radioSetupDontShow,      Interface, false) \
     X(nativeArgs,              Engine,    false) \
     X(biasTee,                 Engine,    false) \

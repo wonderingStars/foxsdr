@@ -1024,6 +1024,10 @@ struct LaneLPublisher::Impl {
         v.push_back(rHeading(tr("Power")));
         settingTick(v, kSystem, "y.keep-awake", tr("Keep the PC awake while recording"), "sys.keep_awake", true, tr("Never the display: only the computer's sleep, and only while a recording or a scheduled capture runs."));
         settingTick(v, kSystem, "y.resume", tr("Look for radios again after the PC wakes"), "sys.resume_reopen", true);
+        // (lane TB1, 0.99.120) THE ONE SETTING OF THE "COMPUTER IS SHORT" OFFER: ticked, FoxSDR does not offer to close plugins when the computer is short of processor time. It never closes
+        // one by itself either way; the engine keeps and saves it (fact.pluginPressureOff).
+        tick(v, "y.pressure-off", tr("Do not offer to close plugins when the computer is short"), fact("pluginPressureOff") == "1",
+             [this](bool o) { send(kSystem, tr("Do not offer to close plugins when the computer is short"), cmd(FOXAPP_OP_PLUGIN_PRESSURE, o ? 3 : 4)); });
         const std::string rc = fact("sys.resume.count");
         if (!rc.empty()) { v.push_back(rReadout(tr("Times the radios were looked for again"), rc)); }
         v.push_back(rHeading(tr("RDS log")));
