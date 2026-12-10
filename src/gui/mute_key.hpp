@@ -43,8 +43,8 @@ inline std::string muteKeyTip(const FoxReceiverState& st, const std::string& key
     if (transmitting) {
         cause = cascade::i18n::tr("Muted while you transmit; this key does not undo that.");
     } else if (muteKeyPluginCause(st)) {
-        cause = cascade::core::formatText(
-            cascade::i18n::tr("Muted by %s; this key does not undo that."), st.audioMutedBy);
+        // (0.99.120, lane MU1: a plugin's hold is "held", never "muted" - the sentence is the one the status bar and the Sinks row use)
+        cause = pluginHoldNote(st);
     }
     if (cause.empty()) {
         return std::string(own ? cascade::i18n::tr("Unmute the sound") : cascade::i18n::tr("Mute the sound")) + suffix;

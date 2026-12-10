@@ -2473,7 +2473,6 @@
   "Mute the sound": "静音",
   "Mute while scanning": "扫描时静音",
   "Muted by %s - this take is silent": "已被 %s 静音 - 此录音无声",
-  "Muted by %s; this key does not undo that.": "已被 %s 静音；此键无法解除。",
   "Muted while you transmit; this key does not undo that.": "发射时静音；此键无法解除。",
   "My templates already has \"%s\": rename this workflow first.": "“我的模板”中已有“%s”：请先重命名此工作流程。",
   "Myanmar": "缅甸",

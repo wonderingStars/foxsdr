@@ -2473,7 +2473,6 @@
   "Mute the sound": "音声をミュート",
   "Mute while scanning": "スキャン中はミュート",
   "Muted by %s - this take is silent": "%s によりミュート - この録音は無音です",
-  "Muted by %s; this key does not undo that.": "%s がミュートしています。このキーでは解除できません。",
   "Muted while you transmit; this key does not undo that.": "送信中はミュートされます。このキーでは解除できません。",
   "My templates already has \"%s\": rename this workflow first.": "マイテンプレートにはすでに \"%s\" があります。先にこの処理の流れの名前を変更してください。",
   "Myanmar": "ミャンマー",

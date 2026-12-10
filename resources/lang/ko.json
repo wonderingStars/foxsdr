@@ -2473,7 +2473,6 @@
   "Mute the sound": "소리 끄기",
   "Mute while scanning": "스캔 중 음소거",
   "Muted by %s - this take is silent": "%s에 의해 음소거됨 - 이 녹음은 무음입니다",
-  "Muted by %s; this key does not undo that.": "%s 때문에 소리가 꺼져 있습니다. 이 키로는 해제되지 않습니다.",
   "Muted while you transmit; this key does not undo that.": "송신 중에는 소리가 꺼집니다. 이 키로는 해제되지 않습니다.",
   "My templates already has \"%s\": rename this workflow first.": "내 템플릿에 \"%s\"이(가) 이미 있습니다. 먼저 이 작업 흐름의 이름을 바꾸세요.",
   "Myanmar": "미얀마",

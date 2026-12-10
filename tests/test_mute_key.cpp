@@ -56,13 +56,13 @@ int main() {
     check(st, "", "Unmute the sound");
     check(st, "None", "Unmute the sound");
 
-    // A plugin is the cause: it is named, and the hint says the press does not undo it.
+    // A plugin is the cause: it is named as holding the sound (MU1: never "muted"), and the second line says what the press does, which is the user's own mute only.
     st = quiet();
     mutedBy(st, "APRS and POCSAG");
-    check(st, "M", "Muted by APRS and POCSAG; this key does not undo that.\nPress for your own mute as well (M)");
-    CHECK(!muteKeyOwn(st));  // the lamp is amber, but the key's own state is not set
+    check(st, "M", "Sound is held by APRS and POCSAG, which is not playing anything.\nPress for your own mute as well (M)");
+    CHECK(!muteKeyOwn(st));  // the lamp is not lit for a plugin's hold (MU1), and the key's own state is not set
     st.flags |= FOXAPI_RX_MUTED;
-    check(st, "M", "Muted by APRS and POCSAG; this key does not undo that.\nPress to take your own mute off (M)");
+    check(st, "M", "Sound is held by APRS and POCSAG, which is not playing anything.\nPress to take your own mute off (M)");
     CHECK(muteKeyOwn(st));
 
     // A plugin that plays its own sound holds nothing down: no cause to name.
