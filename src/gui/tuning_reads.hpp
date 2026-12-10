@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "core/i18n.hpp"
+#include "core/tune_control.hpp"   // joinMuteNames
 #include "core/utf8_text.hpp"
 #include "foxsdr_api.h"
 
@@ -63,22 +64,71 @@ inline std::string programmeNote(const FoxReceiverState& st) {
     return cascade::core::formatText(cascade::i18n::tr("Playing sound from %s"), who);
 }
 
-// THE MUTE LAMP on the deck: the user's own mute (FOXAPI_RX_MUTED) or a plugin
-// muting the audio (pluginMuteDown). Both lit one lamp: a lamp that only
-// knew about plugins would sit dark over silent speakers.
-inline bool masterMuteLamp(const FoxReceiverState& st) {
-    return (st.flags & FOXAPI_RX_MUTED) != 0u || pluginMuteDown(st);
+// WHAT A PLUGIN HOLDING THE SOUND IS CALLED (lane MU1, 0.99.120). pluginMuteDown above is "a plugin has the receiver's sound and plays none". The
+// windows used to call that "muted", and a plugin's hold is not a mute the Mute key can undo: the owner's DAB radio, starved of the stream, held the
+// sound and played nothing, and the window said "Sound muted by DAB / DAB+ Radio" over a lamp that M could not put out (9 Dec 2026, "dab radio say muted and
+// i can t unmute ti"). So the plugin's hold has its own sentence, its own word and its own lamp-free place on screen, with the "Stop plugin" key beside
+// it; "muted" is the USER's mute and nothing else.
+//
+// The sentence, whole: the plugin (or "A and B") has the sound, and nothing is coming out of it. "" when no plugin holds the sound with nothing
+// playing. (No "yet": a decoder that is waiting may never get its signal.)
+inline std::string pluginHoldNote(const FoxReceiverState& st) {
+    if (!pluginMuteDown(st)) { return {}; }
+    return cascade::core::formatText(cascade::i18n::tr("Sound is held by %s, which is not playing anything."), st.audioMutedBy);
 }
 
-// WHAT THE VOLUME METER TAKES AS MUTED: the pipeline's hard mute, which is the lamp's
-// two causes and a third - a keyed transmitter that is not monitored (the receiver on
-// the frequency it is transmitting on is a howl). Engine::updateAudioMute and the
-// pipeline combine the same facts into Pipeline::audioMuted; tests/test_programme_audio_app.cpp
-// holds this and the lamp equal to it with a real module, in all four combinations of
-// "a plugin suppresses the receiver" and "a programme is playing".
+// THE MUTE LAMP on the deck: the USER's own mute (FOXAPI_RX_MUTED), and only that. Until 0.99.120 a plugin holding the sound lit it too ("a lamp that
+// only knew about plugins would sit dark over silent speakers"), which left a lit lamp the Mute key could not put out. The speakers' silence is said where
+// it is explained: the note beside the status bar's "Stop plugin" key (pluginHoldNote), the Sinks row's HELD, and the volume meter, which still reads
+// what the speakers get (audioHardMuted).
+inline bool masterMuteLamp(const FoxReceiverState& st) {
+    return (st.flags & FOXAPI_RX_MUTED) != 0u;
+}
+
+// WHAT THE VOLUME METER TAKES AS SILENCED: the pipeline's hard mute (Pipeline::audioMuted = the user's mute or a plugin that holds the sound and plays
+// none) and a third cause - a keyed transmitter that is not monitored (the receiver on the frequency it is transmitting on is a howl). The meter reads
+// what the speakers get, whoever silenced them; the LAMP reads only the user's own key. tests/test_programme_audio_app.cpp holds this equal to
+// Pipeline::audioMuted with a real module, in all four combinations of "a plugin suppresses the receiver" and "a programme is playing".
 inline bool audioHardMuted(const FoxReceiverState& st) {
-    return masterMuteLamp(st) ||
+    return masterMuteLamp(st) || pluginMuteDown(st) ||
            ((st.flags & FOXAPI_RX_TX_KEYED) != 0u && (st.txFlags & FOXAPI_TX_MONITOR) == 0u);
+}
+
+// WHICH DECODERS ARE BEING DENIED PART OF THE STREAM (lane MU1; core/iq_loss_watch.hpp): fact.plugin.starved is one decoder a line,
+// "<module file>\t<name>", for every running I/Q decoder that was not handed more than 2 % of the last ten seconds of the radio's stream - the DSP thread
+// was behind, so the runner kept the radio's own samples and withheld the decoder's. A decoder starved of a fifth of the stream (the owner's DAB radio)
+// decodes nothing, and until 0.99.120 only the log said why.
+struct StarvedDecoder {
+    std::string key;    // the module file: what a Stop key acts on
+    std::string name;   // what the user calls it
+};
+inline std::vector<StarvedDecoder> parseStarvedFact(const std::string& text) {
+    std::vector<StarvedDecoder> out;
+    std::size_t at = 0;
+    while (at < text.size()) {
+        std::size_t end = text.find('\n', at);
+        if (end == std::string::npos) { end = text.size(); }
+        const std::string line = text.substr(at, end - at);
+        at = end + 1;
+        const std::size_t tab = line.find('\t');
+        if (tab == std::string::npos || tab == 0 || tab + 1 >= line.size()) { continue; }
+        out.push_back({line.substr(0, tab), line.substr(tab + 1)});
+    }
+    return out;
+}
+// The notice: who missed part of the signal, and what that means for them. "" when nobody did. (Agreement-free: "missed" does for one decoder or two.)
+inline std::string starvedNote(const std::vector<StarvedDecoder>& starved) {
+    if (starved.empty()) { return {}; }
+    std::vector<std::string> names;
+    for (const StarvedDecoder& d : starved) { names.push_back(d.name); }
+    return cascade::core::formatText(cascade::i18n::tr("%s missed part of the signal: this computer is not keeping up, so it may decode nothing."),
+                                     cascade::gui::joinMuteNames(names).c_str());
+}
+// The keys a Stop key acts on, one per line, as FOXAPP_OP_DECODER_STOP_LIST takes them.
+inline std::string starvedKeys(const std::vector<StarvedDecoder>& starved) {
+    std::string keys;
+    for (const StarvedDecoder& d : starved) { keys += (keys.empty() ? "" : "\n") + d.key; }
+    return keys;
 }
 
 // THE MOST A TYPED FREQUENCY MAY BE, and the least it may not be: FOXAPI_OP_SET_FREQUENCY

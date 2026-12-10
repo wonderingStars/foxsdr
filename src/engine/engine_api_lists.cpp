@@ -343,6 +343,7 @@ std::uint64_t Engine::apiListsFingerprint() {
     for (const std::string& n : mutedBy_) { f.text(n); }
     for (const std::string& k : mutedByKeys_) { f.text(k); }
     f.value(muteKeptRunning_);
+    f.text(iqLossText_);   // (fact.plugin.starved, lane MU1)
     // Which decoders are FED: the keys the pass's publish already took from
     // the runner in ONE acquisition of its lock (the lock its DSP thread
     // takes per block) - never asked again here.
@@ -1238,6 +1239,9 @@ void Engine::buildApiLists03(ApiListBlock& b) {
     }
     fact("mute.subject", muteSubjectText());
     fact("mute.keptRunning", muteKeptRunning_ ? "1" : "0");
+    // THE I/Q DECODERS DENIED MORE THAN 2 % OF THE LAST TEN SECONDS OF THE STREAM (lane MU1): "<module file>\t<name>" a line, "" when none. A fact, not a state field: the
+    // windows say it beside the mute note; no interface field changed its meaning.
+    fact("plugin.starved", iqLossText_);
     // THE TUNE GRANTS (API 0.3 8.7): the last request to tune that was refused (the module file name, as the
     // grants are keyed), and the grants no LOADED module holds - removed, renamed aside, or refused - each
     // flagged when the host holds a record of that file that did not load.
@@ -2160,6 +2164,33 @@ void Engine::refreshAirbandLive() {
     api_->setAirbandLive(apiAirband_);
 }
 
+// WHICH RUNNING I/Q DECODERS ARE BEING DENIED PART OF THE STREAM (engine.hpp, core/iq_loss_watch.hpp). Every half second at most: each radio's runner answers
+// from its bounded publish read (never longer than the reads the pass already makes, and never the DSP thread's lock for good), and the judgement is a
+// plain function of the counts and the time. No thread, no timer: the pass is the clock.
+void Engine::refreshIqLoss() {
+    const auto now = std::chrono::steady_clock::now();
+    if (iqLossAt_.time_since_epoch().count() != 0 && now - iqLossAt_ < std::chrono::milliseconds(500)) { return; }
+    iqLossAt_ = now;
+    const double nowS = std::chrono::duration<double>(now.time_since_epoch()).count();
+    bool changed = false;
+    std::vector<cascade::core::IqShedRow> rows;
+    for (std::size_t slot = 0; slot < kMaxReceivers; ++slot) {
+        double rateHz = 0.0;
+        rows.clear();
+        if (slot == 0u || radioRunners_[slot]) { runnerOf(slot).publishIqShed(rows, rateHz); }
+        changed = iqLoss_[slot].sample(nowS, rateHz, rows) || changed;
+    }
+    if (!changed) { return; }
+    std::string text;
+    for (const auto& w : iqLoss_) {
+        const std::string t = w.text();
+        if (t.empty()) { continue; }
+        if (!text.empty()) { text += '\n'; }
+        text += t;
+    }
+    iqLossText_ = std::move(text);
+}
+
 // Once a pass, on the pumping thread, before the state is published: a new
 // block for the table when anything in it changed. Returns the fingerprint
 // the publish carries into listSeq.
@@ -2170,6 +2201,7 @@ std::uint64_t Engine::publishApiLists() {
     syncPatchImages();
     refreshPatchLive();
     refreshAirbandLive();
+    refreshIqLoss();
     companionStates_.tick(catalog_, pluginDir_);   // collects / starts the worker that reads the companion shelf's files; never blocks
     const std::uint64_t fp = apiListsFingerprint();
     if (apiLists_ == nullptr || apiLists_->fingerprint != fp) {

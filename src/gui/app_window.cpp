@@ -4535,7 +4535,7 @@ void AppWindow::drawStatusColumn() {
                 cascade::core::formatUtf8(l1, tr("for %s"), elapsed);
                 lines[n++] = {l1.c_str(), kFaint};
             }
-            value = tr("MUTED");
+            value = cascade::gui::masterMuteLamp(uiState_) ? tr("MUTED") : tr("HELD");   // the user's own mute first; else a plugin has the receiver's sound and plays none - held, not muted (lane MU1)
             valueCol = cascade::gui::theme::kAmber;
         } else if ((uiState_.audioFlags & FOXAPI_AUDIO_OPENING) != 0u) {
             // Same rule as the Sinks lamp: while a worker is inside the
@@ -6950,7 +6950,7 @@ void AppWindow::drawSinksSection() {
         sinkChip = tr("DEAD");
         sinkLamp = cascade::gui::theme::kAlarm;
     } else if (sinkMuted) {
-        sinkChip = tr("MUTED");
+        sinkChip = tr("HELD");   // (lane MU1: a plugin's hold, not the user's mute)
         sinkLamp = cascade::gui::theme::kAmber;
     }
     const bool sinksOpen =
@@ -7048,7 +7048,7 @@ void AppWindow::drawSinksSection() {
         // is narrow and a plugin name is the plugin's to choose.
         if (sinkMuted) {
             ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::warning());
-            ImGui::TextWrapped(tr("Muted by %s"), st.audioMutedBy);
+            ImGui::TextWrapped(tr("Held by %s"), st.audioMutedBy);
             ImGui::PopStyleColor();
             // Said separately rather than folded into the line above, because
             // the two halves answer different questions: what is doing it, and
@@ -11682,6 +11682,7 @@ void AppWindow::applyInputScript(long frame) {
                 if (st.arg == "backspace") { k = ImGuiKey_Backspace; }
                 if (st.arg == "escape") { k = ImGuiKey_Escape; }
                 if (st.arg == "tab") { k = ImGuiKey_Tab; }
+                if (st.arg == "m") { k = ImGuiKey_M; }   // the Mute key (lane MU1: a test presses it over a plugin that holds the sound)
                 if (k != ImGuiKey_None) {
                     io.AddKeyEvent(k, true);
                     io.AddKeyEvent(k, false);
@@ -16797,13 +16798,31 @@ std::string AppWindow::muteBannerWords(bool& playing) {
     // The latch holds and a plugin's (or the patch's) own sound is playing: the banner stays, with its key, and says
     // what is true. (fact.mute.subject is empty then, so muteBannerSubject names nobody.)
     const std::string sounding = pluginLists().muteKeptRunning ? cascade::gui::programmeNote(uiState_) : std::string();
-    playing = !sounding.empty();
-    if (playing) { return sounding; }
-    const std::string who = muteBannerSubject();
-    if (who.empty()) { return {}; }
-    std::string words;
-    cascade::core::formatUtf8(words, tr("Sound muted by %s"), who.c_str());
+    const std::string starved = cascade::gui::starvedNote(cascade::gui::parseStarvedFact(pluginLists().starved));   // lane MU1: decoders denied part of the stream
+    playing = !sounding.empty() && starved.empty();   // (the neutral ink only while there is nothing to warn of)
+    if (!sounding.empty()) { return starved.empty() ? sounding : sounding + " " + starved; }
+    // LANE MU1 (0.99.120): a plugin that holds the sound and plays none is said at once, latch or not - the lamp is the user's own mute now, and the
+    // banner with its "Stop plugin" key is the one place that explains the silence and puts it right. And a decoder denied part of the stream says so.
+    std::string words = cascade::gui::pluginHoldNote(uiState_);
+    if (words.empty()) {
+        const std::string who = muteBannerSubject();
+        if (!who.empty()) { cascade::core::formatUtf8(words, tr("Sound is held by %s, which is not playing anything."), who.c_str()); }
+    }
+    if (!starved.empty()) { words += (words.empty() ? "" : " ") + starved; }
     return words;
+}
+
+std::string AppWindow::muteBannerKeys() {
+    std::string keys;
+    const auto add = [&](const std::string& key) {
+        if (key.empty()) { return; }
+        const std::string have = "\n" + keys + "\n";
+        if (have.find("\n" + key + "\n") != std::string::npos) { return; }
+        keys += (keys.empty() ? "" : "\n") + key;
+    };
+    for (const cascade::gui::MuteCauseRow& m : pluginLists().muteCauses) { add(m.key); }
+    for (const cascade::gui::StarvedDecoder& d : cascade::gui::parseStarvedFact(pluginLists().starved)) { add(d.key); }
+    return keys;
 }
 
 void AppWindow::drawMuteBanner(const cascade::gui::MuteBannerLayout& mb, const ImVec2& barTL,
@@ -16855,9 +16874,7 @@ void AppWindow::drawMuteBanner(const cascade::gui::MuteBannerLayout& mb, const I
     ImGui::SetCursorScreenPos(ImVec2(barTL.x + mb.keyX, barTL.y + mb.keyY));
     if (ImGui::SmallButton(trId("Stop plugin##mute_banner"))) {
         // The plugins the banner is displaying, as one command.
-        std::string keys;
-        for (const cascade::gui::MuteCauseRow& m : pluginLists().muteCauses) { keys += (keys.empty() ? "" : "\n") + m.key; }
-        uiSubmit(cascade::core::cmd::makeText(FOXAPP_OP_DECODER_STOP_LIST, keys, 1));
+        uiSubmit(cascade::core::cmd::makeText(FOXAPP_OP_DECODER_STOP_LIST, muteBannerKeys(), 1));
     }
     hovered = hovered || ImGui::IsItemHovered();
     const ImVec2 k0 = ImGui::GetItemRectMin();
@@ -18010,6 +18027,7 @@ const AppWindow::PluginListCache& AppWindow::pluginLists() {
     readFactText("fact.mute.keptRunning", c.factText);
     c.muteKeptRunning = c.factText == "1";
     readFactText("fact.plugin.lastDenied", c.lastDenied);
+    readFactText("fact.plugin.starved", c.starved);
     c.decoderCensus = cascade::gui::censusOf(c.plugins, cascade::gui::kDecoderCaps);
     return c;
 }
@@ -19393,8 +19411,11 @@ void AppWindow::drawRecorderSection() {
         // playing is not muting, so its take gets no warning.
         if (cascade::gui::audioHardMuted(uiState_) && uiState_.audioMutedBy[0] != '\0') {
             ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::warning());
-            ImGui::TextWrapped(tr("Muted by %s - this take is silent"),
-                               uiState_.audioMutedBy);
+            if (cascade::gui::pluginMuteDown(uiState_)) {   // a plugin has the sound and plays none (lane MU1)
+                ImGui::TextWrapped(tr("Held by %s - this take is silent"), uiState_.audioMutedBy);
+            } else {                                        // the user's own Mute key over a plugin's sound
+                ImGui::TextWrapped(tr("Muted by %s - this take is silent"), uiState_.audioMutedBy);
+            }
             ImGui::PopStyleColor();
         }
     }

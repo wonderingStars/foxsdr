@@ -76,6 +76,15 @@ struct AppWindowTestAccess {
         (void)look(a);
         return a.muteBannerWords(playing);
     }
+    // The module files the banner's Stop key acts on (lane MU1).
+    static std::string bannerKeys(AppWindow& a) {
+        (void)look(a);
+        return a.muteBannerKeys();
+    }
+    // The engine's verdict on decoders denied part of the stream (fact.plugin.starved), set as the watch would: "<module file><TAB><name>" a line.
+    static void starve(AppWindow& a, const std::string& lines) {
+        passseam::on(eng(a), [&] { eng(a).iqLossText_ = lines; });
+    }
     static void tune(AppWindow& a, double hz) {
         passseam::on(eng(a), [&] { (void)eng(a).applyCommand(cc::cmd::makeNum(FOXAPI_OP_SET_FREQUENCY, hz)); });
         frame(a);
@@ -202,11 +211,20 @@ int main(int argc, char** argv) {
                     const bool hard = Access::pipeline(app).audioMuted();
                     const bool lamp = cascade::gui::masterMuteLamp(st);
                     const bool meter = cascade::gui::audioHardMuted(st);
-                    std::printf("  %s: pipeline muted %d, lamp %d, meter %d, by '%s', flags 0x%x\n", what, hard ? 1 : 0, lamp ? 1 : 0,
-                                meter ? 1 : 0, st.audioMutedBy, static_cast<unsigned>(st.audioFlags));
+                    std::printf("  %s: pipeline muted %d, lamp %d, meter %d, by '%s', flags 0x%x, stop key acts on '%s'\n", what, hard ? 1 : 0, lamp ? 1 : 0,
+                                meter ? 1 : 0, st.audioMutedBy, static_cast<unsigned>(st.audioFlags), Access::bannerKeys(app).c_str());
                     CHECK(hard == (suppressed && !playing));
-                    CHECK(lamp == hard);
+                    // LANE MU1: the lamp is the USER's mute and nothing else - a plugin that holds the sound and plays none is "held", with its own
+                    // sentence and the banner's Stop plugin key, and the meter still reads what the speakers get.
+                    CHECK(!lamp);
                     CHECK(meter == hard);
+                    const std::string held = "Sound is held by Programme Audio Fixture, which is not playing anything.";
+                    CHECK(cascade::gui::pluginHoldNote(st) == (suppressed && !playing ? held : std::string()));
+                    bool bannerPlaying = true;
+                    const std::string words = Access::banner(app, bannerPlaying);
+                    CHECK(!bannerPlaying);
+                    CHECK(words == (suppressed && !playing ? held : std::string()));   // with no latch: it is on the deck the moment a plugin holds the sound
+                    CHECK((Access::bannerKeys(app) == std::string("programme-audio-1.0.0") + ext) == suppressed);   // what the Stop plugin key acts on: the plugin that suppresses the receiver
                     CHECK(cascade::gui::pluginMuteDown(st) == (suppressed && !playing));
                     CHECK((std::string(st.audioMutedBy) == "Programme Audio Fixture") == suppressed);
                     CHECK(((st.audioFlags & FOXAPI_AUDIO_PROGRAMME) != 0u) == playing);
@@ -283,7 +301,7 @@ int main(int argc, char** argv) {
                     Access::tune(app, 100.0e6);
                     CHECK(advance(app, 16000u));
                     bool playing = true;
-                    CHECK(Access::banner(app, playing) == "Sound muted by Programme Audio Fixture");
+                    CHECK(Access::banner(app, playing) == "Sound is held by Programme Audio Fixture, which is not playing anything.");
                     CHECK(!playing);
                     play(1);
                     CHECK(advance(app, 16000u));
@@ -291,8 +309,29 @@ int main(int argc, char** argv) {
                     CHECK(playing);
                     play(0);
                     CHECK(advance(app, 16000u));
-                    CHECK(Access::banner(app, playing) == "Sound muted by Programme Audio Fixture");
+                    CHECK(Access::banner(app, playing) == "Sound is held by Programme Audio Fixture, which is not playing anything.");
                     CHECK(!playing);
+                    // A DECODER DENIED PART OF THE STREAM (lane MU1): the banner says so after the hold sentence, and its one Stop plugin key acts on the starved
+                    // decoder as well as on the holder - each file once, the holder's first.
+                    const std::string held = "Sound is held by Programme Audio Fixture, which is not playing anything.";
+                    const std::string missed = "Other Decoder missed part of the signal: this computer is not keeping up, so it may decode nothing.";
+                    Access::starve(app, "other-1.0.0.dll\tOther Decoder");
+                    CHECK(advance(app, 16000u));
+                    CHECK(Access::banner(app, playing) == held + " " + missed);
+                    CHECK(Access::bannerKeys(app) == std::string("programme-audio-1.0.0") + ext + "\nother-1.0.0.dll");
+                    Access::starve(app, std::string("programme-audio-1.0.0") + ext + "\tProgramme Audio Fixture");
+                    CHECK(advance(app, 16000u));
+                    CHECK(Access::bannerKeys(app) == std::string("programme-audio-1.0.0") + ext);   // (the same file is one key, not two)
+                    // ...and on its own, with nothing held, it is still said (the plugin plays its sound, the stream is the trouble)
+                    play(1);
+                    Access::starve(app, "other-1.0.0.dll\tOther Decoder");
+                    CHECK(advance(app, 16000u));
+                    CHECK(Access::banner(app, playing) == "Playing sound from Programme Audio Fixture " + missed);   // the programme plays and the stream is the trouble: both are said
+                    CHECK(!playing);   // (amber: there is something to read)
+                    Access::starve(app, "");
+                    play(0);
+                    CHECK(advance(app, 16000u));
+                    CHECK(Access::banner(app, playing) == held);
                 }
                 Access::stop(app);
                 CHECK(pipeline.audioMuted());

@@ -30,7 +30,7 @@
 //   <frame> ctrlwheel <n>     the wheel with Ctrl held (a touchpad pinch)
 //   <frame> shiftwheel <n>    the wheel with Shift held (slides the passband, 0.99.82)
 //   <frame> key <name>        tap a key: enter, delete, backspace, escape,
-//                             tab, ctrl+a, ctrl+v (the REAL clipboard - for a
+//                             tab, m (the Mute key, lane MU1), ctrl+a, ctrl+v (the REAL clipboard - for a
 //                             check by hand of what the desk's clipboard
 //                             pastes; a test uses "paste" below instead)
 //   <frame> text <chars...>   type the rest of the line
@@ -68,7 +68,7 @@ struct ScriptParse {
 };
 
 inline const char* const kScriptKeys[] = {"enter", "delete", "backspace", "escape", "tab",
-                                          "ctrl+a", "ctrl+v"};
+                                          "ctrl+a", "ctrl+v", "m"};
 
 inline bool knownScriptKey(const std::string& k) {
     for (const char* n : kScriptKeys) {

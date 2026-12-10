@@ -2251,9 +2251,12 @@ function reflectExtras(s) {
   // browser hearing nothing has no other way to tell a muted radio from a
   // dead stream, and this page has no Stop button for a plugin - that stays
   // in the window - so the badge says who, and the window is where it is
-  // undone.
+  // undone. It says "has the sound", the window's own wording (lane MU1,
+  // 0.99.120): a plugin holding the receiver's sound is not a mute - the MUTE
+  // lamp and key are the user's - and the badge is the same for a plugin that
+  // is playing its own sound as for one waiting with nothing to play.
   const mb = $('mutedBy');
-  mb.textContent = s.audioMutedBy ? ('muted by ' + s.audioMutedBy) : '';
+  mb.textContent = s.audioMutedBy ? (s.audioMutedBy + ' has the sound') : '';
   mb.classList.toggle('hidden', !s.audioMutedBy);
 
   // THE MASTER LAMPS. Four states worth reading across a room, driven from the
@@ -2270,7 +2273,7 @@ function reflectExtras(s) {
   };
   lamp('lampRun', s.running);
   lamp('lampDec', (s.plugins || []).length > 0);
-  lamp('lampMute', !!s.muted || !!s.audioMutedBy, 'warn');
+  lamp('lampMute', !!s.muted, 'warn');   // the user's own mute only (a plugin's hold is the badge above)
   // The button shows the USER'S mute, read back from the status every poll: a mute set at the desk shows here too.
   $('mute').classList.toggle('on', !!s.muted);
   $('mute').setAttribute('aria-pressed', s.muted ? 'true' : 'false');

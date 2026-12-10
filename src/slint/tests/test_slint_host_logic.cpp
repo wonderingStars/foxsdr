@@ -417,6 +417,18 @@ int main() {
               card(cards, "UNDERRUNS").lines[1] == "ring 50 of 250 ms" && card(cards, "UNDERRUNS").lines[2] == "plugin gaps 2, 480 frames");
         CHECK(card(cards, "RECORDER").value == "IQ + AUDIO" && card(cards, "RECORDER").tone == CardTone::Err);
         CHECK(card(cards, "WEB").value == "REFUSED" && card(cards, "WEB").detail == "port 8080 is in use" && card(cards, "WEB").tone == CardTone::Err);
+        // a plugin holds the sound and plays none (lane MU1): the card says HELD, not MUTED - the Mute key is not what puts that right
+        s.flags = FOXAPI_RX_RUNNING | FOXAPI_RX_SINK_OPEN;
+        s.audioFlags = 0;
+        cards = statusCards(s, x);
+        CHECK(card(cards, "SINK").value == "HELD" && card(cards, "SINK").tone == CardTone::Warn);
+        CHECK(card(cards, "SINK").lines.size() >= 2 && card(cards, "SINK").lines[1] == "by APRS and POCSAG");
+        // the user's own mute and nothing else: MUTED
+        std::snprintf(s.audioMutedBy, sizeof(s.audioMutedBy), "%s", "");
+        s.flags = FOXAPI_RX_RUNNING | FOXAPI_RX_SINK_OPEN | FOXAPI_RX_MUTED;
+        cards = statusCards(s, x);
+        CHECK(card(cards, "SINK").value == "MUTED" && card(cards, "SINK").tone == CardTone::Warn);
+        std::snprintf(s.audioMutedBy, sizeof(s.audioMutedBy), "%s", "APRS and POCSAG");
         // the plugin's own sound is playing: the card says OPEN, not MUTED, and does not name a muter
         s.flags = FOXAPI_RX_RUNNING | FOXAPI_RX_SINK_OPEN;
         s.audioFlags = FOXAPI_AUDIO_PLUGIN_PLAYING | FOXAPI_AUDIO_PROGRAMME;
