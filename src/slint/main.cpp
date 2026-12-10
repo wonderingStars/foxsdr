@@ -3922,7 +3922,10 @@ int main(int argc, char** argv) {
                 muteKeyName = row < 0 ? std::string() : foxsdr::slintsystem::formatChord(foxsdr::slintsystem::keyTableFromConfig(muteKeyLines)[static_cast<std::size_t>(row)]);
             }
             ui->set_mute_own(cascade::gui::muteKeyOwn(state));
-            ui->set_mute_tip(ss(cascade::gui::muteKeyTip(state, muteKeyName)));
+            std::string tipOwnFact, tipDataFact;   // (lane MU2: which holders are data decoders, so the key's hint does not call them "held")
+            if (!world.fact("fact.mute.ownSound", tipOwnFact)) { tipOwnFact.clear(); }
+            if (!world.fact("fact.mute.dataOnly", tipDataFact)) { tipDataFact.clear(); }
+            ui->set_mute_tip(ss(cascade::gui::muteKeyTip(state, muteKeyName, cascade::gui::muteHolders(state, tipOwnFact, tipDataFact))));
         }
         ui->set_centre_tuning_on(state.ctun != 0);
         ui->set_maximised(ui->window().is_maximized());

@@ -5205,7 +5205,7 @@ void AppWindow::drawToolbar() {
                         S(3.0f));
             if (hovered) {
                 const std::string tip = cascade::gui::muteKeyTip(
-                    uiState_, cascade::gui::formatChord(keyBindings_[cascade::gui::KeyAction::Mute]));
+                    uiState_, cascade::gui::formatChord(keyBindings_[cascade::gui::KeyAction::Mute]), muteHoldersNow());
                 ImGui::SetTooltip("%s", tip.c_str());
             }
             if (pressed) { applyKeyAction(cascade::gui::KeyAction::Mute); }

@@ -17,6 +17,8 @@
 #include "gui/mute_key.hpp"
 #include "test_check.hpp"
 
+using cascade::gui::MuteHolders;
+using cascade::gui::muteHolders;
 using cascade::gui::muteKeyOwn;
 using cascade::gui::muteKeyTip;
 
@@ -64,6 +66,16 @@ int main() {
     st.flags |= FOXAPI_RX_MUTED;
     check(st, "M", "Sound is held by APRS and POCSAG, which is not playing anything.\nPress to take your own mute off (M)");
     CHECK(muteKeyOwn(st));
+
+    // A data decoder holds the sound (MU2): it has no sound to play, so the hint says that, not "held"; a mix says both, own sound first.
+    st = quiet();
+    mutedBy(st, "ADS-B");
+    {
+        const MuteHolders data = muteHolders(st, std::string(), "adsb-decoder.dll\tADS-B");
+        const std::string tip = muteKeyTip(st, "M", data);
+        CHECK(tip == std::string("Sound is off while ADS-B is decoding; it has no sound to play.\nPress for your own mute as well (M)"));
+        CHECK(tip.find("held") == std::string::npos);
+    }
 
     // A plugin that plays its own sound holds nothing down: no cause to name.
     st = quiet();

@@ -34,7 +34,7 @@ inline bool muteKeyPluginCause(const FoxReceiverState& st) {
 
 // THE HINT. `key` is the saved binding of the mute action as the key table
 // writes it ("M", "Ctrl+K"); "" or "None" when the action has no key.
-inline std::string muteKeyTip(const FoxReceiverState& st, const std::string& key) {
+inline std::string muteKeyTip(const FoxReceiverState& st, const std::string& key, const MuteHolders& holders) {
     const bool own = muteKeyOwn(st);
     const std::string suffix = (key.empty() || key == "None") ? std::string() : " (" + key + ")";
     const bool transmitting =
@@ -44,7 +44,7 @@ inline std::string muteKeyTip(const FoxReceiverState& st, const std::string& key
         cause = cascade::i18n::tr("Muted while you transmit; this key does not undo that.");
     } else if (muteKeyPluginCause(st)) {
         // (0.99.120, lane MU1: a plugin's hold is "held", never "muted" - the sentence is the one the status bar and the Sinks row use)
-        cause = pluginHoldNote(st);
+        cause = pluginHoldNote(st, holders);   // (0.99.120, lane MU2: a data decoder says "Sound is off while X is decoding", not "held")
     }
     if (cause.empty()) {
         return std::string(own ? cascade::i18n::tr("Unmute the sound") : cascade::i18n::tr("Mute the sound")) + suffix;
@@ -53,6 +53,11 @@ inline std::string muteKeyTip(const FoxReceiverState& st, const std::string& key
            (own ? cascade::i18n::tr("Press to take your own mute off")
                 : cascade::i18n::tr("Press for your own mute as well")) +
            suffix;
+}
+
+// Without the two facts that say which holders are data decoders (an older engine, the tests of the words): every holder has sound of its own, as before MU2.
+inline std::string muteKeyTip(const FoxReceiverState& st, const std::string& key) {
+    return muteKeyTip(st, key, muteHolders(st, std::string(), std::string()));
 }
 
 }  // namespace cascade::gui
