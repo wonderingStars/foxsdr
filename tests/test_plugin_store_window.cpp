@@ -257,12 +257,30 @@ int32_t FOXAPI_CALL countedReadList(FoxSession* s, uint32_t list, uint32_t index
     ++g_readsOfList[list & 63u];
     return g_realApi->read_list(s, list, index, out);
 }
-// THE ONE FACT A SETTLED FRAME MAY READ (lane TB1, 0.99.120): the "computer is short" offer is polled once per drawn frame
-// (AppWindow::drawPluginPressureOffer, fact.pluginPressure), because the offer must appear within a frame of the engine making it and no list move
-// announces it. It is counted apart (g_pressureReads) so the property stays "a settled frame reads nothing of the store" and the poll cannot grow.
+// THE TWO FACTS A SETTLED FRAME MAY READ (lane TB1, 0.99.120), both about the "computer is short" offer and neither about the store: the offer card is
+// polled once per drawn frame (AppWindow::drawPluginPressureOffer, fact.pluginPressure: it must appear within a frame of the engine making it and no list
+// move announces it), and the plugins rail's one tick "Do not offer to close plugins when the computer is short" reads its own state once per drawn frame
+// (fact.pluginPressureOff), as an immediate-mode checkbox does. They are counted apart (g_pressureReads), so the property stays "a settled frame reads
+// nothing of the store" and any other fact read still fails the test, and they cannot grow past one each a frame.
 long g_pressureReads = 0;
+// By key, for the report of a fact read that should not be there. A fixed table: this counter runs inside the allocation counts below, so it must not allocate.
+struct FactKeyCount {
+    char key[64];
+    long count;
+};
+FactKeyCount g_factKeys[16] = {};
+void countFactKey(const char* key) {
+    if (key == nullptr) { key = "(null)"; }
+    for (FactKeyCount& k : g_factKeys) {
+        if (k.count != 0 && std::strncmp(k.key, key, sizeof(k.key) - 1) == 0) { ++k.count; return; }
+    }
+    for (FactKeyCount& k : g_factKeys) {
+        if (k.count == 0) { std::strncpy(k.key, key, sizeof(k.key) - 1); k.key[sizeof(k.key) - 1] = '\0'; k.count = 1; return; }
+    }
+}
 int32_t FOXAPI_CALL countedGetSetting(FoxSession* s, const char* key, char* buf, size_t cap) {
-    if (key != nullptr && std::strcmp(key, "fact.pluginPressure") == 0) { ++g_pressureReads; } else { ++g_factReads; }
+    if (key != nullptr && (std::strcmp(key, "fact.pluginPressureOff") == 0 || std::strcmp(key, "fact.pluginPressure") == 0)) { ++g_pressureReads; }
+    else { ++g_factReads; countFactKey(key); }
     return g_realApi->get_setting(s, key, buf, cap);
 }
 
@@ -417,12 +435,14 @@ struct AppWindowTestAccess {
         g_listReads = 0;
         g_factReads = 0;
         g_pressureReads = 0;
+        for (FactKeyCount& k : g_factKeys) { k.count = 0; }
         for (long& n : g_readsOfList) { n = 0; }
     }
     static void printReadsByList() {
         for (unsigned i = 0; i < 64; ++i) {
             if (g_readsOfList[i] != 0) { std::printf("        list %u: %ld read(s)\n", i, g_readsOfList[i]); }
         }
+        for (const FactKeyCount& k : g_factKeys) { if (k.count != 0) { std::printf("        fact %s: %ld read(s)\n", k.key, k.count); } }
     }
     // The reads of the STORE'S lists and facts: not the lists whose entries are "read at the call - never moves listSeq, read it each time you draw"
     // by design (API 0.3: PATCH_LIVE 47, GPS 48, SERVERS 49), which the window's state refresh and the patch and source panels read every frame.
@@ -1652,7 +1672,7 @@ void testCacheFollowsListSeq() {
     if (listReads != 0 || factReads != 0) { Access::printReadsByList(); }
     CHECK_EQ(listReads, 0L);
     CHECK_EQ(factReads, 0L);
-    CHECK(g_pressureReads <= 200);   // the "computer is short" offer is polled at most once a drawn frame (lane TB1), and nothing else
+    CHECK(g_pressureReads <= 2 * 200);   // the offer card and its tick: at most one read each a drawn frame (lane TB1), and nothing else
 
     // A settled frame: 1000 reads of an unchanged state allocate nothing - both tiers, the status lines, the rows' reasons (the model is set
     // on every call; a string given what its room holds allocates nothing) - and read nothing.
