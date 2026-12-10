@@ -439,5 +439,41 @@ int main() {
         CHECK(offerItemNote(w) == "about 50 % of one processor, in use: window open");
     }
 
+    // === 18. THE WIRE (what the engine publishes and both windows read) ===========================================================================
+    {
+        Offer o;
+        OfferItem a;
+        a.id = "dab-decoder";
+        a.name = "DAB\tDecoder\nplus";   // a tab or a newline in a name must not break the rows
+        a.cpuPermille = 480;
+        a.reason = UseReason::None;
+        a.preTicked = true;
+        a.pinnedEarlier = true;
+        OfferItem b;
+        b.id = "adsb";
+        b.name = "ADS-B";
+        b.cpuPermille = 0;
+        b.reason = UseReason::OwnWindow;
+        o.items = {a, b};
+        const std::string text = encodeOffer(7, o);
+        WireOffer got;
+        CHECK(decodeOffer(text, got));
+        CHECK(got.serial == 7u);
+        CHECK(got.items.size() == 2u);
+        if (got.items.size() == 2u) {
+            CHECK(got.items[0].id == "dab-decoder" && got.items[0].name == "DAB Decoder plus");
+            CHECK(got.items[0].preTicked && got.items[0].pinnedEarlier && got.items[0].cpuPermille == 480u);
+            CHECK(got.items[0].reason == UseReason::None);
+            CHECK(got.items[1].id == "adsb" && !got.items[1].preTicked && got.items[1].reason == UseReason::OwnWindow);
+        }
+        // Nothing, a bad serial, a damaged row and a reason from a newer program are all handled without an error.
+        CHECK(!decodeOffer("", got) && got.items.empty());
+        CHECK(!decodeOffer("0\nadsb\tADS-B\t0\t1\t1\t0", got));
+        CHECK(!decodeOffer("x", got));
+        CHECK(!decodeOffer("5", got));   // a serial and no rows: no offer
+        CHECK(decodeOffer("5\nbroken row\nadsb\tADS-B\t0\t10\t999\t0", got));
+        CHECK(got.items.size() == 1u && got.items[0].reason == UseReason::Pinned);   // an unknown reason still reads as in use
+    }
+
     return testSummary("test_plugin_pressure");
 }

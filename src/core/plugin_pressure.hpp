@@ -134,6 +134,9 @@ public:
     //  While an offer is shown its items follow the plugins each pass (a plugin that stopped is dropped, one that became in use moves down and is unticked).
     OfferEvent step(std::int64_t nowMs, const PressureLoad& load, const std::vector<PressureDecoder>& decoders);
 
+    // The one setting, "Do not offer to close plugins when the computer is short" (inverted): turning the offer off takes down one on show.
+    void setEnabled(bool on);
+
     // The offer on screen, or null.
     const Offer* offer() const { return shown_ ? &offer_ : nullptr; }
 
@@ -161,6 +164,21 @@ private:
     std::int64_t lastShortMs_ = -1;
     std::vector<std::vector<std::string>> declined_;   // sorted id sets answered "Keep everything running"
 };
+
+
+// --- THE WIRE (engine -> windows) ------------------------------------------------------------------------------------------------------
+
+// The offer as the engine publishes it (fact.pluginPressure): line 1 the serial (moves whenever the offer's content changes, so a window that kept the
+// user's ticks starts over from the pre-ticks only when it is a different offer), then one line a plugin:
+//   <id> TAB <name> TAB <preTicked 0|1> TAB <cpuPermille> TAB <UseReason as a number> TAB <pinnedEarlier 0|1>
+// No text here is for a person: each window words it in its own language (plugin_pressure_text.hpp). Nothing is sent anywhere: this is the engine's own fact.
+struct WireOffer {
+    std::uint64_t serial = 0;
+    std::vector<OfferItem> items;
+};
+std::string encodeOffer(std::uint64_t serial, const Offer& offer);
+// False for an empty or damaged text (no offer); true with `out` filled otherwise. A damaged row is skipped, never an error.
+bool decodeOffer(const std::string& text, WireOffer& out);
 
 // --- THE WORDS (English keys: both windows take them from here; translated by the tree's rules, machine-made) -------------------------------
 

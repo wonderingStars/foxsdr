@@ -2759,6 +2759,13 @@ At most `WebServer::kMaxEventListeners` (4) streams at once, each holding an HTT
 * `audioMutedBy` is unchanged: it names the plugins that SUPPRESS the receiver's audio, and it stays filled while their own sound plays. An interface says "muted by" only when `audioMutedBy` is not empty AND this bit is clear; with the bit set, `audioPlayingPlugin` names who is heard ("" for the patch's sound). `FOXAPI_AUDIO_PLUGIN_PLAYING` is not this bit: it is the plugin runner's holder of the speakers, and says nothing of the patch.
 * The user's mute (`FOXAPI_RX_MUTED`) and a keyed, unmonitored transmitter still silence the output whatever this bit says.
 
+### 9.60 "The computer is short of processor time": an offer to close plugins nothing uses (0.99.120, lane TB1; core/plugin_pressure.hpp, engine/engine_plugin_pressure.cpp)
+
+* The program NEVER pauses, sleeps or stops a plugin by itself because processors are short. When decoders are shedding frames it only OFFERS, in both windows, to close the plugins nothing is using; nothing changes until the user presses "Close these". A closed plugin is only stopped (the same stored state as its STOP key): it starts again from the plugin list.
+* `fact.pluginPressure`: empty when nothing is offered. Otherwise line 1 is the offer's serial, then one row per plugin, tab-separated: `id`, `name`, `preTicked` (1 = running and nothing is using it), `cpuPermille` (its measured cost in thousandths of one processor, 0 = not measured), `reason` (an integer, the `UseReason` of an in-use plugin), `pinnedEarlier` (1 = set to keep running in an earlier session). `fact.pluginPressureOff` is `1` when the user turned the offer off, else `0`. The serial moves only when an offer is shown anew.
+* Op `FOXAPP_OP_PLUGIN_PRESSURE` 0x8710 (an application op, SETTINGS grant, local sessions only). `ival[0]` = 1 close these (the long text holds the plugin ids, one per line, `ival[1]` the offer's serial: only ids that are in that offer are stopped, a wrong serial changes nothing and is refused as NO_CHANGE); 2 keep everything running (the offer is dropped and not shown again for that stretch of pressure); 3 / 4 set / clear "Do not offer to close plugins when the computer is short" (saved as the engine-half field `pluginPressureOfferOff`, default off).
+* Not detected, so never listed as in use: a program-interface (port 8074) reader of a plugin's output, a plugin that writes its own file, and a plugin a schedule is about to start. The offer lists, the user decides.
+
 ## 10. What stays a GAP after 0.3
 
 From 0.2's list (API.md 10.7), 0.3 serves the RDS snapshot (1) and the

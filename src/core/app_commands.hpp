@@ -348,6 +348,14 @@
 // the plugin's image-input capability (CascadeImageInputApi::press) through the guard (PluginRunner::imagePress -> calls::press) - the window cannot call a plugin.
 // BAD_ARGUMENT for empty text, OUT_OF_RANGE for a coordinate that is negative or past 32 bits; NO_CHANGE when nothing was delivered (no such picture, the plugin takes
 // no input, its picture is inert, the click is outside the picture, or the plugin is switched off). A REMOTE session is DENIED.
+// THE "THIS COMPUTER IS SHORT" OFFER'S ANSWERS AND ITS ONE SETTING (lane TB1, 0.99.120; core/plugin_pressure.hpp). LOCAL sessions only, grant SETTINGS.
+//   PLUGIN_PRESSURE: ival[0] 1 = CLOSE THESE: long text (or text) the plugin ids to close, one per line, ival[1] the offer's serial (fact.pluginPressure's first
+//   line). Each id that is in THAT offer, still running, goes through the plugin's own STOP (the same stored state as PLUGIN_RUN_MODE 2: startable again from the
+//   plugin list); an id the offer does not hold is ignored, so a stale or invented list stops nothing else. NO_CHANGE for an offer that has gone (another serial).
+//   ival[0] 2 = KEEP EVERYTHING RUNNING: the offer goes and the same set is not offered again this session (ival[1] the serial; NO_CHANGE when gone).
+//   ival[0] 3 / 4 = the setting "Do not offer to close plugins when the computer is short" ON / OFF (saved as pluginPressureOfferOff; read back as
+//   fact.pluginPressureOff "0"/"1"). The program never closes a plugin by itself because the computer is short: only this op, from a person's key, does.
+#define FOXAPP_OP_PLUGIN_PRESSURE        0x8710u /* ival[0]: 1 close these (long text: ids), 2 keep everything, 3/4 setting on/off; ival[1]: the offer's serial */
 #define FOXAPP_OP_IMAGE_PRESS            0x870Fu /* text: the plugin's name; ival[0]: x, ival[1]: y, in the picture's pixels */
 // wire-b begin: MEASUREMENT AND RADIO-SOURCE WIRING (docs/multi-radio-records/wire-b.md; block 0x8900-0x89FF, ascending, this lane's alone). All LOCAL sessions only
 // (application ops are refused to a REMOTE session). A read operation answers in a LOCAL fact (the record names each) and never writes to disk.

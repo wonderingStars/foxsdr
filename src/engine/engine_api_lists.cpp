@@ -311,6 +311,8 @@ std::uint64_t Engine::apiListsFingerprint() {
         }
     }
     f.value(pluginScans_);  // the files' sizes, and everything else a rescan can change, as one value
+    f.value(pluginPressureOfferOff_);   // the one setting of the "computer is short" offer (lane TB1)
+    f.text(pressureFact_);              // the offer itself: the windows read it as fact.pluginPressure (a person's costs move it about once a second while shown)
     f.value(pluginFaultGen_);  // plugin containment (P1): the guard switched one off, or a person switched it on again
     f.text(pluginDir_);
     // Which modules have asked for a setting, whose command keys changed, and whether any module's idle sentence
@@ -1490,6 +1492,9 @@ void Engine::buildApiLists03(ApiListBlock& b) {
     // WHERE THE ONE SCANNER IS (stage 6): the number of the radio it was started on while it is active, else 0; and WHICH RADIO THE TRANSMITTER FOLLOWS (the Pluto's radio, else 1).
     fact("scanner.radio", std::to_string(scanner_.active() ? scannerSlot_ + 1u : 0u));
     fact("transmit.radio", std::to_string(transmitRadioSlot() + 1u));
+    // THE "THIS COMPUTER IS SHORT" OFFER (lane TB1; core/plugin_pressure.hpp decodeOffer reads it): "" while there is none. And its one setting, "1" = do not offer.
+    fact("pluginPressure", pressureFact_);
+    fact("pluginPressureOff", pluginPressureOfferOff_ ? "1" : "0");
     {
         // WHAT THE LAST RESTORE OF THE SAVED RADIOS COULD NOT DO (engine stage 5): one sentence per radio, by number and by the device's name, separated by newlines;
         // absent when every saved radio came back.

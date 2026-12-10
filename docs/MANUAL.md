@@ -624,6 +624,20 @@ If you upgrade from a release that ran every plugin all the time, every plugin b
 you had stopped stay stopped, now remembered by id) — so a decoder that used to collect data with
 nothing on the screen stops doing that until you tick **Keep running** for it.
 
+**When the computer is short of processor time (0.99.120).** FoxSDR never stops, pauses or puts a plugin to sleep
+on its own because processors are short. When the decoder plugins are losing signal because the computer cannot keep
+up for a few seconds, it shows ONE notice, in the classic window at the top of the rail and in the new window above
+the status bar: no pop-up, no sound, nothing takes the keyboard. It lists the running plugins that nothing is using
+(a plugin you set to **Keep running** in an earlier session and nothing reads, plays or shows), most costly first,
+each with what it costs as a share of one processor, **ticked**, and, apart under **In use**, the ones that something
+is using (not ticked; you may tick one). **Close these** stops exactly the ticked plugins - the same stop as the
+plugin's own **STOP** key, so it stays installed and you start it again from the plugin list - and **Keep everything
+running** puts the notice away. Nothing at all changes until you press one of the two keys. One tick, **Do not offer
+to close plugins when the computer is short** (the Plugins section of the classic window; System, under Power, in
+the new window), turns the notice off. FoxSDR cannot see that an outside program reads a plugin's output through the
+program interface (port 8074), that a plugin writes its own file, or that a schedule is about to start one, so those
+plugins can be listed as unused: the notice only lists, and you decide.
+
 **The status strip.** The first line of every plugin's own page - its picture, its table, its
 instrument, its map and its module page - says whether the plugin is being fed and, when it is not,
 why not, in the program's own words, so an empty page is never the only thing you are told.

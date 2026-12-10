@@ -46,6 +46,7 @@ struct GLFWwindow;
 #include "core/bookmark.hpp"
 #include "core/i18n.hpp"
 #include "core/plugin_host_data.hpp"
+#include "core/plugin_pressure.hpp"
 #include "core/patch_blueprints.hpp"
 #include "core/patch_graph.hpp"
 #include "core/patch_presets.hpp"
@@ -904,6 +905,13 @@ private:
     std::uint64_t faultNoticesSeq_ = 0;
     bool faultNoticesRead_ = false;
     std::vector<std::string> faultNoticesSeen_;
+    // THE "THIS COMPUTER IS SHORT" OFFER (lane TB1, 0.99.120; core/plugin_pressure.hpp, engine/engine_plugin_pressure.cpp): a card at the top of the rail, in the place the
+    // fault notices and the team messages use - never a pop-up, never the focus, no sound. The ticks are the user's, by plugin id, and start again from the engine's pre-ticks
+    // only for a new offer (a new serial). Nothing here closes a plugin: "Close these" sends the ticked ids and the engine stops those, through the plugin's own STOP.
+    void drawPluginPressureOffer();
+    cascade::core::WireOffer pressureOffer_;
+    std::map<std::string, bool> pressureTicks_;
+    std::uint64_t pressureTickSerial_ = 0;
     void startUpdateCheck();
     void startUpdateDownload();
     void pollUpdateAsync();

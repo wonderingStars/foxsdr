@@ -100,12 +100,14 @@ int runStatusNoteChecks();    // main_notes_checks.cpp: the status bar's two not
 int runStripChecks();         // main_notes_checks.cpp: the receiver strip with several radios (the ctest test_slint_main_strip)
 
 int runSlowStripChecks();     // main_slow_checks.cpp: the slow-radio strip (the ctest test_slint_main_slow)
+int runPressureStripChecks(); // main_pressure_checks.cpp: the "computer is short" offer strip (the ctest test_slint_main_pressure)
 
 int main(int argc, char** argv) {
     if (argc > 1 && std::string(argv[1]) == "--tour-anchors") { return runTourAnchorChecks(); }
     if (argc > 1 && std::string(argv[1]) == "--notes") { return runStatusNoteChecks(); }
     if (argc > 1 && std::string(argv[1]) == "--strip") { return runStripChecks(); }
     if (argc > 1 && std::string(argv[1]) == "--slow") { return runSlowStripChecks(); }
+    if (argc > 1 && std::string(argv[1]) == "--pressure") { return runPressureStripChecks(); }
     installHeadlessPlatform();
     auto ui = MainWindow::create();
     fillAsTheSheet(ui);

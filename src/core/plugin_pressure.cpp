@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 
 namespace cascade::core {
 
@@ -65,6 +66,11 @@ PluginPressureAdvisor::PluginPressureAdvisor(PressureConfig cfg) : cfg_(cfg) {}
 void PluginPressureAdvisor::hide() {
     shown_ = false;
     offer_.items.clear();
+}
+
+void PluginPressureAdvisor::setEnabled(bool on) {
+    cfg_.enabled = on;
+    if (!on) { hide(); }
 }
 
 void PluginPressureAdvisor::keepEverything() {
@@ -152,6 +158,68 @@ OfferEvent PluginPressureAdvisor::step(std::int64_t nowMs, const PressureLoad& l
     shown_ = true;
     offeredThisShortage_ = true;
     return OfferEvent::Shown;
+}
+
+std::string encodeOffer(std::uint64_t serial, const Offer& offer) {
+    std::string out = std::to_string(serial);
+    for (const OfferItem& it : offer.items) {
+        std::string name = it.name;
+        for (char& c : name) {
+            if (c == '\t' || c == '\n' || c == '\r') { c = ' '; }
+        }
+        out += '\n';
+        out += it.id;
+        out += '\t';
+        out += name;
+        out += '\t';
+        out += it.preTicked ? '1' : '0';
+        out += '\t';
+        out += std::to_string(it.cpuPermille);
+        out += '\t';
+        out += std::to_string(static_cast<int>(it.reason));
+        out += '\t';
+        out += it.pinnedEarlier ? '1' : '0';
+    }
+    return out;
+}
+
+bool decodeOffer(const std::string& text, WireOffer& out) {
+    out = WireOffer{};
+    if (text.empty()) { return false; }
+    std::size_t at = 0;
+    bool first = true;
+    while (at <= text.size()) {
+        std::size_t end = text.find('\n', at);
+        if (end == std::string::npos) { end = text.size(); }
+        const std::string line = text.substr(at, end - at);
+        at = end + 1;
+        if (first) {
+            first = false;
+            char* stop = nullptr;
+            out.serial = std::strtoull(line.c_str(), &stop, 10);
+            if (stop == line.c_str() || out.serial == 0) { return false; }
+            continue;
+        }
+        std::vector<std::string> f;
+        std::size_t a = 0;
+        while (true) {
+            const std::size_t t = line.find('\t', a);
+            if (t == std::string::npos) { f.push_back(line.substr(a)); break; }
+            f.push_back(line.substr(a, t - a));
+            a = t + 1;
+        }
+        if (f.size() != 6 || f[0].empty()) { continue; }
+        OfferItem it;
+        it.id = f[0];
+        it.name = f[1];
+        it.preTicked = f[2] == "1";
+        it.cpuPermille = static_cast<std::uint32_t>(std::strtoul(f[3].c_str(), nullptr, 10));
+        const long r = std::strtol(f[4].c_str(), nullptr, 10);
+        it.reason = (r >= 0 && r <= static_cast<long>(UseReason::Keyed)) ? static_cast<UseReason>(r) : UseReason::Pinned;
+        it.pinnedEarlier = f[5] == "1";
+        out.items.push_back(std::move(it));
+    }
+    return !out.items.empty();
 }
 
 std::string costWords(std::uint32_t cpuPermille) {
