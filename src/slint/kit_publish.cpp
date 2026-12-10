@@ -2051,7 +2051,7 @@ void KitPublisher::publishMuteQuestion() {
             else if (i + 1 == muteNames_.size()) { who = cascade::core::formatText(cascade::i18n::tr("%s and %s"), who.c_str(), muteNames_[i].c_str()); }
             else { who += ", " + muteNames_[i]; }
         }
-        ui_.set_mute_question_text(ss(cascade::core::formatText(cascade::i18n::tr("%s is still running and is muting the audio. Stop it so sound resumes?"), who.c_str())));
+        ui_.set_mute_question_text(ss(cascade::core::formatText(cascade::i18n::tr("%s is still running and is holding the receiver's sound. Stop it so sound resumes, or let the receiver play?"), who.c_str())));
         ui_.set_mute_stop_label(ss(cascade::core::formatText(cascade::i18n::tr("Stop %s and resume sound"), who.c_str())));
     }
     ui_.set_mute_question_open(muteQuestionOpen_);
@@ -2707,6 +2707,14 @@ void KitPublisher::wire() {
     ui_.global<::KitEvents>().on_mute_stop_clicked([this] {
         muteAction_ = "stop:" + joinKeys(muteKeys_);
         kit_.stopList(muteKeys_, true);
+        muteQuestionOpen_ = false;
+        muteForced_ = false;
+        ui_.set_mute_question_open(false);
+    });
+    // LANE MU1: the third answer. The plugins the question named stay running and their "Mute audio while running" goes off (the stored switch their page's tick box is), so the receiver's own sound plays.
+    ui_.global<::KitEvents>().on_mute_let_play_clicked([this] {
+        muteAction_ = "letplay:" + joinKeys(muteKeys_);
+        for (const std::string& key : muteKeys_) { kit_.setMute(key, false); }
         muteQuestionOpen_ = false;
         muteForced_ = false;
         ui_.set_mute_question_open(false);

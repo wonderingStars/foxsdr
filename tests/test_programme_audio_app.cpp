@@ -85,6 +85,13 @@ struct AppWindowTestAccess {
     static void starve(AppWindow& a, const std::string& lines) {
         passseam::on(eng(a), [&] { eng(a).iqLossText_ = lines; });
     }
+    // THE MUTE KEY (lane MU1): what a press of key M or the MUTE lamp leaves asking - the small list that holds "Let the receiver play" and "Stop plugin" (drawHoldPopup) - and the route its first key takes.
+    static bool pressMute(AppWindow& a) {
+        a.holdPopupOpenRequest_ = false;
+        a.applyKeyAction(KeyAction::Mute);
+        return a.holdPopupOpenRequest_;
+    }
+    static void letReceiverPlay(AppWindow& a) { a.letReceiverPlay(); }
     static void tune(AppWindow& a, double hz) {
         passseam::on(eng(a), [&] { (void)eng(a).applyCommand(cc::cmd::makeNum(FOXAPI_OP_SET_FREQUENCY, hz)); });
         frame(a);
@@ -332,6 +339,22 @@ int main(int argc, char** argv) {
                     play(0);
                     CHECK(advance(app, 16000u));
                     CHECK(Access::banner(app, playing) == held);
+                    // THE MUTE KEY OVER A HOLD (lane MU1): the press is the user's own mute, and it also asks for the list with the two keys that put the hold right.
+                    CHECK(Access::pressMute(app));
+                    CHECK(advance(app, 16000u));
+                    CHECK(Access::pressMute(app));   // (and takes it off again)
+                    CHECK(advance(app, 16000u));
+                    // "LET THE RECEIVER PLAY": the plugin stays running, its mute goes off, and nothing holds the receiver's sound any more.
+                    CHECK(Access::banner(app, playing) == held);
+                    Access::letReceiverPlay(app);
+                    CHECK(advance(app, 16000u));
+                    CHECK(Access::banner(app, playing).empty());
+                    CHECK(!Access::autoMute(app, Access::plugins(app).front()));   // the stored switch: this plugin no longer mutes
+                    CHECK(!pipeline.audioMuted());
+                    CHECK(Access::look(app).audioMutedBy[0] == '\0');
+                    CHECK(!Access::pressMute(app));  // with no hold there is no list to ask for
+                    CHECK(advance(app, 16000u));
+                    CHECK(!Access::pressMute(app));   // (off again)
                 }
                 Access::stop(app);
                 CHECK(pipeline.audioMuted());

@@ -1,0 +1,13 @@
+#! frames=900 size=1600x900 bank=1 plugins=programme-audio@1.0.0 pluginsdir=fixture config=mu1-hold.json FOXSDR_PROGRAMME_FIXTURE_SILENT=1
+# mu1-letplay (lane MU1, 0.99.120): the hold note offers "Let the receiver play" beside "Stop plugin" - the owner asked for a button to turn the plugin's mute off. One press: the plugin stays running,
+# its mute goes off (the stored switch its page's tick box sets), the hold and its note go, and the receiver's own sound is no longer held.
+10 state running == 1
++60 state fact.mute.subject == "Programme Audio Fixture"
+expect "Let the receiver play" top > "800"
+expect "Stop plugin" top > "800"
+shot "mu1-letplay-1-note.png"
++1 click "Let the receiver play"
++30 state fact.mute.subject == ""
+state muted == 0
+expect "Running" top > "0"
+shot "mu1-letplay-2-after.png"

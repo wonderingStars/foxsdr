@@ -1247,6 +1247,8 @@ private:
     // The modal that offers to stop the plugins holding the audio down, and
     // the banner that stays when the user declines.
     void drawMutePopup();
+    void drawHoldPopup();
+    void letReceiverPlay();
     // A REFUSED RADIO CHOICE SAYS WHY (0.99.113, core/radio_refusal.hpp; app_window_refusal_popup.cpp). The Source list's click goes through submitSourceChoice, which notes the ticket and
     // the row's label; the answer comes back through actOnUiAnswers, and a refusal BECAUSE A PATCH PART NAMES THE RADIO opens this modal: "Open the Patch page" (setMainViewPatch) or "Close".
     // It is not the hand-off, and it changes nothing. mayShowRefusalPopup() (gui/refusal_gate.hpp) is the one gate for whether it may show.
@@ -3951,6 +3953,7 @@ private:
     void handleUiEvent(const FoxEvent& ev);
     void askAboutMutedPlugins();
     bool mutePopupOpen_ = false;           // the question is up (or about to be)
+    bool holdPopupOpenRequest_ = false;    // lane MU1: the MUTE key was pressed over a plugin's hold: OpenPopup is due on the next drawHoldPopup
     bool mutePopupOpenRequest_ = false;    // ImGui::OpenPopup is due on the next drawMutePopup
     std::vector<std::string> mutePopupNames_;
     std::vector<std::string> mutePopupKeys_;

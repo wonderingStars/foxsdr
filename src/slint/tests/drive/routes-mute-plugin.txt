@@ -6,13 +6,13 @@ state muted == 0
 +5 click "Land IQ 100.5 MHz"
 +60 state audioMutedBy == "Land IQ"
 state mutekey.own == 0
-state mutekey.tip contains "Muted by Land IQ; this key does not undo that."
+state mutekey.tip contains "Sound is held by Land IQ; this key does not undo that. The keys in the note do."
 state mutekey.tip contains "Press for your own mute as well (M)"
 +1 click "Mute the sound"
 +6 state muted == 1
 state audioMutedBy == "Land IQ"
 state mutekey.own == 1
-state mutekey.tip contains "Muted by Land IQ; this key does not undo that."
+state mutekey.tip contains "Sound is held by Land IQ; this key does not undo that. The keys in the note do."
 state mutekey.tip contains "Press to take your own mute off (M)"
 +1 shot "routes-mute-plugin.png"
 +1 click "Mute the sound"

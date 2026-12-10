@@ -171,9 +171,10 @@ int runStatusNoteChecks() {
     auto ui = MainWindow::create();
     dress(ui);
     ui->set_pages(modelOf(std::vector<PageTab>{makeMapPage()}));
-    int stops = 0, backs = 0, zoomOut = 0, opens = 0, starvedStops = 0;
+    int stops = 0, backs = 0, zoomOut = 0, opens = 0, starvedStops = 0, letPlays = 0;
     ui->on_stop_muting_plugin([&] { ++stops; });
     ui->on_stop_starved_plugin([&] { ++starvedStops; });
+    ui->on_let_receiver_play([&] { ++letPlays; });
     ui->on_retune_go_back([&] { ++backs; });
     ui->on_open_updates_store([&] { ++opens; });
     ui->global<KitEvents>().on_page_map_zoom_key([&](int, int d) { if (d < 0) { ++zoomOut; } });
@@ -255,6 +256,8 @@ int runStatusNoteChecks() {
             const auto stop = keyBox(ui, "Stop plugin");
             const auto back = keyBox(ui, "Go back");
             const auto openKey = keyBox(ui, "Open");
+            const auto letPlay = keyBox(ui, "Let the receiver play");   // lane MU1: the hold note's second key - only a hold has it (a plugin playing its own sound already replaces the receiver's)
+            CHECKV(hasMuted == letPlay.has_value(), "%ux%u '%s': Let the receiver play key present=%d wanted %d", sz.w, sz.h, st.name, letPlay ? 1 : 0, hasMuted ? 1 : 0);
             CHECKV((hasMuted || hasPlaying || hasStarved) == stop.has_value(), "%ux%u '%s': Stop plugin key present=%d wanted %d", sz.w, sz.h, st.name, stop ? 1 : 0, (hasMuted || hasPlaying || hasStarved) ? 1 : 0);
             CHECKV(hasRetuned == back.has_value(), "%ux%u '%s': Go back key present=%d wanted %d", sz.w, sz.h, st.name, back ? 1 : 0, hasRetuned ? 1 : 0);
             CHECKV(hasUpdates == openKey.has_value(), "%ux%u '%s': the updates note's Open key present=%d wanted %d", sz.w, sz.h, st.name, openKey ? 1 : 0, hasUpdates ? 1 : 0);
@@ -264,6 +267,7 @@ int runStatusNoteChecks() {
                        "%ux%u '%s': %s is not whole inside the status bar: x %.0f..%.0f y %.0f..%.0f", sz.w, sz.h, st.name, what, b->x0, b->x1, b->y0, b->y1);
             };
             inBar("Stop plugin", stop);
+            inBar("Let the receiver play", letPlay);
             inBar("Go back", back);
             inBar("Open", openKey);
             const auto req = keyBox(ui, "Request a feature");
@@ -274,10 +278,11 @@ int runStatusNoteChecks() {
                 CHECKV(std::fabs(rep->x0 - repBase->x0) < 0.5f && std::fabs(rep->x1 - repBase->x1) < 0.5f && std::fabs(clk->x0 - clockBase->x0) < 0.5f && std::fabs(req->x0 - reqBase->x0) < 0.5f,
                        "%ux%u '%s': the bar's own keys moved (Report x %.0f was %.0f, clock x %.0f was %.0f)", sz.w, sz.h, st.name, rep->x0, repBase->x0, clk->x0, clockBase->x0);
                 CHECKV(rep->x1 <= static_cast<float>(W) + 0.01f && clk->x1 <= static_cast<float>(W) + 0.01f, "%ux%u '%s': the Report key or the clock runs off the window (%.0f, %.0f)", sz.w, sz.h, st.name, rep->x1, clk->x1);
-                for (const auto* n : {&stop, &back, &openKey}) {
+                for (const auto* n : {&stop, &back, &openKey, &letPlay}) {
                     if (!*n) { continue; }
                     CHECKV(!(*n)->hits(*req) && !(*n)->hits(*rep) && !(*n)->hits(*clk), "%ux%u '%s': a note key lies on one of the bar's own keys", sz.w, sz.h, st.name);
                 }
+                if (stop && letPlay) { CHECKV(!stop->hits(*letPlay) && letPlay->x1 <= stop->x0 + 0.5f, "%ux%u '%s': the two hold keys lie on each other or in the wrong order", sz.w, sz.h, st.name); }
                 if (stop && back) { CHECKV(!stop->hits(*back), "%ux%u '%s': the two note keys lie on each other", sz.w, sz.h, st.name); }
                 if (openKey && stop) { CHECKV(!openKey->hits(*stop), "%ux%u '%s': the updates key lies on the Stop plugin key", sz.w, sz.h, st.name); }
                 if (openKey && back) { CHECKV(!openKey->hits(*back), "%ux%u '%s': the updates key lies on the Go back key", sz.w, sz.h, st.name); }
@@ -288,6 +293,11 @@ int runStatusNoteChecks() {
                 click(ui->window(), stop->cx(), stop->cy());
                 const bool alone = !hasMuted && !hasPlaying;
                 CHECKV(alone ? (starvedStops == 1 && stops == 0) : (stops == 1 && starvedStops == 0), "%ux%u '%s': a click on Stop plugin gave %d hold calls and %d starved calls", sz.w, sz.h, st.name, stops, starvedStops);
+            }
+            if (letPlay) {
+                letPlays = 0; stops = 0;
+                click(ui->window(), letPlay->cx(), letPlay->cy());
+                CHECKV(letPlays == 1 && stops == 0, "%ux%u '%s': a click on Let the receiver play gave %d calls (and %d stop calls)", sz.w, sz.h, st.name, letPlays, stops);
             }
             if (hasStarved && !hasMuted) { CHECKV(textBox(ui, st.starved).has_value(), "%ux%u '%s': the missed-signal sentence is not in the accessibility tree", sz.w, sz.h, st.name); }
             if (openKey) { opens = 0; click(ui->window(), openKey->cx(), openKey->cy()); CHECKV(opens == 1, "%ux%u '%s': a click on Open (the updates note) gave %d calls", sz.w, sz.h, st.name, opens); }

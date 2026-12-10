@@ -3842,6 +3842,7 @@ void AppWindow::drawUi() {
     // would nest it in that window's ID stack, where the dim overlay it draws
     // would sit under the panels it is meant to block.
     drawMutePopup();
+    drawHoldPopup();
     // A refused radio choice that a patch part explains (0.99.113), beside it for the same reason.
     drawRefusalPopup();
     // What a plugin asked to open, waiting for the user's key; the same reason.
@@ -16731,6 +16732,49 @@ void AppWindow::drawDecoderPresetBars() {
 
 // --- Audio mute while a data decoder is running -------------------------------
 
+// THE HOLD NOTE'S TWO KEYS FOR THE CLASSIC WINDOW (lane MU1, 0.99.120): a press of the MUTE lamp or key M while a plugin holds the sound opens this small list under the pointer
+// (the deck banner has room for one key only). Not modal: a click elsewhere closes it. It reads the engine's live list of holders, so it closes itself when none is left.
+// "Let the receiver play": each plugin that holds the sound stays running and its "Mute audio while running" goes off (the stored switch, pluginMuteOverride, that its page's tick box sets).
+void AppWindow::letReceiverPlay() {
+    for (const cascade::gui::MuteCauseRow& m : pluginLists().muteCauses) {
+        if (!m.key.empty()) { uiSubmit(cascade::core::cmd::makeText(FOXAPI_OP_PLUGIN_MUTE, m.key, 0)); }
+    }
+}
+
+void AppWindow::drawHoldPopup() {
+    if (holdPopupOpenRequest_) {
+        holdPopupOpenRequest_ = false;
+        ImGui::OpenPopup("##hold_popup");
+    }
+    if (!ImGui::BeginPopup("##hold_popup")) { return; }
+    const std::string note = cascade::gui::pluginHoldNote(uiState_);
+    const std::string keys = muteBannerKeys();
+    if (note.empty() || pluginLists().muteCauses.empty()) {
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
+    ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28.0f);
+    ImGui::TextWrapped("%s", note.c_str());
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
+    if (ImGui::Button(trId("Let the receiver play##hold_popup"))) {
+        letReceiverPlay();
+        ImGui::CloseCurrentPopup();
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("%s", cascade::gui::letReceiverPlayTip(uiState_.audioMutedBy).c_str());
+    }
+    cascade::gui::census::rect("hold.popup.letplay", ImGui::GetItemRectMin().x, ImGui::GetItemRectMin().y, ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y);
+    ImGui::SameLine();
+    if (ImGui::Button(trId("Stop plugin##hold_popup"))) {
+        uiSubmit(cascade::core::cmd::makeText(FOXAPP_OP_DECODER_STOP_LIST, keys, 1));
+        ImGui::CloseCurrentPopup();
+    }
+    cascade::gui::census::rect("hold.popup.stop", ImGui::GetItemRectMin().x, ImGui::GetItemRectMin().y, ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y);
+    ImGui::EndPopup();
+}
+
 void AppWindow::drawMutePopup() {
     // Opened here rather than at the edge: ImGui wants OpenPopup and
     // BeginPopupModal in the same ID stack, and the edge is detected before
@@ -16740,7 +16784,7 @@ void AppWindow::drawMutePopup() {
     // one pass after the tune-away's, which the engine decides after a pass's publish.)
     if (mutePopupOpenRequest_) {
         mutePopupOpenRequest_ = false;
-        ImGui::OpenPopup(trId("Sound is muted##mute_popup"));
+        ImGui::OpenPopup(trId("Sound is held##mute_popup"));
     }
     // Centred on the main window, because it is asking about something the
     // user just did to the whole radio and a dialog in the corner of a
@@ -16756,7 +16800,7 @@ void AppWindow::drawMutePopup() {
     // straight back anyway.
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    if (!ImGui::BeginPopupModal(trId("Sound is muted##mute_popup"), nullptr,
+    if (!ImGui::BeginPopupModal(trId("Sound is held##mute_popup"), nullptr,
                                 ImGuiWindowFlags_AlwaysAutoResize |
                                     ImGuiWindowFlags_NoMove)) {
         return;
@@ -16776,8 +16820,7 @@ void AppWindow::drawMutePopup() {
         ImGui::EndPopup();
         return;
     }
-    ImGui::TextWrapped(tr("%s is still running and is muting the audio."), who.c_str());
-    ImGui::TextWrapped("%s", tr("Stop it so sound resumes?"));
+    ImGui::TextWrapped(tr("%s is still running and is holding the receiver's sound. Stop it so sound resumes, or let the receiver play?"), who.c_str());
     ImGui::Spacing();
     std::string stopLabel;
     cascade::core::formatUtf8(stopLabel, tr("Stop %s and resume sound"), who.c_str());
@@ -16785,6 +16828,13 @@ void AppWindow::drawMutePopup() {
         // EXACTLY the plugins the message named (captured when it opened),
         // stopped and their mute ended by one command.
         uiSubmit(cascade::core::cmd::makeText(FOXAPP_OP_DECODER_STOP_LIST, cascade::gui::joinedKeys(mutePopupKeys_), 1));
+        mutePopupOpen_ = false;
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::SameLine();
+    // LANE MU1: the third answer - the plugins the question named stay running and stop muting the receiver (their "Mute audio while running" goes off: the stored switch their page's tick box is).
+    if (ImGui::Button(trId("Let the receiver play##mute_popup"))) {
+        for (const std::string& key : mutePopupKeys_) { uiSubmit(cascade::core::cmd::makeText(FOXAPI_OP_PLUGIN_MUTE, key, 0)); }
         mutePopupOpen_ = false;
         ImGui::CloseCurrentPopup();
     }
@@ -19650,6 +19700,8 @@ void AppWindow::applyKeyAction(cascade::gui::KeyAction action) {
             const bool muted = (uiState_.flags & FOXAPI_RX_MUTED) != 0u;  // the user's own mute
             cascade::core::diagLogf("key: mute -> %d", muted ? 0 : 1);
             uiSubmit(cmd::makeInt(FOXAPI_OP_SET_MUTED, muted ? 0 : 1));
+            // A PLUGIN THAT HOLDS THE SOUND (lane MU1): the press also opens the list of what puts that right - the one place the classic window has room for both keys.
+            if (cascade::gui::pluginMuteDown(uiState_)) { holdPopupOpenRequest_ = true; }
             break;
         }
         case KeyAction::VolumeUp:

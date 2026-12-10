@@ -1,0 +1,7 @@
+#! frames=140 FOXSDR_SLINT_MUTE_QUESTION=APRS-Decoder;aprs-key.dll
+# mu1-sheet-letplay (lane MU1, 0.99.120): the "Sound is held" question's third answer: the plugins the question named stay running and their mute goes off (state mute.action), the question goes.
+10 state mute.open == 1
++1 expect "Let the receiver play" enabled equals "true"
++1 click "Let the receiver play"
++4 state mute.action == "letplay:aprs-key.dll"
++1 state mute.open == 0

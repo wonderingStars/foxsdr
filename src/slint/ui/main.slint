@@ -168,12 +168,15 @@ component StatusNote inherits Rectangle {
     in property <string> text;
     in property <string> key-label;
     in property <string> key-tooltip;
+    in property <string> key2-label;                // "" = one key only; else a second key BEFORE the first (lane MU1: "Let the receiver play" beside "Stop plugin")
+    in property <string> key2-tooltip;
     in property <CardTone> tone: CardTone.warn;
     callback key-clicked();
+    callback key2-clicked();
     property <bool> shortened: words.preferred-width > words.width + 0.5px;
     height: 26px;
-    min-width: note-key.preferred-width + 8px + 2px + 6px;
-    preferred-width: words.preferred-width + note-key.preferred-width + 8px + 2px + 6px;
+    min-width: (root.key2-label != "" ? note-key2.preferred-width : 0px) + note-key.preferred-width + 8px + 2px + 12px;
+    preferred-width: words.preferred-width + (root.key2-label != "" ? note-key2.preferred-width : 0px) + note-key.preferred-width + 8px + 2px + 12px;
     background: root.tone == CardTone.warn ? Theme.card-warn : Theme.card;
     border-width: Theme.hairline;
     border-color: root.tone == CardTone.warn ? Theme.card-warn-line : Theme.line-strong;
@@ -185,6 +188,9 @@ component StatusNote inherits Rectangle {
         words := Text {
             text: root.text; color: Theme.fg; font-family: Theme.font-ui; font-size: Theme.font-small;
             vertical-alignment: center; overflow: elide; min-width: 0px; horizontal-stretch: 1; accessible-role: none;
+        }
+        VerticalLayout { alignment: center; visible: root.key2-label != ""; max-width: root.key2-label != "" ? 10000px : 0px;
+            note-key2 := Key { label: root.key2-label; small: true; min-w: 0px; tooltip: root.key2-tooltip; clicked => { root.key2-clicked(); } }
         }
         VerticalLayout { alignment: center;
             note-key := Key { label: root.key-label; small: true; min-w: 0px; tooltip: root.key-tooltip; clicked => { root.key-clicked(); } }
@@ -252,6 +258,7 @@ export component MainWindow inherits Window {
     in property <string> muted-by;                   // "" = no banner
     in property <string> playing-note;               // "" = none; a plugin's own sound is playing over its mute: the whole sentence, from the host
     in property <bool> hold-attention;               // the Mute key was just pressed while a plugin holds the sound: its note is in the warn tone for a few seconds (lane MU1)
+    in property <string> let-play-tip;                // what "Let the receiver play" will do, naming the plugins (gui/mute_key.hpp; from the host)
     in property <string> starved-note;               // "" = none; a running I/Q decoder was denied part of the stream: the whole sentence, from the host (lane MU1)
     in property <string> updates-note;                // "" = no note: "N plugin updates available", counted at start from the plugin list already on disk (lane G)
     in property <string> updates-note-tip;           // its key's tip: the date of that list, and what the key does
@@ -446,6 +453,7 @@ export component MainWindow inherits Window {
     callback bias-tee-clicked;                       // on -> off at once; off -> on opens the question
     callback bias-tee-confirmed;
     callback stop-muting-plugin;
+    callback let-receiver-play;                       // the hold note's second key: the holders stay running, their "Mute audio while running" goes off (lane MU1)
     callback stop-starved-plugin;
     callback open-updates-store;                     // the updates note's key: the same thing the DECODE row's store key does
     callback retune-go-back;                         // FOXAPP_OP_RETUNE_UNDO
@@ -1091,6 +1099,9 @@ export component MainWindow inherits Window {
                             if root.muted-by != "" || root.playing-note != "" : StatusNote {
                                 text: (root.muted-by != "" ? @tr("Sound is held by {}, which is not playing anything.", root.muted-by) : root.playing-note) + (root.starved-note != "" ? " " + root.starved-note : "");
                                 key-label: @tr("Stop plugin");
+                                key2-label: root.muted-by != "" ? @tr("Let the receiver play") : "";   // only for a hold: the plugin keeps running and the receiver's sound comes back (lane MU1)
+                                key2-tooltip: root.let-play-tip;
+                                key2-clicked => { root.let-receiver-play(); }
                                 tone: (root.starved-note != "" || (root.muted-by != "" && root.hold-attention)) ? CardTone.warn : CardTone.neutral;
                                 key-clicked => { root.stop-muting-plugin(); }
                             }
@@ -1177,10 +1188,11 @@ export component MainWindow inherits Window {
         query-changed(q) => { root.palette-query-changed(q); } activated(id) => { root.palette-activated(id); } }
 
     // the "Sound is muted" question (app_window.cpp 16365): asked once when the receiver tunes off a muting plugin's preset
-    if root.mute-question-open : Sheet { title: @tr("Sound is muted"); dismissed => { root.mute-question-open = false; KitEvents.mute-keep-clicked(); }
+    if root.mute-question-open : Sheet { title: @tr("Sound is held"); dismissed => { root.mute-question-open = false; KitEvents.mute-keep-clicked(); }
         Text { text: root.mute-question-text; wrap: word-wrap; color: Theme.fg-soft; font-size: Theme.font-small; }
         HorizontalLayout { spacing: 8px; alignment: end;
             Key { label: root.mute-stop-label; clicked => { root.mute-question-open = false; KitEvents.mute-stop-clicked(); } }
+            Key { label: @tr("Let the receiver play"); clicked => { root.mute-question-open = false; KitEvents.mute-let-play-clicked(); } }
             Key { label: @tr("Keep it running"); on: true; clicked => { root.mute-question-open = false; KitEvents.mute-keep-clicked(); } }
         }
     }

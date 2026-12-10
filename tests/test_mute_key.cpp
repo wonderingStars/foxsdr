@@ -17,6 +17,8 @@
 #include "gui/mute_key.hpp"
 #include "test_check.hpp"
 
+using cascade::gui::letReceiverPlayLabel;
+using cascade::gui::letReceiverPlayTip;
 using cascade::gui::muteKeyOwn;
 using cascade::gui::muteKeyTip;
 
@@ -59,11 +61,16 @@ int main() {
     // A plugin is the cause: it is named, and the hint says the press does not undo it.
     st = quiet();
     mutedBy(st, "APRS and POCSAG");
-    check(st, "M", "Muted by APRS and POCSAG; this key does not undo that.\nPress for your own mute as well (M)");
-    CHECK(!muteKeyOwn(st));  // the lamp is amber, but the key's own state is not set
+    check(st, "M", "Sound is held by APRS and POCSAG; this key does not undo that. The keys in the note do.\nPress for your own mute as well (M)");
+    CHECK(!muteKeyOwn(st));  // the lamp is dark for a plugin's hold (lane MU1: it is not a mute), and the key's own state is not set
     st.flags |= FOXAPI_RX_MUTED;
-    check(st, "M", "Muted by APRS and POCSAG; this key does not undo that.\nPress to take your own mute off (M)");
+    check(st, "M", "Sound is held by APRS and POCSAG; this key does not undo that. The keys in the note do.\nPress to take your own mute off (M)");
     CHECK(muteKeyOwn(st));
+
+    // THE NOTE'S SECOND KEY (lane MU1): its label and the sentence that says what it does, naming the plugins and the tick box that undoes it.
+    CHECK(letReceiverPlayLabel() == "Let the receiver play");
+    CHECK(letReceiverPlayTip("APRS and POCSAG") ==
+          "Let the receiver's own sound play while APRS and POCSAG runs. It keeps running; tick \"Mute audio while running\" on its page to turn this back on.");
 
     // A plugin that plays its own sound holds nothing down: no cause to name.
     st = quiet();

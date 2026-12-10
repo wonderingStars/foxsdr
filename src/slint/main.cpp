@@ -2160,6 +2160,10 @@ int main(int argc, char** argv) {
         for (const auto& name : keys) { FoxCommand c = op(FOXAPI_OP_DECODER_STOP); std::snprintf(c.text, sizeof(c.text), "%s", name.c_str()); submit(c); }
     };
     ui->on_stop_muting_plugin([&] { stopPlugins(true); });
+    // "LET THE RECEIVER PLAY" (lane MU1): each plugin holding the sound stays running and its "Mute audio while running" goes off - the stored switch (pluginMuteOverride) its page's tick box sets, so no new setting.
+    ui->on_let_receiver_play([&] {
+        for (const auto& key : lists.muteCauses) { FoxCommand c = op(FOXAPI_OP_PLUGIN_MUTE); std::snprintf(c.text, sizeof(c.text), "%s", key.c_str()); c.ival[0] = 0; submit(c); }
+    });
     ui->on_stop_starved_plugin([&] { stopPlugins(false); });   // the "missed part of the signal" note's key (shown when nothing else is offering one): the decoders it names
     ui->on_open_updates_store([&] { publisher.openStorePage(); });   // the status bar's "N plugin updates available" - Open (lane G)
     ui->on_retune_go_back([&] { submit(op(FOXAPP_OP_RETUNE_UNDO)); });   // "Retuned for X" - Go back (lane E18)
@@ -3917,6 +3921,7 @@ int main(int argc, char** argv) {
         ui->set_bias_hint(ss(biasHint(biasPresent, biasOn)));
         ui->set_bias_question_text(ss(std::string(state.deviceName) + ": FoxSDR will switch it on again whenever this radio is opened, until you turn it off."));
         ui->set_muted_by(ss(cascade::gui::pluginMuteDown(state) ? state.audioMutedBy : ""));   // the mute is really down (gui/tuning_reads.hpp)
+        ui->set_let_play_tip(ss(cascade::gui::pluginMuteDown(state) ? cascade::gui::letReceiverPlayTip(state.audioMutedBy) : std::string()));
         ui->set_playing_note(ss(cascade::gui::programmeNote(state)));                          // ...or a plugin's own sound is playing in its place
         ui->set_hold_attention(std::chrono::steady_clock::now() < holdAttentionUntil && cascade::gui::pluginMuteDown(state));   // the Mute key was just pressed over a plugin's hold (lane MU1)
         {   // A RUNNING I/Q DECODER DENIED PART OF THE STREAM (lane MU1): the engine's verdict of the last ten seconds, said beside the hold note

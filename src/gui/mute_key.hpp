@@ -28,6 +28,15 @@ inline bool muteKeyPluginCause(const FoxReceiverState& st) {
     return st.audioMutedBy[0] != '\0' && (st.audioFlags & FOXAPI_AUDIO_PLUGIN_PLAYING) == 0u;
 }
 
+// THE NOTE'S SECOND KEY (lane MU1, 0.99.120): beside "Stop plugin", a plugin that holds the receiver's sound can be left running and
+// told to let the receiver play - the same stored switch as its page's "Mute audio while running" tick box, so nothing new is saved.
+inline std::string letReceiverPlayLabel() { return cascade::i18n::tr("Let the receiver play"); }
+inline std::string letReceiverPlayTip(const std::string& who) {
+    return cascade::core::formatText(
+        cascade::i18n::tr("Let the receiver's own sound play while %s runs. It keeps running; tick \"Mute audio while running\" on its page to turn this back on."),
+        who.c_str());
+}
+
 // THE HINT. `key` is the saved binding of the mute action as the key table
 // writes it ("M", "Ctrl+K"); "" or "None" when the action has no key.
 inline std::string muteKeyTip(const FoxReceiverState& st, const std::string& key) {
@@ -39,8 +48,9 @@ inline std::string muteKeyTip(const FoxReceiverState& st, const std::string& key
     if (transmitting) {
         cause = cascade::i18n::tr("Muted while you transmit; this key does not undo that.");
     } else if (muteKeyPluginCause(st)) {
+        // A PLUGIN THAT HOLDS THE SOUND IS NOT A MUTE (lane MU1): the lamp is dark for it, and the note that says so has the two keys that put it right.
         cause = cascade::core::formatText(
-            cascade::i18n::tr("Muted by %s; this key does not undo that."), st.audioMutedBy);
+            cascade::i18n::tr("Sound is held by %s; this key does not undo that. The keys in the note do."), st.audioMutedBy);
     }
     if (cause.empty()) {
         return std::string(own ? cascade::i18n::tr("Unmute the sound") : cascade::i18n::tr("Mute the sound")) + suffix;
