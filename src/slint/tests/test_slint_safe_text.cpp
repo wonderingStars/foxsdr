@@ -126,10 +126,12 @@ void testRealPanicInReportTail() {
         CHECK(code != 0);
         CHECK(!tail.empty() && tail.size() <= cascade::core::kStderrTailMaxLines);
         CHECK(all.find("panicked at") != std::string::npos);
-        const std::size_t loc = all.find("panicked at <path>:");   // the position of Rust's str::from_utf8().unwrap() call inside this Slint build; its file name is never sent
-        CHECK(loc != std::string::npos);
-        if (loc != std::string::npos) { CHECK(std::isdigit(static_cast<unsigned char>(all[loc + 19])) != 0); }
-        CHECK(all.find(".rs") == std::string::npos);
+        // the position of Rust's str::from_utf8().unwrap() call inside this Slint build: its LIBRARY-RELATIVE file and the position (lane SP2, 0.99.121:
+        // keepPanicLocations), or "<path>" when the build named an absolute path that carries no library anchor; either way ":<line>:<column>" follows
+        const std::size_t rs = all.find(".rs:");
+        const std::size_t masked = all.find("panicked at <path>:");
+        const bool kept = rs != std::string::npos && rs + 4 < all.size() && std::isdigit(static_cast<unsigned char>(all[rs + 4])) != 0;
+        CHECK(kept || (masked != std::string::npos && masked + 19 < all.size() && std::isdigit(static_cast<unsigned char>(all[masked + 19])) != 0));
         CHECK(all.find("unwrap()") != std::string::npos);
         CHECK(all.find("Utf8Error") != std::string::npos);
         CHECK(all.find(":\\") == std::string::npos);    // no drive-letter path

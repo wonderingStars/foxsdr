@@ -237,17 +237,26 @@ int main(int argc, char** argv) {
     CHECK(!cascade::core::stderrCaptureActive());
 #endif
 
-    // --- A Rust panic keeps its POSITION and never its file name (0.99.112: the Option::unwrap report had lost its
-    //     location to the path scrub; the owner's rule and the privacy page: a crash report carries no file names and no file paths, so the
-    //     whole path-and-file token becomes "<path>" and ":<line>:<column>" stays) ---
+    // --- A Rust panic keeps its POSITION and the LIBRARY-RELATIVE name of its file, and never a path that runs through a person's folders
+    //     (0.99.112 kept the position only; lane SP2, 0.99.121: the one report of a Slint panic, "panicked at <path>:47:5: assertion failed:
+    //     !impl_ptr.is_null()", could not be told from any other, because the file name is what names the fault. The crate's folder under the
+    //     registry, the toolchain's "library/" and a library's own relative path are kept; every other path stays "<path>", whole) ---
     {
         using cascade::core::keepPanicLocations;
-        CHECK(keepPanicLocations("thread 'main' panicked at internal\\core\\string.rs:581:85:") == "thread 'main' panicked at <path>:581:85:");
-        CHECK(keepPanicLocations("panicked at internal/core/model.rs:123:45") == "panicked at <path>:123:45");
-        CHECK(keepPanicLocations("panicked at C:\\Users\\Zebulon\\proj\\src\\lib.rs:10:5") == "panicked at <path>:10:5");
-        CHECK(keepPanicLocations("at C:\\Users\\Zebulon\\.cargo\\registry\\src\\index.crates.io-abc\\foo-1.0\\src\\bar.rs:7:9") == "at <path>:7:9");
+        CHECK(keepPanicLocations("thread 'main' panicked at internal\\core\\string.rs:581:85:") == "thread 'main' panicked at internal/core/string.rs:581:85:");
+        CHECK(keepPanicLocations("panicked at internal/core/model.rs:123:45") == "panicked at internal/core/model.rs:123:45");
+        CHECK(keepPanicLocations("panicked at C:\\Users\\Zebulon\\proj\\src\\lib.rs:10:5") == "panicked at <path>:10:5");   // an absolute path with no library anchor: masked whole
+        CHECK(keepPanicLocations("at C:\\Users\\Zebulon\\.cargo\\registry\\src\\index.crates.io-abc\\foo-1.0\\src\\bar.rs:7:9") == "at foo-1.0/src/bar.rs:7:9");   // the build machine's folders go, the crate and its file stay
+        CHECK(keepPanicLocations("thread '<name>' (5496) panicked at C:\\Users\\runner\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\accesskit_windows-0.34.0\\src\\subclass.rs:47:5:") ==
+              "thread '<name>' (5496) panicked at accesskit_windows-0.34.0/src/subclass.rs:47:5:");   // the real report's line
+        CHECK(keepPanicLocations("at /rustc/0123456789abcdef0123456789abcdef01234567/library/core/src/option.rs:1:2") == "at library/core/src/option.rs:1:2");
+        CHECK(keepPanicLocations("at /home/zeb/.cargo/registry/src/index.crates.io-abc/foo-1.0/src/bar.rs:7:9") == "at foo-1.0/src/bar.rs:7:9");
+        CHECK(keepPanicLocations("at C:\\Users\\Z\\.cargo\\registry\\src\\slint-1.18.1\\lib.rs:10:5") == "at <path>:10:5");   // "registry\\src\\<one folder>\\<file>": too short to be a crate's file, masked whole
         CHECK(keepPanicLocations("at /home/zeb/code/x.rs:3:4") == "at <path>:3:4");
-        CHECK(keepPanicLocations("a.rs:1:2 and b.rs:3:4") == "<path>:1:2 and <path>:3:4");
+        CHECK(keepPanicLocations("a.rs:1:2 and b.rs:3:4") == "<path>:1:2 and <path>:3:4");                  // a bare file name is not a library-relative one
+        CHECK(keepPanicLocations("at zeb\\code\\x.rs:3:4") == "at <path>:3:4");                              // a relative path that does not begin at a known library root
+        CHECK(keepPanicLocations("at ..\\..\\Users\\zeb\\src\\x.rs:3:4") == "at <path>:3:4");                // never a path that climbs
+        CHECK(keepPanicLocations("at C:\\Users\\John Smith\\proj\\src\\lib.rs:3:4").find("Smith") == std::string::npos);   // a space in a folder name: what follows it is not kept either
         CHECK(keepPanicLocations("no location here, and file.rs mentioned without numbers") == "no location here, and file.rs mentioned without numbers");
         CHECK(keepPanicLocations("a.rs:12 only a line") == "a.rs:12 only a line");
         CHECK(keepPanicLocations("") == "");
@@ -265,12 +274,35 @@ int main(int argc, char** argv) {
         CHECK(tail.size() == cascade::core::kStderrTailMaxLines);
         std::string all;
         for (const std::string& l : tail) { all += l + "\n"; }
-        CHECK(all.find("panicked at <path>:581:85") != std::string::npos);   // the panic's POSITION survives 100 backtrace lines and every later scrub
-        CHECK(all.find(".rs") == std::string::npos);                         // and no file name does
-        CHECK(all.find("string.") == std::string::npos);
+        CHECK(all.find("panicked at internal/core/string.rs:581:85") != std::string::npos);   // the panic's POSITION and its library-relative file survive 100 backtrace lines and every later scrub
+        CHECK(all.find("f0.rs") == std::string::npos);                       // a backtrace line's absolute build path is masked whole
+        CHECK(all.find("build") == std::string::npos);
         CHECK(all.find("Utf8Error { valid_up_to: 8") != std::string::npos);
         CHECK(all.find("Zebulon") == std::string::npos);
         CHECK(all.find("Users") == std::string::npos);
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+    }
+
+    // --- The 0.99.119 report's panic, through the whole tail (every scrub after keepPanicLocations): the crate's file and the position name the fault ---
+    {
+        const fs::path dir = scratchDir();
+        const unsigned long pid = 424244;
+        {
+            std::ofstream out(dir / cascade::core::stderrFileName(pid), std::ios::binary);
+            out << "Slint: long callback/instantiation chain detected\n";
+            out << "thread '<name>' (5496) panicked at C:\\Users\\runner\\.cargo\\registry\\src\\index.crates.io-1949cf8c6b5b557f\\accesskit_windows-0.34.0\\src\\subclass.rs:47:5:\n";
+            out << "assertion failed: !impl_ptr.is_null()\n";
+        }
+        const std::vector<std::string> tail = cascade::core::readStderrTailForReport(dir.string(), pid);
+        std::string all;
+        for (const std::string& l : tail) { all += l + "\n"; }
+        CHECK(all.find("panicked at accesskit_windows-0.34.0/src/subclass.rs:47:5:") != std::string::npos);
+        CHECK(all.find("assertion failed: !impl_ptr.is_null()") != std::string::npos);
+        CHECK(all.find("runner") == std::string::npos);
+        CHECK(all.find("Users") == std::string::npos);
+        CHECK(all.find(".cargo") == std::string::npos);
+        CHECK(all.find("<path>") == std::string::npos);   // nothing of it was masked: the whole location is library-relative
         std::error_code ec;
         fs::remove_all(dir, ec);
     }

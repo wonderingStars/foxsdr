@@ -506,6 +506,24 @@ add_dependencies(test_slint_watchdog_run foxsdr-slint)
 add_test(NAME test_slint_watchdog_run COMMAND test_slint_watchdog_run)
 set_tests_properties(test_slint_watchdog_run PROPERTIES LABELS "gui" FIXTURES_REQUIRED gui_desktop TIMEOUT 600 SKIP_REGULAR_EXPRESSION "SKIP: test_slint_watchdog_run")
 
+# A UI AUTOMATION CLIENT ON THE WINDOW (lane SP2, src/slint/tests/drive_uia_exit.cpp): foxsdr-slint bounded on a scratch profile with a client reading its whole element tree
+# until it ends; the program must end with exit code 0 and no Rust panic (0.99.119's one report: AccessKit's window procedure ran with its property gone). It opens a window
+# and refuses to run on the interactive desktop: label `gui`, hidden desktop.
+add_executable(test_slint_uia_exit tests/drive_uia_exit.cpp)
+target_compile_features(test_slint_uia_exit PRIVATE cxx_std_20)
+target_link_libraries(test_slint_uia_exit PRIVATE cascade_engine cascade_json)
+if(WIN32)
+    target_link_libraries(test_slint_uia_exit PRIVATE ole32 oleaut32 uuid user32)
+endif()
+target_include_directories(test_slint_uia_exit PRIVATE
+    "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/tests"
+    "${CMAKE_SOURCE_DIR}/third_party/foxsdr_api")
+target_compile_definitions(test_slint_uia_exit PRIVATE FOXSDR_SLINT_EXE="$<TARGET_FILE:foxsdr-slint>")
+add_dependencies(test_slint_uia_exit foxsdr-slint)
+add_test(NAME test_slint_uia_exit COMMAND test_slint_uia_exit)
+set_tests_properties(test_slint_uia_exit PROPERTIES LABELS "gui" FIXTURES_REQUIRED gui_desktop TIMEOUT 600 SKIP_REGULAR_EXPRESSION "SKIP: test_slint_uia_exit")
+
 # ...and the watch itself on a window of the test's own, thresholds shortened (src/slint/tests/drive_window_watch.cpp): what it reports and, case by case, what it
 # does not (a dialog, a link being opened, the window being sized, start-up, shutdown, a display change, minimised, Diagnostics off). Windows only.
 add_executable(test_slint_window_watch tests/drive_window_watch.cpp window_watch.cpp ../gui/shell_open.cpp)

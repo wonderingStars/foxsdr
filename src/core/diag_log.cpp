@@ -1856,12 +1856,67 @@ std::string stderrFileName(unsigned long processId) {
     return "stderr-" + std::to_string(processId) + ".txt";
 }
 
+namespace {
+
+// The part of a panic's source path that belongs to the LIBRARY and not to whoever built it or runs it, or "" when there is none. Three shapes only:
+//   .../registry/src/<index folder>/<crate>-<version>/src/<file>.rs   -> "<crate>-<version>/src/<file>.rs"   (a crate from the package registry)
+//   /rustc/<commit>/library/core/src/<file>.rs                         -> "library/core/src/<file>.rs"         (the toolchain's own library)
+//   internal/... api/... library/... src/... (relative, nothing above)  -> as it is                              (a path the build made relative: Slint's own)
+// Every character is a letter, a digit or one of "_.-+", a component is never "." or "..", and there are at most eight: anything else, an absolute path with
+// no registry or toolchain anchor above all, is "" and the caller masks the whole path.
+std::string libraryRelativePath(const std::string& token) {
+    std::string t = token;
+    for (char& c : t) { if (c == '\\') { c = '/'; } }
+    std::string low = t;
+    for (char& c : low) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+    std::string rest;
+    const std::size_t reg = low.find("/registry/src/");
+    const std::size_t rustc = low.find("/rustc/");
+    if (reg != std::string::npos) {
+        const std::size_t slash = t.find('/', reg + 14);          // past "/registry/src/": the index folder, then the crate
+        if (slash == std::string::npos) { return std::string(); }
+        rest = t.substr(slash + 1);
+    } else if (rustc != std::string::npos) {
+        const std::size_t slash = t.find('/', rustc + 7);         // the commit's folder
+        if (slash == std::string::npos) { return std::string(); }
+        rest = t.substr(slash + 1);
+        if (rest.rfind("library/", 0) != 0) { return std::string(); }
+    } else {
+        if (t.empty() || t[0] == '/' || t.find(':') != std::string::npos) { return std::string(); }
+        static const char* const roots[] = {"internal/", "api/", "library/", "src/"};
+        bool known = false;
+        for (const char* r : roots) { known = known || t.rfind(r, 0) == 0; }
+        if (!known) { return std::string(); }
+        rest = t;
+    }
+    if (rest.empty()) { return std::string(); }
+    // a registry path is "<crate>-<version>/src/<file>.rs" at the least; anything shorter (a path that only looks like one) is masked whole
+    if (reg != std::string::npos && std::count(rest.begin(), rest.end(), '/') < 2) { return std::string(); }
+    int parts = 0;
+    std::size_t at = 0;
+    while (at <= rest.size()) {
+        std::size_t end = rest.find('/', at);
+        if (end == std::string::npos) { end = rest.size(); }
+        const std::string comp = rest.substr(at, end - at);
+        if (comp.empty() || comp == "." || comp == ".." || ++parts > 8) { return std::string(); }
+        for (const char c : comp) {
+            if (std::isalnum(static_cast<unsigned char>(c)) == 0 && c != '_' && c != '.' && c != '-' && c != '+') { return std::string(); }
+        }
+        at = end + 1;
+    }
+    return rest;
+}
+
+}  // namespace
+
 std::string keepPanicLocations(const std::string& line) {
     // A RUST PANIC NAMES THE LINE THAT PANICKED: "thread 'main' panicked at internal\core\string.rs:581:85:". The position decides a crash
-    // group (0.99.110's Option::unwrap report lost it to the path scrub), but the FILE NAME is deliberately not sent: a crash report carries
-    // no file names and no file paths (the published privacy page says so), and a path may run through a user's folders. So the whole
-    // path-and-file token that ends ".rs:<line>:<column>" becomes the literal "<path>" and ":<line>:<column>" stays. The line and column plus
-    // the panic message identify the site for the Slint version that is bundled. A ".rs" without both numbers is left as found.
+    // group (0.99.110's Option::unwrap report lost it to the path scrub). 0.99.112 to 0.99.120 sent the position only, the whole path-and-file token
+    // becoming "<path>", because a crash report carries no file paths and a path may run through a user's folders. SP2 (0.99.121): the position of a
+    // panic inside a LIBRARY says little without the library's file (the one 0.99.119 Slint panic read "<path>:47:5"), so the part of the path that
+    // belongs to the library is kept (libraryRelativePath above: the crate's folder under the registry, the toolchain's "library/...", or a relative path
+    // from a known library root) and every other path, whole, still becomes the literal "<path>". ":<line>:<column>" stays. A ".rs" without both numbers
+    // is left as found. THE PRIVACY PAGE SAYS "no file names" for crash reports: this needs the owner's word on that sentence before it ships.
     static const auto pathChar = [](char c) {
         return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '.' || c == '-' || c == '\\' || c == '/' || c == ':';
     };
@@ -1881,7 +1936,8 @@ std::string keepPanicLocations(const std::string& line) {
         while (k > i && pathChar(line[k - 1])) { --k; }
         while (k < dot && line[k] == ':') { ++k; }   // a ':' that only punctuates ("at:") is not part of the path
         out.append(line, i, k - i);
-        out += "<path>";
+        const std::string keep = libraryRelativePath(line.substr(k, dot + 3 - k));
+        out += keep.empty() ? std::string("<path>") : keep;
         out.append(line, dot + 3, p - (dot + 3));   // ".rs"'s tail is not repeated: ":<line>:<column>"
         i = p;
     }

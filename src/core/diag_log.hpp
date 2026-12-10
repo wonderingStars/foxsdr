@@ -491,7 +491,8 @@ std::string stderrFileName(unsigned long processId);   // "stderr-<id>.txt"
 // scrubUploadLine - the rules a driver's line and a log line already get - and control and
 // non-ASCII characters become '?'. Empty when the file is missing or empty. Platform-neutral
 // (it only reads).
-// A Rust panic location ("...\string.rs:581:85") becomes "<path>:581:85": the position is kept, the file name and path deliberately never sent (see diag_log.cpp).
+// A Rust panic location keeps its position and the LIBRARY-RELATIVE part of its file ("...\registry\src\<index>\crate-1.0\src\a.rs:47:5" becomes "crate-1.0/src/a.rs:47:5");
+// any other path becomes "<path>:47:5" (see diag_log.cpp; the privacy page's "no file names" sentence needs the owner's word before this ships).
 std::string keepPanicLocations(const std::string& line);
 std::vector<std::string> readStderrTailForReport(const std::string& logDir, unsigned long processId,
                                                  std::size_t maxLines = kStderrTailMaxLines);
