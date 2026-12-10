@@ -32,7 +32,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <random>
+#include <regex>
 #include <string>
 #include <vector>
 
@@ -80,6 +82,61 @@ std::size_t countCandidates(const fs::path& dir) {
     return n;
 }
 
+// THE PUBLISHED FOLDER KEEPS HISTORY (0.99.120). The plugin repository's plugins/ directory holds every version ever published, one file each
+// ("acars-decoder-1.0.0-abi3-win-x64.dll", "acars-decoder-1.2.0-..."), and a PluginHost refuses an older copy of a plugin it has loaded a newer file of
+// ("Ignored: another copy of X is installed", plugin_host.cpp): that is the host working, not a binary that does not load. So the NEWEST file of each
+// plugin and platform is copied to a scratch folder and that is what the parts below run on (what a user who has updated has); the older files are only
+// counted in the output, not loaded. A file whose name has no version is its own newest.
+struct PublishedSplit {
+    std::size_t files = 0;
+    std::size_t newest = 0;
+    std::vector<fs::path> older;
+};
+std::vector<unsigned> versionOf(const std::string& v) {
+    std::vector<unsigned> out;
+    std::size_t at = 0;
+    while (at <= v.size()) {
+        const std::size_t dot = v.find('.', at);
+        out.push_back(static_cast<unsigned>(std::strtoul(v.substr(at, dot == std::string::npos ? std::string::npos : dot - at).c_str(), nullptr, 10)));
+        if (dot == std::string::npos) { break; }
+        at = dot + 1;
+    }
+    return out;
+}
+PublishedSplit splitPublished(const fs::path& dir, const fs::path& newestDir) {
+    static const std::regex named(R"(^(.+)-(\d+(?:\.\d+)*)-(abi3-[A-Za-z0-9_]+-[A-Za-z0-9_]+\.[a-z]+)$)");
+    struct Best {
+        std::vector<unsigned> version;
+        fs::path path;
+    };
+    std::map<std::string, Best> best;   // by "id|platform suffix"
+    std::vector<fs::path> all;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(dir, ec)) {
+        if (!e.is_regular_file() || !PluginHost::hasPluginExtension(e.path().filename().string())) { continue; }
+        all.push_back(e.path());
+        const std::string name = e.path().filename().string();
+        std::smatch m;
+        const std::string key = std::regex_match(name, m, named) ? m[1].str() + "|" + m[3].str() : name;
+        const std::vector<unsigned> v = std::regex_match(name, m, named) ? versionOf(m[2].str()) : std::vector<unsigned>{};
+        auto it = best.find(key);
+        if (it == best.end() || v > it->second.version) { best[key] = Best{v, e.path()}; }
+    }
+    PublishedSplit out;
+    out.files = all.size();
+    fs::create_directories(newestDir, ec);
+    for (const auto& kv : best) {
+        fs::copy_file(kv.second.path, newestDir / kv.second.path.filename(), fs::copy_options::overwrite_existing, ec);
+        ++out.newest;
+    }
+    for (const fs::path& f : all) {
+        bool isNewest = false;
+        for (const auto& kv : best) { isNewest = isNewest || kv.second.path == f; }
+        if (!isNewest) { out.older.push_back(f); }
+    }
+    return out;
+}
+
 }  // namespace
 
 int main() {
@@ -114,12 +171,16 @@ int main() {
     fs::current_path(scratch);
     std::printf("isolated in %s\n", scratch.string().c_str());
 
-    const std::size_t candidates = countCandidates(dir);
+    const PublishedSplit split = splitPublished(dir, scratch / "newest");
+    const std::size_t candidates = countCandidates(scratch / "newest");
+    std::printf("%zu files in the folder: the newest file of each plugin (%zu) is run below, the %zu older ones are not loaded (the host refuses an older copy beside its newer one)\n", split.files, split.newest,
+                split.older.size());
     CHECK(candidates > 0u);
+    CHECK(candidates == split.newest);
 
     // --- 1. every published binary loads through the validator -------------
     PluginHost host;
-    host.scan(dir.string());
+    host.scan((scratch / "newest").string());
     std::size_t hostClients = 0;
     for (const LoadedPlugin& p : host.plugins()) {
         std::printf("  %-48s %s  %-22s v%-8s caps=0x%03X %s\n",
@@ -179,6 +240,14 @@ int main() {
 
     // --- 3. every decoder is created at the rates a receiver really runs at,
     //        fed noise on a real-time thread, polled, and destroyed -----------
+    // AUDIO PROCESSORS (corrected 0.99.120). This file was written on 2026-09-24, when the processor bit was new and no published plugin declared it, so it
+    // asserted "no processor exists and the chain leaves the audio exactly as it was". Since then published plugins do declare it (effect-chain 0.3.1, fox-hunt 0.1.2), and the host's rule is: a loaded plugin with an audio-processor interface gets ONE processor instance at the audio rate, in the chain, and a
+    // processor's output is kept finite (a NaN is zeroed and counted). So the expectation is read from what loaded: exactly that many processors run, the chain
+    // leaves the audio untouched when there are none, and what it hands on is always finite.
+    std::size_t expectedProcessors = 0;
+    for (const LoadedPlugin& p : host.plugins()) {
+        if (p.loaded && p.audioProcessor != nullptr) { ++expectedProcessors; }
+    }
     PluginRunner runner;
     runner.setStreamClock(ui.api().streamClock());
     runner.rebuild(host.plugins(), 48000.0, 2.4e6, 1090.0e6);
@@ -196,12 +265,17 @@ int main() {
             for (float& v : iq) { v = noise(rng); }
             runner.processAudio(audio.data(), audio.size());
             runner.processIq(iq.data(), iq.size() / 2u);
-            // No published plugin processes audio (the bit is new), so the
-            // chain must leave the buffer exactly as it was.
+            // With no processor loaded the chain must leave the buffer exactly as it was; with some, whatever it hands on must be finite.
             std::copy(audio.begin(), audio.end(), left.begin());
             std::copy(audio.begin(), audio.end(), right.begin());
             runner.processAudioChain(left.data(), right.data(), left.size());
-            CHECK(std::memcmp(left.data(), audio.data(), audio.size() * sizeof(float)) == 0);
+            if (expectedProcessors == 0u) {
+                CHECK(std::memcmp(left.data(), audio.data(), audio.size() * sizeof(float)) == 0);
+            } else {
+                bool finite = true;
+                for (std::size_t i = 0; i < left.size(); ++i) { finite = finite && std::isfinite(left[i]) && std::isfinite(right[i]); }
+                CHECK(finite);
+            }
             float l0 = 0.0f, r0 = 0.0f;
             (void)runner.pullPluginAudio(&l0, &r0, 1);
         }
@@ -233,7 +307,9 @@ int main() {
     }
     CHECK(!anyAudio || runner.audioFramesFed() > 0u);
     CHECK(!anyIq || runner.iqFramesFed() > 0u);
-    CHECK(runner.processorTitles().empty());
+    std::printf("audio processors: %zu loaded with an audio-processor interface, %zu running in the chain\n", expectedProcessors, runner.processorTitles().size());
+    CHECK(runner.processorTitles().size() == expectedProcessors);
+    CHECK(runner.processorNonFinite() == 0u);
 
     // --- 4. the capabilities nothing above creates: create, poll, destroy ---
     for (const LoadedPlugin& p : host.plugins()) {
