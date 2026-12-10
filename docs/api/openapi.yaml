@@ -1296,6 +1296,16 @@ components:
           type: boolean
         audioMutedBy:
           type: string
+        audioMutedOwnSound:
+          type: array
+          description: "Which of the plugins named in audioMutedBy have sound of their own (a programme decoder such as DAB or DRM), by display name, in audioMutedBy's order. A holder like that is holding the sound, not muting it. Empty when nobody silences the audio. Additive (0.99.120)."
+          items:
+            type: string
+        audioMutedDataOnly:
+          type: array
+          description: "Which of the plugins named in audioMutedBy are data decoders with no sound to play (ADS-B, AIS), by display name, in audioMutedBy's order. Their silence is how things are, not a mute. Empty when nobody silences the audio. Additive (0.99.120)."
+          items:
+            type: string
         audioUnderruns:
           type: integer
         audioPrimingCallbacks:

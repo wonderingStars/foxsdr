@@ -983,6 +983,8 @@ RadioStatus everyListDistinct() {
     l.gains = {{"LNA", 20.0, "dB"}};
     l.sourceError = "source error";
     l.audioMutedBy = "Decoder";
+    l.audioMutedOwnSound = {"Programme decoder"};   // (lane MU2)
+    l.audioMutedDataOnly = {"Data decoder", "Other data decoder"};
     l.audioSource = "DAB";
     l.recordDir = "/rec";
     l.recordError = "record error";
@@ -1014,7 +1016,7 @@ const char* const kRows[] = {
     "autoNotchEngaged", "autoNotchFreqHz", "stereoEnabled", "pilotLocked", "rdsSynced", "rdsPiValid",
     "rdsPi", "rdsPsValid", "rdsPs", "rdsRadioText", "rdsPty", "rdsTp", "rdsTa", "rdsGroups",
     "rdsErrors", "sourceKind", "soapyArgs", "antenna", "antennas", "devices", "gains", "agcSupported",
-    "agc", "sourceBusy", "sourceError", "iqRecording", "audioMutedBy", "audioUnderruns",
+    "agc", "sourceBusy", "sourceError", "iqRecording", "audioMutedBy", "audioMutedOwnSound", "audioMutedDataOnly", "audioUnderruns",
     "audioPrimingCallbacks", "audioRingMs", "audioRingCapacityMs", "audioLeadMs", "audioSource", "audioPluginGaps",
     "audioPluginGapFrames", "audioRecording", "iqBytes", "audioBytes", "recordDir", "recordError",
     "recordNotice", "bookmarks", "scannerActive", "scannerState", "scanStartHz", "scanStopHz",
@@ -1118,6 +1120,8 @@ void composeMapsEveryField() {
     ROW(o.sourceError == "source error");
     ROW(o.iqRecording);
     ROW(o.audioMutedBy == "Decoder");
+    ROW(o.audioMutedOwnSound.size() == 1u && o.audioMutedOwnSound[0] == "Programme decoder");   // (lists' own, like audioMutedBy: compose carries the whole list)
+    ROW(o.audioMutedDataOnly.size() == 2u && o.audioMutedDataOnly[1] == "Other data decoder");
     ROW(o.audioUnderruns == 77u);
     ROW(o.audioPrimingCallbacks == 88u);
     ROW(o.audioRingMs == 45.5);

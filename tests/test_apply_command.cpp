@@ -2803,6 +2803,18 @@ void macroOps(AppWindow& a) {
     CHECK(refused(A::apply(a, text(FOXAPP_OP_PLUGIN_OPEN_DISMISS, "no-separator")), FOXAPI_BAD_ARGUMENT));
     covering(FOXAPP_OP_STORE_HELPER_CONSENT);   // (the install gate and the facts are tests/test_engine_api_wire_c_store.cpp's)
     CHECK(refused(A::apply(a, text(FOXAPP_OP_STORE_HELPER_CONSENT, "no-such-plugin", 1)), FOXAPI_NOT_FOUND));
+    // FOXAPP_OP_PLUGIN_PRESSURE (lane TB1): the answer to "the computer is short of processor time; close the plugins nothing is using?". ival[0]: 1 close these (long
+    // text: ids), 2 keep everything, 3 / 4 the setting "do not offer" on / off; ival[1] the offer's serial. Here, with no offer standing: the setting takes and is
+    // refused when it is already so; an answer to an offer that is not there changes nothing and stops nothing (a close names ids and still stops none). The offers
+    // themselves - appearing after a confirmed shortage, closing exactly the ids named and offered, keeping everything, an answer naming another offer - need a
+    // load, loaded fixture plugins and seconds of passes: tests/test_engine_plugin_pressure.cpp's A, B, G and the rest, which send this op through the API.
+    covering(FOXAPP_OP_PLUGIN_PRESSURE);
+    CHECK(ok(A::apply(a, ints(FOXAPP_OP_PLUGIN_PRESSURE, 3))));                              // do not offer
+    CHECK(refused(A::apply(a, ints(FOXAPP_OP_PLUGIN_PRESSURE, 3)), FOXAPI_NO_CHANGE));       // already so
+    CHECK(ok(A::apply(a, ints(FOXAPP_OP_PLUGIN_PRESSURE, 4))));                              // offer again
+    CHECK(refused(A::apply(a, ints(FOXAPP_OP_PLUGIN_PRESSURE, 4)), FOXAPI_NO_CHANGE));
+    CHECK(refused(A::apply(a, ints(FOXAPP_OP_PLUGIN_PRESSURE, 2, 1)), FOXAPI_NO_CHANGE));    // keep everything: no offer stands
+    CHECK(refused(A::apply(a, text(FOXAPP_OP_PLUGIN_PRESSURE, "some-plugin", 1, 1)), FOXAPI_NO_CHANGE));   // close these: no offer stands
     // wire-c end
 }
 
