@@ -124,6 +124,9 @@ void AppWindow::drawTrackList(MapPage& page,
             ImGui::TextDisabled(
                 "%s", cascade::gui::targetCountText(0u, total, heardCount, tr).c_str());
         }
+        // THE COLUMNS BUTTON IS HERE WITH NO ROWS TOO (0.99.121, a tester on 0.99.120): it was drawn only below this point, so before the first aircraft was heard there was no way to
+        // choose the columns, and the tester worked out that he had to wait for traffic. The sort control stays below: it has nothing to order.
+        drawTrackColumnsMenu();
         return;
     }
 
