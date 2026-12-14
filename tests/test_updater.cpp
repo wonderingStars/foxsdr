@@ -1102,6 +1102,264 @@ void testTeamMessageBounds() {
     }
 }
 
+// ---- THE SAME MESSAGE IN OTHER LANGUAGES (`tr`, site 2.134.0; lane BL2, 0.99.121) ----------------------------------------------------------------------------------
+// The owner's order (11 Dec 2026): "each lang get the broadcast in its own langs". The answer carries every language's lines in one optional member beside `lines`; the copy picks its
+// own and SENDS NOTHING NEW. Like the rest of the messages, `tr` is data from a service over the network: kept or dropped one piece at a time, bounded, and never a reason to refuse the
+// answer or lose the message.
+
+// One message object whose "tr" value is `trJson` verbatim (an empty `trJson` leaves the member out).
+std::string msgWithTr(const std::string& id, const std::vector<std::string>& lines, const std::string& trJson) {
+    std::string out = msg(id, lines);
+    if (!trJson.empty()) { out.insert(out.size() - 1, ",\"tr\":" + trJson); }
+    return out;
+}
+
+std::string jstr(const std::string& s) { return "\"" + jsonEscaped(s) + "\""; }
+
+// A "tr" object from (code, lines) pairs.
+std::string trObject(const std::vector<std::pair<std::string, std::vector<std::string>>>& langs) {
+    std::string out = "{";
+    for (std::size_t i = 0; i < langs.size(); ++i) {
+        if (i != 0) { out += ","; }
+        out += jstr(langs[i].first) + ":[";
+        for (std::size_t j = 0; j < langs[i].second.size(); ++j) {
+            if (j != 0) { out += ","; }
+            out += jstr(langs[i].second[j]);
+        }
+        out += "]";
+    }
+    return out + "}";
+}
+
+void testTranslationsAreParsed() {
+    UpdateInfo info;
+    std::string err;
+    const std::string m = withMessages("[" + msgWithTr("k3f9x2ab", {"Server maintenance tonight.", "Back by 9."},
+                                                       trObject({{"de", {"Wartung heute Nacht.", "Um 9 zurueck."}}, {"ja", {"\xE3\x83\xA1\xE3\x83\xB3\xE3\x83\x86"}}})) +
+                                       "," + msg("q7w1z0cd", {"No translation here."}) + "]");
+    CHECK(cascade::core::parseUpdateManifest(m, "0.99.121", info, err));
+    CHECK(info.messages.size() == 2u);
+    if (info.messages.size() != 2u) { return; }
+    const TeamMessage& a = info.messages[0];
+    const std::vector<std::string> enLines = {"Server maintenance tonight.", "Back by 9."};
+    CHECK(a.lines == enLines);   // `lines` is untouched: it is the fallback and what every older copy shows
+    CHECK(a.translations.size() == 2u);
+    if (a.translations.size() == 2u) {
+        const std::vector<std::string> de = {"Wartung heute Nacht.", "Um 9 zurueck."};
+        const std::vector<std::string> ja = {"\xE3\x83\xA1\xE3\x83\xB3\xE3\x83\x86"};
+        CHECK(a.translations.at("de") == de);
+        CHECK(a.translations.at("ja") == ja);
+    }
+    // A broadcast nobody translated has none (the member is simply absent).
+    CHECK(info.messages[1].translations.empty());
+}
+
+void testTranslationBounds() {
+    using cascade::core::kMaxTeamMessageLanguages;
+    using cascade::core::kMaxLanguageCodeBytes;
+    using cascade::core::kMaxTeamMessageLineBytes;
+    using cascade::core::kMaxTeamMessageLines;
+    CHECK(kMaxTeamMessageLanguages == 40u);
+    CHECK(kMaxLanguageCodeBytes == 12u);
+    UpdateInfo info;
+    std::string err;
+
+    // FORTY-FIVE languages keep FORTY (the first forty, in the order the object is read).
+    {
+        std::vector<std::pair<std::string, std::vector<std::string>>> langs;
+        for (int i = 0; i < 45; ++i) { langs.push_back({"l" + std::string(i < 10 ? "0" : "") + std::to_string(i), {"text"}}); }
+        CHECK(cascade::core::parseUpdateManifest(withMessages("[" + msgWithTr("many", {"en"}, trObject(langs)) + "]"), "0.99.121", info, err));
+        CHECK(info.messages.size() == 1u);
+        if (info.messages.size() == 1u) {
+            CHECK(info.messages[0].translations.size() == kMaxTeamMessageLanguages);
+            CHECK(info.messages[0].translations.count("l00") == 1u);
+            CHECK(info.messages[0].translations.count("l39") == 1u);
+            CHECK(info.messages[0].translations.count("l40") == 0u);
+        }
+    }
+    // Entries that are not kept do not use up one of the forty places: three unusable ones, then forty-five good ones keep forty.
+    {
+        std::vector<std::pair<std::string, std::vector<std::string>>> langs;
+        for (int i = 0; i < 3; ++i) { langs.push_back({"a" + std::to_string(i), {}}); }
+        for (int i = 0; i < 45; ++i) { langs.push_back({"b" + std::string(i < 10 ? "0" : "") + std::to_string(i), {"text"}}); }
+        CHECK(cascade::core::parseUpdateManifest(withMessages("[" + msgWithTr("many2", {"en"}, trObject(langs)) + "]"), "0.99.121", info, err));
+        CHECK(info.messages.size() == 1u);
+        if (info.messages.size() == 1u) {
+            CHECK(info.messages[0].translations.size() == kMaxTeamMessageLanguages);
+            CHECK(info.messages[0].translations.count("b39") == 1u);
+            CHECK(info.messages[0].translations.count("a0") == 0u);
+        }
+    }
+    // EACH LANGUAGE'S LINES: twenty-five keep twenty; a line is clipped to 1000 bytes on a UTF-8 boundary; a blank line and a non-string are skipped.
+    {
+        std::vector<std::string> lines;
+        for (int i = 0; i < 25; ++i) { lines.push_back("line " + std::to_string(i)); }
+        const std::string euroStraddles = std::string(999, 'b') + "\xE2\x82\xAC";
+        const std::string over(3000, 'y');
+        std::string deArr = "[";
+        for (std::size_t i = 0; i < lines.size(); ++i) { deArr += (i != 0 ? "," : "") + jstr(lines[i]); }
+        deArr += "]";
+        const std::string trJson = "{\"de\":" + deArr + ",\"fr\":[" + jstr(euroStraddles) + "," + jstr(over) + ",\"\",5,null,\"ok\"]}";
+        CHECK(cascade::core::parseUpdateManifest(withMessages("[" + msgWithTr("lines", {"en"}, trJson) + "]"), "0.99.121", info, err));
+        CHECK(info.messages.size() == 1u);
+        if (info.messages.size() == 1u) {
+            const auto& t = info.messages[0].translations;
+            CHECK(t.count("de") == 1u && t.count("fr") == 1u);
+            if (t.count("de") == 1u) {
+                CHECK(t.at("de").size() == kMaxTeamMessageLines);
+                CHECK(t.at("de").front() == "line 0" && t.at("de").back() == "line 19");
+            }
+            if (t.count("fr") == 1u) {
+                const std::vector<std::string>& fr = t.at("fr");
+                CHECK(fr.size() == 3u);   // the clipped euro line, the clipped long line, "ok"
+                if (fr.size() == 3u) {
+                    CHECK(fr[0] == std::string(999, 'b'));   // byte 1000 is inside the euro sign: the whole character goes
+                    CHECK(fr[1] == std::string(kMaxTeamMessageLineBytes, 'y'));
+                    CHECK(fr[2] == "ok");
+                }
+            }
+        }
+    }
+}
+
+void testABadKeyOrValueIsDroppedAlone() {
+    UpdateInfo info;
+    std::string err;
+    // A key that is not a plausible language code is dropped; its good neighbours stay.
+    {
+        const std::string keys[] = {"", "x y", "de_DE", "a-b-c", "-de", "de-", "abcdefghijklm", "d\xC3\xA9", "de/../x", "de\"", "zh-CN verylong"};
+        for (const std::string& bad : keys) {
+            const std::string tr = "{" + jstr(bad) + ":[\"bad\"],\"de\":[\"gut\"],\"pt-BR\":[\"bom\"],\"abcdefghijkl\":[\"twelve\"]}";
+            bool threw = false;
+            bool ok = false;
+            try {
+                ok = cascade::core::parseUpdateManifest(withMessages("[" + msgWithTr("keys", {"en"}, tr) + "]"), "0.99.121", info, err);
+            } catch (...) { threw = true; }
+            CHECK(!threw);
+            CHECK(ok);
+            CHECK(info.messages.size() == 1u);
+            if (info.messages.size() != 1u) { continue; }
+            const auto& t = info.messages[0].translations;
+            if (t.count(bad) != 0u || t.count("de") != 1u || t.count("pt-BR") != 1u || t.count("abcdefghijkl") != 1u || t.size() != 3u) {
+                std::printf("FAIL the key %s was not dropped alone (kept %zu)\n", jstr(bad).c_str(), t.size());
+            }
+            CHECK(t.count(bad) == 0u);
+            CHECK(t.count("de") == 1u && t.count("pt-BR") == 1u && t.count("abcdefghijkl") == 1u);
+            CHECK(t.size() == 3u);
+        }
+    }
+    // A value that is not a list with a line in it is dropped alone.
+    {
+        const std::string tr =
+            "{\"es\":\"text\",\"fr\":5,\"it\":null,\"ko\":{\"a\":1},\"ja\":[1,2],\"lt\":[],\"lv\":[\"\",\"\"],\"nl\":[\"ok\"]}";
+        bool threw = false;
+        bool ok = false;
+        try {
+            ok = cascade::core::parseUpdateManifest(withMessages("[" + msgWithTr("vals", {"en"}, tr) + "]"), "0.99.121", info, err);
+        } catch (...) { threw = true; }
+        CHECK(!threw);
+        CHECK(ok);
+        CHECK(info.messages.size() == 1u);
+        if (info.messages.size() == 1u) {
+            const auto& t = info.messages[0].translations;
+            CHECK(t.size() == 1u);
+            CHECK(t.count("nl") == 1u);
+        }
+    }
+    // A `tr` that is not an object is ignored: the message stands with its English, the answer is not refused.
+    {
+        const char* const shapes[] = {"[\"de\"]", "\"de\"", "5", "null", "true", "[]", "[{\"de\":[\"x\"]}]"};
+        for (const char* s : shapes) {
+            bool threw = false;
+            bool ok = false;
+            try {
+                ok = cascade::core::parseUpdateManifest(withMessages("[" + msgWithTr("shape", {"English line"}, s) + "]"), "0.99.121", info, err);
+            } catch (...) { threw = true; }
+            if (threw) { std::printf("FAIL parseUpdateManifest threw on tr: %s\n", s); }
+            CHECK(!threw);
+            CHECK(ok);
+            CHECK(info.messages.size() == 1u);
+            if (info.messages.size() == 1u) {
+                CHECK(info.messages[0].translations.empty());
+                const std::vector<std::string> en = {"English line"};
+                CHECK(info.messages[0].lines == en);
+            }
+        }
+    }
+    // A translation never rescues a message with no English line (the message is dropped as before), and never costs the one beside it.
+    {
+        const std::string both = "[" + msgWithTr("noeng", {}, trObject({{"de", {"x"}}})) + "," + msgWithTr("fine", {"English"}, trObject({{"de", {"y"}}})) + "]";
+        CHECK(cascade::core::parseUpdateManifest(withMessages(both), "0.99.121", info, err));
+        CHECK(info.messages.size() == 1u);
+        if (info.messages.size() == 1u) { CHECK(info.messages[0].id == "fine"); }
+    }
+}
+
+void testTheCardPicksItsOwnLanguage() {
+    using cascade::core::teamMessageLines;
+    TeamMessage m;
+    m.id = "k3f9x2ab";
+    m.lines = {"English one", "English two"};
+    m.translations["de"] = {"Deutsch eins"};
+    m.translations["pt-BR"] = {"Brasil um", "Brasil dois", "Brasil tres"};
+    m.translations["es"] = {};            // an empty translation
+    m.translations["fr"] = {"", ""};      // no usable line
+    const std::vector<std::string> en = {"English one", "English two"};
+
+    // The exact code, whole: the translation's own lines, even when it has fewer lines than the English.
+    const std::vector<std::string> de = {"Deutsch eins"};
+    CHECK(teamMessageLines(m, "de") == de);
+    const std::vector<std::string> br = {"Brasil um", "Brasil dois", "Brasil tres"};
+    CHECK(teamMessageLines(m, "pt-BR") == br);
+    // A code with no translation, an empty one and one with no usable line show the English.
+    CHECK(teamMessageLines(m, "ja") == en);
+    CHECK(teamMessageLines(m, "es") == en);
+    CHECK(teamMessageLines(m, "fr") == en);
+    // English, and no code at all, are the English text.
+    CHECK(teamMessageLines(m, "en") == en);
+    CHECK(teamMessageLines(m, "") == en);
+    // pt-BR and pt-PT are different languages here: no guessing between them, and no guessing from the bare language or from another case.
+    CHECK(teamMessageLines(m, "pt-PT") == en);
+    CHECK(teamMessageLines(m, "pt") == en);
+    CHECK(teamMessageLines(m, "PT-BR") == en);
+    CHECK(teamMessageLines(m, "DE") == en);
+    CHECK(teamMessageLines(m, "de-AT") == en);
+    // The fallback is the message's own list, not a copy.
+    CHECK(&teamMessageLines(m, "ja") == &m.lines);
+
+    // An answer with no `tr` behaves as it did: every language shows `lines`.
+    TeamMessage plain;
+    plain.id = "plain";
+    plain.lines = {"Only English"};
+    for (const char* code : {"de", "pt-BR", "en", "", "zh-CN"}) { CHECK(teamMessageLines(plain, code) == plain.lines); }
+
+    // Parsed from an answer and picked: the whole path, with `en` never needing a key.
+    UpdateInfo info;
+    std::string err;
+    CHECK(cascade::core::parseUpdateManifest(
+        withMessages("[" + msgWithTr("m1", {"Hello", "World"}, trObject({{"de", {"Hallo", "Welt"}}, {"pt-BR", {"Ola"}}})) + "]"), "0.99.121", info, err));
+    CHECK(info.messages.size() == 1u);
+    if (info.messages.size() == 1u) {
+        const std::vector<std::string> helloDe = {"Hallo", "Welt"};
+        const std::vector<std::string> helloEn = {"Hello", "World"};
+        CHECK(teamMessageLines(info.messages[0], "de") == helloDe);
+        CHECK(teamMessageLines(info.messages[0], "pt-PT") == helloEn);
+        CHECK(teamMessageLines(info.messages[0], "en") == helloEn);
+    }
+}
+
+// NOTHING NEW IS SENT: the request is the update address, "?v=" and the running version - and "&channel=beta" for the beta channel, as it has been since 0.99.88. Nothing of the
+// language rides in it (the site never learns which language a copy uses), and the function that makes it takes none.
+void testTheRequestCarriesTheVersionAndNothingElse() {
+    CHECK(cascade::core::updateRequestUrl("https://foxsdr.com/api/update", "0.99.121", "") == "https://foxsdr.com/api/update?v=0.99.121");
+    CHECK(cascade::core::updateRequestUrl("https://foxsdr.com/api/update", "0.99.121", cascade::core::updateChannelParam("stable")) ==
+          "https://foxsdr.com/api/update?v=0.99.121");
+    CHECK(cascade::core::updateRequestUrl("https://foxsdr.com/api/update", "0.99.121", cascade::core::updateChannelParam("beta")) ==
+          "https://foxsdr.com/api/update?v=0.99.121&channel=beta");
+    const std::string url = cascade::core::updateRequestUrl("https://foxsdr.com/api/update", "0.99.121", "");
+    CHECK(url.find("lang") == std::string::npos && url.find('&') == std::string::npos);
+}
+
 void testWrongTypedMessageFieldsAreNotAnError() {
     // The manifest is parsed on the check's worker thread and collected with future::get(),
     // which rethrows: nothing in "messages" may throw, whatever type it is.
@@ -1361,6 +1619,11 @@ int main() {
     testAMessageIsParsedWhenThereIsNoUpdate();
     testMalformedMessagesAreDroppedAndTheirNeighboursKept();
     testTeamMessageBounds();
+    testTranslationsAreParsed();
+    testTranslationBounds();
+    testABadKeyOrValueIsDroppedAlone();
+    testTheCardPicksItsOwnLanguage();
+    testTheRequestCarriesTheVersionAndNothingElse();
     testWrongTypedMessageFieldsAreNotAnError();
     testMessageIdGrammar();
     testTheCannedManifestSeam();

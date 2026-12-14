@@ -188,7 +188,8 @@ struct TeamMessageModel {
     int more = 0;
     bool operator==(const TeamMessageModel&) const = default;
 };
-TeamMessageModel teamMessageFor(bool enabled, bool packaged, const std::vector<cascade::core::TeamMessage>& messages, const std::vector<std::string>& seen);
+TeamMessageModel teamMessageFor(bool enabled, bool packaged, const std::vector<cascade::core::TeamMessage>& messages, const std::vector<std::string>& seen,
+                                const std::string& language = std::string());
 // THE POPUP FOR A MESSAGE TO ONE RADIO (0.99.110, core/radio_message.hpp): the first matched, unseen message, oldest first, as plain data for ui/main.slint's modal. `radio`
 // is the sentence naming the radio (its model and the LAST 4 characters of its serial only). The window shows it only while no other sheet is up (the queue is the
 // window's: ui/main.slint `modal-busy`), and "Seen" remembers the id in the same list as the team messages' ids.
@@ -457,6 +458,7 @@ private:
     bool teamChanged_ = false;
     RadioMessageModel radioMsg_;
     bool radioMsgChanged_ = false;
+    std::string teamLanguage_;   // cascade::i18n::current() the team message card was last worked out in
     std::uint64_t radioGen_ = ~0ull;   // core::radiomessage::generation() the popup was last worked out against
     cascade::core::StoreUpdateCheck store_;               // the Store's last answer (ok, updates, mandatory)
     bool storeInstallPending_ = false;

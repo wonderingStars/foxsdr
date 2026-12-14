@@ -80,6 +80,20 @@ std::string clipUtf8(std::string s, std::size_t maxBytes) {
     return s;
 }
 
+// The lines of one team message (or of one of its translations): the strings of a JSON list, in order, each clipped to kMaxTeamMessageLineBytes, a blank one skipped, at most
+// kMaxTeamMessageLines kept. Anything that is not a list gives none.
+std::vector<std::string> teamLinesOf(const json& list) {
+    std::vector<std::string> out;
+    if (!list.is_array()) { return out; }
+    for (const json& line : list) {
+        if (out.size() >= kMaxTeamMessageLines) { break; }
+        if (!line.is_string()) { continue; }
+        std::string text = clipUtf8(line.get<std::string>(), kMaxTeamMessageLineBytes);
+        if (!text.empty()) { out.push_back(std::move(text)); }
+    }
+    return out;
+}
+
 // wire-c begin (wiring lane C row S6; core/sys_manifest_sig.hpp): THE SIGNATURE ON THE UPDATE MANIFEST. When the program carries an owner key (kOwnerKeyHex in
 // sys_manifest_sig.cpp, EMPTY until the owner supplies one) the body must be a signed envelope whose payload is the manifest, and the manifest that is parsed is
 // the payload; anything else - unsigned, signed by another key, altered, a format this build does not know - is refused with one sentence and counted as a failed
@@ -405,13 +419,16 @@ bool parseUpdateManifest(const std::string& text, const std::string& currentVers
             if (!wellFormedMessageId(msg.id)) { continue; }
             msg.date = clipUtf8(stringField(m, "date"), kMaxTeamMessageDateBytes);
             msg.important = boolField(m, "important");
-            if (m.contains("lines") && m["lines"].is_array()) {
-                for (const json& line : m["lines"]) {
-                    if (msg.lines.size() >= kMaxTeamMessageLines) { break; }
-                    if (!line.is_string()) { continue; }
-                    std::string text =
-                        clipUtf8(line.get<std::string>(), kMaxTeamMessageLineBytes);
-                    if (!text.empty()) { msg.lines.push_back(std::move(text)); }
+            if (m.contains("lines")) { msg.lines = teamLinesOf(m["lines"]); }
+            // THE SAME TEXT IN OTHER LANGUAGES (`tr`, site 2.134.0), kept or dropped ONE PIECE AT A TIME and never a reason to refuse the answer or lose the message: a `tr` that is
+            // not an object is ignored; a key that is not a plausible language code is dropped alone; a value that is not a list with a usable line in it is dropped alone; each
+            // language's lines are bounded as `lines` are; at most kMaxTeamMessageLanguages are kept (the first ones read, and only usable ones take a place).
+            if (m.contains("tr") && m["tr"].is_object()) {
+                for (const auto& [code, value] : m["tr"].items()) {
+                    if (msg.translations.size() >= kMaxTeamMessageLanguages) { break; }
+                    if (!wellFormedLanguageCode(code)) { continue; }
+                    std::vector<std::string> lines = teamLinesOf(value);
+                    if (!lines.empty()) { msg.translations[code] = std::move(lines); }
                 }
             }
             if (!msg.lines.empty()) { out.messages.push_back(std::move(msg)); }
@@ -494,6 +511,38 @@ std::string updateChannelParam(const std::string& setting) {
     return setting == "beta" ? std::string("beta") : std::string();
 }
 
+std::string updateRequestUrl(const std::string& baseUrl, const std::string& currentVersion, const std::string& channel) {
+    std::string url = baseUrl + "?v=" + currentVersion;
+    if (!channel.empty()) { url += "&channel=" + channel; }
+    return url;
+}
+
+bool wellFormedLanguageCode(const std::string& code) {
+    if (code.empty() || code.size() > kMaxLanguageCodeBytes) { return false; }
+    bool hyphen = false;
+    for (std::size_t i = 0; i < code.size(); ++i) {
+        const char c = code[i];
+        if (c == '-') {
+            // one hyphen, between letters or digits
+            if (hyphen || i == 0 || i + 1 == code.size()) { return false; }
+            hyphen = true;
+        } else if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+const std::vector<std::string>& teamMessageLines(const TeamMessage& m, const std::string& language) {
+    if (language.empty() || language == "en") { return m.lines; }
+    const auto it = m.translations.find(language);
+    if (it == m.translations.end()) { return m.lines; }
+    for (const std::string& line : it->second) {
+        if (!line.empty()) { return it->second; }   // at least one usable line
+    }
+    return m.lines;
+}
+
 bool checkForUpdate(const std::string& baseUrl, const std::string& currentVersion,
                     const std::string& channel, UpdateInfo& out, std::string& error) {
     out = UpdateInfo{};
@@ -522,8 +571,7 @@ bool checkForUpdate(const std::string& baseUrl, const std::string& currentVersio
     }
     // The running version is the only thing sent. It is a query parameter so
     // the server can say what changed since; nothing else identifies anyone.
-    std::string url = baseUrl + "?v=" + currentVersion;
-    if (!channel.empty()) { url += "&channel=" + channel; }
+    const std::string url = updateRequestUrl(baseUrl, currentVersion, channel);
 
     // COUNTED, ANONYMOUSLY (0.99.64, core/health_events.hpp): a check that did
     // not complete - the service could not be reached, or did not answer with a

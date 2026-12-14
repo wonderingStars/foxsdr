@@ -30,6 +30,7 @@
 #include "core/config_halves.hpp"
 #include "core/diag_log.hpp"
 #include "core/health_events.hpp"
+#include "core/i18n.hpp"
 #include "core/sentinel.hpp"
 #include "core/telemetry.hpp"
 #include "core/config_lock.hpp"
@@ -2472,6 +2473,58 @@ int main() {
         e.poll({});
         CHECK(e.teamMessage().id == "BBBBBBBB");
         CHECK(e.interfaceHalf().messagesSeen == std::vector<std::string>{"AAAAAAAA"});   // GONE0000 was withdrawn: forgotten, and saved
+    }
+
+    // ---- THE TEAM MESSAGE IN THE LANGUAGE IN USE (lane BL2, 0.99.121): the card shows the catalogue's own translation, follows a language change without a restart, and Seen is the one id ----
+    {
+        core::TeamMessage t, u;
+        t.id = "TTTTTTTT"; t.date = "2026-12-11"; t.lines = {"English one", "English two"}; t.translations["de"] = {"Deutsch eins"}; t.translations["pt-BR"] = {"Brasil um"};
+        u.id = "UUUUUUUU"; u.lines = {"Only English"};
+        const std::vector<core::TeamMessage> two = {t, u};
+        // the pure rule: one translation, whole; no code, English and a language with none are the English; pt-PT is not pt-BR
+        CHECK(teamMessageFor(true, false, two, {}, "de").lines == std::vector<std::string>{"Deutsch eins"});
+        CHECK(teamMessageFor(true, false, two, {}, "pt-BR").lines == std::vector<std::string>{"Brasil um"});
+        CHECK(teamMessageFor(true, false, two, {}, "pt-PT").lines == t.lines);
+        CHECK(teamMessageFor(true, false, two, {}, "ja").lines == t.lines);
+        CHECK(teamMessageFor(true, false, two, {}, "en").lines == t.lines);
+        CHECK(teamMessageFor(true, false, two, {}).lines == t.lines);
+        CHECK(teamMessageFor(true, false, two, {}, "de").id == "TTTTTTTT" && teamMessageFor(true, false, two, {"TTTTTTTT"}, "de").lines == u.lines);   // the id and what is behind it do not depend on the language
+
+        // through the duties, with the catalogue in force: the card is in German, a change of language moves it at the next tick (no restart, nothing sent), and back
+        const std::string was = cascade::i18n::current();
+        cascade::i18n::setLanguage("de");
+        FakeWorld w;
+        w.seam = true;
+        w.facts["fact.config.interface"] = interfaceDoc(true, true);
+        HostDuties d(w, [] {});
+        d.start(bounded(30));
+        w.checkReady = true;
+        w.checkOutcome.ok = true;
+        w.checkOutcome.info = newerInfo();
+        w.checkOutcome.info.newer = false;
+        w.checkOutcome.info.messages = two;
+        d.poll({});
+        CHECK(d.takeTeamChange() && d.teamMessage().shown && d.teamMessage().id == "TTTTTTTT" && d.teamMessage().lines == std::vector<std::string>{"Deutsch eins"});
+        d.poll({});
+        CHECK(!d.takeTeamChange());                                                       // a tick in the same language changes nothing
+        cascade::i18n::setLanguage("ja");                                                 // a catalogue the message has no translation for: the English
+        d.poll({});
+        CHECK(d.takeTeamChange() && d.teamMessage().id == "TTTTTTTT" && d.teamMessage().lines == t.lines);
+        cascade::i18n::setLanguage("pt-BR");
+        d.poll({});
+        CHECK(d.takeTeamChange() && d.teamMessage().lines == std::vector<std::string>{"Brasil um"});
+        cascade::i18n::setLanguage("en");
+        d.poll({});
+        CHECK(d.takeTeamChange() && d.teamMessage().lines == t.lines);
+        // Seen is by id, the same in every language: the saved list holds the one id, and the next message follows
+        cascade::i18n::setLanguage("de");
+        d.poll({});
+        (void)d.takeTeamChange();
+        const std::size_t sent = w.submitted.size();
+        d.teamMessageSeen();
+        CHECK(w.submitted.size() == sent + 1 && w.submitted.back().find("TTTTTTTT") != std::string::npos);
+        CHECK(d.takeTeamChange() && d.teamMessage().id == "UUUUUUUU" && d.teamMessage().lines == u.lines);
+        cascade::i18n::setLanguage(was);
     }
 
     // ---- THE POPUP FOR A MESSAGE TO ONE RADIO (0.99.110, core/radio_message.hpp) ----

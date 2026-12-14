@@ -130,6 +130,7 @@ struct Msg {
     std::string id;
     std::vector<std::string> lines;
     bool important = false;
+    std::string tr;   // the `tr` member's value as JSON text (the translations, site 2.134.0); empty leaves the member out
 };
 
 // The update service's answer, as the site writes it: a version, the three fields that
@@ -146,7 +147,9 @@ std::string manifestText(const std::string& version, const std::vector<Msg>& mes
             if (j != 0) { out += ","; }
             out += "\"" + messages[i].lines[j] + "\"";
         }
-        out += std::string("],\"important\":") + (messages[i].important ? "true" : "false") + "}";
+        out += std::string("],\"important\":") + (messages[i].important ? "true" : "false");
+        if (!messages[i].tr.empty()) { out += ",\"tr\":" + messages[i].tr; }
+        out += "}";
     }
     out += "]}";
     return out;
@@ -162,6 +165,7 @@ struct Run {
     std::string seenJson;         // the "messagesSeen" array as JSON text; empty for none
     std::string manifest;         // the canned answer
     std::string script;
+    std::string language;         // FOXSDR_LANGUAGE for this run (the catalogue in use); empty leaves the machine's own choice out of it: English
 };
 
 Result once(const Run& r) {
@@ -193,6 +197,7 @@ Result once(const Run& r) {
     setEnv("FOXSDR_FAKE_PACKAGE", r.package);
     setEnv("FOXSDR_FAKE_STORE_UPDATE", r.store);
     setEnv("FOXSDR_FAKE_UPDATE_MANIFEST", canned.string());
+    setEnv("FOXSDR_LANGUAGE", r.language.empty() ? "en" : r.language);
     if (r.script.empty()) {
         setEnv("FOXSDR_INPUT_SCRIPT", "");
     } else {
@@ -474,6 +479,69 @@ void testTwo() {
     CHECK(afterSecond.messagesSeen == wantSecond);
 }
 
+// THE SAME MESSAGE IN THE LANGUAGE IN USE (lane BL2, 0.99.121; site 2.134.0 sends `tr` beside `lines`). The Classic window draws the card from teamMessageLines(message,
+// cascade::i18n::current()) every frame, so it also follows a language change made while it runs; the runs here start in each catalogue (FOXSDR_LANGUAGE, the capture seam).
+void testTranslated() {
+    std::printf("  translated\n");
+    const std::vector<std::string> english = {"Server maintenance tonight.", "Back by 9."};
+    const std::string tr = "{\"de\":[\"Wartung heute Nacht.\",\"Zurueck um 21 Uhr.\"],\"pt-BR\":[\"Manutencao hoje a noite.\"],\"es\":[]}";
+    struct Case {
+        const char* language;
+        std::vector<std::string> shows;
+    };
+    const Case cases[] = {
+        {"de", {"Wartung heute Nacht.", "Zurueck um 21 Uhr."}},   // its own translation, whole
+        {"pt-BR", {"Manutencao hoje a noite."}},                    // fewer lines than the English: still its own
+        {"pt-PT", english},                                         // no guessing between Portuguese codes
+        {"es", english},                                            // an empty translation is no translation
+        {"fr", english},                                            // none for this language
+        {"en", english},                                            // English: the text as typed
+    };
+    for (const Case& c : cases) {
+        Run r;
+        r.tag = std::string("translated-") + c.language;
+        r.language = c.language;
+        r.manifest = manifestText("0.0.1", {{"m1", english, false, tr}});
+        const Result s = once(r);
+        CHECK(s.ok);
+        CHECK(s.cards() == 1);
+        CHECK(s.has("message:id:m1"));   // the one id, whatever the language
+        std::size_t lineItems = 0;
+        for (const std::string& i : s.items) { if (i.rfind("message:line:", 0) == 0) { ++lineItems; } }
+        CHECK(lineItems == c.shows.size());   // exactly one language's lines: no mix, nothing left over
+        for (const std::string& want : c.shows) {
+            const bool there = s.has(("message:line:" + want).c_str());
+            if (!there) { std::printf("FAIL %s: the card does not show \"%s\"\n", c.language, want.c_str()); }
+            CHECK(there);
+        }
+    }
+    // SEEN IS THE ID: pressed on the German card, the same message does not come back in English at the next start (nor in any other language).
+    Run find;
+    find.tag = "translated-seen-find";
+    find.cfgName = "translated-seen";
+    find.language = "de";
+    find.manifest = manifestText("0.0.1", {{"m1", english, false, tr}});
+    const Result f = once(find);
+    CHECK(f.ok);
+    CHECK(f.rects.count("message:seen") == 1);
+    if (f.rects.count("message:seen") != 1) { return; }
+    Run press1 = find;
+    press1.tag = "translated-seen";
+    press1.script = press(f.rects.at("message:seen"));
+    const Result p = once(press1);
+    CHECK(p.ok);
+    const std::vector<std::string> want = {"m1"};
+    CHECK(p.messagesSeen == want);
+    Run again = find;
+    again.tag = "translated-seen-again";
+    again.rewriteConfig = false;
+    again.language = "en";
+    const Result a = once(again);
+    CHECK(a.ok);
+    CHECK(a.cards() == 0);
+    CHECK(a.messagesSeen == want);
+}
+
 }  // namespace
 
 int main() {
@@ -508,6 +576,7 @@ int main() {
     testUnticked();
     testStoreCopyHearsNone();
     testTwo();
+    testTranslated();
 
     const int rc = testSummary("test_team_message_app");
     if (rc == 0) { fs::remove_all(g_dir, ec); }
