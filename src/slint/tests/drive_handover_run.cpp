@@ -39,6 +39,7 @@
 
 #include "core/config.hpp"
 #include "core/window_handover.hpp"
+#include "core/window_mode_store.hpp"
 #include "silent_run.hpp"
 #include "test_check.hpp"
 
@@ -361,6 +362,7 @@ int main() {
         CHECK(cascade::core::ConfigStore::load(g_cfg.string(), saved, err));
         const bool simpleSaved = saved.view3d.find("simpleview") != std::string::npos;
         CHECK(simpleSaved == (std::string(face) == "simple"));    // the view switch's own saved entry, and no other writer
+        CHECK(saved.uiLook == (std::string(face) == "simple" ? "simple" : ""));   // the settings word says the same face (Standard was already in front: nothing is written, and an old profile has no word) (core/window_mode_store.hpp: the three stores of the mode agree)
     }
     // --- D11: THE REAL HAND-OVER, LEGACY -> SIMPLE, then LEGACY -> STANDARD ----------------------------------------------------------------------------------------
     for (const char* face : {"simple", "standard"}) {
@@ -393,6 +395,40 @@ int main() {
         CHECK(count(out, "config applied") == 1);
         CHECK(simpleSaved == (std::string(face) == "simple"));   // it opened in the face chosen in Legacy
         CHECK(h::readChoice(g_cfg.string()) == h::Window::New);
+        CHECK(saved.uiLook == face);                             // and the settings word says it too: the three stores of the mode agree
+    }
+    // --- D12: THE REAL HAND-OVER, NEW -> LEGACY: the Legacy window records its mode as it opens; the Simple memory is left as it was ---------------------------------------
+    for (const bool simpleBefore : {true, false}) {
+        fresh(14070000.0);
+        {
+            cascade::core::AppConfig cfg;
+            std::string err;
+            if (cascade::core::ConfigStore::load(g_cfg.string(), cfg, err)) {
+                cfg.view3d = simpleBefore ? "simpleview:1" : "";
+                cfg.uiLook = simpleBefore ? "simple" : "standard";
+                (void)cascade::core::ConfigStore::save(g_cfg.string(), cfg, err);
+            }
+        }
+        const std::string tag = simpleBefore ? "d12-simple" : "d12-standard";
+        setEnv(h::kAtEnv, "40");
+        setEnv("FOXSDR_HANDOVER_FACE", "legacy");
+        setEnv(h::kChildArgsEnv, "--frames 80");
+        setEnv(h::kChildLogEnv, (g_dir / (tag + ".child.txt")).string());
+        int rc = -1;
+        (void)run(slint + " --frames 600 2>&1", &rc);
+        const std::string out = waitChildLog(g_dir / (tag + ".child.txt"));
+        std::this_thread::sleep_for(std::chrono::seconds(3));   // the bounded Legacy window ends itself and writes its last save
+        cascade::core::AppConfig saved;
+        std::string err;
+        const bool loaded = cascade::core::ConfigStore::load(g_cfg.string(), saved, err);
+        std::printf("    %s: exit %d; the Legacy window came up %s; saved uiLook [%s] view3d [%s]\n", tag.c_str(), rc, out.find("config applied") != std::string::npos ? "yes" : "NO", saved.uiLook.c_str(), saved.view3d.c_str());
+        CHECK(rc == 0);
+        CHECK(loaded);
+        CHECK(count(out, "config applied") == 1);
+        CHECK(h::readChoice(g_cfg.string()) == h::Window::Legacy);
+        CHECK(saved.uiLook == "classic");                                                        // the Legacy window recorded its mode
+        CHECK((saved.view3d.find("simpleview") != std::string::npos) == simpleBefore);            // the Simple memory is as it was
+        CHECK(cascade::core::windowmode::agree({saved.uiLook, saved.view3d.find("simpleview") != std::string::npos, h::readChoice(g_cfg.string())}));
     }
 
     // both windows' own logs and the second window's captured output, all under the scratch folder: no real sound output was opened

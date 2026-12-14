@@ -5,6 +5,7 @@
 #include "mode_switch_host.hpp"
 
 #include "core/window_mode.hpp"
+#include "core/window_mode_store.hpp"
 #include "simple_view_logic.hpp"
 #include "test_check.hpp"
 
@@ -118,12 +119,23 @@ void plans() {
 // THE NEW WINDOW'S SIDE over lane SV1's own view switch (foxsdr::simpleview::Session: the rules of SimpleViewPublisher::setSimple).
 struct Rig {
     foxsdr::simpleview::Session session{""};
+    // the other two stores of the mode: stand-ins written only through core windowmode::setMode's ports (core/window_mode_store.hpp)
+    std::string look;                                      // AppConfig::uiLook
+    h::Window choice = h::Window::New;                     // the hand-over's window-choice
+    bool agrees() const { return wm::agree(wm::Stores{look, session.simple(), choice}); }
     int setCalls = 0;
     int legacyCalls = 0;
     std::size_t actsSent = 0;   // acts the switch asked the engine to do
     foxsdr::slinthost::ModeSwitchHost host{foxsdr::slinthost::ModeSwitchHost::Hooks{
         [this] { return session.simple(); },
-        [this](bool simple) { ++setCalls; actsSent += session.setSimple(simple).size(); },
+        [this](Face face) {
+            ++setCalls;
+            wm::StorePorts p;
+            p.setSimple = [this](bool simple) { actsSent += session.setSimple(simple).size(); };
+            p.setUiLook = [this](const std::string& w) { look = w; };
+            p.setWindowChoice = [this](h::Window w) { choice = w; };
+            wm::setMode(face, p);
+        },
         [this] { ++legacyCalls; }}};
 };
 
@@ -138,10 +150,12 @@ void newWindowSide() {
         CHECK(r.session.simple() && r.host.inFront() == Face::Simple);   // the face in front is READ from the switch
         CHECK(r.session.saved() == "1");                                   // saved by SV1's own rule
         CHECK(r.actsSent == 0);                                            // nothing sent to the engine: the radio keeps playing
+        CHECK(r.look == "simple" && r.choice == h::Window::New && r.agrees());   // all three stores say Simple
         r.host.choose(Face::Standard);
         CHECK(r.setCalls == 2 && r.legacyCalls == 0 && !r.session.simple() && r.host.inFront() == Face::Standard);
         CHECK(r.session.saved().empty());
         CHECK(r.actsSent == 0);
+        CHECK(r.look == "standard" && r.choice == h::Window::New && r.agrees());   // and all three say Standard
     }
     // the face already in front: nothing at all
     {
@@ -158,6 +172,7 @@ void newWindowSide() {
         r.session.setSimple(simple);
         r.host.choose(Face::Legacy);
         CHECK(r.legacyCalls == 1 && r.setCalls == 0);
+        CHECK(r.look.empty() && r.choice == h::Window::New && r.agrees());   // nothing is written before the other program is really opening (it may stay, or fail)
         CHECK(r.session.simple() == simple && r.host.inFront() == (simple ? Face::Simple : Face::Standard));   // a hand-over that does not happen leaves the control showing the face in front
     }
     // the control's rows follow the face really in front (Simple up: the second row is no longer the current one)

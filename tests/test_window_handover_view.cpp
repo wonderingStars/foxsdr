@@ -279,7 +279,7 @@ void testControlPress() {
         hk.show = [&](const foxsdr::slinthost::HandoverHost::Sheet& sh) { ++seen.shows; seen.last = sh; };
         hk.hide = [&] { ++seen.hides; };
         foxsdr::slinthost::HandoverHost handover(hk, ex, cfg, false);
-        foxsdr::slinthost::ModeSwitchHost mode({[&] { return seen.simple; }, [&](bool s) { ++seen.setCalls; seen.simple = s; }, [&] { handover.choose(); }});
+        foxsdr::slinthost::ModeSwitchHost mode({[&] { return seen.simple; }, [&](wm::Face f) { ++seen.setCalls; seen.simple = f == wm::Face::Simple; }, [&] { handover.choose(); }});
         mode.choose(press);
         CHECK(ex.pending() == expectPending);
         if (!what) { return; }
@@ -319,7 +319,7 @@ void testControlPress() {
         hk.show = [&](const foxsdr::slinthost::HandoverHost::Sheet& sh) { ++seen.shows; seen.last = sh; };
         hk.hide = [&] { ++seen.hides; };
         foxsdr::slinthost::HandoverHost handover(hk, ex, cfg, false);
-        foxsdr::slinthost::ModeSwitchHost mode({[&] { return seen.simple; }, [&](bool s) { seen.simple = s; }, [&] { handover.choose(); }});
+        foxsdr::slinthost::ModeSwitchHost mode({[&] { return seen.simple; }, [&](wm::Face f) { seen.simple = f == wm::Face::Simple; }, [&] { handover.choose(); }});
         mode.choose(wm::Face::Legacy);
         CHECK(seen.shows == 1 && seen.quits == 0 && !ex.pending());
         CHECK(seen.last.text == "A recording is running. Switching to the Legacy window finishes and saves it first.");
@@ -346,7 +346,7 @@ void testControlPress() {
         hk.show = [&](const foxsdr::slinthost::HandoverHost::Sheet& sh) { ++seen.shows; seen.last = sh; };
         hk.hide = [&] { ++seen.hides; };
         foxsdr::slinthost::HandoverHost handover(hk, ex, cfg, false);
-        foxsdr::slinthost::ModeSwitchHost mode({[&] { return seen.simple; }, [&](bool s) { seen.simple = s; }, [&] { handover.choose(); }});
+        foxsdr::slinthost::ModeSwitchHost mode({[&] { return seen.simple; }, [&](wm::Face f) { seen.simple = f == wm::Face::Simple; }, [&] { handover.choose(); }});
         mode.choose(wm::Face::Legacy);
         CHECK(!ex.pending() && seen.quits == 0 && seen.shows == 1);
         CHECK(has(seen.last.text, "could not be opened") && seen.last.goLabel.empty());

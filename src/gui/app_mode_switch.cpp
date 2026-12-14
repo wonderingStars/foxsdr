@@ -18,6 +18,7 @@
 
 #include "core/window_handover.hpp"
 #include "core/window_mode.hpp"
+#include "core/window_mode_store.hpp"
 #include "gui/app_window.hpp"
 #include "gui/fonts.hpp"
 #include "gui/mode_key_layout.hpp"
@@ -31,6 +32,15 @@ namespace cascade::gui {
 
 namespace wm = cascade::core::windowmode;
 using cascade::i18n::trId;
+
+// The Legacy window opened by a good hand-over says Legacy in the settings word; window-choice was written by the hand-over itself, and Legacy keeps no Simple memory, so those two ports are not given.
+void AppWindow::setModeArrival(const cascade::core::handover::Marker& m) {
+    const auto face = wm::arrivalFace(m, cascade::core::handover::Window::Legacy, false);
+    if (!face) { return; }
+    wm::StorePorts ports;
+    ports.setUiLook = [this](const std::string& word) { uiLook_ = word; };
+    wm::setMode(*face, ports);
+}
 
 void AppWindow::modeChoose(int face) {
     if (face < 0 || face > 2) { return; }

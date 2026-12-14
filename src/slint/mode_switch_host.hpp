@@ -1,8 +1,9 @@
 // mode_switch_host.hpp - THE NEW WINDOW'S SIDE OF THE MODE CONTROL (0.99.121, lane MS1; the rules are core/window_mode.hpp's, the hand-over's are core/window_handover.hpp's).
 //
 // The control at the top left of the new window offers Simple, Standard and Legacy. A press arrives here as a face and leaves as ONE of three things, by core::windowmode::planFor:
-//   - Simple <-> Standard: setSimple(), which is lane SV1's own view switch (simple_view_publish.cpp SimpleViewPublisher::setSimple): at once, nothing restarted, nothing sent to the engine,
-//     the radio keeps playing, the choice saved by the code that saves it today. There is no second switch and no second writer of the saved choice here;
+//   - Simple <-> Standard: setMode(face), ONE function (core/window_mode_store.hpp windowmode::setMode, the three stores of the mode: AppConfig::uiLook, lane SV1's "simpleview" and the
+//     hand-over's window-choice) whose Simple-view port is lane SV1's own view switch (simple_view_publish.cpp SimpleViewPublisher::setSimple): at once, nothing restarted, nothing sent to the
+//     engine, the radio keeps playing, the choice saved by the code that saves it today. There is no second switch and no second writer of the saved choice here;
 //   - Legacy: toLegacy(), which is HandoverHost::choose() (handover_host.hpp): the check that the other program is there, the question while a recording or a patch runs, the order of
 //     closing and starting. The face in front is NEVER stored here: it is read from the view switch every time, so a hand-over that fails (the sentence is shown, the window stays) leaves
 //     the control showing the face that is really in front;
@@ -25,7 +26,7 @@ class ModeSwitchHost {
 public:
     struct Hooks {
         std::function<bool()> simpleUp;          // the Simple view is up (SimpleViewPublisher::simple)
-        std::function<void(bool)> setSimple;     // SimpleViewPublisher::setSimple
+        std::function<void(cascade::core::windowmode::Face)> setMode;   // windowmode::setMode over this window's ports (main.cpp): the three stores say the face
         std::function<void()> toLegacy;          // HandoverHost::choose
     };
     explicit ModeSwitchHost(Hooks hooks) : hooks_(std::move(hooks)) {}
@@ -43,7 +44,7 @@ public:
         switch (plan.kind) {
             case wm::Kind::Stay: return;
             case wm::Kind::InPlace:
-                if (hooks_.setSimple) { hooks_.setSimple(plan.simple); }
+                if (hooks_.setMode) { hooks_.setMode(face); }
                 return;
             case wm::Kind::HandOver:
                 if (hooks_.toLegacy) { hooks_.toLegacy(); }

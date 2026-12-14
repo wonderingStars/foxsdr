@@ -250,7 +250,7 @@ foreach(src ${_foxsdr_slint_test_sources})
         if(unit STREQUAL "mode_switch")
             # THE MODE CONTROL'S RULES (0.99.121, lane MS1): ../mode_switch_host.hpp over core/window_mode.cpp (the words and the plans) and lane SV1's own view switch (the Session of
             # ../simple_view_logic.cpp, so Simple <-> Standard is proved through the code that really switches), with what that file stands on.
-            list(APPEND _extra "${FOXSDR_REPO_ROOT}/src/core/window_mode.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../simple_view_logic.cpp"
+            list(APPEND _extra "${FOXSDR_REPO_ROOT}/src/core/window_mode.cpp" "${FOXSDR_REPO_ROOT}/src/core/window_mode_store.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../simple_view_logic.cpp"
                 "${CMAKE_CURRENT_SOURCE_DIR}/../kit_logic.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../plugin_menus_logic.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../land_logic.cpp"
                 "${FOXSDR_REPO_ROOT}/src/core/plugin_run.cpp" "${FOXSDR_REPO_ROOT}/src/core/user_presets.cpp" "${FOXSDR_REPO_ROOT}/src/core/first_sound.cpp")
         endif()

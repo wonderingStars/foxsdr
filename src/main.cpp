@@ -131,6 +131,7 @@ int main(int argc, char** argv) {
         // work in a session that started with diagnostics off. The watchdog still
         // runs and still logs a recovered stall to the ring either way, but it puts
         // no file on a machine that only asked for a smoke test.
+        app.setModeArrival(boot.handover);   // a window a good hand-over opened records its mode (core/window_mode_store.hpp)
         app.setHandoverNote(cascade::core::handover::noteSentence(boot.handover, cascade::core::handover::Window::Legacy));   // a switch that could not open the new window left a sentence
         app.setDiagnosticsDir(boot.mayWrite ? cascade::core::diagCrashDir() : std::string());
         app.setDiagStallMs(boot.diagStallMs);

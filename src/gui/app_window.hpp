@@ -724,6 +724,9 @@ public:
     void setHandoverNote(const std::string& sentence) { handoverNote_ = sentence; }
     // 0.99.121 (MS1), THE MODE KEY (gui/app_mode_switch.cpp): the face the new window is to open in, chosen here (Keep when the plain "Switch to the new window" key was used). main() puts it in the Request.
     cascade::core::handover::View handoverView() const { return handoverView_; }
+    // 0.99.121: a Legacy window that a hand-over from the new window has just opened records its face in the three stores of the mode (core/window_mode_store.hpp). main() hands over the mark;
+    // the window's settings were applied by its constructor, so the record is made on top of them and goes to the engine with the next interface half (sendInterfaceHalf).
+    void setModeArrival(const cascade::core::handover::Marker& m);
 
     // Where hang reports go, and whether the frame loop should stage a
     // deliberate stall. Both are decided in main(), because only main() knows

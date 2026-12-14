@@ -108,6 +108,7 @@
 #include "simple_view_publish.hpp"
 #include "mode_switch_publish.hpp"
 #include "core/window_mode.hpp"
+#include "core/window_mode_store.hpp"
 #include "workspace_logic.hpp"
 #include "workspace_publish.hpp"
 #include "radio_mix_logic.hpp"
@@ -1718,9 +1719,25 @@ int main(int argc, char** argv) {
     ui->global<Handover>().on_stay([&] { handoverSheet.stay(); });
     // THE MODE CONTROL (0.99.121, lane MS1; mode_switch_publish.hpp): the key at the top left of the title bar. Simple <-> Standard is SV1's own switch (nothing restarts, no engine act, no second writer of the
     // saved choice); Legacy is the hand-over above, with its question and its sentence. A window the hand-over started from Legacy opens in the view that was chosen there (the mark's `view`).
-    foxsdr::modeswitch::ModeSwitchPublisher modeSwitch(*ui, {[&] { return simpleBank->simple(); }, [&](bool simple) { simpleBank->setSimple(simple); }, [&] { handoverHost.choose(); }});
+    // THE MODE'S THREE STORES (core/window_mode_store.hpp): ONE function, windowmode::setMode, over this window's three ports. SV1's view switch is the one writer of "simpleview"; the settings
+    // word AppConfig::uiLook goes through the interface half like the other small choices above; the window-choice file is the hand-over's own writer. The merge folds this and lane SW1's
+    // setLook into one.
+    const auto modePorts = [&] {
+        cascade::core::windowmode::StorePorts p;
+        p.setSimple = [&](bool simple) { simpleBank->setSimple(simple); };
+        p.setUiLook = [&duties](const std::string& word) {
+            cascade::core::AppConfig half = duties.interfaceHalf();
+            if (half.uiLook != word) { half.uiLook = word; (void)duties.saveInterfaceHalf(half); }
+        };
+        p.setWindowChoice = [&configPath](cascade::core::handover::Window w) {
+            if (!configPath.empty()) { (void)cascade::core::handover::writeChoice(configPath, w); }
+        };
+        return p;
+    };
+    foxsdr::modeswitch::ModeSwitchPublisher modeSwitch(*ui, {[&] { return simpleBank->simple(); }, [&](cascade::core::windowmode::Face face) { cascade::core::windowmode::setMode(face, modePorts()); }, [&] { handoverHost.choose(); }});
     modeSwitch.wire();
-    if (const auto arrived = cascade::core::windowmode::simpleOnArrival(boot.handover)) { simpleBank->setSimple(*arrived); }
+    // A window started by a hand-over from Legacy that went well records its face in the three stores (the face the person chose, else the saved one); one started again after a failure records nothing.
+    if (const auto arrived = cascade::core::windowmode::arrivalFace(boot.handover, cascade::core::handover::Window::New, simpleBank->simple())) { cascade::core::windowmode::setMode(*arrived, modePorts()); }
     modeSwitch.tick();
     int handoverAt = 0;   // FOXSDR_HANDOVER_AT=<tick>: a drive script chooses Legacy at that tick (window_handover.hpp, test seams)
     if (const char* e = std::getenv(cascade::core::handover::kAtEnv); e != nullptr) { handoverAt = std::atoi(e); }
