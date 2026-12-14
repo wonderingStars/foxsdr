@@ -42,6 +42,14 @@ mkdir -p "$dir/resources/bandplans"
 
 cp "$build/cascade" "$build/foxsdr-engine" "$here/README.md" "$here/LICENSE" "$here/PRIVACY.md" "$dir/"
 cp "$here"/resources/bandplans/*.json "$dir/resources/bandplans/"
+# The first-run setup's data (0.99.121): resources/setup beside the programs, the same rule as resources/bandplans (SetupData::defaultDir). A tree without the folder
+# is a note, not a failure: setup then says it cannot judge plugins and goes on.
+if [ -d "$here/resources/setup" ]; then
+    mkdir -p "$dir/resources/setup"
+    cp "$here"/resources/setup/*.json "$dir/resources/setup/"
+else
+    echo "package-linux-tarball.sh: resources/setup not found: the tarball is built WITHOUT the first-run setup's data files" >&2
+fi
 cp -r "$here/resources/firmware" "$dir/resources/"
 
 if [ -n "$sdk" ]; then

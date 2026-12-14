@@ -213,6 +213,11 @@ VersionInfoVersion={#AppVersionNumeric}
 ; A LOG OF EVERY RUN (0.99.118), in the TEMP folder of the user running Setup: what setup did to a profile can then be read after the fact.
 SetupLogging=yes
 
+; THE FIRST-RUN SETUP'S DATA IS MISSING FROM THIS TREE: said at compile time, because the [Files] entry for it is allowed to find nothing (skipifsourcedoesntexist).
+#if !DirExists(AddBackslash(SourcePath) + "..\resources\setup")
+  #pragma warning "resources\setup not found: this setup program will ship WITHOUT the first-run setup's data files (plugin-bands.json, antenna-reach.json)"
+#endif
+
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
@@ -254,6 +259,12 @@ Source: "POSTINSTALL.txt"; DestDir: "{app}"; Flags: ignoreversion
 ; Authored from public regulatory allocations; INFORMATIONAL, not a licensing
 ; reference. See src/core/band_plan.hpp for the provenance note.
 Source: "..\resources\bandplans\*.json"; DestDir: "{app}\resources\bandplans"; Flags: ignoreversion
+; THE FIRST-RUN SETUP'S DATA (0.99.121): plugin-bands.json and antenna-reach.json, which the setup window reads to judge which plugins fit the radio and the
+; antennas the user ticks. SetupData::defaultDir() is <program folder>\resources\setup, exactly like resources\bandplans above, so they land in {app}\resources\setup.
+; skipifsourcedoesntexist (Inno Setup help, [Files] section: "silently skip over the entry if the source file does not exist, instead of displaying an error
+; message") keeps a build of a tree that has no resources\setup folder from failing; the #pragma warning just before [Languages] says so loudly at compile
+; time instead, because a release without these two files would show a setup that cannot judge plugins.
+Source: "..\resources\setup\*.json"; DestDir: "{app}\resources\setup"; Flags: ignoreversion skipifsourcedoesntexist
 ; THE SLINT WINDOW AS THE APPLICATION (SlintIsApp, on by default; see the header): foxsdr-slint.exe and its runtime
 ; slint_cpp.dll sit in {app} beside cascade.exe, SoapySDR.dll and the VC runtime. Both exes look for plugins\ beside
 ; themselves, so {app}\plugins serves both (this script stages no plugins; user-installed ones land there).
@@ -297,7 +308,16 @@ Root: HKA; Subkey: "Software\Classes\{#ProtoKey}"; ValueType: string; ValueName:
 Root: HKA; Subkey: "Software\Classes\{#ProtoKey}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
 
 [Run]
-Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName} now"; WorkingDir: "{app}"; Flags: postinstall nowait skipifsilent
+; THE PROGRAM STARTS AS THE USER WHO LAUNCHED SETUP, NEVER AS THE ELEVATED ACCOUNT (0.99.121). This installer is elevated (PrivilegesRequired=admin) and the
+; first-run setup runs INSIDE the program, on a new profile; a setup that ran elevated would put the user's plugins into Program Files (PluginHost::defaultPluginDir
+; picks the program folder when it is writable), so the program must start with ordinary rights. runasoriginaluser (Inno Setup help, [Run] section): "the spawned
+; process will execute with the (normally non-elevated) credentials of the user that started Setup initially (i.e., the "pre-UAC dialog" credentials). This is the
+; default behavior when the postinstall flag is used." It is written out so the script says what it relies on. The same help names the limit: started by
+; right-click "Run as administrator", or from an already-elevated process, the flag "will have no effect" (Setup never had the original credentials); the program's
+; own setup then finds itself elevated and stops before writing anything (src/core/setup_flow.cpp checkRunIdentity). skipifsilent stays: a silent install starts nothing.
+; NOTHING HERE IS REMEMBERED: no task, no check, no parameter (the program alone decides whether setup shows, from the profile it finds), so an update over an
+; existing profile starts the program exactly as it always did. tests/test_installer_setup_start.cpp holds all of this.
+Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName} now"; WorkingDir: "{app}"; Flags: postinstall nowait skipifsilent runasoriginaluser
 
 [InstallDelete]
 ; The WebView radar unit shipped as a second program, foxsdr-radar.exe, from

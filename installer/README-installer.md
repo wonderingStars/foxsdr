@@ -70,6 +70,22 @@ in `CMakeLists.txt`; the output filename follows automatically.
 * Uninstall: `unins000.exe /VERYSILENT` from the install dir (or Apps &
   Features).
 
+## The start after the install, and the first-run setup (0.99.121)
+
+* The "Launch FoxSDR now" tick on the last page is the ONLY thing that starts the program after an install or an in-app update (the application passes the
+  downloaded setup program no switch: `AppWindow::launchInstaller` and `shellOpenInstaller` call `ShellExecuteExW` with the verb "open" and no parameters). Its `[Run]`
+  entry carries `runasoriginaluser`: the program starts with the (normally non-elevated) credentials of the user who launched Setup, not with the elevated account
+  Setup runs as. Inno Setup's help (`ISetup.chm`, "[Run] section") says this is also the default for an entry with `postinstall`, and names the limit: started with
+  right-click "Run as administrator", or from an already-elevated process, the flag "will have no effect". `skipifsilent` stays, so a silent install starts nothing.
+* The first-run setup is a window inside `foxsdr-slint.exe`, shown by the program itself on a profile that has never been through it. The installer passes no
+  parameter and remembers nothing (no task, no check): an update over an existing profile starts the program exactly as it always did. The program's own rule
+  (`setup::setupNeed`) decides, and `checkRunIdentity()` stops setup before it writes anything if the program found itself elevated or in another account.
+* `resources\setup\*.json` (the setup's plugin-and-antenna tables) is installed beside the programs like `resources\bandplans`. A tree without that folder still
+  compiles (`skipifsourcedoesntexist`), with a compile-time warning that says the data is missing.
+* What to look at after a real install, on a clean account: `fix121/in1/after-install-check.md` (outside the tree, in the lane's notes folder).
+* Tests: `tests/test_installer_setup_start.cpp` (the script and the launchers, by reading them), `tests/test_installer_setup_compile.ps1` (compiles the script against
+  a stand-in payload, with and without the data folder; runs no setup program).
+
 ## Symbols — the step this file cannot do for you
 
 The moment an installer exists, so does a binary that can reach a user, and
