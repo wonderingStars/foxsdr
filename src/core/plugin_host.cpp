@@ -523,6 +523,8 @@ LoadedPlugin loadOne(const fs::path& p, const PluginHost::LoadGate& gate) {
                             : nullptr;
         rec.trackPhoto = (desc->capabilities & CASCADE_CAP_TRACK_PHOTO) != 0u
                              ? cascade_plugin_track_photo(desc) : nullptr;
+        rec.trackExtra = (desc->capabilities & CASCADE_CAP_TRACK_EXTRA) != 0u
+                             ? cascade_plugin_track_extra(desc) : nullptr;
         rec.audioOut = (desc->capabilities & CASCADE_CAP_AUDIO_OUT) != 0u
                            ? static_cast<const CascadeAudioOutApi*>(
                                  findCapabilityTable(desc, CASCADE_CAP_AUDIO_OUT))
@@ -1071,6 +1073,20 @@ PluginRejection validatePluginDesc(const CascadePluginDesc* desc) {
         }
     }
 
+    // The track source's extra facts (0.99.121) ride on the track source's instance, so like photos they are not counted toward `usable`
+    // and are refused on their own.
+    if ((desc->capabilities & CASCADE_CAP_TRACK_EXTRA) != 0u) {
+        const auto* x = cascade_plugin_track_extra(desc);
+        if (x == nullptr) { return PluginRejection::MissingTrackExtraApi; }
+        if (x->structSize != static_cast<uint32_t>(sizeof(CascadeTrackExtraApi))) {
+            return PluginRejection::TrackExtraStructSizeMismatch;
+        }
+        if (x->poll_extras == nullptr) { return PluginRejection::MissingTrackExtraFunction; }
+        if ((desc->capabilities & CASCADE_CAP_TRACK_SOURCE) == 0u) {
+            return PluginRejection::TrackExtraNeedsTrackSource;
+        }
+    }
+
     // Every bit it declared is one this host has never heard of. Loading it
     // would put a plugin in the list that can never do anything, so say what
     // is actually wrong instead: it was built for a host newer than this one.
@@ -1133,6 +1149,14 @@ const char* pluginRejectionMessage(PluginRejection r) {
             return "notices table has no entries, too many, a null entry list or a null function pointer";
         case PluginRejection::TrackPhotoNeedsTrackInfo:
             return "track photos require CASCADE_CAP_TRACK_INFO, whose instance they use";
+        case PluginRejection::MissingTrackExtraApi:
+            return "declares CASCADE_CAP_TRACK_EXTRA but supplies no table";
+        case PluginRejection::TrackExtraStructSizeMismatch:
+            return "track-extra table size does not match this host's";
+        case PluginRejection::MissingTrackExtraFunction:
+            return "track-extra table has a null poll_extras";
+        case PluginRejection::TrackExtraNeedsTrackSource:
+            return "track extras require CASCADE_CAP_TRACK_SOURCE, whose instance they use";
         case PluginRejection::ImageDecoderStructSizeMismatch:
             return "image decoder table size does not match this host's";
         case PluginRejection::ImageDecoderBadInputKind:
@@ -1620,6 +1644,7 @@ std::size_t resolveDuplicatePlugins(std::vector<LoadedPlugin>& records) {
         r.basemap = nullptr;
         r.trackInfo = nullptr;
         r.trackPhoto = nullptr;
+        r.trackExtra = nullptr;
         r.audioOut = nullptr;
         r.audioProcessor = nullptr;
         r.txAudio = nullptr;

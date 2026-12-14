@@ -96,7 +96,9 @@ add_custom_target(wg3_plugins ALL
     # A SECOND MODULE, ONE WITH NO PAGE OF ITS OWN (lane E29, palette-plugin-row): the programme-audio fixture (an I/Q decoder with a preset and
     # sound; no panel, picture, instrument or map). A script fits it only when its plugins= line names programme-audio.
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:programme_audio_fixture>" "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins/programme-audio-1.0.0${_wg3_tail}"
-    DEPENDS settings_ui_fixture programme_audio_fixture
+    # A THIRD MODULE, A TRACK SOURCE THAT SAYS CLIMB RATE AND AUTOPILOT SETTINGS (lane VR1, 0.99.121; tests/fixtures/track_extra_plugin.cpp): fitted only when a script's plugins= line names track-extra.
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:track_extra_fixture>" "${CMAKE_CURRENT_BINARY_DIR}/wg3_plugins/track-extra-1.0.0${_wg3_tail}"
+    DEPENDS settings_ui_fixture programme_audio_fixture track_extra_fixture
     COMMENT "wg3_plugins: the fixture plugins folder for the module-page drive")
 # THE TABLE DRIVE'S TWO DECODERS (lane E32; src/slint/tests/drive/patch-table.txt): the pager probe built twice (tests/fixtures/pager_probe_plugin.cpp, below), copied into the same folder under module names of their
 # own. Windows only: the script names the Windows file names, as the wg3 module does, and a platform without them skips it.
@@ -353,6 +355,24 @@ set_target_properties(track_probe_fixture PROPERTIES
     PREFIX ""
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_track/$<CONFIG>"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_track/$<CONFIG>")
+
+# A REAL PLUGIN MODULE THAT IS A TRACK SOURCE WITH EXTRA FACTS (CASCADE_CAP_TRACK_EXTRA, 0.99.121): vertical rate, selected altitude and selected heading for
+# known aircraft, for test_track_extra (in process) and test_track_extra_app (the classic window). Built TWICE from one source, each in a folder of its own so a
+# scan finds one: against this tree's header, and against the frozen 0.99.117 header (tests/fixtures/abi_0_99_117), which has no such capability - the older
+# plugin that must load as it always did, its rows showing empty cells.
+add_library(track_extra_fixture MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/track_extra_plugin.cpp")
+target_include_directories(track_extra_fixture PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+set_target_properties(track_extra_fixture PROPERTIES
+    PREFIX ""
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_track_extra/$<CONFIG>"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_track_extra/$<CONFIG>")
+add_library(track_extra_fixture_0117 MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/track_extra_plugin.cpp")
+target_include_directories(track_extra_fixture_0117 PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/abi_0_99_117")
+target_compile_definitions(track_extra_fixture_0117 PRIVATE TRACK_EXTRA_FIXTURE_FROZEN_ABI=1)
+set_target_properties(track_extra_fixture_0117 PROPERTIES
+    PREFIX ""
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_track_extra_0117/$<CONFIG>"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_track_extra_0117/$<CONFIG>")
 
 # A REAL PLUGIN MODULE THAT LOOKS TARGETS UP AND HAS THEIR PHOTOS (0.99.98), for
 # test_track_photo_app: CASCADE_CAP_TRACK_INFO with CASCADE_CAP_TRACK_PHOTO on its instance, a
@@ -805,6 +825,16 @@ foreach(src ${CASCADE_TESTS})
     elseif(name STREQUAL "test_map_open_inside_app")
         add_dependencies(${name} track_probe_fixture cascade)
         add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:track_probe_fixture>")
+    elseif(name STREQUAL "test_track_extra")
+        # In process: the real loader on the two track-extra fixture modules (this header's, and the frozen 0.99.117 one), PluginUi's poll, the capability's
+        # validation and the freshness rule (0.99.121).
+        add_dependencies(${name} track_extra_fixture track_extra_fixture_0117)
+        add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE_DIR:track_extra_fixture>" "$<TARGET_FILE_DIR:track_extra_fixture_0117>")
+    elseif(name STREQUAL "test_track_extra_app")
+        # Runs the real cascade.exe (built first) with a track-extra fixture fitted and its map page opened by FOXSDR_OPEN_MAP, and reads the target list's
+        # Vertical rate, Selected altitude and Selected heading cells from the UI census (0.99.121); the frozen-header build is the second run.
+        add_dependencies(${name} track_extra_fixture track_extra_fixture_0117 cascade)
+        add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:track_extra_fixture>" "$<TARGET_FILE:track_extra_fixture_0117>")
     elseif(name STREQUAL "test_unplaced_list_app")
         # Runs the real cascade.exe (built first) with the track fixture fitted and its map page opened
         # by FOXSDR_OPEN_MAP, and reads the target list's heading and rows from the UI census: aircraft
@@ -2272,6 +2302,7 @@ set(CASCADE_GUI_TESTS
     test_withdrawn_app
     test_tx_audio_page_app
     test_track_photo_app
+    test_track_extra_app
     test_tx_audio_plate_app
     test_typed_band_mode_app
     test_band_follow_app
