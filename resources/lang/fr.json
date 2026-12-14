@@ -6093,6 +6093,8 @@
   "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "Un périphérique USB de cet ordinateur est retenu par VMware, aucun programme ne peut donc l'ouvrir, et il peut s'agir de votre radio.",
   "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "Un périphérique USB de cet ordinateur est retenu par VMware, aucun programme ne peut donc l'ouvrir, et il peut s'agir de votre radio enregistrée %s.",
   "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Fermez VMware et, si cela ne suffit pas, arrêtez le service VMware USB Arbitration Service dans la liste des services de Windows ; débranchez ensuite la radio et rebranchez-la.",
-  "Write your suggested wording after the colon, and say which sentence it is for.": "Écrivez la formulation que vous proposez après les deux-points et indiquez à quelle phrase elle correspond."
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Écrivez la formulation que vous proposez après les deux-points et indiquez à quelle phrase elle correspond.",
+  "A patch is a chain you build yourself. It starts at a radio and ends at something you can hear or see. To start one, add a part with the buttons on the left, then drag from one port to the next to wire them together.": "A patch is a chain you build yourself. It starts at a radio and ends at something you can hear or see. To start one, add a part with the buttons on the left, then drag from one port to the next to wire them together.",
+  "This patch is empty.": "This patch is empty."
  }
 }

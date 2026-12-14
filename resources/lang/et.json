@@ -6093,6 +6093,8 @@
   "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "VMware hoiab selle arvuti USB-seadet kinni, nii et ükski programm ei saa seda avada, ja see võib olla sinu raadio.",
   "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "VMware hoiab selle arvuti USB-seadet kinni, nii et ükski programm ei saa seda avada, ja sinu salvestatud raadio %s võib olla see.",
   "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Sulge VMware ja kui sellest ei piisa, peata Windowsi teenuste loendis teenus VMware USB Arbitration Service; seejärel eemalda raadio ja ühenda see uuesti.",
-  "Write your suggested wording after the colon, and say which sentence it is for.": "Kirjuta oma soovitatud sõnastus kooloni järele ja ütle, millise lause jaoks see on."
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Kirjuta oma soovitatud sõnastus kooloni järele ja ütle, millise lause jaoks see on.",
+  "A patch is a chain you build yourself. It starts at a radio and ends at something you can hear or see. To start one, add a part with the buttons on the left, then drag from one port to the next to wire them together.": "A patch is a chain you build yourself. It starts at a radio and ends at something you can hear or see. To start one, add a part with the buttons on the left, then drag from one port to the next to wire them together.",
+  "This patch is empty.": "This patch is empty."
  }
 }

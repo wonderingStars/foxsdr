@@ -13,6 +13,7 @@
 #include "core/patch_levels.hpp"
 #include "core/patch_plan.hpp"
 #include "core/plain_error.hpp"
+#include "gui/classic_first_start.hpp"
 #include "gui/mute_key.hpp"
 #include "gui/patch_view.hpp"
 
@@ -709,6 +710,11 @@ AppWindow::AppWindow(const WindowHost& host)
             messagesSeen_ = iface.messagesSeen;
         }
     }
+    // A NEW PROFILE OPENS ON THE RECEIVER (0.99.121, lane LG1; gui/classic_first_start.hpp). The Patch page has been the main face since 0.99.40, and a profile that has
+    // never said otherwise opens on it - but for a person who has just installed FoxSDR its first sight was a starter Radio node reading "Signal generator 0.000000 MHz"
+    // (made on the first frame, before first sound chose the radio) and a red "This patch cannot run." while a station played. A NEW profile opens on the spectrum and
+    // waterfall of the radio first sound chose; the choice it saves is the receiver, so the next start opens there too. An existing profile opens where it was left.
+    patchOpen_ = cascade::gui::firststart::opensOnPatchPage(host.newProfile, patchOpen_);
     // WITH OR WITHOUT A CONFIG FILE (a hermetic run has none): the front
     // end's facts for the engine's publish (OPEN 4) - before any frame has
     // run. (The status lines are not forced here any more: the first pass
