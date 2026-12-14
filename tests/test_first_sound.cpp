@@ -74,6 +74,7 @@ struct Radio {
     bool rangeKnown = false;
     double rangeLo = 0.0, rangeHi = 0.0;
     std::function<std::vector<float>(double centre, double span, std::uint64_t seq)> frames;   // overrides the made-up air: a recorded one
+    double stallFromS = -1.0, stallToS = -1.0;   // no new frame between these seconds into the run (the computer fell behind: the radio's frames stopped coming)
     double firstViewS = -1.0;
     int ticks = 0;
 
@@ -112,7 +113,8 @@ struct Radio {
         v.sourcePicks = picks;
         if (open) { v.rates = offered; }
         ++seq;
-        if (ticks % frameEveryTicks == 0) {
+        const bool stalled = stallFromS >= 0.0 && nowS - firstViewS >= stallFromS && nowS - firstViewS < stallToS;
+        if (ticks % frameEveryTicks == 0 && !stalled) {
             if (frames) {
                 bins = frames(centre, rate, seq);
             } else {
@@ -554,6 +556,36 @@ void testSlowFramesDoNotLoseTheBand() {
     CHECK_NEAR(r.tuned, 107.7e6, 1.0);
 }
 
+// A LOOK CUT SHORT BY TIME SAYS NOTHING WAS DECIDED (14 Dec direction: 27 of 87 installs on 0.99.120 had a PC that had fallen behind while first sound ran). The frames stop
+// coming from 3 s to 26 s into the run: look one judges the first few centres and runs out of its 18 s, look two spends its start on the stall. The only station is at a
+// centre neither look judged. "No station" may only follow a look at EVERY centre, so a further look (bounded) takes the centres still unjudged and finds it.
+void testALookCutShortByTimeIsNotNoStation() {
+    Radio r;
+    r.stallFromS = 3.0;
+    r.stallToS = 26.0;
+    r.air = {{105.9e6, -50.0, 80000.0}};
+    fsn::Controller c;
+    const double took = drive(c, r, 120.0);
+    std::printf("      frames stalled from 3 s to 26 s, a station near the top: %s after %.1f s (%d look(s))\n", fsn::resultName(c.result()), took, c.looksTaken());
+    CHECK(c.result() == fsn::Result::Playing);
+    CHECK_NEAR(r.tuned, 105.9e6, 1.0);
+    CHECK(took < fsn::Controller::kScanTotalBudgetS + 20.0);
+}
+
+// A BAND THAT COULD NOT BE LOOKED AT IS NOT "NO STATION". Frames that stop for good after the first centres: the bound ends it, and the answer is "undecided" (nothing
+// said), never the line that tells the person to check the antenna.
+void testABandNeverFullyLookedAtIsUndecidedNotNoStation() {
+    Radio r;
+    r.stallFromS = 3.0;
+    r.stallToS = 1.0e9;
+    fsn::Controller c;
+    const double took = drive(c, r, 200.0);
+    std::printf("      frames stop for good after 3 s: %s after %.1f s\n", fsn::resultName(c.result()), took);
+    CHECK(c.result() == fsn::Result::Undecided);
+    CHECK(c.line().empty());
+    CHECK(took < fsn::Controller::kScanTotalBudgetS + 20.0);
+}
+
 // A SIGNAL THAT IS NOT A FULL STATION IS NOT "NO STATION". A signal 9 dB over the floor is under the station judge's 12 dB; the radio hears it, so the line must not
 // say there is nothing and the dial must not be left in the middle of the band. (Before 0.99.121: "No FM station was found. Check that an antenna is connected" with
 // the dial at the middle of the band, on a radio that was receiving.)
@@ -959,6 +991,8 @@ int main(int argc, char** argv) {
     testASecondLookFindsWhatTheFirstMissed();
     testSlowFramesDoNotLoseTheBand();
     testAWeakSignalIsTunedAndNotCalledNoStation();
+    testALookCutShortByTimeIsNotNoStation();
+    testABandNeverFullyLookedAtIsUndecidedNotNoStation();
     testAStationInTheFirstLookNeedsNoSecond();
     // NS1-NEWAPI-BEGIN
     testTheJudgeKnowsTheRadiosOwnArtefactFromASignal();

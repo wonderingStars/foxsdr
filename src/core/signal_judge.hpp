@@ -12,7 +12,7 @@
 //      signal stronger than kLoneStepMinDb counts (the hump above is 17 dB), and the answer says so (backgroundKnown = false).
 //   3. A signal is a run of kWindowHz where at least kWindowFraction of the bins stand kBinAboveDb over the background-free floor and the run's mean power stands
 //      kSignalMinDb over it. A narrow spur, however high, is not one.
-// On the 156 real noise-only centres no run passed even the width test (margin: a station 4 dB over the floor, added to the same frames, is found 12 times in 12).
+// On the 156 real noise-only centres no run passed even the width test (margin: a station 8, 10 or 25 dB over the floor, added to the same frames, is found every time in the test; the decision threshold is a 6 dB mean).
 //
 // WHAT IT DOES NOT DO: tune, open or read a radio, log, or know about FM. The caller gives it frames and a band to judge within (or none), and reads the answer. The same
 // frame geometry (bin count and span) is required for every step of one look; a frame of another geometry is ignored.

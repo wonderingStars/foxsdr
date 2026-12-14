@@ -208,6 +208,7 @@ const char* resultName(Result r) {
         case Result::WeakSignal: return "only weak signals found";
         case Result::NotFmRadio: return "the radio does not cover the FM band";
         case Result::NoSafeRate: return "the radio offers no safe sample rate";
+        case Result::Undecided: return "the band was not fully looked at";
     }
     return "unknown";
 }
@@ -248,7 +249,8 @@ bool Controller::tookOver(const View& v) {
     return v.nowS - foreignSinceS_ >= kForeignTuneS;
 }
 
-// A LOOK: every centre of the plan once, the ones no frame was judged at in an earlier look first.
+// A LOOK: every centre of the plan once, the ones no frame was judged at in an earlier look first. A look after the second (taken only because centres are still
+// unjudged: the earlier looks were cut short by time) visits those centres alone.
 void Controller::startLook(std::vector<Action>& out, const View& v) {
     ++looks_;
     lookStartS_ = v.nowS;
@@ -256,19 +258,26 @@ void Controller::startLook(std::vector<Action>& out, const View& v) {
     for (std::size_t i = 0; i < centres_.size(); ++i) {
         if (heard_[i] == 0) { order_.push_back(i); }
     }
-    for (std::size_t i = 0; i < centres_.size(); ++i) {
-        if (heard_[i] != 0) { order_.push_back(i); }
+    if (looks_ <= kMaxLooks) {
+        for (std::size_t i = 0; i < centres_.size(); ++i) {
+            if (heard_[i] != 0) { order_.push_back(i); }
+        }
     }
     pos_ = 0;
     step_ = order_[0];
     command(out, centres_[step_], v);
 }
 
-// THE END OF A LOOK. A station ends it at once. With none, a second look is taken when the radio gave frames at all (a radio that gave none has nothing to look again
-// with: it ends as it always did); the end of the second look is the answer: the strongest station, else the strongest signal, else "none".
+// THE END OF A LOOK. A station ends it at once. With none, a further look is taken when the radio gave frames at all (a radio that gave none has nothing to look again
+// with: it ends as it always did): the second look always, and more while a centre of the band has still had no settled frame and the total bound is not spent (a look
+// cut short by time decided nothing about the centres it did not reach, 14 Dec). The end is the answer: the strongest station, else the strongest signal, else "no
+// station" - which is said ONLY when every centre was looked at; a band not fully looked at is "undecided", and nothing is said.
 void Controller::finishLook(std::vector<Action>& out, const View& v) {
     signal_ = look_.finding();
-    if (!best_.found && looks_ < kMaxLooks && framesJudged_ > 0) {
+    bool unjudged = false;
+    for (const char h : heard_) { unjudged = unjudged || h == 0; }
+    const bool timeLeft = v.nowS - scanStartS_ < kScanTotalBudgetS;
+    if (!best_.found && framesJudged_ > 0 && timeLeft && (looks_ < kMaxLooks || unjudged)) {
         startLook(out, v);
         return;
     }
@@ -284,6 +293,7 @@ void Controller::finishLook(std::vector<Action>& out, const View& v) {
     } else {
         // a place in the middle of the band to start from by hand
         hz = std::floor((band_.loHz + band_.hiHz) / 2.0 / kGridHz) * kGridHz;
+        if (unjudged && framesJudged_ > 0) { r = Result::Undecided; }
     }
     tunedHz_ = hz;
     out.push_back({Op::Tune, hz, {}});
@@ -444,7 +454,7 @@ std::vector<Action> Controller::tick(const View& v) {
             }
             const bool full = frames_ >= kFramesPerStep;
             const bool late = v.nowS - stepS_ >= kStepWaitS;
-            const bool outOfTime = v.nowS - lookStartS_ >= kScanBudgetS;
+            const bool outOfTime = v.nowS - lookStartS_ >= kScanBudgetS || v.nowS - scanStartS_ >= kScanTotalBudgetS;
             if (!full && !late && !outOfTime) { break; }
             if (frames_ > 0) {
                 std::vector<float> mean(sum_.size());

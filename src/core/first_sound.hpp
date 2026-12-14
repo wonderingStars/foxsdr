@@ -126,8 +126,9 @@ struct Action {
 
 // WeakSignal: no full station, a real signal (tuned, and the line says so). NotFmRadio: the radio opened is one whose range does not cover the band (nothing is said: it is
 // not "no station", and the program's own pages say what the radio is for). NoSafeRate: a SoapySDR radio left on a sample rate above what USB 2 carries (8 MS/s) because it
-// offers none below it: it is not scanned, and nothing is said.
-enum class Result { Pending, Playing, NoStation, NoRadio, OpenFailed, UserTookOver, WeakSignal, NotFmRadio, NoSafeRate };
+// offers none below it: it is not scanned, and nothing is said. Undecided: the time bound ran out before every centre of the band had a settled frame, and nothing was
+// heard at the ones that did: it is NOT "no station" (nothing is said; the dial goes to the middle of the band as for no station).
+enum class Result { Pending, Playing, NoStation, NoRadio, OpenFailed, UserTookOver, WeakSignal, NotFmRadio, NoSafeRate, Undecided };
 const char* resultName(Result r);
 
 class Controller {
@@ -173,6 +174,7 @@ public:
     static constexpr double kSoapyWaitS = 15.0;    // after the whole search was asked for, a SoapySDR radio is waited for this long (the vendor search of a USRP takes several seconds)
     static constexpr double kRangeWaitS = 1.5;     // a SoapySDR radio's range is waited for this long; one that never says is scanned as before
     static constexpr int kMaxLooks = 2;
+    static constexpr double kScanTotalBudgetS = 45.0;   // every look together: the longest the scan runs, whatever else is left to look at
     static constexpr int kFramesPerStep = 3;
     static constexpr double kCentreToleranceHz = 2000.0;
     static constexpr double kForeignTuneS = 0.6;   // a centre that is not one of ours for this long is the person's
