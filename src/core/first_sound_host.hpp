@@ -9,6 +9,7 @@
 #define CASCADE_CORE_FIRST_SOUND_HOST_HPP
 
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <memory>
 #include <string>
@@ -29,7 +30,10 @@ public:
         // read_spectrum's contract: FOXAPI_OK and a frame newer than sinceSeq, else nothing written
         std::function<std::int32_t(std::uint64_t sinceSeq, FoxSpectrumInfo& info, float* bins, std::uint32_t cap)> spectrum;
     };
-    FirstSoundHost(Io io, Band band);
+    // `allowedDrivers`: when not empty, only radios of these driver keys are used ("rtlsdr", "uhd"): a TEST RUN's seam (FOXSDR_FIRST_SOUND_DRIVERS, honoured only in a
+    // bounded or test run, never on a person's profile) so a second radio on the desk can be tried alone. `traceDir`: when not empty, every frame the scan sees is written
+    // there (trace.txt, trace.bin: frequencies are in it), again only in a bounded or test run.
+    FirstSoundHost(Io io, Band band, std::vector<std::string> allowedDrivers = {}, std::string traceDir = {});
 
     void tick(const FoxReceiverState& state, double nowS);
 
@@ -38,10 +42,19 @@ public:
     const Controller& controller() const { return controller_; }
     // The one line to show now ("" none): from the end until the person tunes somewhere else, or kLineS seconds.
     const std::string& line() const { return line_; }
+    ~FirstSoundHost();
+    FirstSoundHost(const FirstSoundHost&) = delete;
+    FirstSoundHost& operator=(const FirstSoundHost&) = delete;
     static constexpr double kLineS = 90.0;
 
 private:
-    std::string firstRadioId();
+    struct Radios {
+        std::string native;   // SELECT_SOURCE's text for the first native radio that hears FM (an RTL-SDR before the others)
+        std::string soapy;    // ... and for the first SoapySDR one that may
+    };
+    Radios firstRadios();
+    bool allowed(const std::string& driverKey) const;
+    void readRange(View& v);
     void send(const Action& action);
 
     Io io_;
@@ -49,7 +62,12 @@ private:
     std::vector<float> bins_;
     std::uint64_t seq_ = 0;
     std::string radioId_;
+    std::string soapyId_;
     double radioLookS_ = -1.0;
+    std::vector<std::string> allowedDrivers_;
+    std::string traceDir_;
+    std::FILE* traceTxt_ = nullptr;
+    std::FILE* traceBin_ = nullptr;
     std::string line_;
     bool ended_ = false;
     double endedS_ = 0.0;

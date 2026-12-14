@@ -328,7 +328,7 @@ int main() {
     CHECK(d.result == fsn::Result::NoRadio);
     CHECK(d.line.empty());
     CHECK((d.state.flags & FOXAPI_RX_DEVICE_OPEN) == 0u);
-    CHECK(d.commands == 1);   // one request for a device scan, and nothing else was touched
+    CHECK(d.commands == 2);   // one request for the native device scan, one for the whole search (which finds a SoapySDR radio, 0.99.121), and nothing else was touched
     // The generator is near-silent in the default WFM mode by design (engine.cpp, Engine::initialise: WFM renders its unmodulated tone as near-silence), so what is
     // timed for it is the first finished audio samples, and the level is printed, not judged.
     std::printf("      generator: first finished audio samples %.2f s after the engine started\n", d.firstFramesS);

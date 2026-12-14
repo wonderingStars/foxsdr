@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <cstdlib>
 
 #if defined(_WIN32)
@@ -74,16 +75,55 @@ bool hearsFmBroadcast(std::string_view k) {
     return false;
 }
 
-std::vector<double> safeRateOrder(const std::vector<double>& offered) {
+std::string soapyDriverKey(std::string_view args) {
+    std::size_t pos = 0;
+    while (pos <= args.size()) {
+        std::size_t end = args.find(',', pos);
+        if (end == std::string_view::npos) { end = args.size(); }
+        std::string_view field = args.substr(pos, end - pos);
+        const std::size_t eq = field.find('=');
+        if (eq != std::string_view::npos) {
+            std::string_view name = field.substr(0, eq);
+            std::string_view value = field.substr(eq + 1);
+            const auto trim = [](std::string_view& v) {
+                while (!v.empty() && (v.front() == ' ' || v.front() == '\t')) { v.remove_prefix(1); }
+                while (!v.empty() && (v.back() == ' ' || v.back() == '\t')) { v.remove_suffix(1); }
+            };
+            trim(name);
+            trim(value);
+            std::string lowerName(name);
+            for (char& c : lowerName) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+            if (lowerName == "driver") {
+                std::string key(value);
+                for (char& c : key) { c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); }
+                return key;
+            }
+        }
+        if (end == args.size()) { break; }
+        pos = end + 1;
+    }
+    return {};
+}
+
+bool soapyHearsFm(std::string_view args) {
+    const std::string key = soapyDriverKey(args);
+    for (const char* family : {"uhd", "rtlsdr", "hackrf", "airspy", "airspyhf", "hydrasdr", "sdrplay", "miri", "mirisdr", "sddc"}) {
+        if (key == family) { return true; }
+    }
+    return false;
+}
+
+std::vector<double> safeRateOrder(const std::vector<double>& offered, double maxHz) {
     std::vector<double> out;
+    const auto ok = [maxHz](double r) { return !(maxHz > 0.0) || r <= maxHz + 1.0; };
     const auto has = [&offered](double r) { return std::any_of(offered.begin(), offered.end(), [r](double o) { return std::fabs(o - r) < 1.0; }); };
     for (const double r : {2048000.0, 2400000.0, 2000000.0, 2500000.0, 1920000.0, 1800000.0}) {
-        if (has(r)) { out.push_back(r); }
+        if (has(r) && ok(r)) { out.push_back(r); }
     }
     std::vector<double> rest = offered;
     std::sort(rest.begin(), rest.end());
     for (const double r : rest) {
-        if (r >= 1.0e6 && std::none_of(out.begin(), out.end(), [r](double o) { return std::fabs(o - r) < 1.0; })) { out.push_back(r); }
+        if (r >= 1.0e6 && ok(r) && std::none_of(out.begin(), out.end(), [r](double o) { return std::fabs(o - r) < 1.0; })) { out.push_back(r); }
     }
     return out;
 }
@@ -165,12 +205,16 @@ const char* resultName(Result r) {
         case Result::NoRadio: return "no radio listed";
         case Result::OpenFailed: return "the radio did not open";
         case Result::UserTookOver: return "the person took over";
+        case Result::WeakSignal: return "only weak signals found";
+        case Result::NotFmRadio: return "the radio does not cover the FM band";
+        case Result::NoSafeRate: return "the radio offers no safe sample rate";
     }
     return "unknown";
 }
 
 std::string Controller::line() const {
     if (result_ == Result::Playing) { return cascade::i18n::tr(kPlayingEnglish); }
+    if (result_ == Result::WeakSignal) { return cascade::i18n::tr(kWeakSignalEnglish); }
     if (result_ == Result::NoStation) { return cascade::i18n::tr(kNoStationEnglish); }
     return {};
 }
@@ -204,6 +248,48 @@ bool Controller::tookOver(const View& v) {
     return v.nowS - foreignSinceS_ >= kForeignTuneS;
 }
 
+// A LOOK: every centre of the plan once, the ones no frame was judged at in an earlier look first.
+void Controller::startLook(std::vector<Action>& out, const View& v) {
+    ++looks_;
+    lookStartS_ = v.nowS;
+    order_.clear();
+    for (std::size_t i = 0; i < centres_.size(); ++i) {
+        if (heard_[i] == 0) { order_.push_back(i); }
+    }
+    for (std::size_t i = 0; i < centres_.size(); ++i) {
+        if (heard_[i] != 0) { order_.push_back(i); }
+    }
+    pos_ = 0;
+    step_ = order_[0];
+    command(out, centres_[step_], v);
+}
+
+// THE END OF A LOOK. A station ends it at once. With none, a second look is taken when the radio gave frames at all (a radio that gave none has nothing to look again
+// with: it ends as it always did); the end of the second look is the answer: the strongest station, else the strongest signal, else "none".
+void Controller::finishLook(std::vector<Action>& out, const View& v) {
+    signal_ = look_.finding();
+    if (!best_.found && looks_ < kMaxLooks && framesJudged_ > 0) {
+        startLook(out, v);
+        return;
+    }
+    double hz = 0.0;
+    Result r = Result::NoStation;
+    if (best_.found) {
+        hz = best_.hz;
+        r = Result::Playing;
+    } else if (signal_.heard) {
+        hz = std::floor(signal_.hz / kGridHz + 0.5) * kGridHz;   // on the grid the stations are on
+        hz = std::min(std::max(hz, std::ceil(band_.loHz / kGridHz) * kGridHz), std::floor(band_.hiHz / kGridHz) * kGridHz);
+        r = Result::WeakSignal;
+    } else {
+        // a place in the middle of the band to start from by hand
+        hz = std::floor((band_.loHz + band_.hiHz) / 2.0 / kGridHz) * kGridHz;
+    }
+    tunedHz_ = hz;
+    out.push_back({Op::Tune, hz, {}});
+    end(r, v);
+}
+
 std::vector<Action> Controller::tick(const View& v) {
     std::vector<Action> out;
     if (phase_ == Phase::Done) { return out; }
@@ -229,25 +315,52 @@ std::vector<Action> Controller::tick(const View& v) {
             } else if (!v.radioId.empty()) {
                 out.push_back({Op::OpenRadio, 0.0, v.radioId});
                 openAsked_ = true;
+                soapy_ = false;
                 enter(Phase::Open);
-            } else if (v.nowS - startS_ >= kRadioWaitS) {
+            } else if (!v.soapyId.empty() && v.nowS - startS_ >= kAskScanAfterS + 1.0) {
+                // NO NATIVE RADIO HEARS FM and a SoapySDR one is listed (a USRP B200): the same walk, receive only. (The one second is the native list's: a native radio
+                // is always preferred, and the list answers the native scan within it.)
+                out.push_back({Op::OpenRadio, 0.0, v.soapyId});
+                openAsked_ = true;
+                soapy_ = true;
+                enter(Phase::Open);
+            } else if (v.nowS - startS_ >= (askedSoapy_ ? std::max(kRadioWaitS, soapyAskedS_ - startS_ + kSoapyWaitS) : kRadioWaitS)) {
                 end(Result::NoRadio, v);
             } else if (!askedScan_ && v.nowS - startS_ >= kAskScanAfterS) {
                 askedScan_ = true;
                 out.push_back({Op::ScanDevices, 0.0, {}});
+            } else if (askedScan_ && !askedSoapy_ && v.nowS - startS_ >= kAskSoapyAfterS) {
+                // still no radio that hears FM natively: the whole search, which finds the SoapySDR radios (once)
+                askedSoapy_ = true;
+                soapyAskedS_ = v.nowS;
+                out.push_back({Op::ScanAll, 0.0, {}});
             }
             break;
         case Phase::Open:
             sawOpening_ = sawOpening_ || v.opening;
             if (v.deviceOpen && !v.opening) {
-                rates_ = safeRateOrder(v.rates);
-                rateIndex_ = 0;
-                rateAsked_ = false;
-                enter(Phase::Rate);
+                enter(Phase::Range);
             } else if ((sawOpening_ && !v.opening && v.nowS - phaseS_ > 0.3) || v.nowS - phaseS_ >= kOpenWaitS) {
                 end(Result::OpenFailed, v);   // the program's own sentence says why
             }
             break;
+        case Phase::Range: {
+            // WHAT THE RADIO CAN TUNE decides whether "no FM station" would be true of it at all: a radio whose range stops short of the band is told nothing here.
+            if (!v.deviceOpen) {
+                end(Result::UserTookOver, v);
+                break;
+            }
+            if (!v.rangeKnown && soapy_ && v.nowS - phaseS_ < kRangeWaitS) { break; }   // a native radio is not waited for: it is scanned at once, as before
+            if (v.rangeKnown && (v.rangeLoHz > band_.loHz || v.rangeHiHz < band_.hiHz)) {
+                end(Result::NotFmRadio, v);
+                break;
+            }
+            rates_ = safeRateOrder(v.rates, soapy_ ? kSoapyMaxRateHz : 0.0);
+            rateIndex_ = 0;
+            rateAsked_ = false;
+            enter(Phase::Rate);
+            break;
+        }
         case Phase::Rate: {
             if (!v.deviceOpen) {
                 end(Result::UserTookOver, v);
@@ -271,6 +384,10 @@ std::vector<Action> Controller::tick(const View& v) {
                 end(Result::UserTookOver, v);
                 break;
             }
+            if (soapy_ && v.sampleRateHz > kSoapyMaxRateHz + 1.0) {   // too wide for USB 2, and no rate below it could be put in force
+                end(Result::NoSafeRate, v);
+                break;
+            }
             if (!v.running) { out.push_back({Op::Run, 0.0, {}}); }
             out.push_back({Op::SetModeWfm, 0.0, {}});
             spanHz_ = v.sampleRateHz;
@@ -283,7 +400,11 @@ std::vector<Action> Controller::tick(const View& v) {
                 end(Result::NoStation, v);
                 break;
             }
-            command(out, centres_[0], v);
+            heard_.assign(centres_.size(), 0);
+            looks_ = 0;
+            framesJudged_ = 0;
+            look_.clear();
+            startLook(out, v);
             enter(Phase::Scan);
             break;
         }
@@ -294,8 +415,24 @@ std::vector<Action> Controller::tick(const View& v) {
             }
             const double target = centres_[step_];
             if (reachedS_ < 0.0 && std::fabs(v.centreHz - target) <= kCentreToleranceHz) { reachedS_ = v.nowS; }
-            if (reachedS_ >= 0.0 && v.nowS - reachedS_ >= kSettleS && v.bins != nullptr && v.binCount > 0 && v.frameSeq != lastSeq_ &&
-                std::fabs(v.frameCentreHz - target) <= kCentreToleranceHz) {
+            const bool newFrame = v.bins != nullptr && v.binCount > 0 && v.frameSeq != lastSeq_;
+            const bool accepted = reachedS_ >= 0.0 && v.nowS - reachedS_ >= kSettleS && newFrame && std::fabs(v.frameCentreHz - target) <= kCentreToleranceHz;
+            if (trace_ && newFrame) {
+                FrameTrace t;
+                t.look = looks_;
+                t.step = step_;
+                t.sinceScanS = v.nowS - scanStartS_;
+                t.sinceCommandS = v.nowS - stepS_;
+                t.sinceReachedS = reachedS_ < 0.0 ? -1.0 : v.nowS - reachedS_;
+                t.frameCentreHz = v.frameCentreHz;
+                t.targetHz = target;
+                t.spanHz = v.frameSpanHz;
+                t.accepted = accepted;
+                t.bins = v.bins;
+                t.binCount = v.binCount;
+                trace_(t);
+            }
+            if (accepted) {
                 lastSeq_ = v.frameSeq;
                 if (sum_.size() != v.binCount) {
                     sum_.assign(v.binCount, 0.0);
@@ -307,22 +444,23 @@ std::vector<Action> Controller::tick(const View& v) {
             }
             const bool full = frames_ >= kFramesPerStep;
             const bool late = v.nowS - stepS_ >= kStepWaitS;
-            const bool outOfTime = v.nowS - scanStartS_ >= kScanBudgetS;
+            const bool outOfTime = v.nowS - lookStartS_ >= kScanBudgetS;
             if (!full && !late && !outOfTime) { break; }
             if (frames_ > 0) {
                 std::vector<float> mean(sum_.size());
                 for (std::size_t i = 0; i < sum_.size(); ++i) { mean[i] = static_cast<float>(10.0 * std::log10(sum_[i] / frames_ + 1e-30)); }
                 scoreFrame(mean.data(), mean.size(), target, spanHz_, band_, best_);
+                look_.addStep(mean.data(), mean.size(), target, spanHz_);
+                heard_[step_] = 1;
+                ++framesJudged_;
             }
-            ++step_;
-            if (step_ < centres_.size() && !outOfTime) {
+            ++pos_;
+            if (pos_ < order_.size() && !outOfTime) {
+                step_ = order_[pos_];
                 command(out, centres_[step_], v);
                 break;
             }
-            // THE ANSWER: the strongest station, or a place in the middle of the band to start from by hand.
-            const double hz = best_.found ? best_.hz : std::floor((band_.loHz + band_.hiHz) / 2.0 / kGridHz) * kGridHz;
-            out.push_back({Op::Tune, hz, {}});
-            end(best_.found ? Result::Playing : Result::NoStation, v);
+            finishLook(out, v);
             break;
         }
         case Phase::Done:

@@ -2,6 +2,7 @@
 // commands and answers with made-up spectrum frames holding FM stations (wide humps), a narrow spur and a noise floor.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -13,8 +14,10 @@
 #include <string>
 #include <vector>
 
+#include "core/app_commands.hpp"
 #include "core/first_sound.hpp"
 #include "core/first_sound_host.hpp"
+#include "core/signal_judge.hpp"
 #include "test_check.hpp"
 
 namespace fsn = cascade::core::firstsound;
@@ -61,10 +64,23 @@ struct Radio {
     std::uint64_t picks = 0;     // sources chosen since the engine started (fact.source.picks), ours among them
     std::vector<float> bins;
     std::vector<std::string> log;
+    // 0.99.121 (lane NS1): what a real radio does that the first model did not.
+    std::vector<Signal> airLate;          // stations that are only there from airLateAtS seconds into the run (a first look that came back empty: gain still settling)
+    double airLateAtS = 0.0;
+    int frameEveryTicks = 1;              // a frame is new only every N ticks (a busy computer's late frames); the other ticks hand over no bins, as the host does
+    bool nativeListed = true;             // false: no native radio is listed (a USRP-only desk)
+    std::string soapyId;                  // a SoapySDR radio, listed once the whole search was asked for
+    bool soapyScanned = false;
+    bool rangeKnown = false;
+    double rangeLo = 0.0, rangeHi = 0.0;
+    std::function<std::vector<float>(double centre, double span, std::uint64_t seq)> frames;   // overrides the made-up air: a recorded one
+    double firstViewS = -1.0;
+    int ticks = 0;
 
     void apply(const fsn::Action& a) {
         switch (a.op) {
             case fsn::Op::ScanDevices: log.push_back("scan"); break;
+            case fsn::Op::ScanAll: log.push_back("scanall"); soapyScanned = true; break;
             case fsn::Op::OpenRadio: log.push_back("open " + a.text); ++picks; opening = true; opensLeft = openTicks; break;
             case fsn::Op::SetRate: log.push_back("rate " + std::to_string(static_cast<long long>(a.hz))); if (refuses.count(a.hz) == 0) { rate = a.hz; } break;
             case fsn::Op::Run: running = true; log.push_back("run"); break;
@@ -80,7 +96,13 @@ struct Radio {
         }
         fsn::View v;
         v.nowS = nowS;
-        v.radioId = (listedFromStart || (listedAtS > 0 && nowS >= listedAtS)) ? "rtlsdr:serial=00000001" : "";
+        if (firstViewS < 0.0) { firstViewS = nowS; }
+        ++ticks;
+        v.radioId = nativeListed && (listedFromStart || (listedAtS > 0 && nowS >= listedAtS)) ? "rtlsdr:serial=00000001" : "";
+        v.soapyId = soapyScanned ? soapyId : "";
+        v.rangeKnown = open && rangeKnown;
+        v.rangeLoHz = rangeLo;
+        v.rangeHiHz = rangeHi;
         v.deviceOpen = open;
         v.opening = opening;
         v.running = running;
@@ -89,12 +111,21 @@ struct Radio {
         v.centreHz = centre;
         v.sourcePicks = picks;
         if (open) { v.rates = offered; }
-        bins = frame(centre, rate, air, 2048, static_cast<unsigned>(++seq));
-        v.frameSeq = seq;
-        v.frameCentreHz = centre;
-        v.frameSpanHz = rate;
-        v.bins = bins.data();
-        v.binCount = bins.size();
+        ++seq;
+        if (ticks % frameEveryTicks == 0) {
+            if (frames) {
+                bins = frames(centre, rate, seq);
+            } else {
+                std::vector<Signal> now = air;
+                if (nowS - firstViewS >= airLateAtS) { now.insert(now.end(), airLate.begin(), airLate.end()); }
+                bins = frame(centre, rate, now, 2048, static_cast<unsigned>(seq));
+            }
+            v.frameSeq = seq;
+            v.frameCentreHz = centre;
+            v.frameSpanHz = rate;
+            v.bins = bins.data();
+            v.binCount = bins.size();
+        }
         return v;
     }
 };
@@ -251,7 +282,9 @@ void testNoRadioDoesNothing() {
     CHECK(c.result() == fsn::Result::NoRadio);
     CHECK(c.line().empty());
     CHECK(took >= fsn::Controller::kRadioWaitS - 0.1);
-    CHECK(r.log == std::vector<std::string>{"scan"});  // one request for a scan, and nothing else was touched
+    CHECK(took < 25.0);
+    // one request for the native scan, one for the whole search (which finds a SoapySDR radio, and opens nothing), and nothing else was touched
+    CHECK((r.log == std::vector<std::string>{"scan", "scanall"}));
     // a radio that appears in the list late is still taken
     Radio late;
     late.listedFromStart = false;
@@ -489,6 +522,422 @@ void testBothWindowsUseTheOne(const std::string& root) {
     CHECK(text("src/main.cpp").find("host.newProfile = restored.newProfile;") != std::string::npos);
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+// 0.99.121, lane NS1: "No FM station was found" on a working radio. Each test below is one way a real look came back empty, or one thing the answer must never say.
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+// A FIRST LOOK THAT CAME BACK EMPTY IS NOT THE ANSWER. The stations are there from 5.8 s into the run on (just after the first look ended) (the gain was still settling, the first retunes had not yet
+// reached the radio): look one hears none, and the second look has to find the strongest.
+void testASecondLookFindsWhatTheFirstMissed() {
+    Radio r;
+    r.airLate = {{95.8e6, -48.0, 80000.0}, {104.9e6, -57.0, 80000.0}};
+    r.airLateAtS = 5.8;
+    fsn::Controller c;
+    const double took = drive(c, r);
+    std::printf("      stations only after 5.8 s: %s after %.1f s\n", fsn::resultName(c.result()), took);
+    CHECK(c.result() == fsn::Result::Playing);
+    CHECK_NEAR(r.tuned, 95.8e6, 1.0);
+    CHECK(c.line() == "Playing the strongest FM station found. Tune anywhere.");
+    CHECK(took < 30.0);   // the design target: sound in under 30 seconds, second look included
+}
+
+// A BUSY COMPUTER'S LATE FRAMES MUST NOT HIDE THE END OF THE BAND. A frame every 0.67 s: every step is left after its 1.5 s wait, the 18 s budget of the look runs out
+// before the last centres, and the only station is at the top of the band. The old answer was "no station" with the top of the band never looked at.
+void testSlowFramesDoNotLoseTheBand() {
+    Radio r;
+    r.frameEveryTicks = 20;
+    r.air = {{107.7e6, -50.0, 80000.0}};
+    fsn::Controller c;
+    const double took = drive(c, r, 80.0);
+    std::printf("      a frame every 0.67 s, a station at the top of the band: %s after %.1f s\n", fsn::resultName(c.result()), took);
+    CHECK(c.result() == fsn::Result::Playing);
+    CHECK_NEAR(r.tuned, 107.7e6, 1.0);
+}
+
+// A SIGNAL THAT IS NOT A FULL STATION IS NOT "NO STATION". A signal 9 dB over the floor is under the station judge's 12 dB; the radio hears it, so the line must not
+// say there is nothing and the dial must not be left in the middle of the band. (Before 0.99.121: "No FM station was found. Check that an antenna is connected" with
+// the dial at the middle of the band, on a radio that was receiving.)
+void testAWeakSignalIsTunedAndNotCalledNoStation() {
+    Radio r;
+    r.air = {{101.3e6, -91.0, 80000.0}};   // the floor is about -100 dB: 9 dB over it
+    fsn::Controller c;
+    drive(c, r);
+    CHECK(c.line() != "No FM station was found. Check that an antenna is connected, then tune anywhere.");
+    CHECK_NEAR(r.tuned, 101.3e6, 100000.0);
+    CHECK(r.wfm);
+}
+
+// WHAT THE SECOND LOOK SAVES, STATED PLAINLY: a station that shows up in the first look is taken in it, with no second look.
+void testAStationInTheFirstLookNeedsNoSecond() {
+    Radio r;
+    r.air = {{95.8e6, -48.0, 80000.0}};
+    fsn::Controller c;
+    const double took = drive(c, r);
+    CHECK(c.result() == fsn::Result::Playing);
+    CHECK(took < 12.0);
+}
+
+// NS1-NEWAPI-BEGIN
+// --- the judge (core/signal_judge.hpp) ---------------------------------------------------------------------------------------------------------------------------
+
+struct Recorded {
+    std::vector<std::vector<std::vector<float>>> runs;   // runs x steps x bins
+    std::vector<double> centres;                          // per step
+    double spanHz = 0.0;
+};
+
+// Three real looks of an RTL-SDR with NOTHING on its antenna input (2026-12-14): 13 centres each, the mean of three frames per centre, 1024 bins over 2.048 MHz. Each has
+// the radio's own artefact, a 40 kHz wide hump 10 to 17 dB high 404 kHz above its centre, at every centre.
+Recorded loadNoiseOnly(const std::string& root) {
+    Recorded out;
+    std::ifstream in(root + "/tests/fixtures/first_sound/noise_only_rtlsdr.bin", std::ios::binary);
+    char magic[4] = {0, 0, 0, 0};
+    std::uint32_t runs = 0, steps = 0, bins = 0;
+    in.read(magic, 4);
+    in.read(reinterpret_cast<char*>(&runs), 4);
+    in.read(reinterpret_cast<char*>(&steps), 4);
+    in.read(reinterpret_cast<char*>(&bins), 4);
+    CHECK(in.good() && std::string(magic, 4) == "NS1N" && runs == 3 && steps == 13 && bins == 1024);
+    if (!in.good() || runs != 3 || steps != 13 || bins != 1024) { return out; }
+    out.runs.assign(runs, std::vector<std::vector<float>>(steps, std::vector<float>(bins)));
+    for (std::uint32_t r = 0; r < runs; ++r) {
+        for (std::uint32_t k = 0; k < steps; ++k) {
+            double c = 0.0, sp = 0.0;
+            in.read(reinterpret_cast<char*>(&c), 8);
+            in.read(reinterpret_cast<char*>(&sp), 8);
+            in.read(reinterpret_cast<char*>(out.runs[r][k].data()), static_cast<std::streamsize>(bins * 4));
+            if (r == 0) { out.centres.push_back(c); }
+            out.spanHz = sp;
+        }
+    }
+    CHECK(in.good());
+    return out;
+}
+
+cascade::core::signal::Finding judgeLook(const std::vector<std::vector<float>>& steps, const std::vector<double>& centres, double span) {
+    cascade::core::signal::SignalLook look;
+    for (std::size_t i = 0; i < steps.size(); ++i) { look.addStep(steps[i].data(), steps[i].size(), centres[i], span); }
+    return look.finding();
+}
+
+void testTheJudgeHearsNothingOnARadioWithNoAntenna(const Recorded& rec) {
+    for (const auto& run : rec.runs) {
+        const auto f = judgeLook(run, rec.centres, rec.spanHz);
+        CHECK(!f.heard);
+        CHECK(f.backgroundKnown && f.steps == 13);
+    }
+}
+
+void testTheJudgeHearsASignalInTheSameNoise(const Recorded& rec) {
+    // a flat 150 kHz wide hump added in power at one frequency, in every centre that covers it, over the recorded noise: 8 dB over the floor and up
+    for (const double db : {8.0, 10.0, 25.0}) {
+        for (const auto& run : rec.runs) {
+            auto steps = run;
+            const double stationHz = rec.centres[4] - 300000.0;
+            for (std::size_t k = 0; k < steps.size(); ++k) {
+                const double binHz = rec.spanHz / 1024.0;
+                for (std::size_t i = 0; i < 1024; ++i) {
+                    const double f = rec.centres[k] - rec.spanHz / 2.0 + (static_cast<double>(i) + 0.5) * binHz;
+                    if (std::fabs(f - stationHz) <= 75000.0) {
+                        std::vector<float> lv(steps[k].begin() + 100, steps[k].begin() + 400);
+                        std::nth_element(lv.begin(), lv.begin() + 60, lv.end());
+                        const double floorDb = lv[60];
+                        steps[k][i] = static_cast<float>(10.0 * std::log10(std::pow(10.0, steps[k][i] / 10.0) + std::pow(10.0, (floorDb + db) / 10.0)));
+                    }
+                }
+            }
+            const auto f = judgeLook(steps, rec.centres, rec.spanHz);
+            CHECK(f.heard);
+            CHECK_NEAR(f.hz, stationHz, 60000.0);
+        }
+    }
+}
+
+// Constructed frames: a fixed-offset artefact of any width is the radio's, a signal at one frequency is the air's.
+void testTheJudgeKnowsTheRadiosOwnArtefactFromASignal() {
+    const std::size_t n = 1024;
+    const double span = 2.048e6, binHz = span / n;
+    std::vector<double> centres;
+    for (int k = 0; k < 13; ++k) { centres.push_back(88.3e6 + 1.6e6 * k); }
+    const auto build = [&](double artefactDb, double artefactBins, double stationDb, double stationHz) {
+        std::vector<std::vector<float>> steps;
+        std::mt19937 rng(7);
+        std::uniform_real_distribution<float> noise(-1.0f, 1.0f);
+        for (const double c : centres) {
+            std::vector<float> m(n);
+            for (std::size_t i = 0; i < n; ++i) {
+                const double f = c - span / 2.0 + (static_cast<double>(i) + 0.5) * binHz;
+                float v = -80.0f + noise(rng);
+                if (std::fabs(static_cast<double>(i) - (512.0 + 200.0)) <= artefactBins / 2.0) { v += static_cast<float>(artefactDb); }   // 400 kHz above every centre
+                if (stationDb > 0.0 && std::fabs(f - stationHz) <= 75000.0) { v += static_cast<float>(stationDb); }
+                m[i] = v;
+            }
+            steps.push_back(std::move(m));
+        }
+        return steps;
+    };
+    // a 17 dB artefact, 4 bins and 40 bins wide, at the same offset of all 13 centres: not a signal
+    CHECK(!judgeLook(build(17.0, 4.0, 0.0, 0.0), centres, span).heard);
+    CHECK(!judgeLook(build(17.0, 40.0, 0.0, 0.0), centres, span).heard);
+    // a 12 dB station at one frequency (seen from two overlapping centres at two offsets) beside that artefact: heard, and where it is
+    const auto both = judgeLook(build(17.0, 40.0, 12.0, 98.1e6), centres, span);
+    CHECK(both.heard);
+    CHECK_NEAR(both.hz, 98.1e6, 40000.0);
+    CHECK(both.widthHz >= 100000.0 && both.widthHz <= 220000.0);
+    // a narrow spur at one frequency (not at a fixed offset) is not wide enough to be a signal
+    std::vector<std::vector<float>> spur = build(0.0, 1.0, 0.0, 0.0);
+    for (std::size_t k = 0; k < centres.size(); ++k) {
+        for (std::size_t i = 0; i < n; ++i) {
+            const double f = centres[k] - span / 2.0 + (static_cast<double>(i) + 0.5) * binHz;
+            if (std::fabs(f - 101.0e6) <= 3000.0) { spur[k][i] += 30.0f; }
+        }
+    }
+    CHECK(!judgeLook(spur, centres, span).heard);
+    // too few centres to know the background: only a strong signal is believed, and the answer says so
+    const auto artefactOnly = build(17.0, 40.0, 0.0, 0.0);
+    const std::vector<std::vector<float>> three(artefactOnly.begin(), artefactOnly.begin() + 3);
+    const auto weakFew = judgeLook(three, std::vector<double>(centres.begin(), centres.begin() + 3), span);
+    CHECK(!weakFew.heard && !weakFew.backgroundKnown && weakFew.steps == 3);
+    const auto loudAll = build(0.0, 1.0, 40.0, centres[1] + 100000.0);
+    const std::vector<std::vector<float>> loud(loudAll.begin(), loudAll.begin() + 3);
+    const auto loudFew = judgeLook(loud, std::vector<double>(centres.begin(), centres.begin() + 3), span);
+    CHECK(loudFew.heard && !loudFew.backgroundKnown);
+    // bad input is no signal and no crash; a frame of another geometry is ignored
+    cascade::core::signal::SignalLook bad;
+    bad.addStep(nullptr, 0, 98e6, 2e6);
+    const float few[4] = {0, 0, 0, 0};
+    bad.addStep(few, 4, 98e6, 2e6);
+    CHECK(bad.steps() == 0 && !bad.finding().heard);
+    cascade::core::signal::SignalLook mixed;
+    const std::vector<float> a(1024, -80.0f), b(512, -80.0f);
+    mixed.addStep(a.data(), a.size(), 98e6, 2.048e6);
+    mixed.addStep(b.data(), b.size(), 99e6, 2.048e6);
+    CHECK(mixed.steps() == 1);
+}
+
+// A LOOK ON A RADIO WITH NO ANTENNA SAYS "NO STATION" - after two looks, and never "weak signals". The air is the recorded noise.
+void testNoAntennaIsStillNoStationAfterTwoLooks(const Recorded& rec) {
+    Radio r;
+    r.rate = 2048000.0;
+    r.frames = [&](double centre, double, std::uint64_t seq) {
+        std::size_t best = 0;
+        for (std::size_t i = 0; i < rec.centres.size(); ++i) {
+            if (std::fabs(rec.centres[i] - centre) < std::fabs(rec.centres[best] - centre)) { best = i; }
+        }
+        std::vector<float> f = rec.runs[0][best];
+        std::mt19937 rng(static_cast<unsigned>(seq));
+        std::uniform_real_distribution<float> jitter(-0.3f, 0.3f);
+        for (float& x : f) { x += jitter(rng); }
+        return f;
+    };
+    fsn::Controller c;
+    const double took = drive(c, r);
+    std::printf("      recorded noise only: %s after %.1f s, %d looks\n", fsn::resultName(c.result()), took, c.looksTaken());
+    CHECK(c.result() == fsn::Result::NoStation);
+    CHECK(c.looksTaken() == 2);
+    CHECK(!c.signal().heard);
+    CHECK(c.line() == "No FM station was found. Check that an antenna is connected, then tune anywhere.");
+    CHECK(r.tuned >= 87.5e6 && r.tuned <= 108.0e6);
+    CHECK(took < 30.0);
+}
+
+// THE ANSWER THE SETUP'S RADIO CHECK ASKS: with a real station in the air the look ends Playing, the judge has heard it, and the second look is not taken.
+void testTheControllerReportsWhatTheJudgeHeard() {
+    Radio r;
+    r.air = {{95.8e6, -48.0, 80000.0}};
+    fsn::Controller c;
+    drive(c, r);
+    CHECK(c.result() == fsn::Result::Playing && c.looksTaken() == 1);
+    CHECK(c.signal().heard);
+    CHECK_NEAR(c.signal().hz, 95.8e6, 100000.0);
+    CHECK_NEAR(c.tunedHz(), 95.8e6, 1.0);
+    Radio weak;
+    weak.air = {{101.3e6, -91.0, 80000.0}};
+    fsn::Controller w;
+    drive(w, weak);
+    CHECK(w.result() == fsn::Result::WeakSignal && w.looksTaken() == 2);
+    CHECK(w.line() == "Only weak signals were found. Playing the strongest one. Tune anywhere.");
+    CHECK(w.signal().heard && w.signal().backgroundKnown);
+}
+
+// --- a radio opened through SoapySDR ---------------------------------------------------------------------------------------------------------------------------
+
+void testSoapyFamiliesAndRates() {
+    CHECK(fsn::soapyDriverKey("driver=uhd,serial=31AB") == "uhd");
+    CHECK(fsn::soapyDriverKey("serial=1, Driver = UHD ,type=b200") == "uhd");
+    CHECK(fsn::soapyDriverKey("serial=1").empty());
+    for (const char* a : {"driver=uhd,serial=1", "driver=rtlsdr", "driver=hackrf", "driver=airspy", "driver=airspyhf", "driver=sdrplay", "driver=sddc", "driver=hydrasdr"}) { CHECK(fsn::soapyHearsFm(a)); }
+    for (const char* a : {"driver=audio", "driver=remote,remote=tcp://x", "driver=null", "driver=plutosdr", "", "serial=1"}) { CHECK(!fsn::soapyHearsFm(a)); }
+    // a USRP B200 on USB 2 is taken at 8 MS/s at most
+    const std::vector<double> b200 = fsn::safeRateOrder({1.0e6, 2.0e6, 4.0e6, 8.0e6, 16.0e6, 32.0e6, 56.0e6}, fsn::kSoapyMaxRateHz);
+    CHECK(!b200.empty() && b200[0] == 2.0e6);
+    for (const double v : b200) { CHECK(v <= 8.0e6 + 1.0); }
+    CHECK(fsn::safeRateOrder({16.0e6, 56.0e6}, fsn::kSoapyMaxRateHz).empty());
+    CHECK(fsn::safeRateOrder({16.0e6, 56.0e6}).size() == 2);   // no cap given: as before
+}
+
+Radio usrpOnly() {
+    Radio r;
+    r.nativeListed = false;
+    r.soapyId = "soapy:driver=uhd,serial=31AB";
+    r.offered = {250000.0, 1.0e6, 2.0e6, 4.0e6, 8.0e6, 16.0e6, 56.0e6};
+    r.rate = 16.0e6;   // it opened on a rate that is too wide for USB 2
+    r.rangeKnown = true;
+    r.rangeLo = 70.0e6;
+    r.rangeHi = 6.0e9;
+    return r;
+}
+
+void testAUsrpOnlyDeskGetsAFirstSound() {
+    Radio r = usrpOnly();
+    r.air = {{95.8e6, -48.0, 80000.0}};
+    fsn::Controller c;
+    const double took = drive(c, r);
+    std::printf("      USRP only: %s after %.1f s\n", fsn::resultName(c.result()), took);
+    CHECK(c.result() == fsn::Result::Playing);
+    CHECK_NEAR(r.tuned, 95.8e6, 1.0);
+    CHECK(logged(r, "scan") && logged(r, "scanall"));
+    CHECK(logged(r, "open soapy:driver=uhd,serial=31AB"));
+    CHECK(r.rate <= 8.0e6 + 1.0);   // never above what USB 2 carries
+    CHECK(r.wfm && r.running);
+    CHECK(took < 30.0);
+}
+
+void testANativeRadioIsNeverPassedOverForASoapyOne() {
+    Radio r;
+    r.soapyId = "soapy:driver=uhd,serial=31AB";
+    r.soapyScanned = true;   // both are listed
+    r.air = {{95.8e6, -48.0, 80000.0}};
+    fsn::Controller c;
+    drive(c, r);
+    CHECK(c.result() == fsn::Result::Playing);
+    CHECK(logged(r, "open rtlsdr:serial=00000001"));
+    CHECK(!logged(r, "open soapy") && !logged(r, "scanall"));
+}
+
+void testASoapySoundCardIsNotARadio() {
+    Radio r;
+    r.nativeListed = false;
+    r.soapyId = "";   // the host never offers an "audio", "remote" or "null" row: nothing is listed
+    fsn::Controller c;
+    drive(c, r);
+    CHECK(c.result() == fsn::Result::NoRadio);
+    CHECK(!logged(r, "open"));
+}
+
+void testARadioThatCannotTuneTheBandIsToldNothing() {
+    Radio r = usrpOnly();
+    r.rangeLo = 325.0e6;   // a radio whose range starts above the FM band
+    r.rangeHi = 3.8e9;
+    fsn::Controller c;
+    drive(c, r);
+    CHECK(c.result() == fsn::Result::NotFmRadio);
+    CHECK(c.line().empty());
+    CHECK(!logged(r, "centre") && !logged(r, "wfm") && !logged(r, "tune"));
+    // a radio that does not say its range is scanned, as before
+    Radio quiet = usrpOnly();
+    quiet.rangeKnown = false;
+    quiet.air = {{95.8e6, -48.0, 80000.0}};
+    fsn::Controller q;
+    drive(q, quiet);
+    CHECK(q.result() == fsn::Result::Playing);
+}
+
+void testASoapyRadioWithNoSafeRateIsLeftAlone() {
+    Radio r = usrpOnly();
+    r.offered = {16.0e6, 56.0e6};
+    r.air = {{95.8e6, -48.0, 80000.0}};
+    fsn::Controller c;
+    drive(c, r);
+    CHECK(c.result() == fsn::Result::NoSafeRate);
+    CHECK(c.line().empty());
+    CHECK(r.rate == 16.0e6 && !logged(r, "centre"));
+}
+
+// --- the host: which radio it picks, and the test seam ------------------------------------------------------------------------------------------------------------
+
+struct FakeDesk {
+    // the Source list: rows 0-2 are the generator, the file and the sound card; then what is listed
+    std::vector<std::pair<std::string, std::string>> rows;   // detail (driver:...), the whole id
+    std::vector<FoxCommand> sent;
+    fsn::FirstSoundHost::Io io() {
+        fsn::FirstSoundHost::Io out;
+        out.readList = [this](std::uint32_t list, std::uint32_t index, FoxListItem* item) -> std::int32_t {
+            if (list != FOXAPI_LIST_DEVICES) { return 0; }
+            const std::size_t row = index;
+            if (row < 3 || row - 3 >= rows.size()) { return static_cast<std::int32_t>(index); }   // not an entry: the count is what was asked for
+            item->id = static_cast<std::uint32_t>(row + 1);
+            std::snprintf(item->detail, sizeof(item->detail), "%s", rows[row - 3].first.c_str());
+            return static_cast<std::int32_t>(index) + 1;
+        };
+        out.fact = [this](const std::string& key, std::string& value) {
+            const std::string prefix = "fact.source.id.";
+            if (key.rfind(prefix, 0) != 0) { return false; }
+            const std::size_t id = static_cast<std::size_t>(std::stoul(key.substr(prefix.size())));
+            if (id < 4 || id - 4 >= rows.size()) { return false; }
+            value = rows[id - 4].second;
+            return true;
+        };
+        out.submit = [this](const FoxCommand& c) { sent.push_back(c); };
+        out.spectrum = [](std::uint64_t, FoxSpectrumInfo&, float*, std::uint32_t) -> std::int32_t { return FOXAPI_NO_CHANGE; };
+        return out;
+    }
+};
+
+FoxReceiverState idleState() {
+    FoxReceiverState st{};
+    st.structSize = sizeof(st);
+    return st;
+}
+
+std::string opened(const FakeDesk& d) {
+    for (const FoxCommand& c : d.sent) {
+        if (c.op == FOXAPI_OP_SELECT_SOURCE) { return c.text; }
+    }
+    return {};
+}
+
+void testTheHostPicksRadios() {
+    // the RTL-SDR first even when a USRP is listed before it
+    {
+        FakeDesk d;
+        d.rows = {{"soapy:driver=uhd,serial=1", "soapy:driver=uhd,serial=1"}, {"rtlsdr:serial=1", "rtlsdr:serial=1"}};
+        fsn::FirstSoundHost h(d.io(), fsn::Band{});
+        for (int i = 0; i < 40; ++i) { h.tick(idleState(), 1000.0 + i * 0.1); }
+        CHECK(opened(d) == "rtlsdr:serial=1");
+    }
+    // a sound card, a network source and a driver that is not a radio are not offered; a USRP is, after the whole search
+    {
+        FakeDesk d;
+        d.rows = {{"soapy:driver=audio,device=0", "soapy:driver=audio,device=0"}, {"soapy:driver=remote,remote=tcp://h", "soapy:driver=remote,remote=tcp://h"}};
+        fsn::FirstSoundHost h(d.io(), fsn::Band{});
+        for (int i = 0; i < 120; ++i) { h.tick(idleState(), 1000.0 + i * 0.1); }
+        CHECK(opened(d).empty());
+        bool scanAll = false, scanNative = false;
+        for (const FoxCommand& c : d.sent) {
+            scanAll = scanAll || c.op == FOXAPI_OP_SCAN_DEVICES;
+            scanNative = scanNative || c.op == FOXAPP_OP_SCAN_NATIVE_ONLY;
+        }
+        CHECK(scanNative && scanAll);
+    }
+    {
+        FakeDesk d;
+        d.rows = {{"soapy:driver=audio,device=0", "soapy:driver=audio,device=0"}, {"soapy:driver=uhd,serial=31AB", "soapy:driver=uhd,serial=31AB"}};
+        fsn::FirstSoundHost h(d.io(), fsn::Band{});
+        for (int i = 0; i < 80; ++i) { h.tick(idleState(), 1000.0 + i * 0.1); }
+        CHECK(opened(d) == "soapy:driver=uhd,serial=31AB");
+    }
+    // the test seam: only the radios of the named drivers
+    {
+        FakeDesk d;
+        d.rows = {{"rtlsdr:serial=1", "rtlsdr:serial=1"}, {"soapy:driver=uhd,serial=31AB", "soapy:driver=uhd,serial=31AB"}};
+        fsn::FirstSoundHost h(d.io(), fsn::Band{}, {"uhd"});
+        for (int i = 0; i < 80; ++i) { h.tick(idleState(), 1000.0 + i * 0.1); }
+        CHECK(opened(d) == "soapy:driver=uhd,serial=31AB");
+    }
+}
+// NS1-NEWAPI-END
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -507,6 +956,29 @@ int main(int argc, char** argv) {
     testWhereItRuns();
     testAStoppedReceiverIsStartedAndSlowStepsStayInBudget();
     testAKeptFrameIsServed();
+    testASecondLookFindsWhatTheFirstMissed();
+    testSlowFramesDoNotLoseTheBand();
+    testAWeakSignalIsTunedAndNotCalledNoStation();
+    testAStationInTheFirstLookNeedsNoSecond();
+    // NS1-NEWAPI-BEGIN
+    testTheJudgeKnowsTheRadiosOwnArtefactFromASignal();
+    testTheControllerReportsWhatTheJudgeHeard();
+    testSoapyFamiliesAndRates();
+    testAUsrpOnlyDeskGetsAFirstSound();
+    testANativeRadioIsNeverPassedOverForASoapyOne();
+    testASoapySoundCardIsNotARadio();
+    testARadioThatCannotTuneTheBandIsToldNothing();
+    testASoapyRadioWithNoSafeRateIsLeftAlone();
+    testTheHostPicksRadios();
+    if (argc > 1) {
+        const Recorded rec = loadNoiseOnly(argv[1]);
+        if (!rec.runs.empty()) {
+            testTheJudgeHearsNothingOnARadioWithNoAntenna(rec);
+            testTheJudgeHearsASignalInTheSameNoise(rec);
+            testNoAntennaIsStillNoStationAfterTwoLooks(rec);
+        }
+    }
+    // NS1-NEWAPI-END
     CHECK(argc > 1);
     if (argc > 1) { testBothWindowsUseTheOne(argv[1]); }
     return testSummary("test_first_sound");

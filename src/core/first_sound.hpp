@@ -5,6 +5,12 @@
 // says so in one line: "Playing the strongest FM station found. Tune anywhere." With no station it says that plainly. With no radio it does nothing at all: the
 // program's usual no-radio path is what shows.
 //
+// 0.99.121 (lane NS1): a LOOK IS NEVER THE LAST WORD. When the first look across the band finds no station, a second look is taken (a radio's gain, a busy computer's late
+// frames, a first retune that was still settling have each made a first look come back empty on a working antenna). A band with no full station in it but a real signal
+// somewhere is not "no station": the strongest signal is tuned and the line says only weak signals were heard. "No FM station was found" is said only when two looks heard
+// nothing at all (core/signal_judge.hpp is that judge, and is what the first-run setup's radio check asks). A radio opened through SoapySDR (a USRP B200 is one) is a
+// radio too, when no native radio hears FM and its tunable range covers the band.
+//
 // WHEN IT DOES NOTHING: a profile that has settings (so a saved radio is never touched), a bounded run that did not ask for it, a saved radio remembered for any
 // other reason, or a radio already open (shouldStart()). And it lets go the moment the person takes over: a radio they open, close or tune themself ends it.
 //
@@ -18,17 +24,21 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "core/i18n.hpp"
+#include "core/signal_judge.hpp"
 
 namespace cascade::core::firstsound {
 
 // The two sentences it can say (translation keys).
 inline constexpr char kPlayingEnglish[] = FOX_TR_NOOP("Playing the strongest FM station found. Tune anywhere.");
 inline constexpr char kNoStationEnglish[] = FOX_TR_NOOP("No FM station was found. Check that an antenna is connected, then tune anywhere.");
+// 0.99.121: no full station, but a real signal (never said when a station is playing, never said when nothing was heard)
+inline constexpr char kWeakSignalEnglish[] = FOX_TR_NOOP("Only weak signals were found. Playing the strongest one. Tune anywhere.");
 
 // Whether to run at all. `firstRun`: no settings file was loaded and no first-run marker exists (a new profile). `bounded`: a bounded (scripted, tested) run, which
 // does it only when `optedIn` (FOXSDR_FIRST_SOUND=1). `savedRadioKept`: the engine remembers a radio (fact.source.keep). `radioOpen`: a radio is open already.
@@ -57,9 +67,16 @@ std::string systemCountry();                   // the computer's own region as I
 // --- which radio, at which rate ---------------------------------------------------
 // A native driver key whose radios receive the FM broadcast band over this computer's own ports. Network sources, files, sound cards and HF-only boxes are not.
 bool hearsFmBroadcast(std::string_view driverKind);
+// A radio opened through SoapySDR ("driver=uhd,serial=..."): the driver keys of the families this tree documents (core/device_scan_plan.hpp soapyModulesForFamily, plus uhd
+// for a USRP) that are local USB radios. "audio" (sound cards), "remote" (a network source), "null" and every key not listed are not. Whether the radio's range covers the
+// band is asked of the open radio (View::rangeKnown), never assumed from the key.
+std::string soapyDriverKey(std::string_view soapyArgs);   // "driver=uhd,serial=1" -> "uhd"; "" when there is none
+bool soapyHearsFm(std::string_view soapyArgs);
 // The offered rates in the order to try them: the ones every USB 2 port carries comfortably first (about 2 MS/s), then the rest from 1 MS/s upward. Rates under
-// 1 MS/s are not tried: the scan would take too long. Empty when the radio offers none of use (its rate is then left as it opened).
-std::vector<double> safeRateOrder(const std::vector<double>& offered);
+// 1 MS/s are not tried: the scan would take too long. Rates above maxHz (when it is above zero) are never tried: a USB 2 port carries a USRP B200 cleanly to 8 MS/s
+// (core measurement, 2026-11-13) and no further. Empty when the radio offers none of use (its rate is then left as it opened).
+std::vector<double> safeRateOrder(const std::vector<double>& offered, double maxHz = 0.0);
+inline constexpr double kSoapyMaxRateHz = 8.0e6;
 
 // --- the scan ---------------------------------------------------------------------
 // The centres to visit so that the whole band is heard in the usable middle of a capture `spanHz` wide. Each centre lies between two 100 kHz channels, so the
@@ -79,7 +96,11 @@ void scoreFrame(const float* binsDb, std::size_t n, double centreHz, double span
 // --- the controller ----------------------------------------------------------------
 struct View {
     double nowS = 0.0;               // a steady clock
-    std::string radioId;             // SELECT_SOURCE's text for the first radio that hears FM; "" while none is listed
+    std::string radioId;             // SELECT_SOURCE's text for the first NATIVE radio that hears FM; "" while none is listed
+    std::string soapyId;             // SELECT_SOURCE's text for the first SoapySDR radio that may hear FM ("soapy:driver=uhd,..."); "" while none is listed (0.99.121)
+    bool rangeKnown = false;         // the open radio's tunable range is published (fact.radio.1.range) ...
+    double rangeLoHz = 0.0;          // ... as these two numbers
+    double rangeHiHz = 0.0;
     bool deviceOpen = false;
     bool opening = false;
     bool running = false;
@@ -96,14 +117,17 @@ struct View {
     std::size_t binCount = 0;
 };
 
-enum class Op { ScanDevices, OpenRadio, SetRate, Run, SetModeWfm, SetCentre, Tune };
+enum class Op { ScanDevices, ScanAll, OpenRadio, SetRate, Run, SetModeWfm, SetCentre, Tune };
 struct Action {
     Op op = Op::Run;
     double hz = 0.0;
     std::string text;
 };
 
-enum class Result { Pending, Playing, NoStation, NoRadio, OpenFailed, UserTookOver };
+// WeakSignal: no full station, a real signal (tuned, and the line says so). NotFmRadio: the radio opened is one whose range does not cover the band (nothing is said: it is
+// not "no station", and the program's own pages say what the radio is for). NoSafeRate: a SoapySDR radio left on a sample rate above what USB 2 carries (8 MS/s) because it
+// offers none below it: it is not scanned, and nothing is said.
+enum class Result { Pending, Playing, NoStation, NoRadio, OpenFailed, UserTookOver, WeakSignal, NotFmRadio, NoSafeRate };
 const char* resultName(Result r);
 
 class Controller {
@@ -113,6 +137,26 @@ public:
     bool finished() const { return result_ != Result::Pending; }
     Result result() const { return result_; }
     const Station& station() const { return best_; }
+    // Where the dial was left, when it ended playing or with a weak signal (0 otherwise), and what the signal judge heard across both looks.
+    double tunedHz() const { return tunedHz_; }
+    const cascade::core::signal::Finding& signal() const { return signal_; }
+    int looksTaken() const { return looks_; }
+    // Every frame the scan judged or threw away, for the one who asks why a look came back empty (a test; the host's trace file in a test run). Frequencies are in it:
+    // it is never written in a person's run.
+    struct FrameTrace {
+        int look = 0;
+        std::size_t step = 0;
+        double sinceScanS = 0.0;
+        double sinceCommandS = 0.0;
+        double sinceReachedS = -1.0;
+        double frameCentreHz = 0.0;
+        double targetHz = 0.0;
+        double spanHz = 0.0;
+        bool accepted = false;
+        const float* bins = nullptr;
+        std::size_t binCount = 0;
+    };
+    void setTrace(std::function<void(const FrameTrace&)> f) { trace_ = std::move(f); }
     // The line to show, already translated; "" while there is none (before the end, and after a quiet end: no radio, a failed open, the person took over).
     std::string line() const;
     double elapsedS() const { return elapsed_; }   // from the first tick to the end
@@ -124,13 +168,19 @@ public:
     static constexpr double kRateWaitS = 1.5;      // a rate not in force by then was refused
     static constexpr double kSettleS = 0.2;        // after the radio reaches a centre
     static constexpr double kStepWaitS = 1.5;      // a step that gives no frame is left out
-    static constexpr double kScanBudgetS = 18.0;   // the whole look; what has been heard by then is the answer
+    static constexpr double kScanBudgetS = 18.0;   // one look; what has been heard by then goes to the second look or the answer
+    static constexpr double kAskSoapyAfterS = 3.0; // no native radio that hears FM is listed by now: ask for the SoapySDR search (once)
+    static constexpr double kSoapyWaitS = 15.0;    // after the whole search was asked for, a SoapySDR radio is waited for this long (the vendor search of a USRP takes several seconds)
+    static constexpr double kRangeWaitS = 1.5;     // a SoapySDR radio's range is waited for this long; one that never says is scanned as before
+    static constexpr int kMaxLooks = 2;
     static constexpr int kFramesPerStep = 3;
     static constexpr double kCentreToleranceHz = 2000.0;
     static constexpr double kForeignTuneS = 0.6;   // a centre that is not one of ours for this long is the person's
 
 private:
-    enum class Phase { Find, Open, Rate, StartScan, Scan, Done };
+    enum class Phase { Find, Open, Range, Rate, StartScan, Scan, Done };
+    void startLook(std::vector<Action>& out, const View& v);
+    void finishLook(std::vector<Action>& out, const View& v);
     void end(Result r, const View& v);
     bool tookOver(const View& v);
     void command(std::vector<Action>& out, double centreHz, const View& v);
@@ -160,6 +210,20 @@ private:
     int frames_ = 0;
     double spanHz_ = 0.0;
     double scanStartS_ = 0.0;
+    // 0.99.121
+    bool soapy_ = false;             // the radio being opened is a SoapySDR one
+    bool askedSoapy_ = false;
+    double soapyAskedS_ = 0.0;
+    int looks_ = 0;                  // looks started (1 or 2)
+    double lookStartS_ = 0.0;
+    std::vector<std::size_t> order_; // the centres of this look, by index into centres_
+    std::size_t pos_ = 0;
+    std::vector<char> heard_;        // per centre: at least one frame was judged, in any look
+    std::size_t framesJudged_ = 0;
+    cascade::core::signal::SignalLook look_;
+    cascade::core::signal::Finding signal_;
+    double tunedHz_ = 0.0;
+    std::function<void(const FrameTrace&)> trace_;
 };
 
 }  // namespace cascade::core::firstsound
