@@ -9,9 +9,10 @@
 //
 // It declares CASCADE_CAP_TRACK_SOURCE (display name "Track Probe") and CASCADE_CAP_HOST_CLIENT,
 // and every poll it publishes:
-//   PLACED    an aircraft at 51.0 N, 1.0 W, 3000 m, heard 0.5 s ago
-//   HEARD1    heard without a position (flagged, NaN), 10668 m, labelled G-HEARD
-//   HEARD2    heard without a position (flagged, NaN), altitude unknown, no label
+//   PLACED    an aircraft at 51.0 N, 1.0 W, 3000 m, heard 0.5 s ago, squawking 1200
+//   HEARD1    heard without a position (flagged, NaN), 10668 m, labelled G-HEARD, squawking 0042
+//   HEARD2    heard without a position (flagged, NaN), altitude unknown, no label, no squawk
+// (The squawks, 0.99.118: CASCADE_TRACK_WITH_SQUAWK in flags, for the target list's Squawk column.)
 //   HEARDOLD  heard without a position, last heard 61 s ago: past an aircraft's 60 s, so dropped
 // but the last three ONLY if the host's state carries the bit. TRACK_PROBE_ASSUME_OLD_HOST=1
 // makes it behave as if it never looked (it publishes them whatever the host says), and
@@ -109,11 +110,11 @@ int32_t pollTracks(void*, CascadeTrack* out, uint32_t cap) {
         // registry and photo lookups of tests/test_track_photo_app.
         const char* placedId = std::getenv("TRACK_PROBE_PLACED_ID");
         put(out, n, cap, (placedId != nullptr && placedId[0] != '\0') ? placedId : "PLACED",
-            "G-PLACE", 51.0, -1.0, 3000.0, 500ull, 0u);
+            "G-PLACE", 51.0, -1.0, 3000.0, 500ull, CASCADE_TRACK_WITH_SQUAWK(01200u));
     }
     if (hostListsUnplaced()) {
         put(out, n, cap, "HEARD1", "G-HEARD", nan, nan, 10668.0, 1000ull,
-            CASCADE_TRACK_FLAG_NO_POSITION);
+            CASCADE_TRACK_FLAG_NO_POSITION | CASCADE_TRACK_WITH_SQUAWK(042u));
         put(out, n, cap, "HEARD2", "", nan, nan, nan, 2000ull, CASCADE_TRACK_FLAG_NO_POSITION);
         put(out, n, cap, "HEARDOLD", "", nan, nan, nan, 61000ull, CASCADE_TRACK_FLAG_NO_POSITION);
     }

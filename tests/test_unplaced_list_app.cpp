@@ -440,15 +440,20 @@ int main(int argc, char** argv) {
     // --- THE COLUMNS THE USER CHOSE (0.99.118) ---------------------------------------------------------
     // The key the Slint window's Columns menu saves (core/track_list_columns.hpp) is read by this window
     // too: the order and the ticks are the file's, an unknown name (a newer build's) is ignored, and Note
-    // unticked puts a heard row's note back as a second line under its first cell.
+    // unticked puts a heard row's note back as a second line under its first cell. SQUAWK (0.99.118) is the
+    // code the plugin stated in the track's flags (CASCADE_TRACK_WITH_SQUAWK): the fixture's PLACED 1200,
+    // HEARD1 0042 (leading zeros kept), HEARD2 none (an empty cell). "vrate" is the newer build's name now.
     {
         const Result r = once("columns", 80, false, false, false, false, std::string(),
-                              "altitude,callsign,id,-note,squawk");
+                              "altitude,callsign,id,-note,squawk,vrate");
         CHECK(r.ok);
         if (r.ok) {
             const std::set<std::string> cols = r.itemsWith("tracklist:columns:");
             std::printf("    columns (chosen): %s\n", Result::join(cols).c_str());
-            CHECK(cols == (std::set<std::string>{"altitude,callsign,id"}));
+            CHECK(cols == (std::set<std::string>{"altitude,callsign,id,squawk"}));
+            CHECK(r.has("tracklist:cell:PLACED:squawk=1200"));
+            CHECK(r.has("tracklist:cell:HEARD1:squawk=0042"));
+            CHECK(r.has("tracklist:cell:HEARD2:squawk="));
             // 3000 m and 10668 m in feet; HEARD2's altitude is not known: an empty cell.
             CHECK(r.has("tracklist:cell:PLACED:altitude=9843 ft"));
             CHECK(r.has("tracklist:cell:HEARD1:altitude=35000 ft"));

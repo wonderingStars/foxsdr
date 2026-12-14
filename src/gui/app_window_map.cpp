@@ -310,6 +310,7 @@ void AppWindow::drawTrackList(MapPage& page,
                 else if (c == tl::Column::Speed) { sample = "000 kt"; }
                 else if (c == tl::Column::Distance) { sample = "0000 km"; }
                 else if (c == tl::Column::Seen) { sample = "00 min"; }
+                else if (c == tl::Column::Squawk) { sample = "0000"; }
                 else if (c == tl::Column::Note) { sample = "0000 km 000"; }
                 w = (std::max)(ImGui::CalcTextSize(tr(tl::columnHeading(c))).x, ImGui::CalcTextSize(sample).x) + cellPadX * 2.0f;
                 break;
@@ -361,6 +362,7 @@ void AppWindow::drawTrackList(MapPage& page,
         in.distanceKm = r.distanceKm;
         in.bearingDeg = r.bearingDeg;
         in.ageMs = r.ageMs;
+        in.squawk = cascade::core::trackSquawk(ht.t);   // stated in the track's flags (0.99.118), or none: an empty cell
         const cascade::core::access::ObjectKind objKind = tl::objectKindOfTrack(ht.t.kind);
 
         const bool selected = (page.view->selectedId() == r.id);
@@ -499,6 +501,7 @@ void AppWindow::drawTrackList(MapPage& page,
             in.speedMps = ht.t.speedMps;
             in.courseDeg = ht.t.courseDeg;
             in.ageMs = ht.t.ageMs;   // no position: distance and bearing stay unknown (empty cells)
+            in.squawk = cascade::core::trackSquawk(ht.t);
             const cascade::core::access::ObjectKind objKind = tl::objectKindOfTrack(ht.t.kind);
             ImGui::TableNextRow();
             // After the placed rows' ids (their indexes are 0..tracks.size()-1).

@@ -699,6 +699,7 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
         in.distanceKm = row.distanceKm;
         in.bearingDeg = row.bearingDeg;
         in.ageMs = row.ageMs;
+        in.squawk = cascade::core::trackSquawk(tr.t);   // the code the source stated in the track's flags, or none (an empty cell)
         t2.cells = model(rowCells(in, static_cast<int>(tr.t.kind)));
         t2.kind = RowKind::Cells;
         t2.tone = pg != nullptr && pg->selectedId == row.id ? RowTone::Key : RowTone::Normal;
@@ -719,6 +720,7 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
         in.speedMps = tr.t.speedMps;
         in.courseDeg = tr.t.courseDeg;
         in.ageMs = tr.t.ageMs;   // no position: distance and bearing stay unknown (empty cells)
+        in.squawk = cascade::core::trackSquawk(tr.t);
         t2.cells = model(rowCells(in, static_cast<int>(tr.t.kind)));
         t2.kind = RowKind::Cells;
         t2.tone = RowTone::Muted;
@@ -745,6 +747,7 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
                 case tl::Column::Altitude: case tl::Column::Distance: widths.push_back(72.f); break;
                 case tl::Column::Speed: widths.push_back(62.f); break;
                 case tl::Column::Course: case tl::Column::Bearing: case tl::Column::Seen: widths.push_back(56.f); break;
+                case tl::Column::Squawk: widths.push_back(64.f); break;   // "7700" under the heading SQUAWK
                 case tl::Column::Note: widths.push_back(0.f); break;
             }
         }

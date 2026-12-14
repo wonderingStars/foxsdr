@@ -784,6 +784,43 @@ typedef struct CascadeIqDecoderApi {
 #define CASCADE_AIRCRAFT_GROUND_OBSTRUCTION 16u
 #define CASCADE_AIRCRAFT_CATEGORY_COUNT 17u
 
+/*
+ * THE MODE A CODE ("SQUAWK"), carried in thirteen more bits of `flags`
+ * (FoxSDR 0.99.118; ADS-B 1.15.0 is the first source to set it).
+ *
+ * WHY FLAGS AGAIN. For the reason the category above gives: CascadeTrack has
+ * no structSize and is an array the host allocates, so a new member would
+ * shift every field after it for every plugin built against an older header.
+ * Bits 13..31 were unused. A plugin that never sets these reports zero, and a
+ * clear CASCADE_TRACK_FLAG_SQUAWK is exactly "not stated", so no existing
+ * plugin can notice; a host older than 0.99.118 tests only the bits it knows
+ * and ignores these, so a new plugin is safe there too.
+ *
+ * WHY A "PRESENT" BIT. 0000 is a code a transponder can send, so a zero code
+ * cannot also mean "not heard". The code is read only when the bit is set.
+ *
+ * WHY TWELVE BITS AND NOT THE DECIMAL DIGITS. A squawk is four octal digits
+ * (0000..7777), which is exactly twelve bits: every value fits and none is
+ * invalid. Written as decimal digits it would need thirteen bits and could
+ * hold "0008", which is not a code. A host prints it with %04o; a plugin that
+ * holds the digits as a decimal number (7700) converts digit by digit.
+ *
+ * Meaningful for any kind (a source that hears Mode A from something other
+ * than an aircraft may set it), and harmless where nothing lists it.
+ * Bits 26..31 and 4..7 remain unused.
+ */
+#define CASCADE_TRACK_FLAG_SQUAWK 0x00002000u
+#define CASCADE_TRACK_SQUAWK_SHIFT 14u
+#define CASCADE_TRACK_SQUAWK_MASK 0x03FFC000u
+/* The code, 0..07777 (octal), or 0 when the bit above is clear: test the bit first. */
+#define CASCADE_TRACK_SQUAWK(flags) \
+    ((((flags) & CASCADE_TRACK_FLAG_SQUAWK) != 0u) \
+         ? (((flags) & CASCADE_TRACK_SQUAWK_MASK) >> CASCADE_TRACK_SQUAWK_SHIFT) : 0u)
+/* The bits to OR into flags for a code 0..07777 (octal); bits above twelve are dropped. */
+#define CASCADE_TRACK_WITH_SQUAWK(code) \
+    (CASCADE_TRACK_FLAG_SQUAWK | \
+     ((((uint32_t)(code)) << CASCADE_TRACK_SQUAWK_SHIFT) & CASCADE_TRACK_SQUAWK_MASK))
+
 typedef struct CascadeTrack {
     /* Stable across updates - it is how the host knows this is the same thing
      * moving rather than a new thing appearing. An ICAO address, an MMSI, a

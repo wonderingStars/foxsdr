@@ -74,7 +74,7 @@ void testDefault() {
     CHECK(everyColumnOnce(d));
     // Today's Slint list, unchanged for anyone who never opens the menu.
     CHECK(shownKeys(d) == "callsign,id,note");
-    CHECK(allKeys(d) == "callsign,id,-altitude,-speed,-course,-distance,-bearing,-seen,note");
+    CHECK(allKeys(d) == "callsign,id,-altitude,-speed,-course,-distance,-bearing,-seen,note,-squawk");
     // An unchanged layout saves as "" so the key stays out of the user's way
     // and a later default change reaches them.
     CHECK(tl::formatLayout(d).empty());
@@ -95,19 +95,21 @@ void testDefault() {
     CHECK(std::string(tl::columnKey(Column::Bearing)) == "bearing");
     CHECK(std::string(tl::columnKey(Column::Seen)) == "seen");
     CHECK(std::string(tl::columnKey(Column::Note)) == "note");
+    CHECK(std::string(tl::columnKey(Column::Squawk)) == "squawk");
     for (int i = 0; i < tl::kColumnCount; ++i) {
         Column c = Column::Note;
         CHECK(tl::columnFromKey(tl::columnKey(static_cast<Column>(i)), c) && c == static_cast<Column>(i));
     }
     {
         Column c = Column::Note;
-        CHECK(!tl::columnFromKey("squawk", c));
+        CHECK(!tl::columnFromKey("vrate", c));
         CHECK(!tl::columnFromKey("", c));
         CHECK(!tl::columnFromKey("Altitude", c));   // the saved names are lower case; the menu sends them as they are
         CHECK(c == Column::Note);                    // untouched on a miss
     }
     CHECK(std::string(tl::columnHeading(Column::Callsign)) == "Callsign");
     CHECK(std::string(tl::columnHeading(Column::Seen)) == "Seen");
+    CHECK(std::string(tl::columnHeading(Column::Squawk)) == "Squawk");
 }
 
 void testRoundTrip() {
@@ -119,7 +121,7 @@ void testRoundTrip() {
     CHECK(shownKeys(l) == "callsign,id,speed,altitude");
     const std::string saved = tl::formatLayout(l);
     CHECK(!saved.empty());
-    CHECK(saved == "callsign,id,speed,altitude,-course,-distance,-bearing,-seen,-note");
+    CHECK(saved == "callsign,id,speed,altitude,-course,-distance,-bearing,-seen,-note,-squawk");
     const tl::Layout back = tl::parseLayout(saved);
     CHECK(everyColumnOnce(back));
     CHECK(allKeys(back) == allKeys(l));
@@ -130,21 +132,21 @@ void testRoundTrip() {
 }
 
 void testUnknownNames() {
-    // "squawk" and "-bogus" are names a NEWER build might write. Never a crash,
+    // "actype" and "-bogus" are names a NEWER build might write. Never a crash,
     // never a lost column, and both are written back (at the end) so the newer
     // build finds them again.
-    const tl::Layout l = tl::parseLayout("callsign,id,-bogus,altitude,squawk,note");
+    const tl::Layout l = tl::parseLayout("callsign,id,-bogus,altitude,actype,note");
     CHECK(everyColumnOnce(l));
     CHECK(lockedShown(l));
     CHECK(shownKeys(l) == "callsign,id,altitude,note");
     CHECK(l.unknown.size() == 2u);
-    CHECK(l.unknown.size() == 2u && l.unknown[0] == "-bogus" && l.unknown[1] == "squawk");
+    CHECK(l.unknown.size() == 2u && l.unknown[0] == "-bogus" && l.unknown[1] == "actype");
     const std::string saved = tl::formatLayout(l);
-    const std::string tail = ",-bogus,squawk";
+    const std::string tail = ",-bogus,actype";
     CHECK(saved.size() > tail.size() && saved.substr(saved.size() - tail.size()) == tail);
     CHECK(tl::formatLayout(tl::parseLayout(saved)) == saved);
     // Only unknown names: the default columns, the names still kept.
-    const tl::Layout only = tl::parseLayout("squawk,vrate");
+    const tl::Layout only = tl::parseLayout("actype,vrate");
     CHECK(everyColumnOnce(only));
     CHECK(shownKeys(only) == "callsign,id,note");
     CHECK(only.unknown.size() == 2u);
@@ -186,7 +188,7 @@ void testMissingNamesKeepChoice() {
     // with its default tick (hidden ones hidden, Note shown).
     const tl::Layout l = tl::parseLayout("altitude,callsign,-speed,id");
     CHECK(everyColumnOnce(l));
-    CHECK(allKeys(l) == "altitude,callsign,-speed,id,-course,-distance,-bearing,-seen,note");
+    CHECK(allKeys(l) == "altitude,callsign,-speed,id,-course,-distance,-bearing,-seen,note,-squawk");
     CHECK(shownKeys(l) == "altitude,callsign,id,note");
 }
 
@@ -212,12 +214,12 @@ void testLocked() {
 void testReorder() {
     tl::Layout l = tl::defaultLayout();
     CHECK(!tl::moveColumn(l, Column::Callsign, -1));   // already first
-    CHECK(!tl::moveColumn(l, Column::Note, +1));       // already last
+    CHECK(!tl::moveColumn(l, Column::Squawk, +1));     // already last
     CHECK(allKeys(l) == allKeys(tl::defaultLayout()));
     CHECK(tl::moveColumn(l, Column::Note, -1));
-    CHECK(allKeys(l) == "callsign,id,-altitude,-speed,-course,-distance,-bearing,note,-seen");
+    CHECK(allKeys(l) == "callsign,id,-altitude,-speed,-course,-distance,-bearing,note,-seen,-squawk");
     CHECK(tl::moveColumn(l, Column::Callsign, +1));
-    CHECK(allKeys(l) == "id,callsign,-altitude,-speed,-course,-distance,-bearing,note,-seen");
+    CHECK(allKeys(l) == "id,callsign,-altitude,-speed,-course,-distance,-bearing,note,-seen,-squawk");
     // Out-of-range steps are refused rather than clamped somewhere unexpected.
     CHECK(!tl::moveColumn(l, Column::Altitude, 0));
     CHECK(!tl::moveColumn(l, Column::Altitude, 2));
@@ -227,7 +229,8 @@ void testReorder() {
     // canMove* agree with moveColumn.
     CHECK(!tl::canMoveUp(l, Column::Id));
     CHECK(tl::canMoveDown(l, Column::Id));
-    CHECK(!tl::canMoveDown(l, Column::Seen));
+    CHECK(!tl::canMoveDown(l, Column::Squawk));
+    CHECK(tl::canMoveDown(l, Column::Seen));
 }
 
 void testReset() {
@@ -288,6 +291,64 @@ void testCells() {
     CHECK(tl::cellText(static_cast<Column>(42), in, a, k).empty());
 }
 
+// THE SQUAWK COLUMN (0.99.118): the Mode A code a source states in the track's flags
+// (plugin_abi.h CASCADE_TRACK_FLAG_SQUAWK). Hidden by default, so no list changes until
+// its user ticks it; added at the END of a layout saved before it existed, so an upgrade
+// keeps the user's choice; written as four octal digits.
+void testSquawk() {
+    const tl::Layout d = tl::defaultLayout();
+    CHECK(!tl::columnLocked(Column::Squawk));
+    CHECK(!tl::defaultShown(Column::Squawk));
+    CHECK(d.entries.back().col == Column::Squawk && !d.entries.back().shown);
+    Column c = Column::Note;
+    CHECK(tl::columnFromKey("squawk", c) && c == Column::Squawk);
+    // A layout saved by 0.99.118 before this column (the nine-column text): the user's
+    // choice stands, Squawk comes after it unticked, and the default still saves as "".
+    const tl::Layout old = tl::parseLayout("id,callsign,speed,altitude,-course,-distance,-bearing,-seen,-note");
+    CHECK(everyColumnOnce(old));
+    CHECK(shownKeys(old) == "id,callsign,speed,altitude");
+    CHECK(allKeys(old) == "id,callsign,speed,altitude,-course,-distance,-bearing,-seen,-note,-squawk");
+    CHECK(tl::formatLayout(tl::parseLayout("callsign,id,-altitude,-speed,-course,-distance,-bearing,-seen,note")).empty());
+    // A layout an earlier build KEPT as an unknown name ("squawk", written by a newer
+    // build) now reads as the real column, in its place, ticked.
+    const tl::Layout kept = tl::parseLayout("callsign,id,squawk,altitude,-speed,-course,-distance,-bearing,-seen,note");
+    CHECK(kept.unknown.empty());
+    CHECK(shownKeys(kept) == "callsign,id,squawk,altitude,note");
+    // Ticked, moved, saved, read back.
+    tl::Layout l = tl::defaultLayout();
+    CHECK(tl::setShown(l, Column::Squawk, true));
+    CHECK(tl::moveColumn(l, Column::Squawk, -1));
+    CHECK(shownKeys(l) == "callsign,id,squawk,note");
+    const std::string saved = tl::formatLayout(l);
+    CHECK(saved == "callsign,id,-altitude,-speed,-course,-distance,-bearing,-seen,squawk,note");
+    CHECK(allKeys(tl::parseLayout(saved)) == allKeys(l));
+    // The cell: four octal digits, leading zeros kept; not stated = an empty cell.
+    using cascade::core::access::UnitSystem;
+    using cascade::core::access::ObjectKind;
+    const UnitSystem a = UnitSystem::Automatic;
+    const ObjectKind k = ObjectKind::Aircraft;
+    tl::CellInput in;
+    CHECK(in.squawk < 0);                                       // a new row states no squawk
+    CHECK(tl::cellText(Column::Squawk, in, a, k).empty());
+    in.squawk = 07700;
+    CHECK(tl::cellText(Column::Squawk, in, a, k) == "7700");
+    in.squawk = 01200;
+    CHECK(tl::cellText(Column::Squawk, in, a, k) == "1200");
+    in.squawk = 0;                                              // 0000 is a real code, not "unknown"
+    CHECK(tl::cellText(Column::Squawk, in, a, k) == "0000");
+    in.squawk = 042;
+    CHECK(tl::cellText(Column::Squawk, in, a, k) == "0042");
+    in.squawk = 07777;
+    CHECK(tl::cellText(Column::Squawk, in, a, k) == "7777");
+    in.squawk = 010000;                                         // outside twelve bits: never printed
+    CHECK(tl::cellText(Column::Squawk, in, a, k).empty());
+    in.squawk = -1;
+    CHECK(tl::cellText(Column::Squawk, in, a, k).empty());
+    // The unit choice and the kind do not touch it.
+    in.squawk = 07500;
+    CHECK(tl::cellText(Column::Squawk, in, UnitSystem::Metric, ObjectKind::Vessel) == "7500");
+}
+
 void testObjectKind() {
     using cascade::core::access::ObjectKind;
     // Held to the ABI's own numbers, so the copy in the header cannot drift.
@@ -315,6 +376,7 @@ int main() {
     testReorder();
     testReset();
     testCells();
+    testSquawk();
     testObjectKind();
     return testSummary("test_track_list_columns");
 }

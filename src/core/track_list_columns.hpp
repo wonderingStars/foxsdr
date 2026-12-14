@@ -9,7 +9,11 @@
 // Callsign, ID and a details button). The host already knows more about every
 // row - altitude, speed, course, distance, bearing and how long since it was
 // heard - so those become columns the user can tick, and every column can be
-// moved up or down in the order.
+// moved up or down in the order. SQUAWK (later in 0.99.118) is the one column a
+// plugin has to supply: the Mode A code rides in CascadeTrack::flags
+// (plugin_abi.h CASCADE_TRACK_FLAG_SQUAWK; ADS-B 1.15.0 sets it), read by
+// core/plugin_ui_data.hpp trackSquawk(). A source that states none leaves the
+// cell empty.
 //
 // BOTH WINDOWS USE THIS FILE AND ONE SETTINGS KEY (AppConfig::mapListColumns),
 // so a choice made in one is the choice in the other.
@@ -55,8 +59,8 @@ namespace cascade::core::tracklist {
 
 // The order here is the DEFAULT ORDER. Append new columns at the end (before
 // nothing): a saved layout that predates one gets it after its own columns.
-enum class Column : int { Callsign = 0, Id, Altitude, Speed, Course, Distance, Bearing, Seen, Note };
-inline constexpr int kColumnCount = 9;
+enum class Column : int { Callsign = 0, Id, Altitude, Speed, Course, Distance, Bearing, Seen, Note, Squawk };
+inline constexpr int kColumnCount = 10;
 
 inline constexpr std::size_t kMaxUnknownNames = 16;
 inline constexpr std::size_t kMaxNameChars = 24;
@@ -83,6 +87,7 @@ struct CellInput {
     double distanceKm = std::nan("");
     double bearingDeg = std::nan("");
     std::uint64_t ageMs = 0;
+    int squawk = -1;    // the Mode A code, 0..07777 (four octal digits); -1 = the source stated none (trackSquawk)
 };
 
 inline bool validColumn(Column c) {
@@ -102,6 +107,7 @@ inline const char* columnKey(Column c) {
         case Column::Bearing: return "bearing";
         case Column::Seen: return "seen";
         case Column::Note: return "note";
+        case Column::Squawk: return "";  // STUB
     }
     return "";
 }
@@ -118,6 +124,7 @@ inline const char* columnHeading(Column c) {
         case Column::Bearing: return FOX_TR_NOOP("Bearing");
         case Column::Seen: return FOX_TR_NOOP("Seen");
         case Column::Note: return FOX_TR_NOOP("Note");
+        case Column::Squawk: return "";  // STUB
     }
     return "";
 }
@@ -293,6 +300,12 @@ inline std::string cellText(Column c, const CellInput& in, access::UnitSystem un
         case Column::Callsign: return in.label;
         case Column::Id: return in.id;
         case Column::Note: return in.note;
+        case Column::Squawk:
+            // Four octal digits with the leading zeros a controller would say ("0042"). Anything
+            // outside twelve bits is not a code and is never printed.
+            return std::string();  // STUB
+            std::snprintf(buf, sizeof buf, "%04o", static_cast<unsigned>(in.squawk));
+            return buf;
         case Column::Altitude:
             return access::text(access::quantify(units, kind, access::Quantity::Altitude, in.altM));
         case Column::Speed:

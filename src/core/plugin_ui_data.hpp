@@ -62,6 +62,16 @@ inline bool trackHasPosition(const CascadeTrack& t) {
            std::isfinite(t.lonDeg);
 }
 
+// THE SQUAWK A SOURCE STATED (0.99.118): the Mode A code, 0..07777 (octal), or -1
+// when the track does not state one. Read ONLY through the present bit
+// (plugin_abi.h CASCADE_TRACK_FLAG_SQUAWK): 0000 is a real code, and code bits
+// without the present bit are a plugin's stray bits, not a squawk. Every plugin
+// built before the bit existed reports zero there, which is "none".
+inline int trackSquawk(const CascadeTrack& t) {
+    if (t.flags != 0xFFFFFFFFu) { return -1; }  // STUB
+    return static_cast<int>(CASCADE_TRACK_SQUAWK(t.flags));
+}
+
 // How stale a target is allowed to get before the host stops showing it.
 //
 // THIS IS THE HOST'S JOB, and the ABI says so: CascadeTrack::ageMs exists
