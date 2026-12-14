@@ -1496,6 +1496,7 @@ void Engine::buildApiLists03(ApiListBlock& b) {
     // (both, left, right, none: only "both" until slots 1 and up carry audio) and the decoder plugins running on it, their module files separated by commas.
     scheduleFacts([&fact](const std::string& name, const std::string& value) { fact(name, value, true); });   // (LOCAL: a recording plan is the operator's)
     recplayFacts([&fact](const std::string& name, const std::string& value) { fact(name, value, true); });   // screen lane S3 (LOCAL)
+    sessionFacts([&fact](const std::string& name, const std::string& value) { fact(name, value, true); });   // sessions (RB1; LOCAL)
     macroFacts([&fact](const std::string& name, const std::string& value) { fact(name, value, true); });   // (LOCAL: a macro is the operator's)
     WireA::of(*this).facts([&fact](const std::string& name, const std::string& value) { fact(name, value, true); });   // wire-a (LOCAL)
     wireBFacts([&fact](const std::string& name, const std::string& value) { fact(name, value, true); });   // wire-b (LOCAL: a measurement of the signal is the operator's)

@@ -318,7 +318,54 @@ struct LaneS3Publisher::Impl {
             if (!parseReplaySeconds(dv("p.replay", fact("wirec.rec.replay_s")), 120.0, sec, e)) { refuseHere(kRecord, tr("Keep this much audio"), e); return; }
             setting(kRecord, tr("Keep this much audio"), "rec.replay_s", numberText(sec), {"p.replay"});
         });
+        buildSessionRows(v);
         endNote(v, kRecord);
+    }
+
+    // ---- sound and map together (0.99.121, RB1): the session record key, the rolling buffer and "Save the last N minutes"
+    // The engine owns all of it; this page only sets two settings and sends three ops. With the buffer off and nothing recording nothing here costs anything.
+    void buildSessionRows(std::vector<Row>& v) {
+        json st = json::parse(fact("session.state"), nullptr, false);
+        if (!st.is_object()) { st = json::object(); }
+        const json rec = st.value("rec", json::object());
+        const json buf = st.value("buf", json::object());
+        const bool recOn = rec.value("on", false);
+        const bool bufWanted = fact("wirec.session.buffer_on") == "1";
+        const bool bufOn = buf.value("on", false);
+        const std::string minText = fact("wirec.session.buffer_min").empty() ? std::string("15") : fact("wirec.session.buffer_min");
+        const int minNow = std::max(1, std::atoi(minText.c_str()));
+        const auto stopText = [this](const std::string& why) -> std::string {
+            if (why == "low_disk") { return tr("Stopped: there is not enough free space on this drive."); }
+            if (why == "disk_error") { return tr("Stopped: the drive could not be written to."); }
+            return std::string();
+        };
+
+        v.push_back(rHeading(tr("Record sound and map")));
+        v.push_back(rReadout(tr("Session"), recOn ? tr("recording") + "  " + numberText(static_cast<double>(rec.value("held_s", 0LL))) + " s" : tr("not recording")));
+        key(v, "s.rec", tr("Record sound and map"), [this] { send(kRecord, tr("Record sound and map"), cmd(FOXAPP_OP_SESSION_RECORD, 1)); }, !recOn,
+            tr("Keeps the sound of every radio that is playing sound, and the aircraft and other objects on the map, in one session you can play back from the map page."));
+        key(v, "s.stop", tr("Stop the session"), [this] { send(kRecord, tr("Stop the session"), cmd(FOXAPP_OP_SESSION_RECORD, 0)); }, recOn);
+        { const std::string t = stopText(rec.value("stopped", std::string())); if (!t.empty()) { v.push_back(rNote(t, kWarn)); } }
+
+        v.push_back(rHeading(tr("Rolling buffer")));
+        tick(v, "s.buf", tr("Keep the last minutes on this PC"), bufWanted, [this](bool on) { setting(kRecord, tr("Keep the last minutes on this PC"), "session.buffer_on", on ? "1" : "0"); },
+             tr("Keeps the last minutes you choose on this PC until you press Save. Older minutes are deleted as it goes."));
+        field(v, "s.min", tr("Buffer length (minutes, 5 to 60)"), minText, tr("5 to 60. The default is 15."));
+        key(v, "s.minapply", tr("Use this length"), [this] {
+            const int m = std::atoi(trim(dv("s.min", fact("wirec.session.buffer_min"))).c_str());
+            if (m < 5 || m > 60) { refuseHere(kRecord, tr("Use this length"), tr("Use a whole number of minutes from 5 to 60.")); return; }
+            setting(kRecord, tr("Use this length"), "session.buffer_min", std::to_string(m), {"s.min"});
+        });
+        if (bufWanted) {
+            v.push_back(rReadout(tr("Held now"), bufOn ? numberText(std::floor(static_cast<double>(buf.value("held_s", 0LL)) / 60.0)) + " " + tr("minutes") : tr("starting")));
+            { const std::string t = stopText(buf.value("stopped", std::string())); if (!t.empty()) { v.push_back(rNote(t, kWarn)); } }
+        }
+        const std::string saveWord = buf.value("save", std::string());
+        key(v, "s.save", tr("Save the last") + " " + std::to_string(minNow) + " " + tr("minutes"), [this] { send(kRecord, tr("Save the last minutes"), cmd(FOXAPP_OP_SESSION_SAVE, 0)); }, bufOn && saveWord != "working",
+            tr("Turns what the buffer holds into a kept session. The buffer then carries on from empty."));
+        if (saveWord == "working") { v.push_back(rReadout(tr("Saving"), tr("working"))); }
+        else if (saveWord == "done") { v.push_back(rReadout(tr("Saved as"), buf.value("saved", std::string()))); }
+        else if (saveWord == "failed") { v.push_back(rNote(tr("The save did not work. The buffer is kept."), kErr)); }
     }
 
     // ================================================================ SIGNAL > Recorder: timed recordings (G3-01)
@@ -569,6 +616,18 @@ void LaneS3Publisher::tick(long tickNo) {
 
 void LaneS3Publisher::onAnswer(const FoxCommandResult& r) { p_->onAnswer(r); }
 
+std::string LaneS3Publisher::sessionFact(const std::string& name) { return p_->fact(name); }
+
+void LaneS3Publisher::sessionPlay(const std::string& json) {
+    if (!p_->env.submit) { return; }
+    FoxCommand c{};
+    c.structSize = sizeof(c);
+    c.op = FOXAPP_OP_SESSION_PLAY;
+    const std::string* longp = nullptr;
+    if (json.size() < sizeof(c.text)) { std::memcpy(c.text, json.data(), json.size()); } else { longp = &json; }
+    (void)p_->env.submit(c, 0, longp);
+}
+
 std::string LaneS3Publisher::readState(const std::string& what, std::string& out) const {
     Impl& p = *p_;
     if (what == "sent") { out = std::to_string(p.sent); return std::string(); }
@@ -586,6 +645,19 @@ std::string LaneS3Publisher::readState(const std::string& what, std::string& out
     }
     if (what.rfind("draft.", 0) == 0) { out = p.dv(what.substr(6)); return std::string(); }
     if (what.rfind("fact.", 0) == 0) { out = p.fact(what.substr(5)); return std::string(); }
+    // sessions (RB1): what the engine's session.state says, for the drive scripts
+    if (what.rfind("session.", 0) == 0) {
+        const json st = json::parse(p.fact("session.state"), nullptr, false);
+        const json rec = st.is_object() ? st.value("rec", json::object()) : json::object();
+        const json buf = st.is_object() ? st.value("buf", json::object()) : json::object();
+        const std::string k = what.substr(8);
+        if (k == "recording") { out = rec.value("on", false) ? "1" : "0"; }
+        else if (k == "buffer") { out = buf.value("on", false) ? "1" : "0"; }
+        else if (k == "save") { out = buf.value("save", std::string()); }
+        else if (k == "kept") { const json l = json::parse(p.fact("session.list"), nullptr, false); out = std::to_string(l.is_array() ? l.size() : 0u); }
+        else { return "s3.session.<recording|buffer|save|kept>, not " + k; }
+        return std::string();
+    }
     if (what == "ov.state") { out = p.ovState; return std::string(); }
     if (what == "ov.w") { out = std::to_string(p.ovW); return std::string(); }
     if (what == "ov.h") { out = std::to_string(p.ovH); return std::string(); }

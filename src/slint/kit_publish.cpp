@@ -928,10 +928,10 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
     MapModel m{};
     const bool home = (state.flags & FOXAPI_RX_POSITION_SET) != 0u;
     std::vector<const cascade::core::HostTrack*> mine;
-    for (const cascade::core::HostTrack& tr : kit_.tracks()) { if (tr.plugin == p.plugin) { mine.push_back(&tr); } }
+    for (const cascade::core::HostTrack& tr : shownTracks()) { if (tr.plugin == p.plugin) { mine.push_back(&tr); } }   // (shownTracks: the open session's objects while a session is open, RB1)
     // SCREEN LANE J: while a replay runs the targets are what the recorder held at the instant shown; the aircraft filter then drops what it does not pass
     std::vector<cascade::core::HostTrack> replayHeld;
-    if (s.j.replay.active) {
+    if (!mj_.session.open && s.j.replay.active) {   // (a session that is open has its own objects above: the memory replay waits)
         replayHeld = replayTracks(s, p.plugin);
         mine.clear();
         for (const cascade::core::HostTrack& h : replayHeld) { mine.push_back(&h); }
@@ -2553,7 +2553,7 @@ void KitPublisher::wire() {
         if (s == nullptr || p == nullptr) { return; }
         s->hoverText.clear();
         if (t < 0 || t >= static_cast<int>(s->targetIds.size())) { return; }
-        for (const cascade::core::HostTrack& tr : kit_.tracks()) {
+        for (const cascade::core::HostTrack& tr : shownTracks()) {
             if (tr.plugin != p->plugin || s->targetIds[static_cast<std::size_t>(t)] != tr.t.id) { continue; }
             if (s->j.units == cascade::core::access::UnitSystem::Automatic) {
                 s->hoverText = std::string(tr.t.label[0] != '\0' ? tr.t.label : tr.t.id) + (std::isfinite(tr.t.altM) ? fmt(" \xC2\xB7 %.0f ft", tr.t.altM * 3.28084) : "") + (std::isfinite(tr.t.speedMps) ? fmt(" \xC2\xB7 %.0f kt", tr.t.speedMps * 1.94384) : "");
@@ -2612,7 +2612,7 @@ void KitPublisher::wire() {
         if (s == nullptr || pg == nullptr || row < 0 || row >= static_cast<int>(s->listIds.size())) { return; }
         pg->selectedId = s->listIds[static_cast<std::size_t>(row)];
         detailsId_ = pg->selectedId;
-        for (const cascade::core::HostTrack& tr : kit_.tracks()) {
+        for (const cascade::core::HostTrack& tr : shownTracks()) {
             if (tr.plugin == pg->plugin && pg->selectedId == tr.t.id && cascade::core::trackHasPosition(tr.t)) { pg->centreLat = tr.t.latDeg; pg->centreLon = tr.t.lonDeg; break; }
         }
     });
@@ -2626,7 +2626,7 @@ void KitPublisher::wire() {
         MapSurface* s = surface(i); MapPage* pg = mapPage(i);
         if (s == nullptr || pg == nullptr) { return; }
         std::vector<cascade::core::HostTrack> mine;
-        for (const cascade::core::HostTrack& tr : kit_.tracks()) { if (tr.plugin == pg->plugin && cascade::core::trackPresentation(tr.t).visible) { mine.push_back(tr); } }
+        for (const cascade::core::HostTrack& tr : shownTracks()) { if (tr.plugin == pg->plugin && cascade::core::trackPresentation(tr.t).visible) { mine.push_back(tr); } }
         if (fitView(mine, pg->centreLat, pg->centreLon, pg->spanDeg, s->h > 0 ? static_cast<double>(s->w) / s->h : 1.6)) { pg->viewFitted = true; pg->followedId.clear(); }
     });
     ui_.global<::KitEvents>().on_page_map_world([mapPage](int i) {   // WHOLE WORLD: back out until the whole planet is in the window

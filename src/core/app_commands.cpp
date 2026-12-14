@@ -300,6 +300,9 @@ constexpr OpEntry kOps[] = {
     // wire-c end
     {FOXAPP_OP_RECEIVE_ONLY, "APP_RECEIVE_ONLY", true},             // vehicle mode (CV1c)
     {FOXAPP_OP_UNATTENDED_SELECT, "APP_UNATTENDED_SELECT", true},
+    {FOXAPP_OP_SESSION_RECORD, "APP_SESSION_RECORD", true},       // sessions (RB1)
+    {FOXAPP_OP_SESSION_SAVE, "APP_SESSION_SAVE", true},
+    {FOXAPP_OP_SESSION_PLAY, "APP_SESSION_PLAY", true},
 };
 
 constexpr std::size_t kOpCount = sizeof(kOps) / sizeof(kOps[0]);

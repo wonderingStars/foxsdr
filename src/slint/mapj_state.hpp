@@ -36,6 +36,18 @@ struct MapJSurface {
     int ribbonTrails = 0;  // E39: how many trails the last compose coloured by altitude
 };
 
+// SESSIONS (0.99.121, lane RB1): what the engine's session facts said at the last tick (the list of kept sessions and the player). Filled by KitPublisher::refreshSession.
+struct SessionView {
+    std::vector<SessionRow> rows;      // the kept sessions, newest first (at most kSessionRowsShown are drawn)
+    bool open = false;                 // a session is open: the map shows its objects, the radios play its sound
+    bool playing = false;
+    std::string id;                    // the open session's folder name
+    long long posMs = 0, lengthMs = 0; // the position from the session's start, its length
+    int radio = 0;                     // the radio whose sound is heard
+    std::vector<int> radios;           // the radios the session holds sound for
+};
+constexpr std::size_t kSessionRowsShown = 6;
+
 struct MapJShared {
     cascade::core::rfpos::RfPositionLog rfLog;                       // fed by the GPS reader and the pass thread once an engine lane wires them (hand-off); a bounded run fills it from a generated track
     std::vector<LocatorMark> locatorMarks;                           // the ft8-decoder plugin's worked / heard sets (hand-off); a test double fills it
@@ -52,6 +64,8 @@ struct MapJShared {
     double cacheReadSec = -100.0;
     int skyRows = 0, antennaRows = 0;
     int layerRows = 0;   // how many layer switches the page drew on its last publish (the hidden layers have none)
+    bool sessionBar = false;                                         // the sessions bar is open (every map page shares it)
+    SessionView session;
     std::string sunEl;                                               // the Sun elevation as the Sky page last showed it (the drive scripts read it)
 };
 

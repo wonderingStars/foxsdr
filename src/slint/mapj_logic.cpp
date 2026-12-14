@@ -791,4 +791,45 @@ std::string tileCacheLine(bool hostCache, std::size_t hostTiles, std::uint64_t h
     return line;
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------
+// SESSIONS (0.99.121, lane RB1)
+// ---------------------------------------------------------------------------------------------------------------------------------
+static std::string durationText(long long ms) {
+    const long long total = ms < 0 ? 0 : ms / 1000;
+    char buf[48];
+    if (total >= 3600) { std::snprintf(buf, sizeof buf, "%lld:%02lld:%02lld", total / 3600, (total / 60) % 60, total % 60); }
+    else { std::snprintf(buf, sizeof buf, "%02lld:%02lld", total / 60, total % 60); }
+    return buf;
+}
+
+std::string sessionClockText(long long posMs, long long lengthMs) {
+    if (lengthMs <= 0) { return "--:--"; }
+    return durationText(std::clamp(posMs, 0LL, lengthMs)) + " / " + durationText(lengthMs);
+}
+
+double sessionFraction(long long posMs, long long lengthMs) {
+    if (lengthMs <= 0) { return 0.0; }
+    return std::clamp(static_cast<double>(posMs) / static_cast<double>(lengthMs), 0.0, 1.0);
+}
+
+std::string sessionRowText(const SessionRow& r, const std::function<std::string(const std::string&)>& tr) {
+    char when[48] = "----/--/-- --:--";
+    if (r.startMs > 0 && r.startMs < 253402300799000LL) {
+        const std::time_t tt = static_cast<std::time_t>(r.startMs / 1000);
+        std::tm tmv{};
+#if defined(_WIN32)
+        gmtime_s(&tmv, &tt);
+#else
+        gmtime_r(&tt, &tmv);
+#endif
+        std::snprintf(when, sizeof when, "%04d-%02d-%02d %02d:%02d", tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday, tmv.tm_hour, tmv.tm_min);
+    }
+    std::string line = std::string(when) + " UTC";
+    if (!r.ok) { return line + "  " + (tr ? tr("cannot be read") : std::string("cannot be read")); }
+    line += "  " + durationText(r.lengthMs);
+    line += "  " + std::to_string(r.radios) + " " + (r.radios == 1 ? (tr ? tr("radio") : std::string("radio")) : (tr ? tr("radios") : std::string("radios")));
+    line += "  " + std::to_string(r.objects) + " " + (r.objects == 1 ? (tr ? tr("object") : std::string("object")) : (tr ? tr("objects") : std::string("objects")));
+    return line;
+}
+
 }  // namespace foxsdr::slintmapj

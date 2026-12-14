@@ -112,6 +112,8 @@ const std::vector<Feature>& table() {
         at("passrec", FOX_TR_NOOP("Record only the passband"), FOX_TR_NOOP("passband recording, IF recording"), true, kSignal, 6, "Passband recording (IF)"),
         at("longrec", FOX_TR_NOOP("Split long recordings"), FOX_TR_NOOP("file size limit, split, long recording"), false, kSignal, 6, "Long recordings"),
         at("pertx", FOX_TR_NOOP("One file per transmission (voice recording)"), FOX_TR_NOOP("record on squelch, per transmission, VOX, voice recording"), true, kSignal, 6, "One file per transmission"),
+        at("sessrec", FOX_TR_NOOP("Record sound and map together"), FOX_TR_NOOP("session, record map and sound, ADS-B recording, replay, play back"), true, kSignal, 6, "Record sound and map"),
+        at("sessbuf", FOX_TR_NOOP("Rolling buffer, save the last minutes"), FOX_TR_NOOP("dash cam, buffer, save the last, rolling recording"), true, kSignal, 6, "Rolling buffer"),
         at("replay", FOX_TR_NOOP("Replay what was just heard"), FOX_TR_NOOP("replay, rewind, instant replay"), true, kSignal, 6, "Replay buffer"),
         at("timedrec", FOX_TR_NOOP("Timed (scheduled) recording"), FOX_TR_NOOP("timed, schedule, timer, delayed recording"), true, kSignal, 6, "Timed recordings"),
         at("ppm", FOX_TR_NOOP("Frequency correction (ppm)"), FOX_TR_NOOP("ppm, correction, calibrate, frequency error, drift"), false, kSignal, 7),

@@ -105,6 +105,9 @@ constexpr Spec kSpecs[] = {
     {"rec.clip_min", Kind::Real, 0, 60, "1", ""},            // a transmission shorter than this is not kept
     {"rec.clip_max", Kind::Real, 10, 3600, "600", ""},       // a transmission longer than this goes on in a new file
     {"rec.replay_s", Kind::Real, 0, 120, "0", ""},           // seconds of the radio's audio kept in memory so that a take or a clip can begin before the key was pressed (0 = none)
+    // --- sessions (0.99.121, lane RB1; engine_session.cpp): the rolling buffer of sound and map objects. OFF until the person switches it on; off, the engine does nothing for it. ---
+    {"session.buffer_on", Kind::Bool, 0, 0, "0", ""},        // keep the last minutes of sound and map objects on this PC until Save is pressed
+    {"session.buffer_min", Kind::Int, 5, 60, "15", ""},      // how many minutes the buffer keeps
     // --- screen lane S4b: the servers other programs connect to (engine/s4b_servers.hpp). Every one is OFF; every one listens on this computer only unless its own "all" key is turned on. ---
     {"srv.tcpaudio.enabled", Kind::Bool, 0, 0, "0", ""},        // serve one radio's audio over TCP (raw 16-bit mono, 48000 a second: the format of the UDP audio)
     {"srv.tcpaudio.all", Kind::Bool, 0, 0, "0", ""},            // listen on every address instead of this computer only (no password: anyone on the network can listen)

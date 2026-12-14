@@ -28,6 +28,22 @@ export struct ReplayModel {
     speed: string,                              // "4x"
 }
 
+// SESSIONS (0.99.121, lane RB1): the list of kept sessions and the player's bar, under the map. The host fills it from the engine's session facts.
+export struct SessionRowModel { label: string, on: bool }
+
+export struct SessionBarModel {
+    shown: bool,                                // the bar is open
+    empty: bool,                                // no kept session yet
+    open: bool,                                 // a session is open: the map shows its objects and the sound is its sound
+    playing: bool,
+    pos: float,                                 // 0..1 along the open session
+    clock: string,                              // "00:42 / 04:10"
+    sound: string,                              // "Sound: radio 1"
+    multi: bool,                                // the session holds the sound of more than one radio
+    note: string,                               // "No session has been kept yet." and the like
+    rows: [SessionRowModel],
+}
+
 export struct FilterModel {
     shown: bool,
     enabled: bool,
@@ -54,6 +70,7 @@ export struct MapJModel {
     cache-has: bool,
     status: string,                             // heat / range / level layers: what they hold
     replay: ReplayModel,
+    session: SessionBarModel,
     filter: FilterModel,
     grid-labels: [GridLabel],
 }
@@ -69,6 +86,7 @@ export component MapJBar inherits Rectangle {
     HorizontalLayout { spacing: 8px; alignment: start;
         Key { label: @tr("Layers"); small: true; min-w: 0px; on: root.m.layers-open; tooltip: @tr("Switch the map's layers on and off"); clicked => { MapJEvents.act(root.index, "layers", ""); } }   // not-translated: the host's operation name
         Key { label: @tr("Replay"); small: true; min-w: 0px; on: root.m.replay.shown; tooltip: @tr("Play back where the targets were"); clicked => { MapJEvents.act(root.index, "replay-bar", ""); } }   // not-translated: the host's operation name
+        Key { label: @tr("Sessions"); small: true; min-w: 0px; on: root.m.session.shown; tooltip: @tr("Play back a kept session of sound and map objects"); clicked => { MapJEvents.act(root.index, "sess-bar", ""); } }   // not-translated: the host's operation name
         Key { label: @tr("Filter"); small: true; min-w: 0px; on: root.m.filter.shown; tooltip: @tr("Choose which aircraft are shown"); clicked => { MapJEvents.act(root.index, "filter-bar", ""); } }   // not-translated: the host's operation name
         Key { label: root.m.units; small: true; min-w: 0px; tooltip: @tr("The units the map's words use. Press to change them."); clicked => { MapJEvents.act(root.index, "units", ""); } }   // not-translated: the host's operation name
         Text { text: root.m.status; font-size: Theme.font-hint; color: Theme.dim; vertical-alignment: center; overflow: elide; }
@@ -92,6 +110,20 @@ export component MapJBar inherits Rectangle {
         Text { text: root.m.replay.clock; font-size: Theme.font-small; color: Theme.fg-soft; vertical-alignment: center; }
         Text { text: root.m.replay.behind; font-size: Theme.font-hint; color: Theme.dim; vertical-alignment: center; overflow: elide; }
         Key { label: @tr("Now"); small: true; min-w: 0px; enabled: root.m.replay.active; tooltip: @tr("Back to the live map"); clicked => { MapJEvents.act(root.index, "replay-now", ""); } }   // not-translated: the host's operation name
+    }
+    if root.m.session.shown : VerticalLayout { spacing: 2px;
+        for row[i] in root.m.session.rows : HorizontalLayout { spacing: 8px; alignment: start;
+            Key { label: @tr("Play this"); small: true; min-w: 0px; on: row.on; tooltip: @tr("Open this session. The map then shows what it recorded and you hear its sound."); clicked => { MapJEvents.act(root.index, "sess-open", "" + i); } }   // not-translated: the host's operation name
+            Text { text: row.label; font-size: Theme.font-small; color: row.on ? Theme.fg-soft : Theme.dim; vertical-alignment: center; overflow: elide; }
+        }
+        if root.m.session.note != "" : Text { text: root.m.session.note; font-size: Theme.font-hint; color: Theme.dim; overflow: elide; }
+        HorizontalLayout { spacing: 8px;
+            Key { label: root.m.session.playing ? @tr("Pause") : @tr("Play"); small: true; min-w: 0px; enabled: root.m.session.open; tooltip: @tr("Play or pause the session"); clicked => { MapJEvents.act(root.index, "sess-toggle", ""); } }   // not-translated: the host's operation name
+            Slider { horizontal-stretch: 1; value: root.m.session.pos; enabled: root.m.session.open; accessible-label: @tr("Drag to move through the session"); tooltip: @tr("Drag to move through the session"); changed(v) => { MapJEvents.act(root.index, "sess-seek", "" + v); } }   // not-translated: the host's operation name
+            Text { text: root.m.session.clock; font-size: Theme.font-small; color: Theme.fg-soft; vertical-alignment: center; }
+            Key { label: root.m.session.sound; small: true; min-w: 0px; enabled: root.m.session.open && root.m.session.multi; tooltip: @tr("Choose which radio's sound you hear"); clicked => { MapJEvents.act(root.index, "sess-radio", ""); } }   // not-translated: the host's operation name
+            Key { label: @tr("Back to live"); small: true; min-w: 0px; enabled: root.m.session.open; tooltip: @tr("Close the session and show the live map and the radios' own sound"); clicked => { MapJEvents.act(root.index, "sess-live", ""); } }   // not-translated: the host's operation name
+        }
     }
     if root.m.filter.shown : VerticalLayout { spacing: 2px;
         HorizontalLayout { spacing: 12px; alignment: start;

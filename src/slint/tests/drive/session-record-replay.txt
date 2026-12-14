@@ -1,0 +1,71 @@
+#! frames=4200 bank=0 sections=0:6 plugins=adsb-decoder@1.14.1 open=module:adsb-decoder-1.14.1-abi3-win-x64.dll iqfile=adsb-decoder.wav centre=1090000000 mode=RAW bandwidth=2400000 size=1600x2600
+# session-record-replay (lane RB1, 0.99.121): the SIGNAL bank's Recorder section gains "Record sound and map" and the rolling buffer with "Save the last N minutes"; the DECODE bank's map page gains
+# the Sessions bar (the list of kept sessions, Play, the seek bar, the sound key, "Back to live"). The aircraft is decoded from the synthetic ADS-B recording (ICAO 4D2025, FOXSDR1); the sound is the
+# radio's own (silence here: the recording has no audio mode), the sound output is the null one in a bounded run. Everything is read back from the engine's facts as state s3.session.* and mapj.session*.
+120 state kit.plugins == 1
++1 click "START"
++60 state decodersRunning >= 1
++300 state kit.tracks >= 1
+# nothing is on at the start: no buffer, no recording, no kept session, no list read
+state s3.session.buffer == 0
+state s3.session.recording == 0
+state s3.session.kept == 0
+state s3.fact.wirec.session.buffer_on == 0
+state s3.fact.wirec.session.buffer_min == 15
+state s3.fact.session.state == ""
+# a buffer length outside 5 to 60 is refused on the screen and sends nothing
++1 type "Buffer length (minutes, 5 to 60)" "4"
++1 key enter
++2 click "Use this length"
++4 state s3.note.record contains "5 to 60"
++1 type "Buffer length (minutes, 5 to 60)" "30"
++1 key enter
++2 click "Use this length"
++15 state s3.fact.wirec.session.buffer_min == 30
++1 type "Buffer length (minutes, 5 to 60)" "15"
++1 key enter
++2 click "Use this length"
++15 state s3.fact.wirec.session.buffer_min == 15
+# the buffer on: it holds sound and map objects until Save
++1 click "Keep the last minutes on this PC"
++30 state s3.session.buffer == 1
++300 state s3.session.buffer == 1
++1 click "Save the last 15 minutes"
++60 state s3.session.save == done
++1 state s3.session.kept == 1
+# the buffer carried on from empty and is still on
++1 state s3.session.buffer == 1
+# a recording of its own, a few seconds
++1 click "Record sound and map"
++30 state s3.session.recording == 1
++400 state s3.session.recording == 1
++1 click "Stop the session"
++60 state s3.session.recording == 0
++30 state s3.session.kept == 2
+# the map page's Sessions bar
++1 click "DECODE"
++4 state bank == 1
++1 click "ADS-B map"
++30 state kit.mapPages >= 1
++1 state mapj.session == live
++1 click "Sessions"
++30 state mapj.sessionBar == on
++30 state mapj.sessionRows == 2
++1 click "Play this"#1
++60 state mapj.session == playing
++120 state mapj.sessionTracks >= 1
++1 shot "session-playing.png"
+# pause, seek to the middle, play on, then back to live
++1 click "Pause"
++30 state mapj.session == paused
++1 slider "Drag to move through the session" 0.5
++30 state mapj.sessionPos > 0
++1 click "Play"
++30 state mapj.session == playing
++1 click "Back to live"
++60 state mapj.session == live
++1 state mapj.sessionTracks == 0
+# the live aircraft is back
++60 state kit.tracks >= 1
++1 click "Sessions"
++10 state mapj.sessionBar == off

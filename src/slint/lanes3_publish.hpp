@@ -56,6 +56,9 @@ public:
     void tick(long tickNo);                        // refreshes the rows (a few times a second)
     void openRawFiles();                           // ticks "Raw files and the whole-file waterfall" (the search's way to a row under it)
     void onAnswer(const FoxCommandResult& r);      // the engine's answer to an op this publisher sent (others are ignored)
+    // SESSIONS (0.99.121, RB1): the map page's session bar reads the engine's session facts and sends the player's operations through this publisher's fact table and submit.
+    std::string sessionFact(const std::string& name);       // "session.play", "session.list", "session.tracks", "session.state": the fact's text, "" when the engine has none
+    void sessionPlay(const std::string& json);              // FOXAPP_OP_SESSION_PLAY with this JSON; the engine's answer is not shown (the bar shows the facts)
     // `state s3.<what>` for the drive scripts
     std::string readState(const std::string& what, std::string& out) const;
 
