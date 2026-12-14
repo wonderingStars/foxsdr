@@ -6093,6 +6093,7 @@
   "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "Zariadenie USB v tomto počítači je obsadené programom VMware, takže ho žiadny program nemôže otvoriť, a môže ísť o vaše rádio.",
   "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "Zariadenie USB v tomto počítači je obsadené programom VMware, takže ho žiadny program nemôže otvoriť, a môže ísť o vaše uložené rádio %s.",
   "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Zatvorte VMware, a ak to nestačí, zastavte službu VMware USB Arbitration Service v zozname Služby vo Windows, potom rádio odpojte a znova pripojte.",
-  "Write your suggested wording after the colon, and say which sentence it is for.": "Za dvojbodku napíšte svoje navrhované znenie a uveďte, ku ktorej vete patrí."
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Za dvojbodku napíšte svoje navrhované znenie a uveďte, ku ktorej vete patrí.",
+  "Only weak signals were found. Playing the strongest one. Tune anywhere.": "Only weak signals were found. Playing the strongest one. Tune anywhere."
  }
 }

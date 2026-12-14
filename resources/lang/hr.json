@@ -6093,6 +6093,7 @@
   "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "VMware drži zauzet USB uređaj na ovom računalu pa ga nijedan program ne može otvoriti, a moguće je da je to vaš radio.",
   "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "VMware drži zauzet USB uređaj na ovom računalu pa ga nijedan program ne može otvoriti, a moguće je da je to vaš spremljeni radio %s.",
   "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Zatvorite VMware, a ako to nije dovoljno, zaustavite uslugu VMware USB Arbitration Service na popisu Usluge u sustavu Windows, zatim isključite radio i ponovno ga priključite.",
-  "Write your suggested wording after the colon, and say which sentence it is for.": "Napišite predloženu formulaciju iza dvotočke i navedite na koju se rečenicu odnosi."
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Napišite predloženu formulaciju iza dvotočke i navedite na koju se rečenicu odnosi.",
+  "Only weak signals were found. Playing the strongest one. Tune anywhere.": "Only weak signals were found. Playing the strongest one. Tune anywhere."
  }
 }
