@@ -542,6 +542,53 @@ void testSeveralRadiosAreListedTestedAndTheFirstUsableIsPreselected() {
     CHECK(f.s().selected == 2);
 }
 
+// 0.99.121, SW1: ONE radio's own "Install driver" button on the "more than one radio" screen. A good radio stays selected and the list stays; a refused install leaves the list intact with a note.
+void testInstallForOneRowOfSeveral() {
+    Fixture f;
+    addRtl(f.w.inv, "USB\\RTL\\1", /*winusb=*/true);    // good
+    addRtl(f.w.inv, "USB\\RTL\\2", /*winusb=*/false);   // broken: the television driver
+    f.w.onInstall = [](World& w) { w.inv = bus(); addRtl(w.inv, "USB\\RTL\\1", true); addRtl(w.inv, "USB\\RTL\\2", true); };
+    f.go();
+    sc::Snapshot s = f.s();
+    CHECK(s.radios.size() == 2);
+    CHECK(s.radios[0].status == sc::EntryStatus::Ready);
+    CHECK(s.radios[1].status == sc::EntryStatus::NeedsFoxSdrDriver);
+    CHECK(s.selected == 0);
+    CHECK(!f.rc->installFor(0));                        // a Ready radio has nothing to install
+    CHECK(f.w.installs == 0);
+    CHECK(f.rc->installFor(1));
+    run(*f.rc, f.w, 1);
+    CHECK(f.w.installs == 1);
+    CHECK(f.s().radios.size() == 2);                    // the list is kept while it installs
+    run(*f.rc, f.w, 8, sc::RadioCheck::kRetestPollMs);
+    s = f.s();
+    CHECK(s.radios[0].status == sc::EntryStatus::Ready && s.radios[1].status == sc::EntryStatus::Ready);
+    CHECK(s.verdict == V::Ready);
+    CHECK(s.installNote.empty());
+    CHECK(s.settledRuns >= 2);                          // the install's own settle counts: the window's flow is told again
+}
+
+void testInstallForRefusedKeepsTheListAndSaysSo() {
+    Fixture f;
+    addRtl(f.w.inv, "USB\\RTL\\1", true);
+    addRtl(f.w.inv, "USB\\RTL\\2", false);
+    f.w.installResult = {wu::Outcome::Cancelled, "", true};
+    f.go();
+    const unsigned before = f.s().settledRuns;
+    CHECK(f.rc->installFor(1));
+    run(*f.rc, f.w, 3);
+    const sc::Snapshot s = f.s();
+    CHECK(f.w.installs == 1);
+    CHECK(s.radios.size() == 2);                        // the good radio is still listed and selected
+    CHECK(s.radios[0].status == sc::EntryStatus::Ready);
+    CHECK(s.selected == 0);
+    CHECK(s.verdict == V::Ready);                       // a broken second radio never blocks a good first one
+    CHECK(!s.installNote.empty());
+    CHECK(s.settledRuns > before);
+    f.rc->press(B::Next);                               // the person goes on with the good one
+    run(*f.rc, f.w, 1);
+}
+
 void testTheChoiceSurvivesARecheck() {
     Fixture f;
     addRtl(f.w.inv, "USB\\RTL\\1", true);
@@ -837,6 +884,8 @@ int main() {
     testTheHolderIsNamedWhenTheTreeCanTell();
     testAVmwareHoldIsBusyNotNoRadio();
     testSeveralRadiosAreListedTestedAndTheFirstUsableIsPreselected();
+    testInstallForOneRowOfSeveral();
+    testInstallForRefusedKeepsTheListAndSaysSo();
     testTheChoiceSurvivesARecheck();
     testWhenNoRadioIsGoodTheClosestToWorkingIsShown();
     testTheBusCouldNotBeRead();

@@ -524,6 +524,15 @@ bool RadioCheck::selectRadio(int index) {
     return true;
 }
 
+bool RadioCheck::installFor(int index) {
+    std::lock_guard<std::mutex> lk(m_);
+    if (index < 0 || index >= static_cast<int>(snap_.radios.size())) { return false; }
+    const RadioEntry& e = snap_.radios[static_cast<std::size_t>(index)];
+    if (e.status != EntryStatus::NeedsFoxSdrDriver || e.radio.installTarget.empty() || !h_.canInstallDriver || !h_.installDriver) { return false; }
+    installForIndex_ = index;
+    return true;
+}
+
 Snapshot RadioCheck::snapshot() const {
     std::lock_guard<std::mutex> lk(m_);
     return snap_;
@@ -601,6 +610,7 @@ void RadioCheck::applyPress(Button b) {
     case Button::OpenDownloadPage: pageOpened_ = true; break;
     case Button::Copy: copied_ = true; break;
     case Button::CheckAgain:
+        snap_.installNote.clear();
         phase_ = Phase::Run;
         manualRecheck_ = true;
         break;
@@ -671,6 +681,7 @@ void RadioCheck::finishRun(std::vector<Evaluated>& all, bool cannotCheck, bool v
     std::lock_guard<std::mutex> lk(m_);
     lastSignature_ = signature;
     lastPoll_ = now;
+    installForOther_ = false;
 
     // Which radio the screen is about.
     int focus = -1;
@@ -789,6 +800,7 @@ void RadioCheck::finishRun(std::vector<Evaluated>& all, bool cannotCheck, bool v
     phase_ = Phase::Watch;   // a plugged-in radio is noticed on every screen, the ready one included (the choice survives: chosenKey_)
     if (verdict == Verdict::Ready) { flagToSet_ = 0; snap_.radioNotReady = false; }
     rebuildOffers();
+    ++snap_.settledRuns;
     ++snap_.generation;
 }
 
@@ -907,6 +919,19 @@ void RadioCheck::doInstall() {
         phase_ = Phase::Retest;
         return;
     }
+    if (installForOther_) {
+        // An install aimed at a radio the screen is not about failed: the list stays as it was, with one line, and everything is checked again. A broken second radio never
+        // turns a good first one into "The driver could not be installed".
+        installForOther_ = false;
+        switch (r.outcome) {
+        case winusb::Outcome::Cancelled: snap_.installNote = tr("Windows did not get permission, so nothing was changed."); break;
+        case winusb::Outcome::NotFound: snap_.installNote = tr("The radio was unplugged before the driver could be installed."); break;
+        default: snap_.installNote = tr("Windows refused the change. This PC may need an administrator."); break;
+        }
+        phase_ = Phase::Run;
+        ++snap_.generation;
+        return;
+    }
     // The way on appears now, and only now: the attempt really failed.
     setPhaseSnapshot(Verdict::InstallFailed);
     snap_.title = tr("The driver could not be installed");
@@ -925,6 +950,7 @@ void RadioCheck::doInstall() {
     phase_ = Phase::Watch;
     lastPoll_ = now;
     rebuildOffers();
+    ++snap_.settledRuns;
 }
 
 void RadioCheck::doRetest() {
@@ -945,6 +971,13 @@ void RadioCheck::doRetest() {
         return;
     }
     if (now < retestUntil_) { return; }
+    if (installForOther_) {
+        installForOther_ = false;
+        snap_.installNote = tr("Windows installed the driver, but the radio does not show it yet.");
+        phase_ = Phase::Run;
+        ++snap_.generation;
+        return;
+    }
     // Windows said it installed the driver and the radio still does not show it: say so in plain words.
     const bool reboot = lastInstall_.reboot;
     setPhaseSnapshot(Verdict::InstallFailed);
@@ -960,6 +993,7 @@ void RadioCheck::doRetest() {
     snap_.watching = true;
     phase_ = Phase::Watch;
     rebuildOffers();
+    ++snap_.settledRuns;
 }
 
 void RadioCheck::step() {
@@ -970,6 +1004,13 @@ void RadioCheck::step() {
         std::vector<Button> presses;
         presses.swap(pending_);
         for (const Button b : presses) { applyPress(b); }
+        if (installForIndex_ >= 0 && installForIndex_ < static_cast<int>(snap_.radios.size()) && phase_ != Phase::Finished) {
+            installTarget_ = snap_.radios[static_cast<std::size_t>(installForIndex_)].radio.installTarget;
+            installForOther_ = snap_.verdict == Verdict::Ready || snap_.verdict == Verdict::NoSignal;
+            snap_.installNote.clear();
+            phase_ = Phase::Install;
+        }
+        installForIndex_ = -1;
         phase = phase_;
         flag = flagToSet_;
         flagToSet_ = -1;

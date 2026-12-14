@@ -1009,7 +1009,7 @@ foreach(src ${CASCADE_TESTS})
         target_compile_definitions(${name} PRIVATE CASCADE_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
     endif()
     # The first-run setup models (lane SM1) read resources/setup, tests/fixtures and their own sources from the tree.
-    if(name STREQUAL "test_setup_fit" OR name STREQUAL "test_setup_flow")
+    if(name STREQUAL "test_setup_fit" OR name STREQUAL "test_setup_flow" OR name STREQUAL "test_setup_host")
         target_compile_definitions(${name} PRIVATE CASCADE_SOURCE_ROOT="${CMAKE_SOURCE_DIR}")
     endif()
     # Every other outside route over its real transport, in every transmit state, with real waits for each answer (lane E20B, remote_tx_sweep.hpp): long.
