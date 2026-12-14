@@ -2,6 +2,26 @@
 # drive2-tab-1366 (drive fixes 2, item 9): at 1366 wide Tab reaches the search box, the frequency figures, the mode picker and the squelch AUTO key, in reading order (title bar, then the strip left to right; since 0.99.119 the Channels key of lane CH1 is one stop between STOP and the lock, so the figures are the tenth stop); Enter or Space press them. state focus.place names the strip's and title bar's keyboard scopes that took the focus last (ui/theme.slint FocusProbe).
 # BY DESIGN not reached: a DISABLED control is not in the Tab ring (ui/keys.slint KeyScope enabled: root.enabled, and sliders.slint auto-focus enabled): on the signal generator the GAIN slider and its AUTO key (no gain stage) and BIAS TEE (no bias tee on this radio) are disabled.
 10 state running == 1
+# CHANGED 2026-12-14 (main session's ruling): the mode key (lane MS1: Simple / Standard / Legacy, top left of every window) sits first on screen, so it is the FIRST stop of the Tab ring and
+# the search box is the second. Every later stop is where it was. The key is also worked from the keyboard here: Enter opens its list, Escape closes it, Space opens it, Escape closes it.
+# (Escape closes the list and gives the focus to nobody in particular - ui/mode_switch.slint says so - and it takes TWO Tabs to get back onto the mode key; the first one lands
+# on a stop that names nothing. Seen in this run, 2026-12-14; reported to the main session as a finding about lane MS1, not changed here.)
++2 key tab
+state focus.place == "key:Standard"
++2 key enter
++8 state mode.state contains "open=1"
++2 key escape
++8 state mode.state contains "open=0"
++2 key tab
++2 key tab
+state focus.place == "key:Standard"
++2 key space
++8 state mode.state contains "open=1"
++2 key escape
++8 state mode.state contains "open=0"
++2 key tab
++2 key tab
+state focus.place == "key:Standard"
 +2 key tab
 state focus.place == search
 +2 key tab

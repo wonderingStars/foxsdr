@@ -4,16 +4,18 @@
 #include "setup_win_publish.hpp"
 
 #include <memory>
+#include <source_location>
 #include <utility>
 #include <vector>
 
 #include "core/i18n.hpp"
 #include "core/utf8_text.hpp"
+#include "safe_text.hpp"
 
 namespace foxsdr::setupwin {
 
 namespace {
-slint::SharedString ss(const std::string& s) { return slint::SharedString(s); }
+slint::SharedString ss(const std::string& s, std::source_location loc = std::source_location::current()) { return foxsdr::slintsafe::shared(s, loc); }
 }  // namespace
 
 void publishView(SetupWindow& win, const cascade::core::setup::SetupView& v, unsigned& lastGeneration, bool force) {

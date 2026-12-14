@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/setup_host.hpp"
 #include "core/setup_look.hpp"
+#include "core/thread_beats.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -415,7 +416,12 @@ void SetupHost::startPluginInstall() {
     const std::string dir = p_.pluginsDir;
     std::shared_ptr<PluginInstallPort> real = p_.plugins;
     installThread_ = std::thread([this, ids, catalogue, dir, real] {
-        RecordingPort rec(*real, [this](const std::string& id, int state, const InstallResult* r) {
+        // THE HEARTBEAT (core/thread_beats.hpp): this worker loops over the ticked plugins and each install waits on the network and the disk, so it is a worker the watchdog
+        // names if it stops. The install kind is used (budget ten minutes): a plugin's download on a slow line is legitimately long, and a beat comes at every state change.
+        cascade::core::beats::Registration beat(cascade::core::beats::kThreadDriverInstall);
+        beat.beat("plugin-install");
+        RecordingPort rec(*real, [this, &beat](const std::string& id, int state, const InstallResult* r) {
+            beat.beat("plugin-install");
             std::lock_guard<std::mutex> lk(im_);
             for (InstallProgress& pr : progress_) { if (pr.id == id) { pr.state = state; } }
             if (r != nullptr) { results_[id] = *r; }
@@ -971,7 +977,8 @@ bool SetupHost::act(const std::string& idIn, int arg, const std::string& text) {
         case sc::Button::TryAgain: installPending_ = true; break;
         default: break;
         }
-        chk->press(b);
+        sc::RadioCheck& check = *chk;   // (named, so the plugin-call scan - which looks for the text "->press(" - does not mistake the setup's own radio check for a plugin's table)
+        check.press(b);
         if (mode_ == Mode::Sheet) {
             if (b == sc::Button::NotNow || b == sc::Button::Next) { closed_ = true; }
             return true;

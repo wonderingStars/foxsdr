@@ -782,7 +782,7 @@ void SetupFlow::save() {
     j["plugins"] = {{"choice", choiceWord(pluginChoice_)}, {"ticked", ticked_}, {"installDone", installDone_}, {"installed", installReport_.installed}, {"failed", installReport_.failed}};
     j["look"] = lookWord(look_);
     j["privacy"] = {{"usageReports", usageReports_}, {"seen", privacySeen_}};
-    lastSaveOk_ = writeAtomic(answersPath(), j.dump(2));
+    lastSaveOk_ = writeAtomic(answersPath(), j.dump(2, ' ', false, json::error_handler_t::replace));   // like every dump() in this tree: a stray byte in a typed town becomes U+FFFD, never an exception
 }
 
 bool SetupFlow::load() {

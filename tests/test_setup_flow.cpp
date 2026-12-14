@@ -294,6 +294,25 @@ void testSound() {
     CHECK(!g.outcome().soundHeard);
 }
 
+// A NAME WITH A BYTE THAT IS NOT TEXT (0.99.121 join, test_json_dump_policy): Windows hands over sound-output names in its own code page, and one stray byte in a name made
+// nlohmann's dump() THROW (type_error 316) in save(), which the setup's next press then carried out of the window. Every dump() in this tree replaces such a byte (U+FFFD).
+void testAnInvalidByteInAName() {
+    SetupFlow f(fresh("badbyte"), Origin::NewProfile);
+    FakeRadio radio;
+    passRadio(f, radio);
+    const std::string bad = std::string("Speakers ") + static_cast<char>(0xE9) + "cole";   // a lone Latin-1 byte: not UTF-8
+    f.setSoundOutputs({bad}, 0);
+    bool threw = false;
+    try { CHECK(f.soundYes()); } catch (...) { threw = true; }                             // soundYes() saves the answers
+    CHECK(!threw);
+    const std::string text = slurp(f.answersPath());
+    CHECK(!text.empty());
+    json saved;
+    try { saved = json::parse(text); } catch (...) { CHECK(false); }
+    CHECK(saved.value("sound", json::object()).value("output", std::string()).find("\xEF\xBF\xBD") != std::string::npos);   // the stray byte became U+FFFD; the rest of the name is kept
+    CHECK(saved["sound"]["output"].get<std::string>().rfind("Speakers ", 0) == 0);
+}
+
 void testLocation() {
     SetupFlow f(fresh("loc"), Origin::NewProfile);
     FakeRadio radio;
@@ -668,6 +687,7 @@ int main() {
     testDriverPath();
     testSeveralRadios();
     testSound();
+    testAnInvalidByteInAName();
     testLocation();
     testPluginsStep();
     testLocationDeclinedStillGivesPlugins();

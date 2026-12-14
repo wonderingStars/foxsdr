@@ -27,8 +27,10 @@
 #include "core/setup_look.hpp"
 #include "core/setup_radio_check.hpp"
 #include "core/sys_device_watch.hpp"
+#include "core/thread_beats.hpp"
 #include "core/winusb_install.hpp"
 #include "host_tick.hpp"
+#include "user_wait.hpp"
 #include "setup_win_hooks.hpp"
 #include "setup_win_publish.hpp"
 
@@ -54,7 +56,7 @@ bool openUrlInBrowser(const std::string& url) {
     if (const char* b = std::getenv("FOXSDR_CI_NULL_AUDIO"); b != nullptr && b[0] == '1') { return false; }
 #ifdef _WIN32
     const std::wstring w(url.begin(), url.end());
-    return reinterpret_cast<INT_PTR>(::ShellExecuteW(nullptr, L"open", w.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+    return foxsdr::slintwait::openWithShell(w);   // the one shared "open" helper: a SmartScreen question in front of the page never counts as a freeze of this window
 #else
     return false;
 #endif
@@ -315,10 +317,18 @@ bool SetupSession::start() {
         FoxSession* ws = nullptr;
         if (self->in.api->open_session(self->in.engine, &sp, &ws) != FOXAPI_OK || ws == nullptr) { return; }
         *self->io = ioOver(self->in.api, ws);
+        // THE HEARTBEAT (core/thread_beats.hpp): this loop's step() blocks in a hook - a radio open, a driver install that waits for the person's prompt - so a wedge in
+        // either would leave the window drawing and the setup stuck. The install kind is used (budget ten minutes, the longest of the kinds): the longest legitimate block here is the
+        // driver installer's wait for the person, and a report that comes late is better than one that comes wrongly.
+        cascade::core::beats::Registration beat(cascade::core::beats::kThreadDriverInstall);
         while (!self->stop.load()) {
+            beat.beat("setup-heartbeat");
             (void)self->in.api->heartbeat(ws);
+            beat.beat("setup-step");
             self->host->step();
+            beat.beat("setup-catalogue");
             self->host->runCatalogueLoad();
+            beat.beat("setup-idle");
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
         self->in.api->close_session(ws);
