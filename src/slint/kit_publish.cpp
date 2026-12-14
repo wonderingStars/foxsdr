@@ -1837,7 +1837,7 @@ void KitPublisher::publishPages(const FoxReceiverState& state) {
         if (i >= pagesModel_->row_count()) { break; }   // the model and pages_ must agree (a plugin reload that changed the set rebuilds above): never index past the model
         const Page& p = pages_[i];
         // only a page that shows is built: the current one, and every torn one
-        if (!p.torn && static_cast<int>(i) != current) { continue; }
+        if (!p.torn && static_cast<int>(i) != current && p.id != facePage_) { continue; }   // (facePage_: the Simple view's page, simple_view_kit.cpp)
         std::string sig;
         PageTab t = pageModel(p, state, sig);
         if (sigs_.changed("page:" + p.id, sig)) {

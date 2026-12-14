@@ -105,6 +105,7 @@
 #include "transmit_publish.hpp"
 #include "scope_publish.hpp"
 #include "view3d_publish.hpp"
+#include "simple_view_publish.hpp"
 #include "workspace_logic.hpp"
 #include "workspace_publish.hpp"
 #include "radio_mix_logic.hpp"
@@ -1082,6 +1083,47 @@ int main(int argc, char** argv) {
     const auto setVolume = [&](double v) { FoxCommand c = op(FOXAPI_OP_SET_VOLUME); c.num[0] = std::clamp(v, 0.0, 1.0); submit(c); };
     const auto setSquelch = [&](double db) { FoxCommand c = op(FOXAPI_OP_SET_SQUELCH); c.num[0] = db; submit(c); };
     const auto setDisplayRange = [&](double lo, double hi) { FoxCommand c = op(FOXAPI_OP_SET_DISPLAY_RANGE); c.num[0] = lo; c.num[1] = hi; submit(c); };
+
+    // THE SIMPLE VIEW (simple_view_publish.hpp, 0.99.121, lane SV1): another face on this same engine and these same plugins. Its keys send what the Standard view's keys send (the acts below), the saved choice
+    // is a raw entry of the view3d text, and the FM look it offers again is the first run's own (core/first_sound_host.hpp), started with the same four functions.
+    std::unique_ptr<foxsdr::simpleview::SimpleViewPublisher> simpleBank;   // (made below; the hooks that reach it run only after it exists)
+    foxsdr::simpleview::Hooks simpleHooks;
+    simpleHooks.band = cascade::core::firstsound::fmBandFor(cascade::core::firstsound::systemCountry());
+    simpleHooks.act = [&](const std::vector<foxsdr::simpleview::Act>& acts) {
+        using K = foxsdr::simpleview::ActKind;
+        for (const foxsdr::simpleview::Act& a : acts) {
+            switch (a.kind) {
+                case K::Run: { FoxCommand c = op(FOXAPI_OP_RUN); c.ival[0] = a.value != 0.0 ? 1 : 0; submit(c); break; }
+                case K::SetMode: setMode(static_cast<std::uint32_t>(a.value)); break;
+                case K::SetCentre: { FoxCommand c = op(FOXAPI_OP_SET_CENTRE); c.num[0] = a.value; submit(c); break; }
+                case K::Tune: setFrequency(a.value); break;
+                case K::Volume: setVolume(a.value); break;
+            }
+        }
+    };
+    simpleHooks.loadText = [&duties] { return duties.interfaceHalf().view3d; };
+    simpleHooks.saveText = [&duties](const std::string& text) {
+        cascade::core::AppConfig half = duties.interfaceHalf();
+        if (half.view3d == text) { return; }
+        half.view3d = text;
+        (void)duties.saveInterfaceHalf(half);
+    };
+    simpleHooks.spectrum = [&](std::uint64_t since, FoxSpectrumInfo& info, float* bins, std::uint32_t cap) { return api->read_spectrum(session, since, &info, bins, cap); };
+    simpleHooks.lookAgain = [&] {
+        if (!firstSoundTable) { return; }   // the first run's look has not been set up yet (the window's first two ticks)
+        cascade::core::firstsound::FirstSoundHost::Io io;
+        io.readList = [t = firstSoundTable.get()](std::uint32_t list, std::uint32_t index, FoxListItem* out) { return t->readList(list, index, out); };
+        io.fact = [t = firstSoundTable.get()](const std::string& key, std::string& out) { return t->fact(key, out); };
+        io.submit = [&](const FoxCommand& c) { submit(c); };
+        io.spectrum = [&](std::uint64_t since, FoxSpectrumInfo& info, float* bins, std::uint32_t cap) { return api->read_spectrum(session, since, &info, bins, cap); };
+        firstSound = std::make_unique<cascade::core::firstsound::FirstSoundHost>(std::move(io), cascade::core::firstsound::fmBandFor(cascade::core::firstsound::systemCountry()));
+    };
+    simpleHooks.looking = [&] { return firstSound && !firstSound->finished(); };
+    // "Tell FoxSDR where you are": until lane SM1's country and town entry is joined, leave for the Standard view's Radar fold (TOOLS), where the receiver's position is entered today
+    simpleHooks.placeOpen = [&] { simpleBank->setSimple(false); bankIndex = 2; ui->set_bank_index(2); };
+    simpleBank = std::make_unique<foxsdr::simpleview::SimpleViewPublisher>(*ui, publisher, kit, std::move(simpleHooks));
+    simpleBank->wire();
+    if (const char* sv = std::getenv("FOXSDR_SLINT_SIMPLE"); sv != nullptr && bounded.bounded()) { simpleBank->setSimple(std::string(sv) != "0"); }   // a bounded run's self-capture (scratch profile only; never set in a release)
 
     // ---- the view window and its fractions ----
     // (the selected radio's picture; a pane's gestures call the same methods on the pane's own RadioView)
@@ -3167,6 +3209,7 @@ int main(int argc, char** argv) {
                 ui->global<MenuEvents>().invoke_mode_chosen(simple);
             });
         }
+        if (!q.empty()) { add("SETTING", cascade::i18n::tr("Simple view"), cascade::i18n::tr("Show only what a beginner needs"), [&simpleBank] { simpleBank->setSimple(true); }); }   // the way in from the Standard view (typed text only: the box's first list is unchanged); the way back is "Show all controls"
         for (const auto& pl : lists.pluginNames) { add("PLUGIN", pl, publisher.simpleMenus() ? "plugin" : "fitted module", [=, &bankIndex, &publisher] { bankIndex = 1; ui->set_bank_index(1); publisher.pickModule(pl); }); }   // the DECODE bank beside it, and the module shown (lane E29)
         // PLUGINS' NOTICES (0.99.118): each one is found by the word "notice" and by its title, and opens its plugin's page, where the Notices heading is. Only
         // for typed text: the box's first list is not the place for them.
@@ -4439,6 +4482,7 @@ int main(int argc, char** argv) {
         transmitBank.publish(state); // ... and the Transmit page of kind 11 (and the key's batch for this tick)
         // THE MAP'S LOOK, from the interface half each tick (SYSTEM > Display saves it there): the aircraft icon size, the trail width and the trail style, bounded
         // as the classic window bounds them (map_compositor.hpp mapLookOf). The kit republishes the maps only when the look changed.
+        simpleBank->tick(state);   // THE SIMPLE VIEW: before the kit publishes, so a page its face asks for is built this tick
         publisher.setRadios(workspace.mask());
         publisher.setMapLook(foxsdr::slintmap::mapLookOf(duties.interfaceHalf().aircraftIconPx, duties.interfaceHalf().mapTrailWidthPx, duties.interfaceHalf().mapTrailStyle));
         publisher.setListColumns(duties.interfaceHalf().mapListColumns);
@@ -4993,6 +5037,7 @@ int main(int argc, char** argv) {
         if (name == "mutekey.own") { out = ui->get_mute_own() ? "1" : "0"; return std::string(); }
         if (name == "mutekey.tip") { const auto t = ui->get_mute_tip(); out.assign(t.data(), t.size()); return std::string(); }
         // kit.<what>: what the plugin kit holds (the bounded summary's figures, docs 6.49): plugins, tracks, panels, instruments, pictures, lines, mapPages
+        if (name == "simple.state") { out = simpleBank->stateLine(); return std::string(); }   // the Simple view: which view, which face, the rail, the stations found
         if (name.rfind("kit.", 0) == 0) {
             const std::string what = name.substr(4);
             std::size_t n = 0;
