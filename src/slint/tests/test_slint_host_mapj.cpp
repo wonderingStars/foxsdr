@@ -107,16 +107,41 @@ void sectionLayers() {
     CHECK(offeredLayer(6) == -1 && offeredLayer(-1) == -1);
     // legend: heat adds two rows, range one, the shading rows only when there is a worked / heard set
     LayerSet none;
-    CHECK(layerLegend(none, true).empty());
+    CHECK(layerLegend(none, true, true, true).empty());   // every switch off: nothing, whatever is drawn
     LayerSet l2;
     l2.set(Layer::AdsbHeat, true);
-    CHECK(layerLegend(l2, false).size() == 2u);
+    CHECK(layerLegend(l2, false, false, false).size() == 2u);
     l2.set(Layer::AdsbRange, true);
-    CHECK(layerLegend(l2, false).size() == 3u);
+    CHECK(layerLegend(l2, false, false, false).size() == 3u);
     LayerSet l3;
     l3.set(Layer::Locators, true);
-    CHECK(layerLegend(l3, false).empty());
-    CHECK(layerLegend(l3, true).size() == 2u);
+    CHECK(layerLegend(l3, false, false, false).empty());
+    CHECK(layerLegend(l3, true, false, false).size() == 2u);
+    // THE KEY EXPLAINS WHAT THE PAGE DRAWS (0.99.121, a tester on 0.99.120: "are the ribbon colors for 'Airspace or footprint' or 'APRS path' still valid? If not can you remove them from the key?").
+    // The two layers' switches are ON BY DEFAULT, and a row that followed the switch alone was on every ADS-B page, where neither is ever drawn. The row needs the switch AND a mark of its kind on the map.
+    {
+        const auto has = [](const std::vector<LegendEntry>& v, const char* label) { for (const auto& e : v) { if (e.label == label) { return true; } } return false; };
+        const LayerSet d = LayerSet::defaults();
+        CHECK(d.get(Layer::Airspaces) && d.get(Layer::AprsPaths));
+        const auto nothing = layerLegend(d, false, false, false);   // an ADS-B page with its default switches: no closed outline, no APRS path
+        CHECK(nothing.empty() && !has(nothing, "Airspace or footprint") && !has(nothing, "APRS path"));
+        const auto outline = layerLegend(d, false, true, false);     // a satellites page: a footprint is a closed outline
+        CHECK(has(outline, "Airspace or footprint") && !has(outline, "APRS path") && outline.size() == 1u);
+        const auto aprs = layerLegend(d, false, false, true);        // an APRS page with digipeater paths
+        CHECK(has(aprs, "APRS path") && !has(aprs, "Airspace or footprint") && aprs.size() == 1u);
+        const auto both = layerLegend(d, false, true, true);
+        CHECK(has(both, "Airspace or footprint") && has(both, "APRS path") && both.size() == 2u);
+        // and the switch still rules: a mark on the map with its switch off has no key row
+        LayerSet off = d;
+        off.set(Layer::Airspaces, false);
+        CHECK(!has(layerLegend(off, false, true, true), "Airspace or footprint") && has(layerLegend(off, false, true, true), "APRS path"));
+        off.set(Layer::AprsPaths, false);
+        CHECK(layerLegend(off, false, true, true).empty());
+        // the other layers' rows are not touched by what is drawn: heat and range follow their switches as before
+        LayerSet heat = d;
+        heat.set(Layer::AdsbHeat, true);
+        CHECK(layerLegend(heat, false, false, false).size() == 2u);
+    }
     // credit: the base first, then each layer that is on and has a credit
     CHECK(creditLine("Base", none, kTr) == "Base");
     CHECK(creditLine("Base", l2, kTr).find("Base | Heat map") == 0u);

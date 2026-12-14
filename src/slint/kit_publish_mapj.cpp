@@ -332,6 +332,7 @@ std::string KitPublisher::drawMapLayers(MapSurface& s, MapPage* pg, bool trailsO
     j.gridLevel = grid;
     j.labelCount = static_cast<int>(labels.size());
     j.lineCount = static_cast<int>(lines.size());
+    j.closedCount = static_cast<int>(closed.size());
     sig += "J" + std::to_string(j.cellCount) + "." + std::to_string(grid) + "." + std::to_string(lines.size()) + "." + std::to_string(closed.size()) + std::to_string(outline.size());
     return status;
 }
@@ -428,7 +429,7 @@ void KitPublisher::fillMapJModel(MapSurface& s, MapPage* pg, const std::string& 
             for (int b = cascade::gui::kAltBandCount - 1; b >= 0; --b) { const auto& st = cascade::gui::altBandStyle(b); legend.push_back({ss(st.label), slint::Color::from_argb_uint8(255, st.r, st.g, st.b), false}); }
         }
     }
-    for (const mj::LegendEntry& e : mj::layerLegend(j.layers, !mj_.locatorMarks.empty())) { legend.push_back({ss(tr(e.label)), colourOf(e.rgba)}); }
+    for (const mj::LegendEntry& e : mj::layerLegend(j.layers, !mj_.locatorMarks.empty(), j.closedCount > 0, j.lineCount > 0)) { legend.push_back({ss(tr(e.label)), colourOf(e.rgba)}); }
     m.legend = model(std::move(legend));
     m.attribution = ss(mj::creditLine(std::string(m.attribution), j.layers, trFn()));
     m.j = jm;
@@ -676,6 +677,7 @@ std::string KitPublisher::mapJState(const std::string& what) const {
     if (what == "grid") { return std::to_string(j.gridLevel); }
     if (what == "labels") { return std::to_string(j.labelCount); }
     if (what == "lines") { return std::to_string(j.lineCount); }
+    if (what == "closedOutlines") { return std::to_string(j.closedCount); }   // 0.99.121: the closed outlines in the last compose (the key's "Airspace or footprint" row)
     if (what == "ribbonTrails") { return std::to_string(j.ribbonTrails); }   // E39: trails coloured by altitude in the last compose
     if (what == "pathsDrawn") { return std::to_string(j.pathsDrawn); }         // E39: the plugin's paths the last compose was handed
     if (what == "hidden") { return std::to_string(j.hiddenByFilter); }
