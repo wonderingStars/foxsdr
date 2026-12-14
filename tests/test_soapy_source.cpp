@@ -884,6 +884,101 @@ int main() {
         CHECK(lastHint().empty());
 
         setEnv(saved);
+
+        // --- the OPEN of a saved uhd row with no type (LB2, 0.99.121, crash row 52) --------------------------------------------------------------------
+        //
+        // Lane HB1's real-B200 test saw the crash only here: SoapySDR's Device::make runs UHD's find with the saved row as the hint, and a row with no type
+        // makes every family search. The open asks the USB bus (a stand-in listing here) and, when the row's serial is a B200 on it, adds type=b200 to what
+        // Device::make is given. The stand-in find above records the hint, so what is shown is what UHD's find would have been asked.
+        using cascade::gui::UsbVidPidSerial;
+        std::atomic<int> listings{0};
+        const auto setBus = [&listings](std::vector<UsbVidPidSerial> bus) {
+            SoapySource::setUsbSerialListerForTest([&listings, bus] {
+                listings.fetch_add(1);
+                return bus;
+            });
+        };
+        // The hint UHD's find was asked with by one open of `args` (a "<never asked>" key if the find was never reached).
+        const auto hintOfOpen = [&](const std::string& args) -> SoapySDR::Kwargs {
+            const std::size_t before = asked();
+            {
+                SoapySource src;
+                (void)src.open(args);
+            }
+            std::lock_guard<std::mutex> lk(g_uhdHintMutex);
+            if (g_uhdHints.size() <= before) { return SoapySDR::Kwargs{{"<never asked>", ""}}; }
+            return g_uhdHints.back();
+        };
+        const auto typeOf = [](const SoapySDR::Kwargs& k) {
+            const auto it = k.find("type");
+            return it == k.end() ? std::string("<no type>") : it->second;
+        };
+        const auto serialOf = [](const SoapySDR::Kwargs& k) {
+            const auto it = k.find("serial");
+            return it == k.end() ? std::string("<no serial>") : it->second;
+        };
+        std::printf("--- the open of a saved uhd row with no type ---\n");
+
+        // a B200 with this serial is on the bus: UHD's find is asked with type=b200 beside the row's own keys
+        setBus({{0x0bda, 0x2838, "00000001"}, {0x2500, 0x0020, "STANDIN1"}});
+        listings = 0;
+        SoapySDR::Kwargs hint = hintOfOpen("driver=uhd,serial=STANDIN1");
+        CHECK(listings.load() == 1);
+        CHECK(typeOf(hint) == "b200");
+        CHECK(serialOf(hint) == "STANDIN1");
+        // the same with the display keys a saved row carries (label, name, product are dropped by the open, the type is still added)
+        hint = hintOfOpen("driver=uhd,label=B200 STANDIN1,name=,product=B200,serial=STANDIN1");
+        CHECK(typeOf(hint) == "b200");
+        CHECK(hint.find("label") == hint.end());
+
+        // NOT on the bus (another serial, an empty bus, another kind of device with that serial, a B100): no type, exactly as before
+        setBus({{0x2500, 0x0020, "OTHER9"}});
+        CHECK(typeOf(hintOfOpen("driver=uhd,serial=STANDIN1")) == "<no type>");
+        setBus({});
+        CHECK(typeOf(hintOfOpen("driver=uhd,serial=STANDIN1")) == "<no type>");
+        setBus({{0x2500, 0x0002, "STANDIN1"}});
+        CHECK(typeOf(hintOfOpen("driver=uhd,serial=STANDIN1")) == "<no type>");
+        setBus({{0x2500, 0x0020, "standin1"}});
+        CHECK(typeOf(hintOfOpen("driver=uhd,serial=STANDIN1")) == "<no type>");
+
+        // rows that are not the shape never ask the bus at all: a type already there is kept, a network key, no serial, another driver, a row the program wrote
+        setBus({{0x2500, 0x0020, "STANDIN1"}});
+        listings = 0;
+        CHECK(typeOf(hintOfOpen("driver=uhd,serial=STANDIN1,type=x300")) == "x300");
+        CHECK(typeOf(hintOfOpen("driver=uhd,serial=STANDIN1,type=b200")) == "b200");
+        CHECK(typeOf(hintOfOpen("driver=uhd,serial=STANDIN1,addr=192.0.2.10")) == "<no type>");
+        CHECK(typeOf(hintOfOpen("driver=uhd,product=B200")) == "<no type>");
+        CHECK(typeOf(hintOfOpen("driver=uhd")) == "<no type>");
+        (void)SoapySource().open("driver=standinnone,serial=STANDIN1");
+        CHECK(listings.load() == 0);
+
+        // a listing that throws, or that is slow, never holds the open: the row is opened as it is, after at most the bound
+        SoapySource::setUsbSerialListerForTest([]() -> std::vector<UsbVidPidSerial> { throw std::runtime_error("listing failed"); });
+        CHECK(typeOf(hintOfOpen("driver=uhd,serial=STANDIN1")) == "<no type>");
+        std::mutex gateM;
+        std::condition_variable gateCv;
+        bool gateOpen = false;
+        SoapySource::setUsbSerialListerForTest([&]() -> std::vector<UsbVidPidSerial> {
+            std::unique_lock<std::mutex> lk(gateM);
+            gateCv.wait_for(lk, std::chrono::seconds(10), [&] { return gateOpen; });
+            return {{0x2500, 0x0020, "STANDIN1"}};
+        });
+        SoapySource::setUsbLookupWaitForTest(std::chrono::milliseconds(150));
+        const auto t0 = std::chrono::steady_clock::now();
+        hint = hintOfOpen("driver=uhd,serial=STANDIN1");
+        const auto waitedMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        CHECK(typeOf(hint) == "<no type>");
+        CHECK(waitedMs >= 100);
+        CHECK(waitedMs < 3000);   // bounded by the wait, not by the listing (which is held for up to 10 s)
+        {
+            std::lock_guard<std::mutex> lk(gateM);
+            gateOpen = true;
+        }
+        gateCv.notify_all();
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));   // let the late listing finish before the stand-ins go away
+        SoapySource::setUsbLookupWaitForTest(std::chrono::milliseconds(1500));
+        SoapySource::setUsbSerialListerForTest(nullptr);
+        SoapySource::setUsbSerialListerForTest(nullptr);
     }
 
     // --- enumerate(): completes, well-formed, repeatable ---------------------

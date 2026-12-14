@@ -166,9 +166,10 @@ inline std::string driverOf(const std::string& args) {
     return std::string();
 }
 
-// The value of one key of a SoapySDR argument string ("a=1, type = b200"), lower-cased, with the spaces round the name and the value taken off;
-// the empty string when the key is absent. `present` says whether the key was there at all (a key with an empty value is present).
-inline std::string argOf(const std::string& args, const std::string& key, bool* present = nullptr) {
+// The value of one key of a SoapySDR argument string ("a=1, type = b200"), with the spaces round the name and the value taken off and the CASE OF THE VALUE KEPT
+// (the name is matched in lower case: `key` is given lower-case); the empty string when the key is absent. `present` says whether the key was there at all (a key
+// with an empty value is present).
+inline std::string rawArgOf(const std::string& args, const std::string& key, bool* present = nullptr) {
     if (present != nullptr) { *present = false; }
     std::size_t pos = 0;
     while (pos <= args.size()) {
@@ -187,13 +188,18 @@ inline std::string argOf(const std::string& args, const std::string& key, bool* 
             trim(value);
             if (lowerAscii(name) == key) {
                 if (present != nullptr) { *present = true; }
-                return lowerAscii(value);
+                return value;
             }
         }
         if (end == args.size()) { break; }
         pos = end + 1;
     }
     return std::string();
+}
+
+// The same, with the value lower-cased: the form every "is it a B200 / is it uhd" comparison uses.
+inline std::string argOf(const std::string& args, const std::string& key, bool* present = nullptr) {
+    return lowerAscii(rawArgOf(args, key, present));
 }
 
 // A SAVED OR OPEN UHD RADIO THAT IS POSITIVELY A USB B200 (the B200, B210, B200mini and B205mini share UHD's device type "b200"): the row the search
@@ -369,6 +375,63 @@ inline bool anyUsrpUsbId(const std::vector<UsbVidPid>& presentUsb) {
         if (isUsrpUsbId(id)) { return true; }
     }
     return false;
+}
+
+// ---------------------------------------------------------------------------
+// THE OPEN OF A SAVED UHD ROW THAT HAS NO TYPE (LB2, 0.99.121, crash row 52)
+// ---------------------------------------------------------------------------
+//
+// A saved radio the program wrote carries `type=b200` and its open is already B200-only. A hand-written row - "driver=uhd,serial=<S>" - has no type, so
+// SoapySDR's Device::make runs UHD's find with no type in the hint: every Ettus family at once, three of them on one shared libusb context (libusb issue 1793,
+// fixed in libusb 1.0.30), and a network broadcast for three more. On the owner's real B200 that open was the ONE path that crashed (1 of 60 starts of the
+// released program, lane HB1). The fix is the one the scan already has: tell UHD the type. It is told ONLY when that is provably right - the row's serial is
+// the serial of a B200-family USB device that is on the bus now - because a type cannot be invented for a row that may name a network radio.
+//
+// One USB device as the read-only listing reports it, with the serial string its descriptor gave (usb::enumerateWinUsb / enumerateUnbound; nothing is opened).
+struct UsbVidPidSerial {
+    std::uint16_t vid = 0;
+    std::uint16_t pid = 0;
+    std::string serial;
+};
+
+// THE USB IDS OF THE RADIOS UHD CALLS type "b200" (the B200, B210, B200mini, B205mini, B206mini): 2500:0020..0023, and National Instruments' own 3923:7813 /
+// 3923:7814 (b200_vid_pid_pairs in UHD host/lib/usrp/b200/b200_impl.hpp, the list b200_find searches; the same ids isUsrpUsbId's comment cites). The Ettus
+// vendor id alone is NOT enough here: 2500:0002 is the B100 and fffe:0002 the USRP1, which are other families that UHD's `type` does not call "b200".
+inline bool isB200FamilyUsbId(std::uint16_t vid, std::uint16_t pid) {
+    if (vid == 0x2500) { return pid >= 0x0020 && pid <= 0x0023; }
+    if (vid == 0x3923) { return pid == 0x7813 || pid == 0x7814; }
+    return false;
+}
+
+// Whether a saved row is the shape this rule is about: `driver=uhd`, a serial, NO `type` key at all and none of the keys that name a network or PCIe address.
+inline bool isTypelessUhdRowWithSerial(const std::string& args) {
+    if (detail::driverOf(args) != "uhd") { return false; }
+    bool hasType = false;
+    detail::argOf(args, "type", &hasType);
+    if (hasType) { return false; }
+    for (const char* netKey : {"addr", "second_addr", "mgmt_addr", "resource"}) {
+        bool present = false;
+        detail::argOf(args, netKey, &present);
+        if (present) { return false; }
+    }
+    bool hasSerial = false;
+    const std::string serial = detail::rawArgOf(args, "serial", &hasSerial);
+    return hasSerial && !serial.empty();
+}
+
+// WHAT Device::make IS GIVEN for a saved row: the row as it is, or - for a typeless uhd row whose serial is, exactly (case and all), the serial of a
+// B200-family USB device in `present` - the row with `type=b200` added. Any doubt (another driver, a type already there, a network key, no serial, no such
+// device on the bus, a serial the bus walk could not read) returns `args` untouched, so the open is exactly what it was. The saved row is never rewritten.
+inline std::string withUsbB200Type(const std::string& args, const std::vector<UsbVidPidSerial>& present) {
+    if (!isTypelessUhdRowWithSerial(args)) { return args; }
+    const std::string serial = detail::rawArgOf(args, "serial");
+    for (const UsbVidPidSerial& d : present) {
+        if (!isB200FamilyUsbId(d.vid, d.pid)) { continue; }
+        // A bus-generated instance id ("7&38A180A5&0&0000") is what Windows answers for a device that reports no serial: it names no radio.
+        if (d.serial.empty() || d.serial.find('&') != std::string::npos) { continue; }
+        if (d.serial == serial) { return args + ",type=b200"; }
+    }
+    return args;
 }
 
 // Which SoapySDR drivers this scan should not ask, because nothing of theirs

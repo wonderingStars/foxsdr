@@ -564,6 +564,10 @@ const KnownWait kKnownWaits[] = {
     {"src/source/soapy_source.hpp", "kStreamHealthWindow", 0,
      "not a wait at all - the length of the window the read loop tallies before it writes "
      "its stream-health line; nothing ever sleeps or blocks on it"},
+    {"src/source/soapy_source.cpp", "kUsbLookupWait", 0,
+     "the OPEN's bound (LB2) on the read-only USB listing it takes for a saved uhd row with no type, spent inside "
+     "SoapySource::open on the open's worker or in the start-up restore; the shutdown path (stop()/teardown) never "
+     "calls open, so it never spends it"},
     {"src/source/soapy_source.hpp", "kLateCallGrace", 0,
      "not a wait at all - the age past which a late retune or stream start is given up by "
      "the next entry or the read loop; nothing blocks on it, and the shutdown path "
