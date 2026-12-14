@@ -142,7 +142,7 @@ struct SetupOutcome {
 };
 
 // Writes the outcome into the settings the host owns, through the config's own fields: the receiver position (only when a position was given), the usage-reports switch and the source
-// kind (the radio's driver word, when a radio worked). Returns false and changes nothing when `cfg` is null.
+// kind (the radio's driver word, when a radio worked) and the look (AppConfig::uiLook). Returns false and changes nothing when `cfg` is null.
 bool applyOutcomeToConfig(const SetupOutcome& o, AppConfig* cfg);
 
 // ---- the look: which program opens ---------------------------------------------------------------------------------------------------------------------------------

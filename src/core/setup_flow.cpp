@@ -332,6 +332,7 @@ bool applyOutcomeToConfig(const SetupOutcome& o, AppConfig* cfg) {
         cfg->rxLonDeg = o.location.lonDeg;
     }
     cfg->telemetryEnabled = o.usageReports;
+    cfg->uiLook = lookWord(o.look);
     if ((o.radio == RadioOutcome::Working || o.radio == RadioOutcome::WorkingNoSignal) && !o.radioDriver.empty()) { cfg->sourceKind = o.radioDriver; }
     return true;
 }
