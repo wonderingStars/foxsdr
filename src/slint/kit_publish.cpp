@@ -1162,9 +1162,9 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
                 case tl::Column::Speed: widths.push_back(62.f); break;
                 case tl::Column::Course: case tl::Column::Bearing: case tl::Column::Seen: widths.push_back(56.f); break;
                 case tl::Column::Note: widths.push_back(0.f); break;
-                case tl::Column::VerticalRate: widths.push_back(96.f); break;
-                case tl::Column::SelectedAltitude: widths.push_back(112.f); break;   // the heading "Selected altitude" is the wider text
-                case tl::Column::SelectedHeading: widths.push_back(106.f); break;
+                case tl::Column::VerticalRate: widths.push_back(112.f); break;   // "VERTICAL RATE" in the header face, measured in the 0.99.121 drive shot (96 cut it to "VERTICAL R..."); the three new columns plus the default three must fit in the half of a 1600 px window the list is capped at
+                case tl::Column::SelectedAltitude: widths.push_back(128.f); break;   // the heading "Selected altitude" is the widest text
+                case tl::Column::SelectedHeading: widths.push_back(112.f); break;   // "SELECTED HEADING" is clipped to "SELECTED HE..." when all three new columns and the default three are shown in a 1600 px window (the list is capped at half the map row); the values are whole
             }
         }
         // THE LIST IS AT LEAST AS WIDE AS ITS COLUMNS NEED (each at its width, Note at 70 px, and 16 px for the edges and the scroll bar): the
