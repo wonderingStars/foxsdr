@@ -32,19 +32,19 @@ const char* locationSubtitleDraft() { return tr("So FoxSDR can show aircraft nea
 enum Icon { kNone = 0, kDown = 1, kWarn = 2, kUsb = 3, kAnt = 4, kLock = 5, kRing = 6, kSpk = 7, kPin = 8, kCheck = 9 };
 
 std::string fmt1(const char* f, int a) {
-    char b[256];
-    std::snprintf(b, sizeof(b), f, a);
-    return b;
+    std::string out;
+    cascade::core::formatUtf8(out, f, a);
+    return out;
 }
 std::string fmt2(const char* f, int a, int c) {
-    char b[256];
-    std::snprintf(b, sizeof(b), f, a, c);
-    return b;
+    std::string out;
+    cascade::core::formatUtf8(out, f, a, c);
+    return out;
 }
 std::string fmtS(const char* f, const std::string& a) {
-    char b[512];
-    std::snprintf(b, sizeof(b), f, a.c_str());
-    return b;
+    std::string out;
+    cascade::core::formatUtf8(out, f, a.c_str());
+    return out;
 }
 
 bool isLink(sc::Button b) {
@@ -647,7 +647,7 @@ void SetupHost::buildPlugins(SetupView& v) {
         it.title = p.name;
         if (p.state >= 2) { ++finished; }
         switch (p.state) {
-        case 0: it.state = tr("Waiting"); break;
+        case 0: it.state = tr("Waiting"); it.icon = kRing; break;
         case 1: it.state = tr("Downloading..."); it.icon = kDown; break;
         case 2: it.state = tr("Installed"); it.tone = 1; it.icon = kCheck; break;
         default: it.state = tr("Could not be installed"); it.tone = 3; it.icon = kWarn; break;
@@ -753,7 +753,7 @@ SetupView SetupHost::view() {
             it.title = tr(antennaLabel(a));
             it.sub = tr(antennaBlurb(a));
             it.ticked = flow_.antennas().has(a);
-            it.icon = i;   // the card's own drawing, by its place
+            it.icon = kAnt;
             v.items.push_back(std::move(it));
         }
         const int n = flow_.antennaCount();
@@ -817,7 +817,7 @@ SetupView SetupHost::view() {
             it.sub = tr(l.a);
             it.tag = tr(l.b);   // the small third line
             it.selected = flow_.look() == l.look;
-            it.icon = static_cast<int>(l.look);
+            it.icon = kNone;
             if (l.look == Look::Simple) { it.state = tr("Easiest"); }
             v.items.push_back(std::move(it));
         }

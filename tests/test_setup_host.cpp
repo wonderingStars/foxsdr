@@ -7,6 +7,7 @@
 #include "core/setup_host.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -260,6 +261,18 @@ void testSoundOrder() {
     CHECK(r.host->act("back"));
     CHECK(r.screen() == Screen::Sound);
     CHECK(r.host->act("back"));
+    CHECK(!r.sound->playing);
+}
+
+// Leaving the Sound step while the tune is playing stops it (the person went Back; nothing may go on playing under the next screen).
+void testLeavingSoundStopsTheTune() {
+    Rig r("soundleave");
+    addRtl(r.w.inv, "USB\\A", true);
+    passWelcomeAndRadio(r);
+    CHECK(r.screen() == Screen::Sound);
+    CHECK(r.sound->playing);
+    CHECK(r.host->act("back"));
+    CHECK(r.screen() == Screen::Radio);
     CHECK(!r.sound->playing);
 }
 
@@ -564,9 +577,9 @@ void testPluginsInstallIntoTheChosenFolder() {
     Rig r("plugins");
     driveToLook(r);
     CHECK(r.host->act("plug.all"));
-    for (int i = 0; i < 400 && r.screen() == Screen::PluginsInstall && !r.host->flow().pluginsInstalledDone(); ++i) {
+    for (int i = 0; i < 2000 && r.screen() == Screen::PluginsInstall && !r.host->flow().pluginsInstalledDone(); ++i) {   // the installs run on their own thread: real time must pass
         r.pump(1, 50);
-        std::this_thread::yield();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     CHECK(r.host->flow().pluginsInstalledDone());
     CHECK(!r.store->calls.empty());
@@ -585,7 +598,7 @@ void testPluginsOffline() {
     r.store->offline = true;
     driveToLook(r);
     CHECK(r.host->act("plug.all"));
-    for (int i = 0; i < 400 && !r.host->flow().pluginsInstalledDone(); ++i) { r.pump(1, 50); std::this_thread::yield(); }
+    for (int i = 0; i < 2000 && !r.host->flow().pluginsInstalledDone(); ++i) { r.pump(1, 50); std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
     CHECK(r.host->flow().pluginsInstalledDone());
     const SetupView v = r.host->view();
     CHECK(!v.subtitle.empty());                                       // one line, and setup goes on
@@ -630,6 +643,7 @@ int main() {
     testSecondRadioCannotBeSelectedWhileNotUsable();
     testGuard();
     testSoundOrder();
+    testLeavingSoundStopsTheTune();
     testSoundWithNoOutputs();
     testWholeRunAndTheEnd();
     testSimpleAndStandardUseTheViewWriter();

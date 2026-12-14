@@ -122,6 +122,7 @@
 #include "lanek_publish.hpp"   // screen lane K (docs/multi-radio-records/screen-k.md)
 #include "lanel_publish.hpp"   // screen lane L (docs/multi-radio-records/screen-l.md)
 #include "setup_publish.hpp"   // the plugin setup walkthrough (docs/setup-walkthrough.md)
+#include "setup_win_run.hpp"   // 0.99.121 SW1: the first-run setup window
 #include "net_radio_setup_publish.hpp"   // the setup screen of a radio found on the local network (lane F2 of 0.99.118)
 #include "core/file_pick.hpp"
 #include "desk_logic.hpp"
@@ -404,6 +405,33 @@ int main(int argc, char** argv) {
         // A CJK language is drawable only where the machine has a face for it (docs 6.62): a saved Japanese on a machine with no Japanese face is kept but not applied, as the classic window does.
         cascade::i18n::setDrawablePredicate(&foxsdr::slintfonts::languageDrawable);
         inForce = cascade::i18n::setLanguage(languageSetting);
+    }
+
+    // 0.99.121, lane SW1: THE FIRST-RUN SETUP WINDOW (src/slint/setup_win_run.hpp), shown BEFORE the main window is made: a new or half-done profile gets the whole setup, an existing profile only the
+    // "Your radio is not working. Fix it now?" sheet (RK1's rules: once a day, never while a radio works). Closing it means "open FoxSDR anyway"; nothing is sent. Not in a bounded (scripted) run.
+    bool newSetupShown = false;
+    std::unique_ptr<foxsdr::setupwin::SetupSession> rerunSetup;
+    const auto setupInputs = [&] {
+        foxsdr::setupwin::RunInputs ri;
+        ri.api = api;
+        ri.engine = handle;
+        ri.session = session;
+        ri.configPath = configPath;
+        ri.createWindow = [&] {
+            const foxsdr::slintguard::RendererChoice renderer(gfxMark.present);
+            return SetupWindow::create();
+        };
+        ri.prepareWindow = [&](SetupWindow& w) {
+            const foxsdr::slintfonts::Registered faces = foxsdr::slintfonts::registerForLanguage(w.window(), inForce);
+            w.global<Theme>().set_cjk_family(ss(faces.family));
+        };
+        // SV1's one writer of the saved Simple / Standard choice binds here at the merge (simple_view_publish.cpp); until then only the answers file and the window choice are kept.
+        ri.saveViewChoice = {};
+        return ri;
+    };
+    if (boot.frames < 0 && !bounded.bounded() && !configPath.empty()) {
+        const foxsdr::setupwin::RunOutcome r = foxsdr::setupwin::runAtStart(setupInputs());
+        newSetupShown = r.shown;
     }
 
     // THE START-UP GUARD, STARTED BEFORE THE WINDOW EXISTS (first_frame_guard.hpp): creating the window and drawing its first frames are where a
@@ -1389,7 +1417,8 @@ int main(int argc, char** argv) {
                 e.push_back(entry(MenuItemKind::Item, 602, "Key bindings", "F7"));
                 e.push_back(entry(MenuItemKind::Item, 603, "Save a screenshot", "Ctrl W"));
                 e.push_back(entry(MenuItemKind::Item, 610, cascade::i18n::tr("Help topics"), "Ctrl F1"));   // lane X: the help that opens in this window, with no network
-                if (tourp && tourp->entryAllowed()) { e.push_back(entry(MenuItemKind::Item, 611, cascade::i18n::tr("Take the tour"))); }   // the first-launch tour, by hand (not while the website has switched it off)
+                if (tourp && tourp->entryAllowed()) { e.push_back(entry(MenuItemKind::Item, 611, cascade::i18n::tr("Take the tour"))); }
+                e.push_back(entry(MenuItemKind::Item, 612, cascade::i18n::tr("Run the first-time setup again")));   // 0.99.121 SW1: the setup window, from the running program   // the first-launch tour, by hand (not while the website has switched it off)
                 e.push_back(entry(MenuItemKind::Item, 605, "Help: the manual"));
                 e.push_back(entry(MenuItemKind::Item, 606, "Keyboard shortcuts", "Shift F1"));
                 e.push_back(entry(MenuItemKind::Item, 607, "Recordings..."));
@@ -1868,6 +1897,17 @@ int main(int argc, char** argv) {
             case 103: showNudges = !showNudges; ui->set_show_nudges(showNudges); break;
             case 107: laneC.toggleStepLock(); break;                                   // T3
             case 108: laneC.toggleDelta(workspace.selectedRadio()); break;             // T8
+            case 612: {   // 0.99.121 SW1: "Run the first-time setup again": the same window, inside the running program (no event loop of its own); closing it loses nothing
+                if (rerunSetup && rerunSetup->active()) { break; }
+                foxsdr::setupwin::RunInputs ri = setupInputs();
+                ri.mode = cascade::core::setup::SetupHost::Mode::Setup;
+                ri.origin = cascade::core::setup::Origin::Rerun;
+                ri.guard = cascade::core::setup::checkRunIdentity(cascade::core::setup::systemIdentityPort());
+                rerunSetup = std::make_unique<foxsdr::setupwin::SetupSession>(std::move(ri));
+                if (!rerunSetup->start()) { rerunSetup.reset(); break; }
+                rerunSetup->onDone([&] { if (rerunSetup && rerunSetup->outcome().finish.classic && rerunSetup->outcome().finish.done) { handoverHost.choose(); } });   // Classic was chosen: the existing hand-over opens the Legacy window
+                break;
+            }
             case 606: laneC.openShortcuts(foxsdr::slintsystem::keyTableFromConfig(duties.interfaceHalf().keyBindings)); break;   // U10
             case 607: laneC.openRecordings(); break;                                   // P11
             case 610: if (laneXp) { laneXp->openHelp(); } break;                       // lane X, G5-14
@@ -2193,7 +2233,7 @@ int main(int argc, char** argv) {
         e.exportsDir = settingsFolder.empty() ? std::string() : (settingsFolder / "exports").string();
         e.version = cascade::versionString();
         e.bounded = bounded.bounded();
-        e.firstRun = laneKFirstRun;
+        e.firstRun = laneKFirstRun && !newSetupShown;   // 0.99.121 SW1: the new setup window took over the first run
         e.restoredFrom = restored.restoredFrom;   // the settings came back from a dated copy: the window says so once (review core-1 finding 2)
         e.submit = [&](const FoxCommand& c, std::uint32_t radio) { submit(c, radio); };
         e.nowMs = [] { return static_cast<double>(nowMs()); };
