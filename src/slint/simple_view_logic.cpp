@@ -299,4 +299,22 @@ std::string farthestText(const std::vector<AircraftRow>& rows, cc::access::UnitS
     return cc::formatText(cascade::i18n::tr("Farthest heard: %s"), d.c_str());
 }
 
+std::vector<Act> actsForPlay(bool runningNow) { return {Act{ActKind::Run, runningNow ? 0.0 : 1.0}}; }
+
+std::vector<Act> actsForStation(const RadioIn& radio, const cc::firstsound::Band& band, double hz) {
+    std::vector<Act> out;
+    if (!(hz > 0.0) || !std::isfinite(hz)) { return out; }
+    if (hz >= band.loHz && hz <= band.hiHz && radio.demod != kDemodWfm) { out.push_back({ActKind::SetMode, static_cast<double>(kDemodWfm)}); }
+    const bool seen = radio.spanHz > 0.0 && std::fabs(hz - radio.centreHz) <= 0.4 * radio.spanHz;
+    if (!seen) { out.push_back({ActKind::SetCentre, hz}); }
+    out.push_back({ActKind::Tune, hz});
+    return out;
+}
+
+std::vector<Act> actsForVolume(const RadioIn& radio, int stepDelta) {
+    const double next = volumeAfter(radio.volume, stepDelta);
+    if (volumeStepsOf(next) == volumeStepsOf(radio.volume)) { return {}; }
+    return {Act{ActKind::Volume, next}};
+}
+
 }  // namespace foxsdr::simpleview

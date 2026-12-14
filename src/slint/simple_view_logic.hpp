@@ -145,4 +145,44 @@ std::string aircraftCountText(std::size_t placed);
 // "Farthest heard: 141 km" from the rows, "" when none has a distance.
 std::string farthestText(const std::vector<AircraftRow>& rows, cascade::core::access::UnitSystem units);
 
+// ---------------------------------------------------------------------------------------------------------------------------------
+// what the keys send to the engine, and the view switch
+// ---------------------------------------------------------------------------------------------------------------------------------
+// A key never talks to the engine directly: it names the acts, the publisher turns each into the command the same Standard-view key sends (FOXAPI_OP_RUN, _SET_MODE, _SET_CENTRE, _SET_FREQUENCY,
+// _SET_VOLUME). So the automatic choices are testable without an engine.
+enum class ActKind { Run, SetMode, SetCentre, Tune, Volume };
+struct Act {
+    ActKind kind = ActKind::Run;
+    double value = 0.0;   // Run: 1 start / 0 stop; SetMode: the FOXAPI_DEMOD_* number; SetCentre and Tune: Hz; Volume: 0..1
+};
+inline constexpr unsigned kDemodWfm = 2;   // FOXAPI_DEMOD_WFM (the publisher checks it against the header)
+
+struct RadioIn {
+    bool running = false;
+    double tunedHz = 0.0, centreHz = 0.0, spanHz = 0.0;   // spanHz: the sample rate, what the radio sees
+    double volume = 0.0;
+    unsigned demod = 0;
+};
+// The one play key: starts a stopped radio, stops a running one.
+std::vector<Act> actsForPlay(bool runningNow);
+// A station chosen from the chips or the previous / next keys: WFM when it is inside the FM band and the mode is another (the Standard view's default for the band), the centre moved first when the
+// station is not inside the middle 80 % of what the radio sees (or that is not known), then the tune.
+std::vector<Act> actsForStation(const RadioIn& radio, const cascade::core::firstsound::Band& band, double hz);
+// One tenth up or down; nothing when the volume is already at that end.
+std::vector<Act> actsForVolume(const RadioIn& radio, int stepDelta);
+
+// THE VIEW AND THE RAIL CHOICE. Whether the Simple view is up (the saved choice) and which rail item is chosen. Switching the view never acts on the engine, so a radio that plays keeps playing.
+class Session {
+public:
+    explicit Session(const std::string& saved) : simple_(simpleOfSaved(saved)) {}
+    bool simple() const { return simple_; }
+    std::vector<Act> setSimple(bool simple) { simple_ = simple; return {}; }
+    const std::string& chosen() const { return chosen_; }
+    void choose(const std::string& id) { chosen_ = id; }
+    std::string saved() const { return savedOfSimple(simple_); }
+private:
+    bool simple_ = false;
+    std::string chosen_ = kRadioId;
+};
+
 }  // namespace foxsdr::simpleview

@@ -284,6 +284,73 @@ void aircraft() {
     CHECK(farthestText({h}, UnitSystem::Metric).empty());
 }
 
+// THE AUTOMATIC CHOICES: what each key sends to the engine, as a list of acts the publisher turns into commands. The Standard view's defaults: WFM inside the FM band, the centre moved when the station is
+// outside what the radio sees, nothing else.
+void acts() {
+    using K = ActKind;
+    const auto same = [](const std::vector<Act>& a, std::initializer_list<std::pair<K, double>> want) {
+        if (a.size() != want.size()) { return false; }
+        std::size_t i = 0;
+        for (const auto& w : want) {
+            if (a[i].kind != w.first || std::fabs(a[i].value - w.second) > 1e-6) { return false; }
+            ++i;
+        }
+        return true;
+    };
+    // the one play key: starts when stopped, stops when running
+    CHECK(same(actsForPlay(false), {{K::Run, 1.0}}));
+    CHECK(same(actsForPlay(true), {{K::Run, 0.0}}));
+    const cascade::core::firstsound::Band fm{87.5e6, 108.0e6};
+    RadioIn in;
+    in.running = true; in.centreHz = 98.0e6; in.spanHz = 2.4e6; in.tunedHz = 98.4e6; in.volume = 0.5; in.demod = kDemodWfm;
+    // a station near the centre, already WFM: only the tune
+    CHECK(same(actsForStation(in, fm, 98.8e6), {{K::Tune, 98.8e6}}));
+    // another mode: WFM first
+    RadioIn nfm = in;
+    nfm.demod = 1u;
+    CHECK(same(actsForStation(nfm, fm, 98.8e6), {{K::SetMode, 2.0}, {K::Tune, 98.8e6}}));
+    // a station the radio does not see: the centre moves first
+    CHECK(same(actsForStation(in, fm, 105.5e6), {{K::SetCentre, 105.5e6}, {K::Tune, 105.5e6}}));
+    // outside the band the mode is not ours to choose
+    CHECK(same(actsForStation(nfm, fm, 121.5e6), {{K::SetCentre, 121.5e6}, {K::Tune, 121.5e6}}));
+    // a stopped radio is tuned the same way (the play key starts it)
+    RadioIn stopped = in;
+    stopped.running = false;
+    CHECK(same(actsForStation(stopped, fm, 98.8e6), {{K::Tune, 98.8e6}}));
+    // no span known: the centre is moved, never guessed
+    RadioIn nospan = in;
+    nospan.spanHz = 0.0;
+    CHECK(same(actsForStation(nospan, fm, 98.8e6), {{K::SetCentre, 98.8e6}, {K::Tune, 98.8e6}}));
+    // the volume: one tenth a key, never past the ends, nothing sent when nothing changes
+    CHECK(same(actsForVolume(in, 1), {{K::Volume, 0.6}}));
+    CHECK(same(actsForVolume(in, -1), {{K::Volume, 0.4}}));
+    RadioIn loud = in;
+    loud.volume = 1.0;
+    CHECK(actsForVolume(loud, 1).empty());
+    RadioIn quiet = in;
+    quiet.volume = 0.0;
+    CHECK(actsForVolume(quiet, -1).empty());
+}
+
+// THE VIEW SWITCH: moving between the Simple and the Standard view sends the engine nothing, so a radio that plays keeps playing, and what the person chose in the rail is still chosen on the way back.
+void session() {
+    Session fresh("");
+    CHECK(!fresh.simple());   // no saved choice: the Standard view
+    CHECK(Session("1").simple());
+    CHECK(!Session("yes").simple());
+    Session s("1");
+    s.choose("plugin:adsb-decoder.dll");
+    CHECK(s.chosen() == "plugin:adsb-decoder.dll");
+    CHECK(s.setSimple(false).empty());
+    CHECK(!s.simple() && s.saved().empty());
+    CHECK(s.chosen() == "plugin:adsb-decoder.dll");   // still chosen on the way back
+    CHECK(s.setSimple(true).empty());
+    CHECK(s.simple() && s.saved() == "1");
+    CHECK(s.setSimple(true).empty());   // the same again: still nothing
+    // a face that went away while the other view was up falls back to the radio
+    CHECK(railChoiceAfter(railOf({}), s.chosen()) == kRadioId);
+}
+
 }  // namespace
 
 int main() {
@@ -294,5 +361,7 @@ int main() {
     stations();
     tuning();
     aircraft();
+    acts();
+    session();
     return testSummary("test_slint_host_simple_view");
 }
