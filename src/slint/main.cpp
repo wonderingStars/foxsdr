@@ -27,6 +27,7 @@
 // finish(), the service's stop(), closed() (tests/test_slint_duties.cpp holds this file's order from its text).
 
 #include <algorithm>
+#include "core/drop_warning.hpp"   // lane KM1: the receiver chip says when samples are being dropped
 #include "core/stall_context.hpp"
 #include "core/relaunch_marker.hpp"
 #include "core/telemetry.hpp"
@@ -769,6 +770,7 @@ int main(int argc, char** argv) {
     std::unique_ptr<foxsdr::slintchannels::ChannelsPublisher> channelsp;   // lane CH1: the "Channels" control (made below, once the window's pieces exist)
     double menuHz = 0; int menuMarkerNear = -1;
     OutputRate outputRate;
+    std::string dropSentence;      // the "samples are being dropped" sentence of the first radio that has an episode ("" none): core/drop_warning.hpp, fact.radio.<n>.dropNote (lane KM1)
     std::string standInSentence;   // the receiver's error line while the signal generator stands in for a radio that did not open ("" otherwise): hw-findings item 4; read a few times a second
     std::string faultSentence;   // (lane HL1) a stopped HPSDR stream's sentence, for the status bar
     std::vector<std::string> muteKeyLines;   // the saved key bindings the MUTE lamp's key last read its key's name from
@@ -3913,6 +3915,11 @@ int main(int argc, char** argv) {
             const std::string& line = trouble.standIn;
             if (!line.empty()) { standInSentence = cascade::core::plainerr::plainSourceLine(line); }
         }
+        if (tickNo % 8 == 5) {   // THE "SAMPLES ARE BEING DROPPED" WARNING (lane KM1, 0.99.121): the engine decides (core/drop_warning.hpp); this window shows it on the receiver chip
+            std::string rc;
+            const int nRadios = world.fact("fact.radio.count", rc) ? std::max(1, std::atoi(rc.c_str())) : 1;
+            dropSentence = cascade::core::dropwarn::firstSentence(static_cast<unsigned>(nRadios), [&](const std::string& key, std::string& out) { return world.fact(key.c_str(), out); });
+        }
         ui->set_failed((state.flags & FOXAPI_RX_FAULTED) != 0 || !standInSentence.empty());
         {   // the MUTE lamp's key (lane FS2): its own state, and a sentence naming the saved key that does the same
             if (!muteKeyRead || muteKeyLines != duties.interfaceHalf().keyBindings) {
@@ -4259,6 +4266,7 @@ int main(int argc, char** argv) {
         x.outputMeasured = outputRate.measured(); x.outputRate = outputRate.perSecond(); x.outputMeanS = outputRate.meanSeconds();
         x.recorderValue = lists.recorderValue; x.recorderDetail = lists.recorderDetail;
         x.standInSentence = standInSentence;
+        x.dropSentence = dropSentence;   // the receiver chip says so while an episode lasts
         x.faultSentence = faultSentence;
         std::vector<StatusCard> cards;
         std::string cardSig;
