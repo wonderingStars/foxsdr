@@ -39,6 +39,8 @@ struct FakeTrack {
     std::vector<CascadePathPoint> pathPts;
     bool emitPath = false;
     uint32_t manyPaths = 0;   // E39: this many trails, "T<n>", each over pathPts (a busy airport's aircraft)
+    std::string trailId;      // 0.99.121: ONE aircraft trail with this id over pathPts, published whether or not the track of that id is (the shipped decoder never evicts)
+    uint32_t trailFlags = 0;
 };
 FakeTrack g_tr;
 
@@ -64,6 +66,14 @@ int32_t trPollPaths(void*, CascadePath* out, uint32_t cap) {
             out[i].count = static_cast<uint32_t>(g_tr.pathPts.size());
         }
         return static_cast<int32_t>(n);
+    }
+    if (!g_tr.trailId.empty() && cap > 0) {
+        std::snprintf(out[0].id, CASCADE_TRACK_ID_CHARS, "%s", g_tr.trailId.c_str());
+        out[0].kind = CASCADE_TRACK_AIRCRAFT;
+        out[0].flags = g_tr.trailFlags;
+        out[0].points = g_tr.pathPts.data();
+        out[0].count = static_cast<uint32_t>(g_tr.pathPts.size());
+        return 1;
     }
     if (!g_tr.emitPath || cap == 0) { return 0; }
     std::snprintf(out[0].id, CASCADE_TRACK_ID_CHARS, "orbit");
@@ -1010,6 +1020,234 @@ int main() {
         CHECK(!ui.altitudeNear("ADS-B", "SAME", 51.50, -0.10, alt));
         CHECK(ui.altitudeNear("Other", "SAME", 51.50, -0.10, alt));
         CHECK(alt == 9000.0);
+    }
+
+    // =====================================================================
+    // 0.99.121: A TRAIL SEGMENT'S COLOUR IS DECIDED WHEN IT IS FLOWN AND NEVER CHANGES AFTERWARDS (a tester on 0.99.120: "I saw ribbons changing color after the plane had
+    // passed"). The altitude behind a trail vertex used to be looked up again at every frame from a ring of the newest 256 observations of the track, so anything that
+    // changed the ring changed a colour that was already on the map. Each test below flies an aircraft, publishes its trail the way the shipped decoder does (the newest
+    // vertices, one every few observations), and asks at the end what every vertex on the trail answers: it must be what it answered when the aircraft was there.
+    // =====================================================================
+    {
+        // The aircraft climbs 10 m a poll along a meridian, 67 m a poll; the trail has a vertex every `every` polls and holds the newest 48.
+        struct Flight {
+            PluginUi* ui;
+            const char* id;
+            std::vector<CascadePathPoint> all;   // every vertex ever published, oldest first
+            std::vector<double> altAt;           // the altitude the aircraft had at it
+            int poll = 0;
+            std::vector<double> firstAnswer;     // what altitudeNear said for each vertex the poll it was published (NaN: nothing)
+            void step(int every, double lon, bool report, double altOverride = std::numeric_limits<double>::quiet_NaN(), uint32_t trackFlags = 0u) {
+                const double lat = 51.0 + 0.0006 * static_cast<double>(poll);
+                const double alt = std::isnan(altOverride) ? 100.0 + 10.0 * static_cast<double>(poll) : altOverride;
+                CascadeTrack tr = trackAlt(id, lat, lon, alt);
+                tr.flags = trackFlags;
+                g_tr.emit.clear();
+                if (report) { g_tr.emit.push_back(tr); }
+                const bool vertex = (poll % every) == 0;
+                if (vertex) { all.push_back({lat, lon}); altAt.push_back(alt); }
+                const std::size_t from = all.size() > 48u ? all.size() - 48u : 0u;
+                g_tr.pathPts.assign(all.begin() + static_cast<std::ptrdiff_t>(from), all.end());
+                g_tr.trailId = id;
+                ui->poll();
+                if (vertex) {
+                    double a = 0.0;
+                    firstAnswer.push_back(ui->altitudeNear("ADS-B", id, lat, lon, a) ? a : std::numeric_limits<double>::quiet_NaN());
+                }
+                ++poll;
+            }
+            // how many of the vertices now on the trail answer something other than what they answered when published
+            int changed() const {
+                int n = 0;
+                const std::size_t from = all.size() > 48u ? all.size() - 48u : 0u;
+                for (std::size_t k = from; k < all.size(); ++k) {
+                    double a = 0.0;
+                    const bool ok = ui->altitudeNear("ADS-B", id, all[k].latDeg, all[k].lonDeg, a);
+                    const double was = firstAnswer[k];
+                    if (std::isnan(was) ? ok : (!ok || a != was)) { ++n; }
+                }
+                return n;
+            }
+        };
+
+        // --- a slow aircraft outruns the ring ------------------------------
+        // The trail holds 48 vertices a vertex every 8 observations: 384 observations, and the ring holds 256. The older part of the trail used to lose its altitude as the
+        // aircraft flew on (and so turned to the plain kind colour behind it).
+        // RED WHEN: a vertex is looked up in the ring each frame instead of being decided once - the older vertices answer "nothing".
+        {
+            resetAll();
+            const CascadeTrackSourceApi api = makeTrackApi(true);
+            LoadedPlugin p = plug("ADS-B");
+            p.trackSource = &api;
+            PluginUi ui;
+            ui.rebuild({p});
+            Flight f{&ui, "S1"};
+            for (int i = 0; i < 700; ++i) { f.step(8, -0.10, true); }
+            const int c = f.changed();
+            std::printf("  trail colours: a slow aircraft outruns the ring: %d of 48 vertices changed\n", c);
+            CHECK(c == 0);
+            // and what was decided is what the aircraft really had there (the first answer at the vertex, the altitude of the poll)
+            double a = 0.0;
+            const std::size_t last = f.all.size() - 1;
+            CHECK(ui.altitudeNear("ADS-B", "S1", f.all[last].latDeg, f.all[last].lonDeg, a) && a == f.altAt[last]);
+            const std::size_t oldest = f.all.size() - 48u;
+            CHECK(ui.altitudeNear("ADS-B", "S1", f.all[oldest].latDeg, f.all[oldest].lonDeg, a) && a == f.altAt[oldest]);
+        }
+
+        // --- the track is missing from ONE poll and comes back ---------------
+        // The store of a track that was not reported in a poll was erased at once, and a trail that the plugin still published lost every altitude.
+        // RED WHEN: the decided vertices go with the observations of a track that missed a poll.
+        {
+            resetAll();
+            const CascadeTrackSourceApi api = makeTrackApi(true);
+            LoadedPlugin p = plug("ADS-B");
+            p.trackSource = &api;
+            PluginUi ui;
+            ui.rebuild({p});
+            Flight f{&ui, "S2"};
+            for (int i = 0; i < 150; ++i) { f.step(3, -0.10, true); }
+            CHECK(f.changed() == 0);
+            f.step(3, -0.10, false);   // not reported this poll; its trail still is
+            const int gap = f.changed();
+            for (int i = 0; i < 40; ++i) { f.step(3, -0.10, true); }
+            const int back = f.changed();
+            std::printf("  trail colours: the track missed one poll: %d vertices changed in the gap, %d after it came back\n", gap, back);
+            CHECK(gap == 0);
+            CHECK(back == 0);
+        }
+
+        // --- the track never comes back, its trail stays (the shipped decoder never evicts) ---
+        // RED WHEN: the decided vertices are dropped with the track while the trail is still published.
+        {
+            resetAll();
+            const CascadeTrackSourceApi api = makeTrackApi(true);
+            LoadedPlugin p = plug("ADS-B");
+            p.trackSource = &api;
+            PluginUi ui;
+            ui.rebuild({p});
+            Flight f{&ui, "S2B"};
+            for (int i = 0; i < 150; ++i) { f.step(3, -0.10, true); }
+            for (int i = 0; i < 100; ++i) { f.step(3, -0.10, false); }
+            const int c = f.changed();
+            std::printf("  trail colours: the track is gone and its trail stays: %d of 48 vertices changed\n", c);
+            CHECK(c == 0);
+        }
+
+        // --- a trail that crosses itself -------------------------------------
+        // The aircraft flies north 60 polls (climbing to 700 m), turns and flies back south over the same ground at 3000 m. The plugin's vertices sit 27 m east of the
+        // outbound observations (a plugin that resamples) and the return pass is flown ON them. A vertex of the outbound leg used to be looked up again each frame, and once the
+        // return pass was nearer to it than the outbound one it answered the return pass's 3000 m: the leg already flown changed colour. And a vertex born on the return leg,
+        // placed on top of the outbound observations, answered the outbound altitude (the nearest one) instead of the altitude the aircraft has now.
+        // RED WHEN: a decided vertex is looked up again, or a new vertex takes the nearest observation instead of the newest one within reach.
+        {
+            resetAll();
+            const CascadeTrackSourceApi api = makeTrackApi(true);
+            LoadedPlugin p = plug("ADS-B");
+            p.trackSource = &api;
+            PluginUi ui;
+            ui.rebuild({p});
+            const double kEast = 0.00039;   // about 27 m of longitude at 51 N
+            const auto stepAt = [&](double lat, double lon, double alt, bool vertex, double vlat, double vlon) {
+                g_tr.emit = {trackAlt("X1", lat, lon, alt)};
+                static std::vector<CascadePathPoint> trail;
+                if (vertex) { trail.push_back({vlat, vlon}); }
+                g_tr.pathPts = trail;
+                g_tr.trailId = "X1";
+                ui.poll();
+            };
+            std::vector<CascadePathPoint> outbound;
+            std::vector<double> outAlt;
+            for (int i = 0; i < 60; ++i) {
+                const double lat = 51.0 + 0.0006 * static_cast<double>(i), alt = 100.0 + 10.0 * static_cast<double>(i);
+                const bool v = (i % 3) == 0;
+                stepAt(lat, -0.10, alt, v, lat, -0.10 + kEast);
+                if (v) { outbound.push_back({lat, -0.10 + kEast}); outAlt.push_back(alt); }
+            }
+            double a = 0.0;
+            int before = 0;
+            for (std::size_t k = 0; k < outbound.size(); ++k) { if (ui.altitudeNear("ADS-B", "X1", outbound[k].latDeg, outbound[k].lonDeg, a) && a == outAlt[k]) { ++before; } }
+            CHECK(before == static_cast<int>(outbound.size()));
+            // back south over the same ground at 3000 m, exactly over the vertices' longitude (nearer to them than the outbound pass was)
+            for (int i = 59; i >= 0; --i) {
+                const double lat = 51.0 + 0.0006 * static_cast<double>(i);
+                stepAt(lat, -0.10 + kEast, 3000.0, false, 0.0, 0.0);
+            }
+            int moved = 0;
+            for (std::size_t k = 0; k < outbound.size(); ++k) {
+                if (!(ui.altitudeNear("ADS-B", "X1", outbound[k].latDeg, outbound[k].lonDeg, a) && a == outAlt[k])) { ++moved; }
+            }
+            std::printf("  trail colours: the trail crosses itself: %d of %zu outbound vertices changed\n", moved, outbound.size());
+            CHECK(moved == 0);
+            // a vertex born now, on top of an outbound observation, is the aircraft's altitude now
+            stepAt(51.0 + 0.0006 * 30.0, -0.10 + kEast, 3000.0, true, 51.0 + 0.0006 * 30.0, -0.10);
+            CHECK(ui.altitudeNear("ADS-B", "X1", 51.0 + 0.0006 * 30.0, -0.10, a));
+            CHECK(a == 3000.0);
+        }
+
+        // --- an emergency's vertices stay plain, and the ones before it stay as they were ---
+        // RED WHEN: a vertex flown during an emergency is given the altitude the ribbon would band (the emergency colour must never be mistaken for a band).
+        {
+            resetAll();
+            const CascadeTrackSourceApi api = makeTrackApi(true);
+            LoadedPlugin p = plug("ADS-B");
+            p.trackSource = &api;
+            PluginUi ui;
+            ui.rebuild({p});
+            Flight f{&ui, "E1"};
+            for (int i = 0; i < 30; ++i) { f.step(3, -0.10, true); }
+            for (int i = 0; i < 30; ++i) { f.step(3, -0.10, true, std::numeric_limits<double>::quiet_NaN(), CASCADE_TRACK_FLAG_EMERGENCY); }
+            double a = 0.0;
+            // vertex 0..9 were flown before the squawk, vertex 10..19 during it
+            CHECK(ui.altitudeNear("ADS-B", "E1", f.all[2].latDeg, f.all[2].lonDeg, a) && a == f.altAt[2]);
+            CHECK(!ui.altitudeNear("ADS-B", "E1", f.all[15].latDeg, f.all[15].lonDeg, a));
+            // and it stays so when the emergency ends
+            for (int i = 0; i < 12; ++i) { f.step(3, -0.10, true); }
+            CHECK(!ui.altitudeNear("ADS-B", "E1", f.all[15].latDeg, f.all[15].lonDeg, a));
+            CHECK(ui.altitudeNear("ADS-B", "E1", f.all[2].latDeg, f.all[2].lonDeg, a) && a == f.altAt[2]);
+        }
+
+        // --- the memory it takes is bounded ----------------------------------
+        // RED WHEN: the per-trail cap or the grace goes.
+        {
+            resetAll();
+            const CascadeTrackSourceApi api = makeTrackApi(true);
+            LoadedPlugin p = plug("ADS-B");
+            p.trackSource = &api;
+            PluginUi ui;
+            ui.rebuild({p});
+            // one trail of 300 vertices: only the newest cascade::core::kAltMemoVertices are kept
+            g_tr.trailId = "B1";
+            g_tr.emit = {trackAlt("B1", 52.0, 0.0, 500.0)};
+            for (int i = 0; i < 300; ++i) { g_tr.pathPts.push_back({52.0 - 0.003 * static_cast<double>(300 - i), 0.0}); }
+            ui.poll();
+            CHECK(ui.altitudeMemoCount() == 1u);
+            CHECK(ui.altitudeMemoVertexCount() == cascade::core::kAltMemoVertices);
+            for (int i = 0; i < 20; ++i) { ui.poll(); }
+            CHECK(ui.altitudeMemoVertexCount() == cascade::core::kAltMemoVertices);   // polling again adds nothing
+            // thousands of trails: no more than the cap of trails, and the trails of the most recent polls are the ones kept
+            g_tr.trailId.clear();
+            g_tr.emit.clear();
+            g_tr.pathPts.assign({{10.0, 20.0}, {10.1, 20.0}});
+            g_tr.manyPaths = 4000;
+            ui.poll();
+            std::printf("  trail colours: 4000 trails published, %zu kept, %zu paths read\n", ui.altitudeMemoCount(), ui.paths().size());
+            CHECK(ui.altitudeMemoCount() <= cascade::core::kAltMemoTracks);
+            CHECK(ui.altitudeMemoCount() == 4000u + 1u);   // the 4000 trails, and the one of the poll before, which is still inside its grace
+            // the trails stop being published: they stay for the grace (a trail that flickers keeps its colours), then go
+            g_tr.manyPaths = 0;
+            for (unsigned i = 0; i < cascade::core::kAltMemoGracePolls; ++i) { ui.poll(); }
+            CHECK(ui.altitudeMemoCount() > 0u);
+            for (int i = 0; i < 5; ++i) { ui.poll(); }
+            CHECK(ui.altitudeMemoCount() == 0u);
+            CHECK(ui.altitudeMemoVertexCount() == 0u);
+            // a rebuild takes the whole store with the instances
+            g_tr.trailId = "B2";
+            g_tr.pathPts.assign({{10.0, 20.0}, {10.1, 20.0}});
+            ui.poll();
+            CHECK(ui.altitudeMemoCount() == 1u);
+            ui.rebuild({p});
+            CHECK(ui.altitudeMemoCount() == 0u);
+        }
     }
 
     // --- panel: columns read once, rows refreshed every poll -------------

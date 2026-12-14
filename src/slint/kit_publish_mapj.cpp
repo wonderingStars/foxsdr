@@ -259,9 +259,13 @@ std::string KitPublisher::drawMapLayers(MapSurface& s, MapPage* pg, bool trailsO
             closed.push_back(std::move(trl));
         } else {
             if (!trailsOn) { continue; }
-            if (ribbon) {   // an aircraft's trail, coloured by the altitude the host observed at each vertex; an emergency keeps the colour that must never be mistaken for a band (the classic's rule)
+            if (ribbon) {   // an aircraft's trail, coloured by the altitude the host decided at each vertex when the aircraft flew there (core/plugin_ui.hpp, kAltMemoVertices)
+                // 0.99.121: THE OWNER NEED NOT BE THERE. A segment's colour is decided when it is flown and never changes while it is on the map, and this window keeps drawing a trail whose
+                // aircraft has stopped being reported: the old test (the owner is in this poll and not in an emergency) turned the whole trail to the plain colour the moment the
+                // aircraft was gone. An emergency's vertices are decided "no altitude" when flown (the plain colour, which must never be mistaken for a band), and stay so.
                 const auto own = owners.find(path.id);
-                if (own != owners.end() && mj::altitudeRibbonApplies(static_cast<int>(own->second->t.kind)) && (own->second->t.flags & CASCADE_TRACK_FLAG_EMERGENCY) == 0u) {
+                const int kind = own != owners.end() ? static_cast<int>(own->second->t.kind) : static_cast<int>(path.kind);
+                if (mj::altitudeRibbonApplies(kind)) {
                     std::vector<double> alts(trl.points.size(), std::numeric_limits<double>::quiet_NaN());
                     bool any = false;
                     for (std::size_t i = 0; i < trl.points.size(); ++i) {

@@ -21,6 +21,7 @@
 #include <limits>
 #include <memory>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace cascade::core {
@@ -1036,6 +1037,9 @@ void PluginUi::stopPlugin(const std::string& pluginKey) {
         altTrails_.erase(std::remove_if(altTrails_.begin(), altTrails_.end(),
                                         [&](const AltTrail& a) { return ofThisPlugin(a.plugin); }),
                          altTrails_.end());
+        altMemos_.erase(std::remove_if(altMemos_.begin(), altMemos_.end(),
+                                       [&](const AltMemo& a) { return ofThisPlugin(a.plugin); }),
+                        altMemos_.end());
     }
 
     // Panels: the instance goes, the HostPanel it published goes, and every
@@ -1671,6 +1675,7 @@ void PluginUi::destroyInstances() {
     // brought the same plugin back would inherit a history recorded by a
     // different instance - possibly a different VERSION of the module.
     altTrails_.clear();
+    altMemos_.clear();   // and the vertices decided from them (0.99.121)
     // The notices tables point into the modules as the instances do: gone with them (rebuild() reads them again).
     noticeSources_.clear();
     if (!noticeModules_.empty() || !noticeFiles_.empty()) {
@@ -1809,6 +1814,10 @@ void PluginUi::poll() {
                                     }),
                      paths_.end());
     }
+
+    // THE TRAIL VERTICES FIRST SEEN THIS POLL ARE DECIDED NOW, from the observations of this very moment (0.99.121; see kAltMemoVertices) - before the sweep below,
+    // which lets go of the observations of a track that is not reported any more.
+    decideTrailVertices();
 
     // THE TRACKS THAT DID NOT REPORT THIS FRAME ARE GONE FROM THE STORE. Not
     // faded, not kept for a while: a trail whose owner has stopped reporting
@@ -1973,8 +1982,134 @@ void PluginUi::noteAltitude(const std::string& plugin, const CascadeTrack& t) {
     }
 }
 
+PluginUi::AltVertexKey PluginUi::vertexKey(double latDeg, double lonDeg) {
+    // the bit patterns, with -0.0 as 0.0: the same position is the same key
+    AltVertexKey k;
+    if (latDeg == 0.0) { latDeg = 0.0; }
+    if (lonDeg == 0.0) { lonDeg = 0.0; }
+    std::memcpy(&k.lat, &latDeg, sizeof(k.lat));
+    std::memcpy(&k.lon, &lonDeg, sizeof(k.lon));
+    return k;
+}
+
+const PluginUi::AltMemo* PluginUi::findMemo(const std::string& plugin, std::string_view id) const {
+    const auto at = std::lower_bound(altMemos_.begin(), altMemos_.end(), id,
+                                     [&plugin](const AltMemo& a, std::string_view key) {
+                                         return altKeyLess(a.plugin, a.id, plugin, key);
+                                     });
+    if (at == altMemos_.end() || at->plugin != plugin || std::string_view(at->id) != id) { return nullptr; }
+    return &*at;
+}
+
+void PluginUi::decideTrailVertices() {
+    ++pollCount_;
+    // Who is in an emergency this poll, and what kind each owner is: built the first time a vertex needs deciding, once per poll.
+    bool ownersBuilt = false;
+    std::unordered_map<std::string, std::pair<std::uint32_t, std::uint32_t>> owners;   // plugin + '\n' + id -> (kind, flags)
+    const auto buildOwners = [&] {
+        if (ownersBuilt) { return; }
+        ownersBuilt = true;
+        owners.reserve(tracks_.size());
+        for (const HostTrack& ht : tracks_) { owners[ht.plugin + '\n' + bounded(ht.t.id, CASCADE_TRACK_ID_CHARS)] = {ht.t.kind, ht.t.flags}; }
+    };
+
+    for (const HostPath& hp : paths_) {
+        if ((hp.flags & CASCADE_PATH_FLAG_CLOSED) != 0u || hp.points.empty()) { continue; }
+        const std::string_view idView(hp.id);
+        // Only what the altitude ribbon is drawn on: an aircraft's trail. The path's kind says so, or - a plugin may leave it at zero - its owner's does.
+        const AltMemo* known = findMemo(hp.plugin, idView);
+        if (known == nullptr && hp.kind != CASCADE_TRACK_AIRCRAFT) {
+            buildOwners();
+            const auto own = owners.find(hp.plugin + '\n' + hp.id);
+            if (own == owners.end() || own->second.first != CASCADE_TRACK_AIRCRAFT) { continue; }
+        }
+        // the trail's memory, at its place in the sorted store
+        auto at = std::lower_bound(altMemos_.begin(), altMemos_.end(), idView,
+                                   [&hp](const AltMemo& a, std::string_view key) { return altKeyLess(a.plugin, a.id, hp.plugin, key); });
+        if (at == altMemos_.end() || at->plugin != hp.plugin || at->id != hp.id) {
+            AltMemo fresh;
+            fresh.plugin = hp.plugin;
+            fresh.id = hp.id;
+            at = altMemos_.insert(at, std::move(fresh));
+        }
+        AltMemo& memo = *at;
+        memo.lastSeenPoll = pollCount_;
+
+        // The vertices the memory does not know yet are the newest ones: walk back from the head until a decided one is met.
+        const std::size_t n = hp.points.size();
+        std::size_t first = n;
+        while (first > 0 && memo.decided.find(vertexKey(hp.points[first - 1].latDeg, hp.points[first - 1].lonDeg)) == memo.decided.end()) { --first; }
+        const std::size_t fresh = n - first;
+        if (fresh == 0) { continue; }
+        // only the newest kAltMemoVertices are kept: older ones stay a live look-up (a trail longer than the shipped decoder's 48)
+        if (n > kAltMemoVertices && first < n - kAltMemoVertices) { first = n - kAltMemoVertices; }
+
+        buildOwners();
+        const auto own = owners.find(hp.plugin + '\n' + hp.id);
+        const bool emergency = own != owners.end() && (own->second.second & CASCADE_TRACK_FLAG_EMERGENCY) != 0u;
+        const auto trail = std::lower_bound(altTrails_.begin(), altTrails_.end(), idView,
+                                            [&hp](const AltTrail& a, std::string_view key) { return altKeyLess(a.plugin, a.id, hp.plugin, key); });
+        const AltTrail* ring = (trail != altTrails_.end() && trail->plugin == hp.plugin && trail->id == hp.id) ? &*trail : nullptr;
+
+        for (std::size_t i = first; i < n; ++i) {
+            const double lat = hp.points[i].latDeg, lon = hp.points[i].lonDeg;
+            double alt = std::numeric_limits<double>::quiet_NaN();   // an emergency's vertices are decided "none": drawn in the plain colour, never a band's
+            if (!emergency && ring != nullptr && std::isfinite(lat) && std::isfinite(lon)) {
+                const double cosLat = std::cos(lat * kDegToRad);
+                const double tolSq = kAltObservationToleranceM * kAltObservationToleranceM;
+                const AltObservation* best = nullptr;
+                const std::size_t cap = kAltObservationsPerTrack;
+                const std::size_t have = ring->ring.size();
+                if (fresh <= kAltMemoIncrementalMax) {
+                    // the aircraft has just flown here: the NEWEST observation within reach is where it is now (an older pass over the same ground is not)
+                    for (std::size_t back = 0; back < have; ++back) {
+                        const std::size_t idx = have >= cap ? (ring->next + cap - 1u - back) % cap : have - 1u - back;
+                        if (metresSqBetween(ring->ring[idx].latDeg, ring->ring[idx].lonDeg, lat, lon, cosLat) < tolSq) { best = &ring->ring[idx]; break; }
+                    }
+                } else {
+                    double bestSq = tolSq;
+                    for (const AltObservation& o : ring->ring) {
+                        const double d2 = metresSqBetween(o.latDeg, o.lonDeg, lat, lon, cosLat);
+                        if (!(d2 < bestSq)) { continue; }
+                        bestSq = d2;
+                        best = &o;
+                    }
+                }
+                if (best != nullptr) { alt = best->altM; }
+            }
+            const AltVertexKey key = vertexKey(lat, lon);
+            if (memo.decided.emplace(key, alt).second) { memo.order.push_back(key); }
+        }
+        while (memo.order.size() > kAltMemoVertices) {
+            memo.decided.erase(memo.order.front());
+            memo.order.pop_front();
+        }
+    }
+
+    // Trails that are not published any more are let go after the grace; and the trails kept are bounded: the least recently seen go first.
+    altMemos_.erase(std::remove_if(altMemos_.begin(), altMemos_.end(),
+                                   [this](const AltMemo& m) { return pollCount_ - m.lastSeenPoll > kAltMemoGracePolls; }),
+                    altMemos_.end());
+    while (altMemos_.size() > kAltMemoTracks) {
+        const auto oldest = std::min_element(altMemos_.begin(), altMemos_.end(),
+                                             [](const AltMemo& a, const AltMemo& b) { return a.lastSeenPoll < b.lastSeenPoll; });
+        altMemos_.erase(oldest);
+    }
+}
+
 bool PluginUi::altitudeNear(const std::string& plugin, const std::string& id,
                             double latDeg, double lonDeg, double& outAltM) const {
+    // A VERTEX DECIDED WHEN IT WAS FLOWN ANSWERS WITH THAT DECISION, whatever the ring holds now (kAltMemoVertices says why). Decided "none" is an answer too.
+    if (std::isfinite(latDeg) && std::isfinite(lonDeg)) {
+        if (const AltMemo* memo = findMemo(plugin, id)) {
+            const auto d = memo->decided.find(vertexKey(latDeg, lonDeg));
+            if (d != memo->decided.end()) {
+                if (!std::isfinite(d->second)) { return false; }
+                outAltM = d->second;
+                return true;
+            }
+        }
+    }
     const auto at = std::lower_bound(altTrails_.begin(), altTrails_.end(),
                                      std::string_view(id),
                                      [&plugin](const AltTrail& a, std::string_view key) {

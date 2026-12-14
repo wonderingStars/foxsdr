@@ -35,10 +35,13 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <mutex>
 #include <set>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include <memory>
@@ -116,6 +119,24 @@ inline constexpr std::size_t kMaxPathPointsPerPlugin = 64u * 20000u;
 // spacing of a trail vertex, so nothing a trail can draw is ever skipped, and
 // comfortably above the metre-scale jitter a reported position carries.
 inline constexpr double kAltObservationMinMoveM = 50.0;
+
+// THE ALTITUDE OF A TRAIL VERTEX IS DECIDED ONCE, WHEN THE VERTEX IS FIRST SEEN, AND NEVER AGAIN (0.99.121, a tester on 0.99.120: "I saw ribbons changing
+// color after the plane had passed"). The rule the owner set: a segment's colour is decided when it is flown and never changes afterwards, for as long as the
+// segment is on the map. Looking each vertex up in the ring of observations at every frame broke it three ways: the ring holds the newest 256 observations, a
+// trail of 48 vertices spaced further apart than five observations outlives it (a jet's trail is a minute and more of flight, the ring about fifty seconds) and the
+// older vertices lost their altitude as the aircraft flew on; a track that missed one poll had its whole ring erased; and a trail that crosses itself within the
+// tolerance took the altitude of whichever pass was nearer, which changed when the aircraft came back. The decision is remembered per (plugin, track id), keyed on
+// the vertex's exact position (a plugin's trail keeps the vertices it published), for the newest kAltMemoVertices vertices of the trail; it lives while the trail is
+// published, and for kAltMemoGracePolls polls after (a trail that flickers keeps its colours); at most kAltMemoTracks trails are kept.
+//
+// WORST CASE OF THE MEMORY: kAltMemoTracks x kAltMemoVertices x about 72 bytes (a hash node, its key and the order list), 4096 x 64 x 72 = 19 MB, below the 24 MB the
+// observation store itself can reach. What real traffic costs: 500 aircraft x 48 vertices x 72 bytes = 1.7 MB.
+inline constexpr std::size_t kAltMemoVertices = 64;
+inline constexpr std::size_t kAltMemoTracks = 4096;
+inline constexpr std::uint32_t kAltMemoGracePolls = 600;   // a poll is a frame: ten seconds at 60 a second, twenty at 30
+// A trail vertex first seen together with at most this many others is one the aircraft has just flown: it takes the NEWEST observation within reach (where the
+// aircraft is now). More than that at once (the first sight of a whole trail) there is no "now" to ask: the nearest observation answers.
+inline constexpr std::size_t kAltMemoIncrementalMax = 4;
 
 // How close an observation has to be to a queried position to answer for it,
 // in metres.
@@ -667,6 +688,13 @@ public:
     // and the second still leaks a little memory for every track ever heard.
     // An adversarial reviewer demonstrated exactly that mutant surviving.
     std::size_t altitudeTrackCount() const { return altTrails_.size(); }
+    // How many trails the decided-vertex memory (kAltMemoVertices above) holds, and how many vertices in all: for the tests of its bounds.
+    std::size_t altitudeMemoCount() const { return altMemos_.size(); }
+    std::size_t altitudeMemoVertexCount() const {
+        std::size_t n = 0;
+        for (const AltMemo& m : altMemos_) { n += m.decided.size(); }
+        return n;
+    }
 
     // --- Called by the C trampolines behind CascadeHostApi ----------------
     // Public because the trampolines are free functions in the .cpp (they must
@@ -755,6 +783,32 @@ private:
     // movement guard. Called from poll() only.
     void noteAltitude(const std::string& plugin, const CascadeTrack& t);
 
+    // THE DECIDED VERTICES (see kAltMemoVertices): the exact position of a trail vertex, as two bit patterns, and the altitude decided for it (NaN: none, and
+    // for good: the vertex was flown without an altitude, or in an emergency, and is drawn in the plain colour).
+    struct AltVertexKey {
+        std::uint64_t lat = 0;
+        std::uint64_t lon = 0;
+        bool operator==(const AltVertexKey& o) const { return lat == o.lat && lon == o.lon; }
+    };
+    struct AltVertexKeyHash {
+        std::size_t operator()(const AltVertexKey& k) const noexcept {
+            std::uint64_t h = k.lat * 0x9E3779B97F4A7C15ull;
+            h ^= (k.lon + 0x7F4A7C159E3779B9ull) + (h << 6) + (h >> 2);
+            return static_cast<std::size_t>(h);
+        }
+    };
+    struct AltMemo {
+        std::string plugin;
+        std::string id;
+        std::unordered_map<AltVertexKey, double, AltVertexKeyHash> decided;
+        std::deque<AltVertexKey> order;     // oldest decision first: what goes when the trail's memory is full
+        std::uint64_t lastSeenPoll = 0;     // the last poll the trail was published in
+    };
+    static AltVertexKey vertexKey(double latDeg, double lonDeg);
+    const AltMemo* findMemo(const std::string& plugin, std::string_view id) const;
+    // Called from poll() once the paths are final: decides every vertex of every aircraft trail that has not been decided, and lets go of the trails that are gone.
+    void decideTrailVertices();
+
     // Bounds on what one plugin may put on screen in a frame. A plugin is
     // third-party code; without a cap a buggy one could ask the host to draw
     // an unbounded number of targets and take the frame rate with it.
@@ -831,6 +885,9 @@ private:
     // KEPT SORTED BY (plugin, id) - see altKeyLess in the .cpp, which also
     // says why, and which every mutation of this vector has to preserve.
     std::vector<AltTrail> altTrails_;
+    // The decided vertices, kept sorted by (plugin, id) as altTrails_ is, and what the poll counter says "the last poll" is.
+    std::vector<AltMemo> altMemos_;
+    std::uint64_t pollCount_ = 0;
 
     // Scratch, reused so a per-frame poll allocates nothing.
     std::vector<CascadeTrack> trackScratch_;
