@@ -926,7 +926,10 @@ add_custom_target(cascade_stage_resources ALL
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_SOURCE_DIR}/resources/firmware"
             "$<TARGET_FILE_DIR:foxsdr-engine>/resources/firmware"
-    COMMENT "Staging resources/bandplans and resources/firmware beside the executables"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/resources/setup"
+            "$<TARGET_FILE_DIR:foxsdr-engine>/resources/setup"
+    COMMENT "Staging resources/bandplans, resources/firmware and resources/setup beside the executables"
     VERBATIM)
 add_dependencies(foxsdr-engine cascade_stage_resources)
 

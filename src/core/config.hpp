@@ -815,6 +815,10 @@ struct AppConfig {
     // keeps what it finds.
     std::string pluginMenus;
 
+    // THE LOOK the person chose in the first-run setup (0.99.121, core/setup_flow.hpp): "" never chosen, "simple", "standard", "classic". The program that opens reads it
+    // (setup::launchTargetFor): Classic is cascade.exe, the other two are foxsdr-slint.exe, where the Simple view switch also reads it. The ImGui window keeps what it finds.
+    std::string uiLook;
+
     // HOW a trail is drawn, not whether: 0 = line, 1 = ribbon. An integer with
     // named values rather than a bool, because a third style costs one entry
     // here instead of a second flag that can contradict the first - two bools

@@ -1,0 +1,50 @@
+{
+ "schema": 1,
+ "table": "antenna-reach",
+ "status": "estimate",
+ "basis": "ENGINEERING JUDGEMENT, NOT MEASUREMENT. For each antenna card of the setup, the frequency ranges (Hz, [low, high]) it serves well and weakly, kept conservative: a range is left out rather than guessed in. Written 14 Dec 2026 by lane SM1 from the ordinary size of each kind of antenna against the wavelength; the main session and the owner check it before it ships. Nothing here is sent anywhere.",
+ "antennas": {
+  "box-whip": {
+   "label": "Small antenna from the box",
+   "blurb": "Short rod on a magnetic base",
+   "well": [[88000000, 250000000]],
+   "weak": [[24000000, 88000000], [250000000, 1100000000]],
+   "reasoning": "A short rod is a fraction of a wavelength below about 88 MHz, so it hears little there; from FM broadcast up to about 250 MHz (airband, marine, 2 m, weather satellites) a rod of this size is close to a quarter wave and works; above that it still hears strong signals only."
+  },
+  "telescopic-rods": {
+   "label": "Two telescopic rods",
+   "blurb": "The kit with a small tripod",
+   "well": [[88000000, 1100000000]],
+   "weak": [[24000000, 88000000], [1100000000, 1766000000]],
+   "reasoning": "Two rods that can be set to length make a dipole, which suits any one band from FM broadcast to the 1 GHz band when the rods are set to it; below 88 MHz the rods cannot be long enough, and above 1.1 GHz they must be cut so short that the stand and cable matter."
+  },
+  "long-wire": {
+   "label": "Long wire",
+   "blurb": "Metres of wire, indoors or out",
+   "well": [[1800000, 30000000]],
+   "weak": [[100000, 1800000], [30000000, 108000000]],
+   "reasoning": "Metres of wire are a useful fraction of a wavelength on the shortwave (HF) bands, which is what a long wire is for; below 1.8 MHz it is too short to be efficient, and above 30 MHz it picks up signals unevenly because it is many wavelengths long."
+  },
+  "roof-scanner": {
+   "label": "Roof or scanner antenna",
+   "blurb": "Outdoor, on a mast or the roof",
+   "well": [[60000000, 1300000000]],
+   "weak": [[24000000, 60000000], [1300000000, 1766000000]],
+   "reasoning": "An outdoor wideband scanner antenna is made to cover about 60 MHz to 1.3 GHz and sits high and clear; it is not made for the shortwave bands, and it loses strength above its rated range."
+  },
+  "aircraft-stick": {
+   "label": "Aircraft antenna",
+   "blurb": "A short stick made for 1090 MHz",
+   "well": [[1080000000, 1100000000]],
+   "weak": [[900000000, 1080000000], [1100000000, 1300000000]],
+   "reasoning": "A stick cut for 1090 MHz is sharply tuned: on 1090 MHz it is the best of the six; ten per cent either side of that it still hears nearby signals, and everywhere else it hears almost nothing."
+  },
+  "dont-know": {
+   "label": "I don't know",
+   "blurb": "We'll pick the safe choices",
+   "well": [[88000000, 250000000]],
+   "weak": [[24000000, 88000000], [250000000, 1100000000]],
+   "reasoning": "When the person does not know, assume the small antenna that comes in the box with most radios: only what it surely does well is called a good fit."
+  }
+ }
+}

@@ -242,6 +242,7 @@ AppConfig seeded() {
     // diagnosticsJournal's:
     c.updateCheckEnabled = false;
     c.updateChannel = "beta";   // 0.99.88 (master), merged in 0.99.90: the field the saturation check below found missing from the seed
+    c.uiLook = "classic";   // 0.99.121 (first-run setup look)
     c.pluginMenus = "simple";   // 0.99.119 (plugin menus): not the stored default "" and not the Expert an existing profile gets
     c.diagnosticsEnabled = false;
     c.diagnosticsMinidump = true;
