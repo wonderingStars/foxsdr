@@ -283,7 +283,36 @@ public:
     }
     // TEST SEAM, like pullBlock(): counts an open without opening a device,
     // for a test that drives callbacks by hand on a closed sink.
-    void noteOpenForTest() { opens_.fetch_add(1, std::memory_order_relaxed); }
+    void noteOpenForTest() {
+        opens_.fetch_add(1, std::memory_order_relaxed);
+        lastCallbackNs_.store(0, std::memory_order_relaxed);   // as open() does: the gap across a closed stream is not a late callback
+    }
+
+    // THE DEVICE'S OWN CALLBACK, AS THE MINUTE'S LOG LINE READS IT (0.99.121, lane SB1; field group 25B7DE: in ten of fourteen reports every
+    // thread of ours was healthy and the sink still starved 1-7 callbacks a minute - the one thing not recorded was the callback itself).
+    // The counters are written by the callback thread (pullBlock, and the PortAudio trampoline for the underflow flag) with relaxed atomics
+    // only: no lock, no allocation, one clock read. takeCallbackStats() is the engine's once-a-minute read and starts the next window over.
+    struct CallbackStats {
+        std::uint64_t callbacks = 0;            // callbacks the device made in the window
+        std::uint64_t frames = 0;               // frames they asked for in all
+        std::uint64_t longestGapUs = 0;         // the longest time between two callbacks (not across an open), microseconds
+        std::size_t largestRequestFrames = 0;   // the largest single request
+        std::uint64_t deviceUnderflows = 0;     // callbacks PortAudio flagged paOutputUnderflow (the host's own report of a late buffer)
+    };
+    CallbackStats takeCallbackStats() {
+        CallbackStats s;
+        s.callbacks = cbCount_.exchange(0, std::memory_order_relaxed);
+        s.frames = cbFrames_.exchange(0, std::memory_order_relaxed);
+        s.longestGapUs = cbLongestGapUs_.exchange(0, std::memory_order_relaxed);
+        s.largestRequestFrames = cbLargestRequest_.exchange(0, std::memory_order_relaxed);
+        s.deviceUnderflows = cbDeviceUnderflows_.exchange(0, std::memory_order_relaxed);
+        return s;
+    }
+    // The trampoline's note of PortAudio's flags for this callback (true: paOutputUnderflow was set). Also a test seam.
+    void noteDeviceFlagsForTest(bool underflow) { noteDeviceFlags(underflow); }
+    void noteDeviceFlags(bool underflow) {
+        if (underflow) { cbDeviceUnderflows_.fetch_add(1, std::memory_order_relaxed); }
+    }
 
     // How many frames the ring currently holds / can hold, in FRAMES (a
     // stereo frame is one L+R pair). For the status card and the remote
@@ -431,6 +460,13 @@ private:
     std::atomic<bool> primed_{false};
     std::atomic<std::uint64_t> primingCallbacks_{0};
     std::atomic<std::uint64_t> opens_{0};
+    // takeCallbackStats()'s window. The callback is the only writer of the maxima and of lastCallbackNs_ (open() clears it between streams).
+    std::atomic<std::uint64_t> cbCount_{0};
+    std::atomic<std::uint64_t> cbFrames_{0};
+    std::atomic<std::uint64_t> cbLongestGapUs_{0};
+    std::atomic<std::size_t> cbLargestRequest_{0};
+    std::atomic<std::uint64_t> cbDeviceUnderflows_{0};
+    std::atomic<std::int64_t> lastCallbackNs_{0};   // steady-clock ns of the previous callback; 0 = none yet in this stream
     // PaStream*, stored as void* so this public header does not force
     // portaudio.h onto every includer; audio_out.cpp casts at the API line.
     void* stream_ = nullptr;
@@ -573,6 +609,13 @@ inline constexpr int kAudioLeadReportFromMs = 480;
 constexpr bool audioLeadRaiseWorthAReport(int toMs, bool ringLossWorthAReport) {
     return toMs >= kAudioLeadReportFromMs || ringLossWorthAReport;
 }
+
+// A RADIO THAT SENDS TOO LITTLE (0.99.121, lane SB1). `share` is the minute's delivered samples over the samples its rate promised (the engine
+// makes it, or -1 when the minute cannot be judged: a stop, a rate change, a minute too short). Below this line the radio, not the computer, is
+// what starves the sound: field group 25B7DE had a Pluto at 30.72 MS/s delivering 2-7% of its rate and an RX888 at 8 MS/s 37%, with the DSP
+// thread idle - a deeper buffer cannot help and "this computer fell behind" is false. A healthy radio's clock is within a few percent.
+inline constexpr double kSourceShareShortBelow = 0.6;
+constexpr bool sourceShareShort(double share) { return share >= 0.0 && share < kSourceShareShortBelow; }
 
 // Milliseconds <-> frames at the sink's 48 kHz rate (Pipeline::kAudioRateHz).
 constexpr std::size_t audioLeadFrames(int ms) { return static_cast<std::size_t>(ms) * 48u; }

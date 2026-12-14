@@ -623,6 +623,13 @@ struct Receiver {
     // per open in the minute, together with the stops and never below zero; the mark is where the sink's count stood when the minute opened (taken
     // at the end of Engine::initialise, so the open that built the session is not discounted from its first minute).
     std::uint64_t audioOpensAtLogStart_ = 0;
+    // THE RADIO'S SHARE OF ITS OWN RATE FOR THE AUDIO MINUTE (0.99.121, lane SB1; Engine::audioMinuteSourceShare): the marks the minute opened with -
+    // the source's delivered-sample count, whether the receiver was running, the application events (rate change, source switch) - and whether the
+    // Sinks panel's note is the shortfall sentence (so a later whole minute takes down only that sentence, never the watchdog's).
+    std::uint64_t audioReadAtLogStart_ = 0;
+    bool audioRunningAtLogStart_ = false;
+    cascade::core::MinuteEventCounts audioEventMark_;
+    bool audioShortfallNoteLive_ = false;
     // The pipeline ring's minute (pollDspMinute / closeDspMinute): its own clock, and the monotonic pipeline counters as they stood when
     // it last closed (the drop and read counts, and - master 0.99.101 - the writes that were cut).
     double lastDspLogSec_ = 0.0;

@@ -42,7 +42,9 @@ namespace {
 // and therefore testable — through the public static pullBlock().
 int paOutCallback(const void* /*input*/, void* output, unsigned long frameCount,
                   const PaStreamCallbackTimeInfo* /*timeInfo*/,
-                  PaStreamCallbackFlags /*statusFlags*/, void* userData) {
+                  PaStreamCallbackFlags statusFlags, void* userData) {
+    // The host's own report of a late buffer, for the minute's log line (AudioOut::takeCallbackStats): one relaxed add, nothing else changes.
+    static_cast<AudioOut*>(userData)->noteDeviceFlags((statusFlags & paOutputUnderflow) != 0);
     AudioOut::pullBlock(userData, static_cast<float*>(output),
                         static_cast<std::size_t>(frameCount));
     return paContinue;  // stream runs until close(); starvation plays silence
@@ -169,6 +171,7 @@ bool AudioOut::open(int deviceIndex, double sampleRateHz, int channels) {
         std::lock_guard<std::mutex> lk(apiMutex_);
         ok = openLocked(deviceIndex, sampleRateHz, channels, note);
         if (ok) { opens_.fetch_add(1, std::memory_order_relaxed); }
+        if (ok) { lastCallbackNs_.store(0, std::memory_order_relaxed); }   // the first callback of the new stream has no predecessor
         lastRefused_.store(!ok);
     }
     // SAID AFTER THE LOCK IS RELEASED (see OpenNote). One line per attempt that
@@ -634,6 +637,19 @@ void AudioOut::setVolume(float v01) {
 
 std::size_t AudioOut::pullBlock(void* self, float* dst, std::size_t frames) {
     auto* ao = static_cast<AudioOut*>(self);
+    // THE CALLBACK'S OWN TIMING (takeCallbackStats): this thread is the only writer of the maxima, so a plain load-compare-store is enough.
+    {
+        const std::int64_t nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                       std::chrono::steady_clock::now().time_since_epoch()).count();
+        const std::int64_t lastNs = ao->lastCallbackNs_.exchange(nowNs, std::memory_order_relaxed);
+        if (lastNs > 0 && nowNs > lastNs) {
+            const std::uint64_t gapUs = static_cast<std::uint64_t>((nowNs - lastNs) / 1000);
+            if (gapUs > ao->cbLongestGapUs_.load(std::memory_order_relaxed)) { ao->cbLongestGapUs_.store(gapUs, std::memory_order_relaxed); }
+        }
+        ao->cbCount_.fetch_add(1, std::memory_order_relaxed);
+        ao->cbFrames_.fetch_add(frames, std::memory_order_relaxed);
+        if (frames > ao->cbLargestRequest_.load(std::memory_order_relaxed)) { ao->cbLargestRequest_.store(frames, std::memory_order_relaxed); }
+    }
     // The device buffer holds frames * channels interleaved floats; the ring
     // already stores them in that exact order, so this stays one flat read.
     const std::size_t chan =

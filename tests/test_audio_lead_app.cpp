@@ -183,8 +183,11 @@ namespace cascade::gui {
 struct AppWindowTestAccess {
     // EVERY READ AND WRITE OF THE ENGINE GOES THROUGH THE SEAM (tests/pass_seam.hpp), as tests/test_converter_app_paths.cpp does.
     static cascade::sink::AudioOut& audio(AppWindow& a) { return th::engine(a).pipeline_.audio(); }
-    static void closeMinute(AppWindow& a) {
-        passseam::on(th::engine(a), [&] { th::engine(a).closeAudioMinute(th::engine(a).pipeline_.audio().ringFrames()); });
+    static void closeMinute(AppWindow& a, double sourceShare = -1.0) {
+        passseam::on(th::engine(a), [&] { th::engine(a).closeAudioMinute(th::engine(a).pipeline_.audio().ringFrames(), sourceShare); });
+    }
+    static std::string healthNote(AppWindow& a) {
+        return passseam::read<std::string>(th::engine(a), [&] { return th::engine(a).audioHealthNote_; });
     }
     static void setBuffer(AppWindow& a, int ms) { passseam::on(th::engine(a), [&] { th::engine(a).setAudioBufferMs(ms); }); }
     static cascade::core::PluginUse use(AppWindow& a, const cascade::core::LoadedPlugin& p, const std::string& playingKey = {}) {
@@ -1018,6 +1021,45 @@ int main() {
             auto plain = cascade::core::patch::makeDeviceDest(std::string(), err);
             if (plain) { CHECK(plain->leadMs() == 120); }   // no buffer named: the default
         }
+    }
+
+    // --- 14. A RADIO THAT SENDS TOO LITTLE IS NOT A COMPUTER THAT FELL BEHIND (0.99.121, lane SB1) ---------------------
+    // Field group 25B7DE on 0.99.120: a Pluto at 30.72 MS/s delivered 2-7% of its rate, an RX888 at 8 MS/s 37%; the DSP thread was idle, the
+    // sound starved because the radio's own samples were not coming, and the buffer was raised and "this computer fell behind" said anyway.
+    // The minute that closes with the radio's share of its nominal samples under 0.6 starves callbacks the buffer cannot cure: it raises
+    // nothing, files no `audiolead` report, says why in the log and tells the person on the Sinks panel; the next minute with the radio
+    // back takes the sentence down again.
+    {
+        th::TestWindow app;
+        cascade::sink::AudioOut& out = Access::audio(app);
+        out.close();
+        const std::uint32_t countBefore = countOf(ledger->counts(), "recovered.audiolead");
+        const int reportsBefore = audioleadReports(reports);
+        const int raisedBefore = logLinesWith("audio: buffer raised");
+        CHECK(Access::leadNow(app) == 120);
+
+        starve(out, 5);
+        Access::closeMinute(app, 0.05);
+        CHECK(Access::leadNow(app) == 120);                                               // nothing deepened
+        CHECK(Access::notice(app).empty());                                               // no "this computer fell behind"
+        CHECK(logLinesWith("audio: buffer raised") == raisedBefore);
+        CHECK(logLinesWith("audio: buffer kept at 120 ms - the radio delivered only 5% of its samples") == 1);
+        CHECK(countOf(ledger->counts(), "recovered.audiolead") == countBefore);
+        CHECK(audioleadReports(reports) == reportsBefore);
+        CHECK(Access::config(app).audioBufferAutoMs == 0);
+        CHECK(Access::healthNote(app).find("5%") != std::string::npos);                   // the sentence the Sinks panel prints
+        CHECK(Access::healthNote(app).find("sample rate") != std::string::npos);
+
+        // A minute where the radio is whole again: the same starvation DOES raise, and the sentence is gone.
+        starve(out, 3);
+        Access::closeMinute(app, 0.97);
+        CHECK(Access::leadNow(app) == 240);
+        CHECK(Access::healthNote(app).empty());
+
+        // A minute that could not be judged (-1: a stop, a rate change, too short) never counts as a shortfall.
+        starve(out, 3);
+        Access::closeMinute(app, -1.0);
+        CHECK(Access::leadNow(app) == 480);
     }
 
     std::error_code gone;

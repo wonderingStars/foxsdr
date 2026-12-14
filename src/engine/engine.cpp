@@ -829,7 +829,32 @@ void Engine::pumpDiagContext() {
     refreshDiagContext();
 }
 
-void Engine::closeAudioMinute(std::size_t ringFramesNow) {
+// THE RADIO'S SHARE OF ITS OWN RATE, for the audio minute that is closing (0.99.121, lane SB1). Field group 25B7DE on 0.99.120: a Pluto at
+// 30.72 MS/s delivered 2-7% of its rate, an RX888 at 8 MS/s 37%, the DSP thread idle - the sound starved because the radio's samples were not
+// coming, and the buffer was raised and "this computer fell behind" said anyway. Returns delivered / (rate x elapsed), or -1 when the minute
+// cannot be judged: the receiver was not running at both ends, it was stopped or its plugins rescanned (the restart is the application's own
+// pause), the rate was changed or the source switched, or the minute is short. The marks are advanced every time, judged or not.
+double Engine::audioMinuteSourceShare(double elapsedS) {
+    const bool runningNow = rx().pipeline_.running();
+    const std::uint64_t readNow = rx().pipeline_.sourceSamplesRead();
+    const std::uint64_t read = readNow >= rx().audioReadAtLogStart_ ? readNow - rx().audioReadAtLogStart_ : 0;
+    const unsigned events = cascade::core::minuteEventsSince(minuteEventCounts(), rx().audioEventMark_);
+    const bool wasRunning = rx().audioRunningAtLogStart_;
+    const bool stopped = rx().receiverStops_ != rx().audioStopsAtLogStart_;
+    const bool rescanned = pluginScans_ != rx().audioRescansAtLogStart_;
+    rx().audioReadAtLogStart_ = readNow;
+    rx().audioRunningAtLogStart_ = runningNow;
+    if (!runningNow || !wasRunning || stopped || rescanned || elapsedS < 45.0 ||
+        (events & (cascade::core::kMinuteEventRate | cascade::core::kMinuteEventSwitch)) != 0u) {
+        return -1.0;
+    }
+    const double sourceRate = rx().pipeline_.activeSource().sampleRateHz();
+    const double rateHz = sourceRate > 0.0 ? sourceRate : rx().pipeline_.inputRateHz();
+    if (!(rateHz > 0.0)) { return -1.0; }
+    return static_cast<double>(read) / (rateHz * elapsedS);
+}
+
+void Engine::closeAudioMinute(std::size_t ringFramesNow, double sourceShare) {
     cascade::sink::AudioOut& out = rx().pipeline_.audio();
     const std::uint64_t underrunsNow = out.underruns();
     const std::uint64_t primingNow = out.primingCallbacks();
@@ -847,6 +872,24 @@ void Engine::closeAudioMinute(std::size_t ringFramesNow) {
             static_cast<unsigned long long>(starved),
             static_cast<unsigned long long>(primingNow - rx().audioPrimingAtLogStart_), lowWaterMs,
             capacityMs);
+    }
+    // THE DEVICE'S OWN CALLBACK for the minute (AudioOut::takeCallbackStats; taken every minute so a bad minute's figures are its own), said
+    // beside the digest when something starved: how many callbacks came, the longest wait between two, the largest request and how often
+    // PortAudio itself flagged an underflow. In ten of the fourteen 0.99.120 reports of group 25B7DE every thread of ours was healthy and
+    // the sink still starved; these four numbers say whether the device's callbacks were late (gap far above the buffer's length), came in
+    // huge requests, or were flagged by the host. Numbers only.
+    {
+        const cascade::sink::AudioOut::CallbackStats cb = out.takeCallbackStats();
+        if (starved > 0) {
+            char share[40];
+            if (sourceShare >= 0.0) { std::snprintf(share, sizeof(share), "%ld%%", std::lround(sourceShare * 100.0)); }
+            else { std::snprintf(share, sizeof(share), "not judged"); }
+            cascade::core::diagLogf(
+                "audio: device callbacks %llu in the minute, longest gap %.1f ms, largest request %llu frames, "
+                "host flagged underflow %llu times; radio delivered %s of its samples",
+                static_cast<unsigned long long>(cb.callbacks), static_cast<double>(cb.longestGapUs) / 1000.0,
+                static_cast<unsigned long long>(cb.largestRequestFrames), static_cast<unsigned long long>(cb.deviceUnderflows), share);
+        }
     }
     rx().audioUnderrunsAtLogStart_ = underrunsNow;
     rx().audioPrimingAtLogStart_ = primingNow;
@@ -887,7 +930,10 @@ void Engine::closeAudioMinute(std::size_t ringFramesNow) {
         opensNow >= rx().audioOpensAtLogStart_ ? opensNow - rx().audioOpensAtLogStart_ : 0;
     rx().audioOpensAtLogStart_ = opensNow;
     const std::uint64_t discounted = stopsThisMinute + opensThisMinute;
-    const std::uint64_t starvedBeyondStops = starved > discounted ? starved - discounted : 0;
+    // A RADIO THAT SENT UNDER 0.6 OF ITS RATE (0.99.121; sink::sourceShareShort): the starved callbacks are the radio's, so they are no reason to
+    // deepen the buffer - it raises nothing, files nothing, and the Sinks panel says so. The count is still the digest's and still ends a quiet run.
+    const bool radioShort = cascade::sink::sourceShareShort(sourceShare);
+    const std::uint64_t starvedBeyondStops = radioShort ? 0u : (starved > discounted ? starved - discounted : 0);
 
     // THE BUFFER THAT DEEPENS ITSELF (0.99.73) AND EASES BACK (0.99.83). The
     // 12CF report - 110 to 126 starved callbacks every minute at a fixed 120 ms
@@ -920,6 +966,26 @@ void Engine::closeAudioMinute(std::size_t ringFramesNow) {
         return shown;
     };
     const int leadMs = cascade::sink::audioLeadMs(out.leadFrames());
+    if (radioShort && starved > 0) {
+        const long percent = std::lround(sourceShare * 100.0);
+        cascade::core::diagLogf(
+            "audio: buffer kept at %d ms - the radio delivered only %ld%% of its samples in the minute, so a deeper buffer cannot help "
+            "(%llu starved callbacks)",
+            leadMs, percent, static_cast<unsigned long long>(starved));
+        // The sentence for the person, in the place the watchdog's notes go; never over one of the watchdog's (a stopped or refused output matters more).
+        if (rx().audioHealthNote_.empty() || rx().audioShortfallNoteLive_) {
+            std::string buf;
+            cascade::core::formatUtf8(buf,
+                                      tr("The radio is sending only about %d%% of the samples it should, so the sound breaks up. A bigger sound buffer cannot fix that: choose a lower sample rate for this radio."),
+                                      static_cast<int>(percent));
+            rx().audioHealthNote_ = buf;
+            rx().audioShortfallNoteLive_ = true;
+        }
+    } else if (sourceShare >= 0.0 && !radioShort && rx().audioShortfallNoteLive_) {
+        // The radio is whole again: take down only our own sentence.
+        rx().audioHealthNote_.clear();
+        rx().audioShortfallNoteLive_ = false;
+    }
     if (pluginsReloadedThisMinute) {
         // Say why nothing steps, but only when there is something not to step
         // on: a reloading minute that starved nobody has no news.
@@ -1545,10 +1611,14 @@ void Engine::pollAudioHealth() {
             rx().audioRescansAtLogStart_ = pluginScans_;
             rx().audioStopsAtLogStart_ = rx().receiverStops_;
             rx().audioOpensAtLogStart_ = out.opens();
+            rx().audioReadAtLogStart_ = rx().pipeline_.sourceSamplesRead();
+            rx().audioRunningAtLogStart_ = rx().pipeline_.running();
+            rx().audioEventMark_ = minuteEventCounts();
         }
     } else if (now - rx().lastAudioLogSec_ >= 60.0) {
+        const double share = audioMinuteSourceShare(now - rx().lastAudioLogSec_);
         rx().lastAudioLogSec_ = now;
-        closeAudioMinute(ringFrames);
+        closeAudioMinute(ringFrames, share);
     }
 
     // 1 Hz. Fast enough that a dropout is a hiccup rather than an outage,
