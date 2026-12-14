@@ -26,6 +26,15 @@
 +1 click "Selected heading"
 +10 state mapj.columns == "callsign,id,note,vertical_rate,selected_altitude,selected_heading"
 +3 state mapj.listShown == "callsign,id,note,vertical_rate,selected_altitude,selected_heading"
+# THE VALUES, read back as the text each row was published with (state mapj.listCells, "id=cell|cell|...;" in the shown columns' order; Note is empty without a receiver position)
++1 state mapj.listCells contains "CLIMB=G-CLIMB|CLIMB||+1500 ft/min|35000 ft|045;"
++1 state mapj.listCells contains "DESCEND=G-DOWN|DESCEND||-800 ft/min||270;"
++1 state mapj.listCells contains "LEVEL=G-LEVEL|LEVEL||0 ft/min||;"
+# a track the plugin gave no entry for, and one whose rate was last heard 120 s ago: empty cells, never a made-up figure
++1 state mapj.listCells contains "NOEXTRA=G-NONE|NOEXTRA||||;"
++1 state mapj.listCells contains "STALE=G-STALE|STALE||||;"
+# a target heard without a position is listed, with its rate
++1 state mapj.listCells contains "|+600 ft/min||;"
 +1 state cfg.mapListColumns == "callsign,id,-altitude,-speed,-course,-distance,-bearing,-seen,note,vertical_rate,selected_altitude,selected_heading"
 +1 click "Columns"
 +10 shot "map-list-extra-columns.png"

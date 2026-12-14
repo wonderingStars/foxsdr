@@ -680,6 +680,7 @@ std::string KitPublisher::mapJState(const std::string& what) const {
     if (what == "pathsDrawn") { return std::to_string(j.pathsDrawn); }         // E39: the plugin's paths the last compose was handed
     if (what == "hidden") { return std::to_string(j.hiddenByFilter); }
     if (what == "units") { return mj::unitChoiceName(j.units); }
+    if (what == "listCells") { return first->listCells; }   // the cell text of every row (0.99.121)
     if (what == "listShown") { return first->listShown; }   // the columns the list was last published with (0.99.118)
     if (what == "replay") { return j.replay.active ? (j.replay.playing ? "playing" : "paused") : "live"; }
     if (what == "replaySpeed") { return mj::speedText(j.replay.speedIndex); }

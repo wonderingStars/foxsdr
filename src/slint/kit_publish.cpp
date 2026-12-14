@@ -1075,15 +1075,21 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
     // window. The default is the list as it always was (Callsign, ID, Note); every cell's text comes from cellText with the page's unit choice.
     namespace tl = cascade::core::tracklist;
     const std::vector<tl::Column> cols = tl::shownColumns(listLayout_);
+    s.listCells.clear();
     const auto rowCells = [&](const tl::CellInput& in, int kind) {
         std::vector<slint::SharedString> cells;
         cells.reserve(cols.size());
+        s.listCells += in.id + "=";
+        bool firstCell = true;
         for (tl::Column c : cols) {
             const std::string text = tl::cellText(c, in, s.j.units, foxsdr::slintmapj::objectKindOf(kind));
             sig += text;
             sig += '|';
+            s.listCells += (firstCell ? "" : "|") + text;
+            firstCell = false;
             cells.push_back(ss(text));
         }
+        s.listCells += ";";
         return cells;
     };
     for (const auto& row : rows) {

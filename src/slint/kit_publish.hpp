@@ -229,6 +229,7 @@ private:
         foxsdr::slintmapj::MapJSurface j;           // screen lane J: the layers, the replay, the filter, the units
         bool colsOpen = false;                      // the list's Columns menu is open on this page
         std::string listShown;                      // the columns the last publish gave the list, by key ("callsign,id,note"): the drive scripts' read-back
+        std::string listCells;                      // the cell text of every list row the last publish gave it, "id=cell|cell|cell;" in the shown columns' order (0.99.121: the drive scripts' read-back of the values)
     };
 
     // pages
