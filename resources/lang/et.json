@@ -6093,6 +6093,7 @@
   "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "VMware hoiab selle arvuti USB-seadet kinni, nii et ükski programm ei saa seda avada, ja see võib olla sinu raadio.",
   "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "VMware hoiab selle arvuti USB-seadet kinni, nii et ükski programm ei saa seda avada, ja sinu salvestatud raadio %s võib olla see.",
   "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Sulge VMware ja kui sellest ei piisa, peata Windowsi teenuste loendis teenus VMware USB Arbitration Service; seejärel eemalda raadio ja ühenda see uuesti.",
-  "Write your suggested wording after the colon, and say which sentence it is for.": "Kirjuta oma soovitatud sõnastus kooloni järele ja ütle, millise lause jaoks see on."
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Kirjuta oma soovitatud sõnastus kooloni järele ja ütle, millise lause jaoks see on.",
+  "Only weak signals were found. Playing the strongest one. Tune anywhere.": "Only weak signals were found. Playing the strongest one. Tune anywhere."
  }
 }
