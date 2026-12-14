@@ -288,6 +288,48 @@ void testNetworkProbesNeedTheSwitch() {
     CHECK(has(soapyDriversWithNoHardware(none, true, Names({}), false), "uhd"));
 }
 
+// THE SAVED B200 (LB1, 0.99.121, crash row 52). UHD's find starts one thread per device family at once; with no `type` in its hint the B200, B100 and
+// USRP1 families all walk the USB bus through one shared libusb context, and libusb 1.0.27's Windows backend crashes when two threads list devices at the
+// same time (libusb issue 1793, fixed in 1.0.30), while the X300, USRP2 and MPM families send a network broadcast. A saved or open radio that is
+// positively a USB B200 - the row the search wrote: type=b200, no address of any kind - must therefore keep the scan USB-only, exactly as a machine with a
+// USRP on the bus and no saved UHD radio already gets. Anything not positively a B200 keeps today's rule: the user may have a network USRP whose address
+// lives in exactly those args.
+void testASavedB200KeepsTheUhdScanUsbOnly() {
+    using cascade::gui::soapyUhdUsbOnly;
+    // the row the search writes for a B200 (what the config holds after the radio was opened once)
+    const std::string row = "driver=uhd, label=B200 EDR04ZDB2, name=, product=B200, serial=EDR04ZDB2, type=b200";
+    CHECK(soapyUhdUsbOnly({}, Names({row}), false));
+    // the same row as the open radio, the saved radio and a patch radio all say it: every named UHD source is a B200
+    CHECK(soapyUhdUsbOnly({}, Names({"", row, row, "driver=rtlsdr,serial=1"}), false));
+    // case of the key and the value is not significant, spaces around fields are not either
+    CHECK(soapyUhdUsbOnly({}, Names({"DRIVER=uhd,TYPE=B200,serial=31"}), false));
+    CHECK(soapyUhdUsbOnly({}, Names({"driver = uhd , type = b200 , serial = 31"}), false));
+
+    // NOT positively a B200 - today's rule stands (UHD is not restricted)
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,serial=31"}), false));                       // a hand-written row: no type
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd"}), false));
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,type=x300,serial=31"}), false));             // another UHD family
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,type=x300,addr=192.168.10.2"}), false));
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,type=usrp2,addr=192.168.10.2"}), false));
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,type=b100,serial=31"}), false));             // a USB family, but not the B200 one
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,type=b2000"}), false));                      // a prefix is not the value
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,type=b200,addr=192.168.10.2"}), false));     // a type that contradicts an address: the address wins
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,type=b200,resource=RIO0"}), false));
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,type=b200,mgmt_addr=192.168.10.2"}), false));
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,type=b200,second_addr=192.168.20.2"}), false));
+    // another driver that merely mentions b200 is not a UHD source at all (and does not restrict anything by itself)
+    CHECK(soapyUhdUsbOnly({}, Names({"driver=remote,type=b200"}), false));
+
+    // a B200 saved beside a network USRP that is also named: the network one needs the broadcast, so no restriction
+    CHECK(!soapyUhdUsbOnly({}, Names({row, "driver=uhd,type=x300,addr=192.168.10.2"}), false));
+    CHECK(!soapyUhdUsbOnly({}, Names({row, "driver=uhd,serial=31"}), false));
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,serial=31", row}), false));                  // the order does not matter
+
+    // the two switches that already won stay on top of it
+    CHECK(!soapyUhdUsbOnly({}, Names({row}), true));                                          // "Look for network USRPs" is ticked
+    CHECK(!soapyUhdUsbOnly(Names({"uhd"}), Names({row}), false));                             // UHD is left out of this scan altogether
+}
+
 // The one choke point: nothing but Engine::scanSoapy starts the isolated enumeration, and it takes its list from the function above.
 void testEveryScanGoesThroughOnePlace(const std::string& engineSource) {
     std::size_t calls = 0;
@@ -304,6 +346,90 @@ void testEveryScanGoesThroughOnePlace(const std::string& engineSource) {
 // THE HINT UNDER THE SOURCE LIST (review of 5e7b968): shown exactly when the
 // scan left UHD out, and never otherwise - driven from the same answer the
 // scan used, end to end through the rule above.
+// THE OPEN OF A SAVED UHD ROW WITH NO TYPE (LB2, 0.99.121, crash row 52). Lane HB1's real-B200 test saw the start-up crash ONLY in this open: a hand-written
+// "driver=uhd,serial=<S>" makes SoapySDR run UHD's find with no type, every Ettus family at once. The rule: when - and only when - that serial is, exactly, the
+// serial of a B200-family USB device on the bus now, Device::make is given type=b200 as well. Everything else is left exactly as it is.
+void testATypelessUhdRowIsOpenedB200OnlyWhenItsSerialIsOnTheBus() {
+    using cascade::gui::isB200FamilyUsbId;
+    using cascade::gui::isTypelessUhdRowWithSerial;
+    using cascade::gui::UsbVidPidSerial;
+    using cascade::gui::withUsbB200Type;
+    const std::vector<UsbVidPidSerial> bus = {{0x0bda, 0x2838, "00000001"}, {0x2500, 0x0020, "SER1"}, {0x1d50, 0x6089, "HACK1"}};
+    const std::string row = "driver=uhd,serial=SER1";
+    const std::string typed = withUsbB200Type(row, bus);
+
+    // the positive case: the type is added, what was there is kept, and the answer is positively a B200 by the scan's own test
+    CHECK(typed == "driver=uhd,serial=SER1,type=b200");
+    CHECK(cascade::gui::detail::isUsbB200Args(typed));
+    CHECK(!cascade::gui::detail::isUsbB200Args(row));          // (the saved row itself is untouched: the function returns a new string)
+    // spaces and the case of the NAMES do not matter; the serial is compared as written, spaces round it aside
+    CHECK(withUsbB200Type("Driver = uhd , Serial = SER1", bus).find("type=b200") != std::string::npos);
+
+    // every USB id UHD calls type "b200": B200/B210, B200mini, B205mini, B206mini, and the National Instruments ids
+    const std::uint16_t ettusPids[] = {0x0020, 0x0021, 0x0022, 0x0023};
+    for (const std::uint16_t pid : ettusPids) {
+        CHECK(isB200FamilyUsbId(0x2500, pid));
+        CHECK(withUsbB200Type(row, {{0x2500, pid, "SER1"}}) == typed);
+    }
+    CHECK(isB200FamilyUsbId(0x3923, 0x7813));
+    CHECK(isB200FamilyUsbId(0x3923, 0x7814));
+    CHECK(withUsbB200Type(row, {{0x3923, 0x7813, "SER1"}}) == typed);
+    CHECK(withUsbB200Type(row, {{0x3923, 0x7814, "SER1"}}) == typed);
+    // the radio is anywhere in the list, not only first
+    CHECK(withUsbB200Type(row, {{0x1d50, 0x6089, "HACK1"}, {0x0bda, 0x2838, "00000001"}, {0x2500, 0x0020, "SER1"}}) == typed);
+
+    // NOT a B200-family id, even with the serial and an Ettus-looking vendor: B100 (2500:0002), USRP1 (fffe:0002), another NI product, another vendor
+    CHECK(!isB200FamilyUsbId(0x2500, 0x0002));
+    CHECK(!isB200FamilyUsbId(0x2500, 0x0024));
+    CHECK(!isB200FamilyUsbId(0x2500, 0x001f));
+    CHECK(!isB200FamilyUsbId(0xfffe, 0x0002));
+    CHECK(!isB200FamilyUsbId(0x3923, 0x7812));
+    CHECK(!isB200FamilyUsbId(0x1d50, 0x0020));
+    CHECK(withUsbB200Type(row, {{0x2500, 0x0002, "SER1"}}) == row);
+    CHECK(withUsbB200Type(row, {{0xfffe, 0x0002, "SER1"}}) == row);
+    CHECK(withUsbB200Type(row, {{0x3923, 0x1234, "SER1"}}) == row);
+    CHECK(withUsbB200Type(row, {{0x1d50, 0x0020, "SER1"}}) == row);
+
+    // the serial must be the same string: other serial, case, a longer or shorter one, a space inside
+    CHECK(withUsbB200Type(row, {{0x2500, 0x0020, "SER2"}}) == row);
+    CHECK(withUsbB200Type(row, {{0x2500, 0x0020, "ser1"}}) == row);
+    CHECK(withUsbB200Type("driver=uhd,serial=ser1", bus) == "driver=uhd,serial=ser1");
+    CHECK(withUsbB200Type(row, {{0x2500, 0x0020, "SER10"}}) == row);
+    CHECK(withUsbB200Type("driver=uhd,serial=SER10", bus) == "driver=uhd,serial=SER10");
+    CHECK(withUsbB200Type("driver=uhd,serial=SER", bus) == "driver=uhd,serial=SER");
+    CHECK(withUsbB200Type("driver=uhd,serial=SER 1", {{0x2500, 0x0020, "SER 1"}}).find("type=b200") != std::string::npos);   // (a serial with a space is still that string)
+    // no radio on the bus, an empty bus, a listing that gave nothing
+    CHECK(withUsbB200Type(row, {}) == row);
+    CHECK(withUsbB200Type(row, {{0x0bda, 0x2838, "00000001"}}) == row);
+    // a bus-generated id is not a serial ("7&38A180A5&0&0000": Windows' answer for a device that reports none), so it proves nothing, and neither does an empty one
+    CHECK(withUsbB200Type("driver=uhd,serial=7&38A180A5&0&0000", {{0x2500, 0x0020, "7&38A180A5&0&0000"}}) == "driver=uhd,serial=7&38A180A5&0&0000");
+    CHECK(withUsbB200Type("driver=uhd,serial=", {{0x2500, 0x0020, ""}}) == "driver=uhd,serial=");
+
+    // the row is not the shape: no serial, an empty serial, another driver, a type already there (whatever it says), any key that names a network or PCIe address
+    CHECK(withUsbB200Type("driver=uhd", bus) == "driver=uhd");
+    CHECK(withUsbB200Type("driver=uhd,product=B200", bus) == "driver=uhd,product=B200");
+    CHECK(withUsbB200Type("", bus).empty());
+    CHECK(withUsbB200Type("driver=rtlsdr,serial=SER1", bus) == "driver=rtlsdr,serial=SER1");
+    CHECK(withUsbB200Type("serial=SER1", bus) == "serial=SER1");
+    CHECK(withUsbB200Type("driver=uhd,serial=SER1,type=b200", bus) == "driver=uhd,serial=SER1,type=b200");
+    CHECK(withUsbB200Type("driver=uhd,serial=SER1,type=x300", bus) == "driver=uhd,serial=SER1,type=x300");
+    CHECK(withUsbB200Type("driver=uhd,serial=SER1,type=", bus) == "driver=uhd,serial=SER1,type=");
+    for (const char* key : {"addr", "second_addr", "mgmt_addr", "resource"}) {
+        const std::string net = std::string("driver=uhd,serial=SER1,") + key + "=192.0.2.5";
+        CHECK(withUsbB200Type(net, bus) == net);
+    }
+    // the row the program writes after a search needs nothing: it already is B200-only
+    const std::string written = "driver=uhd, label=B200 SER1, name=, product=B200, serial=SER1, type=b200";
+    CHECK(withUsbB200Type(written, bus) == written);
+    CHECK(!isTypelessUhdRowWithSerial(written));
+    CHECK(isTypelessUhdRowWithSerial(row));
+    CHECK(isTypelessUhdRowWithSerial("DRIVER=UHD, SERIAL = SER1"));
+    CHECK(!isTypelessUhdRowWithSerial("driver=uhd"));
+    CHECK(!isTypelessUhdRowWithSerial("driver=uhd,serial="));
+    CHECK(!isTypelessUhdRowWithSerial("driver=uhd,serial=SER1,addr=192.0.2.5"));
+    CHECK(!isTypelessUhdRowWithSerial("driver=hackrf,serial=SER1"));
+}
+
 void testTheNetworkUsrpHintOnlyWhenUhdWasSkipped() {
     using cascade::gui::networkUsrpHint;
     using cascade::gui::soapyDriversWithNoHardware;
@@ -410,6 +536,8 @@ int main() {
     testRowsWithoutADriverAreNotKeptBlindly();
     testUhdIsAskedOnlyWhenAUsrpCouldBeHere();
     testNetworkProbesNeedTheSwitch();
+    testASavedB200KeepsTheUhdScanUsbOnly();
+    testATypelessUhdRowIsOpenedB200OnlyWhenItsSerialIsOnTheBus();
     testTheNetworkUsrpHintOnlyWhenUhdWasSkipped();
     testTheUhdImagesMissingHint();
     testFriendlyDriverNames();

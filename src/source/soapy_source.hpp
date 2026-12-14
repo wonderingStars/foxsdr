@@ -86,6 +86,7 @@
 #include <string>
 #include <vector>
 
+#include "core/device_scan_plan.hpp"   // UsbVidPidSerial: the shape of the bus listing the typeless-uhd-row rule reads
 #include "source/soapy_modules.hpp"
 
 #include "source/device_source.hpp"
@@ -907,6 +908,12 @@ public:
     void condemnForTest();
     // Tests only: the stream handle the link holds now (read WITHOUT the lock: only meaningful on a link whose handles are frozen).
     const void* linkStreamForTest() const { return link_ ? static_cast<const void*>(link_->stream) : nullptr; }
+
+    // THE USB LISTING THE OPEN OF A TYPELESS UHD ROW READS (LB2, 0.99.121; core/device_scan_plan.hpp withUsbB200Type). Tests only: replaces the read-only SetupAPI /
+    // sysfs listing with a stand-in (an empty function restores the real one), and sets how long the open waits for the listing before it opens the row as it is.
+    using UsbSerialLister = std::function<std::vector<cascade::gui::UsbVidPidSerial>()>;
+    static void setUsbSerialListerForTest(UsbSerialLister lister);
+    static void setUsbLookupWaitForTest(std::chrono::milliseconds wait);
 
     // HOW LONG A LATE CALL IS LISTENED FOR before it is given up (see
     // setCenterFrequencyHz). Nothing ever blocks on this: it is the age past

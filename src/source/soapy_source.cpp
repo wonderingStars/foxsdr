@@ -211,6 +211,79 @@ std::string reducedMakeArgs(const std::string& args) {
     }
 }
 
+// THE OPEN OF A SAVED UHD ROW WITH NO TYPE (LB2, 0.99.121; the rule and the reason are in core/device_scan_plan.hpp, withUsbB200Type).
+//
+// WHERE THIS RUNS, said once: SoapySource::open runs on the open's worker (engine.cpp, the std::async of every user-made open) and, for the saved radio at
+// start-up, on the window's thread inside openDeviceSync - the thread that is about to spend seconds inside Device::make. The listing is therefore never taken
+// on the calling thread: it runs on a thread of its own and the caller waits at most kUsbLookupWait for it (the same bound as every other wait in this file); a
+// listing that has not answered by then, or that throws, leaves the row exactly as it was. And it is read only for the one shape the rule is about (driver=uhd,
+// a serial, no type, no network key), which a row the program writes never has, so an ordinary open never lists anything.
+constexpr std::chrono::milliseconds kUsbLookupWait{1500};
+
+std::mutex g_usbListerMutex;
+SoapySource::UsbSerialLister g_usbListerForTest;        // empty: the real listing
+std::chrono::milliseconds g_usbLookupWait = kUsbLookupWait;
+
+// The real listing: B200-family USB devices with their serial strings, WinUSB-bound or not (a device with another driver is in the second list), read-only,
+// nothing opened. The ids are the ones core/device_scan_plan.hpp isB200FamilyUsbId accepts.
+std::vector<cascade::gui::UsbVidPidSerial> listB200FamilyUsb() {
+    const std::vector<usb::UsbId> ids = {{0x2500, 0x0020}, {0x2500, 0x0021}, {0x2500, 0x0022}, {0x2500, 0x0023}, {0x3923, 0x7813}, {0x3923, 0x7814}};
+    std::vector<cascade::gui::UsbVidPidSerial> out;
+    const auto add = [&out](const std::vector<usb::UsbDeviceInfo>& found) {
+        for (const usb::UsbDeviceInfo& d : found) { out.push_back({d.vid, d.pid, d.serial}); }
+    };
+    add(usb::enumerateWinUsb(ids));
+    add(usb::enumerateUnbound(ids));
+    return out;
+}
+
+// What Device::make is given for `args` (already through reducedMakeArgs): `args` itself unless the row is a typeless uhd row whose serial is a B200 on the bus now.
+std::string makeArgsWithUsbType(const std::string& args) {
+    try {
+        if (!cascade::gui::isTypelessUhdRowWithSerial(args)) { return args; }
+        SoapySource::UsbSerialLister lister;
+        std::chrono::milliseconds wait;
+        {
+            std::lock_guard<std::mutex> lk(g_usbListerMutex);
+            lister = g_usbListerForTest;
+            wait = g_usbLookupWait;
+        }
+        if (!lister) { lister = listB200FamilyUsb; }
+        struct Answer {
+            std::mutex m;
+            std::condition_variable cv;
+            bool done = false;
+            std::vector<cascade::gui::UsbVidPidSerial> devices;
+        };
+        const auto answer = std::make_shared<Answer>();
+        // Owned by the thread (shared_ptr and a copy of the function), so a listing that answers after the open gave up touches nothing of ours.
+        std::thread([answer, lister]() noexcept {
+            std::vector<cascade::gui::UsbVidPidSerial> devices;
+            try { devices = lister(); } catch (...) { devices.clear(); }
+            {
+                std::lock_guard<std::mutex> lk(answer->m);
+                answer->devices = std::move(devices);
+                answer->done = true;
+            }
+            answer->cv.notify_all();
+        }).detach();
+        std::vector<cascade::gui::UsbVidPidSerial> devices;
+        {
+            std::unique_lock<std::mutex> lk(answer->m);
+            if (!answer->cv.wait_for(lk, wait, [&answer] { return answer->done; })) { return args; }
+            devices = answer->devices;
+        }
+        const std::string typed = cascade::gui::withUsbB200Type(args, devices);
+        if (typed != args) {
+            // No serial, no address: the line says only what was decided.
+            core::diagLogf("soapy: a saved UHD radio has no type and its serial is a B200 on the USB bus; opening it B200-only");
+        }
+        return typed;
+    } catch (...) {
+        return args;
+    }
+}
+
 // "2000000 S/s" - the rate as the user reads it on the counter, for the
 // messages setSampleRateHz leaves about what the stream is doing now.
 std::string rateWords(double hz) {
@@ -1303,7 +1376,7 @@ bool SoapySource::open(const std::string& args) {
         std::vector<double> rates;
         bool autoGainSupported = false;
         bool freqCorrectionSupported = false;
-    } o{this, &args, reducedMakeArgs(args)};
+    } o{this, &args, makeArgsWithUsbType(reducedMakeArgs(args))};
 
     const bool completed = guardedVendorCall([&o]() noexcept {
         SoapySource* s = o.self;
@@ -3698,6 +3771,16 @@ bool SoapySource::writeSetting(const std::string& key, const std::string& value,
     if (!j.refusal.empty()) { setError(rre::noteControlRefusedText(this, "soapy", rre::Control::Other, j.refusal)); return false; }
     if (readback != nullptr) { *readback = tidyDriverText(j.readback, 100); }
     return true;
+}
+
+void SoapySource::setUsbSerialListerForTest(UsbSerialLister lister) {
+    std::lock_guard<std::mutex> lk(g_usbListerMutex);
+    g_usbListerForTest = std::move(lister);
+}
+
+void SoapySource::setUsbLookupWaitForTest(std::chrono::milliseconds wait) {
+    std::lock_guard<std::mutex> lk(g_usbListerMutex);
+    g_usbLookupWait = wait;
 }
 
 }  // namespace cascade::source

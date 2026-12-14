@@ -166,6 +166,57 @@ inline std::string driverOf(const std::string& args) {
     return std::string();
 }
 
+// The value of one key of a SoapySDR argument string ("a=1, type = b200"), with the spaces round the name and the value taken off and the CASE OF THE VALUE KEPT
+// (the name is matched in lower case: `key` is given lower-case); the empty string when the key is absent. `present` says whether the key was there at all (a key
+// with an empty value is present).
+inline std::string rawArgOf(const std::string& args, const std::string& key, bool* present = nullptr) {
+    if (present != nullptr) { *present = false; }
+    std::size_t pos = 0;
+    while (pos <= args.size()) {
+        std::size_t end = args.find(',', pos);
+        if (end == std::string::npos) { end = args.size(); }
+        const std::string field = args.substr(pos, end - pos);
+        const std::size_t eq = field.find('=');
+        if (eq != std::string::npos) {
+            std::string name = field.substr(0, eq);
+            std::string value = field.substr(eq + 1);
+            const auto trim = [](std::string& t) {
+                while (!t.empty() && (t.front() == ' ' || t.front() == '\t')) { t.erase(0, 1); }
+                while (!t.empty() && (t.back() == ' ' || t.back() == '\t')) { t.pop_back(); }
+            };
+            trim(name);
+            trim(value);
+            if (lowerAscii(name) == key) {
+                if (present != nullptr) { *present = true; }
+                return value;
+            }
+        }
+        if (end == args.size()) { break; }
+        pos = end + 1;
+    }
+    return std::string();
+}
+
+// The same, with the value lower-cased: the form every "is it a B200 / is it uhd" comparison uses.
+inline std::string argOf(const std::string& args, const std::string& key, bool* present = nullptr) {
+    return lowerAscii(rawArgOf(args, key, present));
+}
+
+// A SAVED OR OPEN UHD RADIO THAT IS POSITIVELY A USB B200 (the B200, B210, B200mini and B205mini share UHD's device type "b200"): the row the search
+// wrote - driver=uhd with type=b200 - and not one key that names a network or PCIe address (`addr`, `second_addr`, `mgmt_addr`, `resource`), which would
+// make it a different radio whatever its type says. A row with no type (a hand-written "driver=uhd,serial=...") is NOT positively a B200: UHD would find
+// such a serial on the network too.
+inline bool isUsbB200Args(const std::string& args) {
+    if (driverOf(args) != "uhd") { return false; }
+    if (argOf(args, "type") != "b200") { return false; }
+    for (const char* netKey : {"addr", "second_addr", "mgmt_addr", "resource"}) {
+        bool present = false;
+        argOf(args, netKey, &present);
+        if (present) { return false; }
+    }
+    return true;
+}
+
 }  // namespace detail
 
 // The SoapySDR modules whose discovery probe could open a radio of this
@@ -326,6 +377,63 @@ inline bool anyUsrpUsbId(const std::vector<UsbVidPid>& presentUsb) {
     return false;
 }
 
+// ---------------------------------------------------------------------------
+// THE OPEN OF A SAVED UHD ROW THAT HAS NO TYPE (LB2, 0.99.121, crash row 52)
+// ---------------------------------------------------------------------------
+//
+// A saved radio the program wrote carries `type=b200` and its open is already B200-only. A hand-written row - "driver=uhd,serial=<S>" - has no type, so
+// SoapySDR's Device::make runs UHD's find with no type in the hint: every Ettus family at once, three of them on one shared libusb context (libusb issue 1793,
+// fixed in libusb 1.0.30), and a network broadcast for three more. On the owner's real B200 that open was the ONE path that crashed (1 of 60 starts of the
+// released program, lane HB1). The fix is the one the scan already has: tell UHD the type. It is told ONLY when that is provably right - the row's serial is
+// the serial of a B200-family USB device that is on the bus now - because a type cannot be invented for a row that may name a network radio.
+//
+// One USB device as the read-only listing reports it, with the serial string its descriptor gave (usb::enumerateWinUsb / enumerateUnbound; nothing is opened).
+struct UsbVidPidSerial {
+    std::uint16_t vid = 0;
+    std::uint16_t pid = 0;
+    std::string serial;
+};
+
+// THE USB IDS OF THE RADIOS UHD CALLS type "b200" (the B200, B210, B200mini, B205mini, B206mini): 2500:0020..0023, and National Instruments' own 3923:7813 /
+// 3923:7814 (b200_vid_pid_pairs in UHD host/lib/usrp/b200/b200_impl.hpp, the list b200_find searches; the same ids isUsrpUsbId's comment cites). The Ettus
+// vendor id alone is NOT enough here: 2500:0002 is the B100 and fffe:0002 the USRP1, which are other families that UHD's `type` does not call "b200".
+inline bool isB200FamilyUsbId(std::uint16_t vid, std::uint16_t pid) {
+    if (vid == 0x2500) { return pid >= 0x0020 && pid <= 0x0023; }
+    if (vid == 0x3923) { return pid == 0x7813 || pid == 0x7814; }
+    return false;
+}
+
+// Whether a saved row is the shape this rule is about: `driver=uhd`, a serial, NO `type` key at all and none of the keys that name a network or PCIe address.
+inline bool isTypelessUhdRowWithSerial(const std::string& args) {
+    if (detail::driverOf(args) != "uhd") { return false; }
+    bool hasType = false;
+    detail::argOf(args, "type", &hasType);
+    if (hasType) { return false; }
+    for (const char* netKey : {"addr", "second_addr", "mgmt_addr", "resource"}) {
+        bool present = false;
+        detail::argOf(args, netKey, &present);
+        if (present) { return false; }
+    }
+    bool hasSerial = false;
+    const std::string serial = detail::rawArgOf(args, "serial", &hasSerial);
+    return hasSerial && !serial.empty();
+}
+
+// WHAT Device::make IS GIVEN for a saved row: the row as it is, or - for a typeless uhd row whose serial is, exactly (case and all), the serial of a
+// B200-family USB device in `present` - the row with `type=b200` added. Any doubt (another driver, a type already there, a network key, no serial, no such
+// device on the bus, a serial the bus walk could not read) returns `args` untouched, so the open is exactly what it was. The saved row is never rewritten.
+inline std::string withUsbB200Type(const std::string& args, const std::vector<UsbVidPidSerial>& present) {
+    if (!isTypelessUhdRowWithSerial(args)) { return args; }
+    const std::string serial = detail::rawArgOf(args, "serial");
+    for (const UsbVidPidSerial& d : present) {
+        if (!isB200FamilyUsbId(d.vid, d.pid)) { continue; }
+        // A bus-generated instance id ("7&38A180A5&0&0000") is what Windows answers for a device that reports no serial: it names no radio.
+        if (d.serial.empty() || d.serial.find('&') != std::string::npos) { continue; }
+        if (d.serial == serial) { return args + ",type=b200"; }
+    }
+    return args;
+}
+
 // Which SoapySDR drivers this scan should not ask, because nothing of theirs
 // can be here. Today at most {"uhd"}, which is left out unless ANY of:
 //
@@ -381,6 +489,14 @@ inline std::vector<std::string> soapyDriversToLeaveOut(
 // UHD is asked, and the network switch is off and no UHD source is named: UHD must look on the USB bus only (a USB USRP is a B2xx, whose UHD
 // device type is "b200"; UHD's network find functions return nothing when the hint names another type, which is the broadcast that raises
 // the prompt). True when that restriction applies. Dormant when UHD is left out (absent) or the switch is on.
+//
+// A NAMED UHD SOURCE THAT IS POSITIVELY A USB B200 DOES NOT LIFT THE RESTRICTION (LB1, 0.99.121, crash row 52). The lift exists because a network USRP's
+// address lives in the named args; a B200 row has no address. Without the restriction UHD's find starts one thread per device family at once
+// (host/lib/device.cpp v4.8.0.0 lines 88-94): the B200, B100 and USRP1 families then list the USB bus through ONE libusb context at the same moment,
+// which libusb 1.0.27's Windows backend does not survive (libusb issue 1793: an access violation on a device whose private data is not filled yet,
+// fixed in libusb 1.0.30), and the X300, USRP2 and MPM families broadcast on the LAN. With type=b200 only the B200 family runs
+// (b100_find, usrp1_find, usrp2_find, x300_find and mpmd_find each return at once for another type). Any named UHD source that is not positively a
+// B200 - a network USRP, another family, a row with no type - keeps the old rule, because the user may have a USRP that needs the unrestricted search.
 inline bool soapyUhdUsbOnly(const std::vector<std::string>& absentDrivers, const std::vector<std::string>& namedSoapyArgs,
                             bool lookForNetworkUsrps) {
     if (lookForNetworkUsrps) { return false; }
@@ -388,7 +504,7 @@ inline bool soapyUhdUsbOnly(const std::vector<std::string>& absentDrivers, const
         if (detail::lowerAscii(d) == "uhd") { return false; }
     }
     for (const std::string& args : namedSoapyArgs) {
-        if (detail::driverOf(args) == "uhd") { return false; }
+        if (detail::driverOf(args) == "uhd" && !detail::isUsbB200Args(args)) { return false; }
     }
     return true;
 }

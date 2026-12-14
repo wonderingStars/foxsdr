@@ -161,7 +161,7 @@ int main() {
     CHECK(stall::kStopThresholdMs == 2u * (stall::stopBoundedWaitsMs() + stall::kStopReserveMs));
     CHECK(stall::stopBoundedWaitsMs() > HangWatchdog::kDefaultThresholdMs);   // the defect, in one line: the sum does not fit the pass's threshold
     // B. no unlisted chrono constant in the stop path's files
-    const std::set<std::string> exempt = {"kStreamHealthWindow", "kStallWindow", "kLateCallGrace", "kSilenceStep"};   // detector thresholds and grace times: nothing waits on them in a stop
+    const std::set<std::string> exempt = {"kStreamHealthWindow", "kStallWindow", "kLateCallGrace", "kSilenceStep", "kUsbLookupWait"};   // detector thresholds and grace times: nothing waits on them in a stop. kUsbLookupWait (LB2) is the OPEN's bound on the USB listing of a typeless uhd row: SoapySource::open runs on the open's worker or in the start-up restore, never inside a stop
     for (const char* f : {"src/core/pipeline.cpp", "src/source/soapy_source.cpp", "src/source/soapy_source.hpp"}) {
         const std::string text = readFile(root / f);
         std::size_t at = 0;
