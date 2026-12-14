@@ -1,0 +1,40 @@
+#! frames=900 size=1600x1600 bank=1 plugins=track-extra@1.0.0 pluginsdir=fixture open=module:track-extra-1.0.0-abi3-win-x64.dll
+# map-list-extra-columns (0.99.121, lane VR1; a tester 2026-12-14: "VR (altitude rate of change) is the one I would like the most as I like to easily see if a
+# plane is climbing or coming in"): the map list gains three columns, Vertical rate, Selected altitude and Selected heading, OFF until ticked. The values come
+# from the plugin's optional CASCADE_CAP_TRACK_EXTRA table (tests/fixtures/track_extra_plugin.cpp, a track source with no decoder and no signal: CLIMB +1500 ft/min,
+# 35000 ft selected, 045; DESCEND -800 ft/min, 270; LEVEL 0 ft/min; NOEXTRA and STALE show nothing). The Satellites script (plugin-satellites.txt) is the model
+# for opening a track-source plugin's map page.
+120 state kit.plugins == 1
++1 click "START"
++40 expect "STOP" enabled equals "true"
++1 click "< FITTED"
++10 state pages == "pages: Fitted modules"
++1 click "Track Extra Fixture map"
++10 state pages contains "Track Extra Fixture map"
++1 state kit.mapPages >= 1
++60 state kit.tracks >= 4
+# the default list is as it always was: the three new columns are not in it
++1 state mapj.columns == "callsign,id,note"
++1 state mapj.listShown == "callsign,id,note"
++1 click "Columns"
++5 expect "Vertical rate" enabled equals "true"
++1 expect "Vertical rate" checked equals "false"
++1 click "Vertical rate"
++10 state mapj.columns == "callsign,id,note,vertical_rate"
++1 click "Selected altitude"
++10 state mapj.columns == "callsign,id,note,vertical_rate,selected_altitude"
++1 click "Selected heading"
++10 state mapj.columns == "callsign,id,note,vertical_rate,selected_altitude,selected_heading"
++3 state mapj.listShown == "callsign,id,note,vertical_rate,selected_altitude,selected_heading"
+# THE VALUES, read back as the text each row was published with (state mapj.listCells, "id=cell|cell|...;" in the shown columns' order; Note is empty without a receiver position)
++1 state mapj.listCells contains "CLIMB=G-CLIMB|CLIMB||+1500 ft/min|35000 ft|045;"
++1 state mapj.listCells contains "DESCEND=G-DOWN|DESCEND||-800 ft/min||270;"
++1 state mapj.listCells contains "LEVEL=G-LEVEL|LEVEL||0 ft/min||;"
+# a track the plugin gave no entry for, and one whose rate was last heard 120 s ago: empty cells, never a made-up figure
++1 state mapj.listCells contains "NOEXTRA=G-NONE|NOEXTRA||||;"
++1 state mapj.listCells contains "STALE=G-STALE|STALE||||;"
+# a target heard without a position is listed, with its rate
++1 state mapj.listCells contains "|+600 ft/min||;"
++1 state cfg.mapListColumns == "callsign,id,-altitude,-speed,-course,-distance,-bearing,-seen,note,vertical_rate,selected_altitude,selected_heading"
++1 click "Columns"
++10 shot "map-list-extra-columns.png"

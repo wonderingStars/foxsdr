@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <set>
 #include <string>
 #include <vector>
@@ -32,13 +33,53 @@
 
 namespace cascade::core {
 
+// WHAT A TRACK SOURCE SAID BEYOND THE TRACK (CASCADE_CAP_TRACK_EXTRA, 0.99.121): the entry with everything "not known" - a NaN for each number and
+// CASCADE_TRACK_EXTRA_AGE_UNKNOWN for each age - which is what a track has when its source has no such table or said nothing about it.
+inline CascadeTrackExtra unknownTrackExtra() {
+    CascadeTrackExtra x{};
+    x.verticalRateMps = std::numeric_limits<double>::quiet_NaN();
+    x.selectedAltM = std::numeric_limits<double>::quiet_NaN();
+    x.selectedHeadingDeg = std::numeric_limits<double>::quiet_NaN();
+    x.verticalRateAgeMs = CASCADE_TRACK_EXTRA_AGE_UNKNOWN;
+    x.selectedAltAgeMs = CASCADE_TRACK_EXTRA_AGE_UNKNOWN;
+    x.selectedHeadingAgeMs = CASCADE_TRACK_EXTRA_AGE_UNKNOWN;
+    return x;
+}
+
 // A track as the host holds it: the plugin's POD plus which plugin said it.
 // Copied out of the plugin (see the ABI's note on why tracks are copied and
 // images are borrowed), so nothing here has a lifetime tied to a module.
 struct HostTrack {
     CascadeTrack t{};
     std::string plugin;
+    CascadeTrackExtra extra = unknownTrackExtra();   // all "not known" unless the source's CASCADE_CAP_TRACK_EXTRA table gave this track's
 };
+
+// THE THREE EXTRA VALUES A LIST MAY SHOW, each NaN unless it is a number whose age is known and no older than CASCADE_TRACK_EXTRA_FRESH_MS. An
+// aircraft that stopped sending its climb rate a minute ago is not climbing at that rate now, and an empty cell says so where an old figure would not.
+// The age is the SOURCE's word (how long since it heard the value), so a plugin that never fills an age shows nothing rather than a figure of
+// unknown standing. Selected heading is folded into 0..360.
+struct TrackExtraView {
+    double verticalRateMps = std::numeric_limits<double>::quiet_NaN();
+    double selectedAltM = std::numeric_limits<double>::quiet_NaN();
+    double selectedHeadingDeg = std::numeric_limits<double>::quiet_NaN();
+};
+inline double extraIfFresh(double value, std::uint32_t ageMs) {
+    if (!std::isfinite(value) || ageMs > CASCADE_TRACK_EXTRA_FRESH_MS) { return std::numeric_limits<double>::quiet_NaN(); }
+    return value;
+}
+inline TrackExtraView trackExtraView(const CascadeTrackExtra& x) {
+    TrackExtraView v;
+    v.verticalRateMps = extraIfFresh(x.verticalRateMps, x.verticalRateAgeMs);
+    v.selectedAltM = extraIfFresh(x.selectedAltM, x.selectedAltAgeMs);
+    const double h = extraIfFresh(x.selectedHeadingDeg, x.selectedHeadingAgeMs);
+    if (std::isfinite(h)) {
+        double r = std::fmod(h, 360.0);
+        if (r < 0.0) { r += 360.0; }
+        v.selectedHeadingDeg = r;
+    }
+    return v;
+}
 
 // WHETHER THE HOST CAN PUT A TRACK ON A MAP (0.99.75).
 //

@@ -3556,7 +3556,7 @@ int main() {
         CHECK(AppConfig{}.mapListColumns.empty());
 
         // READ FROM THE FILE. RED WHEN the load drops the key.
-        const std::string chosen = "callsign,id,altitude,speed,-course,-distance,-bearing,-seen,-note";
+        const std::string chosen = "callsign,id,altitude,speed,-course,-distance,-bearing,-seen,-note,-vertical_rate,-selected_altitude,-selected_heading";
         CHECK(writeText(path, "{\"mapListColumns\":\"" + chosen + "\"}\n"));
         CHECK(ConfigStore::load(path, out, err));
         CHECK(err.empty());
@@ -3566,7 +3566,7 @@ int main() {
         // RED WHEN the save drops the key.
         {
             AppConfig in;
-            in.mapListColumns = "altitude,callsign,id,-speed,-course,-distance,-bearing,-seen,note";
+            in.mapListColumns = "altitude,callsign,id,-speed,-course,-distance,-bearing,-seen,note,-vertical_rate,-selected_altitude,-selected_heading";
             CHECK(ConfigStore::save(path, in, err));
             AppConfig back;
             CHECK(ConfigStore::load(path, back, err));
@@ -3591,7 +3591,7 @@ int main() {
         // stores the raw text.
         CHECK(writeText(path, "{\"mapListColumns\":\"-callsign,id,squawk,<junk>,altitude\"}\n"));
         CHECK(ConfigStore::load(path, out, err));
-        CHECK(out.mapListColumns == "callsign,id,altitude,-speed,-course,-distance,-bearing,-seen,note,squawk");
+        CHECK(out.mapListColumns == "callsign,id,altitude,-speed,-course,-distance,-bearing,-seen,note,-vertical_rate,-selected_altitude,-selected_heading,squawk");
 
         // A choice spelled out exactly as the default is stored as the default.
         CHECK(writeText(path, "{\"mapListColumns\":\"callsign,id,-altitude,-speed,-course,-distance,-bearing,-seen,note\"}\n"));

@@ -292,6 +292,10 @@ enum class TrackSortKey {
     Distance,
     Bearing,
     Age,
+    // 0.99.121 (the three columns a source's CASCADE_CAP_TRACK_EXTRA fills): appended, so a saved or remembered index keeps its key.
+    VerticalRate,
+    SelectedAltitude,
+    SelectedHeading,
 };
 
 struct TrackRow {
@@ -307,6 +311,10 @@ struct TrackRow {
     double distanceKm = std::numeric_limits<double>::quiet_NaN();
     double bearingDeg = std::numeric_limits<double>::quiet_NaN();
     std::uint64_t ageMs = 0;
+    // From the source's CASCADE_CAP_TRACK_EXTRA (0.99.121), already through trackExtraView (stale or unknown = NaN, which sorts to the bottom).
+    double verticalRateMps = std::numeric_limits<double>::quiet_NaN();
+    double selectedAltM = std::numeric_limits<double>::quiet_NaN();
+    double selectedHeadingDeg = std::numeric_limits<double>::quiet_NaN();
     // Index back into the host's track vector, so a clicked row can still do
     // what clicking a row has always done - select the target and fly the map
     // to it - after the rows have been reordered under it.
@@ -317,7 +325,7 @@ struct TrackRow {
 // them by accident - dropping a key from that menu is dropping the ability to
 // ask its question, which is exactly what happened when the table lost six of
 // its eight columns.
-inline constexpr int kTrackSortKeyCount = 8;
+inline constexpr int kTrackSortKeyCount = 11;
 
 // The key at position `index` of the sort menu. ONE mapping, so the menu's
 // order and the window's remembered sort state cannot drift apart; an index
@@ -941,6 +949,9 @@ inline TrackSortKey trackSortKeyForMenuIndex(int index) {
         case 5: return TrackSortKey::Distance;
         case 6: return TrackSortKey::Bearing;
         case 7: return TrackSortKey::Age;
+        case 8: return TrackSortKey::VerticalRate;
+        case 9: return TrackSortKey::SelectedAltitude;
+        case 10: return TrackSortKey::SelectedHeading;
         default: return TrackSortKey::Label;
     }
 }
@@ -959,6 +970,9 @@ inline const char* trackSortKeyName(TrackSortKey key) {
         case TrackSortKey::Distance: return "Distance (km)";
         case TrackSortKey::Bearing: return "Bearing (deg)";
         case TrackSortKey::Age: return "Age (s)";
+        case TrackSortKey::VerticalRate: return "Vertical rate (ft/min)";
+        case TrackSortKey::SelectedAltitude: return "Selected altitude (ft)";
+        case TrackSortKey::SelectedHeading: return "Selected heading (deg)";
     }
     return "Callsign";
 }
@@ -1118,6 +1132,9 @@ inline void sortTrackRows(std::vector<TrackRow>& rows, TrackSortKey key, bool as
             case TrackSortKey::Distance: return r.distanceKm;
             case TrackSortKey::Bearing: return r.bearingDeg;
             case TrackSortKey::Age: return static_cast<double>(r.ageMs);
+            case TrackSortKey::VerticalRate: return r.verticalRateMps;
+            case TrackSortKey::SelectedAltitude: return r.selectedAltM;
+            case TrackSortKey::SelectedHeading: return r.selectedHeadingDeg;
             default: return 0.0;
         }
     };

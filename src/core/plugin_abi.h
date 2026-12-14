@@ -268,7 +268,8 @@ extern "C" {
 #define CASCADE_CAP_TRACK_PHOTO 0x00010000u /* a target's photo, on the track-info handle */
 #define CASCADE_CAP_SETTING_CHOICES 0x00020000u /* named options for settings-form fields (wiring lane C, 0.99.109) - see "Named choices" below the settings form */
 #define CASCADE_CAP_NOTICES 0x00040000u /* notices the HOST shows and passes the user's answer back for (0.99.118) - see "Notices" below the named choices */
-#define CASCADE_CAP_ALL_KNOWN 0x0007FFFFu /* OR of every bit THIS host knows */
+#define CASCADE_CAP_TRACK_EXTRA 0x00080000u /* more facts about the tracks the track source gave: vertical rate, selected altitude and heading (0.99.121) - see "CASCADE_CAP_TRACK_EXTRA" below the track source */
+#define CASCADE_CAP_ALL_KNOWN 0x000FFFFFu /* OR of every bit THIS host knows */
 
 /*
  * A FLAG, NOT A CAPABILITY: CASCADE_FLAG_PRIVATE_DATA (bit 31, host 0.99.109; engine wiring W2).
@@ -867,6 +868,85 @@ typedef struct CascadeTrackSourceApi {
 
     void (*destroy)(void *handle);
 } CascadeTrackSourceApi;
+
+/* ---------------------------------------------------------------------------
+ * CASCADE_CAP_TRACK_EXTRA (FoxSDR 0.99.121) - more facts about the tracks a
+ * track source gave: how fast the aircraft is climbing or descending, and
+ * what its autopilot is set to.
+ *
+ * WHY A COMPANION CAPABILITY AND NOT A NEW FUNCTION AT THE END OF
+ * CascadeTrackSourceApi. The "append and find by struct size" route is the
+ * header's rule for the host's table (CASCADE_HOST_HAS), where the host is the
+ * one that reads the size. This table is the PLUGIN's, and every host up to
+ * 0.99.120 refuses a track-source table whose structSize is not exactly the
+ * size it was built with (TrackSourceStructSizeMismatch): a plugin that
+ * appended a function there would stop loading on every host in use. A new
+ * capability bit is the other additive route the header names: a host that has
+ * never heard of the bit ignores it (ABI 3), and the plugin loads as before.
+ *
+ * It is a COMPANION, like CASCADE_CAP_TRACK_PHOTO to CASCADE_CAP_TRACK_INFO: the
+ * table has no create or destroy, and the host calls it on the SAME handle the
+ * track source's create() returned. Declaring this bit without
+ * CASCADE_CAP_TRACK_SOURCE is refused at load. A plugin without the bit
+ * publishes the same tracks it always did and its rows show empty cells in the
+ * columns that need these values; a host without the bit never calls it.
+ *
+ * GENERAL ON PURPOSE. Any track source may fill it (a ship's rate of turn would
+ * be one more member, added with a new bit when someone needs it; this struct
+ * does not grow). Today: vertical rate, selected altitude and selected heading.
+ *
+ * EVERY VALUE IS "NOT KNOWN" UNTIL THE PLUGIN SAYS OTHERWISE. NaN for a number
+ * and CASCADE_TRACK_EXTRA_AGE_UNKNOWN for an age, never 0, because 0 is a level
+ * aircraft, a due-north heading and sea level. The host fills every entry that
+ * way before the call.
+ *
+ * AGES. Each value carries how many milliseconds ago it was last HEARD (not
+ * polled), because the three come from different messages at different rates
+ * and the track's own ageMs says nothing about them. The host shows a value
+ * only while it is younger than CASCADE_TRACK_EXTRA_FRESH_MS.
+ * ------------------------------------------------------------------------- */
+#define CASCADE_TRACK_EXTRA_AGE_UNKNOWN 0xFFFFFFFFu
+#define CASCADE_TRACK_EXTRA_FRESH_MS 60000u /* a value older than this is not shown */
+
+/* CascadeTrackExtra::flags: where the vertical rate came from. Aircraft send either
+ * (ADS-B velocity message, source bit); neither bit set = not stated. */
+#define CASCADE_TRACK_EXTRA_RATE_BAROMETRIC 0x00000001u /* rate of change of barometric altitude */
+#define CASCADE_TRACK_EXTRA_RATE_GEOMETRIC 0x00000002u  /* rate of change of geometric (GNSS) height */
+
+typedef struct CascadeTrackExtra {
+    /* Which track: the id poll_tracks gave it. Non-empty, NUL-terminated. An id the
+     * track source did not publish in the same poll is ignored. */
+    char id[CASCADE_TRACK_ID_CHARS];
+
+    /* Metres per second, positive = climbing, negative = descending. NaN = not known. */
+    double verticalRateMps;
+    /* What the autopilot or flight management system is set to. Altitude in metres
+     * (the altitude the crew dials in is a barometric one, as an ADS-B source's
+     * CascadeTrack::altM is) and heading in degrees 0..360 AS THE AIRCRAFT STATES
+     * IT, which for an autopilot heading is normally magnetic: the host shows the
+     * number and does not turn it into a true bearing. NaN = not known. */
+    double selectedAltM;
+    double selectedHeadingDeg;
+
+    /* Milliseconds since each value above was last heard, or CASCADE_TRACK_EXTRA_AGE_UNKNOWN. */
+    uint32_t verticalRateAgeMs;
+    uint32_t selectedAltAgeMs;
+    uint32_t selectedHeadingAgeMs;
+
+    uint32_t flags; /* CASCADE_TRACK_EXTRA_* */
+} CascadeTrackExtra;
+
+typedef struct CascadeTrackExtraApi {
+    /* sizeof(CascadeTrackExtraApi) as the PLUGIN compiled it. Checked. */
+    uint32_t structSize;
+
+    /* Called right after poll_tracks, from the same thread and on the same handle.
+     * `out` holds `cap` entries the host has filled with "not known"; the plugin
+     * writes the entries it has something to say about, from the front, and returns
+     * how many (0 = nothing), or negative on permanent failure. Like poll_tracks it
+     * is a read of state already computed, must be cheap and must not block. */
+    int32_t (*poll_extras)(void *handle, CascadeTrackExtra *out, uint32_t cap);
+} CascadeTrackExtraApi;
 
 /* ==========================================================================
  * CASCADE_CAP_PANEL - a window of the plugin's own, drawn by the host.
@@ -2958,6 +3038,11 @@ static inline const CascadeTrackSourceApi *cascade_plugin_track_source(
     const CascadePluginDesc *desc) {
     return (const CascadeTrackSourceApi *)cascade_plugin_capability(desc,
                                                                     CASCADE_CAP_TRACK_SOURCE);
+}
+
+static inline const CascadeTrackExtraApi *cascade_plugin_track_extra(
+    const CascadePluginDesc *desc) {
+    return (const CascadeTrackExtraApi *)cascade_plugin_capability(desc, CASCADE_CAP_TRACK_EXTRA);
 }
 
 static inline const CascadeBasemapApi *cascade_plugin_basemap(

@@ -92,6 +92,15 @@ inline std::int32_t pollPaths(Slot* s, const CascadeTrackSourceApi* api, void* h
     return o == Outcome::Ran ? r : -1;
 }
 
+// The track source's extra facts (CASCADE_CAP_TRACK_EXTRA, 0.99.121) are read right after poll_tracks, on the same instance and under the same slot, so
+// they are guarded as the track poll: one snapshot of the source's targets, once a frame, with the same budget.
+inline std::int32_t pollExtras(Slot* s, const CascadeTrackExtraApi* api, void* handle, CascadeTrackExtra* out, std::uint32_t cap) noexcept {
+    std::int32_t r = -1;
+    const Outcome o = fault::call(s, Entry::PollTracks, [&] { r = api->poll_extras(handle, out, cap); });
+    if (o == Outcome::Ran) { checkCount(s, r, cap); }
+    return o == Outcome::Ran ? r : -1;
+}
+
 inline std::int32_t pollState(Slot* s, const CascadeInstrumentApi* api, void* handle, CascadeInstrumentState* out) noexcept {
     std::int32_t r = -1;
     const Outcome o = fault::call(s, Entry::PollState, [&] { r = api->poll_state(handle, out); });

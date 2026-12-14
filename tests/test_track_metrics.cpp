@@ -1709,6 +1709,44 @@ int main() {
         CHECK(rowAt(v, 0).source == 2u);
         CHECK(rowAt(v, 4).id == "ee5");
         CHECK(rowAt(v, 4).source == 4u);
+
+        // THE THREE KEYS OF 0.99.121 sort like numbers, and a row with no value goes to the bottom in BOTH directions (the rule every key has).
+        // vertical rate: the climbers first when descending order is asked, the divers first when ascending; selected altitude and heading by size.
+        {
+            const auto rowWith = [](const char* id, double vr, double sa, double sh, std::size_t src) {
+                TrackRow r = makeRow(id, id, 1000.0, 100.0, 0.0, 1.0, 0.0, 1000, src);
+                r.verticalRateMps = vr;
+                r.selectedAltM = sa;
+                r.selectedHeadingDeg = sh;
+                return r;
+            };
+            const auto mk = [&]() {
+                std::vector<TrackRow> w;
+                w.push_back(rowWith("a", 5.0, 10000.0, 90.0, 0));
+                w.push_back(rowWith("b", kNaN, kNaN, kNaN, 1));          // the source said nothing: bottom, whichever way
+                w.push_back(rowWith("c", -8.0, 3000.0, 270.0, 2));
+                w.push_back(rowWith("d", 0.0, 0.0, 0.0, 3));             // zero is a reading, not "unknown"
+                w.push_back(rowWith("e", 12.0, 12000.0, 180.0, 4));
+                return w;
+            };
+            std::vector<TrackRow> w = mk();
+            sortTrackRows(w, TrackSortKey::VerticalRate, true);
+            CHECK(idsOf(w) == std::vector<std::string>({"c", "d", "a", "e", "b"}));
+            sortTrackRows(w, TrackSortKey::VerticalRate, false);
+            CHECK(idsOf(w) == std::vector<std::string>({"e", "a", "d", "c", "b"}));
+            w = mk();
+            sortTrackRows(w, TrackSortKey::SelectedAltitude, true);
+            CHECK(idsOf(w) == std::vector<std::string>({"d", "c", "a", "e", "b"}));
+            sortTrackRows(w, TrackSortKey::SelectedAltitude, false);
+            CHECK(idsOf(w) == std::vector<std::string>({"e", "a", "c", "d", "b"}));
+            w = mk();
+            sortTrackRows(w, TrackSortKey::SelectedHeading, true);
+            CHECK(idsOf(w) == std::vector<std::string>({"d", "a", "e", "c", "b"}));
+            sortTrackRows(w, TrackSortKey::SelectedHeading, false);
+            CHECK(idsOf(w) == std::vector<std::string>({"c", "e", "a", "d", "b"}));
+            // the source index rides along
+            CHECK(rowAt(w, 0).source == 2u);
+        }
     }
 
     // --- the table sort: unknowns go last, both ways -------------------------
@@ -1966,6 +2004,10 @@ int main() {
         CHECK(trackSortKeyForMenuIndex(5) == TrackSortKey::Distance);
         CHECK(trackSortKeyForMenuIndex(6) == TrackSortKey::Bearing);
         CHECK(trackSortKeyForMenuIndex(7) == TrackSortKey::Age);
+        // ...and, appended in 0.99.121, the three a track source's extra facts fill (a remembered index keeps its key).
+        CHECK(trackSortKeyForMenuIndex(8) == TrackSortKey::VerticalRate);
+        CHECK(trackSortKeyForMenuIndex(9) == TrackSortKey::SelectedAltitude);
+        CHECK(trackSortKeyForMenuIndex(10) == TrackSortKey::SelectedHeading);
         // Out of range answers with the default rather than with whatever the
         // last case happened to be.
         CHECK(trackSortKeyForMenuIndex(-1) == TrackSortKey::Label);
@@ -1978,8 +2020,8 @@ int main() {
         // A compile-time check rather than a CHECK: both halves are constants,
         // so a runtime comparison of them is a conditional the compiler folds
         // away and warns about, and this fails louder and earlier anyway.
-        static_assert(kTrackSortKeyCount == 8,
-                      "the sort menu carries every key the eight columns did");
+        static_assert(kTrackSortKeyCount == 11,
+                      "the sort menu carries every key the eight columns did, and the three of 0.99.121");
         // EVERY INDEX BELOW THE COUNT REACHES A DISTINCT KEY. Two menu entries
         // answering the same key, or one key unreachable, are both invisible on
         // screen and both mean a question can no longer be asked.
@@ -2025,6 +2067,12 @@ int main() {
                   "Bearing (deg)");
             CHECK(std::string(cascade::gui::trackSortKeyName(TrackSortKey::Altitude)) ==
                   "Altitude (ft)");
+            CHECK(std::string(cascade::gui::trackSortKeyName(TrackSortKey::VerticalRate)) ==
+                  "Vertical rate (ft/min)");
+            CHECK(std::string(cascade::gui::trackSortKeyName(TrackSortKey::SelectedAltitude)) ==
+                  "Selected altitude (ft)");
+            CHECK(std::string(cascade::gui::trackSortKeyName(TrackSortKey::SelectedHeading)) ==
+                  "Selected heading (deg)");
         }
 
         // THE LIST OPENS SORTED BY CALLSIGN. The window's remembered sort key

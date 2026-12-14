@@ -1057,6 +1057,13 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
             row.bearingDeg = cascade::gui::initialBearingDeg(state.rxLatDeg, state.rxLonDeg, tr.t.latDeg, tr.t.lonDeg);
         }
         row.ageMs = tr.t.ageMs;
+        {
+            // What the source said beyond the track (CASCADE_CAP_TRACK_EXTRA): NaN for each value it did not give or has not heard lately.
+            const cascade::core::TrackExtraView xv = cascade::core::trackExtraView(tr.extra);
+            row.verticalRateMps = xv.verticalRateMps;
+            row.selectedAltM = xv.selectedAltM;
+            row.selectedHeadingDeg = xv.selectedHeadingDeg;
+        }
         row.source = i;
         rows.push_back(std::move(row));
     }
@@ -1069,15 +1076,21 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
     // window. The default is the list as it always was (Callsign, ID, Note); every cell's text comes from cellText with the page's unit choice.
     namespace tl = cascade::core::tracklist;
     const std::vector<tl::Column> cols = tl::shownColumns(listLayout_);
+    s.listCells.clear();
     const auto rowCells = [&](const tl::CellInput& in, int kind) {
         std::vector<slint::SharedString> cells;
         cells.reserve(cols.size());
+        s.listCells += in.id + "=";
+        bool firstCell = true;
         for (tl::Column c : cols) {
             const std::string text = tl::cellText(c, in, s.j.units, foxsdr::slintmapj::objectKindOf(kind));
             sig += text;
             sig += '|';
+            s.listCells += (firstCell ? "" : "|") + text;
+            firstCell = false;
             cells.push_back(ss(text));
         }
+        s.listCells += ";";
         return cells;
     };
     for (const auto& row : rows) {
@@ -1100,6 +1113,9 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
         in.distanceKm = row.distanceKm;
         in.bearingDeg = row.bearingDeg;
         in.ageMs = row.ageMs;
+        in.verticalRateMps = row.verticalRateMps;
+        in.selectedAltM = row.selectedAltM;
+        in.selectedHeadingDeg = row.selectedHeadingDeg;
         t2.cells = model(rowCells(in, static_cast<int>(tr.t.kind)));
         t2.kind = RowKind::Cells;
         t2.tone = pg != nullptr && pg->selectedId == row.id ? RowTone::Key : RowTone::Normal;
@@ -1120,6 +1136,12 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
         in.speedMps = tr.t.speedMps;
         in.courseDeg = tr.t.courseDeg;
         in.ageMs = tr.t.ageMs;   // no position: distance and bearing stay unknown (empty cells)
+        {
+            const cascade::core::TrackExtraView xv = cascade::core::trackExtraView(tr.extra);
+            in.verticalRateMps = xv.verticalRateMps;
+            in.selectedAltM = xv.selectedAltM;
+            in.selectedHeadingDeg = xv.selectedHeadingDeg;
+        }
         t2.cells = model(rowCells(in, static_cast<int>(tr.t.kind)));
         t2.kind = RowKind::Cells;
         t2.tone = RowTone::Muted;
@@ -1147,6 +1169,9 @@ void KitPublisher::fillMap(const Page& p, PageTab& t, const FoxReceiverState& st
                 case tl::Column::Speed: widths.push_back(62.f); break;
                 case tl::Column::Course: case tl::Column::Bearing: case tl::Column::Seen: widths.push_back(56.f); break;
                 case tl::Column::Note: widths.push_back(0.f); break;
+                case tl::Column::VerticalRate: widths.push_back(112.f); break;   // "VERTICAL RATE" in the header face, measured in the 0.99.121 drive shot (96 cut it to "VERTICAL R..."); the three new columns plus the default three must fit in the half of a 1600 px window the list is capped at
+                case tl::Column::SelectedAltitude: widths.push_back(128.f); break;   // the heading "Selected altitude" is the widest text
+                case tl::Column::SelectedHeading: widths.push_back(112.f); break;   // "SELECTED HEADING" is clipped to "SELECTED HE..." when all three new columns and the default three are shown in a 1600 px window (the list is capped at half the map row); the values are whole
             }
         }
         // THE LIST IS AT LEAST AS WIDE AS ITS COLUMNS NEED (each at its width, Note at 70 px, and 16 px for the edges and the scroll bar): the

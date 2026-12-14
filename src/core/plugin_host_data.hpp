@@ -153,6 +153,11 @@ enum class PluginRejection {
     MissingNoticesApi,
     NoticesStructSizeMismatch,
     NoticesBadTable,  // notices NULL, count 0 or above CASCADE_MAX_NOTICES, or get_state / answer NULL
+    // --- CASCADE_CAP_TRACK_EXTRA (0.99.121) ------------------------------------
+    MissingTrackExtraApi,
+    TrackExtraStructSizeMismatch,
+    MissingTrackExtraFunction,
+    TrackExtraNeedsTrackSource,  // rides on the track source's handle; refused without it
 };
 
 // The whole compatibility decision, as a pure function of the descriptor, so
@@ -237,6 +242,8 @@ struct LoadedPlugin {
     // CASCADE_CAP_TRACK_PHOTO (0.99.98). No create/destroy: called on the
     // handle trackInfo's create() returned, so it is only ever used with it.
     const CascadeTrackPhotoApi* trackPhoto = nullptr;
+    // CASCADE_CAP_TRACK_EXTRA (0.99.121). No create/destroy: called on the handle trackSource's create() returned, right after poll_tracks.
+    const CascadeTrackExtraApi* trackExtra = nullptr;
     // CASCADE_CAP_AUDIO_OUT. Carries no create/destroy of its own: it rides on
     // whichever decoder instance this plugin's other capabilities produced (see
     // CascadeAudioOutApi), so a record with this set and no decoder table is a

@@ -185,6 +185,13 @@ void AppWindow::drawTrackList(MapPage& page,
             r.bearingDeg = initialBearingDeg(uiState_.rxLatDeg, uiState_.rxLonDeg, ht.t.latDeg, ht.t.lonDeg);
         }
         r.ageMs = ht.t.ageMs;
+        {
+            // What the source said beyond the track (CASCADE_CAP_TRACK_EXTRA): NaN for each value it did not give or has not heard lately.
+            const cascade::core::TrackExtraView xv = cascade::core::trackExtraView(ht.extra);
+            r.verticalRateMps = xv.verticalRateMps;
+            r.selectedAltM = xv.selectedAltM;
+            r.selectedHeadingDeg = xv.selectedHeadingDeg;
+        }
         r.source = i;
         rows.push_back(std::move(r));
     }
@@ -314,6 +321,8 @@ void AppWindow::drawTrackList(MapPage& page,
                 else if (c == tl::Column::Distance) { sample = "0000 km"; }
                 else if (c == tl::Column::Seen) { sample = "00 min"; }
                 else if (c == tl::Column::Note) { sample = "0000 km 000"; }
+                else if (c == tl::Column::VerticalRate) { sample = "+0000 ft/min"; }
+                else if (c == tl::Column::SelectedAltitude) { sample = "00000 ft"; }
                 w = (std::max)(ImGui::CalcTextSize(tr(tl::columnHeading(c))).x, ImGui::CalcTextSize(sample).x) + cellPadX * 2.0f;
                 break;
             }
@@ -364,6 +373,9 @@ void AppWindow::drawTrackList(MapPage& page,
         in.distanceKm = r.distanceKm;
         in.bearingDeg = r.bearingDeg;
         in.ageMs = r.ageMs;
+        in.verticalRateMps = r.verticalRateMps;
+        in.selectedAltM = r.selectedAltM;
+        in.selectedHeadingDeg = r.selectedHeadingDeg;
         const cascade::core::access::ObjectKind objKind = tl::objectKindOfTrack(ht.t.kind);
 
         const bool selected = (page.view->selectedId() == r.id);
@@ -502,6 +514,12 @@ void AppWindow::drawTrackList(MapPage& page,
             in.speedMps = ht.t.speedMps;
             in.courseDeg = ht.t.courseDeg;
             in.ageMs = ht.t.ageMs;   // no position: distance and bearing stay unknown (empty cells)
+            {
+                const cascade::core::TrackExtraView xv = cascade::core::trackExtraView(ht.extra);
+                in.verticalRateMps = xv.verticalRateMps;
+                in.selectedAltM = xv.selectedAltM;
+                in.selectedHeadingDeg = xv.selectedHeadingDeg;
+            }
             const cascade::core::access::ObjectKind objKind = tl::objectKindOfTrack(ht.t.kind);
             ImGui::TableNextRow();
             // After the placed rows' ids (their indexes are 0..tracks.size()-1).

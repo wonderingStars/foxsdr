@@ -37,7 +37,7 @@ plugin would, and its test drives the real module against a fake host.
 19. [Notices (0.99.118)](#notices-0-99-118)
 20. [Checklist before you ship](#checklist-before-you-ship)
 
-What FoxSDR 0.99.118 added, in one table: [Added in 0.99.118](#added-in-099118).
+What FoxSDR 0.99.118 added, in one table: [Added in 0.99.118](#added-in-099118). What 0.99.121 added: [Added in 0.99.121](#added-in-099121).
 
 ## Added in 0.99.118
 
@@ -67,6 +67,17 @@ Two things changed in what the host does, with nothing new to call:
   whenever `settings_seq` moves; never treat a refused read as "unset"
   (only `CASCADE_API_NOT_FOUND` means the key is not there).
 - **Settings follow a renamed plugin** ([Your own settings](#your-own-settings)).
+
+## Added in 0.99.121
+
+One addition, and like every one before it an addition only: ABI 3 and host API level 2 are unchanged, no table or struct that exists changed size, and a plugin
+built against an older header loads and behaves as it did.
+
+| Addition | Value | How a plugin knows the host has it | What an older program does |
+| --- | --- | --- | --- |
+| `CASCADE_CAP_TRACK_EXTRA` (capability bit) | `0x00080000` | `host->knownCapabilities & CASCADE_CAP_TRACK_EXTRA` | ignores the bit (ABI 3: unknown bits are ignored), so the plugin loads and its tracks are listed as ever; the extra facts are never asked for |
+| `CascadeTrackExtraApi`, `CascadeTrackExtra` (types), `CASCADE_TRACK_EXTRA_*` (constants) | new, [Climb rate and what the autopilot is set to](#climb-rate-and-what-the-autopilot-is-set-to-0-99-121) | - | never read |
+| `CASCADE_CAP_ALL_KNOWN` | `0x0007FFFF` became `0x000FFFFF` | - | the older value |
 
 ## What changed, and what did not
 
@@ -328,6 +339,53 @@ plugin that leaves NaN in without the flag is listed rather than drawn at NaN - 
 it must not rely on that: **a host older than 0.99.75 drops such a track**, so
 publish them only when the bit is set, and keep working (placed targets only) when
 it is not.
+
+### Climb rate and what the autopilot is set to (0.99.121)
+
+A tester asked the map's target list for a column that shows at a glance whether an aircraft is climbing or coming in, and for what the autopilot is set to.
+The values are not on `CascadeTrack` (that struct has no size field, so a member cannot be added without moving every later one for every plugin built before),
+and they cannot be a new function on `CascadeTrackSourceApi` either: **every host up to 0.99.120 refuses a track-source table whose `structSize` is not exactly
+the size it was built with** (`TrackSourceStructSizeMismatch`), so a plugin that appended one would stop loading on all of them. They travel the other additive way
+ABI 3 names, a **capability bit with a table of its own**: `CASCADE_CAP_TRACK_EXTRA` (0x00080000). It is a **companion** of the track source, as
+`CASCADE_CAP_TRACK_PHOTO` is of the track info: the table has no `create` or `destroy`, and the host calls it on the SAME instance the track source's `create()`
+returned. A plugin that declares the bit without `CASCADE_CAP_TRACK_SOURCE` is refused at load. The bit is part of `CASCADE_CAP_ALL_KNOWN` and of the host's
+`knownCapabilities`.
+
+```c
+static int32_t poll_extras(void *handle, CascadeTrackExtra *out, uint32_t cap) {
+    /* `out` holds `cap` entries the host has filled with "not known". Write the ones you have something to say about, from the front. */
+    CascadeTrackExtra *x = &out[0];
+    snprintf(x->id, CASCADE_TRACK_ID_CHARS, "%s", "4CA2B1");      /* the id poll_tracks gave this aircraft */
+    x->verticalRateMps = 7.62;                                    /* metres per second, + climbing, - descending (1,500 ft/min) */
+    x->verticalRateAgeMs = 800;                                   /* last heard 0.8 s ago */
+    x->selectedAltM = 10668.0;  x->selectedAltAgeMs = 1200;       /* what the autopilot is set to (35,000 ft), in metres */
+    x->selectedHeadingDeg = 45.0;  x->selectedHeadingAgeMs = 1200;
+    x->flags = CASCADE_TRACK_EXTRA_RATE_BAROMETRIC;               /* or _GEOMETRIC: which altitude the rate is the rate of change of */
+    return 1;
+}
+static const CascadeTrackExtraApi kExtra = { sizeof(CascadeTrackExtraApi), &poll_extras };
+/* declare CASCADE_CAP_TRACK_EXTRA beside CASCADE_CAP_TRACK_SOURCE, and put {CASCADE_CAP_TRACK_EXTRA, sizeof kExtra, &kExtra} in the capability table */
+```
+
+* **When it is called.** Once per poll, right after `poll_tracks` returned at least one track, from the same (GUI) thread, on the same handle. It is a read of state the
+  plugin already holds: cheap, never blocking. A fault in it is counted against the plugin as a fault in `poll_tracks` is.
+* **Matched by id.** Each returned entry is matched to the track of the same `id` in the same poll, placed or heard without a position. An entry whose id the source
+  did not publish in that poll is ignored; two entries for one id: the first counts; an `id` that is not NUL-terminated is cut at the end of the array. A negative
+  return, or a count above `cap`, costs the extras and nothing else (the tracks are listed as ever).
+* **"Not known" is NaN, and age "unknown" is `CASCADE_TRACK_EXTRA_AGE_UNKNOWN` (0xFFFFFFFF), never 0,** because 0 is a level aircraft, a due-north heading and sea
+  level. The host fills every entry that way before the call, so an entry only needs the members the plugin has.
+* **Ages.** Each of the three values carries how many milliseconds ago it was last *heard*, not polled (the track's own `ageMs` says nothing about them: the three come
+  from different messages at different rates). The host shows a value only while its age is at most `CASCADE_TRACK_EXTRA_FRESH_MS` (60,000); a figure with no age is
+  not shown, since the host cannot tell how old it is.
+* **Units and datum.** Vertical rate in metres per second; selected altitude in metres (the altitude a crew dials in is a barometric one, as an ADS-B source's
+  `CascadeTrack::altM` is); selected heading in degrees as the aircraft states it, which for an autopilot heading is normally **magnetic** (the host shows the number and
+  does not turn it into a true bearing). The host converts for the screen: the map list's Vertical rate column is in feet per minute where the list's altitude is in feet, in metres per second
+  where it is in metres, with a plain `+` or `-`.
+* **General on purpose.** Any track source may fill it; a member for something only ships have (rate of turn) is added with a new bit when someone needs it, and this struct
+  does not grow.
+* **A host without it** (every host up to 0.99.120) ignores the bit and never calls the table, and a plugin that does not declare it publishes the same tracks it always
+  did; its rows show empty cells in the columns that need the values. The test `tests/test_track_extra.cpp` loads a module built against the frozen 0.99.117 header and one
+  that fills the table, through the real loader.
 
 ### Panel rows the user can press (0.99.77)
 

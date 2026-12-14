@@ -74,7 +74,7 @@ void testDefault() {
     CHECK(everyColumnOnce(d));
     // Today's Slint list, unchanged for anyone who never opens the menu.
     CHECK(shownKeys(d) == "callsign,id,note");
-    CHECK(allKeys(d) == "callsign,id,-altitude,-speed,-course,-distance,-bearing,-seen,note");
+    CHECK(allKeys(d) == "callsign,id,-altitude,-speed,-course,-distance,-bearing,-seen,note,-vertical_rate,-selected_altitude,-selected_heading");
     // An unchanged layout saves as "" so the key stays out of the user's way
     // and a later default change reaches them.
     CHECK(tl::formatLayout(d).empty());
@@ -119,7 +119,7 @@ void testRoundTrip() {
     CHECK(shownKeys(l) == "callsign,id,speed,altitude");
     const std::string saved = tl::formatLayout(l);
     CHECK(!saved.empty());
-    CHECK(saved == "callsign,id,speed,altitude,-course,-distance,-bearing,-seen,-note");
+    CHECK(saved == "callsign,id,speed,altitude,-course,-distance,-bearing,-seen,-note,-vertical_rate,-selected_altitude,-selected_heading");
     const tl::Layout back = tl::parseLayout(saved);
     CHECK(everyColumnOnce(back));
     CHECK(allKeys(back) == allKeys(l));
@@ -186,7 +186,7 @@ void testMissingNamesKeepChoice() {
     // with its default tick (hidden ones hidden, Note shown).
     const tl::Layout l = tl::parseLayout("altitude,callsign,-speed,id");
     CHECK(everyColumnOnce(l));
-    CHECK(allKeys(l) == "altitude,callsign,-speed,id,-course,-distance,-bearing,-seen,note");
+    CHECK(allKeys(l) == "altitude,callsign,-speed,id,-course,-distance,-bearing,-seen,note,-vertical_rate,-selected_altitude,-selected_heading");
     CHECK(shownKeys(l) == "altitude,callsign,id,note");
 }
 
@@ -212,12 +212,12 @@ void testLocked() {
 void testReorder() {
     tl::Layout l = tl::defaultLayout();
     CHECK(!tl::moveColumn(l, Column::Callsign, -1));   // already first
-    CHECK(!tl::moveColumn(l, Column::Note, +1));       // already last
+    CHECK(!tl::moveColumn(l, Column::SelectedHeading, +1));   // already last
     CHECK(allKeys(l) == allKeys(tl::defaultLayout()));
     CHECK(tl::moveColumn(l, Column::Note, -1));
-    CHECK(allKeys(l) == "callsign,id,-altitude,-speed,-course,-distance,-bearing,note,-seen");
+    CHECK(allKeys(l) == "callsign,id,-altitude,-speed,-course,-distance,-bearing,note,-seen,-vertical_rate,-selected_altitude,-selected_heading");
     CHECK(tl::moveColumn(l, Column::Callsign, +1));
-    CHECK(allKeys(l) == "id,callsign,-altitude,-speed,-course,-distance,-bearing,note,-seen");
+    CHECK(allKeys(l) == "id,callsign,-altitude,-speed,-course,-distance,-bearing,note,-seen,-vertical_rate,-selected_altitude,-selected_heading");
     // Out-of-range steps are refused rather than clamped somewhere unexpected.
     CHECK(!tl::moveColumn(l, Column::Altitude, 0));
     CHECK(!tl::moveColumn(l, Column::Altitude, 2));
@@ -227,7 +227,7 @@ void testReorder() {
     // canMove* agree with moveColumn.
     CHECK(!tl::canMoveUp(l, Column::Id));
     CHECK(tl::canMoveDown(l, Column::Id));
-    CHECK(!tl::canMoveDown(l, Column::Seen));
+    CHECK(!tl::canMoveDown(l, Column::SelectedHeading));   // the last column of the default order
 }
 
 void testReset() {
@@ -288,6 +288,128 @@ void testCells() {
     CHECK(tl::cellText(static_cast<Column>(42), in, a, k).empty());
 }
 
+// THE THREE COLUMNS OF 0.99.121 (a tester on 0.99.120: "VR is the one I would like the most").
+void testNewColumnKeysAndDefaults() {
+    // Stable keys: they are in users' files from the first save that names them, never rename them.
+    CHECK(std::string(tl::columnKey(Column::VerticalRate)) == "vertical_rate");
+    CHECK(std::string(tl::columnKey(Column::SelectedAltitude)) == "selected_altitude");
+    CHECK(std::string(tl::columnKey(Column::SelectedHeading)) == "selected_heading");
+    CHECK(std::string(tl::columnHeading(Column::VerticalRate)) == "Vertical rate");
+    CHECK(std::string(tl::columnHeading(Column::SelectedAltitude)) == "Selected altitude");
+    CHECK(std::string(tl::columnHeading(Column::SelectedHeading)) == "Selected heading");
+    // APPENDED: the first nine keep their numbers (a saved or remembered index is an index into this order).
+    CHECK(static_cast<int>(Column::Note) == 8);
+    CHECK(static_cast<int>(Column::VerticalRate) == 9);
+    CHECK(static_cast<int>(Column::SelectedAltitude) == 10);
+    CHECK(static_cast<int>(Column::SelectedHeading) == 11);
+    CHECK(tl::kColumnCount == 12);
+    // OFF BY DEFAULT, and not locked, so the default list is today's list.
+    for (Column c : {Column::VerticalRate, Column::SelectedAltitude, Column::SelectedHeading}) {
+        CHECK(!tl::defaultShown(c));
+        CHECK(!tl::columnLocked(c));
+    }
+    CHECK(shownKeys(tl::defaultLayout()) == "callsign,id,note");
+    CHECK(tl::formatLayout(tl::defaultLayout()).empty());
+}
+
+void testNewColumnsChoosableAndSaved() {
+    tl::Layout l = tl::defaultLayout();
+    CHECK(tl::setShown(l, Column::VerticalRate, true));
+    CHECK(tl::setShown(l, Column::SelectedAltitude, true));
+    CHECK(tl::setShown(l, Column::SelectedHeading, true));
+    CHECK(shownKeys(l) == "callsign,id,note,vertical_rate,selected_altitude,selected_heading");
+    CHECK(tl::moveColumn(l, Column::VerticalRate, -1));
+    const std::string saved = tl::formatLayout(l);
+    CHECK(saved == "callsign,id,-altitude,-speed,-course,-distance,-bearing,-seen,vertical_rate,note,selected_altitude,selected_heading");
+    const tl::Layout back = tl::parseLayout(saved);
+    CHECK(everyColumnOnce(back));
+    CHECK(allKeys(back) == allKeys(l));
+    CHECK(tl::formatLayout(back) == saved);
+    CHECK(back.unknown.empty());
+}
+
+// A LAYOUT WRITTEN BY 0.99.120 (nine columns) LOADS UNCHANGED: every choice and the order it had stand, and the three new columns come in after
+// them, hidden.
+void testLayoutOfThe0120BuildLoadsUnchanged() {
+    const std::string old = "id,callsign,altitude,-speed,course,-distance,-bearing,seen,-note";
+    const tl::Layout l = tl::parseLayout(old);
+    CHECK(everyColumnOnce(l));
+    CHECK(shownKeys(l) == "id,callsign,altitude,course,seen");
+    CHECK(allKeys(l) == old + ",-vertical_rate,-selected_altitude,-selected_heading");
+    CHECK(l.unknown.empty());
+    // and saved again it is the same choice (the three new names are written, hidden, which a 0.99.120 build keeps as names it does not know)
+    CHECK(shownKeys(tl::parseLayout(tl::formatLayout(l))) == shownKeys(l));
+    // the 0.99.120 default saves as "" and is still the default
+    CHECK(tl::isDefault(tl::parseLayout("callsign,id,-altitude,-speed,-course,-distance,-bearing,-seen,note")));
+    // a 0.99.120 build's hand-kept unknown names are still kept beside the new known ones
+    const tl::Layout withUnknown = tl::parseLayout("callsign,id,squawk,vertical_rate");
+    CHECK(withUnknown.unknown.size() == 1u && withUnknown.unknown[0] == "squawk");
+    CHECK(shownKeys(withUnknown) == "callsign,id,vertical_rate,note");
+}
+
+void testVerticalRateCell() {
+    using cascade::core::access::UnitSystem;
+    using cascade::core::access::ObjectKind;
+    tl::CellInput in;
+    const ObjectKind k = ObjectKind::Aircraft;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    // unknown is an EMPTY cell, as every other column's is
+    CHECK(tl::cellText(Column::VerticalRate, in, UnitSystem::Automatic, k).empty());
+    CHECK(tl::cellText(Column::SelectedAltitude, in, UnitSystem::Automatic, k).empty());
+    CHECK(tl::cellText(Column::SelectedHeading, in, UnitSystem::Automatic, k).empty());
+    in.verticalRateMps = nan;
+    CHECK(tl::cellText(Column::VerticalRate, in, UnitSystem::Automatic, k).empty());
+    // climbing: 1500 ft/min = 7.62 m/s, with a plain "+"; the unit goes with the altitude's (feet, so feet per minute)
+    in.verticalRateMps = 7.62;
+    CHECK(tl::cellText(Column::VerticalRate, in, UnitSystem::Automatic, k) == "+1500 ft/min");
+    CHECK(tl::cellText(Column::VerticalRate, in, UnitSystem::Aviation, k) == "+1500 ft/min");
+    CHECK(tl::cellText(Column::VerticalRate, in, UnitSystem::Imperial, k) == "+1500 ft/min");
+    // coming down: a plain "-"
+    in.verticalRateMps = -4.064;   // 800 ft/min
+    CHECK(tl::cellText(Column::VerticalRate, in, UnitSystem::Automatic, k) == "-800 ft/min");
+    // level, or so slow it rounds to nothing: no sign, never "-0"
+    in.verticalRateMps = 0.0;
+    CHECK(tl::cellText(Column::VerticalRate, in, UnitSystem::Automatic, k) == "0 ft/min");
+    in.verticalRateMps = -0.001;
+    CHECK(tl::cellText(Column::VerticalRate, in, UnitSystem::Automatic, k) == "0 ft/min");
+    // where the altitude is in metres the rate is in metres per second
+    in.verticalRateMps = 7.62;
+    CHECK(tl::cellText(Column::VerticalRate, in, UnitSystem::Metric, k) == "+7.6 m/s");
+    CHECK(tl::cellText(Column::VerticalRate, in, UnitSystem::Nautical, k) == "+7.6 m/s");
+    in.verticalRateMps = -0.04;
+    CHECK(tl::cellText(Column::VerticalRate, in, UnitSystem::Metric, k) == "0.0 m/s");
+    // and it follows the ALTITUDE's choice for what the target is: a satellite's altitude is in km, so its rate is in km/s
+    in.verticalRateMps = 250.0;
+    CHECK(tl::cellText(Column::VerticalRate, in, UnitSystem::Automatic, ObjectKind::Satellite) == "+0.25 km/s");
+    // infinity is not a reading
+    in.verticalRateMps = std::numeric_limits<double>::infinity();
+    CHECK(tl::cellText(Column::VerticalRate, in, UnitSystem::Automatic, k).empty());
+}
+
+void testSelectedCells() {
+    using cascade::core::access::UnitSystem;
+    using cascade::core::access::ObjectKind;
+    tl::CellInput in;
+    const ObjectKind k = ObjectKind::Aircraft;
+    in.selectedAltM = 10668.0;      // FL350
+    in.selectedHeadingDeg = 45.0;
+    CHECK(tl::cellText(Column::SelectedAltitude, in, UnitSystem::Automatic, k) == "35000 ft");
+    CHECK(tl::cellText(Column::SelectedAltitude, in, UnitSystem::Metric, k) == "10668 m");
+    CHECK(tl::cellText(Column::SelectedHeading, in, UnitSystem::Automatic, k) == "045");
+    in.selectedHeadingDeg = 359.6;   // written as 000 (north), never "360"
+    CHECK(tl::cellText(Column::SelectedHeading, in, UnitSystem::Automatic, k) == "000");
+    in.selectedHeadingDeg = 0.0;     // a real heading, not "unknown"
+    CHECK(tl::cellText(Column::SelectedHeading, in, UnitSystem::Automatic, k) == "000");
+    in.selectedAltM = 0.0;           // a real altitude too
+    CHECK(tl::cellText(Column::SelectedAltitude, in, UnitSystem::Automatic, k) == "0 ft");
+    // the other columns do not read the new values and the new ones do not read the old
+    in.altM = 1000.0; in.courseDeg = 90.0; in.bearingDeg = 180.0;
+    in.selectedHeadingDeg = 270.0;
+    CHECK(tl::cellText(Column::SelectedHeading, in, UnitSystem::Automatic, k) == "270");
+    CHECK(tl::cellText(Column::Course, in, UnitSystem::Automatic, k) == "090");
+    CHECK(tl::cellText(Column::Bearing, in, UnitSystem::Automatic, k) == "180");
+}
+
 void testObjectKind() {
     using cascade::core::access::ObjectKind;
     // Held to the ABI's own numbers, so the copy in the header cannot drift.
@@ -315,6 +437,11 @@ int main() {
     testReorder();
     testReset();
     testCells();
+    testNewColumnKeysAndDefaults();
+    testNewColumnsChoosableAndSaved();
+    testLayoutOfThe0120BuildLoadsUnchanged();
+    testVerticalRateCell();
+    testSelectedCells();
     testObjectKind();
     return testSummary("test_track_list_columns");
 }

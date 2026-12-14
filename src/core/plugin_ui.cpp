@@ -1203,6 +1203,7 @@ void PluginUi::buildPluginLocked(const LoadedPlugin& lp) {
             createdAny = true;
             TrackInstance ti;
             ti.api = lp.trackSource;
+            ti.extraApi = lp.trackExtra;
             ti.handle = h;
             ti.slot = slot;
             ti.name = lp.name;
@@ -1720,6 +1721,31 @@ void PluginUi::poll() {
         if (fault::isQuarantined(ti.slot)) { continue; }   // switched off: nothing of it is polled (the directive removes it next)
         trackScratch_.assign(kMaxTracksPerPlugin, CascadeTrack{});
         const std::int32_t n = calls::pollTracks(ti.slot, ti.api, ti.handle, trackScratch_.data(), kMaxTracksPerPlugin);
+        // WHAT THE SOURCE SAID BEYOND THE TRACKS (CASCADE_CAP_TRACK_EXTRA, 0.99.121): read once, right after the tracks, from the same instance, and
+        // matched to a track by id below. A source without the table, or whose call fails or says nothing, leaves every track's extra "not known".
+        std::unordered_map<std::string, std::size_t> extraAt;
+        if (n > 0 && ti.extraApi != nullptr) {
+            extraScratch_.assign(kMaxTracksPerPlugin, unknownTrackExtra());
+            const std::int32_t nx = calls::pollExtras(ti.slot, ti.extraApi, ti.handle, extraScratch_.data(), kMaxTracksPerPlugin);
+            if (nx > 0) {
+                const std::uint32_t xcount = std::min(static_cast<std::uint32_t>(nx), kMaxTracksPerPlugin);
+                for (std::uint32_t i = 0; i < xcount; ++i) {
+                    // third-party fixed array: bounded, not trusted to be terminated; the first entry for an id wins
+                    CascadeTrackExtra& x = extraScratch_[i];
+                    x.id[CASCADE_TRACK_ID_CHARS - 1] = '\0';
+                    if (x.id[0] != '\0') { extraAt.emplace(std::string(x.id), i); }
+                }
+            }
+        }
+        const auto extraFor = [&](const CascadeTrack& t) -> CascadeTrackExtra {
+            if (extraAt.empty()) { return unknownTrackExtra(); }
+            const std::string key(t.id, ::strnlen(t.id, CASCADE_TRACK_ID_CHARS));
+            const auto it = extraAt.find(key);
+            if (it == extraAt.end()) { return unknownTrackExtra(); }
+            CascadeTrackExtra x = extraScratch_[it->second];
+            x.id[0] = '\0';
+            return x;
+        };
         if (n > 0) {
             const std::uint32_t count =
                 std::min(static_cast<std::uint32_t>(n), kMaxTracksPerPlugin);
@@ -1740,6 +1766,7 @@ void PluginUi::poll() {
                 if (!trackHasPosition(t)) {
                     HostTrack heard;
                     heard.t = t;
+                    heard.extra = extraFor(t);
                     heard.t.flags |= CASCADE_TRACK_FLAG_NO_POSITION;
                     heard.t.latDeg = std::numeric_limits<double>::quiet_NaN();
                     heard.t.lonDeg = std::numeric_limits<double>::quiet_NaN();
@@ -1761,6 +1788,7 @@ void PluginUi::poll() {
                 noteAltitude(ti.name, t);
                 HostTrack ht;
                 ht.t = t;
+                ht.extra = extraFor(t);
                 ht.plugin = ti.name;
                 tracks_.push_back(std::move(ht));
             }

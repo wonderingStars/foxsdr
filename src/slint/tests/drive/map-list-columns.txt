@@ -39,8 +39,8 @@
 +1 expect "Move ID up" enabled equals "false"
 +1 expect "Reset to default" enabled equals "true"
 # saved at once, in the host's half of the settings, as the text the classic window reads too
-+1 state mapj.columnsSaved == "id,callsign,speed,altitude,-course,-distance,-bearing,-seen,-note"
-+1 state cfg.mapListColumns == "id,callsign,speed,altitude,-course,-distance,-bearing,-seen,-note"
++1 state mapj.columnsSaved == "id,callsign,speed,altitude,-course,-distance,-bearing,-seen,-note,-vertical_rate,-selected_altitude,-selected_heading"
++1 state cfg.mapListColumns == "id,callsign,speed,altitude,-course,-distance,-bearing,-seen,-note,-vertical_rate,-selected_altitude,-selected_heading"
 +5 shot "map-list-columns-menu.png"
 +1 click "Columns"
 +10 shot "map-list-columns-chosen.png"

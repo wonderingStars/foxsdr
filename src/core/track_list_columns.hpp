@@ -9,7 +9,12 @@
 // Callsign, ID and a details button). The host already knows more about every
 // row - altitude, speed, course, distance, bearing and how long since it was
 // heard - so those become columns the user can tick, and every column can be
-// moved up or down in the order.
+// moved up or down in the order. THREE MORE (0.99.121, a tester's request: "VR is the one
+// I would like the most as I like to easily see if a plane is climbing or coming in"):
+// Vertical rate, Selected altitude and Selected heading. Unlike the others they are not
+// something the host measures: a source gives them (plugin_abi.h CASCADE_CAP_TRACK_EXTRA,
+// read by core/plugin_ui_data.hpp trackExtraView), and a row whose source gives none
+// shows an empty cell. They are off by default.
 //
 // BOTH WINDOWS USE THIS FILE AND ONE SETTINGS KEY (AppConfig::mapListColumns),
 // so a choice made in one is the choice in the other.
@@ -55,8 +60,8 @@ namespace cascade::core::tracklist {
 
 // The order here is the DEFAULT ORDER. Append new columns at the end (before
 // nothing): a saved layout that predates one gets it after its own columns.
-enum class Column : int { Callsign = 0, Id, Altitude, Speed, Course, Distance, Bearing, Seen, Note };
-inline constexpr int kColumnCount = 9;
+enum class Column : int { Callsign = 0, Id, Altitude, Speed, Course, Distance, Bearing, Seen, Note, VerticalRate, SelectedAltitude, SelectedHeading };
+inline constexpr int kColumnCount = 12;
 
 inline constexpr std::size_t kMaxUnknownNames = 16;
 inline constexpr std::size_t kMaxNameChars = 24;
@@ -83,6 +88,10 @@ struct CellInput {
     double distanceKm = std::nan("");
     double bearingDeg = std::nan("");
     std::uint64_t ageMs = 0;
+    // From the source's CASCADE_CAP_TRACK_EXTRA (0.99.121), NaN when it gives none or the value is stale (trackExtraView).
+    double verticalRateMps = std::nan("");     // metres per second, positive = climbing
+    double selectedAltM = std::nan("");        // what the autopilot is set to, metres
+    double selectedHeadingDeg = std::nan("");  // what the autopilot is set to, degrees true
 };
 
 inline bool validColumn(Column c) {
@@ -102,6 +111,9 @@ inline const char* columnKey(Column c) {
         case Column::Bearing: return "bearing";
         case Column::Seen: return "seen";
         case Column::Note: return "note";
+        case Column::VerticalRate: return "vertical_rate";
+        case Column::SelectedAltitude: return "selected_altitude";
+        case Column::SelectedHeading: return "selected_heading";
     }
     return "";
 }
@@ -118,6 +130,9 @@ inline const char* columnHeading(Column c) {
         case Column::Bearing: return FOX_TR_NOOP("Bearing");
         case Column::Seen: return FOX_TR_NOOP("Seen");
         case Column::Note: return FOX_TR_NOOP("Note");
+        case Column::VerticalRate: return FOX_TR_NOOP("Vertical rate");
+        case Column::SelectedAltitude: return FOX_TR_NOOP("Selected altitude");
+        case Column::SelectedHeading: return FOX_TR_NOOP("Selected heading");
     }
     return "";
 }
@@ -283,6 +298,27 @@ inline access::ObjectKind objectKindOfTrack(std::uint32_t kind) {
     }
 }
 
+// THE VERTICAL RATE AS A PERSON READS IT: a plain sign and a number, "+1500 ft/min" climbing, "-800 ft/min" coming down, "0 ft/min" level. The unit
+// goes with the altitude's (access_units.hpp unitFor): feet per minute where the altitude is in feet (an aircraft under Automatic, Imperial
+// and Aviation), metres per second where it is in metres, kilometres per second where it is in kilometres. Nothing that rounds to zero carries a
+// sign. Unknown (NaN) is an empty cell.
+inline std::string verticalRateText(access::UnitSystem units, access::ObjectKind kind, double mps) {
+    if (!std::isfinite(mps)) { return std::string(); }
+    const access::Unit lengthUnit = access::unitFor(units, kind, access::Quantity::Altitude);
+    double v = 0.0;
+    int decimals = 0;
+    const char* unit = "m/s";
+    if (lengthUnit == access::Unit::Foot) { v = access::fromBase(access::Unit::Foot, mps) * 60.0; unit = "ft/min"; }
+    else if (lengthUnit == access::Unit::Kilometre) { v = mps / 1000.0; decimals = 2; unit = "km/s"; }
+    else { v = mps; decimals = 1; unit = "m/s"; }
+    const double scale = std::pow(10.0, decimals);
+    const double rounded = std::round(std::fabs(v) * scale) / scale;
+    char buf[64];
+    if (rounded == 0.0) { std::snprintf(buf, sizeof buf, "%.*f %s", decimals, 0.0, unit); }
+    else { std::snprintf(buf, sizeof buf, "%c%.*f %s", v < 0.0 ? '-' : '+', decimals, rounded, unit); }
+    return buf;
+}
+
 // The text of one cell. Units follow the user's unit choice and what the
 // target is (a satellite's altitude in km, an aircraft's in ft under
 // Automatic): core/access_units.hpp's rules, the same ones the map's words use.
@@ -299,9 +335,13 @@ inline std::string cellText(Column c, const CellInput& in, access::UnitSystem un
             return access::text(access::quantify(units, kind, access::Quantity::Speed, in.speedMps));
         case Column::Distance:
             return access::text(access::quantify(units, kind, access::Quantity::Distance, in.distanceKm * 1000.0));
+        case Column::VerticalRate: return verticalRateText(units, kind, in.verticalRateMps);
+        case Column::SelectedAltitude:
+            return access::text(access::quantify(units, kind, access::Quantity::Altitude, in.selectedAltM));
         case Column::Course:
-        case Column::Bearing: {
-            const double deg = c == Column::Course ? in.courseDeg : in.bearingDeg;
+        case Column::Bearing:
+        case Column::SelectedHeading: {
+            const double deg = c == Column::Course ? in.courseDeg : c == Column::Bearing ? in.bearingDeg : in.selectedHeadingDeg;
             if (!std::isfinite(deg)) { return std::string(); }
             double r = std::fmod(std::round(deg), 360.0);
             if (r < 0) { r += 360.0; }

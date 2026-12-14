@@ -714,6 +714,7 @@ private:
     // choose and two modules may share one.
     struct TrackInstance {
         const CascadeTrackSourceApi* api = nullptr;
+        const CascadeTrackExtraApi* extraApi = nullptr;   // CASCADE_CAP_TRACK_EXTRA (0.99.121): the same instance's extra facts, or null
         void* handle = nullptr;
         fault::Slot* slot = nullptr;   // the containment's slot for this instance's plugin (core/plugin_fault.hpp)
         std::string name;
@@ -891,6 +892,7 @@ private:
 
     // Scratch, reused so a per-frame poll allocates nothing.
     std::vector<CascadeTrack> trackScratch_;
+    std::vector<CascadeTrackExtra> extraScratch_;
     std::vector<CascadePath> pathScratch_;
     std::vector<CascadePanelRow> rowScratch_;
 };

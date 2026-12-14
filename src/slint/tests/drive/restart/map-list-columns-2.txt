@@ -2,7 +2,7 @@
 # map-list-columns, the second start on the same scratch profile: the list comes up with the columns the first run chose (ID, Callsign, Speed, Altitude), read
 # from the settings file the first run's engine wrote; then Reset to default puts Callsign, ID, Note back and saves the empty (default) text.
 120 state kit.plugins == 1
-+1 state mapj.columnsSaved == "id,callsign,speed,altitude,-course,-distance,-bearing,-seen,-note"
++1 state mapj.columnsSaved == "id,callsign,speed,altitude,-course,-distance,-bearing,-seen,-note,-vertical_rate,-selected_altitude,-selected_heading"
 # the receiver comes back running (the first run left it so), with the decoder
 +300 state kit.tracks >= 1
 +1 click "DECODE"

@@ -800,9 +800,9 @@ void testListColumnsAreConfig(AppWindow& a) {
     // WRITTEN: a tick and a move made in the popup are in the config the window writes out.
     CHECK(tl::setShown(Access::listLayout(a), tl::Column::Altitude, true));
     CHECK(tl::moveColumn(Access::listLayout(a), tl::Column::Altitude, -1));
-    CHECK(Access::config(a).mapListColumns == "callsign,altitude,id,-speed,-course,-distance,-bearing,-seen,note");
+    CHECK(Access::config(a).mapListColumns == "callsign,altitude,id,-speed,-course,-distance,-bearing,-seen,note,-vertical_rate,-selected_altitude,-selected_heading");
     // RESTORED: a saved layout comes back, then the default ("") comes back as the default.
-    c.mapListColumns = "speed,callsign,id,-altitude,-course,-distance,-bearing,-seen,-note";
+    c.mapListColumns = "speed,callsign,id,-altitude,-course,-distance,-bearing,-seen,-note,-vertical_rate,-selected_altitude,-selected_heading";
     Access::restore(a, c);
     CHECK(tl::formatLayout(Access::listLayout(a)) == c.mapListColumns);
     CHECK(Access::config(a).mapListColumns == c.mapListColumns);

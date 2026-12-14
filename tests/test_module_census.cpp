@@ -86,6 +86,7 @@ const CascadeHostClientApi kHostClientApi{};
 const CascadePresetApi kPresetApi{};
 const CascadeTrackInfoApi kTrackInfoApi{};
 const CascadeTrackPhotoApi kTrackPhotoApi{};
+const CascadeTrackExtraApi kTrackExtraApi{};   // 0.99.121
 const CascadeSettingChoicesApi kSettingChoicesApi{};   // wire-c
 const CascadeNoticesApi kNoticesApi{};                 // 0.99.118
 const CascadeAudioOutApi kAudioOutApi{};
@@ -224,6 +225,7 @@ int main() {
         all.txAudio = &kTxAudioApi;
         all.imageInput = &kImageInputApi;
         all.trackPhoto = &kTrackPhotoApi;
+        all.trackExtra = &kTrackExtraApi;   // 0.99.121
         all.settingChoices = &kSettingChoicesApi;   // wire-c
         all.noticesApi = &kNoticesApi;   // 0.99.118
         for (std::uint32_t bit = 1u; bit != 0u; bit <<= 1) {
