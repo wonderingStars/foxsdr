@@ -166,6 +166,51 @@ inline std::string driverOf(const std::string& args) {
     return std::string();
 }
 
+// The value of one key of a SoapySDR argument string ("a=1, type = b200"), lower-cased, with the spaces round the name and the value taken off;
+// the empty string when the key is absent. `present` says whether the key was there at all (a key with an empty value is present).
+inline std::string argOf(const std::string& args, const std::string& key, bool* present = nullptr) {
+    if (present != nullptr) { *present = false; }
+    std::size_t pos = 0;
+    while (pos <= args.size()) {
+        std::size_t end = args.find(',', pos);
+        if (end == std::string::npos) { end = args.size(); }
+        const std::string field = args.substr(pos, end - pos);
+        const std::size_t eq = field.find('=');
+        if (eq != std::string::npos) {
+            std::string name = field.substr(0, eq);
+            std::string value = field.substr(eq + 1);
+            const auto trim = [](std::string& t) {
+                while (!t.empty() && (t.front() == ' ' || t.front() == '\t')) { t.erase(0, 1); }
+                while (!t.empty() && (t.back() == ' ' || t.back() == '\t')) { t.pop_back(); }
+            };
+            trim(name);
+            trim(value);
+            if (lowerAscii(name) == key) {
+                if (present != nullptr) { *present = true; }
+                return lowerAscii(value);
+            }
+        }
+        if (end == args.size()) { break; }
+        pos = end + 1;
+    }
+    return std::string();
+}
+
+// A SAVED OR OPEN UHD RADIO THAT IS POSITIVELY A USB B200 (the B200, B210, B200mini and B205mini share UHD's device type "b200"): the row the search
+// wrote - driver=uhd with type=b200 - and not one key that names a network or PCIe address (`addr`, `second_addr`, `mgmt_addr`, `resource`), which would
+// make it a different radio whatever its type says. A row with no type (a hand-written "driver=uhd,serial=...") is NOT positively a B200: UHD would find
+// such a serial on the network too.
+inline bool isUsbB200Args(const std::string& args) {
+    if (driverOf(args) != "uhd") { return false; }
+    if (argOf(args, "type") != "b200") { return false; }
+    for (const char* netKey : {"addr", "second_addr", "mgmt_addr", "resource"}) {
+        bool present = false;
+        argOf(args, netKey, &present);
+        if (present) { return false; }
+    }
+    return true;
+}
+
 }  // namespace detail
 
 // The SoapySDR modules whose discovery probe could open a radio of this
@@ -381,6 +426,14 @@ inline std::vector<std::string> soapyDriversToLeaveOut(
 // UHD is asked, and the network switch is off and no UHD source is named: UHD must look on the USB bus only (a USB USRP is a B2xx, whose UHD
 // device type is "b200"; UHD's network find functions return nothing when the hint names another type, which is the broadcast that raises
 // the prompt). True when that restriction applies. Dormant when UHD is left out (absent) or the switch is on.
+//
+// A NAMED UHD SOURCE THAT IS POSITIVELY A USB B200 DOES NOT LIFT THE RESTRICTION (LB1, 0.99.121, crash row 52). The lift exists because a network USRP's
+// address lives in the named args; a B200 row has no address. Without the restriction UHD's find starts one thread per device family at once
+// (host/lib/device.cpp v4.8.0.0 lines 88-94): the B200, B100 and USRP1 families then list the USB bus through ONE libusb context at the same moment,
+// which libusb 1.0.27's Windows backend does not survive (libusb issue 1793: an access violation on a device whose private data is not filled yet,
+// fixed in libusb 1.0.30), and the X300, USRP2 and MPM families broadcast on the LAN. With type=b200 only the B200 family runs
+// (b100_find, usrp1_find, usrp2_find, x300_find and mpmd_find each return at once for another type). Any named UHD source that is not positively a
+// B200 - a network USRP, another family, a row with no type - keeps the old rule, because the user may have a USRP that needs the unrestricted search.
 inline bool soapyUhdUsbOnly(const std::vector<std::string>& absentDrivers, const std::vector<std::string>& namedSoapyArgs,
                             bool lookForNetworkUsrps) {
     if (lookForNetworkUsrps) { return false; }
@@ -388,7 +441,7 @@ inline bool soapyUhdUsbOnly(const std::vector<std::string>& absentDrivers, const
         if (detail::lowerAscii(d) == "uhd") { return false; }
     }
     for (const std::string& args : namedSoapyArgs) {
-        if (detail::driverOf(args) == "uhd") { return false; }
+        if (detail::driverOf(args) == "uhd" && !detail::isUsbB200Args(args)) { return false; }
     }
     return true;
 }

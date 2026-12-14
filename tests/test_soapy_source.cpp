@@ -503,6 +503,27 @@ SoapySDR::Device* makeWedge(const SoapySDR::Kwargs&) {
 // ---------------------------------------------------------------------------
 std::atomic<int> g_echoFinds{0};  // the find function really was asked
 
+// A STAND-IN FOR UHD'S FIND (LB1, 0.99.121). It records the hint it was asked with and answers the way UHD's per-family find functions do
+// (host/lib/usrp/*/..._impl.cpp at v4.8.0.0): a hint whose `type` is another family's gets nothing back, no type asks every family. It touches no bus.
+std::mutex g_uhdHintMutex;
+std::vector<SoapySDR::Kwargs> g_uhdHints;
+SoapySDR::KwargsList findStandInUhd(const SoapySDR::Kwargs& hint) {
+    {
+        std::lock_guard<std::mutex> lk(g_uhdHintMutex);
+        g_uhdHints.push_back(hint);
+    }
+    const auto type = hint.find("type");
+    SoapySDR::KwargsList rows;
+    if (type == hint.end() || type->second == "b200") {
+        rows.push_back({{"type", "b200"}, {"product", "B200"}, {"serial", "STANDIN1"}});
+    }
+    if (type == hint.end() || type->second == "x300") {
+        rows.push_back({{"type", "x300"}, {"addr", "192.0.2.10"}, {"serial", "STANDIN2"}});
+    }
+    return rows;
+}
+SoapySDR::Device* makeStandInUhd(const SoapySDR::Kwargs&) { return nullptr; }
+
 SoapySDR::KwargsList findEcho(const SoapySDR::Kwargs& args) {
     g_echoFinds.fetch_add(1, std::memory_order_relaxed);
     const auto driver = args.find("driver");
@@ -800,6 +821,71 @@ std::string joinCalls(const std::vector<std::string>& calls) {
 }  // namespace
 
 int main() {
+    // --- the hint UHD's find is asked with (LB1, 0.99.121, crash row 52) -----
+    //
+    // FIRST in main, before anything loads vendor modules: the registry refuses a second entry of the same name, so a stand-in registered
+    // here is the only "uhd" this process will ever hold, and a real SoapyUHD module found on the machine cannot be probed by this block.
+    // Where one is already registered the block says so and does nothing.
+    //
+    // What it proves, end to end through the walk the scan child and the in-process fallback share (enumerateInProcess -> findHintFor): when the scan
+    // is told to look at the USB bus only (EnumOptions::usbOnlyDrivers -> FOXSDR_SOAPY_USB_ONLY), UHD's find is asked with type=b200 and so the
+    // families that share libusb and the ones that broadcast on the network are never started; when it is not told, the hint is empty as before;
+    // and a driver other than UHD never gets the hint.
+    if (SoapySDR::Registry::listFindFunctions().count("uhd") != 0) {
+        std::printf("--- the hint UHD's find is asked with: SKIPPED (a real uhd module is already registered; nothing was probed) ---\n");
+    } else {
+        std::printf("--- the hint UHD's find is asked with ---\n");
+        SoapySDR::Registry uhd("uhd", &findStandInUhd, &makeStandInUhd, SOAPY_SDR_ABI_VERSION);
+        CHECK(SoapySDR::Registry::listFindFunctions().count("uhd") == 1);
+        const char* key = cascade::source::kUsbOnlyEnv;
+        const char* before = std::getenv(key);
+        const std::string saved = before != nullptr ? before : "";
+        const auto setEnv = [key](const std::string& v) {
+#ifdef _WIN32
+            _putenv_s(key, v.c_str());
+#else
+            if (v.empty()) { unsetenv(key); } else { setenv(key, v.c_str(), 1); }
+#endif
+        };
+        const auto lastHint = [] {
+            std::lock_guard<std::mutex> lk(g_uhdHintMutex);
+            return g_uhdHints.empty() ? SoapySDR::Kwargs{{"<never asked>", ""}} : g_uhdHints.back();
+        };
+        const auto asked = [] {
+            std::lock_guard<std::mutex> lk(g_uhdHintMutex);
+            return g_uhdHints.size();
+        };
+
+        // not told: an empty hint, every family answers (today's behaviour when a network USRP is named or the switch is on)
+        setEnv("");
+        const std::size_t n0 = asked();
+        const std::vector<SoapyDeviceInfo> everyone = SoapySource::enumerateInProcess("uhd");
+        CHECK(asked() == n0 + 1);
+        CHECK(lastHint().empty());
+        CHECK(everyone.size() == 2);
+
+        // told "uhd": type=b200 and only the B200 family answers - the X300 stand-in's network row is never produced
+        setEnv("uhd");
+        const std::size_t n1 = asked();
+        const std::vector<SoapyDeviceInfo> usbOnly = SoapySource::enumerateInProcess("uhd");
+        CHECK(asked() == n1 + 1);
+        CHECK(lastHint() == (SoapySDR::Kwargs{{"type", "b200"}}));
+        CHECK(usbOnly.size() == 1);
+        for (const SoapyDeviceInfo& d : usbOnly) { CHECK(d.args.find("type=b200") != std::string::npos); }
+
+        // told with the name in another case, in a list, with other drivers around it (the program writes the list lower-case and comma-joined): the same
+        setEnv("remote,UHD,netsdr");
+        (void)SoapySource::enumerateInProcess("uhd");
+        CHECK(lastHint() == (SoapySDR::Kwargs{{"type", "b200"}}));
+
+        // told about some other driver only: UHD's hint stays empty
+        setEnv("airspy");
+        (void)SoapySource::enumerateInProcess("uhd");
+        CHECK(lastHint().empty());
+
+        setEnv(saved);
+    }
+
     // --- enumerate(): completes, well-formed, repeatable ---------------------
     //
     // POINTED AT THE REAL HELPER FIRST, and that is what stops this block

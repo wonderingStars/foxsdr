@@ -288,6 +288,48 @@ void testNetworkProbesNeedTheSwitch() {
     CHECK(has(soapyDriversWithNoHardware(none, true, Names({}), false), "uhd"));
 }
 
+// THE SAVED B200 (LB1, 0.99.121, crash row 52). UHD's find starts one thread per device family at once; with no `type` in its hint the B200, B100 and
+// USRP1 families all walk the USB bus through one shared libusb context, and libusb 1.0.27's Windows backend crashes when two threads list devices at the
+// same time (libusb issue 1793, fixed in 1.0.30), while the X300, USRP2 and MPM families send a network broadcast. A saved or open radio that is
+// positively a USB B200 - the row the search wrote: type=b200, no address of any kind - must therefore keep the scan USB-only, exactly as a machine with a
+// USRP on the bus and no saved UHD radio already gets. Anything not positively a B200 keeps today's rule: the user may have a network USRP whose address
+// lives in exactly those args.
+void testASavedB200KeepsTheUhdScanUsbOnly() {
+    using cascade::gui::soapyUhdUsbOnly;
+    // the row the search writes for a B200 (what the config holds after the radio was opened once)
+    const std::string row = "driver=uhd, label=B200 EDR04ZDB2, name=, product=B200, serial=EDR04ZDB2, type=b200";
+    CHECK(soapyUhdUsbOnly({}, Names({row}), false));
+    // the same row as the open radio, the saved radio and a patch radio all say it: every named UHD source is a B200
+    CHECK(soapyUhdUsbOnly({}, Names({"", row, row, "driver=rtlsdr,serial=1"}), false));
+    // case of the key and the value is not significant, spaces around fields are not either
+    CHECK(soapyUhdUsbOnly({}, Names({"DRIVER=uhd,TYPE=B200,serial=31"}), false));
+    CHECK(soapyUhdUsbOnly({}, Names({"driver = uhd , type = b200 , serial = 31"}), false));
+
+    // NOT positively a B200 - today's rule stands (UHD is not restricted)
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,serial=31"}), false));                       // a hand-written row: no type
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd"}), false));
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,type=x300,serial=31"}), false));             // another UHD family
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,type=x300,addr=192.168.10.2"}), false));
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,type=usrp2,addr=192.168.10.2"}), false));
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,type=b100,serial=31"}), false));             // a USB family, but not the B200 one
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,type=b2000"}), false));                      // a prefix is not the value
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,type=b200,addr=192.168.10.2"}), false));     // a type that contradicts an address: the address wins
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,type=b200,resource=RIO0"}), false));
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,type=b200,mgmt_addr=192.168.10.2"}), false));
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,type=b200,second_addr=192.168.20.2"}), false));
+    // another driver that merely mentions b200 is not a UHD source at all (and does not restrict anything by itself)
+    CHECK(soapyUhdUsbOnly({}, Names({"driver=remote,type=b200"}), false));
+
+    // a B200 saved beside a network USRP that is also named: the network one needs the broadcast, so no restriction
+    CHECK(!soapyUhdUsbOnly({}, Names({row, "driver=uhd,type=x300,addr=192.168.10.2"}), false));
+    CHECK(!soapyUhdUsbOnly({}, Names({row, "driver=uhd,serial=31"}), false));
+    CHECK(!soapyUhdUsbOnly({}, Names({"driver=uhd,serial=31", row}), false));                  // the order does not matter
+
+    // the two switches that already won stay on top of it
+    CHECK(!soapyUhdUsbOnly({}, Names({row}), true));                                          // "Look for network USRPs" is ticked
+    CHECK(!soapyUhdUsbOnly(Names({"uhd"}), Names({row}), false));                             // UHD is left out of this scan altogether
+}
+
 // The one choke point: nothing but Engine::scanSoapy starts the isolated enumeration, and it takes its list from the function above.
 void testEveryScanGoesThroughOnePlace(const std::string& engineSource) {
     std::size_t calls = 0;
@@ -410,6 +452,7 @@ int main() {
     testRowsWithoutADriverAreNotKeptBlindly();
     testUhdIsAskedOnlyWhenAUsrpCouldBeHere();
     testNetworkProbesNeedTheSwitch();
+    testASavedB200KeepsTheUhdScanUsbOnly();
     testTheNetworkUsrpHintOnlyWhenUhdWasSkipped();
     testTheUhdImagesMissingHint();
     testFriendlyDriverNames();
