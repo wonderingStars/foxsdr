@@ -17,6 +17,7 @@
 #include <slint.h>
 
 #include "foxsdr_api.h"
+#include "async_list.hpp"
 #include "lanec_logic.hpp"
 #include "main.h"
 #include "plugin_kit.hpp"
@@ -119,6 +120,9 @@ private:
     std::vector<RecordingFile> recordings_;
     std::string recordingsSig_;
     long recordingsAt_ = -1000;
+    // The recorder's folder is listed on a thread of its own (async_list.hpp; 0.99.121): the tick asks and takes, it never stands in the folder.
+    std::unique_ptr<foxsdr::slintasync::AsyncList<RecordingFile>> recordingLister_;
+    std::string recordingListerDir_;
     std::string lastOpened_;
     std::int64_t lastClockSecond_ = -1;
     std::string clockShown_;

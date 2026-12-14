@@ -300,7 +300,7 @@ ExportOut SettingsKeeper::backupNow(const std::string& stamp, const std::string&
     return o;
 }
 
-std::vector<std::string> SettingsKeeper::listBundles(const fs::path& dir, std::size_t limit) const {
+std::vector<std::string> SettingsKeeper::listBundlesIn(const fs::path& dir, std::size_t limit) {
     std::vector<std::string> v;
     std::error_code ec;
     for (auto it = fs::directory_iterator(dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {

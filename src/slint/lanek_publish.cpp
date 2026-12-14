@@ -709,7 +709,19 @@ struct LaneKPublisher::Impl {
     std::size_t frameN = 0;
     double frameCentre = 0, frameSpan = 0;
     void actMatrix(const std::string& id, const std::string& text);
-    void refreshBundles() { if (keeper) { bundleNames = keeper->listBundles(keeper->dirs().exports); } }
+    // THE FOLDER IS LISTED ON A THREAD OF ITS OWN (lanek_logic.hpp BundleLister; 0.99.120 field report: the window 5.3 s inside this folder's directory_iterator): this asks, and takes
+    // what an earlier listing found - a tick or two later than the old inline list, on a window that keeps drawing. A bounded run lists inline (its scripts expect the names at once).
+    std::unique_ptr<BundleLister> bundleLister;
+    void refreshBundles() {
+        if (!keeper) { return; }
+        if (!bundleLister) {
+            const auto dir = keeper->dirs().exports;
+            bundleLister = std::make_unique<BundleLister>([dir] { return SettingsKeeper::listBundlesIn(dir); }, env.bounded);
+        }
+        bundleLister->ask();
+        std::vector<std::string> names;
+        if (bundleLister->take(names)) { bundleNames = std::move(names); }
+    }
     void beginPending(Pending p) {
         pending = std::move(p);
         sheet = SheetKind::Closing;

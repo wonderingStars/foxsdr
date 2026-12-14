@@ -452,7 +452,16 @@ void LaneCPublisher::tick(const FoxReceiverState& state, long tickNo) {
         if (tickNo - recordingsAt_ >= 30) {
             recordingsAt_ = tickNo;
             const std::string dir = env_.recorderDir ? env_.recorderDir() : std::string();
-            std::vector<RecordingFile> list = listRecordings(dir, 200);
+            // THE FOLDER IS LISTED ON A THREAD OF ITS OWN (async_list.hpp; 0.99.121): this asks, and the take just below shows what an earlier listing found, a tick or two later. A bounded
+            // run lists inline: its scripts expect the rows at once.
+            if (!recordingLister_ || recordingListerDir_ != dir) {   // the folder the lister reads is the one it was made for: a changed folder gets a new one
+                recordingListerDir_ = dir;
+                recordingLister_ = std::make_unique<foxsdr::slintasync::AsyncList<RecordingFile>>([dir] { return listRecordings(dir, 200); }, env_.bounded);
+            }
+            recordingLister_->ask();
+        }
+        std::vector<RecordingFile> list;
+        if (recordingLister_ && recordingLister_->take(list)) {
             std::string sig;
             for (const RecordingFile& r : list) { sig += r.name + "|" + std::to_string(r.bytes) + "|" + std::to_string(r.unixSeconds) + ";"; }
             if (sig != recordingsSig_) {
