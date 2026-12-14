@@ -6,9 +6,17 @@
 //   O2  a request opens NOTHING; it is listed as a fact (what, for whom, the address); the confirm op takes it and the stand-in is called once with exactly that address
 //   O3  the folder request opens the plugin's OWN folder under plugin-libs (created), never a path the plugin chose; the name cannot climb out
 //   O4  the refusals of the confirm op: no such request, a bad kind, a missing separator; a request is used up by the confirm that takes it; a failing open says why (fact.plugin.open.last)
+//   O10 (0.99.121, TW1) THE SYSTEM'S OPEN NEVER STANDS THE PASS: a stand-in that does not return (the shell waiting on SmartScreen) is waited for at most State::openWait, the confirm answers
+//       at once, the request is used up, a second confirm is refused while the first is unanswered, and the late answer - done or failed - reaches plugin.open.last on a later pass.
+//       (0.99.120 field report: the control thread stood 36 s inside ShellExecute, and the Quit after it waited for that thread.)
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "core/plugin_api.hpp"
@@ -232,6 +240,85 @@ void testDismissAndRefusal(const fs::path& dir) {
     CHECK(seen.targets.empty());
 }
 
+// O10: a shell call that does not return must not hold the pass.
+struct Gate {   // the stand-in's door: the open waits here until the test lets it go (or 5 s, so a failing test cannot hang)
+    std::mutex m;
+    std::condition_variable cv;
+    bool open = false;
+    std::atomic<int> entered{0};
+    void release() {
+        { std::lock_guard<std::mutex> lk(m); open = true; }
+        cv.notify_all();
+    }
+    void wait() {
+        std::unique_lock<std::mutex> lk(m);
+        cv.wait_for(lk, std::chrono::seconds(5), [this] { return open; });
+    }
+};
+
+void testBlockedOpen(const fs::path& dir) {
+    const auto gate = std::make_shared<Gate>();
+    const auto answer = std::make_shared<std::atomic<bool>>(true);
+    Rig r(dir, [gate, answer](cascade::engine::wirec::State& s) {
+        s.openWait = std::chrono::milliseconds(150);
+        s.openTarget = [gate, answer](const std::string&, bool, std::string& why) {
+            gate->entered.fetch_add(1);
+            gate->wait();
+            if (!answer->load()) { why = "the shell refused"; return false; }
+            return true;
+        };
+    });
+    PluginUi ui(r.eng.pluginApiShared());
+    ui.setServices(services());
+    ui.rebuild({plug(0, "tgrec")});
+    if (H(0) == nullptr) { CHECK(false); return; }
+    const std::string keyA = PluginUi::tuneKey(plug(0, "tgrec"));
+    r.pass(4);
+
+    // a confirm whose open does not return: the pass is NOT held (RED on the 0.99.120 tree: the confirm waited the stand-in's whole 5 s)
+    CHECK(H(0)->request_open_url(C(0), "https://example.org/slow") == CASCADE_API_OK);
+    r.pass(4);
+    const auto t0 = std::chrono::steady_clock::now();
+    CHECK(r.status(op(FOXAPP_OP_PLUGIN_OPEN_CONFIRM, confirmText(keyA, "url"))) == FOXAPI_OK);
+    const auto tookMs = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    CHECK(tookMs < 2000);
+    CHECK(gate->entered.load() == 1);
+    CHECK(r.fact("plugin.open.last") == "asked the system to open it; it has not answered yet");
+    CHECK(r.fact("plugin.open.count") == "0");   // the request is used up: it was handed to the system
+
+    // while the system has not answered, a second confirm is refused and its request stays listed
+    CHECK(H(0)->request_open_url(C(0), "https://example.org/second") == CASCADE_API_OK);
+    r.pass(4);
+    CHECK(r.status(op(FOXAPP_OP_PLUGIN_OPEN_CONFIRM, confirmText(keyA, "url"))) == FOXAPI_FAILED);
+    CHECK(r.fact("plugin.open.count") == "1");
+    CHECK(gate->entered.load() == 1);   // nothing else was started
+
+    // the late answer: a pass after the shell returned says so
+    gate->release();
+    for (int i = 0; i < 100 && r.fact("plugin.open.last") != "opened the page"; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        r.pass(1);
+    }
+    CHECK(r.fact("plugin.open.last") == "opened the page");
+    CHECK(r.status(op(FOXAPP_OP_PLUGIN_OPEN_CONFIRM, confirmText(keyA, "url"))) == FOXAPI_OK);   // the held request can be pressed again, and answers at once now that the gate stands open
+    CHECK(r.fact("plugin.open.last") == "opened the page");
+
+    // a late FAILURE is said too (the shell returned, but refused)
+    answer->store(false);
+    gate->open = false;
+    gate->entered.store(0);
+    CHECK(H(0)->request_open_url(C(0), "https://example.org/third") == CASCADE_API_OK);
+    r.pass(4);
+    CHECK(r.status(op(FOXAPP_OP_PLUGIN_OPEN_CONFIRM, confirmText(keyA, "url"))) == FOXAPI_OK);
+    CHECK(r.fact("plugin.open.last") == "asked the system to open it; it has not answered yet");
+    gate->release();
+    for (int i = 0; i < 100 && r.fact("plugin.open.last") != "the shell refused"; ++i) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        r.pass(1);
+    }
+    CHECK(r.fact("plugin.open.last") == "the shell refused");
+}
+
 // O9 (0.99.119): the opener of a bounded (scripted) run opens nothing at all and writes what it would have opened to the file it is given.
 void testBoundedOpener(const fs::path& dir) {
     const fs::path record = dir / "opened.txt";
@@ -252,7 +339,7 @@ int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     const fs::path root = scratch("open");
     int n = 0;
-    for (auto fn : {testSymbolRate, testOpen, testDismissAndRefusal, testBoundedOpener}) {
+    for (auto fn : {testSymbolRate, testOpen, testDismissAndRefusal, testBlockedOpen, testBoundedOpener}) {
         const fs::path d = root / std::to_string(n++);
         std::error_code ec;
         fs::create_directories(d, ec);

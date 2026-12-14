@@ -53,6 +53,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -156,6 +157,9 @@ struct ServiceOptions {
     // when someone steps it and the frames are over, so nothing else would; a free-running one is woken by the submit but not waited for. False:
     // foxsdr-engine, which has no interface to hand anything over and has never made one.
     bool finalPass = false;
+    // TEST SEAM (0.99.121): what ends the process when stop() finds the engine's control thread let go (Engine::controlAbandoned: it stayed inside a call that does not return past
+    // Engine::kControlAbandonWait). Empty: ShutdownGuard::endProcess. A test hands its own, which is called with the exit code and returns.
+    std::function<void(int exitCode)> abandonedEnd;
 };
 
 class EngineService {
@@ -273,6 +277,7 @@ private:
     void leaveUnseenAlone();
     void keepUnwritten(const char* why);
     void saveNow();
+    void endAfterAbandon();   // stop()'s end when the control thread was let go (Engine::controlAbandoned): the process ends, nothing is destroyed under the thread
     void requestSave(const cascade::core::AppConfig& cfg);
     void pollWriter();
     void maybeSave(double nowS);

@@ -196,6 +196,11 @@ std::int32_t Engine::applyWireC(const FoxCommand& c, const std::string& text, Fo
             const std::string kind = text.substr(us + 1u);
             if (kind != "url" && kind != "folder") { why = "the second part is url or folder"; return FOXAPI_BAD_ARGUMENT; }
             const bool folder = kind == "folder";
+            wc::State& pend = wireC();
+            if (pend.openPending) {   // the system has not answered the last request: this one stays listed, to be pressed again
+                why = "the system is still answering the last request; try again in a moment";
+                return FOXAPI_FAILED;
+            }
             cascade::core::PluginApiCore::OpenRequest req;
             if (!pluginApi_->takeOpenRequest(text.substr(0, us), folder, req)) {
                 why = "that plugin has no such request";
@@ -209,9 +214,13 @@ std::int32_t Engine::applyWireC(const FoxCommand& c, const std::string& text, Fo
                 std::filesystem::create_directories(dir, ec);
                 target = dir.string();
             }
-            bool ok = false;
-            if (s.openTarget) { ok = s.openTarget(target, folder, why); } else { ok = wc::openWithSystem(target, folder, why); }
-            s.openLast = ok ? (folder ? "opened the library folder" : "opened the page") : why;
+            // THE CALL IS MADE ON A THREAD OF ITS OWN (wire_c_open.hpp openBounded), never on this one: the system's shell can stand for as long as a SmartScreen or elevation question stays
+            // unanswered (0.99.120 field report: the control thread 36 s inside ShellExecute). Answered within s.openWait: as before. Later: the pass that finds it done writes the outcome.
+            const wc::OpenCall call = s.openTarget ? s.openTarget : wc::OpenCall(&wc::openWithSystem);
+            const wc::OpenResult res = wc::openBounded(call, target, folder, s.openWait, s.openPending);
+            const bool ok = res.ok;
+            if (!ok) { why = res.why; }
+            s.openLast = res.late ? "asked the system to open it; it has not answered yet" : (ok ? (folder ? "opened the library folder" : "opened the page") : why);
             ++wireCVersion_;
             return ok ? FOXAPI_OK : FOXAPI_FAILED;
         }
@@ -539,6 +548,24 @@ void Engine::pumpWireC() {
     wireCPluginRecorder();
     cascade::core::companion::drain(*pluginApi_);   // engine fixes 7: the companion fault reports plugins made since the last pass (held back while the switch is off)
     wc::State& s = wireC();
+    if (s.openPending) {   // a confirmed open the system had not answered yet (openBounded): its outcome, once it has
+        bool done = false;
+        bool ok = false;
+        bool folder = false;
+        std::string why;
+        {
+            std::lock_guard<std::mutex> lk(s.openPending->mutex);
+            done = s.openPending->done;
+            ok = s.openPending->ok;
+            folder = s.openPending->folder;
+            why = s.openPending->why;
+        }
+        if (done) {
+            s.openLast = ok ? (folder ? "opened the library folder" : "opened the page") : why;
+            s.openPending.reset();
+            ++wireCVersion_;
+        }
+    }
     wc::Power& p = s.power();
     if (!s.powerStarted) {
         s.powerStarted = true;

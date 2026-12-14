@@ -54,12 +54,14 @@
 // (tests/test_winusb_abandon.cpp).
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "usb/bounded_enumeration.hpp"
 #include "usb/usb_device.hpp"
 #include "usb/usb_host_place.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <mutex>
@@ -1703,7 +1705,36 @@ std::vector<UsbDeviceInfo> unboundFrom(const std::vector<UsbNode>& nodes) {
 
 #if defined(_WIN32)
 
+namespace {
+
+// WHICH WALK, for the bounded look (bounded_enumeration.hpp): the kind and the ids it asks for.
+std::string enumerationKey(char kind, const std::vector<UsbId>& ids) {
+    std::string key(1, kind);
+    char buf[16];
+    for (const UsbId& id : ids) {
+        std::snprintf(buf, sizeof(buf), ":%04x%04x", static_cast<unsigned>(id.vid), static_cast<unsigned>(id.pid));
+        key += buf;
+    }
+    return key;
+}
+
+std::vector<UsbDeviceInfo> enumerateWinUsbWalk(const std::vector<UsbId>& ids);
+std::vector<UsbDeviceInfo> enumerateUnboundWalk(const std::vector<UsbId>& ids);
+
+}  // namespace
+
+// THE ENGINE'S CONTROL THREAD LOOKS THROUGH A BOUND (0.99.121; bounded_enumeration.hpp): any other thread walks as it always did.
 std::vector<UsbDeviceInfo> enumerateWinUsb(const std::vector<UsbId>& ids) {
+    return boundedEnumeration(enumerationKey('b', ids), [ids] { return enumerateWinUsbWalk(ids); });
+}
+
+std::vector<UsbDeviceInfo> enumerateUnbound(const std::vector<UsbId>& ids) {
+    return boundedEnumeration(enumerationKey('u', ids), [ids] { return enumerateUnboundWalk(ids); });
+}
+
+namespace {
+
+std::vector<UsbDeviceInfo> enumerateWinUsbWalk(const std::vector<UsbId>& ids) {
     noteUsbListing();   // the listing clock (usb_device.hpp): a diagnostic timestamp, nothing about what is listed
     std::vector<UsbDeviceInfo> out;
     if (ids.empty()) { return out; }
@@ -1794,7 +1825,7 @@ std::vector<UsbDeviceInfo> enumerateWinUsb(const std::vector<UsbId>& ids) {
     return out;
 }
 
-std::vector<UsbDeviceInfo> enumerateUnbound(const std::vector<UsbId>& ids) {
+std::vector<UsbDeviceInfo> enumerateUnboundWalk(const std::vector<UsbId>& ids) {
     noteUsbListing();
     // The same walk enumerateWinUsb does, gathered rather than filtered: every
     // devnode carrying one of these hardware ids, with what each one is bound
@@ -1846,6 +1877,8 @@ std::vector<UsbDeviceInfo> enumerateUnbound(const std::vector<UsbId>& ids) {
     ::SetupDiDestroyDeviceInfoList(set);
     return unboundFrom(nodes);
 }
+
+}  // namespace
 
 bool presentUsbIds(std::vector<UsbId>& out) {
     noteUsbListing();

@@ -132,6 +132,7 @@
 #include "source/sdrplay_source.hpp"
 #include "source/soapy_source.hpp"
 #include "source/soundcard_source.hpp"
+#include "usb/bounded_enumeration.hpp"
 #include "usb/usb_device.hpp"
 
 // The window's tests are named, never included: the engine does not depend on them. (The window itself reaches the engine only through the
@@ -1436,6 +1437,13 @@ private:
     static constexpr std::chrono::milliseconds kSdrPlayListingWait{500};
     std::vector<cascade::source::NativeDeviceInfo> sdrPlayRowsForScan(bool waitForAnswer);
     void pumpSdrPlayListing();
+    // THE USB WALKS OF A NATIVE LISTING ARE LOOKED AT THROUGH A BOUND (0.99.121, usb/bounded_enumeration.hpp; 0.99.120 field reports: the control thread 5.0 s and 5.2 s inside the
+    // SetupAPI walk of enumerateWinUsb, one from a Hackrf listing at the first minute, one from an Airspy's): the seven walks of scanNative share this much time, then the list is
+    // built from what the last look of each found, and pumpLateUsbWalk lists again when a walk that was given up on has answered. TESTS shorten scanUsbWait_.
+    static constexpr std::chrono::milliseconds kScanUsbWait{1000};
+    std::chrono::milliseconds scanUsbWait_{kScanUsbWait};
+    std::uint64_t lateUsbLandedSeen_ = cascade::usb::lateEnumerationsLanded();
+    void pumpLateUsbWalk();
     struct SdrPlayListing {
         std::mutex mutex;
         std::condition_variable cv;
@@ -2931,6 +2939,8 @@ private:
     bool controlExited_ = false;
     std::atomic<bool> controlRun_{false};
     std::atomic<std::thread::id> controlThreadId_{};
+    std::atomic<bool> controlAbandoned_{false};   // stopControlThread let the thread go after kControlAbandonWait (see there)
+    std::chrono::milliseconds controlAbandonWait_{10000};   // = kControlAbandonWait; a member so a test can shorten it
     cascade::core::HangWatchdog controlWatchdog_;
     bool controlWatchdogArmed_ = false;   // armControlWatchdog() has started it and stopControlThread() has not stopped it (the caller's thread only)
     std::atomic<std::uint64_t> controlPasses_{0};
@@ -4430,6 +4440,15 @@ public:
     // thread runs on this Engine and must not outlive it (the same trade as
     // Transmitter::kThreadJoinWait; tests/test_shutdown_budget.cpp charges it).
     static constexpr std::chrono::milliseconds kControlJoinWait{3000};
+    // THE LAST BOUND ON THE QUIT (0.99.121; 0.99.120 field report: Quit stood 67 s in the join of a control thread that was 35 s inside a call of the system's shell, and the person
+    // ended the program from the task bar). A control thread that has not come back by this time is not coming back soon: the quit goes on WITHOUT it - the thread is let go (it can
+    // only be inside a call that does not return), controlAbandoned() says so, shutdownQuiesce stops there, and EngineService::stop saves the settings and ends the process. The
+    // Engine is never destroyed under that thread. TESTS shorten controlAbandonWait_.
+    static constexpr std::chrono::milliseconds kControlAbandonWait{10000};
+    bool controlAbandoned() const { return controlAbandoned_.load(); }
+    // The destructor's first act: an Engine whose control thread was let go and is still inside its call must NEVER be destroyed (the thread runs on it). The process is ended instead
+    // (ShutdownGuard::endProcess); in a test the thread has returned by then and this does nothing.
+    void abandonedControlThreadGuard();
     // How often a STEPPED control thread that is idle (its front end is drawing) beats its watchdog: the wait is a heartbeat interval, not a
     // bound anyone depends on - it ends the moment a step is asked for or the thread is told to stop.
     static constexpr std::chrono::milliseconds kSteppedIdleBeat{250};
