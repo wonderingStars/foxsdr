@@ -1,7 +1,9 @@
 // THE DSP THREAD'S TIME WITH MANY I/Q DECODERS FITTED (0.99.118 fix lane A2; field groups 5A76C1 `ringdrop` and 25B7DE `audiolead`).
 //
-// Plugin I/Q decoders run INLINE on the DSP thread (PluginRunner::processIq), so the thread's time per block is the sum of every awake
-// decoder's process(). The field logs show `plugin-iq` as the largest phase in 59 of 90 ringdrop bodies, with 32 plugins fitted.
+// Until 0.99.119 plugin I/Q decoders ran INLINE on the DSP thread (PluginRunner::processIq), so the thread's time per block was the sum of
+// every awake decoder's process(). The field logs showed `plugin-iq` as the largest phase in 59 of 90 ringdrop bodies, with 32 plugins
+// fitted. Each now runs on its own thread; a plugin that also takes audio or transmits stays inline, so PARTS 1 to 3 hold the inline path
+// (workers switched off) and PART 4 measures the same loads with the workers on.
 //
 // PART 1 is the MEASUREMENT the fix was chosen from: N decoders fitted (0, 8, 16, 32), idle (dormant: no instance) and woken all at once, each
 // decoder's process() costing a stated time per block, the runner's processIq timed against the block's budget (1024 frames at 2.4 MS/s =
@@ -145,6 +147,7 @@ std::vector<std::string> dormantKeys(int n) {
 
 int main() {
     const CascadeIqDecoderApi api = makeApi();
+    PluginRunner::setIqWorkersEnabledForTest(false);   // parts 1 to 3: the inline path
 
     // ===== PART 1: THE MEASUREMENT ==========================================================================================
     std::printf("block budget %.1f us (%zu frames at %.1f MS/s)\n", kBudgetUs, kBlock, kRate / 1e6);
@@ -330,6 +333,78 @@ int main() {
         CHECK(lostOn < 0.01);             // the fix: under 1%
         CHECK(shedOn > 0u);               // and it is the decoders that went short, counted
         CHECK(shedOff == 0u);
+    }
+
+    // ===== PART 4: THE SAME LOADS WITH THE DECODERS ON THEIR OWN THREADS (0.99.119) ==========================================
+    // Blocks handed over at the radio's pace. The DSP thread's time per block is the cost of queueing them, not of decoding them.
+    PluginRunner::setIqWorkersEnabledForTest(true);
+    std::printf("--- part 4: decoders on their own threads ---\n");
+    {
+        struct Load { int n; double costUs; };
+        const Load loads[] = {{8, 25.0}, {16, 25.0}, {32, 25.0}, {5, 800.0}};
+        constexpr int kPaced = 2000;
+        for (const Load& l : loads) {
+            g_next = 0;
+            for (Burn& b : g_burn) { b = Burn{}; b.costUs = l.costUs; }
+            PluginRunner r;
+            r.rebuild(makePlugins(&api, l.n), 48000.0, kRate, kCentre);
+            std::vector<float> iq(kBlock * 2, 0.1f);
+            std::vector<double> us;
+            us.reserve(kPaced);
+            const auto start = Clock::now();
+            for (int i = 0; i < kPaced; ++i) {
+                const auto due = start + std::chrono::nanoseconds(static_cast<long long>(1000.0 * kBudgetUs * i));
+                while (Clock::now() < due) {}
+                const auto t0 = Clock::now();
+                r.processIq(iq.data(), kBlock, 0, 0);
+                us.push_back(std::chrono::duration<double, std::micro>(Clock::now() - t0).count());
+            }
+            CHECK(r.settleIqWorkersForTest(20000));
+            const std::uint64_t shed = r.iqShedFrames();
+            r.clear();   // (the threads are joined: what each decoder was handed can be read)
+            std::sort(us.begin(), us.end());
+            double mean = 0.0;
+            for (double v : us) { mean += v; }
+            mean /= static_cast<double>(us.size());
+            const double median = us[us.size() / 2];
+            char label[48];
+            std::snprintf(label, sizeof(label), "%d x %.0f us, own threads", l.n, l.costUs);
+            std::printf("%-26s %4d %10.2f %10.2f %10.2f %9.1f%% (median %.2f us)\n", label, l.n, mean, us[us.size() * 99 / 100], us.back(),
+                        100.0 * mean / kBudgetUs, median);
+            CHECK(median < 0.25 * kBudgetUs);   // inline these loads take 47%, 94%, 187% and 937% of the block's time
+            std::size_t fed = 0;
+            for (int i = 0; i < l.n; ++i) { fed += g_burn[i].frames; }
+            CHECK(fed + shed == static_cast<std::size_t>(l.n) * kPaced * kBlock);   // handed over or counted, never lost unsaid
+        }
+    }
+    // The real pipeline again, the backlog shedding off: the radio's samples are kept because the decoding is not on its thread.
+    {
+        PluginRunner::setShedEnabledForTest(false);
+        g_next = 0;
+        for (Burn& b : g_burn) { b = Burn{}; b.costUs = 800.0; }
+        cascade::core::Pipeline::Config cfg;
+        cfg.sampleRateHz = kRate;
+        cfg.fftSize = static_cast<int>(kBlock);
+        cfg.audioEnabled = false;
+        cascade::core::Pipeline p(cfg);
+        PluginRunner r;
+        r.rebuild(makePlugins(&api, 5), cascade::core::Pipeline::kAudioRateHz, kRate, kCentre);
+        p.setPluginRunner(&r);
+        p.start();
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        const std::uint64_t drop0 = p.ringDroppedSamples(), read0 = p.sourceSamplesRead();
+        std::this_thread::sleep_for(std::chrono::seconds(4));
+        const std::uint64_t dropped = p.ringDroppedSamples() - drop0, read = p.sourceSamplesRead() - read0;
+        p.setPluginRunner(nullptr);
+        p.stop();
+        const std::uint64_t shed = r.iqShedFrames();
+        r.clear();
+        PluginRunner::setShedEnabledForTest(true);
+        const double lost = read == 0 ? 1.0 : static_cast<double>(dropped) / static_cast<double>(read);
+        std::printf("pipeline, 5 x 800 us decoders on their own threads, shedding off: radio samples lost %.2f%% (decoder frames left out: %llu)\n",
+                    100.0 * lost, static_cast<unsigned long long>(shed));
+        CHECK(lost < 0.01);
+        CHECK(shed > 0u);
     }
 
     return testSummary("test_plugin_iq_load");

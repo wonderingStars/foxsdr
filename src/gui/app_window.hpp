@@ -46,6 +46,7 @@ struct GLFWwindow;
 #include "core/bookmark.hpp"
 #include "core/i18n.hpp"
 #include "core/plugin_host_data.hpp"
+#include "core/plugin_pressure.hpp"
 #include "core/patch_blueprints.hpp"
 #include "core/patch_graph.hpp"
 #include "core/patch_presets.hpp"
@@ -63,6 +64,7 @@ struct GLFWwindow;
 #include "gui/patch_scope_math.hpp"
 #include "gui/input_script.hpp"
 #include "core/plugin_ui_data.hpp"
+#include "core/plugin_window_close.hpp"
 #include "core/plugin_ui_port.hpp"
 #include "core/plugin_repo_data.hpp"
 #include "core/updater.hpp"
@@ -904,6 +906,13 @@ private:
     std::uint64_t faultNoticesSeq_ = 0;
     bool faultNoticesRead_ = false;
     std::vector<std::string> faultNoticesSeen_;
+    // THE "THIS COMPUTER IS SHORT" OFFER (lane TB1, 0.99.120; core/plugin_pressure.hpp, engine/engine_plugin_pressure.cpp): a card at the top of the rail, in the place the
+    // fault notices and the team messages use - never a pop-up, never the focus, no sound. The ticks are the user's, by plugin id, and start again from the engine's pre-ticks
+    // only for a new offer (a new serial). Nothing here closes a plugin: "Close these" sends the ticked ids and the engine stops those, through the plugin's own STOP.
+    void drawPluginPressureOffer();
+    cascade::core::WireOffer pressureOffer_;
+    std::map<std::string, bool> pressureTicks_;
+    std::uint64_t pressureTickSerial_ = 0;
     void startUpdateCheck();
     void startUpdateDownload();
     void pollUpdateAsync();
@@ -1267,6 +1276,11 @@ private:
     std::string muteBannerSubject();
     // The sentence on the banner, "" for no banner; playing: it is the neutral "sound is playing" sentence, not the mute one.
     std::string muteBannerWords(bool& playing);
+    // Who holds the sound, by kind (lane MU2: gui/tuning_reads.hpp muteHolders), from the state and the two facts.
+    cascade::gui::MuteHolders muteHoldersNow();
+    // The module files the banner's Stop key acts on: the plugins holding the sound (MUTE_CAUSES) and the decoders denied part of the stream
+    // (fact.plugin.starved), one per line, each once.
+    std::string muteBannerKeys();
     // Draws the banner where layoutMuteBanner put it (bar-relative, from the
     // bar's top-left `barTL`): the words - whole, or shortened with the full
     // sentence in a tooltip - and the "Stop plugin" key, always whole.
@@ -1898,6 +1912,7 @@ private:
         bool generatorActive = false;        // entry 0 is ACTIVE: the source in use is the generator
         int row = -1;                        // fact.source.row: the combo's own row, -1 none
         std::string keepKind;                // fact.source.keep
+        std::string vmwareHold;              // fact.source.vmwareHold: "" or the sentence about a USB device VMware holds (lane VM1)
         std::string opening;                 // fact.source.opening
         std::string scanGate;                // fact.source.scanGate
         std::string scanSkip;                // fact.source.scanSkip
@@ -3041,8 +3056,21 @@ private:
         float gripH0 = 0.0f;
         float gripMx = 0.0f;
         float gripMy = 0.0f;
+        // Where the rail's three keys were drawn last frame (x0, y0, x1, y1; all zero before the first draw or when the rail is too narrow for them): read by the tests
+        // that press the close key, so they click where the key is rather than where a layout rule says it should be.
+        float keysX0 = 0.0f;
+        float keysY0 = 0.0f;
+        float keysX1 = 0.0f;
+        float keysY1 = 0.0f;
     };
     std::map<std::string, PageChrome> pageChrome_;
+    // 0.99.120 (lane PW1; owner, 9 Dec 2026: "when you close the window of a plugin the plugin should close"): the close key of a plugin's own page (its picture, table,
+    // instrument or map window) has just been used - or the operating system closed the page's window. The rule is core/plugin_window_close.hpp's: the plugin's MAIN
+    // window stops it, as the Stop key does (FOXAPI_OP_DECODER_STOP, through the one command door) and closes the plugin's other windows; a secondary view closes alone.
+    // `ownId` is the id the window was drawn under (pluginWindows_'s), empty for the map page, which is MapPage::open.
+    void pluginWindowClosed(const std::string& plugin, cascade::core::OwnWindowKind kind, const std::string& ownId);
+    // Which of the plugin's own windows is `id` (pluginWindows_'s identity): false when it is not one of this plugin's.
+    static bool ownWindowKindOfId(const std::string& id, const std::string& plugin, cascade::core::OwnWindowKind& kind);
     // Bumped by resetPageWindows(). One counter for the whole application
     // rather than a flag pushed at every window, because the windows that most
     // need putting back are often the ones that are not being drawn.
@@ -3221,6 +3249,7 @@ private:
     // publish and before the state is read; every panel letters from this,
     // never from the engine's fields.
     cascade::core::EngineStatusText statusLines_;
+    std::string statusStandIn_;   // fact.source.standin: "1" while the signal generator stands in for a source that did not open (lane RF2)
     // The look's status read: the 22 sentences from fact.status.*, the ADD ALL
     // run's level from the STATUS_LINES list, and - once, at the first look that
     // finds fact.store.url - the store's URL box.
@@ -3909,6 +3938,9 @@ private:
         bool muteKeptRunning = false;      // fact.mute.keptRunning
         std::string muteSubject;           // fact.mute.subject
         std::string lastDenied;            // fact.plugin.lastDenied
+        std::string ownSound;              // fact.mute.ownSound (lane MU2): "module file<TAB>name" lines, the holders that have sound of their own
+        std::string dataOnly;              // fact.mute.dataOnly (lane MU2): the holders that are data decoders
+        std::string starved;               // fact.plugin.starved (lane MU1): one "module file<TAB>name" line per I/Q decoder denied part of the stream
         std::string factText;              // the fact as just read (kept for its room)
         std::string factKey;               // the key of a per-file fact being read (kept for its room)
     };

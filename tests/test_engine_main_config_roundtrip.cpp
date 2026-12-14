@@ -76,7 +76,7 @@ const std::set<std::string>& engineWritten() {
         "webTlsEnabled", "webTlsCertThumbprint", "webListenersEnabled", "webListenerPasswordRecord", "webMaxListeners", "webListenerIdleSeconds", "webListenerSessionSeconds", "webListenersMayTune", "webChatEnabled",   // engine lane E1
         "catPort", "catAllow", "tciEnabled", "tciBindAll", "tciAllow", "tciPort", "udpAudioEnabled", "udpAudioHost", "udpAudioPort", "udpAudioRadio", "udpAudioPacketFrames",
         // Engine::fillConfig
-        "sourceKind", "soapyAntenna", "soapyArgs", "nativeArgs", "lookForNetworkUsrps", "biasTee", "converters",
+        "sourceKind", "soapyAntenna", "soapyArgs", "nativeArgs", "lookForNetworkUsrps", "pluginPressureOfferOff", "biasTee", "converters",
         "airspy", "audioBufferMs", "audioBufferAutoMs", "ppmCorrection", "ppm", "autoGainByRadio",
         "manualGainByRadio", "plutoUri", "rtlTcpAddr", "iqFilePath", "soundCard", "centerHz", "mode", "bandwidthHz", "modePassbandHz",
         "squelchDb", "squelchAuto", "volume", "dbMin", "dbMax", "vfoOffsetHz", "sampleRateHz", "stereoEnabled", "deemphasisIndex",

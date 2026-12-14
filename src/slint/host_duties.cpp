@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "host_duties.hpp"
+#include "user_wait.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -96,7 +97,7 @@ bool shellOpenAddress(const std::string& url) {
         if (static_cast<unsigned char>(c) > 0x7e) { return false; }
     }
     const std::wstring wide(url.begin(), url.end());
-    return reinterpret_cast<INT_PTR>(::ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+    return foxsdr::slintwait::openWithShell(wide);
 }
 #endif
 
@@ -1201,6 +1202,8 @@ void LiveWorld::applyDiagnosticsSwitches(bool enabled, bool minidump) {
     std::string holder;
     const bool second = fact("fact.consent.holder", holder) && holder == "0";
     const bool on = enabled && !second;
+    diagnosticsOn_ = on;
+    if (diagnosticsFollower_) { diagnosticsFollower_(on); }
     core::setCrashCaptureEnabled(on, minidump);
     if (!diagnosticsDir_.empty()) {
         core::DiagLog::instance().configure(core::diagLogDir(), on);

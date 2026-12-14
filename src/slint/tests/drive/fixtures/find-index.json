@@ -1,0 +1,130 @@
+{
+ "schemaVersion": 1,
+ "generated": "2026-12-02T06:54:47Z",
+ "note": "Plugin catalogue for FoxSDR. The application fetches ONLY this file until you explicitly install something. Every download is verified against the sha256 recorded here before it is placed in the plugins directory.",
+ "plugins": [
+  {
+   "id": "ft8-decoder",
+   "name": "FT8, JT65 and WSPR Decoder",
+   "version": "1.5.0",
+   "author": "FoxSDR project",
+   "licence": "Free to use, source not published",
+   "abiVersion": 3,
+   "capabilities": [
+    "CASCADE_CAP_DECODER",
+    "CASCADE_CAP_TRACK_SOURCE"
+   ],
+   "summary": "Read FT8, FT4, JT65 and WSPR amateur radio messages and list each one as it is heard.",
+   "description": "A test entry of the search's store row.",
+   "category": "broadcast",
+   "experimental": false,
+   "whatsNew": "A test entry of the search's store row.",
+   "published": "2026-11-30",
+   "minSupportedVersion": "1.0.0",
+   "homepage": "https://github.com/wonderingStars/foxsdr-plugins",
+   "platforms": [
+    {
+     "os": "windows",
+     "arch": "x64",
+     "file": "ft8-decoder-1.5.0-abi3-win-x64.dll",
+     "url": "https://raw.githubusercontent.com/wonderingStars/foxsdr-plugins/master/plugins/ft8-decoder-1.5.0-abi3-win-x64.dll",
+     "sha256": "48b208b1cb731e85f572569aaa8daebcf7c09f7015533ae6327b9e68e53a2cfa",
+     "sizeBytes": 701440
+    }
+   ]
+  },
+  {
+   "id": "adsb-decoder",
+   "name": "ADS-B Aircraft Decoder",
+   "version": "1.14.1",
+   "author": "FoxSDR project",
+   "licence": "Free to use, source not published",
+   "abiVersion": 3,
+   "capabilities": [
+    "CASCADE_CAP_IQ_DECODER",
+    "CASCADE_CAP_TRACK_INFO",
+    "CASCADE_CAP_TRACK_SOURCE"
+   ],
+   "summary": "See aircraft around you on a map, with flight trails, callsign, altitude, speed and a photo.",
+   "description": "A test entry of the search's store row.",
+   "category": "aircraft",
+   "experimental": false,
+   "whatsNew": "A test entry of the search's store row.",
+   "published": "2026-12-01",
+   "legalNotice": "A test entry of the search's store row.",
+   "minSupportedVersion": "1.0.0",
+   "homepage": "https://github.com/wonderingStars/foxsdr-plugins",
+   "platforms": [
+    {
+     "os": "windows",
+     "arch": "x64",
+     "file": "adsb-decoder-1.14.1-abi3-win-x64.dll",
+     "url": "https://raw.githubusercontent.com/wonderingStars/foxsdr-plugins/master/plugins/adsb-decoder-1.14.1-abi3-win-x64.dll",
+     "sha256": "f7d09a412159706fa6d77c054082fc8c339c2b1498aa4e2bf0e64683b87472fb",
+     "sizeBytes": 5242880
+    }
+   ]
+  },
+  {
+   "id": "ais-decoder",
+   "name": "AIS Ship Tracking Decoder",
+   "version": "1.2.0",
+   "author": "FoxSDR project",
+   "licence": "Free to use, source not published",
+   "abiVersion": 3,
+   "capabilities": [
+    "CASCADE_CAP_IQ_DECODER",
+    "CASCADE_CAP_TRACK_SOURCE"
+   ],
+   "summary": "See ships around you on a map and in a table, from their AIS broadcasts.",
+   "description": "A test entry of the search's store row.",
+   "category": "marine",
+   "experimental": false,
+   "whatsNew": "A test entry of the search's store row.",
+   "published": "2026-11-30",
+   "minSupportedVersion": "1.0.0",
+   "homepage": "https://github.com/wonderingStars/foxsdr-plugins",
+   "platforms": [
+    {
+     "os": "windows",
+     "arch": "x64",
+     "file": "ais-decoder-1.2.0-abi3-win-x64.dll",
+     "url": "https://raw.githubusercontent.com/wonderingStars/foxsdr-plugins/master/plugins/ais-decoder-1.2.0-abi3-win-x64.dll",
+     "sha256": "0ed5aa2dd0f259d26353f504531163cbd7f2989f22ffab149d62e28bff62a71e",
+     "sizeBytes": 430080
+    }
+   ]
+  },
+  {
+   "id": "pocsag-decoder",
+   "name": "POCSAG Pager Decoder",
+   "version": "1.4.2",
+   "author": "FoxSDR project",
+   "licence": "Free to use, source not published",
+   "abiVersion": 3,
+   "capabilities": [
+    "CASCADE_CAP_DECODER",
+    "CASCADE_CAP_TRACK_SOURCE"
+   ],
+   "summary": "Read text pager messages sent over the air, listed in a table, with optional map markers.",
+   "description": "A test entry of the search's store row.",
+   "category": "meters-paging",
+   "experimental": false,
+   "whatsNew": "A test entry of the search's store row.",
+   "published": "2026-12-01",
+   "legalNotice": "A test entry of the search's store row.",
+   "minSupportedVersion": "1.0.0",
+   "homepage": "https://github.com/wonderingStars/foxsdr-plugins",
+   "platforms": [
+    {
+     "os": "windows",
+     "arch": "x64",
+     "file": "pocsag-decoder-1.4.2-abi3-win-x64.dll",
+     "url": "https://raw.githubusercontent.com/wonderingStars/foxsdr-plugins/master/plugins/pocsag-decoder-1.4.2-abi3-win-x64.dll",
+     "sha256": "c413ba97b3a7f6d79e17a66f490b06980b0064589178784af6319212cab6a061",
+     "sizeBytes": 419840
+    }
+   ]
+  }
+ ]
+}

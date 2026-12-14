@@ -24,6 +24,7 @@ struct SearchRow {
     std::string title;
     std::string detail;
     std::function<void()> run;
+    bool numbered = false;   // the row names one channel, not just a plan (the search box orders by it)
 };
 
 class ChannelsPublisher {

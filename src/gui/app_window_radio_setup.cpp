@@ -435,6 +435,20 @@ void AppWindow::drawRadioSetupPage() {
         ImGui::Separator();
         ImGui::BeginChild("##radiosetupfindings", ImVec2(0.0f, -footerH), false);
         int index = 0;
+        // A USB DEVICE VMWARE HOLDS (lane VM1): not a finding (those are counted); a notice above them, in the page's own words. The saved radio is named only when it did not open.
+        if (f.vmware.held()) {
+            const SourceListCache& sc = sourceLists();
+            const bool radioKept = !sc.keepKind.empty() && sc.keepKind != "file" && sc.keepKind != "soundcard";
+            ImGui::PushID("vmware-held");
+            cascade::gui::census::note("radio-setup:vmware-held");
+            ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::warning());
+            ImGui::TextWrapped("%s", rs::vmwareHoldTitle().c_str());
+            ImGui::PopStyleColor();
+            ImGui::TextWrapped("%s", rs::vmwareHoldExplanation(radioKept ? statusLines_.restoreKeepLabel : std::string()).c_str());
+            ImGui::TextWrapped("%s", rs::vmwareHoldAdvice().c_str());
+            ImGui::Separator();
+            ImGui::PopID();
+        }
         for (const rs::Finding& x : f.items) {
             ImGui::PushID(index);
             cascade::gui::census::note("radio-setup:finding:", rs::kindName(x.kind));

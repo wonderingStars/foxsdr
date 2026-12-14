@@ -1,0 +1,26 @@
+#! frames=700 size=1600x900 bank=1 FOXSDR_SLINT_STORE_LOCAL=fixtures/find-index.json
+# find-get: with a catalogue held, a word such as FT8 or aircraft offers "Get: <the catalogue's name>", and choosing it opens that plugin's page in the store. Nothing is installed.
+10 state running == 1
+# the catalogue is read while the store page is up
++1 click "Plugin store"
++200 state count.catalogue == 4
++4 type "Find a setting, plugin, frequency or bookmark…" "FT8"
++4 state palette.count > 0
+state palette.titles contains "Get: FT8, JT65 and WSPR Decoder"
++1 shot "find-list-ft8.png"
++1 key enter
++60 state shown.storePlugin == 1
+state bank == 1
++2 shot "find-land-ft8.png"
++4 type "Find a setting, plugin, frequency or bookmark…" "aircraft"
++4 state palette.count > 0
+state palette.titles contains "Get: ADS-B Aircraft Decoder"
++1 key escape
++4 type "Find a setting, plugin, frequency or bookmark…" "ships"
++4 state palette.count > 0
+state palette.titles contains "Get: AIS Ship Tracking Decoder"
++1 key escape
++4 type "Find a setting, plugin, frequency or bookmark…" "pager"
++4 state palette.count > 0
+state palette.titles contains "Get: POCSAG Pager Decoder"
++1 key escape

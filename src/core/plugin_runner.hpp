@@ -29,6 +29,12 @@
 // and by taking the same lock in rebuild() that the DSP thread takes, so a
 // rescan cannot destroy a handle that process() is inside.
 //
+// SINCE 0.99.119 AN I/Q DECODER HAS A THREAD OF ITS OWN (core/iq_decode_worker.hpp).
+// processIq() queues the block and returns; that thread makes every real-time call
+// into the plugin's I/Q handles, and the GUI's poll_image/press take that thread's
+// lock. It is joined before a handle is destroyed. A plugin that also takes audio or
+// transmits is not moved: its handles stay on the DSP thread as above.
+//
 // The lock on the audio path is deliberate and is the honest trade. A
 // lock-free handoff would be nicer, but rebuild() happens on a user action
 // (a rescan, an install) perhaps once a minute, holds the lock only to swap a
@@ -57,6 +63,8 @@
 #include <vector>
 
 #include "core/host_image.hpp"
+#include "core/iq_decode_worker.hpp"
+#include "core/iq_loss_watch.hpp"
 #include "core/iq_rate_feed.hpp"
 #include "core/plugin_abi.h"
 #include "core/plugin_fault.hpp"
@@ -278,8 +286,12 @@ public:
     // the VFO's narrow channel would throw away the band it needs (ADS-B alone
     // wants 2 MHz of it).
     //
+    // EACH PLUGIN'S I/Q DECODERS RUN ON A THREAD OF ITS OWN (0.99.119, core/iq_decode_worker.hpp): what this call does for them is copy the
+    // block into their queues. A queue that is full costs that plugin the block, counted in shedFrames like the ones below. Still called
+    // here, inline: the decoders of a plugin that also takes audio, or whose transmit audio rides on an I/Q decoder.
+    //
     // WHEN THE DSP THREAD IS BEHIND (0.99.118; field groups 5A76C1 and 25B7DE: `plugin-iq` was the largest phase in 59 of 90 ringdrop reports,
-    // with 32 plugins fitted). The decoders run HERE, one after another, so a pile of awake decoders is a block that takes longer than the radio's
+    // with 32 plugins fitted). The INLINE decoders run HERE, one after another, so a pile of awake decoders is a block that takes longer than the radio's
     // samples take to arrive, the ring overflows and the radio's samples are lost for EVERYTHING - the spectrum, the sound, every other decoder.
     // `backlogFrames` is what the radio's ring holds unread and `ringFrames` its capacity (the pipeline passes both; 0 = not known, never behind).
     // At or past kShedBacklogPercent of the ring the decoders may spend only kShedSharePercent of the block's own duration, in rotation (the
@@ -292,6 +304,35 @@ public:
     static constexpr std::int64_t kShedSharePercent = 25;
     // TESTS ONLY: switches the behaviour above off, so a test can show the fault it ends.
     static void setShedEnabledForTest(bool on);
+    // TESTS ONLY. Off: every I/Q decoder is called inline, as before 0.99.119 (for plugins started from then on).
+    static void setIqWorkersEnabledForTest(bool on);
+    // TESTS ONLY. On: processIq() and retune() return only when the decoders' threads have caught up and their text is in.
+    static void setIqSettleForTest(bool on);
+    // TESTS ONLY. Waits for the decoders' threads to have taken everything queued. false: one did not in `timeoutMs`.
+    bool settleIqWorkersForTest(int timeoutMs);
+    // HOW LONG STOPPING WAITS FOR THE DECODERS' THREADS before it leaves one behind and switches its plugin off. Both are charged to the shutdown
+    // (tests/test_shutdown_budget.cpp, HangWatchdog::kShutdownBoundedWaitsMs): the plugin runners of a teardown share ONE window (StopBudget).
+    //   kIqStopWait         the wait a thread that is running gets, longer than the 1.5 s the longest honest block of a plugin takes.
+    //   kIqStopStarvedExtra at most this much more, and only for as long as the PC is keeping threads of the decoders' priority from running at all
+    //                       (beats::starvedMs): a thread that has not been scheduled is waiting, not stuck, and switching its plugin off for the
+    //                       session for that would be false. A thread that IS stuck gets neither.
+    // Tests shorten both.
+    static constexpr std::chrono::milliseconds kIqStopWait{3000};
+    static constexpr std::chrono::milliseconds kIqStopStarvedExtra{2000};
+    static void setIqStopWaitMsForTest(unsigned ms);
+    static void setIqStopStarvedExtraMsForTest(unsigned ms);
+    // While one of these lives, every stopWorkers() in the process spends the same window: a teardown that clears the main runner and then each
+    // added radio's waits once for a decoder that never returns, not once per radio. Engine::detachAndUnloadPlugins holds one.
+    // Asks every decoder thread of this runner to end, and waits for none. A teardown asks every runner first and then clears them one by one, so
+    // the threads of all of them end side by side and the one shared window (StopBudget) is spent once, not once per radio.
+    void signalWorkersStop();
+    class StopBudget {
+    public:
+        StopBudget();
+        ~StopBudget();
+        StopBudget(const StopBudget&) = delete;
+        StopBudget& operator=(const StopBudget&) = delete;
+    };
 
     // THE DSP THREAD'S TIME PER I/Q DECODER (the `dsp minute` log line): up to `max` plugins that took the most time in process() since the last call,
     // as "<id>:<ms>" joined by commas, largest first; empty when none took a millisecond or the runner's lock was busy (never waits for it). The
@@ -301,16 +342,16 @@ public:
     // The receiver moved; effective from the next process call. Cheap and safe to
     // call when nothing has changed.
     //
-    // NEVER WAITS FOR THE RUNNER'S LOCK. The DSP thread holds it across every I/Q
-    // decoder's process(), and with thirty decoders on a machine that cannot keep up
-    // it is inside nearly all of the time; std::mutex is not fair, so a caller that
+    // NEVER WAITS FOR THE RUNNER'S LOCK. The DSP thread holds it across every decoder
+    // call it makes itself (before 0.99.119 every I/Q decoder's process(): with thirty
+    // of them on a machine that cannot keep up it was inside nearly all of the time); std::mutex is not fair, so a caller that
     // waited could lose the race for seconds (the GUI thread did, in
     // Pipeline::resetRds, on the very next line of AppWindow::applyRetuneNow). So:
     // retune() TRIES the lock. Got it: apply now, exactly as before. Did not: leave
     // the centre in pendingCentreHz_ (the newest call overwrites the older, so the
     // last tune wins) and return; the DSP thread applies it under the lock at the top
-    // of its next processIq() - which is where the ABI says retune() is called from
-    // (the DSP thread, serialised with process(), plugin_abi.h) - and
+    // of its next processIq() - from there the new centre reaches each decoder on the
+    // thread that calls its process() (plugin_abi.h: serialised with it) - and
     // startPlugin() applies it before it creates, so no instance is ever created
     // against a centre older than the last tune.
     //
@@ -532,12 +573,25 @@ public:
     // so the engine stopped for as long as a module did (tests/test_publish_cost.cpp, D: 4 s of a decoder that did not return was 4 s of publish). Each of these
     // waits at most kPublishWait for the lock and otherwise answers with what it read the last time it had it. With the lock free the answer is the plain
     // reader's. Publish's alone: a caller that must see what a rebuild has just done uses the plain readers. Other pass steps (drainText) still wait.
-    static constexpr std::chrono::milliseconds kPublishWait{2};
+    static constexpr std::chrono::microseconds kPublishWait{500};
+    // A read that has just found the lock held past kPublishWait does not wait again for kPublishBackoff: the rest of that pass's reads, and the next passes', try the
+    // lock once each (RT1). One pass makes five reads; each of them waiting its own turn was five waits for the same plugin's block.
+    static constexpr std::chrono::milliseconds kPublishBackoff{250};
+    // HOW OFTEN THE ENGINE'S PUBLISH READS HAD TO GO WITHOUT THE LOCK (RT1): the number of reads (any of the ones below, and takeIqCostText) that answered from what
+    // they read last because a module held the lock, and the number that waited for it at all. Counters only: nothing is sent.
+    std::uint64_t publishSkipped() const noexcept { return publishSkipped_.load(std::memory_order_relaxed); }
+    std::uint64_t publishWaits() const noexcept { return publishWaits_.load(std::memory_order_relaxed); }
+    // TEST ONLY: how often the skipped reads are written to the log (a minute).
+    void setPublishLogEveryForTest(std::chrono::milliseconds every) { publishLogEveryNs_.store(std::chrono::duration_cast<std::chrono::nanoseconds>(every).count(), std::memory_order_relaxed); }
     void publishFeedSnapshot(std::size_t& active, std::vector<std::string>& feedingKeys) const;   // feedSnapshot
     bool publishAudioPathSnapshot(std::uint64_t& gaps, std::uint64_t& gapFrames, char* playing, std::size_t cap) const;   // audioPathSnapshot
     std::string publishPlayingPlugin() const;                                                    // playingPlugin
     std::uint32_t publishTxBits(const std::string& pluginKey) const;                              // txBits
     std::vector<DecoderStatus> publishStatus() const;                                            // the rows publishStatusGeneration() last answered for, or newer
+    // THE FRAMES EACH RUNNING I/Q DECODER WAS NOT HANDED (shedFrames, cumulative) and the rate of the stream they are fed at, for core/iq_loss_watch.hpp (lane MU1:
+    // the window's "<plugin> missed part of the signal"). READS counts that already exist and changes nothing. Waits at most kPublishWait for mutex_ like the
+    // reads above and otherwise answers with what it read the last time it had it; false when the runner has never been read.
+    bool publishIqShed(std::vector<IqShedRow>& rows, double& rateHz) const;
     // statusGeneration() OF THE ROWS publishStatus() WILL ANSWER WITH, for the list fingerprint: hashing the live counter beside rows that could not be read
     // would build a block from the old rows under the new number, and nothing would ever build it again. Takes the new rows when the lock allows.
     std::uint64_t publishStatusGeneration() const;
@@ -636,6 +690,10 @@ private:
         std::uint64_t lastNs = 0;   // what its latest process() call cost: the credit it needs to run again while shedding
         std::uint64_t shedFrames = 0;
         std::uint64_t shedReported = 0;
+        // The plugin's own thread and this handle's queue on it (core/iq_decode_worker.hpp); both null for a decoder called inline.
+        // Held by pointer: instances move between vectors while the thread runs.
+        std::shared_ptr<DecodeLane> lane;
+        std::shared_ptr<DecodeWorker> worker;
     };
 
     // An image decoder takes EITHER stream (SSTV wants demodulated audio, LRPT
@@ -665,6 +723,8 @@ private:
         // instance and not of the call that reported it, so an image decoder
         // whose poll_text gives up stops being asked for pictures too.
         bool failed = false;
+        std::shared_ptr<DecodeLane> lane;      // as IqInstance (I/Q-input only)
+        std::shared_ptr<DecodeWorker> worker;
     };
 
     // ONE PLUGIN'S CLAIM ON THE SPEAKERS, riding on a decoder instance.
@@ -707,6 +767,9 @@ private:
         std::vector<float> inL, inR;
         std::vector<float> fifoL, fifoR;
         std::size_t fifoHead = 0;
+        // Set when the borrowed handle is served by the plugin's own thread: active() and pull() are made there, and what they gave is
+        // read from this lane.
+        std::shared_ptr<DecodeLane> lane;
     };
 
     // ONE PLUGIN'S TRANSMIT CLAIM, riding on a decoder instance exactly as an
@@ -819,11 +882,25 @@ private:
     void removePluginLocked(const std::string& key, std::unique_lock<stall::TaggedMutex>& lock);
     void pollLocked();
     void pollIqLocked();
+    // processIq's body (the whole of it, but for the tests' wait).
+    void processIqNow(const float* interleaved, std::size_t frames, std::size_t backlogFrames, std::size_t ringFrames);
+    // Lock held. Gives the stage's I/Q-fed instances their thread and queues, plugin by plugin (publishLocked).
+    void startWorkersLocked(Stage& s);
+    // Lock held. What the decoders' threads have to say: their text, and the ones that have failed.
+    void collectWorkersLocked();
+    // NO LOCK HELD. Ends the threads of instances that are about to be destroyed, waiting kIqStopWait (and kIqStopStarvedExtra while the PC starves them) for all of them together.
+    // Returns the ones that did not end: their handles must not be destroyed.
+    static std::vector<const DecodeWorker*> stopWorkers(const std::vector<IqInstance>& iq, const std::vector<ImageInstance>& image);
+    // One image instance's poll_image(), the guarded copy and release_image(), into `out`; `width`/`height` follow a picture taken.
+    // false: the decoder has failed for good. The caller keeps the handle's other calls out (the lock, or the worker held).
+    static bool takePicture(fault::Slot* slot, const CascadeImageDecoderApi* api, void* handle, HostImage& out, std::uint32_t& width,
+                            std::uint32_t& height);
     // Lock held, DSP thread. Hands each conversion's finished samples to the live instances that read it; `block` marks this call, so a
     // conversion that several instances share is drained once. No more than `budget` converted samples per conversion per call.
-    // `gate` is the block's shedding gate (processIq) or null when the ring is not backlogged.
+    // `gate` is the block's shedding gate (processIq) or null when the ring is not backlogged. Returns the converted samples taken
+    // from the conversions, which is how settleIqConversionsForTest knows there is nothing left in them.
     struct ShedGate;
-    void deliverIqLocked(std::uint64_t block, std::size_t budget, ShedGate* gate = nullptr);
+    std::size_t deliverIqLocked(std::uint64_t block, std::size_t budget, ShedGate* gate = nullptr);
     // Lock held. The conversion already running at these rates, or null.
     std::shared_ptr<IqRateFeed> findFeedLocked(double inRateHz, double outRateHz) const;
     // Lock held. Calls fn(IqRateFeed&) once for each distinct conversion that an instance reads.
@@ -854,6 +931,19 @@ private:
     // (public, tests and the log) frames not handed to decoders since the runner was made, summed over its instances.
 public:
     std::uint64_t iqShedFrames() const;
+    // WHAT EACH I/Q DECODER IS DOING, read-only, for whoever decides which decoders may stay awake (0.99.120, lane DT2). One row per I/Q or image
+    // instance that is created and not failed. Nothing here is taken or reset (takeIqCostText() belongs to the log digest). Counters are totals since
+    // the instance was created; a rate is two readings and a clock. Takes the runner's lock for a moment (as the publish reads do, within
+    // kPublishWait): false = the DSP thread held it, nothing was written, ask again later. Safe from any thread but the DSP thread.
+    struct IqWorkerState {
+        std::string key;                  // the module file name (pluginKey), as hasInstances()/startPlugin() take it
+        std::string name;                 // the plugin's display name
+        bool ownThread = false;           // false: called inline on the DSP thread (no queue; costNs stays 0, then see shedFrames only)
+        double queueFill = 0.0;           // 0.0 empty .. 1.0 full: how far behind the stream the decoder is (0 for an inline one)
+        std::uint64_t shedFrames = 0;     // frames of the radio's stream the decoder was not handed (full queue or the DSP thread behind)
+        std::uint64_t costNs = 0;         // wall time spent inside the decoder's process(), in all
+    };
+    bool iqWorkerStates(std::vector<IqWorkerState>& out) const;
 private:
     // Status text from the image decoders fed by `inputKind`, into the same
     // line queue as everything else: an image decoder reports its progress and
@@ -918,6 +1008,7 @@ private:
     mutable stall::TaggedMutex mutex_{"plugin-runner"};   // tagged: a freeze report names who holds it (core/stall_context.hpp)
     // mutex_ for a publish read: true when taken within kPublishWait.
     bool lockForPublish(std::unique_lock<stall::TaggedMutex>& lock) const;
+    void noteSkippedPublish(std::int64_t nowNs, std::uint64_t skipped) const;
     void feedSnapshotLocked(std::size_t& active, std::vector<std::string>& feedingKeys) const;
     std::uint32_t txBitsLocked(const std::string& pluginKey) const;
     // WHAT THE PUBLISH READS ANSWERED LAST, under publishMutex_ - which is only ever held to copy these, never while waiting for mutex_. Taken after mutex_
@@ -933,9 +1024,18 @@ private:
         std::map<std::string, std::uint32_t> txBits;
         std::vector<DecoderStatus> status;
         std::uint64_t statusGen = 0;
+        std::vector<IqShedRow> shed;   // publishIqShed's
+        double shedRateHz = 0.0;
+        bool shedRead = false;
     };
     mutable std::mutex publishMutex_;
     mutable PublishKept publishKept_;
+    mutable std::atomic<std::uint64_t> publishSkipped_{0};   // reads answered without the lock (lockForPublish)
+    mutable std::atomic<std::uint64_t> publishWaits_{0};     // reads that waited for it
+    mutable std::atomic<std::int64_t> publishMissNs_{0};     // steady_clock ns at which a wait last ran out (0: the lock was free the last time it was asked for)
+    mutable std::atomic<std::int64_t> publishLogNs_{0};      // ...and when the count of skipped reads was last written to the log
+    mutable std::atomic<std::uint64_t> publishLogged_{0};    // ...and what it was then
+    std::atomic<std::int64_t> publishLogEveryNs_{60LL * 1000LL * 1000LL * 1000LL};   // one line a minute (a test shortens it)
     // The keys whose create() is running right now, outside the lock (see Stage). Under mutex_. A key here is not started a second time and is not built by a
     // rebuild(); the thread that builds it publishes it, or builds it again when the rates changed meanwhile.
     std::vector<std::string> starting_;

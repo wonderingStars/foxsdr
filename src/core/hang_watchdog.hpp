@@ -328,7 +328,13 @@ public:
     // AND THE ISSUE REPORTS' BOUNDED FLUSH IS THE SIXTH (review of fix/freezes, finding 3b): the teardown itself raises issues (CatStop, CloseLeak, ReaderLeak), each filed by
     // a writer thread, and Engine::shutdownDrain() waits for writers in flight at most issue::kShutdownFlushWait, 250 ms, spent ONCE per process however many places
     // ask (the engine's destructor asks again; it finds the bound spent). Only while a write really is out. 25000 -> 25250, and kShutdownThresholdMs with it.
-    static constexpr unsigned kShutdownBoundedWaitsMs = 25250;
+    //
+    // AND THE I/Q DECODERS' THREADS ARE THE SEVENTH (0.99.119 lane J1B made them; 0.99.120 lane DT2 charges them): detachAndUnloadPlugins() asks every
+    // plugin runner to end its decoder threads and then waits ONE window for all of them, PluginRunner::kIqStopWait, 3000 ms, for a thread that does not end;
+    // and, only while the PC is keeping threads of the decoders' priority from running at all, PluginRunner::kIqStopStarvedExtra, 2000 ms more (a thread
+    // that was not scheduled is not stuck, and its plugin is not switched off for that). Spent once, on the teardown thread, and only while a decoder
+    // really is inside a call that does not return. 25250 -> 30250, and kShutdownThresholdMs with it.
+    static constexpr unsigned kShutdownBoundedWaitsMs = 30250;
 
     // What the REST of the teardown gets: the DSP join, the crash-upload
     // cancel, queuing the teardown's two config saves (the WRITE is
@@ -354,7 +360,9 @@ public:
     // (53000 -> 56000 with the Soapy restart's give-back above: twice (25000 + kShutdownReserveMs 3000). THE COST, said plainly: a shutdown that
     // really wedges is reported 3 s later than it was.)
     // (56000 -> 56500 with the issue reports' flush above: twice (25250 + kShutdownReserveMs 3000).)
-    static constexpr unsigned kShutdownThresholdMs = 56500;
+    // (56500 -> 66500 with the decoder threads' stop above: twice (30250 + kShutdownReserveMs 3000). THE COST, said plainly: a shutdown that really
+    // wedges is reported 10 s later than it was.)
+    static constexpr unsigned kShutdownThresholdMs = 66500;
 
     HangWatchdog() = default;
     ~HangWatchdog();

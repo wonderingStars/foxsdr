@@ -11,16 +11,19 @@
 //       convention, so a round trip lands within 1 LSB (the worst case is
 //       +1.0, which the int16 grid cannot represent; it saturates to 32767).
 //
-// Hot path: writeIq()/writeAudio() run on the CALLER'S thread (the DSP
-// thread). They encode into a small staging block (4096 frames, 32 KiB for
-// IQ) and hand it to buffered fwrite — no locks, no worker thread. Why that
-// suffices: the worst-case ingest is baseband IQ at the app's default 2 Msps
-// = 16 MB/s. stdio is given a 256 KiB buffer via setvbuf, so the stream
-// spills to the OS about 64 times a second as sequential 256 KiB writes; a
-// sequential write of that size lands in the page cache in tens of
-// microseconds, orders of magnitude inside the pipeline's per-block budget.
-// A dedicated writer thread would add a ring and a failure mode without
-// buying anything at this rate.
+// Hot path: writeIq()/writeAudio() run on the CALLER'S thread (the DSP thread). They encode straight into a bounded queue (core/record_ring.hpp: fixed
+// storage, allocated when the take begins, wait-free) and return; a WRITER THREAD of the take's own drains the queue into the file (0.99.120, lane RC1). The
+// DSP thread therefore never waits for the disk: before this, writeIq/writeAudio fwrote into a 256 KiB stdio buffer on the DSP thread, which spills to the
+// operating system about 64 times a second at 2 Msps, and a disk that answered late (a sleeping drive, a synchronised folder, a scanner holding the file) held
+// the DSP thread for as long as it took: the radio's samples were dropped at the ring in front of it and the sound ran late. The old comment here said a writer
+// thread "would add a ring and a failure mode without buying anything at this rate"; the field reports are the proof that it buys the radio its samples.
+//
+// WHEN THE DISK CANNOT KEEP UP, THE RECORDING LOSES DATA AND THE RADIO DOES NOT. The queue holds two seconds of the take (kQueueSeconds in recorder.cpp: 32 MiB
+// for I/Q at 2 Msps, at most 64 MiB, at least 4 MiB; an audio take at 48 kHz gets the 4 MiB floor, about forty seconds). A block that finds it full is dropped, never
+// waited for, and counted: droppedFrames() / droppedBlocks(). What was kept is a valid file, with a gap where the dropped blocks were (a SigMF take says so with an
+// annotation at the gap; a WAV has nowhere to say it, so the count and the log are where it is said). Every counter below counts what was ACCEPTED INTO THE QUEUE
+// (what the file will hold once the writer has caught up), corrected down to what the disk really took if the disk then refuses a write; the header the finish
+// patches always says what the writer put in the file.
 //
 // Crash contract: start() writes AND flushes a complete 44-byte RIFF header
 // declaring a ZERO-length data chunk before the first sample byte. stop()
@@ -53,13 +56,13 @@
 // report bytes stdio actually accepted, so the patched header never claims
 // samples the disk refused.
 //
-// Threading: writeIq()/writeAudio() from one thread only, and start()/stop()
-// must not overlap an in-flight write (the caller parks the DSP thread
-// across record toggles — the same serialization contract IqFileSource
-// documents for its read()). That contract is what lets the size-limit end
-// finalize the file from inside a write, on the writing thread: no other
-// thread can be in start()/stop() at that moment, and the parking the caller
-// already does to satisfy the contract publishes the closed file_ to it.
+// Threading: writeIq()/writeAudio() from one thread only, and begin() / stopForFinish() / stop()
+// must not overlap an in-flight write (the caller parks the DSP thread across
+// record toggles - the same serialization contract IqFileSource documents for
+// its read()). The size-limit end is decided on the feeding thread (nothing else
+// can be in begin()/stop() at that moment) and the file is closed by the take's own
+// writer thread a moment later, once the queue is empty, so the feeding thread does
+// no disk work there either (waitFinished() is how a test or a quit waits for it).
 // recording(), kind(), both counters and both fault flags are atomic and may
 // be polled from any thread (e.g. the GUI status bar).
 //
@@ -136,16 +139,25 @@ inline std::size_t recordFrameBytes(RecordKind kind, int fmt) {
 inline constexpr int kIqContainerWav = 0;
 inline constexpr int kIqContainerRf64 = 1;
 inline constexpr int kIqContainerSigmf = 2;
+// All of it runs on the take's WRITER THREAD (0.99.120), in the order the feeding thread produced it; never on the DSP thread.
 class IqBackend {
 public:
     virtual ~IqBackend() = default;
-    // The DSP thread. False: the disk refused a write (the recorder latches writeFailed()).
+    // The writer thread. False: the disk refused a write (the recorder latches writeFailed()).
     virtual bool write(const std::complex<float>* s, std::size_t n) = 0;
-    // The DSP thread, before the next block: the centre frequency changed. Only SigMF records it.
+    // The writer thread, before the next block: the centre frequency changed. Only SigMF records it.
     virtual void retune(double centreHz) { (void)centreHz; }
-    // The finishing worker, once the take is detached: the headers / metadata. False if they did not reach the disk.
+    // The writer thread, before the next block: `frames` frames were dropped here because the disk could not keep up. Only SigMF says so (an annotation).
+    virtual void gap(std::uint64_t frames) { (void)frames; }
+    // The finishing thread, once the take is detached: the headers / metadata. False if they did not reach the disk.
     virtual bool close() = 0;
 };
+
+class RecorderWriter;   // the take's writer thread and its queue (core/recorder.cpp)
+
+// The recorder's test seam: a function called, with the byte count, on the thread that is about to hand a block to the disk (the take's writer thread). A test makes it
+// sleep to stand in for a disk that answers late. Null in every shipped build; the application never sets it.
+void setRecorderWriteHookForTest(void (*hook)(std::size_t bytes));
 // wire-a second pass end
 
 class Recorder {
@@ -243,6 +255,7 @@ public:
         int sampleFormat = 0;
         std::unique_ptr<IqBackend> backend;   // wire-a second pass: a take in RF64 / SigMF has this and no stdio file
         int container = 0;
+        double sampleRateHz = 0.0;            // the take's rate: sizes the queue between the feeding thread and the writer (0 = the opener did not say)
 
         OpenedFile() = default;
         OpenedFile(OpenedFile&&) = default;
@@ -259,6 +272,7 @@ public:
                 sampleFormat = other.sampleFormat;
                 backend = std::move(other.backend);   // wire-a
                 container = other.container;
+                sampleRateHz = other.sampleRateHz;
             }
             return *this;
         }
@@ -288,8 +302,10 @@ public:
         // closed (flushed) while its setvbuf buffer is still alive.
         std::vector<char> buffer;
         FilePtr file{nullptr, &Recorder::closeFile};
-        std::uint64_t dataBytes = 0;  // what the header's two size fields must say
+        std::uint64_t dataBytes = 0;  // what the header's two size fields must say (a request that holds a writer is patched with what the WRITER put in the file)
         std::unique_ptr<IqBackend> backend;   // wire-a second pass: closed instead of the stdio file
+        // 0.99.120: a take's file lives in its writer (core/recorder.cpp), which has a thread and a queue; the finish waits for the queue to be written, then closes.
+        std::shared_ptr<RecorderWriter> writer;
 
         FinishRequest() = default;
         FinishRequest(FinishRequest&&) = default;
@@ -300,9 +316,12 @@ public:
                 file = std::move(other.file);
                 dataBytes = other.dataBytes;
                 backend = std::move(other.backend);   // wire-a
+                writer = std::move(other.writer);
             }
             return *this;
         }
+        // Something to finish: a file, a container writer or a take's writer.
+        bool valid() const { return file != nullptr || backend != nullptr || writer != nullptr; }
     };
 
     // The blocking step. Called with the request, fills `out` and returns true,
@@ -338,8 +357,25 @@ public:
 
     // No-op unless recording the matching kind (wrong-kind and pre-start
     // calls are silently ignored so the DSP loop needs no conditionals).
+    // NEVER WAIT FOR THE DISK: a block that does not fit the queue is dropped and counted (droppedFrames()).
     void writeIq(const std::complex<float>* s, std::size_t n);
     void writeAudio(const float* s, std::size_t n);
+    // The same for audio that must NOT be dropped and is not the radio's: the replay buffer's pre-roll, written by the control thread between begin() and the
+    // pipeline tap (up to 120 s of audio at once). It waits, bounded (10 s), for the writer to make room; a disk that stands still longer than that loses the rest.
+    void writeAudioPreRoll(const float* s, std::size_t n);
+
+    // THE LOSS WHEN THE DISK CANNOT KEEP UP, of the take under way or the last one: frames and blocks the queue had no room for. Any thread. 0 on a disk that keeps up.
+    std::uint64_t droppedFrames() const { return droppedFrames_.load(std::memory_order_relaxed); }
+    std::uint64_t droppedBlocks() const { return droppedBlocks_.load(std::memory_order_relaxed); }
+    // The size of the queue of the take under way (or the last), in bytes; 0 before any take. Any thread.
+    std::size_t queueBytes() const;
+    // The queue a take of this rate and payload frame size gets (a pure function, for the bound the report states).
+    static std::size_t queueBytesFor(double rateHz, std::size_t payloadFrameBytes);
+    // Waits until the take's writer thread has ended (its queue written, its file closed, and for a take that ended at the size limit its header patched), up to
+    // `timeoutMs`. True when it has; false for a take still running. For tests and for a quit that wants the size-limit close to have landed.
+    bool waitFinished(int timeoutMs);
+    // Test seam: the size in bytes of the queue of the takes that begin afterwards, when not 0.
+    static void setQueueBytesForTest(std::size_t bytes);
 
     // Patches the RIFF/data sizes and closes the file. Idempotent; safe
     // without a prior start(), and a no-op on a take that already ended
@@ -400,7 +436,7 @@ public:
     // each must ask sizeLimitReached() FIRST, because this flag is set for
     // both: a refused write leaves the take "on" until stop() is called,
     // while the ceiling has already ended and finalized it.
-    bool writeFailed() const { return writeFailed_.load(std::memory_order_acquire); }
+    bool writeFailed() const;
 
     // True once this take ended by filling the data chunk. Nothing was lost
     // when this is seen: the header is patched, the file is closed and
@@ -434,31 +470,27 @@ public:
     static void setRf64PlainLimitForTest(std::uint64_t bytes);
 
 private:
-    // fwrite the first `bytes` of stage_ with truthful accounting: counters
-    // advance only by what stdio accepted, and the first short write latches
-    // writeFailed_ so a dead disk is not hammered once per block forever.
-    void flushStage(std::size_t bytes, std::size_t bytesPerFrame);
+    // The writer thread has seen the disk refuse a write: the counters are brought down to what it really took and writeFailed_ latches, so a dead disk is not
+    // fed once per block forever. True when the take has failed.
+    bool noteDiskFailure(RecorderWriter& w);
+    // A block the queue had no room for: counted (and, for a container that can say so, remembered as a gap to be marked before the next block).
+    void noteDropped(std::size_t frames);
+    void writeAudioImpl(const float* s, std::size_t n, bool waitForRoom);
 
-    // Patch the two RIFF size fields from dataBytes_ and close the file: the two
-    // steps in a row, on the calling thread. Shared by stop() and
-    // endAtSizeLimit() so a take that ends by filling up leaves exactly the file
-    // a take the user stopped would have.
+    // Hand the file to the writer to patch and close: the two steps in a row, on the calling thread, which waits for the queue to be written. Shared by stop().
     void finalizeFile();
-    // The recorder's half of stopForFinish: file_, fileBuf_ and the byte count
-    // into `out`. No disk. False when there is no file.
+    // The recorder's half of stopForFinish: the take's writer and the byte count into `out`. No disk, no wait. False when there is no take.
     bool detachFile(FinishRequest& out);
 
-    // The data chunk is full: finalize the file and end the take.
+    // The data chunk is full: end the take (the writer closes the file, a moment later, on its own thread).
     void endAtSizeLimit();
 
-    std::FILE* file_ = nullptr;
     // wire-a second pass begin: the container of the next / the current take, and the live backend of a take in RF64 or SigMF (file_ is null then)
     std::atomic<int> iqContainer_{0};
     std::atomic<int> takeContainer_{0};
     std::atomic<double> centreHz_{0.0};
     std::atomic<double> pendingCentre_{0.0};
     std::atomic<bool> centreDirty_{false};
-    std::unique_ptr<IqBackend> backend_;
     // wire-a second pass end
     std::atomic<RecordKind> kind_{RecordKind::BasebandIq};
     std::atomic<int> iqFormat_{0};           // P7: the format the next baseband I/Q take starts with
@@ -472,11 +504,18 @@ private:
     // through writeFailed() to say so on the RECORDER card.
     std::atomic<std::uint64_t> rollBytes_{0}, rollFrames_{0}, rollCount_{0};   // screen lane S3
     std::atomic<bool> nextReady_{false};
-    std::mutex rollMu_;
-    OpenedFile nextFile_;
+    // Guards cur_, nextWriter_, nextPath_ and rolled_ against the readers on other threads (the status getters) and the control thread (queueNext, takeRolled);
+    // the feeding thread only ever TRIES it (rotate), so it never waits for any of them.
+    mutable std::mutex rollMu_;
+    std::shared_ptr<RecorderWriter> cur_;         // the writer of the take under way, or of the last one (its counters and flags stay readable until the next begin())
+    RecorderWriter* w_ = nullptr;                 // the feeding thread's own pointer to cur_ while a take is under way; null otherwise
+    std::shared_ptr<RecorderWriter> nextWriter_;  // the next file of a rolling take, opened and waiting
+    std::string nextPath_;
     std::vector<FinishRequest> rolled_;
     bool rollDue() const;
-    void rotate();   // the writing thread: swap to nextFile_ when one is ready
+    void rotate();   // the feeding thread: swap to nextWriter_ when one is ready (pointer moves only)
+    std::atomic<std::uint64_t> droppedFrames_{0}, droppedBlocks_{0};
+    std::uint64_t pendingGap_ = 0;                // the feeding thread's: frames dropped since the last block that was queued
     std::atomic<bool> writeFailed_{false};
     // Same reason, and the discriminator between the two ways a take stops
     // taking — see writeFailed()/sizeLimitReached().
@@ -491,8 +530,6 @@ private:
     // the product, and only setMaxDataBytesForTest ever moves it. Plain
     // rather than atomic because nothing changes it while a take runs.
     std::uint64_t maxDataBytes_;
-    std::vector<char> fileBuf_;          // setvbuf storage; must outlive file_
-    std::vector<unsigned char> stage_;   // little-endian staging block
     std::string path_;                   // set by start(), on the caller's thread
     Opener opener_;                      // the blocking step; see bindOpener()
 };

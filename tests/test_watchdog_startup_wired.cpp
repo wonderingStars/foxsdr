@@ -4,8 +4,9 @@
 // nothing from 0.99.105 on, so the first frames were judged against the 5 s steady threshold: two field freeze reports (docs: DIAG-freezes P3).
 // Nothing failed when the call went, because nothing checked that anybody makes it. This does, on the source, comments stripped:
 //   - the classic window's AppWindow::run calls watchdog_.beginStartup() after watchdog_.start();
-//   - the Slint window has no freeze watchdog of its own (slint/host_duties.hpp); the watchdog that sees its first moments is the control thread's, so
-//     EngineService must set ControlThreadOptions::startupBudget and Engine::startControlThread must act on it.
+//   - the Slint window's own watchdog (slint/window_watch.cpp) does the same after its start, and slint/main.cpp starts it before the event loop, beats
+//     it from the tick, gives the teardown the shutdown budget and stops it last;
+//   - the control thread's watchdog is armed by EngineService with ControlThreadOptions::startupBudget and Engine::startControlThread acts on it.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test_check.hpp"
@@ -61,7 +62,23 @@ int main() {
     CHECK(begin != std::string::npos);
     CHECK(begin > start);
 
-    std::printf("the control thread's watchdog (the Slint window's only one) gets it through the service\n");
+    std::printf("the Slint window's watchdog does the same, and its calls are made\n");
+    const std::string watch = codeOf(src / "slint" / "window_watch.cpp");
+    const std::string host = codeOf(src / "slint" / "main.cpp");
+    const std::size_t dogStart = watch.find("dog_.start(");
+    const std::size_t dogBegin = watch.find("dog_.beginStartup(");
+    CHECK(dogStart != std::string::npos && dogBegin != std::string::npos && dogBegin > dogStart);
+    const std::size_t started = host.find("watch.start(s);");
+    const std::size_t loop = host.find("slint::run_event_loop();");
+    const std::size_t closing = host.find("watch.beginShutdown();");
+    const std::size_t closed = host.rfind("api->close_session(session);");
+    const std::size_t stopped = host.find("watch.stop();");
+    CHECK(has(host, "watch.tick(watchedWindow);"));
+    CHECK(started != std::string::npos && loop != std::string::npos && started < loop);
+    CHECK(closing != std::string::npos && closing > loop);
+    CHECK(closed != std::string::npos && stopped != std::string::npos && closed > closing && stopped > closed);
+
+    std::printf("the control thread's watchdog gets it through the service\n");
     CHECK(has(service, "opt.startupBudget = true"));
     CHECK(has(engine, "controlWatchdog_.beginStartupByTime("));   // by time and passes, not by beats (review of fix/freezes, finding 5)
     CHECK(has(engine, "options.startupBudget"));

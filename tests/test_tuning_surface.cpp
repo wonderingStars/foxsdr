@@ -231,7 +231,7 @@ struct AppWindowTestAccess {
         o.running = e.pipeline_.running();
         o.faulted = e.pipeline_.faulted() || !e.testFault_.empty();
         o.decoding = o.running && e.pluginRunner_.activeCount() > 0;
-        o.muteLamp = !e.muteSubjectText().empty() || e.userMuted_;
+        o.muteLamp = e.userMuted_;   // lane MU1: the lamp is the user's own mute; a plugin holding the sound is "held" (pluginMuteDown), not a lamp
         o.hardMuted = e.pipeline_.audioMuted();
         o.volume = e.volume_;
         o.squelch = e.squelchDb_;
@@ -471,8 +471,10 @@ void testPureRules() {
         Access::command(app, cmd::makeNum(FOXAPI_OP_SET_FREQUENCY, 1090.0e6));
         Access::muteBy(app, "Alpha", 1090.0e6);
         agree("a plugin on its preset");
-        CHECK(cascade::gui::masterMuteLamp(Access::state(app)));
+        CHECK(!cascade::gui::masterMuteLamp(Access::state(app)));   // a plugin's hold is not the user's mute (lane MU1)...
+        CHECK(cascade::gui::pluginMuteDown(Access::state(app)) && cascade::gui::audioHardMuted(Access::state(app)));   // ...but the speakers are silent, and the meter says so
         CHECK(std::string(Access::state(app).audioMutedBy) == "Alpha");
+        CHECK(cascade::gui::pluginHoldNote(Access::state(app)) == "Sound is held by Alpha, which is not playing anything.");
         Access::command(app, cmd::makeInt(FOXAPI_OP_SET_MUTED, 1));
         agree("both");
         Access::command(app, cmd::makeInt(FOXAPI_OP_SET_MUTED, 0));
@@ -485,14 +487,15 @@ void testPureRules() {
         CHECK(!cascade::gui::audioHardMuted(st));
         st.flags = FOXAPI_RX_TX_KEYED;
         CHECK(cascade::gui::audioHardMuted(st));
-        CHECK(!cascade::gui::masterMuteLamp(st));  // (the lamp is the user's and the plugins')
+        CHECK(!cascade::gui::masterMuteLamp(st));  // (the lamp is the user's own mute alone, lane MU1)
         st.txFlags = FOXAPI_TX_MONITOR;
         CHECK(!cascade::gui::audioHardMuted(st));
         st.flags = FOXAPI_RX_MUTED;
         CHECK(cascade::gui::audioHardMuted(st) && cascade::gui::masterMuteLamp(st));
         st.flags = 0;
         std::snprintf(st.audioMutedBy, sizeof(st.audioMutedBy), "%s", "X");
-        CHECK(cascade::gui::audioHardMuted(st) && cascade::gui::masterMuteLamp(st));
+        CHECK(cascade::gui::audioHardMuted(st) && cascade::gui::pluginMuteDown(st));
+        CHECK(!cascade::gui::masterMuteLamp(st));   // a plugin that holds the sound and plays none is "held": the speakers are silent, the user's lamp is not lit (lane MU1)
 
         // A PLUGIN SUPPRESSES AND A PROGRAMME SOUNDS IN ITS PLACE: not muted (the real pipeline's four combinations are
         // held by tests/test_programme_audio_app.cpp; these are the names and the other mutes).
@@ -524,7 +527,7 @@ void testPureRules() {
         CHECK(cascade::gui::programmeNote(st) == "Playing sound from APRS and TETRA Monitor");
         // the flag clear, no playing name: muted, as ever
         st.audioFlags = 0;
-        CHECK(cascade::gui::masterMuteLamp(st) && cascade::gui::audioHardMuted(st) && cascade::gui::pluginMuteDown(st));
+        CHECK(!cascade::gui::masterMuteLamp(st) && cascade::gui::audioHardMuted(st) && cascade::gui::pluginMuteDown(st));
         CHECK(cascade::gui::programmeNote(st).empty());
         // the runner holds a plugin the pipeline is not playing (a stopped receiver): still muted
         std::snprintf(st.audioPlayingPlugin, sizeof(st.audioPlayingPlugin), "%s", "TETRA Monitor");

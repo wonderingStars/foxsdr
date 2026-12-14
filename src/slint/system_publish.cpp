@@ -1,6 +1,7 @@
 // system_publish.cpp - the SYSTEM bank's publisher (system_publish.hpp): the host's models (system_logic.hpp) as the window's generated structs, the
 // window's gestures as the Effects system_logic.hpp names for them. SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "system_publish.hpp"
+#include "user_wait.hpp"
 #include "safe_text.hpp"
 
 #include <algorithm>
@@ -220,7 +221,7 @@ void SystemPublisher::openUrl(const std::string& url) {
         return;
     }
 #if defined(_WIN32)
-    ::ShellExecuteW(nullptr, L"open", widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    foxsdr::slintwait::openWithShell(widen(url));
 #else
     std::string why;
     if (!foxsdr::slintdesk::openAddress(url, &why)) { cc::diagLogf("system: %s", why.c_str()); }
@@ -239,7 +240,7 @@ void SystemPublisher::openFolder(const std::string& path, bool isFile) {
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
 #if defined(_WIN32)
-    ::ShellExecuteW(nullptr, L"open", dir.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    foxsdr::slintwait::openWithShell(dir.wstring());
 #else
     std::string why;
     const std::u8string dirU8 = dir.u8string();

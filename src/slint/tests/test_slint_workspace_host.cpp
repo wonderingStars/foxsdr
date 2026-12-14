@@ -290,12 +290,14 @@ int main() {
         CHECK(t.device == "RTL-SDR #0" && t.frequency == "145.500000 MHz" && t.mode == "NFM");
         CHECK(t.gain == "32 dB" && t.squelch == "-60 dB" && t.volume == "72%" && t.rate == "2.400 MS/s");
         CHECK(t.running && t.decoding && t.biasTee && !t.muted && !t.failed);
-        {   // a plugin suppresses the receiver: muted, until its own sound is playing in its place
+        {   // a plugin that holds the receiver's sound is NOT a mute (lane MU1, 0.99.120): the lamp is the user's own mute alone; the plugin's hold is said in the status bar
             FoxReceiverState p = s;
             std::snprintf(p.audioMutedBy, sizeof(p.audioMutedBy), "%s", "TETRA Monitor");
-            CHECK(paneTexts(2, p, "").muted);
+            CHECK(!paneTexts(2, p, "").muted);
             p.audioFlags |= FOXAPI_AUDIO_PROGRAMME;
             CHECK(!paneTexts(2, p, "").muted);
+            p.flags |= FOXAPI_RX_MUTED;
+            CHECK(paneTexts(2, p, "").muted);   // the user's own Mute key still lights it, over a hold or a plugin's sound alike
         }
         s.flags &= ~FOXAPI_RX_RUNNING;
         CHECK(paneTexts(5, s, "").stopLabel == "Start Radio 5");                    // a stopped radio offers START

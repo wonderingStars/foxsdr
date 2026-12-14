@@ -1112,10 +1112,11 @@ void testRecorderIsLive() {
     Access::lookHeld(app);
     t = drawn();
     hold.reset();
-    CHECK(has(t, "Muted by ADS-B and AIS - this take is silent"));
+    CHECK(has(t, "Held by ADS-B and AIS - this take is silent"));
+    CHECK(!has(t, "Muted by"));
     Access::muteBy(app, {});
     Access::look(app);
-    CHECK(!has(drawn(), "Muted by"));
+    CHECK(!has(drawn(), "Muted by") && !has(drawn(), "Held by"));
     // The user's own mute silences the take as well, and names no plugin: there is nobody to say.
     Access::submit(app, cmd::makeInt(FOXAPI_OP_SET_MUTED, 1));
     Access::look(app);

@@ -357,20 +357,21 @@ foreach(src ${_foxsdr_slint_test_sources})
         # LANE D1 (0.99.118 fixes): the status bar's two notes ("Sound muted by", "Retuned for") and the receiver strip with several radios, on the real window, in this same program
         # (main.slint can be compiled once here). The strip run reads the German and French words, so the program bundles those two catalogues under its own name
         # (tools/slint-po.py, as src/slint/CMakeLists.txt does for the product) and the element debug info is on (the checks find the blocks by their ids and the keys by their labels).
-        target_sources(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/main_notes_checks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/main_slow_checks.cpp")   # and the slow-radio strip (--slow, 0.99.119)
+        target_sources(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/main_notes_checks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/main_slow_checks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/main_pressure_checks.cpp")   # and the slow-radio strip (--slow, 0.99.119) and the "computer is short" offer (--pressure, lane TB1)
         find_package(Python3 QUIET COMPONENTS Interpreter)
         if(Python3_Interpreter_FOUND)
             set(_d1_lang_dir "${CMAKE_CURRENT_BINARY_DIR}/d1-lang")
             set(_d1_po_dir "${CMAKE_CURRENT_BINARY_DIR}/d1-translations")
             set(_d1_po_stamp "${_d1_po_dir}/translations.stamp")
-            file(COPY "${FOXSDR_REPO_ROOT}/resources/lang/de.json" "${FOXSDR_REPO_ROOT}/resources/lang/fr.json" DESTINATION "${_d1_lang_dir}")
+            file(GLOB _d1_catalogues CONFIGURE_DEPENDS "${FOXSDR_REPO_ROOT}/resources/lang/*.json")   # ALL the catalogues (lane VL1, 0.99.120): the strip run sweeps every language
+            file(COPY ${_d1_catalogues} DESTINATION "${_d1_lang_dir}")
             file(GLOB_RECURSE _d1_ui_files CONFIGURE_DEPENDS "${FOXSDR_SLINT_UI_DIR}/*.slint")
             list(FILTER _d1_ui_files EXCLUDE REGEX "/ui/specimens/")
             add_custom_command(
                 OUTPUT "${_d1_po_stamp}"
                 COMMAND "${Python3_EXECUTABLE}" "${FOXSDR_REPO_ROOT}/tools/slint-po.py" "${FOXSDR_SLINT_UI_DIR}" "${_d1_lang_dir}" "${_d1_po_dir}" --domain ${name} --stamp "${_d1_po_stamp}" --quiet
-                DEPENDS "${FOXSDR_REPO_ROOT}/tools/slint-po.py" "${_d1_lang_dir}/de.json" "${_d1_lang_dir}/fr.json" ${_d1_ui_files}
-                COMMENT "${name}: German and French words for the strip checks"
+                DEPENDS "${FOXSDR_REPO_ROOT}/tools/slint-po.py" ${_d1_catalogues} ${_d1_ui_files}
+                COMMENT "${name}: every language's words for the strip checks"
                 VERBATIM)
             add_custom_target(${name}-translations DEPENDS "${_d1_po_stamp}")
             add_dependencies(${name} ${name}-translations)
@@ -381,7 +382,9 @@ foreach(src ${_foxsdr_slint_test_sources})
         add_test(NAME test_slint_main_notes COMMAND ${name} --notes)
         add_test(NAME test_slint_main_strip COMMAND ${name} --strip)
         add_test(NAME test_slint_main_slow COMMAND ${name} --slow)
-        set_tests_properties(test_slint_main_notes test_slint_main_strip test_slint_main_slow PROPERTIES LABELS "slint" TIMEOUT 600)
+        add_test(NAME test_slint_main_pressure COMMAND ${name} --pressure)
+        set_tests_properties(test_slint_main_notes test_slint_main_strip test_slint_main_slow test_slint_main_pressure PROPERTIES LABELS "slint" TIMEOUT 600)
+        set_tests_properties(test_slint_main_strip PROPERTIES TIMEOUT 1800)   # all 34 languages: 377 s measured on a capped, busy PC (lane VL1, 0.99.120)
     elseif(family STREQUAL "cjk")
         # The CJK glyphs of the window (docs 6.62): the specimen's one line of text rendered per character, once per language (the registered faces accumulate in a process, so each
         # language is its own run). The unit chooses the system faces exactly as main.cpp does (cjk_fonts.cpp over the classic's scripts.cpp and the stb_truetype probe).
@@ -527,7 +530,7 @@ foreach(src ${_foxsdr_slint_test_sources})
     elseif(family STREQUAL "gaps1_host")
         # WINDOW GAPS LANE 1 (docs/multi-radio-records/window-gaps-1.md): ../gaps1_logic.cpp, the diagnostics offer, the tester link prompt and the plugin fault cards (pure).
         set(_lk "${CMAKE_CURRENT_SOURCE_DIR}/..")
-        add_executable(${name} ${name}.cpp "${_lk}/gaps1_logic.cpp" "${_lk}/sysmenu_win.cpp" "${_lk}/gaps_win.cpp" "${_lk}/desk_logic.cpp")
+        add_executable(${name} ${name}.cpp "${_lk}/gaps1_logic.cpp" "${_lk}/sysmenu_win.cpp" "${_lk}/gaps_win.cpp" "${_lk}/desk_logic.cpp" "${_lk}/../gui/shell_open.cpp")
         if(WIN32)
             target_link_libraries(${name} PRIVATE ole32 shell32 user32)
         endif()
@@ -650,6 +653,19 @@ foreach(src ${_foxsdr_slint_test_sources})
             target_compile_definitions(${name} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
         endif()
         add_test(NAME ${name} COMMAND ${name})
+        set_tests_properties(${name} PROPERTIES LABELS "slint")
+    elseif(family STREQUAL "find_table")
+        # The words Ctrl+K and the Help search share (../find_table.cpp), pure, over the string tables. Its last part reads the window's own source: a section or a heading with no row fails.
+        set(_lk "${CMAKE_CURRENT_SOURCE_DIR}/..")
+        add_executable(${name} ${name}.cpp "${_lk}/find_table.cpp")
+        target_compile_features(${name} PRIVATE cxx_std_20)
+        target_link_libraries(${name} PRIVATE slint_i18n)
+        target_include_directories(${name} PRIVATE "${_lk}" "${FOXSDR_REPO_ROOT}/src" "${FOXSDR_REPO_ROOT}/tests")
+        if(MSVC)
+            target_compile_options(${name} PRIVATE /utf-8)
+            target_compile_definitions(${name} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+        endif()
+        add_test(NAME ${name} COMMAND ${name} "${FOXSDR_REPO_ROOT}/src")
         set_tests_properties(${name} PROPERTIES LABELS "slint")
     elseif(family STREQUAL "tester_host")
         # LANE X, WG2-1492: ../tester_host.cpp (the Slint host's tester usage recorder) over the core's recorder and report (tester_usage_session.cpp), with no engine.

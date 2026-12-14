@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -53,7 +54,34 @@ void tallShotWarningRule() {
     CHECK(spanValueText(2.0e6) == "2.000 MHz" && spanValueText(500.0) == "500 Hz" && spanText(2.0e6) == "SPAN 2.000 MHz");               // the sentence adds its own word
 }
 
+// WHAT THE STATUS SAYS BELONGS TO THE SELECTED RADIO (lane RF2): with radio 2 selected the first radio's stand-in is not shown as radio 2's, and radio 2's own is.
+void theSelectedRadiosTrouble() {
+    std::map<std::string, std::string> facts{{"fact.source.standin", "1"},
+                                             {"fact.status.sourceError", "RTL-SDR did not open: busy. The receiver is running on the signal generator."},
+                                             {"fact.status.deviceFault", "radio one stopped"}};
+    const auto read = [&](const char* key, std::string& out) {
+        const auto it = facts.find(key);
+        if (it == facts.end()) { out.clear(); return false; }
+        out = it->second;
+        return true;
+    };
+    CHECK(selectedRadioTrouble(1, read).standIn == facts["fact.status.sourceError"]);
+    CHECK(selectedRadioTrouble(1, read).fault == "radio one stopped");
+    CHECK(selectedRadioTrouble(2, read).standIn.empty() && selectedRadioTrouble(2, read).fault.empty());
+    facts["fact.radio.2.refusal"] = "Airspy did not open: busy. The receiver is running on the signal generator.";
+    facts["fact.radio.2.fault"] = "radio two stopped";
+    CHECK(selectedRadioTrouble(2, read).standIn == facts["fact.radio.2.refusal"]);
+    CHECK(selectedRadioTrouble(2, read).fault == "radio two stopped");
+    facts["fact.radio.2.refusal"] = "This radio is in use by Radio 1.";   // a refusal that is no stand-in
+    CHECK(selectedRadioTrouble(2, read).standIn.empty());
+    // the first radio's saved sound card that is not connected: no source line, the card's own
+    facts["fact.status.sourceError"] = "";
+    facts["fact.status.soundCardMissing"] = "Sound card: Line In is not connected.";
+    CHECK(selectedRadioTrouble(1, read).standIn == "Sound card: Line In is not connected.");
+}
+
 int main() {
+    theSelectedRadiosTrouble();
     tallShotWarningRule();
     // ---- the counter's ten figures: GHz, MHz x3, kHz x3, Hz x3 ----
     {
@@ -417,6 +445,35 @@ int main() {
               card(cards, "UNDERRUNS").lines[1] == "ring 50 of 250 ms" && card(cards, "UNDERRUNS").lines[2] == "plugin gaps 2, 480 frames");
         CHECK(card(cards, "RECORDER").value == "IQ + AUDIO" && card(cards, "RECORDER").tone == CardTone::Err);
         CHECK(card(cards, "WEB").value == "REFUSED" && card(cards, "WEB").detail == "port 8080 is in use" && card(cards, "WEB").tone == CardTone::Err);
+        // a plugin holds the sound and plays none (lane MU1): the card says HELD, not MUTED - the Mute key is not what puts that right
+        s.flags = FOXAPI_RX_RUNNING | FOXAPI_RX_SINK_OPEN;
+        s.audioFlags = 0;
+        cards = statusCards(s, x);
+        CHECK(card(cards, "SINK").value == "HELD" && card(cards, "SINK").tone == CardTone::Warn);
+        CHECK(card(cards, "SINK").lines.size() >= 2 && card(cards, "SINK").lines[1] == "by APRS and POCSAG");
+        {   // lane MU2: the engine says which holders are data decoders (no sound of their own). All data decoders: OFF, in the quiet tone - their silence is how things are
+            HostExtras xd = x;
+            xd.muteDataOnlyFact = "aprs.dll\tAPRS\npocsag.dll\tPOCSAG";
+            cards = statusCards(s, xd);
+            CHECK(card(cards, "SINK").value == "OFF" && card(cards, "SINK").tone == CardTone::Neutral);
+            CHECK(card(cards, "SINK").lines.size() >= 2 && card(cards, "SINK").lines[1] == "by APRS and POCSAG");
+            // one of each kind: the holder with sound of its own decides - HELD, in the warn tone
+            xd.muteOwnSoundFact = "dab.dll\tDAB";
+            xd.muteDataOnlyFact = "aprs.dll\tAPRS";
+            cards = statusCards(s, xd);
+            CHECK(card(cards, "SINK").value == "HELD" && card(cards, "SINK").tone == CardTone::Warn);
+            // the user's own mute still wins over either
+            FoxReceiverState sm = s;
+            sm.flags |= FOXAPI_RX_MUTED;
+            cards = statusCards(sm, xd);
+            CHECK(card(cards, "SINK").value == "MUTED" && card(cards, "SINK").tone == CardTone::Warn);
+        }
+        // the user's own mute and nothing else: MUTED
+        std::snprintf(s.audioMutedBy, sizeof(s.audioMutedBy), "%s", "");
+        s.flags = FOXAPI_RX_RUNNING | FOXAPI_RX_SINK_OPEN | FOXAPI_RX_MUTED;
+        cards = statusCards(s, x);
+        CHECK(card(cards, "SINK").value == "MUTED" && card(cards, "SINK").tone == CardTone::Warn);
+        std::snprintf(s.audioMutedBy, sizeof(s.audioMutedBy), "%s", "APRS and POCSAG");
         // the plugin's own sound is playing: the card says OPEN, not MUTED, and does not name a muter
         s.flags = FOXAPI_RX_RUNNING | FOXAPI_RX_SINK_OPEN;
         s.audioFlags = FOXAPI_AUDIO_PLUGIN_PLAYING | FOXAPI_AUDIO_PROGRAMME;

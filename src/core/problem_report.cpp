@@ -38,6 +38,29 @@ std::string trimProblemWhitespace(const std::string& s) {
     return s.substr(a, b - a);
 }
 
+}  // namespace
+
+bool isBareTranslationReportPrefix(const std::string& text) {
+    static const std::string kStart = "Translation (";
+    const std::string t = trimProblemWhitespace(text);
+    if (t.compare(0, kStart.size(), kStart) != 0) { return false; }
+    const std::size_t close = t.find(')', kStart.size());
+    if (close == std::string::npos) { return false; }
+    return t.size() == close + 2 && t[close + 1] == ':';
+}
+
+std::string validateProblemReportText(const std::string& text) {
+    using cascade::i18n::tr;
+    std::string reason = validateFeatureRequestText(text);
+    if (!reason.empty()) { return reason; }
+    if (isBareTranslationReportPrefix(text)) {
+        return tr("Write your suggested wording after the colon, and say which sentence it is for.");
+    }
+    return std::string();
+}
+
+namespace {
+
 // Case-insensitive substring search, ASCII only - a profile directory name
 // never needs non-ASCII case folding for this purpose, and this is the same
 // convention diag_log.cpp's own lowerAscii() applies for the identical rule.

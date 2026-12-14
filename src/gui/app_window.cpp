@@ -13,6 +13,7 @@
 #include "core/patch_levels.hpp"
 #include "core/patch_plan.hpp"
 #include "core/plain_error.hpp"
+#include "gui/mute_key.hpp"
 #include "gui/patch_view.hpp"
 
 #include <algorithm>
@@ -4524,6 +4525,7 @@ void AppWindow::drawStatusColumn() {
         // them: a plugin holding the speakers is as true of a muted sink or a
         // dead stream as of an open one, and a user asking "why am I hearing
         // this" is owed the answer in the state where they ask it.
+        std::string holdWord;   // (what `value` points at while a plugin holds the sound)
         const char* value = tr("OPEN");
         ImU32 valueCol = cascade::gui::theme::kPhosphor;
         if (muteSubject) {
@@ -4535,8 +4537,9 @@ void AppWindow::drawStatusColumn() {
                 cascade::core::formatUtf8(l1, tr("for %s"), elapsed);
                 lines[n++] = {l1.c_str(), kFaint};
             }
-            value = tr("MUTED");
-            valueCol = cascade::gui::theme::kAmber;
+            if (cascade::gui::masterMuteLamp(uiState_)) { value = tr("MUTED"); }
+            else { holdWord = cascade::gui::pluginHoldWord(muteHoldersNow()); value = holdWord.c_str(); }   // the user's own mute first; else a plugin has the receiver's sound and plays none - HELD, not muted (lane MU1); OFF while only data decoders hold it (lane MU2)
+            valueCol = (!holdWord.empty() && cascade::gui::holdersAreDataOnly(muteHoldersNow())) ? kMuted : cascade::gui::theme::kAmber;   // a data decoder's silence is how things are: no amber
         } else if ((uiState_.audioFlags & FOXAPI_AUDIO_OPENING) != 0u) {
             // Same rule as the Sinks lamp: while a worker is inside the
             // driver's open, nothing about the sink may be asked, so this says
@@ -4739,14 +4742,18 @@ void AppWindow::drawStatusColumn() {
         // "RUNNING, signal generator" as if that had been asked for.
         const bool hpsdrNotOpen = !deviceOpen && cascade::core::plainerr::isHpsdrStandIn(statusLines_.sourceError);
         const bool hpsdrSilent = faulted && cascade::core::plainerr::isHpsdrSentence(statusLines_.deviceFault);
+        // ...AND ANY OTHER SOURCE THAT DID NOT OPEN (lane RF2), in the new window's own word: the generator is what runs, and the Source section says which radio and why.
+        const bool standIn = !faulted && !deviceOpen && statusStandIn_ == "1";
         if (hpsdrNotOpen || hpsdrSilent) {
             lines[n++] = {hpsdrSilent ? tr("no signal data") : tr("HPSDR radio not open"), cascade::gui::theme::kAlarm};
             lines[n++] = {tr("see the Source section"), cascade::gui::theme::kAlarm};
+        } else if (standIn) {
+            lines[n++] = {tr("see the Source section"), cascade::gui::theme::kAlarm};
         }
         card(tr("RECEIVER"),
-             faulted ? cascade::gui::theme::kAlarm
+             faulted || (standIn && rxRunning) ? cascade::gui::theme::kAlarm
                      : (rxRunning ? cascade::gui::theme::kPhosphor : kMuted),
-             faulted ? tr("FAULT") : (rxRunning ? tr("RUNNING") : tr("STOPPED")), lines, n);
+             faulted ? tr("FAULT") : (rxRunning ? (standIn ? tr("GENERATOR") : tr("RUNNING")) : tr("STOPPED")), lines, n);
     }
 
     // Now the cards are in, place the keys: on the plate if the plate still
@@ -5175,6 +5182,33 @@ void AppWindow::drawToolbar() {
             cascade::gui::drawBenchLamp(
                 dl, ImVec2(firstX + lampPitch * static_cast<float>(i), Y(86.0f)), S(7.0f),
                 lamps[i].colour, lamps[i].lit, lamps[i].word);
+        }
+        // THE MUTE LAMP IS A KEY (lane FS2): a press over the lamp and its word does
+        // what the mute key does - the user's own mute. The rim says it can be
+        // pressed and is amber while that mute is on; the hint says when something
+        // else holds the sound down, which the press does not lift. Inside the
+        // lamp's own place (the census rectangle above), so nothing moves.
+        {
+            const float lx = firstX + lampPitch * 2.0f;
+            const ImVec2 mn(lx - widestWord * 0.5f - S(2.0f), Y(86.0f) - S(7.0f) - S(2.0f));
+            const ImVec2 mx(lx + widestWord * 0.5f + S(2.0f),
+                            Y(86.0f) + S(7.0f) + 4.0f + lampCapPxBase * uiScaleFactor);
+            const ImVec2 back = ImGui::GetCursorScreenPos();
+            ImGui::SetCursorScreenPos(mn);
+            const bool pressed = ImGui::InvisibleButton("##mutelamp", ImVec2(mx.x - mn.x, mx.y - mn.y));
+            const bool hovered = ImGui::IsItemHovered();
+            ImGui::SetCursorScreenPos(back);
+            dl->AddRect(mn, mx,
+                        cascade::gui::muteKeyOwn(uiState_) ? cascade::gui::theme::kAmber
+                        : hovered                          ? cascade::gui::theme::kBrassTint
+                                                           : cascade::gui::theme::kBrassDark,
+                        S(3.0f));
+            if (hovered) {
+                const std::string tip = cascade::gui::muteKeyTip(
+                    uiState_, cascade::gui::formatChord(keyBindings_[cascade::gui::KeyAction::Mute]), muteHoldersNow());
+                ImGui::SetTooltip("%s", tip.c_str());
+            }
+            if (pressed) { applyKeyAction(cascade::gui::KeyAction::Mute); }
         }
         ImGui::PopFont();
     }
@@ -6589,6 +6623,7 @@ void AppWindow::drawMenuColumn() {
     ImGui::PopStyleColor();
     // A message from the team goes ABOVE the update banner: it is what the owner chose to say to everyone right now, and it is shown whether or not there is
     // an update (0.99.79).
+    drawPluginPressureOffer();
     drawPluginFaultNotices();
     drawTeamMessages();
     drawUpdateBanner();
@@ -6930,6 +6965,7 @@ void AppWindow::drawSinksSection() {
     const FoxReceiverState& st = uiState_;
     const RailListCache& rail = railLists();
     const bool sinkMuted = cascade::gui::pluginMuteDown(st);
+    const std::string holdWord = cascade::gui::pluginHoldWord(muteHoldersNow());   // HELD, or OFF while only data decoders hold the sound (lane MU2)
     // AN OPEN IN FLIGHT IS NOT A STATE OF THE SINK, it is a state of the
     // driver, and asking the sink anything while a worker is inside its open()
     // is the race core/audio_open.hpp forbids. So it is reported on its own
@@ -6950,8 +6986,8 @@ void AppWindow::drawSinksSection() {
         sinkChip = tr("DEAD");
         sinkLamp = cascade::gui::theme::kAlarm;
     } else if (sinkMuted) {
-        sinkChip = tr("MUTED");
-        sinkLamp = cascade::gui::theme::kAmber;
+        sinkChip = holdWord.c_str();   // HELD (lane MU1: a plugin's hold, not the user's mute), or OFF while only data decoders hold it (lane MU2)
+        sinkLamp = cascade::gui::holdersAreDataOnly(muteHoldersNow()) ? cascade::gui::theme::kInkFaint : cascade::gui::theme::kAmber;
     }
     const bool sinksOpen =
         benchSection(trId("Sinks"), true, sinkChip, sinkLamp, sinkOpened || sinkOpening);
@@ -7048,7 +7084,7 @@ void AppWindow::drawSinksSection() {
         // is narrow and a plugin name is the plugin's to choose.
         if (sinkMuted) {
             ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::warning());
-            ImGui::TextWrapped(tr("Muted by %s"), st.audioMutedBy);
+            ImGui::TextWrapped("%s", cascade::gui::pluginHeldByLine(muteHoldersNow()).c_str());   // "Held by A", and a data decoder's own sentence (lane MU2)
             ImGui::PopStyleColor();
             // Said separately rather than folded into the line above, because
             // the two halves answer different questions: what is doing it, and
@@ -8717,6 +8753,14 @@ void AppWindow::drawSourceSection() {
             statusLines_.restoreKeepLabel.c_str());
         ImGui::PopStyleColor();
     }
+    // A USB DEVICE VMWARE HOLDS (lane VM1, 0.99.120): Windows lists a radio VMware's USB service took at plug-in as "VMware USB Device", so no radio is listed and nothing else says
+    // why. The scan found it; the sentence is the engine's (fact.source.vmwareHold), with the saved radio's name in it only when that radio did not open.
+    if (!c.vmwareHold.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::warning());
+        ImGui::TextWrapped("%s", c.vmwareHold.c_str());
+        ImGui::PopStyleColor();
+        cascade::gui::census::note("source:vmware-hold");
+    }
 
     // THE TUNE DID NOT LAND WHERE IT WAS ASKED. A device coercing to its
     // nearest step is a few Hz and never reaches here (see
@@ -8818,6 +8862,7 @@ const AppWindow::SourceListCache& AppWindow::sourceLists() {
     readFactText("fact.source.row", c.factText);
     c.row = static_cast<int>(asDouble(c.factText, -1.0));
     readFactText("fact.source.keep", c.keepKind);
+    readFactText("fact.source.vmwareHold", c.vmwareHold);   // lane VM1
     readFactText("fact.source.opening", c.opening);
     readFactText("fact.source.scanGate", c.scanGate);
     readFactText("fact.source.scanSkip", c.scanSkip);
@@ -10132,6 +10177,18 @@ void AppWindow::drawPluginsSection() {
         }
         ImGui::PopStyleColor();
     }
+    // THE ONE SETTING OF THE "COMPUTER IS SHORT" OFFER (lane TB1): ticked, the program does not offer to close plugins when the computer is short of processor time.
+    // It never closes one by itself either way. The engine owns it (saved with the settings); this ticks and reads it back.
+    {
+        std::string off;
+        bool tick = readFactText("fact.pluginPressureOff", off) && off == "1";
+        if (ImGui::Checkbox(trId("Do not offer to close plugins when the computer is short##pressureoff"), &tick)) {
+            uiSubmit(cascade::core::cmd::makeInt(FOXAPP_OP_PLUGIN_PRESSURE, tick ? 3 : 4));
+        }
+        const ImVec2 k0 = ImGui::GetItemRectMin();
+        const ImVec2 k1 = ImGui::GetItemRectMax();
+        cascade::gui::census::rect("pressure:offtick", k0.x, k0.y, k1.x, k1.y);
+    }
 }
 
 void AppWindow::drawBlockedPluginRows() {
@@ -10811,6 +10868,10 @@ bool AppWindow::beginPage(const char* id, const char* title, bool* open, int fla
     cascade::gui::frame::Rect keys;
     const RailPress press =
         drawRailChrome(dl, tl, br, m, title, pc.maximised, true, "##pagerail", &keys);
+    pc.keysX0 = keys.x0;
+    pc.keysY0 = keys.y0;
+    pc.keysX1 = keys.x1;
+    pc.keysY1 = keys.y1;
 
     // THE RAIL DRAGS THE PAGE, through the same machinery a title bar uses, so
     // a page dragged out of the main window becomes its own window and one
@@ -10936,6 +10997,60 @@ bool AppWindow::beginPage(const char* id, const char* title, bool* open, int fla
     pageBodyOpen_ = true;
     pageInset_ = inset;
     return true;
+}
+
+// ---------------------------------------------------------------------------
+// CLOSING A PLUGIN'S OWN WINDOW CLOSES THE PLUGIN (0.99.120, lane PW1).
+//
+// Owner, 9 Dec 2026: "when you close the window of a plugin the plugin should close". Until 0.99.119 the close key of a plugin's window hid the window and
+// nothing else: the plugin went on decoding, with a lamp out on its row and no window to show it. The rule (core/plugin_window_close.hpp, shared with the new
+// window): the plugin's MAIN open window stops it, exactly as the Stop key on its Fitted modules row does - the same FOXAPI_OP_DECODER_STOP, so the engine's own
+// stop does the rest (the instances put down, a recording closed, a granted transmit window ended, the run state stored as stopped) and this does none of it - and
+// the plugin's other windows close with it; a secondary view (a map beside a table) closes alone. THE PAGE'S OWN KEY ONLY: the rail's switch rows close and open
+// windows through pluginWindows_ and MapPage::open directly and never come here, and neither does a plugin that is merely not wanted any more (AUTO's sleep).
+bool AppWindow::ownWindowKindOfId(const std::string& id, const std::string& plugin, cascade::core::OwnWindowKind& kind) {
+    using cascade::core::OwnWindowKind;
+    if (id == cascade::gui::imageWindowId(plugin)) { kind = OwnWindowKind::Image; return true; }
+    // "<title>###panel_<plugin>" and "<title>###instrument_<plugin>|<title>": the plugin's name is matched WHOLE, so a plugin whose name begins with another's is not mistaken for it.
+    const std::string panelTag = "###panel_";
+    const std::size_t pa = id.find(panelTag);
+    if (pa != std::string::npos && id.compare(pa + panelTag.size(), std::string::npos, plugin) == 0) { kind = OwnWindowKind::Panel; return true; }
+    const std::string instTag = "###instrument_" + plugin + "|";
+    if (id.find(instTag) != std::string::npos) { kind = OwnWindowKind::Instrument; return true; }
+    return false;
+}
+
+void AppWindow::pluginWindowClosed(const std::string& plugin, cascade::core::OwnWindowKind kind, const std::string& ownId) {
+    using cascade::core::OwnWindowKind;
+    std::vector<OwnWindowKind> others;
+    std::vector<std::string> hide;
+    for (const std::string& id : pluginWindows_.ids()) {
+        OwnWindowKind k = OwnWindowKind::Panel;
+        if (id == ownId || !ownWindowKindOfId(id, plugin, k)) { continue; }
+        others.push_back(k);
+        hide.push_back(id);
+    }
+    bool otherMap = false;
+    for (const MapPage& pg : mapPages_) {
+        if (pg.plugin == plugin && pg.open && kind != OwnWindowKind::Map) {
+            others.push_back(OwnWindowKind::Map);
+            otherMap = true;
+        }
+    }
+    if (!cascade::core::closingStopsPlugin(kind, others)) { return; }
+    // The module's file, from the table's own rows by display name; a row that is not there (the plugin was removed while its window was open) has nothing to stop.
+    const std::string key = cascade::gui::moduleFileForName(pluginLists().plugins, plugin);
+    bool stopped = true;
+    for (const cascade::gui::PluginRow& r : pluginLists().plugins) {
+        if (r.file == key) { stopped = r.stopped; }
+    }
+    if (!key.empty() && !stopped) { uiSubmit(cascade::core::cmd::makeText(FOXAPI_OP_DECODER_STOP, key)); }
+    for (const std::string& id : hide) { pluginWindows_.hide(id); }
+    if (otherMap) {
+        for (MapPage& pg : mapPages_) {
+            if (pg.plugin == plugin) { pg.open = false; }
+        }
+    }
 }
 
 void AppWindow::resetPageWindows() {
@@ -11682,6 +11797,7 @@ void AppWindow::applyInputScript(long frame) {
                 if (st.arg == "backspace") { k = ImGuiKey_Backspace; }
                 if (st.arg == "escape") { k = ImGuiKey_Escape; }
                 if (st.arg == "tab") { k = ImGuiKey_Tab; }
+                if (st.arg == "m") { k = ImGuiKey_M; }   // the Mute key (lane MU1: a test presses it over a plugin that holds the sound)
                 if (k != ImGuiKey_None) {
                     io.AddKeyEvent(k, true);
                     io.AddKeyEvent(k, false);
@@ -15207,6 +15323,8 @@ void AppWindow::drawPluginWindows() {
             }
         }
         endPage();
+        // THE PAGE'S OWN CLOSE KEY (or the operating system closing its window): the only thing that clears `open` inside this loop (0.99.120, lane PW1).
+        if (!page.open) { pluginWindowClosed(page.plugin, cascade::core::OwnWindowKind::Map, std::string()); }
     }
 
     // OUTSIDE the map pages on purpose, so it is a sibling of them rather
@@ -15336,7 +15454,10 @@ void AppWindow::drawPluginWindows() {
             }
         }
         endPage();
-        if (!imageOpen) { pluginWindows_.hide(id); }
+        if (!imageOpen) {
+            pluginWindows_.hide(id);
+            pluginWindowClosed(im.plugin, cascade::core::OwnWindowKind::Image, id);
+        }
     }
 
     drawDecoderWindow();
@@ -15383,7 +15504,10 @@ void AppWindow::drawPluginWindows() {
             drawPluginRows(p.plugin, "", p.headings, p.rows);
         }
         endPage();
-        if (!panelOpen) { pluginWindows_.hide(id); }
+        if (!panelOpen) {
+            pluginWindows_.hide(id);
+            pluginWindowClosed(p.plugin, cascade::core::OwnWindowKind::Panel, id);
+        }
     }
 
     // INSTRUMENT windows: a face drawn as equipment, its memory beneath.
@@ -15505,7 +15629,10 @@ void AppWindow::drawPluginWindows() {
             }
         }
         endPage();
-        if (!open) { pluginWindows_.hide(id); }
+        if (!open) {
+            pluginWindows_.hide(id);
+            pluginWindowClosed(in.plugin, cascade::core::OwnWindowKind::Instrument, id);
+        }
     }
 }
 
@@ -16793,17 +16920,40 @@ std::string AppWindow::muteBannerSubject() {
     return c.muteSubject;
 }
 
+cascade::gui::MuteHolders AppWindow::muteHoldersNow() {
+    const PluginListCache& c = pluginLists();
+    return cascade::gui::muteHolders(uiState_, c.ownSound, c.dataOnly);
+}
+
 std::string AppWindow::muteBannerWords(bool& playing) {
     // The latch holds and a plugin's (or the patch's) own sound is playing: the banner stays, with its key, and says
     // what is true. (fact.mute.subject is empty then, so muteBannerSubject names nobody.)
     const std::string sounding = pluginLists().muteKeptRunning ? cascade::gui::programmeNote(uiState_) : std::string();
-    playing = !sounding.empty();
-    if (playing) { return sounding; }
-    const std::string who = muteBannerSubject();
-    if (who.empty()) { return {}; }
-    std::string words;
-    cascade::core::formatUtf8(words, tr("Sound muted by %s"), who.c_str());
+    const std::string starved = cascade::gui::starvedNote(cascade::gui::parseStarvedFact(pluginLists().starved));   // lane MU1: decoders denied part of the stream
+    playing = !sounding.empty() && starved.empty();   // (the neutral ink only while there is nothing to warn of)
+    if (!sounding.empty()) { return starved.empty() ? sounding : sounding + " " + starved; }
+    // LANE MU1 (0.99.120): a plugin that holds the sound and plays none is said at once, latch or not - the lamp is the user's own mute now, and the
+    // banner with its "Stop plugin" key is the one place that explains the silence and puts it right. And a decoder denied part of the stream says so.
+    std::string words = cascade::gui::pluginHoldNote(uiState_, muteHoldersNow());   // each kind of holder in its own sentence (lane MU2)
+    if (words.empty()) {
+        const std::string who = muteBannerSubject();
+        if (!who.empty()) { cascade::core::formatUtf8(words, tr("Sound is held by %s, which is not playing anything."), who.c_str()); }
+    }
+    if (!starved.empty()) { words += (words.empty() ? "" : " ") + starved; }
     return words;
+}
+
+std::string AppWindow::muteBannerKeys() {
+    std::string keys;
+    const auto add = [&](const std::string& key) {
+        if (key.empty()) { return; }
+        const std::string have = "\n" + keys + "\n";
+        if (have.find("\n" + key + "\n") != std::string::npos) { return; }
+        keys += (keys.empty() ? "" : "\n") + key;
+    };
+    for (const cascade::gui::MuteCauseRow& m : pluginLists().muteCauses) { add(m.key); }
+    for (const cascade::gui::StarvedDecoder& d : cascade::gui::parseStarvedFact(pluginLists().starved)) { add(d.key); }
+    return keys;
 }
 
 void AppWindow::drawMuteBanner(const cascade::gui::MuteBannerLayout& mb, const ImVec2& barTL,
@@ -16855,9 +17005,7 @@ void AppWindow::drawMuteBanner(const cascade::gui::MuteBannerLayout& mb, const I
     ImGui::SetCursorScreenPos(ImVec2(barTL.x + mb.keyX, barTL.y + mb.keyY));
     if (ImGui::SmallButton(trId("Stop plugin##mute_banner"))) {
         // The plugins the banner is displaying, as one command.
-        std::string keys;
-        for (const cascade::gui::MuteCauseRow& m : pluginLists().muteCauses) { keys += (keys.empty() ? "" : "\n") + m.key; }
-        uiSubmit(cascade::core::cmd::makeText(FOXAPP_OP_DECODER_STOP_LIST, keys, 1));
+        uiSubmit(cascade::core::cmd::makeText(FOXAPP_OP_DECODER_STOP_LIST, muteBannerKeys(), 1));
     }
     hovered = hovered || ImGui::IsItemHovered();
     const ImVec2 k0 = ImGui::GetItemRectMin();
@@ -17426,6 +17574,7 @@ bool AppWindow::readFactText(const char* key, std::string& out) {
 void AppWindow::refreshStatusLines() {
     cascade::core::EngineStatusText& t = statusLines_;
     readFactText("fact.status.sourceError", t.sourceError);
+    readFactText("fact.source.standin", statusStandIn_);
     readFactText("fact.status.gpsRefusal", t.gpsRefusal);
     readFactText("fact.status.catalogError", t.catalogError);
     readFactText("fact.status.bandPlanError", t.bandPlanError);
@@ -18010,6 +18159,9 @@ const AppWindow::PluginListCache& AppWindow::pluginLists() {
     readFactText("fact.mute.keptRunning", c.factText);
     c.muteKeptRunning = c.factText == "1";
     readFactText("fact.plugin.lastDenied", c.lastDenied);
+    readFactText("fact.mute.ownSound", c.ownSound);
+    readFactText("fact.mute.dataOnly", c.dataOnly);
+    readFactText("fact.plugin.starved", c.starved);
     c.decoderCensus = cascade::gui::censusOf(c.plugins, cascade::gui::kDecoderCaps);
     return c;
 }
@@ -19393,8 +19545,11 @@ void AppWindow::drawRecorderSection() {
         // playing is not muting, so its take gets no warning.
         if (cascade::gui::audioHardMuted(uiState_) && uiState_.audioMutedBy[0] != '\0') {
             ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::warning());
-            ImGui::TextWrapped(tr("Muted by %s - this take is silent"),
-                               uiState_.audioMutedBy);
+            if (cascade::gui::pluginMuteDown(uiState_)) {   // a plugin has the sound and plays none (lane MU1)
+                ImGui::TextWrapped("%s", cascade::gui::pluginTakeSilentLine(muteHoldersNow()).c_str());
+            } else {                                        // the user's own Mute key over a plugin's sound
+                ImGui::TextWrapped(tr("Muted by %s - this take is silent"), uiState_.audioMutedBy);
+            }
             ImGui::PopStyleColor();
         }
     }

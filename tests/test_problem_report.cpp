@@ -703,6 +703,49 @@ int main() {
                    .empty());
     }
 
+    // --- A REPORT THAT IS ONLY THE TRANSLATION KEY'S PREFIX CANNOT BE SENT ----
+    // The SUGGEST A BETTER TRANSLATION key starts the box "Translation (<code>): ";
+    // that is 17 characters, so the length rule passed it and SEND worked with
+    // nothing written. Made-up examples only.
+    {
+        const std::string need =
+            "Write your suggested wording after the colon, and say which sentence it is for.";
+        // The bare prefix, in every shape the box can hold it.
+        for (const char* bare :
+             {"Translation (es): ", "Translation (es):", "  Translation (de):  ",
+              "Translation (es):\t \r\n  ", "\n\nTranslation (fr): \n", "Translation (): ",
+              "Translation ():", "Translation (capture): ", "Translation (pt-BR): "}) {
+            CHECK(isBareTranslationReportPrefix(bare));
+            CHECK(validateProblemReportText(bare) == need);
+        }
+        // Text typed after the colon, however short, is a report.
+        for (const char* ok :
+             {"Translation (es): Guardar", "Translation (es): x", "Translation (es):x",
+              "Translation (es):\nSAVE should be Guardar, not Salvar"}) {
+            CHECK(!isBareTranslationReportPrefix(ok));
+            CHECK(validateProblemReportText(ok).empty());
+        }
+        // An ordinary report, and one that only mentions the word or the prefix, is ordinary.
+        CHECK(validateProblemReportText("The waterfall froze when I tuned").empty());
+        CHECK(validateProblemReportText("Translation is wrong on the settings page").empty());
+        CHECK(validateProblemReportText("The Spanish is odd. Translation (es): is how it starts").empty());
+        CHECK(validateProblemReportText("Please see Translation (es): Guardar for the sentence").empty());
+        CHECK(!isBareTranslationReportPrefix("About Translation (es):"));
+        CHECK(!isBareTranslationReportPrefix("Translation (es"));
+        CHECK(!isBareTranslationReportPrefix("Translation es):"));
+        CHECK(!isBareTranslationReportPrefix("Translation (a) b):"));
+        CHECK(!isBareTranslationReportPrefix("translation (es):"));
+        CHECK(!isBareTranslationReportPrefix(""));
+        // Empty and too-short text keep the OLD reason: the new sentence is only for the prefix.
+        CHECK(validateProblemReportText("") == validateFeatureRequestText(""));
+        CHECK(validateProblemReportText("") != need);
+        CHECK(validateProblemReportText("Transla") == validateFeatureRequestText("Transla"));
+        CHECK(!validateProblemReportText("Transla").empty());
+        CHECK(validateProblemReportText("Transla").find("Write your suggested") == std::string::npos);
+        // The feature request's own rule is not touched: it has no such prefix to guard.
+        CHECK(validateFeatureRequestText("Translation (es): ").empty());
+    }
+
     // --- FOXSDR_PROBLEM_URL is honoured, the default is the real host, and it
     //     is a different seam from FOXSDR_FEATURE_URL ------------------------
     {

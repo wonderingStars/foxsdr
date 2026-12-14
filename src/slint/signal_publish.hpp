@@ -23,6 +23,7 @@
 #include <slint.h>
 
 #include "main.h"
+#include "core/plugin_pressure.hpp"
 #include "plugin_kit.hpp"
 #include "signal_logic.hpp"
 #include "slow_radio.hpp"
@@ -140,6 +141,16 @@ private:
     // CF3, the slow-radio banner: its rows from the engine's facts, every tick; the user's answer to one.
     void publishSlowRadios();
     void slowRadioChosen(int radio, int choice, int serial);
+    // (lane TB1) "This computer is short of processor time.": the offer's strip, from fact.pluginPressure every tick; its three answers. The ticks are the user's, by plugin id,
+    // and start again from the engine's pre-ticks only for a new offer (a new serial). Nothing here closes a plugin: "Close these" sends the ticked ids to the engine.
+    void publishPressure();
+    void pressureTick(const std::string& id);
+    void pressureClose();
+    void pressureKeep();
+    cascade::core::WireOffer pressureOffer_;
+    std::map<std::string, bool> pressureTicks_;
+    std::uint64_t pressureTickSerial_ = 0;
+    std::string pressureSig_;
     int slowSeam_ = 0;   // a bounded run's made-up slow rows (FOXSDR_SLINT_TEST_SLOW, setBounded); 0 = the engine's facts
     std::vector<foxsdr::slintslow::Row> slowRows_;
     std::vector<bool> slowRestarting_;

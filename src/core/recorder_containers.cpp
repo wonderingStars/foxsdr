@@ -55,6 +55,16 @@ public:
         (void)w_.addCapture(centreHz, ns, nullptr);
         (void)w_.flushMetadata(nullptr);   // a crash after a retune still leaves the metadata that says so
     }
+    // The disk could not keep up and the recorder dropped `frames` frames here (core/recorder.hpp): the capture says where, as an annotation at the first sample
+    // that follows the gap. The reader sees the hole instead of a recording that quietly runs together.
+    void gap(std::uint64_t frames) override {
+        cascade::source::iqfile::SigmfAnnotation a;
+        a.sampleStart = w_.samplesWritten();
+        a.label = "gap";
+        a.comment = std::to_string(frames) + " samples were not recorded here: the disk could not keep up";
+        (void)w_.addAnnotation(a, nullptr);
+        (void)w_.flushMetadata(nullptr);
+    }
     bool close() override { std::string ignore; return w_.close(&ignore); }
 private:
     cascade::source::iqfile::SigmfWriter w_;
@@ -83,6 +93,7 @@ bool openIqContainer(const Recorder::OpenRequest& req, Recorder::OpenedFile& out
     opened.kind = req.kind;
     opened.sampleFormat = req.sampleFormat;
     opened.container = req.container;
+    opened.sampleRateHz = req.sampleRateHz;
     opened.path = used;
     std::string err;
     if (req.container == kIqContainerRf64) {

@@ -84,6 +84,8 @@ void S5Publisher::wire() {
     p_->rebuild();
 }
 
+void S5Publisher::openMore() { p_->rows.openMore(); }
+
 void S5Publisher::tick(long tickNo) {
     // about twice a second the rows are read again from the facts; at once after any action or answer
     if (p_->rows.dirty() || tickNo - p_->lastRebuildTick >= 15) {

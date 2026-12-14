@@ -206,6 +206,8 @@ void Engine::restoreExtraRadioDevice(const std::string& kind, const std::string&
         installSource(std::move(dev));
         rx().sourceKind_ = kind;
         adoptKiwiRadio();
+        noteNativeOpen(kind, args, true);
+        applyOneRadioRowsAndFollow();
         cascade::core::health::noteRadioOpen(kind);
         healthWatchSamples(kind);
         applyConverterForSource();
@@ -242,6 +244,8 @@ void Engine::restoreExtraRadioDevice(const std::string& kind, const std::string&
     if (!waitMayCure) { armSavedRadioArrival(failedReason); }   // not plugged in: opened when it arrives, as the first radio's is
     rx().sourceError_ = cascade::gui::radioNotOpenedSentence(cascade::gui::notOpenedName(kind, label), rx().sourceError_);
     rx().refusal_ = rx().sourceError_;
+    noteNativeOpen(kind, args, false);
+    applyOneRadioRowsAndFollow();
 }
 
 void Engine::restoreSavedRadios(const cascade::core::AppConfig& cfg) {

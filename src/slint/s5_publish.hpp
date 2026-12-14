@@ -39,6 +39,7 @@ public:
 
     void wire();                                  // registers LaneS5.act (once, after the window is created)
     void tick(long tickNo);                       // refreshes the rows whose facts moved (a few times a second)
+    void openMore();                              // opens "More source controls" (the search's way to a control inside)
     void onAnswer(const FoxCommandResult& r);     // the engine's answer to an op this publisher sent (others are ignored)
     // `state s5.<what>` for the drive scripts
     std::string readState(const std::string& what, std::string& out) const;

@@ -532,10 +532,38 @@ int main() {
         std::printf("\n");
         CHECK(scanned > 100);  // a scan that found no tree checks nothing
 
-        // The watchdog defines it; app_window.cpp wires it; nothing else may.
+        // The watchdog defines it; the two windows each wire it once; nothing else may.
         const std::set<std::string> expected{"core/hang_watchdog.cpp", "core/hang_watchdog.hpp",
-                                             "gui/app_window.cpp"};
+                                             "gui/app_window.cpp", "slint/window_watch.cpp"};
         CHECK(users == expected);
+
+        // THE NEW WINDOW'S WIRING (lane SW1): the same two lines, in the one place that fills user_wait.hpp's hooks.
+        const std::string watch = liveCode(readFile(src / "slint" / "window_watch.cpp"));
+        CHECK(countOf(watch, "foxsdr::slintwait::hooks().pause = [this] { dog_.pauseUser(); };") == 1u);
+        CHECK(countOf(watch, "foxsdr::slintwait::hooks().resume = [this] { dog_.resumeUser(); };") == 1u);
+        CHECK(countOf(watch, "pauseUser") == 1u);
+        CHECK(countOf(watch, "resumeUser") == 1u);
+        // ...and every wait on a person in that window is inside one of the brackets. ShellExecute is named in three places only: the shared "open" helper
+        // (made through shellOpen), the update installer and the driver installer (each on a worker thread of its own, so the window thread never waits).
+        std::size_t shellCalls = 0, picks = 0, picksBracketed = 0;
+        for (const fs::directory_entry& e : fs::directory_iterator(src / "slint")) {
+            const std::string ext = e.path().extension().string();
+            if (ext != ".cpp" && ext != ".hpp") { continue; }
+            const std::string code = liveCode(readFile(e.path()));
+            const std::string name = e.path().filename().string();
+            const std::size_t calls = countOf(code, "::ShellExecuteW(") + countOf(code, "::ShellExecuteExW(") + countOf(code, "::ShellExecuteA(") + countOf(code, "::ShellExecuteExA(");
+            if (calls != 0) {
+                CHECK(calls == 1u && (name == "user_wait.hpp" || name == "host_duties.cpp" || name == "signal_publish.cpp"));
+                shellCalls += calls;
+            }
+            picks += countOf(code, "cascade::core::pickFile(");
+            picksBracketed += countOf(code, "slintwait::dialog([&] { return cascade::core::pickFile(");
+        }
+        CHECK(shellCalls == 3u);
+        CHECK(picks >= 4u && picks == picksBracketed);
+        const std::string mainCpp = liveCode(readFile(src / "slint" / "main.cpp"));
+        CHECK(countOf(mainCpp, "foxsdr::slints2::chooseFolderDialog()") == 1u);
+        CHECK(countOf(mainCpp, "folder = foxsdr::slints2::chooseFolderDialog();") == 1u);
 
         // Inside app_window.cpp, every mention is within watchdogShellHooks(),
         // once for each side of the bracket, and every native-wait call site goes

@@ -54,6 +54,7 @@ public:
 
     void wire();                                   // registers LaneS3.act (once, after the window is created)
     void tick(long tickNo);                        // refreshes the rows (a few times a second)
+    void openRawFiles();                           // ticks "Raw files and the whole-file waterfall" (the search's way to a row under it)
     void onAnswer(const FoxCommandResult& r);      // the engine's answer to an op this publisher sent (others are ignored)
     // `state s3.<what>` for the drive scripts
     std::string readState(const std::string& what, std::string& out) const;

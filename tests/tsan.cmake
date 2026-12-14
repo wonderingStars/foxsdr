@@ -49,7 +49,7 @@ set(CASCADE_TSAN_TESTS
     test_converter_app_paths test_converter_routing
     # the plugin runner and the host API plugins call from their own threads
     test_plugin_runner test_plugin_destroy_reentry test_plugin_api test_plugin_audio
-    test_plugin_poll_bound test_plugin_ui test_plugin_abi3_compat test_plugin_repo
+    test_plugin_poll_bound test_plugin_ui test_plugin_abi3_compat test_plugin_repo test_plugin_workers
     # sources with threads of their own, and the vendor-call guard
     test_sdrplay_stall test_sdrplay_source test_sdrplay_service test_soapy_read_bound
     test_soapy_vendor_guard test_vendor_guard test_iq_file_source test_pluto_source

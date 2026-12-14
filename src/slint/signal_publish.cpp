@@ -1,6 +1,7 @@
 // signal_publish.cpp - the SIGNAL bank's publisher (signal_publish.hpp): the host's models (signal_logic.hpp) as the window's generated structs, the
 // window's gestures as the ImGui drawers' own commands. SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "signal_publish.hpp"
+#include "user_wait.hpp"
 #include "safe_text.hpp"
 
 #include "desk_logic.hpp"
@@ -28,6 +29,7 @@
 #include "core/freq_import.hpp"
 #include "core/i18n.hpp"
 #include "core/iq_file_box.hpp"
+#include "core/plugin_pressure_text.hpp"
 #include "core/radio_events.hpp"
 #include "core/radio_setup.hpp"
 #include "core/thread_beats.hpp"
@@ -277,8 +279,13 @@ void SignalPublisher::pollSetup() {
     }
     if (fixStep.clear_install_status) { s.installStatus.clear(); }
     if (fixStep.clear_target) { opts_.rtl_fix_target.clear(); }
-    if (s.probe.poll() && s.probe.state() == rs::Probe::State::TimedOut) {
-        cascade::core::diagWarnf("radio setup: the probe did not finish in %lld s - not waiting for it any longer", static_cast<long long>(rs::kProbeBudget.count() / 1000));
+    if (s.probe.poll()) {
+        if (s.probe.state() == rs::Probe::State::TimedOut) {
+            cascade::core::diagWarnf("radio setup: the probe did not finish in %lld s - not waiting for it any longer", static_cast<long long>(rs::kProbeBudget.count() / 1000));
+        } else if (s.probe.inventory().vmware.held()) {
+            // A USB DEVICE VMWARE HOLDS (lane VM1): said once for each check that finds it (the page's own words are the window's).
+            cascade::core::diagLogf("radio setup: %s", rs::vmwareHoldLogText(s.probe.inventory().vmware).c_str());
+        }
     }
     opts_.setup_checking = s.probe.running();
     opts_.setup_have_answer = s.probe.finished() > 0;
@@ -338,6 +345,17 @@ void SignalPublisher::pollSetup() {
     opts_.setup_show_page = f.showPage;
     s.shown = f;
     opts_.setup_verdict = s.recheck.sentences(f, s.probe.finished());
+    // A USB DEVICE VMWARE HOLDS (lane VM1): a notice above the findings, in the same three lines (title, what, what to do); not a finding of the check, so nothing counts it. The saved radio is
+    // named only when it did not open (fact.source.keep names a radio's kind, fact.status.restoreKeepLabel its label).
+    if (f.vmware.held()) {
+        const std::string keep = fact("fact.source.keep");
+        const bool radioKept = !keep.empty() && keep != "file" && keep != "soundcard";
+        SetupFinding o;
+        o.title = rs::vmwareHoldTitle();
+        o.explanation = rs::vmwareHoldExplanation(radioKept ? fact("fact.status.restoreKeepLabel") : std::string());
+        o.install = rs::vmwareHoldAdvice();
+        opts_.findings.push_back(std::move(o));
+    }
     for (const rs::Finding& x : f.items) {
         SetupFinding o;
         o.title = x.title;
@@ -452,7 +470,7 @@ void SignalPublisher::openLink(const std::string& url) {
     if (url.rfind("https://", 0) != 0) { return; }
     cascade::core::diagLogf("radio setup: opening %s", url.c_str());
 #if defined(_WIN32)
-    ::ShellExecuteW(nullptr, L"open", widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    foxsdr::slintwait::openWithShell(widen(url));
 #else
     std::string why;
     if (!foxsdr::slintdesk::openAddress(url, &why)) { cascade::core::diagLogf("radio setup: %s", why.c_str()); }
@@ -547,7 +565,7 @@ void SignalPublisher::importBrowse() {
     }
     rq.allFilesName = tr("All files (*.*)");
     std::string chosen;
-    if (cascade::core::pickFile(rq, chosen) && !chosen.empty()) { importPath(chosen); }
+    if (foxsdr::slintwait::dialog([&] { return cascade::core::pickFile(rq, chosen); }) && !chosen.empty()) { importPath(chosen); }
 }
 
 bool SignalPublisher::autoSetupStarted() const { return setup_->autoStarted; }
@@ -638,7 +656,7 @@ void SignalPublisher::iqBrowse() {
         chosen = *filePickSeam_;
         got = !chosen.empty();
     } else {
-        got = cascade::core::pickFile(rq, chosen);
+        got = foxsdr::slintwait::dialog([&] { return cascade::core::pickFile(rq, chosen); });
     }
     if (!got || chosen.empty()) {
         cascade::core::diagLogf("source: the I/Q file dialog was closed without a choice");
@@ -1133,6 +1151,100 @@ void SignalPublisher::publishSlowRadios() {
     ui_.set_slow_radios(model);
 }
 
+void SignalPublisher::publishPressure() {
+    std::string text;
+    cascade::core::WireOffer fresh;
+    if (!table_.fact("fact.pluginPressure", text) || !cascade::core::decodeOffer(text, fresh)) {
+        if (!pressureSig_.empty()) {
+            pressureSig_.clear();
+            pressureOffer_ = cascade::core::WireOffer{};
+            ui_.set_pressure_shown(false);
+            ui_.set_pressure_rows(std::make_shared<slint::VectorModel<::PressureRow>>());
+        }
+        return;
+    }
+    namespace words = cascade::core::pressure_text;
+    pressureOffer_ = std::move(fresh);
+    if (pressureOffer_.serial != pressureTickSerial_) {
+        pressureTicks_.clear();
+        pressureTickSerial_ = pressureOffer_.serial;
+    }
+    // THE ROWS: a heading before each group (the ones nothing is using, then the ones in use), then each plugin with its cost and, in use, why.
+    std::vector<::PressureRow> rows;
+    bool unusedHead = false;
+    bool inUseHead = false;
+    bool any = false;
+    float wantH = 62.0f;   // header 28 + body 34, and the strip's own padding
+    std::string sig = std::to_string(pressureOffer_.serial) + "|" + words::title();
+    for (const cascade::core::OfferItem& it : pressureOffer_.items) {
+        const bool unused = it.reason == cascade::core::UseReason::None;
+        if ((unused && !unusedHead) || (!unused && !inUseHead)) {
+            (unused ? unusedHead : inUseHead) = true;
+            ::PressureRow head{};
+            head.kind = 0;
+            head.label = ss(unused ? words::unusedHead() : words::inUseHead());
+            rows.push_back(head);
+            wantH += 22.0f;
+        }
+        const auto found = pressureTicks_.find(it.id);
+        const bool ticked = found != pressureTicks_.end() ? found->second : it.preTicked;
+        any = any || ticked;
+        ::PressureRow row{};
+        row.kind = 1;
+        row.id = ss(it.id);
+        row.label = ss(it.name);
+        row.note = ss(words::itemNote(it));
+        row.ticked = ticked;
+        rows.push_back(row);
+        wantH += 26.0f;
+        sig += "|" + it.id + (ticked ? "+" : "-") + words::itemNote(it);
+    }
+    if (sig == pressureSig_) { return; }
+    pressureSig_ = sig;
+    auto model = std::make_shared<slint::VectorModel<::PressureRow>>();
+    for (const ::PressureRow& r : rows) { model->push_back(r); }
+    ui_.set_pressure_rows(model);
+    ui_.set_pressure_title(ss(words::title()));
+    ui_.set_pressure_body(ss(words::body()));
+    ui_.set_pressure_close(ss(words::closeKey()));
+    ui_.set_pressure_keep(ss(words::keepKey()));
+    ui_.set_pressure_can_close(any);
+    ui_.set_pressure_want_h(wantH);
+    ui_.set_pressure_shown(true);
+}
+
+void SignalPublisher::pressureTick(const std::string& id) {
+    for (const cascade::core::OfferItem& it : pressureOffer_.items) {
+        if (it.id != id) { continue; }
+        const auto found = pressureTicks_.find(id);
+        const bool now = found != pressureTicks_.end() ? found->second : it.preTicked;
+        pressureTicks_[id] = !now;
+        break;
+    }
+    pressureSig_.clear();   // the next tick of the publisher draws it again
+    publishPressure();
+}
+
+void SignalPublisher::pressureClose() {
+    std::string ids;
+    for (const cascade::core::OfferItem& it : pressureOffer_.items) {
+        const auto found = pressureTicks_.find(it.id);
+        if (found != pressureTicks_.end() ? found->second : it.preTicked) {
+            if (!ids.empty()) { ids += '\n'; }
+            ids += it.id;
+        }
+    }
+    if (ids.empty()) { return; }
+    const cascade::core::cmd::QueuedCommand q = cascade::core::cmd::makeText(FOXAPP_OP_PLUGIN_PRESSURE, ids, 1, static_cast<std::int64_t>(pressureOffer_.serial));
+    send(Command{q, grantFor(q.c.op), true});
+}
+
+void SignalPublisher::pressureKeep() {
+    cascade::core::cmd::QueuedCommand q;
+    q.c = cascade::core::cmd::makeInt(FOXAPP_OP_PLUGIN_PRESSURE, 2, static_cast<std::int64_t>(pressureOffer_.serial));
+    send(Command{q, grantFor(q.c.op), true});
+}
+
 void SignalPublisher::slowRadioChosen(int radio, int choice, int serial) {
     const cascade::core::cmd::QueuedCommand q = foxsdr::slintslow::answer(radio, choice, static_cast<std::uint64_t>(serial));
     send(Command{q, grantFor(q.c.op), true});
@@ -1155,6 +1267,7 @@ void SignalPublisher::publish(const FoxReceiverState& state) {
     state_ = state;
     pollSdrPlay();
     publishSlowRadios();
+    publishPressure();
     const std::int64_t nowMs = static_cast<std::int64_t>(nowS() * 1000.0);
     pollSetup();
     pollImport();
@@ -1290,6 +1403,9 @@ void SignalPublisher::wire() {
     ev.on_iq_browse([this] { iqBrowse(); });
     ev.on_sdrplay_restart([this] { sdrPlayRestartPressed(); });
     ui_.on_slow_radio_choice([this](int radio, int choice, int serial) { slowRadioChosen(radio, choice, serial); });
+    ui_.on_pressure_tick([this](slint::SharedString id) { pressureTick(std::string(id)); });
+    ui_.on_pressure_close_these([this] { pressureClose(); });
+    ui_.on_pressure_keep_all([this] { pressureKeep(); });
     // INSTALL DRIVER beside the failed-open sentence: the Radio setup page's install, for the interface the bus check found for THIS failure (nothing when none was found - the key is not drawn then)
     ev.on_rtl_driver_install([this] {
         if (!opts_.rtl_fix_target.empty()) { startInstall(opts_.rtl_fix_target); }

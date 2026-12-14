@@ -2185,6 +2185,8 @@ int32_t ApiHostImpl::validate(const ApiSession& s, const FoxCommand& c, const Fo
                 if (!offered) { return FOXAPI_OUT_OF_RANGE; }
             }
             return (c.ival[1] == 0 || c.ival[1] == 1) ? FOXAPI_OK : FOXAPI_OUT_OF_RANGE;
+        case FOXAPP_OP_PLUGIN_PRESSURE:
+            return (c.ival[0] >= 1 && c.ival[0] <= 4) ? FOXAPI_OK : FOXAPI_OUT_OF_RANGE;
         case FOXAPP_OP_PLUGIN_REENABLE:
             // Switching a faulted plugin back on is a person's decision at this computer (plugin containment P1): a remote session is refused
             // here as well as by the general rule above and again where the op is applied.
@@ -2514,6 +2516,7 @@ void ApiHostImpl::applyTestHook(const Pending& p, FoxCommandResult& r, const std
         // that frequency (so tuning there mutes, by that name, in the next
         // pass). An empty value takes them all away: with none running, the
         // latch the pass keeps after a tune-away lets go.
+        // A plugin with sound of its own (CASCADE_CAP_AUDIO_OUT, lane MU2) is marked ":sound" after its frequency ("name@hz:sound"); without it the plugin is a data decoder.
         engine_.muteStates_.clear();
         std::size_t a = 0;
         while (a < val.size()) {
@@ -2526,6 +2529,7 @@ void ApiHostImpl::applyTestHook(const Pending& p, FoxCommandResult& r, const std
                 m.key = m.name + ".dll";  // a module's file name, as pluginKey gives one: not its name
                 m.running = true;
                 m.mutes = true;
+                m.ownSound = one.find(":sound", at) != std::string::npos;
                 cascade::core::MutePreset ps;
                 ps.frequencyHz = std::atof(one.c_str() + at + 1);
                 ps.label = m.name;

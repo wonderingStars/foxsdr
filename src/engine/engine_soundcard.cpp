@@ -256,6 +256,8 @@ void Engine::pollSoundCard() {
             // The config goes on naming the card (restoreKeep_ was set when
             // the restore asked), and now the combo says so too.
             rx().restoreKeepLabel_ = std::string(tr("Sound card")) + ": " + r.wanted.device;
+            // THE GENERATOR IS WHAT RUNS, SAID (lane RF2): as for a saved radio that did not open. A card that is not connected has its own line above.
+            if (!missing && rx().sourceKind_ == "siggen") { rx().sourceError_ = cascade::gui::radioNotOpenedSentence(rx().restoreKeepLabel_, rx().sourceError_); }
         }
         cascade::core::diagWarnf("source: the sound card (%s) did not open%s",
                                  cascade::source::loggableSoundCardDescription(r.wanted).c_str(),

@@ -3,10 +3,14 @@
 // the GPU Engine counter if present) and checks only that what it reports is in range and marked available or not.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <limits>
+#include <memory>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -317,6 +321,92 @@ void testRealSources() {
 #endif
 }
 
+// A GPU read that holds until it is let go: what the sampler's caller must never wait for.
+struct Gate {
+    std::mutex mu;
+    std::condition_variable cv;
+    bool open = false;
+    std::atomic<int> reads{0};
+    std::atomic<int> done{0};
+    void release() {
+        { std::lock_guard<std::mutex> lk(mu); open = true; }
+        cv.notify_all();
+    }
+};
+
+ResourceSources gated(const std::shared_ptr<Gate>& g) {
+    ResourceSources s;
+    s.workingSet = [](std::uint64_t& b) { b = 1234; return true; };
+    s.gpuInstances = [g](std::vector<GpuInstance>&) {
+        ++g->reads;
+        std::unique_lock<std::mutex> lk(g->mu);
+        g->cv.wait_for(lk, std::chrono::seconds(10), [&] { return g->open; });
+        ++g->done;
+        return false;
+    };
+    return s;
+}
+
+template <class F>
+bool within5s(F f) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (!f()) {
+        if (std::chrono::steady_clock::now() > end) { return false; }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return true;
+}
+
+double msSince(std::chrono::steady_clock::time_point t) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count(); }
+
+void testSampler() {
+    {   // nothing is read until it is asked for
+        auto g = std::make_shared<Gate>();
+        ResourceSampler s(gated(g));
+        ResourceSnapshot out;
+        double cost = 0;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        CHECK(!s.take(out, cost) && g->reads.load() == 0);
+    }
+    {   // the caller does not wait for a held read; requests made meanwhile are absorbed; the reading is handed over once
+        auto g = std::make_shared<Gate>();
+        ResourceSampler s(gated(g));
+        ResourceSnapshot out;
+        double cost = 0;
+        const auto began = std::chrono::steady_clock::now();
+        s.request();
+        CHECK(msSince(began) < 1000.0);
+        CHECK(within5s([&] { return g->reads.load() == 1; }));
+        const auto again = std::chrono::steady_clock::now();
+        for (int i = 0; i < 100; ++i) { s.request(); CHECK(!s.take(out, cost)); }
+        CHECK(msSince(again) < 1000.0);
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        g->release();
+        CHECK(within5s([&] { return s.take(out, cost); }));
+        CHECK(out.workingSetBytes.available && out.workingSetBytes.value == 1234);
+        CHECK(cost >= 50.0);
+        CHECK(!s.take(out, cost));
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        CHECK(g->reads.load() == 1);   // none was queued up behind the held one
+        s.request();                   // and the next one is read as usual
+        CHECK(within5s([&] { return s.take(out, cost); }));
+        CHECK(g->reads.load() == 2);
+    }   // an idle sampler's thread is joined here
+    {   // thrown away in the middle of a read: no wait, and the read ends by itself afterwards
+        auto g = std::make_shared<Gate>();
+        auto s = std::make_unique<ResourceSampler>(gated(g));
+        s->request();
+        CHECK(within5s([&] { return g->reads.load() == 1; }));
+        const auto began = std::chrono::steady_clock::now();
+        s.reset();
+        CHECK(msSince(began) < 1000.0);
+        CHECK(g->done.load() == 0);
+        g->release();
+        CHECK(within5s([&] { return g->done.load() == 1; }));
+        CHECK(within5s([&] { return g.use_count() == 1; }));   // the thread has ended and let go of the sources
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -326,5 +416,6 @@ int main() {
     testMeter();
     testPolicy();
     testRealSources();
+    testSampler();
     return testSummary("test_sys_resources");
 }

@@ -88,7 +88,7 @@ int main(int argc, char** argv) {
     CHECK(same(ShutdownGuard::kExitWedged, 3));
     CHECK(same(ShutdownGuard::kEndGraceMs, 5000u));
     CHECK(ShutdownGuard::Options{}.budgetMs == cascade::core::HangWatchdog::kShutdownThresholdMs);
-    CHECK(same(cascade::core::HangWatchdog::kShutdownThresholdMs, 56500u));
+    CHECK(same(cascade::core::HangWatchdog::kShutdownThresholdMs, 66500u));   // 56500 -> 66500 with the decoder threads' stop (0.99.120, lane DT2; hang_watchdog.hpp)
     CHECK(ShutdownGuard::Options{}.graceMs == ShutdownGuard::kEndGraceMs);
     CHECK(ShutdownGuard::Options{}.exitCode == 3);
 

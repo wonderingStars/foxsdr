@@ -3470,6 +3470,11 @@ void testMuteCauses() {
     CHECK(s.state().listSeq != before);  // the list moved listSeq
     CHECK_EQ(fact(s, "fact.mute.subject"), std::string("Alpha decoder and Beta decoder"));
     CHECK_EQ(std::string(s.state().audioMutedBy), fact(s, "fact.mute.subject"));  // the state's text, whole
+    // LANE MU2: neither stand-in declares sound of its own, so both are named as data decoders (one a line, "module file<TAB>name"), and nobody has sound of its own.
+    CHECK_EQ(fact(s, "fact.mute.dataOnly", &st), std::string("Alpha decoder.dll\tAlpha decoder\nBeta decoder.dll\tBeta decoder"));
+    CHECK(st > 0);   // served, and not empty
+    CHECK_EQ(fact(s, "fact.mute.ownSound", &st), std::string());
+    CHECK_EQ(st, 0);   // served (an engine that predates the fact says -1), and empty
     CHECK_EQ(fact(s, "fact.mute.keptRunning"), std::string("0"));
     CHECK_EQ(tuneAways(takeEvents(s)), 0);  // arriving on a preset is not a tune-away
 
@@ -3560,6 +3565,36 @@ void testMuteCauses() {
     CHECK_EQ(tuneAways(takeEvents(s)), 0);
     CHECK_EQ(count(s, FOXAPI_LIST_MUTE_CAUSES), 0);
     CHECK_EQ(fact(s, "fact.mute.keptRunning"), std::string("0"));
+
+    // LANE MU2, ONE OF EACH KIND: a plugin with sound of its own (marked ":sound") and a data decoder hold the audio together. The two facts split them, each in the order
+    // of fact.mute.subject, and the subject and the state's audioMutedBy still name both, as they always did.
+    {
+        CHECK_EQ(pumped(d.eng, s,
+                        testing::cmd(FOXAPI_OP_SETTING_SET, 0, 0, "test.muteBy=Gamma programme@145500000:sound;Alpha decoder@145500000"))
+                     .status(),
+                 FOXAPI_OK);
+        CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPI_OP_SET_FREQUENCY, 145.5e6)).status(), FOXAPI_OK);
+        CHECK(passUntil(d.eng, [&] { return count(s, FOXAPI_LIST_MUTE_CAUSES) == 2; }));
+        CHECK_EQ(fact(s, "fact.mute.subject"), std::string("Gamma programme and Alpha decoder"));
+        CHECK_EQ(std::string(s.state().audioMutedBy), std::string("Gamma programme and Alpha decoder"));
+        CHECK_EQ(fact(s, "fact.mute.ownSound"), std::string("Gamma programme.dll\tGamma programme"));
+        CHECK_EQ(fact(s, "fact.mute.dataOnly"), std::string("Alpha decoder.dll\tAlpha decoder"));
+        // Only a programme plugin: the data list is empty, so a reader that finds it empty treats every holder as it always did.
+        CHECK_EQ(pumped(d.eng, s,
+                        testing::cmd(FOXAPI_OP_SETTING_SET, 0, 0, "test.muteBy=Gamma programme@145500000:sound"))
+                     .status(),
+                 FOXAPI_OK);
+        CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPI_OP_SET_FREQUENCY, 100.0e6)).status(), FOXAPI_OK);
+        CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPI_OP_SET_FREQUENCY, 145.5e6)).status(), FOXAPI_OK);
+        CHECK(passUntil(d.eng, [&] { return count(s, FOXAPI_LIST_MUTE_CAUSES) == 1; }));
+        CHECK_EQ(fact(s, "fact.mute.ownSound"), std::string("Gamma programme.dll\tGamma programme"));
+        CHECK_EQ(fact(s, "fact.mute.dataOnly"), std::string());
+        CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPI_OP_SETTING_SET, 0, 0, "test.muteBy=")).status(), FOXAPI_OK);
+        CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPI_OP_SET_FREQUENCY, 100.0e6)).status(), FOXAPI_OK);
+        passes(d.eng, 6);
+        CHECK_EQ(fact(s, "fact.mute.ownSound"), std::string());   // nobody holds the audio: both facts are served and empty
+        CHECK_EQ(fact(s, "fact.mute.dataOnly"), std::string());
+    }
 
     // A SUBJECT LONGER THAN THE STATE'S FIELD: the fact is whole, the state's audioMutedBy is cut at 127 bytes.
     {

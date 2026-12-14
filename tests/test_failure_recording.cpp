@@ -264,6 +264,9 @@ void stalledTake(const char* what, bool iq, const char* tag, Write&& write, std:
         worstCallMs = std::max(worstCallMs, nowMs() - t0);
         ++blocks;
     }
+    // 0.99.120: the refusal is met by the take's own writer thread, a moment after the block that fills the stream's buffer was queued - the feeding thread never waits for it
+    // (a fast loop can offer thousands of blocks first): wait, bounded, for the writer to say so. No call above waited.
+    for (int i = 0; i < 500 && !rec.writeFailed(); ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
     CHECK(rec.writeFailed());
     CHECK(worstCallMs < 500.0);
     // STILL "recording": the status card's STALLED state is writeFailed() on a take that is

@@ -1,0 +1,9 @@
+#! frames=400 view=patch size=1500x932 plugins=pager-probe@1.0.0 pluginsdir=journey config=tour-profile-no-update-check.json patchdoc=journey-pager.patch FOXSDR_SLINT_PATCH_RUN=1
+# pw1-close-stops-table, the second start on the same scratch profile: the plugin that was stopped by closing its window is still stopped, and the patch (which comes back running) does not wake it.
+60 state kit.plugins == 1
++1 state workspace.plugin.pager-probe.stopped == 1
++1 click "Fit"
++3 click "START"
++60 state patchRunning == 1
++30 state workspace.plugin.pager-probe.stopped == 1
++1 shot "pw1-table-3-after-restart.png"

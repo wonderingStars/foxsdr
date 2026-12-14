@@ -61,6 +61,10 @@ const std::string kArgs2 = "serial=MR100002";
 const char* const kReopened = "The radio dropped off USB and has been reopened.";
 const char* const kKeepsDropping = "The radio keeps dropping off USB.";
 const char* const kNotReopened = "The radio dropped off USB and could not be reopened.";
+// ...and for a radio that STOPPED SENDING SAMPLES and is still on the bus (0.99.120, lane SH1): no USB arrival will ever come for it.
+const char* const kStalledReopened = "The radio stopped sending samples and has been reopened.";
+const char* const kStalledKeepsStopping = "The radio keeps stopping.";
+const char* const kStalledNotReopened = "The radio stopped sending samples and could not be reopened.";
 
 // --- the stand-in radio ----------------------------------------------------------------------------------------------------------
 struct Seen {   // what the last radio opened for these args was set to
@@ -145,8 +149,11 @@ private:
     bool open_ = false;
 };
 
+// The kind of radio the bus lists and the saved settings name: Mirics unless a case says otherwise (the stalled-radio cases run one case on each of the others).
+std::string g_kind = "mirisdr";
+
 std::unique_ptr<cascade::source::DeviceSource> makeFake(const std::string& kind) {
-    if (kind != "mirisdr") { return nullptr; }
+    if (kind != "mirisdr" && kind != "rtlsdr" && kind != "hackrf" && kind != "airspyhf" && kind != "rx888") { return nullptr; }
     return std::make_unique<FakeRadio>(kind);
 }
 
@@ -160,7 +167,7 @@ std::vector<cascade::source::SoapyDeviceInfo> fakeSoapy() { return {}; }
 void setBus(const std::vector<std::string>& args) {
     std::lock_guard<std::mutex> lk(g_busMutex);
     g_bus.clear();
-    for (const std::string& a : args) { g_bus.push_back({"mirisdr", "Mirics MSi2500", a}); }
+    for (const std::string& a : args) { g_bus.push_back({g_kind, "Stand-in radio", a}); }
 }
 // The transport of the open radio with these args fails, as one failed read that nothing could clear does.
 void drop(const std::string& args) {
@@ -301,6 +308,7 @@ struct AppWindowTestAccess {
     static bool running(AppWindow& a) { return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).rx().pipeline_.running() && !th::engine(a).rx().pipeline_.faulted(); }); }
     static bool faulted(AppWindow& a) { return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).rx().pipeline_.faulted(); }); }
     static void startReceiver(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).startReceiver(); }); }
+    static void stopReceiver(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).stopReceiver("the person"); }); }
     static std::string notice(AppWindow& a, std::size_t slot = 0) {
         return passseam::read<std::string>(th::engine(a), [&] { return th::engine(a).receivers_[slot] ? th::engine(a).receivers_[slot]->sourceError_ : std::string(); });
     }
@@ -310,6 +318,8 @@ struct AppWindowTestAccess {
         pass(a);
     }
     // what the person would set while listening
+    // The walk that a USB arrival or removal sets off (pumpHotplug): the engine lists what the bus has now.
+    static void rescan(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).scanNative(); }); }
     static void settle(AppWindow& a) {
         passseam::on(th::engine(a), [&] {
             auto& e = th::engine(a);
@@ -331,7 +341,7 @@ namespace {
 
 cascade::core::AppConfig saved() {
     cascade::core::AppConfig cfg;
-    cfg.sourceKind = "mirisdr";
+    cfg.sourceKind = g_kind;
     cfg.nativeArgs = kArgs;
     cfg.sampleRateHz = 3.0e6;
     cfg.centerHz = 127.5e6;
@@ -339,7 +349,8 @@ cascade::core::AppConfig saved() {
     return cfg;
 }
 
-void reset(const std::vector<std::string>& bus = {kArgs}) {
+void reset(const std::vector<std::string>& bus = {kArgs}, const char* kind = "mirisdr") {
+    g_kind = kind;
     g_opens = 0;
     g_failures = 0;
     {
@@ -365,6 +376,14 @@ void dropsOff(cascade::gui::AppWindow& app) {
     drop(kArgs);
     std::this_thread::sleep_for(std::chrono::milliseconds(60));
     setBus({});
+    Access::pass(app);
+}
+
+// A STALL (0.99.120, lane SH1): the driver gave up on the stream (three restarts, or a restart's first transfer refused) and latched the radio dead, and the radio
+// is STILL ON THE BUS: the list keeps it and Windows raises nothing, because nothing came or went. The engine has had a pass to see it.
+void stalls(cascade::gui::AppWindow& app) {
+    drop(kArgs);
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
     Access::pass(app);
 }
 
@@ -490,6 +509,7 @@ MR1_NOINLINE void thePersonsChoiceEndsTheWait() {
         playing(app);
         dropsOff(app);
         setBus({kArgs});
+        Access::rescan(app);   // (the person plugs it back in: the walk lists it)
         Access::pickRadio(app);
         CHECK(g_opens == 2);
         Access::usbArrives(app);
@@ -626,6 +646,161 @@ MR1_NOINLINE void anAddedRadioIsTreatedTheSame() {
     CHECK(Access::notice(app, 0).empty());
 }
 
+// --- A STALLED RADIO THAT IS STILL ON THE BUS (0.99.120, lane SH1) -------------------------------------------------------------------------------------------
+// The journal of 0.99.115-0.99.118: HackRF (and the others) whose stream stopped and whose restarts failed were latched dead and stayed so until the person
+// pulled the plug, although the radio never left the bus. The engine opened a dead radio again only on a USB arrival, and none comes. Now it looks once at the
+// bus: a radio that is still listed is opened again at once, under the same rules (a minute between two, three in ten minutes).
+
+MR1_NOINLINE void aStalledRadioStillOnTheBusIsReopened(const char* kind) {
+    std::printf("  stalled, still on the bus (%s): opened again with no arrival, once, with what the person had set, playing, and said\n", kind);
+    reset({kArgs}, kind);
+    th::TestWindow app;
+    Rig rig("stall");
+    playing(app);
+    Access::settle(app);
+    stalls(app);
+    CHECK(g_opens == 2);
+    CHECK(Access::deviceAlive(app));
+    CHECK(Access::running(app));
+    const Seen s = seen(kArgs);
+    CHECK(std::fabs(s.rate - 3.0e6) < 1.0);
+    CHECK(std::fabs(s.centre - 127.5e6) < 1000.0);
+    CHECK(std::fabs(s.gain - 33.0) < 0.5);
+    CHECK(s.antenna == "B");
+    CHECK(Access::notice(app) == kStalledReopened);
+    Access::pass(app);
+    Access::pass(app);
+    CHECK(g_opens == 2);   // nothing more: no loop
+    CHECK(rig.count("radio_open", "trigger", "auto-reopen") >= 1);
+    CHECK(refusedByTheWorker(rig) <= 0);
+}
+
+MR1_NOINLINE void anRtlSdrKeepsItsOwnReopen() {
+    std::printf("  an RTL-SDR that stalled is not opened again by the engine: its driver has its own reopen and its own bound\n");
+    reset({kArgs}, "rtlsdr");
+    th::TestWindow app;
+    playing(app);
+    stalls(app);
+    Access::pass(app);
+    CHECK(g_opens == 1);
+    CHECK(!Access::deviceAlive(app));
+}
+
+MR1_NOINLINE void aStalledRadioThatAlsoLeftWaitsForItsReturn() {
+    std::printf("  stalled and gone from the bus as well: nothing until it is listed again, then the old sentence\n");
+    reset();
+    th::TestWindow app;
+    playing(app);
+    drop(kArgs);
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    setBus({});
+    Access::pass(app);
+    Access::pass(app);
+    CHECK(g_opens == 1);
+    comesBack(app);
+    CHECK(g_opens == 2);
+    CHECK(Access::notice(app) == kReopened);
+}
+
+MR1_NOINLINE void aRadioThatKeepsStalling() {
+    std::printf("  a radio that stalls again and again: a minute between reopens, three in ten minutes, then it stays closed and says so, with no loop\n");
+    reset();
+    th::TestWindow app;
+    playing(app, 1000.0);
+    stalls(app);
+    CHECK(g_opens == 2);   // the first: at once
+    Access::clock(app, 1005.0);
+    stalls(app);
+    CHECK(g_opens == 2);   // five seconds later: held off
+    Access::clock(app, 1059.0);
+    Access::pass(app);
+    CHECK(g_opens == 2);
+    Access::clock(app, 1061.0);
+    Access::pass(app);
+    CHECK(g_opens == 3);   // the minute is over: the second
+    Access::clock(app, 1130.0);
+    stalls(app);
+    CHECK(g_opens == 4);   // the third
+    Access::clock(app, 1200.0);
+    stalls(app);
+    CHECK(has(Access::notice(app), kStalledKeepsStopping));
+    CHECK(has(Access::notice(app), "another USB port"));
+    CHECK(has(Access::notice(app), "powered hub"));
+    for (double t : {1300.0, 1400.0, 1500.0}) {
+        Access::clock(app, t);
+        Access::pass(app);
+    }
+    CHECK(g_opens == 4);   // the fourth is not made, now or later
+    CHECK(has(Access::notice(app), kStalledKeepsStopping));
+    // the person chooses it again: a fresh start
+    Access::pickRadio(app);
+    CHECK(g_opens == 5);
+    CHECK(Access::deviceAlive(app));
+}
+
+MR1_NOINLINE void aStalledReopenThatFailsSaysSoAndDoesNotLoop() {
+    std::printf("  stalled, and the reopen fails: said without asking for a restart; not tried again until the radio is plugged in or chosen\n");
+    reset();
+    th::TestWindow app;
+    playing(app, 1000.0);
+    g_failures = 1;
+    stalls(app);
+    CHECK(g_opens == 2);
+    CHECK(!Access::deviceOpen(app));
+    CHECK(has(Access::notice(app), kStalledNotReopened));
+    CHECK(!has(Access::notice(app), "restart FoxSDR"));
+    for (double t : {1100.0, 1300.0, 1700.0}) {
+        Access::clock(app, t);
+        Access::pass(app);
+    }
+    CHECK(g_opens == 2);
+    Access::clock(app, 1800.0);
+    comesBack(app);   // a plug-in arrives: the old rule gives it one more
+    CHECK(g_opens == 3);
+    CHECK(Access::deviceAlive(app));
+}
+
+MR1_NOINLINE void aStopAfterTheStallIsNotUndone() {
+    std::printf("  the person stops the receiver after the stall: the radio is opened again and stays stopped; the person's other choice ends the wait\n");
+    {
+        reset();
+        th::TestWindow app;
+        playing(app, 1000.0);
+        drop(kArgs);
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        Access::stopReceiver(app);
+        Access::pass(app);
+        CHECK(g_opens == 2);
+        CHECK(Access::deviceAlive(app));
+        CHECK(!Access::running(app));
+    }
+    {
+        reset();
+        th::TestWindow app;
+        playing(app, 1000.0);
+        drop(kArgs);
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        Access::selectGenerator(app);
+        Access::pass(app);
+        Access::pass(app);
+        CHECK(g_opens == 1);
+        CHECK(!Access::deviceOpen(app));
+    }
+}
+
+MR1_NOINLINE void aStalledRadioIsHeldWhileOthersHaveTheRadios() {
+    std::printf("  stalled while a Patch or the Airband monitor holds the radios: waited out, then opened\n");
+    reset();
+    th::TestWindow app;
+    playing(app);
+    Access::holdPatch(app, true);
+    stalls(app);
+    CHECK(g_opens == 1);
+    Access::holdPatch(app, false);
+    Access::pass(app);
+    CHECK(g_opens == 2);
+}
+
 }  // namespace
 
 int main() {
@@ -654,6 +829,13 @@ int main() {
     theCapForgets();
     aFailedReopenSaysSoAndWaitsForTheNextReturn();
     anAddedRadioIsTreatedTheSame();
+    for (const char* kind : {"mirisdr", "hackrf", "airspyhf", "rx888"}) { aStalledRadioStillOnTheBusIsReopened(kind); }
+    anRtlSdrKeepsItsOwnReopen();
+    aStalledRadioThatAlsoLeftWaitsForItsReturn();
+    aRadioThatKeepsStalling();
+    aStalledReopenThatFailsSaysSoAndDoesNotLoop();
+    aStopAfterTheStallIsNotUndone();
+    aStalledRadioIsHeldWhileOthersHaveTheRadios();
 
     std::error_code ec;
     fs::remove_all(profile, ec);

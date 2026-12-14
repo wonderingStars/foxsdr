@@ -353,5 +353,37 @@ int main() {
     }
     CHECK(withClaimedSdrPlayRows({}, {}).empty());
 
+    // --- THE RSP1 THAT ENUMERATES AS A PLAIN MIRICS PART (lane RF2) --------
+    // The first RSP1 carries the chip maker's own USB name, so its native row reads "Mirics MSi2500" beside the API's "SDRplay RSP1": one radio, two rows.
+    {
+        const std::vector<NativeDeviceInfo> rows{
+            row("mirisdr", "Mirics MSi2500", "index=0"),
+            row("sdrplay", "SDRplay RSP1 (serial 12345)", "serial=12345"),
+        };
+        const std::vector<std::string> want{"SDRplay RSP1 (serial 12345)"};
+        CHECK(labelsOf(withoutDuplicateRsps(rows, true, true)) == want);
+        CHECK(labelsOf(withoutDuplicateRsps(rows, true, false)) == want);
+        CHECK(withoutDuplicateRsps(rows, false, true).size() == 2);   // no API: nothing to stand in for it
+        // the row that is open or saved stays
+        CHECK(withoutDuplicateRsps(rows, true, true, {"index=0"}).size() == 2);
+    }
+    {
+        // one API RSP1 answers for ONE native row, and only for the same radio when both name a serial
+        const std::vector<NativeDeviceInfo> two{
+            row("mirisdr", "Mirics MSi2500 (serial 11111)", "serial=11111"),
+            row("mirisdr", "Mirics MSi2500 (serial 12345)", "serial=12345"),
+            row("sdrplay", "SDRplay RSP1 (serial 12345)", "serial=12345"),
+        };
+        const std::vector<std::string> want{"Mirics MSi2500 (serial 11111)", "SDRplay RSP1 (serial 12345)"};
+        CHECK(labelsOf(withoutDuplicateRsps(two, true, true)) == want);
+        // an RSP1A or RSP1B from the API stands in for no Mirics row
+        const std::vector<NativeDeviceInfo> other{
+            row("mirisdr", "Mirics MSi2500", "index=0"),
+            row("sdrplay", "SDRplay RSP1B (serial 5)", "serial=5"),
+            row("sdrplay", "SDRplay RSP1A (serial 6)", "serial=6"),
+        };
+        CHECK(withoutDuplicateRsps(other, true, true).size() == 3);
+    }
+
     return testSummary("test_rsp_rows");
 }

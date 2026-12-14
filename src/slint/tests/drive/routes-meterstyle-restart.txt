@@ -1,0 +1,6 @@
+#! frames=120 bank=4 sections=4:0 size=1600x900 config=routes-meters-saved.json
+# routes-meterstyle-restart (lane FS2): a profile saved with chosen styles starts with the list and the meters both showing them.
+30 state gaps.meterstyles == "needle,peak"
++1 click "Meter style"
++3 expect "Meter style · SAMPLE RATE" value contains "Analogue needle"
++1 expect "Meter style · VOLUME" value contains "Peak meter"

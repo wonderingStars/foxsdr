@@ -451,10 +451,10 @@ private:
         ev.path = path_;
         ev.startUnix = startUnix_;
         ev.gap = gap_;
-        ev.writeFailed = rec_.writeFailed();
         ev.durationS = static_cast<double>(written_) / cfg_.rateHz;
         ev.peakDbfs = peak_ > 0 ? 20.0 * std::log10(static_cast<double>(peak_) / 32768.0) : -200.0;
-        rec_.stop();  // blocking: patches the header and closes
+        rec_.stop();  // blocking: writes what is queued, patches the header and closes
+        ev.writeFailed = rec_.writeFailed();   // AFTER the stop (0.99.120): the recorder's own writer thread meets the disk, so a refusal is known once the queue is written
         open_ = false;
         clipOpenPub_.store(false, std::memory_order_relaxed);
         if (!keep_) {

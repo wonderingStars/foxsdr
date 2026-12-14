@@ -5,6 +5,7 @@
 
 #include "core/i18n.hpp"
 #include "core/display_number.hpp"
+#include "core/source_fallback.hpp"
 #include "core/typed_number.hpp"
 #include "core/utf8_text.hpp"
 
@@ -475,6 +476,23 @@ void scrollWaterfallRow(Rgba* px, std::uint32_t w, std::uint32_t h, const float*
 }
 
 // ---- status cards ----
+RadioTrouble selectedRadioTrouble(int radio, const std::function<bool(const char* key, std::string& value)>& fact) {
+    RadioTrouble t;
+    std::string standIn, line;
+    if (radio > 1) {
+        const std::string pre = "fact.radio." + std::to_string(radio) + ".";
+        if (fact((pre + "fault").c_str(), line)) { t.fault = line; }
+        if (fact((pre + "refusal").c_str(), line) && cascade::gui::standInSentence(line)) { t.standIn = line; }
+        return t;
+    }
+    if (fact("fact.status.deviceFault", line)) { t.fault = line; }
+    if (fact("fact.source.standin", standIn) && standIn == "1") {
+        if (fact("fact.status.sourceError", line)) { t.standIn = line; }
+        if (t.standIn.empty() && fact("fact.status.soundCardMissing", line)) { t.standIn = line; }
+    }
+    return t;
+}
+
 std::vector<StatusCardModel> statusCards(const FoxReceiverState& s, const HostExtras& x) {
     std::vector<StatusCardModel> cards;
     const bool running = (s.flags & FOXAPI_RX_RUNNING) != 0;
@@ -537,13 +555,15 @@ std::vector<StatusCardModel> statusCards(const FoxReceiverState& s, const HostEx
         StatusCardModel c;
         c.key = cascade::i18n::tr("SINK");
         const bool open = (s.flags & FOXAPI_RX_SINK_OPEN) != 0;
-        const bool muted = cascade::gui::masterMuteLamp(s);
+        const bool muted = cascade::gui::masterMuteLamp(s);     // the user's own Mute key
+        const bool held = cascade::gui::pluginMuteDown(s);      // a plugin has the sound and plays none (lane MU1): said as HELD, never as a mute the key cannot undo
+        const cascade::gui::MuteHolders holders = cascade::gui::muteHolders(s, x.muteOwnSoundFact, x.muteDataOnlyFact);   // ...or as OFF when only data decoders hold it: their silence is how things are (lane MU2)
         const bool opening = (s.audioFlags & FOXAPI_AUDIO_OPENING) != 0;
         const bool everOpened = (s.audioFlags & FOXAPI_AUDIO_EVER_OPENED) != 0;
         if (opening) { c.value = cascade::i18n::tr("OPENING"); c.detail = cascade::i18n::tr("waiting for the output device"); c.lines = {c.detail}; }
         else if (open) {
-            c.value = muted ? cascade::i18n::tr("MUTED") : cascade::i18n::tr("OPEN");
-            c.tone = muted ? CardTone::Warn : CardTone::Good;
+            c.value = muted ? cascade::i18n::tr("MUTED") : held ? cascade::gui::pluginHoldWord(holders) : cascade::i18n::tr("OPEN");
+            c.tone = (muted || (held && !cascade::gui::holdersAreDataOnly(holders))) ? CardTone::Warn : held ? CardTone::Neutral : CardTone::Good;
             const std::string playing = s.audioPlayingPlugin[0] != '\0' ? cascade::core::formatText(cascade::i18n::tr("playing: %s"), s.audioPlayingPlugin) : cascade::core::formatText(cascade::i18n::tr("playing %s"), modeName(s.demodMode));
             c.detail = joinDot({s.sinkName, playing});
             c.lines = {s.sinkName};

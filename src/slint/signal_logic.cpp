@@ -466,7 +466,7 @@ std::string audioLeadNotice(const std::string& f) {
 }
 
 // The Sinks row's chip (app_window.cpp drawSinksSection): an open in flight, no device ever opened, a stream that died, a plugin's mute, else on.
-SinkChip sinkChip(const FoxReceiverState& st) {
+SinkChip sinkChip(const FoxReceiverState& st, const cascade::gui::MuteHolders& holders) {
     const bool muted = cascade::gui::pluginMuteDown(st);
     const bool opening = (st.audioFlags & FOXAPI_AUDIO_OPENING) != 0u;
     const bool opened = !opening && (st.audioFlags & FOXAPI_AUDIO_EVER_OPENED) != 0u;
@@ -485,8 +485,8 @@ SinkChip sinkChip(const FoxReceiverState& st) {
         c.word = tr("DEAD");
         c.tone = Tone::Err;
     } else if (muted) {
-        c.word = tr("MUTED");
-        c.tone = Tone::Warn;
+        c.word = cascade::gui::pluginHoldWord(holders);   // a plugin has the receiver's sound and plays none: not the user's mute, which the Mute key puts out (lane MU1); OFF while only data decoders hold it (lane MU2)
+        c.tone = cascade::gui::holdersAreDataOnly(holders) ? Tone::Neutral : Tone::Warn;
     }
     return c;
 }
@@ -983,12 +983,15 @@ SourceModel readSource(TableReader& t, const FoxReceiverState& st, const ReadOpt
     }
 
     // ---- the status lines under the controls ----
-    m.error_line = factOf(t, "fact.status.sourceError");
+    // THE SELECTED RADIO'S OWN (lane RF2): the status facts are the first radio's. A later radio's line is its own source line, or - on the generator - why its radio did not open.
+    const std::string own = o.selected_radio > 1 ? "fact.radio." + std::to_string(o.selected_radio) + "." : std::string();
+    m.error_line = factOf(t, own.empty() ? std::string("fact.status.sourceError") : own + "sourceError");
+    if (!own.empty() && m.error_line.empty()) { m.error_line = factOf(t, own + "refusal"); }
     if (o.plain_line != nullptr) { m.error_line = o.plain_line(m.error_line); }
-    m.mismatch_note = factOf(t, "fact.status.tuneMismatchNote");
+    m.mismatch_note = factOf(t, own.empty() ? std::string("fact.status.tuneMismatchNote") : own + "tuneNote");
     if (faulted) {
         // THE WHOLE SENTENCE (fact.status.deviceFault), never the state's faultMessage, which is cut at 127 bytes.
-        std::string fault = factOf(t, "fact.status.deviceFault");
+        std::string fault = factOf(t, own.empty() ? std::string("fact.status.deviceFault") : own + "fault");
         // The pipeline names the thread that found the fault ("source thread: ..."): a word for the developer, not for the person reading the card.
         static const char kThreadPrefix[] = "source thread: ";
         if (fault.rfind(kThreadPrefix, 0) == 0) {
@@ -1096,6 +1099,8 @@ SourceModel readSource(TableReader& t, const FoxReceiverState& st, const ReadOpt
                                             restoreKeepLabel.c_str()),
                              true});
         }
+        // A USB DEVICE VMWARE HOLDS (lane VM1): the engine's sentence (fact.source.vmwareHold), beside the saved-radio one; the saved radio's name is in it only when that radio did not open.
+        if (const std::string vmwareHold = factOf(t, "fact.source.vmwareHold"); !vmwareHold.empty()) { paras.push_back({vmwareHold, true}); }
         if (patchRunning && !o.patch_held.empty() && !keepHeldByPatch) {   // (PF-1: when the saved radio itself is the one held, its own sentence above says so)
             // The patch has borrowed the radio: say why the receiver sits on the signal generator.
             paras.push_back({tr("The running patch is using the radio, so the receiver is on the signal generator until the patch is stopped."), false});
@@ -1328,12 +1333,13 @@ SinksModel readSinks(TableReader& t, const FoxReceiverState& st) {
         m.buffers.push_back(std::move(s));
     }
     m.lead_notice = audioLeadNotice(factOf(t, "fact.audio.leadNote"));
+    const cascade::gui::MuteHolders holders = cascade::gui::muteHolders(st, factOf(t, "fact.mute.ownSound"), factOf(t, "fact.mute.dataOnly"));   // by kind (lane MU2)
     if (cascade::gui::pluginMuteDown(st)) {
-        m.muted_by = cc::formatText(tr("Muted by %s"), st.audioMutedBy);
+        m.muted_by = cascade::gui::pluginHeldByLine(holders);
         m.muted_note = tr("sound returns when the plugin stops");
     }
     m.playing_note = cascade::gui::programmeNote(st);   // the plugin's own sound is playing over its mute
-    const SinkChip chip = sinkChip(st);
+    const SinkChip chip = sinkChip(st, holders);
     m.chip = chip.word;
     m.chip_tone = chip.tone;
     m.lamp_lit = chip.lit;
@@ -1391,7 +1397,10 @@ RecorderModel readRecorder(TableReader& t, const FoxReceiverState& st, const Rea
     } else if (audioOn) {
         m.audio_progress = takeProgress(Take::Audio, audio.seconds, audio.bytes);
         // THE TAKE IS SILENT while a plugin mutes the audio: the counters climb as for a real capture, so this is the only place that can say so.
-        if (cascade::gui::audioHardMuted(st) && st.audioMutedBy[0] != '\0') { m.muted_warning = cc::formatText(tr("Muted by %s - this take is silent"), st.audioMutedBy); }
+        if (cascade::gui::audioHardMuted(st) && st.audioMutedBy[0] != '\0') {
+            m.muted_warning = cascade::gui::pluginMuteDown(st) ? cascade::gui::pluginTakeSilentLine(cascade::gui::muteHolders(st, factOf(t, "fact.mute.ownSound"), factOf(t, "fact.mute.dataOnly")))   // (a plugin has the sound and plays none; a data decoder's own sentence, lane MU2)
+                                                               : cc::formatText(tr("Muted by %s - this take is silent"), st.audioMutedBy);   // (the user's Mute key over a plugin's sound)
+        }
     }
     if ((st.flags & FOXAPI_RX_RUNNING) == 0u && taping) { m.hint = tr("(press Play to feed the recorders)"); }
 

@@ -2251,9 +2251,26 @@ function reflectExtras(s) {
   // browser hearing nothing has no other way to tell a muted radio from a
   // dead stream, and this page has no Stop button for a plugin - that stays
   // in the window - so the badge says who, and the window is where it is
-  // undone.
+  // undone. It says "has the sound", the window's own wording (lane MU1,
+  // 0.99.120): a plugin holding the receiver's sound is not a mute - the MUTE
+  // lamp and key are the user's - and the badge is the same for a plugin that
+  // is playing its own sound as for one waiting with nothing to play.
+  // LANE MU2: a data decoder (ADS-B, AIS) has no sound to play, so for it the badge says the sound is off while it decodes - silence is how things are
+  // there, not a plugin to stop. A plugin with sound of its own (DAB, DRM) keeps "has the sound"; one of each is two sentences.
   const mb = $('mutedBy');
-  mb.textContent = s.audioMutedBy ? ('muted by ' + s.audioMutedBy) : '';
+  const names = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  const dataOnly = Array.isArray(s.audioMutedDataOnly) ? s.audioMutedDataOnly : [];
+  const ownSound = Array.isArray(s.audioMutedOwnSound) ? s.audioMutedOwnSound : [];
+  let holdText = '';
+  if (s.audioMutedBy) {
+    if (dataOnly.length === 0) {
+      holdText = s.audioMutedBy + ' has the sound';
+    } else {
+      holdText = (ownSound.length ? names(ownSound) + ' has the sound. ' : '') +
+                 'Sound is off while ' + names(dataOnly) + ' is decoding; it has no sound to play.';
+    }
+  }
+  mb.textContent = holdText;
   mb.classList.toggle('hidden', !s.audioMutedBy);
 
   // THE MASTER LAMPS. Four states worth reading across a room, driven from the
@@ -2270,7 +2287,7 @@ function reflectExtras(s) {
   };
   lamp('lampRun', s.running);
   lamp('lampDec', (s.plugins || []).length > 0);
-  lamp('lampMute', !!s.muted || !!s.audioMutedBy, 'warn');
+  lamp('lampMute', !!s.muted, 'warn');   // the user's own mute only (a plugin's hold is the badge above)
   // The button shows the USER'S mute, read back from the status every poll: a mute set at the desk shows here too.
   $('mute').classList.toggle('on', !!s.muted);
   $('mute').setAttribute('aria-pressed', s.muted ? 'true' : 'false');
@@ -3368,6 +3385,8 @@ std::string statusJson(const RadioStatus& s,
     }
     j["iqRecording"] = s.iqRecording;
     j["audioMutedBy"] = s.audioMutedBy;
+    j["audioMutedOwnSound"] = s.audioMutedOwnSound;   // (lane MU2: additive; the names of audioMutedBy that have sound of their own)
+    j["audioMutedDataOnly"] = s.audioMutedDataOnly;   // (...and those that are data decoders)
     j["audioUnderruns"] = s.audioUnderruns;
     j["audioPrimingCallbacks"] = s.audioPrimingCallbacks;
     j["audioRingMs"] = s.audioRingMs;

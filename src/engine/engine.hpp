@@ -65,6 +65,7 @@
 #include "core/patch_graph.hpp"
 #include "core/patch_plan.hpp"
 #include "core/patch_radio.hpp"
+#include "core/radio_setup.hpp"   // lane VM1: VmwareHold, UsbBusDevice
 #include "core/patch_recordings.hpp"
 #include "core/consent_file.hpp"
 #include "core/patch_runner.hpp"
@@ -85,6 +86,7 @@
 #include "core/plugin_host.hpp"
 #include "core/plugin_repo.hpp"
 #include "core/companion_state_cache.hpp"   // the shelf's companion states, read off the pass
+#include "core/plugin_pressure.hpp"
 #include "core/plugin_runner.hpp"
 #include "core/plugin_run.hpp"
 #include "core/plugin_ui.hpp"
@@ -383,6 +385,7 @@ private:
     std::size_t transmitRadioSlot() const;
     // --- radios 2 to 8 (engine_radios.cpp) ---
     // RADIO_ADD / RADIO_REMOVE / RADIO_AUDIO / RADIO_SOLO, applied by applyCommand (res is the command's result so far; the answer is returned).
+    void rememberAskedRadio(const std::string& key, const std::string& text);   // lane RF2: what an added radio is saved as while it is not yet (or never was) that radio
     FoxCommandResult radioAddOp(const FoxCommand& c, const std::string& text, FoxCommandResult res);
     FoxCommandResult radioRemoveOp(const FoxCommand& c, FoxCommandResult res);
     FoxCommandResult radioAudioOp(const FoxCommand& c, FoxCommandResult res);
@@ -516,6 +519,12 @@ private:
         // Windows refusing a module another process has mapped (tests/test_plugin_cleanup_app.cpp). Stub campaign B3. Never set in the
         // product.
         bool (*pluginRemove)(const std::string& dir, const std::string& file, std::string& error);
+        // Stands in for the USB bus read the radio scan makes to look for a device VMware holds (lane VM1, scanVmwareHold): the present devnodes this returns ARE the
+        // bus. Left null, the scans that a test hooks (nativeScan, nativeScanDetail) read no bus at all - no test ever reads the desk's - and a real scan reads it.
+        std::vector<cascade::core::radiosetup::UsbBusDevice> (*usbBus)();
+        // Replaces the load the "computer is short" offer reads (lane TB1): fills the whole reading, returns true; false leaves the engine's own. How a test
+        // makes the computer short without making it so. Never set in the product.
+        bool (*pressureLoad)(cascade::core::PressureLoad& out);
     };
     // Set by the test before any AppWindow exists and never changed while one
     // does, so the worker threads that read makeDevice race with nothing.
@@ -951,6 +960,10 @@ private:
     // name the same plugins the same way.
     static std::string muteNameList(const std::vector<std::string>& names);
     std::string muteSubjectText() const;
+    // Lane MU2: the holders named in mutedBy_ that have (ownSound) or have no sound of their own (a data decoder), as (module file, name) and as fact text.
+    std::vector<std::pair<std::string, std::string>> muteHoldersOfKind(bool ownSound) const;
+    std::string muteHolderLines(bool ownSound) const;
+    bool muteHolderHasOwnSound(std::size_t i) const;   // the i-th holder of mutedBy_; allocates nothing (the lists' fingerprint asks it)
     // Opens or closes the transmit radio. THE CONNECT IS NOT ON THE CONTROL THREAD (freeze diagnosis P2): opening a Pluto is a TCP connect bounded
     // by iiod::kConnectWait per address plus the daemon's version and description replies, and repeated Open presses used to run back to back on the
     // pass past its watchdog. openTransmitRadio() starts the existing PlutoTx::open on a worker and returns; pollTransmitOpen() (the pass) publishes
@@ -1575,6 +1588,15 @@ private:
     int& deemphIndex_ = receivers_[0]->deemphIndex_;
 
     std::vector<cascade::source::SoapyDeviceInfo> soapyDevices_;
+    // ONE ROW PER RADIO (lane RF2, source/one_radio_rows.hpp). soapyDevices_ above is what is on offer; the rows of radios FoxSDR drives itself wait in soapyHidden_ while the
+    // native row is there. applyOneRadioRows() shares the rows out between the two, after either list of radios changes.
+    std::vector<cascade::source::SoapyDeviceInfo> soapyHidden_;
+    std::vector<std::string> soapyTwinned_;     // the arguments of rows that had a native radio beside them: if that radio goes, the row goes with it
+    std::set<std::string> nativeOpenFailed_;    // "driver|args" of native radios that did not open this session: their SoapySDR row is offered after all
+    std::set<std::string> soapyAskedFor_;       // SoapySDR rows asked for by name (a command with "soapy:..."): offered
+    void applyOneRadioRows();
+    void applyOneRadioRowsAndFollow();          // the same, with the Source box's selection found again
+    void noteNativeOpen(const std::string& kind, const std::string& args, bool opened);
     bool soapyScanned_ = false;  // one lazy scan done (scanSoapy())
     // AppConfig::lookForNetworkUsrps, and the Soapy args the config named at
     // start-up - both read by scanSoapy() for the UHD rule
@@ -2115,6 +2137,11 @@ private:
     // sentence instead, because "my dongle is not in the list" with no
     // explanation was the single worst thing this panel used to do.
     std::vector<cascade::usb::UsbDeviceInfo> nativeUnbound_;
+    // A USB DEVICE VMWARE HOLDS (lane VM1, 0.99.120): what the last scan's bus read found. Replaced by every scan, so a scan after the device is gone clears it. The
+    // sentence the Source section shows is made from it when the lists are built (fact.source.vmwareHold), with the saved radio's label when that radio is missing.
+    cascade::core::radiosetup::VmwareHold vmwareHold_;
+    // Reads the bus for it (testHooks_.usbBus, or the real bus when `real`), replaces vmwareHold_ and says it in the log ONCE per scan when it is held.
+    void scanVmwareHold(bool real);
 
     // WHERE THE PLUTO IS. An InputText buffer rather than a std::string
     // because that is what ImGui edits, seeded from AppConfig::plutoUri at
@@ -2428,6 +2455,12 @@ private:
     bool radioQuitting_ = false;
     bool radioFirstSessionSent_ = false;
     bool radioOpenedThisSession_ = false;
+    // THE MODEL OF THE LAST REAL RADIO THAT OPENED THIS SESSION (0.99.120, owner's decision of 9 Dec 2026), for the usage record's `sdr` field: radio 1's, and the last one opened on any
+    // other radio or on the Patch page for when radio 1 never opened one. The string is the sanitised model the open itself stored (serial and address already cut off), copied at the
+    // moment of the successful open and never built again. Memory only; emptied by usageFamilyClear. A source that names no radio is remembered as the word "other", exactly as the usage record sent it while that source was open before 0.99.120.
+    std::string usageModelRadio1_;
+    std::string usageModelOther_;
+    void noteUsageRadio(std::size_t slot, const std::string& model);
     bool radioSessionEndSent_ = false;
     std::uint64_t radioScans_ = 0;                // scans that landed this session
     std::uint64_t radioOpenFailures_ = 0;         // opens that failed this session
@@ -2454,7 +2487,8 @@ private:
     void journalStreamMinute(std::uint64_t samplesRead, std::uint64_t samplesDropped, std::uint64_t samplesAbsent, std::size_t ringHighWaterSamples,
                              double beganS, std::uint64_t readNow);
     void journalRecovery(const std::string& kind, const std::string& args, const char* phase, const std::string& what, const std::string& reason, long long ms);
-    cascade::core::TelemetryReport telemetrySnapshot();
+    // `firstSession`: the first-session record keeps its own rule (the radio open at the moment it is made); only the usage record names the last radio opened.
+    cascade::core::TelemetryReport telemetrySnapshot(bool firstSession = false);
     // RULE R, USAGE FAMILY (0.99.115, brief 79): nothing that happened while Usage reporting was OFF is ever sent, even after it is turned ON again; while OFF nothing is collected, counted or
     // written for later sending; turning it ON starts from empty. ONE clearing function, run at every edge: StartOff (a start with the switch already off), Off (the switch turned off) and On
     // (the switch turned on, after the id is minted). It empties every accumulator that a later usage report, journal or ledger would read; the callers arm what is armed afterwards.
@@ -3078,6 +3112,19 @@ private:
     std::map<std::string, cascade::core::PluginLife> pluginLife_;
     // What the window reported it shows (FOXAPP_OP_PLUGIN_USE), by id: FOXAPP_PLUGIN_USE_* bits. The whole table, replaced by each report.
     std::map<std::string, std::uint32_t> pluginUseReported_;
+    // THE "THIS COMPUTER IS SHORT" OFFER (lane TB1, 0.99.120; engine/engine_plugin_pressure.cpp, core/plugin_pressure.hpp). The program never closes a plugin
+    // because processors are short: it tells the windows (fact.pluginPressure) and waits for FOXAPP_OP_PLUGIN_PRESSURE.
+    cascade::core::PluginPressureAdvisor pressureAdvisor_;
+    bool pluginPressureOfferOff_ = false;                 // AppConfig::pluginPressureOfferOff
+    std::set<std::string> pluginPinnedThisSession_;       // ids set to ALWAYS by a press during THIS run (not the ones the settings file held)
+    std::uint64_t pressureSerial_ = 0;                    // names the offer on show; moves whenever its content changes
+    std::string pressureFact_;                            // the offer as the facts carry it ("" = none)
+    std::int64_t pressureLastMs_ = -1;                    // the last reading's time (the pass reads at most four times a second)
+    struct PressureCost { std::uint64_t costNs = 0; std::int64_t atMs = 0; std::uint32_t permille = 0; };
+    std::map<std::string, PressureCost> pressureCost_;    // by plugin key: the last cost reading and the rate worked out from it
+    std::vector<cascade::core::PluginRunner::IqWorkerState> pressureRows_;   // reused: nothing allocates on a quiet pass
+    void updatePluginPressure(std::int64_t nowMs, const std::string& playingKey, std::size_t browserSessions);
+    std::int32_t pluginPressureOp(std::int64_t what, std::int64_t serial, const std::string& ids);
     // The ids of the plugins set to AUTO and asleep, as pushPluginHoldSets last worked them out: what a directive carries to the plugin UI.
     std::vector<std::string> pluginDormantIds_;
     // A manual tune gives an audio-output decoder its first chance to play (an independent wake signal before it has an instance); the
@@ -4612,6 +4659,13 @@ private:
     // that moves no listSeq (ApiLiveBlock), rebuilt only when its own fingerprint moved. Once a pass, from
     // publishApiLists, on the pumping thread.
     void refreshPatchLive();
+    // WHICH RUNNING I/Q DECODERS ARE BEING DENIED PART OF THE STREAM (lane MU1; core/iq_loss_watch.hpp): once every half second from publishApiLists, on the pumping
+    // thread, each radio's runner is READ (publishIqShed: its bounded publish read, the existing shedFrames counts) and judged. The verdict is the text of
+    // fact.plugin.starved and part of the lists' fingerprint, so the lists are rebuilt when a decoder goes over the line and again when it comes back.
+    void refreshIqLoss();
+    std::array<cascade::core::IqLossWatch, kMaxReceivers> iqLoss_;
+    std::chrono::steady_clock::time_point iqLossAt_{};
+    std::string iqLossText_;
     std::shared_ptr<const ApiLiveBlock> apiLive_;
     // The pass's readings before they are text: kept between passes so that a pass which finds nothing new (the common
     // one) reuses the room and allocates nothing. `ref` points at what the strings of the entry come from (an

@@ -299,7 +299,43 @@ void sectionAdvisoryFold() {
     CHECK(advisorySignature(Tone::Warn, {"ab", "c"}) != advisorySignature(Tone::Warn, {"a", "bc"}));   // the paragraph boundary counts
 }
 
+// THE SELECTED RADIO'S OWN LINES (lane RF2, 0.99.120): the engine's status facts are the first radio's. With a later radio selected the Source section shows that radio's refusal and
+// frequency note (fact.radio.<n>.sourceError / .refusal / .tuneNote / .fault), and never the first radio's.
+void testTheSelectedRadiosLines() {
+    Rig r = rtlOpen();
+    r.t.facts["fact.status.sourceError"] = "radio one: the gain was refused";
+    r.t.facts["fact.status.tuneMismatchNote"] = "radio one: cannot tune";
+    r.t.facts["fact.status.deviceFault"] = "radio one: it stopped";
+    // radio 1 selected: today's lines
+    const SourceModel one = readSource(r.t, r.s, r.o);
+    CHECK(one.error_line == "radio one: the gain was refused" && one.mismatch_note == "radio one: cannot tune");
+    // radio 2 selected, nothing wrong with it: nothing of radio 1's
+    r.o.selected_radio = 2;
+    const SourceModel quiet = readSource(r.t, r.s, r.o);
+    CHECK(quiet.error_line.empty() && quiet.mismatch_note.empty());
+    // radio 2's own
+    r.t.facts["fact.radio.2.sourceError"] = "radio two: that antenna port is not fitted";
+    r.t.facts["fact.radio.2.tuneNote"] = "radio two: cannot tune";
+    const SourceModel two = readSource(r.t, r.s, r.o);
+    CHECK(two.error_line == "radio two: that antenna port is not fitted");
+    CHECK(two.mismatch_note == "radio two: cannot tune");
+    // the refusal of the radio itself (it is on the generator)
+    r.t.facts.erase("fact.radio.2.sourceError");
+    r.t.facts["fact.radio.2.refusal"] = "radio two: did not open. The receiver is running on the signal generator.";
+    CHECK(readSource(r.t, r.s, r.o).error_line == "radio two: did not open. The receiver is running on the signal generator.");
+    // a stopped radio 2 gives radio 2's reason
+    Rig f = rtlOpen();
+    f.o.selected_radio = 2;
+    f.s.flags |= FOXAPI_RX_FAULTED;
+    f.t.facts["fact.status.deviceFault"] = "radio one: it stopped";
+    f.t.facts["fact.radio.2.fault"] = "radio two: the cable came out";
+    const SourceModel stopped = readSource(f.t, f.s, f.o);
+    CHECK(has(stopped.stopped_line, "radio two: the cable came out"));
+    CHECK(!has(stopped.stopped_line, "radio one"));
+}
+
 int main() {
+    testTheSelectedRadiosLines();
     sectionAdvisoryFold();
     testTheInstallDriverTracker();
     testTheInstallDriverKey();
@@ -648,6 +684,33 @@ int main() {
         CHECK(md.converter_lo == "125 MHz" && md.variant == 0);   // the stored LO is kept for the radio that can use it
         r.o.converter_lo_bad = "12 furlongs";
         CHECK(readSource(r.t, r.s, r.o).converter_error == "could not read frequency \"12 furlongs\"");   // with the mode on, it is the error line
+    }
+
+    // ---- a USB device VMware holds (lane VM1, 0.99.120): the engine's sentence (fact.source.vmwareHold) rides in the Source section's advisory, in the warning tone, beside the saved-radio one ----
+    {
+        Rig r = generator();
+        CHECK(!has(readSource(r.t, r.s, r.o).advisory, "held by VMware"));   // no fact, no sentence
+        const std::string plain = "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio. Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.";
+        r.t.facts["fact.source.vmwareHold"] = plain;
+        const SourceModel m = readSource(r.t, r.s, r.o);
+        CHECK(m.advisory.find(plain) != std::string::npos && m.advisory_tone == Tone::Warn && m.advisory_count == 1);
+        const std::string named = "A USB device on this computer is held by VMware, so no program can open it, and your saved radio uhd b200 may be the one. Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.";
+        r.t.facts["fact.source.vmwareHold"] = named;
+        const SourceModel n = readSource(r.t, r.s, r.o);
+        CHECK(has(n.advisory, "your saved radio uhd b200 may be the one") && !has(n.advisory, "it may be your radio"));
+        r.t.facts["fact.source.vmwareHold"].clear();   // the re-scan after it went away: the fact is empty again, the sentence is gone
+        CHECK(!has(readSource(r.t, r.s, r.o).advisory, "held by VMware"));
+        // the setup page shows a finding of the same three lines the publisher adds above the real ones (title, what, what to do)
+        Rig p = generator();
+        p.o.setup_shown = true;
+        p.o.setup_have_answer = true;
+        SetupFinding v;
+        v.title = "A USB device is held by VMware";
+        v.explanation = "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.";
+        v.install = "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.";
+        p.o.findings.push_back(v);
+        const RadioSetupModel pm = readRadioSetup(p.t, p.s, p.o);
+        CHECK(at(pm.lines, 1) == v.title && at(pm.lines, 2) == v.explanation && at(pm.lines, 3) == v.install);
     }
 
     // ---- unbound radios of two families, the SDRplay advice, no hardware ----
@@ -1006,9 +1069,22 @@ int main() {
         CHECK(m.none_line.empty() && m.health_note == "The audio output stalled and was reopened.");
         CHECK(m.buffer_text == "AUTOMATIC  240 ms" && m.buffers.size() == 5 && m.buffer_index == 0 && at(m.buffers, 0).label == "AUTOMATIC" && at(m.buffers, 2).label == "240 ms" && at(m.buffers, 2).id == "240");
         CHECK(m.lead_notice == "Audio buffer raised to 240 ms: this computer fell behind 3 times in the last minute.");
-        CHECK(m.muted_by == "Muted by POCSAG" && m.muted_note == "sound returns when the plugin stops");
-        CHECK(m.chip == "MUTED" && m.chip_tone == Tone::Warn && m.lamp_lit && has(m.buffer_tooltip, "How much sound is held back before it plays."));
+        CHECK(m.muted_by == "Held by POCSAG" && m.muted_note == "sound returns when the plugin stops");
+        CHECK(m.chip == "HELD" && m.chip_tone == Tone::Warn && m.lamp_lit && has(m.buffer_tooltip, "How much sound is held back before it plays."));
         CHECK(m.playing_note.empty());
+        {   // LANE MU2: the engine names the holder a data decoder (no sound of its own): its own sentence, the word OFF, no warn tone - and the facts only ever add to the above
+            Rig d = r;
+            d.t.facts["fact.mute.dataOnly"] = "pocsag.dll\tPOCSAG";
+            const SinksModel dm = readSinks(d.t, d.s);
+            CHECK(dm.muted_by == "Sound is off while POCSAG is decoding; it has no sound to play." && dm.muted_note == "sound returns when the plugin stops");
+            CHECK(dm.chip == "OFF" && dm.chip_tone == Tone::Neutral && dm.lamp_lit);
+            // one of each kind: each in its own sentence, the holder with sound of its own first; the chip is HELD while any holder has sound of its own
+            setText(d.s.audioMutedBy, sizeof(d.s.audioMutedBy), "DAB Radio and POCSAG");
+            d.t.facts["fact.mute.ownSound"] = "dab.dll\tDAB Radio";
+            const SinksModel mixed = readSinks(d.t, d.s);
+            CHECK(mixed.muted_by == "Held by DAB Radio Sound is off while POCSAG is decoding; it has no sound to play.");
+            CHECK(mixed.chip == "HELD" && mixed.chip_tone == Tone::Warn);
+        }
         {   // the plugin's own sound is playing: nothing says muted
             FoxReceiverState s = r.s;
             s.audioFlags |= FOXAPI_AUDIO_PLUGIN_PLAYING | FOXAPI_AUDIO_PROGRAMME;
@@ -1062,7 +1138,12 @@ int main() {
         const RecorderModel mr = readRecorder(rec.t, rec.s, rec.o);
         CHECK(mr.iq_label == "Stop IQ" && mr.iq_running && mr.iq_progress == "IQ 3.0 s | 1000000 samples | 8.0 MB");
         CHECK(mr.audio_label == "Stop audio" && mr.audio_running && mr.audio_progress == "Audio 1.0 s | 48000 samples | 0.1 MB");
-        CHECK(mr.chip == "REC" && mr.chip_tone == Tone::Err && mr.lamp_lit && mr.muted_warning == "Muted by POCSAG - this take is silent" && mr.hint.empty());
+        CHECK(mr.chip == "REC" && mr.chip_tone == Tone::Err && mr.lamp_lit && mr.muted_warning == "Held by POCSAG - this take is silent" && mr.hint.empty());
+        {   // LANE MU2: a data decoder holds the sound: the take is silent, and the warning says why in the decoder's own sentence (not "Held")
+            Rig data = rec;
+            data.t.facts["fact.mute.dataOnly"] = "pocsag.dll\tPOCSAG";
+            CHECK(readRecorder(data.t, data.s, data.o).muted_warning == "Sound is off while POCSAG is decoding; it has no sound to play.");
+        }
         {   // the plugin's own sound is playing and being recorded: the take is not silent
             Rig live = rec;
             live.s.audioFlags |= FOXAPI_AUDIO_PLUGIN_PLAYING | FOXAPI_AUDIO_PROGRAMME;

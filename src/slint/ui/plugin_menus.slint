@@ -130,7 +130,7 @@ export component SimplePluginList inherits VerticalLayout {
 
     if root.empty-text != "" : VerticalLayout { padding: 12px; SimpleSentence { sentence: root.empty-text; } }
     if root.empty-text == "" : VerticalLayout { padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 4px;
-        Caption { label: @tr("Your plugins"); color: Theme.accent-soft; }
+        Caption { label: @tr("Your plugins"); color: Theme.accent-soft; accessible-label: @tr("Your plugins"); }   // read in its own letters, not the capitals it is drawn in (search finds it by them)
     }
     if root.search-shown : VerticalLayout { padding-left: 12px; padding-right: 12px; padding-bottom: 6px;
         SearchBox { text: root.search; placeholder: @tr("Search your plugins"); edited(t) => { MenuEvents.search(t); } }

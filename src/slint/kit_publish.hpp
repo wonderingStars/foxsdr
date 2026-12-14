@@ -109,6 +109,8 @@ public:
     std::string pagesLine() const;   // "pages: output, APT image(torn)" for the bounded run
     // The search box's PLUGIN row (lane E29): shows that module - what its SHOW key does, or its module page when it has no page of its own. Never retunes.
     void pickModule(const std::string& name);
+    // The search box's DECODE rows in Expert (find_table's row numbers): shows what a click on the panel's row would show. It never closes anything and never retunes.
+    void openDecodeRow(int row);
     // THE STATUS STRIPS (lane E36), for the bounded run's `state kit.strip`: "strips: <page title>=<reason name>[ key <label>]; ..." over the pages that carry one
     std::string stripsLine() const;
     std::string stripTextsLine() const;   // the same pages' sentences (and each plugin's own latest line), for `state kit.stripText`
@@ -234,6 +236,7 @@ private:
     Page* findPage(const std::string& id);
     Page& openPage(const std::string& id, int kind, const std::string& plugin, const std::string& file, const std::string& title);
     void closePage(const std::string& id);
+    void closeTornPage(const std::string& id);   // 0.99.120 PW1: the close key of a torn-off window (a plugin's main window stops the plugin)
     void showPage(const std::string& id);
     void openWindowsFor(const PluginRow& r, bool withOutput);
     void showModule(const PluginRow& r);               // the Fitted modules SHOW key

@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "plugin_menus_logic.hpp"
 
+#include "core/plugin_window_close.hpp"
+
 #include "land_logic.hpp"
 #include "core/plugin_abi.h"
 
@@ -127,6 +129,47 @@ WindowRef parseWindowId(const std::string& id, const std::vector<PluginRow>& row
     if (r == nullptr) { return out; }
     out.ok = true;
     out.file = r->file;
+    return out;
+}
+
+namespace {
+// The plugin's own window a page id names, for the close rule; false for everything else (a module's info page is the host's page about the module).
+bool ownWindowOf(const std::string& id, const std::vector<PluginRow>& rows, std::string& file, cascade::core::OwnWindowKind& kind) {
+    const WindowRef w = parseWindowId(id, rows);
+    if (!w.ok) { return false; }
+    file = w.file;
+    if (w.pluginPage) { kind = cascade::core::OwnWindowKind::Page; return true; }
+    switch (w.section) {
+        case Section::Table: kind = cascade::core::OwnWindowKind::Panel; return true;
+        case Section::Instrument: kind = cascade::core::OwnWindowKind::Instrument; return true;
+        case Section::Picture: kind = cascade::core::OwnWindowKind::Image; return true;
+        case Section::Map: kind = cascade::core::OwnWindowKind::Map; return true;
+        default: return false;
+    }
+}
+}  // namespace
+
+WindowClose closeOfWindow(const std::string& id, const std::vector<std::string>& openIds, const std::vector<PluginRow>& rows) {
+    WindowClose out;
+    out.close.push_back(id);
+    std::string file;
+    cascade::core::OwnWindowKind kind = cascade::core::OwnWindowKind::Page;
+    if (!ownWindowOf(id, rows, file, kind)) { return out; }
+    std::vector<cascade::core::OwnWindowKind> others;
+    std::vector<std::string> sameFile;   // every open page of this plugin, the module's info page too
+    for (const std::string& other : openIds) {
+        if (other == id) { continue; }
+        const WindowRef w = parseWindowId(other, rows);
+        if (!w.ok || w.file != file) { continue; }
+        sameFile.push_back(other);
+        std::string f;
+        cascade::core::OwnWindowKind k = cascade::core::OwnWindowKind::Page;
+        if (ownWindowOf(other, rows, f, k)) { others.push_back(k); }
+    }
+    if (!cascade::core::closingStopsPlugin(kind, others)) { return out; }
+    out.stops = true;
+    out.file = file;
+    out.close.insert(out.close.end(), sameFile.begin(), sameFile.end());
     return out;
 }
 

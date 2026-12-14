@@ -878,6 +878,10 @@ void reportReads() {
     CHECK(problemVerdict("bug", "something went wrong here", "", idle, 1).can_send && problemVerdict("dislike", "something went wrong here", "", idle, 1).can_send);
     CHECK(problemVerdict("bug", "x", "", idle, 1).reason == tr(core::validateProblemReportText("x").c_str()));
     CHECK(!problemVerdict("nonsense", "something went wrong here", "", idle, 1).can_send);
+    // the translation key's own start is not a report until something is written after it
+    CHECK(!problemVerdict("bug", "Translation (es): ", "", idle, 1).can_send && problemVerdict("bug", "Translation (es): ", "", idle, 1).reason == tr(core::validateProblemReportText("Translation (es): ").c_str()) && !problemVerdict("bug", "Translation (es): ", "", idle, 1).reason.empty());
+    CHECK(problemVerdict("dislike", "Translation (capture): \n ", "", idle, 1).reason == tr("Write your suggested wording after the colon, and say which sentence it is for."));
+    CHECK(problemVerdict("bug", "Translation (es): Guardar", "", idle, 1).can_send && problemVerdict("bug", "Translation (es): Guardar", "", idle, 1).reason.empty());
     // the sentences, by contact and by log
     CHECK(featureSentence(false) == "Sends your message above, the FoxSDR version, and whether this is running on Windows, Linux or Android, x64 or arm64. Nothing else - no identifier, no log, no settings, no frequency.");
     CHECK(featureSentence(true) == "Sends your message above, the contact line below it, the FoxSDR version, and whether this is running on Windows, Linux or Android, x64 or arm64. Nothing else - no identifier, no log, no settings, no frequency.");
@@ -1154,6 +1158,10 @@ void languageEffects() {
     // the translation report: the bug page opens with its box started, unless the person has a draft
     e = applyLanguageTranslationReport("");
     CHECK(!e.save && e.local == Local::OpenReport && e.number == 1 && e.text == "Translation (" + cascade::i18n::current() + "): ");
+    // ...and what that key opens is NOT sendable as it stands, with a reason; one word typed after it is
+    CHECK(!problemVerdict("bug", e.text, "", SenderView{}, 1).can_send);
+    CHECK(problemVerdict("bug", e.text, "", SenderView{}, 1).reason == tr("Write your suggested wording after the colon, and say which sentence it is for."));
+    CHECK(problemVerdict("bug", e.text + "Guardar", "", SenderView{}, 1).can_send);
     e = applyLanguageTranslationReport("my own words");
     CHECK(e.local == Local::OpenReport && e.number == 1 && e.text == "my own words");
 

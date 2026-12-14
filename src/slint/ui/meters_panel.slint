@@ -16,6 +16,13 @@ export global MeterPanel {
     in property <string> volume-text;
     in property <bool> volume-has: true;
     callback style-picked(int, int);    // (which meter: 0 rate, 1 volume; the style index)
+    // the four looks, for a meter's own right-click menu and for the "Meter style" rows of SYSTEM > Display alike
+    out property <[SelectItem]> styles: [
+        { label: @tr("Classic"), id: "classic", enabled: true, note: "" },   // not-translated: the saved style key
+        { label: @tr("Analogue needle"), id: "needle", enabled: true, note: "" },   // not-translated: the saved style key
+        { label: @tr("LED ladder"), id: "led", enabled: true, note: "" },   // not-translated: the saved style key
+        { label: @tr("Peak meter"), id: "peak", enabled: true, note: "" },   // not-translated: the saved style key
+    ];
 }
 
 component MeterCell inherits Rectangle {
@@ -26,12 +33,6 @@ component MeterCell inherits Rectangle {
     in property <float> value;
     in property <string> value-text;
     in property <bool> has-reading: true;
-    property <[SelectItem]> styles: [
-        { label: @tr("Classic"), id: "classic", enabled: true, note: "" },   // not-translated: the saved style key
-        { label: @tr("Analogue needle"), id: "needle", enabled: true, note: "" },   // not-translated: the saved style key
-        { label: @tr("LED ladder"), id: "led", enabled: true, note: "" },   // not-translated: the saved style key
-        { label: @tr("Peak meter"), id: "peak", enabled: true, note: "" },   // not-translated: the saved style key
-    ];
     property <length> menu-x: 0px;
     property <length> menu-y: 0px;
     property <length> popup-w: 150px;
@@ -61,7 +62,7 @@ component MeterCell inherits Rectangle {
             border-width: Theme.hairline;
             border-color: Theme.knob-ring;
             border-radius: Theme.radius-panel;
-            for it[i] in root.styles : DropRow {
+            for it[i] in MeterPanel.styles : DropRow {
                 x: 4px + Theme.hairline;
                 y: 4px + Theme.hairline + i * Theme.menu-item-h;
                 width: root.popup-w - 2 * (4px + Theme.hairline);

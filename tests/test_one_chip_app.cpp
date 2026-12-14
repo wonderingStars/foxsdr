@@ -180,6 +180,14 @@ struct AppWindowTestAccess {
             return out;
         });
     }
+    // (the rows left out beside a radio FoxSDR drives itself, source/one_radio_rows.hpp)
+    static std::vector<std::string> heldAside(AppWindow& a) {
+        return passseam::read<std::vector<std::string>>(th::engine(a), [&] {
+            std::vector<std::string> out;
+            for (const auto& d : th::engine(a).soapyHidden_) { out.push_back(d.args); }
+            return out;
+        });
+    }
     static void scan(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).scanNative(); }); }
     static std::vector<std::string> patchChoiceKeys(AppWindow& a) {
         return passseam::read<std::vector<std::string>>(th::engine(a), [&] {
@@ -291,8 +299,9 @@ int main() {
     cascade::source::setSdrPlayApiStateForTest(state(true, false, false));
     Access::setSoapyRows(app, soapyRows());
     Access::scan(app);
-    CHECK(Access::soapyArgsOf(app) ==
-          (Args{"driver=sdrplay,serial=1811003EFB", "driver=uhd,serial=31"}));
+    // The SDRplay module's row is the same radio as the native SDRplay row here, so it is held aside (one row for each radio) - kept, not refused.
+    CHECK(Access::soapyArgsOf(app) == (Args{"driver=uhd,serial=31"}));
+    CHECK(Access::heldAside(app) == (Args{"driver=sdrplay,serial=1811003EFB"}));
     {
         const Args keys = Access::patchChoiceKeys(app);
         const auto has = [&keys](const std::string& k) {
@@ -323,7 +332,9 @@ int main() {
     cascade::source::setSdrPlayApiStateForTest(state(false, false, false));
     Access::setSoapyRows(app, soapyRows());
     Access::scan(app);
-    CHECK(Access::soapyArgsOf(app).size() == 3u);
+    // (here the Mirics row too is the same radio as a native row, so both wait aside: neither is refused)
+    CHECK(Access::soapyArgsOf(app) == (Args{"driver=uhd,serial=31"}));
+    CHECK(Access::heldAside(app) == (Args{"driver=sdrplay,serial=1811003EFB", "driver=miri"}));
 
     // =========================================================================
     // REPORT B: THE PATCH PAGE'S RADIO, session lost

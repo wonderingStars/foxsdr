@@ -8,10 +8,10 @@
 //            (c) each key is whole, inside the bar and clickable, alone and with both messages up, and the status bar's own keys and clock stay where they were;
 //            (d) the long specimen sentence is cut short with an ellipsis and does not push the clock or the Report key off the bar.
 //   --strip  With two or more radios open and the window 1760 px wide or more, the radios' own block joined the receiver strip while the strip's fit rule did not count it, so the volume lane slid
-//            under the BIAS TEE block. Held here for one to eight radios at every width from 1024 to 2560 px in steps of 16, in English, German and French: no two blocks of the strip
+//            under the BIAS TEE block. Held here for one to eight radios at every width from 1024 to 2560 px in steps of 16, in all 34 languages: no two blocks of the strip
 //            intersect, the lanes keep their 396 px, the volume slider lies inside its lanes, and everything is inside the window.
 //
-// Pictures: with FOXSDR_D1_PICTURES set to a folder, the --notes run saves its frames there (synthetic data only).
+// Pictures: with FOXSDR_D1_PICTURES set to a folder, the --notes run saves its frames there; FOXSDR_VL1_PICTURES does the same for the --strip run (synthetic data only).
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "render_harness.hpp"
 #include "test_check.hpp"
@@ -157,9 +157,12 @@ bool sameAbove(const Frame& a, const Frame& b, int yLimit, int* firstDiffY = nul
 }
 
 const char* const kLongMuted = "APRS decoder, FT8 decoder, POCSAG pager, ADS-B Aircraft Decoder and 3 more plugins";
-// the words the window shows: @tr("Sound muted by {}", names) in English
-std::string mutedSentence(const std::string& who) { return "Sound muted by " + who; }
+// the words the window shows: @tr("Sound is held by {}, which is not playing anything.", names) in English (lane MU1: a plugin holding the sound is not a mute)
+std::string mutedSentence(const std::string& who) { return "Sound is held by " + who + ", which is not playing anything."; }
+const char* const kStarvedNote = "APRS decoder missed part of the signal: this computer is not keeping up, so it may decode nothing.";
 std::string retunedSentence(const std::string& what) { return "Retuned for " + what; }
+// lane MU2: a data decoder has no sound to play - its own sentence (@tr("Sound is off while {} is decoding; it has no sound to play."))
+std::string dataOnlySentence(const std::string& who) { return "Sound is off while " + who + " is decoding; it has no sound to play."; }
 
 }  // namespace
 
@@ -170,14 +173,23 @@ int runStatusNoteChecks() {
     auto ui = MainWindow::create();
     dress(ui);
     ui->set_pages(modelOf(std::vector<PageTab>{makeMapPage()}));
-    int stops = 0, backs = 0, zoomOut = 0, opens = 0;
+    int stops = 0, backs = 0, zoomOut = 0, opens = 0, starvedStops = 0;
     ui->on_stop_muting_plugin([&] { ++stops; });
+    ui->on_stop_starved_plugin([&] { ++starvedStops; });
     ui->on_retune_go_back([&] { ++backs; });
     ui->on_open_updates_store([&] { ++opens; });
     ui->global<KitEvents>().on_page_map_zoom_key([&](int, int d) { if (d < 0) { ++zoomOut; } });
     const char* picDir = std::getenv("FOXSDR_D1_PICTURES");
 
-    struct State { const char* name; std::string muted; std::string retuned; std::string updates = ""; std::string playing = ""; };
+    struct State { const char* name; std::string muted; std::string retuned; std::string updates = ""; std::string playing = ""; std::string starved = ""; bool attention = false; std::string ownNames = ""; std::string dataOnly = ""; };
+    // the words the status note shows for the holders of the sound (lane MU2): each kind in its own sentence, the holders with sound of their own first. With no data decoder named,
+    // every name in `muted` is a holder with sound of its own, as before.
+    const auto holdWords = [](const State& st) {
+        const std::string own = st.dataOnly.empty() ? st.muted : st.ownNames;
+        std::string t = own.empty() ? std::string() : mutedSentence(own);
+        if (!st.dataOnly.empty()) { t += (t.empty() ? "" : " ") + dataOnlySentence(st.dataOnly); }
+        return t;
+    };
     const std::vector<State> states = {
         {"muted", "APRS decoder", ""},
         {"retuned", "", "Page Probe C"},
@@ -189,8 +201,16 @@ int runStatusNoteChecks() {
         {"long-all-three", kLongMuted, "Page Probe C", "3 plugin updates available"},
         {"playing", "", "", "", "Playing sound from TETRA Monitor"},   // 0.99.119: a plugin's own sound is playing over its mute
         {"playing-both", "", "Page Probe C", "", "Playing sound from TETRA Monitor"},
+        {"attention", "APRS decoder", "", "", "", "", true},                      // lane MU1: the Mute key was just pressed over the hold: the same note in the warn tone
+        {"starved", "", "", "", "", kStarvedNote},                                 // lane MU1: a decoder denied part of the stream, nothing else on the bar: its own Stop plugin key
+        {"held-starved", "APRS decoder", "", "", "", kStarvedNote},               // the owner's DAB radio: both at once - ONE Stop plugin key
+        {"starved-both", "", "Page Probe C", "", "", kStarvedNote},
+        {"data-only", "ADS-B Aircraft Decoder", "", "", "", "", false, "", "ADS-B Aircraft Decoder"},                                            // lane MU2: a data decoder holds the sound: its own sentence, the same Stop plugin key
+        {"data-only-attention", "ADS-B Aircraft Decoder", "", "", "", "", true, "", "ADS-B Aircraft Decoder"},                                    // ...with the Mute key just pressed over it
+        {"mixed", "DAB Radio and ADS-B Aircraft Decoder", "", "", "", "", false, "DAB Radio", "ADS-B Aircraft Decoder"},                         // one of each kind: two sentences, one key
+        {"data-only-starved", "ADS-B Aircraft Decoder", "", "", "", kStarvedNote, false, "", "ADS-B Aircraft Decoder"},                           // a data decoder that was also denied part of the stream: one note, one key
     };
-    const auto setState = [&](const State* s) { ui->set_muted_by(ss(s ? s->muted : "")); ui->set_playing_note(ss(s ? s->playing : "")); ui->set_retuned_for(ss(s ? s->retuned : "")); ui->set_updates_note(ss(s ? s->updates : "")); ui->set_updates_note_tip(ss(s && !s->updates.empty() ? "Counted from the plugin list saved on this computer on 2026-12-05. Opens the plugin store." : "")); };
+    const auto setState = [&](const State* s) { ui->set_muted_by(ss(s ? s->muted : "")); ui->set_muted_own(ss(s ? (s->dataOnly.empty() ? s->muted : s->ownNames) : "")); ui->set_muted_data_only(ss(s ? s->dataOnly : "")); ui->set_playing_note(ss(s ? s->playing : "")); ui->set_starved_note(ss(s ? s->starved : "")); ui->set_hold_attention(s && s->attention); ui->set_retuned_for(ss(s ? s->retuned : "")); ui->set_updates_note(ss(s ? s->updates : "")); ui->set_updates_note_tip(ss(s && !s->updates.empty() ? "Counted from the plugin list saved on this computer on 2026-12-05. Opens the plugin store." : "")); };
 
     struct Size { std::uint32_t w, h; };
     const Size sizes[] = {{1024, 640}, {1280, 720}, {1920, 1080}};
@@ -245,11 +265,11 @@ int runStatusNoteChecks() {
         for (const State& st : states) {
             setState(&st);
             renderAt();
-            const bool hasMuted = !st.muted.empty(), hasPlaying = !st.playing.empty(), hasRetuned = !st.retuned.empty(), hasUpdates = !st.updates.empty();
+            const bool hasMuted = !st.muted.empty(), hasPlaying = !st.playing.empty(), hasRetuned = !st.retuned.empty(), hasUpdates = !st.updates.empty(), hasStarved = !st.starved.empty();
             const auto stop = keyBox(ui, "Stop plugin");
             const auto back = keyBox(ui, "Go back");
             const auto openKey = keyBox(ui, "Open");
-            CHECKV((hasMuted || hasPlaying) == stop.has_value(), "%ux%u '%s': Stop plugin key present=%d wanted %d", sz.w, sz.h, st.name, stop ? 1 : 0, (hasMuted || hasPlaying) ? 1 : 0);
+            CHECKV((hasMuted || hasPlaying || hasStarved) == stop.has_value(), "%ux%u '%s': Stop plugin key present=%d wanted %d", sz.w, sz.h, st.name, stop ? 1 : 0, (hasMuted || hasPlaying || hasStarved) ? 1 : 0);
             CHECKV(hasRetuned == back.has_value(), "%ux%u '%s': Go back key present=%d wanted %d", sz.w, sz.h, st.name, back ? 1 : 0, hasRetuned ? 1 : 0);
             CHECKV(hasUpdates == openKey.has_value(), "%ux%u '%s': the updates note's Open key present=%d wanted %d", sz.w, sz.h, st.name, openKey ? 1 : 0, hasUpdates ? 1 : 0);
             const auto inBar = [&](const char* what, const std::optional<Box>& b) {
@@ -277,11 +297,21 @@ int runStatusNoteChecks() {
                 if (openKey && back) { CHECKV(!openKey->hits(*back), "%ux%u '%s': the updates key lies on the Go back key", sz.w, sz.h, st.name); }
             }
             // clickable: a real click at the centre of each key reaches its callback, once
-            if (stop) { stops = 0; click(ui->window(), stop->cx(), stop->cy()); CHECKV(stops == 1, "%ux%u '%s': a click on Stop plugin gave %d calls", sz.w, sz.h, st.name, stops); }
+            if (stop) {   // ONE key, and it is the hold's or the playing note's when there is one; the starved note's own only when it stands alone
+                stops = 0; starvedStops = 0;
+                click(ui->window(), stop->cx(), stop->cy());
+                const bool alone = !hasMuted && !hasPlaying;
+                CHECKV(alone ? (starvedStops == 1 && stops == 0) : (stops == 1 && starvedStops == 0), "%ux%u '%s': a click on Stop plugin gave %d hold calls and %d starved calls", sz.w, sz.h, st.name, stops, starvedStops);
+            }
+            if (hasStarved && !hasMuted) { CHECKV(textBox(ui, st.starved).has_value(), "%ux%u '%s': the missed-signal sentence is not in the accessibility tree", sz.w, sz.h, st.name); }
             if (openKey) { opens = 0; click(ui->window(), openKey->cx(), openKey->cy()); CHECKV(opens == 1, "%ux%u '%s': a click on Open (the updates note) gave %d calls", sz.w, sz.h, st.name, opens); }
             if (back) { backs = 0; click(ui->window(), back->cx(), back->cy()); CHECKV(backs == 1, "%ux%u '%s': a click on Go back gave %d calls", sz.w, sz.h, st.name, backs); }
             // the sentences are named for the accessibility tree whole, whatever the room
-            if (hasMuted) { CHECKV(textBox(ui, mutedSentence(st.muted)).has_value(), "%ux%u '%s': the muted sentence is not in the accessibility tree", sz.w, sz.h, st.name); }
+            // (with a starved decoder as well, the hold sentence and the missed-signal sentence are ONE note with the one key: the accessible label is both)
+            if (hasMuted) { CHECKV(textBox(ui, holdWords(st) + (hasStarved ? " " + st.starved : std::string())).has_value(), "%ux%u '%s': the held sentence is not in the accessibility tree", sz.w, sz.h, st.name); }
+            // LANE MU2: a data decoder is never "held" - the holder sentence is for plugins with sound of their own only
+            if (!st.dataOnly.empty() && st.ownNames.empty()) { CHECKV(!textBox(ui, mutedSentence(st.muted)).has_value() && textBox(ui, dataOnlySentence(st.dataOnly) + (hasStarved ? " " + st.starved : std::string())).has_value(), "%ux%u '%s': a data decoder is called held, or its own sentence is missing", sz.w, sz.h, st.name); }
+            if (!st.dataOnly.empty() && !st.ownNames.empty()) { CHECKV(!textBox(ui, mutedSentence(st.muted)).has_value() && textBox(ui, mutedSentence(st.ownNames) + " " + dataOnlySentence(st.dataOnly)).has_value(), "%ux%u '%s': the mixed note is not each kind in its own sentence", sz.w, sz.h, st.name); }
             if (hasPlaying) {
                 CHECKV(textBox(ui, st.playing).has_value(), "%ux%u '%s': the playing sentence is not in the accessibility tree", sz.w, sz.h, st.name);
                 CHECKV(!textBox(ui, mutedSentence("TETRA Monitor")).has_value(), "%ux%u '%s': the bar still says muted", sz.w, sz.h, st.name);
@@ -313,8 +343,17 @@ int runStatusNoteChecks() {
                 const auto& q = f.px[static_cast<std::size_t>(y) * f.width + static_cast<std::size_t>(x)];
                 return (static_cast<std::uint32_t>(q.r) << 16) | (static_cast<std::uint32_t>(q.g) << 8) | static_cast<std::uint32_t>(q.b);
             };
-            const auto warn = ground(states[0], mutedSentence(states[0].muted));
+            const auto warn = ground(states[10], mutedSentence(states[10].muted));       // the hold note with the Mute key just pressed over it
+            const auto held = ground(states[0], mutedSentence(states[0].muted));         // the hold note as it stands: quiet, not an alarm
+            const auto starvedGround = ground(states[11], states[11].starved);           // the missed-signal note is a warning
             const auto neutral = ground(states[1], retunedSentence(states[1].retuned));
+            CHECKV(held && neutral && starvedGround && warn && *held == *neutral && *starvedGround == *warn && *held != *warn, "%ux%u: the hold note's ground is %06x (neutral %06x, attention %06x, missed-signal %06x)",
+                   sz.w, sz.h, held ? *held : 0u, neutral ? *neutral : 0u, warn ? *warn : 0u, starvedGround ? *starvedGround : 0u);
+            // LANE MU2: a data decoder's note is as quiet as the hold note, and goes to the warn tone on the Mute key's press just the same
+            const auto dataHeld = ground(states[14], dataOnlySentence(states[14].dataOnly));
+            const auto dataWarn = ground(states[15], dataOnlySentence(states[15].dataOnly));
+            CHECKV(dataHeld && dataWarn && held && warn && *dataHeld == *held && *dataWarn == *warn, "%ux%u: the data decoder note's ground is %06x (hold %06x), with attention %06x (hold's %06x)", sz.w, sz.h,
+                   dataHeld ? *dataHeld : 0u, held ? *held : 0u, dataWarn ? *dataWarn : 0u, warn ? *warn : 0u);
             const auto playing = ground(states[8], states[8].playing);
             CHECKV(warn && neutral && playing && *playing == *neutral && *playing != *warn, "%ux%u: the playing note's ground is %06x (neutral %06x, warning %06x)",
                    sz.w, sz.h, playing ? *playing : 0u, neutral ? *neutral : 0u, warn ? *warn : 0u);
@@ -347,18 +386,27 @@ int runStripChecks() {
     auto& wm = ui->global<WorkspaceModel>();
     const int H = 420;
     int worst = 0;
-    const char* langs[] = {"en", "de", "fr"};
+    const char* picDir = std::getenv("FOXSDR_VL1_PICTURES");
+    // ALL 34 languages (English and the 33 catalogues of resources/lang; lane VL1, 0.99.120). English first: a bundled language cannot be switched back off in a process.
+    const char* langs[] = {"en", "bg", "ca", "cs", "da", "de", "el", "es", "et", "fi", "fr", "hr", "hu", "id", "it", "ja", "ko", "lt", "lv", "nb", "nl", "pl", "pt-BR", "pt-PT", "ro", "ru", "sk", "sl", "sv", "tr", "uk", "vi", "zh-CN", "zh-TW"};
     for (const char* lang : langs) {
         if (std::string(lang) != "en") {
             const bool ok = slint::select_bundled_translation(lang);
             CHECKV(ok, "the %s words are not bundled in this program", lang);
         }
         int cases = 0, fails = 0, twoRowCases = 0, radioCases = 0;
+        const bool fullCounts = std::string(lang) == "en" || std::string(lang) == "de" || std::string(lang) == "fr";   // one to eight radios in these three (as before); one, two and eight in the rest
         for (int count = 1; count <= 8; ++count) {
+            if (!fullCounts && count != 1 && count != 2 && count != 8) { continue; }
             wm.set_radio_count(count);
             for (int w = 1024; w <= 2560; w += 16) {
                 ui->set_win_w(static_cast<float>(w)); ui->set_win_h(static_cast<float>(H));
-                render(ui, static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(H));
+                const Frame frame = render(ui, static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(H));
+                // pictures (FOXSDR_VL1_PICTURES = a folder; synthetic data only): a few languages at a few widths, one and two radios
+                if (picDir && (count == 1 || count == 2) && (w == 1024 || w == 1280 || w == 1760 || w == 1856 || w == 2560)
+                    && (std::string(lang) == "en" || std::string(lang) == "de" || std::string(lang) == "ru" || std::string(lang) == "ja")) {
+                    frame.savePng(std::string(picDir) + "/strip-" + lang + "-x" + std::to_string(count) + "-" + std::to_string(w) + ".png");
+                }
                 struct Named { const char* what; std::optional<Box> box; };
                 const auto byId = [&](const char* id) -> std::optional<Box> {
                     const auto v = Eh::find_by_element_id(ui, std::string("MainWindow::") + id);
@@ -402,6 +450,32 @@ int runStripChecks() {
                 else {
                     if (vol->x1 > lanes.x1 + 0.5f) { fail("the volume slider (x %.0f..%.0f) runs past the lanes (to %.0f)", vol->x0, vol->x1, lanes.x1); }
                     if (vol->hits(bias)) { fail("the volume slider (x %.0f..%.0f) lies under the BIAS TEE block (x %.0f..%.0f)", vol->x0, vol->x1, bias.x0, bias.x1); }
+                }
+                // LEAF CHECKS (lane VL1): not only the blocks but what is drawn in them. Everything of the strip lies inside the strip (its rectangle clips what does not), the BIAS TEE key
+                // lies inside its own block and on none of the three lanes' groups, and the three groups (gain, squelch, volume) lie on none of each other.
+                if (const auto sbBox = byId("sb")) {
+                    if (bias.x0 < sbBox->x0 - 0.01f || bias.x1 > sbBox->x1 + 0.01f || bias.y1 > sbBox->y1 + 0.01f) { fail("the BIAS TEE block (x %.0f..%.0f y %.0f..%.0f) is not whole inside the strip (x %.0f..%.0f y %.0f..%.0f)", bias.x0, bias.x1, bias.y0, bias.y1, sbBox->x0, sbBox->x1, sbBox->y0, sbBox->y1); }
+                    std::vector<Box> groups;
+                    for (const auto& e : Eh::find_by_element_type_name(ui, "SliderGroup")) {
+                        const Box b = boxOf(e);
+                        if (b.y0 >= sbBox->y0 - 0.01f && b.y1 <= sbBox->y1 + 0.5f && b.x0 >= lanes.x0 - 0.5f) { groups.push_back(b); }
+                    }
+                    if (groups.size() != 3) { fail("the strip holds %d slider groups, not three (gain, squelch, volume)", static_cast<int>(groups.size())); }
+                    for (std::size_t i = 0; i < groups.size(); ++i) {
+                        if (groups[i].x0 < lanes.x0 - 0.5f || groups[i].x1 > lanes.x1 + 0.5f) { fail("slider group %d (x %.0f..%.0f) runs outside the lanes (x %.0f..%.0f)", static_cast<int>(i), groups[i].x0, groups[i].x1, lanes.x0, lanes.x1); }
+                        if (groups[i].hits(bias)) { fail("slider group %d (x %.0f..%.0f y %.0f..%.0f) lies on the BIAS TEE block", static_cast<int>(i), groups[i].x0, groups[i].x1, groups[i].y0, groups[i].y1); }
+                        for (std::size_t j = i + 1; j < groups.size(); ++j) { if (groups[i].hits(groups[j])) { fail("slider groups %d and %d intersect", static_cast<int>(i), static_cast<int>(j)); } }
+                    }
+                    // the BIAS TEE key itself: the keys of the strip that lie at the block's own x
+                    int biasKeys = 0;
+                    for (const auto& e : Eh::find_by_element_type_name(ui, "Key")) {
+                        const Box b = boxOf(e);
+                        if (b.x0 < bias.x0 - 0.5f || b.x0 > bias.x1 || b.y0 < bias.y0 - 0.5f || b.y1 > sbBox->y1 + 0.5f) { continue; }
+                        ++biasKeys;
+                        if (b.x1 > bias.x1 + 0.5f || b.y1 > bias.y1 + 0.5f) { fail("a key of the BIAS TEE block (x %.0f..%.0f y %.0f..%.0f) runs outside the block (x %.0f..%.0f y %.0f..%.0f)", b.x0, b.x1, b.y0, b.y1, bias.x0, bias.x1, bias.y0, bias.y1); }
+                        for (const Box& g : groups) { if (b.hits(g)) { fail("the BIAS TEE key (x %.0f..%.0f) lies on a slider group (x %.0f..%.0f)", b.x0, b.x1, g.x0, g.x1); } }
+                    }
+                    if (biasKeys < 1) { fail("the BIAS TEE key is not found in its block"); }
                 }
                 if (bad) { CHECK(false); ++fails; } else { CHECK(true); }
             }

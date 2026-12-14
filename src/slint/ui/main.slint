@@ -15,7 +15,7 @@ import { Theme, Skin, Workbench, NightWatch, GlassCockpit, DaylightLab, FieldRad
 import { Chip, LampDot, ChipTone, LampState } from "chips.slint";
 import { TipTimer, TipLayer, ElidedHint } from "tooltip.slint";
 import { Caption, Key, KeyNames, KeyFocus, SegGroup, SegKey, RailKey, StopKey } from "keys.slint";
-import { Lamp, StatusChip, VLine } from "lamps.slint";
+import { Lamp, LampKey, StatusChip, VLine } from "lamps.slint";
 import { FrequencyCounter } from "digits.slint";
 import { ChannelControl, ChannelModel } from "channels.slint";   // lane CH1: the "Channels" control beside the tuned frequency (channels_publish.cpp)
 export { ChannelModel }
@@ -48,7 +48,9 @@ import { Card, CardTone } from "cards.slint";
 import { RunningStrip, RunningList, RunningEntry } from "running_strip.slint";
 export { RunningEntry }   // lane E18: the running plugins' rows (kit_publish.cpp)
 import { SlowRadioBanners, SlowRadioRow } from "slow_radio.slint";
+import { PressureOffer, PressureRow } from "pressure_offer.slint";
 import { OpenAsk, OpenAskCard, OpenAskItem } from "open_ask.slint";
+export { PressureRow }   // TB1: the "computer is short" offer's rows (signal_publish.cpp)
 export { SlowRadioRow }   // CF3: the slow-radio banner's rows (signal_publish.cpp)
 import { Gaps1, FaultCards, FaultCard } from "gaps1.slint";
 import { AxisTick, DbTick, BandSegment, BookmarkMark, PluginMark, MarkTab, UserMarker, AirbandChannel, TraceMode, SpectrumView, SpectrumEvents } from "spectrum.slint";
@@ -162,7 +164,7 @@ component Sheet inherits Rectangle {
     }
 }
 
-// A NOTE IN THE STATUS BAR: one sentence and the key that answers it ("Sound muted by ..." or "Playing sound from ..." / "Stop plugin", "Retuned for ..." / "Go back"), in the tone's ground. It asks for its sentence and its key; when
+// A NOTE IN THE STATUS BAR: one sentence and the key that answers it ("Sound is held by ..." or "Playing sound from ..." / "Stop plugin", "Retuned for ..." / "Go back"), in the tone's ground. It asks for its sentence and its key; when
 // the bar has less, the sentence is cut short with an ellipsis (the whole of it is the tip while it is cut, and the accessible label always), down to the key alone.
 component StatusNote inherits Rectangle {
     in property <string> text;
@@ -221,6 +223,8 @@ export component MainWindow inherits Window {
     in property <bool> running;
     in property <bool> decoding;
     in property <bool> muted;
+    in property <bool> mute-own;                     // the user's own mute, which the MUTE lamp's key puts on and takes off
+    in property <string> mute-tip;                   // what that key will do, and why the sound is down when it cannot lift it (gui/mute_key.hpp)
     in property <bool> failed;
     in property <string> tuned-text: "145.500000 MHz";   // not-translated: sample data the host replaces
     in property <[int]> digits: [0, 1, 4, 5, 5, 0, 0, 0, 0, 0];
@@ -247,8 +251,12 @@ export component MainWindow inherits Window {
     in property <string> bias-tooltip: @tr("Sends about 4.5 V up the antenna cable to power an amplifier at the mast. Leave it off unless you have one: equipment that is not expecting power on the connector can be damaged by it.");
     in-out property <bool> bias-question-open;      // "Turn on the bias tee?" sheet
     in property <string> bias-question-text;
-    in property <string> muted-by;                   // "" = no banner
+    in property <string> muted-by;                   // "" = no banner; every plugin holding the sound, whatever kind
+    in property <string> muted-own;                  // the holders that have sound of their own (CASCADE_CAP_AUDIO_OUT): their names, "" none (lane MU2)
+    in property <string> muted-data-only;            // the holders that are data decoders and have no sound to play: their names, "" none (lane MU2)
     in property <string> playing-note;               // "" = none; a plugin's own sound is playing over its mute: the whole sentence, from the host
+    in property <bool> hold-attention;               // the Mute key was just pressed while a plugin holds the sound: its note is in the warn tone for a few seconds (lane MU1)
+    in property <string> starved-note;               // "" = none; a running I/Q decoder was denied part of the stream: the whole sentence, from the host (lane MU1)
     in property <string> updates-note;                // "" = no note: "N plugin updates available", counted at start from the plugin list already on disk (lane G)
     in property <string> updates-note-tip;           // its key's tip: the date of that list, and what the key does
     in property <string> retuned-for;                // "" = no line: what the radio was last retuned for by itself (fact.retune.what, lane E18)
@@ -259,10 +267,27 @@ export component MainWindow inherits Window {
     property <length> running-h: root.running-strip-shown ? 28px : 0px;
     in property <[SlowRadioRow]> slow-radios;       // "The <radio> is slow to respond." (CF3), one row per slow radio
     callback slow-radio-choice(int, int, int);      // radio, 1 keep waiting / 2 cancel / 3 restart the service, the banner's serial
+    // THE "THIS COMPUTER IS SHORT" OFFER (lane TB1; ui/pressure_offer.slint): a strip in the layout, above the slow-radio strip. The host (signal_publish.cpp) words and sizes it.
+    in property <bool> pressure-shown;
+    in property <string> pressure-title;
+    in property <string> pressure-body;
+    in property <string> pressure-close;
+    in property <string> pressure-keep;
+    in property <[PressureRow]> pressure-rows;
+    in property <bool> pressure-can-close;
+    in property <length> pressure-want-h;      // what the rows ask for; the strip never takes more than 45 % of the window
+    callback pressure-tick(string);
+    callback pressure-close-these();
+    callback pressure-keep-all();
+    // At most 45 % of the window, and never so tall that the receiver page's own least height (its bottom edge is 412 px at the 640 px tall window with nothing below it: measured, 1024 x 640)
+    // would be pushed under the strip: the status bar (28 px), the running plugins' strip and the slow-radio rows come off first. The strip scrolls inside what it is given.
+    property <length> pressure-h: root.pressure-shown ? min(root.pressure-want-h, max(110px, min(root.height * 0.45, root.height - 440px - root.running-h - root.slow-h))) : 0px;
     property <length> slow-h: root.slow-radios.length * 32px;   // the slow-radio strip's height: 32 px a row (slow_radio.slint), nothing with no row; the panel and the page columns leave it at their foot
     // rail + sections panel
     // the first-launch tour: the sections panel's scroll (the tour scrolls the Source row into view and puts it back) and the panel's visible rectangle (what a row inside it can show)
     in-out property <length> panel-scroll-y;
+    out property <length> panel-content-h: list.preferred-height;   // with tour-panel: what the search needs to scroll a control into view
+    in property <bool> find-mark-shown; in property <TourRect> find-mark;   // the control a search row led to (find_publish.cpp), edged the way the tour edges what it talks about
     out property <TourRect> tour-panel: { x: panel-flick.absolute-position.x, y: panel-flick.absolute-position.y, w: panel-flick.width, h: panel-flick.height };
     in-out property <int> bank-index: 0;             // SIGNAL DECODE TOOLS EXTEND SYSTEM
     in-out property <bool> rail-folded;
@@ -369,6 +394,8 @@ export component MainWindow inherits Window {
     in property <string> spectrum-caption: @tr("Spectrum");
     in property <string> spectrum-caveat: @tr("average of the last frames, not the audio");
     in property <string> peak-text; in property <string> peak-age; in property <bool> show-peak;
+    in property <bool> centre-tuning-on;             // the selected radio's centre tuning, for the key beside the SPAN chip (the SYSTEM row's own state)
+    callback centre-tuning-clicked();
     in property <string> span-text: "SPAN 2.000 MHz";   // not-translated: sample data (a span with its unit) the host replaces
     in property <image> trace-image;
     in property <[DbTick]> db-ticks: [];
@@ -442,6 +469,7 @@ export component MainWindow inherits Window {
     callback bias-tee-clicked;                       // on -> off at once; off -> on opens the question
     callback bias-tee-confirmed;
     callback stop-muting-plugin;
+    callback stop-starved-plugin;
     callback open-updates-store;                     // the updates note's key: the same thing the DECODE row's store key does
     callback retune-go-back;                         // FOXAPP_OP_RETUNE_UNDO
     callback running-stop(string);                   // the module file: stop it
@@ -624,7 +652,9 @@ export component MainWindow inherits Window {
                         VerticalLayout { alignment: center; StopKey { running: root.running; tooltip: root.running ? @tr("Stop the receiver") : @tr("Start the receiver"); clicked => { root.stop-clicked(); } TourAnchor { stop: 2; } } }
                         GridLayout { spacing-horizontal: 14px; spacing-vertical: 6px; y: (parent.height - self.height) / 2;
                             Row { Lamp { caption: @tr("RUN");  state: root.running  ? LampState.green : LampState.off; } Lamp { caption: @tr("DEC");  state: root.decoding ? LampState.green : LampState.off; } }
-                            Row { Lamp { caption: @tr("MUTE"); state: root.muted    ? LampState.amber : LampState.off; } Lamp { caption: @tr("FAIL"); state: root.failed   ? LampState.red   : LampState.off; } }
+                            Row { LampKey { caption: @tr("MUTE"); state: root.muted ? LampState.amber : LampState.off; own: root.mute-own; tooltip: root.mute-tip; name: @tr("Mute the sound");
+                                pressed => { root.shortcut("mute"); }   // not-translated: the key action's own name, not words on screen
+                            } Lamp { caption: @tr("FAIL"); state: root.failed   ? LampState.red   : LampState.off; } }
                         }
                     }
                     if !sb.two-rows : VLine { x: sb.x-freq - 15px; y: (Theme.strip-h - 72px) / 2; }
@@ -763,7 +793,7 @@ export component MainWindow inherits Window {
             Rectangle { // SECTIONS PANEL (296, folds to 0)
                 width: root.rail-folded ? 0px : Theme.panel-w; clip: true; background: Theme.panel-alt;
                 animate width { duration: 160ms; easing: ease-out; }
-                VerticalLayout { spacing: 0px; width: Theme.panel-w; padding-bottom: root.running-h + root.slow-h;   // (the running plugins' strip, lane E18, and the slow-radio strip above it stand here)
+                VerticalLayout { spacing: 0px; width: Theme.panel-w; padding-bottom: root.running-h + root.slow-h + root.pressure-h;   // (the running plugins' strip, lane E18, and the slow-radio strip above it stand here)
                     Rectangle { height: 40px;
                         Rectangle { y: parent.height - Theme.hairline; height: Theme.hairline; width: parent.width; background: Theme.line; }
                         HorizontalLayout { padding-left: 12px; padding-right: 12px; alignment: space-between;
@@ -849,7 +879,7 @@ export component MainWindow inherits Window {
                                         if root.bank-index == 0 && i == 2 : Text { text: @tr("Mode keys are on the receiver strip above (Ctrl+F … Ctrl+R)."); font-size: Theme.font-small; color: Theme.muted; wrap: word-wrap; }
                                         if root.bank-index == 0 && i == 2 : BodyRow { label: @tr("Passband"); Text { text: root.passband-text; font-family: Theme.font-mono; color: Theme.fg; vertical-alignment: center; } }
                                         if root.bank-index == 0 && i == 2 : Slider { value: root.passband-norm; accessible-label: @tr("Passband"); changed(v) => { root.passband-changed(v); } }
-                                        if root.bank-index == 0 && i == 2 : BodyRow { label: @tr("Tune step"); SelectKey { value: root.tune-step-text; clicked => { root.tune-step-clicked(self.absolute-position.x, self.absolute-position.y + self.height); } } }
+                                        if root.bank-index == 0 && i == 2 : BodyRow { label: @tr("Tune step"); accessible-role: groupbox; accessible-label: @tr("Tune step"); SelectKey { value: root.tune-step-text; clicked => { root.tune-step-clicked(self.absolute-position.x, self.absolute-position.y + self.height); } } }
                                         if root.bank-index == 0 && i == 2 : Checkbox { label: @tr("Follow the band plan's mode when retuning"); checked <=> root.follow-band-plan; toggled(v) => { root.follow-band-plan-toggled(v); } }
                                         // screen lane M (docs/multi-radio-records/screen-m.md): the controls of the wiring second passes, each appended to the section the person looks in (an empty list draws nothing)
                                         if root.bank-index == 0 && i == 0 && LaneM.rows-patch.length > 0 : KPanel { rows: LaneM.rows-patch; act(id, t) => { LaneM.act(id, t); } }
@@ -898,7 +928,7 @@ export component MainWindow inherits Window {
             }
 
             centre := VerticalLayout { // CENTRE
-                spacing: 0px; horizontal-stretch: 1; padding-bottom: root.running-h + root.slow-h;   // (the running plugins' strip, lane E18, and the slow-radio strip above it stand here)
+                spacing: 0px; horizontal-stretch: 1; padding-bottom: root.running-h + root.slow-h + root.pressure-h;   // (the running plugins' strip, lane E18, and the slow-radio strip above it stand here)
                 Rectangle { // tab row + spectrum toolbar (32; 64 when the toolbar drops to a second row)
                     height: Theme.tab-h + tbr.row2-h;
                     Rectangle { y: parent.height - Theme.hairline; height: Theme.hairline; width: parent.width; background: Theme.line; }
@@ -984,6 +1014,7 @@ export component MainWindow inherits Window {
                             mark-tabs: root.mark-tabs;
                             mark-tab-clicked(i, x, y) => { root.mark-tab-clicked(i, false, x, y); }
                             peak-text: root.peak-text; peak-age: root.peak-age; show-peak: root.show-peak; span-text: root.span-text;
+                            show-ctun: true; ctun-on: root.centre-tuning-on; ctun-clicked => { root.centre-tuning-clicked(); }
                             vfo-pos: root.vfo-pos; vfo-half: root.vfo-half; show-vfo: root.show-vfo;
                             airband-channels: root.airband-channels; airband-block: root.airband-block; airband-hearing: root.airband-hearing;
                             bands: root.ribbon; ribbon-size: root.band-plan-on ? root.ribbon-size : 0;
@@ -1057,7 +1088,7 @@ export component MainWindow inherits Window {
                     // THE KEYS KEEP THEIR WORDS, THE CHIPS GIVE WAY (lane S1, the S6 leftover: "Report a bug / dislike" ran past the window's edge at 1280 in 15 languages when several radios were open, and
                     // at 800 the keys were pushed out by chips that cannot shrink below their lamp, key and value). The chips live in an area of their own that takes what the keys leave and clips there; a
                     // chip whose cell does not fit in that area is not drawn (it would be a clipped half chip), and the first chip always is. The keys are a group with the width of their words.
-                    // THE TWO NOTES ("Sound muted by ...", "Retuned for ...") sit between the chips and the keys, and the chips give way to them first: the chips area takes what the notes and the keys leave.
+                    // THE TWO NOTES ("Sound is held by ...", "Retuned for ...") sit between the chips and the keys, and the chips give way to them first: the chips area takes what the notes and the keys leave.
                     // A note that does not fit is cut short with an ellipsis, down to just its key (its sentence stays in its tip and in its accessible label), so the keys and the clock never move.
                     chips-area := Rectangle { width: max(0px, sbar.width - 4px - sbar.notes-w - status-keys.preferred-width); clip: true;
                         HorizontalLayout { padding-left: 0px; spacing: 0px; alignment: start;
@@ -1076,8 +1107,20 @@ export component MainWindow inherits Window {
                     }
                     Rectangle { width: sbar.notes-w; clip: true;   // the notes: room for what they ask for, never more than the chips and the keys leave
                         notes-row := HorizontalLayout { x: 0px; width: parent.width; spacing: 6px; alignment: end;
-                            if root.muted-by != "" : StatusNote { text: @tr("Sound muted by {}", root.muted-by); key-label: @tr("Stop plugin"); tone: CardTone.warn; key-clicked => { root.stop-muting-plugin(); } }
-                            if root.muted-by == "" && root.playing-note != "" : StatusNote { text: root.playing-note; key-label: @tr("Stop plugin"); tone: CardTone.neutral; key-clicked => { root.stop-muting-plugin(); } }
+                            // A PLUGIN HOLDING THE SOUND IS NOT A MUTE (lane MU1): it has the receiver's sound and plays nothing, and the Mute key cannot give that back - this key can.
+                            // Neutral until the Mute key is pressed over it, then the warn tone for a few seconds, so the press is answered where the way out is.
+                            // A DATA DECODER (ADS-B, AIS) HAS NO SOUND TO PLAY (lane MU2): the engine silences the receiver on its preset and that is how things are, so its sentence is its own
+                            // ("Sound is off while ... is decoding"), one of each kind is two sentences, and the one "Stop plugin" key below stays for both (it is how the sound comes back).
+                            // ONE "Stop plugin" KEY (lane MU1): the sound note (a plugin holds the sound, or a plugin's own sound is playing) and the "missed part of the signal" note are one sentence
+                            // pair on one note when both are there, with the one key - it stops the holders and the starved decoders together. Neutral until the Mute key is pressed over a hold,
+                            // then the warn tone for a few seconds; the warn tone for as long as a decoder is starved.
+                            if root.muted-by != "" || root.playing-note != "" : StatusNote {
+                                text: (root.muted-by != "" ? ((root.muted-own != "" ? @tr("Sound is held by {}, which is not playing anything.", root.muted-own) : "") + (root.muted-own != "" && root.muted-data-only != "" ? " " : "") + (root.muted-data-only != "" ? @tr("Sound is off while {} is decoding; it has no sound to play.", root.muted-data-only) : "")) : root.playing-note) + (root.starved-note != "" ? " " + root.starved-note : "");
+                                key-label: @tr("Stop plugin");
+                                tone: (root.starved-note != "" || (root.muted-by != "" && root.hold-attention)) ? CardTone.warn : CardTone.neutral;
+                                key-clicked => { root.stop-muting-plugin(); }
+                            }
+                            if root.muted-by == "" && root.playing-note == "" && root.starved-note != "" : StatusNote { text: root.starved-note; key-label: @tr("Stop plugin"); tone: CardTone.warn; key-clicked => { root.stop-starved-plugin(); } }
                             if root.retuned-for != "" : StatusNote { text: @tr("Retuned for {}", root.retuned-for); key-label: @tr("Go back"); tone: CardTone.neutral;
                                 key-tooltip: @tr("Puts back the frequency, the mode and the passband from before");
                                 key-clicked => { root.retune-go-back(); } }
@@ -1121,6 +1164,20 @@ export component MainWindow inherits Window {
     // "The <radio> is slow to respond.", one row per slow radio, PART OF THE LAYOUT (owner, 7 Dec 2026: "a permanent strip, which costs 32 pixels per row on every page"): above the running plugins' strip
     // and the status bar, in the room the panel and the page columns leave for it (their padding-bottom), so the page above is shorter by 32 px a row and nothing is covered. With no row it takes no height.
     // Like the running plugins' strip it lies UNDER the torn-off windows, the menus and the sheets declared below.
+    // ===================== THE "COMPUTER IS SHORT" OFFER (lane TB1) =====================
+    // The same rules as the strip below it: in the layout, nothing covered, nothing popped up, the focus left alone. It never changes a plugin by itself: "Close these" is the user's key.
+    if root.pressure-shown : PressureOffer {
+        x: Theme.rail-w; y: max(0px, root.height - Theme.status-h - root.running-h - root.slow-h - root.pressure-h); width: max(0px, root.width - Theme.rail-w); height: root.pressure-h;
+        title: root.pressure-title;
+        body: root.pressure-body;
+        close-label: root.pressure-close;
+        keep-label: root.pressure-keep;
+        rows: root.pressure-rows;
+        can-close: root.pressure-can-close;
+        tick(id) => { root.pressure-tick(id); }
+        close-these => { root.pressure-close-these(); }
+        keep => { root.pressure-keep-all(); }
+    }
     if root.slow-radios.length > 0 : SlowRadioBanners {
         x: Theme.rail-w; y: max(0px, root.height - Theme.status-h - root.running-h - root.slow-h); width: max(0px, root.width - Theme.rail-w);
         rows: root.slow-radios;
@@ -1156,6 +1213,7 @@ export component MainWindow inherits Window {
     menu := Menu { x: 0; y: 0; entries: root.menu-entries; open-submenu: root.menu-open-sub; activated(id) => { root.menu-activated(id); } slider-changed(id, v) => { root.menu-slider-changed(id, v); }
         submenu-requested(id, x, y) => { root.menu-submenu-requested(id, x, y); } item-hovered(id) => { root.menu-open-sub = -1; sub-menu.close(); root.menu-item-hovered(id); } }
     sub-menu := Menu { x: 0; y: 0; entries: root.sub-entries; activated(id) => { root.menu-open-sub = -1; root.menu-activated(id); menu.close(); } }   // the submenu of a row of the one menu (Clear all markers: its "Yes, remove all N")
+    if root.find-mark-shown : Rectangle { x: root.find-mark.x; y: root.find-mark.y; width: root.find-mark.w; height: root.find-mark.h; background: transparent; border-width: 2px; border-color: Theme.accent; border-radius: Theme.radius; }
     palette := CommandPalette { at-x: (root.width - 640px) / 2; at-y: 48px; query <=> root.palette-query; results: root.palette-results;
         query-changed(q) => { root.palette-query-changed(q); } activated(id) => { root.palette-activated(id); } }
 

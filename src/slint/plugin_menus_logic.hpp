@@ -44,6 +44,18 @@ struct WindowRef {
 };
 WindowRef parseWindowId(const std::string& id, const std::vector<PluginRow>& rows);
 
+// ---- closing a plugin's own window (0.99.120, lane PW1; core/plugin_window_close.hpp holds the rule) ----
+// The close control of a TORN-OFF window (page_chrome_close). A page that is not one plugin's own window - the Decoder output, the Fitted
+// modules list, the module's info page ("module:<file>"), the store, the details - closes alone, as before. A plugin's own window (its one
+// page, or a part: table, instrument, picture, map) is looked at against the plugin's other open windows (`openIds`, every open page id):
+// the main one stops the plugin and takes every open page of that plugin with it; a secondary view closes alone.
+struct WindowClose {
+    bool stops = false;                 // the plugin is to be stopped, as its Stop key does
+    std::string file;                   // ...this one (the module file); "" when nothing stops
+    std::vector<std::string> close;     // the ids of the pages to close, `id` first
+};
+WindowClose closeOfWindow(const std::string& id, const std::vector<std::string>& openIds, const std::vector<PluginRow>& rows);
+
 // ---- "Your plugins" ----
 inline constexpr std::size_t kSimpleSearchAbove = 12;   // the search box appears with MORE than this many plugins
 struct SimpleEntry {

@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <string>
+#include <vector>
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -27,8 +28,54 @@ namespace {
 
 std::atomic<bool> g_mmcssDisabledForTest{false};
 std::atomic<bool> g_disabledForTest{false};
+std::atomic<bool> g_fastCoresDisabledForTest{false};
 
 #if defined(_WIN32)
+
+// Do the processors differ in EfficiencyClass? (cached; false when the call fails)
+bool detectHybrid() {
+    DWORD len = 0;
+    (void)::GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &len);
+    if (len == 0) { return false; }
+    std::vector<unsigned char> buf(len);
+    if (::GetLogicalProcessorInformationEx(RelationProcessorCore, reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(buf.data()), &len) == 0) {
+        return false;
+    }
+    bool any = false;
+    unsigned char first = 0;
+    for (DWORD off = 0; off < len;) {
+        const auto* e = reinterpret_cast<const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buf.data() + off);
+        if (e->Size == 0) { break; }
+        if (e->Relationship == RelationProcessorCore) {
+            if (!any) {
+                first = e->Processor.EfficiencyClass;
+                any = true;
+            } else if (e->Processor.EfficiencyClass != first) {
+                return true;
+            }
+        }
+        off += e->Size;
+    }
+    return false;
+}
+
+// SetThreadInformation, looked up at run time like avrt.dll (the same sources build for older systems and other platforms).
+using SetThreadInformationFn = BOOL(WINAPI*)(HANDLE, THREAD_INFORMATION_CLASS, LPVOID, DWORD);
+SetThreadInformationFn setThreadInformationFn() {
+    static const SetThreadInformationFn fn = reinterpret_cast<SetThreadInformationFn>(
+        reinterpret_cast<void*>(::GetProcAddress(::GetModuleHandleW(L"kernel32.dll"), "SetThreadInformation")));
+    return fn;
+}
+
+bool setCallingThreadQos(ULONG controlMask, ULONG stateMask) {
+    const SetThreadInformationFn fn = setThreadInformationFn();
+    if (fn == nullptr) { return false; }
+    THREAD_POWER_THROTTLING_STATE st{};
+    st.Version = THREAD_POWER_THROTTLING_CURRENT_VERSION;
+    st.ControlMask = controlMask;
+    st.StateMask = stateMask;
+    return fn(::GetCurrentThread(), ThreadPowerThrottling, &st, sizeof(st)) != 0;
+}
 
 // avrt.dll, resolved ONCE and at run time. It is never linked: the same sources
 // build for Linux and Android, and a Windows with the Multimedia Class Scheduler
@@ -108,6 +155,38 @@ std::uint64_t threadCpuNsOf(std::thread& thread, bool* ok) {
     }
     if (ok != nullptr) { *ok = false; }
     return 0;
+}
+
+#if defined(_WIN32)
+
+bool hybridCpu() noexcept {
+    try {
+        static const bool hybrid = detectHybrid();
+        return hybrid;
+    } catch (...) {
+        return false;
+    }
+}
+
+FastCoresScope::FastCoresScope() noexcept {
+    if (g_disabledForTest.load(std::memory_order_relaxed) || g_fastCoresDisabledForTest.load(std::memory_order_relaxed) || !hybridCpu()) { return; }
+    applied_ = setCallingThreadQos(THREAD_POWER_THROTTLING_EXECUTION_SPEED, 0);   // HighQoS: "Turn EXECUTION_SPEED throttling off"
+}
+
+FastCoresScope::~FastCoresScope() {
+    if (applied_) { (void)setCallingThreadQos(0, 0); }   // "Let system manage all power throttling"
+}
+
+#else
+
+bool hybridCpu() noexcept { return false; }
+FastCoresScope::FastCoresScope() noexcept {}
+FastCoresScope::~FastCoresScope() {}
+
+#endif
+
+void FastCoresScope::setDisabledForTest(bool disabled) noexcept {
+    g_fastCoresDisabledForTest.store(disabled, std::memory_order_relaxed);
 }
 
 void ThreadPriorityScope::setMmcssDisabledForTest(bool disabled) {

@@ -155,7 +155,7 @@ int main(int argc, char** argv) {
     std::map<std::string, std::string> nameOf;
     {
         const std::string h = readFile(root / "src/core/thread_beats.hpp");
-        const std::regex decl(R"(inline constexpr ThreadSpec (kThread\w+)\{\"([a-z0-9-]+)\", Kind::(\w+)\};)");
+        const std::regex decl(R"(inline constexpr ThreadSpec (kThread\w+)\{\"([a-z0-9-]+)\", Kind::(\w+)(?:, (?:true|false))?\};)");   // (0.99.120: the optional `starvable` flag)
         for (auto it = std::sregex_iterator(h.begin(), h.end(), decl); it != std::sregex_iterator(); ++it) {
             CHECK(declared.insert((*it)[1]).second);
             nameOf[(*it)[1]] = (*it)[2];
@@ -329,7 +329,7 @@ int main(int argc, char** argv) {
         }
         const std::string code = liveCode(readFile(e.path()));
         for (const char* seam : {"advanceClockForTest", "setBudgetOverrideForTest", "clearOverridesForTest", "resetWedgeFileCountForTest", "setBeatsOvershootMsForTest", "freezeClockForTest",
-                                 "setBeatGapProbeForTest", "setWedgeCaptureDelayForTest"}) {
+                                 "setBeatGapProbeForTest", "setWedgeCaptureDelayForTest", "addStarvedForTest", "setStarvationDisabledForTest"}) {
             if (code.find(seam) != std::string::npos) { std::printf("*** %s calls the test seam %s\n", rel.c_str(), seam); }
             CHECK(code.find(seam) == std::string::npos);
         }

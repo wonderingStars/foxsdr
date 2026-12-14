@@ -62,6 +62,12 @@ constexpr std::chrono::milliseconds kBulkReadTimeout{50};
 // than joined (see stop()).
 constexpr std::chrono::milliseconds kReaderJoinWait{1000};
 
+// stop() waiting for the TAIL of a stop: the USB stream's end (the abort of the pipe, then the drain of its queued reads) and the reader THREAD'S END, which Windows can
+// hold while it cancels the bulk reads that thread queued (field report 2026-12-08: 8 s inside std::thread::join after the loop had been left, RS1). Both run on a
+// helper thread of their own, over the link only, so that NO call of stop()'s can wait for ever; past this bound stop() returns anyway, says so, and a start() waits
+// for the helper (see Link::stopTailBusy). The longest stop() is kReaderJoinWait + this = 2500 ms, inside the 3000 ms every source's teardown is budgeted.
+constexpr std::chrono::milliseconds kStopTailWait{1500};
+
 // read() polling the ring before returning the IqSource contract's "0, retry"
 // answer. Spent on the pipeline's own source thread, never on the teardown
 // thread.
@@ -2021,6 +2027,12 @@ void RtlSdrSource::stopStreamLocked() {
 
 bool RtlSdrSource::start() {
     if (running_.load(std::memory_order_relaxed)) { return true; }
+    if (link_->stopTailBusy.load(std::memory_order_acquire)) {
+        // THE LAST STOP'S TAIL IS STILL RUNNING (see Link::stopTailBusy): its stream end or its thread's end has not come back yet. Starting now would put a new stream
+        // beside an old one that is still being taken down. Not a fault: the words say wait, and a start a moment later works.
+        setError("this radio is still stopping from the last time; wait a moment and try again (if it does not clear, restart FoxSDR)");
+        return false;
+    }
     std::string startRefused;   // why, when the stream is left to the reader's re-open
     {
         std::unique_lock<std::timed_mutex> lk = controlLock(*link_);
@@ -2077,12 +2089,42 @@ bool RtlSdrSource::start() {
     return true;
 }
 
+namespace {
+
+// THE TAIL OF A STOP, over the link only (RS1). What stop() used to do on the engine's control thread after the reader's loop had been left - end the USB stream, then
+// join the reader thread - is each a call that can wait for ever in Windows: WinUsb_AbortPipe is synchronous, and a thread that queued bulk reads does not end until the
+// kernel has cancelled them (field report 2026-12-08: 8 s in std::thread::join). It runs on a helper thread that holds the link (and the thread it joins) and nothing
+// else, so it may outlive the RtlSdrSource, which cannot then be touched by it. `phase` says where it is for the line stop() writes if it runs late: 0 not yet running (a new
+// thread cannot start while another thread's end holds the loader lock, which is one way a late end looks from here), 1 the stream's end, 2 the thread's end. The stream is ended FIRST, while the thread is still ending: its pending reads are then cancelled by the pipe's abort and not left to the thread's
+// rundown. Under the device lock exactly as stopStreamLocked, and skipped when the radio was abandoned (a thread is still inside it) or already torn down.
+struct StopTail {
+    std::promise<void> done;
+    std::atomic<int> phase{0};
+};
+
+void runStopTail(const std::shared_ptr<RtlSdrSource::Link>& link, std::thread& reader, StopTail& tail) {
+    tail.phase.store(1, std::memory_order_release);
+    {
+        std::unique_lock<std::timed_mutex> lk = controlLock(*link);
+        if (lk.owns_lock() && !link->abandoned.load(std::memory_order_relaxed) && link->transport) { link->transport->endBulkStream(); }
+    }
+    tail.phase.store(2, std::memory_order_release);
+    if (reader.joinable()) { reader.join(); }
+}
+
+}  // namespace
+
 void RtlSdrSource::stop() {
     if (link_->abandoned.load(std::memory_order_relaxed)) {
         // A reader thread is still inside this device and always will be.
         // Ending its stream from here would abort pipes it is reading and
         // free a ring it is writing; the promise made when it was abandoned
         // was that nothing would touch any of that again.
+        running_.store(false, std::memory_order_relaxed);
+        return;
+    }
+    if (link_->stopTailBusy.load(std::memory_order_acquire)) {
+        // The tail of an earlier stop is still running on its helper (see Link::stopTailBusy): the reader thread is gone from here and the helper owns the rest.
         running_.store(false, std::memory_order_relaxed);
         return;
     }
@@ -2103,14 +2145,42 @@ void RtlSdrSource::stop() {
                         readerExit_.wait_for(kReaderJoinWait) == std::future_status::ready;
     if (exited) {
         // THE TWO ENDS OF THE JOIN, in the log (field report 2026-12-08: 8 s inside this join and nothing logged between the stop and the switch of source). kReaderJoinWait bounds
-        // the reader's LOOP, not its THREAD: the join below has no bound, and Windows can hold a thread's end (its queued reads being cancelled, the loader's lock). One report did
-        // not say which. These lines say when the loop was left, how long the stream had then been silent, and, when it was long, how long the thread took to end.
+        // the reader's LOOP, not its THREAD: Windows can hold a thread's end (its queued reads being cancelled, the loader's lock), and the stream's end is a call with no bound of ours.
+        // These lines say when the loop was left, how long the stream had then been silent, and, when it was long, how long the rest took.
         const std::int64_t leftNs = steadyNowNs();
         const std::int64_t samplesNs = link_->lastSamplesNs.load(std::memory_order_relaxed);
         const std::string samples = samplesNs == 0 ? std::string("never") : std::to_string((leftNs - samplesNs) / 1000000) + " ms ago";
         core::diagLogf("source: the RTL-SDR reader left its loop %lld ms after the stop (last samples %s); waiting for its thread to end",
                        static_cast<long long>((leftNs - askedNs) / 1000000), samples.c_str());
-        reader_.join();
+
+        // THE TAIL, bounded (RS1). The helper takes the thread with it; stop() waits kStopTailWait for it and no longer.
+        auto tail = std::make_shared<StopTail>();
+        std::future<void> tailDone = tail->done.get_future();
+        auto holder = std::make_shared<std::thread>(std::move(reader_));   // held by a pointer so a helper that cannot be started leaves the thread where stop() can still join it
+        link_->stopTailBusy.store(true, std::memory_order_release);
+        bool helperRuns = true;
+        try {
+            std::thread helper([link = link_, holder, tail] {
+                runStopTail(link, *holder, *tail);
+                link->stopTailBusy.store(false, std::memory_order_release);
+                tail->done.set_value();
+            });
+            helper.detach();   // it holds the link, the thread it joins and its own state: stop() never waits for ITS end
+        } catch (const std::system_error&) {
+            helperRuns = false;   // the process cannot start a thread at all: the old, unbounded way is better than leaving the radio's stream up
+        }
+        if (!helperRuns) {
+            runStopTail(link_, *holder, *tail);
+            link_->stopTailBusy.store(false, std::memory_order_release);
+        } else if (tailDone.wait_for(kStopTailWait) != std::future_status::ready) {
+            const long long lateMs = static_cast<long long>((steadyNowNs() - leftNs) / 1000000);
+            core::health::raiseRecovered(core::health::Recovered::ReaderLeak);
+            const int where = tail->phase.load(std::memory_order_acquire);
+            core::diagWarnf("source: the RTL-SDR stop was still in %s %lld ms after its loop was left; stop goes on without it and a new start waits for it",
+                            where == 0 ? "starting its helper" : (where == 1 ? "the USB stream's end" : "its reader thread's end"), lateMs);
+            running_.store(false, std::memory_order_relaxed);
+            return;   // the helper ends the stream (if it has not) and clears stopTailBusy when it is done
+        }
         const long long threadEndMs = static_cast<long long>((steadyNowNs() - leftNs) / 1000000);
         if (threadEndMs >= 500) { core::diagWarnf("source: the RTL-SDR reader thread took %lld ms to end after its loop", threadEndMs); }
     } else {
@@ -2136,9 +2206,6 @@ void RtlSdrSource::stop() {
         return;
     }
     running_.store(false, std::memory_order_relaxed);
-
-    std::unique_lock<std::timed_mutex> lk = controlLock(*link_);
-    if (lk.owns_lock()) { stopStreamLocked(); }
 }
 
 std::size_t RtlSdrSource::read(std::complex<float>* dst, std::size_t n) {

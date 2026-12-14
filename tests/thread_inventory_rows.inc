@@ -54,6 +54,7 @@ const Row kRows[] = {
     {"src/core/patch_audio.cpp", 5, 0, 1, 1, "kThreadDiskJob",
      "the other two spawns: the orphaned file's close (a one-line detached helper) and the MP3 destination's writer loop (Mp3Dest::work) - NOT COVERED by this batch (a known gap) And (0.99.119) a patch sound device's one-shot open and close, each detached and ending with its one driver call, which nothing waits for - NOT COVERED"},
     {"src/core/patch_radio.cpp", 1, 0, 1, 1, "kThreadPatchSource", ""},
+    {"src/core/iq_decode_worker.cpp", 1, 0, 1, 1, "kThreadDecoder", ""},
     {"src/core/pipeline.cpp", 4, 0, 2, 4, "kThreadDsp,kThreadSource", ""},
     {"src/core/power_log.hpp", 1, 0, 0, 0, "",
      "the power logger's one writer worker (the only thread that does file I/O or the Influx / webhook sends, each send bounded by its own timeout, stop() joins it): the pass thread only queues - NOT COVERED by this batch (feat/signal-blocks-2; the engine does not start it yet)"},
@@ -71,6 +72,7 @@ const Row kRows[] = {
     {"src/core/rec_browser.hpp", 1, 0, 0, 0, "",
      "the recordings browser's scan worker (walks the folder once per request, stop() joins it); bounded by the folder size - NOT COVERED by this batch (a known gap): nothing starts it from the engine yet; the wiring that does gives it a ThreadSpec heartbeat"},
     {"src/core/record_finish.cpp", 1, 0, 1, 1, "kThreadDiskJob", ""},
+    {"src/core/recorder.cpp", 1, 0, 1, 1, "kThreadDiskJob", ""},   // RC1: one writer thread per take drains the take's queue to its file, so the DSP and audio threads never wait on a disk
     {"src/core/overview_job.cpp", 1, 0, 0, 0, "",
      "the whole-file waterfall's job (screen lane S3): one thread per picture, the user's own request, ends at the last row or at the next row after a cancel and is joined by the destructor; NOT COVERED by this batch (a known gap): bounded by the rows asked for (2000 at most), and a stuck disk read shows as a progress figure that stops, which the window shows"},
     {"src/engine/engine_recplay.cpp", 1, 0, 0, 0, "",
@@ -83,6 +85,8 @@ const Row kRows[] = {
      "the device-arrival watcher's window thread (one per started watcher): it blocks in GetMessage for the OS by design and ends on a stop message; standalone model, not yet wired into the engine - NOT COVERED by this lane (a heartbeat would be wrong for a loop that waits for the OS)"},
     {"src/core/sys_keep_awake.cpp", 1, 0, 0, 0, "",
      "the keep-awake holder thread: it exists only while a lease is held, sets and clears the OS execution state on its own thread and waits on a condition variable for the last release; not a worker (a heartbeat would be wrong for a thread that waits for its caller)"},
+    {"src/core/sys_resource_meter.cpp", 1, 0, 0, 0, "",
+     "ResourceSampler (lane SW1): the new window's Performance meter reads on this thread, because the GPU counter query can take seconds and the window thread must not wait for it; made at the first request, waits on a condition variable between requests, nothing waits for it (a stalled read only leaves the last figures in place) - NOT COVERED by a heartbeat"},
     {"src/core/sys_resume_watch.cpp", 1, 0, 0, 0, "",
      "the resume watcher's action thread: it waits on a condition variable (capped at one second) for a power event or the settle time and then runs the caller's action once; standalone model, not yet wired - NOT COVERED by this lane"},
     {"src/core/telemetry.cpp", 5, 0, 0, 0, "",
@@ -169,7 +173,10 @@ const Row kRows[] = {
      "the Pluto transmit sink's writer thread: the transmitter's own thread (registered) hands it blocks and bounds its join (kWriterJoinWait) - NOT COVERED by this batch (a known gap)"},
     {"src/source/rtl_tcp_source.cpp", 1, 0, 0, 0, "", R_DRIVER},
     {"src/source/net_sample_source.cpp", 1, 0, 0, 0, "", R_DRIVER},
-    {"src/source/rtlsdr_source.cpp", 1, 0, 0, 0, "", R_DRIVER},
+    {"src/source/rtlsdr_source.cpp", 2, 0, 0, 0, "",
+     R_DRIVER " And (0.99.120, RS1) the one-shot helper of a stop's tail: it ends the USB stream and joins the reader thread, so that stop() on the engine's control thread never waits "
+              "for either (the pipe's abort is synchronous and a thread's end waits for its queued reads to be cancelled). It has no loop; stop() waits for it at most kStopTailWait "
+              "and then lets it go; it holds the link and the thread it joins and nothing else, and clears Link::stopTailBusy when it is done"},
     {"src/source/rx888_source.cpp", 1, 0, 0, 0, "", R_DRIVER},
     {"src/source/sdrplay_probe.cpp", 1, 0, 0, 0, "",
      "the SDRplay scan probe: a one-shot call into the vendor service with its own abandon bound (Recovered::SdrEnum) - NOT COVERED by this batch (a known gap)"},

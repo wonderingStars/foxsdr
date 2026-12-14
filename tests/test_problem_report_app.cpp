@@ -377,6 +377,38 @@ void testNoTextRefused(const Rect& bug) {
     CHECK(!r.logHas("problem report ("));
 }
 
+// THE START THE SUGGEST A BETTER TRANSLATION KEY LEAVES IN THE BOX IS NOT A REPORT (0.99.120). "Translation (es):" alone is longer than the minimum, so SEND used to
+// work with nothing written; the page now refuses it for the text, and the words after the colon make it sendable. Typed in rather than reached through the
+// key: the key only fills the same box (src/gui/app_window_language.cpp), and the rule is the one both windows call.
+void testTranslationPrefixRefused(const Rect& bug) {
+    std::printf("  translation prefix alone: SEND refused\n");
+    Run first;
+    first.tag = "transprefix-aim";
+    first.script = click(20, bug);
+    const Result probe = once(first);
+    CHECK(probe.ok);
+    if (!probe.ok || need(probe, "problem:text") == nullptr) { return; }
+    const std::string prefix = click(20, bug) + click(30, *probe.rect("problem:text"));
+
+    Run bare;
+    bare.tag = "transprefix-bare";
+    bare.script = prefix + typeText(38, "Translation (es):");
+    const Result b = once(bare);
+    CHECK(b.ok);
+    if (!b.ok) { return; }
+    CHECK(b.has("problem:send:disabled:text"));
+    CHECK(!b.has("problem:send:enabled"));
+
+    Run written;
+    written.tag = "transprefix-written";
+    written.script = prefix + typeText(38, "Translation (es): Guardar");
+    const Result w = once(written);
+    CHECK(w.ok);
+    if (!w.ok) { return; }
+    CHECK(w.has("problem:send:enabled"));
+    // (the census is cumulative over the run's frames, so "was never disabled" cannot hold: the page opens disabled; "enabled" is the state after the words)
+}
+
 void testSends(const Rect& bug) {
     std::printf("  sends\n");
     const std::string words = "the waterfall froze when I tuned";  // 32 characters
@@ -650,6 +682,7 @@ int main() {
     testNoSeed(bug);
     testDislike(dislike);
     testNoTextRefused(bug);
+    testTranslationPrefixRefused(bug);
     testSends(bug);
     testNoDiagnosticsWhenUnticked(bug);
     testRecognised(bug);

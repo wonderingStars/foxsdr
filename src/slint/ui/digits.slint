@@ -30,7 +30,7 @@
 // cells + the same again = 397 x 58. A 22 px mono dot advances 0.6 em = 13.2 px; the dot cell is rounded to 13 px so
 // every column lands on a whole pixel.
 import { Theme, DigitFace, FocusProbe } from "theme.slint";
-import { TipTimer, ElidedHint } from "tooltip.slint";
+import { TipTimer, ElidedHint } from "tooltip.slint";   import { KeyFocus } from "keys.slint";
 
 export component Digit inherits Rectangle {
     in property <int> value;
@@ -270,6 +270,7 @@ export component FrequencyCounter inherits Rectangle {
             input.select-all();     // AutoSelectAll, as the counter's editor always was: typing replaces the seed
         } else if (input.has-focus) {
             input.clear-focus();
+            KeyFocus.released += 1;   // the window's shortcuts get the keyboard back: without this Ctrl+K was dead after a typed frequency
         }
     }
 

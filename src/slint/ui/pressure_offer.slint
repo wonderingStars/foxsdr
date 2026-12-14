@@ -1,0 +1,108 @@
+// "This computer is short of processor time." (lane TB1, 0.99.120): the offer to close the plugins nothing is using. A strip that is PART OF THE LAYOUT, as the slow-radio
+// strip is (nothing is covered, no pop-up, no focus taken, no sound), above the running plugins' strip and the status bar. It states what the engine publishes (fact.pluginPressure,
+// read by ../pressure_offer.hpp) and sends the answer back; it decides nothing, and every sentence reaches it already translated.
+//
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import { Theme } from "theme.slint";
+import { Key } from "keys.slint";
+
+// kind 0: a heading (label); kind 1: one plugin (id, label = its name, note = its cost and why, ticked).
+export struct PressureRow { kind: int, id: string, label: string, note: string, ticked: bool }
+
+export component PressureOffer inherits Rectangle {
+    in property <string> title;
+    in property <string> body;
+    in property <string> close-label;
+    in property <string> keep-label;
+    in property <[PressureRow]> rows;
+    in property <bool> can-close;
+    callback tick(string);
+    callback close-these();
+    callback keep();
+    background: Theme.card-warn;
+    border-width: Theme.hairline;
+    border-color: Theme.card-warn-line;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.title;
+    TouchArea { width: parent.width; height: parent.height; }   // the strip takes its own clicks: none reaches whatever is placed under it
+    VerticalLayout {
+        padding-left: 10px + Theme.hairline;
+        padding-right: 6px + Theme.hairline;
+        padding-top: 2px;
+        padding-bottom: 2px;
+        spacing: 2px;
+        HorizontalLayout {
+            height: 28px;
+            spacing: 8px;
+            Text {
+                text: root.title;
+                color: Theme.fg;
+                font-family: Theme.font-ui;
+                font-size: Theme.font-small;
+                font-weight: 700;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+                accessible-role: none;
+            }
+            VerticalLayout {
+                alignment: center;
+                Key { label: root.close-label; xs: true; enabled: root.can-close; clicked => { root.close-these(); } }
+            }
+            VerticalLayout {
+                alignment: center;
+                Key { label: root.keep-label; xs: true; clicked => { root.keep(); } }
+            }
+        }
+        Text {
+            text: root.body;
+            color: Theme.fg-soft;
+            font-family: Theme.font-ui;
+            font-size: Theme.font-small;
+            wrap: word-wrap;
+            height: 34px;
+            overflow: elide;
+            accessible-role: none;
+        }
+        Flickable {
+            vertical-stretch: 1;
+            viewport-height: list.preferred-height;
+            list := VerticalLayout {
+                spacing: 2px;
+                for row in root.rows : Rectangle {
+                    height: row.kind == 0 ? 20px : 24px;
+                    if row.kind == 0 : Text {
+                        text: row.label;
+                        color: Theme.fg-soft;
+                        font-family: Theme.font-ui;
+                        font-size: Theme.font-small;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    if row.kind == 1 : HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            alignment: center;
+                            Key {
+                                label: row.label;
+                                xs: true;
+                                on: row.ticked;
+                                accessible-label: row.label;
+                                clicked => { root.tick(row.id); }
+                            }
+                        }
+                        Text {
+                            text: row.note;
+                            color: Theme.fg-soft;
+                            font-family: Theme.font-ui;
+                            font-size: Theme.font-small;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

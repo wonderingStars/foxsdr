@@ -281,6 +281,9 @@ struct AppConfig {
     // is on. Field report F204602B5329B268: UHD's probe killed the scan's
     // child on a machine whose only radio was an SDRplay.
     bool lookForNetworkUsrps = false;
+    // "Do not offer to close plugins when the computer is short" (lane TB1, 0.99.120; core/plugin_pressure.hpp). Off by default, so the offer IS made.
+    // The program never closes a plugin by itself when the computer is short of processor time: it says so and offers, and this is the one switch.
+    bool pluginPressureOfferOff = false;
     // "DON'T SHOW THIS AGAIN" on the RADIO SETUP page (2026-10-06,
     // core/radio_setup.hpp). The page opens by itself, once a launch, for a
     // person whose machine shows no radio the program can use; this is the

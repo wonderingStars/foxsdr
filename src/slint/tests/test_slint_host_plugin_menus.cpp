@@ -304,6 +304,74 @@ void toExpert() {
     }
 }
 
+// CLOSING A PLUGIN'S OWN WINDOW (0.99.120, lane PW1; owner, 9 Dec 2026: "when you close the window of a plugin the plugin should close"). The close key of a torn-off page: a plugin's
+// MAIN open window stops the plugin and takes its other pages with it; a secondary view closes alone; the pages that are not a plugin's own window close alone as they always did.
+void closing() {
+    std::vector<PluginRow> rows = bench();                       // Aircraft: table + map; Pager: no window of its own; Slow TV: a picture
+    rows.push_back(row("Dial", "dial.dll", CASCADE_CAP_INSTRUMENT));
+    rows.back().instrumentTitle = "Needle";
+    rows.push_back(row("Twin", "twin.dll", CASCADE_CAP_INSTRUMENT));
+    const auto closeIds = [](const WindowClose& c) { return c.close; };
+
+    // the only window of a plugin is its last one: closing it stops the plugin
+    {
+        const WindowClose c = closeOfWindow("image:Slow TV", {"image:Slow TV"}, rows);
+        CHECK(c.stops && c.file == "sstv.dll");
+        CHECK((closeIds(c) == std::vector<std::string>{"image:Slow TV"}));
+    }
+    // a table and a map: the table is the main window, the map a secondary view
+    {
+        const std::vector<std::string> open = {"panel:Aircraft", "map:Aircraft", "output"};
+        const WindowClose map = closeOfWindow("map:Aircraft", open, rows);
+        CHECK(!map.stops && map.file.empty());
+        CHECK((closeIds(map) == std::vector<std::string>{"map:Aircraft"}));
+        const WindowClose table = closeOfWindow("panel:Aircraft", open, rows);
+        CHECK(table.stops && table.file == "adsb.dll");
+        CHECK(table.close.size() == 2u && has(table.close, "panel:Aircraft") && has(table.close, "map:Aircraft"));   // the Decoder output is the host's: it stays
+        CHECK(!has(table.close, "output"));
+    }
+    // the map alone is the plugin's last window: closing it stops the plugin
+    {
+        const WindowClose c = closeOfWindow("map:Aircraft", {"map:Aircraft", "image:Slow TV"}, rows);
+        CHECK(c.stops && c.file == "adsb.dll");
+        CHECK((closeIds(c) == std::vector<std::string>{"map:Aircraft"}));   // another plugin's picture window is not this plugin's
+    }
+    // Simple mode: the plugin's one page is the main window; a part torn off it is a secondary view
+    {
+        const std::vector<std::string> open = {"plugin:adsb.dll", "map:Aircraft"};
+        const WindowClose part = closeOfWindow("map:Aircraft", open, rows);
+        CHECK(!part.stops);
+        const WindowClose page = closeOfWindow("plugin:adsb.dll", open, rows);
+        CHECK(page.stops && page.file == "adsb.dll" && page.close.size() == 2u && has(page.close, "map:Aircraft"));
+        const WindowClose alone = closeOfWindow("plugin:sstv.dll", {"plugin:sstv.dll"}, rows);
+        CHECK(alone.stops && alone.file == "sstv.dll");
+    }
+    // the module's info page is the host's page about the plugin: closing it never stops the plugin, but it goes with the plugin when the plugin is stopped
+    {
+        const WindowClose info = closeOfWindow("module:adsb.dll", {"module:adsb.dll"}, rows);
+        CHECK(!info.stops && info.close.size() == 1u);
+        const WindowClose info2 = closeOfWindow("module:adsb.dll", {"module:adsb.dll", "panel:Aircraft"}, rows);
+        CHECK(!info2.stops);
+        const WindowClose table = closeOfWindow("panel:Aircraft", {"module:adsb.dll", "panel:Aircraft"}, rows);
+        CHECK(table.stops && table.close.size() == 2u && has(table.close, "module:adsb.dll"));
+    }
+    // two windows of one rank have no clear main one: the first to close closes alone, the last stops the plugin
+    {
+        // (a second instrument of the same plugin is the same file: the id carries the title)
+        const std::vector<std::string> open = {"instrument:Dial|Needle", "instrument:Dial|Spare"};
+        const WindowClose first = closeOfWindow("instrument:Dial|Needle", open, rows);
+        CHECK(!first.stops && first.close.size() == 1u);
+        const WindowClose last = closeOfWindow("instrument:Dial|Needle", {"instrument:Dial|Needle"}, rows);
+        CHECK(last.stops && last.file == "dial.dll");
+    }
+    // pages that are no plugin's own window close alone and stop nothing
+    for (const char* id : {"output", "fitted", "store", "details", "transmit", "patch-presets", "map:Nobody", "module:nobody.dll", "instrument:Demonstration|Meter"}) {
+        const WindowClose c = closeOfWindow(id, {id, "panel:Aircraft"}, rows);
+        CHECK(!c.stops && c.file.empty());
+        CHECK(c.close.size() == 1u && c.close[0] == id);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -315,5 +383,6 @@ int main() {
     list();
     toSimple();
     toExpert();
+    closing();
     return testSummary("test_slint_host_plugin_menus");
 }

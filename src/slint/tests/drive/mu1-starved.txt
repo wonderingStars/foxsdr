@@ -1,0 +1,16 @@
+#! frames=2400 size=1600x900 bank=1 plugins=programme-audio@1.0.0 pluginsdir=fixture config=mu1-hold.json FOXSDR_PROGRAMME_FIXTURE_SILENT=1 FOXSDR_PROGRAMME_FIXTURE_BURN_US=40000
+# mu1-starved (lane MU1, 0.99.120): a decoder the DSP thread cannot keep up with (the fixture spends 40 ms of every block) is withheld part of the stream by the
+# runner's shedding gate. The window says so beside the hold note, with ONE "Stop plugin" key, and the notice goes when the plugin is stopped.
+10 state running == 1
++60 state fact.mute.subject == "Programme Audio Fixture"
+# the watch needs a few seconds of the stream to judge: the notice appears once more than 2 % of the last ten seconds was withheld
++900 state fact.plugin.starved contains Programme
+expect "Sound is held by Programme Audio Fixture, which is not playing anything. Programme Audio Fixture missed part of the signal: this computer is not keeping up, so it may decode nothing." top > "800"
+shot "mu1-starved-1-both.png"
+dump
+# the two sentences are one note with ONE key: it stops the holder and the starved decoder together
++1 click "Stop plugin"
++30 state fact.mute.subject == ""
+# the loss ended with the plugin: the watch judges the last ten seconds, so the notice is gone well inside twenty
++780 state fact.plugin.starved == ""
+shot "mu1-starved-2-after-stop.png"

@@ -1,0 +1,8 @@
+#! frames=200 size=1600x7000 bank=4 sections=4:15 config=routes-ctun-on.json
+# routes-ctun-restart (lane FS2): a profile saved with centre tuning on starts with both homes showing it on.
+30 state s2.engine.ctun == 1
++1 expect "Centre tuning (Spectrum)" checked equals "true"
++1 expect "Centre tuning" checked equals "true"
++1 click "Centre tuning (Spectrum)"
++12 state s2.engine.ctun == 0
+expect "Centre tuning" checked equals "false"

@@ -1,6 +1,7 @@
 // lanec_publish.cpp - see lanec_publish.hpp.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "lanec_publish.hpp"
+#include "user_wait.hpp"
 #include "safe_text.hpp"
 
 #include "desk_logic.hpp"
@@ -275,7 +276,7 @@ void LaneCPublisher::act(const std::string& id, const std::string& text) {
             const std::filesystem::path p{std::u8string(dir.begin(), dir.end())};
             std::error_code ec;
             std::filesystem::create_directories(p, ec);
-            ::ShellExecuteW(nullptr, L"open", p.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            foxsdr::slintwait::openWithShell(p.wstring());
         }
 #else
         if (!env_.bounded && !dir.empty()) {
@@ -297,7 +298,7 @@ void LaneCPublisher::act(const std::string& id, const std::string& text) {
 #if defined(_WIN32)
         else if (!env_.bounded) {
             const std::filesystem::path p{std::u8string(r.path.begin(), r.path.end())};
-            ::ShellExecuteW(nullptr, L"open", p.wstring().c_str(), nullptr, nullptr, SW_SHOWNORMAL);   // the system's own player or viewer
+            foxsdr::slintwait::openWithShell(p.wstring());   // the system's own player or viewer
         }
 #else
         else if (!env_.bounded) {

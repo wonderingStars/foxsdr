@@ -311,6 +311,8 @@ std::uint64_t Engine::apiListsFingerprint() {
         }
     }
     f.value(pluginScans_);  // the files' sizes, and everything else a rescan can change, as one value
+    f.value(pluginPressureOfferOff_);   // the one setting of the "computer is short" offer (lane TB1)
+    f.text(pressureFact_);              // the offer itself: the windows read it as fact.pluginPressure (a person's costs move it about once a second while shown)
     f.value(pluginFaultGen_);  // plugin containment (P1): the guard switched one off, or a person switched it on again
     f.text(pluginDir_);
     // Which modules have asked for a setting, whose command keys changed, and whether any module's idle sentence
@@ -343,6 +345,11 @@ std::uint64_t Engine::apiListsFingerprint() {
     for (const std::string& n : mutedBy_) { f.text(n); }
     for (const std::string& k : mutedByKeys_) { f.text(k); }
     f.value(muteKeptRunning_);
+    f.text(iqLossText_);   // (fact.plugin.starved, lane MU1)
+    // ...and which holders have sound of their own (fact.mute.ownSound / fact.mute.dataOnly, lane MU2). Those two facts' lines are built from mutedBy_ and
+    // mutedByKeys_ (both hashed above) plus this one flag per holder, so the flag is all the fingerprint needs and it allocates nothing; hashing the two built
+    // texts cost twelve allocations every pass while plugins held the sound.
+    for (std::size_t i = 0; i < mutedBy_.size(); ++i) { f.value(muteHolderHasOwnSound(i)); }
     // Which decoders are FED: the keys the pass's publish already took from
     // the runner in ONE acquisition of its lock (the lock its DSP thread
     // takes per block) - never asked again here.
@@ -641,6 +648,8 @@ std::uint64_t Engine::apiListsFingerprint() {
         f.value(receivers_[n - 1u]->pipeline_.oirtActive());   // (fact.radio.<n>.stereo.decoder follows the pipeline's own state, which no command moves)
         f.text(receivers_[n - 1u]->claimedKey_);
         f.text(receivers_[n - 1u]->refusal_);
+        f.text(receivers_[n - 1u]->sourceError_);        // (lane RF2: fact.radio.<n>.sourceError and .tuneNote)
+        f.text(receivers_[n - 1u]->tuneMismatchNote_);
         f.value(receivers_[n - 1u]->openSeq_);   // (lane HL1) how the last open ended, and whether its samples have begun
         f.value(receivers_[n - 1u]->pipeline_.sourceSamplesRead() > receivers_[n - 1u]->openedSamples_);
         // (a KiwiSDR radio's own facts: its state and mode words, and its level in 3 dB steps so a moving signal does not rebuild the block every pass)
@@ -763,6 +772,7 @@ std::uint64_t Engine::apiListsFingerprint() {
         f.value(u.pid);
         f.text(u.description);
     }
+    f.value(vmwareHold_.devices);   // lane VM1: the sentence is built from this and restoreKeepLabel_ (hashed above), when the block is
     for (const std::string& d : faultedDrivers_) { f.text(d); }
     for (const std::string& d : faultedNoRetry_) { f.text(d); }
     for (const std::string& d : timedOutDrivers_) { f.text(d); }
@@ -1238,6 +1248,13 @@ void Engine::buildApiLists03(ApiListBlock& b) {
     }
     fact("mute.subject", muteSubjectText());
     fact("mute.keptRunning", muteKeptRunning_ ? "1" : "0");
+    // WHICH OF THEM HAVE SOUND OF THEIR OWN (lane MU2): "<module file><TAB><name>" a line each. A holder with CASCADE_CAP_AUDIO_OUT that plays nothing is "held"; a data
+    // decoder's silence is how things are. Additive: fact.mute.subject above means what it always did.
+    fact("mute.ownSound", muteHolderLines(true));
+    fact("mute.dataOnly", muteHolderLines(false));
+    // THE I/Q DECODERS DENIED MORE THAN 2 % OF THE LAST TEN SECONDS OF THE STREAM (lane MU1): "<module file>\t<name>" a line, "" when none. A fact, not a state field: the
+    // windows say it beside the mute note; no interface field changed its meaning.
+    fact("plugin.starved", iqLossText_);
     // THE TUNE GRANTS (API 0.3 8.7): the last request to tune that was refused (the module file name, as the
     // grants are keyed), and the grants no LOADED module holds - removed, renamed aside, or refused - each
     // flagged when the host holds a record of that file that did not load.
@@ -1490,6 +1507,9 @@ void Engine::buildApiLists03(ApiListBlock& b) {
     // WHERE THE ONE SCANNER IS (stage 6): the number of the radio it was started on while it is active, else 0; and WHICH RADIO THE TRANSMITTER FOLLOWS (the Pluto's radio, else 1).
     fact("scanner.radio", std::to_string(scanner_.active() ? scannerSlot_ + 1u : 0u));
     fact("transmit.radio", std::to_string(transmitRadioSlot() + 1u));
+    // THE "THIS COMPUTER IS SHORT" OFFER (lane TB1; core/plugin_pressure.hpp decodeOffer reads it): "" while there is none. And its one setting, "1" = do not offer.
+    fact("pluginPressure", pressureFact_);
+    fact("pluginPressureOff", pluginPressureOfferOff_ ? "1" : "0");
     {
         // WHAT THE LAST RESTORE OF THE SAVED RADIOS COULD NOT DO (engine stage 5): one sentence per radio, by number and by the device's name, separated by newlines;
         // absent when every saved radio came back.
@@ -1610,6 +1630,12 @@ void Engine::buildApiLists03(ApiListBlock& b) {
             // ONLY WHEN THE RADIO IS ON THE GENERATOR BECAUSE ITS SOURCE DID NOT OPEN: a radio that opened carries source errors that are notices ("Sample rate coerced",
             // a Pluto's rate refusal), which are not a refusal of the radio (test_engine_api_source_kinds; stage 7's noteAsyncOpenEnded writes the same fact for the same case).
             else if (n != 1u && rx().device_ == nullptr && rx().sourceKind_ == "siggen" && !rx().sourceError_.empty()) { fact(pre + "refusal", rx().sourceError_); }
+            // AN ADDED RADIO'S OWN LINES (lane RF2): what the status lines say for the first radio. A refused gain, rate, antenna or frequency was written on the radio and
+            // published nowhere. A source line can name a radio's address: this computer's screens only.
+            if (n != 1u) {
+                if (rx().device_ != nullptr && !rx().sourceError_.empty()) { fact(pre + "sourceError", rx().sourceError_, true); }
+                if (!rx().tuneMismatchNote_.empty()) { fact(pre + "tuneNote", rx().tuneMismatchNote_); }
+            }
             // HOW THE LAST OPEN ENDED (lane HL1): the count of ended opens, the reason of a failed one, whether samples have arrived since a good one, and the whole
             // sentence of a stream that stopped. Reasons can name a radio's address: this computer's screens only.
             fact(pre + "openSeq", std::to_string(rx().openSeq_));
@@ -1850,7 +1876,8 @@ void Engine::buildApiListsSource(ApiListBlock& b) {
     fact("source.keep", rx().restoreKeep_.kind);
     fact("source.picks", std::to_string(sourcePicks_), true);
     fact("source.searchProblem", soapySearchProblem_);   // "" or the sentence for an install whose radio-search helper program is missing (hw-findings item 6)
-    fact("source.standin", cascade::gui::generatorStandsIn(rx().sourceKind_, rx().sourceError_) ? "1" : "0");   // the generator stands in for a radio that did not open (hw-findings item 4)
+    // (lane RF2: a saved sound card that is not connected has its own line and leaves the error line empty)
+    fact("source.standin", cascade::gui::generatorStandsIn(rx().sourceKind_, rx().sourceError_) || (rx().sourceKind_ == "siggen" && !soundCardMissing_.empty() && rx().restoreKeep_.kind == "soundcard") ? "1" : "0");   // the generator stands in for a radio that did not open (hw-findings item 4)
     // WHAT THE ERROR LINE CAN BE FIXED WITH, as a word: "rtl-driver" while the line says an RTL-SDR is plugged in on the wrong Windows driver (core/rtl_open_case.hpp), else "".
     // Read off the open's own sentence, in the engine that produced it, so a user's pick and the start-up restore (both wrap the sentence in the same stand-in line) say it alike.
     fact("source.fix", cascade::core::rtlopen::saysWrongDriver(rx().sourceError_) ? "rtl-driver" : std::string());
@@ -1878,6 +1905,10 @@ void Engine::buildApiListsSource(ApiListBlock& b) {
     // AN I/Q FILE'S OPEN IS ON A WORKER (stub campaign B19): "1" while the header is being read, so the key is disabled and the line says it waits for the disk.
     fact("source.iqOpening", iqOpenPending() ? "1" : "0");
     fact("source.uhdNoImages", soapyUhdNoImages_ ? "1" : "0");
+    // A USB DEVICE VMWARE HOLDS (lane VM1): "" or the whole sentence, the saved radio's label in it only when that radio did not open (restoreKeepLabel_ names an I/Q file or a card too, so
+    // only a radio's kind counts). The Source section shows it beside the saved-radio line in both windows, and the radio setup page has the same words from its own bus read.
+    fact("source.vmwareHold", cascade::core::radiosetup::vmwareHoldNotice(
+                                  vmwareHold_, rx().restoreKeep_.valid() && rx().restoreKeep_.kind != "file" && rx().restoreKeep_.kind != "soundcard" ? rx().restoreKeepLabel_ : std::string()));
     fact("source.usrpOnUsb", soapyUsrpOnUsb_ ? "1" : "0");
     fact("source.plutoUri", plutoUri_, true);
     fact("source.rtlTcpAddr", rtlTcpAddr_, true);
@@ -2160,6 +2191,33 @@ void Engine::refreshAirbandLive() {
     api_->setAirbandLive(apiAirband_);
 }
 
+// WHICH RUNNING I/Q DECODERS ARE BEING DENIED PART OF THE STREAM (engine.hpp, core/iq_loss_watch.hpp). Every half second at most: each radio's runner answers
+// from its bounded publish read (never longer than the reads the pass already makes, and never the DSP thread's lock for good), and the judgement is a
+// plain function of the counts and the time. No thread, no timer: the pass is the clock.
+void Engine::refreshIqLoss() {
+    const auto now = std::chrono::steady_clock::now();
+    if (iqLossAt_.time_since_epoch().count() != 0 && now - iqLossAt_ < std::chrono::milliseconds(500)) { return; }
+    iqLossAt_ = now;
+    const double nowS = std::chrono::duration<double>(now.time_since_epoch()).count();
+    bool changed = false;
+    std::vector<cascade::core::IqShedRow> rows;
+    for (std::size_t slot = 0; slot < kMaxReceivers; ++slot) {
+        double rateHz = 0.0;
+        rows.clear();
+        if (slot == 0u || radioRunners_[slot]) { runnerOf(slot).publishIqShed(rows, rateHz); }
+        changed = iqLoss_[slot].sample(nowS, rateHz, rows) || changed;
+    }
+    if (!changed) { return; }
+    std::string text;
+    for (const auto& w : iqLoss_) {
+        const std::string t = w.text();
+        if (t.empty()) { continue; }
+        if (!text.empty()) { text += '\n'; }
+        text += t;
+    }
+    iqLossText_ = std::move(text);
+}
+
 // Once a pass, on the pumping thread, before the state is published: a new
 // block for the table when anything in it changed. Returns the fingerprint
 // the publish carries into listSeq.
@@ -2170,6 +2228,7 @@ std::uint64_t Engine::publishApiLists() {
     syncPatchImages();
     refreshPatchLive();
     refreshAirbandLive();
+    refreshIqLoss();
     companionStates_.tick(catalog_, pluginDir_);   // collects / starts the worker that reads the companion shelf's files; never blocks
     const std::uint64_t fp = apiListsFingerprint();
     if (apiLists_ == nullptr || apiLists_->fingerprint != fp) {

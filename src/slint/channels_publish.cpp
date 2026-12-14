@@ -203,7 +203,7 @@ std::vector<SearchRow> ChannelsPublisher::searchRows(const std::string& query) {
     const int radio = p.selected();
     std::vector<SearchRow> out;
     for (const cu::Row& r : cu::searchRows(query, p.activePlan(radio), p.tuned(radio))) {
-        out.push_back({cu::rowTitle(r), cu::rowDetail(r), [&p, r] { p.enter(r.planId, r.label); }});
+        out.push_back({cu::rowTitle(r), cu::rowDetail(r), [&p, r] { p.enter(r.planId, r.label); }, !r.label.empty()});
     }
     return out;
 }

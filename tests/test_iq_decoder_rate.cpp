@@ -370,7 +370,9 @@ void processIqAloneDelivers() {
 // --- 3. Equal rates: no converter in the path --------------------------------------------------------------------------------------------
 
 void equalRatesHaveNoConverter() {
-    for (const double radio : {kDabRate, kDabRate + 0.2}) {
+    // Twice: on the decoder's own thread, where it is handed a copy of the block, and inline, where it is handed the block itself.
+    for (const bool workers : {true, false}) for (const double radio : {kDabRate, kDabRate + 0.2}) {
+        PluginRunner::setIqWorkersEnabledForTest(workers);
         g_caps.clear();
         const CascadeIqDecoderApi api = makeIqApi(kDabRate);
         PluginRunner r;
@@ -382,9 +384,12 @@ void equalRatesHaveNoConverter() {
         r.processIq(reinterpret_cast<const float*>(x.data()), x.size());
         CHECK(g_caps.size() == 1u && g_caps[0]->samples.size() == x.size() &&
               std::memcmp(g_caps[0]->samples.data(), x.data(), x.size() * sizeof(cf)) == 0);
-        CHECK(g_caps.size() == 1u && g_caps[0]->firstPointer == reinterpret_cast<const float*>(x.data()));  // the radio's own block, not a copy
+        if (!workers) {
+            CHECK(g_caps.size() == 1u && g_caps[0]->firstPointer == reinterpret_cast<const float*>(x.data()));  // the radio's own block, not a copy
+        }
         CHECK(!r.status().empty() && !contains(r.status()[0].detail, "resampled"));
     }
+    PluginRunner::setIqWorkersEnabledForTest(true);
     // "Any rate" decoders are never converted, at any radio rate.
     g_caps.clear();
     const CascadeIqDecoderApi any = makeIqApi(0.0);
@@ -688,7 +693,8 @@ void cost() {
         std::printf("      COST %.0f -> 2048000: %.0f s of signal took %.3f s of processor time (%.1f %% of one core; %.3f s wall)\n", inRate,
                     signalSeconds, cpu, 100.0 * cpu / signalSeconds, wall);
     }
-    // What the DSP thread itself pays per second of a 10 MS/s radio: the copies in and out.
+    // What the DSP thread itself pays per second of a 10 MS/s radio: the copies in and out. Not waiting for the decoder's thread here.
+    PluginRunner::setIqSettleForTest(false);
     g_caps.clear();
     g_keepSamples = false;
     const CascadeIqDecoderApi dab = makeIqApi(kDabRate);
@@ -709,12 +715,15 @@ void cost() {
     std::printf("      COST on the DSP thread at 10 MS/s: %.1f ms per second of signal (%.2f %% of real time); the conversion dropped %llu\n",
                 1000.0 * inside / 3.0, 100.0 * inside / 3.0,
                 static_cast<unsigned long long>(conv.empty() ? 0 : conv[0].droppedFrames));
+    PluginRunner::setIqSettleForTest(true);
     g_keepSamples = true;
 }
 
 }  // namespace
 
 int main() {
+    // This file's checks are made the moment processIq()/retune() return: the decoders' own threads are waited for there (0.99.119).
+    cascade::core::PluginRunner::setIqSettleForTest(true);
     filterFigures();
     widebandSignal();
     fasterRadioFeedsTheDecoder();

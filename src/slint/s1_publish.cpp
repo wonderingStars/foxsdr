@@ -568,6 +568,11 @@ void S1Publisher::wire() {
     p_->rebuildAll();
 }
 
+void S1Publisher::openGroup(const std::string& id) {
+    p_->draft["g." + id] = "1";
+    p_->dirty = true;
+}
+
 void S1Publisher::tick(const FoxReceiverState& state, long tickNo) {
     Impl& p = *p_;
     p.tickNo = tickNo;

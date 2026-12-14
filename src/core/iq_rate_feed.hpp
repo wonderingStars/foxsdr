@@ -3,8 +3,9 @@
 // WHICH THREAD CONVERTS, AND WHY THAT ONE. Raw I/Q reaches the decoders on the pipeline's DSP thread, and that thread is the only reader of the
 // radio's ring: whatever it spends time on, it is not draining the ring, and a ring that fills drops RADIO samples - for the audio, the
 // spectrum, the recorder and every other decoder at once. Converting 10 MS/s is real arithmetic (dsp/iq_resampler.hpp), so it does not run
-// there. The DSP thread only copies its block into a lock-free ring (push) and copies finished samples out of another (pull), and calls the
-// decoder's process() itself - so the ABI's rules do not move: process(), retune() and poll_text() stay on the DSP thread, serialised.
+// there. The DSP thread only copies its block into a lock-free ring (push) and copies finished samples out of another (pull), and hands them
+// on: to the decoder's own thread (core/iq_decode_worker.hpp, 0.99.119), or, for a plugin that also takes audio or transmits, to its
+// process() on the DSP thread itself. Either way one call at a time enters an instance, as the ABI says.
 //
 // WHAT HAPPENS WHEN THE CONVERTER CANNOT KEEP UP. Neither call ever waits for the converter thread: no mutex is shared with it, and both rings
 // are single-producer single-consumer. A converter that falls behind (a PC with no processor time left) fills its OWN input ring, and what

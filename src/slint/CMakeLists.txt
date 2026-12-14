@@ -88,6 +88,7 @@ list(APPEND foxsdr_slint_sources vehicle_logic.cpp vehicle_drive.cpp vehicle_pub
 # LANE X (docs/multi-radio-records/lane-x.md): the in-window help (lanex_help: the topics and the search, pure), the DSP speed test (lanex_bench: the job, pure), lanex_publish: the LaneX global; ui/lane_x.slint
 # THE FIRST-LAUNCH TOUR (LANE UI, prep/TOUR-DESIGN-2026-11-24.md): tour_logic (the rules, pure), tour_publish (the Tour global); ui/tour.slint, ui/tour_anchor.slint
 list(APPEND foxsdr_slint_sources tour_logic.cpp tour_publish.cpp)
+list(APPEND foxsdr_slint_sources find_table.cpp find_publish.cpp)   # the words Ctrl+K and Help share, and the way to the control a row names
 list(APPEND foxsdr_slint_sources lanex_help.cpp lanex_bench.cpp lanex_publish.cpp tester_host.cpp knob_host.cpp knob_host_win.cpp)
 # SCREEN LANE S4b (docs/multi-radio-records/screen-s4b.md): the locked-out frequencies and the servers other programs connect to (s4b_logic: pure; s4b_publish: the LaneS4b global; ui/s4b_bank.slint)
 list(APPEND foxsdr_slint_sources s4b_logic.cpp s4b_publish.cpp s4b_macro_rec.cpp)
@@ -99,6 +100,8 @@ list(APPEND foxsdr_slint_sources window_guard_win.cpp)
 list(APPEND foxsdr_slint_sources first_frame_guard.cpp)
 # WINDOW GAPS LANE 4 (docs/multi-radio-records/window-gaps-4.md): the waterfall's row log (gap break, key coverage, range rail) and the Airband monitor's marks on the spectrum
 list(APPEND foxsdr_slint_sources wfrows_logic.cpp airmarks_logic.cpp mapicons_logic.cpp)
+# the window thread's freeze watchdog, and the classic window's bracket for a wait on a person (a dialog, a link handed to the shell)
+list(APPEND foxsdr_slint_sources window_watch.cpp ../gui/shell_open.cpp)
 if(WIN32)
     enable_language(RC)
     add_executable(foxsdr-slint WIN32 ${foxsdr_slint_sources} "${CMAKE_SOURCE_DIR}/resources/icon/foxsdr.rc")
@@ -242,7 +245,7 @@ add_subdirectory(tests)
 # registered HERE, against the engine library, and not in tests/CMakeLists.txt, whose glob registers only the tests that need
 # nothing but the Slint SDK (it skips test_slint_duties.cpp by name: there is no duties specimen sheet). It also reads main.cpp's
 # text, to hold the order of the host's calls (the same way tests/test_engine_service_order.cpp holds src/main.cpp's).
-add_executable(test_slint_duties tests/test_slint_duties.cpp host_duties.cpp desk_logic.cpp)   # desk_logic: the system's opener (openAddress)
+add_executable(test_slint_duties tests/test_slint_duties.cpp host_duties.cpp desk_logic.cpp ../gui/shell_open.cpp)   # desk_logic: the system's opener (openAddress); shell_open: user_wait.hpp
 target_compile_features(test_slint_duties PRIVATE cxx_std_20)
 target_link_libraries(test_slint_duties PRIVATE cascade_engine)
 target_include_directories(test_slint_duties PRIVATE
@@ -490,3 +493,31 @@ endif()
 
 # NO TEST SENDS A REPORT OFF THIS COMPUTER (send-on lane): see cmake/NoOutsideReports.cmake.
 cascade_forbid_outside_reports()
+
+# THE WINDOW THREAD'S FREEZE WATCHDOG (lane SW1; src/slint/tests/drive_watchdog_run.cpp): spawns foxsdr-slint bounded on a scratch profile and reads what a
+# held window thread, an ordinary run, a debugger, a stopped process and a slow GPU counter leave in the reports folder. A window is opened: label `gui`.
+add_executable(test_slint_watchdog_run tests/drive_watchdog_run.cpp)
+target_compile_features(test_slint_watchdog_run PRIVATE cxx_std_20)
+target_link_libraries(test_slint_watchdog_run PRIVATE cascade_engine cascade_json)
+target_include_directories(test_slint_watchdog_run PRIVATE
+    "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/tests"
+    "${CMAKE_SOURCE_DIR}/third_party/foxsdr_api")
+target_compile_definitions(test_slint_watchdog_run PRIVATE FOXSDR_SLINT_EXE="$<TARGET_FILE:foxsdr-slint>")
+add_dependencies(test_slint_watchdog_run foxsdr-slint)
+add_test(NAME test_slint_watchdog_run COMMAND test_slint_watchdog_run)
+set_tests_properties(test_slint_watchdog_run PROPERTIES LABELS "gui" FIXTURES_REQUIRED gui_desktop TIMEOUT 600 SKIP_REGULAR_EXPRESSION "SKIP: test_slint_watchdog_run")
+
+# ...and the watch itself on a window of the test's own, thresholds shortened (src/slint/tests/drive_window_watch.cpp): what it reports and, case by case, what it
+# does not (a dialog, a link being opened, the window being sized, start-up, shutdown, a display change, minimised, Diagnostics off). Windows only.
+add_executable(test_slint_window_watch tests/drive_window_watch.cpp window_watch.cpp ../gui/shell_open.cpp)
+target_compile_features(test_slint_window_watch PRIVATE cxx_std_20)
+target_link_libraries(test_slint_window_watch PRIVATE cascade_engine)
+if(WIN32)
+    target_link_libraries(test_slint_window_watch PRIVATE comctl32 ole32 shell32)
+endif()
+target_include_directories(test_slint_window_watch PRIVATE
+    "${CMAKE_SOURCE_DIR}/src"
+    "${CMAKE_SOURCE_DIR}/tests")
+add_test(NAME test_slint_window_watch COMMAND test_slint_window_watch)
+set_tests_properties(test_slint_window_watch PROPERTIES LABELS "gui" FIXTURES_REQUIRED gui_desktop TIMEOUT 300 SKIP_REGULAR_EXPRESSION "SKIP: test_slint_window_watch")

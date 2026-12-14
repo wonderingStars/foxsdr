@@ -28,6 +28,10 @@
 
 #include <algorithm>
 #include "core/stall_context.hpp"
+#include "core/relaunch_marker.hpp"
+#include "core/telemetry.hpp"
+#include "user_wait.hpp"
+#include "window_watch.hpp"
 #include "core/plain_error.hpp"
 #include "safe_text.hpp"
 #include <array>
@@ -90,6 +94,7 @@
 #include "channels_publish.hpp"
 #include "core/channel_ui.hpp"
 #include "gui/tuning_reads.hpp"
+#include "gui/mute_key.hpp"   // the MUTE lamp's key: its words (lane FS2)
 #include "gui/ui_scale.hpp"
 #include "kit_publish.hpp"
 #include "vehicle_publish.hpp"   // vehicle mode (CV1c)
@@ -161,6 +166,8 @@
 
 #include "main.h"  // generated from ui/main.slint by slint_target_sources
 #include "input_target.hpp"   // after main.h: the scripted input drives the generated MainWindow's elements (docs 6.47)
+#include "find_publish.hpp"   // a search row's control brought into view and marked
+#include "find_table.hpp"     // the features, their words and their places: Ctrl+K and Help read one table
 
 using namespace foxsdr::slinthost;
 
@@ -466,7 +473,7 @@ int main(int argc, char** argv) {
                 rq.allFilesName = cascade::i18n::tr("All files (*.*)");
                 rq.programs = programs;
                 rq.startFrom = startFrom;
-                return cascade::core::pickFile(rq, chosen);
+                return foxsdr::slintwait::dialog([&] { return cascade::core::pickFile(rq, chosen); });
             };
         }
         se.machine = cascade::core::setup::defaultEnv();
@@ -561,6 +568,10 @@ int main(int argc, char** argv) {
 
     // ---- host state ----
     FoxReceiverState state{}; state.structSize = sizeof(state);
+    // THE MUTE KEY PRESSED OVER A PLUGIN'S HOLD (lane MU1): the Mute key is the user's own mute and still toggles it, but a plugin that holds the receiver's sound
+    // is not something it can undo. The press is answered where the way out is: the status bar's note goes to the warn tone for a few seconds (ui hold-attention).
+    std::chrono::steady_clock::time_point holdAttentionUntil{};
+    constexpr std::chrono::seconds kHoldAttention{4};
     ListsSnapshot lists;
     std::uint64_t lastListSeq = ~0ull;
     std::uint32_t lastListRadio = 0;         // the radio the lists were last read for (screen stage S6, B1): a new selection re-reads them
@@ -760,8 +771,12 @@ int main(int argc, char** argv) {
     OutputRate outputRate;
     std::string standInSentence;   // the receiver's error line while the signal generator stands in for a radio that did not open ("" otherwise): hw-findings item 4; read a few times a second
     std::string faultSentence;   // (lane HL1) a stopped HPSDR stream's sentence, for the status bar
+    std::vector<std::string> muteKeyLines;   // the saved key bindings the MUTE lamp's key last read its key's name from
+    std::string muteKeyName;
+    bool muteKeyRead = false;
     double hoverX = -1, hoverY = -1;
     std::vector<PaletteAction> paletteActions;
+    foxsdr::slintfind::Reveal findReveal(ui);   // where the last search row led
     std::string statusLineBand;
     Signatures sigs;
 
@@ -1075,6 +1090,13 @@ int main(int argc, char** argv) {
     const auto hzAtFrac = [&](double f) { return selected().hzAtFrac(f); };
     const auto dbAtFrac = [&](double f) -> double { return selected().dbAtFrac(f); };
     const auto zoomView = [&](double factor, double aboutFrac) { selected().zoom(factor, aboutFrac); };
+    // a marker at `hz`, from the waterfall's right-click entry and from the Markers sheet's key alike (an earlier one within two pixels is the engine's to answer)
+    const auto dropMarkerAt = [&](double hz) {
+        FoxCommand c = op(FOXAPP_OP_MARKER_DROP);
+        c.num[0] = hz;
+        c.num[1] = selected().plot.w > 0 ? 2.0 * currentView().spanHz / selected().plot.w : 0.0;
+        submit(c);
+    };
 
     // ---- the RANGE switch ----
     // Manual puts the user's own floor and ceiling back in force (the pair the Display body's sliders set, kept in the file whichever is in force); Automatic puts the standard window
@@ -1143,7 +1165,7 @@ int main(int argc, char** argv) {
         readList(FOXAPI_LIST_BOOKMARKS, [&](const FoxListItem& it) { l.bookmarks.push_back({it.id, it.name, it.value[0], (it.flags & FOXAPI_ITEM_FAVOURITE) != 0}); });
         readList(FOXAPI_LIST_FREQ_MARKERS, [&](const FoxListItem& it) { l.markers.push_back({it.id, it.name, it.value[0]}); });
         readList(FOXAPI_LIST_DECODERS, [&](const FoxListItem& it) { if (it.flags & FOXAPI_ITEM_FED) { l.decodersFed.push_back(it.name); } });
-        readList(FOXAPI_LIST_MUTE_CAUSES, [&](const FoxListItem& it) { l.muteCauses.push_back(it.name); });
+        readList(FOXAPI_LIST_MUTE_CAUSES, [&](const FoxListItem& it) { l.muteCauses.push_back(it.detail[0] != '\0' ? it.detail : it.name); });   // the MODULE FILE (detail): FOXAPP_OP_DECODER_STOP names a plugin by it, not by its display name - until lane MU2 the key sent the name and a holder that was not also starved was never stopped (-9, "no plugin with that name")
         readList(FOXAPI_LIST_PLUGINS, [&](const FoxListItem& it) { ++l.fittedPlugins; l.pluginNames.push_back(it.name); });
         readList(FOXAPI_LIST_SERVERS, [&](const FoxListItem& it) {
             if (it.id == 1) { l.webPort = static_cast<int>(it.value[0]); l.webListening = (it.flags & FOXAPI_ITEM_ACTIVE) != 0; if (it.flags & FOXAPI_ITEM_FAULT) { l.webRefused = it.detail; } }
@@ -1873,7 +1895,7 @@ int main(int argc, char** argv) {
             case 301: chooseRange(false); break;
             case 302: chooseRange(true); break;
             case 305: traceMode = 0; ui->set_trace_mode(0); resetTrace(selected().traceState); chooseRange(false); break;   // (chooseRange keeps the trace mode with the switch)
-            case 401: { FoxCommand c = op(FOXAPP_OP_MARKER_DROP); c.num[0] = menuHz; c.num[1] = 2.0 * currentView().spanHz / selected().plot.w; submit(c); break; }
+            case 401: dropMarkerAt(menuHz); break;
             case 402: if (menuMarkerNear >= 0) { FoxCommand c = op(FOXAPP_OP_MARKER_REMOVE); c.ival[0] = static_cast<int64_t>(lists.markers[static_cast<std::size_t>(menuMarkerNear)].id); submit(c); } break;
             case 403: toolsBank.openMarkers(); break;
             case 404: ui->global<ToolsEvents>().invoke_markers_copy(); break;
@@ -2140,7 +2162,19 @@ int main(int argc, char** argv) {
     });
     ui->on_gain_auto_clicked([&] { FoxCommand c = op(FOXAPI_OP_SET_DEVICE_AGC); c.ival[0] = (state.flags & FOXAPI_RX_DEVICE_AGC) ? 0 : 1; submit(c); });
     // (the bias tee's two callbacks - on -> off at once, and the question's "Turn it on" with the radio the question named - are the signal publisher's: signal_publish.cpp wire())
-    ui->on_stop_muting_plugin([&] { for (const auto& name : lists.muteCauses) { FoxCommand c = op(FOXAPI_OP_DECODER_STOP); std::snprintf(c.text, sizeof(c.text), "%s", name.c_str()); submit(c); } });
+    // ONE "Stop plugin" PRESS (lane MU1): the status bar's single key stops the plugins holding the sound AND the decoders denied part of the stream, each once - the owner's
+    // DAB radio was both at the same moment, and two keys with one name is not "one obvious press".
+    const auto stopPlugins = [&](bool holders) {
+        std::vector<std::string> keys;
+        if (holders) { keys = lists.muteCauses; }
+        std::string text;
+        if (world.fact("fact.plugin.starved", text)) { for (const auto& d : cascade::gui::parseStarvedFact(text)) { keys.push_back(d.key); } }
+        std::sort(keys.begin(), keys.end());
+        keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
+        for (const auto& name : keys) { FoxCommand c = op(FOXAPI_OP_DECODER_STOP); std::snprintf(c.text, sizeof(c.text), "%s", name.c_str()); submit(c); }
+    };
+    ui->on_stop_muting_plugin([&] { stopPlugins(true); });
+    ui->on_stop_starved_plugin([&] { stopPlugins(false); });   // the "missed part of the signal" note's key (shown when nothing else is offering one): the decoders it names
     ui->on_open_updates_store([&] { publisher.openStorePage(); });   // the status bar's "N plugin updates available" - Open (lane G)
     ui->on_retune_go_back([&] { submit(op(FOXAPP_OP_RETUNE_UNDO)); });   // "Retuned for X" - Go back (lane E18)
 
@@ -2189,6 +2223,18 @@ int main(int argc, char** argv) {
             return sk;
         };
         e.quit = [] { slint::quit_event_loop(); };
+        // TEST SEAM (bounded run only): FOXSDR_SLINT_PERF_HOLD_MS=<ms> makes the GPU counter read take that long, ONCE (a counter service that hangs): the window thread must not notice
+        if (const char* hold = std::getenv("FOXSDR_SLINT_PERF_HOLD_MS"); hold != nullptr && bounded.bounded() && std::atoi(hold) > 0) {
+            const int holdMs = std::atoi(hold);
+            e.resourceSources = [holdMs] {
+                auto src = cascade::core::sys::realResourceSources();
+                src.gpuInstances = [holdMs, real = src.gpuInstances, held = std::make_shared<bool>(false)](std::vector<cascade::core::sys::GpuInstance>& out) {
+                    if (!*held) { *held = true; std::this_thread::sleep_for(std::chrono::milliseconds(holdMs)); }
+                    return real ? real(out) : false;
+                };
+                return src;
+            };
+        }
         laneKp = std::make_unique<foxsdr::slintlanek::LaneKPublisher>(std::move(e));
         laneKp->wire();
     }
@@ -2368,7 +2414,12 @@ int main(int argc, char** argv) {
                 const std::filesystem::path p(s);
                 return p.is_absolute() ? std::string(s) : (std::filesystem::path(configPath).parent_path() / p).string();
             }
-            return foxsdr::slints2::chooseFolderDialog();
+            std::string folder;
+            foxsdr::slintwait::dialog([&folder] {
+                folder = foxsdr::slints2::chooseFolderDialog();
+                return true;
+            });
+            return folder;
         };
         e.steadyMs = [] { return static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()); };
         e.utcMs = utcNowMs;
@@ -2675,6 +2726,10 @@ int main(int argc, char** argv) {
     ui->on_update_dismissed([&] { duties.updateDismissed(); applyUpdateCard(); });
 
     // ---- centre ----
+    // "Drop marker here" in the Markers sheet (lane FS2): at the selected radio's tuned frequency
+    ui->global<ToolsEvents>().on_markers_drop([&] { if (state.tunedHz > 0.0) { dropMarkerAt(state.tunedHz); } });
+    // the centre-tuning key beside the SPAN chip (lane FS2): the command of SYSTEM's "Centre tuning" row, for the selected radio
+    ui->on_centre_tuning_clicked([&] { FoxCommand c = op(FOXAPI_OP_SET_CTUN); c.ival[0] = state.ctun != 0 ? 0 : 1; submit(c); });
     ui->on_view_selected([&](int i) { ui->set_view_index(i); patchBank.setViewShown(i == 1); });
     // (the page tabs, the "+ Window" tab, the torn windows and every page body are the plugin kit's: kit_publish.cpp wires them)
     ui->on_trace_mode_selected([&](int i) { traceMode = i; ui->set_trace_mode(i); resetTrace(selected().traceState); keepScreenChoices(); });
@@ -2777,17 +2832,10 @@ int main(int argc, char** argv) {
         for (int s = 0; s < kMaxRadios; ++s) { if (workspace.occupied(s) && (deckStates[static_cast<std::size_t>(s)].flags & FOXAPI_RX_RUNNING) != 0u) { return true; } }
         return false;
     };
-    const auto readDeviceRows = [&] {
-        deviceRows.clear();
-        const std::int32_t n = api->read_list(session, FOXAPI_LIST_DEVICES, 0, nullptr);
-        foxsdr::slintkit::LiveTable table(api, session);
-        for (std::int32_t i = 0; i < n && i < 64; ++i) {
-            FoxListItem it{}; it.structSize = sizeof(it);
-            if (api->read_list(session, FOXAPI_LIST_DEVICES, static_cast<std::uint32_t>(i), &it) <= i) { break; }
-            // An id longer than the entry holds is read whole (radio_mix_logic deviceRowOf): a cut one opens nothing, or something else.
-            deviceRows.push_back(deviceRowOf(i, it, [&table](const std::string& key, std::string& out) { return table.fact(key, out); }));
-        }
-    };
+    // (lane RF2: named objects, because the tick follows the same list while the card is open; the fact reader gives a cut id its whole text)
+    const DeviceListRead deviceListRead = [&](std::uint32_t i, FoxListItem* out) { return api->read_list(session, FOXAPI_LIST_DEVICES, i, out); };
+    const DeviceFactRead deviceFactRead = [&](const std::string& key, std::string& out) { foxsdr::slintkit::LiveTable table(api, session); return table.fact(key, out); };
+    const auto readDeviceRows = [&] { deviceRows = readDeviceRowList(deviceListRead, deviceFactRead); };
     const auto addFromCard = [&](int slot, int choice, const std::string& typed) {
         // The devices on offer are those not already held (radio_mix_logic addChoices); the engine's ledger has the last word and its refusal is shown as it worded it.
         std::vector<std::string> held;
@@ -2861,7 +2909,10 @@ int main(int argc, char** argv) {
             c.ival[1] = nextRoute(routeOfWord(radioFacts[static_cast<std::size_t>(std::clamp(r - 1, 0, kMaxRadios - 1))].audio));
             submit(c);
         });
-        wm.on_mute_clicked([&](int r) { FoxCommand c = op(FOXAPI_OP_SET_MUTED); c.ival[0] = (stateOf(r).flags & FOXAPI_RX_MUTED) ? 0 : 1; submit(c, static_cast<std::uint32_t>(r)); });
+        wm.on_mute_clicked([&](int r) {
+            if (cascade::gui::pluginMuteDown(stateOf(r))) { holdAttentionUntil = std::chrono::steady_clock::now() + kHoldAttention; }
+            FoxCommand c = op(FOXAPI_OP_SET_MUTED); c.ival[0] = (stateOf(r).flags & FOXAPI_RX_MUTED) ? 0 : 1; submit(c, static_cast<std::uint32_t>(r));
+        });
         wm.on_solo_clicked([&](int r) {
             FoxCommand c = op(FOXAPI_OP_RADIO_SOLO);
             c.ival[0] = soloRadio == r ? 0 : r;
@@ -2975,6 +3026,115 @@ int main(int argc, char** argv) {
     ui->on_bug_report_clicked([&] { ui->global<SystemEvents>().invoke_report_open(1); });
 
     // ---- the command palette ----
+    // ---- where a search row leads (find_table.hpp): the section is opened as a click on the rail would, a closed group inside it is opened, and the control is brought into view and marked ----
+    const auto openSectionAt = [&](int bank, int row) {
+        bankIndex = bank; ui->set_bank_index(bank);
+        if (bank == 4 && row == 9) { ui->set_about_open(true); return; }
+        if (bank == 2 && row == 0) { ui->global<ToolsEvents>().invoke_scope_clicked(); return; }
+        if (bank == 0 && row == 5) { if (!transmitBank.pageOpen()) { transmitBank.togglePage(); } return; }   // Transmit: its page, and nothing on it is pressed
+        openSections[bank].insert(row);
+        helpLastRow[static_cast<std::size_t>(bank)] = row;
+        if (bank == 4) { systemBank.sectionOpened(row); }
+        if (bank == 2 && row == 1) { systemBank.sectionOpened(4); }
+        if (bank == 1 && !publisher.simpleMenus()) { publisher.openDecodeRow(row); }
+    };
+    const auto sectionName = [&](int bank, int row) -> std::string {
+        if (publisher.simpleMenus() && bank == 1 && row == 1) { return cascade::i18n::tr("Your plugins"); }
+        if (publisher.simpleMenus() && bank == 1 && row == 5) { return cascade::i18n::tr("All output"); }
+        if (bank == 1 && row >= 0 && row < 6) {   // the DECODE panel's rows are read from what it draws ("Plugins (1 refused)", a map plugin's own title)
+            static const int kKind[6] = {0, 3, 4, 5, 6, 4};
+            if (const auto rows = ui->get_decode_rows()) {
+                for (std::size_t i = 0; i < rows->row_count(); ++i) {
+                    const auto r = rows->row_data(i);
+                    if (r && r->kind == kKind[row]) { return std::string(r->name); }
+                }
+            }
+        }
+        const char* name = foxsdr::slintfind::railName(bank, row);
+        return *name != '\0' ? std::string(cascade::i18n::tr(name)) : std::string();
+    };
+    // A section's own row in the box: opened as above, then brought into view and marked like any other find. Scope and About are a window and a sheet, so there is nothing on the rail to mark.
+    const auto goToSection = [&](int bank, int row) {
+        openSectionAt(bank, row);
+        if (publisher.simpleMenus() && bank == 1 && row == 0) { publisher.openStorePage(); }
+        if ((bank == 4 && row == 9) || (bank == 2 && row == 0)) { return; }
+        ui->set_rail_folded(false);
+        foxsdr::slintfind::Reveal::Want want;
+        want.region = foxsdr::slintfind::Reveal::Region::Panel;
+        want.section = sectionName(bank, row);
+        if (publisher.simpleMenus() && bank == 1) {   // Simple draws a list of plugins and no section rows
+            want.section.clear();
+            want.labels = {cascade::i18n::tr("Your plugins"), cascade::i18n::tr("Plugin menus")};
+        }
+        findReveal.start(std::move(want));
+    };
+    const auto goToFeature = [&](int index) {
+        namespace sf = foxsdr::slintfind;
+        const sf::Feature& f = sf::features()[static_cast<std::size_t>(index)];
+        sf::Reveal::Want want;
+        const std::string anchors = f.anchor;   // "|" parts a control's two faces
+        for (std::size_t from = 0; !anchors.empty() && from <= anchors.size();) {
+            const std::size_t bar = std::min(anchors.find('|', from), anchors.size());
+            const std::string english = anchors.substr(from, bar - from);
+            const std::string shown = cascade::i18n::tr(english.c_str());
+            want.labels.push_back(shown);
+            if (shown != english) { want.labels.push_back(english); }
+            from = bar + 1;
+        }
+        if (anchors == "@channels") {   // the Channels control wears one of two faces: its key, or the number box while a channel is in use
+            const auto& channels = ui->global<ChannelModel>();
+            want.labels = {channels.get_mode() == 2 ? std::string(cascade::i18n::tr("Channel number")) : std::string(channels.get_text())};
+        }
+        if (anchors == "@mode") {   // the key that shows the mode in use: there in both shapes of the strip
+            want.labels.clear();
+            if (const auto modes = ui->get_modes()) {
+                if (const auto m = modes->row_data(static_cast<std::size_t>(ui->get_mode_index()))) { want.labels.push_back(std::string(*m)); }
+            }
+        }
+        findReveal.cancel();
+        switch (f.where) {
+            case sf::Where::Section: {
+                ui->set_rail_folded(false);
+                if (f.bank == 4 && f.row == 8 && !systemBank.testerShown()) {   // there is no tester row to open: say where it would be
+                    if (laneXp) { laneXp->openHelpFeature(f.id); }
+                    return;
+                }
+                openSectionAt(f.bank, f.row);
+                const std::string group = f.fold;
+                if (group.rfind("s1:", 0) == 0 && laneS1p) { laneS1p->openGroup(group.substr(3)); }
+                if (group.rfind("s5:", 0) == 0 && s5p) { s5p->openMore(); }
+                if (group.rfind("m:", 0) == 0 && laneMp) { laneMp->openClarifier(); }
+                if (group.rfind("s3:", 0) == 0 && laneS3p) { laneS3p->openRawFiles(); }
+                if (publisher.simpleMenus() && f.bank == 1 && f.row == 0) { publisher.openStorePage(); }
+                if (publisher.simpleMenus() && f.bank == 1 && f.row == 5) { ui->global<MenuEvents>().invoke_all_output(); }
+                if ((f.bank == 4 && f.row == 9) || (f.bank == 2 && f.row == 0)) { return; }   // a sheet and a window of their own
+                want.region = sf::Reveal::Region::Panel;
+                want.section = sectionName(f.bank, f.row);
+                if (f.bank == 1 && f.row == 5 && !publisher.simpleMenus()) {   // Expert's text output is a key inside the drawer
+                    const std::string key(ui->get_output_key_label());
+                    if (!key.empty()) { want.labels = {key}; }
+                }
+                if (f.bank == 1 && f.row >= 2 && f.row <= 4 && publisher.simpleMenus()) {   // Simple draws one list for these
+                    want.section.clear();
+                    want.labels = {cascade::i18n::tr("Your plugins"), cascade::i18n::tr("Plugin menus")};   // with nothing fitted the list has no heading: the panel's first line
+                }
+                findReveal.start(std::move(want));
+                return;
+            }
+            case sf::Where::Strip: want.region = sf::Reveal::Region::Strip; findReveal.start(std::move(want)); return;
+            case sf::Where::Spectrum: want.region = sf::Reveal::Region::Spectrum; findReveal.start(std::move(want)); return;
+            case sf::Where::TitleBar: want.region = sf::Reveal::Region::TitleBar; findReveal.start(std::move(want)); return;
+            case sf::Where::StatusBar: want.region = sf::Reveal::Region::StatusBar; findReveal.start(std::move(want)); return;
+            case sf::Where::AppMenu:
+                if (f.menu == 611 && !(tourp && tourp->entryAllowed())) { return; }
+                ui->invoke_menu_activated(f.menu);
+                return;
+            case sf::Where::How:
+                if (f.bank >= 0) { openSectionAt(f.bank, f.row); }
+                if (laneXp) { laneXp->openHelpFeature(f.id); }
+                return;
+        }
+    };
     const auto rebuildPalette = [&](const std::string& query) {
         paletteActions.clear();
         const std::string q = lower(query);
@@ -2985,8 +3145,15 @@ int main(int argc, char** argv) {
         double hz = 0;
         if (!q.empty() && parseFrequencyHz(query, hz)) { paletteActions.push_back({"FREQUENCY", "Tune to " + fmtMHz(hz), "the receiver", [=] { setFrequency(hz, FOXAPP_TUNE_FROM_TYPED); }}); }
         // CHANNELS (lane CH1): "cb 19", "pmr 8", "marine 16", "channel 16", "cb" - found by the plan's rules, not by a substring of a title
+        std::size_t channelFrom = 0, channelTo = 0;   // these rows, and whether they name one channel (they then lead the box)
+        bool channelNumbered = false;
         if (!q.empty() && channelsp) {
-            for (foxsdr::slintchannels::SearchRow& r : channelsp->searchRows(query)) { paletteActions.push_back({"CHANNEL", r.title, r.detail, std::move(r.run)}); }
+            channelFrom = paletteActions.size();
+            for (foxsdr::slintchannels::SearchRow& r : channelsp->searchRows(query)) {
+                channelNumbered = channelNumbered || r.numbered;
+                paletteActions.push_back({"CHANNEL", r.title, r.detail, std::move(r.run)});
+            }
+            channelTo = paletteActions.size();
         }
         const char* bankNames[5] = {"Signal path", "Decode", "Tools", "Extend", "System"};
         for (int b = 0; b < 5; ++b) { add("BANK", bankNames[b], "show the bank", [=, &bankIndex] { bankIndex = b; ui->set_bank_index(b); }); }
@@ -3015,33 +3182,16 @@ int main(int argc, char** argv) {
         const char* settings[] = {"Display", "Key bindings", "Updates", "Language", "Diagnostics", "Usage reporting", "Serial ports"};
         // the contract's logical rows of bank 4, in the order of `settings`: Display 0, Key bindings 5, Updates 3, Language 1, Diagnostics 6, Usage reporting 7, Serial ports 4
         static const int kRowOf[7] = {0, 5, 3, 1, 6, 7, 4};
-        for (int i = 0; i < 7; ++i) { const int row = kRowOf[i]; add("SETTING", settings[i], "System bank", [=, &bankIndex, &openSections, &systemBank] { bankIndex = 4; ui->set_bank_index(4); openSections[4].insert(row); systemBank.sectionOpened(row); }); }
+        for (int i = 0; i < 7; ++i) { const int row = kRowOf[i]; add("SETTING", settings[i], "System bank", [row, &goToSection] { goToSection(4, row); }); }
+        std::size_t helpFrom = 0, helpTo = 0;   // the rows that came from a help topic's words: after everything that matched by its own name
         // EVERY SECTION OF EVERY BANK, and the controls the help describes (drive fixes 2, item 6): typed text found only the five banks, seven SYSTEM sections, modes, bookmarks and plugins - no TOOLS section
         // ("Export" found nothing) and no control. A section is found by its name in the language in force or in English, a control by the help topic that names it (title, sentences, key words), and either opens
         // its bank and unfolds its section as a click on the rail would.
         {
-            struct PalSection { int bank; int row; const char* name; };
-            static const PalSection kSections[] = {
-                {0, 0, FOX_TR_NOOP("Patch")}, {0, 1, FOX_TR_NOOP("Source")}, {0, 2, FOX_TR_NOOP("Radio")}, {0, 3, FOX_TR_NOOP("Audio filters")}, {0, 4, FOX_TR_NOOP("Sinks")}, {0, 6, FOX_TR_NOOP("Recorder")}, {0, 7, FOX_TR_NOOP("Frequency correction")},
-                {1, 0, FOX_TR_NOOP("Plugin store")}, {1, 1, FOX_TR_NOOP("Fitted modules")}, {1, 2, FOX_TR_NOOP("Decoders")}, {1, 3, FOX_TR_NOOP("Target details")}, {1, 4, FOX_TR_NOOP("Maps")}, {1, 5, FOX_TR_NOOP("Decoder output")},
-                {2, 0, FOX_TR_NOOP("Demod scope")}, {2, 1, FOX_TR_NOOP("Radar")}, {2, 2, FOX_TR_NOOP("Bookmarks")}, {2, 3, FOX_TR_NOOP("Scanner")}, {2, 4, FOX_TR_NOOP("Airband")}, {2, 5, FOX_TR_NOOP("Export")},
-                {3, 0, FOX_TR_NOOP("Web access")}, {3, 1, FOX_TR_NOOP("CAT")},
-                {4, 2, FOX_TR_NOOP("Frequency correction")}, {4, 8, FOX_TR_NOOP("Beta tester")}, {4, 9, FOX_TR_NOOP("About")},
-                {4, 10, FOX_TR_NOOP("Settings and backup")}, {4, 11, FOX_TR_NOOP("Performance")}, {4, 12, FOX_TR_NOOP("Accessibility")}, {4, 14, FOX_TR_NOOP("Spectrum tools")},
-                {4, 15, FOX_TR_NOOP("Tuning and memories")}, {4, 16, FOX_TR_NOOP("Scanning")}, {4, 17, FOX_TR_NOOP("Recording and files")}, {4, 18, FOX_TR_NOOP("Measurement")}, {4, 19, FOX_TR_NOOP("Sweep")},
-                {4, 20, FOX_TR_NOOP("Network radios")}, {4, 21, FOX_TR_NOOP("Outputs and tracks")}, {4, 22, FOX_TR_NOOP("Needed libraries")}, {4, 23, FOX_TR_NOOP("System")}, {4, 24, FOX_TR_NOOP("Web")}, {4, 25, FOX_TR_NOOP("Ham tools")}};
             static const char* const kBankWords[5] = {FOX_TR_NOOP("SIGNAL"), FOX_TR_NOOP("DECODE"), FOX_TR_NOOP("TOOLS"), FOX_TR_NOOP("EXTEND"), FOX_TR_NOOP("SYSTEM")};   // not-translated: the rail's own bank names
-            const auto openSection = [&](int bank, int row) {
-                bankIndex = bank; ui->set_bank_index(bank);
-                if (bank == 4 && row == 9) { ui->set_about_open(true); return; }
-                if (bank == 2 && row == 0) { ui->global<ToolsEvents>().invoke_scope_clicked(); return; }
-                openSections[bank].insert(row);
-                helpLastRow[static_cast<std::size_t>(bank)] = row;
-                if (bank == 4) { systemBank.sectionOpened(row); }
-                if (bank == 2 && row == 1) { systemBank.sectionOpened(4); }
-            };
             std::set<std::pair<int, int>> listed;
-            for (PalSection s : kSections) {
+            for (foxsdr::slintfind::Section s : foxsdr::slintfind::sections()) {
+                if (s.bank == 4 && (s.row < 8 && s.row != 2)) { continue; }   // offered above as settings
                 if (publisher.simpleMenus() && s.bank == 1) {   // Simple's DECODE panel has "Your plugins", "All output" and Get plugins: the sections it does not draw are not offered
                     if (s.row == 2 || s.row == 3 || s.row == 4) { continue; }
                     if (s.row == 1) { s.name = FOX_TR_NOOP("Your plugins"); }
@@ -3052,9 +3202,10 @@ int main(int argc, char** argv) {
                 if (!matches(shown) && !matches(s.name)) { continue; }
                 listed.insert({s.bank, s.row});
                 const int b = s.bank, r = s.row;
-                if (publisher.simpleMenus() && b == 1 && r == 5) { paletteActions.push_back({"SECTION", shown, std::string(kBankWords[b]) + " bank", [=] { openSection(b, r); ui->global<MenuEvents>().invoke_all_output(); }}); continue; }
-                paletteActions.push_back({"SECTION", shown, std::string(kBankWords[b]) + " bank", [=] { openSection(b, r); }});
+                if (publisher.simpleMenus() && b == 1 && r == 5) { paletteActions.push_back({"SECTION", shown, std::string(kBankWords[b]) + " bank", [=, &openSectionAt] { openSectionAt(b, r); ui->global<MenuEvents>().invoke_all_output(); }}); continue; }
+                paletteActions.push_back({"SECTION", shown, std::string(kBankWords[b]) + " bank", [=, &goToSection] { goToSection(b, r); }});
             }
+            helpFrom = paletteActions.size();
             if (!q.empty()) {
                 const auto& topics = foxsdr::slintlanex::helpTopics();
                 for (const int ti : foxsdr::slintlanex::searchTopics(query)) {
@@ -3062,22 +3213,88 @@ int main(int argc, char** argv) {
                     if (t.bank < 0 || t.row < 0 || listed.count({t.bank, t.row}) > 0) { continue; }
                     listed.insert({t.bank, t.row});
                     const int b = t.bank, r = t.row;
-                    paletteActions.push_back({"CONTROL", foxsdr::slintlanex::titleOf(t), std::string(kBankWords[b]) + " bank", [=] { openSection(b, r); }});
+                    paletteActions.push_back({"CONTROL", foxsdr::slintlanex::titleOf(t), std::string(kBankWords[b]) + " bank", [=, &goToSection] { goToSection(b, r); }});
                 }
             }
+            helpTo = paletteActions.size();
         }
         if (tourp && tourp->entryAllowed()) { add("PAGE", cascade::i18n::tr("Take the tour"), "what FoxSDR can do", [&] { tourp->startByHand(); }); }   // the first-launch tour
         add("PAGE", "Request a feature", "send a request to the FoxSDR team", [&] { systemBank.openReport(0); });
         add("PAGE", "Report a bug / dislike", "send a report to the FoxSDR team", [&] { systemBank.openReport(1); });
         add("ABOUT", "About FoxSDR", "version, licences", [&] { ui->set_about_open(true); });
-        if (paletteActions.size() > 12) { paletteActions.resize(12); }
+        // EVERYTHING ELSE, BY THE WORDS PEOPLE USE (find_table.hpp), AND THE DECODERS OF THE CATALOGUE THE WINDOW HOLDS. Typed text only. The order: the better match first; at the same match
+        // what the box always listed, then a decoder, then something done to the receiver, then a setting; rows found only through a help topic's words last. A channel typed with its number
+        // ("cb 19") comes first of all; a plan's name alone ("cb", "PMR446") shows the Channels control first and the plans straight after it.
+        if (!q.empty()) {
+            namespace sf = foxsdr::slintfind;
+            struct Rank { int tier; int group; };
+            std::vector<Rank> rank;
+            for (std::size_t i = 0; i < paletteActions.size(); ++i) {
+                const PaletteAction& a = paletteActions[i];
+                int tier = sf::matchTier(query, a.title);
+                if (tier < 0) { tier = 3; }
+                if (i >= helpFrom && i < helpTo) { tier = 4; }
+                if (std::string(a.kind) == "FREQUENCY") { tier = -1; }
+                rank.push_back({tier, 0});
+                if (i >= channelFrom && i < channelTo) { rank.back() = channelNumbered ? Rank{-1, 0} : Rank{0, 25}; }
+            }
+            const auto listedAlready = [&](const std::string& title) {
+                return std::any_of(paletteActions.begin(), paletteActions.end(), [&](const PaletteAction& a) { return a.title == title && (std::string(a.kind) == "SECTION" || std::string(a.kind) == "SETTING" || std::string(a.kind) == "PLUGIN"); });
+            };
+            for (const sf::Hit& h : sf::searchFeatures(query)) {
+                const sf::Feature& f = sf::features()[static_cast<std::size_t>(h.feature)];
+                const std::string name = sf::nameOf(f);
+                if (f.where == sf::Where::Section && *f.anchor == '\0' && *f.fold == '\0' && listedAlready(name)) { continue; }   // the section's own row says it
+                const char* kind = f.where == sf::Where::How ? "HOW TO" : f.operating ? "CONTROL" : "SETTING";   // not-translated: the palette's kinds
+                const int at = h.feature;
+                paletteActions.push_back({kind, name, f.where == sf::Where::How ? std::string(cascade::i18n::tr(f.how)) : sf::whereOf(f), [at, &goToFeature] { goToFeature(at); }});
+                rank.push_back({h.tier, f.operating ? 20 : 30});
+            }
+            std::vector<sf::CatalogueRow> catalogue;   // what the engine already holds: nothing is fetched for a search
+            readList(FOXAPI_LIST_CATALOGUE, [&](const FoxListItem& it) { catalogue.push_back({it.detail, it.name, (it.flags & FOXAPI_ITEM_INSTALLED) != 0u}); });
+            for (const sf::PluginHit& h : sf::searchPlugins(query, catalogue)) {
+                std::string module;   // the fitted module of that name, when there is one
+                for (const auto& pl : lists.pluginNames) { if (sf::fold(pl) == sf::fold(h.name)) { module = pl; } }
+                if (h.fitted || !module.empty()) {
+                    std::string file;
+                    if (!world.fact(("fact.store." + h.id + ".installedFile").c_str(), file)) { file.clear(); }
+                    const std::string title = module.empty() ? h.name : module;
+                    if (listedAlready(title)) { continue; }
+                    paletteActions.push_back({"PLUGIN", title, publisher.simpleMenus() ? "plugin" : "fitted module", [=, &bankIndex, &publisher, &ui] {
+                        bankIndex = 1;
+                        ui->set_bank_index(1);
+                        if (!module.empty()) { publisher.pickModule(module); } else if (file.empty() || !publisher.openModulePage(file)) { publisher.openStorePage(); }
+                    }});
+                } else {
+                    std::string title;
+                    cascade::core::formatUtf8(title, cascade::i18n::tr("Get: %s"), h.name.c_str());
+                    const std::string id = catalogue.empty() ? std::string() : h.id;
+                    paletteActions.push_back({"PLUGIN", title, cascade::i18n::tr("Plugin store"), [id, &bankIndex, &publisher, &extendBank, &ui] {
+                        bankIndex = 1;
+                        ui->set_bank_index(1);
+                        publisher.openStorePage();
+                        if (!id.empty()) { extendBank.openPluginPage(id); }
+                    }});
+                }
+                rank.push_back({h.tier, 10});   // the decoder itself before the controls that mention it
+            }
+            std::vector<std::size_t> order(paletteActions.size());
+            for (std::size_t i = 0; i < order.size(); ++i) { order[i] = i; }
+            std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return rank[a].tier != rank[b].tier ? rank[a].tier < rank[b].tier : rank[a].group < rank[b].group; });
+            std::vector<PaletteAction> sorted;
+            sorted.reserve(order.size());
+            for (const std::size_t i : order) { sorted.push_back(std::move(paletteActions[i])); }
+            paletteActions = std::move(sorted);
+        }
+        const std::size_t most = q.empty() ? 12u : 40u;   // the box shows eight and scrolls
+        if (paletteActions.size() > most) { paletteActions.resize(most); }
         std::vector<PaletteResult> results;
         for (std::size_t i = 0; i < paletteActions.size(); ++i) { results.push_back({ss(paletteActions[i].kind), ss(paletteActions[i].title), ss(paletteActions[i].detail), static_cast<int>(i)}); }
         ui->set_palette_results(std::make_shared<slint::VectorModel<PaletteResult>>(std::move(results)));
     };
     rebuildPalette("");
     ui->on_palette_query_changed([&](slint::SharedString q) { rebuildPalette(std::string(q)); });
-    ui->on_palette_activated([&](int id) { if (id >= 0 && id < static_cast<int>(paletteActions.size())) { paletteActions[static_cast<std::size_t>(id)].run(); } });
+    ui->on_palette_activated([&](int id) { if (id >= 0 && id < static_cast<int>(paletteActions.size())) { findReveal.cancel(); paletteActions[static_cast<std::size_t>(id)].run(); } });   // a new choice takes the last mark away
 
     // ---- the shortcuts, by config id (the key table of the ImGui window, as the user has SAVED it: docs 6.56) ----
     // The root FocusScope names a key press and asks here; the answer is the config id of the action that holds the chord in the saved table (the interface half the
@@ -3123,7 +3340,10 @@ int main(int argc, char** argv) {
         const std::string id(idS);
         if (vehicle.shortcut(id)) { return; }   // vehicle mode: its own STOP / START, the sound keys; nothing else works what its screen covers
         if (id == "startStop") { FoxCommand c = op(FOXAPI_OP_RUN); c.ival[0] = (state.flags & FOXAPI_RX_RUNNING) ? 0 : 1; submit(c); }
-        else if (id == "mute") { FoxCommand c = op(FOXAPI_OP_SET_MUTED); c.ival[0] = (state.flags & FOXAPI_RX_MUTED) ? 0 : 1; submit(c); }
+        else if (id == "mute") {
+            if (cascade::gui::pluginMuteDown(state)) { holdAttentionUntil = std::chrono::steady_clock::now() + kHoldAttention; }
+            FoxCommand c = op(FOXAPI_OP_SET_MUTED); c.ival[0] = (state.flags & FOXAPI_RX_MUTED) ? 0 : 1; submit(c);
+        }
         else if (id == "volumeUp") { setVolume(state.volume + 0.05); }
         else if (id == "volumeDown") { setVolume(state.volume - 0.05); }
         else if (id == "squelchUp") { setSquelch(std::min(0.0, (squelchAuto(state.squelchDb) ? -120.0 : state.squelchDb) + 2.0)); }
@@ -3598,6 +3818,8 @@ int main(int argc, char** argv) {
             }
         }
         ui->set_marker_count(fig.markerCount);
+        ui->global<ToolsEvents>().set_markers_drop_text(ss(state.tunedHz > 0.0 ? fmt("%.3f MHz", state.tunedHz / 1e6) : std::string()));
+        ui->global<ToolsEvents>().set_markers_drop_ready(state.tunedHz > 0.0 && lists.markers.size() < 200);
         ui->set_key_foot(ss(fig.keyFoot));
         {
             std::string sig; for (const auto& k : fig.keyLabels) { sig += k + ";"; }
@@ -3684,13 +3906,28 @@ int main(int argc, char** argv) {
         ui->set_decoding((state.flags & FOXAPI_RX_DECODER_ACTIVE) != 0);
         ui->set_muted(cascade::gui::masterMuteLamp(state));
         if (tickNo % 8 == 1) {   // the generator standing in for a radio that did not open is shown as the window's own fault state: the FAIL lamp and the receiver chip (host_logic.cpp statusCards)
-            std::string standIn, line;
             standInSentence.clear();
             faultSentence.clear();
-            if (world.fact("fact.status.deviceFault", line) && cascade::core::plainerr::isHpsdrSentence(line)) { faultSentence = cascade::core::plainerr::plainStoppedText(line); }   // (lane HL1)
-            if (world.fact("fact.source.standin", standIn) && standIn == "1" && world.fact("fact.status.sourceError", line)) { standInSentence = cascade::core::plainerr::plainSourceLine(line); }
+            const RadioTrouble trouble = selectedRadioTrouble(radios.selected + 1, [&](const char* key, std::string& out) { return world.fact(key, out); });   // (lane RF2: the selected radio's, not always the first's)
+            if (cascade::core::plainerr::isHpsdrSentence(trouble.fault)) { faultSentence = cascade::core::plainerr::plainStoppedText(trouble.fault); }   // (lane HL1)
+            const std::string& line = trouble.standIn;
+            if (!line.empty()) { standInSentence = cascade::core::plainerr::plainSourceLine(line); }
         }
         ui->set_failed((state.flags & FOXAPI_RX_FAULTED) != 0 || !standInSentence.empty());
+        {   // the MUTE lamp's key (lane FS2): its own state, and a sentence naming the saved key that does the same
+            if (!muteKeyRead || muteKeyLines != duties.interfaceHalf().keyBindings) {
+                muteKeyRead = true;
+                muteKeyLines = duties.interfaceHalf().keyBindings;
+                const int row = foxsdr::slintsystem::keyActionIndexOf("mute");
+                muteKeyName = row < 0 ? std::string() : foxsdr::slintsystem::formatChord(foxsdr::slintsystem::keyTableFromConfig(muteKeyLines)[static_cast<std::size_t>(row)]);
+            }
+            ui->set_mute_own(cascade::gui::muteKeyOwn(state));
+            std::string tipOwnFact, tipDataFact;   // (lane MU2: which holders are data decoders, so the key's hint does not call them "held")
+            if (!world.fact("fact.mute.ownSound", tipOwnFact)) { tipOwnFact.clear(); }
+            if (!world.fact("fact.mute.dataOnly", tipDataFact)) { tipDataFact.clear(); }
+            ui->set_mute_tip(ss(cascade::gui::muteKeyTip(state, muteKeyName, cascade::gui::muteHolders(state, tipOwnFact, tipDataFact))));
+        }
+        ui->set_centre_tuning_on(state.ctun != 0);
         ui->set_maximised(ui->window().is_maximized());
         edgeDragFollow();   // drive fixes 7: an edge being dragged follows the system's pointer on every tick, wherever the pointer is
         {   // the screen follows the real window size (maximise, restore, a DPI change)
@@ -3744,6 +3981,7 @@ int main(int argc, char** argv) {
             if (s5p && !laneKOff) { s5p->tick(static_cast<long>(tickNo)); }   // screen lane S5
             if (laneXp) { laneXp->tick(static_cast<long>(tickNo)); }   // lane X: the speed test's progress
             if (tourp) { tourp->tick(static_cast<long>(tickNo)); }   // the first-launch tour
+            findReveal.tick();                                          // a chosen search row: scroll its control into view and mark it
             {   // RADIO SETUP by itself (setup_auto.hpp)
                 if (ui->get_radio_setup().shown) { setupAutoDone = true; }
                 if (ui->global<Tour>().get_open()) { setupTourSeen = true; }
@@ -3881,7 +4119,21 @@ int main(int argc, char** argv) {
         ui->set_bias_hint(ss(biasHint(biasPresent, biasOn)));
         ui->set_bias_question_text(ss(std::string(state.deviceName) + ": FoxSDR will switch it on again whenever this radio is opened, until you turn it off."));
         ui->set_muted_by(ss(cascade::gui::pluginMuteDown(state) ? state.audioMutedBy : ""));   // the mute is really down (gui/tuning_reads.hpp)
+        {   // WHICH OF THE HOLDERS HAVE SOUND OF THEIR OWN, and which are data decoders (lane MU2): two facts, read with the state
+            std::string ownFact, dataFact;
+            if (!world.fact("fact.mute.ownSound", ownFact)) { ownFact.clear(); }
+            if (!world.fact("fact.mute.dataOnly", dataFact)) { dataFact.clear(); }
+            const cascade::gui::MuteHolders holders = cascade::gui::muteHolders(state, ownFact, dataFact);
+            ui->set_muted_own(ss(holders.ownSound));
+            ui->set_muted_data_only(ss(holders.dataOnly));
+        }
         ui->set_playing_note(ss(cascade::gui::programmeNote(state)));                          // ...or a plugin's own sound is playing in its place
+        ui->set_hold_attention(std::chrono::steady_clock::now() < holdAttentionUntil && cascade::gui::pluginMuteDown(state));   // the Mute key was just pressed over a plugin's hold (lane MU1)
+        {   // A RUNNING I/Q DECODER DENIED PART OF THE STREAM (lane MU1): the engine's verdict of the last ten seconds, said beside the hold note
+            std::string starved;
+            if (!world.fact("fact.plugin.starved", starved)) { starved.clear(); }
+            ui->set_starved_note(ss(cascade::gui::starvedNote(cascade::gui::parseStarvedFact(starved))));
+        }
         {   // WHAT THE RADIO WAS LAST RETUNED FOR BY ITSELF, while there is a way back from it (lane E18)
             std::string retunedFor;
             if (!world.fact("fact.retune.what", retunedFor)) { retunedFor.clear(); }
@@ -3960,6 +4212,7 @@ int main(int argc, char** argv) {
             deck.soloRadio = soloRadio;
             std::vector<std::string> held;
             for (int s = 0; s < kMaxRadios; ++s) { if (workspace.occupied(s) && !radioFacts[static_cast<std::size_t>(s)].device.empty()) { held.push_back(radioFacts[static_cast<std::size_t>(s)].device); } }
+            followDeviceRows(deviceRows, addOpen && tickNo % 8 == 0, deviceListRead, deviceFactRead);   // the search answers on a later pass, and a radio may come or go while the card is open
             deck.choices = addAllChoices(deviceRows, held);
             deck.freeSlots = kMaxRadios - workspace.radioCount();
             deck.addNote = addNote;
@@ -4000,6 +4253,8 @@ int main(int argc, char** argv) {
         x.gainText = gainTxt == "N/A" ? std::string() : gainTxt;
         x.antenna = lists.antennaCount > 1 ? lists.antenna : std::string();
         x.webPort = lists.webPort; x.webRefused = lists.webRefused;
+        if (!world.fact("fact.mute.ownSound", x.muteOwnSoundFact)) { x.muteOwnSoundFact.clear(); }   // who holds the sound, by kind (lane MU2)
+        if (!world.fact("fact.mute.dataOnly", x.muteDataOnlyFact)) { x.muteDataOnlyFact.clear(); }
         outputRate.add(state.decoderLinesTotal, nowMs());
         x.outputMeasured = outputRate.measured(); x.outputRate = outputRate.perSecond(); x.outputMeanS = outputRate.meanSeconds();
         x.recorderValue = lists.recorderValue; x.recorderDetail = lists.recorderDetail;
@@ -4118,7 +4373,7 @@ int main(int argc, char** argv) {
                 foxsdr::slintworkspace::PaneContext ctx;
                 ctx.texts = paneTexts(slot + 1, rv.state, slot == radios.selected ? paneGainOfSelected : std::string());
                 ctx.decoder = (seam && seam->fake(slot)) ? std::string() : radioDecoder[static_cast<std::size_t>(slot)];
-                ctx.notice = paneNotice(radioFacts[static_cast<std::size_t>(slot)].refusal, restoreText, slot + 1);
+                ctx.notice = paneNotice(radioFacts[static_cast<std::size_t>(slot)].refusal, restoreText, slot + 1, cascade::core::plainerr::plainSourceLine(radioFacts[static_cast<std::size_t>(slot)].note));
                 if (seam && slot == 1) { ctx.decoder = "APRS"; }   // TEST SEAM: one made-up decoder chip, so the pane's chip is seen
                 ctx.traceMode = traceMode;
                 const auto h = paneHover[static_cast<std::size_t>(slot)];
@@ -4649,6 +4904,10 @@ int main(int argc, char** argv) {
         }
         if (name == "focus.place") { out = std::string(ui->global<FocusProbe>().get_place()); return std::string(); }   // which of the strip's and title bar's keyboard scopes took the focus last (drive fixes 2, item 9)
         if (name == "palette.count") { out = std::to_string(paletteActions.size()); return std::string(); }   // the command palette's rows for the query last typed (drive fixes 2, item 6)
+        if (name == "palette.first") { out = paletteActions.empty() ? std::string() : std::string(paletteActions.front().kind) + " " + paletteActions.front().title; return std::string(); }
+        if (name == "find.state") { out = findReveal.state(); return std::string(); }     // the control a search row led to: none, looking, shown, section, missing
+        if (name == "find.label") { out = findReveal.label(); return std::string(); }
+        if (name == "find.visible") { out = findReveal.visible() ? "1" : "0"; return std::string(); }
         if (name == "palette.titles") {
             out.clear();
             for (const PaletteAction& pa : paletteActions) { out += (out.empty() ? "" : " | ") + pa.title; }
@@ -4731,6 +4990,8 @@ int main(int argc, char** argv) {
         if (name == "sinkName") { out = state.sinkName; return std::string(); }
         if (name == "faultMessage") { out = state.faultMessage; return std::string(); }
         if (name == "audioMutedBy") { out = state.audioMutedBy; return std::string(); }
+        if (name == "mutekey.own") { out = ui->get_mute_own() ? "1" : "0"; return std::string(); }
+        if (name == "mutekey.tip") { const auto t = ui->get_mute_tip(); out.assign(t.data(), t.size()); return std::string(); }
         // kit.<what>: what the plugin kit holds (the bounded summary's figures, docs 6.49): plugins, tracks, panels, instruments, pictures, lines, mapPages
         if (name.rfind("kit.", 0) == 0) {
             const std::string what = name.substr(4);
@@ -4778,6 +5039,7 @@ int main(int argc, char** argv) {
             if (what == "rows") { out = std::to_string(mm.rows.size()); return std::string(); }
             if (what == "error") { out = mm.error; return std::string(); }
             if (what == "empty") { out = mm.empty_line; return std::string(); }
+            if (what == "drop") { const auto t = ui->global<ToolsEvents>().get_markers_drop_text(); out.assign(t.data(), t.size()); return std::string(); }
             if (what.rfind("row.", 0) == 0) {
                 const std::size_t i = static_cast<std::size_t>(std::max(1, std::atoi(what.c_str() + 4))) - 1;
                 if (i >= mm.rows.size()) { return "no marker row " + what; }
@@ -4785,7 +5047,7 @@ int main(int argc, char** argv) {
                 out = "M" + std::to_string(r.number) + " " + r.hz_text + " " + r.dropped + " | " + r.note;
                 return std::string();
             }
-            return "markers.shown|rows|error|empty|row.<n>, not " + name;
+            return "markers.shown|rows|error|empty|drop|row.<n>, not " + name;
         }
         if (name.rfind("mute.", 0) == 0) { return publisher.muteState(name.substr(5), out); }
         if (name == "window.guard.clamps") { out = std::to_string(foxsdr::slintguard::guardClampCount()); return std::string(); }
@@ -4912,7 +5174,7 @@ int main(int argc, char** argv) {
                 else if (field == "rate") { out = fmt("%.0f", st.sampleRateHz); }
                 // SCREEN STAGE S6: what radio n's pane says about its device and what the engine lists for THIS radio (read_radio_list by number, whatever the selection is)
                 else if (field == "decoder") { out = radioDecoder[static_cast<std::size_t>(s)]; }
-                else if (field == "notice") { out = paneNotice(radioFacts[static_cast<std::size_t>(s)].refusal, restoreText, s + 1); }
+                else if (field == "notice") { out = paneNotice(radioFacts[static_cast<std::size_t>(s)].refusal, restoreText, s + 1, cascade::core::plainerr::plainSourceLine(radioFacts[static_cast<std::size_t>(s)].note)); }
                 else if (field == "gains" || field == "rates" || field == "antennas" || field == "gainstage" || field == "ratenames" || field == "antennanames") {
                     const std::uint32_t list = (field == "gains" || field == "gainstage") ? FOXAPI_LIST_GAINS : (field == "rates" || field == "ratenames") ? FOXAPI_LIST_SAMPLE_RATES : FOXAPI_LIST_ANTENNAS;
                     int n = 0;
@@ -5074,8 +5336,6 @@ int main(int argc, char** argv) {
     if (std::getenv("FOXSDR_SLINT_FRAME_LOG") != nullptr && bounded.bounded()) {
         frameMeter = std::make_unique<foxsdr::slinthost::FrameMeter>();
         frameMeter->begin();
-        const auto err = ui->window().set_rendering_notifier([&frameMeter](slint::RenderingState st, slint::GraphicsAPI) { if (st == slint::RenderingState::AfterRendering) { frameMeter->drawn(); } });
-        frameMeter->setNotifier(!err.has_value());
         { const char* mode = std::getenv("FOXSDR_SLINT_FRAME_LOG"); frameMeter->setSnapshots(mode != nullptr && std::string(mode) == "2"); }   // 2 = also time a full render every fifth tick
     }
     // USER BUG C: THE WINDOW FITS ITSELF AT START, always (it did so only when the interface size CHANGED, so with Interface size "Auto" a 1600 x 900 logical window opened as it was on any
@@ -5155,7 +5415,23 @@ int main(int argc, char** argv) {
     bool startSaid = false;
     // NOT A slint::Timer (host_tick.hpp): the body publishes, publishing destroys rows, and a row destroyed inside Slint's timer pass still has its own expired timer called.
     foxsdr::slinthost::HostTick tick;
+    // THIS THREAD UNDER THE FREEZE WATCHDOG (window_watch.hpp), with the classic window's rules: started just before the loop, fed by the tick below.
+    foxsdr::slintwatch::WindowWatch watch;
+    void* watchedWindow = nullptr;
+    // --diag-stall <ms> (process_boot.cpp): the window thread is held that long at its 60th tick, as the classic window holds its frame loop - the one way to see that a freeze of this thread is recorded
+    int diagStallMs = boot.diagStallMs;
+    long tickCount = 0;
     tick.start(std::chrono::milliseconds(33), [&] {
+        // THE HEARTBEAT, first: what follows is what a freeze report is about.
+        if (watchedWindow == nullptr || tickCount % 30 == 0) {
+            if (void* now = foxsdr::slintgaps::findMainWindow()) { watchedWindow = now; }
+        }
+        watch.tick(watchedWindow);
+        if (++tickCount == 60 && diagStallMs > 0) {
+            std::fprintf(stderr, "foxsdr-slint: --diag-stall wedging the window thread for %d ms\n", diagStallMs);
+            std::this_thread::sleep_for(std::chrono::milliseconds(diagStallMs));
+            watch.watchdog().heartbeat(false);   // as the classic window: the held time is not also counted as a frame gap
+        }
         if (!startSaid && foxsdr::slintguard::windowHasStarted(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - loopBegan).count(), ++loopTicks)) {
             windowStart.started();
             startSaid = true;
@@ -5219,9 +5495,28 @@ int main(int argc, char** argv) {
         cascade::core::stall::registerThreadRole(cascade::core::stall::Role::Window);   // (what a freeze report says this thread is: core/stall_context.hpp)
         fitAtStart(false);   // user bug C: at once when the system window exists, else on the first ticks
         duties.windowUp();
+        {
+            // The window's one rendering notifier: for the watch (a frame was drawn) and, in a measured run, the frame meter.
+            const auto err = ui->window().set_rendering_notifier([&watch, &frameMeter](slint::RenderingState st, slint::GraphicsAPI) {
+                if (st != slint::RenderingState::AfterRendering) { return; }
+                watch.drawn();
+                if (frameMeter) { frameMeter->drawn(); }
+            });
+            if (frameMeter) { frameMeter->setNotifier(!err.has_value()); }
+        }
+        {
+            foxsdr::slintwatch::WindowWatch::Start s;
+            s.reportDir = run.diagnosticsDir;
+            s.diagnosticsOn = world.diagnosticsOn();
+            s.graphicsMarkerPath = run.diagnosticsDir.empty() ? std::string() : cascade::core::graphicsFaultMarkerPath();
+            s.displayStallSink = [ledger = cascade::core::globalStallLedger()] { ledger->note(); };
+            watch.start(s);
+            world.setDiagnosticsFollower([&watch](bool on) { watch.setDiagnosticsOn(on); });
+        }
         loopBegan = std::chrono::steady_clock::now();
         slint::run_event_loop();
     }
+    watch.beginShutdown();   // the teardown below has the shutdown budget; a teardown that really hangs is still reported
     windowStart.started();   // a loop that ended in order (or never had to run) is not a start-up fault, however short it was
 
     tick.stop();
@@ -5251,6 +5546,8 @@ int main(int argc, char** argv) {
     // SCREEN LANE K: the automatic backup, then the import, reset or profile switch the user asked for: after the engine's last save, or that save would overwrite it
     if (laneKp) { laneKp->flush(); const std::string laneKEnd = laneKp->finishAtExit(); if (!laneKEnd.empty()) { std::fprintf(stderr, "foxsdr-slint: lane K at exit: %s\n", laneKEnd.c_str()); } }
     api->close_session(session);
+    world.setDiagnosticsFollower({});
+    watch.stop();
 
     int exitCode = scriptRefused ? 2 : 0;
     if (drive) {

@@ -720,6 +720,7 @@ bool ConfigStore::parse(const std::string& text, const std::string& label, AppCo
     getString(j, "sourceKind", out.sourceKind);
     getString(j, "soapyArgs", out.soapyArgs);
     getBool(j, "lookForNetworkUsrps", out.lookForNetworkUsrps);
+    getBool(j, "pluginPressureOfferOff", out.pluginPressureOfferOff);
     getBool(j, "radioSetupDontShow", out.radioSetupDontShow);
     getString(j, "nativeArgs", out.nativeArgs);
     // THE BIAS TEE, PER RADIO (AppConfig::biasTee). Element-wise tolerant: an
@@ -1982,6 +1983,7 @@ std::string ConfigStore::serialize(const AppConfig& cfg) {
     j["sourceKind"] = cfg.sourceKind;
     j["soapyArgs"] = cfg.soapyArgs;
     j["lookForNetworkUsrps"] = cfg.lookForNetworkUsrps;
+    j["pluginPressureOfferOff"] = cfg.pluginPressureOfferOff;
     j["radioSetupDontShow"] = cfg.radioSetupDontShow;
     j["nativeArgs"] = cfg.nativeArgs;
     {

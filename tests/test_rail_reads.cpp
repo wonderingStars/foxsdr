@@ -813,7 +813,8 @@ void testWhatIsDrawn() {
             Access::lookHeld(app);
             t = drawnText([&] { Access::drawSinks(app); });
         }
-        CHECK(has(t, "Muted by Alpha, Beta and Gamma"));
+        CHECK(has(t, "Held by Alpha, Beta and Gamma"));
+        CHECK(!has(t, "Muted by"));
         CHECK(has(t, "sound returns when the plugin stops"));
         Access::mutedBy(app, {});
         Access::look(app);

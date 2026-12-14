@@ -323,8 +323,9 @@ std::vector<DiscoveredWait> discoverBoundedWaits(const fs::path& srcRoot) {
 // the budget must cover is therefore the WORST ONE, not their sum:
 //
 //   SoapySource      kControlLockWait 1500 + kVendorCallWait 1500      = 3000 ms
-//   RtlSdrSource     kReaderJoinWait  1000 + kDeviceLockWait   750
-//                    + usb kAbortDrainWait 250                         = 2000 ms
+//   RtlSdrSource     kReaderJoinWait  1000 + kStopTailWait    1500
+//                    (the device lock 750 and usb kAbortDrainWait 250
+//                    are spent inside the tail's own 1500)             = 2500 ms
 //   HackRfSource     hackrf kControlTimeout 100 (transceiver off)
 //                    + kReaderJoinWait 1000 + usb kAbortDrainWait 250  = 1350 ms
 //   AirspySource     airspy kControlTimeout 500 (receiver mode off)
@@ -419,9 +420,13 @@ const KnownWait kKnownWaits[] = {
      "driver, so no device that has stopped answering can add it up: 0"},
     {"src/core/plugin_runner.hpp", "kPublishWait", 0,
      "how long one of the engine's publish reads (PluginRunner::publishFeedSnapshot, publishAudioPathSnapshot, publishPlayingPlugin, publishTxBits; lane E28) waits "
-     "for the runner's lock before it answers with what it read the last time. Spent by the CONTROL thread's publish steps, a few reads of 2 ms at most in a pass (the "
+     "for the runner's lock before it answers with what it read the last time: half a millisecond of spinning, once, and none at all for 250 ms after it ran out (lane RT1). "
+     "Spent by the CONTROL thread's publish steps, a few reads in a pass, only the first of which waits (the "
      "callers are engine.cpp's publish functions and the transmit-plugin list fingerprint, all on that pass); no call of them is made by the teardown thread's own "
      "steps, so it adds nothing to the stretch between beginShutdown() and stop(), whose control-thread part is already the pass's own bound"},
+    {"src/core/plugin_runner.hpp", "kPublishBackoff", 0,
+     "not a wait: how long after a publish read's wait for the runner's lock ran out the next reads do not wait for it again (lane RT1). It only SHORTENS the "
+     "reads' waiting; nothing sleeps or blocks on it"},
     {"src/engine/engine.hpp", "kSdrPlayListingWait", 0,
      "how long the control thread waits for the SDRplay half of a native listing before it lists without it (CF3). Spent by a listing, which nothing on the "
      "stop or quit path asks for"},
@@ -445,6 +450,13 @@ const KnownWait kKnownWaits[] = {
      "SoapySource::stopLocked() - the abandonable deactivateStream, once that lock is held"},
     {"src/core/pipeline.cpp", "kSourceJoinWait", 1,
      "Pipeline::stop() - the wait for the source thread to exit, after both of the above"},
+    {"src/core/plugin_runner.hpp", "kIqStopWait", 1,
+     "PluginRunner::stopWorkers(), from Engine::detachAndUnloadPlugins() - the one window, shared by the main runner and every added radio's (PluginRunner::StopBudget), "
+     "for the decoders' threads that were all asked to end first. A healthy thread ends in milliseconds; this is spent only on one that is inside a plugin call that does "
+     "not return, after which the thread is abandoned and its plugin switched off"},
+    {"src/core/plugin_runner.hpp", "kIqStopStarvedExtra", 1,
+     "the same wait, lengthened by at most this much and only while the PC keeps threads of the decoders' priority from running at all (beats::starvedMs): a thread "
+     "that was not scheduled is not stuck. Never spent by a thread that is running, so it adds to the 3000 ms above only on a PC whose every core is busy"},
     {"src/core/gps_reader.hpp", "kOpenAbandonWait", 1,
      "GpsReader::stop() at the top of the teardown - the wait for a worker parked inside the "
      "port driver's open, after which the worker is abandoned rather than joined"},
@@ -486,6 +498,9 @@ const KnownWait kKnownWaits[] = {
     {"src/slint/lanek_audio.cpp", "kToneOpenWait", 0,
      "the longest the new window's tick waits for the accessibility tone's sound open when its key is pressed (the open is a thread's own work): spent in the running window, never on a "
      "shutdown path - stop() and the destructor hand the device to a thread and wait for nothing"},
+    {"src/slint/main.cpp", "kHoldAttention", 0,
+     "how long the new window's status-bar note stays in the warn tone after the Mute key was pressed over a plugin's hold (lane MU1): a display time compared with the clock in the tick, "
+     "never slept on or waited for by any thread, so it adds nothing to a shutdown"},
     {"src/core/audio_open.hpp", "kNoWait", 0,
      "zero by construction - the once-a-frame ready-poll on a std::future, not a wait"},
     {"src/core/audio_open.hpp", "kQuitGrace", 0,
@@ -591,8 +606,8 @@ const KnownWait kKnownWaits[] = {
     // installed at a time (see the composition note above the table). The
     // budget is an upper bound and does not move.
     {"src/source/rtlsdr_source.cpp", "kDeviceLockWait", 0,
-     "the wait for the RTL-SDR's device lock, spent once in stop() after the reader join. "
-     "The middle 750 ms of the 2000 ms RTL-SDR column, which is spent INSTEAD OF "
+     "the wait for the RTL-SDR's device lock, spent once in stop()'s tail (on its helper thread since RS1, 0.99.120, inside kStopTailWait) after the reader's loop has been "
+     "left. Part of the 2500 ms RTL-SDR column, which is spent INSTEAD OF "
      "SoapySource's kControlLockWait + kVendorCallWait, not as well as them"},
     {"src/source/rtlsdr_source.cpp", "kReadbackWait", 0,
      "how long a READBACK (gainDb, antenna, the tuning range...) waits for the device lock before it answers from what the driver last knew (E43). Spent by "
@@ -609,6 +624,12 @@ const KnownWait kKnownWaits[] = {
      "the first 1000 ms of the 2000 ms RTL-SDR column. Zero because that column REPLACES "
      "the 3000 ms Soapy one rather than adding to it; if it ever grows past 3000 ms, this "
      "is the row that becomes the 1"},
+    {"src/source/rtlsdr_source.cpp", "kStopTailWait", 0,
+     "the bounded wait in RtlSdrSource::stop() for the TAIL of a stop - the USB stream's end and the reader thread's end, run on a helper thread of their own (RS1, 0.99.120; "
+     "field freeze 2026-12-08: 8 s in std::thread::join). The second part of the RTL-SDR column, which is now kReaderJoinWait 1000 + kStopTailWait 1500 = 2500 ms, spent "
+     "INSTEAD OF the Soapy pair's 3000 ms and inside it; the 750 ms device-lock wait and the 250 ms drain it replaces are spent inside this wait, on the helper, not on the "
+     "teardown thread as well. Past it stop() returns anyway and a start() waits for the helper. If it ever grows so that the column passes 3000 ms, this is the row that "
+     "becomes the 1"},
     {"src/source/rtlsdr_source.cpp", "kReadPollBudget", 0,
      "RtlSdrSource::read() polling its ring for samples. Spent on the PIPELINE's source "
      "thread, which the teardown already waits for through kSourceJoinWait's 3000 ms - never "
@@ -1212,6 +1233,8 @@ const KnownWait kKnownWaits[] = {
      "how long a running Soapy stream may deliver nothing before the stall detector restarts it. A threshold the accumulated silence is compared against on the read thread; nothing sleeps or blocks on it"},
     {"src/source/soapy_source.hpp", "kSilenceStep", 0,
      "the cap on how much silence one silent read adds to the stall detector's tally. An arithmetic cap, not a wait"},
+    {"src/slint/find_publish.cpp", "kMarkFor", 0,
+     "not a wait at all (lane FS1, 0.99.120): how long the new window's search keeps the control it found marked - a deadline the frame loop compares the clock against (Reveal, find_publish.cpp); nothing sleeps or blocks on it, and it runs only while the window draws, never on the teardown stretch"},
     {"src/source/soapy_source.hpp", "kRestartGiveBack", 1,
      "SoapySource::stop() and closeDevice() (lockForEscape): when the first kControlLockWait ran out AND a stall restart is in flight, the stop asks the restart to give the device lock back and waits up to kRestartGiveBack more. It adds to kControlLockWait on the GUI teardown thread, once, and only while a restart really is in flight. 1500 ms (one bounded restart step; kControlLockWait + 1500 + the stop's own kVendorCallWait = 4.5 s stays inside the 5 s hang watchdog). 23500 -> 25000, and kShutdownThresholdMs 53000 -> 56000 with it"},
     {"src/core/issue_report.hpp", "kShutdownFlushWait", 1,

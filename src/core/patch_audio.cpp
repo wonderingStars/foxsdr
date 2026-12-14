@@ -202,7 +202,7 @@ public:
         switch (state_.load(std::memory_order_relaxed)) {
             case State::Armed:
                 if (!preRoll_.empty()) {
-                    rec_.writeAudio(preRoll_.data(), preRoll_.size());
+                    rec_.writeAudio(preRoll_.data(), preRoll_.size());   // 20 s of 48 kHz is 1.9 MB: the audio queue (4 MiB at least) takes it whole
                     std::vector<float>().swap(preRoll_);
                 }
                 rec_.writeAudio(s, n);
@@ -259,6 +259,9 @@ public:
         }
         if (dropped_.load(std::memory_order_relaxed) > 0) {
             return "the file took too long to open and some sound was not written";
+        }
+        if (state_.load(std::memory_order_acquire) == State::Armed && rec_.droppedFrames() > 0) {
+            return "the disk could not keep up and some sound was not written";
         }
         return {};
     }

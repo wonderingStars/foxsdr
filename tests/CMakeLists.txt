@@ -584,7 +584,7 @@ foreach(src ${CASCADE_TESTS})
     # The engine-API conformance ports (engine-stage4.md) use the reference
     # tests' own harness (check.hpp, engine_client.hpp), vendored beside the
     # mock engine they were written against.
-    if(name MATCHES "^test_engine_api_" OR name STREQUAL "test_vehicle_watchdog")
+    if(name MATCHES "^test_engine_api_" OR name STREQUAL "test_vehicle_watchdog" OR name STREQUAL "test_engine_plugin_pressure")
         target_include_directories(${name} PRIVATE
             "${CMAKE_SOURCE_DIR}/third_party/foxsdr_api/reference/tests")
     endif()
@@ -828,6 +828,10 @@ foreach(src ${CASCADE_TESTS})
         # (the _stepped variant the pass seam adds - the test is the engine's since stub batch B9 - is handed the same fixture module)
         set(CASCADE_TEST_ARGS_${name} "$<TARGET_FILE:programme_audio_fixture>")
         add_test(NAME ${name} COMMAND ${name} ${CASCADE_TEST_ARGS_${name}})
+        # THE DATA DECODER'S HALF (lane MU2): the same fixture module declared without CASCADE_CAP_AUDIO_OUT (FOXSDR_PROGRAMME_FIXTURE_DATA_ONLY=1, read when the
+        # host queries the module) - what the screens say when a data decoder such as ADS-B silences the receiver.
+        add_test(NAME test_programme_audio_data_only_app COMMAND ${name} ${CASCADE_TEST_ARGS_${name}} data-only)
+        set_tests_properties(test_programme_audio_data_only_app PROPERTIES ENVIRONMENT "FOXSDR_PROGRAMME_FIXTURE_DATA_ONLY=1" TIMEOUT 120)
     elseif(name STREQUAL "test_channels_classic_run")
         # Runs the real cascade.exe; the programme-audio fixture is fitted for the part that has the "Playing sound from" banner up.
         add_dependencies(${name} programme_audio_fixture)
@@ -876,6 +880,10 @@ foreach(src ${CASCADE_TESTS})
         # poll_command, with the separate picture window never opened.
         add_dependencies(${name} fax_picture_fixture cascade)
         add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:fax_picture_fixture>")
+    elseif(name STREQUAL "test_plugin_pressure_app")
+        # The "computer is short" offer in the real classic window (lane TB1, 0.99.120): the fixture module copied three times, a short computer made by FOXSDR_TEST_PRESSURE_SHORT.
+        add_dependencies(${name} fixture_fz1_plugin cascade)
+        add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:fixture_fz1_plugin>")
     elseif(name STREQUAL "test_plugin_inuse_app")
         # Runs the real cascade.exe (built first) with the same two modules fitted, and the preset
         # probe beside them, and reads from the modules' own event logs WHEN the host creates and
@@ -976,6 +984,10 @@ foreach(src ${CASCADE_TESTS})
     set_tests_properties(${name} PROPERTIES TIMEOUT 120)
     if(name STREQUAL "test_extio")
         set_tests_properties(${name} PROPERTIES TIMEOUT 300)   # real helper processes, real hangs and floods, timed: slow under load
+    endif()
+    if(name STREQUAL "test_engine_api_hpsdr_frequency")
+        # Q6 starts an engine for every LO / mode / offset / tune combination (451 checks, lane FQ1 round 2): 254 s alone on a quiet PC (2026-12-10), past 120 s
+        set_tests_properties(${name} PROPERTIES TIMEOUT 900)
     endif()
     if(name STREQUAL "test_radio_reports_engine")
         # some forty engines built one after another, with real network waits: about a minute alone, past 120 s beside other builds (2026-11-30)
@@ -1110,7 +1122,7 @@ endif()
 # drives whatever stale cascade.exe the build tree last held.
 foreach(_runs_app IN ITEMS test_bias_key_run test_channels_classic_run test_crash_upload test_diag_hang test_diagnostics test_plugin_status_report
                            test_gps_app test_problem_report_app test_shutdown_budget test_startup_state
-                           test_stop_ends_recordings test_theme_census test_tester_usage_app test_ui_scale_app test_soapy_enum_proc
+                           test_stop_ends_recordings test_theme_census test_tester_usage_app test_ui_scale_app test_soapy_enum_proc test_mute_lamp_app
                            test_soapy_source test_plugin_fault_notice_app test_update_setup_app)
     if(TARGET ${_runs_app})
         add_dependencies(${_runs_app} cascade)
@@ -1458,6 +1470,14 @@ if(TARGET test_engine_api_wake_freeze)
         FIXTURE_FZ1_PLUGIN="$<TARGET_FILE:fixture_fz1_plugin>")
     set_tests_properties(test_engine_api_wake_freeze PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
 endif()
+# THE "THIS COMPUTER IS SHORT" OFFER in the real engine (lane TB1, 0.99.120; tests/test_engine_plugin_pressure.cpp): the same one-module-many-plugins fixture,
+# copied into a plugin folder of the test's own; the load is the test hook's. It waits real seconds for the offer's confirmation, so it runs alone.
+if(TARGET test_engine_plugin_pressure)
+    add_dependencies(test_engine_plugin_pressure fixture_fz1_plugin)
+    target_compile_definitions(test_engine_plugin_pressure PRIVATE
+        FIXTURE_FZ1_PLUGIN="$<TARGET_FILE:fixture_fz1_plugin>")
+    set_tests_properties(test_engine_plugin_pressure PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
+endif()
 # ...and ADD ALL over modules that are slow to load (tests/test_engine_api_load_freeze.cpp): it times passes, so it runs alone too.
 if(TARGET test_engine_api_load_freeze)
     add_dependencies(test_engine_api_load_freeze fixture_fz1_plugin)
@@ -1796,6 +1816,9 @@ endif()
 # the generous bound its siblings are.
 if(TEST test_plugin_inuse_app)
     set_tests_properties(test_plugin_inuse_app PROPERTIES TIMEOUT 600)
+endif()
+if(TEST test_plugin_pressure_app)
+    set_tests_properties(test_plugin_pressure_app PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
 endif()
 # The duplicate-plugin test starts the real application five times (the bank's layout, a pointer sweep of
 # 110 frames, the Fitted modules window with and without an install record, and a run with no hook), 12 to
@@ -2212,6 +2235,7 @@ set(CASCADE_GUI_TESTS
     test_map_coverage_app
     test_markers_window_app
     test_mouse_passthrough_cache
+    test_mute_lamp_app
     test_passband_slide_app
     test_patch_canvas_nav
     test_patch_info_pane
@@ -2219,6 +2243,7 @@ set(CASCADE_GUI_TESTS
     test_plugin_dup_app
     test_plugin_fault_notice_app
     test_plugin_inuse_app
+    test_plugin_pressure_app
     test_plugin_pathpick_app
     test_plugin_store_app
     test_problem_report_app
@@ -2367,6 +2392,9 @@ if(TARGET test_rtlsdr_live)
 endif()
 if(TARGET test_rtlsdr_rate_live)
     set_tests_properties(test_rtlsdr_rate_live PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP real hardware")
+endif()
+if(TARGET test_rtlsdr_stop_live)
+    set_tests_properties(test_rtlsdr_stop_live PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP real hardware")
 endif()
 if(TARGET test_hardware_guard AND TARGET test_rtlsdr_live AND TARGET test_usb_winusb AND TARGET test_soapy_source)
     target_compile_definitions(test_hardware_guard PRIVATE

@@ -42,7 +42,35 @@ FoxReceiverState stateWith(std::uint32_t flags, double tunedHz = 100.3e6, double
 
 }  // namespace
 
+// THE ADD-A-RADIO CARD FOLLOWS THE LIST (lane RF2): its search answers on a later pass, and a radio may be plugged in or pulled out while it is open.
+void testTheAddCardFollowsTheList() {
+    std::vector<std::string> list{"Signal generator", "IQ file", "Sound card"};
+    const DeviceListRead read = [&](std::uint32_t i, FoxListItem* out) {
+        if (out != nullptr && i < list.size()) { std::snprintf(out->name, sizeof(out->name), "%s", list[i].c_str()); std::snprintf(out->detail, sizeof(out->detail), "rtlsdr:serial=%u", i); }
+        return static_cast<std::int32_t>(list.size());
+    };
+    std::vector<DeviceRow> rows = readDeviceRowList(read);   // the card opens
+    CHECK(rows.size() == 3);
+    list.push_back("RTL-SDR");   // the search lands, or the radio is plugged in
+    followDeviceRows(rows, false, read);
+    CHECK(rows.size() == 3);   // closed: nothing is read
+    followDeviceRows(rows, true, read);
+    CHECK(rows.size() == 4 && rows.back().name == "RTL-SDR" && rows.back().index == 3);
+    list.pop_back();   // pulled out
+    followDeviceRows(rows, true, read);
+    CHECK(rows.size() == 3);
+    // an id longer than the entry holds is read whole on this path too: a card that followed the list must not hand the engine a cut one
+    const std::string longId = "soapy:" + std::string(300, 'a');
+    const DeviceListRead cut = [&](std::uint32_t, FoxListItem* out) {
+        if (out != nullptr) { std::snprintf(out->name, sizeof(out->name), "%s", "A radio"); std::snprintf(out->detail, sizeof(out->detail), "%s", longId.c_str()); }
+        return std::int32_t{1};
+    };
+    followDeviceRows(rows, true, cut, [&](const std::string&, std::string& out) { out = longId; return true; });
+    CHECK(rows.size() == 1 && rows[0].detail == longId);
+}
+
 int main() {
+    testTheAddCardFollowsTheList();
     std::printf("test_slint_radio_mix_host\n");
 
     // ---- the engine's words for a radio ----
@@ -229,6 +257,14 @@ int main() {
         CHECK(paneNotice("", restore, 4) == "Airspy is not plugged in");
         CHECK(paneNotice("", restore, 3).empty() && paneNotice("", "", 2).empty());
         CHECK(paneNotice("", "Radio 22: not this one", 2).empty());
+        // an added radio's refused change (lane RF2): shown when the radio itself has nothing to say
+        CHECK(paneNotice("", "", 2, "that antenna port is not fitted") == "that antenna port is not fitted");
+        CHECK(paneNotice("in use by Radio 1", "", 2, "that antenna port is not fitted") == "in use by Radio 1");
+        CHECK(paneNotice("", restore, 2, "that antenna port is not fitted") == "RTL-SDR did not open: busy");
+        const RadioFacts n2 = readRadioFacts(engineWith({{"fact.radio.2.state", "running"}, {"fact.radio.2.sourceError", "the gain was refused"}}), 2);
+        CHECK(n2.note == "the gain was refused");
+        const RadioFacts n3 = readRadioFacts(engineWith({{"fact.radio.3.state", "running"}, {"fact.radio.3.sourceError", "the gain was refused"}, {"fact.radio.3.tuneNote", "cannot tune there"}}), 3);
+        CHECK(n3.note == "cannot tune there");
     }
 
     // ---- LONG IDS AND PATHS (lane UB1): the list item holds 159 bytes and the command 255; neither may turn a path or an id into a different one ----

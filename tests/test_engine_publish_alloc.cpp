@@ -272,6 +272,9 @@ struct AppWindowTestAccess {
         e.muteKeptRunning_ = kept;
     }
     static std::uint64_t fingerprint(cascade::engine::Engine& e) { return e.apiListsFingerprint(); }
+    // Whether the radio's first samples have reached the DSP (fact.radio.<n>.data, hashed into the lists' fingerprint by lane HL1). The DSP thread delivers them
+    // on its own time after RUN, so it is a ONE-TIME late input the F12 case must wait out before it calls the passes "settled".
+    static bool dataBegun(cascade::engine::Engine& e) { return e.rx().pipeline_.sourceSamplesRead() > e.rx().openedSamples_; }
     // The folder the engine looks for plugins in (null: the default), and a command applied at once.
     static void setPluginDir(std::string (*dir)()) { cascade::engine::Engine::testHooks_.pluginDir = dir; }
     static void apply(cascade::engine::Engine& e, const FoxCommand& c) { (void)e.applyCommand(c); }
@@ -2191,6 +2194,17 @@ int main() {
         (void)e12.applyCommand(cascade::core::cmd::makeInt(FOXAPI_OP_RUN, 1));
         e12.controlPass();
         e12.controlPass();
+        // THE RADIO'S FIRST SAMPLES (0.99.120 gate, 3 runs in 10 on the fix commit): RUN starts the DSP thread, and "samples have begun" (sourceSamplesRead() beyond
+        // openedSamples_) is hashed into the lists' fingerprint (lane HL1), so the fingerprint moves once, when the thread's first block arrives - a few milliseconds
+        // to a few hundred after RUN. Found by recording the first changed fingerprint input in each settled pass: engine_api_lists.cpp line 662 (the "data" flag), the
+        // one rebuild (about 2235 allocations) inside the "settled" 40 publishes; nothing from the servers moved (ServerHost::version stayed 2, both listeners unchanged).
+        // The case now waits for that flag, bounded at 10 s, and passes the block through the pass once more so the rebuild is behind it.
+        for (int waited = 0; waited < 1000 && !Access::dataBegun(e12); ++waited) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            e12.controlPass();
+        }
+        CHECK(Access::dataBegun(e12));
+        (void)Access::publishLists(e12);
         // (a)
         {
             cascade::engine::ServerConfigRequest req;

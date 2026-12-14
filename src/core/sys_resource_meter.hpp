@@ -20,6 +20,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace cascade::core::sys {
@@ -93,6 +94,26 @@ private:
     bool havePrev_ = false;
     std::uint64_t prevCpu_ = 0;
     std::int64_t prevMs_ = 0;
+};
+
+// The meter on a thread of its own, for a caller that must not wait for a reading (a window's own thread: the GPU counter query can take seconds).
+// request() asks for one reading and returns at once; take() hands over the newest finished one, once. A request made while one is waiting or being read is
+// absorbed by it, so a slow read is never queued up behind itself. The thread is made at the first request. The destructor never waits for a read in progress:
+// that thread is left to finish and then ends by itself.
+class ResourceSampler {
+public:
+    explicit ResourceSampler(ResourceSources src);
+    ~ResourceSampler();
+    ResourceSampler(const ResourceSampler&) = delete;
+    ResourceSampler& operator=(const ResourceSampler&) = delete;
+
+    void request();
+    bool take(ResourceSnapshot& out, double& costMs);   // false = nothing new; costMs = how long that reading took
+
+private:
+    struct State;                   // shared with the thread, which may outlive this object
+    std::shared_ptr<State> state_;
+    std::thread thread_;
 };
 
 }  // namespace cascade::core::sys

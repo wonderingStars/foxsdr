@@ -2,6 +2,7 @@
 // kit's commands. SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "kit_publish.hpp"
 #include "object_faces_slint.hpp"
+#include "user_wait.hpp"
 #include "land_logic.hpp"
 #include "safe_text.hpp"
 #include "tools_logic.hpp"
@@ -213,6 +214,23 @@ void KitPublisher::closePage(const std::string& id) {
         break;
     }
     syncOpenSet();
+}
+
+// THE CLOSE KEY OF A TORN-OFF WINDOW (0.99.120, lane PW1; owner, 9 Dec 2026: "when you close the window of a plugin the plugin should close"). A plugin's own
+// window: its MAIN one stops the plugin exactly as its Stop key does (the same FOXAPI_OP_DECODER_STOP: nothing is stored or done here beyond the command) and takes the
+// plugin's other open pages with it; a secondary view (a map beside a table) closes alone. Any other page closes alone, as it always did. The tab's own X (a page docked in
+// the main window) and the dock key are not this: they never stop anything. plugin_menus_logic's closeOfWindow holds the rule, shared with the Legacy window.
+void KitPublisher::closeTornPage(const std::string& id) {
+    std::vector<std::string> open;
+    open.reserve(pages_.size());
+    for (const Page& p : pages_) { open.push_back(p.id); }
+    const WindowClose c = closeOfWindow(id, open, kit_.lists().rows);
+    if (c.stops) {
+        const PluginRow* r = rowByFile(kit_.lists().rows, c.file);
+        if (r != nullptr && r->loaded && !r->stopped) { kit_.startStop(c.file, true); }
+        showPending_.erase(c.file);   // a SHOW waiting for the module to run is not waiting any more
+    }
+    for (const std::string& page : c.close) { closePage(page); }
 }
 
 void KitPublisher::showPage(const std::string& wanted) {
@@ -1702,6 +1720,15 @@ void KitPublisher::setStoreRail(const std::string& word, ::ChipTone tone, bool l
     storeLit_ = lit;
 }
 
+void KitPublisher::openDecodeRow(int row) {
+    if (row == 1) {
+        if (findPage("fitted") == nullptr) { openPage("fitted", 6, "", "", cascade::i18n::tr("Fitted modules")); }
+        showPage("fitted");
+    }
+    if (row == 2 || row == 5) { decodeOpen_["plugins"] = true; }   // the output key is in the drawer too
+    if (row == 3) { decodeOpen_["details"] = true; }
+}
+
 void KitPublisher::openStorePage() {
     openPage("store", 9, "", "", cascade::i18n::tr("PLUGIN STORE"));
     showPage("store");
@@ -2115,7 +2142,7 @@ void KitPublisher::browseSetting(const std::string& file, int id) {
             rq.allFilesName = cascade::i18n::tr("All files (*.*)");
             rq.programs = cascade::core::placeholderNamesProgram(s.placeholder);
             rq.startFrom = kit_.edits().shown(file, s.key, s.value);
-            got = cascade::core::pickFile(rq, chosen);
+            got = foxsdr::slintwait::dialog([&] { return cascade::core::pickFile(rq, chosen); });
         }
         std::fprintf(stderr, "foxsdr-slint: settings: BROWSE FILES %s\n", got && !chosen.empty() ? "chose a file" : "was cancelled");
         if (got && !chosen.empty()) { browsed_.insert(file + "|" + s.key); kit_.editSetting(file, s, chosen); }
@@ -2414,7 +2441,7 @@ void KitPublisher::wire() {
         if (currentPage() == i) { ui_.set_view_index(0); }
     });
     ui_.on_add_window_clicked([this] { outputFilter_.clear(); openPage("output", 1, "", "", cascade::i18n::tr("Decoder output")); showPage("output"); });   // lane E35: "+ Window" shows every plugin's lines
-    ui_.global<::KitEvents>().on_page_chrome_close([this](int i) { if (i >= 0 && i < static_cast<int>(pages_.size())) { closePage(pages_[static_cast<std::size_t>(i)].id); } });
+    ui_.global<::KitEvents>().on_page_chrome_close([this](int i) { if (i >= 0 && i < static_cast<int>(pages_.size())) { closeTornPage(pages_[static_cast<std::size_t>(i)].id); } });
     ui_.global<::KitEvents>().on_page_chrome_rollup([this](int i) { if (i >= 0 && i < static_cast<int>(pages_.size())) { pages_[static_cast<std::size_t>(i)].rolled = !pages_[static_cast<std::size_t>(i)].rolled; } });
     ui_.global<::KitEvents>().on_page_chrome_dock([this](int i) { if (dockSimple(i)) { return; } if (i >= 0 && i < static_cast<int>(pages_.size())) { pages_[static_cast<std::size_t>(i)].torn = false; ui_.set_view_index(3 + i); } });
 

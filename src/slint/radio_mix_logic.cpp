@@ -32,6 +32,8 @@ RadioFacts readRadioFacts(const EngineReads& engine, int radio) {
     v.clear(); if (engine.fact((pre + "label").c_str(), v) >= 0) { f.label = v; }
     v.clear(); if (engine.fact((pre + "audio").c_str(), v) >= 0 && !v.empty()) { f.audio = v; }
     v.clear(); if (engine.fact((pre + "refusal").c_str(), v) >= 0) { f.refusal = v; }
+    v.clear(); if (engine.fact((pre + "tuneNote").c_str(), v) >= 0) { f.note = v; }
+    if (f.note.empty()) { v.clear(); if (engine.fact((pre + "sourceError").c_str(), v) >= 0) { f.note = v; } }
     return f;
 }
 
@@ -190,6 +192,23 @@ std::vector<DeviceChoice> addChoices(const std::vector<DeviceRow>& rows, const s
     return out;
 }
 
+std::vector<DeviceRow> readDeviceRowList(const DeviceListRead& read, const DeviceFactRead& fact) {
+    std::vector<DeviceRow> rows;
+    const std::int32_t n = read(0, nullptr);
+    for (std::int32_t i = 0; i < n && i < 64; ++i) {
+        FoxListItem it{};
+        it.structSize = sizeof(it);
+        if (read(static_cast<std::uint32_t>(i), &it) <= i) { break; }
+        // An id longer than the entry holds is read whole (deviceRowOf): a cut one opens nothing, or something else.
+        rows.push_back(deviceRowOf(i, it, fact));
+    }
+    return rows;
+}
+
+void followDeviceRows(std::vector<DeviceRow>& rows, bool cardOpen, const DeviceListRead& read, const DeviceFactRead& fact) {
+    if (cardOpen) { rows = readDeviceRowList(read, fact); }
+}
+
 DeviceRow deviceRowOf(int index, const FoxListItem& it, const std::function<bool(const std::string&, std::string&)>& fact) {
     DeviceRow row;
     row.index = index;
@@ -207,7 +226,7 @@ cascade::core::cmd::QueuedCommand addRadioCommand(int slot, const std::string& i
     return cascade::core::cmd::makeText(FOXAPI_OP_RADIO_ADD, id, slot, 1);
 }
 
-std::string paneNotice(const std::string& refusal, const std::string& restore, int radio) {
+std::string paneNotice(const std::string& refusal, const std::string& restore, int radio, const std::string& note) {
     if (!refusal.empty()) { return refusal; }
     const std::string prefix = "Radio " + std::to_string(radio) + ": ";
     std::size_t pos = 0;
@@ -217,7 +236,7 @@ std::string paneNotice(const std::string& refusal, const std::string& restore, i
         if (restore.compare(pos, prefix.size(), prefix) == 0) { return restore.substr(pos + prefix.size(), end - pos - prefix.size()); }
         pos = end + 1;
     }
-    return std::string();
+    return note;
 }
 
 std::vector<DeviceChoice> addKindChoices() {

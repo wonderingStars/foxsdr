@@ -537,6 +537,9 @@ int main() {
         // on disk describes the 10 frames that were kept. Before the fix it
         // was still the zero-length husk start() flushed, with the 80 sample
         // bytes sitting unflushed in the 256 KiB stdio buffer.
+        // (The take's own writer thread closes it a moment after the feeding thread ends it, so the
+        // test waits for that before it reads the file: the queue-off-the-DSP-thread contract.)
+        CHECK(r.waitFinished(5000));
         const std::string wavPath = onlyWavIn(dir);
         CHECK(!wavPath.empty());
         const std::vector<unsigned char> b = readAll(wavPath);
@@ -595,6 +598,7 @@ int main() {
         CHECK(r.writeFailed());
         CHECK(r.samplesWritten() == 10u);
         CHECK(r.bytesWritten() == 80u);
+        CHECK(r.waitFinished(5000));
         checkHeader(readAll(onlyWavIn(dir)), 3, 2, 2000000, 32, 80);
     }
     {
@@ -616,6 +620,7 @@ int main() {
         CHECK(r.writeFailed());
         r.writeAudio(a, 12);  // inert after the ceiling
         CHECK(r.samplesWritten() == 5u);
+        CHECK(r.waitFinished(5000));
         const std::vector<unsigned char> b = readAll(onlyWavIn(dir));
         checkHeader(b, 1, 1, 48000, 16, 10);
         if (b.size() == 44u + 10u) {
