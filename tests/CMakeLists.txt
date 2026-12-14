@@ -2505,3 +2505,8 @@ endif()
 
 # NO TEST SENDS A REPORT OFF THIS COMPUTER (send-on lane): see cmake/NoOutsideReports.cmake.
 cascade_forbid_outside_reports()
+
+# TN1 measurement tool (not a test): the real engine against the loopback stand-in radio, recording what each sound output is handed.
+add_executable(tool_tn1_capture EXCLUDE_FROM_ALL tool_tn1_capture.cpp)
+target_link_libraries(tool_tn1_capture PRIVATE cascade_engine winmm)
+target_include_directories(tool_tn1_capture PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_SOURCE_DIR}/third_party/foxsdr_api/reference/tests")

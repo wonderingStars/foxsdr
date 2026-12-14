@@ -18,6 +18,8 @@
 #include <cstdint>
 #include <cstring>
 #include <mutex>
+#include <random>
+#include <utility>
 #include <string>
 #include <thread>
 #include <vector>
@@ -38,6 +40,7 @@ struct SimConfig {
     bool answers = true;           // false: reads and counts, never answers (a radio that stopped answering)
     double toneHz = 9000.0;        // the tone in the baseband I/Q it streams
     std::size_t replyBytes = 60;   // less: a board whose discovery reply carries no Hermes-Lite 2 extension
+    bool keepDatagrams = false;    // keep every datagram received (what the program sends the radio)
 };
 
 // Why the stand-in does not serve THIS program: nobody else (None), another program holds it the Hermes-Lite 2 way and this one hears nothing (Silent), or the
@@ -87,6 +90,11 @@ public:
     void setMute(bool on) { mute_.store(on); }                       // answers discovery, counts Start, never sends I/Q
     void setStopAfterMs(int ms) { stopAfterMs_.store(ms); }          // streams this long after a Start, then nothing (0 = no limit)
     int settingsFrames() const { return settings_.load(); }          // endpoint-2 packets received
+    // What the stream carries: 0 the tone alone (as ever), 1 nothing but zero, 2 low noise, 3 low noise and the tone at carrierDbfs,
+    // 4 low noise and a constant offset (a DC term) of carrierDbfs on I.
+    void setContent(int c, double noiseDbfs, double carrierDbfs) { noiseDb_.store(noiseDbfs); carrierDb_.store(carrierDbfs); content_.store(c); }
+    void setClockPpm(double ppm) { ppm_.store(ppm); }                // the radio's sample clock against the nominal rate
+    std::vector<std::pair<double, Bytes>> datagrams() { std::lock_guard<std::mutex> lk(dm_); return kept_; }
     // A reply built the way the wiki table lays it out; `len` < 60 gives a short (malformed) one.
     Bytes reply(std::size_t len = 60) const {
         Bytes r(60, 0);
@@ -125,6 +133,10 @@ private:
             srctest::SockLen fl = sizeof(from);
             const int n = ::recvfrom(s_, reinterpret_cast<char*>(buf), sizeof(buf), 0, reinterpret_cast<sockaddr*>(&from), &fl);
             if (n <= 0) { continue; }
+            if (cfg_.keepDatagrams) {
+                std::lock_guard<std::mutex> lk(dm_);
+                kept_.emplace_back(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(), Bytes(buf, buf + n));
+            }
             if (n == 63 && buf[0] == 0xEF && buf[1] == 0xFE && buf[2] == 0x02) {
                 const int nth = ++discoveries_;
                 if (holdAfter_.load() >= 0 && nth > holdAfter_.load()) { hold_.store(static_cast<int>(Hold::Silent)); }
@@ -165,6 +177,8 @@ private:
             std::uint32_t seq = 0;
             double phase = 0.0;
             int rot = 0;
+            std::mt19937 rng(12345);
+            std::normal_distribution<double> gauss(0.0, 1.0);
             auto next = std::chrono::steady_clock::now();
             const auto began = next;
             while (streamRun_.load()) {
@@ -176,6 +190,9 @@ private:
                 Bytes p = {0xEF, 0xFE, 0x01, 0x06, static_cast<std::uint8_t>(seq >> 24), static_cast<std::uint8_t>(seq >> 16), static_cast<std::uint8_t>(seq >> 8),
                            static_cast<std::uint8_t>(seq)};
                 p.resize(1032, 0);
+                const int content = content_.load();
+                const double nAmp = std::pow(10.0, noiseDb_.load() / 20.0) / std::sqrt(2.0);   // per component
+                const double cAmp = content == 0 ? 0.5 : (content == 3 ? std::pow(10.0, carrierDb_.load() / 20.0) : 0.0);
                 for (int fi = 0; fi < 2; ++fi) {
                     std::uint8_t* f = &p[8 + 512 * fi];
                     f[0] = f[1] = f[2] = 0x7F;
@@ -184,8 +201,11 @@ private:
                     if (a == 0) { f[7] = 0x46; }
                     for (int k = 0; k < 63; ++k) {
                         std::uint8_t* b = f + 8 + 8 * k;
-                        const std::int32_t I = static_cast<std::int32_t>(std::lround(0.5 * std::cos(phase) * 8388607.0));
-                        const std::int32_t Q = static_cast<std::int32_t>(std::lround(0.5 * std::sin(phase) * 8388607.0));
+                        const double ni = content >= 2 ? nAmp * gauss(rng) : 0.0;
+                        const double nq = content >= 2 ? nAmp * gauss(rng) : 0.0;
+                        const double dc = content == 4 ? std::pow(10.0, carrierDb_.load() / 20.0) : 0.0;
+                        const std::int32_t I = static_cast<std::int32_t>(std::lround((cAmp * std::cos(phase) + ni + dc) * 8388607.0));
+                        const std::int32_t Q = static_cast<std::int32_t>(std::lround((cAmp * std::sin(phase) + nq) * 8388607.0));
                         phase += dphi;
                         if (phase > 6.283185307179586) { phase -= 6.283185307179586; }
                         b[0] = static_cast<std::uint8_t>(I >> 16); b[1] = static_cast<std::uint8_t>(I >> 8); b[2] = static_cast<std::uint8_t>(I);
@@ -195,7 +215,7 @@ private:
                 ::sendto(s_, reinterpret_cast<const char*>(p.data()), static_cast<int>(p.size()), 0, reinterpret_cast<const sockaddr*>(&to), sizeof(to));
                 ++seq;
                 // 126 samples per packet at the stream's rate: pace by the clock, so the reader sees a real-time stream.
-                next += std::chrono::microseconds(static_cast<long long>(126.0 * 1e6 / rate));
+                next += std::chrono::nanoseconds(static_cast<long long>(126.0 * 1e9 / (rate * (1.0 + ppm_.load() * 1e-6))));
                 std::this_thread::sleep_until(next);
             }
             if (streamRun_.load()) { streaming_.store(false); }   // ended by stopafter: the radio is free again, as one whose stream the watchdog ended
@@ -216,6 +236,10 @@ private:
     std::atomic<std::uint8_t> status_{2};
     std::atomic<int> hold_{0}, holdAfter_{-1}, stopAfterMs_{0}, settings_{0};
     std::atomic<bool> mute_{false};
+    std::atomic<int> content_{0};
+    std::atomic<double> noiseDb_{-80.0}, carrierDb_{-40.0}, ppm_{0.0};
+    std::mutex dm_;
+    std::vector<std::pair<double, Bytes>> kept_;
     sockaddr_in holder_{};
     std::mutex hm_;
     std::thread th_, stream_;
