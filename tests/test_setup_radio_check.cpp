@@ -793,6 +793,26 @@ void testTheUndoWordsExist() {
 
 }  // namespace
 
+// A MICROSOFT STORE COPY CANNOT INSTALL A DRIVER (the host sets canInstallDriver=false): the RTL-SDR is then treated like a radio whose driver is the maker's / Zadig's job.
+// No "Install driver" button is offered (it could only fail), a page is, and nothing is ever started.
+void testAStoreCopyNeverOffersTheDriverInstall() {
+    World w;
+    addRtl(w.inv, "USB\\RTL\\1", /*winusb=*/false);
+    sc::Hooks h = w.hooks();
+    h.canInstallDriver = false;
+    sc::RadioCheck rc(h, sc::RadioCheck::Mode::Setup);
+    rc.start();
+    run(rc, w, 3);
+    const sc::Snapshot s = rc.snapshot();
+    CHECK(s.verdict == V::MakerSoftware);
+    CHECK(!offers(s, B::InstallDriver));
+    CHECK(offers(s, B::OpenDownloadPage));
+    CHECK(s.url.rfind("https://", 0) == 0);
+    rc.press(B::InstallDriver);                    // a press that is not on offer does nothing
+    run(rc, w, 3);
+    CHECK(w.installs == 0);
+}
+
 int main() {
     testReadyRadioGoesStraightThrough();
     testNoRadioOffersCheckAgainAndTheWayOnAtOnce();
@@ -804,6 +824,7 @@ int main() {
     testOpeningWithoutARadioSetsTheNotReadyFlag();
     testAWorkingRadioClearsTheFlag();
     testAnInstallThatNeverShowsIsAFailureAfterTheWait();
+    testAStoreCopyNeverOffersTheDriverInstall();
     testMakerSoftwareIsWatchedFor();
     testMakerSoftwareEscapeOnlyAfterAFailedCheck();
     testAStoppedSdrPlayServiceIsNotADownload();

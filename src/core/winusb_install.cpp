@@ -17,6 +17,7 @@
 #include <setupapi.h>
 #include <newdev.h>
 #include <cfgmgr32.h>
+#include <shellapi.h>
 // clang-format on
 #endif
 
@@ -25,6 +26,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 
 #include "core/driver_policy.hpp"
@@ -456,6 +458,107 @@ Result installOn(const std::string&) {
     r.outcome = Outcome::Failed;
     r.detail = "not on this platform";
     return r;
+}
+
+#endif
+
+// --- one route, one prompt (0.99.121, lane RK1) -----------------------------------------------------------------------------------------------------------------
+
+Route chooseRoute(bool processIsElevated) { return processIsElevated ? Route::Direct : Route::Prompted; }
+
+Result installVia(const std::string& instanceId, const Launchers& how) {
+    Result r;
+    const bool elevated = how.isElevated ? how.isElevated() : false;
+    const auto& run = chooseRoute(elevated) == Route::Direct ? how.direct : how.prompted;
+    if (!run) {
+        r.outcome = Outcome::Failed;
+        r.detail = "no way to run the install was given";
+        return r;
+    }
+    return run(instanceId);
+}
+
+Result installWithPrompt(const std::string& instanceId) { return installVia(instanceId, realLaunchers()); }
+
+#if defined(_WIN32)
+
+namespace {
+
+// The helper, through "runas": one prompt, then the wait and the three-line result file (the same contract signal_publish used before the setup took it over).
+Result promptedInstall(const std::string& instanceId) {
+    Result r;
+    wchar_t tempDir[MAX_PATH] = {0};
+    wchar_t exe[MAX_PATH] = {0};
+    const DWORD tl = ::GetTempPathW(MAX_PATH, tempDir);
+    const DWORD el = ::GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    if (tl == 0 || tl >= MAX_PATH || el == 0 || el >= MAX_PATH) {
+        r.detail = "the temporary folder or the program path could not be read";
+        return r;
+    }
+    char name[64];
+    std::snprintf(name, sizeof(name), "foxsdr-winusb-%lu-%llu.txt", static_cast<unsigned long>(::GetCurrentProcessId()),
+                  static_cast<unsigned long long>(::GetTickCount64()));
+    const std::string resultPath = narrow((std::wstring(tempDir) + widen(name)).c_str());
+    const std::string params = helperParameters(instanceId, resultPath);
+    if (params.empty()) {
+        r.outcome = Outcome::Refused;
+        r.detail = "the device instance id could not be passed safely";
+        return r;
+    }
+    const std::wstring paramsW = widen(params);
+    SHELLEXECUTEINFOW sei{};
+    sei.cbSize = sizeof(sei);
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    sei.lpVerb = L"runas";
+    sei.lpFile = exe;
+    sei.lpParameters = paramsW.c_str();
+    sei.nShow = SW_HIDE;
+    const bool started = ::ShellExecuteExW(&sei) != FALSE;
+    const DWORD launchError = started ? 0 : ::GetLastError();
+    if (!started || sei.hProcess == nullptr) {
+        r.outcome = launchError == ERROR_CANCELLED ? Outcome::Cancelled : Outcome::Failed;
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "the elevated installer did not start (Windows error %lu)", static_cast<unsigned long>(launchError));
+        r.detail = buf;
+        return r;
+    }
+    ::WaitForSingleObject(sei.hProcess, INFINITE);
+    ::CloseHandle(sei.hProcess);
+    {
+        std::ifstream in(resultPath, std::ios::binary);
+        const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (!parseResult(text, r)) {
+            r = Result{};
+            r.detail = "the installer left no readable result";
+        }
+    }
+    std::remove(resultPath.c_str());
+    return r;
+}
+
+}  // namespace
+
+Launchers realLaunchers() {
+    Launchers l;
+    l.isElevated = [] { return processIsElevated(); };
+    l.direct = [](const std::string& id) { return installOn(id); };
+    l.prompted = [](const std::string& id) { return promptedInstall(id); };
+    return l;
+}
+
+#else
+
+Launchers realLaunchers() {
+    Launchers l;
+    const auto none = [](const std::string&) {
+        Result r;
+        r.detail = "not on this platform";
+        return r;
+    };
+    l.isElevated = [] { return false; };
+    l.direct = none;
+    l.prompted = none;
+    return l;
 }
 
 #endif

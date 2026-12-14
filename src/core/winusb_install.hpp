@@ -41,6 +41,7 @@
 #ifndef CASCADE_CORE_WINUSB_INSTALL_HPP
 #define CASCADE_CORE_WINUSB_INSTALL_HPP
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -117,6 +118,24 @@ void noteInstallOutcome(const Result& r);
 // Windows: the install itself, on the device with that instance id. Must run
 // elevated. Elsewhere: Failed, "not on this platform".
 Result installOn(const std::string& instanceId);
+
+
+// ONE ROUTE TO THE INSTALL, ONE PROMPT AT MOST (0.99.121, lane RK1; the first-run setup always runs de-elevated, only this helper is elevated).
+// `elevated` says whether THIS process already holds an administrator token: then the install runs in-process (no second prompt, no second program). Otherwise `prompted`
+// starts the helper through the shell's "runas" verb: one Windows permission prompt, a wait, the result file. Both routes end in the same Result, and the elevated one
+// re-checks the device itself (installOn / targetAllowed), so neither route can touch a device the policy refuses. Injectable so a test needs no driver and no prompt.
+enum class Route { Direct, Prompted };
+Route chooseRoute(bool processIsElevated);
+struct Launchers {
+    std::function<bool()> isElevated;                                  // this process holds an administrator token
+    std::function<Result(const std::string&)> direct;                 // the install, in this process
+    std::function<Result(const std::string&)> prompted;               // the install through ONE elevation prompt
+};
+Result installVia(const std::string& instanceId, const Launchers& how);
+// The real launchers: processIsElevated(), installOn(), and ShellExecuteEx "runas" of this program with the helper flag (Windows). Elsewhere every route says "not on this platform".
+Launchers realLaunchers();
+// installVia(instanceId, realLaunchers()). Does NOT file a radio report: the caller decides (noteInstallOutcome is sent data).
+Result installWithPrompt(const std::string& instanceId);
 
 // The whole of `cascade --install-winusb ...`: parse, install, write the
 // result file. Exit code 0 for Installed or AlreadyWinUsb, 2 for bad
