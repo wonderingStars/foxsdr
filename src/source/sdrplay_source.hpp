@@ -1303,6 +1303,8 @@ private:
     // frequency the radio never reached, and a different frequency was
     // written into a block a worker of ours may still be reading.
     bool refuseIfVendorUnreachableLocked(const char* what);
+    // The set point the service takes at the sample rate the block holds (SQ1; sdrplay_agc_range.hpp). devMutex_ held.
+    int agcSetPointForBlockLocked(int wanted) const;
 
     // The source thread's half of kStreamStallLimit: called by read() when it
     // came back empty. Raises the fault once and never takes devMutex_ - read()
@@ -1426,7 +1428,10 @@ private:
     std::atomic<int> ifReductionDb_{40};
     std::atomic<int> lnaState_{0};
     std::atomic<bool> autoGain_{false};
-    std::atomic<int> agcSetPoint_{-60};
+    std::atomic<int> agcSetPoint_{-60};   // what the service's block holds (the readback)
+    // What the person asked for, kept apart from what was sent: the service takes a narrower range at a higher sample rate (sdrplay_agc_range.hpp), so the
+    // block holds this brought into range and goes back to it when the rate comes down.
+    std::atomic<int> agcWish_{-60};
     std::atomic<bool> biasT_{false};
     std::atomic<bool> rfNotch_{false};
     std::atomic<bool> dabNotch_{false};
