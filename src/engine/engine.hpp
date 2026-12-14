@@ -1534,7 +1534,10 @@ private:
     std::map<cascade::core::patch::NodeId, std::uint64_t> patchStarvedAtMinute_;  // each patch speaker's mark at its last minute
     std::map<cascade::core::patch::NodeId, int> patchQuietMinutes_;
     // Closes the minute (starved callbacks, the log line, the step up or down), for the receiver's sink and each patch speaker.
-    void closeAudioMinute(std::size_t ringFramesNow);
+    // `sourceShare`: the radio's delivered samples over the samples its rate promised, for the minute (audioMinuteSourceShare), or a negative
+    // number when the minute cannot be judged. Below sink::kSourceShareShortBelow the starved callbacks are the radio's, and the buffer is not raised.
+    void closeAudioMinute(std::size_t ringFramesNow, double sourceShare = -1.0);
+    double audioMinuteSourceShare(double elapsedS);
     // THE PIPELINE'S RING, ONCE A MINUTE (0.99.86, GitHub issue 6; master's AppWindow::pollDspMinute / closeDspMinute, re-expressed
     // here in the 0.99.90 merge because the pipeline is the engine's): the pass's poll, beside pollAudioHealth and on a clock of its
     // own - the audio watchdog returns early on a machine where no sound output has opened, and a ring overflows there just the same.
