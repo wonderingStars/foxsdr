@@ -25,6 +25,7 @@
 #include "source/aor_source.hpp"
 #include "source/hydrasdr_source.hpp"
 #include "source/icr8600_source.hpp"
+#include "source/hackrf_source.hpp"   // hackRfUsbName is called on every platform (plain C++ header; it was Windows-only, which broke the Linux compile)
 #include "source/msi2500.hpp"
 #include "source/rtlsdr_source.hpp"
 #include "usb/usb_device.hpp"
@@ -42,7 +43,6 @@
 
 #include "source/airspy_source.hpp"
 #include "source/airspyhf_source.hpp"
-#include "source/hackrf_source.hpp"
 #include "source/sdrplay_service.hpp"
 #include "source/soapy_modules.hpp"
 #include "usb/usb_device.hpp"
