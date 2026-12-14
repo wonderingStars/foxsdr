@@ -112,7 +112,14 @@ void testIdle(const fs::path& dir) {
     Rig r(dir);
     CHECK(r.status(op(FOXAPI_OP_RUN, 1)) == FOXAPI_OK);
     r.pass(20);
-    const int threadsBefore = threadCount();
+    // the engine's own start-up threads finish in their own time: take the count once it has held still for half a second, then ask that no thread is ADDED
+    int threadsBefore = threadCount();
+    for (int still = 0, guard = 0; still < 5 && guard < 100; ++guard) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const int now = threadCount();
+        still = (now == threadsBefore) ? still + 1 : 0;
+        threadsBefore = now;
+    }
     for (int i = 0; i < 300; ++i) {
         feedAircraft(r, 51.0 + i * 1e-4);
         r.pass(1);
@@ -125,8 +132,8 @@ void testIdle(const fs::path& dir) {
     CHECK(r.fact("session.list") == "<absent>");
     CHECK(!Access::tapSet(r.eng, 1, 0) && !Access::tapSet(r.eng, 1, 1) && !Access::playbackSet(r.eng, 1));
     const int threadsAfter = threadCount();
-    if (threadsAfter != threadsBefore) { std::printf("      threads before %d, after %d\n", threadsBefore, threadsAfter); }
-    CHECK(threadsAfter == threadsBefore);                        // no thread
+    if (threadsAfter > threadsBefore) { std::printf("      threads before %d, after %d\n", threadsBefore, threadsAfter); }
+    CHECK(threadsAfter <= threadsBefore);                        // no thread added
     // the two settings exist and are off
     CHECK(r.fact("wirec.session.buffer_on") == "0");
     CHECK(r.fact("wirec.session.buffer_min") == "15");

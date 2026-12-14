@@ -307,7 +307,8 @@ void testBufferLengthAndForeignFiles() {
     for (const std::string& f : everNamed) { if (!fs::exists(fs::path(folder) / f)) { ++gone; } }
     CHECK(gone >= 20);
     w.stop();
-    CHECK(std::find(filesIn(folder).begin(), filesIn(folder).end(), "foreign.txt") != filesIn(folder).end());
+    const std::vector<std::string> after = filesIn(folder);
+    CHECK(std::find(after.begin(), after.end(), "foreign.txt") != after.end());
     cleanup(dir);
 }
 
