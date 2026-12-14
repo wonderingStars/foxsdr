@@ -106,6 +106,13 @@ struct PluginCatalogEntry {
                                    // kept verbatim - an unknown word is the view's OTHER
     bool experimental = false;     // never decoded a real signal
     std::string whatsNew;          // one short paragraph about THIS version
+    // FIRST-RUN SETUP (0.99.121, core/setup_fit.hpp): three optional fields the site may add so the setup knows which plugins fit a radio and its antennas. They win over
+    // resources/setup/plugin-bands.json. A wrong TYPE costs that field only, like the shop-window fields.
+    //   "setupBands": [[lowHz, highHz], ...]  the ranges the plugin listens on; "setupBandFree": true  needs no radio band; "setupNeedsLocation": true  needs the receiver position.
+    std::vector<std::pair<double, double>> setupBandsHz;
+    bool setupBandsGiven = false;
+    bool setupBandFree = false;
+    bool setupNeedsLocation = false;
     std::string published;         // "YYYY-MM-DD" (a malformed date is dropped)
     std::vector<CatalogScreenshot> screenshots;  // at most kMaxScreenshotsPerPlugin
     // What the binary declares, as the catalogue read it off the binary: the

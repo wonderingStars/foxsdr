@@ -1,0 +1,1402 @@
+{
+ "schema": 1,
+ "table": "plugin-bands",
+ "basis": "Each row is read from the plugin's own manifest text (index.json description) and, where named, its source. See `source` on each row.",
+ "catalogue": {
+  "file": "foxsdr-plugins/index.json",
+  "generated": "2026-12-08T23:39:41Z",
+  "count": 112
+ },
+ "kinds": {
+  "bands": "listens on `bands`",
+  "free": "needs no radio band: always fits",
+  "any-tuned": "works on whatever is tuned",
+  "choose-only": "never part of Install all (needs the user's own software, or only works from recordings)",
+  "unknown": "manifest names no frequency: unticked under Let me choose"
+ },
+ "plugins": {
+  "survey-engine": {
+   "kind": "any-tuned",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#survey-engine description: \"Any supported radio: it surveys the whole receiver bandwidth.\"",
+   "note": ""
+  },
+  "sstv-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     7165000.0,
+     28680000.0
+    ],
+    [
+     144500000.0,
+     144500000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#sstv-decoder description: \"HF presets ... (7.165 to 28.680 MHz, USB or LSB); the 2 m preset (144.500 MHz, FM)\"",
+   "note": ""
+  },
+  "wefax-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     2616600.0,
+     13880600.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#wefax-decoder description: \"the ten presets run from 2616.6 to 13880.6 kHz, USB\"; source: foxsdr-plugins-dev/plugins-held lists wefax binaries only; frequencies from the manifest",
+   "note": ""
+  },
+  "cw-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     17200.0,
+     17200.0
+    ],
+    [
+     7030000.0,
+     7030000.0
+    ],
+    [
+     14060000.0,
+     14060000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#cw-decoder description: \"such as 14.060 MHz (20 m) or 7.030 MHz (40 m)\"; \"SAQ Grimeton 17.2 kHz (VLF)\" preset",
+   "note": ""
+  },
+  "rtty-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     3590000.0,
+     21080000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#rtty-decoder description: \"the presets run from 3.59 to 21.08 MHz, in LSB\"",
+   "note": ""
+  },
+  "weather-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     433920000.0,
+     433920000.0
+    ],
+    [
+     315000000.0,
+     315000000.0
+    ],
+    [
+     345000000.0,
+     345000000.0
+    ],
+    [
+     868300000.0,
+     868300000.0
+    ],
+    [
+     310000000.0,
+     310000000.0
+    ]
+   ],
+   "minSampleRateHz": 250000.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#weather-decoder description: \"A radio that reaches 433.92 MHz at 250 kS/s\"; remotes at 315, 345, 868.3 MHz; X10 310 MHz",
+   "note": ""
+  },
+  "twotone-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     154000000.0,
+     154000000.0
+    ],
+    [
+     453000000.0,
+     453000000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#twotone-decoder description: \"Two-tone  154.000 MHz NFM (tune your dispatch)\" or \"453.000 MHz NFM (UHF dispatch)\"; \"Dispatch channels are set locally\"",
+   "note": "the two presets are examples; the channel is the person's own local one"
+  },
+  "selcal-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     2899000.0,
+     13306000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#selcal-decoder description: \"ten presets are North Atlantic frequencies from 2899 to 13306 kHz in USB\"; source: foxsdr-plugins-dev/src/selcal/selcal_plugin.cpp:194-203",
+   "note": ""
+  },
+  "ft8-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     1840000.0,
+     28074000.0
+    ],
+    [
+     50313000.0,
+     50323000.0
+    ],
+    [
+     70154000.0,
+     70154000.0
+    ],
+    [
+     144174000.0,
+     144174000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#ft8-decoder description: \"HF from 160 m to 6 m, plus 4 m and 2 m\"; preset table; source: foxsdr-plugins-dev/src/ft8/ft8_plugin.cpp:710-722",
+   "note": ""
+  },
+  "dtmf-decoder": {
+   "kind": "any-tuned",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#dtmf-decoder description: \"Any audio that carries DTMF tones ... No preset or frequency, because DTMF is a method, not a frequency.\"",
+   "note": ""
+  },
+  "ils-meter": {
+   "kind": "bands",
+   "bands": [
+    [
+     108100000.0,
+     111950000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#ils-meter description: \"108.10 to 111.95 MHz (the localiser band)\"",
+   "note": ""
+  },
+  "per-tester": {
+   "kind": "any-tuned",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#per-tester description: \"Tune the channel in narrow FM with the squelch open.\" (a test pattern from a transmitter under test)",
+   "note": "needs a transmitter under test, not a band"
+  },
+  "m17-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     433475000.0,
+     433475000.0
+    ],
+    [
+     144875000.0,
+     144875000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#m17-decoder description: \"The two presets (433.475 and 144.875 MHz)\"",
+   "note": ""
+  },
+  "freedv-rx": {
+   "kind": "choose-only",
+   "bands": [
+    [
+     3640000.0,
+     7197000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "Needs the Codec 2 library, which you add yourself.",
+   "source": "index.json#freedv-rx description: \"The Codec 2 library as a file named codec2.dll, which you add yourself ... presets ... 7.197 MHz LSB, UK 3.640 MHz LSB, Texas USA 7.177 MHz LSB\"",
+   "note": ""
+  },
+  "timesig-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     40000.0,
+     77500.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#timesig-decoder description: \"tune very low frequencies, 39 to 77 kHz\"; presets JJY 40 kHz, MSF/WWVB 60 kHz, DCF77 77.5 kHz",
+   "note": ""
+  },
+  "ccir-selcall": {
+   "kind": "unknown",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "The manifest names no frequency.",
+   "source": "index.json#ccir-selcall description: \"Audio from a station that sends such tone calls. No frequency is named\"",
+   "note": ""
+  },
+  "feld-hell": {
+   "kind": "bands",
+   "bands": [
+    [
+     14063000.0,
+     28063000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#feld-hell description: \"Feld Hell 20 m calling 14.063 MHz, 15 m 21.063 MHz, 12 m 24.924 MHz, 10 m 28.063 MHz\"",
+   "note": ""
+  },
+  "dgps-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     283500.0,
+     325000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#dgps-decoder description: \"marine radiobeacons ... between 283.5 and 325 kHz\"",
+   "note": ""
+  },
+  "rf-measurements": {
+   "kind": "any-tuned",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#rf-measurements description: \"For the hydrogen line: an antenna for 1420 MHz and a long integration\"; noise figure needs a noise source and works on any band",
+   "note": "noise figure at any band; the 1420 MHz hydrogen line is one use"
+  },
+  "mpt1327-monitor": {
+   "kind": "unknown",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "The manifest names no frequency.",
+   "source": "index.json#mpt1327-monitor description: \"A radio tuned in narrow FM to the system's control channel, which you must already know: there are no presets.\"",
+   "note": ""
+  },
+  "hrpt-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     1698000000.0,
+     1707000000.0
+    ]
+   ],
+   "minSampleRateHz": 2400000.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#hrpt-decoder description: \"HRPT NOAA 1698.0 MHz (or the 1702.5 or 1707.0 MHz one)\"",
+   "note": ""
+  },
+  "lora-monitor": {
+   "kind": "unknown",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "The manifest names no frequency.",
+   "source": "index.json#lora-monitor description: \"A radio that covers the LoRa channel you want; no frequencies are built in.\"",
+   "note": ""
+  },
+  "short-range-frames": {
+   "kind": "bands",
+   "bands": [
+    [
+     868300000.0,
+     869100000.0
+    ],
+    [
+     2400000000.0,
+     2500000000.0
+    ]
+   ],
+   "minSampleRateHz": 2000000.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#short-range-frames description: \"Zigbee and nRF24 are at 2.4 GHz ...; Z-Wave is at 869.1 MHz ...; EnOcean is at 868.3 MHz\"; \"2.4 GHz is 802.15.4 (up to 2.5 GHz nRF24)\"",
+   "note": ""
+  },
+  "dvb-receiver": {
+   "kind": "unknown",
+   "bands": [],
+   "minSampleRateHz": 9140000.0,
+   "needsLocation": false,
+   "why": "The manifest names no frequency.",
+   "source": "index.json#dvb-receiver description: \"A wide radio: about 9.14 MS/s for an 8 MHz DVB-T channel\"",
+   "note": ""
+  },
+  "analogue-tv": {
+   "kind": "unknown",
+   "bands": [],
+   "minSampleRateHz": 8000000.0,
+   "needsLocation": false,
+   "why": "The manifest names no frequency.",
+   "source": "index.json#analogue-tv description: \"A radio that runs at 8 MS/s or more ... an analogue TV transmission you find yourself: there are no presets.\"",
+   "note": ""
+  },
+  "loran-c": {
+   "kind": "bands",
+   "bands": [
+    [
+     100000.0,
+     100000.0
+    ]
+   ],
+   "minSampleRateHz": 100000.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#loran-c description: \"A radio that can be centred on 100 kHz\"",
+   "note": ""
+  },
+  "uat-978": {
+   "kind": "bands",
+   "bands": [
+    [
+     978000000.0,
+     978000000.0
+    ]
+   ],
+   "minSampleRateHz": 2083000.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#uat-978 description: \"A radio that reaches 978 MHz at 2.083 MS/s or more\"",
+   "note": ""
+  },
+  "vor-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     108000000.0,
+     117950000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#vor-decoder description: \"the VOR band, 108.000 to 117.950 MHz in AM\"",
+   "note": ""
+  },
+  "acars-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     131550000.00000001,
+     131725000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#acars-decoder description: \"The presets cover 131.550 and 131.725 MHz and others\"",
+   "note": "'and others' are not named in the manifest"
+  },
+  "openmaptiles-basemap": {
+   "kind": "free",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#openmaptiles-basemap description: \"An internet connection to fetch map tiles from tile.openstreetmap.org ... Nothing to configure.\"",
+   "note": ""
+  },
+  "example-decoder": {
+   "kind": "choose-only",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "A developer sample, not a real decoder.",
+   "source": "index.json#example-decoder description: \"A developer sample, not a real decoder: it prints how loud the audio is.\"",
+   "note": ""
+  },
+  "workbench": {
+   "kind": "bands",
+   "bands": [
+    [
+     130787500.0,
+     130787500.0
+    ],
+    [
+     162400000.0,
+     162400000.0
+    ],
+    [
+     931437500.0,
+     931437500.0
+    ],
+    [
+     144800000.0,
+     144800000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#workbench description: \"ACARS around 130.7875 MHz, NOAA weather 162.4 MHz, US paging 931.4375 MHz and APRS 144.8 MHz\"; rate 2.4, 1.2 or 0.24 MS/s",
+   "note": ""
+  },
+  "adsb-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     1090000000.0,
+     1090000000.0
+    ]
+   ],
+   "minSampleRateHz": 2000000.0,
+   "needsLocation": true,
+   "why": "",
+   "source": "index.json#adsb-decoder description: \"A radio that reaches 1090 MHz at 2 MS/s or more\"; \"Setting your receiver position in FoxSDR helps place a new aircraft from one message.\"",
+   "note": ""
+  },
+  "wmbus-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     868300000.0,
+     868950000.0
+    ]
+   ],
+   "minSampleRateHz": 250000.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#wmbus-decoder description: \"A radio that reaches 868 MHz\"; presets 868.30, 868.625, 868.95 MHz",
+   "note": ""
+  },
+  "dab": {
+   "kind": "bands",
+   "bands": [
+    [
+     174000000.0,
+     240000000.0
+    ]
+   ],
+   "minSampleRateHz": 2048000.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#dab description: \"an aerial that suits Band III (174 to 240 MHz)\"; \"exactly 2.048 MS/s\"",
+   "note": ""
+  },
+  "aircraft-info": {
+   "kind": "free",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#aircraft-info description: \"The ADS-B Aircraft Decoder fitted and running.\"",
+   "note": "adds details to the ADS-B decoder; no band of its own"
+  },
+  "ais-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     161975000.0,
+     162025000.0
+    ]
+   ],
+   "minSampleRateHz": 192000.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#ais-decoder description: \"Both AIS channels (161.975 and 162.025 MHz)\"; \"exactly 192 kS/s\"",
+   "note": ""
+  },
+  "aprs-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     144390000.0,
+     144390000.0
+    ],
+    [
+     144800000.0,
+     144800000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#aprs-decoder description: \"144.800 MHz (Europe) or 144.390 MHz (N America) in narrow FM\"",
+   "note": ""
+  },
+  "stdc-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     1537100000.0,
+     1537100000.0
+    ],
+    [
+     1541450000.0,
+     1541450000.0
+    ]
+   ],
+   "minSampleRateHz": 9600.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#stdc-decoder description: \"a radio at 1541.450 or 1537.100 MHz giving 24 kS/s if possible\"; needs an L-band satellite aerial",
+   "note": ""
+  },
+  "hfdl-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     5547000.0,
+     8977000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#hfdl-decoder description: \"Twelve presets cover ground stations\" (HFDL Shannon 8942 kHz ... 5547 kHz ... 8977 kHz); source: foxsdr-plugins-dev/src/hfdl/hfdl_plugin.cpp:898-909",
+   "note": ""
+  },
+  "pocsag-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     153350000.0,
+     153350000.0
+    ],
+    [
+     439987500.0,
+     439987500.0
+    ],
+    [
+     931437500.0,
+     931937500.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#pocsag-decoder description: \"153.350 MHz (UK), 439.9875 MHz (ham DAPNET) or four 931 MHz channels (US)\"; source: foxsdr-plugins-dev/src/pocsag/pocsag_plugin.cpp:176-181",
+   "note": ""
+  },
+  "flex-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     931437500.0,
+     931937500.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#flex-decoder description: \"four presets are all United States channels near 931 MHz\"; source: foxsdr-plugins-dev/src/flex/flex_plugin.cpp:108-111",
+   "note": ""
+  },
+  "eas-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     162400000.0,
+     162550000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#eas-decoder description: \"NOAA Weather Radio channels, 162.400 to 162.550 MHz (United States), in narrow FM\"",
+   "note": ""
+  },
+  "epirb-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     406005000.0,
+     406045000.0
+    ]
+   ],
+   "minSampleRateHz": 8000.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#epirb-decoder description: \"A radio and aerial that cover 406 MHz\"; preset \"406 beacons 406.025 MHz (ch B)\": \"its 40 kHz span covers all four channels\"",
+   "note": ""
+  },
+  "navtex-dsc-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     490000.0,
+     518000.0
+    ],
+    [
+     2187500.0,
+     16804500.0
+    ],
+    [
+     156525000.0,
+     156525000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#navtex-dsc-decoder description: \"518 kHz (the preset tunes 516.3 kHz USB), or the HF safety frequencies from 2187.5 to 16804.5 kHz, or VHF channel 70 at 156.525 MHz\"; 490 kHz preset; source: foxsdr-plugins-dev/src/navtex/navtex_plugin.cpp:741-750",
+   "note": ""
+  },
+  "satellites": {
+   "kind": "free",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": true,
+   "why": "",
+   "source": "index.json#satellites description: \"A live map of satellites with their predicted tracks, and a pass table for your place\"; \"Your own position typed into the text file satellite.cfg\"",
+   "note": "the map and pass table need no radio; retuning a radio for a downlink is optional"
+  },
+  "apt-decoder": {
+   "kind": "choose-only",
+   "bands": [
+    [
+     137100000.0,
+     137912500.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "Works only from a recording: the satellites it listened to are switched off.",
+   "source": "index.json#apt-decoder description: \"A recording of a past NOAA APT pass ... The NOAA APT satellites (NOAA 15, 18 and 19) are decommissioned, so there is no live picture to receive now.\"",
+   "note": ""
+  },
+  "lrpt-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     137100000.0,
+     137900000.0
+    ]
+   ],
+   "minSampleRateHz": 144000.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#lrpt-decoder description: \"A radio that covers 137 MHz and delivers 144 kS/s or more\"; presets 137.100 and 137.900 MHz",
+   "note": ""
+  },
+  "goes": {
+   "kind": "bands",
+   "bands": [
+    [
+     1691000000.0,
+     1694100000.0
+    ]
+   ],
+   "minSampleRateHz": 3000000.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#goes description: \"GOES-East HRIT 1694.1 MHz ... GOES LRIT 1691.0 MHz\"; needs a dish of about one metre and a low-noise amplifier",
+   "note": ""
+  },
+  "nearby-signal-catch": {
+   "kind": "any-tuned",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#nearby-signal-catch description: \"A radio whose sampled band is wide enough to watch (2.4 MS/s is preferred)\"",
+   "note": "watches whatever band the radio is tuned to"
+  },
+  "dmr-monitor": {
+   "kind": "bands",
+   "bands": [
+    [
+     446000000.0,
+     446000000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#dmr-monitor description: \"Press the preset 'DMR  446.000 MHz NFM (tune your repeater)'\"; \"A radio tuned to a DMR channel in narrow FM (12.5 kHz). Find your own repeater's frequency\"",
+   "note": "446 MHz is a starting preset: the repeater is the person's own"
+  },
+  "vdl2-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     136100000.0,
+     136975000.0
+    ]
+   ],
+   "minSampleRateHz": 1024000.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#vdl2-decoder description: \"A radio that reaches 136.1 to 136.975 MHz at 1.024 MS/s or more\"; source: foxsdr-plugins-dev/src/vdl2/vdl2_plugin.cpp:464-473",
+   "note": ""
+  },
+  "demod-analyzer": {
+   "kind": "any-tuned",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#demod-analyzer description: \"A digitally modulated signal on the channel you are tuned to, or a recording\"",
+   "note": ""
+  },
+  "propagation-tools": {
+   "kind": "free",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": true,
+   "why": "",
+   "source": "index.json#propagation-tools description: \"Internet access for the solar and Kp figures ... Your locator, or leave it empty to use the receiver's position. Only the five beacon presets tune the radio: 14.100 to 28.200 MHz, CW.\"",
+   "note": "the pictures and tables need no radio; the optional beacon presets are 14.100 to 28.200 MHz"
+  },
+  "radiosonde-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     400000000.0,
+     406000000.0
+    ]
+   ],
+   "minSampleRateHz": 20000.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#radiosonde-decoder description: \"A radio that covers 400-406 MHz (2.4 MS/s suggested; from about 20 kS/s works)\"",
+   "note": ""
+  },
+  "packet-tnc": {
+   "kind": "bands",
+   "bands": [
+    [
+     144390000.0,
+     144390000.0
+    ],
+    [
+     144800000.0,
+     144800000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#packet-tnc description: \"Packet  144.800 MHz (Europe)\" or \"Packet  144.390 MHz (N America)\"",
+   "note": ""
+  },
+  "solar-system-view": {
+   "kind": "free",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": true,
+   "why": "",
+   "source": "index.json#solar-system-view description: \"Internet access to NASA and NOAA servers for the Sun pictures ... Type your locator for rise and set times.\"",
+   "note": "needs the internet, not a radio band"
+  },
+  "radio-email": {
+   "kind": "free",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#radio-email description: \"A Winlink account ... and internet access.\"",
+   "note": "Experimental and needs a Winlink account; needs the internet, not a radio band"
+  },
+  "nrsc5-radio-dynamic": {
+   "kind": "choose-only",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "Needs a library that you install yourself.",
+   "source": "index.json#nrsc5-radio-dynamic description: \"The file libnrsc5.dll ... which you install yourself ... decode the digital HD Radio signal that rides beside many FM stations\"",
+   "note": ""
+  },
+  "station-labels": {
+   "kind": "bands",
+   "bands": [
+    [
+     3000000.0,
+     30000000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#station-labels description: \"Labels appear for the shortwave frequencies your radio is showing\"",
+   "note": "shortwave = ITU HF 3 to 30 MHz; the manifest gives no numbers"
+  },
+  "dx-spots": {
+   "kind": "any-tuned",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#dx-spots description: \"Labels show only inside the frequencies the receiver is displaying ... An internet connection: it fetches spots from HamQTH\"",
+   "note": "labels on whatever the radio shows; needs the internet, not a band"
+  },
+  "synop-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     3000000.0,
+     30000000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#synop-decoder description: \"A shortwave (HF) radio in USB or LSB, tuned by you to a station that sends weather reports as radioteletype: the plugin names no frequency\"",
+   "note": "HF = the ITU band name (3 to 30 MHz); the manifest gives no numbers"
+  },
+  "wifi-occupancy": {
+   "kind": "bands",
+   "bands": [
+    [
+     2400000000.0,
+     2483000000.0
+    ]
+   ],
+   "minSampleRateHz": 8000000.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#wifi-occupancy description: \"A radio that reaches 2.4 GHz at 8 MS/s ... once every MHz from 2400 to 2483 MHz has been seen\"",
+   "note": ""
+  },
+  "lte-cell-search": {
+   "kind": "bands",
+   "bands": [
+    [
+     796000000.0,
+     796000000.0
+    ]
+   ],
+   "minSampleRateHz": 1920000.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#lte-cell-search description: \"LTE cell search  796.0 MHz (band 20)\"; \"exactly 1.92 MS/s\"",
+   "note": "only the first preset is named in the manifest; other LTE bands are not stated"
+  },
+  "gsm-broadcast": {
+   "kind": "bands",
+   "bands": [
+    [
+     925000000.0,
+     960000000.0
+    ],
+    [
+     1805000000.0,
+     1880000000.0
+    ]
+   ],
+   "minSampleRateHz": 1000000.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#gsm-broadcast description: \"Any radio that covers 925 to 960 MHz (GSM 900) or 1805 to 1880 MHz (GSM 1800) at 1 million samples a second or more\"",
+   "note": ""
+  },
+  "ble-advertising": {
+   "kind": "bands",
+   "bands": [
+    [
+     2402000000.0,
+     2480000000.0
+    ]
+   ],
+   "minSampleRateHz": 2000000.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#ble-advertising description: \"Bluetooth LE devices announce themselves on three channels, 37, 38 and 39 (2402, 2426 and 2480 MHz)\"",
+   "note": ""
+  },
+  "ale-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     3000000.0,
+     30000000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#ale-decoder description: \"An HF radio, and an ALE channel frequency that you must find yourself\"",
+   "note": "HF = ITU 3 to 30 MHz; the manifest gives no numbers"
+  },
+  "hfarq-decoder": {
+   "kind": "bands",
+   "bands": [
+    [
+     3000000.0,
+     30000000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#hfarq-decoder description: \"A radio that hears HF, in upper sideband\"",
+   "note": "HF = ITU 3 to 30 MHz; the manifest gives no numbers"
+  },
+  "hf-keyboard-modes": {
+   "kind": "bands",
+   "bands": [
+    [
+     3579000.0,
+     30000000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#hf-keyboard-modes description: \"A radio that hears the HF amateur bands ... PSK31  3.579 MHz USB (80 m)\"; \"PSK31 has presets (80 m to 10 m)\"",
+   "note": "upper end is the ITU HF limit: the manifest says 80 m to 10 m and quotes only the 80 m figure"
+  },
+  "metar": {
+   "kind": "free",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#metar description: \"An internet connection, and the four-letter ICAO codes of up to eight airports ... No radio signal\"",
+   "note": "the optional nearest-airport list uses the receiver position with permission"
+  },
+  "fmsfsk-decoder": {
+   "kind": "unknown",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "The manifest names no frequency.",
+   "source": "index.json#fmsfsk-decoder description: \"No channel presets are built in, so you must know the channel yourself.\"",
+   "note": ""
+  },
+  "clipfsk-decoder": {
+   "kind": "unknown",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "The manifest names no frequency.",
+   "source": "index.json#clipfsk-decoder description: \"Nothing in the plugin names a radio band or other source for it.\"",
+   "note": ""
+  },
+  "gsc-decoder": {
+   "kind": "unknown",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "The manifest names no frequency.",
+   "source": "index.json#gsc-decoder description: \"You must know a local channel yourself: GSC channels are allocated locally and there are no presets.\"",
+   "note": ""
+  },
+  "voice-inversion-detector": {
+   "kind": "any-tuned",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#voice-inversion-detector description: \"Any supported radio, tuned to a voice signal.\"",
+   "note": ""
+  },
+  "fpv-detector": {
+   "kind": "bands",
+   "bands": [
+    [
+     5800000000.0,
+     5800000000.0
+    ]
+   ],
+   "minSampleRateHz": 2000000.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#fpv-detector description: \"A radio that tunes to 5.8 GHz and delivers 2 MS/s or more\"; \"FPV detector 5645 MHz (E4) (39 presets)\"",
+   "note": "never offered by setup (held)"
+  },
+  "signal-identifier": {
+   "kind": "any-tuned",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#signal-identifier description: \"it measures what your radio gives it, or a recording file you name.\"",
+   "note": ""
+  },
+  "fox-hunt": {
+   "kind": "any-tuned",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#fox-hunt description: \"any supported radio tuned to the hidden transmitter's channel\"",
+   "note": ""
+  },
+  "meteor-ping": {
+   "kind": "bands",
+   "bands": [
+    [
+     143050000.0,
+     143050000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#meteor-ping description: \"143.050 MHz by default ... One preset tunes the GRAVES carrier, 143.050 MHz\"",
+   "note": ""
+  },
+  "touchstone-viewer": {
+   "kind": "free",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#touchstone-viewer description: \"It uses no radio and no network\"",
+   "note": ""
+  },
+  "clip-uploader": {
+   "kind": "free",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#clip-uploader description: \"Finished audio recordings in a folder, made by another program\"",
+   "note": ""
+  },
+  "effect-chain": {
+   "kind": "free",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#effect-chain description: \"VST3 effect files that you supply yourself\"",
+   "note": ""
+  },
+  "screen-recorder": {
+   "kind": "free",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#screen-recorder description: \"It records only FoxSDR's main window and no sound.\"",
+   "note": ""
+  },
+  "cquam-stereo": {
+   "kind": "unknown",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "The manifest names no frequency.",
+   "source": "index.json#cquam-stereo description: \"A radio that gives FoxSDR the raw radio signal, with the AM stereo station within 8 kHz of the radio's centre\"",
+   "note": ""
+  },
+  "rig-link": {
+   "kind": "free",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#rig-link description: \"One of those programs running on this same PC (N1MM+ ... FLRig ...)\"",
+   "note": ""
+  },
+  "p25-trunk": {
+   "kind": "unknown",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "The manifest names no frequency.",
+   "source": "index.json#p25-trunk description: \"the control channel of a P25 Phase 1 system, a frequency you must already know (no presets)\"",
+   "note": ""
+  },
+  "tait-ccdi": {
+   "kind": "free",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#tait-ccdi description: \"A Tait 8000-series radio whose CCDI messages reach this PC: either a log file the plugin follows, or (Windows) a COM port.\"",
+   "note": ""
+  },
+  "falcon9-legacy": {
+   "kind": "choose-only",
+   "bands": [
+    [
+     2232500000.0,
+     2232500000.0
+    ],
+    [
+     2272500000.0,
+     2272500000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "Works only from old recordings.",
+   "source": "index.json#falcon9-legacy description: \"Read old recordings, made before April 2021 ... 2232.5 MHz ... 2272.5 MHz\"",
+   "note": ""
+  },
+  "call-uploader": {
+   "kind": "free",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#call-uploader description: \"Finished call recordings in a folder, made by another program.\"",
+   "note": ""
+  },
+  "radar-sweep": {
+   "kind": "bands",
+   "bands": [
+    [
+     1090000000.0,
+     1090000000.0
+    ]
+   ],
+   "minSampleRateHz": 2000000.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#radar-sweep description: \"A radio that covers 1090 MHz at 2 MS/s or more (the preset sets 2.4 MS/s)\"",
+   "note": ""
+  },
+  "freq-counter": {
+   "kind": "any-tuned",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#freq-counter description: \"A steady carrier (or keyed carrier) ... Tune a carrier you know, such as a time-signal station\"",
+   "note": ""
+  },
+  "sid-monitor": {
+   "kind": "bands",
+   "bands": [
+    [
+     3000.0,
+     30000.0
+    ]
+   ],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#sid-monitor description: \"A radio that can hear very low frequencies ... up to eight [stations], each as kHz and a name\"; example \"24.0 Alpha, 19.8 Bravo\"",
+   "note": "very low frequency = the ITU band name (3 to 30 kHz); the manifest gives no numbers except the two example carriers 24.0 and 19.8 kHz"
+  },
+  "companion-multimon": {
+   "kind": "choose-only",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "Needs another program that you install yourself.",
+   "source": "index.json#companion-multimon description: \"The separate helper program ..., which is not part of FoxSDR.\"",
+   "note": ""
+  },
+  "companion-hfmodes": {
+   "kind": "choose-only",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "Needs another program that you install yourself.",
+   "source": "index.json#companion-hfmodes description: \"The separate helper program OnAir, which is not part of FoxSDR.\"",
+   "note": ""
+  },
+  "companion-trunkfmt": {
+   "kind": "choose-only",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "Needs another program that you install yourself.",
+   "source": "index.json#companion-trunkfmt description: \"The separate helper program ..., which is not part of FoxSDR.\"",
+   "note": ""
+  },
+  "companion-atn": {
+   "kind": "choose-only",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "Needs another program that you install yourself.",
+   "source": "index.json#companion-atn description: \"The separate helper program ..., which is not part of FoxSDR.\"",
+   "note": ""
+  },
+  "companion-rtl433": {
+   "kind": "choose-only",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "Needs another program that you install yourself.",
+   "source": "index.json#companion-rtl433 description: \"The separate helper program ..., which is not part of FoxSDR.\"",
+   "note": ""
+  },
+  "companion-packet": {
+   "kind": "choose-only",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "Needs another program that you install yourself.",
+   "source": "index.json#companion-packet description: \"The separate helper program ..., which is not part of FoxSDR.\"",
+   "note": ""
+  },
+  "companion-js8": {
+   "kind": "choose-only",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "Needs another program that you install yourself.",
+   "source": "index.json#companion-js8 description: \"The separate helper program ..., which is not part of FoxSDR.\"",
+   "note": ""
+  },
+  "companion-stdc": {
+   "kind": "choose-only",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "Needs another program that you install yourself.",
+   "source": "index.json#companion-stdc description: \"The separate helper program ..., which is not part of FoxSDR.\"",
+   "note": ""
+  },
+  "companion-sondes": {
+   "kind": "choose-only",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "Needs another program that you install yourself.",
+   "source": "index.json#companion-sondes description: \"The separate helper program ..., which is not part of FoxSDR.\"",
+   "note": ""
+  },
+  "companion-trunkctl": {
+   "kind": "choose-only",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "Needs another program that you install yourself.",
+   "source": "index.json#companion-trunkctl description: \"The separate helper program ..., which is not part of FoxSDR.\"",
+   "note": ""
+  },
+  "companion-weakmodes": {
+   "kind": "choose-only",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "Needs another program that you install yourself.",
+   "source": "index.json#companion-weakmodes description: \"The separate helper program ..., which is not part of FoxSDR.\"",
+   "note": ""
+  },
+  "companion-weakmodes2": {
+   "kind": "choose-only",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "Needs another program that you install yourself.",
+   "source": "index.json#companion-weakmodes2 description: \"The separate helper program ..., which is not part of FoxSDR.\"",
+   "note": ""
+  },
+  "companion-fldigimodes": {
+   "kind": "choose-only",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "Needs another program that you install yourself.",
+   "source": "index.json#companion-fldigimodes description: \"The separate helper program ..., which is not part of FoxSDR.\"",
+   "note": ""
+  },
+  "companion-hfdl": {
+   "kind": "choose-only",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "Needs another program that you install yourself.",
+   "source": "index.json#companion-hfdl description: \"The separate helper program ..., which is not part of FoxSDR.\"",
+   "note": ""
+  },
+  "companion-msumrcal": {
+   "kind": "choose-only",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "Needs another program that you install yourself.",
+   "source": "index.json#companion-msumrcal description: \"The separate helper program ..., which is not part of FoxSDR.\"",
+   "note": ""
+  },
+  "companion-mdc": {
+   "kind": "choose-only",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "Needs another program that you install yourself.",
+   "source": "index.json#companion-mdc description: \"The separate helper program ..., which is not part of FoxSDR.\"",
+   "note": ""
+  },
+  "python-script": {
+   "kind": "free",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#python-script description: \"Python 3.10 or newer, 64-bit, installed by you\"",
+   "note": "needs Python that the person installs; no band of its own"
+  },
+  "python-script-audio": {
+   "kind": "free",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#python-script-audio description: \"Python 3.10 or newer, 64-bit, installed by you\"",
+   "note": "needs Python that the person installs; no band of its own"
+  },
+  "operator-log": {
+   "kind": "free",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#operator-log description: \"At least one of the ADS-B, AIS, ACARS, VDL2 or HFDL decoders fitted and running: it has no radio input of its own\"",
+   "note": ""
+  },
+  "radio-astronomy": {
+   "kind": "bands",
+   "bands": [
+    [
+     1420405751.0,
+     1420405751.0
+    ]
+   ],
+   "minSampleRateHz": 2400000.0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#radio-astronomy description: \"A radio that reaches 1420 MHz at 2.4 MS/s, and an antenna for 1420 MHz\"",
+   "note": ""
+  },
+  "antenna-calculators": {
+   "kind": "free",
+   "bands": [],
+   "minSampleRateHz": 0,
+   "needsLocation": false,
+   "why": "",
+   "source": "index.json#antenna-calculators description: \"Nothing special. Type a frequency\"",
+   "note": ""
+  }
+ }
+}

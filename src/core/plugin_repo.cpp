@@ -369,6 +369,34 @@ void readShopFields(const json& pj, PluginCatalogEntry& e, std::vector<std::stri
         }
     }
 
+    // FIRST-RUN SETUP fields (core/setup_fit.hpp): optional, a wrong type costs the field only.
+    const auto readBool = [&](const char* key, bool& dst) {
+        const auto it = pj.find(key);
+        if (it == pj.end() || it->is_null()) { return; }
+        if (it->is_boolean()) { dst = it->get<bool>(); } else { noteDrop(report, where, std::string("\"") + key + "\" is not true or false; ignored"); }
+    };
+    readBool("setupBandFree", e.setupBandFree);
+    readBool("setupNeedsLocation", e.setupNeedsLocation);
+    const auto sbIt = pj.find("setupBands");
+    if (sbIt != pj.end() && !sbIt->is_null()) {
+        bool ok = sbIt->is_array();
+        std::vector<std::pair<double, double>> got;
+        if (ok) {
+            for (const json& rj : *sbIt) {
+                if (!rj.is_array() || rj.size() != 2 || !rj[0].is_number() || !rj[1].is_number()) { ok = false; break; }
+                const double lo = rj[0].get<double>(), hi = rj[1].get<double>();
+                if (!(lo >= 0.0) || !(hi >= lo) || hi > 1.0e13) { ok = false; break; }
+                got.emplace_back(lo, hi);
+            }
+        }
+        if (ok && !got.empty()) {
+            e.setupBandsHz = std::move(got);
+            e.setupBandsGiven = true;
+        } else {
+            noteDrop(report, where, "\"setupBands\" is not a list of [lowHz, highHz] pairs; ignored");
+        }
+    }
+
     const auto capIt = pj.find("capabilities");
     if (capIt != pj.end() && !capIt->is_null()) {
         if (!capIt->is_array()) {

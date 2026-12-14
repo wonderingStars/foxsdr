@@ -1,0 +1,831 @@
+{
+ "note": "A trimmed copy of the plugin catalogue (foxsdr-plugins index.json generated 2026-12-08T23:39:41Z): id, name, summary, category, experimental and legalNotice only, so the setup tests can walk every catalogue id without the plugin repository or a network. No URL, hash or build is kept.",
+ "generated": "2026-12-08T23:39:41Z",
+ "plugins": [
+  {
+   "id": "survey-engine",
+   "name": "Survey Engine",
+   "summary": "Leave it running and come back to a list of what is transmitting near you.",
+   "category": "maps-tools",
+   "experimental": false
+  },
+  {
+   "id": "sstv-decoder",
+   "name": "SSTV and KG-STV Image Decoder",
+   "summary": "Receive slow-scan television pictures sent over amateur radio and watch them build line by line.",
+   "category": "broadcast",
+   "experimental": false
+  },
+  {
+   "id": "wefax-decoder",
+   "name": "WEFAX Weather Fax Decoder",
+   "summary": "Receive weather charts that weather services broadcast on shortwave, drawn line by line as they arrive.",
+   "category": "satellites-weather",
+   "experimental": false
+  },
+  {
+   "id": "cw-decoder",
+   "name": "Morse (CW) Decoder and Skimmer",
+   "summary": "Reads Morse code from the station you tune to, or lists every CW signal in a band with its speed.",
+   "category": "broadcast",
+   "experimental": false
+  },
+  {
+   "id": "rtty-decoder",
+   "name": "RTTY Teleprinter Decoder",
+   "summary": "Read radioteletype (RTTY) text from amateur and weather stations on shortwave radio.",
+   "category": "broadcast",
+   "experimental": false
+  },
+  {
+   "id": "weather-decoder",
+   "name": "433 MHz Sensors, Remotes and X10",
+   "summary": "See temperature, humidity and battery readings from home weather-station sensors on 433.92 MHz.",
+   "category": "satellites-weather",
+   "experimental": false
+  },
+  {
+   "id": "twotone-decoder",
+   "name": "Two-Tone Paging Decoder",
+   "summary": "Read fire and ambulance two-tone paging calls and see the two tones, even when they match no known code.",
+   "category": "meters-paging",
+   "experimental": false
+  },
+  {
+   "id": "selcal-decoder",
+   "name": "SELCAL Decoder",
+   "summary": "Show the four-letter SELCAL calls that radio stations send to alert one aircraft on shortwave.",
+   "category": "aircraft",
+   "experimental": false
+  },
+  {
+   "id": "ft8-decoder",
+   "name": "FT8, JT65 and WSPR Decoder",
+   "summary": "Read FT8, FT4, JT65 and WSPR amateur radio messages and list each one as it is heard.",
+   "category": "broadcast",
+   "experimental": false
+  },
+  {
+   "id": "dtmf-decoder",
+   "name": "DTMF Decoder",
+   "summary": "Shows which telephone-keypad (DTMF) keys it hears on the station you are tuned to, with times.",
+   "category": "meters-paging",
+   "experimental": true
+  },
+  {
+   "id": "ils-meter",
+   "name": "ILS Meter",
+   "summary": "Measure an airport ILS landing beam: its 90 and 150 Hz tones and Morse ident. Not for navigation.",
+   "category": "aircraft",
+   "experimental": true
+  },
+  {
+   "id": "per-tester",
+   "name": "Packet Error Rate Tester",
+   "summary": "Count bit errors and bad packets of a radio link against a known test pattern (PN9 or PN15).",
+   "category": "meters-paging",
+   "experimental": true
+  },
+  {
+   "id": "m17-decoder",
+   "name": "M17 Decoder",
+   "summary": "See who is calling on M17 digital amateur radio: callsigns, texts and packet messages. No voice.",
+   "category": "broadcast",
+   "experimental": true
+  },
+  {
+   "id": "freedv-rx",
+   "name": "FreeDV Receive",
+   "summary": "Listen to FreeDV digital voice on the amateur HF bands, using a Codec 2 library that you add.",
+   "category": "broadcast",
+   "experimental": true
+  },
+  {
+   "id": "timesig-decoder",
+   "name": "Time Signals",
+   "summary": "Read the time and date from the long-wave time stations DCF77, MSF, WWVB and JJY, checking each reading.",
+   "category": "broadcast",
+   "experimental": true
+  },
+  {
+   "id": "ccir-selcall",
+   "name": "CCIR Selcall",
+   "summary": "Reads five-figure tone calls (CCIR selcall and seven other tone sets) from audio and prints the number.",
+   "category": "marine",
+   "experimental": true
+  },
+  {
+   "id": "feld-hell",
+   "name": "Feld-Hell",
+   "summary": "Show Feld-Hell (Hellschreiber) radio text as a scrolling picture that you read with your own eyes.",
+   "category": "broadcast",
+   "experimental": true
+  },
+  {
+   "id": "dgps-decoder",
+   "name": "DGPS Corrections Decoder",
+   "summary": "Reads the GPS correction messages that marine radiobeacons send (283.5 to 325 kHz). Receive only.",
+   "category": "marine",
+   "experimental": true
+  },
+  {
+   "id": "rf-measurements",
+   "name": "RF Measurements",
+   "summary": "Measure the noise figure of an amplifier or your receiver, or the hydrogen line, using your own radio.",
+   "category": "maps-tools",
+   "experimental": true
+  },
+  {
+   "id": "mpt1327-monitor",
+   "name": "MPT 1327 Monitor",
+   "summary": "Read the control channel of an MPT 1327 trunked radio system: system code, calls and announcements. No voice.",
+   "category": "meters-paging",
+   "experimental": true
+  },
+  {
+   "id": "hrpt-decoder",
+   "name": "NOAA HRPT Decoder",
+   "summary": "Draw pictures from the 1.7 GHz HRPT signal of NOAA weather satellites, five channels side by side.",
+   "category": "satellites-weather",
+   "experimental": true
+  },
+  {
+   "id": "lora-monitor",
+   "name": "LoRa Monitor",
+   "summary": "Spot LoRa radio transmissions (used by sensors and mesh networks) and show their frame header details.",
+   "category": "meters-paging",
+   "experimental": true
+  },
+  {
+   "id": "short-range-frames",
+   "name": "Short-Range Frames (EnOcean, Zigbee / 802.15.4, nRF24, Z-Wave)",
+   "summary": "See the radio frames of smart-home gadgets (EnOcean, Zigbee, nRF24, Z-Wave): headers only, never the content.",
+   "category": "meters-paging",
+   "experimental": true,
+   "legalNotice": "The EnOcean telegram-type names, function-group names and equipment-profile titles (213 titles) come from two MIT-licensed projects: enocean-js/eep-spec (Copyright (c) 2017 node-enocean) and kipe/enocean (Copyright (c) 2014-2016 Kimmo Huoman), MIT licence. Only identifier and title pairs were taken; no code. The full notice, with both licence texts, is enocean/THIRD-PARTY-NOTICES.md in the plugin source."
+  },
+  {
+   "id": "dvb-receiver",
+   "name": "DVB-S and DVB-T Receiver",
+   "summary": "Locks onto a digital TV transmission (DVB-S, DVB-S2 or DVB-T) and lists its channels. No picture or sound.",
+   "category": "broadcast",
+   "experimental": true
+  },
+  {
+   "id": "analogue-tv",
+   "name": "Analogue TV",
+   "summary": "Draws the black-and-white picture of an analogue TV channel (PAL or NTSC). No sound, no colour.",
+   "category": "broadcast",
+   "experimental": true
+  },
+  {
+   "id": "loran-c",
+   "name": "Loran-C Receiver",
+   "summary": "Look for the pulse groups of a Loran-C radio-navigation chain at 100 kHz and report timing between stations.",
+   "category": "maps-tools",
+   "experimental": true
+  },
+  {
+   "id": "uat-978",
+   "name": "UAT 978 MHz",
+   "summary": "See US general-aviation aircraft on 978 MHz drawn on the map with trails, from their UAT broadcasts.",
+   "category": "aircraft",
+   "experimental": true
+  },
+  {
+   "id": "vor-decoder",
+   "name": "VOR Navigation Decoder",
+   "summary": "Read the bearing you are on from an aviation VOR beacon, on a cockpit-style course indicator.",
+   "category": "aircraft",
+   "experimental": false
+  },
+  {
+   "id": "acars-decoder",
+   "name": "ACARS Aircraft Datalink Decoder",
+   "summary": "Prints the short data messages airliners send on the VHF airband, one line per message.",
+   "category": "aircraft",
+   "experimental": false
+  },
+  {
+   "id": "openmaptiles-basemap",
+   "name": "Map Imagery (OpenStreetMap)",
+   "summary": "Put street-level OpenStreetMap imagery under the aircraft, ship and station maps.",
+   "category": "maps-tools",
+   "experimental": false
+  },
+  {
+   "id": "example-decoder",
+   "name": "Example RMS Reporter",
+   "summary": "A developer sample, not a real decoder: it prints how loud the audio is.",
+   "category": "maps-tools",
+   "experimental": false
+  },
+  {
+   "id": "workbench",
+   "name": "Decoder Workbench",
+   "summary": "Decode every ACARS, weather-radio, paging or APRS channel in a band at once from one radio.",
+   "category": "maps-tools",
+   "experimental": false
+  },
+  {
+   "id": "adsb-decoder",
+   "name": "ADS-B Aircraft Decoder",
+   "summary": "See aircraft around you on a map, with flight trails, callsign, altitude, speed and a photo.",
+   "category": "aircraft",
+   "experimental": false,
+   "legalNotice": "From 1.13.0 this plugin makes internet requests, unless you untick 'Online aircraft info + photos' in its settings (it is ticked when you install). To look up who an aircraft is, it sends the aircraft's six-character ICAO address to foxsdr.com and, for an aircraft foxsdr.com does not know or when it cannot be reached, to api.adsbdb.com, a third-party service. To show a photo, when you open an aircraft's details, it sends the address to api.planespotters.net and then fetches the picture from the address Planespotters returns. Each request tells that server your internet address and which aircraft you looked up; the set of aircraft you can hear is a coarse indication of where your receiver is. foxsdr.com keeps no record of which addresses were asked about or by whom (see foxsdr.com/privacy.html). Photos are shown and not saved; details answers are cached on this PC. Unticking the setting stops all of these requests. If the Aircraft Info plugin is installed and running it makes the details lookup instead, and this plugin only asks for photos."
+  },
+  {
+   "id": "wmbus-decoder",
+   "name": "Wireless M-Bus Meter Decoder",
+   "summary": "Read the 868 MHz bursts of European heat, water, gas and electricity meters, and decrypt your own.",
+   "category": "meters-paging",
+   "experimental": true,
+   "legalNotice": "Wireless M-Bus telegrams carry a meter's number and, once decrypted, its consumption: personal data about whoever lives there. Receive and decode only your own meters, or meters you are authorised to read, and enter AES keys only for those. Using or disclosing the content of messages not addressed to you can be an offence in your country (in the UK, Wireless Telegraphy Act 2006 s.48). This plugin never transmits, and by default the plugin itself sends nothing over the network. If you switch on FoxSDR's web page, its decoded lines and pinned meters appear on it."
+  },
+  {
+   "id": "dab",
+   "name": "DAB / DAB+ Radio",
+   "summary": "Plays DAB and DAB+ digital radio stations from Band III, with station text and pictures.",
+   "category": "broadcast",
+   "experimental": true
+  },
+  {
+   "id": "aircraft-info",
+   "name": "Aircraft Info (registry lookup)",
+   "summary": "Adds registration, aircraft type and operator to the aircraft the ADS-B decoder shows.",
+   "category": "aircraft",
+   "experimental": false,
+   "legalNotice": "This plugin sends the ICAO address of every aircraft your receiver hears to foxsdr.com, and - for aircraft foxsdr.com does not know, or when it cannot be reached - to api.adsbdb.com, a third-party service, to look up its registry details. The set of aircraft you can hear is a coarse indication of where your receiver is located. foxsdr.com keeps no record of which addresses were asked about or by whom, only running totals (see foxsdr.com/privacy.html). The application itself never makes these requests; installing this plugin is what enables them. Do not install it if you do not want those lookups to leave your machine."
+  },
+  {
+   "id": "ais-decoder",
+   "name": "AIS Ship Tracking Decoder",
+   "summary": "See ships around you on a map and in a table, from their AIS broadcasts.",
+   "category": "marine",
+   "experimental": false
+  },
+  {
+   "id": "aprs-decoder",
+   "name": "APRS / AX.25 Packet Decoder",
+   "summary": "See amateur-radio APRS stations on a map, from the packets they send on 144.800 MHz.",
+   "category": "broadcast",
+   "experimental": false
+  },
+  {
+   "id": "stdc-decoder",
+   "name": "Inmarsat-C EGC and Inmarsat Aero (P channel)",
+   "summary": "Read Inmarsat-C ship safety broadcasts from satellite. Experimental: it has never decoded a real signal.",
+   "category": "marine",
+   "experimental": true,
+   "legalNotice": "This plugin decodes two services. Inmarsat-C carries SafetyNET maritime safety broadcasts, which are intended for general reception, but the same system also carries private ship-to-shore and shore-to-ship correspondence. Inmarsat Aero (a mode you switch on) carries messages between aircraft and the companies that operate them, which are not broadcasts for the public. In the United Kingdom it is an offence under section 48 of the Wireless Telegraphy Act 2006 to intercept a message you are not authorised to receive, or to disclose its contents, and comparable restrictions apply elsewhere. You are responsible for ensuring your use of this plugin is lawful where you are.\n\nSeparately, and just as importantly: this plugin is EXPERIMENTAL. Its decoding of the Inmarsat-C air interface rests on constants that have never been checked against a real transmission, and it will most likely decode nothing at all. Do not rely on it for any purpose, and in particular do not rely on it to receive safety or distress information."
+  },
+  {
+   "id": "hfdl-decoder",
+   "name": "HFDL Aircraft Datalink Decoder",
+   "summary": "Read HFDL, the HF radio link airliners use for data messages, log-ons and positions.",
+   "category": "aircraft",
+   "experimental": true,
+   "legalNotice": "HFDL carries messages between airliners and their airlines and air traffic control - operational and weather messages, engine and fuel data, crew and passenger-related traffic - and aircraft position reports. They are not addressed to you. In the United Kingdom it is an offence under section 48 of the Wireless Telegraphy Act 2006 to intercept a message you are not authorised to receive, or to disclose its contents, and comparable restrictions apply in many other jurisdictions; some permit reception but forbid disclosure or use. This plugin is distributed separately from the application, and is not included in it, so that installing it is your informed decision. You are responsible for ensuring that your use of it is lawful where you are.\n\nSeparately: this plugin is EXPERIMENTAL. It reads 300 bit/s HFDL traffic checked against one recording; other rates and several message types have never been checked against a real transmission. Do not rely on it for any purpose, and in particular do not rely on it for aviation-safety information."
+  },
+  {
+   "id": "pocsag-decoder",
+   "name": "POCSAG Pager Decoder",
+   "summary": "Read text pager messages sent over the air, listed in a table, with optional map markers.",
+   "category": "meters-paging",
+   "experimental": false,
+   "legalNotice": "This plugin decodes third-party radio paging messages. In the United Kingdom it is an offence under section 48 of the Wireless Telegraphy Act 2006 to intercept a message you are not authorised to receive, or to disclose its contents. Comparable restrictions apply in many other jurisdictions, and some permit reception but prohibit disclosure or use. Paging traffic frequently carries personal data, including medical information.\n\nThis plugin is distributed separately from the application, and is not included in it, so that installing it is your informed decision. You are responsible for ensuring that your use of it is lawful where you are."
+  },
+  {
+   "id": "flex-decoder",
+   "name": "FLEX Pager Decoder",
+   "summary": "Read FLEX pager messages and show each page's pager code and text.",
+   "category": "meters-paging",
+   "experimental": false,
+   "legalNotice": "This plugin decodes third-party radio paging messages. In the United Kingdom it is an offence under section 48 of the Wireless Telegraphy Act 2006 to intercept a message you are not authorised to receive, or to disclose its contents. Comparable restrictions apply in many other jurisdictions, and some permit reception but prohibit disclosure or use. Paging traffic frequently carries personal data, including medical information.\n\nThis plugin is distributed separately from the application, and is not included in it, so that installing it is your informed decision. You are responsible for ensuring that your use of it is lawful where you are."
+  },
+  {
+   "id": "eas-decoder",
+   "name": "EAS / SAME Alert Decoder",
+   "summary": "Read United States emergency and NOAA weather-radio alerts and show each one in plain words.",
+   "category": "broadcast",
+   "experimental": false,
+   "legalNotice": "THIS IS NOT AN ALERTING DEVICE. It decodes what it hears on the frequency it is tuned to. It has no county database and cannot tell you whether an alert applies where you are, it sounds no alarm, and a receiver tuned elsewhere, squelched shut, or simply not running is enough to miss an alert completely. Do not rely on it for safety information: use a certified NOAA Weather Radio receiver for warnings that matter.\n\nReceiving these broadcasts is lawful - they are public safety transmissions intended for general reception. Transmitting them is not. 47 CFR 11.45: \"No person may transmit or cause to transmit the EAS codes or Attention Signal, or a recording or simulation thereof, in any circumstance other than in an actual National, State or Local Area emergency or authorized test of the EAS.\" This plugin only receives. Do not put its output, or a recording of what it decoded, on the air."
+  },
+  {
+   "id": "epirb-decoder",
+   "name": "406 MHz Distress Beacon Decoder (EPIRB / ELT / PLB)",
+   "summary": "Listen for 406 MHz distress beacons from ships, aircraft and people, and show the beacon ID and country.",
+   "category": "marine",
+   "experimental": false,
+   "legalNotice": "THIS IS NOT AN ALERTING DEVICE AND IS NOT PART OF THE COSPAS-SARSAT SYSTEM. Real alerting is done by the satellites and the rescue co-ordination centres; this plugin only prints what your receiver happened to hear. A receiver tuned elsewhere, switched off, or without a usable antenna will miss a beacon completely, and nothing here sounds an alarm.\n\nIf it does decode a beacon that is not marked as a test, treat that as an emergency and report it to your national rescue co-ordination centre with the frequency, the time and the 15 Hex ID.\n\nReceiving is lawful. TRANSMITTING ON 406.0-406.1 MHz IS NOT: the band is reserved internationally for distress beacons, a false alert diverts search and rescue resources from real casualties, and it is an offence in most jurisdictions. Do not put a beacon on the air, or a recording of one, to test this."
+  },
+  {
+   "id": "navtex-dsc-decoder",
+   "name": "NAVTEX & DSC (marine)",
+   "summary": "Read NAVTEX ship safety warnings and distress and safety calls (DSC), and plot DSC positions on the map.",
+   "category": "marine",
+   "experimental": false,
+   "legalNotice": "THIS IS NOT A GMDSS WATCH RECEIVER AND IS NOT PART OF THE GMDSS. Nothing in this plugin sounds an alarm. A receiver that is tuned elsewhere, switched off, or without a usable antenna misses a call completely, and a line on a screen is no substitute for the radio watch the SOLAS Convention requires a ship to keep.\n\nA DISTRESS ALERT DECODED HERE IS REAL. If it decodes a DSC distress alert, relay or acknowledgement, or a NAVTEX message with subject letter D, contact the coastguard or your national rescue co-ordination centre with the frequency, the time, the MMSI and the position. Do not assume somebody else has heard it, and do not wait to see whether it repeats. Never transmit a distress alert or any DSC call to test a receiver: a false alert puts real people to work.\n\nReceiving is lawful. TRANSMITTING ON THE DSC DISTRESS AND SAFETY FREQUENCIES, OR ON 518, 490 OR 4209.5 kHz, IS NOT: those channels are reserved internationally for distress and safety traffic, and transmitting on them without authority is an offence in most jurisdictions.\n\nMost DSC calls are addressed to a particular ship or coast station: individual and group calls, their acknowledgements and position replies. Distress, urgency, safety and all-ships calls and NAVTEX broadcasts are meant for everybody; the addressed ones are not. In the United Kingdom it is an offence under section 48 of the Wireless Telegraphy Act 2006 to intercept a message you are not authorised to receive, or to disclose its contents, and comparable restrictions apply in many other jurisdictions. This plugin is distributed separately from the application, and is not included in it, so that installing it is your informed decision. You are responsible for ensuring that your use of it is lawful where you are."
+  },
+  {
+   "id": "satellites",
+   "name": "Satellites",
+   "summary": "See satellites live on the map, with pass times for your place and Doppler tuning for a downlink.",
+   "category": "satellites-weather",
+   "experimental": false
+  },
+  {
+   "id": "apt-decoder",
+   "name": "NOAA Weather Pictures (APT)",
+   "summary": "Draws NOAA APT weather pictures from a recording; the NOAA satellites are decommissioned.",
+   "category": "satellites-weather",
+   "experimental": false
+  },
+  {
+   "id": "lrpt-decoder",
+   "name": "Meteor-M LRPT Weather Pictures",
+   "summary": "Draw weather pictures from Meteor-M satellites passing overhead on 137 MHz.",
+   "category": "satellites-weather",
+   "experimental": true
+  },
+  {
+   "id": "goes",
+   "name": "GOES Weather Satellites (HRIT / LRIT)",
+   "summary": "Receive pictures and weather text from the GOES weather satellites over the Americas, using a dish.",
+   "category": "satellites-weather",
+   "experimental": false,
+   "legalNotice": "This decoder was written from public specifications and is MIT licensed. goestools by Pieter Noordhuis (BSD 2-Clause, Copyright (c) 2017 Pieter Noordhuis) was read as a reference for the handful of transmitter behaviours the published documents do not state; no code was copied from it. libaec (BSD 2-Clause, Mathis Rosenhauer and the Deutsches Klimarechenzentrum) was consulted for the meaning of the seven flag bits in the Rice header record, which no standard defines; no code was copied from it either. See src/goes/NOTICE in the plugin repository for the full attribution."
+  },
+  {
+   "id": "nearby-signal-catch",
+   "name": "Nearby Signal Catch",
+   "summary": "Spot a transmitter far stronger than the rest, usually close by; it tunes to it only if you allow it.",
+   "category": "broadcast",
+   "experimental": false,
+   "legalNotice": "This plugin finds strong transmissions and, if you allow it, moves your receiver onto them so that you hear them. It decodes nothing itself, but what you then listen to may be other people's radio traffic. In the United Kingdom it is an offence under section 48 of the Wireless Telegraphy Act 2006, without lawful authority, to use radio apparatus with intent to obtain information about the contents, sender or addressee of a message of which you are not an intended recipient, or to disclose such information; comparable restrictions apply in many other jurisdictions. What you may listen to depends on the service and on where you are. You are responsible for ensuring your use of this plugin is lawful."
+  },
+  {
+   "id": "dmr-monitor",
+   "name": "DMR and D-STAR Monitor (voice off by default)",
+   "summary": "Shows DMR calls (talkgroup, radio ID, colour code) and D-STAR, Fusion and dPMR signalling. Voice is off.",
+   "category": "broadcast",
+   "experimental": true,
+   "legalNotice": "This plugin decodes DMR signalling: talkgroups, radio IDs, colour codes and flags. Voice decoding is off until you switch it on, and nothing is decrypted - an encrypted call is reported as encrypted and its audio is muted. In the United Kingdom it is an offence under section 48 of the Wireless Telegraphy Act 2006 to intercept a message you are not authorised to receive, or to disclose it; using this plugin to receive transmissions that are not your own can be such an offence, and comparable restrictions apply in many other jurisdictions. Install it only if you accept that you alone are responsible for how you use it."
+  },
+  {
+   "id": "vdl2-decoder",
+   "name": "VDL Mode 2",
+   "summary": "Read airliners' digital messages (ACARS) and ground-station announcements on the VHF airband.",
+   "category": "aircraft",
+   "experimental": true,
+   "legalNotice": "This plugin decodes third-party aircraft data link messages: the text airliners and their ground stations send each other, which can include operational, commercial and sometimes personal information. In the United Kingdom it is an offence under section 48 of the Wireless Telegraphy Act 2006 to intercept a message you are not authorised to receive, or to disclose its contents. Comparable restrictions apply in many other jurisdictions, and some permit reception but prohibit disclosure or use.\n\nThis plugin is distributed separately from the application, and is not included in it, so that installing it is your informed decision. You are responsible for ensuring that your use of it is lawful where you are.\n\nIt is also EXPERIMENTAL and has been tried on one real recording only. It is not a safety tool and must never be relied on for anything to do with the operation of an aircraft."
+  },
+  {
+   "id": "demod-analyzer",
+   "name": "Demod Analyzer",
+   "summary": "Tells you what kind of digital signal you are tuned to (BPSK, QPSK, 8PSK or 16-QAM) and measures it.",
+   "category": "maps-tools",
+   "experimental": true
+  },
+  {
+   "id": "propagation-tools",
+   "name": "Propagation Tools",
+   "summary": "See which HF bands are likely open from your place, with a world map, beacon times and solar figures.",
+   "category": "maps-tools",
+   "experimental": true,
+   "legalNotice": "This plugin contains the VOACAP HF propagation software of the Institute for Telecommunication Sciences (ITS), NTIA, U.S. Department of Commerce, translated from Fortran to C by the FoxSDR project. NTIA's terms for copies and derivative works, word for word: \"Disclaimer: The downloads made available through links on this page contain software developed by NTIA. NTIA does not make any warranty of any kind, express, implied or statutory, including, without limitation, the implied warranty of merchantability, fitness for a particular purpose, non-infringement and data accuracy. NTIA does not warrant or make any representations regarding the use of the software or the results thereof, including but not limited to the correctness, accuracy, reliability or usefulness of the software or the results. You can use, copy, modify, and redistribute the NTIA-developed software upon your acceptance of these terms and conditions and upon your express agreement to provide appropriate acknowledgments of NTIA's ownership of and development of the software by keeping this exact text present in any copied or derivative works.\" The translation and its edits are the FoxSDR project's and carry no endorsement or warranty from NTIA/ITS or the U.S. Government. ITS's statement that its software is not subject to copyright protection is a statement about the United States. VOACAP's figures are monthly median predictions, not today's conditions. The full ITS and libf2c notices are in the plugin's README."
+  },
+  {
+   "id": "radiosonde-decoder",
+   "name": "Radiosondes",
+   "summary": "Follow weather balloons' radio probes on 400-406 MHz: their serial number, position, height and climb rate.",
+   "category": "satellites-weather",
+   "experimental": true
+  },
+  {
+   "id": "packet-tnc",
+   "name": "Packet TNC (KISS)",
+   "summary": "Let packet-radio programs such as Winlink Express and APRS clients use FoxSDR as their radio modem.",
+   "category": "maps-tools",
+   "experimental": true,
+   "legalNotice": "This plugin can make your radio TRANSMIT. A licensed amateur is required to transmit on amateur frequencies, and the operator must arm the transmitter on FoxSDR's TRANSMIT page for every session; nothing is radiated until you do. You alone are responsible for what your station emits: your licence, the frequency and band plan, your callsign and station identification, the deviation and bandwidth of the signal, the rules for third-party traffic and for the Winlink or packet network you connect to, and not interfering with other stations. The plugin's channel check is a courtesy, not a guarantee that a channel is free. Transmit only where, and as, your licence permits.\n\nIt is distributed separately from the application, and is not included in it, so that installing it is your informed decision. It is not affiliated with, endorsed by or sponsored by ARSFI or the Winlink Global Radio Email system."
+  },
+  {
+   "id": "solar-system-view",
+   "name": "Solar System View",
+   "summary": "A turning picture of the Sun, planets and Moon, with NASA and NOAA space-weather pictures and numbers.",
+   "category": "maps-tools",
+   "experimental": true,
+   "legalNotice": "This plugin contacts three servers on its own, over https, whenever a window of it is open and showing something that needs them: sdo.gsfc.nasa.gov (the SDO Sun pictures, at most one picture per channel every 15 minutes, only the channel on screen and the one before it), services.swpc.noaa.gov (solar wind every 5 minutes, Kp every 30, the LASCO picture every 15, the aurora grid every 10) and ccmc.gsfc.nasa.gov (NASA's DONKI CME list, once an hour). Each server sees your internet address and the plugin's name and version; the DONKI requests also carry two calendar dates. Nothing about you or your receiver is sent: the locator you may type into the settings stays on this computer. The SYSTEM page makes no request at all. Do not install it if you do not want those requests to leave your machine."
+  },
+  {
+   "id": "radio-email",
+   "name": "Radio Email (Winlink-compatible)",
+   "summary": "Read and send Winlink e-mail over the internet, with a mailbox. It never transmits by radio.",
+   "category": "maps-tools",
+   "experimental": true,
+   "legalNotice": "This plugin connects to the Winlink radio e-mail network, which is run by the Amateur Radio Safety Foundation, Inc. (ARSFI). FoxSDR and this plugin are not affiliated with or endorsed by ARSFI or the Winlink team; \"Winlink Global Radio Email\" is ARSFI's registered trade mark.\n\nWinlink is for licensed radio operators and authorised agencies: its terms say a new account's licence is validated and a user who cannot prove one is locked out. You need an amateur radio licence (or the authorisation of the agency you work for) and your own Winlink account and password, and you are responsible for using it within the rules of your licence. Winlink's terms and conditions apply to everything you send and receive through it - read them at https://winlink.org/terms_conditions . In short: messages are NOT private (gateway operators, administrators and, in some cases, authorities can read them); they are kept for 21 days; an account unused for 400 days is deleted; business use over amateur radio, obscene content and executable attachments are not allowed.\n\nWhen you press CONNECT, or on the automatic schedule you set, this plugin sends your callsign and the messages you wrote to server.winlink.org over an unencrypted connection. You are responsible for what you send.\n\nThis plugin is distributed separately from the application, and is not included in it, so that installing it is your informed decision."
+  },
+  {
+   "id": "nrsc5-radio-dynamic",
+   "name": "IBOC Radio (nrsc5 library)",
+   "summary": "Listen to HD Radio digital stations with station and track information, using a library you add yourself.",
+   "category": "broadcast",
+   "experimental": true,
+   "legalNotice": "This plugin contains no decoder. It loads the libnrsc5 library you obtained with NRSC5 Studio or built from nrsc5 (GNU GPL v3); the HD Radio system and its audio codec are understood to be patented by iBiquity/Xperi and no licence is granted by anyone here.\n\nThe plugin itself is free software released under the MIT licence. libnrsc5 is a separate program's library, licensed by its authors under the GNU General Public License, version 3, and is not part of this plugin or of FoxSDR; FoxSDR does not include, supply or download it. The plugin finds it on your computer, checks the file, loads it and gives it I/Q samples. Whether you may lawfully use or redistribute a decoder for the HD Radio codec depends on where you are: you alone are responsible for assessing your own position. \"HD Radio\" is a trademark of iBiquity Digital Corporation; this project is not affiliated with or endorsed by iBiquity, Xperi, the authors of nrsc5 or NRSC5 Studio.\n\nTo find the library it lists the folders in your Downloads, Desktop, user, Programs and Program Files folders (names only) and opens the library file; it opens no network connection. It reads broadcast radio only, and has been tested against one recorded HD Radio capture and a simulated receiver, and never against a live antenna inside FoxSDR."
+  },
+  {
+   "id": "station-labels",
+   "name": "Station Labels (EiBi)",
+   "summary": "Put name labels on the waterfall for shortwave broadcasters that are on the air now.",
+   "category": "broadcast",
+   "experimental": true
+  },
+  {
+   "id": "dx-spots",
+   "name": "DX Spots (HamQTH, PSK Reporter, your DX cluster node)",
+   "summary": "See where other people have recently heard distant stations, as labels on the waterfall.",
+   "category": "maps-tools",
+   "experimental": true
+  },
+  {
+   "id": "synop-decoder",
+   "name": "Weather Report (SYNOP) Decoder",
+   "summary": "Turn coded weather reports sent by radio teleprinter into one readable line each.",
+   "category": "satellites-weather",
+   "experimental": true
+  },
+  {
+   "id": "wifi-occupancy",
+   "name": "Wi-Fi Occupancy",
+   "summary": "Measure how busy each Wi-Fi channel (1 to 13) is in the 2.4 GHz band. Energy only; it decodes nothing.",
+   "category": "maps-tools",
+   "experimental": true
+  },
+  {
+   "id": "lte-cell-search",
+   "name": "LTE Cell Search",
+   "summary": "Find nearby LTE mobile-phone cells and read their cell number, timing and bandwidth.",
+   "category": "broadcast",
+   "experimental": true
+  },
+  {
+   "id": "gsm-broadcast",
+   "name": "GSM Broadcast",
+   "summary": "Finds GSM mobile cells by itself and reads what each one announces: its cell, area, network and country codes and its neighbours.",
+   "category": "broadcast",
+   "experimental": true
+  },
+  {
+   "id": "ble-advertising",
+   "name": "Bluetooth LE Advertising",
+   "summary": "Lists Bluetooth LE devices announcing themselves nearby, and drones that broadcast Remote ID.",
+   "category": "meters-paging",
+   "experimental": true
+  },
+  {
+   "id": "ale-decoder",
+   "name": "ALE Link Establishment Decoder",
+   "summary": "Reads the calls and test signals of HF radio stations (ALE) and scores how good each link is.",
+   "category": "meters-paging",
+   "experimental": true
+  },
+  {
+   "id": "hfarq-decoder",
+   "name": "SITOR-A, ARQ and FEC Telex Decoder",
+   "summary": "Read maritime and other HF radio-telex text: SITOR-A, ARQ-M, ARQ-E3, ARQ-E, G-TOR and Twinplex.",
+   "category": "broadcast",
+   "experimental": true
+  },
+  {
+   "id": "hf-keyboard-modes",
+   "name": "PSK31, Olivia, MFSK16 and DominoEX Decoder",
+   "summary": "Read PSK31 (also PSK63 and PSK125), Olivia, MFSK16 and DominoEX typed-text chat on the HF bands.",
+   "category": "broadcast",
+   "experimental": true
+  },
+  {
+   "id": "metar",
+   "name": "METAR Airport Weather",
+   "summary": "Show decoded airport weather reports (METAR) for airports you choose, from NOAA's Aviation Weather Center.",
+   "category": "satellites-weather",
+   "experimental": true
+  },
+  {
+   "id": "fmsfsk-decoder",
+   "name": "FSK Status Telegrams: FMS and End-of-Train",
+   "summary": "Read German FMS status messages, and experimentally end-of-train bursts, from FM voice channels.",
+   "category": "meters-paging",
+   "experimental": true
+  },
+  {
+   "id": "clipfsk-decoder",
+   "name": "Caller ID (CLIP) Decoder",
+   "summary": "Reads caller-ID bursts of European analogue phone lines from audio; numbers and names hidden by default.",
+   "category": "meters-paging",
+   "experimental": true
+  },
+  {
+   "id": "gsc-decoder",
+   "name": "GSC Golay Pager Decoder",
+   "summary": "Show the raw code words of older GSC pager transmissions; it cannot read pager numbers or messages.",
+   "category": "meters-paging",
+   "experimental": true
+  },
+  {
+   "id": "voice-inversion-detector",
+   "name": "Voice Inversion Detector",
+   "summary": "Tell when speech you are listening to is scrambled by simple frequency inversion. It never unscrambles it.",
+   "category": "meters-paging",
+   "experimental": true
+  },
+  {
+   "id": "fpv-detector",
+   "name": "FPV Video Link Detector",
+   "summary": "Tell whether an analogue FPV drone video link is on the air at 5.8 GHz, and how strong it is.",
+   "category": "maps-tools",
+   "experimental": true
+  },
+  {
+   "id": "signal-identifier",
+   "name": "Signal Identifier (MIL-STD-188-110, STANAG 4285, PACTOR and reference table)",
+   "summary": "Tell what kind of radio signal you are tuned to, by measuring it against a table of 97 known signals.",
+   "category": "maps-tools",
+   "experimental": true
+  },
+  {
+   "id": "fox-hunt",
+   "name": "Fox Hunt Homing Aid",
+   "summary": "Turn signal strength into a rising pitch or faster beeps to help you find a hidden transmitter.",
+   "category": "maps-tools",
+   "experimental": true
+  },
+  {
+   "id": "meteor-ping",
+   "name": "Meteor Scatter Ping Counter",
+   "summary": "Count meteor echoes of a steady VHF carrier such as 143.050 MHz, per hour, and optionally save the counts.",
+   "category": "maps-tools",
+   "experimental": true
+  },
+  {
+   "id": "touchstone-viewer",
+   "name": "Touchstone Viewer",
+   "summary": "Open an antenna-analyser sweep file (.s1p or .s2p) and see SWR, impedance and a Smith chart.",
+   "category": "maps-tools",
+   "experimental": true
+  },
+  {
+   "id": "clip-uploader",
+   "name": "Clip Uploader",
+   "summary": "Sends finished recordings from a folder to a web server on your PC or LAN. Off until you switch it on.",
+   "category": "maps-tools",
+   "experimental": true
+  },
+  {
+   "id": "effect-chain",
+   "name": "Effect Chain",
+   "summary": "Pass the sound you hear through up to eight audio effects (VST3) that you supply yourself.",
+   "category": "maps-tools",
+   "experimental": true,
+   "legalNotice": "VST is a registered trademark of Steinberg Media Technologies GmbH. This plugin is built with the Steinberg VST 3 SDK, which is under the MIT licence (copyright 2026 Steinberg Media Technologies GmbH); the licence text is in the plugin's notice file. The effects you load are other people's programs, run inside FoxSDR without a sandbox, and are not supplied, checked or supported by this project."
+  },
+  {
+   "id": "screen-recorder",
+   "name": "Window Recorder",
+   "summary": "Record a short video or picture files of FoxSDR's own window, only when you allow it.",
+   "category": "maps-tools",
+   "experimental": true
+  },
+  {
+   "id": "cquam-stereo",
+   "name": "AM Stereo (C-QUAM)",
+   "summary": "Plays an AM stereo (C-QUAM) station in stereo through FoxSDR's speakers.",
+   "category": "broadcast",
+   "experimental": true
+  },
+  {
+   "id": "rig-link",
+   "name": "Rig Link (DXLab Commander, N1MM+, FLRig)",
+   "summary": "Make FoxSDR follow the frequency of DXLab Commander, N1MM+ or FLRig on this PC. Read-only.",
+   "category": "maps-tools",
+   "experimental": true
+  },
+  {
+   "id": "p25-trunk",
+   "name": "P25 Trunk Follower",
+   "summary": "Read the control channel of a P25 trunked radio system and list which talkgroup gets which channel. No voice.",
+   "category": "broadcast",
+   "experimental": true,
+   "legalNotice": "This plugin reads the control channel of P25 radio systems and can follow talkgroups you list. It does not decode voice and does not decrypt anything - an encrypted call is reported as encrypted and is never followed. In the United Kingdom it is an offence under section 48 of the Wireless Telegraphy Act 2006 to intercept a message you are not authorised to receive, or to disclose it, and comparable restrictions apply in many other jurisdictions. Install it only if you accept that you alone are responsible for how you use it."
+  },
+  {
+   "id": "tait-ccdi",
+   "name": "Tait CCDI Monitor",
+   "summary": "Show what a Tait 8000-series radio reports: receiving, transmitting, channel and power. Read only.",
+   "category": "meters-paging",
+   "experimental": true
+  },
+  {
+   "id": "falcon9-legacy",
+   "name": "Falcon 9 Legacy Telemetry",
+   "summary": "Read old recordings, made before April 2021, of the Falcon 9 second stage telemetry downlink.",
+   "category": "satellites-weather",
+   "experimental": true,
+   "legalNotice": "This plugin decodes recordings of the unencrypted Falcon 9 downlink as it was before April 2021. It holds no key, does not attempt to decrypt anything and transmits nothing. Receiving signals that are not meant for you can be an offence under the law where you live; install it only if you accept that you alone are responsible for how you use it."
+  },
+  {
+   "id": "call-uploader",
+   "name": "Call Uploader (Rdio Scanner)",
+   "summary": "Sends finished call recordings from a folder to a Rdio Scanner server you name. Off until you switch it on.",
+   "category": "maps-tools",
+   "experimental": true,
+   "legalNotice": "When you switch it on, this plugin sends your call recordings, with their frequency, time, your key and the system names you type, to the server address you give it, over plain http with no encryption. It contacts nothing else, and nothing at all until you switch it on. Do not use it for recordings you are not allowed to pass on, and do not switch it on if you do not want that data to leave this computer."
+  },
+  {
+   "id": "radar-sweep",
+   "name": "Radar Sweep",
+   "summary": "Find the air-traffic radars around you and rough positions of aircraft that do not broadcast their own.",
+   "category": "aircraft",
+   "experimental": false,
+   "legalNotice": "Radar Sweep listens to the replies that aircraft transponders send to secondary surveillance radars (Mode A/C) and to ADS-B, and works out where those radars are. Whether you may receive and use these signals is a matter of the law where you are, and the law differs from country to country: in the United Kingdom, for example, it is an offence under section 48 of the Wireless Telegraphy Act 2006 to intercept a message you are not authorised to receive or to disclose its contents. It is your responsibility to check that receiving and using these signals is lawful where you are before you run this plugin. It is available to everyone, and is distributed separately from the application, so that installing it is your informed decision."
+  },
+  {
+   "id": "freq-counter",
+   "name": "Frequency Counter",
+   "summary": "Measure the frequency of a steady carrier near the tuned channel and say how sure the reading is.",
+   "category": "maps-tools",
+   "experimental": true
+  },
+  {
+   "id": "sid-monitor",
+   "name": "SID Monitor",
+   "summary": "Log the strength of very-low-frequency radio stations you name, to spot sudden changes from solar flares.",
+   "category": "maps-tools",
+   "experimental": true
+  },
+  {
+   "id": "companion-multimon",
+   "name": "POCSAG, FLEX, DTMF and pager tones - multimon-ng companion",
+   "summary": "Decodes pager (POCSAG, FLEX), DTMF, alert and other tone signals with the multimon-ng helper program.",
+   "category": "companions",
+   "experimental": true,
+   "legalNotice": "The companion program is separate software under its own licence (GPL-2.0-or-later) and is not included. Nothing here decodes encrypted traffic or transmits. Check what you may receive where you live."
+  },
+  {
+   "id": "companion-hfmodes",
+   "name": "HF telegraphy: ARQ-E, SITOR, CIS 36-50, CROWD36 - OnAir companion",
+   "summary": "Decodes HF radio telegraphy (ARQ-E, SITOR, CIS 36-50, CROWD36 and more) with the OnAir helper program.",
+   "category": "companions",
+   "experimental": true,
+   "legalNotice": "The companion program is separate software under its own licence (GPL-3.0-or-later) and is not included. Nothing here decodes encrypted traffic or transmits. Check what you may receive where you live."
+  },
+  {
+   "id": "companion-trunkfmt",
+   "name": "Fleetsync II, MPT 1327, LTR, Tait and LoJack signalling - sdrtrunk companion",
+   "summary": "Decodes Fleetsync II, MPT 1327, LTR, Tait and LoJack radio signalling with the sdrtrunk helper program.",
+   "category": "companions",
+   "experimental": true,
+   "legalNotice": "The companion program is separate software under its own licence (GPL-3.0-or-later) and is not included. Nothing here decodes encrypted traffic or transmits. Check what you may receive where you live."
+  },
+  {
+   "id": "companion-atn",
+   "name": "VDL2 ATN and CPDLC upper layers - dumpvdl2 companion",
+   "summary": "Decodes pilot-controller (CPDLC) messages from a file of aircraft VDL2 frames, using a helper program.",
+   "category": "companions",
+   "experimental": true,
+   "legalNotice": "The companion program is separate software under its own licence (GPL-3.0-or-later) and is not included. Nothing here decodes encrypted traffic or transmits. Check what you may receive where you live."
+  },
+  {
+   "id": "companion-rtl433",
+   "name": "433, 868 and 915 MHz weather, TPMS and sensors - rtl_433 companion",
+   "summary": "Reads 433, 868 and 915 MHz sensors (weather, tyre pressure, doorbells, meters) with the rtl_433 helper.",
+   "category": "companions",
+   "experimental": true,
+   "legalNotice": "The companion program is separate software under its own licence (GPL-2.0-or-later) and is not included. Nothing here decodes encrypted traffic or transmits. Check what you may receive where you live."
+  },
+  {
+   "id": "companion-packet",
+   "name": "AX.25 and APRS packet radio - Dire Wolf companion",
+   "summary": "Decodes AX.25 and APRS packet radio (300, 1200 and 9600 baud) with the Dire Wolf helper; APRS goes on the map.",
+   "category": "companions",
+   "experimental": true,
+   "legalNotice": "The companion program is separate software under its own licence (GPL-2.0-or-later) and is not included. Nothing here decodes encrypted traffic or transmits. Check what you may receive where you live."
+  },
+  {
+   "id": "companion-js8",
+   "name": "JS8 digital mode - JS8Call companion",
+   "summary": "Decodes JS8, an amateur-radio weak-signal mode, with the JS8Call helper program.",
+   "category": "companions",
+   "experimental": true,
+   "legalNotice": "The companion program is separate software under its own licence (GPL-3.0-only) and is not included. Nothing here decodes encrypted traffic or transmits. Check what you may receive where you live."
+  },
+  {
+   "id": "companion-stdc",
+   "name": "Inmarsat-C (STD-C) - inmarsatc companion",
+   "summary": "Decodes Inmarsat-C (STD-C) satellite text broadcasts with the inmarsatc helper program.",
+   "category": "companions",
+   "experimental": true,
+   "legalNotice": "The companion program is separate software under its own licence (GPL-3.0) and is not included. Nothing here decodes encrypted traffic or transmits. Check what you may receive where you live."
+  },
+  {
+   "id": "companion-sondes",
+   "name": "Radiosondes: RS92, MRZ, LMS6, MK2A - rs1729 radiosonde decoders companion",
+   "summary": "Follows weather balloons of types RS92, MRZ, LMS6, MK2A and others with the rs1729 helper decoders.",
+   "category": "companions",
+   "experimental": true,
+   "legalNotice": "The companion program is separate software under its own licence (GPL-3.0-only) and is not included. Nothing here decodes encrypted traffic or transmits. Check what you may receive where you live."
+  },
+  {
+   "id": "companion-trunkctl",
+   "name": "SmartNet and EDACS trunking - trunk-recorder and edacs-fm companion",
+   "summary": "Reads SmartNet and EDACS trunked-radio control channels with the trunk-recorder and edacs-fm helpers.",
+   "category": "companions",
+   "experimental": true,
+   "legalNotice": "The companion program is separate software under its own licence (GPL-3.0-only) and is not included. Nothing here decodes encrypted traffic or transmits. Check what you may receive where you live."
+  },
+  {
+   "id": "companion-weakmodes",
+   "name": "FT2, MSK144 and JT9 - WSJT-X companion",
+   "summary": "Decodes the amateur weak-signal modes FT2, MSK144 and JT9 with the WSJT-X helper program.",
+   "category": "companions",
+   "experimental": true,
+   "legalNotice": "The companion program is separate software under its own licence (GPL-3.0-or-later) and is not included. Nothing here decodes encrypted traffic or transmits. Check what you may receive where you live."
+  },
+  {
+   "id": "companion-weakmodes2",
+   "name": "FST4, FST4W and Q65 - WSJT-X and OnAir companion",
+   "summary": "Decodes the amateur weak-signal modes FST4, FST4W and Q65 with the WSJT-X and OnAir helpers.",
+   "category": "companions",
+   "experimental": true,
+   "legalNotice": "The companion program is separate software under its own licence (GPL-3.0-or-later) and is not included. Nothing here decodes encrypted traffic or transmits. Check what you may receive where you live."
+  },
+  {
+   "id": "companion-fldigimodes",
+   "name": "Olivia, Contestia, MFSK, MT63 and THOR - fldigi companion",
+   "summary": "Decodes the amateur modes Olivia, Contestia, MFSK, MT63 and THOR with the fldigi helper program.",
+   "category": "companions",
+   "experimental": true,
+   "legalNotice": "The companion program is separate software under its own licence (GPL-3.0-only) and is not included. Nothing here decodes encrypted traffic or transmits. Check what you may receive where you live."
+  },
+  {
+   "id": "companion-hfdl",
+   "name": "HFDL aircraft data link - dumphfdl companion",
+   "summary": "Decodes HFDL, the HF data link airliners use, and puts aircraft that report a position on the map.",
+   "category": "companions",
+   "experimental": true,
+   "legalNotice": "The companion program is separate software under its own licence (GPL-3.0-or-later) and is not included. Nothing here decodes encrypted traffic or transmits. Check what you may receive where you live."
+  },
+  {
+   "id": "companion-msumrcal",
+   "name": "Meteor MSU-MR calibration - SatDump companion",
+   "summary": "Shows Meteor satellite infrared calibration lines read from a text file, using a helper program.",
+   "category": "companions",
+   "experimental": true,
+   "legalNotice": "The companion program is separate software under its own licence (GPL-3.0-only) and is not included. Nothing here decodes encrypted traffic or transmits. Check what you may receive where you live."
+  },
+  {
+   "id": "companion-mdc",
+   "name": "MDC-1200 and Fleetsync I - mdc-encode-decode companion",
+   "summary": "Decodes MDC-1200 and Fleetsync I two-way radio signalling (Motorola, Kenwood) with a helper program.",
+   "category": "companions",
+   "experimental": true,
+   "legalNotice": "The companion program is separate software under its own licence (GPL-2.0-only) and is not included. Nothing here decodes encrypted traffic or transmits. Check what you may receive where you live."
+  },
+  {
+   "id": "python-script",
+   "name": "Python Script",
+   "summary": "Run your own Python script on the radio's raw signal and see the text it prints or returns.",
+   "category": "maps-tools",
+   "experimental": true
+  },
+  {
+   "id": "python-script-audio",
+   "name": "Python Script (audio)",
+   "summary": "Run your own Python script on demodulated audio (the sound you hear) and see the text it prints.",
+   "category": "maps-tools",
+   "experimental": true
+  },
+  {
+   "id": "operator-log",
+   "name": "Operator log",
+   "summary": "Keep a log of the ships and aircraft heard by your ADS-B, AIS, ACARS, VDL2 and HFDL decoders.",
+   "category": "maps-tools",
+   "experimental": false
+  },
+  {
+   "id": "radio-astronomy",
+   "name": "Radio Astronomy",
+   "summary": "Watch the hydrogen line (1420.405751 MHz) in the sky, with a signal-power meter and a sky map.",
+   "category": "maps-tools",
+   "experimental": true
+  },
+  {
+   "id": "antenna-calculators",
+   "name": "Antenna Calculators",
+   "summary": "Works out dipole, quarter-wave, J-pole and Yagi sizes, coax loss and SWR for one frequency.",
+   "category": "maps-tools",
+   "experimental": false
+  }
+ ]
+}
