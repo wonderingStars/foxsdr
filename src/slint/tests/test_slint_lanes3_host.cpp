@@ -43,6 +43,10 @@ int main() {
     CHECK(rolloverJson("", "", false).ok);
     CHECK(rolloverReadout("{\"maxMB\":100,\"maxSeconds\":600,\"align\":true}") == "100 MB or 10 minutes, on the clock");
     CHECK(rolloverReadout("{\"maxMB\":0,\"maxSeconds\":0,\"align\":false}").empty());
+    // NUMBERS INSIDE THE TEXT (0.99.121 join, hand change f): the number sits inside ONE key per sentence ("%s minutes", "Save the last %d minutes"), so a language that changes the word by the number can;
+    // the English comes out exactly as it did with the number and the word side by side (a count of 1 still reads "1 minutes" in English, as before)
+    CHECK(minutesText("0") == "0 minutes" && minutesText("1") == "1 minutes" && minutesText("2") == "2 minutes" && minutesText("1440") == "1440 minutes" && minutesText("2.5") == "2.5 minutes");
+    CHECK(saveLastMinutesText(0) == "Save the last 0 minutes" && saveLastMinutesText(1) == "Save the last 1 minutes" && saveLastMinutesText(2) == "Save the last 2 minutes" && saveLastMinutesText(1440) == "Save the last 1440 minutes");
 
     // ---- clips and the replay buffer (G3-03, G3-09, G3-02)
     { ClipFields f; f.enabled = true; const auto b = clipsJson(f); CHECK(b.ok); CHECK(json::parse(b.text)["maxClipS"] == 600); }

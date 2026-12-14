@@ -180,6 +180,8 @@ bool applyToEngine(const FoxEngineApi* api, FoxSession* session, const cs::Setup
         send(c);
     }
     if ((o.radio == cs::RadioOutcome::Working || o.radio == cs::RadioOutcome::WorkingNoSignal) && !o.radioId.empty()) { selectRadioById(io, o.radioId); }
+    // the sound output the person heard the tune on (the Windows default is no choice: the engine keeps its own): through the engine's own AUDIO_DEVICE command (the join, hand change e)
+    if (o.soundHeard && !o.soundOutput.empty()) { (void)selectOutputByName(io, o.soundOutput); }
     return true;
 }
 

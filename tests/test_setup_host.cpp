@@ -317,6 +317,8 @@ void testWholeRunAndTheEnd() {
     driveToLook(r);
     SetupView v = r.host->view();
     CHECK(v.pluginCount > 0);
+    // the count is INSIDE the sentence (0.99.121 join, hand change f): one translatable text, singular for one
+    CHECK(v.title == (v.pluginCount == 1 ? std::string("1 plugin works with your setup") : std::to_string(v.pluginCount) + " plugins work with your setup"));
     CHECK(r.host->act("plug.none"));
     CHECK(r.screen() == Screen::Look);
     CHECK(r.store->calls.empty());                                    // no plugins asked for, none installed
@@ -338,10 +340,12 @@ void testWholeRunAndTheEnd() {
     CHECK(!cfg.telemetryEnabled);                                     // the person turned it off
     CHECK(cfg.rxPositionSet);
     CHECK(cfg.sourceKind == "rtlsdr");
-    // the look: ONE writer for its three stores. Classic is remembered through the hand-over's choice file, uiLook says "classic", and SV1's writer is told (so its saved Simple choice goes OFF)
+    // the look: ONE writer for its three stores. Classic is remembered through the hand-over's choice file, uiLook says "classic", and SV1's writer is NOT told (the Simple memory is left as it was; 14 Dec 2026 decision)
     CHECK(handover::readChoice((r.dir / "config.json").string()) == handover::Window::Legacy);
     CHECK(cfg.uiLook == "classic");
-    CHECK(r.viewChoices.size() == 1 && r.viewChoices[0] == Look::Classic);
+    // CHANGED 14 Dec 2026 (the main session's decision on the fold of setLook into windowmode::setMode; the owner can overrule it): the Classic choice does NOT tell SV1's writer, so the Simple memory
+    // stays as it was. Was: CHECK(r.viewChoices.size() == 1 && r.viewChoices[0] == Look::Classic).
+    CHECK(r.viewChoices.empty());
     // recorded, not started: opening FoxSDR is the person's button, and ends the setup window; nothing ran
     CHECK(!r.host->openedFoxSdr());
     CHECK(r.host->act("done.open"));

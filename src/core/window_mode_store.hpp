@@ -16,10 +16,9 @@
 //
 // LEGACY AND THE SIMPLE MEMORY. Legacy has no Simple view, so it does not touch "simpleview": coming back to the new window opens the face it had. agree() says exactly that.
 //
-// MERGE NOTE. Lane SW1's core::setup::setLook (src/core/setup_look.hpp, branch fix121/setup-window) is a second function with the same job for the first-run setup. The merge must fold this
-// one and that one into one: replace the body of setMode (keep its name and signature, so both windows' single call site stays) with a call to setLook, and delete the duplicate rules.
-// One difference to settle at the fold: setLook tells SV1's writer on EVERY look (also Standard and Legacy); setMode leaves the Simple memory alone for Legacy, so a failed or later return to
-// the new window shows the face the person had.
+// FOLDED (0.99.121 join, 14 Dec 2026). Lane SW1's core::setup::setLook (src/core/setup_look.hpp) was a second function with the same job for the first-run setup; it is now a thin call into THIS one
+// (setMode keeps its name and signature, so both windows' call sites stay). The one difference of the two lanes was settled by the main session (the owner can overrule it): Legacy leaves the Simple
+// memory alone, so a failed or later return to the new window shows the face the person had; Simple and Standard still tell SV1's writer, from both callers.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #ifndef CASCADE_CORE_WINDOW_MODE_STORE_HPP

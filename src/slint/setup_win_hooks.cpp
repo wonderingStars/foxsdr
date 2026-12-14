@@ -92,6 +92,21 @@ std::string rowFor(EngineIo& io, const std::string& family, int nth) {
     return std::string();
 }
 
+bool selectOutputByName(EngineIo& io, const std::string& name) {
+    if (name.empty() || !io.readList || !io.submit) { return false; }
+    for (std::uint32_t i = 0;; ++i) {
+        FoxListItem item{};
+        item.structSize = sizeof(item);
+        if (io.readList(FOXAPI_LIST_AUDIO_DEVICES, i, &item) <= static_cast<std::int32_t>(i)) { break; }
+        if (name != item.name) { continue; }
+        FoxCommand c = cmd(FOXAPI_OP_AUDIO_DEVICE);
+        c.ival[0] = static_cast<long long>(item.value[0]);
+        send(io, c);
+        return true;
+    }
+    return false;
+}
+
 // ---- the listen: THE ONE FUNCTION lane NS1's judge joins at -----------------------------------------------------------------------------------------------------------------------
 // One LOOK = the radio tuned to kSteps centres a little under one window apart (so a station sits at a different offset in every frame, which is how the judge takes the radio's own
 // artefacts out), a few settled frames averaged at each, all handed to cascade::core::signal::SignalLook. The second look starts half a step along, so a signal between two centres of

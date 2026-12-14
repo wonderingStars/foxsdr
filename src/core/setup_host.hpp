@@ -160,7 +160,7 @@ struct SetupView {
 struct FinishPorts {
     std::string configPath;                                   // config.json of this profile ("" = a hermetic run: nothing is saved)
     bool storePackage = false;
-    // SV1's one writer of the saved Simple view choice, called with EVERY look (Simple turns it on, the others off). Returns false when it could not be saved. Store 2 of setLook().
+    // SV1's one writer of the saved Simple view choice, told Simple (on) and Standard (off); the Classic choice leaves it as it was (windowmode::setMode, the one rule). Returns false when it could not be saved. Store 2 of setLook().
     std::function<bool(Look)> saveViewChoice;
     // Store 1 of setLook(): AppConfig::uiLook through the running engine's interface half (setupwin::liveLookPorts). Empty: the file.
     std::function<bool(Look)> saveUiLook;

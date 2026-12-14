@@ -588,7 +588,8 @@ void SetupHost::buildPlugins(SetupView& v) {
     }
     if (scr == Screen::PluginsAsk) {
         v.pluginCount = static_cast<int>(fit.installAllCount());
-        v.title = tr("plugins work with your setup");
+        // THE NUMBER INSIDE THE SENTENCE (0.99.121 join, hand change f): one key holds it ("%d plugins work with your setup"; "%d plugin works with your setup" for one), so a language that changes the word by the number can.
+        v.title = v.pluginCount == 1 ? fmt1(tr("%d plugin works with your setup"), v.pluginCount) : fmt1(tr("%d plugins work with your setup"), v.pluginCount);
         const SetupOutcome oc = flow_.outcome();
         const std::string radio = flow_.radioOutcome() == RadioOutcome::None || oc.radioName.empty() ? std::string(tr("No radio yet")) : oc.radioName;
         std::string joined;

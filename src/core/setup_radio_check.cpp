@@ -405,7 +405,7 @@ std::string driverUndoLine() {
 
 std::string driverUndoSteps() {
     return tr("To go back: open Device Manager, right-click the radio (it is listed as WinUsb Device), choose Properties, open the Driver tab and press Roll Back Driver. If that button is greyed out, "
-              "Windows has no earlier driver to go back to: choose Uninstall device instead, leave \"Delete the driver software for this device\" unticked, then unplug the radio and plug it back in.");
+              "Windows has no earlier driver to go back to: choose Uninstall device instead, leave the box that offers to delete or remove the driver unticked, then unplug the radio and plug it back in.");
 }
 
 // --- the persisted flag and the sheet ---------------------------------------------------------------------------------------
@@ -799,7 +799,7 @@ void RadioCheck::finishRun(std::vector<Evaluated>& all, bool cannotCheck, bool v
     case Verdict::NoSignal:
         if (snap_.undecided) {
             snap_.title = tr("Your radio works");
-            snap_.subtitle = tr("FoxSDR could not finish listening yet. Look again, or carry on.");
+            snap_.subtitle = tr("FoxSDR could not finish listening yet. Check again, or carry on.");
         } else {
             snap_.title = tr("Your radio works, but it hears nothing");
             snap_.subtitle = tr("Check that the antenna is plugged into the radio.");

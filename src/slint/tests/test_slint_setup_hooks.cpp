@@ -7,12 +7,16 @@
 //   L4  a radio that sends no frames at all: no samples, not undecided (the check's own "no samples" rule handles it)
 //   L5  a radio that will not retune (clamped): too few centres judged: undecided, not "no signal"
 //   L6  the commands: only SET_CENTRE (receive only), six centres, the second look half a step along
+//   O1  the chosen sound output is applied through the engine's own AUDIO_DEVICE command, by the engine's own number for the device with that name (0.99.121 join, hand change e)
+//   O2  no name (the Windows default), a name the engine does not list, or an engine with no list: nothing is sent and the answer says so
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
 #include <set>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "setup_win_hooks.hpp"
@@ -20,6 +24,7 @@
 
 using foxsdr::setupwin::EngineIo;
 using foxsdr::setupwin::listenWith;
+using foxsdr::setupwin::selectOutputByName;
 namespace sc = cascade::core::setupcheck;
 
 namespace {
@@ -158,9 +163,51 @@ void testTheCommandsAreReceiveOnlyAndSpreadTheCentres() {
     CHECK(!r2.commanded.empty() && std::fabs(r2.commanded.front() - (r2.base + (0.0 - 2.0 + 0.5) * 0.8 * r2.span)) < 1.0);   // the second look starts half a step along
 }
 
+// THE ENGINE'S SINKS LIST: names and the numbers AUDIO_DEVICE takes (value[0]).
+EngineIo outputsEngine(const std::vector<std::pair<std::string, long long>>& devices, std::vector<FoxCommand>& sent) {
+    EngineIo e;
+    e.readList = [devices](std::uint32_t list, std::uint32_t index, FoxListItem* out) -> std::int32_t {
+        if (list != FOXAPI_LIST_AUDIO_DEVICES) { return 0; }
+        if (index < devices.size()) {
+            *out = FoxListItem{};
+            out->structSize = sizeof(*out);
+            std::snprintf(out->name, sizeof(out->name), "%s", devices[index].first.c_str());
+            out->value[0] = static_cast<double>(devices[index].second);
+        }
+        return static_cast<std::int32_t>(devices.size());
+    };
+    e.submit = [&sent](const FoxCommand& c) { sent.push_back(c); };
+    return e;
+}
+
+void testTheChosenOutputIsApplied() {
+    std::vector<FoxCommand> sent;
+    EngineIo e = outputsEngine({{"Speakers (Realtek)", 3}, {"Headphones (USB)", 7}, {"Monitor (HDMI)", 9}}, sent);
+    CHECK(selectOutputByName(e, "Headphones (USB)"));
+    CHECK(sent.size() == 1 && sent[0].op == FOXAPI_OP_AUDIO_DEVICE && sent[0].ival[0] == 7);   // the engine's number (not the position in the list)
+    sent.clear();
+    CHECK(selectOutputByName(e, "Speakers (Realtek)"));
+    CHECK(sent.size() == 1 && sent[0].ival[0] == 3);
+}
+
+void testNoOutputToApply() {
+    std::vector<FoxCommand> sent;
+    EngineIo e = outputsEngine({{"Speakers (Realtek)", 3}}, sent);
+    CHECK(!selectOutputByName(e, ""));                       // the Windows default: the engine's own choice stands
+    CHECK(!selectOutputByName(e, "Headphones (USB)"));       // not in the engine's list (unplugged since): nothing guessed
+    CHECK(sent.empty());
+    EngineIo none;
+    CHECK(!selectOutputByName(none, "Speakers (Realtek)"));  // no list, no submit: no crash
+    std::vector<FoxCommand> sent2;
+    EngineIo emptyList = outputsEngine({}, sent2);
+    CHECK(!selectOutputByName(emptyList, "Speakers (Realtek)") && sent2.empty());
+}
+
 }  // namespace
 
 int main() {
+    testTheChosenOutputIsApplied();
+    testNoOutputToApply();
     testNothingOnTheAir();
     testAStationIsHeard();
     testALookCutShortIsUndecided();

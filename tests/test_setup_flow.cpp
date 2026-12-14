@@ -290,6 +290,8 @@ void testSound() {
     passRadio(g, r2);
     g.setSoundOutputs({});                                           // no sound device at all: not a trap either
     CHECK(g.soundExhausted() && g.canNext() && !g.soundYes());
+    // THE OUTCOME SAYS WHETHER THE TUNE WAS HEARD (0.99.121 join): only an output the person heard the tune on is applied to the engine; one that was merely the last tried is not
+    CHECK(!g.outcome().soundHeard);
 }
 
 void testLocation() {
@@ -469,6 +471,7 @@ void testPrivacyAndFinish() {
     CHECK(f.finish());
     const SetupOutcome o = f.outcome();
     CHECK(o.radio == RadioOutcome::Working && o.radioDriver == "rtlsdr" && !o.usageReports && o.look == Look::Standard && o.soundOutput == "Speakers");
+    CHECK(o.soundHeard);   // passSound said yes to the tune: that output is the person's choice
     CHECK((o.antennas == std::vector<std::string>{"telescopic-rods", "long-wire"}) && o.location.countryCode == "GB" && o.location.town == "Manchester");
     // the answers are in the settings folder and say nothing but the answers
     const json saved = json::parse(slurp(f.answersPath()));

@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,7 @@
 
 #include "core/config.hpp"
 #include "core/window_handover.hpp"
+#include "core/window_mode_store.hpp"
 #include "test_check.hpp"
 
 namespace fs = std::filesystem;
@@ -28,6 +30,7 @@ using namespace cascade::core::setup;
 using cascade::core::AppConfig;
 using cascade::core::ConfigStore;
 namespace handover = cascade::core::handover;
+using WFace = cascade::core::windowmode::Face;
 
 namespace {
 
@@ -75,13 +78,16 @@ void testThreeStoresNeverDisagree() {
             p.configPath = cfg;
             p.saveViewChoice = sv1.writer();
             const LookResult a = setLook(from, p);
+            const int memoryBefore = sv1.on;   // what the Simple memory held after the first look (-1: never written)
             CHECK(a.ok() && a.viewBound && a.uiLookSaved && a.windowSaved && a.viewSaved);
             CHECK(lookStoresAgree(from, readAll(cfg, sv1)));
             const LookResult b = setLook(to, p);
             CHECK(b.ok());
             const LookStores s = readAll(cfg, sv1);
             CHECK(s.uiLook == lookWord(to));
-            CHECK(s.simple == (to == Look::Simple ? 1 : 0));
+            // CHANGED 14 Dec 2026 (the main session's decision on the fold of setLook into windowmode::setMode; the owner can overrule it): the Classic (Legacy) choice leaves the Simple memory
+            // as it was; Simple still turns it on and Standard still turns it off. Was: CHECK(s.simple == (to == Look::Simple ? 1 : 0)) for every look.
+            CHECK(s.simple == (to == Look::Classic ? memoryBefore : (to == Look::Simple ? 1 : 0)));
             CHECK(s.legacy == (to == Look::Classic));
             CHECK(lookStoresAgree(to, s));
             CHECK(b.look == to && b.classic == (to == Look::Classic));
@@ -89,7 +95,8 @@ void testThreeStoresNeverDisagree() {
     }
 }
 
-// SV1's writer is told EVERY look, Classic and Standard included: that is how its saved Simple choice goes OFF when the person leaves Simple.
+// SV1's writer is told Simple (on) and Standard (off): that is how its saved Simple choice goes OFF when the person leaves Simple for Standard. CHANGED 14 Dec 2026 (the main session's decision on the
+// fold of setLook into windowmode::setMode; the owner can overrule it): it is NOT told Classic, which leaves the Simple memory as it was. (The old rule was "every look told, Classic turns it off".)
 void testViewWriterIsToldEveryLook() {
     const fs::path dir = fresh("viewall");
     FakeSimple sv1;
@@ -97,8 +104,8 @@ void testViewWriterIsToldEveryLook() {
     p.configPath = (dir / "config.json").string();
     p.saveViewChoice = sv1.writer();
     for (const Look l : kAll) { CHECK(setLook(l, p).ok()); }
-    CHECK(sv1.calls == 3 && sv1.told == std::vector<Look>({Look::Simple, Look::Standard, Look::Classic}));
-    CHECK(sv1.on == 0);
+    CHECK(sv1.calls == 2 && sv1.told == std::vector<Look>({Look::Simple, Look::Standard}));   // was: calls == 3, told Simple, Standard, Classic (14 Dec 2026 decision, above)
+    CHECK(sv1.on == 0);   // Standard turned it off; Classic left it so
 }
 
 // The settings key is written ALONE: every other setting in the file is kept.
@@ -204,13 +211,86 @@ void testAgreementCheckBites() {
         CHECK(!lookStoresAgree(want, a));
         LookStores b = good;
         b.simple = 1 - good.simple;
-        CHECK(!lookStoresAgree(want, b));
+        // CHANGED 14 Dec 2026 (main session's decision, the owner can overrule it): with Classic chosen the Simple memory is free, so Classic + memory on IS consistent. Was: CHECK(!lookStoresAgree(want, b)) for all three.
+        if (want == Look::Classic) { CHECK(lookStoresAgree(want, b)); } else { CHECK(!lookStoresAgree(want, b)); }
         LookStores c = good;
         c.legacy = !good.legacy;
         CHECK(!lookStoresAgree(want, c));
         LookStores d = good;
         d.uiLook.clear();
         CHECK(!lookStoresAgree(want, d));
+    }
+    // the pairs that are REALLY inconsistent stay so, memory or no memory
+    {
+        LookStores s;
+        s.uiLook = "classic"; s.simple = 1; s.legacy = false;       // Classic word but the new window remembered
+        CHECK(!lookStoresAgree(Look::Classic, s));
+        s.uiLook = "simple"; s.simple = 1; s.legacy = true;         // Simple word but Legacy remembered
+        CHECK(!lookStoresAgree(Look::Simple, s));
+        s.uiLook = "standard"; s.simple = 1; s.legacy = false;      // Standard word but the Simple memory on
+        CHECK(!lookStoresAgree(Look::Standard, s));
+        s.uiLook = "classic"; s.simple = 1; s.legacy = true;        // Legacy chosen + Simple memory on: CONSISTENT (the new rule)
+        CHECK(lookStoresAgree(Look::Classic, s));
+        s.simple = 0;
+        CHECK(lookStoresAgree(Look::Classic, s));
+    }
+}
+
+// THE NEW RULE THROUGH THE SETUP'S CALLER (14 Dec 2026, the main session's decision; the owner can overrule it): the setup run again and Classic picked leaves what the new window remembers.
+// "A return to the new window" is the real rule (windowmode::arrivalFace) over the real files, as the new window reads it when a hand-over from Legacy opens it with no face chosen.
+WFace returnToNewWindowOpens(const std::string& cfg, const FakeSimple& sv1) {
+    namespace wm = cascade::core::windowmode;
+    handover::Marker m;
+    m.present = true;
+    m.from = handover::Window::Legacy;
+    m.view = handover::View::Keep;                                  // the plain "switch to the new window": no face chosen, the saved one stands
+    const std::optional<wm::Face> f = wm::arrivalFace(m, handover::Window::New, sv1.on == 1);
+    CHECK(f.has_value());
+    CHECK(handover::readChoice(cfg) == handover::Window::Legacy);   // and the remembered window is Legacy until the new one starts
+    return f.value_or(WFace::Standard);
+}
+
+void testClassicLeavesTheSimpleMemoryThroughTheSetup() {
+    {   // a profile with Simple on, setup run again, Classic picked: the return opens Simple
+        const fs::path dir = fresh("classic-simple");
+        const std::string cfg = (dir / "config.json").string();
+        FakeSimple sv1;
+        LookPorts p;
+        p.configPath = cfg;
+        p.saveViewChoice = sv1.writer();
+        CHECK(setLook(Look::Simple, p).ok() && sv1.on == 1);
+        CHECK(setLook(Look::Classic, p).ok());
+        CHECK(sv1.on == 1 && sv1.calls == 1);                         // Classic did not touch it
+        CHECK(readLookStoresFromFiles(cfg).uiLook == "classic");
+        CHECK(returnToNewWindowOpens(cfg, sv1) == WFace::Simple);
+    }
+    {   // the same with Standard picked: the return opens Standard (Standard still turns Simple off)
+        const fs::path dir = fresh("standard-simple");
+        const std::string cfg = (dir / "config.json").string();
+        FakeSimple sv1;
+        LookPorts p;
+        p.configPath = cfg;
+        p.saveViewChoice = sv1.writer();
+        CHECK(setLook(Look::Simple, p).ok());
+        CHECK(setLook(Look::Standard, p).ok() && sv1.on == 0);
+        CHECK(readLookStoresFromFiles(cfg).uiLook == "standard");
+        handover::Marker m;
+        m.present = true;
+        m.from = handover::Window::Legacy;
+        const auto f = cascade::core::windowmode::arrivalFace(m, handover::Window::New, sv1.on == 1);
+        CHECK(f.has_value() && *f == cascade::core::windowmode::Face::Standard);
+    }
+    {   // a NEW profile picking Classic has no Simple memory at all, and a later return opens Standard
+        const fs::path dir = fresh("classic-new");
+        const std::string cfg = (dir / "config.json").string();
+        FakeSimple sv1;
+        LookPorts p;
+        p.configPath = cfg;
+        p.saveViewChoice = sv1.writer();
+        const LookResult r = setLook(Look::Classic, p);
+        CHECK(r.ok() && r.viewBound && r.viewSaved && r.classic);
+        CHECK(sv1.on == -1 && sv1.calls == 0);                        // never written
+        CHECK(returnToNewWindowOpens(cfg, sv1) == WFace::Standard);
     }
 }
 
@@ -228,6 +308,7 @@ int main() {
     testUnboundViewWriterIsNotAFailure();
     testHermeticKeepsNothing();
     testAgreementCheckBites();
+    testClassicLeavesTheSimpleMemoryThroughTheSetup();
     std::error_code ec;
     fs::remove_all(g_base, ec);
     return testSummary("test_setup_look");

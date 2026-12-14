@@ -936,7 +936,17 @@ void sectionSessions() {
     r.objects = 1;
     CHECK(sessionRowText(r, nullptr) == "2026-12-14 03:12 UTC  04:10  1 radio  1 object");
     const auto shout = [](const std::string& k) { return "<" + k + ">"; };
-    CHECK(sessionRowText(r, shout) == "2026-12-14 03:12 UTC  04:10  1 <radio>  1 <object>");   // every word goes through the translation call
+    // CHANGED 0.99.121 join (hand change f): the number is inside the translated text, so the translation call receives the whole sentence key. Was: "... 1 <radio>  1 <object>".
+    CHECK(sessionRowText(r, shout) == "2026-12-14 03:12 UTC  04:10  <1 radio>  <1 object>");
+    // every count: 0, 1, 2 and a large one, singular only for 1, English exactly as before
+    for (const int n : {0, 1, 2, 123456}) {
+        r.radios = n;
+        r.objects = n;
+        const std::string want = std::to_string(n) + (n == 1 ? " radio  " : " radios  ") + std::to_string(n) + (n == 1 ? " object" : " objects");
+        CHECK(sessionRowText(r, nullptr) == "2026-12-14 03:12 UTC  04:10  " + want);
+    }
+    r.radios = 1;
+    r.objects = 1;
     r.ok = false;
     CHECK(sessionRowText(r, nullptr) == "2026-12-14 03:12 UTC  cannot be read");
     r.ok = true;

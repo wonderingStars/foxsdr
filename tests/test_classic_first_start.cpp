@@ -4,7 +4,8 @@
 // cannot run." / "Nothing selected." while first sound is already playing a station. Proved here:
 //
 //   pure     opensOnPatchPage (a new profile never; an existing one as it was saved), patchHasNothingBuilt (the starter patch yes; a built patch no), and the hand-over to the first-time setup
-//            both ways (setup not done: the setup program runs and the window opens after it; done: nothing runs; a bounded run never; the stand-ins change nothing)
+//            both ways (setup not done: the setup program runs and the window opens after it; done: nothing runs; a bounded run never; the new program started and showing the setup: this
+//            window ends instead of opening; the real answers map by name; the program no longer names a stand-in)
 //   app      the real application (AppWindow::run on the host main.cpp builds, the real engine, a stand-in RTL-SDR making real FM): each case runs in a child of this test
 //              new     an empty settings folder: first sound plays, the window is on the RECEIVER view (never the patch view), and the settings it saves say receiver
 //              again   the same folder started a second time: the receiver view still (it is an existing profile now, and it was left on the receiver)
@@ -124,9 +125,24 @@ void pureParts() {
     fsx::SetupHooks noRunner;
     noRunner.setupDone = [] { return false; };
     CHECK(fsx::handOverToSetupIfNeeded(false, noRunner) == fsx::HandOver::SetupMissing);
-    // THE STAND-INS, which are what cascade.exe uses until lane SM1's model exists: setup counts as done and nothing is started.
-    CHECK(fsx::standInSetupDone());
-    CHECK(fsx::handOverToSetupIfNeeded(false, fsx::standInSetupHooks()) == fsx::HandOver::NotNeeded);
+    // THE NEW PROGRAM WAS STARTED AND IS SHOWING THE SETUP (0.99.121 join: the real run-setup does not wait, so success is HandedOver): this window must END, not open (two programs would
+    // fight for the settings lock). main() returns on SetupHandedOver.
+    done = false;
+    result = fsx::SetupRun::HandedOver;
+    CHECK(fsx::handOverToSetupIfNeeded(false, hooks) == fsx::HandOver::SetupHandedOver);
+    CHECK(ran == 3);
+    result = fsx::SetupRun::Finished;
+    CHECK(fsx::handOverToSetupIfNeeded(false, hooks) == fsx::HandOver::SetupRan);   // LG1's two shapes still mean what they meant
+    // THE REAL ANSWERS (no stand-ins any more): the core's three words map to this header's by name, nothing is invented.
+    CHECK(fsx::fromCore(cascade::core::setup::SetupRun::Unavailable) == fsx::SetupRun::Unavailable);
+    CHECK(fsx::fromCore(cascade::core::setup::SetupRun::Finished) == fsx::SetupRun::Finished);
+    CHECK(fsx::fromCore(cascade::core::setup::SetupRun::HandedOver) == fsx::SetupRun::HandedOver);
+    {
+        const fsx::SetupHooks real = fsx::classicSetupHooks();
+        CHECK(static_cast<bool>(real.setupDone) && static_cast<bool>(real.runSetup));
+        // a bounded run asks and starts nothing, whatever the real answers are
+        CHECK(fsx::handOverToSetupIfNeeded(true, real) == fsx::HandOver::NotNeeded);
+    }
 
     // THE WIRING IN cascade.exe's main(), read as text (a product start is not made here): the hand-over is asked with the bounded-run flag, and BEFORE the engine restores the
     // profile - the restore writes the settings the setup model reads, so a call after it would see a profile that is no longer new.
@@ -137,6 +153,14 @@ void pureParts() {
     CHECK(ask != std::string::npos);
     CHECK(restore != std::string::npos);
     CHECK(ask < restore);
+    // THE STAND-INS ARE GONE FROM THE PROGRAM (0.99.121 join), and a hand-over that went well ends this process before the engine, the lock or the window exist.
+    CHECK(text.find("standInSetupHooks") == std::string::npos);
+    CHECK(text.find("classicSetupHooks(") != std::string::npos);
+    const std::size_t handed = text.find("HandOver::SetupHandedOver");
+    CHECK(handed != std::string::npos);
+    CHECK(handed < restore);
+    const std::size_t retAfter = text.find("return 0;", handed);
+    CHECK(retAfter != std::string::npos && retAfter < restore);
 }
 
 // ---------------------------------------------------------------- the application

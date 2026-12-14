@@ -747,6 +747,7 @@ SetupOutcome SetupFlow::outcome() const {
     o.radioDriver = radioDriver_;
     o.askAboutRadioAtEveryStart = askRadioAgain_;
     o.soundOutput = soundOutput();
+    o.soundHeard = soundHeard_;
     o.antennas = antennas_.ids();
     o.location = location_;
     o.pluginChoice = pluginChoice_;

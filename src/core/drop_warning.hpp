@@ -195,7 +195,7 @@ inline std::string firstLine(bool signalGenerator) {
 }
 inline std::string adviceLine(Advice a, bool signalGenerator) {
     switch (a) {
-        case Advice::BatterySaver: return i18n::tr("Battery saver is on. Plug in the power or turn it off.");
+        case Advice::BatterySaver: return i18n::tr("Battery saver (called Energy saver on newer Windows 11) is on. Plug in the power or turn it off.");
         case Advice::SlowClock: return i18n::tr("The processor is running slowed down. Plug in the power, or let it cool.");
         case Advice::Busy: return i18n::tr("Lower the sample rate or close other programs.");
         default: return signalGenerator ? std::string(i18n::tr("Close other programs, then restart the receiver.")) : std::string(i18n::tr("Close other programs, then restart the radio."));

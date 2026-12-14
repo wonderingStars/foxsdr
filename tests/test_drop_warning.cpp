@@ -232,7 +232,9 @@ int main() {
         // the words (English in force): the radio and the signal-source variants, and each advice
         CHECK(firstLine(false) == "FoxSDR is losing part of the signal: this computer cannot keep up with the radio.");
         CHECK(firstLine(true) == "FoxSDR is losing part of the signal: this computer cannot keep up with the signal source.");
-        CHECK(adviceLine(Advice::BatterySaver, false) == "Battery saver is on. Plug in the power or turn it off.");
+        // CHANGED 14 Dec 2026 (main session's decision, from the translation lane's reading of Microsoft's pages): the setting is "Energy saver" on newer Windows 11, so the text names both.
+        // Was: "Battery saver is on. Plug in the power or turn it off."
+        CHECK(adviceLine(Advice::BatterySaver, false) == "Battery saver (called Energy saver on newer Windows 11) is on. Plug in the power or turn it off.");
         CHECK(adviceLine(Advice::SlowClock, false) == "The processor is running slowed down. Plug in the power, or let it cool.");
         CHECK(adviceLine(Advice::Busy, false) == "Lower the sample rate or close other programs.");
         CHECK(adviceLine(Advice::Other, false) == "Close other programs, then restart the radio.");

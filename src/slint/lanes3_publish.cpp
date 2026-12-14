@@ -272,7 +272,7 @@ struct LaneS3Publisher::Impl {
         // ---- long recordings (G3-10): the next file, no sample lost
         const std::string mbNow = fact("wirec.rec.roll_mb"), minNow = fact("wirec.rec.roll_min");
         v.push_back(rHeading(tr("Long recordings")));
-        { std::string nowText; if (numOf(mbNow) > 0.0) { nowText += numberText(numOf(mbNow)) + " MB"; } if (numOf(minNow) > 0.0) { nowText += (nowText.empty() ? "" : " " + tr("or") + " ") + numberText(numOf(minNow)) + " " + tr("minutes") + (fact("wirec.rec.roll_align") == "1" ? ", " + tr("on the clock (UTC)") : std::string()); }
+        { std::string nowText; if (numOf(mbNow) > 0.0) { nowText += numberText(numOf(mbNow)) + " MB"; } if (numOf(minNow) > 0.0) { nowText += (nowText.empty() ? "" : " " + tr("or") + " ") + minutesText(numberText(numOf(minNow))) + (fact("wirec.rec.roll_align") == "1" ? ", " + tr("on the clock (UTC)") : std::string()); }
           v.push_back(rReadout(tr("A recording goes on into a new file after"), nowText.empty() ? tr("no limit") : nowText)); }
         field(v, "o.mb", tr("File size limit (MB, 0 = none)"), mbNow.empty() ? "0" : mbNow, tr("1 to 100000. A file ends at the first block of samples after the limit; the next one starts with the next sample."));
         field(v, "o.min", tr("File length limit (minutes, 0 = none)"), minNow.empty() ? "0" : minNow, tr("0.1 to 1440."));
@@ -357,11 +357,11 @@ struct LaneS3Publisher::Impl {
             setting(kRecord, tr("Use this length"), "session.buffer_min", std::to_string(m), {"s.min"});
         });
         if (bufWanted) {
-            v.push_back(rReadout(tr("Held now"), bufOn ? numberText(std::floor(static_cast<double>(buf.value("held_s", 0LL)) / 60.0)) + " " + tr("minutes") : tr("starting")));
+            v.push_back(rReadout(tr("Held now"), bufOn ? minutesText(numberText(std::floor(static_cast<double>(buf.value("held_s", 0LL)) / 60.0))) : tr("starting")));
             { const std::string t = stopText(buf.value("stopped", std::string())); if (!t.empty()) { v.push_back(rNote(t, kWarn)); } }
         }
         const std::string saveWord = buf.value("save", std::string());
-        key(v, "s.save", tr("Save the last") + " " + std::to_string(minNow) + " " + tr("minutes"), [this] { send(kRecord, tr("Save the last minutes"), cmd(FOXAPP_OP_SESSION_SAVE, 0)); }, bufOn && saveWord != "working",
+        key(v, "s.save", saveLastMinutesText(static_cast<int>(minNow)), [this] { send(kRecord, tr("Save the last minutes"), cmd(FOXAPP_OP_SESSION_SAVE, 0)); }, bufOn && saveWord != "working",
             tr("Turns what the buffer holds into a kept session. The buffer then carries on from empty."));
         if (saveWord == "working") { v.push_back(rReadout(tr("Saving"), tr("working"))); }
         else if (saveWord == "done") { v.push_back(rReadout(tr("Saved as"), buf.value("saved", std::string()))); }

@@ -68,11 +68,16 @@ int main(int argc, char** argv) {
     // THE FIRST-TIME SETUP (0.99.121, lane LG1; gui/classic_first_start.hpp): when the setup model says setup has not been done for this profile, the setup program - one
     // separate window for both of FoxSDR's programs - is started and waited for HERE, before the engine restores the profile (the restore writes the settings the model reads) and
     // before this window exists. Whatever happens the window then opens: setup that was closed unfinished is asked for again at the next start, and a setup program that cannot
-    // be started never traps anyone. A `--frames` run is a test or a tool and never starts another program. UNTIL THE MODEL AND THE PROGRAM EXIST the hooks are the stand-ins:
-    // setup counts as done, so nothing happens and this window starts exactly as it did.
+    // be started never traps anyone. A `--frames` run is a test or a tool and never starts another program. THE HOOKS ARE THE REAL ONES (0.99.121 join, core/setup_handover.hpp): the
+    // new window program is started and does NOT get waited for - it shows the setup before its own window - so when it was started THIS window ends here, before the engine, the settings
+    // lock or the window exist (two programs would fight for the lock). Where the new program is not beside this one (the Store package) the window opens as before.
     {
-        const cascade::gui::firststart::HandOver handOver =
-            cascade::gui::firststart::handOverToSetupIfNeeded(boot.frames >= 0, cascade::gui::firststart::standInSetupHooks());
+        const cascade::gui::firststart::HandOver handOver = cascade::gui::firststart::handOverToSetupIfNeeded(boot.frames >= 0,
+            cascade::gui::firststart::classicSetupHooks([](const std::string& sentence) { cascade::core::diagLogf("setup: %s", sentence.c_str()); }));
+        if (handOver == cascade::gui::firststart::HandOver::SetupHandedOver) {
+            cascade::core::diagLogf("setup: the new window was started to show the first-time setup; this window ends");
+            return 0;
+        }
         if (handOver == cascade::gui::firststart::HandOver::SetupRan) {
             cascade::core::diagLogf("setup: the first-time setup ran and ended; opening the window");
         } else if (handOver == cascade::gui::firststart::HandOver::SetupMissing) {
