@@ -535,6 +535,7 @@ void testRememberedOnRestores() {
     CHECK(Access::agcSupported(app));
     CHECK(Access::agc(app));
     CHECK(refusedLines() == 0);
+    CHECK(Access::error(app).find("automatic gain") == std::string::npos);   // lane KM1 (row 58): a radio that took it has nothing to say
     // An open never rewrites the memory.
     CHECK(Access::memory(app).size() == 1 && entry(Access::memory(app), kKeyA) == 1);
 }
@@ -549,6 +550,8 @@ void testRememberedOnUnsupported() {
     CHECK(!Access::agcSupported(app));
     CHECK(!Access::agc(app));
     CHECK(refusedLines() == 1);
+    // lane KM1 (row 58): the screen says it too, and what the program did instead
+    CHECK(Access::error(app).find("This radio has no automatic gain, so it stays on manual gain.") != std::string::npos);
     // Kept for the next open (a different radio of that key may support it).
     CHECK(Access::memory(app).size() == 1 && entry(Access::memory(app), kKeyHack) == 1);
 }
@@ -564,6 +567,7 @@ void testRememberedOnRefused() {
     CHECK(Access::agcSupported(app));
     CHECK(!Access::agc(app));
     CHECK(refusedLines() == 1);
+    CHECK(Access::error(app).find("The radio did not accept automatic gain, so it stays on manual gain.") != std::string::npos);   // lane KM1 (row 58)
     CHECK(Access::memory(app).size() == 1 && entry(Access::memory(app), kKeyA) == 1);
 }
 

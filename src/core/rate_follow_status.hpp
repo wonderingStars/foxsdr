@@ -21,8 +21,11 @@
 #include <memory>
 #include <cstdio>
 #include <string>
+#include <vector>
 
+#include "core/i18n.hpp"
 #include "core/radio_events.hpp"
+#include "core/utf8_text.hpp"
 #include "source/device_source.hpp"
 #include "source/iq_source.hpp"
 
@@ -79,9 +82,22 @@ inline bool rateLandedElsewhere(double requestedHz, double landedHz) {
 // on either side of the call - a sentence that appeared during it is the
 // driver's reason, and one that did not is somebody else's (a stale failure,
 // or the same coercion asked twice) and is not passed off as the reason.
+//
+// LANE KM1 (0.99.121, to-fix row 2): a rate the radio cannot run said which rate it runs at, and never what the radio CAN do. `supportedHz` is the radio's own list
+// (DeviceSource::supportedSampleRatesHz, ascending); with two or more entries the line ends with the range, with one with the only rate, with none it says nothing more.
+inline std::string rateRangeSentence(const std::vector<double>& supportedHz) {
+    if (supportedHz.empty()) { return std::string(); }
+    const double lo = supportedHz.front();
+    const double hi = supportedHz.back();
+    if (!(lo > 0.0) || !(hi > 0.0)) { return std::string(); }
+    if (supportedHz.size() == 1 || !(hi > lo)) { return cascade::core::formatText(i18n::tr("This radio can only run at %.6g MS/s."), lo / 1e6); }
+    return cascade::core::formatText(i18n::tr("This radio can run from %.6g to %.6g MS/s."), lo / 1e6, hi / 1e6);
+}
+
 inline std::string sourceErrorAfterRateSet(const std::string& current, double requestedHz,
                                            double landedHz, const std::string& errBefore,
-                                           const std::string& errAfter) {
+                                           const std::string& errAfter,
+                                           const std::vector<double>& supportedHz = std::vector<double>()) {
     if (!rateLandedElsewhere(requestedHz, landedHz)) {
         if (current.rfind(kRateCoercedPrefix, 0) == 0) { return std::string(); }
         return current;
@@ -92,7 +108,8 @@ inline std::string sourceErrorAfterRateSet(const std::string& current, double re
     // "not the 5 MS/s asked"): the radio cannot run at the rate asked, so it runs at the nearest one it can.
     std::snprintf(buf, sizeof(buf), "%sthis radio cannot run at %.6g MS/s, so it runs at %.6g MS/s",
                   kRateCoercedPrefix, requestedHz / 1e6, landedHz / 1e6);
-    return buf;
+    const std::string range = rateRangeSentence(supportedHz);
+    return range.empty() ? std::string(buf) : std::string(buf) + ". " + range;
 }
 
 // Every setSampleRateHz the GUI makes goes through here. `ok` is the call's
@@ -146,8 +163,12 @@ inline RateSetOutcome applySourceRate(cascade::source::IqSource& src, double req
                                                                  "the radio cannot run at the sample rate asked; it runs at the nearest rate it can", /*userRange=*/true);
         }
     }
+    std::vector<double> supported;
+    if (out.ok && rateLandedElsewhere(requestedHz, out.landedHz)) {
+        if (const cascade::source::DeviceSource* dev = dynamic_cast<const cascade::source::DeviceSource*>(&src)) { supported = dev->supportedSampleRatesHz(); }
+    }
     out.sourceError = out.ok ? sourceErrorAfterRateSet(currentError, requestedHz, out.landedHz,
-                                                       errBefore, errAfter)
+                                                       errBefore, errAfter, supported)
                              : errAfter;
     return out;
 }

@@ -20,6 +20,7 @@
 
 #include "core/diag_log.hpp"
 #include "core/radio_handoff.hpp"
+#include "core/radio_holder.hpp"
 #include "core/receiver_tables.hpp"
 #include "engine/engine.hpp"
 
@@ -292,6 +293,8 @@ void Engine::pumpHandoff() {
     } else if (H.state == "searching" && H.searchDone) {
         H.state = H.searchFound ? "ask" : "other";
         const bool found = H.searchFound;
+        // NOT ANOTHER FOXSDR WINDOW: say which other program may hold the radio when an ordinary user's program can tell (lane KM1, core/radio_holder.hpp). Shown on the sheet only.
+        if (!found) { H.detail = cascade::core::holder::holderSentence(cascade::core::holder::whoHoldsTheRadio(vmwareHold_.held())); }
         const std::size_t slot = H.slot;
         lk.unlock();
         if (found) {

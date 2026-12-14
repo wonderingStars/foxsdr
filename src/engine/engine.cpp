@@ -54,6 +54,8 @@
 #include "core/crash_upload.hpp"
 #include "core/diag_log.hpp"
 #include "core/radio_handoff.hpp"
+#include "core/radio_holder.hpp"   // lane KM1: which program may hold a busy radio
+#include "core/auto_gain_note.hpp"   // lane KM1: automatic gain the radio would not take
 #include "engine/radio_refusal_data.hpp"
 #include "core/event_trail.hpp"
 #include "core/freq_import.hpp"
@@ -1062,6 +1064,7 @@ void Engine::pollDspMinute() {
     }
     // EVERY ABSENT DISCARD IS SAID, whether or not the minute clock has armed (review of 70d16f00, finding 1).
     reportAbsentDiscards();
+    pollDropWarnChange();   // a rate change, a source switch or a stop ends the on-screen warning at once, armed or not
     const double now = clockS();
     pollDspBaseline(now);
     if (!rx().dspMinuteArmed_) {
@@ -1070,6 +1073,7 @@ void Engine::pollDspMinute() {
         // grace that excuses loss.
         if (!digestClockStarted(now)) { return; }
         rx().dspMinuteArmed_ = true;
+        armDropWarn();
         rx().dspMinuteBeganS_ = now;
         rx().lastDspLogSec_ = now;
         rx().dspDroppedAtMinute_ = rx().pipeline_.ringDroppedSamples();
@@ -1225,6 +1229,45 @@ void Engine::publishRingFigures() {
     cascade::core::setRingFigures(f);
 }
 
+void Engine::armDropWarn() {
+    // THE MINUTE CLOCK HAS ARMED: what built the stream (the source's install, the first rate, a start) is behind it; nothing is skipped or remembered from before.
+    rx().dropWarn_.onArm();
+    rx().dropWarnChanges_ = rx().pipeline_.rateChanges() + rx().pipeline_.sourceSwitches() + rx().receiverStops_;
+    rx().dropWarnChangesTaken_ = true;
+}
+
+void Engine::pollDropWarnChange() {
+    const std::uint64_t changes = rx().pipeline_.rateChanges() + rx().pipeline_.sourceSwitches() + rx().receiverStops_;
+    if (!rx().dropWarnChangesTaken_) {   // the first look only takes the mark: the changes that built the stream are not the person's
+        rx().dropWarnChangesTaken_ = true;
+        rx().dropWarnChanges_ = changes;
+        return;
+    }
+    if (changes == rx().dropWarnChanges_) { return; }
+    rx().dropWarnChanges_ = changes;
+    if (rx().dropWarn_.onChange()) {
+        const std::string radioTag = receiverCount() > 1u ? " [radio " + std::to_string(scopedSlot() + 1u) + "]" : std::string();
+        cascade::core::diagLogf("%s%s", cascade::core::dropwarn::clearedLogText(true), radioTag.c_str());
+    }
+}
+
+void Engine::judgeDropWarning(std::uint64_t dropped, std::uint64_t read, std::uint64_t busyNs, std::uint64_t lenMs) {
+    cascade::core::dropwarn::Minute m;
+    m.dropped = dropped;
+    m.read = read;
+    m.busyNs = busyNs;
+    m.lenMs = lenMs;
+    const cascade::core::AdviceFacts machine = cascade::core::machineAdviceFacts();
+    m.batterySaver = machine.batterySaver;
+    m.clockPercent = machine.clockPercent;
+    m.signalGenerator = rx().sourceKind_ == "siggen";
+    const cascade::core::dropwarn::Result r = rx().dropWarn_.onMinute(m);
+    if (!r.raised && !r.cleared) { return; }
+    const std::string radioTag = receiverCount() > 1u ? " [radio " + std::to_string(scopedSlot() + 1u) + "]" : std::string();
+    if (r.raised) { cascade::core::diagLogf("%s%s", cascade::core::dropwarn::raisedLogText(rx().dropWarn_).c_str(), radioTag.c_str()); }
+    if (r.cleared) { cascade::core::diagLogf("%s%s", cascade::core::dropwarn::clearedLogText(false), radioTag.c_str()); }
+}
+
 void Engine::closeDspMinute() {
     // THE DROP COUNT FIRST. The source thread adds a read to its count before the
     // write that may drop part of it, so reading in this order never finds a drop
@@ -1321,6 +1364,9 @@ void Engine::closeDspMinute() {
     cascade::sink::AudioOut& audioOut = rx().pipeline_.audio();
     const std::uint64_t underrunsNow = audioOut.underruns();
     const std::uint64_t audioStarved = underrunsNow >= rx().audioUnderrunsAtLogStart_ ? underrunsNow - rx().audioUnderrunsAtLogStart_ : 0;
+    // THE ON-SCREEN WARNING IS JUDGED HERE, before the quiet-unless-lost return below: a clean minute counts towards clearing it (core/drop_warning.hpp). It takes the minute's own figures;
+    // nothing about it is filed or sent (the ringdrop report below is unchanged: 0.99.114, design NL-11 option A).
+    judgeDropWarning(dropped, read, busyNs, nowS > beganS ? static_cast<std::uint64_t>((nowS - beganS) * 1000.0) : 0u);
     if (dropped == 0 && absent == 0 && audioStarved < static_cast<std::uint64_t>(cascade::sink::kAudioLeadStarvedPerMinute)) { return; }
     char eventWords[48] = {};
     cascade::core::minuteEventsText(events, eventWords, sizeof(eventWords));
@@ -2268,6 +2314,13 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
         // wrapped.
         const cascade::core::health::RadioReason whyReason = cascade::core::health::classifyRadioOpen(r.kind, why);
         const std::string whyClass = cascade::core::health::radioReasonWord(whyReason);
+        // WHO HAS THE RADIO (lane KM1, 0.99.121, ledger row 12): a radio refused because another program holds it names that program when an ordinary user's program can tell
+        // (core/radio_holder.hpp: VMware's placeholder, or a known SDR program seen running). SHOWN ON THE LINE ONLY: `why` - what the classifier, the report and the log read - is
+        // untouched, so no program name reaches a report, a log line or a usage record.
+        if (whyReason == cascade::core::health::RadioReason::Busy && cascade::usb::errorSaysInUse(why)) {
+            const std::string holderLine = cascade::core::holder::holderSentence(cascade::core::holder::whoHoldsTheRadio(vmwareHold_.held()));
+            if (!holderLine.empty()) { rx().sourceError_ = why + ". " + holderLine; }
+        }
         // A TRY AT THE SAVED RADIO (pollSavedRadioRetry) THAT FAILED: busy again keeps the retries going on their schedule; anything else ends
         // them, and the ordinary message stands - waiting does not cure an unplugged dongle. It is the SAME incident as the start-up failure
         // already counted, so a busy-again try adds nothing to the anonymous count; a different reason is a new fact and is counted.
@@ -4195,6 +4248,8 @@ void Engine::adoptDeviceMirrors(cascade::source::DeviceSource& dev, const std::s
             } else {
                 cascade::core::diagWarnf("source: auto gain remembered on but the radio refused it");
                 cascade::core::health::noteRecovered(cascade::core::health::Recovered::GainRefused);
+                // Lane KM1 (row 58): the person left automatic gain on and the radio opened on manual gain: say so on the screen too, and what the program did instead.
+                rx().sourceError_ = cascade::core::autogainnote::addedTo(rx().sourceError_, cascade::core::autogainnote::sentence(rx().deviceAgcSupported_));
             }
         }
     }
@@ -10118,14 +10173,14 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             // SoapySDR scan goes through its own gate, which defers while a
             // radio is open and says why once.
             scanNative();
-            startNetworkRadioSearch();   // lane F2: the key "Look for radios again" and the Refresh key look on the local network too (unless the switch is off)
+            startNetworkRadioSearch(/*userAsked=*/true);   // lane F2: the key "Look for radios again" and the Refresh key look on the local network too (unless the switch is off)
             scanSoapy(/*userRefresh=*/c.ival[0] == 1);   // only the Source panel's own Refresh key sends 1 (cmd::makeUserRefresh)
             return res;
         case FOXAPP_OP_SCAN_DEVICES_ON_OPEN:
             // The Source list opening: the lazy first SoapySDR scan, or the
             // whole scan a partial one left owed.
             scanNative();
-            startNetworkRadioSearch();   // lane F2
+            startNetworkRadioSearch(/*userAsked=*/true);   // lane F2
             if (!soapyScanned_ || (soapyScanPartial_ && !soapyScanGated())) { scanSoapy(); }
             return res;
         case FOXAPP_OP_SCAN_NATIVE_ONLY:
@@ -12803,6 +12858,12 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
             if (!waitMayCure) { armSavedRadioArrival(failedReason); }
             // Which radio, why, and where the receiver is - the driver's own
             // reason is kept verbatim inside the sentence (0.99.36).
+            // WHO HAS THE RADIO (lane KM1, row 12): the saved radio at start-up is refused for the same reason, so the same sentence follows the driver's words here (on the line
+            // only; `rx().sourceError_` is not what the report, the log or the classifier read).
+            if (failedBusy && cascade::usb::errorSaysInUse(rx().sourceError_)) {
+                const std::string holderLine = cascade::core::holder::holderSentence(cascade::core::holder::whoHoldsTheRadio(vmwareHold_.held()));
+                if (!holderLine.empty()) { rx().sourceError_ += ". " + holderLine; }
+            }
             rx().sourceError_ = cascade::gui::radioNotOpenedSentence(cascade::gui::notOpenedName(kind, label), rx().sourceError_);
             // NOTHING IS TICKED IN THE DROPDOWN. -1 is the same "the live
             // source is not one of these rows" the Refresh path uses; the

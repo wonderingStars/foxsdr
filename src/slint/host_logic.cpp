@@ -3,6 +3,7 @@
 #include "host_logic.hpp"
 #include "gui/tuning_reads.hpp"
 
+#include "core/drop_warning.hpp"
 #include "core/i18n.hpp"
 #include "core/display_number.hpp"
 #include "core/source_fallback.hpp"
@@ -504,6 +505,7 @@ std::vector<StatusCardModel> statusCards(const FoxReceiverState& s, const HostEx
         c.lampShown = true;
         if (faulted) { c.value = cascade::i18n::tr("FAULT"); c.tone = CardTone::Err; c.lampLit = true; c.lampRed = true; }
         else if (running && !x.standInSentence.empty()) { c.value = cascade::i18n::tr("GENERATOR"); c.tone = CardTone::Err; c.lampLit = true; c.lampRed = true; }   // a radio did not open: the generator runs in its place (hw-findings item 4)
+        else if (running && !x.dropSentence.empty()) { c.value = cascade::core::dropwarn::chipValue(); c.tone = CardTone::Warn; c.lampLit = true; }   // samples are being dropped (core/drop_warning.hpp): amber, and the detail says why
         else if (running) { c.value = cascade::i18n::tr("RUNNING"); c.tone = CardTone::Good; c.lampLit = true; }
         else { c.value = cascade::i18n::tr("STOPPED"); }
         const std::string ant = x.antenna.empty() ? std::string() : cascade::core::formatText(cascade::i18n::tr("ANT %s"), x.antenna.c_str());
@@ -511,6 +513,7 @@ std::vector<StatusCardModel> statusCards(const FoxReceiverState& s, const HostEx
         const std::string ppm = x.havePpm ? "PPM " + locNum(x.ppm, 1, "%.1f") : std::string();
         c.detail = joinDot({s.deviceName, ant, gain, ppm, fmtRate(s.sampleRateHz)});
         if (!faulted && running && !x.standInSentence.empty()) { c.detail = x.standInSentence; }   // the one line beside the chip says why (which radio did not open, and that the generator runs)
+        else if (!faulted && running && !x.dropSentence.empty()) { c.detail = x.dropSentence; }    // ...or that samples are being dropped, in the person's words
         if (faulted && !x.faultSentence.empty()) { c.detail = x.faultSentence; }
         c.lines = {s.deviceName};
         if (!x.antenna.empty()) { c.lines.push_back(cascade::core::formatText(cascade::i18n::tr("ANTENNA %s"), x.antenna.c_str())); }
@@ -521,6 +524,7 @@ std::vector<StatusCardModel> statusCards(const FoxReceiverState& s, const HostEx
         if (faulted && !x.faultSentence.empty()) { c.lines.push_back(x.faultSentence); }
         else if (faulted && s.faultMessage[0] != '\0') { c.lines.push_back(s.faultMessage); }
         if (!faulted && !x.standInSentence.empty()) { c.lines.push_back(x.standInSentence); }   // the engine's own sentence: which radio, why, and that the generator is running
+        else if (!faulted && running && !x.dropSentence.empty()) { c.lines.push_back(x.dropSentence); }
         cards.push_back(c);
     }
     {   // DECODERS

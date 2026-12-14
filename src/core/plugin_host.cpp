@@ -22,6 +22,7 @@
 // by design and nothing here should try it.
 #include "core/diag_log.hpp"
 #include "core/utf8_text.hpp"
+#include "core/plugin_load_words.hpp"   // lane KM1: the plain sentence for a refused load
 #include "core/package_identity.hpp"
 #include "core/plugin_fault.hpp"
 #include "core/plugin_marker.hpp"
@@ -75,6 +76,9 @@ const void* findCapabilityTable(const CascadePluginDesc* desc, uint32_t bit) {
 // so the loading logic below reads the same on both platforms.
 // ---------------------------------------------------------------------------
 
+// The system's own number for the failure lastOsError() last described on this thread (the Windows error code; 0 where the loader gives none): read by the load's refusal line (lane KM1).
+thread_local unsigned long t_lastOsCode = 0;
+
 #if defined(_WIN32)
 
 using NativeModule = HMODULE;
@@ -82,6 +86,7 @@ constexpr NativeModule kNoModule = nullptr;
 
 std::string lastOsError() {
     const DWORD err = ::GetLastError();
+    t_lastOsCode = static_cast<unsigned long>(err);
     // The STL's text for a Windows code; made UTF-8 (a window shows this: see core/utf8_text.hpp) whatever code page the OS answered in.
     std::string msg = utf8OrAnsiToUtf8(std::error_code(static_cast<int>(err), std::system_category()).message());
     // Windows messages carry a trailing CRLF and a period; trim so the reason
@@ -137,6 +142,7 @@ using NativeModule = void*;
 constexpr NativeModule kNoModule = nullptr;
 
 std::string lastOsError() {
+    t_lastOsCode = 0;
     const char* e = ::dlerror();
     return e != nullptr ? std::string(e) : std::string("unknown dynamic loader error");
 }
@@ -386,9 +392,10 @@ LoadedPlugin loadOne(const fs::path& p, const PluginHost::LoadGate& gate) {
     marker::set(leaf, marker::Phase::Load);
     NativeModule mod = kNoModule;
     std::string osError;
+    unsigned long osCode = 0;
     const fault::Outcome mapped = fault::call(slot, fault::Entry::Load, [&] {
         mod = openModule(p);
-        if (mod == kNoModule) { osError = lastOsError(); }
+        if (mod == kNoModule) { osError = lastOsError(); osCode = t_lastOsCode; }
     });
     if (mapped != fault::Outcome::Ran) {
         marker::clear(leaf);
@@ -399,7 +406,8 @@ LoadedPlugin loadOne(const fs::path& p, const PluginHost::LoadGate& gate) {
     }
     if (mod == kNoModule) {
         marker::clear(leaf);
-        rec.error = "cannot be loaded as a module: " + osError;
+        // ONE PLAIN SENTENCE FIRST, then what the system said (lane KM1, 0.99.121, core/plugin_load_words.hpp)
+        rec.error = pluginload::loadRefusedLine(osCode, osError);
         rec.loadFailure = "os-refused";
         health::notePluginLoadRefused(health::LoadClass::Load);
         return rec;

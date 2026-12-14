@@ -401,6 +401,7 @@ void testAddRows() {
     CHECK_EQ(r.status(), FOXAPI_OUT_OF_RANGE);
     CHECK(std::string(r.result.message).find("cannot tune") != std::string::npos);
     CHECK(std::string(r.result.message).find("1.766 GHz") != std::string::npos);   // the range it does cover
+    CHECK(std::string(r.result.message).find("The nearest it can tune is 1.766 GHz.") != std::string::npos);   // lane KM1 (row 2): and the nearest it can do
     passes(f.eng, 2);
     CHECK_EQ(count(fk, FOXAPI_LIST_BOOKMARKS), 0);
     // A row inside it is added; a LIST is not judged (an airport's table may hold what this radio cannot reach, and the rows are still the list's).

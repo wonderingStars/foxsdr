@@ -294,6 +294,11 @@ void testKnownRadioProblems() {
          {"Windows is refusing microphone access", "Privacy & security", "Microphone access", "Let apps access your microphone", "Let desktop apps access your microphone"}},
         {"Line (USB Audio CODEC)", "\"Line (USB Audio CODEC)\": the card would not start (Windows code 0x80004005): Unanticipated host error",
          {"Windows would not open this sound input", "other programs", "desktop programs", "Privacy & security"}},
+#ifdef _WIN32
+        // lane KM1 (row 44): "Invalid device" with no Windows code behind it still gets the plain advice
+        {"Line (USB Audio CODEC)", "\"Line (USB Audio CODEC)\": the card refused to open: Invalid device",
+         {"Windows would not open this sound input", "other programs", "desktop programs", "Privacy & security"}},
+#endif
     };
     for (const Case& c : cases) {
         const std::string pick = pe::plainSourceLine(c.why);                                                          // a refused pick: the driver's words alone

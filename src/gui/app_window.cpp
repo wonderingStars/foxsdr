@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "gui/app_window.hpp"
+#include "core/drop_warning.hpp"   // lane KM1: the "samples are being dropped" sentence
 #include "core/list_text.hpp"
 #include "core/patch_table_words.hpp"
 #include "core/cat_scope.hpp"
@@ -8778,6 +8779,12 @@ void AppWindow::drawSourceSection() {
     if (!statusLines_.tuneMismatchNote.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::warning());
         ImGui::TextWrapped("%s", statusLines_.tuneMismatchNote.c_str());
+        ImGui::PopStyleColor();
+    }
+    // SAMPLES ARE BEING DROPPED (lane KM1, 0.99.121): said while the episode lasts, in the person's words (core/drop_warning.hpp)
+    if (!statusLines_.dropWarning.empty()) {
+        ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::warning());
+        ImGui::TextWrapped("%s", statusLines_.dropWarning.c_str());
         ImGui::PopStyleColor();
     }
 }
@@ -17591,6 +17598,11 @@ void AppWindow::refreshStatusLines() {
     readFactText("fact.status.catalogError", t.catalogError);
     readFactText("fact.status.bandPlanError", t.bandPlanError);
     readFactText("fact.status.tuneMismatchNote", t.tuneMismatchNote);
+    {   // THE "SAMPLES ARE BEING DROPPED" WARNING (lane KM1, 0.99.121): the engine decides (core/drop_warning.hpp); this window shows the first radio's sentence beside the other source notes
+        std::string rc;
+        const unsigned radios = readFactText("fact.radio.count", rc) ? static_cast<unsigned>(std::max(1, std::atoi(rc.c_str()))) : 1u;
+        t.dropWarning = cascade::core::dropwarn::firstSentence(radios, [&](const std::string& key, std::string& out) { return readFactText(key.c_str(), out); });
+    }
     readFactText("fact.status.transmitError", t.transmitError);
     readFactText("fact.status.soundCardMissing", t.soundCardMissing);
     readFactText("fact.status.sdrPlayApiDetail", t.sdrPlayApiDetail);

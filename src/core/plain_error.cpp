@@ -360,7 +360,12 @@ bool knownRadioProblem(const std::string& text, bool cut, Known& out) {
         out.advice = tr("Windows is refusing microphone access, so this sound input cannot be opened. In Windows Settings, open Privacy & security, then Microphone, switch on Microphone access, Let apps access your microphone and Let desktop apps access your microphone, then open the sound card again.");
         return true;
     }
+    // Lane KM1 (row 44): "Invalid device" with no Windows code (a card whose host API keeps none, or one that reported 0): the same plain advice, on Windows only.
+#ifdef _WIN32
+    if (has("the card ") && (has("(Windows code 0x") || has(": Invalid device"))) {
+#else
     if (has("the card ") && has("(Windows code 0x")) {
+#endif
         out.advice = tr("Windows would not open this sound input. Close other programs that use it, check that Windows lets desktop programs use the microphone (Windows Settings, then Privacy & security, then Microphone), and try again.");
         return true;
     }

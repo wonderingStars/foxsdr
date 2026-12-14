@@ -316,6 +316,10 @@ std::int32_t Engine::applyBookmarkAddRows(const FoxCommand& c, const std::string
             if (note.empty()) {
                 note = cc::formatText(tr("This radio cannot tune to %s. Its range is %s to %s."), cc::converterHzText(b.freqHz).c_str(),
                                       cc::converterHzText(rangeLoHz).c_str(), cc::converterHzText(rangeHiHz).c_str());
+                // Lane KM1 (row 2): and the nearest frequency the radio can do (with no converter the air frequency is the radio's own).
+                if (!cc::converterActive(conv) && hasRange && rangeHiHz > rangeLoHz) {
+                    note += cascade::gui::detail::nearestTunableSentence(b.freqHz < rangeLoHz ? rangeLoHz : rangeHiHz);
+                }
             }
             why = note;
             return FOXAPI_OUT_OF_RANGE;

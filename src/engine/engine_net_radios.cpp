@@ -73,10 +73,22 @@ std::string networkRadioLabel(const hp::NetworkRadio& r) { return hp::radioFamil
 
 bool Engine::networkRadioSearchAllowed() const { return networkSearchHost_; }
 
-void Engine::startNetworkRadioSearch() {
+// Lane KM1 (0.99.121, to-fix row 120): does this person have a radio that needs the local network to be found? A saved radio of the openHPSDR kind, or one open now.
+bool Engine::savedRadioNeedsNetworkSearch() const {
+    for (const auto& r : receivers_) {
+        if (!r) { continue; }
+        if (r->restoreKeep_.kind == kNetworkRadioDriverKey || r->sourceKind_ == kNetworkRadioDriverKey) { return true; }
+    }
+    return false;
+}
+
+void Engine::startNetworkRadioSearch(bool userAsked) {
     if (!networkRadioSearchAllowed()) { return; }
     // THE OFF SWITCH: nothing is sent, not even to see whether anything would answer.
     if (!wireC().settings().getBool(kNetworkSearchSwitchKey)) { return; }
+    // Lane KM1 (row 120): the program no longer broadcasts at every start for everyone. It looks when the person asked (the key "Look for radios again", the
+    // Refresh key, the Source list opening) or when a radio of this kind is saved and has to be found again (at start, after a wake).
+    if (!userAsked && !savedRadioNeedsNetworkSearch()) { return; }
     if (netRadioPending_) { return; }  // one search at a time: the one in flight answers this request too
     std::vector<hp::SearchTarget> targets;
     if (!networkSearchTarget_.empty()) {

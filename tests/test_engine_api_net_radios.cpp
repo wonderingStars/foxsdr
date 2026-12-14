@@ -50,6 +50,8 @@ struct AppWindowTestAccess {
     static std::string rowArgs(Engine& e, std::size_t i) { return e.nativeDevices_[i].args; }
     static std::string rowLabel(Engine& e, std::size_t i) { return e.nativeDevices_[i].label; }
     static std::string rowDriver(Engine& e, std::size_t i) { return e.nativeDevices_[i].driver; }
+    static void keepSavedKind(Engine& e, const std::string& kind) { e.rx().restoreKeep_.kind = kind; }   // a radio of this kind saved from an earlier run
+    static void wake(Engine& e) { e.wireCResumeAction(); }
     static std::string slotArgs(Engine& e, std::size_t slot) { return e.receivers_[slot] ? e.receivers_[slot]->deviceArgs_ : std::string(); }
 };
 }  // namespace cascade::gui
@@ -84,11 +86,13 @@ struct Rig {
     Engine eng;
     std::unique_ptr<testing::Session> s;
     // `allow`: the host lets the search run (a real session does); `target`: where its datagrams go.
-    Rig(const fs::path& folder, bool allow, const std::string& target) {
+    // `savedRadio`: a radio of the openHPSDR kind is saved from an earlier run (lane KM1, row 120: only then does the program look at start by itself).
+    Rig(const fs::path& folder, bool allow, const std::string& target, bool savedRadio = false) {
         Access::useFolder(eng, folder.string());
         eng.setNetworkRadioSearchAllowed(allow, target);
         eng.configureApi(kHooks);
         eng.initialise();
+        if (savedRadio) { Access::keepSavedKind(eng, "hpsdr1"); }
         eng.controlPass();
         s = std::make_unique<testing::Session>(api(), eng.apiHandle(), FOXAPI_SESSION_LOCAL, testing::kAllGrants);
         CHECK(s->ok());
@@ -165,7 +169,7 @@ void testFoundAtStartAndOnKey() {
     std::printf("N1: found at start and on the key\n");
     NetSim sim;
     CHECK(sim.start());
-    Rig r(scratch("n1"), true, targets({&sim}));
+    Rig r(scratch("n1"), true, targets({&sim}), true);
     // AT START: the first passes send the one datagram; the answer lands as a row
     CHECK(r.until([&] { return r.netRowCount() == 1; }));
     CHECK(sim.discoveries() == 1);
@@ -202,7 +206,7 @@ void testSwitchOff() {
     CHECK(sim.start());
     const std::uint64_t before = hp::networkDatagramsSent();
     {
-        Rig r(dir, true, targets({&sim}));
+        Rig r(dir, true, targets({&sim}), true);
         CHECK(r.until([&] { return r.netRowCount() == 1; }));  // on: found
         CHECK(sim.discoveries() == 1);
         CHECK(r.setSwitch(false) == FOXAPI_OK);
@@ -277,7 +281,7 @@ void testNoAnswerTwoRadiosGoneUnknownInUse() {
         NetSim s1(a), s2(b);
         CHECK(s1.start() && s2.start());
         s2.setStatus(3);
-        Rig r(scratch("n4b"), true, targets({&s1, &s2}));
+        Rig r(scratch("n4b"), true, targets({&s1, &s2}), true);
         CHECK(r.until([&] { return r.netRowCount() == 2; }));
         bool hl2 = false, unknown = false;
         for (std::size_t i = 0; i < Access::nativeRows(r.eng); ++i) {
@@ -316,7 +320,7 @@ void testOpenFromRowAndNoDuplicate() {
     std::printf("N5: open from the row; an open radio is not listed twice\n");
     NetSim sim;
     CHECK(sim.start());
-    Rig r(scratch("n5"), true, targets({&sim}));
+    Rig r(scratch("n5"), true, targets({&sim}), true);
     CHECK(r.until([&] { return r.netRowCount() == 1; }));
     // open it from the row's own id, as the screen does
     const auto rows = r.netRows();
@@ -343,7 +347,7 @@ void testTypedAddressIsTheSameRow() {
     std::printf("N5b: a radio opened by a typed address is the same row, listed once\n");
     NetSim sim;
     CHECK(sim.start());
-    Rig r(scratch("n5b"), true, targets({&sim}));
+    Rig r(scratch("n5b"), true, targets({&sim}), true);
     CHECK(r.until([&] { return r.netRowCount() == 1; }));
     const std::string id = "open-hpsdr1:127.0.0.1:" + std::to_string(sim.port());   // typed: no MAC, no profile
     FoxCommand c = testing::cmd(FOXAPI_OP_RADIO_ADD, 0.0, 2, id.c_str());
@@ -363,7 +367,7 @@ void testSetupScreenIdCarriesTheRate() {
     std::printf("N5c: the id the setup screen sends (typed form with the rate and the profile) opens the radio at that rate and is still one row\n");
     NetSim sim;
     CHECK(sim.start());
-    Rig r(scratch("n5c"), true, targets({&sim}));
+    Rig r(scratch("n5c"), true, targets({&sim}), true);
     CHECK(r.until([&] { return r.netRowCount() == 1; }));
     const auto rows = r.netRows();
     CHECK(rows.size() == 1);
@@ -380,6 +384,67 @@ void testSetupScreenIdCarriesTheRate() {
     CHECK(r.netRowCount() == 1);
 }
 
+// N6 (lane KM1, 0.99.121, to-fix row 120)
+void testNoBroadcastWithoutASavedRadio() {
+    std::printf("N6: a fresh profile sends nothing at start or after a wake; the key, the list opening and a saved radio still look\n");
+    NetSim sim;
+    CHECK(sim.start());
+    const std::uint64_t counted0 = hp::networkDatagramsSent();
+    {
+        Rig r(scratch("n6a"), true, targets({&sim}));   // the switch is ON (its default), the host allows it, NO radio of this kind is saved
+        CHECK(r.fact("wirec.net.hpsdr_search") == "1");
+        r.passPastASearch();
+        CHECK(sim.discoveries() == 0 && hp::networkDatagramsSent() == counted0 && r.netRowCount() == 0);   // NOTHING at start
+        Access::wake(r.eng);                                                                                  // nor after the PC wakes
+        r.passPastASearch();
+        CHECK(sim.discoveries() == 0 && hp::networkDatagramsSent() == counted0 && r.netRowCount() == 0);
+        CHECK(r.scan() == FOXAPI_OK);                                                                         // the person asks: it looks
+        CHECK(r.until([&] { return sim.discoveries() == 1; }));
+        CHECK(r.collected());
+        CHECK(r.netRowCount() == 1);
+    }
+    {
+        Rig r(scratch("n6b"), true, targets({&sim}));
+        r.passPastASearch();
+        const int seen = sim.discoveries();
+        CHECK(r.send(testing::cmd(FOXAPP_OP_SCAN_DEVICES_ON_OPEN, 0.0, 0)) == FOXAPI_OK);   // the Source list opening is the person looking
+        CHECK(r.until([&] { return sim.discoveries() == seen + 1; }));
+        CHECK(r.collected());
+    }
+    {
+        // a saved radio of another kind does not make the program look
+        Rig r(scratch("n6c"), true, targets({&sim}));
+        Access::keepSavedKind(r.eng, "rtlsdr");
+        const int seen = sim.discoveries();
+        r.passPastASearch();
+        Access::wake(r.eng);
+        r.passPastASearch();
+        CHECK(sim.discoveries() == seen);
+    }
+    {
+        // a saved openHPSDR radio: it looks at start, and after a wake
+        Rig r(scratch("n6d"), true, targets({&sim}), true);
+        const int seen = sim.discoveries();
+        CHECK(r.until([&] { return sim.discoveries() == seen + 1; }));
+        CHECK(r.collected());
+        Access::wake(r.eng);
+        CHECK(r.until([&] { return sim.discoveries() == seen + 2; }));
+        CHECK(r.collected());
+    }
+    {
+        // the switch off still wins over a saved radio: nothing is sent
+        const fs::path dir = scratch("n6e");
+        { Rig r(dir, true, targets({&sim})); CHECK(r.setSwitch(false) == FOXAPI_OK); }
+        const int seen = sim.discoveries();
+        const std::uint64_t counted = hp::networkDatagramsSent();
+        Rig r(dir, true, targets({&sim}), true);
+        r.passPastASearch();
+        Access::wake(r.eng);
+        r.passPastASearch();
+        CHECK(sim.discoveries() == seen && hp::networkDatagramsSent() == counted);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -394,5 +459,6 @@ int main() {
     testOpenFromRowAndNoDuplicate();
     testTypedAddressIsTheSameRow();
     testSetupScreenIdCarriesTheRate();
+    testNoBroadcastWithoutASavedRadio();
     return check::finish("test_engine_api_net_radios");
 }

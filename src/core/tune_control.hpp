@@ -77,6 +77,11 @@ inline std::string formatTuneFreq(double hz) {
     return buf;
 }
 
+// LANE KM1 (0.99.121, to-fix row 2): a refusal says the nearest frequency the radio can tune, the one the person could type instead.
+inline std::string nearestTunableSentence(double nearestHz) {
+    return cascade::core::formatText(i18n::tr(" The nearest it can tune is %s."), formatTuneFreq(nearestHz).c_str());
+}
+
 }  // namespace detail
 
 // Empty when the device landed within tolerance of what was asked - the
@@ -147,6 +152,7 @@ inline std::string tuneRefusedMessage(double requestHz, bool hasRange, double ra
                       " - it stayed where it was. Its range is " +
                       detail::formatTuneFreq(rangeLoHz) + " to " +
                       detail::formatTuneFreq(rangeHiHz) + ".";
+    msg += detail::nearestTunableSentence(requestHz < rangeLoHz ? rangeLoHz : rangeHiHz);   // lane KM1: the range's own edge nearest to the request
     if (isPluginPreset) {
         msg += " This preset needs a receiver that covers that band.";
     }
@@ -162,6 +168,7 @@ inline std::string tuneGapMessage(double requestHz, bool hasGap, double gapLoHz,
     if (!(requestHz > gapLoHz && requestHz < gapHiHz)) { return {}; }   // the edges are tunable
     std::string msg = "This radio cannot tune to " + detail::formatTuneFreq(requestHz) + " - it stayed where it was. Its tuner has a gap from " +
                       detail::formatTuneFreq(gapLoHz) + " to " + detail::formatTuneFreq(gapHiHz) + ".";
+    msg += detail::nearestTunableSentence((requestHz - gapLoHz) <= (gapHiHz - requestHz) ? gapLoHz : gapHiHz);   // lane KM1: the nearer edge of the gap (the edges are tunable)
     if (isPluginPreset) {
         msg += " This preset needs a receiver that covers that band.";
     }

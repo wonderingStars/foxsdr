@@ -381,6 +381,22 @@ int main() {
         CHECK(card(cards, "RECEIVER").value == "RUNNING" && card(cards, "RECEIVER").tone == CardTone::Good && card(cards, "RECEIVER").lampLit);
         CHECK(card(cards, "RECEIVER").detail == "Signal generator \xC2\xB7 ANT RX \xC2\xB7 GAIN 32 dB \xC2\xB7 PPM 0.0 \xC2\xB7 2.400 MS/s");
         CHECK(card(cards, "RECEIVER").lines.size() == 5);
+        // SAMPLES BEING DROPPED (lane KM1, 0.99.121, to-fix row 117): amber, with the engine's sentence beside the chip; the stopped, faulted and stand-in states keep their own words
+        {
+            HostExtras dw = x;
+            dw.dropSentence = "The radio is busy: samples are being lost.";
+            const auto dropCards = statusCards(s, dw);
+            const StatusCardModel& rc = card(dropCards, "RECEIVER");
+            CHECK(rc.value == "LOSING SAMPLES" && rc.tone == CardTone::Warn && rc.lampLit && !rc.lampRed);
+            CHECK(rc.detail == dw.dropSentence && rc.lines.back() == dw.dropSentence);
+            CHECK(card(cards, "RECEIVER").value == "RUNNING" && card(cards, "RECEIVER").tone == CardTone::Good);   // no episode: unchanged
+            FoxReceiverState stopped = s; stopped.flags = 0;
+            CHECK(card(statusCards(stopped, dw), "RECEIVER").value == "STOPPED");
+            FoxReceiverState bad = s; bad.flags |= FOXAPI_RX_FAULTED;
+            CHECK(card(statusCards(bad, dw), "RECEIVER").value == "FAULT");
+            HostExtras both = dw; both.standInSentence = "rtlsdr did not open.";
+            CHECK(card(statusCards(s, both), "RECEIVER").value == "GENERATOR");
+        }
         // THE GENERATOR STANDING IN FOR A RADIO THAT DID NOT OPEN (hardware check 2026-11-17, item 4): running, yet shown as the window's own fault state with the engine's sentence
         {
             HostExtras st = x;

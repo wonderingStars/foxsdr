@@ -84,7 +84,9 @@ Sheet sheetFor(const std::string& state, const std::string& model, const std::st
         h.stayLabel = tr("Leave it there");
     } else if (state == "other") {
         h.title = tr("Radio in use");
-        h.text = fill(tr("%s is in use by another program. Close that program, then pick the radio again."));
+        // `detail`, when there is one, is core/radio_holder.hpp's sentence naming the program that may hold the radio (and what to do): it replaces the general advice
+        h.text = detail.empty() ? fill(tr("%s is in use by another program. Close that program, then pick the radio again."))
+                                : fill(tr("%s is in use by another program.")) + " " + detail;
         h.stayLabel = tr("OK");
     } else if (state == "refused") {
         h.title = tr("Radio not moved");

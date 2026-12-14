@@ -45,6 +45,7 @@
 #include "core/radio_events.hpp"
 #include "core/radio_report.hpp"
 #include "core/radio_handoff.hpp"
+#include "core/radio_holder.hpp"
 #include "core/radio_reporter.hpp"
 #include "engine/engine.hpp"
 #include "engine/wire_c.hpp"
@@ -1186,6 +1187,58 @@ void handoffScenarios(std::vector<json>& everything) {
         CHECK(Access::handoffFact(app, "radio.handoff").empty());
         CHECK(!Access::deviceOpen(app));
         Access::answer(app, false);   // nothing is open any more
+        keep(queued(rig.qdir()));
+    }
+    {
+        // LANE KM1 (0.99.121, ledger row 12): busy, no FoxSDR window holds it, and a known SDR program is running: the sheet and the red line name the program (as "may be", never as
+        // "holds"), and the name goes nowhere else: not into the failure report, not into the log
+        std::printf("  busy, and a known SDR program is running: the sheet and the line name it; the report and the log do not\n");
+        resetFake();
+        g_failures = 1;
+        g_failText = cascade::usb::kInUseError;
+        cascade::core::holder::setProcessListerForTest([] { return std::vector<std::string>{"explorer.exe", "SDRSharp.exe"}; });
+        th::TestWindow app;
+        Rig rig("handoffnamed");
+        rig.start();
+        Access::startHandoff(app);
+        Access::clock(app, 0.0);
+        Access::restore(app, savedRadio());
+        CHECK(waitHandoffState(app, "other", 8000));
+        const std::string fact = Access::handoffFact(app, "radio.handoff");
+        CHECK(fact.find("SDR# is running on this PC and may be the one using the radio. Close it, then pick the radio again.") != std::string::npos);
+        const std::string line = Access::sourceError(app);
+        CHECK(line.find("the radio is already in use by another program") != std::string::npos);
+        CHECK(line.find("SDR# is running on this PC") != std::string::npos);
+        const std::vector<json> q = queued(rig.qdir());
+        for (const json& o : q) { CHECK(o.dump().find("SDR#") == std::string::npos && o.dump().find("SDRSharp") == std::string::npos); }
+        CHECK(ofKind(q, "radio_fail").size() == 1 && ofKind(q, "radio_fail")[0]["body"]["reason"] == cascade::usb::kInUseError);
+        std::string ring;
+        for (const std::string& l : cascade::core::DiagLog::instance().ringSnapshot()) { ring += l + "\n"; }
+        CHECK(ring.find("SDR#") == std::string::npos && ring.find("SDRSharp") == std::string::npos);
+        cascade::core::holder::setProcessListerForTest(cascade::core::holder::ProcessLister());
+        Access::answer(app, false);
+        keep(q);
+    }
+    {
+        // ...and with nothing known the line and the sheet are exactly what they were
+        std::printf("  busy, and no known program is running: the plain sentence, as before\n");
+        resetFake();
+        g_failures = 1;
+        g_failText = cascade::usb::kInUseError;
+        cascade::core::holder::setProcessListerForTest([] { return std::vector<std::string>{"explorer.exe"}; });
+        th::TestWindow app;
+        Rig rig("handoffplain");
+        rig.start();
+        Access::startHandoff(app);
+        Access::clock(app, 0.0);
+        Access::restore(app, savedRadio());
+        CHECK(waitHandoffState(app, "other", 8000));
+        CHECK(Access::sourceError(app).find(cascade::usb::kInUseError) != std::string::npos);   // (the saved radio's line wraps the driver's words in "did not open")
+        CHECK(Access::sourceError(app).find("running on this PC") == std::string::npos && Access::sourceError(app).find("holding a USB device") == std::string::npos);
+        const std::string fact = Access::handoffFact(app, "radio.handoff");
+        CHECK(!fact.empty() && fact.back() == '\t');   // no detail
+        cascade::core::holder::setProcessListerForTest(cascade::core::holder::ProcessLister());
+        Access::answer(app, false);
         keep(queued(rig.qdir()));
     }
     for (const char* mode : {"refuse", "hang"}) {
