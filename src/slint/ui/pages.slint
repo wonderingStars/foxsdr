@@ -517,6 +517,11 @@ component MapToolbar inherits Rectangle {
 export component PageBody inherits Rectangle {
     in property <PageTab> page;
     in property <int> index;
+    // THE SIMPLE VIEW (0.99.121, ui/simple_view.slint) draws a plugin's page with its CONTROLS left off and its RESULTS left on: no preset bar, settings fold, status strip, section tabs, map toolbar,
+    // list sort and columns, 3D switch, output filter or "Clear". Off by default: every other page is drawn exactly as before. `hide-card`: the target card under the map list is left out
+    // (the Aircraft face draws its own details above the list).
+    in property <bool> bare: false;
+    in property <bool> hide-card: false;
     background: Theme.panel;
     clip: true;
 
@@ -650,14 +655,14 @@ export component PageBody inherits Rectangle {
     property <length> map-div-x;
 
     VerticalLayout { spacing: 0px;
-        if root.page.simple : SimplePluginHead { head: root.page.head; page: root.index; }
+        if root.page.simple && !root.bare : SimplePluginHead { head: root.page.head; page: root.index; }
         // THE STATUS STRIP (lane E36): first on every page that belongs to one plugin, above the presets; the words under it ("Nothing to show.") stay and stop being the only words
-        if root.page.strip.shown : PluginStatusStrip { model: root.page.strip; key-clicked => { KitEvents.page-strip-key(root.index); } }
-        if root.page.simple || (root.page.kind >= 1 && root.page.kind <= 5) : PagePrelude { page: root.page; index: root.index;
+        if root.page.strip.shown && !root.bare : PluginStatusStrip { model: root.page.strip; key-clicked => { KitEvents.page-strip-key(root.index); } }
+        if !root.bare && (root.page.simple || (root.page.kind >= 1 && root.page.kind <= 5)) : PagePrelude { page: root.page; index: root.index;
             preset-pressed(p, i) => { root.preset-pressed(p, i); } preset-forgot(p, i) => { root.preset-forgot(p, i); } save-clicked(p) => { root.save-clicked(p); }
             settings-toggled(p) => { root.settings-toggled(p); } setting-committed(p, id, t) => { root.setting-committed(p, id, t); }
             setting-toggled(p, id, v) => { root.setting-toggled(p, id, v); } browse-clicked(p, id) => { root.browse-clicked(p, id); } }
-        if root.page.simple : SimpleSectionTabs { head: root.page.head; page: root.index; }
+        if root.page.simple && !root.bare : SimpleSectionTabs { head: root.page.head; page: root.index; }
 
         // 15 a stopped plugin's data section with nothing to show
         if root.page.kind == 15 : VerticalLayout { padding: 12px; alignment: start; vertical-stretch: 1;
@@ -683,14 +688,14 @@ export component PageBody inherits Rectangle {
         } }
 
         // THE 3D VIEW (docs 6.65): the VIEW bar when the page offers one, and its body instead of the picture, panel or map below while it is on
-        if root.page.globe.offered : GlobeViewBar { model: root.page.globe; index: root.index; }
+        if root.page.globe.offered && !root.bare : GlobeViewBar { model: root.page.globe; index: root.index; }
         if root.page.globe.active : GlobeBody { vertical-stretch: 1; model: root.page.globe; index: root.index; }
 
         // 1 Decoder output: the per-decoder preset bars, then the log
         if root.page.kind == 1 : VerticalLayout { spacing: 0px; vertical-stretch: 1;
             // DRIVE FIXES 5, ITEM 7 (part 22): one bar per fitted decoder that has presets - sixty of them filled the whole page and the log below them had no room, so the tab showed
             // only chips. The bars take at most 132 px (four bars) and scroll (the wheel) inside it; the log always has the rest.
-            if root.page.bars.length > 0 : bars-fl := Flickable {
+            if root.page.bars.length > 0 && !root.bare : bars-fl := Flickable {
                 height: min(bars-col.preferred-height, 132px);
                 content-width: self.width;
                 content-height: bars-col.preferred-height;
@@ -710,12 +715,12 @@ export component PageBody inherits Rectangle {
                     }
                 }
             }
-            if root.page.filter-name != "" && !root.page.simple : HorizontalLayout { spacing: 8px; padding-left: 10px; padding-right: 10px; padding-top: 4px; padding-bottom: 4px;
+            if root.page.filter-name != "" && !root.page.simple && !root.bare : HorizontalLayout { spacing: 8px; padding-left: 10px; padding-right: 10px; padding-top: 4px; padding-bottom: 4px;
                 Text { text: @tr("Showing only {}", root.page.filter-name); font-size: Theme.font-small; color: Theme.fg-soft; vertical-alignment: center; overflow: elide; }
                 Key { label: @tr("Show all"); small: true; min-w: 0px; tooltip: @tr("Show every plugin's lines again"); clicked => { KitEvents.page-output-show-all(root.index); } }
                 Rectangle { horizontal-stretch: 1; }
             }
-            LogView { vertical-stretch: 1; lines: root.page.lines; follow: root.page.follow; count-text: root.page.count-text; empty-text: @tr("Listening..."); clear-shown: !root.page.simple;
+            LogView { vertical-stretch: 1; lines: root.page.lines; follow: root.page.follow; count-text: root.page.count-text; empty-text: @tr("Listening..."); clear-shown: !root.page.simple && !root.bare;
                 clear-clicked => { root.log-clear(root.index); } copy-clicked => { root.log-copy(root.index); } follow-toggled(v) => { root.log-follow(root.index, v); } }
         }
         // 2 picture
@@ -753,15 +758,15 @@ export component PageBody inherits Rectangle {
         // 5 map: the toolbar, then the list at the left and the pane at the right
         if root.page.kind == 5 && !root.page.globe.active : VerticalLayout { spacing: 0px; vertical-stretch: 1;
             if root.page.view3d == 2 : SondeViewBar { }
-            MapToolbar { map: root.page.map; index: root.index; opts-open <=> root.map-opts;
+            if !root.bare : MapToolbar { map: root.page.map; index: root.index; opts-open <=> root.map-opts;
                 fit(p) => { root.map-fit(p); } world(p) => { root.map-world(p); } set-rx(p) => { root.map-set-rx(p); } on-screen(p, v) => { root.map-on-screen(p, v); } coverage(p, v) => { root.map-coverage(p, v); }
                 trails(p, v) => { root.map-trails(p, v); } alt-colours(p, v) => { root.map-alt-colours(p, v); } trail-style(p, v) => { root.map-trail-style(p, v); } reset-coverage(p) => { root.map-reset-coverage(p); }
                 stop-following(p) => { root.map-stop-following(p); } keep-following(p) => { root.map-keep-following(p); } sort-clicked(p) => { root.map-sort-clicked(p); } sort-dir(p) => { root.map-sort-dir(p); } }
-            MapJBar { m: root.page.map.j; index: root.index; }
+            if !root.bare : MapJBar { m: root.page.map.j; index: root.index; }
             if root.page.view3d == 2 && View3D.sonde-on : SondeWell { vertical-stretch: 1; }
             if !(root.page.view3d == 2 && View3D.sonde-on) : map-row := HorizontalLayout { spacing: 0px; vertical-stretch: 1;
                 VerticalLayout { width: root.map-list-w <= 0px ? 0px : min(max(root.map-list-w, root.page.map.list-min-w), map-row.width / 2); spacing: 4px;
-                    HorizontalLayout { spacing: 6px; padding-left: 8px; padding-right: 8px;
+                    if !root.bare : HorizontalLayout { spacing: 6px; padding-left: 8px; padding-right: 8px;
                         Text { text: @tr("Sort"); font-size: Theme.font-hint; color: Theme.dim; vertical-alignment: center; }
                         Key { label: root.page.map.sort-label; small: true; min-w: 0px; tooltip: @tr("Order the list. Distance and bearing are measured from the RX position."); clicked => { root.map-sort-clicked(root.index); } }
                         Key { label: root.page.map.sort-ascending ? @tr("Up") : @tr("Down"); small: true; min-w: 0px; tooltip: root.page.map.sort-ascending ? @tr("Smallest first - click to reverse") : @tr("Largest first - click to reverse"); clicked => { root.map-sort-dir(root.index); } }
@@ -770,7 +775,7 @@ export component PageBody inherits Rectangle {
                     }
                     // THE COLUMNS MENU (0.99.118): a tick for each column (Callsign and ID cannot be hidden), Up and Down to move it, and Reset to default.
                     // Every change is saved at once and applies to every map page and to the classic window.
-                    if root.page.map.cols-open : VerticalLayout { spacing: 2px; padding-left: 8px; padding-right: 8px; padding-bottom: 4px;
+                    if root.page.map.cols-open && !root.bare : VerticalLayout { spacing: 2px; padding-left: 8px; padding-right: 8px; padding-bottom: 4px;
                         for ch in root.page.map.col-choices : HorizontalLayout { spacing: 4px;
                             Checkbox { horizontal-stretch: 1; label: ch.label; checked: ch.shown; enabled: !ch.locked;
                                 tooltip: ch.locked ? @tr("Always shown") : @tr("Show this column");
@@ -787,7 +792,7 @@ export component PageBody inherits Rectangle {
                     }
                     Table { vertical-stretch: 1; columns: root.page.map.list-columns; rows: root.page.map.list-rows; column-widths: root.page.map.list-widths; empty-text: @tr("No targets. Decoded aircraft, ships and stations appear here.");
                         clicked(r) => { root.map-list-clicked(root.index, r); } row-pressed(r) => { root.map-list-double-clicked(root.index, r); } }
-                    if root.page.map.card-shown : TargetDetails { heading: root.page.map.card.heading; chip: root.page.map.card.chip; lamp: root.page.map.card.lamp; lines: root.page.map.card.lines; gone: root.page.map.card.gone;
+                    if root.page.map.card-shown && !root.hide-card : TargetDetails { heading: root.page.map.card.heading; chip: root.page.map.card.chip; lamp: root.page.map.card.lamp; lines: root.page.map.card.lines; gone: root.page.map.card.gone;
                         can-go: root.page.map.card.can-go; following: root.page.map.card.following; show-close: true;
                         photo: root.page.map.card.photo; photo-ready: root.page.map.card.photo-ready; photo-fetching: root.page.map.card.photo-fetching; photo-credit: root.page.map.card.photo-credit;
                         go-clicked => { KitEvents.decode-details-go(); } follow-clicked => { KitEvents.decode-details-follow(); } close-clicked => { KitEvents.map-card-close(root.index); } photo-clicked => { KitEvents.details-photo-clicked(); } }
@@ -856,7 +861,7 @@ export component PageBody inherits Rectangle {
                 go-clicked => { root.details-go(root.index); } follow-clicked => { root.details-follow(root.index); } close-clicked => { root.details-close(root.index); } }
         }
         // LANE E35: what the page's own plugin has last said, under its page (kinds 2 to 5); "Open all" opens the Decoder output filtered to it. A component of its own: the status strip at the top of the page is another lane's.
-        if !root.page.simple && root.page.lines-strip-shown && root.page.kind >= 2 && root.page.kind <= 5 && !root.page.globe.active : PluginLinesStrip { lines: root.page.lines-strip; name: root.page.lines-strip-name;
+        if !root.bare && !root.page.simple && root.page.lines-strip-shown && root.page.kind >= 2 && root.page.kind <= 5 && !root.page.globe.active : PluginLinesStrip { lines: root.page.lines-strip; name: root.page.lines-strip-name;
             open-all => { KitEvents.page-strip-open(root.index); } }
     }
 }

@@ -44,7 +44,7 @@ function(foxsdr_slint_ui_test name slint_file)
     set_property(TARGET ${name} PROPERTY SLINT_EMBED_RESOURCES embed-files)   # fonts and icons inside the test binary, as in the product
     # The TRANSMIT page's test finds its controls by their accessible labels through the element tree (as the window's scripted input does), which is empty unless the
     # compiler emitted the element debug info (src/slint/CMakeLists.txt says why the variable is handed over).
-    if(name STREQUAL "test_slint_main_screen" OR name STREQUAL "test_slint_transmit" OR name STREQUAL "test_slint_radio_pane" OR name STREQUAL "test_slint_radio_workspace" OR name STREQUAL "test_slint_radio_strip" OR name STREQUAL "test_slint_radio_bar" OR name STREQUAL "test_slint_map_page" OR name STREQUAL "test_slint_photo_card" OR name STREQUAL "test_slint_gps_chooser" OR name STREQUAL "test_slint_fitted_show" OR name STREQUAL "test_slint_vehicle" OR name STREQUAL "test_slint_decode_drawer" OR name STREQUAL "test_slint_longlist" OR name STREQUAL "test_slint_kpanel")
+    if(name STREQUAL "test_slint_main_screen" OR name STREQUAL "test_slint_transmit" OR name STREQUAL "test_slint_radio_pane" OR name STREQUAL "test_slint_radio_workspace" OR name STREQUAL "test_slint_radio_strip" OR name STREQUAL "test_slint_radio_bar" OR name STREQUAL "test_slint_map_page" OR name STREQUAL "test_slint_photo_card" OR name STREQUAL "test_slint_gps_chooser" OR name STREQUAL "test_slint_fitted_show" OR name STREQUAL "test_slint_vehicle" OR name STREQUAL "test_slint_decode_drawer" OR name STREQUAL "test_slint_longlist" OR name STREQUAL "test_slint_kpanel" OR name STREQUAL "test_slint_simple_view")
         set(SLINT_COMPILER_ENV_VARS SLINT_EMIT_DEBUG_INFO=1)
     endif()
     slint_target_sources(${name} "${slint_file}")
@@ -246,6 +246,13 @@ foreach(src ${_foxsdr_slint_test_sources})
             # THE PLUGIN MENUS' TWO MODES (0.99.119): ../plugin_menus_logic.cpp (found above) over the kit's rows and the "land on" rule.
             list(APPEND _extra "${CMAKE_CURRENT_SOURCE_DIR}/../kit_logic.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../land_logic.cpp"
                 "${FOXSDR_REPO_ROOT}/src/core/plugin_run.cpp" "${FOXSDR_REPO_ROOT}/src/core/user_presets.cpp")
+        endif()
+        if(unit STREQUAL "simple_view")
+            # THE SIMPLE VIEW'S PURE RULES (0.99.121, lane SV1): ../simple_view_logic.cpp (found above) over the kit's rows, the plugin menus' sections and the first-run FM look's judge
+            # (core/first_sound.cpp: scoreFrame), which it calls and never changes.
+            list(APPEND _extra "${CMAKE_CURRENT_SOURCE_DIR}/../kit_logic.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../plugin_menus_logic.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../land_logic.cpp"
+                "${FOXSDR_REPO_ROOT}/src/core/plugin_run.cpp" "${FOXSDR_REPO_ROOT}/src/core/user_presets.cpp" "${FOXSDR_REPO_ROOT}/src/core/first_sound.cpp"
+                "${CMAKE_CURRENT_SOURCE_DIR}/../view3d_prefs.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../scene3d.cpp")
         endif()
         if(unit STREQUAL "kit" OR unit STREQUAL "patchfaces" OR unit STREQUAL "strip")   # (strip: lane E36's unit also compiles kit_logic.cpp, which now holds E18's anyPluginCanRun)
             # kit_logic.cpp names which plugins have something to start (the running-plugins strip, lane E18) by the engine's own rule: core/plugin_run.cpp, over the run id of core/user_presets.cpp.

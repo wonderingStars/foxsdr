@@ -27,6 +27,8 @@ import { KitEvents, DecodeRow, PluginEntry, RunsOnKey, DecoderBar, PageTab, MapM
          PresetKeyModel, SettingKind, SettingField, StaleGrant, StateChipModel, LineTone, LogLine, DetailLine, FittedRowModel, ReachRowModel,
          InstrumentState, MapTarget, LegendRow, RowKind, RowTone, TableRow } from "pages.slint";
 import { SimpleRow, SimpleHead, MenuEvents, PluginMenusSwitch, SimpleGetPlugins, SimplePluginList } from "plugin_menus.slint";   // 0.99.119: the plugin menus' two modes
+import { SimpleView, SimpleFrame, SimpleRailRow, SimpleChip, SimpleFact } from "simple_view.slint";   // 0.99.121 (lane SV1): the Simple view, a third face for beginners (simple_view_logic.hpp)
+export { SimpleView, SimpleRailRow, SimpleChip, SimpleFact }   // the host: simple_view_publish.cpp
 export { SimpleRow, SimpleHead, MenuEvents }   // the host: kit_publish.cpp
 import { MenuItemKind, MenuEntry, Menu } from "menus.slint";
 import { SignalEvents, SelectItem, GainStage, OptionRow, SourceModel, RadioExtrasModel, AudioFiltersModel, SinksModel, TransmitModel, RecorderModel,
@@ -1200,6 +1202,9 @@ export component MainWindow inherits Window {
             PageBody { page: p; index: i; }
         }
     }
+
+    // ===================== THE SIMPLE VIEW (0.99.121, ui/simple_view.slint): over the page area and the status bar, under the title bar (the window's own controls), the menus and the sheets =====================
+    if SimpleView.active : SimpleFrame { x: 0px; y: Theme.title-h; width: root.width; height: max(0px, root.height - Theme.title-h); pages: root.pages; }
 
     // ===================== what a plugin asked to open (open_ask.slint): over the page shown and over the torn-off pages, under the menus and sheets =====================
     // In the bottom right corner, above the status bar: a panel's rows run the width of the page, and a card in the middle covered the very keys that had asked.

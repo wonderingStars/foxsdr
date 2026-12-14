@@ -136,6 +136,14 @@ public:
     // nothing. `overPatch`: the press came from the Patch page, which the engine runs only while it shows - so the plugin's page opens as a window over it (torn off), never as a tab that
     // would take the view and stop the patch. `notTheMap`: the press came from a map that is empty, so the plugin's map is not the page wanted.
     void openPlugin(const std::string& file, bool overPatch, bool notTheMap = false);
+    // THE SIMPLE VIEW (0.99.121, simple_view_kit.cpp): the page that holds `s` of the plugin, built every tick although it is not the page in front, and the Standard view's own front page never
+    // changed. faceIndex: its index in the pages model, -1 when it is not open; faceOpen: opens it (nearestFirst: the map list sorted by distance until faceRelease) and returns the index, -1 when the
+    // plugin has no such page; faceRelease: puts back the sort and the section it moved, and with `leaving` closes the pages it opened. faceSelectedId: the target the map page has chosen ("" none).
+    int faceIndex(const std::string& file, foxsdr::slintkit::Section s);
+    int faceOpen(const std::string& file, foxsdr::slintkit::Section s, bool nearestFirst);
+    void faceRelease(bool leaving);
+    std::string faceSelectedId(const std::string& file);
+    cascade::core::access::UnitSystem faceUnits(const std::string& file);   // the units the plugin's map page is set to (Automatic when it has none yet)
     // One key of a fitted plugin's plate (the keys its own page draws, a row-only command left out), pressed from anywhere: what pressing it on the plugin's page does.
     void pressPlateKey(const std::string& file, int index);
     // The plate's key labels for a loaded, started plugin (what pressPlateKey's index counts), empty otherwise.
@@ -323,6 +331,12 @@ private:
     foxsdr::slinthost::Signatures sigs_;
     std::unique_ptr<GlobePublisher> globe_;               // the 3D views of the plugin pages that offer one (docs 6.65)
     std::vector<Page> pages_;
+    // THE SIMPLE VIEW'S PAGE (simple_view_kit.cpp): the one built although it is not in front, what the face moved and the pages it opened
+    struct FaceSort { bool held = false; std::string plugin; int key = 0; bool ascending = true; };
+    std::string facePage_;
+    std::set<std::string> faceOpened_;
+    std::map<std::string, foxsdr::slintkit::Section> faceSection_;
+    FaceSort faceSort_;
     std::shared_ptr<slint::VectorModel<PageTab>> pagesModel_;
     std::string pagesSig_;
     std::map<std::string, PictureBuffer> pictures_;
