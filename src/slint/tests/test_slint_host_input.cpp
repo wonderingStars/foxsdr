@@ -447,6 +447,48 @@ int main() {
         d2.tick(1, say);
         CHECK(d2.report().failed == 2 && anySaid("cannot add or remove radios"));
     }
+    // THE `hold` AND `release` VERBS (0.99.121): a press that stays down across the steps between, so a script can show what a real hand (50 to 150 ms between press and release) shows and a
+    // `press` (press and release inside one tick) cannot: a control rebuilt by a publish while the button is down never hears the click
+    {
+        const Script s = parseInputScript("1 hold \"Altitude\"\n+3 state kit.tracks >= 1\n+1 release\n+1 hold \"Speed#2\"\nrelease\n");
+        CHECK(s.errors.empty());
+        CHECK(s.steps.size() == 5);
+        if (s.steps.size() == 5) {
+            CHECK(s.steps[0].verb == Verb::Hold && s.steps[0].label == "Altitude" && s.steps[0].tick == 1);
+            CHECK(s.steps[1].verb == Verb::State && s.steps[1].tick == 4);
+            CHECK(s.steps[2].verb == Verb::Release && s.steps[2].tick == 5);
+            CHECK(s.steps[3].verb == Verb::Hold && s.steps[3].label == "Speed#2" && s.steps[4].verb == Verb::Release);
+        }
+        // a hold with no release, a release with no hold, two holds in a row, a hold without a label: each is a line of its own in the errors and the script does not run
+        const Script open = parseInputScript("1 hold \"A\"\n");
+        CHECK(open.errors.size() == 1 && open.errors[0].find("line 1") != std::string::npos && open.errors[0].find("never released") != std::string::npos);
+        const Script loose = parseInputScript("1 release\n");
+        CHECK(loose.errors.size() == 1 && loose.errors[0].find("no press is held") != std::string::npos);
+        const Script twice = parseInputScript("1 hold \"A\"\nhold \"B\"\nrelease\n");
+        CHECK(twice.errors.size() == 1 && twice.errors[0].find("line 2") != std::string::npos && twice.errors[0].find("not been released") != std::string::npos);
+        const Script bare = parseInputScript("1 hold\nrelease now\n");
+        CHECK(bare.errors.size() >= 2);
+        struct HoldTarget : FakeTarget {
+            std::string hold(const std::string& label) override { calls.push_back("hold " + label); return refusal(label); }
+            std::string release() override { calls.push_back("release"); return std::string(); }
+        };
+        HoldTarget ht;
+        ht.states["kit.tracks"] = "2";
+        Driver d(s, ht);
+        said.clear();
+        d.tick(1, say);
+        d.tick(2, say);
+        d.tick(3, say);
+        d.tick(4, say);
+        d.tick(5, say);
+        d.tick(6, say);
+        CHECK((ht.calls == std::vector<std::string>{"hold Altitude", "state kit.tracks", "release", "hold Speed#2", "release"}) && d.allRun());
+        FakeTarget plain;   // the older interface: cannot hold
+        Driver d2(s, plain);
+        said.clear();
+        for (long k = 1; k <= 6; ++k) { d2.tick(k, say); }
+        CHECK(d2.report().failed >= 2 && anySaid("cannot hold a press") && anySaid("cannot release"));
+    }
     // a word comparison is exact, and != works on words and numbers
     {
         const Script s = parseInputScript("1 state w == abc\nstate w != abd\nstate n != 4\nstate n == 3.0\nstate w == ABC\n");

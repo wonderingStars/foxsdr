@@ -7,6 +7,9 @@
 //      is shorter by about the rows' height; closed again, the map is back;
 //   D. the same page TORN OFF (a TornWindow, the "+ Window" tab's result) at 700 x 500 and 1000 x 700: the map fills the window's content, the window's right and bottom edges resize it
 //      (the offset the host adds), the map follows at once and its pane size reaches the kit (KitEvents.page-map-resized);
+//   E. THE COLUMNS MENU UNDER A REAL HAND (0.99.121, a tester on 0.99.120: "I did have to figure out that I needed to stop the radio before adding columns"): a press on a column's tick, the
+//      host publishes the page again while the button is down (every 33 ms while aircraft arrive, because every cell's text is in the page's signature; a hand takes 50 to 150 ms),
+//      the release. keepPageModels (page_keep.hpp, the function the product's publisher calls) must hand the page the SAME model for the menu's rows, or the press is lost.
 //   C. the divider between the target list and the map: at 260 px by default, follows the pointer from the press (many small moves land where one big one would; moving out and back
 //      returns to the start), moves the map's left edge by the same amount, stops at 0 and at half the page, and a double-click puts it back to 260 px.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
@@ -14,6 +17,7 @@
 #include "test_check.hpp"
 
 #include "map_page_specimen.h"
+#include "../page_keep.hpp"
 
 #ifndef SLINT_FEATURE_EXPERIMENTAL
 #define SLINT_FEATURE_EXPERIMENTAL 1
@@ -242,6 +246,71 @@ int main() {
         render(ui, 1600, 1600);
         auto d4 = div();
         CHECKV(d4 && std::fabs(d4->x0 - 260.f) <= 1.f, "a double-click resets the list to 260: divider at %.1f", d4 ? d4->x0 : -1.f);
+    }
+
+    // ---------------------------------------------------------------- E: the Columns menu, a press held across a republish
+    {
+        ui->set_torn_mode(false);
+        std::vector<std::pair<std::string, std::string>> acts;
+        ui->global<MapJEvents>().on_act([&](int, slint::SharedString op, slint::SharedString arg) { acts.emplace_back(std::string(op), std::string(arg)); });
+        const auto choice = [](const char* key, const char* label, bool shown, bool locked) {
+            MapColumnChoice c{};
+            c.key = ss(key);
+            c.label = ss(label);
+            c.shown = shown || locked;
+            c.locked = locked;
+            c.can_up = !locked;
+            c.can_down = true;
+            return c;
+        };
+        // what the publisher makes at every tick: a NEW model for every list, and the cells' text changed (an aircraft moved)
+        const auto publish = [&](int tick) {
+            PageTab t = makePage();
+            t.map.cols_open = true;
+            t.map.col_choices = modelOf(std::vector<MapColumnChoice>{choice("callsign", "Callsign", true, true), choice("id", "ID", true, true), choice("altitude", "Altitude", false, false), choice("speed", "Speed", false, false)});
+            TableRow r{};
+            r.cells = modelOf(std::vector<slint::SharedString>{ss("FOXSDR" + std::to_string(tick)), ss("4D2025"), ss(std::to_string(1000 + tick) + " ft")});
+            t.map.list_rows = modelOf(std::vector<TableRow>{r});
+            return t;
+        };
+        const auto tickWith = [&](int tick, bool keep) {
+            PageTab t = publish(tick);
+            if (keep) { foxsdr::slinthost::keepPageModels(ui->get_page(), t); }   // the product's publishPages does exactly this before it sets the row
+            ui->set_page(t);
+            render(ui, 1600, 1600);
+        };
+        const auto tickBox = [&](const char* label) { return box(label, Role::Checkbox); };
+        show(1240.f, 1373.f);
+        tickWith(0, false);
+        settle(milliseconds(30));
+        render(ui, 1600, 1600);
+        auto alt = tickBox("Altitude");
+        CHECKV(alt.has_value(), "E: the Altitude tick of the Columns menu is not there");
+        if (alt) {
+            const float ax = (alt->x0 + alt->x1) / 2, ay = (alt->y0 + alt->y1) / 2;
+            // the control: press and release with nothing published between (what a scripted click does)
+            acts.clear();
+            press(win, ax, ay);
+            release(win, ax, ay);
+            CHECKV(acts.size() == 1 && acts[0].first == "col-show" && acts[0].second == "altitude:1", "E: a plain press and release on the Altitude tick gave %zu events (wanted col-show altitude:1)", acts.size());
+            // the hand: press, three publishes at 33 ms while the button is down, release
+            for (int variant = 0; variant < 2; ++variant) {
+                const bool keep = variant == 0;
+                tickWith(10, false);   // start each from a page the window holds
+                alt = tickBox("Altitude");
+                if (!alt) { CHECKV(false, "E: the Altitude tick went away"); continue; }
+                acts.clear();
+                press(win, (alt->x0 + alt->x1) / 2, (alt->y0 + alt->y1) / 2);
+                for (int k = 1; k <= 3; ++k) { tickWith(10 + k, keep); }
+                release(win, (alt->x0 + alt->x1) / 2, (alt->y0 + alt->y1) / 2);
+                render(ui, 1600, 1600);
+                const std::size_t got = acts.size();
+                std::printf("  E: Altitude tick, press, 3 publishes (%s), release: %zu events\n", keep ? "kept as the product does" : "NOT kept", got);
+                if (keep) { CHECKV(got == 1 && acts[0].first == "col-show" && acts[0].second == "altitude:1", "E: the press held across three publishes gave %zu events (wanted one col-show altitude:1): the Columns menu's rows were rebuilt under the press", got); }
+            }
+        }
+        ui->set_page(makePage());
+        ui->global<MapJEvents>().on_act([](int, slint::SharedString, slint::SharedString) {});
     }
 
     // ---------------------------------------------------------------- D: torn off

@@ -17,6 +17,9 @@
 //
 //   click "<label>"                     the control's default action (a key, a checkbox, a radio key, a tab, a list row)
 //   press "<label>"                     a pointer click at the control's centre (the real gesture; a control outside the window is refused)
+//   hold "<label>"                      a pointer press at the control's centre that STAYS DOWN (0.99.121): the host publishes the window's lists again on every tick, and a real hand takes 50 to
+//                                       150 ms between the press and the release, so a control that is rebuilt by a publish loses the click. `press` presses and releases inside one tick and cannot show that
+//   release                             the pointer is let go where `hold` pressed it (a click lands on the control only if the control still exists, as for a hand); refused when nothing is held
 //   type "<label>" "<text>"             a field: pointer-focused, its text selected, the text typed (no Enter: `key enter` commits)
 //   key <name>                          a key to the focused control: enter, escape, tab, backspace, delete, space, up, down, left,
 //                                       right, pageup, pagedown, home, end, f1..f12, ctrl+<letter|digit>, any chord of ctrl+ shift+ alt+
@@ -63,7 +66,7 @@
 
 namespace foxsdr::slintdrive {
 
-enum class Verb { Click, Press, Type, Key, Slider, Scroll, Drag, Choose, Expect, State, Shot, Dump, Radio, TabTo };
+enum class Verb { Click, Press, Type, Key, Slider, Scroll, Drag, Choose, Expect, State, Shot, Dump, Radio, TabTo, Hold, Release };
 
 const char* verbName(Verb v);
 
@@ -101,6 +104,8 @@ public:
     virtual ~DriveTarget() = default;
     virtual std::string click(const std::string& label) = 0;
     virtual std::string press(const std::string& label) = 0;
+    virtual std::string hold(const std::string& label) { (void)label; return "this target cannot hold a press"; }
+    virtual std::string release() { return "this target cannot release a held press"; }
     virtual std::string type(const std::string& label, const std::string& text) = 0;
     virtual std::string key(const std::string& name) = 0;
     virtual std::string slider(const std::string& label, double frac) = 0;
