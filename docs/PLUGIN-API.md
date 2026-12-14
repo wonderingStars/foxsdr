@@ -37,7 +37,7 @@ plugin would, and its test drives the real module against a fake host.
 19. [Notices (0.99.118)](#notices-0-99-118)
 20. [Checklist before you ship](#checklist-before-you-ship)
 
-What FoxSDR 0.99.118 added, in one table: [Added in 0.99.118](#added-in-099118). What 0.99.121 added: [Added in 0.99.121](#added-in-099121).
+What FoxSDR 0.99.118 added, in one table: [Added in 0.99.118](#added-in-099118). What 0.99.121 added: [Added in 0.99.121](#added-in-099121) (a climb-rate capability and four instrument faces).
 
 ## Added in 0.99.118
 
@@ -70,7 +70,7 @@ Two things changed in what the host does, with nothing new to call:
 
 ## Added in 0.99.121
 
-One addition, and like every one before it an addition only: ABI 3 and host API level 2 are unchanged, no table or struct that exists changed size, and a plugin
+Two additions, and like every one before it additions only: ABI 3 and host API level 2 are unchanged, no table or struct that exists changed size, and a plugin
 built against an older header loads and behaves as it did.
 
 | Addition | Value | How a plugin knows the host has it | What an older program does |
@@ -78,6 +78,23 @@ built against an older header loads and behaves as it did.
 | `CASCADE_CAP_TRACK_EXTRA` (capability bit) | `0x00080000` | `host->knownCapabilities & CASCADE_CAP_TRACK_EXTRA` | ignores the bit (ABI 3: unknown bits are ignored), so the plugin loads and its tracks are listed as ever; the extra facts are never asked for |
 | `CascadeTrackExtraApi`, `CascadeTrackExtra` (types), `CASCADE_TRACK_EXTRA_*` (constants) | new, [Climb rate and what the autopilot is set to](#climb-rate-and-what-the-autopilot-is-set-to-0-99-121) | - | never read |
 | `CASCADE_CAP_ALL_KNOWN` | `0x0007FFFF` became `0x000FFFFF` | - | the older value |
+
+### Four instrument faces (`CASCADE_CAP_INSTRUMENT`)
+
+Four new instrument kinds. ABI 3 and host API level 2 are unchanged: a kind is a
+number and a slot map, and a program that does not know a kind draws the plain readout (kind 0) for it, so a plugin
+that declares one still loads and still shows its values. The slot maps are the contract and are written beside each
+`#define` in `src/core/plugin_abi.h`; in short:
+
+| Kind | Value | What the face is | Slots it reads |
+| --- | --- | --- | --- |
+| `CASCADE_INSTRUMENT_COUNTER` | 9 | a bench frequency counter, nine digit tubes | `values[0]` Hz, `[1]` fit precision Hz, `[2]` scatter Hz, `[3]` C/N dB, `[4]` level dBFS, `[5]` drift Hz/s, `[6]` stated clock tolerance ppm, `[7]` gate s; `text[0]` why there is no reading; flag LOCK |
+| `CASCADE_INSTRUMENT_RADIO` | 10 | a digital radio (DAB / DAB+) around the plugin's slideshow picture | `text[0]` station, `[1]` dynamic label, `[2]` mode, `[3]` block, `[4]` ensemble; `values[0]` kbit/s, `[1]` SNR dB (only while locked), `[2]` 1 while the plugin's own sound plays, `[3]` received level in dBFS measured before any lock (0 = not measured; the signal meter); flag LOCK |
+| `CASCADE_INSTRUMENT_MORSE` | 11 | a paper-tape Morse sounder (the host draws the tape from the text) | `text[0]` last text, `[1]` call heard; `values[0]` WPM, `[1]` SNR dB; flag LOCK |
+| `CASCADE_INSTRUMENT_STRIP_CHART` | 12 | a strip-chart recorder, up to four pens | `text[0..3]` pen names; `values[0..3]` level dBFS, `[4..7]` SNR dB. The host keeps the trace (bounded, cleared when the plugin stops) |
+
+A slot a plugin has no value for stays zero or empty and is drawn as dashes or not at all, never as a zero. The legacy
+window (`cascade.exe`) draws all four with the plain readout.
 
 ## What changed, and what did not
 

@@ -39,10 +39,18 @@ import { LampState, Chip, ChipTone } from "chips.slint";
 import { Lamp } from "lamps.slint";
 import { Caption } from "keys.slint";
 import { TipTimer } from "tooltip.slint";
+import { OfLayout, TapeMark, TapeLetter, StripPen, PagerObject, TeleprinterObject, CounterFace, MorseFace, StripFace, RadioFace } from "object_faces.slint";
 
 // The ABI's CascadeInstrumentState flattened (values 8, texts 8, both always full length). `unread` is the NEW lamp, `now-ms` the host's
 // clock for blinking (ALERT blinks at 2 Hz: floor(now-ms / 250) mod 2 == 0), `chart` the plugin's own picture for the FAX face.
-export struct InstrumentState { have: bool, alert: bool, lock: bool, low-batt: bool, unread: bool, seq: int, values: [float], texts: [string], now-ms: int, chart: image, chart-complete: bool }
+// The Simple-mode object faces (object_faces.slint) are fed what the host worked out from the slots (object_faces_logic.cpp): the counter's nine tubes, unit, six
+// readouts and gate; the Morse tape's marks and letters; the strip chart's four pens; the radio's signal bars and block / mode / bit-rate line. They stay empty for the
+// kinds that do not use them, and a face that is given none draws its dark / blank state. `figures` are the eight slots as text, made in C++ from the 64-bit value (a float
+// cannot hold a nine-figure frequency: 0.99.121, OB3); the GENERIC readout shows them, and falls back to its own float arithmetic only where a state has none.
+// `signal` / `signal-note` are the radio's level figure ("-31 dBFS") and its SNR note, `bars` the 0..20 segments lit (-1 = no level).
+export struct InstrumentState { have: bool, alert: bool, lock: bool, low-batt: bool, unread: bool, seq: int, values: [float], texts: [string], now-ms: int, chart: image, chart-complete: bool,
+    digits: [string], unit: string, readouts: [string], gate: string, tape-marks: [TapeMark], tape-letters: [TapeLetter], pens: [StripPen], bars: int, radio-line: string,
+    figures: [string], signal: string, signal-note: string }
 
 struct LampSpec { caption: string, state: LampState }
 struct ReadRow { label: string, value: string, ink: color }
@@ -857,7 +865,7 @@ component GenericFace inherits Rectangle {
             x: 0px;
             y: 17px;
             width: cell.width;
-            text: cell.is-text ? root.state.texts[cell.slot] : Fmt.g6(root.state.values[cell.slot]);
+            text: cell.is-text ? root.state.texts[cell.slot] : (root.state.figures.length > cell.slot && root.state.figures[cell.slot] != "" ? root.state.figures[cell.slot] : Fmt.g6(root.state.values[cell.slot]));
             right: !cell.is-text;
         }
     }
@@ -1730,10 +1738,20 @@ export component InstrumentFace inherits Rectangle {
     in property <string> paper-previous;
     in property <int> log-count: -1;
     in property <string> heard;
+    // SIMPLE mode (the plugin menus' switch): the faces are objects (a belt pager, a teleprinter, a counter with nixie tubes, a Morse tape, a strip-chart recorder, a
+    // hi-fi tuner). EXPERT mode is the readout faces as they were; the four new kinds are then the generic readout, as they are in an older program.
+    in property <bool> simple: false;
     callback obs-changed(int);
 
-    property <bool> known: root.kind >= 1 && root.kind <= 8;
-    preferred-height: root.kind == 1 ? Heights.pager(root.width)
+    property <bool> known: (root.kind >= 1 && root.kind <= 8) || (root.simple && root.kind >= 9 && root.kind <= 12);
+    property <int> n-pens: (root.state.pens[0].name != "" ? 1 : 0) + (root.state.pens[1].name != "" ? 1 : 0) + (root.state.pens[2].name != "" ? 1 : 0) + (root.state.pens[3].name != "" ? 1 : 0);
+    preferred-height: root.simple && root.kind == 1 ? OfLayout.pager(root.width)
+        : root.simple && root.kind == 2 ? OfLayout.teleprinter(root.width)
+        : root.simple && root.kind == 9 ? OfLayout.counter(root.width)
+        : root.simple && root.kind == 10 ? OfLayout.radio(root.width)
+        : root.simple && root.kind == 11 ? OfLayout.morse(root.width)
+        : root.simple && root.kind == 12 ? OfLayout.strip(root.width, root.n-pens)
+        : root.kind == 1 ? Heights.pager(root.width)
         : root.kind == 2 ? Heights.teleprinter(root.width)
         : root.kind == 3 ? Heights.tone-alert(root.width)
         : root.kind == 4 ? Heights.nav-bearing(root.width)
@@ -1751,8 +1769,48 @@ export component InstrumentFace inherits Rectangle {
     TipTimer { x: 0px; y: 0px; hovered: area.has-hover; text: root.tooltip; anchor-h: root.height; }
 
     if !root.known : GenericFace { x: 0px; y: 0px; width: root.width; height: root.height; state: root.state; title: root.title; }
-    if root.kind == 1 : PagerFace { x: 0px; y: 0px; width: root.width; height: root.height; state: root.state; }
-    if root.kind == 2 : TeleprinterFace { x: 0px; y: 0px; width: root.width; height: root.height; state: root.state; newest: root.paper-newest; previous: root.paper-previous; }
+    if root.kind == 1 && !root.simple : PagerFace { x: 0px; y: 0px; width: root.width; height: root.height; state: root.state; }
+    if root.kind == 1 && root.simple : PagerObject {
+        x: 0px; y: 0px; width: root.width; height: root.height; title: root.title;
+        have: root.state.have;
+        message: root.state.texts[0]; capcode: root.state.texts[1]; time: root.state.texts[2]; kind: root.state.texts[3];
+        unread: root.state.have && root.state.values[0] >= 0 ? Math.min(99, Math.round(root.state.values[0])) : -1;
+        alert-on: root.state.have && root.state.alert && Fmt.blink(root.state.now-ms);
+        new-on: root.state.unread; sync-on: root.state.lock; batt-on: root.state.low-batt;
+    }
+    if root.kind == 2 && !root.simple : TeleprinterFace { x: 0px; y: 0px; width: root.width; height: root.height; state: root.state; newest: root.paper-newest; previous: root.paper-previous; }
+    if root.kind == 2 && root.simple : TeleprinterObject {
+        x: 0px; y: 0px; width: root.width; height: root.height; title: root.title;
+        have: root.state.have;
+        // REG / FLT / LBL / BLK tokens, whole (a token never breaks: a no-break space inside it), two spaces apart; the mode is the machine's own window
+        heading: root.state.have ? (root.state.texts[0] != "" ? "REG\u{a0}" + root.state.texts[0] + "  " : "")   // not-translated: ACARS field names (protocol vocabulary)
+            + (root.state.texts[1] != "" ? "FLT\u{a0}" + root.state.texts[1] + "  " : "")   // not-translated: ACARS field names (protocol vocabulary)
+            + (root.state.texts[2] != "" ? "LBL\u{a0}" + root.state.texts[2] + "  " : "")   // not-translated: ACARS field names (protocol vocabulary)
+            + (root.state.texts[4] != "" ? "BLK\u{a0}" + root.state.texts[4] : "") : "";   // not-translated: ACARS field names (protocol vocabulary)
+        newest: root.paper-newest; previous: root.paper-previous;
+        mode: root.state.texts[3];
+        lines: root.state.have && root.state.values[0] >= 0 ? Math.min(9999, Math.round(root.state.values[0])) : -1;
+
+        alert-on: root.state.have && root.state.alert && Fmt.blink(root.state.now-ms);
+        new-on: root.state.unread;
+    }
+    if root.simple && root.kind == 9 : CounterFace {
+        x: 0px; y: 0px; width: root.width; height: root.height; title: root.title;
+        have: root.state.have; lock: root.state.lock; digits: root.state.digits; unit: root.state.unit; readouts: root.state.readouts; gate: root.state.gate; reason: root.state.texts[0];
+    }
+    if root.simple && root.kind == 10 : RadioFace {
+        x: 0px; y: 0px; width: root.width; height: root.height; title: root.title;
+        have: root.state.have; lock: root.state.lock; sound: root.state.values[2] == 1;
+        station: root.state.texts[0]; radio-text: root.state.texts[1]; ensemble: root.state.texts[4]; radio-line: root.state.radio-line; bars: root.state.bars; signal: root.state.signal; signal-note: root.state.signal-note; picture: root.state.chart;
+    }
+    if root.simple && root.kind == 11 : MorseFace {
+        x: 0px; y: 0px; width: root.width; height: root.height; title: root.title;
+        have: root.state.have; lock: root.state.lock; text: root.state.texts[0]; heard: root.state.texts[1]; wpm: root.state.values[0]; snr: root.state.values[1];
+        marks: root.state.tape-marks; letters: root.state.tape-letters;
+    }
+    if root.simple && root.kind == 12 : StripFace {
+        x: 0px; y: 0px; width: root.width; height: root.height; title: root.title; have: root.state.have; pens: root.state.pens;
+    }
     if root.kind == 3 : ToneAlertFace { x: 0px; y: 0px; width: root.width; height: root.height; state: root.state; }
     if root.kind == 4 : NavBearingFace {
         x: 0px; y: 0px; width: root.width; height: root.height;

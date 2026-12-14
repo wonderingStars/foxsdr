@@ -551,6 +551,10 @@ std::string instrumentChip(const cascade::core::HostInstrument* in, bool unread)
         case CASCADE_INSTRUMENT_FAX: return s.text[0][0] != '\0' ? std::string(s.text[0]) : "FAX";
         case CASCADE_INSTRUMENT_METER: cascade::gui::meter::chipWord(in->have, in->rows.size(), out, sizeof out); return out;
         case CASCADE_INSTRUMENT_WEATHER_CONSOLE: cascade::gui::wxface::chipWord(s.values[6], s.values, out, sizeof out); return out;
+        // the four kinds of 0.99.121: LOCK while the counter holds a reading, the speed in words a minute while the Morse decoder is locked, the tuner's own mode word (text2: DAB+, DAB)
+        case CASCADE_INSTRUMENT_COUNTER: return (s.flags & CASCADE_INSTRUMENT_FLAG_LOCK) != 0u ? std::string(cascade::i18n::tr("LOCK")) : std::string("RX");
+        case CASCADE_INSTRUMENT_MORSE: return (s.flags & CASCADE_INSTRUMENT_FLAG_LOCK) != 0u && s.values[0] >= 0.5 ? fmtN("%lld WPM", std::llround(s.values[0])) : std::string("RX");   // not-translated: WPM is the unit
+        case CASCADE_INSTRUMENT_RADIO: return s.text[2][0] != 0 ? std::string(s.text[2], ::strnlen(s.text[2], 8)) : std::string("RX");
         default: return "RX";
     }
 }

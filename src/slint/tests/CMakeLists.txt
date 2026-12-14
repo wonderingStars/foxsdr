@@ -757,6 +757,31 @@ foreach(src ${_foxsdr_slint_test_sources})
         foxsdr_slint_logic_test(${name} "${CMAKE_CURRENT_SOURCE_DIR}/../setup_win_hooks.cpp")
         target_link_libraries(${name} PRIVATE cascade_engine)
         target_include_directories(${name} SYSTEM PRIVATE "${FOXSDR_REPO_ROOT}/third_party/nlohmann_json/include")
+    elseif(family STREQUAL "object_faces")
+        # The object faces on their specimen sheet (0.99.121, lane OB1): the Slint half is ../ui/object_faces.slint and instruments.slint, the C++ half is what the host feeds them (../object_faces_logic.cpp).
+        foxsdr_slint_ui_test(${name} "${FOXSDR_SLINT_UI_DIR}/specimens/${family}_specimen.slint")
+        target_sources(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../object_faces_logic.cpp")
+        target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
+        # GERMAN-FIT: the product's own bundled translations (the same tools/slint-po.py over ../ui and resources/lang) are compiled into this test, so the sheet can be drawn in German
+        # (slint::select_bundled_translation("de")): the faces' labels are measured in the words the 33 catalogues really hold, not in English.
+        find_package(Python3 QUIET COMPONENTS Interpreter)
+        if(Python3_Interpreter_FOUND)
+            set(of_po_dir "${CMAKE_CURRENT_BINARY_DIR}/translations-object-faces")
+            set(of_po_stamp "${of_po_dir}/translations.stamp")
+            file(GLOB of_catalogues CONFIGURE_DEPENDS "${FOXSDR_REPO_ROOT}/resources/lang/*.json")
+            file(GLOB_RECURSE of_ui_files CONFIGURE_DEPENDS "${FOXSDR_SLINT_UI_DIR}/*.slint")
+            list(FILTER of_ui_files EXCLUDE REGEX "/specimens/")
+            add_custom_command(OUTPUT "${of_po_stamp}"
+                COMMAND "${Python3_EXECUTABLE}" "${FOXSDR_REPO_ROOT}/tools/slint-po.py" "${FOXSDR_SLINT_UI_DIR}" "${FOXSDR_REPO_ROOT}/resources/lang" "${of_po_dir}" --stamp "${of_po_stamp}" --quiet
+                DEPENDS "${FOXSDR_REPO_ROOT}/tools/slint-po.py" ${of_catalogues} ${of_ui_files}
+                COMMENT "${name}: translations from resources/lang" VERBATIM)
+            add_custom_target(${name}-translations DEPENDS "${of_po_stamp}")
+            add_dependencies(${name} ${name}-translations)
+            set_property(TARGET ${name} PROPERTY SLINT_BUNDLE_TRANSLATIONS "${of_po_dir}")
+            set_property(TARGET ${name} PROPERTY SLINT_TRANSLATION_DOMAIN "foxsdr-slint")
+            set_property(TARGET ${name} PROPERTY SLINT_NO_DEFAULT_TRANSLATION_CONTEXT ON)
+            target_compile_definitions(${name} PRIVATE FOXSDR_OB1_TRANSLATIONS=1)
+        endif()
     elseif(family STREQUAL "setup_auto")
         # RADIO SETUP opening by itself when no usable radio is found (../setup_auto.hpp): the rule and its small file, header only, no Slint.
         foxsdr_slint_logic_test(${name})

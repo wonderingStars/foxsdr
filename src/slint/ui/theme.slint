@@ -181,6 +181,15 @@ export struct Skin {
     lamp-glow: bool,        // lit lamps cast a soft glow
     shadows: bool,          // drop shadows under knobs, menus, torn-off windows
     hairline: length,       // the divider thickness
+    // ---- device materials of the instrument faces (0.99.121): a face is a piece of equipment, and its paper, plastic, metal, LCD, tube and display are tokens, never literals ----
+    paper: color, paper-ink: color, paper-ink-soft: color, paper-grid: color,       // a roll or strip of paper, its ink, the faded ink, the chart paper's grid
+    plastic: color, plastic-edge: color, plastic-ink: color,                         // cream plastic and the engraving on it
+    metal: color, metal-edge: color, metal-ink: color,                               // brushed metal and the engraving on it
+    charcoal: color, charcoal-edge: color, charcoal-ink: color,                      // dark plastic (the pager body)
+    lcd: color, lcd-ink: color,                                                      // the grey-green liquid crystal and its ink
+    tube-glass: color, tube-lit: color, tube-unlit: color,                           // a nixie tube: the glass, a lit digit, an unlit one
+    display-glass: color, display-ink: color, display-dim: color,                    // the cyan vacuum display: its glass, its ink, its unlit segments
+    pen-1: color, pen-2: color, pen-3: color, pen-4: color,                          // the four pens of the strip chart, inks that read on the paper
 }
 
 // Row 16, Workbench: the neutral base every premium skin is drawn on.
@@ -206,6 +215,8 @@ export global Workbench {
         mark: #d4b060, mark-fill: #d4b06022, bookmark: #f5c66b, bookmark-tick: #f5a524, marker: #e6e8ec, cursor: #e6e8ec66,
         cursor-chip-bg: #0d0f12dd, cursor-chip-line: #434955, graticule: #1e2229, axis-fg: #7d8694,
         wf-floor: #0a1430, wf-mid: #1b3a6a, wf-high: #2e86c1, wf-hot: #f5a524, wf-peak: #ffffff, wf-vfo: #ffd27a, wf-key-bg: #0d0f12dd,
+        // ---- device materials (0.99.121, the instrument faces): paper, cream plastic, brushed metal, charcoal, LCD green, tube, display ----
+        paper: #f5efdc, paper-ink: #2a2418, paper-ink-soft: #6b6350, paper-grid: #d7d3b9, plastic: #d8d0b6, plastic-edge: #a89f84, plastic-ink: #3a3528, metal: #b9bcc2, metal-edge: #8a8e96, metal-ink: #1d2026, charcoal: #2c2f35, charcoal-edge: #43474f, charcoal-ink: #aab2bd, lcd: #a7b493, lcd-ink: #1c2418, tube-glass: #0b0805, tube-lit: #ff9a2e, tube-unlit: #3a2410, display-glass: #031417, display-ink: #5ef2ff, display-dim: #1f6a73, pen-1: #1f2b5a, pen-2: #b85f18, pen-3: #6b6350, pen-4: #2f7d4a,
         font-ui: "Inter", font-mono: "JetBrains Mono",   // not-translated: typeface names, not words
         radius: 6px, radius-panel: 8px, radius-seg: 7px, radius-seg-key: 5px, radius-chip: 10px, radius-dome: 10px, radius-menu-item: 5px,
         digit-face: DigitFace.plain, lamp-glow: true, shadows: true, hairline: 1px,
@@ -240,6 +251,8 @@ export global NightWatch {
         mark: #cf5d4d, mark-fill: #cf5d4d22, bookmark: #ff8a70, bookmark-tick: #ff5a3c, marker: #ffd2c6, cursor: #ff8a7266,
         cursor-chip-bg: #040101dd, cursor-chip-line: #5a1a12, graticule: #2a0f0b, axis-fg: #b04c3e,
         wf-floor: #140303, wf-mid: #4a0c07, wf-high: #c0281a, wf-hot: #ff9a70, wf-peak: #ffe1d8, wf-vfo: #ff8a70, wf-key-bg: #040101dd,
+        // ---- device materials (0.99.121, the instrument faces): paper, cream plastic, brushed metal, charcoal, LCD green, tube, display ----
+        paper: #1c0a09, paper-ink: #ff8a72, paper-ink-soft: #cf5d4d, paper-grid: #3a1410, plastic: #1f0b09, plastic-edge: #4a1a14, plastic-ink: #f08a76, metal: #2a0f0b, metal-edge: #5a1a12, metal-ink: #ff8a72, charcoal: #140606, charcoal-edge: #3a1410, charcoal-ink: #e87766, lcd: #240a08, lcd-ink: #ff6a4c, tube-glass: #040101, tube-lit: #ff5a3c, tube-unlit: #4a1812, display-glass: #040101, display-ink: #ff7a62, display-dim: #7a2a20, pen-1: #ff6a4c, pen-2: #ffd2c6, pen-3: #d9442b, pen-4: #ff9a80,
         font-ui: "JetBrains Mono", font-mono: "JetBrains Mono",   // not-translated: typeface names, not words
         radius: 2px, radius-panel: 2px, radius-seg: 2px, radius-seg-key: 2px, radius-chip: 3px, radius-dome: 10px, radius-menu-item: 2px,
         digit-face: DigitFace.drum, lamp-glow: true, shadows: false, hairline: 1px,
@@ -279,6 +292,8 @@ export global GlassCockpit {
         cursor-chip-line: #28404F, graticule: #16222b, axis-fg: #728a9b, wf-floor: #0A1433,
         wf-mid: #1D4F85, wf-high: #25B39A, wf-hot: #F2E35C, wf-peak: #ffffff,
         wf-vfo: #FFB547, wf-key-bg: #05090Cdd,
+        // ---- device materials (0.99.121, the instrument faces): paper, cream plastic, brushed metal, charcoal, LCD green, tube, display ----
+        paper: #e6ecef, paper-ink: #0e161d, paper-ink-soft: #4a5b68, paper-grid: #c5d0d7, plastic: #2a3640, plastic-edge: #3d4f5c, plastic-ink: #cfe0ec, metal: #3b4a56, metal-edge: #28404f, metal-ink: #dde9f1, charcoal: #0e161d, charcoal-edge: #223340, charcoal-ink: #9fc3d9, lcd: #1a3a3f, lcd-ink: #7df3ff, tube-glass: #05090c, tube-lit: #ffb547, tube-unlit: #3a2e1a, display-glass: #05090c, display-ink: #7df3ff, display-dim: #1e5f69, pen-1: #14407a, pen-2: #b45a14, pen-3: #4b5b68, pen-4: #1d7a5a,
         font-ui: "Inter", font-mono: "JetBrains Mono",   // not-translated: typeface names, not words
         radius: 8px, radius-panel: 8px, radius-seg: 8px, radius-seg-key: 6px, radius-chip: 10px, radius-dome: 10px, radius-menu-item: 6px,
         digit-face: DigitFace.plain, lamp-glow: true, shadows: true, hairline: 1px,
@@ -318,6 +333,8 @@ export global DaylightLab {
         cursor-chip-line: #C3CAD3, graticule: #dbdfe5, axis-fg: #5d6673, wf-floor: #F4F7FB,
         wf-mid: #BCD4F6, wf-high: #3B6FD8, wf-hot: #0B1F5C, wf-peak: #0b1f5c,
         wf-vfo: #B45309, wf-key-bg: #FFFFFFdd,
+        // ---- device materials (0.99.121, the instrument faces): paper, cream plastic, brushed metal, charcoal, LCD green, tube, display ----
+        paper: #fffdf4, paper-ink: #1f2a37, paper-ink-soft: #5d6673, paper-grid: #e1e4e9, plastic: #e8e3d2, plastic-edge: #b9b49f, plastic-ink: #2c3744, metal: #d5dae0, metal-edge: #9aa3ad, metal-ink: #1f2a37, charcoal: #3a4250, charcoal-edge: #1f2a37, charcoal-ink: #e6ecf2, lcd: #b7c4a2, lcd-ink: #17200f, tube-glass: #1a1612, tube-lit: #ff9a2e, tube-unlit: #4a3720, display-glass: #0b2a33, display-ink: #6ff0ff, display-dim: #2d7480, pen-1: #1d3a8a, pen-2: #b4530b, pen-3: #5d6673, pen-4: #137337,
         font-ui: "Inter", font-mono: "JetBrains Mono",   // not-translated: typeface names, not words
         radius: 6px, radius-panel: 8px, radius-seg: 7px, radius-seg-key: 5px, radius-chip: 10px, radius-dome: 10px, radius-menu-item: 5px,
         digit-face: DigitFace.plain, lamp-glow: false, shadows: true, hairline: 1px,
@@ -357,6 +374,8 @@ export global FieldRadio {
         cursor-chip-line: #2C321E, graticule: #3e452b, axis-fg: #abab8c, wf-floor: #0F140B,
         wf-mid: #2C4414, wf-high: #79A52C, wf-hot: #E0EE7A, wf-peak: #ffffff,
         wf-vfo: #E0A93F, wf-key-bg: #0F140Bdd,
+        // ---- device materials (0.99.121, the instrument faces): paper, cream plastic, brushed metal, charcoal, LCD green, tube, display ----
+        paper: #e9e4cf, paper-ink: #1c1f12, paper-ink-soft: #5d6641, paper-grid: #cfc9a9, plastic: #b5b08a, plastic-edge: #7f7c5c, plastic-ink: #23271a, metal: #8d9277, metal-edge: #5d6641, metal-ink: #1c1f12, charcoal: #1c2012, charcoal-edge: #343b24, charcoal-ink: #d6d3ba, lcd: #a9b27a, lcd-ink: #1c2410, tube-glass: #0f140b, tube-lit: #d6bf5e, tube-unlit: #3a4128, display-glass: #0f140b, display-ink: #b6e36a, display-dim: #4d6b2a, pen-1: #2c321e, pen-2: #93301c, pen-3: #5d6641, pen-4: #1d6a3a,
         font-ui: "JetBrains Mono", font-mono: "JetBrains Mono",   // not-translated: typeface names, not words
         radius: 2px, radius-panel: 2px, radius-seg: 2px, radius-seg-key: 2px, radius-chip: 3px, radius-dome: 10px, radius-menu-item: 2px,
         digit-face: DigitFace.plain, lamp-glow: false, shadows: false, hairline: 1px,
@@ -382,6 +401,8 @@ export global HighContrast {
         radio-3: #00ff66, radio-4: #ff80ff, radio-ink: #000000, vfo: #ffd800, vfo-fill: #ffd80033, bandplan: #3a3a3a, bandplan-fg: #ffffff, mark: #ffe566, mark-fill: #ffe56633,
         bookmark: #ffd800, bookmark-tick: #ffd800, marker: #ffffff, cursor: #ffffffaa, cursor-chip-bg: #000000ee, cursor-chip-line: #ffffff, graticule: #5a5a5a, axis-fg: #d8d8d8,
         wf-floor: #000000, wf-mid: #1a2a6a, wf-high: #00a0ff, wf-hot: #ffd800, wf-peak: #ffffff, wf-vfo: #ffff00, wf-key-bg: #000000ee, 
+        // ---- device materials (0.99.121, the instrument faces): paper, cream plastic, brushed metal, charcoal, LCD green, tube, display ----
+        paper: #ffffff, paper-ink: #000000, paper-ink-soft: #3a3a3a, paper-grid: #6a6a6a, plastic: #ffffff, plastic-edge: #000000, plastic-ink: #000000, metal: #ffffff, metal-edge: #000000, metal-ink: #000000, charcoal: #000000, charcoal-edge: #ffffff, charcoal-ink: #ffffff, lcd: #ffffff, lcd-ink: #000000, tube-glass: #000000, tube-lit: #ffff00, tube-unlit: #8a8a00, display-glass: #000000, display-ink: #00ffff, display-dim: #008a8a, pen-1: #000000, pen-2: #8a3a00, pen-3: #3a3a3a, pen-4: #00520a,
         font-ui: "Inter", font-mono: "JetBrains Mono",   // not-translated: typeface names
        
         radius: 6px, radius-panel: 8px, radius-seg: 7px, radius-seg-key: 5px, radius-chip: 10px, radius-dome: 10px, radius-menu-item: 5px,
@@ -530,6 +551,31 @@ export global Theme {
     out property <bool> lamp-glow: skin.lamp-glow;
     out property <bool> shadows: skin.shadows;
     out property <length> hairline: skin.hairline;
+    out property <color> paper: skin.paper;
+    out property <color> paper-ink: skin.paper-ink;
+    out property <color> paper-ink-soft: skin.paper-ink-soft;
+    out property <color> paper-grid: skin.paper-grid;
+    out property <color> plastic: skin.plastic;
+    out property <color> plastic-edge: skin.plastic-edge;
+    out property <color> plastic-ink: skin.plastic-ink;
+    out property <color> metal: skin.metal;
+    out property <color> metal-edge: skin.metal-edge;
+    out property <color> metal-ink: skin.metal-ink;
+    out property <color> charcoal: skin.charcoal;
+    out property <color> charcoal-edge: skin.charcoal-edge;
+    out property <color> charcoal-ink: skin.charcoal-ink;
+    out property <color> lcd: skin.lcd;
+    out property <color> lcd-ink: skin.lcd-ink;
+    out property <color> tube-glass: skin.tube-glass;
+    out property <color> tube-lit: skin.tube-lit;
+    out property <color> tube-unlit: skin.tube-unlit;
+    out property <color> display-glass: skin.display-glass;
+    out property <color> display-ink: skin.display-ink;
+    out property <color> display-dim: skin.display-dim;
+    out property <color> pen-1: skin.pen-1;
+    out property <color> pen-2: skin.pen-2;
+    out property <color> pen-3: skin.pen-3;
+    out property <color> pen-4: skin.pen-4;
 
     // ---- metrics: the Workbench arrangement's measurements (the artboards' CSS), fixed in phase 1 ----
     out property <length> title-h: 36px;        // custom title bar, every platform
