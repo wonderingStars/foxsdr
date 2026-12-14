@@ -100,7 +100,7 @@ StreamResult streamFor(RtlSdrSource& src, double seconds) {
 // false means it is in use by something else on this machine, which is
 // contention rather than a defect - and the caller must not then interpret
 // anything that follows as evidence about this driver.
-bool oneCycle(const std::string& args, int cycle) {
+bool oneCycle(const std::string& args, int cycle, const std::string& identity = std::string()) {
     RtlSdrSource src;
     if (!src.open(args)) {
         // ONLY "IN USE" IS CONTENTION. Every other open failure is this
@@ -123,6 +123,8 @@ bool oneCycle(const std::string& args, int cycle) {
     }
     std::printf("  cycle %d: opened %s, tuner %s\n", cycle, src.name(),
                 src.tunerName().c_str());
+    // UB1: ONE GREPPABLE LINE PER RADIO (identity as the bus says it, serial masked, and the tuner the driver found), so one run covers every attached dongle.
+    if (!identity.empty()) { std::printf("RADIO-ID %s tuner=\"%s\"\n", identity.c_str(), src.tunerName().c_str()); }
 
     // THE USB STRINGS CAME BACK, which no fake can prove and which one dongle
     // on a bench can. Every RTL-SDR carries a manufacturer string, and this
@@ -286,10 +288,24 @@ int main() {
     // is the case a driver that leaks a handle, a thread or a pipe fails on,
     // and it is what a user does every time they switch source and switch
     // back.
+    // UB1: EVERY ATTACHED RADIO, in the bus order, each by its index (two dongles can share a serial, and "serial=" would then open the same one twice). The
+    // identity printed is what the bus says (vendor:product id, description) with the serial masked to its length: no serial leaves this file.
+    const std::vector<cascade::usb::UsbDeviceInfo> onBus = cascade::usb::enumerateWinUsb(cascade::source::rtlSdrUsbIds());
     bool opened = false;
-    for (int cycle = 1; cycle <= 2; ++cycle) {
-        if (!oneCycle(found[0].args, cycle)) { break; }
-        opened = true;
+    for (std::size_t i = 0; i < found.size(); ++i) {
+        char identity[160];
+        if (i < onBus.size()) {
+            std::snprintf(identity, sizeof(identity), "radio=%zu usb=%04x:%04x description=\"%s\" serial=<%zu chars, masked>", i + 1, static_cast<unsigned>(onBus[i].vid),
+                          static_cast<unsigned>(onBus[i].pid), onBus[i].description.c_str(), onBus[i].serial.size());
+        } else {
+            std::snprintf(identity, sizeof(identity), "radio=%zu usb=unknown", i + 1);
+        }
+        std::printf("---- radio %zu of %zu ----\n", i + 1, found.size());
+        const std::string byIndex = "index=" + std::to_string(i);
+        for (int cycle = 1; cycle <= 2; ++cycle) {
+            if (!oneCycle(byIndex, cycle, identity)) { break; }
+            opened = true;
+        }
     }
 
     // ...and the console check itself, run rather than assumed. It is what a
