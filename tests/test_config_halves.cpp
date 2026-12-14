@@ -274,7 +274,7 @@ AppConfig populated() {
     c.aircraftIconPx = 64;
     c.mapTrailWidthPx = 6;
     c.mapListOnScreenOnly = true;
-    c.mapListColumns = "altitude,callsign,id,-speed,-course,-distance,-bearing,-seen,note";
+    c.mapListColumns = "altitude,callsign,id,-speed,-course,-distance,-bearing,-seen,note,-vertical_rate,-selected_altitude,-selected_heading";
     c.scopeMode = true;
     c.scopeRangeNm = 100;
     c.demodScopeOpen = true;

@@ -228,7 +228,7 @@ int main(int argc, char** argv) {
         CHECK(r.ok);
         if (r.ok) {
             std::printf("    columns: %s\n", Result::join(r.itemsWith("tracklist:columns:")).c_str());
-            CHECK(r.itemsWith("tracklist:columns:").count("callsign,id,vertical_rate,selected_altitude,selected_heading") == 1u);
+            CHECK(r.itemsWith("tracklist:columns:").count("callsign,id,vertical_rate,selected_altitude,selected_heading,note") == 1u);
             CHECK(cell(r, "CLIMB", "vertical_rate") == "+1500 ft/min");
             CHECK(cell(r, "CLIMB", "selected_altitude") == "35000 ft");
             CHECK(cell(r, "CLIMB", "selected_heading") == "045");
@@ -250,7 +250,7 @@ int main(int argc, char** argv) {
         const Result r = once("frozen", "Track Extra Fixture 0117", 80);
         CHECK(r.ok);
         if (r.ok) {
-            CHECK(r.itemsWith("tracklist:columns:").count("callsign,id,vertical_rate,selected_altitude,selected_heading") == 1u);
+            CHECK(r.itemsWith("tracklist:columns:").count("callsign,id,vertical_rate,selected_altitude,selected_heading,note") == 1u);
             CHECK(cell(r, "CLIMB", "callsign") == "G-CLIMB");   // it loaded and its rows are listed
             CHECK(cell(r, "DESCEND", "callsign") == "G-DOWN");
             for (const char* id : {"CLIMB", "DESCEND", "LEVEL", "NOEXTRA", "STALE", "HEARD"}) {
