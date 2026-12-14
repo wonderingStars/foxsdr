@@ -43,7 +43,7 @@ namespace cascade::source {
 
 // Bumped whenever the sequence or the file format changes, so a report can be
 // read by the rules it was written under.
-inline constexpr const char* kSdrPlayProbeVersion = "1";
+inline constexpr const char* kSdrPlayProbeVersion = "2";
 
 // How long any one vendor call is waited for before it is recorded as HUNG
 // and the probe stops making calls. Thirty seconds: six times the longest a
@@ -56,6 +56,16 @@ inline constexpr std::chrono::milliseconds kProbeSlowCall{1000};
 
 // Streamed at each sample rate and IF mode.
 inline constexpr std::chrono::milliseconds kProbeStreamPerRate{3000};
+
+// Streamed at each sample rate of kProbeFastRateHz and above instead (probe
+// version 2). The first field case this serves (GitHub issue 6, an RSPduo on
+// a 4 m lead) lost about 150 000 samples a minute at 4 MS/s in holes the
+// service's own numbering showed and the delivered rate did not: at that
+// rate three seconds hold a handful of holes, ten hold enough to tell a
+// pattern from a coincidence, and the eight rates this covers add under a
+// minute to the run.
+inline constexpr std::chrono::milliseconds kProbeStreamPerFastRate{10000};
+inline constexpr double kProbeFastRateHz = 3000000.0;
 
 // Streamed after each frequency, LNA, antenna and bias-tee change.
 inline constexpr std::chrono::milliseconds kProbeStreamPerStep{300};
@@ -71,6 +81,7 @@ struct SdrPlayProbeOptions {
     std::chrono::milliseconds callLimit = kProbeCallLimit;
     std::chrono::milliseconds slowCall = kProbeSlowCall;
     std::chrono::milliseconds streamPerRate = kProbeStreamPerRate;
+    std::chrono::milliseconds streamPerFastRate = kProbeStreamPerFastRate;
     std::chrono::milliseconds streamPerStep = kProbeStreamPerStep;
     // Set from another thread to stop early: the call in progress is left to
     // its worker and no further call is made.

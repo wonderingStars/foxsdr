@@ -6,7 +6,9 @@
 //   - a call still inside at the limit is called HUNG and the probe ends
 //     cleanly, making no further call;
 //   - the file carries no raw serial and no user path;
-//   - the bias tee is never switched on without the separate confirmation.
+//   - the bias tee is never switched on without the separate confirmation;
+//   - a hole in the service's own sample numbering is counted against the
+//     rate it happened at, and a `reset` is a new baseline, not a hole.
 //
 // No SDRplay hardware exists on the machine these were written on: this is
 // the probe's behaviour against the published interface, not a real RSP's.
@@ -46,6 +48,7 @@ namespace {
 SdrPlayProbeOptions quickOptions(std::chrono::milliseconds perRate = std::chrono::milliseconds(15)) {
     SdrPlayProbeOptions o;
     o.streamPerRate = perRate;
+    o.streamPerFastRate = perRate;
     o.streamPerStep = std::chrono::milliseconds(15);
     o.foxsdrVersion = "0.99.50-test (0000000)";
     o.osDescription = "Windows 11 (test)";
@@ -102,7 +105,11 @@ void testTheProbeRunsTheWholeSequenceInOrder() {
     }
     // The header and the three sections, in that order.
     CHECK(t.rfind("FoxSDR SDRplay diagnostic\n", 0) == 0);
-    CHECK(t.find("probe version: 1") != std::string::npos);
+    CHECK(t.find("probe version: 2") != std::string::npos);
+    // Both dwells are in the header, so a reader knows how long each rate's
+    // window was without working it out from the wall times.
+    CHECK(t.find("150 ms streamed per rate (150 ms from 3000000 S/s up), 15 ms per step") !=
+          std::string::npos);
     CHECK(t.find("FoxSDR version: 0.99.50-test") != std::string::npos);
     CHECK(t.find("OS: Windows 11 (test)") != std::string::npos);
     // WHAT WINDOWS SAID THE SERVICE WAS DOING (0.99.55), in the header, right
@@ -153,9 +160,13 @@ void testTheProbeRunsTheWholeSequenceInOrder() {
         ++rateLines;
     }
     CHECK(rateLines == 19);
-    // Each measured window says what arrived against what was set.
+    // Each measured window says what arrived against what was set, and what
+    // the service's own numbering said it lost - nothing, from a fake that
+    // numbers contiguously.
     CHECK(t.find("rate 2000000 (fsHz 2000000") != std::string::npos);
     CHECK(t.find("% of 2000000)") != std::string::npos);
+    CHECK(t.find(", service gaps 0 (0 samples)") != std::string::npos);
+    CHECK(t.find("service gaps 1") == std::string::npos);
     // Every call carries its entry and exit wall times and its duration.
     CHECK(t.find("-> sdrplay_api_Open() | ") != std::string::npos);
     CHECK(t.find("<- Success (0) in ") != std::string::npos);
@@ -164,6 +175,107 @@ void testTheProbeRunsTheWholeSequenceInOrder() {
     // It ends with the radio released and the bias tee off.
     CHECK(fake.chA.rsp1aTunerParams.biasTEnable == 0);
     CHECK(fake.devParams.rspDxParams.biasTEnable == 0);
+}
+
+// THE FIELD CASE THE COUNTER EXISTS FOR (GitHub issue 6): a service that
+// delivers the full rate and still loses blocks, visible only in its own
+// numbering. Every 4th block skips 1000 samples. Each rate's window must
+// report the holes it held, step 2 is not a pass, and its summary line
+// carries the samples against the gaps.
+void testAHoleInTheServicesNumberingIsCountedAgainstTheRate() {
+    FakeSdrPlayApi fake;
+    fake.addDevice("2406000R2X", abi::kRspDxR2);
+    fake.serviceHoleEveryBlocks.store(4);
+    fake.serviceHoleSamples.store(1000);
+    startRealisticService(fake);
+    const SdrPlayProbeResult r =
+        cascade::source::runSdrPlayProbe(fake.table, quickOptions(std::chrono::milliseconds(150)));
+    fake.stopService();
+    const std::string& t = r.report;
+    const cascade::source::SdrPlayProbeStep rates = step(r, 1);
+    CHECK(rates.status == ProbeStatus::Error);
+    CHECK(rates.detail.find("the service lost ") != std::string::npos);
+    CHECK(rates.detail.find(" samples in ") != std::string::npos);
+    CHECK(rates.detail.find(" gaps over ") != std::string::npos);
+    // Every rate window held holes (150 ms is well over a hundred blocks),
+    // and each hole is the 1000 samples the fake skipped: gaps * 1000 ==
+    // samples on every line.
+    int gapLines = 0;
+    const std::size_t detail = t.find("\nDETAIL");
+    for (std::size_t p = t.find("\n  rate ", detail); p != std::string::npos;
+         p = t.find("\n  rate ", p + 1)) {
+        const std::size_t eol = t.find('\n', p + 1);
+        const std::string ln = t.substr(p + 1, eol - (p + 1));
+        const std::size_t g = ln.find(", service gaps ");
+        CHECK(g != std::string::npos);
+        if (g == std::string::npos) { continue; }
+        unsigned long long gaps = 0;
+        unsigned long long samples = 0;
+        CHECK(std::sscanf(ln.c_str() + g, ", service gaps %llu (%llu samples)", &gaps, &samples) == 2);
+        CHECK(gaps > 0);
+        CHECK(samples == gaps * 1000ULL);
+        ++gapLines;
+    }
+    CHECK(gapLines == 19);
+    // The rate itself was still delivered: it is the holes, not the rate,
+    // that failed the step.
+    CHECK(rates.detail.find("delivered") == std::string::npos);
+}
+
+// A `reset` from the service ("a re-initialisation has occurred within the
+// API and local buffering should be reset") starts the numbering again. The
+// block that carries it is a new baseline: counted as a reset, never as a
+// hole of nearly 2^32 samples.
+void testAResetRenumbersWithoutCountingAsAHole() {
+    FakeSdrPlayApi fake;
+    fake.addDevice("2406000R2X", abi::kRspDxR2);
+    fake.serviceRenumberEveryBlocks.store(10);
+    startRealisticService(fake);
+    const SdrPlayProbeResult r =
+        cascade::source::runSdrPlayProbe(fake.table, quickOptions(std::chrono::milliseconds(150)));
+    fake.stopService();
+    const std::string& t = r.report;
+    const cascade::source::SdrPlayProbeStep rates = step(r, 1);
+    CHECK(rates.status == ProbeStatus::Pass);
+    if (rates.status != ProbeStatus::Pass) { std::printf("     %s\n", rates.detail.c_str()); }
+    CHECK(t.find(", service gaps 0 (0 samples)") != std::string::npos);
+    CHECK(t.find("the service lost") == std::string::npos);
+    // The resets themselves are on the record.
+    int resetWindows = 0;
+    for (std::size_t p = t.find(", resets "); p != std::string::npos; p = t.find(", resets ", p + 1)) {
+        unsigned long long resets = 0;
+        if (std::sscanf(t.c_str() + p, ", resets %llu", &resets) == 1 && resets > 0) { ++resetWindows; }
+    }
+    CHECK(resetWindows > 0);
+}
+
+// The fast rates are given the longer window and the slow ones the shorter,
+// and the file says which window each rate had.
+void testRatesFromThreeMegasamplesUpGetTheLongerWindow() {
+    FakeSdrPlayApi fake;
+    fake.addDevice("2406000R2X", abi::kRspDxR2);
+    startRealisticService(fake);
+    SdrPlayProbeOptions o = quickOptions(std::chrono::milliseconds(150));
+    o.streamPerFastRate = std::chrono::milliseconds(450);
+    const SdrPlayProbeResult r = cascade::source::runSdrPlayProbe(fake.table, o);
+    fake.stopService();
+    const std::string& t = r.report;
+    CHECK(t.find("150 ms streamed per rate (450 ms from 3000000 S/s up)") != std::string::npos);
+    auto windowOf = [&](const char* rateLabel) {
+        const std::size_t p = t.find(rateLabel, t.find("\nDETAIL"));
+        CHECK(p != std::string::npos);
+        if (p == std::string::npos) { return -1.0; }
+        const std::size_t over = t.find(" over ", p);
+        double secs = -1.0;
+        std::sscanf(t.c_str() + over, " over %lf s", &secs);
+        return secs;
+    };
+    const double two = windowOf("\n  rate 2048000 ");
+    const double three = windowOf("\n  rate 3000000 ");
+    const double four = windowOf("\n  rate 4000000 ");
+    CHECK(two >= 0.14 && two < 0.30);
+    CHECK(three >= 0.44 && three < 0.70);
+    CHECK(four >= 0.44 && four < 0.70);
 }
 
 void testAFiveSecondUpdateIsSlowAndNotAbandoned() {
@@ -420,6 +532,9 @@ int main(int argc, char** argv) {
     testTheChildCommandLineCarriesTheBiasSwitchOnlyWhenConfirmed();
     testARefusedSelectStillClosesWhatWasOpened();
     testTheProbeRunsTheWholeSequenceInOrder();
+    testAHoleInTheServicesNumberingIsCountedAgainstTheRate();
+    testAResetRenumbersWithoutCountingAsAHole();
+    testRatesFromThreeMegasamplesUpGetTheLongerWindow();
     testTheReportCarriesNoSerialAndNoUserPath();
     testTheBiasTeeIsNeverOnWithoutTheConfirmation();
     testNoApiIsAReportThatSaysSo();

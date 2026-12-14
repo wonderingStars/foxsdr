@@ -4811,7 +4811,11 @@ never be re-derived from a later build.
   diagnostic**, or `cascade --sdrplay-probe <file>
   [--sdrplay-probe-bias-tee]`. A child process drives the RSP straight
   through the SDRplay API table (`src/source/sdrplay_probe.cpp`): open and
-  device list, every offered sample rate (3 s each, delivered against set),
+  device list, every offered sample rate (3 s each, 10 s from 3 MS/s up:
+  delivered against set, and since probe version 2 the holes in the service's
+  own sample numbering, as `service gaps N (M samples)` on each rate's line -
+  the blocks the service lost before they reached FoxSDR, which the delivered
+  rate cannot show and which failed the step when there are any),
   frequency steps, every LNA state, the antennas and HDR, the bias tee (ON
   only after a second confirmation), the six low-IF modes the specification
   lists, then Uninit and close. Every `sdrplay_api_*` call is logged with its

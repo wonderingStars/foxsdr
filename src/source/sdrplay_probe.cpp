@@ -134,6 +134,17 @@ struct ProbeLink {
     std::atomic<std::uint64_t> resets{0};
     std::atomic<std::int64_t> lastCbNs{0};
     std::atomic<std::int64_t> longestGapNs{0};
+    // THE SERVICE'S OWN SAMPLE NUMBERING (probe version 2). firstSampleNum of
+    // the block expected next, with kSampleNumArmed set; 0 means the next
+    // block is a baseline, not a judgement. Kept exactly as the receiver keeps
+    // it (SdrPlaySource::noteSampleNumber): uint32 arithmetic, so a hole that
+    // straddles the counter's wrap comes out right, and a `reset` makes the
+    // block that carries it the new baseline. A hole here is a block the
+    // SERVICE lost before it reached the callback - the delivered rate cannot
+    // see it, because the service does not slow down to make up for it.
+    std::atomic<std::uint64_t> sampleNumExpected{0};
+    std::atomic<std::uint64_t> apiGaps{0};
+    std::atomic<std::uint64_t> apiGapSamples{0};
     std::atomic<int> grChanged{0};
     std::atomic<int> rfChanged{0};
     std::atomic<int> fsChanged{0};
@@ -162,7 +173,25 @@ void probeStreamA(short* xi, short* xq, abi::StreamCbParamsT* params, unsigned i
     }
     link->callbacks.fetch_add(1, std::memory_order_relaxed);
     link->samples.fetch_add(numSamples, std::memory_order_relaxed);
-    if (reset != 0) { link->resets.fetch_add(1, std::memory_order_relaxed); }
+    if (reset != 0) {
+        link->resets.fetch_add(1, std::memory_order_relaxed);
+        link->sampleNumExpected.store(0, std::memory_order_relaxed);
+    }
+    if (params != nullptr && numSamples != 0) {
+        constexpr std::uint64_t kSampleNumArmed = std::uint64_t{1} << 32;
+        const std::uint64_t armed = link->sampleNumExpected.load(std::memory_order_relaxed);
+        if (armed != 0) {
+            const std::uint32_t expected = static_cast<std::uint32_t>(armed);
+            if (params->firstSampleNum != expected) {
+                const std::uint32_t missing = params->firstSampleNum - expected;
+                link->apiGaps.fetch_add(1, std::memory_order_relaxed);
+                link->apiGapSamples.fetch_add(missing, std::memory_order_relaxed);
+            }
+        }
+        link->sampleNumExpected.store(
+            kSampleNumArmed | static_cast<std::uint32_t>(params->firstSampleNum + numSamples),
+            std::memory_order_relaxed);
+    }
     if (params != nullptr) {
         if (params->grChanged != 0) { link->grChanged.store(1, std::memory_order_relaxed); }
         if (params->rfChanged != 0) { link->rfChanged.store(1, std::memory_order_relaxed); }
@@ -464,6 +493,12 @@ void Probe::measure(std::chrono::milliseconds d, double expectRate, const std::s
     link_->callbacks.store(0);
     link_->resets.store(0);
     link_->longestGapNs.store(0);
+    // The window judges only the blocks inside it: the first one is its
+    // baseline, so the Update that preceded the window (a new rate, a new IF
+    // mode) can renumber the stream without being counted as a hole.
+    link_->sampleNumExpected.store(0);
+    link_->apiGaps.store(0);
+    link_->apiGapSamples.store(0);
     const auto t0 = Clock::now();
     std::uint64_t lastCallbacks = 0;
     int silentSlices = 0;
@@ -487,16 +522,29 @@ void Probe::measure(std::chrono::milliseconds d, double expectRate, const std::s
     if (expectRate > 0.0) {
         s += fmt(" (%.1f%% of %.0f)", 100.0 * delivered / expectRate, expectRate);
     }
-    s += fmt(", callbacks %llu, longest gap %lld ms, silent 20 ms slices %d, resets %llu",
+    const std::uint64_t gaps = link_->apiGaps.load();
+    const std::uint64_t gapSamples = link_->apiGapSamples.load();
+    s += fmt(", callbacks %llu, longest gap %lld ms, silent 20 ms slices %d, resets %llu, "
+             "service gaps %llu (%llu samples)",
              static_cast<unsigned long long>(link_->callbacks.load()),
              static_cast<long long>(link_->longestGapNs.load() / 1000000), silentSlices,
-             static_cast<unsigned long long>(link_->resets.load()));
+             static_cast<unsigned long long>(link_->resets.load()),
+             static_cast<unsigned long long>(gaps), static_cast<unsigned long long>(gapSamples));
     line(s);
     if (samples == 0) {
         mark(ProbeStatus::Error, label + ": no samples at all");
     } else if (judgeRate && expectRate > 0.0 && std::fabs(delivered / expectRate - 1.0) > 0.25) {
         mark(ProbeStatus::Error,
              fmt("%s: delivered %.0f%% of the rate set", label.c_str(), 100.0 * delivered / expectRate));
+    } else if (gaps != 0) {
+        // Samples the service itself lost, in its own account. Ranked with a
+        // wrong rate: a stream with holes in it is not a pass, and the count
+        // against the samples says whether they were few and large or many
+        // and small - the one question the receiver's minute line could not
+        // answer in the first field report (GitHub issue 6).
+        mark(ProbeStatus::Error, fmt("%s: the service lost %llu samples in %llu gaps over %.2f s",
+                                     label.c_str(), static_cast<unsigned long long>(gapSamples),
+                                     static_cast<unsigned long long>(gaps), secs));
     }
 }
 
@@ -772,7 +820,8 @@ void Probe::stepRates() {
             if ((reason & abi::Update_Dev_Fs) != 0) { ack = waitFlag(link_->fsChanged); }
         }
         if (ack >= 0) { line(fmt("fsChanged seen %lld ms after the Update returned", ack)); }
-        measure(opt_.streamPerRate, rate, label, true);
+        measure(rate >= kProbeFastRateHz ? opt_.streamPerFastRate : opt_.streamPerRate, rate,
+                label, true);
     }
 }
 
@@ -1099,10 +1148,11 @@ SdrPlayProbeResult Probe::run() {
            (opt_.serviceState.empty() ? std::string("(not asked)") : opt_.serviceState) + "\n";
     out += "started: " + started + "\n";
     out += fmt("limits: a call is SLOW over %lld ms and HUNG at %lld ms; %lld ms streamed per "
-               "rate, %lld ms per step\n",
+               "rate (%lld ms from %.0f S/s up), %lld ms per step\n",
                static_cast<long long>(opt_.slowCall.count()),
                static_cast<long long>(opt_.callLimit.count()),
                static_cast<long long>(opt_.streamPerRate.count()),
+               static_cast<long long>(opt_.streamPerFastRate.count()), kProbeFastRateHz,
                static_cast<long long>(opt_.streamPerStep.count()));
     out += std::string("bias tee ON test: ") +
            (opt_.biasTeeOn ? "confirmed by the user" : "not confirmed - the bias tee stayed off") +

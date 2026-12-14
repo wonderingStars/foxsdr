@@ -233,6 +233,17 @@ public:
     // blockSamples whatever the block says, as before.
     std::atomic<bool> serviceFollowsRate{false};
 
+    // THE SERVICE'S OWN NUMBERING GOING WRONG (probe version 2, GitHub issue
+    // 6). Every serviceHoleEveryBlocks-th block the service "loses"
+    // serviceHoleSamples samples: it skips them in firstSampleNum and never
+    // delivers them, exactly the shape of the field case (full delivered
+    // rate, holes in the numbering). Every serviceRenumberEveryBlocks-th
+    // block it starts its numbering again from 0 WITH `reset` raised, which
+    // the specification says is a new baseline and not a hole. 0 is off.
+    std::atomic<unsigned int> serviceHoleEveryBlocks{0};
+    std::atomic<unsigned int> serviceHoleSamples{0};
+    std::atomic<unsigned int> serviceRenumberEveryBlocks{0};
+
     // ...AND THE WEDGE HOLDS THE WHOLE DEVICE, NOT JUST THE ONE CALL.
     //
     // This is what the 0.96.4 hang report added to the two above, and it is
@@ -352,6 +363,7 @@ public:
             using clock = std::chrono::steady_clock;
             auto next = clock::now();
             unsigned int sampleNum = 0;
+            unsigned long long blockIndex = 0;
             while (!serviceStop_.load()) {
                 next += period;
                 std::this_thread::sleep_until(next);
@@ -370,12 +382,23 @@ public:
                     n = static_cast<unsigned int>(
                         std::min<double>(static_cast<double>(blockSamples), std::max(1.0, want)));
                 }
+                ++blockIndex;
+                unsigned int reset = 0;
+                const unsigned int holeEvery = serviceHoleEveryBlocks.load();
+                if (holeEvery != 0 && blockIndex % holeEvery == 0) {
+                    sampleNum += serviceHoleSamples.load();
+                }
+                const unsigned int renumberEvery = serviceRenumberEveryBlocks.load();
+                if (renumberEvery != 0 && blockIndex % renumberEvery == 0) {
+                    sampleNum = 0;
+                    reset = 1;
+                }
                 abi::StreamCbParamsT p{};
                 p.firstSampleNum = sampleNum;
                 p.numSamples = n;
                 sampleNum += n;
                 const auto t0 = clock::now();
-                streamA(xi.data(), xq.data(), &p, n, 0, cbContext);
+                streamA(xi.data(), xq.data(), &p, n, reset, cbContext);
                 const auto us =
                     std::chrono::duration_cast<std::chrono::microseconds>(clock::now() - t0)
                         .count();
