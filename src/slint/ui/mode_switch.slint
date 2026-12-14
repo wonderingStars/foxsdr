@@ -1,0 +1,130 @@
+// FoxSDR Slint front end - THE MODE CONTROL (0.99.121, lane MS1; the owner, 14 Dec 2026: "a button the top left of each ui to make it easy for people to change modes from easy mode to normal to
+// legacy some people are having trouble finding the settings").
+//
+// ONE key at the top left of the title bar, the first thing in it, which shows the face that is in front (Simple, Standard) with an icon and opens a small list of the three faces, each with one
+// short line under it saying what it is; the face in front is marked and the other two are offered. The same words and the same three choices are in the Legacy window (src/gui/app_mode_switch.cpp)
+// and come from the same place (src/core/window_mode.hpp), so this file decides nothing: the host (mode_switch_publish.cpp) writes every word through the translation call, answers `chosen`, and
+// reads the face in front from the view switch every tick - so a hand-over that did not happen leaves the key showing the face that really is in front.
+//
+// KEYBOARD AND SCREEN READER: the key is the library's Key (Tab reaches it, Space or Enter opens it, it names itself with the face in front); the list takes the focus when it opens, each row is
+// a button that Tab reaches and Space or Enter presses, announced by its name and its line, the one in front as checked; Escape closes the list and gives the focus back to nobody in particular
+// (the host's own focus rules). A narrow window keeps the key to the icon and the name (it elides before it pushes anything out of the title bar).
+import { Theme } from "theme.slint";
+import { Key } from "keys.slint";
+
+// One row of the list: `face` 0 Simple, 1 Standard, 2 Legacy (the order core::windowmode::Face has).
+export struct ModeRow { face: int, name: string, line: string, accessible: string, current: bool }
+
+export global ModeSwitch {
+    in-out property <bool> open;
+    in property <string> current-name;     // the face in front: "Standard"
+    in property <string> title;            // "Change the view": the key's tooltip and the list's heading
+    in property <string> label;            // what a screen reader says of the key: "View: Standard. Press to change it."
+    in property <[ModeRow]> rows;
+    callback chosen(int);                  // a row was pressed: the face, 0 Simple, 1 Standard, 2 Legacy
+}
+
+// THE KEY, in the title bar: an icon and the name of the face in front. It hugs its words and gives way (the word elides, the tooltip and the label carry it whole) before it widens the bar.
+export component ModeSwitchKey inherits Rectangle {
+    // `roomy` is the window's say (main.slint): in a window too narrow for a name (under 900 px) the key is the icon alone, square, and the tooltip and the screen reader carry the name whole.
+    in property <bool> roomy: true;
+    min-width: root.roomy ? min(104px, key.preferred-width) : key.preferred-width;
+    preferred-width: key.preferred-width;
+    max-width: root.roomy ? 150px : key.preferred-width;
+    height: key.height;
+    key := Key {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        shrinkable: true;
+        min-w: 0px;
+        icon-only: !root.roomy;
+        icon: @image-url("icons/mode-switch.svg");
+        icon-size: 14px;
+        label: root.roomy ? ModeSwitch.current-name : "";
+        on: ModeSwitch.open;
+        tooltip: ModeSwitch.title;
+        accessible-label: ModeSwitch.label;
+        clicked => { ModeSwitch.open = !ModeSwitch.open; }
+    }
+}
+
+// ONE ROW: the name, and under it the line that says what it is (it wraps, never elides: it is what the choice does).
+component ModeRowKey inherits Rectangle {
+    in property <ModeRow> item;
+    callback pressed();
+    background: touch.has-hover || fs.has-focus ? Theme.menu-hot : transparent;
+    border-radius: Theme.radius-menu-item;
+    min-height: 48px;
+    preferred-height: body.preferred-height + 16px;
+    accessible-role: button;
+    accessible-label: root.item.accessible;
+    accessible-checkable: true;
+    accessible-checked: root.item.current;
+    accessible-action-default => { root.pressed(); }
+    forward-focus: fs;
+    fs := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: true;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) { root.pressed(); return accept; }
+            return reject;
+        }
+    }
+    if fs.has-focus : Rectangle { border-width: 2px; border-color: Theme.focus; border-radius: Theme.radius-menu-item; }
+    body := HorizontalLayout {
+        padding: 8px;
+        spacing: 8px;
+        VerticalLayout {
+            width: 18px;
+            alignment: center;
+            if root.item.current : Image { source: @image-url("icons/check.svg"); colorize: Theme.accent; width: 14px; height: 14px; accessible-role: none; }
+        }
+        VerticalLayout {
+            spacing: 2px;
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: root.item.name; color: Theme.fg; font-family: Theme.font-ui; font-size: Theme.font-body; font-weight: Theme.weight-semibold; accessible-role: none; }
+            Text { text: root.item.line; color: Theme.muted; font-family: Theme.font-ui; font-size: Theme.font-small; wrap: word-wrap; accessible-role: none; }
+        }
+    }
+    touch := TouchArea { clicked => { root.pressed(); } }
+}
+
+// THE LIST: opens under the key at the top left, over everything but the sheets; a click outside it, or Escape, closes it. Placed by main.slint at the window's size.
+export component ModeSwitchMenu inherits Rectangle {
+    background: transparent;
+    TouchArea { clicked => { ModeSwitch.open = false; } }   // a click outside closes it
+    panel := Rectangle {
+        x: 8px;
+        y: 2px;
+        width: min(320px, root.width - 16px);
+        height: box.preferred-height;
+        background: Theme.menu;
+        border-width: Theme.hairline;
+        border-color: Theme.knob-ring;
+        border-radius: Theme.radius-panel;
+        drop-shadow-blur: Theme.shadows ? 28px : 0px;
+        drop-shadow-offset-y: Theme.shadows ? 10px : 0px;
+        drop-shadow-color: Theme.shadows ? Theme.well-deep.with-alpha(0.7) : transparent;
+        accessible-role: list;
+        accessible-label: ModeSwitch.title;
+        TouchArea { }   // swallows the click so the backdrop does not close it
+        scope := FocusScope {
+            key-pressed(event) => {
+                if (event.text == Key.Escape) { ModeSwitch.open = false; return accept; }
+                return reject;   // a row's own keys are answered by the row; Tab goes on to the next
+            }
+            box := VerticalLayout {
+                padding: 4px;
+                spacing: 2px;
+                alignment: start;
+                for r[i] in ModeSwitch.rows : ModeRowKey {
+                    item: r;
+                    pressed => { ModeSwitch.open = false; ModeSwitch.chosen(r.face); }
+                }
+            }
+        }
+    }
+    init => { scope.focus(); }
+}

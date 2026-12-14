@@ -98,6 +98,7 @@
 #include "gui/press_gesture.hpp"
 #include "gui/fonts.hpp"
 #include "gui/text_fit.hpp"
+#include "gui/mode_key_layout.hpp"
 #include "gui/theme.hpp"
 #include "gui/ui_census.hpp"
 #include "gui/ui_scale.hpp"
@@ -10555,7 +10556,7 @@ RailKeyLayout railKeyLayout(const ImVec2& tl, const ImVec2& br, float m, int key
 
 RailPress drawRailChrome(ImDrawList* dl, const ImVec2& tl, const ImVec2& br, float m,
                          const char* title, bool maximised, bool showMinMax,
-                         const char* idPrefix, cascade::gui::frame::Rect* keysOut) {
+                         const char* idPrefix, cascade::gui::frame::Rect* keysOut, float titleX = -1.0f) {
     RailPress out;
     if (keysOut != nullptr) { *keysOut = cascade::gui::frame::Rect{}; }
     if (dl == nullptr || m < 12.0f) { return out; }
@@ -10570,7 +10571,7 @@ RailPress drawRailChrome(ImDrawList* dl, const ImVec2& tl, const ImVec2& br, flo
         // fonts::legendPx(), not the base kLegendSize: `m` (the cabinet
         // margin) scales with S, and so must the ceiling it is clamped to.
         const float px = std::clamp(m * 0.62f, 10.0f, cascade::gui::fonts::legendPx());
-        const float x = tl.x + m * 1.15f;
+        const float x = titleX >= 0.0f ? titleX : tl.x + m * 1.15f;   // 0.99.121: right of the mode key when the rail carries one
         const float y = tl.y + (m - px) * 0.5f;
         const float maxX = (k.fits ? k.left : br.x - m) - 8.0f;
         if (maxX > x + 8.0f) {
@@ -10652,8 +10653,10 @@ void AppWindow::drawCabinetRail(float x0, float y0, float x1, float y1, float ma
     const std::string title =
         std::string(cascade::appName()) + " " + cascade::versionString();
     cascade::gui::frame::Rect keys;
+    const cascade::gui::ModeKeyBox modeBox = cascade::gui::modeKeyBox(tl.x, tl.y, br.x, margin);   // 0.99.121: the mode key is the first thing on the rail (app_mode_switch.cpp)
     const RailPress press =
-        drawRailChrome(dl, tl, br, margin, title.c_str(), maximised, true, "##mainrail", &keys);
+        drawRailChrome(dl, tl, br, margin, title.c_str(), maximised, true, "##mainrail", &keys, modeBox.titleX);
+    const cascade::gui::frame::Rect modeKeyRect = drawModeKey(tl.x, tl.y, br.x, br.y, margin);   // before the drag item below, so a press on the key is the key's
     if (press.minimise) { glfwIconifyWindow(mainWindow_); }
     if (press.maximise) {
         if (maximised) {
@@ -10733,6 +10736,9 @@ void AppWindow::drawCabinetRail(float x0, float y0, float x1, float y1, float ma
     layout.railHeight = margin;
     layout.keys = cascade::gui::frame::Rect{keys.x0 - origin.x, keys.y0 - origin.y,
                                             keys.x1 - origin.x, keys.y1 - origin.y};
+    if (!modeKeyRect.empty()) {
+        layout.control = cascade::gui::frame::Rect{modeKeyRect.x0 - origin.x, modeKeyRect.y0 - origin.y, modeKeyRect.x1 - origin.x, modeKeyRect.y1 - origin.y};
+    }
     cascade::gui::frame::setCaptionLayout(layout);
 }
 

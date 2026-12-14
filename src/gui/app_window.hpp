@@ -33,6 +33,8 @@ struct GLFWwindow;
 #include "core/plugin_ui_port.hpp"
 #include "core/receiver_tables.hpp"
 #include "core/status_text.hpp"
+#include "core/window_handover.hpp"
+#include "gui/win_frame.hpp"
 #include "core/track_list_columns.hpp"
 #include "core/app_commands.hpp"
 #include "core/band_plan.hpp"
@@ -720,6 +722,11 @@ public:
     // returned; main() starts the new window once this object and the engine service are gone. `setHandoverNote` is the sentence a failed switch left for this window to say.
     bool handoverRequested() const { return handoverRequested_; }
     void setHandoverNote(const std::string& sentence) { handoverNote_ = sentence; }
+    // 0.99.121 (MS1), THE MODE KEY (gui/app_mode_switch.cpp): the face the new window is to open in, chosen here (Keep when the plain "Switch to the new window" key was used). main() puts it in the Request.
+    cascade::core::handover::View handoverView() const { return handoverView_; }
+    // 0.99.121: a Legacy window that a hand-over from the new window has just opened records its face in the three stores of the mode (core/window_mode_store.hpp). main() hands over the mark;
+    // the window's settings were applied by its constructor, so the record is made on top of them and goes to the engine with the next interface half (sendInterfaceHalf).
+    void setModeArrival(const cascade::core::handover::Marker& m);
 
     // Where hang reports go, and whether the frame loop should stage a
     // deliberate stall. Both are decided in main(), because only main() knows
@@ -883,6 +890,8 @@ private:
     void handoverChoose();       // preflight, the question while something runs, then the hand-over
     void handoverGo();           // end this run so that main() starts the new window
     void handoverPoll();         // once a frame: the FOXSDR_HANDOVER_AT seam
+    void modeChoose(int face);   // 0.99.121: the mode key's list chose a face (core/window_mode.hpp Face as an int): the hand-over, carrying that face
+    frame::Rect drawModeKey(float railX0, float railY0, float railX1, float railY1, float m);   // the key and its list at the rail's left; its rectangle, empty when the rail is too narrow
     void drawUpdateBanner();
     // A MESSAGE FROM THE TEAM (0.99.79; stub campaign B14, src/gui/app_window_updates.cpp): a card above the update banner for each message the
     // update service carries that this copy has not marked Seen - whether or not there is an update. Not drawn when the Updates tick is off, or for a
@@ -2966,6 +2975,7 @@ private:
     std::string handoverAsk_;          // the question's words
     long handoverFrames_ = 0;          // frames seen, for the FOXSDR_HANDOVER_AT seam
     int handoverAt_ = -1;              // the seam's frame (-1: not read yet, 0: none)
+    cascade::core::handover::View handoverView_ = cascade::core::handover::View::Keep;   // the mode key's choice, for the Request
     // THE TWO HALVES OF THE WINDOW'S END (shell retirement R8): run() brings the window up and leaves the GL context, ImGui and GLFW standing when its
     // loop ends - the engine is stopped by the host while they still are - and closeWindow() takes them down. `glUp_` is whether there is anything for
     // closeWindow to take down (set once the backends are up; cleared by closeWindow, which is then idempotent); `renderedFrames_` and

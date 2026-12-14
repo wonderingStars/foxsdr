@@ -16,6 +16,7 @@
 #include "core/diag_log.hpp"
 #include "core/i18n.hpp"
 #include "core/window_handover.hpp"
+#include "core/window_mode.hpp"
 #include "gui/bench_rail.hpp"
 #include "gui/theme.hpp"
 #include "gui/ui_census.hpp"
@@ -93,7 +94,12 @@ void AppWindow::handoverPoll() {
         handoverAt_ = e != nullptr ? std::atoi(e) : 0;
     }
     ++handoverFrames_;
-    if (handoverAt_ > 0 && handoverFrames_ == handoverAt_) { handoverChoose(); }
+    if (handoverAt_ > 0 && handoverFrames_ == handoverAt_) {
+        // 0.99.121: FOXSDR_HANDOVER_FACE=simple|standard|legacy makes the seam choose that face the way the mode key's list does (the face goes with the hand-over); unset, the plain switch as before.
+        const char* f = std::getenv(cascade::core::windowmode::kFaceEnv);
+        cascade::core::windowmode::Face face{};
+        if (f != nullptr && cascade::core::windowmode::faceFromWord(f, face)) { modeChoose(static_cast<int>(face)); } else { handoverChoose(); }
+    }
 }
 
 }  // namespace cascade::gui

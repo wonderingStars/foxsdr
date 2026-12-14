@@ -70,6 +70,15 @@ void theWordsTheBriefNamed() {
     CHECK(matchTier("Ads-b", "ads-b") == 0);
 }
 
+// 0.99.121 (MS1): the view key at the top left of the title bar is found by the words a person who cannot find the settings would type.
+void theViewKeyWords() {
+    for (const char* w : {"easy mode", "easy", "beginner", "normal", "advanced", "old look", "change mode"}) {
+        const int r = rankOf(w, "viewkey");
+        if (r < 0) { std::fprintf(stderr, "\"%s\" does not find the view key (viewkey)\n", w); }
+        CHECK(r >= 0);
+    }
+}
+
 void ordering() {
     // an exact word comes before a word that only begins so
     CHECK(rankOf("mute", "mute") == 0);
@@ -282,6 +291,7 @@ int main(int argc, char** argv) {
     theTableIsWellFormed();
     everySurveyedWordFindsItsFeature();
     theWordsTheBriefNamed();
+    theViewKeyWords();
     ordering();
     emptyOneLetterAndMany();
     anotherLanguage();

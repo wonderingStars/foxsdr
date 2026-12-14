@@ -231,6 +231,7 @@ Zone hitZone(float x, float y, float width, float height, float border,
     }
     if (y < layout.railHeight) {
         if (!layout.keys.empty() && layout.keys.contains(x, y)) { return Zone::Client; }
+        if (!layout.control.empty() && layout.control.contains(x, y)) { return Zone::Client; }
         return Zone::Caption;
     }
     return Zone::Client;

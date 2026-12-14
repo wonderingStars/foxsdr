@@ -247,6 +247,13 @@ foreach(src ${_foxsdr_slint_test_sources})
             list(APPEND _extra "${CMAKE_CURRENT_SOURCE_DIR}/../kit_logic.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../land_logic.cpp"
                 "${FOXSDR_REPO_ROOT}/src/core/plugin_run.cpp" "${FOXSDR_REPO_ROOT}/src/core/user_presets.cpp")
         endif()
+        if(unit STREQUAL "mode_switch")
+            # THE MODE CONTROL'S RULES (0.99.121, lane MS1): ../mode_switch_host.hpp over core/window_mode.cpp (the words and the plans) and lane SV1's own view switch (the Session of
+            # ../simple_view_logic.cpp, so Simple <-> Standard is proved through the code that really switches), with what that file stands on.
+            list(APPEND _extra "${FOXSDR_REPO_ROOT}/src/core/window_mode.cpp" "${FOXSDR_REPO_ROOT}/src/core/window_mode_store.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../simple_view_logic.cpp"
+                "${CMAKE_CURRENT_SOURCE_DIR}/../kit_logic.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../plugin_menus_logic.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../land_logic.cpp"
+                "${FOXSDR_REPO_ROOT}/src/core/plugin_run.cpp" "${FOXSDR_REPO_ROOT}/src/core/user_presets.cpp" "${FOXSDR_REPO_ROOT}/src/core/first_sound.cpp")
+        endif()
         if(unit STREQUAL "simple_view")
             # THE SIMPLE VIEW'S PURE RULES (0.99.121, lane SV1): ../simple_view_logic.cpp (found above) over the kit's rows, the plugin menus' sections and the first-run FM look's judge
             # (core/first_sound.cpp: scoreFrame), which it calls and never changes.
@@ -364,7 +371,7 @@ foreach(src ${_foxsdr_slint_test_sources})
         # LANE D1 (0.99.118 fixes): the status bar's two notes ("Sound muted by", "Retuned for") and the receiver strip with several radios, on the real window, in this same program
         # (main.slint can be compiled once here). The strip run reads the German and French words, so the program bundles those two catalogues under its own name
         # (tools/slint-po.py, as src/slint/CMakeLists.txt does for the product) and the element debug info is on (the checks find the blocks by their ids and the keys by their labels).
-        target_sources(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/main_notes_checks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/main_slow_checks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/main_pressure_checks.cpp")   # and the slow-radio strip (--slow, 0.99.119) and the "computer is short" offer (--pressure, lane TB1)
+        target_sources(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/main_notes_checks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/main_slow_checks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/main_pressure_checks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/main_mode_checks.cpp")   # and the slow-radio strip (--slow, 0.99.119) and the "computer is short" offer (--pressure, lane TB1)
         find_package(Python3 QUIET COMPONENTS Interpreter)
         if(Python3_Interpreter_FOUND)
             set(_d1_lang_dir "${CMAKE_CURRENT_BINARY_DIR}/d1-lang")
@@ -390,7 +397,8 @@ foreach(src ${_foxsdr_slint_test_sources})
         add_test(NAME test_slint_main_strip COMMAND ${name} --strip)
         add_test(NAME test_slint_main_slow COMMAND ${name} --slow)
         add_test(NAME test_slint_main_pressure COMMAND ${name} --pressure)
-        set_tests_properties(test_slint_main_notes test_slint_main_strip test_slint_main_slow test_slint_main_pressure PROPERTIES LABELS "slint" TIMEOUT 600)
+        add_test(NAME test_slint_main_mode COMMAND ${name} --mode)   # the mode control at the top left (0.99.121, lane MS1)
+        set_tests_properties(test_slint_main_notes test_slint_main_strip test_slint_main_slow test_slint_main_pressure test_slint_main_mode PROPERTIES LABELS "slint" TIMEOUT 600)
         set_tests_properties(test_slint_main_strip PROPERTIES TIMEOUT 1800)   # all 34 languages: 377 s measured on a capped, busy PC (lane VL1, 0.99.120)
     elseif(family STREQUAL "cjk")
         # The CJK glyphs of the window (docs 6.62): the specimen's one line of text rendered per character, once per language (the registered faces accumulate in a process, so each

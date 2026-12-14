@@ -29,6 +29,8 @@ import { KitEvents, DecodeRow, PluginEntry, RunsOnKey, DecoderBar, PageTab, MapM
 import { SimpleRow, SimpleHead, MenuEvents, PluginMenusSwitch, SimpleGetPlugins, SimplePluginList } from "plugin_menus.slint";   // 0.99.119: the plugin menus' two modes
 import { SimpleView, SimpleFrame, SimpleRailRow, SimpleChip, SimpleFact } from "simple_view.slint";   // 0.99.121 (lane SV1): the Simple view, a third face for beginners (simple_view_logic.hpp)
 export { SimpleView, SimpleRailRow, SimpleChip, SimpleFact }   // the host: simple_view_publish.cpp
+import { ModeSwitch, ModeSwitchKey, ModeSwitchMenu, ModeRow } from "mode_switch.slint";   // 0.99.121 (lane MS1): the one key at the top left that changes between Simple, Standard and Legacy
+export { ModeSwitch, ModeRow }   // the host: mode_switch_publish.cpp
 export { SimpleRow, SimpleHead, MenuEvents }   // the host: kit_publish.cpp
 import { MenuItemKind, MenuEntry, Menu } from "menus.slint";
 import { SignalEvents, SelectItem, GainStage, OptionRow, SourceModel, RadioExtrasModel, AudioFiltersModel, SinksModel, TransmitModel, RecorderModel,
@@ -576,6 +578,7 @@ export component MainWindow inherits Window {
             }
             HorizontalLayout {
                 padding-left: 12px; padding-right: 8px; spacing: 12px;
+                VerticalLayout { alignment: center; ModeSwitchKey { roomy: root.width >= 900px; } }   // 0.99.121 (lane MS1): the first thing in the bar, left of everything that was there
                 Rectangle { // brand: the app menu opens from it (About FoxSDR carries the Slint attribution the licence requires)
                     min-width: 220px;
                     brand-box := Rectangle { }
@@ -591,12 +594,9 @@ export component MainWindow inherits Window {
                     }
                     TouchArea { x: 0; width: min(brand.preferred-width, parent.width); clicked => { root.brand-clicked(); } }
                 }
-                Rectangle { // command palette field, centred
-                    HorizontalLayout { alignment: center;
-                        VerticalLayout { alignment: center;
-                            CommandField { clicked => { root.open-palette(); } }
-                        }
-                    }
+                Rectangle { // command palette field, centred; 0.99.121: it gives way (down to 80 px) so the view key at the left never pushes the window keys out of a 1024 px bar
+                    preferred-width: 520px; min-width: 80px;
+                    CommandField { width: min(520px, parent.width); x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; clicked => { root.open-palette(); } }
                 }
                 HorizontalLayout { // notifications + window keys
                     min-width: 220px; spacing: 4px; alignment: end;
@@ -1206,6 +1206,8 @@ export component MainWindow inherits Window {
 
     // ===================== THE SIMPLE VIEW (0.99.121, ui/simple_view.slint): over the page area and the status bar, under the title bar (the window's own controls), the menus and the sheets =====================
     if SimpleView.active : SimpleFrame { x: 0px; y: Theme.title-h; width: root.width; height: max(0px, root.height - Theme.title-h); pages: root.pages; }
+    // THE MODE CONTROL'S LIST (ui/mode_switch.slint, lane MS1): under the title bar's key, over the Simple view and the pages, under the menus and sheets
+    if ModeSwitch.open : ModeSwitchMenu { x: 0px; y: Theme.title-h; width: root.width; height: max(0px, root.height - Theme.title-h); }
 
     // ===================== what a plugin asked to open (open_ask.slint): over the page shown and over the torn-off pages, under the menus and sheets =====================
     // In the bottom right corner, above the status bar: a panel's rows run the width of the page, and a card in the middle covered the very keys that had asked.
