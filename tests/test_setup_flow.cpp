@@ -487,7 +487,7 @@ void testApplyToConfig() {
     o.location.lonDeg = -2.24;
     AppConfig cfg;
     CHECK(applyOutcomeToConfig(o, &cfg));
-    CHECK(cfg.uiLook == "simple");
+    CHECK(cfg.uiLook.empty());               // the look is setLook's alone (core/setup_look.hpp): this function leaves it as it was
     CHECK(cfg.rxPositionSet && cfg.rxLatDeg == 53.48 && cfg.rxLonDeg == -2.24 && !cfg.telemetryEnabled && cfg.sourceKind == "airspy");
     AppConfig declined;
     o.location = LocationAnswer{};

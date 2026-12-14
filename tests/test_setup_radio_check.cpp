@@ -452,6 +452,51 @@ void testNoSignalAfterTwoLooksOffersCarryOnAtOnce() {
     CHECK(!f.w.persisted);                        // the radio works: nothing "not ready" to remember
 }
 
+// NS1's THIRD ANSWER: a look cut short by time is "could not tell yet", never "nothing heard" (and not a driver fault: the way on is shown at once, Check again beside it).
+void testAnUndecidedLookIsNotNoSignal() {
+    Fixture f;
+    addRtl(f.w.inv, "USB\\RTL\\1", true);
+    f.w.listenResult = {true, sc::Level::None, ""};
+    f.w.listenResult.undecided = true;
+    f.go();
+    const sc::Snapshot s = f.s();
+    CHECK(s.verdict == V::NoSignal);
+    CHECK(s.undecided);
+    CHECK(f.w.listens == sc::RadioCheck::kLooks);                 // looked again, as for any no-answer
+    CHECK(has(s.rows[3].text, "Could not tell yet"));
+    CHECK(!has(s.rows[3].text, "Nothing heard"));
+    CHECK(!has(s.title, "hears nothing"));
+    CHECK(!has(s.subtitle, "antenna"));                           // no accusation of the antenna
+    CHECK(offered(s) == (std::vector<B>{B::CheckAgain, B::CarryOn}));
+}
+
+void testAnUndecidedFirstLookThenAHeardSecondIsReady() {
+    Fixture f;
+    addRtl(f.w.inv, "USB\\RTL\\1", true);
+    f.w.listenByLook = [](int look) {
+        sc::ListenResult r{true, look == 0 ? sc::Level::None : sc::Level::Weak, ""};
+        r.undecided = look == 0;
+        return r;
+    };
+    f.go();
+    CHECK(f.s().verdict == V::Ready);
+    CHECK(!f.s().undecided);
+}
+
+void testAnUndecidedAfterAPlainNoSignalIsStillUndecided() {
+    // look 0 heard nothing after a whole look, look 1 ran out of time: the LAST word is not a claim of "no signal" either way, so the screen must not say the antenna is at fault
+    Fixture f;
+    addRtl(f.w.inv, "USB\\RTL\\1", true);
+    f.w.listenByLook = [](int look) {
+        sc::ListenResult r{true, sc::Level::None, ""};
+        r.undecided = look == 1;
+        return r;
+    };
+    f.go();
+    CHECK(f.s().verdict == V::NoSignal);
+    CHECK(f.s().undecided);
+}
+
 void testASignalOnTheSecondLookIsEnough() {
     Fixture f;
     addRtl(f.w.inv, "USB\\RTL\\1", true);
@@ -540,6 +585,53 @@ void testSeveralRadiosAreListedTestedAndTheFirstUsableIsPreselected() {
     CHECK(f.s().selected == 2);
     run(*f.rc, f.w, 1);
     CHECK(f.s().selected == 2);
+}
+
+// 0.99.121, SW1: ONE radio's own "Install driver" button on the "more than one radio" screen. A good radio stays selected and the list stays; a refused install leaves the list intact with a note.
+void testInstallForOneRowOfSeveral() {
+    Fixture f;
+    addRtl(f.w.inv, "USB\\RTL\\1", /*winusb=*/true);    // good
+    addRtl(f.w.inv, "USB\\RTL\\2", /*winusb=*/false);   // broken: the television driver
+    f.w.onInstall = [](World& w) { w.inv = bus(); addRtl(w.inv, "USB\\RTL\\1", true); addRtl(w.inv, "USB\\RTL\\2", true); };
+    f.go();
+    sc::Snapshot s = f.s();
+    CHECK(s.radios.size() == 2);
+    CHECK(s.radios[0].status == sc::EntryStatus::Ready);
+    CHECK(s.radios[1].status == sc::EntryStatus::NeedsFoxSdrDriver);
+    CHECK(s.selected == 0);
+    CHECK(!f.rc->installFor(0));                        // a Ready radio has nothing to install
+    CHECK(f.w.installs == 0);
+    CHECK(f.rc->installFor(1));
+    run(*f.rc, f.w, 1);
+    CHECK(f.w.installs == 1);
+    CHECK(f.s().radios.size() == 2);                    // the list is kept while it installs
+    run(*f.rc, f.w, 8, sc::RadioCheck::kRetestPollMs);
+    s = f.s();
+    CHECK(s.radios[0].status == sc::EntryStatus::Ready && s.radios[1].status == sc::EntryStatus::Ready);
+    CHECK(s.verdict == V::Ready);
+    CHECK(s.installNote.empty());
+    CHECK(s.settledRuns >= 2);                          // the install's own settle counts: the window's flow is told again
+}
+
+void testInstallForRefusedKeepsTheListAndSaysSo() {
+    Fixture f;
+    addRtl(f.w.inv, "USB\\RTL\\1", true);
+    addRtl(f.w.inv, "USB\\RTL\\2", false);
+    f.w.installResult = {wu::Outcome::Cancelled, "", true};
+    f.go();
+    const unsigned before = f.s().settledRuns;
+    CHECK(f.rc->installFor(1));
+    run(*f.rc, f.w, 3);
+    const sc::Snapshot s = f.s();
+    CHECK(f.w.installs == 1);
+    CHECK(s.radios.size() == 2);                        // the good radio is still listed and selected
+    CHECK(s.radios[0].status == sc::EntryStatus::Ready);
+    CHECK(s.selected == 0);
+    CHECK(s.verdict == V::Ready);                       // a broken second radio never blocks a good first one
+    CHECK(!s.installNote.empty());
+    CHECK(s.settledRuns > before);
+    f.rc->press(B::Next);                               // the person goes on with the good one
+    run(*f.rc, f.w, 1);
 }
 
 void testTheChoiceSurvivesARecheck() {
@@ -830,6 +922,9 @@ int main() {
     testAStoppedSdrPlayServiceIsNotADownload();
     testUsrpUhdMissingAndUsrpOpenFailure();
     testNoSignalAfterTwoLooksOffersCarryOnAtOnce();
+    testAnUndecidedLookIsNotNoSignal();
+    testAnUndecidedFirstLookThenAHeardSecondIsReady();
+    testAnUndecidedAfterAPlainNoSignalIsStillUndecided();
     testASignalOnTheSecondLookIsEnough();
     testAFirstLookThatHearsStopsThere();
     testAnOpenedRadioThatSendsNoSamplesIsNotNoSignal();
@@ -837,6 +932,8 @@ int main() {
     testTheHolderIsNamedWhenTheTreeCanTell();
     testAVmwareHoldIsBusyNotNoRadio();
     testSeveralRadiosAreListedTestedAndTheFirstUsableIsPreselected();
+    testInstallForOneRowOfSeveral();
+    testInstallForRefusedKeepsTheListAndSaysSo();
     testTheChoiceSurvivesARecheck();
     testWhenNoRadioIsGoodTheClosestToWorkingIsShown();
     testTheBusCouldNotBeRead();

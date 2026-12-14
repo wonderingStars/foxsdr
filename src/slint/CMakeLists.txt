@@ -68,6 +68,8 @@ list(APPEND foxsdr_slint_sources lanel_logic.cpp lanel_publish.cpp)
 list(APPEND foxsdr_slint_sources channels_publish.cpp)
 # THE PLUGIN SETUP WALKTHROUGH (docs/setup-walkthrough.md): the four steps over core/plugin_setup (setup_logic: pure; setup_publish: the SetupGuide global; ui/setup_guide.slint)
 list(APPEND foxsdr_slint_sources setup_logic.cpp setup_publish.cpp)
+# THE FIRST-RUN SETUP WINDOW (0.99.121, lane SW1): the radio check's real hooks, the test tune, the picture, and the run (ui/setup_window.slint over core/setup_host)
+list(APPEND foxsdr_slint_sources setup_win_hooks.cpp setup_win_sound.cpp setup_win_publish.cpp setup_win_run.cpp)
 # THE SETUP SCREEN OF A RADIO FOUND ON THE LOCAL NETWORK (lane F2 of 0.99.118; docs/MANUAL.md "Finding a Hermes Lite automatically"): net_radio_setup_logic: pure; net_radio_setup_publish: the NetRadioSetup global; ui/net_radio_setup.slint
 list(APPEND foxsdr_slint_sources net_radio_setup_logic.cpp net_radio_setup_publish.cpp)
 # SCREEN LANE M (docs/multi-radio-records/screen-m.md): the controls of the wiring second passes, each in the section the person looks in (lanem_logic: pure; lanem_publish: the LaneM global)

@@ -128,6 +128,9 @@ struct ListenResult {
     bool gotSamples = false;       // samples arrived at all
     Level level = Level::None;     // the any-signal judge's answer (lane NS1's judge: ANY real signal above the floor, anywhere in the look)
     std::string detail;
+    // NS1's third answer (0.99.121): the look could not be finished in time (the band was not fully looked at), so it is NEITHER "a signal" NOR "no signal". The check does not call it
+    // "no signal": it says it could not tell and offers Check again (and the way on at once, as for a radio that hears nothing).
+    bool undecided = false;
 };
 
 // What Linux reads (the host fills it; this model never touches /etc or /dev).
@@ -186,6 +189,12 @@ struct Snapshot {
     bool radioNotReady = false;    // the flag as this check last set it
     bool watching = false;         // it will recheck by itself
     unsigned generation = 0;       // bumps whenever anything above changed
+    // SW1 (0.99.121): the window's two needs from the check. `settledRuns` counts the runs that ENDED in a verdict (a check, a failed install, a retest that gave up): the setup flow is told
+    // once per count, never by guessing from `generation`. `installNote` is the one line about the last driver install aimed at a radio that is NOT the one the screen is about (the
+    // several-radios list), "" when there is none; it is cleared when the next run starts.
+    unsigned settledRuns = 0;
+    std::string installNote;
+    bool undecided = false;        // the radio works but the look could not be finished: the screen says "could not tell yet", never "nothing heard"
 };
 
 struct Evaluated;   // one radio as the check judged it (setup_radio_check.cpp)
@@ -200,6 +209,10 @@ public:
     void press(Button b);              // a button the snapshot offered; anything else is ignored
     void deviceChanged();              // a radio was plugged in or pulled out (sys::DeviceArrivalWatcher's onSettled calls this)
     bool selectRadio(int index);       // A3: choose another USABLE radio; false when it is not one
+    // SW1: the several-radios list gives a radio that needs FoxSDR's driver its own button. Queues the install for Snapshot::radios[index] (only one whose status is NeedsFoxSdrDriver, with
+    // an install target, in a copy that may install); false when it is not such a radio. A failure leaves the list as it was with `installNote` set: a broken second radio never turns a
+    // good first one into "The driver could not be installed".
+    bool installFor(int index);
     Snapshot snapshot() const;
 
     // Worker side:
@@ -242,7 +255,9 @@ private:
     std::int64_t retestUntil_ = 0;
     std::int64_t lastPoll_ = 0;
     std::string lastSignature_;
-    int flagToSet_ = -1;               // 1: set the "radio not ready" flag, 0: clear it, -1: nothing; carried out by step() outside the lock
+    int installForIndex_ = -1;         // installFor(): the radio asked for, taken by step()
+    bool installForOther_ = false;     // the install running is for a radio the screen is not about
+    int flagToSet_ = -1;             // 1: set the "radio not ready" flag, 0: clear it, -1: nothing; carried out by step() outside the lock
     std::string chosenKey_;            // the radio the person picked (A3), kept across rechecks
     std::string lastFocusKey_;
 };

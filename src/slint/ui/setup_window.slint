@@ -1,0 +1,579 @@
+// setup_window.slint - THE FIRST-RUN SETUP WINDOW (0.99.121, lane SW1). It DRAWS what the host (core/setup_host.hpp, over lane SM1's flow and lane RK1's radio check) hands it, one
+// screen at a time, and sends every press back as act(id, number, text). It decides nothing: which button exists, what it says and what it does all come from the model.
+// Every word arrives already translated (the host's tr()); the window draws no English of its own. Colours are Theme tokens only.
+//
+// The mock-up it follows: Testing/first-run-2026-12-11/FOXSDR-SETUP-MOCKUP.html (dark ground, amber accent, green good, red fault).
+//
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import { Theme } from "theme.slint";
+
+export struct SetupRow { state: int, label: string, text: string }
+export struct SetupItem {
+    id: string,
+    title: string,
+    sub: string,
+    tag: string,
+    group: string,
+    state: string,
+    icon: int,
+    tone: int,
+    selected: bool,
+    ticked: bool,
+    enabled: bool,
+    dim: bool,
+    action-id: string,
+    action-label: string,
+}
+export struct SetupBtn { id: string, label: string, kind: int, enabled: bool }
+
+// A small drawing by number: 1 down arrow, 2 warning, 3 USB, 4 antenna, 5 padlock, 6 ring, 7 speaker, 8 pin, 9 tick, 0 nothing, anything else a plain ring.
+component Glyph inherits Rectangle {
+    in property <int> kind;
+    in property <color> ink: Theme.muted;
+    in property <length> size: 22px;
+    width: root.size;
+    height: root.size;
+    if root.kind == 9 : Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: 22;
+        viewbox-height: 22;
+        commands: "M4 12 L9 17 L18 6";
+        stroke: root.ink;
+        stroke-width: 2.4px;
+        fill: transparent;
+    }
+    if root.kind == 1 : Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: 22;
+        viewbox-height: 22;
+        commands: "M11 3 L11 15 M5 10 L11 16 L17 10 M4 19 L18 19";
+        stroke: root.ink;
+        stroke-width: 2px;
+        fill: transparent;
+    }
+    if root.kind == 2 : Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: 22;
+        viewbox-height: 22;
+        commands: "M11 3 L20 19 L2 19 Z M11 9 L11 13 M11 16 L11 16.5";
+        stroke: root.ink;
+        stroke-width: 1.8px;
+        fill: transparent;
+    }
+    if root.kind == 3 : Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: 22;
+        viewbox-height: 22;
+        commands: "M11 2 L11 17 M7 6 L11 2 L15 6 M6 12 L6 9 L11 12 M16 12 L16 9 L11 13 M11 17 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0";
+        stroke: root.ink;
+        stroke-width: 1.6px;
+        fill: transparent;
+    }
+    if root.kind == 4 : Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: 22;
+        viewbox-height: 22;
+        commands: "M11 20 L11 8 M11 8 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0 M5 4 Q2 8 5 12 M17 4 Q20 8 17 12";
+        stroke: root.ink;
+        stroke-width: 1.8px;
+        fill: transparent;
+    }
+    if root.kind == 5 : Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: 22;
+        viewbox-height: 22;
+        commands: "M5 10 L17 10 L17 19 L5 19 Z M7.5 10 L7.5 7 Q11 2 14.5 7 L14.5 10";
+        stroke: root.ink;
+        stroke-width: 1.8px;
+        fill: transparent;
+    }
+    if root.kind == 7 : Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: 22;
+        viewbox-height: 22;
+        commands: "M3 8 L7 8 L12 4 L12 18 L7 14 L3 14 Z M15 7 Q18 11 15 15";
+        stroke: root.ink;
+        stroke-width: 1.8px;
+        fill: transparent;
+    }
+    if root.kind == 8 : Path {
+        width: root.width;
+        height: root.height;
+        viewbox-width: 22;
+        viewbox-height: 22;
+        commands: "M11 20 Q4 12 4 9 A7 7 0 0 1 18 9 Q18 12 11 20 Z M11 9 m-2 0 a2 2 0 1 0 4 0 a2 2 0 1 0 -4 0";
+        stroke: root.ink;
+        stroke-width: 1.8px;
+        fill: transparent;
+    }
+    if root.kind == 6 || root.kind > 9 : Rectangle {
+        width: root.width * 0.7;
+        height: root.height * 0.7;
+        x: root.width * 0.15;
+        y: root.height * 0.15;
+        border-radius: self.width / 2;
+        border-width: 2px;
+        border-color: root.ink;
+    }
+}
+
+component SetupButton inherits Rectangle {
+    in property <string> label;
+    in property <int> kind;            // 0 primary, 1 secondary, 2 link
+    in property <bool> enabled: true;
+    callback clicked();
+    height: root.kind == 2 ? 34px : 42px;
+    preferred-width: max(root.kind == 2 ? 0px : 96px, t.preferred-width + (root.kind == 2 ? 12px : 36px));
+    min-width: self.preferred-width;
+    border-radius: 8px;
+    background: !root.enabled ? Theme.field : root.kind == 0 ? (area.has-hover ? Theme.accent-hover : Theme.accent) : (area.has-hover && root.kind == 1 ? Theme.menu-hot : transparent);
+    border-width: root.kind == 1 ? 1px : 0px;
+    border-color: Theme.line-strong;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    t := Text {
+        text: root.label;
+        color: !root.enabled ? Theme.disabled : root.kind == 0 ? Theme.accent-ink : root.kind == 2 ? Theme.muted : Theme.fg;
+        font-family: Theme.font-ui;
+        font-size: root.kind == 2 ? 13px : 15px;
+        font-weight: root.kind == 0 ? 600 : 400;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.kind == 2 && root.enabled : Rectangle {
+        y: root.height - 9px;
+        x: (root.width - t.preferred-width) / 2;
+        width: t.preferred-width;
+        height: 1px;
+        background: Theme.muted;
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// One list row: a radio (selected) or a box (ticked), a drawing, the words, a tag, a state and, when the model gives one, a button of its own.
+component ItemRow inherits Rectangle {
+    in property <SetupItem> item;
+    in property <int> mode;            // 0 plain, 1 pick one (circle), 2 tick (box)
+    callback pressed();
+    callback action();
+    property <bool> on: root.item.selected || root.item.ticked;
+    height: max(46px, lay.preferred-height + 18px);
+    border-radius: 8px;
+    background: Theme.card;
+    border-width: root.on ? 2px : 1px;
+    border-color: root.on ? Theme.accent : root.item.tone == 2 ? Theme.card-warn-line : root.item.tone == 3 ? Theme.card-err-line : Theme.line;
+    opacity: root.item.dim ? 0.7 : 1.0;
+    accessible-role: button;
+    accessible-label: root.item.title;
+    accessible-checkable: root.mode != 0;
+    accessible-checked: root.on;
+    accessible-enabled: root.item.enabled;
+    accessible-action-default => { if (root.item.enabled) { root.pressed(); } }
+    if root.mode != 0 && root.item.enabled : TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.pressed(); }
+    }
+    lay := HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 12px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 12px;
+        alignment: stretch;
+        if root.mode == 1 : Rectangle {
+            width: 20px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: root.on ? Theme.accent : Theme.line-strong;
+            if root.on : Rectangle { width: 10px; height: 10px; x: 5px; y: 5px; border-radius: 5px; background: Theme.accent; }
+        }
+        if root.mode == 2 : Rectangle {
+            width: 20px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 5px;
+            border-width: 1px;
+            border-color: root.on ? Theme.accent : Theme.line-strong;
+            background: root.on ? Theme.accent : transparent;
+            if root.on : Glyph { kind: 9; ink: Theme.accent-ink; size: 16px; x: 2px; y: 2px; }
+        }
+        Glyph {
+            kind: root.item.icon;
+            ink: root.on ? Theme.accent : root.item.tone == 1 ? Theme.lamp-green : Theme.muted;
+            y: (parent.height - self.height) / 2;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: root.item.title;
+                color: Theme.fg;
+                font-family: Theme.font-ui;
+                font-size: 15px;
+                font-weight: 600;
+                overflow: elide;
+            }
+            if root.item.sub != "" : Text {
+                text: root.item.sub;
+                color: Theme.muted;
+                font-family: Theme.font-ui;
+                font-size: 12px;
+                overflow: elide;
+            }
+        }
+        if root.item.tag != "" : Rectangle {
+            y: (parent.height - self.height) / 2;
+            height: 20px;
+            width: tg.preferred-width + 16px;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.line-strong;
+            tg := Text { text: root.item.tag; color: Theme.muted; font-family: Theme.font-ui; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        if root.item.state != "" : Text {
+            text: root.item.state;
+            color: root.item.tone == 1 ? Theme.lamp-green-cap : root.item.tone == 3 ? Theme.lamp-red-cap : root.item.tone == 2 ? Theme.lamp-amber-cap : Theme.muted;
+            font-family: Theme.font-ui;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+        if root.item.action-label != "" : SetupButton {
+            y: (parent.height - self.height) / 2;
+            label: root.item.action-label;
+            kind: 1;
+            height: 32px;
+            clicked => { root.action(); }
+        }
+    }
+}
+
+export component SetupWindow inherits Window {
+    // ---- what the host hands over ----
+    in property <string> screen;                       // welcome, blocked, radio, radios, sound, antennas, location, plugins-ask, plugins-choose, plugins-install, look, privacy, done, fix-ask
+    in property <string> window-title;
+    in property <string> step-line;                    // "Step 2 of 7: Sound"; "" none
+    in property <int> step-number;
+    in property <int> step-count: 7;
+    in property <string> head;                         // the big line (not `title`: that is the operating-system window's name)
+    in property <string> lead;                         // the line under it
+    in property <[SetupRow]> rows;
+    in property <bool> panel-shown;
+    in property <int> panel-tone;                      // 0 plain, 1 amber, 2 red
+    in property <int> panel-icon;
+    in property <string> panel-title;
+    in property <string> panel-text;
+    in property <[string]> notes;
+    in property <[SetupItem]> items;
+    in property <[SetupBtn]> buttons;
+    in property <bool> can-back;
+    in property <string> back-label;
+    in property <string> foot-note;
+    in property <bool> busy;
+    in property <float> progress: -1.0;
+    in property <[string]> countries;
+    in property <int> country-index: -1;
+    in property <string> town;
+    in property <string> privacy-line;
+    in property <bool> usage-reports: true;
+    in property <int> plugin-count;
+    in property <string> setup-line;
+    in property <string> legal-line;
+    // ---- what it says back ----
+    callback act(string, int, string);                 // id, number, text
+
+    title: root.window-title;
+    preferred-width: 760px;
+    preferred-height: 680px;
+    min-width: 640px;
+    min-height: 560px;
+    background: Theme.bg;
+    default-font-family: Theme.font-ui;
+
+    property <bool> list-screen: root.screen == "radios" || root.screen == "sound" || root.screen == "plugins-install" || root.screen == "done" || root.screen == "welcome";   // not-translated: the host's own action word
+    property <length> grid-gap: 10px;
+
+    VerticalLayout {
+        // ---- the bar: the window's name and where we are ----
+        Rectangle {
+            height: 40px;
+            background: Theme.strip;
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+            HorizontalLayout {
+                padding-left: 18px;
+                padding-right: 18px;
+                spacing: 12px;
+                Text { text: root.window-title; color: Theme.fg; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+                if root.step-number > 0 : HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    Text { text: root.step-line; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
+                    for n in root.step-count : Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 18px;
+                        height: 4px;
+                        border-radius: 2px;
+                        background: n + 1 < root.step-number ? Theme.lamp-green : n + 1 == root.step-number ? Theme.accent : Theme.line;
+                    }
+                }
+            }
+        }
+        // ---- the body ----
+        body := Flickable {
+            vertical-stretch: 1;
+            viewport-height: content.preferred-height + 16px;
+            content := VerticalLayout {
+                x: 0px;
+                y: 0px;
+                width: body.width;
+                padding-left: 28px;
+                padding-right: 28px;
+                padding-top: 22px;
+                padding-bottom: 10px;
+                spacing: 8px;
+                Text {
+                    text: root.head;
+                    color: Theme.fg;
+                    font-size: 24px;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                    accessible-role: text;
+                }
+                if root.lead != "" : Text {
+                    text: root.lead;
+                    color: Theme.muted;
+                    font-size: 14px;
+                    wrap: word-wrap;
+                    accessible-role: text;
+                }
+                Rectangle { height: 6px; }
+
+                // the four rows of the radio check
+                for r in root.rows : Rectangle {
+                    height: 46px;
+                    border-radius: 8px;
+                    background: Theme.card;
+                    border-width: 1px;
+                    border-color: r.state == 3 ? Theme.card-warn-line : r.state == 4 ? Theme.card-err-line : Theme.line;
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 12px;
+                        Rectangle {
+                            width: 22px;
+                            y: (parent.height - self.height) / 2;
+                            height: 22px;
+                            border-radius: 11px;
+                            border-width: 2px;
+                            border-color: r.state == 2 ? Theme.lamp-green : r.state == 3 ? Theme.lamp-amber : r.state == 4 ? Theme.lamp-red : r.state == 1 ? Theme.accent : Theme.line-strong;
+                            background: r.state == 2 ? Theme.lamp-green : transparent;
+                            if r.state == 2 : Glyph { kind: 9; ink: Theme.accent-ink; size: 16px; x: 1px; y: 1px; }
+                        }
+                        Text { text: r.label; color: Theme.fg; font-size: 15px; font-weight: 600; vertical-alignment: center; min-width: 190px; }
+                        Text { text: r.text; color: r.state == 0 ? Theme.dim : Theme.muted; font-size: 14px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    }
+                }
+
+                // the panel under the rows, and the Privacy screen's switch card
+                if root.panel-shown : Rectangle {
+                    border-radius: 12px;
+                    background: Theme.card;
+                    border-width: 1px;
+                    border-color: root.panel-tone == 1 ? Theme.accent : root.panel-tone == 2 ? Theme.lamp-red : Theme.line;
+                    height: pl.preferred-height + 28px;
+                    pl := HorizontalLayout {
+                        padding: 14px;
+                        spacing: 14px;
+                        Glyph { kind: root.panel-icon; ink: root.panel-tone == 2 ? Theme.lamp-red : root.panel-tone == 1 ? Theme.accent : Theme.muted; size: 28px; y: 4px; }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            spacing: 3px;
+                            Text { text: root.panel-title; color: Theme.fg; font-size: 16px; font-weight: 600; wrap: word-wrap; }
+                            Text { text: root.panel-text; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                        }
+                        if root.screen == "privacy" : Rectangle {   // not-translated: the host's own action word
+                            width: 44px;
+                            height: 24px;
+                            y: 8px;
+                            border-radius: 12px;
+                            background: root.usage-reports ? Theme.accent : Theme.line-strong;
+                            accessible-role: switch;
+                            accessible-label: root.panel-title;
+                            accessible-checkable: true;
+                            accessible-checked: root.usage-reports;
+                            accessible-action-default => { root.act("privacy", root.usage-reports ? 0 : 1, ""); }   // not-translated: the host's own action word
+                            Rectangle {
+                                width: 18px;
+                                height: 18px;
+                                y: 3px;
+                                x: root.usage-reports ? parent.width - 21px : 3px;
+                                border-radius: 9px;
+                                background: root.usage-reports ? Theme.accent-ink : Theme.fg;
+                            }
+                            TouchArea { mouse-cursor: pointer; clicked => { root.act("privacy", root.usage-reports ? 0 : 1, ""); } }   // not-translated: the host's own action word
+                        }
+                    }
+                }
+                for n in root.notes : Text { text: n; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
+
+                // lists: welcome, radios, sound, installs, the summary
+                if root.list-screen : VerticalLayout {
+                    spacing: 7px;
+                    for it[i] in root.items : ItemRow {
+                        item: it;
+                        mode: root.screen == "radios" || root.screen == "sound" ? 1 : 0;   // not-translated: the host's own action word
+                        pressed => { root.act(root.screen == "radios" ? "radios.select" : "sound.pick", i, ""); }   // not-translated: the host's own action word
+                        action => { root.act(it.action-id, i, ""); }
+                    }
+                    if root.progress >= 0.0 : Rectangle {
+                        height: 6px;
+                        border-radius: 3px;
+                        background: Theme.line;
+                        Rectangle { width: parent.width * clamp(root.progress, 0.0, 1.0); border-radius: 3px; background: Theme.accent; }
+                    }
+                }
+
+                // antennas and looks: cards in a grid
+                if root.screen == "antennas" || root.screen == "look" : Rectangle {   // not-translated: the host's own action word
+                    property <int> cols: root.screen == "look" ? 1 : 2;   // not-translated: the host's own action word
+                    height: Math.ceil(root.items.length / self.cols) * (root.screen == "look" ? 84px : 62px) + 4px;   // not-translated: the host's own action word
+                    for it[i] in root.items : ItemRow {
+                        x: mod(i, parent.cols) * (parent.width / parent.cols);
+                        y: Math.floor(i / parent.cols) * (root.screen == "look" ? 84px : 62px);   // not-translated: the host's own action word
+                        width: parent.width / parent.cols - 8px;
+                        height: root.screen == "look" ? 76px : 54px;   // not-translated: the host's own action word
+                        item: it;
+                        mode: root.screen == "antennas" ? 2 : 1;   // not-translated: the host's own action word
+                        pressed => { root.act(root.screen == "antennas" ? "ant.toggle" : "look", i, it.id); }   // not-translated: the host's own action word
+                    }
+                }
+
+                // the plugins: what fits, then the choosable list
+                if root.screen == "plugins-ask" : VerticalLayout {   // not-translated: the host's own action word
+                    spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 16px;
+                        Text { text: root.plugin-count; color: Theme.accent; font-size: 48px; font-weight: 600; vertical-alignment: center; }
+                        Text { text: root.setup-line; color: Theme.muted; font-size: 14px; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
+                    }
+                    Rectangle {
+                        height: Math.ceil(root.items.length / 2) * 38px + 4px;
+                        for it[i] in root.items : Rectangle {
+                            x: mod(i, 2) * (parent.width / 2);
+                            y: Math.floor(i / 2) * 38px;
+                            width: parent.width / 2 - 6px;
+                            height: 32px;
+                            border-radius: 8px;
+                            background: Theme.card;
+                            border-width: 1px;
+                            border-color: Theme.line;
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 8px;
+                                Glyph { kind: 9; ink: it.dim ? Theme.lamp-amber : Theme.lamp-green; size: 16px; y: 8px; }
+                                Text { text: it.title; color: Theme.fg; font-size: 13px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                            }
+                        }
+                    }
+                    if root.legal-line != "" : Text { text: root.legal-line; color: Theme.dim; font-size: 12px; wrap: word-wrap; }
+                }
+                if root.screen == "plugins-choose" : VerticalLayout {   // not-translated: the host's own action word
+                    spacing: 6px;
+                    for it[i] in root.items : VerticalLayout {
+                        spacing: 4px;
+                        if i == 0 || root.items[i - 1].group != it.group : Text { text: it.group; color: Theme.fg-soft; font-size: 13px; font-weight: 600; }
+                        ItemRow { item: it; mode: 2; pressed => { root.act("plug.tick", it.ticked ? 0 : 1, it.id); } }   // not-translated: the host's own action word
+                    }
+                }
+
+                // location
+                if root.screen == "location" : VerticalLayout {   // not-translated: the host's own action word
+                    spacing: 8px;
+                    Rectangle {
+                        height: 150px;
+                        border-radius: 8px;
+                        background: Theme.field;
+                        border-width: 1px;
+                        border-color: Theme.line-strong;
+                        clip: true;
+                        cl := Flickable {
+                            content-height: cn.preferred-height;
+                            cn := VerticalLayout {
+                                for c[i] in root.countries : Rectangle {
+                                    height: 30px;
+                                    background: i == root.country-index ? Theme.accent : (ca.has-hover ? Theme.menu-hot : transparent);
+                                    accessible-role: radio-button;
+                                    accessible-label: c;
+                                    accessible-checkable: true;
+                                    accessible-checked: i == root.country-index;
+                                    accessible-action-default => { root.act("loc.country", i, ""); }   // not-translated: the host's own action word
+                                    Text { x: 12px; text: c; color: i == root.country-index ? Theme.accent-ink : Theme.fg; font-size: 14px; vertical-alignment: center; }
+                                    ca := TouchArea { mouse-cursor: pointer; clicked => { root.act("loc.country", i, ""); } }   // not-translated: the host's own action word
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        height: 42px;
+                        border-radius: 8px;
+                        background: Theme.field;
+                        border-width: 1px;
+                        border-color: ti.has-focus ? Theme.accent : Theme.line-strong;
+                        ti := TextInput {
+                            x: 12px;
+                            width: parent.width - 24px;
+                            height: parent.height;
+                            vertical-alignment: center;
+                            font-size: 15px;
+                            color: Theme.fg;
+                            text: root.town;
+                            accessible-role: text-input;
+                            accessible-label: root.privacy-line;
+                            edited => { root.act("loc.town", 0, self.text); }   // not-translated: the host's own action word
+                        }
+                    }
+                    for it[i] in root.items : ItemRow { item: it; mode: 1; pressed => { root.act("loc.place", i, ""); } }   // not-translated: the host's own action word
+                    Text { text: root.privacy-line; color: Theme.dim; font-size: 12px; wrap: word-wrap; }
+                }
+            }
+        }
+        // ---- the foot: back on the left, the answers on the right ----
+        Rectangle {
+            height: 70px;
+            background: Theme.strip;
+            Rectangle { height: 1px; background: Theme.line; }
+            HorizontalLayout {
+                padding-left: 24px;
+                padding-right: 24px;
+                padding-top: 14px;
+                padding-bottom: 14px;
+                spacing: 10px;
+                if root.can-back : SetupButton { label: root.back-label; kind: 2; clicked => { root.act("back", 0, ""); } }   // not-translated: the host's own action word
+                Text { text: root.foot-note; color: Theme.muted; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                if root.busy : Text { text: "..."; color: Theme.accent; font-size: 22px; vertical-alignment: center; }
+                for b in root.buttons : SetupButton {
+                    label: b.label;
+                    kind: b.kind;
+                    enabled: b.enabled;
+                    clicked => { root.act(b.id, 0, ""); }
+                }
+            }
+        }
+    }
+}

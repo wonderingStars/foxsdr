@@ -1,0 +1,302 @@
+// setup_win_hooks.cpp - see setup_win_hooks.hpp.
+//
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "setup_win_hooks.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <thread>
+
+#include "core/app_commands.hpp"
+#include "core/device_scan_plan.hpp"
+#include "core/engine_vocab.hpp"
+#include "core/radio_setup.hpp"
+#include "core/setup_host.hpp"
+#include "core/winusb_install.hpp"
+#include "gui/radio_setup_inventory.hpp"
+
+#include "core/signal_judge.hpp"   // lane NS1's any-signal judge (SignalLook), final in the merged tree
+
+namespace foxsdr::setupwin {
+
+namespace sc = cascade::core::setupcheck;
+using cascade::core::kNativeRowBase;
+using cascade::core::setup::driverWordForFamily;
+
+namespace {
+
+void sleepFor(EngineIo& io, int ms) {
+    if (io.sleepMs) { io.sleepMs(ms); } else { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+}
+std::int64_t nowOf(EngineIo& io) {
+    if (io.nowMs) { return io.nowMs(); }
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+struct Row {
+    std::string driver;
+    std::string id;     // the SELECT_SOURCE text
+};
+
+std::vector<Row> nativeRows(EngineIo& io) {
+    std::vector<Row> out;
+    if (!io.readList) { return out; }
+    for (std::uint32_t i = static_cast<std::uint32_t>(kNativeRowBase);; ++i) {
+        FoxListItem item{};
+        item.structSize = sizeof(item);
+        if (io.readList(FOXAPI_LIST_DEVICES, i, &item) <= static_cast<std::int32_t>(i)) { break; }
+        const char* colon = std::strchr(item.detail, ':');
+        if (colon == nullptr) { continue; }
+        Row r;
+        r.driver.assign(item.detail, static_cast<std::size_t>(colon - item.detail));
+        std::string id;
+        if (!io.fact || !io.fact("fact.source.id." + std::to_string(item.id), id) || id.empty()) { continue; }
+        r.id = id;
+        out.push_back(std::move(r));
+    }
+    return out;
+}
+
+void send(EngineIo& io, const FoxCommand& c) { if (io.submit) { io.submit(c); } }
+FoxCommand cmd(std::uint32_t op) {
+    FoxCommand c{};
+    c.structSize = sizeof(c);
+    c.op = op;
+    return c;
+}
+
+bool deviceOpen(EngineIo& io) {
+    FoxReceiverState st{};
+    st.structSize = sizeof(st);
+    return io.state && io.state(st) && (st.flags & FOXAPI_RX_DEVICE_OPEN) != 0u;
+}
+bool deviceOpening(EngineIo& io) {
+    FoxReceiverState st{};
+    st.structSize = sizeof(st);
+    return io.state && io.state(st) && (st.flags & FOXAPI_RX_DEVICE_OPENING) != 0u;
+}
+
+}  // namespace
+
+std::string rowFor(EngineIo& io, const std::string& family, int nth) {
+    const std::string word = driverWordForFamily(family);
+    int seen = 0;
+    for (const Row& r : nativeRows(io)) {
+        if (r.driver != word && !(word == "soapy" && r.driver == "soapy")) { continue; }
+        if (seen++ == nth) { return r.id; }
+    }
+    return std::string();
+}
+
+// ---- the listen: THE ONE FUNCTION lane NS1's judge joins at -----------------------------------------------------------------------------------------------------------------------
+// One LOOK = the radio tuned to kSteps centres a little under one window apart (so a station sits at a different offset in every frame, which is how the judge takes the radio's own
+// artefacts out), a few settled frames averaged at each, all handed to cascade::core::signal::SignalLook. The second look starts half a step along, so a signal between two centres of
+// the first is seen. THREE answers: heard (level Weak or Strong); not heard after the whole look (level None: the check then says "nothing heard" after its second look); and
+// UNDECIDED (the look could not visit enough centres in time to know the radio's background, so "no signal" would be a guess): never called "no signal".
+sc::ListenResult listenWith(EngineIo& io, int look) {
+    constexpr int kSteps = static_cast<int>(cascade::core::signal::SignalLook::kMinStepsForBackground);
+    constexpr int kFramesPerStep = 3;
+    constexpr int kSettleMs = 200;           // after the radio reaches a centre
+    constexpr int kStepWaitMs = 1500;        // a step that gives no frame is left out
+    constexpr int kLookBudgetMs = 14000;
+    constexpr double kToleranceHz = 2000.0;
+    constexpr double kStepFraction = 0.8;    // of the window: neighbouring frames overlap
+    sc::ListenResult res;
+    std::vector<float> bins(4096);
+    std::vector<double> sum;
+    std::uint64_t seq = 0;
+    cascade::core::signal::SignalLook judge;
+    const std::int64_t t0 = nowOf(io);
+    double base = 0.0;
+    double span = 0.0;
+    for (int step = 0; step < kSteps && nowOf(io) - t0 < kLookBudgetMs; ++step) {
+        const std::int64_t stepStart = nowOf(io);
+        double target = 0.0;
+        bool commanded = false;
+        std::int64_t reachedAt = -1;
+        int frames = 0;
+        double frameCentre = 0.0;
+        double frameSpan = 0.0;
+        std::size_t n = 0;
+        sum.clear();
+        while (frames < kFramesPerStep && nowOf(io) - stepStart < kStepWaitMs && nowOf(io) - t0 < kLookBudgetMs) {
+            FoxSpectrumInfo info{};
+            info.structSize = sizeof(info);
+            const bool got = io.spectrum && io.spectrum(seq, info, bins.data(), static_cast<std::uint32_t>(bins.size())) == FOXAPI_OK && info.copied > 1;
+            if (!got) {
+                sleepFor(io, 40);
+                continue;
+            }
+            seq = info.seq;
+            res.gotSamples = true;
+            if (span <= 0.0) {   // the first frame ever: where the radio is now, and how wide it looks
+                base = info.centreHz;
+                span = info.spanHz;
+            }
+            if (!commanded) {
+                // look 1 starts half a step along; the steps run from two below the radio's own centre to three above it
+                target = base + (static_cast<double>(step) - 2.0 + (look == 1 ? 0.5 : 0.0)) * kStepFraction * span;
+                FoxCommand c = cmd(FOXAPI_OP_SET_CENTRE);
+                c.num[0] = target;
+                send(io, c);
+                commanded = true;
+                continue;   // a frame from before the command says nothing about the new centre
+            }
+            if (reachedAt < 0 && std::fabs(info.centreHz - target) <= kToleranceHz) { reachedAt = nowOf(io); }
+            if (reachedAt < 0 || nowOf(io) - reachedAt < kSettleMs) { continue; }
+            if (std::fabs(info.centreHz - target) > kToleranceHz) { continue; }
+            if (sum.size() != info.copied) { sum.assign(info.copied, 0.0); frames = 0; }
+            for (std::uint32_t i = 0; i < info.copied; ++i) { sum[i] += std::pow(10.0, std::isfinite(bins[i]) ? bins[i] / 10.0 : -30.0); }
+            ++frames;
+            n = info.copied;
+            frameCentre = info.centreHz;
+            frameSpan = info.spanHz;
+        }
+        if (frames > 0 && n > 1) {
+            std::vector<float> mean(n);
+            for (std::size_t i = 0; i < n; ++i) { mean[i] = static_cast<float>(10.0 * std::log10(sum[i] / frames + 1e-30)); }
+            judge.addStep(mean.data(), n, frameCentre, frameSpan);
+        }
+    }
+    const cascade::core::signal::Finding f = judge.finding();
+    if (f.heard) {
+        res.level = f.aboveFloorDb >= 15.0 ? sc::Level::Strong : sc::Level::Weak;
+    } else if (res.gotSamples && !f.backgroundKnown) {
+        res.undecided = true;   // too few centres were judged in the time: a guess either way, so neither "heard" nor "no signal"
+    }
+    res.detail = std::to_string(f.steps) + " of " + std::to_string(kSteps) + " steps judged";   // for the log only; the screen never shows it
+    return res;
+}
+
+// ---- the hooks -------------------------------------------------------------------------------------------------------------------------------------------------------------------
+sc::Hooks makeEngineHooks(std::shared_ptr<EngineIo> io, EngineHookOptions opt) {
+    sc::Hooks h;
+    h.platform = sc::Platform::Windows;
+    h.canInstallDriver = !opt.packaged;
+    h.nowMs = opt.nowMs ? opt.nowMs : std::function<std::int64_t()>([io] { return nowOf(*io); });
+    h.persistNotReady = opt.persistNotReady;
+    h.installDriver = opt.installDriver ? opt.installDriver : std::function<cascade::core::winusb::Result(const std::string&)>([](const std::string& id) { return cascade::core::winusb::installWithPrompt(id); });
+
+    h.inventory = [io] {
+        namespace rs = cascade::core::radiosetup;
+        rs::Inventory inv = rs::collectInventory();
+        if (!inv.probed || !inv.usbListed) { return inv; }
+        cascade::gui::RadioSetupLists lists;
+        const std::int32_t n = io->readList ? std::max<std::int32_t>(0, io->readList(FOXAPI_LIST_DEVICES, 0, nullptr)) : 0;
+        for (std::int32_t i = 0; i < n; ++i) {
+            FoxListItem it{};
+            it.structSize = sizeof(it);
+            if (io->readList(FOXAPI_LIST_DEVICES, static_cast<std::uint32_t>(i), &it) <= i) { break; }
+            if (i < kNativeRowBase) { continue; }
+            const bool soapy = std::strncmp(it.detail, "soapy:", 6) == 0;
+            const bool pluto = std::strncmp(it.detail, "pluto:", 6) == 0;
+            const bool rtltcp = std::strncmp(it.detail, "rtltcp:", 7) == 0;
+            std::string driver;
+            if (soapy) {
+                driver = cascade::gui::detail::driverOf(std::string(it.detail + 6));
+            } else {
+                const char* colon = std::strchr(it.detail, ':');
+                driver.assign(it.detail, colon != nullptr ? static_cast<std::size_t>(colon - it.detail) : std::strlen(it.detail));
+            }
+            lists.rows.push_back({driver, pluto || rtltcp});
+        }
+        FoxReceiverState st{};
+        st.structSize = sizeof(st);
+        if (io->state && io->state(st)) {
+            lists.deviceOpen = (st.flags & FOXAPI_RX_DEVICE_OPEN) != 0u;
+            lists.soapyScanned = (st.sourceFlags & FOXAPI_SRC_SCANNED) != 0u;
+            lists.soapyScanPartial = (st.sourceFlags & FOXAPI_SRC_SCAN_PARTIAL) != 0u;
+            lists.soapyScanPending = (st.sourceFlags & FOXAPI_SRC_SCAN_PENDING) != 0u;
+        }
+        std::string no;
+        lists.uhdNoImages = io->fact && io->fact("fact.source.uhdNoImages", no) && no == "1";
+        return cascade::gui::radioSetupInventoryFrom(std::move(inv), lists);
+    };
+
+    // the n-th radio of a family: the candidates come in the order found, so the n-th of a family is the distance from the first one of it this run saw
+    auto base = std::make_shared<std::map<std::string, int>>();
+    auto scanned = std::make_shared<bool>(false);
+
+    h.open = [io, base, scanned, opt](const sc::Candidate& c) {
+        sc::OpenResult r;
+        if (!*scanned) {
+            *scanned = true;
+            send(*io, cmd(FOXAPP_OP_SCAN_NATIVE_ONLY));   // the native walk only: it opens nothing and never starts the vendor search
+            sleepFor(*io, 400);
+        }
+        if (!base->count(c.family)) { (*base)[c.family] = c.index; }
+        const int nth = std::max(0, c.index - (*base)[c.family]);
+        std::string id = rowFor(*io, c.family, nth);
+        for (int waited = 0; id.empty() && waited < 3000; waited += 200) {   // the list fills a moment after the walk
+            sleepFor(*io, 200);
+            id = rowFor(*io, c.family, nth);
+        }
+        if (id.empty()) {
+            r.status = sc::OpenStatus::Failed;
+            r.detail = "FoxSDR's own list does not hold this radio yet";
+            return r;
+        }
+        FoxCommand sel = cmd(FOXAPI_OP_SELECT_SOURCE);
+        std::snprintf(sel.text, sizeof(sel.text), "%s", id.c_str());
+        send(*io, sel);
+        const std::int64_t t0 = nowOf(*io);
+        bool open = false;
+        while (nowOf(*io) - t0 < opt.openWaitMs) {
+            if (deviceOpen(*io)) { open = true; break; }
+            sleepFor(*io, 100);
+        }
+        if (!open) {
+            std::string holder;
+            if (io->fact && io->fact("fact.source.vmwareHold", holder) && !holder.empty() && holder != "0") {
+                r.status = sc::OpenStatus::Busy;
+                r.holder = "VMware";
+            } else {
+                r.status = sc::OpenStatus::Failed;
+            }
+            return r;
+        }
+        // a safe rate: the highest the radio lists that is not above 2.4 million samples a second
+        double best = 0.0;
+        for (std::uint32_t i = 0;; ++i) {
+            FoxListItem item{};
+            item.structSize = sizeof(item);
+            if (io->readList(FOXAPI_LIST_SAMPLE_RATES, i, &item) <= static_cast<std::int32_t>(i)) { break; }
+            if (item.value[0] <= 2.4e6 + 1.0 && item.value[0] > best) { best = item.value[0]; }
+        }
+        if (best > 0.0) {
+            FoxCommand rate = cmd(FOXAPI_OP_SET_SAMPLE_RATE);
+            rate.num[0] = best;
+            send(*io, rate);
+        }
+        FoxCommand run = cmd(FOXAPI_OP_RUN);
+        run.ival[0] = 1;
+        send(*io, run);
+        FoxReceiverState st{};
+        st.structSize = sizeof(st);
+        r.status = sc::OpenStatus::Opened;
+        r.sampleRateHz = best > 0.0 ? best : (io->state && io->state(st) ? st.sampleRateHz : 0.0);
+        return r;
+    };
+
+    h.listen = [io](const sc::Candidate&, int look) { return listenWith(*io, look); };
+
+    h.release = [io](const sc::Candidate&) {
+        // let go of the device the engine's own way: the signal generator is row 0 of the source list
+        FoxListItem item{};
+        item.structSize = sizeof(item);
+        std::string id;
+        if (io->readList && io->readList(FOXAPI_LIST_DEVICES, 0, &item) > 0 && io->fact && io->fact("fact.source.id." + std::to_string(item.id), id) && !id.empty()) {
+            FoxCommand sel = cmd(FOXAPI_OP_SELECT_SOURCE);
+            std::snprintf(sel.text, sizeof(sel.text), "%s", id.c_str());
+            send(*io, sel);
+        }
+    };
+    (void)deviceOpening;
+    return h;
+}
+
+}  // namespace foxsdr::setupwin

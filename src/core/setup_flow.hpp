@@ -142,7 +142,7 @@ struct SetupOutcome {
 };
 
 // Writes the outcome into the settings the host owns, through the config's own fields: the receiver position (only when a position was given), the usage-reports switch and the source
-// kind (the radio's driver word, when a radio worked) and the look (AppConfig::uiLook). Returns false and changes nothing when `cfg` is null.
+// kind (the radio's driver word, when a radio worked). NOT the look: core/setup_look.hpp setLook() is the one writer of AppConfig::uiLook. Returns false and changes nothing when `cfg` is null.
 bool applyOutcomeToConfig(const SetupOutcome& o, AppConfig* cfg);
 
 // ---- the look: which program opens ---------------------------------------------------------------------------------------------------------------------------------
@@ -250,6 +250,9 @@ public:
     // The answers file.
     std::filesystem::path answersPath() const { return settingsDir_ / kSetupFile; }
     bool saved() const { return lastSaveOk_; }
+    // The place entry on its own (setup_host Mode::Place) uses the flow only to hold the country / town / position answers: nothing it does may touch the answers file (that would flip a half-done
+    // setup to "not needed"). After this call save() writes nothing.
+    void keepNothing() { persist_ = false; }
 
 private:
     void enterStep(Step s);
@@ -263,6 +266,7 @@ private:
     Step step_ = Step::Radio;
     bool resumed_ = false;
     bool lastSaveOk_ = true;
+    bool persist_ = true;
 
     RadioStatus radioStatus_;
     RadioOutcome radioOutcome_ = RadioOutcome::Unset;

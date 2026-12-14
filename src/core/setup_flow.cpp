@@ -332,7 +332,7 @@ bool applyOutcomeToConfig(const SetupOutcome& o, AppConfig* cfg) {
         cfg->rxLonDeg = o.location.lonDeg;
     }
     cfg->telemetryEnabled = o.usageReports;
-    cfg->uiLook = lookWord(o.look);
+    // the look (AppConfig::uiLook) is NOT written here: setLook() (core/setup_look.hpp) is the one writer of it, with the other two stores of the look
     if ((o.radio == RadioOutcome::Working || o.radio == RadioOutcome::WorkingNoSignal) && !o.radioDriver.empty()) { cfg->sourceKind = o.radioDriver; }
     return true;
 }
@@ -766,7 +766,7 @@ SetupOutcome SetupFlow::outcome() const {
 
 // ---- persistence ----------------------------------------------------------------------------------------------------------------------------------------------------------
 void SetupFlow::save() {
-    if (blocked()) { return; }
+    if (blocked() || !persist_) { return; }
     json j;
     j["version"] = 1;
     j["status"] = step_ == Step::Done ? kStatusDone : kStatusInProgress;
