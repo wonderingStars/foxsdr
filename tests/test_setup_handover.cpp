@@ -119,6 +119,8 @@ void testRunSetupHandsOver() {
 // THE NEW PROGRAM IS NOT BESIDE THE CLASSIC ONE (the Store package ships only cascade.exe): Unavailable, nothing started, the hand-over's own sentence says why.
 void testRunSetupWithNoNewProgram() {
     setEnv(h::kNewExeEnv, (g_base / "bin" / "no-such-foxsdr-slint.exe").string());
+    spit(g_base / "bin" / "cascade.exe", "stand-in");                          // THIS program exists: a launch() without the check would start it a second time
+    setEnv(h::kLegacyExeEnv, (g_base / "bin" / "cascade.exe").string());
     setEnv(h::kRecordEnv, "");
     h::setStarterForTest(&fakeStarter);
     g_calls.clear();
