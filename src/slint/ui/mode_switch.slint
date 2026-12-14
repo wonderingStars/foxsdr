@@ -26,9 +26,11 @@ export global ModeSwitch {
 
 // THE KEY, in the title bar: an icon and the name of the face in front. It hugs its words and gives way (the word elides, the tooltip and the label carry it whole) before it widens the bar.
 export component ModeSwitchKey inherits Rectangle {
-    min-width: key.min-width;
+    // `roomy` is the window's say (main.slint): in a window too narrow for a name (under 900 px) the key is the icon alone, square, and the tooltip and the screen reader carry the name whole.
+    in property <bool> roomy: true;
+    min-width: root.roomy ? min(104px, key.preferred-width) : key.preferred-width;
     preferred-width: key.preferred-width;
-    max-width: 150px;
+    max-width: root.roomy ? 150px : key.preferred-width;
     height: key.height;
     key := Key {
         x: 0px;
@@ -36,9 +38,10 @@ export component ModeSwitchKey inherits Rectangle {
         width: parent.width;
         shrinkable: true;
         min-w: 0px;
+        icon-only: !root.roomy;
         icon: @image-url("icons/mode-switch.svg");
         icon-size: 14px;
-        label: ModeSwitch.current-name;
+        label: root.roomy ? ModeSwitch.current-name : "";
         on: ModeSwitch.open;
         tooltip: ModeSwitch.title;
         accessible-label: ModeSwitch.label;

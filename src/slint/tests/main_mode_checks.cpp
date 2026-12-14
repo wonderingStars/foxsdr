@@ -155,7 +155,7 @@ int runModeSwitchChecks() {
 
     struct View { const char* word; bool simple; int front; const char* name; };
     const std::vector<View> views = {{"standard", false, 1, "Standard"}, {"simple", true, 0, "Simple"}};
-    const std::vector<std::uint32_t> widths = {1024, 1280, 1920};
+    const std::vector<std::uint32_t> widths = {624, 800, 1024, 1280, 1920};
 
     for (const View& v : views) {
         ui->global<SimpleView>().set_active(v.simple);

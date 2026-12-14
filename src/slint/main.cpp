@@ -5051,6 +5051,7 @@ int main(int argc, char** argv) {
         if (name == "mutekey.tip") { const auto t = ui->get_mute_tip(); out.assign(t.data(), t.size()); return std::string(); }
         // kit.<what>: what the plugin kit holds (the bounded summary's figures, docs 6.49): plugins, tracks, panels, instruments, pictures, lines, mapPages
         if (name == "simple.state") { out = simpleBank->stateLine(); return std::string(); }   // the Simple view: which view, which face, the rail, the stations found
+        if (name == "mode.state") { out = modeSwitch.stateLine(); return std::string(); }   // the mode key (0.99.121): the face in front, whether its list is open, the rows
         if (name.rfind("kit.", 0) == 0) {
             const std::string what = name.substr(4);
             std::size_t n = 0;

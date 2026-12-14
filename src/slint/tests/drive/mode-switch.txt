@@ -1,0 +1,46 @@
+#! frames=1600 size=1024x700
+# mode-switch (0.99.121, lane MS1): THE ONE KEY AT THE TOP LEFT that changes between Simple, Standard and Legacy, in the REAL window at the narrowest width a window of this size gives. It is the first thing in the title bar, left of the brand
+# and of everything that was there; the window's own keys (Layouts, Minimise, Maximise, Close) are all still inside the bar. Simple <-> Standard changes at once, in the same window (nothing restarts), through the view
+# switch's own saved choice. The way to Legacy is the existing hand-over and is driven in test_slint_handover_run (D1, D9) and in tests/test_window_handover_view.cpp; here the key's list is only shown to offer it.
+10 state mode.state contains "face=standard"
+state mode.state contains "open=0"
+state mode.state contains "rows=3"
+state simple.state contains "view=standard"
+expect "View: Standard. Press to change it." left < "60"
+expect "View: Standard. Press to change it." top < "36"
+expect "View: Standard. Press to change it." bottom <= "36"
+expect "View: Standard. Press to change it." right <= "420"
+expect "Close" right <= "1024"
+expect "Minimise" right <= "1024"
++1 shot "mode-switch-standard-1024.png"
++1 press "View: Standard. Press to change it."
++8 state mode.state contains "open=1"
+# three rows, each named with its line (the one that crosses to the other program says so), the face in front checked and the others not
++1 expect "Simple. Big buttons, the things most people do" checked equals "false"
++1 expect "Standard. Every control Showing now." checked equals "true"
++1 expect "Legacy. The old window This window closes and reopens." checked equals "false"
++1 shot "mode-switch-open-1024.png"
+# Simple: at once, the list closes, the key now says Simple, and the view switch is up
++1 press "Simple. Big buttons, the things most people do"
++15 state mode.state contains "face=simple"
+state mode.state contains "open=0"
+state simple.state contains "view=simple"
+expect "View: Simple. Press to change it." left < "60"
+expect "View: Simple. Press to change it." top < "36"
++1 shot "mode-switch-simple-1024.png"
+# and back to Standard from the same key
++1 press "View: Simple. Press to change it."
++8 state mode.state contains "open=1"
++1 expect "Simple. Big buttons, the things most people do Showing now." checked equals "true"
++1 expect "Standard. Every control" checked equals "false"
++1 press "Standard. Every control"
++15 state mode.state contains "face=standard"
+state mode.state contains "open=0"
+state simple.state contains "view=standard"
+# the keyboard: Escape closes the open list and chooses nothing
++1 press "View: Standard. Press to change it."
++8 state mode.state contains "open=1"
++1 key escape
++8 state mode.state contains "open=0"
+state mode.state contains "face=standard"
++1 shot "mode-switch-closed-again-1024.png"
