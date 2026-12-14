@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <thread>
 #include <utility>
@@ -24,6 +25,7 @@
 #include "source/aor_source.hpp"
 #include "source/hydrasdr_source.hpp"
 #include "source/icr8600_source.hpp"
+#include "source/hackrf_source.hpp"   // hackRfUsbName is called on every platform (plain C++ header; it was Windows-only, which broke the Linux compile)
 #include "source/msi2500.hpp"
 #include "source/rtlsdr_source.hpp"
 #include "usb/usb_device.hpp"
@@ -41,7 +43,6 @@
 
 #include "source/airspy_source.hpp"
 #include "source/airspyhf_source.hpp"
-#include "source/hackrf_source.hpp"
 #include "source/sdrplay_service.hpp"
 #include "source/soapy_modules.hpp"
 #include "usb/usb_device.hpp"
@@ -359,12 +360,14 @@ Finding judge(const KnownDevice& d, const std::vector<const UsbNode*>& nodes,
         // be listed (source/sdrplay_service.hpp).
         // INSTALLED AND NOT RUNNING is not "not installed" (lane RF1): the person is told to start the service, not to download it again.
         if (inv.sdrplay.dllFound && inv.sdrplay.servicePresent && !inv.sdrplay.serviceRunning) {
-            return makeFinding(Kind::VendorMissing, d, inv.sdrplay.serviceState,
+            Finding stopped = makeFinding(Kind::VendorMissing, d, inv.sdrplay.serviceState,
                                formatText(tr("%s: SDRplay service not running"), d.name),
                                formatText(tr("%s is plugged in and the SDRplay API is installed, but the SDRplay API service is not running, and an RSP cannot be listed or opened without it."),
                                           d.name),
                                tr("In Windows Services, start SDRplay API Service (if it is disabled, set its startup type to Automatic first), then press CHECK AGAIN."),
                                kSdrPlayUrl);
+            stopped.serviceStopped = true;   // the setup check tells the person to start it: no download offered (lane RK1)
+            return stopped;
         }
         if (!(inv.sdrplay.dllFound && inv.sdrplay.serviceRunning)) {
             return makeFinding(Kind::VendorMissing, d, inv.sdrplay.serviceState,
@@ -634,6 +637,23 @@ VmwareHold checkVmwareHold(const UsbBusReader& reader) {
     } catch (...) {
         return VmwareHold{};   // a check that cannot run says nothing: it never takes a scan down
     }
+}
+
+// --- a maker's advice is for the owner of that maker's radio (0.99.121, lane RK1) ----------------------------------------------------------------
+
+bool makerRadioOnUsb(const char* family, const std::vector<UsbBusDevice>& bus) {
+    if (family == nullptr || family[0] == '\0') { return false; }
+    for (const UsbBusDevice& d : bus) {
+        const KnownDevice* known = findKnownDevice(d.vid, d.pid);
+        if (known != nullptr && std::strcmp(known->family, family) == 0) { return true; }
+    }
+    return false;
+}
+
+std::string gateMakerAdvice(const char* family, const std::string& advice, const std::vector<UsbBusDevice>& bus, bool listedOtherwise) {
+    if (advice.empty()) { return advice; }
+    if (listedOtherwise || makerRadioOnUsb(family, bus)) { return advice; }
+    return std::string();   // this PC has no radio from that maker on its USB: the advice is for somebody else
 }
 
 std::vector<UsbBusDevice> standInUsbBus(const std::string& text) {

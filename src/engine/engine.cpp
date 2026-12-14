@@ -3702,6 +3702,13 @@ void Engine::scanNative(bool waitForSdrPlay) {
     sdrPlayAdvice_ = cascade::source::sdrPlaySourceAdvice(
         sdrPlayOrphaned, sdrPlayRowsFound_, sdrApi.resolved, sdrVersion,
         cascade::source::sdrPlayLastEnumerationSkip());
+    // THE SDRplay ADVICE IS FOR AN RSP'S OWNER (0.99.121, lane RK1; fault FR1): a profile with only an RTL-SDR and a B200 was told to install the SDRplay API, because "no RSP
+    // row" is true on every PC that has no RSP. Shown only when an SDRplay radio is on the USB bus (the test's bus stand-in, or the real one) or the scan listed/hid one.
+    if (!sdrPlayAdvice_.empty()) {
+        namespace rsg = cascade::core::radiosetup;
+        const std::vector<rsg::UsbBusDevice> bus = testHooks_.usbBus != nullptr ? testHooks_.usbBus() : rsg::readUsbBus();
+        sdrPlayAdvice_ = rsg::gateMakerAdvice(rsg::kFamilySdrPlay, sdrPlayAdvice_, bus, sdrPlayRowsFound_ || sdrPlayOrphaned);
+    }
     sdrPlayApiDetail_ = sdrApi.loadDetail;
 
     // LANE F2: the radios the network search found (openHPSDR: Hermes, Hermes-Lite 2 ...) come after the USB radios and before the address rows below.
