@@ -29,6 +29,7 @@
 
 #include "core/i18n.hpp"
 #include "core/patch_plan.hpp"
+#include "gui/classic_first_start.hpp"
 #include "gui/fonts.hpp"
 #include "gui/patch_view.hpp"
 #include "gui/patch_view_math.hpp"
@@ -51,12 +52,24 @@ void AppWindow::drawPatchInfoPane(float x, float y, float w, float h) {
     if (ImGui::BeginChild("##patchinfo", ImVec2(w, h), true)) {
         // WHAT THE PATCH AS A WHOLE IS DOING, first, because it is the question someone opening this page is actually asking. Phosphor for
         // working, rust for not - and never amber, which belongs to numbers.
-        if (lists.plan.runnable) {
+        // A PATCH WITH NOTHING BUILT (the starter radio, or one the person cleared) is not a patch that is broken: it is the page's starting state, and a new person's
+        // first sight of it (0.99.121, lane LG1). Grey words say what a patch is and how to start one; the red "cannot run" is kept for a patch somebody has built.
+        const bool nothingBuilt = !lists.plan.runnable && cascade::gui::firststart::patchHasNothingBuilt(patchDraft_);
+        if (nothingBuilt) {
+            cascade::gui::census::note("patch:empty-help");
+            ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::vec(cascade::gui::theme::kInkMuted));
+            ImGui::TextWrapped("%s", tr("This patch is empty."));
+            ImGui::TextWrapped("%s", tr(
+                "A patch is a chain you build yourself. It starts at a radio and ends at something "
+                "you can hear or see. To start one, add a part with the buttons on the left, then "
+                "drag from one port to the next to wire them together."));
+        } else if (lists.plan.runnable) {
             ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::good());
             // Wrapped, not TextUnformatted (an Opus review's M4): a translation a third longer than the English - or this same English at the
             // interface size's larger fonts - must go onto a second line rather than off the pane's edge.
             ImGui::TextWrapped("%s", tr("This patch can run."));
         } else {
+            cascade::gui::census::note("patch:cannot-run");
             ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::bad());
             ImGui::TextWrapped("%s", tr("This patch cannot run."));
         }
@@ -78,8 +91,10 @@ void AppWindow::drawPatchInfoPane(float x, float y, float w, float h) {
         const cascade::core::patch::Node* sel = patchDraft_.find(patchUi_.selected);
         ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::vec(cascade::gui::theme::kInkMuted));
         if (sel == nullptr) {
-            ImGui::TextWrapped("%s", tr("Nothing selected."));
-            ImGui::Spacing();
+            if (!nothingBuilt) {   // (an empty patch has said so above: a second "nothing" would be one line too many)
+                ImGui::TextWrapped("%s", tr("Nothing selected."));
+                ImGui::Spacing();
+            }
             ImGui::TextWrapped("%s", tr(
                 "Click a node to set what it does. Drag from one port to "
                 "another to wire them; drag a node by its title bar to move "

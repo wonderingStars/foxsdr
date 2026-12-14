@@ -6094,6 +6094,8 @@
   "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "Một thiết bị USB trên máy tính này đang bị VMware giữ nên không chương trình nào mở được, và radio đã lưu %s của bạn có thể là thiết bị đó.",
   "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Hãy đóng VMware, và nếu chưa đủ, hãy dừng dịch vụ VMware USB Arbitration Service trong danh sách Dịch vụ của Windows, rồi rút radio ra và cắm lại.",
   "Write your suggested wording after the colon, and say which sentence it is for.": "Hãy viết cách diễn đạt bạn đề xuất sau dấu hai chấm và cho biết đó là cho câu nào.",
-  "Only weak signals were found. Playing the strongest one. Tune anywhere.": "Only weak signals were found. Playing the strongest one. Tune anywhere."
+  "A patch is a chain you build yourself. It starts at a radio and ends at something you can hear or see. To start one, add a part with the buttons on the left, then drag from one port to the next to wire them together.": "A patch is a chain you build yourself. It starts at a radio and ends at something you can hear or see. To start one, add a part with the buttons on the left, then drag from one port to the next to wire them together.",
+  "Only weak signals were found. Playing the strongest one. Tune anywhere.": "Only weak signals were found. Playing the strongest one. Tune anywhere.",
+  "This patch is empty.": "This patch is empty."
  }
 }

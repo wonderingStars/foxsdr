@@ -6094,6 +6094,8 @@
   "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "USB устройство на този компютър е заето от VMware, затова никоя програма не може да го отвори, и може да е вашето запазено радио %s.",
   "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Затворете VMware, а ако това не е достатъчно, спрете услугата VMware USB Arbitration Service в списъка „Услуги“ на Windows, след което изключете радиото и го включете отново.",
   "Write your suggested wording after the colon, and say which sentence it is for.": "Напишете предложената от вас формулировка след двоеточието и посочете за кое изречение се отнася.",
-  "Only weak signals were found. Playing the strongest one. Tune anywhere.": "Only weak signals were found. Playing the strongest one. Tune anywhere."
+  "A patch is a chain you build yourself. It starts at a radio and ends at something you can hear or see. To start one, add a part with the buttons on the left, then drag from one port to the next to wire them together.": "A patch is a chain you build yourself. It starts at a radio and ends at something you can hear or see. To start one, add a part with the buttons on the left, then drag from one port to the next to wire them together.",
+  "Only weak signals were found. Playing the strongest one. Tune anywhere.": "Only weak signals were found. Playing the strongest one. Tune anywhere.",
+  "This patch is empty.": "This patch is empty."
  }
 }

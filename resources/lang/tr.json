@@ -6094,6 +6094,8 @@
   "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "Bu bilgisayardaki bir USB aygıtı VMware tarafından tutuluyor, bu yüzden hiçbir program onu açamaz ve kayıtlı radyonuz %s bu aygıt olabilir.",
   "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "VMware'i kapatın; bu yeterli olmazsa Windows Hizmetler listesinde VMware USB Arbitration Service hizmetini durdurun, ardından radyoyu çıkarıp yeniden takın.",
   "Write your suggested wording after the colon, and say which sentence it is for.": "Önerdiğiniz ifadeyi iki noktadan sonra yazın ve hangi cümle için olduğunu belirtin.",
-  "Only weak signals were found. Playing the strongest one. Tune anywhere.": "Only weak signals were found. Playing the strongest one. Tune anywhere."
+  "A patch is a chain you build yourself. It starts at a radio and ends at something you can hear or see. To start one, add a part with the buttons on the left, then drag from one port to the next to wire them together.": "A patch is a chain you build yourself. It starts at a radio and ends at something you can hear or see. To start one, add a part with the buttons on the left, then drag from one port to the next to wire them together.",
+  "Only weak signals were found. Playing the strongest one. Tune anywhere.": "Only weak signals were found. Playing the strongest one. Tune anywhere.",
+  "This patch is empty.": "This patch is empty."
  }
 }

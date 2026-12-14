@@ -52,6 +52,7 @@
 #include "engine/process_boot.hpp"
 #include "engine/window_service_options.hpp"
 #include "gui/app_window.hpp"
+#include "gui/classic_first_start.hpp"
 #include "gui/software_gl.hpp"
 
 int main(int argc, char** argv) {
@@ -63,6 +64,21 @@ int main(int argc, char** argv) {
     const cascade::engine::BootResult boot =
         cascade::engine::bootProcess(cascade::engine::ProcessKind::Host, argc, argv);
     if (boot.exit) { return boot.exitCode; }
+
+    // THE FIRST-TIME SETUP (0.99.121, lane LG1; gui/classic_first_start.hpp): when the setup model says setup has not been done for this profile, the setup program - one
+    // separate window for both of FoxSDR's programs - is started and waited for HERE, before the engine restores the profile (the restore writes the settings the model reads) and
+    // before this window exists. Whatever happens the window then opens: setup that was closed unfinished is asked for again at the next start, and a setup program that cannot
+    // be started never traps anyone. A `--frames` run is a test or a tool and never starts another program. UNTIL THE MODEL AND THE PROGRAM EXIST the hooks are the stand-ins:
+    // setup counts as done, so nothing happens and this window starts exactly as it did.
+    {
+        const cascade::gui::firststart::HandOver handOver =
+            cascade::gui::firststart::handOverToSetupIfNeeded(boot.frames >= 0, cascade::gui::firststart::standInSetupHooks());
+        if (handOver == cascade::gui::firststart::HandOver::SetupRan) {
+            cascade::core::diagLogf("setup: the first-time setup ran and ended; opening the window");
+        } else if (handOver == cascade::gui::firststart::HandOver::SetupMissing) {
+            cascade::core::diagLogf("setup: the first-time setup could not be started; opening the window");
+        }
+    }
 
     // ENGINE FIXES 7, LEGACY IS A CHOICE (core/window_handover.hpp): declared before the engine's scope so it is destroyed AFTER it - the service (the settings lock, the radios)
     // and the window are gone when it starts the new window, which the person chose in "Window layout" (this program always opens the Legacy window: that is what its Start-menu

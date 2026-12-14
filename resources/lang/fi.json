@@ -6094,6 +6094,8 @@
   "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "VMware on varannut tämän tietokoneen USB-laitteen, joten mikään ohjelma ei voi avata sitä, ja tallennettu radiosi %s voi olla se.",
   "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Sulje VMware, ja jos se ei riitä, pysäytä palvelu VMware USB Arbitration Service Windowsin Palvelut-luettelossa. Irrota sitten radio ja kytke se uudelleen.",
   "Write your suggested wording after the colon, and say which sentence it is for.": "Kirjoita ehdottamasi sanamuoto kaksoispisteen jälkeen ja kerro, mitä lausetta se koskee.",
-  "Only weak signals were found. Playing the strongest one. Tune anywhere.": "Only weak signals were found. Playing the strongest one. Tune anywhere."
+  "A patch is a chain you build yourself. It starts at a radio and ends at something you can hear or see. To start one, add a part with the buttons on the left, then drag from one port to the next to wire them together.": "A patch is a chain you build yourself. It starts at a radio and ends at something you can hear or see. To start one, add a part with the buttons on the left, then drag from one port to the next to wire them together.",
+  "Only weak signals were found. Playing the strongest one. Tune anywhere.": "Only weak signals were found. Playing the strongest one. Tune anywhere.",
+  "This patch is empty.": "This patch is empty."
  }
 }

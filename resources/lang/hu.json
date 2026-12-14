@@ -6094,6 +6094,8 @@
   "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "A VMware lefoglalt egy USB-eszközt ezen a számítógépen, így egyetlen program sem tudja megnyitni, és lehet, hogy a mentett %s rádiója az.",
   "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Zárja be a VMware-t, és ha ez nem elég, állítsa le a VMware USB Arbitration Service szolgáltatást a Windows Szolgáltatások listájában, majd húzza ki a rádiót, és dugja vissza.",
   "Write your suggested wording after the colon, and say which sentence it is for.": "Írja le a javasolt megfogalmazást a kettőspont után, és mondja meg, melyik mondatra vonatkozik.",
-  "Only weak signals were found. Playing the strongest one. Tune anywhere.": "Only weak signals were found. Playing the strongest one. Tune anywhere."
+  "A patch is a chain you build yourself. It starts at a radio and ends at something you can hear or see. To start one, add a part with the buttons on the left, then drag from one port to the next to wire them together.": "A patch is a chain you build yourself. It starts at a radio and ends at something you can hear or see. To start one, add a part with the buttons on the left, then drag from one port to the next to wire them together.",
+  "Only weak signals were found. Playing the strongest one. Tune anywhere.": "Only weak signals were found. Playing the strongest one. Tune anywhere.",
+  "This patch is empty.": "This patch is empty."
  }
 }

@@ -6094,6 +6094,8 @@
   "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "Um dispositivo USB deste computador está retido pelo VMware, então nenhum programa consegue abri-lo, e o seu rádio salvo %s pode ser esse dispositivo.",
   "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Feche o VMware e, se isso não bastar, pare o serviço VMware USB Arbitration Service na lista de Serviços do Windows; depois desconecte o rádio e conecte-o de novo.",
   "Write your suggested wording after the colon, and say which sentence it is for.": "Escreva sua sugestão de redação depois dos dois-pontos e diga a qual frase ela se refere.",
-  "Only weak signals were found. Playing the strongest one. Tune anywhere.": "Only weak signals were found. Playing the strongest one. Tune anywhere."
+  "A patch is a chain you build yourself. It starts at a radio and ends at something you can hear or see. To start one, add a part with the buttons on the left, then drag from one port to the next to wire them together.": "A patch is a chain you build yourself. It starts at a radio and ends at something you can hear or see. To start one, add a part with the buttons on the left, then drag from one port to the next to wire them together.",
+  "Only weak signals were found. Playing the strongest one. Tune anywhere.": "Only weak signals were found. Playing the strongest one. Tune anywhere.",
+  "This patch is empty.": "This patch is empty."
  }
 }

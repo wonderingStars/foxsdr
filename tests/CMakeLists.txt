@@ -1685,6 +1685,10 @@ endif()
 if(TEST test_deck_knobs_app)
     set_tests_properties(test_deck_knobs_app PROPERTIES TIMEOUT 600)
 endif()
+# THE CLASSIC WINDOW'S FIRST START (lane LG1): five runs of the window, each held to 60 frames a second for 15 s.
+if(TEST test_classic_first_start)
+    set_tests_properties(test_classic_first_start PROPERTIES TIMEOUT 300)
+endif()
 # FIRST SOUND IN THE OLD WINDOW: two runs of the window, each held to 60 frames a second for 25 s (first sound is a matter of seconds, not frames).
 if(TEST test_first_sound_app)
     set_tests_properties(test_first_sound_app PROPERTIES TIMEOUT 240)
@@ -2218,6 +2222,7 @@ set(CASCADE_GUI_TESTS
     test_crash_upload
     test_deck_knobs_app
     test_first_sound_app
+    test_classic_first_start
     test_decoder_settings_fold_app
     test_decoder_window_app
     test_diag_hang
