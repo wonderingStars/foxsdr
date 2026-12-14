@@ -1152,6 +1152,21 @@ void receiverOps(AppWindow& a) {
         CHECK(ok(done));
         CHECK(done.op == FOXAPP_OP_UNATTENDED_SELECT);
     }
+    // SESSIONS (0.99.121, RB1). The refusals that touch nothing on disk; the recording, the buffer, Save and the player are tests/test_engine_api_session.cpp's.
+    covering(FOXAPP_OP_SESSION_RECORD);
+    {
+        CHECK(refused(A::apply(a, ints(FOXAPP_OP_SESSION_RECORD, 0)), FOXAPI_NO_CHANGE));   // nothing is being recorded
+    }
+    covering(FOXAPP_OP_SESSION_SAVE);
+    {
+        CHECK(refused(A::apply(a, ints(FOXAPP_OP_SESSION_SAVE, 0)), FOXAPI_NO_CHANGE));     // the buffer is off
+    }
+    covering(FOXAPP_OP_SESSION_PLAY);
+    {
+        CHECK(refused(A::apply(a, text(FOXAPP_OP_SESSION_PLAY, "not json", 0)), FOXAPI_BAD_ARGUMENT));
+        CHECK(refused(A::apply(a, text(FOXAPP_OP_SESSION_PLAY, "{\"action\":\"open\",\"id\":\"../x\"}", 0)), FOXAPI_BAD_ARGUMENT));
+        CHECK(refused(A::apply(a, text(FOXAPP_OP_SESSION_PLAY, "{\"action\":\"play\"}", 0)), FOXAPI_NO_CHANGE));   // none open
+    }
     covering(FOXAPI_OP_SET_VOLUME);
     {
         const FoxCommandResult r = A::apply(a, num(FOXAPI_OP_SET_VOLUME, 0.4));

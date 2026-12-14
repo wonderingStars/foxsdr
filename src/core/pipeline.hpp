@@ -192,6 +192,7 @@ class Registration;  // core/thread_beats.hpp: the source thread's heartbeat is 
 // non-owning pointers, so the full type is needed in pipeline.cpp alone.
 class Recorder;
 class ReplayRing;   // screen lane S3
+namespace session { class SoundTap; class SessionPlayer; }   // sessions (0.99.121, RB1)
 
 // (SpectrumFrame moved to core/spectrum_frame.hpp with the fence: the window holds the frame it drew.)
 
@@ -1164,6 +1165,17 @@ public:
     // SCREEN LANE S3 (G3-02, G3-03, G3-09): the replay buffer. The radio's finished 48 kHz audio (post-squelch, the same samples the audio recorder gets) and the squelch gate are written into it
     // on the DSP thread; the caller keeps it alive until setReplayRing(nullptr) has returned (it takes audioMutex_, which the DSP thread holds while it writes).
     void setReplayRing(ReplayRing* r);
+    // SESSIONS (0.99.121, RB1; core/session_writer.hpp, core/session_player.hpp). Two taps (slot 0: a recording, slot 1: the rolling buffer): the radio's finished 48 kHz mono sound, written on the
+    // DSP thread with no wait and no allocation, BEFORE a session's own sound replaces it. A tap is set and cleared under audioMutex_ like the recorders, so once setSessionTap(slot, nullptr) has returned
+    // no block is inside the old one. With none set, the cost on the DSP thread is two null tests. setPlayback: while a player is set, this radio's sound is the player's (the carrier radio) or silence
+    // (every other radio), in the place the live sound would have been, so the scope, the recorder and the sound card all see what is heard. Cleared by setPlayback(nullptr, false).
+    void setSessionTap(int slot, cascade::core::session::SoundTap* t);
+    cascade::core::session::SoundTap* sessionTap(int slot) const { return sessionTap_[slot & 1].load(std::memory_order_acquire); }
+    void setPlayback(cascade::core::session::SessionPlayer* p, bool carrier);
+    cascade::core::session::SessionPlayer* playbackFeed() const { return playback_.load(std::memory_order_acquire); }
+    bool playbackCarrier() const { return playbackCarrier_.load(std::memory_order_acquire); }
+    // How far ahead of the speakers the sound just written is, in milliseconds (the sink's ring and its target): what the player takes off its position to say what is HEARD.
+    int soundLeadMs() const;
 
 private:
     // *Main are catch-all wrappers; *Body holds the real loop. See the
@@ -1709,6 +1721,9 @@ private:
     IqSink* iqSink_ = nullptr;   // wire-b: guarded by audioMutex_ (see setIqSink)
     Recorder* audioRecorder_ = nullptr;
     ReplayRing* replayRing_ = nullptr;   // screen lane S3
+    std::atomic<cascade::core::session::SoundTap*> sessionTap_[2] = {nullptr, nullptr};   // sessions (RB1): written under audioMutex_, read by the DSP thread under it
+    std::atomic<cascade::core::session::SessionPlayer*> playback_{nullptr};
+    std::atomic<bool> playbackCarrier_{false};
 
     // Control operations (start/stop/setSource/setInputRateHz/dtor) serialize
     // against each other under controlMutex_; the threads themselves only

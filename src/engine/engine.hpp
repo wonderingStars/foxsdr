@@ -3894,6 +3894,14 @@ private:
     // of a radio becomes one queued line when the user's switch is on. Control thread only; does no file work.
     void observeRdsForLog(int radio, const cascade::core::RdsSnapshot& rds);
     void wireCShutdown();
+    // sessions (0.99.121, RB1; engine_session.cpp): sound and the map's objects recorded together, the rolling buffer and the player. sessionRt_ is made on first use: an engine
+    // that never records a session (the buffer off, no op sent) never makes it, and pumpSession() then costs one setting read.
+    FoxCommandResult applySession(const FoxCommand& c, const std::string& text, FoxCommandResult res);
+    void pumpSession();
+    void sessionReconcile();
+    void sessionFacts(const std::function<void(const std::string&, const std::string&)>& put) const;
+    void sessionShutdown();
+    std::shared_ptr<void> sessionRt_;
     // The recorder a plugin may ask for (plugin_abi.h recorder_start / recorder_stop): drained once a pass; one take per radio, remembered by radio slot -> plugin client.
     void wireCPluginRecorder();
     std::map<std::size_t, std::size_t> wireCPluginTakes_;

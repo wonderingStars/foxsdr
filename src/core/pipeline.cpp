@@ -39,6 +39,8 @@
 
 #include "core/recorder.hpp"
 #include "core/replay_ring.hpp"   // screen lane S3
+#include "core/session_player.hpp"   // sessions (RB1)
+#include "core/session_writer.hpp"
 
 namespace cascade::core {
 
@@ -2517,6 +2519,22 @@ void Pipeline::setReplayRing(ReplayRing* r) {
     replayRing_ = r;
 }
 
+void Pipeline::setSessionTap(int slot, cascade::core::session::SoundTap* t) {
+    std::lock_guard<std::mutex> lk(audioMutex_);   // the DSP thread holds this across a block: after this returns no block is inside the old tap
+    sessionTap_[slot & 1].store(t, std::memory_order_release);
+}
+
+void Pipeline::setPlayback(cascade::core::session::SessionPlayer* p, bool carrier) {
+    std::lock_guard<std::mutex> lk(audioMutex_);
+    playbackCarrier_.store(carrier, std::memory_order_release);
+    playback_.store(p, std::memory_order_release);
+}
+
+int Pipeline::soundLeadMs() const {
+    if (!audio_) { return 0; }
+    return static_cast<int>(audio_->ringFrames() * 1000u / 48000u);
+}
+
 std::size_t Pipeline::audioTap(float* dst, std::size_t n) const {
     // tapMutex_ alone, never audioMutex_: see the declaration for why and for
     // the lock order. The DSP thread holds this only while it writes a block's
@@ -3573,6 +3591,15 @@ void Pipeline::processAudioBlock(const std::complex<float>* in, std::size_t n) {
     monoOut_.resize(k);
     for (std::size_t i = 0; i < k; ++i) {
         monoOut_[i] = 0.5f * (outL_[i] + outR_[i]);
+    }
+    // SESSIONS (RB1): the taps take the radio's own sound, then a session being played takes its place (the carrier radio: the session's sound; any other radio: silence).
+    // Neither is set unless the person switched the feature on: two atomic loads and two null tests.
+    if (cascade::core::session::SoundTap* st = sessionTap_[0].load(std::memory_order_acquire)) { st->write(monoOut_.data(), k); }
+    if (cascade::core::session::SoundTap* st = sessionTap_[1].load(std::memory_order_acquire)) { st->write(monoOut_.data(), k); }
+    if (cascade::core::session::SessionPlayer* pb = playback_.load(std::memory_order_acquire)) {
+        if (playbackCarrier_.load(std::memory_order_acquire)) { pb->pull(monoOut_.data(), k); }
+        else { std::fill(monoOut_.begin(), monoOut_.begin() + static_cast<std::ptrdiff_t>(k), 0.0f); }
+        for (std::size_t i = 0; i < k; ++i) { outL_[i] = monoOut_[i]; outR_[i] = monoOut_[i]; }
     }
 
     // Test tap + counter BEFORE the sink, so --selftest sees the chain output

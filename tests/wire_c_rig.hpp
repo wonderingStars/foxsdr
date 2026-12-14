@@ -44,6 +44,10 @@ struct AppWindowTestAccess {
         return e.servers_.webServer().start(c, error);
     }
     static void stopWeb(Engine& e) { e.servers_.webServer().stop(); }
+    // sessions (RB1): has the engine made its session state at all, and is a radio's sound taken by a player / tapped by a writer
+    static bool sessionMade(Engine& e) { return e.sessionRt_ != nullptr; }
+    static bool playbackSet(Engine& e, int radio) { return e.receivers_[static_cast<std::size_t>(radio - 1)] && e.receivers_[static_cast<std::size_t>(radio - 1)]->pipeline_.playbackFeed() != nullptr; }
+    static bool tapSet(Engine& e, int radio, int slot) { return e.receivers_[static_cast<std::size_t>(radio - 1)] && e.receivers_[static_cast<std::size_t>(radio - 1)]->pipeline_.sessionTap(slot) != nullptr; }
     static void useMacros(Engine& e, const std::string& path) { e.macrosPathForTest_ = path; }   // screen lane S4b: a scratch macro file
     static void macroClock(Engine& e, std::int64_t ms) { e.macroClockMs_.store(ms, std::memory_order_relaxed); }
     static void useSource(Engine& e, std::unique_ptr<cascade::source::IqSource> src) {

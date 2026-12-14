@@ -72,7 +72,9 @@ const Row kRows[] = {
     {"src/core/rec_browser.hpp", 1, 0, 0, 0, "",
      "the recordings browser's scan worker (walks the folder once per request, stop() joins it); bounded by the folder size - NOT COVERED by this batch (a known gap): nothing starts it from the engine yet; the wiring that does gives it a ThreadSpec heartbeat"},
     {"src/core/record_finish.cpp", 1, 0, 1, 1, "kThreadDiskJob", ""},
-    {"src/core/recorder.cpp", 1, 0, 1, 1, "kThreadDiskJob", ""},   // RC1: one writer thread per take drains the take's queue to its file, so the DSP and audio threads never wait on a disk
+    {"src/core/recorder.cpp", 1, 0, 1, 1, "kThreadDiskJob", ""},
+    {"src/core/session_player.cpp", 1, 0, 1, 1, "kThreadDiskJob", ""},   // RB1: the session player's own thread reads the chunk files ahead of the sound and refreshes the map snapshot; it exists only while a session is open
+    {"src/core/session_writer.cpp", 1, 0, 1, 1, "kThreadDiskJob", ""},   // RB1: one writer thread per session writer drains the sound rings to the chunk files; it exists only while a recording or the buffer is on   // RC1: one writer thread per take drains the take's queue to its file, so the DSP and audio threads never wait on a disk
     {"src/core/overview_job.cpp", 1, 0, 0, 0, "",
      "the whole-file waterfall's job (screen lane S3): one thread per picture, the user's own request, ends at the last row or at the next row after a cancel and is joined by the destructor; NOT COVERED by this batch (a known gap): bounded by the rows asked for (2000 at most), and a stuck disk read shows as a progress figure that stops, which the window shows"},
     {"src/engine/engine_recplay.cpp", 1, 0, 0, 0, "",

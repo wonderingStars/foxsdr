@@ -297,6 +297,7 @@ Engine::~Engine() {
         // The front end's applier points into a window that is, by construction of this path, no longer there.
         setPluginUiApplier({});
         stopTransfers();
+        sessionShutdown();   // sessions (RB1): the writers and the player, while the radios they tap still stand
         wireCShutdown();   // wire-c: the listeners and CAT sessions of wiring lane C are closed while the API host they use still stands (an engine that is destroyed without shutdownQuiesce)
         teardown();
         cascade::core::health::drainRecovered();   // THE RAISED WORDS BECOME REPORTS FIRST (ReaderLeak, CloseLeak are only a bit until drained; the pass that drains them has stopped)
@@ -9390,6 +9391,8 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
     if (c.op >= FOXAPP_OP_WIRE_A_FIRST && c.op <= FOXAPP_OP_WIRE_A_LAST) { return WireA::of(*this).apply(c, text, res); }
     // wire-a end
 
+    // sessions (RB1): 0x8C00-0x8C0F (engine_session.cpp)
+    if ((c.op & 0xFFF0u) == 0x8C00u) { return applySession(c, text, res); }
     // wire-c begin: the whole block 0x8A00-0x8AFF is wiring lane C's (engine_wire_c.cpp)
     if ((c.op & 0xFF00u) == 0x8A00u) {
         std::string why;
@@ -13534,6 +13537,7 @@ void Engine::shutdownQuiesce() {
     // request open: here it blocks THE CALLER (the window's run, as ~AppWindow did before), never the pass - the control thread runs on until
     // the next step. A hard stop each - no thread of either server runs after it returns - and idempotent.
     servers_.shutdown();
+    sessionShutdown();   // sessions (RB1)
     wireCShutdown();   // wire-c: the listeners and sessions of wiring lane C (CAT emulation, the logger follower)
 
     // STAGE 3b: the control thread is stopped next - it lets go of every key
@@ -14108,6 +14112,7 @@ void Engine::runPassPart(PassPart part) {
             enter(PassPhase::Macros);
             pumpMacros();     // (a macro being played: engine_macros.cpp)
             forEachReceiver([this] { recplayPump(); });   // screen lane S3: rollover, clips and the replay buffer (engine_recplay.cpp)
+            pumpSession();   // sessions (RB1): idle = one setting read
             enter(PassPhase::Wire);
             pumpWireB();      // (wire-b: the limit mask of every open radio: engine_wire_b.cpp)
             pumpWireC();      // wire-c (engine_wire_c.cpp)

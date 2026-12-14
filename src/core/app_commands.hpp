@@ -740,6 +740,16 @@
 //     second try of a series it is counted and not reported again (the first try's report is the incident's).
 #define FOXAPP_OP_RECEIVE_ONLY           0x8B40u /* ival[0]: 0/1 */
 #define FOXAPP_OP_UNATTENDED_SELECT      0x8B41u /* text: a source id; ival[0]: the try, from 1 */
+// SESSIONS (0.99.121, lane RB1): the sound of the radios and the map's objects recorded together, the rolling buffer, and the player. The buffer's switch and length are the
+// two settings session.buffer_on (0/1) and session.buffer_min (5 to 60), set with WIREC_SETTING; with both off and nothing recording the engine does nothing at all for any of this.
+// Facts (LOCAL, the person's own recordings): session.state, session.list, session.play, session.tracks (JSON). Not radio-scoped.
+//   SESSION_RECORD ival[0] 1 starts recording a kept session (a folder of its own under the recordings folder's sessions folder), 0 stops it. NO_CHANGE: already so.
+//   SESSION_SAVE   turns what the buffer holds into a kept session (a rename inside the drive, no re-encode); the buffer then carries on from empty. NO_CHANGE: the buffer is off. BUSY: a save is under way.
+//   SESSION_PLAY   text: a JSON object {"action": "list" | "open" | "close" | "play" | "pause" | "seek" | "seekf" | "radio", "id": a session's folder name (open), "t_ms": from the start (seek),
+//                  "f": 0..1 (seekf), "radio": the radio whose sound is heard (radio)}. While a session is open the radios keep running and are not retuned; their sound is replaced by the session's.
+#define FOXAPP_OP_SESSION_RECORD         0x8C00u /* ival[0]: 1 start, 0 stop */
+#define FOXAPP_OP_SESSION_SAVE           0x8C01u
+#define FOXAPP_OP_SESSION_PLAY           0x8C02u /* text: JSON, see above */
 // FOXAPP_OP_SOUND_CARD_FORM's ival[1], the FIELD MASK (API 0.3 8.10): which fields the command carries. 0 (and
 // ALL) is the whole form. With a mask, the fields not named keep the engine's own values.
 #define FOXAPP_SOUND_CARD_FIELD_DEVICE   1  /* text: device and host API */
