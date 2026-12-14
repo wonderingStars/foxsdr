@@ -106,6 +106,8 @@
 #include "scope_publish.hpp"
 #include "view3d_publish.hpp"
 #include "simple_view_publish.hpp"
+#include "mode_switch_publish.hpp"
+#include "core/window_mode.hpp"
 #include "workspace_logic.hpp"
 #include "workspace_publish.hpp"
 #include "radio_mix_logic.hpp"
@@ -1714,8 +1716,16 @@ int main(int argc, char** argv) {
                             [&] { refusalPopup.superseded(); }});   // a hand-off or Legacy question took the sheet: the popup is dropped, none of its callbacks fires later
     ui->global<Handover>().on_go([&] { handoverSheet.go(); });
     ui->global<Handover>().on_stay([&] { handoverSheet.stay(); });
+    // THE MODE CONTROL (0.99.121, lane MS1; mode_switch_publish.hpp): the key at the top left of the title bar. Simple <-> Standard is SV1's own switch (nothing restarts, no engine act, no second writer of the
+    // saved choice); Legacy is the hand-over above, with its question and its sentence. A window the hand-over started from Legacy opens in the view that was chosen there (the mark's `view`).
+    foxsdr::modeswitch::ModeSwitchPublisher modeSwitch(*ui, {[&] { return simpleBank->simple(); }, [&](bool simple) { simpleBank->setSimple(simple); }, [&] { handoverHost.choose(); }});
+    modeSwitch.wire();
+    if (const auto arrived = cascade::core::windowmode::simpleOnArrival(boot.handover)) { simpleBank->setSimple(*arrived); }
+    modeSwitch.tick();
     int handoverAt = 0;   // FOXSDR_HANDOVER_AT=<tick>: a drive script chooses Legacy at that tick (window_handover.hpp, test seams)
     if (const char* e = std::getenv(cascade::core::handover::kAtEnv); e != nullptr) { handoverAt = std::atoi(e); }
+    std::string handoverFace;   // FOXSDR_HANDOVER_FACE=simple|standard|legacy: at that tick the control chooses that face (the same path the control's list takes; a drive script's seam, window_mode.hpp)
+    if (const char* e = std::getenv(cascade::core::windowmode::kFaceEnv); e != nullptr) { handoverFace = e; }
     handoverHost.showNote(cascade::core::handover::noteSentence(boot.handover, cascade::core::handover::Window::New));   // started by a hand-over that could not open the other window
     if (gfxMark.present && (!gfxMark.remembered || gfxMark.noticeDue)) {   // started again by the start-up guard, or on the software renderer because a graphics driver faulted last time (first_frame_guard.hpp): the window says so, once, in the same sheet
         handoverHost.showNotice(foxsdr::slintguard::noticeTitle(gfxMark), foxsdr::slintguard::noticeSentence(gfxMark));
@@ -3912,7 +3922,9 @@ int main(int argc, char** argv) {
             ui->set_follow_band_plan(followBandPlan);
         }
         ++tickNo;
-        if (handoverAt > 0 && tickNo == handoverAt) { ui->invoke_menu_activated(1993); }   // engine fixes 7 (test seam)
+        if (handoverAt > 0 && tickNo == handoverAt) {
+            if (cascade::core::windowmode::Face face{}; cascade::core::windowmode::faceFromWord(handoverFace, face)) { modeSwitch.choose(face); } else { ui->invoke_menu_activated(1993); }
+        }   // engine fixes 7 (test seam)
         if (tickNo % 4 == 1) { std::string hq, hm; world.fact("fact.radio.handoff", hq); world.fact("fact.radio.handoffMoved", hm); radioMoveHost.poll(hq, hm); }   // field fix A2
         if (addSheetCapture) { addSheetCapture(tickNo); }
         if (tickNo % 8 == 3) {   // lane B: the band zoom's list follows the baseband and the bands (the first publish may precede the first frame)
@@ -4483,6 +4495,7 @@ int main(int argc, char** argv) {
         // THE MAP'S LOOK, from the interface half each tick (SYSTEM > Display saves it there): the aircraft icon size, the trail width and the trail style, bounded
         // as the classic window bounds them (map_compositor.hpp mapLookOf). The kit republishes the maps only when the look changed.
         simpleBank->tick(state);   // THE SIMPLE VIEW: before the kit publishes, so a page its face asks for is built this tick
+        modeSwitch.tick();         // THE MODE CONTROL: the face in front, republished only when it or the words changed
         publisher.setRadios(workspace.mask());
         publisher.setMapLook(foxsdr::slintmap::mapLookOf(duties.interfaceHalf().aircraftIconPx, duties.interfaceHalf().mapTrailWidthPx, duties.interfaceHalf().mapTrailStyle));
         publisher.setListColumns(duties.interfaceHalf().mapListColumns);

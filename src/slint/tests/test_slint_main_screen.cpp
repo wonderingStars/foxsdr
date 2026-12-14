@@ -101,6 +101,7 @@ int runStripChecks();         // main_notes_checks.cpp: the receiver strip with 
 
 int runSlowStripChecks();     // main_slow_checks.cpp: the slow-radio strip (the ctest test_slint_main_slow)
 int runPressureStripChecks(); // main_pressure_checks.cpp: the "computer is short" offer strip (the ctest test_slint_main_pressure)
+int runModeSwitchChecks();    // main_mode_checks.cpp: the mode control at the top left of the title bar (0.99.121, lane MS1; the ctest test_slint_main_mode)
 
 int main(int argc, char** argv) {
     if (argc > 1 && std::string(argv[1]) == "--tour-anchors") { return runTourAnchorChecks(); }
@@ -108,6 +109,7 @@ int main(int argc, char** argv) {
     if (argc > 1 && std::string(argv[1]) == "--strip") { return runStripChecks(); }
     if (argc > 1 && std::string(argv[1]) == "--slow") { return runSlowStripChecks(); }
     if (argc > 1 && std::string(argv[1]) == "--pressure") { return runPressureStripChecks(); }
+    if (argc > 1 && std::string(argv[1]) == "--mode") { return runModeSwitchChecks(); }
     installHeadlessPlatform();
     auto ui = MainWindow::create();
     fillAsTheSheet(ui);
@@ -187,7 +189,7 @@ int main(int argc, char** argv) {
 
     // ---- the regions, as the artboard places them ----
     const Rgb bg = rgb(0x15171b), strip = rgb(0x191c21), line = rgb(0x2b2f37), panelAlt = rgb(0x1a1d22), panel = rgb(0x1d2026), well = rgb(0x0d0f12), wellDeep = rgb(0x06070a);
-    CHECK(f.near(1100, 10, bg));                        // title bar ground
+    CHECK(f.near(1190, 10, bg));                        // title bar ground (0.99.121: the view key at the left moved the command field right; the bar is empty between it and Layouts)
     CHECK(f.rowNear(35, 700, 1100, line));              // its bottom hairline at y 35 (36 px)
     CHECK(f.near(700, 45, strip));                      // the receiver strip's ground
     CHECK(f.rowNear(139, 700, 760, line));              // strip bottom hairline: 36 + 104 - 1
@@ -256,7 +258,7 @@ int main(int argc, char** argv) {
         std::printf("rail ink below y 700: %d..%d; title bar ink columns 240..1200 at y 18: first %d\n", railInkTop, railInkBottom,
                     [&] { for (int x = 240; x < 1200; ++x) { if (!f.near(x, 18, bg, 24)) { return x; } } return -1; }());
     }
-    press(ui->window(), 1150, 18); moveTo(ui->window(), 1190, 30); release(ui->window(), 1190, 30);   // drag the EMPTY title bar (right of the command field, left of the keys)
+    press(ui->window(), 1185, 18); moveTo(ui->window(), 1225, 30); release(ui->window(), 1225, 30);   // drag the EMPTY title bar (right of the command field, left of the keys)
     CHECK(dragX > 30 && dragY > 8);
     click(ui->window(), 900, 400);                      // inside the spectrum plot
     CHECK(specClicks == 1 && specX > 0.3f && specX < 0.7f);
