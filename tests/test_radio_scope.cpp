@@ -92,10 +92,13 @@ void testTheList() {
         FOXAPP_OP_SET_DISPLAY_MIN, FOXAPP_OP_SET_DISPLAY_MAX, FOXAPP_OP_SET_GAIN_NO_READBACK, FOXAPP_OP_SOUNDCARD_IQ_CENTRE,
         FOXAPP_OP_AIRSPY_DECIMATION, FOXAPP_OP_AIRSPY_GAIN_MODE, FOXAPP_OP_AIRSPY_AGC, FOXAPP_OP_SET_PPM, FOXAPP_OP_SET_SQUELCH_AUTO,
         FOXAPP_OP_SCANNER_RANGE,
+        // 0.99.121 (lane AB1, the Airband tools on the radio the user has selected): a tester with radio 1 on 1090 MHz and radio 2 selected pressed Listen and it
+        // retuned radio 1. These two were pinned as NOT radio-scoped below, which recorded the old design (one monitor, always the first radio); that pin was wrong.
+        FOXAPP_OP_AIRBAND, FOXAPP_OP_SCANNER_LIST,
     };
     for (const std::uint32_t op : scoped) { CHECK(isRadioScopedOp(op)); }
     CHECK(isRadioScopedOp(FOXAPP_OP_SET_PASSBAND) && isRadioScopedOp(FOXAPP_OP_SET_AM_DETECTOR));   // screen lane S1: one radio's passband and AM detector
-    CHECK_EQ(sizeof(scoped) / sizeof(scoped[0]), static_cast<std::size_t>(80));
+    CHECK_EQ(sizeof(scoped) / sizeof(scoped[0]), static_cast<std::size_t>(82));
     const std::uint32_t global[] = {
         FOXAPI_OP_SET_BAND_FOLLOW, FOXAPI_OP_SET_BAND_PLAN, FOXAPI_OP_SCAN_DEVICES, FOXAPI_OP_BOOKMARK_ADD, FOXAPI_OP_BOOKMARK_REMOVE,
         FOXAPI_OP_BOOKMARK_FAVOURITE, FOXAPI_OP_BOOKMARK_IMPORT, FOXAPI_OP_BOOKMARK_REMOVE_GROUP, FOXAPI_OP_DECODER_START, FOXAPI_OP_DECODER_STOP,
@@ -103,7 +106,7 @@ void testTheList() {
         FOXAPI_OP_PATCH_ALL_OFF, FOXAPI_OP_TX_OPEN, FOXAPI_OP_TX_CLOSE, FOXAPI_OP_TX_PTT, FOXAPI_OP_TX_LATCH, FOXAPI_OP_TX_SET_FREQUENCY,
         FOXAPI_OP_SETTING_SET, FOXAPI_OP_PROBLEM_REPORT, FOXAPI_OP_TELEMETRY_ENABLE, FOXAPI_OP_AUDIO_DEVICE, FOXAPI_OP_SET_POSITION, FOXAPI_OP_GPS,
         FOXAPI_OP_SERVER_CONFIG, FOXAPI_OP_UPDATE_CHECK, FOXAPI_OP_RADIO_FOCUS, FOXAPP_OP_SET_CONVERTER, FOXAPP_OP_MARKER_DROP,
-        FOXAPP_OP_PATCH_SET_GRAPH, FOXAPP_OP_AIRBAND, 0x7FFFu,
+        FOXAPP_OP_PATCH_SET_GRAPH, 0x7FFFu,
     };
     for (const std::uint32_t op : global) { CHECK(!isRadioScopedOp(op)); }
     // wire-b begin: the lane's own lists (kept apart from the counts above): per-radio reads are scoped, the global tables and configs are not

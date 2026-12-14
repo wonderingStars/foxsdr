@@ -83,7 +83,7 @@ void Engine::squelchAutoFrame() {
     const double now = clockS();
     // WHILE THE AIRBAND MONITOR LISTENS, AUTO IS THE MONITOR'S OWN RULE: the median channel level plus 8 dB, re-applied every quarter second to the monitor's
     // squelch. The block is rebuilt only when the value moves by half a decibel or more. The receiver's own threshold is left where it was.
-    if (airbandListening_) {
+    if (airbandHere()) {
         if (!rx().squelchAutoOnAirband_) {
             rx().squelchAutoOnAirband_ = true;
             rx().noiseFloor_.reset();
@@ -132,7 +132,7 @@ void Engine::squelchAutoFrame() {
 // The floor as published: whole decibels (a fact is rebuilt when its fingerprint moves, and a floor that wobbles by a tenth must not move it), INT_MIN when
 // there is nothing to say - the switch is off, the monitor listens (its rule has no floor) or the tracker holds no measurement yet.
 int Engine::squelchFloorWhole() const {
-    if (!rx().squelchAuto_ || airbandListening_) { return INT_MIN; }
+    if (!rx().squelchAuto_ || airbandHere()) { return INT_MIN; }
     const double f = rx().noiseFloor_.floorDb();
     if (!std::isfinite(f)) { return INT_MIN; }
     return static_cast<int>(std::lround(f));

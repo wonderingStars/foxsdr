@@ -64,6 +64,7 @@
 #include "core/patch_graph.hpp"
 #include "engine/engine.hpp"
 #include "engine/fox_engine_api.hpp"
+#include "engine/receiver.hpp"
 #include "engine_api_fake_radio.hpp"
 #include "engine_client.hpp"
 #include "foxsdr_api.h"
@@ -93,6 +94,8 @@ struct AppWindowTestAccess {
     static bool patchPageOpen(Engine& e) { return e.patchPageOpen_; }
     static void setBookmarkPath(Engine& e, const std::string& p) { e.bookmarkPath_ = p; }
     static const cascade::core::FreqManager& list(Engine& e) { return e.freqMgr_; }
+    // H1: whether radio `slot`+1 has a monitor/patch set on its patch runner.
+    static bool runnerHasSet(Engine& e, std::size_t slot) { return e.receivers_[slot] && e.receivers_[slot]->pipeline_.patchRunner().running(); }
 };
 }  // namespace cascade::gui
 
@@ -1145,6 +1148,228 @@ void testEdges() {
     std::printf("G1: out-of-range actions, a REMOTE session, a session without TUNE and the web profile refused\n");
 }
 
+// ---- H1: THE AIRBAND TOOLS WORK ON THE RADIO THE USER HAS SELECTED (0.99.121, lane AB1) ---------------------------------------------------------
+// A tester on 0.99.120 (14 Dec 2026): radio 1 on 1090 MHz decoding ADS-B, radio 2 selected, Listen pressed - it retuned radio 1 and ADS-B stopped.
+// Every Airband action now acts on the radio selected when it is pressed; the one monitor remembers its radio, and Stop, next block and tune one go
+// to THAT radio whatever is selected by then; the radio it is not on is never retuned, restarted or stopped.
+
+FoxCommand addRadioOp(long long radio, double toneHz, bool start = true) {
+    FoxCommand c = testing::cmd(FOXAPI_OP_RADIO_ADD, toneHz, radio, nullptr);
+    c.ival[1] = start ? 1 : 0;
+    return c;
+}
+FoxCommand focusOp(long long radio) { return testing::cmd(FOXAPI_OP_RADIO_FOCUS, 0, radio); }
+
+FoxReceiverState radioState(testing::Session& s, std::uint32_t radio) {
+    FoxReceiverState st{};
+    st.structSize = sizeof(st);
+    api()->read_radio_state(s.raw(), radio, &st);
+    return st;
+}
+bool radioRunning(testing::Session& s, std::uint32_t radio) { return (radioState(s, radio).flags & FOXAPI_RX_RUNNING) != 0u; }
+
+constexpr double kAdsbHz = 1090.0e6;
+
+// Radio 1 running on 1090 MHz (the ADS-B tester's), radio 2 added and running with a tone 300 kHz above its centre, radio 2 SELECTED.
+void twoRadios(Direct& d, testing::Session& s) {
+    Access::seed(d.eng, twoRows());
+    passes(d.eng, 2);
+    receiverView(d, s);
+    CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPI_OP_SET_CENTRE, kAdsbHz)).status(), FOXAPI_OK);
+    CHECK(passUntil(d.eng, [&] { return radioState(s, 1).centreHz == kAdsbHz; }));
+    CHECK_EQ(pumped(d.eng, s, addRadioOp(2, 300000.0)).status(), FOXAPI_OK);
+    CHECK(passUntil(d.eng, [&] { return radioRunning(s, 2); }));
+    CHECK_EQ(pumped(d.eng, s, focusOp(2)).status(), FOXAPI_OK);
+}
+
+void testTwoRadiosListenOnTheSelectedOne() {
+    Direct d;
+    testing::Session s(api(), d.eng.apiHandle(), FOXAPI_SESSION_LOCAL, kLocalGrants);
+    CHECK(s.ok());
+    twoRadios(d, s);
+    const double r2Before = radioState(s, 2).centreHz;
+    // LISTEN, exactly as both windows send it (no target: the selected radio is the session's focus).
+    const testing::Outcome l = pumped(d.eng, s, listenOp(""));
+    CHECK_EQ(l.status(), FOXAPI_OK);
+    CHECK(passUntil(d.eng, [&] { return listening(s); }));
+    // THE TESTER'S FAULT: radio 1 must still be on 1090 MHz and running; the monitor is on radio 2, which sits between its two channels.
+    CHECK(passUntil(d.eng, [&] { return radioState(s, 2).centreHz == 120.0e6; }));
+    std::printf("H1: radio 1 centre %.3f MHz (running %d), radio 2 centre %.3f MHz (was %.3f), airband.radio %s\n", radioState(s, 1).centreHz / 1e6,
+                radioRunning(s, 1) ? 1 : 0, radioState(s, 2).centreHz / 1e6, r2Before / 1e6, fact(s, "airband.radio").c_str());
+    CHECK_EQ(radioState(s, 1).centreHz, kAdsbHz);
+    CHECK(radioRunning(s, 1));
+    CHECK(radioRunning(s, 2));
+    CHECK_EQ(fact(s, "airband.radio"), std::string("2"));
+    // The monitor hears radio 2's tone (300 kHz above its centre) on 120.300 and not on 119.700.
+    CHECK(passUntil(d.eng, [&] { return open(s, "High"); }));
+    CHECK(!open(s, "Low"));
+    CHECK_EQ(radioState(s, 1).centreHz, kAdsbHz);
+    // STOP, with RADIO 1 selected by then, still stops radio 2's monitor and touches neither radio.
+    CHECK_EQ(pumped(d.eng, s, focusOp(1)).status(), FOXAPI_OK);
+    CHECK_EQ(pumped(d.eng, s, stopOp()).status(), FOXAPI_OK);
+    passes(d.eng, 3);
+    CHECK(!listening(s));
+    CHECK_EQ(fact(s, "airband.radio"), std::string("0"));
+    CHECK_EQ(radioState(s, 1).centreHz, kAdsbHz);
+    CHECK(radioRunning(s, 1));
+    CHECK(radioRunning(s, 2));
+    CHECK_EQ(radioState(s, 2).centreHz, 120.0e6);
+    std::printf("H1: Listen on radio 2 left radio 1 on 1090 MHz; Stop with radio 1 selected stopped radio 2's monitor and moved nothing\n");
+}
+
+void testTwoRadiosListenMoves() {
+    Direct d;
+    testing::Session s(api(), d.eng.apiHandle(), FOXAPI_SESSION_LOCAL, kLocalGrants);
+    CHECK(s.ok());
+    twoRadios(d, s);
+    // Listening on radio 1 first (radio 1 selected), then radio 2 selected and Listen pressed again: the monitor MOVES, stopping on radio 1 first.
+    CHECK_EQ(pumped(d.eng, s, focusOp(1)).status(), FOXAPI_OK);
+    CHECK_EQ(pumped(d.eng, s, listenOp("")).status(), FOXAPI_OK);
+    CHECK(passUntil(d.eng, [&] { return listening(s) && radioState(s, 1).centreHz == 120.0e6; }));
+    CHECK_EQ(fact(s, "airband.radio"), std::string("1"));
+    CHECK(passUntil(d.eng, [&] { return Access::runnerHasSet(d.eng, 0); }));
+    CHECK(passUntil(d.eng, [&] { return !Access::runnerHasSet(d.eng, 1); }));
+    CHECK_EQ(pumped(d.eng, s, focusOp(2)).status(), FOXAPI_OK);
+    CHECK_EQ(pumped(d.eng, s, listenOp("")).status(), FOXAPI_OK);
+    CHECK(passUntil(d.eng, [&] { return fact(s, "airband.radio") == "2" && radioState(s, 2).centreHz == 120.0e6; }));
+    CHECK(listening(s));
+    CHECK(passUntil(d.eng, [&] { return !Access::runnerHasSet(d.eng, 0); }));   // radio 1's runner was put away
+    CHECK(passUntil(d.eng, [&] { return Access::runnerHasSet(d.eng, 1); }));
+    CHECK(radioRunning(s, 1));
+    CHECK_EQ(radioState(s, 1).centreHz, 120.0e6);   // where the monitor left it: not retuned again by the move
+    // ...and back: radio 1 selected, Listen moves it home.
+    CHECK_EQ(pumped(d.eng, s, focusOp(1)).status(), FOXAPI_OK);
+    CHECK_EQ(pumped(d.eng, s, listenOp("")).status(), FOXAPI_OK);
+    CHECK(passUntil(d.eng, [&] { return fact(s, "airband.radio") == "1"; }));
+    CHECK(passUntil(d.eng, [&] { return !Access::runnerHasSet(d.eng, 1); }));
+    CHECK(radioRunning(s, 2));
+    CHECK_EQ(pumped(d.eng, s, stopOp()).status(), FOXAPI_OK);
+    std::printf("H1: Listen with another radio selected moves the one monitor, stopping it on the old radio first\n");
+}
+
+void testTwoRadiosNextBlockAndTuneOne() {
+    Direct d;
+    testing::Session s(api(), d.eng.apiHandle(), FOXAPI_SESSION_LOCAL, kLocalGrants);
+    CHECK(s.ok());
+    Access::seed(d.eng, {bm("Tower", 118.1e6, "AM", 10000.0, true), bm("Approach", 125.0e6, "AM", 10000.0, true)});
+    passes(d.eng, 2);
+    receiverView(d, s);
+    CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPI_OP_SET_CENTRE, kAdsbHz)).status(), FOXAPI_OK);
+    CHECK(passUntil(d.eng, [&] { return radioState(s, 1).centreHz == kAdsbHz; }));
+    CHECK_EQ(pumped(d.eng, s, addRadioOp(2, 300000.0)).status(), FOXAPI_OK);
+    CHECK(passUntil(d.eng, [&] { return radioRunning(s, 2); }));
+    CHECK_EQ(pumped(d.eng, s, focusOp(2)).status(), FOXAPI_OK);
+    CHECK_EQ(pumped(d.eng, s, listenOp("")).status(), FOXAPI_OK);
+    CHECK(passUntil(d.eng, [&] { return listening(s) && fact(s, "airband.block").rfind("Block 1 of 2", 0) == 0; }));
+    CHECK_EQ(fact(s, "airband.radio"), std::string("2"));
+    // NEXT BLOCK with radio 1 selected moves radio 2's monitor on.
+    CHECK_EQ(pumped(d.eng, s, focusOp(1)).status(), FOXAPI_OK);
+    CHECK_EQ(pumped(d.eng, s, op(FOXAPP_OP_AIRBAND, 2)).status(), FOXAPI_OK);
+    CHECK(passUntil(d.eng, [&] { return fact(s, "airband.block").rfind("Block 2 of 2", 0) == 0; }, 10000));
+    CHECK(std::fabs(radioState(s, 2).centreHz - 125.0e6) < 10000.0);
+    CHECK_EQ(radioState(s, 1).centreHz, kAdsbHz);
+    // TUNE ONE with radio 1 selected tunes radio 2 (the monitor's), stops the monitor, and leaves radio 1 alone.
+    const std::uint64_t id = row(s, "Tower").id;
+    CHECK_EQ(pumped(d.eng, s, op(FOXAPP_OP_AIRBAND, 6, static_cast<long long>(id))).status(), FOXAPI_OK);
+    passes(d.eng, 3);
+    CHECK(!listening(s));
+    CHECK(passUntil(d.eng, [&] { return std::fabs(radioState(s, 2).centreHz - 118.1e6) < 10000.0; }));
+    CHECK_EQ(radioState(s, 1).centreHz, kAdsbHz);
+    CHECK(radioRunning(s, 1));
+    // With no monitor, TUNE ONE goes to the selected radio (radio 1 is selected now).
+    const testing::Outcome t1 = pumped(d.eng, s, op(FOXAPP_OP_AIRBAND, 6, static_cast<long long>(row(s, "Approach").id)));
+    CHECK_EQ(t1.status(), FOXAPI_OK);
+    // (a tune keeps the radio's VFO offset, so the centre lands the offset below the row: within half a megahertz is "tuned there")
+    CHECK(passUntil(d.eng, [&] { return std::fabs(radioState(s, 1).centreHz - 125.0e6) < 500000.0; }));
+    CHECK(std::fabs(radioState(s, 2).centreHz - 118.1e6) < 10000.0);
+    std::printf("H1: next block and tune one went to the monitor's radio with the other selected; tune one with no monitor went to the selected radio\n");
+}
+
+void testTwoRadiosClosedRadio() {
+    Direct d;
+    testing::Session s(api(), d.eng.apiHandle(), FOXAPI_SESSION_LOCAL, kLocalGrants);
+    CHECK(s.ok());
+    twoRadios(d, s);
+    CHECK_EQ(pumped(d.eng, s, listenOp("")).status(), FOXAPI_OK);
+    CHECK(passUntil(d.eng, [&] { return listening(s) && fact(s, "airband.radio") == "2"; }));
+    // Radio 2 is closed: the monitor stops and says so; it does not jump to radio 1, which stays on 1090 MHz.
+    CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPI_OP_RADIO_REMOVE, 0.0, 2)).status(), FOXAPI_OK);
+    passes(d.eng, 4);
+    CHECK(!listening(s));
+    CHECK_EQ(fact(s, "airband.radio"), std::string("0"));
+    std::printf("H1: the note after radio 2 was closed: \"%s\"\n", fact(s, "airband.note").c_str());
+    CHECK_EQ(fact(s, "airband.note"), std::string("Stopped: radio 2 was closed."));
+    CHECK_EQ(radioState(s, 1).centreHz, kAdsbHz);
+    CHECK(radioRunning(s, 1));
+    CHECK(passUntil(d.eng, [&] { return !Access::runnerHasSet(d.eng, 0); }));
+    passes(d.eng, 6);
+    CHECK(!listening(s));
+}
+
+void testTwoRadiosListScanAndScanner() {
+    Direct d;
+    testing::Session s(api(), d.eng.apiHandle(), FOXAPI_SESSION_LOCAL, kLocalGrants);
+    CHECK(s.ok());
+    twoRadios(d, s);
+    // A LIST SCAN started with radio 2 selected runs on radio 2.
+    CHECK_EQ(pumped(d.eng, s, op(FOXAPP_OP_SCANNER_LIST, 2)).status(), FOXAPI_OK);
+    passes(d.eng, 3);
+    CHECK_EQ(fact(s, "scanner.radio"), std::string("2"));
+    CHECK_EQ(radioState(s, 1).centreHz, kAdsbHz);
+    CHECK(radioRunning(s, 1));
+    // LISTEN on radio 1 with the scan running on radio 2 does not stop that scan.
+    CHECK_EQ(pumped(d.eng, s, focusOp(1)).status(), FOXAPI_OK);
+    CHECK_EQ(pumped(d.eng, s, listenOp("")).status(), FOXAPI_OK);
+    passes(d.eng, 4);
+    CHECK_EQ(fact(s, "scanner.radio"), std::string("2"));
+    CHECK(listening(s));
+    CHECK_EQ(fact(s, "airband.radio"), std::string("1"));
+    CHECK_EQ(pumped(d.eng, s, stopOp()).status(), FOXAPI_OK);
+    std::printf("H1: a list scan started with radio 2 selected runs on radio 2; Listen on radio 1 left it running\n");
+}
+
+// THE PATCH VIEW HAS RADIO 1 ONLY: a Listen on radio 2 neither waits for it nor closes it (closing it would stop the patch - another radio's work).
+void testTwoRadiosPatchViewOpen() {
+    Direct d;
+    testing::Session s(api(), d.eng.apiHandle(), FOXAPI_SESSION_LOCAL, kLocalGrants);
+    CHECK(s.ok());
+    twoRadios(d, s);
+    CHECK_EQ(pumped(d.eng, s, pageOp(1)).status(), FOXAPI_OK);
+    passes(d.eng, 4);
+    CHECK(Access::patchPageOpen(d.eng));
+    CHECK_EQ(pumped(d.eng, s, listenOp("")).status(), FOXAPI_OK);
+    CHECK(passUntil(d.eng, [&] { return listening(s) && fact(s, "airband.radio") == "2"; }));
+    passes(d.eng, 6);
+    CHECK(listening(s));                   // not stopped by "the patch view took the radio"
+    CHECK(Access::patchPageOpen(d.eng));   // and the patch view is still open
+    CHECK_EQ(fact(s, "airband.note"), std::string());
+    CHECK_EQ(pumped(d.eng, s, stopOp()).status(), FOXAPI_OK);
+    CHECK(Access::patchPageOpen(d.eng));
+    std::printf("H1: Listen on radio 2 with the patch view open neither waited for it nor closed it\n");
+}
+
+// LISTEN on a radio that is not running starts that radio (the selected one), and only that one.
+void testTwoRadiosListenStartsTheSelectedRadio() {
+    Direct d;
+    testing::Session s(api(), d.eng.apiHandle(), FOXAPI_SESSION_LOCAL, kLocalGrants);
+    CHECK(s.ok());
+    Access::seed(d.eng, twoRows());
+    passes(d.eng, 2);
+    receiverView(d, s);
+    CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPI_OP_SET_CENTRE, kAdsbHz)).status(), FOXAPI_OK);
+    CHECK(passUntil(d.eng, [&] { return radioState(s, 1).centreHz == kAdsbHz; }));
+    CHECK_EQ(pumped(d.eng, s, addRadioOp(2, 300000.0, false)).status(), FOXAPI_OK);
+    passes(d.eng, 4);
+    CHECK(!radioRunning(s, 2));
+    CHECK_EQ(pumped(d.eng, s, focusOp(2)).status(), FOXAPI_OK);
+    CHECK_EQ(pumped(d.eng, s, listenOp("")).status(), FOXAPI_OK);
+    CHECK(passUntil(d.eng, [&] { return listening(s) && radioRunning(s, 2) && radioState(s, 2).centreHz == 120.0e6; }));
+    CHECK_EQ(radioState(s, 1).centreHz, kAdsbHz);
+    CHECK(radioRunning(s, 1));
+    CHECK_EQ(pumped(d.eng, s, stopOp()).status(), FOXAPI_OK);
+    std::printf("H1: Listen with a stopped radio 2 selected started radio 2 and left radio 1 alone\n");
+}
+
 }  // namespace
 
 int main() {
@@ -1163,6 +1388,13 @@ int main() {
     testHeardTime();
     testNfmAndSquelch();
     testEdges();
+    testTwoRadiosListenOnTheSelectedOne();
+    testTwoRadiosListenMoves();
+    testTwoRadiosNextBlockAndTuneOne();
+    testTwoRadiosClosedRadio();
+    testTwoRadiosListScanAndScanner();
+    testTwoRadiosPatchViewOpen();
+    testTwoRadiosListenStartsTheSelectedRadio();
     std::error_code ec;
     fs::remove_all(g_scratch, ec);
     return check::finish("test_engine_api_airband");

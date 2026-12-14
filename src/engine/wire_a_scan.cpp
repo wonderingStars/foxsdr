@@ -278,7 +278,7 @@ WireA::Result WireA::scanPlanOp(const FoxCommand& c, const std::string& text, Re
             std::string err;
             if (!plan_.expand(&err)) { return refused(res, FOXAPI_BAD_ARGUMENT, "the plan cannot be scanned: " + err); }
             e_.scanTicked_ = false;
-            if (e_.airbandListening_ || e_.airbandStartPending_) { e_.airbandStop(std::string()); }
+            if ((e_.airbandListening_ || e_.airbandStartPending_) && e_.airbandSlot_ == e_.scopedSlot()) { e_.airbandStop(std::string()); }   // 0.99.121: the monitor on another radio is left alone
             if (e_.scanner_.active() && e_.scannerSlot_ != e_.scopedSlot()) { e_.scanner_.stop(); }
             e_.scannerSlot_ = e_.scopedSlot();
             planOn_ = true;
