@@ -278,7 +278,7 @@ void aircraft() {
     if (list.size() == 4u) { CHECK(list[0].id == "near" && list[1].id == "mid" && list[2].id == "far" && list[3].id == "N"); }
     CHECK(aircraftListOf({}, home, UnitSystem::Metric).empty());
     // the head and the farthest heard
-    CHECK(aircraftCountText(0) == "No aircraft yet" && aircraftCountText(1) == "1 aircraft near you" && aircraftCountText(7) == "7 aircraft near you");
+    CHECK(aircraftCountText(0) == "No aircraft heard so far" && aircraftCountText(1) == "1 aircraft near you" && aircraftCountText(7) == "7 aircraft near you");
     const std::string far = farthestText(list, UnitSystem::Metric);
     CHECK(far.rfind("Farthest heard: ", 0) == 0 && far.find("km") != std::string::npos);
     CHECK(farthestText({}, UnitSystem::Metric).empty());

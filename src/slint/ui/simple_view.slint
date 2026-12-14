@@ -211,7 +211,7 @@ component SimplePageHost inherits Rectangle {
     if SimpleView.page-index < 0 || SimpleView.page-index >= root.pages.length : VerticalLayout {
         alignment: center;
         padding: 24px;
-        Text { text: SimpleView.face-note != "" ? SimpleView.face-note : @tr("Nothing to show yet."); color: Theme.muted; font-size: Theme.font-body; wrap: word-wrap; horizontal-alignment: center; }
+        Text { text: SimpleView.face-note != "" ? SimpleView.face-note : @tr("Nothing to show at the moment."); color: Theme.muted; font-size: Theme.font-body; wrap: word-wrap; horizontal-alignment: center; }
     }
 }
 

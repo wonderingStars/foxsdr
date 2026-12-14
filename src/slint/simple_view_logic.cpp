@@ -285,7 +285,7 @@ std::vector<AircraftRow> aircraftListOf(const std::vector<AircraftIn>& in, const
 }
 
 std::string aircraftCountText(std::size_t placed) {
-    if (placed == 0) { return cascade::i18n::tr("No aircraft yet"); }
+    if (placed == 0) { return cascade::i18n::tr("No aircraft heard so far"); }
     if (placed == 1) { return cascade::i18n::tr("1 aircraft near you"); }
     return cc::formatText(cascade::i18n::tr("%zu aircraft near you"), placed);
 }

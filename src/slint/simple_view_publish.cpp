@@ -182,7 +182,7 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
         chips.push_back(c);
     }
     g.set_stations(model(std::move(chips)));
-    g.set_stations_note(ss(looking ? cascade::i18n::tr("Looking for stations...") : cascade::i18n::tr("No stations found yet. Press Play, then choose Look for stations again.")));
+    g.set_stations_note(ss(looking ? cascade::i18n::tr("Looking for stations...") : cascade::i18n::tr("No stations found so far. Press Play, then choose Look for stations again.")));
     g.set_looking(looking);
 }
 
@@ -254,7 +254,7 @@ void SimpleViewPublisher::publishPlugin(const RailItem& item, const FoxReceiverS
             g.set_page_index(-1);
             g.set_face_running(false);
             g.set_face_can_run(false);
-            g.set_face_note(ss(cascade::i18n::tr("Nothing to show yet.")));
+            g.set_face_note(ss(cascade::i18n::tr("Nothing to show at the moment.")));
         }
         return;
     }
