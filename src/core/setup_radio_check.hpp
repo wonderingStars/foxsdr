@@ -128,6 +128,9 @@ struct ListenResult {
     bool gotSamples = false;       // samples arrived at all
     Level level = Level::None;     // the any-signal judge's answer (lane NS1's judge: ANY real signal above the floor, anywhere in the look)
     std::string detail;
+    // NS1's third answer (0.99.121): the look could not be finished in time (the band was not fully looked at), so it is NEITHER "a signal" NOR "no signal". The check does not call it
+    // "no signal": it says it could not tell and offers Check again (and the way on at once, as for a radio that hears nothing).
+    bool undecided = false;
 };
 
 // What Linux reads (the host fills it; this model never touches /etc or /dev).
@@ -191,6 +194,7 @@ struct Snapshot {
     // several-radios list), "" when there is none; it is cleared when the next run starts.
     unsigned settledRuns = 0;
     std::string installNote;
+    bool undecided = false;        // the radio works but the look could not be finished: the screen says "could not tell yet", never "nothing heard"
 };
 
 struct Evaluated;   // one radio as the check judged it (setup_radio_check.cpp)

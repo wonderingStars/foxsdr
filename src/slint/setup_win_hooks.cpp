@@ -19,16 +19,7 @@
 #include "core/winusb_install.hpp"
 #include "gui/radio_setup_inventory.hpp"
 
-// Lane NS1's any-signal judge (src/core/signal_judge.hpp). Until its branch is merged the header is not in this tree: __has_include keeps ONE source for both states.
-#if defined(__has_include)
-#if __has_include("core/signal_judge.hpp")
-#include "core/signal_judge.hpp"
-#define SETUP_HAVE_SIGNAL_JUDGE 1
-#endif
-#endif
-#ifndef SETUP_HAVE_SIGNAL_JUDGE
-#define SETUP_HAVE_SIGNAL_JUDGE 0
-#endif
+#include "core/signal_judge.hpp"   // lane NS1's any-signal judge (SignalLook), final in the merged tree
 
 namespace foxsdr::setupwin {
 
@@ -91,8 +82,6 @@ bool deviceOpening(EngineIo& io) {
 
 }  // namespace
 
-bool signalJudgeLinked() { return SETUP_HAVE_SIGNAL_JUDGE != 0; }
-
 std::string rowFor(EngineIo& io, const std::string& family, int nth) {
     const std::string word = driverWordForFamily(family);
     int seen = 0;
@@ -104,54 +93,82 @@ std::string rowFor(EngineIo& io, const std::string& family, int nth) {
 }
 
 // ---- the listen: THE ONE FUNCTION lane NS1's judge joins at -----------------------------------------------------------------------------------------------------------------------
+// One LOOK = the radio tuned to kSteps centres a little under one window apart (so a station sits at a different offset in every frame, which is how the judge takes the radio's own
+// artefacts out), a few settled frames averaged at each, all handed to cascade::core::signal::SignalLook. The second look starts half a step along, so a signal between two centres of
+// the first is seen. THREE answers: heard (level Weak or Strong); not heard after the whole look (level None: the check then says "nothing heard" after its second look); and
+// UNDECIDED (the look could not visit enough centres in time to know the radio's background, so "no signal" would be a guess): never called "no signal".
 sc::ListenResult listenWith(EngineIo& io, int look) {
+    constexpr int kSteps = static_cast<int>(cascade::core::signal::SignalLook::kMinStepsForBackground);
+    constexpr int kFramesPerStep = 3;
+    constexpr int kSettleMs = 200;           // after the radio reaches a centre
+    constexpr int kStepWaitMs = 1500;        // a step that gives no frame is left out
+    constexpr int kLookBudgetMs = 14000;
+    constexpr double kToleranceHz = 2000.0;
+    constexpr double kStepFraction = 0.8;    // of the window: neighbouring frames overlap
     sc::ListenResult res;
-    constexpr int kFrames = 8;
-    constexpr int kBudgetMs = 3500;
     std::vector<float> bins(4096);
+    std::vector<double> sum;
     std::uint64_t seq = 0;
-    int frames = 0;
-    const std::int64_t t0 = nowOf(io);
-#if SETUP_HAVE_SIGNAL_JUDGE
     cascade::core::signal::SignalLook judge;
-    double centreNow = 0.0;
-    double spanNow = 0.0;
-#endif
-    while (frames < kFrames && nowOf(io) - t0 < kBudgetMs) {
-        FoxSpectrumInfo info{};
-        info.structSize = sizeof(info);
-        if (io.spectrum && io.spectrum(seq, info, bins.data(), static_cast<std::uint32_t>(bins.size())) == FOXAPI_OK && info.copied > 1) {
-            seq = info.seq;
-            ++frames;
-            res.gotSamples = true;
-#if SETUP_HAVE_SIGNAL_JUDGE
-            centreNow = info.centreHz;
-            spanNow = info.spanHz;
-            judge.addStep(bins.data(), info.copied, info.centreHz, info.spanHz);
-            // the second look moves the centre between the frames, so a carrier at the window's edge, or only a lone spike, is told apart from the radio's own artefacts
-            if (look == 1 && frames % 4 == 0 && spanNow > 0.0) {
-                FoxCommand c = cmd(FOXAPI_OP_SET_CENTRE);
-                c.num[0] = centreNow + 0.8 * spanNow;
-                send(io, c);
+    const std::int64_t t0 = nowOf(io);
+    double base = 0.0;
+    double span = 0.0;
+    for (int step = 0; step < kSteps && nowOf(io) - t0 < kLookBudgetMs; ++step) {
+        const std::int64_t stepStart = nowOf(io);
+        double target = 0.0;
+        bool commanded = false;
+        std::int64_t reachedAt = -1;
+        int frames = 0;
+        double frameCentre = 0.0;
+        double frameSpan = 0.0;
+        std::size_t n = 0;
+        sum.clear();
+        while (frames < kFramesPerStep && nowOf(io) - stepStart < kStepWaitMs && nowOf(io) - t0 < kLookBudgetMs) {
+            FoxSpectrumInfo info{};
+            info.structSize = sizeof(info);
+            const bool got = io.spectrum && io.spectrum(seq, info, bins.data(), static_cast<std::uint32_t>(bins.size())) == FOXAPI_OK && info.copied > 1;
+            if (!got) {
+                sleepFor(io, 40);
+                continue;
             }
-#endif
-        } else {
-            sleepFor(io, 40);
+            seq = info.seq;
+            res.gotSamples = true;
+            if (span <= 0.0) {   // the first frame ever: where the radio is now, and how wide it looks
+                base = info.centreHz;
+                span = info.spanHz;
+            }
+            if (!commanded) {
+                // look 1 starts half a step along; the steps run from two below the radio's own centre to three above it
+                target = base + (static_cast<double>(step) - 2.0 + (look == 1 ? 0.5 : 0.0)) * kStepFraction * span;
+                FoxCommand c = cmd(FOXAPI_OP_SET_CENTRE);
+                c.num[0] = target;
+                send(io, c);
+                commanded = true;
+                continue;   // a frame from before the command says nothing about the new centre
+            }
+            if (reachedAt < 0 && std::fabs(info.centreHz - target) <= kToleranceHz) { reachedAt = nowOf(io); }
+            if (reachedAt < 0 || nowOf(io) - reachedAt < kSettleMs) { continue; }
+            if (std::fabs(info.centreHz - target) > kToleranceHz) { continue; }
+            if (sum.size() != info.copied) { sum.assign(info.copied, 0.0); frames = 0; }
+            for (std::uint32_t i = 0; i < info.copied; ++i) { sum[i] += std::pow(10.0, std::isfinite(bins[i]) ? bins[i] / 10.0 : -30.0); }
+            ++frames;
+            n = info.copied;
+            frameCentre = info.centreHz;
+            frameSpan = info.spanHz;
+        }
+        if (frames > 0 && n > 1) {
+            std::vector<float> mean(n);
+            for (std::size_t i = 0; i < n; ++i) { mean[i] = static_cast<float>(10.0 * std::log10(sum[i] / frames + 1e-30)); }
+            judge.addStep(mean.data(), n, frameCentre, frameSpan);
         }
     }
-    (void)look;
-#if SETUP_HAVE_SIGNAL_JUDGE
     const cascade::core::signal::Finding f = judge.finding();
     if (f.heard) {
         res.level = f.aboveFloorDb >= 15.0 ? sc::Level::Strong : sc::Level::Weak;
+    } else if (res.gotSamples && !f.backgroundKnown) {
+        res.undecided = true;   // too few centres were judged in the time: a guess either way, so neither "heard" nor "no signal"
     }
-    char buf[96];
-    std::snprintf(buf, sizeof(buf), "%zu frames judged", f.steps);
-    res.detail = buf;
-#else
-    res.level = sc::Level::None;   // no judge in this tree: NEVER a claim that a signal was heard
-    res.detail = "no signal judge in this build";
-#endif
+    res.detail = std::to_string(f.steps) + " of " + std::to_string(kSteps) + " steps judged";   // for the log only; the screen never shows it
     return res;
 }
 

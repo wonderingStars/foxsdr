@@ -13,6 +13,7 @@
 #include <string>
 
 #include "core/setup_host.hpp"
+#include "core/setup_look.hpp"
 #include "foxsdr_api.h"
 #include "main.h"
 
@@ -59,6 +60,15 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
+
+// THE PLACE ENTRY ON ITS OWN (the country-and-town entry of the Location step, nothing before it or after it): for any face that needs a receiver position and has none (lane SV1's place card `placeOpen`
+// hook binds here at the merge). Non-modal like the menu's setup: hold the returned session while it is active. `onDone(saved)` runs once on the UI thread when the window has closed; `saved` is true
+// when a position was kept (through the engine's SET_POSITION). nullptr when no window could be made.
+std::unique_ptr<SetupSession> openPlaceEntry(RunInputs in, std::function<void(bool saved)> onDone);
+
+// The three stores of the chosen look bound to THIS program (core/setup_look.hpp): store 1 (AppConfig::uiLook) through the running engine's interface half, store 2 through `saveViewChoice` (SV1's
+// writer, bound at the merge), store 3 the hand-over's. The mode button calls core::setup::setLook(look, liveLookPorts(...)).
+cascade::core::setup::LookPorts liveLookPorts(const FoxEngineApi* api, FoxSession* session, const std::string& configPath, std::function<bool(cascade::core::setup::Look)> saveViewChoice);
 
 // Blocks in Slint's event loop until the window is closed. Call on the program's UI thread.
 RunOutcome runSetup(RunInputs in);

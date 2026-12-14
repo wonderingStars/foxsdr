@@ -736,6 +736,11 @@ foreach(src ${_foxsdr_slint_test_sources})
         target_include_directories(${name} SYSTEM PRIVATE "${FOXSDR_REPO_ROOT}/third_party/nlohmann_json/include")
         target_compile_definitions(${name} PRIVATE CASCADE_SOURCE_ROOT="${FOXSDR_REPO_ROOT}")
         target_link_libraries(${name} PRIVATE cascade_engine)
+    elseif(family STREQUAL "setup_hooks")
+        # THE FIRST-RUN SETUP'S REAL RADIO HOOKS (0.99.121, lane SW1): the listen joined to NS1's judge, over a stand-in engine (../setup_win_hooks.cpp); no window.
+        foxsdr_slint_logic_test(${name} "${CMAKE_CURRENT_SOURCE_DIR}/../setup_win_hooks.cpp")
+        target_link_libraries(${name} PRIVATE cascade_engine)
+        target_include_directories(${name} SYSTEM PRIVATE "${FOXSDR_REPO_ROOT}/third_party/nlohmann_json/include")
     elseif(family STREQUAL "setup_auto")
         # RADIO SETUP opening by itself when no usable radio is found (../setup_auto.hpp): the rule and its small file, header only, no Slint.
         foxsdr_slint_logic_test(${name})

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -35,6 +36,7 @@
 #include "core/countries.hpp"
 #include "core/plugin_repo.hpp"
 #include "core/radio_setup.hpp"
+#include "core/setup_look.hpp"
 #include "core/sys_first_run.hpp"
 #include "core/window_handover.hpp"
 #include "core/winusb_install.hpp"
@@ -336,9 +338,10 @@ void testWholeRunAndTheEnd() {
     CHECK(!cfg.telemetryEnabled);                                     // the person turned it off
     CHECK(cfg.rxPositionSet);
     CHECK(cfg.sourceKind == "rtlsdr");
-    // the face: Classic is remembered through the hand-over's choice file, and the Simple/Standard writer is NOT asked
+    // the look: ONE writer for its three stores. Classic is remembered through the hand-over's choice file, uiLook says "classic", and SV1's writer is told (so its saved Simple choice goes OFF)
     CHECK(handover::readChoice((r.dir / "config.json").string()) == handover::Window::Legacy);
-    CHECK(r.viewChoices.empty());
+    CHECK(cfg.uiLook == "classic");
+    CHECK(r.viewChoices.size() == 1 && r.viewChoices[0] == Look::Classic);
     // recorded, not started: opening FoxSDR is the person's button, and ends the setup window; nothing ran
     CHECK(!r.host->openedFoxSdr());
     CHECK(r.host->act("done.open"));
@@ -360,6 +363,9 @@ void testSimpleAndStandardUseTheViewWriter() {
         CHECK(f.done && !f.classic && f.faceSaved);
         CHECK(r.viewChoices.size() == 1 && r.viewChoices[0] == l);
         CHECK(handover::readChoice((r.dir / "config.json").string()) == handover::Window::New);
+        LookStores s = readLookStoresFromFiles((r.dir / "config.json").string());
+        s.simple = r.viewChoices.back() == Look::Simple ? 1 : 0;     // the stand-in for SV1's saved entry
+        CHECK(s.uiLook == lookWord(l) && lookStoresAgree(l, s));
     }
 }
 
@@ -374,10 +380,13 @@ void testApplyFinishWithEngineAndWithNothing() {
         FinishPorts p;
         p.configPath = (dir / "config.json").string();
         int called = 0;
+        std::vector<Look> uiLooks;
         p.applyToEngine = [&](const SetupOutcome& x) { ++called; return x.radioDriver == "airspy"; };
+        p.saveUiLook = [&](Look l) { uiLooks.push_back(l); return true; };   // the engine's interface half in the program: the file is not written either
         const FinishResult r = applyFinish(o, p);
-        CHECK(called == 1 && r.configSaved);
-        CHECK(!fs::exists(dir / "config.json") || handover::readChoice(p.configPath) == handover::Window::New);
+        CHECK(called == 1 && r.configSaved && r.faceSaved);
+        CHECK(uiLooks.size() == 1 && uiLooks[0] == Look::Standard);
+        CHECK(!fs::exists(dir / "config.json"));
         CHECK(r.playing && !r.classic);
     }
     {   // a hermetic run (no path, nothing): nothing is saved and nothing fails
@@ -398,6 +407,127 @@ void testApplyFinishWithEngineAndWithNothing() {
         none.radio = RadioOutcome::None;
         FinishPorts p;
         CHECK(!applyFinish(none, p).playing);
+    }
+}
+
+
+// THE UNDECIDED LOOK (NS1's third answer): "could not tell yet", never "no signal", never an accusation of the antenna; the way on is offered at once.
+void testUndecidedListenIsNotNoSignal() {
+    Rig r("undecided");
+    addRtl(r.w.inv, "USB\\A", true);
+    r.w.listenResult = {true, sc::Level::None, ""};
+    r.w.listenResult.undecided = true;
+    CHECK(r.host->act("welcome.start"));
+    r.pump(8);
+    CHECK(r.screen() == Screen::Radio);
+    const SetupView v = r.host->view();
+    CHECK(has(v.panel.title, "could not tell yet"));
+    CHECK(!has(v.title, "hears nothing") && !has(v.subtitle, "antenna") && !has(v.panel.title, "antenna"));
+    CHECK(r.offers(B::CheckAgain) && r.offers(B::CarryOn));
+    CHECK(r.host->check().snapshot().undecided);
+    // a plain no-signal still says so (the other side of the rule)
+    Rig q("plainnosignal");
+    addRtl(q.w.inv, "USB\\A", true);
+    q.w.listenResult = {true, sc::Level::None, ""};
+    CHECK(q.host->act("welcome.start"));
+    q.pump(8);
+    CHECK(has(q.host->view().title, "hears nothing"));
+    CHECK(!q.host->check().snapshot().undecided);
+}
+
+// THE PLACE ENTRY ON ITS OWN (for SV1's place card): the Location screen with no steps around it; Save keeps the position, Not now keeps nothing; the setup's answers file is never touched.
+void testPlaceEntryOnItsOwn() {
+    const auto cs = cascade::core::countries();
+    int gb = -1;
+    for (std::size_t i = 0; i < cs.size(); ++i) { if (std::string_view(cs[i].code) == "GB") { gb = static_cast<int>(i); } }
+    CHECK(gb >= 0);
+    {   // a finished profile: Save puts the position in the settings (no engine here: the file) and closes; nothing else of the setup is in it
+        const fs::path dir = fresh("place1");
+        spit(dir / "config.json", R"({"sourceKind":"rtlsdr"})");
+        spit(dir / cascade::core::sys::kFirstRunMarker, "1\n");
+        const std::set<std::string> before = listing(dir);
+        HostPorts p;
+        p.settingsDir = dir;
+        p.origin = Origin::Rerun;
+        p.finish.configPath = (dir / "config.json").string();
+        SetupHost h(std::move(p), SetupHost::Mode::Place);
+        CHECK(h.valid());
+        SetupView v = h.view();
+        CHECK(v.screen == Screen::Location && v.stepNumber == 0 && !v.canBack && v.stepLine.empty());
+        bool save = false, cancel = false, other = false;
+        for (const ViewButton& b : v.buttons) { save = save || b.id == "place.save"; cancel = cancel || b.id == "place.cancel"; other = other || b.id == "next" || b.id == "loc.decline"; }
+        CHECK(save && cancel && !other);
+        CHECK(!v.buttons.empty() && v.buttons.back().id == "place.save" && !v.buttons.back().enabled);   // nothing chosen yet: Save is not allowed
+        CHECK(!h.act("place.save"));
+        CHECK(!h.act("next") && !h.act("welcome.start") && !h.act("finish") && !h.act("radio:0"));   // no step of the setup exists here
+        CHECK(h.act("loc.country", gb));
+        CHECK(h.act("loc.town", 0, "Manchester"));
+        CHECK(h.act("loc.place", 0));
+        CHECK(h.view().buttons.back().enabled);
+        CHECK(h.act("place.save"));
+        CHECK(h.finished() && h.result().done && h.result().configSaved);
+        AppConfig cfg;
+        std::string err;
+        CHECK(ConfigStore::load((dir / "config.json").string(), cfg, err));
+        CHECK(cfg.rxPositionSet && std::fabs(cfg.rxLatDeg - 53.3) < 1.0 && cfg.sourceKind == "rtlsdr");   // Manchester Airport is in the table
+        std::set<std::string> after = listing(dir);
+        for (auto it = after.begin(); it != after.end();) { it = it->find(".bak") != std::string::npos ? after.erase(it) : std::next(it); }   // ConfigStore::save keeps a dated copy of the file it replaces
+        CHECK(after == before);                              // no answers file, no choice file, no marker: only config.json changed
+        CHECK(setupNeed(dir) == SetupNeed::NotNeeded);
+    }
+    {   // a HALF-DONE setup: the place entry must not flip it to "not needed" (it keeps nothing in the answers file)
+        const fs::path dir = fresh("place2");
+        {
+            SetupFlow f(dir, Origin::NewProfile);
+            f.setCountry("GB");   // writes the answers file: in progress
+        }
+        CHECK(setupNeed(dir) == SetupNeed::Resume);
+        HostPorts p;
+        p.settingsDir = dir;
+        p.origin = Origin::Rerun;
+        p.finish.configPath = (dir / "config.json").string();
+        SetupHost h(std::move(p), SetupHost::Mode::Place);
+        CHECK(h.valid());
+        CHECK(h.act("loc.country", gb));
+        CHECK(h.act("loc.town", 0, "Leeds"));
+        CHECK(h.act("place.cancel"));
+        CHECK(h.finished() && !h.result().done);
+        CHECK(setupNeed(dir) == SetupNeed::Resume);
+        CHECK(!fs::exists(dir / "config.json"));             // Not now keeps nothing
+    }
+    {   // the running program's way: SET_POSITION through the port, not the file
+        const fs::path dir = fresh("place3");
+        spit(dir / "config.json", "{}");
+        spit(dir / cascade::core::sys::kFirstRunMarker, "1\n");
+        double lat = 0.0, lon = 0.0;
+        int calls = 0;
+        HostPorts p;
+        p.settingsDir = dir;
+        p.origin = Origin::Rerun;
+        p.finish.configPath = (dir / "config.json").string();
+        p.finish.setPosition = [&](double a, double b) { ++calls; lat = a; lon = b; return true; };
+        SetupHost h(std::move(p), SetupHost::Mode::Place);
+        CHECK(h.act("loc.country", gb));
+        CHECK(h.act("loc.town", 0, "Manchester"));
+        CHECK(h.act("loc.place", 0));
+        CHECK(h.act("place.save"));
+        CHECK(calls == 1 && std::fabs(lat - 53.3) < 1.0 && lon < 0.0);
+        AppConfig cfg;
+        std::string err;
+        CHECK(ConfigStore::load((dir / "config.json").string(), cfg, err) && !cfg.rxPositionSet);   // the engine owns the file: nothing written beside it
+    }
+    {   // a position that could not be kept says so in one line
+        const fs::path dir = fresh("place4");
+        HostPorts p;
+        p.settingsDir = dir;
+        p.origin = Origin::Rerun;
+        p.finish.setPosition = [](double, double) { return false; };
+        SetupHost h(std::move(p), SetupHost::Mode::Place);
+        CHECK(h.act("loc.country", gb));
+        CHECK(h.act("loc.town", 0, "Manchester"));
+        CHECK(h.act("loc.place", 0));
+        CHECK(h.act("place.save"));
+        CHECK(h.result().done && !h.result().configSaved && !h.result().note.empty());
     }
 }
 
@@ -658,6 +788,8 @@ int main() {
     testPluginsOffline();
     testNothingIsSent();
     testPrivacyIsToday();
+    testUndecidedListenIsNotNoSignal();
+    testPlaceEntryOnItsOwn();
     std::error_code ec;
     fs::remove_all(baseDir(), ec);
     return testSummary("test_setup_host");

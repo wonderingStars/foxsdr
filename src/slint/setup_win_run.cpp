@@ -23,6 +23,8 @@
 #include "core/plugin_repo.hpp"
 #include "core/radio_setup.hpp"
 #include "core/setup_fit.hpp"
+#include "core/config_halves.hpp"
+#include "core/setup_look.hpp"
 #include "core/setup_radio_check.hpp"
 #include "core/sys_device_watch.hpp"
 #include "core/winusb_install.hpp"
@@ -135,18 +137,41 @@ void selectRadioById(EngineIo& io, const std::string& radioId) {
     io.submit(c);
 }
 
+// The receiver position through the running engine's own command (the setup's Location step at its end, and the place entry on its own).
+bool setPositionLive(const FoxEngineApi* api, FoxSession* session, double latDeg, double lonDeg) {
+    EngineIo io = ioOver(api, session);
+    FoxCommand c{};
+    c.structSize = sizeof(c);
+    c.op = FOXAPI_OP_SET_POSITION;
+    c.num[0] = latDeg;
+    c.num[1] = lonDeg;
+    io.submit(c);
+    return true;
+}
+
+// Store 1 of the look (AppConfig::uiLook) in the RUNNING program: the engine holds the interface's half and the program's window reads it back from there (fact.config.interface) when it starts, so the
+// half is read from the engine, the one key changed, and the whole half handed back (it replaces the half held: lane's duties do the same). False when the engine served no half or refused the new one.
+bool saveUiLookLive(const FoxEngineApi* api, FoxSession* session, cs::Look look) {
+    if (api == nullptr || session == nullptr || !FOXAPI_HAS(api, submit_text)) { return false; }
+    EngineIo io = ioOver(api, session);
+    std::string document;
+    if (!io.fact || !io.fact("fact.config.interface", document) || document.empty()) { return false; }
+    cascade::core::AppConfig half;
+    std::string err;
+    if (!cascade::core::parseInterfaceHalf(document, half, err)) { return false; }
+    half.uiLook = cs::lookWord(look);
+    const cascade::core::cmd::QueuedCommand q = cascade::core::cmd::makeText(FOXAPP_OP_INTERFACE_CONFIG, cascade::core::serializeInterfaceHalf(half));
+    FoxSubmitResult sr{};
+    sr.structSize = sizeof(sr);
+    const std::int32_t n = api->submit_text(session, &q.c, q.longText.data(), static_cast<std::uint32_t>(q.longText.size()), &sr);
+    return !(n < 0 || (sr.status != FOXAPI_OK && sr.status != FOXAPI_NO_CHANGE));
+}
+
 // What the end does to the RUNNING engine: its own commands (the engine already holds the settings, and a file written beside it would be overwritten by its next save).
 bool applyToEngine(const FoxEngineApi* api, FoxSession* session, const cs::SetupOutcome& o) {
     EngineIo io = ioOver(api, session);
     auto send = [&](FoxCommand c) { io.submit(c); };
-    if (o.location.positionSet) {
-        FoxCommand c{};
-        c.structSize = sizeof(c);
-        c.op = FOXAPI_OP_SET_POSITION;
-        c.num[0] = o.location.latDeg;
-        c.num[1] = o.location.lonDeg;
-        send(c);
-    }
+    if (o.location.positionSet) { (void)setPositionLive(api, session, o.location.latDeg, o.location.lonDeg); }
     {
         FoxCommand c{};
         c.structSize = sizeof(c);
@@ -159,6 +184,14 @@ bool applyToEngine(const FoxEngineApi* api, FoxSession* session, const cs::Setup
 }
 
 }  // namespace
+
+cs::LookPorts liveLookPorts(const FoxEngineApi* api, FoxSession* session, const std::string& configPath, std::function<bool(cs::Look)> saveViewChoice) {
+    cs::LookPorts p;
+    p.configPath = configPath;
+    p.saveUiLook = [api, session](cs::Look l) { return saveUiLookLive(api, session, l); };
+    p.saveViewChoice = std::move(saveViewChoice);
+    return p;
+}
 
 bool fixSheetDueNow(const std::string& configPath, const std::string& savedSourceKind) {
     namespace rs = cascade::core::radiosetup;
@@ -238,6 +271,8 @@ bool SetupSession::start() {
     p.finish.configPath = in.configPath;
     p.finish.storePackage = packaged;
     p.finish.saveViewChoice = in.saveViewChoice;
+    p.finish.saveUiLook = [api = in.api, s = in.session](cs::Look l) { return saveUiLookLive(api, s, l); };
+    p.finish.setPosition = [api = in.api, s = in.session](double lat, double lon) { return setPositionLive(api, s, lat, lon); };
     p.finish.applyToEngine = [api = in.api, s = in.session](const cs::SetupOutcome& o) { return applyToEngine(api, s, o); };
     m.data = std::make_shared<cs::SetupData>();
     {
@@ -312,6 +347,20 @@ bool SetupSession::start() {
     m.out.shown = true;
     m.running = true;
     return true;
+}
+
+std::unique_ptr<SetupSession> openPlaceEntry(RunInputs in, std::function<void(bool saved)> onDone) {
+    in.mode = cs::SetupHost::Mode::Place;
+    in.origin = cs::Origin::Rerun;
+    in.guard = cs::RunGuard::Ok;
+    auto session = std::make_unique<SetupSession>(std::move(in));
+    if (!session->start()) { return nullptr; }
+    SetupSession* raw = session.get();
+    session->onDone([raw, onDone = std::move(onDone)] {
+        const RunOutcome& o = raw->outcome();
+        if (onDone) { onDone(o.finish.done && o.finish.configSaved); }
+    });
+    return session;
 }
 
 RunOutcome runSetup(RunInputs in) {

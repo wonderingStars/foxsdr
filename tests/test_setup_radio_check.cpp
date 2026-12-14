@@ -452,6 +452,51 @@ void testNoSignalAfterTwoLooksOffersCarryOnAtOnce() {
     CHECK(!f.w.persisted);                        // the radio works: nothing "not ready" to remember
 }
 
+// NS1's THIRD ANSWER: a look cut short by time is "could not tell yet", never "nothing heard" (and not a driver fault: the way on is shown at once, Check again beside it).
+void testAnUndecidedLookIsNotNoSignal() {
+    Fixture f;
+    addRtl(f.w.inv, "USB\\RTL\\1", true);
+    f.w.listenResult = {true, sc::Level::None, ""};
+    f.w.listenResult.undecided = true;
+    f.go();
+    const sc::Snapshot s = f.s();
+    CHECK(s.verdict == V::NoSignal);
+    CHECK(s.undecided);
+    CHECK(f.w.listens == sc::RadioCheck::kLooks);                 // looked again, as for any no-answer
+    CHECK(has(s.rows[3].text, "Could not tell yet"));
+    CHECK(!has(s.rows[3].text, "Nothing heard"));
+    CHECK(!has(s.title, "hears nothing"));
+    CHECK(!has(s.subtitle, "antenna"));                           // no accusation of the antenna
+    CHECK(offered(s) == (std::vector<B>{B::CheckAgain, B::CarryOn}));
+}
+
+void testAnUndecidedFirstLookThenAHeardSecondIsReady() {
+    Fixture f;
+    addRtl(f.w.inv, "USB\\RTL\\1", true);
+    f.w.listenByLook = [](int look) {
+        sc::ListenResult r{true, look == 0 ? sc::Level::None : sc::Level::Weak, ""};
+        r.undecided = look == 0;
+        return r;
+    };
+    f.go();
+    CHECK(f.s().verdict == V::Ready);
+    CHECK(!f.s().undecided);
+}
+
+void testAnUndecidedAfterAPlainNoSignalIsStillUndecided() {
+    // look 0 heard nothing after a whole look, look 1 ran out of time: the LAST word is not a claim of "no signal" either way, so the screen must not say the antenna is at fault
+    Fixture f;
+    addRtl(f.w.inv, "USB\\RTL\\1", true);
+    f.w.listenByLook = [](int look) {
+        sc::ListenResult r{true, sc::Level::None, ""};
+        r.undecided = look == 1;
+        return r;
+    };
+    f.go();
+    CHECK(f.s().verdict == V::NoSignal);
+    CHECK(f.s().undecided);
+}
+
 void testASignalOnTheSecondLookIsEnough() {
     Fixture f;
     addRtl(f.w.inv, "USB\\RTL\\1", true);
@@ -877,6 +922,9 @@ int main() {
     testAStoppedSdrPlayServiceIsNotADownload();
     testUsrpUhdMissingAndUsrpOpenFailure();
     testNoSignalAfterTwoLooksOffersCarryOnAtOnce();
+    testAnUndecidedLookIsNotNoSignal();
+    testAnUndecidedFirstLookThenAHeardSecondIsReady();
+    testAnUndecidedAfterAPlainNoSignalIsStillUndecided();
     testASignalOnTheSecondLookIsEnough();
     testAFirstLookThatHearsStopsThere();
     testAnOpenedRadioThatSendsNoSamplesIsNotNoSignal();

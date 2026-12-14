@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/setup_host.hpp"
+#include "core/setup_look.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -179,6 +180,17 @@ RadioStatus statusFromSnapshot(const sc::Snapshot& s) {
     return st;
 }
 
+// Place mode with no engine: the position into the settings file.
+static bool savePositionToFile(const std::string& configPath, double latDeg, double lonDeg) {
+    AppConfig cfg;
+    std::string err;
+    if (!ConfigStore::load(configPath, cfg, err)) { cfg = AppConfig{}; err.clear(); }
+    cfg.rxPositionSet = true;
+    cfg.rxLatDeg = latDeg;
+    cfg.rxLonDeg = lonDeg;
+    return ConfigStore::save(configPath, cfg, err);
+}
+
 // ---- the end ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 FinishResult applyFinish(const SetupOutcome& o, const FinishPorts& ports) {
     FinishResult r;
@@ -202,18 +214,16 @@ FinishResult applyFinish(const SetupOutcome& o, const FinishPorts& ports) {
     }
     if (!r.configSaved && (ports.applyToEngine || !ports.configPath.empty())) { r.note = tr("Your answers could not be saved. FoxSDR opens with its usual settings."); }
 
-    // the face: Classic through the hand-over's remembered window choice, Simple and Standard through SV1's one writer (and the new window is the remembered choice)
-    if (!ports.configPath.empty()) {
-        if (ports.saveWindowChoice) {
-            r.faceSaved = ports.saveWindowChoice(ports.configPath, r.classic);
-        } else {
-            r.faceSaved = handover::writeChoice(ports.configPath, r.classic ? handover::Window::Legacy : handover::Window::New);
-        }
-        if (!r.classic && ports.saveViewChoice) { r.faceSaved = ports.saveViewChoice(o.look) && r.faceSaved; }
-        if (!r.faceSaved && r.note.empty()) { r.note = tr("Your look could not be kept. FoxSDR opens in its usual window."); }
-    } else if (!r.classic && ports.saveViewChoice) {
-        r.faceSaved = ports.saveViewChoice(o.look);
-    }
+    // the look: ONE writer for its three stores (core/setup_look.hpp): AppConfig::uiLook, SV1's saved Simple choice, and the hand-over's remembered window (Classic = Legacy)
+    LookPorts lp;
+    lp.configPath = ports.configPath;
+    lp.saveUiLook = ports.saveUiLook;
+    lp.saveViewChoice = ports.saveViewChoice;
+    lp.saveWindowChoice = ports.saveWindowChoice;
+    const LookResult lr = setLook(o.look, lp);
+    const bool keptAnywhere = !ports.configPath.empty() || ports.saveUiLook || ports.saveViewChoice;   // a hermetic run keeps nothing and says nothing
+    r.faceSaved = lr.ok();
+    if (keptAnywhere && !r.faceSaved && r.note.empty()) { r.note = tr("Your look could not be kept. FoxSDR opens in its usual window."); }
     return r;
 }
 
@@ -230,6 +240,12 @@ SetupHost::SetupHost(HostPorts ports, Mode mode)
         sheetAsk_ = true;
         check_ = std::make_shared<sc::RadioCheck>(p_.radioHooks, sc::RadioCheck::Mode::Sheet);
         if (!p_.settingsDir.empty()) { (void)sc::markFixAsked(p_.settingsDir, p_.today); }   // asked: at most once a day, whatever the answer
+        return;
+    }
+    if (mode_ == Mode::Place) {
+        // the place entry alone: the flow is only the holder of the country / town / position answers (prefilled from the last setup); no step is shown, none is finished
+        valid_ = SetupFlow::open(p_.settingsDir, Origin::Rerun, RunGuard::Ok, flow_);
+        flow_.keepNothing();
         return;
     }
     valid_ = SetupFlow::open(p_.settingsDir, p_.origin, p_.guard, flow_);
@@ -433,6 +449,7 @@ bool SetupHost::radiosListed() const {
 }
 
 Screen SetupHost::screen() const {
+    if (mode_ == Mode::Place) { return Screen::Location; }
     if (mode_ == Mode::Sheet) { return sheetAsk_ ? Screen::FixAsk : (radiosListed() ? Screen::Radios : Screen::Radio); }
     if (flow_.blocked()) { return Screen::Blocked; }
     if (welcome_) { return Screen::Welcome; }
@@ -794,6 +811,11 @@ SetupView SetupHost::view() {
                 ++shown;
             }
         }
+        if (mode_ == Mode::Place) {
+            v.buttons.push_back(button("place.cancel", tr("Not now"), 2));
+            v.buttons.push_back(button("place.save", tr("Save"), 0, flow_.location().positionSet));
+            break;
+        }
         v.buttons.push_back(button("loc.decline", tr("I'd rather not say"), 2));
         v.buttons.push_back(button("next", tr("Next"), 0, flow_.canNext()));
         break;
@@ -875,6 +897,25 @@ bool SetupHost::act(const std::string& idIn, int arg, const std::string& text) {
         closed_ = true;
         openFoxSdr_ = true;
         return true;
+    }
+    if (mode_ == Mode::Place) {
+        if (id == "place.cancel") { closed_ = true; return true; }
+        if (id == "place.save") {
+            const LocationAnswer& l = flow_.location();
+            if (!l.positionSet) { return false; }
+            bool ok = false;
+            if (p_.finish.setPosition) {
+                ok = p_.finish.setPosition(l.latDeg, l.lonDeg);
+            } else if (!p_.finish.configPath.empty()) {
+                ok = savePositionToFile(p_.finish.configPath, l.latDeg, l.lonDeg);
+            }
+            result_.done = true;
+            result_.configSaved = ok;
+            if (!ok) { result_.note = tr("Your place could not be kept."); }
+            closed_ = true;
+            return true;
+        }
+        if (id.rfind("loc.", 0) != 0 || id == "loc.decline") { return false; }   // nothing of the setup's other steps exists here
     }
     if (mode_ == Mode::Sheet) {
         if (id == "fix.no") { closed_ = true; return true; }

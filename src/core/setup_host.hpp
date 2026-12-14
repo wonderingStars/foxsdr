@@ -160,14 +160,18 @@ struct SetupView {
 struct FinishPorts {
     std::string configPath;                                   // config.json of this profile ("" = a hermetic run: nothing is saved)
     bool storePackage = false;
-    // SV1's one writer of the saved view choice (Simple / Standard). Returns false when it could not be saved.
+    // SV1's one writer of the saved Simple view choice, called with EVERY look (Simple turns it on, the others off). Returns false when it could not be saved. Store 2 of setLook().
     std::function<bool(Look)> saveViewChoice;
+    // Store 1 of setLook(): AppConfig::uiLook through the running engine's interface half (setupwin::liveLookPorts). Empty: the file.
+    std::function<bool(Look)> saveUiLook;
     // The existing hand-over's remembered window choice (core/window_handover.hpp). Defaults to handover::writeChoice.
     std::function<bool(const std::string& configPath, bool legacy)> saveWindowChoice;
     // The running program's way to apply the outcome (the position, the usage-reports switch, the radio) through the engine's own commands: the engine already holds the settings, and
     // a file written beside it would be overwritten by its next save. When set, it is used INSTEAD of writing config.json (returns true when it applied). A hermetic test, or a run
     // with no engine, leaves it empty and the outcome goes into the file.
     std::function<bool(const SetupOutcome&)> applyToEngine;
+    // Place mode's way to keep the position: the running engine's SET_POSITION in the program. Empty: the file (a run with no engine).
+    std::function<bool(double latDeg, double lonDeg)> setPosition;
 };
 struct HostPorts {
     std::filesystem::path settingsDir;                        // the folder holding config.json
@@ -208,8 +212,9 @@ FinishResult applyFinish(const SetupOutcome& outcome, const FinishPorts& ports);
 // ---- the host --------------------------------------------------------------------------------------------------------------------------------------------------------------------
 class SetupHost {
 public:
-    enum class Mode : std::uint8_t { Setup, Sheet };
+    enum class Mode : std::uint8_t { Setup, Sheet, Place };
     // Setup: the whole flow (new profile, resume or rerun). Sheet: the existing user's "Fix it now?" question, then the Radio step alone.
+    // Place: the country-and-town entry ALONE (SV1's place card, any face that needs a position): no steps before or after it; "Save" keeps the position and closes, "Not now" closes.
     SetupHost(HostPorts ports, Mode mode = Mode::Setup);
     ~SetupHost();
     SetupHost(const SetupHost&) = delete;

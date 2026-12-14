@@ -31,6 +31,7 @@ struct Evaluated {
     std::string detail;
     std::string url;
     std::string copyText;
+    bool undecided = false;   // the listen could not finish (NS1): not "no signal"
     int stage = 0;   // how many rows are good: "furthest along" decides which radio the screen is about
 };
 
@@ -170,11 +171,13 @@ void openAndListen(const Hooks& h, const Candidate& c, Evaluated& ev, bool linux
     }
     setRow(ev.rows, RowId::Opens, RowState::Good, rateText(r.sampleRateHz));
     bool samples = false;
+    bool anyUndecided = false;
     Level level = Level::None;
     if (h.listen) {
         for (int look = 0; look < RadioCheck::kLooks; ++look) {
             const ListenResult l = h.listen(c, look);
             samples = samples || l.gotSamples;
+            anyUndecided = anyUndecided || l.undecided;
             if (l.level != Level::None) { level = l.level; break; }
         }
     }
@@ -190,6 +193,15 @@ void openAndListen(const Hooks& h, const Candidate& c, Evaluated& ev, bool linux
         ev.panelTitle = tr("Your radio could not be opened");
         ev.panelText = tr("The radio opened but sent no samples.");
         finish(ev, Verdict::OpenFailed, EntryStatus::OpenFailed, tr("The radio opened but sent no samples."));
+        return;
+    }
+    if (anyUndecided) {
+        // a look that ran out of time is not a look that heard nothing: say so, offer Check again
+        ev.undecided = true;
+        setRow(ev.rows, RowId::Receives, RowState::NeedsAction, tr("Could not tell yet"));
+        ev.panelTitle = tr("FoxSDR could not tell yet");
+        ev.panelText = tr("It could not listen to the whole band in time. Press Check again.");
+        finish(ev, Verdict::NoSignal, EntryStatus::NoSignal, tr("Works, could not tell yet"));
         return;
     }
     setRow(ev.rows, RowId::Receives, RowState::NeedsAction, tr("Nothing heard"));
@@ -631,6 +643,7 @@ void RadioCheck::setPhaseSnapshot(Verdict v) {
     snap_.waitingLine.clear();
     snap_.url.clear();
     snap_.copyText.clear();
+    snap_.undecided = false;
     snap_.watching = false;
     switch (v) {
     case Verdict::Checking:
@@ -751,6 +764,7 @@ void RadioCheck::finishRun(std::vector<Evaluated>& all, bool cannotCheck, bool v
     snap_.detail = f->detail;
     snap_.url = f->url;
     snap_.copyText = f->copyText;
+    snap_.undecided = f->undecided;
     snap_.undoLine.clear();
     snap_.waitingLine.clear();
     installTarget_.clear();
@@ -783,8 +797,13 @@ void RadioCheck::finishRun(std::vector<Evaluated>& all, bool cannotCheck, bool v
         snap_.subtitle = tr("FoxSDR found it, but it did not open.");
         break;
     case Verdict::NoSignal:
-        snap_.title = tr("Your radio works, but it hears nothing");
-        snap_.subtitle = tr("Check that the antenna is plugged into the radio.");
+        if (snap_.undecided) {
+            snap_.title = tr("Your radio works");
+            snap_.subtitle = tr("FoxSDR could not finish listening yet. Look again, or carry on.");
+        } else {
+            snap_.title = tr("Your radio works, but it hears nothing");
+            snap_.subtitle = tr("Check that the antenna is plugged into the radio.");
+        }
         break;
     case Verdict::CannotCheck:
         snap_.title = tr("FoxSDR could not check your radio");

@@ -4,7 +4,7 @@
 // WHAT THEY DO.
 //   inventory      radiosetup::collectInventory() (the USB bus, what is installed) with the program's own lists folded in (gui/radio_setup_inventory.hpp), exactly as the Radio Setup page does.
 //   open           SCAN_NATIVE_ONLY, then SELECT_SOURCE with the row of THAT radio, then waits (bounded) for the device to be open. RECEIVE ONLY: nothing is ever transmitted.
-//   listen         the any-signal judge (lane NS1's SignalLook, behind ONE function: listenWith). Until NS1's header is in the tree it never claims a signal.
+//   listen         the any-signal judge (lane NS1's SignalLook, behind ONE function: listenWith): heard / not heard / UNDECIDED (too little of the band looked at in time).
 //   release        SELECT_SOURCE of the generator (the engine's own way to let go of a device), so the radio is free for the player.
 //   installDriver  winusb::installWithPrompt (the one Windows prompt, the person's click).
 //   canInstallDriver  false in a Store (MSIX) package.
@@ -50,10 +50,8 @@ struct EngineHookOptions {
     std::function<cascade::core::winusb::Result(const std::string& instanceId)> installDriver;
 };
 
-// The listen, joined to lane NS1's judge. `look` is 0 for the first look and 1 for the second (the second moves the centre so a signal beside the first window is seen). Without NS1's header
-// in the tree it reports whether frames arrived and NEVER a signal.
+// The listen, joined to lane NS1's judge. `look` is 0 for the first look and 1 for the second (the second starts half a step along so a signal between two centres of the first is seen).
 cascade::core::setupcheck::ListenResult listenWith(EngineIo& io, int look);
-bool signalJudgeLinked();
 
 // The row of the n-th radio of `family` in the DEVICES list ("" when none): its SELECT_SOURCE text (the row's fact fact.source.id.<id>).
 std::string rowFor(EngineIo& io, const std::string& family, int nth);
