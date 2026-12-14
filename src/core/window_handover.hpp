@@ -24,6 +24,7 @@
 //   FOXSDR_HANDOVER_RECORD=<file>     launch() appends one line saying what it WOULD start (after the lock check) and starts nothing: a drive script asserts the request
 //                                     (a hand-over that carries a view ends the line with " view=simple" or " view=standard"; one that does not, with nothing more);
 //   FOXSDR_HANDOVER_AT=<n>            the window chooses the other window at its n-th tick (new window) or frame (Legacy window) - the Layouts menu's entry / the button;
+//   FOXSDR_HANDOVER_FACE=simple|standard|legacy   with _AT, the window chooses that face as the mode key's list does (window_mode.hpp); cleared for the program started;
 //   FOXSDR_HANDOVER_NEW_EXE / _LEGACY_EXE   the path of the other program (a build folder keeps the two programs apart; an install keeps them side by side);
 //   FOXSDR_HANDOVER_CHILD_ARGS=<args> appended to the started program's command line (a test starts it bounded: "--frames 60");
 //   FOXSDR_HANDOVER_CHILD_LOG=<file>  the started program's standard output and error are appended to this file (a test reads what the second window printed; a window that has

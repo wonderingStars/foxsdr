@@ -68,6 +68,7 @@ struct Rect {
 struct CaptionLayout {
     float railHeight = 0.0f;
     Rect keys;
+    Rect control;   // 0.99.121: the mode key at the rail's left (gui/mode_key_layout.hpp), a control and never a handle; empty when the rail has none
 };
 
 enum class Zone {

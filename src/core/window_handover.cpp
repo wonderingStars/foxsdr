@@ -368,6 +368,7 @@ bool defaultStarter(const std::string& exe, const std::string& args, const std::
     // choose the other window again at its own tick n and the two would hand over to each other for ever. The arguments were read into `args` before this call.
     const std::string childLog = envOr(kChildLogEnv);
     setEnvVar(kAtEnv, "");
+    setEnvVar("FOXSDR_HANDOVER_FACE", "");   // 0.99.121: the mode key's seam (window_mode.hpp kFaceEnv), likewise not for the program started
     setEnvVar(kChildArgsEnv, "");
     setEnvVar(kChildLogEnv, "");
     setEnvVar(kRecordEnv, "");

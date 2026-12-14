@@ -165,6 +165,7 @@ int main(int argc, char** argv) {
             r.target = cascade::core::handover::Window::New;
             r.configPath = boot.configPath;
             r.safePlugins = boot.safePlugins;
+            r.view = app.handoverView();   // 0.99.121: the mode key's face, so the new window opens in it (Keep for the plain switch key)
             handoverExit.set(r);   // started when this scope's service has let the lock go: handoverExit's destructor, at the end of main()
         }
     }

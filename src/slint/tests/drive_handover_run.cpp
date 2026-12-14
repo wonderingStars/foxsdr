@@ -11,6 +11,10 @@
 //   D6  REAL HAND-OVER, NEW -> LEGACY: the first window is retuned (3.620 MHz), switches at tick 120; the Legacy window comes up (started bounded, 60 frames) and reads the SAME
 //       settings: the frequency the first window left
 //   D7  REAL HAND-OVER, LEGACY -> NEW: the same the other way
+//   D8  THE MODE KEY, LEGACY -> SIMPLE and LEGACY -> STANDARD, the record seam (0.99.121, lane MS1): FOXSDR_HANDOVER_FACE makes the Legacy window choose that face; the record carries the face
+//   D9  THE MODE KEY, NEW -> LEGACY by face: the same record as the Layouts entry, with no face on it
+//   D10 SIMPLE <-> STANDARD IN THE SAME WINDOW: nothing is handed over, nothing recorded, the window stays and ends on its own frames; the saved choice is the view switch's
+//   D11 REAL HAND-OVER, LEGACY -> SIMPLE, then LEGACY -> STANDARD: the new window opens in the face chosen in Legacy (the saved view says so), whatever was saved before
 //
 // Registered with the GUI gate's label (windows are opened).
 //
@@ -108,7 +112,7 @@ void fresh(double centreHz = 7100000.0) {
         std::printf("  REFUSED: the settings would not be silent: %s\n", silentWhy.c_str());
         std::exit(1);   // before any program is started
     }
-    for (const char* k : {h::kRecordEnv, h::kAtEnv, h::kChildArgsEnv, h::kChildLogEnv, h::kFromEnv, "FOXSDR_SLINT_RETUNE_PROBE", "FOXSDR_SLINT_MENU"}) { setEnv(k, ""); }
+    for (const char* k : {h::kRecordEnv, h::kAtEnv, h::kChildArgsEnv, h::kChildLogEnv, h::kFromEnv, "FOXSDR_SLINT_RETUNE_PROBE", "FOXSDR_SLINT_MENU", "FOXSDR_HANDOVER_FACE"}) { setEnv(k, ""); }
     setEnv(h::kLegacyExeEnv, FOXSDR_LEGACY_EXE);
     setEnv(h::kNewExeEnv, FOXSDR_SLINT_EXE);
     setEnv("CASCADE_CONFIG_TEST", g_cfg.string());   // a bounded run's settings file: the one a real run of this profile uses
@@ -303,6 +307,91 @@ int main() {
         if (!line.empty()) { std::sscanf(line.c_str(), "config applied: mode=%*s center=%lf", &centre); }
         CHECK(centre == 14070000.0);
         CHECK(count(out, "config applied") == 1);
+        CHECK(h::readChoice(g_cfg.string()) == h::Window::New);
+    }
+
+    // --- D8: THE MODE KEY, LEGACY -> SIMPLE / STANDARD, the record seam ----------------------------------------------------------------------------------------
+    for (const char* face : {"simple", "standard"}) {
+        fresh();
+        CHECK(h::writeChoice(g_cfg.string(), h::Window::Legacy));
+        const std::string tag = std::string("d8-") + face;
+        seamRecord(tag.c_str());
+        setEnv(h::kAtEnv, "30");
+        setEnv("FOXSDR_HANDOVER_FACE", face);
+        int rc = -1;
+        (void)run(legacy + " --frames 900 2>&1", &rc);
+        const std::string rec = record(tag.c_str());
+        std::printf("    %s: exit %d; record: %s", tag.c_str(), rc, rec.c_str());
+        CHECK(rc == 0);
+        CHECK(count(rec, "launch ") == 1 && rec.find("target=new program=") != std::string::npos && rec.find(" from=legacy") != std::string::npos);
+        CHECK(rec.find(std::string(" view=") + face) != std::string::npos);   // the face chosen in Legacy goes with the hand-over
+        CHECK(h::readChoice(g_cfg.string()) == h::Window::New);
+    }
+    // --- D9: THE MODE KEY, NEW -> LEGACY by face: the Layouts entry's record, with no face on it --------------------------------------------------------------------
+    {
+        fresh();
+        seamRecord("d9");
+        setEnv(h::kAtEnv, "20");
+        setEnv("FOXSDR_HANDOVER_FACE", "legacy");
+        int rc = -1;
+        (void)run(slint + " --frames 600 2>&1", &rc);
+        const std::string rec = record("d9");
+        std::printf("    d9: exit %d; record: %s", rc, rec.c_str());
+        CHECK(rc == 0);
+        CHECK(count(rec, "launch ") == 1 && rec.find("target=legacy program=") != std::string::npos && rec.find(" from=new") != std::string::npos);
+        CHECK(rec.find(" view=") == std::string::npos);   // Legacy needs no face
+        CHECK(h::readChoice(g_cfg.string()) == h::Window::Legacy);
+    }
+    // --- D10: SIMPLE <-> STANDARD in the same window: nothing handed over, nothing recorded ----------------------------------------------------------------------------
+    for (const char* face : {"simple", "standard"}) {
+        fresh();
+        const std::string tag = std::string("d10-") + face;
+        seamRecord(tag.c_str());
+        setEnv(h::kAtEnv, "20");
+        setEnv("FOXSDR_HANDOVER_FACE", face);
+        int rc = -1;
+        const std::string out = run(slint + " --frames 80 2>&1", &rc);
+        std::printf("    %s: exit %d; record: [%s]\n", tag.c_str(), rc, record(tag.c_str()).c_str());
+        CHECK(rc == 0);
+        CHECK(record(tag.c_str()).empty());                       // no hand-over
+        CHECK(out.find("frames painted") != std::string::npos);   // the window stayed and ran its frames
+        CHECK(h::readChoice(g_cfg.string()) == h::Window::New);   // the remembered window did not change
+        cascade::core::AppConfig saved;
+        std::string err;
+        CHECK(cascade::core::ConfigStore::load(g_cfg.string(), saved, err));
+        const bool simpleSaved = saved.view3d.find("simpleview") != std::string::npos;
+        CHECK(simpleSaved == (std::string(face) == "simple"));    // the view switch's own saved entry, and no other writer
+    }
+    // --- D11: THE REAL HAND-OVER, LEGACY -> SIMPLE, then LEGACY -> STANDARD ----------------------------------------------------------------------------------------
+    for (const char* face : {"simple", "standard"}) {
+        fresh(14070000.0);
+        CHECK(h::writeChoice(g_cfg.string(), h::Window::Legacy));
+        {   // what was saved before: the OTHER face, so the arrival has to change it
+            cascade::core::AppConfig cfg;
+            std::string err;
+            if (cascade::core::ConfigStore::load(g_cfg.string(), cfg, err)) {
+                cfg.view3d = std::string(face) == "simple" ? "" : "simpleview:1";   // the view switch's own saved entry
+                (void)cascade::core::ConfigStore::save(g_cfg.string(), cfg, err);
+            }
+        }
+        const std::string tag = std::string("d11-") + face;
+        setEnv(h::kAtEnv, "40");
+        setEnv("FOXSDR_HANDOVER_FACE", face);
+        setEnv(h::kChildArgsEnv, "--frames 80");
+        setEnv(h::kChildLogEnv, (g_dir / (tag + ".child.txt")).string());
+        int rc = -1;
+        (void)run(legacy + " 2>&1", &rc);
+        const std::string out = waitChildLog(g_dir / (tag + ".child.txt"));
+        std::this_thread::sleep_for(std::chrono::seconds(3));   // the bounded new window ends itself and writes its last save
+        cascade::core::AppConfig saved;
+        std::string err;
+        const bool loaded = cascade::core::ConfigStore::load(g_cfg.string(), saved, err);
+        const bool simpleSaved = saved.view3d.find("simpleview") != std::string::npos;
+        std::printf("    %s: exit %d; the new window came up %s; saved view3d [%s]\n", tag.c_str(), rc, out.find("config applied") != std::string::npos ? "yes" : "NO", saved.view3d.c_str());
+        CHECK(rc == 0);
+        CHECK(loaded);
+        CHECK(count(out, "config applied") == 1);
+        CHECK(simpleSaved == (std::string(face) == "simple"));   // it opened in the face chosen in Legacy
         CHECK(h::readChoice(g_cfg.string()) == h::Window::New);
     }
 
