@@ -1268,6 +1268,16 @@ void testTwoRadiosNextBlockAndTuneOne() {
     CHECK(passUntil(d.eng, [&] { return fact(s, "airband.block").rfind("Block 2 of 2", 0) == 0; }, 10000));
     CHECK(std::fabs(radioState(s, 2).centreHz - 125.0e6) < 10000.0);
     CHECK_EQ(radioState(s, 1).centreHz, kAdsbHz);
+    // SQUELCH and HOLD with radio 1 selected rebuild radio 2's monitor (a new set on radio 2's runner) and never touch radio 1: it stays on 1090 MHz with no set of the monitor's.
+    CHECK_EQ(pumped(d.eng, s, op(FOXAPP_OP_AIRBAND, 4, 0, -62.0)).status(), FOXAPI_OK);
+    CHECK_EQ(pumped(d.eng, s, op(FOXAPP_OP_AIRBAND, 5, 0, 3.0)).status(), FOXAPI_OK);
+    CHECK(passUntil(d.eng, [&] { return listening(s) && fact(s, "airband.radio") == "2" && Access::runnerHasSet(d.eng, 1); }));
+    passes(d.eng, 6);
+    CHECK_EQ(fact(s, "airband.radio"), std::string("2"));
+    CHECK_EQ(fact(s, "airband.squelchDb"), std::string("-62.0"));
+    CHECK_EQ(radioState(s, 1).centreHz, kAdsbHz);
+    CHECK(radioRunning(s, 1));
+    CHECK(!Access::runnerHasSet(d.eng, 0));
     // TUNE ONE with radio 1 selected tunes radio 2 (the monitor's), stops the monitor, and leaves radio 1 alone.
     const std::uint64_t id = row(s, "Tower").id;
     CHECK_EQ(pumped(d.eng, s, op(FOXAPP_OP_AIRBAND, 6, static_cast<long long>(id))).status(), FOXAPI_OK);
