@@ -69,8 +69,10 @@ struct LegendEntry {
     std::string label;          // English key
     std::uint32_t rgba = 0;     // 0xRRGGBBAA
 };
-// The legend rows the layers that are on add (after the altitude rows the map already has).
-std::vector<LegendEntry> layerLegend(const LayerSet& set, bool workedHeardShown);
+// The legend rows the layers that are on add (after the altitude rows the map already has). A KEY ROW EXPLAINS A MARK THE PAGE DRAWS (0.99.121, a tester on 0.99.120: "are the ribbon colors for
+// 'Airspace or footprint' or 'APRS path' still valid? If not can you remove them from the key?"): "Airspace or footprint" is there only while a closed outline is on the map (`closedOutlines`),
+// "APRS path" only while a path of the APRS kind is (`aprsPaths`), and each only while its layer's switch is on; both switches are on by default, so a switch alone told nothing.
+std::vector<LegendEntry> layerLegend(const LayerSet& set, bool workedHeardShown, bool closedOutlines, bool aprsPaths);
 // The attribution line: `base` (the basemap's or the coastline's), then the credit of each layer that is on, joined with " | ".
 std::string creditLine(const std::string& base, const LayerSet& set, const std::function<std::string(const std::string&)>& tr);
 

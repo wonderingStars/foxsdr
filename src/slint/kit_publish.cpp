@@ -31,6 +31,7 @@
 #include "desk_logic.hpp"
 #include "mapj_logic.hpp"
 #include "model_reuse.hpp"
+#include "page_keep.hpp"
 #include "mapicons_logic.hpp"
 #include "gui/aircraft_icon_pixels.hpp"   // the silhouettes' pictures: included from this one unit (the header says so)
 
@@ -1789,35 +1790,6 @@ PageTab KitPublisher::pageModel(const Page& p, const FoxReceiverState& state, st
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
-namespace {
-// The lists of a page the window already holds are updated in place (model_reuse.hpp), so the rows under a pressed mouse button survive a publish.
-void keepPageModels(const PageTab& old, PageTab& t) {
-    using foxsdr::slinthost::reuseModelFrom;
-    t.presets = reuseModelFrom(old.presets, t.presets);
-    t.head.sections = reuseModelFrom(old.head.sections, t.head.sections);
-    t.runs_on = reuseModelFrom(old.runs_on, t.runs_on);
-    t.fields = reuseModelFrom(old.fields, t.fields);
-    t.lines = reuseModelFrom(old.lines, t.lines);
-    t.lines_strip = reuseModelFrom(old.lines_strip, t.lines_strip);
-    t.bars = reuseModelFrom(old.bars, t.bars);
-    t.columns = reuseModelFrom(old.columns, t.columns);
-    t.rows = reuseModelFrom(old.rows, t.rows);
-    t.widths = reuseModelFrom(old.widths, t.widths);
-    t.map.targets = reuseModelFrom(old.map.targets, t.map.targets);
-    t.map.legend = reuseModelFrom(old.map.legend, t.map.legend);
-    t.map.list_columns = reuseModelFrom(old.map.list_columns, t.map.list_columns);
-    t.map.list_rows = reuseModelFrom(old.map.list_rows, t.map.list_rows);
-    t.map.list_widths = reuseModelFrom(old.map.list_widths, t.map.list_widths);
-    t.map.j.layers = reuseModelFrom(old.map.j.layers, t.map.j.layers);
-    t.map.j.grid_labels = reuseModelFrom(old.map.j.grid_labels, t.map.j.grid_labels);
-    // THE 3D GLOBE'S COLUMN (drive fixes 4, item 4): the Satellites globe's controls, chips and labels change on every publish (the satellites move), and a list handed over as a new model rebuilt
-    // FOOTPRINT, GROUND TRACKS, NIGHT SIDE and the satellite chips under a real press; a scripted click presses and releases inside one tick and never showed it.
-    t.globe.labels = reuseModelFrom(old.globe.labels, t.globe.labels);
-    t.globe.controls = reuseModelFrom(old.globe.controls, t.globe.controls);
-    t.globe.readouts = reuseModelFrom(old.globe.readouts, t.globe.readouts);
-    t.globe.chips = reuseModelFrom(old.globe.chips, t.globe.chips);
-}
-}  // namespace
 
 void KitPublisher::publishPages(const FoxReceiverState& state) {
     feedMapSurfaces(state);   // lane J: the replay's clock, the recorder and the coverage model, for every open map page
@@ -1842,7 +1814,7 @@ void KitPublisher::publishPages(const FoxReceiverState& state) {
         PageTab t = pageModel(p, state, sig);
         if (sigs_.changed("page:" + p.id, sig)) {
             // a list handed over as a new model rebuilds its rows, and a press made on a row a moment before is lost (a real hand: 50 to 150 ms; the drive's Layers switches and list rows)
-            if (const auto old = pagesModel_->row_data(i)) { keepPageModels(*old, t); }
+            if (const auto old = pagesModel_->row_data(i)) { foxsdr::slinthost::keepPageModels(*old, t); }   // (page_keep.hpp)
             pagesModel_->set_row_data(i, std::move(t));
         }
     }

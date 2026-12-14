@@ -69,6 +69,31 @@ public:
         return std::string();
     }
 
+    // A press that stays down until `release` (0.99.121): the pointer goes to the control's centre and presses, and the window is let to publish again before the button comes up.
+    std::string hold(const std::string& labelSpec) override {
+        if (held_) { return "a press is already held: release it first"; }
+        std::optional<slint::testing::ElementHandle> e;
+        std::string why = find(labelSpec, e);
+        if (!why.empty()) { return why; }
+        float x = 0, y = 0;
+        why = centre(labelSpec, *e, x, y);
+        if (!why.empty()) { return why; }
+        auto& w = ui_->window();
+        w.dispatch_pointer_move_event(slint::LogicalPosition({x, y}));
+        w.dispatch_pointer_press_event(slint::LogicalPosition({x, y}), slint::PointerEventButton::Left);
+        held_ = true;
+        heldX_ = x;
+        heldY_ = y;
+        return std::string();
+    }
+
+    std::string release() override {
+        if (!held_) { return "no press is held: `hold` one first"; }
+        held_ = false;
+        ui_->window().dispatch_pointer_release_event(slint::LogicalPosition({heldX_, heldY_}), slint::PointerEventButton::Left);
+        return std::string();
+    }
+
     std::string type(const std::string& labelSpec, const std::string& text) override {
         std::optional<slint::testing::ElementHandle> e;
         std::string why = find(labelSpec, e);
@@ -410,6 +435,10 @@ private:
     ShotWriter shot_;
     RadioHook radio_;
     RadioSourceHook radioSource_;
+    // the press `hold` left down: where, so `release` lets go on the same spot
+    bool held_ = false;
+    float heldX_ = 0;
+    float heldY_ = 0;
     // the dropdown the last `choose` opened: where its key is, and what its list showed at the last wheel turn
     bool keyKnown_ = false;
     float keyX_ = 0;

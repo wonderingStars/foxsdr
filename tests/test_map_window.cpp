@@ -128,6 +128,7 @@ struct AppWindowTestAccess {
     static void drawMapRows(AppWindow& a) { a.drawMapPageSections(); }
     static void drawWindowRows(AppWindow& a) { a.drawPluginWindowRows(); }
     static void drawTargetList(AppWindow& a, AppWindow::MapPage& page) { a.drawTrackList(page, a.hostTracks(), a.hostUnplacedTracks()); }  // (B16: the list takes the targets heard without a position beside the placed ones)
+    static void drawEmptyTargetList(AppWindow& a, AppWindow::MapPage& page) { const std::vector<cascade::core::HostTrack> none; a.drawTrackList(page, none, none); }   // (0.99.121: a list with no rows)
     static void drawDetails(AppWindow& a) { a.drawTargetDetailsSection(); }
     static std::string& detailsId(AppWindow& a) { return a.detailsTrackId_; }
     static const cascade::core::HostTrack* findVisible(AppWindow& a, const std::string& id) { return a.findVisibleTrack(id); }
@@ -621,6 +622,42 @@ void testRegisterAndDetails(AppWindow& a) {
     std::printf("      the details of G14A2 drawn; a stale or unknown id reads \"No longer being reported\"; none chosen says so\n");
 }
 
+// THE COLUMNS BUTTON ON AN EMPTY LIST (0.99.121, a tester on 0.99.120): the button used to be drawn only when the list had rows, so with nothing heard yet (or every target off the screen
+// with "On screen only" ticked) there was no way to choose the columns BEFORE the first aircraft arrived. It is there with the list empty, in both of the empty list's two wordings, and
+// it opens the same menu.
+void testColumnsOnEmptyList(AppWindow& a) {
+    std::printf("  E1: the Columns button is there, and opens its menu, with no rows in the list\n");
+    auto& page = Access::pages(a)[0];
+    drawPlugins(a);
+    // the list with rows, for the contrast: the button is there
+    frame(a, [&] { Access::drawTargetList(a, page); }, true);
+    CHECK(has(g_text, "F-G14A1"));
+    CHECK(has(g_text, "Columns"));
+    // no rows at all: "No targets." and the Columns button
+    frame(a, [&] { Access::drawEmptyTargetList(a, page); }, true);
+    CHECK(has(g_text, "No targets."));
+    CHECK(!has(g_text, "F-G14A1"));
+    CHECK(has(g_text, "Columns"));
+    // pressed, it opens the menu: the ticks and Reset to default are drawn
+    CHECK(!has(g_text, "Reset to default"));
+    CHECK(clickItem(a, [&] { Access::drawEmptyTargetList(a, page); }, cascade::i18n::trId("Columns")));
+    frame(a, [&] { Access::drawEmptyTargetList(a, page); }, true);
+    CHECK(has(g_text, "Reset to default"));
+    CHECK(has(g_text, "Altitude"));
+    // the other empty list: targets exist but "On screen only" hides every one of them ("No targets on screen.")
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, true);   // the menu closed again, so nothing of it is left open for the next test
+    frame(a, [&] { Access::drawEmptyTargetList(a, page); });
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, false);
+    frame(a, [&] { Access::drawEmptyTargetList(a, page); });
+    const bool was = Access::onScreenOnly(a);
+    Access::onScreenOnly(a) = true;
+    frame(a, [&] { Access::drawTargetList(a, page); }, true);
+    if (has(g_text, "No targets on screen.")) {   // (whether the fixture's targets are on the map as last drawn is the page view's; both wordings must carry the button)
+        CHECK(has(g_text, "Columns"));
+    }
+    Access::onScreenOnly(a) = was;
+}
+
 // WITH NO POSITION: the register says why its distance and bearing are empty.
 void testRegisterWithoutPosition() {
     std::printf("  E2: with no position the register says its distance and bearing need one\n");
@@ -822,6 +859,7 @@ int main() {
         testWedgeClear(a);
         testOffers(a);
         testRegisterAndDetails(a);
+        testColumnsOnEmptyList(a);
         testRows(a);
         testOnScreenOnlyIsConfig(a);
         testListColumnsAreConfig(a);

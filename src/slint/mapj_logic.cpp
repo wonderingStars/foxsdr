@@ -111,15 +111,15 @@ bool LayerSet::set(Layer l, bool value) {
     return true;
 }
 
-std::vector<LegendEntry> layerLegend(const LayerSet& set, bool workedHeardShown) {
+std::vector<LegendEntry> layerLegend(const LayerSet& set, bool workedHeardShown, bool closedOutlines, bool aprsPaths) {
     std::vector<LegendEntry> out;
     if (set.get(Layer::AdsbHeat)) {
         out.push_back({FOX_TR_NOOP("Heard rarely"), heatRgba(0.1)});
         out.push_back({FOX_TR_NOOP("Heard often"), heatRgba(0.95)});
     }
     if (set.get(Layer::AdsbRange)) { out.push_back({FOX_TR_NOOP("Range, last 24 h"), outlineRgba(-1)}); }
-    if (set.get(Layer::Airspaces)) { out.push_back({FOX_TR_NOOP("Airspace or footprint"), rgba(240, 170, 60, 255)}); }
-    if (set.get(Layer::AprsPaths)) { out.push_back({FOX_TR_NOOP("APRS path"), rgba(200, 200, 200, 255)}); }
+    if (set.get(Layer::Airspaces) && closedOutlines) { out.push_back({FOX_TR_NOOP("Airspace or footprint"), rgba(240, 170, 60, 255)}); }
+    if (set.get(Layer::AprsPaths) && aprsPaths) { out.push_back({FOX_TR_NOOP("APRS path"), rgba(200, 200, 200, 255)}); }
     if (set.get(Layer::Locators) && workedHeardShown) {
         out.push_back({FOX_TR_NOOP("Heard square"), rgba(70, 170, 230, 255)});
         out.push_back({FOX_TR_NOOP("Worked square"), rgba(70, 200, 90, 255)});

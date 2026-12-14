@@ -109,6 +109,8 @@ const char* verbName(Verb v) {
         case Verb::Dump: return "dump";
         case Verb::Radio: return "radio";
         case Verb::TabTo: return "tabto";
+        case Verb::Hold: return "hold";
+        case Verb::Release: return "release";
     }
     return "?";
 }
@@ -140,6 +142,7 @@ Script parseInputScript(const std::string& text) {
     int lineNo = 0;
     long cursorTick = 1;
     bool anyStep = false;
+    int heldLine = 0;   // the script line of a `hold` not yet followed by its `release`
     while (std::getline(in, line)) {
         ++lineNo;
         if (!line.empty() && line.back() == '\r') { line.pop_back(); }
@@ -183,6 +186,11 @@ Script parseInputScript(const std::string& text) {
         if (verb == "click" || verb == "press") {
             st.verb = verb == "click" ? Verb::Click : Verb::Press;
             if (!c.quoted(st.label) || st.label.empty()) { bad(verb + " takes a quoted label"); continue; }
+        } else if (verb == "hold") {
+            st.verb = Verb::Hold;
+            if (!c.quoted(st.label) || st.label.empty()) { bad("hold takes a quoted label"); continue; }
+        } else if (verb == "release") {
+            st.verb = Verb::Release;
         } else if (verb == "type") {
             st.verb = Verb::Type;
             if (!c.quoted(st.label) || st.label.empty()) { bad("type takes a quoted label"); continue; }
@@ -303,14 +311,23 @@ Script parseInputScript(const std::string& text) {
         if (ok && !c.atEnd()) { bad("trailing words after the " + verb); continue; }
         int index = 1;
         std::string probe = st.label;
-        if ((st.verb == Verb::Click || st.verb == Verb::Press || st.verb == Verb::Type || st.verb == Verb::Slider || st.verb == Verb::Drag || st.verb == Verb::Choose || st.verb == Verb::Expect || st.verb == Verb::TabTo) && !splitLabelIndex(probe, index)) {
+        if ((st.verb == Verb::Click || st.verb == Verb::Press || st.verb == Verb::Hold || st.verb == Verb::Type || st.verb == Verb::Slider || st.verb == Verb::Drag || st.verb == Verb::Choose || st.verb == Verb::Expect || st.verb == Verb::TabTo) && !splitLabelIndex(probe, index)) {
             bad("a label's #index counts from 1: \"" + st.label + "\"");
             continue;
+        }
+        // a held press is let go before the next one is held and before the script ends (a press left down would carry into the next step as a drag)
+        if (st.verb == Verb::Hold) {
+            if (heldLine != 0) { bad("hold: the press held at line " + std::to_string(heldLine) + " has not been released"); continue; }
+            heldLine = lineNo;
+        } else if (st.verb == Verb::Release) {
+            if (heldLine == 0) { bad("release: no press is held (hold \"<label>\" first)"); continue; }
+            heldLine = 0;
         }
         cursorTick = tick;
         anyStep = true;
         out.steps.push_back(std::move(st));
     }
+    if (heldLine != 0) { out.errors.push_back("line " + std::to_string(heldLine) + ": hold: the press is never released (the script ends with the button down)"); }
     return out;
 }
 
@@ -375,6 +392,8 @@ void Driver::tick(long tick, const std::function<void(const std::string&)>& say)
         switch (st.verb) {
             case Verb::Click: head += " \"" + st.label + "\""; why = target_.click(st.label); break;
             case Verb::Press: head += " \"" + st.label + "\""; why = target_.press(st.label); break;
+            case Verb::Hold: head += " \"" + st.label + "\""; why = target_.hold(st.label); break;
+            case Verb::Release: why = target_.release(); break;
             case Verb::Type: head += " \"" + st.label + "\" \"" + st.text + "\""; why = target_.type(st.label, st.text); break;
             case Verb::Key: head += " " + st.text; why = target_.key(st.text); break;
             case Verb::Slider: head += " \"" + st.label + "\" " + std::to_string(st.number); why = target_.slider(st.label, st.number); break;

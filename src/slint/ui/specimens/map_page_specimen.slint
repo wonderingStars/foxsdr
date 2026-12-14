@@ -7,12 +7,14 @@ import { MapTarget, LegendRow } from "../map.slint";
 import { TableRow } from "../table.slint";
 import { PresetKeyModel } from "../presets.slint";
 import { SettingField } from "../forms.slint";
-import { MapJModel } from "../mapj.slint";
+import { MapJModel, MapJEvents } from "../mapj.slint";
 import { GpsRow } from "../system_bank.slint";
 import { TipLayer } from "../tooltip.slint";
 import { TornWindow } from "../tabs.slint";
 export { Theme, Skin, Workbench }
 export { KitEvents } from "../pages.slint";
+export { MapJEvents }   // the map page's one callback (the Columns menu is read through it)
+export { MapColumnChoice } from "../pages.slint";
 export { PageTab, MapModel, MapExtras, MapTarget, LegendRow, TableRow, PresetKeyModel, SettingField, MapJModel, GpsRow }
 
 export component MapPageSpecimen inherits Window {
