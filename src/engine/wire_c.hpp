@@ -14,15 +14,18 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
 
+#include "engine/wire_c_open.hpp"
 #include "engine/wire_c_power.hpp"
 #include "core/rds_log.hpp"
 #include "engine/wire_c_cat.hpp"
@@ -108,6 +111,10 @@ public:
     // the carrying-out of a confirmed open (plugin_abi.h request_open_url / _library_folder); empty = the system's own (wire_c_open.hpp). TESTS set it.
     std::function<bool(const std::string& what, bool isFolder, std::string& why)> openTarget;
     std::string openLast;   // the last confirmed open's outcome, a sentence
+    // THE SYSTEM'S OPEN IS MADE ON A THREAD OF ITS OWN (wire_c_open.hpp openBounded): the control pass waits for it at most openWait, and a run that has not answered by then waits here
+    // in openPending until the pass that finds it done (pumpWireC) writes its outcome into openLast. TESTS shorten openWait.
+    std::shared_ptr<PendingOpen> openPending;
+    std::chrono::milliseconds openWait{2000};
     std::string catEmuApplied = "0|kenwood-ts480|0|0";   // the settings it was last configured with (the defaults: nothing to do at the first pass)
     std::uint64_t catEmuSeen = 0;         // clients and commands the last published fact block counted
     bool catEmuNotice = false;            // an older version's saved "listen on every address" was read as this computer only (R4-01): the page says so, once

@@ -30,6 +30,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <atomic>
 #include <chrono>
+#include <mutex>
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
@@ -165,6 +166,11 @@ struct AppWindowTestAccess {
     static bool inStall(Engine& e) { return e.controlInStallForTest_.load(); }
     static double worstGapMs(Engine& e) { return e.controlWatchdog_.worstGapMs(); }
     static unsigned controlPauses(Engine& e) { return e.controlWatchdog_.pausesTaken(); }
+    static void abandonWait(Engine& e, int ms) { e.controlAbandonWait_ = std::chrono::milliseconds(ms); }
+    static bool exited(Engine& e) {
+        std::lock_guard<std::mutex> lk(e.controlExitMutex_);
+        return e.controlExited_;
+    }
 };
 }  // namespace cascade::gui
 
@@ -404,6 +410,34 @@ int main() {
         CHECK(tookMs <= static_cast<double>(stallMs) + 250.0);   // a pass's tail and the TX stop, generously
         CHECK(!e.controlThreadRunning());
         e.shutdown();
+    }
+
+    // I: the last bound (0.99.121, rows 78/82: the 0.99.120 field report's quit waited 67 s for a control thread that was 35 s inside the system's shell, and the window thread was
+    // the one waiting). A pass that outlasts kControlJoinWait AND the abandon wait is LET GO: stopControlThread returns at the abandon wait, controlAbandoned() says so, and the Engine
+    // is not destroyed until the thread has come back (this test waits for it). The stand-in stall is the blocked call.
+    {
+        Engine e;
+        e.initialise();
+        e.startControlThread(opts);
+        A::abandonWait(e, static_cast<int>(Engine::kControlJoinWait.count()) + 400);
+        const int stallMs = static_cast<int>(Engine::kControlJoinWait.count()) + 3000;
+        A::stall(e, stallMs);
+        CHECK(waitFor([&] { return A::inStall(e); }, 5000) >= 0.0);   // (generous: a loaded machine starts a pass late)
+        const auto i0 = Clock::now();
+        e.stopControlThread();
+        const double tookMs = msSince(i0);
+        std::printf("I: stop during a %d ms stall with the abandon wait at %lld ms: returned after %.0f ms, abandoned=%d\n", stallMs,
+                    static_cast<long long>(Engine::kControlJoinWait.count()) + 400, tookMs, e.controlAbandoned() ? 1 : 0);
+        CHECK(e.controlAbandoned());
+        CHECK(tookMs < static_cast<double>(stallMs) - 1000.0);          // it did not wait out the stall
+        CHECK(tookMs >= static_cast<double>(Engine::kControlJoinWait.count()));
+        CHECK(!A::exited(e));                                           // the thread is still inside the call
+        // shutdownQuiesce stops at an abandoned thread: nothing it does touches the thread's engine state
+        e.shutdownQuiesce();
+        CHECK(e.controlAbandoned());
+        // the thread comes back by itself and the Engine may go
+        CHECK(waitFor([&] { return A::exited(e); }, 6000) >= 0.0);
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));   // its last notify, after it says it has exited
     }
 
     // F: destroyed with the thread running.

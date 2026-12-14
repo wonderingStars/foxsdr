@@ -27,6 +27,7 @@
 #include "core/receiver_tables.hpp"
 #include "core/sys_first_run.hpp"
 #include "core/thread_beats.hpp"
+#include "engine/shutdown_guard.hpp"
 #include "source/soundcard_source.hpp"
 
 namespace cascade::engine {
@@ -610,7 +611,8 @@ void EngineService::saveNow() {
     // A save that must be CURRENT (the first, the final): the engine hands over its half as it is now, not as
     // the last pass left it. Only ever called with the control thread not running (before it starts, after
     // the quiesce joined it).
-    engine_.publishConfig();
+    // A control thread that was LET GO (Engine::controlAbandoned) is inside a call that does not return and still owns the engine's state: the snapshot it last published is saved.
+    if (!engine_.controlAbandoned()) { engine_.publishConfig(); }
     requestSave(engine_.configSnapshot());
 }
 
@@ -676,17 +678,24 @@ void EngineService::stop() {
 
     engine_.shutdownQuiesce();
 
+    // THE CONTROL THREAD WAS LET GO (Engine::stopControlThread, kControlAbandonWait): it is inside a call that does not return - 0.99.120 field report, 35 s inside the system's shell,
+    // the quit 67 s in its join. What the pass still owns is skipped (the receiver's stop and the plugins' release; saveNow() saves the snapshot the engine last published instead of
+    // publishing a fresh one); what needs nothing of it is done below as ever - the clean-exit marker (the person asked for this quit) and the save waited for within its bound - and
+    // the process then ends (endAfterAbandon) instead of the drain.
+    const bool abandoned = engine_.controlAbandoned();
     if (persistent()) { saveNow(); }
 
     // The deliberate wedge in the place the real one lives: the stretch around the receiver's stop, where the bounded driver waits are spent. A bounded
     // run's test seam only (ServiceOptions::shutdownStallMs); printed so a test can prove the process is inside it.
     if (options_.shutdownStallMs > 0) { wedge("shutdown-stall", "the teardown", options_.shutdownStallMs); }
 
-    phase(cascade::core::breadcrumb::Phase::ShutdownStoppingReceiver);
-    engine_.shutdownStop();
+    if (!abandoned) {
+        phase(cascade::core::breadcrumb::Phase::ShutdownStoppingReceiver);
+        engine_.shutdownStop();
 
-    phase(cascade::core::breadcrumb::Phase::ShutdownUnloadingPlugins);
-    engine_.shutdownRelease();
+        phase(cascade::core::breadcrumb::Phase::ShutdownUnloadingPlugins);
+        engine_.shutdownRelease();
+    }
 
     // The deliberate wedge in THIS stage - the one the plugins' own code runs in. A bounded run's test seam
     // only (ServiceOptions::unloadStallMs); printed so a test can prove the process is inside it before it
@@ -715,7 +724,23 @@ void EngineService::stop() {
         }
     }
 
+    if (abandoned) {
+        endAfterAbandon();
+        return;
+    }
     engine_.shutdownDrain(drainDeadline);
+}
+
+// THE PROCESS ENDS HERE when the control thread was let go (stop(), above): the teardown that needs it cannot run, the settings are saved and the marker written, and the
+// Engine must not be destroyed under the thread. The sentinel's last phase is set so the run reads as a finished one (it was ended on purpose: the person asked to quit).
+void EngineService::endAfterAbandon() {
+    cascade::core::diagLogf("engine: the quit goes on without the control thread: settings saved, process ended");
+    phase(cascade::core::breadcrumb::Phase::Finished);
+    if (options_.abandonedEnd) {
+        options_.abandonedEnd(0);
+        return;
+    }
+    ShutdownGuard::endProcess(0);
 }
 
 }  // namespace cascade::engine

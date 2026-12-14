@@ -19,6 +19,7 @@
 #include <string>
 #include <vector>
 
+#include "async_list.hpp"
 #include "core/sys_bundle.hpp"
 #include "core/sys_profiles.hpp"
 #include "core/sys_reset.hpp"
@@ -149,6 +150,9 @@ struct SyncReport {
     std::vector<std::string> conflictNames;
 };
 
+// THE SETTINGS-BUNDLES FOLDER IS LISTED OFF THE WINDOW THREAD (async_list.hpp: the window asks and takes, never waits; 0.99.120 field report at SettingsKeeper::listBundles).
+using BundleLister = foxsdr::slintasync::AsyncList<std::string>;
+
 class SettingsKeeper {
 public:
     explicit SettingsKeeper(KeeperDirs dirs) : d_(std::move(dirs)) {}
@@ -160,7 +164,8 @@ public:
     ExportOut exportTo(const fs::path& dir, const std::string& stamp, const std::string& appVersion) const;
     ExportOut backupNow(const std::string& stamp, const std::string& appVersion, int keep) const;
     // *.foxsdr-bundle in a folder, newest first by name; at most `limit`
-    std::vector<std::string> listBundles(const fs::path& dir, std::size_t limit = 50) const;
+    std::vector<std::string> listBundles(const fs::path& dir, std::size_t limit = 50) const { return listBundlesIn(dir, limit); }
+    static std::vector<std::string> listBundlesIn(const fs::path& dir, std::size_t limit = 50);
     ImportPreview previewImport(const fs::path& file) const;
 
     std::vector<std::string> profileNames() const;

@@ -6,6 +6,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "engine/engine.hpp"
 #include "engine/net_radio_rows.hpp"   // lane F2: the network radio rows
+#include "engine/shutdown_guard.hpp"   // 0.99.121: ShutdownGuard::endProcess, for an engine whose control thread was let go
 #include "engine/slow_pass_step.hpp"
 #include "engine/wire_a.hpp"   // wire-a
 #include "core/companion_programs.hpp"   // companion applications shelf
@@ -289,6 +290,7 @@ void Engine::frameKick() {
 // specific needs doing, and detaching is the only safe choice. Proven with
 // tests/test_engine_fallback_teardown.cpp (a throwing constructor seam).
 Engine::~Engine() {
+    abandonedControlThreadGuard();
     if (consentWatch_) { consentWatch_->abandonWaits(); }   // (a sender waiting for the settings file lets go of the hook at once)
     cascade::core::consent::clearSendHook(this);   // two copies (brief 83)
     consentFlush(1500);
@@ -310,6 +312,18 @@ Engine::~Engine() {
     if (void* const t = passTimer_.exchange(nullptr); t != nullptr) { (void)::CloseHandle(static_cast<HANDLE>(t)); }
     if (void* const e = passWakeEvent_.exchange(nullptr); e != nullptr) { (void)::CloseHandle(static_cast<HANDLE>(e)); }
 #endif
+}
+
+void Engine::abandonedControlThreadGuard() {
+    if (!controlAbandoned_.load()) { return; }
+    {
+        std::lock_guard<std::mutex> lk(controlExitMutex_);
+        if (controlExited_) { return; }   // the thread came back after all: nothing runs on this Engine any more
+    }
+    // The thread is still inside its call and runs on this object: returning would destroy the Engine under it. The process ends here instead (the quit's last step, as EngineService::stop
+    // would have made it).
+    cascade::core::diagWarnf("engine: ending the process - the control thread is still inside a call that does not return");
+    ShutdownGuard::endProcess(0);
 }
 
 namespace {
@@ -2044,6 +2058,7 @@ void Engine::pollSourceAsync() {
     constexpr auto kNoWait = std::chrono::seconds(0);
     pollNetworkRadioSearch();   // lane F2: the start search, and the answer of the one in flight
     pumpSdrPlayListing();   // (CF3: the SDRplay half of a native listing, when it answers after the listing)
+    pumpLateUsbWalk();      // (0.99.121: the same for a USB walk the listing gave up on)
 
     if (soapyScanPending_ && soapyScanFuture_.valid() &&
         soapyScanFuture_.wait_for(kNoWait) == std::future_status::ready) {
@@ -3681,6 +3696,17 @@ void Engine::scanNative(bool waitForSdrPlay) {
         radioReportsScanLanded(/*native=*/true, /*soapy=*/false);
         return;
     }
+    // THE SEVEN USB WALKS BELOW AND THE UNBOUND ONE FURTHER DOWN ARE LOOKED AT THROUGH A BOUND (usb/bounded_enumeration.hpp, kScanUsbWait): a walk Windows does not answer in time
+    // is given up on, the rows are built from what the last look found, and pumpLateUsbWalk lists again when it answers. (0.99.120 field reports: this thread 5 s inside SetupAPI.)
+    cascade::usb::EnumerationBound usbBound(scanUsbWait_);
+    struct LateNote {
+        const cascade::usb::EnumerationBound& b;
+        ~LateNote() {
+            if (b.late()) {
+                cascade::core::diagWarnf("source: the USB listing did not answer in time (Windows may be busy with a device); showing the radios the last look found until it does");
+            }
+        }
+    } lateNote{usbBound};
     nativeDevices_ = cascade::source::enumerateRtlSdr();
     for (cascade::source::NativeDeviceInfo& d : cascade::source::enumerateHackRf()) {
         nativeDevices_.push_back(std::move(d));
@@ -13690,6 +13716,7 @@ void Engine::shutdownQuiesce() {
     // step below runs on the engine's state with nothing beside it. A no-op
     // with no control thread (the window, today).
     stopControlThread();
+    if (controlAbandoned_.load()) { return; }   // the control thread was let go (stopControlThread): nothing below may run beside it; EngineService::stop ends the quit
 
     // THE RADIO REPORTS' LAST WORD (radio reports, C2), now that nothing runs beside this thread: every open radio closes for `quit`, a session that never
     // opened a radio says so, and the queue gets one bounded send (abortable; quit is not held up by it).
@@ -14191,6 +14218,23 @@ void Engine::stopControlThread() {
             cascade::core::diagWarnf("engine: the pass it is in: the %s step, %lld ms old, of which the thread ran %lld ms (-1: not known)",
                                      cascade::core::stall::passPhaseWord(cascade::core::stall::passPhase()), static_cast<long long>((nowNs - beganNs) / 1000000),
                                      ranMs);
+        }
+        // THE LAST BOUND (kControlAbandonWait, engine.hpp): a thread that is still not back is inside a call that does not return (the 0.99.120 field report: 35 s inside the system's
+        // shell, with the quit waiting 67 s for it). Waiting longer only keeps the person waiting. It is LET GO, not joined, and the quit goes on without it: controlAbandoned() tells
+        // shutdownQuiesce to stop here and EngineService::stop to save the settings and end the process; nothing may destroy this Engine under the thread.
+        {
+            const std::chrono::milliseconds lastWait = std::max(controlAbandonWait_ - kControlJoinWait, std::chrono::milliseconds::zero());
+            std::unique_lock<std::mutex> lk(controlExitMutex_);
+            exited = controlExitCv_.wait_for(lk, lastWait, [this] { return controlExited_; });
+        }
+        if (!exited) {
+            cascade::core::diagWarnf("engine: the control thread is still inside a call that does not return after %lld ms; the quit goes on without it",
+                                     static_cast<long long>(controlAbandonWait_.count()));
+            controlAbandoned_.store(true);
+            controlThread_.detach();
+            controlWatchdog_.stop();
+            controlWatchdogArmed_ = false;
+            return;
         }
     }
     controlThread_.join();

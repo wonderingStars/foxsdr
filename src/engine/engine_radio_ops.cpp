@@ -214,6 +214,14 @@ void Engine::pumpSdrPlayListing() {
     scanNative();  // takes the answer (sdrPlayRowsForScan finds it there) and composes the list with it
 }
 
+void Engine::pumpLateUsbWalk() {
+    const std::uint64_t landed = cascade::usb::lateEnumerationsLanded();
+    if (landed == lateUsbLandedSeen_) { return; }
+    lateUsbLandedSeen_ = landed;
+    cascade::core::diagLogf("source: the USB listing that was late has answered; listing the radios again");
+    scanNative();   // the walks answer from what has just landed
+}
+
 void Engine::showDeviceGain(const std::string& stage) {
     if (rx().device_ == nullptr) { return; }
     for (std::size_t i = 0; i < rx().deviceGainNames_.size() && i < rx().deviceGainsDb_.size(); ++i) {

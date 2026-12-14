@@ -2,6 +2,11 @@
 // bundle, profile and reset models. Scratch folders only (the PID in the name, a folder NAMED foxsdr because the reset's guard demands it); the real settings folder is never named.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <stdexcept>
+#include <thread>
 #include <cmath>
 #include <map>
 #include <cstdio>
@@ -359,6 +364,59 @@ void restoredSheet() {
     CHECK(both);
 }
 
+// ROW 79 (0.99.120 field report): the window thread stood 5.3 s inside the settings-bundles folder's directory_iterator. The lister asks and takes: a listing that blocks (a stand-in
+// that waits for a gate) must not hold the caller, a second ask must not start a second listing, and the names arrive once the listing ends.
+void bundleListerOffThread() {
+    struct Gate {
+        std::mutex m;
+        std::condition_variable cv;
+        bool open = false;
+        std::atomic<int> entered{0};
+        void release() { { std::lock_guard<std::mutex> lk(m); open = true; } cv.notify_all(); }
+    };
+    auto gate = std::make_shared<Gate>();
+    BundleLister lister([gate] {
+        gate->entered.fetch_add(1);
+        std::unique_lock<std::mutex> lk(gate->m);
+        gate->cv.wait_for(lk, std::chrono::seconds(10), [&] { return gate->open; });
+        return std::vector<std::string>{"a.foxsdr-bundle", "b.foxsdr-bundle"};
+    }, false);
+    const auto t0 = std::chrono::steady_clock::now();
+    lister.ask();
+    lister.ask();                                            // a second ask while one is running starts nothing
+    std::vector<std::string> out;
+    CHECK(!lister.take(out));                                // nothing yet: the listing is blocked
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+    CHECK(ms < 1500);                                        // the caller was never held by the blocked listing
+    CHECK(lister.busy());
+    for (int i = 0; i < 200 && gate->entered.load() == 0; ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+    CHECK(gate->entered.load() == 1);                        // one listing only
+    gate->release();
+    for (int i = 0; i < 300 && !lister.take(out); ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+    CHECK(out.size() == 2 && out[0] == "a.foxsdr-bundle");
+    CHECK(!lister.busy());
+    CHECK(!lister.take(out));                                // taken once only
+    // a bounded run lists inline: the names are there at once
+    BundleLister inl([] { return std::vector<std::string>{"x"}; }, true);
+    inl.ask();
+    std::vector<std::string> got;
+    CHECK(inl.take(got) && got.size() == 1);
+    // a listing that throws gives an empty list and frees the lister for the next ask
+    BundleLister thrower([] () -> std::vector<std::string> { throw std::runtime_error("disk"); }, false);
+    thrower.ask();
+    std::vector<std::string> none{"stale"};
+    for (int i = 0; i < 300 && !thrower.take(none); ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+    CHECK(none.empty() && !thrower.busy());
+    // a real folder through the same path
+    const KeeperDirs d = freshDirs("lister");
+    spit(d.exports / "foxsdr-settings-20261112-100000.foxsdr-bundle", "{}");
+    BundleLister real([dir = d.exports] { return SettingsKeeper::listBundlesIn(dir); }, false);
+    real.ask();
+    std::vector<std::string> names;
+    for (int i = 0; i < 300 && !real.take(names); ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+    CHECK(names.size() == 1);
+}
+
 }  // namespace
 
 int main() {
@@ -374,6 +432,7 @@ int main() {
     reset();
     stamp();
     restoredSheet();
+    bundleListerOffThread();
     fs::remove_all(g_base, ec);
     return testSummary("test_slint_lanek_host");
 }

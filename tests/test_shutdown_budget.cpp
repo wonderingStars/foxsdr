@@ -1125,6 +1125,15 @@ const KnownWait kKnownWaits[] = {
      "the path are the ones the stopped pass was inside, spent in it and not again, and "
      "the key is already up before this is spent (stopControlThread lets go of it first, "
      "from the calling thread). 10500 -> 13500, and kShutdownThresholdMs 27000 -> 33000 with it"},
+    {"src/engine/engine.hpp", "kControlAbandonWait", 0,
+     "Engine::stopControlThread() - the LAST bound on the control thread coming back (0.99.121; with kControlJoinWait it is the whole wait: kControlJoinWait first, the rest of this "
+     "then). It REPLACES an unbounded join, and is spent only when the thread is still inside a call that does not return (the 0.99.120 field report: 35 s inside the system's "
+     "shell, the quit 67 s in the join); the quit then goes on without the thread and the process ends. Not charged: the budget is the worst LEGITIMATE shutdown (which comes "
+     "back inside kControlJoinWait, charged above), and this stretch is the stuck one - 7000 ms beyond the join's 3000, ten seconds in all, well inside kShutdownThresholdMs"},
+    {"src/engine/engine.hpp", "kScanUsbWait", 0,
+     "Engine::scanNative() on the CONTROL thread - the whole bound on that scan's SetupAPI walks (usb/bounded_enumeration.hpp): they run on a worker the control thread waits for "
+     "at most this long, and a walk that does not answer is let go. A pass's wait, not the teardown's: shutdownQuiesce stops the control thread before anything else of the "
+     "shutdown, and a pass inside this wait at that moment is the pass kControlJoinWait waits for (charged there, once)"},
     {"src/net/web_tls.cpp", "kPeerKept", 0,
      "not a wait: how long the web remote's HTTPS front remembers the address behind a loopback port after that connection ended (R2-06). Only compared "
      "with a clock, by peerOf() and where the accept thread drops old entries before it records a new connection; nothing sleeps or blocks for it, on the "
