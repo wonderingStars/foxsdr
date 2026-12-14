@@ -525,6 +525,7 @@ struct View3DPublisher::Impl {
             const ViewPrefs current = ViewPrefs::parse(duties.interfaceHalf().view3d);
             prefs.setRaw(kRawLayouts, current.raw(kRawLayouts));
             prefs.setRaw(kRawWorkspace, current.raw(kRawWorkspace));
+            prefs.setRaw(kRawSimpleView, current.raw(kRawSimpleView));   // the Simple view's choice (simple_view_publish.cpp writes it)
         }
         const std::string text = prefs.serialize();
         if (text == savedText) { return; }

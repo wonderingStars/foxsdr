@@ -3,6 +3,7 @@
 // person's own units. No window, no engine.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "simple_view_logic.hpp"
+#include "view3d_prefs.hpp"
 #include "core/plugin_abi.h"
 #include "test_check.hpp"
 
@@ -351,9 +352,32 @@ void session() {
     CHECK(railChoiceAfter(railOf({}), s.chosen()) == kRadioId);
 }
 
+// THE SAVED CHOICE lives in the 3D views' one interface-half text as the raw entry "simpleview" (no new setting), and survives what the other writers of that text do to it.
+void savedEntry() {
+    namespace v3 = foxsdr::slintview3d;
+    v3::ViewPrefs p;
+    p.setRaw(v3::kRawSimpleView, savedOfSimple(true));
+    const std::string text = p.serialize();
+    CHECK(simpleOfSaved(v3::ViewPrefs::parse(text).raw(v3::kRawSimpleView)));
+    // another entry written into the same text (the workspace, a camera): this one stays
+    v3::ViewPrefs q = v3::ViewPrefs::parse(text);
+    q.setRaw(v3::kRawWorkspace, "r=1");
+    v3::ViewState cam;
+    cam.on = true;
+    q.set("radar", cam);
+    CHECK(simpleOfSaved(v3::ViewPrefs::parse(q.serialize()).raw(v3::kRawSimpleView)));
+    // switching to Standard removes the entry (an empty body)
+    q.setRaw(v3::kRawSimpleView, savedOfSimple(false));
+    CHECK(v3::ViewPrefs::parse(q.serialize()).raw(v3::kRawSimpleView).empty());
+    CHECK(!simpleOfSaved(v3::ViewPrefs::parse(q.serialize()).raw(v3::kRawSimpleView)));
+    // an old build's text has none: Standard
+    CHECK(!simpleOfSaved(v3::ViewPrefs::parse("radar:on=1").raw(v3::kRawSimpleView)));
+}
+
 }  // namespace
 
 int main() {
+    savedEntry();
     saved();
     rail();
     faces();

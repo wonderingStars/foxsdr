@@ -57,6 +57,8 @@ inline constexpr const char* kRawWorkspace = "workspace";
 inline constexpr const char* kRawPanes = "wfpanes";
 // The one-click layouts (layouts_prefs.hpp, lane S1): the user's own, up to twelve, a few dozen bytes each - so this entry may be longer than the workspace's 256 bytes.
 inline constexpr const char* kRawLayouts = "layouts";
+// Whether the Simple view is up (simple_view_logic.hpp, 0.99.121): "1" or absent. Kept here so the choice needs no setting of its own; the one writer is simple_view_publish.cpp.
+inline constexpr const char* kRawSimpleView = "simpleview";
 // Twelve layouts of at most 90 bytes (84 and the panes' ",q=255") and their separators are 1091. A body over the limit is dropped whole, so the limit must stay above that; with
 // the ten views, the panes and the workspace at their longest the whole text stays under the 2048 bytes core/config.cpp accepts (test_slint_host_layouts holds both).
 inline constexpr std::size_t kRawLayoutsLimit = 1152;
