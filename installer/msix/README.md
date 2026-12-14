@@ -858,3 +858,26 @@ OnAir additional-terms file (`hfmodes`, `weakmodes2`), a missing QSSTV `COPYING`
 `hfserial` or `dvframes`.
 
 The source of the EXACT bundled builds must be public before a submission (GPL 3 section 6(d)); the owner's step.
+
+---
+
+## 13. The first-run setup in the Store package (lane IN1, 14 Dec 2026; WRITTEN DOWN, NOT BUILT)
+
+The new first-run setup (0.99.121) is a window inside `foxsdr-slint.exe`, shown by the program itself on a new profile. The Windows installer starts that program at the
+end of the install; a copy with no installer, such as this package, would show it on its first start. This package ships `cascade.exe` and no `foxsdr-slint.exe`
+(`AppxManifest.xml`: `Application Executable="cascade.exe"` and the execution alias; `build-msix.ps1` stages no Slint file). Nothing below is built. Every point is marked
+DONE (in the script), NEEDED (a decision or work that does not exist) or UNVERIFIED (no document or run was found that settles it).
+
+| # | What setup needs in the Store copy | State | Source |
+|---|---|---|---|
+| 1 | `resources\setup\plugin-bands.json` and `antenna-reach.json` beside the program (`SetupData::defaultDir()` is `<program folder>\resources\setup`) | DONE in `build-msix.ps1` (copied when the folder exists; a note, never a failure, when it does not). Read-only inside the package, which is all setup needs of them | `installer/msix/build-msix.ps1`, `fix121/sm1/part-in1.md` |
+| 2 | A program that CONTAINS the setup window. The window is in `foxsdr-slint.exe`; the package starts only `cascade.exe` | NEEDED: either add `foxsdr-slint.exe` + `slint_cpp.dll` to the package (and decide whether the manifest's `Application Executable` changes; the execution alias must stay `cascade.exe` or be re-decided), or have the classic window show setup. The setup window lane (SW1) decides where the window lives; this lane built neither | `AppxManifest.xml` lines 219 and 318 |
+| 3 | The chosen look opens. `setup::launchTargetFor(look, storePackage)` returns `cascade.exe` and `lookHonoured=false` for a package, so Simple and Standard cannot open in a package that has no Slint program | The Look step must say "this version opens in the classic window" (SM1's model has the flag). It changes if item 2 adds the Slint program | `fix121/sm1/part-in1.md` |
+| 4 | Installing a driver | CANNOT be done: apps that require elevation are not accepted into the Store, MSIX does not support Windows drivers, and Store policy 10.2.4 generally refuses non-Microsoft drivers (documents opened by lane RK1: learn.microsoft.com "Prepare to package a desktop application (MSIX)", updated 2025-06-10; Store policies; app-capability-declarations, updated 2026-12-03). The radio step must therefore show the maker's page and steps, never an "Install driver" button (`Hooks::canInstallDriver = false` from `core/package_identity.hpp`, tested by RK1) | `fix121/REPORT-RK1.md` section 4 |
+| 5 | The elevated helper (`--install-winusb`) started with "runas" from a packaged program | UNVERIFIED and unused. No Microsoft document says it works; the only source RK1 found is a community answer by a Microsoft moderator, which is not documentation. The manifest declares no `allowElevation` capability, and that capability is a restricted one under strict approval | `fix121/REPORT-RK1.md` section 4 |
+| 6 | Where setup writes its files (`first-run-setup.json`, the done marker, the settings) | The package is a full-trust `packagedClassicApp` at medium integrity, so its writes go where the program's normal ones go (section 3.2 of this file, from Microsoft's own page). UNVERIFIED for the new files: nobody has run setup in a package. The plugin folder is the user's `%LOCALAPPDATA%\foxsdr\plugins` (section 4.2: the writability probe is skipped under a package) | sections 3.2 and 4.2 above |
+| 7 | Installing plugins at the Plugins step | The plugin store's downloads are listed as a network use in section 5.4 (github.com). UNVERIFIED whether Store policy 10.2.2 ("dynamic code inclusion") allows a Store copy to fetch native plugin modules; section 12 records that the Store copy "never downloads a program", and that rule needs the owner's reading before the Plugins step is offered in a package | section 5.4, section 12 |
+| 8 | The Start menu entry and any shortcut | No per-person shortcut is rewritten (decision of 14 Dec: the program opens the chosen look itself), so nothing is needed here | `fix121/BRIEF-IN1.md` |
+| 9 | Elevated or different-account start | The manifest declares `uap10:TrustLevel="mediumIL"` (`AppxManifest.xml`), so the package is built to run at medium integrity. UNVERIFIED: that the program's own `checkRunIdentity()` (SM1) finds nothing wrong inside a package (it reads the process token and the desktop owner; nobody has run it in a package) | `fix121/sm1/part-in1.md` |
+
+What a release run does for this package is unchanged: `build-msix.ps1` is run by the owner's release steps, and the package is built and submitted by nobody in this lane.

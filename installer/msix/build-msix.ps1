@@ -236,6 +236,22 @@ if ($plans.Count -eq 0) { Fail "no band plans found in $bandSrc" }
 foreach ($plan in $plans) { Copy-Item -LiteralPath $plan.FullName -Destination $bandDst -Force }
 Write-Note "resources\bandplans: $($plans.Count) plan(s)"
 
+# THE FIRST-RUN SETUP'S DATA (0.99.121): plugin-bands.json and antenna-reach.json. SetupData::defaultDir() is <program folder>\resources\setup (the same rule as
+# resources\bandplans above), so inside the package that is <package root>\resources\setup - read only, which is all setup needs of them. A tree that has no
+# resources\setup folder (the setup model lane's branch is not merged yet) is a NOTE, never a failure: the package still builds, and setup then says it cannot judge
+# plugins and goes on (SetupData::loadDir returns false). What the Store package needs BEYOND these two files is written down in installer\msix\README.md
+# ("The first-run setup in the Store package"); nothing of it is built here.
+$setupSrc = Join-Path $repoRoot "resources\setup"
+$setupDst = Join-Path $layoutDir "resources\setup"
+if (Test-Path -LiteralPath $setupSrc) {
+    New-Item -ItemType Directory -Path $setupDst -Force | Out-Null
+    $setupFiles = @(Get-ChildItem -LiteralPath $setupSrc -Filter *.json -File)
+    foreach ($f in $setupFiles) { Copy-Item -LiteralPath $f.FullName -Destination $setupDst -Force }
+    Write-Note "resources\setup: $($setupFiles.Count) file(s)"
+} else {
+    Write-Note "resources\setup: NOT FOUND in this tree - the package is built WITHOUT the first-run setup's data files"
+}
+
 # THE COMPANION APPLICATIONS (only with -CompanionsDir). The Microsoft Store copy never downloads a program (Store policy 10.2.2 and 10.2.3), so the programs the
 # companion plugins start travel INSIDE the package. The host looks for them under <package root>\companions\ (src\core\companion_programs.hpp) and checks each against
 # the SHA-256 written here before it is copied into place and again before every start. Every program goes with: its licence text, its notices, its statement of changes

@@ -70,6 +70,14 @@ mkdir -p "$APPDIR/usr/bin/resources/bandplans" \
 # --- the payload: the same files the CI tarball stages, plus attribution ---
 cp "$CASCADE_BIN" "$APPDIR/usr/bin/cascade"
 cp "$REPO_ROOT"/resources/bandplans/*.json "$APPDIR/usr/bin/resources/bandplans/"
+# The first-run setup's data (0.99.121): resources/setup beside the programs, the same rule as resources/bandplans (SetupData::defaultDir). A tree without the folder
+# is a note, not a failure: setup then says it cannot judge plugins and goes on.
+if [ -d "$REPO_ROOT/resources/setup" ]; then
+    mkdir -p "$APPDIR/usr/bin/resources/setup"
+    cp "$REPO_ROOT"/resources/setup/*.json "$APPDIR/usr/bin/resources/setup/"
+else
+    echo "build-appimage.sh: resources/setup not found: the AppImage is built WITHOUT the first-run setup's data files" >&2
+fi
 cp "$REPO_ROOT/LICENSE" "$APPDIR/usr/share/licenses/foxsdr/LICENSE"
 cp "$REPO_ROOT/installer/THIRD-PARTY-LICENSES.txt" \
    "$APPDIR/usr/share/licenses/foxsdr/THIRD-PARTY-LICENSES.txt"
