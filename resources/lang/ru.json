@@ -6093,6 +6093,7 @@
   "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "USB-устройство этого компьютера занято программой VMware, поэтому никакая программа не может его открыть, и это может быть ваше радио.",
   "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "USB-устройство этого компьютера занято программой VMware, поэтому никакая программа не может его открыть, и это может быть ваше сохранённое радио %s.",
   "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Закройте VMware, а если этого недостаточно, остановите службу VMware USB Arbitration Service в списке «Службы» Windows, затем отключите радио и подключите его снова.",
-  "Write your suggested wording after the colon, and say which sentence it is for.": "Напишите предлагаемую формулировку после двоеточия и укажите, для какого предложения она предназначена."
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Напишите предлагаемую формулировку после двоеточия и укажите, для какого предложения она предназначена.",
+  "Only weak signals were found. Playing the strongest one. Tune anywhere.": "Only weak signals were found. Playing the strongest one. Tune anywhere."
  }
 }

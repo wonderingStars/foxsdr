@@ -6093,6 +6093,7 @@
   "A USB device on this computer is held by VMware, so no program can open it, and it may be your radio.": "Μια συσκευή USB σε αυτόν τον υπολογιστή δεσμεύεται από το VMware, οπότε κανένα πρόγραμμα δεν μπορεί να την ανοίξει, και μπορεί να είναι το ραδιόφωνό σας.",
   "A USB device on this computer is held by VMware, so no program can open it, and your saved radio %s may be the one.": "Μια συσκευή USB σε αυτόν τον υπολογιστή δεσμεύεται από το VMware, οπότε κανένα πρόγραμμα δεν μπορεί να την ανοίξει, και το αποθηκευμένο ραδιόφωνό σας %s μπορεί να είναι αυτή.",
   "Close VMware, and if that is not enough stop the VMware USB Arbitration Service in Windows' Services list, then unplug the radio and plug it in again.": "Κλείστε το VMware και, αν αυτό δεν αρκεί, σταματήστε την υπηρεσία VMware USB Arbitration Service στη λίστα Υπηρεσίες των Windows· στη συνέχεια αποσυνδέστε το ραδιόφωνο και συνδέστε το ξανά.",
-  "Write your suggested wording after the colon, and say which sentence it is for.": "Γράψτε τη διατύπωση που προτείνετε μετά την άνω τελεία και πείτε για ποια πρόταση προορίζεται."
+  "Write your suggested wording after the colon, and say which sentence it is for.": "Γράψτε τη διατύπωση που προτείνετε μετά την άνω τελεία και πείτε για ποια πρόταση προορίζεται.",
+  "Only weak signals were found. Playing the strongest one. Tune anywhere.": "Only weak signals were found. Playing the strongest one. Tune anywhere."
  }
 }
