@@ -1,0 +1,9 @@
+#! frames=300 updatecheck=on manifest=bl2-team-translated.json FOXSDR_LANGUAGE=pt-BR
+# bl2-team-message-pt-br.txt (lane BL2, 0.99.121): the update service's answer carries ONE team message in English and, beside it, translations (de, pt-BR and an empty es). The program runs in the catalogue
+# "pt-BR": the card must show exactly Manutencao hoje a noite. - one language, whole, never a mix. (Its Seen key is labelled in that language, so the press is proved in bl2-team-message-en and in test_slint_duties.) Nothing is asked of foxsdr.com: the answer is the fixture.
+80 state ui.language == pt-BR
++1 state team.shown == 1
++1 state team.id == bl2tr001
++1 state team.lines == "Manutencao hoje a noite."
++1 state update.shown == 0
++30 state running == 1

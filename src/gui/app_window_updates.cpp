@@ -285,7 +285,10 @@ void AppWindow::drawTeamMessages() {
         ImGui::TextWrapped("%s", tr("Message from the FoxSDR team"));
         ImGui::PopStyleColor();
         if (!m.date.empty()) { ImGui::TextDisabled("%s", m.date.c_str()); }
-        for (const std::string& line : m.lines) {
+        // The lines of the catalogue in use (core/updater.hpp teamMessageLines, the rule the other window shares), asked every frame, so a language changed while the program
+        // runs moves the card at once; the id above is the one message's in every language.
+        for (const std::string& line : cascade::core::teamMessageLines(m, cascade::i18n::current())) {
+            cascade::gui::census::note("message:line:", line);
             ImGui::Bullet();
             ImGui::TextWrapped("%s", line.c_str());
         }

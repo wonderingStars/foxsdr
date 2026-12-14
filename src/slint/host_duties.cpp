@@ -269,7 +269,8 @@ UpdateCardModel storeCardFor(const UpdateView& v) {
 }
 
 // ---- the team message card ----------------------------------------------------------------------------------------------------
-TeamMessageModel teamMessageFor(bool enabled, bool packaged, const std::vector<core::TeamMessage>& messages, const std::vector<std::string>& seen) {
+TeamMessageModel teamMessageFor(bool enabled, bool packaged, const std::vector<core::TeamMessage>& messages, const std::vector<std::string>& seen,
+                                const std::string& language) {
     TeamMessageModel m;
     if (!enabled || packaged) { return m; }
     for (const core::TeamMessage& t : messages) {
@@ -278,7 +279,7 @@ TeamMessageModel teamMessageFor(bool enabled, bool packaged, const std::vector<c
             m.shown = true;
             m.id = t.id;
             m.date = t.date;
-            m.lines = t.lines;
+            m.lines = core::teamMessageLines(t, language);   // the catalogue in use's own translation, else the English (core/updater.hpp): the one rule both windows share
             m.important = t.important;
         } else {
             ++m.more;
@@ -508,6 +509,9 @@ void HostDuties::poll(const TickInput& in) {
     pollUpdate();
     // A radio found since the popup was last worked out (plugged in after the start-up scan) may be the one a message is for.
     if (core::radiomessage::generation() != radioGen_) { refreshCard(); }
+    // THE LANGUAGE CHANGED while the program runs (the settings page applies it between ticks): the team message card is worked out again in the catalogue now in use, so it
+    // follows without a restart. The id, and so Seen, does not change with it.
+    if (cascade::i18n::current() != teamLanguage_) { refreshCard(); }
     // A saved half the coalescing gap held back goes now that the gap has passed (saveInterfaceHalf).
     if (halfHeld_ && ticks_ - halfSentTick_ >= kInterfaceSendGapTicks) { (void)sendHeldHalf(); }
 }
@@ -815,7 +819,8 @@ void HostDuties::refreshCard() {
         cardChanged_ = true;
         if (offerOnCard()) { core::health::noteUpdateStep(core::health::UpdateStep::Shown); }   // once a session (the ledger's rule)
     }
-    TeamMessageModel team = teamMessageFor(iface_.updateCheckEnabled, v.packaged, update_.messages, iface_.messagesSeen);
+    teamLanguage_ = cascade::i18n::current();
+    TeamMessageModel team = teamMessageFor(iface_.updateCheckEnabled, v.packaged, update_.messages, iface_.messagesSeen, teamLanguage_);
     if (!(team == team_)) {
         team_ = std::move(team);
         teamChanged_ = true;

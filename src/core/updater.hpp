@@ -31,6 +31,7 @@
 #include <cstdint>
 #include <functional>
 #include <future>
+#include <map>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -64,6 +65,10 @@ struct TeamMessage {
     std::string date;                // as published, informational only
     std::vector<std::string> lines;  // at least one
     bool important = false;          // the owner's "Important" tick: drawn in the alert colour
+    // THE SAME TEXT IN OTHER LANGUAGES (site 2.134.0, `tr`): language code -> that language's lines, each list with at least one line. Absent from an answer of an older site
+    // and from a broadcast nobody translated. The codes are the catalogues' own (core/i18n: "de", "pt-BR"); what a card shows is picked by teamMessageLines below. The id is the
+    // one message's in every language, so Seen and the saved Seen list do not change.
+    std::map<std::string, std::vector<std::string>> translations;
 };
 
 // What a parsed manifest may carry of team messages, so the parser and its tests share
@@ -74,6 +79,17 @@ inline constexpr std::size_t kMaxTeamMessageLines = 20;      // per message
 inline constexpr std::size_t kMaxTeamMessageLineBytes = 1000;
 inline constexpr std::size_t kMaxTeamMessageDateBytes = 32;
 inline constexpr std::size_t kMaxTeamMessageIdBytes = 40;
+inline constexpr std::size_t kMaxTeamMessageLanguages = 40;      // translations kept per message (the site sends 33)
+inline constexpr std::size_t kMaxLanguageCodeBytes = 12;         // "pt-BR" is 5
+
+// Is this a plausible language code of a translation (`tr`'s key)? ASCII letters and digits with at most one hyphen between them, 1 to kMaxLanguageCodeBytes bytes.
+// The parser drops a key that is not, alone.
+bool wellFormedLanguageCode(const std::string& code);
+
+// WHAT A MESSAGE CARD SHOWS, in the one place both windows ask: the lines of the translation whose code is EXACTLY `language` (the catalogue in use,
+// cascade::i18n::current()) when it has at least one line, otherwise the message's own `lines` (the text as the owner typed it). Never a mix of two languages in one card, never a
+// guess between codes ("pt-BR" is not "pt-PT" and neither is "pt"). English ("en") and an empty code show `lines`: they are the English.
+const std::vector<std::string>& teamMessageLines(const TeamMessage& m, const std::string& language);
 
 // The answer to "is there a newer build".
 struct UpdateInfo {
@@ -192,6 +208,10 @@ constexpr UpdatePlatform thisUpdatePlatform() {
 bool parseUpdateManifest(const std::string& json, const std::string& currentVersion,
                          UpdateInfo& out, std::string& error,
                          UpdatePlatform platform = thisUpdatePlatform());
+
+// THE REQUEST, exactly as checkForUpdate sends it: `baseUrl` + "?v=" + the running version, and "&channel=beta" only on the beta channel. Nothing else rides in it - no language,
+// no identifier (site 2.134.0 sends every language's text in the answer so the copy can pick its own, and so never has to say which it uses). Pure, so a test can pin it.
+std::string updateRequestUrl(const std::string& baseUrl, const std::string& currentVersion, const std::string& channel);
 
 // Asks the server. Blocking, so call it off the UI thread; every failure is
 // reported through `error` and never thrown.
