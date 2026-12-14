@@ -5,6 +5,7 @@
 #include <map>
 #include <utility>
 #include "source/sdrplay_if_mode.hpp"   // the low-IF choice (screen lane S5b, G1-13)
+#include "source/sdrplay_agc_range.hpp"   // the AGC set point the service takes at each sample rate (SQ1, spec 3.15 section 2.5.3)
 
 #include "core/diag_log.hpp"
 #include "core/radio_events.hpp"
@@ -2073,8 +2074,9 @@ bool SdrPlaySource::selectByArgsLocked(const std::string& args) {
 
     int chosen = -1;
     int seen = 0;
+    unsigned int notReady = 0;   // listed with valid == 0: "parameter to indicate device is ready to use" (spec 3.15, section 2.1.4)
     for (unsigned int i = 0; i < n; ++i) {
-        if (trustValid && devs[i].valid == 0) { continue; }
+        if (trustValid && devs[i].valid == 0) { ++notReady; continue; }
         const std::size_t maxLen = sizeof(devs[i].SerNo);
         std::size_t len = 0;
         while (len < maxLen && devs[i].SerNo[len] != '\0') { ++len; }
@@ -2103,6 +2105,12 @@ bool SdrPlaySource::selectByArgsLocked(const std::string& args) {
 
     if (chosen < 0) {
         a.UnlockDeviceApi();
+        // WHAT THE SERVICE LISTED, in numbers only (0.99.121, lane SQ1, to-fix row 45): "no device matches" was 38 journal rows and nothing in them said whether the
+        // service listed nothing ready, a radio that was not ready yet, or another radio's serial number. The line goes only into the report a person sends.
+        if (n > 0) {
+            core::diagLogf("source: SDRplay lists %u radio(s), %u ready, none of them the one asked for%s", n, n - notReady,
+                           notReady > 0 ? std::string(" - ").append(std::to_string(notReady)).append(" listed but not ready yet").c_str() : "");
+        }
         // NOT "not connected" for a radio another slot of THIS process holds (the service may no longer list it): say who has it.
         if (heldSerialByAnotherRadio(a, wantSerial, this) && (wantSerial.empty() ? n == 0 : true)) {
             setError(kSerialClaimedSentence);
@@ -2184,6 +2192,10 @@ bool SdrPlaySource::selectByArgsLocked(const std::string& args) {
     if (serr != abi::Success) {
         heldSerialRelease(a, heldSerial_, this);
         heldSerial_.clear();
+        // WHAT THE REFUSAL CAME WITH (0.99.121, lane SQ1, to-fix row 32): the specification says a selected device "is no longer available for other applications"
+        // (3.7, p.22), so a Fail on a radio this program does not hold itself means another program has it or the service still has it selected. Numbers only.
+        core::diagWarnf("source: SDRplay SelectDevice refused (%s) for hardware %u - the service listed %u radio(s); no other radio of this program holds it",
+                        errText(a, serr).c_str(), static_cast<unsigned>(device_.hwVer), n);
         setError("SDRplay SelectDevice failed: " + errText(a, serr));
         return false;
     }
@@ -3673,6 +3685,20 @@ bool SdrPlaySource::setSampleRateHz(double hz) {
         reason = static_cast<abi::ReasonForUpdateT>(reason | abi::Update_Tuner_BwType);
     }
 
+    // THE AGC SET POINT FOLLOWS THE RATE (0.99.121, lane SQ1; spec 3.15 section 2.5.3): the range the service takes narrows above 8.064 MSPS and above 9.216
+    // MSPS, and a set point left outside it is answered OutOfRange (the field's "AGC change failed" after the person chose 10 MS/s). The one the person asked for
+    // is brought into range for the NEW rate and goes in the same Update as the rate when the AGC is on (nothing else is sent when it is off: the block holds
+    // the right number for the next time it is switched on).
+    {
+        const double newFs = plan.fsHz > 0.0 ? plan.fsHz : 2000000.0;
+        const int want = sdrPlayAgcSetPointForRate(agcWish_.load(std::memory_order_relaxed), newFs);
+        if (ch->ctrlParams.agc.setPoint_dBfs != want) {
+            rb.save(ch->ctrlParams.agc.setPoint_dBfs);
+            ch->ctrlParams.agc.setPoint_dBfs = want;
+            if (ch->ctrlParams.agc.enable != abi::AGC_DISABLE) { reason = static_cast<abi::ReasonForUpdateT>(reason | abi::Update_Ctrl_Agc); }
+        }
+    }
+
     // ONE Update carrying every reason that changed. Three separate ones would
     // be three separate disturbances to a live stream for what the API is
     // perfectly happy to do at once.
@@ -3681,6 +3707,7 @@ bool SdrPlaySource::setSampleRateHz(double hz) {
         return false;
     }
     sampleRateHz_.store(best, std::memory_order_relaxed);
+    agcSetPoint_.store(ch->ctrlParams.agc.setPoint_dBfs, std::memory_order_relaxed);   // what the block holds now (it follows the rate)
     if (initialised_) {
         link_->rateChangedInWindow.store(true, std::memory_order_relaxed);
         link_->setRateHz.store(best, std::memory_order_relaxed);
@@ -3879,6 +3906,15 @@ bool SdrPlaySource::setGainDb(const std::string& name, double db) {
     return false;
 }
 
+// THE SET POINT THE SERVICE TAKES AT THE RATE THE BLOCK HOLDS (0.99.121, lane SQ1; SDRplay API Specification 3.15, section 2.5.3). The range narrows with the ADC rate
+// (below 8.064 MSPS -72, up to 9.216 -60, above -48; the top is -20 with the normal minimum gain reduction this driver sets), and the service answers OutOfRange
+// outside it - so the number the person asked for is kept (agcWish_) and what is SENT is that number brought into range.
+int SdrPlaySource::agcSetPointForBlockLocked(int wanted) const {
+    double fs = 2000000.0;
+    if (deviceParams_ != nullptr && deviceParams_->devParams != nullptr && deviceParams_->devParams->fsFreq.fsHz > 0.0) { fs = deviceParams_->devParams->fsFreq.fsHz; }
+    return sdrPlayAgcSetPointForRate(wanted, fs);
+}
+
 bool SdrPlaySource::setAutoGain(bool on) {
     std::lock_guard<std::mutex> lk(devMutex_);
     if (refuseIfVendorUnreachableLocked("AGC change")) { return false; }
@@ -3893,7 +3929,7 @@ bool SdrPlaySource::setAutoGain(bool on) {
         rb.save(ch->ctrlParams.agc.enable);
         rb.save(ch->ctrlParams.agc.setPoint_dBfs);
         ch->ctrlParams.agc.enable = want;
-        ch->ctrlParams.agc.setPoint_dBfs = agcSetPoint_.load(std::memory_order_relaxed);
+        ch->ctrlParams.agc.setPoint_dBfs = agcSetPointForBlockLocked(agcWish_.load(std::memory_order_relaxed));
         if (!updateLocked(abi::Update_Ctrl_Agc, abi::Update_Ext1_None, "AGC change")) {
             undoRefusedLocked(rb.take());
             return false;
@@ -3931,7 +3967,9 @@ bool SdrPlaySource::setAgcSetPointDbfs(int dbfs) {
         setError("no SDRplay device is open");
         return false;
     }
-    const int clamped = std::clamp(dbfs, -72, 0);
+    // WHAT WAS ASKED (kept, and gone back to when the rate comes down) AND WHAT IS SENT (that, in the range the service takes at this rate; 0.99.121).
+    const int wished = std::clamp(dbfs, -72, 0);
+    const int clamped = agcSetPointForBlockLocked(wished);
     BlockRollback rb;
     rb.save(ch->ctrlParams.agc.setPoint_dBfs);
     ch->ctrlParams.agc.setPoint_dBfs = clamped;
@@ -3941,6 +3979,7 @@ bool SdrPlaySource::setAgcSetPointDbfs(int dbfs) {
         undoRefusedLocked(rb.take());
         return false;
     }
+    agcWish_.store(wished, std::memory_order_relaxed);
     agcSetPoint_.store(clamped, std::memory_order_relaxed);
     return true;
 }

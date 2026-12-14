@@ -495,6 +495,18 @@ public:
         }
         return ch.tunerParams.gain.LNAstate >= states;
     }
+    // THE AGC SET POINT'S RANGE, AS THE SPECIFICATION GIVES IT (SDRplay API Specification 3.15, section 2.5.3): -72, -60 or -48 up to -20 (0 with the extended
+    // minimum gain reduction), by the ADC rate (below 8.064 MSPS, 8.064 to 9.216, above 9.216). Off by default; when on, an Update carrying the AGC (and an Init
+    // with the AGC enabled) whose set point is outside answers sdrplay_api_OutOfRange and is counted in agcRangeRefusals. The numbers are written out here on
+    // purpose, so the test never asks the driver what the driver should be held to.
+    bool enforceAgcSetPointRange = false;
+    std::atomic<int> agcRangeRefusals{0};
+    bool agcSetPointOutOfRange(const abi::RxChannelParamsT& ch) const {
+        const double fs = devParams.fsFreq.fsHz;
+        const int lo = fs > 9216000.0 ? -48 : (fs >= 8064000.0 ? -60 : -72);
+        const int hi = ch.tunerParams.gain.minGr == abi::EXTENDED_MIN_GR ? 0 : -20;
+        return ch.ctrlParams.agc.setPoint_dBfs < lo || ch.ctrlParams.agc.setPoint_dBfs > hi;
+    }
     abi::DeviceParamsT params{};
 
     abi::Api table;
@@ -522,6 +534,9 @@ public:
         d.dev = nullptr;
         devices.push_back(d);
     }
+
+    // The last device added is listed but NOT ready: `valid` is 0 (specification 3.15, section 2.1.4: "indicates device is ready to use").
+    void markLastDeviceNotReady() { devices.back().valid = 0; }
 
     // A service that lists nothing any more (an RSP that is selected is "no longer available for other applications", specification 3.7).
     void unlistAllDevices() { devices.clear(); }
@@ -886,6 +901,10 @@ private:
         if (f->initResult != abi::Success) { return f->initResult; }
         if (dev != f->handle) { return abi::InvalidParam; }
         if (f->lnaOutOfRange(f->chA)) { return abi::OutOfRange; }
+        if (f->enforceAgcSetPointRange && f->chA.ctrlParams.agc.enable != abi::AGC_DISABLE && f->agcSetPointOutOfRange(f->chA)) {
+            f->agcRangeRefusals.fetch_add(1);
+            return abi::OutOfRange;
+        }
         {
             std::lock_guard<std::mutex> lk(f->serviceMutex_);
             f->streamA = cbs->StreamACbFn;
@@ -1025,6 +1044,10 @@ private:
         if (f->refuseUpdateAfter > 0) { --f->refuseUpdateAfter; }
         if (f->updateResult != abi::Success) { return f->updateResult; }
         if ((reason & (abi::Update_Tuner_Gr | abi::Update_Tuner_Frf)) != 0 && f->lnaOutOfRange(tuner == abi::Tuner_B ? f->chB : f->chA)) {
+            return abi::OutOfRange;
+        }
+        if (f->enforceAgcSetPointRange && (reason & abi::Update_Ctrl_Agc) != 0 && f->agcSetPointOutOfRange(tuner == abi::Tuner_B ? f->chB : f->chA)) {
+            f->agcRangeRefusals.fetch_add(1);
             return abi::OutOfRange;
         }
 

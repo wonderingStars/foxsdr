@@ -74,6 +74,7 @@
 #include "net/status_compose.hpp"
 #include "core/thread_beats.hpp"
 #include "core/tune_control.hpp"
+#include "source/sdrplay_saved_hint.hpp"
 #include "source/iq_file_source.hpp"
 #include "source/raw_iq_net_source.hpp"
 #include "source/rtl_tcp_source.hpp"
@@ -12796,6 +12797,16 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
             if (!waitMayCure) { armSavedRadioArrival(failedReason); }
             // Which radio, why, and where the receiver is - the driver's own
             // reason is kept verbatim inside the sentence (0.99.36).
+            // A SAVED SDRPLAY RADIO THE SERVICE DOES NOT LIST (0.99.121, SQ1, to-fix row 45): the reason alone quotes the saved arguments back and says nothing of what
+            // IS there. The sentence below goes before the stand-in tail, on the screen only (the report above was filed with the driver's reason, unchanged).
+            if (kind == "sdrplay" && failedReason == cascade::core::health::RadioReason::Absent) {
+                std::vector<cascade::source::SdrPlayListedRadio> listed;
+                for (const cascade::source::NativeDeviceInfo& d : nativeDevices_) {
+                    if (d.driver == "sdrplay") { listed.emplace_back(modelFromNativeLabel(d.label), d.args); }
+                }
+                const std::string advice = cascade::source::sdrPlaySavedRadioAdvice(args, listed);
+                if (!advice.empty()) { rx().sourceError_ += ". " + advice; }
+            }
             rx().sourceError_ = cascade::gui::radioNotOpenedSentence(cascade::gui::notOpenedName(kind, label), rx().sourceError_);
             // NOTHING IS TICKED IN THE DROPDOWN. -1 is the same "the live
             // source is not one of these rows" the Refresh path uses; the
