@@ -131,7 +131,9 @@ int main() {
         // anywhere said why. RED WHEN a refusal outside the range says nothing.
         const std::string below = tuneRefusedMessage(7.1e6, true, 24.0e6, 1766.0e6, false);
         CHECK(below == "This radio cannot tune to 7.100 MHz - it stayed where it was. "
-                       "Its range is 24.000 MHz to 1.766 GHz.");
+                       "Its range is 24.000 MHz to 1.766 GHz. The nearest it can tune is 24.000 MHz.");   // lane KM1 (row 2): and the nearest it can do
+        CHECK(tuneRefusedMessage(1800.0e6, true, 24.0e6, 1766.0e6, false).find("The nearest it can tune is 1.766 GHz.") != std::string::npos);   // above: the top edge
+        CHECK(tuneRefusedMessage(3.853e6, true, 24.0e6, 1766.0e6, true).find("The nearest it can tune is 24.000 MHz. This preset needs") != std::string::npos);   // the preset sentence follows
         // Above the range is the same sentence.
         CHECK(!tuneRefusedMessage(1800.0e6, true, 24.0e6, 1766.0e6, false).empty());
         // INSIDE THE RANGE A REFUSAL IS A BUSY DRIVER, NOT A FACT ABOUT THE
@@ -159,7 +161,8 @@ int main() {
         // 1090 MHz (ADS-B) is inside the published range 64 to 1700 MHz, so tuneRefusedMessage says nothing, and that was the silence this closes.
         CHECK(tuneRefusedMessage(1090.0e6, true, 64.0e6, 1700.0e6, false).empty());
         const std::string gap = tuneGapMessage(1090.0e6, true, 975.0e6, 1300.0e6, false);
-        CHECK(gap == "This radio cannot tune to 1.090 GHz - it stayed where it was. Its tuner has a gap from 975.000 MHz to 1.300 GHz.");
+        CHECK(gap == "This radio cannot tune to 1.090 GHz - it stayed where it was. Its tuner has a gap from 975.000 MHz to 1.300 GHz. The nearest it can tune is 975.000 MHz.");   // lane KM1 (row 2): the nearer edge
+        CHECK(tuneGapMessage(1250.0e6, true, 975.0e6, 1300.0e6, false).find("The nearest it can tune is 1.300 GHz.") != std::string::npos);
         CHECK(tuneGapMessage(1090.0e6, true, 975.0e6, 1300.0e6, true).find("This preset needs a receiver that covers that band.") != std::string::npos);
         // The edges are the tuner's own, outside the gap nothing is said, and no gap means no sentence.
         CHECK(tuneGapMessage(975.0e6, true, 975.0e6, 1300.0e6, false).empty());

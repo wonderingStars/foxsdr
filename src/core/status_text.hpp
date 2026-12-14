@@ -18,6 +18,8 @@ struct EngineStatusText {
     std::string catalogError;
     std::string bandPlanError;
     std::string tuneMismatchNote;
+    // Lane KM1 (0.99.121): the "samples are being dropped" sentence of the first radio that has an episode ("" none), made from fact.radio.<n>.dropNote (core/drop_warning.hpp).
+    std::string dropWarning;
     std::string transmitError;
     std::string soundCardMissing;
     std::string sdrPlayApiDetail;

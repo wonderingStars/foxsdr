@@ -58,6 +58,13 @@ int main() {
         CHECK(out.sourceError.rfind(cascade::gui::kRateCoercedPrefix, 0) == 0);
         CHECK(out.sourceError.find("cannot run at 5 MS/s") != std::string::npos);       // why
         CHECK(out.sourceError.find("so it runs at 3.2 MS/s") != std::string::npos);     // which rate is in use
+        {   // lane KM1 (row 2): and what the radio CAN do, from the radio's own list
+            const std::vector<double> rates = src.supportedSampleRatesHz();
+            CHECK(rates.size() >= 2);
+            char want[96];
+            std::snprintf(want, sizeof(want), "This radio can run from %.6g to %.6g MS/s.", rates.front() / 1e6, rates.back() / 1e6);
+            CHECK(out.sourceError.find(want) != std::string::npos);
+        }
         const std::vector<rrrig::json> msgs = rrrig::ofKind(t.flush(), "radio_settings");
         CHECK(msgs.size() == 1);
         if (msgs.size() == 1) {
