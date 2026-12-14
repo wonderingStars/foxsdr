@@ -2832,9 +2832,10 @@ void Engine::noteUsbDrop() {
     // A RADIO THAT STOPPED SENDING SAMPLES AND IS STILL ON THE BUS (0.99.120, lane SH1). Its driver gave the stream up and latched it dead, but nothing came or
     // went on the bus, so Windows raises no arrival and the wait below would never end: the person had to pull the plug. One look at the bus tells the two
     // apart (scanNative never opens a device, usb_device.hpp rule 1): listed means it is opened again now, under the same hold-off and cap as a return.
-    // The RTL-SDR driver has its own reopen with its own bound, so its dead radio is left to the arrival it has always waited for.
+    // The RTL-SDR driver has its own reopen with its own bound and it runs first; its dead radio is left to the arrival it has always waited for UNLESS the driver's
+    // recovery ended on the stream (rtlSdrOwnRecoveryEnded): the radio may then still be listed, no arrival would come, and the look at the bus decides (0.99.121, UB1).
     d.stalled = false;
-    if (rx().sourceKind_ != "rtlsdr") {
+    if (rx().sourceKind_ != "rtlsdr" || cascade::core::rtlSdrOwnRecoveryEnded(rx().device_->faultedWhile())) {
         scanNative();
         for (const cascade::source::NativeDeviceInfo& n : nativeDevices_) {
             if (n.driver == rx().sourceKind_ && n.args == rx().deviceArgs_) { d.stalled = true; }

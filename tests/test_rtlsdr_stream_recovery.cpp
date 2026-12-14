@@ -22,6 +22,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/diag_log.hpp"
 #include "core/radio_events.hpp"
 #include "source/rtlsdr_source.hpp"
 #include "test_check.hpp"
@@ -187,6 +188,12 @@ int main() {
         std::printf("  stuck reader: %s\n", said.c_str());
         CHECK(src.faulted());
         CHECK(said.find("did not return") != std::string::npos);
+        // UB1: the log says where the reader was (row 34: reports of a 20 s stuck transfer never said which call).
+        {
+            std::string all;
+            for (const std::string& line : cascade::core::DiagLog::instance().ringSnapshotFor(cascade::core::DiagLog::ReportFamily::Usage)) { all += line + "\n"; }
+            CHECK(all.find("reader has not come round its loop for 300 ms; it was last in: a bulk read") != std::string::npos);
+        }
         live->blockReads.store(false);                                    // let the parked reader go so stop() can join it
         src.stop();
     }

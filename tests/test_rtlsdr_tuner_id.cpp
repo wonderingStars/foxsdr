@@ -88,6 +88,21 @@ int main() {
         CHECK(has(strangerError, "rtl_tcp server (network)"));
         CHECK(!has(strangerError, "Elonics"));
         CHECK(has(logText(), "no tuner this driver can identify answered"));
+        // UB1: what each question got back is in the log, so a bus that refuses everything is told from a tuner that is not there.
+        CHECK(has(logText(), "tuner probe - R820T at I2C 0x34: no reading"));
+        CHECK(has(logText(), "R828D at I2C 0x74: no reading"));
+        CHECK(has(logText(), "tuner probe - E4000 at I2C 0xC8, identity register 0x02: no reading"));
+    }
+
+    {
+        std::printf("H (UB1): a tuner that answers with the wrong value is told from one that does not answer\n");
+        auto fake = faketuners::strangerDongle();
+        faketuners::onlyAnswer(*fake, {faketuners::kR820t});
+        fake->answerIn(0, faketuners::kR820t, faketuners::kI2cReadIndex, {0x42});
+        const std::string err = openError(std::move(fake));
+        CHECK(has(err, "cannot tell which tuner chip"));
+        CHECK(has(logText(), "R820T at I2C 0x34: read back 0x42"));
+        CHECK(has(logText(), "R828D at I2C 0x74: no reading"));
     }
 
     {
@@ -126,7 +141,11 @@ int main() {
             last = value;
             order->push_back(static_cast<std::uint16_t>(std::stoul(value, nullptr, 16)));
         }
-        CHECK(*order == (std::vector<std::uint16_t>{faketuners::kR820t, faketuners::kR828d, faketuners::kE4000}));
+        // The three questions that decide, in order; then (UB1) the same three once more, asked only to put what each got back into the log.
+        const std::vector<std::uint16_t> three = {faketuners::kR820t, faketuners::kR828d, faketuners::kE4000};
+        CHECK(order->size() == 6);
+        CHECK(order->size() >= 3 && std::vector<std::uint16_t>(order->begin(), order->begin() + 3) == three);
+        CHECK(order->size() == 6 && std::vector<std::uint16_t>(order->begin() + 3, order->end()) == three);
     }
 
     {

@@ -353,6 +353,9 @@ public:
         // reader loop, and 0 while no reader runs. read() - on the pipeline's own thread - compares it with the clock,
         // so a reader that is stuck INSIDE a USB call for good is a fault the pipeline hears (field fault 3, 2026-11-19).
         std::atomic<std::int64_t> readerBeatNs{0};
+        // WHERE THE READER IS, as a plain word (a string literal, never freed): written before each call that can wait inside Windows and read only by read()'s "stuck" line, so the
+        // next report of a reader that did not come round for 20 s says WHICH call it was in (UB1, 0.99.121: 24 rows of 0.99.115 and 0.99.117 said only that it was).  A log line, no new field.
+        std::atomic<const char*> readerStep{"not started"};
         // When samples last came off the stream (steady-clock ns, 0 = none yet), and whether this open has already written the line for its first refused control
         // write (lane C, 0.99.118: control writes refused at once while the stream delivers; see notAnsweringWords).
         std::atomic<std::int64_t> lastSamplesNs{0};
