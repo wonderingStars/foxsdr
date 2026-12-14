@@ -28,6 +28,16 @@ inline bool usbDropReopenKind(const std::string& kind) {
            kind == "rx888";
 }
 
+// THE RTL-SDR DRIVER HAS ITS OWN RE-OPEN (rtlsdr_source.cpp: three stream restarts, then at most two re-opens in a window) AND RUNS IT FIRST. What it latches dead
+// afterwards is the radio it could not bring back, and it says where it was: "reading samples" or "starting the stream" are the two places that recovery ends. A
+// radio dead for either of those reasons may still be listed on the bus (the driver gave up on a radio that reopened and did not answer, or that kept dropping), and
+// then no USB arrival will ever come for it: the engine looks at the bus once and reopens it, as for the other native radios (0.99.121, lane UB1). Anything else the
+// driver latches is not that: a stop the person asked for ("reconnecting the radio") and a reader thread that was abandoned ("stopping the reader thread": the radio
+// is condemned for the life of the process and no reopen can take it) are left as they were.
+inline bool rtlSdrOwnRecoveryEnded(const std::string& faultedWhile) {
+    return faultedWhile == "reading samples" || faultedWhile == "starting the stream";
+}
+
 inline constexpr double kUsbDropHoldoffSec = 60.0;
 inline constexpr double kUsbDropWindowSec = 600.0;
 inline constexpr int kUsbDropMaxReopens = 3;

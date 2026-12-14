@@ -78,6 +78,9 @@ std::map<std::string, std::shared_ptr<std::atomic<bool>>> g_dead;   // the open 
 std::map<std::string, Seen> g_seen;
 std::atomic<int> g_opens{0};
 std::atomic<int> g_failures{0};
+// What a dead stand-in says it was doing (DeviceSource::faultedWhile): the two places the RTL-SDR driver's own recovery ends by default.
+std::mutex g_whileMu;
+std::string g_faultedWhile = "reading samples";
 
 class FakeRadio final : public cascade::source::DeviceSource {
 public:
@@ -129,7 +132,10 @@ public:
     bool frequencyRangeHz(double& lo, double& hi) const override { lo = 24.0e6; hi = 1766.0e6; return true; }
     bool deviceDead() const override { return dead_ && dead_->load(); }
     bool faulted() const override { return deviceDead(); }
-    std::string faultedWhile() const override { return deviceDead() ? std::string("reading samples") : std::string(); }
+    std::string faultedWhile() const override {
+        std::lock_guard<std::mutex> lk(g_whileMu);
+        return deviceDead() ? g_faultedWhile : std::string();
+    }
 
 private:
     void note() {
@@ -351,6 +357,10 @@ cascade::core::AppConfig saved() {
 
 void reset(const std::vector<std::string>& bus = {kArgs}, const char* kind = "mirisdr") {
     g_kind = kind;
+    {
+        std::lock_guard<std::mutex> lk(g_whileMu);
+        g_faultedWhile = "reading samples";
+    }
     g_opens = 0;
     g_failures = 0;
     {
@@ -675,15 +685,81 @@ MR1_NOINLINE void aStalledRadioStillOnTheBusIsReopened(const char* kind) {
     CHECK(refusedByTheWorker(rig) <= 0);
 }
 
-MR1_NOINLINE void anRtlSdrKeepsItsOwnReopen() {
-    std::printf("  an RTL-SDR that stalled is not opened again by the engine: its driver has its own reopen and its own bound\n");
+// UB1, 0.99.121. The RTL-SDR driver reopens a radio itself first; when its recovery ENDED on the stream (it latched the radio dead while "reading samples" or "starting
+// the stream") and the radio is still listed, nothing will ever arrive for it: 30 rows of "reopening it did not help" and "keeps dropping" in the journal of 0.99.119
+// and 0.99.120 stayed dead until the person pulled the plug.
+MR1_NOINLINE void anRtlSdrWhoseOwnRecoveryEndedIsReopenedWhileListed() {
+    std::printf("  an RTL-SDR whose driver gave up on the stream and that is still on the bus: opened again once, with no arrival, and said\n");
+    for (const char* doing : {"reading samples", "starting the stream"}) {
+        reset({kArgs}, "rtlsdr");
+        {
+            std::lock_guard<std::mutex> lk(g_whileMu);
+            g_faultedWhile = doing;
+        }
+        th::TestWindow app;
+        playing(app);
+        stalls(app);
+        CHECK(g_opens == 2);
+        CHECK(Access::deviceAlive(app));
+        CHECK(Access::notice(app) == kStalledReopened);
+        Access::pass(app);
+        Access::pass(app);
+        CHECK(g_opens == 2);   // no loop
+    }
+}
+
+MR1_NOINLINE void anRtlSdrCondemnedOrStoppedIsLeftAlone() {
+    std::printf("  an RTL-SDR dead for another reason (reader thread abandoned, a stop while reconnecting): not opened again by the engine\n");
+    for (const char* doing : {"stopping the reader thread", "reconnecting the radio"}) {
+        reset({kArgs}, "rtlsdr");
+        {
+            std::lock_guard<std::mutex> lk(g_whileMu);
+            g_faultedWhile = doing;
+        }
+        th::TestWindow app;
+        playing(app);
+        stalls(app);
+        Access::pass(app);
+        CHECK(g_opens == 1);
+        CHECK(!Access::deviceAlive(app));
+    }
+}
+
+MR1_NOINLINE void anRtlSdrThatLeftTheBusWaitsForItsReturn() {
+    std::printf("  an RTL-SDR whose driver gave up and that is gone from the bus: nothing until it is listed again, then the old sentence\n");
     reset({kArgs}, "rtlsdr");
     th::TestWindow app;
     playing(app);
-    stalls(app);
+    dropsOff(app);
     Access::pass(app);
     CHECK(g_opens == 1);
-    CHECK(!Access::deviceAlive(app));
+    comesBack(app);
+    CHECK(g_opens == 2);
+    CHECK(Access::notice(app) == kReopened);
+}
+
+MR1_NOINLINE void anRtlSdrThatKeepsGivingUpIsReopenedThreeTimesAndTold() {
+    std::printf("  an RTL-SDR that keeps giving up while listed: three reopens in ten minutes, then it stays closed and says what to try\n");
+    reset({kArgs}, "rtlsdr");
+    th::TestWindow app;
+    playing(app, 1000.0);
+    stalls(app);
+    CHECK(g_opens == 2);
+    Access::clock(app, 1061.0);
+    stalls(app);
+    CHECK(g_opens == 3);
+    Access::clock(app, 1130.0);
+    stalls(app);
+    CHECK(g_opens == 4);
+    Access::clock(app, 1200.0);
+    stalls(app);
+    CHECK(has(Access::notice(app), kStalledKeepsStopping));
+    CHECK(has(Access::notice(app), "another USB port"));
+    CHECK(has(Access::notice(app), "shorter cable"));
+    CHECK(has(Access::notice(app), "powered hub"));
+    Access::clock(app, 1300.0);
+    Access::pass(app);
+    CHECK(g_opens == 4);
 }
 
 MR1_NOINLINE void aStalledRadioThatAlsoLeftWaitsForItsReturn() {
@@ -830,7 +906,10 @@ int main() {
     aFailedReopenSaysSoAndWaitsForTheNextReturn();
     anAddedRadioIsTreatedTheSame();
     for (const char* kind : {"mirisdr", "hackrf", "airspyhf", "rx888"}) { aStalledRadioStillOnTheBusIsReopened(kind); }
-    anRtlSdrKeepsItsOwnReopen();
+    anRtlSdrWhoseOwnRecoveryEndedIsReopenedWhileListed();
+    anRtlSdrCondemnedOrStoppedIsLeftAlone();
+    anRtlSdrThatLeftTheBusWaitsForItsReturn();
+    anRtlSdrThatKeepsGivingUpIsReopenedThreeTimesAndTold();
     aStalledRadioThatAlsoLeftWaitsForItsReturn();
     aRadioThatKeepsStalling();
     aStalledReopenThatFailsSaysSoAndDoesNotLoop();

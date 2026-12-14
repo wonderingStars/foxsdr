@@ -479,15 +479,18 @@ Rearm rearmStream(RtlSdrSource::Link& link, std::string& why) {
         why = "no radio open";
         return Rearm::Failed;
     }
+    link.readerStep.store("a stream restart: ending the stream", std::memory_order_relaxed);
     link.transport->endBulkStream();
     link.rtl->clearError();
     link.rtl->beginOperation();
+    link.readerStep.store("a stream restart: the endpoint reset", std::memory_order_relaxed);
     if (!link.rtl->resetBuffer()) {
         // The TRANSPORT's text, not the chip object's: Rtl2832u keeps only the first error since its last clear, the transport keeps the last one, and
         // the last one is the call that just failed.
         why = "the radio would not reset its endpoint: " + link.transport->lastError();
         return Rearm::Failed;
     }
+    link.readerStep.store("a stream restart: starting the stream", std::memory_order_relaxed);
     if (!link.transport->beginBulkStream(kBulkEndpoint, kBulkBufferBytes, kBulkBufferCount)) {
         why = link.transport->lastError();
         return Rearm::Failed;
@@ -1107,6 +1110,7 @@ void readerLoop(std::shared_ptr<RtlSdrSource::Link> link, std::string startRefus
                                                      cascade::usb::msSinceUsbListing(), openedNs == 0 ? 0 : (nowNs > openedNs ? (nowNs - openedNs) / 1000000 : 0),
                                                      core::lastKnownPowerWord());
         beat(*link);
+        link->readerStep.store("looking at the USB list", std::memory_order_relaxed);
         const int listed = link->listed ? link->listed() : -1;
         beat(*link);
         const auto now2 = std::chrono::steady_clock::now();
@@ -1162,6 +1166,7 @@ void readerLoop(std::shared_ptr<RtlSdrSource::Link> link, std::string startRefus
             // Under the same lock a rate change bumps it under, so these
             // bytes belong to exactly the generation noted here.
             epoch = link->rateEpoch.load(std::memory_order_relaxed);
+            link->readerStep.store("a bulk read", std::memory_order_relaxed);
             got = link->transport->readBulk(raw.data(), raw.size(),
                                             static_cast<unsigned>(kBulkReadTimeout.count()));
             if (got < 0) {
@@ -1301,6 +1306,7 @@ void readerLoop(std::shared_ptr<RtlSdrSource::Link> link, std::string startRefus
                                 failWhy.c_str(), reopensInWindow + 1, kMaxReopensPerWindow, total + 1, kMaxReopensPerOpen);
                 std::string why;
                 bool biasWithheld = false;
+                link->readerStep.store("the re-open", std::memory_order_relaxed);
                 // LOSING THE RACE FOR THE DEVICE LOCK is a retry, never a way out of the loop with the stream still down (decision F2): the re-open is tried again,
                 // at most kMaxReopenLockLosses times in a row, and only then is the radio called dead - with the sentence that says what happened.
                 Reopen r = Reopen::LockLost;
@@ -1373,6 +1379,7 @@ void readerLoop(std::shared_ptr<RtlSdrSource::Link> link, std::string startRefus
         if (link->ring) {
             // A buffer read before a rate change is not delivered after it:
             // it would be counted, demodulated and displayed at the new rate.
+            link->readerStep.store("the sample ring", std::memory_order_relaxed);
             std::lock_guard<std::mutex> rlk(link->ringMutex);
             if (link->rateEpoch.load(std::memory_order_relaxed) != epoch) { continue; }
             const std::size_t wrote = link->ring->write(conv.data(), pairs);
@@ -1731,6 +1738,23 @@ bool RtlSdrSource::openWithTransport(std::unique_ptr<usb::UsbDevice> transport,
 // THE CHIP BRING-UP, over the link, so the open and the re-open run the very same code (the re-open is on the reader's thread and may not touch the source
 // object). The caller holds the device lock and has put the transport and the demodulator object on the link. `out.error` carries the failing step's words.
 namespace {
+// One tuner question asked again, for the log of a dongle whose tuner could not be told: "read back 0x69" or "no reading (Windows error 31)". The chip object's own words for
+// the refusal end in the transport's, which is the part kept. Only called on the failure path, after the questions that decided it.
+std::string tunerProbeWords(Rtl2832u& rtl, std::uint8_t slave, std::uint8_t reg) {
+    rtl.clearError();
+    rtl.beginOperation();
+    const int v = rtl.i2cReadReg(slave, reg);
+    char buf[40];
+    if (v >= 0) {
+        std::snprintf(buf, sizeof(buf), "read back 0x%02X", static_cast<unsigned>(v));
+        return buf;
+    }
+    const std::string& said = rtl.lastError();
+    const std::size_t open = said.rfind(" (");
+    const std::string words = (open != std::string::npos && !said.empty() && said.back() == ')') ? said.substr(open + 2, said.size() - open - 3) : said;
+    return "no reading (" + words + ")";
+}
+
 bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, BringUp& out, const bool* teeForced) {
     Rtl2832u& rtl = *link.rtl;
     auto setError = [&out](std::string msg) { out.error = std::move(msg); };
@@ -1781,6 +1805,15 @@ bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, 
     if (!r82xx && (!e4000 || out.leaveUnprovenTuner)) {
         // SAY WHAT IS THERE (core/rtl_tuner_case.hpp). The USB strings go to the log too: they are logged for every dongle that opens, and without them a
         // dongle that does not is only a USB id.
+        // WHAT EACH QUESTION GOT BACK (UB1, 0.99.121): 65 reports of 15 installs say only that nothing answered, and a dongle whose tuner is not there (the write is not
+        // acknowledged) and a bus that refuses everything read the same. Words and hex numbers only, so the upload scrub keeps them; the repeater is still on.
+        {
+            const std::string r820 = tunerProbeWords(rtl, kR820tI2cAddr, kR82xxCheckReg);
+            const std::string r828 = tunerProbeWords(rtl, kR828dI2cAddr, kR82xxCheckReg);
+            const std::string e4k = tunerProbeWords(rtl, kE4000I2cAddr, kE4000IdReg);
+            core::diagLogf("source: tuner probe - R820T at I2C 0x%02X: %s; R828D at I2C 0x%02X: %s", kR820tI2cAddr, r820.c_str(), kR828dI2cAddr, r828.c_str());
+            core::diagLogf("source: tuner probe - E4000 at I2C 0x%02X, identity register 0x%02X: %s", kE4000I2cAddr, kE4000IdReg, e4k.c_str());
+        }
         rtl.setI2cRepeater(false);
         core::diagLogf("source: usb strings manufacturer \"%s\", product \"%s\"", manufacturer.c_str(), product.c_str());
         if (e4000) {
@@ -2215,6 +2248,9 @@ std::size_t RtlSdrSource::read(std::complex<float>* dst, std::size_t n) {
     if (running_.load(std::memory_order_relaxed)) {
         const std::int64_t beat = link_->readerBeatNs.load(std::memory_order_relaxed);
         if (beat != 0 && steadyNowNs() - beat >= static_cast<std::int64_t>(link_->readerStuckAfterMs.load(std::memory_order_relaxed)) * 1000000 && !faulted()) {
+            // WHICH CALL (UB1): the report this goes into says where the reader was, which the fault's own sentence has never said.
+            core::diagLogf("source: the RTL-SDR reader has not come round its loop for %d ms; it was last in: %s", link_->readerStuckAfterMs.load(std::memory_order_relaxed),
+                            link_->readerStep.load(std::memory_order_relaxed));
             noteFault(*link_, "the radio's USB transfer did not return for " + std::to_string(link_->readerStuckAfterMs.load(std::memory_order_relaxed)) + " ms", "reading samples");
         }
     }
