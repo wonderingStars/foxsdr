@@ -19,6 +19,8 @@
 #include <cstdio>
 
 #include "core/diag_log.hpp"
+#include "core/i18n.hpp"
+#include "core/utf8_text.hpp"
 #include "engine/radio_refusal_data.hpp"
 #include "core/patch_devices.hpp"
 #include "core/raw_file_id.hpp"
@@ -32,6 +34,8 @@ namespace pc = cascade::core::patch;
 using namespace cascade::gui;   // kSampleRateHz, kFftSize, kAveragingAlpha (core/receiver_tables.hpp), as engine.cpp does
 
 namespace cascade::engine {
+
+using cascade::i18n::tr;
 
 namespace {
 
@@ -278,6 +282,11 @@ void Engine::removeReceiverSlot(std::size_t slot) {
     wireBStopIqOut(slot);   // wire-b: the radio's network I/Q output ends before its pipeline goes
     handoffRadioRemoved(slot);   // a "move it here" question about this radio goes with it (pumpHandoff selects the radio by this slot)
     cascade::core::diagLogf("radio: radio %u removed", static_cast<unsigned>(slot + 1u));
+    // THE AIRBAND MONITOR ON THIS RADIO STOPS, and says so (0.99.121): it does not jump to another radio.
+    if ((airbandListening_ || airbandStartPending_) && airbandSlot_ == slot) {
+        airbandStop(cascade::core::formatText(tr("Stopped: radio %u was closed."), static_cast<unsigned>(slot + 1u)));
+        airbandSlot_ = 0;
+    }
     {
         RadioWork w(*this, slot);
         rx().removing_ = true;

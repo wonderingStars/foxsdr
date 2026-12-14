@@ -510,6 +510,8 @@ std::uint64_t Engine::apiListsFingerprint() {
     // figures are AIRBAND_CHANNELS, a block of its own; the ticks are BOOKMARKS, hashed with the list's version above.)
     f.value(airbandListening_);
     f.value(airbandStartPending_);
+    f.value(airbandSlot_);   // (0.99.121) the radio the monitor is on: its "Listening on radio N" line follows it
+    f.value(receiverCount());   // ...and the number of radios decides whether that line is said at all
     f.text(airbandGroup_);
     f.text(airbandNote_);
     f.value(airbandSquelchDb_);

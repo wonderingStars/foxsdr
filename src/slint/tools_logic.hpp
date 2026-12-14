@@ -332,6 +332,8 @@ struct AirbandModel {
     std::string hold_text;                 // "2.0" (the unit is drawn beside the box)
     std::string listen_label;              // "LISTEN" / "STOP"
     bool listening = false;
+    bool here = true;                      // the monitor is idle, or on the radio selected in the window (false: it is on another radio - LISTEN moves it here) (0.99.121)
+    int radio = 0;                         // the radio the monitor is on, from 1 (0 = none)
     std::string next_label;                // "Next block" while the plan has more than one block, else ""
     // ---- host extras ----
     std::string chip;                      // LISTEN / IDLE
@@ -451,6 +453,7 @@ struct ReadOptions {
     // Airband
     std::string air_code, air_preset = "Manual", air_freq, air_name, air_import_path, air_group, air_note, air_preset_note;
     int air_mode = 0;
+    unsigned selected_radio = 1;           // the radio selected in the window, from 1: the Airband monitor is "here" when it is on this one (0.99.121)
     bool air_busiest = false, air_folder_key = false, air_export_waiting = false, air_import_pending = false;
     double air_import_elapsed_s = 0.0;
     std::vector<NearestAirport> nearest;

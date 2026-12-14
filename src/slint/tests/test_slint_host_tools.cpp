@@ -679,6 +679,45 @@ void airbandReads() {
     live.facts["fact.airband.pending"] = "0";
     live.facts["fact.airband.listening"] = "1";
 
+    // WHICH RADIO (0.99.121, lane AB1): the monitor is on radio 2. With radio 1 selected the block's line says so and the key reads LISTEN (pressing it moves the monitor
+    // to the selected radio); with radio 2 selected the key reads STOP. A monitor on radio 1 with one radio open says nothing extra (no "where" fact).
+    {
+        StubTable onTwo;
+        fillAirband(onTwo, true);
+        onTwo.facts["fact.airband.radio"] = "2";
+        onTwo.facts["fact.airband.where"] = "Listening on radio 2";
+        ReadOptions sel1;
+        sel1.selected_radio = 1;
+        AirbandModel other = readAirband(onTwo, s, sel1);
+        CHECK(!other.here && other.radio == 2 && other.listen_label == "LISTEN" && other.listening && other.next_label == "Next block");
+        CHECK(other.block == "Listening on radio 2: Block 1 of 2: 3 channels, 118.000-121.900 MHz" && other.hearing == other.block + "\nHearing: Tower");
+        ReadOptions sel2;
+        sel2.selected_radio = 2;
+        AirbandModel mine = readAirband(onTwo, s, sel2);
+        CHECK(mine.here && mine.radio == 2 && mine.listen_label == "STOP");
+        // one radio: the engine publishes no "where", and the section reads as it always did
+        onTwo.facts["fact.airband.radio"] = "1";
+        onTwo.facts["fact.airband.where"] = "";
+        AirbandModel single = readAirband(onTwo, s, sel1);
+        CHECK(single.here && single.radio == 1 && single.listen_label == "STOP" && single.block == "Block 1 of 2: 3 channels, 118.000-121.900 MHz");
+        // idle: here, whatever is selected, and LISTEN
+        StubTable idleT2;
+        fillAirband(idleT2, false);
+        AirbandModel idle2 = readAirband(idleT2, s, sel2);
+        CHECK(idle2.here && idle2.radio == 0 && idle2.listen_label == "LISTEN");
+        // THE KEYS: LISTEN with the monitor on another radio is a LISTEN (it moves), with it on this one a STOP; a preset chosen meanwhile is aimed at the monitor's own radio
+        onTwo.facts["fact.airband.radio"] = "2";
+        onTwo.facts["fact.airband.where"] = "Listening on radio 2";
+        Effect el = applyAirbandListen(readAirband(onTwo, s, sel1));
+        CHECK(el.commands.size() == 1 && fcOf(el, 0).op == FOXAPP_OP_AIRBAND && fcOf(el, 0).ival[0] == 1 && fcOf(el, 0).target == 0u && el.ask.kind == AskKind::Listen);
+        el = applyAirbandListen(readAirband(onTwo, s, sel2));
+        CHECK(el.commands.size() == 1 && fcOf(el, 0).op == FOXAPP_OP_AIRBAND && fcOf(el, 0).ival[0] == 0);
+        el = applyAirbandGroup(readAirband(onTwo, s, sel1), 1);
+        CHECK(el.commands.size() == 1 && fcOf(el, 0).ival[0] == 1 && fcOf(el, 0).target == 2u);   // radio 1 selected, monitor on radio 2: the preset change stays on radio 2
+        el = applyAirbandGroup(readAirband(onTwo, s, sel2), 1);
+        CHECK(el.commands.size() == 1 && fcOf(el, 0).ival[0] == 1 && fcOf(el, 0).target == 0u);
+    }
+
     // busiest first: by the time heard (the list's seconds and what its channel has heard since)
     ReadOptions b;
     b.air_busiest = true;

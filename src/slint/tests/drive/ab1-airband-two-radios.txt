@@ -1,0 +1,56 @@
+#! frames=1800 size=1600x900 bank=2 sections=2:4
+# ab1-airband-two-radios (lane AB1, 0.99.121): with two radios open, every Airband action works on the radio that is SELECTED when it is pressed, and the monitor stays on the radio it was started on.
+# Radio 1 stands for the radio decoding ADS-B on 1090 MHz; radio 2 is the second (a generator stand-in). Radio 2 is selected and LISTEN is pressed: the monitor is on radio 2, radio 1 is not retuned or stopped.
+# Then radio 1 is selected again: the monitor stays on radio 2 until LISTEN is pressed there, which moves it; STOP then stops it. Read back from the facts and the per-pane rows (pane.r<n>.*), not from what the host computed.
+10 state running == 1
++1 radio add 2 60000
++40 state workspace.radios == 2
++1 radio tune 1 1090000000
++10 state workspace.r.1.centre > 1000000000
++1 click "Side by side"
++30 state workspace.layout == 1
++1 type "Airport code" "egll"
++1 key enter
++2 click "Look up"
++30 state count.bookmarks > 0
++1 press "Radio 2 master"
++8 state workspace.selected == 2
++1 scroll "Airport code" 700
++3 click "LISTEN"
++30 state fact.airband.listening == 1
+state fact.airband.radio == 2
+state fact.airband.where == "Listening on radio 2"
+# radio 1 was not retuned, stopped or muted by pressing LISTEN while radio 2 was selected
+state workspace.r.1.centre > 1000000000
+state workspace.r.1.running == 1
+state workspace.r.2.running == 1
++60 state wf.airlistening == 1
+# the monitor's pane carries the marks and has no tuned band; the other pane keeps its tuned band
+state pane.r2.showvfo == 0
+state pane.r2.airblock != "-"
++100 state pane.r2.airmarksmax > 0
+state pane.r1.showvfo == 1
+state pane.r1.airmarksmax == 0
+state pane.r1.airblock == "-"
++1 shot "ab1-airband-two-radios.png"
+# selecting radio 1 again does not move the monitor
++1 press "Radio 1 master"
++8 state workspace.selected == 1
++10 state fact.airband.radio == 2
+state fact.airband.listening == 1
+state pane.r2.showvfo == 0
+state pane.r1.showvfo == 1
+# the button reads LISTEN on radio 1 (the monitor is on radio 2); pressing it MOVES the monitor: it stops on radio 2 first, radio 2 gets its tuned band back
++3 click "LISTEN"
++30 state fact.airband.radio == 1
+state fact.airband.where == "Listening on radio 1"
++10 state pane.r2.showvfo == 1
+state pane.r2.airmarks == 0
+state pane.r1.showvfo == 0
+# STOP, pressed on the radio the monitor is on, stops it
++1 scroll "Above the noise" 300
++3 click "STOP"
++30 state fact.airband.listening == 0
+state fact.airband.radio == 0
++10 state pane.r1.showvfo == 1
+state workspace.r.2.running == 1

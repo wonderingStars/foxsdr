@@ -143,6 +143,10 @@ inline bool isRadioScopedOp(std::uint32_t op) {
         case FOXAPP_OP_SET_PPM:
         case FOXAPP_OP_SET_SQUELCH_AUTO:
         case FOXAPP_OP_SCANNER_RANGE:
+        // 0.99.121 (lane AB1): the Airband tools act on the radio the user has selected. FOXAPP_OP_AIRBAND is scoped so that LISTEN goes to the sender's selected radio;
+        // the engine then sends every other action of it to the radio the one monitor is on (Engine::airbandCommandSlot). The list scan binds itself like the range scan.
+        case FOXAPP_OP_AIRBAND:
+        case FOXAPP_OP_SCANNER_LIST:
             return true;
         default:
             return isWireARadioScoped(op);   // wire-a (engine/wire_a_scope.hpp)

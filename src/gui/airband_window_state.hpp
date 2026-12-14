@@ -48,6 +48,7 @@ struct AirbandFacts {
     std::string preset;            // the preset on the air ("" = every ticked AM or NFM row)
     std::string note;              // what the monitor last said (a stop's reason, a refused LISTEN)
     std::string block;             // "Block 2 of 6: ..." / "All 7 channels at once, ..."; "" when not listening
+    std::string where;             // "Listening on radio 2" (fact.airband.where: said only with more than one radio open); "" otherwise
     int blocks = 0;
     float squelchDb = -55.0f;
     double holdS = 2.0;

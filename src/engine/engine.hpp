@@ -3759,7 +3759,7 @@ private:
     std::int32_t applyBookmarkAddRows(const FoxCommand& c, const std::string& text, FoxCommandResult& res, std::string& why);
 
     // --- THE AIRBAND MONITOR (stub campaign B6, 0.99.60 - 0.99.71; engine_airband.cpp) ----------------------------------
-    // Several ticked AM and NFM channels off the RECEIVER'S ONE RADIO, mixed to the speakers, each behind its own squelch: core/airband_monitor.hpp
+    // Several ticked AM and NFM channels off ONE radio (the one selected when LISTEN was pressed: airbandSlot_, since 0.99.121), mixed to the speakers, each behind its own squelch: core/airband_monitor.hpp
     // cuts them into blocks the radio's band can hold (planAirbandBlocks) and builds the set that plays a block (buildMonitorSet), and this runs
     // it on the pipeline's patch runner - the same runner, on the same radio, the patch page's receiver radio uses; the two are never on it at
     // once (the patch view that is showing stops the monitor, LISTEN closes the patch view first and waits for it to let go). With more than one
@@ -3798,6 +3798,14 @@ private:
     };
     bool airbandListening_ = false;
     bool airbandStartPending_ = false;      // LISTEN was pressed with the patch view showing: waiting for the patch to hand the radio back
+    // THE RADIO THE MONITOR IS ON (0.99.121, lane AB1; slot index, 0 = radio 1). There is still ONE monitor. LISTEN puts it on the radio selected when it is pressed
+    // (a LISTEN with another radio selected moves it, stopping it on the old radio first); STOP, next block, above the noise, squelch, hold and tune one go to THIS radio
+    // whatever is selected by then. Meaningful while airbandListening_ or airbandStartPending_; not saved (it starts on the selected radio).
+    std::size_t airbandSlot_ = 0;
+    // True while the monitor is on the radio the calling thread has scoped.
+    bool airbandHere() const { return airbandListening_ && airbandSlot_ == scopedSlot(); }
+    // The radio an Airband command works on: the monitor's while it listens or waits (except LISTEN, which goes to `selected`), else `selected`.
+    std::size_t airbandCommandSlot(const FoxCommand& c, std::size_t selected) const;
     std::string airbandGroup_;              // the preset played ("" = every ticked AM or NFM row)
     std::string airbandNote_;               // what the monitor last said (a stop's reason, a refusal)
     float airbandSquelchDb_ = -55.0f;

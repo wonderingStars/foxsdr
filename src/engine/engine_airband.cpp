@@ -144,8 +144,12 @@ std::int32_t Engine::applyScannerListOp(const FoxCommand& c, std::string& why) {
                 return FOXAPI_NO_CHANGE;
             }
             scanTicked_ = true;
-            // One radio, one plan: the Airband monitor stands down.
-            if (airbandListening_ || airbandStartPending_) { airbandStop(std::string()); }
+            // One radio, one plan: the Airband monitor stands down - when it is on THIS radio (0.99.121: a list scan on another radio leaves it alone).
+            if ((airbandListening_ || airbandStartPending_) && airbandSlot_ == scopedSlot()) { airbandStop(std::string()); }
+            // ONE SCANNER, BOUND TO THE RADIO SELECTED WHEN IT WAS STARTED (0.99.121; the range scan has always done this): started on another radio, it
+            // moves there, stopping first so it does not tune the radio it left.
+            if (scanner_.active() && scannerSlot_ != scopedSlot()) { scanner_.stop(); }
+            scannerSlot_ = scopedSlot();
             const bool wasActive = scanner_.active();
             configureScanner();
             if (!wasActive) { scanner_.start(clockS() * 1000.0); }
@@ -389,10 +393,14 @@ std::string Engine::airbandBlockText() const {
 
 int Engine::airbandStart() {
     airbandStartPending_ = false;
+    airbandSlot_ = scopedSlot();   // the monitor is on the radio this runs for (LISTEN: the selected one; a restart or the hand-back: its own)
     std::vector<AirbandRow> rows;
     // A PATCH THAT RUNS HAS THE RECEIVER'S RADIO, and a window that shows it wherever the person is does not stop it on a change of page (lane E38). LISTEN used to close the patch view, which stopped
     // the patch; now it says so and starts nothing - the person stops the patch from the status bar, or LISTENs after.
-    if (patchRunning_ && patchKeepRunning_) {
+    // THE PATCH HAS THE FIRST RADIO ONLY (0.99.121): the patch view lends radio 1's receiver and its runner; a monitor on another radio shares nothing with it, so none of the
+    // patch's rules below apply to it - and a LISTEN there never closes the patch view, which would stop the patch (an Airband action that stopped another radio's work).
+    const bool onFirst = airbandSlot_ == 0u;
+    if (onFirst && patchRunning_ && patchKeepRunning_) {
         airbandNote_ = tr("The patch is running and has the radio. Stop the patch (the Stop patch key in the status bar), then listen.");
         return 0;
     }
@@ -404,13 +412,13 @@ int Engine::airbandStart() {
     // THE PATCH VIEW HAS THE RECEIVER'S RADIO: hand it back first, then start once the patch has let go (airbandFrame watches for it). LISTEN
     // SWITCHES TO THE RECEIVER VIEW, which is what closing the patch view is (pumpPatch's close rule: the patch stops, the receiver gets its radio
     // back); a window follows the engine's wish (fact.airband.pending). A radio that is being opened is between sources too: the same wait.
-    if (patchPageOpen_ || patchWasOpen_ || rx().deviceOpenPending_) {
-        patchPageOpen_ = false;
+    if ((onFirst && (patchPageOpen_ || patchWasOpen_)) || rx().deviceOpenPending_) {
+        if (onFirst) { patchPageOpen_ = false; }
         airbandStartPending_ = true;
         airbandNote_.clear();
         return 2;
     }
-    if (scanner_.active()) { scanner_.stop(); }
+    if (scanner_.active() && scannerSlot_ == scopedSlot()) { scanner_.stop(); }   // (a scan on another radio is not this monitor's to stop)
     if (!rx().pipeline_.running()) { startReceiver(); }
     const double rate = rx().pipeline_.activeSource().sampleRateHz();
     if (!(rate > 0.0) || !cc::patch::chooseChannelRate(rate).ok) {
@@ -478,7 +486,8 @@ void Engine::airbandStop(const std::string& why) {
     airbandListening_ = false;
     airbandTunePending_ = false;
     airbandScanner_.stop();
-    rx().pipeline_.patchRunner().clear();
+    // The monitor's own radio, whichever one is scoped now (a LISTEN with another radio selected stops it on the old radio first).
+    if (airbandSlot_ < kMaxReceivers && receivers_[airbandSlot_]) { receivers_[airbandSlot_]->pipeline_.patchRunner().clear(); }
     airbandFlushHeard();
     for (AirbandChan& c : airbandChans_) {
         c.open = false;
@@ -605,7 +614,7 @@ void Engine::airbandFrame() {
     const double nowS = clockS();
     if (airbandStartPending_) {
         // The patch view was shown again before it let go: the user's hand wins, and the monitor says so rather than take the radio back.
-        if (patchPageOpen_) {
+        if (airbandSlot_ == 0u && patchPageOpen_) {
             airbandStop(tr("Stopped: the patch view took the radio."));
             return;
         }
@@ -614,12 +623,12 @@ void Engine::airbandFrame() {
         // detached thread to return (patchHandBackWaits_; patchHandBackWhenFree starts the reopen on a later pass). The patch is no longer open, the reopen is not yet
         // pending, and the receiver is still on the generator: a monitor started now listens on the generator until the reopen lands and throws it off (review of the release
         // lane, C1b). So the wait covers that window too.
-        if (!patchWasOpen_ && !patchHandBackWaits_ && !rx().deviceOpenPending_) { airbandStart(); }
+        if ((airbandSlot_ != 0u || (!patchWasOpen_ && !patchHandBackWaits_)) && !rx().deviceOpenPending_) { airbandStart(); }
         return;
     }
     if (!airbandListening_) { return; }
     // THE PATCH VIEW TOOK THE RADIO: the monitor stops (the patch view and the monitor never share the runner).
-    if (patchPageOpen_) {
+    if (airbandSlot_ == 0u && patchPageOpen_) {
         airbandStop(tr("Stopped: the patch view took the radio."));
         return;
     }
@@ -631,7 +640,7 @@ void Engine::airbandFrame() {
         airbandStart();
         return;
     }
-    if (scanner_.active()) {
+    if (scanner_.active() && scannerSlot_ == airbandSlot_) {
         airbandStop(tr("Stopped: the scanner is running."));
         return;
     }
@@ -727,6 +736,12 @@ void Engine::airbandFrame() {
 // THE OP
 // ============================================================================================================================
 
+std::size_t Engine::airbandCommandSlot(const FoxCommand& c, std::size_t selected) const {
+    if (!airbandListening_ && !airbandStartPending_) { return selected; }
+    if (c.op == FOXAPP_OP_AIRBAND && c.ival[0] == 1) { return selected; }   // LISTEN goes to the radio selected now
+    return airbandSlot_ < kMaxReceivers && receivers_[airbandSlot_] ? airbandSlot_ : selected;
+}
+
 std::int32_t Engine::applyAirbandOp(const FoxCommand& c, const std::string& text, FoxCommandResult& res, std::string& why) {
     const auto state = [this] { return airbandListening_ ? 1.0 : (airbandStartPending_ ? 2.0 : 0.0); };
     switch (c.ival[0]) {
@@ -739,11 +754,11 @@ std::int32_t Engine::applyAirbandOp(const FoxCommand& c, const std::string& text
             res.applied[0] = state();
             return FOXAPI_OK;
         case 1: {  // LISTEN, on the preset in the text ("" = every ticked AM or NFM row)
-            if ((airbandListening_ || airbandStartPending_) && text == airbandGroup_) {
+            if ((airbandListening_ || airbandStartPending_) && text == airbandGroup_ && airbandSlot_ == scopedSlot()) {
                 res.applied[0] = state();   // already so
                 return FOXAPI_OK;
             }
-            // A change of preset is the monitor starting again on the new one.
+            // A change of preset, or of radio, is the monitor starting again on the new one (stopped on the old radio first).
             if (airbandListening_ || airbandStartPending_) { airbandStop(std::string()); }
             airbandGroup_ = text;
             const int st = airbandStart();
@@ -836,6 +851,9 @@ void Engine::buildApiListsAirband(ApiListBlock& b) {
     char num[40];
     fact("airband.listening", airbandListening_ ? "1" : "0");
     fact("airband.pending", airbandStartPending_ ? "1" : "0");
+    fact("airband.radio", std::to_string(airbandListening_ || airbandStartPending_ ? airbandSlot_ + 1u : 0u));   // the radio it is on (0 = none)
+    // WHICH RADIO, IN WORDS, for both windows' Airband section: said only while it listens and there is more than one radio to tell apart (a single radio's section reads as it always did).
+    fact("airband.where", airbandListening_ && receiverCount() > 1u ? cc::formatText(tr("Listening on radio %u"), static_cast<unsigned>(airbandSlot_ + 1u)) : std::string());
     fact("airband.preset", airbandGroup_);
     fact("airband.note", airbandNote_);
     fact("airband.block", airbandBlockText());

@@ -9528,7 +9528,11 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
         }
         return all;
     }
-    RadioWork radioWork(*this, isRadioScopedOp(c.op) ? static_cast<std::size_t>(pick.radio) - 1u : scopedSlot());
+    // THE AIRBAND TOOLS WORK ON THE RADIO THE USER HAS SELECTED (0.99.121, lane AB1): LISTEN goes to the sender's selected radio (FOXAPP_OP_AIRBAND is radio-scoped);
+    // every other Airband action - and a channel's own settings - goes to the radio the one monitor is on, whichever radio is selected by then.
+    std::size_t workSlot = isRadioScopedOp(c.op) ? static_cast<std::size_t>(pick.radio) - 1u : scopedSlot();
+    if (c.op == FOXAPP_OP_AIRBAND || c.op == FOXAPP_OP_AIRBAND_CHANNEL) { workSlot = airbandCommandSlot(c, workSlot); }
+    RadioWork radioWork(*this, workSlot);
     const bool on = c.ival[0] != 0;
     const std::string text = cmd::textOf(c, longText);
     // THE FREQUENCY LOCK (FOXAPP_OP_RADIO_LOCK): a tuning command aimed at a locked radio is refused whoever sent it - the window, a plugin, the web page, CAT.
@@ -10939,7 +10943,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                 // the Airband monitor stands down (stub campaign B6).
                 scanTicked_ = false;
                 WireA::of(*this).planOff();   // wire-a: a range scan ends plan mode
-                if (airbandListening_ || airbandStartPending_) { airbandStop(std::string()); }
+                if ((airbandListening_ || airbandStartPending_) && airbandSlot_ == scopedSlot()) { airbandStop(std::string()); }   // (0.99.121: the monitor on another radio is left alone)
                 // ONE SCANNER, BOUND TO THE RADIO IT WAS STARTED ON: started on another radio, it moves there (it stops first, so it does not tune the
                 // radio it left).
                 if (scanner_.active() && scannerSlot_ != scopedSlot()) { scanner_.stop(); }
@@ -13568,12 +13572,20 @@ void Engine::pumpPlugins() {
     WireA::of(*this).pass();   // wire-a: history, ticks and saves of the wiring lane (engine/wire_a.cpp)
     // THE AIRBAND MONITOR'S STEP, for the scanner's reason and in its place: a retune made this pass is already applied when it looks (stub
     // campaign B6). Inert while nothing listens.
-    airbandFrame();
+    // THE MONITOR'S STEP IS ON THE RADIO IT IS ON (0.99.121); one whose radio has gone stops, and says so (RADIO_REMOVE stops it first: this is the net).
+    if ((airbandListening_ || airbandStartPending_) && !receivers_[airbandSlot_]) {
+        airbandStop(cascade::core::formatText(tr("Stopped: radio %u was closed."), static_cast<unsigned>(airbandSlot_ + 1u)));
+        airbandSlot_ = 0;
+    }
+    {
+        RadioWork airbandWork(*this, receivers_[airbandSlot_] ? airbandSlot_ : 0u);
+        airbandFrame();
+    }
     // AUTOMATIC SQUELCH (stub campaign B12): after the monitor's step, so the channel levels its rule reads are this pass's. Inert while the switch is off.
     squelchAutoFrame();
-    // ...and each added radio's own (the switch and the tracker are each radio's; the airband monitor's rule belongs to the first radio, so while it listens an
-    // added radio's automatic squelch waits).
-    if (!airbandListening_) {
+    // ...and each added radio's own (the switch and the tracker are each radio's; the airband monitor's rule belongs to the radio it is on - squelchAutoFrame asks
+    // airbandHere() - and while it is on the first radio an added radio's automatic squelch waits, as it always did).
+    if (!(airbandListening_ && airbandSlot_ == 0u)) {
         for (std::size_t slot = 1; slot < kMaxReceivers; ++slot) {
             if (!receivers_[slot]) { continue; }
             RadioWork w(*this, slot);
