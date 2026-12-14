@@ -10,7 +10,9 @@
 #include "object_faces_logic.hpp"
 #include "test_check.hpp"
 
+#include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -274,15 +276,71 @@ void formatting() {
     EQS(formatDb(HUGE_VAL, 1, true, "dB"), "");
 }
 
+// The GENERIC readout's figure (the Expert panel). THE FAULT: the figures went to the window as 32-bit floats and were printed by the window's own arithmetic, so a
+// frequency counter's 145500012.0 Hz read 145499993.08912116 (19 Hz wrong). oldWindowFigure() is that arithmetic, kept here as the proof of the cause.
+std::string oldWindowFigure(double v) {
+    const float f = static_cast<float>(v);                                            // the slot crossed into the window as a float
+    if (f == 0.0f) { return "0"; }
+    const float scale = std::pow(10.0f, 5.0f - std::floor(std::log10(std::fabs(f))));   // g6 in instruments.slint: Math.pow(10, 5 - floor(log10|v|))
+    const float r = std::round(f * scale) / scale;
+    char b[64];
+    std::snprintf(b, sizeof b, "%.8f", static_cast<double>(r));
+    return b;
+}
+
+void figures() {
+    // THE CAUSE, reproduced: the window's own way of printing is wrong for a nine-figure frequency, and a 32-bit float cannot even hold it
+    CHECK(oldWindowFigure(145500012.0).rfind("145500012", 0) != 0);
+    CHECK(static_cast<double>(static_cast<float>(145500012.0)) != 145500012.0);
+    // THE FIX: the figure is made from the 64-bit value and handed over as text. Integer digits are never dropped; at least six significant digits
+    EQS(formatFigure(145500012.0), "145500012");
+    EQS(formatFigure(145500012.4), "145500012");
+    EQS(formatFigure(-145500012.0), "-145500012");
+    EQS(formatFigure(1234567890123.0), "1234567890123");
+    EQS(formatFigure(14074000.0), "14074000");
+    EQS(formatFigure(12.3456789), "12.3457");
+    EQS(formatFigure(-38.25), "-38.25");
+    EQS(formatFigure(0.5), "0.5");
+    EQS(formatFigure(0.000123456789), "0.000123457");
+    EQS(formatFigure(100.0), "100");
+    EQS(formatFigure(0.0), "0");
+    EQS(formatFigure(-0.0), "0");
+    EQS(formatFigure(999999.5), "1000000");                       // a rounding that carries
+    EQS(formatFigure(std::nan("")), "");
+    EQS(formatFigure(HUGE_VAL), "");
+    EQS(formatFigure(-HUGE_VAL), "");
+    CHECK(formatFigure(1.5).find(',') == std::string::npos);      // a point, whatever the locale
+    // every slot, as the publisher feeds the window
+    const double v[8] = {145500012.0, 0.4, 0.0, 38.0, -42.0, 0.1, 5.0, 1.0};
+    const std::array<std::string, 8> f = genericFigures(v);
+    EQS(f[0], "145500012");
+    EQS(f[1], "0.4");
+    EQS(f[2], "0");
+    EQS(f[4], "-42");
+    EQS(f[7], "1");
+}
+
 void radio() {
-    CHECK_EQ(radioBars(30.0, true), 8);
-    CHECK_EQ(radioBars(15.0, true), 4);
-    CHECK_EQ(radioBars(1.0, true), 0);
-    CHECK_EQ(radioBars(-5.0, true), 0);       // locked but below the engraving: no bars lit, the lock lamp says it is locked
-    CHECK_EQ(radioBars(45.0, true), 8);       // pinned to the last bar
-    CHECK_EQ(radioBars(20.0, false), -1);     // not locked: there is no signal figure to show
-    CHECK_EQ(radioBars(std::nan(""), true), -1);
-    CHECK_EQ(radioBars(HUGE_VAL, true), -1);
+    // THE SIGNAL METER (owner, 9 Dec 2026): the received LEVEL in dBFS lights 0..20 segments over the engraving -70 to -10 dBFS (an engraving, not a measurement); -1 = no level
+    CHECK_EQ(radioSegments(-70.0), 0);
+    CHECK_EQ(radioSegments(-10.0), 20);
+    CHECK_EQ(radioSegments(-40.0), 10);
+    CHECK_EQ(radioSegments(-31.0), 13);
+    CHECK_EQ(radioSegments(-120.0), 0);       // far below the engraving: a level, no segment lit
+    CHECK_EQ(radioSegments(-1.0), 20);        // pinned to the last segment
+    CHECK_EQ(radioSegments(0.0), -1);         // 0 is the plugin's "not measured", never a figure
+    CHECK_EQ(radioSegments(std::nan("")), -1);
+    CHECK_EQ(radioSegments(HUGE_VAL), -1);
+    EQS(radioSignalText(-31.0), "\xE2\x88\x92" "31 dBFS");
+    EQS(radioSignalText(-31.4), "\xE2\x88\x92" "31 dBFS");
+    EQS(radioSignalText(-6.0), "\xE2\x88\x92" "6 dBFS");
+    EQS(radioSignalText(0.0), "");
+    EQS(radioSignalText(std::nan("")), "");
+    // the SNR is its own figure, only once locked, never made up
+    EQS(radioSnrNote(22.4, true), "SNR 22 dB");
+    EQS(radioSnrNote(22.4, false), "");
+    EQS(radioSnrNote(0.0, true), "");
+    EQS(radioSnrNote(std::nan(""), true), "");
     EQS(radioLine("12B", "DAB+", 96.0), "12B  DAB+  96 kbit/s");
     EQS(radioLine("12B", "DAB", 128.0), "12B  DAB  128 kbit/s");
     EQS(radioLine("", "DAB+", 96.0), "DAB+  96 kbit/s");
@@ -296,6 +354,7 @@ void radio() {
 }  // namespace
 
 int main() {
+    figures();
     counter();
     readouts();
     morse();

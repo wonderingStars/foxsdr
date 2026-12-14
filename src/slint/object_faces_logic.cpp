@@ -235,9 +235,43 @@ std::string StripHistory::path(int pen, std::int64_t nowMs, const StripScale& sc
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
-int radioBars(double snrDb, bool locked) {
-    if (!locked || !finite(snrDb)) { return -1; }
-    return static_cast<int>(std::clamp(std::lround(snrDb / 30.0 * 8.0), 0L, 8L));
+std::string formatFigure(double v) {
+    if (!finite(v)) { return {}; }
+    if (v == 0.0) { return "0"; }
+    // six significant digits, but never fewer than the whole-number digits (so a nine-figure frequency keeps every hertz); built from the 64-bit value, never a float
+    const int e = static_cast<int>(std::floor(std::log10(std::fabs(v))));
+    const int sig = std::min(15, std::max(6, e + 1));
+    int decimals = std::max(0, sig - 1 - e);
+    decimals = std::min(decimals, 20);
+    std::string s = fixed(v, decimals);
+    if (s.find('.') != std::string::npos) {
+        while (!s.empty() && s.back() == '0') { s.pop_back(); }
+        if (!s.empty() && s.back() == '.') { s.pop_back(); }
+    }
+    if (s == "-0" || s.empty()) { return "0"; }
+    return s;
+}
+
+std::array<std::string, 8> genericFigures(const double values[8]) {
+    std::array<std::string, 8> o;
+    for (std::size_t i = 0; i < 8; ++i) { o[i] = formatFigure(values[i]); }
+    return o;
+}
+
+int radioSegments(double levelDb) {
+    if (!finite(levelDb) || levelDb == 0.0) { return -1; }
+    const long n = std::lround((levelDb + 70.0) / 60.0 * 20.0);
+    return static_cast<int>(std::min(20L, std::max(0L, n)));
+}
+
+std::string radioSignalText(double levelDb) {
+    if (!finite(levelDb) || levelDb == 0.0) { return {}; }
+    return formatDb(levelDb, 0, false, "dBFS");
+}
+
+std::string radioSnrNote(double snrDb, bool locked) {
+    if (!locked || !finite(snrDb) || snrDb <= 0.0) { return {}; }
+    return "SNR " + fixed(std::floor(snrDb + 0.5), 0) + " dB";
 }
 
 std::string radioLine(const std::string& block, const std::string& mode, double kbps) {

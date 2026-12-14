@@ -89,9 +89,20 @@ private:
     void trim(std::int64_t nowMs);
 };
 
+// ---- GENERIC readout (the Expert panel) ----
+// A slot's figure as text, made from the 64-bit value (the window's own float arithmetic lost a nine-figure frequency by 19 Hz: 0.99.121, lane OB3): at least six significant
+// digits and never fewer than the integer digits, no exponent, no trailing zeros, a point whatever the locale; "0" for zero; "" for a value that is not a number.
+std::string formatFigure(double v);
+std::array<std::string, 8> genericFigures(const double values[8]);
+
 // ---- RADIO (kind 10) ----
-// The signal bars: 0..8 from the SNR the plugin reports (0 to 30 dB is engraved on the bars: an engraving, not a measurement). -1 = no figure (not locked, or not a number).
-int radioBars(double snrDb, bool locked);
+// THE SIGNAL METER (owner, 9 Dec 2026: "make it prominent"): the received level in dBFS (slot values[3], measured before any lock) lit as 0..20 segments over the
+// engraving -70 to -10 dBFS (an engraving, not a calibrated measurement). -1 = no level (the plugin's 0 = "not measured", or not a number).
+int radioSegments(double levelDb);
+// The meter's figure, "-31 dBFS" with a real minus sign; "" when there is no level.
+std::string radioSignalText(double levelDb);
+// The SNR, a different figure that exists only once locked: "SNR 22 dB"; "" before the lock or when it is not a number (never made up).
+std::string radioSnrNote(double snrDb, bool locked);
 // "12B  DAB+  96 kbit/s": the block, the mode and the bit rate, two spaces apart, a part the plugin did not give left out.
 std::string radioLine(const std::string& block, const std::string& mode, double kbps);
 

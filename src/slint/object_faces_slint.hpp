@@ -34,6 +34,15 @@ std::shared_ptr<slint::VectorModel<T>> modelOf(std::vector<T> v) { return std::m
 // (null for any other kind): it is sampled here against `nowMs`, and cleared while the plugin has nothing to say.
 // `text` turns a std::string into a slint::SharedString: the publisher passes its own ss() (src/slint/safe_text.hpp: text the program did not write never reaches Slint
 // unchecked, which the slint_text_sites test enforces), the specimen test passes a plain conversion (its text is its own and valid).
+// The eight slots as text from the 64-bit values, for the GENERIC readout of EVERY kind (the window's own float arithmetic lost a nine-figure frequency).
+template <class State, class Text>
+void fillFigures(State& s, const double values[8], const Text& text) {
+    const std::array<std::string, 8> f = genericFigures(values);
+    std::vector<slint::SharedString> figs;
+    for (const std::string& x : f) { figs.push_back(text(x)); }
+    s.figures = detail::modelOf(std::move(figs));
+}
+
 template <class State, class Mark, class Letter, class Pen, class Text>
 void fillObjectFace(State& s, const FaceInput& in, StripHistory* strip, std::int64_t nowMs, const Text& text) {
     using slint::SharedString;
@@ -49,7 +58,10 @@ void fillObjectFace(State& s, const FaceInput& in, StripHistory* strip, std::int
         s.readouts = detail::modelOf(std::move(cells));
         s.gate = text(r.gate);
     } else if (in.kind == 10) {
-        s.bars = radioBars(in.values[1], in.have && in.lock);
+        // the meter shows the level the plugin measured, locked or not (OB3, 0.99.121: it used to light only with a lock); the SNR is its own note and exists only once locked
+        s.bars = in.have ? radioSegments(in.values[3]) : -1;
+        s.signal = text(in.have ? radioSignalText(in.values[3]) : std::string());
+        s.signal_note = text(in.have ? radioSnrNote(in.values[1], in.lock) : std::string());
         s.radio_line = text(radioLine(in.texts[3], in.texts[2], in.values[0]));
     } else if (in.kind == 11) {
         const MorseTape t = morseTape(in.have ? in.texts[0] : std::string());

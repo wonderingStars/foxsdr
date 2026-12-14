@@ -50,7 +50,7 @@ that declares one still loads and still shows its values. The slot maps are the 
 | Kind | Value | What the face is | Slots it reads |
 | --- | --- | --- | --- |
 | `CASCADE_INSTRUMENT_COUNTER` | 9 | a bench frequency counter, nine digit tubes | `values[0]` Hz, `[1]` fit precision Hz, `[2]` scatter Hz, `[3]` C/N dB, `[4]` level dBFS, `[5]` drift Hz/s, `[6]` stated clock tolerance ppm, `[7]` gate s; `text[0]` why there is no reading; flag LOCK |
-| `CASCADE_INSTRUMENT_RADIO` | 10 | a digital radio (DAB / DAB+) around the plugin's slideshow picture | `text[0]` station, `[1]` dynamic label, `[2]` mode, `[3]` block, `[4]` ensemble; `values[0]` kbit/s, `[1]` SNR dB, `[2]` 1 while the plugin's own sound plays; flag LOCK |
+| `CASCADE_INSTRUMENT_RADIO` | 10 | a digital radio (DAB / DAB+) around the plugin's slideshow picture | `text[0]` station, `[1]` dynamic label, `[2]` mode, `[3]` block, `[4]` ensemble; `values[0]` kbit/s, `[1]` SNR dB (only while locked), `[2]` 1 while the plugin's own sound plays, `[3]` received level in dBFS measured before any lock (0 = not measured; the signal meter); flag LOCK |
 | `CASCADE_INSTRUMENT_MORSE` | 11 | a paper-tape Morse sounder (the host draws the tape from the text) | `text[0]` last text, `[1]` call heard; `values[0]` WPM, `[1]` SNR dB; flag LOCK |
 | `CASCADE_INSTRUMENT_STRIP_CHART` | 12 | a strip-chart recorder, up to four pens | `text[0..3]` pen names; `values[0..3]` level dBFS, `[4..7]` SNR dB. The host keeps the trace (bounded, cleared when the plugin stops) |
 

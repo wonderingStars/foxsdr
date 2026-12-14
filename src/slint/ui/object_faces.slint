@@ -67,10 +67,11 @@ export global OfLayout {
                                       : 8px + 14px + OfLayout.strip-col-h() + 12px + Math.max(1, pens) * 52px + 14px + 8px;
     }
 
-    // RADIO: the metal body, the display with its picture, its text and the bars
+    // RADIO: the metal body, the display with its picture, its text, the SIGNAL METER row (the label, twenty segments, the level in large figures) and the block / mode /
+    // bit-rate line under it. The meter row is 28 px tall and its figure is 22 px, the line under it 12 px: the level is the biggest thing on the display after the station.
     pure public function radio-bw(w: length) -> length { return OfLayout.body-w(w, 700px); }
     pure public function radio-pic(w: length) -> length { return OfLayout.radio-bw(w) < 420px ? 56px : 84px; }
-    pure public function radio-display(w: length) -> length { return 12px + Math.max(OfLayout.radio-pic(w), 70px) + 8px + 18px + 12px; }
+    pure public function radio-display(w: length) -> length { return 12px + Math.max(OfLayout.radio-pic(w), 70px) + 8px + 28px + 4px + 16px + 12px; }
     pure public function radio(w: length) -> length { return 8px + 14px + 14px + 10px + OfLayout.radio-display(w) + 14px + 8px; }
 }
 
@@ -531,7 +532,9 @@ export component RadioFace inherits Rectangle {
     in property <string> radio-text;
     in property <string> ensemble;
     in property <string> radio-line;
-    in property <int> bars;                 // -1 = no signal figure, else 0..8
+    in property <int> bars;                 // -1 = no level, else 0..20 segments lit (-70 to -10 dBFS)
+    in property <string> signal;            // the level, "-31 dBFS"; "" = not measured
+    in property <string> signal-note;       // "SNR 22 dB": only once locked, never made up
     in property <image> picture;
     property <length> bw: OfLayout.radio-bw(root.width);
     property <length> bx: OfLayout.body-x(root.width, 700px);
@@ -608,20 +611,39 @@ export component RadioFace inherits Rectangle {
                     font-family: Theme.font-mono; font-size: Theme.font-body; vertical-alignment: center;
                 }
             }
-            // the block, the mode, the bit rate, and the signal
+            // THE SIGNAL METER (owner, 9 Dec 2026: "make it prominent"): a labelled bar of twenty segments and the level in dBFS in large figures. It shows the level the plugin
+            // measured whether or not it has locked (a search needs it most); "--" when the plugin has not measured one.
             Text {
-                x: 12px; y: parent.height - 12px - 18px; width: max(0px, parent.width - 24px - 8 * 9px - (root.bw < 420px ? 0px : 62px) - 12px); height: 18px;
+                x: 12px; y: 12px + Math.max(root.pic, 70px) + 8px; width: root.bw < 420px ? 50px : 62px; height: 28px;
+                text: @tr("SIGNAL");
+                color: Theme.display-dim; font-family: Theme.font-mono; font-size: Theme.font-cap; font-weight: Theme.weight-semibold; letter-spacing: 1px; vertical-alignment: center; overflow: elide;
+            }
+            meter := Rectangle {
+                property <length> fig-w: root.bw < 420px ? 100px : 124px;
+                x: 12px + (root.bw < 420px ? 50px : 62px) + 6px; y: 12px + Math.max(root.pic, 70px) + 8px;
+                width: max(0px, parent.width - 24px - (root.bw < 420px ? 50px : 62px) - 6px - 8px - self.fig-w); height: 28px;
+                property <length> pitch: self.width / 20;
+                for b in 20 : Rectangle {
+                    x: b * meter.pitch; y: parent.height - (8px + b * 0.9px) - 4px; width: max(1px, meter.pitch - 2px); height: 8px + b * 0.9px;
+                    background: root.have && root.bars > b ? Theme.display-ink : Theme.display-dim.with-alpha(0.35);
+                }
+            }
+            Text {
+                x: parent.width - 12px - meter.fig-w; y: 12px + Math.max(root.pic, 70px) + 8px; width: meter.fig-w; height: 28px;
+                text: root.have && root.signal != "" ? root.signal : "--";
+                color: root.have && root.signal != "" ? Theme.display-ink : Theme.display-dim;
+                font-family: Theme.font-mono; font-size: root.bw < 420px ? 18px : 22px; font-weight: Theme.weight-semibold; horizontal-alignment: right; vertical-alignment: center; overflow: elide;
+            }
+            // the block, the mode and the bit rate (small), and the SNR note once locked
+            Text {
+                x: 12px; y: parent.height - 12px - 16px; width: max(0px, parent.width - 24px - (root.signal-note != "" ? 96px + 8px : 0px)); height: 16px;
                 text: root.have ? root.radio-line : "";
                 color: Theme.display-dim; font-family: Theme.font-mono; font-size: Theme.font-small; vertical-alignment: center; overflow: elide;
             }
             Text {
-                x: parent.width - 12px - 8 * 9px - 62px; y: parent.height - 12px - 18px; width: 58px; height: 18px;
-                text: root.bw < 420px ? "" : @tr("SIGNAL");
-                color: Theme.display-dim; font-family: Theme.font-mono; font-size: Theme.font-cap; horizontal-alignment: right; vertical-alignment: center;
-            }
-            for b in 8 : Rectangle {
-                x: parent.width - 12px - 8 * 9px + b * 9px + 3px; y: parent.height - 12px - 3px - (6px + b * 2px); width: 6px; height: 6px + b * 2px;
-                background: root.bars > b ? Theme.display-ink : Theme.display-dim.with-alpha(0.35);
+                x: parent.width - 12px - 96px; y: parent.height - 12px - 16px; width: 96px; height: 16px;
+                text: root.have ? root.signal-note : "";
+                color: Theme.display-dim; font-family: Theme.font-mono; font-size: Theme.font-small; horizontal-alignment: right; vertical-alignment: center; overflow: elide;
             }
         }
     }

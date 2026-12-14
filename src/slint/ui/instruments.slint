@@ -45,9 +45,12 @@ import { OfLayout, TapeMark, TapeLetter, StripPen, PagerObject, TeleprinterObjec
 // clock for blinking (ALERT blinks at 2 Hz: floor(now-ms / 250) mod 2 == 0), `chart` the plugin's own picture for the FAX face.
 // The Simple-mode object faces (object_faces.slint) are fed what the host worked out from the slots (object_faces_logic.cpp): the counter's nine tubes, unit, six
 // readouts and gate; the Morse tape's marks and letters; the strip chart's four pens; the radio's signal bars and block / mode / bit-rate line. They stay empty for the
-// kinds that do not use them, and a face that is given none draws its dark / blank state.
+// kinds that do not use them, and a face that is given none draws its dark / blank state. `figures` are the eight slots as text, made in C++ from the 64-bit value (a float
+// cannot hold a nine-figure frequency: 0.99.121, OB3); the GENERIC readout shows them, and falls back to its own float arithmetic only where a state has none.
+// `signal` / `signal-note` are the radio's level figure ("-31 dBFS") and its SNR note, `bars` the 0..20 segments lit (-1 = no level).
 export struct InstrumentState { have: bool, alert: bool, lock: bool, low-batt: bool, unread: bool, seq: int, values: [float], texts: [string], now-ms: int, chart: image, chart-complete: bool,
-    digits: [string], unit: string, readouts: [string], gate: string, tape-marks: [TapeMark], tape-letters: [TapeLetter], pens: [StripPen], bars: int, radio-line: string }
+    digits: [string], unit: string, readouts: [string], gate: string, tape-marks: [TapeMark], tape-letters: [TapeLetter], pens: [StripPen], bars: int, radio-line: string,
+    figures: [string], signal: string, signal-note: string }
 
 struct LampSpec { caption: string, state: LampState }
 struct ReadRow { label: string, value: string, ink: color }
@@ -862,7 +865,7 @@ component GenericFace inherits Rectangle {
             x: 0px;
             y: 17px;
             width: cell.width;
-            text: cell.is-text ? root.state.texts[cell.slot] : Fmt.g6(root.state.values[cell.slot]);
+            text: cell.is-text ? root.state.texts[cell.slot] : (root.state.figures.length > cell.slot && root.state.figures[cell.slot] != "" ? root.state.figures[cell.slot] : Fmt.g6(root.state.values[cell.slot]));
             right: !cell.is-text;
         }
     }
@@ -1798,7 +1801,7 @@ export component InstrumentFace inherits Rectangle {
     if root.simple && root.kind == 10 : RadioFace {
         x: 0px; y: 0px; width: root.width; height: root.height; title: root.title;
         have: root.state.have; lock: root.state.lock; sound: root.state.values[2] == 1;
-        station: root.state.texts[0]; radio-text: root.state.texts[1]; ensemble: root.state.texts[4]; radio-line: root.state.radio-line; bars: root.state.bars; picture: root.state.chart;
+        station: root.state.texts[0]; radio-text: root.state.texts[1]; ensemble: root.state.texts[4]; radio-line: root.state.radio-line; bars: root.state.bars; signal: root.state.signal; signal-note: root.state.signal-note; picture: root.state.chart;
     }
     if root.simple && root.kind == 11 : MorseFace {
         x: 0px; y: 0px; width: root.width; height: root.height; title: root.title;

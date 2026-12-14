@@ -876,6 +876,7 @@ void KitPublisher::fillInstrument(const Page& p, PageTab& t, std::string& sig) {
         s.lock = in->have && (in->state.flags & CASCADE_INSTRUMENT_FLAG_LOCK) != 0u;
         s.low_batt = in->have && (in->state.flags & CASCADE_INSTRUMENT_FLAG_LOW_BATT) != 0u;
         s.seq = static_cast<int>(in->state.seq);
+        fillFigures(s, in->state.values, [](const std::string& x) { return ss(x); });   // the GENERIC readout shows these, not the float copy below
         for (int i = 0; i < 8; ++i) { values[static_cast<std::size_t>(i)] = static_cast<float>(in->state.values[i]); texts[static_cast<std::size_t>(i)] = ss(std::string(in->state.text[i], ::strnlen(in->state.text[i], CASCADE_INSTRUMENT_TEXT_CHARS))); }
         // NEW: the event arrived while the page was not showing; the page marks it seen as it draws (the chip of a closed page keeps saying NEW)
         const std::string key = windowKey("instrument", p.plugin, p.title);
@@ -1760,6 +1761,7 @@ PageTab KitPublisher::pageModel(const Page& p, const FoxReceiverState& state, st
     t.widths = model(std::vector<float>{});
     t.inst.values = model(std::vector<float>(8, 0.f));
     t.inst.texts = model(std::vector<slint::SharedString>(8));
+    t.inst.figures = model(std::vector<slint::SharedString>(8));
     t.map.targets = model(std::vector<MapTarget>{});
     t.map.legend = model(std::vector<LegendRow>{});
     t.map.list_columns = model(std::vector<slint::SharedString>{});

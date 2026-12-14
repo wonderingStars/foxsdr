@@ -1073,6 +1073,9 @@ typedef struct CascadePanelApi {
  *             not a measurement)
  *   values[2] 1 while the PLUGIN'S OWN SOUND is being played by the host ("has the sound"), else 0. The face never
  *             says "muted" for it.
+ *   values[3] the received LEVEL in dBFS, measured from the raw samples before any lock (0 = not measured). It is
+ *             power, not an SNR: the face draws it as the signal meter (-70 to -10 dBFS over twenty segments, an
+ *             engraving) and prints it, searching or locked. A host older than 0.99.121 ignores it.
  *   flags LOCK while the ensemble is locked   seq advances when the station or the text changes
  *   rows: the ensemble's service list, beneath the face. */
 #define CASCADE_INSTRUMENT_RADIO 10u

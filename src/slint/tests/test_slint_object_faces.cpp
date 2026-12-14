@@ -58,6 +58,7 @@ InstrumentState stateOf(const FaceInput& in, StripHistory* strip, bool unread = 
     for (std::size_t i = 0; i < 8; ++i) { v.push_back(static_cast<float>(in.values[i])); t.push_back(slint::SharedString(in.texts[i])); }
     s.values = modelOf(std::move(v));
     s.texts = modelOf(std::move(t));
+    fillFigures(s, in.values.data(), [](const std::string& x) { return slint::SharedString(x); });
     fillObjectFace<InstrumentState, TapeMark, TapeLetter, StripPen>(s, in, strip, g_now, [](const std::string& x) { return slint::SharedString(x); });
     return s;
 }
@@ -73,7 +74,7 @@ FaceInput counter() { FaceInput f; f.kind = 9; f.have = true; f.lock = true; f.v
 FaceInput radio() {
     FaceInput f; f.kind = 10; f.have = true; f.lock = true;
     f.texts = {"FOXSDR TEST 1", "Now playing: a station text that is far too long for the window and scrolls", "DAB+", "12B", "FOXSDR Ensemble"};
-    f.values = {96.0, 22.0, 1.0};
+    f.values = {96.0, 22.0, 1.0, -31.0};   // bit rate, SNR, sound, and the received LEVEL in dBFS (the signal meter)
     return f;
 }
 FaceInput morse() { FaceInput f; f.kind = 11; f.have = true; f.lock = true; f.texts = {"CQ CQ DE FOXSDR K", "FOXSDR"}; f.values = {18.0, 14.0}; return f; }
@@ -116,6 +117,9 @@ struct Options {
     bool probeNoReading = false;      // the probe is given the counter's digits but have = false: the face itself must keep its tubes dark
     const char* lang = nullptr;       // a bundled translation to select ("de"): the faces then read in that language
     const char* station = nullptr;    // replaces the tuner's station name (a long, non-Latin one)
+    bool searching = false;           // the tuner has not locked: its level is measured, its SNR is not (the DAB plugin's state while it searches)
+    bool noFigures = false;           // the probe is given no text figures (a state from before 0.99.121): the generic readout then falls back to its own arithmetic
+    bool noLevel = false;             // the plugin has not measured a level (slot 3 = 0)
 };
 
 Sheet draw(const Options& o, const std::array<FaceInput, 6>& in, StripHistory& hist) {
@@ -132,6 +136,8 @@ Sheet draw(const Options& o, const std::array<FaceInput, 6>& in, StripHistory& h
     for (int i = 0; i < 6; ++i) {
         FaceInput f = in[static_cast<std::size_t>(i)];
         if (i == 3 && o.station != nullptr) { f.texts[0] = o.station; }
+        if (i == 3 && o.searching) { f.lock = false; f.values[1] = 0.0; f.texts[2] = ""; f.texts[3] = ""; f.values[0] = 0.0; }
+        if (i == 3 && o.noLevel) { f.values[3] = 0.0; }
         st.push_back(stateOf(o.live ? f : none(f.kind), o.live ? (i == 5 ? &hist : nullptr) : (i == 5 ? &empty : nullptr), o.live && i < 2, false));
     }
     if (!o.step) {
@@ -143,6 +149,7 @@ Sheet draw(const Options& o, const std::array<FaceInput, 6>& in, StripHistory& h
     s.ui->set_probe_title(slint::SharedString(kTitles[o.probeLike]));
     InstrumentState probe = st[static_cast<std::size_t>(o.probeLike)];
     if (o.probeNoReading) { probe.have = false; probe.lock = false; }
+    if (o.noFigures) { probe.figures = modelOf(std::vector<slint::SharedString>()); }
     s.ui->set_probe_state(probe);
     s.ui->set_states(modelOf(std::move(st)));
     s.ui->set_newest("THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG 0123456789");
@@ -295,6 +302,34 @@ int main() {
                 CHECK(inFace(empty, 3, t.display_ink, 8) == 0);                               // no reading: only the dimmed words and bars
                 CHECK(inFace(live, 3, t.lamp_green, 8) > 24);                                 // SOUND and LOCK
                 CHECK(inFace(empty, 3, t.lamp_green, 8) == 0);
+                // THE SIGNAL METER (OB3, 0.99.121): the row is the face's last two display rows; its figure is the biggest ink on the display after the station
+                {
+                    const int h = live.h[3];
+                    const int m0 = h - 82, m1 = h - 54;           // the meter row: 28 px, 4 px above the block / mode / bit-rate line
+                    const int l0 = h - 50, l1 = h - 34;           // the block / mode / bit-rate line and the SNR note
+                    const int bw = std::min(700, width - 24), bx = (width - bw) / 2, figW = bw < 420 ? 100 : 124;   // the figure's own box: right-aligned at the display's right edge less 12
+                    const int figX0 = bx + bw - 14 - 12 - figW + 2, figX1 = bx + bw - 14 - 12 - 2;
+                    const auto rows = [&](const Sheet& s, int x0, int x1) {   // rows of the meter band that hold any display ink
+                        int n = 0;
+                        for (int dy = m0; dy < m1; ++dy) { if (inBand(s, 3, t.display_ink, dy, dy + 1, x0, x1) > 0) { ++n; } }
+                        return n;
+                    };
+                    Options so = o; so.live = true; so.simple = true; so.searching = true;
+                    const Sheet searching = draw(so, in, hist);
+                    Options no = o; no.live = true; no.simple = true; no.noLevel = true;
+                    const Sheet nolevel = draw(no, in, hist);
+                    const int meterLive = inBand(live, 3, t.display_ink, m0, m1, 0, width);
+                    SEE((where + " radio meter ink locked").c_str(), meterLive);
+                    SEE((where + " radio meter ink searching").c_str(), inBand(searching, 3, t.display_ink, m0, m1, 0, width));
+                    CHECK(meterLive > 200);                                                          // the lit segments and the figure
+                    CHECK(inBand(empty, 3, t.display_ink, m0, m1, 0, width) == 0);                   // no reading: no lit segment, the figure is "--" in the dim ink
+                    CHECK(inBand(searching, 3, t.display_ink, m0, m1, 0, width) > 200);             // SEARCHING (no lock, no SNR): the level still shows
+                    CHECK(inBand(searching, 3, t.display_ink, m0, m1, 0, width) * 10 > meterLive * 8);   // the same level, the same meter, lock or not
+                    CHECK(inBand(nolevel, 3, t.display_ink, m0, m1, 0, width) == 0);               // not measured: dark, never a made-up figure
+                    CHECK(rows(live, figX0, figX1) >= 11);                                           // the figure is big (a 12 px line of text is at most ~9 rows of ink)
+                    CHECK(differIn(live, searching, 3, 3, l0, l1, width / 2, width) > 20);           // the SNR note exists only once locked
+                    CHECK(differIn(searching, nolevel, 3, 3, m0, m1, 0, width) > 150);              // and "no level" differs from "searching" by the meter itself
+                }
             }
             // ---- MORSE ----
             {
@@ -329,6 +364,26 @@ int main() {
         o.simple = true;
         const Sheet simple = draw(o, in, hist);
         CHECK(differ(simple, simple, like, 6) > 2000);   // in Simple it is not
+    }
+
+    // ---- THE WRONG FIGURE (OB3, 0.99.121): a counter fed 145500012.0 printed 145499993.089 in the generic readout, because the window did float arithmetic on a float copy.
+    // The state now carries the text of each slot made from the 64-bit value, and the generic readout draws that text ----
+    {
+        const InstrumentState cs = stateOf(counter(), nullptr);
+        CHECK_EQ(std::string(cs.figures->row_data(0)->data()), std::string("145500012"));
+        CHECK_EQ(std::string(cs.figures->row_data(1)->data()), std::string("0.4"));
+        CHECK_EQ(static_cast<int>(cs.figures->row_count()), 8);
+        Options o;
+        o.simple = false;
+        o.width = 472;
+        o.probeKind = 99;      // the generic readout (the unknown-kind path: what Expert uses for the four new kinds)
+        o.probeLike = 2;
+        const Sheet withFigures = draw(o, in, hist);
+        o.noFigures = true;
+        const Sheet old = draw(o, in, hist);
+        SEE("generic readout figures vs float fallback (pixels)", differ(withFigures, old, 6, 6));
+        CHECK(differ(withFigures, old, 6, 6) > 20);   // the text is drawn from the exact figure: the float fallback draws different digits
+        CHECK_EQ(differ(withFigures, withFigures, 2, 6), 0);   // and Expert's counter is that same readout
     }
 
     // ---- the strip chart's STEP chip: the chip is what the card shows when the host says a step happened ----
@@ -408,7 +463,7 @@ int main() {
         if (picDir != nullptr) { s.frame.savePng(std::string(picDir) + "/workbench-" + std::to_string(width) + "-longname.png"); }
         CHECK(inBand(s, 3, t.display_ink, 70, 104, 90, width - 30, 8) > 100);                  // the name is drawn (Cyrillic and Greek)
         CHECK(s.frame.countNear(width - 24, s.y[3], width, s.y[3] + s.h[3], t.display_ink, 8) == 0);   // ...and stops inside the glass: nothing in the last 24 px of the face
-        CHECK(s.h[3] == 188 || s.h[3] == 202);                                                // a long name does not change the face's height
+        CHECK(s.h[3] == 218 || s.h[3] == 232);                                                // a long name does not change the face's height
     }
     return testSummary("test_slint_object_faces");
 }
