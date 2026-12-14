@@ -247,6 +247,12 @@ foreach(src ${_foxsdr_slint_test_sources})
             list(APPEND _extra "${CMAKE_CURRENT_SOURCE_DIR}/../kit_logic.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../land_logic.cpp"
                 "${FOXSDR_REPO_ROOT}/src/core/plugin_run.cpp" "${FOXSDR_REPO_ROOT}/src/core/user_presets.cpp")
         endif()
+        if(unit STREQUAL "simple_view")
+            # THE SIMPLE VIEW'S PURE RULES (0.99.121, lane SV1): ../simple_view_logic.cpp (found above) over the kit's rows, the plugin menus' sections and the first-run FM look's judge
+            # (core/first_sound.cpp: scoreFrame), which it calls and never changes.
+            list(APPEND _extra "${CMAKE_CURRENT_SOURCE_DIR}/../kit_logic.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../plugin_menus_logic.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../land_logic.cpp"
+                "${FOXSDR_REPO_ROOT}/src/core/plugin_run.cpp" "${FOXSDR_REPO_ROOT}/src/core/user_presets.cpp" "${FOXSDR_REPO_ROOT}/src/core/first_sound.cpp")
+        endif()
         if(unit STREQUAL "kit" OR unit STREQUAL "patchfaces" OR unit STREQUAL "strip")   # (strip: lane E36's unit also compiles kit_logic.cpp, which now holds E18's anyPluginCanRun)
             # kit_logic.cpp names which plugins have something to start (the running-plugins strip, lane E18) by the engine's own rule: core/plugin_run.cpp, over the run id of core/user_presets.cpp.
             list(APPEND _extra "${FOXSDR_REPO_ROOT}/src/core/plugin_run.cpp" "${FOXSDR_REPO_ROOT}/src/core/user_presets.cpp")
