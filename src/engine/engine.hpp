@@ -3737,7 +3737,7 @@ private:
     std::int32_t applyBookmarkAddRows(const FoxCommand& c, const std::string& text, FoxCommandResult& res, std::string& why);
 
     // --- THE AIRBAND MONITOR (stub campaign B6, 0.99.60 - 0.99.71; engine_airband.cpp) ----------------------------------
-    // Several ticked AM and NFM channels off the RECEIVER'S ONE RADIO, mixed to the speakers, each behind its own squelch: core/airband_monitor.hpp
+    // Several ticked AM and NFM channels off ONE radio (the one selected when LISTEN was pressed: airbandSlot_, since 0.99.121), mixed to the speakers, each behind its own squelch: core/airband_monitor.hpp
     // cuts them into blocks the radio's band can hold (planAirbandBlocks) and builds the set that plays a block (buildMonitorSet), and this runs
     // it on the pipeline's patch runner - the same runner, on the same radio, the patch page's receiver radio uses; the two are never on it at
     // once (the patch view that is showing stops the monitor, LISTEN closes the patch view first and waits for it to let go). With more than one

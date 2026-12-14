@@ -1003,6 +1003,22 @@ The monitor uses the receiver's radio, so LISTEN switches to the RECEIVER
 view; showing the PATCH view, starting the Scanner or tuning the receiver by
 hand stops it. Clicking a row tunes the receiver to that one frequency alone.
 
+**Which radio** (0.99.121). With more than one radio open, every Airband key
+works on the radio you have selected when you press it: LISTEN puts the monitor
+on that radio and no other, and the section says so ("Listening on radio 2").
+There is still one monitor. It stays on the radio it was started on: STOP,
+**Next block**, **Above the noise**, the squelch, the hold and a click on a row
+go to that radio even when you have selected another by then, and pressing
+LISTEN with another radio selected moves the monitor there (it stops on the old
+radio first). The radio the monitor is not on is not retuned, restarted, muted
+or stopped, and its plugins keep running - so to listen to the airband on radio
+2 while radio 1 goes on decoding ADS-B, select radio 2 and press LISTEN. A
+radio that is closed or unplugged stops its monitor, and it says so; it does not
+move to another radio. The monitor is not saved: after a restart LISTEN starts
+it on the radio selected then. The patch view belongs to radio 1: the rules
+about it above apply to a monitor on radio 1 only. The classic window has no
+radio selection, so its Airband section is always radio 1's.
+
 ## Tuning with the mouse on the spectrum and the waterfall
 
 | Gesture | What it does |
@@ -1403,7 +1419,7 @@ Windows mixes them. Solo is not saved: a restart clears it.
 volume, mute, FM de-emphasis, stereo, noise reduction, AGC, noise blanker, notch and audio route, and whether it was
 running. Gains and device options belong to the device and come back when that device is opened again. Shared by all
 radios: the bookmark list, the band plan, the recordings folder, the one scanner (it works on the radio it was started on),
-the Airband monitor, plugin settings and the sound card. Radios 2 to 8 are saved with the settings and restored in order;
+the Airband monitor (one at a time; it works on the radio that was selected when LISTEN was pressed), plugin settings and the sound card. Radios 2 to 8 are saved with the settings and restored in order;
 one whose device is missing or busy stays on the generator with its settings and says why in its pane ("RTL-SDR did not
 open: ..." or "Radio 3: in use by Radio 2"). **An older version of FoxSDR reads radio 1 and forgets radios 2 to 8 the next
 time it saves.**
