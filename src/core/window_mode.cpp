@@ -108,4 +108,9 @@ Plan planFor(Face inFront, Face chosen) {
     return p;
 }
 
+std::optional<bool> simpleOnArrival(const h::Marker& m) {
+    if (!m.present || m.view == h::View::Keep) { return std::nullopt; }
+    return m.view == h::View::Simple;
+}
+
 }  // namespace cascade::core::windowmode

@@ -15,6 +15,7 @@
 #ifndef CASCADE_CORE_WINDOW_MODE_HPP
 #define CASCADE_CORE_WINDOW_MODE_HPP
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -68,6 +69,10 @@ struct Plan {
     cascade::core::handover::View view = cascade::core::handover::View::Keep;            // HandOver to the new window: the face it opens in
 };
 Plan planFor(Face inFront, Face chosen);
+
+// THE NEW WINDOW'S START, after a hand-over from Legacy that carried a face: whether the Simple view is to be up, or nothing (no mark, or a mark that carries no face: the saved choice stays).
+// main() hands the answer to the new window's own view switch (SimpleViewPublisher::setSimple), which is also what saves it.
+std::optional<bool> simpleOnArrival(const cascade::core::handover::Marker& m);
 
 }  // namespace cascade::core::windowmode
 

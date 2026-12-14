@@ -227,6 +227,7 @@ bool startProgram(const fs::path& exe, const std::string& args, const std::strin
 }  // namespace
 
 const char* windowWord(Window w) { return w == Window::Legacy ? "legacy" : "new"; }
+const char* viewWord(View v) { return v == View::Simple ? "simple" : v == View::Standard ? "standard" : ""; }
 const char* programName(Window w) {
 #if defined(_WIN32)
     return w == Window::Legacy ? "cascade.exe" : "foxsdr-slint.exe";
@@ -281,8 +282,16 @@ Marker takeMarker() {
     Marker m;
     const char* v = std::getenv(kFromEnv);
     if (v == nullptr || *v == '\0') { return m; }
-    const std::string s(v);
+    const std::string whole(v);
     setEnvVar(kFromEnv, "");   // removed from both copies of the environment, so nothing this process starts inherits it
+    // THE FACE THE NEW WINDOW OPENS IN rides after a bar ("<pid>:<from>:<note>|view=simple"); the note never holds one. Anything else after the bar is no face at all.
+    const std::size_t bar = whole.find('|');
+    const std::string s = whole.substr(0, bar);
+    View view = View::Keep;
+    if (bar != std::string::npos) {
+        const std::string tail = whole.substr(bar + 1);
+        view = tail == "view=simple" ? View::Simple : tail == "view=standard" ? View::Standard : View::Keep;
+    }
     const std::size_t a = s.find(':');
     if (a == std::string::npos || a == 0) { return m; }   // a process id of at least one digit
     const std::size_t b = s.find(':', a + 1);
@@ -296,6 +305,7 @@ Marker takeMarker() {
     m.present = true;
     m.parentPid = pid;
     m.from = from == "legacy" ? Window::Legacy : Window::New;
+    m.view = view;
     if (b != std::string::npos) { m.note = s.substr(b + 1, 40); }
     return m;
 }
@@ -376,15 +386,16 @@ std::string childArgs(const Request& r) {
     return a;
 }
 
-// Starts `w`'s program marked as coming from `from`, with `note`. True when started.
-bool startMarked(Window w, Window from, const std::string& note, const Request& r, unsigned long& error) {
+// Starts `w`'s program marked as coming from `from`, with `note` and, for the new window, the face it is to open in. True when started.
+bool startMarked(Window w, Window from, const std::string& note, const Request& r, unsigned long& error, View view = View::Keep) {
     const fs::path exe = targetExe(w);
     std::error_code ec;
     if (exe.empty() || !fs::is_regular_file(exe, ec)) {
         error = 2;   // ERROR_FILE_NOT_FOUND
         return false;
     }
-    const std::string marker = std::to_string(currentPid()) + ":" + windowWord(from) + ":" + note;
+    std::string marker = std::to_string(currentPid()) + ":" + windowWord(from) + ":" + note;
+    if (w == Window::New && view != View::Keep) { marker += std::string("|view=") + viewWord(view); }
     return g_starter(exe.string(), childArgs(r), marker, error);
 }
 
@@ -404,7 +415,8 @@ Outcome launch(const Request& r) {
         const Lock lock = probeLock(r.configPath);
         const std::string recordPath = envOr(kRecordEnv);
         out.line = std::string("launch target=") + windowWord(r.target) + " program=" + programName(r.target) + " from=" + windowWord(r.from) + " lock=" + lockWord(lock) +
-                   " parent=" + std::to_string(currentPid()) + " settings=" + (r.configPath.empty() ? "none" : r.configPath) + " args=" + childArgs(r);
+                   " parent=" + std::to_string(currentPid()) + " settings=" + (r.configPath.empty() ? "none" : r.configPath) + " args=" + childArgs(r) +
+                   (r.target == Window::New && r.view != View::Keep ? std::string(" view=") + viewWord(r.view) : std::string());
         unsigned long error = 0;
         std::string note;
         if (lock == Lock::HeldBySelf) {
@@ -430,7 +442,7 @@ Outcome launch(const Request& r) {
             out.recorded = true;
             if (!r.configPath.empty()) { (void)writeChoice(r.configPath, r.target); }
             return out;
-        } else if (startMarked(r.target, r.from, "", r, error)) {
+        } else if (startMarked(r.target, r.from, "", r, error, r.view)) {
             out.started = true;
             if (!r.configPath.empty() && !writeChoice(r.configPath, r.target)) { cascade::core::diagLogf("window: the choice of window could not be remembered"); }
             cascade::core::diagLogf("window: handed over to the %s window", windowWord(r.target));
