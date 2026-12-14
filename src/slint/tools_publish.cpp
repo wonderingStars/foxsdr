@@ -974,6 +974,7 @@ void ToolsPublisher::exec(const Effect& e, const char* what) {
 ReadOptions ToolsPublisher::buildOptions(const FoxReceiverState& state, const foxsdr::slintsystem::GpsRow& gps) {
     (void)state;
     opts_.cache = &cache_;
+    opts_.selected_radio = hooks_.selectedRadio ? hooks_.selectedRadio() : 1u;
     // the Radar fold: the heard aircraft's middle, the map page's centre, the track sources' census, the SYSTEM bank's GPS row
     opts_.traffic_heard = trafficCentre(kit_.tracks(), opts_.traffic_lat, opts_.traffic_lon);
     opts_.track_census = trackCensus(kit_.lists().rows);

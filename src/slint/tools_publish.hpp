@@ -51,6 +51,9 @@ public:
         // WHERE THE MARKERS WINDOW'S COPY KEY SENDS ITS TEXT (window gaps, lane 1): the host's clipboard, or its stand-in in a bounded run (a drive script reads it back with `state clip`).
         // Without it a bounded run writes nothing, as before.
         std::function<void(const std::string& text)> clipboard;
+        // THE RADIO SELECTED IN THE WINDOW, from 1 (0.99.121, lane AB1): the Airband section says whether its monitor is on it (its key reads LISTEN when the monitor is on another
+        // radio, and pressing it moves the monitor here). Unset = radio 1.
+        std::function<std::uint32_t()> selectedRadio;
     };
     ToolsPublisher(MainWindow& ui, foxsdr::slintkit::PluginKit& kit, const FoxEngineApi* api, FoxSession* session, bool bounded, Hooks hooks);
     ~ToolsPublisher();

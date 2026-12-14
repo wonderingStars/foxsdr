@@ -202,6 +202,7 @@ const AirbandFacts& AppWindow::airbandFacts() {
     readFactText("fact.airband.preset", f.preset);
     readFactText("fact.airband.note", f.note);
     readFactText("fact.airband.block", f.block);
+    readFactText("fact.airband.where", f.where);
     readFactText("fact.airband.blocks", t);
     f.blocks = std::atoi(t.c_str());
     readFactText("fact.airband.squelchDb", t);
@@ -287,7 +288,9 @@ bool AppWindow::airbandStatusText(std::string& block, std::string& hearing) {
     const AirbandFacts& f = airbandFacts();
     if (!f.listening || f.block.empty()) { return false; }
     airbandReadLive();
-    block = f.block;
+    // WHICH RADIO (0.99.121): with more than one radio open the block's line says which one the monitor is on ("Listening on radio 2: All 2 channels at once, ...").
+    // This window has no radio selection of its own, so its LISTEN is always radio 1's; the line is for a monitor another client put on a different radio.
+    block = f.where.empty() ? f.block : f.where + ": " + f.block;
     for (std::size_t i = 0; i < airband_.liveCount; ++i) {
         const AirbandChannel& c = airband_.live[i];
         if (!c.open) { continue; }

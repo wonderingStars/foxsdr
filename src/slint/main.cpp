@@ -821,6 +821,7 @@ int main(int argc, char** argv) {
     foxsdr::slinttools::ToolsPublisher::Hooks toolsHooks;
     toolsHooks.demodScopeClicked = [&] { scopeBank.toggleDemod(); };
     toolsHooks.radarScopeClicked = [&] { scopeBank.toggleRadar(); };
+    toolsHooks.selectedRadio = [&] { return static_cast<std::uint32_t>(radios.selected) + 1u; };   // the Airband section: is its monitor on the selected radio (AB1, 0.99.121)
     toolsHooks.clipboard = clipSet;   // the Markers window's "Copy markers to clipboard" (a bounded run keeps the text in its stand-in: `state clip`)
     toolsHooks.openImportDialog = [&](const std::string& preset) { signalBank.openImportForPreset(preset); };
     // the two spectrum options are the interface half's (docs 6.52): read at start, saved on each tick of a box, read again every tick by the spectrum's marks
@@ -2150,7 +2151,7 @@ int main(int argc, char** argv) {
     ui->on_mode_selected([&](int i) { setMode(demodOfIndex(i)); });
     ui->on_mode_picker_requested([&](float x, float y) { openMenu(MenuKind::Modes, x, y); });
     ui->on_squelch_changed([&](float v) {
-        if (toolsBank.models().airband.listening) { ui->global<ToolsEvents>().invoke_airband_squelch(v); return; }   // while the Airband monitor listens the dial is the monitor's squelch (the classic deck's rule)
+        if (toolsBank.models().airband.listening && toolsBank.models().airband.here) { ui->global<ToolsEvents>().invoke_airband_squelch(v); return; }   // while the Airband monitor listens ON THE SELECTED RADIO the dial is the monitor's squelch (the classic deck's rule; AB1, 0.99.121: a monitor on another radio leaves this radio's dial its own)
         setSquelch(squelchDbFromNorm(v));
     });
     ui->on_squelch_auto_clicked([&] { setSquelch(squelchAuto(state.squelchDb) ? -85.0 : -200.0); });
@@ -2768,7 +2769,7 @@ int main(int argc, char** argv) {
     });
     ui->on_edge_dragged([&](float half) { FoxCommand c = op(FOXAPP_OP_SET_BANDWIDTH_DRAG); c.num[0] = 2.0 * half * currentView().spanHz; submit(c); });
     // WINDOW GAPS LANE 4 (rows 264 to 267): while the Airband monitor listens the tuned band is not what is heard, so there is no band to slide (the classic's vfoHidden): Shift+wheel stays the zoom.
-    const auto airListeningNow = [&]() { return toolsBank.models().airband.listening; };
+    const auto airListeningNow = [&]() { return toolsBank.models().airband.listening && toolsBank.models().airband.here; };   // (on the selected radio: AB1, 0.99.121)
     const auto wheel = [&](float x, int notches, bool shift) {
         if (shift && !airListeningNow()) { stepTune(notches > 0 ? 1 : -1, modeStepHz(state.demodMode)); return; }
         zoomView(notches > 0 ? kZoomPerNotch : 1.0 / kZoomPerNotch, x);
@@ -3474,11 +3475,15 @@ int main(int argc, char** argv) {
         PaneFigures& fig = rv.fig;
         fig = PaneFigures{};
         const FoxReceiverState& st = rv.state;
+        // THE PANE THE AIRBAND MONITOR IS ON (AB1, 0.99.121): its marks, caption and hidden tuned band belong to the radio the monitor is on, which is the selected radio only when
+        // that is the one it was put on; a monitor with no radio number yet (the section not read) stays with the selected pane, as it always was.
+        const foxsdr::slinttools::AirbandModel& airM = toolsBank.models().airband;
+        const bool airPane = airM.radio != 0 ? static_cast<int>(rv.slot) + 1 == airM.radio : selectedRadio;
         // THE PICTURE FOLLOWS A RETUNE THAT LEAVES IT (a beta tester, 2026-11-09: the waterfall left on 7 MHz after a switch to 3.5 MHz): a zoomed picture
         // (view.spanHz > 0) is a window in absolute Hz that no retune touched; when the tuned frequency moved since the last tick and landed outside it, the
         // picture is recentred on it at the same width, inside the baseband the source now delivers (core/view_follow.hpp, the rule shared with the ImGui
         // window). Not within ten ticks of a drag of the band: the hand has it.
-        if (rv.view.spanHz > 0 && tickNo - rv.lastBandDragTick > 10 && !(selectedRadio && airListeningNow())) {   // not while the Airband monitor listens (the classic's rule)
+        if (rv.view.spanHz > 0 && tickNo - rv.lastBandDragTick > 10 && !(airPane && airM.listening)) {   // not while the Airband monitor listens on this radio (the classic's rule)
             const double full = rv.fullSpan();
             const cascade::core::ViewFollow f = cascade::core::recentreOnRetune(rv.view.centreHz - rv.view.spanHz / 2.0, rv.view.centreHz + rv.view.spanHz / 2.0,
                                                                                 st.centreHz - full / 2.0, st.centreHz + full / 2.0, rv.lastTunedHz, st.tunedHz);
@@ -3621,8 +3626,8 @@ int main(int argc, char** argv) {
         fig.dbTicks = dbTicks(st.dbMin, st.dbMax, plot.h);
         {   // WINDOW GAPS LANE 4: the gap break, the key's coverage note and the range rail (read every tick: the ages grow while no line arrives), and the Airband monitor's marks
             fig.wfChrome = foxsdr::slinthost::wfChrome(rv.wfRows, static_cast<double>(nowMs()) / 1000.0, std::clamp(static_cast<int>(rv.wells.size.wfH) / 36, 2, 8));
-            if (selectedRadio) {
-                const foxsdr::slinttools::AirbandModel& am = toolsBank.models().airband;
+            if (airPane) {
+                const foxsdr::slinttools::AirbandModel& am = airM;
                 if (am.listening && !am.block.empty()) {
                     fig.airListening = true;
                     fig.airBlock = am.block;
@@ -4097,8 +4102,8 @@ int main(int argc, char** argv) {
         ui->set_squelch_auto(sqAuto);
         {
             const auto& air = toolsBank.models().airband;
-            ui->set_airband_on(air.listening);
-            if (air.listening) {   // THE MONITOR'S SQUELCH (over -110..0): the dial reads and sets that one, the receiver's is left where it was
+            ui->set_airband_on(air.listening && air.here);
+            if (air.listening && air.here) {   // THE MONITOR'S SQUELCH (over -110..0): the dial reads and sets that one, the receiver's is left where it was
                 ui->set_squelch_norm(air.squelch_norm);
                 ui->set_squelch_text(ss(wholeDbText(air.squelch_db)));
                 ui->set_squelch_hint(ss(""));

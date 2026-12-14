@@ -115,6 +115,8 @@ std::string presetOf(const std::string& field) {
 struct AirFacts {
     bool listening = false, pending = false;
     std::string preset, note, block;
+    int radio = 0;       // fact.airband.radio: the radio it is on, from 1 (0 = none)
+    std::string where;   // fact.airband.where: "Listening on radio 2" (only with more than one radio open)
     int blocks = 0;
     double squelchDb = -55.0, holdS = 2.0;
 };
@@ -125,6 +127,8 @@ AirFacts readAirFacts(TableReader& t) {
     f.preset = factOf(t, "fact.airband.preset");
     f.note = factOf(t, "fact.airband.note");
     f.block = factOf(t, "fact.airband.block");
+    f.where = factOf(t, "fact.airband.where");
+    f.radio = std::atoi(factOf(t, "fact.airband.radio").c_str());
     f.blocks = std::atoi(factOf(t, "fact.airband.blocks").c_str());
     const std::string sq = factOf(t, "fact.airband.squelchDb");
     f.squelchDb = sq.empty() ? -55.0 : std::atof(sq.c_str());
@@ -611,6 +615,8 @@ AirbandModel readAirbandFrom(TableReader& t, const BookmarkStore& store, const F
     m.listening = facts.listening;
     m.pending = facts.pending;
     m.blocks = facts.blocks;
+    m.radio = facts.listening || facts.pending ? facts.radio : 0;
+    m.here = m.radio == 0 || m.radio == static_cast<int>(o.selected_radio);
     m.fact_note = facts.note;
     m.chip = facts.listening ? T("LISTEN") : T("IDLE");
     m.lamp_lit = facts.listening;
@@ -758,7 +764,7 @@ AirbandModel readAirbandFrom(TableReader& t, const BookmarkStore& store, const F
             names += c.name;
         }
         m.talking = !names.empty();
-        m.block = facts.block;
+        m.block = facts.where.empty() ? facts.block : facts.where + ": " + facts.block;   // (0.99.121) which radio, when there is more than one
         m.hearing_line = cc::formatText(tr("Hearing: %s"), m.talking ? names.c_str() : "-");
         m.hearing = m.block + "\n" + m.hearing_line;
     }
@@ -773,7 +779,7 @@ AirbandModel readAirbandFrom(TableReader& t, const BookmarkStore& store, const F
     m.above_noise_enabled = facts.listening;
     m.hold_s = o.hold_held ? o.hold_edit : facts.holdS;
     m.hold_text = cc::formatText("%.1f", m.hold_s);   // the figure only: the unit "s" is drawn beside the box
-    m.listen_label = (!facts.listening && !facts.pending) ? T("LISTEN") : T("STOP");
+    m.listen_label = ((!facts.listening && !facts.pending) || !m.here) ? T("LISTEN") : T("STOP");   // (on another radio: LISTEN moves it to the selected one)
     if ((facts.listening || facts.pending) && facts.blocks > 1) { m.next_label = T("Next block"); }
     return m;
 }
@@ -1197,7 +1203,9 @@ Effect applyAirbandGroup(const AirbandModel& m, int index) {
     }
     // A choice made while the monitor listens is the monitor starting again on it.
     if (changed && (m.listening || m.pending)) {
-        e.commands.push_back(make(cmd::makeText(FOXAPP_OP_AIRBAND, g, 1)));
+        cmd::QueuedCommand again = cmd::makeText(FOXAPP_OP_AIRBAND, g, 1);
+        if (!m.here && m.radio > 0) { again.c.target = static_cast<std::uint32_t>(m.radio); }   // a preset chosen while it listens on another radio keeps it there
+        e.commands.push_back(make(again));
         e.ask.kind = AskKind::Listen;
         e.ask.group = g;
     }
@@ -1255,7 +1263,7 @@ Effect applyAirbandHold(const std::string& text) {
 }
 
 Effect applyAirbandListen(const AirbandModel& m) {
-    if (!m.listening && !m.pending) {
+    if ((!m.listening && !m.pending) || !m.here) {   // idle, or on another radio: LISTEN puts the one monitor on the radio selected now
         Effect e = commandEffect(make(cmd::makeText(FOXAPP_OP_AIRBAND, m.group, 1)));
         e.ask.kind = AskKind::Listen;
         e.ask.group = m.group;
