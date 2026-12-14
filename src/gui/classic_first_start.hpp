@@ -4,7 +4,7 @@
 //      installed FoxSDR that is the wrong first sight: the starter Radio node is made on the first frame, before first sound has chosen the radio, so it reads "Signal generator
 //      0.000000 MHz", and the page says in red that the patch cannot run (lane FR1, 10 Dec). A NEW profile therefore opens on the receiver, the spectrum and waterfall of the radio
 //      first sound chose. An existing profile opens where it was left. newProfilePage() is that rule.
-//   2. WHAT AN EMPTY PATCH SAYS. A patch with nothing built (no node but radios, no wire) cannot run, and that is not a fault: it is the page's starting state. The information
+//   2. WHAT AN EMPTY PATCH SAYS. A patch with nothing built (no node but radios) cannot run, and that is not a fault: it is the page's starting state. The information
 //      pane says what a patch is and how to start one in grey, not "This patch cannot run." in red. patchHasNothingBuilt() is that test.
 //   3. THE HAND-OVER TO THE FIRST-TIME SETUP. The owner's new first-run setup is ONE separate program for both windows (lanes SM1, RK1, SW1). On start, cascade.exe asks the setup
 //      model whether setup is done; if not, it starts the setup program and waits for it, then opens the window as usual (setup may be closed without finishing: FoxSDR then
@@ -28,10 +28,9 @@ namespace cascade::gui::firststart {
 inline bool opensOnPatchPage(bool newProfile, bool savedPatchView) { return newProfile ? false : savedPatchView; }
 
 // --- 2. an empty patch -------------------------------------------------------------------------------------------------------------------------------------------------------
-// Nothing built: no node that is not a radio, and no wire. The starter patch (one Radio node) is this; so is a patch the person cleared. A patch with a channel, a demodulator or a
-// wire in it is somebody's work and keeps its red "cannot run" and its problems.
+// Nothing built: no node that is not a radio (so no wire either: a radio has no input to be wired to). The starter patch (one Radio node) is this; so is a patch the person
+// cleared. A patch with a channel, a demodulator or any other part in it is somebody's work and keeps its red "cannot run" and its problems.
 inline bool patchHasNothingBuilt(const cascade::core::patch::Graph& g) {
-    if (!g.wires().empty()) { return false; }
     return std::all_of(g.nodes().begin(), g.nodes().end(),
                        [](const cascade::core::patch::Node& n) { return n.kind == cascade::core::patch::NodeKind::Radio; });
 }
