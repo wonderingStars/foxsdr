@@ -180,6 +180,20 @@ std::string vmwareHoldNotice(const VmwareHold& hold, const std::string& savedRad
 // The diagnostics log's line, English, once per scan: "source: " or "radio setup: " in front is the caller's.
 std::string vmwareHoldLogText(const VmwareHold& hold);
 
+// --- a maker's advice is for the owner of that maker's radio (0.99.121, lane RK1) -------------------------------------------------------------------
+//
+// THE FAULT (FR1, 10 Dec 2026): a new profile whose owner had only an RTL-SDR (and a B200) was shown "SDRplay API - sdrplay_api.dll not found" in the Source panel. Nothing in
+// the radio check said it: the engine composed the SDRplay API's advice (Engine::scanNative, sdrPlaySourceAdvice) whenever the API listed no RSP, which is true on every
+// computer without an RSP, so every person without the SDRplay software was told to install it. An RSP cannot be LISTED without the API, so "no row" cannot tell "no RSP" from "an RSP
+// the API cannot see"; the USB bus can. The rule, here and pure: a maker's advice is shown only when that maker's radio is on USB (or the program's own lists already hold one of
+// that maker's rows, which says the radio is there whatever the bus says).
+//
+// `family` is a family word above; `bus` the present devnodes (readUsbBus). True when any devnode carries a USB id of that family in the known-radio table.
+bool makerRadioOnUsb(const char* family, const std::vector<UsbBusDevice>& bus);
+// `advice` as it is, or "" when that maker's radio is neither on the bus nor listed (`listedOtherwise`: the program's own enumeration listed a row of the family, or one was
+// claimed and is hidden). Never makes an empty advice non-empty.
+std::string gateMakerAdvice(const char* family, const std::string& advice, const std::vector<UsbBusDevice>& bus, bool listedOtherwise);
+
 struct Inventory {
     // False: nothing was probed (not Windows, or the probe could not run). The
     // findings say so and the page is never raised for it.
@@ -254,6 +268,9 @@ struct Finding {
     // or none, and only when its interface 0 was on the bus. Empty: the page
     // offers the Zadig instructions alone. Never logged.
     std::string installTarget;
+    // 0.99.121 (lane RK1): the maker's software is INSTALLED and its service is stopped (SDRplay API Service). The setup's radio check offers no download page for this
+    // one: the person is told to start the service, and the check watches for it to run. False for every other finding.
+    bool serviceStopped = false;
 };
 
 struct Findings {
