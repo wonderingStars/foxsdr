@@ -21,7 +21,8 @@
 // Start-menu entry opens what it says; a window started by a hand-over (kFromEnv present) never hands back, so there is no loop.
 //
 // TEST SEAMS (environment, read here and nowhere else; a person never sets them):
-//   FOXSDR_HANDOVER_RECORD=<file>     launch() appends one line saying what it WOULD start (after the lock check) and starts nothing: a drive script asserts the request;
+//   FOXSDR_HANDOVER_RECORD=<file>     launch() appends one line saying what it WOULD start (after the lock check) and starts nothing: a drive script asserts the request
+//                                     (a hand-over that carries a view ends the line with " view=simple" or " view=standard"; one that does not, with nothing more);
 //   FOXSDR_HANDOVER_AT=<n>            the window chooses the other window at its n-th tick (new window) or frame (Legacy window) - the Layouts menu's entry / the button;
 //   FOXSDR_HANDOVER_NEW_EXE / _LEGACY_EXE   the path of the other program (a build folder keeps the two programs apart; an install keeps them side by side);
 //   FOXSDR_HANDOVER_CHILD_ARGS=<args> appended to the started program's command line (a test starts it bounded: "--frames 60");
@@ -38,6 +39,13 @@
 namespace cascade::core::handover {
 
 enum class Window { New, Legacy };
+
+// THE VIEW THE NEW WINDOW OPENS IN (0.99.121, lane MS1: the one mode control at the top left of every window). The new window has two faces on one engine, Simple and Standard
+// (src/slint/simple_view_logic.hpp); the Legacy window has one. A hand-over from Legacy that was asked for BY A FACE ("Simple" or "Standard" in the control) carries that face, so the
+// window that opens is the one the person chose; any other hand-over (Keep) leaves the saved choice as it was. It travels on the mark (Marker::view), is applied once by the new window
+// through its own view switch (the one writer of the saved choice), and is never sent anywhere.
+enum class View { Keep, Simple, Standard };
+const char* viewWord(View v);   // "" for Keep, else "simple" / "standard"
 
 // "new" / "legacy": the words in the choice file, the marker and the record.
 const char* windowWord(Window w);
@@ -67,6 +75,7 @@ struct Marker {
     unsigned long parentPid = 0;
     Window from = Window::New;   // the window the person came from
     std::string note;            // "" (all went well) or "missing" / "failed:<windows error>" / "locked": the sentence this window shows
+    View view = View::Keep;      // the face the person chose in the mode control ("|view=simple" / "|view=standard" on the mark); the new window opens in it
 };
 // Once, in process boot: reads the mark and clears it, so nothing this process starts inherits it.
 Marker takeMarker();
@@ -95,6 +104,7 @@ struct Request {
     Window target = Window::Legacy;
     std::string configPath;        // the settings file this run owned ("" for none)
     bool safePlugins = false;      // carried over: --safe-plugins
+    View view = View::Keep;        // the face the new window opens in (only meaningful for target New); Keep leaves the saved choice alone
 };
 struct Outcome {
     bool started = false;      // the target was started (or, with the record seam, recorded)
