@@ -1554,6 +1554,7 @@ private:
     std::string view3d_;                                          // the Slint window's 3D views' setting (docs 6.64), carried through this window unread so a save keeps it
     std::string sourceAdvisoryFolded_;                            // the Slint window's folded Source advisory (AppConfig::sourceAdvisoryFolded, E39), carried through unread the same way
     std::string screenLook_;                                      // the Slint window's spectrum and waterfall choices (AppConfig::screenLook), carried through unread the same way
+    std::string uiLook_;                                          // the look the first-run setup chose (AppConfig::uiLook), carried through unread the same way
     std::string pluginMenus_;                                     // the Slint window's plugin menus choice (AppConfig::pluginMenus), carried through unread the same way
     cascade::core::TraceHold spectrumHold_;                       // the receiver's
     std::map<cascade::core::patch::NodeId, cascade::core::TraceHold> patchHolds_;
