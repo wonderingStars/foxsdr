@@ -21,6 +21,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 
 #if defined(_WIN32)
@@ -126,6 +127,16 @@ void pureParts() {
     // THE STAND-INS, which are what cascade.exe uses until lane SM1's model exists: setup counts as done and nothing is started.
     CHECK(fsx::standInSetupDone());
     CHECK(fsx::handOverToSetupIfNeeded(false, fsx::standInSetupHooks()) == fsx::HandOver::NotNeeded);
+
+    // THE WIRING IN cascade.exe's main(), read as text (a product start is not made here): the hand-over is asked with the bounded-run flag, and BEFORE the engine restores the
+    // profile - the restore writes the settings the setup model reads, so a call after it would see a profile that is no longer new.
+    std::ifstream in(fs::path(CASCADE_SOURCE_DIR) / "src" / "main.cpp", std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::size_t ask = text.find("handOverToSetupIfNeeded(boot.frames >= 0");
+    const std::size_t restore = text.find("service.restore()");
+    CHECK(ask != std::string::npos);
+    CHECK(restore != std::string::npos);
+    CHECK(ask < restore);
 }
 
 // ---------------------------------------------------------------- the application
