@@ -487,6 +487,7 @@ void testApplyToConfig() {
     o.location.lonDeg = -2.24;
     AppConfig cfg;
     CHECK(applyOutcomeToConfig(o, &cfg));
+    CHECK(cfg.uiLook == "simple");
     CHECK(cfg.rxPositionSet && cfg.rxLatDeg == 53.48 && cfg.rxLonDeg == -2.24 && !cfg.telemetryEnabled && cfg.sourceKind == "airspy");
     AppConfig declined;
     o.location = LocationAnswer{};
@@ -588,6 +589,10 @@ void testResumeAndExisting() {
         r.chooseLook(Look::Simple);                                                               // a change made during the rerun ...
         CHECK(setupNeed(dir) == SetupNeed::NotNeeded);                                            // ... closed half way: NOT forced at the next start
         CHECK(json::parse(slurp(dir / kSetupFile))["origin"] == "rerun");
+        // a rerun closed half way on a folder with neither config.json nor marker is still never forced
+        const fs::path bare = fresh("rerun-bare");
+        spit(bare / kSetupFile, R"({"status":"in-progress","origin":"rerun","step":"sound"})");
+        CHECK(setupNeed(bare) == SetupNeed::NotNeeded);
     }
 }
 
