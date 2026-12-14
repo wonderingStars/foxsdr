@@ -8,6 +8,7 @@ certificate has to be bought.
       AppxManifest.xml    the package manifest, as a template
       make-logos.py       renders every Store logo asset from the app's own icon
       build-msix.ps1      stages, indexes, packs, and (for local tests) signs
+      owner-local-check.ps1  the owner's own check of an installed test package (section 14.6)
       README.md           this file
       Layout\             generated - the package contents before packing
       Output\             generated - FoxSDR-<ver>-x64.msix
@@ -76,7 +77,9 @@ both packages deliberately or to neither).
 
 | In the package | From |
 |---|---|
-| `cascade.exe` | the Release build |
+| `cascade.exe` | the Release build: the Classic window, the package's entry point (section 14) |
+| `foxsdr-slint.exe`, `slint_cpp.dll` | the Slint build folder (`-SlintDir`): the new window, which holds the first-run setup and the Simple view (0.99.121, section 14); the script refuses a package without them |
+| `resources\setup\*.json` | the first-run setup's two data files, when the tree has them (section 13 item 1) |
 | `SoapySDR.dll` | the Release build — the hardware ABI boundary |
 | `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` | the VS Redist folder, never `C:\Windows` |
 | `LICENSE.txt` | the repository `LICENSE` (PolyForm Noncommercial 1.0.0) |
@@ -861,23 +864,117 @@ The source of the EXACT bundled builds must be public before a submission (GPL 3
 
 ---
 
-## 13. The first-run setup in the Store package (lane IN1, 14 Dec 2026; WRITTEN DOWN, NOT BUILT)
+## 13. The first-run setup in the Store package (lane IN1 wrote the list on 14 Dec 2026; lane ST1 settled it the same day)
 
-The new first-run setup (0.99.121) is a window inside `foxsdr-slint.exe`, shown by the program itself on a new profile. The Windows installer starts that program at the
-end of the install; a copy with no installer, such as this package, would show it on its first start. This package ships `cascade.exe` and no `foxsdr-slint.exe`
-(`AppxManifest.xml`: `Application Executable="cascade.exe"` and the execution alias; `build-msix.ps1` stages no Slint file). Nothing below is built. Every point is marked
-DONE (in the script), NEEDED (a decision or work that does not exist) or UNVERIFIED (no document or run was found that settles it).
+The new first-run setup (0.99.121) is a window inside `foxsdr-slint.exe`, shown by the program itself on a new profile. The Windows installer starts that program at the end of the
+install; a copy with no installer, such as this package, shows it on its first start. Until 0.99.120 this package shipped `cascade.exe` and no `foxsdr-slint.exe`. From 0.99.121 it
+ships both (section 14). Each point is DONE (built and tested here), NEEDED (program work that is not in this folder: the exact finding is in section 14.4 and in
+`REPORT-ST1.md`), or UNVERIFIED (no Microsoft document and no run settles it; the single check that would is named, and almost all of them are in `owner-local-check.ps1`).
 
 | # | What setup needs in the Store copy | State | Source |
 |---|---|---|---|
-| 1 | `resources\setup\plugin-bands.json` and `antenna-reach.json` beside the program (`SetupData::defaultDir()` is `<program folder>\resources\setup`) | DONE in `build-msix.ps1` (copied when the folder exists; a note, never a failure, when it does not). Read-only inside the package, which is all setup needs of them | `installer/msix/build-msix.ps1`, `fix121/sm1/part-in1.md` |
-| 2 | A program that CONTAINS the setup window. The window is in `foxsdr-slint.exe`; the package starts only `cascade.exe` | NEEDED: either add `foxsdr-slint.exe` + `slint_cpp.dll` to the package (and decide whether the manifest's `Application Executable` changes; the execution alias must stay `cascade.exe` or be re-decided), or have the classic window show setup. The setup window lane (SW1) decides where the window lives; this lane built neither | `AppxManifest.xml` lines 219 and 318 |
-| 3 | The chosen look opens. `setup::launchTargetFor(look, storePackage)` returns `cascade.exe` and `lookHonoured=false` for a package, so Simple and Standard cannot open in a package that has no Slint program | The Look step must say "this version opens in the classic window" (SM1's model has the flag). It changes if item 2 adds the Slint program | `fix121/sm1/part-in1.md` |
-| 4 | Installing a driver | CANNOT be done: apps that require elevation are not accepted into the Store, MSIX does not support Windows drivers, and Store policy 10.2.4 generally refuses non-Microsoft drivers (documents opened by lane RK1: learn.microsoft.com "Prepare to package a desktop application (MSIX)", updated 2025-06-10; Store policies; app-capability-declarations, updated 2026-12-03). The radio step must therefore show the maker's page and steps, never an "Install driver" button (`Hooks::canInstallDriver = false` from `core/package_identity.hpp`, tested by RK1) | `fix121/REPORT-RK1.md` section 4 |
-| 5 | The elevated helper (`--install-winusb`) started with "runas" from a packaged program | UNVERIFIED and unused. No Microsoft document says it works; the only source RK1 found is a community answer by a Microsoft moderator, which is not documentation. The manifest declares no `allowElevation` capability, and that capability is a restricted one under strict approval | `fix121/REPORT-RK1.md` section 4 |
-| 6 | Where setup writes its files (`first-run-setup.json`, the done marker, the settings) | The package is a full-trust `packagedClassicApp` at medium integrity, so its writes go where the program's normal ones go (section 3.2 of this file, from Microsoft's own page). UNVERIFIED for the new files: nobody has run setup in a package. The plugin folder is the user's `%LOCALAPPDATA%\foxsdr\plugins` (section 4.2: the writability probe is skipped under a package) | sections 3.2 and 4.2 above |
-| 7 | Installing plugins at the Plugins step | The plugin store's downloads are listed as a network use in section 5.4 (github.com). UNVERIFIED whether Store policy 10.2.2 ("dynamic code inclusion") allows a Store copy to fetch native plugin modules; section 12 records that the Store copy "never downloads a program", and that rule needs the owner's reading before the Plugins step is offered in a package | section 5.4, section 12 |
-| 8 | The Start menu entry and any shortcut | No per-person shortcut is rewritten (decision of 14 Dec: the program opens the chosen look itself), so nothing is needed here | `fix121/BRIEF-IN1.md` |
-| 9 | Elevated or different-account start | The manifest declares `uap10:TrustLevel="mediumIL"` (`AppxManifest.xml`), so the package is built to run at medium integrity. UNVERIFIED: that the program's own `checkRunIdentity()` (SM1) finds nothing wrong inside a package (it reads the process token and the desktop owner; nobody has run it in a package) | `fix121/sm1/part-in1.md` |
+| 1 | `resources\setup\plugin-bands.json` and `antenna-reach.json` beside the program (`SetupData::defaultDir()` is `<program folder>\resources\setup`) | **DONE.** `build-msix.ps1` copies them (a note, never a failure, when the folder is absent: the rule `test_installer_setup_start` pins); `tests/test_msix_package.ps1` checks them in the staged layout and in the packed `.msix`. Both programs sit in the package root, so either finds them. Read-only inside the package, which is all setup needs of them | `installer/msix/build-msix.ps1`, `tests/test_msix_package.ps1` A2, A6 |
+| 2 | A program that CONTAINS the setup window | **DONE for the package.** `foxsdr-slint.exe` + `slint_cpp.dll` are in the package; `cascade.exe` stays the entry point; the new window's program is a second, hidden `Application`. Program work that remains and is not this folder's: the Classic window's two stand-in hooks must be replaced by `classicSetupDone` / `classicRunSetup` (lane INT3's brief, item b) | section 14.1, 14.2 |
+| 3 | The chosen look opens. `setup::launchTargetFor(look, storePackage)` returns `cascade.exe` and `lookHonoured=false` for a package | **NEEDED (program).** Finding F1 (`src/core/setup_flow.cpp:177-188`) and, for the later starts, finding F2. Until F1 is built the Look step tells a Store user "This version of FoxSDR opens in the classic window", which is no longer true | section 14.4 |
+| 4 | Installing a driver | **DONE: never offered.** MSIX cannot do it and the Store refuses apps that need elevation (documents quoted in section 14.3); `Hooks::canInstallDriver = !packaged` (`src/slint/setup_win_run.cpp:257`), tested by `tests/test_setup_radio_check.cpp:888` (a Store copy treats the RTL-SDR like a radio whose driver is the maker's job). This holds only if the new window's program knows it is packaged: see item 10 | `REPORT-RK1.md` section 4 |
+| 5 | The elevated helper (`--install-winusb`) started with "runas" from a packaged program | **UNVERIFIED and UNUSED, settled by never offering it.** No Microsoft page opened by lane ST1 mentions "runas" for a packaged full-trust program. The helper is reached only through the driver button (item 4), which a package never shows. Other "runas" calls exist (`src/source/sdrplay_service.cpp:585`, `src/gui/app_window_radio_setup.cpp:234`); they are not part of setup | section 14.3 |
+| 6 | Where setup writes its files (`first-run-setup.json`, the done marker, the settings) | **UNVERIFIED.** On Microsoft's page a full-trust `packagedClassicApp` is not virtualised (section 3.2), so they land beside `config.json` in `%APPDATA%\foxsdr`. Nobody has run setup in a package. Single check: `owner-local-check.ps1` step 5 lists where the files landed | section 3.2, 14.6 |
+| 7 | Installing plugins at the Plugins step | **Recommendation in section 14.5.** Policy sentences quoted there. Behaviour unchanged by this lane | section 14.5 |
+| 8 | The Start menu entry and any shortcut | **DONE: nothing needed.** The tile is the `FoxSDR` application, unchanged; no per-person shortcut is rewritten | `fix121/BRIEF-IN1.md` |
+| 9 | Elevated or different-account start | **UNVERIFIED.** The manifest declares `uap10:TrustLevel="mediumIL"` for both programs (checked by `tests/test_msix_package.ps1` B8) and no elevation capability (B11). Whether `checkRunIdentity()` finds nothing wrong inside a package is a run: `owner-local-check.ps1` step 6 (ordinary start) and step 7 (the elevated start, which only the owner can do) | `fix121/sm1/part-in1.md` |
+| 10 | NEW (ST1): the new window's program, started by FoxSDR's own code with `CreateProcessW` from the package folder, is still a packaged program | **UNVERIFIED.** No Microsoft page opened says that a child of a packaged full-trust program has the package's identity (section 14.2). If it does not, the new window would offer a driver install and probe the package folder. Single check: `owner-local-check.ps1` step 4 prints the `Store package` log lines of each program; the second `Application` (section 14.1) is the documented way to start it with identity if the lines are missing | section 14.2 |
 
 What a release run does for this package is unchanged: `build-msix.ps1` is run by the owner's release steps, and the package is built and submitted by nobody in this lane.
+
+---
+
+## 14. Both programs in the package (lane ST1, 14 Dec 2026)
+
+Decision of the main session (not the owner's word; the owner said "Yes, start all three" for the Store package on 14 Dec 2026): the new window's program joins the Store package, so that a
+Store copy shows the first-run setup, honours the chosen look and has the mode key, like the installer copy.
+
+### 14.1 The entry point stays `cascade.exe`, and why
+
+* The package's tile, pins and `foxsdr.exe` alias are the `Application` with `Id="FoxSDR"`, which starts `cascade.exe`. That is unchanged. Microsoft's `Application` page says changing an
+  `Id` after publication "will disrupt the tile's position on the Start screen" (`.../uapmanifestschema/element-application`, updated 2026-06-17).
+* An EXISTING Store profile has only ever opened `cascade.exe`. If the entry were `foxsdr-slint.exe`, the program's own rule would move every one of them into the new window at the update:
+  `foxsdr-slint.exe` asks `readChoice()` (`src/core/window_handover.cpp:248`) and that answers "new" when no choice was ever recorded.
+* A NEW profile meets the setup first because `cascade.exe` asks the setup model before it restores the profile (`src/main.cpp:75`, `src/gui/classic_first_start.hpp`) and, when setup is not
+  done, starts the new window's program and ends (`src/core/setup_handover.cpp: classicRunSetup`). The new window's program shows the setup before its main window. An existing profile is never
+  shown setup (`setupNeed` is `NotNeeded` when `config.json` exists, `src/core/setup_flow.cpp:340-362`).
+* The new window's program is declared as a second `Application` (`Id="FoxSDRNewWindow"`, `AppListEntry="none"`). Microsoft's page: "Select none for entry points that do not need start menu
+  tiles" (`.../uapmanifestschema/element-uap-visualelements`, updated 2026-06-17); the same page does not say in so many words that `none` hides the app from Start. A package may declare
+  "anywhere from zero to one hundred applications" (`.../package-identity-overview`, updated 2026-07-11). It is declared as the documented fallback for item 10 and costs one hidden
+  entry; it has no alias and no protocol. `makeappx` accepts the manifest (the packed package is built in `tests/test_msix_package.ps1`).
+
+### 14.2 The hand-over between the programs inside a package
+
+Both programs start the other with `CreateProcessW` on `<own folder>\<other>.exe` (`src/core/window_handover.cpp:60-80, 175`; `ownDir()` is the folder of `GetModuleFileNameW`, which in a package is
+the package folder). Nothing is passed but the standard handles and the ordinary arguments; no restricted token, no elevation.
+
+What Microsoft's pages say (all opened 14 Dec 2026): `desktop-to-uwp-behind-the-scenes` (updated 2026-10-12): "After deployment, package files are marked read-only", "Writes under
+`C:\Program Files\WindowsApps\<package_full_name>` aren't allowed" and "Windows prevents apps from launching if those files are tampered with". `package-identity-overview`, the Application
+element page, the execution-alias pages, `desktop-to-uwp-extensions` and the Inside MSIX posts (applications-are-not-packages, package-identity, is-this-a-packaged-process,
+activation-via-command-line, activatable-extension-points) were read for: (a) whether a process started by `CreateProcess` from a packaged full-trust program, from an executable inside the
+package, runs with the package's identity; (b) whether a packaged program may start another executable of its own package by full path; (c) whether "runas" works from a packaged program.
+**None of them says anything about (a), (b) or (c).** The only close sentence, from the Inside MSIX post on activation: "Bringing a packaged process to life involves more than ordinary unpackaged
+process creation", which speaks of activation, not of a child. A Microsoft Q&A thread about restricted-token children says the documentation does not guarantee identity for a child created
+that way; it is a forum answer and is not used as a source.
+
+So (a) to (c) are **UNVERIFIED**. What the code does: `CreateProcessW` of a file in the package folder, with the caller's own token; the same program already starts a copy of itself that way
+(sentinel, device enumeration, software-renderer restart, README section 8). The single check that settles (a) and (b) is `owner-local-check.ps1` step 4: the new window's log carries
+`plugins: <dir> (this is a Store package: <name>)` (`src/engine/engine.cpp:4978`) when it knows it is packaged, and the setup's Radio step shows no driver button. If the line is missing the
+fix is program code: start the sibling through its declared `Application` (`IApplicationActivationManager::ActivateApplication` on its AUMID, the way Microsoft describes activation) instead
+of `CreateProcessW`; nothing in this folder can do that.
+
+### 14.3 Drivers and elevation (item 4 and 5)
+
+`desktop-to-uwp-prepare` (updated 2025-06-10): "MSIX doesn't support Windows drivers." and "apps that require elevation for any part of their functionality won't be accepted into the Store."
+Store Policies 7.20 (published 2026-09-15), 10.2.4: "dependency on non-Microsoft provided drivers or NT services is not allowed" with the case-by-case exception for WHCP certified drivers, and
+"you must disclose that dependency to Microsoft in the certification notes in Microsoft Partner Center" for the non-integrated software the product may depend on. So a packaged setup shows the
+maker's page and steps and never a driver button; that is `Hooks::canInstallDriver = false` when packaged. The manifest declares no `allowElevation` capability (test B11).
+
+### 14.4 What the program must still change (not this folder's files; for lane INT3 and the main session)
+
+Written against the joined tree at `b10e10a3`; INT3 is editing the same files, so lines may have moved.
+
+* **F1. `src/core/setup_flow.cpp:177-188` `launchTargetFor(look, storePackage)`.** For `storePackage` it returns `cascade.exe` and `lookHonoured=false` for Simple and Standard, and the Look step
+  says "This version of FoxSDR opens in the classic window." (`src/core/setup_host.cpp:846-847`). With the new window in the package it must return `foxsdr-slint.exe` and `lookHonoured=true`
+  for every look, exactly as for an installed copy. `tests/test_setup_flow.cpp:447-450` pin the old answer and must change with it. (Red-first test: the same four lines with the new expectation.)
+* **F2. Later starts of the Store tile.** The tile starts `cascade.exe`, which always opens the Classic window (`src/main.cpp:80-84` comment: "this program always opens the Legacy window").
+  A Store user who chose Simple would see Simple once, at the end of setup, and Classic at every start after. The window-choice file
+  (`<settings folder>\window-choice`, written by setup and by the mode key through `core::windowmode::setMode`) is what the installed copy's Start entry (the new window's program) reads. For a
+  PACKAGED `cascade.exe` the start must read the same file, and when the file EXISTS and says "new", hand over to the new window exactly as the "Window layout" choice does
+  (`handoverExit.set(r)` with `Window::Legacy -> New`, after the setup hook, before the engine starts). It must NOT use `readChoice()` alone: that answers "new" when there is no file, which would
+  move every existing Store profile into the new window (section 14.1). So a `choiceRecorded(configPath)` (file exists) beside `readChoice` is needed. Package-only, because the installed copy's
+  second Start entry "FoxSDR (Legacy)" means "always Legacy". The loop guard exists (`boot.handover.present`: a window started by a hand-over never hands back).
+* **F3. The two stand-in hooks** in `src/main.cpp:75` (`standInSetupHooks()`) become `classicSetupDone()` / `classicRunSetup()` (`src/core/setup_handover.hpp` says how). It is already in INT3's
+  brief (item b); it is listed here because without it a Store copy shows no setup at all, whatever the package holds.
+
+### 14.5 Item 7: may a Store copy fetch native plugin modules at the Plugins step?
+
+The governing sentences, from Microsoft Store Policies version 7.20 (published 2026-09-15, effective 2026-10-22), `learn.microsoft.com/windows/apps/publish/store-policies`:
+
+* 10.2.2: a product "must not attempt to fundamentally change or extend its described functionality" "through any form of dynamic inclusion of code", and it names code downloaded and then executed
+  that is "not consistent with the described functionality".
+* 10.1.5: a product "may, with user consent and after initial download of the primary product, enable acquisition of" other products by you also distributed through the Store, and
+  "Add-ons or extensions, excluding non-Microsoft drivers or NT services, that enhance the functionality of the product."
+* 10.2.3: it "must not offer to install secondary software that is not developed by you" where that "does not enhance the functionality of your product."
+
+(The fetch of the policy page returned its first 39,918 of 54,460 characters verbatim; these sentences are in that part. Sections 10.13.13 on and 11.x were not read verbatim.)
+
+What the released Store copy already does (README sections 4.2, 5.4, 10 and 12, and the code): the plugin catalogue is in the app, on a press the person installs a decoder module (a native DLL) from
+github.com into `%LOCALAPPDATA%\foxsdr\plugins`; the Store copy NEVER downloads a program (the companion applications travel inside the package, section 12). The package gates no plugin download
+(`runningInPackage()` is used for the plugin folder, the update check and the companions, not to stop the catalogue). The listing step (section 10, item 7) is to describe the catalogue.
+
+**Recommendation.** The Plugins step adds no new KIND of download to the Store copy: it asks, once, whether to do what the catalogue already does by a press, and the person's answer is the user
+consent 10.1.5 asks for. Keep the step as it is, with these conditions, all of which are already the owner's rules or can be: (1) the step names what will be installed (not only "Install all N"),
+(2) the Store listing describes the plugin catalogue, as section 10 item 7 already says, so the plugins are "consistent with the described functionality", (3) no plugin that needs a program
+outside the package is offered as one the Store copy fetches. The certification result of the submission now in certification (it carries the catalogue) is the best evidence; if it passes with the
+catalogue described, the Plugins step is the same thing. UNVERIFIED: how the certifiers read a native-code module under 10.2.2. The owner's decision: whether to keep "Install all" in the Store copy.
+
+### 14.6 The owner's local check
+
+`installer/msix/owner-local-check.ps1` is the whole of it, in plain steps. It installs nothing by itself, never touches Windows' trust settings, asks before each start and copies the real settings
+first. It is not run by any test or lane. Build the package to check with `build-msix.ps1 -TestSign` (which makes the throw-away certificate in your own certificate store; section 7), then follow the
+script's own first step.

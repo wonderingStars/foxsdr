@@ -2360,6 +2360,14 @@ if(CASCADE_TEST_PWSH AND CASCADE_TEST_PWSH_RUNS)
     set_tests_properties(release_package_step PROPERTIES TIMEOUT 300)
 endif()
 # wire-c end
+# 0.99.121 (lane ST1): the Store package holds both programs and the setup data. Runs the real installer\msix\build-msix.ps1 under Windows PowerShell 5.1 against stand-in programs
+# and the real SDK tools (makepri, makeappx); signs, installs and uploads nothing. Exit 77 (a tool is missing) is reported as skipped.
+if(WIN32)
+    add_test(NAME msix_package_layout
+        COMMAND powershell.exe -NoProfile -ExecutionPolicy Bypass -File ${CMAKE_SOURCE_DIR}/tests/test_msix_package.ps1
+                -Repo ${CMAKE_SOURCE_DIR} -ScratchRoot ${CMAKE_BINARY_DIR}/msix-package-test)
+    set_tests_properties(msix_package_layout PROPERTIES TIMEOUT 900 SKIP_RETURN_CODE 77)
+endif()
 find_program(CASCADE_TEST_PYTHON NAMES python3 python)
 if(CASCADE_TEST_PYTHON)
     add_test(NAME packaging_openapi_routes

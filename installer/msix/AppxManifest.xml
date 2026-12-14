@@ -323,5 +323,39 @@
         </uap5:Extension>
       </Extensions>
     </Application>
+
+    <!--
+      THE NEW WINDOW'S PROGRAM, A SECOND DECLARED APPLICATION (0.99.121, lane ST1; README.md section 14).
+
+      WHY THE PACKAGE CARRIES IT. The first-run setup and the Simple view live in foxsdr-slint.exe. The package used to ship only cascade.exe, so a Store user would have had neither.
+
+      WHY cascade.exe STAYS THE ENTRY POINT (Application "FoxSDR" above, its tile, its pins and the foxsdr.exe alias are unchanged). Existing Store profiles have only ever opened
+      cascade.exe; the Id is also the Start tile's identity (the Application element's Id page: changing it "will disrupt the tile's position on the Start screen"). The program's
+      own rules do the rest: a NEW profile makes cascade.exe start the setup in the new window's program (src/core/setup_handover.cpp, src/gui/classic_first_start.hpp), and an
+      existing profile is never shown setup (setupNeed). Making foxsdr-slint.exe the entry would instead move every existing Store user into the new window at the update,
+      because window_handover.cpp readChoice() answers "new" when no choice was ever recorded.
+
+      WHY IT IS DECLARED AT ALL, WHEN THE PROGRAMS START EACH OTHER BY FULL PATH (src/core/window_handover.cpp: CreateProcessW on the sibling in the package folder). No Microsoft
+      page that was opened says that a process started by CreateProcess from a packaged full-trust program has the package's identity (see the report REPORT-ST1.md and README.md
+      section 14). The program started that way would otherwise be a program that is not "packaged" to itself: it would offer a driver install and probe the package folder for
+      write access. Declaring it gives the documented way to start it WITH identity (activation of this Application's AUMID, or the shell:AppsFolder entry) if the check on an installed
+      package shows that the plain start does not carry identity. Declaring costs one hidden entry.
+
+      HIDDEN FROM START. AppListEntry="none": "Select none for entry points that do not need start menu tiles" (uap:VisualElements page). A second FoxSDR tile would only confuse.
+      It has no execution alias and no protocol: both stay on the entry application.
+    -->
+    <Application Id="FoxSDRNewWindow"
+                 Executable="foxsdr-slint.exe"
+                 uap10:RuntimeBehavior="packagedClassicApp"
+                 uap10:TrustLevel="mediumIL"
+                 desktop4:SupportsMultipleInstances="true">
+      <uap:VisualElements
+        DisplayName="FoxSDR (new window)"
+        Description="The new FoxSDR window: first-time setup, the Simple view and the Standard view. Started by FoxSDR itself."
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png"
+        BackgroundColor="#1B1F26"
+        AppListEntry="none" />
+    </Application>
   </Applications>
 </Package>
