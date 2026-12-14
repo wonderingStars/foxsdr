@@ -127,6 +127,9 @@ public:
     // SCREEN LANE J (docs/multi-radio-records/screen-j.md): the Sky page (kind 12, id "sky") and the Antenna page (kind 13, id "antenna"), and the seams a wiring lane fills.
     void openSkyPage();
     void openAntennaPage();
+    // SESSIONS (0.99.121, RB1): the engine's session facts are read through `fact` (a name such as "session.play" -> its text, "" when there is none) and the player's operations leave
+    // through `play` (the JSON text of FOXAPP_OP_SESSION_PLAY). Without them the map pages have no session bar content. While a session is open the pages' targets are its recorded objects.
+    void setSessionHooks(std::function<std::string(const std::string&)> fact, std::function<void(const std::string&)> play) { sessionFact_ = std::move(fact); sessionPlay_ = std::move(play); }
     foxsdr::slintmapj::MapJShared& mapJ() { return mj_; }
     const foxsdr::slintmapj::MapJShared& mapJ() const { return mj_; }
     // the state the drive scripts read ("mapj.layers", "mapj.replay", "mapj.filter", "mapj.units", "mapj.cells", "mapj.grid", "mapj.antenna", "mapj.sky"): "" for what is not known
@@ -368,6 +371,12 @@ private:
     ::ChipTone storeChipTone_ = ::ChipTone::Neutral;
     bool storeLit_ = false;
     foxsdr::slintmapj::MapJShared mj_;                 // screen lane J
+    std::function<std::string(const std::string&)> sessionFact_;   // sessions (RB1)
+    std::function<void(const std::string&)> sessionPlay_;
+    std::vector<cascade::core::HostTrack> sessionTracks_;          // the open session's objects at its position, from the fact session.tracks
+    void refreshSession();
+    // the tracks the map pages act on (hover, click, fit): the open session's while one is open, the plugins' own otherwise
+    const std::vector<cascade::core::HostTrack>& shownTracks() const { return mj_.session.open ? sessionTracks_ : kit_.tracks(); }
     void feedMapSurfaces(const FoxReceiverState& state);
     std::vector<cascade::core::HostTrack> replayTracks(MapSurface& s, const std::string& plugin) const;
     void applyFilter(MapSurface& s, std::vector<const cascade::core::HostTrack*>& mine) const;

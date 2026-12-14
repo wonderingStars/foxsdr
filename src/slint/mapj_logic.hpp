@@ -287,4 +287,20 @@ std::string imageryTilesText(std::size_t tiles, std::uint64_t bytes, const std::
 std::string tileCacheLine(bool hostCache, std::size_t hostTiles, std::uint64_t hostBytes, std::uint64_t hostMaxBytes, const cascade::core::tilecache::Stats& hostStats,
                           std::size_t imageryTiles, std::uint64_t imageryBytes, const std::function<std::string(const std::string&)>& tr);
 
+// SESSIONS (0.99.121, lane RB1): the words of the map page's session list and player (the engine's facts session.list and session.play, core/session_format.hpp). Pure.
+struct SessionRow {
+    std::string id;                  // the session's folder name
+    bool ok = true;                  // its manifest could be read
+    long long startMs = 0;           // UTC
+    long long lengthMs = 0;
+    int radios = 0;                  // how many radios' sound it holds
+    int objects = 0;                 // how many map objects it holds
+};
+// "2026-12-14 03:12 UTC  4 min 10 s  2 radios  120 objects"; a session whose manifest could not be read says so instead of its length
+std::string sessionRowText(const SessionRow& r, const std::function<std::string(const std::string&)>& tr);
+// "00:42 / 04:10" (minutes and seconds; "1:02:03 / 1:30:00" from an hour on); a negative or unknown length shows "--:--"
+std::string sessionClockText(long long posMs, long long lengthMs);
+// the seek bar's 0..1 for a position in a length (clamped; 0 when the length is not known)
+double sessionFraction(long long posMs, long long lengthMs);
+
 }  // namespace foxsdr::slintmapj

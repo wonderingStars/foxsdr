@@ -2503,6 +2503,9 @@ int main(int argc, char** argv) {
         e.offsetAt = [](std::int64_t ms) { return cascade::core::statusclock::systemUtcOffsetMinutes(ms); };
         laneS3p = std::make_unique<foxsdr::slintlanes3::LaneS3Publisher>(std::move(e));
         laneS3p->wire();
+        // SESSIONS (RB1): the map pages' session bar reads the session facts and sends the player's operations through this publisher
+        publisher.setSessionHooks([&laneS3p](const std::string& name) { return laneS3p ? laneS3p->sessionFact(name) : std::string(); },
+                                  [&laneS3p](const std::string& text) { if (laneS3p) { laneS3p->sessionPlay(text); } });
     }
     // ---- LANE X (docs/multi-radio-records/lane-x.md): the in-window help (G5-14) and the DSP speed test (G5-19) ----
     {

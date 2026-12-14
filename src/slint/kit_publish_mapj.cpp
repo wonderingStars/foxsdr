@@ -23,6 +23,8 @@
 #include "core/plugin_ui.hpp"   // kMaxPathsPerPlugin
 #include "core/plugin_ui_data.hpp"
 #include "core/utf8_text.hpp"
+
+#include <nlohmann/json.hpp>
 #include "gui/track_metrics.hpp"   // the altitude bands the ribbon legend names
 
 namespace foxsdr::slintkit {
@@ -114,10 +116,75 @@ void KitPublisher::openAntennaPage() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
+// SESSIONS (0.99.121, lane RB1): once a tick, the engine's session facts into what the map pages show. With no session facts (the feature never used) this is two empty reads.
+// ---------------------------------------------------------------------------------------------------------------------------------
+void KitPublisher::refreshSession() {
+    if (!sessionFact_) { return; }
+    using nlohmann::json;
+    mj::SessionView& v = mj_.session;
+    const std::string playText = sessionFact_("session.play");
+    json pj = playText.empty() ? json() : json::parse(playText, nullptr, false);
+    const bool open = pj.is_object() && pj.value("open", false);
+    if (!open) {
+        if (v.open) { sessionTracks_.clear(); }
+        v = mj::SessionView{v.rows, false, false, std::string(), 0, 0, 0, {}};
+    } else {
+        v.open = true;
+        v.playing = pj.value("playing", false) && !pj.value("at_end", false);
+        v.id = pj.value("id", std::string());
+        v.posMs = pj.value("pos_ms", 0LL);
+        v.lengthMs = pj.value("len_ms", 0LL);
+        v.radio = pj.value("radio", 0);
+        v.radios.clear();
+        if (pj.contains("radios") && pj["radios"].is_array()) { for (const json& r : pj["radios"]) { if (r.is_number_integer()) { v.radios.push_back(r.get<int>()); } } }
+    }
+    if (mj_.sessionBar || open) {
+        const std::string listText = sessionFact_("session.list");
+        const json lj = listText.empty() ? json() : json::parse(listText, nullptr, false);
+        v.rows.clear();
+        if (lj.is_array()) {
+            for (const json& o : lj) {
+                if (!o.is_object()) { continue; }
+                mj::SessionRow r;
+                r.id = o.value("id", std::string());
+                r.ok = o.value("ok", false);
+                r.startMs = o.value("start_ms", 0LL);
+                r.lengthMs = o.value("len_ms", 0LL);
+                r.radios = o.contains("radios") && o["radios"].is_array() ? static_cast<int>(o["radios"].size()) : 0;
+                r.objects = o.value("objects", 0);
+                if (!r.id.empty()) { v.rows.push_back(std::move(r)); }
+            }
+        }
+    }
+    if (open) {
+        const std::string tt = sessionFact_("session.tracks");
+        const json tj = tt.empty() ? json() : json::parse(tt, nullptr, false);
+        sessionTracks_.clear();
+        if (tj.is_array()) {
+            const auto num = [](const json& x) { return x.is_number() ? x.get<double>() : std::nan(""); };
+            for (const json& o : tj) {
+                if (!o.is_object()) { continue; }
+                cascade::core::HostTrack h;
+                h.plugin = o.value("p", std::string());
+                std::snprintf(h.t.id, sizeof h.t.id, "%s", o.value("id", std::string()).c_str());
+                std::snprintf(h.t.label, sizeof h.t.label, "%s", o.value("l", std::string()).c_str());
+                h.t.kind = static_cast<std::uint32_t>(o.value("kd", 0));
+                h.t.flags = static_cast<std::uint32_t>(o.value("fl", 0));
+                h.t.latDeg = num(o.value("lat", json())); h.t.lonDeg = num(o.value("lon", json())); h.t.altM = num(o.value("alt", json()));
+                h.t.courseDeg = num(o.value("crs", json())); h.t.speedMps = num(o.value("spd", json()));
+                h.t.ageMs = static_cast<std::uint64_t>(std::max(0LL, o.value("age", 0LL)));
+                sessionTracks_.push_back(std::move(h));
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
 // once a tick, for every open map page: the replay's clock, the recorder (the page's tracks, one point a track every two seconds), the coverage model
 // ---------------------------------------------------------------------------------------------------------------------------------
 void KitPublisher::feedMapSurfaces(const FoxReceiverState& state) {
     const double now = nowUnix();
+    refreshSession();   // sessions (RB1)
     const bool home = (state.flags & FOXAPI_RX_POSITION_SET) != 0u;
     if (home && !mj_.testFeedsDone) {
         mj_.testFeedsDone = true;      // the bounded run's made-up feeds (never set in a release): the data a wiring lane will supply
@@ -158,6 +225,7 @@ void KitPublisher::feedMapSurfaces(const FoxReceiverState& state) {
             if (j.recorder.store().timeRange(first, last)) { j.replay.setRange(first, last); }
             j.replay.tick(dt);
         }
+        if (mj_.session.open) { continue; }   // a session is open: its objects are the page's, and the page's memory recorder takes nothing of them (RB1)
         if (j.lastFeedSec >= 0.0 && now - j.lastFeedSec < 1.0) { continue; }
         j.lastFeedSec = now;
         std::vector<mj::FeedItem> items;
@@ -395,6 +463,26 @@ void KitPublisher::fillMapJModel(MapSurface& s, MapPage* pg, const std::string& 
     rm.behind = ss(!have ? tr("nothing recorded") : mj::behindText(j.replay.active ? j.replay.t1 : last, j.replay.active ? j.replay.t : last, trFn()));
     rm.speed = ss(mj::speedText(j.replay.speedIndex));
     jm.replay = rm;
+    // sessions (RB1)
+    {
+        const mj::SessionView& v = mj_.session;
+        ::SessionBarModel sm{};
+        sm.shown = mj_.sessionBar;
+        sm.empty = v.rows.empty();
+        sm.open = v.open;
+        sm.playing = v.playing;
+        sm.pos = static_cast<float>(mj::sessionFraction(v.posMs, v.lengthMs));
+        sm.clock = ss(v.open ? mj::sessionClockText(v.posMs, v.lengthMs) : std::string("--:--"));
+        sm.multi = v.radios.size() > 1;
+        sm.sound = ss(v.open && v.radio > 0 ? tr("Sound") + ": " + tr("radio") + " " + std::to_string(v.radio) : tr("Sound") + ": " + tr("none"));
+        sm.note = ss(mj_.sessionBar && v.rows.empty() ? tr("No session has been kept. Record one, or switch the buffer on and press Save, in the Recorder.") : std::string());
+        std::vector<::SessionRowModel> srows;
+        for (std::size_t i = 0; i < v.rows.size() && i < mj::kSessionRowsShown; ++i) { srows.push_back({ss(mj::sessionRowText(v.rows[i], trFn())), v.open && v.rows[i].id == v.id}); }
+        sig += "Q" + std::to_string(sm.shown) + std::to_string(sm.open) + std::to_string(sm.playing) + fmt("%.3f", sm.pos) + std::string(sm.clock) + std::string(sm.sound) + std::string(sm.note);
+        for (const ::SessionRowModel& r : srows) { sig += std::string(r.label) + (r.on ? "1" : "0"); }
+        sm.rows = model(std::move(srows));
+        jm.session = sm;
+    }
     sig += "R" + std::to_string(j.replayBar) + std::to_string(rm.active) + std::to_string(rm.playing) + fmt("%.3f", rm.pos) + std::string(rm.clock) + std::string(rm.behind) + std::string(rm.speed) + std::to_string(rm.empty);
     // filter
     ::FilterModel fm{};
@@ -524,6 +612,34 @@ void KitPublisher::mapJAct(int pageIndex, const std::string& op, const std::stri
         else { j.replay.setRange(first, last); }
         if (op == "replay-toggle") { j.replay.toggle(); }
         else { j.replay.scrub(std::atof(arg.c_str())); }
+    }
+    // SESSIONS (RB1): the list and the player. Every one is an operation to the engine (FOXAPP_OP_SESSION_PLAY); what comes back is the facts refreshSession reads.
+    else if (op.rfind("sess-", 0) == 0) {
+        if (!sessionPlay_) { return; }
+        const mj::SessionView& v = mj_.session;
+        if (op == "sess-bar") {
+            mj_.sessionBar = !mj_.sessionBar;
+            if (mj_.sessionBar) { sessionPlay_("{\"action\":\"list\"}"); }   // makes the engine read the folder: the first time the person looks
+        } else if (op == "sess-open") {
+            const int i = std::atoi(arg.c_str());
+            if (i < 0 || static_cast<std::size_t>(i) >= v.rows.size() || i >= static_cast<int>(mj::kSessionRowsShown) || !v.rows[static_cast<std::size_t>(i)].ok) { return; }
+            nlohmann::json o = {{"action", "open"}, {"id", v.rows[static_cast<std::size_t>(i)].id}};
+            sessionPlay_(o.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+            sessionPlay_("{\"action\":\"play\"}");
+        } else if (op == "sess-toggle") {
+            if (v.open) { sessionPlay_(v.playing ? "{\"action\":\"pause\"}" : "{\"action\":\"play\"}"); }
+        } else if (op == "sess-seek") {
+            if (v.open) { nlohmann::json o = {{"action", "seekf"}, {"f", std::clamp(std::atof(arg.c_str()), 0.0, 1.0)}}; sessionPlay_(o.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace)); }
+        } else if (op == "sess-radio") {
+            if (v.open && v.radios.size() > 1) {
+                std::size_t at = 0;
+                for (std::size_t k = 0; k < v.radios.size(); ++k) { if (v.radios[k] == v.radio) { at = k; } }
+                nlohmann::json o = {{"action", "radio"}, {"radio", v.radios[(at + 1) % v.radios.size()]}};
+                sessionPlay_(o.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+            }
+        } else if (op == "sess-live") {
+            if (v.open) { sessionPlay_("{\"action\":\"close\"}"); }
+        }
     }
     else if (op == "filter-bar") { j.filterBar = !j.filterBar; }
     else if (op == "filter-on") { j.filter.enabled = on; }
@@ -688,6 +804,13 @@ std::string KitPublisher::mapJState(const std::string& what) const {
         double a = 0, b = 0;
         return j.recorder.store().timeRange(a, b) ? fmt("%.0f", b - a) : std::string("-1");
     }
+    // sessions (RB1): the player as the bounded run reads it
+    if (what == "session") { return mj_.session.open ? (mj_.session.playing ? "playing" : "paused") : "live"; }
+    if (what == "sessionRows") { return std::to_string(mj_.session.rows.size()); }
+    if (what == "sessionBar") { return mj_.sessionBar ? "on" : "off"; }
+    if (what == "sessionPos") { return std::to_string(mj_.session.posMs); }
+    if (what == "sessionLen") { return std::to_string(mj_.session.lengthMs); }
+    if (what == "sessionTracks") { return std::to_string(sessionTracks_.size()); }
     if (what == "filter") { return j.filter.enabled ? "on" : "off"; }
     if (what == "conditions") { return std::to_string(mj::filterConditionCount(j.filter)); }
     return std::string();

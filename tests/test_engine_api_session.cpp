@@ -10,7 +10,9 @@
 //   P2  the refusals: a path as a session name, a session that is not there, no session open, an action that does not exist, save with the buffer off
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <cstdio>
 #include <thread>
 
@@ -22,6 +24,8 @@
 #endif
 #include <windows.h>
 #include <tlhelp32.h>
+#include <psapi.h>
+#pragma comment(lib, "psapi.lib")
 #endif
 
 #include "core/plugin_ui_port.hpp"
@@ -253,6 +257,67 @@ void testRecordAndPlay(const fs::path& dir) {
     CHECK(factJson(r, "session.tracks").is_array() && factJson(r, "session.tracks").empty());
 }
 
+// ---------------------------------------------------------------- COST (not a check: a measurement, run only when FOXSDR_SESSION_MEASURE_S names the seconds each phase lasts)
+// Two stand-in radios running, a made-up aircraft fed ten times a second; once with the buffer off, once with it on. Prints the process CPU as a share of one core, the working set, and the
+// bytes the buffer holds on disk per minute and per radio.
+struct Use { double cpuSec = 0.0; double wallSec = 0.0; std::size_t workingSet = 0; };
+double processCpuSeconds() {
+#if defined(_WIN32)
+    FILETIME c, e, k, u;
+    if (!GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u)) { return 0.0; }
+    const auto ticks = [](const FILETIME& t) { return static_cast<double>((static_cast<unsigned long long>(t.dwHighDateTime) << 32) | t.dwLowDateTime) * 1e-7; };
+    return ticks(k) + ticks(u);
+#else
+    return 0.0;
+#endif
+}
+std::size_t workingSetBytes() {
+#if defined(_WIN32)
+    PROCESS_MEMORY_COUNTERS pmc{};
+    pmc.cb = sizeof(pmc);
+    if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc))) { return static_cast<std::size_t>(pmc.WorkingSetSize); }
+#endif
+    return 0;
+}
+Use runPhase(Rig& r, int seconds) {
+    Use u;
+    const double c0 = processCpuSeconds();
+    const auto t0 = std::chrono::steady_clock::now();
+    int i = 0;
+    while (std::chrono::steady_clock::now() - t0 < std::chrono::seconds(seconds)) {
+        feedAircraft(r, 51.0 + 1e-5 * i++);
+        r.pass(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    u.wallSec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    u.cpuSec = processCpuSeconds() - c0;
+    u.workingSet = workingSetBytes();
+    return u;
+}
+void measureCost(const fs::path& dir, int seconds) {
+    Rig r(dir);
+    CHECK(r.status(op(FOXAPI_OP_RUN, 1)) == FOXAPI_OK);
+    FoxCommand add = op(FOXAPI_OP_RADIO_ADD, 2);
+    add.ival[1] = 1;
+    CHECK(r.status(add) == FOXAPI_OK);
+    r.pass(50);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+    const Use off = runPhase(r, seconds);
+    CHECK(r.status(setting("session.buffer_on", "1")) == FOXAPI_OK);
+    CHECK(waitFor(r, [&] { return Access::tapSet(r.eng, 1, 1) && Access::tapSet(r.eng, 2, 1); }));
+    const Use on = runPhase(r, seconds);
+    std::uint64_t bytes = 0;
+    std::error_code ec;
+    for (const auto& e : fs::recursive_directory_iterator(sessionsDir() / ".buffer", ec)) { if (e.is_regular_file()) { bytes += e.file_size(ec); } }
+    const double minutes = on.wallSec / 60.0;
+    std::printf("MEASURE two radios, one aircraft ten times a second, %d s a phase\n", seconds);
+    std::printf("MEASURE buffer OFF: cpu %.3f s in %.1f s = %.2f %% of one core, working set %.1f MB\n", off.cpuSec, off.wallSec, 100.0 * off.cpuSec / off.wallSec, off.workingSet / 1048576.0);
+    std::printf("MEASURE buffer ON : cpu %.3f s in %.1f s = %.2f %% of one core, working set %.1f MB\n", on.cpuSec, on.wallSec, 100.0 * on.cpuSec / on.wallSec, on.workingSet / 1048576.0);
+    std::printf("MEASURE buffer ON : extra cpu %.2f %% of one core, extra working set %.1f MB\n", 100.0 * (on.cpuSec / on.wallSec - off.cpuSec / off.wallSec), (static_cast<double>(on.workingSet) - static_cast<double>(off.workingSet)) / 1048576.0);
+    std::printf("MEASURE disk: %llu bytes in the buffer after %.1f s = %.2f MB a minute for the two radios = %.2f MB a minute a radio (sound and map together)\n", static_cast<unsigned long long>(bytes), on.wallSec,
+                bytes / 1048576.0 / minutes, bytes / 1048576.0 / minutes / 2.0);
+}
+
 }  // namespace
 
 int main() {
@@ -260,6 +325,13 @@ int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     const fs::path root = scratch("session");
     std::error_code ec;
+    if (const char* m = std::getenv("FOXSDR_SESSION_MEASURE_S")) {
+        const fs::path d = root / "measure";
+        fs::create_directories(d, ec);
+        measureCost(d, std::max(5, std::atoi(m)));
+        fs::remove_all(root, ec);
+        return check::finish("test_engine_api_session (measurement)");
+    }
     for (int k = 0; k < 3; ++k) {
         if (const char* profile = std::getenv("USERPROFILE")) { fs::remove_all(profile, ec); }   // each part starts from an empty profile
         const fs::path d = root / std::to_string(k);

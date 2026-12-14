@@ -887,6 +887,38 @@ void sectionAbi() {
     CHECK(abi.find("#define CASCADE_PATH_FLAG_CLOSED 0x00000001u") != std::string::npos);
 }
 
+// SESSIONS (0.99.121, lane RB1): the words of the session list and the player's clock
+void sectionSessions() {
+    // the clock: minutes and seconds, hours from an hour on, a position clamped into the length, "--:--" with no length
+    CHECK(sessionClockText(42000, 250000) == "00:42 / 04:10");
+    CHECK(sessionClockText(0, 59999) == "00:00 / 00:59");
+    CHECK(sessionClockText(3723000, 5400000) == "1:02:03 / 1:30:00");
+    CHECK(sessionClockText(-5, 250000) == "00:00 / 04:10");
+    CHECK(sessionClockText(999999, 250000) == "04:10 / 04:10");
+    CHECK(sessionClockText(10, 0) == "--:--" && sessionClockText(10, -4) == "--:--");
+    // the seek bar
+    CHECK(sessionFraction(0, 1000) == 0.0 && sessionFraction(500, 1000) == 0.5 && sessionFraction(2000, 1000) == 1.0 && sessionFraction(-3, 1000) == 0.0 && sessionFraction(5, 0) == 0.0);
+    // a row: the UTC start, the length, the radios and the objects, the singular and the plural; a manifest that cannot be read says so
+    SessionRow r;
+    r.id = "20261214_031200";
+    r.ok = true;
+    r.startMs = 1797217920000LL;   // 2026-12-14 03:12:00 UTC
+    r.lengthMs = 250000;
+    r.radios = 2;
+    r.objects = 120;
+    CHECK(sessionRowText(r, nullptr) == "2026-12-14 03:12 UTC  04:10  2 radios  120 objects");
+    r.radios = 1;
+    r.objects = 1;
+    CHECK(sessionRowText(r, nullptr) == "2026-12-14 03:12 UTC  04:10  1 radio  1 object");
+    const auto shout = [](const std::string& k) { return "<" + k + ">"; };
+    CHECK(sessionRowText(r, shout) == "2026-12-14 03:12 UTC  04:10  1 <radio>  1 <object>");   // every word goes through the translation call
+    r.ok = false;
+    CHECK(sessionRowText(r, nullptr) == "2026-12-14 03:12 UTC  cannot be read");
+    r.ok = true;
+    r.startMs = 0;
+    CHECK(sessionRowText(r, nullptr).rfind("----/--/-- --:--", 0) == 0);   // no start known
+}
+
 }  // namespace
 
 int main() {
@@ -904,5 +936,6 @@ int main() {
     sectionAntenna();
     sectionCost();
     sectionAbi();
+    sectionSessions();
     return testSummary("test_slint_host_mapj");
 }
