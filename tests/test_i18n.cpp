@@ -1248,6 +1248,52 @@ void testGeneratedFilesFit() {
     CHECK(oneEach);
 }
 
+// NO SENTENCE IS ENGLISH IN EVERY LANGUAGE. A catalogue entry whose value is its own key is the English sentence standing in for a translation, and
+// tools/i18n_keys.py counts it as translated. 0.99.121 shipped three of them ("A patch is a chain you build yourself...", "This patch is empty.", "Only weak
+// signals were found...") in all 33 catalogues, which nothing noticed. A text of four or more words that is the same as its key in EVERY catalogue is a text
+// nobody translated, unless it is on this list of true name lists, each with its reason. A text that is rightly the same in a few languages (a unit pattern, a
+// word the language borrows) is not caught here, only one the whole set left in English.
+void testNoSentenceEnglishEverywhere() {
+    std::printf("  no text of four or more words is the same as its key in every catalogue\n");
+    struct Allowed { const char* key; const char* reason; };
+    static const Allowed kAllowed[] = {
+        {"Airspy R2 / Mini", "the model names of two radios, written the same in every language"},
+        {"PSK31, PSK, Olivia, MFSK", "a search list of digital-mode names; the names are not translated"},
+        {"VFO A / B", "the name of the two tuning memories on a radio's front panel, written the same everywhere"},
+    };
+    const std::vector<fs::path> files = catalogueFiles();
+    std::map<std::string, std::size_t> sameCount;
+    for (const fs::path& path : files) {
+        std::string bytes;
+        if (!readExact(path, bytes)) { CHECK(false); continue; }
+        const nlohmann::json j = nlohmann::json::parse(bytes, nullptr, false);
+        if (j.is_discarded() || !j.contains("strings")) { CHECK(false); continue; }
+        for (auto it = j["strings"].begin(); it != j["strings"].end(); ++it) {
+            if (!it->is_string() || it->get<std::string>() != it.key()) { continue; }
+            std::size_t words = 0;
+            bool in = false;
+            for (const char c : it.key()) {
+                const bool space = c == ' ' || c == '\n' || c == '\t';
+                if (!space && !in) { ++words; }
+                in = !space;
+            }
+            if (words >= 4) { ++sameCount[it.key()]; }
+        }
+    }
+    int unlisted = 0;
+    for (const auto& [key, n] : sameCount) {
+        if (n != files.size()) { continue; }
+        bool allowed = false;
+        for (const Allowed& a : kAllowed) { allowed = allowed || key == a.key; }
+        if (!allowed) {
+            std::printf("      \"%s\" is English in all %zu catalogues: translate it (or, if it is a name list, add it to kAllowed with its reason)\n",
+                        key.c_str(), n);
+            ++unlisted;
+        }
+    }
+    CHECK(unlisted == 0);
+}
+
 // --- half 4: Chinese and Japanese are not set with spaces between words -------
 //
 // A catalogue value is often a TEMPLATE, and a translator writing one leaves a
@@ -1449,6 +1495,7 @@ int main(int argc, char** argv) {
     testShippedCatalogues();
     testEmbeddedMatchesFiles();
     testGeneratedFilesFit();
+    testNoSentenceEnglishEverywhere();
     testCjkTemplateJoins();
     testKoreanWordSpacing();
     testThemeWordsDistinct();
