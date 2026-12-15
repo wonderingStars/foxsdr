@@ -255,6 +255,17 @@ Window readChoice(const std::string& configPath) {
     return lowerTrim(text) == "legacy" ? Window::Legacy : Window::New;
 }
 
+bool choiceRecorded(const std::string& configPath) {
+    const std::string p = choicePath(configPath);
+    if (p.empty()) { return false; }
+    std::error_code ec;
+    return fs::is_regular_file(p, ec);
+}
+
+bool packagedClassicShouldHandOver(bool packaged, bool setupDone, bool handoverPresent, bool recorded, Window choice) {
+    return packaged && setupDone && !handoverPresent && recorded && choice == Window::New;
+}
+
 bool writeChoice(const std::string& configPath, Window w) {
     const std::string p = choicePath(configPath);
     if (p.empty()) { return false; }

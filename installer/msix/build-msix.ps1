@@ -1,11 +1,15 @@
 # FoxSDR MSIX package builder.
 #
 #   powershell -ExecutionPolicy Bypass -File installer\msix\build-msix.ps1 `
-#       [-BuildDir <dir>] [-VcCrtDir <dir>] `
+#       [-BuildDir <dir>] [-SlintDir <dir>] [-VcCrtDir <dir>] `
 #       [-IdentityName <name>] [-IdentityPublisher <X.500>] `
 #       [-PublisherDisplayName <name>] [-TestSign] [-Force] [-CompanionsDir <dir>]
 #
 # Output: installer\msix\Output\FoxSDR-<version>-x64.msix
+#
+# BOTH PROGRAMS TRAVEL IN THE PACKAGE (0.99.121, lane ST1): cascade.exe (the Classic window, the package's entry point) from -BuildDir, and foxsdr-slint.exe + slint_cpp.dll (the new
+# window, which holds the first-run setup and the Simple view) from -SlintDir, the folder installer\cascade.iss calls SlintDir. A package without the new window is refused: it would
+# be the 0.99.120 shape, which shows a Store user neither the setup nor the Simple view. Why cascade.exe stays the entry point: README.md section 14.
 #
 # -CompanionsDir packs the companion applications (separate open-source programs the companion plugins start) INSIDE the package, each with its licence text, notices and
 # statement of changes; see installer\msix\collect-companions.ps1, which makes the folder, and README.md section 9.
@@ -53,6 +57,8 @@
 param(
     # Where the Release build put cascade.exe and SoapySDR.dll.
     [string] $BuildDir = "",
+    # Where the Slint build left foxsdr-slint.exe and slint_cpp.dll (only those two files are taken; that folder also holds the test programs).
+    [string] $SlintDir = "",
     # The VS redist folder the app-local CRT comes from. Default matches
     # installer\cascade.iss, deliberately: two different CRTs in two different
     # packages of the same version would be a support nightmare.
@@ -95,6 +101,9 @@ if (-not (Test-Path -LiteralPath $BuildDir)) {
     Fail "build directory not found: $BuildDir - build the Release configuration first"
 }
 $BuildDir = (Resolve-Path -LiteralPath $BuildDir).Path
+if ([string]::IsNullOrEmpty($SlintDir)) {
+    $SlintDir = Join-Path $repoRoot "build-win\src\slint\Release"
+}
 
 $layoutDir = Join-Path $scriptDir "Layout"
 $outputDir = Join-Path $scriptDir "Output"
@@ -126,28 +135,47 @@ if (-not (Test-Path -LiteralPath $exePath)) { Fail "cascade.exe not found in $Bu
 # console window, 0.99.69); from PowerShell `&` then returns at once, captures nothing and
 # leaves $LASTEXITCODE meaningless, so the call that worked for every console build would
 # report "did not answer". A process whose pipes are redirected is waited for and read the
-# same way for either subsystem.
-$versionProc = New-Object System.Diagnostics.Process
-$versionProc.StartInfo.FileName = $exePath
-$versionProc.StartInfo.Arguments = "--version"
-$versionProc.StartInfo.UseShellExecute = $false
-$versionProc.StartInfo.RedirectStandardOutput = $true
-$versionProc.StartInfo.RedirectStandardError = $true
-$versionProc.StartInfo.CreateNoWindow = $true
-[void]$versionProc.Start()
-$versionOut = $versionProc.StandardOutput.ReadToEndAsync()
-[void]$versionProc.StandardError.ReadToEndAsync()
-if (-not $versionProc.WaitForExit(60000)) {
-    try { $versionProc.Kill() } catch { }
-    Fail "cascade.exe --version did not finish within 60 seconds"
+# same way for either subsystem. (foxsdr-slint.exe is a windows-subsystem program too and is asked the same way.)
+function Get-ProgramVersionLine([string] $exe, [string] $label) {
+    $proc = New-Object System.Diagnostics.Process
+    $proc.StartInfo.FileName = $exe
+    $proc.StartInfo.Arguments = "--version"
+    $proc.StartInfo.UseShellExecute = $false
+    $proc.StartInfo.RedirectStandardOutput = $true
+    $proc.StartInfo.RedirectStandardError = $true
+    $proc.StartInfo.CreateNoWindow = $true
+    [void]$proc.Start()
+    $out = $proc.StandardOutput.ReadToEndAsync()
+    [void]$proc.StandardError.ReadToEndAsync()
+    if (-not $proc.WaitForExit(60000)) {
+        try { $proc.Kill() } catch { }
+        Fail "$label --version did not finish within 60 seconds"
+    }
+    $line = ($out.Result -split "`r?`n" | Where-Object { $_.Trim() -ne "" } | Select-Object -First 1)
+    if ($proc.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($line)) {
+        Fail "$label --version did not answer"
+    }
+    return $line
 }
-$versionLine = ($versionOut.Result -split "`r?`n" | Where-Object { $_.Trim() -ne "" } | Select-Object -First 1)
-if ($versionProc.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($versionLine)) {
-    Fail "cascade.exe --version did not answer"
-}
+$versionLine = Get-ProgramVersionLine $exePath "cascade.exe"
 # "FoxSDR 0.96.0"
 $displayVersion = ($versionLine -split '\s+')[1]
 if ([string]::IsNullOrWhiteSpace($displayVersion)) { Fail "could not parse: $versionLine" }
+
+# THE NEW WINDOW'S PROGRAM (0.99.121). The package carries foxsdr-slint.exe and its slint_cpp.dll beside cascade.exe, the same two files installer\cascade.iss takes from SlintDir.
+# Refused when either is missing, and refused when the program reports another version than cascade.exe: a mixed pair is a package nobody built.
+foreach ($slintFile in @("foxsdr-slint.exe", "slint_cpp.dll")) {
+    if (-not (Test-Path -LiteralPath (Join-Path $SlintDir $slintFile))) {
+        Fail "$slintFile not found in $SlintDir - build the foxsdr-slint target (CASCADE_BUILD_SLINT=ON) first, or pass -SlintDir. The Store package carries the new window (first-run setup, Simple view); a package without it is refused."
+    }
+}
+$slintExePath = (Resolve-Path -LiteralPath (Join-Path $SlintDir "foxsdr-slint.exe")).Path
+$slintVersionLine = Get-ProgramVersionLine $slintExePath "foxsdr-slint.exe"
+$slintDisplayVersion = ($slintVersionLine -split '\s+')[1]
+if ($slintDisplayVersion -ne $displayVersion) {
+    Fail "foxsdr-slint.exe reports version '$slintDisplayVersion' but cascade.exe reports '$displayVersion' - the two programs of one package must be one build"
+}
+Write-Note "foxsdr-slint.exe reports the same version ($slintDisplayVersion)"
 
 # The MSIX Version attribute is four numeric parts and the fourth is reserved:
 # "the last (fourth) section of the version number is reserved for Store use
@@ -199,11 +227,13 @@ if (Test-Path -LiteralPath $layoutDir) { Remove-Item -LiteralPath $layoutDir -Re
 New-Item -ItemType Directory -Path $layoutDir | Out-Null
 New-Item -ItemType Directory -Path $assetsDir | Out-Null
 
-# EXACTLY what installer\cascade.iss's [Files] section ships, item for item.
+# EXACTLY what installer\cascade.iss's [Files] section ships (SlintIsApp on), item for item.
 # Any divergence between the two packages is a different product wearing the
 # same version number.
 $payload = @(
     @{ From = (Join-Path $BuildDir "cascade.exe");        To = "cascade.exe" },
+    @{ From = (Join-Path $SlintDir "foxsdr-slint.exe");   To = "foxsdr-slint.exe" },
+    @{ From = (Join-Path $SlintDir "slint_cpp.dll");       To = "slint_cpp.dll" },
     @{ From = (Join-Path $BuildDir "SoapySDR.dll");       To = "SoapySDR.dll" },
     @{ From = (Join-Path $BuildDir "softgl\opengl32.dll");       To = "softgl\opengl32.dll" },
     @{ From = (Join-Path $BuildDir "softgl\libgallium_wgl.dll"); To = "softgl\libgallium_wgl.dll" },

@@ -465,10 +465,15 @@ void testLookAndLaunch() {
     CHECK(launchTargetFor(Look::Simple, false).program == "foxsdr-slint.exe" && launchTargetFor(Look::Standard, false).program == "foxsdr-slint.exe");
     CHECK(launchTargetFor(Look::Classic, false).program == "cascade.exe");
     for (Look k : {Look::Simple, Look::Standard, Look::Classic}) { CHECK(launchTargetFor(k, false).lookHonoured); }
-    // the Store package ships only the classic window program: Simple and Standard cannot open there, and the model says so
+    // 2026-12-15, lane ST1: THE STORE PACKAGE NOW HOLDS BOTH PROGRAMS (installer/msix/build-msix.ps1 stages foxsdr-slint.exe and slint_cpp.dll beside cascade.exe). Until the join these three
+    // lines pinned the old answer ("the package ships only the classic window program": Simple and Standard answered cascade.exe with lookHonoured=false and the finish screen said "This
+    // version of FoxSDR opens in the classic window."). A person who chooses Simple or Standard in a package gets that look, exactly as in an installed copy; Classic is still cascade.exe.
     CHECK(launchTargetFor(Look::Classic, true).program == "cascade.exe" && launchTargetFor(Look::Classic, true).lookHonoured);
-    CHECK(launchTargetFor(Look::Simple, true).program == "cascade.exe" && !launchTargetFor(Look::Simple, true).lookHonoured);
-    CHECK(!launchTargetFor(Look::Standard, true).lookHonoured);
+    for (Look k : {Look::Simple, Look::Standard}) {
+        CHECK(launchTargetFor(k, true).program == "foxsdr-slint.exe");
+        CHECK(launchTargetFor(k, true).lookHonoured);
+    }
+    for (Look k : {Look::Simple, Look::Standard, Look::Classic}) { CHECK(launchTargetFor(k, true).program == launchTargetFor(k, false).program); }   // a package answers as an install does
 }
 
 void testPrivacyAndFinish() {
